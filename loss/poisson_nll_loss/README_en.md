@@ -105,7 +105,7 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
-- The number of dimensions of input_x and target must not exceed 8.
+- The number of dimensions of input_x and target is not limited; only the same-shape constraint applies.
 
 ## Invocation Description
 

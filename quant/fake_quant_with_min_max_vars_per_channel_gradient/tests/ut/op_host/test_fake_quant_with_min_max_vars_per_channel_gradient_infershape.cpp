@@ -18,7 +18,7 @@
  *   backprops_wrt_max.shape = max.shape（-1 动态维 / -2 unknown rank 原样透传）。
  *
  * 第二段（吸收自 PR #12549）——文档化契约的通过/拒绝路径与 InferDataType：
- *   ok: rank1/2/4；reject: gradients!=x、min/max 长度!=C、rank>8；输出 dtype 全 float。
+ *   ok: rank1/2/4/9；reject: gradients!=x、min/max 长度!=C；输出 dtype 全 float。
  */
 
 #include <gtest/gtest.h>
@@ -222,16 +222,21 @@ TEST_F(FakeQuantWithMinMaxVarsPerChannelGradientInferShapeTest, infer_shape_reje
     EXPECT_EQ(InferShapeTest(op, param), ge::GRAPH_FAILED);
 }
 
-TEST_F(FakeQuantWithMinMaxVarsPerChannelGradientInferShapeTest, infer_shape_reject_rank_over_8)
+// rank 9（[2]*8+[3]）：无维数上限（仅要求 rank>=1，尾维为通道轴 C），推导成功且三输出形状全字段正确
+TEST_F(FakeQuantWithMinMaxVarsPerChannelGradientInferShapeTest, infer_shape_ok_rank9)
 {
     ge::op::FakeQuantWithMinMaxVarsPerChannelGradient op;
-    op.UpdateInputDesc("gradients", create_desc({1, 1, 1, 1, 1, 1, 1, 1, 4}, ge::DT_FLOAT));
-    op.UpdateInputDesc("x", create_desc({1, 1, 1, 1, 1, 1, 1, 1, 4}, ge::DT_FLOAT));
-    op.UpdateInputDesc("min", create_desc({4}, ge::DT_FLOAT));
-    op.UpdateInputDesc("max", create_desc({4}, ge::DT_FLOAT));
+    op.UpdateInputDesc("gradients", create_desc({2, 2, 2, 2, 2, 2, 2, 2, 3}, ge::DT_FLOAT));
+    op.UpdateInputDesc("x", create_desc({2, 2, 2, 2, 2, 2, 2, 2, 3}, ge::DT_FLOAT));
+    op.UpdateInputDesc("min", create_desc({3}, ge::DT_FLOAT));
+    op.UpdateInputDesc("max", create_desc({3}, ge::DT_FLOAT));
 
     Runtime2TestParam param;
-    EXPECT_EQ(InferShapeTest(op, param), ge::GRAPH_FAILED);
+    EXPECT_EQ(InferShapeTest(op, param), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(op.GetOutputDescByName("backprops_wrt_x").GetShape().GetDims(),
+              std::vector<int64_t>({2, 2, 2, 2, 2, 2, 2, 2, 3}));
+    EXPECT_EQ(op.GetOutputDescByName("backprops_wrt_min").GetShape().GetDims(), std::vector<int64_t>({3}));
+    EXPECT_EQ(op.GetOutputDescByName("backprops_wrt_max").GetShape().GetDims(), std::vector<int64_t>({3}));
 }
 
 TEST_F(FakeQuantWithMinMaxVarsPerChannelGradientInferShapeTest, infer_dtype_float)

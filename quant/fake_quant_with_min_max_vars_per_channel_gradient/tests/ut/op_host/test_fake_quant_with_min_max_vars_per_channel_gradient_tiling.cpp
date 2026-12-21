@@ -19,7 +19,7 @@
  *   - tiling_narrow_range_true  : narrow_range=true (quantMin=1)
  *   - reject: min length != channel C
  *   - reject: gradients shape != x shape
- *   - reject: x rank > 8
+ *   - tiling_rank9_ok          : rank 9 (no rank upper bound) -> tiling succeeds (splitMode=0)
  */
 
 #include <iostream>
@@ -224,16 +224,29 @@ TEST_F(FakeQuantWithMinMaxVarsPerChannelGradientTiling, tiling_reject_gradients_
     EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
 }
 
-TEST_F(FakeQuantWithMinMaxVarsPerChannelGradientTiling, tiling_reject_rank_over_8)
+// rank 9（[2]*8+[3]）：无维数上限（仅要求 rank>=1，尾维为通道轴 C），tiling 成功且按二维折叠切分：
+// numel=768、C=3 → totalRows=256 > 1，mergeWS=2*48*ceil(3,64)*4=24KB ≤ 512MB → splitMode=0（按行）
+TEST_F(FakeQuantWithMinMaxVarsPerChannelGradientTiling, tiling_rank9_ok)
 {
-    gert::StorageShape grad_shape = {{1, 1, 1, 1, 1, 1, 1, 1, 4}, {1, 1, 1, 1, 1, 1, 1, 1, 4}};
-    gert::StorageShape x_shape = {{1, 1, 1, 1, 1, 1, 1, 1, 4}, {1, 1, 1, 1, 1, 1, 1, 1, 4}};
-    gert::StorageShape mn_shape = {{4}, {4}};
-    gert::StorageShape mx_shape = {{4}, {4}};
-    gert::StorageShape bpx_shape = {{1, 1, 1, 1, 1, 1, 1, 1, 4}, {1, 1, 1, 1, 1, 1, 1, 1, 4}};
-    gert::StorageShape bpmn_shape = {{4}, {4}};
-    gert::StorageShape bpmx_shape = {{4}, {4}};
+    gert::StorageShape grad_shape = {{2, 2, 2, 2, 2, 2, 2, 2, 3}, {2, 2, 2, 2, 2, 2, 2, 2, 3}};
+    gert::StorageShape x_shape = {{2, 2, 2, 2, 2, 2, 2, 2, 3}, {2, 2, 2, 2, 2, 2, 2, 2, 3}};
+    gert::StorageShape mn_shape = {{3}, {3}};
+    gert::StorageShape mx_shape = {{3}, {3}};
+    gert::StorageShape bpx_shape = {{2, 2, 2, 2, 2, 2, 2, 2, 3}, {2, 2, 2, 2, 2, 2, 2, 2, 3}};
+    gert::StorageShape bpmn_shape = {{3}, {3}};
+    gert::StorageShape bpmx_shape = {{3}, {3}};
 
     SETUP_TILING_CTX(grad_shape, x_shape, mn_shape, mx_shape, bpx_shape, bpmn_shape, bpmx_shape, 8, false);
-    EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
+    ASSERT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
+
+    const uint32_t* w = ExtractTilingWords(tiling_context);
+    ASSERT_NE(w, nullptr);
+    EXPECT_EQ(w[4], 3U);                                                   // channelNum = C = 3
+    EXPECT_EQ(w[3], 256U);                                                 // totalRows = 2^8 * 3 / 3
+    EXPECT_EQ(w[10], 0U);                                                  // splitMode=0 (rows)
+    EXPECT_EQ(w[9], 1U);                                                   // numDChunks = ceil(3/64)
+    EXPECT_EQ(w[8], 64U);                                                  // dTileLen = ceil(3, 64)
+    EXPECT_EQ(w[1], 5U);                                                   // rowsPerCore = 256 / 48
+    EXPECT_EQ(w[2], 16U);                                                  // tailRows = 256 % 48
+    EXPECT_EQ(w[0], static_cast<uint32_t>(tiling_context->GetBlockDim())); // usedCoreNum
 }

@@ -15,7 +15,7 @@
  *        - 模板参数（ASCENDC_TPL）取代旧 SetTilingKey(1001)/TILING_KEY_IS 机制：
  *          MODE=NORMAL（常规模板）/ MODE=EMPTY（空 tensor 专用模板）；
  *        - 空 tensor（numel==0）走退化分支：填安全 tiling 值 + MODE=EMPTY，无需新增运行时 tilingkey；
- *        - 入口校验：rank∈[1,8]、gradients 与 x 同形、min/max 1-D 且长度==C；
+ *        - 入口校验：rank≥1、gradients 与 x 同形、min/max 1-D 且长度==C；
  *          分核策略带 512MB 合并 workspace 上限（超限由行切分回退 d-chunk 切分）。
  */
 
@@ -57,7 +57,6 @@ constexpr size_t INPUT_IDX_GRADIENTS = 0;
 constexpr size_t INPUT_IDX_X = 1;
 constexpr size_t INPUT_IDX_MIN = 2;
 constexpr size_t INPUT_IDX_MAX = 3;
-constexpr uint32_t MAX_RANK = 8;
 // Upper bound for the cross-core bp_min/bp_max merge workspace of split_mode=0 (2 * cores *
 // ceil(C, VL) * 4B). Above it the row split is abandoned for the bounded d-chunk split.
 constexpr uint64_t MAX_ROW_MERGE_WORKSPACE_BYTES = 512ull * 1024ull * 1024ull;
@@ -120,12 +119,6 @@ ge::graphStatus FakeQuantWithMinMaxVarsPerChannelGradientTiling::Init()
     size_t dimNum = xShape.GetDimNum();
     if (dimNum == 0) {
         OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(tilingContext->GetNodeName(), "rank", "x rank is 0");
-        return ge::GRAPH_FAILED;
-    }
-    if (dimNum > MAX_RANK) {
-        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(tilingContext->GetNodeName(), "rank",
-                                               (std::to_string(dimNum) + ", " + std::to_string(MAX_RANK)).c_str(),
-                                               "x rank exceeds max");
         return ge::GRAPH_FAILED;
     }
     int64_t numel = xShape.GetShapeSize();

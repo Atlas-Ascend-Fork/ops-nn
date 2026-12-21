@@ -67,9 +67,6 @@ static ge::graphStatus TilingPrepareForLambApplyOptimizerAssign(gert::TilingPars
 
 ge::graphStatus LambApplyOptimizerAssignTiling::GetShapeAttrsInfo()
 {
-    if (CheckLambApplyStorageFormats(context_, INPUT_NUM, kInputNames, OUTPUT_NUM, kOutputNames) != ge::GRAPH_SUCCESS) {
-        return ge::GRAPH_FAILED;
-    }
     if (CheckLambApplyDtypeConsistency(context_, INPUT_NUM, kInputNames, OUTPUT_NUM, kOutputNames) !=
         ge::GRAPH_SUCCESS) {
         return ge::GRAPH_FAILED;

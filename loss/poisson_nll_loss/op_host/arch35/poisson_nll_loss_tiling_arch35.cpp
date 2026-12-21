@@ -49,8 +49,6 @@ constexpr size_t ATTR_REDUCTION_IDX = 3;
 constexpr uint32_t REDUCTION_NONE = 0;
 constexpr uint32_t REDUCTION_SUM = 1;
 constexpr uint32_t REDUCTION_MEAN = 2;
-// Keep in sync with MAX_SUPPORTED_RANK in op_host/poisson_nll_loss_infershape.cpp.
-constexpr int64_t PNLL_MAX_SUPPORTED_RANK = 8;
 const gert::Shape g_pnll_vec1_shape = {1};
 
 inline const gert::Shape PnllEnsureNotScalar(const gert::Shape& inShape)
@@ -172,12 +170,6 @@ ge::graphStatus PoissonNllLossTiling::RunTiling(const PoissonNllLossCompileInfo*
     OP_CHECK_NULL_WITH_CONTEXT(context, inputTarget);
     const gert::Shape& xShape = inputX->GetStorageShape();
     const gert::Shape& targetShape = inputTarget->GetStorageShape();
-    OP_CHECK_IF(static_cast<int64_t>(xShape.GetDimNum()) > PNLL_MAX_SUPPORTED_RANK,
-                OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
-                    context->GetNodeName(), "input_x",
-                    (std::to_string(xShape.GetDimNum()) + ", " + std::to_string(PNLL_MAX_SUPPORTED_RANK)).c_str(),
-                    "the rank of input_x and target must not exceed 8"),
-                return ge::GRAPH_FAILED);
     // The kernel reads target with the split and offsets of input_x, so they must be equal-shaped;
     // negative dims (including unknown-dim markers) make the element count negative and corrupt the split arithmetic.
     OP_CHECK_IF(xShape.GetDimNum() != targetShape.GetDimNum(),

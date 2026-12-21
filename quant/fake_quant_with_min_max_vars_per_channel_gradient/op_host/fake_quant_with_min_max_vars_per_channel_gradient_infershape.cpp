@@ -92,7 +92,8 @@ static ge::graphStatus FakeQuantWithMinMaxVarsPerChannelGradientInferShape(gert:
                                    "the infer-shape context; check the InferShapeContext construction"),
         return ge::GRAPH_FAILED);
 
-    // Cross-input constraints (README): x rank in [1, 8]; gradients shape == x shape;
+    // Cross-input constraints (README): x rank must be at least 1 (last dim is the channel
+    // axis C), no upper bound; gradients shape == x shape;
     // min/max are 1-D with length == x last dim C and equal lengths. The kernel indexes
     // gradients/x/min/max linearly by channelNum_ = C, so a mismatch would cause out-of-range
     // device reads/writes. Unknown rank (dim_num == 0 on a dynamic-rank graph) is skipped here
@@ -105,10 +106,11 @@ static ge::graphStatus FakeQuantWithMinMaxVarsPerChannelGradientInferShape(gert:
         *bpMaxShape = *maxShape;
         return ge::GRAPH_SUCCESS;
     }
-    // Known rank, including the illegal rank-0 scalar: x rank must be in [1, 8].
-    if (xRank < 1U || xRank > 8U) {
+    // Known rank, including the illegal rank-0 scalar: x rank must be at least 1 (last dim is
+    // the channel axis C); no upper bound.
+    if (xRank < 1U) {
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "rank", std::to_string(xRank).c_str(),
-                                              "x rank out of range [1, 8]");
+                                              "x rank must be at least 1 (last dim is the channel axis C)");
         return ge::GRAPH_FAILED;
     }
     const size_t gradRank = gradShape->GetDimNum();

@@ -28,50 +28,6 @@
 
 namespace optiling {
 
-// Match op::IsPrivateFormat on the primary format (stripping subformat bits)
-// without pulling opdev/format_utils.h into host tiling headers.
-inline bool IsLambPrivateStorageFormat(ge::Format format)
-{
-    const auto primary = static_cast<ge::Format>(ge::GetPrimaryFormat(static_cast<int32_t>(format)));
-    switch (primary) {
-        case ge::FORMAT_NC1HWC0:
-        case ge::FORMAT_FRACTAL_Z:
-        case ge::FORMAT_NC1HWC0_C04:
-        case ge::FORMAT_FRACTAL_NZ:
-        case ge::FORMAT_NDC1HWC0:
-        case ge::FORMAT_FRACTAL_Z_3D:
-        case ge::FORMAT_FRACTAL_NZ_C0_16:
-        case ge::FORMAT_FRACTAL_NZ_C0_32:
-        case ge::FORMAT_FRACTAL_NZ_C0_2:
-        case ge::FORMAT_FRACTAL_NZ_C0_4:
-        case ge::FORMAT_FRACTAL_NZ_C0_8:
-            return true;
-        default:
-            return false;
-    }
-}
-
-// Reject private storage layouts (e.g. FRACTAL_NZ, NC1HWC0, FRACTAL_Z and their
-// subformats) that break contiguous elementwise indexing, while keeping public
-// linear storage formats (ND, NCHW, NHWC, etc.) accepted.
-inline ge::graphStatus CheckLambApplyStorageFormats(gert::TilingContext* context, int32_t inputNum,
-                                                    const char* const inputNames[], int32_t outputNum,
-                                                    const char* const outputNames[])
-{
-    for (int32_t i = 0; i < inputNum + outputNum; ++i) {
-        const bool isInput = i < inputNum;
-        auto desc = isInput ? context->GetInputDesc(i) : context->GetOutputDesc(i - inputNum);
-        OP_CHECK_NULL_WITH_CONTEXT(context, desc);
-        const auto format = desc->GetStorageFormat();
-        OP_CHECK_IF(IsLambPrivateStorageFormat(format),
-                    OP_LOGE_FOR_INVALID_FORMAT(
-                        context->GetNodeName(), isInput ? inputNames[i] : outputNames[i - inputNum],
-                        ge::TypeUtils::FormatToSerialString(format).c_str(), "a non-private storage format"),
-                    return ge::GRAPH_FAILED);
-    }
-    return ge::GRAPH_SUCCESS;
-}
-
 inline ge::graphStatus CheckLambApplyDtypeConsistency(gert::TilingContext* context, int32_t inputNum,
                                                       const char* const inputNames[], int32_t outputNum,
                                                       const char* const outputNames[])

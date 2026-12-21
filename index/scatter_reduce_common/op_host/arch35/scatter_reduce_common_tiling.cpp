@@ -62,21 +62,8 @@ static ge::graphStatus ResolveCoreNum(gert::TilingContext* context, uint64_t& co
 }
 
 // ascend950 图路径的入参校验(aclnn 侧在 CheckParams 另有一套, 此处独立成立同一契约):
-// var/updates 同 dtype、updates.shape == indices.shape + var.shape[1:]、维数上限 8。
-static ge::graphStatus CheckShapeDimNumLimit(const char* opName, uint64_t varDimNum, uint64_t indicesDimNum,
-                                             uint64_t updatesDimNum)
-{
-    constexpr uint64_t MAX_SUPPORT_DIM = 8;
-    OP_CHECK_IF(
-        varDimNum > MAX_SUPPORT_DIM || indicesDimNum > MAX_SUPPORT_DIM || updatesDimNum > MAX_SUPPORT_DIM,
-        OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
-            opName, "var, indices, updates",
-            (std::to_string(varDimNum) + ", " + std::to_string(indicesDimNum) + ", " + std::to_string(updatesDimNum)),
-            "the dim number of var, indices and updates must be less than or equal to 8"),
-        return ge::GRAPH_FAILED);
-    return ge::GRAPH_SUCCESS;
-}
-
+// var/updates 同 dtype、updates.shape == indices.shape + var.shape[1:]。
+// 维数无上限: IR def 四成员均 DynamicRankSupportFlag(true), 无 rank 限制。
 static ge::graphStatus CheckShapeRankEquality(const char* opName, const gert::Shape& varShape,
                                               const gert::Shape& indicesShape, const gert::Shape& updatesShape)
 {
@@ -147,11 +134,8 @@ static ge::graphStatus CheckScatterReduceShapes(gert::TilingContext* context)
     const auto& indicesShape = indicesShapePtr->GetStorageShape();
     const auto& updatesShape = updatesShapePtr->GetStorageShape();
     const uint64_t varDimNum = static_cast<uint64_t>(varShape.GetDimNum());
-    // 校验顺序即语义顺序, 不可重排: 维数上限 -> 0 维早退 -> 维值上限 -> 秩等式 -> varRef stride。
+    // 校验顺序即语义顺序, 不可重排: 0 维早退 -> 秩等式 -> varRef stride。
     // 各 helper 内部已打印具体拒绝原因(含维值/形状), 此处的 OP_LOGE 只标出失败环节。
-    OP_CHECK_IF(CheckShapeDimNumLimit(opName, varDimNum, static_cast<uint64_t>(indicesShape.GetDimNum()),
-                                      static_cast<uint64_t>(updatesShape.GetDimNum())) != ge::GRAPH_SUCCESS,
-                OP_LOGE(opName, "CheckShapeDimNumLimit failed"), return ge::GRAPH_FAILED);
     if (varDimNum == 0) {
         return ge::GRAPH_SUCCESS; // scalar var is degenerate; keep permissive (kernel treats varFirstDim as 1)
     }

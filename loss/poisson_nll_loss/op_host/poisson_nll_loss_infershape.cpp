@@ -29,8 +29,6 @@ static constexpr int64_t IDX_1 = 1;
 static constexpr size_t ATTR_REDUCTION_IDX = 3;
 static constexpr size_t ATTR_EPS_IDX = 2;
 static constexpr int64_t UNKNOWN_DIM_VALUE_ = -1LL;
-// Keep in sync with PNLL_MAX_SUPPORTED_RANK in op_host/arch35/poisson_nll_loss_tiling_arch35.cpp.
-static constexpr int64_t MAX_SUPPORTED_RANK = 8;
 
 static ge::graphStatus InferShapePoissonNllLoss(gert::InferShapeContext* context)
 {
@@ -41,23 +39,6 @@ static ge::graphStatus InferShapePoissonNllLoss(gert::InferShapeContext* context
     OP_CHECK_NULL_WITH_CONTEXT(context, inputShape);
     const gert::Shape* targetShape = context->GetInputShape(IDX_1);
     OP_CHECK_NULL_WITH_CONTEXT(context, targetShape);
-
-    // The rank limit is checked on each input separately, so a known rank over the limit is rejected
-    // even when the other input has an unknown rank.
-    OP_CHECK_IF(
-        !Ops::Base::IsUnknownRank(*inputShape) && static_cast<int64_t>(inputShape->GetDimNum()) > MAX_SUPPORTED_RANK,
-        OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
-            context->GetNodeName(), "input_x",
-            (std::to_string(inputShape->GetDimNum()) + ", " + std::to_string(MAX_SUPPORTED_RANK)).c_str(),
-            "the rank of input_x and target must not exceed 8"),
-        return GRAPH_FAILED);
-    OP_CHECK_IF(
-        !Ops::Base::IsUnknownRank(*targetShape) && static_cast<int64_t>(targetShape->GetDimNum()) > MAX_SUPPORTED_RANK,
-        OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
-            context->GetNodeName(), "target",
-            (std::to_string(targetShape->GetDimNum()) + ", " + std::to_string(MAX_SUPPORTED_RANK)).c_str(),
-            "the rank of input_x and target must not exceed 8"),
-        return GRAPH_FAILED);
 
     // input_x and target must have the exact same shape (non-broadcast operator).
     // This mirrors the ascend910b TBE entry gate `if not operator.eq(shape_input, shape_target): raise`

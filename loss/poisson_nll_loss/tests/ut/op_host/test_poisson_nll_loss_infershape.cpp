@@ -186,33 +186,34 @@ TEST_F(PoissonNllLossInfershapeTest, invalid_reduction_rejected)
     EXPECT_EQ(RunInferShapeOp(op), ge::GRAPH_FAILED);
 }
 
-TEST_F(PoissonNllLossInfershapeTest, rank9_rejected)
+// Rank is not capped at infershape: the compute consumes the flat element count, so rank has
+// no implementation dependency. reduction=none passes the input shape through.
+TEST_F(PoissonNllLossInfershapeTest, rank9_accepted)
 {
-    ge::op::PoissonNllLoss op;
-    op.UpdateInputDesc("input_x", create_desc({1, 1, 1, 1, 1, 1, 1, 1, 1}, ge::DT_FLOAT));
-    op.UpdateInputDesc("target", create_desc({1, 1, 1, 1, 1, 1, 1, 1, 1}, ge::DT_FLOAT));
-    SetPnllAttrs(op, 1e-8f, "none");
-    EXPECT_EQ(RunInferShapeOp(op), ge::GRAPH_FAILED);
+    DoInferCase({1, 1, 1, 1, 1, 1, 1, 1, 1}, ge::DT_FLOAT, "none", {1, 1, 1, 1, 1, 1, 1, 1, 1});
 }
 
-// The rank limit is checked on each input separately: a known rank over the limit is rejected even
-// when the other input has an unknown rank.
-TEST_F(PoissonNllLossInfershapeTest, rank9_with_unknown_rank_target_rejected)
+// Unknown-rank target skips the equal-shape check; reduction=none outputs input_x's shape.
+TEST_F(PoissonNllLossInfershapeTest, rank9_with_unknown_rank_target_accepted)
 {
     ge::op::PoissonNllLoss op;
     op.UpdateInputDesc("input_x", create_desc({1, 1, 1, 1, 1, 1, 1, 1, 1}, ge::DT_FLOAT));
     op.UpdateInputDesc("target", create_desc({-2}, ge::DT_FLOAT));
     SetPnllAttrs(op, 1e-8f, "none");
-    EXPECT_EQ(RunInferShapeOp(op), ge::GRAPH_FAILED);
+    EXPECT_EQ(RunInferShapeOp(op), ge::GRAPH_SUCCESS);
+    std::vector<int64_t> expected{1, 1, 1, 1, 1, 1, 1, 1, 1};
+    EXPECT_EQ(op.GetOutputDesc(0).GetShape().GetDims(), expected);
 }
 
-TEST_F(PoissonNllLossInfershapeTest, rank9_target_with_unknown_rank_input_rejected)
+TEST_F(PoissonNllLossInfershapeTest, rank9_target_with_unknown_rank_input_accepted)
 {
     ge::op::PoissonNllLoss op;
     op.UpdateInputDesc("input_x", create_desc({-2}, ge::DT_FLOAT));
     op.UpdateInputDesc("target", create_desc({1, 1, 1, 1, 1, 1, 1, 1, 1}, ge::DT_FLOAT));
     SetPnllAttrs(op, 1e-8f, "none");
-    EXPECT_EQ(RunInferShapeOp(op), ge::GRAPH_FAILED);
+    EXPECT_EQ(RunInferShapeOp(op), ge::GRAPH_SUCCESS);
+    std::vector<int64_t> expected{-2};
+    EXPECT_EQ(op.GetOutputDesc(0).GetShape().GetDims(), expected);
 }
 
 TEST_F(PoissonNllLossInfershapeTest, rank8_accepted)

@@ -133,10 +133,10 @@
 - 输入`min`、`max`必须为1-D Tensor（rank=1），且长度等于`x`最后一维的大小C。
 - `min`和`max`的长度必须一致。
 - `num_bits`取值范围为[2, 16]。
-- `x`的rank范围必须为[1, 8]，且各维非空（`C >= 1`、元素总数 > 0）。
+- `x`的维度数 ≥1（尾维为通道数C），无维数上限，且各维非空（`C >= 1`、元素总数 > 0）。
 - 支持动态shape：shape中的`-1`表示未知维、`-2`表示未知rank，运行期由实际输入确定；推导阶段对未知维不做跨输入比较。
 - 仅当某通道`min[c] == 0`且`max[c] == 0`（双零通道，TF特例）时，该通道`backprops_wrt_x`透传`gradients`、`backprops_wrt_min/max`为0；其余`max[c] <= min[c]`退化通道（`min[c] == max[c] != 0`、`max[c] < min[c]`）无透传特判，按Nudge原始公式求值（`scale <= 0`时nudged区间坍缩或反转、mask近乎为空），越界梯度正常计入`backprops_wrt_min/max`。
-- 约束校验位置：跨输入形状关系（`gradients`与`x`同形、`min`/`max`为rank-1且长度等于`x`最后一维C、`min`与`max`长度相等）与`x`的rank范围[1, 8]在Host InferShape阶段校验；`x`各维非空（`C >= 1`、元素总数 > 0）与`num_bits`取值范围在Tiling阶段校验（Tiling先于Kernel执行）。上述任一不满足时返回`GRAPH_FAILED`，非法输入不会下发到Kernel；数据类型由算子注册约束（仅FLOAT32）。
+- 约束校验位置：跨输入形状关系（`gradients`与`x`同形、`min`/`max`为rank-1且长度等于`x`最后一维C、`min`与`max`长度相等）与`x`的rank下限（≥1，尾维为通道轴C，无上限）在Host InferShape阶段校验；`x`各维非空（`C >= 1`、元素总数 > 0）与`num_bits`取值范围在Tiling阶段校验（Tiling先于Kernel执行）。上述任一不满足时返回`GRAPH_FAILED`，非法输入不会下发到Kernel；数据类型由算子注册约束（仅FLOAT32）。
 - Nudge中间量（`scale`、`zp`、`nudgedMin`、`nudgedMax`）与反向梯度均在FLOAT32下求值；`scale`严格按`(max[c]-min[c])/(qMax-qMin)`的**单步Sub后单步Div**计算（与同仓前向算子`FakeQuantWithMinMaxVarsPerChannel`及TF参考模型一致），以保证与参考实现逐位一致。
 - 特殊取值（`min`/`max`/`x`/`gradients`取`±FLT_MAX`、`±inf`或次正规数等）不在本算子定义域内：该域下`scale`、`nudgedMin/nudgedMax`、掩码与通道和由FLOAT32中间结果（可能出现`±inf`/`NaN`）与设备浮点行为共同决定，本文档不承诺其取值，对此类输入的比较结果不作为精度判定依据。
 
