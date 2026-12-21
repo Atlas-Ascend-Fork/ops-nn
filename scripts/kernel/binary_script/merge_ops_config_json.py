@@ -29,8 +29,9 @@ def write_json_file(file_path, merged_data):
     if not merged_data:
         return
     try:
+        content = json.dumps(merged_data, ensure_ascii=False, indent=2, allow_nan=False)
         with open(file_path, "w", encoding="utf-8") as f:
-            json.dump(merged_data, f, ensure_ascii=False, indent=2)
+            f.write(content)
     except Exception as e:
         print(f"write file {file_path} failed, exception:{e}")
         raise e
