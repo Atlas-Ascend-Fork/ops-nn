@@ -8,12 +8,28 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------
 
-file(GLOB CURRENT_DIRS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/*)
-if(NOT ENABLE_TEST AND NOT BENCHMARK)
-    list(REMOVE_ITEM CURRENT_DIRS tests)
+set(SUPPORT_COMPUTE_UNIT "ascend910_93" "ascend910b" "kirinx90" "kirin9030" "dav_3510")
+set(SUPPORT_TILING_DIR "arch22" "arch22" "arch22" "arch22" "arch35")
+
+add_all_modules_sources(
+    OPTYPE foreach_sub_scalar_list
+    ACLNNTYPE aclnn_exclude
+    COMPUTE_UNIT ${SUPPORT_COMPUTE_UNIT}
+    TILING_DIR ${SUPPORT_TILING_DIR}
+    DEPENDENCIES foreach_utils
+)
+
+add_kernel_sources(
+    COMPUTE_UNITS ascend910b ascend910_93 kirinx90 kirin9030
+    AUTO_SYNC false
+)
+
+add_kernel_sources(
+    KERNEL_SRC arch35/foreach_sub_scalar_list.cpp
+    COMPUTE_UNITS dav_3510
+    AUTO_SYNC false
+)
+
+if ((UT_TEST_ALL OR OP_KERNEL_UT) AND NOT UT_DONE)
+    AddOpTestCase(foreach_sub_scalar_list "ascend910B1" "-DDTYPE_SCALARS=float" foreach_utils)
 endif()
-foreach(SUB_DIR ${CURRENT_DIRS})
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${SUB_DIR}/CMakeLists.txt")
-        add_subdirectory(${SUB_DIR})
-    endif()
-endforeach()

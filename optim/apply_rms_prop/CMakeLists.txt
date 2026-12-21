@@ -14,4 +14,21 @@
 # dependency parser that expands ASCEND_COMPILE_OPS.
 set(SUPPORT_COMPUTE_UNIT "dav_3510")
 set(SUPPORT_TILING_DIR "arch35")
-add_modules_sources(HOSTNAME ${OPHOST_NAME} MODE PRIVATE DIR ${CMAKE_CURRENT_SOURCE_DIR} OPTYPE apply_rms_prop ACLNNTYPE aclnn_exclude COMPUTE_UNIT ${SUPPORT_COMPUTE_UNIT} TILING_DIR ${SUPPORT_TILING_DIR} DISABLE_IN_OPP TRUE DEPENDENCIES inplace_apply_rms_prop)
+
+add_all_modules_sources(
+    OPTYPE apply_rms_prop
+    ACLNNTYPE aclnn_exclude
+    COMPUTE_UNIT ${SUPPORT_COMPUTE_UNIT}
+    TILING_DIR ${SUPPORT_TILING_DIR}
+    DISABLE_IN_OPP TRUE
+    DEPENDENCIES inplace_apply_rms_prop
+)
+
+add_kernel_sources(
+    KERNEL_SRC apply_rms_prop.cpp
+    COMPUTE_UNITS dav_3510
+)
+
+if ((UT_TEST_ALL OR OP_KERNEL_UT) AND NOT UT_DONE)
+    AddOpTestCase(apply_rms_prop "ascend950pr_9599" "-DORIG_DTYPE_VAR=DT_FLOAT")
+endif()
