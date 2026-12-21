@@ -48,6 +48,9 @@ constexpr size_t WORKSPACE_NUM = 1;
 constexpr int64_t T_QUEUE_COUNT = 9; // 5 input + 4 output
 constexpr int64_t FP32_QUEUE_COUNT = 7;
 
+constexpr int ND_INPUT_INDICES[] = {1, 2, 3, 8};     // mg=1, ms=2, mom=3, grad=8
+constexpr int SCALAR_INPUT_INDICES[] = {4, 5, 6, 7}; // lr=4, rho=5, momentum=6, epsilon=7
+
 static const gert::Shape g_vec_1_shape = {1};
 
 static inline const gert::Shape EnsureNotScalar(const gert::Shape& in_shape)
@@ -94,7 +97,7 @@ static ge::graphStatus GetShapeAttrsInfo(gert::TilingContext* context, int64_t* 
     auto varDesc = context->GetInputDesc(0);
     OP_CHECK_NULL_WITH_CONTEXT(context, varDesc);
     *dataType = varDesc->GetDataType();
-    for (int idx : {1, 2, 3, 8}) { // mg=1, ms=2, mom=3, grad=8
+    for (int idx : ND_INPUT_INDICES) {
         auto inputShape = context->GetInputShape(idx);
         OP_CHECK_NULL_WITH_CONTEXT(context, inputShape);
         auto shape = EnsureNotScalar(inputShape->GetStorageShape());
@@ -140,7 +143,7 @@ static ge::graphStatus GetShapeAttrsInfo(gert::TilingContext* context, int64_t* 
     // shape keeps the user's rank 0), and some graph builders pass an explicit
     // 1-element {1} tensor. Accept both, reject anything with more than one element
     // or with rank > 1 (e.g. {2}, (1,1)).
-    for (int idx : {4, 5, 6, 7}) {
+    for (int idx : SCALAR_INPUT_INDICES) {
         auto scalarShape = context->GetInputShape(idx);
         OP_CHECK_NULL_WITH_CONTEXT(context, scalarShape);
         const gert::Shape& shape = scalarShape->GetStorageShape();
