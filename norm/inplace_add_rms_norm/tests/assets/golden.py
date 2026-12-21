@@ -105,17 +105,53 @@ def add_rms_v1(x1, x2, gamma, eps):
 def add_rms_v2(x1, x2, gamma, eps):
     """950 系列参考路径：残差和不提前转回低精度，全程 FP32（或 FP64）归约。
 
-    返回三元组 (y, rstd, x)：y 为归一化输出，rstd 为 FP32，x 为残差和。
+    TTK Promote 可能传入 FP64，常规行保留 FP64 高精度真值；
+    对 FP32 语义下残差含 Inf、分母（均方值 + epsilon）溢出为 Inf 或下溢为 0 的归约行，
+    按文档约束与 FP32 语义回落（溢出：rstd=0、y=0/NaN；下溢：rstd=Inf、y=Inf/NaN）。
+
+    返回三元组 (y, rstd, x)：y 为归一化输出，rstd 为计算精度，x 为残差和。
     """
     calc_dtype = (
         torch.float64
         if torch.float64 in (x1.dtype, x2.dtype, gamma.dtype)
         else torch.float32
     )
+    with np.errstate(over="ignore", under="ignore"):
+        eps_val = float(np.float32(eps))
     x = x1.type(calc_dtype) + x2.type(calc_dtype)
-    rstd = _rstd_of(x, gamma, eps)
+    rstd = _rstd_of(x, gamma, eps_val)
 
     y_fp32 = x * rstd * gamma.type(calc_dtype)
+
+    if calc_dtype == torch.float64 and x.numel() > 0:
+        # InplaceAddRmsNorm 仅支持 FP16/BF16/FP32，FP64 输入来自 TTK Promote。
+        # 直接在 FP32 下做残差加法与分母求值，避免 FP64 加法后二次舍入，
+        # 并覆盖残差 Inf、var_f32 + eps_val 溢出为 Inf 以及分母下溢为 0 的行；
+        # 其余常规行不受影响，保留 FP64 高精度真值。
+        reduce_ndim = len(gamma.shape)
+        prefix = x.shape[: len(x.shape) - reduce_ndim]
+        rstd_shape = (*prefix, *([1] * reduce_ndim))
+        x_f32 = x1.to(torch.float32) + x2.to(torch.float32)
+        var_f32 = (
+            x_f32.reshape((*prefix, -1))
+            .pow(2)
+            .mean(-1, keepdim=True)
+            .reshape(rstd_shape)
+        )
+        denom_f32 = var_f32 + eps_val
+        x_inf = torch.isinf(x_f32)
+        row_has_x_inf = (
+            x_inf.reshape((*prefix, -1)).any(dim=-1, keepdim=True).reshape(rstd_shape)
+        )
+        row_f32_fallback = torch.isinf(denom_f32) | (denom_f32 == 0) | row_has_x_inf
+        if row_f32_fallback.any():
+            rstd_f32 = torch.rsqrt(denom_f32)
+            y_f32 = (x_f32 * rstd_f32) * gamma.to(torch.float32)
+            rstd = torch.where(row_f32_fallback, rstd_f32.to(calc_dtype), rstd)
+            y_fp32 = torch.where(row_f32_fallback, y_f32.to(calc_dtype), y_fp32)
+        if x_inf.any():
+            x = torch.where(x_inf, x_f32.to(calc_dtype), x)
+
     y = y_fp32.type(x1.dtype)
     x = x.type(x1.dtype)
     return y, rstd, x
@@ -194,10 +230,10 @@ class InplaceAddRmsNormXpuRef:
 
 
 class AclnnInplaceAddRmsNormXpuRef(InplaceAddRmsNormXpuRef):
-    """torch 三方标杆（aclnn 形态，输出顺序 [y, x, rstd]）。"""
+    """torch 三方标杆（aclnn 形态，参数名对齐 aclnnInplaceAddRmsNorm，输出顺序 [y, x, rstd]）。"""
 
-    def __call__(self, x1, x2, gamma, epsilon=1e-6, **kwargs):
-        y, rstd, x = self._compute(x1, x2, gamma, epsilon)
+    def __call__(self, x1Ref, x2Ref, gamma, epsilon=1e-6, **kwargs):
+        y, rstd, x = self._compute(x1Ref, x2Ref, gamma, epsilon)
         return [y, x, rstd]
 
 

@@ -28,16 +28,37 @@ __spec__ = {
 
 
 def _rms_norm_reference(x, gamma, epsilon):
-    """FP32 reference matching the kernel's arithmetic (fp32 square/mean/rstd),
-    so fp32 overflow (rstd=0, y=0) and underflow (rstd=Inf, y=Inf) are reproduced."""
+    """Reference for ACLNN/E2E: preserves FP64 in Promote mode for normal rows,
+    while reproducing FP32 overflow (rstd=0, y=0/NaN) and underflow (rstd=Inf, y=Inf/NaN)."""
     import torch
 
-    x_calc = x.to(torch.float32)
-    gamma_calc = gamma.to(torch.float32)
+    calc_dtype = (
+        torch.float64 if torch.float64 in (x.dtype, gamma.dtype) else torch.float32
+    )
+    with np.errstate(over="ignore", under="ignore"):
+        eps_val = float(np.float32(epsilon))
+    x_calc = x.to(calc_dtype)
+    gamma_calc = gamma.to(calc_dtype)
     axes = tuple(range(x.dim() - gamma.dim(), x.dim()))
     variance = x_calc.square().mean(dim=axes, keepdim=True)
-    rstd = torch.rsqrt(variance + epsilon)
-    return (x_calc * rstd) * gamma_calc, rstd
+    rstd = torch.rsqrt(variance + eps_val)
+    y = (x_calc * rstd) * gamma_calc
+
+    if calc_dtype == torch.float64 and x.numel() > 0:
+        # RmsNorm 仅支持 FP16/BF16/FP32，FP64 输入来自 TTK Promote。
+        # 常规行保留 FP64 高精度真值；若该行在 FP32 语义下分母（均方值 + epsilon）
+        # 溢出为 Inf 或下溢为 0，回落 FP32 语义（溢出 rstd=0/y=0或NaN，下溢 rstd=Inf/y=Inf或NaN）。
+        x_f32 = x.to(torch.float32)
+        var_f32 = x_f32.square().mean(dim=axes, keepdim=True)
+        denom_f32 = var_f32 + eps_val
+        row_f32_fallback = torch.isinf(denom_f32) | (denom_f32 == 0)
+        if row_f32_fallback.any():
+            rstd_f32 = torch.rsqrt(denom_f32)
+            y_f32 = (x_f32 * rstd_f32) * gamma.to(torch.float32)
+            rstd = torch.where(row_f32_fallback, rstd_f32.to(calc_dtype), rstd)
+            y = torch.where(row_f32_fallback, y_f32.to(calc_dtype), y)
+
+    return y, rstd
 
 
 def rms_norm_golden(x, gamma, *, epsilon=1e-6, **kwargs):
@@ -55,14 +76,30 @@ def rms_norm_golden(x, gamma, *, epsilon=1e-6, **kwargs):
     """
     # 归约 gamma 覆盖的末尾各维并保留维度。R 为空时 mean 产生 NaN，
     # A 为空时 rstd 也为空；不使用 reshape(..., -1)，避免零维歧义。
-    # 按 kernel 的 fp32 语义计算：x/gamma 先转 fp32，平方、均值、rstd、y 均在 fp32
-    # 内完成，复现文档化的 fp32 平方溢出（均方值溢出为 Inf 时 rstd=0、y=0）。
-    x_calc = x.astype(np.float32)
-    gamma_calc = gamma.astype(np.float32)
+    # TTK Promote 传入 FP64 时，常规行保留 FP64 高精度真值；若某行在 FP32 语义下
+    # 分母（均方值 + epsilon）溢出为 Inf 或下溢为 0，则回落 FP32 语义。
+    calc_dtype = np.float64 if np.float64 in (x.dtype, gamma.dtype) else np.float32
+    x_calc = x.astype(calc_dtype)
+    gamma_calc = gamma.astype(calc_dtype)
     axes = tuple(range(x.ndim - gamma.ndim, x.ndim))
-    variance = np.mean(np.square(x_calc), axis=axes, keepdims=True)
-    rstd = 1 / np.sqrt(variance + epsilon)
-    y = (x_calc * rstd) * gamma_calc
+    with np.errstate(over="ignore", under="ignore", divide="ignore", invalid="ignore"):
+        eps_f32 = np.float32(epsilon)
+        eps_val = calc_dtype(eps_f32)
+        variance = np.mean(np.square(x_calc), axis=axes, keepdims=True)
+        rstd = calc_dtype(1.0) / np.sqrt(variance + eps_val)
+        y = (x_calc * rstd) * gamma_calc
+
+        if calc_dtype == np.float64 and x.size > 0:
+            x_f32 = x.astype(np.float32)
+            var_f32 = np.mean(np.square(x_f32), axis=axes, keepdims=True)
+            denom_f32 = var_f32 + eps_f32
+            row_f32_fallback = np.isinf(denom_f32) | (denom_f32 == 0)
+            if np.any(row_f32_fallback):
+                rstd_f32 = np.float32(1.0) / np.sqrt(denom_f32)
+                y_f32 = (x_f32 * rstd_f32) * gamma.astype(np.float32)
+                rstd = np.where(row_f32_fallback, rstd_f32.astype(np.float64), rstd)
+                y = np.where(row_f32_fallback, y_f32.astype(np.float64), y)
+
     return y.astype(x.dtype, copy=False), rstd
 
 

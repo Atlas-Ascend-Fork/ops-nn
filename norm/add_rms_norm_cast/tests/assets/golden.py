@@ -44,7 +44,7 @@ def _torch_to_numpy(tensor, np_dtype):
     """torch CPU 张量 → numpy，按输出 dtype 转换（bf16 经 uint16 位视图）。"""
     np_dtype = np.dtype(np_dtype)
     if np_dtype.name == "bfloat16":
-        return tensor.view(torch.float16).numpy().view(np_dtype)
+        return tensor.to(torch.bfloat16).view(torch.float16).numpy().view(np_dtype)
     return np.ascontiguousarray(tensor.numpy().astype(np_dtype, copy=False))
 
 
@@ -109,6 +109,8 @@ def add_rms_cast_v2(x1, x2, gamma, eps):
     返回四元组 (y1, y2, rstd, x)：y1 为 FP32 归一化输出，y2 为其 cast 结果。
     """
     calc_dtype = torch.float32
+    with np.errstate(over="ignore", under="ignore"):
+        eps_val = float(np.float32(eps))
     x = x1.type(calc_dtype) + x2.type(calc_dtype)
 
     if 0 in x.shape[: len(x.shape) - len(gamma.shape)]:
@@ -121,7 +123,7 @@ def add_rms_cast_v2(x1, x2, gamma, eps):
         .reshape(
             (*x.shape[: len(x.shape) - len(gamma.shape)], *([1] * len(gamma.shape)))
         )
-        + eps
+        + eps_val
     )
 
     tmpX = x * rstd
