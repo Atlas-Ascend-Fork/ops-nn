@@ -9,6 +9,8 @@
  */
 
 #include "group_norm_silu.h"
+#include "aclnn_kernels/cast.h"
+#include "opdev/platform.h"
 #include "opdev/aicpu/aicpu_task.h"
 #include "opdev/op_log.h"
 #include "opdev/op_executor.h"
@@ -23,6 +25,7 @@ using namespace op;
 
 namespace l0op {
 OP_TYPE_REGISTER(GroupNormSilu);
+OP_TYPE_REGISTER(GroupNormSwish);
 
 const std::tuple<aclTensor*, aclTensor*, aclTensor*> GroupNormSilu(const aclTensor* x, const aclTensor* gamma,
                                                                    const aclTensor* beta, int64_t numGroups, float eps,
@@ -33,6 +36,15 @@ const std::tuple<aclTensor*, aclTensor*, aclTensor*> GroupNormSilu(const aclTens
     auto nNum = (x->GetViewShape())[0];
     auto dtypeOut1 = x->GetDataType();
     const static NpuArch SOC_VERSION = GetCurrentPlatformInfo().GetCurNpuArch();
+    // A2/A3 的 GroupNormSwish 用中心化方差，避免大均值下两个二阶矩相减产生负值。
+    // 关闭激活时为普通组归一化，激活系数为 1 时与 SiLU 相同。
+    const bool useSwish = SOC_VERSION == NpuArch::DAV_2201 && gamma != nullptr && beta != nullptr &&
+                          x->GetViewShape().GetDimNum() <= 8 &&
+                          (gamma->GetDataType() == x->GetDataType() || gamma->GetDataType() == DataType::DT_FLOAT) &&
+                          (beta->GetDataType() == x->GetDataType() || beta->GetDataType() == DataType::DT_FLOAT);
+    if (useSwish && (gamma->GetDataType() == DataType::DT_FLOAT || beta->GetDataType() == DataType::DT_FLOAT)) {
+        dtypeOut1 = DataType::DT_FLOAT;
+    }
     if (Ops::NN::AclnnUtil::IsRegbase(SOC_VERSION)) {
         if (gamma != nullptr) {
             dtypeOut1 = gamma->GetDataType();
@@ -44,6 +56,26 @@ const std::tuple<aclTensor*, aclTensor*, aclTensor*> GroupNormSilu(const aclTens
     auto rstd = executor->AllocTensor(op::Shape({nNum, numGroups}), dtypeOut1, op::Format::FORMAT_ND);
     if (y == nullptr || mean == nullptr || rstd == nullptr) {
         OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "alloc output tensor failed.");
+        return std::tie(y, mean, rstd);
+    }
+    if (useSwish) {
+        // 对齐两个仿射参数的精度，以匹配 GroupNormSwish 的输入输出组合。
+        auto weight = gamma->GetDataType() == dtypeOut1 ? gamma : l0op::Cast(gamma, dtypeOut1, executor);
+        auto bias = beta->GetDataType() == dtypeOut1 ? beta : l0op::Cast(beta, dtypeOut1, executor);
+        if (weight == nullptr || bias == nullptr) {
+            return std::tuple(nullptr, nullptr, nullptr);
+        }
+        const char* dataFormat = "NCHW";
+        const auto ret = ADD_TO_LAUNCHER_LIST_AICORE(GroupNormSwish, OP_INPUT(x, weight, bias),
+                                                     OP_OUTPUT(y, mean, rstd),
+                                                     OP_ATTR(numGroups, dataFormat, eps, activateSilu, 1.0F));
+        OP_CHECK_ADD_TO_LAUNCHER_LIST_AICORE(ret != ACLNN_SUCCESS, return std::tuple(nullptr, nullptr, nullptr),
+                                             "GroupNormSwish 加入执行队列失败。");
+        if (dtypeOut1 != x->GetDataType()) {
+            // 保持 A2/A3 公开接口的统计量类型不变。
+            mean = const_cast<aclTensor*>(l0op::Cast(mean, x->GetDataType(), executor));
+            rstd = const_cast<aclTensor*>(l0op::Cast(rstd, x->GetDataType(), executor));
+        }
         return std::tie(y, mean, rstd);
     }
     auto retAicore = ADD_TO_LAUNCHER_LIST_AICORE(GroupNormSilu, OP_INPUT(x, gamma, beta), OP_OUTPUT(y, mean, rstd),

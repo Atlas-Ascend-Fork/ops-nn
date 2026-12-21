@@ -74,6 +74,19 @@ static const std::initializer_list<DataType>& GetDtypeSupportList(const NpuArch&
     }
 }
 
+static const aclTensor* GetAffineTemplate(const aclTensor* self, const aclTensor* gamma, const aclTensor* beta,
+                                          const NpuArch& npuArch)
+{
+    // A2/A3 中只传一侧 FP32 仿射参数时，另一侧的缺省值也使用 FP32。
+    // 类型检查与分配共用同一模板，避免在补齐缺省参数前拒绝合法的混精输入。
+    const auto* provided = gamma != nullptr ? gamma : beta;
+    if ((gamma == nullptr) != (beta == nullptr) && provided->GetDataType() == DataType::DT_FLOAT &&
+        npuArch == NpuArch::DAV_2201 && self->GetViewShape().GetDimNum() <= 8) {
+        return provided;
+    }
+    return self;
+}
+
 static bool CheckDtypeValid(const aclTensor* self, const aclTensor* gamma, const aclTensor* beta, const aclTensor* out,
                             const aclTensor* meanOut, const aclTensor* rstdOut, const NpuArch& npuArch)
 {
@@ -102,10 +115,9 @@ static bool CheckDtypeValid(const aclTensor* self, const aclTensor* gamma, const
             return false;
         }
     } else if (!Ops::NN::AclnnUtil::IsRegbase(npuArch) && (gamma != nullptr || beta != nullptr)) {
-        // 非RegBase平台单侧为空时，空侧会按self的dtype补齐（OnesLike/ZerosLike），
-        // 等效dtype组合仍需保持gamma与beta一致，否则会在kernel匹配阶段以内部错误码失败，此处提前按参数错误返回
-        auto gammaDtype = (gamma != nullptr) ? gamma->GetDataType() : self->GetDataType();
-        auto betaDtype = (beta != nullptr) ? beta->GetDataType() : self->GetDataType();
+        const auto fillDtype = GetAffineTemplate(self, gamma, beta, npuArch)->GetDataType();
+        auto gammaDtype = (gamma != nullptr) ? gamma->GetDataType() : fillDtype;
+        auto betaDtype = (beta != nullptr) ? beta->GetDataType() : fillDtype;
         if (gammaDtype != betaDtype) {
             std::string reason = "The dtype of gamma must be the same as the dtype of beta, because when one of gamma "
                                  "and beta is "
@@ -397,9 +409,10 @@ aclnnStatus aclnnGroupNormSiluGetWorkspaceSize(const aclTensor* self, const aclT
     auto selfContiguous = l0op::Contiguous(self, uniqueExecutor.get());
     CHECK_RET(selfContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
-    auto gammaContiguous = GetGamma(selfContiguous, gamma, selfContiguous->GetViewShape()[1], uniqueExecutor.get(),
+    const auto* affineTemplate = GetAffineTemplate(selfContiguous, gamma, beta, SOC_VERSION);
+    auto gammaContiguous = GetGamma(affineTemplate, gamma, selfContiguous->GetViewShape()[1], uniqueExecutor.get(),
                                     SOC_VERSION);
-    auto betaContiguous = GetBeta(selfContiguous, beta, selfContiguous->GetViewShape()[1], uniqueExecutor.get(),
+    auto betaContiguous = GetBeta(affineTemplate, beta, selfContiguous->GetViewShape()[1], uniqueExecutor.get(),
                                   SOC_VERSION);
     // 非 regbase 下 gamma/beta 为空会补 OnesLike/ZerosLike，nullptr 代表补齐失败；
     // regbase 下为空返回 nullptr 表示“不提供”，是合法的。因此仅当输入非空或非 regbase 时判空。
@@ -484,9 +497,10 @@ aclnnStatus aclnnGroupNormSiluV2GetWorkspaceSize(const aclTensor* self, const ac
     auto selfContiguous = l0op::Contiguous(self, uniqueExecutorV2.get());
     CHECK_RET(selfContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
-    auto gammaContiguous = GetGamma(selfContiguous, gamma, selfContiguous->GetViewShape()[1], uniqueExecutorV2.get(),
+    const auto* affineTemplate = GetAffineTemplate(selfContiguous, gamma, beta, SOC_VERSION);
+    auto gammaContiguous = GetGamma(affineTemplate, gamma, selfContiguous->GetViewShape()[1], uniqueExecutorV2.get(),
                                     SOC_VERSION);
-    auto betaContiguous = GetBeta(selfContiguous, beta, selfContiguous->GetViewShape()[1], uniqueExecutorV2.get(),
+    auto betaContiguous = GetBeta(affineTemplate, beta, selfContiguous->GetViewShape()[1], uniqueExecutorV2.get(),
                                   SOC_VERSION);
     // 非 regbase 下 gamma/beta 为空会补 OnesLike/ZerosLike，nullptr 代表补齐失败；
     // regbase 下为空返回 nullptr 表示“不提供”，是合法的。因此仅当输入非空或非 regbase 时判空。

@@ -8,4 +8,5 @@
 #/
 message(STATUS "=== Debug: start ops.norm.group_norm_silu.op_host.CMakeLists.txt ")
 
-add_modules_sources(HOSTNAME ${OPHOST_NAME} MODE PRIVATE DIR ${CMAKE_CURRENT_SOURCE_DIR} OPTYPE group_norm_silu ACLNNTYPE aclnn_exclude)
+add_modules_sources(HOSTNAME ${OPHOST_NAME} MODE PRIVATE DIR ${CMAKE_CURRENT_SOURCE_DIR} OPTYPE group_norm_silu ACLNNTYPE aclnn_exclude
+                    DEPENDENCIES group_norm_swish)
