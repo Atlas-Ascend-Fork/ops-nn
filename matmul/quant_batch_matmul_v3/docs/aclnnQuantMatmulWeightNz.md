@@ -23,7 +23,7 @@
 
 ## 功能说明
 
-- 接口功能：完成量化的矩阵乘计算。相似接口有aclnnMm（仅支持2维Tensor作为输入的矩阵乘）和aclnnBatchMatMul（仅支持三维的矩阵乘，其中第一维是Batch维度）。支持T-C、T-T、K-C、K-T、G-B、B-B、MX [量化模式](../../../docs/zh/context/quant_mode_introduction.md)。
+- 接口功能：完成量化的矩阵乘计算。相似接口有aclnnMm（仅支持2维Tensor作为输入的矩阵乘）和aclnnBatchMatMul（仅支持三维的矩阵乘，其中第一维是Batch维度）。支持T-C、T-T、K-C、K-T、G-B、B-B、MX[量化模式](../../../docs/zh/context/quant_mode_introduction.md)。
 
 - 计算公式：
 
@@ -107,7 +107,7 @@
   <details>
   <summary><term>Ascend 950PR&950DT系列产品</term></summary>
 
-  - G-B && B-B && MX量化模式：
+  - G-B、B-B、MX量化模式：
 
     $$
     out[m,n] = \sum_{j=0}^{kLoops-1} ((\sum_{k=0}^{gsK-1} (x1Slice * x2Slice))* (x1Scale[m/gsM, j] * x2Scale[j, n/gsN]))+bias[n]
@@ -173,7 +173,7 @@ aclnnStatus aclnnQuantMatmulWeightNz(
         <th>数据类型</th>
         <th>数据格式</th>
         <th>维度(shape)</th>
-        <th>非连续的Tensor</th>
+        <th>非连续Tensor</th>
       </tr>
     </thead>
     <tbody>
@@ -194,7 +194,7 @@ aclnnStatus aclnnQuantMatmulWeightNz(
         <td><ul><li>逻辑shape在transposeX2=false时为(batch,K,N)，为true时为(batch,N,K)。batch可不存在。</li><li>必须按NZ格式准备存储，存储shape及打包要求见下方产品和量化模式说明，不能将物理分块轴作为逻辑矩阵轴。</li></ul></td>
         <td>INT4<sup>1、3</sup>、INT8、INT32<sup>1、3</sup>、HIFLOAT8<sup>1、2</sup>、FLOAT4_E2M1<sup>1、2</sup>、FLOAT32<sup>1、2</sup>、FLOAT8_E4M3FN<sup>1、2</sup></td>
         <td>FRACTAL_NZ</td>
-        <td>逻辑2～6；存储4～8</td>
+        <td>逻辑2-6；存储4-8</td>
         <td>√</td>
       </tr>
       <tr>
@@ -204,17 +204,17 @@ aclnnStatus aclnnQuantMatmulWeightNz(
         <td><ul> <li>x1Scale是FLOAT8_E8M0时，各个维度表示：transposeX1为false时为(batch, m, ceil(k / 64), 2)，transposeX1为true时为(batch, ceil(k / 64), m, 2)，batch与x1的batch维度保持一致。</li> <li>非分组量化中，x1Scale为FLOAT32时shape为(m,)，m与x1的m一致；G-B、B-B等分组模式的shape见<a href="#约束说明">约束说明</a>。</li> <li>未使用左矩阵量化scale的场景传入nullptr；分组量化等需要该参数的场景必须提供，具体见<a href="#约束说明">约束说明</a>。</li></ul></td>
         <td>FLOAT32、FLOAT8_E8M0<sup>1、2</sup></td>
         <td>ND</td>
-        <td>1～7</td>
+        <td>1-7</td>
         <td>√</td>
       </tr>
       <tr>
         <td>x2Scale（const aclTensor*）</td>
         <td>输入</td>
         <td>表示量化参数，公式中的输入x2Scale。</td>
-        <td><ul> <li>x2Scale是FLOAT8_E8M0且为ND格式时，各个维度表示：transposeX2为false时为(batch, ceil(k / 64), n, 2)，transposeX2为true时为(batch, n, ceil(k / 64), 2)，batch与x2的batch维度保持一致。</li> <li>x2Scale是FLOAT8_E8M0且为NZ格式时（ScaleNZ），逻辑shape固定为(batch, ceil(k / 64), n, 2)，存储shape为(batch, ceil(n / 16), ceil(k / 64), 16, 2)，不随transposeX2改变。支持范围及限制见<a href="#scalenz约束">ScaleNZ约束</a>。</li> <li>非分组量化中，x2Scale为其他数据类型时shape为(1,)或(n,)，n与x2的n一致；分组模式及T-CG场景的shape见<a href="#约束说明">约束说明</a>。</li> <li>当x1、x2的数据类型为HIFLOAT8且x2为NZ格式时，静态量化场景下x2Scale支持UINT64、INT64；动态量化场景下x1Scale和x2Scale均支持FLOAT32。</li> <li>当原始输入类型不满足<a href="#约束说明">约束说明</a>中类型组合时，需提前调用TransQuantParamV2算子的aclnn接口来将scale转成INT64、UINT64数据类型。</li> </ul></td>
+        <td><ul> <li>x2Scale是FLOAT8_E8M0且为ND格式时，各个维度表示：transposeX2为false时为(batch, ceil(k / 64), n, 2)，transposeX2为true时为(batch, n, ceil(k / 64), 2)，batch与x2的batch维度保持一致。</li> <li>x2Scale是FLOAT8_E8M0且为NZ格式时（ScaleNZ），逻辑shape固定为(batch, ceil(k / 64), n, 2)，存储shape为(batch, ceil(n / 16), ceil(k / 64), 16, 2)，不随transposeX2改变。适用范围见<a href="#约束说明">约束说明</a>。</li> <li>非分组量化中，x2Scale为其他数据类型时shape为(1,)或(n,)，n与x2的n一致；分组模式及T-CG场景的shape见<a href="#约束说明">约束说明</a>。</li> <li>当x1、x2的数据类型为HIFLOAT8且x2为NZ格式时，静态量化场景下x2Scale支持UINT64、INT64；动态量化场景下x1Scale和x2Scale均支持FLOAT32。</li> <li>当原始输入类型不满足<a href="#约束说明">约束说明</a>中类型组合时，需提前调用TransQuantParamV2算子的aclnn接口来将scale转成INT64、UINT64数据类型。</li> </ul></td>
         <td>UINT64、INT64、FLOAT32、BFLOAT16<sup>1</sup>、FLOAT8_E8M0<sup>1、2</sup>、FLOAT16<sup>1、2</sup></td>
         <td>ND、FRACTAL_NZ</td>
-        <td>1～7（ND）<br/>3～7（NZ逻辑shape）<br/>4～8（NZ存储shape）</td>
+        <td>1-7（ND）<br/>3-7（NZ逻辑shape）<br/>4-8（NZ存储shape）</td>
         <td>√</td>
       </tr>
       <tr>
@@ -270,7 +270,7 @@ aclnnStatus aclnnQuantMatmulWeightNz(
       <tr>
         <td>transposeX1（bool）</td>
         <td>输入</td>
-        <td>表示x1的输入shape是否包含transpose。</td>
+        <td>表示是否转置x1。</td>
         <td>false表示不转置，true表示转置；可用组合见<a href="#约束说明">约束说明</a>。</td>
         <td>-</td>
         <td>-</td>
@@ -280,7 +280,7 @@ aclnnStatus aclnnQuantMatmulWeightNz(
       <tr>
         <td>transposeX2（bool）</td>
         <td>输入</td>
-        <td>表示x2的输入shape是否包含transpose。</td>
+        <td>表示是否转置x2。</td>
         <td>false表示不转置，true表示转置；可用组合见<a href="#约束说明">约束说明</a>。</td>
         <td>-</td>
         <td>-</td>
@@ -310,7 +310,7 @@ aclnnStatus aclnnQuantMatmulWeightNz(
       <tr>
         <td>workspaceSize（uint64_t*）</td>
         <td>输出</td>
-        <td>返回需要在Device侧申请的workspace大小，单位为字节。</td>
+        <td>返回需要在Device侧申请的workspace大小。</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -320,7 +320,7 @@ aclnnStatus aclnnQuantMatmulWeightNz(
       <tr>
         <td>executor（aclOpExecutor**）</td>
         <td>输出</td>
-        <td>返回op执行器，包含了算子计算流程。</td>
+        <td>返回算子执行器，包含了算子计算流程。</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -335,6 +335,7 @@ aclnnStatus aclnnQuantMatmulWeightNz(
     $$
     groupSize = groupSizeK | groupSizeN << 16 | groupSizeM << 32
     $$
+
     <!-- npu="310p" id16 -->
     <details>
 
@@ -366,6 +367,7 @@ aclnnStatus aclnnQuantMatmulWeightNz(
     - x2支持最后两根轴转置情况下的[非连续的Tensor](../../../docs/zh/context/non_contiguous_tensor.md)，其他场景的[非连续的Tensor](../../../docs/zh/context/non_contiguous_tensor.md)不支持。
     - 支持groupSize传非0。
     - A8W8全量化场景下，当输入x1的m为0或x2的n为0时，输出为空Tensor。
+    - x2Scale为NZ格式时，须满足[ScaleNZ约束](#scalenz约束)。
     </details>
     <!-- end id18 -->
 
@@ -383,7 +385,7 @@ aclnnStatus aclnnQuantMatmulWeightNz(
     </colgroup>
     <thead>
       <tr>
-        <th>返回码/状态码</th>
+        <th>返回码</th>
         <th>码值</th>
         <th>描述</th>
       </tr>
@@ -448,7 +450,7 @@ aclnnStatus aclnnQuantMatmulWeightNz(
       <tr>
         <td>executor（aclOpExecutor*）</td>
         <td>输入</td>
-        <td>op执行器，包含了算子计算流程。</td>
+        <td>算子执行器，包含了算子计算流程。</td>
       </tr>
       <tr>
         <td>stream（aclrtStream）</td>
@@ -525,16 +527,16 @@ aclnnStatus aclnnQuantMatmulWeightNz(
 <details>
 <summary><term>Ascend 950PR&950DT系列产品</term></summary>
 
-- **伪量化场景预处理方案说明：** 通过[aclnnNpuFormatCast](https://gitcode.com/cann/ops-math/blob/master/conversion/npu_format_cast/docs/aclnnNpuFormatCast.md)等公共接口对伪量化输入进行预处理的方案（包括以FLOAT32承载紧密排布的FLOAT4_E2M1的输入数据类型）将在后续版本废弃。为确保预处理结果符合算子输入要求，自CANN 9.3.0版本起，请在调本接口前统一使用[aclnnWeightQuantPreprocess](https://gitcode.com/cann/ops-math/blob/master/conversion/weight_quant_preprocess/docs/aclnnWeightQuantPreprocess.md)预处理输入。该接口会为输入确定芯片亲和的数据类型和排布格式，用户无需自行选择。预处理后的x2为NZ格式时调用本接口，为ND格式时需调用[aclnnQuantMatmulV5](../../quant_batch_matmul_v4/docs/aclnnQuantMatmulV5.md)。
+- 伪量化场景预处理方案说明：通过[aclnnNpuFormatCast](https://gitcode.com/cann/ops-math/blob/master/conversion/npu_format_cast/docs/aclnnNpuFormatCast.md)等公共接口对伪量化输入进行预处理的方案（包括以FLOAT32承载紧密排布的FLOAT4_E2M1的输入数据类型）将在后续版本废弃。为确保预处理结果符合算子输入要求，自CANN 9.3.0版本起，请在调用本接口前统一使用[aclnnWeightQuantPreprocess](https://gitcode.com/cann/ops-math/blob/master/conversion/weight_quant_preprocess/docs/aclnnWeightQuantPreprocess.md)预处理输入。该接口会为输入确定芯片亲和的数据类型和排布格式，用户无需自行选择。预处理后的x2为NZ格式时调用本接口，为ND格式时需调用[aclnnQuantMatmulV5](../../quant_batch_matmul_v4/docs/aclnnQuantMatmulV5.md)。
 
 - 其他量化场景，在调用本接口前需通过[aclnnNpuFormatCast](https://gitcode.com/cann/ops-math/blob/master/conversion/npu_format_cast/docs/aclnnNpuFormatCast.md)对format为ND的x2处理得到NZ格式。
 
 - 当原始ND的后两维中存在某一维度为1时，无法使用weightNz特性，本接口不支持此种场景。
 
-- **T-C量化 && T-T量化场景约束：**
-  <a id="T-C量化 && T-T量化"></a>
+- T-C、T-T量化场景约束：
+  <a id="T-C量化-T-T量化"></a>
   - 输入和输出支持以下数据类型组合：
-  <a id="输入和输出支持以下数据类型组合TC/TT"></a>
+    <a id="输入和输出支持以下数据类型组合TC/TT"></a>
 
       | x1 | x2 | x1Scale | x2Scale | x2Offset | yScale | bias | out |
       | --------------- | ----------- | ----------- | --------------- | ------------ | ------- | -------------------------- | ---------------------- |
@@ -549,10 +551,10 @@ aclnnStatus aclnnQuantMatmulWeightNz(
   - T-C量化场景下，x1Scale传入null，x2Scale的shape为(n,)，其中n与x2的n一致。
   - 不支持动态T-C或动态T-T量化。
 
-- **K-C量化 && K-T量化场景约束：**
-  <a id="K-C量化 && K-T量化"></a>
+- K-C、K-T量化场景约束：
+  <a id="K-C量化-K-T量化"></a>
   - 输入和输出支持以下数据类型组合：
-  <a id="输入和输出支持以下数据类型组合KC/KT"></a>
+    <a id="输入和输出支持以下数据类型组合KC/KT"></a>
 
       | x1 | x2 | x1Scale | x2Scale | x2Offset | yScale | bias | out |
       | -------------------- | -------------------- | ------- | --------------- | -------- | ------- | ------------------------- | ------------------------- |
@@ -565,10 +567,10 @@ aclnnStatus aclnnQuantMatmulWeightNz(
   - K-T量化场景下，x1Scale的shape为(m,)，x2Scale的shape为(1,)，其中m与x1的m一致。
   - 当x1与x2数据类型为FLOAT8_E4M3FN和HIFLOAT8时，仅支持transposeX1为false。
 
-- **G-B量化 && B-B量化场景约束：**
-  <a id="G-B量化 && B-B量化"></a>
+- G-B、B-B量化场景约束：
+  <a id="G-B量化-B-B量化"></a>
   - 输入和输出支持以下数据类型组合：
-  <a id="输入和输出支持以下数据类型组合GB/BB"></a>
+    <a id="输入和输出支持以下数据类型组合GB/BB"></a>
 
       | x1 | x2 | x1Scale | x2Scale | x2Offset | yScale | bias | out |
       | -------------------- | -------------------- | ------- | --------------- | -------- | ------- | ------------------------- | ------------------------- |
@@ -586,11 +588,11 @@ aclnnStatus aclnnQuantMatmulWeightNz(
   - G-B量化和B-B量化场景下，x1只支持非转置，x2和x2Scale的转置属性需要保持一致（当shape轴里有1，并且非动态图NZ场景，x和scale的转置属性可以不一致）。
   - Batch一致性说明：B-B量化场景不支持Batch一致性。即使开启Batch一致性开关，也不能保证输出满足Batch一致性要求。
 
-- **MX量化场景约束：**
-    <a id="MX量化"></a>
+- MX量化场景约束：
+  <a id="MX量化"></a>
 
   - 输入和输出支持以下数据类型组合：
-      <a id="输入和输出支持以下数据类型组合MX"></a>
+    <a id="输入和输出支持以下数据类型组合MX"></a>
 
       | x1 | x2 | x1Scale | x2Scale | x2Offset | yScale | bias | out |
       | --------------- | ------------- | ----------- | ----------- | -------- | ------ | ------------- | --------------------------- |
@@ -611,8 +613,8 @@ aclnnStatus aclnnQuantMatmulWeightNz(
     - 当transposeX2为false时，n必须大于2。
     - 当transposeX2为true时，n必须大于1。
 
-  - **ScaleNZ约束：**
-      <a id="scalenz约束"></a>
+  - ScaleNZ约束：
+    <a id="scalenz约束"></a>
 
     - 支持在调用本接口前，通过[aclnnNpuFormatCast](https://gitcode.com/cann/ops-math/blob/master/conversion/npu_format_cast/docs/aclnnNpuFormatCast.md)将ND格式的x2Scale转换为NZ格式（ScaleNZ），用于减少矩阵乘计算中的scale格式转换。x2必须为NZ格式（WeightNZ），不支持ND格式的x2搭配ScaleNZ。
     - 仅支持x1、x2均为FLOAT8_E4M3FN或均为FLOAT4_E2M1的MX全量化。x1Scale和x2Scale均为FLOAT8_E8M0，x1Scale保持ND格式；其余参数沿用上述MX全量化约束。
@@ -622,7 +624,7 @@ aclnnStatus aclnnQuantMatmulWeightNz(
     - 接口校验ScaleNZ的逻辑shape、存储shape、batch、stride和offset，不根据格式转换前的转置操作判断数据含义。调用者须保证scale的k、n轴及数据与x2对应。
     - ACLNN直调按本接口的两段式流程执行；使用ACLNN Graph时，在捕获前完成WeightNZ和ScaleNZ转换，再捕获本接口的计算。两种调用方式均须满足上述输入约束。
 
-- **伪量化场景下dtype和shape要求如下：**
+- 伪量化场景下dtype和shape要求如下：
 
     | 量化类型 | x1 dtype | x2 dtype | x1Scale dtype | x2Scale dtype | bias dtype | yScale dtype | out dtype | x1 shape | x2 shape | x1Scale shape | x2Scale shape | bias shape | yScale shape | [groupSizeM, groupSizeN, groupSizeK] |
     | --------------- | ------------ | -------------- | -------------- | ------------- | --------- | -------- | -------- | ---------- | -------------- | ------------ | ---------- | ------------ | --------------------------------------- | ------- |
@@ -643,11 +645,10 @@ aclnnStatus aclnnQuantMatmulWeightNz(
 
 ## 调用示例
 
-示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
+示例代码仅供参考，编译和运行方法见[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
 <!-- npu="950" id19 -->
-- <term>Ascend 950PR&950DT系列产品</term>：
-  MM_MX_A8W4场景下，先调用`aclnnWeightQuantPreprocess`同步预处理weight和weightScale，再调用本接口完成矩阵乘。
+- <term>Ascend 950PR&950DT系列产品</term>：MM_MX_A8W4场景下，先调用`aclnnWeightQuantPreprocess`同步预处理weight和weightScale，再调用本接口完成矩阵乘。
 
   ```cpp
   #include <cstdint>
@@ -930,11 +931,8 @@ aclnnStatus aclnnQuantMatmulWeightNz(
   ```
 
 <!-- end id19 -->
-
 <!-- npu="A3,910b" id13 -->
-- <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：
-
-  x2为NZ格式场景下的示例代码如下(transposeX2=false)。
+- <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：x2为NZ格式，transposeX2为false。
 
   ```cpp
   #include <cstdint>
@@ -1221,8 +1219,7 @@ aclnnStatus aclnnQuantMatmulWeightNz(
 
 <!-- end id13 -->
 <!-- npu="310p" id14 -->
-- <term>Atlas推理系列产品</term>：
-  x2为NZ格式场景下的示例代码如下(transposeX2=true)。
+- <term>Atlas推理系列产品</term>：x2为NZ格式，transposeX2为true。
 
   ```cpp
   #include <cstdint>
@@ -1539,8 +1536,7 @@ aclnnStatus aclnnQuantMatmulWeightNz(
 
 <!-- end id14 -->
 <!-- npu="950" id15 -->
-- <term>Ascend 950PR&950DT系列产品</term>：
-  x2为NZ格式场景下的示例代码如下(transposeX2=true)。
+- <term>Ascend 950PR&950DT系列产品</term>：x2为NZ格式，transposeX2为true。
 
   ```cpp
   #include <cstdint>

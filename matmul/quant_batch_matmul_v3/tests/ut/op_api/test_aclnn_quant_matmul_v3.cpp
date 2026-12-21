@@ -11,6 +11,7 @@
 #include <float.h>
 #include <array>
 #include <fstream>
+#include <memory>
 #include <vector>
 #include <thread>
 #include "gtest/gtest.h"
@@ -41,6 +42,7 @@ struct QuantBatchMatmulV3TestParam {
 struct QuantBatchMatmulV3CsvRow {
     string caseGroup;
     string caseName;
+    string socVersion;
     vector<int64_t> x1;
     vector<int64_t> x2;
     vector<int64_t> scale;
@@ -78,7 +80,7 @@ static vector<QuantBatchMatmulV3CsvRow> GetCsvRows()
 
     string line;
     bool skipHeader = true;
-    constexpr size_t kExpectedCols = 25UL;
+    constexpr size_t kExpectedCols = 26UL;
     while (std::getline(csvData, line)) {
         const string trimLine = Trim(line);
         if (trimLine.empty() || trimLine[0] == '#') {
@@ -120,6 +122,7 @@ static vector<QuantBatchMatmulV3CsvRow> GetCsvRows()
         row.transposeX1 = ParseBool(cols[idx++]);
         row.transposeX2 = ParseBool(cols[idx++]);
         row.checkRet = ParseBool(cols[idx++]);
+        row.socVersion = Trim(cols[idx++]);
         rows.push_back(row);
     }
     return rows;
@@ -153,6 +156,7 @@ static vector<QuantBatchMatmulV3TestParam> GetParams()
 
 struct QuantBatchMatmulV3SpecialTestParam {
     string caseName;
+    string socVersion;
     vector<int64_t> x1;
     aclDataType x1Type;
     aclFormat x1Format;
@@ -188,6 +192,7 @@ static vector<QuantBatchMatmulV3SpecialTestParam> GetSpecialParams()
         }
         QuantBatchMatmulV3SpecialTestParam param;
         param.caseName = row.caseName;
+        param.socVersion = row.socVersion;
         param.x1 = row.x1;
         param.x1Type = row.x1Type;
         param.x1Format = row.x1Format;
@@ -288,6 +293,12 @@ INSTANTIATE_TEST_SUITE_P(QuantBatchMatmulV3, l2_QuantBatchMatmulV3_test, testing
 TEST_P(l2_QuantBatchMatmulV3_special_test, ascend_special_csv_test)
 {
     const auto& param = GetParam();
+    std::unique_ptr<op::NpuArchManager> arch;
+    if (param.socVersion == "Dav3510") {
+        arch = std::make_unique<op::NpuArchManager>(Ops::Base::DAV_3510);
+    } else {
+        ASSERT_TRUE(param.socVersion.empty()) << "Unknown socVersion: " << param.socVersion;
+    }
     TensorDesc x1_desc = BuildTensorDesc(param.x1, param.x1Type, param.x1Format, param.x1Stride, param.x1StorageShape);
     TensorDesc x2_desc = BuildTensorDesc(param.x2, param.x2Type, param.x2Format, param.x2Stride, param.x2StorageShape);
     TensorDesc scale_desc = TensorDesc(param.scale, param.scaleType, ACL_FORMAT_ND);

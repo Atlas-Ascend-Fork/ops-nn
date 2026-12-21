@@ -40,7 +40,7 @@
 
 ## 函数原型
 
-本算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用aclnnSparse4to2QuantMatmulWeightNzGetWorkspaceSize接口获取计算所需workspace大小以及包含算子计算流程的执行器，再调用aclnnSparse4to2QuantMatmulWeightNz接口执行计算。
+每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnSparse4to2QuantMatmulWeightNzGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnSparse4to2QuantMatmulWeightNz”接口执行计算。
 
 ```cpp
 aclnnStatus aclnnSparse4to2QuantMatmulWeightNzGetWorkspaceSize(
@@ -295,7 +295,7 @@ aclnnStatus aclnnSparse4to2QuantMatmulWeightNz(
 - x、xScale、sparseWeightScale、非空的biasOptional和out允许使用偏移量非零的连续子视图。
 - sparseWeight和index须对应同一份权重。按各自的StorageShape申请内存，并拷贝包含补齐部分的完整数据。
 - 输入与输出的shape须满足参数表中的m、n、k对应关系，不支持Batch维度。
-- 确定性计算：
+- 确定性说明：
 
   <!-- npu="A3,910b" id7 -->
   - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：aclnnSparse4to2QuantMatmulWeightNz默认确定性实现。

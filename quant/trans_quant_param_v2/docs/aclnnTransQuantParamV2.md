@@ -23,29 +23,28 @@
 
 ## 功能说明
 
-- 接口功能：完成量化计算参数scale数据类型的转换，将FLOAT32的数据类型转换为硬件需要的UINT64、INT64类型。
+- 接口功能：将FLOAT32类型的scale和可选的offset编码为UINT64或INT64类型的量化参数。
 - 计算公式：
-  1. `out`为64位格式，初始为0。
 
-  2. 将处理后的`scale`按位重解释为UINT32，记为`scaleBits`，保留其高19位（bit 13~31，低13位清零），写入`out`的低32位，并将bit 46置1。位运算前扩展为UINT64，位编号从0开始。
+  - 将64位输出`out`初始化为0。
 
-     $$
-     out = out\ |\ (scaleBits\ \&\ 0xFFFFE000)\ |\ (1\ll46)
-     $$
-  3. 根据`offset`取值进行后续计算：
-     - 若`offset`不存在，不再进行后续计算。
-     - 若`offset`存在：
-       1. 先将`offset`按最近偶数舍入为整数，再截断到[-256, 255]。
+  - 将`scale`按位重解释为UINT32，记为`scaleBits`。将第13～31位写入`out`的对应位置，低13位清零，并将第46位置1。位编号从0开始，位运算前将`scaleBits`扩展为UINT64。
 
-          $$
-          offset = Max(Min(INT(Round(offset)),255),-256)
-          $$
+    $$
+    out = out\ |\ (scaleBits\ \&\ 0xFFFFE000)\ |\ (1\ll46)
+    $$
 
-       2. 再将`offset`按bit位保留9位并存储于`out`的bit 37~45。
+  - 未传入`offset`时，`out`保持不变。传入`offset`时，先将其舍入到最近的整数（中点取偶数），再将结果限制在`[-256, 255]`范围内。
 
-          $$
-          out = (out\ \&\ 0x4000FFFFFFFF)\ |\ ((offset\ \&\ 0x1FF)\ll37)
-          $$
+    $$
+    offset = Max(Min(INT(Round(offset)),255),-256)
+    $$
+
+    将处理后的`offset`的低9位写入`out`的第37～45位。
+
+    $$
+    out = (out\ \&\ 0x4000FFFFFFFF)\ |\ ((offset\ \&\ 0x1FF)\ll37)
+    $$
 
 ## 函数原型
 
@@ -163,7 +162,7 @@ aclnnStatus aclnnTransQuantParamV2(
     </colgroup>
     <thead>
       <tr>
-        <th>返回码/状态码</th>
+        <th>返回码</th>
         <th>码值</th>
         <th>描述</th>
       </tr>
@@ -229,7 +228,7 @@ aclnnStatus aclnnTransQuantParamV2(
 
 ## 约束说明
 
-- 确定性计算：aclnnTransQuantParamV2默认确定性实现。
+- 确定性说明：aclnnTransQuantParamV2默认确定性实现。
 - `scale`及传入的`offset`的元素总数均须在`[1, UINT32_MAX]`范围内。
 - 未传入offset时，out的shape与scale一致。
 - 传入offset时，out仅用于非分组矩阵乘算子。

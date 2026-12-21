@@ -2,7 +2,7 @@
 
 English | [简体中文](./README.md)
 
-Covers INT8/INT4 integer quantization, FP8/HIF8 per-block, MXFP8/MXFP4, per-token, and double-scale paths, plus WeightNZ / ScaleNZ layouts. For the operator specification, see [README](../README.md).
+Covers INT8/INT4 integer quantization, FP8/HIF8 per-block, MXFP8/MXFP4, per-token, and double-scale paths, plus WeightNZ / ScaleNZ layouts. For the operator specification, see [README](../README_en.md).
 
 | Directory | Content |
 | --- | --- |
@@ -18,7 +18,7 @@ Covers INT8/INT4 integer quantization, FP8/HIF8 per-block, MXFP8/MXFP4, per-toke
 
 ## Environment
 
-- Linux and Ascend 950 (the ST cases live in `arch35`, i.e. `ascend950`), with matching CANN and ops-tensor/Blaze. Install the current Host/API and Kernel operator packages; see the [build and installation guide](../../../docs/zh/install/build.md). Kernel UT also requires tikicpulib.
+- Linux and Ascend 950 (the ST cases live in `arch35`, i.e. `ascend950`), with matching CANN and ops-tensor/Blaze. Install the current Host/API and Kernel operator packages; see the [build and installation guide](../../../docs/en/install/build.md). Kernel UT also requires tikicpulib.
 - The TTK golden requires `torch`, `ml-dtypes`, and `en-dtypes>=0.0.4` (`assets/spec.py` imports them at module level). E2E calls `torch_npu.npu_quant_matmul` and additionally requires `torch_npu`.
 - The WeightNZ + ScaleNZ system tests additionally require `torch_npu` and the built custom ACLNN shared library.
 
@@ -111,5 +111,5 @@ python3 test_scalenz_input_contract.py --mode direct --smoke
 
 - The CPU golden computes the expected values and `TestSpec.compare` checks the outputs. Floating-point outputs use a relative tolerance and a maximum mismatch fraction of `0.001` each. Integer outputs must match element by element.
 - The absolute tolerance comes from the CSV field `absolute_precision` and defaults to `1e-8`. If `--compare` is omitted, the TestSpec selects `isclose` for floating-point outputs to use the same golden input precision as CI.
-- The Kernel path branches on the output dtype: `int32` ignores the scale, `int8` goes through requant (including offset), and floating-point outputs use the per-tensor / per-channel / per-block / MX scale rules. `determine_quant_mode` selects the branch from the scale dtype, rank, `group_size`, and transpose flags.
+- The Kernel golden computes the expected result based on the output data type. For `int32`, it returns the accumulated result directly. For `int8`, it calls `compute_requant` to apply the scale and optional offset. Floating-point outputs use per-tensor, per-channel, per-block, or MX scaling. `determine_quant_mode` selects the quantization mode based on the scale data type, rank, `group_size`, and transpose flags.
 - ACLNN and E2E reuse the same Kernel golden and only perform argument mapping and NZ→ND conversion, so all three paths share one numerical definition.

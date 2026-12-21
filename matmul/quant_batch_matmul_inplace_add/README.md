@@ -17,7 +17,7 @@
 
 - 计算公式：支持MX（Microscaling，微缩放）量化和HIFLOAT8的T-T（pertensor-pertensor，逐张量对逐张量）量化，模式说明见[量化模式介绍](../../docs/zh/context/quant_mode_introduction.md)。
 
-  以下公式中的$X_1$、$X_2$表示按转置属性解释后的矩阵，形状分别为$(M,K)$、$(K,N)$。M、N为结果矩阵的行数、列数，K为归约维度；$Y_{\mathrm{in}}$、$Y_{\mathrm{out}}$分别表示原地累加前后的y。
+  以下公式中的 $X_1$、$X_2$ 表示按转置属性解释后的矩阵，形状分别为 $(M,K)$、$(K,N)$。M、N为结果矩阵的行数、列数，K为归约维度；$Y_{\mathrm{in}}$、$Y_{\mathrm{out}}$ 分别表示原地累加前后的y。
 
   - MX量化：
 
@@ -28,7 +28,7 @@
     S_{1,m,j}S_{2,j,n}\right]
     $$
 
-    其中，$g_K=32$，$L=\lceil K/g_K\rceil$，$g_j=\min(g_K,K-jg_K)$。$S_1$、$S_2$为对应K分组的输入scale，最后一组可以不足32个元素。
+    其中，$g_K=32$，$L=\lceil K/g_K\rceil$，$g_j=\min(g_K,K-jg_K)$。$S_1$、$S_2$ 为对应K分组的输入scale，最后一组可以不足32个元素。
 
   - HIFLOAT8的T-T量化：
 
@@ -37,7 +37,7 @@
     \left(\sum_{k=0}^{K-1}X_{1,m,k}X_{2,k,n}\right)S_1S_2
     $$
 
-    其中，$S_1$、$S_2$分别对应x1_scale、x2_scale，均为形状为$(1,)$的缩放因子。
+    其中，$S_1$、$S_2$ 分别对应x1_scale、x2_scale，均为形状为 $(1,)$ 的缩放因子。
 
 ## 参数说明
 
@@ -62,7 +62,7 @@
   - x1_scale、x2_scale均为FLOAT8_E8M0，形状分别为`(ceil(K/64), M, 2)`、`(ceil(K/64), N, 2)`，其中ceil表示向上取整。
   - 最终分组大小为`[group_size_m, group_size_n, group_size_k]=[1, 1, 32]`。可显式设置group_size=4295032864；设置为32时，M、N方向的分组大小由形状推导。
   - MXFP4场景下，M、N须为非负偶数。x1、x2采用4位打包存储，每字节保存两个FLOAT4_E2M1元素；连续输入对应的字节存储形状分别为`(K, M/2)`、`(K, N/2)`。
-  - MXFP4场景下，当M、N、K均大于0时，还须同时满足$M\times K>2$、$N\times K>2$。
+  - MXFP4场景下，当M、N、K均大于0时，还须同时满足 $M\times K>2$、$N\times K>2$。
 - HIFLOAT8的T-T量化：
   - x1、x2均为HIFLOAT8，x1_scale、x2_scale均为FLOAT32且形状为`(1,)`。
   - group_size须为0。

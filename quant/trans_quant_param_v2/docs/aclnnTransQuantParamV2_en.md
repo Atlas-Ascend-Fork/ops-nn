@@ -23,34 +23,32 @@
 
 ## Function
 
-- Description: Converts the data type of the quantization parameter scale from FLOAT32 to UINT64 or INT64 as required by the hardware.
+- Function: Encodes the FLOAT32 scale and optional offset as UINT64 or INT64 quantization parameters.
 - Formula:
-  1. `out` is in 64-bit format and is initialized to 0.
 
-  2. Reinterpret the processed `scale` bitwise as UINT32, denoted by `scaleBits`. Preserve its highest 19 bits (bits 13–31, with the lowest 13 bits cleared), write them into the lowest 32 bits of `out`, and set bit 46 to 1. Widen the value to UINT64 before bitwise operations. Bit positions are numbered from 0.
+  - Initialize the 64-bit output `out` to 0.
 
-     $$
-     out = out\ |\ (scaleBits\ \&\ 0xFFFFE000)\ |\ (1\ll46)
-     $$
+  - Reinterpret `scale` as UINT32 and denote the bit pattern by `scaleBits`. Copy bits 13–31 to the corresponding bits of `out`, clear the lowest 13 bits, and set bit 46 to 1. Bit positions start at 0. Widen `scaleBits` to UINT64 before the bitwise operations.
 
-  3. Perform subsequent calculations based on the `offset` value:
-     - If `offset` does not exist, no further computation is performed.
-     - If `offset` exists:
-       1. Round `offset` to the nearest integer, resolving ties to even, and clamp it to [-256, 255].
+    $$
+    out = out\ |\ (scaleBits\ \&\ 0xFFFFE000)\ |\ (1\ll46)
+    $$
 
-          $$
-          offset = Max(Min(INT(Round(offset)),255),-256)
-          $$
+  - If `offset` is omitted, leave `out` unchanged. Otherwise, round `offset` to the nearest integer (ties to even) and clamp the result to `[-256, 255]`.
 
-       2. Preserve the lowest 9 bits of `offset` and store them in bits 37–45 of `out`.
+    $$
+    offset = Max(Min(INT(Round(offset)),255),-256)
+    $$
 
-          $$
-          out = (out\ \&\ 0x4000FFFFFFFF)\ |\ ((offset\ \&\ 0x1FF)\ll37)
-          $$
+    Write the lowest 9 bits of the clamped value to bits 37–45 of `out`.
+
+    $$
+    out = (out\ \&\ 0x4000FFFFFFFF)\ |\ ((offset\ \&\ 0x1FF)\ll37)
+    $$
 
 ## Function Prototype
 
-Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). Call the "aclnnTransQuantParamV2GetWorkspaceSize" API first to obtain the workspace size required for the computation and the executor containing the operator computation flow. Then call the "aclnnTransQuantParamV2" API to execute the computation.
+This operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). First call `aclnnTransQuantParamV2GetWorkspaceSize` to obtain the required workspace size and the executor. Then call `aclnnTransQuantParamV2` to run the computation.
 
 ```cpp
 aclnnStatus aclnnTransQuantParamV2GetWorkspaceSize(
@@ -152,7 +150,7 @@ aclnnStatus aclnnTransQuantParamV2(
 
 - **Return Value**
 
-  aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
+  aclnnStatus: Returns a status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
   The first-phase API performs input parameter validation and returns an error in the following scenarios:
 
@@ -164,7 +162,7 @@ aclnnStatus aclnnTransQuantParamV2(
     </colgroup>
     <thead>
       <tr>
-        <th>Return/Status Code</th>
+        <th>Return Code</th>
         <th>Value</th>
         <th>Description</th>
       </tr>
@@ -204,33 +202,33 @@ aclnnStatus aclnnTransQuantParamV2(
       <tr>
         <td>workspace (void*)</td>
         <td>Input</td>
-        <td>Address of the workspace memory allocated on the device.</td>
+        <td>Address of the workspace allocated on the device.</td>
       </tr>
       <tr>
         <td>workspaceSize (uint64_t)</td>
         <td>Input</td>
-        <td>Size of the workspace allocated on the device, as returned by aclnnTransQuantParamV2GetWorkspaceSize.</td>
+        <td>Size of the workspace allocated on the device returned by aclnnTransQuantParamV2GetWorkspaceSize.</td>
       </tr>
       <tr>
         <td>executor (aclOpExecutor*)</td>
         <td>Input</td>
-        <td>Operator executor that contains the computation steps.</td>
+        <td>Operator executor containing the computation steps.</td>
       </tr>
       <tr>
         <td>stream (const aclrtStream)</td>
         <td>Input</td>
-        <td>Specifies the stream for task execution.</td>
+        <td>Stream used to execute the task.</td>
       </tr>
     </tbody>
   </table>
 
 - **Return Value**
 
-  aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
+  aclnnStatus: Returns a status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
 ## Constraints
 
-- Deterministic computation: aclnnTransQuantParamV2 uses a deterministic implementation by default.
+- Determinism: aclnnTransQuantParamV2 uses a deterministic implementation by default.
 - The element counts of `scale` and `offset` (if provided) must each be in `[1, UINT32_MAX]`.
 - If offset is omitted, out has the same shape as scale.
 - If offset is provided, use out only with non-grouped matmul operators.

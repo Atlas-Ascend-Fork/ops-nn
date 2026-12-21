@@ -288,12 +288,12 @@ static QuantBatchMatmulV3TilingCsvLoadResult LoadParams(const std::string& socVe
             param.x1Dim = stol(testParam[idx++]);
             param.x2Dim = stol(testParam[idx++]);
             param.yDim = stol(testParam[idx++]);
-            param.batchA = stol(testParam[idx++]);
-            param.batchB = stol(testParam[idx++]);
-            param.batchC = stol(testParam[idx++]);
-            param.m = stol(testParam[idx++]);
-            param.k = stol(testParam[idx++]);
-            param.n = stol(testParam[idx++]);
+            param.batchA = stoll(testParam[idx++]);
+            param.batchB = stoll(testParam[idx++]);
+            param.batchC = stoll(testParam[idx++]);
+            param.m = stoll(testParam[idx++]);
+            param.k = stoll(testParam[idx++]);
+            param.n = stoll(testParam[idx++]);
             param.offsetFlag = stol(testParam[idx++]);
             param.pertokenFlag = stol(testParam[idx++]);
             param.biasFlag = stol(testParam[idx++]);
@@ -319,7 +319,7 @@ static QuantBatchMatmulV3TilingCsvLoadResult LoadParams(const std::string& socVe
             }
             constexpr size_t kX2KCol = 36UL;
             if (testParam.size() > kX2KCol && !Trim(testParam[kX2KCol]).empty()) {
-                param.x2K = stol(testParam[kX2KCol]);
+                param.x2K = stoll(testParam[kX2KCol]);
             }
             result.params.push_back(param);
         } catch (const std::exception& e) {

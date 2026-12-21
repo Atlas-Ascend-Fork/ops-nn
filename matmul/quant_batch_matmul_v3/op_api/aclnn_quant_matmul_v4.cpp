@@ -56,6 +56,9 @@ aclnnStatus aclnnQuantMatmulV3GetWorkspaceSize(const aclTensor* x1, const aclTen
             __func__, {{"x1", x1}, {"x2", x2}, {"scale", scale}, {"offset", offset}, {"bias", bias}, {"out", out}})) {
         return ACLNN_ERR_PARAM_INVALID;
     }
+    if (!Ops::NN::CheckQuantMatmulTilingLimits(x1, x2, nullptr, transposeX1, transposeX2, __func__)) {
+        return ACLNN_ERR_PARAM_INVALID;
+    }
     auto uniqueExecutor = CREATE_EXECUTOR();
     const aclTensor* tempPtr = nullptr;
     const aclTensor* tempYScalePtr = nullptr;
@@ -116,6 +119,9 @@ aclnnStatus aclnnQuantMatmulV4GetWorkspaceSize(const aclTensor* x1, const aclTen
                                                          {"pertokenScaleOptional", pertokenScaleOptional},
                                                          {"bias", bias},
                                                          {"out", out}})) {
+        return ACLNN_ERR_PARAM_INVALID;
+    }
+    if (!Ops::NN::CheckQuantMatmulTilingLimits(x1, x2, pertokenScaleOptional, transposeX1, transposeX2, __func__)) {
         return ACLNN_ERR_PARAM_INVALID;
     }
     auto uniqueExecutor = CREATE_EXECUTOR();

@@ -19,7 +19,7 @@ English | [简体中文](./README.md)
 
 - Formulas: Supports MX (Microscaling) quantization and HIFLOAT8 T-T (per-tensor–per-tensor) quantization. See [Introduction to Quantization Modes](../../docs/en/context/quant_mode_introduction.md).
 
-  In the following formulas, $X_1$ and $X_2$ are the matrices interpreted according to the transpose attributes, with shapes $(M,K)$ and $(K,N)$. M and N are the result matrix dimensions, and K is the reduction dimension. $Y_{\mathrm{in}}$ and $Y_{\mathrm{out}}$ denote y before and after in-place accumulation.
+  With the transpose settings applied, $X_1$ and $X_2$ have shapes $(M,K)$ and $(K,N)$, respectively. The result has M rows and N columns. K is the reduction dimension. In-place accumulation updates y from $Y_{\mathrm{in}}$ to $Y_{\mathrm{out}}$.
 
   - MX quantization:
 

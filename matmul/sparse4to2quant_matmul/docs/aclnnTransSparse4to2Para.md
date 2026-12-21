@@ -175,8 +175,8 @@ aclnnStatus aclnnTransSparse4to2Para(
   </colgroup>
   <thead>
     <tr>
-      <th>返回值</th>
-      <th>错误码</th>
+      <th>返回码</th>
+      <th>码值</th>
       <th>描述</th>
     </tr>
   </thead>
@@ -202,7 +202,7 @@ aclnnStatus aclnnTransSparse4to2Para(
 
 - 原始权重和压缩后权重的元素总数均不能超过int64_t的最大值。
 - 将压缩结果用于aclnnSparse4to2QuantMatmulWeightNz时，k不能超过65535，压缩权重和索引须配套使用。
-- 确定性计算：
+- 确定性说明：
 
   <!-- npu="A3,910b" id7 -->
   - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：aclnnTransSparse4to2Para默认确定性实现。

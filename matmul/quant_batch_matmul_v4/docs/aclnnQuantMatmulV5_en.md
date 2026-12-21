@@ -23,7 +23,7 @@
 
 ## Function
 
-- Description: Performs quantized matrix multiplication computation.
+- Description: Performs quantized matrix multiplication.
 
   <!-- npu="A3,910b" id7 -->
   - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>:
@@ -33,7 +33,7 @@
   <!-- npu="950" id8 -->
   - <term>Ascend 950PR&950DT products</term>:
 
-    This API is compatible with the Description of aclnnQuantMatmulV3 and aclnnQuantMatmulV4, and adds support for new features such as the G-B, B-B, T-CG, and MX [quantization modes](../../../docs/en/context/quant_mode_introduction.md). The x1 and x2 inputs additionally support data types such as FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8, and FLOAT4_E2M1. This API completes the quantized matrix multiplication computation, supporting a minimum input dimension of 2 and a maximum input dimension of 6. Similar APIs include aclnnMm (matrix multiplication that supports only 2-dimensional tensors as input) and aclnnBatchMatMul (matrix multiplication that supports only 3-dimensional tensors, where the first dimension is the batch dimension).
+    This API is compatible with aclnnQuantMatmulV3 and aclnnQuantMatmulV4 and adds support for the G-B, B-B, T-CG, and MX [quantization modes](../../../docs/en/context/quant_mode_introduction.md). The x1 and x2 inputs additionally support data types such as FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8, and FLOAT4_E2M1. It supports input tensors with 2 to 6 dimensions. Similar APIs include aclnnMm (matrix multiplication that supports only 2-dimensional tensors as input) and aclnnBatchMatMul (matrix multiplication that supports only 3-dimensional tensors, where the first dimension is the batch dimension).
 
   <!-- end id8 -->
 
@@ -42,7 +42,7 @@
   <!-- npu="A3,910b" id9 -->
   - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>:
 
-    Supports the K-C && K-T, T-C && T-T, G-B, and K-G [quantization modes](../../../docs/en/context/quant_mode_introduction.md). For the input and output data type combinations corresponding to different quantization modes, see [Constraints](#constraints).
+    Supports the K-C, K-T, T-C, T-T, G-B, and K-G [quantization modes](../../../docs/en/context/quant_mode_introduction.md). For the input and output data type combinations corresponding to different quantization modes, see [Constraints](#constraints).
 
     <details>
 
@@ -64,7 +64,7 @@
 
     <details>
 
-    <summary><strong>K-C && K-T quantization mode</strong></summary>
+    <summary><strong>K-C and K-T quantization modes</strong></summary>
 
     - x1Scale, no bias:
 
@@ -88,7 +88,7 @@
 
     <details>
 
-    <summary><strong>T-C && T-T quantization mode</strong></summary>
+    <summary><strong>T-C and T-T quantization modes</strong></summary>
 
     - No x1Scale or bias:
 
@@ -130,7 +130,7 @@
 
     <details>
 
-    <summary><strong>K-C Quantization Mode</strong></summary>
+    <summary><strong>K-C quantization mode</strong></summary>
 
     - x1Scale, no bias:
 
@@ -150,7 +150,7 @@
   <!-- npu="950" id11 -->
   - <term>Ascend 950PR&950DT products</term>:
 
-    Supports T-C && T-T, K-C && K-T, G-B, B-B, MX, T-CG, and K-G [quantization modes](../../../docs/en/context/quant_mode_introduction.md). For the input and output data type combination corresponding to different quantization modes, see [Constraints](#constraints).
+    Supports T-C, T-T, K-C, K-T, G-B, B-B, MX, T-CG, and K-G [quantization modes](../../../docs/en/context/quant_mode_introduction.md). For the input and output data type combination corresponding to different quantization modes, see [Constraints](#constraints).
 
     <details>
 
@@ -166,7 +166,7 @@
 
     <details>
 
-    <summary><strong>T-C && T-T quantization mode</strong></summary>
+    <summary><strong>T-C and T-T quantization modes</strong></summary>
 
     - x1 and x2 are INT8, no x1Scale, x2Scale is INT64/UINT64, optional parameter x2Offset is FLOAT32, and optional parameter bias is INT32:
 
@@ -198,7 +198,7 @@
 
     <details>
 
-    <summary><strong>K-C && K-T quantization mode</strong></summary>
+    <summary><strong>K-C and K-T quantization modes</strong></summary>
 
     - x1 and x2 are INT8, x1Scale is FLOAT32, x2Scale is BFLOAT16/FLOAT32, and the optional parameter bias is INT32;
       Or x1 and x2 are INT4, x1Scale is FLOAT32, x2Scale is BFLOAT16/FLOAT32, and the optional parameter bias is INT32:
@@ -221,7 +221,7 @@
 
     <details>
 
-    <summary><strong>G-B && B-B && MX quantization mode</strong></summary>
+    <summary><strong>G-B, B-B, and MX quantization modes</strong></summary>
 
       $$
       out[m,n] = \sum_{j=0}^{kLoops-1} ((\sum_{k=0}^{gsK-1} (x1Slice * x2Slice))* (x1Scale[m/gsM, j] * x2Scale[j, n/gsN]))+bias[n]
@@ -247,7 +247,7 @@ In the formulas, `x1` and `x2` are the matrices after applying the transpose att
 
 ## Function Prototype
 
-Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). First call the "aclnnQuantMatmulV5GetWorkspaceSize" API to obtain the workspace size required for the calculation and the executor that includes the calculation flow of the operator. Then call the "aclnnQuantMatmulV5" API to perform the calculation.
+This operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). First call `aclnnQuantMatmulV5GetWorkspaceSize` to obtain the required workspace size and the executor. Then call `aclnnQuantMatmulV5` to run the computation.
 
 ```cpp
 aclnnStatus aclnnQuantMatmulV5GetWorkspaceSize(
@@ -307,7 +307,7 @@ aclnnStatus aclnnQuantMatmulV5(
       <tr>
         <td>x1 (const aclTensor*)</td>
         <td>Input</td>
-        <td>Input x1 in the Formula.</td>
+        <td>Input x1 in the formula.</td>
         <td><ul><li>For empty-tensor support, see <a href="#empty-tensor-support">Empty Tensor Support</a>.</li><li>Supports <a href="../../../docs/en/context/non_contiguous_tensor.md">non-contiguous tensors</a>.</li></ul></td>
         <td>INT4, INT8, INT32, FLOAT8_E4M3FN<sup>1</sup>, FLOAT8_E5M2<sup>1</sup>, HIFLOAT8<sup>1</sup>, FLOAT4_E2M1<sup>1</sup></td>
         <td>ND</td>
@@ -397,7 +397,7 @@ aclnnStatus aclnnQuantMatmulV5(
       <tr>
         <td>transposeX1 (bool)</td>
         <td>Input</td>
-        <td>Indicates whether the input shape of x1 is transposed.</td>
+        <td>Indicates whether to transpose x1.</td>
         <td>false disables transposition and true enables it. For supported combinations, see <a href="#constraints">Constraints</a>.</td>
         <td>-</td>
         <td>-</td>
@@ -407,7 +407,7 @@ aclnnStatus aclnnQuantMatmulV5(
       <tr>
         <td>transposeX2 (bool)</td>
         <td>Input</td>
-        <td>Indicates whether the input shape of x2 is transposed.</td>
+        <td>Indicates whether to transpose x2.</td>
         <td>false disables transposition and true enables it. For supported combinations, see <a href="#constraints">Constraints</a>.</td>
         <td>-</td>
         <td>-</td>
@@ -418,7 +418,7 @@ aclnnStatus aclnnQuantMatmulV5(
         <td>groupSize (int64_t)</td>
         <td>Input</td>
         <td>Specifies the quantization group sizes along the m, n, and k dimensions.</td>
-        <td>Composed of the three values groupSizeM, groupSizeN, and groupSizeK in three directions. Each value occupies 16 bits, and the three values together occupy the low 48 bits of groupSize of the int64_t type (the value of the high 16 bits in groupSize is invalid). See the Formula below the table.</td>
+        <td>Packs groupSizeM, groupSizeN, and groupSizeK into the low 48 bits of the int64_t value groupSize. Each component occupies 16 bits. The upper 16 bits are unused. See the <a href="#f1">formula for groupSize</a>.</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -431,13 +431,13 @@ aclnnStatus aclnnQuantMatmulV5(
         <td><ul> <li>For empty tensor support, see <a href="#empty-tensor-support">Empty Tensor Support</a>.</li> </ul></td>
         <td>FLOAT16, INT8, BFLOAT16, INT32, FLOAT32<sup>1</sup></td>
         <td>ND</td>
-        <td>2–6. For specific restrictions, see <a href="#constraints">Constraints</a>.</td>
+        <td>2-6. For specific restrictions, see <a href="#constraints">Constraints</a>.</td>
         <td>√</td>
       </tr>
       <tr>
         <td>workspaceSize (uint64_t*)</td>
         <td>Output</td>
-        <td>Returns the workspace size to allocate on the device, in bytes.</td>
+        <td>Returns the size of the workspace to allocate on the device.</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -447,7 +447,7 @@ aclnnStatus aclnnQuantMatmulV5(
       <tr>
         <td>executor (aclOpExecutor**)</td>
         <td>Output</td>
-        <td>Returns the op executor, which includes calculation sub-computation flow.</td>
+        <td>Returns the operator executor, which contains the computation steps.</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -471,7 +471,7 @@ aclnnStatus aclnnQuantMatmulV5(
     - The superscript "1" in the data type column of the table above indicates a data type not supported by this series.
 
   <!-- end id13 -->
-  - Formula: <a name="f1"></a>
+  - <a id="f1"></a>Formula for groupSize:
 
     $$
     groupSize = groupSizeK | groupSizeN << 16 | groupSizeM << 32
@@ -479,7 +479,7 @@ aclnnStatus aclnnQuantMatmulV5(
 
 - **Return Value**
 
-  aclnnStatus: Returned status code. See [aclnn return codes](../../../docs/en/context/aclnn_return_code.md) for details.
+  aclnnStatus: Returns a status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
   The first-phase API performs input parameter validation and returns an error in the following scenarios:
 
@@ -491,7 +491,7 @@ aclnnStatus aclnnQuantMatmulV5(
     </colgroup>
     <thead>
       <tr>
-        <th>Return/Status Code</th>
+        <th>Return Code</th>
         <th>Value</th>
         <th>Description</th>
       </tr>
@@ -505,7 +505,7 @@ aclnnStatus aclnnQuantMatmulV5(
       <tr>
         <td>ACLNN_ERR_PARAM_INVALID</td>
         <td>161002</td>
-        <td><ul><li>x1, x2, or out violates the <a href="#empty-tensor-support">Empty Tensor Support</a> constraints, or an unsupported empty tensor is supplied for bias, x1Scale, x2Scale, or x2Offset.</li><li>A nonempty optional input is supplied for yScale, x1Offset, x2Offset, or yOffset in a mode that does not support it.</li><li>The data types or formats of x1, x2, bias, x1Scale, x2Scale, x2Offset, or out are outside the supported ranges.</li><li>The shapes of x1, x2, bias, x1Scale, x2Scale, x2Offset, or out fail validation.</li><li>groupSize fails validation, or groupSize is 0 and cannot be inferred from the shape relationships between x1/x2 and x1Scale/x2Scale.</li></ul></td>
+        <td><ul><li>x1, x2, or out violates the <a href="#empty-tensor-support">Empty Tensor Support</a> constraints, or an unsupported empty tensor is supplied for bias, x1Scale, x2Scale, or x2Offset.</li><li>A nonempty optional input is supplied for yScale, x1Offset, x2Offset, or yOffset in a mode that does not support it.</li><li>The data types or formats of x1, x2, bias, x1Scale, x2Scale, x2Offset, or out are outside the supported ranges.</li><li>The shapes of x1, x2, bias, x1Scale, x2Scale, x2Offset, or out fail validation. See <a href="#constraints">Constraints</a> for the shape limits.</li><li>groupSize fails validation, or groupSize is 0 and cannot be inferred from the shape relationships between x1/x2 and x1Scale/x2Scale.</li></ul></td>
       </tr>
       <tr>
         <td>ACLNN_ERR_INNER_CREATE_EXECUTOR</td>
@@ -546,50 +546,51 @@ aclnnStatus aclnnQuantMatmulV5(
       <tr>
         <td>workspace (void*)</td>
         <td>Input</td>
-        <td>Memory address of the workspace applied on the Device side.</td>
+        <td>Address of the workspace allocated on the device.</td>
       </tr>
       <tr>
         <td>workspaceSize (uint64_t)</td>
         <td>Input</td>
-        <td>Workspace size in bytes to allocate on the device, obtained from the first-stage aclnnQuantMatmulV5GetWorkspaceSize interface.</td>
+        <td>Size of the workspace allocated on the device, in bytes, returned by aclnnQuantMatmulV5GetWorkspaceSize.</td>
       </tr>
       <tr>
         <td>executor (aclOpExecutor*)</td>
         <td>Input</td>
-        <td>The op executor, which includes the calculation flow of the operator.</td>
+        <td>Operator executor containing the computation steps.</td>
       </tr>
       <tr>
         <td>stream (aclrtStream)</td>
         <td>Input</td>
-        <td>Specifies the Stream for task execution.</td>
+        <td>Stream used to execute the task.</td>
       </tr>
     </tbody>
   </table>
 
 - **Return Value**
 
-  aclnnStatus: Returned status code. See [aclnn return codes](../../../docs/en/context/aclnn_return_code.md) for details.
+  aclnnStatus: Returns a status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
 ## Constraints
 
-- Deterministic computation:
+- Determinism:
   - aclnnQuantMatmulV5 defaults to a deterministic implementation.
+
 <!-- npu="310p" id18 -->
 <details>
 
 <summary><term>Atlas inference products</term></summary>
 
-- **General Constraints:**
+- General Constraints:
   <a id="general-constraints"></a>
   - In the current version, yScale, x1Offset, x2Offset, and yOffset are not supported. Pass nullptr for these parameters.
 
   <details>
 
-  <summary><strong>K-C quantization scenario constraints:</strong></summary>
+  <summary><strong>Constraints for K-C quantization:</strong></summary>
   <a id="k-c-quantization-scenario-constraints"></a>
 
   - The input and output support the following data type combinations:
-  <a id="input-and-output-support-the-following-data-type-combinations-k-c--k-t"></a>
+    <a id="input-and-output-support-the-following-data-type-combinations-k-c--k-t"></a>
 
     | x1 | x2 | x1Scale | x2Scale | x1Offset | x2Offset | yScale | yOffset | bias | out |
     | ----------- | ------------ | ----------- | ----------- | ----------- | ----------- | ------- | ----------- | ------------ | ------------------- |
@@ -600,7 +601,7 @@ aclnnStatus aclnnQuantMatmulV5(
   - Constraints on x2:
     - The last dimension size of x2 cannot exceed 65535, and transposeX2 only supports true.
     - The dimensions are: (batch, k1, n1, n0, k0), where batch may be absent, k0 = 32, n0 = 16. The k in x1 shape and k1 in x2 shape must satisfy the following relationship: ceil(k / 32) = k1.
-    - x2 needs to be processed by [aclnnTransMatmulWeight](https://gitcode.com/cann/ops-math/blob/master/conversion/trans_data/docs/aclnnTransMatmulWeight.md) to convert x2 in ND format into an AI processor-affine data layout.
+    - x2 needs to be processed by [aclnnTransMatmulWeight](https://gitcode.com/cann/ops-math/blob/master/conversion/trans_data/docs/aclnnTransMatmulWeight_en.md) to convert x2 in ND format into an AI processor-affine data layout.
   - Constraints on x1Scale: The data format supports ND, and the shape is 1D (t,), where t = m, and m is the same as m of x1.
   - x2Scale constraint: The data format supports ND. The shape is 1D (t,), where t = n, and n is consistent with the n of x2.
   - Bias constraint: The data format supports ND, and the shape supports 1D (n,) or 3D (batch, 1, n), where n is consistent with n of x2.
@@ -614,7 +615,7 @@ aclnnStatus aclnnQuantMatmulV5(
 
 <summary><term>Atlas A2 products</term>, <term>Atlas A3 products</term></summary>
 
-- **General Constraints:**
+- General Constraints:
   <a id="general-constraint1"></a>
   - When transposeX1 is false, the dimensions of X1 represent: (batch, m, k). When transposeX1 is true, the dimensions of X1 represent: (batch, k, m). The batch dimension may be absent.
   - The constraints on transposeX2 are as follows:
@@ -641,11 +642,11 @@ aclnnStatus aclnnQuantMatmulV5(
 
   <details>
 
-  <summary><strong>G-B quantization scenario constraints:</strong></summary>
+  <summary><strong>Constraints for G-B quantization:</strong></summary>
   <a id="g-b-quantization"></a>
 
   - The input and output support the following data type combinations:
-  <a id="input-and-output-support-the-following-data-type-combinations-gb"></a>
+    <a id="input-and-output-support-the-following-data-type-combinations-gb"></a>
 
     | x1 | x2 | x1Scale | x2Scale | x2Offset | yScale | bias | yOffset | out |
     | ------------------------- | ------------------------- | ----------- | ----------- | ----------- | ------- | ------------ | ----------- | -------------------------------------- |
@@ -666,11 +667,11 @@ aclnnStatus aclnnQuantMatmulV5(
 
   <details>
 
-  <summary><strong>T-C && T-T && K-C && K-T quantization scenario constraints:</strong></summary>
+  <summary><strong>Constraints for T-C, T-T, K-C, and K-T quantization:</strong></summary>
   <a id="t-c--t-t--k-c--k-t-quantization"></a>
 
   - The input and output support the following data type combinations:
-  <a id="supported-input-output-types-k-c-k-t-2"></a>
+    <a id="supported-input-output-types-k-c-k-t-2"></a>
 
     | x1 | x2 | x1Scale | x2Scale | x2Offset | yScale | bias | yOffset | out |
     | ------------------------- | ------------------------- | ----------- | ----------- | ----------- | ------- | ------------ | ----------- | -------------------------------------- |
@@ -698,9 +699,9 @@ aclnnStatus aclnnQuantMatmulV5(
       - Currently, only 2D ND format is supported.
       - When transposeX2 is true, the dimension is (n, ceil(k / 8)), and k must be a multiple of 8.
       - When transposeX2 is false, the dimension is (k, ceil(n / 8)), and n must be a multiple of 8.
-      - Use the aclnnConvertWeightToINT4Pack API to complete the data format conversion of x2 from INT32 (1 int32 stores 1 int4 in bits 0-3) to INT32 (1 int32 stores 8 int4 values) or INT4 (1 int4 represents 1 int4). See specifically [aclnnConvertWeightToINT4Pack API](../../convert_weight_to_int4_pack/docs/aclnnConvertWeightToINT4Pack_en.md).
+      - Use the aclnnConvertWeightToINT4Pack API to complete the data format conversion of x2 from INT32 (1 INT32 stores 1 INT4 in bits 0-3) to INT32 (1 INT32 stores 8 INT4 values) or INT4 (1 INT4 represents 1 INT4). See specifically [aclnnConvertWeightToINT4Pack API](../../convert_weight_to_int4_pack/docs/aclnnConvertWeightToINT4Pack_en.md).
   - Constraints on x1Scale: The data format supports ND, and the shape is 1D (t,), where t = m, and m is the same as m of x1.
-  - Constraints of x2Scale: The data format supports ND, and the shape is 1D (t,). t = 1 or n, where n is the same as the n of x2. When the x1 data type is INT8 and the x2 data type is int32, only t = n is supported.
+  - Constraints of x2Scale: The data format supports ND, and the shape is 1D (t,). t = 1 or n, where n is the same as the n of x2. When the x1 data type is INT8 and the x2 data type is INT32, only t = n is supported.
   - x2Offset constraint: The data format supports ND. The shape is 1D (t,), where t = 1 or n, and n is consistent with n of x2.
   - bias constraint:
     - The data format supports ND. The shape supports 1D (n,) or 3D (batch, 1, n), where n is consistent with n of x2.
@@ -712,11 +713,11 @@ aclnnStatus aclnnQuantMatmulV5(
 
   <details>
 
-  <summary><strong>K-G quantization scenario constraints:</strong></summary>
+  <summary><strong>Constraints for K-G quantization:</strong></summary>
   <a id="k-g-quantization"></a>
 
   - The input and output support the following data type combinations:
-  <a id="input-and-output-support-the-following-data-type-combinations-k-g"></a>
+    <a id="input-and-output-support-the-following-data-type-combinations-k-g"></a>
 
       | x1 | x2 | x1Scale | x2Scale | x2Offset | yScale | bias | yOffset | out |
       | ------------------------- | ------------------------- | ----------- | ----------- | ----------- | ------- | ------------ | ----------- | -------------------------------------- |
@@ -749,10 +750,17 @@ aclnnStatus aclnnQuantMatmulV5(
 
 <summary><term>Ascend 950PR&950DT products</term></summary>
 
-- **General Constraints:**
+- General Constraints:
   <a id="general-constraint2"></a>
 
+  - For A8W8 and A4W4 full quantization, the following shape limits apply when both x1 and x2 are nonempty tensors:
+    - Each logical dimension of x1 and x2 (m, n, k, or a batch dimension) must be at most $2^{31}-1$.
+    - The product of the batch dimensions after broadcasting must be at most $2^{32}-1$.
+    - Each of x1, x2, and out may contain at most $2^{63}-1$ logical elements.
+    - For static INT4 quantization (with `x1Scale` omitted), when x2 is two-dimensional, the product of m and all batch dimensions of x1 must be at most $2^{31}-1$.
+    - For INT4 values packed into INT32, all limits apply to the unpacked INT4 shape.
   - This interface supports only ND x2 and x2Scale. For NZ weights or ScaleNZ, use [aclnnQuantMatmulWeightNz](../../quant_batch_matmul_v3/docs/aclnnQuantMatmulWeightNz_en.md) and satisfy its quantization-mode and format constraints.
+  - For weight-only quantization, starting with CANN 9.3.0, use [aclnnWeightQuantPreprocess](https://gitcode.com/cann/ops-math/blob/master/conversion/weight_quant_preprocess/docs/aclnnWeightQuantPreprocess_en.md) before calling this API. It selects the data type and layout for the target processor. If the resulting x2 is in ND format, call this API. If it is in NZ format, call [aclnnQuantMatmulWeightNz](../../quant_batch_matmul_v3/docs/aclnnQuantMatmulWeightNz_en.md).
   - INT4 inputs support only transposeX1=false.
   - When transposeX1 is false, x1 has shape (batch, m, k); when true, it has shape (batch, k, m). batch represents the leading 0–4 dimensions; 0 means no batch dimensions.
   - When transposeX2 is false, x2 has shape (batch, k, n); when true, it has shape (batch, n, k). batch represents the leading 0–4 dimensions; 0 means no batch dimensions. k must match k in the shape of x1.
@@ -789,11 +797,11 @@ aclnnStatus aclnnQuantMatmulV5(
 
   <details>
 
-  <summary><strong>Constraints for T-C quantization && T-T quantization use cases:</strong></summary>
+  <summary><strong>Constraints for T-C and T-T quantization:</strong></summary>
   <a id="t-c-quantization--t-t-quantization"></a>
 
   - The input and output support the following data type combinations:
-  <a id="input-and-output-support-the-following-data-type-combinations-tc-tt"></a>
+    <a id="input-and-output-support-the-following-data-type-combinations-tc-tt"></a>
 
       | x1 | x2 | x1Scale | x2Scale | x2Offset | yScale | bias | out |
       | ------------------------- | ------------------------- | ----------- | ----------- | -------- | ------- | ------- | -------------------------------------- |
@@ -830,11 +838,11 @@ aclnnStatus aclnnQuantMatmulV5(
 
   <details>
 
-  <summary><strong>Constraints on K-C quantization and K-T quantization scenarios:</strong></summary>
+  <summary><strong>Constraints for K-C and K-T quantization:</strong></summary>
   <a id="k-c-quantization--k-t-quantization"></a>
 
   - The input and output support the following data type combinations:
-  <a id="input-and-output-support-the-following-data-type-combinations-kc-kt"></a>
+    <a id="input-and-output-support-the-following-data-type-combinations-kc-kt"></a>
 
       | x1 | x2 | x1Scale | x2Scale | x2Offset | yScale | bias | out |
       | ------------------------- | ------------------------- | ----------- | ----------- | -------- | ------- | ------- | -------------------------------------- |
@@ -861,16 +869,16 @@ aclnnStatus aclnnQuantMatmulV5(
 
   <details>
 
-  <summary><strong>Constraints on G-B quantization and B-B quantization scenarios:</strong></summary>
+  <summary><strong>Constraints for G-B and B-B quantization:</strong></summary>
   <a id="g-b-quantization--b-b-quantization"></a>
 
   - The input and output support the following data type combinations:
-  <a id="input-and-output-support-the-following-data-type-combinations-gbbb"></a>
+    <a id="input-and-output-support-the-following-data-type-combinations-gbbb"></a>
 
       | x1 | x2 | x1Scale | x2Scale | x2Offset | yScale | bias | out |
       | ------------------------- | ------------------------- | ----------- | ----------- | -------- | ------- | ------- | -------------------------------------- |
-      | FLOAT8_E4M3FN/FLOAT8_E5M2 | FLOAT8_E4M3FN/FLOAT8_E5M2 | FLOAT32 | FLOAT32 | null | null | null | FLOAT16/BFLOAT16/  FLOAT32 |
-      | HIFLOAT8 | HIFLOAT8 | FLOAT32 | FLOAT32 | null | null | null | FLOAT16/BFLOAT16/  FLOAT32 |
+      | FLOAT8_E4M3FN/FLOAT8_E5M2 | FLOAT8_E4M3FN/FLOAT8_E5M2 | FLOAT32 | FLOAT32 | null | null | null | FLOAT16/BFLOAT16/FLOAT32 |
+      | HIFLOAT8 | HIFLOAT8 | FLOAT32 | FLOAT32 | null | null | null | FLOAT16/BFLOAT16/FLOAT32 |
       | INT8 | INT8 | FLOAT32 | FLOAT32 | null | null | FLOAT32 | BFLOAT16 |
 
   - Relationship between x1, x2, x1Scale, x2Scale, and groupSize values:
@@ -890,11 +898,11 @@ aclnnStatus aclnnQuantMatmulV5(
 
   <details>
 
-  <summary><strong>MX quantization use case constraints:</strong></summary>
+  <summary><strong>Constraints for MX quantization:</strong></summary>
   <a id="mx-quantization"></a>
 
   - The input and output support the following data type combinations:
-  <a id="input-and-output-support-the-following-data-type-combinations-mx"></a>
+    <a id="input-and-output-support-the-following-data-type-combinations-mx"></a>
 
       | Quantization mode | x1 | x2 | x1Scale | x2Scale | x2Offset | yScale | bias | out |
       | ------- | ------------------------- | ------------------------- | ----------- | ----------- | -------- | ------- | ------- | -------------------------------------- |
@@ -923,11 +931,11 @@ aclnnStatus aclnnQuantMatmulV5(
 
   <details>
 
-  <summary><strong>T-CG quantization scenario constraints:</strong></summary>
+  <summary><strong>Constraints for T-CG quantization:</strong></summary>
   <a id="t-cg-quantization"></a>
 
   - The input and output support the following data type combinations:
-  <a id="input-and-output-support-the-following-data-type-combinations-tcg"></a>
+    <a id="input-and-output-support-the-following-data-type-combinations-tcg"></a>
 
       | x1 | x2 | x1Scale | x2Scale | x2Offset | yScale | bias | out |
       | ------------------------- | ------------------------- | ----------- | ----------- | -------- | ------- | ------- | -------------------------------------- |
@@ -941,7 +949,7 @@ aclnnStatus aclnnQuantMatmulV5(
 
   - In T-CG quantization mode, the yScale data type supports INT64 and UINT64, the data format supports ND, and the shape supports 2 dimensions, expressed as (1, n). When the original input type does not meet the data type combinations in the constraints and restrictions, call the aclnn API of the TransQuantParamV2 operator in advance to convert it to the UINT64 data type. When the input data type is INT64, INT64 is internally treated as UINT64.
   - In T-CG quantization mode, bias is a reserved parameter and is not supported in the current version. Pass nullptr.
-  - In T-CG quantization mode, k must be a multiple of 32.
+  - For T-CG quantization, k must be greater than 32 and a multiple of 32.
     - Constraints on x1: Only non-transpose is supported. Only the ND data format is supported.
     - x2 constraints: Only ND format is supported, and transposeX2 must be true.
   - In T-CG quantization mode, the [groupSizeM, groupSizeN, groupSizeK] value combinations support [0, 0, 32] and [1, 1, 32], with corresponding groupSize values of 32 and 4295032864, respectively.
@@ -951,11 +959,11 @@ aclnnStatus aclnnQuantMatmulV5(
 
   <details>
 
-  <summary><strong>K-G quantization scenario constraints:</strong></summary>
+  <summary><strong>Constraints for K-G quantization:</strong></summary>
   <a id="k-g-quantization-2"></a>
 
   - The input and output support the following data type combinations:
-  <a id="supported-input-output-types-k-g-2"></a>
+    <a id="supported-input-output-types-k-g-2"></a>
 
       | x1 | x2 | x1Scale | x2Scale | x2Offset | yScale | bias | yOffset | out |
       | ------------------------- | ------------------------- | ----------- | ----------- | ----------- | ------- | ------------ | ----------- | -------------------------------------- |
@@ -987,19 +995,18 @@ The following applies to x1, x2, and out:
 <!-- npu="950" id21 -->
 - <term>Ascend 950PR&950DT products</term>: Full quantization supports x1 m=0 or x2 n=0, producing an empty out tensor. Other empty-tensor cases are not supported.
 <!-- end id21 -->
-- Other products: Empty tensors are not supported.
+<!-- npu="A3,910b,310p" id22 -->
+- <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, <term>Atlas inference products</term>: Empty tensors are not supported.
+<!-- end id22 -->
 
 For empty-tensor restrictions on other parameters, see their descriptions and the corresponding quantization mode. Passing nullptr for an optional parameter means it is unused and is distinct from passing an empty tensor.
 
 ## Example
 
-The following sample code is for reference only. For details about compilation and execution, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
+The examples are for reference only. For build and run instructions, see [Compiling and Running Samples](../../../docs/en/context/compile_and_run_sample.md).
 
 <!-- npu="950" id14 -->
-- <term>Ascend 950PR&950DT products</term>:
-<!-- end id14 -->
-
-x1 is FLOAT8_E4M3FN, x2 is FLOAT4_E2M1, x2Scale is BFLOAT16, and yScale is UINT64.
+- <term>Ascend 950PR&950DT products</term>: x1 is FLOAT8_E4M3FN, x2 is FLOAT4_E2M1, x2Scale is BFLOAT16, and yScale is UINT64.
 
   ```cpp
   #include <cstdint>
@@ -1236,11 +1243,9 @@ x1 is FLOAT8_E4M3FN, x2 is FLOAT4_E2M1, x2Scale is BFLOAT16, and yScale is UINT6
   }
   ```
 
+<!-- end id14 -->
 <!-- npu="950" id15 -->
-- <term>Ascend 950PR&950DT products</term>:
-<!-- end id15 -->
-
-x1 is INT8, x2 is INT8, x1Scale is FLOAT32, x2Scale is FLOAT32, and bias is INT32.
+- <term>Ascend 950PR&950DT products</term>: Both x1 and x2 are INT8, both scales are FLOAT32, and bias is INT32.
 
   ```cpp
   #include <cstdint>
@@ -1445,11 +1450,9 @@ x1 is INT8, x2 is INT8, x1Scale is FLOAT32, x2Scale is FLOAT32, and bias is INT3
   }
   ```
 
+<!-- end id15 -->
 <!-- npu="950" id16 -->
-- <term>Ascend 950PR&950DT products</term>:
-<!-- end id16 -->
-
-x1 and x2 are FLOAT8_E4M3FN, x1Scale is FLOAT32, x2Scale is FLOAT32, no x2Offset, and bias is FLOAT32.
+- <term>Ascend 950PR&950DT products</term>: Both x1 and x2 are FLOAT8_E4M3FN, both scales are FLOAT32, x2Offset is omitted, and bias is FLOAT32.
 
   ```cpp
   #include <cstdint>
@@ -1655,11 +1658,9 @@ x1 and x2 are FLOAT8_E4M3FN, x1Scale is FLOAT32, x2Scale is FLOAT32, no x2Offset
   }
   ```
 
+<!-- end id16 -->
 <!-- npu="A3,910b" id17 -->
-- <term>Atlas A2 products</term>, <term>Atlas A3 products</term>:
-<!-- end id17 -->
-
-x1 is INT8, x2 is INT32, x1Scale is FLOAT32, and x2Scale is UINT64.
+- <term>Atlas A2 products</term>, <term>Atlas A3 products</term>: x1 is INT8, x2 is INT32, x1Scale is FLOAT32, and x2Scale is UINT64.
 
   ```cpp
   #include <cstdint>
@@ -1773,8 +1774,8 @@ x1 is INT8, x2 is INT32, x1Scale is FLOAT32, and x2Scale is UINT64.
       aclTensor *out = nullptr;
       std::vector<int8_t> x1HostData(GetShapeSize(x1Shape), 1);
       std::vector<int32_t> x2HostData(GetShapeSize(x2Shape), 1);
-      std::vector<int32_t> yoffsetHostData(GetShapeSize(yoffsetShape), 1);
-      std::vector<int32_t> x1ScaleHostData(GetShapeSize(x1ScaleShape), 1);
+      std::vector<float> yoffsetHostData(GetShapeSize(yoffsetShape), 1.0f);
+      std::vector<float> x1ScaleHostData(GetShapeSize(x1ScaleShape), 1.0f);
       float tmp = 1;
       uint64_t x2ScaleValue = static_cast<uint64_t>(*reinterpret_cast<int32_t*>(&tmp));
       std::vector<int64_t> x2ScaleHostData(GetShapeSize(x2ScaleShape), x2ScaleValue);
@@ -1862,3 +1863,5 @@ x1 is INT8, x2 is INT32, x1Scale is FLOAT32, and x2Scale is UINT64.
       return 0;
   }
   ```
+
+<!-- end id17 -->

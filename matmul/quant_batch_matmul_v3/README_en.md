@@ -21,7 +21,7 @@ English | [简体中文](./README.md)
 
 - Version relationship: QuantBatchMatmulV3 is the operator name; ACLNN interface versions are defined separately. [aclnnQuantMatmulV4](docs/aclnnQuantMatmulV4_en.md) adds left-matrix pertoken_scale compared with [aclnnQuantMatmulV3](docs/aclnnQuantMatmulV3_en.md). [aclnnQuantMatmulV5](../quant_batch_matmul_v4/docs/aclnnQuantMatmulV5_en.md) provides additional quantization parameters and dispatches to this operator or [QuantBatchMatmulV4](../quant_batch_matmul_v4/README_en.md) according to the input combination.
 
-- Formulas: Batch indices are omitted below. $X_1$ and $X_2$ are the matrices interpreted according to transpose_x1 and transpose_x2, with shapes $(M,K)$ and $(K,N)$. M and N are the result matrix dimensions, and K is the reduction dimension. $S_1$ and $S_2$ correspond to pertoken_scale and scale. Omitted pertoken_scale, bias, and offset are treated as 1, 0, and 0, respectively.
+- Formulas: Batch indices are omitted below. With the transpose_x1 and transpose_x2 settings applied, $X_1$ and $X_2$ have shapes $(M,K)$ and $(K,N)$, respectively. The output matrix has M rows and N columns. K is the reduction dimension. $S_1$ denotes pertoken_scale and $S_2$ denotes scale. The formulas treat an omitted pertoken_scale as 1 and an omitted bias or offset as 0.
 
   - Non-grouped quantization without bias:
 

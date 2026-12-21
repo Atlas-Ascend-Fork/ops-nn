@@ -21,35 +21,35 @@
 
 - 编码流程：以下描述单个输出元素的计算过程，位编号从最低位0开始。
 
-  1. 处理scale的位模式。round_mode=0时直接保留FLOAT32的高19位；round_mode=1时先按最近偶数舍入模式（RNE，Round to Nearest, ties to Even）保留19位浮点精度，再编码。19位由1位符号、8位指数和10位尾数组成。
+  - 处理scale的位模式。round_mode=0时直接保留FLOAT32的高19位；round_mode=1时先按最近偶数舍入模式（RNE，Round to Nearest, ties to Even）保留19位浮点精度，再编码。19位由1位符号、8位指数和10位尾数组成。
 
-     $$
-     b=\begin{cases}
-     \operatorname{Bits}_{32}(scale), & \mathrm{round\_mode}=0 \\
-     \operatorname{Bits}_{32}(\operatorname{RoundFP19}(scale)), & \mathrm{round\_mode}=1
-     \end{cases}
-     $$
+    $$
+    b=\begin{cases}
+    \operatorname{Bits}_{32}(scale), & \mathrm{round\_mode}=0 \\
+    \operatorname{Bits}_{32}(\operatorname{RoundFP19}(scale)), & \mathrm{round\_mode}=1
+    \end{cases}
+    $$
 
-     其中，$\operatorname{Bits}_{32}$表示将FLOAT32按位解释为UINT32；$\operatorname{RoundFP19}$表示上述19位精度舍入，结果仍按FLOAT32位布局表示。RNE表示舍入到最近值，恰好位于中点时取保留尾数最低位为0的值。
+    其中，$\operatorname{Bits}_{32}$ 表示将FLOAT32按位解释为UINT32；$\operatorname{RoundFP19}$ 表示上述19位精度舍入，结果仍按FLOAT32位布局表示。RNE表示舍入到最近值，恰好位于中点时取保留尾数最低位为0的值。
 
-  2. 将scale的第13～31位写入y的对应位置，低13位清零，并将y的第46位置1，得到中间编码$y_0$。以下移位和按位或运算均在UINT64中进行。
+  - 将scale的第13～31位写入y的对应位置，低13位清零，并将y的第46位置1，得到中间编码 $y_0$。以下移位和按位或运算均在UINT64中进行。
 
-     $$
-     y_0=\left(\operatorname{UINT64}(b)\mathbin{\&}\mathtt{0xFFFFE000}\right)
-     \mathbin{|}(1\ll46)
-     $$
+    $$
+    y_0=\left(\operatorname{UINT64}(b)\mathbin{\&}\mathtt{0xFFFFE000}\right)
+    \mathbin{|}(1\ll46)
+    $$
 
-  3. 未传入offset时，$y=y_0$。传入offset时，先按RNE转换为INT32，再将结果限制到$[-256,255]$，取低9位写入y的第37～45位。
+  - 未传入offset时，$y=y_0$。传入offset时，先按RNE转换为INT32，再将结果限制到 $[-256,255]$，取低9位写入y的第37～45位。
 
-     $$
-     q=\min\left(255,\max\left(-256,\operatorname{RNE}_{\mathrm{INT32}}(offset)\right)\right)
-     $$
+    $$
+    q=\min\left(255,\max\left(-256,\operatorname{RNE}_{\mathrm{INT32}}(offset)\right)\right)
+    $$
 
-     $$
-     y=y_0\mathbin{|}\left[\left(\operatorname{UINT64}(q)\mathbin{\&}\mathtt{0x1FF}\right)\ll37\right]
-     $$
+    $$
+    y=y_0\mathbin{|}\left[\left(\operatorname{UINT64}(q)\mathbin{\&}\mathtt{0x1FF}\right)\ll37\right]
+    $$
 
-     其中，$q$为处理后的offset，负数按补码保留低9位。round_mode仅控制scale的处理方式，offset始终使用RNE。
+    其中，$q$ 为处理后的offset，负数按补码保留低9位。round_mode仅控制scale的处理方式，offset始终使用RNE。
 
 ## 参数说明
 

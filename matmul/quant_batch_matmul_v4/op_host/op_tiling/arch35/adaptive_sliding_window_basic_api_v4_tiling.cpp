@@ -57,8 +57,8 @@ bool AdaptiveSlidingWindowBasicTilingV4::CheckPerTileShape(const gert::Shape& x1
     auto x1ShapeLen = x1Shape.GetDimNum();
     auto x2ShapeLen = x2Shape.GetDimNum();
     if (!CheckShapeInRangeForMandtoryInputs(x1ShapeLen, x2ShapeLen) ||
-        !inputParams_.CheckInputShapeRange(x1Shape, "x1", UINT32_MAX) ||
-        !inputParams_.CheckInputShapeRange(x2Shape, "x2", UINT32_MAX)) {
+        !inputParams_.CheckInputShapeRange(x1Shape, "x1", INT32_MAX) ||
+        !inputParams_.CheckInputShapeRange(x2Shape, "x2", INT32_MAX)) {
         return false;
     }
 

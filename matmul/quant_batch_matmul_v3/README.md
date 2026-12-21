@@ -19,7 +19,7 @@
 
 - 版本关系：QuantBatchMatmulV3是算子名称，与aclnn接口的版本号分别定义。[aclnnQuantMatmulV4](docs/aclnnQuantMatmulV4.md)相较[aclnnQuantMatmulV3](docs/aclnnQuantMatmulV3.md)增加了左矩阵的pertoken_scale输入；[aclnnQuantMatmulV5](../quant_batch_matmul_v4/docs/aclnnQuantMatmulV5.md)提供更多量化参数，并按输入组合调用本算子或[QuantBatchMatmulV4](../quant_batch_matmul_v4/README.md)。
 
-- 计算公式：以下省略batch下标，$X_1$、$X_2$表示按transpose_x1、transpose_x2解释后的矩阵，形状分别为$(M,K)$、$(K,N)$。M、N为输出矩阵的行数、列数，K为归约维度；$S_1$、$S_2$分别对应pertoken_scale、scale。未提供pertoken_scale、bias、offset时，分别按1、0、0处理。
+- 计算公式：以下省略batch下标，$X_1$、$X_2$ 表示按transpose_x1、transpose_x2解释后的矩阵，形状分别为 $(M,K)$、$(K,N)$。M、N为输出矩阵的行数、列数，K为归约维度；$S_1$、$S_2$ 分别对应pertoken_scale、scale。未提供pertoken_scale、bias、offset时，分别按1、0、0处理。
 
   - 非分组量化、无bias：
 
@@ -59,9 +59,9 @@
     S_{1,m,j}S_{2,j,n}\right]+bias_n
     $$
 
-    其中，$g_K$为K方向分组大小，$L=\lceil K/g_K\rceil$，$g_j=\min(g_K,K-jg_K)$；$S_1$、$S_2$表示按对应量化分组广播后的scale。G-B和B-B模式不支持bias，公式中取$bias_n=0$。
+    其中，$g_K$ 为K方向分组大小，$L=\lceil K/g_K\rceil$，$g_j=\min(g_K,K-jg_K)$；$S_1$、$S_2$ 表示按对应量化分组广播后的scale。G-B和B-B模式不支持bias，公式中取 $bias_n=0$。
 
-  其中，$@$表示矩阵乘，$\odot$表示按量化参数形状广播的逐元素乘。offset仅用于支持的INT8输出组合，不能与pertoken_scale同时使用。上述公式表示量化计算关系，实际结果还需转换为dtype指定的数据类型。
+  其中，$@$ 表示矩阵乘，$\odot$ 表示按量化参数形状广播的逐元素乘。offset仅用于支持的INT8输出组合，不能与pertoken_scale同时使用。上述公式表示量化计算关系，实际结果还需转换为dtype指定的数据类型。
 
 ## 参数说明
 

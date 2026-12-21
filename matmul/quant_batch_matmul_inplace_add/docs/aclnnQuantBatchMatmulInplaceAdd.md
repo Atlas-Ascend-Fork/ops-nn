@@ -27,7 +27,7 @@
 
 - 计算公式：
 
-  $X_1$、$X_2$表示应用转置属性后的矩阵，shape分别为$(M,K)$、$(K,N)$。$Y_{\mathrm{in}}$为调用前的`yRef`，$Y_{\mathrm{out}}$为原地更新后的结果；两者的shape均为$(M,N)$。
+  $X_1$、$X_2$ 表示应用转置属性后的矩阵，shape分别为 $(M,K)$、$(K,N)$。$Y_{\mathrm{in}}$ 为调用前的`yRef`，$Y_{\mathrm{out}}$ 为原地更新后的结果；两者的shape均为 $(M,N)$。
 
   - MX（Microscaling，微缩放）量化：
 
@@ -36,7 +36,7 @@
     \left(\sum_{t=0}^{g_j-1}X_1[m,jg_K+t]X_2[jg_K+t,n]\right)S_1[m,j]S_2[j,n]
     $$
 
-    其中，$g_K=32$，$L=\lceil K/g_K\rceil$，$g_j=\min(g_K,K-jg_K)$。$S_1$、$S_2$分别为`x1ScaleOptional`、`x2Scale`中对应分组的scale，存储shape见[约束说明](#约束说明)。
+    其中，$g_K=32$，$L=\lceil K/g_K\rceil$，$g_j=\min(g_K,K-jg_K)$。$S_1$、$S_2$ 分别为`x1ScaleOptional`、`x2Scale`中对应分组的scale，存储shape见[约束说明](#约束说明)。
 
   - HIFLOAT8 T-T量化：
 
@@ -45,11 +45,11 @@
     \left(\sum_{k=0}^{K-1}X_1[m,k]X_2[k,n]\right)s_1s_2
     $$
 
-    $s_1$、$s_2$分别对应`x1ScaleOptional`、`x2Scale`，shape均为$(1,)$。
+    $s_1$、$s_2$ 分别对应`x1ScaleOptional`、`x2Scale`，shape均为 $(1,)$。
 
 ## 函数原型
 
-每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnQuantBatchMatmulInplaceAddGetWorkspaceSize”接口获取入参并根据计算流程计算所需workspace大小，再调用“aclnnQuantBatchMatmulInplaceAdd”接口执行计算。
+每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnQuantBatchMatmulInplaceAddGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnQuantBatchMatmulInplaceAdd”接口执行计算。
 
 ```cpp
 aclnnStatus aclnnQuantBatchMatmulInplaceAddGetWorkspaceSize(
@@ -95,7 +95,7 @@ aclnnStatus aclnnQuantBatchMatmulInplaceAdd(
         <th>使用说明</th>
         <th>数据类型</th>
         <th>数据格式</th>
-        <th>维度（shape）</th>
+        <th>维度(shape)</th>
         <th>非连续Tensor</th>
       </tr>
     </thead>
@@ -127,7 +127,7 @@ aclnnStatus aclnnQuantBatchMatmulInplaceAdd(
         <td>综合约束请参见<a href="#约束说明" target="_blank">约束说明</a>。<br/>当前支持的MX和HIFLOAT8 T-T场景均必须提供此参数，不能传入nullptr。</td>
         <td>FLOAT8_E8M0、FLOAT32</td>
         <td>ND</td>
-        <td>3、1</td>
+        <td>1、3</td>
         <td>√</td>
       </tr>
       <tr>
@@ -137,7 +137,7 @@ aclnnStatus aclnnQuantBatchMatmulInplaceAdd(
         <td>综合约束请参见<a href="#约束说明" target="_blank">约束说明</a>。</td>
         <td>FLOAT8_E8M0、FLOAT32</td>
         <td>ND</td>
-        <td>3、1</td>
+        <td>1、3</td>
         <td>√</td>
       </tr>
       <tr>
@@ -183,7 +183,7 @@ aclnnStatus aclnnQuantBatchMatmulInplaceAdd(
       <tr>
         <td>workspaceSize（uint64_t*）</td>
         <td>输出</td>
-        <td>返回需要在Device侧申请的workspace大小，单位为字节。</td>
+        <td>返回需要在Device侧申请的workspace大小。</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -193,7 +193,7 @@ aclnnStatus aclnnQuantBatchMatmulInplaceAdd(
       <tr>
         <td>executor（aclOpExecutor**）</td>
         <td>输出</td>
-        <td>返回OP执行器，包含了算子计算流程。</td>
+        <td>返回算子执行器，包含了算子计算流程。</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -222,7 +222,7 @@ aclnnStatus aclnnQuantBatchMatmulInplaceAdd(
     </colgroup>
     <thead>
       <tr>
-        <th>返回码/状态码</th>
+        <th>返回码</th>
         <th>码值</th>
         <th>描述</th>
       </tr>
@@ -281,19 +281,19 @@ aclnnStatus aclnnQuantBatchMatmulInplaceAdd(
       <tr>
         <td>executor（aclOpExecutor*）</td>
         <td>输入</td>
-        <td>op执行器，包含了算子计算流程。</td>
+        <td>算子执行器，包含了算子计算流程。</td>
       </tr>
       <tr>
         <td>stream（aclrtStream）</td>
         <td>输入</td>
-        <td>指定执行任务的AscendCL stream流。</td>
+        <td>指定执行任务的Stream。</td>
       </tr>
     </tbody>
   </table>
 
 - **返回值**
 
-  返回aclnnStatus状态码，具体参见[aclnn返回码](../../../docs/zh/context/aclnn_return_code.md)。
+  aclnnStatus：返回状态码，具体参见[aclnn返回码](../../../docs/zh/context/aclnn_return_code.md)。
 
   执行器运行失败时返回ACLNN_ERR_INNER（561000）。
 
@@ -303,9 +303,11 @@ aclnnStatus aclnnQuantBatchMatmulInplaceAdd(
 - 当前仅支持transposeX1=true且transposeX2=false。M、N须为非负整数，K须为正整数。
 - groupSize相关约束：
   - 传入的groupSize内部会按如下公式分解得到groupSizeM、groupSizeN、groupSizeK，当其中有1个或多个为0，会根据x1/x2/x1ScaleOptional/x2Scale输入shape重新设置groupSizeM、groupSizeN、groupSizeK用于计算。原理：假设groupSizeM=0，表示m方向量化分组值由接口推断，推断公式为groupSizeM = m / scaleM（需保证m能被scaleM整除），其中m与x1 shape中的m一致，scaleM与x1ScaleOptional shape中的m一致。
+
     $$
     groupSize = groupSizeK | groupSizeN << 16 | groupSizeM << 32
     $$
+
 - 动态量化（MX量化）场景约束：
   - 输入和输出支持以下数据类型组合：
 
@@ -341,8 +343,10 @@ aclnnStatus aclnnQuantBatchMatmulInplaceAdd(
 
 ## 调用示例
 
+示例代码仅供参考，编译和运行方法见[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
+
 <!-- npu="950" id7 -->
-- <term>Ascend 950PR&950DT系列产品</term>：mxFP8量化场景示例代码如下，其中`x1/x2`为mxFP8、`x1Scale/x2Scale`为FLOAT8_E8M0，`groupSize=32`。具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
+- <term>Ascend 950PR&950DT系列产品</term>：MXFP8量化，x1和x2使用MXFP8，x1ScaleOptional和x2Scale均为FLOAT8_E8M0，groupSize为32。
 
   ```cpp
   #include <cstdint>
@@ -555,7 +559,7 @@ aclnnStatus aclnnQuantBatchMatmulInplaceAdd(
 
 <!-- end id7 -->
 <!-- npu="950" id8 -->
-- <term>Ascend 950PR&950DT系列产品</term>：HIFLOAT8 T-T场景示例代码如下，当前支持组合`transposeX1=true`、`transposeX2=false`，且`x1/x2`为HIFLOAT8、`x1ScaleOptional/x2Scale`为FLOAT32、`groupSize=0`。具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
+- <term>Ascend 950PR&950DT系列产品</term>：HIFLOAT8 T-T量化，transposeX1为true，transposeX2为false。x1和x2均为HIFLOAT8，x1ScaleOptional和x2Scale均为FLOAT32，groupSize为0。
 
   ```cpp
   /**

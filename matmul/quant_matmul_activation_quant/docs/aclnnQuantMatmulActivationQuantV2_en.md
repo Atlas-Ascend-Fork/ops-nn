@@ -29,7 +29,7 @@
 
 <!-- npu="950" id7 -->
 
-- Computation: Perform MX matrix multiplication and add the bias, apply the activation, and then dynamically quantize the result in MX mode.
+- Computation (<term>Ascend 950PR&950DT products</term>): Perform MX matrix multiplication and add the bias, apply the activation, and then dynamically quantize the result in MX mode.
 
   Batch indices are omitted below. $X_1$ and $X_2$ denote the matrices after applying the transpose settings, with shapes $(M,K)$ and $(K,N)$, respectively. M is the row count of the left matrix, K is the shared reduction dimension, and N is the column count of the right matrix.
 
@@ -151,7 +151,7 @@ E8M0 encodes $2^e$ as the byte $e+127$. Special cases are handled as follows:
 
 ## Function Prototype
 
-Each operator provides a [two-phase API](../../../docs/en/context/two_phase_api.md). You must first call `aclnnQuantMatmulActivationQuantV2GetWorkspaceSize` to obtain the workspace size required for computation and the executor containing the operator's computation flow, then call `aclnnQuantMatmulActivationQuantV2` to execute the computation.
+This operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). First call `aclnnQuantMatmulActivationQuantV2GetWorkspaceSize` to obtain the required workspace size and the executor. Then call `aclnnQuantMatmulActivationQuantV2` to run the computation.
 
 ```cpp
 aclnnStatus aclnnQuantMatmulActivationQuantV2GetWorkspaceSize(
@@ -205,9 +205,9 @@ aclnnStatus aclnnQuantMatmulActivationQuantV2(
         <th>Parameter</th>
         <th>Input/Output</th>
         <th>Description</th>
-        <th>Usage</th>
+        <th>Instruction</th>
         <th>Data Type</th>
-        <th>Format</th>
+        <th>Data Format</th>
         <th>Dimensions (Shape)</th>
         <th>Non-contiguous Tensor</th>
       </tr>
@@ -225,7 +225,7 @@ aclnnStatus aclnnQuantMatmulActivationQuantV2(
         </td>
         <td>FLOAT8_E4M3FN, FLOAT8_E5M2, FLOAT4_E2M1</td>
         <td>ND</td>
-        <td>2–6</td>
+        <td>2-6</td>
         <td>√</td>
       </tr>
       <tr>
@@ -240,7 +240,7 @@ aclnnStatus aclnnQuantMatmulActivationQuantV2(
         </td>
         <td>FLOAT8_E4M3FN, FLOAT8_E5M2, FLOAT4_E2M1</td>
         <td>ND</td>
-        <td>2–6</td>
+        <td>2-6</td>
         <td>√</td>
       </tr>
       <tr>
@@ -255,7 +255,7 @@ aclnnStatus aclnnQuantMatmulActivationQuantV2(
         </td>
         <td>FLOAT8_E8M0</td>
         <td>ND</td>
-        <td>3–7</td>
+        <td>3-7</td>
         <td>√</td>
       </tr>
       <tr>
@@ -270,7 +270,7 @@ aclnnStatus aclnnQuantMatmulActivationQuantV2(
         </td>
         <td>FLOAT8_E8M0</td>
         <td>ND</td>
-        <td>3–7</td>
+        <td>3-7</td>
         <td>√</td>
       </tr>
       <tr>
@@ -395,7 +395,7 @@ aclnnStatus aclnnQuantMatmulActivationQuantV2(
         </td>
         <td>FLOAT8_E4M3FN, FLOAT8_E5M2, FLOAT4_E2M1</td>
         <td>ND (see <a href="#layout-and-storage">Layout and Storage</a> for compatible formats)</td>
-        <td>2–6</td>
+        <td>2-6</td>
         <td>×</td>
       </tr>
       <tr>
@@ -410,14 +410,14 @@ aclnnStatus aclnnQuantMatmulActivationQuantV2(
         </td>
         <td>FLOAT8_E8M0</td>
         <td>ND (see <a href="#layout-and-storage">Layout and Storage</a> for compatible formats)</td>
-        <td>3–7</td>
+        <td>3-7</td>
         <td>×</td>
       </tr>
       <tr>
         <td>workspaceSize (uint64_t*)</td>
         <td>Output</td>
-        <td>Returns the workspace size to allocate on the device, in bytes.</td>
-        <td>Must not be nullptr.</td>
+        <td>Returns the size of the workspace to allocate on the device.</td>
+        <td>-</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -426,8 +426,8 @@ aclnnStatus aclnnQuantMatmulActivationQuantV2(
       <tr>
         <td>executor (aclOpExecutor**)</td>
         <td>Output</td>
-        <td>Returns the op executor containing the operator's computation flow.</td>
-        <td>Must not be nullptr.</td>
+        <td>Returns the operator executor, which contains the computation steps.</td>
+        <td>-</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -452,7 +452,7 @@ aclnnStatus aclnnQuantMatmulActivationQuantV2(
     </colgroup>
     <thead>
       <tr>
-        <th>Return/Status Code</th>
+        <th>Return Code</th>
         <th>Value</th>
         <th>Description</th>
       </tr>
@@ -501,22 +501,22 @@ aclnnStatus aclnnQuantMatmulActivationQuantV2(
       <tr>
         <td>workspace (void*)</td>
         <td>Input</td>
-        <td>Address of the workspace memory allocated on the device.</td>
+        <td>Address of the workspace allocated on the device.</td>
       </tr>
       <tr>
         <td>workspaceSize (uint64_t)</td>
         <td>Input</td>
-        <td>Size of the workspace allocated on the device, in bytes, obtained from the first-phase API aclnnQuantMatmulActivationQuantV2GetWorkspaceSize.</td>
+        <td>Size of the workspace allocated on the device, in bytes, returned by aclnnQuantMatmulActivationQuantV2GetWorkspaceSize.</td>
       </tr>
       <tr>
         <td>executor (aclOpExecutor*)</td>
         <td>Input</td>
-        <td>Op executor containing the operator's computation flow.</td>
+        <td>Operator executor containing the computation steps.</td>
       </tr>
       <tr>
         <td>stream (aclrtStream)</td>
         <td>Input</td>
-        <td>Stream specified for executing the task.</td>
+        <td>Stream used to execute the task.</td>
       </tr>
     </tbody>
   </table>
@@ -597,7 +597,7 @@ For `activationType="sigmoid"`:
 
 <!-- npu="950" id8 -->
 - <term>Ascend 950PR&950DT products</term>:
-  - Deterministic computation: aclnnQuantMatmulActivationQuantV2 uses a deterministic implementation by default.
+  - Determinism: aclnnQuantMatmulActivationQuantV2 uses a deterministic implementation by default.
   - Batch consistency: Uses a [batch-consistent implementation](../../../docs/en/context/batch_consistency.md) by default under the following conditions. In the same runtime environment, keep N, K, data types, layouts, and activation/quantization attributes unchanged. For a given token, keep its x1 and x1ScaleOptional data and the corresponding x2, x2Scale, and biasOptional data unchanged. For `activationType="sigmoid"`, also keep the corresponding x3Optional row data and its token pairing with x1 unchanged. Under these conditions, changing only the batch size, M, or the positions or combinations of tokens preserves bitwise-identical yOut and yScaleOut values for that token. No additional switch is required.
 <!-- end id8 -->
 

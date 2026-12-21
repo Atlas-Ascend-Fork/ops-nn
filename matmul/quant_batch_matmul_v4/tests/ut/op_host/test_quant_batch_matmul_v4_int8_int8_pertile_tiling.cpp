@@ -98,16 +98,16 @@ static void TestOneParamCase(const QuantBatchMatmulV4TilingTestParam& param)
 
     size_t idx = 0;
     string socversion = testParam[idx++];
-    int64_t m = stol(testParam[idx++]);
-    int64_t k = stol(testParam[idx++]);
+    int64_t m = stoll(testParam[idx++]);
+    int64_t k = stoll(testParam[idx++]);
     int64_t k0 = 16;
     int64_t k1 = ops::CeilDiv(k, k0);
-    int64_t n = stol(testParam[idx++]);
+    int64_t n = stoll(testParam[idx++]);
     int64_t n0 = 32;
     int64_t n1 = ops::CeilDiv(n, n0);
     int64_t transA = stol(testParam[idx++]);
     int64_t transB = stol(testParam[idx++]);
-    int64_t groupSize = stol(testParam[idx++]);
+    int64_t groupSize = stoll(testParam[idx++]);
     ge::Format x1Format = ParseFormat(testParam[idx++]);
     ge::Format x2Format = ParseFormat(testParam[idx++]);
     ge::DataType x1Dtype = ParseDtype(testParam[idx++]);
@@ -215,6 +215,20 @@ static void TestOneParamCase(const QuantBatchMatmulV4TilingTestParam& param)
     }
     x1ScaleShape.MutableOriginShape() = x1ScaleShape.MutableStorageShape();
     x2ScaleShape.MutableOriginShape() = x2ScaleShape.MutableStorageShape();
+    // Optional batch dimensions follow the core counts in the CSV case name.
+    if (idx < testParam.size()) {
+        gert::Shape batchShape;
+        for (size_t i = idx; i < testParam.size(); ++i) {
+            batchShape.AppendDim(stoll(testParam[i]));
+        }
+        for (auto* tensor : {&x1Shape, &x2Shape, &x1ScaleShape, &x2ScaleShape, &outputShape}) {
+            auto shape = batchShape;
+            shape.AppendDim(tensor->GetOriginShape().GetDim(0));
+            shape.AppendDim(tensor->GetOriginShape().GetDim(1));
+            tensor->MutableStorageShape() = shape;
+            tensor->MutableOriginShape() = shape;
+        }
+    }
     string compileInfoStr = R"({
                             "hardware_info" : {
                                 "BT_SIZE" : 4096,

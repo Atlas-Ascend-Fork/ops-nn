@@ -23,7 +23,7 @@
 
 ## Function
 
-- Description: Performs quantized matrix multiplication computation. Similar APIs include aclnnMm (which supports only 2D tensors as inputs for matrix multiplication) and aclnnBatchMatMul (which supports only 3D matrix multiplication, where the first dimension is the batch dimension). Supports T-C, T-T, K-C, K-T, G-B, B-B, and MX [quantization mode](../../../docs/en/context/quant_mode_introduction.md).
+- Description: Performs quantized matrix multiplication. Similar APIs include aclnnMm (which supports only 2D tensors as inputs for matrix multiplication) and aclnnBatchMatMul (which supports only 3D matrix multiplication, where the first dimension is the batch dimension). Supports T-C, T-T, K-C, K-T, G-B, B-B, and MX [quantization modes](../../../docs/en/context/quant_mode_introduction.md).
 
 - Formula:
 
@@ -107,7 +107,7 @@
   <details>
   <summary><term>Ascend 950PR&950DT products</term></summary>
 
-  - G-B && B-B && MX quantization mode:
+  - G-B, B-B, and MX quantization modes:
 
     $$
     out[m,n] = \sum_{j=0}^{kLoops-1} ((\sum_{k=0}^{gsK-1} (x1Slice * x2Slice))* (x1Scale[m/gsM, j] * x2Scale[j, n/gsN]))+bias[n]
@@ -121,7 +121,7 @@ In the formulas, `x1` and `x2` are the matrices after applying the transpose att
 
 ## Function Prototype
 
-Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). You must call "aclnnQuantMatmulWeightNzGetWorkspaceSize" first to obtain the workspace size required for the calculation and the executor that includes the calculation process of the operator, and then call "aclnnQuantMatmulWeightNz" to perform the calculation.
+This operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). First call `aclnnQuantMatmulWeightNzGetWorkspaceSize` to obtain the required workspace size and the executor. Then call `aclnnQuantMatmulWeightNz` to run the computation.
 
 ```cpp
 aclnnStatus aclnnQuantMatmulWeightNzGetWorkspaceSize(
@@ -180,7 +180,7 @@ aclnnStatus aclnnQuantMatmulWeightNz(
       <tr>
         <td>x1 (const aclTensor*)</td>
         <td>Input</td>
-        <td>Input x1 in the Formula.</td>
+        <td>Input x1 in the formula.</td>
         <td><ul><li>Supports <a href="../../../docs/en/context/non_contiguous_tensor.md">non-contiguous tensors</a>.</li><li>When transposeX1 is false, the shape is (batch, m, k). The batch dimensions are optional.</li><li>When transposeX1 is true, the shape is (batch, k, m). The batch dimensions are optional.</li></ul></td>
         <td>INT4<sup>1, 3</sup>, INT8, HIFLOAT8<sup>1, 2</sup>, FLOAT8_E4M3FN<sup>1, 2</sup>, FLOAT4_E2M1<sup>1, 2</sup></td>
         <td>ND</td>
@@ -190,11 +190,11 @@ aclnnStatus aclnnQuantMatmulWeightNz(
       <tr>
         <td>x2 (const aclTensor*)</td>
         <td>Input</td>
-        <td>Input x2 in the Formula.</td>
+        <td>Input x2 in the formula.</td>
         <td><ul><li>The logical shape is (batch,K,N) when transposeX2=false and (batch,N,K) when it is true. The batch dimensions are optional.</li><li>Storage must use the NZ layout. For storage shapes and packing requirements, see the product-specific and quantization-mode descriptions below. Physical block axes must not be treated as logical matrix axes.</li></ul></td>
         <td>INT4<sup>1, 3</sup>, INT8, INT32<sup>1, 3</sup>, HIFLOAT8<sup>1, 2</sup>, FLOAT4_E2M1<sup>1, 2</sup>, FLOAT32<sup>1, 2</sup>, FLOAT8_E4M3FN<sup>1, 2</sup></td>
         <td>FRACTAL_NZ</td>
-        <td>Logical: 2–6; storage: 4–8</td>
+        <td>Logical: 2-6; storage: 4-8</td>
         <td>√</td>
       </tr>
       <tr>
@@ -202,19 +202,19 @@ aclnnStatus aclnnQuantMatmulWeightNz(
         <td>Optional input</td>
         <td>Optional quantization parameter, which is the input x1Scale in the formula.</td>
         <td><ul><li>For FLOAT8_E8M0 x1Scale, the shape is (batch, m, ceil(k / 64), 2) when transposeX1 is false, and (batch, ceil(k / 64), m, 2) when it is true. The batch dimensions must match those of x1.</li><li>For non-grouped quantization, FLOAT32 x1Scale has shape (m,), where m matches x1. For grouped modes such as G-B and B-B, see <a href="#constraints">Constraints</a>.</li><li>Pass nullptr when a left-matrix scale is not used. This parameter is required for modes such as grouped quantization that need it. See <a href="#constraints">Constraints</a>.</li></ul></td>
-        <td>FLOAT32<sup>1</sup>, FLOAT8_E8M0<sup>1, 2</sup></td>
+        <td>FLOAT32, FLOAT8_E8M0<sup>1, 2</sup></td>
         <td>ND</td>
-        <td>1–7</td>
+        <td>1-7</td>
         <td>√</td>
       </tr>
       <tr>
         <td>x2Scale (const aclTensor*)</td>
         <td>Input</td>
         <td>Represents the quantization parameter, which is the input x2Scale in the formula.</td>
-        <td><ul><li>For FLOAT8_E8M0 x2Scale in ND format, the shape is (batch, ceil(k / 64), n, 2) when transposeX2 is false, and (batch, n, ceil(k / 64), 2) when it is true. The batch dimensions must match those of x2.</li><li>For FLOAT8_E8M0 x2Scale in NZ format (ScaleNZ), the logical shape is fixed at (batch, ceil(k / 64), n, 2), and the storage shape is (batch, ceil(n / 16), ceil(k / 64), 16, 2), independently of transposeX2. See <a href="#scalenz-constraints">ScaleNZ Constraints</a>.</li><li>For non-grouped quantization, other x2Scale data types use shape (1,) or (n,), where n matches x2. For grouped modes and T-CG, see <a href="#constraints">Constraints</a>.</li><li>When x1 and x2 are HIFLOAT8 and x2 uses NZ format, x2Scale supports UINT64 and INT64 for static quantization; x1Scale and x2Scale both support FLOAT32 for dynamic quantization.</li><li>If the original input type does not match the combinations in <a href="#constraints">Constraints</a>, first call the ACLNN interface of TransQuantParamV2 to convert scale to INT64 or UINT64.</li></ul></td>
-        <td>UINT64, INT64, FLOAT32<sup>1</sup>, BFLOAT16<sup>1</sup>, FLOAT8_E8M0<sup>1, 2</sup>, FLOAT16<sup>1, 2</sup></td>
+        <td><ul><li>For FLOAT8_E8M0 x2Scale in ND format, the shape is (batch, ceil(k / 64), n, 2) when transposeX2 is false, and (batch, n, ceil(k / 64), 2) when it is true. The batch dimensions must match those of x2.</li><li>For FLOAT8_E8M0 x2Scale in NZ format (ScaleNZ), the logical shape is fixed at (batch, ceil(k / 64), n, 2), and the storage shape is (batch, ceil(n / 16), ceil(k / 64), 16, 2), independently of transposeX2. For supported scenarios, see <a href="#constraints">Constraints</a>.</li><li>For non-grouped quantization, other x2Scale data types use shape (1,) or (n,), where n matches x2. For grouped modes and T-CG, see <a href="#constraints">Constraints</a>.</li><li>When x1 and x2 are HIFLOAT8 and x2 uses NZ format, x2Scale supports UINT64 and INT64 for static quantization; x1Scale and x2Scale both support FLOAT32 for dynamic quantization.</li><li>If the original input type does not match the combinations in <a href="#constraints">Constraints</a>, first call the ACLNN interface of TransQuantParamV2 to convert scale to INT64 or UINT64.</li></ul></td>
+        <td>UINT64, INT64, FLOAT32, BFLOAT16<sup>1</sup>, FLOAT8_E8M0<sup>1, 2</sup>, FLOAT16<sup>1, 2</sup></td>
         <td>ND, FRACTAL_NZ</td>
-        <td>1–7 (ND)<br/>3–7 (NZ logical shape)<br/>4–8 (NZ storage shape)</td>
+        <td>1-7 (ND)<br/>3-7 (NZ logical shape)<br/>4-8 (NZ storage shape)</td>
         <td>√</td>
       </tr>
       <tr>
@@ -262,7 +262,7 @@ aclnnStatus aclnnQuantMatmulWeightNz(
         <td>Optional input</td>
         <td>Optional parameter, the input bias in the formula.</td>
         <td><ul><li>Supports shape (n,) or (batch, 1, n), where n matches x2.</li><li>When out has 2, 4, 5, or 6 dimensions, bias must have shape (n,).</li><li>Pass nullptr when no bias is used.</li></ul></td>
-        <td>INT32, BFLOAT16<sup>1</sup>, FLOAT16<sup>1</sup>, FLOAT32<sup>1</sup></td>
+        <td>INT32, BFLOAT16<sup>1</sup>, FLOAT16<sup>1</sup>, FLOAT32</td>
         <td>ND</td>
         <td>1, 3</td>
         <td>√</td>
@@ -270,7 +270,7 @@ aclnnStatus aclnnQuantMatmulWeightNz(
       <tr>
         <td>transposeX1 (bool)</td>
         <td>Input</td>
-        <td>Indicates whether the input shape of x1 includes transpose.</td>
+        <td>Indicates whether to transpose x1.</td>
         <td>false disables transposition and true enables it. For supported combinations, see <a href="#constraints">Constraints</a>.</td>
         <td>-</td>
         <td>-</td>
@@ -280,7 +280,7 @@ aclnnStatus aclnnQuantMatmulWeightNz(
       <tr>
         <td>transposeX2 (bool)</td>
         <td>Input</td>
-        <td>Indicates whether the input shape of x2 contains transpose.</td>
+        <td>Indicates whether to transpose x2.</td>
         <td>false disables transposition and true enables it. For supported combinations, see <a href="#constraints">Constraints</a>.</td>
         <td>-</td>
         <td>-</td>
@@ -310,7 +310,7 @@ aclnnStatus aclnnQuantMatmulWeightNz(
       <tr>
         <td>workspaceSize (uint64_t*)</td>
         <td>Output</td>
-        <td>Returns the workspace size to allocate on the device, in bytes.</td>
+        <td>Returns the size of the workspace to allocate on the device.</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -320,7 +320,7 @@ aclnnStatus aclnnQuantMatmulWeightNz(
       <tr>
         <td>executor (aclOpExecutor**)</td>
         <td>Output</td>
-        <td>Returns the op executor, which includes the calculation process of the operator.</td>
+        <td>Returns the operator executor, which contains the computation steps.</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -335,6 +335,7 @@ aclnnStatus aclnnQuantMatmulWeightNz(
     $$
     groupSize = groupSizeK | groupSizeN << 16 | groupSizeM << 32
     $$
+
     <!-- npu="310p" id16 -->
     <details>
 
@@ -365,13 +366,14 @@ aclnnStatus aclnnQuantMatmulWeightNz(
     - The superscript "3" in the data type column of the table above indicates a data type not supported by this series.
     - x2 supports [non-contiguous tensors](../../../docs/en/context/non_contiguous_tensor.md) with the last two axes transposed; [non-contiguous tensors](../../../docs/en/context/non_contiguous_tensor.md) in other use cases are not supported.
     - Passing a non-zero value for groupSize is supported.
-    - In the full quantization scenario, when m of input x1 or n of x2 is 0, the output is an empty tensor.
+    - For A8W8 full quantization, the output is an empty tensor if m of x1 or n of x2 is 0.
+    - When x2Scale is in NZ format, follow the [ScaleNZ constraints](#scalenz-constraints).
     </details>
     <!-- end id18 -->
 
 - **Return Value**
 
-  aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
+  aclnnStatus: Returns a status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
     The first-phase API performs input parameter validation and returns an error in the following scenarios:
 
@@ -383,7 +385,7 @@ aclnnStatus aclnnQuantMatmulWeightNz(
     </colgroup>
     <thead>
       <tr>
-        <th>Return/Status Code</th>
+        <th>Return Code</th>
         <th>Value</th>
         <th>Description</th>
       </tr>
@@ -438,33 +440,33 @@ aclnnStatus aclnnQuantMatmulWeightNz(
       <tr>
         <td>workspace (void*)</td>
         <td>Input</td>
-        <td>Workspace memory address applied on the Device side.</td>
+        <td>Address of the workspace allocated on the device.</td>
       </tr>
       <tr>
         <td>workspaceSize (uint64_t)</td>
         <td>Input</td>
-        <td>Workspace size in bytes to allocate on the device, obtained from the first-stage aclnnQuantMatmulWeightNzGetWorkspaceSize interface.</td>
+        <td>Size of the workspace allocated on the device, in bytes, returned by aclnnQuantMatmulWeightNzGetWorkspaceSize.</td>
       </tr>
       <tr>
         <td>executor (aclOpExecutor*)</td>
         <td>Input</td>
-        <td>op executor, which includes the calculation process of the operator.</td>
+        <td>Operator executor containing the computation steps.</td>
       </tr>
       <tr>
         <td>stream (aclrtStream)</td>
         <td>Input</td>
-        <td>Specifies the stream for executing tasks.</td>
+        <td>Stream used to execute the task.</td>
       </tr>
     </tbody>
   </table>
 
 - **Return Value**
 
-  aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
+  aclnnStatus: Returns a status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
 ## Constraints
 
-- Deterministic computation description:
+- Determinism:
   - aclnnQuantMatmulWeightNz defaults to a deterministic implementation.
 
 <!-- npu="A3,910b" id10 -->
@@ -473,7 +475,7 @@ aclnnStatus aclnnQuantMatmulWeightNz(
 
 - The last dimension size of x1 cannot exceed 65535. However, if the dtype of x1 and x2 is INT8, the dtype of x2Scale is FLOAT32 or BFLOAT16, and both x2Scale and x1Scale have a dimension of 1, a size greater than 65535 is supported. The last dimension of x1 refers to m when transposeX1 is true, or k when transposeX1 is false.
 - The last dimension size of x2 cannot exceed 65535. However, if the dtype of x1 and x2 is INT8, the dtype of x2Scale is FLOAT32 or BFLOAT16, and both x2Scale and x1Scale have a dimension of 1, a size greater than 65535 is supported. The last dimension of x2 refers to k when transposeX2 is true, or n when transposeX2 is false.
-- This interface supports calling [aclnnTransMatmulWeight](https://gitcode.com/cann/ops-math/blob/master/conversion/trans_data/docs/aclnnTransMatmulWeight.md) before the call to process x2 with the ND format to obtain the AI processor-affinity data layout format.
+- Before calling this API, you can use [aclnnTransMatmulWeight](https://gitcode.com/cann/ops-math/blob/master/conversion/trans_data/docs/aclnnTransMatmulWeight_en.md) to convert x2 from ND to NZ.
 
 - When either of the last two dimensions of the original ND is 1, the weightNz feature cannot be used, and this API does not support such a scenario.
 
@@ -504,7 +506,7 @@ aclnnStatus aclnnQuantMatmulWeightNz(
 
 - The size of the last dimension of x1 cannot exceed 65535. The last dimension of x1 refers to m when transposeX1 is true, or k when transposeX1 is false.
 - The size of the last dimension of x2 cannot exceed 65535. The last dimension of x2 refers to k when transposeX2 is true or n when transposeX2 is false.
-- This interface supports calling [aclnnTransMatmulWeight](https://gitcode.com/cann/ops-math/blob/master/conversion/trans_data/docs/aclnnTransMatmulWeight.md) before the call to process x2 with the ND format to obtain the AI processor-affinity data layout format.
+- Before calling this API, you can use [aclnnTransMatmulWeight](https://gitcode.com/cann/ops-math/blob/master/conversion/trans_data/docs/aclnnTransMatmulWeight_en.md) to convert x2 from ND to NZ.
 
 - When either of the last two dimensions of the original ND is 1, the weightNz feature cannot be used, and this API does not support such a scenario.
 
@@ -514,7 +516,7 @@ aclnnStatus aclnnQuantMatmulWeightNz(
     | ---- | ---- | ------- | ------------ | ------------- | ------------------ | ------- |
     | INT8 | INT8 | null | UINT64/INT64 | null | null/INT32 | FLOAT16 |
     | INT8 | INT8 | null | UINT64/INT64 | null/FLOAT32 | null/INT32 | INT8 |
-    | INT8 | INT8 | FLOAT | FLOAT | null | null/INT32/FLOAT32 | FLOAT16 |
+    | INT8 | INT8 | FLOAT32 | FLOAT32 | null | null/INT32/FLOAT32 | FLOAT16 |
 
 - When x1Scale is not null, only K-C quantization is supported.
 
@@ -525,18 +527,20 @@ aclnnStatus aclnnQuantMatmulWeightNz(
 <details>
 <summary><term>Ascend 950PR&950DT products</term></summary>
 
-- This interface supports calling [aclnnTransMatmulWeight](https://gitcode.com/cann/ops-math/blob/master/conversion/trans_data/docs/aclnnTransMatmulWeight.md) or [aclnnNpuFormatCast](https://gitcode.com/cann/ops-math/blob/master/conversion/npu_format_cast/docs/aclnnNpuFormatCast.md) before the call to process x2 with the ND format into the NZ format. When used, it must be padded with 0s to prevent dirty data.
+- Preprocessing for weight-only quantization: Preprocessing inputs with general-purpose APIs such as [aclnnNpuFormatCast](https://gitcode.com/cann/ops-math/blob/master/conversion/npu_format_cast/docs/aclnnNpuFormatCast_en.md), including the use of FLOAT32 to store tightly packed FLOAT4_E2M1 values, will be deprecated in a future release. Starting with CANN 9.3.0, use [aclnnWeightQuantPreprocess](https://gitcode.com/cann/ops-math/blob/master/conversion/weight_quant_preprocess/docs/aclnnWeightQuantPreprocess_en.md) before calling this API. It selects the data type and layout for the target processor. If the resulting x2 is in NZ format, call this API. If it is in ND format, call [aclnnQuantMatmulV5](../../quant_batch_matmul_v4/docs/aclnnQuantMatmulV5_en.md).
 
-- When either of the last two dimensions of the original ND is 1, the weightNz feature cannot be used, and this API does not support such a scenario.
+- For other quantization modes, use [aclnnNpuFormatCast](https://gitcode.com/cann/ops-math/blob/master/conversion/npu_format_cast/docs/aclnnNpuFormatCast_en.md) to convert x2 from ND to NZ before calling this API.
 
-- **T-C Quantization && T-T Quantization Scenario Constraints:**
+- This API does not support WeightNZ if either of the last two dimensions of the original ND tensor is 1.
+
+- Constraints for T-C and T-T quantization:
   <a id="t-c-quantization--t-t-quantization"></a>
   - The input and output support the following data type combinations:
-  <a id="input-and-output-support-the-following-data-type-combinations-tc-tt"></a>
+    <a id="input-and-output-support-the-following-data-type-combinations-tc-tt"></a>
 
       | x1 | x2 | x1Scale | x2Scale | x2Offset | yScale | bias | out |
       | --------------- | ----------- | ----------- | --------------- | ------------ | ------- | -------------------------- | ---------------------- |
-      | INT8 | INT8 | null | UINT64/ INT64 | null | null | null/INT32 | FLOAT16/ BFLOAT16 |
+      | INT8 | INT8 | null | UINT64/ INT64 | null | null | null/INT32 | FLOAT16/BFLOAT16 |
       | INT8 | INT8 | null | UINT64/ INT64 | null/FLOAT32 | null | null/INT32 | INT8 |
       | INT8 | INT8 | null | FLOAT32/BFLOAT16 | null | null | null/INT32/FLOAT32/BFLOAT16 | BFLOAT16 |
       | INT8 | INT8 | null | FLOAT32/BFLOAT16 | null | null | null/INT32 | INT32 |
@@ -547,10 +551,10 @@ aclnnStatus aclnnQuantMatmulWeightNz(
   - In the T-C quantization scenario, x1Scale is passed as null, and the shape of x2Scale is (n,), where n is consistent with n of x2.
   - Dynamic T-C or dynamic T-T quantization is not supported.
 
-- **K-C Quantization && K-T Quantization Scenario Constraints:**
+- Constraints for K-C and K-T quantization:
   <a id="k-c-quantization--k-t-quantization"></a>
   - The input and output support the following data type combinations:
-  <a id="input-and-output-support-the-following-data-type-combinations-kc-kt"></a>
+    <a id="input-and-output-support-the-following-data-type-combinations-kc-kt"></a>
 
       | x1 | x2 | x1Scale | x2Scale | x2Offset | yScale | bias | out |
       | -------------------- | -------------------- | ------- | --------------- | -------- | ------- | ------------------------- | ------------------------- |
@@ -563,15 +567,15 @@ aclnnStatus aclnnQuantMatmulWeightNz(
   - In the K-T quantization scenario, the shape of x1Scale is (m,), and the shape of x2Scale is (1,), where m matches the m of x1.
   - When x1 and x2 use FLOAT8_E4M3FN and HIFLOAT8, only transposeX1=false is supported.
 
-- **Constraints for G-B and B-B quantization:**
+- Constraints for G-B and B-B quantization:
   <a id="g-b-quantization--b-b-quantization"></a>
   - The input and output support the following data type combinations:
-  <a id="input-and-output-support-the-following-data-type-combinations-gbbb"></a>
+    <a id="input-and-output-support-the-following-data-type-combinations-gbbb"></a>
 
       | x1 | x2 | x1Scale | x2Scale | x2Offset | yScale | bias | out |
       | -------------------- | -------------------- | ------- | --------------- | -------- | ------- | ------------------------- | ------------------------- |
-      | FLOAT8_E4M3FN | FLOAT8_E4M3FN | FLOAT32 | FLOAT32 | null | null | null | FLOAT16/BFLOAT16/  FLOAT32 |
-      | HIFLOAT8 | HIFLOAT8 | FLOAT32 | FLOAT32 | null | null | null | FLOAT16/BFLOAT16/  FLOAT32 |
+      | FLOAT8_E4M3FN | FLOAT8_E4M3FN | FLOAT32 | FLOAT32 | null | null | null | FLOAT16/BFLOAT16/FLOAT32 |
+      | HIFLOAT8 | HIFLOAT8 | FLOAT32 | FLOAT32 | null | null | null | FLOAT16/BFLOAT16/FLOAT32 |
 
   - Relationship between x1, x2, x1Scale, x2Scale, and groupSize values:
 
@@ -584,11 +588,11 @@ aclnnStatus aclnnQuantMatmulWeightNz(
   - In the G-B quantization and B-B quantization scenarios, x1 supports only non-transpose, and the transpose attribute of x2 must be consistent with that of x2Scale (when an axis in the shape has a size of 1 and the case is not a dynamic graph NZ scenario, the transpose attributes of x and scale can be inconsistent).
   - Batch consistency: The B-B quantization scenario does not support batch consistency. Even if the batch consistency switch is enabled, the output cannot be guaranteed to meet batch consistency requirements.
 
-- **Constraints for MX quantization:**
-    <a id="mx-quantization"></a>
+- Constraints for MX quantization:
+  <a id="mx-quantization"></a>
 
   - The input and output support the following data type combinations:
-      <a id="input-and-output-support-the-following-data-type-combinations-mx"></a>
+    <a id="input-and-output-support-the-following-data-type-combinations-mx"></a>
 
       | x1 | x2 | x1Scale | x2Scale | x2Offset | yScale | bias | out |
       | --------------- | ------------- | ----------- | ----------- | -------- | ------ | ------------- | --------------------------- |
@@ -609,10 +613,10 @@ aclnnStatus aclnnQuantMatmulWeightNz(
     - When transposeX2 is false, n must be greater than 2.
     - When transposeX2 is true, n must be greater than 1.
 
-  - **ScaleNZ constraints:**
-      <a id="scalenz-constraints"></a>
+  - ScaleNZ constraints:
+    <a id="scalenz-constraints"></a>
 
-    - Before calling this interface, you can use [aclnnNpuFormatCast](https://gitcode.com/cann/ops-math/blob/master/conversion/npu_format_cast/docs/aclnnNpuFormatCast.md) to convert x2Scale from ND to NZ format (ScaleNZ), reducing scale format conversions during matrix multiplication. x2 must use NZ format (WeightNZ). Combining ND x2 with ScaleNZ is not supported.
+    - Before calling this interface, you can use [aclnnNpuFormatCast](https://gitcode.com/cann/ops-math/blob/master/conversion/npu_format_cast/docs/aclnnNpuFormatCast_en.md) to convert x2Scale from ND to NZ format (ScaleNZ), reducing scale format conversions during matrix multiplication. x2 must use NZ format (WeightNZ). Combining ND x2 with ScaleNZ is not supported.
     - Supports only full MX quantization where x1 and x2 are both FLOAT8_E4M3FN or both FLOAT4_E2M1. x1Scale and x2Scale must be FLOAT8_E8M0, and x1Scale must remain in ND format. Other parameters follow the full MX quantization constraints above.
     - Before format conversion, arrange x2Scale data contiguously as (batch, ceil(k / 64), n, 2), where k and n are the logical matrix dimensions and FLOAT4_E2M1 k counts elements. If the original scale layout is (batch, n, ceil(k / 64), 2), first swap the n and ceil(k / 64) axes and reorder the data; changing only the shape is insufficient. After conversion to ScaleNZ, do not transpose the scale according to transposeX2.
     - The ScaleNZ logical shape is (batch, ceil(k / 64), n, 2), and its storage shape is (batch, ceil(n / 16), ceil(k / 64), 16, 2). batch denotes 0–4 leading dimensions and must match the rank and sizes of the batch dimensions of x2. aclnnNpuFormatCast currently supports only three- or four-dimensional FLOAT8_E8M0 inputs; its constraints also apply when using it for conversion.
@@ -620,7 +624,7 @@ aclnnStatus aclnnQuantMatmulWeightNz(
     - The interface checks the ScaleNZ logical shape, storage shape, batch dimensions, strides, and offset. It does not infer data semantics from transpose operations performed before format conversion. The caller must ensure that the scale k and n axes and values correspond to x2.
     - For direct ACLNN invocation, use the two-stage process described here. For ACLNN Graph, complete WeightNZ and ScaleNZ conversion before capture, then capture this interface's computation. Both invocation methods must satisfy the input constraints above.
 
-- **Data type and shape requirements for weight-only quantization:**
+- Data type and shape requirements for weight-only quantization:
 
     | Quantization mode | x1 dtype | x2 dtype | x1Scale dtype | x2Scale dtype | bias dtype | yScale dtype | out dtype | x1 shape | x2 shape | x1Scale shape | x2Scale shape | bias shape | yScale shape | [groupSizeM, groupSizeN, groupSizeK] |
     | --------------- | ------------ | -------------- | -------------- | ------------- | --------- | -------- | -------- | ---------- | -------------- | ------------ | ---------- | ------------ | --------------------------------------- | ------- |
@@ -634,18 +638,17 @@ aclnnStatus aclnnQuantMatmulWeightNz(
     - For T-CG quantization, k must be a multiple of 32 and at least 64, and n must be a multiple of 8.
     - When x1 is FLOAT8_E4M3FN and x2 is FLOAT32, each FLOAT32 storage element of x2 contains eight densely packed FLOAT4_E2M1 elements.
     - For MX quantization, bias must have the same data type as out. For T-CG quantization, x2Scale must have the same data type as out.
-    - In the MX quantization (MM_MX_A8W4) scenario, x2Scale supports NZ format (ScaleNZ). The ScaleNZ logical shape is fixed at (ceil(k / 64), n, 2), and the storage shape is (ceil(n / 16), ceil(k / 64), 16, 2), independent of transposeX2. x2 must use NZ format (WeightNZ); combining ND x2 with ScaleNZ is not supported. ND x2Scale still follows the shape constraints in the table above. In the MM_MX_A8W4 scenario, it is recommended to first call [aclnnWeightQuantPreprocess](https://gitcode.com/cann/ops-math/blob/master/conversion/weight_quant_preprocess/docs/aclnnWeightQuantPreprocess_en.md) to preprocess weight and weightScale; its outWeightScale is already in ScaleNZ format and can be passed directly as x2Scale. Alternatively, use [aclnnNpuFormatCast](https://gitcode.com/cann/ops-math/blob/master/conversion/npu_format_cast/docs/aclnnNpuFormatCast.md) to convert ND x2Scale to NZ format. Before conversion, the data must be arranged contiguously as (ceil(k / 64), n, 2); that is, both the view shape and the physical layout must be (ceil(k / 64), n, 2). If the data is laid out as (n, ceil(k / 64), 2), swap the two axes and reorder the data first; changing only the shape is insufficient. x1Scale must remain in ND format. ScaleNZ follows the same fixed shape constraints as full MX quantization; see <a href="#scalenz-constraints">ScaleNZ Constraints</a>.
+    - In MX quantization, x2Scale supports NZ format (ScaleNZ). The logical shape is (ceil(k / 64), n, 2) and the storage shape is (ceil(n / 16), ceil(k / 64), 16, 2), regardless of transposeX2. ScaleNZ requires x2 in NZ format (WeightNZ). For x2Scale in ND format, use the shape in the table above. The outWeightScale returned by [aclnnWeightQuantPreprocess](https://gitcode.com/cann/ops-math/blob/master/conversion/weight_quant_preprocess/docs/aclnnWeightQuantPreprocess_en.md) is already in ScaleNZ format and can be passed directly as x2Scale.
 
 </details>
 <!-- end id12 -->
 
 ## Example
 
-The example code is for reference only. For details about compilation and execution, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
+The examples are for reference only. For build and run instructions, see [Compiling and Running Samples](../../../docs/en/context/compile_and_run_sample.md).
 
 <!-- npu="950" id19 -->
-- <term>Ascend 950PR&950DT products</term>:
-  In the MM_MX_A8W4 scenario, call `aclnnWeightQuantPreprocess` first to synchronously preprocess weight and weightScale, and then call this interface to perform matrix multiplication.
+- <term>Ascend 950PR&950DT products</term>: For MM_MX_A8W4, first call `aclnnWeightQuantPreprocess` to preprocess weight and weightScale synchronously. Then call this API to perform matrix multiplication.
 
   ```cpp
   #include <cstdint>
@@ -928,11 +931,8 @@ The example code is for reference only. For details about compilation and execut
   ```
 
 <!-- end id19 -->
-
 <!-- npu="A3,910b" id13 -->
-- <term>Atlas A2 products</term>, <term>Atlas A3 products</term>:
-
-  The following is sample code for the scenario where x2 is in NZ format (transposeX2=false).
+- <term>Atlas A2 products</term>, <term>Atlas A3 products</term>: x2 is in NZ format and transposeX2 is false.
 
   ```cpp
   #include <cstdint>
@@ -1103,7 +1103,8 @@ The example code is for reference only. For details about compilation and execut
       std::unique_ptr<void, aclError (*)(void *)> scaleDeviceAddrPtr(scaleDeviceAddr, aclrtFree);
       CHECK_RET(ret == ACL_SUCCESS, return ret);
       // Create the quantParam aclTensor.
-      ret = CreateAclTensor(scaleHostData, scaleShape, &quantParamDeviceAddr, aclDataType::ACL_UINT64, &quantParam);
+      std::vector<uint64_t> quantParamHostData(GetShapeSize(scaleShape), 0);
+      ret = CreateAclTensor(quantParamHostData, scaleShape, &quantParamDeviceAddr, aclDataType::ACL_UINT64, &quantParam);
       std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor *)> quantParamTensorPtr(quantParam,
                                                                                         aclDestroyTensor);
       std::unique_ptr<void, aclError (*)(void *)> quantParamDeviceAddrPtr(quantParamDeviceAddr, aclrtFree);
@@ -1218,8 +1219,7 @@ The example code is for reference only. For details about compilation and execut
 
 <!-- end id13 -->
 <!-- npu="310p" id14 -->
-- <term>Atlas inference products</term>:
-  The following is the sample code for the scenario where x2 is in NZ format (transposeX2=true).
+- <term>Atlas inference products</term>: x2 is in NZ format and transposeX2 is true.
 
   ```cpp
   #include <cstdint>
@@ -1401,7 +1401,8 @@ The example code is for reference only. For details about compilation and execut
       std::unique_ptr<void, aclError (*)(void *)> scaleDeviceAddrPtr(scaleDeviceAddr, aclrtFree);
       CHECK_RET(ret == ACL_SUCCESS, return ret);
       // Create the quantParam aclTensor.
-      ret = CreateAclTensor(scaleHostData, scaleShape, &quantParamDeviceAddr, aclDataType::ACL_UINT64, &quantParam);
+      std::vector<uint64_t> quantParamHostData(GetShapeSize(scaleShape), 0);
+      ret = CreateAclTensor(quantParamHostData, scaleShape, &quantParamDeviceAddr, aclDataType::ACL_UINT64, &quantParam);
       std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor *)> quantParamTensorPtr(quantParam,
                                                                                         aclDestroyTensor);
       std::unique_ptr<void, aclError (*)(void *)> quantParamDeviceAddrPtr(quantParamDeviceAddr, aclrtFree);
@@ -1535,8 +1536,7 @@ The example code is for reference only. For details about compilation and execut
 
 <!-- end id14 -->
 <!-- npu="950" id15 -->
-- <term>Ascend 950PR&950DT products</term>:
-  The following is the sample code for the scenario where x2 is in NZ format (transposeX2=true).
+- <term>Ascend 950PR&950DT products</term>: x2 is in NZ format and transposeX2 is true.
 
   ```cpp
   #include <cstdint>
@@ -1779,7 +1779,8 @@ The example code is for reference only. For details about compilation and execut
       // x2 is already in fp4_e2m1 ND format. Use NpuFormatCast to convert it to fp4 NZ format.
       // Use ACL_FLOAT8_E4M3FN to infer C0=32, which is consistent with the Ascend-affine format of fp4.
       aclDataType additionalDtype = aclDataType::ACL_FLOAT8_E4M3FN;
-      ret = aclnnNpuFormatCastCalculateSizeAndFormat(x2, 29, additionalDtype, &dstShape, &dstShapeSize, &actualFormat);
+      ret = aclnnNpuFormatCastCalculateSizeAndFormat(
+          x2, ACL_FORMAT_FRACTAL_NZ, additionalDtype, &dstShape, &dstShapeSize, &actualFormat);
       CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnNpuFormatCastCalculateSizeAndFormat failed. ERROR: %d\n", ret);
                 return ret);
 

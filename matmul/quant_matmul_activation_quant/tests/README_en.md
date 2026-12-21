@@ -14,7 +14,7 @@ Covers MXFP8 and MXFP4 computation for GELU (tanh/erf), and MXFP8 computation fo
 
 ## Environment
 
-- Use Linux and Ascend 950 with compatible CANN and ops-tensor/Blaze versions, and install the Host/API and Kernel operator packages for the current version. See the [build and installation instructions](../../../docs/zh/install/build.md). Kernel UT also requires tikicpulib.
+- Use Linux and Ascend 950 with compatible CANN and ops-tensor/Blaze versions, and install the Host/API and Kernel operator packages for the current version. See the [build and installation instructions](../../../docs/en/install/build.md). Kernel UT also requires tikicpulib.
 - TTK requires `ml-dtypes` and `en-dtypes>=0.0.4`. ACLNN, E2E, and NPU Golden require `torch` and `torch_npu`; E2E also requires `cann_ops_nn`.
 - For NZ or FP4 tests, TTK must support passing the complete NZ storage and using a custom NPU Golden for FP4.
 

@@ -3,43 +3,25 @@
 ## Applicable Products
 
 <!-- npu="950" id1 -->
-
 - <term>Ascend 950PR&950DT products</term>: Supported
-
 <!-- end id1 -->
-
 <!-- npu="A3" id2 -->
-
 - <term>Atlas A3 products</term>: Supported
-
 <!-- end id2 -->
-
 <!-- npu="910b" id3 -->
-
 - <term>Atlas A2 products</term>: Supported
-
 <!-- end id3 -->
-
 <!-- npu="310b" id4 -->
-
-- <term>Atlas 200I/500 A2 inference products</term>: Not Supported
-
+- <term>Atlas 200I/500 A2 inference products</term>: Not supported
 <!-- end id4 -->
-
 <!-- npu="310p" id5 -->
-
 - <term>Atlas inference products</term>: Supported
-
 <!-- end id5 -->
-
 <!-- npu="910" id6 -->
-
-- <term>Atlas training products</term>: Not Supported
-
+- <term>Atlas training products</term>: Not supported
 <!-- end id6 -->
-
-- Kirin X90 processor series products: Supported
-- Kirin 9030 processor series products: Supported
+- <term>Kirin X90 processor products</term>: Supported
+- <term>Kirin 9030 processor products</term>: Supported
 
 ## Function
 
@@ -70,6 +52,7 @@
   G-B, B-B, and MX modes group data along K. Each group's matrix product is multiplied by the corresponding left and right scales before the group results are summed. Group scales cannot be moved after the complete matrix multiplication.
 
   where:
+
   - $op(x1)$ and $op(x2)$ are the matrices logically transposed according to transpose_x1 and transpose_x2. Their last two computation dimensions are $(M, K)$ and $(K, N)$. false leaves the input unchanged; true swaps its last two dimensions, in which case the input shape is $(K, M)$ or $(N, K)$, respectively.
   - The last two dimensions of $y$ are $(M, N)$, where M and N are the result matrix dimensions and K is the reduction dimension. Inputs and output may have 0–4 leading batch dimensions. The output uses the broadcast batch shape of the two inputs.
 
@@ -111,9 +94,9 @@ The table lists types declared by the IR; arbitrary combinations are not support
 | transpose_x2 | Optional attribute | Whether to transpose right matrix x2 before multiplication. | Defaults to false. true logically transposes the last two dimensions. | Bool | - | - |
 | group_size | Optional attribute | Group size for grouped quantization. | Defaults to 0. The low 16 bits store group_size_k, bits 16–31 store group_size_n, and bits 32–47 store group_size_m: group_size = group_size_k \| (group_size_n << 16) \| (group_size_m << 32). | Int | - | - |
 
-### Shapes for Grouped Quantization
-
 <!-- npu="950" id11 -->
+
+### Shapes for Grouped Quantization
 
 The following table describes G-B, B-B, and MX grouped-quantization shapes on <term>Ascend 950PR&950DT products</term>. batch_a and batch_b denote the optional 0–4 leading dimensions of x1 and x2. The batch dimensions of pertoken_scale match batch_a, and those of scale match batch_b. batch_a and batch_b may differ but must be broadcast-compatible. scale and pertoken_scale use ND format; x1 and x2 columns show logical shapes. The G-B and B-B rows assume neither input is transposed. The MX rows describe shapes for the transpose attributes, not support for every type/format combination. Under the current IR contract, FLOAT4_E2M1 WeightNZ supports only the first two MX rows, where x1 is not transposed, subject to the WeightNZ constraints below. The last two rows with transposed x1 do not apply to that case.
 
@@ -162,7 +145,7 @@ For the ND-scale cases covered here, only x2 supports FRACTAL_NZ; all other inpu
 
 <!-- end id9 -->
 
-#### Kirin X90/Kirin 9030 processor series products
+#### <term>Kirin X90 processor products</term> and <term>Kirin 9030 processor products</term>
 
 x1 and x2 support only INT8. x1 supports only ND, and x2 only FRACTAL_NZ. scale supports only UINT64 and INT64; bias only INT32; pertoken_scale only FLOAT32; and y only FLOAT16 and INT8.
 
@@ -177,14 +160,14 @@ x1 and x2 support only INT8. x1 supports only ND, and x2 only FRACTAL_NZ. scale 
   - <term>Ascend 950PR&950DT products</term>: With ND x2, x1 M = 0 or x2 N = 0 is supported and produces an empty tensor. With FRACTAL_NZ x2, x1 M = 0 is supported and produces an empty tensor.
   <!-- end id10 -->
   - Inputs with a zero-sized dimension are not supported in other cases.
-- Deterministic computation:
-  <!-- npu="A3,910b,310p,950" id12 -->
+<!-- npu="A3,910b,310p,950" id12 -->
+- Determinism:
   - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, <term>Atlas inference products</term>, and <term>Ascend 950PR&950DT products</term>: The implementation is deterministic by default.
-  <!-- end id12 -->
+<!-- end id12 -->
+<!-- npu="950" id13 -->
 - Batch consistency:
-  <!-- npu="950" id13 -->
   - <term>Ascend 950PR&950DT products</term>: B-B quantization does not support [batch consistency](../../../docs/en/context/batch_consistency.md). Default determinism does not guarantee identical results across different batch combinations.
-  <!-- end id13 -->
+<!-- end id13 -->
 - Contiguous tensors are supported. transpose_x1 and transpose_x2 specify input transposition. FRACTAL_NZ inputs must use the required storage layout; changing only the format flag without converting the data is insufficient.
 - This document describes GEIR graph construction with ND scale. For direct ACLNN and ACLNN Graph invocation with ScaleNZ, see [aclnnQuantMatmulWeightNz](aclnnQuantMatmulWeightNz_en.md#scalenz-constraints).
 - For GEIR graph construction, prepare inputs according to the IR requirements; ACLNN preprocessing is not available. For example, INT8 inputs with FLOAT16 output and no pertoken_scale require encoded UINT64/INT64 scale, not a raw FLOAT32 scale.
@@ -196,6 +179,8 @@ x1 and x2 support only INT8. x1 supports only ND, and x2 only FRACTAL_NZ. scale 
 | -------- | -------- | ---- |
 | GEIR interface | [test_geir_quant_batch_matmul_v3](../examples/test_geir_quant_batch_matmul_v3.cpp) | Builds a graph and invokes the operator through the [QuantBatchMatmulV3 operator IR](../op_graph/quant_batch_matmul_v3_proto.h). |
 
-The example uses INT8 inputs, FLOAT32 scale and pertoken_scale, and FLOAT16 output, and checks the result on the host. Run it on Atlas A2 products, Atlas A3 products, or Ascend 950PR&950DT products.
+<!-- npu="950,A3,910b" id14 -->
+- <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, <term>Ascend 950PR&950DT products</term>: The example uses INT8 inputs, FLOAT32 scale and pertoken_scale, and a FLOAT16 output. It verifies the result on the host.
+<!-- end id14 -->
 
-For environment setup and build instructions, see [GE Graph Mode in the Operator Invocation Guide](../../../docs/zh/invocation/quick_op_invocation.md#ge图模式).
+For environment setup and build instructions, see [GE Graph Mode in the Operator Invocation Guide](../../../docs/en/invocation/quick_op_invocation.md#ge-graph-mode).

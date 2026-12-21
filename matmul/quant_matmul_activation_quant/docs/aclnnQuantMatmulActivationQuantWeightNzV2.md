@@ -29,7 +29,7 @@
 
 <!-- npu="950" id7 -->
 
-- 计算流程：先完成MX量化矩阵乘及偏置相加，再计算激活，最后执行动态MX量化。
+- 计算流程（<term>Ascend 950PR&950DT系列产品</term>）：先完成MX量化矩阵乘及偏置相加，再计算激活，最后执行动态MX量化。
 
   以下公式省略Batch下标，$X_1$、$X_2$ 表示按转置状态解释后的矩阵，形状分别为 $(M,K)$、$(K,N)$。M为左矩阵的行数，K为公共归约维度，N为右矩阵的列数。
 
@@ -208,7 +208,7 @@ aclnnStatus aclnnQuantMatmulActivationQuantWeightNzV2(
         <th>使用说明</th>
         <th>数据类型</th>
         <th>数据格式</th>
-        <th>维度（shape）</th>
+        <th>维度(shape)</th>
         <th>非连续Tensor</th>
       </tr>
     </thead>
@@ -225,7 +225,7 @@ aclnnStatus aclnnQuantMatmulActivationQuantWeightNzV2(
         </td>
         <td>FLOAT8_E4M3FN、FLOAT8_E5M2、FLOAT4_E2M1</td>
         <td>ND</td>
-        <td>2～6</td>
+        <td>2-6</td>
         <td>√</td>
       </tr>
       <tr>
@@ -241,7 +241,7 @@ aclnnStatus aclnnQuantMatmulActivationQuantWeightNzV2(
         </td>
         <td>FLOAT8_E4M3FN、FLOAT4_E2M1</td>
         <td>FRACTAL_NZ</td>
-        <td>逻辑2～6；存储4～8</td>
+        <td>逻辑2-6；存储4-8</td>
         <td>√</td>
       </tr>
       <tr>
@@ -256,7 +256,7 @@ aclnnStatus aclnnQuantMatmulActivationQuantWeightNzV2(
         </td>
         <td>FLOAT8_E8M0</td>
         <td>ND</td>
-        <td>3～7</td>
+        <td>3-7</td>
         <td>√</td>
       </tr>
       <tr>
@@ -271,7 +271,7 @@ aclnnStatus aclnnQuantMatmulActivationQuantWeightNzV2(
         </td>
         <td>FLOAT8_E8M0</td>
         <td>ND</td>
-        <td>3～7</td>
+        <td>3-7</td>
         <td>√</td>
       </tr>
       <tr>
@@ -396,7 +396,7 @@ aclnnStatus aclnnQuantMatmulActivationQuantWeightNzV2(
         </td>
         <td>FLOAT8_E4M3FN、FLOAT8_E5M2、FLOAT4_E2M1</td>
         <td>ND（兼容格式见<a href="#布局与存储">布局与存储</a>）</td>
-        <td>2～6</td>
+        <td>2-6</td>
         <td>×</td>
       </tr>
       <tr>
@@ -411,14 +411,14 @@ aclnnStatus aclnnQuantMatmulActivationQuantWeightNzV2(
         </td>
         <td>FLOAT8_E8M0</td>
         <td>ND（兼容格式见<a href="#布局与存储">布局与存储</a>）</td>
-        <td>3～7</td>
+        <td>3-7</td>
         <td>×</td>
       </tr>
       <tr>
         <td>workspaceSize（uint64_t*）</td>
         <td>输出</td>
-        <td>返回需要在Device侧申请的workspace大小，单位为字节。</td>
-        <td>不可为nullptr。</td>
+        <td>返回需要在Device侧申请的workspace大小。</td>
+        <td>-</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -427,8 +427,8 @@ aclnnStatus aclnnQuantMatmulActivationQuantWeightNzV2(
       <tr>
         <td>executor（aclOpExecutor**）</td>
         <td>输出</td>
-        <td>返回op执行器，包含了算子计算流程。</td>
-        <td>不可为nullptr。</td>
+        <td>返回算子执行器，包含了算子计算流程。</td>
+        <td>-</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -453,7 +453,7 @@ aclnnStatus aclnnQuantMatmulActivationQuantWeightNzV2(
     </colgroup>
     <thead>
       <tr>
-        <th>返回码/状态码</th>
+        <th>返回码</th>
         <th>码值</th>
         <th>描述</th>
       </tr>
@@ -512,7 +512,7 @@ aclnnStatus aclnnQuantMatmulActivationQuantWeightNzV2(
       <tr>
         <td>executor（aclOpExecutor*）</td>
         <td>输入</td>
-        <td>op执行器，包含了算子计算流程。</td>
+        <td>算子执行器，包含了算子计算流程。</td>
       </tr>
       <tr>
         <td>stream（aclrtStream）</td>

@@ -14,18 +14,18 @@
 - <term>Atlas A2 products</term>: Supported
 <!-- end id3 -->
 <!-- npu="310b" id4 -->
-- <term>Atlas 200I/500 A2 inference products</term>: Not Supported
+- <term>Atlas 200I/500 A2 inference products</term>: Not supported
 <!-- end id4 -->
 <!-- npu="310p" id5 -->
 - <term>Atlas inference products</term>: Supported
 <!-- end id5 -->
 <!-- npu="910" id6 -->
-- <term>Atlas training products</term>: Not Supported
+- <term>Atlas training products</term>: Not supported
 <!-- end id6 -->
 
 ## Function
 
-- Description: Performs quantized matrix multiplication. The minimum supported input dimension is 2, and the maximum is 6. Similar APIs include aclnnMm (matrix multiplication that supports only 2-dimensional tensors as input) and aclnnBatchMatMul (matrix multiplication that supports only 3 dimensions, where the first dimension is the batch dimension). This API supports the T-C && T-T [quantization mode](../../../docs/en/context/quant_mode_introduction.md).
+- Description: Performs quantized matrix multiplication. ND inputs have 2 to 6 dimensions. If x2 uses NZ format, its storage shape can have up to 8 dimensions. Related APIs include aclnnMm for two-dimensional inputs and aclnnBatchMatMul for three-dimensional inputs with a leading batch dimension. This API supports the T-C and T-T [quantization modes](../../../docs/en/context/quant_mode_introduction.md).
 - Formula:
   - Without bias:
 
@@ -53,7 +53,7 @@ In the formulas, `x1` and `x2` are the matrices after applying the transpose att
 
 ## Function Prototype
 
-Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). First, call "aclnnQuantMatmulV3GetWorkspaceSize" to obtain the workspace size required for computation and the executor that contains the operator computation process. Then, call "aclnnQuantMatmulV3" to execute the computation.
+This operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). First call `aclnnQuantMatmulV3GetWorkspaceSize` to obtain the required workspace size and the executor. Then call `aclnnQuantMatmulV3` to run the computation.
 
 ```cpp
 aclnnStatus aclnnQuantMatmulV3GetWorkspaceSize(
@@ -122,7 +122,7 @@ aclnnStatus aclnnQuantMatmulV3(
         <td><ul> <li>ND: <ul><li>Only non-contiguous tensors with the last two axes transposed are supported; non-contiguous tensors in other use cases are not supported.</li> <li>When transposeX2 is false, the shape is in the form of (batch, k, n). When transposeX2 is true, the shape is in the form of (batch, n, k). batch may not exist, where k is consistent with k in the shape of x1.</li></ul> </li> <li>NZ: <ul><li>When transposeX2 is true, the shape is in the form of (batch, k1, n1, n0, k0). batch may not exist, where k0=32 and n0=16. k in the shape of x1 and k1 in the shape of x2 must satisfy ceil(k / 32) = k1.</li></ul> <ul><li>When transposeX2 is false, the shape is in the form of (batch, n1, k1, k0, n0). batch may not exist, where k0=16 and n0=32. k in the shape of x1 and k1 in the shape of x2 must satisfy ceil(k / 16) = k1.</li></ul> </li></ul></td>
         <td>INT8, INT32, INT4</td>
         <td>ND, FRACTAL_NZ</td>
-        <td>2-6 (ND), 4-8 (NZ)</td>
+        <td>2-6 (ND)<br/>4-8 (NZ)</td>
         <td>√</td>
       </tr>
       <tr>
@@ -158,22 +158,33 @@ aclnnStatus aclnnQuantMatmulV3(
       <tr>
         <td>transposeX1 (bool)</td>
         <td>Input</td>
-        <td>Indicates whether the input shape of x1 contains transpose.</td>
+        <td>Indicates whether to transpose x1.</td>
         <td>The shape is (batch, m, k) when transposeX1 is false, and (batch, k, m) when it is true.<br/>The batch dimensions are optional.<br/>false disables transposition and true enables it. For supported combinations, see <a href="#constraints">Constraints</a>.</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
-        <td>×</td>
+        <td>-</td>
       </tr>
       <tr>
         <td>transposeX2 (bool)</td>
         <td>Input</td>
-        <td>Indicates whether the input shape of x2 contains transpose.</td>
-        <td><ul><li>ND: The shape is (batch, k, n) when transposeX2 is false, and (batch, n, k) when it is true. The batch dimensions are optional, and k must match the K dimension of x1.</li><li>NZ:<ul><li>When transposeX2 is true, the shape is (batch, k1, n1, n0, k0), where batch is optional, k0 = 32, n0 = 16, and ceil(k / 32) = k1 for the K dimension k of x1.</li><li>When transposeX2 is false, the shape is (batch, n1, k1, k0, n0), where batch is optional, k0 = 16, n0 = 32, and ceil(k / 16) = k1.</li><li>false disables transposition and true enables it. For supported combinations, see <a href="#constraints">Constraints</a>.</li></ul></li><li>false disables transposition and true enables it. For supported combinations, see <a href="#constraints">Constraints</a>.</li></ul></td>
+        <td>Indicates whether to transpose x2.</td>
+        <td>
+          <ul>
+            <li>false disables transposition and true enables it. For supported combinations, see <a href="#constraints">Constraints</a>.</li>
+            <li>In ND format, the shape is (batch, k, n) when transposeX2 is false and (batch, n, k) when it is true. The batch dimensions are optional, and k must match the K dimension of x1.</li>
+            <li>In NZ format, k must match the K dimension of x1. The batch dimensions are optional.
+              <ul>
+                <li>When transposeX2 is true, the shape is (batch, k1, n1, n0, k0), where k0 = 32, n0 = 16, and k1 = ceil(k / 32).</li>
+                <li>When transposeX2 is false, the shape is (batch, n1, k1, k0, n0), where k0 = 16, n0 = 32, and k1 = ceil(k / 16).</li>
+              </ul>
+            </li>
+          </ul>
+        </td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
-        <td>×</td>
+        <td>-</td>
       </tr>
       <tr>
         <td>out (const aclTensor*)</td>
@@ -188,7 +199,7 @@ aclnnStatus aclnnQuantMatmulV3(
       <tr>
         <td>workspaceSize (uint64_t*)</td>
         <td>Output</td>
-        <td>Returns the workspace size to allocate on the device, in bytes.</td>
+        <td>Returns the size of the workspace to allocate on the device.</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -198,7 +209,7 @@ aclnnStatus aclnnQuantMatmulV3(
       <tr>
         <td>executor (aclOpExecutor**)</td>
         <td>Output</td>
-        <td>Returns the op executor. It contains the operator computation process.</td>
+        <td>Returns the operator executor, which contains the computation steps.</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -247,7 +258,7 @@ aclnnStatus aclnnQuantMatmulV3(
     </colgroup>
     <thead>
       <tr>
-        <th>Return/Status Code</th>
+        <th>Return Code</th>
         <th>Value</th>
         <th>Description</th>
       </tr>
@@ -261,7 +272,7 @@ aclnnStatus aclnnQuantMatmulV3(
       <tr>
         <td>ACLNN_ERR_PARAM_INVALID</td>
         <td>161002</td>
-        <td><ul><li>The data types or formats of x1, x2, bias, scale, offset, or out are outside the supported ranges.</li><li>The shapes of x1, x2, bias, scale, offset, or out fail validation.</li><li>x1, x2, bias, scale, offset, or out is an empty tensor outside the supported empty-tensor cases described above.</li></ul></td>
+        <td><ul><li>The data types or formats of x1, x2, bias, scale, offset, or out are outside the supported ranges.</li><li>The shapes of x1, x2, bias, scale, offset, or out fail validation. See <a href="#constraints">Constraints</a> for the shape limits.</li><li>x1, x2, bias, scale, offset, or out is an empty tensor outside the supported empty-tensor cases described above.</li></ul></td>
       </tr>
       <tr>
         <td>ACLNN_ERR_INNER_CREATE_EXECUTOR</td>
@@ -302,22 +313,22 @@ aclnnStatus aclnnQuantMatmulV3(
       <tr>
         <td>workspace (void*)</td>
         <td>Input</td>
-        <td>The workspace memory address applied on the Device.</td>
+        <td>Address of the workspace allocated on the device.</td>
       </tr>
       <tr>
         <td>workspaceSize (uint64_t)</td>
         <td>Input</td>
-        <td>Workspace size in bytes to allocate on the device, obtained from the first-stage aclnnQuantMatmulV3GetWorkspaceSize interface.</td>
+        <td>Size of the workspace allocated on the device, in bytes, returned by aclnnQuantMatmulV3GetWorkspaceSize.</td>
       </tr>
       <tr>
         <td>executor (aclOpExecutor*)</td>
         <td>Input</td>
-        <td>Op executor. Contains the operator computation process.</td>
+        <td>Operator executor containing the computation steps.</td>
       </tr>
       <tr>
         <td>stream (aclrtStream)</td>
         <td>Input</td>
-        <td>Stream for executing tasks.</td>
+        <td>Stream used to execute the task.</td>
       </tr>
     </tbody>
   </table>
@@ -328,7 +339,7 @@ aclnnStatus aclnnQuantMatmulV3(
 
 ## Constraints
 
-- Deterministic computation description:
+- Determinism:
 
   <!-- npu="A3,910b,310p" id11 -->
   - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, and <term>Atlas inference products</term>: aclnnQuantMatmulV3 uses a deterministic implementation by default.
@@ -343,7 +354,7 @@ aclnnStatus aclnnQuantMatmulV3(
   - The size of the last dimension of x1 cannot exceed 65535. The last dimension of x1 refers to m when transposeX1 is true, or k when transposeX1 is false.
   - The size of the last dimension of x2 cannot exceed 65535. The last dimension of x2 refers to k when transposeX2 is true or n when transposeX2 is false.
     - When the input x2 is in NZ format, the scenario where transposeX2 is false is not supported.
-  - Before calling this API, processing x2 in ND format through [aclnnTransMatmulWeight](https://gitcode.com/cann/ops-math/blob/master/conversion/trans_data/docs/aclnnTransMatmulWeight.md) to obtain the NZ format is supported.
+  - Before calling this API, processing x2 in ND format through [aclnnTransMatmulWeight](https://gitcode.com/cann/ops-math/blob/master/conversion/trans_data/docs/aclnnTransMatmulWeight_en.md) to obtain the NZ format is supported.
 <!-- end id13 -->
 <!-- npu="A3,910b" id14 -->
 - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>:
@@ -352,20 +363,25 @@ aclnnStatus aclnnQuantMatmulV3(
     - When the data type is INT4, if transposeX2 is true, the shape is (n, k) and k must be even; if transposeX2 is false, the shape is (k, n) and n must be even.
     - When the data type is INT32, each INT32 value stores eight INT4 values. If transposeX2 is true, the shape is (n, k // 8) and k must be a multiple of 8; if transposeX2 is false, the shape is (k, n // 8) and n must be a multiple of 8.
     - You can use the aclnnConvertWeightToINT4Pack API to convert x2 from INT32 (one INT32 stores one INT4 in bits 0–3) to INT32 (one INT32 stores eight INT4 values) or INT4 (one INT4 represents one INT4 value). For details, see the aclnnConvertWeightToINT4Pack API.
-  - Before calling this API, processing x2 in ND format through [aclnnTransMatmulWeight](https://gitcode.com/cann/ops-math/blob/master/conversion/trans_data/docs/aclnnTransMatmulWeight.md) to obtain the NZ format is supported.
+  - Before calling this API, processing x2 in ND format through [aclnnTransMatmulWeight](https://gitcode.com/cann/ops-math/blob/master/conversion/trans_data/docs/aclnnTransMatmulWeight_en.md) to obtain the NZ format is supported.
 
 <!-- end id14 -->
 <!-- npu="950" id15 -->
 - <term>Ascend 950PR&950DT products</term>:
-  - In the A4W4 full quantization scenario, only the ND format is supported for x2.
-  - In the A8W8 full quantization scenario, x2 supports the ND and NZ formats. Before calling this API, converting x2 in ND format to the NZ format through [aclnnTransMatmulWeight](https://gitcode.com/cann/ops-math/blob/master/conversion/trans_data/docs/aclnnTransMatmulWeight.md) or [aclnnNpuFormatCast](https://gitcode.com/cann/ops-math/blob/master/conversion/npu_format_cast/docs/aclnnNpuFormatCast.md) is supported. 0 padding must be used during conversion to avoid introducing dirty data.
+  - For A8W8 and A4W4 full quantization, the following shape limits apply when both x1 and x2 are nonempty tensors:
+    - Each logical dimension of x1 and x2 (m, n, k, or a batch dimension) must be at most $2^{31}-1$.
+    - The product of the batch dimensions after broadcasting must be at most $2^{32}-1$.
+    - Each of x1, x2, and out may contain at most $2^{63}-1$ logical elements.
+    - For INT4 inputs, when x2 is two-dimensional, the product of m and all batch dimensions of x1 must be at most $2^{31}-1$.
+  - For A4W4 full quantization, x2 must be a 2D tensor in ND format.
+  - For A8W8 full quantization, x2 supports ND and NZ formats. Before calling this API, you can convert x2 from ND to NZ using [aclnnTransMatmulWeight](https://gitcode.com/cann/ops-math/blob/master/conversion/trans_data/docs/aclnnTransMatmulWeight_en.md) or [aclnnNpuFormatCast](https://gitcode.com/cann/ops-math/blob/master/conversion/npu_format_cast/docs/aclnnNpuFormatCast_en.md). Use zero padding during conversion.
   - In the A8W8 full quantization scenario, when any of the last two dimensions of the original x2 in ND format is 1 (that is, n=1 or k=1), conversion to the NZ format is not supported, and x2 should use the ND format.
 
 <!-- end id15 -->
 
-The input and output support the following data type combinations. The following combinations support the T-C && T-T [quantization mode](../../../docs/en/context/quant_mode_introduction.md):
+The T-C and T-T [quantization modes](../../../docs/en/context/quant_mode_introduction.md) support the following input and output data type combinations:
 
-  > **NOTE** When the original input types do not meet the following type combinations, call the aclnn API of the TransQuantParamV2 operator in advance to convert scale to the INT64 or UINT64 data type.
+> **Note:** If the original input types do not match the combinations below, first call aclnnTransQuantParamV2 to convert scale to INT64 or UINT64.
 
 <!-- npu="310p" id16 -->
 - <term>Atlas inference products</term>:
@@ -403,11 +419,10 @@ The input and output support the following data type combinations. The following
 
 ## Example
 
-<!-- npu="950,A3,910b" id19 -->
-- <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, <term>Ascend 950PR&950DT products</term>:
-<!-- end id19 -->
+The examples are for reference only. For build and run instructions, see [Compiling and Running Samples](../../../docs/en/context/compile_and_run_sample.md).
 
-The following is the sample code for the general use case, for reference only. For details about the compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
+<!-- npu="950,A3,910b" id19 -->
+- <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, <term>Ascend 950PR&950DT products</term>: General use case.
 
   ```cpp
   #include <cstdint>
@@ -637,8 +652,9 @@ The following is the sample code for the general use case, for reference only. F
   }
   ```
 
+<!-- end id19 -->
 <!-- npu="A3,910b" id20 -->
-- <term>Atlas A2 products</term> and <term>Atlas A3 products</term>: The sample code for x2 in the NZ use case is as follows (transposeX2=false), for reference only. For details about the compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
+- <term>Atlas A2 products</term>, <term>Atlas A3 products</term>: x2 is in NZ format and transposeX2 is true.
 
   ```cpp
   #include <cstdint>
@@ -768,7 +784,7 @@ The following is the sample code for the general use case, for reference only. F
 
       // 2. Construct the input and output, which need to be custom-constructed based on the API.
       std::vector<int64_t> x1Shape = {5, 2};
-      std::vector<int64_t> x2Shape = {2, 3};
+      std::vector<int64_t> x2Shape = {3, 2};
       std::vector<int64_t> biasShape = {3};
       std::vector<int64_t> offsetShape = {3};
       std::vector<int64_t> scaleShape = {3};
@@ -810,7 +826,8 @@ The following is the sample code for the general use case, for reference only. F
       std::unique_ptr<void, aclError (*)(void *)> scaleDeviceAddrPtr(scaleDeviceAddr, aclrtFree);
       CHECK_RET(ret == ACL_SUCCESS, return ret);
       // Create the quantParam aclTensor.
-      ret = CreateAclTensor(scaleHostData, scaleShape, &quantParamDeviceAddr, aclDataType::ACL_UINT64, &quantParam);
+      std::vector<uint64_t> quantParamHostData(GetShapeSize(scaleShape), 0);
+      ret = CreateAclTensor(quantParamHostData, scaleShape, &quantParamDeviceAddr, aclDataType::ACL_UINT64, &quantParam);
       std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor *)> quantParamTensorPtr(quantParam,
                                                                                         aclDestroyTensor);
       std::unique_ptr<void, aclError (*)(void *)> quantParamDeviceAddrPtr(quantParamDeviceAddr, aclrtFree);
@@ -831,7 +848,7 @@ The following is the sample code for the general use case, for reference only. F
       std::unique_ptr<void, aclError (*)(void *)> outDeviceAddrPtr(outDeviceAddr, aclrtFree);
       CHECK_RET(ret == ACL_SUCCESS, return ret);
       bool transposeX1 = false;
-      bool transposeX2 = false;
+      bool transposeX2 = true;
 
       // 3. Call the CANN operator library API. Replace it with the specific API name.
       uint64_t workspaceSize = 0;
@@ -923,7 +940,7 @@ The following is the sample code for the general use case, for reference only. F
 
 <!-- end id20 -->
 <!-- npu="A3,910b" id21 -->
-- <term>Atlas A2 products</term> and <term>Atlas A3 products</term>: The sample code for the INT4 quantization use case is as follows (the data types of x1 and x2 are INT4, transposeX2=false), for reference only. For details about compilation and execution, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
+- <term>Atlas A2 products</term>, <term>Atlas A3 products</term>: Both x1 and x2 are INT4, and transposeX2 is false.
 
   ```cpp
   #include <cstdint>
@@ -1045,7 +1062,7 @@ The following is the sample code for the general use case, for reference only. F
       aclTensor *offset = nullptr;
       aclTensor *out = nullptr;
       std::vector<int8_t> x1HostData(m * k / 2, 17);  // int8: 0001 0001
-      std::vector<int8_t> x2HostData(k * n, 1);
+      std::vector<int32_t> x2HostData(k * n, 1);
       std::vector<int8_t> x2Int4PackHostData(n * k / 2, 1);
       std::vector<int32_t> biasHostData(n, 1);
       std::vector<float> scaleHostData(n, 1);
@@ -1074,7 +1091,8 @@ The following is the sample code for the general use case, for reference only. F
       std::unique_ptr<void, aclError (*)(void *)> scaleDeviceAddrPtr(scaleDeviceAddr, aclrtFree);
       CHECK_RET(ret == ACL_SUCCESS, return ret);
       // Create the quantParam aclTensor.
-      ret = CreateAclTensor(scaleHostData, scaleShape, &quantParamDeviceAddr, aclDataType::ACL_UINT64, &quantParam);
+      std::vector<uint64_t> quantParamHostData(GetShapeSize(scaleShape), 0);
+      ret = CreateAclTensor(quantParamHostData, scaleShape, &quantParamDeviceAddr, aclDataType::ACL_UINT64, &quantParam);
       std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor *)> quantParamTensorPtr(quantParam,
                                                                                         aclDestroyTensor);
       std::unique_ptr<void, aclError (*)(void *)> quantParamDeviceAddrPtr(quantParamDeviceAddr, aclrtFree);
@@ -1183,7 +1201,7 @@ The following is the sample code for the general use case, for reference only. F
 
 <!-- end id21 -->
 <!-- npu="310p" id22 -->
-- <term>Atlas inference products</term>: The following is sample code for the use case where x2 is in NZ format (transposeX2=true). For reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
+- <term>Atlas inference products</term>: x2 is in NZ format and transposeX2 is true.
 
   ```cpp
   #include <cstdint>
@@ -1366,7 +1384,8 @@ The following is the sample code for the general use case, for reference only. F
       std::unique_ptr<void, aclError (*)(void *)> scaleDeviceAddrPtr(scaleDeviceAddr, aclrtFree);
       CHECK_RET(ret == ACL_SUCCESS, return ret);
       // Create the quantParam aclTensor.
-      ret = CreateAclTensor(scaleHostData, scaleShape, &quantParamDeviceAddr, aclDataType::ACL_UINT64, &quantParam);
+      std::vector<uint64_t> quantParamHostData(GetShapeSize(scaleShape), 0);
+      ret = CreateAclTensor(quantParamHostData, scaleShape, &quantParamDeviceAddr, aclDataType::ACL_UINT64, &quantParam);
       std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor *)> quantParamTensorPtr(quantParam,
                                                                                         aclDestroyTensor);
       std::unique_ptr<void, aclError (*)(void *)> quantParamDeviceAddrPtr(quantParamDeviceAddr, aclrtFree);

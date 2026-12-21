@@ -1,4 +1,4 @@
-caseGroup,caseName,x1Shape,x2Shape,scaleShape,offsetShape,biasShape,outShape,x1Stride,x2Stride,scaleType,outType,expectRet,x1Type,x1Format,x1StorageShape,x2Type,x2Format,x2StorageShape,scaleIsNull,offsetType,biasType,transposeX1,transposeX2,checkRet
+caseGroup,caseName,x1Shape,x2Shape,scaleShape,offsetShape,biasShape,outShape,x1Stride,x2Stride,scaleType,outType,expectRet,x1Type,x1Format,x1StorageShape,x2Type,x2Format,x2StorageShape,scaleIsNull,offsetType,biasType,transposeX1,transposeX2,checkRet,socVersion
 general,ascend910B2_test_quant_bmm_v3_A8W8FP16_false_false,16 32,32 16,16,,16,16 16,32 1,16 1,ACL_UINT64,ACL_FLOAT16,ACLNN_SUCCESS,,,,,,,,,,,,
 general,ascend910B2_test_quant_bmm_v3_A8W8FP16_false_true,16 32,32 16,16,,16,16 16,32 1,1 16,ACL_UINT64,ACL_FLOAT16,ACLNN_SUCCESS,,,,,,,,,,,,
 general,ascend910B2_test_quant_bmm_v3_A8W8FP16_false_true_max_dim_error,2 2 2 2 2 16 32,2 2 2 2 2 32 16,16,,16,2 2 2 2 2 16 16,2 2 2 2 2 32 1,2 2 2 2 2 1 16,ACL_UINT64,ACL_FLOAT16,ACLNN_ERR_PARAM_INVALID,,,,,,,,,,,,
@@ -55,3 +55,8 @@ special,ascend910B2_test_offset_non_fp16_out,16 32,32 16,16,16,,16 16,,,ACL_UINT
 special,v3_strided_slice_storage_short,16 32,32 64,64,,,16 64,33 1,64 1,ACL_UINT64,ACL_FLOAT16,ACLNN_ERR_PARAM_INVALID,ACL_INT8,ACL_FORMAT_ND,526,ACL_INT8,ACL_FORMAT_ND,,false,ACL_FLOAT,ACL_INT32,false,false,true
 special,v3_transposed_weight_storage_short,16 32,32 64,64,,,16 64,32 1,1 32,ACL_UINT64,ACL_FLOAT16,ACLNN_ERR_PARAM_INVALID,ACL_INT8,ACL_FORMAT_ND,,ACL_INT8,ACL_FORMAT_ND,2047,false,ACL_FLOAT,ACL_INT32,false,false,true
 special,v3_singleton_large_stride,1 32,32 64,64,,,1 64,4096 1,64 1,ACL_UINT64,ACL_FLOAT16,ACLNN_SUCCESS,ACL_INT8,ACL_FORMAT_ND,1 32,ACL_INT8,ACL_FORMAT_ND,,false,ACL_FLOAT,ACL_INT32,false,false,true
+special,dav3510_v3_int8_m_at_int32_max,2147483647 32,32 16,16,,,2147483647 16,32 1,16 1,ACL_UINT64,ACL_FLOAT16,ACLNN_SUCCESS,ACL_INT8,ACL_FORMAT_ND,,ACL_INT8,ACL_FORMAT_ND,,false,ACL_FLOAT,ACL_INT32,false,false,true,Dav3510
+special,dav3510_v3_int8_m_above_int32,2147483648 32,32 16,16,,,2147483648 16,32 1,16 1,ACL_UINT64,ACL_FLOAT16,ACLNN_ERR_PARAM_INVALID,ACL_INT8,ACL_FORMAT_ND,,ACL_INT8,ACL_FORMAT_ND,,false,ACL_FLOAT,ACL_INT32,false,false,true,Dav3510
+special,dav3510_v3_int8_batch_axis_at_int32_max,2147483647 16 32,32 16,16,,,2147483647 16 16,512 32 1,16 1,ACL_UINT64,ACL_FLOAT16,ACLNN_SUCCESS,ACL_INT8,ACL_FORMAT_ND,,ACL_INT8,ACL_FORMAT_ND,,false,ACL_FLOAT,ACL_INT32,false,false,true,Dav3510
+special,dav3510_v3_int8_batch_axis_above_int32,2147483648 16 32,32 16,16,,,2147483648 16 16,512 32 1,16 1,ACL_UINT64,ACL_FLOAT16,ACLNN_ERR_PARAM_INVALID,ACL_INT8,ACL_FORMAT_ND,,ACL_INT8,ACL_FORMAT_ND,,false,ACL_FLOAT,ACL_INT32,false,false,true,Dav3510
+special,dav3510_v3_int8_broadcast_above_uint32,65536 1 16 32,1 65536 32 16,16,,,65536 65536 16 16,512 512 32 1,33554432 512 16 1,ACL_UINT64,ACL_FLOAT16,ACLNN_ERR_PARAM_INVALID,ACL_INT8,ACL_FORMAT_ND,,ACL_INT8,ACL_FORMAT_ND,,false,ACL_FLOAT,ACL_INT32,false,false,true,Dav3510

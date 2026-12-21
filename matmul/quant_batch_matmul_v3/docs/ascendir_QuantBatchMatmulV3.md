@@ -3,43 +3,25 @@
 ## 产品支持情况
 
 <!-- npu="950" id1 -->
-
 - <term>Ascend 950PR&950DT系列产品</term>：支持
-
 <!-- end id1 -->
-
 <!-- npu="A3" id2 -->
-
 - <term>Atlas A3系列产品</term>：支持
-
 <!-- end id2 -->
-
 <!-- npu="910b" id3 -->
-
 - <term>Atlas A2系列产品</term>：支持
-
 <!-- end id3 -->
-
 <!-- npu="310b" id4 -->
-
 - <term>Atlas 200I/500 A2推理产品</term>：不支持
-
 <!-- end id4 -->
-
 <!-- npu="310p" id5 -->
-
 - <term>Atlas推理系列产品</term>：支持
-
 <!-- end id5 -->
-
 <!-- npu="910" id6 -->
-
 - <term>Atlas训练系列产品</term>：不支持
-
 <!-- end id6 -->
-
-- Kirin X90处理器系列产品：支持
-- Kirin 9030处理器系列产品：支持
+- <term>KirinX90处理器系列产品</term>：支持
+- <term>Kirin9030处理器系列产品</term>：支持
 
 ## 功能说明
 
@@ -63,15 +45,16 @@
     y = (op(x1) @ op(x2)) * scale * pertokenScale + bias
     $$
 
-  其中，$pertokenScale$对应输入pertoken_scale，未传入时按1处理；未传入offset时按0处理。offset仅在支持的INT8输出组合中使用，不能与pertoken_scale同时使用。实际输出还需按dtype进行类型转换，UINT64/INT64类型的scale存储编码后的量化参数，不能直接按整数值代入公式。
+  其中，$pertokenScale$ 对应输入pertoken_scale，未传入时按1处理；未传入offset时按0处理。offset仅在支持的INT8输出组合中使用，不能与pertoken_scale同时使用。实际输出还需按dtype进行类型转换，UINT64/INT64类型的scale存储编码后的量化参数，不能直接按整数值代入公式。
 
-  INT32输出场景直接输出整数累加结果$y = op(x1) @ op(x2) + bias$（bias可省略），不执行上述缩放；scale仍是IR必选输入。
+  INT32输出场景直接输出整数累加结果 $y = op(x1) @ op(x2) + bias$（bias可省略），不执行上述缩放；scale仍是IR必选输入。
 
   G-B、B-B、MX模式沿K轴分组，每组矩阵乘结果乘以对应的左右缩放因子，再累加各组结果；不能将各组的scale统一移到完整矩阵乘之后。
 
   其中：
-  - $op(x1)$、$op(x2)$表示按transpose_x1、transpose_x2属性进行逻辑转置后的矩阵，参与计算的最后两维分别为$(M, K)$、$(K, N)$。属性为false时保持输入不变，为true时交换对应输入的最后两维，输入shape分别为$(K, M)$或$(N, K)$。
-  - $y$的最后两维为$(M, N)$，M、N分别为输出矩阵的行数、列数，K为矩阵乘的归约维度。输入和输出的前0 ~ 4维为可选的batch维度，输出batch为两个输入广播后的结果。
+
+  - $op(x1)$、$op(x2)$ 表示按transpose_x1、transpose_x2属性进行逻辑转置后的矩阵，参与计算的最后两维分别为 $(M, K)$、$(K, N)$。属性为false时保持输入不变，为true时交换对应输入的最后两维，输入shape分别为 $(K, M)$ 或 $(N, K)$。
+  - $y$ 的最后两维为 $(M, N)$，M、N分别为输出矩阵的行数、列数，K为矩阵乘的归约维度。输入和输出的前0 ~ 4维为可选的batch维度，输出batch为两个输入广播后的结果。
 
 ## Ascend IR定义
 
@@ -99,21 +82,21 @@ REG_OP(QuantBatchMatmulV3)
 
 | 参数名 | 输入/属性/输出 | 描述 | 使用说明 | 数据类型 | 数据格式 | 维度（shape） |
 | ------ | -------------- | ---- | -------- | -------- | -------- | ------------- |
-| x1 | 必选输入 | 矩阵乘运算的左矩阵，公式中的$op(x1)$。 | transpose_x1 = false时逻辑shape的最后两维为(M, K)，为true时为(K, M)。INT4仅支持二维且transpose_x1 = false。FRACTAL_NZ的存储shape为4 ~ 8维。 | INT8、INT4、HIFLOAT8、FLOAT8_E5M2、FLOAT8_E4M3FN、FLOAT4_E2M1 | ND、FRACTAL_NZ（受产品限制） | 2 ~ 6 |
-| x2 | 必选输入 | 矩阵乘运算的右矩阵，公式中的$op(x2)$。 | transpose_x2 = false时逻辑shape的最后两维为(K, N)，为true时为(N, K)。INT4仅支持二维。FRACTAL_NZ的存储shape为4 ~ 8维，需使用对应产品支持的存储排布。 | INT8、INT4、HIFLOAT8、FLOAT8_E5M2、FLOAT8_E4M3FN、FLOAT4_E2M1 | ND、FRACTAL_NZ（受产品限制） | 2 ~ 6 |
-| scale | 必选输入 | 右矩阵的量化缩放参数，公式中的$scale$。 | pertensor/perchannel时shape为(1,)或(N,)；分组模式的shape见下表。UINT64/INT64为编码后的量化参数。 | UINT64、FLOAT32、INT64、BFLOAT16、FLOAT8_E8M0 | ND | 1 ~ 7 |
-| offset | 可选输入 | 输出量化的偏置因子，公式中的$offset$。 | shape为(1,)或(N,)，仅支持相应的INT8输出组合；不传入时按0处理。 | FLOAT32 | ND | 1 |
-| bias | 可选输入 | 矩阵乘累加的偏置，公式中的$bias$。 | shape为(N,)或(B, 1, N)，其中B为输出batch数。输出为二维、四维、五维、六维时仅支持一维bias；三维输出支持一维或三维bias。 | INT32、BFLOAT16、FLOAT16、FLOAT32 | ND | 1或3 |
-| pertoken_scale | 可选输入 | 左矩阵的量化缩放参数，公式中的$pertokenScale$。 | 非分组模式下，INT8、INT4输入要求shape为(M,)；FLOAT8_E4M3FN、FLOAT8_E5M2、HIFLOAT8输入支持(1,)或(M,)，还须满足下述WeightNZ限制。分组模式的shape见下表。未传入时按1处理，G-B、B-B、MX模式需传入。 | FLOAT32、FLOAT8_E8M0 | ND | 1 ~ 7 |
-| y | 必选输出 | 矩阵乘运算的计算结果，公式中的$y$。 | batch维为x1与x2广播后的结果，逻辑shape的最后两维为(M, N)。数据类型由dtype指定；Atlas推理系列产品的pertoken场景使用FRACTAL_NZ。 | FLOAT16、INT8、BFLOAT16、INT32、FLOAT32 | ND、FRACTAL_NZ（受产品限制） | 2 ~ 6 |
+| x1 | 必选输入 | 矩阵乘运算的左矩阵，公式中的 $op(x1)$。 | transpose_x1 = false时逻辑shape的最后两维为(M, K)，为true时为(K, M)。INT4仅支持二维且transpose_x1 = false。FRACTAL_NZ的存储shape为4 ~ 8维。 | INT8、INT4、HIFLOAT8、FLOAT8_E5M2、FLOAT8_E4M3FN、FLOAT4_E2M1 | ND、FRACTAL_NZ（受产品限制） | 2 ~ 6 |
+| x2 | 必选输入 | 矩阵乘运算的右矩阵，公式中的 $op(x2)$。 | transpose_x2 = false时逻辑shape的最后两维为(K, N)，为true时为(N, K)。INT4仅支持二维。FRACTAL_NZ的存储shape为4 ~ 8维，需使用对应产品支持的存储排布。 | INT8、INT4、HIFLOAT8、FLOAT8_E5M2、FLOAT8_E4M3FN、FLOAT4_E2M1 | ND、FRACTAL_NZ（受产品限制） | 2 ~ 6 |
+| scale | 必选输入 | 右矩阵的量化缩放参数，公式中的 $scale$。 | pertensor/perchannel时shape为(1,)或(N,)；分组模式的shape见下表。UINT64/INT64为编码后的量化参数。 | UINT64、FLOAT32、INT64、BFLOAT16、FLOAT8_E8M0 | ND | 1 ~ 7 |
+| offset | 可选输入 | 输出量化的偏置因子，公式中的 $offset$。 | shape为(1,)或(N,)，仅支持相应的INT8输出组合；不传入时按0处理。 | FLOAT32 | ND | 1 |
+| bias | 可选输入 | 矩阵乘累加的偏置，公式中的 $bias$。 | shape为(N,)或(B, 1, N)，其中B为输出batch数。输出为二维、四维、五维、六维时仅支持一维bias；三维输出支持一维或三维bias。 | INT32、BFLOAT16、FLOAT16、FLOAT32 | ND | 1或3 |
+| pertoken_scale | 可选输入 | 左矩阵的量化缩放参数，公式中的 $pertokenScale$。 | 非分组模式下，INT8、INT4输入要求shape为(M,)；FLOAT8_E4M3FN、FLOAT8_E5M2、HIFLOAT8输入支持(1,)或(M,)，还须满足下述WeightNZ限制。分组模式的shape见下表。未传入时按1处理，G-B、B-B、MX模式需传入。 | FLOAT32、FLOAT8_E8M0 | ND | 1 ~ 7 |
+| y | 必选输出 | 矩阵乘运算的计算结果，公式中的 $y$。 | batch维为x1与x2广播后的结果，逻辑shape的最后两维为(M, N)。数据类型由dtype指定；Atlas推理系列产品的pertoken场景使用FRACTAL_NZ。 | FLOAT16、INT8、BFLOAT16、INT32、FLOAT32 | ND、FRACTAL_NZ（受产品限制） | 2 ~ 6 |
 | dtype | 必选属性 | 指定输出y的数据类型。 | 必须显式设置，无IR默认值。取值0（FLOAT32）、1（FLOAT16）、2（INT8）、3（INT32）、27（BFLOAT16），受产品及输入组合限制。 | Int | - | - |
 | transpose_x1 | 可选属性 | 指示左矩阵x1参与矩阵乘前是否转置。 | 默认值false，为true时逻辑转置最后两维。 | Bool | - | - |
 | transpose_x2 | 可选属性 | 指示右矩阵x2参与矩阵乘前是否转置。 | 默认值false，为true时逻辑转置最后两维。 | Bool | - | - |
 | group_size | 可选属性 | 分组量化的分组大小。 | 默认值0。低16位为group_size_k，第16 ~ 31位为group_size_n，第32 ~ 47位为group_size_m，即group_size = group_size_k \| (group_size_n << 16) \| (group_size_m << 32)。 | Int | - | - |
 
-### 分组量化shape
-
 <!-- npu="950" id11 -->
+
+### 分组量化shape
 
 <term>Ascend 950PR&950DT系列产品</term>的G-B、B-B、MX分组量化shape关系如下。batch_a、batch_b分别表示x1、x2的前0 ~ 4维，可省略；pertoken_scale的batch与batch_a一致，scale的batch与batch_b一致。batch_a与batch_b可以不同，但需满足广播规则。表中scale和pertoken_scale均为ND格式，x1、x2列表示逻辑shape；G-B、B-B以两个输入均不转置为例。MX表展示转置属性对应的shape关系，不表示所有数据类型和格式均支持全部组合。对于FLOAT4_E2M1的WeightNZ场景，按当前IR接口约定，仅适用x1不转置的前两行，且须满足下述WeightNZ约束；x1转置的后两行不适用于该场景。
 
@@ -162,7 +145,7 @@ x1、x2仅支持INT8；scale支持UINT64、INT64，pertoken场景支持FLOAT32�
 
 <!-- end id9 -->
 
-#### Kirin X90/Kirin 9030处理器系列产品
+#### <term>KirinX90处理器系列产品</term>、<term>Kirin9030处理器系列产品</term>
 
 x1、x2仅支持INT8，x1仅支持ND，x2仅支持FRACTAL_NZ；scale仅支持UINT64、INT64；bias仅支持INT32；pertoken_scale仅支持FLOAT32；y仅支持FLOAT16、INT8。
 
@@ -172,20 +155,20 @@ x1、x2仅支持INT8，x1仅支持ND，x2仅支持FRACTAL_NZ；scale仅支持UIN
 - G-B、B-B模式不支持bias。
 - INT4输入仅支持二维，transpose_x1必须为false，输入的最后一维必须为偶数。
 - MX模式下，FLOAT4_E2M1输入的内轴（传入逻辑shape的最后一维）必须为偶数，K必须大于2；x2为FRACTAL_NZ时还需满足上述WeightNZ约束。
-- 空tensor：
+- 空Tensor：
   <!-- npu="950" id10 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：x2为ND时，支持x1的M = 0或x2的N = 0并输出空tensor；x2为FRACTAL_NZ时，支持x1的M = 0并输出空tensor。
+  - <term>Ascend 950PR&950DT系列产品</term>：x2为ND时，支持x1的M = 0或x2的N = 0并输出空Tensor；x2为FRACTAL_NZ时，支持x1的M = 0并输出空Tensor。
   <!-- end id10 -->
   - 其他场景不支持维度大小为0的输入。
-- 确定性计算：
-  <!-- npu="A3,910b,310p,950" id12 -->
+<!-- npu="A3,910b,310p,950" id12 -->
+- 确定性说明：
   - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas推理系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：默认确定性实现。
-  <!-- end id12 -->
+<!-- end id12 -->
+<!-- npu="950" id13 -->
 - Batch一致性：
-  <!-- npu="950" id13 -->
   - <term>Ascend 950PR&950DT系列产品</term>：B-B量化模式不支持[Batch一致性](../../../docs/zh/context/batch_consistency.md)，不能将默认确定性等同于不同batch组合下的结果一致。
-  <!-- end id13 -->
-- 支持连续tensor；输入转置由transpose_x1、transpose_x2属性指定，FRACTAL_NZ输入需满足对应的存储排布要求，不能仅修改format而不转换数据。
+<!-- end id13 -->
+- 支持连续Tensor；输入转置由transpose_x1、transpose_x2属性指定，FRACTAL_NZ输入需满足对应的存储排布要求，不能仅修改format而不转换数据。
 - 本文介绍scale为ND格式时的GEIR构图调用。ScaleNZ的ACLNN直调和ACLNN Graph调用要求，参见[aclnnQuantMatmulWeightNz](aclnnQuantMatmulWeightNz.md#scalenz约束)。
 - GEIR构图需按IR要求准备输入类型，不能依赖ACLNN接口的预处理。例如，INT8输入、FLOAT16输出且不传入pertoken_scale时，scale使用编码后的UINT64/INT64，不能直接传入FLOAT32缩放值。
 - 更多数据类型组合、shape及对齐约束，参见[aclnnQuantMatmulV4](aclnnQuantMatmulV4.md)、[aclnnQuantMatmulWeightNz](aclnnQuantMatmulWeightNz.md)及[aclnnQuantMatmulV5](../../quant_batch_matmul_v4/docs/aclnnQuantMatmulV5.md)的对应全量化场景。上述ACLNN接口还包含输入转换、接口层校验及其他算子的场景，不能将其全部类型、限制和调用能力直接用于本IR。
@@ -196,6 +179,8 @@ x1、x2仅支持INT8，x1仅支持ND，x2仅支持FRACTAL_NZ；scale仅支持UIN
 | -------- | -------- | ---- |
 | GEIR接口 | [test_geir_quant_batch_matmul_v3](../examples/test_geir_quant_batch_matmul_v3.cpp) | 通过[QuantBatchMatmulV3算子IR](../op_graph/quant_batch_matmul_v3_proto.h)构图并调用算子。 |
 
-示例使用INT8输入、FLOAT32的scale与pertoken_scale、FLOAT16输出，并在Host侧校验结果。运行环境为Atlas A2系列产品、Atlas A3系列产品或Ascend 950PR&950DT系列产品。
+<!-- npu="950,A3,910b" id14 -->
+- <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：示例使用INT8输入、FLOAT32的scale与pertoken_scale、FLOAT16输出，并在Host侧校验结果。
+<!-- end id14 -->
 
 环境准备和构建方法参见[《算子调用指南》的GE图模式章节](../../../docs/zh/invocation/quick_op_invocation.md#ge图模式)。

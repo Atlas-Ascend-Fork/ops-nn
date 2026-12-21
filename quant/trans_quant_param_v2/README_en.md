@@ -23,35 +23,35 @@ English | [简体中文](./README.md)
 
 - Encoding flow: The following steps describe the calculation of a single output element. Bit positions start at 0 for the least significant bit.
 
-  1. Process the bit pattern of scale. When round_mode=0, directly preserve the highest 19 bits of FLOAT32. When round_mode=1, first round to 19-bit floating-point precision using Round to Nearest, ties to Even (RNE), and then encode the result. These 19 bits comprise 1 sign bit, 8 exponent bits, and 10 mantissa bits.
+  - Process the bit pattern of scale. When round_mode=0, directly preserve the highest 19 bits of FLOAT32. When round_mode=1, first round to 19-bit floating-point precision using Round to Nearest, ties to Even (RNE), and then encode the result. These 19 bits comprise 1 sign bit, 8 exponent bits, and 10 mantissa bits.
 
-     $$
-     b=\begin{cases}
-     \operatorname{Bits}_{32}(scale), & \mathrm{round\_mode}=0 \\
-     \operatorname{Bits}_{32}(\operatorname{RoundFP19}(scale)), & \mathrm{round\_mode}=1
-     \end{cases}
-     $$
+    $$
+    b=\begin{cases}
+    \operatorname{Bits}_{32}(scale), & \mathrm{round\_mode}=0 \\
+    \operatorname{Bits}_{32}(\operatorname{RoundFP19}(scale)), & \mathrm{round\_mode}=1
+    \end{cases}
+    $$
 
-     Here, $\operatorname{Bits}_{32}$ reinterprets FLOAT32 bitwise as UINT32. $\operatorname{RoundFP19}$ denotes rounding to the 19-bit precision described above, with the result still represented in the FLOAT32 bit layout. RNE rounds to the nearest value and resolves exact ties to the value whose least significant retained mantissa bit is 0.
+    Here, $\operatorname{Bits}_{32}$ reinterprets FLOAT32 bitwise as UINT32. $\operatorname{RoundFP19}$ denotes rounding to the 19-bit precision described above, with the result still represented in the FLOAT32 bit layout. RNE rounds to the nearest value and resolves exact ties to the value whose least significant retained mantissa bit is 0.
 
-  2. Write bits 13–31 of scale to the corresponding positions in y, clear the lowest 13 bits, and set bit 46 of y to 1 to obtain the intermediate encoding $y_0$. All shifts and bitwise OR operations below use UINT64.
+  - Write bits 13–31 of scale to the corresponding positions in y, clear the lowest 13 bits, and set bit 46 of y to 1 to obtain the intermediate encoding $y_0$. All shifts and bitwise OR operations below use UINT64.
 
-     $$
-     y_0=\left(\operatorname{UINT64}(b)\mathbin{\&}\mathtt{0xFFFFE000}\right)
-     \mathbin{|}(1\ll46)
-     $$
+    $$
+    y_0=\left(\operatorname{UINT64}(b)\mathbin{\&}\mathtt{0xFFFFE000}\right)
+    \mathbin{|}(1\ll46)
+    $$
 
-  3. If offset is omitted, $y=y_0$. Otherwise, convert offset to INT32 using RNE, clamp the result to $[-256,255]$, and write its lowest 9 bits to bits 37–45 of y.
+  - If offset is omitted, $y=y_0$. Otherwise, convert offset to INT32 using RNE, clamp the result to $[-256,255]$, and write its lowest 9 bits to bits 37–45 of y.
 
-     $$
-     q=\min\left(255,\max\left(-256,\operatorname{RNE}_{\mathrm{INT32}}(offset)\right)\right)
-     $$
+    $$
+    q=\min\left(255,\max\left(-256,\operatorname{RNE}_{\mathrm{INT32}}(offset)\right)\right)
+    $$
 
-     $$
-     y=y_0\mathbin{|}\left[\left(\operatorname{UINT64}(q)\mathbin{\&}\mathtt{0x1FF}\right)\ll37\right]
-     $$
+    $$
+    y=y_0\mathbin{|}\left[\left(\operatorname{UINT64}(q)\mathbin{\&}\mathtt{0x1FF}\right)\ll37\right]
+    $$
 
-     Here, $q$ is the processed offset. For negative values, retain the lowest 9 bits of the two's complement representation. round_mode controls only scale processing; offset always uses RNE.
+    Here, $q$ is the offset after rounding and clamping. For negative values, retain the lowest 9 bits of the two's complement representation. The round_mode setting applies only to scale. The operator always rounds offset using RNE.
 
 ## Parameters
 

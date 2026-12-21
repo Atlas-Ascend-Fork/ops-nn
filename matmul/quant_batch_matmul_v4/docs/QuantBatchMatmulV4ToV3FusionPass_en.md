@@ -35,7 +35,7 @@ The `compute_type` attribute, which is unique to V4, is not passed to V3.
 - This rule processes `QuantBatchMatmulV4` nodes in the graph.
 - The matched structures of optional inputs include all inputs provided, or successive optional inputs absent starting from `bias` in the operator-defined input order. This does not mean that optional input combinations at arbitrary positions are supported. During conversion, connections are established only for mapped inputs whose shape, data type, and other information can be obtained.
 - The input graph must provide the shape, data type, and other information of `x1`, `x2`, and output `y`. No conversion is performed if such information is missing.
-- The input graph should fall within the quantization use cases that QuantBatchMatmulV3 can handle, and meet its data type, shape, and format constraints. See [QuantBatchMatmulV3 operator description](../../quant_batch_matmul_v3/README.md).
+- The input graph should fall within the quantization use cases that QuantBatchMatmulV3 can handle, and meet its data type, shape, and format constraints. See [QuantBatchMatmulV3 operator description](../../quant_batch_matmul_v3/README_en.md).
 - `y_scale`, `x1_offset`, `y_offset`, and `x2_table` of V4 are not connected to the replaced V3. If the computation depends on these inputs, the graph is beyond the scope of equivalent conversion by this rule; do not rely on this rule to automatically intercept all such input combinations.
 
 The following two use cases retain QuantBatchMatmulV4 without conversion. The conditions in the same row must be met simultaneously.
@@ -49,16 +49,14 @@ The A8W8 G-B use case in the preceding table compares the number of dimensions o
 
 ## Applicable Products
 
-The applicable products must satisfy the constraints in both the [QuantBatchMatmulV4 operator description](../README.md) and the [QuantBatchMatmulV3 operator description](../../quant_batch_matmul_v3/README.md). This pass does not perform chip model-specific branching. Whether the conversion is performed is determined by the preceding input conditions.
-
-<!-- npu="910b" id1 -->
-- <term>Atlas A2 products</term>
-<!-- end id1 -->
-
-<!-- npu="A3" id2 -->
-- <term>Atlas A3 products</term>
-<!-- end id2 -->
+The applicable products must satisfy the constraints in both the [QuantBatchMatmulV4 operator description](../README_en.md) and the [QuantBatchMatmulV3 operator description](../../quant_batch_matmul_v3/README_en.md). This pass does not perform chip model-specific branching. Whether the conversion is performed is determined by the preceding input conditions.
 
 <!-- npu="950" id3 -->
 - <term>Ascend 950PR&950DT products</term>
 <!-- end id3 -->
+<!-- npu="A3" id2 -->
+- <term>Atlas A3 products</term>
+<!-- end id2 -->
+<!-- npu="910b" id1 -->
+- <term>Atlas A2 products</term>
+<!-- end id1 -->

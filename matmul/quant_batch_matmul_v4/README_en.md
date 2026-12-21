@@ -21,7 +21,7 @@ English | [简体中文](./README.md)
 
 - Version evolution: Compared with [QuantBatchMatmulV3](../quant_batch_matmul_v3/README_en.md), adds parameters such as x1_scale, x2_scale, y_scale, and offsets at different stages, and supports mixed-precision computation with 8-bit inputs and 4-bit weights.
 
-- Formula conventions: x1 and x2 are the matrices interpreted according to transpose_x1 and transpose_x2, with shapes (M, K) and (K, N); y has shape (M, N). Scales are broadcast according to the quantization groups. A superscript j denotes the j-th group along K, with j from 0 to $\lceil K/g_K\rceil-1$, where $g_K$ is the K group size. UINT64 and INT64 contain encoded quantization parameters and must be decoded before use. An omitted bias or offset is treated as 0, and a scale not used in the computation is treated as 1.
+- Formula conventions: With the transpose_x1 and transpose_x2 settings applied, x1 and x2 have shapes (M, K) and (K, N), respectively. The output y has shape (M, N). Scale factors are broadcast by quantization group. The superscript j indexes groups along K from 0 to $\lceil K/g_K\rceil-1$, where $g_K$ is the group size along K. Quantization parameters stored as UINT64 or INT64 must be decoded before use. An omitted bias or offset is treated as 0, and a scale not used in the computation is treated as 1.
 
 - Formula:
 

@@ -12,6 +12,7 @@
 #define OPS_NN_QUANT_MATMUL_UTIL_H
 
 #include <algorithm>
+#include <cinttypes>
 #include <initializer_list>
 #include <utility>
 
@@ -19,6 +20,7 @@
 #include "aclnn_kernels/contiguous.h"
 #include "common/inc/op_host/op_const_def_nn.h"
 #include "cube_util.h"
+#include "matmul_util.h"
 #include "opdev/op_executor.h"
 #include "opdev/op_log.h"
 #include "opdev/shape_utils.h"
@@ -275,7 +277,132 @@ inline const aclTensor* CreateQuantMatmulBatchView(const aclTensor* tensor, cons
     return view;
 }
 
+inline bool IsQuantMatmulInt4(op::DataType dtype)
+{
+    return dtype == op::DataType::DT_INT4 || dtype == op::DataType::DT_INT32;
+}
+
+inline bool IsQuantMatmulSameWidthPair(op::DataType x1DataType, op::DataType x2DataType)
+{
+    using op::DataType;
+    const auto isFp8 = [](DataType dtype) {
+        return dtype == DataType::DT_FLOAT8_E4M3FN || dtype == DataType::DT_FLOAT8_E5M2;
+    };
+    return (IsQuantMatmulInt4(x1DataType) && IsQuantMatmulInt4(x2DataType)) ||
+           (isFp8(x1DataType) && isFp8(x2DataType)) ||
+           (x1DataType == x2DataType && (x1DataType == DataType::DT_INT8 || x1DataType == DataType::DT_HIFLOAT8 ||
+                                         x1DataType == DataType::DT_FLOAT4_E2M1));
+}
+
+inline bool CheckQuantMatmulMatrixSize(const aclTensor* tensor, const char* name, const char* apiName, size_t mnAxis,
+                                       int64_t& mnDim)
+{
+    const auto& shape = tensor->GetViewShape();
+    const size_t rank = shape.GetDimNum();
+    const bool packed = tensor->GetDataType() == op::DataType::DT_INT32;
+    constexpr int64_t INT4_NUMS_IN_INT32 = 8;
+    int64_t elements = packed ? INT4_NUMS_IN_INT32 : 1;
+    for (size_t i = 0; i < rank; ++i) {
+        const int64_t dim = shape.GetDim(i);
+        if (dim <= 0 || dim > INT32_MAX) {
+            const bool isBatchDim = i + MATRIX_DIM_COUNT < rank;
+            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(apiName, name, op::ToString(shape).GetString(),
+                                                  FormatString("%s dimension %zu must be in [1, %d], but got %" PRId64,
+                                                               isBatchDim ? "batch" : "matrix", i, INT32_MAX, dim));
+            return false;
+        }
+        if (elements > INT64_MAX / dim) {
+            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                apiName, name, op::ToString(shape).GetString(),
+                FormatString("the logical element count must not exceed %" PRId64 " (partial product=%" PRId64
+                             ", dimension[%zu]=%" PRId64 "%s)",
+                             INT64_MAX, elements, i, dim, packed ? ", 8 INT4 elements per INT32" : ""));
+            return false;
+        }
+        elements *= dim;
+    }
+    mnDim = shape.GetDim(mnAxis);
+    // ConvertTensorToInt4 expands the last axis after transposed views have been normalized.
+    if (packed) {
+        const size_t unpackAxis = rank - (IsTransposeLastTwoDims(tensor) ? MATRIX_DIM_COUNT : 1U);
+        const int64_t packedDim = shape.GetDim(unpackAxis);
+        if (packedDim > INT32_MAX / INT4_NUMS_IN_INT32) {
+            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                apiName, name, op::ToString(shape).GetString(),
+                FormatString("dimension %zu must not exceed %d after INT4 unpacking, but got %" PRId64 " * %" PRId64,
+                             unpackAxis, INT32_MAX, packedDim, INT4_NUMS_IN_INT32));
+            return false;
+        }
+        if (unpackAxis == mnAxis) {
+            mnDim *= INT4_NUMS_IN_INT32;
+        }
+    }
+    return true;
+}
+
 } // namespace detail
+
+// V3/V4/V5 only. Check the original descriptors after view validation and before batch collapse or INT4 unpacking.
+inline bool CheckQuantMatmulTilingLimits(const aclTensor* x1, const aclTensor* x2, const aclTensor* x1Scale,
+                                         bool transposeX1, bool transposeX2, const char* apiName)
+{
+    if (op::GetCurrentPlatformInfo().GetCurNpuArch() != Ops::Base::DAV_3510 ||
+        !detail::IsQuantMatmulSameWidthPair(x1->GetDataType(), x2->GetDataType())) {
+        return true;
+    }
+    const auto& x1ViewShape = x1->GetViewShape();
+    const auto& x2ViewShape = x2->GetViewShape();
+    const size_t x1Rank = x1ViewShape.GetDimNum();
+    const size_t x2Rank = x2ViewShape.GetDimNum();
+    // Preserve the existing per-interface handling of empty tensors and invalid ranks.
+    if (x1Rank < MATRIX_DIM_COUNT || x2Rank < MATRIX_DIM_COUNT || x1->IsEmpty() || x2->IsEmpty()) {
+        return true;
+    }
+    int64_t m = 0;
+    int64_t n = 0;
+    const size_t mAxis = x1Rank - (transposeX1 ? 1U : MATRIX_DIM_COUNT);
+    const size_t nAxis = x2Rank - (transposeX2 ? MATRIX_DIM_COUNT : 1U);
+    if (!detail::CheckQuantMatmulMatrixSize(x1, "x1", apiName, mAxis, m) ||
+        !detail::CheckQuantMatmulMatrixSize(x2, "x2", apiName, nAxis, n)) {
+        return false;
+    }
+    // Align batch axes from the right. CheckOutShape separately verifies the caller's output descriptor.
+    int64_t batch = 1;
+    for (size_t i = MATRIX_DIM_COUNT; i < std::max(x1Rank, x2Rank); ++i) {
+        const int64_t x1BatchDim = i < x1Rank ? x1ViewShape.GetDim(x1Rank - 1 - i) : 1;
+        const int64_t x2BatchDim = i < x2Rank ? x2ViewShape.GetDim(x2Rank - 1 - i) : 1;
+        const int64_t dim = std::max(x1BatchDim, x2BatchDim);
+        if (batch > UINT32_MAX / dim) {
+            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                apiName, "x1, x2",
+                FormatString("%s, %s", op::ToString(x1ViewShape).GetString(), op::ToString(x2ViewShape).GetString()),
+                FormatString("the broadcast batch size must not exceed %u"
+                             " (partial product=%" PRId64 ", next dimension=%" PRId64 ")",
+                             UINT32_MAX, batch, dim));
+            return false;
+        }
+        batch *= dim;
+    }
+    if (n > INT64_MAX / m / batch) {
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+            apiName, "out", FormatString("batch=%" PRId64 ", M=%" PRId64 ", N=%" PRId64, batch, m, n),
+            FormatString("the output element count (batch * M * N) must not exceed %" PRId64, INT64_MAX));
+        return false;
+    }
+    // INT4 without per-token scaling requires a 2D weight and fuses the activation batch into M.
+    if (detail::IsQuantMatmulInt4(x1->GetDataType()) && x1Scale == nullptr && x2Rank == MATRIX_DIM_COUNT &&
+        m > INT32_MAX / batch) {
+        // The validated batch and M are bounded by UINT32_MAX and INT32_MAX, so their product fits in int64.
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+            apiName, "x1", op::ToString(x1ViewShape).GetString(),
+            FormatString("For INT4 inputs, when x1 has no per-token scale and x2 has rank %zu, "
+                         "the fused dimension batch * M must not exceed %d, "
+                         "but got batch=%" PRId64 ", M=%" PRId64 ", batch * M=%" PRId64,
+                         x2Rank, INT32_MAX, batch, m, batch * m));
+        return false;
+    }
+    return true;
+}
 
 struct QuantMatmulBatchShapes {
     op::Shape matrix;

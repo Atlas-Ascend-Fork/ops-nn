@@ -26,35 +26,35 @@
 - 接口功能：在Host侧将FLOAT32格式的scale及可选offset编码为UINT64量化参数。接口申请输出数组，并通过quantParam返回数组地址，通过quantParamSize返回包含补齐元素的数组长度。
 - 计算公式：
 
-  1. 令$L=\max(\mathrm{scaleSize},\mathrm{offsetSize})$，输出数组的元素数$P$按下式计算，并写入`*quantParamSize`。接口申请$P$个UINT64元素并全部初始化为0；下文用$q_i$表示`(*quantParam)[i]`。
+  - 令 $L=\max(\mathrm{scaleSize},\mathrm{offsetSize})$，输出数组的元素数 $P$ 按下式计算，并写入`*quantParamSize`。接口申请 $P$ 个UINT64元素并全部初始化为0；下文用 $q_i$ 表示`(*quantParam)[i]`。
 
-     $$
-     P=\begin{cases}
-     1, & L=1\\
-     16\lceil L/16\rceil, & L>1
-     \end{cases}
-     $$
+    $$
+    P=\begin{cases}
+    1, & L=1\\
+    16\lceil L/16\rceil, & L>1
+    \end{cases}
+    $$
 
-  2. 对$0\le i<\mathrm{scaleSize}$，将`scaleArray[i]`按位重解释为UINT32，保留完整32位，再扩展为UINT64并将bit 46置1。位编号从0开始；这一步不清除scale的低13位。
+  - 对 $0\le i<\mathrm{scaleSize}$，将`scaleArray[i]`按位重解释为UINT32，保留完整32位，再扩展为UINT64并将bit 46置1。位编号从0开始；这一步不清除scale的低13位。
 
-     $$
-     q_i=\operatorname{UINT64}\left(\operatorname{BitCast}_{\mathrm{UINT32}}(\mathrm{scaleArray}[i])\right)\mathbin{|}(1\ll46)
-     $$
+    $$
+    q_i=\operatorname{UINT64}\left(\operatorname{BitCast}_{\mathrm{UINT32}}(\mathrm{scaleArray}[i])\right)\mathbin{|}(1\ll46)
+    $$
 
-  3. 若`offsetArray`为nullptr，不写入offset。否则，对$0\le i<\mathrm{offsetSize}$，`offsetArray[i]`的编码结果等价于按`std::round`规则舍入到最近整数，再将结果限制在[-256,255]范围内。中间值向远离0的方向舍入，例如0.5变为1、-0.5变为-1。
+  - 若`offsetArray`为`nullptr`，不写入offset。否则，对 $0\le i<\mathrm{offsetSize}$，`offsetArray[i]`的编码结果等价于按`std::round`规则舍入到最近整数，再将结果限制在[-256,255]范围内。恰好位于两个整数中间时，向远离0的方向舍入，例如0.5变为1、-0.5变为-1。
 
-     $$
-     o_i=\max\left(-256,\min\left(255,\operatorname{Round}_{\mathrm{away}}(\mathrm{offsetArray}[i])\right)\right)
-     $$
+    $$
+    o_i=\max\left(-256,\min\left(255,\operatorname{Round}_{\mathrm{away}}(\mathrm{offsetArray}[i])\right)\right)
+    $$
 
-     将$o_i$转换为UINT64，取低9位写入$q_i$的bit 37~45，保留已写入的scale及bit 46：
+    将 $o_i$ 转换为UINT64，取低9位写入 $q_i$ 的bit 37~45，保留已写入的scale及bit 46：
 
-     $$
-     q_i=(q_i\mathbin{\&}0x4000FFFFFFFF)\mathbin{|}
-     \left((\operatorname{UINT64}(o_i)\mathbin{\&}0x1FF)\ll37\right)
-     $$
+    $$
+    q_i=(q_i\mathbin{\&}0x4000FFFFFFFF)\mathbin{|}
+    \left((\operatorname{UINT64}(o_i)\mathbin{\&}0x1FF)\ll37\right)
+    $$
 
-两个数组按各自长度独立处理，不进行广播。未写入scale或offset的位置保持相应位域为0；$L\le i<P$的补齐元素为0。
+两个数组按各自长度独立处理，不进行广播。未写入scale或offset的位置保持相应位域为0；$L\le i<P$ 的补齐元素为0。
 
 ## 函数原型
 
@@ -177,7 +177,7 @@ aclnnStatus aclnnTransQuantParam(
     </colgroup>
     <thead>
       <tr>
-        <th>返回码/状态码</th>
+        <th>返回码</th>
         <th>码值</th>
         <th>描述</th>
       </tr>
@@ -207,7 +207,7 @@ aclnnStatus aclnnTransQuantParam(
 - 两个输入数组的长度可以不同，不进行广播。例如，scaleSize为3、offsetSize为1时，仅第0个输出元素包含offset，第1、2个元素仅包含scale；若要共用同一个offset，须在调用前将offsetArray扩展为3个元素。
 - 输出长度包含按16个元素对齐的补齐部分。例如，scaleSize与offsetSize均为3时，quantParamSize为16，前3个元素为编码结果，后13个元素为0；两者的最大值为1时，quantParamSize为1。
 - 返回的quantParam数组位于Host内存；后续接口若需要Device侧数据，须按该接口要求拷贝并构造输入。
-- 确定性计算：aclnnTransQuantParam默认确定性实现。
+- 确定性说明：aclnnTransQuantParam默认确定性实现。
 
 <!-- npu="950" id7 -->
 - <term>Ascend 950PR&950DT系列产品</term>：接口先将`offsetArray`中的值限制在[-256,255]范围内，再舍入并转换为整数。

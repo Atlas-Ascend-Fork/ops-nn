@@ -28,7 +28,7 @@
 - <term>Atlas training products</term>: Not supported
 <!-- end id6 -->
 
-The above is the product support range of the matching API [aclnnSparse4to2QuantMatmulWeightNz](aclnnSparse4to2QuantMatmulWeightNz.md). This API runs on the Host side.
+The above is the product support range of the matching API [aclnnSparse4to2QuantMatmulWeightNz](aclnnSparse4to2QuantMatmulWeightNz_en.md). This API runs on the Host side.
 
 ## Function
 
@@ -75,7 +75,7 @@ aclnnStatus aclnnTransSparse4to2Para(
       <th>Instruction</th>
       <th>Data Type</th>
       <th>Data Format</th>
-      <th>Shape</th>
+      <th>Dimensions (Shape)</th>
       <th>Non-contiguous Tensor</th>
     </tr></thead>
    <tbody>
@@ -166,7 +166,7 @@ aclnnStatus aclnnTransSparse4to2Para(
 
 - **Return Value**
 
-  aclnnStatus: Return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
+  aclnnStatus: Returns a status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
   The following error codes indicate a parameter validation or host memory allocation failure.
 
@@ -177,8 +177,8 @@ aclnnStatus aclnnTransSparse4to2Para(
   </colgroup>
   <thead>
     <tr>
-      <th>Return Value</th>
-      <th>Error Code</th>
+      <th>Return Code</th>
+      <th>Value</th>
       <th>Description</th>
     </tr>
   </thead>
@@ -204,7 +204,7 @@ aclnnStatus aclnnTransSparse4to2Para(
 
 - The total number of elements of the original weight and the compressed weight must not exceed the maximum value of int64_t.
 - When the compression result is used for aclnnSparse4to2QuantMatmulWeightNz, k must not exceed 65535, and the compressed weight and index must be used together.
-- Deterministic computation:
+- Determinism:
 
   <!-- npu="A3,910b" id7 -->
   - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>: aclnnTransSparse4to2Para defaults to a deterministic implementation.

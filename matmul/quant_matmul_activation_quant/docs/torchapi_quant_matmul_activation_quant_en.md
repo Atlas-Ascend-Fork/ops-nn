@@ -241,8 +241,8 @@ ND inputs support [non-contiguous tensors](../../../docs/en/context/non_contiguo
 
 <!-- npu="950" id7 -->
 - <term>Ascend 950PR&950DT products</term>:
-  - Deterministic computation: Supported by default.
-  - Batch consistency: [Batch consistency](../../../docs/en/context/batch_consistency.md) is supported by default under the following conditions. In the same runtime environment, keep N, K, data types, layouts, and activation/quantization attributes unchanged. For a given token, keep its x1 and x1_scale data and the corresponding x2, x2_scale, and bias data unchanged. For `activation_type="sigmoid"`, also keep the corresponding x3 row data and its token pairing with x1 unchanged. Under these conditions, changing only the batch size, M, or the positions or combinations of tokens preserves bitwise-identical y and y_scale values for that token. No additional switch is required.
+  - Determinism: Deterministic computation is supported by default.
+  - [Batch consistency](../../../docs/en/context/batch_consistency.md) is supported by default under the following conditions. In the same runtime environment, keep N, K, data types, layouts, and activation/quantization attributes unchanged. For a given token, keep its x1 and x1_scale data and the corresponding x2, x2_scale, and bias data unchanged. For `activation_type="sigmoid"`, also keep the corresponding x3 row data and its token pairing with x1 unchanged. Under these conditions, changing only the batch size, M, or the positions or combinations of tokens preserves bitwise-identical y and y_scale values for that token. No additional switch is required.
 <!-- end id7 -->
 
 ## Example

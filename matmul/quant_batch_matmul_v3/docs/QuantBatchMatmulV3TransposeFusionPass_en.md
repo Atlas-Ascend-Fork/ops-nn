@@ -15,13 +15,13 @@ The following figures assume that the [Input and Transpose Requirements](#input-
 - **Source Tensor**: A source tensor with the same name before and after fusion refers to the same tensor.
 - **Omitted Content**: The figures omit `bias`, `offset`, the input specifying the transpose dimension order, and the input specifying the shape after reshape, and show only the data connections relevant to fusion.
 
-### Fusion-Only x1 Side Transpose
+### Fusing Only the Transpose of x1
 
 When there exists one transpose node in each of the `x1` branch and the `x1_scale` branch, bypass respectively the two transpose nodes, and connect their inputs directly to the `x1` and `pertoken_scale` input ports of `QuantBatchMatmulV3`. Meanwhile, invert the `transpose_x1` attribute of the `QuantBatchMatmulV3` node. The connections of the `x2` and `scale` inputs and the `transpose_x2` attribute of the node remain unchanged.
 
 ![Only fuse x1 and x1_scale transpose, four inputs independently connected](../../../docs/en/figures/quant_batch_matmul_v3_transpose_fusion_pass_1.png)
 
-### Fusion-only x2 Side Transpose
+### Fusing Only the Transpose of x2
 
 When there exists one transpose node each in the `x2` branch and the `x2_scale` branch, bypass the two transpose nodes respectively, and connect their inputs directly to the `x2` and `scale` input ports of `QuantBatchMatmulV3`. Also, invert the `transpose_x2` attribute of the `QuantBatchMatmulV3` node. Keep the connections of the `x1` and `pertoken_scale` inputs and the `transpose_x1` attribute of the node unchanged.
 
@@ -45,7 +45,7 @@ Taking the `x2` side as an example: the `x2` input is preceded by `Transpose` or
 
 ![MX scenario displays x1, x2, two scales, and three-dimensional Reshape separately](../../../docs/en/figures/quant_batch_matmul_v3_transpose_fusion_pass_5.png)
 
-### Transpose Fusion Retaining Bitcast
+### Transpose Fusion That Preserves Bitcast
 
 `Bitcast` reinterprets the bit representation of data as the target data type. When each of the four-way inputs is connected as "transpose node → `Bitcast` → `QuantBatchMatmulV3`", the fusion directly connects the inputs of the four transpose nodes to the subsequent `Bitcast` respectively, retains the four `Bitcast` nodes and their connections to `QuantBatchMatmulV3`, and performs attribute inversion on the `transpose_x1` and `transpose_x2` attributes of the `QuantBatchMatmulV3` node. After fusion, the data type of the `Bitcast` output remains unchanged.
 
@@ -102,12 +102,16 @@ In a static scenario, meeting either Condition A or Condition B in the preceding
 
 Let `outer` denote the penultimate dimension of the original `shape` of the data input corresponding to `QuantBatchMatmulV3` before fusion, and `inner` denote the last dimension. Both rules check `x1` and `x2` respectively, and only the side that satisfies the conditions may be fused. The processing conditions of the products listed in this document are as follows. The actual fusion must also satisfy the preceding usage constraints, such as input, transpose node, and `scale` requirements.
 
-| Product | General Rule | Limit Supplementary Rule |
-| ---- | ---- | ---- |
-| <term>Ascend 950PR&950DT products</term> | `x1` and `x2` are not subject to the 65535 dimension threshold in this section. Transpose fusion is performed when other usage constraints are met. | This supplementary rule is skipped, and transpose fusion is handled by the general rule. |
-| <term>Atlas A2 products</term>, <term>Atlas A3 products</term> | `x1` requires `outer` ≤ 65535; `x2` requires `outer` ≤ 65535 or the `FRACTAL_NZ` format. | Checks `x1` and `x2` respectively; processes only branches that meet 0 < `outer` ≤ 65535 and `inner` > 65535. |
-
-The dimension conditions of the Limit rule also apply to the `FRACTAL_NZ` format; they are not relaxed due to the format. If the `outer` or `inner` value involved in the check is the unknown value `-1`, the branch does not satisfy the dimension conditions of the Limit rule.
+<!-- npu="950" id4 -->
+- <term>Ascend 950PR&950DT products</term>:
+  - General rule: The 65535 threshold does not apply to `x1` or `x2`. Transpose fusion applies when the other requirements are met.
+  - Limit rule: Skipped. The general rule handles transpose fusion.
+<!-- end id4 -->
+<!-- npu="A3,910b" id5 -->
+- <term>Atlas A2 products</term>, <term>Atlas A3 products</term>:
+  - General rule: `x1` requires `outer ≤ 65535`. For `x2`, either `outer ≤ 65535` or the format must be `FRACTAL_NZ`.
+  - Limit rule: Check `x1` and `x2` separately. Only branches with `0 < outer ≤ 65535` and `inner > 65535` qualify. These limits also apply to `FRACTAL_NZ`. If either dimension is unknown (`-1`), the branch does not qualify.
+<!-- end id5 -->
 
 ### Version Requirements
 
@@ -116,16 +120,14 @@ The dimension conditions of the Limit rule also apply to the `FRACTAL_NZ` format
 
 ## Applicable Products
 
-See [QuantBatchMatmulV3 Operator Description](../README.md) for the data types and formats supported by the product. This rule determines fusion conditions based on platform instruction capabilities. Operator support for a product does not mean that the product supports all fusion modes of this rule.
-
-<!-- npu="910b" id1 -->
-- <term>Atlas A2 products</term>
-<!-- end id1 -->
-
-<!-- npu="A3" id2 -->
-- <term>Atlas A3 products</term>
-<!-- end id2 -->
+See [QuantBatchMatmulV3 Operator Description](../README_en.md) for the data types and formats supported by the product. This rule determines fusion conditions based on platform instruction capabilities. Operator support for a product does not mean that the product supports all fusion modes of this rule.
 
 <!-- npu="950" id3 -->
 - <term>Ascend 950PR&950DT products</term>
 <!-- end id3 -->
+<!-- npu="A3" id2 -->
+- <term>Atlas A3 products</term>
+<!-- end id2 -->
+<!-- npu="910b" id1 -->
+- <term>Atlas A2 products</term>
+<!-- end id1 -->

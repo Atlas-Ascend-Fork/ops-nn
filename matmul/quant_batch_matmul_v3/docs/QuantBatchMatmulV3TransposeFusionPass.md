@@ -100,12 +100,16 @@
 
 令`outer`为融合前`QuantBatchMatmulV3`对应数据输入原始`shape`的倒数第二维，`inner`为最后一维。两个规则均分别检查`x1`、`x2`，可只融合满足条件的一侧。本文所列产品的处理条件如下，实际融合还须满足前文的输入、转置节点及`scale`等使用约束。
 
-| 产品 | 普通规则 | Limit补充规则 |
-| ---- | ---- | ---- |
-| <term>Ascend 950PR&950DT系列产品</term> | `x1`、`x2`均不受本节65535维度阈值限制，满足其他使用约束时执行转置融合 | 跳过本补充规则，转置融合由普通规则处理 |
-| <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term> | `x1`要求`outer` ≤ 65535；`x2`要求`outer` ≤ 65535或格式为`FRACTAL_NZ` | 分别检查`x1`、`x2`；仅处理满足0 < `outer` ≤ 65535且`inner` > 65535的支路 |
-
-Limit规则的维度条件同样适用于`FRACTAL_NZ`格式，不因格式而放宽。参与判断的`outer`或`inner`为未知值`-1`时，该支路不满足Limit规则的维度条件。
+<!-- npu="950" id4 -->
+- <term>Ascend 950PR&950DT系列产品</term>：
+  - 普通规则：`x1`、`x2`均不受本节65535维度阈值限制，满足其他使用约束时执行转置融合。
+  - Limit规则：跳过该规则，由普通规则处理转置融合。
+<!-- end id4 -->
+<!-- npu="A3,910b" id5 -->
+- <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：
+  - 普通规则：`x1`要求`outer ≤ 65535`。`x2`要求`outer ≤ 65535`或格式为`FRACTAL_NZ`。
+  - Limit规则：分别检查`x1`、`x2`。仅处理满足`0 < outer ≤ 65535`且`inner > 65535`的支路。`FRACTAL_NZ`格式同样受此限制。任一维度为未知值`-1`时，该支路不满足条件。
+<!-- end id5 -->
 
 ### 版本要求
 
@@ -116,14 +120,12 @@ Limit规则的维度条件同样适用于`FRACTAL_NZ`格式，不因格式而放
 
 产品的数据类型与格式支持范围参见[QuantBatchMatmulV3算子说明](../README.md)。本规则按平台指令能力判断融合条件，算子支持某产品并不表示该产品支持本规则的全部融合模式。
 
-<!-- npu="910b" id1 -->
-- <term>Atlas A2系列产品</term>
-<!-- end id1 -->
-
-<!-- npu="A3" id2 -->
-- <term>Atlas A3系列产品</term>
-<!-- end id2 -->
-
 <!-- npu="950" id3 -->
 - <term>Ascend 950PR&950DT系列产品</term>
 <!-- end id3 -->
+<!-- npu="A3" id2 -->
+- <term>Atlas A3系列产品</term>
+<!-- end id2 -->
+<!-- npu="910b" id1 -->
+- <term>Atlas A2系列产品</term>
+<!-- end id1 -->

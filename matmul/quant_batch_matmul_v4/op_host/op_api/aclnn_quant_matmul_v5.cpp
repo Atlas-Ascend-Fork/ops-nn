@@ -1478,6 +1478,9 @@ static aclnnStatus aclnnQuantMatmulGetWorkspaceSizeCommonProcess(TupleInput& inp
                                                         {"out", out}})) {
         return ACLNN_ERR_PARAM_INVALID;
     }
+    if (!Ops::NN::CheckQuantMatmulTilingLimits(x1, x2, x1Scale, transposeX1, transposeX2, kOpName)) {
+        return ACLNN_ERR_PARAM_INVALID;
+    }
     auto ret = CheckA8W4Platform(x1, x2, isA8W4);
     OP_CHECK(ret == ACLNN_SUCCESS, OP_LOGE_WITHOUT_REPORT(ret, "Check ret == ACLNN_SUCCESS failed."), return ret);
 

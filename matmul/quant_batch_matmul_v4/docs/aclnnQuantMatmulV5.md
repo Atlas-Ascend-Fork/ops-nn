@@ -33,7 +33,7 @@
   <!-- npu="950" id8 -->
   - <term>Ascend 950PR&950DT系列产品</term>：
 
-    兼容aclnnQuantMatmulV3、aclnnQuantMatmulV4接口功能，并在其基础上新增支持G-B、B-B、T-CG、MX [量化模式](../../../docs/zh/context/quant_mode_introduction.md)等特性；x1、x2输入新增支持FLOAT8_E4M3FN、FLOAT8_E5M2、HIFLOAT8、FLOAT4_E2M1等数据类型。完成量化的矩阵乘计算，最小支持输入维度为2维，最大支持输入维度为6维。相似接口有aclnnMm（仅支持2维Tensor作为输入的矩阵乘）和aclnnBatchMatMul（仅支持三维的矩阵乘，其中第一维是Batch维度）。
+    兼容aclnnQuantMatmulV3、aclnnQuantMatmulV4接口功能，并在其基础上新增支持G-B、B-B、T-CG、MX[量化模式](../../../docs/zh/context/quant_mode_introduction.md)等特性；x1、x2输入新增支持FLOAT8_E4M3FN、FLOAT8_E5M2、HIFLOAT8、FLOAT4_E2M1等数据类型。完成量化的矩阵乘计算，最小支持输入维度为2维，最大支持输入维度为6维。相似接口有aclnnMm（仅支持2维Tensor作为输入的矩阵乘）和aclnnBatchMatMul（仅支持三维的矩阵乘，其中第一维是Batch维度）。
 
   <!-- end id8 -->
 
@@ -42,7 +42,7 @@
   <!-- npu="A3,910b" id9 -->
   - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：
 
-    支持K-C && K-T、T-C && T-T、G-B、K-G[量化模式](../../../docs/zh/context/quant_mode_introduction.md)，不同量化模式对应的输入输出数据类型组合参见[约束说明](#约束说明)。
+    支持K-C、K-T、T-C、T-T、G-B、K-G[量化模式](../../../docs/zh/context/quant_mode_introduction.md)，不同量化模式对应的输入输出数据类型组合参见[约束说明](#约束说明)。
 
     <details>
 
@@ -54,7 +54,7 @@
         out = ((x1 @ (x2*x2Scale)) + yOffset) * x1Scale
         $$
 
-    - x1，x2为INT4，x1Scale，x2Scale为FLOAT32，x2Offset为FLOAT16，out为FLOAT16/BFLOAT16（pertoken-pergroup非对称量化）：
+    - x1、x2为INT4，x1Scale、x2Scale为FLOAT32，x2Offset为FLOAT16，out为FLOAT16/BFLOAT16（pertoken-pergroup非对称量化）：
 
         $$
         out = x1Scale * x2Scale * (x1 @ x2 - x1 @ x2Offset)
@@ -64,7 +64,7 @@
 
     <details>
 
-    <summary><strong>K-C && K-T量化模式</strong></summary>
+    <summary><strong>K-C、K-T量化模式</strong></summary>
 
     - x1Scale、无bias：
 
@@ -88,7 +88,7 @@
 
     <details>
 
-    <summary><strong>T-C && T-T量化模式</strong></summary>
+    <summary><strong>T-C、T-T量化模式</strong></summary>
 
     - 无x1Scale、无bias：
 
@@ -114,7 +114,7 @@
 
     <summary><strong>G-B量化模式</strong></summary>
 
-    - x1，x2为INT8，x1Scale，x2Scale为FLOAT32，bias为FLOAT32，out为FLOAT16/BFLOAT16（pergroup-perblock量化）：
+    - x1、x2为INT8，x1Scale、x2Scale为FLOAT32，bias为FLOAT32，out为FLOAT16/BFLOAT16（pergroup-perblock量化）：
 
         $$
         out = (x1 @ x2) * x1Scale * x2Scale + bias
@@ -150,13 +150,13 @@
   <!-- npu="950" id11 -->
   - <term>Ascend 950PR&950DT系列产品</term>：
 
-    支持T-C && T-T、K-C && K-T、G-B、B-B、MX、T-CG、K-G [量化模式](../../../docs/zh/context/quant_mode_introduction.md)，不同量化模式对应的输入输出数据类型组合参见[约束说明](#约束说明)。
+    支持T-C、T-T、K-C、K-T、G-B、B-B、MX、T-CG、K-G[量化模式](../../../docs/zh/context/quant_mode_introduction.md)，不同量化模式对应的输入输出数据类型组合参见[约束说明](#约束说明)。
 
     <details>
 
     <summary><strong>K-G量化模式</strong></summary>
 
-    - x1，x2为INT4，x1Scale，x2Scale为FLOAT32，x2Offset为FLOAT16，out为FLOAT16/BFLOAT16（pertoken-pergroup非对称量化）：
+    - x1、x2为INT4，x1Scale、x2Scale为FLOAT32，x2Offset为FLOAT16，out为FLOAT16/BFLOAT16（pertoken-pergroup非对称量化）：
 
         $$
         out = x1Scale * x2Scale * (x1 @ x2 - x1 @ x2Offset)
@@ -166,29 +166,29 @@
 
     <details>
 
-    <summary><strong>T-C && T-T量化模式</strong></summary>
+    <summary><strong>T-C、T-T量化模式</strong></summary>
 
-    - x1，x2为INT8，无x1Scale，x2Scale为INT64/UINT64，可选参数x2Offset为FLOAT32，可选参数bias为INT32：
+    - x1、x2为INT8，无x1Scale，x2Scale为INT64/UINT64，可选参数x2Offset为FLOAT32，可选参数bias为INT32：
 
         $$
         out = (x1@x2 + bias) * x2Scale + x2Offset
         $$
 
-    - x1，x2为INT8，无x1Scale，x2Scale为INT64/UINT64，可选参数bias为INT32；
-      或x1，x2为FLOAT8_E4M3FN/FLOAT8_E5M2/HIFLOAT8，无x1Scale，x2Scale为INT64/UINT64，可选参数bias为FLOAT32。
-      或x1，x2为INT4，无x1Scale，x2Scale为INT64/UINT64，可选参数bias为INT32：
+    - x1、x2为INT8，无x1Scale，x2Scale为INT64/UINT64，可选参数bias为INT32；
+      或x1、x2为FLOAT8_E4M3FN/FLOAT8_E5M2/HIFLOAT8，无x1Scale，x2Scale为INT64/UINT64，可选参数bias为FLOAT32。
+      或x1、x2为INT4，无x1Scale，x2Scale为INT64/UINT64，可选参数bias为INT32：
 
         $$
         out = (x1@x2 + bias) * x2Scale
         $$
 
-    - x1，x2为INT8，无x1Scale，x2Scale为BFLOAT16/FLOAT32，可选参数bias为BFLOAT16/FLOAT32：
+    - x1、x2为INT8，无x1Scale，x2Scale为BFLOAT16/FLOAT32，可选参数bias为BFLOAT16/FLOAT32：
 
         $$
         out = x1@x2 * x2Scale + bias
         $$
 
-    - x1，x2为FLOAT8_E4M3FN/FLOAT8_E5M2/HIFLOAT8，x1Scale为FLOAT32，x2Scale为FLOAT32，可选参数bias为FLOAT32：
+    - x1、x2为FLOAT8_E4M3FN/FLOAT8_E5M2/HIFLOAT8，x1Scale为FLOAT32，x2Scale为FLOAT32，可选参数bias为FLOAT32：
 
         $$
         out = x1@x2 * x2Scale * x1Scale + bias
@@ -198,20 +198,20 @@
 
     <details>
 
-    <summary><strong>K-C && K-T量化模式</strong></summary>
+    <summary><strong>K-C、K-T量化模式</strong></summary>
 
-    - x1，x2为INT8，x1Scale为FLOAT32，x2Scale为BFLOAT16/FLOAT32，可选参数bias为INT32；
-      或x1，x2为INT4，x1Scale为FLOAT32，x2Scale为BFLOAT16/FLOAT32，可选参数bias为INT32：
+    - x1、x2为INT8，x1Scale为FLOAT32，x2Scale为BFLOAT16/FLOAT32，可选参数bias为INT32；
+      或x1、x2为INT4，x1Scale为FLOAT32，x2Scale为BFLOAT16/FLOAT32，可选参数bias为INT32：
 
         $$
         out = (x1@x2 + bias) * x2Scale * x1Scale
         $$
 
-    - x1，x2为INT8，x1Scale为FLOAT32，x2Scale为BFLOAT16/FLOAT32，可选参数bias为BFLOAT16/FLOAT32。
-      或x1，x2为INT8，x1Scale为FLOAT32，x2Scale为FLOAT32，可选参数bias为FLOAT16/FLOAT32。
-      或x1，x2为INT4，x1Scale为FLOAT32，x2Scale为BFLOAT16/FLOAT32，可选参数bias为BFLOAT16/FLOAT32。
-      或x1，x2为INT4，x1Scale为FLOAT32，x2Scale为FLOAT32，可选参数bias为FLOAT16/FLOAT32。
-      或x1，x2为FLOAT8_E4M3FN/FLOAT8_E5M2/HIFLOAT8，x1Scale为FLOAT32，x2Scale为FLOAT32，可选参数bias为FLOAT32：
+    - x1、x2为INT8，x1Scale为FLOAT32，x2Scale为BFLOAT16/FLOAT32，可选参数bias为BFLOAT16/FLOAT32。
+      或x1、x2为INT8，x1Scale为FLOAT32，x2Scale为FLOAT32，可选参数bias为FLOAT16/FLOAT32。
+      或x1、x2为INT4，x1Scale为FLOAT32，x2Scale为BFLOAT16/FLOAT32，可选参数bias为BFLOAT16/FLOAT32。
+      或x1、x2为INT4，x1Scale为FLOAT32，x2Scale为FLOAT32，可选参数bias为FLOAT16/FLOAT32。
+      或x1、x2为FLOAT8_E4M3FN/FLOAT8_E5M2/HIFLOAT8，x1Scale为FLOAT32，x2Scale为FLOAT32，可选参数bias为FLOAT32：
 
         $$
         out = x1@x2 * x2Scale * x1Scale + bias
@@ -221,7 +221,7 @@
 
     <details>
 
-    <summary><strong>G-B && B-B && MX量化模式</strong></summary>
+    <summary><strong>G-B、B-B、MX量化模式</strong></summary>
 
       $$
       out[m,n] = \sum_{j=0}^{kLoops-1} ((\sum_{k=0}^{gsK-1} (x1Slice * x2Slice))* (x1Scale[m/gsM, j] * x2Scale[j, n/gsN]))+bias[n]
@@ -397,7 +397,7 @@ aclnnStatus aclnnQuantMatmulV5(
       <tr>
         <td>transposeX1（bool）</td>
         <td>输入</td>
-        <td>表示x1的输入shape是否转置。</td>
+        <td>表示是否转置x1。</td>
         <td>false表示不转置，true表示转置；可用组合见<a href="#约束说明">约束说明</a>。</td>
         <td>-</td>
         <td>-</td>
@@ -407,7 +407,7 @@ aclnnStatus aclnnQuantMatmulV5(
       <tr>
         <td>transposeX2（bool）</td>
         <td>输入</td>
-        <td>表示x2的输入shape是否转置。</td>
+        <td>表示是否转置x2。</td>
         <td>false表示不转置，true表示转置；可用组合见<a href="#约束说明">约束说明</a>。</td>
         <td>-</td>
         <td>-</td>
@@ -418,7 +418,7 @@ aclnnStatus aclnnQuantMatmulV5(
         <td>groupSize（int64_t）</td>
         <td>输入</td>
         <td>用于输入m、n、k方向上的量化分组大小。</td>
-        <td>由3个方向的groupSizeM、groupSizeN、groupSizeK三个值拼接组成，每个值占16位，共占用int64_t类型groupSize的低48位（groupSize中的高16位的数值无效），计算公式见表格下方。</td>
+        <td>由3个方向的groupSizeM、groupSizeN、groupSizeK三个值拼接组成，每个值占16位，共占用int64_t类型groupSize的低48位（groupSize中的高16位的数值无效），详见<a href="#f1">groupSize计算公式</a>。</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -437,7 +437,7 @@ aclnnStatus aclnnQuantMatmulV5(
       <tr>
         <td>workspaceSize（uint64_t*）</td>
         <td>输出</td>
-        <td>返回需要在Device侧申请的workspace大小，单位为字节。</td>
+        <td>返回需要在Device侧申请的workspace大小。</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -447,7 +447,7 @@ aclnnStatus aclnnQuantMatmulV5(
       <tr>
         <td>executor（aclOpExecutor**）</td>
         <td>输出</td>
-        <td>返回op执行器，包含了算子计算流程。</td>
+        <td>返回算子执行器，包含了算子计算流程。</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -471,7 +471,7 @@ aclnnStatus aclnnQuantMatmulV5(
     - 上表数据类型列中的角标“1”代表该系列不支持的数据类型。
 
   <!-- end id13 -->
-  - 计算公式：<a name="f1"></a>
+  - <a id="f1"></a>groupSize计算公式：
 
     $$
     groupSize = groupSizeK | groupSizeN << 16 | groupSizeM << 32
@@ -491,7 +491,7 @@ aclnnStatus aclnnQuantMatmulV5(
     </colgroup>
     <thead>
       <tr>
-        <th>返回码/状态码</th>
+        <th>返回码</th>
         <th>码值</th>
         <th>描述</th>
       </tr>
@@ -505,7 +505,7 @@ aclnnStatus aclnnQuantMatmulV5(
       <tr>
         <td>ACLNN_ERR_PARAM_INVALID</td>
         <td>161002</td>
-        <td><ul><li>x1、x2或out不满足<a href="#空tensor支持情况">空Tensor支持情况</a>中的约束，或bias、x1Scale、x2Scale、x2Offset传入了不支持的空Tensor。</li><li>yScale、x1Offset、x2Offset或yOffset传入了当前量化模式不支持的非空可选参数。</li><li>x1、x2、bias、x1Scale、x2Scale、x2Offset或out的数据类型和数据格式不在支持的范围之内。</li><li>x1、x2、bias、x1Scale、x2Scale、x2Offset或out的shape不满足校验条件。</li><li>传入的groupSize不满足校验条件，或传入的groupSize为0时，x1、x2与x1Scale、x2Scale的shape关系无法推断groupSize。</li></ul></td>
+        <td><ul><li>x1、x2或out不满足<a href="#空tensor支持情况">空Tensor支持情况</a>中的约束，或bias、x1Scale、x2Scale、x2Offset传入了不支持的空Tensor。</li><li>yScale、x1Offset、x2Offset或yOffset传入了当前量化模式不支持的非空可选参数。</li><li>x1、x2、bias、x1Scale、x2Scale、x2Offset或out的数据类型和数据格式不在支持的范围之内。</li><li>x1、x2、bias、x1Scale、x2Scale、x2Offset或out的shape不符合要求，具体限制见<a href="#约束说明">约束说明</a>。</li><li>传入的groupSize不满足校验条件，或传入的groupSize为0时，x1、x2与x1Scale、x2Scale的shape关系无法推断groupSize。</li></ul></td>
       </tr>
       <tr>
         <td>ACLNN_ERR_INNER_CREATE_EXECUTOR</td>
@@ -556,7 +556,7 @@ aclnnStatus aclnnQuantMatmulV5(
       <tr>
         <td>executor（aclOpExecutor*）</td>
         <td>输入</td>
-        <td>op执行器，包含了算子计算流程。</td>
+        <td>算子执行器，包含了算子计算流程。</td>
       </tr>
       <tr>
         <td>stream（aclrtStream）</td>
@@ -572,14 +572,15 @@ aclnnStatus aclnnQuantMatmulV5(
 
 ## 约束说明
 
-- 确定性计算：
+- 确定性说明：
   - aclnnQuantMatmulV5默认确定性实现。
+
 <!-- npu="310p" id18 -->
 <details>
 
 <summary><term>Atlas推理系列产品</term></summary>
 
-- **公共约束：**
+- 公共约束：
   <a id="公共约束"></a>
   - 当前版本不支持yScale、x1Offset、x2Offset、yOffset，需要传入nullptr。
 
@@ -589,7 +590,7 @@ aclnnStatus aclnnQuantMatmulV5(
   <a id="K-C量化"></a>
 
   - 输入和输出支持以下数据类型组合：
-  <a id="输入和输出支持以下数据类型组合K-C && K-T"></a>
+    <a id="输入和输出支持以下数据类型组合K-C-K-T"></a>
 
     | x1 | x2 | x1Scale | x2Scale | x1Offset | x2Offset | yScale | yOffset | bias | out |
     | ----------- | ------------ | ----------- | ----------- | ----------- | ----------- | ------- | ----------- | ------------ | ------------------- |
@@ -614,7 +615,7 @@ aclnnStatus aclnnQuantMatmulV5(
 
 <summary><term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term></summary>
 
-- **公共约束：**
+- 公共约束：
   <a id="公共约束1"></a>
   - transposeX1为false情况下x1各个维度表示：(batch, m, k)。transposeX1为true情况下x1各个维度表示：(batch, k, m)，batch可不存在。
   - transposeX2的约束如下：
@@ -645,7 +646,7 @@ aclnnStatus aclnnQuantMatmulV5(
   <a id="G-B量化"></a>
 
   - 输入和输出支持以下数据类型组合：
-  <a id="输入和输出支持以下数据类型组合GB"></a>
+    <a id="输入和输出支持以下数据类型组合GB"></a>
 
     | x1 | x2 | x1Scale | x2Scale | x2Offset | yScale | bias | yOffset | out |
     | ------------------------- | ------------------------- | ----------- | ----------- | ----------- | ------- | ------------ | ----------- | -------------------------------------- |
@@ -666,11 +667,11 @@ aclnnStatus aclnnQuantMatmulV5(
 
   <details>
 
-  <summary><strong>T-C && T-T && K-C && K-T量化场景约束：</strong></summary>
-  <a id="T-C && T-T && K-C && K-T量化"></a>
+  <summary><strong>T-C、T-T、K-C、K-T量化场景约束：</strong></summary>
+  <a id="T-C-T-T-K-C-K-T量化"></a>
 
   - 输入和输出支持以下数据类型组合：
-  <a id="输入和输出支持以下数据类型组合K-C && K-T-2"></a>
+    <a id="输入和输出支持以下数据类型组合K-C-K-T-2"></a>
 
     | x1 | x2 | x1Scale | x2Scale | x2Offset | yScale | bias | yOffset | out |
     | ------------------------- | ------------------------- | ----------- | ----------- | ----------- | ------- | ------------ | ----------- | -------------------------------------- |
@@ -716,7 +717,7 @@ aclnnStatus aclnnQuantMatmulV5(
   <a id="K-G量化"></a>
 
   - 输入和输出支持以下数据类型组合：
-  <a id="输入和输出支持以下数据类型组合K-G"></a>
+    <a id="输入和输出支持以下数据类型组合K-G"></a>
 
       | x1 | x2 | x1Scale | x2Scale | x2Offset | yScale | bias | yOffset | out |
       | ------------------------- | ------------------------- | ----------- | ----------- | ----------- | ------- | ------------ | ----------- | -------------------------------------- |
@@ -749,9 +750,15 @@ aclnnStatus aclnnQuantMatmulV5(
 
 <summary><term>Ascend 950PR&950DT系列产品</term></summary>
 
-- **公共约束：**
+- 公共约束：
   <a id="公共约束2"></a>
 
+  - A8W8和A4W4全量化场景下，当x1和x2均为非空Tensor时，shape须满足以下限制：
+    - x1和x2的各逻辑维度（包括batch维度和m、n、k）均不超过 $2^{31}-1$。
+    - 广播后所有batch维度的乘积不超过 $2^{32}-1$。
+    - x1、x2和out各自的逻辑元素总数不超过 $2^{63}-1$。
+    - 对于INT4静态量化（未传入`x1Scale`），当x2为二维Tensor时，m与x1各batch维度的乘积不超过 $2^{31}-1$。
+    - 用INT32打包存储INT4时，以上限制均按解包后的shape计算。
   - 本接口的x2和x2Scale仅支持ND格式。需要NZ权重或ScaleNZ时，请调用[aclnnQuantMatmulWeightNz](../../quant_batch_matmul_v3/docs/aclnnQuantMatmulWeightNz.md)，并满足该接口对应的量化模式及格式约束。
   - 伪量化场景下，为确保预处理结果符合算子输入要求，自CANN 9.3.0版本起，请在调用本接口前统一使用[aclnnWeightQuantPreprocess](https://gitcode.com/cann/ops-math/blob/master/conversion/weight_quant_preprocess/docs/aclnnWeightQuantPreprocess.md)预处理输入。该接口会为输入确定芯片亲和的目标数据类型和排布格式，用户无需自行选择。预处理后的x2为ND格式时调用本接口，为NZ格式时调用[aclnnQuantMatmulWeightNz](../../quant_batch_matmul_v3/docs/aclnnQuantMatmulWeightNz.md)。
   - INT4输入只支持transposeX1为false。
@@ -790,11 +797,11 @@ aclnnStatus aclnnQuantMatmulV5(
 
   <details>
 
-  <summary><strong>T-C量化 && T-T量化场景约束：</strong></summary>
-  <a id="T-C量化 && T-T量化"></a>
+  <summary><strong>T-C、T-T量化场景约束：</strong></summary>
+  <a id="T-C量化-T-T量化"></a>
 
   - 输入和输出支持以下数据类型组合：
-  <a id="输入和输出支持以下数据类型组合TC/TT"></a>
+    <a id="输入和输出支持以下数据类型组合TC/TT"></a>
 
       | x1 | x2 | x1Scale | x2Scale | x2Offset | yScale | bias | out |
       | ------------------------- | ------------------------- | ----------- | ----------- | -------- | ------- | ------- | -------------------------------------- |
@@ -831,11 +838,11 @@ aclnnStatus aclnnQuantMatmulV5(
 
   <details>
 
-  <summary><strong>K-C量化 && K-T量化场景约束：</strong></summary>
-  <a id="K-C量化 && K-T量化"></a>
+  <summary><strong>K-C、K-T量化场景约束：</strong></summary>
+  <a id="K-C量化-K-T量化"></a>
 
   - 输入和输出支持以下数据类型组合：
-  <a id="输入和输出支持以下数据类型组合KC/KT"></a>
+    <a id="输入和输出支持以下数据类型组合KC/KT"></a>
 
       | x1 | x2 | x1Scale | x2Scale | x2Offset | yScale | bias | out |
       | ------------------------- | ------------------------- | ----------- | ----------- | -------- | ------- | ------- | -------------------------------------- |
@@ -862,16 +869,16 @@ aclnnStatus aclnnQuantMatmulV5(
 
   <details>
 
-  <summary><strong>G-B量化 && B-B量化场景约束：</strong></summary>
-  <a id="G-B量化 && B-B量化"></a>
+  <summary><strong>G-B、B-B量化场景约束：</strong></summary>
+  <a id="G-B量化-B-B量化"></a>
 
   - 输入和输出支持以下数据类型组合：
-  <a id="输入和输出支持以下数据类型组合GB/BB"></a>
+    <a id="输入和输出支持以下数据类型组合GB/BB"></a>
 
       | x1 | x2 | x1Scale | x2Scale | x2Offset | yScale | bias | out |
       | ------------------------- | ------------------------- | ----------- | ----------- | -------- | ------- | ------- | -------------------------------------- |
-      | FLOAT8_E4M3FN/FLOAT8_E5M2 | FLOAT8_E4M3FN/FLOAT8_E5M2 | FLOAT32 | FLOAT32 | null | null | null | FLOAT16/BFLOAT16/  FLOAT32 |
-      | HIFLOAT8 | HIFLOAT8 | FLOAT32 | FLOAT32 | null | null | null | FLOAT16/BFLOAT16/  FLOAT32 |
+      | FLOAT8_E4M3FN/FLOAT8_E5M2 | FLOAT8_E4M3FN/FLOAT8_E5M2 | FLOAT32 | FLOAT32 | null | null | null | FLOAT16/BFLOAT16/FLOAT32 |
+      | HIFLOAT8 | HIFLOAT8 | FLOAT32 | FLOAT32 | null | null | null | FLOAT16/BFLOAT16/FLOAT32 |
       | INT8 | INT8 | FLOAT32 | FLOAT32 | null | null | FLOAT32 | BFLOAT16 |
 
   - x1、x2、x1Scale、x2Scale和groupSize的取值关系：
@@ -895,7 +902,7 @@ aclnnStatus aclnnQuantMatmulV5(
   <a id="MX量化"></a>
 
   - 输入和输出支持以下数据类型组合：
-  <a id="输入和输出支持以下数据类型组合MX"></a>
+    <a id="输入和输出支持以下数据类型组合MX"></a>
 
       | 量化类型 | x1 | x2 | x1Scale | x2Scale | x2Offset | yScale | bias | out |
       | ------- | ------------------------- | ------------------------- | ----------- | ----------- | -------- | ------- | ------- | -------------------------------------- |
@@ -928,7 +935,7 @@ aclnnStatus aclnnQuantMatmulV5(
   <a id="T-CG量化"></a>
 
   - 输入和输出支持以下数据类型组合：
-  <a id="输入和输出支持以下数据类型组合TCG"></a>
+    <a id="输入和输出支持以下数据类型组合TCG"></a>
 
       | x1 | x2 | x1Scale | x2Scale | x2Offset | yScale | bias | out |
       | ------------------------- | ------------------------- | ----------- | ----------- | -------- | ------- | ------- | -------------------------------------- |
@@ -956,7 +963,7 @@ aclnnStatus aclnnQuantMatmulV5(
   <a id="K-G量化-2"></a>
 
   - 输入和输出支持以下数据类型组合：
-  <a id="输入和输出支持以下数据类型组合K-G-2"></a>
+    <a id="输入和输出支持以下数据类型组合K-G-2"></a>
 
       | x1 | x2 | x1Scale | x2Scale | x2Offset | yScale | bias | yOffset | out |
       | ------------------------- | ------------------------- | ----------- | ----------- | ----------- | ------- | ------------ | ----------- | -------------------------------------- |
@@ -988,19 +995,18 @@ aclnnStatus aclnnQuantMatmulV5(
 <!-- npu="950" id21 -->
 - <term>Ascend 950PR&950DT系列产品</term>：全量化场景下，支持x1的m=0或x2的n=0，此时out为空Tensor。其他空Tensor场景不支持。
 <!-- end id21 -->
-- 其他产品：不支持空Tensor。
+<!-- npu="A3,910b,310p" id22 -->
+- <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>、<term>Atlas推理系列产品</term>：不支持空Tensor。
+<!-- end id22 -->
 
 其他参数的空Tensor限制以各参数及对应量化场景的说明为准。可选参数传入nullptr表示不使用该参数，与传入空Tensor不同。
 
 ## 调用示例
 
-示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
+示例代码仅供参考，编译和运行方法见[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
 <!-- npu="950" id14 -->
-- <term>Ascend 950PR&950DT系列产品</term>：
-<!-- end id14 -->
-
-x1为FLOAT8_E4M3FN，x2为FLOAT4_E2M1，x2Scale为BFLOAT16，yScale为UINT64。
+- <term>Ascend 950PR&950DT系列产品</term>：x1为FLOAT8_E4M3FN，x2为FLOAT4_E2M1，x2Scale为BFLOAT16，yScale为UINT64。
 
   ```cpp
   #include <cstdint>
@@ -1237,11 +1243,9 @@ x1为FLOAT8_E4M3FN，x2为FLOAT4_E2M1，x2Scale为BFLOAT16，yScale为UINT64。
   }
   ```
 
+<!-- end id14 -->
 <!-- npu="950" id15 -->
-- <term>Ascend 950PR&950DT系列产品</term>：
-<!-- end id15 -->
-
-x1为INT8，x2为INT8，x1Scale为FLOAT32，x2Scale为FLOAT32，bias为INT32。
+- <term>Ascend 950PR&950DT系列产品</term>：x1和x2均为INT8，x1Scale和x2Scale均为FLOAT32，bias为INT32。
 
   ```cpp
   #include <cstdint>
@@ -1446,11 +1450,9 @@ x1为INT8，x2为INT8，x1Scale为FLOAT32，x2Scale为FLOAT32，bias为INT32。
   }
   ```
 
+<!-- end id15 -->
 <!-- npu="950" id16 -->
-- <term>Ascend 950PR&950DT系列产品</term>：
-<!-- end id16 -->
-
-x1，x2为FLOAT8_E4M3FN，x1Scale为FLOAT32，x2Scale为FLOAT32，无x2Offset，bias为FLOAT32。
+- <term>Ascend 950PR&950DT系列产品</term>：x1和x2均为FLOAT8_E4M3FN，x1Scale和x2Scale均为FLOAT32，无x2Offset，bias为FLOAT32。
 
   ```cpp
   #include <cstdint>
@@ -1656,11 +1658,9 @@ x1，x2为FLOAT8_E4M3FN，x1Scale为FLOAT32，x2Scale为FLOAT32，无x2Offset，
   }
   ```
 
+<!-- end id16 -->
 <!-- npu="A3,910b" id17 -->
-- <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：
-<!-- end id17 -->
-
-x1为INT8，x2为INT32，x1Scale为FLOAT32，x2Scale为UINT64。
+- <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：x1为INT8，x2为INT32，x1Scale为FLOAT32，x2Scale为UINT64。
 
   ```cpp
   #include <cstdint>
@@ -1863,3 +1863,5 @@ x1为INT8，x2为INT32，x1Scale为FLOAT32，x2Scale为UINT64。
       return 0;
   }
   ```
+
+<!-- end id17 -->

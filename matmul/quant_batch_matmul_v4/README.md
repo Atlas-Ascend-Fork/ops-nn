@@ -19,7 +19,7 @@
 
 - 版本演进：相较[QuantBatchMatmulV3](../quant_batch_matmul_v3/README.md)，扩展了x1_scale、x2_scale、y_scale及各阶段offset等参数，并支持8位输入与4位权重的混合精度计算。
 
-- 公式约定：x1、x2表示按transpose_x1、transpose_x2解释后的矩阵，形状分别为(M, K)、(K, N)，结果y的形状为(M, N)。公式中的缩放因子按量化分组广播，带上标j的项表示第j个K方向分组，j从0取到$\lceil K/g_K\rceil-1$，$g_K$为K方向分组大小；UINT64、INT64保存编码后的量化参数，使用时须解码。未提供bias或offset时按0处理，未参与计算的scale按1处理。
+- 公式约定：x1、x2表示按transpose_x1、transpose_x2解释后的矩阵，形状分别为(M, K)、(K, N)，结果y的形状为(M, N)。公式中的缩放因子按量化分组广播，带上标j的项表示第j个K方向分组，j从0取到 $\lceil K/g_K\rceil-1$，$g_K$ 为K方向分组大小；UINT64、INT64保存编码后的量化参数，使用时须解码。未提供bias或offset时按0处理，未参与计算的scale按1处理。
 
 - 计算公式：
 

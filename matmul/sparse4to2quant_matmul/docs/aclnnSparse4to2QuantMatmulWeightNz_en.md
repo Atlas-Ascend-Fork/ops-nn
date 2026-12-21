@@ -42,7 +42,7 @@
 
 ## Prototype
 
-This operator is a [two-phase API](../../../docs/en/context/two_phase_api.md). You must first call the aclnnSparse4to2QuantMatmulWeightNzGetWorkspaceSize API to obtain the workspace size required for the computation and the executor that includes the operator computation flow, and then call the aclnnSparse4to2QuantMatmulWeightNz API to execute the computation.
+This operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). First call `aclnnSparse4to2QuantMatmulWeightNzGetWorkspaceSize` to obtain the required workspace size and the executor. Then call `aclnnSparse4to2QuantMatmulWeightNz` to run the computation.
 
 ```cpp
 aclnnStatus aclnnSparse4to2QuantMatmulWeightNzGetWorkspaceSize(
@@ -87,7 +87,7 @@ aclnnStatus aclnnSparse4to2QuantMatmulWeightNz(
       <th>Instruction</th>
       <th>Data Type</th>
       <th>Data Format</th>
-      <th>Dimension (shape)</th>
+      <th>Dimensions (Shape)</th>
       <th>Non-contiguous Tensor</th>
     </tr></thead>
    <tbody>
@@ -186,7 +186,7 @@ aclnnStatus aclnnSparse4to2QuantMatmulWeightNz(
 
 - **Return Value**
 
-  aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
+  aclnnStatus: Returns a status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
   The first-phase API performs input parameter validation and returns an error in the following scenarios:
 
@@ -267,29 +267,29 @@ aclnnStatus aclnnSparse4to2QuantMatmulWeightNz(
     <tr>
       <td>workspace (void*)</td>
       <td>Input</td>
-      <td>Workspace memory address allocated on the Device side.</td>
+      <td>Address of the workspace allocated on the device.</td>
     </tr>
     <tr>
       <td>workspaceSize (uint64_t)</td>
       <td>Input</td>
-      <td>Workspace size allocated on the Device side, obtained by the first-phase API aclnnSparse4to2QuantMatmulWeightNzGetWorkspaceSize.</td>
+      <td>Size of the workspace allocated on the device returned by aclnnSparse4to2QuantMatmulWeightNzGetWorkspaceSize.</td>
     </tr>
     <tr>
       <td>executor (aclOpExecutor*)</td>
       <td>Input</td>
-      <td>Operator executor that contains the computation steps.</td>
+      <td>Operator executor containing the computation steps.</td>
     </tr>
     <tr>
       <td>stream (aclrtStream)</td>
       <td>Input</td>
-      <td>Stream on which to execute the task.</td>
+      <td>Stream used to execute the task.</td>
     </tr>
   </tbody>
   </table>
 
 - **Return Value**
 
-  aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
+  aclnnStatus: Returns a status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
 ## Constraints
 
@@ -297,7 +297,7 @@ aclnnStatus aclnnSparse4to2QuantMatmulWeightNz(
 - x, xScale, sparseWeightScale, non-null biasOptional, and out support contiguous subviews with nonzero offsets.
 - sparseWeight and index must correspond to the same weight. Allocate memory according to their respective StorageShape values and copy the complete data, including padding.
 - The shapes of the input and output must satisfy the m, n, and k correspondence in the parameter table. The batch dimension is not supported.
-- Deterministic computation:
+- Determinism:
 
   <!-- npu="A3,910b" id7 -->
   - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>: aclnnSparse4to2QuantMatmulWeightNz defaults to a deterministic implementation.

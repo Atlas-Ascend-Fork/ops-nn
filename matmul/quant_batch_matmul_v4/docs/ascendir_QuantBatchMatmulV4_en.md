@@ -31,6 +31,7 @@
   $$
 
   where:
+
   - $x1$: left matrix. The first 0 to 4 dimensions are batch dimensions (which may not exist), and the last two dimensions are $(M, K)$; when transpose_x1=true, the last two dimensions passed in for $x1$ are $(K, M)$, which are logically transposed to $(M, K)$ during computation.
   - $x2$: quantized weight right matrix. The first 0 to 4 dimensions are batch dimensions (which may not exist), and the last two dimensions are $(K, N)$; when transpose_x2=true, the last two dimensions passed in for $x2$ are $(N, K)$, which are logically transposed to $(K, N)$ during computation.
   - $x1Scale$ and $x2Scale$: scaling factors of quantization parameters. The shape varies with the quantization mode.
@@ -94,7 +95,7 @@ REG_OP(QuantBatchMatmulV4)
 
 ## Constraints
 
-- Deterministic computation: The implementation is deterministic by default.
+- Determinism: The implementation is deterministic by default.
 - Empty tensor:
   <!-- npu="A3,910b" id9 -->
   - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>: Empty tensors are not supported.

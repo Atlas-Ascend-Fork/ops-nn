@@ -6,19 +6,19 @@
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
 <!-- npu="A3" id2 -->
-- <term>Atlas A3 products</term>: Not Supported
+- <term>Atlas A3 products</term>: Not supported
 <!-- end id2 -->
 <!-- npu="910b" id3 -->
-- <term>Atlas A2 products</term>: Not Supported
+- <term>Atlas A2 products</term>: Not supported
 <!-- end id3 -->
 <!-- npu="310b" id4 -->
-- <term>Atlas 200I/500 A2 inference products</term>: Not Supported
+- <term>Atlas 200I/500 A2 inference products</term>: Not supported
 <!-- end id4 -->
 <!-- npu="310p" id5 -->
-- <term>Atlas inference products</term>: Not Supported
+- <term>Atlas inference products</term>: Not supported
 <!-- end id5 -->
 <!-- npu="910" id6 -->
-- <term>Atlas training products</term>: Not Supported
+- <term>Atlas training products</term>: Not supported
 <!-- end id6 -->
 
 ## Function
@@ -49,7 +49,7 @@
 
 ## Function Prototype
 
-Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). First call the "aclnnQuantBatchMatmulInplaceAddGetWorkspaceSize" API to obtain the input parameters and calculate the required workspace size based on the computation process, and then call the "aclnnQuantBatchMatmulInplaceAdd" API to perform the computation.
+This operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). First call `aclnnQuantBatchMatmulInplaceAddGetWorkspaceSize` to obtain the required workspace size and the executor. Then call `aclnnQuantBatchMatmulInplaceAdd` to run the computation.
 
 ```cpp
 aclnnStatus aclnnQuantBatchMatmulInplaceAddGetWorkspaceSize(
@@ -103,7 +103,7 @@ aclnnStatus aclnnQuantBatchMatmulInplaceAdd(
       <tr>
         <td>x1 (const aclTensor*)</td>
         <td>Input</td>
-        <td>Input x1 in the Formula.</td>
+        <td>Input x1 in the formula.</td>
         <td>-</td>
         <td>FLOAT8_E4M3FN, FLOAT8_E5M2, FLOAT4_E2M1, HIFLOAT8</td>
         <td>ND</td>
@@ -113,7 +113,7 @@ aclnnStatus aclnnQuantBatchMatmulInplaceAdd(
       <tr>
         <td>x2 (const aclTensor*)</td>
         <td>Input</td>
-        <td>Input x2 in the Formula.</td>
+        <td>Input x2 in the formula.</td>
         <td>-</td>
         <td>FLOAT8_E4M3FN, FLOAT8_E5M2, FLOAT4_E2M1, HIFLOAT8</td>
         <td>ND</td>
@@ -127,7 +127,7 @@ aclnnStatus aclnnQuantBatchMatmulInplaceAdd(
         <td>For the overall constraints, see <a href="#constraints" target="_blank">Constraints</a>.<br/>This parameter is required for both supported modes, MX and HIFLOAT8 T-T, and cannot be nullptr.</td>
         <td>FLOAT8_E8M0, FLOAT32</td>
         <td>ND</td>
-        <td>3, 1</td>
+        <td>1, 3</td>
         <td>√</td>
       </tr>
       <tr>
@@ -137,7 +137,7 @@ aclnnStatus aclnnQuantBatchMatmulInplaceAdd(
         <td>For details about the constraints, see <a href="#constraints" target="_blank">Constraints</a>.</td>
         <td>FLOAT8_E8M0, FLOAT32</td>
         <td>ND</td>
-        <td>3, 1</td>
+        <td>1, 3</td>
         <td>√</td>
       </tr>
       <tr>
@@ -153,7 +153,7 @@ aclnnStatus aclnnQuantBatchMatmulInplaceAdd(
       <tr>
         <td>transposeX1 (bool)</td>
         <td>Input</td>
-        <td>Indicates whether the input shape of x1 is transposed.</td>
+        <td>Indicates whether to transpose x1.</td>
         <td>Only true is currently supported.</td>
         <td>-</td>
         <td>-</td>
@@ -163,7 +163,7 @@ aclnnStatus aclnnQuantBatchMatmulInplaceAdd(
       <tr>
         <td>transposeX2 (bool)</td>
         <td>Input</td>
-        <td>Indicates whether the input shape of x2 is transposed.</td>
+        <td>Indicates whether to transpose x2.</td>
         <td>Only false is currently supported.</td>
         <td>-</td>
         <td>-</td>
@@ -183,7 +183,7 @@ aclnnStatus aclnnQuantBatchMatmulInplaceAdd(
       <tr>
         <td>workspaceSize (uint64_t*)</td>
         <td>Output</td>
-        <td>Returns the workspace size to allocate on the device, in bytes.</td>
+        <td>Returns the size of the workspace to allocate on the device.</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -193,7 +193,7 @@ aclnnStatus aclnnQuantBatchMatmulInplaceAdd(
       <tr>
         <td>executor (aclOpExecutor**)</td>
         <td>Output</td>
-        <td>Returns the op executor, which contains the operator computation process.</td>
+        <td>Returns the operator executor, which contains the computation steps.</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -211,7 +211,7 @@ aclnnStatus aclnnQuantBatchMatmulInplaceAdd(
 
 - **Return Value**
 
-  aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
+  aclnnStatus: Returns a status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
   The first-phase API performs input parameter validation and returns an error in the following scenarios:
   <table style="table-layout: fixed; width: 1000px">
@@ -222,7 +222,7 @@ aclnnStatus aclnnQuantBatchMatmulInplaceAdd(
     </colgroup>
     <thead>
       <tr>
-        <th>Return/Status Code</th>
+        <th>Return Code</th>
         <th>Value</th>
         <th>Description</th>
       </tr>
@@ -271,41 +271,43 @@ aclnnStatus aclnnQuantBatchMatmulInplaceAdd(
       <tr>
         <td>workspace (void*)</td>
         <td>Input</td>
-        <td>The workspace memory address applied on the Device.</td>
+        <td>Address of the workspace allocated on the device.</td>
       </tr>
       <tr>
         <td>workspaceSize (uint64_t)</td>
         <td>Input</td>
-        <td>Workspace size in bytes to allocate on the device, obtained from the first-stage aclnnQuantBatchMatmulInplaceAddGetWorkspaceSize interface.</td>
+        <td>Size of the workspace allocated on the device, in bytes, returned by aclnnQuantBatchMatmulInplaceAddGetWorkspaceSize.</td>
       </tr>
       <tr>
         <td>executor (aclOpExecutor*)</td>
         <td>Input</td>
-        <td>Op executor. Contains the operator computation process.</td>
+        <td>Operator executor containing the computation steps.</td>
       </tr>
       <tr>
         <td>stream (aclrtStream)</td>
         <td>Input</td>
-        <td>Specifies the AscendCL stream for task execution.</td>
+        <td>Stream used to execute the task.</td>
       </tr>
     </tbody>
   </table>
 
 - **Return Value**
 
-  Returns the aclnnStatus status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
+  aclnnStatus: Returns a status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
   ACLNN_ERR_INNER (561000) is returned if executor execution fails.
 
 ## Constraints
 
-- Deterministic computation: aclnnQuantBatchMatmulInplaceAdd defaults to a deterministic implementation.
+- Determinism: aclnnQuantBatchMatmulInplaceAdd defaults to a deterministic implementation.
 - Only transposeX1=true and transposeX2=false are currently supported. M and N must be nonnegative integers, and K must be a positive integer.
 - Constraints on groupSize:
   - groupSize is decomposed into groupSizeM, groupSizeN, and groupSizeK using the following formulas. If one or more components are 0, they are inferred from the shapes of x1, x2, x1ScaleOptional, and x2Scale before computation. For example, groupSizeM=0 requests inference of the group size along M: groupSizeM = m / scaleM, where m must be divisible by scaleM. Here, m is the M dimension of x1, and scaleM is the M dimension of x1ScaleOptional.
+
     $$
     groupSize = groupSizeK | groupSizeN << 16 | groupSizeM << 32
     $$
+
 - Dynamic quantization (MX quantization) use case constraints:
   - The input and output support the following data type combinations:
 
@@ -341,8 +343,10 @@ aclnnStatus aclnnQuantBatchMatmulInplaceAdd(
 
 ## Example
 
+The examples are for reference only. For build and run instructions, see [Compiling and Running Samples](../../../docs/en/context/compile_and_run_sample.md).
+
 <!-- npu="950" id7 -->
-- <term>Ascend 950PR&950DT products</term>: The sample code for the mxFP8 quantization use case is as follows, where `x1/x2` is mxFP8, `x1Scale/x2Scale` is FLOAT8_E8M0, and `groupSize=32`. For details about compilation and execution, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
+- <term>Ascend 950PR&950DT products</term>: MXFP8 quantization. Both x1 and x2 use MXFP8, x1ScaleOptional and x2Scale are FLOAT8_E8M0, and groupSize is 32.
 
   ```cpp
   #include <cstdint>
@@ -452,28 +456,24 @@ aclnnStatus aclnnQuantBatchMatmulInplaceAdd(
       std::vector<int64_t> x2ScaleShape = {CeilDiv(K, 64), N, 2};
       std::vector<int64_t> yInputShape = {M, N};
       std::vector<int64_t> x1ScaleShape = {CeilDiv(K, 64), M, 2};
-      std::vector<int64_t> yOutShape = {M, N};
 
       void* x1DeviceAddr = nullptr;
       void* x2DeviceAddr = nullptr;
       void* x2ScaleDeviceAddr = nullptr;
       void* yInputDeviceAddr = nullptr;
       void* x1ScaleDeviceAddr = nullptr;
-      void* yOutputDeviceAddr = nullptr;
 
       aclTensor* x1 = nullptr;
       aclTensor* x2 = nullptr;
       aclTensor* x2Scale = nullptr;
       aclTensor* yInput = nullptr;
       aclTensor* x1Scale = nullptr;
-      aclTensor* yOutput = nullptr;
 
       std::vector<uint8_t> x1HostData(M * K, 1); // Sample fill value.
       std::vector<uint8_t> x2HostData(N * K, 1); // Sample fill value.
       std::vector<uint8_t> x2ScaleHostData(CeilDiv(K, 64) * N * 2, 1);
       std::vector<float> yInputHostData(M * N, 1);                        // 1.0 in fp32
       std::vector<uint8_t> x1ScaleHostData(M * CeilDiv(K, 64) * 2, 1);
-      std::vector<float> yOutputHostData(M * N, 1);
 
       // Create the x1 aclTensor.
       ret = CreateAclTensor(x1HostData, x1Shape, &x1DeviceAddr, aclDataType::ACL_FLOAT8_E4M3FN, &x1);
@@ -559,7 +559,7 @@ aclnnStatus aclnnQuantBatchMatmulInplaceAdd(
 
 <!-- end id7 -->
 <!-- npu="950" id8 -->
-- <term>Ascend 950PR&950DT products</term>: The following example demonstrates HIFLOAT8 TT quantization with the supported combination `transposeX1=true`, `transposeX2=false`, HIFLOAT8 `x1/x2`, FLOAT32 `x1ScaleOptional/x2Scale`, and `groupSize=0`. For compilation and execution instructions, see [Compiling and Running Examples](../../../docs/en/context/compile_and_run_sample.md).
+- <term>Ascend 950PR&950DT products</term>: HIFLOAT8 T-T quantization with transposeX1 set to true and transposeX2 set to false. Both x1 and x2 are HIFLOAT8, x1ScaleOptional and x2Scale are FLOAT32, and groupSize is 0.
 
   ```cpp
   /**

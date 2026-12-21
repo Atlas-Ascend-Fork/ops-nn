@@ -26,33 +26,33 @@
 - Function: Encodes FLOAT32 scale and optional offset values into UINT64 quantization parameters on the Host. The interface allocates the output array, returns its address through quantParam, and returns its length, including padding, through quantParamSize.
 - Formula:
 
-  1. Let $L=\max(\mathrm{scaleSize},\mathrm{offsetSize})$. Calculate the output element count $P$ using the following formula and write it to `*quantParamSize`. The interface allocates $P$ UINT64 elements and initializes all of them to 0. In the following description, $q_i$ denotes `(*quantParam)[i]`.
+  - Let $L=\max(\mathrm{scaleSize},\mathrm{offsetSize})$. Calculate the output element count $P$ using the following formula and write it to `*quantParamSize`. The interface allocates $P$ UINT64 elements and initializes all of them to 0. In the following description, $q_i$ denotes `(*quantParam)[i]`.
 
-     $$
-     P=\begin{cases}
-     1, & L=1\\
-     16\lceil L/16\rceil, & L>1
-     \end{cases}
-     $$
+    $$
+    P=\begin{cases}
+    1, & L=1\\
+    16\lceil L/16\rceil, & L>1
+    \end{cases}
+    $$
 
-  2. For $0\le i<\mathrm{scaleSize}$, reinterpret `scaleArray[i]` bitwise as UINT32, preserve all 32 bits, widen it to UINT64, and set bit 46 to 1. Bit positions are numbered from 0. This step does not clear the lowest 13 bits of scale.
+  - For $0\le i<\mathrm{scaleSize}$, reinterpret `scaleArray[i]` bitwise as UINT32, preserve all 32 bits, widen it to UINT64, and set bit 46 to 1. Bit positions are numbered from 0. This step does not clear the lowest 13 bits of scale.
 
-     $$
-     q_i=\operatorname{UINT64}\left(\operatorname{BitCast}_{\mathrm{UINT32}}(\mathrm{scaleArray}[i])\right)\mathbin{|}(1\ll46)
-     $$
+    $$
+    q_i=\operatorname{UINT64}\left(\operatorname{BitCast}_{\mathrm{UINT32}}(\mathrm{scaleArray}[i])\right)\mathbin{|}(1\ll46)
+    $$
 
-  3. If `offsetArray` is nullptr, no offset bits are written. Otherwise, for $0\le i<\mathrm{offsetSize}$, the encoded offset is equivalent to rounding `offsetArray[i]` to the nearest integer using `std::round` and clamping the result to [-256,255]. Ties are rounded away from zero. For example, 0.5 becomes 1 and -0.5 becomes -1.
+  - If `offsetArray` is `nullptr`, no offset bits are written. Otherwise, for $0\le i<\mathrm{offsetSize}$, the encoded offset is equivalent to rounding `offsetArray[i]` to the nearest integer using `std::round` and clamping the result to [-256,255]. Ties are rounded away from zero. For example, 0.5 becomes 1 and -0.5 becomes -1.
 
-     $$
-     o_i=\max\left(-256,\min\left(255,\operatorname{Round}_{\mathrm{away}}(\mathrm{offsetArray}[i])\right)\right)
-     $$
+    $$
+    o_i=\max\left(-256,\min\left(255,\operatorname{Round}_{\mathrm{away}}(\mathrm{offsetArray}[i])\right)\right)
+    $$
 
-     Convert $o_i$ to UINT64 and write its lowest 9 bits to bits 37–45 of $q_i$, preserving the previously written scale bits and bit 46:
+    Convert $o_i$ to UINT64 and write its lowest 9 bits to bits 37–45 of $q_i$, preserving the previously written scale bits and bit 46:
 
-     $$
-     q_i=(q_i\mathbin{\&}0x4000FFFFFFFF)\mathbin{|}
-     \left((\operatorname{UINT64}(o_i)\mathbin{\&}0x1FF)\ll37\right)
-     $$
+    $$
+    q_i=(q_i\mathbin{\&}0x4000FFFFFFFF)\mathbin{|}
+    \left((\operatorname{UINT64}(o_i)\mathbin{\&}0x1FF)\ll37\right)
+    $$
 
 The two arrays are processed independently according to their own lengths, without broadcasting. Unwritten scale or offset bit fields remain 0, and padding elements at $L\le i<P$ are 0.
 
@@ -165,7 +165,7 @@ aclnnStatus aclnnTransQuantParam(
 
 - **Return Value**
 
-  aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
+  aclnnStatus: Returns a status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
   The API performs input parameter validation and returns an error in the following scenarios:
 
@@ -177,7 +177,7 @@ aclnnStatus aclnnTransQuantParam(
     </colgroup>
     <thead>
       <tr>
-        <th>Return/Status Code</th>
+        <th>Return Code</th>
         <th>Value</th>
         <th>Description</th>
       </tr>
@@ -207,7 +207,7 @@ aclnnStatus aclnnTransQuantParam(
 - The two input arrays may have different lengths and are not broadcast. For example, when scaleSize is 3 and offsetSize is 1, only output element 0 contains an offset, while elements 1 and 2 contain only scale. To share the same offset across all elements, expand offsetArray to 3 elements before calling the interface.
 - The output length includes padding to a multiple of 16 elements. For example, when scaleSize and offsetSize are both 3, quantParamSize is 16: the first 3 elements contain encoded results, and the last 13 elements are 0. When the maximum of the two sizes is 1, quantParamSize is 1.
 - The returned quantParam array resides in Host memory. If a subsequent interface requires Device data, copy the data and construct the input as required by that interface.
-- Deterministic computation: aclnnTransQuantParam uses a deterministic implementation by default.
+- Determinism: aclnnTransQuantParam uses a deterministic implementation by default.
 
 <!-- npu="950" id7 -->
 - <term>Ascend 950PR&950DT products</term>: The API clamps each value in `offsetArray` to [-256,255] before rounding it and converting it to an integer.

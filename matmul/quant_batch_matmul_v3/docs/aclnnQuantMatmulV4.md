@@ -25,7 +25,7 @@
 
 ## 功能说明
 
-- 接口功能：兼容aclnnQuantMatmulV3接口功能，并在其基础上支持K-C && K-T [量化模式](../../../docs/zh/context/quant_mode_introduction.md)。完成量化的矩阵乘计算，最小支持输入维度为2维，最大支持输入维度为6维。相似接口有aclnnMm（仅支持2维Tensor作为输入的矩阵乘）和aclnnBatchMatMul（仅支持三维的矩阵乘，其中第一维是Batch维度）。
+- 接口功能：兼容aclnnQuantMatmulV3接口功能，并在其基础上支持K-C、K-T[量化模式](../../../docs/zh/context/quant_mode_introduction.md)。完成量化的矩阵乘计算，最小支持输入维度为2维，最大支持输入维度为6维。相似接口有aclnnMm（仅支持2维Tensor作为输入的矩阵乘）和aclnnBatchMatMul（仅支持三维的矩阵乘，其中第一维是Batch维度）。
 - 计算公式：
 
   <!-- npu="950,A3,910b" id7 -->
@@ -220,7 +220,7 @@ aclnnStatus aclnnQuantMatmulV4(
       <tr>
         <td>transposeX1（bool）</td>
         <td>输入</td>
-        <td>表示x1的输入shape是否包含transpose。</td>
+        <td>表示是否转置x1。</td>
         <td><ul> <li>为false时shape为：（batch，m，k）。</li> <li>为true时shape为：（batch，k，m），batch可不存在。</li> <li>false表示不转置，true表示转置；可用组合见<a href="#约束说明">约束说明</a>。</li></ul></td>
         <td>-</td>
         <td>-</td>
@@ -230,8 +230,19 @@ aclnnStatus aclnnQuantMatmulV4(
       <tr>
         <td>transposeX2（bool）</td>
         <td>输入</td>
-        <td>表示x2的输入shape是否包含transpose。</td>
-        <td><ul> <li>为false时shape为：（batch，k，n）。</li> <li>为true时shape为：（batch，n，k），batch可不存在，其中k与x1的shape中的k一致。</li> <li>NZ格式下：</li> <li>transposeX2为true时shape为：（batch，k1，n1，n0，k0），batch可不存在，其中k0 = 32，n0 = 16，x1 shape中的k和x2 shape中的k1需要满足以下关系：ceil（k / 32） = k1。</li> <li>transposeX2为false情况下各个维度表示：（batch，n1，k1，k0，n0），batch可不存在，其中k0 = 16，n0 = 32，x1 shape中的k和x2 shape中的k1需要满足以下关系：ceil（k / 16） = k1。</li> <li>false表示不转置，true表示转置；可用组合见<a href="#约束说明">约束说明</a>。</li></ul></td>
+        <td>表示是否转置x2。</td>
+        <td>
+          <ul>
+            <li>false表示不转置，true表示转置。可用组合见<a href="#约束说明">约束说明</a>。</li>
+            <li>ND格式下，transposeX2为false时，shape为（batch，k，n）。为true时，shape为（batch，n，k）。其中k与x1的k一致，batch可不存在。</li>
+            <li>NZ格式下，k与x1的k一致，batch可不存在。
+              <ul>
+                <li>transposeX2为true时，shape为（batch，k1，n1，n0，k0），其中k0 = 32，n0 = 16，k1 = ceil（k / 32）。</li>
+                <li>transposeX2为false时，shape为（batch，n1，k1，k0，n0），其中k0 = 16，n0 = 32，k1 = ceil（k / 16）。</li>
+              </ul>
+            </li>
+          </ul>
+        </td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -250,7 +261,7 @@ aclnnStatus aclnnQuantMatmulV4(
       <tr>
         <td>workspaceSize（uint64_t*）</td>
         <td>输出</td>
-        <td>返回需要在Device侧申请的workspace大小，单位为字节。</td>
+        <td>返回需要在Device侧申请的workspace大小。</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -260,7 +271,7 @@ aclnnStatus aclnnQuantMatmulV4(
       <tr>
         <td>executor（aclOpExecutor**）</td>
         <td>输出</td>
-        <td>返回op执行器，包含了算子计算流程。</td>
+        <td>返回算子执行器，包含了算子计算流程。</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -318,7 +329,7 @@ aclnnStatus aclnnQuantMatmulV4(
     </colgroup>
     <thead>
       <tr>
-        <th>返回码/状态码</th>
+        <th>返回码</th>
         <th>码值</th>
         <th>描述</th>
       </tr>
@@ -332,7 +343,7 @@ aclnnStatus aclnnQuantMatmulV4(
       <tr>
         <td>ACLNN_ERR_PARAM_INVALID</td>
         <td>161002</td>
-        <td><ul><li>x1、x2、bias、pertokenScaleOptional、scale、offset或out的数据类型和数据格式不在支持的范围之内。</li><li>x1、x2、bias、pertokenScaleOptional、scale、offset或out的shape不满足校验条件。</li><li>x1、x2、bias、pertokenScaleOptional、scale、offset或out是空Tensor，且不属于上述支持的空Tensor场景。</li></ul></td>
+        <td><ul><li>x1、x2、bias、pertokenScaleOptional、scale、offset或out的数据类型和数据格式不在支持的范围之内。</li><li>x1、x2、bias、pertokenScaleOptional、scale、offset或out的shape不符合要求，具体限制见<a href="#约束说明">约束说明</a>。</li><li>x1、x2、bias、pertokenScaleOptional、scale、offset或out是空Tensor，且不属于上述支持的空Tensor场景。</li></ul></td>
       </tr>
       <tr>
         <td>ACLNN_ERR_INNER_CREATE_EXECUTOR</td>
@@ -382,7 +393,7 @@ aclnnStatus aclnnQuantMatmulV4(
       <tr>
         <td>executor（aclOpExecutor*）</td>
         <td>输入</td>
-        <td>op执行器，包含了算子计算流程。</td>
+        <td>算子执行器，包含了算子计算流程。</td>
       </tr>
       <tr>
         <td>stream（aclrtStream）</td>
@@ -413,7 +424,13 @@ aclnnStatus aclnnQuantMatmulV4(
 <!-- end id14 -->
 <!-- npu="950" id15 -->
 - <term>Ascend 950PR&950DT系列产品</term>：
-  - A4W4全量化场景下，x2仅支持ND格式。
+  - A8W8和A4W4全量化场景下，当x1和x2均为非空Tensor时，shape须满足以下限制：
+    - x1和x2的各逻辑维度（包括batch维度和m、n、k）均不超过 $2^{31}-1$。
+    - 广播后所有batch维度的乘积不超过 $2^{32}-1$。
+    - x1、x2和out各自的逻辑元素总数不超过 $2^{63}-1$。
+    - 对于INT4静态量化（未传入`pertokenScaleOptional`），当x2为二维Tensor时，m与x1各batch维度的乘积不超过 $2^{31}-1$。
+    - 用INT32打包存储INT4时，以上限制均按解包后的shape计算。
+  - A4W4全量化场景下，x2仅支持2维ND格式。
   - A8W8全量化场景下，x2支持ND、NZ格式。支持调用本接口前，通过[aclnnTransMatmulWeight](https://gitcode.com/cann/ops-math/blob/master/conversion/trans_data/docs/aclnnTransMatmulWeight.md)或[aclnnNpuFormatCast](https://gitcode.com/cann/ops-math/blob/master/conversion/npu_format_cast/docs/aclnnNpuFormatCast.md)将ND格式的x2转换为NZ格式，转换时必须使用0填充，避免引入脏数据。
   - A8W8全量化场景下，当原始ND格式x2的后两维中任一维度为1（即n = 1或k = 1）时，不支持转换为NZ格式，x2应使用ND格式。
 
@@ -449,7 +466,7 @@ aclnnStatus aclnnQuantMatmulV4(
 <!-- npu="950" id18 -->
 - <term>Ascend 950PR&950DT系列产品</term>：
 
-  以下数据类型组合在pertokenScaleOptional为null时，支持T-C && T-T[量化模式](../../../docs/zh/context/quant_mode_introduction.md)，在pertokenScaleOptional不为null时支持K-C量化 && K-T[量化模式](../../../docs/zh/context/quant_mode_introduction.md)。
+  下表所列数据类型组合支持的[量化模式](../../../docs/zh/context/quant_mode_introduction.md)取决于是否传入`pertokenScaleOptional`。未传入时支持T-C和T-T，传入时支持K-C和K-T。
 
   | x1 | x2 | scale | offset | bias | pertokenScaleOptional | out |
   | ------- | ------- | ------ | ------ | ------- | ------- | ------- |
@@ -466,10 +483,10 @@ aclnnStatus aclnnQuantMatmulV4(
 
 ## 调用示例
 
-示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
+示例代码仅供参考，编译和运行方法见[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
 <!-- npu="950,A3,910b" id19 -->
-- <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：
+- <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：x1和x2均为INT8，采用ND格式。
 
   ```cpp
   #include <cstdint>
@@ -684,10 +701,7 @@ aclnnStatus aclnnQuantMatmulV4(
 
 <!-- end id19 -->
 <!-- npu="A3,910b" id20 -->
-- <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：
-<!-- end id20 -->
-
-x2为NZ格式场景（transposeX2=false）。
+- <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：x2为NZ格式，transposeX2为false。
 
   ```cpp
   #include <cstdint>
@@ -983,7 +997,9 @@ x2为NZ格式场景（transposeX2=false）。
   }
   ```
 
-x2为NZ格式场景（transposeX2=true）。
+<!-- end id20 -->
+<!-- npu="A3,910b" id21 -->
+- <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：x2为NZ格式，transposeX2为true。
 
   ```cpp
   #include <cstdint>
@@ -1309,11 +1325,9 @@ x2为NZ格式场景（transposeX2=true）。
   }
   ```
 
-<!-- npu="A3,910b" id21 -->
-- <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：
 <!-- end id21 -->
-
-INT4量化场景（x1和x2数据类型为INT4，transposeX2=false）。
+<!-- npu="A3,910b" id22 -->
+- <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：x1和x2均为INT4，transposeX2为false。
 
   ```cpp
   #include <cstdint>
@@ -1573,3 +1587,5 @@ INT4量化场景（x1和x2数据类型为INT4，transposeX2=false）。
       return 0;
   }
   ```
+
+<!-- end id22 -->
