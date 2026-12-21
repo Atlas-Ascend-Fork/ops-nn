@@ -229,7 +229,11 @@ __aicore__ inline void ScatterAddSIMDSortSupportAtomicAdd<T, U, CAST_T, updatesI
     LocalTensor<T> updatesLocal = updatesQueue_.DeQue<T>();
     LocalTensor<T> resLocal = outQueueRes_.AllocTensor<T>();
 
-    T updateScalarValue = updatesLocal(0);
+    // 标量值直读 GM：避免 S 管线读 V 管线(Duplicate)写入的 UB（VECIN 队列事件不覆盖 V->S 方向）
+    T updateScalarValue = updatesGm_.GetValue(0);
+    if constexpr (scatterOp == SUB) {
+        updateScalarValue = -updateScalarValue;
+    }
     uint32_t loopPerRow = (cols + vfLenUpdate_ - 1) / vfLenUpdate_;
     updateAddParams params;
     params.xPerRowNum = colsAlign;
