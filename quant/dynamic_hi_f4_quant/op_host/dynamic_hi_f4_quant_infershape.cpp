@@ -77,9 +77,13 @@ graphStatus InferShapeForDynamicHiF4Quant(gert::InferShapeContext* context)
     OP_CHECK_NULL_WITH_CONTEXT(context, attrsPtr);
     const int32_t* axis = attrsPtr->GetAttrPointer<int32_t>(INDEX_ATTR_AXIS);
     OP_CHECK_NULL_WITH_CONTEXT(context, axis);
-    size_t dim = (*axis >= 0) ?
-                     static_cast<size_t>(*axis) :
-                     static_cast<size_t>(static_cast<int64_t>(*axis) + static_cast<int64_t>(xShape->GetDimNum()));
+    const int64_t dimNum = static_cast<int64_t>(xShape->GetDimNum());
+    const int64_t normalizedAxis = (*axis >= 0) ? static_cast<int64_t>(*axis) : static_cast<int64_t>(*axis) + dimNum;
+    OP_CHECK_IF(normalizedAxis < 0 || normalizedAxis >= dimNum,
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "axis", std::to_string(*axis).c_str(),
+                                                      "axis must be in range [-xDimNum, xDimNum - 1]"),
+                return ge::GRAPH_FAILED);
+    size_t dim = static_cast<size_t>(normalizedAxis);
 
     int64_t dimSize = 0;
     if (xShape->GetDim(dim) == UNKNOWN_DIM_VALUE_) {

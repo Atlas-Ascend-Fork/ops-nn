@@ -71,7 +71,7 @@ TEST_F(DynamicHiF4Quant, DynamicHiF4Quant_InferDtype_case_1)
     if (data_type_func != nullptr) {
         ge::DataType inDtype = ge::DT_BF16;
         ge::DataType outDtype = ge::DT_HIFLOAT4;
-        ge::DataType out2Dtype = ge::DT_HIFLOAT4_SCALE;
+        ge::DataType out2Dtype = Ops::NN::DT_HIFLOAT4_SCALE;
         int64_t blockSize = 32;
         int64_t scaleAlg = 0;
         auto context_holder = gert::InferDataTypeContextFaker()
@@ -93,4 +93,24 @@ TEST_F(DynamicHiF4Quant, DynamicHiF4Quant_InferDtype_case_1)
         EXPECT_EQ(context->GetOutputDataType(0), outDtype);
         EXPECT_EQ(context->GetOutputDataType(1), out2Dtype);
     }
+}
+
+TEST_F(DynamicHiF4Quant, infer_shape_axis_out_of_range)
+{
+    constexpr int32_t AXIS = 2;
+    ge::op::DynamicHiF4Quant op;
+    op.UpdateInputDesc("x", create_desc({32, 128}, ge::DT_BF16));
+    op.SetAttr("axis", AXIS);
+    Runtime2TestParam param{{"axis", "scale_alg"}, {}, {}};
+    EXPECT_EQ(InferShapeTest(op, param), ge::GRAPH_FAILED);
+}
+
+TEST_F(DynamicHiF4Quant, infer_shape_axis_negative_out_of_range)
+{
+    constexpr int32_t AXIS = -3;
+    ge::op::DynamicHiF4Quant op;
+    op.UpdateInputDesc("x", create_desc({32, 128}, ge::DT_BF16));
+    op.SetAttr("axis", AXIS);
+    Runtime2TestParam param{{"axis", "scale_alg"}, {}, {}};
+    EXPECT_EQ(InferShapeTest(op, param), ge::GRAPH_FAILED);
 }
