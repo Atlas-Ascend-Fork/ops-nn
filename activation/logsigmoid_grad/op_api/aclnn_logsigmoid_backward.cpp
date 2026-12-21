@@ -75,8 +75,8 @@ static inline const std::initializer_list<op::DataType>& GetOutputDtypeSupportLi
     }
 }
 
-static bool CheckDtypeValid(const aclTensor* gradOutput, const aclTensor* self,
-                            [[maybe_unused]] const aclTensor* buffer, aclTensor* gradInput)
+static bool CheckDtypeValid(const aclTensor* gradOutput, const aclTensor* self, const aclTensor* buffer,
+                            aclTensor* gradInput)
 {
     auto inputSupportList = GetInputDtypeSupportList();
     auto outputSupportList = GetOutputDtypeSupportList();
@@ -89,16 +89,18 @@ static bool CheckDtypeValid(const aclTensor* gradOutput, const aclTensor* self,
     // 检查gradOutput, self, buffer和gradInput的dtype是否一致
     OP_CHECK_DTYPE_NOT_SAME(gradOutput, gradInput, return false);
     OP_CHECK_DTYPE_NOT_SAME(self, gradInput, return false);
+    OP_CHECK_DTYPE_NOT_SAME(buffer, gradInput, return false);
 
     return true;
 }
 
-static bool CheckShapeValid(const aclTensor* gradOutput, const aclTensor* self,
-                            [[maybe_unused]] const aclTensor* buffer, aclTensor* gradInput)
+static bool CheckShapeValid(const aclTensor* gradOutput, const aclTensor* self, const aclTensor* buffer,
+                            aclTensor* gradInput)
 {
     // 检查gradOutput, self, buffer和gradInput的shape是否一致
     OP_CHECK_SHAPE_NOT_EQUAL_WITH_EXPECTED_SIZE(gradOutput, gradInput->GetViewShape(), return false);
     OP_CHECK_SHAPE_NOT_EQUAL_WITH_EXPECTED_SIZE(self, gradInput->GetViewShape(), return false);
+    OP_CHECK_SHAPE_NOT_EQUAL_WITH_EXPECTED_SIZE(buffer, gradInput->GetViewShape(), return false);
     return true;
 }
 

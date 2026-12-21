@@ -479,3 +479,29 @@ TEST_F(l2_logsigmoid_backward_test, logsigmoid_backward_testcase_027_normal_bf16
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
     EXPECT_EQ(aclRet, ACLNN_SUCCESS);
 }
+
+TEST_F(l2_logsigmoid_backward_test, logsigmoid_backward_testcase_028_exception_buffer_dtype_not_the_same)
+{
+    auto gradOutputDesc = TensorDesc({4, 8}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto selfDesc = TensorDesc({4, 8}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto bufferDesc = TensorDesc({4, 8}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto gradInputDesc = TensorDesc(gradOutputDesc);
+    auto ut = OP_API_UT(aclnnLogSigmoidBackward, INPUT(gradOutputDesc, selfDesc, bufferDesc), OUTPUT(gradInputDesc));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_logsigmoid_backward_test, logsigmoid_backward_testcase_029_exception_buffer_shape_not_the_same)
+{
+    auto gradOutputDesc = TensorDesc({4, 8}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto selfDesc = TensorDesc({4, 8}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto bufferDesc = TensorDesc({4, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto gradInputDesc = TensorDesc(gradOutputDesc);
+    auto ut = OP_API_UT(aclnnLogSigmoidBackward, INPUT(gradOutputDesc, selfDesc, bufferDesc), OUTPUT(gradInputDesc));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
