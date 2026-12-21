@@ -129,10 +129,10 @@ aclnnStatus aclnnRepeatInterleaveWithDim(
         <td>out (aclTensor*)</td>
         <td>Output</td>
         <td>Output tensor holding the replicated data, as described in Function.</td>
-        <td>The data type must be the same as self.<br>If repeats contains multiple values, the size of the out shape along dim equals the sum of all elements in repeats.<br>If repeats has only one element, the size of the out shape along dim equals repeats * the size of the self shape along dim.</td>
+        <td>The data type must be the same as self.<br>If repeats contains multiple values, the size of the out shape along dim equals the sum of all elements in repeats.<br>If repeats has only one element, the size of the out shape along dim equals repeats * the size of the self shape along dim.<br>Empty tensors are supported: when out is an empty tensor, the API returns success with workspaceSize=0 and does not write out.</td>
         <td>UINT8, UINT16, UINT32, UINT64, INT8, INT16, INT32, INT64, BOOL, FLOAT16, BFLOAT16, FLOAT</td>
         <td>ND</td>
-        <td>-</td>
+        <td>Same rank as self; the size along dim is outputSize and other dimensions are the same as self</td>
         <td>√</td>
       </tr>
       <tr>

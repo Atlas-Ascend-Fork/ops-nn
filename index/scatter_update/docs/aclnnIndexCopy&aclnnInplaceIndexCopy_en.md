@@ -101,10 +101,10 @@ aclnnStatus aclnnInplaceIndexCopy(
         <td>selfRef</td>
         <td>Input</td>
         <td>Input aclTensor.</td>
-        <td>-</td>
+        <td>Empty tensors are supported: when selfRef or index is an empty tensor, the API returns success and outRef is a copy of selfRef.</td>
         <td>FLOAT, BFLOAT16, FLOAT16, INT32, UINT32, INT64, UINT64, INT16, INT8, UINT8, DOUBLE, BOOL, COMPLEX128, COMPLEX64</td>
         <td>ND</td>
-        <td>-</td>
+        <td>0-8</td>
         <td>√</td>
       </tr>
       <tr>
@@ -121,17 +121,17 @@ aclnnStatus aclnnInplaceIndexCopy(
         <td>index</td>
         <td>Input</td>
         <td>Input aclTensor.</td>
-        <td><ul><li>The number of dimensions cannot be greater than 1. The number of elements must be the same as the size of the axis dim in tensor source.</li><li>If index contains duplicate index values, the order of the result is not preserved.</li><li>Out-of-bounds index data in index is not supported.</li></ul></td>
+        <td>Empty tensors are supported: when index is an empty tensor, the API returns success without index copy and outRef is a copy of selfRef.<br>The number of dimensions cannot be greater than 1. The number of elements must be the same as the size of the dim axis in tensor source. When index contains duplicate index values, the order of the result is not preserved. Out-of-bounds index data in index is not supported.</td>
         <td>INT32, INT64</td>
         <td>ND</td>
-        <td>-</td>
+        <td>0-1</td>
         <td>√</td>
       </tr>
       <tr>
         <td>source</td>
         <td>Input</td>
         <td>Input aclTensor.</td>
-        <td>The size of the dim axis is the same as the number of elements in index, and other dimensions are consistent with the shape of selfRef.</td>
+        <td>Empty tensors are supported: source has the same number of elements as index, and the API returns success when index is an empty tensor.<br>The size of the dim axis is the same as the number of elements in index, and other dimensions are consistent with the shape of selfRef.</td>
         <td>Consistent with selfRef</td>
         <td>ND</td>
         <td>Consistent with selfRef</td>
@@ -141,9 +141,9 @@ aclnnStatus aclnnInplaceIndexCopy(
         <td>outRef</td>
         <td>Output</td>
         <td>Output aclTensor.</td>
-        <td>-</td>
+        <td>Empty tensors are supported: when index is an empty tensor, outRef is a copy of selfRef. The data type and shape are the same as selfRef, and the data format is the same as selfRef.</td>
         <td>Consistent with selfRef</td>
-        <td>-</td>
+        <td>Same as selfRef</td>
         <td>Consistent with selfRef</td>
         <td>-</td>
       </tr>
@@ -197,8 +197,8 @@ aclnnStatus aclnnInplaceIndexCopy(
       <td>The input selfRef, index, source, or out is a null pointer.</td>
       </tr>
       <tr>
-      <td rowspan="9">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="9">161002</td>
+      <td rowspan="10">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="10">161002</td>
       <td>The data type of selfRef or index is out of the supported range.</td>
       </tr>
       <tr>
@@ -224,6 +224,9 @@ aclnnStatus aclnnInplaceIndexCopy(
       </tr>
       <tr>
       <td>dim is out of range.</td>
+      </tr>
+      <tr>
+      <td>The data formats of selfRef and out are inconsistent.</td>
       </tr>
     </tbody>
     </table>
@@ -301,16 +304,16 @@ aclnnStatus aclnnInplaceIndexCopy(
         <td>selfRef</td>
         <td>Input</td>
         <td>Input aclTensor.</td>
-        <td>-</td>
+        <td>Empty tensors are supported: when selfRef or index is an empty tensor, the API returns success with workspaceSize=0 and leaves selfRef unchanged.</td>
         <td>FLOAT, BFLOAT16, FLOAT16, INT32, UINT32, INT64, UINT64, INT16, INT8, UINT8, DOUBLE, BOOL, COMPLEX128, COMPLEX64</td>
         <td>ND</td>
-        <td>-</td>
+        <td>0-8</td>
         <td>√</td>
       </tr>
       <tr>
         <td>dim</td>
         <td>Input</td>
-        <td>Input aclTensor.</td>
+        <td>Specifies the dimension along which the index copy is performed.</td>
         <td>Within the range [-selfRef.dim(), selfRef.dim() - 1].</td>
         <td>int64</td>
         <td>-</td>
@@ -321,17 +324,17 @@ aclnnStatus aclnnInplaceIndexCopy(
         <td>index</td>
         <td>Input</td>
         <td>Input aclTensor.</td>
-        <td><ul><li>The dimension cannot be greater than 1. The number of elements must be the same as the size of the dim axis in tensor source.</li><li>When index contains duplicate index values, the order of the result is not guaranteed.</li></ul></td>
+        <td>Empty tensors are supported: when index is an empty tensor, the API returns success with workspaceSize=0 and leaves selfRef unchanged.<br>The number of dimensions cannot be greater than 1. The number of elements must be the same as the size of the dim axis in tensor source. When index contains duplicate index values, the order of the result is not guaranteed.</td>
         <td>INT32, INT64</td>
         <td>ND</td>
-        <td>-</td>
+        <td>0-1</td>
         <td>√</td>
       </tr>
       <tr>
         <td>source</td>
         <td>Input</td>
         <td>Input aclTensor.</td>
-        <td>The size of the dim axis is the same as the number of elements in index, and other dimensions are the same as the shape of selfRef.</td>
+        <td>Empty tensors are supported: source has the same number of elements as index, and the API returns success when index is an empty tensor.<br>The size of the dim axis is the same as the number of elements in index, and other dimensions are the same as the shape of selfRef.</td>
         <td>consistent with selfRef</td>
         <td>ND</td>
         <td>consistent with selfRef</td>
@@ -384,7 +387,7 @@ aclnnStatus aclnnInplaceIndexCopy(
       <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>The passed selfRef, index, source, or out is a null pointer.</td>
+      <td>The passed selfRef, index, or source is a null pointer.</td>
       </tr>
       <tr>
       <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
@@ -463,10 +466,10 @@ aclnnStatus aclnnInplaceIndexCopy(
 - Deterministic computation:
 
   <!-- npu="950" id9 -->
-  - <term>Ascend 950PR&950DT products</term>: default to a nondeterministic implementation. You can enable determinism through `aclrtSetSysParamOpt`.
+  - <term>Ascend 950PR&950DT products</term>: aclnnIndexCopy and aclnnInplaceIndexCopy are non-deterministic by default and support enabling determinism through aclrtCtxSetSysParamOpt.
   <!-- end id9 -->
   <!-- npu="A3,910b" id10 -->
-  - <term>Atlas A3 products</term> and <term>Atlas A2 products</term>: default to a deterministic implementation.
+  - <term>Atlas A3 products</term> and <term>Atlas A2 products</term>: aclnnIndexCopy and aclnnInplaceIndexCopy are deterministic by default.
   <!-- end id10 -->
 
 ## Example

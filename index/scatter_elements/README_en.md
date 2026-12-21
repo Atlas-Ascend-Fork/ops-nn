@@ -15,7 +15,7 @@ English | [简体中文](./README.md)
 
 ## Function
 
-- Operator function: Replaces/accumulates/accumulates multiplicatively, one by one, the values in the tensor updates into the output tensor according to the specified axis and direction and the corresponding position relationship, and the values at the non-updated positions of the output tensor are the same as those of the input tensor.
+- Operator function: Replaces, accumulates, or multiplies, one by one, the values in the tensor updates into the output tensor according to the specified axis and direction and the corresponding position relationship, and the values at the non-updated positions of the output tensor are the same as those of the input tensor.
 
 - Example:
   For a 3D tensor, the output is updated according to the following rules:

@@ -17,16 +17,17 @@
 
 ## 参数说明
 
-  - data(aclTensor*,计算输入)：Device侧的aclTensor,数据类型与updates、out一致，shape满足1<=rank(data)<=8。支持[非连续的Tensor](../../docs/zh/context/non_contiguous_tensor.md)，[数据格式](../../docs/zh/context/data_format.md)支持ND。
-    - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：数据类型支持FLOAT16、FLOAT、BOOL、BFLOAT16
 
-  - indices(aclTensor*,计算输入)：Device侧的aclTensor，数据类型支持INT32、INT64。indices.shape[-1] <= rank(data)，且1<=rank(indices)<=8。支持[非连续的Tensor](../../docs/zh/context/non_contiguous_tensor.md)，[数据格式](../../docs/zh/context/data_format.md)支持ND。仅支持非负索引。indices中的索引数据不支持越界。
+| 参数名 | 输入/输出/属性 | 描述 | 数据类型 | 数据格式 |
+| --- | --- | --- | --- | --- |
+| data | 输入 | Device侧的aclTensor，数据类型与updates、out一致，shape满足1<=rank(data)<=8。支持[非连续的Tensor](../../docs/zh/context/non_contiguous_tensor.md)。 | FLOAT16、FLOAT、BOOL、BFLOAT16 | ND |
+| indices | 输入 | Device侧的aclTensor，数据类型支持INT32、INT64。indices.shape[-1] <= rank(data)，且1<=rank(indices)<=8。支持[非连续的Tensor](../../docs/zh/context/non_contiguous_tensor.md)。 | INT32、INT64 | ND |
+| updates | 输入 | Device侧的aclTensor，数据类型与data、out一致。shape要求rank(updates)=rank(data)+rank(indices)-indices.shape[-1]-1，且满足1<=rank(updates)<=8。支持[非连续的Tensor](../../docs/zh/context/non_contiguous_tensor.md)。 | FLOAT16、FLOAT、BOOL、BFLOAT16 | ND |
+| out | 输出 | Device侧的aclTensor，数据类型与data、out一致，shape与data一致。支持[非连续的Tensor](../../docs/zh/context/non_contiguous_tensor.md)。 | FLOAT16、FLOAT、BOOL、BFLOAT16 | ND |
 
-  - updates(aclTensor*,计算输入)：Device侧的aclTensor,数据类型与data、out一致。shape要求rank(updates)=rank(data)+rank(indices)-indices.shape[-1] -1,且满足1<=rank(updates)<=8。支持[非连续的Tensor](../../docs/zh/context/non_contiguous_tensor.md)，[数据格式](../../docs/zh/context/data_format.md)支持ND。
-    - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：数据类型支持FLOAT16、FLOAT、BOOL、BFLOAT16
+[数据格式](../../docs/zh/context/data_format.md)支持ND。
 
-  - out(aclTensor*，计算输出)：Device侧的aclTensor，数据类型与data、out一致，shape与data一致。支持[非连续的Tensor](../../docs/zh/context/non_contiguous_tensor.md)，[数据格式](../../docs/zh/context/data_format.md)支持ND。
-    - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：数据类型支持FLOAT16、FLOAT、BOOL、BFLOAT16
+- <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：数据类型支持FLOAT16、FLOAT、BOOL、BFLOAT16。
 
 ## 约束说明
 
@@ -36,4 +37,5 @@
 
 | 调用方式   | 样例代码           | 说明                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
-| aclnn接口 | [test_aclnn_scatter_nd](examples/arch35/test_aclnn_scatter_nd.cpp) | 通过[aclnnScatterNd](docs/aclnnScatterNd.md)接口方式调用ScatterNdUpdate算子。 |
+| aclnn接口 | [test_aclnn_scatter_nd](examples/arch35/test_aclnn_scatter_nd.cpp) | 通过[aclnnScatterNd](docs/aclnnScatterNd.md)接口方式调用ScatterNd算子。 |
+| 图模式调用 | [test_geir_scatter_nd](examples/arch35/test_geir_scatter_nd.cpp) | 通过[算子IR](./op_graph/scatter_nd_proto.h)构图方式调用ScatterNd算子。 |

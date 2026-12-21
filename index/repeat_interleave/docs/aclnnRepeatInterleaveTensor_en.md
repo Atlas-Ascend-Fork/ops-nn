@@ -101,7 +101,7 @@ aclnnStatus aclnnRepeatInterleaveTensor(
         <td>out (aclTensor*)</td>
         <td>Output</td>
         <td>The output tensor after data replication, as described in Function.</td>
-        <td>The data type must be the same as that of repeats.<br>The shape dimensions are the same as those of repeats, and the number of elements equals the sum of the values of repeats.</td>
+        <td>The data type must be the same as that of repeats.<br>The shape dimensions are the same as those of repeats, and the number of elements equals the sum of the values of repeats.<br>Empty tensors are supported: when out is an empty tensor, the API returns success with workspaceSize=0 and does not write out.</td>
         <td>INT32, INT64</td>
         <td>ND</td>
         <td>1</td>

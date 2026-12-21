@@ -2,4 +2,33 @@
 
 English | [简体中文](./README.md)
 
-This directory contains only the aclnn APIs corresponding to the ReverseV2 operator. If you want to contribute the AscendC implementation of this operator, refer to the [contribution process](../../CONTRIBUTING_en.md).
+## Applicable Products
+
+| Product | Support |
+| :--- | :---: |
+| <term>Ascend 950PR&950DT products</term> | √ |
+| <term>Atlas A3 products</term> | √ |
+| <term>Atlas A2 products</term> | √ |
+
+## Function
+
+- Operator function: Reverses (inverts the order of) the specified dimensions of an n-dimensional tensor. For the formula and constraints, see the interface document [aclnnFlip](docs/aclnnFlip_en.md).
+
+## Parameters
+
+| Parameter name | Input/Output/Attribute | Description | Data type | Data format |
+| --- | --- | --- | --- | --- |
+| `x` | Input | The tensor to be reversed. | INT8, UINT8, INT16, UINT16, INT32, UINT32, INT64, UINT64, FLOAT16, FLOAT32, DOUBLE, BFLOAT16, BOOL, COMPLEX64 | ND |
+| `axis` | Input | The dimensions to be reversed. | INT32, INT64 | ND |
+| `y` | Output | The reversed tensor. Its shape and data type are the same as those of `x`. | Same as the data type of `x` | ND |
+
+## Constraints
+
+None
+
+## Invocation Description
+
+| Invocation method | Sample code | Description |
+| --- | --- | --- |
+| aclnn API | [test_aclnn_flip](examples/test_aclnn_flip.cpp) | Invokes the ReverseV2 operator through the [aclnnFlip](docs/aclnnFlip_en.md) API. |
+| GE graph mode | [test_geir_reverse_v2](examples/test_geir_reverse_v2.cpp) | Invokes the ReverseV2 operator by building a graph through the [operator IR](op_graph/reverse_v2_proto.h). |

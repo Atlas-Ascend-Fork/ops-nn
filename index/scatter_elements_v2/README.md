@@ -13,7 +13,7 @@
 
 ## 功能说明
 
-- 算子功能: 将tensor src中的值按指定的轴和方向以及对应的位置关系逐个替换/累加/累乘至tensor self中。
+- 算子功能：将tensor src中的值按指定的轴和方向以及对应的位置关系逐个替换/累加/累乘至tensor self中。
 
 - 示例：
   对于一个3D tensor，self会按照如下的规则进行更新：
@@ -27,7 +27,7 @@
   在计算时需要满足以下要求：
   - self、index和src的维度数量必须相同。
   - 对于每一个维度d，有index.size(d) <= src.size(d)的限制。
-  - 对于每一个维度d，如果d != dim,有index.size(d) <= self.size(d)的限制。
+  - 对于每一个维度d，如果d != dim，有index.size(d) <= self.size(d)的限制。
   - dim的值的大小必须在 [-self的维度数量, self的维度数量-1] 之间。
   - self的维度数应该小于等于8。
   - index中对应维度dim的值的大小必须在[0, self.size(dim)-1]之间。
@@ -103,3 +103,5 @@
 | 调用方式 | 调用样例                                                                   | 说明                                                           |
 |--------------|------------------------------------------------------------------------|--------------------------------------------------------------|
 | aclnn调用 | [test_aclnn_scatter](./examples/test_aclnn_scatter.cpp) | 通过[aclnnScatter&aclnnInplaceScatter](./docs/aclnnScatter&aclnnInplaceScatter.md)接口方式调用ScatterElementsV2算子。 |
+| 图模式调用 | [test_geir_scatter_elements_v2](./examples/test_geir_scatter_elements_v2.cpp) | 通过[算子IR](./op_graph/scatter_elements_v2_proto.h)构图方式调用ScatterElementsV2算子。 |
+| aclnn调用 | [test_aclnn_scatter_add](./examples/test_aclnn_scatter_add.cpp) | 通过[aclnnScatterAdd](./docs/aclnnScatterAdd.md)接口方式调用ScatterAdd算子。 |

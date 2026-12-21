@@ -95,7 +95,7 @@ aclnnStatus aclnnGatherV3(
         <td>self</td>
         <td>输入</td>
         <td>待收集的数据。</td>
-        <td>-</td>
+        <td>支持空Tensor：self或index为空Tensor时，接口返回成功，workspaceSize=0，不写out。</td>
         <td>FLOAT、FLOAT16、BFLOAT16、INT64、INT32、INT16、INT8、UINT8、BOOL、DOUBLE、COMPLEX64、COMPLEX128</td>
         <td>ND</td>
         <td>1-8</td>
@@ -115,7 +115,7 @@ aclnnStatus aclnnGatherV3(
         <td>index</td>
         <td>输入</td>
         <td>收集数据的索引。</td>
-        <td>取值范围在0 ~ self.shape[dim]内（包含0，不包含self.shape[dim]），由调用方保证，接口不会检查index的数据取值范围。batchDims = N, N != 0时，index前N维与self一致</td>
+        <td>self或index为空Tensor时，接口返回成功，workspaceSize=0，不写out。取值范围在0 ~ self.shape[dim]内（包含0，不包含self.shape[dim]），由调用方保证，接口不会检查index的数据取值范围。batchDims = N, N != 0时，index前N维与self一致</td>
         <td>INT64、INT32</td>
         <td>ND</td>
         <td>1-8</td>
@@ -125,7 +125,7 @@ aclnnStatus aclnnGatherV3(
         <td>batchDims</td>
         <td>输入</td>
         <td>运算批次。</td>
-        <td>取值范围在[0, dim]内，并且小于等于rank(index)。</td>
+        <td>取值范围在[0, dim]内，并且小于等于rank(index)、小于self.dim()；batchDims = N（N != 0）时，self与index的前N维shape需要一致。</td>
         <td>INT64</td>
         <td>-</td>
         <td>-</td>
@@ -145,7 +145,7 @@ aclnnStatus aclnnGatherV3(
         <td>out</td>
         <td>输出</td>
         <td>输出aclTensor。</td>
-        <td>batchDims = N，N == 0时，维数等于self维数与index维数之和减一，除dim维扩展为跟index的shape一样外，其他维长度与self相应维一致; <br> N != 0时，output的维度为self[:dim]+index[N+1:]+self[dim+1:]</td>
+        <td>self或index为空Tensor时接口返回成功且不写out，否则out不支持空Tensor。batchDims = N，N == 0时，维数等于self维数与index维数之和减一，除dim维扩展为跟index的shape一样外，其他维长度与self相应维一致; <br> N != 0时，output的维度为self[:dim]+index[N+1:]+self[dim+1:]</td>
         <td>与self一致</td>
         <td>ND</td>
         <td>1-8</td>
@@ -210,7 +210,7 @@ aclnnStatus aclnnGatherV3(
       <td>参数self、index的数据类型不在支持的范围内。</td>
       </tr>
       <tr>
-      <td>self、index的维数大于8。</td>
+      <td>self、index、out的维数大于8。</td>
       </tr>
       <tr>
       <td>self和out的数据类型不一致。</td>
@@ -267,6 +267,7 @@ aclnnStatus aclnnGatherV3(
 ## 约束说明
 
 - index中的每个索引值必须满足0 ≤ index < self.shape[dim]，不支持负索引和越界索引。调用方需保证索引合法，否则行为未定义，可能产生错误结果或设备执行异常。
+- 仅支持ND存储格式。当前实现对非ND的self、index或out只记录告警后继续执行，不进行存储格式转换；返回成功不代表支持该格式或保证其结果正确。
 - 确定性计算：
   - aclnnGatherV3默认确定性实现。
 

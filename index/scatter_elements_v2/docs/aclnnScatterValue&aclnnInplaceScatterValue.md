@@ -111,7 +111,7 @@
       <th>使用说明</th>
       <th>数据类型</th>
       <th>数据格式</th>
-      <th>维度（shape）</th>
+      <th>维度(shape)</th>
       <th>非连续Tensor</th>
     </tr></thead>
   <tbody>
@@ -119,8 +119,8 @@
       <td>self</td>
       <td>输入</td>
       <td>公式中的self。</td>
-      <td>scatter的目标张量。self的维度数量需要与index相同。</td>
-      <td>UINT8、INT8、INT16、INT32、INT64、BOOL、FLOAT16、FLOAT32、DOUBLE、COMPLEX64、COMPLEX128、BFLOAT16</td>
+      <td>scatter的目标张量。self的维度数量需要与index相同。<br>支持空Tensor：self或index为空Tensor时，接口返回成功，out与self一致。</td>
+      <td>UINT8、INT8、INT16、INT32、INT64、BOOL、FLOAT16、FLOAT、DOUBLE、COMPLEX64、COMPLEX128、BFLOAT16</td>
       <td>ND</td>
       <td>0-8</td>
       <td>√</td>
@@ -139,7 +139,7 @@
       <td>index</td>
       <td>输入</td>
       <td>公式中的index。</td>
-      <td>索引张量。index的维度数量需要与self相同。</td>
+      <td>索引张量。index的维度数量需要与self相同。<br>支持空Tensor：index为空Tensor时不进行scatter，out与self一致。</td>
       <td>INT32、INT64</td>
       <td>ND</td>
       <td>0-8</td>
@@ -175,10 +175,10 @@
       <td>out</td>
       <td>输出</td>
       <td>scatter的输出结果将存储在此张量中。</td>
-      <td>数据格式、数据类型、shape需要与self一致。</td>
-      <td>UINT8、INT8、INT16、INT32、INT64、BOOL、FLOAT16、FLOAT32、DOUBLE、COMPLEX64、COMPLEX128、BFLOAT16</td>
+      <td>数据格式、数据类型、shape需要与self一致。<br>支持空Tensor：self为空Tensor时out也为空Tensor。</td>
+      <td>UINT8、INT8、INT16、INT32、INT64、BOOL、FLOAT16、FLOAT、DOUBLE、COMPLEX64、COMPLEX128、BFLOAT16</td>
       <td>ND</td>
-      <td>-</td>
+      <td>0-8</td>
       <td>√</td>
     </tr>
     <tr>
@@ -322,7 +322,7 @@
         <th>使用说明</th>
         <th>数据类型</th>
         <th>数据格式</th>
-        <th>维度（shape）</th>
+        <th>维度(shape)</th>
         <th>非连续Tensor</th>
       </tr></thead>
     <tbody>
@@ -331,7 +331,7 @@
         <td>输入/输出</td>
         <td>公式中的self。</td>
         <td>scatter的目标张量。selfRef的维度数量需要与index相同，支持空tensor。</td>
-        <td>UINT8、INT8、INT16、INT32、INT64、BOOL、FLOAT16、FLOAT32、DOUBLE、COMPLEX64、COMPLEX128、BFLOAT16。</td>
+        <td>UINT8、INT8、INT16、INT32、INT64、BOOL、FLOAT16、FLOAT、DOUBLE、COMPLEX64、COMPLEX128、BFLOAT16。</td>
         <td>ND</td>
         <td>0-8</td>
         <td>√</td>
@@ -499,11 +499,13 @@
 
 确定性说明：
 
+- 仅支持ND存储格式。当前实现对非ND的self、index、src或out只记录告警后继续执行，不进行存储格式转换；返回成功不代表支持该格式或保证其结果正确。
+
 <!-- npu="950" id7 -->
-- <term>Ascend 950PR&950DT系列产品</term>：默认非确定性，支持通过aclrtSetSysParamOpt开启确定性（当reduction为累乘场景，开启确定性也不生效，依旧为非确定性）。
+- <term>Ascend 950PR&950DT系列产品</term>：aclnnScatterValue和aclnnInplaceScatterValue默认非确定性实现，支持通过aclrtCtxSetSysParamOpt开启确定性（当reduction为累乘场景，开启确定性也不生效，依旧为非确定性）。
 <!-- end id7 -->
 <!-- npu="A3,910b" id8 -->
-- <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：默认确定性。
+- <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：aclnnScatterValue和aclnnInplaceScatterValue默认确定性实现。
 
 <!-- end id8 -->
 

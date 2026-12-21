@@ -98,7 +98,7 @@ aclnnStatus aclnnRepeatInterleave(
         <td>repeats (aclTensor*)</td>
         <td>Input</td>
         <td>Number of repetitions.</td>
-        <td>Empty tensors are supported.<br>Only 0D/1D tensors are supported.<br>If the tensor is 1D, the size of repeats must be 1 or equal to the number of elements in self.</td>
+        <td>When self is not empty, repeats cannot be an empty tensor; otherwise 161002 is returned.<br>When self is an empty tensor, repeats must be an empty tensor, a 0D tensor, or a 1D tensor with only one element, and the API returns success with workspaceSize=0.<br>Only 0D/1D tensors are supported.<br>If the tensor is 1D, the size of repeats must be 1 or equal to the number of elements in self.</td>
         <td>INT32, INT64</td>
         <td>ND</td>
         <td>0-1</td>
@@ -118,7 +118,7 @@ aclnnStatus aclnnRepeatInterleave(
         <td>out (aclTensor*)</td>
         <td>Output</td>
         <td>Output tensor after data copy as described in Function.</td>
-        <td>The data type must be the same as that of self.<br>The shape is a 1D tensor, and its size is the same as outputSize.</td>
+        <td>The data type must be the same as that of self.<br>The shape is a 1D tensor, and its size is the same as outputSize.<br>Empty tensors are supported: when out is an empty tensor, the API returns success with workspaceSize=0 and does not write out.</td>
         <td>UINT8, UINT16, UINT32, UINT64, INT8, INT16, INT32, INT64, BOOL, FLOAT16, BFLOAT16, FLOAT</td>
         <td>ND</td>
         <td>1</td>

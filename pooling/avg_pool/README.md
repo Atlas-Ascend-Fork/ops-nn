@@ -4,25 +4,25 @@
 
 | 产品 | 是否支持 |
 | ---- | :----:|
-|Ascend 950PR&950DT系列产品|√|
-|Atlas A3系列产品|√|
-|Atlas A2系列产品|√|
-|Atlas 200I/500 A2推理产品|×|
-|Atlas推理系列产品|√|
-|Atlas训练系列产品|√|
+|<term>Ascend 950PR&950DT系列产品</term>|√|
+|<term>Atlas A3系列产品</term>|√|
+|<term>Atlas A2系列产品</term>|√|
+|<term>Atlas 200I/500 A2推理产品</term>|×|
+|<term>Atlas推理系列产品</term>|√|
+|<term>Atlas训练系列产品</term>|√|
 
 ## 功能说明
 
 - 算子功能：对输入Tensor进行窗口为$kH * kW$、步长为$sH * sW$的二维平均池化操作，其中$k$为kernelSize，表示池化窗口的大小，$s$为stride，表示池化操作的步长。
 - 计算公式：
-  输入input（$N,C,H,W$）、输出out（$N,C,H_{out},W_{out}$）和池化步长（$strides$）、池化窗口大小($kH,kW$)的关系是
+  输入input（$N,C,H,W$）、输出out（$N,C,H_{out},W_{out}$）、池化步长（$strides$）、池化窗口大小($kH,kW$)和填充算法（$padding$）的关系是
 
   $$
-  H_{out}=\lfloor \frac{H_{in}+2*paddings[0]-kH}{strides[0]}+1 \rfloor
+  H_{out}=\begin{cases}\lfloor \frac{H_{in}-kH}{strides[0]} \rfloor+1, & padding=VALID \\ \lceil \frac{H_{in}}{strides[0]} \rceil, & padding=SAME \end{cases}
   $$
 
   $$
-  W_{out}=\lfloor \frac{W_{in}+2*paddings[1]-kW}{strides[1]}+1 \rfloor
+  W_{out}=\begin{cases}\lfloor \frac{W_{in}-kW}{strides[1]} \rfloor+1, & padding=VALID \\ \lceil \frac{W_{in}}{strides[1]} \rceil, & padding=SAME \end{cases}
   $$
 
   $$
@@ -76,16 +76,16 @@
       <td>-</td>
     </tr>
     <tr>
-      <td>pads</td>
+      <td>padding</td>
       <td>属性</td>
-      <td>表示在输入的D、H方向上pads补0的层数，公式中的`padding`。</td>
-      <td>INT64</td>
+      <td>表示填充算法，取值为VALID（不填充）或SAME（输出与输入尺寸一致），公式中的`padding`。</td>
+      <td>STRING</td>
       <td>-</td>
     </tr>
     <tr>
       <td>data_format</td>
       <td>可选属性</td>
-      <td>表示输入的数据类型，默认为NHWC</td>
+      <td>表示ksize、strides的数据格式，取值为NCHW或NHWC，默认为NHWC</td>
       <td>STRING</td>
       <td>-</td>
     </tr>

@@ -16,7 +16,7 @@
 - 算子功能：分段计算输入tensor的最小值。
 - 计算公式：
     $$
-    output[i]={\min}_{j...}data[j...]
+    y[i]={\min}_{j...}data[j...]
     $$
     min 返回元素 *j*... 中的最小值，其中 segment_ids[*j*...]==*i*。
 - 用例：
@@ -25,11 +25,11 @@
   分段索引tensor $segment\_ids = [0, 1, 1]$,
   $num\_segments= 2$，
 
-  输出tensor $output = \begin{bmatrix} [1&2&3] \\ [4&2&1] \end{bmatrix}$
+  输出tensor $y = \begin{bmatrix} [1&2&3] \\ [4&2&1] \end{bmatrix}$
   - `segment_ids`不需要排序；分段索引，指示当前分段的值归属于哪个段
   - `segment_ids`不需要覆盖整个有效范围内所有值
   - `segment_ids`如果给定ID i为空，则输出data类型的最大值
-  - `segment_ids`如果给定ID i为负值，则该值将被删除并且不会参与最小值计算
+  - `segment_ids`的值必须大于等于0且小于`num_segments`，不支持负值
   - `num_segments`是scalar，代表输出的分段个数，应该大于等于实际分段的个数
 
 ## 参数说明
@@ -39,7 +39,7 @@
 |输入|data|输入数据|FLOAT32、INT32、INT64、BFLOAT16、FLOAT16、UINT32、UINT64| ND |
 |输入|segment_ids|分段索引|INT32、INT64| ND |
 |输入|num_segments|分段个数 |INT32、INT64| ND |
-|输出|value|输出值信息|FLOAT32、INT32、INT64、BFLOAT16、FLOAT16、UINT32、UINT64 | ND |
+|输出|y|输出值信息，即公式中的y|FLOAT32、INT32、INT64、BFLOAT16、FLOAT16、UINT32、UINT64 | ND |
 
 ## 约束说明
 

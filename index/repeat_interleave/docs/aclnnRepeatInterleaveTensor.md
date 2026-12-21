@@ -99,7 +99,7 @@ aclnnStatus aclnnRepeatInterleaveTensor(
         <td>out（aclTensor*）</td>
         <td>输出</td>
         <td>功能说明中数据复制完成的输出tensor。</td>
-        <td>数据类型需要与repeats一致。<br>shape维度与repeats一致，元素个数等于repeats的值之和。</td>
+        <td>数据类型需要与repeats一致。<br>shape维度与repeats一致，元素个数等于repeats的值之和。<br>支持空Tensor：out为空Tensor时，接口返回成功，workspaceSize=0，不写out。</td>
         <td>INT32、INT64</td>
         <td>ND</td>
         <td>1</td>

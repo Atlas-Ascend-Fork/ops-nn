@@ -91,7 +91,7 @@ aclnnStatus aclnnIndexSelect(
         <td>self</td>
         <td>输入</td>
         <td>输入Tensor。</td>
-        <td>-</td>
+        <td>支持空Tensor：self或index为空Tensor时，接口返回成功，workspaceSize=0，不写out。</td>
         <td>FLOAT、FLOAT16、BFLOAT16、HIFLOAT8、INT64、INT32、INT16、INT8、UINT8、UINT16、UINT32、UINT64、BOOL、DOUBLE、COMPLEX64、COMPLEX128</td>
         <td>ND、NCHW、NHWC、HWCN、NDHWC、NCDHW</td>
         <td>不大于8</td>
@@ -111,17 +111,17 @@ aclnnStatus aclnnIndexSelect(
         <td>index</td>
         <td>输入</td>
         <td>索引。只能是0D或1D（零维的情况：当成是size为1的一维）。</td>
-        <td>index中的索引数据的取值范围在0 ~ self.shape[dim]内（包含0，不包含self.shape[dim]）。</td>
+        <td>self或index为空Tensor时，接口返回成功，workspaceSize=0，不写out。index中的索引数据的取值范围在0 ~ self.shape[dim]内（包含0，不包含self.shape[dim]）。</td>
         <td>INT64、INT32</td>
         <td>ND、NCHW、NHWC、HWCN、NDHWC、NCDHW</td>
-        <td>-</td>
+        <td>0-1（只能是0维或1维）</td>
         <td>-</td>
       </tr>
       <tr>
         <td>out</td>
         <td>输出</td>
         <td>输出Tensor。</td>
-        <td>除dim维长度等于index长度外，其他维长度与self相应维一致。</td>
+        <td>self或index为空Tensor时接口返回成功且不写out，否则out不支持空Tensor。除dim维长度等于index长度外，其他维长度与self相应维一致。</td>
         <td>与self一致</td>
         <td>ND、NCHW、NHWC、HWCN、NDHWC、NCDHW</td>
         <td>与self一致</td>
@@ -179,8 +179,8 @@ aclnnStatus aclnnIndexSelect(
       <td>参数self、index、out是空指针。</td>
       </tr>
       <tr>
-      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="4">161002</td>
+      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="5">161002</td>
       <td>参数self、index的数据类型不在支持的范围内。</td>
       </tr>
       <tr>
@@ -191,6 +191,9 @@ aclnnStatus aclnnIndexSelect(
       </tr>
       <tr>
       <td>self维度大于8。</td>
+      </tr>
+      <tr>
+      <td>self、index或out的数据格式为私有格式。</td>
       </tr>
     </tbody>
     </table>

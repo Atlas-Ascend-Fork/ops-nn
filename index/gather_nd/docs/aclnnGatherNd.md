@@ -107,7 +107,7 @@ aclnnStatus aclnnGatherNd(
         <td>self</td>
         <td>输入</td>
         <td>输入aclTensor。</td>
-        <td>-</td>
+        <td>支持空Tensor：self或indices为空Tensor时，接口返回成功，workspaceSize=0，不写out。</td>
         <td>INT64、INT32、INT8、UINT8、BOOL、FLOAT、FLOAT16、BFLOAT16、DOUBLE、INT16、UINT16、UINT32、UINT64</td>
         <td>ND</td>
         <td>1-8</td>
@@ -117,7 +117,7 @@ aclnnStatus aclnnGatherNd(
         <td>indices</td>
         <td>输入</td>
         <td>输入aclTensor。</td>
-        <td>-</td>
+        <td>支持空Tensor：self或indices为空Tensor时，接口返回成功，workspaceSize=0，不写out。</td>
         <td>INT32、INT64</td>
         <td>ND</td>
         <td>-</td>
@@ -137,10 +137,10 @@ aclnnStatus aclnnGatherNd(
         <td>out</td>
         <td>输出</td>
         <td>输出aclTensor。</td>
-        <td>数据类型需要与self一致。</td>
+        <td>数据类型需要与self一致。self或indices非空时，out不支持空Tensor；self或indices为空Tensor时，接口返回成功且不写out。</td>
         <td>与self一致</td>
         <td>ND</td>
-        <td>-</td>
+        <td>由indices与self推导：indices.shape[:-1] + self.shape[indices.shape[-1]:]</td>
         <td>√</td>
       </tr>
       <tr>

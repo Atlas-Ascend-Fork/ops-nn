@@ -6,25 +6,25 @@ English | [简体中文](./README.md)
 
 | Product | Support |
 | ---- | :----:|
-|Ascend 950PR&950DT products|√|
-|Atlas A3 products|√|
-|Atlas A2 products|√|
-|Atlas 200I/500 A2 inference products|×|
-|Atlas inference products|√|
+|<term>Ascend 950PR&950DT products</term>|√|
+|<term>Atlas A3 products</term>|√|
+|<term>Atlas A2 products</term>|√|
+|<term>Atlas 200I/500 A2 inference products</term>|×|
+|<term>Atlas inference products</term>|√|
 |Atlas training products|√|
 
 ## Function
 
 - Operator function: Performs 2D average pooling on the input tensor with a window of $kH * kW$ and a stride of $sH * sW$, where $k$ is kernelSize, indicating the size of the pooling window, and $s$ is stride, indicating the stride of the pooling operation.
 - Formula:
-  The relationship between the input input ($N,C,H,W$), the output out ($N,C,H_{out},W_{out}$), the pooling stride ($strides$), and the pooling window size ($kH,kW$) is
+  The relationship between the input input ($N,C,H,W$), the output out ($N,C,H_{out},W_{out}$), the pooling stride ($strides$), the pooling window size ($kH,kW$), and the padding algorithm ($padding$) is
 
   $$
-  H_{out}=\lfloor \frac{H_{in}+2*paddings[0]-kH}{strides[0]}+1 \rfloor
+  H_{out}=\begin{cases}\lfloor \frac{H_{in}-kH}{strides[0]} \rfloor+1, & padding=VALID \\ \lceil \frac{H_{in}}{strides[0]} \rceil, & padding=SAME \end{cases}
   $$
 
   $$
-  W_{out}=\lfloor \frac{W_{in}+2*paddings[1]-kW}{strides[1]}+1 \rfloor
+  W_{out}=\begin{cases}\lfloor \frac{W_{in}-kW}{strides[1]} \rfloor+1, & padding=VALID \\ \lceil \frac{W_{in}}{strides[1]} \rceil, & padding=SAME \end{cases}
   $$
 
   $$
@@ -78,16 +78,16 @@ English | [简体中文](./README.md)
       <td>-</td>
     </tr>
     <tr>
-      <td>pads</td>
+      <td>padding</td>
       <td>Attribute</td>
-      <td>Represents the number of zero-padding layers on the D and H directions of the input, `padding` in the formula.</td>
-      <td>INT64</td>
+      <td>Indicates the padding algorithm, which can be VALID (no padding) or SAME (the output size is the same as the input size), `padding` in the formula.</td>
+      <td>STRING</td>
       <td>-</td>
     </tr>
     <tr>
       <td>data_format</td>
       <td>Optional attribute</td>
-      <td>Represents the input data type. The default is NHWC</td>
+      <td>Indicates the data format of ksize and strides, which can be NCHW or NHWC. The default is NHWC</td>
       <td>STRING</td>
       <td>-</td>
     </tr>

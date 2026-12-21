@@ -13,6 +13,8 @@ English | [简体中文](./README.md)
 | <term>Atlas inference products</term>                             |    ×     |
 | <term>Atlas training products</term>                              |    ×     |
 
+The table lists native AICore kernels registered in this directory, not every product supported by the ACLNN wrapper; use the [aclnnGatherNd](./docs/aclnnGatherNd_en.md) API documentation for the interface support matrix.
+
 ## Function
 
 - Operator function: For the input tensor `self` with **r≥1** dimensions and the input tensor `indices` with **q≥1** dimensions, the operator gathers data slices into the output tensor out with **(q-1) + (r - indices_shape[-1])** dimensions. indices is a **q**-dimensional integer tensor, which can be viewed as a special **q-1**-dimensional tensor composed of **index pairs** (each **index pair** is a one-dimensional tensor of length **indices_shape[-1]**, and each **index pair** points to one slice in **self**).
@@ -107,3 +109,4 @@ None
 | Invocation method | Invocation sample                                                                   | Description                                                           |
 |--------------|------------------------------------------------------------------------|--------------------------------------------------------------|
 | aclnn invocation | [test_aclnn_gather_nd](examples/arch35/test_aclnn_gather_nd.cpp) | Invokes the GatherNd operator through the [aclnnGatherNd](./docs/aclnnGatherNd_en.md) interface. |
+| GE graph mode | [test_geir_gather_nd](examples/arch35/test_geir_gather_nd.cpp) | Invokes the GatherNd operator by building a graph through the [operator IR](./op_graph/gather_nd_proto.h). |

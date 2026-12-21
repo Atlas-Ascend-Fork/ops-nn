@@ -126,7 +126,7 @@ aclnnStatus aclnnRepeatInterleaveIntWithDim(
         <td>out (aclTensor*)</td>
         <td>Output</td>
         <td>Output tensor that holds the copied data, as described in Function.</td>
-        <td>Data type must be the same as self.<br>The number of shape dimensions is the same as self. The size of out on the dim dimension equals repeats * the size of self on the dim dimension.</td>
+        <td>Data type must be the same as self.<br>The number of shape dimensions is the same as self. The size of out on the dim dimension equals repeats * the size of self on the dim dimension.<br>Empty tensors are supported: when out is an empty tensor, the API returns success with workspaceSize=0 and does not write out.</td>
         <td>UINT8, UINT16, UINT32, UINT64, INT8, INT16, INT32, INT64, BOOL, FLOAT16, BFLOAT16, FLOAT</td>
         <td>ND</td>
         <td>1-8</td>

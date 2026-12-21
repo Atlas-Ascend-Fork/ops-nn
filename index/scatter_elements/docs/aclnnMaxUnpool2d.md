@@ -87,6 +87,7 @@ aclnnStatus aclnnMaxUnpool2d(
       <td class="tg-0pky">公式中的self。</td>
       <td class="tg-0pky">
         <ul>
+          <li>支持空Tensor：self为空Tensor时接口返回成功，workspaceSize=0，不写out。</li>
           <li>数据类型与out的数据类型一致。</li>
           <li>shape与indices保持一致。</li>
           <li>当维度为3时，各维度依次表示C、H、W，当维度为4时，各维度依次表示N、C、H、W，其中C代表channel，N代表Batch，H代表Height，W代表Width。</li>
@@ -103,6 +104,7 @@ aclnnStatus aclnnMaxUnpool2d(
       <td class="tg-0pky">公式中的indices，表示输入self的元素在输出结果中的索引位置。</td>
       <td class="tg-0pky">
         <ul>
+          <li>支持空Tensor（indices需与self同时为空Tensor）。</li>
           <li>shape与self保持一致。</li>
           <li>当维度为3时，各维度依次表示C、H、W，当维度为4时，各维度依次表示N、C、H、W，其中C代表channel，N代表Batch，H代表Height，W代表Width。</li>
         </ul>
@@ -128,6 +130,7 @@ aclnnStatus aclnnMaxUnpool2d(
       <td class="tg-0pky">公式中的out。</td>
       <td class="tg-0pky">
         <ul>
+          <li>self为空Tensor时接口返回成功且不写out，此时out可为空Tensor。</li>
           <li>数据类型与self的数据类型一致。</li>
           <li>当维度为3时，各维度依次表示C、H、W，当维度为4时，各维度依次表示N、C、H、W，其中C代表channel，N代表Batch，H代表Height，W代表Width。</li>
         </ul>
@@ -161,7 +164,7 @@ aclnnStatus aclnnMaxUnpool2d(
 
 - **返回值：**
 
-  aclnnStatus: 返回状态码，具体参见[aclnn返回码](../../../docs/zh/context/aclnn_return_code.md)。
+  aclnnStatus：返回状态码，具体参见[aclnn返回码](../../../docs/zh/context/aclnn_return_code.md)。
 
   第一段接口完成入参校验，出现以下场景时报错：
 
@@ -183,8 +186,8 @@ aclnnStatus aclnnMaxUnpool2d(
       <td>传入的self、indices、outputSize或out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="8">161002</td>
+      <td rowspan="9">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="9">161002</td>
       <td>self和indices的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
@@ -201,6 +204,9 @@ aclnnStatus aclnnMaxUnpool2d(
     </tr>
     <tr>
       <td>outputSize的两个元素乘积值小于self在H和W维度上的size乘积值。</td>
+    </tr>
+    <tr>
+      <td>outputSize的元素值小于等于0。</td>
     </tr>
     <tr>
       <td>out在N、C维度上的size大小与self不完全相同。</td>
@@ -252,17 +258,17 @@ aclnnStatus aclnnMaxUnpool2d(
 
 - **返回值：**
 
-  aclnnStatus: 返回状态码，具体参见[aclnn返回码](../../../docs/zh/context/aclnn_return_code.md)。
+  aclnnStatus：返回状态码，具体参见[aclnn返回码](../../../docs/zh/context/aclnn_return_code.md)。
 
 ## 约束说明
 
 - 确定性计算：
 
   <!-- npu="950" id7 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：默认采用非确定性实现。当多个不同值写入同一输出位置时，该位置的结果可能随执行顺序变化。可通过 `aclrtSetSysParamOpt` 将 `ACL_OPT_DETERMINISTIC` 设为 `1`，开启[确定性计算](../../../docs/zh/context/determinism_compute.md)。
+  - <term>Ascend 950PR&950DT系列产品</term>：aclnnMaxUnpool2d默认非确定性实现，支持通过aclrtCtxSetSysParamOpt开启确定性。当多个不同值写入同一输出位置时，该位置的结果可能随执行顺序变化。可通过 `aclrtCtxSetSysParamOpt` 将 `ACL_OPT_DETERMINISTIC` 设为 `1`，开启[确定性计算](../../../docs/zh/context/determinism_compute.md)。
   <!-- end id7 -->
   <!-- npu="A3,910b" id8 -->
-  - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：默认采用确定性实现。
+  - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：aclnnMaxUnpool2d默认确定性实现。
   <!-- end id8 -->
 
 ## 调用示例

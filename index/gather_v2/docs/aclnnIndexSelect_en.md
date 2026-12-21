@@ -93,7 +93,7 @@ aclnnStatus aclnnIndexSelect(
         <td>self</td>
         <td>Input</td>
         <td>Input tensor.</td>
-        <td>-</td>
+        <td>When self or index is an empty tensor, the API returns success with workspaceSize=0 and does not write out.</td>
         <td>FLOAT, FLOAT16, BFLOAT16, INT64, INT32, INT16, INT8, UINT8, UINT16, UINT32, UINT64, BOOL, DOUBLE, COMPLEX64, COMPLEX128</td>
         <td>ND, NCHW, NHWC, HWCN, NDHWC, NCDHW</td>
         <td>Not greater than 8</td>
@@ -113,17 +113,17 @@ aclnnStatus aclnnIndexSelect(
         <td>index</td>
         <td>Input</td>
         <td>Index. Only 0D or 1D (a 0D tensor is treated as a 1D tensor of size 1).</td>
-        <td>The index values in index are in the range of 0 to self.shape[dim] (including 0, excluding self.shape[dim]).</td>
+        <td>When self or index is an empty tensor, the API returns success with workspaceSize=0 and does not write out. The index values in index are in the range of 0 to self.shape[dim] (including 0, excluding self.shape[dim]).</td>
         <td>INT64, INT32</td>
         <td>ND, NCHW, NHWC, HWCN, NDHWC, NCDHW</td>
-        <td>-</td>
+        <td>0-1 (0D or 1D only)</td>
         <td>-</td>
       </tr>
       <tr>
         <td>out</td>
         <td>Output</td>
         <td>Output tensor.</td>
-        <td>The dim length equals the length of index, and other dimension lengths are the same as the corresponding dimensions of self.</td>
+        <td>When self or index is an empty tensor, the API returns success without writing out; otherwise, out cannot be an empty tensor. The dim length equals the length of index, and other dimension lengths are the same as the corresponding dimensions of self.</td>
         <td>Same as self</td>
         <td>ND, NCHW, NHWC, HWCN, NDHWC, NCDHW</td>
         <td>Same as self</td>
@@ -179,8 +179,8 @@ aclnnStatus aclnnIndexSelect(
       <td>Parameters self, index, and out are null pointers.</td>
       </tr>
       <tr>
-      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="4">161002</td>
+      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="5">161002</td>
       <td>The data types of parameters self and index are not within the supported range.</td>
       </tr>
       <tr>
@@ -191,6 +191,9 @@ aclnnStatus aclnnIndexSelect(
       </tr>
       <tr>
       <td>The dimension of self is greater than 8.</td>
+      </tr>
+      <tr>
+      <td>The data format of self, index, or out is a private format.</td>
       </tr>
     </tbody>
     </table>

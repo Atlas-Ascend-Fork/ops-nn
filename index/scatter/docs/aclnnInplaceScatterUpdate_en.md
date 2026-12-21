@@ -109,7 +109,7 @@ aclnnStatus aclnnInplaceScatterUpdate(
         <td>Input/Output</td>
         <td>Tensor to be updated.</td>
         <td>The number of dimensions must be the same as updates. Empty tensors are not supported.</td>
-        <td>INT8, UINT8, FLOAT16, FLOAT32, INT32, BFLOAT16, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8</td>
+        <td>INT8, UINT8, FLOAT16, FLOAT, INT32, BFLOAT16, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8</td>
         <td>ND</td>
         <td>2-8</td>
         <td>√</td>
@@ -129,7 +129,7 @@ aclnnStatus aclnnInplaceScatterUpdate(
         <td>Input</td>
         <td>Tensor that stores the update data.</td>
         <td>The data type must be the same as that of data, and the number of dimensions of the shape must be the same as that of the data shape. Empty tensors are not supported.</td>
-        <td>INT8, UINT8, FLOAT16, FLOAT32, INT32, BFLOAT16, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8</td>
+        <td>INT8, UINT8, FLOAT16, FLOAT, INT32, BFLOAT16, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8</td>
         <td>ND</td>
         <td>2-8</td>
         <td>√</td>
@@ -166,8 +166,8 @@ aclnnStatus aclnnInplaceScatterUpdate(
       </tr>
     </tbody></table>
 
-    <!-- npu="910" id7 -->
-    - <term>Atlas training products</term>: The UINT8 and BFLOAT16 data types are not supported.
+    <!-- npu="A3,910b,910" id7 -->
+    - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, and <term>Atlas training products</term>: The UINT8 data type is not supported; <term>Atlas training products</term> do not support BFLOAT16.
     <!-- end id7 -->
     <!-- npu="950" id8 -->
     - <term>Ascend 950PR&950DT products</term>: Data types such as FLOAT8_E4M3FN, FLOAT8_E5M2, and HIFLOAT8 are only supported on this model.
@@ -270,13 +270,14 @@ aclnnStatus aclnnInplaceScatterUpdate(
 - If the shape of `indices` is two-dimensional, axis 1 of the shape must be 2.
 - If the data type of `indices` is INT32, DtypeSize=4; if the data type is INT64, DtypeSize=8. IndicesShapeSize is the product of the shape of `indices`. The required UB = IndicesShapeSize * DtypeSize + 224. This API is not supported if the required UB is greater than the total UB size available for the corresponding AI processor version.
 - If `indices` contains duplicates, the results at the duplicate positions are not guaranteed.
+- The shape constraints above, the value range of `axis`, and the index values in `indices` must be guaranteed by the caller: the API checks only null pointers, data types, ranks, the rank of `indices`, and empty tensors (161002 is returned on failure); it does not check the value of `axis`, the shape relationship between `updates` and `data`, or index values, and correctness is not guaranteed when they are violated.
 - Deterministic computation:
 
   <!-- npu="950" id9 -->
-  - <term>Ascend 950PR&950DT products</term>: Defaults to non-deterministic. Deterministic computation can be enabled via `aclrtSetSysParamOpt`.
+  - <term>Ascend 950PR&950DT products</term>: aclnnInplaceScatterUpdate is non-deterministic by default and supports enabling determinism through aclrtCtxSetSysParamOpt.
   <!-- end id9 -->
   <!-- npu="A3,910b,910" id10 -->
-  - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, and <term>Atlas training products</term>: Defaults to deterministic.
+  - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, and <term>Atlas training products</term>: aclnnInplaceScatterUpdate is deterministic by default.
   <!-- end id10 -->
 
 ## Example

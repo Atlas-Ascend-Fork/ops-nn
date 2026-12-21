@@ -76,7 +76,7 @@ aclnnStatus aclnnScatterNdUpdate(
         <td>varRef（aclTensor*）</td>
         <td>输入/输出</td>
         <td>被更新的目标张量。</td>
-        <td>数据类型需要与updates一致。</td>
+        <td>数据类型需要与updates一致。<br>支持空Tensor：varRef、indices或updates为空Tensor时，接口返回成功，workspaceSize=0，不修改varRef。</td>
         <td>FLOAT16、BFLOAT16、FLOAT32、INT64、BOOL、INT8、UINT8、FLOAT8_E4M3FN、FLOAT8_E5M2、HIFLOAT8</td>
         <td>ND</td>
         <td>1-8</td>
@@ -86,20 +86,20 @@ aclnnStatus aclnnScatterNdUpdate(
         <td>indices（aclTensor*）</td>
         <td>输入</td>
         <td>指定的索引张量。</td>
-        <td>indices中的索引数据不支持越界。</td>
+        <td>indices中的索引数据不支持越界。<br>支持空Tensor：varRef、indices或updates为空Tensor时，接口返回成功，workspaceSize=0，不修改varRef。</td>
         <td>INT32、INT64</td>
         <td>ND</td>
-        <td>-</td>
+        <td>2-8</td>
         <td>√</td>
       </tr>
       <tr>
         <td>updates（aclTensor*）</td>
         <td>输入</td>
         <td>更新的数据张量。</td>
-        <td>数据类型需要与varRef一致。</td>
+        <td>数据类型需要与varRef一致。<br>支持空Tensor：varRef、indices或updates为空Tensor时，接口返回成功，workspaceSize=0，不修改varRef。</td>
         <td>FLOAT16、BFLOAT16、FLOAT32、INT64、BOOL、INT8、UINT8、FLOAT8_E4M3FN、FLOAT8_E5M2、HIFLOAT8</td>
         <td>ND</td>
-        <td>-</td>
+        <td>1-8</td>
         <td>√</td>
       </tr>
       <tr>
@@ -150,12 +150,14 @@ aclnnStatus aclnnScatterNdUpdate(
         <td>传入的varRef、indices、updates是空指针。</td>
       </tr>
       <tr>
-        <td rowspan="2">ACLNN_ERR_PARAM_INVALID</td>
-        <td rowspan="2">161002/561103</td>
-        <td>varRef、indices、updates的shape不符合要求。</td>
+        <td>ACLNN_ERR_PARAM_INVALID</td>
+        <td>161002</td>
+        <td>varRef、indices或updates的数据类型不在支持的范围之内。</td>
       </tr>
       <tr>
-        <td>varRef、indices、updates的数据类型不在支持的范围之内。</td>
+        <td>ACLNN_ERR_INNER_NULLPTR</td>
+        <td>561103</td>
+        <td>varRef、indices或updates的shape不满足约束（如维度数或各维度关系无效），算子内部执行失败。</td>
       </tr>
     </tbody></table>
 
@@ -204,8 +206,8 @@ aclnnStatus aclnnScatterNdUpdate(
 ## 约束说明
 
 - 输入shape限制：
-  - varRef支持8维，varRef.rank为[1,8]。
-  - indices至少是2维，indices最后1维rank表示索引的维度数，rank取值范围为[1, 8]，且必须满足rank <= varRef.rank，即索引维度数不能超过varRef的维度数。
+  - varRef支持8维，varRef.rank为[1,8]；维度数超过8时接口在参数校验阶段仅记录告警，由后续tiling阶段校验并返回561103。
+  - indices至少是2维，即2<=rank(indices)<=8，indices最后1维rank表示索引的维度数，rank取值范围为[1, 8]，且必须满足rank <= varRef.rank，即索引维度数不能超过varRef的维度数。
   - 假设indices最后1维的大小是a，则updates的shape等于indices除最后1维外的shape加上varRef除前a维外的shape。举例：varRef的shape是(4, 5, 6)，indices的shape是(3, 2)，则updates的shape必须是(3, 6)。
 
 - 非连续Tensor支持：
@@ -218,10 +220,10 @@ aclnnStatus aclnnScatterNdUpdate(
 - 确定性计算：
 
   <!-- npu="950" id9 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：默认非确定性，支持通过`aclrtSetSysParamOpt`开启确定性。
+  - <term>Ascend 950PR&950DT系列产品</term>：aclnnScatterNdUpdate默认非确定性实现，支持通过aclrtCtxSetSysParamOpt开启确定性。
   <!-- end id9 -->
   <!-- npu="A3,910b" id10 -->
-  - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：默认确定性。
+  - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：aclnnScatterNdUpdate默认确定性实现。
   <!-- end id10 -->
 
 ## 调用示例

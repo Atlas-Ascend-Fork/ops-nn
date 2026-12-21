@@ -11,6 +11,8 @@
 | <term>Atlas推理系列产品</term>                             |    ×     |
 | <term>Atlas训练系列产品</term>                              |    ×     |
 
+上表列出本目录注册的原生AICore内核，不等同于ACLNN接口的完整支持范围。[aclnnGatherNd](./docs/aclnnGatherNd.md)的接口支持范围以对应接口文档为准。
+
 ## 功能说明
 
 - 算子功能：对于维度为**r≥1**的输入张量`self`，和维度**q≥1**的输入张量`indices`，将数据切片收集到维度为 **(q-1) + (r - indices_shape[-1])** 的输出张量out中。indices是一个**q**维的整型张量，可视作一个**q-1**维的由**索引对**构成的特殊张量（每个**索引对**是一个长度为**indices_shape[-1]**的一维张量，每个**索引对**指向**self**中一个切片）。
@@ -105,3 +107,4 @@
 | 调用方式 | 调用样例                                                                   | 说明                                                           |
 |--------------|------------------------------------------------------------------------|--------------------------------------------------------------|
 | aclnn调用 | [test_aclnn_gather_nd](examples/arch35/test_aclnn_gather_nd.cpp) | 通过[aclnnGatherNd](./docs/aclnnGatherNd.md)接口方式调用GatherNd算子。 |
+| 图模式调用 | [test_geir_gather_nd](examples/arch35/test_geir_gather_nd.cpp) | 通过[算子IR](./op_graph/gather_nd_proto.h)构图方式调用GatherNd算子。 |

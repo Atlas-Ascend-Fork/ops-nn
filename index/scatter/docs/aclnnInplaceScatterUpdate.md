@@ -107,7 +107,7 @@ aclnnStatus aclnnInplaceScatterUpdate(
         <td>输入/输出</td>
         <td>待更新的tensor。</td>
         <td>维度数需要与updates一致，不支持空Tensor。</td>
-        <td>INT8、UINT8、FLOAT16、FLOAT32、INT32、BFLOAT16、FLOAT8_E4M3FN、FLOAT8_E5M2、HIFLOAT8</td>
+        <td>INT8、UINT8、FLOAT16、FLOAT、INT32、BFLOAT16、FLOAT8_E4M3FN、FLOAT8_E5M2、HIFLOAT8</td>
         <td>ND</td>
         <td>2-8</td>
         <td>√</td>
@@ -127,7 +127,7 @@ aclnnStatus aclnnInplaceScatterUpdate(
         <td>输入</td>
         <td>存储更新数据的tensor。</td>
         <td>数据类型需要与data相同，shape的维度数需要与data shape的维度数相同。不支持空Tensor。</td>
-        <td>INT8、UINT8、FLOAT16、FLOAT32、INT32、BFLOAT16、FLOAT8_E4M3FN、FLOAT8_E5M2、HIFLOAT8</td>
+        <td>INT8、UINT8、FLOAT16、FLOAT、INT32、BFLOAT16、FLOAT8_E4M3FN、FLOAT8_E5M2、HIFLOAT8</td>
         <td>ND</td>
         <td>2-8</td>
         <td>√</td>
@@ -164,8 +164,8 @@ aclnnStatus aclnnInplaceScatterUpdate(
       </tr>
     </tbody></table>
 
-    <!-- npu="910" id7 -->
-    - <term>Atlas训练系列产品</term>：数据类型不支持UINT8、BFLOAT16。
+    <!-- npu="A3,910b,910" id7 -->
+    - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas训练系列产品</term>：数据类型不支持UINT8；其中<term>Atlas训练系列产品</term>数据类型不支持BFLOAT16。
     <!-- end id7 -->
     <!-- npu="950" id8 -->
     - <term>Ascend 950PR&950DT系列产品</term>：FLOAT8_E4M3FN、FLOAT8_E5M2、HIFLOAT8等数据类型仅在该型号支持。
@@ -268,13 +268,14 @@ aclnnStatus aclnnInplaceScatterUpdate(
 - 当`indices` shape为二维时，shape的1轴需要等于2。
 - `indices`数据类型为INT32时，DtypeSize=4，为INT64时，DtypeSize=8，IndicesShapeSize为`indices`的shape乘积，需要使用的ub = IndicesShapeSize * DtypeSize + 224，当ub大于对应可以获取到的AI处理器版本总ub大小时，不支持。
 - 当`indices`有重复时，重复位置的结果不保证。
+- 上述shape约束以及`axis`取值范围、`indices`索引取值范围由调用方保证：接口仅校验空指针、数据类型、维度数、`indices`维度与空Tensor（不满足时返回161002），不校验`axis`取值、`updates`与`data`的shape关系及索引取值范围，不满足时结果不保证正确。
 - 确定性计算：
 
   <!-- npu="950" id9 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：默认非确定性，支持通过`aclrtSetSysParamOpt`开启确定性。
+  - <term>Ascend 950PR&950DT系列产品</term>：aclnnInplaceScatterUpdate默认非确定性实现，支持通过aclrtCtxSetSysParamOpt开启确定性。
   <!-- end id9 -->
   <!-- npu="A3,910b,910" id10 -->
-  - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas训练系列产品</term>：默认确定性。
+  - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas训练系列产品</term>：aclnnInplaceScatterUpdate默认确定性实现。
   <!-- end id10 -->
 
 ## 调用示例

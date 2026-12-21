@@ -88,6 +88,7 @@ aclnnStatus aclnnMaxUnpool2d(
       <td class="tg-0pky">Input</td>
       <td class="tg-0pky">self in the formula.</td>
       <td class="tg-0pky">        <ul>
+          <li>Empty tensors are supported: when self is an empty tensor, the API returns success with workspaceSize=0 and does not write out.</li>
           <li>The data type is the same as that of out.</li>
           <li>The shape is the same as that of indices.</li>
           <li>When the dimension is 3, each dimension represents C, H, and W in turn. When the dimension is 4, each dimension represents N, C, H, and W in turn, where C indicates channel, N indicates Batch, H indicates Height, and W indicates Width.</li>
@@ -103,6 +104,7 @@ aclnnStatus aclnnMaxUnpool2d(
       <td class="tg-0pky">Input</td>
       <td class="tg-0pky">indices in the formula, indicating the index positions of the elements of input self in the output.</td>
       <td class="tg-0pky">        <ul>
+          <li>Empty tensors are supported (indices must be an empty tensor together with self).</li>
           <li>The shape is the same as that of self.</li>
           <li>When the dimension is 3, each dimension represents C, H, and W in sequence. When the dimension is 4, each dimension represents N, C, H, and W in sequence, where C indicates channel, N indicates Batch, H indicates Height, and W indicates Width.</li>
         </ul>
@@ -127,6 +129,7 @@ aclnnStatus aclnnMaxUnpool2d(
       <td class="tg-0pky">Output</td>
       <td class="tg-0pky">out in the formula.</td>
       <td class="tg-0pky">        <ul>
+          <li>When self is an empty tensor, the API returns success without writing out, and out can be an empty tensor in this case.</li>
           <li>The data type is the same as that of self.</li>
           <li>When the dimension is 3, each dimension according to C, H, W in turn; when the dimension is 4, each dimension according to N, C, H, W in turn, where C represents channel, N represents Batch, H represents Height, and W represents Width.</li>
         </ul>
@@ -182,8 +185,8 @@ aclnnStatus aclnnMaxUnpool2d(
       <td>Passed self, indices, outputSize, or out is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="8">161002</td>
+      <td rowspan="9">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="9">161002</td>
       <td>The data types of self and indices are not within the supported range.</td>
     </tr>
     <tr>
@@ -200,6 +203,9 @@ aclnnStatus aclnnMaxUnpool2d(
     </tr>
     <tr>
       <td>The product of the two elements in outputSize is smaller than the product of the sizes of self on the H and W dimensions.</td>
+    </tr>
+    <tr>
+      <td>An element of outputSize is less than or equal to 0.</td>
     </tr>
     <tr>
       <td>The sizes of out on the N and C dimensions are not exactly the same as those of self.</td>
@@ -258,10 +264,10 @@ aclnnStatus aclnnMaxUnpool2d(
 - Deterministic computation:
 
   <!-- npu="950" id7 -->
-  - <term>Ascend 950PR&950DT products</term>: default to a non-deterministic implementation. If multiple different values are written to the same output position, the result at that position can vary with the execution order. To enable [deterministic computation](../../../docs/en/context/determinism_compute.md), set `ACL_OPT_DETERMINISTIC` to `1` using `aclrtSetSysParamOpt`.
+  - <term>Ascend 950PR&950DT products</term>: aclnnMaxUnpool2d is non-deterministic by default and supports enabling determinism through aclrtCtxSetSysParamOpt. If multiple different values are written to the same output position, the result at that position can vary with the execution order. To enable [deterministic computation](../../../docs/en/context/determinism_compute.md), set `ACL_OPT_DETERMINISTIC` to `1` using `aclrtCtxSetSysParamOpt`.
   <!-- end id7 -->
   <!-- npu="A3,910b" id8 -->
-  - <term>Atlas A3 products</term> and <term>Atlas A2 products</term>: default to a deterministic implementation.
+  - <term>Atlas A3 products</term> and <term>Atlas A2 products</term>: aclnnMaxUnpool2d is deterministic by default.
   <!-- end id8 -->
 
 ## Example

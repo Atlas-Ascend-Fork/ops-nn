@@ -19,16 +19,17 @@ Operator function: copies the data of data to out, and at the same time updates 
 
 ## Parameters
 
-  - data(aclTensor*, computation input): aclTensor on the Device side, with the data type consistent with updates and out, and the shape satisfying 1<=rank(data)<=8. Supports [non-contiguous tensors](../../docs/en/context/non_contiguous_tensor.md), and the [data format](../../docs/en/context/data_format.md) supports ND.
-    - <term>Atlas A2 products</term> and <term>Atlas A3 products</term>: the data types support FLOAT16, FLOAT, BOOL, and BFLOAT16
 
-  - indices(aclTensor*, computation input): aclTensor on the Device side, with the data types supporting INT32 and INT64. indices.shape[-1] <= rank(data), and 1<=rank(indices)<=8. Supports [non-contiguous tensors](../../docs/en/context/non_contiguous_tensor.md), and the [data format](../../docs/en/context/data_format.md) supports ND. Only non-negative indices are supported. Out-of-bounds index data in indices is not supported.
+| Parameter name | Input/Output/Attribute | Description | Data type | Data format |
+| --- | --- | --- | --- | --- |
+| data | Input | aclTensor on the Device side, with the data type consistent with updates and out, and the shape satisfying 1<=rank(data)<=8. Supports [non-contiguous tensors](../../docs/en/context/non_contiguous_tensor.md). | FLOAT16, FLOAT, BOOL, BFLOAT16 | ND |
+| indices | Input | aclTensor on the Device side, with the data types supporting INT32 and INT64. indices.shape[-1] <= rank(data), and 1<=rank(indices)<=8. Supports [non-contiguous tensors](../../docs/en/context/non_contiguous_tensor.md). | INT32, INT64 | ND |
+| updates | Input | aclTensor on the Device side, with the data type consistent with data and out. The shape requires rank(updates)=rank(data)+rank(indices)-indices.shape[-1]-1, and satisfies 1<=rank(updates)<=8. Supports [non-contiguous tensors](../../docs/en/context/non_contiguous_tensor.md). | FLOAT16, FLOAT, BOOL, BFLOAT16 | ND |
+| out | Output | aclTensor on the Device side, with the data type consistent with data and out, and the shape consistent with data. Supports [non-contiguous tensors](../../docs/en/context/non_contiguous_tensor.md). | FLOAT16, FLOAT, BOOL, BFLOAT16 | ND |
 
-  - updates(aclTensor*, computation input): aclTensor on the Device side, with the data type consistent with data and out. The shape requires rank(updates)=rank(data)+rank(indices)-indices.shape[-1] -1, and satisfies 1<=rank(updates)<=8. Supports [non-contiguous tensors](../../docs/en/context/non_contiguous_tensor.md), and the [data format](../../docs/en/context/data_format.md) supports ND.
-    - <term>Atlas A2 products</term> and <term>Atlas A3 products</term>: the data types support FLOAT16, FLOAT, BOOL, and BFLOAT16
+The [data format](../../docs/en/context/data_format.md) ND is supported.
 
-  - out(aclTensor*, computation output): aclTensor on the Device side, with the data type consistent with data and out, and the shape consistent with data. Supports [non-contiguous tensors](../../docs/en/context/non_contiguous_tensor.md), and the [data format](../../docs/en/context/data_format.md) supports ND.
-    - <term>Atlas A2 products</term> and <term>Atlas A3 products</term>: the data types support FLOAT16, FLOAT, BOOL, and BFLOAT16
+- <term>Atlas A2 products</term> and <term>Atlas A3 products</term>: the data types FLOAT16, FLOAT, BOOL, and BFLOAT16 are supported.
 
 ## Constraints
 
@@ -38,4 +39,5 @@ None
 
 | Invocation method   | Sample code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
-| aclnn interface | [test_aclnn_scatter_nd](examples/arch35/test_aclnn_scatter_nd.cpp) | Calls the ScatterNdUpdate operator through the [aclnnScatterNd](docs/aclnnScatterNd_en.md) interface. |
+| aclnn interface | [test_aclnn_scatter_nd](examples/arch35/test_aclnn_scatter_nd.cpp) | Calls the ScatterNd operator through the [aclnnScatterNd](docs/aclnnScatterNd_en.md) interface. |
+| GE graph mode | [test_geir_scatter_nd](examples/arch35/test_geir_scatter_nd.cpp) | Invokes the ScatterNd operator by building a graph through the [operator IR](./op_graph/scatter_nd_proto.h). |

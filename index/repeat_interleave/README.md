@@ -78,3 +78,4 @@
 | aclnn调用 | [test_aclnn_repeat_interleave_int_with_dim](./examples/test_aclnn_repeat_interleave_int_with_dim.cpp) | 通过[aclnnRepeatInterleaveIntWithDim](./docs/aclnnRepeatInterleaveIntWithDim.md)接口方式调用RepeatInterleave算子（按dim维度按标量repeats重复）。 |
 | aclnn调用 | [test_aclnn_repeat_interleave_tensor](./examples/test_aclnn_repeat_interleave_tensor.cpp) | 通过[aclnnRepeatInterleaveTensor](./docs/aclnnRepeatInterleaveTensor.md)接口方式调用RepeatInterleave算子（针对repeats第i个元素，将i重复repeats[i]次）。 |
 | aclnn调用 | [test_aclnn_repeat_interleave_with_dim](./examples/test_aclnn_repeat_interleave_with_dim.cpp) | 通过[aclnnRepeatInterleaveWithDim](./docs/aclnnRepeatInterleaveWithDim.md)接口方式调用RepeatInterleave算子（按dim维度按repeats逐元素重复）。 |
+| 图模式调用 | [test_geir_repeat_interleave](./examples/test_geir_repeat_interleave.cpp) | 通过[算子IR](./op_graph/repeat_interleave_proto.h)构图方式调用RepeatInterleave算子。 |

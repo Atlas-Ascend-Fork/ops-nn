@@ -137,8 +137,8 @@ aclnnStatus aclnnInplaceScatterReduce(
         <td>self（aclTensor*）</td>
         <td>输入</td>
         <td>公式中的`self`。</td>
-        <td>数据类型需要与src一致。<br>维度数量需要与index、src相同。</td>
-        <td>UINT8、INT8、INT16、INT32、INT64、BOOL、FLOAT16、FLOAT32、DOUBLE、COMPLEX64、COMPLEX128、BFLOAT16</td>
+        <td>数据类型需要与src一致。<br>维度数量需要与index、src相同。<br>支持空Tensor：self或index为空Tensor时，接口返回成功，out与self一致。</td>
+        <td>UINT8、INT8、INT16、INT32、INT64、BOOL、FLOAT16、FLOAT、DOUBLE、COMPLEX64、COMPLEX128、BFLOAT16</td>
         <td>ND</td>
         <td>0-8</td>
         <td>√</td>
@@ -157,7 +157,7 @@ aclnnStatus aclnnInplaceScatterReduce(
         <td>index（aclTensor*）</td>
         <td>输入</td>
         <td>索引张量。</td>
-        <td>维度数量需要与self、src相同。</td>
+        <td>维度数量需要与self、src相同。<br>支持空Tensor：index为空Tensor时不进行scatter，out与self一致。</td>
         <td>INT32、INT64</td>
         <td>ND</td>
         <td>0-8</td>
@@ -167,8 +167,8 @@ aclnnStatus aclnnInplaceScatterReduce(
         <td>src（aclTensor*）</td>
         <td>输入</td>
         <td>公式中的`src`。</td>
-        <td>数据类型需要与self一致。<br>维度数量需要与self、index相同。</td>
-        <td>UINT8、INT8、INT16、INT32、INT64、BOOL、FLOAT16、FLOAT32、DOUBLE、COMPLEX64、COMPLEX128、BFLOAT16</td>
+        <td>数据类型需要与self一致。<br>维度数量需要与self、index相同。<br>支持空Tensor：src为空Tensor时index也为空Tensor，out与self一致。</td>
+        <td>UINT8、INT8、INT16、INT32、INT64、BOOL、FLOAT16、FLOAT、DOUBLE、COMPLEX64、COMPLEX128、BFLOAT16</td>
         <td>ND</td>
         <td>0-8</td>
         <td>√</td>
@@ -197,8 +197,8 @@ aclnnStatus aclnnInplaceScatterReduce(
         <td>out（aclTensor*）</td>
         <td>输出</td>
         <td>计算结果。</td>
-        <td>数据类型需要与self一致。<br>shape需要与self一致。</td>
-        <td>UINT8、INT8、INT16、INT32、INT64、BOOL、FLOAT16、FLOAT32、DOUBLE、COMPLEX64、COMPLEX128、BFLOAT16</td>
+        <td>数据类型需要与self一致。<br>shape需要与self一致。<br>支持空Tensor：self为空Tensor时out也为空Tensor。</td>
+        <td>UINT8、INT8、INT16、INT32、INT64、BOOL、FLOAT16、FLOAT、DOUBLE、COMPLEX64、COMPLEX128、BFLOAT16</td>
         <td>ND</td>
         <td>0-8</td>
         <td>√</td>
@@ -349,7 +349,7 @@ aclnnStatus aclnnInplaceScatterReduce(
         <td>输入/输出</td>
         <td>scatter_reduce的目标张量。</td>
         <td>shape需要与index和src的维度数量相同。<br>数据类型与src的数据类型一致。<br>支持空Tensor。</td>
-        <td>UINT8、INT8、INT16、INT32、INT64、BOOL、FLOAT16、FLOAT32、DOUBLE、COMPLEX64、COMPLEX128、BFLOAT16</td>
+        <td>UINT8、INT8、INT16、INT32、INT64、BOOL、FLOAT16、FLOAT、DOUBLE、COMPLEX64、COMPLEX128、BFLOAT16</td>
         <td>ND</td>
         <td>0-8</td>
         <td>√</td>
@@ -379,7 +379,7 @@ aclnnStatus aclnnInplaceScatterReduce(
         <td>输入</td>
         <td>源张量。</td>
         <td>数据类型需要与selfRef一致。<br>支持空Tensor。</td>
-        <td>UINT8、INT8、INT16、INT32、INT64、BOOL、FLOAT16、FLOAT32、DOUBLE、COMPLEX64、COMPLEX128、BFLOAT16</td>
+        <td>UINT8、INT8、INT16、INT32、INT64、BOOL、FLOAT16、FLOAT、DOUBLE、COMPLEX64、COMPLEX128、BFLOAT16</td>
         <td>ND</td>
         <td>0-8</td>
         <td>√</td>
@@ -522,18 +522,18 @@ aclnnStatus aclnnInplaceScatterReduce(
 - <term>Ascend 950PR&950DT系列产品</term>：
   - AI Core路径仅支持 `reduce=0(none)`、`reduce=1(add)` 和 `reduce=2(mul)`。
   - 当 `reduce` 为1（add）或2（mul）时，仅支持 `includeSelf=true`。
-  - 默认非确定性实现。当 `reduce` 为0（none）或1（add）时，支持通过 `aclrtSetSysParamOpt` 开启确定性；当 `reduce` 为2（mul）时，不支持开启确定性。
+  - 当 `reduce` 为0（none）或1（add）时，aclnnScatterReduce默认非确定性实现，支持通过aclrtCtxSetSysParamOpt开启确定性；当 `reduce` 为2（mul）时，aclnnScatterReduce默认非确定性实现，不支持通过aclrtCtxSetSysParamOpt开启确定性（aclnnInplaceScatterReduce与此一致）。
 <!-- end id7 -->
 
 <!-- npu="A3,910b" id8 -->
 - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：
-  - 默认确定性实现。
+  - aclnnScatterReduce和aclnnInplaceScatterReduce默认确定性实现。
   - `reduce` 仅支持1（add）和3（max）。
   - `reduce=1(add)`：
-    - `self/src/out` 的数据类型仅支持 `FLOAT32`。
+    - `self/src/out` 的数据类型仅支持 `FLOAT`。
     - `includeSelf=false` 且输入非空时，将 `dim` 归一化为非负轴 `d`：`d=0` 时，除首轴和末轴外，`self/index/src` 的各维大小分别相同；`d>0` 时，除第 0 轴和第 `d` 轴外，各维大小分别相同。
   - `reduce=3(max)`：
-    - `self/src/out` 的数据类型支持 `FLOAT32`、`FLOAT16` 和 `BFLOAT16`。
+    - `self/src/out` 的数据类型支持 `FLOAT`、`FLOAT16` 和 `BFLOAT16`。
     - 支持一维向量和二维矩阵。一维时 `dim` 为 0 或 -1；二维时 `dim` 为 0 或 -2。`index` 使用 `INT64` 类型，形状与 `src` 相同；二维时 `src` 与 `self` 的列数相同。
     - `index` 非空时，`self/src` 的各维大小及各自元素总数均不超过 4294967295。
     - 参与比较的值中出现 NaN，结果为 NaN；正负无穷按大小正常比较；+0 与 -0 相等时，保留先参与比较的零值符号。
@@ -640,7 +640,28 @@ int main() {
   ret = aclrtSynchronizeStream(stream);
   CHECK_RET(ret == ACL_SUCCESS, return ret);
 
-  LOG_PRINT("aclnnScatterReduce run success.\n");
+  // 5. 获取输出结果，将device侧内存上的结果拷贝至host侧
+  std::vector<float> result(6, 0);
+  ret = aclrtMemcpy(result.data(), result.size() * sizeof(result[0]), outDev, result.size() * sizeof(result[0]),
+                    ACL_MEMCPY_DEVICE_TO_HOST);
+  CHECK_RET(ret == ACL_SUCCESS, return ret);
+  LOG_PRINT("aclnnScatterReduce run success. out[0]=%f, out[1]=%f\n", result[0], result[1]);
+
+  // 6. 释放aclTensor和device资源
+  aclDestroyTensor(self);
+  aclDestroyTensor(index);
+  aclDestroyTensor(src);
+  aclDestroyTensor(out);
+  aclrtFree(selfDev);
+  aclrtFree(indexDev);
+  aclrtFree(srcDev);
+  aclrtFree(outDev);
+  if (workspaceSize > 0) {
+    aclrtFree(workspace);
+  }
+  aclrtDestroyStream(stream);
+  aclrtResetDevice(deviceId);
+  aclFinalize();
   return 0;
 }
 ```

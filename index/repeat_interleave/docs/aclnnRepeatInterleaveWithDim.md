@@ -127,10 +127,10 @@ aclnnStatus aclnnRepeatInterleaveWithDim(
         <td>out（aclTensor*）</td>
         <td>输出</td>
         <td>功能说明中数据复制完成的输出tensor。</td>
-        <td>数据类型需要与self一致。<br>如果repeats中有多个值，out的shape在dim维度下的size等于repeats中所有元素的和。<br>如果repeats只有一个元素时，out的shape在dim维度下的size等于repeats * self的dim维度下的size。</td>
+        <td>数据类型需要与self一致。<br>如果repeats中有多个值，out的shape在dim维度下的size等于repeats中所有元素的和。<br>如果repeats只有一个元素时，out的shape在dim维度下的size等于repeats * self的dim维度下的size。<br>支持空Tensor：out为空Tensor时，接口返回成功，workspaceSize=0，不写out。</td>
         <td>UINT8、UINT16、UINT32、UINT64、INT8、INT16、INT32、INT64、BOOL、FLOAT16、BFLOAT16、FLOAT</td>
         <td>ND</td>
-        <td>-</td>
+        <td>维度数与self一致，dim维大小为outputSize，其他维与self一致</td>
         <td>√</td>
       </tr>
       <tr>

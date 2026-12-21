@@ -18,7 +18,7 @@ English | [简体中文](./README.md)
 - Operator function: Computes the minimum value of the input tensor by segments.
 - Formula:
     $$
-    output[i]={\min}_{j...}data[j...]
+    y[i]={\min}_{j...}data[j...]
     $$
     min returns the minimum value among the elements *j*..., where segment_ids[*j*...]==*i*.
 - Example:
@@ -27,11 +27,11 @@ English | [简体中文](./README.md)
   segment index tensor $segment\_ids = [0, 1, 1]$,
   $num\_segments= 2$,
 
-  Output tensor $output = \begin{bmatrix} [1&2&3] \\ [4&2&1] \end{bmatrix}$
+  Output tensor $y = \begin{bmatrix} [1&2&3] \\ [4&2&1] \end{bmatrix}$
   - `segment_ids` does not need to be sorted; it is the segment index, indicating which segment the value of the current segment belongs to
   - `segment_ids` does not need to cover all values in the entire valid range
   - If a given ID i in `segment_ids` is empty, the output is the maximum value of the data type
-  - If a given ID i in `segment_ids` is negative, the value is deleted and does not participate in the minimum value computation
+  - Each value in `segment_ids` must be greater than or equal to 0 and less than `num_segments`; negative values are not supported
   - `num_segments` is a scalar, representing the number of segments of the output, and it should be greater than or equal to the actual number of segments
 
 ## Parameters
@@ -41,7 +41,7 @@ English | [简体中文](./README.md)
 |Input|data|Input data|FLOAT32, INT32, INT64, BFLOAT16, FLOAT16, UINT32, UINT64| ND |
 |Input|segment_ids|Segment index|INT32, INT64| ND |
 |Input|num_segments|Number of segments |INT32, INT64| ND |
-|Output|value|Output value information|FLOAT32, INT32, INT64, BFLOAT16, FLOAT16, UINT32, UINT64 | ND |
+|Output|y|Output value information, that is, y in the formula|FLOAT32, INT32, INT64, BFLOAT16, FLOAT16, UINT32, UINT64 | ND |
 
 ## Constraints
 

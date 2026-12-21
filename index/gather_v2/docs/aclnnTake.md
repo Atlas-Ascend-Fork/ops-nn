@@ -74,7 +74,7 @@ aclnnStatus aclnnTake(
       <th>使用说明</th>
       <th>数据类型</th>
       <th>数据格式</th>
-      <th>维度（shape）</th>
+      <th>维度(shape)</th>
       <th>非连续Tensor</th>
     </tr></thead>
   <tbody>
@@ -82,8 +82,8 @@ aclnnStatus aclnnTake(
       <td>self</td>
       <td>输入</td>
       <td>待转换的目标张量，公式中的self。</td>
-      <td>-</td>
-      <td>UINT64、INT64、UINT32、FLOAT32、INT32、UINT16、INT16、FLOAT16、BFLOAT16、INT8、UINT8、DOUBLE、COMPLEX64、COMPLEX128、BOOL。</td>
+      <td>self与index均为空Tensor时，接口返回成功，workspaceSize=0；self为空Tensor且index非空Tensor时返回161002。</td>
+      <td>UINT64、INT64、UINT32、FLOAT、INT32、UINT16、INT16、FLOAT16、BFLOAT16、INT8、UINT8、DOUBLE、COMPLEX64、COMPLEX128、BOOL。</td>
       <td>ND</td>
       <td>0-8</td>
       <td>√</td>
@@ -92,7 +92,7 @@ aclnnStatus aclnnTake(
       <td>index</td>
       <td>输入</td>
       <td>-</td>
-      <td>不支持负索引，取值范围在0 ~ self.shape[dim]内（包含0，不包含self.shape[dim]）。</td>
+      <td>不支持负索引，取值范围在0 ~ self.shape[dim]内（包含0，不包含self.shape[dim]）。index为空Tensor且self非空Tensor时，接口返回成功，workspaceSize=0，不写out。</td>
       <td>INT32、INT64。</td>
       <td>ND</td>
       <td>0-8</td>
@@ -102,8 +102,8 @@ aclnnStatus aclnnTake(
       <td>out</td>
       <td>输出</td>
       <td>-</td>
-      <td>数据类型同self，shape与index一致。</td>
-      <td>UINT64、INT64、UINT32、FLOAT32、INT32、UINT16、INT16、FLOAT16、BFLOAT16、INT8、UINT8、DOUBLE、COMPLEX64、COMPLEX128、BOOL。</td>
+      <td>数据类型同self，shape与index一致。支持空Tensor：index为空Tensor时out也为空Tensor，接口返回成功，workspaceSize=0。</td>
+      <td>UINT64、INT64、UINT32、FLOAT、INT32、UINT16、INT16、FLOAT16、BFLOAT16、INT8、UINT8、DOUBLE、COMPLEX64、COMPLEX128、BOOL。</td>
       <td>ND</td>
       <td>0-8</td>
       <td>√</td>
@@ -158,8 +158,8 @@ aclnnStatus aclnnTake(
       <td>参数self、index、out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="4">161002</td>
+      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="5">161002</td>
       <td>参数self、index、out的数据类型不在支持范围内。</td>
     </tr>
     <tr>
@@ -170,6 +170,9 @@ aclnnStatus aclnnTake(
     </tr>
     <tr>
       <td>index维度高于8维。</td>
+    </tr>
+    <tr>
+      <td>self为空Tensor，index不是空Tensor。</td>
     </tr>
   </tbody>
   </table>
@@ -219,6 +222,8 @@ aclnnStatus aclnnTake(
 
 ## 约束说明
 
+- self的维度数超过8时，接口仅记录告警并继续执行，不返回错误码。
+- 仅支持ND存储格式；self、index或out为私有格式时返回161002。
 - 确定性计算：
   - aclnnTake默认确定性实现。
 

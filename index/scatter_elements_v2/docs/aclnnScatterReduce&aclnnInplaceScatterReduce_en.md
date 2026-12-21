@@ -5,7 +5,7 @@
 ## Applicable Products
 
 <!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT products</term>: Not supported
+- <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
 <!-- npu="A3" id2 -->
 - <term>Atlas A3 products</term>: Supported
@@ -139,8 +139,8 @@ aclnnStatus aclnnInplaceScatterReduce(
         <td>self (aclTensor*)</td>
         <td>Input</td>
         <td>The `self` in the formula.</td>
-        <td>The data type must be the same as that of src.<br>The number of dimensions must be the same as those of index and src.</td>
-        <td>UINT8, INT8, INT16, INT32, INT64, BOOL, FLOAT16, FLOAT32, DOUBLE, COMPLEX64, COMPLEX128, BFLOAT16</td>
+        <td>The data type must be the same as that of src.<br>The number of dimensions must be the same as those of index and src.<br>Empty tensors are supported: when self or index is an empty tensor, the API returns success and out is the same as self.</td>
+        <td>UINT8, INT8, INT16, INT32, INT64, BOOL, FLOAT16, FLOAT, DOUBLE, COMPLEX64, COMPLEX128, BFLOAT16</td>
         <td>ND</td>
         <td>0-8</td>
         <td>√</td>
@@ -159,7 +159,7 @@ aclnnStatus aclnnInplaceScatterReduce(
         <td>index(aclTensor*)</td>
         <td>Input</td>
         <td>Index tensor.</td>
-        <td>The number of dimensions must be the same as self and src.</td>
+        <td>The number of dimensions must be the same as those of self and src.<br>Empty tensors are supported: when index is an empty tensor, no scatter is performed and out is the same as self.</td>
         <td>INT32, INT64</td>
         <td>ND</td>
         <td>0-8</td>
@@ -169,8 +169,8 @@ aclnnStatus aclnnInplaceScatterReduce(
         <td>src(aclTensor*)</td>
         <td>Input</td>
         <td>`src` in the formula.</td>
-        <td>The data type must be the same as that of self.<br>The number of dimensions must be the same as those of self and index.</td>
-        <td>UINT8, INT8, INT16, INT32, INT64, BOOL, FLOAT16, FLOAT32, DOUBLE, COMPLEX64, COMPLEX128, BFLOAT16</td>
+        <td>The data type must be the same as that of self.<br>The number of dimensions must be the same as those of self and index.<br>Empty tensors are supported: when src is an empty tensor, index is also empty and out is the same as self.</td>
+        <td>UINT8, INT8, INT16, INT32, INT64, BOOL, FLOAT16, FLOAT, DOUBLE, COMPLEX64, COMPLEX128, BFLOAT16</td>
         <td>ND</td>
         <td>0-8</td>
         <td>√</td>
@@ -199,8 +199,8 @@ aclnnStatus aclnnInplaceScatterReduce(
         <td>out (aclTensor*)</td>
         <td>Output</td>
         <td>Computation result.</td>
-        <td>The data type must be the same as that of self.<br>The shape must be the same as that of self.</td>
-        <td>UINT8, INT8, INT16, INT32, INT64, BOOL, FLOAT16, FLOAT32, DOUBLE, COMPLEX64, COMPLEX128, BFLOAT16</td>
+        <td>The data type must be the same as that of self.<br>The shape must be the same as that of self.<br>Empty tensors are supported: when self is an empty tensor, out is also an empty tensor.</td>
+        <td>UINT8, INT8, INT16, INT32, INT64, BOOL, FLOAT16, FLOAT, DOUBLE, COMPLEX64, COMPLEX128, BFLOAT16</td>
         <td>ND</td>
         <td>0-8</td>
         <td>√</td>
@@ -351,7 +351,7 @@ aclnnStatus aclnnInplaceScatterReduce(
         <td>Input/Output</td>
         <td>Target tensor of scatter_reduce.</td>
         <td>shape must have the same number of dimensions as index and src.<br>The data type must be the same as that of src.<br>Empty tensors are supported.</td>
-        <td>UINT8, INT8, INT16, INT32, INT64, BOOL, FLOAT16, FLOAT32, DOUBLE, COMPLEX64, COMPLEX128, BFLOAT16</td>
+        <td>UINT8, INT8, INT16, INT32, INT64, BOOL, FLOAT16, FLOAT, DOUBLE, COMPLEX64, COMPLEX128, BFLOAT16</td>
         <td>ND</td>
         <td>0-8</td>
         <td>√</td>
@@ -381,7 +381,7 @@ aclnnStatus aclnnInplaceScatterReduce(
         <td>Input</td>
         <td>Source tensor.</td>
         <td>The data type must be the same as that of selfRef.<br>Empty tensors are supported.</td>
-        <td>UINT8, INT8, INT16, INT32, INT64, BOOL, FLOAT16, FLOAT32, DOUBLE, COMPLEX64, COMPLEX128, BFLOAT16</td>
+        <td>UINT8, INT8, INT16, INT32, INT64, BOOL, FLOAT16, FLOAT, DOUBLE, COMPLEX64, COMPLEX128, BFLOAT16</td>
         <td>ND</td>
         <td>0-8</td>
         <td>√</td>
@@ -524,18 +524,18 @@ aclnnStatus aclnnInplaceScatterReduce(
 - <term>Ascend 950PR&950DT products</term>:
   - The AI Core path supports only `reduce=0(none)`, `reduce=1(add)`, and `reduce=2(mul)`.
   - When `reduce` is 1 (add) or 2 (mul), only `includeSelf=true` is supported.
-  - The implementation is nondeterministic by default. When `reduce` is 0 (none) or 1 (add), deterministic computation can be enabled through `aclrtSetSysParamOpt`; it cannot be enabled when `reduce` is 2 (mul).
+  - When `reduce` is 0 (none) or 1 (add), aclnnScatterReduce is non-deterministic by default and supports enabling determinism through aclrtCtxSetSysParamOpt; when `reduce` is 2 (mul), aclnnScatterReduce is non-deterministic by default and does not support enabling determinism through aclrtCtxSetSysParamOpt (aclnnInplaceScatterReduce behaves the same).
 <!-- end id7 -->
 
 <!-- npu="A3,910b" id8 -->
 - <term>Atlas A3 products</term> and <term>Atlas A2 products</term>:
-  - The implementation is deterministic by default.
+  - aclnnScatterReduce and aclnnInplaceScatterReduce are deterministic by default.
   - `reduce` supports only 1 (add) and 3 (max).
   - `reduce=1(add)`:
-    - The data type of `self/src/out` must be `FLOAT32`.
+    - The data type of `self/src/out` must be `FLOAT`.
     - For nonempty inputs with `includeSelf=false`, normalize `dim` to a nonnegative axis `d`. If `d=0`, `self/index/src` sizes must match on every axis except the first and last axes. If `d>0`, their sizes must match on every axis except axis 0 and axis `d`.
   - `reduce=3(max)`:
-    - The supported data types of `self/src/out` are `FLOAT32`, `FLOAT16`, and `BFLOAT16`.
+    - The supported data types of `self/src/out` are `FLOAT`, `FLOAT16`, and `BFLOAT16`.
     - Supports one-dimensional vectors and two-dimensional matrices. For one-dimensional inputs, `dim` is 0 or -1; for two-dimensional inputs, `dim` is 0 or -2. `index` uses the `INT64` data type and has the same shape as `src`. For two-dimensional inputs, `src` and `self` have the same number of columns.
     - For nonempty `index`, each `self/src` dimension and the element count of each tensor must be at most 4294967295.
     - If any value being compared is NaN, the result is NaN. Positive and negative infinity are compared according to their values. When +0 and -0 compare equal, the sign of the first zero being compared is retained.
@@ -642,7 +642,28 @@ int main() {
   ret = aclrtSynchronizeStream(stream);
   CHECK_RET(ret == ACL_SUCCESS, return ret);
 
-  LOG_PRINT("aclnnScatterReduce run success.\n");
+  // 5. Obtain the output by copying the result from device memory to the host
+  std::vector<float> result(6, 0);
+  ret = aclrtMemcpy(result.data(), result.size() * sizeof(result[0]), outDev, result.size() * sizeof(result[0]),
+                    ACL_MEMCPY_DEVICE_TO_HOST);
+  CHECK_RET(ret == ACL_SUCCESS, return ret);
+  LOG_PRINT("aclnnScatterReduce run success. out[0]=%f, out[1]=%f\n", result[0], result[1]);
+
+  // 6. Release the aclTensors and device resources
+  aclDestroyTensor(self);
+  aclDestroyTensor(index);
+  aclDestroyTensor(src);
+  aclDestroyTensor(out);
+  aclrtFree(selfDev);
+  aclrtFree(indexDev);
+  aclrtFree(srcDev);
+  aclrtFree(outDev);
+  if (workspaceSize > 0) {
+    aclrtFree(workspace);
+  }
+  aclrtDestroyStream(stream);
+  aclrtResetDevice(deviceId);
+  aclFinalize();
   return 0;
 }
 ```

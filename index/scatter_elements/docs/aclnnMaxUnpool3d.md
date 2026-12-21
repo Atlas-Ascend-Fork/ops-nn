@@ -97,6 +97,7 @@ aclnnStatus aclnnMaxUnpool3d(
       <td class="tg-0pky">公式中的self，表示待转换的目标张量。</td>
       <td class="tg-0pky">
         <ul>
+          <li>支持空Tensor：self为空Tensor时接口返回成功，workspaceSize=0，不写outRef。</li>
           <li>数据类型与outRef的数据类型一致。</li>
           <li>shape与indices保持一致。</li>
           <li>当维度为4时，各维度依次表示N、D、H、W，当维度为5时，各维度依次表示N、C、D、H、W。</li>
@@ -113,6 +114,7 @@ aclnnStatus aclnnMaxUnpool3d(
       <td class="tg-0pky">公式中的indices，表示输入self的元素在输出结果中的索引位置。</td>
       <td class="tg-0pky">
         <ul>
+          <li>支持空Tensor（indices需与self同时为空Tensor）。</li>
           <li>shape与self保持一致。</li>
           <li>当维度为4时，各维度依次表示N、D、H、W，当维度为5时，各维度依次表示N、C、D、H、W。</li>
         </ul>
@@ -158,6 +160,7 @@ aclnnStatus aclnnMaxUnpool3d(
       <td class="tg-0pky">公式中的outRef。</td>
       <td class="tg-0pky">
         <ul>
+          <li>self为空Tensor时接口返回成功且不写outRef，此时outRef可为空Tensor。</li>
           <li>数据类型与self的数据类型一致。</li>
           <li>当维度为4时，各维度依次表示N、D、H、W，当维度为5时，各维度依次表示N、C、D、H、W。</li>
         </ul>
@@ -301,10 +304,10 @@ aclnnStatus aclnnMaxUnpool3d(
 - 确定性计算：
 
   <!-- npu="950" id7 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：默认采用非确定性实现。当多个不同值写入同一输出位置时，该位置的结果可能随执行顺序变化。可通过 `aclrtSetSysParamOpt` 将 `ACL_OPT_DETERMINISTIC` 设为 `1`，开启[确定性计算](../../../docs/zh/context/determinism_compute.md)。
+  - <term>Ascend 950PR&950DT系列产品</term>：aclnnMaxUnpool3d默认非确定性实现，支持通过aclrtCtxSetSysParamOpt开启确定性。当多个不同值写入同一输出位置时，该位置的结果可能随执行顺序变化。可通过 `aclrtCtxSetSysParamOpt` 将 `ACL_OPT_DETERMINISTIC` 设为 `1`，开启[确定性计算](../../../docs/zh/context/determinism_compute.md)。
   <!-- end id7 -->
   <!-- npu="A3,910b" id8 -->
-  - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：默认采用确定性实现。
+  - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：aclnnMaxUnpool3d默认确定性实现。
   <!-- end id8 -->
 
 ## 调用示例

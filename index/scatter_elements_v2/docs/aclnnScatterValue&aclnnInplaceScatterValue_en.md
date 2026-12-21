@@ -121,8 +121,8 @@
       <td>self</td>
       <td>Input</td>
       <td>self in the formula.</td>
-      <td>Target tensor of scatter. The number of dimensions of self must be the same as that of index.</td>
-      <td>UINT8, INT8, INT16, INT32, INT64, BOOL, FLOAT16, FLOAT32, DOUBLE, COMPLEX64, COMPLEX128, BFLOAT16</td>
+      <td>Target tensor of scatter. The number of dimensions of self must be the same as that of index.<br>Empty tensors are supported: when self or index is an empty tensor, the API returns success and out is the same as self.</td>
+      <td>UINT8, INT8, INT16, INT32, INT64, BOOL, FLOAT16, FLOAT, DOUBLE, COMPLEX64, COMPLEX128, BFLOAT16</td>
       <td>ND</td>
       <td>0-8</td>
       <td>√</td>
@@ -141,7 +141,7 @@
       <td>index</td>
       <td>Input</td>
       <td>The index in the formula.</td>
-      <td>Index tensor. The number of dimensions of index must be the same as that of self.</td>
+      <td>Index tensor. The number of dimensions of index must be the same as that of self.<br>Empty tensors are supported: when index is an empty tensor, no scatter is performed and out is the same as self.</td>
       <td>INT32, INT64</td>
       <td>ND</td>
       <td>0-8</td>
@@ -177,8 +177,8 @@
       <td>out</td>
       <td>Output</td>
       <td>The scatter output result will be stored in this tensor.</td>
-      <td>Data format, data type, and shape must be the same as those of self.</td>
-      <td>UINT8, INT8, INT16, INT32, INT64, BOOL, FLOAT16, FLOAT32, DOUBLE, COMPLEX64, COMPLEX128, BFLOAT16</td>
+      <td>Data format, data type, and shape must be the same as those of self.<br>Empty tensors are supported: when self is an empty tensor, out is also an empty tensor.</td>
+      <td>UINT8, INT8, INT16, INT32, INT64, BOOL, FLOAT16, FLOAT, DOUBLE, COMPLEX64, COMPLEX128, BFLOAT16</td>
       <td>ND</td>
       <td>-</td>
       <td>√</td>
@@ -501,11 +501,13 @@
 
 Deterministic computation description:
 
+- Only ND storage format is supported. The current implementation only logs a warning for non-ND self, index, src, or out and continues without converting the storage format; success does not establish support or correctness for those formats.
+
 <!-- npu="950" id7 -->
-- <term>Ascend 950PR&950DT products</term>: Non-deterministic by default. Determinism can be enabled through aclrtCtxSetSysParamOpt (when reduction is product, enabling determinism does not take effect and the computation remains non-deterministic).
+- <term>Ascend 950PR&950DT products</term>: aclnnScatterValue and aclnnInplaceScatterValue are non-deterministic by default and support enabling determinism through aclrtCtxSetSysParamOpt (when reduction is product, enabling determinism does not take effect and the computation remains non-deterministic).
 <!-- end id7 -->
 <!-- npu="A3,910b" id8 -->
-- <term>Atlas A3 products</term>, <term>Atlas A2 products</term>: Deterministic by default.
+- <term>Atlas A3 products</term>, <term>Atlas A2 products</term>: aclnnScatterValue and aclnnInplaceScatterValue are deterministic by default.
 
 <!-- end id8 -->
 

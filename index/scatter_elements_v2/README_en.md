@@ -15,7 +15,7 @@ English | [简体中文](./README.md)
 
 ## Function
 
-- Operator function: replaces, accumulates, or accumulates by multiplication the values in the tensor src into the tensor self one by one according to the specified axis, direction, and corresponding position relationship.
+- Operator function: replaces, accumulates, or multiplies the values in the tensor src into the tensor self one by one according to the specified axis, direction, and corresponding position relationship.
 
 - Example:
   For a 3D tensor, self is updated according to the following rules:
@@ -105,3 +105,5 @@ None
 | Invocation method | Invocation sample                                                                   | Description                                                           |
 |--------------|------------------------------------------------------------------------|--------------------------------------------------------------|
 | aclnn invocation | [test_aclnn_scatter](./examples/test_aclnn_scatter.cpp) | Invokes the ScatterElementsV2 operator through the [aclnnScatter&aclnnInplaceScatter](./docs/aclnnScatter&aclnnInplaceScatter_en.md) API. |
+| GE graph mode | [test_geir_scatter_elements_v2](./examples/test_geir_scatter_elements_v2.cpp) | Invokes the ScatterElementsV2 operator by building a graph through the [operator IR](./op_graph/scatter_elements_v2_proto.h). |
+| aclnn invocation | [test_aclnn_scatter_add](./examples/test_aclnn_scatter_add.cpp) | Invokes the ScatterAdd operator through the [aclnnScatterAdd](./docs/aclnnScatterAdd_en.md) API. |

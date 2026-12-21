@@ -43,7 +43,7 @@
     <tr>
       <td>var</td>
       <td>输入</td>
-      <td>表示一个待被更新的张量,等同于公式中的`ref`</td>
+      <td>表示一个待被更新的张量，等同于公式中的`ref`</td>
       <td>DT_INT8、DT_INT64、DT_BOOL、DT_FLOAT16、DT_BF16、DT_FLOAT、FLOAT8_E4M3FN、FLOAT8_E5M2、HIFLOAT8</td>
       <td>ND</td>
     </tr>
@@ -71,7 +71,7 @@
     <tr>
       <td>use_locking</td>
       <td>可选属性</td>
-      <td>可选属性，默认值为`false`,如果为`true`,这次操作将会被一个lock保护</td>
+      <td>可选属性，默认值为`false`，如果为`true`，这次操作将会被一个lock保护</td>
       <td>BOOL</td>
       <td>-</td>
     </tr>
@@ -90,3 +90,4 @@
 | 调用方式   | 样例代码           | 说明                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn接口 | [test_aclnn_scatter_nd_update](examples/test_aclnn_scatter_nd_update.cpp) | 通过[aclnnScatterNdUpdate](docs/aclnnScatterNdUpdate.md)接口方式调用ScatterNdUpdate算子。 |
+| 图模式调用 | [test_geir_scatter_nd_update](examples/test_geir_scatter_nd_update.cpp) | 通过[算子IR](./op_graph/scatter_nd_update_proto.h)构图方式调用ScatterNdUpdate算子。 |
