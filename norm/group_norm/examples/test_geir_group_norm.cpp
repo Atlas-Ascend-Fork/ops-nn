@@ -149,6 +149,43 @@ bool GetElementCount(const vector<int64_t>& shapes, size_t& elementCount)
     return true;
 }
 
+uint16_t FloatToHalfBits(float value)
+{
+    uint32_t bits;
+    memcpy(&bits, &value, sizeof(bits));
+    const uint32_t sign = (bits >> 31) & 1U;
+    const uint32_t exponent = (bits >> 23) & 0xFFU;
+    const uint32_t mantissa = bits & 0x7FFFFFU;
+    if (exponent == 0xFFU) {
+        return static_cast<uint16_t>((sign << 15) | 0x7C00U | (mantissa == 0 ? 0U : 0x0200U));
+    }
+    const int32_t halfExponent = static_cast<int32_t>(exponent) - 127 + 15;
+    if (halfExponent <= 0) {
+        if (halfExponent < -10) {
+            return static_cast<uint16_t>(sign << 15);
+        }
+        uint32_t subnormalMantissa = mantissa | 0x800000U;
+        uint32_t shift = static_cast<uint32_t>(14 - halfExponent);
+        uint32_t halfMantissa = subnormalMantissa >> shift;
+        uint32_t remainder = subnormalMantissa & ((1U << shift) - 1U);
+        uint32_t halfway = 1U << (shift - 1U);
+        if (remainder > halfway || (remainder == halfway && (halfMantissa & 1U) != 0U)) {
+            ++halfMantissa;
+        }
+        return static_cast<uint16_t>((sign << 15) | halfMantissa);
+    }
+    if (halfExponent >= 31) {
+        return static_cast<uint16_t>((sign << 15) | 0x7C00U);
+    }
+    uint16_t result = static_cast<uint16_t>((sign << 15) | (static_cast<uint32_t>(halfExponent) << 10) |
+                                            (mantissa >> 13));
+    const uint32_t remainder = mantissa & 0x1FFFU;
+    if (remainder > 0x1000U || (remainder == 0x1000U && (result & 1U) != 0U)) {
+        ++result;
+    }
+    return result;
+}
+
 int32_t GenTensorData(const vector<int64_t>& shapes, Tensor& inputTensor, TensorDesc& inputTensorDesc,
                       DataType dataType, float value)
 {
@@ -168,9 +205,8 @@ int32_t GenTensorData(const vector<int64_t>& shapes, Tensor& inputTensor, Tensor
                    FAILED;
     }
     if (dataType == ge::DT_FLOAT16) {
-        static_assert(sizeof(_Float16) == 2, "_Float16 must use IEEE 754 binary16 storage");
-        const vector<_Float16> data(elementCount, static_cast<_Float16>(value));
-        return inputTensor.SetData(reinterpret_cast<const uint8_t*>(data.data()), data.size() * sizeof(_Float16)) ==
+        const vector<uint16_t> data(elementCount, FloatToHalfBits(value));
+        return inputTensor.SetData(reinterpret_cast<const uint8_t*>(data.data()), data.size() * sizeof(uint16_t)) ==
                        ge::GRAPH_SUCCESS ?
                    SUCCESS :
                    FAILED;
