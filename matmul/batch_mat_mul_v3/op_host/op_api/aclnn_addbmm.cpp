@@ -210,6 +210,17 @@ static inline bool isAddBmmProcessEmptyTensor(const aclTensor* batch1, const acl
     return (batch1->GetViewShape())[SECOND_DIM] == 0 || (batch2->GetViewShape())[THIRD_DIM] == 0;
 }
 
+// 本守卫用于拦截 bias 融合图：bmm 操作数为空时，融合图调用的 ExecBmmOpWithBiasV2 会在开头的
+// 空张量短路中直接返回零张量并丢弃 bias（即 beta*self），导致输出全 0。
+// 在融合图候选场景（singleBatch 为真、且 M/N 非 0 已由 aclnnAddbmmGetWorkspaceSize 的空张量早退保证）下，
+// 空操作数等价于 K=0；B==0 / B>1 等场景本就不进融合图，守卫对它们不改变路由。
+// 判据与 ExecBmmOpWithBiasV2 内部短路完全一致（IsEmpty），保证守卫精确覆盖缺陷路径；
+// 拦截后改走 bmm + Add/Axpy 拼接图，输出为 beta*self。
+static inline bool isAddBmmOperandEmpty(const aclTensor* batch1, const aclTensor* batch2)
+{
+    return batch1->IsEmpty() || batch2->IsEmpty();
+}
+
 static const aclTensor* addBmmProcessEmptyTensor(const aclTensor* self, const aclTensor* batch1,
                                                  const aclTensor* batch2, aclOpExecutor* executor)
 {
@@ -476,11 +487,15 @@ std::shared_ptr<MatmulGraphImpl> CreateAddbmmGraphImpl(const aclTensor* self, co
     // 以下全部是 alpha != 0 && beta != 0
     // The fused graph adds bias before reducing batch, so it can only add self once for a single result batch.
     const bool singleBatch = batch1->GetViewShape().GetDim(0) == 1 && batch2->GetViewShape().GetDim(0) == 1;
-    if (singleBatch && NeedToConvertBias(self, batch1, batch2, beta, alpha)) {
+    const bool bmmOperandEmpty = isAddBmmOperandEmpty(batch1, batch2);
+    if (singleBatch && !bmmOperandEmpty && NeedToConvertBias(self, batch1, batch2, beta, alpha)) {
         OP_LOGI("addbmm run in NeedToConvertBias branch");
         matmulGraph = std::make_shared<AddbmmMmOpWithBiasGraph>(batch1, batch2, self, out, alpha, beta, cubeMathType,
                                                                 executor);
         return matmulGraph;
+    }
+    if (bmmOperandEmpty) {
+        OP_LOGI("addbmm skip bias fused graph: bmm operand is empty, fall back to bmm+add branch");
     }
     // 多数场景  beta != 0，则self参与计算，走计算图1和2，即调用add或axpy算子
     OP_LOGI("addbmm run in bmm+add branch");

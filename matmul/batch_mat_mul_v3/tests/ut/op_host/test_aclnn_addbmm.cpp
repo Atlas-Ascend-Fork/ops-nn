@@ -1246,3 +1246,592 @@ TEST_F(l2_addbmm_test, addbmm_inplace_310_FP32_FP16_FP16FP32_KEEP_DTYPE)
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
+
+// ===================== K=0 回归用例（issue #10771：K=0 时 beta*self 被丢弃） =====================
+namespace {
+// K=0 回归用例组：shape / 系数 / 取值范围 / 容差（禁止魔法数）
+constexpr int64_t kK0Batch = 1;     // B：bias 融合图仅在批次维为 1 时可用
+constexpr int64_t kK0M = 3;         // M > 1，覆盖 self 广播
+constexpr int64_t kK0N = 4;         // N
+constexpr int64_t kK0K = 0;         // K：缺陷触发维度
+constexpr int64_t kK0KPos = 2;      // K>0 对照
+constexpr int64_t kK0BZero = 0;     // B==0 边界
+constexpr int64_t kK0BatchTwo = 2;  // B>1，singleBatch 守卫对照
+constexpr int64_t kK0MOne = 1;      // issue 原文形状的 M=1
+constexpr int64_t kSelfBiasRow = 1; // self 为 [1,N] bias 形态时的行维
+constexpr int64_t kEmptyDim = 0;    // M==0 / N==0 边界用例的空维度
+constexpr float kBetaOne = 1.0f;
+constexpr float kBetaHalf = 0.5f;
+constexpr float kBetaZero = 0.0f;
+constexpr float kAlphaOne = 1.0f;
+constexpr float kAlphaHalf = 0.5f;
+constexpr float kAlphaZero = 0.0f;
+constexpr float kValueLow = 0.0f;  // ValueRange 下界
+constexpr float kValueHigh = 2.0f; // ValueRange 上界
+constexpr float kRtol = 0.001f;    // Precision 相对容差（沿用既有量级）
+constexpr float kAtol = 0.001f;    // Precision 绝对容差
+} // namespace
+
+// A 组：K=0 × dtype × self 形态
+TEST_F(l2_addbmm_test, addbmm_k0_fp32_self1d)
+{
+    auto self = TensorDesc({kK0N}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch1 = TensorDesc({kK0Batch, kK0M, kK0K}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch2 = TensorDesc({kK0Batch, kK0K, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto out = TensorDesc({kK0M, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).Precision(kRtol, kAtol);
+    auto beta = ScalarDesc(kBetaOne);
+    auto alpha = ScalarDesc(kAlphaOne);
+    int8_t cubeMathType = ALLOW_FP32_DOWN_PRECISION;
+
+    auto ut = OP_API_UT(aclnnAddbmm, INPUT(self, batch1, batch2, beta, alpha), OUTPUT(out), cubeMathType);
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+TEST_F(l2_addbmm_test, addbmm_k0_fp16_self1d)
+{
+    auto self = TensorDesc({kK0N}, ACL_FLOAT16, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch1 = TensorDesc({kK0Batch, kK0M, kK0K}, ACL_FLOAT16, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch2 = TensorDesc({kK0Batch, kK0K, kK0N}, ACL_FLOAT16, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto out = TensorDesc({kK0M, kK0N}, ACL_FLOAT16, ACL_FORMAT_ND).Precision(kRtol, kAtol);
+    auto beta = ScalarDesc(kBetaOne);
+    auto alpha = ScalarDesc(kAlphaOne);
+    int8_t cubeMathType = ALLOW_FP32_DOWN_PRECISION;
+
+    auto ut = OP_API_UT(aclnnAddbmm, INPUT(self, batch1, batch2, beta, alpha), OUTPUT(out), cubeMathType);
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+TEST_F(l2_addbmm_test, addbmm_k0_bf16_self1d)
+{
+    auto self = TensorDesc({kK0N}, ACL_BF16, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch1 = TensorDesc({kK0Batch, kK0M, kK0K}, ACL_BF16, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch2 = TensorDesc({kK0Batch, kK0K, kK0N}, ACL_BF16, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto out = TensorDesc({kK0M, kK0N}, ACL_BF16, ACL_FORMAT_ND).Precision(kRtol, kAtol);
+    auto beta = ScalarDesc(kBetaOne);
+    auto alpha = ScalarDesc(kAlphaOne);
+    int8_t cubeMathType = ALLOW_FP32_DOWN_PRECISION;
+
+    auto ut = OP_API_UT(aclnnAddbmm, INPUT(self, batch1, batch2, beta, alpha), OUTPUT(out), cubeMathType);
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+TEST_F(l2_addbmm_test, addbmm_k0_fp32_self1n)
+{
+    auto self = TensorDesc({kSelfBiasRow, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch1 = TensorDesc({kK0Batch, kK0M, kK0K}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch2 = TensorDesc({kK0Batch, kK0K, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto out = TensorDesc({kK0M, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).Precision(kRtol, kAtol);
+    auto beta = ScalarDesc(kBetaOne);
+    auto alpha = ScalarDesc(kAlphaOne);
+    int8_t cubeMathType = ALLOW_FP32_DOWN_PRECISION;
+
+    auto ut = OP_API_UT(aclnnAddbmm, INPUT(self, batch1, batch2, beta, alpha), OUTPUT(out), cubeMathType);
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+TEST_F(l2_addbmm_test, addbmm_k0_fp16_self1n)
+{
+    auto self = TensorDesc({kSelfBiasRow, kK0N}, ACL_FLOAT16, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch1 = TensorDesc({kK0Batch, kK0M, kK0K}, ACL_FLOAT16, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch2 = TensorDesc({kK0Batch, kK0K, kK0N}, ACL_FLOAT16, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto out = TensorDesc({kK0M, kK0N}, ACL_FLOAT16, ACL_FORMAT_ND).Precision(kRtol, kAtol);
+    auto beta = ScalarDesc(kBetaOne);
+    auto alpha = ScalarDesc(kAlphaOne);
+    int8_t cubeMathType = ALLOW_FP32_DOWN_PRECISION;
+
+    auto ut = OP_API_UT(aclnnAddbmm, INPUT(self, batch1, batch2, beta, alpha), OUTPUT(out), cubeMathType);
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+TEST_F(l2_addbmm_test, addbmm_k0_bf16_self1n)
+{
+    auto self = TensorDesc({kSelfBiasRow, kK0N}, ACL_BF16, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch1 = TensorDesc({kK0Batch, kK0M, kK0K}, ACL_BF16, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch2 = TensorDesc({kK0Batch, kK0K, kK0N}, ACL_BF16, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto out = TensorDesc({kK0M, kK0N}, ACL_BF16, ACL_FORMAT_ND).Precision(kRtol, kAtol);
+    auto beta = ScalarDesc(kBetaOne);
+    auto alpha = ScalarDesc(kAlphaOne);
+    int8_t cubeMathType = ALLOW_FP32_DOWN_PRECISION;
+
+    auto ut = OP_API_UT(aclnnAddbmm, INPUT(self, batch1, batch2, beta, alpha), OUTPUT(out), cubeMathType);
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+TEST_F(l2_addbmm_test, addbmm_k0_fp32_selfmn)
+{
+    auto self = TensorDesc({kK0M, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch1 = TensorDesc({kK0Batch, kK0M, kK0K}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch2 = TensorDesc({kK0Batch, kK0K, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto out = TensorDesc({kK0M, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).Precision(kRtol, kAtol);
+    auto beta = ScalarDesc(kBetaOne);
+    auto alpha = ScalarDesc(kAlphaOne);
+    int8_t cubeMathType = ALLOW_FP32_DOWN_PRECISION;
+
+    auto ut = OP_API_UT(aclnnAddbmm, INPUT(self, batch1, batch2, beta, alpha), OUTPUT(out), cubeMathType);
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+TEST_F(l2_addbmm_test, addbmm_k0_fp16_selfmn)
+{
+    auto self = TensorDesc({kK0M, kK0N}, ACL_FLOAT16, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch1 = TensorDesc({kK0Batch, kK0M, kK0K}, ACL_FLOAT16, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch2 = TensorDesc({kK0Batch, kK0K, kK0N}, ACL_FLOAT16, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto out = TensorDesc({kK0M, kK0N}, ACL_FLOAT16, ACL_FORMAT_ND).Precision(kRtol, kAtol);
+    auto beta = ScalarDesc(kBetaOne);
+    auto alpha = ScalarDesc(kAlphaOne);
+    int8_t cubeMathType = ALLOW_FP32_DOWN_PRECISION;
+
+    auto ut = OP_API_UT(aclnnAddbmm, INPUT(self, batch1, batch2, beta, alpha), OUTPUT(out), cubeMathType);
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+TEST_F(l2_addbmm_test, addbmm_k0_bf16_selfmn)
+{
+    auto self = TensorDesc({kK0M, kK0N}, ACL_BF16, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch1 = TensorDesc({kK0Batch, kK0M, kK0K}, ACL_BF16, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch2 = TensorDesc({kK0Batch, kK0K, kK0N}, ACL_BF16, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto out = TensorDesc({kK0M, kK0N}, ACL_BF16, ACL_FORMAT_ND).Precision(kRtol, kAtol);
+    auto beta = ScalarDesc(kBetaOne);
+    auto alpha = ScalarDesc(kAlphaOne);
+    int8_t cubeMathType = ALLOW_FP32_DOWN_PRECISION;
+
+    auto ut = OP_API_UT(aclnnAddbmm, INPUT(self, batch1, batch2, beta, alpha), OUTPUT(out), cubeMathType);
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+// B 组：K=0 × beta/alpha 组合，self 为 [1,N] bias 形态
+TEST_F(l2_addbmm_test, addbmm_k0_fp32_beta_half_alpha1)
+{
+    auto self = TensorDesc({kSelfBiasRow, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch1 = TensorDesc({kK0Batch, kK0M, kK0K}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch2 = TensorDesc({kK0Batch, kK0K, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto out = TensorDesc({kK0M, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).Precision(kRtol, kAtol);
+    auto beta = ScalarDesc(kBetaHalf);
+    auto alpha = ScalarDesc(kAlphaOne);
+    int8_t cubeMathType = ALLOW_FP32_DOWN_PRECISION;
+
+    auto ut = OP_API_UT(aclnnAddbmm, INPUT(self, batch1, batch2, beta, alpha), OUTPUT(out), cubeMathType);
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+TEST_F(l2_addbmm_test, addbmm_k0_fp32_beta1_alpha_half)
+{
+    auto self = TensorDesc({kSelfBiasRow, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch1 = TensorDesc({kK0Batch, kK0M, kK0K}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch2 = TensorDesc({kK0Batch, kK0K, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto out = TensorDesc({kK0M, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).Precision(kRtol, kAtol);
+    auto beta = ScalarDesc(kBetaOne);
+    auto alpha = ScalarDesc(kAlphaHalf);
+    int8_t cubeMathType = ALLOW_FP32_DOWN_PRECISION;
+
+    auto ut = OP_API_UT(aclnnAddbmm, INPUT(self, batch1, batch2, beta, alpha), OUTPUT(out), cubeMathType);
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+TEST_F(l2_addbmm_test, addbmm_k0_fp32_beta0_alpha1)
+{
+    auto self = TensorDesc({kSelfBiasRow, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch1 = TensorDesc({kK0Batch, kK0M, kK0K}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch2 = TensorDesc({kK0Batch, kK0K, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto out = TensorDesc({kK0M, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).Precision(kRtol, kAtol);
+    auto beta = ScalarDesc(kBetaZero);
+    auto alpha = ScalarDesc(kAlphaOne);
+    int8_t cubeMathType = ALLOW_FP32_DOWN_PRECISION;
+
+    auto ut = OP_API_UT(aclnnAddbmm, INPUT(self, batch1, batch2, beta, alpha), OUTPUT(out), cubeMathType);
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+TEST_F(l2_addbmm_test, addbmm_k0_fp32_beta1_alpha0)
+{
+    auto self = TensorDesc({kSelfBiasRow, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch1 = TensorDesc({kK0Batch, kK0M, kK0K}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch2 = TensorDesc({kK0Batch, kK0K, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto out = TensorDesc({kK0M, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).Precision(kRtol, kAtol);
+    auto beta = ScalarDesc(kBetaOne);
+    auto alpha = ScalarDesc(kAlphaZero);
+    int8_t cubeMathType = ALLOW_FP32_DOWN_PRECISION;
+
+    auto ut = OP_API_UT(aclnnAddbmm, INPUT(self, batch1, batch2, beta, alpha), OUTPUT(out), cubeMathType);
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+TEST_F(l2_addbmm_test, addbmm_k0_fp32_beta0_alpha0)
+{
+    auto self = TensorDesc({kSelfBiasRow, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch1 = TensorDesc({kK0Batch, kK0M, kK0K}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch2 = TensorDesc({kK0Batch, kK0K, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto out = TensorDesc({kK0M, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).Precision(kRtol, kAtol);
+    auto beta = ScalarDesc(kBetaZero);
+    auto alpha = ScalarDesc(kAlphaZero);
+    int8_t cubeMathType = ALLOW_FP32_DOWN_PRECISION;
+
+    auto ut = OP_API_UT(aclnnAddbmm, INPUT(self, batch1, batch2, beta, alpha), OUTPUT(out), cubeMathType);
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+TEST_F(l2_addbmm_test, addbmm_k0_fp16_beta_half_alpha1)
+{
+    auto self = TensorDesc({kSelfBiasRow, kK0N}, ACL_FLOAT16, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch1 = TensorDesc({kK0Batch, kK0M, kK0K}, ACL_FLOAT16, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch2 = TensorDesc({kK0Batch, kK0K, kK0N}, ACL_FLOAT16, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto out = TensorDesc({kK0M, kK0N}, ACL_FLOAT16, ACL_FORMAT_ND).Precision(kRtol, kAtol);
+    auto beta = ScalarDesc(kBetaHalf);
+    auto alpha = ScalarDesc(kAlphaOne);
+    int8_t cubeMathType = ALLOW_FP32_DOWN_PRECISION;
+
+    auto ut = OP_API_UT(aclnnAddbmm, INPUT(self, batch1, batch2, beta, alpha), OUTPUT(out), cubeMathType);
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+TEST_F(l2_addbmm_test, addbmm_k0_bf16_beta_half_alpha1)
+{
+    auto self = TensorDesc({kSelfBiasRow, kK0N}, ACL_BF16, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch1 = TensorDesc({kK0Batch, kK0M, kK0K}, ACL_BF16, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch2 = TensorDesc({kK0Batch, kK0K, kK0N}, ACL_BF16, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto out = TensorDesc({kK0M, kK0N}, ACL_BF16, ACL_FORMAT_ND).Precision(kRtol, kAtol);
+    auto beta = ScalarDesc(kBetaHalf);
+    auto alpha = ScalarDesc(kAlphaOne);
+    int8_t cubeMathType = ALLOW_FP32_DOWN_PRECISION;
+
+    auto ut = OP_API_UT(aclnnAddbmm, INPUT(self, batch1, batch2, beta, alpha), OUTPUT(out), cubeMathType);
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+TEST_F(l2_addbmm_test, addbmm_k0_fp16_beta1_alpha_half)
+{
+    auto self = TensorDesc({kSelfBiasRow, kK0N}, ACL_FLOAT16, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch1 = TensorDesc({kK0Batch, kK0M, kK0K}, ACL_FLOAT16, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch2 = TensorDesc({kK0Batch, kK0K, kK0N}, ACL_FLOAT16, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto out = TensorDesc({kK0M, kK0N}, ACL_FLOAT16, ACL_FORMAT_ND).Precision(kRtol, kAtol);
+    auto beta = ScalarDesc(kBetaOne);
+    auto alpha = ScalarDesc(kAlphaHalf);
+    int8_t cubeMathType = ALLOW_FP32_DOWN_PRECISION;
+
+    auto ut = OP_API_UT(aclnnAddbmm, INPUT(self, batch1, batch2, beta, alpha), OUTPUT(out), cubeMathType);
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+// C 组：K=0 × inplace，out 即 selfRef
+TEST_F(l2_addbmm_test, addbmm_k0_inplace_fp32_beta1_alpha1)
+{
+    auto self = TensorDesc({kK0M, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch1 = TensorDesc({kK0Batch, kK0M, kK0K}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch2 = TensorDesc({kK0Batch, kK0K, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto beta = ScalarDesc(kBetaOne);
+    auto alpha = ScalarDesc(kAlphaOne);
+    int8_t cubeMathType = ALLOW_FP32_DOWN_PRECISION;
+
+    auto ut = OP_API_UT(aclnnInplaceAddbmm, INPUT(self, batch1, batch2, beta, alpha), OUTPUT(), cubeMathType);
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+TEST_F(l2_addbmm_test, addbmm_k0_inplace_fp16_beta1_alpha1)
+{
+    auto self = TensorDesc({kK0M, kK0N}, ACL_FLOAT16, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch1 = TensorDesc({kK0Batch, kK0M, kK0K}, ACL_FLOAT16, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch2 = TensorDesc({kK0Batch, kK0K, kK0N}, ACL_FLOAT16, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto beta = ScalarDesc(kBetaOne);
+    auto alpha = ScalarDesc(kAlphaOne);
+    int8_t cubeMathType = ALLOW_FP32_DOWN_PRECISION;
+
+    auto ut = OP_API_UT(aclnnInplaceAddbmm, INPUT(self, batch1, batch2, beta, alpha), OUTPUT(), cubeMathType);
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+TEST_F(l2_addbmm_test, addbmm_k0_inplace_bf16_beta1_alpha1)
+{
+    auto self = TensorDesc({kK0M, kK0N}, ACL_BF16, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch1 = TensorDesc({kK0Batch, kK0M, kK0K}, ACL_BF16, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch2 = TensorDesc({kK0Batch, kK0K, kK0N}, ACL_BF16, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto beta = ScalarDesc(kBetaOne);
+    auto alpha = ScalarDesc(kAlphaOne);
+    int8_t cubeMathType = ALLOW_FP32_DOWN_PRECISION;
+
+    auto ut = OP_API_UT(aclnnInplaceAddbmm, INPUT(self, batch1, batch2, beta, alpha), OUTPUT(), cubeMathType);
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+TEST_F(l2_addbmm_test, addbmm_k0_inplace_fp32_beta_half)
+{
+    auto self = TensorDesc({kK0M, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch1 = TensorDesc({kK0Batch, kK0M, kK0K}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch2 = TensorDesc({kK0Batch, kK0K, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto beta = ScalarDesc(kBetaHalf);
+    auto alpha = ScalarDesc(kAlphaOne);
+    int8_t cubeMathType = ALLOW_FP32_DOWN_PRECISION;
+
+    auto ut = OP_API_UT(aclnnInplaceAddbmm, INPUT(self, batch1, batch2, beta, alpha), OUTPUT(), cubeMathType);
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+TEST_F(l2_addbmm_test, addbmm_k0_inplace_fp32_m1)
+{
+    auto self = TensorDesc({kK0MOne, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch1 = TensorDesc({kK0Batch, kK0MOne, kK0K}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch2 = TensorDesc({kK0Batch, kK0K, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto beta = ScalarDesc(kBetaOne);
+    auto alpha = ScalarDesc(kAlphaOne);
+    int8_t cubeMathType = ALLOW_FP32_DOWN_PRECISION;
+
+    auto ut = OP_API_UT(aclnnInplaceAddbmm, INPUT(self, batch1, batch2, beta, alpha), OUTPUT(), cubeMathType);
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+// D 组：K=0 × cubeMathType，self 为 [1,N] bias 形态
+TEST_F(l2_addbmm_test, addbmm_k0_fp32_keep_dtype)
+{
+    auto self = TensorDesc({kSelfBiasRow, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch1 = TensorDesc({kK0Batch, kK0M, kK0K}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch2 = TensorDesc({kK0Batch, kK0K, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto out = TensorDesc({kK0M, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).Precision(kRtol, kAtol);
+    auto beta = ScalarDesc(kBetaOne);
+    auto alpha = ScalarDesc(kAlphaOne);
+    int8_t cubeMathType = KEEP_DTYPE;
+
+    auto ut = OP_API_UT(aclnnAddbmm, INPUT(self, batch1, batch2, beta, alpha), OUTPUT(out), cubeMathType);
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+TEST_F(l2_addbmm_test, addbmm_k0_fp32_use_fp32_add)
+{
+    auto self = TensorDesc({kSelfBiasRow, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch1 = TensorDesc({kK0Batch, kK0M, kK0K}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch2 = TensorDesc({kK0Batch, kK0K, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto out = TensorDesc({kK0M, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).Precision(kRtol, kAtol);
+    auto beta = ScalarDesc(kBetaOne);
+    auto alpha = ScalarDesc(kAlphaOne);
+    int8_t cubeMathType = USE_FP32_ADD;
+
+    auto ut = OP_API_UT(aclnnAddbmm, INPUT(self, batch1, batch2, beta, alpha), OUTPUT(out), cubeMathType);
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+TEST_F(l2_addbmm_test, addbmm_k0_fp16_keep_dtype)
+{
+    auto self = TensorDesc({kSelfBiasRow, kK0N}, ACL_FLOAT16, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch1 = TensorDesc({kK0Batch, kK0M, kK0K}, ACL_FLOAT16, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch2 = TensorDesc({kK0Batch, kK0K, kK0N}, ACL_FLOAT16, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto out = TensorDesc({kK0M, kK0N}, ACL_FLOAT16, ACL_FORMAT_ND).Precision(kRtol, kAtol);
+    auto beta = ScalarDesc(kBetaOne);
+    auto alpha = ScalarDesc(kAlphaOne);
+    int8_t cubeMathType = KEEP_DTYPE;
+
+    auto ut = OP_API_UT(aclnnAddbmm, INPUT(self, batch1, batch2, beta, alpha), OUTPUT(out), cubeMathType);
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+// E 组：不回归边界（M==0 / N==0 早退、B==0、K>0 融合图与 singleBatch 对照）
+TEST_F(l2_addbmm_test, addbmm_m0_kpos)
+{
+    auto self = TensorDesc({kEmptyDim, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch1 = TensorDesc({kK0Batch, kEmptyDim, kK0KPos}, ACL_FLOAT, ACL_FORMAT_ND)
+                      .ValueRange(kValueLow, kValueHigh);
+    auto batch2 = TensorDesc({kK0Batch, kK0KPos, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto out = TensorDesc({kEmptyDim, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).Precision(kRtol, kAtol);
+    auto beta = ScalarDesc(kBetaOne);
+    auto alpha = ScalarDesc(kAlphaOne);
+    int8_t cubeMathType = ALLOW_FP32_DOWN_PRECISION;
+
+    auto ut = OP_API_UT(aclnnAddbmm, INPUT(self, batch1, batch2, beta, alpha), OUTPUT(out), cubeMathType);
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+TEST_F(l2_addbmm_test, addbmm_n0_kpos)
+{
+    auto self = TensorDesc({kK0M, kEmptyDim}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch1 = TensorDesc({kK0Batch, kK0M, kK0KPos}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch2 = TensorDesc({kK0Batch, kK0KPos, kEmptyDim}, ACL_FLOAT, ACL_FORMAT_ND)
+                      .ValueRange(kValueLow, kValueHigh);
+    auto out = TensorDesc({kK0M, kEmptyDim}, ACL_FLOAT, ACL_FORMAT_ND).Precision(kRtol, kAtol);
+    auto beta = ScalarDesc(kBetaOne);
+    auto alpha = ScalarDesc(kAlphaOne);
+    int8_t cubeMathType = ALLOW_FP32_DOWN_PRECISION;
+
+    auto ut = OP_API_UT(aclnnAddbmm, INPUT(self, batch1, batch2, beta, alpha), OUTPUT(out), cubeMathType);
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+TEST_F(l2_addbmm_test, addbmm_b0_kpos)
+{
+    auto self = TensorDesc({kK0M, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch1 = TensorDesc({kK0BZero, kK0M, kK0KPos}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch2 = TensorDesc({kK0BZero, kK0KPos, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto out = TensorDesc({kK0M, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).Precision(kRtol, kAtol);
+    auto beta = ScalarDesc(kBetaOne);
+    auto alpha = ScalarDesc(kAlphaOne);
+    int8_t cubeMathType = ALLOW_FP32_DOWN_PRECISION;
+
+    auto ut = OP_API_UT(aclnnAddbmm, INPUT(self, batch1, batch2, beta, alpha), OUTPUT(out), cubeMathType);
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+TEST_F(l2_addbmm_test, addbmm_b0_k0)
+{
+    auto self = TensorDesc({kK0M, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch1 = TensorDesc({kK0BZero, kK0M, kK0K}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch2 = TensorDesc({kK0BZero, kK0K, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto out = TensorDesc({kK0M, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).Precision(kRtol, kAtol);
+    auto beta = ScalarDesc(kBetaOne);
+    auto alpha = ScalarDesc(kAlphaOne);
+    int8_t cubeMathType = ALLOW_FP32_DOWN_PRECISION;
+
+    auto ut = OP_API_UT(aclnnAddbmm, INPUT(self, batch1, batch2, beta, alpha), OUTPUT(out), cubeMathType);
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+TEST_F(l2_addbmm_test, addbmm_kpos_fused_control)
+{
+    auto self = TensorDesc({kSelfBiasRow, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch1 = TensorDesc({kK0Batch, kK0M, kK0KPos}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch2 = TensorDesc({kK0Batch, kK0KPos, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto out = TensorDesc({kK0M, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).Precision(kRtol, kAtol);
+    auto beta = ScalarDesc(kBetaOne);
+    auto alpha = ScalarDesc(kAlphaOne);
+    int8_t cubeMathType = ALLOW_FP32_DOWN_PRECISION;
+
+    auto ut = OP_API_UT(aclnnAddbmm, INPUT(self, batch1, batch2, beta, alpha), OUTPUT(out), cubeMathType);
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+TEST_F(l2_addbmm_test, addbmm_kpos_b2_control)
+{
+    auto self = TensorDesc({kK0M, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch1 = TensorDesc({kK0BatchTwo, kK0M, kK0KPos}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch2 = TensorDesc({kK0BatchTwo, kK0KPos, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto out = TensorDesc({kK0M, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).Precision(kRtol, kAtol);
+    auto beta = ScalarDesc(kBetaOne);
+    auto alpha = ScalarDesc(kAlphaOne);
+    int8_t cubeMathType = ALLOW_FP32_DOWN_PRECISION;
+
+    auto ut = OP_API_UT(aclnnAddbmm, INPUT(self, batch1, batch2, beta, alpha), OUTPUT(out), cubeMathType);
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+// F 组：非法输入仍被拒绝（单侧 K=0、self 空而 bmm 结果非空）
+TEST_F(l2_addbmm_test, addbmm_k0_k_mismatch_reject)
+{
+    auto self = TensorDesc({kK0M, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch1 = TensorDesc({kK0Batch, kK0M, kK0K}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch2 = TensorDesc({kK0Batch, kK0KPos, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto out = TensorDesc({kK0M, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).Precision(kRtol, kAtol);
+    auto beta = ScalarDesc(kBetaOne);
+    auto alpha = ScalarDesc(kAlphaOne);
+    int8_t cubeMathType = ALLOW_FP32_DOWN_PRECISION;
+
+    auto ut = OP_API_UT(aclnnAddbmm, INPUT(self, batch1, batch2, beta, alpha), OUTPUT(out), cubeMathType);
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_addbmm_test, addbmm_k0_self_empty_mismatch_reject)
+{
+    auto self = TensorDesc({kEmptyDim, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch1 = TensorDesc({kK0Batch, kK0M, kK0K}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto batch2 = TensorDesc({kK0Batch, kK0K, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(kValueLow, kValueHigh);
+    auto out = TensorDesc({kEmptyDim, kK0N}, ACL_FLOAT, ACL_FORMAT_ND).Precision(kRtol, kAtol);
+    auto beta = ScalarDesc(kBetaOne);
+    auto alpha = ScalarDesc(kAlphaOne);
+    int8_t cubeMathType = ALLOW_FP32_DOWN_PRECISION;
+
+    auto ut = OP_API_UT(aclnnAddbmm, INPUT(self, batch1, batch2, beta, alpha), OUTPUT(out), cubeMathType);
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
