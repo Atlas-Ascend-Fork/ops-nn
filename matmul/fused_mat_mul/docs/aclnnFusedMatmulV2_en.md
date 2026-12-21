@@ -411,7 +411,7 @@ aclnnStatus aclnnFusedMatmulV2(
 - When fusedOpType is "add" or "mul", in the BMM (3-dimensional) use case, x1, x2, and y support 3 dimensions. x3 supports 2-3 dimensions. A 2-dimensional x3 can be broadcast as a matrix for a 3-dimensional output. For a 3-dimensional x3, its batch axis must be the same as that of y or be 1.
 - When fusedOpType is "16cast32", the data type of the output y must be FLOAT32.
 - When x1 or x2 is an empty Tensor, fusedOpType values "", "relu", "gelu_erf", "gelu_tanh", "add", and "mul" are supported, while "16cast32" and "sigmoid" are not supported.
-- In aclnnFusedMatmulV2, when alphaOptional or betaOptional is not 1, only the two-dimensional or three-dimensional "add" use case where M, N, and K are all greater than 0 is supported. For three-dimensional inputs, B must also be greater than 0. This use case does not support bias or batch axis broadcasting. The data types of x1, x2, x3, and y must all be FLOAT16, BFLOAT16, or FLOAT32 (for FLOAT32, cubeMathType only supports 3, computed in HF32 mode).
+- In aclnnFusedMatmulV2, when alphaOptional or betaOptional is not 1, only the two-dimensional or three-dimensional "add" use case where M and N are greater than 0 and K is non-negative is supported. For three-dimensional inputs, B must also be greater than 0. When K is 0, the matmul contribution is 0 and the output is betaOptional*x3. This use case does not support bias or batch axis broadcasting. The data types of x1, x2, x3, and y must all be FLOAT16, BFLOAT16, or FLOAT32 (for FLOAT32, cubeMathType only supports 3, computed in HF32 mode).
 
 ## Examples
 

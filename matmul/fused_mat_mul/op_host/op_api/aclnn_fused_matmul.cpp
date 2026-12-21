@@ -10,6 +10,7 @@
 
 #include "aclnn_fused_matmul.h"
 #include <climits>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 
@@ -34,6 +35,8 @@
 #include "matmul/common/op_host/op_api/matmul.h"
 #include "common/stub/op_api/level0/add.h"
 #include "common/stub/op_api/level0/mul.h"
+#include "common/stub/op_api/level0/muls.h"
+#include "common/stub/op_api/level0/fill.h"
 
 using namespace op;
 using namespace Ops::NN;
@@ -45,6 +48,8 @@ static constexpr size_t DIM_LEN_MIN = 2;
 static constexpr size_t DIM_LEN_MAX = 3;
 static constexpr size_t DIM_LEN_MAX_RELU = 6;
 static constexpr float FUSED_MATMUL_DEFAULT_SCALE_VALUE = 1.0F;
+// 空Tensor场景校验y元素数时乘积的种子值
+static constexpr int64_t NUMEL_PRODUCT_SEED = 1;
 
 static const std::vector<const char*> kAllSupportedOpTypes = {"",         "16cast32",  "add",  "mul",
                                                               "gelu_erf", "gelu_tanh", "relu", "sigmoid"};
@@ -391,6 +396,63 @@ static inline bool CheckShape(const aclTensor* x1, const aclTensor* x2, const ac
         return false;
     }
 
+    // 空Tensor仅准入列表内的fusedOpType支持；sigmoid/16cast32等类型配空输入属参数非法，
+    // 须在第一段拦截返回161002，不能依赖构图返回nullptr（会被映射为561103内部错误）
+    if (!IsInSupportedOpTypes(fusedOpType, kSupportedEmptyTensorOpTypes) && (x1->IsEmpty() || x2->IsEmpty())) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "FusedMatmul does not support empty tensor for fusedOpType: %s.", fusedOpType);
+        return false;
+    }
+
+    // 空Tensor且y非空时，仅 K=0 且 M/N 非 0 才有全零语义；否则 y 与 x1/x2 形状不自洽，
+    // 属非法调用，须在第一段拦截，不能按 y 的 shape 静默写零
+    if (IsInSupportedOpTypes(fusedOpType, kSupportedEmptyTensorOpTypes) && (x1->IsEmpty() || x2->IsEmpty()) &&
+        !y->IsEmpty() && (xKDim != 0 || xShape[xDimNum - DIM_LEN_MIN] == 0 || x2Shape[x2DimNum - 1] == 0)) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "FusedMatmul: non-empty y with empty x1/x2 requires K=0 and positive M/N, "
+                "but x1 shape is %s, x2 shape is %s, y shape is %s.",
+                op::ToString(xShape).GetString(), op::ToString(x2Shape).GetString(),
+                op::ToString(y->GetViewShape()).GetString());
+        return false;
+    }
+
+    // K=0早退按y的shape写零，绕过下游tiling的形状校验，y须与x1/x2推导的输出形状一致，
+    // 否则属非法调用，须在此拦截，不能静默向错误形状的输出写零
+    if (IsInSupportedOpTypes(fusedOpType, kSupportedEmptyTensorOpTypes) && (x1->IsEmpty() || x2->IsEmpty()) &&
+        !y->IsEmpty()) {
+        const auto& yShape = y->GetViewShape();
+        const int64_t yDimNum = yShape.GetDimNum();
+        const int64_t nDim = x2Shape[x2DimNum - 1];
+        bool yMatched = false;
+        if (canMergeBatch) {
+            // relu合并batch场景y可为[B,M,N]/[B*M,N]或带前置1批轴，要求末维为N且总元素数为mergedM*N
+            int64_t mergedM = NUMEL_PRODUCT_SEED;
+            for (int64_t i = 0; i < xDimNum - 1; ++i) {
+                mergedM *= xShape[i];
+            }
+            int64_t yNumel = NUMEL_PRODUCT_SEED;
+            bool numelOverflow = false;
+            for (int64_t i = 0; i < yDimNum; ++i) {
+                if (yShape[i] > INT64_MAX / yNumel) {
+                    numelOverflow = true;
+                    break;
+                }
+                yNumel *= yShape[i];
+            }
+            yMatched = !numelOverflow && yDimNum >= static_cast<int64_t>(DIM_LEN_MIN) && yShape[yDimNum - 1] == nDim &&
+                       yNumel % nDim == 0 && yNumel / nDim == mergedM;
+        } else {
+            yMatched = yShape[yDimNum - DIM_LEN_MIN] == xShape[xDimNum - DIM_LEN_MIN] && yShape[yDimNum - 1] == nDim;
+        }
+        if (!yMatched) {
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                    "FusedMatmul: y shape must match the matmul output shape derived from x1/x2 when K=0, "
+                    "but x1 shape is %s, x2 shape is %s, y shape is %s.",
+                    op::ToString(xShape).GetString(), op::ToString(x2Shape).GetString(),
+                    op::ToString(yShape).GetString());
+            return false;
+        }
+    }
+
     if (!canMergeBatch) {
         CHECK_RET(CheckNoBroadcastBatchShape(x1, x2, y, fusedOpType), false);
     }
@@ -463,6 +525,29 @@ static bool CheckFmmWithScaleAddScenario(const aclTensor* x1, const aclTensor* x
         OP_LOGE(ACLNN_ERR_PARAM_INVALID,
                 "The scale_add scenario only supports cubeMathType USE_HF32 when dtype is FP32.");
         return false;
+    }
+    const auto& x1Shape = x1->GetViewShape();
+    const size_t rank = x1Shape.GetDimNum();
+    const bool kIsZero = (rank == DIM_LEN_MIN || rank == DIM_LEN_MAX) && x1Shape[rank - 1] == 0;
+    if (kIsZero) {
+        // K=0空Tensor场景：matmul贡献为0，早退按 y = beta*x3 写回；M/N（三维时B）仍须大于0
+        const auto& x2Shape = x2->GetViewShape();
+        const auto& x3Shape = x3->GetViewShape();
+        const auto& yShape = y->GetViewShape();
+        bool shapeMatched = x2Shape.GetDimNum() == rank && x3Shape.GetDimNum() == rank && x3Shape == yShape &&
+                            x1Shape[rank - DIM_LEN_MIN] > 0 && x2Shape[rank - 1] > 0 &&
+                            x2Shape[rank - DIM_LEN_MIN] == 0 &&
+                            x1Shape[rank - DIM_LEN_MIN] == x3Shape[rank - DIM_LEN_MIN] &&
+                            x2Shape[rank - 1] == x3Shape[rank - 1];
+        bool batchMatched = rank != DIM_LEN_MAX ||
+                            (x1Shape[0] > 0 && x1Shape[0] == x2Shape[0] && x1Shape[0] == x3Shape[0]);
+        if (!shapeMatched || !batchMatched) {
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                    "The scale_add scenario with K=0 requires matching [B,M,0] * [B,0,N] + [B,M,N] -> [B,M,N] "
+                    "shapes (batch axis optional), and M, N (and B if present) must be greater than 0.");
+            return false;
+        }
+        return true;
     }
     if (!CheckScaleAddShape(x1->GetViewShape(), x2->GetViewShape(), x3->GetViewShape(), y->GetViewShape())) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID,
@@ -689,17 +774,61 @@ static const aclTensor* BuildDirectFusedMatMulGraph(const aclTensor* x1, const a
                                         mmOpInfo, internalFusedOpType, innerPrecise, executor);
 }
 
+// 空Tensor语义早退：K=0且输出非空时matmul结果为全0，不再下发MatMulV3/BatchMatMulV3 tiling（正维度校验会拒绝K=0）
+static const aclTensor* BuildEmptyTensorGraph(const aclTensor* x3, const aclTensor* y, const char* fusedOpType,
+                                              float beta, aclOpExecutor* executor)
+{
+    op::FVector<int64_t> fillShape = GetShape(y);
+    const aclTensor* dims = executor->ConvertToTensor(fillShape.data(), fillShape.size(), op::DataType::DT_INT64);
+    CHECK_RET(dims != nullptr, nullptr);
+    aclIntArray* shapeArray = executor->AllocIntArray(fillShape.data(), fillShape.size());
+    CHECK_RET(shapeArray != nullptr, nullptr);
+    const aclScalar* valueScalar = executor->AllocScalar(0);
+    CHECK_RET(valueScalar != nullptr, nullptr);
+    const aclTensor* valueTensor = executor->ConvertToTensor(valueScalar, y->GetDataType());
+    CHECK_RET(valueTensor != nullptr, nullptr);
+    auto zeroOut = l0op::Fill(dims, valueTensor, shapeArray, executor);
+    CHECK_RET(zeroOut != nullptr, nullptr);
+    if (std::strcmp(fusedOpType, "add") != 0 && std::strcmp(fusedOpType, "mul") != 0) {
+        // ""/relu/gelu_erf/gelu_tanh: f(0)=0，直接清零即可；
+        // sigmoid/16cast32 等 f(0)!=0 的类型不在 kSupportedEmptyTensorOpTypes 准入列表，不会进入此分支
+        return zeroOut;
+    }
+    // add: y = 0 + beta*x3；mul: y = 0 * x3，须保留乘法以传播 x3 中的 NaN/Inf（0*NaN=NaN），不能直接清零
+    // x3与y同dtype（CheckDtypeValid保证），batch广播由Add/Mul处理
+    auto contiguousX3 = l0op::Contiguous(x3, executor);
+    CHECK_RET(contiguousX3 != nullptr, nullptr);
+    contiguousX3 = l0op::ReFormat(contiguousX3, op::Format::FORMAT_ND);
+    CHECK_RET(contiguousX3 != nullptr, nullptr);
+    const aclTensor* binaryOut = nullptr;
+    if (std::strcmp(fusedOpType, "add") == 0) {
+        // K=0时matmul贡献为0，alpha不影响结果；beta须生效（scale仅add准入，mul恒为默认值1）
+        const aclTensor* addend = contiguousX3;
+        if (beta != FUSED_MATMUL_DEFAULT_SCALE_VALUE) {
+            addend = l0op::Muls(contiguousX3, beta, executor);
+            CHECK_RET(addend != nullptr, nullptr);
+        }
+        binaryOut = l0op::Add(zeroOut, addend, executor);
+    } else {
+        binaryOut = l0op::Mul(zeroOut, contiguousX3, executor);
+    }
+    CHECK_RET(binaryOut != nullptr, nullptr);
+    return l0op::Reshape(binaryOut, y->GetViewShape(), executor);
+}
+
 static const aclTensor* BuildFusedMatMulGraph(const aclTensor* x1, const aclTensor* x2, const aclTensor* bias,
                                               const aclTensor* x3, float alpha, float beta, const aclTensor* y,
                                               const char* fusedOpType, int8_t cubeMathType, bool hasScaleInput,
                                               aclOpExecutor* executor)
 {
-    // 空tensor 处理，对于非16Cast32放开空tensor
-    bool allowEmptyTensor = IsInSupportedOpTypes(fusedOpType, kSupportedEmptyTensorOpTypes);
-    if (!allowEmptyTensor && (x1->IsEmpty() || x2->IsEmpty())) {
-        OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "FusedMatmul does not support empty tensor for fusedOpType: %s.",
-                fusedOpType == nullptr ? "null" : fusedOpType);
-        return nullptr;
+    // 空tensor处理：仅准入列表内的类型走早退；非准入类型（sigmoid/16cast32）配空输入已在第一段CheckShape拦截
+    if (IsInSupportedOpTypes(fusedOpType, kSupportedEmptyTensorOpTypes) && (x1->IsEmpty() || x2->IsEmpty())) {
+        if (y->IsEmpty()) {
+            // M=0/N=0/batch=0：输出为空tensor，GetWorkspaceSize走已有IsEmpty ws=0早退，不下发kernel
+            return y;
+        }
+        // K=0且输出非空（CheckShape已校验K=0且M/N非0），此时必无bias（CheckKZeroBias已拦截K=0+bias）
+        return BuildEmptyTensorGraph(x3, y, fusedOpType, beta, executor);
     }
     // 解析当前规格matmulop支持的dtype、format能力
     MmOpInfo mmOpInfo = GetMatmulOpInfo(x1, x2, nullptr, nullptr, cubeMathType);

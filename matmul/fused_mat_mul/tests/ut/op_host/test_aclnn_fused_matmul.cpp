@@ -854,6 +854,493 @@ TEST_F(l2_fusedmatmul_test, dav3510_test_16cast32_y_dtype_invalid)
     EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
 }
 
+// ============================================================================
+// issue #10803: 空 Tensor（K=0/M=0/N=0）op_api 早退
+// 修复前：空 shape 直达 MatMulV3 tiling 被拒，UT 侧返回 ACLNN_ERR_INNER_NULLPTR
+//         （真机上 tiling 拒绝映射为 561103 内部错误，两者不要混写）
+// 修复后：y 空 -> 直接早退（ws=0）；K=0 且 y 非空 -> BuildEmptyTensorGraph 写零
+// ============================================================================
+namespace {
+constexpr float TEST_ALPHA_NON_DEFAULT = 2.0F;
+constexpr float TEST_BETA_NON_DEFAULT = 3.0F;
+constexpr float TEST_SCALE_DEFAULT_VALUE = 1.0F;
+} // namespace
+
+// issue 主场景：A2/A3 relu K=0 无 bias，fp16
+TEST_F(l2_fusedmatmul_test, ascend910b_test_relu_empty_k_fp16_success)
+{
+    SocVersionManager versionManager(SocVersion::ASCEND910B);
+    TensorDesc x1_desc = TensorDesc({16, 0}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({0, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({16, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnFusedMatmul,
+                        INPUT(x1_desc, x2_desc, (aclTensor*)nullptr, (aclTensor*)nullptr, "relu", op::KEEP_DTYPE),
+                        OUTPUT(out_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_SUCCESS);
+}
+
+TEST_F(l2_fusedmatmul_test, ascend910b_test_relu_empty_k_bf16_success)
+{
+    SocVersionManager versionManager(SocVersion::ASCEND910B);
+    TensorDesc x1_desc = TensorDesc({16, 0}, ACL_BF16, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({0, 16}, ACL_BF16, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({16, 16}, ACL_BF16, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnFusedMatmul,
+                        INPUT(x1_desc, x2_desc, (aclTensor*)nullptr, (aclTensor*)nullptr, "relu", op::KEEP_DTYPE),
+                        OUTPUT(out_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_SUCCESS);
+}
+
+TEST_F(l2_fusedmatmul_test, ascend910b_test_relu_empty_k_fp32_success)
+{
+    SocVersionManager versionManager(SocVersion::ASCEND910B);
+    TensorDesc x1_desc = TensorDesc({16, 0}, ACL_FLOAT, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({0, 16}, ACL_FLOAT, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({16, 16}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(
+        aclnnFusedMatmul,
+        INPUT(x1_desc, x2_desc, (aclTensor*)nullptr, (aclTensor*)nullptr, "relu", op::ALLOW_FP32_DOWN_PRECISION),
+        OUTPUT(out_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_SUCCESS);
+}
+
+// M=0：输出为空 Tensor，早退且 ws=0
+TEST_F(l2_fusedmatmul_test, ascend910b_test_relu_empty_m_success)
+{
+    SocVersionManager versionManager(SocVersion::ASCEND910B);
+    TensorDesc x1_desc = TensorDesc({0, 32}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({32, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({0, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnFusedMatmul,
+                        INPUT(x1_desc, x2_desc, (aclTensor*)nullptr, (aclTensor*)nullptr, "relu", op::KEEP_DTYPE),
+                        OUTPUT(out_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_SUCCESS);
+    EXPECT_EQ(workspace_size, 0UL);
+}
+
+// N=0：输出为空 Tensor，早退且 ws=0
+TEST_F(l2_fusedmatmul_test, ascend910b_test_relu_empty_n_success)
+{
+    SocVersionManager versionManager(SocVersion::ASCEND910B);
+    TensorDesc x1_desc = TensorDesc({16, 32}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({32, 0}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({16, 0}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnFusedMatmul,
+                        INPUT(x1_desc, x2_desc, (aclTensor*)nullptr, (aclTensor*)nullptr, "relu", op::KEEP_DTYPE),
+                        OUTPUT(out_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_SUCCESS);
+    EXPECT_EQ(workspace_size, 0UL);
+}
+
+// 3D BatchMatMul K=0
+TEST_F(l2_fusedmatmul_test, ascend910b_test_relu_empty_k_bmm_success)
+{
+    SocVersionManager versionManager(SocVersion::ASCEND910B);
+    TensorDesc x1_desc = TensorDesc({2, 16, 0}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({2, 0, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({2, 16, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnFusedMatmul,
+                        INPUT(x1_desc, x2_desc, (aclTensor*)nullptr, (aclTensor*)nullptr, "relu", op::KEEP_DTYPE),
+                        OUTPUT(out_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_SUCCESS);
+}
+
+// K=0 + bias：文档约定仍拦截（161002），修复不改变该行为
+TEST_F(l2_fusedmatmul_test, ascend910b_test_relu_empty_k_with_bias_failed)
+{
+    SocVersionManager versionManager(SocVersion::ASCEND910B);
+    TensorDesc x1_desc = TensorDesc({16, 0}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({0, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc bias_desc = TensorDesc({16}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({16, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnFusedMatmul,
+                        INPUT(x1_desc, x2_desc, bias_desc, (aclTensor*)nullptr, "relu", op::KEEP_DTYPE),
+                        OUTPUT(out_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}
+
+// V2 接口复用同一入口，一并修复
+TEST_F(l2_fusedmatmul_test, ascend910b_test_relu_empty_k_v2_success)
+{
+    SocVersionManager versionManager(SocVersion::ASCEND910B);
+    TensorDesc x1_desc = TensorDesc({16, 0}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({0, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({16, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
+    ScalarDesc one_desc = ScalarDesc(TEST_SCALE_DEFAULT_VALUE, ACL_FLOAT);
+    auto ut = OP_API_UT(
+        aclnnFusedMatmulV2,
+        INPUT(x1_desc, x2_desc, (aclTensor*)nullptr, (aclTensor*)nullptr, one_desc, one_desc, "relu", op::KEEP_DTYPE),
+        OUTPUT(out_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_SUCCESS);
+}
+
+// A5（DAV_3510）："" 模式 K=0，同样走早退清零
+TEST_F(l2_fusedmatmul_test, dav3510_test_empty_op_empty_k_success)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    TensorDesc x1_desc = TensorDesc({16, 0}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({0, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({16, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnFusedMatmul,
+                        INPUT(x1_desc, x2_desc, (aclTensor*)nullptr, (aclTensor*)nullptr, "", op::KEEP_DTYPE),
+                        OUTPUT(out_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_SUCCESS);
+}
+
+// A5 relu K=0
+TEST_F(l2_fusedmatmul_test, dav3510_test_relu_empty_k_success)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    TensorDesc x1_desc = TensorDesc({16, 0}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({0, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({16, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnFusedMatmul,
+                        INPUT(x1_desc, x2_desc, (aclTensor*)nullptr, (aclTensor*)nullptr, "relu", op::KEEP_DTYPE),
+                        OUTPUT(out_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_SUCCESS);
+}
+
+// A5 gelu_erf K=0：gelu(0)=0，Fill 清零语义正确
+TEST_F(l2_fusedmatmul_test, dav3510_test_gelu_erf_empty_k_success)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    TensorDesc x1_desc = TensorDesc({16, 0}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({0, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({16, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnFusedMatmul,
+                        INPUT(x1_desc, x2_desc, (aclTensor*)nullptr, (aclTensor*)nullptr, "gelu_erf", op::KEEP_DTYPE),
+                        OUTPUT(out_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_SUCCESS);
+}
+
+// mul K=0：y = 0 * x3，保留乘法以传播 x3 中的 NaN/Inf（0*NaN=NaN），不能直接清零
+TEST_F(l2_fusedmatmul_test, dav3510_test_mul_empty_k_success)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    TensorDesc x1_desc = TensorDesc({16, 0}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({0, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc x3_desc = TensorDesc({16, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({16, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnFusedMatmul, INPUT(x1_desc, x2_desc, (aclTensor*)nullptr, x3_desc, "mul", op::KEEP_DTYPE),
+                        OUTPUT(out_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_SUCCESS);
+}
+
+// M=0 但 y 非空：形状不自洽，第一段校验须拦截为参数非法，不能静默写零
+TEST_F(l2_fusedmatmul_test, ascend910b_test_empty_m_nonempty_y_failed)
+{
+    SocVersionManager versionManager(SocVersion::ASCEND910B);
+    TensorDesc x1_desc = TensorDesc({0, 32}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({32, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({16, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnFusedMatmul,
+                        INPUT(x1_desc, x2_desc, (aclTensor*)nullptr, (aclTensor*)nullptr, "relu", op::KEEP_DTYPE),
+                        OUTPUT(out_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}
+
+// N=0 但 y 非空：形状不自洽，第一段校验须拦截为参数非法
+TEST_F(l2_fusedmatmul_test, ascend910b_test_empty_n_nonempty_y_failed)
+{
+    SocVersionManager versionManager(SocVersion::ASCEND910B);
+    TensorDesc x1_desc = TensorDesc({16, 32}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({32, 0}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({16, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnFusedMatmul,
+                        INPUT(x1_desc, x2_desc, (aclTensor*)nullptr, (aclTensor*)nullptr, "relu", op::KEEP_DTYPE),
+                        OUTPUT(out_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}
+
+// K=0 且 N=0 但 y 非空：形状不自洽，第一段校验须拦截为参数非法
+TEST_F(l2_fusedmatmul_test, ascend910b_test_empty_k_zero_n_nonempty_y_failed)
+{
+    SocVersionManager versionManager(SocVersion::ASCEND910B);
+    TensorDesc x1_desc = TensorDesc({16, 0}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({0, 0}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({16, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnFusedMatmul,
+                        INPUT(x1_desc, x2_desc, (aclTensor*)nullptr, (aclTensor*)nullptr, "relu", op::KEEP_DTYPE),
+                        OUTPUT(out_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}
+
+// K=0 scale_add：matmul贡献为0，早退按 y = beta*x3 写回，beta须生效
+TEST_F(l2_fusedmatmul_test, dav3510_test_scale_add_empty_k_beta_success)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    TensorDesc x1_desc = TensorDesc({2, 3, 0}, ACL_BF16, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({2, 0, 4}, ACL_BF16, ACL_FORMAT_ND);
+    TensorDesc x3_desc = TensorDesc({2, 3, 4}, ACL_BF16, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({2, 3, 4}, ACL_BF16, ACL_FORMAT_ND);
+    ScalarDesc alpha_desc = ScalarDesc(TEST_ALPHA_NON_DEFAULT, ACL_FLOAT);
+    ScalarDesc beta_desc = ScalarDesc(TEST_BETA_NON_DEFAULT, ACL_FLOAT);
+    auto ut = OP_API_UT(
+        aclnnFusedMatmulV2,
+        INPUT(x1_desc, x2_desc, (aclTensor*)nullptr, x3_desc, alpha_desc, beta_desc, "add", op::USE_HF32),
+        OUTPUT(out_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_SUCCESS);
+}
+
+// K=0 scale_add fp32(HF32)
+TEST_F(l2_fusedmatmul_test, dav3510_test_scale_add_empty_k_fp32_hf32_success)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    TensorDesc x1_desc = TensorDesc({2, 3, 0}, ACL_FLOAT, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({2, 0, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    TensorDesc x3_desc = TensorDesc({2, 3, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({2, 3, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    ScalarDesc alpha_desc = ScalarDesc(TEST_ALPHA_NON_DEFAULT, ACL_FLOAT);
+    ScalarDesc beta_desc = ScalarDesc(TEST_BETA_NON_DEFAULT, ACL_FLOAT);
+    auto ut = OP_API_UT(
+        aclnnFusedMatmulV2,
+        INPUT(x1_desc, x2_desc, (aclTensor*)nullptr, x3_desc, alpha_desc, beta_desc, "add", op::USE_HF32),
+        OUTPUT(out_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_SUCCESS);
+}
+
+// K=0 仅alpha非默认：alpha作用于matmul结果0，输出仍为x3
+TEST_F(l2_fusedmatmul_test, dav3510_test_scale_add_empty_k_alpha_only_success)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    TensorDesc x1_desc = TensorDesc({2, 3, 0}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({2, 0, 4}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc x3_desc = TensorDesc({2, 3, 4}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({2, 3, 4}, ACL_FLOAT16, ACL_FORMAT_ND);
+    ScalarDesc alpha_desc = ScalarDesc(TEST_ALPHA_NON_DEFAULT, ACL_FLOAT);
+    ScalarDesc beta_desc = ScalarDesc(TEST_SCALE_DEFAULT_VALUE, ACL_FLOAT);
+    auto ut = OP_API_UT(
+        aclnnFusedMatmulV2,
+        INPUT(x1_desc, x2_desc, (aclTensor*)nullptr, x3_desc, alpha_desc, beta_desc, "add", op::USE_HF32),
+        OUTPUT(out_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_SUCCESS);
+}
+
+// 二维 K=0 scale_add：上游支持二维scale_add后，K=0早退同样放行，输出为beta*x3
+TEST_F(l2_fusedmatmul_test, dav3510_test_scale_add_empty_k_2d_beta_success)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    TensorDesc x1_desc = TensorDesc({3, 0}, ACL_BF16, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({0, 4}, ACL_BF16, ACL_FORMAT_ND);
+    TensorDesc x3_desc = TensorDesc({3, 4}, ACL_BF16, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({3, 4}, ACL_BF16, ACL_FORMAT_ND);
+    ScalarDesc alpha_desc = ScalarDesc(TEST_ALPHA_NON_DEFAULT, ACL_FLOAT);
+    ScalarDesc beta_desc = ScalarDesc(TEST_BETA_NON_DEFAULT, ACL_FLOAT);
+    auto ut = OP_API_UT(
+        aclnnFusedMatmulV2,
+        INPUT(x1_desc, x2_desc, (aclTensor*)nullptr, x3_desc, alpha_desc, beta_desc, "add", op::USE_HF32),
+        OUTPUT(out_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_SUCCESS);
+}
+
+// scale_add 仍要求 B/M/N>0：M=0 配非默认scale须拦截
+TEST_F(l2_fusedmatmul_test, dav3510_test_scale_add_empty_m_failed)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    TensorDesc x1_desc = TensorDesc({2, 0, 4}, ACL_BF16, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({2, 4, 4}, ACL_BF16, ACL_FORMAT_ND);
+    TensorDesc x3_desc = TensorDesc({2, 0, 4}, ACL_BF16, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({2, 0, 4}, ACL_BF16, ACL_FORMAT_ND);
+    ScalarDesc alpha_desc = ScalarDesc(TEST_ALPHA_NON_DEFAULT, ACL_FLOAT);
+    ScalarDesc beta_desc = ScalarDesc(TEST_BETA_NON_DEFAULT, ACL_FLOAT);
+    auto ut = OP_API_UT(
+        aclnnFusedMatmulV2,
+        INPUT(x1_desc, x2_desc, (aclTensor*)nullptr, x3_desc, alpha_desc, beta_desc, "add", op::USE_HF32),
+        OUTPUT(out_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}
+
+// K=0 但 y 的 M/N 与 x1/x2 推导输出不一致：早退绕过下游tiling，须在第一段拦截，不能静默写零
+TEST_F(l2_fusedmatmul_test, dav3510_test_empty_k_y_shape_mismatch_failed)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    TensorDesc x1_desc = TensorDesc({16, 0}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({0, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({32, 32}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnFusedMatmul,
+                        INPUT(x1_desc, x2_desc, (aclTensor*)nullptr, (aclTensor*)nullptr, "", op::KEEP_DTYPE),
+                        OUTPUT(out_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}
+
+// relu合并batch场景 K=0：y为标准[B,M,N]，早退清零须放行
+TEST_F(l2_fusedmatmul_test, dav3510_test_relu_empty_k_merge_batch_success)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    TensorDesc x1_desc = TensorDesc({2, 4, 0}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({1, 0, 8}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({2, 4, 8}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnFusedMatmul,
+                        INPUT(x1_desc, x2_desc, (aclTensor*)nullptr, (aclTensor*)nullptr, "relu", op::KEEP_DTYPE),
+                        OUTPUT(out_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_SUCCESS);
+}
+
+// relu合并batch场景 K=0：y为合并M的[B*M,N]形式，总元素数一致须放行
+TEST_F(l2_fusedmatmul_test, dav3510_test_relu_empty_k_merge_batch_merged_y_success)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    TensorDesc x1_desc = TensorDesc({2, 4, 0}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({1, 0, 8}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({8, 8}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnFusedMatmul,
+                        INPUT(x1_desc, x2_desc, (aclTensor*)nullptr, (aclTensor*)nullptr, "relu", op::KEEP_DTYPE),
+                        OUTPUT(out_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_SUCCESS);
+}
+
+// V1 add K=0（beta 恒为默认值 1）：早退按 y = 0 + x3 写回
+TEST_F(l2_fusedmatmul_test, dav3510_test_add_empty_k_success)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    TensorDesc x1_desc = TensorDesc({16, 0}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({0, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc x3_desc = TensorDesc({16, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({16, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnFusedMatmul, INPUT(x1_desc, x2_desc, (aclTensor*)nullptr, x3_desc, "add", op::KEEP_DTYPE),
+                        OUTPUT(out_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_SUCCESS);
+}
+
+// A5 gelu_tanh K=0：gelu_tanh(0)=0，Fill 清零语义正确
+TEST_F(l2_fusedmatmul_test, dav3510_test_gelu_tanh_empty_k_success)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    TensorDesc x1_desc = TensorDesc({16, 0}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({0, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({16, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnFusedMatmul,
+                        INPUT(x1_desc, x2_desc, (aclTensor*)nullptr, (aclTensor*)nullptr, "gelu_tanh", op::KEEP_DTYPE),
+                        OUTPUT(out_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_SUCCESS);
+}
+
+// relu合并batch场景 K=0：y=[4,8] 总元素数与 mergedM*N(8*8) 不符，须在第一段拦截
+TEST_F(l2_fusedmatmul_test, dav3510_test_relu_empty_k_merge_batch_bad_numel_failed)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    TensorDesc x1_desc = TensorDesc({2, 4, 0}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({1, 0, 8}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({4, 8}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnFusedMatmul,
+                        INPUT(x1_desc, x2_desc, (aclTensor*)nullptr, (aclTensor*)nullptr, "relu", op::KEEP_DTYPE),
+                        OUTPUT(out_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}
+
+// K=0 scale_add：x3 与 y 形状不一致须拦截；此处 x3 批轴取 1（CheckX3Shape 允许批轴为 1），
+// 以确保真正走到 CheckFmmWithScaleAddScenario 新增的 K=0 分支，而不是被更早的 CheckX3Shape 拦下
+TEST_F(l2_fusedmatmul_test, dav3510_test_scale_add_empty_k_x3_shape_mismatch_failed)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    TensorDesc x1_desc = TensorDesc({2, 3, 0}, ACL_BF16, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({2, 0, 4}, ACL_BF16, ACL_FORMAT_ND);
+    TensorDesc x3_desc = TensorDesc({1, 3, 4}, ACL_BF16, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({2, 3, 4}, ACL_BF16, ACL_FORMAT_ND);
+    ScalarDesc alpha_desc = ScalarDesc(TEST_ALPHA_NON_DEFAULT, ACL_FLOAT);
+    ScalarDesc beta_desc = ScalarDesc(TEST_BETA_NON_DEFAULT, ACL_FLOAT);
+    auto ut = OP_API_UT(
+        aclnnFusedMatmulV2,
+        INPUT(x1_desc, x2_desc, (aclTensor*)nullptr, x3_desc, alpha_desc, beta_desc, "add", op::USE_HF32),
+        OUTPUT(out_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}
+
+// K=0 scale_add + bias：K=0 配 bias 仍按既有校验拦截（CheckKZeroBias），返回码不变
+TEST_F(l2_fusedmatmul_test, dav3510_test_scale_add_empty_k_with_bias_failed)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    TensorDesc x1_desc = TensorDesc({2, 3, 0}, ACL_BF16, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({2, 0, 4}, ACL_BF16, ACL_FORMAT_ND);
+    TensorDesc x3_desc = TensorDesc({2, 3, 4}, ACL_BF16, ACL_FORMAT_ND);
+    TensorDesc bias_desc = TensorDesc({4}, ACL_BF16, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({2, 3, 4}, ACL_BF16, ACL_FORMAT_ND);
+    ScalarDesc alpha_desc = ScalarDesc(TEST_ALPHA_NON_DEFAULT, ACL_FLOAT);
+    ScalarDesc beta_desc = ScalarDesc(TEST_BETA_NON_DEFAULT, ACL_FLOAT);
+    auto ut = OP_API_UT(aclnnFusedMatmulV2,
+                        INPUT(x1_desc, x2_desc, bias_desc, x3_desc, alpha_desc, beta_desc, "add", op::USE_HF32),
+                        OUTPUT(out_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}
+
+// 3D B=0：x1/x2/y 均为空 Tensor，早退成功且 ws=0
+TEST_F(l2_fusedmatmul_test, ascend910b_test_relu_empty_batch_success)
+{
+    SocVersionManager versionManager(SocVersion::ASCEND910B);
+    TensorDesc x1_desc = TensorDesc({0, 16, 32}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({0, 32, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({0, 16, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnFusedMatmul,
+                        INPUT(x1_desc, x2_desc, (aclTensor*)nullptr, (aclTensor*)nullptr, "relu", op::KEEP_DTYPE),
+                        OUTPUT(out_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_SUCCESS);
+    EXPECT_EQ(workspace_size, 0UL);
+}
+
+// x1/x2 为空且 y 为空时按设计直接早退成功（ws=0、不写 y）；
+// y 为空且与 x1/x2 推导输出形状不一致这一情形当前不做校验，属已知边界（与 PR !19207 行为一致），
+// 后续如需收紧须重新评估 M=0/N=0 契约
+TEST_F(l2_fusedmatmul_test, dav3510_test_empty_k_empty_y_early_return_success)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    TensorDesc x1_desc = TensorDesc({16, 0}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({0, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({0, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnFusedMatmul,
+                        INPUT(x1_desc, x2_desc, (aclTensor*)nullptr, (aclTensor*)nullptr, "", op::KEEP_DTYPE),
+                        OUTPUT(out_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_SUCCESS);
+    EXPECT_EQ(workspace_size, 0UL);
+}
+
+// V2 add K=0 且 alpha/beta 均为默认值（hasScaleInput=false 路径）：早退按 y = 0 + x3 写回
+TEST_F(l2_fusedmatmul_test, dav3510_test_add_empty_k_v2_default_scale_success)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    TensorDesc x1_desc = TensorDesc({16, 0}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({0, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc x3_desc = TensorDesc({16, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({16, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
+    ScalarDesc alpha_desc = ScalarDesc(TEST_SCALE_DEFAULT_VALUE, ACL_FLOAT);
+    ScalarDesc beta_desc = ScalarDesc(TEST_SCALE_DEFAULT_VALUE, ACL_FLOAT);
+    auto ut = OP_API_UT(
+        aclnnFusedMatmulV2,
+        INPUT(x1_desc, x2_desc, (aclTensor*)nullptr, x3_desc, alpha_desc, beta_desc, "add", op::KEEP_DTYPE),
+        OUTPUT(out_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_SUCCESS);
+}
+
 TEST_F(l2_fusedmatmul_test, dav3510_test_empty_op_type_success)
 {
     op::NpuArchManager archManager(Ops::Base::DAV_3510);
@@ -1001,7 +1488,7 @@ TEST_F(l2_fusedmatmul_test, dav3510_test_empty_tensor_16cast32)
                         INPUT(x1_desc, x2_desc, (aclTensor*)nullptr, (aclTensor*)nullptr, "16cast32", cubeMathType),
                         OUTPUT(out_desc));
     uint64_t workspace_size = 0;
-    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_INNER_NULLPTR);
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
 }
 
 TEST_F(l2_fusedmatmul_test, dav3510_test_empty_output_success)
@@ -1015,7 +1502,9 @@ TEST_F(l2_fusedmatmul_test, dav3510_test_empty_output_success)
                         INPUT(x1_desc, x2_desc, (aclTensor*)nullptr, (aclTensor*)nullptr, "", cubeMathType),
                         OUTPUT(out_desc));
     uint64_t workspace_size = 0;
-    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_INNER_NULLPTR);
+    // issue #10803 修复后：输出空 Tensor 直接早退，ws=0，不再下发 kernel
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_SUCCESS);
+    EXPECT_EQ(workspace_size, 0UL);
 }
 
 TEST_F(l2_fusedmatmul_test, dav3510_test_sigmoid_transposed_x2_bias_uses_logical_n)
@@ -1046,7 +1535,7 @@ TEST_F(l2_fusedmatmul_test, dav3510_test_sigmoid_empty_inputs_failed)
                             INPUT(x1_desc, x2_desc, (aclTensor*)nullptr, (aclTensor*)nullptr, "sigmoid", 0),
                             OUTPUT(out_desc));
         uint64_t workspace_size = 0;
-        EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_INNER_NULLPTR);
+        EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
     }
 }
 
