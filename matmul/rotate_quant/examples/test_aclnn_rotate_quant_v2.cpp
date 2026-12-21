@@ -182,7 +182,7 @@ int main()
                         static_cast<double>(scaleFloatHost[0]));
         }
     } catch (const std::exception& error) {
-        std::fprintf(stderr, "%s\n", error.what());
+        ACL_APP_LOG(ACL_ERROR, "%s", error.what());
         return 1;
     }
     return 0;

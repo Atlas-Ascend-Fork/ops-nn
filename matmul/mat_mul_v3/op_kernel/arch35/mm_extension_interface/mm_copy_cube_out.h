@@ -70,13 +70,21 @@ private:
     {
         if constexpr (FIXPIPE_MODE == McgShfMode::DUAL_DST_SPLIT_M && PhyPosIsUB(C_TYPE::pos)) {
             ASCENDC_ASSERT((baseHeight % 2 == 0), // 校验tileHeight是否2对齐
-                           { KERNEL_LOG(KERNEL_ERROR, "If split M when copy cube out, baseHeight must be even."); });
+                           {
+                               KERNEL_LOG(KERNEL_ERROR,
+                                          "If split M when copy cube out, baseHeight must be even, "
+                                          "current baseHeight is %d.",
+                                          baseHeight);
+                           });
         }
         if constexpr (C_TYPE::format == CubeFormat::ND || C_TYPE::format == CubeFormat::ND_ALIGN) {
             CopyOutNZ2ND<enSequentialWrite, T, IS_INTRA_BLOCK>(dst, co1Local, curRow, curCol, baseHeight, baseWidth,
                                                                baseBlockHeight, baseBlockWidth);
         } else {
-            ASCENDC_ASSERT(false, { KERNEL_LOG(KERNEL_ERROR, "Copy: unsupported Matmul format type."); });
+            ASCENDC_ASSERT(false, {
+                KERNEL_LOG(KERNEL_ERROR, "Copy: unsupported Matmul format type, current format is %d.",
+                           static_cast<int32_t>(C_TYPE::format));
+            });
         }
     }
 

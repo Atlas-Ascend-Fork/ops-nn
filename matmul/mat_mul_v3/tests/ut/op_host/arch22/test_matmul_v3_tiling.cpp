@@ -20,6 +20,7 @@
 #include "platform/platform_infos_def.h"
 #include "test_cube_util.h"
 #include "../../../../op_host/op_tiling/matmul_v3_compile_info.h"
+#include "../../../../op_host/op_tiling/matmul_v3_base_tiling.h"
 #include "../../../../op_host/op_tiling/arch35/matmul_v3_tiling_advanced.h"
 
 using namespace std;
@@ -3622,6 +3623,100 @@ TEST_F(MatMulV3TilingRuntime, sc_splitk_al1_fullload_bias_dtype_mismatch_skip)
     ASSERT_EQ(RunScSplitKAl1BiasTiling(DT_FLOAT16, DT_FLOAT, fp16Fp32BiasKey), ge::GRAPH_SUCCESS);
     cout << "===== sc_splitk_al1 fp16 x fp32 bias key:" << fp16Fp32BiasKey << std::endl;
     EXPECT_NE(fp16Fp32BiasKey, kScSplitKAl1FullLoadTilingKey);
+}
+
+class MatmulV3BaseTilingWhiteboxProbe : public optiling::matmul_v3::MatmulV3BaseTiling {
+public:
+    using MatmulV3BaseTiling::MatmulV3BaseTiling;
+
+    bool CheckAoeTilingEnablePublic(uint32_t aoeTilingEnable, const std::string& opName)
+    {
+        return CheckAoeTilingEnable(aoeTilingEnable, opName);
+    }
+
+    ge::graphStatus CheckDimsAligned310PPublic() { return CheckDimsAligned310P(); }
+
+    optiling::MatmulV3CompileInfo& CompileInfoRef() { return compileInfo_; }
+
+    optiling::matmul_v3::MatmulV3Args& ArgsRef() { return args_; }
+
+    uint64_t& BDtypeSizeRef() { return bDtypeSize_; }
+};
+
+class MatmulV3BaseTilingWhiteboxTest : public testing::Test {
+protected:
+    void SetUp() override
+    {
+        platformInfo_.Init();
+        compileInfo_ = optiling::MatmulV3CompileInfo{};
+        tilingData_ = gert::TilingData::CreateCap(2048);
+        workspace_ = gert::ContinuousVector::Create<size_t>(1);
+        holder_ = gert::TilingContextFaker()
+                      .SetOpType("MatMulV3")
+                      .NodeIoNum(2, 1)
+                      .IrInstanceNum({1, 1})
+                      .InputShapes({&shape_, &shape_})
+                      .OutputShapes({&shape_})
+                      .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .CompileInfo(&compileInfo_)
+                      .PlatformInfo(reinterpret_cast<char*>(&platformInfo_))
+                      .TilingData(tilingData_.get())
+                      .Workspace(reinterpret_cast<gert::ContinuousVector*>(workspace_.get()))
+                      .Build();
+        context_ = holder_.GetContext<gert::TilingContext>();
+    }
+
+    gert::StorageShape shape_ = {{16, 16}, {16, 16}};
+    fe::PlatFormInfos platformInfo_;
+    optiling::MatmulV3CompileInfo compileInfo_;
+    std::unique_ptr<unsigned char[]> tilingData_;
+    std::unique_ptr<unsigned char[]> workspace_;
+    gert::KernelRunContextHolder holder_;
+    gert::TilingContext* context_ = nullptr;
+};
+
+TEST_F(MatmulV3BaseTilingWhiteboxTest, CheckAoeTilingEnable_SplitKInvalid_False)
+{
+    ASSERT_NE(context_, nullptr);
+    auto tiling = std::make_unique<MatmulV3BaseTilingWhiteboxProbe>(context_);
+    EXPECT_FALSE(tiling->CheckAoeTilingEnablePublic(11U, "MatMulV3BaseUT"));
+}
+
+TEST_F(MatmulV3BaseTilingWhiteboxTest, CheckAoeTilingEnable_FullLoadInvalid_False)
+{
+    ASSERT_NE(context_, nullptr);
+    auto tiling = std::make_unique<MatmulV3BaseTilingWhiteboxProbe>(context_);
+    EXPECT_FALSE(tiling->CheckAoeTilingEnablePublic(30U, "MatMulV3BaseUT"));
+}
+
+TEST_F(MatmulV3BaseTilingWhiteboxTest, CheckAoeTilingEnable_FixOptiInvalid_False)
+{
+    ASSERT_NE(context_, nullptr);
+    auto tiling = std::make_unique<MatmulV3BaseTilingWhiteboxProbe>(context_);
+    EXPECT_FALSE(tiling->CheckAoeTilingEnablePublic(3000U, "MatMulV3BaseUT"));
+}
+
+TEST_F(MatmulV3BaseTilingWhiteboxTest, CheckAoeTilingEnable_SpecOptiInvalid_False)
+{
+    ASSERT_NE(context_, nullptr);
+    auto tiling = std::make_unique<MatmulV3BaseTilingWhiteboxProbe>(context_);
+    EXPECT_FALSE(tiling->CheckAoeTilingEnablePublic(20000U, "MatMulV3BaseUT"));
+}
+
+TEST_F(MatmulV3BaseTilingWhiteboxTest, CheckDimsAligned310P_NNotAligned_False)
+{
+    ASSERT_NE(context_, nullptr);
+    auto tiling = std::make_unique<MatmulV3BaseTilingWhiteboxProbe>(context_);
+    tiling->CompileInfoRef().supportL12BtBf16 = false;
+    tiling->CompileInfoRef().supportL0c2out = false;
+    tiling->ArgsRef().opName = "MatMulV3BaseUT";
+    tiling->ArgsRef().outFormat = ge::FORMAT_ND;
+    tiling->ArgsRef().aFormat = ge::FORMAT_FRACTAL_NZ;
+    tiling->ArgsRef().nOriValue = 1UL;
+    tiling->BDtypeSizeRef() = 2UL;
+    EXPECT_EQ(tiling->CheckDimsAligned310PPublic(), ge::GRAPH_FAILED);
 }
 
 } // namespace

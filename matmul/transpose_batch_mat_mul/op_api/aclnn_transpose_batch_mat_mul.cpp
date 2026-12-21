@@ -280,10 +280,9 @@ static inline bool CheckNzStorageShape(const aclTensor* x2)
                 x2Shape[2]);
         return false;
     }
-    OP_CHECK(
-        storageShapeDim == EXPECTED_NZ_DIM,
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Only supports x2 storageShapeDim is 5, which is [%zu].", storageShapeDim),
-        return false);
+    OP_CHECK(storageShapeDim == EXPECTED_NZ_DIM,
+             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The storageShapeDim of x2 must be 5, but got [%zu].", storageShapeDim),
+             return false);
     return true;
 }
 

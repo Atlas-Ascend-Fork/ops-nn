@@ -114,7 +114,10 @@ public:
         // 一次计算最多取Min(baseM/2 * baseN, stageSize_)
         int64_t stageSize = AscendC::Std::min(stageSize_, inputSize) / blockShapeNAlign * blockShapeNAlign;
         ASCENDC_ASSERT(stageSize > 0, {
-            KERNEL_LOG(KERNEL_EORROR, "stageSize size limit %ld, %ld, %ld!", stageSize_, blockShapeM, blockShapeN);
+            KERNEL_LOG(KERNEL_EORROR,
+                       "stageSize must be greater than 0, current stageSize is %ld, stageSize limit %ld, "
+                       "blockShapeM %ld, blockShapeN %ld!",
+                       stageSize, stageSize_, blockShapeM, blockShapeN);
         });
         int64_t loop = 0;
         int64_t stageOffset = 0;

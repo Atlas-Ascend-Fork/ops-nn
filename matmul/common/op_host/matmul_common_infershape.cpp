@@ -201,8 +201,8 @@ bool InferShapeBatchMatMul::InferShape()
 {
     if (shape_a.GetDimNum() < BATCH_MATMUL_MIN_SHAPE_SIZE || shape_b.GetDimNum() < BATCH_MATMUL_MIN_SHAPE_SIZE) {
         Ops::NN::ReportMatmulParamError(
-            op_name,
-            "[InferShape] Invalid input: The rank (number of dimensions) of tensors x1 and x2 must be at least 2.");
+            op_name, "[InferShape] Invalid input: rank of x1 is " + std::to_string(shape_a.GetDimNum()) +
+                         " and rank of x2 is " + std::to_string(shape_b.GetDimNum()) + ", both must be at least 2.");
         return false;
     }
     for (size_t i = 0; i < shape_a.GetDimNum(); ++i) {
@@ -343,7 +343,7 @@ static ge::graphStatus UpdateX2NewShape(const gert::InferShapeContext* context, 
         if (desc->GetDataType() == ge::DT_FLOAT && k_dim > 0 && n_dim > 0) {
             OP_CHECK_IF(
                 dim_num < 1UL,
-                Ops::NN::ReportMatmulParamError(op_name, "[InferShape] The shape of x2 should not smaller than 1"),
+                Ops::NN::ReportMatmulParamError(op_name, "[InferShape] The shape of x2 should not be smaller than 1"),
                 return ge::GRAPH_FAILED);
             bool trans_x2_float = CalculateTransX2Float(context, new_shape, trans_x1, trans_x2);
             if (trans_x2 || trans_x2_float) {
@@ -410,7 +410,8 @@ ge::graphStatus InferShapeForBatchMatMul(gert::InferShapeContext* context, const
 
     auto dim_num = std::max(shape_x1->GetDimNum(), shape_x2->GetDimNum());
     if (dim_num < 1 || dim_num > BATCH_MATMUL_MAX_SHAPE_SIZE) {
-        Ops::NN::ReportMatmulParamError(op_name, "[InferShape] The shape can only be in the range of 1 to 8.");
+        Ops::NN::ReportMatmulParamError(op_name, "[InferShape] Invalid dim num " + std::to_string(dim_num) +
+                                                     ", the shape can only be in the range of 1 to 8.");
         return ge::GRAPH_FAILED;
     }
 
@@ -458,9 +459,10 @@ static bool InitializeRange(size_t num, const std::vector<std::pair<int64_t, int
     }
     for (size_t i = 0; i < range.size(); ++i) {
         if (range.at(i).first < 0) {
-            Ops::NN::ReportMatmulParamError("MatMulCommon", std::string("[InferShapeRange] range[") +
-                                                                std::to_string(range.at(i).first) + ", " +
-                                                                std::to_string(range.at(i).second) + "] is incorrect.");
+            Ops::NN::ReportMatmulParamError(
+                "MatMulCommon", std::string("[InferShapeRange] range[") + std::to_string(range.at(i).first) + ", " +
+                                    std::to_string(range.at(i).second) +
+                                    "] is incorrect, the lower bound of range must be greater than or equal to 0.");
             return false;
         }
         if (range.at(i).second == INFINITE_RANGE) {

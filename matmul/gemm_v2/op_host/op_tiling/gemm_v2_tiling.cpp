@@ -62,8 +62,8 @@ static ge::graphStatus TilingPrepareForGemmV2(gert::TilingParseContext* context)
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::L0_C, compileInfoPtr->l0CSize);
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::L2, compileInfoPtr->l2Size);
     OP_LOGI(context->GetNodeName(),
-            "parse compile info success soc:%d, npu arch: %u, l1Size:%lu, l2Size:%lu, coreNum:%lu, supportL0c2out:%d,\
-            supportL12BtBf16:%d",
+            "parse compile info success soc:%d, npu arch: %u, l1Size:%lu Bytes, l2Size:%lu Bytes, coreNum:%lu, "
+            "supportL0c2out:%d, supportL12BtBf16:%d",
             static_cast<int>(compileInfoPtr->socVersion), compileInfoPtr->npuArch, compileInfoPtr->l1Size,
             compileInfoPtr->l2Size, compileInfoPtr->aicNum, compileInfoPtr->supportL0c2out,
             compileInfoPtr->supportL12BtBf16);

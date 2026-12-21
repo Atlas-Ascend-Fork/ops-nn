@@ -435,10 +435,14 @@ bool CheckMatmulBiasShape(const GNode& matmulNode, bool isDav3510)
     if (isDav3510) {
         FUSION_PASS_CHECK(
             biasDimNum > kBiasDimNumMax3510 || (biasDimNum == kBiasDimNumMax3510 && biasShape.GetDim(0) != 1),
-            OPS_LOG_D(kPassName, "DAV_3510 bias only supports [N], [1, N] or empty."), return false);
+            OPS_LOG_D(kPassName, "DAV_3510 bias only supports [N], [1, N] or empty, current bias dim num is [%zu].",
+                      biasDimNum),
+            return false);
     } else {
-        FUSION_PASS_CHECK(biasDimNum != kBiasDimNumOne, OPS_LOG_D(kPassName, "Bias only supports [N] or empty."),
-                          return false);
+        FUSION_PASS_CHECK(
+            biasDimNum != kBiasDimNumOne,
+            OPS_LOG_D(kPassName, "Bias only supports [N] or empty, current bias dim num is [%zu].", biasDimNum),
+            return false);
     }
     return CheckBiasLastDimMatch(matmulNode, biasShape);
 }

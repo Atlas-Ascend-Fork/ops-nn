@@ -207,7 +207,7 @@ public:
             }
         }
         ASCENDC_ASSERT(sizeof(DataTypeIn) >= sizeof(DataTypeOut), {
-            KERNEL_LOG(KERNEL_EORROR, "Unsupport dtype size %zu, %zu!", sizeof(DataTypeIn), sizeof(DataTypeOut));
+            KERNEL_LOG(KERNEL_EORROR, "Unsupported dtype size %zu, %zu!", sizeof(DataTypeIn), sizeof(DataTypeOut));
         });
     }
 

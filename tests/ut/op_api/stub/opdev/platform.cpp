@@ -75,7 +75,7 @@ int64_t PlatformInfo::GetBlockSize() const { return 0; }
 
 uint32_t PlatformInfo::GetCubeCoreNum() const { return GetCurrentPlatformInfoMock().coreNum_; }
 
-uint32_t PlatformInfo::GetVectorCoreNum() const { return 0; }
+uint32_t PlatformInfo::GetVectorCoreNum() const { return GetCurrentPlatformInfoMock().vectorCoreNum_; }
 
 bool PlatformInfo::GetFftsPlusMode() const { return true; }
 
@@ -133,5 +133,7 @@ void NpuArchManager::SetPlatformNpuArch(NpuArch npuArch)
 }
 
 void SetCubeCoreNum(uint32_t coreNum) { GetCurrentPlatformInfoMock().coreNum_ = coreNum; }
+
+void SetVectorCoreNum(uint32_t coreNum) { GetCurrentPlatformInfoMock().vectorCoreNum_ = coreNum; }
 
 } // namespace op

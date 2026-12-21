@@ -395,23 +395,27 @@ static inline bool CheckMatmulWeightNz(const aclTensor* mat1, const aclTensor* m
 {
     if (mat1->GetDataType() == op::DataType::DT_FLOAT || mat2->GetDataType() == op::DataType::DT_FLOAT ||
         mat1->GetDataType() != mat2->GetDataType()) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "invalid mat1 dtype [%s] or mat2 dtype [%s]",
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "invalid mat1 dtype [%s] or mat2 dtype [%s], "
+                "the dtypes of mat1 and mat2 must be the same and not DT_FLOAT",
                 op::ToString(mat1->GetDataType()).GetString(), op::ToString(mat2->GetDataType()).GetString());
         return false;
     }
     auto storageShape = mat2->GetStorageShape();
     auto storageShapeDim = storageShape.GetDimNum();
-    OP_CHECK(
-        storageShapeDim == 4,
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Only support mat2 storageShapeDim is 4, which are [%zu].", storageShapeDim),
-        return false);
+    OP_CHECK(storageShapeDim == 4,
+             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Only support mat2 whose storageShapeDim is 4, but got [%zu].",
+                     storageShapeDim),
+             return false);
 
     // Check storage shape Nz shape
     op::Shape weightNzShape = GetWeightNzShape(mat2, false);
     if (!CheckWeightNzStorageShape(weightNzShape, mat2->GetStorageShape())) {
-        OP_LOGE(
-            ACLNN_ERR_PARAM_INVALID,
-            "mat2's format only supports NZ, but now mat2's format is not NZ, please convert the input format to NZ.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "mat2 storage element count mismatch for NZ layout. Expected the element count of shape %s, "
+                "but got storage shape %s with format [%s]. Check the NZ layout and padding.",
+                op::ToString(weightNzShape).GetString(), op::ToString(storageShape).GetString(),
+                op::ToString(mat2->GetStorageFormat()).GetString());
         return false;
     }
 
@@ -454,7 +458,9 @@ static aclnnStatus AddmmCheckWeightNzParam(AclnnAddmmTensor& addmmTensor, int8_t
     if (addmmTensor.self->GetStorageFormat() != Format::FORMAT_ND ||
         addmmTensor.mat1->GetStorageFormat() != Format::FORMAT_ND ||
         addmmTensor.mat2->GetStorageFormat() != Format::FORMAT_FRACTAL_NZ) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Invalid format, Format of self is [%s], mat1 is [%s], mat2 is [%s].",
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "Invalid format, expect self [ND], mat1 [ND], mat2 [FRACTAL_NZ], but got self [%s], mat1 [%s], "
+                "mat2 [%s].",
                 op::ToString(addmmTensor.self->GetStorageFormat()).GetString(),
                 op::ToString(addmmTensor.mat1->GetStorageFormat()).GetString(),
                 op::ToString(addmmTensor.mat2->GetStorageFormat()).GetString());

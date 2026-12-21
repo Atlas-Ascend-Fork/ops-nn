@@ -868,3 +868,27 @@ TEST_F(GemmV3UtilWhiteboxTest, CheckGemmV3Support_Arch3510Supported)
     EXPECT_TRUE(
         gemm_util_whitebox::Ops::NN::CheckGemmV3Support(mat1, mat2, nullptr, out, mmOpInfo, kCubeMathKeepDtype));
 }
+
+TEST_F(l2_gemm_test, case_format_not_nd_invalid)
+{
+    float alpha = 1.0;
+    float beta = 0.0;
+    int64_t transA = 0;
+    int64_t transB = 0;
+    int8_t cubeMathType = ALLOW_FP32_DOWN_PRECISION;
+    test_run_inval({16, 16}, ACL_FLOAT, ACL_FORMAT_FRACTAL_NZ, {0, 2}, {16, 16}, ACL_FLOAT, ACL_FORMAT_ND, {0, 2},
+                   {16, 16}, ACL_FLOAT, ACL_FORMAT_ND, {0, 2}, {16, 16}, ACL_FLOAT, ACL_FORMAT_ND, alpha, beta, transA,
+                   transB, cubeMathType);
+}
+
+TEST_F(l2_gemm_test, case_k_axis_mismatch_invalid)
+{
+    float alpha = 1.0;
+    float beta = 0.0;
+    int64_t transA = 0;
+    int64_t transB = 0;
+    int8_t cubeMathType = ALLOW_FP32_DOWN_PRECISION;
+    test_run_inval({16, 8}, ACL_FLOAT, ACL_FORMAT_ND, {0, 2}, {16, 16}, ACL_FLOAT, ACL_FORMAT_ND, {0, 2}, {16, 16},
+                   ACL_FLOAT, ACL_FORMAT_ND, {0, 2}, {16, 16}, ACL_FLOAT, ACL_FORMAT_ND, alpha, beta, transA, transB,
+                   cubeMathType);
+}

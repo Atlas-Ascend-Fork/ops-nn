@@ -1307,3 +1307,17 @@ TEST_F(l2_baddbmm_test, aclnnInplaceBaddbmmExecute)
         delete executor;
     }
 }
+
+TEST_F(l2_baddbmm_test, case_batch_dim_not_broadcast)
+{
+    auto self = TensorDesc({2, 3, 5}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto batch1 = TensorDesc({2, 3, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto batch2 = TensorDesc({3, 4, 5}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto out = TensorDesc({2, 3, 5}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto beta = ScalarDesc(1.0f);
+    auto alpha = ScalarDesc(1.0f);
+    int8_t cubeMathType = ALLOW_FP32_DOWN_PRECISION;
+    auto ut = OP_API_UT(aclnnBaddbmm, INPUT(self, batch1, batch2, beta, alpha), OUTPUT(out), cubeMathType);
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}

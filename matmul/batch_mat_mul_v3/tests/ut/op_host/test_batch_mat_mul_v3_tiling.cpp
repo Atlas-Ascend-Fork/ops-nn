@@ -3605,4 +3605,49 @@ TEST(BatchMatMulV3StreamKReject, BadAivRatio)
     EXPECT_TRUE(ret == ge::GRAPH_SUCCESS || ret == ge::GRAPH_FAILED);
 }
 
+class BatchMatmulV3MergeBatchProbe : public optiling::batch_mat_mul_v3::BatchMatmulV3BaseTiling {
+public:
+    using BatchMatmulV3BaseTiling::BatchMatmulV3BaseTiling;
+    using BatchMatmulV3BaseTiling::MergeBatchAndMAxis;
+};
+
+TEST(BatchMatMulV3MergeBatchTest, MergeMExceedInt32StopsMerge)
+{
+    auto tilingData = gert::TilingData::CreateCap(sizeof(BatchMatmulTilingData));
+    gert::StorageShape shape = {{1, 16, 16}, {1, 16, 16}};
+    fe::PlatFormInfos platformInfo;
+    platformInfo.Init();
+    optiling::MatmulV3CompileInfo compileInfo;
+    auto workspace = gert::ContinuousVector::Create<size_t>(1);
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("BatchMatMulV3")
+                      .NodeIoNum(2, 1)
+                      .IrInstanceNum({1, 1})
+                      .InputShapes({&shape, &shape})
+                      .OutputShapes({&shape})
+                      .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(&platformInfo)
+                      .TilingData(tilingData.get())
+                      .Workspace(reinterpret_cast<gert::ContinuousVector*>(workspace.get()))
+                      .Build();
+    auto context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(context, nullptr);
+
+    BatchMatmulV3MergeBatchProbe tiling(context);
+    tiling.args_.opName = "BatchMatMulV3";
+    tiling.args_.isATrans = false;
+    tiling.args_.mValue = 65536UL;
+    tiling.compileInfo_.supportL0c2out = true;
+    tiling.batchInfo_.biasWithBatch = false;
+    tiling.batchInfo_.batchB = 1UL;
+    tiling.batchInfo_.batchA = 65536UL;
+
+    tiling.MergeBatchAndMAxis();
+    EXPECT_EQ(tiling.args_.mValue, 65536UL);
+    EXPECT_EQ(tiling.batchInfo_.batchA, 65536UL);
+}
+
 } // namespace

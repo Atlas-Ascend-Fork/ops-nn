@@ -67,7 +67,7 @@ TEST_F(l2_matmul_test, test_aligned_fp16_true_false)
     TensorDesc a_t_desc = TensorDesc({16, 32}, ACL_FLOAT16, ACL_FORMAT_ND, {1, 16}, 0, {32, 16});
     TensorDesc b_desc = TensorDesc({32, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
     TensorDesc out_desc = TensorDesc({16, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
-    cout << "-----------Testing trans_x1 = ture trans_x2 = false ----------" << endl;
+    cout << "-----------Testing trans_x1 = true trans_x2 = false ----------" << endl;
     MatMulCommonTest(a_t_desc, b_desc, out_desc, ACL_SUCCESS);
 }
 
@@ -87,7 +87,7 @@ TEST_F(l2_matmul_test, test_aligned_fp16_true_true)
     TensorDesc a_t_desc = TensorDesc({16, 32}, ACL_FLOAT16, ACL_FORMAT_ND, {1, 16}, 0, {32, 16});
     TensorDesc b_t_desc = TensorDesc({32, 16}, ACL_FLOAT16, ACL_FORMAT_ND, {1, 32}, 0, {16, 32});
     TensorDesc out_desc = TensorDesc({16, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
-    cout << "-----------Testing trans_x1 = true trans_x2 = ture ----------" << endl;
+    cout << "-----------Testing trans_x1 = true trans_x2 = true ----------" << endl;
     MatMulCommonTest(a_t_desc, b_t_desc, out_desc, ACL_SUCCESS);
 
     // K=1 转 Mul 时，两个转置输入都要恢复为逻辑形状。
@@ -1452,6 +1452,25 @@ namespace matmul_util_whitebox {
 const aclTensor* CallSetTensorToNDFormat(const aclTensor* input) { return SetTensorToNDFormat(input); }
 } // namespace matmul_util_whitebox
 
+namespace matmul_util_whitebox {
+bool CallCheckShapeValid(const aclTensor* self, const aclTensor* mat2, bool transposeX2, bool isSlice)
+{
+    return CheckShapeValid(self, mat2, transposeX2, isSlice);
+}
+bool CallCheckShapeValidWithTrans(const aclTensor* self, const aclTensor* mat2, int64_t transSelf, int64_t transMat2)
+{
+    return CheckShapeValidWithTrans(self, mat2, transSelf, transMat2);
+}
+op::Shape CallSwapLastTwoDimValue(const op::Shape& shape, int64_t last, int64_t secondLast)
+{
+    return SwapLastTwoDimValue(shape, last, secondLast);
+}
+aclnnStatus CallSetMmSupportFormat(const aclTensor* self, const aclTensor* mat2, Ops::NN::MmOpInfo& mmOpInfo)
+{
+    return Ops::NN::SetMmSupportFormat(self, mat2, mmOpInfo);
+}
+} // namespace matmul_util_whitebox
+
 using namespace op;
 
 namespace {
@@ -2758,4 +2777,53 @@ TEST_F(MatmulUtilWhiteboxTest, CheckMatmulV3Support_LegacyArchForceGrpAccForFp32
     fp16OpInfo.support_info.output_format = op::Format::FORMAT_ND;
     fp16OpInfo.shapeInfo.kDim = 4096;
     EXPECT_FALSE(matmul_util_whitebox::CallCheckMatmulV3Support(x1, x2, nullptr, fp16OpInfo, false, false, 0x4));
+}
+
+TEST_F(MatmulUtilWhiteboxTest, CheckShapeValid_KDimMismatch_LogsAndReturnsFalse)
+{
+    auto uniqueExecutor = CREATE_EXECUTOR();
+    ASSERT_NE(uniqueExecutor.get(), nullptr);
+    auto* executor = uniqueExecutor.get();
+    // self K = 8, mat2 K(非转置) = dim0 = 16 -> 不一致
+    const aclTensor* self = MakeTensor(executor, {4, 8}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
+    const aclTensor* mat2 = MakeTensor(executor, {16, 4}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
+    ASSERT_NE(self, nullptr);
+    ASSERT_NE(mat2, nullptr);
+    EXPECT_FALSE(matmul_util_whitebox::CallCheckShapeValid(self, mat2, false, false));
+}
+
+TEST_F(MatmulUtilWhiteboxTest, CheckShapeValidWithTrans_KDimMismatch_LogsAndReturnsFalse)
+{
+    auto uniqueExecutor = CREATE_EXECUTOR();
+    ASSERT_NE(uniqueExecutor.get(), nullptr);
+    auto* executor = uniqueExecutor.get();
+    // self 不转置 K = dim1 = 8, mat2 转置 K = dim1 = 16 -> 不一致
+    const aclTensor* self = MakeTensor(executor, {4, 8}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
+    const aclTensor* mat2 = MakeTensor(executor, {8, 16}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
+    ASSERT_NE(self, nullptr);
+    ASSERT_NE(mat2, nullptr);
+    EXPECT_FALSE(matmul_util_whitebox::CallCheckShapeValidWithTrans(self, mat2, 0, 1));
+}
+
+TEST_F(MatmulUtilWhiteboxTest, SwapLastTwoDimValue_DimNumTooSmall_LogsAndReturnsOriginal)
+{
+    op::Shape oneDim = op::Shape({8});
+    op::Shape out = matmul_util_whitebox::CallSwapLastTwoDimValue(oneDim, 1, 2);
+    // dimNum(1) < secondLast(2) 时仅打印校验日志并原样返回
+    EXPECT_EQ(out.GetDimNum(), 1);
+    EXPECT_EQ(out.GetDim(0), 8);
+}
+
+TEST_F(MatmulUtilWhiteboxTest, SetMmSupportFormat_NotNdNdNd_Logs)
+{
+    NpuArchManager archManager(NpuArch::DAV_1001);
+    auto uniqueExecutor = CREATE_EXECUTOR();
+    ASSERT_NE(uniqueExecutor.get(), nullptr);
+    auto* executor = uniqueExecutor.get();
+    const aclTensor* self = MakeTensor(executor, {4, 8}, op::DataType::DT_FLOAT16, op::Format::FORMAT_FRACTAL_NZ);
+    const aclTensor* mat2 = MakeTensor(executor, {8, 4}, op::DataType::DT_FLOAT16, op::Format::FORMAT_FRACTAL_NZ);
+    ASSERT_NE(self, nullptr);
+    ASSERT_NE(mat2, nullptr);
+    auto info = MakeMmOpInfo(op::DataType::DT_FLOAT16, op::DataType::DT_FLOAT16, op::DataType::DT_FLOAT16);
+    EXPECT_EQ(matmul_util_whitebox::CallSetMmSupportFormat(self, mat2, info), ACLNN_SUCCESS);
 }

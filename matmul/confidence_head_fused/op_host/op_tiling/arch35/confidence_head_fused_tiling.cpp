@@ -68,7 +68,9 @@ ge::graphStatus ConfidenceHeadFusedTiling::GetPlatformInfo()
     const uint64_t aivToAicRatio = platformInfo_.npuArch == NpuArch::DAV_3510 ? DUAL_AIV_PER_AIC : SINGLE_AIV_PER_AIC;
     OP_TILING_CHECK(
         platformInfo_.aicNum == 0 || platformInfo_.aivNum != aivToAicRatio * platformInfo_.aicNum,
-        OP_LOGE(context_->GetNodeName(), "ConfidenceHeadFused requires aivNum == aicNum * %lu.", aivToAicRatio),
+        OP_LOGE(context_->GetNodeName(),
+                "ConfidenceHeadFused requires aivNum == aicNum * %lu, but aivNum is [%lu] and aicNum is [%lu].",
+                aivToAicRatio, platformInfo_.aivNum, platformInfo_.aicNum),
         return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }

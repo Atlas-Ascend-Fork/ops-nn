@@ -95,7 +95,7 @@ TEST_F(l2_mm_test, test_aligned_fp16_true_false)
     TensorDesc a_t_desc = TensorDesc({16, 32}, ACL_FLOAT16, ACL_FORMAT_ND, {1, 16}, 0, {32, 16});
     TensorDesc b_desc = TensorDesc({32, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
     TensorDesc out_desc = TensorDesc({16, 16}, ACL_FLOAT16, ACL_FORMAT_ND).Precision(0.005, 0.005);
-    cout << "-----------Testing trans_x1 = ture trans_x2 = false ----------" << endl;
+    cout << "-----------Testing trans_x1 = true trans_x2 = false ----------" << endl;
     MmCommonTest(a_t_desc, b_desc, out_desc, ACL_SUCCESS);
 }
 
@@ -115,7 +115,7 @@ TEST_F(l2_mm_test, test_aligned_fp16_true_true)
     TensorDesc a_t_desc = TensorDesc({16, 32}, ACL_FLOAT16, ACL_FORMAT_ND, {1, 16}, 0, {32, 16});
     TensorDesc b_t_desc = TensorDesc({32, 16}, ACL_FLOAT16, ACL_FORMAT_ND, {1, 32}, 0, {16, 32});
     TensorDesc out_desc = TensorDesc({16, 16}, ACL_FLOAT16, ACL_FORMAT_ND).Precision(0.005, 0.005);
-    cout << "-----------Testing trans_x1 = true trans_x2 = ture ----------" << endl;
+    cout << "-----------Testing trans_x1 = true trans_x2 = true ----------" << endl;
     MmCommonTest(a_t_desc, b_t_desc, out_desc, ACL_SUCCESS);
 }
 

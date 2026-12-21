@@ -35,6 +35,7 @@
 #include <vector>
 
 #include "ge/fusion/pass/pattern_fusion_pass.h"
+#include "graph/utils/type_utils.h"
 #include "log/log.h"
 #include "platform/platform_info.h"
 #include "common/inc/error_util.h"
@@ -135,9 +136,14 @@ bool CheckTransposeFusion(const GNode& transposeNode, int32_t inputIndex, DataTy
 
     auto outConsumers = transposeNode.GetOutDataNodesAndPortIndexs(0);
     FUSION_PASS_CHECK(inputIndex == 0 && outConsumers.size() != 1,
-                      OPS_LOG_W(kPassName, "when input index is 0, Transpose output is not 1."), return false);
+                      OPS_LOG_W(kPassName, "For input 0, expected one consumer of Transpose output 0, but got %zu.",
+                                outConsumers.size()),
+                      return false);
     FUSION_PASS_CHECK(inputIndex == 1 && outConsumers.size() != 1 && dataDtype != DT_FLOAT16 && dataDtype != DT_BF16,
-                      OPS_LOG_W(kPassName, "input index is 1 and dtype isn't fp16 or bf16, transpose out is not 1."),
+                      OPS_LOG_W(kPassName,
+                                "For input 1 with dtype %s, expected one consumer of Transpose output 0, but got %zu. "
+                                "Only FP16 and BF16 allow other consumer counts.",
+                                TypeUtils::DataTypeToSerialString(dataDtype).c_str(), outConsumers.size()),
                       return false);
 
     auto outControlNodes = transposeNode.GetOutControlNodes();
@@ -316,19 +322,21 @@ Status ProcessNode(const GraphPtr& graph, GNode& matmulNode, CustomPassContext& 
 {
     TensorDesc inputDesc1;
     if (matmulNode.GetInputDesc(1, inputDesc1) != GRAPH_SUCCESS) {
-        OPS_LOG_E(kPassName, "The input desc is null.");
+        OPS_LOG_E(kPassName, "Get input desc failed, skip transpose fusion.");
         return GRAPH_NOT_CHANGED;
     }
 
     DataType dataDtype = inputDesc1.GetDataType();
     if (dataDtype != DT_FLOAT16 && dataDtype != DT_FLOAT && dataDtype != DT_BF16) {
-        OPS_LOG_W(kPassName, "Transpose MatMul Fusion only supports float16 and float32 and bfloat16.");
+        OPS_LOG_W(kPassName,
+                  "Transpose MatMul Fusion only supports float16, float32 and bfloat16, current dtype is %s.",
+                  TypeUtils::DataTypeToSerialString(dataDtype).c_str());
         return GRAPH_NOT_CHANGED;
     }
 
     AscendString opType;
-    FUSION_PASS_CHECK(matmulNode.GetType(opType) != GRAPH_SUCCESS, OPS_LOG_E(kPassName, "Get matmul node type failed."),
-                      return GRAPH_NOT_CHANGED);
+    FUSION_PASS_CHECK(matmulNode.GetType(opType) != GRAPH_SUCCESS,
+                      OPS_LOG_E(kPassName, "Get matmul node type failed, skip fusion pass."), return GRAPH_NOT_CHANGED);
     // BatchMatMul/BatchMatMulV2 用 "adj_x" 前缀，MatMul/MatMulV2 用 "transpose_x" 前缀
     const char* attrPrefix = IsBatchOp(opType) ? "adj_x" : "transpose_x";
 

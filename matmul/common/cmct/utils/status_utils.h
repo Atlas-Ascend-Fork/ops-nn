@@ -80,13 +80,13 @@ constexpr const char* GetStatusString(Status status)
         }                             \
     } while (0)
 
-#define CMCT_CHECK(status)                                                        \
-    do {                                                                          \
-        Status ret = status;                                                      \
-        if (ret != Status::success) {                                             \
-            std::cerr << "Got cmct error: " << GetStatusString(ret) << std::endl; \
-            return;                                                               \
-        }                                                                         \
+#define CMCT_CHECK(status)                                                   \
+    do {                                                                     \
+        Status ret = status;                                                 \
+        if (ret != Status::success) {                                        \
+            std::cerr << "Got error: " << GetStatusString(ret) << std::endl; \
+            return;                                                          \
+        }                                                                    \
     } while (0)
 
 } // namespace Gemm

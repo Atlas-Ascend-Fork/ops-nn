@@ -455,9 +455,10 @@ ge::graphStatus GemmSyrkTiling::DoTiling()
 ge::graphStatus GemmSyrkTiling::PostTiling()
 {
     const size_t sizeTilingData = sizeof(GemmSyrkTilingData);
-    OP_TILING_CHECK(sizeTilingData % sizeof(uint64_t) != 0,
-                    OP_LOGE(context_->GetNodeName(), "tiling data size[%zu] is not aligned to 8", sizeTilingData),
-                    return ge::GRAPH_FAILED);
+    OP_TILING_CHECK(
+        sizeTilingData % sizeof(uint64_t) != 0,
+        OP_LOGE(context_->GetNodeName(), "tiling data size[%zu] bytes is not aligned to 8 bytes", sizeTilingData),
+        return ge::GRAPH_FAILED);
     OPS_CHECK_NULL_WITH_CONTEXT(context_, context_->GetRawTilingData());
     context_->GetRawTilingData()->SetDataSize(sizeTilingData);
     context_->SetBlockDim(tilingData_.usedCoreNum);

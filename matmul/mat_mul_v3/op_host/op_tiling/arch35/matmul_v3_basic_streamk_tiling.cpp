@@ -230,7 +230,7 @@ bool CheckStreamKSKFp32SplitKSupport(const MatmulV3CompileInfo& compileInfo, con
     uint64_t mCnt = MathUtil::CeilDivision(args.mValue, alignValue);
     uint64_t nCnt = MathUtil::CeilDivision(args.nValue, alignValue);
     if (mCnt * nCnt > compileInfo.aicNum / NUM_TWO && !isSKSupport) {
-        OP_LOGD(args.opName, "MatMulV3 tiling unenable state is DoStreamK mCnt[%lu], nCnt[%lu]", mCnt, nCnt);
+        OP_LOGD(args.opName, "MatMulV3 tiling disable state is DoStreamK mCnt[%lu], nCnt[%lu]", mCnt, nCnt);
         return false;
     }
     // FP32保精度场景可绕过半核限制，按实际分块判断是否有尾块可切K
@@ -393,7 +393,7 @@ bool CheckStreamKSKTilingDav3510(const MatmulV3CompileInfo& compileInfo, const M
     constexpr uint64_t STREAM_K_MIN_K_THRESHOLD = 8192UL;
     if (ops::CeilAlign(static_cast<uint64_t>(args.kValue), BASIC_BLOCK_SIZE_256) <
         std::max(STREAM_K_MIN_K_THRESHOLD, compileInfo.aicNum * BASIC_BLOCK_K_256_BYTE) / args.aDtypeSize) {
-        OP_LOGD(args.opName, "MatMulV3 tiling unenable state is DoStreamK value[%lu]", args.kValue);
+        OP_LOGD(args.opName, "MatMulV3 tiling disable state is DoStreamK value[%lu]", args.kValue);
         return false;
     }
     bool isFp32 = args.aType == ge::DT_FLOAT && args.bType == ge::DT_FLOAT && !args.isHf32;

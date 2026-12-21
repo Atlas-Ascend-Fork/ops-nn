@@ -318,7 +318,7 @@ static bool CheckBiasShape(const aclTensor* bias, const aclTensor* x2)
     const auto& biasShape = bias->GetViewShape();
     const size_t biasDimNum = biasShape.GetDimNum();
     if (biasDimNum != 1 && biasDimNum != DIM_LEN_MIN) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Input dimension of bias cannot be larger than 2");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The dimension of bias must be 1 or 2, but got %zu.", biasDimNum);
         return false;
     }
     const auto& x2Shape = x2->GetViewShape();
@@ -467,7 +467,9 @@ static bool CheckFmmWithScaleAddScenario(const aclTensor* x1, const aclTensor* x
     if (!CheckScaleAddShape(x1->GetViewShape(), x2->GetViewShape(), x3->GetViewShape(), y->GetViewShape())) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID,
                 "scale_add requires [M,K] * [K,N] + [M,N] -> [M,N], optionally with a matching batch axis, "
-                "and positive dimensions.");
+                "and positive dimensions, but got x1 %s, x2 %s, x3 %s, y %s.",
+                op::ToString(x1->GetViewShape()).GetString(), op::ToString(x2->GetViewShape()).GetString(),
+                op::ToString(x3->GetViewShape()).GetString(), op::ToString(y->GetViewShape()).GetString());
         return false;
     }
     return true;

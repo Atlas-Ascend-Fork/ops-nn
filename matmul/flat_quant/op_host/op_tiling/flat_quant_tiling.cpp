@@ -717,8 +717,8 @@ static ge::graphStatus TilingPrepareTiling(gert::TilingParseContext* context)
     OP_CHECK_IF(compileInfo->aicNum <= 0,
                 ReportTilingStageError(context->GetNodeName(),
                                        "the AIC core count (" + std::to_string(compileInfo->aicNum) +
-                                           ") reported by the platform is invalid; check the SoC and OPP package "
-                                           "installation"),
+                                           ") reported by the platform is invalid, aicNum must be a positive integer; "
+                                           "check the SoC and OPP package installation"),
                 return ge::GRAPH_FAILED);
     if (compileInfo->npuArch == Ops::Base::DAV_3510) {
         OP_CHECK_IF(compileInfo->aivNum != (compileInfo->aicNum * 2), // aivNum must == aicNum*2
@@ -733,8 +733,12 @@ static ge::graphStatus TilingPrepareTiling(gert::TilingParseContext* context)
         // dav9201/dav9202(v121): AIC:AIV = 1:1
         OP_CHECK_IF(compileInfo->aivNum != compileInfo->aicNum,
                     OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
-                        context->GetNodeName(), "flat_quant_tiling", std::to_string(compileInfo->aivNum).c_str(),
-                        "flatQuantTiling is only supported for aivNum == aicNum on v121"),
+                        context->GetNodeName() != nullptr ? context->GetNodeName() : "nil", "flat_quant_tiling",
+                        std::to_string(compileInfo->aivNum).c_str(),
+                        (std::string("flatQuantTiling is only supported for aivNum == aicNum on dav9201/dav9202, "
+                                     "but aivNum is ") +
+                         std::to_string(compileInfo->aivNum) + " and aicNum is " + std::to_string(compileInfo->aicNum))
+                            .c_str()),
                     return ge::GRAPH_FAILED);
     }
 

@@ -79,7 +79,9 @@ inline static aclnnStatus CheckMmInputParams(const aclTensor* self, const aclTen
         const auto outFormat = ge::GetPrimaryFormat(out->GetStorageFormat());
         OP_CHECK(selfFormat != Format::FORMAT_FRACTAL_NZ && outFormat != Format::FORMAT_FRACTAL_NZ,
                  OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                         "aclnnMm does not support FRACTAL_NZ storage for self or out on Atlas A2/A3."),
+                         "aclnnMm does not support FRACTAL_NZ storage for self or out on Atlas A2/A3, "
+                         "now self format is [%d], out format is [%d].",
+                         static_cast<int32_t>(selfFormat), static_cast<int32_t>(outFormat)),
                  return ACLNN_ERR_PARAM_INVALID);
     }
 

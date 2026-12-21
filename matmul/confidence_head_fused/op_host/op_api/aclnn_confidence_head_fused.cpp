@@ -76,7 +76,7 @@ static bool CheckShapeValid(const aclTensor* hidden, const aclTensor* weight, co
 {
     size_t rank = hidden->GetViewShape().GetDimNum();
     if (rank != MATRIX_DIM_NUM && rank != BATCH_MATRIX_DIM_NUM) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "hidden must be 2D or 3D.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "hidden must be 2D or 3D, but got [%zu] dims.", rank);
         return false;
     }
     OP_CHECK_WRONG_DIMENSION(weight, 1, return false);
@@ -96,7 +96,8 @@ static bool CheckShapeValid(const aclTensor* hidden, const aclTensor* weight, co
         return false;
     }
     if (temperatureOptional != nullptr && temperatureOptional->GetViewShape().GetDim(0) != 1) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "temperatureOptional must have shape [1].");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "temperatureOptional must have shape [1], but got [%ld].",
+                temperatureOptional->GetViewShape().GetDim(0));
         return false;
     }
     if (biasOptional != nullptr && biasOptional->GetViewShape().GetDim(0) != hidden->GetViewShape().GetDim(rank - 2)) {

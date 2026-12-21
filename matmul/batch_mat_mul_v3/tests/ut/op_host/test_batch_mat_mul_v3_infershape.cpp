@@ -1236,4 +1236,44 @@ TEST_F(TestBatchMatMulV3InferShapeRange, Gpt2200BBiasLen0)
     EXPECT_EQ(*(holder.GetContext<gert::InferShapeRangeContext>()->GetOutputShapeRange(0)), target_out_shape_range);
 }
 
+TEST_F(TestBatchMatMulV3InferShape, DimNumGreaterThan8)
+{
+    auto opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl("BatchMatMulV3");
+    ASSERT_NE(opImpl, nullptr);
+    ASSERT_TRUE(opImpl->infer_shape != nullptr);
+    auto infer_shape_func = opImpl->infer_shape;
+    gert::StorageShape x1_shape = {{2, 2, 2, 2, 2, 2, 2, 2, 2}, {2, 2, 2, 2, 2, 2, 2, 2, 2}};
+    gert::StorageShape x2_shape = {{2, 2, 2, 2, 2, 2, 2, 2, 2}, {2, 2, 2, 2, 2, 2, 2, 2, 2}};
+    gert::StorageShape output_shape = {{}, {}};
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(2, 1)
+                      .IrInstanceNum({1, 1})
+                      .InputShapes({&x1_shape, &x2_shape})
+                      .OutputShapes({&output_shape})
+                      .NodeAttrs({{"adj_x1", Ops::NN::AnyValue::CreateFrom<bool>(false)},
+                                  {"adj_x2", Ops::NN::AnyValue::CreateFrom<bool>(false)}})
+                      .Build();
+    EXPECT_EQ(infer_shape_func(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
+}
+
+TEST_F(TestBatchMatMulV3InferShape, RankLessThan2WithNegativeDim)
+{
+    auto opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl("BatchMatMulV3");
+    ASSERT_NE(opImpl, nullptr);
+    ASSERT_TRUE(opImpl->infer_shape != nullptr);
+    auto infer_shape_func = opImpl->infer_shape;
+    gert::Shape x1_shape = {-3};
+    gert::Shape x2_shape = {-3};
+    gert::Shape output_shape = {};
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(2, 1)
+                      .IrInstanceNum({1, 1})
+                      .InputShapes({&x1_shape, &x2_shape})
+                      .OutputShapes({&output_shape})
+                      .NodeAttrs({{"adj_x1", Ops::NN::AnyValue::CreateFrom<bool>(false)},
+                                  {"adj_x2", Ops::NN::AnyValue::CreateFrom<bool>(false)}})
+                      .Build();
+    EXPECT_EQ(infer_shape_func(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
+}
+
 } // namespace

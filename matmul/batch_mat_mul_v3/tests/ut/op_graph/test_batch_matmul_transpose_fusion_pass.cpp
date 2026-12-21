@@ -256,6 +256,33 @@ std::shared_ptr<Graph> BuildGraph(const std::string& name, const GraphConfig& cf
         {EsTensorHolder(graphBuilder.GetCGraphBuilder()->GetTensorHolderFromNode(node, 0))});
 }
 
+std::shared_ptr<Graph> BuildMatMulWithMissingInput1Desc(const std::string& name)
+{
+    auto graphBuilder = EsGraphBuilder(name.c_str());
+    auto* graph = graphBuilder.GetCGraphBuilder()->GetGraph();
+
+    auto x1Desc = MakeTensorDesc({DIM_128, DIM_256}, DT_FLOAT16);
+    auto outDesc = MakeTensorDesc({DIM_128, DIM_64}, DT_FLOAT16);
+
+    auto dataX1 = graphBuilder.CreateInput(0, "dataX1", DT_FLOAT16, FORMAT_ND, {DIM_128, DIM_256});
+    dataX1.GetProducer()->UpdateOutputDesc(0, x1Desc);
+
+    auto node = CompliantNodeBuilder(graph)
+                    .OpType("MatMul")
+                    .Name(name.c_str())
+                    .IrDefInputs({{"x1", CompliantNodeBuilder::kEsIrInputRequired, ""}})
+                    .IrDefOutputs({{"y", CompliantNodeBuilder::kEsIrOutputRequired, ""}})
+                    .IrDefAttrs({{"transpose_x1", CompliantNodeBuilder::kEsAttrRequired, "Bool", CreateFrom(false)},
+                                 {"transpose_x2", CompliantNodeBuilder::kEsAttrRequired, "Bool", CreateFrom(false)}})
+                    .Build();
+    AddEdgeAndUpdatePeerDesc(*graph, *dataX1.GetProducer(), dataX1.GetProducerOutIndex(), node, 0);
+    node.UpdateInputDesc(0, x1Desc);
+    node.UpdateOutputDesc(0, outDesc);
+
+    return graphBuilder.BuildAndReset(
+        {EsTensorHolder(graphBuilder.GetCGraphBuilder()->GetTensorHolderFromNode(node, 0))});
+}
+
 } // namespace
 
 class BatchMatMulTransposeFusionPassTest : public testing::Test {
@@ -554,4 +581,14 @@ TEST_F(BatchMatMulTransposeFusionPassTest, InvalidPermBatchTransposedShouldNotFu
     EXPECT_EQ(pass.Run(graph, passContext), GRAPH_NOT_CHANGED);
 
     EXPECT_EQ(CountNodes(graph, "Transpose") + CountNodes(graph, "TransposeD"), 1);
+}
+
+TEST_F(BatchMatMulTransposeFusionPassTest, MissingInput1DescShouldNotFuse)
+{
+    auto graph = BuildMatMulWithMissingInput1Desc("matmul_missing_input1_desc");
+    ASSERT_NE(graph, nullptr);
+
+    CustomPassContext passContext;
+    TestablePass pass;
+    EXPECT_EQ(pass.Run(graph, passContext), GRAPH_NOT_CHANGED);
 }

@@ -60,7 +60,9 @@ static inline bool CheckFormat(const aclTensor* A, const aclTensor* B, const acl
 {
     if (A->GetStorageFormat() != Format::FORMAT_ND || B->GetStorageFormat() != Format::FORMAT_ND ||
         C->GetStorageFormat() != Format::FORMAT_ND || out->GetStorageFormat() != Format::FORMAT_ND) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Format only support ND");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Format only supports ND, but got A [%s], B [%s], C [%s], out [%s]",
+                op::ToString(A->GetStorageFormat()).GetString(), op::ToString(B->GetStorageFormat()).GetString(),
+                op::ToString(C->GetStorageFormat()).GetString(), op::ToString(out->GetStorageFormat()).GetString());
         return false;
     }
     return true;
@@ -100,7 +102,8 @@ static inline bool CheckMatmul(const aclTensor* A, const aclTensor* B, int64_t t
     auto kDimA = static_cast<bool>(transA) ? (A->GetViewShape())[0] : (A->GetViewShape())[1];
     auto kDimB = static_cast<bool>(transB) ? (B->GetViewShape())[1] : (B->GetViewShape())[0];
     if (kDimA != kDimB) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The k-axis of the two inputs are different.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The k-axis of the two inputs is different, kDimA is %ld, kDimB is %ld.",
+                kDimA, kDimB);
         return false;
     }
 

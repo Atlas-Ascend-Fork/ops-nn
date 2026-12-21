@@ -68,7 +68,12 @@ ge::graphStatus InferDataTypeForFusedMatMul(gert::InferDataTypeContext* context)
     const ge::DataType cDtype = context->GetOptionalInputDataType(kFusedMatMulX3Idx);
 
     OP_CHECK_IF(!IsFusedMatMulInputDtype(aDtype) || !IsFusedMatMulInputDtype(bDtype),
-                CUBE_INNER_ERR_REPORT(context->GetNodeName(), "input dtype not support"), return ge::GRAPH_FAILED);
+                CUBE_INNER_ERR_REPORT(context->GetNodeName(),
+                                      "the input dtype is not supported, x1 dtype is %s, x2 dtype is %s, only "
+                                      "float16/float32/bfloat16 are supported.",
+                                      ge::TypeUtils::DataTypeToSerialString(aDtype).c_str(),
+                                      ge::TypeUtils::DataTypeToSerialString(bDtype).c_str()),
+                return ge::GRAPH_FAILED);
 
     OP_CHECK_IF(
         aDtype != bDtype,
@@ -82,7 +87,13 @@ ge::graphStatus InferDataTypeForFusedMatMul(gert::InferDataTypeContext* context)
     if (biasDtype != ge::DT_UNDEFINED) {
         const bool biasOk = isQuant ? biasDtype == ge::DT_FLOAT16 :
                                       (!isScaleAdd && (biasDtype == aDtype || biasDtype == ge::DT_FLOAT));
-        OP_CHECK_IF(!biasOk, CUBE_INNER_ERR_REPORT(context->GetNodeName(), "bias input dtype not support"),
+        OP_CHECK_IF(!biasOk,
+                    CUBE_INNER_ERR_REPORT(context->GetNodeName(),
+                                          "the bias input dtype is not supported, bias dtype is %s, x1 dtype is %s, "
+                                          "supported range is same as x1 dtype or float32 (float16 for quant, no "
+                                          "bias for scale_add).",
+                                          ge::TypeUtils::DataTypeToSerialString(biasDtype).c_str(),
+                                          ge::TypeUtils::DataTypeToSerialString(aDtype).c_str()),
                     return ge::GRAPH_FAILED);
     }
 

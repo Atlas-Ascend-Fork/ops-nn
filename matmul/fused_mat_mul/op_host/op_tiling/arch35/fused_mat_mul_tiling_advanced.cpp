@@ -195,8 +195,10 @@ void FusedMatMulTiling::ExtractAttrFlags()
 // ====== Phase 7: ValidateOpSpecific (constraints not needing batchInfo) ======
 ge::graphStatus FusedMatMulTiling::ValidateOpSpecific()
 {
-    OP_TILING_CHECK(innerPrecise_ != INNER_PRECISE_HIGH_PRECISION && innerPrecise_ != INNER_PRECISE_HIGH_PERFORMANCE,
-                    CUBE_INNER_ERR_REPORT(args_.opName, "inner_precise only supports 0 or 1"), return ge::GRAPH_FAILED);
+    OP_TILING_CHECK(
+        innerPrecise_ != INNER_PRECISE_HIGH_PRECISION && innerPrecise_ != INNER_PRECISE_HIGH_PERFORMANCE,
+        CUBE_INNER_ERR_REPORT(args_.opName, "inner_precise only supports 0 or 1, but got %ld.", innerPrecise_),
+        return ge::GRAPH_FAILED);
 
     // alpha/beta 仅 scale_add 消费；sigmoid 由其分支单独要求为 1。其余 opType 传入非默认值会被静默丢弃，
     // 但直接报错会误杀 beta=0 等显式传值的合法调用，降级为告警（不拦截）。
@@ -241,11 +243,15 @@ ge::graphStatus FusedMatMulTiling::ValidateOpSpecific()
     // Sigmoid: positive K, default scales, and 2D inputs/output.
     if (opType_ == "sigmoid") {
         const auto* attrs = context_->GetAttrs();
-        const auto* alpha = attrs->GetAttrPointer<float>(ATTR_ALPHA_IDX);
-        const auto* beta = attrs->GetAttrPointer<float>(ATTR_BETA_IDX);
-        OP_TILING_CHECK((alpha != nullptr && *alpha != DEFAULT_ALPHA) || (beta != nullptr && *beta != DEFAULT_BETA),
-                        CUBE_INNER_ERR_REPORT(args_.opName, "alpha and beta must both be 1 for sigmoid op type"),
-                        return ge::GRAPH_FAILED);
+        const auto* alpha = attrs != nullptr ? attrs->GetAttrPointer<float>(ATTR_ALPHA_IDX) : nullptr;
+        const auto* beta = attrs != nullptr ? attrs->GetAttrPointer<float>(ATTR_BETA_IDX) : nullptr;
+        OP_TILING_CHECK(
+            (alpha != nullptr && *alpha != DEFAULT_ALPHA) || (beta != nullptr && *beta != DEFAULT_BETA),
+            CUBE_INNER_ERR_REPORT(args_.opName,
+                                  "alpha and beta must both be 1 for sigmoid op type, but got alpha "
+                                  "%f, beta %f.",
+                                  alpha == nullptr ? DEFAULT_ALPHA : *alpha, beta == nullptr ? DEFAULT_BETA : *beta),
+            return ge::GRAPH_FAILED);
         OP_TILING_CHECK(
             args_.kValue == 0UL,
             CUBE_INNER_ERR_REPORT(args_.opName, "The K-axis of x1 and x2 must be greater than 0 for sigmoid op type"),

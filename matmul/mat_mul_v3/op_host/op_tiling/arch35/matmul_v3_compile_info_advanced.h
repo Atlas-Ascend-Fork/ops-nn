@@ -53,7 +53,7 @@ inline ge::graphStatus InitCompileInfo(fe::PlatFormInfos* platformInfo, MatmulV3
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::L2, compileInfoPtr->l2Size);
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::BT, compileInfoPtr->btSize);
     OP_LOGI("MatMul",
-            "parse compile info success soc:%d, npuArch:%u, "
+            "parse compile info success soc:%d, npuArch:%u, unit:byte, "
             "aicNum:%lu, aivNum:%lu, ubSize:%lu, l1Size:%lu, l2Size:%lu, l0ASize:%lu, "
             "l0BSize:%lu, "
             "l0CSize:%lu, btSize:%lu",

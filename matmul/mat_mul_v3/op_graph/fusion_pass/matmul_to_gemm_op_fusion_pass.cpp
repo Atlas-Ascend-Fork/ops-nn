@@ -271,7 +271,12 @@ bool CheckShapeValid(const GemmOpArgs& args, uint32_t aiCoreCnt)
     bool mnValid = args.mValue >= kCacheLine && args.nValue >= kCacheLine;
     bool kValid = args.kValue > kBasicBlockSize256;
     bool shapeAswt = notSkTiling && mnValid && kValid;
-    FUSION_PASS_CHECK(!shapeAswt, OPS_LOG_I(kPassName, "Not support this shape in gemmV3."), return false);
+    FUSION_PASS_CHECK(!shapeAswt,
+                      OPS_LOG_I(kPassName,
+                                "Not support this shape in gemmV3, m=%lu, n=%lu, k=%lu, notSkTiling=%d, mnValid=%d, "
+                                "kValid=%d.",
+                                args.mValue, args.nValue, args.kValue, notSkTiling, mnValid, kValid),
+                      return false);
     return true;
 }
 
@@ -280,7 +285,7 @@ bool ValidateMatMulDesc(const GNode& nodeMatmul, bool supportL12btBf16, TensorDe
 {
     FUSION_PASS_CHECK(
         nodeMatmul.GetInputsSize() != static_cast<size_t>(kBaseNodeNum),
-        OPS_LOG_I(kPassName, "nodeMatmul should only have 2 input, actual %zu.", nodeMatmul.GetInputsSize()),
+        OPS_LOG_I(kPassName, "nodeMatmul should only have 2 inputs, actual %zu.", nodeMatmul.GetInputsSize()),
         return false);
 
     FUSION_PASS_CHECK(nodeMatmul.GetInputDesc(0, aTensor) != GRAPH_SUCCESS,
@@ -744,7 +749,7 @@ bool MatmulToGemmOpFusionPass::MeetRequirements(const std::unique_ptr<MatchResul
     FUSION_PASS_CHECK(!CheckNodeAssignAdd(nodeAssignAdd),
                       OPS_LOG_I(kPassName, "Node AssignAdd check not passed; fusion is not supported."), return false);
     FUSION_PASS_CHECK(!CheckAssignAddInputControl(nodeAssignAdd),
-                      OPS_LOG_I(kPassName, "Node AssignAdd have input control edge, not support to do fusion."),
+                      OPS_LOG_I(kPassName, "Node AssignAdd has an input control edge, so fusion is not supported."),
                       return false);
     OPS_LOG_D(kPassName, "MatmulToGemmOpFusionPass requirements met.");
     return true;

@@ -1966,14 +1966,11 @@ TEST_F(BatchMatmulL0OpDirectTest, L0_NzFp162Fp32_InferShapeFail)
 //   该 .cpp 同时被编译进 libophost_nn_opapi.so（公开入口用例经 so 内同源实现执行，gcov 按源文件路径合并统计）。
 // 平台注入：UT 桩 tests/ut/op_api/stub/opdev/platform.{h,cpp} 提供
 //   - NpuArchManager（3510/1001 等 arch 注入，RAII 恢复，经符号拦截对 so 内代码同样生效）；
-//   - SetCubeCoreNum（AI Core 数注入，本段用 CoreNumGuard 保存/恢复避免用例间污染）。
+//   - SetCubeCoreNum / SetVectorCoreNum（AI Core / Vector Core 数注入，本段用 CoreNumGuard /
+//     VectorCoreNumGuard 保存/恢复避免用例间污染）。
 //   rtGetSocSpec 由本 TU 内置确定性桩提供（宏改名仅重写被 include 的源文件副本，见下方说明），
 //   返回 l0a/l0b=65536、l0c=262144、l1=524288（与本机 ascend910b 真实规格探针实测一致），
 //   使直调白盒用例不依赖门禁机的真实运行时（CI 门禁机 rtGetSocSpec 查询失败会导致期望 true 用例回归）。
-// 本 UT 框架下不可达分支（如实记录，未硬凑）：
-//   - CheckStreamKNonContiguousShapeSupport L610（return true）：桩 GetVectorCoreNum 恒返回 0，
-//     aiv==2*aic 仅当 aic==0 时成立，而 aic==0 时末行 batchNum*mCnt*nCnt>=1 > 0 恒成立必返 false；
-//   - CheckNonContiguousTranspose L635~636（streamk 命中出口）：同上，CheckStreamK 无法返回 true。
 
 #include <cstdint>
 #include <dlfcn.h>
@@ -2189,6 +2186,16 @@ struct CoreNumGuard {
         op::SetCubeCoreNum(newNum);
     }
     ~CoreNumGuard() { op::SetCubeCoreNum(old_); }
+    uint32_t old_;
+};
+
+// RAII 保存/恢复桩平台 Vector Core 数，避免用例间相互污染
+struct VectorCoreNumGuard {
+    explicit VectorCoreNumGuard(uint32_t newNum) : old_(op::GetCurrentPlatformInfoMock().vectorCoreNum_)
+    {
+        op::SetVectorCoreNum(newNum);
+    }
+    ~VectorCoreNumGuard() { op::SetVectorCoreNum(old_); }
     uint32_t old_;
 };
 
@@ -2498,8 +2505,6 @@ TEST_F(BatchMatmulL0OpDirectTest, Util_CheckMergeBatch_BatchNotEqual_False)
 }
 
 // ===================== L584~610 CheckStreamKNonContiguousShapeSupport =====================
-// 说明：桩 GetVectorCoreNum 恒 0，仅 aicoreNum==0 时可通过 aiv==2*aic 检查（L581），
-//       此时末行 batchNum*mCnt*nCnt>=1 > 0 恒成立（L607），故 L610 return true 在本框架不可达。
 
 // L590~593：FP32 且未开 HF32 且 K > 200 万 -> false（保精度走基础模板）
 TEST_F(BatchMatmulL0OpDirectTest, Util_CheckStreamK_Fp32Keep_LargeK_False)
@@ -2557,6 +2562,21 @@ TEST_F(BatchMatmulL0OpDirectTest, Util_CheckStreamK_Fp32Keep_Align32_False)
     EXPECT_FALSE(bmmu::CheckStreamKNonContiguousShapeSupport(self, mat2, kCubeMathKeepDtype));
 }
 
+// L584~610：aiv==2*aic 且 K 满足阈值、bmn 切分数满足 -> true
+TEST_F(BatchMatmulL0OpDirectTest, Util_CheckStreamK_Fp16_True)
+{
+    CoreNumGuard coreGuard(4);
+    VectorCoreNumGuard vecGuard(8);
+    auto uniqueExecutor = CREATE_EXECUTOR();
+    ASSERT_NE(uniqueExecutor.get(), nullptr);
+    auto* executor = uniqueExecutor.get();
+    auto* self = MakeTensor(executor, {2, 16, 4096}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
+    auto* mat2 = MakeTensor(executor, {2, 4096, 16}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
+    ASSERT_NE(self, nullptr);
+    ASSERT_NE(mat2, nullptr);
+    EXPECT_TRUE(bmmu::CheckStreamKNonContiguousShapeSupport(self, mat2, kCubeMathKeepDtype));
+}
+
 // ===================== L613~664 CheckNonContiguousTranspose =====================
 // 非连续视图约定：mat2 视图恒为 bkn；[1,0,2] 模式 strides={n, b*n, 1}（不需换轴），
 // [2,0,1] 模式 strides={k, 1, b*k}（需要换内两轴）。IsTransposeNonContiguous 仅在 3510 arch 生效。
@@ -2583,6 +2603,31 @@ TEST_F(BatchMatmulL0OpDirectTest, Util_CheckNonContigTranspose_MergeHit_Continuo
     auto mode = bmmu::CheckNonContiguousTranspose(self, mat2, swapA, swapB, nullptr, out, false, false,
                                                   kCubeMathKeepDtype);
     EXPECT_EQ(mode, bmmunn::NonContiguousMode::CONTINUOUS);
+}
+
+// L646~648：B 非连续转置且命中 streamk -> CONTINUOUS
+TEST_F(BatchMatmulL0OpDirectTest, Util_CheckNonContigTranspose_StreamKHit_Continuous)
+{
+    NpuArchManager archManager(Ops::Base::DAV_3510);
+    CoreNumGuard coreGuard(4);
+    VectorCoreNumGuard vecGuard(8);
+    auto uniqueExecutor = CREATE_EXECUTOR();
+    ASSERT_NE(uniqueExecutor.get(), nullptr);
+    auto* executor = uniqueExecutor.get();
+    // self 连续 {b=2,m=16,k=4096}; mat2 视图 bkn {2,4096,16} [2,0,1]
+    auto* self = MakeTensor(executor, {2, 16, 4096}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
+    auto* mat2 = MakeViewTensor(executor, op::DataType::DT_FLOAT16, {16, 2, 4096}, {2, 4096, 16},
+                                op::Strides({4096, 1, 8192}));
+    auto* out = MakeTensor(executor, {2, 16, 16}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
+    ASSERT_NE(self, nullptr);
+    ASSERT_NE(mat2, nullptr);
+    ASSERT_NE(out, nullptr);
+    bool swapA = false;
+    bool swapB = false;
+    auto mode = bmmu::CheckNonContiguousTranspose(self, mat2, swapA, swapB, nullptr, out, false, false,
+                                                  kCubeMathKeepDtype);
+    EXPECT_EQ(mode, bmmunn::NonContiguousMode::CONTINUOUS);
+    EXPECT_TRUE(swapB);
 }
 
 // L648~651：A 连续但 iterbatch 校验不过（batch <= aicore）-> CONTINUOUS

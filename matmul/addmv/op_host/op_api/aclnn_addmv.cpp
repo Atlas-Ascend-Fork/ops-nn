@@ -203,7 +203,9 @@ static bool CheckTensorDimAndSize(const aclTensor* self, const aclTensor* mat, c
     if ((matShape.GetDim(1) != vecShape.GetDim(0)) || (matShape.GetDim(0) != outShape.GetDim(0)) ||
         (!isSelfSameAsOut && !isSelfBroadcastValid)) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                "Input tensor shape does not satisfy, current shape: self [%s], mat [%s], vec [%s], out [%s].",
+                "Input tensor shape check failed: expect mat dim1 == vec dim0, mat dim0 == out dim0, "
+                "and self == out or self broadcastable (alpha != 0), but received self [%s], mat [%s], "
+                "vec [%s], out [%s].",
                 op::ToString(selfShape).GetString(), op::ToString(matShape).GetString(),
                 op::ToString(vecShape).GetString(), op::ToString(outShape).GetString());
         return false;

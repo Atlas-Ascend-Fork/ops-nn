@@ -644,7 +644,7 @@ NonContiguousMode CheckNonContiguousTranspose(const aclTensor* self, const aclTe
     }
     // 对shape校验，当前没有非连续场景支持streamk
     if (CheckStreamKNonContiguousShapeSupport(self, mat2, cubeMathType)) {
-        OP_LOGI("Shape is not supported for transpose. It match the streamk.");
+        OP_LOGI("Shape is not supported for transpose. It matches the streamk.");
         return NonContiguousMode::CONTINUOUS;
     }
     // transpose场景下，仅支持输入和输出dtype相同
@@ -654,7 +654,7 @@ NonContiguousMode CheckNonContiguousTranspose(const aclTensor* self, const aclTe
     }
     // 对shape校验，当前没有非连续场景支持merge
     if (CheckMergeBatchNonContiguousShapeSupport(self, mat2, bias, adjX1, adjX2, cubeMathType)) {
-        OP_LOGI("Shape is not supported for transpose. It match the mergebatch.");
+        OP_LOGI("Shape is not supported for transpose. It matches the mergebatch.");
         return NonContiguousMode::CONTINUOUS;
     }
     // 对shape校验，A连续的场景，只支持多batch载入模板
@@ -724,7 +724,7 @@ static bool CheckDtypeValid(const aclTensor* self, const aclTensor* mat2, const 
     if (cubeMathType == KEEP_DTYPE && out->GetDataType() == op::DataType::DT_FLOAT16 &&
         self->GetDataType() == op::DataType::DT_FLOAT) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                "Input tensor's dtype[DT_FLOAT] should be same with output's dtype[DT_FLOAT16].");
+                "Input tensor's dtype[DT_FLOAT] should be the same as output's dtype[DT_FLOAT16].");
         return false;
     }
     if (cubeMathType == KEEP_DTYPE &&

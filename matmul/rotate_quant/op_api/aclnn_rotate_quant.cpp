@@ -509,7 +509,7 @@ static bool CheckAxisValid(int64_t axis, const aclTensor* x)
     OP_CHECK(axis == -1 || axis == lastDim,
              OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
                  kOpName, "axis", FormatString("%ld", axis).c_str(),
-                 FormatString("The value of %s must be in -1 or %ld", "axis", lastDim).c_str()),
+                 FormatString("The value of %s must be -1 or %ld", "axis", lastDim).c_str()),
              return false);
     return true;
 }

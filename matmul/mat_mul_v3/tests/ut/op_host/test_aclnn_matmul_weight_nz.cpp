@@ -301,3 +301,13 @@ TEST_F(l2_matmulWeightNz_test, matmul_NZ_nontranspose_stride_ok)
     TensorDesc out_desc = TensorDesc({16, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
     MatMulCommonTest(a_desc, b_desc, out_desc, ACL_SUCCESS);
 }
+
+// NZ storage shape 与 view shape 推导的 NZ 总元素不一致时，应命中存储形状校验日志并拦截
+TEST_F(l2_matmulWeightNz_test, dav3510_test_weight_nz_storage_size_mismatch)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    TensorDesc a_desc = TensorDesc({16, 32}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc b_desc = TensorDesc({32, 16}, ACL_FLOAT16, ACL_FORMAT_FRACTAL_NZ, {16, 1}, 0, {2, 1, 16, 8});
+    TensorDesc out_desc = TensorDesc({16, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
+    MatMulCommonTest(a_desc, b_desc, out_desc, ACLNN_ERR_PARAM_INVALID);
+}

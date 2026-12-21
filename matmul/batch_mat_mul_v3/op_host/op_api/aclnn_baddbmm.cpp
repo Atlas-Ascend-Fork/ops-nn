@@ -91,7 +91,8 @@ static bool CheckShape(const aclTensor* selfTensor, const aclTensor* batch1Tenso
     }
 
     if (!CheckBatchDimBroadcast(batch1DimNum, batch2DimNum, batch1, batch2)) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "mat1's batch dim and mat2's batch dim cannot broadcast");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Cannot broadcast batch dimensions of batch1 [%ld] and batch2 [%ld].",
+                batch1[FIRST_DIM], batch2[FIRST_DIM]);
         return false;
     }
 
@@ -119,7 +120,8 @@ static bool CheckBroadCast(const aclTensor* self, const aclTensor* batch1, const
     op::Shape broadcastShape;
     op::Shape bmmShape = {(batch1->GetViewShape())[0], (batch1->GetViewShape())[1], (batch2->GetViewShape())[2]};
     if (!BroadcastInferShape(self->GetViewShape(), bmmShape, broadcastShape)) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Shape of self and batch1@batch2 can't broadcast.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Shape of self [%s] and batch1@batch2 [%s] can't broadcast.",
+                op::ToString(self->GetViewShape()).GetString(), op::ToString(bmmShape).GetString());
         return false;
     }
 

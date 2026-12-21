@@ -549,9 +549,11 @@ static const aclTensor* BuildMatMulWeightNzGraph(const aclTensor* self, const ac
     // Check storage shape Nz shape
     op::Shape weightNzShape = GetWeightNzShape(mat2, transposeX2);
     if (!CheckWeightNzStorageShape(weightNzShape, mat2->GetStorageShape())) {
-        OP_LOGE(
-            ACLNN_ERR_PARAM_INVALID,
-            "mat2's format only supports NZ, but now mat2's format is not NZ, please convert the input format to NZ.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "mat2 storage element count mismatch for NZ layout. Expected the element count of shape %s, "
+                "but got storage shape %s with format [%s]. Check the NZ layout and padding.",
+                op::ToString(weightNzShape).GetString(), op::ToString(mat2->GetStorageShape()).GetString(),
+                op::ToString(mat2->GetStorageFormat()).GetString());
         return nullptr;
     }
 

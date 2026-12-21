@@ -103,7 +103,7 @@ static bool CheckShape(const aclTensor* selfTensor, const aclTensor* otherTensor
     // selfDimNum - 1 means self's last dim, and otherDimNum - 2 means mat2's penultimate dim
     if (selfDimNum < 2 || otherDimNum < 2 || outDimNum < 2) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                "dim of self, other or out must be > 2, actual selfDimNum [%zu], otherDimNum [%zu], outDimNum [%zu].",
+                "dim of self, other or out must be >= 2, actual selfDimNum [%zu], otherDimNum [%zu], outDimNum [%zu].",
                 selfDimNum, otherDimNum, outDimNum);
         return false;
     }

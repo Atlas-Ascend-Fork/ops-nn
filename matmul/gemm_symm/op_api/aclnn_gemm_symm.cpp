@@ -65,13 +65,18 @@ aclnnStatus CheckParams(const GemmSymmParams& params)
     const auto dtype = params.a->GetDataType();
     if ((dtype != DataType::DT_FLOAT16 && dtype != DataType::DT_BF16) || params.b->GetDataType() != dtype ||
         params.y->GetDataType() != dtype) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "GemmSymm supports float16 and bfloat16, and a, b, y must match.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "GemmSymm supports float16 and bfloat16, and a, b, y must match, got a %s, b %s, y %s.",
+                op::ToString(dtype).GetString(), op::ToString(params.b->GetDataType()).GetString(),
+                op::ToString(params.y->GetDataType()).GetString());
         return ACLNN_ERR_PARAM_INVALID;
     }
     const int64_t rank = params.a->GetViewShape().GetDimNum();
     if ((rank != 2 && rank != 3) || params.b->GetViewShape().GetDimNum() != rank ||
         params.y->GetViewShape().GetDimNum() != rank) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "a, b and y must be rank 2 or 3.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "a, b and y must be rank 2 or 3, but got a rank %ld, b rank %ld, y rank %ld.",
+                rank, static_cast<int64_t>(params.b->GetViewShape().GetDimNum()),
+                static_cast<int64_t>(params.y->GetViewShape().GetDimNum()));
         return ACLNN_ERR_PARAM_INVALID;
     }
     const float beta = ReadScale(params.betaOptional, kDefaultScale);
@@ -84,11 +89,12 @@ aclnnStatus CheckParams(const GemmSymmParams& params)
         return ACLNN_ERR_PARAM_INVALID;
     }
     if (params.fillMode != nullptr && std::string(params.fillMode) != "full") {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "fillMode only supports full.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "fillMode only supports full, but got %s.", params.fillMode);
         return ACLNN_ERR_PARAM_INVALID;
     }
     if (params.cubeMathType < 0 || params.cubeMathType > 4) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "cubeMathType supports 0, 1, 2, 3 and 4.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "cubeMathType supports 0, 1, 2, 3 and 4, but got %d.",
+                static_cast<int>(params.cubeMathType));
         return ACLNN_ERR_PARAM_INVALID;
     }
     const int64_t m = LogicalM(params.a, params.transposeA);
@@ -103,12 +109,16 @@ aclnnStatus CheckParams(const GemmSymmParams& params)
     if (LogicalK(params.b, !params.transposeB) != k || LogicalM(params.b, !params.transposeB) != m ||
         LogicalM(params.y, false) != m || LogicalK(params.y, false) != m ||
         (rank == 3 && (params.b->GetViewShape().GetDim(0) != batch || params.y->GetViewShape().GetDim(0) != batch))) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "b or y shape does not match a.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "b or y shape does not match a, got a shape %s, b shape %s, y shape %s.",
+                op::ToString(params.a->GetViewShape()).GetString(), op::ToString(params.b->GetViewShape()).GetString(),
+                op::ToString(params.y->GetViewShape()).GetString());
         return ACLNN_ERR_PARAM_INVALID;
     }
     if (params.c != nullptr && (LogicalM(params.c, false) != m || LogicalK(params.c, false) != m ||
                                 (rank == 3 && params.c->GetViewShape().GetDim(0) != batch))) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "c must be [..., m, m] and match the batch of a.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "c must be [..., m, m] and match the batch of a, but got c shape %s, a shape %s.",
+                op::ToString(params.c->GetViewShape()).GetString(), op::ToString(params.a->GetViewShape()).GetString());
         return ACLNN_ERR_PARAM_INVALID;
     }
     if (GetCurrentPlatformInfo().GetSocVersion() != SocVersion::ASCEND950) {

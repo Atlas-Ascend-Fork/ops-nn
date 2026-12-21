@@ -91,6 +91,7 @@ public:
     fe::PlatFormInfos* GetPlatformInfos() const;
 
     uint32_t coreNum_ = 0;
+    uint32_t vectorCoreNum_ = 0;
 
 private:
     PlatformInfo& operator=(const PlatformInfo& other) = delete;
@@ -151,6 +152,8 @@ private:
 };
 
 void SetCubeCoreNum(uint32_t coreNum);
+
+void SetVectorCoreNum(uint32_t coreNum);
 
 } // namespace op
 

@@ -414,9 +414,11 @@ ge::graphStatus RotateQuantAptTiling::AnalyzeDtype()
                         inputParams_.opName, "y", ge::TypeUtils::DataTypeToSerialString(yDtype).c_str(),
                         "the dtype of y must be one of [FLOAT4_E2M1, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT4]"),
                     return ge::GRAPH_FAILED);
-    OP_TILING_CHECK(yDtype == Ops::NN::DT_HIFLOAT4 && !IsDav920Series(compileInfo_.npuArch),
-                    OP_LOGE(inputParams_.opName, "HIFLOAT4 output is only supported on DAV_9201/DAV_9202."),
-                    return ge::GRAPH_FAILED);
+    OP_TILING_CHECK(
+        yDtype == Ops::NN::DT_HIFLOAT4 && !IsDav920Series(compileInfo_.npuArch),
+        OP_LOGE(inputParams_.opName, "HIFLOAT4 output is only supported on DAV_9201/DAV_9202, but npuArch is %d.",
+                static_cast<int>(compileInfo_.npuArch)),
+        return ge::GRAPH_FAILED);
     if (yDtype == ge::DT_FLOAT4_E2M1) {
         OP_TILING_CHECK(inputParams_.scaleAlg != MIN_SCALE_ALG && inputParams_.scaleAlg != MAX_SCALE_ALG,
                         OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
@@ -679,8 +681,9 @@ ge::graphStatus RotateQuantAptTiling::AnalyzeShapes()
 
     OP_TILING_CHECK(
         ValidateRotShape(rotShape) != ge::GRAPH_SUCCESS,
-        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(inputParams_.opName, "rotation", Shape2String(rotShape).c_str(),
-                                              "the shape of rotation is invalid"),
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+            inputParams_.opName, "rotation", Shape2String(rotShape).c_str(),
+            "the shape of rotation must be [K, K] or [N/K, K, K], or [E, K, K] / [E, N/K, K, K] in grouped mode"),
         return ge::GRAPH_FAILED);
 
     // Verify the total element count of the output scale matches the inferred result (flat equal-total views are
@@ -693,8 +696,11 @@ ge::graphStatus RotateQuantAptTiling::AnalyzeShapes()
     mxScaleShape.AppendDim(scaleLastDim);
     OP_TILING_CHECK(
         ValidateScaleShape(mxScaleShape, scaleShape) != ge::GRAPH_SUCCESS,
-        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(inputParams_.opName, "scale", Shape2String(scaleShape).c_str(),
-                                              "the shape of scale is invalid"),
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+            inputParams_.opName, "scale", Shape2String(scaleShape).c_str(),
+            Ops::NN::FormatString("the shape of scale is invalid, the element size must be %ld (derived shape %s)",
+                                  mxScaleShape.GetShapeSize(), Shape2String(mxScaleShape).c_str())
+                .c_str()),
         return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }

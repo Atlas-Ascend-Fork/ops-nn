@@ -93,7 +93,8 @@ static ge::graphStatus TilingPrepareForMatmulV3(gert::TilingParseContext* contex
 
     TilingPrepareForOpCache(context);
     OP_LOGI(context->GetNodeName(),
-            "parse compile info success soc:%d, npu arch: %u, l1Size:%lu, l2Size:%lu, coreNum:%lu, supportL0c2out:%d, "
+            "parse compile info success soc:%d, npu arch: %u, l1Size:%lu Bytes, l2Size:%lu Bytes, "
+            "coreNum:%lu, supportL0c2out:%d, "
             "supportL12BtBf16:%d",
             static_cast<int>(compileInfoPtr->socVersion), compileInfoPtr->npuArch, compileInfoPtr->l1Size,
             compileInfoPtr->l2Size, compileInfoPtr->aicNum, compileInfoPtr->supportL0c2out,

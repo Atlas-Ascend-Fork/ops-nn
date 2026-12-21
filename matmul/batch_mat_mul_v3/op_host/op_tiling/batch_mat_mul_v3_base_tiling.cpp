@@ -226,7 +226,10 @@ void BatchMatmulV3BaseTiling::MergeBatchAndMAxis()
     if (batchInfo_.batchB == 1 && !args_.isATrans) {
         // when BatchB == 1, adjust M = batchA * M, batchA = 1
         if (batchInfo_.batchA * args_.mValue > MAX_INT32_VALUE) {
-            OP_LOGI(args_.opName, "m value will exceed int32 max value after merge axis, stop merging !");
+            OP_LOGI(args_.opName,
+                    "m value will exceed int32 max value after merge axis, stop merging: m=%lu, batchA=%lu, "
+                    "merged m=%lu, int32 max=%lu.",
+                    args_.mValue, batchInfo_.batchA, batchInfo_.batchA * args_.mValue, MAX_INT32_VALUE);
             return;
         }
         args_.mValue = batchInfo_.batchA * args_.mValue;

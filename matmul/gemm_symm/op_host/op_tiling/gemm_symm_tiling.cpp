@@ -13,6 +13,7 @@
 #include <string>
 
 #include "error_util.h"
+#include "graph/utils/type_utils.h"
 #include "matmul/gemm_symm/op_kernel/arch35/gemm_symm_tiling_data.h"
 #include "matmul/gemm_symm/op_kernel/arch35/gemm_symm_tiling_key.h"
 #include "register/op_impl_registry.h"
@@ -142,7 +143,11 @@ static ge::graphStatus GemmSymmDoTiling(gert::TilingContext* context)
     const ge::DataType dtype = aDesc->GetDataType();
     if ((dtype != ge::DT_FLOAT16 && dtype != ge::DT_BF16) || bDesc->GetDataType() != dtype ||
         (yDesc != nullptr && yDesc->GetDataType() != dtype)) {
-        OP_LOGE(context->GetNodeName(), "GemmSymm supports float16 and bfloat16, and a, b, y must match");
+        OP_LOGE(context->GetNodeName(),
+                "GemmSymm supports float16 and bfloat16, and a, b, y must match, got a %s, b %s, y %s",
+                ge::TypeUtils::DataTypeToSerialString(dtype).c_str(),
+                ge::TypeUtils::DataTypeToSerialString(bDesc->GetDataType()).c_str(),
+                yDesc != nullptr ? ge::TypeUtils::DataTypeToSerialString(yDesc->GetDataType()).c_str() : "null");
         return ge::GRAPH_FAILED;
     }
     const auto* transAAttr = attrs->GetAttrPointer<bool>(kAttrTransA);
@@ -161,7 +166,8 @@ static ge::graphStatus GemmSymmDoTiling(gert::TilingContext* context)
     const gert::Shape& a = aShape->GetStorageShape();
     const gert::Shape& b = bShape->GetStorageShape();
     if ((a.GetDimNum() != kRank2 && a.GetDimNum() != kRank3) || b.GetDimNum() != a.GetDimNum()) {
-        OP_LOGE(context->GetNodeName(), "a and b must be rank 2 or 3");
+        OP_LOGE(context->GetNodeName(), "a and b must be rank 2 or 3, but got a rank %zu, b rank %zu", a.GetDimNum(),
+                b.GetDimNum());
         return ge::GRAPH_FAILED;
     }
     const int64_t m = DimM(a, transA);
@@ -177,13 +183,16 @@ static ge::graphStatus GemmSymmDoTiling(gert::TilingContext* context)
     const int64_t bK = DimK(b, !transB);
     const int64_t bM = DimM(b, !transB);
     if (bK != k || bM != m || (a.GetDimNum() == kRank3 && b.GetDim(0) != batch)) {
-        OP_LOGE(context->GetNodeName(), "b shape does not match a");
+        OP_LOGE(context->GetNodeName(), "b shape %s does not match a shape %s", Shape2String(b).c_str(),
+                Shape2String(a).c_str());
         return ge::GRAPH_FAILED;
     }
     const bool hasC = cShape != nullptr;
     const auto* cDesc = context->GetInputDesc(kIndexC);
     if (hasC && (cDesc == nullptr || cDesc->GetDataType() != dtype)) {
-        OP_LOGE(context->GetNodeName(), "c must use the same dtype as a");
+        OP_LOGE(context->GetNodeName(), "c must use the same dtype as a, got a %s, c %s",
+                ge::TypeUtils::DataTypeToSerialString(dtype).c_str(),
+                cDesc != nullptr ? ge::TypeUtils::DataTypeToSerialString(cDesc->GetDataType()).c_str() : "null");
         return ge::GRAPH_FAILED;
     }
     if (beta != 0.0F && !hasC) {
@@ -202,17 +211,20 @@ static ge::graphStatus GemmSymmDoTiling(gert::TilingContext* context)
     const gert::Shape& y = yShape->GetStorageShape();
     if (y.GetDimNum() != a.GetDimNum() || DimM(y, false) != m || DimK(y, false) != m ||
         (a.GetDimNum() == kRank3 && y.GetDim(0) != batch)) {
-        OP_LOGE(context->GetNodeName(), "y must be [..., m, m] and match the batch of a");
+        OP_LOGE(context->GetNodeName(),
+                "y must be [..., m, m] and match the batch of a, got y shape %s, m %ld, batch %ld",
+                Shape2String(y).c_str(), m, batch);
         return ge::GRAPH_FAILED;
     }
     if (hasC) {
         const gert::Shape& c = cShape->GetStorageShape();
         if (c.GetDimNum() != a.GetDimNum() || DimM(c, false) != m || DimK(c, false) != m) {
-            OP_LOGE(context->GetNodeName(), "c must be [..., m, m]");
+            OP_LOGE(context->GetNodeName(), "c must be [..., m, m], but got c shape %s, m %ld", Shape2String(c).c_str(),
+                    m);
             return ge::GRAPH_FAILED;
         }
         if (a.GetDimNum() == kRank3 && c.GetDim(0) != batch) {
-            OP_LOGE(context->GetNodeName(), "c batch must match a");
+            OP_LOGE(context->GetNodeName(), "c batch must match a, got a batch %ld, c batch %ld", batch, c.GetDim(0));
             return ge::GRAPH_FAILED;
         }
     }
@@ -227,7 +239,7 @@ static ge::graphStatus GemmSymmDoTiling(gert::TilingContext* context)
                                      maxTile, aicNum, refineTiles);
     const uint64_t tasks = TriangleTasks(CeilDiv(static_cast<uint32_t>(m), tile)) * batch;
     const uint32_t usedCoreNum = std::max<uint64_t>(1, std::min<uint64_t>(aicNum, tasks));
-    OP_LOGI(context->GetNodeName(), "GemmSymm M=%ld K=%ld batch=%u tile=%u usedCoreNum=%u", m, k, batch, tile,
+    OP_LOGI(context->GetNodeName(), "GemmSymm M=%ld K=%ld batch=%ld tile=%u usedCoreNum=%u", m, k, batch, tile,
             usedCoreNum);
 
     GemmSymmTilingData tiling{};

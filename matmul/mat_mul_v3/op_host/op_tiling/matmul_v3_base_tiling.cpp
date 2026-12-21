@@ -158,26 +158,30 @@ bool MatmulV3BaseTiling::CheckAoeTilingEnable(uint32_t aoeTilingEnable, const st
     }
     bool isInvalidTilingEnable = tilingSplitK == 1U || tilingSplitK > maxTilingEnable;
     if (isInvalidTilingEnable) {
-        OP_LOGW(opName, "Invalid tilingEnable which the bit of split k %d is undefined", tilingSplitK);
+        OP_LOGW(opName, "Invalid split-K digit %u for tilingEnable > 1. Expected 0 or a value in [2, %u].",
+                tilingSplitK, maxTilingEnable);
         return false;
     }
     tilingEnable_.tilingEnableSplitCore = static_cast<TilingEnableSplitCore>(tilingSplitK);
     uint32_t tilingFullLoad = (aoeTilingEnable / 10U) % 10U; // aoe 的tilingEnable的十位
     if (tilingFullLoad > static_cast<uint32_t>(TilingEnableFullLoad::BL1_FULL_LOAD)) {
-        OP_LOGW(opName, "Invalid tilingEnable which the bit of full load %d is undefined", tilingFullLoad);
+        OP_LOGW(opName, "Invalid full-load digit %u for tilingEnable. Expected a value in [0, %u].", tilingFullLoad,
+                static_cast<uint32_t>(TilingEnableFullLoad::BL1_FULL_LOAD));
         return false;
     }
     tilingEnable_.tilingEnableFullLoad = static_cast<TilingEnableFullLoad>(tilingFullLoad);
     uint32_t tilingFixOpti = (aoeTilingEnable / 1000U) % 10U; // aoe 的tilingEnable的千位
     if (tilingFixOpti > static_cast<uint32_t>(TilingEnableFixOpti::VEC_NZ2ND_UNALIGNOUT)) {
-        OP_LOGW(opName, "Invalid tilingEnable which the bit of fix-Opti %d is undefined", tilingFixOpti);
+        OP_LOGW(opName, "Invalid fix-optimization digit %u for tilingEnable. Expected a value in [0, %u].",
+                tilingFixOpti, static_cast<uint32_t>(TilingEnableFixOpti::VEC_NZ2ND_UNALIGNOUT));
         return false;
     }
     tilingEnable_.tilingEnableFixOpti = static_cast<TilingEnableFixOpti>(tilingFixOpti);
 
     uint32_t tilingSpecOpti = (aoeTilingEnable / 10000U) % 10U; // aoe 的tilingEnable的万位
     if (tilingSpecOpti > static_cast<uint32_t>(TilingEnableSpecialOpti::ENABLE_K_SHIFT)) {
-        OP_LOGW(opName, "Invalid tilingEnable which the bit of spec-Opti %d is undefined", tilingSpecOpti);
+        OP_LOGW(opName, "Invalid special-optimization digit %u for tilingEnable. Expected a value in [0, %u].",
+                tilingSpecOpti, static_cast<uint32_t>(TilingEnableSpecialOpti::ENABLE_K_SHIFT));
         return false;
     }
     tilingEnable_.tilingEnableSpecialOpti = static_cast<TilingEnableSpecialOpti>(tilingSpecOpti);
@@ -629,7 +633,7 @@ ge::graphStatus MatmulV3BaseTiling::GetMoreArgs()
                     !(args_.bType == ge::DT_FLOAT && !args_.isHf32 && innerSizeB < ND2NZ_ON_THE_FLY_LIMIT) &&
                     !(args_.bType == ge::DT_FLOAT && args_.isHf32 && innerSizeB * bDtypeSize_ < CACHELINE));
 
-    OP_LOGD(args_.opName, "After judging nd2nz tiling condition, matrix A need normal mode nd2nz = %u, matrix B = %u.",
+    OP_LOGD(args_.opName, "After judging nd2nz tiling condition, matrix A needs normal mode nd2nz = %u, matrix B = %u.",
             static_cast<uint32_t>(args_.nd2nzA), static_cast<uint32_t>(args_.nd2nzB));
     args_.nd2nzA = args_.nd2nzA ||
                    NeedNd2NzVnchw(outerSizeA, innerSizeA, supportNd2NzOnTheWayA, aDtypeSize_, args_.aFormat);
@@ -641,7 +645,7 @@ ge::graphStatus MatmulV3BaseTiling::GetMoreArgs()
     //  B 矩阵转置场景
     bool mataConflictFlag2 = GetNd2nzB(args_, compileInfo_);
     args_.nd2nzB = args_.nd2nzB || mataConflictFlag || mataConflictFlag2;
-    OP_LOGI(args_.opName, "After judging nd2nz tiling condition, matrix A need vnchw mode nd2nz = %u, matrix B = %u.",
+    OP_LOGI(args_.opName, "After judging nd2nz tiling condition, matrix A needs vnchw mode nd2nz = %u, matrix B = %u.",
             static_cast<uint32_t>(args_.nd2nzA), static_cast<uint32_t>(args_.nd2nzB));
     if (args_.nd2nzA && NeedNd2NzVnchw(outerSizeA, innerSizeA, supportNd2NzOnTheWayA, aDtypeSize_, args_.aFormat)) {
         args_.unAlignProcessType = 1;
@@ -823,7 +827,7 @@ ge::graphStatus MatmulV3BaseTiling::DoOpTiling()
                                  compileInfo_.aicNum;
             OP_TILING_CHECK(
                 args_.isATrans || !args_.isBTrans || !isSingleRound || args_.aType != ge::DT_FLOAT,
-                CUBE_INNER_ERR_REPORT(args_.opName, "MULTI_CORE_SPLIT_K only support fp322fp32, "
+                CUBE_INNER_ERR_REPORT(args_.opName, "MULTI_CORE_SPLIT_K only supports fp32*fp32, "
                                                     "transA=false and transB=true, and multi round is not permitted."),
                 return ge::GRAPH_FAILED);
         }
@@ -964,13 +968,13 @@ ge::graphStatus MatmulV3BaseTiling::CheckDimsAligned310P()
     }
     if (args_.outFormat == ge::FORMAT_ND) {
         if (args_.nOriValue * bDtypeSize_ % BLOCK_BYTE_SIZE != 0) {
-            OP_LOGE(args_.opName, "shape of n should be 32-byte aligned");
+            OP_LOGE(args_.opName, "shape of n[%lu] should be 32-byte aligned", args_.nOriValue);
             return ge::GRAPH_FAILED;
         }
     }
     if (args_.aFormat == ge::FORMAT_ND) {
         if (args_.mOriValue * aDtypeSize_ % BLOCK_BYTE_SIZE != 0) {
-            OP_LOGE(args_.opName, "shape of m should be 32-byte aligned");
+            OP_LOGE(args_.opName, "shape of m[%lu] should be 32-byte aligned", args_.mOriValue);
             return ge::GRAPH_FAILED;
         }
     }
@@ -2090,7 +2094,7 @@ bool MatmulV3BaseTiling::DoBL1FullLoadTilingBase()
                             (runInfo_.baseM - MIN_BASE_M_VALUE) * runInfo_.baseK * runInfo_.depthA1 * dtypeSize;
     if (totalBSizeL1 > compileInfo_.l1Size) {
         OP_LOGI(args_.opName,
-                "min A size in L1 and total B size in L1 is larger than total L1 size, cannot be fullLoad.");
+                "min A size in L1 and total B size in L1 are larger than total L1 size, cannot be fullLoad.");
         tilingEnable_.tilingEnableFullLoad = TilingEnableFullLoad::BASE;
         return false;
     }
@@ -2182,7 +2186,7 @@ bool MatmulV3BaseTiling::DoL2CacheTiling()
 {
     if (compileInfo_.supportL12BtBf16 || !compileInfo_.supportL0c2out) {
         tilingEnable_.tilingEnableSplitCore = TilingEnableSplitCore::BASE;
-        OP_LOGD(args_.opName, "david not support l2cache kernel, enter base kernel.");
+        OP_LOGD(args_.opName, "The chip does not support the l2cache kernel, enter base kernel.");
         return false;
     }
     uint64_t totalSize = GetTotalSize(args_.mValue, args_.kValue, args_.nValue, aDtypeSize_, bDtypeSize_);
@@ -2557,7 +2561,7 @@ bool MatmulV3BaseTiling::DoSingleCoreSplitKTiling()
         return false;
     }
     if (!compileInfo_.supportL0c2out || compileInfo_.supportL12BtBf16 || !IsSupportSingleCoreSplitK()) {
-        OP_LOGI(args_.opName, "MatMulV3 tiling not support SingleCoreSplitK.");
+        OP_LOGI(args_.opName, "MatMulV3 tiling does not support SingleCoreSplitK.");
         return false;
     }
     MatmulV3RunInfo tmpRunInfo = runInfo_;
@@ -3010,13 +3014,13 @@ ge::graphStatus MatmulV3BaseTiling::GetWorkspaceSize()
     }
     CalcNd2nzWorkspace(nd2nzASize, nd2nzBSize);
     OP_LOGI(args_.opName,
-            "[workspace] rpc=%lu singleCoreSplitK=%lu deterministicSplitK=%lu alignOut=%lu vecNz2Nd=%lu "
+            "[workspace][bytes] rpc=%lu singleCoreSplitK=%lu deterministicSplitK=%lu alignOut=%lu vecNz2Nd=%lu "
             "nd2nzABytes=%lu nd2nzBBytes=%lu supportL0c2out=%d splitCore=%d fixOpti=%d needNd2nzA=%d needNd2nzB=%d",
             rpcSize, singleCoreSplitKSize, deterministicSplitKSize, alignOutSize, vecNz2NdSize, nd2nzASize, nd2nzBSize,
             static_cast<int>(compileInfo_.supportL0c2out), static_cast<int>(tilingEnable_.tilingEnableSplitCore),
             static_cast<int>(tilingEnable_.tilingEnableFixOpti), static_cast<int>(args_.nd2nzA),
             static_cast<int>(args_.nd2nzB));
-    OP_LOGI(args_.opName, "final workspace size is %lu", workspaceSize_);
+    OP_LOGI(args_.opName, "final workspace size is %lu bytes", workspaceSize_);
     return ge::GRAPH_SUCCESS;
 }
 

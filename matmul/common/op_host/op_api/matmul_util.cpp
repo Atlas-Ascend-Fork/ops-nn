@@ -160,7 +160,7 @@ static bool CheckDtypeValid(const aclTensor* self, const aclTensor* mat2, const 
     if (out != nullptr && cubeMathType == KEEP_DTYPE && out->GetDataType() == op::DataType::DT_FLOAT16 &&
         self->GetDataType() == op::DataType::DT_FLOAT) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                "Input tensor's dtype[DT_FLOAT] should be same with output's dtype[DT_FLOAT16].");
+                "Input tensor's dtype[DT_FLOAT] should be the same as output's dtype[DT_FLOAT16].");
         return false;
     }
     // self和mat2的dtype不相等时，会做promote处理。
@@ -189,7 +189,7 @@ static bool CheckShapeValid(const aclTensor* self, const aclTensor* mat2, bool t
         selfKDim = selfShape.GetDim(OUTER_AXIS);
     }
     if (mat2KDim != selfKDim) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The k-axis of the two inputs are different, self Kdim[%ld], mat2 Kdim[%ld].",
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The k-axis of the two inputs is different, self Kdim[%ld], mat2 Kdim[%ld].",
                 selfKDim, mat2KDim);
         return false;
     }
@@ -205,7 +205,8 @@ static bool CheckShapeValidWithTrans(const aclTensor* self, const aclTensor* mat
     auto selfKDim = (transSelf != 0LL) ? selfShape.GetDim(0) : selfShape.GetDim(1);
     auto mat2KDim = (transMat2 != 0LL) ? mat2Shape.GetDim(1) : mat2Shape.GetDim(0);
     if (selfKDim != mat2KDim) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The k-axis of the two inputs are different.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The k-axis of the two inputs is different, self Kdim[%ld], mat2 Kdim[%ld].",
+                selfKDim, mat2KDim);
         return false;
     }
     return true;
@@ -1101,7 +1102,8 @@ op::Shape SwapLastTwoDimValue(const op::Shape tensorShape, int64_t last, int64_t
         swapedShape.SetDim(dimNum - last, tensorShape.GetDim(dimNum - secondLast));
         swapedShape.SetDim(dimNum - secondLast, lastDim);
     } else {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The dimNum is not supported , which is %ld.", dimNum);
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The dimNum [%ld] is not supported, it must be no less than [%ld].", dimNum,
+                secondLast);
     }
     return swapedShape;
 }
@@ -2177,7 +2179,7 @@ aclnnStatus SetMmSupportFormat(const aclTensor* self, const aclTensor* mat2, MmO
         mmOpInfo.support_info.self_format = Format::FORMAT_ND;
         mmOpInfo.support_info.mat2_format = Format::FORMAT_ND;
     } else {
-        OP_LOGD("Matmul do not support NDNDND");
+        OP_LOGD("Matmul does not support NDNDND");
         // if Dav2002 and n%16==0
         bool isDav2002 = (op::GetCurrentPlatformInfo().GetCurNpuArch() == NpuArch::DAV_2002);
         if (IsSupportNzNzNd(self, mat2) && isDav2002) {
@@ -2211,7 +2213,8 @@ aclnnStatus GetMmInfo(MmOpInfo mmOpInfo)
     OP_LOGI(
         "Self tensor input's ori dtype = %s and format = %s; Mat2 tensor input's ori dtype = %s and format = %s;"
         "Output tensor's ori dtype = %s and ori format = %s;"
-        "Self tensor input's Npu dtype = %s and Npu format = %s; Mat2 tensor input's Npu dtype = %s and Npuformat = %s;"
+        "Self tensor input's Npu dtype = %s and Npu format = %s; Mat2 tensor input's Npu dtype = %s and Npu format = "
+        "%s;"
         "Output tensor's Npu dtype = %s and Npu format = %s.",
         op::ToString(mmOpInfo.ori_info.self_dtype).GetString(), op::ToString(mmOpInfo.ori_info.self_format).GetString(),
         op::ToString(mmOpInfo.ori_info.mat2_dtype).GetString(), op::ToString(mmOpInfo.ori_info.mat2_format).GetString(),

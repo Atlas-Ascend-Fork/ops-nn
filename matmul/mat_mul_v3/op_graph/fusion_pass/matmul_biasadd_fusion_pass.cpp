@@ -145,7 +145,15 @@ bool Check2DBiasShape(const GNode& matmulOpNode, const GNode& addOpNode)
     const auto biasShape = biasDesc.GetShape().GetDims();
     const auto outputShape = matmulDesc.GetShape().GetDims();
     if (biasShape.size() != k2D || biasShape[0] != 1 || outputShape.empty() || biasShape[1] != outputShape.back()) {
-        OPS_LOG_I(kPassName, "2D bias must be [1, N] with N matching the matmul output.");
+        std::string biasShapeStr;
+        for (size_t i = 0; i < biasShape.size(); i++) {
+            if (i > 0) {
+                biasShapeStr += ", ";
+            }
+            biasShapeStr += std::to_string(biasShape[i]);
+        }
+        OPS_LOG_I(kPassName, "2D bias must be [1, N] with N matching the matmul output, but got shape [%s].",
+                  biasShapeStr.c_str());
         return false;
     }
     return true;
@@ -172,7 +180,8 @@ bool CheckAddDtype(const GNode& matmulOpNode, const GNode& addOpNode)
     if (secondShape.size() == 1) {
         if (!isBatch) {
             if (firstShape.size() != static_cast<size_t>(k2D)) {
-                OPS_LOG_I(kPassName, "Matmul output shape no match.");
+                OPS_LOG_I(kPassName, "Matmul output shape dim num is %zu, expected %d, skip fusion.", firstShape.size(),
+                          static_cast<int>(k2D));
                 return false;
             }
         } else if (firstShape.empty()) {
@@ -184,7 +193,8 @@ bool CheckAddDtype(const GNode& matmulOpNode, const GNode& addOpNode)
     } else {
         if (!isBatch) {
             if (secondShape.size() != static_cast<size_t>(k2D)) {
-                OPS_LOG_I(kPassName, "Matmul output shape no match.");
+                OPS_LOG_I(kPassName, "Bias shape dim num is %zu, expected %d, skip fusion.", secondShape.size(),
+                          static_cast<int>(k2D));
                 return false;
             }
         } else if (secondShape.empty()) {

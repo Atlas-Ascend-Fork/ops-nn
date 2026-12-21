@@ -176,11 +176,15 @@ static bool CheckSpecialIOShape(const aclTensor* x, const aclTensor* out, const 
 
     // other dims should be same
     for (int64_t i = 0; i < dimNum - 1; ++i) {
-        OP_CHECK(x->GetViewShape().GetDim(i) == out->GetViewShape().GetDim(i),
-                 OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON("aclnnFlatQuant", "x",
-                                                          std::to_string(x->GetViewShape().GetDim(i)).c_str(),
-                                                          "dim of x must be the same as the corresponding dim of out"),
-                 return false);
+        OP_CHECK(
+            x->GetViewShape().GetDim(i) == out->GetViewShape().GetDim(i),
+            OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+                "aclnnFlatQuant", "x", std::to_string(x->GetViewShape().GetDim(i)).c_str(),
+                (std::string("dim [") + std::to_string(i) + "] of x is [" +
+                 std::to_string(x->GetViewShape().GetDim(i)) + "], which must be the same as the corresponding dim [" +
+                 std::to_string(out->GetViewShape().GetDim(i)) + "] of out")
+                    .c_str()),
+            return false);
     }
 
     // check last dim
@@ -189,15 +193,20 @@ static bool CheckSpecialIOShape(const aclTensor* x, const aclTensor* out, const 
     if (outDtype == op::DataType::DT_INT32) {
         OP_CHECK(
             xLastDim == outLastDim * INT4_NUMS_IN_INT32_SPACE,
-            OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON("aclnnFlatQuant", "out", std::to_string(outLastDim).c_str(),
-                                                     "if outType is int32, the out last dim must be 1/8 of x last dim"),
+            OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+                "aclnnFlatQuant", "out", std::to_string(outLastDim).c_str(),
+                (std::string("if outType is int32, the out last dim must be 1/8 of x last dim, but out last dim is [") +
+                 std::to_string(outLastDim) + "] and x last dim is [" + std::to_string(xLastDim) + "]")
+                    .c_str()),
             return false);
     } else {
-        OP_CHECK(
-            xLastDim == outLastDim,
-            OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON("aclnnFlatQuant", "x", std::to_string(xLastDim).c_str(),
-                                                     "if outType is int4, x last dim must be equal to out last dim"),
-            return false);
+        OP_CHECK(xLastDim == outLastDim,
+                 OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+                     "aclnnFlatQuant", "x", std::to_string(xLastDim).c_str(),
+                     (std::string("if outType is int4, x last dim must be equal to out last dim, but x last dim is [") +
+                      std::to_string(xLastDim) + "] and out last dim is [" + std::to_string(outLastDim) + "]")
+                         .c_str()),
+                 return false);
     }
     return true;
 }
@@ -286,15 +295,21 @@ static bool CheckDim(const aclTensor* x, const aclTensor* kroneckerP1, const acl
             return false);
     }
     OP_CHECK(p1Shape.GetDim(INDEX_0) == dimN1 && p1Shape.GetDim(INDEX_1) == dimN1,
-             OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON("aclnnFlatQuant", "kroneckerP1",
-                                                      std::to_string(p1Shape.GetDim(INDEX_0)).c_str(),
-                                                      "dim0 and dim1 of kroneckerP1 should be the same as dim1 of x"),
+             OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+                 "aclnnFlatQuant", "kroneckerP1",
+                 (std::to_string(p1Shape.GetDim(INDEX_0)) + ", " + std::to_string(p1Shape.GetDim(INDEX_1))).c_str(),
+                 (std::string("dim0 and dim1 of kroneckerP1 should be the same as dim1 of x, which is ") +
+                  std::to_string(dimN1))
+                     .c_str()),
              return false);
     if (out->GetDataType() != DataType::DT_FLOAT4_E2M1 && out->GetDataType() != Ops::NN::DT_HIFLOAT4) {
         OP_CHECK(p2Shape.GetDim(INDEX_0) == dimN2 && p2Shape.GetDim(INDEX_1) == dimN2,
                  OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
-                     "aclnnFlatQuant", "kroneckerP2", std::to_string(p2Shape.GetDim(INDEX_0)).c_str(),
-                     "dim0 and dim1 of kroneckerP2 should be the same as dim2 of x"),
+                     "aclnnFlatQuant", "kroneckerP2",
+                     (std::to_string(p2Shape.GetDim(INDEX_0)) + ", " + std::to_string(p2Shape.GetDim(INDEX_1))).c_str(),
+                     (std::string("dim0 and dim1 of kroneckerP2 should be the same as dim2 of x, which is ") +
+                      std::to_string(dimN2))
+                         .c_str()),
                  return false);
     }
     OP_CHECK(quantScaleShape.GetDim(INDEX_0) == dimM,

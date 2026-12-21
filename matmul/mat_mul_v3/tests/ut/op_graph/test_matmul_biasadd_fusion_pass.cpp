@@ -19,6 +19,7 @@
 #include "ge/es_graph_builder.h"
 #include "platform/platform_info.h"
 #include "register/register_custom_pass.h"
+#include "../../../../common/tests/ut/npu_arch_mock.h"
 #include "../../../op_graph/fusion_pass/matmul_biasadd_fusion_pass.h"
 
 using namespace ge;
@@ -44,6 +45,11 @@ void SetPlatformInfoDav3510()
     platformInfo.str_info.short_soc_version = "dav3510";
     PlatformInfoManager::Instance().platform_info_map_["dav3510"] = platformInfo;
     PlatformInfoManager::Instance().SetOptionalCompilationInfo(optionalInfo);
+    ops::ut::RegisterNpuArchResource("dav3510", 3510);
+    OptionalInfos optionalInfos;
+    optionalInfos.Init();
+    optionalInfos.SetSocVersion("dav3510");
+    PlatformInfoManager::Instance().SetOptionalCompilationInfo(optionalInfos);
 }
 
 TensorDesc MakeTensorDesc(const std::vector<int64_t>& dims, DataType dtype, Format format = FORMAT_ND)
@@ -869,4 +875,28 @@ TEST_F(MatMulBiasAddFusionPassTest, matMulBiasAddWithCtrlEdgesFusionSuccess)
         }
     }
     EXPECT_TRUE(hasDataX2Ctrl);
+}
+
+TEST_F(MatMulBiasAddFusionPassTest, matMul2DBiasFirstDimNot1Fail)
+{
+    auto graph = BuildMatMulBiasAddGraph("matMul2DBiasFirstDimNot1", "MatMul", "Add", true, {16, 16}, {16, 1024},
+                                         {16, 1024}, {2, 1024}, DT_FLOAT16);
+
+    CustomPassContext passContext;
+    passContext.SetPassName(kPassName);
+    MatMulBiasAddOpenFusionPass pass;
+    Status status = pass.Run(graph, passContext);
+    EXPECT_EQ(status, GRAPH_NOT_CHANGED);
+}
+
+TEST_F(MatMulBiasAddFusionPassTest, matMul2DBiasLastDimMismatchFail)
+{
+    auto graph = BuildMatMulBiasAddGraph("matMul2DBiasLastDimMismatch", "MatMul", "Add", true, {16, 16}, {16, 1024},
+                                         {16, 1024}, {1, 512}, DT_FLOAT16);
+
+    CustomPassContext passContext;
+    passContext.SetPassName(kPassName);
+    MatMulBiasAddOpenFusionPass pass;
+    Status status = pass.Run(graph, passContext);
+    EXPECT_EQ(status, GRAPH_NOT_CHANGED);
 }

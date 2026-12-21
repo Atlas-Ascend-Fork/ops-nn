@@ -71,7 +71,7 @@ bool MatMulV3BasicAswtTiling::CheckAL1FullLoad() const
     }
     // 不支持CubeBound
     if (runInfo_.cubeBoundParam <= runInfo_.cubeBoundEdge) {
-        OP_LOGD(args_.opName, "The shape already cubebound, no need do al1 full load.");
+        OP_LOGD(args_.opName, "The shape is already cube-bound, no need to do AL1 full load.");
         return false;
     }
     // 不支持搬运量无减少
@@ -111,7 +111,7 @@ bool MatMulV3BasicAswtTiling::CheckBL1FullLoad() const
     }
     // 不支持CubeBound
     if (runInfo_.cubeBoundParam <= runInfo_.cubeBoundEdge) {
-        OP_LOGD(args_.opName, "The shape already cubebound, no need do bl1 full load.");
+        OP_LOGD(args_.opName, "The shape is already cube-bound, no need to do BL1 full load.");
         return false;
     }
     // 不支持搬运量无减少

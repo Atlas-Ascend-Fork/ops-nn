@@ -150,7 +150,11 @@ bool ValidateAddBiasShape(const GNode& biasDataNode, const Shape& reshapeOutShap
                       return false);
     for (size_t i = 0; i < biasShapeVec.size(); i++) {
         FUSION_PASS_CHECK(biasShapeVec[biasShapeVec.size() - i - 1] != reshapeShapeVec[reshapeShapeVec.size() - i - 1],
-                          OPS_LOG_W(kPassName, "Bias shape cannot be broadcast to reshape output shape."),
+                          OPS_LOG_W(kPassName,
+                                    "Bias shape cannot be broadcast to reshape output shape, dim[%zu] bias[%ld] "
+                                    "reshape[%ld].",
+                                    biasShapeVec.size() - i - 1, biasShapeVec[biasShapeVec.size() - i - 1],
+                                    reshapeShapeVec[reshapeShapeVec.size() - i - 1]),
                           return false);
     }
     return true;
@@ -226,8 +230,11 @@ bool ValidateReshapeNode(const GNode& reshapeOpNode, const Shape& matmulOutShape
                                 reshapeOutShape.GetDimNum()),
                       return false);
     FUSION_PASS_CHECK(matmulOutShape.GetDim(1) != reshapeOutShape.GetDim(reshapeOutShape.GetDimNum() - 1),
-                      OPS_LOG_W(kPassName, "MatmulReshapeBiasAddFusion is only supported when the last dim of matmul "
-                                           "output is not split during fusion with bias_add node."),
+                      OPS_LOG_W(kPassName,
+                                "MatmulReshapeBiasAddFusion is only supported when the last dim of matmul output "
+                                "equals the last dim of reshape output, but matmul last dim is %ld, reshape last dim "
+                                "is %ld.",
+                                matmulOutShape.GetDim(1), reshapeOutShape.GetDim(reshapeOutShape.GetDimNum() - 1)),
                       return false);
     return true;
 }
@@ -239,8 +246,11 @@ bool ValidateAddOpNode(const GNode& addOpNode, const GNode& biasDataNode, const 
         OPS_LOG_W(kPassName, "BiasAdd node should only have 1 output, actual %zu.", addOpNode.GetOutputsSize()),
         return false);
 
-    FUSION_PASS_CHECK(biasDataNode.GetOutputsSize() != 1,
-                      OPS_LOG_W(kPassName, "Fusion of Bias with over 1 output is not supported."), return false);
+    FUSION_PASS_CHECK(
+        biasDataNode.GetOutputsSize() != 1,
+        OPS_LOG_W(kPassName, "Fusion of Bias with over 1 output is not supported, actual output num is %zu.",
+                  biasDataNode.GetOutputsSize()),
+        return false);
 
     TensorDesc addOutDesc;
     const graphStatus descRet = addOpNode.GetOutputDesc(0, addOutDesc);

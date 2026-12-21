@@ -52,11 +52,11 @@ public:
     void AddTiling(int32_t priority)
     {
         OPS_ERR_IF(cases_.find(priority) != cases_.end(),
-                   OPS_REPORT_VECTOR_INNER_ERR(opType_, "There are duplicate registrations."), return );
+                   OPS_REPORT_VECTOR_INNER_ERR(opType_, "There are duplicate registrations."), return);
         cases_[priority] = MM_TILING_CLASS<T>;
         OPS_ERR_IF(cases_[priority] == nullptr,
                    OPS_REPORT_VECTOR_INNER_ERR(opType_, "Register op tiling func failed, please check the class name."),
-                   return );
+                   return);
     }
 
     const std::map<int32_t, MMTilingClassCase>& GetTilingCases() { return cases_; }
@@ -107,11 +107,14 @@ public:
             return ge::GRAPH_FAILED;
         }
         const char* opType = registerCfg.opType == nullptr ? context->GetNodeType() : registerCfg.opType;
+        if (opType == nullptr) {
+            opType = "unknown";
+        }
         auto tilingTemplateRegistryMap = GetTilingTemplates(opType, registerCfg.npuArch);
         OPS_LOG_D(context, "registry map find by opType %s, npu arch %d", opType,
                   static_cast<int32_t>(registerCfg.npuArch));
         if (tilingTemplateRegistryMap.empty()) {
-            OPS_LOG_E(context, "no registry map find by opType %s, npu arch %d", opType,
+            OPS_LOG_E(context, "no registry map found by opType %s, npu arch %d", opType,
                       static_cast<int32_t>(registerCfg.npuArch));
             return ge::GRAPH_FAILED;
         }
@@ -123,7 +126,7 @@ public:
         }
         for (auto priorityId : priorities) {
             if (tilingTemplateRegistryMap.find(priorityId) == tilingTemplateRegistryMap.end()) {
-                OPS_LOG_E(context, "no registry map find by priority %d", priorityId);
+                OPS_LOG_E(context, "no registry map found by priority %d", priorityId);
                 return ge::GRAPH_FAILED;
             }
             auto templateFunc = tilingTemplateRegistryMap[priorityId](context, tilingCfg);
@@ -136,7 +139,8 @@ public:
                 OPS_LOG_D(context, "Ignore general op tiling priority=%d", priorityId);
             }
         }
-        OPS_LOG_E(context, "no general op tiling.");
+        OPS_LOG_E(context, "no general op tiling succeeded for opType %s, tried %zu priorities.", opType,
+                  priorities.size());
         return ge::GRAPH_FAILED;
     }
 

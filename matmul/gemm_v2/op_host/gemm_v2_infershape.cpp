@@ -13,6 +13,7 @@
  * \brief
  */
 #include "common/op_host/matmul_common_infershape.h"
+#include "graph/utils/type_utils.h"
 
 using namespace gert;
 namespace {
@@ -84,7 +85,13 @@ static ge::graphStatus InferDataTypeForGemmV2(gert::InferDataTypeContext* contex
     const ge::DataType c_data_type = context->GetInputDataType(4);
     CHECK(((a_data_type != ge::DT_FLOAT16 && a_data_type != ge::DT_BF16) ||
            (b_data_type != ge::DT_FLOAT16 && b_data_type != ge::DT_BF16) || c_data_type != ge::DT_FLOAT),
-          CUBE_INNER_ERR_REPORT(op_name, "input dtype is not supported"), return ge::GRAPH_FAILED);
+          CUBE_INNER_ERR_REPORT(op_name,
+                                "input dtype is not supported, a dtype is [%s], b dtype is [%s], c dtype is [%s], "
+                                "supported dtypes are [DT_FLOAT16, DT_BF16] for a and b, and [DT_FLOAT] for c",
+                                ge::TypeUtils::DataTypeToSerialString(a_data_type).c_str(),
+                                ge::TypeUtils::DataTypeToSerialString(b_data_type).c_str(),
+                                ge::TypeUtils::DataTypeToSerialString(c_data_type).c_str()),
+          return ge::GRAPH_FAILED);
     ge::graphStatus ret = context->SetOutputDataType(0, ge::DT_FLOAT);
     return ret;
 }

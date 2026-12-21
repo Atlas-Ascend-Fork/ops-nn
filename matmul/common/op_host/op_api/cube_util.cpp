@@ -179,7 +179,7 @@ bool CheckCubeMathTypeForAddMm(int8_t cubeMathType)
     }
     // 平台校验
     if (npuArch != NpuArch::DAV_2201 && !IsNpuArch3510Series()) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "current platform not support cubeMathType = 4: USE_FP32_ADD.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Current platform does not support cubeMathType = 4: USE_FP32_ADD.");
         return false;
     }
     return true;
@@ -205,7 +205,7 @@ DataType CalcPromoteTypeCubemathtype(const DataType cubeTensorPromoteType, int8_
         case DataType::DT_BF16:
             return cubeSupportFp32Flag ? DataType::DT_BF16 : DataType::DT_FLOAT16;
         default:
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Cube only support FP16, FP32, BF16, but got %s",
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Cube only supports FP16, FP32, BF16, but got %s",
                     op::ToString(cubeTensorPromoteType).GetString());
             return DataType::DT_UNDEFINED;
     }
@@ -227,7 +227,7 @@ DataType CalcUseFp16PromoteType(const DataType cubeTensorPromoteType)
                     op::ToString(cubeTensorPromoteType).GetString());
             return cubeTensorPromoteType;
         default:
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Cube only support FP16, FP32, BF16, HIF8, FP8_E4M3FN, but got %s.",
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Cube only supports FP16, FP32, BF16, HIF8, FP8_E4M3FN, but got %s.",
                     op::ToString(cubeTensorPromoteType).GetString());
             return DataType::DT_UNDEFINED;
     }
@@ -246,7 +246,7 @@ DataType CalcUseHf32PromoteType(const DataType cubeTensorPromoteType)
         case DataType::DT_FLOAT:
             return DataType::DT_FLOAT;
         default:
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Cube only support FP16, FP32, BF16, HIF8, FP8_E4M3FN, but got %s.",
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Cube only supports FP16, FP32, BF16, HIF8, FP8_E4M3FN, but got %s.",
                     op::ToString(cubeTensorPromoteType).GetString());
             return DataType::DT_UNDEFINED;
     }
@@ -271,7 +271,7 @@ DataType CalcAllowFp32DownPrecisionPromoteType(const DataType cubeTensorPromoteT
                     op::ToString(cubeTensorPromoteType).GetString());
             return cubeTensorPromoteType;
         default:
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Cube only support FP16, FP32, BF16, HIF8, FP8_E4M3FN, but got %s.",
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Cube only supports FP16, FP32, BF16, HIF8, FP8_E4M3FN, but got %s.",
                     op::ToString(cubeTensorPromoteType).GetString());
             return DataType::DT_UNDEFINED;
     }
@@ -287,7 +287,7 @@ DataType CalcKeepDtypePromoteType(const DataType cubeTensorPromoteType)
         case DataType::DT_FLOAT8_E4M3FN:
             return cubeTensorPromoteType;
         default:
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Cube only support FP16, FP32, BF16, HIF8, FP8_E4M3FN, but got %s.",
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Cube only supports FP16, FP32, BF16, HIF8, FP8_E4M3FN, but got %s.",
                     op::ToString(cubeTensorPromoteType).GetString());
             return cubeTensorPromoteType;
     }
@@ -299,7 +299,7 @@ DataType CalcForceGrpAccForFp32PromoteType(const DataType cubeTensorPromoteType)
         case DataType::DT_FLOAT:
             return cubeTensorPromoteType;
         default:
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Cube only support FP32, but got %s.",
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Cube only supports FP32, but got %s.",
                     op::ToString(cubeTensorPromoteType).GetString());
             return cubeTensorPromoteType;
     }

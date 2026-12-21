@@ -78,7 +78,7 @@ public:
         outputGlobal_.SetGlobalBuffer(reinterpret_cast<__gm__ DataTypeOut*>(params.outGmAddr));
         x3Global_.SetGlobalBuffer(reinterpret_cast<__gm__ DataTypeIn*>(params.fusionParams.inputGmAddr));
         ASCENDC_ASSERT(sizeof(DataTypeIn) >= sizeof(DataTypeOut), {
-            KERNEL_LOG(KERNEL_EORROR, "Unsupport dtype size %zu, %zu!", sizeof(DataTypeIn), sizeof(DataTypeOut));
+            KERNEL_LOG(KERNEL_EORROR, "Unsupported dtype size %zu, %zu!", sizeof(DataTypeIn), sizeof(DataTypeOut));
         });
     }
 
@@ -104,7 +104,7 @@ public:
         int64_t x3StageElems = ubTotalElems - ubBaseOffset_ - resultCount;
         int64_t stageRows = x3StageElems / blockShapeNAlign;
         ASCENDC_ASSERT(stageRows > 0, {
-            KERNEL_LOG(KERNEL_EORROR, "Unsupport fixpipe fusion UB size %ld, %ld, %ld!", ubTotalElems - ubBaseOffset_,
+            KERNEL_LOG(KERNEL_EORROR, "Unsupported fixpipe fusion UB size %ld, %ld, %ld!", ubTotalElems - ubBaseOffset_,
                        resultCount, blockShapeNAlign);
         });
         if (stageRows <= 0) {

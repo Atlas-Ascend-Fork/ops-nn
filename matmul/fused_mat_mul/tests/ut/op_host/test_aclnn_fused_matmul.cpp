@@ -1253,3 +1253,53 @@ TEST_F(l2_fusedmatmul_test, dav9202_test_16cast32_y_dtype_invalid)
     uint64_t workspace_size = 0;
     EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
 }
+
+// bias 维数非法（3D）时应命中 bias 维数校验日志并拦截
+TEST_F(l2_fusedmatmul_test, dav3510_test_bias_dim_invalid)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    TensorDesc x1_desc = TensorDesc({4, 32}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({32, 64}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc bias_desc = TensorDesc({1, 1, 64}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({4, 64}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnFusedMatmul, INPUT(x1_desc, x2_desc, bias_desc, (aclTensor*)nullptr, "relu", 0),
+                        OUTPUT(out_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}
+
+// scale_add 场景 x3 形状与矩阵乘结果不匹配时应命中 shape 校验日志并拦截
+TEST_F(l2_fusedmatmul_test, dav3510_test_scale_add_shape_mismatch_invalid)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    TensorDesc x1_desc = TensorDesc({2, 3, 10}, ACL_BF16, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({2, 10, 4}, ACL_BF16, ACL_FORMAT_ND);
+    TensorDesc x3_desc = TensorDesc({2, 3, 5}, ACL_BF16, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({2, 3, 5}, ACL_BF16, ACL_FORMAT_ND);
+    ScalarDesc alpha_desc = ScalarDesc(2.0F, ACL_FLOAT);
+    ScalarDesc beta_desc = ScalarDesc(3.0F, ACL_FLOAT);
+    auto ut = OP_API_UT(
+        aclnnFusedMatmulV2,
+        INPUT(x1_desc, x2_desc, (aclTensor*)nullptr, x3_desc, alpha_desc, beta_desc, "add", op::USE_HF32),
+        OUTPUT(out_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}
+
+// scale_add 场景 x3 batch 与 x1/x2/y 不一致时应命中 B/M/N/K 约束日志并拦截
+TEST_F(l2_fusedmatmul_test, dav3510_test_scale_add_batch_mismatch_invalid)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    TensorDesc x1_desc = TensorDesc({2, 3, 10}, ACL_BF16, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({2, 10, 4}, ACL_BF16, ACL_FORMAT_ND);
+    TensorDesc x3_desc = TensorDesc({1, 3, 4}, ACL_BF16, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({2, 3, 4}, ACL_BF16, ACL_FORMAT_ND);
+    ScalarDesc alpha_desc = ScalarDesc(2.0F, ACL_FLOAT);
+    ScalarDesc beta_desc = ScalarDesc(3.0F, ACL_FLOAT);
+    auto ut = OP_API_UT(
+        aclnnFusedMatmulV2,
+        INPUT(x1_desc, x2_desc, (aclTensor*)nullptr, x3_desc, alpha_desc, beta_desc, "add", op::USE_HF32),
+        OUTPUT(out_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}

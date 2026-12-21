@@ -34,7 +34,7 @@ const aclTensor* ConfidenceHeadFused(const aclTensor* hidden, const aclTensor* w
     auto ret = ADD_TO_LAUNCHER_LIST_AICORE(ConfidenceHeadFused, OP_INPUT(hidden, weight, markovEmb, temperature, bias),
                                            OP_OUTPUT(out), OP_ATTR(clampLow, clampHigh));
     if (ret != ACLNN_SUCCESS) {
-        OP_LOGE(ACLNN_ERR_INNER_STATIC_WORKSPACE_INVALID, "ConfidenceHeadFused launch failed.");
+        OP_LOGE(ACLNN_ERR_INNER_STATIC_WORKSPACE_INVALID, "ConfidenceHeadFused launch failed, ret = %d.", ret);
         return nullptr;
     }
     return out;

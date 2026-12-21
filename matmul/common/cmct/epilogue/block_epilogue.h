@@ -87,7 +87,7 @@ public:
         outputGlobal_.SetGlobalBuffer(reinterpret_cast<__gm__ DataTypeOut*>(params.outGmAddr));
         problemShape_ = problemShape;
         ASCENDC_ASSERT(sizeof(DataTypeIn) >= sizeof(DataTypeOut), {
-            KERNEL_LOG(KERNEL_EORROR, "Unsupport dtype size %zu, %zu!", sizeof(DataTypeIn), sizeof(DataTypeOut));
+            KERNEL_LOG(KERNEL_EORROR, "Unsupported dtype size %zu, %zu!", sizeof(DataTypeIn), sizeof(DataTypeOut));
         });
     }
 
@@ -105,7 +105,10 @@ public:
         int64_t inputSize = blockShapeM * blockShapeNAlign;
         int64_t stageSize = AscendC::Std::min(stageSize_, inputSize) / blockShapeNAlign * blockShapeNAlign;
         ASCENDC_ASSERT(stageSize > 0, {
-            KERNEL_LOG(KERNEL_EORROR, "stageSize size limit %ld, %ld, %ld!", stageSize_, blockShapeM, blockShapeN);
+            KERNEL_LOG(KERNEL_EORROR,
+                       "stageSize must be greater than 0, current stageSize is %ld, stageSize limit %ld, "
+                       "blockShapeM %ld, blockShapeN %ld!",
+                       stageSize, stageSize_, blockShapeM, blockShapeN);
         });
         int64_t loop = 0;
         int64_t stageOffset = 0;
