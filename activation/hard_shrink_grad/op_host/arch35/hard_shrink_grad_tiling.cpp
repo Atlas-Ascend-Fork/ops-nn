@@ -159,6 +159,11 @@ static ge::graphStatus HardShrinkGradTilingFunc(gert::TilingContext* context)
     float lambd;
     OP_CHECK_IF(GetShapeAttrsInfo(context, totalIdx, dataType, lambd) != ge::GRAPH_SUCCESS,
                 OP_LOGE(context, "GetShapeAttrsInfo error"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        totalIdx < 0,
+        OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(context->GetNodeName(), "gradients", std::to_string(totalIdx).c_str(),
+                                                  "total elements must be non-negative"),
+        return ge::GRAPH_FAILED);
 
     // 3. 获取 WorkspaceSize
     OP_CHECK_IF(GetWorkspaceSize(context) != ge::GRAPH_SUCCESS, OP_LOGE(context, "GetWorkspaceSize error"),

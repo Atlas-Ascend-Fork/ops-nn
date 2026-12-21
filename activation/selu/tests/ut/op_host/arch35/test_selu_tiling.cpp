@@ -247,3 +247,11 @@ TEST_F(SeluTilingTest, ascend950_test_tiling_empty_platform_011)
     ASSERT_NE(tiling_context, nullptr);
     EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
 }
+
+// 负维 shape {2,-1}: GetShapeSize 逐维乘积符号传播 → totalElements=-2 < 0,
+// tiling 须在切分与 uint32 回绕前拒绝(storage shape 契约违规/异常路径才可到达)
+TEST_F(SeluTilingTest, ascend950_test_tiling_negative_total_elements_rejected_012)
+{
+    gert::StorageShape shape = {{2, -1}, {2, -1}};
+    DoSeluTilingTest(shape, ge::DT_FLOAT, ge::GRAPH_FAILED, 0, 0, 0, 0);
+}

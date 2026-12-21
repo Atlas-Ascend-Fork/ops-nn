@@ -20,7 +20,7 @@
 //        下发未初始化垃圾 CompileInfo 的实测防御）即整体回退
 //        GetPlatformInfo() + PlatformAscendC 现场查询两字段（零值守卫）。
 //     2. 异常值校验（纵深防御；主拦截在 aclnn 第一段接口 161001/161002）：
-//        dtype → format → 维度 → shape，任一失败 return GRAPH_FAILED。
+//        dtype → 维度 → shape，任一失败 return GRAPH_FAILED。
 //     3. 行模型展开（输入预处理）: batch_size = numel(x) / lastDim(x)、
 //        half_dim = lastDim(x) / 2（x 展平为 (batch_size, 2*half_dim)）。
 //     4. 空 Tensor 短路: batch_size == 0 或 half_dim == 0 → need_core_num = 1、
@@ -40,7 +40,7 @@
 //        FatreluMul_struct.h）+ workspace 显式置 0（无 device workspace）。
 //
 // CONTENTS:
-//   - FatreluMulCheckInput()          — 异常值校验（dtype/format/维度/shape）
+//   - FatreluMulCheckInput()          — 异常值校验（dtype/维度/shape）
 //   - FatreluMulExpandRowModel()      — 行模型展开（batchSize / halfDim）
 //   - FatreluMulComputeTileElems()    — UB 切分（tileElems，per-dtype 深度）
 //   - FatreluMulMultiCoreSplit()      — 多核切分（行域，大小核均衡）
@@ -104,7 +104,6 @@ static bool FatreluMulCompileInfoPlausible(uint64_t coreNum, uint64_t ubSize)
 }
 
 static const std::set<ge::DataType> FATRELUMUL_SUPPORTED_DTYPES = {ge::DT_FLOAT, ge::DT_FLOAT16, ge::DT_BF16};
-static const std::set<ge::Format> FATRELUMUL_SUPPORTED_FORMATS = {ge::FORMAT_ND};
 
 // ---------------------------------------------------------------------------
 // 小工具：CeilDiv 整数向上取整除法
@@ -163,7 +162,7 @@ struct FatreluMulMultiCore {
 // ---------------------------------------------------------------------------
 // FatreluMulCheckInput(ctx, xShape, thresholdShape, yShape) — 异常值校验
 // 纵深防御（主拦截在 aclnn 第一段接口 161001/161002）：
-// 校验顺序 dtype → format → 维度 → attr(N/A 无属性) → shape，任一失败
+// 校验顺序 dtype → 维度 → attr(N/A 无属性) → shape，任一失败
 // return GRAPH_FAILED，保证 L2 反向用例即使绕过接口层也不会把非法
 // shape/dtype 带进切分计算（除零 / 越界）。
 // ---------------------------------------------------------------------------
@@ -202,14 +201,6 @@ static ge::graphStatus FatreluMulCheckInput(const gert::TilingContext* ctx, cons
                         .c_str(),
                     "y dtype must equal x dtype"),
                 return ge::GRAPH_FAILED);
-
-    // 2) format：x / threshold / y 三 IO 均 ND（运行时 StorageFormat）
-    OP_CHECK_IF(
-        FATRELUMUL_SUPPORTED_FORMATS.find(xDesc->GetStorageFormat()) == FATRELUMUL_SUPPORTED_FORMATS.end() ||
-            FATRELUMUL_SUPPORTED_FORMATS.find(tDesc->GetStorageFormat()) == FATRELUMUL_SUPPORTED_FORMATS.end() ||
-            FATRELUMUL_SUPPORTED_FORMATS.find(yDesc->GetStorageFormat()) == FATRELUMUL_SUPPORTED_FORMATS.end(),
-        OP_LOGE(ctx->GetNodeName(), "inputs/outputs format not in the supported list (ND only)"),
-        return ge::GRAPH_FAILED);
 
     // 3) 维度：rank(x) ≥ 2；rank(y) == rank(x)；threshold 单元素（0-d 或总元素数 1）
     const int64_t rankX = static_cast<int64_t>(xShape.size());
@@ -412,7 +403,7 @@ static ge::graphStatus TilingFuncFatreluMul(gert::TilingContext* context)
     OP_CHECK_IF(coreNum == 0, OP_LOGE(context->GetNodeName(), "coreNum is 0"), return ge::GRAPH_FAILED);
     OP_CHECK_IF(ubSize == 0, OP_LOGE(context->GetNodeName(), "ubSize is 0"), return ge::GRAPH_FAILED);
 
-    // ===== 2) 异常值校验（纵深防御；dtype → format → 维度 → shape）=====
+    // ===== 2) 异常值校验（纵深防御；dtype → 维度 → shape）=====
     const gert::StorageShape* xShp = context->GetInputShape(0);
     OP_CHECK_NULL_WITH_CONTEXT(context, xShp);
     const gert::StorageShape* tShp = context->GetInputShape(1);

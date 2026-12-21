@@ -148,17 +148,29 @@ TEST_F(Relu6GradTilingTest, same_shape_bf16)
     EXPECT_EQ(RunTiling(ge::DT_BF16, ge::DT_BF16, ge::DT_BF16, s, s, s), ge::GRAPH_SUCCESS);
 }
 
-TEST_F(Relu6GradTilingTest, rejects_private_storage_format_on_each_port)
+// A FORMAT_ND-declared op does not gate on storage format: private formats
+// (FRACTAL_NZ / NC1HWC0 / FRACTAL_Z / sub-format variants) pass tiling exactly like ND
+// (same tiling key), because the broadcast base plans on storage shapes only.
+TEST_F(Relu6GradTilingTest, accepts_private_storage_format_on_each_port)
 {
     gert::StorageShape s = {{1, 2, 2, 2}, {1, 2, 2, 2}};
     const std::array<const char*, 3> portNames = {"gradients", "features", "backprops"};
     const auto nzWithSubformat = static_cast<ge::Format>(ge::GetFormatFromSub(ge::FORMAT_FRACTAL_NZ, 1));
+    uint64_t ndTilingKey = 0;
+    ASSERT_EQ(RunTiling(ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, s, s, s, ND_FORMATS, ND_FORMATS, &ndTilingKey),
+              ge::GRAPH_SUCCESS);
     for (auto format : {ge::FORMAT_FRACTAL_NZ, ge::FORMAT_NC1HWC0, ge::FORMAT_FRACTAL_Z, nzWithSubformat}) {
         for (size_t port = 0; port < portNames.size(); ++port) {
             SCOPED_TRACE(testing::Message() << "port=" << portNames[port] << ", storage_format=" << format);
             auto storageFormats = ND_FORMATS;
             storageFormats[port] = format;
-            EXPECT_EQ(RunTiling(ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, s, s, s, storageFormats), ge::GRAPH_FAILED);
+            uint64_t tilingKey = 0;
+            auto ret = RunTiling(ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, s, s, s, storageFormats, ND_FORMATS,
+                                 &tilingKey);
+            EXPECT_EQ(ret, ge::GRAPH_SUCCESS);
+            if (ret == ge::GRAPH_SUCCESS) {
+                EXPECT_EQ(tilingKey, ndTilingKey);
+            }
         }
     }
 }
