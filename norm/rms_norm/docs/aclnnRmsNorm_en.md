@@ -107,8 +107,8 @@ aclnnStatus aclnnRmsNorm(
     <tr>
       <td>epsilon (double)</td>
       <td>Input</td>
-      <td>Indicates the value added to the variance to avoid division by zero, corresponding to `epsilon` in the formula.</td>
-      <td>The default value is 1e-6. This parameter is actually carried with float32 precision. Values whose absolute value is less than about 1.18e-38 underflow to ±0 (at this point the behavior is consistent with passing in 0.0).</td>
+      <td>Indicates the value added to the mean square (the mean of squared `x`) to avoid division by zero, corresponding to `epsilon` in the formula.</td>
+      <td>The default value is 1e-6. This parameter is actually carried with FLOAT32 precision: values whose absolute value is less than about 1.4e-45 underflow to ±0 (at this point the behavior is consistent with passing in 0.0), and values whose absolute value is between about 1.4e-45 and about 1.18e-38 are carried as subnormal numbers (non-zero, with reduced precision).</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -156,6 +156,13 @@ aclnnStatus aclnnRmsNorm(
     </tr>
   </tbody>
   </table>
+
+  <!-- npu="950" id14 -->
+  - <term>Ascend 950PR&950DT products</term>: support negative epsilon. If the mean square value of a normalization group plus epsilon is negative, rstdOut and all yOut elements in that group are NaN; if the sum is greater than or equal to 0, the outputs are computed according to the formula.
+  <!-- end id14 -->
+  <!-- npu="960,A3,910b,310p" id15 -->
+  - <term>Ascend 960DT products</term>, <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, <term>Atlas inference products</term>: epsilon must be greater than or equal to 0.
+  <!-- end id15 -->
 
 - **Return Value**
 

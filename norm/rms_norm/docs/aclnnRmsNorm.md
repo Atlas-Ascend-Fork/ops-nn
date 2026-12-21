@@ -106,7 +106,7 @@ aclnnStatus aclnnRmsNorm(
       <td>epsilon（double）</td>
       <td>输入</td>
       <td>表示添加到均方值（`x`平方的均值）中的值，以避免出现除以零的情况，对应公式中的`epsilon`。</td>
-      <td>取值需要大于等于零。建议值为1e-6。该参数实际按FLOAT32精度承载：绝对值小于约1.4e-45的数值会下溢为±0（此时与传入0.0的行为一致），绝对值介于约1.4e-45与约1.18e-38之间的数值以非规格化数形式承载（非零但精度下降）。</td>
+      <td>建议值为1e-6。该参数实际按FLOAT32精度承载：绝对值小于约1.4e-45的数值会下溢为±0（此时与传入0.0的行为一致），绝对值介于约1.4e-45与约1.18e-38之间的数值以非规格化数形式承载（非零但精度下降）。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -154,6 +154,13 @@ aclnnStatus aclnnRmsNorm(
     </tr>
   </tbody>
   </table>
+
+  <!-- npu="950" id14 -->
+  - <term>Ascend 950PR&950DT系列产品</term>：支持负数epsilon，当某个归一化分组的均方值与epsilon之和小于0时，该组rstdOut及yOut均为NaN；当该和大于等于0时，按公式计算。
+  <!-- end id14 -->
+  <!-- npu="960,A3,910b,310p" id15 -->
+  - <term>Ascend 960DT系列产品</term>、<term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas推理系列产品</term>：epsilon取值需大于等于0。
+  <!-- end id15 -->
 
 - **返回值**
 

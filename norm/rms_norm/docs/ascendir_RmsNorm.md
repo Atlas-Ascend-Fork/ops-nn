@@ -72,7 +72,7 @@ REG_OP(RmsNorm)
 | --- | --- | --- | --- | --- | --- | --- |
 | x (Tensor) | 必选输入 | 待归一化的输入张量，对应公式中的$x$。 | 有效数据类型组合见“约束说明”。 | float32、float16、bfloat16 | ND | 1-8维，形状为[A1,...,Ai,R1,...,Rj] |
 | gamma (Tensor) | 必选输入 | 归一化计算的缩放因子，对应公式中的$\gamma$。 | 与`x`的shape关系见“约束说明”；有效数据类型组合见“约束说明”。 | float32、float16、bfloat16 | ND | 1-8维，形状为[R1,...,Rj] |
-| epsilon (float) | 可选属性 | 添加到均方值中的数，对应公式中的$\epsilon$。 | 取值不能小于0，默认值为1e-6。 | - | - | - |
+| epsilon (float) | 可选属性 | 添加到均方值中的数，对应公式中的$\epsilon$。 | 默认值为1e-6。 | - | - | - |
 | y (Tensor) | 必选输出 | 归一化并缩放后的结果，对应公式中的$y$。 | shape和数据类型与`x`相同。 | float32、float16、bfloat16 | ND | 与`x`一致 |
 | rstd (Tensor) | 必选输出 | 均方根的倒数，对应公式中的$rstd$。 | 数据类型固定为float32；与`gamma`对应的末尾各维大小均为1，其余维度与`x`相同。 | float32 | ND | 与`x`同维，形状为[A1,...,Ai,1,...,1]，末尾共`j`个1 |
 
@@ -87,6 +87,12 @@ REG_OP(RmsNorm)
 <!-- npu="310p,x90,9030" id11 -->
 - <term>Atlas推理系列产品</term>、<term>Kirin X90处理器系列产品</term>、<term>Kirin 9030处理器系列产品</term>：`x`、`gamma`和`y`不支持bfloat16。
 <!-- end id11 -->
+<!-- npu="950" id16 -->
+- <term>Ascend 950PR&950DT系列产品</term>：支持负数epsilon，当某个归一化分组的均方值与epsilon之和小于0时，该组rstd及y均为NaN；当该和大于等于0时，按公式计算。
+<!-- end id16 -->
+<!-- npu="960,A3,910b,310p,x90,9030" id17 -->
+- <term>Ascend 960DT系列产品</term>、<term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas推理系列产品</term>、<term>Kirin X90处理器系列产品</term>、<term>Kirin 9030处理器系列产品</term>：epsilon取值需大于等于0。
+<!-- end id17 -->
 
 以上约束适用于Ascend IR接口；aclnn接口的参数约束请参见[aclnnRmsNorm](aclnnRmsNorm.md)。
 

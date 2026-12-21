@@ -1544,7 +1544,7 @@ T Decode(const TilingResult& result)
 TilingResult RunShapeTiling(gert::StorageShape x, gert::StorageShape gamma, gert::StorageShape rstd, ge::DataType dx,
                             ge::DataType dg, int32_t deterministic = 0, const char* opType = "RmsNorm",
                             uint32_t cores = 64, uint64_t ubSize = 253952, const char* soc = "Ascend950",
-                            const char* arch = "3510")
+                            const char* arch = "3510", float epsilon = 1e-6f)
 {
     gert::StorageShape y = x;
     fe::PlatFormInfos platform;
@@ -1577,7 +1577,7 @@ TilingResult RunShapeTiling(gert::StorageShape x, gert::StorageShape gamma, gert
                       .NodeInputTd(1, dg, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, dx, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({{"epsilon", Ops::NN::AnyValue::CreateFrom<float>(1e-6f)}})
+                      .NodeAttrs({{"epsilon", Ops::NN::AnyValue::CreateFrom<float>(epsilon)}})
                       .DeterministicLevelInfo(deterministic)
                       .TilingData(raw.get())
                       .Workspace(workspace)
@@ -2627,6 +2627,75 @@ TEST(RmsNormTemplatesTiling, RstdDimNumOutOfRangeIsRejected)
         EXPECT_EQ(RunShapeTiling({{0}, {0}}, {{0}, {0}}, scalar, dx, dg).status, ge::GRAPH_SUCCESS);
     }
 }
+TEST(RmsNormTemplatesTiling, NegativeEpsilonIsSupportedOnlyOnAscend950)
+{
+    const gert::StorageShape x = {{8, 128}, {8, 128}};
+    const gert::StorageShape gamma = {{128}, {128}};
+    const gert::StorageShape rstd = {{8, 1}, {8, 1}};
+    const std::pair<const char*, const char*> platforms[] = {
+        {"Ascend950", "3510"},   {"Ascend910B", "2201"}, {"Ascend910_93", "2201"}, {"Ascend960DT", "9201"},
+        {"Ascend960PR", "9202"}, {"KirinX90", "3003"},   {"Kirin9030", "3113"},
+    };
+    for (const auto& platform : platforms) {
+        SCOPED_TRACE(platform.first);
+        for (const auto& [dx, dg] : DTYPES) {
+            for (float epsilon : {-std::numeric_limits<float>::max(), -1e38f, -0.5f, -1e-6f, -1e-12f, 0.0f, 1e-6f}) {
+                SCOPED_TRACE(epsilon);
+                const auto result = RunShapeTiling(x, gamma, rstd, dx, dg, 0, "RmsNorm", 64, 253952, platform.first,
+                                                   platform.second, epsilon);
+                if (std::string(platform.first) == "Ascend950") {
+                    ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+                    ASSERT_EQ(result.key, optiling::RMSNORM_REGBASE_NORMAL);
+                    EXPECT_FLOAT_EQ(Decode<FullLoadPacket>(result).epsilon, epsilon);
+                } else {
+                    EXPECT_EQ(result.status, epsilon < 0 ? ge::GRAPH_FAILED : ge::GRAPH_SUCCESS);
+                }
+            }
+        }
+    }
+    // GemmaRmsNorm shares the file but retains its existing epsilon contract on Ascend 950.
+    EXPECT_EQ(RunShapeTiling(x, gamma, rstd, ge::DT_FLOAT, ge::DT_FLOAT, 0, "GemmaRmsNorm", 64, 253952, "Ascend950",
+                             "3510", -0.5f)
+                  .status,
+              ge::GRAPH_FAILED);
+    for (float epsilon : {0.0f, 1e-6f}) {
+        EXPECT_EQ(RunShapeTiling(x, gamma, rstd, ge::DT_FLOAT, ge::DT_FLOAT, 0, "RmsNorm", 64, 253952, "Ascend950",
+                                 "3510", epsilon)
+                      .status,
+                  ge::GRAPH_SUCCESS);
+    }
+}
+
+TEST(RmsNormTemplatesTiling, NegativeEpsilonKeepsTemplatesAndIsPassedToKernel)
+{
+    // 负 epsilon 不改变模板选择，并原样写入 tiling 数据，由 kernel 在根号内为负时输出 NaN。
+    constexpr float epsilon = -1.0f;
+    const std::array<std::pair<int64_t, int64_t>, 5> shapes = {
+        {{64, 256}, {1, 20000}, {3, 1048579}, {131072, 4}, {7, 0}}};
+    const std::array<uint64_t, 5> keys = {{optiling::RMSNORM_REGBASE_NORMAL, optiling::RMSNORM_REGBASE_SPLIT,
+                                           optiling::RMSNORM_REGBASE_SPLIT_AR, optiling::RMSNORM_REGBASE_TRANSPOSE,
+                                           optiling::RMSNORM_REGBASE_REDUCE_EMPTY}};
+    for (const auto& [dx, dg] : DTYPES) {
+        for (size_t i = 0; i < shapes.size(); ++i) {
+            SCOPED_TRACE(::testing::Message()
+                         << " A=" << shapes[i].first << " R=" << shapes[i].second << " dx=" << dx << " gamma=" << dg);
+            const int64_t a = shapes[i].first;
+            const int64_t r = shapes[i].second;
+            auto result = RunShapeTiling({{a, r}, {a, r}}, {{r}, {r}}, {{a, 1}, {a, 1}}, dx, dg, 0, "RmsNorm", 64,
+                                         253952, "Ascend950", "3510", epsilon);
+            ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+            EXPECT_EQ(result.key, keys[i]);
+            if (result.key == optiling::RMSNORM_REGBASE_NORMAL) {
+                EXPECT_FLOAT_EQ(Decode<FullLoadPacket>(result).epsilon, epsilon);
+            } else if (result.key == optiling::RMSNORM_REGBASE_SPLIT_AR) {
+                EXPECT_FLOAT_EQ(Decode<SplitARPacket>(result).epsilon, epsilon);
+            } else if (result.key == optiling::RMSNORM_REGBASE_TRANSPOSE) {
+                EXPECT_FLOAT_EQ(Decode<TransPacket>(result).epsilon, epsilon);
+            }
+        }
+    }
+}
+
 } // namespace
 
 // Negative: platform UB does not cover the fixed buffer requirement of the SplitD fallback, tiling fails

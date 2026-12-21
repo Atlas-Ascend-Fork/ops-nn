@@ -387,7 +387,9 @@ static ge::graphStatus Tiling4RmsNorm(gert::TilingContext* context)
     OP_CHECK_NULL_WITH_CONTEXT(context, attrs);
     const float* epsilon = attrs->GetFloat(0);
     OP_CHECK_NULL_WITH_CONTEXT(context, epsilon);
-    OP_TILING_CHECK(*epsilon < 0, OPS_REPORT_VECTOR_INNER_ERR(context, "Epsilon less than zero, please check."),
+    // Ascend950 follows RMSNorm arithmetic for negative epsilon, including NaN for a negative radicand.
+    OP_TILING_CHECK(curSocVersion != platform_ascendc::SocVersion::ASCEND950 && *epsilon < 0,
+                    OPS_REPORT_VECTOR_INNER_ERR(context, "Epsilon less than zero, please check."),
                     return ge::GRAPH_FAILED);
     const int64_t gammaSize = gamma_shape.GetShapeSize();
     OP_TILING_CHECK(isRegbase && (gammaSize < 0 || x_shape.GetShapeSize() < 0),

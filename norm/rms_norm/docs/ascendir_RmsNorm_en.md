@@ -72,7 +72,7 @@ REG_OP(RmsNorm)
 | --- | --- | --- | --- | --- | --- | --- |
 | x (Tensor) | Mandatory input | Input tensor to be normalized, corresponding to $x$ in the formula. | For valid data type combinations, see "Constraints". | float32, float16, bfloat16 | ND | 1-8 dimensions, with the shape [A1,...,Ai,R1,...,Rj] |
 | gamma (Tensor) | Mandatory input | Scaling factor of the normalization computation, corresponding to $\gamma$ in the formula. | For the shape relationship with `x`, see "Constraints"; for valid data type combinations, see "Constraints". | float32, float16, bfloat16 | ND | 1-8 dimensions, with the shape [R1,...,Rj] |
-| epsilon (float) | Optional attribute | Number added to the mean square value, corresponding to $\epsilon$ in the formula. | The value cannot be less than 0. The default value is 1e-6. | - | - | - |
+| epsilon (float) | Optional attribute | Number added to the mean square value, corresponding to $\epsilon$ in the formula. | The default value is 1e-6. | - | - | - |
 | y (Tensor) | Mandatory output | Result after normalization and scaling, corresponding to $y$ in the formula. | The shape and data type are the same as those of `x`. | float32, float16, bfloat16 | ND | Same as `x` |
 | rstd (Tensor) | Mandatory output | Reciprocal of the root mean square, corresponding to $rstd$ in the formula. | The data type is fixed to float32; the sizes of all trailing dimensions corresponding to `gamma` are 1, and the other dimensions are the same as those of `x`. | float32 | ND | Same number of dimensions as `x`, with the shape [A1,...,Ai,1,...,1] and a total of `j` trailing 1s |
 
@@ -87,6 +87,12 @@ The parameter differences among products are described as follows:
 <!-- npu="310p,x90,9030" id9 -->
 - <term>Atlas inference products</term>, <term>Kirin X90 processor series products</term>, <term>Kirin 9030 processor series products</term>: `x`, `gamma`, and `y` do not support bfloat16.
 <!-- end id9 -->
+<!-- npu="950" id16 -->
+- <term>Ascend 950PR&950DT products</term>: support negative epsilon. If the mean square value of a normalization group plus epsilon is negative, rstd and all y elements in that group are NaN; if the sum is greater than or equal to 0, the outputs are computed according to the formula.
+<!-- end id16 -->
+<!-- npu="960,A3,910b,310p,x90,9030" id17 -->
+- <term>Ascend 960DT products</term>, <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, <term>Atlas inference products</term>, <term>Kirin X90 processor series products</term>, and <term>Kirin 9030 processor series products</term>: epsilon must be greater than or equal to 0.
+<!-- end id17 -->
 
 The preceding constraints apply to the Ascend IR interface. For the parameter constraints of the aclnn interface, see [aclnnRmsNorm](aclnnRmsNorm_en.md).
 
