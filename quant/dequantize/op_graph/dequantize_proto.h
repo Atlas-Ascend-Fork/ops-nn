@@ -22,13 +22,13 @@ namespace ge {
 * the float values to their quantized equivalents.
 * @par Inputs:
 * @li x: A Tensor. Must be one of the following types: qint8, quint8, qint32, quint16, qint16.
-* Shape suport 1D ~ 8D. The format support ND or NC1HWC0.
+* Shape support 1D ~ 8D. The format support ND or NC1HWC0.
 * @li min_range: A Tensor of type float32.
-* Specifies the minimum scalar value possibly produced for the input. Shape suport 1D ~ 8D.
+* Specifies the minimum scalar value possibly produced for the input. Shape support 1D ~ 8D.
 * The format support ND or NC1HWC0. Has the same format as "x".
 * @li max_range: A Tensor of type float32.
 * Specifies the maximum scalar value possibly produced for the input. The format support ND or NC1HWC0.
-* Shape suport 1D ~ 8D. "max_range" has the same shape as "min_range". Has the same format as "x". \n
+* Shape support 1D ~ 8D. "max_range" has the same shape as "min_range". Has the same format as "x". \n
 
 * @par Attributes:
 * mode: An optional string from: "MIN_COMBINED", "MIN_FIRST", and "SCALED".

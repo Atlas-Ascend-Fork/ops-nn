@@ -47,13 +47,13 @@ namespace ge {
 * @attention Constraints:
 * @li The ksize of the D, H and W dimensions should be greater than 0.
 * For Atlas training products, Atlas A2 products,
-* Atlas A3 training products: The produce of the ksize in D, H and W dimensions
+* Atlas A3 training products: The product of the ksize in D, H and W dimensions
 * should be greater than 0 and less than or equal to 255.  \n
 * @li For Atlas training products, Atlas A2 products,
 * Atlas A3 training products: The stride of the D, H and W dimensions should be greater than 0 and
 * smaller than 64.  \n
 * For Ascend 950PR&950DT products: The stride of the D, H and W dimensions should be greater than 0.
-* @li The ouput "y" shape at the N and C dimensions should be equal with input "x" shape at same dimensions. The output
+* @li The output "y" shape at the N and C dimensions should be equal with input "x" shape at same dimensions. The output
 * shape at the D, H and W dimensions is calculated by below formula: \n
 * @code{.c}
     if "ceil_mode" is False:

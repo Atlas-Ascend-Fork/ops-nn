@@ -174,3 +174,4 @@ bash build.sh --pkg         --ops=situ_glu_group_quant --soc=ascend950   # 出�
 bash build.sh --run_example situ_glu_group_quant eager cust --soc=ascend950  # 上板 example（aclnn eager）
 bash build.sh --run_example situ_glu_group_quant graph --soc=ascend950       # 上板 example（C++ GE 图模式）
 bash build.sh --torch_extension --ops=situ_glu_group_quant                   # torch 扩展 whl
+```

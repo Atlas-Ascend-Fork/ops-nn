@@ -66,5 +66,4 @@ $$
 |--------------|------------------------------------------------------------------------|--------------------------------------------------------------|
 | aclnn调用 | [test_aclnn_relu_v2](examples/test_aclnn_relu_v2.cpp) | 通过[aclnnReluV2&aclnnInplaceReluV2](docs/aclnnReluV2&aclnnInplaceReluV2.md)接口方式调用Relu算子。 |
 | aclnn调用 | [test_aclnn_inplace_relu_v2](examples/test_aclnn_inplace_relu_v2.cpp) | 通过[aclnnReluV2&aclnnInplaceReluV2](docs/aclnnReluV2&aclnnInplaceReluV2.md)接口方式调用Relu算子。 |
-
 | 图模式 | - | 通过[算子IR](op_graph/relu_v2_proto.h)构图方式调用Relu算子。 |

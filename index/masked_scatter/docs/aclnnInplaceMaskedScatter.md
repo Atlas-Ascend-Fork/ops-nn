@@ -75,7 +75,7 @@ aclnnStatus aclnnInplaceMaskedScatter(
       </tr></thead>
     <tbody>
       <tr>
-        <td>selfRef</td>
+        <td>selfRef（aclTensor*）</td>
         <td>输入/输出</td>
         <td>输入/输出Tensor。</td>
         <td>selfRef或mask为空Tensor时，接口返回成功，workspaceSize=0，不修改selfRef。</td>

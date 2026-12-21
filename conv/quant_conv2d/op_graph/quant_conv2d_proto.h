@@ -55,7 +55,7 @@ namespace ge {
 * @li groups: Optional. An integer of type int32. The number of groups
 * in group convolution. In_channels and out_channels must both be divisible by "groups". Defaults to 1.
 * @li data_format: Optional. It is a string represents input's data format.
-* Defaults to "NHWC". Reserved.
+* Defaults to "NCHW". Reserved.
 * @li offset_x: Optional. An integer of type int32. It means offset in quantization algorithm
 * and is used for filling in pad values. Ensure that the output is within the
 * effective range. Defaults to 0. Reserved.

@@ -29,7 +29,7 @@ namespace ge {
 * @li atten_mask: An ND Tensor. Must be one of the following types: float16, float, bfloat16,
                   the shape should be (W, S1, S2) or (W, 1, S1, S2) or (1, W, 1, S1, S2)
 * @li relative_pos_bias: An ND Tensor. Must be one of the following types: float16, float, bfloat16.
-                         the shape sholud be (N, S1, S2) or (1, N, S1, S2) or (1, 1, N, S1, S2)
+                         the shape should be (N, S1, S2) or (1, N, S1, S2) or (1, 1, N, S1, S2)
 
 * @par Attributes:
 * @li scale_value: A optional attribute, the type is float. Defaults to 1.0.

@@ -28,7 +28,7 @@ extern "C" {
  * @param [in] dim:
  * host侧的INT64值，表示指定求norm的维度方向，若不指定默认为-1，范围在[-self的维度数量，self的维度数量-1]。
  * @param [in] maxNorm: host侧的aclScalar，数据类型支持FLOAT，表示最大允许的归一化值，要求数值大于等于0。
- * @param [in] out: npu device侧的aclTensor，数据类型支持FLOAT、FLOAT16，数据类型、shape与self一致。
+ * @param [out] out: npu device侧的aclTensor，数据类型支持FLOAT、FLOAT16，数据类型、shape与self一致。
  * 支持非连续Tensor，支持空Tensor传入，数据格式支持ND。
  * @param [out] workspaceSize: 返回用户需要在npu device侧申请的workspace大小。
  * @param [out] executor: 返回op执行器，包含算子计算流程。
