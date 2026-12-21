@@ -11,6 +11,7 @@
 # ----------------------------------------------------------------------------
 
 import sys
+import os
 import argparse
 import configparser
 
@@ -46,16 +47,25 @@ def merge_ini_files(ini_files, output_file):
             else:
                 print(f"[Info] ini file {ini_file} section {section} has existed, skip")
 
+    # 先写临时文件再原子替换：写失败时已发布的旧输出不被截断，
+    # 且失败必须以非零退出码结束，避免调用方把失败的合并当成功。
+    tmp_file = f"{output_file}.tmp"
     try:
-        with open(output_file, "w", encoding="utf-8") as f:
+        with open(tmp_file, "w", encoding="utf-8") as f:
             for section in merged_config.sections():
                 f.write(f"[{section}]\n")
                 for key, value in merged_config.items(section):
                     f.write(f"{key}={value}\n")
                 f.write("\n")
+        os.replace(tmp_file, output_file)
         print(f"[Info] ini files success merged to {output_file}")
     except Exception as e:
         print(f"[ERROR] merge ini files failed: {e}")
+        try:
+            os.remove(tmp_file)
+        except OSError:
+            pass
+        sys.exit(1)
 
 
 def parse_args(argv):

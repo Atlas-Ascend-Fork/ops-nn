@@ -65,3 +65,29 @@ def test_skips_missing_optional_file_and_keeps_first_section(tmp_path):
 
     assert result.returncode == 0
     assert output.read_text(encoding="utf-8") == "[Op]\ninput0.name=first\n\n"
+
+
+def test_unwritable_output_exits_nonzero(tmp_path):
+    regular = tmp_path / "regular.ini"
+    regular.write_text("[Op]\ninput0.name=x\n", encoding="utf-8")
+    output = tmp_path / "missing_dir" / "merged.ini"
+
+    result = run_merge(output, regular)
+
+    assert result.returncode != 0
+    assert not (tmp_path / "missing_dir").exists()
+
+
+def test_directory_output_exits_nonzero_and_leaves_no_temp(tmp_path):
+    regular = tmp_path / "regular.ini"
+    regular.write_text("[Op]\ninput0.name=x\n", encoding="utf-8")
+    output = tmp_path / "merged.ini"
+    output.mkdir()
+    sentinel = output / "inner.txt"
+    sentinel.write_text("keep", encoding="utf-8")
+
+    result = run_merge(output, regular)
+
+    assert result.returncode != 0
+    assert sentinel.read_text(encoding="utf-8") == "keep"
+    assert not (tmp_path / "merged.ini.tmp").exists()
