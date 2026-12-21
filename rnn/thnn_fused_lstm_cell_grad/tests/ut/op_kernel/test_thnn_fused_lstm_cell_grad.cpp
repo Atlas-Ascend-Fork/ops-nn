@@ -79,8 +79,8 @@ void TestThnnFusedLstmCellGradKernel(uint64_t batchSize, uint64_t hiddenSize, ui
 
     tilingDatafromBin->ubSize = 196352;
     // lstm input tiling
-    tilingDatafromBin->batch = 1;
-    tilingDatafromBin->hiddenSize = 8;
+    tilingDatafromBin->batch = batchSize;
+    tilingDatafromBin->hiddenSize = hiddenSize;
 
     // vector block params
     tilingDatafromBin->singleCoreM = 1;
@@ -107,6 +107,28 @@ void TestThnnFusedLstmCellGradKernel(uint64_t batchSize, uint64_t hiddenSize, ui
     ICPU_RUN_KF(thnn_fused_lstm_cell_grad, blockDim, dhy, dc, cx, cy, storage, dgates, dcPrev, db, workspace,
                 (uint8_t*)(tilingDatafromBin));
 
+    // 数值断言：全 1 输入有解析解（计算域恒为 FP32）：
+    //   t = tanh(1)，grad_c = (1 - t^2) * (o*dhy) + dc = 2 - tanh(1)^2
+    //   dcPrev = grad_c * f = 2 - tanh(1)^2
+    //   dgates/db = 0（各门分别含 (1-i)i、(1-f)f、(1-g^2)、(1-o)o 因子）
+    constexpr double expectedDcPrev = 1.419974341614026; // 2 - tanh(1)^2
+    std::vector<T> dgatesHost(batchSize * hiddenSize * 4);
+    std::vector<T> dcPrevHost(batchSize * hiddenSize);
+    std::vector<T> dbHost(hiddenSize * 4);
+    std::memcpy(dgatesHost.data(), dgates, gatesBits);
+    std::memcpy(dcPrevHost.data(), dcPrev, inithBits);
+    std::memcpy(dbHost.data(), db, bBits);
+    for (size_t i = 0; i < dgatesHost.size(); ++i) {
+        EXPECT_NEAR(static_cast<double>(static_cast<float>(dgatesHost[i])), 0.0, 1e-5) << "dgates[" << i << "]";
+    }
+    for (size_t i = 0; i < dcPrevHost.size(); ++i) {
+        EXPECT_NEAR(static_cast<double>(static_cast<float>(dcPrevHost[i])), expectedDcPrev, 1e-4)
+            << "dcPrev[" << i << "]";
+    }
+    for (size_t i = 0; i < dbHost.size(); ++i) {
+        EXPECT_NEAR(static_cast<double>(static_cast<float>(dbHost[i])), 0.0, 1e-5) << "db[" << i << "]";
+    }
+
     AscendC::GmFree(dhy);
     AscendC::GmFree(dc);
     AscendC::GmFree(cx);
@@ -126,3 +148,16 @@ TEST_F(ThnnFusedLstmCellGradKernel, thnn_fused_lstm_cell_grad_case_float_0)
     uint64_t tilingKey = 0;
     TestThnnFusedLstmCellGradKernel<float>(1, 8, workspaceSize, blockDim, tilingKey);
 }
+
+// key1 依赖模拟器对 arch35 VF 的支持；默认关闭，仅在支持 VF 的 950 模拟器上通过
+// -DTHNN_FUSED_LSTM_CELL_GRAD_KEY1_KERNEL_UT 开启。
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 3510) && defined(THNN_FUSED_LSTM_CELL_GRAD_KEY1_KERNEL_UT)
+// Ascend950 arch35 fast path: key 1 exercises contiguous tile IO + fused all-core db reduction.
+TEST_F(ThnnFusedLstmCellGradKernel, thnn_fused_lstm_cell_grad_case_float_1_ascend950)
+{
+    uint64_t workspaceSize = 4 * 8 * 4; // one AIV core * 4H floats for the partial-db workspace
+    uint64_t blockDim = 1;
+    uint64_t tilingKey = 1;
+    TestThnnFusedLstmCellGradKernel<float>(64, 8, workspaceSize, blockDim, tilingKey);
+}
+#endif

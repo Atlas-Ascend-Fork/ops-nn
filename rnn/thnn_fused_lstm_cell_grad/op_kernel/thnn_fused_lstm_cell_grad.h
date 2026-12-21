@@ -523,6 +523,8 @@ private:
         }
     }
 
+    // 本 27-op 链在 op_kernel/thnn_fused_lstm_cell_grad_arch35.h 中有一份 arch35 副本（key1 快路径），
+    // 两者必须保持一致的运算顺序与精度处理。
     __aicore__ inline void ComputeDgatesDC(int64_t calcSizeAlign)
     {
 #ifdef TANH_HIGHPREC_ENABLED
@@ -542,7 +544,7 @@ private:
         // 1-tanh²(cy) 的稳定重排：sech²(x) = 4u/(1+u)²，u = e^{-2|x|}。
         // 朴素 1-t² 在 |cy| 饱和带条件数 2t²/(1-t²) 高达 1e5+，tanh 的 1ULP 误差
         // 被放大为 ~1% 相对误差；该误差进入 dcy=dc+(1-t²)·o·dhy 后，与 dc 近抵消
-        // 的用例（社区问题单 #161 L0-013）残差放大百倍以上。u/(1+u)² 全域良态
+        // 的饱和带用例残差放大百倍以上。u/(1+u)² 全域良态
         // （|x|→∞ 时 u→0 下溢为 0，sech² 正确归零；|x|→0 时 u=1）。
         Abs(tanhTensor, cTensor, calcSizeAlign);
         PipeBarrier<PIPE_V>();

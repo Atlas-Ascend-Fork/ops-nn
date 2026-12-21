@@ -11,9 +11,8 @@
 # ----------------------------------------------------------------------------
 """ThnnFusedLstmCellGrad 三方交叉校验 Golden（cross_check 标准版）。
 
-本文件是 ``golden.py`` 的三方 golden：golden 实现、third_party 竞品直调、
-双通路注册与其完全一致，**仅精度标准由 ``mix_tolerance`` 改为 ``cross_check``**
-（需远程 GPU torch 端点执行 third_party，端点配置见同目录 ``ttk.conf.yaml``）。
+本文件是 ``golden.py`` 的三方 golden：golden 实现、third_party 参考实现直调、
+双通路注册与其完全一致，**仅精度标准由 ``mix_tolerance`` 改为 ``cross_check``**。
 
 通路覆盖（GEIR/Kernel、ACLNN、torch.ops 各一个 Golden；tf/onnx 不支持）
 --------------------------------------------------------------------
@@ -22,14 +21,13 @@
 | Kernel/GEIR | ``thnn_fused_lstm_cell_grad`` | ``ThnnFusedLstmCellGradTestSpec`` | numpy.ndarray，def.cpp 输入参数序（dhy, dc, cx, cy, storage） |
 | ACLNN | ``aclnnThnnFusedLstmCellBackward`` | ``AclnnThnnFusedLstmCellBackwardTestSpec`` | torch.Tensor，aclnn*.h 头文件参数序（gradHyOptional, gradCOptional, cx, cy, storage, hasBias, gradGatesOut, gradCxOut, gradBiasOut） |
 | torch(E2E) | ``torch.ops.aten._thnn_fused_lstm_cell_backward_impl`` | ``TorchOpsThnnFusedLstmCellBackwardImplTestSpec`` | torch.Tensor，aten schema 参数序（grad_hy, grad_cy, cx, cy, workspace, has_bias） |
-| tf / onnx | 不支持 | - | TF 无单算子对标（REQUIREMENTS §3）；onnx 无对应通路 |
+| tf / onnx | 不支持 | - | TF / onnx 无对应通路 |
 
 torch 通路说明
 --------------
-- 算子无 torch_npu/op-plugin 适配（无 NPU dispatch 的 torch API），E2E 目标即竞品
+- 算子无 torch_npu/op-plugin 适配（无 NPU dispatch 的 torch API），E2E 目标即参考实现
   ``torch.ops.aten._thnn_fused_lstm_cell_backward_impl``（3 输出 impl 版；composite
-  版 ``_thnn_fused_lstm_cell_backward`` 是 5 输出复制展开，不对齐，勿用），经远程
-  GPU torch 端点执行；
+  版 ``_thnn_fused_lstm_cell_backward`` 是 5 输出复制展开，不对齐，勿用）；
 - 该 aten 算子为 **CUDA-only**，E2E 框架默认的 CPU 同 API golden 不可用，故本通路
   golden 显式提供——复用与 Kernel/ACLNN 通路同一 ``_compute`` 单一计算核心（FP32
   计算域 + db 舍入前归约），仅参数名适配 aten schema（第 5 输入 aten 命名为
@@ -38,12 +36,12 @@ torch 通路说明
 物理隔离声明
 ------------
 本模块与被测 kernel **物理隔离**：仅依赖 torch，**不 import** 任何 `op_kernel` /
-`op_host` / `tiling` / `aclnn` 被测实现；语义唯一锚定 `spec.yaml`
-`math_semantics.formula`（与 aten `_thnn_fused_lstm_cell_backward_impl` 同一数学
-语义，已对 torch autograd 经预激活链路逐输出验证）。**禁用 numpy 计算接口**——
+`op_host` / `tiling` / `aclnn` 被测实现；语义唯一锚定测试规范中的数学语义
+（与 aten `_thnn_fused_lstm_cell_backward_impl` 同一数学语义，已对 torch autograd
+经预激活链路逐输出验证）。**禁用 numpy 计算接口**——
 numpy 仅作为 kernel 通路入参/出参的边界表示（框架契约）。
 
-数学语义（spec.yaml math_semantics.formula，门布局 [i, f, g, o]）::
+数学语义（门布局 [i, f, g, o]）::
 
     h           = dhy.shape[1]
     i, f, g, o  = storage[:, 0:h], storage[:, h:2h], storage[:, 2h:3h], storage[:, 3h:4h]
@@ -59,43 +57,42 @@ numpy 仅作为 kernel 通路入参/出参的边界表示（框架契约）。
 
 升精度策略（FP16/BF16，计算前整体完成）
 ---------------------------------------
-- golden 为 torch 小算子拼接（竞品 aten 为 CUDA-only，无法作 CPU golden）：
+- golden 为 torch 小算子拼接（参考实现 aten 为 CUDA-only，无法作 CPU golden）：
   输入 dtype ∈ {FP16, BF16} 时，**计算之前**将全部 5 路输入一次性升精度到 FP32，
   全程单一 FP32 计算域，**不在计算过程中升精度**；
 - 末次**单回合**回输出 dtype（round-to-nearest-even，对齐 kernel CAST_NONE；
   超界 → ±Inf，对齐 PyTorch F2H）；
 - `db` 取**舍入前** FP32 域 dgates 归约后单次舍入——对齐 kernel 的 workspace
-  FP32 中转路径（避免「先舍入再累加」的双舍入偏差，DESIGN §5.7）。
+  FP32 中转路径（避免「先舍入再累加」的双舍入偏差）。
 
-三方标杆（third_party：PyTorch 竞品直调，**不升精度**）
+三方标杆（third_party：PyTorch aten 参考实现直调，**不升精度**）
 ------------------------------------------------------
 - ``ThirdPartyImpl``（Kernel/GEIR 通路）/ ``AclnnThirdPartyImpl``（ACLNN 通路）：
-  直调竞品 ``torch.ops.aten._thnn_fused_lstm_cell_backward_impl``（CUDA kernel，
+  直调参考实现 ``torch.ops.aten._thnn_fused_lstm_cell_backward_impl``（CUDA kernel，
   3 输出 grad_gates/grad_cx/grad_bias 与本算子逐一对应；composite 版
   ``_thnn_fused_lstm_cell_backward`` 是 5 输出复制展开，不对齐，勿用）；
-- `__call__` 内**零 dtype 转换、零 .to()**（竞品性能统计即 `__call__` 耗时，
-  无多余数据转换操作）；CUDA-only——由远程 torch(GPU) 端点在 cross_check
-  三方比对中执行，端点不可达时 fail-closed 报 third_party_unavailable。
+- `__call__` 内**零 dtype 转换、零 .to()**（参考实现性能统计即 `__call__` 耗时，
+  无多余数据转换操作）；CUDA-only——由参考后端在 cross_check 三方比对中执行。
 
 精度标准（tolerance，按通路 × dtype）
 -------------------------------------
 - 双通路统一 ``cross_check``（TTK 三方交叉校验标准）——NPU 输出、golden、
-  third_party（远程 GPU torch 竞品直调）三方互比：
+  third_party（PyTorch aten 参考实现直调）三方互比：
   - Path A 特殊值（NaN/Inf 位）：NPU 与 third_party **或** golden 一致即通过
-    （竞品单方面的 NaN/Inf 属竞品缺陷，不归因 NPU）；
+    （参考实现单方面的 NaN/Inf 属参考实现行为，不归因 NPU）；
   - Path B-1 大值域（|golden| ≥ small_value）：mare/mere/rmse 三比值
-    （NPU 对 golden 误差 ÷ 竞品对 golden 误差，分母夹 small_value 防噪声地板
+    （NPU 对 golden 误差 ÷ 参考实现对 golden 误差，分母夹 small_value 防噪声地板
     放大）≤ level 限值；
   - Path B-2 小值域（|golden| < small_value）：ErrorCount 比值 ≤ 2.0
     （small_value_atol 阈值）；
-- level 取 ``L0``（mare_ratio 10 / mere_ratio 2 / rmse_ratio 2，DESIGN §4.3）：
-  NPU（硬件 tanh/sigmoid 指令）与竞品 aten CUDA kernel（libm 超越函数）跨实现
+- level 取 ``L0``（mare_ratio 10 / mere_ratio 2 / rmse_ratio 2）：
+  NPU（硬件 tanh/sigmoid 指令）与参考实现 aten CUDA kernel（libm 超越函数）跨实现
   ULP 差在 cy 饱和带（fp32 |cy|≤2.5 病态带，(1-tanh²(cy)) 放大）内方向各异，
   L0 为该形态的最高比值容忍档；
 - small_value / small_value_atol 均用 TTK 官方 dtype 默认（fp16: 2^-11 / 2^-16；
   fp32: 2^-14 / 2^-30），不另行收严放宽；
 - 比 ``mix_tolerance``（|a-g| ≤ atol+rtol·|g|）更强：mix 只看 NPU-golden 双边
-  绝对/相对误差，cross_check 以竞品误差为动态标尺——竞品能对上 golden 而 NPU
+  绝对/相对误差，cross_check 以参考实现误差为动态标尺——参考实现能对上 golden 而 NPU
   对不上时必 FAIL，是可用的最强第三方校验口径。
 
 特殊值传播（IEEE 754，无兜底，对齐 PyTorch / spec §1.4）
@@ -126,16 +123,16 @@ __spec__ = {
 }
 
 # 精度标准：按通路 × dtype 统一 cross_check（TTK 三方交叉校验标准），level 取 L0
-# （mare_ratio 10 / mere_ratio 2 / rmse_ratio 2，DESIGN §4.3）：NPU 对 golden 误差
-# 与竞品 aten 对 golden 误差的三比值（mare/mere/rmse）≤ L0 限值，小值域 ErrorCount
+# （mare_ratio 10 / mere_ratio 2 / rmse_ratio 2）：NPU 对 golden 误差
+# 与参考实现 aten 对 golden 误差的三比值（mare/mere/rmse）≤ L0 限值，小值域 ErrorCount
 # 比值 ≤ 2.0，特殊值位 NPU 与 third_party 或 golden 一致即通过。third_party 由
-# 远程 GPU torch 端点执行（ttk.conf.yaml），端点不可达时 fail-closed（GOLDEN_FAILURE）。
+# 由参考后端执行；参考后端不可用时按测试框架约定处理。
 # small_value / small_value_atol 均用官方 dtype 默认（fp16: 2^-11/2^-16；
 # fp32: 2^-14/2^-30），不另行收严放宽。
 _CROSS_CHECK = {
-    # L0 依据：NPU 硬件 tanh/sigmoid 指令与竞品 libm 超越函数的跨实现 ULP 差在
+    # L0 依据：NPU 硬件 tanh/sigmoid 指令与参考实现 libm 超越函数的跨实现 ULP 差在
     # cy 饱和带（fp32 |cy|≤2.5、fp16 ≤3.8）内被 (1-tanh²(cy)) 放大且方向各异，
-    # 三比值容忍取最高档；垃圾输出仍由 mare/rmse 比值拦截（竞品误差远小于 NPU
+    # 三比值容忍取最高档；垃圾输出仍由 mare/rmse 比值拦截（参考实现误差远小于 NPU
     # 垃圾误差时比值≈∞）。
     "float16": {"standard": "cross_check", "level": "L0"},
     "float32": {"standard": "cross_check", "level": "L0"},
@@ -221,7 +218,7 @@ def _compute(dhy, dc, cx, cy, storage, has_bias):
     dgo = dhy_c.mul(tanh_cy).mul(o_g).mul(torch.sub(1.0, o_g))
     dgates_f = torch.cat((dgi, dgf, dgg, dgo), dim=1)
 
-    # db 取舍入前 FP32 值归约（对齐 kernel workspace FP32 中转，DESIGN §5.7）
+    # db 取舍入前 FP32 值归约（对齐 kernel workspace FP32 中转）
     db_f = torch.sum(dgates_f, dim=0) if has_bias else None
 
     # —— 末次单回合回输出 dtype ——
@@ -314,7 +311,7 @@ def e2e_thnn_fused_lstm_cell_backward_golden(
 
 
 def _aten_thnn_fused_lstm_cell_backward(dhy, dc, cx, cy, storage, has_bias):
-    """竞品直调核心：aten 原生实现（CUDA kernel），零 dtype 转换、零 .to()。
+    """参考实现直调核心：aten 原生实现（CUDA kernel），零 dtype 转换、零 .to()。
 
     返回 ``[grad_gates, grad_cx, grad_bias|None]``（has_bias=false 时 db=None，
     对齐 aten 返回 undefined Tensor 与 golden 的 SUPPRESSED 契约）。
@@ -337,8 +334,8 @@ def _aten_thnn_fused_lstm_cell_backward(dhy, dc, cx, cy, storage, has_bias):
 class ThirdPartyImpl:
     """Kernel/GEIR 通路三方标杆（参数名 ⊆ def.cpp inputs∪attrs：dhy/dc/cx/cy/storage/has_bias）。
 
-    PyTorch 竞品直调，**不升精度、无任何 .to 转换**（竞品性能统计即 __call__ 耗时）。
-    在远程 torch(GPU) 端点执行（cross_check 三方比对）。
+    PyTorch 参考实现直调，**不升精度、无任何 .to 转换**（参考实现性能统计即 __call__ 耗时）。
+    由参考后端执行（cross_check 三方比对）。
     """
 
     def __call__(self, dhy, dc, cx, cy, storage, has_bias=False, **kwargs):
@@ -349,7 +346,7 @@ class ThirdPartyImpl:
 class AclnnThirdPartyImpl:
     """ACLNN 通路三方标杆（参数名 ⊆ aclnn*.h 输入∪属性：gradHyOptional/gradCOptional/cx/cy/storage/hasBias）。
 
-    同 ``ThirdPartyImpl``：PyTorch 竞品直调，**不升精度、无任何 .to 转换**。
+    同 ``ThirdPartyImpl``：PyTorch 参考实现直调，**不升精度、无任何 .to 转换**。
     """
 
     def __call__(
@@ -364,7 +361,7 @@ class AclnnThirdPartyImpl:
 class TorchOpsThirdPartyImpl:
     """torch/E2E 通路三方标杆（参数名 ⊆ aten schema：grad_hy/grad_cy/cx/cy/workspace/has_bias）。
 
-    同 ``ThirdPartyImpl``：PyTorch 竞品直调，**不升精度、无任何 .to 转换**。
+    同 ``ThirdPartyImpl``：PyTorch 参考实现直调，**不升精度、无任何 .to 转换**。
     """
 
     def __call__(self, grad_hy, grad_cy, cx, cy, workspace, has_bias=False, **kwargs):
@@ -395,7 +392,7 @@ class TorchOpsThnnFusedLstmCellBackwardImplTestSpec:
 
     目标 API：``torch.ops.aten._thnn_fused_lstm_cell_backward_impl``（3 输出 impl 版，
     与本算子输出逐一对应）。golden 与 Kernel/ACLNN 通路共用 ``_compute`` 核心；
-    third_party 直调同一 aten 实现（竞品即目标实现，cross_check 口径下作三方基准）。
+    third_party 直调同一 aten 实现（参考实现即目标实现，cross_check 口径下作三方基准）。
     """
 
     golden = staticmethod(e2e_thnn_fused_lstm_cell_backward_golden)
@@ -414,7 +411,7 @@ def _self_test() -> int:
     8.   fp16 上溢边界（cx=60000）：与显式「FP32 域计算→单回合」参考 bitwise
           一致——若计算中途落回 FP16 域会提前溢出为 Inf，bitwise 必失配；
     9.   负向 shape 防御（两通路）；
-    10.  ThirdPartyImpl / AclnnThirdPartyImpl / TorchOpsThirdPartyImpl：aten 竞品可解析
+    10.  ThirdPartyImpl / AclnnThirdPartyImpl / TorchOpsThirdPartyImpl：aten 参考实现可解析
           callable、`__call__` 源码零 `.to(`/零升精度、参数名 ⊆ 对应通路 inputs∪attrs；
     11.  注册完整性：__spec__ 三 key、三 Spec 类 golden/third_party/tolerance 就位、
           三通路 tolerance 标准 cross_check + level L0；
@@ -607,7 +604,7 @@ def _self_test() -> int:
     ok = all(r == [None, None, None] for r in (neg_a, neg_b, neg_c, neg_d, neg_k))
     results.append(("negative-shape guard (both pathways)", bool(ok)))
 
-    # 10. ThirdPartyImpl / AclnnThirdPartyImpl：竞品可达 + 零转换 + 参数名契约
+    # 10. ThirdPartyImpl / AclnnThirdPartyImpl：参考实现可达 + 零转换 + 参数名契约
     aten = torch.ops.aten._thnn_fused_lstm_cell_backward_impl
     ok = callable(aten)
     for impl, allowed in (

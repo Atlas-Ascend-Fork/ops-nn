@@ -300,6 +300,21 @@ ge::graphStatus ThnnFusedLstmCellGradTiling::Init()
     if (rnnParams_.isBias) {
         context_->SetScheduleMode(1);
     }
+    // ARCH35_UB_UNITS must stay identical to the kernel copy so the fast-path gate and the
+    // kernel tile/UB formula cannot diverge. Data-io fast path: small H; fused db reduction:
+    // bias up to H=512; both require batch>=32 so fixed/index overhead is amortized.
+    constexpr int64_t ARCH35_UB_UNITS = 30;
+    constexpr int64_t ARCH35_MAX_FAST_HIDDEN = 512;
+    bool arch35FastPath = ascendcPlatform.GetSocVersion() == platform_ascendc::SocVersion::ASCEND950 &&
+                          rnnParams_.hiddenSize <= ARCH35_MAX_FAST_HIDDEN && rnnParams_.batch >= 32 &&
+                          (rnnParams_.isBias == 1 || rnnParams_.hiddenSize <= 16) &&
+                          ARCH35_UB_UNITS * rnnParams_.hiddenSize * FP32_BYTES <=
+                              rnnParams_.ubSize - DEFAULT_UB_RESERVE_SIZE;
+    tilingKey_ = arch35FastPath ? 1 : 0;
+    // 记录快路径选择结果，便于定位平台/UB/规模门控导致的回退。
+    OP_LOGD(nodeName_, "SoC version %d, batch %ld, hiddenSize %ld, isBias %ld, arch35FastPath %d, tilingKey %ld.",
+            static_cast<int32_t>(ascendcPlatform.GetSocVersion()), rnnParams_.batch, rnnParams_.hiddenSize,
+            rnnParams_.isBias, static_cast<int32_t>(arch35FastPath), tilingKey_);
     context_->SetBlockDim(rnnParams_.sysAivCoreNum);
     context_->SetTilingKey(tilingKey_);
     size_t* currentWorkspace = context_->GetWorkspaceSizes(1);
@@ -310,7 +325,10 @@ ge::graphStatus ThnnFusedLstmCellGradTiling::Init()
     int64_t workspaceDgates = (inputDSize_ != FP32_BYTES && rnnParams_.isBias == 1) ?
                                   GATES_NUM * rnnParams_.hiddenSize * FP32_BYTES * rnnParams_.batch :
                                   0;
-    currentWorkspace[0] = sysWorkspaceSize + workspaceReduce + workspaceDgates;
+    int64_t workspaceArch35 = (rnnParams_.isBias == 1) ?
+                                  rnnParams_.sysAivCoreNum * GATES_NUM * rnnParams_.hiddenSize * FP32_BYTES :
+                                  0;
+    currentWorkspace[0] = sysWorkspaceSize + (arch35FastPath ? workspaceArch35 : (workspaceReduce + workspaceDgates));
     PrintTilingData();
     return ge::GRAPH_SUCCESS;
 }
@@ -363,6 +381,7 @@ void ThnnFusedLstmCellGradTiling::PrintTilingData()
     OP_LOGD(nodeName_, "maxReduceNumOnce is %ld.", rnnParams_.maxReduceNumOnce);
     OP_LOGD(nodeName_, "reduceBlockSize is %ld.", rnnParams_.reduceBlockSize);
     OP_LOGD(nodeName_, "isBias is %ld.", rnnParams_.isBias);
+    OP_LOGD(nodeName_, "tilingKey is %ld.", tilingKey_);
 
     OP_LOGD(nodeName_, "End printing");
     OP_LOGD(nodeName_, "tiling end running");

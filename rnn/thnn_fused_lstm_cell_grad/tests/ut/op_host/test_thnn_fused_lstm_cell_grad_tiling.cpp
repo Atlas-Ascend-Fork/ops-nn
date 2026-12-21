@@ -115,7 +115,80 @@ void TestThnnFusedLstmCellGradTiling(int64_t batch, int64_t hiddenSize, ge::Data
 
 TEST_F(ThnnFusedLstmCellGradTiling, thnn_fused_lstm_cell_grad_tilingkey_0)
 {
-    std::cout << "run case: "
-              << "thnn_fused_lstm_cell_grad_tilingkey_0" << std::endl;
+    std::cout << "run case: " << "thnn_fused_lstm_cell_grad_tilingkey_0" << std::endl;
     TestThnnFusedLstmCellGradTiling(40, 8, ge::DT_FLOAT, 0);
+}
+
+// Ascend950 fast path: batch>=32 and hasBias selects tiling key 1 and the partial-db workspace.
+void TestThnnFusedLstmCellGradTiling950(int64_t batch, int64_t hiddenSize, ge::DataType dataType)
+{
+    gert::StorageShape hShape = {{batch, hiddenSize}, {batch, hiddenSize}};
+    gert::StorageShape gatesShape = {{batch, 4 * hiddenSize}, {batch, 4 * hiddenSize}};
+    gert::StorageShape bShape = {{4 * hiddenSize}, {4 * hiddenSize}};
+
+    map<string, string> socInfos;
+    map<string, string> aicoreSpec;
+    map<string, string> intrinsics;
+    map<string, string> socVersion = {{"Short_SoC_version", "Ascend950"}, {"NpuArch", "3510"}};
+    string COMPILE_INFO_STRING_950 = R"({
+    "hardware_info": {"BT_SIZE": 4096, "load3d_constraints": "0",
+    "Intrinsic_fix_pipe_l0c2out": true, "Intrinsic_data_move_l12ub": true,
+    "Intrinsic_data_move_l0c2ub": true, "Intrinsic_data_move_out2l1_nd2nz": true,
+    "UB_SIZE": 253952, "L2_SIZE": 134217728, "L1_SIZE": 524288,
+    "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 262144,
+    "CORE_NUM": 64, "socVersion": "Ascend950"}})";
+    GetPlatFormInfos(COMPILE_INFO_STRING_950.c_str(), socInfos, aicoreSpec, intrinsics, socVersion);
+
+    fe::PlatFormInfos platformInfo;
+    platformInfo.Init();
+    ThnnFusedLstmCellGradCompileInfo compileInfo;
+
+    std::string op_type("ThnnFusedLstmCellGrad");
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str()), nullptr);
+    auto tilingFunc = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling;
+    auto param = gert::TilingData::CreateCap(4096);
+    auto workspaceSizeHoler = gert::ContinuousVector::Create<size_t>(4096);
+    auto wsSize = reinterpret_cast<gert::ContinuousVector*>(workspaceSizeHoler.get());
+    ASSERT_NE(param, nullptr);
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("ThnnFusedLstmCellGrad")
+                      .NodeIoNum(5, 3)
+                      .IrInstanceNum({1, 1, 1, 1, 1})
+                      .InputShapes({&hShape, &hShape, &hShape, &hShape, &gatesShape})
+                      .OutputShapes({&gatesShape, &hShape, &bShape})
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                      .NodeInputTd(0, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(3, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(4, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(1, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(2, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({{"has_bias", Ops::NN::AnyValue::CreateFrom<bool>(true)}})
+                      .TilingData(param.get())
+                      .Workspace(wsSize)
+                      .Build();
+
+    gert::TilingContext* tilingContext = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tilingContext->GetPlatformInfo(), nullptr);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("version", socVersion);
+
+    platform_ascendc::PlatformAscendC platform(tilingContext->GetPlatformInfo());
+    EXPECT_EQ(tilingFunc(tilingContext), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tilingContext->GetTilingKey(), 1);
+    uint64_t expectedWorkspace = static_cast<uint64_t>(platform.GetLibApiWorkSpaceSize()) +
+                                 static_cast<uint64_t>(platform.GetCoreNumAiv()) * 4ULL * 8ULL * 4ULL;
+    EXPECT_EQ(tilingContext->GetWorkspaceSizes(1)[0], expectedWorkspace);
+}
+
+TEST_F(ThnnFusedLstmCellGradTiling, thnn_fused_lstm_cell_grad_tilingkey_1_ascend950)
+{
+    std::cout << "run case: " << "thnn_fused_lstm_cell_grad_tilingkey_1_ascend950" << std::endl;
+    TestThnnFusedLstmCellGradTiling950(64, 8, ge::DT_FLOAT);
 }
