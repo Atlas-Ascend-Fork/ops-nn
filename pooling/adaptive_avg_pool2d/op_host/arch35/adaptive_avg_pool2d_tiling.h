@@ -27,7 +27,7 @@
 namespace optiling {
 
 struct AdaptiveAvgPool2dCompileInfo {
-    int32_t totalCoreNum = 0;
+    int32_t coreNum = 0;
     uint32_t sysWorkspaceSize = 0;
     uint64_t ubSizePlatForm = 0;
 };

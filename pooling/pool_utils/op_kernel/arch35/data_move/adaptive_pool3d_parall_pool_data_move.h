@@ -36,9 +36,12 @@ __aicore__ inline void CopyInput(AscendC::TQue<AscendC::QuePosition::VECIN, 1>& 
     AscendC::LocalTensor<T> xLocal = inputQue.template AllocTensor<T>();
 
     uint32_t wiDataAlign = Ops::Base::CeilAlign(wiDataLen, ubAlignNum);
-    AscendC::DataCopyExtParams paramsIn = {
-        static_cast<uint16_t>(hiDataLen), static_cast<uint32_t>(wiDataLen * sizeof(T)),
-        static_cast<uint32_t>((wIn - wiDataLen) * sizeof(T)), static_cast<uint32_t>(0), static_cast<uint32_t>(0)};
+    AscendC::DataCopyExtParams paramsIn;
+    paramsIn.blockCount = static_cast<uint16_t>(hiDataLen);
+    paramsIn.blockLen = static_cast<uint32_t>(wiDataLen * sizeof(T));
+    paramsIn.srcStride = static_cast<decltype(paramsIn.srcStride)>((wIn - wiDataLen) * sizeof(T));
+    paramsIn.dstStride = 0;
+    paramsIn.rsv = 0;
     AscendC::DataCopyPadExtParams<T> padParams = {false, 0, 0, 0};
 
     AscendC::LoopModeParams loopModeParams;

@@ -260,9 +260,12 @@ __aicore__ inline void AdaptiveAvgPool2dSplitC<T, ID_T, NC_FACTOR>::CopyInputBat
 
     int64_t gmOffset = ncIdx * this->tilingData_->ncFactor * this->inHW_ + hiStart * this->tilingData_->wIn + wiBase;
 
-    DataCopyExtParams paramsIn = {static_cast<uint16_t>(hiBatch), static_cast<uint32_t>(wiLen * sizeof(T)),
-                                  static_cast<uint32_t>((this->tilingData_->wIn - wiLen) * sizeof(T)),
-                                  static_cast<uint32_t>(0), static_cast<uint32_t>(0)};
+    DataCopyExtParams paramsIn;
+    paramsIn.blockCount = static_cast<uint16_t>(hiBatch);
+    paramsIn.blockLen = static_cast<uint32_t>(wiLen * sizeof(T));
+    paramsIn.srcStride = static_cast<decltype(paramsIn.srcStride)>((this->tilingData_->wIn - wiLen) * sizeof(T));
+    paramsIn.dstStride = 0;
+    paramsIn.rsv = 0;
     DataCopyPadExtParams<T> padParams = {false, 0, 0, 0};
 
     LoopModeParams loopModeParams;

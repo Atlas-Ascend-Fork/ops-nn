@@ -53,11 +53,11 @@ __aicore__ inline void CalInputBlockPara(int64_t curBlockIdx, BlockSplitParamT& 
     blockPara.kerDStartIdx = ((blockPara.doIdx * tilingData.doFactor) * tilingData.dIn) / tilingData.dOut;
     blockPara.kerHStartIdx = ((blockPara.hoIdx * tilingData.hoFactor) * tilingData.hIn) / tilingData.hOut;
     blockPara.kerWStartIdx = ((blockPara.woIdx * tilingData.woFactor) * tilingData.wIn) / tilingData.wOut;
-    int32_t kerDEndIdx = Ops::Base::CeilDiv((blockPara.doIdx * tilingData.doFactor + blockPara.doNum) * tilingData.dIn,
+    int64_t kerDEndIdx = Ops::Base::CeilDiv((blockPara.doIdx * tilingData.doFactor + blockPara.doNum) * tilingData.dIn,
                                             tilingData.dOut);
-    int32_t kerHEndIdx = Ops::Base::CeilDiv((blockPara.hoIdx * tilingData.hoFactor + blockPara.hoNum) * tilingData.hIn,
+    int64_t kerHEndIdx = Ops::Base::CeilDiv((blockPara.hoIdx * tilingData.hoFactor + blockPara.hoNum) * tilingData.hIn,
                                             tilingData.hOut);
-    int32_t kerWEndIdx = Ops::Base::CeilDiv((blockPara.woIdx * tilingData.woFactor + blockPara.woNum) * tilingData.wIn,
+    int64_t kerWEndIdx = Ops::Base::CeilDiv((blockPara.woIdx * tilingData.woFactor + blockPara.woNum) * tilingData.wIn,
                                             tilingData.wOut);
 
     blockPara.diDataLen = kerDEndIdx - blockPara.kerDStartIdx;

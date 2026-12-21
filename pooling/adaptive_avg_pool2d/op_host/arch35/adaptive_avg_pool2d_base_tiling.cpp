@@ -46,10 +46,10 @@ ge::graphStatus AdaptivePool2dBaseTiling::CheckOutDims()
     auto outputShape = context_->GetOutputShape(OUTPUT_IDX_SHAPE);
     OP_CHECK_NULL_WITH_CONTEXT(context_, outputShape);
     auto outShape = outputShape->GetStorageShape();
-    uint64_t nOutDim = 0;
-    uint64_t cOutDim = 0;
-    uint64_t hOutDim = 0;
-    uint64_t wOutDim = 0;
+    int64_t nOutDim = 0;
+    int64_t cOutDim = 0;
+    int64_t hOutDim = 0;
+    int64_t wOutDim = 0;
     if (outShape.GetDimNum() == DIM_NUM_FOUR) {
         nOutDim = outShape.GetDim(DIM_N);
         cOutDim = outShape.GetDim(DIM_C);
@@ -65,14 +65,15 @@ ge::graphStatus AdaptivePool2dBaseTiling::CheckOutDims()
         return ge::GRAPH_FAILED;
     }
 
-    if (nOutDim != input_.nIn || cOutDim != input_.cIn || hOutDim != input_.hOut || wOutDim != input_.wOut) {
+    if (nOutDim != static_cast<int64_t>(input_.nIn) || cOutDim != static_cast<int64_t>(input_.cIn) ||
+        hOutDim != static_cast<int64_t>(input_.hOut) || wOutDim != static_cast<int64_t>(input_.wOut)) {
         OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
             opName_, "out",
             ("[" + std::to_string(nOutDim) + ", " + std::to_string(cOutDim) + ", " + std::to_string(hOutDim) + ", " +
              std::to_string(wOutDim) + "]")
                 .c_str(),
             ("Invalid shape, expected [" + std::to_string(input_.nIn) + ", " + std::to_string(input_.cIn) + ", " +
-             std::to_string(input_.hIn) + ", " + std::to_string(input_.wIn) + "]")
+             std::to_string(input_.hOut) + ", " + std::to_string(input_.wOut) + "]")
                 .c_str());
         return ge::GRAPH_FAILED;
     }
@@ -83,7 +84,7 @@ ge::graphStatus AdaptivePool2dBaseTiling::GetRealOutDims(const int64_t* outputSi
                                                          size_t output_size_len, size_t input_dim_num)
 {
     const char* opName_ = "AdaptiveAvgPool2d";
-    std::vector<int> realOutDims = {};
+    std::vector<int64_t> realOutDims = {};
     if (output_size_len == OUTPUT_DIM_MAX) {
         for (size_t i = 0; i < OUTPUT_DIM_MAX; i++) {
             realOutDims.push_back(outputSize[i]);
@@ -104,8 +105,8 @@ ge::graphStatus AdaptivePool2dBaseTiling::GetRealOutDims(const int64_t* outputSi
             "the value of outputsize should > 0");
         return ge::GRAPH_FAILED;
     }
-    input_.hOut = realOutDims[0];
-    input_.wOut = realOutDims[1];
+    input_.hOut = static_cast<uint64_t>(realOutDims[0]);
+    input_.wOut = static_cast<uint64_t>(realOutDims[1]);
 
     ge::graphStatus getCheckOutDimsResult = CheckOutDims();
     if (getCheckOutDimsResult != ge::GRAPH_SUCCESS) {
@@ -143,28 +144,36 @@ ge::graphStatus AdaptivePool2dBaseTiling::GetShapeAttrsInfo()
         return ge::GRAPH_FAILED;
     }
     gert::Shape xShape = Ops::NN::OpTiling::EnsureNotScalar(inputX->GetStorageShape());
+    int64_t nIn = 0;
+    int64_t cIn = 0;
+    int64_t hIn = 0;
+    int64_t wIn = 0;
     if (xShape.GetDimNum() == DIM_NUM_FOUR) {
-        input_.nIn = xShape.GetDim(DIM_N);
-        input_.cIn = xShape.GetDim(DIM_C);
-        input_.hIn = xShape.GetDim(DIM_H);
-        input_.wIn = xShape.GetDim(DIM_W);
+        nIn = xShape.GetDim(DIM_N);
+        cIn = xShape.GetDim(DIM_C);
+        hIn = xShape.GetDim(DIM_H);
+        wIn = xShape.GetDim(DIM_W);
     } else if (xShape.GetDimNum() == DIM_NUM_THREE) {
-        input_.nIn = 1;
-        input_.cIn = xShape.GetDim(DIM_C - 1);
-        input_.hIn = xShape.GetDim(DIM_H - 1);
-        input_.wIn = xShape.GetDim(DIM_W - 1);
+        nIn = 1;
+        cIn = xShape.GetDim(DIM_C - 1);
+        hIn = xShape.GetDim(DIM_H - 1);
+        wIn = xShape.GetDim(DIM_W - 1);
     } else {
         OP_LOGE_FOR_INVALID_SHAPEDIM(opName_, "x", std::to_string(xShape.GetDimNum()).c_str(), "3 or 4");
         return ge::GRAPH_FAILED;
     }
-    if (input_.nIn < 1 || input_.cIn < 1 || input_.hIn < 1 || input_.wIn < 1) {
-        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(opName_, "x",
-                                               (std::to_string(input_.nIn) + ", " + std::to_string(input_.cIn) + ", " +
-                                                std::to_string(input_.hIn) + ", " + std::to_string(input_.wIn))
-                                                   .c_str(),
-                                               "Invalid shape. Maybe empty tensor. Each dimension must be >= 1.");
+    if (nIn < 1 || cIn < 1 || hIn < 1 || wIn < 1) {
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+            opName_, "x",
+            (std::to_string(nIn) + ", " + std::to_string(cIn) + ", " + std::to_string(hIn) + ", " + std::to_string(wIn))
+                .c_str(),
+            "Invalid shape. Maybe empty tensor. Each dimension must be >= 1.");
         return ge::GRAPH_FAILED;
     }
+    input_.nIn = static_cast<uint64_t>(nIn);
+    input_.cIn = static_cast<uint64_t>(cIn);
+    input_.hIn = static_cast<uint64_t>(hIn);
+    input_.wIn = static_cast<uint64_t>(wIn);
     auto attrPtr = context_->GetAttrs();
     OP_CHECK_NULL_WITH_CONTEXT(context_, attrPtr);
     auto outputSizePtr = attrPtr->GetAttrPointer<gert::ContinuousVector>(0);
@@ -203,6 +212,11 @@ ge::graphStatus AdaptivePool2dBaseTiling::GetPlatformInfo()
         uint64_t ubSize;
         ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
         input_.ubSize = ubSize;
+    }
+    if (input_.coreNum == 0) {
+        OP_LOGE_FOR_INVALID_CONFIG_WITH_REASON(opName_, std::to_string(input_.coreNum).c_str(), "coreNum",
+                                               "AdaptiveAvgPool2d", "Failed to get core num.");
+        return ge::GRAPH_FAILED;
     }
 
     return ge::GRAPH_SUCCESS;

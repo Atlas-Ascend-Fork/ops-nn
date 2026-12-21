@@ -123,9 +123,10 @@ void AdaptiveAvgPool2dBigKernelTiling::PrintTilingData() const
     OP_LOGI("AdaptiveAvgPool2dBigKernel", "%s", info.str().c_str());
 }
 
-void AdaptiveAvgPool2dBigKernelTiling::SetTilingData()
+ge::graphStatus AdaptiveAvgPool2dBigKernelTiling::SetTilingData()
 {
     AdaptivePool2dBigKernelTilingData* tilingData = context_->GetTilingData<AdaptivePool2dBigKernelTilingData>();
+    OP_CHECK_NULL_WITH_CONTEXT(context_, tilingData);
     tilingData->nc = input_.nIn * input_.cIn;
     tilingData->hInDim = input_.hIn;
     tilingData->wInDim = input_.wIn;
@@ -137,6 +138,7 @@ void AdaptiveAvgPool2dBigKernelTiling::SetTilingData()
     tilingData->coreNums = avgBigKernelInfo.coreNums;
     tilingData->maxCount = avgBigKernelInfo.maxCount;
     tilingData->batchCount = avgBigKernelInfo.batchCount;
+    return ge::GRAPH_SUCCESS;
 }
 
 ge::graphStatus AdaptiveAvgPool2dBigKernelTiling::DoOpTiling()
@@ -149,7 +151,10 @@ ge::graphStatus AdaptiveAvgPool2dBigKernelTiling::DoOpTiling()
         return ge::GRAPH_FAILED;
     }
     DoBlockTiling();
-    SetTilingData();
+    if (SetTilingData() != ge::GRAPH_SUCCESS) {
+        OP_LOGE(context_->GetNodeName(), "AdaptiveAvgPool2dBigKernelTiling SetTilingData failed");
+        return ge::GRAPH_FAILED;
+    }
     PrintTilingData();
     return ge::GRAPH_SUCCESS;
 }
