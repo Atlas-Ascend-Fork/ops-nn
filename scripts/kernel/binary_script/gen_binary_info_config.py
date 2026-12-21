@@ -98,7 +98,6 @@ def gen_inputs_or_outputs_config(op_type, inputs_or_outputs):
     if inputs_or_outputs is None:
         return None
     inputs_or_outputs_list = []
-    tmp_list = []
     for in_or_out in inputs_or_outputs:
         if in_or_out is None:
             if op_type not in optional_op:
@@ -112,8 +111,7 @@ def gen_inputs_or_outputs_config(op_type, inputs_or_outputs):
             param_type = io.get("paramType")
             if param_type == "dynamic":
                 in_dict = gen_input_or_output_config(io)
-                tmp_list.append(in_dict)
-                inputs_or_outputs_list.append(tmp_list)
+                inputs_or_outputs_list.append([in_dict])
     return inputs_or_outputs_list
 
 
@@ -158,6 +156,10 @@ def gen_params_config(op_type, support_info):
 def judge_params_info(old_params_dict, params_dict):
     if old_params_dict == params_dict:
         return True
+    if not isinstance(old_params_dict, dict) or not isinstance(params_dict, dict):
+        return False
+    if old_params_dict.keys() != params_dict.keys():
+        return False
 
     for key in old_params_dict.keys():
         info1 = old_params_dict.get(key)
@@ -167,14 +169,27 @@ def judge_params_info(old_params_dict, params_dict):
         if key == "attrs":
             continue
         for i, _ in enumerate(info1):
-            if isinstance(info1[i], dict):
-                differ = set(info1[i].items()) ^ set(info2[i].items())
+            item1 = info1[i]
+            item2 = info2[i]
+            if type(item1) is not type(item2):
+                return False
+            if isinstance(item1, dict):
+                differ = set(item1.items()) ^ set(item2.items())
                 if differ != {("formatMode", "normal")} and differ:
                     return False
-            if isinstance(info1[i], list):
-                differ1 = set(info1[i][0].items()) ^ set(info2[i][0].items())
+            elif isinstance(item1, list):
+                if (
+                    len(item1) != len(item2)
+                    or not item1
+                    or not isinstance(item1[0], dict)
+                    or not isinstance(item2[0], dict)
+                ):
+                    return False
+                differ1 = set(item1[0].items()) ^ set(item2[0].items())
                 if differ1 != {("formatMode", "normal")} and differ1:
                     return False
+            elif item1 != item2:
+                return False
     return True
 
 
@@ -203,8 +218,7 @@ def add_simplified_config(
             and (op_type not in optional_op)
             and (op_type not in need_to_cut_op)
         )
-        params_flag = judge_params_info(old_params_dict, params_dict)
-        if flag and not params_flag:
+        if flag and not judge_params_info(old_params_dict, params_dict):
             print(
                 "[WARNING] op_type is {}, old_params_dict is {}, new_params_dict \
                   is {}".format(op_type, op_cfg.get("params"), params_dict)

@@ -1132,6 +1132,97 @@ class GlobalUnifiedListOrder(unittest.TestCase):
         self.assertEqual(index_list_name(legacy, "binaryList"), "binaryList")
         self.assertEqual(finalize_binary_list([legacy]), [legacy])
 
+    def test_gen_inputs_or_outputs_config_isolates_multiple_dynamic_entries(self):
+        dynamic_inputs = [
+            [{"name": "x1", "index": 0, "paramType": "dynamic"}],
+            [{"name": "x2", "index": 1, "paramType": "dynamic"}],
+        ]
+        result = global_index.gen_inputs_or_outputs_config(
+            "ForeachAddList", dynamic_inputs
+        )
+        self.assertEqual(
+            result,
+            [
+                [{"name": "x1", "index": 0, "paramType": "dynamic"}],
+                [{"name": "x2", "index": 1, "paramType": "dynamic"}],
+            ],
+        )
+        self.assertIsNot(result[0], result[1])
+
+    def test_judge_params_info_returns_false_on_mismatched_keys(self):
+        self.assertFalse(
+            global_index.judge_params_info(
+                {"inputs": [{"name": "x", "index": 0}], "attrs": []},
+                {"inputs": [{"name": "x", "index": 0}]},
+            )
+        )
+        self.assertFalse(
+            global_index.judge_params_info(
+                {"inputs": [{"name": "x", "index": 0}]},
+                {"inputs": [{"name": "x", "index": 0}], "attrs": []},
+            )
+        )
+
+    def test_judge_params_info_handles_mismatched_element_types(self):
+        self.assertFalse(
+            global_index.judge_params_info(
+                {"inputs": [{"name": "x", "index": 0}]},
+                {"inputs": ["optional"]},
+            )
+        )
+        self.assertFalse(
+            global_index.judge_params_info(
+                {"inputs": ["optional"]},
+                {"inputs": [{"name": "x", "index": 0}]},
+            )
+        )
+        self.assertFalse(
+            global_index.judge_params_info(
+                {"inputs": [{"name": "x", "index": 0}]},
+                {"inputs": [[{"name": "x", "index": 0, "paramType": "dynamic"}]]},
+            )
+        )
+
+    def test_add_simplified_config_skips_compare_for_optional_op(self):
+        op_type = "TestOptionalParamOp"
+        config = {}
+        try:
+            global_index.add_simplified_config(
+                op_type,
+                0,
+                "tilingKey",
+                {
+                    "simplifiedKey": "k0",
+                    "simplifiedKeyMode": 0,
+                    "inputs": [{"name": "x", "index": 0}],
+                    "outputs": [{"name": "y", "index": 0}],
+                },
+                "ascend910b/op/a.o",
+                config,
+            )
+            global_index.add_simplified_config(
+                op_type,
+                0,
+                "tilingKey",
+                {
+                    "simplifiedKey": "k1",
+                    "simplifiedKeyMode": 0,
+                    "inputs": [None],
+                    "outputs": [{"name": "y", "index": 0}],
+                },
+                "ascend910b/op/b.o",
+                config,
+            )
+            self.assertIn(op_type, global_index.optional_op)
+            self.assertNotIn(op_type, global_index.need_to_cut_op)
+            self.assertEqual(len(config[op_type]["binaryList"]), 2)
+        finally:
+            if op_type in global_index.optional_op:
+                global_index.optional_op.remove(op_type)
+            if op_type in global_index.need_to_cut_op:
+                global_index.need_to_cut_op.remove(op_type)
+            global_index.optional_op_dict.pop(op_type, None)
+
 
 if __name__ == "__main__":
     unittest.main()
