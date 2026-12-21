@@ -519,6 +519,13 @@ void AscendQuantV2::CalcUBFactor(int64_t cacheLineNum)
         int64_t blockInnerSize = blockAxis_ == 0 ? blockFactor_ : xInputShape_.GetDim(0);
         ubAxis_ = 0;
         baseN_ = std::min(maxN, blockInnerSize);
+        if (!isAscend910B_ && blockAxis_ == 0 && xInputShape_.GetDim(1) > 0 && xInputShape_.GetDim(1) < g_BlockSize) {
+            // 行切分小行块防御：整批行数至少一个绑定组(blockBind行)，保证M200尾批借行补齐到
+            // blockBind行后不超过baseN批容量(借行<blockBind<=32，32行*baseLen*4B*5缓冲<=10KB)；
+            // 310P上blockFactor>=blockBind恒成立，本钳制仅对maxN异常小的防御，不影响正常tiling
+            int64_t blockBind = Ops::Base::CeilDiv(g_BlockSize, xInputShape_.GetDim(1));
+            baseN_ = std::max(baseN_, blockBind);
+        }
         baseLen_ = Ops::Base::CeilAlign(blockBase, cacheLineNum);
     } else {
         ubAxis_ = 1;

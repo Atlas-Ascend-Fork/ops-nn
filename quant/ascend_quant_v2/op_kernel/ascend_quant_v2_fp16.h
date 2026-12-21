@@ -78,9 +78,10 @@ public:
         }
         if (lenLoopTail != 0) {
 #if defined(__DAV_M200__)
-            int64_t tailBorrow = this->GetTailBorrowLen(tilingData_, lenLoopTail);
-            CopyInScaleAndOffset(lenLoopTail + tailBorrow, gmSOffset_ + lenLoopNum * tilingData_.baseLen - tailBorrow);
-            CopyXAndCompute(lenLoopTail + tailBorrow, gmXOffset_ + lenLoopNum * tilingData_.baseLen - tailBorrow);
+            int64_t tailOffset = gmXOffset_ + lenLoopNum * tilingData_.baseLen;
+            this->PrepareTailCopy(tilingData_, lenLoopTail, tailOffset);
+            CopyInScaleAndOffset(lenLoopTail, gmSOffset_ + tailOffset - gmXOffset_);
+            CopyXAndCompute(lenLoopTail, tailOffset);
 #else
             CopyInScaleAndOffset(lenLoopTail, gmSOffset_ + lenLoopNum * tilingData_.baseLen);
             CopyXAndCompute(lenLoopTail, gmXOffset_ + lenLoopNum * tilingData_.baseLen);
@@ -103,9 +104,19 @@ private:
         }
         if (nLoopTail != 0) {
             xoffset = offset + nLoopNum * tilingData_.baseN * tilingData_.dim1;
+#if defined(__DAV_M200__)
+            // 行切分小行批(dim1<32且尾批<blockBind行)借行前移补齐到blockBind行(>=32B)，使MoveOutY
+            // 改道else按块尾对齐打包；借用行重算同值，同值重叠写幂等。非M200路径保持原行为。
+            int64_t rowBorrow = this->GetRowTailBorrowLen(tilingData_, nLoopTail);
+            xoffset -= rowBorrow * tilingData_.dim1;
+            CopyInX(nLoopTail + rowBorrow, dataCount, xoffset);
+            Compute(nLoopTail + rowBorrow, dataCount);
+            CopyOutY(nLoopTail + rowBorrow, dataCount, xoffset);
+#else
             CopyInX(nLoopTail, dataCount, xoffset);
             Compute(nLoopTail, dataCount);
             CopyOutY(nLoopTail, dataCount, xoffset);
+#endif
         }
     }
 
@@ -114,12 +125,7 @@ private:
         LocalTensor<T> sLocal = inQueueScale_.AllocTensor<T>();
         LocalTensor<float> castSLocal = castBufScale_.Get<float>();
 #if defined(__DAV_M200__)
-        DataCopyParams copyParams;
-        copyParams.blockCount = 1;
-        copyParams.blockLen = (sLen * sizeof(T) + this->BLOCK_SIZE - 1) / this->BLOCK_SIZE;
-        copyParams.dstStride = 0;
-        copyParams.srcStride = 0;
-        DataCopy(sLocal, scaleGm_[sInOffset], copyParams);
+        this->CopyInSafe(sLocal, scaleGm_, sInOffset, sLen, tilingData_.dim1);
 #else
         DataCopyExtParams copyParams;
         copyParams.blockCount = 1;
@@ -139,7 +145,7 @@ private:
             LocalTensor<T> oLocal = inQueueOffset_.AllocTensor<T>();
             LocalTensor<float> castOLocal = castBufOffset_.Get<float>();
 #if defined(__DAV_M200__)
-            DataCopy(oLocal, offsetGm_[sInOffset], copyParams);
+            this->CopyInSafe(oLocal, offsetGm_, sInOffset, sLen, tilingData_.dim1);
 #else
             DataCopyPad(oLocal, offsetGm_[sInOffset], copyParams, {false, 0, 0, 0});
 #endif
@@ -156,13 +162,9 @@ private:
     {
         LocalTensor<T> xLocal = inQueueX_.AllocTensor<T>();
 #if defined(__DAV_M200__)
-        DataCopyParams copyParams;
-        copyParams.blockCount = 1;
-        copyParams.blockLen = (xLen * sizeof(T) + this->BLOCK_SIZE - 1) / this->BLOCK_SIZE;
-        copyParams.dstStride = 0;
-        copyParams.srcStride = 0;
         for (int64_t nIdx = 0; nIdx < xN; ++nIdx) {
-            DataCopy(xLocal[nIdx * tilingData_.baseLen], xGm_[xInOffset + nIdx * tilingData_.dim1], copyParams);
+            this->CopyInSafe(xLocal[nIdx * tilingData_.baseLen], xGm_, xInOffset + nIdx * tilingData_.dim1, xLen,
+                             tilingData_.dim0 * tilingData_.dim1);
         }
 #else
         DataCopyExtParams copyParams;
@@ -305,8 +307,9 @@ public:
         if (lenLoopTail != 0) {
             CopyInScaleAndOffset();
 #if defined(__DAV_M200__)
-            int64_t tailBorrow = this->GetTailBorrowLen(tilingData_, lenLoopTail);
-            CopyXAndCompute(lenLoopTail + tailBorrow, gmXOffset_ + lenLoopNum * tilingData_.baseLen - tailBorrow);
+            int64_t tailOffset = gmXOffset_ + lenLoopNum * tilingData_.baseLen;
+            this->PrepareTailCopy(tilingData_, lenLoopTail, tailOffset);
+            CopyXAndCompute(lenLoopTail, tailOffset);
 #else
             CopyXAndCompute(lenLoopTail, gmXOffset_ + lenLoopNum * tilingData_.baseLen);
 #endif
@@ -327,14 +330,30 @@ private:
         }
         if (nLoopTail != 0) {
             xoffset = offset + nLoopNum * tilingData_.baseN * tilingData_.dim1;
+#if defined(__DAV_M200__)
+            // 行切分小行批(dim1<32且尾批<blockBind行)借行前移补齐到blockBind行(>=32B)，使MoveOutY
+            // 改道else按块尾对齐打包；借用行重算同值，同值重叠写幂等。非M200路径保持原行为。
+            int64_t rowBorrow = this->GetRowTailBorrowLen(tilingData_, nLoopTail);
+            xoffset -= rowBorrow * tilingData_.dim1;
+            CopyInX(nLoopTail + rowBorrow, dataCount, xoffset);
+            Compute(nLoopTail + rowBorrow, dataCount);
+            CopyOutY(nLoopTail + rowBorrow, dataCount, xoffset);
+#else
             CopyInX(nLoopTail, dataCount, xoffset);
             Compute(nLoopTail, dataCount);
             CopyOutY(nLoopTail, dataCount, xoffset);
+#endif
         }
     }
 
     __aicore__ inline void CopyInScaleAndOffset()
     {
+#if defined(__DAV_M200__)
+        scale_ = static_cast<float>(scaleGm_.GetValue(0));
+        if (tilingData_.hasOffset != 0) {
+            offset_ = static_cast<float>(offsetGm_.GetValue(0));
+        }
+#else
         DataCopyParams copyParams;
         copyParams.blockCount = 1;
 #if defined(__DAV_M200__)
@@ -370,19 +389,16 @@ private:
             PipeBarrier<PIPE_V>();
             inQueueOffset_.FreeTensor(oLocal);
         }
+#endif
     }
 
     __aicore__ inline void CopyInX(int64_t xN, int64_t xLen, int64_t xInOffset)
     {
         LocalTensor<T> xLocal = inQueueX_.AllocTensor<T>();
 #if defined(__DAV_M200__)
-        DataCopyParams copyParams;
-        copyParams.blockCount = 1;
-        copyParams.blockLen = (xLen * sizeof(T) + this->BLOCK_SIZE - 1) / this->BLOCK_SIZE;
-        copyParams.dstStride = 0;
-        copyParams.srcStride = 0;
         for (int64_t nIdx = 0; nIdx < xN; ++nIdx) {
-            DataCopy(xLocal[nIdx * tilingData_.baseLen], xGm_[xInOffset + nIdx * tilingData_.dim1], copyParams);
+            this->CopyInSafe(xLocal[nIdx * tilingData_.baseLen], xGm_, xInOffset + nIdx * tilingData_.dim1, xLen,
+                             tilingData_.dim0 * tilingData_.dim1);
         }
 #else
         DataCopyExtParams copyParams;
