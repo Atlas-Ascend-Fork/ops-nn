@@ -19,7 +19,7 @@
 #ifndef COPY_GM_TO_CBUF_V2_WITH_CACHE_MODE
 #define COPY_GM_TO_CBUF_V2_WITH_CACHE_MODE
 #endif
-#include "blaze_kernel_stub.h"
+#include <blaze_kernel_stub.h>
 
 template <typename Dst, typename Src, typename CacheMode>
 inline auto copy_gm_to_cbuf_v2(Dst* dst, Src* src, uint8_t sid, uint32_t nBurst, uint32_t lenBurst, uint8_t padFuncMode,
@@ -31,12 +31,21 @@ inline auto copy_gm_to_cbuf_v2(Dst* dst, Src* src, uint8_t sid, uint32_t nBurst,
     return copy_gm_to_cbuf_v2(dst, src, sid, nBurst, lenBurst, padFuncMode, srcStride, dstStride);
 }
 
+template <typename T, std::enable_if_t<std::is_same_v<T, fp8_e8m0_t>, int> = 0>
+inline void copy_gm_to_ubuf_align_v2(T* dst, T* src, uint8_t sid, uint32_t nBurst, uint32_t lenBurst, uint8_t left,
+                                     uint8_t right, bool select, uint8_t cacheMode, uint64_t srcStride,
+                                     uint32_t dstStride)
+{
+    copy_gm_to_ubuf_align_v2(dst, src, sid, nBurst, lenBurst, left, right, select, false, cacheMode, srcStride,
+                             dstStride, false);
+}
+
 // Parse SDK headers before redirecting the production code's logical addresses.
 #include "kernel_operator.h"
 #include "lib/matmul_intf.h"
 #include "tensor_api/tensor.h"
 
-namespace QMMAQ::CpuDebug {
+namespace Blaze::CpuDebug {
 
 template <typename Location>
 inline uint8_t* GetBufferBaseAddress()
@@ -71,25 +80,26 @@ inline uint64_t GetUbAddress(uint64_t byteOffset)
     return reinterpret_cast<uintptr_t>(GetBufferBaseAddress<asc::te::location::ub>()) + byteOffset;
 }
 
-} // namespace QMMAQ::CpuDebug
+} // namespace Blaze::CpuDebug
 
 namespace asc::te {
 
 template <typename Location, typename DataType, typename Addr, enable_make_ptr_by_trait<Location, Addr> = 0>
-inline auto QmmaqMakeMemPtr(Addr byteOffset)
+inline auto BlazeMakeMemPtr(Addr byteOffset)
 {
-    auto* physicalAddress = reinterpret_cast<DataType*>(QMMAQ::CpuDebug::GetBufferBaseAddress<Location>() + byteOffset);
+    void* address = Blaze::CpuDebug::GetBufferBaseAddress<Location>() + byteOffset;
+    auto* physicalAddress = static_cast<DataType*>(address);
     return make_mem_ptr<Location>(physicalAddress);
 }
 
 template <typename Location, typename Iterator, enable_make_hardware_ptr<Location, Iterator> = 0>
-inline constexpr auto QmmaqMakeMemPtr(Iterator iterator)
+inline constexpr auto BlazeMakeMemPtr(Iterator iterator)
 {
     return make_mem_ptr<Location>(iterator);
 }
 
 template <typename Iterator, enable_make_ptr_by_iter<Iterator> = 0>
-inline constexpr auto QmmaqMakeMemPtr(Iterator iterator)
+inline constexpr auto BlazeMakeMemPtr(Iterator iterator)
 {
     return make_mem_ptr(iterator);
 }
@@ -99,5 +109,5 @@ inline constexpr auto QmmaqMakeMemPtr(Iterator iterator)
 // The test source undefines these immediately after including the real kernel.
 // Raw addresses in the activation epilogues are UB addresses; Tensor API calls
 // above retain their explicit Cube/Vector memory location.
-#define make_mem_ptr QmmaqMakeMemPtr
-#define asc_get_phy_buf_addr(byteOffset) QMMAQ::CpuDebug::GetUbAddress(byteOffset)
+#define make_mem_ptr BlazeMakeMemPtr
+#define asc_get_phy_buf_addr(byteOffset) Blaze::CpuDebug::GetUbAddress(byteOffset)

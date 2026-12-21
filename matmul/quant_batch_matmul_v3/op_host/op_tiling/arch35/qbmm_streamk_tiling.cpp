@@ -1036,10 +1036,6 @@ bool QBMMV3StreamKTiling::IsCapable()
             return false;
         }
     }
-    if (!IsTensorapiCapable()) {
-        OP_LOGD(inputParams_.opName, "QBMM StreamK requires Tensor API runtime support.");
-        return false;
-    }
     BenefitGateEval benefitGate = EvaluateStreamKBenefitGate(inputParams_, compileInfo_);
     LogBenefitGateEval(inputParams_.opName, inputParams_, benefitGate);
     if (!benefitGate.admit) {

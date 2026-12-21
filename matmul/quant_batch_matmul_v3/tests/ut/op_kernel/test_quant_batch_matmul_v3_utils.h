@@ -11,6 +11,8 @@
 #ifndef TEST_QUANT_BATCH_MATMUL_V3_UTILS_H
 #define TEST_QUANT_BATCH_MATMUL_V3_UTILS_H
 
+#include <algorithm>
+#include <cstring>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -26,7 +28,12 @@
 #endif
 
 #if defined(__CCE_AICORE__) && __CCE_AICORE__ == 310
+#include "blaze_cpu_debug_stub.h"
+#define FORMAT_X2 FORMAT_ND
 #include "arch35/quant_batch_matmul_v3.cpp"
+#undef FORMAT_X2
+#undef make_mem_ptr
+#undef asc_get_phy_buf_addr
 #define PARAM_LIST_DEF                                                                                     \
     GM_ADDR x1, GM_ADDR x2, GM_ADDR scale, GM_ADDR offset, GM_ADDR bias, GM_ADDR perTokenScale, GM_ADDR y, \
         GM_ADDR workspace, GM_ADDR tiling
@@ -37,7 +44,7 @@ using QuantBatchMatmulAptFunc = void (*)(GM_ADDR, GM_ADDR, GM_ADDR, GM_ADDR, GM_
                                          GM_ADDR);
 
 static std::unordered_map<uint64_t, QuantBatchMatmulAptFunc> s_funcMapApt = {
-    {260UL, quant_batch_matmul_v3<0, 1, 0, 1, 0>}
+    {131092UL, quant_batch_matmul_v3<0, 1, TPL_WITHOUT_BATCH, TPL_NO_VEC_EPILOGUE_WITH_MMAPI, TPL_API_LEVEL_BLAZE>}
 #if SUPPORT_PERTILE
     ,
     {1024UL, quant_batch_matmul_v3<0, 0, 0, 4>}
@@ -285,6 +292,7 @@ public:
 #if defined(__CCE_AICORE__) && __CCE_AICORE__ == 310
     // 实践中发现此处如果不传入s_funcMapApt会导致符号合并等编译器行为问题
     // 必须传入s_funcMapApt以实现多数据流
+    template <typename OutputType>
     static void TestOneParamCaseDav3510(const QuantBatchMatmulV3TestParam& param, decltype(s_funcMapApt)& funcMapApt)
     {
         std::function<void(PARAM_LIST_DEF)> func = [&param, &funcMapApt](PARAM_LIST_DEF) {
@@ -309,8 +317,8 @@ public:
         size_t shape_x1 = batchA * M * K * sizeof(int8_t);
         size_t shape_x2 = batchB * K * N * sizeof(int8_t);
         size_t shape_scale = N * sizeof(uint64_t);
-        size_t shape_y = batchC * M * N * sizeof(uint32_t);
-        size_t tiling_data_size = sizeof(DequantBmm::QuantBatchMatmulV3TilingDataParams);
+        size_t shape_y = batchC * M * N * sizeof(OutputType);
+        size_t tiling_data_size = sizeof(DequantBmm::QuantBatchMatmulV3TensorAPIWithoutBatchTilingData);
         size_t workspace_size = 16 * 1024 * 1024 + 50 * 1024 * 1024;
         uint8_t* x1 = (uint8_t*)AscendC::GmAlloc(shape_x1);
         uint8_t* x2 = (uint8_t*)AscendC::GmAlloc(shape_x2);
@@ -324,7 +332,10 @@ public:
 
         memset(x1, 1, shape_x1);
         memset(x2, 1, shape_x2);
-        memset(scale, 1, shape_scale);
+        constexpr uint64_t unitScale = 0x3F800000ULL;
+        for (size_t i = 0; i < shape_scale; i += sizeof(unitScale)) {
+            std::memcpy(scale + i, &unitScale, sizeof(unitScale));
+        }
         memset(y, 0, shape_y);
         memset(workspace, 0, workspace_size);
 
@@ -340,6 +351,11 @@ public:
 
         ICPU_RUN_KF(func, std::min(QuantBatchMatmulV3TestUtils::MAX_NUM_BLOCKS, param.numBlocks), x1, x2, scale, offset,
                     bias, pertokenScale, y, workspace, tiling);
+        for (size_t i = 0; i < shape_y / sizeof(OutputType); ++i) {
+            OutputType actual{};
+            std::memcpy(&actual, y + i * sizeof(OutputType), sizeof(OutputType));
+            EXPECT_EQ(static_cast<float>(actual), static_cast<float>(K)) << i;
+        }
         AscendC::GmFree((void*)x1);
         AscendC::GmFree((void*)x2);
         AscendC::GmFree((void*)scale);

@@ -83,7 +83,6 @@ protected:
         uint64_t biasLoadCount;
     };
 
-    virtual bool IsTensorApiEnabled() const { return IsTensorapiCapable(); }
     virtual void ResetTilingData();
     ge::graphStatus CheckContext() override;
     ge::graphStatus CalcUbTiling() override;

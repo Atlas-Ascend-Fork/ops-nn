@@ -111,7 +111,7 @@ void AdaptiveSlidingWindowMXBasicAPITiling::ResetTilingData()
 
 bool AdaptiveSlidingWindowMXBasicAPITiling::IsWithoutBatchTilingData() const
 {
-    return IsTensorApiEnabled() && inputParams_.batchC == 1UL &&
+    return inputParams_.batchC == 1UL &&
            (compileInfo_.npuArch == Ops::Base::DAV_3510 || compileInfo_.npuArch == NpuArch::DAV_9201);
 }
 
@@ -143,8 +143,8 @@ const void* AdaptiveSlidingWindowMXBasicAPITiling::GetTilingData() const
 uint64_t AdaptiveSlidingWindowMXBasicAPITiling::GetApiLevel(NpuArch npuArch) const
 {
     const bool supportsBlaze = npuArch == Ops::Base::DAV_3510 || npuArch == NpuArch::DAV_9201;
-    return IsTensorApiEnabled() && supportsBlaze ? static_cast<uint64_t>(QMMApiLevel::BLAZE_LEVEL) :
-                                                   static_cast<uint64_t>(QMMApiLevel::BASIC_LEVEL);
+    return supportsBlaze ? static_cast<uint64_t>(QMMApiLevel::BLAZE_LEVEL) :
+                           static_cast<uint64_t>(QMMApiLevel::BASIC_LEVEL);
 }
 
 uint64_t AdaptiveSlidingWindowMXBasicAPITiling::GetBatchMode() const
@@ -428,8 +428,8 @@ bool AdaptiveSlidingWindowMXBasicAPITiling::MakeMxL1Plan(MxL1EstimateParams para
     }
     if (CanFitL1BufferNum(params, l1BufferNum)) {
         params.scaleKL1 = GetFullCoverScaleKL1IfPossible(params, l1BufferNum);
-    } else if (l1BufferNum != qmmv3_tiling_const::L1_THREE_BUFFER || !IsTensorApiEnabled() ||
-               !IsMxBasicApiCapable(inputParams_) || !TryShrinkMxThreeBufferScaleKL1(params)) {
+    } else if (l1BufferNum != qmmv3_tiling_const::L1_THREE_BUFFER || !IsMxBasicApiCapable(inputParams_) ||
+               !TryShrinkMxThreeBufferScaleKL1(params)) {
         return false;
     }
     plan = {params.kL1, params.scaleKL1, l1BufferNum};
@@ -518,9 +518,6 @@ uint64_t AdaptiveSlidingWindowMXBasicAPITiling::CalcMxFullKLoadSize(uint64_t out
 bool AdaptiveSlidingWindowMXBasicAPITiling::CanFitL1BufferNum(const MxL1EstimateParams& params,
                                                               uint32_t l1BufferNum) const
 {
-    if (l1BufferNum == qmmv3_tiling_const::L1_THREE_BUFFER && !IsTensorApiEnabled()) {
-        return false;
-    }
     return CalcUsedL1Size(params, l1BufferNum) <= aicoreParams_.l1Size;
 }
 
@@ -641,8 +638,7 @@ void AdaptiveSlidingWindowMXBasicAPITiling::AnalyseFullLoadInfo()
 {
     // The full-load dry run and final L1 calculation use the same legacy scale-window gate.
     // totalWinCnt 已在 CalcBlockWindowInfo 定型，轮数收敛随 Eligibility 覆盖全部消费点。
-    mxL0CPingpongEligibility_ = GetMxL0CPingpongEligibility(inputParams_, compileInfo_, IsTensorApiEnabled(),
-                                                            adaptiveWin_.totalWinCnt);
+    mxL0CPingpongEligibility_ = GetMxL0CPingpongEligibility(inputParams_, compileInfo_, adaptiveWin_.totalWinCnt);
     isABFullLoad_ = false;
     isBFullLoad_ = false;
     UpdateAFullLoadStatus();

@@ -221,12 +221,11 @@ bool GetSocSpecAdjustBalanceInfo(const QuantBatchMatmulInfo& inputParams,
 
 MxL0CPingpongEligibility GetMxL0CPingpongEligibility(const QuantBatchMatmulInfo& inputParams,
                                                      const QuantBatchMatmulV3CompileInfo& compileInfo,
-                                                     bool tensorApiEnabled, uint64_t totalWinCnt)
+                                                     uint64_t totalWinCnt)
 {
     const NpuArch npuArch = compileInfo.npuArch;
     // MX L0C ping-pong 模板在 DAV_3510/DAV_9201 生效。
-    if ((npuArch != Ops::Base::DAV_3510 && npuArch != Ops::Base::DAV_9201) || !tensorApiEnabled ||
-        !IsMxBasicApiCapable(inputParams)) {
+    if ((npuArch != Ops::Base::DAV_3510 && npuArch != Ops::Base::DAV_9201) || !IsMxBasicApiCapable(inputParams)) {
         return {};
     }
 

@@ -21,10 +21,12 @@
 #define __biasbuf__
 #endif
 
+#ifndef ASCENDC_POS_CONSTANTS_DEFINED
 #ifndef POS_LOWEST
 constexpr int32_t POS_LOWEST = 0;
 #endif
 
 #ifndef POS_HIGHEST
 constexpr int32_t POS_HIGHEST = 1;
+#endif
 #endif

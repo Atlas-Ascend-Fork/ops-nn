@@ -449,8 +449,7 @@ bool L1TilingDataCalculator::CalStepKs()
         // Limit max stepK to 4 to avoid issue queue stalls. MX unifies kAL1 and kBL1 later.
         // 9201 splitN 场景（走 MX L0C ping-pong）下 kL1=4*baseK 会阻塞 mte2 指令发射，
         // 仅选 ping-pong 模板的调用方（capStepKForPingpong）将 stepK 上限收敛到 2。
-        const MxL0CPingpongEligibility eligibility = GetMxL0CPingpongEligibility(inputParams_, compileInfo_,
-                                                                                 IsTensorapiCapable());
+        const MxL0CPingpongEligibility eligibility = GetMxL0CPingpongEligibility(inputParams_, compileInfo_);
         const bool needSplitN = capStepKForPingpong_ && compileInfo_.npuArch == NpuArch::DAV_9201 &&
                                 (eligibility.explicitPlan || eligibility.legacyTail);
         const uint64_t maxStepK = needSplitN ? 2UL : 4UL;

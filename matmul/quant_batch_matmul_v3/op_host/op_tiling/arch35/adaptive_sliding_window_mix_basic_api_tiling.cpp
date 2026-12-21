@@ -106,7 +106,7 @@ bool AdaptiveSlidingWindowMixBasicAPITiling::IsCapable()
     // INT4 retains its existing preprocessing route.
     return (isScaleVecPostProcess || inputParams_.isPertoken || isBf16Mix_ || isFp8OrHif8TTBiasMix) &&
            inputParams_.cDtype != ge::DT_INT32 && !inputParams_.isPerBlock && !inputParams_.isMxPerGroup &&
-           inputParams_.aDtype != ge::DT_INT4 && inputParams_.bDtype != ge::DT_INT4 && IsTensorapiCapable();
+           inputParams_.aDtype != ge::DT_INT4 && inputParams_.bDtype != ge::DT_INT4;
 }
 
 bool AdaptiveSlidingWindowMixBasicAPITiling::CheckCoreNum() const

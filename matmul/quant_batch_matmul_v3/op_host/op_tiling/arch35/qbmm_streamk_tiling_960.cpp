@@ -71,11 +71,6 @@ bool QBMMV3StreamKTiling960::IsCapable()
     if (compileInfo_.aicNum != compileInfo_.aivNum || !isQuantCapable || inputParams_.batchC > 1) {
         return false;
     }
-    // Blaze 路径依赖运行时 tensorapi，不可用时本模板放弃。
-    if (!IsTensorapiCapable()) {
-        OP_LOGD(inputParams_.opName, "QBMM StreamK requires tensorapi runtime for Blaze path.");
-        return false;
-    }
     return true;
 }
 

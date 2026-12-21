@@ -363,8 +363,7 @@ TEST(QuantBatchMatmulMxState, PingpongWritesAdjustedFactorsBackOnlyOnArch35)
     tiling.inputParams_.kSize = 8192;
     uint32_t factorA = 64;
     uint32_t factorB = 32;
-    tiling.mxL0CPingpongEligibility_ = optiling::GetMxL0CPingpongEligibility(tiling.inputParams_, tiling.compileInfo_,
-                                                                             true);
+    tiling.mxL0CPingpongEligibility_ = optiling::GetMxL0CPingpongEligibility(tiling.inputParams_, tiling.compileInfo_);
     ASSERT_TRUE(tiling.mxL0CPingpongEligibility_.legacyTail);
     EXPECT_EQ(tiling.DeriveScaleKL1(factorA, 1, factorB, 2, 128), 2048U);
     EXPECT_EQ(factorA, 16U);
@@ -384,8 +383,7 @@ TEST(QuantBatchMatmulMxState, UsesLegacyPingpongOnlyWhenExplicitPlanCannotFit)
     tiling.inputParams_.mSize = tiling.inputParams_.nSize = 4096;
     tiling.inputParams_.kSize = 8192;
     tiling.inputParams_.cDtype = ge::DT_FLOAT;
-    tiling.mxL0CPingpongEligibility_ = optiling::GetMxL0CPingpongEligibility(tiling.inputParams_, tiling.compileInfo_,
-                                                                             true);
+    tiling.mxL0CPingpongEligibility_ = optiling::GetMxL0CPingpongEligibility(tiling.inputParams_, tiling.compileInfo_);
     ASSERT_TRUE(tiling.mxL0CPingpongEligibility_.explicitPlan);
     ASSERT_FALSE(tiling.mxL0CPingpongEligibility_.legacyTail);
     const auto pingpong = static_cast<uint64_t>(optiling::QMMKernelType::NO_VEC_EPILOGUE_WITH_MMAPI_MX_L0C_PINGPONG);
@@ -400,15 +398,14 @@ TEST(QuantBatchMatmulMxState, UsesLegacyPingpongOnlyWhenExplicitPlanCannotFit)
     EXPECT_EQ(tiling.GetKernelType(), basic);
     EXPECT_EQ(tiling.tilingData_.adaptiveSlidingWin.mL0, 0U);
     tiling.inputParams_.cDtype = ge::DT_BF16;
-    tiling.mxL0CPingpongEligibility_ = optiling::GetMxL0CPingpongEligibility(tiling.inputParams_, tiling.compileInfo_,
-                                                                             true);
+    tiling.mxL0CPingpongEligibility_ = optiling::GetMxL0CPingpongEligibility(tiling.inputParams_, tiling.compileInfo_);
     ASSERT_TRUE(tiling.mxL0CPingpongEligibility_.legacyTail);
     tiling.ApplyMxL0CPingpongPlan();
     EXPECT_EQ(tiling.GetKernelType(), pingpong);
     EXPECT_EQ(tiling.tilingData_.adaptiveSlidingWin.mL0, 0U);
 
-    tiling.mxL0CPingpongEligibility_ = optiling::GetMxL0CPingpongEligibility(tiling.inputParams_, tiling.compileInfo_,
-                                                                             false);
+    tiling.compileInfo_.npuArch = NpuArch::DAV_9202;
+    tiling.mxL0CPingpongEligibility_ = optiling::GetMxL0CPingpongEligibility(tiling.inputParams_, tiling.compileInfo_);
     tiling.ApplyMxL0CPingpongPlan();
     EXPECT_EQ(tiling.GetKernelType(), basic);
 }
@@ -419,7 +416,7 @@ TEST(QuantBatchMatmulMxState, PingpongMxfp4KeepsShapeLevelGateOnDav3510)
     tiling.inputParams_.mSize = tiling.inputParams_.nSize = 4096;
     tiling.inputParams_.kSize = 8192;
     tiling.inputParams_.aDtype = tiling.inputParams_.bDtype = ge::DT_FLOAT4_E2M1;
-    const auto eligibility = optiling::GetMxL0CPingpongEligibility(tiling.inputParams_, tiling.compileInfo_, true);
+    const auto eligibility = optiling::GetMxL0CPingpongEligibility(tiling.inputParams_, tiling.compileInfo_);
     EXPECT_TRUE(eligibility.legacyTail);
 }
 
@@ -467,7 +464,6 @@ TEST(QuantBatchMatmulMxState, L1PlanWidensScaleOnlyWhenDataAndScaleBuffersFit)
 TEST(QbmmMixNdCapability, OrdinaryMixUsesBlazeForEveryTranspose)
 {
     MixCapabilityProbe tiling;
-    const bool supported = optiling::IsTensorapiCapable();
     for (auto dtype : {ge::DT_INT8, ge::DT_FLOAT8_E4M3FN, ge::DT_FLOAT8_E5M2, ge::DT_HIFLOAT8}) {
         for (auto output : {ge::DT_FLOAT16, ge::DT_BF16, ge::DT_FLOAT}) {
             if (dtype == ge::DT_INT8 && output == ge::DT_FLOAT) {
@@ -481,10 +477,10 @@ TEST(QbmmMixNdCapability, OrdinaryMixUsesBlazeForEveryTranspose)
                     info.biasDtype = ge::DT_FLOAT;
                     info.transA = transA;
                     info.transB = transB;
-                    EXPECT_EQ(tiling.Check(info), supported);
+                    EXPECT_TRUE(tiling.Check(info));
                     info.isPerChannel = false;
                     info.isPertoken = true;
-                    EXPECT_EQ(tiling.Check(info), supported);
+                    EXPECT_TRUE(tiling.Check(info));
                 }
             }
         }
@@ -494,22 +490,21 @@ TEST(QbmmMixNdCapability, OrdinaryMixUsesBlazeForEveryTranspose)
 TEST(QbmmMixNdCapability, Int8BiasAndFp8MixedPairs)
 {
     MixCapabilityProbe tiling;
-    const bool supported = optiling::IsTensorapiCapable();
     auto info = MakeNdMixInfo();
     for (auto bias : {ge::DT_INT32, ge::DT_FLOAT, ge::DT_BF16}) {
         info.biasDtype = bias;
-        EXPECT_EQ(tiling.Check(info), supported);
+        EXPECT_TRUE(tiling.Check(info));
     }
     info.aDtype = ge::DT_FLOAT8_E4M3FN;
     info.bDtype = ge::DT_FLOAT8_E5M2;
     info.biasDtype = ge::DT_FLOAT;
-    EXPECT_EQ(tiling.Check(info), supported);
+    EXPECT_TRUE(tiling.Check(info));
     std::swap(info.aDtype, info.bDtype);
-    EXPECT_EQ(tiling.Check(info), supported);
+    EXPECT_TRUE(tiling.Check(info));
     info.isPerChannel = false;
     info.isPerTensor = info.isDoubleScale = true;
     info.perTokenScaleDtype = ge::DT_FLOAT;
-    EXPECT_EQ(tiling.Check(info), supported);
+    EXPECT_TRUE(tiling.Check(info));
 }
 
 TEST(QbmmMixNdCapability, CubeAndExcludedModesDoNotEnterOrdinaryMix)
@@ -535,13 +530,12 @@ TEST(QbmmMixNdCapability, CubeAndExcludedModesDoNotEnterOrdinaryMix)
     info.isPerTensor = true; // INT32 bias stays in the Cube per-tensor route.
     EXPECT_FALSE(tiling.Check(info));
     info.biasDtype = ge::DT_FLOAT;
-    EXPECT_EQ(tiling.Check(info), optiling::IsTensorapiCapable());
+    EXPECT_TRUE(tiling.Check(info));
 }
 
 TEST(QbmmMixNdCapability, Int8NzMixUsesBlazeForEveryTranspose)
 {
     MixCapabilityProbe tiling;
-    const bool supported = optiling::IsTensorapiCapable();
     for (auto output : {ge::DT_FLOAT16, ge::DT_BF16}) {
         for (auto bias : {ge::DT_INT32, ge::DT_FLOAT, output}) {
             for (int transA : {0, 1}) {
@@ -552,10 +546,10 @@ TEST(QbmmMixNdCapability, Int8NzMixUsesBlazeForEveryTranspose)
                     info.biasDtype = bias;
                     info.transA = transA;
                     info.transB = transB;
-                    EXPECT_EQ(tiling.Check(info), supported);
+                    EXPECT_TRUE(tiling.Check(info));
                     info.isPerChannel = false;
                     info.isPertoken = true;
-                    EXPECT_EQ(tiling.Check(info), supported);
+                    EXPECT_TRUE(tiling.Check(info));
                 }
             }
         }
@@ -818,8 +812,6 @@ public:
         inputParams_.transB = true;
         aicoreParams_.l1Size = 524288;
     }
-    bool IsTensorApiEnabled() const override { return tensorApiEnabled; }
-    bool tensorApiEnabled = true;
     using AdaptiveSlidingWindowMXBasicAPITiling::aicoreParams_;
     using AdaptiveSlidingWindowMXBasicAPITiling::basicTiling_;
     using AdaptiveSlidingWindowMXBasicAPITiling::compileInfo_;
@@ -848,17 +840,6 @@ TEST(MxL1ThreeBufferPlan, PreservesFeasibleWindowsAndSupportsFp4)
     const auto plan = tiling.SelectMxL1Plan(params, 128, params.scaleKL1);
     EXPECT_EQ(plan.l1BufferNum, 4U);
     EXPECT_EQ(plan.scaleKL1, 6144UL);
-}
-
-TEST(MxL1ThreeBufferPlan, PreservesTensorApiEligibility)
-{
-    MxL1Probe tiling;
-    const MxL1Probe::MxL1EstimateParams params{256, 6144, 256, 256, false};
-    tiling.tensorApiEnabled = false;
-    EXPECT_FALSE(tiling.CanFitL1BufferNum(params, 3));
-    const auto plan = tiling.SelectMxL1Plan(params, 128, params.scaleKL1);
-    EXPECT_EQ(plan.l1BufferNum, 2U);
-    EXPECT_EQ(plan.scaleKL1, params.scaleKL1);
 }
 
 TEST(MxL1ThreeBufferPlan, KeepsOriginalFourBufferCandidates)

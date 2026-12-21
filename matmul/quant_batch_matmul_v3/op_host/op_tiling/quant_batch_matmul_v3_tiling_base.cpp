@@ -722,7 +722,7 @@ bool QuantBatchMatmulV3TilingBase::AnalyzeInputs()
         const bool fp8Inputs = inputParams_.aDtype == ge::DT_FLOAT8_E4M3FN &&
                                inputParams_.bDtype == ge::DT_FLOAT8_E4M3FN;
         OP_TILING_CHECK(inputParams_.bFormat != ge::FORMAT_FRACTAL_NZ || isTilingOut_ ||
-                            compileInfo_.npuArch != NpuArch::DAV_3510 || !IsTensorapiCapable() ||
+                            compileInfo_.npuArch != NpuArch::DAV_3510 ||
                             !(fp8Inputs || (inputParams_.aDtype == ge::DT_FLOAT4_E2M1 &&
                                             inputParams_.bDtype == ge::DT_FLOAT4_E2M1)) ||
                             !inputParams_.isMxPerGroup || inputParams_.groupSizeM != 1 ||

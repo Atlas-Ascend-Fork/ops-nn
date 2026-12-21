@@ -29,7 +29,14 @@ inline void InitQuantBatchMatmulV3TilingData(uint8_t* tiling, QuantBatchMatmulV3
     QuantBatchMatmulV3TilingData tiling_data;    \
     InitQuantBatchMatmulV3TilingData(tiling_arg, &tiling_data)
 
+#if defined(__CCE_AICORE__) && __CCE_AICORE__ == 310
+#undef GET_TILING_DATA_WITH_STRUCT
+#define GET_TILING_DATA_WITH_STRUCT(tiling_struct, tiling_data, tiling_arg) \
+    tiling_struct tiling_data;                                              \
+    std::memcpy(&tiling_data, tiling_arg, sizeof(tiling_data))
+#else
 #define GET_TILING_DATA_WITH_STRUCT(tiling_struct, tiling_data, tiling_arg) \
     QuantBatchMatmulV3TilingData tiling_data;                               \
     InitQuantBatchMatmulV3TilingData(tiling_arg, &tiling_data);
+#endif
 #endif // QUANT_BATCH_MATMUL_V3_TILING_DEF_H

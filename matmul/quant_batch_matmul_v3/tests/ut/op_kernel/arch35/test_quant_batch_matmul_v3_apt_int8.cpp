@@ -15,32 +15,19 @@
 #define DTYPE_Y half
 #define ORIG_DTYPE_Y DT_FLOAT16
 #define DTYPE_SCALE uint64_t
-#define ORIG_DTYPE_SCALE DT_INT8
+#define ORIG_DTYPE_SCALE DT_UINT64
 #define __CCE_AICORE__ 310
 #include "../test_quant_batch_matmul_v3_utils.h"
 #include "arch35/quant_batch_matmul_v3_tiling_data.h"
 
-using namespace std;
-class QBMMV3_dav3510_mx : public testing::TestWithParam<QuantBatchMatmulV3TestParam> {
-protected:
-    static void SetUpTestCase()
-    {
-        cout << "qbmm_test SetUp\n" << endl;
-        AscendC::SetKernelMode(KernelMode::MIX_MODE);
-    }
-
-    static void TearDownTestCase()
-    {
-        cout << "qbmm_test TearDown\n" << endl;
-        AscendC::SetKernelMode(KernelMode::MIX_MODE);
-    }
-};
-
-TEST_P(QBMMV3_dav3510_mx, mxTest)
+TEST(QBMMV3_dav3510, Int8ToFp16)
 {
-    QuantBatchMatmulV3TestParam param = GetParam();
-    QuantBatchMatmulV3TestUtils::TestOneParamCaseDav3510(param, s_funcMapApt);
+    const auto params = QuantBatchMatmulV3TestUtils::GetParams("Dav3510", "INT8_FLOW");
+    ASSERT_FALSE(params.empty());
+    AscendC::SetKernelMode(KernelMode::AIC_MODE);
+    for (const auto& param : params) {
+        SCOPED_TRACE(param.caseName);
+        QuantBatchMatmulV3TestUtils::TestOneParamCaseDav3510<DTYPE_Y>(param, s_funcMapApt);
+    }
+    AscendC::SetKernelMode(KernelMode::MIX_MODE);
 }
-
-INSTANTIATE_TEST_CASE_P(QBMM_DAV_3510, QBMMV3_dav3510_mx,
-                        testing::ValuesIn(QuantBatchMatmulV3TestUtils::GetParams("Dav3510", "INT8_FLOW")));

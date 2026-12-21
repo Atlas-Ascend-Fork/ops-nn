@@ -107,7 +107,7 @@
 #ifndef __CCE_AICORE__
 #define __CCE_AICORE__ 310
 #endif
-#include "quant_matmul_activation_quant_cpu_debug_stub.h"
+#include "blaze_cpu_debug_stub.h"
 #if defined(QMMAQ_UT_DAV9201) && !(defined(__NPU_ARCH__) && __NPU_ARCH__ == 9201)
 #error "The DAV_9201 Kernel UT requires a DAV_9201 tikicpulib target"
 #endif

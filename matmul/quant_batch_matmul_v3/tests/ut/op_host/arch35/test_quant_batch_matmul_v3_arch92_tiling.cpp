@@ -1549,20 +1549,13 @@ TEST(QuantBatchMatmulV3Hif4Nz960, TilingCacheKeySeparatesFormatBiasAndBiasShape)
     EXPECT_NE(int32Bias.biasDtype, bias1d.biasDtype);
 }
 
-class TestableMxBasicApiTiling : public AdaptiveSlidingWindowMXBasicAPITiling {
-public:
-    TestableMxBasicApiTiling() : AdaptiveSlidingWindowMXBasicAPITiling(nullptr) {}
-    bool IsTensorApiEnabled() const override { return tensorApiEnabled; }
-    bool tensorApiEnabled = true;
-};
-
 TEST(QuantBatchMatmulV3Checker960, Hif4BatchUsesBlazeBatchTilingKeyOn9201)
 {
     using namespace QuantBatchMatmulV3Arch35TilingKey;
     for (bool transpose : {false, true}) {
         SCOPED_TRACE(transpose);
         const auto trans = static_cast<uint64_t>(transpose);
-        TestableMxBasicApiTiling tiling;
+        AdaptiveSlidingWindowMXBasicAPITiling tiling(nullptr);
         auto& input = tiling.inputParams_;
         input.Reset();
         input.opName = "QuantBatchMatmulV3Hif4BatchTiling";
@@ -1597,17 +1590,8 @@ TEST(QuantBatchMatmulV3Checker960, Hif4BatchUsesBlazeBatchTilingKeyOn9201)
                                                             static_cast<uint64_t>(TPL_NO_VEC_EPILOGUE_WITH_MMAPI),
                                                             static_cast<uint64_t>(TPL_API_LEVEL_BASIC)));
 
-        // TensorAPI unavailable on 9201 falls back to CMCT Basic with the same batch mode.
+        // A single batch on 9201 uses the compact Blaze tiling data and key.
         tiling.compileInfo_.npuArch = NpuArch::DAV_9201;
-        tiling.tensorApiEnabled = false;
-        EXPECT_FALSE(tiling.IsWithoutBatchTilingData());
-        EXPECT_EQ(tiling.GetApiLevel(NpuArch::DAV_9201), static_cast<uint64_t>(TPL_API_LEVEL_BASIC));
-        EXPECT_EQ(tiling.GetTilingKey(), GET_TPL_TILING_KEY(trans, trans, static_cast<uint64_t>(TPL_WITH_BATCH),
-                                                            static_cast<uint64_t>(TPL_NO_VEC_EPILOGUE_WITH_MMAPI),
-                                                            static_cast<uint64_t>(TPL_API_LEVEL_BASIC)));
-
-        // batchC == 1 still selects the WithoutBatch Blaze tiling data and key.
-        tiling.tensorApiEnabled = true;
         input.batchA = input.batchB = input.batchC = 1;
         input.batchA1 = input.batchB1 = input.batchC1 = 1;
         EXPECT_TRUE(tiling.IsWithoutBatchTilingData());
@@ -1625,7 +1609,7 @@ TEST(QuantBatchMatmulV3Checker960, Hif4WeightNzKeepsBlazeTilingKey)
     for (bool transpose : {false, true}) {
         SCOPED_TRACE(transpose);
         const auto trans = static_cast<uint64_t>(transpose);
-        TestableMxBasicApiTiling tiling;
+        AdaptiveSlidingWindowMXBasicAPITiling tiling(nullptr);
         auto& input = tiling.inputParams_;
         input.Reset();
         input.opName = "QuantBatchMatmulV3Hif4WeightNzTiling";
@@ -1684,7 +1668,7 @@ protected:
         info.aicNum = static_cast<uint32_t>(std::stoul(coreCnt));
     }
 
-    void SetUpDav9201Pingpong(TestableMxBasicApiTiling& tiling)
+    void SetUpDav9201Pingpong(AdaptiveSlidingWindowMXBasicAPITiling& tiling)
     {
         auto& input = tiling.inputParams_;
         input.Reset();
@@ -1704,15 +1688,15 @@ TEST_F(Dav9201PingpongProbe, UsesExplicitL0TilePlanForMultiRoundCases)
 {
     // 9201 的 mxfp8 cube bound 且每核多轮的用例走入 L0C ping-pong：显式 L0 tile 规划
     // （explicitPlan）与 legacy 尾路径同时开放，单轮用例由轮数判定统一收敛。
-    TestableMxBasicApiTiling tiling;
+    AdaptiveSlidingWindowMXBasicAPITiling tiling(nullptr);
     SetUpDav9201Pingpong(tiling);
-    const auto eligibility = optiling::GetMxL0CPingpongEligibility(tiling.inputParams_, tiling.compileInfo_, true);
+    const auto eligibility = optiling::GetMxL0CPingpongEligibility(tiling.inputParams_, tiling.compileInfo_);
     ASSERT_TRUE(eligibility.legacyTail);
     EXPECT_TRUE(eligibility.explicitPlan);
 
     // 每核仅单轮：Eligibility 收敛 explicitPlan/legacyTail，回退常规 blaze 模板。
     tiling.adaptiveWin_.totalWinCnt = 1U;
-    const auto singleRound = optiling::GetMxL0CPingpongEligibility(tiling.inputParams_, tiling.compileInfo_, true,
+    const auto singleRound = optiling::GetMxL0CPingpongEligibility(tiling.inputParams_, tiling.compileInfo_,
                                                                    tiling.adaptiveWin_.totalWinCnt);
     EXPECT_FALSE(singleRound.explicitPlan);
     EXPECT_FALSE(singleRound.legacyTail);
@@ -1722,7 +1706,7 @@ TEST_F(Dav9201PingpongProbe, UsesExplicitL0TilePlanForMultiRoundCases)
 
     // 每核多轮且基块可规划：显式 L0 tile 规划生效，保留上游选择的 L0C 缓冲数。
     tiling.adaptiveWin_.totalWinCnt = 2U;
-    const auto multiRound = optiling::GetMxL0CPingpongEligibility(tiling.inputParams_, tiling.compileInfo_, true,
+    const auto multiRound = optiling::GetMxL0CPingpongEligibility(tiling.inputParams_, tiling.compileInfo_,
                                                                   tiling.adaptiveWin_.totalWinCnt);
     EXPECT_TRUE(multiRound.explicitPlan);
     EXPECT_TRUE(multiRound.legacyTail);
@@ -1754,19 +1738,18 @@ TEST_F(Dav9201PingpongProbe, UsesExplicitL0TilePlanForMultiRoundCases)
 TEST_F(Dav9201PingpongProbe, RequiresCubeBoundCases)
 {
     // socSpec 未填充或 memory bound 用例保守回退常规 blaze 模板（显式规划与 legacy 尾一并关闭）。
-    TestableMxBasicApiTiling tiling;
+    AdaptiveSlidingWindowMXBasicAPITiling tiling(nullptr);
     SetUpDav9201Pingpong(tiling);
 
     // socSpec 未填充时保守不进。
     tiling.compileInfo_.socSpec = {};
-    const auto emptyEligibility = optiling::GetMxL0CPingpongEligibility(tiling.inputParams_, tiling.compileInfo_, true);
+    const auto emptyEligibility = optiling::GetMxL0CPingpongEligibility(tiling.inputParams_, tiling.compileInfo_);
     EXPECT_FALSE(emptyEligibility.explicitPlan);
     EXPECT_FALSE(emptyEligibility.legacyTail);
 
     // 平台配置解析填充后 4096x4096x8192 为 cube bound，显式 L0 tile 规划与 legacy 尾路径同时开放。
     FillSocFromConfig(tiling.compileInfo_);
-    const auto cubeBoundEligibility = optiling::GetMxL0CPingpongEligibility(tiling.inputParams_, tiling.compileInfo_,
-                                                                            true);
+    const auto cubeBoundEligibility = optiling::GetMxL0CPingpongEligibility(tiling.inputParams_, tiling.compileInfo_);
     EXPECT_TRUE(cubeBoundEligibility.explicitPlan);
     EXPECT_TRUE(cubeBoundEligibility.legacyTail);
 
@@ -1774,8 +1757,7 @@ TEST_F(Dav9201PingpongProbe, RequiresCubeBoundCases)
     tiling.inputParams_.mSize = tiling.inputParams_.nSize = 64;
     tiling.inputParams_.kSize = 4096;
     tiling.inputParams_.transB = true; // 内轴对齐前提
-    const auto memoryBoundEligibility = optiling::GetMxL0CPingpongEligibility(tiling.inputParams_, tiling.compileInfo_,
-                                                                              true);
+    const auto memoryBoundEligibility = optiling::GetMxL0CPingpongEligibility(tiling.inputParams_, tiling.compileInfo_);
     EXPECT_FALSE(memoryBoundEligibility.explicitPlan);
     EXPECT_FALSE(memoryBoundEligibility.legacyTail);
 }
@@ -1784,30 +1766,29 @@ TEST_F(Dav9201PingpongProbe, SkipsMxfp4AndHif4InputCases)
 {
     // 9201 上 mxfp4/hif4（A/B 均 4bit dtype）输入在 ping-pong 模板下性能未达预期或未适配，
     // 前置排除回退常规 blaze 模板；恢复 mxfp8（E4M3FN）后回到 shape 级判定。
-    TestableMxBasicApiTiling tiling;
+    AdaptiveSlidingWindowMXBasicAPITiling tiling(nullptr);
     SetUpDav9201Pingpong(tiling);
     tiling.inputParams_.aDtype = tiling.inputParams_.bDtype = ge::DT_FLOAT4_E2M1;
-    const auto mxfp4Eligibility = optiling::GetMxL0CPingpongEligibility(tiling.inputParams_, tiling.compileInfo_, true);
+    const auto mxfp4Eligibility = optiling::GetMxL0CPingpongEligibility(tiling.inputParams_, tiling.compileInfo_);
     EXPECT_FALSE(mxfp4Eligibility.explicitPlan);
     EXPECT_FALSE(mxfp4Eligibility.legacyTail);
 
     tiling.inputParams_.aDtype = tiling.inputParams_.bDtype = Ops::NN::DT_HIFLOAT4;
-    const auto hif4Eligibility = optiling::GetMxL0CPingpongEligibility(tiling.inputParams_, tiling.compileInfo_, true);
+    const auto hif4Eligibility = optiling::GetMxL0CPingpongEligibility(tiling.inputParams_, tiling.compileInfo_);
     EXPECT_FALSE(hif4Eligibility.explicitPlan);
     EXPECT_FALSE(hif4Eligibility.legacyTail);
 
     tiling.inputParams_.aDtype = tiling.inputParams_.bDtype = ge::DT_FLOAT8_E4M3FN;
-    EXPECT_TRUE(optiling::GetMxL0CPingpongEligibility(tiling.inputParams_, tiling.compileInfo_, true).legacyTail);
+    EXPECT_TRUE(optiling::GetMxL0CPingpongEligibility(tiling.inputParams_, tiling.compileInfo_).legacyTail);
 }
 
 TEST_F(Dav9201PingpongProbe, DerivesScaleKL1WithoutLegacyConvergence)
 {
     // 9201 走入 ping-pong 模板，但 DeriveScaleKL1 直接返回 L1 切分得到的 scaleKL1，
     // 不做 3510 模板配套的 scale 窗口收敛（factor 不回写）。
-    TestableMxBasicApiTiling tiling;
+    AdaptiveSlidingWindowMXBasicAPITiling tiling(nullptr);
     SetUpDav9201Pingpong(tiling);
-    tiling.mxL0CPingpongEligibility_ = optiling::GetMxL0CPingpongEligibility(tiling.inputParams_, tiling.compileInfo_,
-                                                                             true);
+    tiling.mxL0CPingpongEligibility_ = optiling::GetMxL0CPingpongEligibility(tiling.inputParams_, tiling.compileInfo_);
     ASSERT_TRUE(tiling.mxL0CPingpongEligibility_.legacyTail);
     uint32_t factorA = 64;
     uint32_t factorB = 32;
@@ -1821,17 +1802,17 @@ TEST_F(Dav9201PingpongProbe, SkipsMisalignedInnerAxisCases)
     // 9201 走入 l0cDB 的条件为 mxfp8 + cube bound + 每核多轮的完整条件集：K 方向搬运
     // burst 非 128B 对齐、或 scale 非 E8M0/输出非 FP16-BF16 的用例整体关闭；
     // 3510 保持 master 行为（门槛仅关闭 legacy 尾，explicitPlan 可走）。
-    TestableMxBasicApiTiling tiling;
+    AdaptiveSlidingWindowMXBasicAPITiling tiling(nullptr);
     SetUpDav9201Pingpong(tiling);
     tiling.inputParams_.kSize = 8196; // 8196 % 128 != 0，K 内轴不对齐
-    const auto misaligned = optiling::GetMxL0CPingpongEligibility(tiling.inputParams_, tiling.compileInfo_, true);
+    const auto misaligned = optiling::GetMxL0CPingpongEligibility(tiling.inputParams_, tiling.compileInfo_);
     EXPECT_FALSE(misaligned.explicitPlan);
     EXPECT_FALSE(misaligned.legacyTail);
 
     // FP32 输出（如 quant_batch_matmul_inplace_add）过不了 cDtype 门槛，9201 保守回退常规。
     tiling.inputParams_.kSize = 8192;
     tiling.inputParams_.cDtype = ge::DT_FLOAT;
-    const auto fp32Out = optiling::GetMxL0CPingpongEligibility(tiling.inputParams_, tiling.compileInfo_, true);
+    const auto fp32Out = optiling::GetMxL0CPingpongEligibility(tiling.inputParams_, tiling.compileInfo_);
     EXPECT_FALSE(fp32Out.explicitPlan);
     EXPECT_FALSE(fp32Out.legacyTail);
 
@@ -1839,7 +1820,7 @@ TEST_F(Dav9201PingpongProbe, SkipsMisalignedInnerAxisCases)
     tiling.inputParams_.kSize = 8196;
     tiling.inputParams_.cDtype = ge::DT_BF16;
     tiling.compileInfo_.npuArch = Ops::Base::DAV_3510;
-    const auto arch3510 = optiling::GetMxL0CPingpongEligibility(tiling.inputParams_, tiling.compileInfo_, true);
+    const auto arch3510 = optiling::GetMxL0CPingpongEligibility(tiling.inputParams_, tiling.compileInfo_);
     EXPECT_TRUE(arch3510.explicitPlan);
     EXPECT_FALSE(arch3510.legacyTail);
 }
@@ -1864,7 +1845,7 @@ TEST_F(Dav9201PingpongProbe, CapsStepKWhenEnteringPingpong)
     FillSocFromConfig(info);
 
     // 9201 的 mxfp8 cube bound 用例 shape 级可走 ping-pong。
-    ASSERT_TRUE(optiling::GetMxL0CPingpongEligibility(input, info, true).legacyTail);
+    ASSERT_TRUE(optiling::GetMxL0CPingpongEligibility(input, info).legacyTail);
 
     // 未显式声明走 ping-pong 模板（默认 false）时保持 master 上限 4：复用算子不被收敛波及。
     L1TilingDataCalculator calcNoCap(input, info, 64UL, 64UL, 256UL);
@@ -1878,14 +1859,8 @@ TEST_F(Dav9201PingpongProbe, CapsStepKWhenEnteringPingpong)
     const auto& l1 = calc.GetOutput();
     ASSERT_GT(l1.stepKa_, 0UL);
     ASSERT_GT(l1.stepKb_, 0UL);
-    if (optiling::IsTensorapiCapable()) {
-        EXPECT_LE(l1.stepKa_, 2UL);
-        EXPECT_LE(l1.stepKb_, 2UL);
-    } else {
-        // UT 环境查不到 tensor api runtime 时 Eligibility 关闭，回退常规上限 4。
-        EXPECT_LE(l1.stepKa_, 4UL);
-        EXPECT_LE(l1.stepKb_, 4UL);
-    }
+    EXPECT_LE(l1.stepKa_, 2UL);
+    EXPECT_LE(l1.stepKb_, 2UL);
 
     // 3510 同 shape 即使声明走 ping-pong 也不做 stepK 收敛：上限保持 4。
     info.npuArch = Ops::Base::DAV_3510;
@@ -1952,7 +1927,7 @@ protected:
 
 TEST_F(QuantBatchMatmulV3StreamK960, CapabilityRequiresMatchingCoresAndSingleBatch)
 {
-    EXPECT_EQ(tiling->IsCapable(), IsTensorapiCapable());
+    EXPECT_TRUE(tiling->IsCapable());
     tiling->compileInfo_.aivNum = 64;
     EXPECT_FALSE(tiling->IsCapable());
     tiling->compileInfo_.aivNum = 32;
@@ -1972,7 +1947,7 @@ TEST_F(QuantBatchMatmulV3StreamK960, CapabilityAcceptsHif4PerGroupWithoutBatch)
     EXPECT_FALSE(tiling->IsPertensorStreamKInput());
     EXPECT_EQ(tiling->compileInfo_.aicNum, tiling->compileInfo_.aivNum);
     EXPECT_EQ(input.batchC, 1U);
-    EXPECT_EQ(tiling->IsCapable(), IsTensorapiCapable());
+    EXPECT_TRUE(tiling->IsCapable());
     tiling->compileInfo_.aivNum = 64;
     EXPECT_FALSE(tiling->IsCapable());
     tiling->compileInfo_.aivNum = 32;
@@ -1990,7 +1965,7 @@ TEST_F(QuantBatchMatmulV3StreamK960, CapabilityAcceptsHif4WeightNz)
     input.isPerTensor = false;
     input.isHif4PerGroup = true;
     input.bFormat = ge::FORMAT_FRACTAL_NZ;
-    EXPECT_EQ(tiling->IsCapable(), IsTensorapiCapable());
+    EXPECT_TRUE(tiling->IsCapable());
     tiling->compileInfo_.aivNum = 64;
     EXPECT_FALSE(tiling->IsCapable());
     tiling->compileInfo_.aivNum = tiling->compileInfo_.aicNum;
