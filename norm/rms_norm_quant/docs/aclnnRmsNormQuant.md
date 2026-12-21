@@ -140,7 +140,7 @@ aclnnStatus aclnnRmsNormQuant(
     <tr>
       <td>epsilon（double）</td>
       <td>输入</td>
-      <td>公式中的输入`epsilon`，用于防止除0错误，数据类型为DOUBLE。</td>
+      <td>公式中的输入`epsilon`，用于防止除0错误，数据类型为DOUBLE，入核前转换为FLOAT32参与计算。</td>
       <td>建议传较小的正数。</td>
       <td>-</td>
       <td>-</td>
@@ -324,6 +324,8 @@ aclnnStatus aclnnRmsNormQuant(
     | FLOAT16   | FLOAT16       | FLOAT16       | FLOAT32       | FLOAT32           | DOUBLE      |INT32、INT8、INT4、FLOAT8_E4M3FN、FLOAT8_E5M2、HIFLOAT8      |
     | BFLOAT16   | BFLOAT16       | BFLOAT16       | FLOAT32       | FLOAT32           | DOUBLE      |INT32、INT8、INT4、FLOAT8_E4M3FN、FLOAT8_E5M2、HIFLOAT8     |
   <!-- end id14 -->
+
+- 标量精度：`epsilon` 为DOUBLE类型，入核前转换为FLOAT32参与计算。在<term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>上，极小正值（如1e-46、1e-50）或0.0转换后下溢为0时，第二段接口返回361001；在<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>上按0参与计算，不返回该错误。
 
 - 确定性计算：
   - aclnnRmsNormQuant默认确定性实现。

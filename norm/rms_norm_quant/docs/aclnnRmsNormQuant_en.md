@@ -142,7 +142,7 @@ aclnnStatus aclnnRmsNormQuant(
     <tr>
       <td>epsilon (double)</td>
       <td>Input</td>
-      <td>The input `epsilon` in the formula, used to prevent division by zero. The data type is DOUBLE.</td>
+      <td>The input `epsilon` in the formula, used to prevent division by zero. The data type is DOUBLE; it is converted to FLOAT32 before device computation.</td>
       <td>A small positive number is recommended.</td>
       <td>-</td>
       <td>-</td>
@@ -326,6 +326,8 @@ aclnnStatus aclnnRmsNormQuant(
     | FLOAT16   | FLOAT16       | FLOAT16       | FLOAT32       | FLOAT32           | DOUBLE      |INT32, INT8, INT4, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8      |
     | BFLOAT16   | BFLOAT16       | BFLOAT16       | FLOAT32       | FLOAT32           | DOUBLE      |INT32, INT8, INT4, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8     |
   <!-- end id14 -->
+
+- Scalar precision: `epsilon` is a DOUBLE parameter converted to FLOAT32 before device computation. On <term>Atlas A2 products</term> and <term>Atlas A3 products</term>, tiny positive values (such as 1e-46 or 1e-50) or 0.0 that underflow to 0 during conversion cause the second-phase API to return 361001; on <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term>, it is used as 0 and this error is not returned.
 
 - Deterministic computation:
   - aclnnRmsNormQuant defaults to a deterministic implementation.
