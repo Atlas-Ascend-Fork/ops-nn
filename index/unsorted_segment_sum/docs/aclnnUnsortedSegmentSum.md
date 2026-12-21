@@ -92,7 +92,7 @@ aclnnStatus aclnnUnsortedSegmentSum(
         <td>segmentIds（const aclTensor*）</td>
         <td>输入</td>
         <td>分段索引。</td>
-        <td>rank不大于x的rank，shape为x.shape的前缀。</td>
+        <td>rank不大于x的rank，shape为x.shape的前缀。<br>有效段号范围为[0, numSegments)。</td>
         <td>INT32、INT64</td>
         <td>ND</td>
         <td>0-8</td>
@@ -228,6 +228,12 @@ aclnnStatus aclnnUnsortedSegmentSum(
 
 ## 约束说明
 
+- 段号小于0或大于等于numSegments时，跳过对应的x切片，该切片不参与求和。
+- 调用方须按`[numSegments] + x.shape[rank(segmentIds):]`创建out并分配足够的存储空间。例如，x.shape为[2, 4, 16]、segmentIds.shape为[2, 4]、numSegments为6时，out.shape应为[6, 16]。第一段接口不校验out的形状，out形状不匹配时不能依赖接口返回161002。输出空间不足可能导致越界写入。
+- 空Tensor仍须满足上述参数约束。
+  - out为空时，无需计算，第一段接口返回的workspaceSize为0。
+  - x为空且out非空时，第二段接口将out的所有元素置为0。请按第一段接口实际返回的workspaceSize申请工作空间。
+- 当 x 为 FLOAT16 或 BFLOAT16 时，接口不保证全程使用 FLOAT32 累加。同一段内参与求和的元素越多，舍入误差可能越大。
 - 确定性说明：
 
   <!-- npu="950" id9 -->

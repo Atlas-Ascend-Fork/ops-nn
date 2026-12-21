@@ -94,7 +94,7 @@ aclnnStatus aclnnUnsortedSegmentSum(
         <td>segmentIds (const aclTensor*)</td>
         <td>Input</td>
         <td>Segment indices.</td>
-        <td>The rank is not greater than the rank of x. The shape is the prefix of x.shape.</td>
+        <td>The rank is not greater than the rank of x. The shape is the prefix of x.shape.<br>Valid segment IDs are in [0, numSegments).</td>
         <td>INT32, INT64</td>
         <td>ND</td>
         <td>0-8</td>
@@ -230,6 +230,14 @@ aclnnStatus aclnnUnsortedSegmentSum(
 
 ## Constraints
 
+- If a segment ID is less than 0 or greater than or equal to numSegments, the corresponding slice of x is skipped. This slice does not contribute to the sum.
+- The caller must create out with shape `[numSegments] + x.shape[rank(segmentIds):]` and allocate sufficient storage. For example, if x.shape is [2, 4, 16], segmentIds.shape is [2, 4], and numSegments is 6, out.shape must be [6, 16]. The first-phase API does not validate the shape of out. If the shape of out does not match, do not rely on the API to return 161002. Insufficient output storage may cause out-of-bounds writes.
+- Empty tensors must still satisfy the preceding parameter constraints.
+
+  - If out is empty, no computation is required, and the first-phase API returns a workspaceSize of 0.
+  - If x is empty and out is non-empty, the second-phase API sets all elements of out to 0. Allocate workspace based on the workspaceSize actually returned by the first-phase API.
+
+- When x is FLOAT16 or BFLOAT16, the API does not guarantee FLOAT32 accumulation throughout the computation. The more elements summed within a segment, the greater the rounding error may be.
 - Determinism:
 
   <!-- npu="950" id9 -->
