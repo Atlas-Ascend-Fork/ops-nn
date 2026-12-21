@@ -34,7 +34,7 @@
 
 #include "kernel_operator.h"
 #include "op_kernel/platform_util.h"
-#include "../lamb_apply_common/arch35/lamb_brc_tiling_data.h"
+#include "../../lamb_apply_common/arch35/lamb_brc_tiling_data.h"
 
 namespace LambBrc {
 using namespace AscendC;

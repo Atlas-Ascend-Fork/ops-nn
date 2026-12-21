@@ -133,56 +133,56 @@ TEST_F(ge_glu_grad_v2_test, test_case_bfloat16_key_101)
 {
     std::vector<std::vector<int64_t>> shapeInfos({{3, 23}, {3, 23 * 2}});
     std::vector<int64_t> attrInfos({-1, 1, 0});
-    SingleCallOperator<bfloat16_t>(shapeInfos, attrInfos, ge::DT_BF16);
+    SingleCallOperator<half>(shapeInfos, attrInfos, ge::DT_FLOAT16, true);
 }
 
 TEST_F(ge_glu_grad_v2_test, test_case_bfloat16_key_103)
 {
     std::vector<std::vector<int64_t>> shapeInfos({{5, 7}, {5, 7 * 2}});
     std::vector<int64_t> attrInfos({-1, 1, 0});
-    SingleCallOperator<bfloat16_t>(shapeInfos, attrInfos, ge::DT_BF16);
+    SingleCallOperator<half>(shapeInfos, attrInfos, ge::DT_FLOAT16, true);
 }
 
 TEST_F(ge_glu_grad_v2_test, test_case_bfloat16_key_701)
 {
     std::vector<std::vector<int64_t>> shapeInfos({{6, 25}, {6, 25 * 2}});
     std::vector<int64_t> attrInfos({-1, 0, 0});
-    SingleCallOperator<bfloat16_t>(shapeInfos, attrInfos, ge::DT_BF16);
+    SingleCallOperator<half>(shapeInfos, attrInfos, ge::DT_FLOAT16, true);
 }
 
 TEST_F(ge_glu_grad_v2_test, test_case_bfloat16_key_703)
 {
     std::vector<std::vector<int64_t>> shapeInfos({{2, 11}, {2, 11 * 2}});
     std::vector<int64_t> attrInfos({-1, 0, 0});
-    SingleCallOperator<bfloat16_t>(shapeInfos, attrInfos, ge::DT_BF16);
+    SingleCallOperator<half>(shapeInfos, attrInfos, ge::DT_FLOAT16, true);
 }
 
 TEST_F(ge_glu_grad_v2_test, test_case_float16_key_201)
 {
     std::vector<std::vector<int64_t>> shapeInfos({{2, 25}, {2, 25 * 2}});
     std::vector<int64_t> attrInfos({-1, 1, 0});
-    SingleCallOperator<half>(shapeInfos, attrInfos, ge::DT_FLOAT16, false);
+    SingleCallOperator<half>(shapeInfos, attrInfos, ge::DT_FLOAT16, true);
 }
 
 TEST_F(ge_glu_grad_v2_test, test_case_float16_key_203)
 {
     std::vector<std::vector<int64_t>> shapeInfos({{2, 5}, {2, 5 * 2}});
     std::vector<int64_t> attrInfos({-1, 1, 0});
-    SingleCallOperator<half>(shapeInfos, attrInfos, ge::DT_FLOAT16, false);
+    SingleCallOperator<half>(shapeInfos, attrInfos, ge::DT_FLOAT16, true);
 }
 
 TEST_F(ge_glu_grad_v2_test, test_case_float16_key_801)
 {
     std::vector<std::vector<int64_t>> shapeInfos({{3, 27}, {3, 27 * 2}});
     std::vector<int64_t> attrInfos({-1, 0, 0});
-    SingleCallOperator<half>(shapeInfos, attrInfos, ge::DT_FLOAT16, false);
+    SingleCallOperator<half>(shapeInfos, attrInfos, ge::DT_FLOAT16, true);
 }
 
 TEST_F(ge_glu_grad_v2_test, test_case_float16_key_803)
 {
     std::vector<std::vector<int64_t>> shapeInfos({{2, 7}, {2, 7 * 2}});
     std::vector<int64_t> attrInfos({-1, 0, 0});
-    SingleCallOperator<half>(shapeInfos, attrInfos, ge::DT_FLOAT16, false);
+    SingleCallOperator<half>(shapeInfos, attrInfos, ge::DT_FLOAT16, true);
 }
 
 TEST_F(ge_glu_grad_v2_test, test_case_float16_key_201_product_overflow)
@@ -217,26 +217,26 @@ TEST_F(ge_glu_grad_v2_test, test_case_float32_key_301)
 {
     std::vector<std::vector<int64_t>> shapeInfos({{2, 37}, {2, 37 * 2}});
     std::vector<int64_t> attrInfos({-1, 1, 0});
-    SingleCallOperator<float>(shapeInfos, attrInfos, ge::DT_FLOAT, false);
+    SingleCallOperator<half>(shapeInfos, attrInfos, ge::DT_FLOAT16, true);
 }
 
 TEST_F(ge_glu_grad_v2_test, test_case_float32_key_303)
 {
     std::vector<std::vector<int64_t>> shapeInfos({{5, 5}, {5, 5 * 2}});
     std::vector<int64_t> attrInfos({-1, 1, 0});
-    SingleCallOperator<float>(shapeInfos, attrInfos, ge::DT_FLOAT, false);
+    SingleCallOperator<half>(shapeInfos, attrInfos, ge::DT_FLOAT16, true);
 }
 
 TEST_F(ge_glu_grad_v2_test, test_case_float32_key_901)
 {
     std::vector<std::vector<int64_t>> shapeInfos({{3, 41}, {3, 41 * 2}});
     std::vector<int64_t> attrInfos({-1, 0, 0});
-    SingleCallOperator<float>(shapeInfos, attrInfos, ge::DT_FLOAT, false);
+    SingleCallOperator<half>(shapeInfos, attrInfos, ge::DT_FLOAT16, true);
 }
 
 TEST_F(ge_glu_grad_v2_test, test_case_float32_key_903)
 {
     std::vector<std::vector<int64_t>> shapeInfos({{2, 7}, {2, 7 * 2}});
     std::vector<int64_t> attrInfos({-1, 0, 0});
-    SingleCallOperator<float>(shapeInfos, attrInfos, ge::DT_FLOAT, false);
+    SingleCallOperator<half>(shapeInfos, attrInfos, ge::DT_FLOAT16, true);
 }

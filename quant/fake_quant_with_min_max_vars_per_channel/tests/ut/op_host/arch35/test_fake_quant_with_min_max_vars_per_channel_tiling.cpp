@@ -40,7 +40,7 @@
 #include "test_cube_util.h"
 #include "exe_graph/runtime/storage_format.h"
 #include "exe_graph/runtime/storage_shape.h"
-#include "../../../op_kernel/arch35/fake_quant_with_min_max_vars_per_channel_tiling_data.h"
+#include "../../../../op_kernel/arch35/fake_quant_with_min_max_vars_per_channel_tiling_data.h"
 
 using namespace std;
 using namespace ge;

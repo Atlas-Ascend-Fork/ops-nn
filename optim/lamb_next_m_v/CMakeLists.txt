@@ -13,4 +13,18 @@ set(SUPPORT_COMPUTE_UNIT "dav_3510")
 # 设置每种芯片类型对应的tiling文件目录，即采用op_host目录下哪个文件夹下的tiling文件编译
 set(SUPPORT_TILING_DIR "arch35")
 
-add_modules_sources(HOSTNAME ${OPHOST_NAME} MODE PRIVATE DIR ${CMAKE_CURRENT_SOURCE_DIR} OPTYPE lamb_next_m_v ACLNNTYPE aclnn_exclude COMPUTE_UNIT ${SUPPORT_COMPUTE_UNIT} TILING_DIR ${SUPPORT_TILING_DIR} DEPENDENCIES lamb_apply_common DISABLE_IN_OPP TRUE)
+add_all_modules_sources(
+    OPTYPE lamb_next_m_v
+    ACLNNTYPE aclnn_exclude
+    COMPUTE_UNIT ${SUPPORT_COMPUTE_UNIT}
+    TILING_DIR ${SUPPORT_TILING_DIR}
+    DISABLE_IN_OPP TRUE
+    DEPENDENCIES lamb_apply_common
+)
+
+add_kernel_sources(
+    KERNEL_SRC lamb_next_m_v.cpp
+    COMPUTE_UNITS dav_3510
+    AUTO_SYNC false
+    OPTIONS "--cce-no-dcache-flush"
+)

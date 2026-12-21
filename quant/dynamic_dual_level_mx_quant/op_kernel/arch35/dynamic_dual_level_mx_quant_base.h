@@ -1075,7 +1075,6 @@ __simd_vf__ inline void DynamicDualLevelMxQuantBase<xDtype, roundMode, needSmoot
     int64_t loopNum, __ubuf__ xDtype* xTmpUbAddr, __ubuf__ uint8_t* yAddr,
     __ubuf__ uint16_t* level1ScaleReciprocalUbAddr)
 {
-#ifndef ASCENDC_CPU_DEBUG
     Reg::RegTensor<xDtype> xTmp0;
     Reg::RegTensor<xDtype> xTmp1;
     Reg::RegTensor<uint16_t> scaleForMulFP16;
@@ -1162,7 +1161,6 @@ __simd_vf__ inline void DynamicDualLevelMxQuantBase<xDtype, roundMode, needSmoot
         Reg::StoreAlign<uint8_t, Reg::PostLiteral::POST_MODE_UPDATE, Reg::StoreDist::DIST_PACK4_B32>(
             yAddr, (Reg::RegTensor<uint8_t>&)y1FP4, DIGIT_64, dataMaskB8);
     }
-#endif // ASCENDC_CPU_DEBUG
 }
 
 template <typename xDtype, AscendC::RoundMode roundMode, bool needSmoothScale>
