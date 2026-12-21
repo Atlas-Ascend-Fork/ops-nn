@@ -367,12 +367,12 @@ TEST_F(SigmoidFocalLossGradTilingTest, RejectsUnsupportedDtypes)
     EXPECT_EQ(status_, ge::GRAPH_FAILED);
 }
 
-TEST_F(SigmoidFocalLossGradTilingTest, RejectsNonNdFormat)
+TEST_F(SigmoidFocalLossGradTilingTest, AcceptsPublicFormat)
 {
     CaseSpec c;
     c.doutFormat = ge::FORMAT_NCHW;
     Invoke(c);
-    EXPECT_EQ(status_, ge::GRAPH_FAILED);
+    EXPECT_EQ(status_, ge::GRAPH_SUCCESS);
 }
 
 TEST_F(SigmoidFocalLossGradTilingTest, RejectsRankEmptyMismatchAndOverflowShapes)

@@ -68,7 +68,7 @@
       <td>x</td>
       <td>输入</td>
       <td>公式中的输入<code>x</code>，作为更新基值。</td>
-      <td>[N, d1, ..., d(D-1)]，支持1～8维。</td>
+      <td>[N, d1, ..., d(D-1)]。</td>
       <td>FLOAT16、FLOAT、BFLOAT16、INT8、INT16、INT32、INT64、UINT8、UINT16、UINT32、UINT64、COMPLEX32、COMPLEX64</td>
       <td>ND</td>
     </tr>
@@ -84,7 +84,7 @@
       <td>v</td>
       <td>输入</td>
       <td>公式中的输入<code>v</code>，表示加到目标行上的更新值，数据类型必须与<code>x</code>相同。</td>
-      <td>[K, d1, ..., d(D-1)]，支持1～8维，维度数必须与x相同。</td>
+      <td>[K, d1, ..., d(D-1)]，维度数必须与x相同。</td>
       <td>FLOAT16、FLOAT、BFLOAT16、INT8、INT16、INT32、INT64、UINT8、UINT16、UINT32、UINT64、COMPLEX32、COMPLEX64</td>
       <td>ND</td>
     </tr>
@@ -92,7 +92,7 @@
       <td>y</td>
       <td>输出</td>
       <td>公式中的输出<code>y</code>，shape和数据类型与<code>x</code>相同；接口不声明与<code>x</code>共享存储。</td>
-      <td>与x相同，支持1～8维。</td>
+      <td>与x相同。</td>
       <td>FLOAT16、FLOAT、BFLOAT16、INT8、INT16、INT32、INT64、UINT8、UINT16、UINT32、UINT64、COMPLEX32、COMPLEX64</td>
       <td>ND</td>
     </tr>
@@ -101,7 +101,7 @@
 
 ## 约束说明
 
-- 各支持产品的输入和输出均使用ND格式，`x`、`v`、`y`支持1～8维，`indices`仅支持1维。
+- 各支持产品的输入和输出均使用ND格式，`x`、`v`、`y`至少为1维，`indices`仅支持1维。
 - 对支持动态shape/rank的产品，图编译期用`-1`表示未知维度、`[-2]`表示未知rank；输出`y`继承`x`的shape。执行期应先解析为具体非负维度，再按对应产品的rank、空Tensor及规模限制校验。
 - `v.shape[0]`必须等于`indices.shape[0]`；`v.shape[1:]`必须等于`x.shape[1:]`。
 - `x`、`v`、`y`的数据类型必须一致，`indices`的数据类型必须为INT32。

@@ -14,7 +14,7 @@
  * \file test_inplace_apply_adam_with_amsgrad_tiling.cpp
  * \brief Tiling UT for InplaceApplyAdamWithAmsgrad (arch35).
  *        Covers: fp32/fp16/bf16 tiling success, empty tensor, rank-9
- *        rejection, scalar dtype rejection, shape mismatch rejection.
+ *        acceptance, scalar dtype rejection, shape mismatch rejection.
  */
 
 #include <gtest/gtest.h>
@@ -198,9 +198,8 @@ TEST_F(TestInplaceApplyAdamWithAmsgradTiling, tiling_empty_tensor_success)
     DoTilingCase({0, 4}, ge::DT_FLOAT, ge::DT_FLOAT, nullptr, ge::GRAPH_SUCCESS);
 }
 
-TEST_F(TestInplaceApplyAdamWithAmsgradTiling, tiling_rank8_max_success)
+TEST_F(TestInplaceApplyAdamWithAmsgradTiling, tiling_rank8_success)
 {
-    // rank 8 is the maximum allowed.
     DoTilingCase({2, 2, 2, 2, 2, 2, 2, 2}, ge::DT_FLOAT, ge::DT_FLOAT, nullptr, ge::GRAPH_SUCCESS);
 }
 
@@ -211,7 +210,7 @@ TEST_F(TestInplaceApplyAdamWithAmsgradTiling, tiling_unsupported_tensor_dtype_re
 }
 
 // ---------------------------------------------------------------------------
-// Exception cases: scalar dtype, rank-9, shape mismatch.
+// Exception cases: scalar dtype and shape mismatch.
 // ---------------------------------------------------------------------------
 TEST_F(TestInplaceApplyAdamWithAmsgradTiling, tiling_scalar_dtype_mismatch_var_reject)
 {
@@ -225,10 +224,9 @@ TEST_F(TestInplaceApplyAdamWithAmsgradTiling, tiling_scalar_dtype_int8_reject)
     DoTilingCase({4, 8}, ge::DT_FLOAT, ge::DT_INT8, nullptr, ge::GRAPH_FAILED);
 }
 
-TEST_F(TestInplaceApplyAdamWithAmsgradTiling, tiling_rank9_reject)
+TEST_F(TestInplaceApplyAdamWithAmsgradTiling, AcceptsRankNine)
 {
-    // 9-D tensor exceeds max rank 8 -> reject.
-    DoTilingCase({2, 2, 2, 2, 2, 2, 2, 2, 2}, ge::DT_FLOAT, ge::DT_FLOAT, nullptr, ge::GRAPH_FAILED);
+    DoTilingCase({2, 2, 2, 2, 2, 2, 2, 2, 2}, ge::DT_FLOAT, ge::DT_FLOAT, nullptr, ge::GRAPH_SUCCESS);
 }
 
 TEST_F(TestInplaceApplyAdamWithAmsgradTiling, tiling_grad_shape_mismatch_reject)

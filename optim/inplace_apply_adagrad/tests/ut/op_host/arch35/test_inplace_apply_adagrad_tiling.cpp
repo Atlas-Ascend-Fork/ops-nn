@@ -401,12 +401,12 @@ TEST_F(InplaceApplyAdagradTilingTest, inplace_apply_adagrad_tiling_output_dtype_
     DoFailedTest(var, accum, lr, grad, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, nullptr, ge::DT_FLOAT16);
 }
 
-TEST_F(InplaceApplyAdagradTilingTest, inplace_apply_adagrad_tiling_rank9_var_failed)
+TEST_F(InplaceApplyAdagradTilingTest, AcceptsRankNine)
 {
-    // FORMAT_ND 公开契约 rank 0..8, rank-9 在 tiling 阶段独立拒绝
-    gert::StorageShape varRank9 = {{2, 3, 4, 5, 6, 7, 8, 9, 10}, {2, 3, 4, 5, 6, 7, 8, 9, 10}};
-    gert::StorageShape accum = varRank9;
+    gert::StorageShape var = {{1, 1, 1, 1, 1, 1, 1, 1, 16}, {1, 1, 1, 1, 1, 1, 1, 1, 16}};
     gert::StorageShape lr = {{1}, {1}};
-    gert::StorageShape grad = varRank9;
-    DoFailedTest(varRank9, accum, lr, grad, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT);
+    gert::StorageShape varOut = var;
+    gert::StorageShape accumOut = var;
+    DoTest(var, var, lr, var, varOut, accumOut, ge::DT_FLOAT, ge::FORMAT_ND, true, false, "16 512 8768 35072 ", false,
+           1);
 }

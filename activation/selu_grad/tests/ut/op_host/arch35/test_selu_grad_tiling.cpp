@@ -225,14 +225,14 @@ TEST(SeluGradTilingTest, ShapeSizeOverflowFails)
     ExpectTilingStatus(shape, shape, shape, ge::GRAPH_FAILED);
 }
 
-TEST(SeluGradTilingTest, RankLargerThanEightFails)
+TEST(SeluGradTilingTest, HighRankRequiresMatchingShapes)
 {
     const gert::StorageShape validShape({1}, {1});
-    const gert::StorageShape gradientsShape({1, 1, 1, 1, 1, 1, 1, 1, 1}, {1, 1, 1, 1, 1, 1, 1, 1, 1});
-    const gert::StorageShape outputsShape({1, 1, 1, 1, 1, 1, 1, 1, 1}, {1, 1, 1, 1, 1, 1, 1, 1, 1});
-    const gert::StorageShape yShape({1, 1, 1, 1, 1, 1, 1, 1, 1}, {1, 1, 1, 1, 1, 1, 1, 1, 1});
+    const gert::StorageShape gradientsShape({2, 2, 2, 2, 2, 2, 2, 2, 2, 2}, {2, 2, 2, 2, 2, 2, 2, 2, 2, 2});
+    const gert::StorageShape outputsShape({2, 2, 2, 2, 2, 2, 2, 2, 2, 2}, {2, 2, 2, 2, 2, 2, 2, 2, 2, 2});
+    const gert::StorageShape yShape({2, 2, 2, 2, 2, 2, 2, 2, 2, 2}, {2, 2, 2, 2, 2, 2, 2, 2, 2, 2});
 
-    ExpectTilingStatus(gradientsShape, outputsShape, yShape, ge::GRAPH_FAILED);
+    ExpectTilingStatus(gradientsShape, outputsShape, yShape, ge::GRAPH_SUCCESS);
     ExpectTilingStatus(validShape, outputsShape, validShape, ge::GRAPH_FAILED);
     ExpectTilingStatus(validShape, validShape, yShape, ge::GRAPH_FAILED);
 }

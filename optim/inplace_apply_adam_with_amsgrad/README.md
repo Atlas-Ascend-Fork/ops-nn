@@ -150,7 +150,6 @@ $$
 - var、m、v、vhat、grad五个状态张量shape必须完全一致，五者之间不支持广播。
 - beta1_power、beta2_power、lr、beta1、beta2、epsilon必须为rank-0标量或shape为[1]的张量。
 - 仅支持ND格式。
-- 状态张量rank不超过8。
 
 ## 调用说明
 

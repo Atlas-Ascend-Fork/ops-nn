@@ -101,8 +101,8 @@ TEST_F(InplaceApplyFtrlV2InferShapeTest, infershape_rank0_test)
     DoInferShapeTest(rank0Shape, ge::GRAPH_SUCCESS);
 }
 
-TEST_F(InplaceApplyFtrlV2InferShapeTest, infershape_reject_rank9_test)
+TEST_F(InplaceApplyFtrlV2InferShapeTest, AcceptsRankNine)
 {
     gert::StorageShape rank9Shape = {{1, 1, 1, 1, 1, 1, 1, 1, 1}, {1, 1, 1, 1, 1, 1, 1, 1, 1}};
-    DoInferShapeTest(rank9Shape, ge::GRAPH_FAILED);
+    DoInferShapeTest(rank9Shape, ge::GRAPH_SUCCESS);
 }

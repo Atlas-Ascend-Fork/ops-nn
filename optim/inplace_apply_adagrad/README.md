@@ -117,7 +117,7 @@
 
 - 输入张量 `var`、`accum`、`grad` 必须具有相同的shape、dtype和format；输出 `var`、`accum` 的shape/dtype与输入一致。
 - `lr` 必须为rank-0标量或shape为 `{1}` 的单元素Tensor。
-- 支持rank 0-8；支持空Tensor。
+- 支持空Tensor。
 - FP16/BF16输入在FP32计算域完成运算后按目标dtype写回。
 - `use_locking` 仅作为兼容属性接入，不改变计算结果。
 - TensorFlow `ApplyAdagrad` / `ResourceApplyAdagrad` 在 Ascend950 映射到本算子，映射由 `framework/inplace_apply_adagrad_tf_plugin.cpp` 提供；其他产品回退到内置 `ApplyAdagrad`。
@@ -130,7 +130,6 @@
 | 违约场景 | 拒绝阶段 | 日志特征 |
 |---|---|---|
 | 必选输入/输出缺失 | GE图构造参数检查；Host InferShape判空兜底 | required input/output shape must not be null |
-| var/accum/grad rank > 8 | Host InferShape / Tiling | var ... should be rank 0..8 |
 | accum/grad shape与var不一致 | Host InferShape / Tiling | accum/grad ... should be the same as var |
 | lr非rank-0标量或`{1}` | Host InferShape / Tiling | lr ... should be rank-0 scalar or shape {1} / lr must be a scalar |
 | dtype域外或与var不一致 | Host InferDataType / Tiling | var ... should be float16, bfloat16 or float32 / Their dtypes should be the same |

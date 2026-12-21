@@ -76,7 +76,6 @@ constexpr int64_t kBufferNum = 5;         // var/m/v/vhat/grad
 constexpr int64_t kFp32K = 4;             // fp32: 4 fp32 intermediate TBufs (basic Vector API, no VF)
 constexpr int64_t kFp16Bf16K = 13;        // fp16/bf16: 5 fp32 input + 4 fp32 output + 4 fp32 intermediate
 constexpr int64_t kExtraSizeBytes = 0;    // host reserves 0 B for framework overhead
-constexpr size_t kMaxTensorRank = 8;      // spec.yaml rank_range [0, 8] for var/m/v/vhat/grad
 // Scalar input index range: beta1_power(4) .. epsilon(9), same dtype as var
 // (TF all-same-T contract); upcast to fp32 on read.
 constexpr size_t kScalarInputFirst = 4;
@@ -275,7 +274,7 @@ static void ReadAndCheckScalars(const gert::TilingContext* context, float& alpha
 // ---------------------------------------------------------------------------
 // ValidateInputs — TilingFunc Steps 4-5 plus input validation: per-dtype
 // constants from var.dtype, scalar dtype check (inputs 4-9 share the state dtype),
-// dim0 from the var shape, rank upper bound and five-tensor shape
+// dim0 from the var shape, five-tensor shape
 // consistency.  Fills dp/dim0 on success.
 // ---------------------------------------------------------------------------
 static ge::graphStatus ValidateInputs(const gert::TilingContext* context, DtypeParams& dp, int64_t& dim0)
@@ -342,16 +341,6 @@ static ge::graphStatus ValidateInputs(const gert::TilingContext* context, DtypeP
     const gert::StorageShape* varShape = context->GetInputShape(0);
     OP_CHECK_NULL_WITH_CONTEXT(context, varShape);
     dim0 = varShape->GetStorageShape().GetShapeSize();
-
-    // ----- Rank upper-bound check (spec.yaml rank_range [0, 8]) -----
-    // Mirrors the InferShape check: a 9-D (or higher) tensor must be rejected
-    // here as well, so the tiling path rejects it even if InferShape is bypassed.
-    const size_t varRank = varShape->GetStorageShape().GetDimNum();
-    if (varRank > kMaxTensorRank) {
-        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "var", std::to_string(varRank),
-                                                 "rank must be within [0, 8].");
-        return ge::GRAPH_FAILED;
-    }
 
     // ----- Element-count int64 overflow guard -----
     // The multi-core split computes CeilDiv(dim0 * dp.dtypeBits, kMinTilingBits);

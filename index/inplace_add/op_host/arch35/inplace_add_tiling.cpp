@@ -32,7 +32,6 @@ constexpr uint32_t BATCH_MODE = 1;
 constexpr uint32_t STATIC_UB_ESTIMATE = 0;
 constexpr int64_t MIN_ELEMENTS_PER_CORE = 1024;
 constexpr size_t MIN_DATA_RANK = 1;
-constexpr size_t MAX_DATA_RANK = 8;
 constexpr size_t INPUT_X_IDX = 0;
 constexpr size_t INPUT_INDICES_IDX = 1;
 constexpr size_t INPUT_V_IDX = 2;
@@ -88,9 +87,9 @@ static ge::graphStatus CheckInputShape(gert::TilingContext* context, const gert:
                 OP_LOGE_FOR_INVALID_SHAPEDIM(context->GetNodeName(), "indices",
                                              std::to_string(indicesShape.GetDimNum()).c_str(), "1D"),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF(xShape.GetDimNum() < MIN_DATA_RANK || xShape.GetDimNum() > MAX_DATA_RANK,
+    OP_CHECK_IF(xShape.GetDimNum() < MIN_DATA_RANK,
                 OP_LOGE_FOR_INVALID_SHAPEDIM(context->GetNodeName(), "x", std::to_string(xShape.GetDimNum()).c_str(),
-                                             "1D to 8D"),
+                                             "at least 1D"),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(vShape.GetDimNum() != xShape.GetDimNum(),
                 OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(

@@ -27,7 +27,6 @@ using namespace ge;
 
 namespace ops {
 
-constexpr size_t MAX_SUPPORTED_RANK = 8;
 constexpr int64_t UNKNOWN_DIM_VALUE = -1;
 
 static bool AreShapesCompatibleWithoutBroadcast(const gert::Shape& gradientsShape, const gert::Shape& outputsShape)
@@ -80,16 +79,6 @@ static ge::graphStatus InferShape4SeluGrad(gert::InferShapeContext* context)
         return ge::GRAPH_FAILED;
     };
 
-    OP_CHECK_IF(!Ops::Base::IsUnknownRank(*gradShape) && gradShape->GetDimNum() > MAX_SUPPORTED_RANK,
-                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
-                    context->GetNodeName(), "gradients", std::to_string(gradShape->GetDimNum()),
-                    ("The rank of gradients must not exceed " + std::to_string(MAX_SUPPORTED_RANK))),
-                return ge::GRAPH_FAILED);
-    OP_CHECK_IF(!Ops::Base::IsUnknownRank(*outShape) && outShape->GetDimNum() > MAX_SUPPORTED_RANK,
-                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
-                    context->GetNodeName(), "outputs", std::to_string(outShape->GetDimNum()),
-                    ("The rank of outputs must not exceed " + std::to_string(MAX_SUPPORTED_RANK))),
-                return ge::GRAPH_FAILED);
     OP_CHECK_IF(
         !AreShapesCompatibleWithoutBroadcast(*gradShape, *outShape),
         OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "gradients,outputs",

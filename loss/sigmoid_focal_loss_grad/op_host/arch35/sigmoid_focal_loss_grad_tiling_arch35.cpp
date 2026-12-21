@@ -161,18 +161,6 @@ ge::graphStatus ValidateTensorContract(gert::TilingContext* context, const Shape
             "floating point");
         return ge::GRAPH_FAILED;
     }
-    if (predDesc->GetStorageFormat() != ge::FORMAT_ND || targetDesc->GetStorageFormat() != ge::FORMAT_ND ||
-        doutDesc->GetStorageFormat() != ge::FORMAT_ND || gradDesc->GetStorageFormat() != ge::FORMAT_ND ||
-        (info.hasWeight && weightDesc->GetStorageFormat() != ge::FORMAT_ND)) {
-        OP_LOGE_FOR_INVALID_FORMATS_WITH_REASON(context->GetNodeName(), "pred, target, dout, grad and weight",
-                                                (Ops::Base::ToString(predDesc->GetStorageFormat()) + ", " +
-                                                 Ops::Base::ToString(targetDesc->GetStorageFormat()) + ", " +
-                                                 Ops::Base::ToString(doutDesc->GetStorageFormat()) + " and " +
-                                                 Ops::Base::ToString(gradDesc->GetStorageFormat()))
-                                                    .c_str(),
-                                                "only ND format is supported");
-        return ge::GRAPH_FAILED;
-    }
     if (!IsSupportedNonEmptyRank2(predShape) || !IsSupportedNonEmptyRank2(targetShape) ||
         !IsSupportedNonEmptyRank2(doutShape) || !IsSupportedNonEmptyRank2(gradShape) ||
         (info.hasWeight && !IsSupportedNonEmptyRank2(weightShape))) {

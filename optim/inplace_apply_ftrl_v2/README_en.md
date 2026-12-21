@@ -149,7 +149,7 @@ When `l2_shrinkage=0`, `gs=grad`, and the behavior degenerates to FTRL V1. `out_
 
 - Automatic contiguous conversion is enabled for both inputs and outputs in the operator definition. Non-contiguous tensors are converted to contiguous tensors by the framework before execution, and the conversion may introduce additional data copies and performance overhead.
 - Data type consistency: The data types of all 9 inputs (var/accum/linear/grad + lr/l1/l2/l2_shrinkage/lr_power) and the 3 outputs must be exactly the same (subject to var; mixed precision is not supported). FLOAT64 and integer types are not supported.
-- Shape constraint: The shapes of the 4 tensors var/accumulation/linear/grad must be exactly the same, and broadcast between tensors is not supported. The rank range of the 4 tensors is [0, 8].
+- Shape constraint: The shapes of the 4 tensors var/accumulation/linear/grad must be exactly the same, and broadcast between tensors is not supported.
 - Scalar constraint: The 5 scalar inputs lr/l1/l2/l2_shrinkage/lr_power are rank-0 or shape [1], and are broadcast to var.shape according to the numpy rules.
 - Scalar value range: lr > 0, l1 >= 0, l2 >= 0, l2_shrinkage >= 0, accum >= 0, and lr_power <= 0 are required. Out-of-range values such as lr=0 are not intercepted. The implementation does not promise numerical consistency with the TensorFlow Golden, and only robustness tests (no crash, no out-of-bounds access) are performed.
 - Intermediate computations such as power operations are performed in FLOAT32 and then downgraded to the input type.

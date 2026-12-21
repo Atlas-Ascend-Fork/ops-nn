@@ -67,7 +67,6 @@ __simd_vf__ inline void FusedBiasLeakyReluGradVF(__ubuf__ T* dstAddr, __ubuf__ T
     }
 }
 
-constexpr int64_t kMaxRank = FUSED_BIAS_LEAKY_RELU_GRAD_RANK_8;
 constexpr int64_t kMaxNdDmaDims = 5;
 __aicore__ inline void GetCoreRange(int64_t core_id, int64_t tiles_main, int64_t cores_tail, int64_t& start,
                                     int64_t& end)
@@ -384,7 +383,7 @@ __aicore__ inline void FusedBiasLeakyReluGradKernel<T, RANK>::Process()
     for (int64_t d = td_->split.axis + 1; d < RANK; d++)
         inner_count *= td_->max_bro_shape[d];
 
-    int64_t coord[kMaxRank] = {};
+    int64_t coord[RANK] = {};
 
     if constexpr (std::is_same_v<T, float>) {
         ProcessFloat32Loop(start, end, inner_count, coord, evMTE2toV, evVtoMTE3, evMTE3toMTE2);

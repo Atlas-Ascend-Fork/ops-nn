@@ -42,7 +42,6 @@ constexpr uint32_t MIN_TILING_BITS = 32768; // 32K bits, min granularity for mul
 constexpr uint32_t FP32_DTYPE_SIZE = 4;     // sizeof(float32) in bytes
 constexpr uint32_t HALF_DTYPE_SIZE = 2;     // sizeof(float16/bfloat16) in bytes
 constexpr size_t ATTR_USE_LOCKING_INDEX = 0;
-constexpr size_t MAX_DIM_NUM = 8;
 constexpr size_t NUM_INPUTS = 9;
 constexpr size_t NUM_OUTPUTS = 3;
 constexpr const char* INPUT_NAMES[] = {"var", "accum", "linear", "grad", "lr", "l1", "l2", "l2_shrinkage", "lr_power"};
@@ -181,13 +180,6 @@ static ge::graphStatus GetShapeAttrsInfo(gert::TilingContext* context, int64_t* 
     OP_CHECK_NULL_WITH_CONTEXT(context, inputVar);
     auto varShape = inputVar->GetStorageShape();
     *totalElements = varShape.GetShapeSize();
-
-    if (varShape.GetDimNum() > MAX_DIM_NUM) {
-        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(Ops::Base::GetOpInfo(opName), "var",
-                                                 std::to_string(varShape.GetDimNum()),
-                                                 "The rank must not exceed " + std::to_string(MAX_DIM_NUM));
-        return ge::GRAPH_FAILED;
-    }
 
     OP_CHECK_IF(ValidateInputShapes(context, opName, varShape) != ge::GRAPH_SUCCESS,
                 OP_LOGE_WITHOUT_REPORT(context, "ValidateInputShapes error"), return ge::GRAPH_FAILED);

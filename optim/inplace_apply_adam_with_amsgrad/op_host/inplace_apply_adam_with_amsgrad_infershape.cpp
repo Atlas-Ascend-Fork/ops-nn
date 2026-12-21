@@ -63,7 +63,6 @@ namespace {
 
 // Five element-wise tensor inputs (var/m/v/vhat/grad) that must share one shape.
 constexpr size_t kTensorInputCount = 5;
-constexpr size_t kMaxTensorRank = 8;
 // Four in-place outputs (var/m/v/vhat) that each take that shared shape.
 constexpr size_t kOutputCount = 4;
 // Six scalar hyperparameter inputs (beta1_power..epsilon, indices 4-9) that
@@ -146,9 +145,7 @@ static void SetUnknownRankOutputs(gert::Shape* const* outputShapes)
     }
 }
 
-// CheckInputShapes: rank validation for the five element-wise inputs — all
-// ranks must match var's rank (no broadcasting) and stay within the spec.yaml
-// rank_range [0, 8] upper bound.  Writes the shared rank on success.
+// CheckInputShapes: rank validation for the five element-wise inputs.
 static ge::graphStatus CheckInputShapes(const gert::Shape* const* tensorShapes, size_t& rank)
 {
     // All element-wise inputs must share the same rank.
@@ -163,13 +160,6 @@ static ge::graphStatus CheckInputShapes(const gert::Shape* const* tensorShapes, 
         }
     }
 
-    // Rank upper bound: spec.yaml rank_range [0, 8] for var/m/v/vhat/grad.
-    // A 9-D (or higher) tensor must be rejected here.
-    if (rank > kMaxTensorRank) {
-        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON("InplaceApplyAdamWithAmsgrad", "var", std::to_string(rank),
-                                                 "rank must be within [0, 8].");
-        return GRAPH_FAILED;
-    }
     return GRAPH_SUCCESS;
 }
 
@@ -261,7 +251,7 @@ static ge::graphStatus InferShapeForInplaceApplyAdamWithAmsgrad(gert::InferShape
         return GRAPH_SUCCESS;
     }
 
-    // Rank consistency + rank upper bound (spec.yaml rank_range [0, 8]).
+    // Check rank consistency.
     size_t rank = 0;
     if (CheckInputShapes(tensorShapes, rank) != GRAPH_SUCCESS) {
         return GRAPH_FAILED;

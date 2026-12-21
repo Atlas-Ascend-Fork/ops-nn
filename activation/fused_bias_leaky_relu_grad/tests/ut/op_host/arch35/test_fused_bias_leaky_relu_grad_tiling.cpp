@@ -282,12 +282,11 @@ TEST_F(FusedBiasLeakyReluGradTilingTest, broadcast_incompatible_rejected)
                                          ge::GRAPH_FAILED);
 }
 
-// rank 超过 8：应失败
-TEST_F(FusedBiasLeakyReluGradTilingTest, rank_exceed_max_rejected)
+TEST_F(FusedBiasLeakyReluGradTilingTest, high_rank_alternating_broadcast)
 {
-    FusedBiasLeakyReluGradTilingTestCase({2, 2, 2, 2, 2, 2, 2, 2, 2}, {2, 2, 2, 2, 2, 2, 2, 2, 2},
-                                         {2, 2, 2, 2, 2, 2, 2, 2, 2}, ge::DT_FLOAT, ge::DT_FLOAT, 0.2f, 1.414213562373f,
-                                         ge::GRAPH_FAILED);
+    FusedBiasLeakyReluGradTilingTestCase({2, 1, 2, 1, 2, 1, 2, 1, 2, 1}, {1, 2, 1, 2, 1, 2, 1, 2, 1, 2},
+                                         {2, 2, 2, 2, 2, 2, 2, 2, 2, 2}, ge::DT_FLOAT, ge::DT_FLOAT, 0.2f,
+                                         1.414213562373f, ge::GRAPH_SUCCESS);
 }
 
 // dtype unsupported -> EZ0020
