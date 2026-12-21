@@ -1792,7 +1792,8 @@ static Conv3DBpFilterV2CovParam dw_cov_small_shape_cases[] = {
                              "16 0 16 512 512 512 512 1 8 8 1 17 17 1 3 3 1 2 2 0 0 0 0 1 1 1 4624 16384 8 8 144 64 "
                              "65537 4194560 16777360 1048832 34603072 33685762 17829904 1 0 0 ",
                              16777216},
-    Conv3DBpFilterV2CovParam{"ss960_fallback_ho4_corestreamk4",
+    // 960 ho=4：coreStreamK=4(N>2)进小shape通用切K模板，tiling_data/workspace与stream_k口径一致仅key刷新
+    Conv3DBpFilterV2CovParam{"ss960_streamk_ho4_corestreamk4",
                              "float16",
                              {1, 8, 1, 4, 4},
                              {1, 8, 1, 4, 4},
@@ -1819,7 +1820,7 @@ static Conv3DBpFilterV2CovParam dw_cov_small_shape_cases[] = {
                              ge::DT_UNDEFINED,
                              ge::DT_UNDEFINED,
                              ge::DT_FLOAT,
-                             0,
+                             3,
                              4,
                              "1 0 1 8 16 8 16 1 4 4 1 4 4 1 3 3 1 1 1 0 1 1 1 1 1 1 384 256 1 4 144 4 65537 1048592 "
                              "1048720 1048592 34603072 33686018 17829904 33554433 0 0 ",
@@ -2393,7 +2394,8 @@ TEST(Conv3DBackpropFilterV2SmallShapeUnitTest, checkSmallShapeAttrsSizeAndCapabl
     }));
     EXPECT_TRUE(checkAttrs([](SmallShapeTiling& t) { t.runInfo_.wo = 512; }));
     EXPECT_FALSE(checkAttrs([](SmallShapeTiling& t) { t.runInfo_.wo = 513; }));
-    EXPECT_FALSE(checkAttrs([](SmallShapeTiling& t) { t.dtypeByte_ = 4; }));
+    // fp32属性校验已放通：仅N>2通用切K模板承接，不切K/N==2分支在DoOpTiling拒绝
+    EXPECT_TRUE(checkAttrs([](SmallShapeTiling& t) { t.dtypeByte_ = 4; }));
     EXPECT_FALSE(checkAttrs([](SmallShapeTiling& t) { t.format_.fmapFormat = ge::FORMAT_NDHWC; }));
     EXPECT_FALSE(checkAttrs([](SmallShapeTiling& t) { t.format_.dedyFormat = ge::FORMAT_NDHWC; }));
     EXPECT_FALSE(checkAttrs([](SmallShapeTiling& t) { t.format_.filterFormat = ge::FORMAT_DHWCN; }));

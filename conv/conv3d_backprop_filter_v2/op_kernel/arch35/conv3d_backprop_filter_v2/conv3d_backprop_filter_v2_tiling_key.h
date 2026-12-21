@@ -28,6 +28,12 @@
 // DLoad 模板（原 TPL_FMAP_RESIDENT 改名）。宏值不参与编码（取 LIST 位置索引），
 // host/kernel 两侧 LIST 顺序必须保持一致。
 #define TPL_DLOAD 3
+// 小shape通用核间切K模板（TPL_SMALL_SHAPE的泛化，宏值沿用小shape模板#19435/20373之后的预留槽位）：
+// 准入复用DoStreamKTiling结果（streamkType=STREAMK_BATCHDOUT/HWOUT且coreStreamK>2下发本模板，
+// coreStreamK==2仍走TPL_SMALL_SHAPE运行期切分；知识库cbd=TPL_SMALL_SHAPE_STREAMK条目任何N均下发本模板）。
+// N个cube核各算同一tile的一部分：N<=2块尾直接fixpipe到GM随路(atomic)累加；
+// N>=3各核落盘workspace本核slot、AIV按固定slot顺序归约出y（确定性）
+#define TPL_SMALL_SHAPE_STREAMK 4
 
 #define TPL_WINOGRAD_DISABLE 0
 #define TPL_WINOGRAD_SINGLE_SHAPE_TILE_1 1
@@ -44,7 +50,7 @@
 // 模板参数
 ASCENDC_TPL_ARGS_DECL(Conv3dBackPropFilterV2,
                       ASCENDC_TPL_UINT_DECL(conv3DDWTemplateId, ASCENDC_TPL_8_BW, ASCENDC_TPL_UI_LIST, TPL_STREAM_K,
-                                            TPL_SMALL_SHAPE, TPL_DLOAD),
+                                            TPL_SMALL_SHAPE, TPL_DLOAD, TPL_SMALL_SHAPE_STREAMK),
                       ASCENDC_TPL_BOOL_DECL(isSplitKernelHW, 0, 1), ASCENDC_TPL_BOOL_DECL(groupEnlarge, 0, 1),
                       ASCENDC_TPL_UINT_DECL(winogradTilingFlag, ASCENDC_TPL_8_BW, ASCENDC_TPL_UI_LIST,
                                             TPL_WINOGRAD_DISABLE, TPL_WINOGRAD_SINGLE_SHAPE_TILE_1,
@@ -109,6 +115,12 @@ ASCENDC_TPL_SEL(
     // 小shape tiling key
     ASCENDC_TPL_ARGS_SEL(ASCENDC_TPL_KERNEL_TYPE_SEL(ASCENDC_TPL_MIX_AIC_VALUE),
                          ASCENDC_TPL_UINT_SEL(conv3DDWTemplateId, ASCENDC_TPL_UI_LIST, TPL_SMALL_SHAPE),
+                         ASCENDC_TPL_BOOL_SEL(isSplitKernelHW, 0), ASCENDC_TPL_BOOL_SEL(groupEnlarge, 0),
+                         ASCENDC_TPL_UINT_SEL(winogradTilingFlag, ASCENDC_TPL_UI_LIST, TPL_WINOGRAD_DISABLE),
+                         ASCENDC_TPL_BOOL_SEL(winogradResidentFlag, 0)),
+    // 小shape通用核间切K tiling key
+    ASCENDC_TPL_ARGS_SEL(ASCENDC_TPL_KERNEL_TYPE_SEL(ASCENDC_TPL_MIX_AIC_VALUE),
+                         ASCENDC_TPL_UINT_SEL(conv3DDWTemplateId, ASCENDC_TPL_UI_LIST, TPL_SMALL_SHAPE_STREAMK),
                          ASCENDC_TPL_BOOL_SEL(isSplitKernelHW, 0), ASCENDC_TPL_BOOL_SEL(groupEnlarge, 0),
                          ASCENDC_TPL_UINT_SEL(winogradTilingFlag, ASCENDC_TPL_UI_LIST, TPL_WINOGRAD_DISABLE),
                          ASCENDC_TPL_BOOL_SEL(winogradResidentFlag, 0)));

@@ -19,6 +19,7 @@
 #include "conv3d_backprop_filter_v2/conv3d_backprop_filter_v2_init_output_arch35.h"
 #include "conv3d_backprop_filter_v2/conv3d_dw_v2_basic_block_arch35.h"
 #include "conv3d_backprop_filter_v2/conv3d_dw_v2_basic_block_small_shape_arch35.h"
+#include "conv3d_backprop_filter_v2/conv3d_dw_v2_basic_block_small_shape_streamk_arch35.h"
 #include "conv3d_backprop_filter_v2/conv3d_backprop_filter_v2_tiling_data.h"
 #include "conv3d_backprop_filter_v2/conv3d_dw_winograd.h"
 #include "conv3d_backprop_filter_v2/conv3d_dw_dload.h"
@@ -50,6 +51,8 @@ __global__ __aicore__ void conv3d_backprop_filter_v2_arch35(GM_ADDR x, GM_ADDR f
         needUserWorkspace = true;
     } else if constexpr (conv3DDWTemplateId == TPL_STREAM_K) {
         needUserWorkspace = tilingData.dwTiling.streamkType != NO_STREAMK_CALC;
+    } else if constexpr (conv3DDWTemplateId == TPL_SMALL_SHAPE_STREAMK) {
+        needUserWorkspace = true;
     }
     if (user1 == nullptr && needUserWorkspace) {
 #ifdef __CCE_KT_TEST__
@@ -106,6 +109,14 @@ __global__ __aicore__ void conv3d_backprop_filter_v2_arch35(GM_ADDR x, GM_ADDR f
             op.Init(x, out_backprop, y, &tilingData);
             op.Process();
         }
+    } else if constexpr (conv3DDWTemplateId == TPL_SMALL_SHAPE_STREAMK) {
+        // 小shape通用核间切K模板：N个cube核按BATCHDOUT/HWOUT策略各算同一tile的一部分，
+        // N<=2块尾直接fixpipe到GM随路(atomic)累加（无vector核间累加、无workspace）；
+        // N>=3各核落盘workspace、AIV按固定slot顺序归约出y（确定性）
+        // （依赖上方InitOutput清零前置）
+        Conv3dDwBasicBlockSmallShapeStreamK<DTYPE_X> op;
+        op.Init(x, out_backprop, y, user1, &tilingData);
+        op.Process();
     } else if constexpr (conv3DDWTemplateId == TPL_STREAM_K) {
         // STREAM_K/MN_STREAM_K 模板已合并：统一由MNStreamK类承接（主轮+尾轮streamk，
         // 调度差异由运行期tilingData.streamkType区分）
