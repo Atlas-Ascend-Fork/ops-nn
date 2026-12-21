@@ -25,8 +25,8 @@ OP_DEF_PATTERN = re.compile(
     r"(?P<comment>[ \t]*/\*\*?(?:[^*]|\*(?!/))*?\*/[ \t]*\n\s*)?"
     r"(?P<guard>[ \t]*#\s*ifndef\s+\w+[^\n]*\n"
     r"[ \t]*#\s*define\s+\w+[^\n]*\n\s*)?"
-    r"^\s*REG_OP\((?P<opname>.+?)\)"
-    r".*?OP_END_FACTORY_REG\((?P=opname)\)"
+    r"^\s*REG_OP\s*\(\s*(?P<opname>[A-Za-z_]\w*)\s*\)"
+    r".*?OP_END_FACTORY_REG\s*\(\s*(?P=opname)\s*\)"
     r"(?(guard)[^\n]*\n[ \t]*#\s*endif[^\n]*)",
     re.DOTALL | re.MULTILINE,
 )
