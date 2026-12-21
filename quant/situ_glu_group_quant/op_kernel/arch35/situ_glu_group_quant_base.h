@@ -26,9 +26,11 @@
  * recipes form catastrophically cancels for tiny |gate/beta|, amplifying
  * ULP(beta) noise and the hardware Exp approximation into visible activation
  * divergence; the two-path form has no cancellation anywhere and the
- * polynomial region is exp-free. Outputs differ from the recipes original by
- * <= ~1.3e-5 relative in the sigmoid region (saturated, harmless) and no
- * longer degrade at extreme beta x tiny-gate; quantization is unchanged.
+ * polynomial region is exp-free. beta is folded into both paths, so the
+ * |x| >= 0.6 branch is the recipes form itself; outputs differ from the
+ * recipes original only in the polynomial region (~1e-7 relative, growing
+ * with the recipes form's cancellation at tiny |x|) and no longer degrade at
+ * extreme beta x tiny-gate; quantization is unchanged.
  *
  * VF form: __simd_vf__ functions invoked via asc_vf_call (the arch35 built-in
  * convention, e.g. dawsn/acos). asc_vf_call carries the MTE/VF boundary sync, so
@@ -84,49 +86,53 @@ __aicore__ inline int64_t CeilAlignI(int64_t a, int64_t b) { return CeilDivI(a, 
 // (beta-scale intermediates subtract to a gate-scale residue, amplifying
 // ULP(beta) noise and the hardware Exp approximation into visible divergence).
 // The two-path form replaces it everywhere: |x| < 0.6 -> degree-9 polynomial
-// (FMA Horner, matches tanh.h exactly, no exp, no cancellation); |x| >= 0.6
-// -> sigmoid decomposition 2*sigmoid(2x)-1 (tanh saturated there, so the
-// hardware Exp error is harmless). Scratch discipline: VFTanhTwoPathVf
-// overwrites every register operand except the preloaded constants, so only
-// DEAD registers may be passed as its temps.
+// (FMA Horner, no exp, no cancellation); |x| >= 0.6 -> the recipes form
+// itself (tanh saturated there, so the hardware Exp error is harmless).
+// beta is folded into both paths (VFTanhBetaTwoPathVf below): the result is
+// bit-identical to the tanh.h-order form x*(p+1)*beta when beta is a power of
+// two and differs by at most ~2 fp32 ULP (2.9e-7 relative) otherwise.
+// Scratch discipline: VFTanhBetaTwoPathVf
+// preserves x, raw and the preloaded constants and overwrites every other
+// register operand, so only DEAD registers may be passed as its temps.
 // ---------------------------------------------------------------------------
 constexpr float kTanhC1 = -0.333327681f;
 constexpr float kTanhC2 = 0.133152977f;
 constexpr float kTanhC3 = -0.0523039624f;
 constexpr float kTanhC4 = 0.0157396831f;
 constexpr float kTanhThreshold = 0.6f;
+constexpr float kTanhThresholdSq = kTanhThreshold * kTanhThreshold;
 
-// Two-path tanh(x) (tanh.h reference, register form as in situ_mx_quant):
-//   |x| < 0.6:  degree-9 polynomial, FMA Horner
-//   |x| >= 0.6: sigmoid decomposition, sign naturally preserved
-// dst receives the result; x is consumed; x2/naive/t are scratch (overwritten);
-// one/c1/c2 are preloaded constant registers (preserved); cmpMask is scratch.
-__simd_callee__ inline void VFTanhTwoPathVf(Reg::RegTensor<float>& dst, Reg::RegTensor<float>& x,
-                                            Reg::RegTensor<float>& x2, Reg::RegTensor<float>& naive,
-                                            Reg::RegTensor<float>& t, Reg::RegTensor<float>& one,
-                                            Reg::RegTensor<float>& c1, Reg::RegTensor<float>& c2, Reg::MaskReg& cmpMask,
-                                            Reg::MaskReg preg)
+// Two-path beta*tanh(x) (tanh.h reference, register form as in situ_mx_quant),
+// with beta folded into both paths so the caller needs no separate scale:
+//   |x| < 0.6:  degree-9 polynomial, FMA Horner; the closing FMA takes the raw
+//               input instead of x, yielding raw*(p+1) = beta*x*(p+1)
+//   |x| >= 0.6: 2*beta/(1+exp(-2x)) - beta, sign naturally preserved
+// x = raw*invBeta and raw are read-only; dst receives beta*tanh(x);
+// x2/naive/t are scratch (overwritten); c1/c2/twoBeta are preloaded constant
+// registers (preserved); negBeta is the scalar -beta; cmpMask is scratch.
+__simd_callee__ inline void VFTanhBetaTwoPathVf(Reg::RegTensor<float>& dst, Reg::RegTensor<float>& x,
+                                                Reg::RegTensor<float>& raw, Reg::RegTensor<float>& x2,
+                                                Reg::RegTensor<float>& naive, Reg::RegTensor<float>& t,
+                                                Reg::RegTensor<float>& c1, Reg::RegTensor<float>& c2,
+                                                Reg::RegTensor<float>& twoBeta, float negBeta, Reg::MaskReg& cmpMask,
+                                                Reg::MaskReg preg)
 {
-    // polynomial path -> dst: tanh(x) ~= x * (1 + c1*x^2 + c2*x^4 + c3*x^6 + c4*x^8)
+    // polynomial path -> dst: beta*tanh(x) ~= raw * (1 + c1*x^2 + c2*x^4 + c3*x^6 + c4*x^8)
     Reg::Mul(x2, x, x, preg);
     Reg::Muls(dst, x2, kTanhC4, preg);
     Reg::Adds(dst, dst, kTanhC3, preg);
     Reg::FusedMulDstAdd(dst, x2, c2, preg);
     Reg::FusedMulDstAdd(dst, x2, c1, preg);
     Reg::Mul(dst, dst, x2, preg);
-    Reg::FusedMulDstAdd(dst, x, x, preg);
-    // sigmoid decomposition path -> naive: 2/(1+exp(-2x)) - 1
+    Reg::FusedMulDstAdd(dst, raw, raw, preg);
+    // sigmoid decomposition path -> naive: 2*beta/(1+exp(-2x)) - beta
     Reg::Muls(t, x, -2.0f, preg);
     Reg::Exp(t, t, preg);
     Reg::Adds(t, t, 1.0f, preg);
-    Reg::Div(naive, one, t, preg);
-    Reg::Muls(naive, naive, 2.0f, preg);
-    Reg::Adds(naive, naive, -1.0f, preg);
-    // path selection: sigmoid decomposition if |x| >= 0.6, else polynomial
-    Reg::Muls(x2, x, -1.0f, preg);
-    Reg::Max(x2, x, x2, preg);
-    Reg::Duplicate(t, kTanhThreshold, preg);
-    Reg::Compare<float, AscendC::CMPMODE::GE>(cmpMask, x2, t, preg);
+    Reg::Div(naive, twoBeta, t, preg);
+    Reg::Adds(naive, naive, negBeta, preg);
+    // path selection: sigmoid decomposition if |x| >= 0.6 (x^2 >= 0.36), else polynomial
+    Reg::Compares<float, AscendC::CMPMODE::GE>(cmpMask, x2, kTanhThresholdSq, preg);
     Reg::Select(dst, naive, dst, cmpMask);
 }
 
@@ -151,6 +157,8 @@ __simd_vf__ inline void SituActivationVF(__ubuf__ T* gate, __ubuf__ T* up, __ubu
     Reg::RegTensor<float> oneF;
     Reg::RegTensor<float> c1F;
     Reg::RegTensor<float> c2F;
+    Reg::RegTensor<float> twoBetaF;
+    Reg::RegTensor<float> twoLinearBetaF;
     Reg::RegTensor<float> branchF;
     Reg::RegTensor<T> packedF;
     Reg::MaskReg preg;
@@ -158,6 +166,10 @@ __simd_vf__ inline void SituActivationVF(__ubuf__ T* gate, __ubuf__ T* up, __ubu
     Reg::Duplicate(oneF, 1.0f);
     Reg::Duplicate(c1F, kTanhC1);
     Reg::Duplicate(c2F, kTanhC2);
+    Reg::Duplicate(twoBetaF, beta * 2.0f);
+    Reg::Duplicate(twoLinearBetaF, linearBeta * 2.0f);
+    const float negBeta = -beta;
+    const float negLinearBeta = kLinearDisabled ? 0.0f : -linearBeta;
     for (uint16_t i = 0; i < tileCount; ++i) {
         preg = Reg::UpdateMask<float>(remaining);
         const uint32_t offset = static_cast<uint32_t>(i) * VF_TILE_FLOATS;
@@ -168,19 +180,18 @@ __simd_vf__ inline void SituActivationVF(__ubuf__ T* gate, __ubuf__ T* up, __ubu
 
         // gate subchain: situ_a = (tanh(gate*invBeta) * sigmoid(gate)) * beta
         Reg::Muls(xF, gateF, invBeta, preg);
-        VFTanhTwoPathVf(workF, xF, x2F, naiveF, tF, oneF, c1F, c2F, cmpMask, preg);
+        VFTanhBetaTwoPathVf(workF, xF, gateF, x2F, naiveF, tF, c1F, c2F, twoBetaF, negBeta, cmpMask, preg);
         Reg::Muls(tF, gateF, -1.0f, preg);
         Reg::Exp(tF, tF, preg);
         Reg::Adds(tF, tF, 1.0f, preg);
         Reg::Div(naiveF, oneF, tF, preg);
         Reg::Mul(branchF, workF, naiveF, preg);
-        Reg::Muls(branchF, branchF, beta, preg);
         // up subchain: up' = linearBeta * tanh(up * invLinearBeta)
         if constexpr (!kLinearDisabled) {
             Reg::Muls(xF, upF, invLinearBeta, preg);
-            VFTanhTwoPathVf(workF, xF, x2F, naiveF, tF, oneF, c1F, c2F, cmpMask, preg);
-            Reg::Muls(upF, workF, linearBeta, preg);
-            Reg::Mul(branchF, branchF, upF, preg);
+            VFTanhBetaTwoPathVf(workF, xF, upF, x2F, naiveF, tF, c1F, c2F, twoLinearBetaF, negLinearBeta, cmpMask,
+                                preg);
+            Reg::Mul(branchF, branchF, workF, preg);
         } else {
             // kLinearDisabled: upF keeps the loaded fp32 value (passthrough)
             Reg::Mul(branchF, branchF, upF, preg);
@@ -230,6 +241,8 @@ __simd_vf__ inline void SituActivationWeightRowVF(__ubuf__ T* gate, __ubuf__ T* 
     Reg::RegTensor<float> oneF;
     Reg::RegTensor<float> c1F;
     Reg::RegTensor<float> c2F;
+    Reg::RegTensor<float> twoBetaF;
+    Reg::RegTensor<float> twoLinearBetaF;
     Reg::RegTensor<float> branchF;
     Reg::RegTensor<T> packedF;
     Reg::MaskReg preg;
@@ -237,6 +250,10 @@ __simd_vf__ inline void SituActivationWeightRowVF(__ubuf__ T* gate, __ubuf__ T* 
     Reg::Duplicate(oneF, 1.0f);
     Reg::Duplicate(c1F, kTanhC1);
     Reg::Duplicate(c2F, kTanhC2);
+    Reg::Duplicate(twoBetaF, beta * 2.0f);
+    Reg::Duplicate(twoLinearBetaF, linearBeta * 2.0f);
+    const float negBeta = -beta;
+    const float negLinearBeta = kLinearDisabled ? 0.0f : -linearBeta;
     for (int32_t r = 0; r < rows; ++r) {
         const float wVal = wRow[r];
         const uint32_t rowOffset = static_cast<uint32_t>(r) * rowsEpr;
@@ -257,20 +274,19 @@ __simd_vf__ inline void SituActivationWeightRowVF(__ubuf__ T* gate, __ubuf__ T* 
 
             // gate subchain (identical to SituActivationVF)
             Reg::Muls(xF, gateF, invBeta, preg);
-            VFTanhTwoPathVf(workF, xF, x2F, naiveF, tF, oneF, c1F, c2F, cmpMask, preg);
+            VFTanhBetaTwoPathVf(workF, xF, gateF, x2F, naiveF, tF, c1F, c2F, twoBetaF, negBeta, cmpMask, preg);
             Reg::Muls(tF, gateF, -1.0f, preg);
             Reg::Exp(tF, tF, preg);
             Reg::Adds(tF, tF, 1.0f, preg);
             Reg::Div(naiveF, oneF, tF, preg);
             Reg::Mul(branchF, workF, naiveF, preg);
-            Reg::Muls(branchF, branchF, beta, preg);
 
             // up subchain (identical to SituActivationVF)
             if constexpr (!kLinearDisabled) {
                 Reg::Muls(xF, upF, invLinearBeta, preg);
-                VFTanhTwoPathVf(workF, xF, x2F, naiveF, tF, oneF, c1F, c2F, cmpMask, preg);
-                Reg::Muls(upF, workF, linearBeta, preg);
-                Reg::Mul(branchF, branchF, upF, preg);
+                VFTanhBetaTwoPathVf(workF, xF, upF, x2F, naiveF, tF, c1F, c2F, twoLinearBetaF, negLinearBeta, cmpMask,
+                                    preg);
+                Reg::Mul(branchF, branchF, workF, preg);
             } else {
                 // kLinearDisabled: upF keeps the loaded fp32 value (passthrough)
                 Reg::Mul(branchF, branchF, upF, preg);

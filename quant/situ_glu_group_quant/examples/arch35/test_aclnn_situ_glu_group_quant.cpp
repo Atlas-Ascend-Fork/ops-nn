@@ -194,11 +194,12 @@ float E8M0ToFloat(uint8_t e8m0)
 //   up   = x[row, c + EPR]      (second half)
 //   x = gate/beta (plain 1/beta — subnormal beta gives +-inf, sigmoid branch
 //   consumes it; gate=0*inf=NaN falls to the exit cast as +0)
-//   TwoPathTanh(x): |x| < 0.6 -> x*(1+c1*x^2+c2*x^4+c3*x^6+c4*x^8)
-//                            -> x*(1+c1*x^2+c2*x^4+c3*x^6+c4*x^8) (Horner, FMA order)
-//                   |x| >= 0.6 -> 2/(1+exp(-2x)) - 1
-//   gateBranch = (TwoPathTanh(gate/beta) * sigmoid(gate)) * beta
-//   upBranch   = TwoPathTanh(up/linearBeta) * linearBeta
+//   TwoPathTanhBeta(x, raw, beta): |x| < 0.6 (x^2 < 0.36) ->
+//                            raw*(1+c1*x^2+c2*x^4+c3*x^6+c4*x^8) (Horner, FMA
+//                            order; the closing FMA takes raw, folding beta in)
+//                   |x| >= 0.6 -> 2*beta/(1+exp(-2x)) - beta
+//   gateBranch = TwoPathTanhBeta(gate/beta, gate, beta) * sigmoid(gate)
+//   upBranch   = TwoPathTanhBeta(up/linearBeta, up, linearBeta)
 //   sigmoid subnormal results (< 2^-126) are flushed to 0 (hardware FTZ)
 //   act = bf16(gateBranch * upBranch)   (act buffer is always bf16 on device)
 //   NOTE: pure fp32 activation chain with a single exit rounding — the
@@ -225,10 +226,11 @@ void CpuSituGluGroupQuant(const std::vector<uint16_t>& xBf16, int64_t totalRows,
     }
     validRows = std::min(validRows, totalRows);
 
-    // Two-path tanh (tanh.h reference, mirrors VFTanhTwoPathVf). Horner uses
-    // explicit fmaf() to mirror the kernel FusedMulDstAdd single-rounding order.
-    struct TwoPathTanh {
-        float operator()(float x) const
+    // Two-path beta*tanh(x) (tanh.h reference form, mirrors VFTanhBetaTwoPathVf
+    // with beta folded into both paths). Horner uses explicit fmaf() to mirror
+    // the kernel FusedMulDstAdd single-rounding order.
+    struct TwoPathTanhBeta {
+        float operator()(float x, float raw, float beta) const
         {
             const float c1 = -0.333327681f, c2 = 0.133152977f;
             const float c3 = -0.0523039624f, c4 = 0.0157396831f;
@@ -238,21 +240,21 @@ void CpuSituGluGroupQuant(const std::vector<uint16_t>& xBf16, int64_t totalRows,
             p = fmaf(x2, p, c2);
             p = fmaf(x2, p, c1);
             p = p * x2;
-            p = fmaf(x, p, x);
-            float naive = 2.0f / (1.0f + std::exp(-2.0f * x)) - 1.0f;
-            return std::fabs(x) >= 0.6f ? naive : p;
+            p = fmaf(raw, p, raw); // raw*(p+1) = beta*x*(p+1)
+            float naive = (2.0f * beta) / (1.0f + std::exp(-2.0f * x)) - beta;
+            return x2 >= 0.36f ? naive : p;
         }
-    } twoPathTanh;
-    auto SituBranch = [beta, &twoPathTanh](float g) {
+    } twoPathTanhBeta;
+    auto SituBranch = [beta, &twoPathTanhBeta](float g) {
         float x = g / beta; // plain division: subnormal beta -> +-inf, sigmoid branch consumes
-        float tanhResult = twoPathTanh(x);
+        float tanhBetaResult = twoPathTanhBeta(x, g, beta);
         float sigmoidResult = 1.0f / (1.0f + std::exp(-g));
         if (std::fabs(sigmoidResult) < 1.17549435e-38f) {
             sigmoidResult = 0.0f; // hardware FTZ: flush subnormal sigmoid results
         }
-        return (tanhResult * sigmoidResult) * beta;
+        return tanhBetaResult * sigmoidResult;
     };
-    auto UpBranch = [linearBeta, &twoPathTanh](float u) { return twoPathTanh(u / linearBeta) * linearBeta; };
+    auto UpBranch = [linearBeta, &twoPathTanhBeta](float u) { return twoPathTanhBeta(u / linearBeta, u, linearBeta); };
 
     for (int64_t r = 0; r < validRows; r++) {
         std::vector<float> act(epr);
