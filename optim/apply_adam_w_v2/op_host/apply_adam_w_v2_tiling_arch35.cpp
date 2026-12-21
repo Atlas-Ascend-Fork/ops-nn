@@ -22,6 +22,7 @@
 #include "register/op_def_registry.h"
 #include "register/tilingdata_base.h"
 #include "tiling/platform/platform_ascendc.h"
+#include "tiling/tiling_api.h"
 #include "op_host/tiling_templates_registry.h"
 
 using namespace ge;
@@ -213,22 +214,29 @@ ge::graphStatus ApplyAdamWV2RegbaseTiling::CheckShapeAndType()
 ge::graphStatus ApplyAdamWV2RegbaseTiling::DoAmsGradTiling(ElewiseBaseTiling& eleBaseTiling, ge::DataType& varDType,
                                                            ge::DataType& gradDType, ge::DataType& stepDType)
 {
+    uint32_t maxLiveNodeCount = 0;
+    uint32_t extraBuffer = 0;
+    AscendC::GetPowerTmpBufferFactorSize(false, true, false, sizeof(float), maxLiveNodeCount, extraBuffer);
     ge::graphStatus ret = ge::GRAPH_FAILED;
     amsgrad = static_cast<uint64_t>(ATTR_IS_TRUE);
     if (varDType != ge::DT_FLOAT && stepDType == ge::DT_FLOAT) {
-        ret = eleBaseTiling.DoTiling<ApplyAdamWV2AmsGradDAG<half, half, float, float>::OpDag>(tiling_->elewiseTiling);
+        ret = eleBaseTiling.DoTiling<ApplyAdamWV2AmsGradDAG<half, half, float, float>::OpDag>(
+            tiling_->elewiseTiling, extraBuffer, maxLiveNodeCount);
     } else if (varDType != ge::DT_FLOAT && stepDType == ge::DT_INT64) {
-        ret = eleBaseTiling.DoTiling<ApplyAdamWV2AmsGradDAG<half, half, int64_t, float>::OpDag>(tiling_->elewiseTiling);
+        ret = eleBaseTiling.DoTiling<ApplyAdamWV2AmsGradDAG<half, half, int64_t, float>::OpDag>(
+            tiling_->elewiseTiling, extraBuffer, maxLiveNodeCount);
     } else if (varDType == ge::DT_FLOAT && gradDType == ge::DT_FLOAT && stepDType == ge::DT_FLOAT) {
-        ret = eleBaseTiling.DoTiling<ApplyAdamWV2AmsGradDAG<float, float, float, float>::OpDag>(tiling_->elewiseTiling);
+        ret = eleBaseTiling.DoTiling<ApplyAdamWV2AmsGradDAG<float, float, float, float>::OpDag>(
+            tiling_->elewiseTiling, extraBuffer, maxLiveNodeCount);
     } else if (varDType == ge::DT_FLOAT && gradDType == ge::DT_FLOAT && stepDType == ge::DT_INT64) {
         ret = eleBaseTiling.DoTiling<ApplyAdamWV2AmsGradDAG<float, float, int64_t, float>::OpDag>(
-            tiling_->elewiseTiling);
+            tiling_->elewiseTiling, extraBuffer, maxLiveNodeCount);
     } else if (varDType == ge::DT_FLOAT && gradDType != ge::DT_FLOAT && stepDType == ge::DT_FLOAT) {
-        ret = eleBaseTiling.DoTiling<ApplyAdamWV2AmsGradDAG<float, half, float, float>::OpDag>(tiling_->elewiseTiling);
+        ret = eleBaseTiling.DoTiling<ApplyAdamWV2AmsGradDAG<float, half, float, float>::OpDag>(
+            tiling_->elewiseTiling, extraBuffer, maxLiveNodeCount);
     } else if (varDType == ge::DT_FLOAT && gradDType != ge::DT_FLOAT && stepDType == ge::DT_INT64) {
         ret = eleBaseTiling.DoTiling<ApplyAdamWV2AmsGradDAG<float, half, int64_t, float>::OpDag>(
-            tiling_->elewiseTiling);
+            tiling_->elewiseTiling, extraBuffer, maxLiveNodeCount);
     } else {
         OP_LOGE_FOR_INVALID_DTYPE(
             tilingContext_->GetNodeName(), "var, grad and step",
@@ -244,19 +252,28 @@ ge::graphStatus ApplyAdamWV2RegbaseTiling::DoAmsGradTiling(ElewiseBaseTiling& el
 ge::graphStatus ApplyAdamWV2RegbaseTiling::DoNormTiling(ElewiseBaseTiling& eleBaseTiling, ge::DataType& varDType,
                                                         ge::DataType& gradDType, ge::DataType& stepDType)
 {
+    uint32_t maxLiveNodeCount = 0;
+    uint32_t extraBuffer = 0;
+    AscendC::GetPowerTmpBufferFactorSize(false, true, false, sizeof(float), maxLiveNodeCount, extraBuffer);
     ge::graphStatus ret = ge::GRAPH_FAILED;
     if (varDType != ge::DT_FLOAT && stepDType == ge::DT_FLOAT) {
-        ret = eleBaseTiling.DoTiling<ApplyAdamWV2DAG<half, half, float, float>::OpDag>(tiling_->elewiseTiling);
+        ret = eleBaseTiling.DoTiling<ApplyAdamWV2DAG<half, half, float, float>::OpDag>(tiling_->elewiseTiling,
+                                                                                       extraBuffer, maxLiveNodeCount);
     } else if (varDType != ge::DT_FLOAT && stepDType == ge::DT_INT64) {
-        ret = eleBaseTiling.DoTiling<ApplyAdamWV2DAG<half, half, int64_t, float>::OpDag>(tiling_->elewiseTiling);
+        ret = eleBaseTiling.DoTiling<ApplyAdamWV2DAG<half, half, int64_t, float>::OpDag>(tiling_->elewiseTiling,
+                                                                                         extraBuffer, maxLiveNodeCount);
     } else if (varDType == ge::DT_FLOAT && gradDType == ge::DT_FLOAT && stepDType == ge::DT_FLOAT) {
-        ret = eleBaseTiling.DoTiling<ApplyAdamWV2DAG<float, float, float, float>::OpDag>(tiling_->elewiseTiling);
+        ret = eleBaseTiling.DoTiling<ApplyAdamWV2DAG<float, float, float, float>::OpDag>(tiling_->elewiseTiling,
+                                                                                         extraBuffer, maxLiveNodeCount);
     } else if (varDType == ge::DT_FLOAT && gradDType == ge::DT_FLOAT && stepDType == ge::DT_INT64) {
-        ret = eleBaseTiling.DoTiling<ApplyAdamWV2DAG<float, float, int64_t, float>::OpDag>(tiling_->elewiseTiling);
+        ret = eleBaseTiling.DoTiling<ApplyAdamWV2DAG<float, float, int64_t, float>::OpDag>(
+            tiling_->elewiseTiling, extraBuffer, maxLiveNodeCount);
     } else if (varDType == ge::DT_FLOAT && gradDType != ge::DT_FLOAT && stepDType == ge::DT_FLOAT) {
-        ret = eleBaseTiling.DoTiling<ApplyAdamWV2DAG<float, half, float, float>::OpDag>(tiling_->elewiseTiling);
+        ret = eleBaseTiling.DoTiling<ApplyAdamWV2DAG<float, half, float, float>::OpDag>(tiling_->elewiseTiling,
+                                                                                        extraBuffer, maxLiveNodeCount);
     } else if (varDType == ge::DT_FLOAT && gradDType != ge::DT_FLOAT && stepDType == ge::DT_INT64) {
-        ret = eleBaseTiling.DoTiling<ApplyAdamWV2DAG<float, half, int64_t, float>::OpDag>(tiling_->elewiseTiling);
+        ret = eleBaseTiling.DoTiling<ApplyAdamWV2DAG<float, half, int64_t, float>::OpDag>(
+            tiling_->elewiseTiling, extraBuffer, maxLiveNodeCount);
     } else {
         OP_LOGE_FOR_INVALID_DTYPE(
             tilingContext_->GetNodeName(), "var, grad and step",
