@@ -161,7 +161,8 @@ __aicore__ inline void GeGluV2Fp16AlignErf<T>::ComputeMul(const int64_t& ub_num)
     LocalTensor<T> gelu_out = outQueueGelu.DeQue<T>();
     LocalTensor<T> mul_out_5 = outQueueMul.AllocTensor<T>();
     PipeBarrier<PIPE_V>();
-    Mul(mul_out_5, gelu_out, ubX1, ub_num);
+    this->ComputeFp16ErfProduct(mul_out_5, ubX1, gelu_out, resultTempBuf1.Get<float>(), resultTempBuf2.Get<float>(),
+                                ub_num);
     outQueueMul.EnQue(mul_out_5);
 
     outQueueGelu.FreeTensor(gelu_out);

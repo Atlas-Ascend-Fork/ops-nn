@@ -154,7 +154,8 @@ __aicore__ inline void GeGluV2Fp16AlignLastAxisBigErf<T>::ComputeMul(const int64
     LocalTensor<T> gelu_out = outQueueGelu.DeQue<T>();
     LocalTensor<T> mul_out = outQueueMul.AllocTensor<T>();
     PipeBarrier<PIPE_V>();
-    Mul(mul_out, gelu_out, ubX1, ub_num);
+    this->ComputeFp16ErfProduct(mul_out, ubX1, gelu_out, resultTempBuf1.Get<float>(), resultTempBuf2.Get<float>(),
+                                ub_num);
     PipeBarrier<PIPE_V>();
     outQueueMul.EnQue(mul_out);
 

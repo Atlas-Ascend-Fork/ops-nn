@@ -146,7 +146,7 @@ __aicore__ inline void GeGluV2Fp16VReduceErf<T>::ComputeGeluAndMul(const int64_t
     LocalTensor<T> mul_out = outQueueMul.AllocTensor<T>();
     LocalTensor<T> gelu_out = outQueueGelu.AllocTensor<T>();
     Cast(gelu_out, tmpBuf, RoundMode::CAST_RINT, ub_num);
-    Mul(mul_out, gelu_out, ubx1, ub_num);
+    this->ComputeFp16ErfProduct(mul_out, ubx1, gelu_out, tmpBuf, ubx2_fp32, ub_num);
 
     outQueueMul.EnQue(mul_out);
     outQueueGelu.EnQue(gelu_out);

@@ -8,6 +8,7 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 #include <array>
+#include <memory>
 #include <vector>
 #include <iostream>
 #include <string>
@@ -618,3 +619,72 @@ protected:
 //     AscendC::GmFree(tiling);
 //     free(path_);
 // }
+
+namespace {
+auto AllocateGateBuffer(size_t bytes)
+{
+    return std::unique_ptr<uint8_t, decltype(&AscendC::GmFree)>(static_cast<uint8_t*>(AscendC::GmAlloc(bytes)),
+                                                                &AscendC::GmFree);
+}
+
+void CheckGateRounding(int64_t width, int64_t mode, int64_t left)
+{
+    constexpr int64_t block = 16;
+    constexpr int64_t capacity = 6144;
+    const int64_t rows = width == 1 ? 128 : 3;
+    const int64_t count = rows * width;
+    auto x = AllocateGateBuffer(2 * count * sizeof(half));
+    auto y = AllocateGateBuffer(count * sizeof(half));
+    auto gelu = AllocateGateBuffer(count * sizeof(half));
+    auto workspace = AllocateGateBuffer(4096);
+    auto buf = AllocateGateBuffer(sizeof(GeGluV2TilingData));
+    auto& td = *reinterpret_cast<GeGluV2TilingData*>(buf.get());
+    td = {};
+    td.activateLeft = left;
+    td.approximate = mode;
+    td.ny = width;
+    td.blockSize = block;
+    td.realCoreNum = 1;
+    if (width <= capacity) {
+        int64_t aligned = width == 1 ? 1 : (width + block - 1) / block * block;
+        td.splitSize = width;
+        td.group = capacity / aligned;
+        td.numPerCore = rows;
+        td.loopNum = rows / td.group;
+        td.nLastTailGroup = rows % td.group;
+        td.tilingKey = width == 1 ? 102 : 101;
+    } else {
+        td.splitSize = capacity;
+        td.group = width / capacity;
+        td.tailLoopNum = width % capacity;
+        td.loopNum = rows * (td.group + (td.tailLoopNum != 0));
+        td.tilingKey = 103;
+    }
+    td.tilingKey += mode == 0 ? 10 : 0;
+    auto input = reinterpret_cast<half*>(x.get());
+    for (int64_t row = 0; row < rows; ++row) {
+        for (int64_t i = 0; i < width; ++i) {
+            input[(2 * row + left) * width + i] = half(0.75F);
+            input[(2 * row + 1 - left) * width + i] = half(-0.0625F);
+        }
+    }
+    ICPU_SET_TILING_KEY(td.tilingKey);
+    AscendC::SetKernelMode(KernelMode::AIV_MODE);
+    ICPU_RUN_KF(ge_glu_v2, 1, x.get(), y.get(), gelu.get(), workspace.get(), buf.get());
+
+    // 仓库参考中精确分支在 FP32 完成门控乘法，tanh 分支先舍入辅助输出。
+    const float expected = mode == 0 ? -0.0222625732421875F : -0.02227783203125F;
+    for (int64_t i = 0; i < count; ++i) {
+        ASSERT_EQ(float(reinterpret_cast<half*>(gelu.get())[i]), -0.029693603515625F) << i;
+        ASSERT_EQ(float(reinterpret_cast<half*>(y.get())[i]), expected) << i;
+    }
+}
+} // namespace
+
+TEST_F(ge_glu_v2_test, dav2201_fp16_erf_one_column) { CheckGateRounding(1, 0, 0); }
+
+TEST_F(ge_glu_v2_test, dav2201_fp16_erf_unaligned) { CheckGateRounding(257, 0, 1); }
+
+TEST_F(ge_glu_v2_test, dav2201_fp16_erf_large_tail) { CheckGateRounding(6145, 0, 0); }
+
+TEST_F(ge_glu_v2_test, dav2201_fp16_tanh_rounding) { CheckGateRounding(257, 1, 1); }

@@ -57,6 +57,22 @@ protected:
                                            const int64_t& ub_num);
     __aicore__ inline void ComputeGeluErf(LocalTensor<float>& ubx2_fp32, LocalTensor<float>& computeOut,
                                           LocalTensor<float>& x1, LocalTensor<float>& xPow, const int64_t& length);
+    __aicore__ inline void ComputeFp16ErfProduct(const LocalTensor<half>& y, const LocalTensor<half>& value,
+                                                 const LocalTensor<half>& geluOut, const LocalTensor<float>& gelu,
+                                                 const LocalTensor<float>& tmp, int64_t count)
+    {
+#if defined(__CCE_AICORE__) && __CCE_AICORE__ == 220
+        // 辅助输出按约定单独舍入。主输出复用尚未舍入的门值，乘法后再转为 FP16。
+        Cast(tmp, value, RoundMode::CAST_NONE, count);
+        PipeBarrier<PIPE_V>();
+        Mul(tmp, tmp, gelu, count);
+        PipeBarrier<PIPE_V>();
+        Cast(y, tmp, RoundMode::CAST_RINT, count);
+#else
+        Mul(y, geluOut, value, count);
+#endif
+    }
+
     __aicore__ inline void ComputeFp16VReduce(LocalTensor<half>& ubX1, LocalTensor<half>& ubX2, LocalTensor<half>& ubX,
                                               const int64_t& ub_num);
     __aicore__ inline void ComputeFp32VReduce(LocalTensor<float>& ubX1, LocalTensor<float>& ubX2,
@@ -156,7 +172,7 @@ __aicore__ inline void GeGluV2Base<T>::CopyInXAlign(const int64_t& index, const 
         intriPadParams.isPad = true;
         intriPadParams.leftPadding = 0;
         intriPadParams.rightPadding = BLOCK_BYTES / sizeof(T) - m_tilingData.splitSize % m_tilingData.blockSize;
-        intriPadParams.paddingValue = 1;
+        intriPadParams.paddingValue = 0;
         DataCopyPad(ubX1, xGm[gmXOffset + index * one_process_in_stride + x1_stride], intriParams, intriPadParams);
         DataCopyPad(ubX2, xGm[gmXOffset + index * one_process_in_stride + x2_stride], intriParams, intriPadParams);
     }
