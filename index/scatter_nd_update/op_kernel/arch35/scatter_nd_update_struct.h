@@ -18,6 +18,8 @@
 
 static constexpr uint16_t MAX_RANK_COUNT = 7;
 static constexpr uint16_t MAX_SHAPE_RANK = 8;
+static constexpr uint64_t SORT_PAD_NUM = 2;
+static constexpr uint32_t HASH_SCORE_BUF_SIZE = 128;
 
 class ScatterNdUpdateRegBaseTilingData {
 public:
@@ -59,6 +61,8 @@ public:
     int64_t eachCoreVarCount;
     int64_t tailCoreVarCount;
     int64_t isSplitAfterAxis;
+    int64_t isScatterDma = 0;
+    int64_t indicesPreloadSize = 0;
     int64_t isDeterminstic;
     int64_t isSimtWithSort;
     int64_t isSimdWithSort;

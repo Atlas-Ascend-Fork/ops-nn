@@ -32,7 +32,6 @@ using namespace AscendC;
 
 constexpr int64_t DOUBLE_BUFFER = 2;
 constexpr uint64_t UB_AGLIN_VALUE = 32;
-constexpr uint64_t SORT_PAD_NUM = 2;
 constexpr uint16_t MAX_RANK_COUNT = 7;
 constexpr uint16_t MIN_SAME_IDX_ACCM_COUNT = 256;
 constexpr uint32_t THREAD_NUM = 1024;
@@ -40,7 +39,6 @@ constexpr uint32_t THREAD_NUM_LAUNCH_BOUND = 1024;
 constexpr uint16_t MAX_SHAPE_RANK = 8;
 constexpr uint16_t INDICE_RANK_TWO = 2;
 constexpr float SORT_HIST_THRESHOLD = 0.01f;
-constexpr uint32_t HASH_SCORE_BUF_SIZE = 128;
 constexpr uint32_t MASK_DEFAULT = 0;
 constexpr uint64_t LEAST_DEAL_SIZE = 256;
 constexpr uint32_t VARIDXGM_DEFAULT = -1;
@@ -55,6 +53,12 @@ constexpr uint32_t THREAD_NUM_DETERMINISTIC = 1024;
 #endif
 
 static constexpr SortConfig sortConfig{SortType::RADIX_SORT, false};
+
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 5162)
+#define SCATTER_ND_UPDATE_SCATTER_DMA_ENABLE 1
+#else
+#define SCATTER_ND_UPDATE_SCATTER_DMA_ENABLE 0
+#endif
 
 template <typename OFFSET_T>
 __simd_vf__ inline void ComputeUniqueIdNumVf(__ubuf__ OFFSET_T* indicesAddr, __ubuf__ int32_t* uniqueIdCountsAddr,
@@ -118,6 +122,14 @@ public:
     TBuf<QuePosition::VECCALC> sortIndicesQue_;
     TQue<QuePosition::VECIN, DOUBLE_BUFFER> updatesOriginIdexQue_;
     TQue<QuePosition::VECIN, DOUBLE_BUFFER> uniqueIdCountQue_;
+#if SCATTER_ND_UPDATE_SCATTER_DMA_ENABLE
+    bool indicesPreloaded_ = false;
+    TBuf<QuePosition::VECCALC> fullIndicesBuf_;
+    bool scatterDmaEnable_ = false;
+    bool scatterPending_ = false;
+    event_t scatterMte3Event_ = static_cast<event_t>(0);
+    event_t scatterMte2Event_ = static_cast<event_t>(0);
+#endif
 
     using IndexRegType = typename std::conditional<
         IsSameType<U, int64_t>::value, typename AscendC::Reg::RegTensor<uint64_t, AscendC::Reg::RegTraitNumTwo>,
@@ -169,6 +181,7 @@ public:
         DataCopyPad(dstTensor, srcTensor, copyParams);
     }
 
+    template <bool toByteOffset = false>
     __aicore__ inline void ComputeOutOfset(const LocalTensor<U> indicesLocal, const LocalTensor<OFFSET_T> outOfstLocal,
                                            int32_t indicesLen, int32_t rankSize)
     {
@@ -182,6 +195,8 @@ public:
         uint32_t indicesLenTimes = Ops::Base::CeilDiv(dataLen, vfLen);
         uint16_t loopCnt = static_cast<uint16_t>(indicesLenTimes);
         uint16_t rankSizeLoops = static_cast<uint16_t>(rankSize);
+        OFFSET_T maxFlatOffset = static_cast<OFFSET_T>(varInAxis_);
+        OFFSET_T byteScale = static_cast<OFFSET_T>(sizeof(T));
 
         __VEC_SCOPE__
         {
@@ -213,6 +228,17 @@ public:
                     AscendC::Reg::Muls(inReg, inReg, strideValue, pregLoop);
                     AscendC::Reg::Add(outReg, inReg, outReg, pregLoop);
                     AscendC::Reg::Adds(orderReg, orderReg, (OFFSET_T)(1), pregLoop);
+                }
+                if constexpr (toByteOffset) {
+                    InnerRegType invalidReg;
+                    AscendC::Reg::MaskReg validMask;
+                    AscendC::Reg::Duplicate(invalidReg, static_cast<OFFSET_T>(-1), pregLoop);
+                    AscendC::Reg::Compares<OFFSET_T, CMPMODE::LT>(validMask, outReg, maxFlatOffset, pregLoop);
+                    AscendC::Reg::Select(outReg, outReg, invalidReg, validMask);
+                    AscendC::Reg::Compares<OFFSET_T, CMPMODE::GE>(validMask, outReg, static_cast<OFFSET_T>(0),
+                                                                  pregLoop);
+                    AscendC::Reg::Muls(outReg, outReg, byteScale, pregLoop);
+                    AscendC::Reg::Select(outReg, outReg, invalidReg, validMask);
                 }
                 auto outOfstAddr = outOfstLocalPtr + i * vfLen;
                 AscendC::Reg::StoreAlign(outOfstAddr, outReg, pregLoop);
@@ -261,16 +287,40 @@ public:
 
     __aicore__ inline void CopyIndiceInSplitAfter(int64_t rowIdx, int64_t rowLen)
     {
-        LocalTensor<U> indicesLocal = indicesBuf_.Get<U>();
         LocalTensor<OFFSET_T> outOfstLocal = outOfstBuf_.Get<OFFSET_T>();
         LocalTensor<float> dstLocal = maxScoreBuf_.Get<float>();
-
         int64_t rankSize = indexRankSize_;
         int64_t indicesOfset = rowIdx * indicesFactor_;
+#if SCATTER_ND_UPDATE_SCATTER_DMA_ENABLE
+        if (scatterDmaEnable_ && scatterPending_) {
+            WaitFlag<HardEvent::MTE3_V>(scatterMte3Event_);
+            WaitFlag<HardEvent::MTE3_MTE2>(scatterMte2Event_);
+            scatterPending_ = false;
+        }
+#endif
+        LocalTensor<U> indicesLocal;
+#if SCATTER_ND_UPDATE_SCATTER_DMA_ENABLE
+        if (indicesPreloaded_) {
+            LocalTensor<U> fullIndicesLocal = fullIndicesBuf_.Get<U>();
+            indicesLocal = fullIndicesLocal[static_cast<int32_t>(indicesOfset * rankSize)];
+        } else {
+            indicesLocal = indicesBuf_.Get<U>();
+            CopyIn<U>(indicesLocal, indicesGm_[indicesOfset * rankSize], rowLen * rankSize);
+            event_t eventIdMte2ToV = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE2_V));
+            SetFlag<HardEvent::MTE2_V>(eventIdMte2ToV);
+            WaitFlag<HardEvent::MTE2_V>(eventIdMte2ToV);
+        }
+        if (scatterDmaEnable_) {
+            ComputeOutOfset<true>(indicesLocal, outOfstLocal, rowLen, rankSize);
+            return;
+        }
+#else
+        indicesLocal = indicesBuf_.Get<U>();
         CopyIn<U>(indicesLocal, indicesGm_[indicesOfset * rankSize], rowLen * rankSize);
         event_t eventIdMte2ToV = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE2_V));
         SetFlag<HardEvent::MTE2_V>(eventIdMte2ToV);
         WaitFlag<HardEvent::MTE2_V>(eventIdMte2ToV);
+#endif
         ComputeOutOfset(indicesLocal, outOfstLocal, rowLen, rankSize);
         if (simdWithSort_ == 0) {
             return;
@@ -284,6 +334,13 @@ public:
 
     __aicore__ inline void CopyUpdatesInSplitAfter(int64_t rowIdx, int64_t colIdx, int64_t rowLen, int64_t colLen)
     {
+#if SCATTER_ND_UPDATE_SCATTER_DMA_ENABLE
+        if (colIdx > 0 && scatterPending_) {
+            WaitFlag<HardEvent::MTE3_V>(scatterMte3Event_);
+            WaitFlag<HardEvent::MTE3_MTE2>(scatterMte2Event_);
+            scatterPending_ = false;
+        }
+#endif
         LocalTensor<T> updatesLocal = this->dataQueue_.template AllocTensor<T>();
         int64_t indicesOfset = rowIdx * indicesFactor_;
         DataCopyExtParams copyParams = {static_cast<uint16_t>(rowLen), static_cast<uint32_t>(colLen * sizeof(T)),
@@ -315,6 +372,30 @@ public:
         }
         dataQueue_.FreeTensor(dataLocal);
     }
+
+#if SCATTER_ND_UPDATE_SCATTER_DMA_ENABLE
+    __aicore__ inline void CopyOutSplitAfterDMA(int64_t rowLen, int64_t colLen, int64_t colIdx)
+    {
+        LocalTensor<T> dataLocal = dataQueue_.DeQue<T>();
+        LocalTensor<OFFSET_T> outOfstLocal = outOfstBuf_.Get<OFFSET_T>();
+        int64_t colLenAlignSize = Ops::Base::CeilAlign(colLen * sizeof(T), UB_AGLIN_VALUE) / sizeof(T);
+
+        event_t eventIdVToMte3 = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::V_MTE3));
+        SetFlag<HardEvent::V_MTE3>(eventIdVToMte3);
+        WaitFlag<HardEvent::V_MTE3>(eventIdVToMte3);
+
+        ScatterParams scatterParams;
+        scatterParams.offsetNum = static_cast<uint16_t>(rowLen);
+        scatterParams.burstLen = static_cast<uint32_t>(colLen * sizeof(T));
+        scatterParams.srcStride = static_cast<uint32_t>(colLenAlignSize * sizeof(T));
+        int64_t dstOffset = GetBlockIdx() * eachCoreAfterAxisCount_ + colIdx * afterAxisFactor_;
+        ScatterDataCopy(yGm_[static_cast<uint64_t>(dstOffset)], dataLocal, outOfstLocal, scatterParams);
+        SetFlag<HardEvent::MTE3_V>(scatterMte3Event_);
+        SetFlag<HardEvent::MTE3_MTE2>(scatterMte2Event_);
+        scatterPending_ = true;
+        dataQueue_.FreeTensor(dataLocal);
+    }
+#endif
 
     __aicore__ inline void CopyOutSplitAfterWithSort(int64_t rowLen, int64_t colLen, int64_t colIdx)
     {

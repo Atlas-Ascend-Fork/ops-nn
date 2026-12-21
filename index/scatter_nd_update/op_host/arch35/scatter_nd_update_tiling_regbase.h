@@ -64,6 +64,7 @@ protected:
     void CalcDeterministicIndicesSplit(int64_t ubBlock);
     void CalculateMask();
     void UpdateSimdSortDecision();
+    void CalcScatterDmaTiling();
     void DoOpTilingForDeterministicSplitCol();
     void CalcSplitColCoreSplit();
     void CalcSplitColUbFactor();
@@ -153,6 +154,8 @@ private:
     int64_t isSimdWithSort_ = 0;
     int64_t isMask_ = 0;
     int64_t isSimdNonDeterminstic_ = 0;
+    int64_t isScatterDma_ = 0;
+    int64_t indicesPreloadSize_ = 0;
 
     int64_t indicesUbFactor_ = 0;
     int64_t normBlockLoop_ = 0;

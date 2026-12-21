@@ -68,6 +68,16 @@ __aicore__ inline void ScatterNdUpdateSimd<T, U, OFFSET_T>::Init(GM_ADDR var, GM
     this->varInAxis_ = tilingData_.outputStorageShapeSize;
     this->simdWithSort_ = tilingData_.isSimdWithSort;
     this->InitBaseBuffer(pipe_, tilingData_.indicesFactor, indices, updates, y);
+#if SCATTER_ND_UPDATE_SCATTER_DMA_ENABLE
+    this->scatterMte3Event_ = static_cast<event_t>(pipe_.FetchEventID(HardEvent::MTE3_V));
+    this->scatterPending_ = false;
+    this->scatterMte2Event_ = static_cast<event_t>(pipe_.FetchEventID(HardEvent::MTE3_MTE2));
+    this->scatterDmaEnable_ = tilingData_.isScatterDma == 1;
+    if (tilingData_.indicesPreloadSize > 0) {
+        pipe_.InitBuffer(this->fullIndicesBuf_, static_cast<uint32_t>(tilingData_.indicesPreloadSize));
+        this->indicesPreloaded_ = true;
+    }
+#endif
 
     curCoreIndexCount_ = (GetBlockIdx() != (tilingData_.usedCoreNumBefore - 1) ? tilingData_.eachCoreIndexCount :
                                                                                  tilingData_.tailCoreIndexCount);
@@ -88,6 +98,16 @@ __aicore__ inline void ScatterNdUpdateSimd<T, U, OFFSET_T>::ProcessSplitAfter()
     int64_t rowMainDataLen = tilingData_.indicesFactor;
     int64_t rowTailDataLen = tilingData_.indiceTailNum;
     int64_t rowLoopNum = tilingData_.indicesLoopSize;
+#if SCATTER_ND_UPDATE_SCATTER_DMA_ENABLE
+    if (this->indicesPreloaded_) {
+        LocalTensor<U> fullIndicesLocal = this->fullIndicesBuf_.template Get<U>();
+        int64_t totalIndicesElems = tilingData_.indicesAxis * tilingData_.indexRankSize;
+        this->template CopyIn<U>(fullIndicesLocal, this->indicesGm_[0], totalIndicesElems);
+        event_t eventIdMte2ToV = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE2_V));
+        SetFlag<HardEvent::MTE2_V>(eventIdMte2ToV);
+        WaitFlag<HardEvent::MTE2_V>(eventIdMte2ToV);
+    }
+#endif
 
     for (int64_t rowIdx = 0; rowIdx < rowLoopNum; rowIdx++) {
         int64_t rowDataLen = (rowIdx == rowLoopNum - 1) ? rowTailDataLen : rowMainDataLen;
@@ -108,10 +128,25 @@ __aicore__ inline void ScatterNdUpdateSimd<T, U, OFFSET_T>::ProcessSplitAfter()
             for (int64_t colIdx = 0; colIdx < colLoopNum; colIdx++) {
                 int64_t colDataLen = (colIdx == colLoopNum - 1) ? colTailDataLen : colMainDataLen;
                 this->CopyUpdatesInSplitAfter(rowIdx, colIdx, rowDataLen, colDataLen);
+#if SCATTER_ND_UPDATE_SCATTER_DMA_ENABLE
+                if (this->scatterDmaEnable_) {
+                    this->CopyOutSplitAfterDMA(rowDataLen, colDataLen, colIdx);
+                } else {
+                    this->CopyOutSplitAfter(rowDataLen, colDataLen, colIdx);
+                }
+#else
                 this->CopyOutSplitAfter(rowDataLen, colDataLen, colIdx);
+#endif
             }
         }
     }
+#if SCATTER_ND_UPDATE_SCATTER_DMA_ENABLE
+    if (this->scatterPending_) {
+        WaitFlag<HardEvent::MTE3_V>(this->scatterMte3Event_);
+        WaitFlag<HardEvent::MTE3_MTE2>(this->scatterMte2Event_);
+        this->scatterPending_ = false;
+    }
+#endif
 }
 
 template <typename T, typename U, typename OFFSET_T>

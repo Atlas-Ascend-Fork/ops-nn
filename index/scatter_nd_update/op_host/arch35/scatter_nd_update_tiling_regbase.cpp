@@ -64,6 +64,8 @@ static constexpr int64_t MIN_INDICES_PER_CORE_FOR_SIMD_SORT = 64;
 static constexpr int64_t UB_AGLIN_VALUE = 32;
 static constexpr int64_t DETERMINISTIC_MIN_COL = 128;
 static constexpr int64_t MIN_INDICES_SIZE_FOR_COL = 1024;
+// 5162 上 AscendC::GetRuntimeUBSize 返回的运行时可用 UB 比总 UB 少 8KB（aicore 预留），预加载预算需同步扣除
+static constexpr int64_t RUNTIME_UB_RESERVE_SIZE = 8 * 1024;
 
 static const std::set<ge::DataType> DETERMIN_DTYPE = {ge::DT_FLOAT, ge::DT_FLOAT16};
 
@@ -1035,6 +1037,53 @@ void ScatterNdUpdateTiling::UpdateSimdSortDecision()
     }
 }
 
+void ScatterNdUpdateTiling::CalcScatterDmaTiling()
+{
+    isScatterDma_ = 0;
+    indicesPreloadSize_ = 0;
+    auto ascendcPlatform = platform_ascendc::PlatformAscendC(context_->GetPlatformInfo());
+    if (ascendcPlatform.GetCurNpuArch() != Ops::Base::DAV_5162) {
+        return;
+    }
+    if (isSplitAfterAxis_ != 1 || isSimdNonDeterminstic_ != 1 || isDeterminstic_ == 1 || isMask_ == 1 ||
+        isSimdWithSort_ != 0) {
+        return;
+    }
+    if (outOfSetTypeSize_ != static_cast<int64_t>(sizeof(int64_t)) &&
+        static_cast<uint64_t>(outputStorageShapeSize_) * static_cast<uint64_t>(varTypeSize_) >
+            static_cast<uint64_t>(INT32_MAX)) {
+        return;
+    }
+    isScatterDma_ = 1;
+    uint64_t ubAlign = static_cast<uint64_t>(UB_AGLIN_VALUE);
+    uint64_t usedBytes = 0;
+    usedBytes += Ops::Base::CeilAlign(static_cast<uint64_t>(MAX_SHAPE_RANK) * static_cast<uint64_t>(outOfSetTypeSize_),
+                                      ubAlign);
+    usedBytes += 2 *
+                 Ops::Base::CeilAlign(static_cast<uint64_t>(indicesFactor_) * static_cast<uint64_t>(afterAxisFactor_) *
+                                          static_cast<uint64_t>(varTypeSize_),
+                                      ubAlign);
+    usedBytes += Ops::Base::CeilAlign(static_cast<uint64_t>(indicesFactor_) * static_cast<uint64_t>(outOfSetTypeSize_),
+                                      ubAlign);
+    usedBytes += Ops::Base::CeilAlign(static_cast<uint64_t>(indicesFactor_) * static_cast<uint64_t>(rankSize_) *
+                                          static_cast<uint64_t>(indicesTypeSize_),
+                                      ubAlign);
+    usedBytes += Ops::Base::CeilAlign(static_cast<uint64_t>(HASH_SCORE_BUF_SIZE) * sizeof(float), ubAlign);
+    usedBytes += Ops::Base::CeilAlign(static_cast<uint64_t>(indicesFactor_) * static_cast<uint64_t>(outOfSetTypeSize_) +
+                                          static_cast<uint64_t>(SORT_PAD_NUM) * ubAlign,
+                                      ubAlign);
+    usedBytes += 2 * Ops::Base::CeilAlign(static_cast<uint64_t>(indicesFactor_) * sizeof(uint32_t), ubAlign);
+    usedBytes += 2 * Ops::Base::CeilAlign((static_cast<uint64_t>(indicesFactor_) + 1) * sizeof(int32_t), ubAlign);
+    uint64_t totalIndicesElems = static_cast<uint64_t>(indicesAxis_) * static_cast<uint64_t>(rankSize_);
+    uint64_t fullBytes = Ops::Base::CeilAlign(totalIndicesElems * static_cast<uint64_t>(indicesTypeSize_), ubAlign);
+    uint64_t ubBudget = ubSize_ > static_cast<uint64_t>(RUNTIME_UB_RESERVE_SIZE) ?
+                            static_cast<uint64_t>(ubSize_) - static_cast<uint64_t>(RUNTIME_UB_RESERVE_SIZE) :
+                            0;
+    if (totalIndicesElems > 0 && fullBytes > 0 && usedBytes + fullBytes <= ubBudget) {
+        indicesPreloadSize_ = static_cast<int64_t>(fullBytes);
+    }
+}
+
 ge::graphStatus ScatterNdUpdateTiling::DoOpTiling()
 {
     if (outputStorageShapeSize_ < INT32_MAX) {
@@ -1083,6 +1132,7 @@ ge::graphStatus ScatterNdUpdateTiling::DoOpTiling()
     ge::graphStatus status = SetStride();
     OP_CHECK_IF(ge::GRAPH_SUCCESS != status, OP_LOGE_WITHOUT_REPORT(opName, "SetStride failed."),
                 return ge::GRAPH_FAILED);
+    CalcScatterDmaTiling();
     SetTilingData();
     return ge::GRAPH_SUCCESS;
 }
@@ -1223,6 +1273,8 @@ void ScatterNdUpdateTiling::SetTilingData()
     tilingData->tailUpdateLoopSize = tailUpdateLoopSize_;
     tilingData->tailUpdateAxisNum = tailUpdateTailNum_;
     tilingData->isSplitAfterAxis = isSplitAfterAxis_;
+    tilingData->isScatterDma = isScatterDma_;
+    tilingData->indicesPreloadSize = indicesPreloadSize_;
     tilingData->eachCoreIndexCount = eachCoreIndexCount_;
     tilingData->tailCoreIndexCount = tailCoreIndexCount_;
     tilingData->eachCoreVarCount = eachCoreVarCount_;
