@@ -131,18 +131,18 @@ cp -rf "$TOP_DIR"/open_source/makeself/* "../$MAKESELF_TARGET_DIR" || die "Faile
 
 # 3. 拷贝 host/cann.run 为 host.run, 通常生成的原始host包名中没有custom
 cd "$RUN_PACKAGE_SAVE_AB_PATH"
-host_file_name=$(find . -type f -name "*.run" | grep -v "custom" | grep "ops-nn")
+# find/grep 无匹配时管道以非零结束；set -e 下会让脚本无任何提示静默退出，
+# 故容忍空结果，交由下面的文件检查给出明确报错。
+host_file_name=$(find . -type f -name "*.run" | grep -v "custom" | grep "ops-nn" || true)
 host_file_name="${host_file_name#./}"
 cd "${WORKDIR}"
 cd "${TEMP_RUN_DIR}"
 host_run_src="$RUN_PACKAGE_SAVE_AB_PATH/$host_file_name"
-if [ -e "$host_run_src" ]; then
-
-    cp -v "$host_run_src" "./$HOST_RUN_NAME" || die "Failed to copy host run file"
-    log "Copied host run file: $host_run_src -> $HOST_RUN_NAME"
-else
-    log "Host run file not found: $host_run_src"
+if [[ ! -f "$host_run_src" ]]; then
+    die "Host run file not found in $RUN_PACKAGE_SAVE_AB_PATH"
 fi
+cp -v "$host_run_src" "./$HOST_RUN_NAME" || die "Failed to copy host run file"
+log "Copied host run file: $host_run_src -> $HOST_RUN_NAME"
 
 # 4. 解压 host.run
 if [[ ! -x "./$HOST_RUN_NAME" ]]; then

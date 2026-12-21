@@ -108,3 +108,39 @@ class TestOpsRunRepackage(unittest.TestCase):
             "cann[1]-ops-nn.run",
             glob_match="workspace1/pkg1",
         )
+
+    def test_missing_host_run_fails_with_clear_message(self):
+        # Without a host .run the find/grep pipeline yields nothing; the
+        # script must report which input is missing instead of dying on
+        # the pipeline's exit status without any diagnostic.
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            top = root / "workspace"
+            work = top / "package"
+            work.mkdir(parents=True)
+            runs = top / "runs"
+            (runs / "kernel").mkdir(parents=True)
+            (runs / "kernel/cann-custom_operator_group.run").touch()
+            makeself = top / "open_source/makeself"
+            makeself.mkdir(parents=True)
+            (makeself / "fixture").touch()
+            bash_env = root / "bash_env"
+            bash_env.write_text(BASH_ENV, encoding="utf-8")
+            cli_args = [
+                f"--top_dir={top}",
+                "--pkg_path=package",
+                "--run_pkg_save_path=runs",
+                "--pkg_name=ops-nn",
+                "--soc=test_soc",
+            ]
+            result = subprocess.run(
+                ["/bin/bash", str(SCRIPT), *cli_args],
+                cwd=root,
+                env={"PATH": "/usr/bin:/bin", "BASH_ENV": str(bash_env)},
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            output = result.stdout + result.stderr
+            self.assertEqual(result.returncode, 1, output)
+            self.assertIn("Host run file not found", output)
