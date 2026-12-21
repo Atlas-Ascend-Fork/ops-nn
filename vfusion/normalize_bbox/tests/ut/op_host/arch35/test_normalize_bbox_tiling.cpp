@@ -33,7 +33,7 @@
 #include "platform/platform_infos_def.h"
 #include "kernel_run_context_facker.h"
 #include "test_cube_util.h"
-#include "../../../op_kernel/arch35/normalize_bbox_tiling_data.h"
+#include "../../../../op_kernel/arch35/normalize_bbox_tiling_data.h"
 
 using namespace ge;
 using namespace std;
