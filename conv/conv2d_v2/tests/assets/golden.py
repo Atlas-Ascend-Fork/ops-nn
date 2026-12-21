@@ -331,6 +331,29 @@ def conv2d_v2_golden(
     pad_top, pad_bottom, pad_left, pad_right = get_ori_pad_from_pad_mode(
         x_np, filter_np, pads, pad_mode, stride_h, stride_w, dilation_h, dilation_w
     )
+
+    # 0-dim cases (empty input or filter) are valid test points; torch conv rejects them,
+    # so return an empty output of the expected shape directly (same parsing as normal path).
+    if x_np.size == 0 or filter_np.size == 0:
+        in_n, _, in_h, in_w = [int(v) for v in x_np.shape]
+        out_c, _, k_h, k_w = [int(v) for v in filter_np.shape]
+        out_h = max(
+            0,
+            (in_h + pad_top + pad_bottom - dilation_h * (k_h - 1) - 1) // stride_h + 1,
+        )
+        out_w = max(
+            0,
+            (in_w + pad_left + pad_right - dilation_w * (k_w - 1) - 1) // stride_w + 1,
+        )
+        out = np.zeros((in_n, out_c, out_h, out_w), dtype=np.float32)
+        out = convert_output_dtype(
+            out, kwargs.get("output_dtypes", [FP32_STR])[0], enable_hf32
+        )
+        out = process_output_format_a5(
+            out, kwargs.get("output_formats", [NCHW_FORMAT])[0]
+        )
+        return out
+
     input_torch = torch.from_numpy(x_np)
     weight_torch = torch.from_numpy(filter_np)
     bias_torch = torch.from_numpy(bias_np) if bias_np is not None else None

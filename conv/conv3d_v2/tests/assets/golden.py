@@ -786,6 +786,57 @@ def conv3d_v2_golden(
     output_format = output_formats[0]
     input_format = input_formats[0]
 
+    # 0-dim cases (empty input or filter) are valid test points; torch conv rejects them,
+    # so return an empty output of the expected shape directly (same parsing as normal path).
+    if x_np.size == 0 or filter_np.size == 0:
+        pad_d_front, pad_d_back, pad_top, pad_bottom, pad_left, pad_right = (
+            _parse_padding(pads)
+        )
+        if pad_mode.upper() != "SPECIFIC":
+            (
+                pad_d_front,
+                pad_d_back,
+                pad_top,
+                pad_bottom,
+                pad_left,
+                pad_right,
+            ) = _apply_pad_mode(
+                pad_mode,
+                x_np.shape,
+                filter_np.shape,
+                stride_d,
+                stride_h,
+                stride_w,
+                dilation_d,
+                dilation_h,
+                dilation_w,
+            )
+        in_n, _, in_d, in_h, in_w = [int(v) for v in x_np.shape]
+        out_c = int(filter_np.shape[0])
+        k_d, k_h, k_w = [int(v) for v in filter_np.shape[2:5]]
+        out_d = max(
+            0,
+            (in_d + pad_d_front + pad_d_back - dilation_d * (k_d - 1) - 1) // stride_d
+            + 1,
+        )
+        out_h = max(
+            0,
+            (in_h + pad_top + pad_bottom - dilation_h * (k_h - 1) - 1) // stride_h + 1,
+        )
+        out_w = max(
+            0,
+            (in_w + pad_left + pad_right - dilation_w * (k_w - 1) - 1) // stride_w + 1,
+        )
+        out = np.zeros((in_n, out_c, out_d, out_h, out_w), dtype=np.float32)
+        out = convert_output_dtype(out, output_dtype, enable_hf32, short_soc_version)
+        if is_legacy_arch22:
+            out = process_output_format_arch22(
+                out, output_format, input_format, kwargs.get("output_ori_shapes", None)
+            )
+        else:
+            out = process_output_format(out, output_format, input_format)
+        return out
+
     # Process padding and prepare tensors for conv3d
     input_pad, pad_torch = _process_conv3d_padding(
         x_np,
