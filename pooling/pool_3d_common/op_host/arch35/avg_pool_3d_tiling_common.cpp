@@ -14,7 +14,7 @@
  */
 
 #include "exe_graph/runtime/shape.h"
-#include "pool_tiling_templates_registry.h"
+#include "op_host/tiling_templates_registry.h"
 #include "error_util.h"
 #include "platform/platform_info.h"
 #include "avg_pool_3d_tiling_common.h"

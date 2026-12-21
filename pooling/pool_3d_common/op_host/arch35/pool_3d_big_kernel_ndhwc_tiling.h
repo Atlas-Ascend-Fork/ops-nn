@@ -65,9 +65,9 @@ END_TILING_DATA_DEF;
 REGISTER_TILING_DATA_CLASS(MaxPool3D_411110, Pool3DBigKernelNDHWCTilingData);
 REGISTER_TILING_DATA_CLASS(AvgPool3D_411110, Pool3DBigKernelNDHWCTilingData);
 
-class Pool3DBigKernelNDHWCTiling : public TilingBaseClass {
+class Pool3DBigKernelNDHWCTiling : public Ops::NN::Optiling::TilingBaseClass {
 public:
-    explicit Pool3DBigKernelNDHWCTiling(gert::TilingContext* context) : TilingBaseClass(context) {}
+    explicit Pool3DBigKernelNDHWCTiling(gert::TilingContext* context) : Ops::NN::Optiling::TilingBaseClass(context) {}
 
     ~Pool3DBigKernelNDHWCTiling() override {}
 

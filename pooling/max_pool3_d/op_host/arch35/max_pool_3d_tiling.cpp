@@ -13,19 +13,19 @@
  * \brief
  */
 
-#include "pooling/pool_3d_common/op_host/arch35/pool_tiling_templates_registry.h"
+#include "op_host/tiling_templates_registry.h"
 #include "pooling/pool_3d_common/op_host/arch35/max_pool_3d_tiling_common.h"
 #include "log/log.h"
 
 using namespace AscendC;
-using optiling::PoolTilingRegistry;
+using Ops::NN::Optiling::TilingRegistry;
 namespace optiling {
 ge::graphStatus Tiling4MaxPool3D(gert::TilingContext* context)
 {
     OP_LOGD(context->GetNodeName(), "Tiling for max_pool_3d is running.");
     auto compileInfoPtr = context->GetCompileInfo<MaxPool3DCompileInfo>();
     OP_CHECK_NULL_WITH_CONTEXT(context, compileInfoPtr);
-    return PoolTilingRegistry::GetInstance().DoTilingImpl(context);
+    return TilingRegistry::GetInstance().DoTilingImpl(context);
 }
 
 ge::graphStatus TilingPrepare4MaxPool3D(gert::TilingParseContext* context)

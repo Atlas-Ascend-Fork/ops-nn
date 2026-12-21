@@ -13,16 +13,16 @@
  * \brief
  */
 
-#include "pool_tiling_templates_registry.h"
+#include "op_host/tiling_templates_registry.h"
 #include "avg_pool_3d_tiling_common.h"
 
 using namespace AscendC;
-using optiling::PoolTilingRegistry;
+using Ops::NN::Optiling::TilingRegistry;
 namespace optiling {
 
 ge::graphStatus Tiling4AvgPool3DRegBase(gert::TilingContext* context)
 {
-    return PoolTilingRegistry::GetInstance().DoTilingImpl(context);
+    return TilingRegistry::GetInstance().DoTilingImpl(context);
 }
 
 } // namespace optiling

@@ -15,7 +15,8 @@
 
 #include "op_api/op_util.h"
 #include "op_host/tiling_util.h"
-#include "pool_tiling_templates_registry.h"
+#include "op_host/tiling_templates_registry.h"
+#include "error_util.h"
 #include "pool_3d_big_kernel_ndhwc_tiling.h"
 #include "op_common/op_host/util/platform_util.h"
 #include "util/math_util.h"
@@ -241,6 +242,6 @@ ge::graphStatus AvgPool3DBigKernelNDHWCTiling::GetShapeAttrsInfo()
     return GetAvgPool3DShapeAttrsInfo(context_, inputData_);
 }
 
-REGISTER_POOL_TILING_TEMPLATE("AvgPool3D", AvgPool3DBigKernelNDHWCTiling, 13);
-REGISTER_OPS_POOL_TILING_TEMPLATE(MaxPool3D, MaxPool3DBigKernelNDHWCTiling, 13);
+REGISTER_OPS_TILING_TEMPLATE(AvgPool3D, AvgPool3DBigKernelNDHWCTiling, 13);
+REGISTER_OPS_TILING_TEMPLATE(MaxPool3D, MaxPool3DBigKernelNDHWCTiling, 13);
 } // namespace optiling

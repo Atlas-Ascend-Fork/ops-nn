@@ -32,7 +32,7 @@ using namespace ut_util;
 using namespace std;
 using namespace ge;
 
-#include "pooling/pool_3d_common/op_host/arch35/pool_tiling_templates_registry.h"
+#include "op_host/tiling_templates_registry.h"
 #include "pooling/pool_3d_common/op_host/arch35/pool_3d_ncdhw_small_kernel_tiling.h"
 #define private public
 #include "pooling/pool_3d_common/op_host/arch35/pool_3d_small_kernel_ndhwc_tiling.h"

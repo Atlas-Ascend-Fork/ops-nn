@@ -56,9 +56,9 @@ END_TILING_DATA_DEF;
 REGISTER_TILING_DATA_CLASS(AvgPool3D_100001, Pool3DOneKsizeTilingData);
 REGISTER_TILING_DATA_CLASS(MaxPool3D_100001, Pool3DOneKsizeTilingData);
 
-class Pool3DOneKsizeTiling : public TilingBaseClass {
+class Pool3DOneKsizeTiling : public Ops::NN::Optiling::TilingBaseClass {
 public:
-    explicit Pool3DOneKsizeTiling(gert::TilingContext* context) : TilingBaseClass(context) {}
+    explicit Pool3DOneKsizeTiling(gert::TilingContext* context) : Ops::NN::Optiling::TilingBaseClass(context) {}
 
     ~Pool3DOneKsizeTiling() override {}
 

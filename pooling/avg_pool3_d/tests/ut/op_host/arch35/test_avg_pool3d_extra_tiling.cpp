@@ -28,6 +28,7 @@
 #include "ut_op_util.h"
 #include "register/op_impl_registry.h"
 #include "pooling/avg_pool3_d/op_host/avg_pool_cube_tiling.h"
+#include "pooling/pool_3d_common/op_host/arch35/avg_pool_3d_tiling_common.h"
 
 using namespace ut_util;
 using namespace std;
@@ -66,7 +67,7 @@ void ExecuteAvgPool3DCase(gert::StorageShape xShape, gert::StorageShape yShape, 
                           std::vector<int64_t> strides, std::vector<int64_t> pads, bool ceilMode, bool countIncludePad,
                           int64_t divisorOverride, std::string dataFormat, ge::DataType dtype,
                           ge::graphStatus expectStatus, uint64_t expectTilingKey, int64_t expectBlockDim,
-                          const std::string& expectTilingData = "")
+                          const std::string& expectTilingData = "", bool callRegBaseEntry = false)
 {
     map<string, string> soc_infos;
     map<string, string> aicore_spec;
@@ -136,7 +137,11 @@ void ExecuteAvgPool3DCase(gert::StorageShape xShape, gert::StorageShape yShape, 
     holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
     holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("version", soc_version_infos);
 
-    EXPECT_EQ(tiling_func(tiling_context), expectStatus);
+    if (callRegBaseEntry) {
+        EXPECT_EQ(optiling::Tiling4AvgPool3DRegBase(tiling_context), expectStatus);
+    } else {
+        EXPECT_EQ(tiling_func(tiling_context), expectStatus);
+    }
     if (expectStatus != ge::GRAPH_SUCCESS) {
         return;
     }
@@ -265,6 +270,18 @@ TEST_F(AvgPool3DExtraTiling, AvgPool3D_OneKsize_NCDHW)
     std::string expectTilingData = "896 0 0 2 14 4 4 4 2 1 1 1 1 8 8 8 16 4 4 4 2 2 2 1 ";
     ExecuteAvgPool3DCase(xShape, yShape, ksize, strides, pads, false, true, 0, "NCDHW", ge::DT_FLOAT16,
                          ge::GRAPH_SUCCESS, 100001UL, 2, expectTilingData);
+}
+
+// regbase tiling dispatch entry Tiling4AvgPool3DRegBase directly invokes the common TilingRegistry
+TEST_F(AvgPool3DExtraTiling, AvgPool3D_RegBaseEntry_OneKsize)
+{
+    gert::StorageShape xShape = {{1, 1, 4, 4, 4}, {1, 1, 4, 4, 4}};
+    gert::StorageShape yShape = {{1, 1, 2, 2, 2}, {1, 1, 2, 2, 2}};
+    std::vector<int64_t> ksize = {1, 1, 1, 1, 1};
+    std::vector<int64_t> strides = {1, 1, 2, 2, 2};
+    std::vector<int64_t> pads = {0, 0, 0, 0, 0, 0};
+    ExecuteAvgPool3DCase(xShape, yShape, ksize, strides, pads, false, true, 0, "NCDHW", ge::DT_FLOAT16,
+                         ge::GRAPH_SUCCESS, 0UL, -1, "", true);
 }
 
 // priority 0 OneKsize, NDHWC branch (channels * dtypeSize <= MAX_CHANNEL)

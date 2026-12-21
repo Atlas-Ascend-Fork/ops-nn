@@ -83,9 +83,9 @@ REGISTER_TILING_DATA_CLASS(AvgPool3D_300002, Pool3DNcdhwSmallKernelTilingData);
 REGISTER_TILING_DATA_CLASS(AvgPool3D_300003, Pool3DNcdhwSmallKernelTilingData);
 REGISTER_TILING_DATA_CLASS(AvgPool3D_300004, Pool3DNcdhwSmallKernelTilingData);
 
-class Pool3DNcdhwSmallKernelTiling : public TilingBaseClass {
+class Pool3DNcdhwSmallKernelTiling : public Ops::NN::Optiling::TilingBaseClass {
 public:
-    explicit Pool3DNcdhwSmallKernelTiling(gert::TilingContext* context) : TilingBaseClass(context) {}
+    explicit Pool3DNcdhwSmallKernelTiling(gert::TilingContext* context) : Ops::NN::Optiling::TilingBaseClass(context) {}
 
     ~Pool3DNcdhwSmallKernelTiling() override {}
 
