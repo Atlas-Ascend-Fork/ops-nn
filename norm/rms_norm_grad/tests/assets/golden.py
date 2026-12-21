@@ -133,15 +133,86 @@ def torch_rms_norm_grad_golden(dy, input, gamma, rstd, **kwargs):
     return aclnn_rms_norm_grad_golden(dy, input, rstd, gamma)
 
 
+def _rms_norm_grad_torch(dy, x, rstd, gamma):
+    """torch 三方参考：全程保持 FP32 计算，返回 (dx, dgamma)。
+
+    CUDA/XPU 端优先调用 PyTorch 原生融合反向算子
+    ``torch.ops.aten._fused_rms_norm_backward``（直接以给定 rstd 为入参，
+    执行 rms_norm=true 的 CUDA 内核，避免借道 LayerNorm 反向先减均值再加回
+    在大动态范围输入下产生大数相消丢精度）；在 CPU 或旧版 PyTorch（无该融合
+    算子）环境下，按与 PyTorch CUDA 内核等价的 FP32 公式回退。
+    """
+    import torch
+
+    rows = rstd.numel()
+    cols = gamma.numel()
+    if cols == 0:
+        return (
+            torch.empty(x.shape, dtype=torch.float32, device=x.device),
+            torch.empty(gamma.shape, dtype=torch.float32, device=gamma.device),
+        )
+    if rows == 0:
+        return (
+            torch.empty(x.shape, dtype=torch.float32, device=x.device),
+            torch.zeros(gamma.shape, dtype=torch.float32, device=gamma.device),
+        )
+
+    dy_calc = dy.to(torch.float32).reshape(rows, cols).contiguous()
+    x_calc = x.to(torch.float32).reshape(rows, cols).contiguous()
+    rstd_calc = rstd.to(torch.float32).reshape(rows, 1).contiguous()
+    gamma_calc = gamma.to(torch.float32).reshape(cols).contiguous()
+
+    fused_bwd = getattr(torch.ops.aten, "_fused_rms_norm_backward", None)
+    if fused_bwd is not None and dy_calc.device.type in ("cuda", "xpu"):
+        dx, dgamma = fused_bwd(
+            dy_calc, x_calc, [cols], rstd_calc, gamma_calc, [True, True]
+        )
+        return dx.reshape(x.shape), dgamma.reshape(gamma.shape)
+
+    # CPU 或旧版 PyTorch 回退：与 PyTorch CUDA RMSNormBackwardKernelImpl 等价的 FP32 计算，
+    # 不经过 LayerNorm 减均值再加回，且不抬升至 FP64 以维持竞品 FP32 精度口径。
+    gamma_2d = gamma_calc.reshape(1, cols)
+    x_rstd = x_calc * rstd_calc
+    dgamma = ((dy_calc * x_calc) * rstd_calc).sum(0)
+    stats_x2 = (((dy_calc * gamma_2d) * x_calc) * rstd_calc).sum(-1, keepdim=True)
+    cols_f32 = float(np.float32(cols))
+    inv_cols_f32 = float(np.float32(1.0) / np.float32(cols))
+    term1 = inv_cols_f32 * rstd_calc
+    dx = (cols_f32 * gamma_2d * dy_calc - x_rstd * stats_x2) * term1
+    return dx.reshape(x.shape), dgamma.reshape(gamma.shape)
+
+
+class RmsNormGradXpuRef:
+    """torch 三方标杆（GPU 参考，用于 cross_check）。
+
+    kernel / GEIR 与 aclnn 接口的入参顺序相同（dy, x, rstd, gamma），共用本类；
+    e2e 接口的 gamma 与 rstd 顺序相反，由 TorchRmsNormGradXpuRef 重排。
+    按接口文档与算子定义，dx 输出与 x 同 dtype，dgamma 恒为 FLOAT32。
+    """
+
+    def __call__(self, dy, x, rstd, gamma, **kwargs):
+        dx, dgamma = _rms_norm_grad_torch(dy, x, rstd, gamma)
+        return [dx.to(x.dtype), dgamma]
+
+
+class TorchRmsNormGradXpuRef(RmsNormGradXpuRef):
+    """torch 三方标杆（e2e 形态）：参数顺序同 torch_npu.npu_rms_norm_backward(dy, input, gamma, rstd)。"""
+
+    def __call__(self, dy, input, gamma, rstd, **kwargs):
+        return super().__call__(dy, input, rstd, gamma)
+
+
 class RmsNormGradSpec:
-    # torch 无独立的 RMSNorm 反向实现，不声明 third_party（自指声明会误导 cross_check 比对）。
     golden = staticmethod(rms_norm_grad_golden)
+    third_party = {"torch": RmsNormGradXpuRef}
 
 
 class AclnnRmsNormGradSpec(RmsNormGradSpec):
     golden = staticmethod(aclnn_rms_norm_grad_golden)
+    third_party = {"torch": RmsNormGradXpuRef}
 
 
 class TorchRmsNormGradSpec(AclnnRmsNormGradSpec):
-    # e2e 接口的 gamma 与 rstd 顺序和 aclnn 接口相反，golden 不能复用 aclnn 入口。
+    # e2e 接口的 gamma 与 rstd 顺序和 aclnn 接口相反，golden 与 third_party 均不能复用 aclnn 入口。
     golden = staticmethod(torch_rms_norm_grad_golden)
+    third_party = {"torch": TorchRmsNormGradXpuRef}
