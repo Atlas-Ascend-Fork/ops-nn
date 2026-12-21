@@ -160,6 +160,14 @@ bool CheckStreamKSKFp32SplitKSupport(const MatmulV3CompileInfo& compileInfo, con
         OP_LOGD(args.opName, "MatMulV3 tiling unenable state is DoStreamK mCnt[%lu], nCnt[%lu]", mCnt, nCnt);
         return false;
     }
+    // FP32保精度场景可绕过半核限制，按实际分块判断是否有尾块可切K
+    if (isSKSupport) {
+        uint64_t totalMNCnt = MathUtil::CeilDivision(args.mValue, runInfo.baseM) *
+                              MathUtil::CeilDivision(args.nValue, runInfo.baseN);
+        if (totalMNCnt % compileInfo.aicNum == 0UL) {
+            return false;
+        }
+    }
     OP_LOGI(args.opName, "MatMulV3 tiling enable state is DoBasicApiSplitK.");
     return true;
 }

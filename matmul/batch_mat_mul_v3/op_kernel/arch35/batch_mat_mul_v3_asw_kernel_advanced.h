@@ -108,9 +108,9 @@ __aicore__ inline void BatchMatMulAswKernel<A_TYPE, B_TYPE, C_TYPE, BIAS_TYPE, B
                              block_.params_.cBatchDimAll *
                                  static_cast<uint64_t>(block_.batchMatmulTilingData_->matMulTilingData.tCubeTiling.M) *
                                  static_cast<uint64_t>(block_.batchMatmulTilingData_->matMulTilingData.tCubeTiling.N));
-    biasGlobal_.SetGlobalBuffer(
-        reinterpret_cast<__gm__ BiasT*>(biasGM),
-        block_.batchMatmulTilingData_->matMulTilingData.tCubeTiling.N * block_.batchMatmulTilingData_->biasBatchDimAll);
+    biasGlobal_.SetGlobalBuffer(reinterpret_cast<__gm__ BiasT*>(biasGM),
+                                static_cast<uint64_t>(block_.batchMatmulTilingData_->matMulTilingData.tCubeTiling.N) *
+                                    block_.batchMatmulTilingData_->biasBatchDimAll);
 }
 
 template <class A_TYPE, class B_TYPE, class C_TYPE, class BIAS_TYPE, class BLOCK_TYPE, const MatmulConfig& MM_CFG,

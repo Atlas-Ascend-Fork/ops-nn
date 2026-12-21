@@ -131,7 +131,7 @@ public:
             // copy result from ub to gm
             AscendC::DataCopyExtParams copyParams{static_cast<uint16_t>(stageSize / blockShapeNAlign),
                                                   static_cast<uint32_t>(blockShapeN * sizeof(DataTypeOut)), 0,
-                                                  static_cast<uint32_t>((N - blockShapeN) * sizeof(DataTypeOut)), 0};
+                                                  GetGmRowStride<DataTypeOut>(N, blockShapeN), 0};
             AscendC::DataCopyPad<DataTypeOut>(outputGlobal_[offset], outputLocal, copyParams);
             stageOffset += stageSize;
             loop++;

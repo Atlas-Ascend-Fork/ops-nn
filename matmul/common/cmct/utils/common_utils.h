@@ -100,6 +100,13 @@ struct TileL1L0Param {
     uint64_t curKL0 = 0;
 };
 
+// DataCopyPad的GM行间隔以字节为单位，位宽随目标架构变化
+template <typename T>
+__aicore__ inline auto GetGmRowStride(uint64_t rowWidth, uint64_t copyWidth)
+{
+    return static_cast<decltype(AscendC::DataCopyExtParams::srcStride)>((rowWidth - copyWidth) * sizeof(T));
+}
+
 __aicore__ inline uint64_t LoadQuantScalarFromGm(GM_ADDR x3GmAddr)
 {
     return *reinterpret_cast<__gm__ uint64_t*>(x3GmAddr);
