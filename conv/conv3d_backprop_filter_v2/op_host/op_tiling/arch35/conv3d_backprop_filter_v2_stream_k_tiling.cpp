@@ -15,8 +15,10 @@
 
 #include "conv3d_backprop_filter_v2_stream_k_tiling.h"
 
+#include <algorithm>
 #include <map>
 #include <numeric>
+#include <vector>
 #include <util/math_util.h>
 #include <log/log.h>
 #include <graph/utils/type_utils.h>
@@ -32,6 +34,8 @@ constexpr uint32_t MN_STREAM_K = 2;
 constexpr uint64_t ONE_DIM = 1;
 constexpr uint32_t L0C_DTYPE_BYTE = 4; // 注意，修改此处值需要联动修改其它cc文件中同名的定义，后续优化，一份定义
 constexpr uint64_t SINGLE_BLOCK_ADD_THRESHOLD = 65536; // 与kernel侧SINGLE_BLOCK_ADD_THRESHOLD保持一致
+constexpr uint64_t MIN_BASE_K4_GROW_N = 2 * BLOCK_CUBE; // 2字节dtype放大baseN后baseK下限，过小导致K向搬运碎片化
+constexpr uint64_t MAX_TOTALCNT_4_GROW_N = 40; // 触发核间切K的totalCnt准入上界: 960下totalCnt>40时空闲核占比不足3/8
 
 bool Conv3DBackpropFilterV2StreamKTiling::IsCapable()
 {
@@ -206,6 +210,102 @@ void Conv3DBackpropFilterV2StreamKTiling::AdjustSmallCaseBaseBlockForSingleCoreN
     }
 }
 
+/*
+    触发核间切K：totalCnt ∈ (core_num/2, core_num) 时，coreStreamK整除向下取整为1，切K退化为NO_STREAMK，
+    近半数核全程空闲；既有调整只能缩小baseN（totalCnt向上凑），3x3卷积核下nValue对齐kh*kw*16粒度后
+    无有效候选。此处反向以kh*kw*16粒度放大blockBaseN（nCnt减小），把totalCnt压入[1, core_num/2]切K窗口，
+    完全复用既有核间切K（BatchDout/HWout仲裁、SetStepK4SplitMN、PostTiling blockDim）机制，kernel侧零改动。
+*/
+void Conv3DBackpropFilterV2StreamKTiling::AdjustBaseBlockByGrowN4StreamK(uint64_t mBlockCnt, uint64_t nBlockCnt)
+{
+    // 确定性计算不支持streamK；HW切kernel场景singleCoreN被强制为hkwkc0，放大baseN会与单核N语义失同步
+    if (deterNotSupportFormat_ || blockTiling_.isSplitKernelHW || nBlockCnt == 0) {
+        return;
+    }
+
+    struct GrowNCandidate {
+        uint64_t singleCoreN;
+        uint64_t totalCnt;
+        uint64_t usedCoreNum;
+        uint64_t blockBaseK;
+    };
+    const uint64_t coreNum = platformInfo_.core_num;
+    const uint64_t halfCoreNum = coreNum >> 1;
+    const uint64_t hkwkc0 = static_cast<uint64_t>(runInfo_.kh) * runInfo_.kw * BLOCK_CUBE;
+    const uint64_t batchDout = static_cast<uint64_t>(runInfo_.batch) * runInfo_.dout;
+    const uint64_t ho = static_cast<uint64_t>(runInfo_.ho);
+    // MTE2效率取决于搬运字节数: fp32的16元素与bf16的32元素每K元素列体积相同(64B), 4字节dtype下限折半
+    const uint64_t minBaseK4Grow = (dtypeByte_ >= static_cast<int32_t>(FP32_DATA_SIZE)) ?
+                                       static_cast<uint64_t>(BLOCK_CUBE) :
+                                       MIN_BASE_K4_GROW_N;
+    // singleCoreN随nCnt单调不增，相邻比较即可按singleCoreN去重
+    uint64_t prevSingleCoreN = 0;
+    std::vector<GrowNCandidate> candidates;
+    for (uint64_t nCnt = 1; nCnt < nBlockCnt; nCnt++) {
+        uint64_t singleCoreN = Ops::Base::CeilAlign(Ops::Base::CeilDiv(mmInfo_.nValue, nCnt), hkwkc0);
+        if (singleCoreN == prevSingleCoreN) {
+            continue;
+        }
+        prevSingleCoreN = singleCoreN;
+        uint64_t nCntFixed = Ops::Base::CeilDiv(mmInfo_.nValue, singleCoreN);
+        if (nCntFixed >= nBlockCnt) {
+            continue; // 对齐粒度后nCnt未实际减小，放大无效
+        }
+        uint64_t totalCnt = mBlockCnt * nCntFixed * runInfo_.kd * runInfo_.real_g;
+        if (totalCnt > halfCoreNum) {
+            continue; // 未落入[1, core_num/2]切K窗口，触发无效
+        }
+        if (singleCoreN * blockTiling_.blockBaseM * L0C_DTYPE_BYTE > platformInfo_.l0c_size) {
+            continue; // 超L0C单缓冲容量上限
+        }
+        uint64_t blockBaseK = GetBaseK(blockTiling_.blockBaseM, singleCoreN);
+        if (blockBaseK < minBaseK4Grow) {
+            continue; // baseK过小导致K向搬运碎片化
+        }
+        uint64_t coreStreamK = coreNum / totalCnt;
+        if (batchDout < coreStreamK && ho < coreStreamK) {
+            continue; // 切K维度（BatchDout/HWout）均无法承载分核数，切K退化
+        }
+        candidates.push_back({singleCoreN, totalCnt, std::min(coreNum, coreStreamK * totalCnt), blockBaseK});
+    }
+
+    // 优先核占用（usedCoreNum降序），其次K向搬运效率（baseK降序）
+    std::sort(candidates.begin(), candidates.end(), [](const GrowNCandidate& a, const GrowNCandidate& b) {
+        if (a.usedCoreNum != b.usedCoreNum) {
+            return a.usedCoreNum > b.usedCoreNum;
+        }
+        return a.blockBaseK > b.blockBaseK;
+    });
+
+    const BasicBlockTilingParamsArch35 backup = blockTiling_; // POD整体快照
+    for (const GrowNCandidate& cand : candidates) {
+        blockTiling_ = backup; // 每个候选从原始状态出发，防SetStepK4SplitMN内部状态污染
+        blockTiling_.blockBaseN = static_cast<uint32_t>(cand.singleCoreN);
+        blockTiling_.blockBaseK = static_cast<uint32_t>(cand.blockBaseK);
+        blockTiling_.dbL0C = (blockTiling_.blockBaseM * cand.singleCoreN * DB_ON * L0C_DTYPE_BYTE <=
+                              platformInfo_.l0c_size) ?
+                                 DB_ON :
+                                 DB_OFF;
+        SetStepK4SplitMN();
+        if (IsCurBlockL1Invalid()) {
+            continue;
+        }
+        const uint64_t finalTotalCnt = Ops::Base::CeilDiv(mmInfo_.mValue, blockTiling_.singleCoreM) *
+                                       Ops::Base::CeilDiv(mmInfo_.nValue, blockTiling_.singleCoreN) * runInfo_.kd *
+                                       runInfo_.real_g;
+        if (finalTotalCnt > halfCoreNum) {
+            continue;
+        }
+        OP_LOGI(opName_,
+                "StreamK grow baseN to trigger inter-core K split: blockBaseN from [%u] to [%u], blockBaseK from "
+                "[%u] to [%u], totalCnt [%lu], dbL0C[%u].",
+                backup.blockBaseN, blockTiling_.blockBaseN, backup.blockBaseK, blockTiling_.blockBaseK, finalTotalCnt,
+                blockTiling_.dbL0C);
+        return;
+    }
+    blockTiling_ = backup; // 全部候选失败，完整还原，保持既有NO_STREAMK行为
+}
+
 void Conv3DBackpropFilterV2StreamKTiling::AdjustSmallCaseBaseBlock()
 {
     // 扩维情况下，不允许调整基本块大小，否则和重排不兼容
@@ -239,6 +339,17 @@ void Conv3DBackpropFilterV2StreamKTiling::AdjustSmallCaseBaseBlock()
         OP_LOGD(opName_, "begin adjust the block baseN: totalCnt[%lu], coreNum[%u], baseN[%u], baseM[%u]", totalCnt,
                 platformInfo_.core_num, blockTiling_.blockBaseN, blockTiling_.blockBaseM);
         AdjustSmallCaseBaseBlockForSingleCoreN(mBlockCnt, nBlockCnt);
+    }
+
+    // N向缩小后totalCnt仍落在(core_num/2, core_num)时，反向放大baseN压低totalCnt进入切K窗口触发核间切K；
+    // 仅960准入，totalCnt>40后NO_STREAMK空闲核占比不足3/8(24/64)，收益有限，不再扰动既有tiling。
+    // 放大不要求N为宽边: baseM>baseN的2D映射族(如baseM=160/baseN=144)的nCnt同样有余量可降
+    mBlockCnt = Ops::Base::CeilDiv(mmInfo_.mValue, static_cast<uint64_t>(blockTiling_.singleCoreM));
+    nBlockCnt = Ops::Base::CeilDiv(mmInfo_.nValue, static_cast<uint64_t>(blockTiling_.singleCoreN));
+    totalCnt = mBlockCnt * nBlockCnt * runInfo_.kd * runInfo_.real_g;
+    if (IsSocVersion960() && totalCnt > (platformInfo_.core_num >> 1) && totalCnt <= MAX_TOTALCNT_4_GROW_N) {
+        OP_LOGD(opName_, "totalCnt still in (core_num/2, core_num), try grow block baseN: totalCnt[%lu]", totalCnt);
+        AdjustBaseBlockByGrowN4StreamK(mBlockCnt, nBlockCnt);
     }
 }
 

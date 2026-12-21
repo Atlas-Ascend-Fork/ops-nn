@@ -51,6 +51,8 @@ private:
 
     void AdjustSmallCaseBaseBlockForSingleCoreN(uint64_t mBlockCnt, uint64_t nBlockCnt);
 
+    void AdjustBaseBlockByGrowN4StreamK(uint64_t mBlockCnt, uint64_t nBlockCnt);
+
     uint64_t GetSingleShapeKByStreamK();
 
     uint64_t CalcMte2CountPerCore(uint64_t batchDoutPerCore, uint64_t singleCoreHo, uint64_t baseK, uint64_t stepKa,
