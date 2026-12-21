@@ -149,9 +149,9 @@ private:
         __ubuf__ float* xSubMeanUbAddr = (__ubuf__ float*)tmpTensor.GetPhyAddr();
         __ubuf__ float* tmpUbAddr = (__ubuf__ float*)tmpTensor.GetPhyAddr() + elemNum_;
 
-        if (tl_->rAlign <= VL_B32) {
+        if (tl_->r <= VL_B32) {
             CalculateMeanVarRLessThanVL(xInUbAddr, meanOutUbAddr, rstdOutUbAddr, xSubMeanUbAddr, currentANum);
-        } else if (tl_->rAlign <= VL_B32 + VL_B32) {
+        } else if (tl_->r <= VL_B32 + VL_B32) {
             CalculateMeanVarRLessThanTwoVL(xInUbAddr, meanOutUbAddr, rstdOutUbAddr, xSubMeanUbAddr, currentANum);
         } else if (tl_->rAlign <= VL_B32 * VL_B32 * NUM_TWO) {
             CalculateMeanVarRCommon<1>(xInUbAddr, meanOutUbAddr, rstdOutUbAddr, xSubMeanUbAddr, tmpUbAddr, currentANum);

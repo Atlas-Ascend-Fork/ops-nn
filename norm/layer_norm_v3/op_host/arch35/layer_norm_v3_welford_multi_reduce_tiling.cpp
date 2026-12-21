@@ -195,6 +195,11 @@ ge::graphStatus LayerNormV3WelfordMultiReduceTiling::DoLibApiTiling()
                     std::to_string(tileLength).c_str());
             return ge::GRAPH_FAILED;
         }
+        // N < tileLength 时 welfordUpdateTimes 为 0，仅剩尾块更新；收紧 tileLength 保证整块更新至少执行一次。
+        int64_t maxTileLength = n / TILELENGTH_STEP_SIZE * TILELENGTH_STEP_SIZE;
+        if (maxTileLength >= TILELENGTH_STEP_SIZE && tileLength > maxTileLength) {
+            tileLength = maxTileLength;
+        }
         td_.set_tileLength(tileLength);
         if (r0Align == 0) {
             OP_LOGE(

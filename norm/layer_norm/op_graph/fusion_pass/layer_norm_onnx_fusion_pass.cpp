@@ -60,7 +60,7 @@ constexpr uint16_t kHalfOneBits = 15360U;
 constexpr size_t kScalarDimNum = 1U;
 constexpr int64_t kScalarDimValue = 1L;
 
-const std::set<std::string> kSupportedNpuArchs = {"3510", "5102", "9201", "9202"};
+const std::set<std::string> kSupportedNpuArchs = {"3510", "5102", "9201", "9202", "5162"};
 
 enum class ClipForm { kNone, kMaxThenMin, kMinThenMax };
 
