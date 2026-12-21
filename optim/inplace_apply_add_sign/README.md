@@ -112,6 +112,9 @@ $$
 - var、m、grad三个张量输入必须具有相同的shape与数据类型。
 - lr、alpha、sign_decay、beta必须为标量：接受rank=0标量，也接受shape为(1,)的标量张量。
 - 张量输入的维度数不限。
+- float32舍入：算子在float32下计算m与var的更新时，m_out与var_out中的乘加采用单次舍入（乘加融合）；与将乘、加（减）分别计算并各自舍入的逐步float32求值相比，结果的末位可能不同，属正常现象。
+- sign(m_out)不连续：var的更新依赖sign(m_out)，其中m_out为m的更新结果。当m_out接近0时，sign在该处不连续，float32舍入可能使m_out变为0或取到与精确值相反的符号，此时极少数孤立元素上var的输出会与高精度参考值相差约$|lr \times sign\_decay \times grad|$（m_out变为0时）或其2倍（m_out取到相反符号时）。这是公式本身的性质，不是计算错误。
+- 取值范围：当float32输入（如lr、sign_decay）的绝对值接近float32可表示的最大值（约$3.4 \times 10^{38}$）时，中间量（如$alpha + sign\_decay \times sign(grad) \times sign(m\_out)$及其与lr的乘积）可能超出float32的表示范围而溢出为Inf或NaN。这是float32数据类型的取值范围限制，应避免此类极端输入。
 
 ## 调用说明
 

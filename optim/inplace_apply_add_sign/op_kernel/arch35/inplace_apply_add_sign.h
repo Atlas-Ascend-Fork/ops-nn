@@ -44,6 +44,53 @@ constexpr uint32_t SCALAR_UB_BYTES = sizeof(float) * 8;
 // 向量计算粒度对齐: 32B / sizeof(T)（fp32:8, half/bf16:16 元素）
 constexpr int64_t VEC_ALIGN_ELEMENTS = 8;
 
+// ============================================================================
+// 融合乘加 VF（dav-3510 寄存器级，单条向量指令内完成乘加，仅舍入一次）
+// ============================================================================
+
+// m_out 末步: dst = src0 * mul + src1，即 m_out = beta * m + (1 - beta) * grad 中的 beta * m 与梯度项相加。
+// mul 与 dst 可同址（逐块先读后写，原地更新）。
+template <typename T>
+__simd_vf__ inline void AddSignFusedMulAddVF(__ubuf__ T* dstAddr, __ubuf__ T* mulAddr, __ubuf__ T* src0Addr,
+                                             __ubuf__ T* src1Addr, uint32_t count)
+{
+    constexpr uint32_t ONE_REP_ELM = static_cast<uint32_t>(AscendC::GetVecLen() / sizeof(T));
+    uint16_t repTimes = static_cast<uint16_t>((count + ONE_REP_ELM - 1) / ONE_REP_ELM);
+    AscendC::Reg::RegTensor<T> dstReg, src0Reg, src1Reg;
+    AscendC::Reg::MaskReg mask;
+    for (uint16_t i = 0; i < repTimes; ++i) {
+        uint32_t off = i * ONE_REP_ELM;
+        uint32_t rem = count - off;
+        mask = AscendC::Reg::UpdateMask<T>(rem);
+        AscendC::Reg::LoadAlign(dstReg, mulAddr + off);
+        AscendC::Reg::LoadAlign(src0Reg, src0Addr + off);
+        AscendC::Reg::LoadAlign(src1Reg, src1Addr + off);
+        AscendC::Reg::FusedMulDstAdd(dstReg, src0Reg, src1Reg, mask); // dstReg = src0Reg * dstReg + src1Reg
+        AscendC::Reg::StoreAlign(dstAddr + off, dstReg, mask);
+    }
+}
+
+// var_out 末步: dst = src0 * src1 + addend，即 var_out = (-(lr * u')) * grad + var 中的乘积与 var 相加。
+template <typename T>
+__simd_vf__ inline void AddSignMulAddDstVF(__ubuf__ T* dstAddr, __ubuf__ T* src0Addr, __ubuf__ T* src1Addr,
+                                           __ubuf__ T* addendAddr, uint32_t count)
+{
+    constexpr uint32_t ONE_REP_ELM = static_cast<uint32_t>(AscendC::GetVecLen() / sizeof(T));
+    uint16_t repTimes = static_cast<uint16_t>((count + ONE_REP_ELM - 1) / ONE_REP_ELM);
+    AscendC::Reg::RegTensor<T> dstReg, src0Reg, src1Reg;
+    AscendC::Reg::MaskReg mask;
+    for (uint16_t i = 0; i < repTimes; ++i) {
+        uint32_t off = i * ONE_REP_ELM;
+        uint32_t rem = count - off;
+        mask = AscendC::Reg::UpdateMask<T>(rem);
+        AscendC::Reg::LoadAlign(dstReg, addendAddr + off);
+        AscendC::Reg::LoadAlign(src0Reg, src0Addr + off);
+        AscendC::Reg::LoadAlign(src1Reg, src1Addr + off);
+        AscendC::Reg::MulAddDst(dstReg, src0Reg, src1Reg, mask); // dstReg = src0Reg * src1Reg + dstReg
+        AscendC::Reg::StoreAlign(dstAddr + off, dstReg, mask);
+    }
+}
+
 template <typename T>
 class InplaceApplyAddSign {
 public:
@@ -278,11 +325,16 @@ __aicore__ inline void InplaceApplyAddSign<T>::ComputeUpdateFp32(
     AscendC::LocalTensor<float>& tmp0, AscendC::LocalTensor<float>& tmp1, int64_t count)
 {
     // m_out = beta * m + (1 - beta) * grad
-    AscendC::Muls(tmp0, mIn, beta_, count);
-    AscendC::PipeBarrier<PIPE_V>();
+    // 梯度项先独立舍入，beta * m 与之相加须单次舍入: 两个乘积各自舍入再相加会多一次舍入，
+    // |m_out| 接近 0 时更易舍入成 0 或错号，进而翻转 sign(m_out)
     AscendC::Muls(tmp1, gradIn, oneMinusBeta_, count);
     AscendC::PipeBarrier<PIPE_V>();
-    AscendC::Add(mOut, tmp0, tmp1, count);
+    AscendC::Duplicate(tmp0, beta_, count);
+    AscendC::PipeBarrier<PIPE_V>();
+    asc_vf_call<AddSignFusedMulAddVF<float>>(
+        reinterpret_cast<__ubuf__ float*>(mOut.GetPhyAddr()), reinterpret_cast<__ubuf__ float*>(mIn.GetPhyAddr()),
+        reinterpret_cast<__ubuf__ float*>(tmp0.GetPhyAddr()), reinterpret_cast<__ubuf__ float*>(tmp1.GetPhyAddr()),
+        static_cast<uint32_t>(count));
     AscendC::PipeBarrier<PIPE_V>();
 
     // sg = sign(grad), sm = sign(m_out)
@@ -300,13 +352,16 @@ __aicore__ inline void InplaceApplyAddSign<T>::ComputeUpdateFp32(
     AscendC::PipeBarrier<PIPE_V>();
 
     // var_out = var - (lr * u') * grad
-    // 结合顺序与 golden 逐位对齐: golden 计算 v - ((lr*update)*g)，
-    // 灾难性消差点上 (update*g)*lr 的舍入路径不同会产生单点大相对误差
-    AscendC::Muls(tmp0, tmp0, lr_, count);
+    // 结合顺序与参考实现一致: 先舍入 lr*u'，再与 grad 相乘后并入 var；
+    // 末步乘加须单次舍入: 乘积若独立舍入，在 var ≈ (lr*u')*grad 的相消点上
+    // 该次舍入会被放大为远大于单次舍入的相对误差。
+    // fl(u' * (-lr)) == -fl(lr*u')，取负并入标量乘不引入额外舍入
+    AscendC::Muls(tmp0, tmp0, -lr_, count);
     AscendC::PipeBarrier<PIPE_V>();
-    AscendC::Mul(tmp1, tmp0, gradIn, count);
-    AscendC::PipeBarrier<PIPE_V>();
-    AscendC::Sub(varOut, varIn, tmp1, count);
+    asc_vf_call<AddSignMulAddDstVF<float>>(
+        reinterpret_cast<__ubuf__ float*>(varOut.GetPhyAddr()), reinterpret_cast<__ubuf__ float*>(tmp0.GetPhyAddr()),
+        reinterpret_cast<__ubuf__ float*>(gradIn.GetPhyAddr()), reinterpret_cast<__ubuf__ float*>(varIn.GetPhyAddr()),
+        static_cast<uint32_t>(count));
     AscendC::PipeBarrier<PIPE_V>();
 }
 
@@ -343,8 +398,7 @@ __aicore__ inline void InplaceApplyAddSign<T>::Compute(int64_t count)
         AscendC::Cast<float, T>(gradFp32, gradLocal, AscendC::RoundMode::CAST_NONE, count);
         AscendC::PipeBarrier<PIPE_V>();
 
-        // m 就地写回 mFp32（mOut 别名 mIn，V-pipe 保序下 Muls(mIn) 先于 Add(mOut) 完成），
-        // var 结果写 varOutFp32（保留 varFp32 原值参与 Sub）
+        // m 就地写回 mFp32（mOut 与 mIn 同为 mFp32，融合乘加逐块先读后写），var 结果写 varOutFp32
         ComputeUpdateFp32(mFp32, gradFp32, varFp32, mFp32, varOutFp32, tmp0, tmp1, count);
 
         // CAST_RINT = IEEE 754 round-to-nearest-even，与 PyTorch .to()/TF 语义一致
