@@ -155,7 +155,7 @@ aclnnStatus aclnnAddmv(
         <li>1：ALLOW_FP32_DOWN_PRECISION，支持将输入数据降精度计算。</li>
         <li>2：USE_FP16，支持将输入降精度至FLOAT16计算。</li>
         <li>3：USE_HF32，支持将输入降精度至数据类型HFLOAT32计算。</li>
-        <li>4：USE_FP32_ADD。Atlas A2和Atlas A3系列产品将该值按0（KEEP_DTYPE）处理。</li></ul>
+        <li>4：USE_FP32_ADD。</li></ul>
       </td>
       <td>INT8</td>
       <td>-</td>
@@ -184,6 +184,9 @@ aclnnStatus aclnnAddmv(
     </tr>
   </tbody></table>
 
+  <!-- npu="A3,910b" id11 -->
+  - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：cubeMathType=4（USE_FP32_ADD）时，将该值按0（KEEP_DTYPE）处理。
+  <!-- end id11 -->
   <!-- npu="950,A3,910b" id7 -->
   - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：
     - cubeMathType=1，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算，当输入为其他数据类型时不做处理。

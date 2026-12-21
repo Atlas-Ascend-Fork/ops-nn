@@ -139,7 +139,7 @@ aclnnStatus aclnnGatherV3(
         <td>mode</td>
         <td>输入</td>
         <td>计算模式。</td>
-        <td>Atlas A2系列产品、Atlas A3系列产品：仅支持1，传入其他值报错。Ascend 950PR&950DT系列产品：忽略该参数。所有支持的产品均不通过mode提供负索引或越界索引支持，调用方必须保证索引有效。</td>
+        <td>所有支持的产品均不通过mode提供负索引或越界索引支持，调用方必须保证索引有效。</td>
         <td>INT64</td>
         <td>-</td>
         <td>-</td>

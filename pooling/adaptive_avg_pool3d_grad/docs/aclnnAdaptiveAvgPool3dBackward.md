@@ -126,11 +126,17 @@ aclnnStatus aclnnAdaptiveAvgPool3dBackward(
     </tr>
   </tbody></table>
 
+  <!-- npu="950,960,A3,910b" id14 -->
   - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>、<term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：`gradOutput`的D、H、W均为1时，`gradOutput`、`self`、`out`支持`DOUBLE`；D、H、W不均为1时，不支持`DOUBLE`。
+  <!-- end id14 -->
 
+  <!-- npu="310p" id15 -->
   - <term>Atlas推理系列产品</term>：支持`FLOAT32`、`FLOAT16`，不支持`BFLOAT16`；`DOUBLE`仅在`gradOutput`的D、H、W均为1时支持。
+  <!-- end id15 -->
 
+  <!-- npu="910" id16 -->
   - <term>Atlas训练系列产品</term>：仅支持`gradOutput`的D、H、W均为1的输入，此时支持`FLOAT32`、`FLOAT16`、`DOUBLE`，不支持`BFLOAT16`。
+  <!-- end id16 -->
 
 - **返回值：**
 
@@ -179,7 +185,9 @@ aclnnStatus aclnnAdaptiveAvgPool3dBackward(
       </tr>
     </tbody>
     </table>
-    Ascend 950PR&950DT系列产品、Ascend 960DT系列产品：gradOutput、self的shape的N轴取值可以为0。
+    <!-- npu="950,960" id17 -->
+    - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：`gradOutput`、`self`的shape的N轴取值可以为0。
+    <!-- end id17 -->
 
 ## aclnnAdaptiveAvgPool3dBackward
 
@@ -234,9 +242,15 @@ aclnnStatus aclnnAdaptiveAvgPool3dBackward(
   <!-- end id12 -->
 
 - 数据类型支持范围与`gradOutput`的D、H、W维度相关：
+  <!-- npu="950,960,A3,910b" id18 -->
   - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>、<term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：`gradOutput`的D、H、W均为1时支持`FLOAT32`、`FLOAT16`、`BFLOAT16`、`DOUBLE`；D、H、W不均为1时支持`FLOAT32`、`FLOAT16`、`BFLOAT16`。
+  <!-- end id18 -->
+  <!-- npu="310p" id19 -->
   - <term>Atlas推理系列产品</term>：支持`FLOAT32`、`FLOAT16`，不支持`BFLOAT16`；`DOUBLE`仅在`gradOutput`的D、H、W均为1时支持。
+  <!-- end id19 -->
+  <!-- npu="910" id20 -->
   - <term>Atlas训练系列产品</term>：仅支持`gradOutput`的D、H、W均为1的输入，此时支持`FLOAT32`、`FLOAT16`、`DOUBLE`，不支持`BFLOAT16`。
+  <!-- end id20 -->
 
 ## 调用示例
 

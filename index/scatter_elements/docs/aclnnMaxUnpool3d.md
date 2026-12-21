@@ -306,9 +306,9 @@ aclnnStatus aclnnMaxUnpool3d(
 
 - 确定性计算：
 
-  <!-- npu="950" id7 -->
+  <!-- npu="950" id9 -->
   - <term>Ascend 950PR&950DT系列产品</term>：aclnnMaxUnpool3d默认非确定性实现，支持通过aclrtCtxSetSysParamOpt开启确定性。当多个不同值写入同一输出位置时，该位置的结果可能随执行顺序变化。可通过 `aclrtCtxSetSysParamOpt` 将 `ACL_OPT_DETERMINISTIC` 设为 `1`，开启[确定性计算](../../../docs/zh/context/determinism_compute.md)。
-  <!-- end id7 -->
+  <!-- end id9 -->
   <!-- npu="A3,910b" id8 -->
   - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：aclnnMaxUnpool3d默认确定性实现。
   <!-- end id8 -->

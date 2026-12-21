@@ -272,10 +272,14 @@ aclnnStatus aclnnInplaceAddmm(
         <td>out和mat1@mat2 shape不一致。</td>
       </tr>
       <tr>
-        <td>cubeMathType取值不符合当前产品的要求。例如，Ascend 950PR&950DT系列产品上cubeMathType不在[0, 4]范围内。</td>
+        <td>cubeMathType取值不符合当前产品的要求。</td>
       </tr>
     </tbody>
     </table>
+
+<!-- npu="950" id18 -->
+- <term>Ascend 950PR&950DT系列产品</term>：cubeMathType不在[0, 4]范围内时，第一段接口返回ACLNN_ERR_PARAM_INVALID。
+<!-- end id18 -->
 
 ## aclnnAddmm
 
@@ -491,10 +495,14 @@ aclnnStatus aclnnInplaceAddmm(
           <td>selfRef的维度不是二维，或shape与mat1@mat2的结果不一致。</td>
         </tr>
         <tr>
-          <td>cubeMathType取值不符合当前产品的要求。例如，Ascend 950PR&950DT系列产品上cubeMathType不在[0, 4]范围内。</td>
+          <td>cubeMathType取值不符合当前产品的要求。</td>
         </tr>
       </tbody>
       </table>
+
+<!-- npu="950" id19 -->
+- <term>Ascend 950PR&950DT系列产品</term>：cubeMathType不在[0, 4]范围内时，第一段接口返回ACLNN_ERR_PARAM_INVALID。
+<!-- end id19 -->
 
 ## aclnnInplaceAddmm
 

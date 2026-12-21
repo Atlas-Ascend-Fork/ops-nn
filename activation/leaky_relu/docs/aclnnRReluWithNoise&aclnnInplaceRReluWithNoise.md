@@ -184,7 +184,7 @@ aclnnStatus aclnnInplaceRReluWithNoise(
       <td>offset（int64_t）</td>
       <td>输入</td>
       <td>随机数生成器的偏移量，影响生成的随机数序列的位置。</td>
-      <td>偏移量设置后，生成的随机数序列会从指定位置开始；值域为[0, 2^63-1]。Ascend 950PR&950DT系列产品在训练模式下会校验offset为4的倍数，其他产品不做该校验。</td>
+      <td>偏移量设置后，生成的随机数序列会从指定位置开始；值域为[0, 2^63-1]。</td>
       <td>INT64</td>
       <td>-</td>
       <td>-</td>
@@ -522,7 +522,9 @@ aclnnStatus aclnnInplaceRReluWithNoise(
 
 - 确定性计算：
   - aclnnRReluWithNoise&aclnnInplaceRReluWithNoise默认确定性实现。
-- training=true时，Ascend 950PR&950DT系列产品（DAV_3510）会校验offset为4的倍数，不满足时返回ACLNN_ERR_PARAM_INVALID；其他产品接口层不做上述校验。
+<!-- npu="950" id9 -->
+- training=true时，<term>Ascend 950PR&950DT系列产品</term>（DAV_3510）会校验offset为4的倍数，不满足时返回ACLNN_ERR_PARAM_INVALID；其他产品接口层不做上述校验。
+<!-- end id9 -->
 
 ## 调用示例
 

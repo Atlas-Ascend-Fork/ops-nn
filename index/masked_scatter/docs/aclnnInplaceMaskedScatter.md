@@ -98,7 +98,7 @@ aclnnStatus aclnnInplaceMaskedScatter(
         <td>source</td>
         <td>输入</td>
         <td>输入Tensor。</td>
-        <td>source元素数量需要由调用方保证大于等于mask广播到selfRef的shape后值为true的元素数量，接口不校验该约束；不满足时不保证计算结果的正确性，也不保证返回错误码。source为空Tensor时：Atlas A2系列产品、Atlas A3系列产品上接口返回成功，workspaceSize=0；Ascend 950PR&950DT系列产品上接口不做校验。</td>
+        <td>source元素数量需要由调用方保证大于等于mask广播到selfRef的shape后值为true的元素数量，接口不校验该约束；不满足时不保证计算结果的正确性，也不保证返回错误码。</td>
         <td>与selfRef相同</td>
         <td>ND</td>
         <td>0-8</td>
@@ -125,6 +125,13 @@ aclnnStatus aclnnInplaceMaskedScatter(
         <td>-</td>
       </tr>
     </tbody></table>
+
+<!-- npu="A3,910b" id8 -->
+- <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：source为空Tensor时，接口返回成功，workspaceSize=0。
+<!-- end id8 -->
+<!-- npu="950" id9 -->
+- <term>Ascend 950PR&950DT系列产品</term>：source为空Tensor时，接口不做校验。
+<!-- end id9 -->
 
 - **返回值**
 

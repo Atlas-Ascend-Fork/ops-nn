@@ -233,8 +233,8 @@ aclnnStatus aclnnThnnFusedGruCellBackward(
       <td>gradHy、storage、gradInputGatesOut、gradHiddenGatesOut、gradHxOut、workspaceSize、executor存在空指针；或hasBias=true时gradInputBiasOutOptional、gradHiddenBiasOutOptional存在空指针。</td>
     </tr>
     <tr>
-      <td rowspan="7"> ACLNN_ERR_PARAM_INVALID </td>
-      <td rowspan="7"> 161002 </td>
+      <td rowspan="6"> ACLNN_ERR_PARAM_INVALID </td>
+      <td rowspan="6"> 161002 </td>
       <td>gradHy或storage的数据类型不在支持的范围之内（仅支持FLOAT、FLOAT16、BFLOAT16）。</td>
     </tr>
     <tr>
@@ -251,9 +251,6 @@ aclnnStatus aclnnThnnFusedGruCellBackward(
     </tr>
     <tr>
       <td>输出的shape与派生期望不符（gradInputGatesOut、gradHiddenGatesOut期望(B, 3H)，gradHxOut期望(B, H)，两路bias在hasBias=true时期望(3H,)）。</td>
-    </tr>
-    <tr>
-      <td>当前芯片非Ascend 950PR&950DT系列产品（IsRegbase门控拒绝：本算子仅支持Ascend 950PR&950DT系列产品）。</td>
     </tr>
     </tbody></table>
 
@@ -295,7 +292,9 @@ aclnnStatus aclnnThnnFusedGruCellBackward(
 
 - 空Tensor：支持空Tensor输入。B=0（空batch）或H=0（空hidden）为合法退化——门梯度与gradHx输出为空；hasBias=true且B=0时两路bias输出为全零 (3H,)；hasBias=false时两路bias输出为空张量 (0,)（该形态下两槽亦可传空指针或任意张量，原样返回不读不写）。
 
+<!-- npu="950" id7 -->
 - <term>Ascend 950PR&950DT系列产品</term>：仅支持该产品型号，不支持其他产品。
+<!-- end id7 -->
 
 ## 调用示例
 

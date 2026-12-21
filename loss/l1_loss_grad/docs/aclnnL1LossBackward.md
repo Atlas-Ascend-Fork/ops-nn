@@ -202,7 +202,7 @@ aclnnStatus aclnnL1LossBackward(
         <td class="tg-0pky">数据类型推导成功，但推导结果无法cast到gradInput的数据类型。例如推导结果为FLOAT而gradInput为INT32。</td>
       </tr>
       <tr>
-        <td class="tg-0pky">数据类型推导成功且可cast到gradInput，但推导结果不在当前产品支持的数据类型范围之内。例如在<term>Atlas训练系列产品</term>或<term>Atlas推理系列产品</term>上推导结果为BFLOAT16，或在任意产品上推导结果为UINT16、INT32等非上表所列类型。</td>
+        <td class="tg-0pky">数据类型推导成功且可cast到gradInput，但推导结果不在当前产品支持的数据类型范围之内。例如推导结果为UINT16、INT32等非上表所列类型。</td>
       </tr>
       <tr>
         <td class="tg-0pky">gradOutput、self、target或gradInput的维度超过8维。</td>

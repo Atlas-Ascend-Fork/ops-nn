@@ -307,7 +307,7 @@ aclnnStatus aclnnAddRmsNormCast(
   - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：数据格式与ND排布不同（如FRACTAL_NZ）时aclnn入口以161002拒绝，NHWC/NCHW等连续排布格式不受影响。
   <!-- end id12 -->
   <!-- npu="A3,910b" id13 -->
-  - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：算子配置按FormatAgnostic标注，非ND格式在aclnn入口的拒绝行为与<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>可能不同。
+  - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：算子配置按FormatAgnostic标注，非ND格式在aclnn入口的拒绝行为与上述产品可能不同。
   <!-- end id13 -->
 
 ## 调用示例

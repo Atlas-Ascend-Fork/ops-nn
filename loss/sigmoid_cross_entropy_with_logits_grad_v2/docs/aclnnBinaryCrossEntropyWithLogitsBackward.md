@@ -60,7 +60,9 @@
 
   `weightOptional`、`posWeightOptional`与`self`、`target`、`gradOutput`按broadcast规则对齐后逐元素参与计算。
 
-  在Atlas训练系列产品（Ascend 910）上，计算sigmoid前会将 $x$ 取下限 $-\ln(3.4\times10^{38})\approx-88.7$，即 $x=\max(x, -\ln(3.4\times10^{38}))$，以避免指数运算溢出。
+  <!-- npu="910" id8 -->
+  在<term>Atlas训练系列产品</term>（Ascend 910）上，计算sigmoid前会将 $x$ 取下限 $-\ln(3.4\times10^{38})\approx-88.7$，即 $x=\max(x, -\ln(3.4\times10^{38}))$，以避免指数运算溢出。
+  <!-- end id8 -->
 
 ## 函数原型
 

@@ -389,7 +389,9 @@ aclnnStatus aclnnTransposeQuantBatchMatMul(
 
 ## 调用示例
 
-Atlas A2和Atlas A3系列产品请参考[INT8 W8A8示例](../examples/arch22/test_aclnn_transpose_quant_batch_mat_mul.cpp)。下方FP8示例适用于Ascend 950PR&950DT系列产品。
+<!-- npu="A3,910b,950" id9 -->
+<term>Atlas A2系列产品</term>和<term>Atlas A3系列产品</term>请参考[INT8 W8A8示例](../examples/arch22/test_aclnn_transpose_quant_batch_mat_mul.cpp)。下方FP8示例适用于<term>Ascend 950PR&950DT系列产品</term>。
+<!-- end id9 -->
 
 示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 

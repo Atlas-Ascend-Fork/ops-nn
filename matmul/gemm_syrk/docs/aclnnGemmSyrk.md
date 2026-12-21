@@ -289,9 +289,9 @@ aclnnStatus aclnnGemmSyrk(
 
 - 确定性说明：
 
-  <!-- npu="950" id11 -->
+  <!-- npu="950,960" id12 -->
   - <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：aclnnGemmSyrk默认确定性实现（每个输出tile由单条Mmad链按固定顺序累加，无原子操作与切K归约）。
-  <!-- end id11 -->
+  <!-- end id12 -->
 
 - m、k各维度及多维Batch乘积的取值范围为[0, 2147483647]。
 - k为0或alpha为0时，接口自动路由为逐元素计算C = β × C（`l0op::Muls`），不进入matmul计算路径；此时若β为0则输出全0（`l0op::ZerosLike`）。

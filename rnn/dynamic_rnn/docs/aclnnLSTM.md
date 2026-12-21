@@ -21,7 +21,9 @@
 - <term>Atlas训练系列产品</term>：支持
 <!-- end id6 -->
 
-下文将上述Ascend 950PR&950DT系列产品、Atlas A3系列产品和Atlas A2系列产品分别简称为950系列、A3系列和A2系列。
+<!-- npu="950,A3,910b" id9 -->
+下文将上述<term>Ascend 950PR&950DT系列产品</term>、<term>Atlas A3系列产品</term>和<term>Atlas A2系列产品</term>分别简称为950系列、A3系列和A2系列。
+<!-- end id9 -->
 
 ## 功能说明
 

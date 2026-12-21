@@ -164,7 +164,7 @@ aclnnStatus aclnnGroupNormSilu(
         <td>meanOut（aclTensor*）</td>
         <td>输出</td>
         <td>公式中的meanOut。</td>
-        <td>数据类型与self保持一致（Ascend 950PR&950DT系列产品上当gamma或beta不为空时与gamma/beta相同），shape中N是self第1维的大小。</td>
+        <td>数据类型与self保持一致，shape中N是self第1维的大小。</td>
         <td>FLOAT16、FLOAT、BFLOAT16</td>
         <td>ND</td>
         <td>(N, group)</td>
@@ -174,7 +174,7 @@ aclnnStatus aclnnGroupNormSilu(
         <td>rstdOut（aclTensor*）</td>
         <td>输出</td>
         <td>公式中的rstdOut。</td>
-        <td>数据类型与self保持一致（Ascend 950PR&950DT系列产品上当gamma或beta不为空时与gamma/beta相同），shape中N是self第1维的大小。</td>
+        <td>数据类型与self保持一致，shape中N是self第1维的大小。</td>
         <td>FLOAT16、FLOAT、BFLOAT16</td>
         <td>ND</td>
         <td>(N, group)</td>

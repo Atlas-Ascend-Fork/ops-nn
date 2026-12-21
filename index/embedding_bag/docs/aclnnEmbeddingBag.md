@@ -93,8 +93,10 @@
 
   <!-- end id8 -->
 
-- 在Ascend 950PR&950DT系列产品上，当indices的shape为(numBags, bagLength)时，offsets可传nullptr，每行对应一个bag。此时output的shape为(numBags, embeddingDim)，offset2bag为(numBags * bagLength,)，bagSize为(numBags,)，max模式的maxIndices为(numBags, embeddingDim)，sum/mean模式为(0,)。省略offsets时，辅助输出的数据类型与indices一致，indices须为INT32或INT64；includeLastOffset不影响2D indices。当indices为1D时，必须提供offsets。
-- Ascend 950PR&950DT系列产品的空Tensor约束：当weight、indices或1D indices使用的offsets为空Tensor时，仅支持output、offset2bag、bagSize和maxIndices均为空Tensor，否则返回ACLNN_ERR_PARAM_INVALID。
+<!-- npu="950" id12 -->
+- 在<term>Ascend 950PR&950DT系列产品</term>上，当indices的shape为(numBags, bagLength)时，offsets可传nullptr，每行对应一个bag。此时output的shape为(numBags, embeddingDim)，offset2bag为(numBags * bagLength,)，bagSize为(numBags,)，max模式的maxIndices为(numBags, embeddingDim)，sum/mean模式为(0,)。省略offsets时，辅助输出的数据类型与indices一致，indices须为INT32或INT64；includeLastOffset不影响2D indices。当indices为1D时，必须提供offsets。
+- <term>Ascend 950PR&950DT系列产品</term>的空Tensor约束：当weight、indices或1D indices使用的offsets为空Tensor时，仅支持output、offset2bag、bagSize和maxIndices均为空Tensor，否则返回ACLNN_ERR_PARAM_INVALID。
+<!-- end id12 -->
 
 ## 函数原型
 
@@ -157,7 +159,7 @@ aclnnStatus aclnnEmbeddingBag(
         <td>weight</td>
         <td>输入</td>
         <td>词嵌入矩阵，包含所有词的嵌入向量。</td>
-        <td>支持空Tensor。Ascend 950PR&950DT系列产品上，当weight为空Tensor时，仅支持所有输出均为空Tensor，否则返回ACLNN_ERR_PARAM_INVALID。</td>
+        <td>支持空Tensor。</td>
         <td>FLOAT、FLOAT16、BFLOAT16</td>
         <td>ND</td>
         <td>2</td>
@@ -167,7 +169,7 @@ aclnnStatus aclnnEmbeddingBag(
         <td>indices</td>
         <td>输入</td>
         <td>包含索引的张量，指定要从weight中提取哪些词的嵌入向量。</td>
-        <td>取值范围为[0, weight.shape[0])，不支持负数和越界值。支持空Tensor。Ascend 950PR&950DT系列产品上，当indices为空Tensor时，仅支持所有输出均为空Tensor，否则返回ACLNN_ERR_PARAM_INVALID。</td>
+        <td>取值范围为[0, weight.shape[0])，不支持负数和越界值。支持空Tensor。</td>
         <td>INT32、INT64、INT16、INT8、UINT8</td>
         <td>ND</td>
         <td>1-2</td>
@@ -177,7 +179,7 @@ aclnnStatus aclnnEmbeddingBag(
         <td>offsets</td>
         <td>可选输入</td>
         <td>用于将indices分割成多个bag的偏移量张量。</td>
-        <td>元素需按升序排列。支持空Tensor，但includeLastOffset为true时offsets不能为空Tensor，需至少包含最后一个边界元素。Ascend 950PR&950DT系列产品上，1D indices使用的offsets为空Tensor时，仅支持所有输出均为空Tensor，否则返回ACLNN_ERR_PARAM_INVALID。</td>
+        <td>元素需按升序排列。支持空Tensor，但includeLastOffset为true时offsets不能为空Tensor，需至少包含最后一个边界元素。</td>
         <td>INT32、INT64、INT16、INT8、UINT8</td>
         <td>ND</td>
         <td>0-1</td>
@@ -247,7 +249,7 @@ aclnnStatus aclnnEmbeddingBag(
         <td>output</td>
         <td>输出</td>
         <td>词嵌入矩阵聚合后的结果。</td>
-        <td>支持空Tensor。仅当weight、indices或1D indices使用的offsets为空Tensor时可为空Tensor；Ascend 950PR&950DT系列产品上此时需与其余输出同时为空Tensor，否则返回ACLNN_ERR_PARAM_INVALID。</td>
+        <td>支持空Tensor。仅当weight、indices或1D indices使用的offsets为空Tensor时可为空Tensor。</td>
         <td>与weight一致</td>
         <td>ND</td>
         <td>2</td>
@@ -257,7 +259,7 @@ aclnnStatus aclnnEmbeddingBag(
         <td>offset2bag</td>
         <td>输出</td>
         <td>记录每个输入索引所属的bag编号。</td>
-        <td>offset2bag的shape按功能说明中的规则推导，数据类型由调用方在支持范围内指定。支持空Tensor，为空Tensor时不写出offset2bag结果；Ascend 950PR&950DT系列产品上，当weight、indices或1D indices使用的offsets为空Tensor时，offset2bag也需为空Tensor，否则返回ACLNN_ERR_PARAM_INVALID。</td>
+        <td>offset2bag的shape按功能说明中的规则推导，数据类型由调用方在支持范围内指定。支持空Tensor，为空Tensor时不写出offset2bag结果。</td>
         <td>INT32、INT64</td>
         <td>ND</td>
         <td>0-1</td>
@@ -267,7 +269,7 @@ aclnnStatus aclnnEmbeddingBag(
         <td>bagSize</td>
         <td>输出</td>
         <td>每个bag的大小。</td>
-        <td>bagSize的shape按功能说明中的规则推导，数据类型由调用方在支持范围内指定。支持空Tensor。仅当weight、indices或1D indices使用的offsets为空Tensor时可为空Tensor；Ascend 950PR&950DT系列产品上此时需与其余输出同时为空Tensor，否则返回ACLNN_ERR_PARAM_INVALID。</td>
+        <td>bagSize的shape按功能说明中的规则推导，数据类型由调用方在支持范围内指定。支持空Tensor。仅当weight、indices或1D indices使用的offsets为空Tensor时可为空Tensor。</td>
         <td>INT32、INT64</td>
         <td>ND</td>
         <td>0-1</td>
@@ -277,7 +279,7 @@ aclnnStatus aclnnEmbeddingBag(
         <td>maxIndices</td>
         <td>输出</td>
         <td>当mode为max时，记录每个bag中各嵌入分量的最大值对应的行索引。</td>
-        <td>maxIndices的shape按功能说明中的规则推导，数据类型由调用方在支持范围内指定。支持空Tensor。Ascend 950PR&950DT系列产品上，sum、mean模式下maxIndices的shape固定为(0,)，即空Tensor；max模式下，仅当weight、indices或1D indices使用的offsets为空Tensor时可为空Tensor，此时需与其余输出同时为空Tensor，否则返回ACLNN_ERR_PARAM_INVALID。</td>
+        <td>maxIndices的shape按功能说明中的规则推导，数据类型由调用方在支持范围内指定。支持空Tensor。</td>
         <td>INT32、INT64</td>
         <td>ND</td>
         <td>max模式为2维；sum、mean模式为1维。</td>
@@ -312,6 +314,13 @@ aclnnStatus aclnnEmbeddingBag(
   <!-- end id9 -->
   <!-- npu="950" id10 -->
   - <term>Ascend 950PR&950DT系列产品</term>：indices支持1-2维，非nullptr的perSampleWeights支持1-2维。
+  - <term>Ascend 950PR&950DT系列产品</term>：weight为空Tensor时，仅支持所有输出均为空Tensor，否则返回ACLNN_ERR_PARAM_INVALID。
+  - <term>Ascend 950PR&950DT系列产品</term>：indices为空Tensor时，仅支持所有输出均为空Tensor，否则返回ACLNN_ERR_PARAM_INVALID。
+  - <term>Ascend 950PR&950DT系列产品</term>：1D indices使用的offsets为空Tensor时，仅支持所有输出均为空Tensor，否则返回ACLNN_ERR_PARAM_INVALID。
+  - <term>Ascend 950PR&950DT系列产品</term>：output仅在weight、indices或1D indices使用的offsets为空Tensor时可为空Tensor，此时需与其余输出同时为空Tensor，否则返回ACLNN_ERR_PARAM_INVALID。
+  - <term>Ascend 950PR&950DT系列产品</term>：weight、indices或1D indices使用的offsets为空Tensor时，offset2bag也需为空Tensor，否则返回ACLNN_ERR_PARAM_INVALID。
+  - <term>Ascend 950PR&950DT系列产品</term>：bagSize仅在weight、indices或1D indices使用的offsets为空Tensor时可为空Tensor，此时需与其余输出同时为空Tensor，否则返回ACLNN_ERR_PARAM_INVALID。
+  - <term>Ascend 950PR&950DT系列产品</term>：sum、mean模式下maxIndices的shape固定为(0,)，即空Tensor；max模式下，仅当weight、indices或1D indices使用的offsets为空Tensor时可为空Tensor，此时需与其余输出同时为空Tensor，否则返回ACLNN_ERR_PARAM_INVALID。
   <!-- end id10 -->
 
 - **返回值**
@@ -338,8 +347,8 @@ aclnnStatus aclnnEmbeddingBag(
       <td>weight、indices、output、offset2bag、bagSize或maxIndices是空指针，或indices为1D时offsets是空指针，或workspaceSize、executor是空指针。</td>
       </tr>
       <tr>
-      <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="8">161002</td>
+      <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="7">161002</td>
       <td>weight数据类型不在支持范围内，weight维度不是2维。</td>
       </tr>
       <tr>
@@ -360,11 +369,11 @@ aclnnStatus aclnnEmbeddingBag(
       <tr>
       <td>offset2bag、bagSize、maxIndices数据类型和shape与推导得到的数据类型和shape不符。</td>
       </tr>
-      <tr>
-      <td>Ascend 950PR&950DT系列产品上，weight、indices或1D indices使用的offsets为空Tensor，但至少一个输出Tensor非空。</td>
-      </tr>
     </tbody>
     </table>
+  <!-- npu="950" id13 -->
+  Ascend 950PR&950DT系列产品：weight、indices或1D indices使用的offsets为空Tensor，但至少一个输出Tensor非空。
+  <!-- end id13 -->
 
 ## aclnnEmbeddingBag
 
