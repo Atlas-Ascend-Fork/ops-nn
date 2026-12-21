@@ -910,7 +910,7 @@ bool Conv2DPostCubeToExtendConv2DFusionPass::SetWeightFractalZDesc(TensorDesc& w
     int64_t cinPerGroup = oriDims[cIdx];
     int64_t enlargeCin = std::lcm(cinPerGroup, c0) / cinPerGroup;
     int64_t enlargeCout = std::lcm(coutPerGroup, FRACTAL_Z_N0) / coutPerGroup;
-    int64_t enlarge = std::min(std::lcm(enlargeCin, enlargeCout), groupsSafe);
+    int64_t enlarge = std::max<int64_t>(1, std::min(std::lcm(enlargeCin, enlargeCout), groupsSafe));
     int64_t groupOpt = (groupsSafe + enlarge - 1) / enlarge;
     int64_t cinOpt = (cinPerGroup * enlarge + c0 - 1) / c0 * c0;
     int64_t coutOpt = (coutPerGroup * enlarge + FRACTAL_Z_N0 - 1) / FRACTAL_Z_N0 * FRACTAL_Z_N0;
