@@ -17,6 +17,7 @@
 #define SWIGLU_GROUP_QUANT_GRAD_TILING_UTILS_H
 
 #include <cmath>
+#include <limits>
 
 #include "register/op_impl_registry.h"
 #include "util/math_util.h"
@@ -536,11 +537,24 @@ inline ge::graphStatus GetTotalTokens(const gert::StorageShape* shape, uint32_t&
     if (shape == nullptr) {
         return ge::GRAPH_FAILED;
     }
-    totalTokens = 1;
-    size_t dimNum = shape->GetStorageShape().GetDimNum();
-    for (size_t i = 0; i < dimNum - 1; i++) {
-        totalTokens *= static_cast<uint32_t>(shape->GetStorageShape().GetDim(i));
+    const gert::Shape& storageShape = shape->GetStorageShape();
+    size_t dimNum = storageShape.GetDimNum();
+    if (dimNum == 0) {
+        return ge::GRAPH_FAILED;
     }
+    constexpr uint64_t maxUint32 = std::numeric_limits<uint32_t>::max();
+    uint64_t total = 1;
+    for (size_t i = 0; i + 1 < dimNum; ++i) {
+        int64_t dim = storageShape.GetDim(i);
+        if (dim < 0 || (dim > 0 && total > maxUint32 / static_cast<uint64_t>(dim))) {
+            return ge::GRAPH_FAILED;
+        }
+        total *= static_cast<uint64_t>(dim);
+        if (total > maxUint32) {
+            return ge::GRAPH_FAILED;
+        }
+    }
+    totalTokens = static_cast<uint32_t>(total);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -662,7 +676,9 @@ inline ge::graphStatus SetBasicTilingData(const gert::TilingContext* context,
     }
     uint32_t totalTokens = 0;
     if (GetTotalTokens(gradYShape, totalTokens) != ge::GRAPH_SUCCESS) {
-        OP_LOGE(context->GetNodeName(), "Get total tokens failed.");
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "grad_y",
+                                              Ops::Base::ToString(gradYShape->GetStorageShape()).c_str(),
+                                              "The product of all dimensions except the last must be within uint32");
         return ge::GRAPH_FAILED;
     }
     uint32_t dimH = static_cast<uint32_t>(
