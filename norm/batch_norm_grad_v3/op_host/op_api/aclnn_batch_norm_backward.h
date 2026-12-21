@@ -19,7 +19,7 @@ extern "C" {
 #endif
 
 /**
- * @brief aclnnBatchNormBackwardBackward的第一段接口，根据具体的计算流程，计算workspace大小。
+ * @brief aclnnBatchNormBackward的第一段接口，根据具体的计算流程，计算workspace大小。
  * @domain aclnn_ops_train
  */
 ACLNN_API aclnnStatus aclnnBatchNormBackwardGetWorkspaceSize(const aclTensor* gradOut, const aclTensor* input,

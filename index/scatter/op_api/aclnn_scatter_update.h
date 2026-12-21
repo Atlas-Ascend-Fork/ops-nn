@@ -24,7 +24,7 @@ extern "C" {
 #endif
 
 /**
- * @brief aclnnScatterUpdate的第一段接口，根据具体的计算流程，计算workspace大小。
+ * @brief aclnnInplaceScatterUpdate的第一段接口，根据具体的计算流程，计算workspace大小。
  * @domain aclnn_ops_infer
  *
  * 算子功能： 将tensor updates中的值按指定的轴axis和索引indices逐个更新tensor data中的值。该算子为自定义算子语义,
@@ -45,7 +45,7 @@ ACLNN_API aclnnStatus aclnnInplaceScatterUpdateGetWorkspaceSize(aclTensor* data,
                                                                 uint64_t* workspaceSize, aclOpExecutor** executor);
 
 /**
- * @brief: aclnnScatterUpdate的第二段接口，用于执行计算
+ * @brief: aclnnInplaceScatterUpdate的第二段接口，用于执行计算
  *
  * 算子功能: 将tensor updates中的值按指定的轴axis和索引indices逐个更新tensor data中的值。该算子为自定义算子语义,
  * 无对应的tensorflow或pytorch接口。

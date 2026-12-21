@@ -81,7 +81,7 @@ ACLNN_API aclnnStatus aclnnInplaceIndexCopyGetWorkspaceSize(aclTensor* selfRef, 
                                                             aclOpExecutor** executor);
 
 /**
- * @brief aclnnInplacePut的第二段接口，用于执行计算。
+ * @brief aclnnInplaceIndexCopy的第二段接口，用于执行计算。
  *
  * 算子功能：将index张量中元素值作为索引，针对指定轴dim，把source中元素复制到selfRef的对应位置上。
  *

@@ -18,7 +18,7 @@ extern "C" {
 #endif
 
 /**
- * @brief aclnnMaskedScatter的第一段接口，根据具体的计算流程，计算workspace大小。
+ * @brief aclnnInplaceMaskedScatter的第一段接口，根据具体的计算流程，计算workspace大小。
  * @domain aclnn_ops_infer
  *
  * 算子功能：根据掩码mask张量中元素为True的位置，复制source中的元素到selfRef对应的位置上。
@@ -51,7 +51,7 @@ ACLNN_API aclnnStatus aclnnInplaceMaskedScatterGetWorkspaceSize(aclTensor* selfR
                                                                 const aclTensor* source, uint64_t* workspaceSize,
                                                                 aclOpExecutor** executor);
 /**
- * @brief aclnnMaskedScatter的第二段接口，用于执行计算。
+ * @brief aclnnInplaceMaskedScatter的第二段接口，用于执行计算。
  *
  * 算子功能：根据掩码mask张量中元素为True的位置，复制source中的元素到self对应的位置上。
  * 实现说明：
@@ -69,7 +69,7 @@ ACLNN_API aclnnStatus aclnnInplaceMaskedScatterGetWorkspaceSize(aclTensor* selfR
  *   B1-->D
  * ```
  * @param [in] workspace: 在npu device侧申请的workspace内存起址。
- * @param [in] workspaceSize: 在npu device侧申请的workspace大小，由第一段接口aclnnMaskedScatterGetWorkspaceSize获取。
+ * @param [in] workspaceSize: 在npu device侧申请的workspace大小，由aclnnInplaceMaskedScatterGetWorkspaceSize获取。
  * @param [in] stream: acl stream流。
  * @param [in] executor: op执行器，包含了算子计算流程。
  * @return aclnnStatus: 返回状态码。
