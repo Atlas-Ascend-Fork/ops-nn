@@ -16,6 +16,7 @@
 #include "dynamic_quant_tiling_310P.h"
 #include "dynamic_quant_tiling_310P.h"
 #include "dynamic_quant_tiling_arch35.h"
+#include "dynamic_quant_tiling_arch31.h"
 
 #include "register/op_impl_registry.h"
 #include "log/log.h"
@@ -774,8 +775,8 @@ static ge::graphStatus TilingForDynamicQuant(gert::TilingContext* context)
             return ret;
         case Ops::Base::DAV_3003:
         case Ops::Base::DAV_3113:
-            static thread_local DynamicQuantRegbaseTiling tilingRegbase;
-            ret = tilingRegbase.RunFusionKernelTiling(context);
+            static thread_local DynamicQuantTilingArch31 tilingArch31;
+            ret = tilingArch31.RunFusionKernelTiling(context);
             return ret;
         case Ops::Base::DAV_1001:
         case Ops::Base::DAV_2002:
