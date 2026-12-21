@@ -272,6 +272,96 @@ TEST_F(MaxPoolWithArgmaxV3TilingExtra, MaxPoolWithArgmaxV3Tiling_Simt_Nchw_Int64
                          data_format, true, ge::GRAPH_SUCCESS, 500011);
 }
 
+// simt: NCHW + 属性值超过 INT32 上限, 走 SIMT_NCHW_TILING_KEY_INT64(500011)
+TEST_F(MaxPoolWithArgmaxV3TilingExtra, MaxPoolWithArgmaxV3Tiling_Simt_Nchw_AttrExceedsInt32TilingKey)
+{
+    gert::StorageShape xShape = {{1, 1, 64, 64}, {1, 1, 64, 64}};
+    gert::StorageShape yShape = {{1, 1, 1, 1}, {1, 1, 1, 1}};
+    gert::StorageShape argmaxShape = {{1, 1, 1, 1}, {1, 1, 1, 1}};
+    std::vector<int64_t> ksize = {2, 2};
+    std::vector<int64_t> strides = {1, 1};
+    std::vector<int64_t> pads = {0, 0};
+    std::vector<int64_t> dilation = {2147483648LL, 2};
+    ge::DataType dtype = ge::DT_FLOAT16;
+    int64_t index_dtype = 3;
+    bool ceil_mode = false;
+    std::string data_format = "NCHW";
+    ExecuteExtraTestCase(xShape, yShape, argmaxShape, ksize, strides, pads, dilation, dtype, index_dtype, ceil_mode,
+                         data_format, true, ge::GRAPH_SUCCESS, 500011);
+}
+
+// simt: NHWC + 属性值超过 INT32 上限, 走 SIMT_NHWC_TILING_KEY_INT64(500012)
+TEST_F(MaxPoolWithArgmaxV3TilingExtra, MaxPoolWithArgmaxV3Tiling_Simt_Nhwc_AttrExceedsInt32TilingKey)
+{
+    gert::StorageShape xShape = {{1, 64, 64, 1}, {1, 64, 64, 1}};
+    gert::StorageShape yShape = {{1, 1, 1, 1}, {1, 1, 1, 1}};
+    gert::StorageShape argmaxShape = {{1, 1, 1, 1}, {1, 1, 1, 1}};
+    std::vector<int64_t> ksize = {2, 2};
+    std::vector<int64_t> strides = {2147483648LL, 1};
+    std::vector<int64_t> pads = {0, 0};
+    std::vector<int64_t> dilation = {2, 2};
+    ge::DataType dtype = ge::DT_FLOAT16;
+    int64_t index_dtype = 3;
+    bool ceil_mode = false;
+    std::string data_format = "NHWC";
+    ExecuteExtraTestCase(xShape, yShape, argmaxShape, ksize, strides, pads, dilation, dtype, index_dtype, ceil_mode,
+                         data_format, true, ge::GRAPH_SUCCESS, 500012);
+}
+
+// simt: NCHW + 派生 effKernel 超过 INT32 上限, 走 SIMT_NCHW_TILING_KEY_INT64(500011)
+TEST_F(MaxPoolWithArgmaxV3TilingExtra, MaxPoolWithArgmaxV3Tiling_Simt_Nchw_EffKernelExceedsInt32TilingKey)
+{
+    gert::StorageShape xShape = {{1, 1, 64, 64}, {1, 1, 64, 64}};
+    gert::StorageShape yShape = {{1, 1, 1, 1}, {1, 1, 1, 1}};
+    gert::StorageShape argmaxShape = {{1, 1, 1, 1}, {1, 1, 1, 1}};
+    std::vector<int64_t> ksize = {50000, 2};
+    std::vector<int64_t> strides = {1, 1};
+    std::vector<int64_t> pads = {0, 0};
+    std::vector<int64_t> dilation = {50000, 2};
+    ge::DataType dtype = ge::DT_FLOAT16;
+    int64_t index_dtype = 3;
+    bool ceil_mode = false;
+    std::string data_format = "NCHW";
+    ExecuteExtraTestCase(xShape, yShape, argmaxShape, ksize, strides, pads, dilation, dtype, index_dtype, ceil_mode,
+                         data_format, true, ge::GRAPH_SUCCESS, 500011);
+}
+
+// simt: NCHW + height + dilationH 超过 INT32 上限, 内层步进需走 int64, 覆盖 500011
+TEST_F(MaxPoolWithArgmaxV3TilingExtra, MaxPoolWithArgmaxV3Tiling_Simt_Nchw_LoopIncrementExceedsInt32TilingKey)
+{
+    gert::StorageShape xShape = {{1, 1, 200, 1}, {1, 1, 200, 1}};
+    gert::StorageShape yShape = {{1, 1, 200, 1}, {1, 1, 200, 1}};
+    gert::StorageShape argmaxShape = {{1, 1, 200, 1}, {1, 1, 200, 1}};
+    std::vector<int64_t> ksize = {1, 1};
+    std::vector<int64_t> strides = {1, 1};
+    std::vector<int64_t> pads = {0, 0};
+    std::vector<int64_t> dilation = {2147483600LL, 1};
+    ge::DataType dtype = ge::DT_FLOAT16;
+    int64_t index_dtype = 3;
+    bool ceil_mode = false;
+    std::string data_format = "NCHW";
+    ExecuteExtraTestCase(xShape, yShape, argmaxShape, ksize, strides, pads, dilation, dtype, index_dtype, ceil_mode,
+                         data_format, true, ge::GRAPH_SUCCESS, 500011);
+}
+
+// simt: NCHW + maxWstart/hend 派生边界超过 INT32 上限, 走 SIMT_NCHW_TILING_KEY_INT64(500011)
+TEST_F(MaxPoolWithArgmaxV3TilingExtra, MaxPoolWithArgmaxV3Tiling_Simt_Nchw_MaxStartExceedsInt32TilingKey)
+{
+    gert::StorageShape xShape = {{1, 1, 64, 64}, {1, 1, 64, 64}};
+    gert::StorageShape yShape = {{1, 1, 1, 3}, {1, 1, 1, 3}};
+    gert::StorageShape argmaxShape = {{1, 1, 1, 3}, {1, 1, 1, 3}};
+    std::vector<int64_t> ksize = {2, 2};
+    std::vector<int64_t> strides = {1, 2147483647LL};
+    std::vector<int64_t> pads = {0, 0};
+    std::vector<int64_t> dilation = {2, 2};
+    ge::DataType dtype = ge::DT_FLOAT16;
+    int64_t index_dtype = 3;
+    bool ceil_mode = false;
+    std::string data_format = "NCHW";
+    ExecuteExtraTestCase(xShape, yShape, argmaxShape, ksize, strides, pads, dilation, dtype, index_dtype, ceil_mode,
+                         data_format, true, ge::GRAPH_SUCCESS, 500011);
+}
+
 /*
  * simt: 4维输入 + data_format="CHW", base GetShapeAttrsInfo 按 CHW 分支解析成功,
  * dilation > 1 使前序模板全部失效后落到 simt, simt 仅支持 NCHW/NHWC, 覆盖非法 format 校验分支

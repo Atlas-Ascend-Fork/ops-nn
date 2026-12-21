@@ -18,6 +18,7 @@
 
 #include "kernel_operator.h"
 #include "kernel_tiling/kernel_tiling.h"
+#include <type_traits>
 
 #include "max_pool_with_argmax_struct_common.h"
 #include "simt_api/asc_simt.h"
@@ -108,8 +109,10 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(SimtProc::THREAD_DIM) inline void MaxPoolFor
     __gm__ VALUE_T* topData, __gm__ INDICES_T* topMask, uint32_t blockIdxVal, uint32_t blockNumVal,
     const int64_t includeBatchInIndex)
 {
-    for (TYPE_T index = blockIdxVal * blockDim.x + threadIdx.x; index < count;
-         index = index + blockNumVal * blockDim.x) {
+    using UIdxT = std::conditional_t<std::is_same_v<TYPE_T, int32_t>, uint32_t, uint64_t>;
+    for (UIdxT indexU = static_cast<UIdxT>(blockIdxVal) * blockDim.x + threadIdx.x; indexU < static_cast<UIdxT>(count);
+         indexU = indexU + static_cast<UIdxT>(blockNumVal) * blockDim.x) {
+        TYPE_T index = static_cast<TYPE_T>(indexU);
         TYPE_T pw = index % outputWidth;
         TYPE_T ph = (index / outputWidth) % outputHeight;
         TYPE_T c = (index / outputWidth / outputHeight) % channels;
@@ -145,8 +148,10 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(SimtProc::THREAD_DIM) inline void MaxPoolFor
     __gm__ VALUE_T* topData, __gm__ INDICES_T* topMask, uint32_t blockIdxVal, uint32_t blockNumVal,
     const int64_t includeBatchInIndex)
 {
-    for (TYPE_T index = blockIdxVal * blockDim.x + threadIdx.x; index < count;
-         index = index + blockNumVal * blockDim.x) {
+    using UIdxT = std::conditional_t<std::is_same_v<TYPE_T, int32_t>, uint32_t, uint64_t>;
+    for (UIdxT indexU = static_cast<UIdxT>(blockIdxVal) * blockDim.x + threadIdx.x; indexU < static_cast<UIdxT>(count);
+         indexU = indexU + static_cast<UIdxT>(blockNumVal) * blockDim.x) {
+        TYPE_T index = static_cast<TYPE_T>(indexU);
         TYPE_T c = index % channels;
         TYPE_T pw = (index / channels) % outputWidth;
         TYPE_T ph = (index / channels / outputWidth) % outputHeight;

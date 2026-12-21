@@ -18,6 +18,7 @@
 
 #include "kernel_operator.h"
 #include "kernel_tiling/kernel_tiling.h"
+#include <type_traits>
 #include "simt_api/asc_simt.h"
 
 #ifdef __CCE_KT_TEST__
@@ -87,28 +88,34 @@ __aicore__ inline void MaxPoolWithArgmaxV3<VALUE_T, INDICES_T, Format_T, useINT6
 
 template <typename scalar_t, typename idx_scalar_t, typename idx_accscalar_t>
 __simt_vf__ __aicore__ LAUNCH_BOUND(SimtProc::THREAD_DIM) inline void MaxPoolForwardNchw(
-    const int64_t count, const __gm__ scalar_t* bottomData, const int64_t height, const int64_t width,
-    const int outputHeight, const int outputWidth, const int kernelH, const int kernelW, const int strideH,
-    const int strideW, const int padH, const int padW, const int dilationH, const int dilationW,
-    __gm__ scalar_t* topData, __gm__ idx_scalar_t* topMask, int blockIdxParam, int blockNum)
+    const idx_accscalar_t count, const __gm__ scalar_t* bottomData, const idx_accscalar_t height,
+    const idx_accscalar_t width, const idx_accscalar_t outputHeight, const idx_accscalar_t outputWidth,
+    const idx_accscalar_t kernelH, const idx_accscalar_t kernelW, const idx_accscalar_t strideH,
+    const idx_accscalar_t strideW, const idx_accscalar_t padH, const idx_accscalar_t padW,
+    const idx_accscalar_t dilationH, const idx_accscalar_t dilationW, __gm__ scalar_t* topData,
+    __gm__ idx_scalar_t* topMask, const uint32_t blockIdxParam, const uint32_t blockNum)
 {
-    for (idx_accscalar_t index = blockIdxParam * blockDim.x + threadIdx.x; index < count;
-         index = index + blockNum * blockDim.x) {
+    using UIdxT = std::conditional_t<std::is_same_v<idx_accscalar_t, int32_t>, uint32_t, uint64_t>;
+    const idx_accscalar_t effKernelH = (kernelH - 1) * dilationH + 1;
+    const idx_accscalar_t effKernelW = (kernelW - 1) * dilationW + 1;
+    for (UIdxT indexU = static_cast<UIdxT>(blockIdxParam) * blockDim.x + threadIdx.x;
+         indexU < static_cast<UIdxT>(count); indexU = indexU + static_cast<UIdxT>(blockNum) * blockDim.x) {
+        idx_accscalar_t index = static_cast<idx_accscalar_t>(indexU);
         idx_accscalar_t pw = index % outputWidth;
         idx_accscalar_t ph = (index / outputWidth) % outputHeight;
         idx_accscalar_t nxc = index / outputWidth / outputHeight;
         idx_accscalar_t hstart = ph * strideH - padH;
         idx_accscalar_t wstart = pw * strideW - padW;
-        idx_accscalar_t hend = (hstart + (kernelH - 1) * dilationH + 1) < height ?
-                                   (hstart + (kernelH - 1) * dilationH + 1) :
-                                   height;
-        idx_accscalar_t wend = (wstart + (kernelW - 1) * dilationW + 1) < width ?
-                                   (wstart + (kernelW - 1) * dilationW + 1) :
-                                   width;
-        while (hstart < 0)
+        idx_accscalar_t hend = hstart + effKernelH;
+        hend = hend < height ? hend : height;
+        idx_accscalar_t wend = wstart + effKernelW;
+        wend = wend < width ? wend : width;
+        while (hstart < 0) {
             hstart += dilationH;
-        while (wstart < 0)
+        }
+        while (wstart < 0) {
             wstart += dilationW;
+        }
         float maxval = *reinterpret_cast<const float*>(&F32_NEG_INF); // -Infinity
         idx_accscalar_t maxidx = hstart * width + wstart;
         auto btmData = bottomData + nxc * height * width;
@@ -126,29 +133,35 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(SimtProc::THREAD_DIM) inline void MaxPoolFor
 
 template <typename scalar_t, typename idx_scalar_t, typename idx_accscalar_t>
 __simt_vf__ __aicore__ LAUNCH_BOUND(SimtProc::THREAD_DIM) inline void MaxPoolForwardNhwc(
-    const int64_t count, const __gm__ scalar_t* bottomData, const int64_t channels, const int64_t height,
-    const int64_t width, const int outputHeight, const int outputWidth, const int kernelH, const int kernelW,
-    const int strideH, const int strideW, const int padH, const int padW, const int dilationH, const int dilationW,
-    __gm__ scalar_t* topData, __gm__ idx_scalar_t* topMask, int blockIdxParam, int blockNum)
+    const idx_accscalar_t count, const __gm__ scalar_t* bottomData, const idx_accscalar_t channels,
+    const idx_accscalar_t height, const idx_accscalar_t width, const idx_accscalar_t outputHeight,
+    const idx_accscalar_t outputWidth, const idx_accscalar_t kernelH, const idx_accscalar_t kernelW,
+    const idx_accscalar_t strideH, const idx_accscalar_t strideW, const idx_accscalar_t padH,
+    const idx_accscalar_t padW, const idx_accscalar_t dilationH, const idx_accscalar_t dilationW,
+    __gm__ scalar_t* topData, __gm__ idx_scalar_t* topMask, const uint32_t blockIdxParam, const uint32_t blockNum)
 {
-    for (idx_accscalar_t index = blockIdxParam * blockDim.x + threadIdx.x; index < count;
-         index = index + blockNum * blockDim.x) {
+    using UIdxT = std::conditional_t<std::is_same_v<idx_accscalar_t, int32_t>, uint32_t, uint64_t>;
+    const idx_accscalar_t effKernelH = (kernelH - 1) * dilationH + 1;
+    const idx_accscalar_t effKernelW = (kernelW - 1) * dilationW + 1;
+    for (UIdxT indexU = static_cast<UIdxT>(blockIdxParam) * blockDim.x + threadIdx.x;
+         indexU < static_cast<UIdxT>(count); indexU = indexU + static_cast<UIdxT>(blockNum) * blockDim.x) {
+        idx_accscalar_t index = static_cast<idx_accscalar_t>(indexU);
         idx_accscalar_t c = index % channels;
         idx_accscalar_t pw = (index / channels) % outputWidth;
         idx_accscalar_t ph = (index / channels / outputWidth) % outputHeight;
         idx_accscalar_t n = index / channels / outputWidth / outputHeight;
         idx_accscalar_t hstart = ph * strideH - padH;
         idx_accscalar_t wstart = pw * strideW - padW;
-        idx_accscalar_t hend = (hstart + (kernelH - 1) * dilationH + 1) < height ?
-                                   (hstart + (kernelH - 1) * dilationH + 1) :
-                                   height;
-        idx_accscalar_t wend = (wstart + (kernelW - 1) * dilationW + 1) < width ?
-                                   (wstart + (kernelW - 1) * dilationW + 1) :
-                                   width;
-        while (hstart < 0)
+        idx_accscalar_t hend = hstart + effKernelH;
+        hend = hend < height ? hend : height;
+        idx_accscalar_t wend = wstart + effKernelW;
+        wend = wend < width ? wend : width;
+        while (hstart < 0) {
             hstart += dilationH;
-        while (wstart < 0)
+        }
+        while (wstart < 0) {
             wstart += dilationW;
+        }
         float maxval = *reinterpret_cast<const float*>(&F32_NEG_INF);
         idx_accscalar_t maxidx = hstart * width + wstart;
         auto btmData = bottomData + (n * height * width * channels);
@@ -167,17 +180,17 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(SimtProc::THREAD_DIM) inline void MaxPoolFor
 template <typename VALUE_T, typename INDICES_T, int Format_T, bool useINT64Index>
 __aicore__ inline void MaxPoolWithArgmaxV3<VALUE_T, INDICES_T, Format_T, useINT64Index>::Compute() const
 {
-    const int kH = tilingData_->kSizeH;
-    const int kW = tilingData_->kSizeW;
+    const int64_t kH = tilingData_->kSizeH;
+    const int64_t kW = tilingData_->kSizeW;
 
-    const int dH = tilingData_->stridesH;
-    const int dW = tilingData_->stridesW;
+    const int64_t dH = tilingData_->stridesH;
+    const int64_t dW = tilingData_->stridesW;
 
-    const int padH = tilingData_->padH;
-    const int padW = tilingData_->padW;
+    const int64_t padH = tilingData_->padH;
+    const int64_t padW = tilingData_->padW;
 
-    const int dilationH = tilingData_->dilationH;
-    const int dilationW = tilingData_->dilationW;
+    const int64_t dilationH = tilingData_->dilationH;
+    const int64_t dilationW = tilingData_->dilationW;
     const int64_t nbatch = tilingData_->nDim;
     const int64_t inputChannel = tilingData_->cDim;
     const int64_t inputHeight = tilingData_->hInDim;

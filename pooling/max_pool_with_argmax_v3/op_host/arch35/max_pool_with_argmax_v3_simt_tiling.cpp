@@ -144,8 +144,28 @@ ge::graphStatus MaxPoolWithArgmaxV3TilingSIMT::DoOpTiling()
 
 uint64_t MaxPoolWithArgmaxV3TilingSIMT::GetTilingKey() const
 {
-    // 索引宽度同时受输出量(kernel 循环量)与输入元素数(idxOffset/maxidx 平面索引)约束
-    const bool needInt64 = (outputDataCount > MAX_INT32) || (inputDataCount > MAX_INT32);
+    // 索引宽度同时受输出量(kernel 循环量)、输入元素数(idxOffset/maxidx 平面索引)以及属性参数范围约束
+    const uint64_t maxInt32U = static_cast<uint64_t>(MAX_INT32);
+    const bool attrExceedsInt32 = inputData.kernelSize[H_IDX_] > maxInt32U ||
+                                  inputData.kernelSize[W_IDX_] > maxInt32U || inputData.stride[H_IDX_] > maxInt32U ||
+                                  inputData.stride[W_IDX_] > maxInt32U || inputData.pad[H_IDX_] > maxInt32U ||
+                                  inputData.pad[W_IDX_] > maxInt32U || inputData.dilation[H_IDX_] > maxInt32U ||
+                                  inputData.dilation[W_IDX_] > maxInt32U;
+    bool needInt64 = (outputDataCount > MAX_INT32) || (inputDataCount > MAX_INT32) || attrExceedsInt32;
+    if (!needInt64) {
+        const uint64_t dilationH = inputData.dilation[H_IDX_];
+        const uint64_t dilationW = inputData.dilation[W_IDX_];
+        const uint64_t effKernelH = (inputData.kernelSize[H_IDX_] - 1) * dilationH + 1;
+        const uint64_t effKernelW = (inputData.kernelSize[W_IDX_] - 1) * dilationW + 1;
+        const uint64_t maxHstart = (inputData.outShape[H_DIM_] - 1) * inputData.stride[H_IDX_];
+        const uint64_t maxWstart = (inputData.outShape[W_DIM_] - 1) * inputData.stride[W_IDX_];
+        const uint64_t height = inputData.inputShape[H_DIM_];
+        const uint64_t width = inputData.inputShape[W_DIM_];
+        needInt64 = (effKernelH > maxInt32U) || (effKernelW > maxInt32U) || (maxHstart > maxInt32U) ||
+                    (maxWstart > maxInt32U) || (maxHstart + effKernelH > maxInt32U) ||
+                    (maxWstart + effKernelW > maxInt32U) || (height + dilationH > maxInt32U) ||
+                    (width + dilationW > maxInt32U);
+    }
     if (inputData.data_format == "nchw") {
         return needInt64 ? SIMT_NCHW_TILING_KEY_INT64 : SIMT_NCHW_TILING_KEY_INT32;
     } else if (inputData.data_format == "nhwc") {

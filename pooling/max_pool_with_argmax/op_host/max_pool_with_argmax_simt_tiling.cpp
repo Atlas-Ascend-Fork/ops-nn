@@ -56,8 +56,18 @@ ge::graphStatus MaxPoolWithArgmaxTilingSIMT::DoOpTiling()
 uint64_t MaxPoolWithArgmaxTilingSIMT::GetTilingKey() const
 {
     uint64_t tilingKey = 0;
-    // 索引宽度同时受输出量(kernel 循环量)与输入元素数(offset/idx)约束
-    const bool needInt64 = (outputDataCount > MAX_INT32) || (inputDataCount > MAX_INT32);
+    // 索引宽度同时受输出量(kernel 循环量)、输入元素数(offset/idx)以及属性/窗口边界范围约束
+    const uint64_t maxInt32U = static_cast<uint64_t>(MAX_INT32);
+    bool needInt64 = (outputDataCount > MAX_INT32) || (inputDataCount > MAX_INT32);
+    if (!needInt64) {
+        const bool attrExceedsInt32 = inputData.kernelSize[H_IDX_] > maxInt32U ||
+                                      inputData.kernelSize[W_IDX_] > maxInt32U ||
+                                      inputData.stride[H_IDX_] > maxInt32U || inputData.stride[W_IDX_] > maxInt32U ||
+                                      inputData.pad[H_IDX_] > maxInt32U || inputData.pad[W_IDX_] > maxInt32U;
+        const uint64_t maxHstart = (inputData.outShape[H_IDX_] - 1) * inputData.stride[H_IDX_];
+        const uint64_t maxWstart = (inputData.outShape[W_IDX_] - 1) * inputData.stride[W_IDX_];
+        needInt64 = attrExceedsInt32 || (maxHstart > maxInt32U) || (maxWstart > maxInt32U);
+    }
     if (inputData.inputFormat == ge::Format::FORMAT_NHWC) {
         tilingKey = needInt64 ? SIMT_NHWC_TILING_KEY_INT64 : SIMT_NHWC_TILING_KEY_INT32; // 500012 / 500002
     } else if (inputData.inputFormat == ge::Format::FORMAT_NCHW) {
