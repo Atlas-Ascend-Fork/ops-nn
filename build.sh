@@ -1867,18 +1867,20 @@ package_static() {
     local new_name="${run_file/ops-nn/ops-nn-static}"
     new_name="${new_name%.run}"
 
-    # Check weather $BUILD_PATH/static_library_files directory exists and not empty
+    # Headers can be installed even when the optional archive install was skipped.
     local static_files_dir="$BUILD_PATH/static_library_files"
-    if [ ! -d "$static_files_dir" ]; then
-        return 0
-    fi
-    if [ -z "$(ls -A "$static_files_dir")" ]; then
-        echo "Error: Directory $static_files_dir is empty."
+    local static_lib="$static_files_dir/lib64/libcann_nn_static.a"
+    if [[ ! -f "$static_lib" || ! -s "$static_lib" ]]; then
+        echo "Error: Missing or empty static library: $static_lib" >&2
         return 1
     fi
 
-    # Rename directory
+    # mv would nest this build inside an existing directory and package its old library.
     local new_dir_path="$BUILD_PATH/$new_name"
+    if [[ -e "$new_dir_path" || -L "$new_dir_path" ]]; then
+        echo "Error: Static package destination already exists: $new_dir_path" >&2
+        return 1
+    fi
     if mv "$static_files_dir" "$new_dir_path"; then
         echo "Preparing for packaging: renamed $static_files_dir to $new_dir_path"
     else
