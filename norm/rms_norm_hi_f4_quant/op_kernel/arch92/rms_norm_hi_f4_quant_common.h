@@ -184,8 +184,8 @@ __aicore__ inline void CalculateCopyInToFP32(LocalTensor<T_X>& xLocal, LocalTens
     }
 }
 
-__aicore__ inline void CalculateSquareReduceSumLessThanVL(__local_mem__ float* xFp32Tmp, __local_mem__ float* xReduceUb,
-                                                          uint32_t reduceNum)
+__aicore__ inline void CalculateReduceSumLessThanVL(__local_mem__ float* xFp32Tmp, __local_mem__ float* xReduceUb,
+                                                    uint32_t reduceNum)
 {
     __VEC_SCOPE__
     {
@@ -200,8 +200,8 @@ __aicore__ inline void CalculateSquareReduceSumLessThanVL(__local_mem__ float* x
     }
 }
 
-__aicore__ inline void CalculateSquareReduceSumLessThanTwoVL(__local_mem__ float* xFp32Tmp,
-                                                             __local_mem__ float* xReduceUb, uint32_t reduceNum)
+__aicore__ inline void CalculateReduceSumLessThanTwoVL(__local_mem__ float* xFp32Tmp, __local_mem__ float* xReduceUb,
+                                                       uint32_t reduceNum)
 {
     uint32_t tailLen = reduceNum - VL_F32;
     __VEC_SCOPE__
@@ -222,9 +222,8 @@ __aicore__ inline void CalculateSquareReduceSumLessThanTwoVL(__local_mem__ float
 }
 
 template <int32_t LAST_LOOP_NUMS>
-__aicore__ inline void CalculateSquareReduceSumCommon(__local_mem__ float* xFp32Tmp, __local_mem__ float* xReduceUb,
-                                                      __local_mem__ float* tmpUb, uint32_t reduceNum,
-                                                      uint32_t binAddQuotient)
+__aicore__ inline void CalculateReduceSumCommon(__local_mem__ float* xFp32Tmp, __local_mem__ float* xReduceUb,
+                                                __local_mem__ float* tmpUb, uint32_t reduceNum, uint32_t binAddQuotient)
 {
     uint16_t binaryAddQuotientLoop = (binAddQuotient + VL_F32 - 1) / VL_F32;
     uint32_t lastBinaryAddNum = binAddQuotient / VL_F32;
@@ -262,7 +261,7 @@ __aicore__ inline void CalculateSquareReduceSumCommon(__local_mem__ float* xFp32
                 tmpUb + static_cast<uint32_t>(binaryAddRemainderFloorLoop), vMean, pregOne);
         }
         for (uint16_t r = 0; r < static_cast<uint16_t>(binaryAddQuotientLoop - binaryAddRemainderCeilLoop); ++r) {
-            LoadTensorForDtypeTIn<float>(xFp32Tmp + binaryAddRemainderCeilLoop * VL_F32, x, pregFull, 0);
+            LoadTensorForDtypeTIn<float>(xFp32Tmp + binaryAddRemainderCeilLoop * VL_F32, x, pregFull, r * VL_F32);
             AscendC::MicroAPI::ReduceSum(vMean, x, pregFull);
             AscendC::MicroAPI::DataCopy<float, StoreDist::DIST_FIRST_ELEMENT_B32>(
                 tmpUb + static_cast<uint32_t>(binaryAddRemainderCeilLoop + r), vMean, pregOne);
@@ -287,22 +286,22 @@ __aicore__ inline void CalculateSquareReduceSumCommon(__local_mem__ float* xFp32
     }
 }
 
-__aicore__ inline void CalculateSquareReduceSum(LocalTensor<float>& xFp32Local, LocalTensor<float>& xReduceLocal,
-                                                LocalTensor<float>& binaryAddBuffTmp, uint32_t reduceNum,
-                                                uint32_t binAddQuotient)
+__aicore__ inline void CalculateReduceSum(LocalTensor<float>& xFp32Local, LocalTensor<float>& xReduceLocal,
+                                          LocalTensor<float>& binaryAddBuffTmp, uint32_t reduceNum,
+                                          uint32_t binAddQuotient)
 {
     __local_mem__ float* xReduceUb = (__local_mem__ float*)xReduceLocal.GetPhyAddr();
     __local_mem__ float* tmpUb = (__local_mem__ float*)binaryAddBuffTmp.GetPhyAddr();
     __local_mem__ float* xFp32Tmp = (__local_mem__ float*)xFp32Local.GetPhyAddr();
 
     if (reduceNum <= VL_F32) {
-        CalculateSquareReduceSumLessThanVL(xFp32Tmp, xReduceUb, reduceNum);
+        CalculateReduceSumLessThanVL(xFp32Tmp, xReduceUb, reduceNum);
     } else if (reduceNum <= VL_F32 + VL_F32) {
-        CalculateSquareReduceSumLessThanTwoVL(xFp32Tmp, xReduceUb, reduceNum);
+        CalculateReduceSumLessThanTwoVL(xFp32Tmp, xReduceUb, reduceNum);
     } else if (reduceNum <= VL_F32 * VL_F32 * DIGIT_TWO) {
-        CalculateSquareReduceSumCommon<DIGIT_ONE>(xFp32Tmp, xReduceUb, tmpUb, reduceNum, binAddQuotient);
+        CalculateReduceSumCommon<DIGIT_ONE>(xFp32Tmp, xReduceUb, tmpUb, reduceNum, binAddQuotient);
     } else {
-        CalculateSquareReduceSumCommon<DIGIT_TWO>(xFp32Tmp, xReduceUb, tmpUb, reduceNum, binAddQuotient);
+        CalculateReduceSumCommon<DIGIT_TWO>(xFp32Tmp, xReduceUb, tmpUb, reduceNum, binAddQuotient);
     }
 }
 

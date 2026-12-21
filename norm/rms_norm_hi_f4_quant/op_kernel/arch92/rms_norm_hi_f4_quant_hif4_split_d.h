@@ -101,9 +101,9 @@ public:
         pPipe->InitBuffer(binaryAddBuf, binaryAddBufSize);
         pPipe->InitBuffer(yTmpBuf, xBufSize);
 
-        bufE8Buffer_ = CeilAlign(totalGroups, HIF4_BLOCK_SIZE);
+        bufE8Buffer_ = CeilAlign(totalGroups, DQ_HIFP4_SCALE_ALIGN);
         buf1E8Buffer_ = CeilAlign(totalGroups, HIF4_BLOCK_SIZE);
-        buf1E16Buffer_ = CeilAlign(totalGroups, HIF4_BLOCK_SIZE);
+        buf1E16Buffer_ = CeilAlign(totalGroups, DQ_HIFP4_SCALE_ALIGN);
         maxPer4Buffer_ = CeilAlign(totalGroups, DQ_HIFP4_MAXPER4_ALIGN);
         maxPer8Buffer_ = CeilAlign(totalGroups, DQ_HIFP4_MAXPER8_ALIGN);
         tmpScaleBuffer_ = CeilAlign(totalGroups, DQ_HIFP4_SCALETMP_ALIGN);
@@ -221,39 +221,44 @@ private:
             LocalTensor<T_X> xLocal = inQueueX.AllocTensor<T_X>();
             DataCopyPad(xLocal, xGm[xGmOffset], xDataCopyParams, padParams);
             inQueueX.EnQue<T_X>(xLocal);
-            xLocal = inQueueX.DeQue<T_X>();
-
-            CalculateCopyInToFP32(xLocal, xFp32Tmp, baseN_);
-            inQueueX.FreeTensor(xLocal);
 
             if (r < mainFoldCount_) {
                 xFoldDataCopyParams.blockLen = baseN_ * sizeof(T_X);
                 LocalTensor<T_X> xFoldLocal = inQueueX.AllocTensor<T_X>();
                 DataCopyPad(xFoldLocal, xGm[xGmOffsetFold], xFoldDataCopyParams, padParams);
                 inQueueX.EnQue<T_X>(xFoldLocal);
-                xFoldLocal = inQueueX.DeQue<T_X>();
 
-                FoldBlockSquareAdd(xFoldLocal, xFp32Tmp, baseN_);
+                xLocal = inQueueX.DeQue<T_X>();
+                xFoldLocal = inQueueX.DeQue<T_X>();
+                FoldBlockVF(xLocal, xFoldLocal, xFp32Tmp, static_cast<uint32_t>(baseN_), static_cast<uint32_t>(baseN_));
+                inQueueX.FreeTensor(xLocal);
                 inQueueX.FreeTensor(xFoldLocal);
             } else if (r == mainFoldCount_ && foldTail_ > 0) {
                 xFoldDataCopyParams.blockLen = foldTail_ * sizeof(T_X);
                 LocalTensor<T_X> xFoldLocal = inQueueX.AllocTensor<T_X>();
                 DataCopyPad(xFoldLocal, xGm[xGmOffsetFold], xFoldDataCopyParams, padParams);
                 inQueueX.EnQue<T_X>(xFoldLocal);
-                xFoldLocal = inQueueX.DeQue<T_X>();
 
-                FoldBlockSquareAdd(xFoldLocal, xFp32Tmp, foldTail_);
+                xLocal = inQueueX.DeQue<T_X>();
+                xFoldLocal = inQueueX.DeQue<T_X>();
+                FoldBlockVF(xLocal, xFoldLocal, xFp32Tmp, static_cast<uint32_t>(foldTail_),
+                            static_cast<uint32_t>(baseN_));
+                inQueueX.FreeTensor(xLocal);
                 inQueueX.FreeTensor(xFoldLocal);
+            } else {
+                xLocal = inQueueX.DeQue<T_X>();
+                CastAndSquare(xLocal, xFp32Tmp, static_cast<uint32_t>(baseN_));
+                inQueueX.FreeTensor(xLocal);
             }
 
             LocalTensor<float> xReduceDummy = outQueueRstd.AllocTensor<float>();
             LocalTensor<float> binaryAddLocal = binaryAddBuf.Get<float>();
-            CalculateSquareReduceSum(xFp32Tmp, xReduceDummy, binaryAddLocal, static_cast<uint32_t>(baseN_),
-                                     static_cast<uint32_t>(binAddQuotient_));
-            outQueueRstd.FreeTensor(xReduceDummy);
+            CalculateReduceSum(xFp32Tmp, xReduceDummy, binaryAddLocal, static_cast<uint32_t>(baseN_),
+                               static_cast<uint32_t>(binAddQuotient_));
 
             int64_t cacheId = GetCacheId(r);
             UpdateCache(cacheLocal, xReduceDummy, cacheId, AR_RECOMPUTE_SUM_LEN);
+            outQueueRstd.FreeTensor(xReduceDummy);
         }
 
         __local_mem__ float* dstPtr = (__local_mem__ float*)rstdLocal.GetPhyAddr();
@@ -268,26 +273,60 @@ private:
         }
     }
 
-    __aicore__ inline void FoldBlockSquareAdd(LocalTensor<T_X>& xFoldLocal, LocalTensor<float>& xFp32Tmp,
-                                              uint32_t tailCount)
+    __aicore__ inline void CastAndSquare(LocalTensor<T_X>& xLocal, LocalTensor<float>& xFp32Tmp, uint32_t count)
     {
+        __local_mem__ T_X* xInUb = (__local_mem__ T_X*)xLocal.GetPhyAddr();
+        __local_mem__ float* xFp32TmpBuf = (__local_mem__ float*)xFp32Tmp.GetPhyAddr();
+
+        uint16_t loops = (count + VL_F32 - 1) / VL_F32;
+        uint32_t sreg = count;
+        __VEC_SCOPE__
+        {
+            RegTensor<float> xReg;
+            MaskReg pregLoop;
+            for (uint16_t vi = 0; vi < loops; ++vi) {
+                uint32_t offset = vi * VL_F32;
+                pregLoop = UpdateMask<float>(sreg);
+                LoadTensorForDtypeTIn<T_X>(xInUb, xReg, pregLoop, offset);
+                AscendC::MicroAPI::Mul(xReg, xReg, xReg, pregLoop);
+                AscendC::MicroAPI::DataCopy<float, StoreDist::DIST_NORM_B32>(xFp32TmpBuf + offset, xReg, pregLoop);
+            }
+        }
+    }
+
+    __aicore__ inline void FoldBlockVF(LocalTensor<T_X>& xLocal, LocalTensor<T_X>& xFoldLocal,
+                                       LocalTensor<float>& xFp32Tmp, uint32_t tailCount, uint32_t count)
+    {
+        __local_mem__ T_X* xInUb = (__local_mem__ T_X*)xLocal.GetPhyAddr();
         __local_mem__ T_X* xFoldInUb = (__local_mem__ T_X*)xFoldLocal.GetPhyAddr();
         __local_mem__ float* xFp32TmpBuf = (__local_mem__ float*)xFp32Tmp.GetPhyAddr();
+
+        uint16_t loops = (count + VL_F32 - 1) / VL_F32;
         uint16_t tailLoops = (tailCount + VL_F32 - 1) / VL_F32;
+        uint32_t sregMain = count;
         uint32_t sregTail = tailCount;
         __VEC_SCOPE__
         {
-            RegTensor<float> xFoldReg, foldSquare, mainReg, sum;
-            MaskReg pregLoop;
+            RegTensor<float> xReg, xFoldReg, sum;
+            MaskReg pregMain, pregTail;
             for (uint16_t i = 0; i < tailLoops; ++i) {
-                pregLoop = UpdateMask<float>(sregTail);
+                pregMain = UpdateMask<float>(sregMain);
+                pregTail = UpdateMask<float>(sregTail);
                 uint32_t offset = i * VL_F32;
-                LoadTensorForDtypeTIn<T_X>(xFoldInUb, xFoldReg, pregLoop, offset);
-                AscendC::MicroAPI::Mul(foldSquare, xFoldReg, xFoldReg, pregLoop);
-                AscendC::MicroAPI::DataCopy(mainReg, xFp32TmpBuf + offset);
-                AscendC::MicroAPI::Add(sum, mainReg, foldSquare, pregLoop);
-                AscendC::MicroAPI::Select(sum, sum, mainReg, pregLoop);
-                AscendC::MicroAPI::DataCopy<float, StoreDist::DIST_NORM_B32>(xFp32TmpBuf + offset, sum, pregLoop);
+                LoadTensorForDtypeTIn<T_X>(xInUb, xReg, pregMain, offset);
+                LoadTensorForDtypeTIn<T_X>(xFoldInUb, xFoldReg, pregTail, offset);
+                AscendC::MicroAPI::Mul(xReg, xReg, xReg, pregMain);
+                AscendC::MicroAPI::Mul(xFoldReg, xFoldReg, xFoldReg, pregTail);
+                AscendC::MicroAPI::Add(sum, xReg, xFoldReg, pregTail);
+                AscendC::MicroAPI::Select(sum, sum, xReg, pregTail);
+                AscendC::MicroAPI::DataCopy<float, StoreDist::DIST_NORM_B32>(xFp32TmpBuf + offset, sum, pregMain);
+            }
+            for (uint16_t i = tailLoops; i < loops; ++i) {
+                pregMain = UpdateMask<float>(sregMain);
+                uint32_t offset = i * VL_F32;
+                LoadTensorForDtypeTIn<T_X>(xInUb, xReg, pregMain, offset);
+                AscendC::MicroAPI::Mul(xReg, xReg, xReg, pregMain);
+                AscendC::MicroAPI::DataCopy<float, StoreDist::DIST_NORM_B32>(xFp32TmpBuf + offset, xReg, pregMain);
             }
         }
     }

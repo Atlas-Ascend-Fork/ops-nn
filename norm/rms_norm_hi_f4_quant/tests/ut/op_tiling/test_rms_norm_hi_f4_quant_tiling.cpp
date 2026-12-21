@@ -8,6 +8,7 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
+#include <cstring>
 #include <iostream>
 #include <fstream>
 #include <vector>
@@ -21,6 +22,7 @@
 #include "test_cube_util.h"
 #include "exe_graph/runtime/storage_format.h"
 #include "exe_graph/runtime/storage_shape.h"
+#include "../../../op_kernel/arch92/rms_norm_hi_f4_quant_tiling_data.h"
 #include "../../../../../common/inc/op_host/op_const_def_nn.h"
 
 using namespace ut_util;
@@ -39,14 +41,16 @@ static void RunTilingFullTest(gert::StorageShape& xShape, gert::StorageShape& ga
                               gert::StorageShape& outRstdShape, float epsilon, bool outputRstd, ge::DataType xDtype,
                               ge::DataType gammaDtype, ge::DataType yDtype, ge::DataType scaleDtype,
                               ge::DataType rstdDtype, ge::graphStatus expectedTilingResult, uint64_t expectedTilingKey,
-                              const char* expectedCode = nullptr, const char* expectedParameter = nullptr)
+                              const char* expectedCode = nullptr, const char* expectedParameter = nullptr,
+                              uint64_t ubSize = 245760, RmsNormHiF4QuantSplitDTilingData* outSplitDTiling = nullptr)
 {
     std::map<std::string, std::string> soc_version_infos = {{"NpuArch", "3510"}};
-    string compile_info_string = R"({"hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1", )"
-                                 R"("Intrinsic_fix_pipe_l0c2out": false, "Intrinsic_data_move_l12ub": true, )"
-                                 R"("Intrinsic_data_move_l0c2ub": true, "Intrinsic_data_move_out2l1_nd2nz": false, )"
-                                 R"("UB_SIZE": 245760, "L2_SIZE": 33554432, "L1_SIZE": 524288, )"
-                                 R"("L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072, )"
+    string compile_info_string = string(R"({"hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1", )") +
+                                 R"("Intrinsic_fix_pipe_l0c2out": false, "Intrinsic_data_move_l12ub": true, )" +
+                                 R"("Intrinsic_data_move_l0c2ub": true, "Intrinsic_data_move_out2l1_nd2nz": false, )" +
+                                 R"("UB_SIZE": )" + std::to_string(ubSize) +
+                                 R"(, "L2_SIZE": 33554432, "L1_SIZE": 524288, )" +
+                                 R"("L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072, )" +
                                  R"("CORE_NUM": 64, "socVersion": "Ascend950"}})";
 
     map<string, string> soc_infos;
@@ -156,6 +160,10 @@ static void RunTilingFullTest(gert::StorageShape& xShape, gert::StorageShape& ga
         EXPECT_EQ(tiling_key, expectedTilingKey);
         auto tilingData = tiling_context->GetRawTilingData();
         ASSERT_NE(tilingData, nullptr);
+        if (outSplitDTiling != nullptr) {
+            ASSERT_GE(tilingData->GetDataSize(), sizeof(RmsNormHiF4QuantSplitDTilingData));
+            std::memcpy(outSplitDTiling, tilingData->GetData(), sizeof(RmsNormHiF4QuantSplitDTilingData));
+        }
     }
 }
 
@@ -227,6 +235,108 @@ TEST_F(RmsNormHiF4QuantTilingTest, split_d_very_large_col_key201)
     RunTilingFullTest(x_shape, gamma_shape, nullptr, out_y_shape, out_scale_shape, out_rstd_shape, 1e-6f, true,
                       Ops::NN::DT_FLOAT16, Ops::NN::DT_FLOAT16, Ops::NN::DT_HIFLOAT4, Ops::NN::DT_HIFLOAT4_SCALE,
                       Ops::NN::DT_FLOAT, ge::GRAPH_SUCCESS, 201);
+}
+
+TEST_F(RmsNormHiF4QuantTilingTest, split_d_1x16448_bf16_beta_key201)
+{
+    gert::StorageShape x_shape = {{1, 16448}, {1, 16448}};
+    gert::StorageShape gamma_shape = {{16448}, {16448}};
+    gert::StorageShape beta_shape = {{16448}, {16448}};
+
+    gert::StorageShape out_y_shape = {{1, 16448}, {1, 16448}};
+    gert::StorageShape out_scale_shape = {{1, 257, 1}, {1, 257, 1}};
+    gert::StorageShape out_rstd_shape = {{1, 1}, {1, 1}};
+
+    RmsNormHiF4QuantSplitDTilingData td{};
+    RunTilingFullTest(x_shape, gamma_shape, &beta_shape, out_y_shape, out_scale_shape, out_rstd_shape, 1e-6f, true,
+                      Ops::NN::DT_BF16, Ops::NN::DT_BF16, Ops::NN::DT_HIFLOAT4, Ops::NN::DT_HIFLOAT4_SCALE,
+                      Ops::NN::DT_FLOAT, ge::GRAPH_SUCCESS, 201, nullptr, nullptr, 245760, &td);
+    EXPECT_EQ(td.numCol, 16448U);
+    EXPECT_EQ(td.baseN, 8192U);
+    EXPECT_EQ(td.baseNBlockSize, 128U);
+    EXPECT_EQ(td.nUbLoops, 3U);
+    EXPECT_EQ(td.binAddQuotient, 4096U);
+    EXPECT_EQ(td.powerSplit, 2U);
+    EXPECT_EQ(td.mainFoldCount, 0U);
+    EXPECT_EQ(td.foldTail, 64U);
+    EXPECT_EQ(td.baseM, 1U);
+    EXPECT_EQ(td.betaFlag, 1U);
+    EXPECT_EQ(td.rstdFlag, 1U);
+}
+
+TEST_F(RmsNormHiF4QuantTilingTest, split_d_8x16448_fp16_beta_key201)
+{
+    gert::StorageShape x_shape = {{8, 16448}, {8, 16448}};
+    gert::StorageShape gamma_shape = {{16448}, {16448}};
+    gert::StorageShape beta_shape = {{16448}, {16448}};
+
+    gert::StorageShape out_y_shape = {{8, 16448}, {8, 16448}};
+    gert::StorageShape out_scale_shape = {{8, 257, 1}, {8, 257, 1}};
+    gert::StorageShape out_rstd_shape = {{8, 1}, {8, 1}};
+
+    RmsNormHiF4QuantSplitDTilingData td{};
+    RunTilingFullTest(x_shape, gamma_shape, &beta_shape, out_y_shape, out_scale_shape, out_rstd_shape, 1e-6f, true,
+                      Ops::NN::DT_FLOAT16, Ops::NN::DT_FLOAT16, Ops::NN::DT_HIFLOAT4, Ops::NN::DT_HIFLOAT4_SCALE,
+                      Ops::NN::DT_FLOAT, ge::GRAPH_SUCCESS, 201, nullptr, nullptr, 245760, &td);
+    EXPECT_EQ(td.numCol, 16448U);
+    EXPECT_EQ(td.baseN, 8192U);
+    EXPECT_EQ(td.nUbLoops, 3U);
+    EXPECT_EQ(td.powerSplit, 2U);
+    EXPECT_EQ(td.mainFoldCount, 0U);
+    EXPECT_EQ(td.foldTail, 64U);
+    EXPECT_EQ(td.baseM, 1U);
+    EXPECT_EQ(td.betaFlag, 1U);
+    EXPECT_EQ(td.rstdFlag, 1U);
+}
+
+TEST_F(RmsNormHiF4QuantTilingTest, split_d_ub_align256_boundary_key201)
+{
+    gert::StorageShape x_shape = {{1, 16448}, {1, 16448}};
+    gert::StorageShape gamma_shape = {{16448}, {16448}};
+    gert::StorageShape beta_shape = {{16448}, {16448}};
+
+    gert::StorageShape out_y_shape = {{1, 16448}, {1, 16448}};
+    gert::StorageShape out_scale_shape = {{1, 257, 1}, {1, 257, 1}};
+    gert::StorageShape out_rstd_shape = {{1, 1}, {1, 1}};
+
+    // For baseN=8192 (128 groups), 64-group alignment needs 180864 B (< 182000 - 256),
+    // while 256-group alignment (scaleBuf + bufE8 + buf1E16) needs 182400 B (> 182000 - 256),
+    // so SplitD must fall back to baseN=4096.
+    RmsNormHiF4QuantSplitDTilingData td{};
+    RunTilingFullTest(x_shape, gamma_shape, &beta_shape, out_y_shape, out_scale_shape, out_rstd_shape, 1e-6f, true,
+                      Ops::NN::DT_BF16, Ops::NN::DT_BF16, Ops::NN::DT_HIFLOAT4, Ops::NN::DT_HIFLOAT4_SCALE,
+                      Ops::NN::DT_FLOAT, ge::GRAPH_SUCCESS, 201, nullptr, nullptr, 182000, &td);
+    EXPECT_EQ(td.baseN, 4096U);
+    EXPECT_EQ(td.nUbLoops, 5U);
+    EXPECT_EQ(td.powerSplit, 4U);
+    EXPECT_EQ(td.mainFoldCount, 0U);
+    EXPECT_EQ(td.foldTail, 64U);
+}
+
+TEST_F(RmsNormHiF4QuantTilingTest, split_d_base_m_not_degraded_after_small_m_key201)
+{
+    gert::StorageShape small_x = {{1, 16448}, {1, 16448}};
+    gert::StorageShape gamma_shape = {{16448}, {16448}};
+    gert::StorageShape small_y = {{1, 16448}, {1, 16448}};
+    gert::StorageShape small_scale = {{1, 257, 1}, {1, 257, 1}};
+    gert::StorageShape small_rstd = {{1, 1}, {1, 1}};
+
+    RmsNormHiF4QuantSplitDTilingData td_small{};
+    RunTilingFullTest(small_x, gamma_shape, nullptr, small_y, small_scale, small_rstd, 1e-6f, true, Ops::NN::DT_BF16,
+                      Ops::NN::DT_BF16, Ops::NN::DT_HIFLOAT4, Ops::NN::DT_HIFLOAT4_SCALE, Ops::NN::DT_FLOAT,
+                      ge::GRAPH_SUCCESS, 201, nullptr, nullptr, 245760, &td_small);
+    EXPECT_EQ(td_small.baseM, 1U);
+
+    gert::StorageShape large_x = {{16384, 16448}, {16384, 16448}};
+    gert::StorageShape large_y = {{16384, 16448}, {16384, 16448}};
+    gert::StorageShape large_scale = {{16384, 257, 1}, {16384, 257, 1}};
+    gert::StorageShape large_rstd = {{16384, 1}, {16384, 1}};
+
+    RmsNormHiF4QuantSplitDTilingData td_large{};
+    RunTilingFullTest(large_x, gamma_shape, nullptr, large_y, large_scale, large_rstd, 1e-6f, true, Ops::NN::DT_BF16,
+                      Ops::NN::DT_BF16, Ops::NN::DT_HIFLOAT4, Ops::NN::DT_HIFLOAT4_SCALE, Ops::NN::DT_FLOAT,
+                      ge::GRAPH_SUCCESS, 201, nullptr, nullptr, 245760, &td_large);
+    EXPECT_EQ(td_large.baseM, 128U);
 }
 
 TEST_F(RmsNormHiF4QuantTilingTest, no_rstd_output_key101)

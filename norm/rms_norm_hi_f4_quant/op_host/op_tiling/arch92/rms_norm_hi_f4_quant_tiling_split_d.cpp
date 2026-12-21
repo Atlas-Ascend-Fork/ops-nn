@@ -17,9 +17,11 @@ using namespace NormCheck;
 namespace optiling {
 
 constexpr uint32_t RETAINED_SIZE_256 = 256;
+constexpr uint64_t SPLIT_D_DEFAULT_BASE_M = 128;
 constexpr int64_t DQ_HIFP4_MAXPER4_ALIGN = 128;
 constexpr int64_t DQ_HIFP4_MAXPER8_ALIGN = 128;
 constexpr int64_t DQ_HIFP4_SCALETMP_ALIGN = 256;
+constexpr int64_t DQ_HIFP4_SCALE_ALIGN = 256;
 
 int64_t RmsNormHiF4QuantSplitDTiling::GetPowerSplit(uint64_t numN)
 {
@@ -50,20 +52,21 @@ uint64_t RmsNormHiF4QuantSplitDTiling::CalUBTotalSize(uint64_t candidateN, uint6
     int64_t ubFactorBlockNum = static_cast<int64_t>(candidateN / mxBlockSize_);
     int64_t totalGroups = ubFactorBlockNum;
     int64_t alignTotalGroups = Ops::Base::CeilAlign(totalGroups, static_cast<int64_t>(HIF4_BLOCK_SIZE));
-    uint64_t scaleBufSize = Ops::Base::CeilAlign(static_cast<uint64_t>(alignTotalGroups) * sizeof(float),
+    int64_t alignScaleGroups = Ops::Base::CeilAlign(alignTotalGroups, DQ_HIFP4_SCALE_ALIGN);
+    uint64_t scaleBufSize = Ops::Base::CeilAlign(static_cast<uint64_t>(alignScaleGroups) * sizeof(float),
                                                  ubBlockSize_) *
                             DOUBLE_BUFFER;
 
     uint64_t xFp32Buf = Ops::Base::CeilAlign(candidateN * FP32_SIZE, ubBlockSize_);
 
     uint64_t bufE8Size = Ops::Base::CeilAlign(static_cast<uint64_t>(totalGroups),
-                                              static_cast<uint64_t>(HIF4_BLOCK_SIZE)) *
+                                              static_cast<uint64_t>(DQ_HIFP4_SCALE_ALIGN)) *
                          sizeof(int16_t);
     uint64_t buf1E8Size = Ops::Base::CeilAlign(static_cast<uint64_t>(totalGroups),
                                                static_cast<uint64_t>(HIF4_BLOCK_SIZE)) *
                           sizeof(int32_t);
     uint64_t buf1E16Size = Ops::Base::CeilAlign(static_cast<uint64_t>(totalGroups),
-                                                static_cast<uint64_t>(HIF4_BLOCK_SIZE)) *
+                                                static_cast<uint64_t>(DQ_HIFP4_SCALE_ALIGN)) *
                            sizeof(int16_t);
     uint64_t maxPer4Size = Ops::Base::CeilAlign(static_cast<uint64_t>(totalGroups),
                                                 static_cast<uint64_t>(DQ_HIFP4_MAXPER4_ALIGN)) *
@@ -111,7 +114,7 @@ ge::graphStatus RmsNormHiF4QuantSplitDTiling::DoOpTiling()
     usedCoreNum_ = Ops::Base::CeilDiv(numRow_, mPerCore_);
     mLastCore_ = numRow_ - (usedCoreNum_ - 1) * mPerCore_;
     blockFactor_ = mPerCore_;
-    baseM_ = mPerCore_ < baseM_ ? mPerCore_ : baseM_;
+    baseM_ = mPerCore_ < SPLIT_D_DEFAULT_BASE_M ? mPerCore_ : SPLIT_D_DEFAULT_BASE_M;
 
     baseN_ = GetMaxBaseN(HIF4_BLOCK_SIZE);
     baseNBlockSize_ = baseN_ / HIF4_BLOCK_SIZE;
