@@ -57,6 +57,8 @@ English | [简体中文](./README.md)
   otherwise : \theta_{t+1}=\theta_{t}-\frac{\eta}{\sqrt{\hat{v}_{t}}+\epsilon} \hat{m}_{t}-\eta \cdot \lambda \cdot \theta_{t}
   $$
 
+  Here, t is the internal iteration index of the operator, equal to step + 1.
+
 ## Parameters
 
 <table style="undefined;table-layout: fixed; width: 910px"><colgroup>
@@ -106,7 +108,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>step</td>
       <td>Input</td>
-      <td>Number of iterations, t in the formula.</td>
+      <td>Number of completed update steps, 0 for the first update. The operator uses step + 1 as t in the formula.</td>
       <td>INT64, FLOAT</td>
       <td>ND</td>
     </tr>
@@ -148,7 +150,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>eps</td>
       <td>Attribute</td>
-      <td><ul><li>Parameter that prevents division by 0.</li><li>The default is 1e-8. It is ϵ in the formula.</li></ul></td>
+      <td><ul><li>Parameter that prevents division by 0.</li><li>The value range is (0, +∞), and the default is 1e-8. It is ϵ in the formula.</li></ul></td>
       <td>FLOAT</td>
       <td>-</td>
     </tr>
@@ -177,8 +179,9 @@ English | [简体中文](./README.md)
 - Empty tensor: the aclnn API returns ACLNN_SUCCESS directly for an empty var without writing back the result (workspaceSize is set to 0). Empty tensors for the other tensor parameters are not declared as supported. On the Kernel/graph side (arch35 path), the tiling phase fails when the input dimension is 0.
 - Dynamic shape (-1) and dynamic rank (-2) are supported.
 - Cross-parameter memory overlap or aliasing (for example, var and grad sharing the same address) is not declared as supported. Callers must ensure that the storage addresses of the input tensors do not overlap.
-- The value ranges (0,1) of lr, beta1, beta2, and weight_decay are descriptive and are not used as rejection conditions.
+- The value ranges (0,1) of lr, beta1, beta2, and weight_decay and the value range (0, +∞) of eps are descriptive and are not used as rejection conditions.
 - The rank of input tensors on the Kernel/graph side is not explicitly declared. Special values such as inf, NaN, and subnormal numbers are not specially handled.
+- Numerical range: the operator computes internally in FLOAT32. When inputs cause an intermediate result to exceed the FLOAT32 range (for example, when the absolute value of grad exceeds about 1.8e19), results are not guaranteed and may differ from a reference implementation that uses a higher precision (such as FLOAT64).
 - On the Kernel/graph side (GE path), input validation is performed during the tiling phase. If validation fails, GRAPH_FAILED is returned, and the specific error code is undefined. For the return codes of the aclnn API, see the aclnnApplyAdamWV2 document.
 
 ## Invocation Description

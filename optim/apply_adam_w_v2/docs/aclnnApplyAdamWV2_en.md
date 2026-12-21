@@ -65,6 +65,8 @@
   otherwise : \theta_{t+1}=\theta_{t}-\frac{\eta}{\sqrt{\hat{v}_{t}}+\epsilon} \hat{m}_{t}-\eta \cdot \lambda \cdot \theta_{t}
   $$
 
+  Here, t is the internal iteration index of the operator, equal to step + 1.
+
 ## Function Prototype
 
 Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). Call "aclnnApplyAdamWV2GetWorkspaceSize" first to obtain the workspace size required for computation and the executor that contains the operator computation process, and then call "aclnnApplyAdamWV2" to perform the computation.
@@ -157,7 +159,7 @@ aclnnStatus aclnnApplyAdamWV2(
         <td>Input/Output</td>
         <td>The input maxGradNormOptionalRef is compared with the updated vRef, and the maximum value is output to maxGradNormOptionalRef.</td>
         <td>This parameter is required when amsgrad is true, and optional when amsgrad is false.</td>
-        <td>Consistent with the "varRef" parameter.</td>
+        <td>FLOAT16, BFLOAT16 (supported on some platforms), FLOAT32</td>
         <td>ND</td>
         <td>Consistent with the "varRef" parameter.</td>
         <td>√</td>
@@ -167,7 +169,7 @@ aclnnStatus aclnnApplyAdamWV2(
         <td>Input</td>
         <td>Gradient data, g<sub>t</sub> in the formula.</td>
         <td>-</td>
-        <td>Consistent with the "varRef" parameter.</td>
+        <td>FLOAT16, BFLOAT16 (supported on some platforms), FLOAT32</td>
         <td>ND</td>
         <td>Consistent with the "varRef" parameter.</td>
         <td>√</td>
@@ -175,8 +177,8 @@ aclnnStatus aclnnApplyAdamWV2(
       <tr>
         <td>step (aclTensor*)</td>
         <td>Input</td>
-        <td>Number of iterations, t in the formula. The value must be greater than 0.</td>
-        <td>The number of elements is 1.</td>
+        <td>Number of completed update steps; t = step + 1 in the formula.</td>
+        <td>The number of elements is 1. The value must be no less than 0.</td>
         <td>INT64, FLOAT32</td>
         <td>ND</td>
         <td>-</td>
@@ -226,7 +228,7 @@ aclnnStatus aclnnApplyAdamWV2(
         <td>eps (float)</td>
         <td>Input</td>
         <td>Prevents division by zero.</td>
-        <td>-</td>
+        <td>The value range is (0, +∞). The value must be a finite number greater than 0.</td>
         <td>FLOAT</td>
         <td>-</td>
         <td>-</td>
