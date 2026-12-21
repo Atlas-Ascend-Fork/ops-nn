@@ -553,9 +553,12 @@ ge::graphStatus GroupNormGradTiling::Init()
                     OP_LOGE(tilingContext->GetNodeName(), "fail to calculate Stage2 TilingInfo"),
                     return ge::GRAPH_FAILED);
     // Get ATTR
-    tilingParams->dxIsRequire = *(attrs->GetAttrPointer<bool>(DX_IS_REQUIRE_IDX));
-    tilingParams->dgammaIsRequire = *(attrs->GetAttrPointer<bool>(DGAMMA_IS_REQUIRE_IDX));
-    tilingParams->dbetaIsRequire = *(attrs->GetAttrPointer<bool>(DBETA_IS_REQUIRE_IDX));
+    const bool* dxIsRequire = attrs->GetAttrPointer<bool>(DX_IS_REQUIRE_IDX);
+    const bool* dgammaIsRequire = attrs->GetAttrPointer<bool>(DGAMMA_IS_REQUIRE_IDX);
+    const bool* dbetaIsRequire = attrs->GetAttrPointer<bool>(DBETA_IS_REQUIRE_IDX);
+    tilingParams->dxIsRequire = (dxIsRequire == nullptr) ? true : *dxIsRequire;
+    tilingParams->dgammaIsRequire = (dgammaIsRequire == nullptr) ? true : *dgammaIsRequire;
+    tilingParams->dbetaIsRequire = (dbetaIsRequire == nullptr) ? true : *dbetaIsRequire;
     return ge::GRAPH_SUCCESS;
 }
 
