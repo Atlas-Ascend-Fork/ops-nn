@@ -134,7 +134,7 @@ aclnnStatus aclnnFastBatchNormBackward(
     </tr>
     <tr>
       <td>weight（aclTensor*）</td>
-      <td>输入</td>
+      <td>可选输入</td>
       <td>表示权重Tensor，对应公式中的`weight`。</td>
       <td><ul><li>支持空Tensor。</li><li>shape长度与入参`input`中channel轴的长度相等。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
@@ -144,7 +144,7 @@ aclnnStatus aclnnFastBatchNormBackward(
     </tr>
     <tr>
       <td>runningMean（aclTensor*）</td>
-      <td>输入</td>
+      <td>可选输入</td>
       <td>表示训练期间计算的平均值，对应公式中的`runningMean`。</td>
       <td><ul><li>支持空Tensor。</li><li>shape长度与入参`input`中channel轴的长度相等。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
@@ -154,7 +154,7 @@ aclnnStatus aclnnFastBatchNormBackward(
     </tr>
     <tr>
       <td>runningVar（aclTensor*）</td>
-      <td>输入</td>
+      <td>可选输入</td>
       <td>表示训练期间计算的方差，对应公式中的`runningVar`。</td>
       <td><ul><li>支持空Tensor。</li><li>数值为非负数。</li><li>shape长度与入参`input`中channel轴的长度相等。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
@@ -164,7 +164,7 @@ aclnnStatus aclnnFastBatchNormBackward(
     </tr>
     <tr>
       <td>saveMean（aclTensor*）</td>
-      <td>输入</td>
+      <td>可选输入</td>
       <td>表示保存的均值，对应公式中的`saveMean`。</td>
       <td><ul><li>支持空Tensor。</li><li>shape长度与入参`input`中channel轴的长度相等。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
@@ -174,7 +174,7 @@ aclnnStatus aclnnFastBatchNormBackward(
     </tr>
     <tr>
       <td>saveInvstd（aclTensor*）</td>
-      <td>输入</td>
+      <td>可选输入</td>
       <td>表示保存的input方差，对应公式中的`saveVar`。</td>
       <td><ul><li>支持空Tensor。</li><li>数值为非负数。</li><li>shape长度与入参`input`中channel轴的长度相等。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
