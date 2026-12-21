@@ -39,7 +39,6 @@ constexpr uint32_t MIN_TILING_BITS = 32768;
 constexpr uint32_t FP32_DTYPE_SIZE = 4;
 constexpr uint32_t HALF_DTYPE_SIZE = 2;
 constexpr uint32_t BITS_PER_BYTE = 8;
-constexpr uint32_t MAX_RANK = 8;
 constexpr int64_t SCALAR_ELEM_COUNT = 1;
 constexpr int64_t LR_INPUT_INDEX = 2;
 constexpr int64_t MOMENTUM_INPUT_INDEX = 4;
@@ -87,10 +86,11 @@ static ge::graphStatus GetShapeAttrsInfo(gert::TilingContext* context, int64_t* 
     auto varShape = EnsureNotScalar(inputVar->GetStorageShape());
     *totalElements = varShape.GetShapeSize();
 
-    OP_CHECK_IF(varShape.GetDimNum() > MAX_RANK,
-                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
-                    context->GetNodeName(), "var", std::to_string(varShape.GetDimNum()), "rank must be within [0, 8]."),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        *totalElements < 0,
+        OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(context->GetNodeName(), "var", std::to_string(*totalElements).c_str(),
+                                                  "The total element count must not be negative."),
+        return ge::GRAPH_FAILED);
 
     auto inputDesc = context->GetInputDesc(0);
     OP_CHECK_NULL_WITH_CONTEXT(context, inputDesc);
@@ -194,16 +194,16 @@ static void CalcBlockTiling(InplaceApplyMomentumTilingData* tiling, int64_t tota
         if (tiling->blockFormer == 0)
             tiling->blockFormer = ELEM_ALIGN_FACTOR;
     }
-    tiling->blockNum = static_cast<uint32_t>(
-        CeilDiv(static_cast<int64_t>(totalElements), static_cast<int64_t>(tiling->blockFormer)));
-    tiling->blockDim = tiling->blockNum;
+    tiling->blockNum = CeilDiv(totalElements, tiling->blockFormer);
+    tiling->blockDim = static_cast<uint32_t>(tiling->blockNum);
 }
 
 static void CalcUbLoopInfo(InplaceApplyMomentumTilingData* tiling, int64_t totalElements)
 {
     tiling->ubLoopOfFormerBlock = CeilDiv(static_cast<int64_t>(tiling->blockFormer),
                                           static_cast<int64_t>(tiling->ubFormer));
-    tiling->ubTailOfFormerBlock = tiling->blockFormer - (tiling->ubLoopOfFormerBlock - 1) * tiling->ubFormer;
+    tiling->ubTailOfFormerBlock = static_cast<uint32_t>(tiling->blockFormer -
+                                                        (tiling->ubLoopOfFormerBlock - 1) * tiling->ubFormer);
 
     int64_t blockTail = totalElements -
                         static_cast<int64_t>(tiling->blockNum - 1) * static_cast<int64_t>(tiling->blockFormer);
@@ -249,11 +249,7 @@ static ge::graphStatus InplaceApplyMomentumTilingFunc(gert::TilingContext* conte
     CalcBlockTiling(tiling, totalElements, minDtypeBits, coreNum);
     CalcUbLoopInfo(tiling, totalElements);
 
-    OP_CHECK_IF(totalElements > static_cast<int64_t>(UINT32_MAX),
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "var", std::to_string(totalElements),
-                                                      "element count exceeds UINT32_MAX and is not supported."),
-                return ge::GRAPH_FAILED);
-    tiling->totalElements = static_cast<uint32_t>(totalElements);
+    tiling->totalElements = totalElements;
     tiling->dtypeSize = static_cast<uint8_t>(dtypeSize);
     tiling->useNesterov = useNesterov;
 

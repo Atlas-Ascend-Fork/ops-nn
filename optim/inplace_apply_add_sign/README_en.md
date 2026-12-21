@@ -113,7 +113,7 @@ Here `sign(x)` follows the numpy.sign semantics: +1 when x>0, -1 when x<0, 0 whe
 - In Ascend single-operator execution mode, the use_locking attribute behaves in the same way for true and false. It is used only to align the API with TensorFlow.
 - The three tensor inputs var, m, and grad must have the same shape and data type.
 - lr, alpha, sign_decay, and beta must be scalars: both rank=0 scalars and scalar tensors with shape (1,) are accepted.
-- The dimension range of tensor inputs is 0D to 8D.
+- The rank of tensor inputs is not limited.
 
 ## Invocation Description
 

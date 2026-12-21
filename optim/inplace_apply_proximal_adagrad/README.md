@@ -125,8 +125,7 @@
 ## 约束说明
 
 - 数据类型仅支持`float32`、`float16`、`bfloat16`，且所有tensor（var / accum / lr / l1 / l2 / grad）的数据类型必须严格一致。
-- `var`、`accum`、`grad`三者shape必须完全一致。
-- `var`、`accum`、`grad`的张量秩rank ∈ [0, 8]。
+- `var`、`accum`、`grad`三者shape必须完全一致（张量秩rank无上限）。
 - `var`、`accum`、`grad`为空Tensor（numel为0）时跳过计算。
 - `lr`、`l1`、`l2`必须为0-D或1元素1-D的标量Tensor。
 - 调用方需保证`accum ≥ 0`、`lr > 0`、`l1 ≥ 0`、`l2 ≥ 0`；算子内部不做运行时值域校验。

@@ -271,3 +271,12 @@ TEST_F(InplaceApplyAdagradV2TilingTest, tiling_scalar_var_0d)
     gert::StorageShape scalarShape = {{1}, {1}};
     DoTilingTest(ge::DT_FLOAT, varShape, scalarShape, true);
 }
+
+TEST_F(InplaceApplyAdagradV2TilingTest, tiling_negative_total_elements_rejected)
+{
+    // 负维 shape {2,-1}: GetShapeSize 逐维乘积符号传播 → dim0=-2 < 0,
+    // ValidateInputShapes 须在赋值出参前拒绝(防负数回绕进切分)
+    gert::StorageShape varShape = {{2, -1}, {2, -1}};
+    gert::StorageShape scalarShape = {{1}, {1}};
+    DoTilingTest(ge::DT_FLOAT, varShape, scalarShape, true, ge::GRAPH_FAILED);
+}

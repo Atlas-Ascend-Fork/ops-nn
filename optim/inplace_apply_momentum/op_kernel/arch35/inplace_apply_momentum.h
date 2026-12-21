@@ -83,10 +83,10 @@ private:
     TBuf<TPosition::VECCALC> nesterovBuf_;
     TBuf<TPosition::VECCALC> scalarBuf_;
 
-    uint32_t totalElements_;
+    int64_t totalElements_;
     uint32_t tileLength_;
-    uint32_t blockFormer_;
-    uint32_t blockNum_;
+    int64_t blockFormer_;
+    int64_t blockNum_;
     float lrValue_;
     float momentumValue_;
     uint8_t useNesterov_;
@@ -115,9 +115,8 @@ __aicore__ inline void InplaceApplyMomentum<T, SCH_MODE>::Init(GM_ADDR var, GM_A
     }
 
     bool isLastBlock = (blockIdx == blockNum_ - 1);
-    int64_t blockOffset = static_cast<int64_t>(blockFormer_) * blockIdx;
-    blockLength_ = isLastBlock ? static_cast<int64_t>(totalElements_ - blockOffset) :
-                                 static_cast<int64_t>(blockFormer_);
+    int64_t blockOffset = blockFormer_ * static_cast<int64_t>(blockIdx);
+    blockLength_ = isLastBlock ? (totalElements_ - blockOffset) : blockFormer_;
     ubLength_ = tileLength_;
 
     varGM.SetGlobalBuffer((__gm__ T*)var + blockOffset, blockLength_);

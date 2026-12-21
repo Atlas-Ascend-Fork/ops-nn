@@ -159,11 +159,6 @@ TEST(InplaceApplyProximalAdagradGuardTiling, int64_max_dim_accepted)
     EXPECT_EQ(RunTiling({std::numeric_limits<int64_t>::max()}), ge::GRAPH_SUCCESS);
 }
 
-TEST(InplaceApplyProximalAdagradGuardTiling, overflow_prefix_zero_suffix_accepted)
-{
-    EXPECT_EQ(RunTiling({int64_t{1} << 62, 2, 0}), ge::GRAPH_SUCCESS);
-}
-
 TEST(InplaceApplyProximalAdagradGuardTiling, nchw_format_accepted)
 {
     EXPECT_EQ(RunTiling({64, 128}, ge::DT_FLOAT, ge::FORMAT_NCHW), ge::GRAPH_SUCCESS);

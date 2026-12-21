@@ -62,7 +62,7 @@ protected:
 // ===== 独立 oracle（手写公式，不调用被测 TilingFunc）=====
 
 struct ExpectedTiling {
-    uint32_t totalElements;
+    int64_t totalElements;
     uint32_t blockDim;
     uint32_t blockFormer;
     uint32_t blockNum;
@@ -141,7 +141,7 @@ static void DoTestGeneral(ge::DataType varDtype, ge::graphStatus expectStatus, s
                           std::initializer_list<int64_t> mDims, std::initializer_list<int64_t> gradDims,
                           std::initializer_list<int64_t> lrDims = {1}, std::initializer_list<int64_t> alphaDims = {1},
                           std::initializer_list<int64_t> signDecayDims = {1},
-                          std::initializer_list<int64_t> betaDims = {1})
+                          std::initializer_list<int64_t> betaDims = {1}, bool checkTilingUntouched = false)
 {
     gert::StorageShape var = {{varDims}, {varDims}};
     gert::StorageShape m = {{mDims}, {mDims}};
@@ -227,6 +227,19 @@ static void DoTestGeneral(ge::DataType varDtype, ge::graphStatus expectStatus, s
     holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
 
     EXPECT_EQ(tiling_func(tiling_context), expectStatus);
+
+    if (expectStatus != ge::GRAPH_SUCCESS && checkTilingUntouched) {
+        // 拒绝路径守卫须在 tiling data 填充前拦截：CreateCap 零初始化缓冲区，
+        // 失败后仍应全零——未被负数回绕（如 uint32 化的 4G 元素数）等错误值污染
+        auto* rawTd = tiling_context->GetRawTilingData();
+        ASSERT_NE(rawTd, nullptr);
+        ASSERT_NE(rawTd->GetData(), nullptr);
+        InplaceApplyAddSignTilingData td;
+        std::memcpy(&td, rawTd->GetData(), sizeof(td));
+        InplaceApplyAddSignTilingData zeroTd;
+        std::memset(&zeroTd, 0, sizeof(zeroTd));
+        EXPECT_EQ(std::memcmp(&td, &zeroTd, sizeof(td)), 0);
+    }
 
     if (expectStatus == ge::GRAPH_SUCCESS) {
         auto exp = OracleComputeTiling(varDtype, vector<int64_t>(varDims));
@@ -338,10 +351,18 @@ TEST_F(InplaceApplyAddSignTiling, inplace_apply_add_sign_tiling_lr_not_scalar)
     DoTestGeneral(ge::DT_FLOAT, ge::GRAPH_FAILED, {2, 3}, {2, 3}, {2, 3}, {2}, {1}, {1}, {1});
 }
 
-TEST_F(InplaceApplyAddSignTiling, inplace_apply_add_sign_tiling_rank_exceeded)
+TEST_F(InplaceApplyAddSignTiling, inplace_apply_add_sign_tiling_rank9_accepted)
 {
-    DoTestGeneral(ge::DT_FLOAT, ge::GRAPH_FAILED, {1, 1, 1, 1, 1, 1, 1, 1, 1}, {1, 1, 1, 1, 1, 1, 1, 1, 1},
-                  {1, 1, 1, 1, 1, 1, 1, 1, 1});
+    // rank>8 放行：折叠派实现按 GetShapeSize 扁平化寻址，对 rank 无实现依赖；
+    // rank 9 同形输入应 GRAPH_SUCCESS 且正常出 tiling data（DoTest 走 oracle 全字段比对）
+    DoTest(ge::DT_FLOAT, {1, 1, 1, 1, 1, 1, 1, 1, 3});
+}
+
+TEST_F(InplaceApplyAddSignTiling, inplace_apply_add_sign_tiling_negative_total_elements_rejected)
+{
+    // 框架 GetShapeSize 逐维取积且负维符号传播：{2,-1} 乘积 -2 < 0（正常来源仅契约违规/异常路径），
+    // tiling 须在切分与 uint32 回绕前拒绝，且 tiling data 不被填充错误值
+    DoTestGeneral(ge::DT_FLOAT, ge::GRAPH_FAILED, {2, -1}, {2, -1}, {2, -1}, {1}, {1}, {1}, {1}, true);
 }
 
 // ======================== FP32 normal cases ========================

@@ -127,8 +127,7 @@ English | [简体中文](./README.md)
 ## Constraints
 
 - Only `float32`, `float16`, and `bfloat16` are supported; the data types of all tensors (var / accum / lr / l1 / l2 / grad) must be strictly the same.
-- The shapes of `var`, `accum`, and `grad` must be exactly the same.
-- The rank of `var`, `accum`, and `grad` must be in the range [0, 8].
+- The shapes of `var`, `accum`, and `grad` must be exactly the same (no upper limit on the tensor rank).
 - When `var`, `accum`, and `grad` are empty tensors (numel = 0), no computation is performed.
 - `lr`, `l1`, and `l2` must be 0-D or 1-element 1-D scalar Tensors.
 - The caller must ensure `accum ≥ 0`, `lr > 0`, `l1 ≥ 0`, and `l2 ≥ 0`; the operator does not perform runtime value range validation.

@@ -257,11 +257,13 @@ TEST(InplaceApplyProximalAdagradArch35Tiling, grad_shape_mismatch_rejected)
     EXPECT_EQ(RunTiling(input).status, ge::GRAPH_FAILED);
 }
 
-TEST(InplaceApplyProximalAdagradArch35Tiling, dim_num_over_limit_rejected)
+TEST(InplaceApplyProximalAdagradArch35Tiling, legal_rank9_same_shape)
 {
-    std::vector<int64_t> nineDims(9, 1);
-    auto input = MakeLegalInput(nineDims);
-    EXPECT_EQ(RunTiling(input).status, ge::GRAPH_FAILED);
+    // rank>8 放行：flatten 实现按 GetShapeSize 扁平化寻址，对 rank 无实现依赖；
+    // rank 9 同形输入（末维 3）应 GRAPH_SUCCESS 且 totalElements=3（DoTest 走全字段比对）
+    std::vector<int64_t> nineDims = {1, 1, 1, 1, 1, 1, 1, 1, 3};
+    auto result = RunTiling(MakeLegalInput(nineDims));
+    ExpectLegalTiling(result, 3);
 }
 
 TEST(InplaceApplyProximalAdagradArch35Tiling, unsupported_var_dtype_rejected)

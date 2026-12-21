@@ -118,7 +118,13 @@ static ge::graphStatus ValidateInputShapes(gert::TilingContext* context, const g
         return ge::GRAPH_FAILED;
     }
 
-    *dim0 = NormalizeScalarShape(varShape).GetShapeSize();
+    int64_t dim0Val = NormalizeScalarShape(varShape).GetShapeSize();
+    OP_CHECK_IF(
+        dim0Val < 0,
+        OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(context->GetNodeName(), "var", std::to_string(dim0Val).c_str(),
+                                                  "total elements must be non-negative"),
+        return ge::GRAPH_FAILED);
+    *dim0 = dim0Val;
     return ge::GRAPH_SUCCESS;
 }
 

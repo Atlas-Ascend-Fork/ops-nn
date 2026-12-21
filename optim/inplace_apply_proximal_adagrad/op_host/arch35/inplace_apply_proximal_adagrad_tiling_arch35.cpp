@@ -52,7 +52,6 @@ constexpr int64_t TILE_ELEM_NUM_TARGET = 2048;
 constexpr int64_t UB_BUFFER_COUNT_FP32 = 14;
 constexpr int64_t UB_BUFFER_COUNT_HALF = 12;
 constexpr int64_t SIZE_FP32 = 4;
-constexpr size_t MAX_DIM_NUM = 8;
 constexpr int64_t SCALAR_ELEM_SIZE = 1;
 constexpr int64_t EMPTY_BLOCK_DIM = 1;
 
@@ -88,11 +87,6 @@ static ge::graphStatus GetShapeInfo(gert::TilingContext* context, int64_t& total
     auto inputVar = context->GetInputShape(IDX_VAR);
     OP_CHECK_NULL_WITH_CONTEXT(context, inputVar);
     auto varShape = EnsureNotScalar(inputVar->GetStorageShape());
-
-    OP_CHECK_IF(varShape.GetDimNum() > MAX_DIM_NUM,
-                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(opName, "var", std::to_string(varShape.GetDimNum()).c_str(),
-                                                         "The dim num of var must be less than or equal to 8"),
-                return ge::GRAPH_FAILED);
 
     auto inputAccum = context->GetInputShape(IDX_ACCUM);
     OP_CHECK_NULL_WITH_CONTEXT(context, inputAccum);

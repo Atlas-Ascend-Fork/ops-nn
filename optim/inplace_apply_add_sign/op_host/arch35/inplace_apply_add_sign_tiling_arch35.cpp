@@ -45,7 +45,6 @@ constexpr uint32_t MIN_TILING_BITS = 32768;
 constexpr uint32_t FP32_DTYPE_SIZE = 4;
 constexpr uint32_t HALF_DTYPE_SIZE = 2;
 constexpr uint32_t BITS_PER_BYTE = 8;
-constexpr uint32_t MAX_RANK = 8;
 constexpr int64_t SCALAR_ELEM_COUNT = 1;
 constexpr int64_t LR_INPUT_INDEX = 2;
 constexpr int64_t ALPHA_INPUT_INDEX = 3;
@@ -107,11 +106,11 @@ static ge::graphStatus GetShapeAttrsInfo(gert::TilingContext* context, int64_t* 
     auto varShape = EnsureNotScalar(inputVar->GetStorageShape());
     *totalElements = varShape.GetShapeSize();
 
-    OP_CHECK_IF(varShape.GetDimNum() > MAX_RANK,
-                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
-                    context->GetNodeName(), "var", std::to_string(varShape.GetDimNum()).c_str(),
-                    ("The rank of var must not exceed " + std::to_string(MAX_RANK) + ".").c_str()),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        *totalElements < 0,
+        OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(context->GetNodeName(), "var", std::to_string(*totalElements).c_str(),
+                                                  "The total element count must not be negative."),
+        return ge::GRAPH_FAILED);
 
     auto inputDesc = context->GetInputDesc(0);
     OP_CHECK_NULL_WITH_CONTEXT(context, inputDesc);
@@ -129,14 +128,6 @@ static ge::graphStatus GetShapeAttrsInfo(gert::TilingContext* context, int64_t* 
     for (int64_t i = 0; i < TOTAL_INPUTS; ++i) {
         auto desc = context->GetInputDesc(i);
         OP_CHECK_NULL_WITH_CONTEXT(context, desc);
-        ge::Format storageFormat = desc->GetFormat().GetStorageFormat();
-        ge::Format originFormat = desc->GetOriginFormat();
-        OP_CHECK_IF(storageFormat != ge::FORMAT_ND || originFormat != ge::FORMAT_ND,
-                    OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(
-                        context->GetNodeName(), inputNames[i],
-                        ge::GetFormatName(storageFormat != ge::FORMAT_ND ? storageFormat : originFormat),
-                        "The format of input must be ND."),
-                    return ge::GRAPH_FAILED);
         if (i == 0) {
             continue;
         }
@@ -150,19 +141,9 @@ static ge::graphStatus GetShapeAttrsInfo(gert::TilingContext* context, int64_t* 
     auto mInput = context->GetInputShape(1);
     OP_CHECK_NULL_WITH_CONTEXT(context, mInput);
     auto mShape = EnsureNotScalar(mInput->GetStorageShape());
-    OP_CHECK_IF(mShape.GetDimNum() > MAX_RANK,
-                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
-                    context->GetNodeName(), "m", std::to_string(mShape.GetDimNum()).c_str(),
-                    ("The rank of m must not exceed " + std::to_string(MAX_RANK) + ".").c_str()),
-                return ge::GRAPH_FAILED);
     auto gradInput = context->GetInputShape(6);
     OP_CHECK_NULL_WITH_CONTEXT(context, gradInput);
     auto gradShape = EnsureNotScalar(gradInput->GetStorageShape());
-    OP_CHECK_IF(gradShape.GetDimNum() > MAX_RANK,
-                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
-                    context->GetNodeName(), "grad", std::to_string(gradShape.GetDimNum()).c_str(),
-                    ("The rank of grad must not exceed " + std::to_string(MAX_RANK) + ".").c_str()),
-                return ge::GRAPH_FAILED);
 
     OP_CHECK_IF(
         !IsSameShape(varShape, mShape) || !IsSameShape(varShape, gradShape),
@@ -232,16 +213,16 @@ static void CalcBlockTiling(InplaceApplyAddSignTilingData* tiling, int64_t total
             tiling->blockFormer = ELEM_ALIGN_FACTOR;
         }
     }
-    tiling->blockNum = static_cast<uint32_t>(
-        CeilDiv(static_cast<int64_t>(totalElements), static_cast<int64_t>(tiling->blockFormer)));
-    tiling->blockDim = tiling->blockNum;
+    tiling->blockNum = CeilDiv(totalElements, tiling->blockFormer);
+    tiling->blockDim = static_cast<uint32_t>(tiling->blockNum);
 }
 
 static void CalcUbLoopInfo(InplaceApplyAddSignTilingData* tiling, int64_t totalElements)
 {
     tiling->ubLoopOfFormerBlock = CeilDiv(static_cast<int64_t>(tiling->blockFormer),
                                           static_cast<int64_t>(tiling->ubFormer));
-    tiling->ubTailOfFormerBlock = tiling->blockFormer - (tiling->ubLoopOfFormerBlock - 1) * tiling->ubFormer;
+    tiling->ubTailOfFormerBlock = static_cast<uint32_t>(tiling->blockFormer -
+                                                        (tiling->ubLoopOfFormerBlock - 1) * tiling->ubFormer);
 
     int64_t blockTail = totalElements -
                         static_cast<int64_t>(tiling->blockNum - 1) * static_cast<int64_t>(tiling->blockFormer);
@@ -287,12 +268,7 @@ static ge::graphStatus InplaceApplyAddSignTilingFunc(gert::TilingContext* contex
     CalcBlockTiling(tiling, totalElements, minDtypeBits, coreNum);
     CalcUbLoopInfo(tiling, totalElements);
 
-    OP_CHECK_IF(
-        totalElements > static_cast<int64_t>(UINT32_MAX),
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "var", std::to_string(totalElements).c_str(),
-                                              "The total element count exceeds UINT32_MAX and is not supported."),
-        return ge::GRAPH_FAILED);
-    tiling->totalElements = static_cast<uint32_t>(totalElements);
+    tiling->totalElements = totalElements;
     tiling->dtypeSize = static_cast<uint8_t>(dtypeSize);
 
     context->SetBlockDim(tiling->blockDim);
