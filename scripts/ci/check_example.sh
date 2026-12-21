@@ -18,7 +18,15 @@ variables_cmake="cmake/variables.cmake"
 op_category_list=$(grep -oP 'set\(OP_CATEGORY_LIST\s*\K".*"' $current_dir/$variables_cmake | sed 's/"//g')
 IFS=' ' read -r -a op_categories <<< "$op_category_list"
 valid_dirs=()
-pr_file=$(realpath "${1:-pr_filelist.txt}")
+pr_file_input="${1:-pr_filelist.txt}"
+if ! pr_file=$(realpath "$pr_file_input"); then
+    echo "ERROR: failed to resolve PR file list: $pr_file_input" >&2
+    exit 1
+fi
+if [[ ! -f "$pr_file" || ! -r "$pr_file" ]]; then
+    echo "ERROR: PR file list is missing or unreadable: $pr_file" >&2
+    exit 1
+fi
 
 for category in "${op_categories[@]}"
 do
@@ -43,7 +51,10 @@ done
 #搜索变更的文件名，将存在于valid_dirs清单中的算子保存到ops_name中
 
 ops_name=()
-mapfile -t lines < ${pr_file}
+if ! mapfile -t lines < "$pr_file"; then
+    echo "ERROR: failed to read PR file list: $pr_file" >&2
+    exit 1
+fi
 for file_path in "${lines[@]}"
 do
     # 去除前后空格
