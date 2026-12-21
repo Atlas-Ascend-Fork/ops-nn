@@ -525,7 +525,6 @@ aclnnStatus aclnnSwigluGroupQuantV3(
 - **mode 4**：HiFloat4仅在目标平台、CANN版本和编译配置均支持时可用，具体规格以对应实现及算子包为准。
 - **alpha/bias**：mode 5要求alpha为有限正数、bias为有限数；mode 0/1/4使用alpha=1.0、bias=0.0；mode 2/3不使用这两个参数。
 - **yOriginOut**：启用时输出weight加权前的SwiGLU激活结果，数据类型与x一致；即使outputOrigin=false，也须提供合法的Tensor描述。各模式的shape约束见参数表。
-- **接口兼容**：V1/V2签名保持不变，使用groupListType=1。V3仅新增列表格式参数，不改变原有量化模式的算法。Torch接口暂不开放该参数。
 
 ## 调用示例
 
