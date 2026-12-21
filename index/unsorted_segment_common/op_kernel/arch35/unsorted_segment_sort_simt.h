@@ -292,6 +292,11 @@ __aicore__ inline void KernelUnsortedSegmentSortSimt<TX, Index, SimtGatherFunc, 
                                         maxIndexNum);
     LocalTensor<uint32_t> cumSumLocal = sortTmpBuf_.Get<uint32_t>();
     uniqueIndexNum = GetUniqueCount<Index>(cumSumLocal, sortedSegmentLocal);
+    if (uniqueIndexNum <= 0) {
+        inQueueIndex_.FreeTensor(indexLocal);
+        inQueueX_.FreeTensor(xLocal);
+        return;
+    }
 
     threadBlock = currentMaxThread / tilingData_->innerDim;
     threadBlock = threadBlock < uniqueIndexNum ? threadBlock : uniqueIndexNum;

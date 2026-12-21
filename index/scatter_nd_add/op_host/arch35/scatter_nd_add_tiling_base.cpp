@@ -827,7 +827,7 @@ uint64_t ScatterNdAddSimtTiling::GetTilingKey() const
     }
     uint64_t tilingKey = updateDtype_;
 
-    if (indiceShapeSize < UINT32_MAX && updateShapeSize < UINT32_MAX && outputShapeSize < UINT32_MAX) {
+    if (indiceShapeSize <= INT32_MAX && updateShapeSize <= INT32_MAX && outputShapeSize <= INT32_MAX) {
         tilingKey += INPUT_ADDRESS_IN_INT32;
     } else {
         tilingKey += INPUT_ADDRESS_IN_INT64;
