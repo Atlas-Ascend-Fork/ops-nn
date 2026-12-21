@@ -16,6 +16,7 @@
 #include "lru_cache_v2_tiling_arch35.h"
 #include "../../op_kernel/arch35/lru_cache_v2_workspace_layout.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 
@@ -267,22 +268,52 @@ ge::graphStatus TilingForLRUCacheV2(gert::TilingContext* context)
     // the kernel uses the scan fallback (no bitmap).
     constexpr int64_t MAX_MISS_BITMAP_BYTES = 1 << 28; // 256 MB
     const int64_t wordsPerSet = (indexListLen + Lru::BITMAP_BITS_PER_WORD - 1) / Lru::BITMAP_BITS_PER_WORD;
+    // Block count of the launch. The operator handles one 32-position word of
+    // index_list per lane in its dominant phase and one set per lane in the
+    // set-level phases, so it needs one block (Lru::THREAD_NUM = 512 lanes) per
+    // 512 of the larger of the two. The multi-block schedule synchronises the
+    // blocks with SyncAll and needs them all resident at once, so the count is
+    // capped at the AIV core number. A platform that reports no core number
+    // cannot vouch for any block being resident, so it gets one block.
+    constexpr int64_t KERNEL_LANE_NUM = 512; // lanes per block (Lru::THREAD_NUM)
+    const uint32_t aivCoreNum = Ops::Base::GetAivCoreNum(context);
+    int64_t blockDim = std::max<int64_t>(1, (std::max(wordsPerSet, setNumber) + KERNEL_LANE_NUM - 1) / KERNEL_LANE_NUM);
+    blockDim = aivCoreNum > 0 ? std::min<int64_t>(blockDim, static_cast<int64_t>(aivCoreNum)) : 1;
+    // A flush is the only call that takes the several blocks (see below), and
+    // its work grows with the number of cache slots: the launch has a block
+    // per 512 of the larger of the index_list words and the sets, whatever
+    // the index_list length is. A call whose overflow or write-back stage
+    // would be too large stays on one block.
+    constexpr int64_t MAX_STAGE_BYTES = static_cast<int64_t>(2) << 30; // 2 GB
+    const int64_t writeBackJobs = (setNumber * WAY_NUMBER + blockDim * KERNEL_LANE_NUM - 1) /
+                                      (blockDim * KERNEL_LANE_NUM) * KERNEL_LANE_NUM +
+                                  KERNEL_LANE_NUM;
+    // Tiling cannot see is_last_call, so the kernel entry picks the path per
+    // call: only a flush (is_last_call == 1) takes the multi-block schedule,
+    // and only when every precondition below holds; every other call runs the
+    // single-block kernel on block 0 while the other blocks return.
+    if ((indexListLen + Lru::MB_STAGE_PAD * blockDim) * indexBytes > MAX_STAGE_BYTES ||
+        blockDim * writeBackJobs * embeddingBytes > MAX_STAGE_BYTES ||
+        // The write-back step gives the data lines of a bucket to one block;
+        // a row that straddles two buckets (a row size that does not divide
+        // the bucket) would be written by two of them.
+        Lru::MB_LINE_BYTES % embeddingBytes != 0) {
+        blockDim = 1;
+    }
+    bool multiBlock = blockDim > 1;
+    int64_t laneNum = blockDim * KERNEL_LANE_NUM;
     int64_t missBitmapBytes = 0;
     if (wordsPerSet != 0 && setNumber <= MAX_MISS_BITMAP_BYTES / static_cast<int64_t>(sizeof(uint32_t)) / wordsPerSet) {
         missBitmapBytes = setNumber * wordsPerSet * static_cast<int64_t>(sizeof(uint32_t));
     }
     tiling.set_wordsPerSet(wordsPerSet);
+    // The multi-block schedule takes the flush only, and a flush classifies
+    // nothing, so it does not need the bitmaps: their absence keeps the
+    // incremental calls on the scan path of the single-block kernel but does
+    // not keep the flush of the launch from several blocks.
     tiling.set_useBitmap(missBitmapBytes != 0 ? 1 : 0);
-    // Write-back election: one int64 per data row, in division form.
-    constexpr int64_t MAX_WINNER_BYTES = 1 << 28; // 256 MB
-    int64_t winnerBytes = 0;
-    if (dataRows <= MAX_WINNER_BYTES / static_cast<int64_t>(sizeof(int64_t))) {
-        winnerBytes = dataRows * static_cast<int64_t>(sizeof(int64_t));
-    }
-    tiling.set_useWinner(winnerBytes != 0 ? 1 : 0);
-    // Per-lane hit counters: one int64 per kernel lane (Lru::THREAD_NUM = 512)
-    // per set, in division form.
-    constexpr int64_t KERNEL_LANE_NUM = 512;
+    // Per-lane hit counters: one int64 per kernel lane per set, in division
+    // form (the multi-block schedule counts per block instead).
     constexpr int64_t MAX_HIT_LOCAL_BYTES = 1 << 24; // 16 MB
     int64_t hitLocalBytes = 0;
     if (setNumber <= MAX_HIT_LOCAL_BYTES / static_cast<int64_t>(sizeof(int64_t)) / KERNEL_LANE_NUM) {
@@ -319,19 +350,28 @@ ge::graphStatus TilingForLRUCacheV2(gert::TilingContext* context)
     tiling.set_useWordOverflow(wordOverflowBytes != 0 ? 1 : 0);
 
     context->SetTilingKey(0);
-    context->SetBlockDim(1);
+    context->SetBlockDim(static_cast<uint32_t>(blockDim));
+    tiling.set_multiFlush(multiBlock ? 1 : 0);
+    if (multiBlock) {
+        // Schedule mode of kernels that synchronise their blocks with SyncAll.
+        context->SetScheduleMode(1);
+    }
 
     tiling.SaveToBuffer(context->GetRawTilingData()->GetData(), context->GetRawTilingData()->GetCapacity());
     context->GetRawTilingData()->SetDataSize(tiling.GetDataSize());
 
-    // User workspace (after the AscendC system workspace), laid out by the
-    // kernel as: magic | counter | stamps[setNumber * wayNumber] (int64, the
-    // cross-call recency state) | hitCnt[setNumber] |
+    // User workspace (after the AscendC system workspace). Two kernels share
+    // it and the launch is sized for both: the single-block kernel
+    // (lru_cache_v2.h), which handles every call but the flush, and the
+    // multi-block schedule (lru_cache_v2_multiblock.h) of the flush. Their
+    // cross-call state (magic, call counter, recency stamps) is at the same
+    // offsets in both, so the calls of one graph see one LRU state.
+    // Single-block kernel: magic | counter | stamps[setNumber * wayNumber]
+    // (int64, the cross-call recency state) | hitCnt[setNumber] |
     // procCnt[setNumber] | overflowCnt[setNumber] | overflowBase[setNumber] |
     // plan[setNumber * wayNumber][3] (int64,
     // per call) | missBits[setNumber * wordsPerSet] (uint32, per call, only
-    // when the bitmap fits the budget) | winner[dataRows] (int64, per call,
-    // when it fits the budget) | hitLocal[setNumber * 512] (int64, per call,
+    // when the bitmap fits the budget) | hitLocal[setNumber * 512] (int64, per call,
     // when it fits the budget) | hitSlot[dataRows] (int64, when it fits the
     // budget and is cheaper than the tag search) | missLocal[setNumber * 512] (int64,
     // per call, when it fits the budget and the bitmap exists) | exchWords[setNumber] |
@@ -340,17 +380,42 @@ ge::graphStatus TilingForLRUCacheV2(gert::TilingContext* context)
     // budget) | missCnt[setNumber] (int64, per call; the last array, after
     // the per-word counts rounded up to int64). Only the first wayNumber
     // misses of a set can be exchanged; the rest are the overflow report.
-    // The two variable-size int32 arrays are padded to the workspace
-    // alignment: what follows them starts at an int64 boundary.
+    // The variable-size int32 arrays are padded to the workspace alignment:
+    // what follows them starts at an int64 boundary.
     const int64_t align = Lru::WORKSPACE_ALIGN_BYTES;
     const int64_t missBitmapAligned = (missBitmapBytes + align - 1) / align * align;
     const int64_t wordOverflowAligned = (wordOverflowBytes + align - 1) / align * align;
-    int64_t wsBytes = 2 * static_cast<int64_t>(sizeof(int64_t)) +
-                      (setNumber * WAY_NUMBER + Lru::PER_SET_INT64_ARRAYS * setNumber + KERNEL_LANE_NUM + 1) *
-                          static_cast<int64_t>(sizeof(int64_t)) +
-                      (Lru::PLAN_FIELDS * setNumber * WAY_NUMBER + setNumber) * static_cast<int64_t>(sizeof(int64_t)) +
-                      missBitmapAligned + winnerBytes + hitLocalBytes + missLocalBytes + hitSlotBytes +
-                      wordOverflowAligned + setNumber * static_cast<int64_t>(sizeof(int64_t));
+    int64_t singleBytes = 2 * static_cast<int64_t>(sizeof(int64_t)) +
+                          (setNumber * WAY_NUMBER + Lru::PER_SET_INT64_ARRAYS * setNumber + KERNEL_LANE_NUM + 1) *
+                              static_cast<int64_t>(sizeof(int64_t)) +
+                          (Lru::PLAN_FIELDS * setNumber * WAY_NUMBER + setNumber) *
+                              static_cast<int64_t>(sizeof(int64_t)) +
+                          missBitmapAligned + hitLocalBytes + missLocalBytes + hitSlotBytes + wordOverflowAligned +
+                          setNumber * static_cast<int64_t>(sizeof(int64_t));
+    // Multi-block schedule: magic | counter | stamps (as above) | a padded
+    // record with the overflow path flag, kept apart from the stamps, which
+    // take this call's number while the blocks read the flag | procCnt |
+    // overflowCnt | plan | missBits | hitBits | hitMaskW (16 bytes per set
+    // and word) | exchWords | exchInB | overflow per block and its base |
+    // range sums | range bases | per-block lane scratch | lane overflow
+    // totals | lane job counts | job counts | overflow of the word ranges
+    // per block and its base | write-back jobs (data row and cache slot of
+    // every slot a block writes back) | wordOverflow. The overflow stage and
+    // the staged write-back rows of the incremental path are not reserved:
+    // the schedule takes the flush only, which needs neither.
+    int64_t multiBytes = 0;
+    if (multiBlock) {
+        const int64_t jobCap = (setNumber * WAY_NUMBER + laneNum - 1) / laneNum * KERNEL_LANE_NUM + KERNEL_LANE_NUM;
+        // The schedule's scratch starts on a padded record after the stamps.
+        const int64_t scratchBase = (2 + setNumber * WAY_NUMBER + Lru::MB_BLK_STRIDE - 1) / Lru::MB_BLK_STRIDE *
+                                    Lru::MB_BLK_STRIDE;
+        multiBytes = (scratchBase + Lru::MB_BLK_STRIDE + 2 * setNumber + Lru::PLAN_FIELDS * setNumber * WAY_NUMBER +
+                      (missBitmapBytes != 0 ? 2 * setNumber * wordsPerSet : 0) + 2 * setNumber +
+                      5 * blockDim * Lru::MB_BLK_STRIDE + 5 * laneNum + 2 * blockDim * jobCap) *
+                         static_cast<int64_t>(sizeof(int64_t)) +
+                     wordOverflowAligned;
+    }
+    const int64_t wsBytes = singleBytes > multiBytes ? singleBytes : multiBytes;
     size_t* workspace = context->GetWorkspaceSizes(1);
     OP_CHECK_NULL_WITH_CONTEXT(context, workspace);
     workspace[0] = static_cast<size_t>(ASCENDC_TOOLS_WORKSPACE) + static_cast<size_t>(wsBytes);

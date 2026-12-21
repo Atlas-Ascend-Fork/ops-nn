@@ -21,7 +21,8 @@ extern "C" __global__ __aicore__ void lru_cache_v2(GM_ADDR index_list, GM_ADDR d
                                                    GM_ADDR not_in_cache_index_list, GM_ADDR not_in_cache_number,
                                                    GM_ADDR workspace, GM_ADDR tiling)
 {
-    KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_AIV_ONLY);
+    // Several blocks synchronise with the hardware SyncAll, which needs the mix kernel type.
+    KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_MIX_AIV_1_0);
     if (workspace == nullptr) {
         return;
     }
@@ -42,10 +43,34 @@ extern "C" __global__ __aicore__ void lru_cache_v2(GM_ADDR index_list, GM_ADDR d
     uint32_t blockId = AscendC::GetBlockIdx();
     uint32_t blockNum = AscendC::GetBlockNum();
 
+    if (blockNum != 1) {
+        // The launch has several blocks for the flush only: it takes the
+        // multi-block schedule (one vector function per step, see
+        // lru_cache_v2_multiblock.h). Any other call runs the single-block
+        // kernel on block 0, and the other blocks have nothing to do.
+        const bool flush = Lru::LruReadIdx(reinterpret_cast<__gm__ int8_t*>(is_last_call), tilingData.indexInt64) == 1;
+        if (flush) {
+            Lru::LruCacheV2Run(
+                reinterpret_cast<__gm__ int8_t*>(index_list), reinterpret_cast<__gm__ int8_t*>(dataRef),
+                reinterpret_cast<__gm__ int8_t*>(cacheRef), reinterpret_cast<__gm__ int8_t*>(tagRef),
+                reinterpret_cast<__gm__ int8_t*>(index_offset_list),
+                reinterpret_cast<__gm__ int8_t*>(not_in_cache_index_list),
+                reinterpret_cast<__gm__ int8_t*>(not_in_cache_number), reinterpret_cast<__gm__ int8_t*>(is_last_call),
+                userWs, tilingData.setNumber, tilingData.wayNumber, tilingData.embeddingDim, tilingData.embeddingBytes,
+                tilingData.indexListLen, tilingData.preRouteShift, tilingData.indexInt64, tilingData.dataRows,
+                tilingData.wordsPerSet, tilingData.useBitmap, tilingData.useWordOverflow);
+            return;
+        }
+        if (blockId != 0) {
+            return;
+        }
+        blockId = 0;
+        blockNum = 1;
+    }
     Lru::LruCacheV2Launch(
         blockId, blockNum, tilingData.setNumber, tilingData.wayNumber, tilingData.embeddingDim,
         tilingData.embeddingBytes, tilingData.indexListLen, tilingData.preRouteShift, tilingData.indexInt64,
-        tilingData.dataRows, tilingData.wordsPerSet, tilingData.useBitmap, tilingData.useWinner, tilingData.useHitLocal,
+        tilingData.dataRows, tilingData.wordsPerSet, tilingData.useBitmap, tilingData.useHitLocal,
         tilingData.useMissLocal, tilingData.useHitSlot, tilingData.useWordOverflow,
         reinterpret_cast<__gm__ int8_t*>(index_list), reinterpret_cast<__gm__ int8_t*>(dataRef),
         reinterpret_cast<__gm__ int8_t*>(cacheRef), reinterpret_cast<__gm__ int8_t*>(tagRef),

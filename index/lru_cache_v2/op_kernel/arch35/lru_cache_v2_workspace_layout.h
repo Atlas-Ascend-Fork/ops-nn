@@ -27,6 +27,10 @@ constexpr int64_t WORKSPACE_ALIGN_BYTES = 8; // every array starts at an int64 b
 // Arrays of setNumber int64 that every configuration reserves: hitCnt,
 // procCnt, overflowCnt, overflowBase, exchWords, exchInB.
 constexpr int64_t PER_SET_INT64_ARRAYS = 6;
+// Multi-block schedule (lru_cache_v2_multiblock.h).
+constexpr int64_t MB_BLK_STRIDE = 128; // int64 per block record: the records of two blocks never share a line
+constexpr int64_t MB_STAGE_PAD = 128;  // entries that separate the regions of two blocks in the overflow stage
+constexpr int64_t MB_LINE_BYTES = 512; // size of the data-line buckets of the write-back step
 } // namespace Lru
 
 #endif // LRU_CACHE_V2_WORKSPACE_LAYOUT_H_

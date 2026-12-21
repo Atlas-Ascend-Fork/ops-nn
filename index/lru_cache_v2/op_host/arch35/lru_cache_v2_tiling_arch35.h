@@ -38,10 +38,6 @@ TILING_DATA_FIELD_DEF(int64_t, dataRows);
 // miss positions by scanning index_list.
 TILING_DATA_FIELD_DEF(int64_t, wordsPerSet);
 TILING_DATA_FIELD_DEF(int64_t, useBitmap);
-// Per-row write-back election (8 bytes per data row), used to resolve
-// concurrent write-backs to one row deterministically; 0 when the array
-// would exceed the workspace budget (the kernel then writes back directly).
-TILING_DATA_FIELD_DEF(int64_t, useWinner);
 // Per-lane hit counters (8 bytes per lane per set), used to count the hits
 // of a set without a contended atomic add per hit; 0 when the array would
 // exceed the workspace budget (the kernel then counts with atomic adds).
@@ -58,6 +54,10 @@ TILING_DATA_FIELD_DEF(int64_t, useMissLocal);
 // 32 index_list positions); 0 when the array would exceed the workspace
 // budget (the kernel then reports the overflow set by set).
 TILING_DATA_FIELD_DEF(int64_t, useWordOverflow);
+// 1: the launch has several blocks and a flush (is_last_call == 1) takes the
+// multi-block schedule of lru_cache_v2_multiblock.h; every other call, and
+// every call when this is 0, runs the single-block kernel.
+TILING_DATA_FIELD_DEF(int64_t, multiFlush);
 END_TILING_DATA_DEF;
 
 REGISTER_TILING_DATA_CLASS(LRUCacheV2, LRUCacheV2TilingData)

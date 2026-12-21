@@ -40,19 +40,21 @@ struct TilingResult {
     size_t workspaceBytes;
     int64_t wordsPerSet;
     int64_t useBitmap;
-    int64_t useWinner;
     int64_t useHitLocal;
     int64_t useHitSlot;
     int64_t useWordOverflow;
     int64_t useMissLocal;
+    int64_t multiFlush;
 };
 
 // Builds a well-formed context (every shape constraint satisfied) for the
 // given index dtype / tag_num / embedding_dim and runs the tiling.
 // cacheSizeOverride < 0 means "consistent" (tag_num * embedding_dim); any
 // other value is used verbatim as the cache tensor's element count.
+// coreCount false leaves the platform information empty: the platform then
+// reports no AIV core number.
 TilingResult RunTiling(ge::DataType indexDtype, int64_t tagNum, int64_t embeddingDim, int64_t rows, int64_t indexLen,
-                       int64_t cacheSizeOverride = -1)
+                       int64_t cacheSizeOverride = -1, bool coreCount = true)
 {
     const int64_t cacheSize = cacheSizeOverride >= 0 ? cacheSizeOverride : tagNum * embeddingDim;
     std::string compileInfoString = R"({
@@ -134,10 +136,12 @@ TilingResult RunTiling(ge::DataType indexDtype, int64_t tagNum, int64_t embeddin
     if (tilingContext == nullptr || tilingContext->GetPlatformInfo() == nullptr) {
         return TilingResult{};
     }
-    tilingContext->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
-    tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
-    tilingContext->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
-    tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    if (coreCount) {
+        tilingContext->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+        tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+        tilingContext->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+        tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    }
 
     TilingResult result{};
     result.status = tilingFunc(tilingContext);
@@ -150,11 +154,11 @@ TilingResult RunTiling(ge::DataType indexDtype, int64_t tagNum, int64_t embeddin
     const int64_t* raw = reinterpret_cast<const int64_t*>(tilingContext->GetRawTilingData()->GetData());
     result.wordsPerSet = raw[8];
     result.useBitmap = raw[9];
-    result.useWinner = raw[10];
-    result.useHitLocal = raw[11];
-    result.useHitSlot = raw[12];
-    result.useMissLocal = raw[13];
-    result.useWordOverflow = raw[14];
+    result.useHitLocal = raw[10];
+    result.useHitSlot = raw[11];
+    result.useMissLocal = raw[12];
+    result.useWordOverflow = raw[13];
+    result.multiFlush = raw[14];
     return result;
 }
 } // namespace
@@ -241,10 +245,69 @@ TEST_F(LRUCacheV2TilingTest, tag_lookup_table_selected_when_cheaper_than_the_sea
     auto expensive = RunTiling(ge::DT_INT32, /*tagNum=*/64, /*embeddingDim=*/8, /*rows=*/1 << 20, /*indexLen=*/128);
     EXPECT_EQ(expensive.status, ge::GRAPH_SUCCESS);
     EXPECT_EQ(expensive.useHitSlot, 0);
-    // 8 M rows * 8 bytes = 64 MB: the largest table that fits (and cheap enough here)
+    // 8 M rows * 8 bytes = 64 MB: the largest table that fits (and cheap
+    // enough here). The call launches several blocks, but only its flush
+    // takes the multi-block schedule; every other call runs the single-block
+    // kernel, which uses the table.
     auto atLimit = RunTiling(ge::DT_INT32, /*tagNum=*/64, /*embeddingDim=*/8, /*rows=*/1 << 23, /*indexLen=*/1 << 21);
     EXPECT_EQ(atLimit.status, ge::GRAPH_SUCCESS);
+    EXPECT_GT(atLimit.blockDim, 1u);
     EXPECT_EQ(atLimit.useHitSlot, 1);
+}
+
+// Several blocks are launched when the work needs more than one block's 512
+// lanes: one block per 512 words of index_list or per 512 sets, capped at
+// the AIV core number. Only a flush (is_last_call == 1) takes the multi-block
+// schedule (the kernel entry picks the path) and its work grows with the
+// cache, so the launch does not depend on the index_list length alone; every
+// other call runs the single-block kernel on block 0. A call whose overflow
+// or write-back stage would be too large, whose rows straddle a write-back
+// bucket, or that fits one block is launched on one block.
+TEST_F(LRUCacheV2TilingTest, block_count_follows_the_work)
+{
+    // 2^20 positions = 2^15 words: 64 blocks' worth of work
+    auto manyWords = RunTiling(ge::DT_INT32, /*tagNum=*/64, /*embeddingDim=*/8, /*rows=*/1 << 20, /*indexLen=*/1 << 20);
+    EXPECT_EQ(manyWords.status, ge::GRAPH_SUCCESS);
+    EXPECT_GT(manyWords.blockDim, 1u);
+    EXPECT_EQ(manyWords.multiFlush, 1);
+    // The per-lane optimisations of the single-block kernel stay on: it
+    // handles every call but the flush.
+    EXPECT_EQ(manyWords.useHitSlot, 1);
+    EXPECT_EQ(manyWords.useHitLocal, 1);
+    EXPECT_EQ(manyWords.useMissLocal, 1);
+    // A short index_list over a large cache: the sets alone need several blocks
+    auto manySets = RunTiling(ge::DT_INT64, /*tagNum=*/2048 * 64, /*embeddingDim=*/8, /*rows=*/1 << 20,
+                              /*indexLen=*/1000);
+    EXPECT_EQ(manySets.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(manySets.blockDim, 4u);
+    EXPECT_EQ(manySets.multiFlush, 1);
+    // 400000 positions = 12500 words: 25 blocks' worth of work, below the
+    // core number cap
+    auto atLimit = RunTiling(ge::DT_INT32, /*tagNum=*/64, /*embeddingDim=*/8, /*rows=*/1 << 20, /*indexLen=*/400000);
+    EXPECT_EQ(atLimit.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(atLimit.blockDim, 25u);
+    // Rows of 6 bytes straddle the write-back buckets: one block
+    auto straddling = RunTiling(ge::DT_INT32, /*tagNum=*/64, /*embeddingDim=*/3, /*rows=*/1 << 20,
+                                /*indexLen=*/1 << 20);
+    EXPECT_EQ(straddling.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(straddling.blockDim, 1u);
+    EXPECT_EQ(straddling.multiFlush, 0);
+    // Rows of 16 bytes do not
+    auto aligned = RunTiling(ge::DT_INT32, /*tagNum=*/64, /*embeddingDim=*/4, /*rows=*/1 << 20, /*indexLen=*/1 << 20);
+    EXPECT_EQ(aligned.status, ge::GRAPH_SUCCESS);
+    EXPECT_NE(aligned.blockDim, straddling.blockDim);
+}
+
+// A platform that reports no AIV core number cannot vouch for the blocks of
+// the multi-block schedule being resident at once: the launch stays on one
+// block for a shape that would otherwise take several.
+TEST_F(LRUCacheV2TilingTest, no_core_count_keeps_one_block)
+{
+    auto r = RunTiling(ge::DT_INT64, /*tagNum=*/2048 * 64, /*embeddingDim=*/8, /*rows=*/1 << 20, /*indexLen=*/1000, -1,
+                       false);
+    EXPECT_EQ(r.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(r.blockDim, 1u);
+    EXPECT_EQ(r.multiFlush, 0);
 }
 
 // Every check that involves a product is written in division form and the
@@ -341,24 +404,31 @@ TEST_F(LRUCacheV2TilingTest, miss_bitmap_selected_when_it_fits)
 }
 
 // Above the 256 MB budget the bitmap is dropped: no bitmap bytes in the
-// workspace and the kernel falls back to scanning index_list.
+// workspace and the kernel falls back to scanning index_list. Rows of 12
+// bytes keep the compared runs on one block (they straddle a write-back
+// bucket), so the workspace of the multi-block schedule does not add to them.
 TEST_F(LRUCacheV2TilingTest, miss_bitmap_dropped_when_too_large)
 {
-    // 1024 sets * ceil(2^24 / 32) words * 4 B = 2 GB > 256 MB. 2^29 rows
-    // keep the tag lookup table out of both runs ((2^29 + 65536) / 16 > 2^24).
-    const int64_t indexLen = int64_t{1} << 24;
+    // 1024 sets * ceil(2^24 / 32) words * 4 B = 2 GB > 256 MB; half the
+    // index_list length is exactly the budget. 2^29 rows keep the tag lookup
+    // table out of the runs.
     const int64_t rows = int64_t{1} << 29;
-    auto r = RunTiling(ge::DT_INT64, 1024 * 64, 8, rows, indexLen);
-    EXPECT_EQ(r.status, ge::GRAPH_SUCCESS);
-    EXPECT_EQ(r.useBitmap, 0);
-    // The same shapes with a short index_list keep the bitmap and reserve more.
-    auto small = RunTiling(ge::DT_INT64, 1024 * 64, 8, rows, 32);
-    EXPECT_EQ(small.useBitmap, 1);
-    // Without the per-word overflow counts (which grow with the index_list:
-    // 4 bytes here, 2 MB for the long index_list) the run with the bitmap
-    // reserves more.
-    EXPECT_GT(small.workspaceBytes - 1 * static_cast<int64_t>(sizeof(int32_t)),
-              r.workspaceBytes - (int64_t{1} << 19) * static_cast<int64_t>(sizeof(int32_t)));
+    auto dropped = RunTiling(ge::DT_INT64, 1024 * 64, 3, rows, int64_t{1} << 24);
+    EXPECT_EQ(dropped.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(dropped.useBitmap, 0);
+    EXPECT_EQ(dropped.multiFlush, 0);
+    auto kept = RunTiling(ge::DT_INT64, 1024 * 64, 3, rows, int64_t{1} << 21);
+    EXPECT_EQ(kept.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(kept.useBitmap, 1);
+    // The run with the bitmap reserves its 256 MB; its per-word overflow
+    // counts (4 bytes per 32 positions) are less than 2 MB smaller.
+    EXPECT_GE(kept.workspaceBytes - dropped.workspaceBytes, (int64_t{1} << 28) - (int64_t{1} << 21));
+    // A flush classifies nothing: without the bitmap the launch still takes
+    // the multi-block schedule for the flush when its other conditions hold.
+    auto scheduled = RunTiling(ge::DT_INT64, 1024 * 64, 8, rows, int64_t{1} << 24);
+    EXPECT_EQ(scheduled.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(scheduled.useBitmap, 0);
+    EXPECT_EQ(scheduled.multiFlush, 1);
 }
 
 // The per-lane miss counts spare the owning lane a walk over the whole
@@ -393,18 +463,4 @@ TEST_F(LRUCacheV2TilingTest, per_word_overflow_counts_selected_within_budget)
     auto beyond = RunTiling(ge::DT_INT64, /*tagNum=*/64, /*embeddingDim=*/8, /*rows=*/128, /*indexLen=*/600000000);
     EXPECT_EQ(beyond.status, ge::GRAPH_SUCCESS);
     EXPECT_EQ(beyond.useWordOverflow, 0);
-}
-
-// The write-back election needs one int64 per data row and is dropped above
-// its budget.
-TEST_F(LRUCacheV2TilingTest, write_back_election_budget)
-{
-    auto small = RunTiling(ge::DT_INT64, 8 * 64, 8, 1000, 100);
-    EXPECT_EQ(small.status, ge::GRAPH_SUCCESS);
-    EXPECT_EQ(small.useWinner, 1);
-    // 40 M rows * 8 bytes = 320 MB > 256 MB
-    auto big = RunTiling(ge::DT_INT64, 8 * 64, 2, 40000000, 100);
-    EXPECT_EQ(big.status, ge::GRAPH_SUCCESS);
-    EXPECT_EQ(big.useWinner, 0);
-    EXPECT_GT(small.workspaceBytes, 0u);
 }

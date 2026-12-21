@@ -98,6 +98,44 @@ __simt_callee__ __aicore__ inline void CopyRow(__gm__ int8_t* dst, __gm__ int8_t
     }
 }
 
+// Whether a flush writes the slot back: its tag is a data row and no higher
+// slot of its set holds the same row (the reference writes the slots back in
+// ascending order, so the highest slot of a row holds the value that
+// survives; with well-formed tags every slot of a row lies in its home set).
+// The higher tags are read eight at a time: one dependent load per tag would
+// make the scan of a set a chain of up to 63 memory round trips.
+__simt_callee__ __aicore__ inline bool FlushWritesBack(__gm__ int8_t* tagRef, int64_t slot, int64_t isInt64,
+                                                       int64_t dataRows)
+{
+    const int64_t tagValue = LoadIdx(tagRef, slot, isInt64);
+    // Guard: an out-of-range tag would write back to a foreign data row.
+    if (tagValue < 0 || tagValue >= dataRows) {
+        return false;
+    }
+    const int64_t setEnd = slot - slot % WAY_NUM + WAY_NUM;
+    int64_t other = slot + 1;
+    for (; other + 8 <= setEnd; other += 8) {
+        const int64_t t0 = LoadIdx(tagRef, other, isInt64);
+        const int64_t t1 = LoadIdx(tagRef, other + 1, isInt64);
+        const int64_t t2 = LoadIdx(tagRef, other + 2, isInt64);
+        const int64_t t3 = LoadIdx(tagRef, other + 3, isInt64);
+        const int64_t t4 = LoadIdx(tagRef, other + 4, isInt64);
+        const int64_t t5 = LoadIdx(tagRef, other + 5, isInt64);
+        const int64_t t6 = LoadIdx(tagRef, other + 6, isInt64);
+        const int64_t t7 = LoadIdx(tagRef, other + 7, isInt64);
+        if (t0 == tagValue || t1 == tagValue || t2 == tagValue || t3 == tagValue || t4 == tagValue || t5 == tagValue ||
+            t6 == tagValue || t7 == tagValue) {
+            return false;
+        }
+    }
+    for (; other < setEnd; ++other) {
+        if (LoadIdx(tagRef, other, isInt64) == tagValue) {
+            return false;
+        }
+    }
+    return true;
+}
+
 // User workspace layout (after the AscendC system workspace), int64-aligned:
 //   ws[0]                        magic                          validates the persistent segment
 //   ws[1]                        counter                        call counter (persists across calls)
@@ -108,11 +146,12 @@ __simt_callee__ __aicore__ inline void CopyRow(__gm__ int8_t* dst, __gm__ int8_t
 //   + setNumber                  overflowBase[setNumber]        first not_in_cache_index_list slot of the
 //                                                               set (per call)
 //   + setNumber                  plan[setNumber * wayNumber][3] victim slot, victim tag, missed index
+//                               (multi-block schedule); victim slot, the rank of the way
+//                               while the exchanges are planned, index_list position
+//                               (single-block kernel)
 //   + setNumber * wayNumber * 3  missBits[setNumber][wordsPerSet]
 //                                                               one bit per index_list position: a miss of
 //                                                               the set (per call; only when useBitmap != 0)
-//   + setNumber * wordsPerSet    winner[dataRows]                 see "Write-back election" below
-//                                                               (per call; only when useWinner != 0)
 //   + dataRows                   hitLocal[setNumber][threads]    per-lane hit occurrences of the set
 //                                                               (per call; only when useHitLocal != 0)
 //   + setNumber * threads        missLocal[setNumber][threads]   per-lane misses of the set's bitmap words
@@ -128,8 +167,7 @@ __simt_callee__ __aicore__ inline void CopyRow(__gm__ int8_t* dst, __gm__ int8_t
 //   + wordsPerSet (rounded up
 //     to int64; only when
 //     useWordOverflow != 0)     missCnt[setNumber]             misses per set (per call); the last
-//                                                               array, so every array before it keeps
-//                                                               the offset it had without it
+//                                                               array
 //
 // The recency stamps and the call counter form the operator's cross-call
 // state (recency stamps + call counter). They live
@@ -156,29 +194,6 @@ __simt_callee__ __aicore__ inline uint64_t MixMagic(uint64_t z)
     return z ^ (z >> 31);
 }
 
-// Write-back election. The reference resolves write-backs to one data row in
-// a fixed order (flush: the highest slot; exchange: the replay order of the
-// reference model), while lanes write concurrently. A row can be held by
-// several slots of its set: an index that misses twice in one call is
-// exchanged into two of them. When useWinner != 0 the lanes first elect that
-// winner with atomicMax on winner[row] and only the winner performs the
-// write-back. The rows a call writes back are reset to 0 right before the
-// election, so the election never depends on the workspace being
-// zero-initialised: the runtime may hand the kernel a recycled workspace
-// (observed with batched single-op runs), and a stale entry that compares
-// greater than this call's keys would silently suppress a write-back. The
-// key packs the call number above the 29 bits that the slot and exchange
-// fields need, so the election needs iterateTimestamp < 2^34. Without the
-// election (no winner array, or a call number at that bound) a writer
-// compares its row against the other candidates of the row's set itself;
-// see the two write-back sites.
-__simt_callee__ __aicore__ inline bool ElectionUsable(int64_t useWinner, int64_t iterateTimestamp)
-{
-    return useWinner != 0 && iterateTimestamp > 0 && iterateTimestamp < (static_cast<int64_t>(1) << 34);
-}
-
-__simt_callee__ __aicore__ inline int64_t ElectionKeyBase(int64_t iterateTimestamp) { return iterateTimestamp << 29; }
-
 // Overflow reporting switches from the set-owner walk (one lane per set) to
 // the word-parallel path once at least this many misses overflow: a lane
 // needs several microseconds per entry, and below this count the extra
@@ -195,6 +210,45 @@ constexpr int64_t PARALLEL_OVERFLOW_MIN = 4096;
 // The low field needs tag_num <= 2^24 and the key iterateTimestamp < 2^39.
 // When useHitSlot != 0 the kernel builds the table in phase 0b and reads it
 // in phase 1; otherwise it searches the tags of the index's set.
+
+// Bookkeeping of one classified index_list position (see phase 1): the
+// output offset, the hit count and the stamp of a hit way, or the output
+// offset -1 and the miss bit of the set. A lane classifies the positions of
+// its own words only, so its hit counter is written by that lane alone. The
+// miss bits of a word that holds the misses of several sets are added with
+// an atomic add: every bit is added once per call, so the sum is the same as
+// the or.
+__simt_callee__ __aicore__ inline void RecordClassification(
+    int64_t i, int64_t set, int64_t hitWay, int64_t wayNumber, int64_t embeddingDim, int64_t iterateTimestamp,
+    int64_t useHitLocal, int64_t useBitmap, bool wordOwned, __gm__ int64_t* myHit, int64_t laneCount,
+    __gm__ int64_t* hitCnt, __gm__ int32_t* wordOverflow, __gm__ int64_t* stamps, __gm__ uint32_t* missBits,
+    int64_t wordsPerSet, __gm__ int8_t* indexOffsetList, int64_t isInt64, uint32_t& wordMask, int64_t& wordMisses)
+{
+    const int64_t base = set * wayNumber;
+    if (hitWay >= 0) {
+        StoreIdx(indexOffsetList, i, (base + hitWay) * embeddingDim, isInt64);
+        if (useHitLocal != 0) {
+            myHit[set * laneCount] += 1;
+        } else {
+            asc_atomic_add(hitCnt + set, static_cast<int64_t>(1));
+        }
+        stamps[base + hitWay] = iterateTimestamp;
+        return;
+    }
+    StoreIdx(indexOffsetList, i, -1, isInt64);
+    if (useBitmap != 0) {
+        const uint32_t bit = 1U << (i & (BITMAP_BITS_PER_WORD - 1));
+        if (wordOwned) {
+            wordMask |= bit;
+        } else {
+            asc_atomic_add(missBits + set * wordsPerSet + i / BITMAP_BITS_PER_WORD, bit);
+        }
+    }
+    if (wordOverflow != nullptr) {
+        asc_atomic_add(wordOverflow + i / BITMAP_BITS_PER_WORD, 1);
+    }
+    ++wordMisses;
+}
 
 // Register image of one set's stamps. The owning lane loads the WAY_NUM
 // stamps of a set once and then picks the victims of the set's exchanges
@@ -245,8 +299,123 @@ __simt_callee__ __aicore__ inline void PlanExchange(StampPlane& plane, int64_t b
     plan[planBase + 2] = LoadIdx(indexList, pos, isInt64);
 }
 
-// Sums `n` counters with eight independent accumulators, so that eight loads
-// are in flight at a time instead of one load waiting for the one before it.
+// Plans the exchange for the miss of rank `k` of a set for the single-block
+// kernel: the victim is chosen exactly as in PlanExchange, but the planner
+// only records the victim slot and the index_list position of the miss. It
+// reads nothing from memory: a set is planned by one lane, and every load,
+// store or stamp of an exchange would extend that lane's chain of dependent
+// memory accesses. Phase 3 reads the tag and the index, applies the stamp and
+// spreads these accesses over all lanes.
+__simt_callee__ __aicore__ inline void PlanExchangePos(StampPlane& plane, int64_t base, int64_t k, int64_t pos,
+                                                       __gm__ int64_t* plan)
+{
+    int64_t victimWay = 0;
+    int64_t minTime = static_cast<int64_t>(0x7FFFFFFFFFFFFFFFULL);
+#pragma unroll
+    for (int64_t way = 0; way < WAY_NUM; ++way) {
+        const int64_t wayTime = plane.stamp[way];
+        if (((plane.taken >> way) & 1ULL) == 0 && wayTime <= minTime) {
+            minTime = wayTime;
+            victimWay = way;
+        }
+    }
+    plane.taken |= 1ULL << victimWay;
+    const int64_t planBase = (base + k) * PLAN_FIELDS;
+    plan[planBase] = base + victimWay;
+    plan[planBase + 2] = pos;
+}
+
+// Plans the exchanges of the bitmap path by rank, in three passes separated
+// by barriers. The lanes are split into groups of WAY_NUM lanes per set,
+// lane w of a group taking way w of the set.
+// Pass 1: the victim order of a set is ascending stamp with ties to the
+// highest way (see PlanExchange), so a way's rank in that order is the
+// exchange that evicts it. The lane of a way streams the stamps of its set
+// from memory and compares as it goes: nothing the size of a set is held in
+// registers, and the ranks of a set are not computed one after another by a
+// single lane. The rank is kept in the unused plan field of the way's slot.
+// Pass 2: one lane of the group lists the index_list positions of the set's
+// exchanges, walking the set's miss bitmap once. A walk per way would be
+// shorter only while misses are dense; with sparse misses every one of the
+// WAY_NUM lanes would scan most of the bitmap.
+// Pass 3: the lane of a way whose rank is below the set's exchange count
+// records the slot of the exchange of its rank; the position is in place.
+__simt_callee__ __aicore__ inline void PlanExchangeByRank(int64_t setNumber, const __gm__ int64_t* procCnt,
+                                                          const __gm__ int64_t* stamps, const __gm__ uint32_t* missBits,
+                                                          int64_t wordsPerSet, __gm__ int64_t* plan, int64_t laneCount,
+                                                          int64_t tid)
+{
+    const int64_t group = tid / WAY_NUM;
+    const int64_t way = tid % WAY_NUM;
+    const int64_t groups = laneCount / WAY_NUM;
+    for (int64_t set = group; set < setNumber; set += groups) {
+        if (procCnt[set] == 0) {
+            continue;
+        }
+        const int64_t base = set * WAY_NUM;
+        const int64_t myStamp = stamps[base + way];
+        int64_t rank = 0;
+        for (int64_t v = 0; v < WAY_NUM; v += 8) {
+            int64_t s[8];
+#pragma unroll
+            for (int i = 0; i < 8; ++i) {
+                s[i] = stamps[base + v + i];
+            }
+#pragma unroll
+            for (int i = 0; i < 8; ++i) {
+                if (s[i] < myStamp || (s[i] == myStamp && v + i > way)) {
+                    ++rank;
+                }
+            }
+        }
+        plan[(base + way) * PLAN_FIELDS + 1] = rank;
+    }
+    asc_syncthreads();
+    if (way == 0) {
+        for (int64_t set = group; set < setNumber; set += groups) {
+            const int64_t processed = procCnt[set];
+            if (processed == 0) {
+                continue;
+            }
+            const int64_t base = set * WAY_NUM;
+            const __gm__ uint32_t* bits = missBits + set * wordsPerSet;
+            int64_t found = 0;
+            for (int64_t w0 = 0; w0 < wordsPerSet && found < processed; w0 += 8) {
+                const int64_t n = w0 + 8 <= wordsPerSet ? 8 : wordsPerSet - w0;
+                uint32_t word[8];
+#pragma unroll
+                for (int i = 0; i < 8; ++i) {
+                    word[i] = i < n ? bits[w0 + i] : 0U;
+                }
+#pragma unroll
+                for (int i = 0; i < 8 && found < processed; ++i) {
+                    while (word[i] != 0U && found < processed) {
+                        int64_t bit = 0;
+                        while (((word[i] >> bit) & 1U) == 0U) {
+                            ++bit;
+                        }
+                        plan[(base + found) * PLAN_FIELDS + 2] = (w0 + i) * BITMAP_BITS_PER_WORD + bit;
+                        ++found;
+                        word[i] &= word[i] - 1U;
+                    }
+                }
+            }
+        }
+    }
+    asc_syncthreads();
+    for (int64_t set = group; set < setNumber; set += groups) {
+        const int64_t processed = procCnt[set];
+        if (processed == 0) {
+            continue;
+        }
+        const int64_t base = set * WAY_NUM;
+        const int64_t rank = plan[(base + way) * PLAN_FIELDS + 1];
+        if (rank < processed) {
+            plan[(base + rank) * PLAN_FIELDS] = base + way;
+        }
+    }
+}
+
 __simt_callee__ __aicore__ inline int64_t SumCounters(const __gm__ int64_t* counters, int64_t n)
 {
     int64_t s0 = 0;
@@ -278,9 +447,9 @@ __simt_callee__ __aicore__ inline int64_t SumCounters(const __gm__ int64_t* coun
 __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void LruCacheV2Process(
     uint32_t blockId, uint32_t blockNum, int64_t setNumber, int64_t wayNumber, int64_t embeddingDim,
     int64_t embeddingBytes, int64_t indexListLen, int64_t preRouteShift, int64_t isInt64, int64_t dataRows,
-    int64_t wordsPerSet, int64_t useBitmap, int64_t useWinner, int64_t useHitLocal, int64_t useMissLocal,
-    int64_t useHitSlot, int64_t useWordOverflow, __gm__ int8_t* indexList, __gm__ int8_t* dataRef,
-    __gm__ int8_t* cacheRef, __gm__ int8_t* tagRef, __gm__ int8_t* indexOffsetList, __gm__ int8_t* notInCacheIndexList,
+    int64_t wordsPerSet, int64_t useBitmap, int64_t useHitLocal, int64_t useMissLocal, int64_t useHitSlot,
+    int64_t useWordOverflow, __gm__ int8_t* indexList, __gm__ int8_t* dataRef, __gm__ int8_t* cacheRef,
+    __gm__ int8_t* tagRef, __gm__ int8_t* indexOffsetList, __gm__ int8_t* notInCacheIndexList,
     __gm__ int8_t* notInCacheNumber, __gm__ int8_t* isLastCall, __gm__ int64_t* ws)
 {
     const uint64_t tid = static_cast<uint64_t>(blockId) * blockDim.x + threadIdx.x;
@@ -295,19 +464,16 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void LruCach
     __gm__ int64_t* overflowBase = overflowCnt + setNumber;
     __gm__ int64_t* plan = overflowBase + setNumber;
     __gm__ uint32_t* missBits = reinterpret_cast<__gm__ uint32_t*>(plan + setNumber * wayNumber * PLAN_FIELDS);
-    // write-back election, one entry per data row (per call, only when useWinner != 0).
-    // It follows the miss bitmap, which the host allocates only when useBitmap != 0
+    // The per-lane hit counters follow the miss bitmap, which the host
+    // allocates only when useBitmap != 0
     // (the bitmap is a whole number of 32-bit words: round up to int64 alignment).
     const int64_t bitmapInt64 = useBitmap != 0 ? (setNumber * wordsPerSet * static_cast<int64_t>(sizeof(uint32_t)) +
                                                   WORKSPACE_ALIGN_BYTES - 1) /
                                                      WORKSPACE_ALIGN_BYTES :
                                                  0;
-    __gm__ int64_t* winner = reinterpret_cast<__gm__ int64_t*>(plan + setNumber * wayNumber * PLAN_FIELDS) +
-                             bitmapInt64;
     // per-lane hit counters, one row of `totalThreadNum` counters per set (per
-    // call, only when useHitLocal != 0); they follow winner, whose size is
-    // dataRows (0 when useWinner == 0). The tag lookup table follows them.
-    __gm__ int64_t* hitLocal = winner + (useWinner != 0 ? dataRows : 0);
+    // call, only when useHitLocal != 0). The tag lookup table follows them.
+    __gm__ int64_t* hitLocal = plan + setNumber * wayNumber * PLAN_FIELDS + bitmapInt64;
     // per-lane miss counts of the miss bitmap, one row of `totalThreadNum`
     // counts per set (per call, only when useMissLocal != 0)
     __gm__ int64_t* missLocal = hitLocal + (useHitLocal != 0 ? setNumber * static_cast<int64_t>(totalThreadNum) : 0);
@@ -321,7 +487,7 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void LruCach
     __gm__ int64_t* chunkBase = exchInB + setNumber;
     __gm__ int64_t* parallelOverflow = chunkBase + static_cast<int64_t>(totalThreadNum);
     __gm__ int32_t* wordOverflow = reinterpret_cast<__gm__ int32_t*>(parallelOverflow + 1);
-    // The last array of the workspace. The per-word counts are int32, so it
+    // The per-word counts are int32, so missCnt
     // starts at the first int64 boundary after them. When the host could not
     // afford them (useWordOverflow == 0) they are not part of the workspace
     // and this array follows parallelOverflow directly.
@@ -349,6 +515,14 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void LruCach
                               static_cast<uint64_t>(dataRows) * 0x2545F4914F6CDD1DULL;
     const int64_t expectedMagic = static_cast<int64_t>(MixMagic(static_cast<uint64_t>(WS_MAGIC) ^ magicMix));
 
+    // Tag search without the lookup table, and fewer words than lanes: phase
+    // 1 deals the positions out one by one instead of word by word, so that
+    // every lane classifies. A position then costs up to WAY_NUM tag loads,
+    // which makes the idle lanes of the word-strided path the larger cost;
+    // with the lookup table a position is two loads and the word-strided
+    // path is the faster one (no miss bit has to be added atomically).
+    const bool byPosition = useBitmap != 0 && useHitSlot == 0 && wordsPerSet <= static_cast<int64_t>(totalThreadNum);
+
     // Phase 0: validate the persistent segment and reset the per-call
     // scratch. Every lane reads the magic before anyone writes it; when it
     // does not match, each owning lane zeroes its own sets' stamps. Plain
@@ -373,10 +547,19 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void LruCach
         hitCnt[set] = 0;
         missCnt[set] = 0;
     }
-    if (useBitmap != 0) {
+    // A flush classifies nothing: its miss bitmap is not used.
+    if (isLast != 1 && useBitmap != 0) {
         const int64_t totalWords = setNumber * wordsPerSet;
         for (int64_t w = static_cast<int64_t>(tid); w < totalWords; w += static_cast<int64_t>(totalThreadNum)) {
             missBits[w] = 0;
+        }
+    }
+    // The per-word miss counts are stored per word by the word-strided
+    // classification and added per miss by the position-strided one, which
+    // needs them at 0.
+    if (isLast != 1 && byPosition && useWordOverflow != 0) {
+        for (int64_t w = static_cast<int64_t>(tid); w < wordsPerSet; w += static_cast<int64_t>(totalThreadNum)) {
+            wordOverflow[w] = 0;
         }
     }
     // Scratch of the incremental path. The per-lane hit counters are per
@@ -433,61 +616,12 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void LruCach
     if (isLast == 1) {
         const int64_t chunk = CopyChunkBytes(embeddingBytes, dataRef, cacheRef);
         const int64_t slotNumber = setNumber * wayNumber;
-        const bool elect = ElectionUsable(useWinner, iterateTimestamp);
-        if (elect) {
-            // The reference writes the slots back in ascending order, so the
-            // highest slot of a row holds the value that survives.
-            const int64_t keyBase = ElectionKeyBase(iterateTimestamp);
-            for (int64_t slot = static_cast<int64_t>(tid); slot < slotNumber;
-                 slot += static_cast<int64_t>(totalThreadNum)) {
-                const int64_t tagValue = LoadIdx(tagRef, slot, isInt64);
-                if (tagValue >= 0 && tagValue < dataRows) {
-                    winner[tagValue] = 0;
-                }
-            }
-            asc_syncthreads();
-            for (int64_t slot = static_cast<int64_t>(tid); slot < slotNumber;
-                 slot += static_cast<int64_t>(totalThreadNum)) {
-                const int64_t tagValue = LoadIdx(tagRef, slot, isInt64);
-                if (tagValue >= 0 && tagValue < dataRows) {
-                    asc_atomic_max(winner + tagValue, keyBase | slot);
-                }
-            }
-            asc_syncthreads();
-            for (int64_t slot = static_cast<int64_t>(tid); slot < slotNumber;
-                 slot += static_cast<int64_t>(totalThreadNum)) {
-                const int64_t tagValue = LoadIdx(tagRef, slot, isInt64);
-                if (tagValue >= 0 && tagValue < dataRows && winner[tagValue] == (keyBase | slot)) {
-                    CopyRow(dataRef + tagValue * embeddingBytes, cacheRef + slot * embeddingBytes, embeddingBytes,
-                            chunk);
-                }
-            }
-        } else {
-            // No election array. The reference writes the slots back in
-            // ascending order, so the highest slot of a row survives. With
-            // well-formed tags every slot of a row lies in the row's home
-            // set, so a slot is the survivor exactly when no higher slot of
-            // its set holds the same tag; anything else would let several
-            // lanes write one data row at once.
-            for (int64_t slot = static_cast<int64_t>(tid); slot < slotNumber;
-                 slot += static_cast<int64_t>(totalThreadNum)) {
-                const int64_t tagValue = LoadIdx(tagRef, slot, isInt64);
-                // Guard: an out-of-range tag would write-back to a foreign data row.
-                if (tagValue < 0 || tagValue >= dataRows) {
-                    continue;
-                }
-                const int64_t setEnd = slot - slot % WAY_NUM + WAY_NUM;
-                bool superseded = false;
-                for (int64_t other = slot + 1; other < setEnd; ++other) {
-                    if (LoadIdx(tagRef, other, isInt64) == tagValue) {
-                        superseded = true;
-                        break;
-                    }
-                }
-                if (!superseded) {
-                    CopyRow(dataRef + tagValue * embeddingBytes, cacheRef + slot * embeddingBytes, embeddingBytes,
-                            chunk);
-                }
+        // One pass; see FlushWritesBack for the slot that a row leaves behind.
+        for (int64_t slot = static_cast<int64_t>(tid); slot < slotNumber;
+             slot += static_cast<int64_t>(totalThreadNum)) {
+            if (FlushWritesBack(tagRef, slot, isInt64, dataRows)) {
+                CopyRow(dataRef + LoadIdx(tagRef, slot, isInt64) * embeddingBytes, cacheRef + slot * embeddingBytes,
+                        embeddingBytes, chunk);
             }
         }
         // The reference kernel leaves index_offset_list / not_in_cache_index_list
@@ -501,94 +635,149 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void LruCach
         return;
     }
 
-    // Phase 1 (classify): the index list is processed word by word, 32
-    // positions each, word w by lane w % totalThreadNum. Every position is
-    // classified against the INITIAL tag state; no tag is modified here, so
-    // an index that missed earlier in this call is still classified as a
-    // miss when it repeats. A hit stamps its way with this call's number (so
-    // it sorts as the most recent) and counts as ONE cache entry for the
-    // exchange bound, repeats included (reference cache_cnt). The count is
-    // kept per lane in hitLocal and summed in phase 2: a contended atomic
-    // add per hit is a dominant cost of small calls. A miss is recorded,
-    // one bit per index_list position, in the set's miss bitmap; a word of
-    // the bitmap only receives bits of the lane that owns its positions, so
-    // a plain read-modify-write replaces the atomic or.
+    // Phase 1 (classify). Every position is classified against the INITIAL
+    // tag state; no tag is modified here, so an index that missed earlier in
+    // this call is still classified as a miss when it repeats. A hit stamps
+    // its way with this call's number (so it sorts as the most recent) and
+    // counts as ONE cache entry for the exchange bound, repeats included
+    // (reference cache_cnt). The count is kept per lane in hitLocal and
+    // summed in phase 2: a contended atomic add per hit costs several times
+    // more than the per-lane counters. A miss is recorded, one bit per
+    // index_list position, in the set's miss bitmap.
+    // The positions are dealt out in one of two ways. Word by word: 32
+    // positions each, word w to lane w % totalThreadNum; the lane then owns
+    // every bit of its words and sets them with a plain read-modify-write,
+    // and it records the total misses of each of its words (reused by the
+    // word-parallel overflow path). With a single set the lane's word is one
+    // bitmap word: the miss bits are collected in a register and stored once,
+    // and the lane also sums its misses in a register, so the separate
+    // counting pass below is skipped. One by one (byPosition): position i to
+    // lane i % totalThreadNum, so that every lane classifies; a word then
+    // holds the positions of several lanes and the miss bits and the
+    // per-word counts are added with atomic adds (every bit and every count
+    // is added once per call, so the sum is the same as the or).
     // Tag lookup: with hitSlot (see "Tag lookup table" above) a hit is one
-    // load of the row's slot; otherwise the 64 tags of the index's set are
-    // read with independent loads and the first equal way wins.
-    // Counting folded into the loop: every lane records the total misses of
-    // each of its words (reused by the word-parallel overflow path). With a
-    // single set the lane's word is one bitmap word: the miss bits of its 32
-    // positions are collected in a register and stored once instead of a
-    // read-modify-write per miss, and the lane also sums its misses in a
-    // register, so the separate counting pass below is skipped.
+    // load of the row's slot, and four positions are classified at a time so
+    // that their loads are in flight together; otherwise the 64 tags of the
+    // index's set are read with independent loads and the first equal way
+    // wins.
     const int64_t laneCount = static_cast<int64_t>(totalThreadNum);
     __gm__ int64_t* const myHit = useHitLocal != 0 ? hitLocal + static_cast<int64_t>(tid) : nullptr;
-    const bool wordOwned = useBitmap != 0 && setNumber == 1;
+    const bool wordOwned = useBitmap != 0 && setNumber == 1 && !byPosition;
     const bool missFolded = wordOwned && useMissLocal != 0;
     int64_t myMissTotal = 0;
-    for (int64_t w = static_cast<int64_t>(tid); w < wordsPerSet; w += laneCount) {
-        const int64_t posEnd = (w + 1) * BITMAP_BITS_PER_WORD < indexListLen ? (w + 1) * BITMAP_BITS_PER_WORD :
-                                                                               indexListLen;
+    if (!byPosition) {
+        for (int64_t w = static_cast<int64_t>(tid); w < wordsPerSet; w += laneCount) {
+            const int64_t posEnd = (w + 1) * BITMAP_BITS_PER_WORD < indexListLen ? (w + 1) * BITMAP_BITS_PER_WORD :
+                                                                                   indexListLen;
+            uint32_t wordMask = 0;
+            int64_t wordMisses = 0;
+            if (useHitSlot != 0) {
+                // Tag lookup table: four positions at a time, so that the index
+                // loads of a group are in flight together and so are their table
+                // loads. One position at a time would spend three dependent
+                // memory round trips on every index.
+                for (int64_t i = w * BITMAP_BITS_PER_WORD; i < posEnd; i += 4) {
+                    const int64_t n = posEnd - i < 4 ? posEnd - i : 4;
+                    int64_t index[4];
+                    int64_t entry[4];
+#pragma unroll
+                    for (int j = 0; j < 4; ++j) {
+                        index[j] = j < n ? LoadIdx(indexList, i + j, isInt64) : -1;
+                    }
+#pragma unroll
+                    for (int j = 0; j < 4; ++j) {
+                        // Guard: an out-of-range index would read a foreign data row on load.
+                        entry[j] = j < n && index[j] >= 0 && index[j] < dataRows ? hitSlot[index[j]] : 0;
+                    }
+#pragma unroll
+                    for (int j = 0; j < 4; ++j) {
+                        if (j >= n) {
+                            continue;
+                        }
+                        // An out-of-range index is a miss that is neither exchanged nor
+                        // counted as overflow: it gets no miss bit.
+                        if (index[j] < 0 || index[j] >= dataRows) {
+                            StoreIdx(indexOffsetList, i + j, -1, isInt64);
+                            continue;
+                        }
+                        // setNumber is a power of two (the tiling rejects anything else),
+                        // so the home set is a bit mask.
+                        const int64_t set = (index[j] >> preRouteShift) & (setNumber - 1);
+                        int64_t hitWay = -1;
+                        // A stale entry carries another call's number and is a miss.
+                        if ((entry[j] >> 24) == iterateTimestamp) {
+                            // the slot lies in the index's own set (phase 0b only
+                            // tables slots of the tag's home set): back to a way
+                            hitWay = maxSlot - (entry[j] & 0xFFFFFF) - set * wayNumber;
+                        }
+                        RecordClassification(i + j, set, hitWay, wayNumber, embeddingDim, iterateTimestamp, useHitLocal,
+                                             useBitmap, wordOwned, myHit, laneCount, hitCnt, nullptr, stamps, missBits,
+                                             wordsPerSet, indexOffsetList, isInt64, wordMask, wordMisses);
+                    }
+                }
+            } else {
+                for (int64_t i = w * BITMAP_BITS_PER_WORD; i < posEnd; ++i) {
+                    const int64_t index = LoadIdx(indexList, i, isInt64);
+                    // Guard: an out-of-range index would read a foreign data row on load.
+                    if (index < 0 || index >= dataRows) {
+                        StoreIdx(indexOffsetList, i, -1, isInt64);
+                        continue;
+                    }
+                    // setNumber is a power of two (the tiling rejects anything else),
+                    // so the home set is a bit mask.
+                    const int64_t set = (index >> preRouteShift) & (setNumber - 1);
+                    const int64_t base = set * wayNumber;
+                    int64_t hitWay = -1;
+#pragma unroll 8
+                    for (int64_t way = 0; way < WAY_NUM; ++way) {
+                        const int64_t tagValue = LoadIdx(tagRef, base + way, isInt64);
+                        if (tagValue == index && hitWay < 0) {
+                            hitWay = way;
+                        }
+                    }
+                    RecordClassification(i, set, hitWay, wayNumber, embeddingDim, iterateTimestamp, useHitLocal,
+                                         useBitmap, wordOwned, myHit, laneCount, hitCnt, nullptr, stamps, missBits,
+                                         wordsPerSet, indexOffsetList, isInt64, wordMask, wordMisses);
+                }
+            }
+            if (wordOwned) {
+                missBits[w] = wordMask;
+            }
+            if (useWordOverflow != 0) {
+                wordOverflow[w] = static_cast<int32_t>(wordMisses);
+            }
+            myMissTotal += wordMisses;
+        }
+    } else {
+        // No word belongs to one lane here; the two are only passed on.
         uint32_t wordMask = 0;
         int64_t wordMisses = 0;
-        for (int64_t i = w * BITMAP_BITS_PER_WORD; i < posEnd; ++i) {
+        // Position i goes to lane i % laneCount. A word then holds the
+        // positions of several lanes: its miss bits and its miss count are
+        // added with atomic adds (every bit and every count is added once per
+        // call). The hit counter of a lane is still written by that lane alone.
+        for (int64_t i = static_cast<int64_t>(tid); i < indexListLen; i += laneCount) {
             const int64_t index = LoadIdx(indexList, i, isInt64);
             // Guard: an out-of-range index would read a foreign data row on load.
             if (index < 0 || index >= dataRows) {
                 StoreIdx(indexOffsetList, i, -1, isInt64);
                 continue;
             }
-            // setNumber is a power of two (the tiling rejects anything else),
-            // so the home set is a bit mask.
             const int64_t set = (index >> preRouteShift) & (setNumber - 1);
             const int64_t base = set * wayNumber;
             int64_t hitWay = -1;
-            if (useHitSlot != 0) {
-                const int64_t entry = hitSlot[index];
-                // A stale entry carries another call's number and is a miss.
-                if ((entry >> 24) == iterateTimestamp) {
-                    // the slot lies in the index's own set (phase 0b only
-                    // tables slots of the tag's home set): back to a way
-                    hitWay = maxSlot - (entry & 0xFFFFFF) - base;
-                }
-            } else {
 #pragma unroll 8
-                for (int64_t way = 0; way < WAY_NUM; ++way) {
-                    const int64_t tagValue = LoadIdx(tagRef, base + way, isInt64);
-                    if (tagValue == index && hitWay < 0) {
-                        hitWay = way;
-                    }
+            for (int64_t way = 0; way < WAY_NUM; ++way) {
+                const int64_t tagValue = LoadIdx(tagRef, base + way, isInt64);
+                if (tagValue == index && hitWay < 0) {
+                    hitWay = way;
                 }
             }
-            if (hitWay >= 0) {
-                StoreIdx(indexOffsetList, i, (base + hitWay) * embeddingDim, isInt64);
-                if (useHitLocal != 0) {
-                    myHit[set * laneCount] += 1;
-                } else {
-                    asc_atomic_add(hitCnt + set, static_cast<int64_t>(1));
-                }
-                stamps[base + hitWay] = iterateTimestamp;
-            } else {
-                StoreIdx(indexOffsetList, i, -1, isInt64);
-                if (useBitmap != 0) {
-                    if (wordOwned) {
-                        wordMask |= 1U << (i & (BITMAP_BITS_PER_WORD - 1));
-                    } else {
-                        __gm__ uint32_t* word = missBits + set * wordsPerSet + w;
-                        *word |= 1U << (i & (BITMAP_BITS_PER_WORD - 1));
-                    }
-                }
-                ++wordMisses;
-            }
+            RecordClassification(i, set, hitWay, wayNumber, embeddingDim, iterateTimestamp, useHitLocal, useBitmap,
+                                 false, myHit, laneCount, hitCnt, wordOverflow, stamps, missBits, wordsPerSet,
+                                 indexOffsetList, isInt64, wordMask, wordMisses);
         }
-        if (wordOwned) {
-            missBits[w] = wordMask;
-        }
-        if (useWordOverflow != 0) {
-            wordOverflow[w] = static_cast<int32_t>(wordMisses);
-        }
-        myMissTotal += wordMisses;
     }
     if (missFolded) {
         // Single set: every lane adds its own register total, one atomic add
@@ -723,17 +912,23 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void LruCach
     }
     asc_syncthreads();
 
+    // 2c, exchanges of the bitmap path: planned by rank (see PlanExchangeByRank).
+    if (useBitmap != 0) {
+        PlanExchangeByRank(setNumber, procCnt, stamps, missBits, wordsPerSet, plan, laneCount,
+                           static_cast<int64_t>(tid));
+    }
     if (parallelOverflow[0] == 0) {
-        // 2c. Each owning lane walks its sets' misses in index_list order: the
-        // first procCnt[set] of them are planned as exchanges (see
-        // PlanExchange for the victim order), every later one is written to its
-        // overflow slot.
+        // 2c. Each owning lane walks its sets' misses in index_list order and
+        // writes every miss beyond the set's exchange count to its overflow
+        // slot; on the scan path (no bitmap) it also plans the first
+        // procCnt[set] of them as exchanges (see PlanExchangePos for the
+        // victim order).
         for (int64_t set = static_cast<int64_t>(tid); set < setNumber; set += laneCount) {
             const int64_t base = set * wayNumber;
             const int64_t processed = procCnt[set];
             const int64_t firstOverflow = overflowBase[set];
             StampPlane plane;
-            if (processed > 0) {
+            if (processed > 0 && useBitmap == 0) {
                 LoadStampPlane(stamps, base, plane);
             }
             int64_t ordinal = 0;
@@ -747,10 +942,7 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void LruCach
                             ++bit;
                         }
                         const int64_t pos = w * BITMAP_BITS_PER_WORD + bit;
-                        if (ordinal < processed) {
-                            PlanExchange(plane, base, ordinal, pos, iterateTimestamp, stamps, plan, tagRef, indexList,
-                                         isInt64);
-                        } else {
+                        if (ordinal >= processed) {
                             StoreIdx(notInCacheIndexList, firstOverflow + ordinal - processed,
                                      LoadIdx(indexList, pos, isInt64), isInt64);
                         }
@@ -768,8 +960,7 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void LruCach
                         continue;
                     }
                     if (ordinal < processed) {
-                        PlanExchange(plane, base, ordinal, p, iterateTimestamp, stamps, plan, tagRef, indexList,
-                                     isInt64);
+                        PlanExchangePos(plane, base, ordinal, p, plan);
                     } else {
                         StoreIdx(notInCacheIndexList, firstOverflow + ordinal - processed, index, isInt64);
                     }
@@ -779,20 +970,15 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void LruCach
         }
     } else {
         // 2c, word-parallel path.
-        // (0) Each owning lane plans the exchanges of its sets and locates the
-        // boundary: it walks the set's misses from the start until it has
-        // seen procCnt[set] of them. exchWords[set] is the word holding the
+        // (0) Each owning lane locates the boundary of its sets: it walks the
+        // set's misses from the start until it has seen procCnt[set] of them
+        // (the exchanges themselves were planned by rank above). exchWords[set] is the word holding the
         // last exchange and exchInB[set] the number of exchanges within that
         // word; every miss of the set in an earlier word is an exchange, every
         // later one overflows. A set without exchanges has exchWords -1.
         for (int64_t set = static_cast<int64_t>(tid); set < setNumber; set += laneCount) {
-            const int64_t base = set * wayNumber;
             const int64_t processed = procCnt[set];
             const __gm__ uint32_t* bits = missBits + set * wordsPerSet;
-            StampPlane plane;
-            if (processed > 0) {
-                LoadStampPlane(stamps, base, plane);
-            }
             exchWords[set] = -1;
             exchInB[set] = 0;
             int64_t k = 0;
@@ -800,12 +986,6 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void LruCach
                 const int64_t before = k;
                 uint32_t word = bits[w];
                 while (word != 0 && k < processed) {
-                    int64_t bit = 0;
-                    while (((word >> bit) & 1U) == 0) {
-                        ++bit;
-                    }
-                    PlanExchange(plane, base, k, w * BITMAP_BITS_PER_WORD + bit, iterateTimestamp, stamps, plan, tagRef,
-                                 indexList, isInt64);
                     ++k;
                     word &= word - 1U;
                 }
@@ -905,93 +1085,78 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void LruCach
     }
     asc_syncthreads();
 
-    // Phase 3 (exchange): all lanes share the row copies; each job performs
-    // one exchange. Within an exchange the write-back of every chunk precedes
-    // its load, as the sequential reference does: both touch the same cache
-    // row. When several exchanges write back to one data row (a row held by
-    // several slots of its set), the election makes the exchange that comes
-    // last in the reference replay order win: lane order first, then set,
-    // then miss rank. With well-formed tags those exchanges all belong to
-    // the row's home set, so without the election an exchange is the winner
-    // exactly when no later exchange of the same set has the same victim
-    // tag.
+    // Phase 3 (exchange): the row copies are spread over all lanes and
+    // decoupled from the victim selection of the set-owner lanes, which
+    // planned the exchanges without a memory access. The lanes are split
+    // into groups of `lanesPerSet` lanes per set (one lane per set when there
+    // are more sets than lanes); the k-th exchange of a set is handled by
+    // lane k % lanesPerSet of its group.
     const int64_t chunk = CopyChunkBytes(embeddingBytes, dataRef, cacheRef);
-    const int64_t chunksPerRow = embeddingBytes / chunk;
-    const int64_t exchangeNumber = setNumber * wayNumber;
-    const bool elect = ElectionUsable(useWinner, iterateTimestamp);
-    if (elect) {
-        for (int64_t e = static_cast<int64_t>(tid); e < exchangeNumber; e += static_cast<int64_t>(totalThreadNum)) {
-            const int64_t set = e / WAY_NUM;
-            if (e % WAY_NUM >= procCnt[set]) {
+    const int64_t lanesPerSet = setNumber < laneCount ? laneCount / setNumber : 1;
+    const int64_t setsInFlight = laneCount / lanesPerSet;
+    const int64_t laneInGroup = static_cast<int64_t>(tid) % lanesPerSet;
+    for (int64_t set = static_cast<int64_t>(tid) / lanesPerSet; set < setNumber; set += setsInFlight) {
+        const int64_t processed = procCnt[set];
+        const int64_t base = set * wayNumber;
+        for (int64_t k = laneInGroup; k < processed; k += lanesPerSet) {
+            const int64_t victimSlot = plan[(base + k) * PLAN_FIELDS];
+            const int64_t victimTag = LoadIdx(tagRef, victimSlot, isInt64);
+            // Guard: an out-of-range tag would write back to a foreign data row.
+            if (victimTag < 0 || victimTag >= dataRows) {
                 continue;
             }
-            const int64_t victimTag = plan[e * PLAN_FIELDS + 1];
-            if (victimTag >= 0 && victimTag < dataRows) {
-                winner[victimTag] = 0;
-            }
-        }
-        asc_syncthreads();
-        for (int64_t e = static_cast<int64_t>(tid); e < exchangeNumber; e += static_cast<int64_t>(totalThreadNum)) {
-            const int64_t set = e / WAY_NUM;
-            if (e % WAY_NUM >= procCnt[set]) {
-                continue;
-            }
-            const int64_t victimTag = plan[e * PLAN_FIELDS + 1];
-            if (victimTag >= 0 && victimTag < dataRows) {
-                const int64_t key = ElectionKeyBase(iterateTimestamp) |
-                                    ((set % static_cast<int64_t>(totalThreadNum)) << 20) | (set << 6) | (e % WAY_NUM);
-                asc_atomic_max(winner + victimTag, key);
-            }
-        }
-        asc_syncthreads();
-    }
-    for (int64_t e = static_cast<int64_t>(tid); e < exchangeNumber; e += static_cast<int64_t>(totalThreadNum)) {
-        // wayNumber is the constant WAY_NUM
-        const int64_t set = e / WAY_NUM;
-        const int64_t k = e % WAY_NUM;
-        if (k >= procCnt[set]) {
-            continue;
-        }
-        const int64_t victimSlot = plan[e * PLAN_FIELDS];
-        const int64_t victimTag = plan[e * PLAN_FIELDS + 1];
-        const int64_t index = plan[e * PLAN_FIELDS + 2];
-        bool writeBack = victimTag >= 0 && victimTag < dataRows;
-        if (writeBack && elect) {
-            writeBack = winner[victimTag] == (ElectionKeyBase(iterateTimestamp) |
-                                              ((set % static_cast<int64_t>(totalThreadNum)) << 20) | (set << 6) | k);
-        } else if (writeBack) {
-            const int64_t setBase = set * WAY_NUM;
-            for (int64_t later = k + 1; later < procCnt[set]; ++later) {
-                if (plan[(setBase + later) * PLAN_FIELDS + 1] == victimTag) {
-                    writeBack = false;
+            // A row can be held by several slots of its set and be evicted by
+            // several exchanges: the reference replays a set in order and the
+            // last of them determines the value that survives, so an exchange
+            // writes back only when no later exchange of its set evicts the
+            // same row. With well-formed tags every slot of a row lies in the
+            // row's home set.
+            bool superseded = false;
+            int64_t later = k + 1;
+            for (; later + 4 <= processed; later += 4) {
+                const int64_t t0 = LoadIdx(tagRef, plan[(base + later) * PLAN_FIELDS], isInt64);
+                const int64_t t1 = LoadIdx(tagRef, plan[(base + later + 1) * PLAN_FIELDS], isInt64);
+                const int64_t t2 = LoadIdx(tagRef, plan[(base + later + 2) * PLAN_FIELDS], isInt64);
+                const int64_t t3 = LoadIdx(tagRef, plan[(base + later + 3) * PLAN_FIELDS], isInt64);
+                if (t0 == victimTag || t1 == victimTag || t2 == victimTag || t3 == victimTag) {
+                    superseded = true;
                     break;
                 }
             }
-        }
-        __gm__ int8_t* cacheRow = cacheRef + victimSlot * embeddingBytes;
-        __gm__ int8_t* dataOut = dataRef + victimTag * embeddingBytes;
-        __gm__ int8_t* dataIn = dataRef + index * embeddingBytes;
-        for (int64_t c = 0; c < chunksPerRow; c += 4) {
-            const int64_t cn = (c + 4 <= chunksPerRow) ? 4 : (chunksPerRow - c);
-            if (writeBack) {
-                for (int64_t j = 0; j < cn; ++j) {
-                    CopyChunk(dataOut, cacheRow, c + j, chunk);
+            for (; later < processed; ++later) {
+                if (LoadIdx(tagRef, plan[(base + later) * PLAN_FIELDS], isInt64) == victimTag) {
+                    superseded = true;
+                    break;
                 }
             }
-            // In-place load: data input and data output alias the same storage,
-            // so this reads the row as updated by earlier write-backs.
-            for (int64_t j = 0; j < cn; ++j) {
-                CopyChunk(cacheRow, dataIn, c + j, chunk);
+            if (!superseded) {
+                CopyRow(dataRef + victimTag * embeddingBytes, cacheRef + victimSlot * embeddingBytes, embeddingBytes,
+                        chunk);
             }
         }
-        StoreIdx(tagRef, victimSlot, index, isInt64);
+    }
+    // Every write-back must have read its cache row before any load
+    // overwrites one: the two touch the same rows.
+    asc_syncthreads();
+    for (int64_t set = static_cast<int64_t>(tid) / lanesPerSet; set < setNumber; set += setsInFlight) {
+        const int64_t processed = procCnt[set];
+        const int64_t base = set * wayNumber;
+        for (int64_t k = laneInGroup; k < processed; k += lanesPerSet) {
+            const int64_t e = (base + k) * PLAN_FIELDS;
+            const int64_t victimSlot = plan[e];
+            const int64_t index = LoadIdx(indexList, plan[e + 2], isInt64);
+            CopyRow(cacheRef + victimSlot * embeddingBytes, dataRef + index * embeddingBytes, embeddingBytes, chunk);
+            StoreIdx(tagRef, victimSlot, index, isInt64);
+            // The loaded slot is the most recently used one from now on.
+            stamps[victimSlot] = iterateTimestamp;
+        }
     }
 }
 
 __aicore__ inline void LruCacheV2Launch(uint32_t blockId, uint32_t blockNum, int64_t setNumber, int64_t wayNumber,
                                         int64_t embeddingDim, int64_t embeddingBytes, int64_t indexListLen,
                                         int64_t preRouteShift, int64_t isInt64, int64_t dataRows, int64_t wordsPerSet,
-                                        int64_t useBitmap, int64_t useWinner, int64_t useHitLocal, int64_t useMissLocal,
+                                        int64_t useBitmap, int64_t useHitLocal, int64_t useMissLocal,
                                         int64_t useHitSlot, int64_t useWordOverflow, __gm__ int8_t* indexList,
                                         __gm__ int8_t* dataRef, __gm__ int8_t* cacheRef, __gm__ int8_t* tagRef,
                                         __gm__ int8_t* indexOffsetList, __gm__ int8_t* notInCacheIndexList,
@@ -999,11 +1164,14 @@ __aicore__ inline void LruCacheV2Launch(uint32_t blockId, uint32_t blockNum, int
 {
     asc_vf_call<LruCacheV2Process>(dim3{static_cast<uint32_t>(THREAD_NUM)}, blockId, blockNum, setNumber, wayNumber,
                                    embeddingDim, embeddingBytes, indexListLen, preRouteShift, isInt64, dataRows,
-                                   wordsPerSet, useBitmap, useWinner, useHitLocal, useMissLocal, useHitSlot,
-                                   useWordOverflow, indexList, dataRef, cacheRef, tagRef, indexOffsetList,
-                                   notInCacheIndexList, notInCacheNumber, isLastCall, ws);
+                                   wordsPerSet, useBitmap, useHitLocal, useMissLocal, useHitSlot, useWordOverflow,
+                                   indexList, dataRef, cacheRef, tagRef, indexOffsetList, notInCacheIndexList,
+                                   notInCacheNumber, isLastCall, ws);
 }
 
 } // namespace Lru
 
 #endif // LRU_CACHE_V2_KERNEL_H_
+
+// The multi-block schedule of the operator (several AIV cores per call).
+#include "./lru_cache_v2_multiblock.h"
