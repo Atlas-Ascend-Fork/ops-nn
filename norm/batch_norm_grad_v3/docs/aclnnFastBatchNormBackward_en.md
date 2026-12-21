@@ -395,6 +395,8 @@ aclnnStatus aclnnFastBatchNormBackward(
 
 ## Constraints
 
+- Scalar precision: `eps` is a DOUBLE parameter converted to FLOAT32 before device computation; tiny positive values (for example, 1e-50) that underflow to 0 during conversion are used as 0.
+
 - Deterministic computation:
   - aclnnFastBatchNormBackward defaults to a deterministic implementation.
 

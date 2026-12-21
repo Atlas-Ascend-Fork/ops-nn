@@ -393,6 +393,8 @@ aclnnStatus aclnnFastBatchNormBackward(
 
 ## 约束说明
 
+- 标量精度：`eps` 为DOUBLE类型，入核前转换为FLOAT32参与计算；极小正值（如1e-50）转换后下溢为0时按0参与计算。
+
 - 确定性计算：
   - aclnnFastBatchNormBackward默认确定性实现。
 
