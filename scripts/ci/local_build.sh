@@ -196,20 +196,20 @@ else
     echo "Using custom file: $PR_FILELIST"
 fi
 
-echo "Total: $(wc -l < $PR_FILELIST) files"
+echo "Total: $(wc -l < "$PR_FILELIST") files"
 echo ""
 echo "Preview:"
-cat $PR_FILELIST
+cat "$PR_FILELIST"
 
 export BASE_PATH=$(pwd)
 export BUILD_PATH="${BASE_PATH}/build"
-rm -rf $BUILD_PATH
-rm -rf $BASE_PATH/build_out
+rm -rf "$BUILD_PATH"
+rm -rf "$BASE_PATH/build_out"
 
 if [[ "$ENABLE_OPHOST" == "true" ]]; then
     echo "==============================build jit============================================="
     echo "exec cmd: [bash build.sh --pkg --jit -j${THREAD_NUM} --cann_3rd_lib_path=${ASCEND_3RD_LIB_PATH}]"
-    bash build.sh --pkg --jit -j${THREAD_NUM} --cann_3rd_lib_path=${ASCEND_3RD_LIB_PATH}
+    bash build.sh --pkg --jit -j${THREAD_NUM} --cann_3rd_lib_path="${ASCEND_3RD_LIB_PATH}"
 fi
 
 if [[ "$ENABLE_UTEST" == "true" ]]; then
@@ -219,23 +219,26 @@ if [[ "$ENABLE_UTEST" == "true" ]]; then
 
     echo "--------------------------build ophost ut start-----------------------------------" | tee -a ut_test.log
     echo "exec cmd: [bash build.sh -u --ophost -f $PR_FILELIST --cann_3rd_lib_path=${ASCEND_3RD_LIB_PATH} -j${THREAD_NUM}]" | tee -a ut_test.log
-    bash build.sh -u --ophost -f "$PR_FILELIST" --cann_3rd_lib_path=${ASCEND_3RD_LIB_PATH} -j${THREAD_NUM} 2>&1 | tee -a ut_test.log
+    bash build.sh -u --ophost -f "$PR_FILELIST" --cann_3rd_lib_path="${ASCEND_3RD_LIB_PATH}" \
+        -j${THREAD_NUM} 2>&1 | tee -a ut_test.log
     check_ut_result ${PIPESTATUS[0]} ut_test.log "ophost"
 
     echo "--------------------------build opapi ut start------------------------------------" | tee -a ut_test.log
     echo "exec cmd: [bash build.sh -u --opapi -f $PR_FILELIST --cann_3rd_lib_path=${ASCEND_3RD_LIB_PATH} -j${THREAD_NUM}]" | tee -a ut_test.log
-    bash build.sh -u --opapi -f "$PR_FILELIST" --cann_3rd_lib_path=${ASCEND_3RD_LIB_PATH} -j${THREAD_NUM} 2>&1 | tee -a ut_test.log
+    bash build.sh -u --opapi -f "$PR_FILELIST" --cann_3rd_lib_path="${ASCEND_3RD_LIB_PATH}" \
+        -j${THREAD_NUM} 2>&1 | tee -a ut_test.log
     check_ut_result ${PIPESTATUS[0]} ut_test.log "opapi"
 
     if [ "$BASE_BRANCH_NAME" = "master" ]; then
         echo "--------------------------build opgraph ut start-----------------------------------" | tee -a ut_test.log
         echo "exec cmd: [bash build.sh -u --opgraph -f $PR_FILELIST --cann_3rd_lib_path=${ASCEND_3RD_LIB_PATH} -j${THREAD_NUM}]" | tee -a ut_test.log
-        bash build.sh -u --opgraph -f "$PR_FILELIST" --cann_3rd_lib_path=${ASCEND_3RD_LIB_PATH} -j${THREAD_NUM} 2>&1 | tee -a ut_test.log
+        bash build.sh -u --opgraph -f "$PR_FILELIST" --cann_3rd_lib_path="${ASCEND_3RD_LIB_PATH}" \
+            -j${THREAD_NUM} 2>&1 | tee -a ut_test.log
         check_ut_result ${PIPESTATUS[0]} ut_test.log "opgraph"
 
         echo "--------------------------build opkernel ut start-----------------------------------" | tee -a ut_kernel.log
         echo "exec cmd: [bash scripts/ci/check_kernel_ut.sh $PR_FILELIST --no_cov]" | tee -a ut_kernel.log
-        bash scripts/ci/check_kernel_ut.sh $PR_FILELIST --no_cov 2>&1 | tee -a ut_kernel.log
+        bash scripts/ci/check_kernel_ut.sh "$PR_FILELIST" --no_cov 2>&1 | tee -a ut_kernel.log
         check_ut_result ${PIPESTATUS[0]} ut_kernel.log "kernel"
         if grep -q "error happened" ut_kernel.log; then
             echo "[ERROR] Error happened in output check log: ut_kernel.log"
@@ -266,10 +269,10 @@ if [[ "$ENABLE_SMOKE" == "true" ]]; then
     # 判断是 x86 还是 ARM
     if [[ "$ARCH" == "x86_64" ]]; then
         echo "exec cmd: [bash scripts/ci/compile_ascend950_pkg.sh $PR_FILELIST -j${THREAD_NUM} --ops_only]"
-        bash scripts/ci/compile_ascend950_pkg.sh $PR_FILELIST -j${THREAD_NUM} --ops_only
+        bash scripts/ci/compile_ascend950_pkg.sh "$PR_FILELIST" -j${THREAD_NUM} --ops_only
     elif [[ "$ARCH" == "aarch64" ]]; then
         echo "exec cmd: [bash scripts/ci/compile_ascend950_pkg.sh $PR_FILELIST -force_jit --ops_only -j${THREAD_NUM}]"
-        bash scripts/ci/compile_ascend950_pkg.sh $PR_FILELIST -force_jit --ops_only -j${THREAD_NUM}
+        bash scripts/ci/compile_ascend950_pkg.sh "$PR_FILELIST" -force_jit --ops_only -j${THREAD_NUM}
     else
         echo "[ERROR] Unsupported architecture: $ARCH"
         exit 1
@@ -288,7 +291,7 @@ if [[ "$ENABLE_SMOKE" == "true" ]]; then
         if [[ ${need_check_example} == "true" ]]; then
             # 执行受影响的算子
             echo "exec cmd: [bash scripts/ci/check_example.sh $PR_FILELIST]"
-            bash scripts/ci/check_example.sh $PR_FILELIST  2>&1 | tee -a ./run_test.log
+            bash scripts/ci/check_example.sh "$PR_FILELIST"  2>&1 | tee -a ./run_test.log
             if [[ ${PIPESTATUS[0]} -ne 0 ]]; then
                 echo "[ERROR] scripts/ci/check_example.sh failed" >&2
                 exit 1
@@ -312,10 +315,10 @@ if [ -f "${workspace_dir}/build_out/"*.run ]; then
         echo "[ERROR] Not find *.run in  ${workspace_dir}/build_out !"
         exit 1
     fi
-    chmod +x ./build_out/${compile_package_name}
+    chmod +x "./build_out/${compile_package_name}"
     echo "exec cmd: [bash scripts/ci/check_experimental_example.sh $PR_FILELIST]"
-    echo 'y' | bash ./build_out/${compile_package_name} --quiet
-    bash scripts/ci/check_experimental_example.sh $PR_FILELIST 2>&1 | tee -a ./run_test.log
+    echo 'y' | bash "./build_out/${compile_package_name}" --quiet
+    bash scripts/ci/check_experimental_example.sh "$PR_FILELIST" 2>&1 | tee -a ./run_test.log
     if [[ ${PIPESTATUS[0]} -ne 0 ]]; then
         echo "[ERROR] scripts/ci/check_experimental_example.sh failed" >&2
         exit 1
