@@ -18,6 +18,7 @@ from atk.tasks.api_execute.base_api import BaseApi
 from atk.tasks.api_execute.aclnn_base_api import AclnnBaseApi
 import ctypes
 
+
 @register("executor_matmul")
 class matmulApi(BaseApi):
     def __init__(self, task_result: TaskResult):
@@ -27,8 +28,20 @@ class matmulApi(BaseApi):
         # 标杆计算
         mat_self = input_data.kwargs["self"]
         mat2 = input_data.kwargs["mat2"]
+        out = input_data.kwargs.get("out")
+        # 16进32出：低精度输入、FP32输出时按FP32累加，避免先落到FP16/BF16再扩展
+        low_precision_inputs = mat_self.dtype in (
+            torch.float16,
+            torch.bfloat16,
+        ) and mat2.dtype in (
+            torch.float16,
+            torch.bfloat16,
+        )
+        if out is not None and out.dtype == torch.float32 and low_precision_inputs:
+            return torch.matmul(mat_self.float(), mat2.float())
         output = torch.matmul(mat_self, mat2)
         return output
+
 
 @register("executor_aclnn_matmul")
 class aclnnMatmulApi(AclnnBaseApi):
