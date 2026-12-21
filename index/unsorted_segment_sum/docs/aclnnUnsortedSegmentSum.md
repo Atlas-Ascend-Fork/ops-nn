@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id10 -->
+- <term>Ascend 960DT系列产品</term>：支持
+<!-- end id10 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
@@ -236,6 +239,9 @@ aclnnStatus aclnnUnsortedSegmentSum(
 - 当 x 为 FLOAT16 或 BFLOAT16 时，接口不保证全程使用 FLOAT32 累加。同一段内参与求和的元素越多，舍入误差可能越大。
 - 确定性说明：
 
+  <!-- npu="960" id11 -->
+  - <term>Ascend 960DT系列产品</term>：默认非确定性实现，支持通过`aclrtSetSysParamOpt`开启确定性。
+  <!-- end id11 -->
   <!-- npu="950" id9 -->
   - <term>Ascend 950PR&950DT系列产品</term>：默认非确定性实现，支持通过`aclrtSetSysParamOpt`开启确定性。
   <!-- end id9 -->

@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id10 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id10 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -240,6 +243,9 @@ aclnnStatus aclnnUnsortedSegmentSum(
 - When x is FLOAT16 or BFLOAT16, the API does not guarantee FLOAT32 accumulation throughout the computation. The more elements summed within a segment, the greater the rounding error may be.
 - Determinism:
 
+  <!-- npu="960" id11 -->
+  - <term>Ascend 960DT products</term>: Defaults to non-deterministic implementation. Deterministic computation can be enabled through `aclrtSetSysParamOpt`.
+  <!-- end id11 -->
   <!-- npu="950" id9 -->
   - <term>Ascend 950PR&950DT products</term>: Defaults to non-deterministic implementation. Deterministic computation can be enabled through `aclrtSetSysParamOpt`.
   <!-- end id9 -->

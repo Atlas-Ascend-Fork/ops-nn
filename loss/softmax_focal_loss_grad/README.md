@@ -4,6 +4,7 @@
 
 | 产品                                                         | 是否支持 |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT系列产品</term>                       |    √     |
 | <term>Ascend 950PR&950DT系列产品</term>                       |    √     |
 | <term>Atlas A3系列产品</term>    |    √     |
 | <term>Atlas A2系列产品</term>     |    √     |
@@ -92,7 +93,7 @@
     <tr>
       <td>weight</td>
       <td>可选输入</td>
-      <td>逐元素权重，公式中的w，shape与数据类型均与pred一致。不传入时按全1处理，该行为仅<term>Ascend 950PR&950DT系列产品</term>支持，其余产品需显式传入weight。若weight为(C,)形状的逐类权重，请先扩为与pred同形（如weight.unsqueeze(0).expand(N, -1)），两者计算结果逐位一致。</td>
+      <td>逐元素权重，公式中的w，shape与数据类型均与pred一致。若weight为(C,)形状的逐类权重，请先扩为与pred同形（如weight.unsqueeze(0).expand(N, -1)），两者计算结果逐位一致。</td>
       <td>FLOAT16、FLOAT</td>
       <td>ND</td>
     </tr>
@@ -127,6 +128,10 @@
   </tbody></table>
 
 ## 约束说明
+
+- weight约束：
+  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：weight支持不传入，此时按全1处理。
+  - 其他产品：weight需显式传入。
 
 - 输入约束：
   - shape一致性约束不支持broadcast（参数说明中"shape与pred一致"指严格同形，非broadcast后一致）。

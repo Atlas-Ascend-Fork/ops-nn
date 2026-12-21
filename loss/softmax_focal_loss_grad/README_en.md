@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product                                                         | Support |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT products</term>                       |    √     |
 | <term>Ascend 950PR&950DT products</term>                       |    √     |
 | <term>Atlas A3 products</term>    |    √     |
 | <term>Atlas A2 products</term>     |    √     |
@@ -94,7 +95,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>weight</td>
       <td>Optional input</td>
-      <td>The element-wise weight, the w in the formula. The shape and data type are consistent with those of pred. When not passed in, it is treated as all 1s. This behavior is supported only by <term>Ascend 950PR&950DT products</term>, and other products must explicitly pass in weight. If weight is a class-wise weight of shape (C,), expand it to the same shape as pred first (for example, weight.unsqueeze(0).expand(N, -1)); the results are bitwise identical.</td>
+      <td>The element-wise weight, the w in the formula. The shape and data type are consistent with those of pred. If weight is a class-wise weight of shape (C,), expand it to the same shape as pred first (for example, weight.unsqueeze(0).expand(N, -1)); the results are bitwise identical.</td>
       <td>FLOAT16, FLOAT</td>
       <td>ND</td>
     </tr>
@@ -129,6 +130,10 @@ English | [简体中文](./README.md)
   </tbody></table>
 
 ## Constraints
+
+- weight constraints:
+  - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>: weight can be omitted, in which case it is treated as all 1s.
+  - Other products: weight must be passed in explicitly.
 
 - Input constraints:
   - The shape consistency constraint does not support broadcast ("same shape as pred" in the parameter table means strictly identical, not broadcast-compatible).
