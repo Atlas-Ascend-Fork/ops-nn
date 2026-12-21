@@ -206,8 +206,12 @@ private:
             PipeBarrier<PIPE_V>();
             Cast(splitXLocal, x1_fp32, RoundMode::CAST_RINT, num);
             PipeBarrier<PIPE_V>();
+#if defined(__CCE_AICORE__) && __CCE_AICORE__ == 220
+            if constexpr (IS_BATCH_INVARIANT != 0 || MODE == ADD_RMS_NORM_MODE) {
+#else
             if constexpr (IS_BATCH_INVARIANT != 0) {
-                // batch invariant: use the rounded sum for the following compute
+#endif
+                // 归一化应使用与 BF16 残差输出一致的舍入值。
                 Cast(x1_fp32, splitXLocal, RoundMode::CAST_NONE, num);
                 PipeBarrier<PIPE_V>();
             }
