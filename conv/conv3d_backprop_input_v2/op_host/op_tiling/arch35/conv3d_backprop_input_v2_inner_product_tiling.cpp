@@ -3217,12 +3217,13 @@ void Conv3DDXV2InnerProductTiling::SetSingleCoreInfoCore(CoreTilingParams& coreP
     uint64_t nCnt = Ops::Base::CeilDiv(tilingRunInfo_.nValue, static_cast<uint64_t>(l0Params.baseN));
     uint64_t totalCnt = batchDepth * groupCnt * mCnt * nCnt * kSCnt;
 
-    // 内积模板跨核负载均衡增强（1x1 / 大通道 / 小空间场景）：
+    // 内积模板跨核负载均衡增强（1x1 / 大通道 / 小空间场景），仅 A6(Ascend960) 生效：
     // 当基块N不细分(nCnt==1)或nCnt与核数coreNum不相容，导致 totalCnt 并非 coreNum 的
     // 整数倍、末核间空转显著，按 n0 粒度细分 baseN/singleCoreCin，
     // 使 totalCnt = batchDepth*groupCnt*mCnt*nCnt 更接近 coreNum 整数倍，减小尾块损耗。
     // 仅限 mCnt==1（空间维单块可容纳）场景生效。
-    {
+    // 该逻辑在部分小 batch/转置场景收益有限、且会放大尾块开销，故按芯片版本隔离，A5 跳过该逻辑。
+    if (IsSocVersion960() && tilingRunInfo_.tilingHkWkMode == TILING_HK_WK) {
         const uint64_t nValueU = static_cast<uint64_t>(tilingRunInfo_.nValue);
         const uint64_t n0U = static_cast<uint64_t>(tilingRunInfo_.n0);
         const uint64_t coreU = static_cast<uint64_t>(coreNum_);

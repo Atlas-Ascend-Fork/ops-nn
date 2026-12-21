@@ -36,8 +36,13 @@ constexpr uint64_t BYTE_64 = 64;
 constexpr uint32_t MAX_BASE_MN = 1024;
 constexpr uint32_t MAX_BASE_MN_A16W8 = 512;
 constexpr uint32_t HUGE_M_MIN_BLOCK_PER_CORE = 8; // 海量M判定: baseM=512 时每核至少保留的 M 块数
-// 内积模板跨核负载均衡: 空闲块占比阈值(分母)。1x1/小kernel 触发阈值为 5%(1/20),
-// 较大kernel 为 10%(1/10); 采纳候选时要求空闲占比 <= 5%(利用率 >= 95%, 1/20)。
+// KernelSplit(SPLIT_HW) M方向细分准入: 比较 batch×D×G 并行度上限, 达到或超过该值时不细分 M 基本块。
+// batch×D×G = batchDepth*groupCnt(其中 batchDepth=batch_n*d、groupCnt=real_g), 该值较大时细分会使
+// baseM 被压到极低导致块数膨胀、性能劣化。
+constexpr uint64_t KERNEL_SPLIT_M_SPLIT_BATCH_GROUP_LIMIT = 4;
+// 内积模板跨核负载均衡(仅 A6/Ascend960 生效): 空闲块占比阈值(分母)。
+// 1x1/小kernel 触发阈值为 5%(1/20), 较大kernel 为 10%(1/10);
+// 采纳候选时要求空闲占比 <= 5%(利用率 >= 95%, 1/20)。A5/Ascend950 按版本隔离跳过该逻辑。
 constexpr uint32_t N_BALANCE_TRIGGER_IDLE_DENOM_1X1 = 20;
 constexpr uint32_t N_BALANCE_TRIGGER_IDLE_DENOM_GENERAL = 10;
 constexpr uint32_t N_BALANCE_ACCEPT_IDLE_DENOM = 20;

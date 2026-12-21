@@ -972,7 +972,13 @@ void Conv3DDXV2KernelSplitTiling::SetSingleCoreInfo(CoreTilingParams& coreParams
         // 准入收紧: 原提交同时按 n0 细分 baseN(产生 nCnt>1 的 N 分块形态), 但 SPLIT_HW 模板 kernel 侧
         // 尚未完成 nCnt>1 的正确性适配(输出通道后段 n 块计算错误), 故此处仅保留安全的 M 方向细分,
         // 不再缩小 baseN, 保持 nCnt==1 旧形态以确保正确性。
+        // 准入收紧: batch×D×G 已提供足够并行度时不做 M 细分。比较的是 batchDepth*groupCnt
+        // (batchDepth=batch_n*d、groupCnt=real_g), 达到或超过 KERNEL_SPLIT_M_SPLIT_BATCH_GROUP_LIMIT 即跳过。
+        // batchDepth*groupCnt 较大时目标块数 targetMNCnt=ceil(coreNum/(batchDepth*groupCnt)) 很小, 循环会把 baseM
+        // 压得过低, 块数成倍膨胀且每块开销上升, 反而劣化; 仅在 batchDepth*groupCnt 不足以填满核时(小 batch 场景)
+        // 保留原细分收益。
         if (!IsSocVersionFuse(context_) && kernelSplitMode_ == KERNEL_SPLIT_HW &&
+            batchDepth * groupCnt < KERNEL_SPLIT_M_SPLIT_BATCH_GROUP_LIMIT &&
             totalCnt < static_cast<uint64_t>(coreNum_) && runInfo_.dedx_w > 0 && runInfo_.stride_w > 0 &&
             (kernelSplitPara_.maxSplitKw == 1U || runInfo_.dedy_cout_g <= BASIC_BLOCK_SIZE_512)) {
             const uint64_t targetMNCnt = Ops::Base::CeilDiv(static_cast<uint64_t>(coreNum_), batchDepth * groupCnt);
