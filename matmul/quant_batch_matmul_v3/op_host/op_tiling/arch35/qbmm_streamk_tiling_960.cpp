@@ -106,7 +106,7 @@ bool QBMMV3StreamKTiling960::IsPertensorStreamKInput() const
                                                                 inputParams_.cDtype == ge::DT_BF16)) ||
                                                 (isFloatScale && inputParams_.cDtype == ge::DT_BF16));
         // INT32 bias stays in the MMAD accumulation domain. Matching FP32/BF16 scale and bias are
-        // applied by the AIV epilogue; IsCapable limits that combination to an all-SK schedule.
+        // applied by the AIV epilogue; DoOpTiling limits that combination to an all-SK schedule.
         const bool isSupportedBias = !inputParams_.hasBias || inputParams_.biasDtype == ge::DT_INT32 ||
                                      IsPostDequantBiasInput();
         return isSupportedScaleAndOutput && isSupportedBias;
@@ -125,7 +125,7 @@ bool QBMMV3StreamKTiling960::IsPertensorStreamKInput() const
                                   (inputParams_.isDoubleScale && inputParams_.scaleDtype == ge::DT_FLOAT &&
                                    inputParams_.perTokenScaleDtype == ge::DT_FLOAT);
     // Encoded integer scale keeps FP32 bias in MMAD. Double-FP32 scale applies FP32 bias after both scale
-    // multiplications in the dedicated AIV epilogue; IsCapable limits that case to an all-SK schedule.
+    // multiplications in the dedicated AIV epilogue; DoOpTiling limits that case to an all-SK schedule.
     const bool isSupportedBias = !inputParams_.hasBias || (isIntScale && inputParams_.biasDtype == ge::DT_FLOAT) ||
                                  IsPostDequantBiasInput();
     return isSupportedScale && isSupportedOutput && isSupportedBias;
@@ -144,6 +144,11 @@ bool QBMMV3StreamKTiling960::IsPostDequantBiasInput() const
     return isInt8SingleScale || isDoubleFp32Scale;
 }
 
+bool QBMMV3StreamKTiling960::IsAllSkScheduleSupported(uint64_t mnCnt) const
+{
+    return !IsPostDequantBiasInput() || (compileInfo_.aicNum != 0UL && mnCnt < compileInfo_.aicNum);
+}
+
 ge::graphStatus QBMMV3StreamKTiling960::DoOpTiling()
 {
     OP_LOGD(inputParams_.opName, "DoOpTiling of qbmm streamk tiling strategy.");
@@ -152,6 +157,14 @@ ge::graphStatus QBMMV3StreamKTiling960::DoOpTiling()
         return ge::GRAPH_PARAM_INVALID;
     }
 
+    // post-dequant bias 输入时仅允许 all-SK 调度（DP+SK 混合有精度问题），baseM/baseN 已知后即可判定。
+    const uint64_t mnCnt = MathUtil::CeilDivision(inputParams_.mSize, tilingData_.matmulTiling.baseM) *
+                           MathUtil::CeilDivision(inputParams_.nSize, tilingData_.matmulTiling.baseN);
+    if (!IsAllSkScheduleSupported(mnCnt)) {
+        OP_LOGD(inputParams_.opName, "QBMM StreamK post-dequant bias requires all-SK, mnCnt=%lu aicNum=%u.", mnCnt,
+                compileInfo_.aicNum);
+        return ge::GRAPH_PARAM_INVALID;
+    }
     if (!CalL1Tiling()) {
         OP_LOGD(inputParams_.opName, "StreamkTiling CalL1Tiling failed, continue next tiling mode");
         return ge::GRAPH_PARAM_INVALID;

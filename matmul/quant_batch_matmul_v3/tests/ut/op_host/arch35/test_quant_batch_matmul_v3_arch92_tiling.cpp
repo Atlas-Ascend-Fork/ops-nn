@@ -2050,6 +2050,29 @@ TEST_F(QuantBatchMatmulV3StreamK960, FloatingBiasMustMatchScaleAndAccumulationDo
     EXPECT_FALSE(tiling->IsPertensorStreamKInput());
 }
 
+TEST_F(QuantBatchMatmulV3StreamK960, PostDequantBiasRequiresAllSkSchedule)
+{
+    // 非 post-dequant bias 输入：调度不受限，任意 mnCnt 均可走入 SK。
+    EXPECT_TRUE(tiling->IsAllSkScheduleSupported(1));
+    EXPECT_TRUE(tiling->IsAllSkScheduleSupported(32));
+    EXPECT_TRUE(tiling->IsAllSkScheduleSupported(4096));
+
+    // post-dequant bias 输入：DP+SK 混合（mnCnt >= aicNum，DP tiles = mnCnt - mnCnt % aicNum
+    // 非零）有精度问题，仅 all-SK（mnCnt < aicNum，DP tiles 恰为 0）放行。
+    auto& input = tiling->inputParams_;
+    input.hasBias = true;
+    input.scaleDtype = input.biasDtype = ge::DT_FLOAT;
+    EXPECT_TRUE(tiling->IsPostDequantBiasInput());
+    EXPECT_FALSE(tiling->IsAllSkScheduleSupported(32));   // mnCnt == aicNum：DP tiles = 32。
+    EXPECT_FALSE(tiling->IsAllSkScheduleSupported(4096)); // mnCnt > aicNum：混合调度。
+    EXPECT_TRUE(tiling->IsAllSkScheduleSupported(31));    // mnCnt < aicNum：纯 all-SK。
+    EXPECT_TRUE(tiling->IsAllSkScheduleSupported(1));
+
+    // aicNum == 0 防护：post-dequant bias 下不误放行。
+    tiling->compileInfo_.aicNum = 0;
+    EXPECT_FALSE(tiling->IsAllSkScheduleSupported(1));
+}
+
 TEST_F(QuantBatchMatmulV3StreamK960, SplitKPartitionsCoverKAndStayWithinCoreCount)
 {
     ASSERT_TRUE(tiling->CalcBasicBlockV2());

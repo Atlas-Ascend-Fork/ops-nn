@@ -56,6 +56,7 @@ protected:
 private:
     bool IsPertensorStreamKInput() const;
     bool IsPostDequantBiasInput() const;
+    bool IsAllSkScheduleSupported(uint64_t mnCnt) const;
 
 private:
     bool CheckShape(const std::vector<gert::Shape*>& mandatoryShape, const gert::StorageShape* biasShape,
