@@ -48,14 +48,14 @@ ops-nn是[CANN](https://hiascend.com/software/cann)（Compute Architecture for N
 
 ## ⬇️源码下载
 
-环境准备好后，下载与CANN版本配套的分支源码，通用命令如下，\$\{tag\_version\}替换为分支标签名。以9.0.0分支源码下载为例：
+环境准备好后，下载与CANN版本配套的标签源码，通用命令如下，\$\{tag\_version\}替换为发布标签名（如`v9.0.0`）。以9.0.0发布标签源码下载为例：
 
 ```bash
 # 通用命令：git clone -b ${tag_version} https://gitcode.com/cann/ops-nn.git
-git clone -b 9.0.0 https://gitcode.com/cann/ops-nn.git
+git clone -b v9.0.0 https://gitcode.com/cann/ops-nn.git
 ```
 
-> 说明：若环境中已存在配套分支源码，**可跳过本步骤**，例如CANNLab默认已提供最新版本CANN对应的源码。
+> 说明：若环境中已存在配套源码，**可跳过本步骤**，例如CANNLab默认已提供最新版本CANN对应的源码。
 
 ## 📖学习教程
 
