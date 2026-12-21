@@ -59,7 +59,9 @@ __aicore__ inline void CrossEntropyLossGradWeightNone<T>::Init(GM_ADDR grad_loss
                                       tilingData);
     workspaceGm.SetGlobalBuffer((__gm__ float*)workspace);
 
-    this->pipe.InitBuffer(fp32Buf4, this->alignColLoopNum * 4);
+    uint32_t fp32Buf4ElemNum = this->alignColLoopNum > this->colLoopNumTail ? this->alignColLoopNum :
+                                                                              AlignUp(this->colLoopNumTail, MASK);
+    this->pipe.InitBuffer(fp32Buf4, fp32Buf4ElemNum * sizeof(float));
     fp32Buf4Local = fp32Buf4.Get<float>();
 
     if (this->reduction == REDUCTION_MEAN) {
@@ -93,9 +95,9 @@ __aicore__ inline void CrossEntropyLossGradWeightNone<T>::LogProbGradLoss(uint64
 {
     float nllLossGradScalar = this->targetCast.GetValue(nLoopIdx);
     Muls(fp32Buf4Local, fp32Buf4Local, nllLossGradScalar, calcLen);
-    // 当target=ignoreIndex<0时，视为合法target，不需要减去nllLossGrad。其他负数lable场景报错内存越界符合预期。
-    if (!(targetValue < 0 && targetValue == this->ignoreIndex)) {
-        if (cloopOffset <= targetValue && targetValue <= cloopOffset + calcLen) {
+    if (targetValue != this->ignoreIndex) {
+        if (targetValue >= 0 && cloopOffset <= static_cast<uint64_t>(targetValue) &&
+            static_cast<uint64_t>(targetValue) < cloopOffset + calcLen) {
             fp32Buf4Local.SetValue(posIdx, fp32Buf4Local.GetValue(posIdx) - nllLossGradScalar);
         }
     }
@@ -164,7 +166,8 @@ __aicore__ inline void CrossEntropyLossGradWeightNone<T>::Process()
     } else if (this->reduction == REDUCTION_MEAN) {
         WeightAfterMaskSum(this->nLoopNum);
         this->GradReductionMeanSum();
-        float loss_out_grad = this->meanSumOutGrad / blockBuf2Local.GetValue(0);
+        float weightSum = blockBuf2Local.GetValue(0);
+        float loss_out_grad = (weightSum == 0.0f) ? 0.0f : (this->meanSumOutGrad / weightSum);
         Muls(this->targetCast, this->ignoreSelect, loss_out_grad, this->nLoopNum); // loss_out_grad = nll_loss_grad
         for (uint64_t nLoopIdx = 0; nLoopIdx < this->nLoopNum; nLoopIdx++) {
             ComputerEachBatch(nLoopIdx, this->nLoopNum);

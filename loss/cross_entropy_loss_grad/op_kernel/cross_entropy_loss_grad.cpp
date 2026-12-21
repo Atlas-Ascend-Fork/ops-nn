@@ -32,32 +32,32 @@ extern "C" __global__ __aicore__ void cross_entropy_loss_grad(GM_ADDR grad_loss,
     if (TILING_KEY_IS(10)) {
         CrossEntropyLossGradWeightNone<bfloat16_t> CrossEntropyLossGradWeightNoneOp;
         CrossEntropyLossGradWeightNoneOp.Init(grad_loss, log_prob, target, weight, grad_zloss, lse_for_zloss, x_grad,
-                                              workspace, tilingData);
+                                              usrWorkspace, tilingData);
         CrossEntropyLossGradWeightNoneOp.Process();
     } else if (TILING_KEY_IS(11)) {
         CrossEntropyLossGradWeightNotNone<bfloat16_t> CrossEntropyLossGradWeightNotNoneOp;
         CrossEntropyLossGradWeightNotNoneOp.Init(grad_loss, log_prob, target, weight, grad_zloss, lse_for_zloss, x_grad,
-                                                 workspace, tilingData);
+                                                 usrWorkspace, tilingData);
         CrossEntropyLossGradWeightNotNoneOp.Process();
     } else if (TILING_KEY_IS(20)) {
         CrossEntropyLossGradWeightNone<half> CrossEntropyLossGradWeightNoneOp;
         CrossEntropyLossGradWeightNoneOp.Init(grad_loss, log_prob, target, weight, grad_zloss, lse_for_zloss, x_grad,
-                                              workspace, tilingData);
+                                              usrWorkspace, tilingData);
         CrossEntropyLossGradWeightNoneOp.Process();
     } else if (TILING_KEY_IS(21)) {
         CrossEntropyLossGradWeightNotNone<half> CrossEntropyLossGradWeightNotNoneOp;
         CrossEntropyLossGradWeightNotNoneOp.Init(grad_loss, log_prob, target, weight, grad_zloss, lse_for_zloss, x_grad,
-                                                 workspace, tilingData);
+                                                 usrWorkspace, tilingData);
         CrossEntropyLossGradWeightNotNoneOp.Process();
     } else if (TILING_KEY_IS(30)) {
         CrossEntropyLossGradWeightNone<float> CrossEntropyLossGradWeightNoneOp;
         CrossEntropyLossGradWeightNoneOp.Init(grad_loss, log_prob, target, weight, grad_zloss, lse_for_zloss, x_grad,
-                                              workspace, tilingData);
+                                              usrWorkspace, tilingData);
         CrossEntropyLossGradWeightNoneOp.Process();
     } else if (TILING_KEY_IS(31)) {
         CrossEntropyLossGradWeightNotNone<float> CrossEntropyLossGradWeightNotNoneOp;
         CrossEntropyLossGradWeightNotNoneOp.Init(grad_loss, log_prob, target, weight, grad_zloss, lse_for_zloss, x_grad,
-                                                 workspace, tilingData);
+                                                 usrWorkspace, tilingData);
         CrossEntropyLossGradWeightNotNoneOp.Process();
     }
 }

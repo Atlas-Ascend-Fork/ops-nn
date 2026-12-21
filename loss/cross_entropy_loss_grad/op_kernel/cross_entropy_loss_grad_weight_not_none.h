@@ -65,7 +65,9 @@ __aicore__ inline void CrossEntropyLossGradWeightNotNone<T>::Init(GM_ADDR grad_l
     workspaceGm.SetGlobalBuffer((__gm__ float*)workspace);
 
     this->pipe.InitBuffer(targetWeightBuf, this->targetWeightSize);
-    this->pipe.InitBuffer(fp32Buf4, this->alignColLoopNum * 4);
+    uint32_t fp32Buf4ElemNum = this->alignColLoopNum > this->colLoopNumTail ? this->alignColLoopNum :
+                                                                              AlignUp(this->colLoopNumTail, MASK);
+    this->pipe.InitBuffer(fp32Buf4, fp32Buf4ElemNum * sizeof(float));
     targetWeightLocal = targetWeightBuf.Get<float>();
     fp32Buf4Local = fp32Buf4.Get<float>();
 
@@ -82,7 +84,7 @@ __aicore__ inline void CrossEntropyLossGradWeightNotNone<T>::TargetWeight(uint64
 {
     for (uint64_t targetIdx = 0; targetIdx < targetNum; targetIdx++) { // 确定一个核要处理多少个数
         int64_t target = this->targetGm.GetValue(targetOffset + targetIdx);
-        if (target < 0 && target == this->ignoreIndex) {
+        if (target == this->ignoreIndex || target < 0 || static_cast<uint64_t>(target) >= this->colVal) {
             targetWeightLocal.SetValue(targetIdx, 0);
         } else {
             targetWeightLocal.SetValue(targetIdx, this->weightGm.GetValue(target));
@@ -116,16 +118,16 @@ __aicore__ inline void CrossEntropyLossGradWeightNotNone<T>::ComputeLog(uint64_t
     uint64_t cloopOffset = cLoopIdx * this->alignColLoopNum; // 一个核内，一行的偏移量
     int64_t targetValue = this->targetGm.GetValue(this->targetOffset + nLoopIdx);
     uint64_t posIdx = targetValue - cLoopIdx * this->alignColLoopNum;
-    float nllLossGradScalar = targetWeightLocal.GetValue(nLoopIdx); // 拿到一行要乘的值
-    bool isNegIgnoreIndex = targetValue < 0 && targetValue == this->ignoreIndex;
-    if constexpr (!IsSameType<T, float>::value) { // 非fp32分支，需要cast
+    bool isIgnoreIndex = (targetValue == this->ignoreIndex);
+    float nllLossGradScalar = isIgnoreIndex ? 0.0f : targetWeightLocal.GetValue(nLoopIdx); // 拿到一行要乘的值
+    if constexpr (!IsSameType<T, float>::value) {                                          // 非fp32分支，需要cast
         Cast(fp32Buf4Local, logProbLocal, RoundMode::CAST_NONE, calcLen);
         this->inQueLogProb.template FreeTensor(logProbLocal);
         Exp(fp32Buf4Local, fp32Buf4Local, calcLen);
         Muls(fp32Buf4Local, fp32Buf4Local, nllLossGradScalar, calcLen);
-        // 当target=ignoreIndex<0时，视为合法target，不需要减去nllLossGrad。其他负数lable场景报错内存越界符合预期。
-        if (!isNegIgnoreIndex) {
-            if (cloopOffset <= targetValue && targetValue <= cloopOffset + calcLen) {
+        if (!isIgnoreIndex) {
+            if (targetValue >= 0 && cloopOffset <= static_cast<uint64_t>(targetValue) &&
+                static_cast<uint64_t>(targetValue) < cloopOffset + calcLen) {
                 // 找到log_prob需要修改的位置，减去对应nll_grad的值
                 fp32Buf4Local.SetValue(posIdx, fp32Buf4Local.GetValue(posIdx) - nllLossGradScalar);
             }
@@ -137,8 +139,9 @@ __aicore__ inline void CrossEntropyLossGradWeightNotNone<T>::ComputeLog(uint64_t
         Exp(fp32Buf4Local, logProbLocal, calcLen);
         this->inQueLogProb.template FreeTensor(logProbLocal);
         Muls(fp32Buf4Local, fp32Buf4Local, nllLossGradScalar, calcLen);
-        if (!isNegIgnoreIndex) {
-            if (cloopOffset <= targetValue && targetValue <= cloopOffset + calcLen) {
+        if (!isIgnoreIndex) {
+            if (targetValue >= 0 && cloopOffset <= static_cast<uint64_t>(targetValue) &&
+                static_cast<uint64_t>(targetValue) < cloopOffset + calcLen) {
                 fp32Buf4Local.SetValue(posIdx, fp32Buf4Local.GetValue(posIdx) - nllLossGradScalar);
             }
         }
