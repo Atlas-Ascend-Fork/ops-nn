@@ -44,7 +44,7 @@ public:
         binaryAddK_ = tiling_->binaryAddKDG;
         colsPerCore_ = tiling_->colsPerCoreDG;
         rowsPerUB_ = tiling_->rowsPerUBDG;
-        gmOffset_ = static_cast<int64_t>(colsPerCore_) * coreIdx_;
+        gmOffset_ = colsPerCore_ * static_cast<int64_t>(coreIdx_);
         colsUbLoopCount_ = CEIL_DIV(colsPerCore_, colsPerUB_);
         dyGm_.SetGlobalBuffer((__gm__ DY_TYPE*)dy);
         xGm_.SetGlobalBuffer((__gm__ X_TYPE*)x);
@@ -276,7 +276,7 @@ public:
         dgammaQueue_.FreeTensor(dgammaOutLocal);
     }
 
-    __aicore__ inline void CalcLargeRowsDgamma(int64_t inputOffset, uint32_t currentCols, uint32_t i,
+    __aicore__ inline void CalcLargeRowsDgamma(int64_t inputOffset, uint32_t currentCols, int64_t i,
                                                LocalTensor<float> binaryAddCacheLocal)
     {
         LocalTensor<RSTD_TYPE> rstdLocal = rstdQueue_.template AllocTensor<RSTD_TYPE>();
@@ -311,7 +311,7 @@ public:
     }
 
     __aicore__ inline void CalcLargeRowsDgammaWithPad(int64_t inputOffset, int64_t tailDyXOffset,
-                                                      int64_t tailRstdOffset, uint32_t currentCols, uint32_t i,
+                                                      int64_t tailRstdOffset, uint32_t currentCols, int64_t i,
                                                       LocalTensor<float> binaryAddCacheLocal)
     {
         LocalTensor<RSTD_TYPE> rstdLocal = rstdQueue_.template AllocTensor<RSTD_TYPE>();
@@ -382,7 +382,7 @@ public:
     __aicore__ inline void HandlingLargeRows2KAlign(int64_t startOffset, uint32_t currentCols)
     {
         LocalTensor<float> binaryAddCacheLocal = binaryAddCacheQueue_.template AllocTensor<float>();
-        for (int32_t i = 0; i < tiling_->mainBlockCountDG; i++) {
+        for (int64_t i = 0; i < tiling_->mainBlockCountDG; i++) {
             int64_t inputOffset = startOffset + static_cast<int64_t>(i) * cols_ * rowsPerUB_;
             CalcLargeRowsDgamma(inputOffset, currentCols, i, binaryAddCacheLocal);
         }
@@ -396,7 +396,7 @@ public:
     {
         LocalTensor<float> binaryAddCacheLocal = binaryAddCacheQueue_.template AllocTensor<float>();
         // 处理row对齐尾块
-        for (uint32_t i = 0; i < tiling_->tailBlockCountWithoutPadDG; i++) {
+        for (int64_t i = 0; i < tiling_->tailBlockCountWithoutPadDG; i++) {
             int64_t loopOffset = static_cast<int64_t>(i) * cols_ * rowsPerUB_;
             int64_t inputOffset = startOffset + loopOffset;
             int64_t tailDyXOffset = inputOffset +
@@ -406,7 +406,7 @@ public:
             CalcLargeRowsDgammaWithPad(inputOffset, tailDyXOffset, tailRstdOffset, currentCols, i, binaryAddCacheLocal);
         }
         // 处理row不对齐尾块
-        for (uint32_t i = static_cast<uint32_t>(tiling_->tailBlockCountWithoutPadDG);
+        for (int64_t i = tiling_->tailBlockCountWithoutPadDG;
              i < tiling_->tailBlockCountWithoutPadDG + tiling_->tailBlockCountwithPadDG; i++) {
             int64_t loopOffset = static_cast<int64_t>(i) * cols_ * rowsPerUB_;
             int64_t inputOffset = startOffset + loopOffset;
@@ -415,7 +415,7 @@ public:
             CalcLargeRowsDgammaWithPad(inputOffset, tailDyXOffset, tailRstdOffset, currentCols, i, binaryAddCacheLocal);
         }
         // 处理正常主块
-        for (uint32_t i = static_cast<uint32_t>(tiling_->tailBlockCountWithoutPadDG + tiling_->tailBlockCountwithPadDG);
+        for (int64_t i = tiling_->tailBlockCountWithoutPadDG + tiling_->tailBlockCountwithPadDG;
              i < tiling_->powerOfTwoBlockCountDG; i++) {
             int64_t loopOffset = static_cast<int64_t>(i) * cols_ * rowsPerUB_;
             int64_t inputOffset = startOffset + loopOffset;
@@ -466,7 +466,7 @@ public:
         bool isPowerofTwoRows = (tiling_->tailBlockCountwithPadDG + tiling_->tailBlockCountWithoutPadDG) == 0 ? true :
                                                                                                                 false;
         if (isPowerofTwoRows) {
-            for (uint32_t curLoop = 0; curLoop < colsUbLoopCount_; curLoop++) {
+            for (int64_t curLoop = 0; curLoop < colsUbLoopCount_; curLoop++) {
                 outputOffset = curLoop * colsPerUB_ + gmOffset_;
                 HandlingLargeRows2KAlign(outputOffset, curCols_);
             }
@@ -478,7 +478,7 @@ public:
             }
         } else {
             // 核间累加，2k不对齐场景
-            for (uint32_t curLoop = 0; curLoop < colsUbLoopCount_; curLoop++) {
+            for (int64_t curLoop = 0; curLoop < colsUbLoopCount_; curLoop++) {
                 int64_t startOffset = curLoop * colsPerUB_ + gmOffset_;
                 HandlingLargeRows2KUnAlign(startOffset, curCols_);
             }
@@ -510,9 +510,9 @@ private:
     int64_t cols_;
     int64_t rows_;
     uint32_t colsPerUB_;
-    uint32_t colsPerCore_;
+    int64_t colsPerCore_;
     uint32_t rowsPerUB_;
-    uint32_t colsUbLoopCount_;
+    int64_t colsUbLoopCount_;
     uint32_t colsPerLoopAlign_;
     uint32_t binaryAddK_;
     uint32_t tailDataOffset_;

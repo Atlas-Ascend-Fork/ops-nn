@@ -18,6 +18,7 @@
 #include "op_common/op_host/util/platform_util.h"
 #include "util/math_util.h"
 #include "rms_norm_grad_tiling.h"
+#include <limits>
 
 namespace optiling {
 static constexpr auto& ReportTilingStageError = Ops::NN::ErrorReport::ReportRmsNormGradError;
@@ -88,13 +89,22 @@ const gert::Shape& RmsNormGradEmptyTiling::EnsureNotScalar(const gert::Shape& in
     return inShape;
 }
 
-void RmsNormGradEmptyTiling::CalcRowsAndCols(gert::Shape& gammaShape)
+ge::graphStatus RmsNormGradEmptyTiling::CalcRowsAndCols(gert::Shape& gammaShape)
 {
     rows_ = 0;
     cols_ = 1;
+    // Gamma dims are validated positive before this point; still guard the accumulation
+    // so metadata-only absurd shapes cannot wrap cols_ into a bogus value.
     for (size_t i = 0; i < gammaShape.GetDimNum(); i++) {
-        cols_ *= gammaShape.GetDim(i);
+        auto dim = gammaShape.GetDim(i);
+        OP_CHECK_IF(
+            dim <= 0 || cols_ > static_cast<uint64_t>(std::numeric_limits<int64_t>::max() / 2 / dim),
+            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "gamma", ToString(gammaShape).c_str(),
+                                                  "The element count of gamma must not exceed INT64_MAX/2"),
+            return ge::GRAPH_FAILED);
+        cols_ *= dim;
     }
+    return ge::GRAPH_SUCCESS;
 }
 
 ge::graphStatus RmsNormGradEmptyTiling::CheckInputsShape()
@@ -179,7 +189,9 @@ ge::graphStatus RmsNormGradEmptyTiling::CheckInputsShape()
             return ge::GRAPH_FAILED);
     }
 
-    CalcRowsAndCols(storageShape3);
+    if (CalcRowsAndCols(storageShape3) != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
 
     return ge::GRAPH_SUCCESS;
 }
@@ -348,7 +360,7 @@ int32_t RmsNormGradEmptyTiling::NearestLowerPowerOfTwo(int32_t temp)
 
 ge::graphStatus RmsNormGradEmptyTiling::CalcTilingDataDgamma()
 {
-    if (static_cast<uint64_t>(ubSize_) >= BUFFER_NUM * (colsPerCoreDG_ * FLOATBYTESIZE)) {
+    if (colsPerCoreDG_ <= ubSize_ / static_cast<uint64_t>(BUFFER_NUM * FLOATBYTESIZE)) {
         // full-load
         coreUbBlockCount_ = 0;
         tailUbCols_ = colsPerCoreDG_;

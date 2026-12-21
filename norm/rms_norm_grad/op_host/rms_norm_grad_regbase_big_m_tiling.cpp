@@ -97,7 +97,7 @@ ge::graphStatus RmsNormGradBigMTiling::DgammaDoTilingStg0()
     int64_t mPerBlock = Ops::Base::FloorDiv(rows_, usedCoreNumDgamma_);
     int64_t remainder = rows_ - usedCoreNumDgamma_ * mPerBlock;
 
-    int64_t mToProcessMainBlock = mPerBlock + 1;
+    int64_t mToProcessMainBlock = remainder > 0 ? mPerBlock + 1 : mPerBlock;
     int64_t mToProcessTailBlock = mPerBlock;
 
     int64_t mLoopMainBlock = Ops::Base::FloorDiv(mToProcessMainBlock, mFactorBlockAligned);

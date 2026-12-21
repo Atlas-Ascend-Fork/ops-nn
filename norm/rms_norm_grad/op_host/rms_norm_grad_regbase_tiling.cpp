@@ -15,12 +15,12 @@
 
 #include "rms_norm_grad_error_report.h"
 #include <cstdint>
+#include <limits>
 
 #include "op_common/log/log.h"
 #include "op_common/op_host/util/platform_util.h"
 #include "util/math_util.h"
 #include "rms_norm_grad_tiling.h"
-#include <cstdint>
 
 namespace optiling {
 static constexpr auto& ReportTilingStageError = Ops::NN::ErrorReport::ReportRmsNormGradError;
@@ -43,6 +43,7 @@ constexpr int64_t TWO = 2;
 constexpr int64_t THREE = 3;
 constexpr int64_t FLOATBYTESIZE = 4;
 constexpr int64_t DX_UB_FACTOR = 6144;
+constexpr int64_t DX_SPLIT_D_UB_FACTOR = 4096; // keep in sync with kernel UB_FACTOR_DX_SPLIT_D
 constexpr uint32_t REG_BASE_KEY = 7000;
 constexpr uint32_t DX_SPLIT_KEY = 10;
 constexpr uint32_t DG_SPLIT_KEY = 1;
@@ -94,7 +95,7 @@ ge::graphStatus RmsNormGradRegbaseTiling::CheckShapesEqual(gert::Shape& lhsShape
 
 void RmsNormGradRegbaseTiling::CalcRowsAndCols(gert::Shape& xShape, gert::Shape& gammaShape)
 {
-    // 各维已校验为正，乘积超 UINT32_MAX 的输入已被共享入口拒绝，累乘不会溢出。
+    // Regbase 入口已检查 int64 行数和总元素数；不能再收窄到 uint32。
     rows_ = 1;
     cols_ = 1;
     for (size_t i = 0; i < xShape.GetDimNum() - gammaShape.GetDimNum(); i++) {
@@ -358,6 +359,20 @@ ge::graphStatus RmsNormGradRegbaseTiling::CalcTilingDataDx()
         while (bodyPart_ < Ops::Base::CeilDiv(cols_, TWO)) {
             bodyPart_ *= TWO;
         }
+        // Split-D kernel folds column sums through a fixed three-level accumulator (each level
+        // holds ONCE_VECTOR_SIZE entries, i.e. the vector register size, with no fold-out at the
+        // top; see ComputeMultiLevelReduce in rms_norm_grad_regbase_common.h). One chunk is
+        // DX_SPLIT_D_UB_FACTOR columns, so the tree saturates at
+        // vecRegSize_^3 * DX_SPLIT_D_UB_FACTOR bodyPart_ columns. Past that the top-level merge
+        // writes beyond level2Buf_ into the adjacent tmpSum buffer (silent wrong dx), so cap
+        // the body part at the tree capacity.
+        const int64_t splitDMaxBodyPart = static_cast<int64_t>(vecRegSize_) * vecRegSize_ * vecRegSize_ *
+                                          DX_SPLIT_D_UB_FACTOR;
+        OP_CHECK_IF(
+            bodyPart_ > splitDMaxBodyPart,
+            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "gamma", std::to_string(cols_).c_str(),
+                                                  "Column count exceeds the dx Split-D reduction tree capacity"),
+            return ge::GRAPH_FAILED);
     }
 
     return ge::GRAPH_SUCCESS;
@@ -406,6 +421,17 @@ int32_t RmsNormGradRegbaseTiling::NearestLowerPowerOfTwo(int64_t temp)
 
 ge::graphStatus RmsNormGradRegbaseTiling::CalcTilingDataDgamma()
 {
+    // The full-load budget multiplies rows_ by ~(24*vlFp32_+8) bytes per row; at int64-scale
+    // row counts this overflows before the result could compare against any UB size, and
+    // such inputs can never fit any UB. Reject cleanly instead of wrapping into a bogus
+    // full-load decision.
+    // The 1024-row headroom absorbs the three GetSizeOfBlockAlign paddings (< blockSize each)
+    // and the (rows_+1) term, so the comparisons below stay clear of overflow at the bound.
+    const int64_t dgammaUbBudgetPerRow = TWO * FLOATBYTESIZE * (3 * static_cast<int64_t>(vlFp32_) + 1);
+    OP_CHECK_IF(rows_ > std::numeric_limits<int64_t>::max() / dgammaUbBudgetPerRow - 1024,
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "dy", std::to_string(rows_).c_str(),
+                                                      "row count exceeds the dgamma UB budget limit"),
+                return ge::GRAPH_FAILED);
     // dy, x, gamma
     int64_t xUbSizeForOneColSet = GetSizeOfBlockAlign(rows_ * FLOATBYTESIZE) * vlFp32_;
     int64_t dyUbSizeForOneColSet = GetSizeOfBlockAlign(rows_ * FLOATBYTESIZE) * vlFp32_;

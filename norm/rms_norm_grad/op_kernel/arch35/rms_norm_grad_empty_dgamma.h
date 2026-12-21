@@ -48,7 +48,7 @@ public:
         Ppipe_->InitBuffer(dgammaQueue_, BUFFER_NUM, (colsPerUB_ * sizeof(float)));
     }
 
-    __aicore__ inline void CopyDgammaToGm(uint32_t dgammaGmOffset, LocalTensor<float> outLocal, int32_t curCols,
+    __aicore__ inline void CopyDgammaToGm(int64_t dgammaGmOffset, LocalTensor<float> outLocal, int32_t curCols,
                                           int32_t dgammaUBOffset)
     {
         DataCopyExtParams dataCopyParams;
@@ -65,7 +65,7 @@ public:
         Duplicate<float>(dstAddr, 0.0f, currentCols);
     }
 
-    __aicore__ inline void CalcDgamma(uint32_t gmOffset_, uint32_t currentCols)
+    __aicore__ inline void CalcDgamma(int64_t gmOffset_, uint32_t currentCols)
     {
         LocalTensor<float> dgammaOutLocal = dgammaQueue_.template AllocTensor<float>();
 
@@ -87,14 +87,14 @@ public:
         int64_t outputOffset = 0;
 
         if (coreIdx_ < usedCoreNumDG_ - 1) {
-            for (uint32_t curLoop = 0; curLoop < ubLoopCount_; curLoop++) {
+            for (uint64_t curLoop = 0; curLoop < ubLoopCount_; curLoop++) {
                 outputOffset = curLoop * colsPerUB_ + gmOffset_;
                 CalcDgamma(outputOffset, colsPerUB_);
             }
             outputOffset = ubLoopCount_ * colsPerUB_ + gmOffset_;
             CalcDgamma(outputOffset, tailUbCols_);
         } else {
-            for (uint32_t curLoop = 0; curLoop < lastUbLoopCount_; curLoop++) {
+            for (uint64_t curLoop = 0; curLoop < lastUbLoopCount_; curLoop++) {
                 outputOffset = curLoop * colsPerUB_ + gmOffset_;
                 CalcDgamma(outputOffset, colsPerUB_);
             }

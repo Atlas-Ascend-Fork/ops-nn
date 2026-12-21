@@ -16,6 +16,7 @@
 #include "register/op_def_registry.h"
 #include "op_host/tiling_util.h"
 #include "tiling/tiling_api.h"
+#include <limits>
 
 using namespace Ops::Base;
 
@@ -492,11 +493,83 @@ static ge::graphStatus UpdateShapeInfo(gert::TilingContext* context, uint32_t& c
     return ge::GRAPH_SUCCESS;
 }
 
+static ge::graphStatus GetRegbaseShapeProduct(gert::TilingContext* context, const gert::Shape& shape, size_t dimCount,
+                                              int64_t limit, const char* inputName, const char* overflowReason,
+                                              int64_t& product)
+{
+    bool hasZero = false;
+    for (size_t i = 0; i < dimCount; ++i) {
+        OP_CHECK_IF(shape.GetDim(i) < 0,
+                    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), inputName, ToString(shape).c_str(),
+                                                          "Dimensions must be non-negative"),
+                    return ge::GRAPH_FAILED);
+        hasZero = hasZero || shape.GetDim(i) == 0;
+    }
+    product = hasZero ? 0 : 1;
+    if (hasZero) {
+        return ge::GRAPH_SUCCESS;
+    }
+    for (size_t i = 0; i < dimCount; ++i) {
+        const int64_t dim = shape.GetDim(i);
+        OP_CHECK_IF(product > limit / dim,
+                    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), inputName, ToString(shape).c_str(),
+                                                          overflowReason),
+                    return ge::GRAPH_FAILED);
+        product *= dim;
+    }
+    return ge::GRAPH_SUCCESS;
+}
+
+static ge::graphStatus Tiling4RmsNormGradRegbase(gert::TilingContext* context)
+{
+    const auto& dy = context->GetInputShape(0)->GetStorageShape();
+    const auto& rstd = context->GetInputShape(2)->GetStorageShape();
+    const auto& gamma = context->GetInputShape(3)->GetStorageShape();
+    // 空进空出/空进非空出仅由 shape 判定：dy 前导维（非归一化维）含 0 即空进；
+    // dgammaOut 的空/非空取决于 gamma 各维是否含 0（含 0 时 EmptyTiling 自身拒绝），
+    // 无需任何乘积运算。
+    if (DimRangeHasZero(dy, dy.GetDimNum() - gamma.GetDimNum())) {
+        RmsNormGradEmptyTiling emptyTiling(context);
+        return emptyTiling.DoTiling();
+    }
+    int64_t rows = 1;
+    int64_t cols = 1;
+    int64_t rstdSize = 1;
+    // Column counts ride the 64-element chunk machinery with int64 GM offsets; the
+    // empty path kernel writes dgamma across the full column span, hence int64 there too.
+    // The gamma cap stays at INT64_MAX/2 so every downstream ceil-by-small-b arithmetic
+    // (cols_sets_ +vl-1, shared CeilDiv(a,b-1) forms) stays clear of int64 overflow.
+    if (GetRegbaseShapeProduct(context, gamma, gamma.GetDimNum(), std::numeric_limits<int64_t>::max() / 2, "gamma",
+                               "The element count of gamma must not exceed INT64_MAX/2", cols) != ge::GRAPH_SUCCESS ||
+        GetRegbaseShapeProduct(context, dy, dy.GetDimNum() - gamma.GetDimNum(), std::numeric_limits<int64_t>::max(),
+                               "dy", "The product of the leading dims of dy must not exceed INT64_MAX",
+                               rows) != ge::GRAPH_SUCCESS ||
+        GetRegbaseShapeProduct(context, rstd, rstd.GetDimNum(), std::numeric_limits<int64_t>::max(), "rstd",
+                               "The element count of rstd must not exceed INT64_MAX", rstdSize) != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
+    OP_CHECK_IF(rows != 0 && cols > std::numeric_limits<int64_t>::max() / rows,
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "dy", ToString(dy).c_str(),
+                                                      "The element count of dy must not exceed INT64_MAX"),
+                return ge::GRAPH_FAILED);
+    // Keep the error format consistent with the A2/A3 path below (actual, expected).
+    std::string rstdNumelMsg = std::to_string(rstdSize) + ", expected " + std::to_string(rows);
+    OP_CHECK_IF(
+        rstdSize != rows,
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "rstd", rstdNumelMsg.c_str(),
+                                               "The element count of input rstd must equal the row count of input x"),
+        return ge::GRAPH_FAILED);
+    return Ops::NN::Optiling::TilingRegistry::GetInstance().DoTilingImpl(context);
+}
+
 static ge::graphStatus Tiling4RmsNormGrad(gert::TilingContext* context)
 {
     OP_CHECK_IF(!CheckInputShape4RmsNormGrad(context), OP_LOGE_WITHOUT_REPORT(context, "Input shape invalid."),
                 return ge::GRAPH_FAILED);
     context->SetScheduleMode(SCHEDULE_MODE);
+    if (IsRegbaseSocVersion(context)) {
+        return Tiling4RmsNormGradRegbase(context);
+    }
     RmsNormGradTilingData tiling;
     uint32_t col_val = 1;
     uint32_t row_val = 1;
@@ -525,16 +598,6 @@ static ge::graphStatus Tiling4RmsNormGrad(gert::TilingContext* context)
                     context->GetNodeName(), "gamma", std::to_string(col_val).c_str(),
                     "The shape size of input gamma must be divisible by 64 when the soc version of chip is 910"),
                 return ge::GRAPH_FAILED);
-    bool isRegbase_ = IsRegbaseSocVersion(context) ? true : false;
-    if (isRegbase_) {
-        if (isEmptyTensor) {
-            OP_LOGD(context, "RmsNormGrad Empty tiling start");
-            RmsNormGradEmptyTiling rmsNormGradTiling(context);
-            return rmsNormGradTiling.DoTiling();
-        }
-        OP_LOGD(context, "RmsNormGrad Regbase tiling start");
-        return Ops::NN::Optiling::TilingRegistry::GetInstance().DoTilingImpl(context);
-    }
     OP_CHECK_IF(isEmptyTensor,
                 OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(context->GetNodeName(), "dy", "0",
                                                           "Parameter dy does not support empty tensor"),

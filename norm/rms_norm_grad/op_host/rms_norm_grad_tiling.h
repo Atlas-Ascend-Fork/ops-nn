@@ -247,7 +247,7 @@ private:
     ge::graphStatus CheckInputsShape();
     ge::graphStatus CheckInputsDtypeAndFormat();
     ge::graphStatus CheckShapesEqual(gert::Shape& shape0, gert::Shape& shape1);
-    void CalcRowsAndCols(gert::Shape& gammaShape);
+    ge::graphStatus CalcRowsAndCols(gert::Shape& gammaShape);
     ge::graphStatus CalcTilingDataDgamma();
     int32_t NearestLowerPowerOfTwo(int32_t temp);
     ge::graphStatus CalcUsedCoreNumGamma();
