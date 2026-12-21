@@ -130,7 +130,7 @@ aclnnStatus aclnnDeepNorm(
     <tr>
       <td>alpha（double）</td>
       <td>输入</td>
-      <td>表示权重参数，用于调整输入数据的权重，对应公式中的`alpha`。</td>
+      <td>表示权重参数，用于调整输入数据的权重，对应公式中的`alpha`。该参数为DOUBLE类型，入核前会转换为FLOAT32参与计算。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -140,7 +140,7 @@ aclnnStatus aclnnDeepNorm(
     <tr>
       <td>epsilon（double）</td>
       <td>输入</td>
-      <td>表示添加到方差中的值，以避免出现除以零的情况，对应公式中的`epsilon`。</td>
+      <td>表示添加到方差中的值，以避免出现除以零的情况，对应公式中的`epsilon`。该参数为DOUBLE类型，入核前会转换为FLOAT32参与计算；若极小正值转换为FLOAT32时下溢为0，则按0参与计算，可能导致Inf或NaN。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -303,6 +303,7 @@ aclnnStatus aclnnDeepNorm(
     - <term>Ascend 950PR&950DT系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：x、gx、beta、gamma、yOut支持FLOAT32、FLOAT16、BFLOAT16。
     <!-- end id8 -->
     - rstdOut、meanOut支持：FLOAT32。
+  - 标量精度：`alpha`、`epsilon` 为DOUBLE类型，入核前转换为FLOAT32参与计算；极小正值在转换时可能下溢为0，其中 `epsilon` 下溢为0时按0参与方差计算，可能产生Inf或NaN。
   - 数据格式支持：ND。
 
 - 未支持类型说明：

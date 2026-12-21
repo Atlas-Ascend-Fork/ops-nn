@@ -132,7 +132,7 @@ aclnnStatus aclnnDeepNorm(
     <tr>
       <td>alpha (double)</td>
       <td>Input</td>
-      <td>Specifies the weight parameter, used to adjust the weight of input data. It corresponds to `alpha` in the formula.</td>
+      <td>Specifies the weight parameter, used to adjust the weight of input data. It corresponds to `alpha` in the formula. This DOUBLE parameter is converted to FLOAT32 before device computation.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -142,7 +142,7 @@ aclnnStatus aclnnDeepNorm(
     <tr>
       <td>epsilon (double)</td>
       <td>Input</td>
-      <td>Value added to the variance to avoid division by zero. Corresponds to `epsilon` in the formula.</td>
+      <td>Value added to the variance to avoid division by zero. Corresponds to `epsilon` in the formula. This DOUBLE parameter is converted to FLOAT32 before device computation; if a tiny positive value underflows to 0 during conversion, it is used as 0 and may produce Inf or NaN.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -294,6 +294,7 @@ aclnnStatus aclnnDeepNorm(
     - <term>Ascend 950PR&950DT products</term>, <term>Atlas A2 products</term>, <term>Atlas A3 products</term>: x, gx, beta, gamma, and yOut support FLOAT32, FLOAT16, and BFLOAT16.
     <!-- end id8 -->
     - rstdOut and meanOut support: FLOAT32.
+  - Scalar precision: `alpha` and `epsilon` are DOUBLE parameters converted to FLOAT32 before device computation; tiny positive values may underflow to 0, and when `epsilon` underflows to 0, it is used as 0 in the variance computation, which may produce Inf or NaN.
   - Data format support: ND.
 
 - Unsupported type description:
