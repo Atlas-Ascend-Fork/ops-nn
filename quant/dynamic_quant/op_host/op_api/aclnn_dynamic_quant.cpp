@@ -7,6 +7,8 @@
  * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
  * See LICENSE in the root of the software repository for the full text of the License.
  */
+#include <cmath>
+
 #include "aclnn_dynamic_quant.h"
 #include "quant/dynamic_quant_v2/op_host/op_api/dynamic_quant_v2.h"
 #include "aclnn_dynamic_quant_v3.h"
@@ -50,6 +52,7 @@ static constexpr int64_t INT4_NUMS_IN_INT8_SPACE = 2;
 static constexpr int64_t NUM_TWO = 2;
 static constexpr int64_t DIM_MAX = 9;
 static constexpr int64_t MAX_EXPERT_NUM = 1024;
+static constexpr float DST_TYPE_MAX_UPPER_BOUND = 32768.0f;
 using DtypeCheck = std::initializer_list<op::DataType>;
 
 static const std::initializer_list<DataType> EMPTY_LIST = {};
@@ -223,6 +226,13 @@ static aclnnStatus CheckAttr(const DynamicQuantParams& dynamicQuantParams)
     if (mode == "perchannel" && dynamicQuantParams.groupIndex != nullptr) {
         OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(dynamicQuantParams.opName, "groupIndexOptional",
                                                  "if quantMode is perchannel, groupIndexOptional must be nullptr");
+        return ACLNN_ERR_PARAM_INVALID;
+    }
+    if (!std::isfinite(dynamicQuantParams.dstTypeMax) || dynamicQuantParams.dstTypeMax < 0.0f ||
+        dynamicQuantParams.dstTypeMax > DST_TYPE_MAX_UPPER_BOUND) {
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(dynamicQuantParams.opName, "dstTypeMax",
+                                              std::to_string(dynamicQuantParams.dstTypeMax).c_str(),
+                                              "dstTypeMax must be within the range [0, 32768]");
         return ACLNN_ERR_PARAM_INVALID;
     }
     return ACLNN_SUCCESS;

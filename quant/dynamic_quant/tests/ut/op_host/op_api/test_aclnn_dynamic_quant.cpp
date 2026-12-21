@@ -10,6 +10,7 @@
 #include <float.h>
 
 #include <array>
+#include <limits>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -225,6 +226,24 @@ TEST_F(l2_dynamic_quant_test, ascend950PR_9589_dynamic_quant_v4_scale_shape_fail
     int64_t dstType = static_cast<int32_t>(ACL_INT8);
     const char* quantMode = "pertoken";
     float dstTypeMax = 0.0;
+
+    auto ut = OP_API_UT(aclnnDynamicQuantV4, INPUT(x_desc, nullptr, nullptr, dstType, true, quantMode, dstTypeMax),
+                        OUTPUT(y_desc, scale_desc, nullptr));
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+// V4调用：dstTypeMax 为 NaN 时应被参数校验拦截
+TEST_F(l2_dynamic_quant_test, ascend950PR_9589_dynamic_quant_v4_dst_type_max_nan)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    TensorDesc x_desc = TensorDesc({16, 32}, ACL_BF16, ACL_FORMAT_ND);
+    TensorDesc y_desc = TensorDesc({16, 32}, ACL_INT8, ACL_FORMAT_ND);
+    TensorDesc scale_desc = TensorDesc({16}, ACL_FLOAT, ACL_FORMAT_ND);
+    int64_t dstType = static_cast<int32_t>(ACL_INT8);
+    const char* quantMode = "pertoken";
+    float dstTypeMax = std::numeric_limits<float>::quiet_NaN();
 
     auto ut = OP_API_UT(aclnnDynamicQuantV4, INPUT(x_desc, nullptr, nullptr, dstType, true, quantMode, dstTypeMax),
                         OUTPUT(y_desc, scale_desc, nullptr));

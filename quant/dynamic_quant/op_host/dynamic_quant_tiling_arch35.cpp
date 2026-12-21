@@ -431,7 +431,8 @@ ge::graphStatus DynamicQuantRegbaseTiling::CheckAttrs(const gert::TilingContext*
         const float* dstTypeMaxAttr = attrs->GetAttrPointer<float>(DST_TYPE_MAX_ATTR_INDEX);
         dstTypeMax = (dstTypeMaxAttr != nullptr) ? *dstTypeMaxAttr : 0.0f;
 
-        if (dstTypeMax > HIFLOAT8_MAX_VALUE || dstTypeMax < 0) {
+        // Negated range check also rejects NaN.
+        if (!(dstTypeMax >= 0.0f && dstTypeMax <= HIFLOAT8_MAX_VALUE)) {
             OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "dst_type_max", std::to_string(dstTypeMax),
                                                   "The value of dst_type_max must be within the range [0, 32768]");
             return ge::GRAPH_FAILED;
