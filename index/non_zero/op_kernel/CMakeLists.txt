@@ -17,3 +17,8 @@ add_kernel_sources(
     KERNEL_SRC non_zero_apt.cpp
     COMPUTE_UNITS DAV_3510 DAV_9201 DAV_9202
 )
+
+add_kernel_sources(
+    KERNEL_SRC non_zero_apt.cpp
+    COMPUTE_UNITS ascend5162
+)

@@ -447,7 +447,7 @@ void NonZeroAscendCTilingImpl::CalcUbSizeInfoSmallMask()
     loopTailO_ = numPerCore_ - loopNumO_ * beforeNumO_;
     loopNumTo_ = numTailCore_ / beforeNumO_;
     loopTailTo_ = numTailCore_ - beforeNumO_ * loopNumTo_;
-    maskLoopNumO_ = (beforeNumO_ / NUM_64) * NUM_8;
+    maskLoopNumO_ = beforeNumO_ * UB_REG_SIZE / vRegSize_;
 
     int64_t TmpBeforeNumO = beforeNumO_;
     if (loopNumO_ == 0) {
@@ -514,22 +514,26 @@ ge::graphStatus NonZeroAscendCTilingImpl::DoTilingForNullInputTensor()
 bool NonZeroAscendCTilingImpl::IsUseFullLoad() const
 {
     // 1维进入全载模板判断
-    if (inputDims_ == SHAPE_DIM_1 && innerSize_ <= FULL_LOAD_DIM_1_HRESHOLD) {
+    int64_t fullLoadDim1Threshold = FULL_LOAD_DIM_1_HRESHOLD / UB_REG_SIZE / UNPACK_NUM * vRegSize_;
+    if (inputDims_ == SHAPE_DIM_1 && innerSize_ <= fullLoadDim1Threshold) {
         return true;
     }
 
     // 2维进入全载模板判断
-    if (inputDims_ == SHAPE_DIM_2 && innerSize_ <= FULL_LOAD_DIM_2_HRESHOLD) {
+    int64_t fullLoadDim2Threshold = FULL_LOAD_DIM_2_HRESHOLD / UB_REG_SIZE / UNPACK_NUM * vRegSize_;
+    if (inputDims_ == SHAPE_DIM_2 && innerSize_ <= fullLoadDim2Threshold) {
         return true;
     }
 
     // 3维进入全载模板判断
-    if (inputDims_ == SHAPE_DIM_3 && innerSize_ <= FULL_LOAD_DIM_3_HRESHOLD) {
+    int64_t fullLoadDim3Threshold = FULL_LOAD_DIM_3_HRESHOLD / UB_REG_SIZE / UNPACK_NUM * vRegSize_;
+    if (inputDims_ == SHAPE_DIM_3 && innerSize_ <= fullLoadDim3Threshold) {
         return true;
     }
 
     // 4维进入全载模板判断
-    if (inputDims_ == SHAPE_DIM_4 && innerSize_ <= FULL_LOAD_DIM_4_HRESHOLD) {
+    int64_t fullLoadDim4Threshold = FULL_LOAD_DIM_4_HRESHOLD / UB_REG_SIZE / UNPACK_NUM * vRegSize_;
+    if (inputDims_ == SHAPE_DIM_4 && innerSize_ <= fullLoadDim4Threshold) {
         return true;
     }
 

@@ -695,7 +695,7 @@ __aicore__ inline void NonZeroFullLoadBase<T1, T2, TILING_KEY>::TransComputeOut2
     uint16_t tail = arNum % vfLenInt32;
     uint32_t sreg1 = tail;
     uint32_t sreg = (int32_t)arNum;
-    uint32_t sreg2 = tail <= ONE_BLOCK ? tail * DIM2 : vfLenInt32;
+    uint32_t sreg2 = tail <= (vfLenInt32 / DIM2) ? tail * DIM2 : vfLenInt32;
     int32_t kk = tail * DIM2 - vfLenInt32;
     uint32_t sreg3 = kk <= 0 ? 0 : (uint32_t)kk;
     auto dstInt64Ptr = (__ubuf__ uint32_t*)dstUbInt32[tilingData_->offsetInt32Trans].GetPhyAddr();
@@ -722,7 +722,7 @@ __aicore__ inline void NonZeroFullLoadBase<T1, T2, TILING_KEY>::TransComputeOut2
             ComputeOutIdsTrans24(dst0, dst1, srcReg, qmulReg, preg, shape0, k0, subReg);
 
             Interleave(dst0, srcReg, dst1, subReg);
-            AscendC::Reg::AddrReg dstOffset = AscendC::Reg::CreateAddrReg<uint32_t>(j, 128);
+            AscendC::Reg::AddrReg dstOffset = AscendC::Reg::CreateAddrReg<uint32_t>(j, vfLenInt32 * DIM2);
             AscendC::Reg::StoreAlign(dstInt32Ptr, dst0, dstOffset, preg);
             AscendC::Reg::StoreAlign(dstInt32Ptr2, srcReg, dstOffset, preg);
         }
@@ -730,12 +730,12 @@ __aicore__ inline void NonZeroFullLoadBase<T1, T2, TILING_KEY>::TransComputeOut2
             preg1 = UpdateMask<uint32_t>(sreg1);
             preg2 = UpdateMask<uint32_t>(sreg2);
             preg3 = UpdateMask<uint32_t>(sreg3);
-            AscendC::Reg::LoadAlign(srcReg, dstInt64Ptr + repeatTimes1 * 64);
+            AscendC::Reg::LoadAlign(srcReg, dstInt64Ptr + repeatTimes1 * vfLenInt32);
             ComputeOutIdsTrans24(dst0, dst1, srcReg, qmulReg, preg1, shape0, k0, subReg);
 
             Interleave(dst0, srcReg, dst1, subReg);
-            AscendC::Reg::StoreAlign(dstInt32Ptr + 128 * repeatTimes1, dst0, preg2);
-            AscendC::Reg::StoreAlign(dstInt32Ptr + 128 * repeatTimes1 + vfLenInt32, srcReg, preg3);
+            AscendC::Reg::StoreAlign(dstInt32Ptr + vfLenInt32 * DIM2 * repeatTimes1, dst0, preg2);
+            AscendC::Reg::StoreAlign(dstInt32Ptr + vfLenInt32 * DIM2 * repeatTimes1 + vfLenInt32, srcReg, preg3);
         }
         if constexpr (IsSameType<T2, int64_t>::value) {
             mem_bar(VST_VLD);
@@ -821,12 +821,12 @@ __aicore__ inline void NonZeroFullLoadBase<T1, T2, TILING_KEY>::TransComputeOut4
     int16_t k2 = tilingData_->quickDivRKList[0];
     int16_t k1 = tilingData_->quickDivRKList[1];
     int16_t k0 = tilingData_->quickDivRKList[2];
-    if (tail <= (ONE_BLOCK / DIM2)) {
+    if (tail <= (vfLenInt32 / DIM4)) {
         sreg2 = (uint32_t)tail * DIM4;
-    } else if (tail <= ONE_BLOCK) {
+    } else if (tail <= (vfLenInt32 / DIM2)) {
         sreg2 = (uint32_t)vfLenInt32;
         sreg3 = (uint32_t)tail * DIM4 - vfLenInt32;
-    } else if (tail <= (ONE_BLOCK + ONE_BLOCK / DIM2)) {
+    } else if (tail <= ((vfLenInt32 / DIM4) * DIM3)) {
         sreg2 = (uint32_t)vfLenInt32;
         sreg3 = (uint32_t)vfLenInt32;
         sreg4 = (uint32_t)tail * DIM4 - vfLenInt32 * DIM2;
