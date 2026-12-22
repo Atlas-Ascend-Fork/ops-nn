@@ -99,6 +99,8 @@ constexpr uint32_t SCALAR_ELEM_COUNT = 1;                                     //
 constexpr uint32_t SCALAR_BYTE_SIZE = 4;                                      // sizeof(float)
 constexpr uint32_t NDDMA_MAX_DIMS = 5;                                        // NDDMA hardware dimension limit
 constexpr uint32_t SEG_ALIGN_MASK = 31U; // DataCopyPad sub-buffer 32B alignment mask
+constexpr AscendC::SqrtConfig LARS_SQRT_CONFIG = {AscendC::SqrtAlgo::PRECISION_0ULP_FTZ_FALSE};
+constexpr AscendC::DivConfig LARS_DIV_CONFIG = {AscendC::DivAlgo::PRECISION_0ULP_FTZ_FALSE};
 constexpr float CLIP_UPPER = 1.0f;
 constexpr float CLIP_LOWER = 0.0f;
 
@@ -184,8 +186,8 @@ private:
         AscendC::LocalTensor<float> gNormT = ScalarSlot(SLOT_GNORM);
         AscendC::Abs(wAbsT, wssT, SCALAR_ELEM_COUNT);
         AscendC::Abs(gAbsT, gssT, SCALAR_ELEM_COUNT);
-        AscendC::Sqrt(wNormT, wAbsT, SCALAR_ELEM_COUNT);
-        AscendC::Sqrt(gNormT, gAbsT, SCALAR_ELEM_COUNT);
+        AscendC::Sqrt<float, LARS_SQRT_CONFIG>(wNormT, wAbsT, SCALAR_ELEM_COUNT);
+        AscendC::Sqrt<float, LARS_SQRT_CONFIG>(gNormT, gAbsT, SCALAR_ELEM_COUNT);
 
         // num=η·‖w‖; den=‖g‖+wd·‖w‖+ε (ε 防除零); coeff=num/den.
         AscendC::LocalTensor<float> numT = ScalarSlot(SLOT_NUM);
@@ -197,11 +199,11 @@ private:
         AscendC::Adds(denomT, denomT, td_->epsilon, SCALAR_ELEM_COUNT); // +ε
 
         AscendC::LocalTensor<float> coeffT = ScalarSlot(SLOT_COEFF);
-        AscendC::Div(coeffT, numT, denomT, SCALAR_ELEM_COUNT);            // coeff = num/den
-        if (td_->use_clip) {                                              // use_clip 裁剪到 [0,1]
-            AscendC::Div(coeffT, coeffT, lrT, SCALAR_ELEM_COUNT);         // coeff/lr
-            AscendC::Mins(coeffT, coeffT, CLIP_UPPER, SCALAR_ELEM_COUNT); // min(.,1)
-            AscendC::Maxs(coeffT, coeffT, CLIP_LOWER, SCALAR_ELEM_COUNT); // max(.,0)
+        AscendC::Div<float, LARS_DIV_CONFIG>(coeffT, numT, denomT, SCALAR_ELEM_COUNT);    // coeff = num/den
+        if (td_->use_clip) {                                                              // use_clip 裁剪到 [0,1]
+            AscendC::Div<float, LARS_DIV_CONFIG>(coeffT, coeffT, lrT, SCALAR_ELEM_COUNT); // coeff/lr
+            AscendC::Mins(coeffT, coeffT, CLIP_UPPER, SCALAR_ELEM_COUNT);                 // min(.,1)
+            AscendC::Maxs(coeffT, coeffT, CLIP_LOWER, SCALAR_ELEM_COUNT);                 // max(.,0)
         }
         AscendC::PipeBarrier<PIPE_ALL>(); // V→GetValue (UB→scalar)
         coeff_ = coeffT.GetValue(0);
