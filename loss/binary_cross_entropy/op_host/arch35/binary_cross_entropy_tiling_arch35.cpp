@@ -258,6 +258,7 @@ ge::graphStatus BinaryCrossEntropyTiling::SetTilingData()
             bceTilingKey.dType);
     if (this->isReductionNone) {
         size_t* currentWorkspace = tilingContext->GetWorkspaceSizes(1);
+        OP_CHECK_NULL_WITH_CONTEXT(tilingContext, currentWorkspace);
         currentWorkspace[0] = 0;
         tilingContext->SetBlockDim(tiling->eleBaseTiling.blockNum);
     }
