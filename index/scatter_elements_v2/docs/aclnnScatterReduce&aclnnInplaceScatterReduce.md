@@ -26,7 +26,7 @@
 
 ## 功能说明
 
-- 接口功能：将tensor `src` 中的值按指定的轴和 `index` 指定的位置关系写入或规约到tensor `self` 中。
+- `aclnnScatterReduce` 沿 `dim` 轴，在 `index` 指定的位置写入或规约 `src` 的值，结果写入 `out`，`self` 保持不变。`aclnnInplaceScatterReduce` 直接更新 `selfRef`。
 - 接口定义的规约语义：
   - `none`：替换写入。
   - `add`：累加。
@@ -35,21 +35,20 @@
   - `min`：取最小值。
   - `mean`：求平均值。
   - 各产品实际支持范围存在差异，需同时满足上文产品支持说明和本文约束说明。
-- `include_self` 语义：
-  - `include_self=true`：规约时将 `self` 原始值参与计算。
-  - `include_self=false`：规约时不将 `self` 原始值作为初始值参与计算；首次命中时以第一个 `src` 值作为初值。
-- 接口职责边界：
-  - `aclnnScatterReduce/aclnnInplaceScatterReduce` 统一承接显式需要 `include_self` 的规约场景，具体可用组合受产品能力约束。
-  - `aclnnScatterAdd` 是固定 `reduce=add` 且固定 `includeSelf=true` 的快捷接口，不再承接显式 `include_self` 传参场景。
-  - 若仅需要传统 `scatter/scatter_value` 语义且不显式暴露 `include_self`，使用 `aclnnScatter/aclnnInplaceScatter/aclnnScatterValue/aclnnInplaceScatterValue`。
+- `includeSelf` 控制索引命中位置的原始值是否参与规约。
+  - `includeSelf=true` 时，`self` 或 `selfRef` 中的原始值参与规约。
+  - `includeSelf=false` 时，仅规约对应的 `src` 值。未命中的位置保留原始值。
+- 接口选择
+  - 需要显式指定 `includeSelf` 时，使用 `aclnnScatterReduce` 或 `aclnnInplaceScatterReduce`。支持的参数组合见约束说明。
+  - `aclnnScatterAdd` 固定使用 `reduce=add` 和 `includeSelf=true`。
+  - 无需显式指定 `includeSelf` 时，可使用 `aclnnScatter`、`aclnnInplaceScatter`、`aclnnScatterValue` 或 `aclnnInplaceScatterValue`。
 
-- 示例：
-  对于一个3D tensor，`self` 会按照如下规则进行更新：
+- 以三维张量的累加操作（`reduce=1`、`includeSelf=true`）为例，`out` 的初始值取自 `self`。原地调用时，公式中的 `out` 表示 `selfRef`。下列三行分别对应不同的 `dim` 取值。
 
   ```text
-  out[index[i][j][k]][j][k] = src[i][j][k]                                 # 如果 dim == 0 && reduce == 0(none)
-  out[i][index[i][j][k]][k] += src[i][j][k]                                # 如果 dim == 1 && reduce == 1(add)
-  out[i][j][index[i][j][k]] = max(out[i][j][index[i][j][k]], src[i][j][k]) # 如果 dim == 2 && reduce == 3(max)
+  out[index[i][j][k]][j][k] += src[i][j][k]  # dim == 0
+  out[i][index[i][j][k]][k] += src[i][j][k]  # dim == 1
+  out[i][j][index[i][j][k]] += src[i][j][k]  # dim == 2
   ```
 
 - 在计算时需要满足以下要求：
@@ -139,7 +138,7 @@ aclnnStatus aclnnInplaceScatterReduce(
       <tr>
         <td>self（aclTensor*）</td>
         <td>输入</td>
-        <td>公式中的`self`。</td>
+        <td>提供初始值的输入张量。</td>
         <td>数据类型需要与src一致。<br>维度数量需要与index、src相同。<br>支持空Tensor：self或index为空Tensor时，接口返回成功，out与self一致。</td>
         <td>UINT8、INT8、INT16、INT32、INT64、BOOL、FLOAT16、FLOAT、DOUBLE、COMPLEX64、COMPLEX128、BFLOAT16</td>
         <td>ND</td>
@@ -401,7 +400,7 @@ aclnnStatus aclnnInplaceScatterReduce(
         <td>includeSelf（bool）</td>
         <td>输入</td>
         <td>规约计算时是否将selfRef中的原始值参与计算。</td>
-        <td>true表示selfRef参与规约；false表示命中位置仅规约src，未命中位置保留selfRef；空index保留selfRef。</td>
+        <td>设为true时，selfRef中的原始值参与规约。设为false时，命中位置仅规约src中的值。未命中的位置保留原始值。index为空时，selfRef保持不变。</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -546,10 +545,16 @@ aclnnStatus aclnnInplaceScatterReduce(
 
 示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
-**aclnnScatterReduce示例代码：**
+**aclnnScatterReduce和aclnnInplaceScatterReduce调用示例**
+
+[完整C++示例](../examples/test_aclnn_scatter_reduce.cpp)使用相同的输入分别调用两个接口。下方的简化示例设置 `dim=1`、`reduce=1`（累加）、`includeSelf=true`，两次调用的预期结果均为 `[11, 32, 23, 54, 45, 66]`。
+
+- `aclnnScatterReduce` 将结果写入 `out`，从 `outDev` 读取结果。
+- `aclnnInplaceScatterReduce` 将 `self` 作为 `selfRef` 原地更新，从 `selfDev` 读取结果。
 
 ```cpp
-#include <iostream>
+#include <cstdio>
+#include <cstdint>
 #include <vector>
 #include "acl/acl.h"
 #include "aclnnop/aclnn_scatter_reduce.h"
@@ -603,17 +608,11 @@ int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& 
   return 0;
 }
 
-int main() {
-  int32_t deviceId = 0;
-  aclrtStream stream = nullptr;
-  auto ret = Init(deviceId, &stream);
-  CHECK_RET(ret == ACL_SUCCESS, return ret);
-
+int RunScatterReduce(aclrtStream stream, bool inplace) {
   std::vector<int64_t> shape = {2, 3};
   std::vector<float> selfHost = {1, 2, 3, 4, 5, 6};
   std::vector<int64_t> indexHost = {0, 2, 1, 1, 0, 2};
   std::vector<float> srcHost = {10, 20, 30, 40, 50, 60};
-  std::vector<float> outHost(6, 0);
 
   void *selfDev = nullptr, *indexDev = nullptr, *srcDev = nullptr, *outDev = nullptr, *workspace = nullptr;
   aclTensor *self = nullptr, *index = nullptr, *src = nullptr, *out = nullptr;
@@ -621,7 +620,6 @@ int main() {
   CHECK_RET(CreateAclTensor(selfHost, shape, &selfDev, ACL_FLOAT, &self) == ACL_SUCCESS, return -1);
   CHECK_RET(CreateAclTensor(indexHost, shape, &indexDev, ACL_INT64, &index) == ACL_SUCCESS, return -1);
   CHECK_RET(CreateAclTensor(srcHost, shape, &srcDev, ACL_FLOAT, &src) == ACL_SUCCESS, return -1);
-  CHECK_RET(CreateAclTensor(outHost, shape, &outDev, ACL_FLOAT, &out) == ACL_SUCCESS, return -1);
 
   uint64_t workspaceSize = 0;
   aclOpExecutor* executor = nullptr;
@@ -629,7 +627,17 @@ int main() {
   int64_t reduce = 1;   // add
   bool includeSelf = true;
 
-  ret = aclnnScatterReduceGetWorkspaceSize(self, dim, index, src, reduce, includeSelf, out, &workspaceSize, &executor);
+  int ret = ACL_SUCCESS;
+  if (inplace) {
+    aclTensor* selfRef = self;
+    ret = aclnnInplaceScatterReduceGetWorkspaceSize(selfRef, dim, index, src, reduce, includeSelf,
+                                                  &workspaceSize, &executor);
+  } else {
+    std::vector<float> outHost(selfHost.size(), 0);
+    CHECK_RET(CreateAclTensor(outHost, shape, &outDev, ACL_FLOAT, &out) == ACL_SUCCESS, return -1);
+    ret = aclnnScatterReduceGetWorkspaceSize(self, dim, index, src, reduce, includeSelf, out,
+                                           &workspaceSize, &executor);
+  }
   CHECK_RET(ret == ACL_SUCCESS, return ret);
 
   if (workspaceSize > 0) {
@@ -637,34 +645,53 @@ int main() {
     CHECK_RET(ret == ACL_SUCCESS, return ret);
   }
 
-  ret = aclnnScatterReduce(workspace, workspaceSize, executor, stream);
+  if (inplace) {
+    ret = aclnnInplaceScatterReduce(workspace, workspaceSize, executor, stream);
+  } else {
+    ret = aclnnScatterReduce(workspace, workspaceSize, executor, stream);
+  }
   CHECK_RET(ret == ACL_SUCCESS, return ret);
 
   ret = aclrtSynchronizeStream(stream);
   CHECK_RET(ret == ACL_SUCCESS, return ret);
 
-  // 5. 获取输出结果，将device侧内存上的结果拷贝至host侧
-  std::vector<float> result(6, 0);
-  ret = aclrtMemcpy(result.data(), result.size() * sizeof(result[0]), outDev, result.size() * sizeof(result[0]),
-                    ACL_MEMCPY_DEVICE_TO_HOST);
+  std::vector<float> result(selfHost.size());
+  const auto bytes = result.size() * sizeof(result[0]);
+  ret = aclrtMemcpy(result.data(), bytes, inplace ? selfDev : outDev, bytes, ACL_MEMCPY_DEVICE_TO_HOST);
   CHECK_RET(ret == ACL_SUCCESS, return ret);
-  LOG_PRINT("aclnnScatterReduce run success. out[0]=%f, out[1]=%f\n", result[0], result[1]);
+  const std::vector<float> expected = {11, 32, 23, 54, 45, 66};
+  LOG_PRINT("%s %s\n", inplace ? "aclnnInplaceScatterReduce" : "aclnnScatterReduce",
+            result == expected ? "passed" : "failed");
 
-  // 6. 释放aclTensor和device资源
   aclDestroyTensor(self);
   aclDestroyTensor(index);
   aclDestroyTensor(src);
-  aclDestroyTensor(out);
   aclrtFree(selfDev);
   aclrtFree(indexDev);
   aclrtFree(srcDev);
-  aclrtFree(outDev);
+  if (!inplace) {
+    aclDestroyTensor(out);
+    aclrtFree(outDev);
+  }
   if (workspaceSize > 0) {
     aclrtFree(workspace);
+  }
+  return result == expected ? 0 : 1;
+}
+
+int main() {
+  int32_t deviceId = 0;
+  aclrtStream stream = nullptr;
+  auto ret = Init(deviceId, &stream);
+  CHECK_RET(ret == ACL_SUCCESS, return ret);
+
+  ret = RunScatterReduce(stream, false);
+  if (ret == ACL_SUCCESS) {
+    ret = RunScatterReduce(stream, true);
   }
   aclrtDestroyStream(stream);
   aclrtResetDevice(deviceId);
   aclFinalize();
-  return 0;
+  return ret;
 }
 ```

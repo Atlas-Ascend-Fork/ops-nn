@@ -28,15 +28,15 @@
 
 ## Function
 
-- Description: Fills values from scalar value into tensor self one by one according to the specified axis, direction, and corresponding position relationship. value is broadcast to tensor src with the same shape as tensor index for the Scatter computation.
+- `aclnnScatterValue` uses the scalar `value` at each position specified by `index` along `dim`. It writes the result to `out` and leaves `self` unchanged. `aclnnInplaceScatterValue` updates `selfRef` in place.
+- The scalar is logically broadcast to the shape of `index`. The `reduce` argument selects replacement, addition, or multiplication.
 
-- Example:
-  For a 3D tensor, self is updated according to the following rules:
+- Consider a 3D tensor with `reduce=0` (replacement). The initial values of `out` come from `self`. In the in-place case, `out` in the formulas denotes `selfRef`.
 
   ```text
-  self[index[i][j][k]][j][k] = value # if dim == 0
-  self[i][index[i][j][k]][k] = value # if dim == 1
-  self[i][j][index[i][j][k]] = value # if dim == 2
+  out[index[i][j][k]][j][k] = value # if dim == 0
+  out[i][index[i][j][k]][k] = value # if dim == 1
+  out[i][j][index[i][j][k]] = value # if dim == 2
   ```
 
   The following requirements must be met during computation:
@@ -123,8 +123,8 @@
     <tr>
       <td>self</td>
       <td>Input</td>
-      <td>self in the formula.</td>
-      <td>Target tensor of scatter. The number of dimensions of self must be the same as that of index.<br>Empty tensors are supported: when self or index is an empty tensor, the API returns success and out is the same as self.</td>
+      <td>Input tensor that provides the initial values.</td>
+      <td>self and index must have the same number of dimensions.<br>If self or index is empty, the API returns success and out has the same values as self.</td>
       <td>UINT8, INT8, INT16, INT32, INT64, BOOL, FLOAT16, FLOAT, DOUBLE, COMPLEX64, COMPLEX128, BFLOAT16</td>
       <td>ND</td>
       <td>0-8</td>
@@ -153,7 +153,7 @@
     <tr>
       <td>value</td>
       <td>Input</td>
-      <td></td>
+      <td>Scalar used for replacement, addition, or multiplication at the positions in out specified by index.</td>
       <td>If value is COMPLEX, self must also be a COMPLEX tensor. No other data type restrictions apply.</td>
       <td>-</td>
       <td>-</td>
@@ -334,7 +334,7 @@
       <tr>
         <td>selfRef</td>
         <td>Input/Output</td>
-        <td>The self in the formula.</td>
+        <td>Tensor updated in place.</td>
         <td>Target tensor of the scatter operation. The number of dimensions of selfRef must be the same as that of index. Empty tensors are supported.</td>
         <td>UINT8, INT8, INT16, INT32, INT64, BOOL, FLOAT16, FLOAT, DOUBLE, COMPLEX64, COMPLEX128, BFLOAT16</td>
         <td>ND</td>
@@ -364,7 +364,7 @@
       <tr>
         <td>value</td>
         <td>Input</td>
-        <td></td>
+        <td>Scalar used for replacement, addition, or multiplication at the positions in selfRef specified by index.</td>
         <td>When value is COMPLEX, selfRef must also be a COMPLEX tensor. No other data type restrictions apply.</td>
         <td>-</td>
         <td>-</td>
