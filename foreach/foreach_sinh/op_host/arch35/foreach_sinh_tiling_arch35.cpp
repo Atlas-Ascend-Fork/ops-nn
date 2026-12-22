@@ -15,6 +15,7 @@
  */
 
 #include "log/log.h"
+#include "util/math_util.h"
 #include "util/platform_util.h"
 #include "op_host/tiling_util.h"
 #include "op_host/tiling_templates_registry.h"
@@ -163,10 +164,10 @@ static ge::graphStatus ForeachSinhTilingFunc(gert::TilingContext* context)
         maxTensorElements = std::max(maxTensorElements, elemCount);
     }
 
-    int64_t perCoreElements = std::max(MIN_PER_CORE_ELEMENTS, (maxTensorElements + maxCoreNum - 1) / maxCoreNum);
-    perCoreElements = (perCoreElements + ALIGN_SIZE - 1) / ALIGN_SIZE * ALIGN_SIZE;
+    int64_t perCoreElements = std::max(MIN_PER_CORE_ELEMENTS, Ops::Base::CeilDiv(maxTensorElements, maxCoreNum));
+    perCoreElements = Ops::Base::CeilAlign(perCoreElements, ALIGN_SIZE);
     int32_t needCoreNum = static_cast<int32_t>(
-        std::min(maxCoreNum, (maxTensorElements + perCoreElements - 1) / perCoreElements));
+        std::min(maxCoreNum, Ops::Base::CeilDiv(maxTensorElements, perCoreElements)));
     needCoreNum = std::max(1, needCoreNum);
 
     ForeachSinhTilingData* tiling = context->GetTilingData<ForeachSinhTilingData>();
@@ -201,6 +202,9 @@ static ge::graphStatus ForeachSinhTilingFunc(gert::TilingContext* context)
     wsSizes[0] = 0;
 
     context->SetBlockDim(needCoreNum);
+    OP_CHECK_IF(ubSize <= DCACHE_SIZE,
+                OP_LOGE(context, "ubSize[%lu] must be greater than DCACHE_SIZE[%u]", ubSize, DCACHE_SIZE),
+                return ge::GRAPH_FAILED);
     context->SetLocalMemorySize(static_cast<uint32_t>(ubSize - DCACHE_SIZE));
 
     OP_LOGD(context->GetNodeName(), "ForeachSinhTilingFunc end. tensorNum=%d, needCoreNum=%d, tilingKey=%lu", tensorNum,
