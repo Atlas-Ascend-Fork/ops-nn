@@ -65,8 +65,6 @@ static bool CheckDtypeValid(const aclTensor* gradOutput, const aclTensor* self, 
 
 static bool CheckShapeValid(const aclTensor* gradOutput, const aclTensor* self, const aclTensor* out)
 {
-    OP_CHECK_MAX_DIM(gradOutput, MAX_SUPPORT_DIMS_NUMS, return false);
-    OP_CHECK_MAX_DIM(self, MAX_SUPPORT_DIMS_NUMS, return false);
     OP_CHECK_SHAPE_NOT_EQUAL(gradOutput, self, return false);
     OP_CHECK_SHAPE_NOT_EQUAL(out, self, return false);
     return true;

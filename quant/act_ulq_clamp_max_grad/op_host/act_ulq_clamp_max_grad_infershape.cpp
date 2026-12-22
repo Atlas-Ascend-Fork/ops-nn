@@ -80,13 +80,6 @@ static ge::graphStatus InferShape4ActULQClampMaxGrad(gert::InferShapeContext* co
         return ge::GRAPH_SUCCESS;
     }
 
-    // 输入 rank 上限 8（不支持 9 维及以上 Tensor）
-    OP_CHECK_IF(yGradShape->GetDimNum() > 8,
-                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "y_grad",
-                                                         (std::to_string(yGradShape->GetDimNum()) + "D").c_str(),
-                                                         "input rank must be in [0, 8]"),
-                return ge::GRAPH_FAILED);
-
     // 校验三输入 shape 完全相同（broadcast.kind: none）
     OP_CHECK_IF(!ShapeEqual(*yGradShape, *maskShape) || !ShapeEqual(*yGradShape, *xLossShape),
                 OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(

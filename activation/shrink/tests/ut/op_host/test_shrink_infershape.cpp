@@ -112,3 +112,23 @@ TEST_F(ShrinkProtoTest, shrink_infershape_high_rank_test)
     gert::Shape outputShape = {};
     RunInferShape(inputShape, outputShape, ge::DT_FLOAT, inputShape);
 }
+
+TEST_F(ShrinkProtoTest, shrink_infershape_rank9_rejected)
+{
+    ShrinkProtoTest::SetPlatform();
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("Shrink")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+
+    gert::Shape inputShape = {2, 2, 2, 2, 2, 2, 2, 2, 2};
+    gert::Shape outputShape = {};
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(1, 1)
+                      .IrInstanceNum({1, 1})
+                      .InputShapes({&inputShape})
+                      .OutputShapes({&outputShape})
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .Build();
+
+    ASSERT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
+}

@@ -374,13 +374,11 @@ TEST_F(ActULQClampMaxGradTilingTest, error_rank_mismatch_reports_ez0013)
     ExpectSingleError("EZ0013", {"y_grad, clamp_max_mask, x_clamped_loss", "same rank"});
 }
 
-TEST_F(ActULQClampMaxGradTilingTest, error_rank_nine_reports_ez0012)
+TEST_F(ActULQClampMaxGradTilingTest, rank_nine_success)
 {
     auto para = MakePara({1, 1, 1, 1, 1, 1, 1, 1, 1}, ge::DT_FLOAT, ge::DT_FLOAT);
     TilingInfo info;
-    (void)ErrorManager::GetInstance().GetRawErrorMessages();
-    EXPECT_FALSE(ExecuteTiling(para, info));
-    ExpectSingleError("EZ0012", {"y_grad", "9D"});
+    EXPECT_TRUE(ExecuteTiling(para, info));
 }
 
 TEST_F(ActULQClampMaxGradTilingTest, error_shape_mismatch_reports_ez0010)

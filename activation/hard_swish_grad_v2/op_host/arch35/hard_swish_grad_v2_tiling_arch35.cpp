@@ -42,7 +42,6 @@ constexpr int64_t MIN_SPLIT_THRESHOLD = 1024;
 constexpr int64_t SIZE_5 = 5;
 constexpr int64_t SIZE_8 = 8;
 constexpr int64_t SIZE_11 = 11;
-constexpr size_t MAX_DIM_NUM = 8;
 constexpr int64_t MASK_ALIGN_BYTES = 256;
 constexpr uint32_t SCH_MODE_FP32 = 0;
 constexpr uint32_t SCH_MODE_FP16 = 1;
@@ -99,11 +98,6 @@ static ge::graphStatus CheckShapeInfo(const gert::TilingContext* context, gert::
                     "The shape of out must be the same as the shape of grad_output"),
                 return ge::GRAPH_FAILED);
 
-    OP_CHECK_IF(shapeGradOutput.GetDimNum() > MAX_DIM_NUM,
-                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "grad_output",
-                                                         std::to_string(shapeGradOutput.GetDimNum()).c_str(),
-                                                         "The dim num of grad_output must be less than or equal to 8"),
-                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
