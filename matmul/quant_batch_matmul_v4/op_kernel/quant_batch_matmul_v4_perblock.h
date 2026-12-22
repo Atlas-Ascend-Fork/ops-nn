@@ -107,26 +107,46 @@ private:
     using outputYType = MatmulType<TPosition::GM, CubeFormat::ND, int32_t, false>;
     MatmulImpl<inputX1Type, inputX2Type, outputYType, inputBiasType, CFG_MDL> mmObj_;
 
+    __aicore__ inline void CopyTileToL1(const LocalTensor<int8_t>& dst, const GlobalTensor<int8_t>& src, uint32_t rows,
+                                        uint32_t cols)
+    {
+        const uint32_t stride = block_.matmulTilingData_->Ka;
+        const uint16_t alignedRows = CeilAlign(rows, ALIGN_UNIT_16);
+        Nd2NzParams params;
+        params.ndNum = 1;
+        params.nValue = rows;
+        params.dstNzC0Stride = alignedRows;
+        params.dstNzNStride = 1;
+        if (stride <= UINT16_MAX) {
+            params.dValue = cols;
+            params.srcDValue = stride;
+            DataCopy(dst, src, params);
+        } else if (stride / sizeof(int32_t) <= UINT16_MAX) {
+            // K 和搬运列数均为 128 的倍数。按 4 字节搬运可缩短行距，NZ 的 C0 仍为 32 字节。
+            params.dValue = cols / sizeof(int32_t);
+            params.srcDValue = stride / sizeof(int32_t);
+            GlobalTensor<int32_t> src32;
+            src32.SetGlobalBuffer(reinterpret_cast<__gm__ int32_t*>(src.GetPhyAddr(0)));
+            DataCopy(dst.ReinterpretCast<int32_t>(), src32, params);
+        } else {
+            // 行距仍超出 srcDValue 时逐行搬运，每个 C0 在 L1 中相距 alignedRows 个块。
+            DataCopyParams copy{static_cast<uint16_t>(cols / DATA_BLOCK_LEN), 1, 0,
+                                static_cast<uint16_t>(alignedRows - 1)};
+            for (uint32_t row = 0; row < rows; ++row) {
+                DataCopy(dst[row * DATA_BLOCK_LEN], src[static_cast<uint64_t>(row) * stride], copy);
+            }
+        }
+    }
+
     __aicore__ inline void CopyInAL1(uint32_t kidx, uint32_t realM, uint32_t realK)
     {
         // [m, k]
         aL1 = aL1PingFlag ? aL1Ping : aL1Pong;
         TEventID e12 = aL1PingFlag ? eAL1Ping12_ : eAL1Pong12_;
         TEventID e21 = aL1PingFlag ? eAL1Ping21_ : eAL1Pong21_;
-        Nd2NzParams nd2nzParams;
-        nd2nzParams.ndNum = 1;
-        nd2nzParams.srcDValue = block_.matmulTilingData_->Ka;
-        nd2nzParams.srcNdMatrixStride = 0;
-        nd2nzParams.dstNzNStride = 1;
-        nd2nzParams.dstNzMatrixStride = 0;
-        nd2nzParams.dstNzC0Stride = CeilAlign(realM, ALIGN_UNIT_16);
-
-        uint64_t Offset = offset_.offsetA;
-        Offset += kidx * groupSizeK_;
-        nd2nzParams.nValue = realM;
-        nd2nzParams.dValue = realK;
+        uint64_t offset = offset_.offsetA + static_cast<uint64_t>(kidx) * groupSizeK_;
         WaitFlag<HardEvent::MTE1_MTE2>(e12);
-        DataCopy(aL1, x1Global_[Offset], nd2nzParams);
+        CopyTileToL1(aL1, x1Global_[offset], realM, realK);
         SetFlag<HardEvent::MTE2_MTE1>(e21);
         WaitFlag<HardEvent::MTE2_MTE1>(e21);
     }
@@ -137,20 +157,9 @@ private:
         bL1 = bL1PingFlag ? bL1Ping : bL1Pong;
         TEventID e12 = bL1PingFlag ? eBL1Ping12_ : eBL1Pong12_;
         TEventID e21 = bL1PingFlag ? eBL1Ping21_ : eBL1Pong21_;
-        Nd2NzParams nd2nzParams;
-        nd2nzParams.ndNum = 1;
-        nd2nzParams.srcDValue = block_.matmulTilingData_->Ka;
-        nd2nzParams.srcNdMatrixStride = 0;
-        nd2nzParams.dstNzNStride = 1;
-        nd2nzParams.dstNzMatrixStride = 0;
-        nd2nzParams.dstNzC0Stride = CeilAlign(realN, ALIGN_UNIT_16);
-
-        uint64_t Offset = offset_.offsetB;
-        Offset += kidx * groupSizeK_;
-        nd2nzParams.nValue = realN;
-        nd2nzParams.dValue = realK;
+        uint64_t offset = offset_.offsetB + static_cast<uint64_t>(kidx) * groupSizeK_;
         WaitFlag<HardEvent::MTE1_MTE2>(e12);
-        DataCopy(bL1, x2Global_[Offset], nd2nzParams);
+        CopyTileToL1(bL1, x2Global_[offset], realN, realK);
         SetFlag<HardEvent::MTE2_MTE1>(e21);
         WaitFlag<HardEvent::MTE2_MTE1>(e21);
     }
@@ -387,8 +396,9 @@ QuantBatchMatmulV4Perblock<xType, wType, biasType, x1scaleType, x2scaleType, yTy
     transA_ = tilingData->transA;
     transB_ = tilingData->transB;
 
-    loopk_ = CeilDiv(tilingData->matmulTiling.singleCoreK, groupSizeK_);
+    // AscendC::CeilDiv 的参数为 uint16_t，完整 K 和 scale 行距必须使用宽位除法。
     singleCoreK_ = tilingData->matmulTiling.singleCoreK;
+    loopk_ = DequantBmm::CeilDiv(singleCoreK_, groupSizeK_);
 
     x1Global_.SetGlobalBuffer(reinterpret_cast<__gm__ xType*>(x1));
     x2Global_.SetGlobalBuffer(reinterpret_cast<__gm__ wType*>(x2));
@@ -405,8 +415,8 @@ QuantBatchMatmulV4Perblock<xType, wType, biasType, x1scaleType, x2scaleType, yTy
 
     block_.Init(&(tilingData->tileL2cacheTiling), &(tilingData->matmulTiling));
     update_.template Init<X1_FORMAT, X2_FORMAT, false, true>(&tilingData->matmulTiling, block_.params_);
-    nNgroups_ = CeilDiv(block_.matmulTilingData_->N, groupSizeK_);
-    nKgroups_ = CeilDiv(block_.matmulTilingData_->Ka, groupSizeK_);
+    nNgroups_ = DequantBmm::CeilDiv(block_.matmulTilingData_->N, groupSizeN_);
+    nKgroups_ = DequantBmm::CeilDiv(block_.matmulTilingData_->Ka, groupSizeK_);
     mmObj_.SetSubBlockIdx(0);
     mmObj_.Init(&(tilingData->matmulTiling), pipe_);
     mmObj_.SetOrgShape(baseM_, baseN_, block_.matmulTilingData_->Ka);
