@@ -9,6 +9,7 @@
  */
 
 #include <gtest/gtest.h>
+#include <limits>
 #include <map>
 #include <string>
 
@@ -216,4 +217,42 @@ TEST_F(TestGroupNormTiling, group_norm_tiling_invalid_group)
                       .Build();
 
     EXPECT_EQ(tilingFunc(holder.GetContext<gert::TilingContext>()), ge::GRAPH_FAILED);
+}
+
+TEST_F(TestGroupNormTiling, group_norm_tiling_rejects_negative_dim_overflow_and_invalid_eps)
+{
+    fe::PlatFormInfos platformInfo;
+    InitPlatform(platformInfo);
+    GroupNormCompileInfo compileInfo;
+    string opType("GroupNorm");
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str()), nullptr);
+    auto tilingFunc = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->tiling;
+
+    auto runCase = [&](std::initializer_list<int64_t> xDims, int64_t numGroups, float eps) {
+        gert::StorageShape xShape = {xDims, xDims};
+        gert::StorageShape yShape = {xDims, xDims};
+        gert::StorageShape statShape = {{1, numGroups > 0 ? numGroups : 1}, {1, numGroups > 0 ? numGroups : 1}};
+        auto tilingData = gert::TilingData::CreateCap(sizeof(GroupNormTilingData));
+        auto workspaceHolder = gert::ContinuousVector::Create<size_t>(1);
+        auto workspace = reinterpret_cast<gert::ContinuousVector*>(workspaceHolder.get());
+        auto holder = gert::TilingContextFaker()
+                          .NodeIoNum(3, 3)
+                          .IrInstanceNum({1, 1, 1})
+                          .InputShapes({&xShape, nullptr, nullptr})
+                          .OutputShapes({&yShape, &statShape, &statShape})
+                          .CompileInfo(&compileInfo)
+                          .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                          .NodeAttrs({{"num_groups", Ops::NN::AnyValue::CreateFrom<int64_t>(numGroups)},
+                                      {"eps", Ops::NN::AnyValue::CreateFrom<float>(eps)}})
+                          .TilingData(tilingData.get())
+                          .Workspace(workspace)
+                          .Build();
+        return tilingFunc(holder.GetContext<gert::TilingContext>());
+    };
+
+    EXPECT_EQ(runCase({-2, 8, 4, 4}, 4, 1e-5f), ge::GRAPH_FAILED);
+    EXPECT_EQ(runCase({1, 4, 65536, 65536}, 2, 1e-5f), ge::GRAPH_FAILED);
+    EXPECT_EQ(runCase({2, 8, 3, 3}, 4, -1e-5f), ge::GRAPH_FAILED);
+    EXPECT_EQ(runCase({2, 8, 3, 3}, 4, std::numeric_limits<float>::quiet_NaN()), ge::GRAPH_FAILED);
+    EXPECT_EQ(runCase({2, 8, 3, 3}, 4, 1e-5f), ge::GRAPH_SUCCESS);
 }
