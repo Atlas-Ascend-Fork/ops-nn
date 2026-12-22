@@ -7,6 +7,8 @@
  * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
  * See LICENSE in the root of the software repository for the full text of the License.
  */
+#include <cmath>
+
 #include "aclnn/aclnn_base.h"
 
 #include "opdev/common_types.h"
@@ -23,6 +25,7 @@
 #include "aclnn_kernels/cast.h"
 #include "aclnn_kernels/contiguous.h"
 #include "op_api/aclnn_util_nn.h"
+#include "common/inc/op_host/op_const_def_nn.h"
 
 #include "add_rms_norm_hi_f4_quant.h"
 #include "aclnn_add_rms_norm_hi_f4_quant.h"
@@ -56,6 +59,99 @@ static aclnnStatus CheckScaleAlg(int64_t scaleAlg)
 {
     if (scaleAlg != 0 && scaleAlg != 1) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "scale_alg should be 0 or 1, but got %ld.", scaleAlg);
+        return ACLNN_ERR_PARAM_INVALID;
+    }
+    return ACLNN_SUCCESS;
+}
+
+static aclnnStatus CheckEpsilon(double epsilon)
+{
+    const float epsilonF32 = static_cast<float>(epsilon);
+    if (!std::isfinite(epsilonF32) || epsilonF32 <= 0.0f) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "epsilon must be a finite positive number at float32 precision, but got %lf.",
+                epsilon);
+        return ACLNN_ERR_PARAM_INVALID;
+    }
+    return ACLNN_SUCCESS;
+}
+
+static aclnnStatus CheckDtype(const aclTensor* x1, const aclTensor* x2, const aclTensor* gamma, const aclTensor* beta)
+{
+    const DataType xDtype = x1->GetDataType();
+    if (xDtype != DataType::DT_FLOAT16 && xDtype != DataType::DT_BF16) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "x1 dtype should be float16 or bfloat16, but got %s.",
+                ToString(xDtype).GetString());
+        return ACLNN_ERR_PARAM_INVALID;
+    }
+    if (x2->GetDataType() != xDtype) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "x2 dtype should be the same as x1 dtype, but got %s and %s.",
+                ToString(x2->GetDataType()).GetString(), ToString(xDtype).GetString());
+        return ACLNN_ERR_PARAM_INVALID;
+    }
+    const DataType gammaDtype = gamma->GetDataType();
+    if (gammaDtype != DataType::DT_FLOAT16 && gammaDtype != DataType::DT_BF16 && gammaDtype != DataType::DT_FLOAT) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "gamma dtype should be float16, bfloat16 or float32, but got %s.",
+                ToString(gammaDtype).GetString());
+        return ACLNN_ERR_PARAM_INVALID;
+    }
+    if (beta != nullptr && beta->GetDataType() != gammaDtype) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "beta dtype should be the same as gamma dtype, but got %s and %s.",
+                ToString(beta->GetDataType()).GetString(), ToString(gammaDtype).GetString());
+        return ACLNN_ERR_PARAM_INVALID;
+    }
+    return ACLNN_SUCCESS;
+}
+
+static aclnnStatus CheckOutputDtype(const aclTensor* x1, aclTensor* yOut, aclTensor* xOut, aclTensor* scaleOut,
+                                    bool outputRstd, aclTensor* rstdOut)
+{
+    const DataType xDtype = x1->GetDataType();
+    if (yOut->GetDataType() != Ops::NN::DT_HIFLOAT4) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "y dtype should be HIFLOAT4, but got %s.",
+                ToString(yOut->GetDataType()).GetString());
+        return ACLNN_ERR_PARAM_INVALID;
+    }
+    if (xOut->GetDataType() != xDtype) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "x dtype should be the same as x1 dtype, but got %s and %s.",
+                ToString(xOut->GetDataType()).GetString(), ToString(xDtype).GetString());
+        return ACLNN_ERR_PARAM_INVALID;
+    }
+    if (scaleOut->GetDataType() != Ops::NN::DT_HIFLOAT4_SCALE) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "scale dtype should be HIFLOAT4_SCALE, but got %s.",
+                ToString(scaleOut->GetDataType()).GetString());
+        return ACLNN_ERR_PARAM_INVALID;
+    }
+    if (outputRstd && rstdOut->GetDataType() != DataType::DT_FLOAT) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "rstd dtype should be float32, but got %s.",
+                ToString(rstdOut->GetDataType()).GetString());
+        return ACLNN_ERR_PARAM_INVALID;
+    }
+    return ACLNN_SUCCESS;
+}
+
+static aclnnStatus CheckShape(const aclTensor* x1, const aclTensor* x2, const aclTensor* gamma, const aclTensor* beta)
+{
+    const Shape& xShape = x1->GetViewShape();
+    const Shape& gammaShape = gamma->GetViewShape();
+    const int64_t xDimNum = static_cast<int64_t>(xShape.GetDimNum());
+    if (xDimNum < 1 || xDimNum > 7) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "x1 rank must be in [1, 7], but got %ld.", xDimNum);
+        return ACLNN_ERR_PARAM_INVALID;
+    }
+    if (x2->GetViewShape() != xShape) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "x2 shape must be the same as x1 shape, but got %s and %s.",
+                ToString(x2->GetViewShape()).GetString(), ToString(xShape).GetString());
+        return ACLNN_ERR_PARAM_INVALID;
+    }
+    const int64_t lastDim = xShape.GetDim(xDimNum - 1);
+    if (gammaShape.GetDimNum() != 1 || gammaShape.GetDim(0) != lastDim) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "gamma shape must be [%ld], but got %s.", lastDim,
+                ToString(gammaShape).GetString());
+        return ACLNN_ERR_PARAM_INVALID;
+    }
+    if (beta != nullptr && (beta->GetViewShape().GetDimNum() != 1 || beta->GetViewShape().GetDim(0) != lastDim)) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "beta shape must be [%ld], but got %s.", lastDim,
+                ToString(beta->GetViewShape()).GetString());
         return ACLNN_ERR_PARAM_INVALID;
     }
     return ACLNN_SUCCESS;
@@ -120,6 +216,11 @@ aclnnStatus aclnnAddRmsNormHiF4QuantGetWorkspaceSize(const aclTensor* x1, const 
 
     CHECK_RET(CheckScaleAlg(scaleAlg) == ACLNN_SUCCESS, ACLNN_ERR_PARAM_INVALID);
     CHECK_RET(CheckNotNull(x1, x2, gamma, yOut, xOut, scaleOut, outputRstd, rstdOut), ACLNN_ERR_PARAM_NULLPTR);
+    CHECK_RET(CheckEpsilon(epsilon) == ACLNN_SUCCESS, ACLNN_ERR_PARAM_INVALID);
+    CHECK_RET(CheckDtype(x1, x2, gamma, beta) == ACLNN_SUCCESS, ACLNN_ERR_PARAM_INVALID);
+    CHECK_RET(CheckOutputDtype(x1, yOut, xOut, scaleOut, outputRstd, rstdOut) == ACLNN_SUCCESS,
+              ACLNN_ERR_PARAM_INVALID);
+    CHECK_RET(CheckShape(x1, x2, gamma, beta) == ACLNN_SUCCESS, ACLNN_ERR_PARAM_INVALID);
 
     auto x1Cont = l0op::Contiguous(x1, uniqueExecutor.get());
     auto x2Cont = l0op::Contiguous(x2, uniqueExecutor.get());
