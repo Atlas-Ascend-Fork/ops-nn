@@ -370,6 +370,8 @@ __aicore__ inline void FakeQuantAffineCachemaskPH<T, ZpT, HAS_ZP>::ComputeMulti(
             Reg::RegTensor<T> vregX;
             Reg::RegTensor<float> vregTmp;
             Reg::RegTensor<float> vregSc;
+            Reg::RegTensor<float> vregScDiv;
+            Reg::RegTensor<float> vregBoost;
             Reg::RegTensor<float> vregZp;
             Reg::RegTensor<float> vregQ;
             Reg::RegTensor<float> vregM1;
@@ -387,6 +389,12 @@ __aicore__ inline void FakeQuantAffineCachemaskPH<T, ZpT, HAS_ZP>::ComputeMulti(
             Reg::DataCopy<float, Reg::LoadDist::DIST_BRC_B32>(vregSc, sPtr + scaleBaseOff + j);
             if constexpr (HAS_ZP == 1) {
                 Reg::DataCopy<float, Reg::LoadDist::DIST_BRC_B32>(vregZp, zPtr + zpBaseOff + j);
+            }
+            constexpr bool ONE_STEP_ZP = (HAS_ZP == 1 && !std::is_same<ZpT, int32_t>::value);
+            if constexpr (std::is_same<T, float>::value && !ONE_STEP_ZP) {
+                uint32_t sregAll = static_cast<uint32_t>(VL_FP32);
+                Reg::MaskReg maskAll = Reg::UpdateMask<uint32_t>(sregAll);
+                PrepareDivScale(vregScDiv, vregBoost, vregSc, maskAll);
             }
             // 显式清零 vregM1/M2 整个 VL（含 mask 之外 lanes），防止跨 j 复用同物理寄存器
             // 时残留值通过 cross-reg Adds(dst, src1, scalar, mask) 透传到 dst 的 mask=False
@@ -409,7 +417,16 @@ __aicore__ inline void FakeQuantAffineCachemaskPH<T, ZpT, HAS_ZP>::ComputeMulti(
                 // 真除法口径（与 PT/README/参考一致；原倒数乘法在 0.5 边界会与除法差 1 个量化级）
                 // 取整次序按 zp dtype 分支（对齐 ATen 实测与文档）：int32 zp 两步式（rint 后加），
                 // 浮点 zp 一步式（rint 前加进 vregTmp）
-                Reg::Div<float>(vregTmp, vregTmp, vregSc, mask);
+                if constexpr (std::is_same<T, float>::value) {
+                    if constexpr (ONE_STEP_ZP) {
+                        PrepareDivOperands(vregTmp, vregScDiv, vregSc, mask);
+                    } else {
+                        Reg::Mul<float>(vregTmp, vregTmp, vregBoost, mask);
+                    }
+                    Reg::Div<float>(vregTmp, vregTmp, vregScDiv, mask);
+                } else {
+                    Reg::Div<float>(vregTmp, vregTmp, vregSc, mask);
+                }
                 if constexpr (HAS_ZP == 1 && !std::is_same<ZpT, int32_t>::value) {
                     Reg::Add<float>(vregTmp, vregTmp, vregZp, mask);
                 }

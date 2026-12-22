@@ -118,6 +118,9 @@ def fake_quant_affine_cachemask_golden(
             _to_numpy(x_t.clone()),
             _to_numpy(torch.ones(x_t.shape, dtype=torch.bool)),
         ]
+    # 空 zero_point（GEIR HAS_ZP=0 对称语义）按数值 0 参与公式
+    if z_t is None or z_t.numel() == 0:
+        z_t = torch.zeros((), dtype=z_t.dtype if z_t is not None else torch.int32)
     # 有限值/特殊值/超大商统一走显式公式：逐元素参考不随张量内其他元素变化
     # （单元素 scale/zero_point 经 bc 广播天然覆盖 PT 形态，无需展开）
     y, m = _explicit_formula(x_t, s_t, z_t, axis, quant_min, quant_max)

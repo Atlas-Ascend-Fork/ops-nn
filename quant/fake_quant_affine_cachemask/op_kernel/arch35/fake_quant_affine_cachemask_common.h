@@ -39,6 +39,16 @@ constexpr int64_t MODE_PC = 1;
 constexpr int64_t MODE_PC_NDDMA = 2;
 constexpr int64_t MODE_PH = 3;
 
+// FP32 Reg::Div 对 subnormal 操作数做 FTZ（除法器把 subnormal 输入当 0）：
+// scale 或 x 为 subnormal 时双边乘 2^23 归一化（子正规域仅跨 23 个 bit 阶），
+// 反量化仍用原始 scale。subnormal scale 处真实商远超量化域，x 放大溢出到 inf
+// 经哨兵/饱和后与真值 clamp 结论一致。
+constexpr float FP32_MIN_NORMAL_F = 1.1754943508222875e-38f; // 2^-126
+constexpr float SUBNORMAL_UP_SCALE_F = 8388608.0f;           // 2^23
+// |scale| < 2*FLT_MIN 时 subnormal x 的商可能 >= 0.5（影响两步式取整）；
+// scale >= 2*FLT_MIN 时 subnormal x 被 flush 成 0 与真值 rint 0 等价
+constexpr float DIV_SCALE_NORMALIZE_LIMIT_F = 2.350988701644575e-38f;
+
 // VL（一次 VF 处理的 fp32 数量）= VECTOR_REG_WIDTH / sizeof(fp32) = 256/4 = 64
 constexpr int32_t VL_FP32 = 256 / sizeof(float);
 // VF 整寄存器访问粒度（字节）：16 位 dtype 整寄存器 unpack 同样按 256B 粒度读
@@ -88,6 +98,46 @@ __aicore__ inline void ForceNonFiniteToSentinel(Reg::RegTensor<float>& vreg, Reg
     Reg::Compares<float, CMPMODE::LT>(mFinite, vreg, FLT_MAX_F, mask);
     Reg::Duplicate<float>(vregSentinel, FLT_MAX_F);
     Reg::Select(vreg, vreg, vregSentinel, mFinite);
+}
+
+// 按 scale 生成除法除数与分子放大因子（int32 zp / 无 zp 用）：|scale| < 2*FLT_MIN
+// 时双边乘 2^23（2^23 把 subnormal 域整体抬入 normal 域且商值数学等价），其余因子为 1。
+// scale 原始值保留在 vregSc 供反量化，除法用 vregScDiv。
+__aicore__ inline void PrepareDivScale(Reg::RegTensor<float>& vregScDiv, Reg::RegTensor<float>& vregBoost,
+                                       Reg::RegTensor<float>& vregSc, Reg::MaskReg mask)
+{
+    Reg::MaskReg mSub;
+    Reg::RegTensor<float> vregOne;
+    Reg::RegTensor<float> vregUp;
+    Reg::Compares<float, CMPMODE::GT>(mSub, vregSc, -DIV_SCALE_NORMALIZE_LIMIT_F, mask);
+    Reg::Compares<float, CMPMODE::LT>(mSub, vregSc, DIV_SCALE_NORMALIZE_LIMIT_F, mSub);
+    Reg::Duplicate<float>(vregOne, 1.0f);
+    Reg::Duplicate<float>(vregUp, SUBNORMAL_UP_SCALE_F);
+    Reg::Select(vregBoost, vregUp, vregOne, mSub);
+    Reg::Mul<float>(vregScDiv, vregSc, vregBoost, mask);
+}
+
+// 一步式浮点 zp（rint(x/scale + zp)）时 x/scale 小于 0.5 也可能改变舍入，
+// 故按 x 逐 lane 判定：|x| 或 |scale| < FLT_MIN 时双边同乘 2^23 归一化。
+__aicore__ inline void PrepareDivOperands(Reg::RegTensor<float>& vregX, Reg::RegTensor<float>& vregScDiv,
+                                          Reg::RegTensor<float>& vregSc, Reg::MaskReg mask)
+{
+    Reg::MaskReg mSubX;
+    Reg::MaskReg mSubSc;
+    Reg::MaskReg mNeed;
+    Reg::RegTensor<float> vregOne;
+    Reg::RegTensor<float> vregUp;
+    Reg::RegTensor<float> vregBoost;
+    Reg::Compares<float, CMPMODE::GT>(mSubSc, vregSc, -FP32_MIN_NORMAL_F, mask);
+    Reg::Compares<float, CMPMODE::LT>(mSubSc, vregSc, FP32_MIN_NORMAL_F, mSubSc);
+    Reg::Compares<float, CMPMODE::GT>(mSubX, vregX, -FP32_MIN_NORMAL_F, mask);
+    Reg::Compares<float, CMPMODE::LT>(mSubX, vregX, FP32_MIN_NORMAL_F, mSubX);
+    Reg::Or(mNeed, mSubSc, mSubX, mask);
+    Reg::Duplicate<float>(vregOne, 1.0f);
+    Reg::Duplicate<float>(vregUp, SUBNORMAL_UP_SCALE_F);
+    Reg::Select(vregBoost, vregUp, vregOne, mNeed);
+    Reg::Mul<float>(vregX, vregX, vregBoost, mask);
+    Reg::Mul<float>(vregScDiv, vregSc, vregBoost, mask);
 }
 
 template <typename T, typename ZpT, int HAS_ZP>

@@ -28,7 +28,7 @@
 
 ## Function
 
-- Description: Quantizes each group at the basic block granularity based on the starting values of the group indices (groupList), into (FP8/HiFP8), and outputs the quantization parameter scale (FP32).
+- Description: Uses the cumulative end positions on the M dimension in groupList to partition x into groups, quantize each group at the basic block granularity to FP8/HiFP8, and output the quantization parameter scale (FP32).
           Compared with the aclnnGroupedDynamicBlockQuant API, this API allows setting the maximum value of the target data type using dstTypeMax when the target data type is HIFLOAT8.
 
 - Formula:
@@ -112,8 +112,8 @@ aclnnStatus aclnnGroupedDynamicBlockQuantV2(
     <tr>
       <td>groupList (aclTensor*)</td>
       <td>Input</td>
-      <td>Offset of each group on the M dimension (cumsum mode).</td>
-      <td>Start indices of quantization groups. Each value must be greater than or equal to 0 and non-decreasing, and the last value must be equal to the size of the -2 axis of x.</td>
+      <td>Cumulative end offset of each group on the M dimension (cumsum mode).</td>
+      <td>Each value is the exclusive end index of a quantization group. Values must be non-negative and non-decreasing, and the last value must equal the size of the -2 axis of x.</td>
       <td>INT32</td>
       <td>ND</td>
       <td>1</td>
@@ -409,8 +409,8 @@ The following sample code is for reference only. For details about compilation a
     aclTensor* y = nullptr;
     aclTensor* scale = nullptr;
 
-    std::vector<aclFloat16> xHostData = {1, 2, 3, 4, 5, 6, 7, 8};
-    std::vector<int32_t> groupListHostData = {1};
+    std::vector<aclFloat16> xHostData = {aclFloatToFloat16(1.0f), aclFloatToFloat16(2.0f), aclFloatToFloat16(3.0f), aclFloatToFloat16(4.0f), aclFloatToFloat16(5.0f), aclFloatToFloat16(6.0f), aclFloatToFloat16(7.0f), aclFloatToFloat16(8.0f)};
+    std::vector<int32_t> groupListHostData = {4};
     std::vector<uint8_t> yHostData(8, 0);
     std::vector<float> scaleHostData = {0, 0, 0, 0, 0};
 

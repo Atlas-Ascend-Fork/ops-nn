@@ -255,6 +255,8 @@ __aicore__ inline void FakeQuantAffineCachemaskPT<T, ZpT, HAS_ZP>::Compute(int64
         Reg::RegTensor<T> vregX;
         Reg::RegTensor<float> vregTmp;
         Reg::RegTensor<float> vregSc;
+        Reg::RegTensor<float> vregScDiv;
+        Reg::RegTensor<float> vregBoost;
         Reg::RegTensor<float> vregQ;
         Reg::RegTensor<float> vregZp;
         Reg::RegTensor<float> vregM1;
@@ -274,6 +276,12 @@ __aicore__ inline void FakeQuantAffineCachemaskPT<T, ZpT, HAS_ZP>::Compute(int64
         if constexpr (HAS_ZP == 1) {
             Reg::DataCopy<float, Reg::LoadDist::DIST_BRC_B32>(vregZp, zPtr);
         }
+        constexpr bool ONE_STEP_ZP = (HAS_ZP == 1 && !std::is_same<ZpT, int32_t>::value);
+        if constexpr (std::is_same<T, float>::value && !ONE_STEP_ZP) {
+            uint32_t sregAll = static_cast<uint32_t>(VL_FP32);
+            Reg::MaskReg maskAll = Reg::UpdateMask<uint32_t>(sregAll);
+            PrepareDivScale(vregScDiv, vregBoost, vregSc, maskAll);
+        }
 
         for (uint16_t i = 0; i < vfLoopNum; ++i) {
             mask = Reg::UpdateMask<uint32_t>(sreg);
@@ -287,7 +295,16 @@ __aicore__ inline void FakeQuantAffineCachemaskPT<T, ZpT, HAS_ZP>::Compute(int64
 
             // 取整次序按 zp dtype 分支（对齐 ATen）：int32 zp 由 body 两步式处理（此处不加）；
             // 浮点 zp 一步式（rint(x/s+zp)），此处先加进 vregTmp
-            Reg::Div<float>(vregTmp, vregTmp, vregSc, mask);
+            if constexpr (std::is_same<T, float>::value) {
+                if constexpr (ONE_STEP_ZP) {
+                    PrepareDivOperands(vregTmp, vregScDiv, vregSc, mask);
+                } else {
+                    Reg::Mul<float>(vregTmp, vregTmp, vregBoost, mask);
+                }
+                Reg::Div<float>(vregTmp, vregTmp, vregScDiv, mask);
+            } else {
+                Reg::Div<float>(vregTmp, vregTmp, vregSc, mask);
+            }
             if constexpr (HAS_ZP == 1 && !std::is_same<ZpT, int32_t>::value) {
                 Reg::Add<float>(vregTmp, vregTmp, vregZp, mask);
             }

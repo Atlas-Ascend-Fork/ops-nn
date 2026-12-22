@@ -26,7 +26,7 @@
 
 ## 功能说明
 
-- 接口功能：根据传入的分组索引的起始值（groupList）对各个group以基本块的粒度进行量化，量化为（FP8/HiFP8），并输出量化参数scale（FLOAT32）。
+- 接口功能：根据groupList中每个分组在M轴上的累计结束位置，对各个group以基本块的粒度进行量化，量化为（FP8/HiFP8），并输出量化参数scale（FLOAT32）。
           与aclnnGroupedDynamicBlockQuant接口相比，在目标数据类型为HIFLOAT8时，可以根据dstTypeMax设置目标数据类型的最大值。
 
 - 计算公式：
@@ -110,8 +110,8 @@ aclnnStatus aclnnGroupedDynamicBlockQuantV2(
     <tr>
       <td>groupList (aclTensor*)</td>
       <td>输入</td>
-      <td>表示在M轴上每个group的偏移（cumsum模式）。</td>
-      <td>表示量化分组的起始索引，要求大于等于0，且非递减，并且最后一个数需要与x的-2轴大小相等。</td>
+      <td>表示在M轴上每个group的累计结束位置（cumsum模式）。</td>
+      <td>表示量化分组在M轴上的结束索引（不包含该索引），要求大于等于0，且非递减，并且最后一个数需要与x的-2轴大小相等。</td>
       <td>INT32</td>
       <td>ND</td>
       <td>1</td>
@@ -407,8 +407,8 @@ aclnnStatus aclnnGroupedDynamicBlockQuantV2(
     aclTensor* y = nullptr;
     aclTensor* scale = nullptr;
 
-    std::vector<aclFloat16> xHostData = {1, 2, 3, 4, 5, 6, 7, 8};
-    std::vector<int32_t> groupListHostData = {1};
+    std::vector<aclFloat16> xHostData = {aclFloatToFloat16(1.0f), aclFloatToFloat16(2.0f), aclFloatToFloat16(3.0f), aclFloatToFloat16(4.0f), aclFloatToFloat16(5.0f), aclFloatToFloat16(6.0f), aclFloatToFloat16(7.0f), aclFloatToFloat16(8.0f)};
+    std::vector<int32_t> groupListHostData = {4};
     std::vector<uint8_t> yHostData(8, 0);
     std::vector<float> scaleHostData = {0, 0, 0, 0, 0};
 

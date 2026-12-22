@@ -201,6 +201,30 @@ __aicore__ inline void FakeQuantAffineCachemaskPC<T, ZpT, HAS_ZP>::FillScaleZpSe
     AscendC::WaitFlag<AscendC::HardEvent::MTE2_V>(eventS);
     if constexpr (std::is_same<T, float>::value) {
         AscendC::Adds<float>(sFp32, sSeg, 0.0f, static_cast<int32_t>(segLen));
+        // 段级预计算除法除数与分子放大因子（同一段所有行复用），存 tmpFp32Buf_/qFp32Buf_
+        AscendC::LocalTensor<float> scDiv = buf_.tmpFp32Buf_.template Get<float>();
+        AscendC::LocalTensor<float> boost = buf_.qFp32Buf_.template Get<float>();
+        AscendC::Duplicate<float>(scDiv, 0.0f, static_cast<int32_t>(segLenAligned));
+        AscendC::Duplicate<float>(boost, 0.0f, static_cast<int32_t>(segLenAligned));
+        __VEC_SCOPE__
+        {
+            Reg::MaskReg mask;
+            Reg::RegTensor<float> vregSc;
+            Reg::RegTensor<float> vregScDiv;
+            Reg::RegTensor<float> vregBoost;
+            uint32_t sreg = static_cast<uint32_t>(segLen);
+            uint16_t vfLoopNum = static_cast<uint16_t>((segLen + VL_FP32 - 1) / VL_FP32);
+            __ubuf__ float* sPtr = (__ubuf__ float*)sFp32.GetPhyAddr();
+            __ubuf__ float* dPtr = (__ubuf__ float*)scDiv.GetPhyAddr();
+            __ubuf__ float* bPtr = (__ubuf__ float*)boost.GetPhyAddr();
+            for (uint16_t i = 0; i < vfLoopNum; ++i) {
+                mask = Reg::UpdateMask<uint32_t>(sreg);
+                Reg::DataCopy<float, Reg::LoadDist::DIST_NORM>(vregSc, sPtr + i * VL_FP32);
+                PrepareDivScale(vregScDiv, vregBoost, vregSc, mask);
+                Reg::DataCopy<float, Reg::StoreDist::DIST_NORM_B32>(dPtr + i * VL_FP32, vregScDiv, mask);
+                Reg::DataCopy<float, Reg::StoreDist::DIST_NORM_B32>(bPtr + i * VL_FP32, vregBoost, mask);
+            }
+        }
     } else {
         AscendC::Cast<float, T>(sFp32, sSeg, AscendC::RoundMode::CAST_NONE, static_cast<int32_t>(segLen));
     }
@@ -245,8 +269,8 @@ __aicore__ inline void FakeQuantAffineCachemaskPC<T, ZpT, HAS_ZP>::Compute(int64
     const float qMinMinus1F = static_cast<float>(quantMin_ - 1);
     const float qMaxPlus1F = static_cast<float>(quantMax_ + 1);
 
-    AscendC::LocalTensor<float> tmp = buf_.tmpFp32Buf_.template Get<float>();
-    AscendC::LocalTensor<float> qFp32 = buf_.qFp32Buf_.template Get<float>();
+    AscendC::LocalTensor<float> scDivBuf = buf_.tmpFp32Buf_.template Get<float>();
+    AscendC::LocalTensor<float> boostBuf = buf_.qFp32Buf_.template Get<float>();
     AscendC::LocalTensor<float> sFp32 = scaleFp32Buf_.template Get<float>();
     AscendC::LocalTensor<float> zFp32 = zpFp32Buf_.template Get<float>();
     AscendC::LocalTensor<float> m1Buf = buf_.m1Fp32Buf_.template Get<float>();
@@ -259,8 +283,6 @@ __aicore__ inline void FakeQuantAffineCachemaskPC<T, ZpT, HAS_ZP>::Compute(int64
         int64_t m1Elems = fp32Bytes_ / static_cast<int64_t>(sizeof(float));
         int64_t hElems = halfBytes_ / static_cast<int64_t>(sizeof(half));
         AscendC::Duplicate<float>(m1Buf, 0.0f, static_cast<int32_t>(m1Elems));
-        AscendC::Duplicate<float>(tmp, 0.0f, static_cast<int32_t>(m1Elems));
-        AscendC::Duplicate<float>(qFp32, 0.0f, static_cast<int32_t>(m1Elems));
         AscendC::Duplicate<float>(m2Buf, 0.0f, static_cast<int32_t>(m1Elems));
         AscendC::Duplicate<half>(hBuf, static_cast<half>(0), static_cast<int32_t>(hElems));
     }
@@ -271,6 +293,8 @@ __aicore__ inline void FakeQuantAffineCachemaskPC<T, ZpT, HAS_ZP>::Compute(int64
         Reg::RegTensor<T> vregX;
         Reg::RegTensor<float> vregTmp;
         Reg::RegTensor<float> vregSc;
+        Reg::RegTensor<float> vregScDiv;
+        Reg::RegTensor<float> vregBoost;
         Reg::RegTensor<float> vregZp;
         Reg::RegTensor<float> vregQ;
         Reg::RegTensor<float> vregM1;
@@ -282,6 +306,8 @@ __aicore__ inline void FakeQuantAffineCachemaskPC<T, ZpT, HAS_ZP>::Compute(int64
 
         __ubuf__ T* xPtr = (__ubuf__ T*)xLocal.GetPhyAddr();
         __ubuf__ float* sPtr = (__ubuf__ float*)sFp32.GetPhyAddr();
+        __ubuf__ float* dPtr = (__ubuf__ float*)scDivBuf.GetPhyAddr();
+        __ubuf__ float* bPtr = (__ubuf__ float*)boostBuf.GetPhyAddr();
         __ubuf__ float* zPtr = (__ubuf__ float*)zFp32.GetPhyAddr();
         __ubuf__ float* m1Ptr = (__ubuf__ float*)m1Buf.GetPhyAddr();
         __ubuf__ T* yPtr = (__ubuf__ T*)yLocal.GetPhyAddr();
@@ -299,7 +325,19 @@ __aicore__ inline void FakeQuantAffineCachemaskPC<T, ZpT, HAS_ZP>::Compute(int64
             // 真除法口径（与 PT/README/参考一致；原倒数乘法在 0.5 边界会与除法差 1 个量化级）
             // 取整次序按 zp dtype 分支（对齐 ATen）：int32 zp 由 body 两步式处理（此处不加）；
             // 浮点 zp 一步式（rint(x/s+zp)），此处先加进 vregTmp
-            Reg::Div<float>(vregTmp, vregTmp, vregSc, mask);
+            if constexpr (std::is_same<T, float>::value) {
+                constexpr bool ONE_STEP_ZP = (HAS_ZP == 1 && !std::is_same<ZpT, int32_t>::value);
+                if constexpr (ONE_STEP_ZP) {
+                    PrepareDivOperands(vregTmp, vregScDiv, vregSc, mask);
+                } else {
+                    Reg::DataCopy<float, Reg::LoadDist::DIST_NORM>(vregScDiv, dPtr + i * VL_FP32);
+                    Reg::DataCopy<float, Reg::LoadDist::DIST_NORM>(vregBoost, bPtr + i * VL_FP32);
+                    Reg::Mul<float>(vregTmp, vregTmp, vregBoost, mask);
+                }
+                Reg::Div<float>(vregTmp, vregTmp, vregScDiv, mask);
+            } else {
+                Reg::Div<float>(vregTmp, vregTmp, vregSc, mask);
+            }
             if constexpr (HAS_ZP == 1) {
                 Reg::DataCopy<float, Reg::LoadDist::DIST_NORM>(vregZp, zPtr + i * VL_FP32);
             }
