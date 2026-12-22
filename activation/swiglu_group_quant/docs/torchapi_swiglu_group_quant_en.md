@@ -76,8 +76,8 @@ cann_ops_nn.swiglu_group_quant(
 | `clamp_limit` | float | Optional | Clamping threshold before the SwiGLU computation. The default value `-1.0` indicates that clamping is disabled. | - | - |
 | `dst_type_max` | float | Optional | Maximum finite value used to compute the scale in HiFloat8 dynamic quantization. | - | - |
 | `output_origin` | bool | Optional | Whether to return the pre-weighted SwiGLU result. | - | - |
-| `alpha` | float | Optional | Scaling factor of the Sigmoid input. Default: `1.0`. Effective only when `quant_mode=5`. | - | - |
-| `bias` | float | Optional | Addition bias of the second SwiGLU branch. Default: `0.0`. Effective only when `quant_mode=5`. | - | - |
+| `alpha` | float | Optional | Scaling factor of the Sigmoid input. Default: `1.0`. <ul><li>Mode 5 requires a finite positive number.</li><li>Modes 0/1/4 must use 1.0; modes 2/3 do not use this parameter.</li></ul> | - | - |
+| `bias` | float | Optional | Addition bias of the second SwiGLU branch. Default: `0.0`. <ul><li>Mode 5 requires a finite number.</li><li>Modes 0/1/4 must use 0.0; modes 2/3 do not use this parameter.</li></ul> | - | - |
 | `group_list_type` | int | Optional | `1` (default) uses a one-dimensional count list `[G]`. `2` requires passing in a `[group_id, count]` two-tuple of `[E, 2]`. | - | - |
 
 ### quant_mode and dst_type

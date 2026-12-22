@@ -74,8 +74,8 @@ cann_ops_nn.swiglu_group_quant(
 | `clamp_limit` | float | 可选 | SwiGLU计算前的截断阈值，默认`-1.0`表示不启用截断。 | - | - |
 | `dst_type_max` | float | 可选 | HiFloat8动态量化计算scale时使用的最大有限值，默认`15.0`，须为正有限值；仅`quant_mode=3`生效。 | - | - |
 | `output_origin` | bool | 可选 | 是否返回weight加权前的SwiGLU结果，默认`False`。 | - | - |
-| `alpha` | float | 可选 | Sigmoid输入的缩放系数，默认值为`1.0`，仅`quant_mode=5`生效。 | - | - |
-| `bias` | float | 可选 | SwiGLU第二分支的加法偏置，默认值为`0.0`，仅`quant_mode=5`生效。 | - | - |
+| `alpha` | float | 可选 | Sigmoid输入的缩放系数，默认值为`1.0`。<ul><li>mode 5要求有限正数。</li><li>mode 0/1/4必须使用1.0；mode 2/3不使用该参数。</li></ul> | - | - |
+| `bias` | float | 可选 | SwiGLU第二分支的加法偏置，默认值为`0.0`。<ul><li>mode 5要求有限数。</li><li>mode 0/1/4必须使用0.0；mode 2/3不使用该参数。</li></ul> | - | - |
 | `group_list_type` | int | 可选 | `1`（默认）使用一维count列表`[G]`。`2`要求传入`[E, 2]`的`[group_id, count]`二元组。 | - | - |
 
 ### quant_mode与dst_type
