@@ -241,18 +241,6 @@ const static std::map<NpuArch, GetL0C2OutFunc> GetL0C2OutFuncMap = {
     {Ops::Base::DAV_9202, GetL0C2OutDav9201},
 };
 
-double GetCubeBoundEdge(const MatmulV3CompileInfo& compileInfo, const MatMulV3Args& args, uint64_t batchNum,
-                        double hbmBW, double l2BW, double computePower)
-{
-    const double cmr = (static_cast<double>(args.mValue) + args.nValue) /
-                       (static_cast<double>(args.mValue) * args.nValue);
-    const double l2CacheUsage = std::max(
-        static_cast<double>(batchNum * (args.mValue + args.nValue) * args.kValue * args.aDtypeSize) /
-            compileInfo.l2Size,
-        1.0);
-    return l2BW / computePower + l2CacheUsage * (1 - l2BW / hbmBW) * cmr - (1 + l2BW / hbmBW) / args.kValue;
-}
-
 double GetFixpipeBoundEdge(const MatMulV3Args& args, double hbmBW, double l2BW)
 {
     return (args.mValue * args.nValue * hbmBW) / ((args.mValue + args.nValue) * l2BW);
@@ -486,6 +474,18 @@ double StreamImportCost(uint64_t streamDim, uint64_t kValue, uint64_t streamL1, 
 
 namespace optiling {
 namespace matmul_v3_advanced {
+
+double MatMulV3TilingHelper::GetCubeBoundEdge(const MatmulV3CompileInfo& compileInfo, const MatMulV3Args& args,
+                                              uint64_t batchNum, double hbmBW, double l2BW, double computePower)
+{
+    const double cmr = (static_cast<double>(args.mValue) + args.nValue) /
+                       (static_cast<double>(args.mValue) * args.nValue);
+    const double l2CacheUsage = std::max(
+        static_cast<double>(batchNum * (args.mValue + args.nValue) * args.kValue * args.aDtypeSize) /
+            compileInfo.l2Size,
+        1.0);
+    return l2BW / computePower + l2CacheUsage * (1 - l2BW / hbmBW) * cmr - (1 + l2BW / hbmBW) / args.kValue;
+}
 
 bool MatMulV3TilingHelper::CheckBatchedFullLoadBenefit(const MatmulV3CompileInfo& compileInfo, const MatMulV3Args& args,
                                                        uint64_t mL1, uint64_t nL1, fe::PlatFormInfos* platformInfo)

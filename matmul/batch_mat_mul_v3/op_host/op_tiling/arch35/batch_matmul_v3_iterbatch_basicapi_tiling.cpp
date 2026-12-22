@@ -17,6 +17,7 @@
 #include "batch_matmul_v3_common_advanced.h"
 #include "batch_matmul_v3_tiling_strategy.h"
 #include "matmul/mat_mul_v3/op_host/op_tiling/arch35/matmul_tiling_registry.h"
+#include "matmul/mat_mul_v3/op_host/op_tiling/arch35/matmul_v3_tiling_helper.h"
 #include "batch_matmul_v3_tiling_key.h"
 #include "op_common/op_host/util/op_const_def.h"
 
@@ -24,12 +25,14 @@ namespace {
 using namespace optiling;
 using namespace optiling::matmul_v3_advanced;
 // ------------------------------ GetL0C2OutFlag -------------------------------------------//
-MatMulV3L0C2Out GetL0C2OutFlagDefault(const MatmulV3CompileInfo& /* compileInfo */, const MatMulV3Args& /* args */)
+MatMulV3L0C2Out GetL0C2OutFlagDefault(const MatmulV3CompileInfo& /* compileInfo */, const MatMulV3Args& /* args */,
+                                      const MatMulV3RunInfo& /* runInfo */, fe::PlatFormInfos* /* platformInfo */)
 {
     return MatMulV3L0C2Out::ON_THE_FLY;
 }
 
-MatMulV3L0C2Out GetL0C2OutFlagDav3510(const MatmulV3CompileInfo& compileInfo, const MatMulV3Args& args)
+MatMulV3L0C2Out GetL0C2OutFlagDav3510(const MatmulV3CompileInfo& compileInfo, const MatMulV3Args& args,
+                                      const MatMulV3RunInfo& /* runInfo */, fe::PlatFormInfos* /* platformInfo */)
 {
     if (args.nValue * args.bDtypeSize > BASIC_BLOCK_SIZE_256 &&
         args.nValue % (BASIC_BLOCK_SIZE_256 / args.bDtypeSize) != 0 &&
@@ -39,10 +42,63 @@ MatMulV3L0C2Out GetL0C2OutFlagDav3510(const MatmulV3CompileInfo& compileInfo, co
     return MatMulV3L0C2Out::ON_THE_FLY;
 }
 
-using GetL0C2OutFlagFunc = MatMulV3L0C2Out (*)(const MatmulV3CompileInfo&, const MatMulV3Args&);
+void SetIterBatchCubeBoundInfo(const MatmulV3CompileInfo& compileInfo, const MatMulV3Args& args,
+                               MatMulV3RunInfo& runInfo, fe::PlatFormInfos* platformInfo)
+{
+    const double hbmBW = MatMulV3TilingHelper::GetHbmBW(static_cast<int64_t>(compileInfo.aicNum), compileInfo,
+                                                        platformInfo);
+    const double l2BW = MatMulV3TilingHelper::GetL2BW(static_cast<int64_t>(compileInfo.aicNum), compileInfo,
+                                                      platformInfo);
+    double singleCoreComputePower = MatMulV3TilingHelper::GetCoreFreq(platformInfo) * NUM_EIGHT;
+    const bool isFP32 = args.aType == ge::DT_FLOAT && !args.isHf32;
+    if (IsNpuArch3510Series(compileInfo.npuArch) && isFP32) {
+        singleCoreComputePower /= BASIC_BLOCK_SIZE_16;
+    }
+    const double computePower = singleCoreComputePower * compileInfo.aicNum;
+    // IterBatch processes each batch as an independent MatMul; batchNum = 1 evaluates per single MatMul.
+    runInfo.cubeBoundEdge = MatMulV3TilingHelper::GetCubeBoundEdge(compileInfo, args, 1UL, hbmBW, l2BW, computePower) *
+                            MatMulV3TilingHelper::GetCubeBoundRatio(compileInfo);
+    runInfo.cubeBoundParam = (1.0 / runInfo.baseM) + (1.0 / runInfo.baseN);
+}
+
+MatMulV3L0C2Out GetL0C2OutFlagDav9201(const MatmulV3CompileInfo& compileInfo, const MatMulV3Args& args,
+                                      const MatMulV3RunInfo& runInfo, fe::PlatFormInfos* platformInfo)
+{
+    const uint64_t cDtypeSize = ge::GetSizeByDataType(args.cType);
+    const bool isUnalignedN = args.nValue * cDtypeSize % ALIGN_128 != 0 &&
+                              args.nValue * cDtypeSize > BASIC_BLOCK_SIZE_256;
+    double hbmBW = MatMulV3TilingHelper::GetHbmBW(static_cast<int64_t>(compileInfo.aicNum), compileInfo, platformInfo);
+    double coreFreq = MatMulV3TilingHelper::GetCoreFreq(platformInfo);
+    const double fixpBoundEdge = static_cast<double>(
+        ops::CeilDiv(args.mValue * args.nValue, args.mValue + args.nValue));
+    const bool isFixpDominantMte2 = static_cast<double>(args.kValue) <= fixpBoundEdge;
+    double singleCoreComputePower = coreFreq * NUM_EIGHT;
+    const bool isFP32 = args.aType == ge::DT_FLOAT && !args.isHf32;
+    if (isFP32) {
+        singleCoreComputePower /= BASIC_BLOCK_SIZE_16;
+    }
+    const double computePower = singleCoreComputePower * compileInfo.aicNum;
+    const double cubeTimeLessFixpipeEdge = static_cast<double>(cDtypeSize) * computePower * BASIC_BLOCK_K_512_BYTE /
+                                           (hbmBW * TIME_CONVERT_UNIT);
+    const bool isCubeTimeLessFixpipe = static_cast<double>(args.kValue) <= cubeTimeLessFixpipeEdge;
+    // IterBatch is inherently multi-round: IsCapable requires batchC > aicNum.
+    bool fixpipeBound = isUnalignedN && isFixpDominantMte2;
+    if (runInfo.cubeBoundParam <= runInfo.cubeBoundEdge) {
+        fixpipeBound = isCubeTimeLessFixpipe && fixpipeBound;
+    }
+    if (!fixpipeBound) {
+        return MatMulV3L0C2Out::ON_THE_FLY;
+    }
+    return MatMulV3L0C2Out::ND_FIXPIPE_1_1;
+}
+
+using GetL0C2OutFlagFunc = MatMulV3L0C2Out (*)(const MatmulV3CompileInfo&, const MatMulV3Args&, const MatMulV3RunInfo&,
+                                               fe::PlatFormInfos*);
 
 const static std::map<NpuArch, GetL0C2OutFlagFunc> GetL0C2OutFlagFuncMap = {
     {Ops::Base::DAV_3510, GetL0C2OutFlagDav3510},
+    {Ops::Base::DAV_9201, GetL0C2OutFlagDav9201},
+    {Ops::Base::DAV_9202, GetL0C2OutFlagDav9201},
 };
 } // namespace
 
@@ -61,7 +117,8 @@ MatMulV3L0C2Out BatchMatMulV3IterBatchBasicApiTiling::GetL0C2OutFlag() const
     auto iter = (GetL0C2OutFlagFuncMap.find(compileInfo_.npuArch) == GetL0C2OutFlagFuncMap.end()) ?
                     GetL0C2OutFlagDefault :
                     GetL0C2OutFlagFuncMap.at(compileInfo_.npuArch);
-    return iter(compileInfo_, args_);
+    fe::PlatFormInfos* platformInfo = context_->GetPlatformInfo();
+    return iter(compileInfo_, args_, runInfo_, platformInfo);
 }
 
 uint64_t BatchMatMulV3IterBatchBasicApiTiling::GetTilingKey() const
@@ -299,10 +356,19 @@ ge::graphStatus BatchMatMulV3IterBatchBasicApiTiling::DoOpTiling()
         runInfo_.baseK = ops::FloorAlign(std::max(runInfo_.baseK, BASIC_BLOCK_SIZE_16), BASIC_BLOCK_SIZE_16);
     }
 
+    SetIterBatchCubeBoundInfo(compileInfo_, args_, runInfo_, context_->GetPlatformInfo());
+    CheckTensorApiSupport();
     // enable Fixpipe optimization
     l0C2Out_ = GetL0C2OutFlag();
-
-    CheckTensorApiSupport();
+    if (apiLevel_ != MatMulV3ApiLevel::TENSOR_LEVEL &&
+        (compileInfo_.npuArch == Ops::Base::DAV_9201 || compileInfo_.npuArch == Ops::Base::DAV_9202)) {
+        l0C2Out_ = MatMulV3L0C2Out::ON_THE_FLY;
+    }
+    if (l0C2Out_ == MatMulV3L0C2Out::ND_FIXPIPE_1_1) {
+        const uint64_t cDtypeSize = ge::GetSizeByDataType(args_.cType);
+        const uint64_t ubTileBytes = runInfo_.iterBatchL0 * runInfo_.baseM * runInfo_.baseN * cDtypeSize;
+        runInfo_.mixInfo.ubDB = (ubTileBytes * DB_SIZE <= compileInfo_.ubSize) ? DB_SIZE : 1UL;
+    }
 
     OP_LOGI(args_.opName,
             "In IterBatchBasicApi module, temp iterBatchL0A is %lu, temp iterBatchL0B is %lu, "

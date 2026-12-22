@@ -198,6 +198,7 @@ struct BatchMatMulV3IterBatchBasicTilingData {
     L2CacheMode l2CacheDisable = L2CacheMode::L2_CACHE_DEFAULT;
     uint32_t aCopyGM2L1Mode = 0;
     uint32_t bCopyGM2L1Mode = 0;
+    uint8_t ubDB = 1;
 };
 #pragma pack(pop)
 

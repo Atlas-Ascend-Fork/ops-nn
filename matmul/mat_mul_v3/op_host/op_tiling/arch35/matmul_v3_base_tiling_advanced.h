@@ -555,6 +555,7 @@ protected:
         iterbatchTilingBasicData.needNdDma = runInfo_.needNdDma;
         iterbatchTilingBasicData.l2CacheDisable = SetDisableL2cache(args_.mValue, args_.kValue, args_.kValue,
                                                                     args_.nValue);
+        iterbatchTilingBasicData.ubDB = static_cast<uint8_t>(runInfo_.mixInfo.ubDB);
         return ge::GRAPH_SUCCESS;
     };
 

@@ -74,12 +74,13 @@ __aicore__ inline void BatchMatMulIterBatchKernel(GM_ADDR aGM, GM_ADDR bGM, GM_A
     Params params = {{tilingData.m, tilingData.n, tilingData.k, tilingData.b}, // shape
                      {aGM, bGM, cGM, biasGM, tilingData.m, tilingData.n, tilingData.k, tilingData.baseM,
                       tilingData.baseN, tilingData.baseK, tilingData.iterBatchL1, tilingData.iterBatchL0,
-                      tilingData.aCopyGM2L1Mode, tilingData.bCopyGM2L1Mode}, // mmad params
-                     {},                                                     // epilogue params (set below for MIX mode)
+                      tilingData.aCopyGM2L1Mode, tilingData.bCopyGM2L1Mode, tilingData.ubDB}, // mmad params
+                     {}, // epilogue params (set below for MIX mode)
                      schParams};
 
     if constexpr (L0C2OUT_MODEL != Blaze::Gemm::MatMulL0C2Out::ON_THE_FLY) {
         params.epilogueParams = {cGM};
+        params.epilogueParams.ubDB = tilingData.ubDB;
     }
 
     MatmulKernel mm;
