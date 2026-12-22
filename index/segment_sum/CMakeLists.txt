@@ -13,3 +13,18 @@ set(SUPPORT_COMPUTE_UNIT "dav_3510" "dav_9201" "dav_9202")
 # 设置每种芯片类型对应的tiling文件目录，即采用op_host目录下哪个文件夹下的tiling文件编译
 set(SUPPORT_TILING_DIR "arch35" "arch35" "arch35")
 add_modules_sources(HOSTNAME ${OPHOST_NAME} MODE PRIVATE DIR ${CMAKE_CURRENT_SOURCE_DIR} COMPUTE_UNIT ${SUPPORT_COMPUTE_UNIT} TILING_DIR ${SUPPORT_TILING_DIR} OPTYPE segment_sum ACLNNTYPE aclnn_exclude)
+
+add_kernel_sources(
+    KERNEL_SRC segment_sum_apt.cpp
+    COMPUTE_UNITS dav_3510
+    IMPL_MODE high_performance,high_precision
+    OPTIONS "--cce-no-dcache-flush"
+)
+
+add_kernel_sources(
+    KERNEL_SRC segment_sum_apt.cpp
+    COMPUTE_UNITS dav_9201 dav_9202
+    IMPL_MODE high_performance,high_precision
+    AUTO_SYNC false
+    OPTIONS "--cce-no-dcache-flush"
+)

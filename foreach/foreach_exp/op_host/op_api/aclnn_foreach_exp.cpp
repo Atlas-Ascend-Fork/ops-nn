@@ -21,6 +21,7 @@
 #include "opdev/platform.h"
 #include "log/log.h"
 #include "../../foreach_utils/op_host/foreach_null_check_helper.h"
+#include "op_common/op_host/util/op_const_def.h"
 
 using namespace op;
 
@@ -70,7 +71,7 @@ static inline bool CheckFormat(const aclTensorList* self, const aclTensorList* o
 static const std::initializer_list<DataType>& GetDtypeSupportList()
 {
     auto curArch = GetCurrentPlatformInfo().GetCurNpuArch();
-    if (curArch == NpuArch::DAV_2201 || Ops::NN::AclnnUtil::IsRegbase(curArch)) {
+    if (curArch == Ops::Base::DAV_2201 || Ops::NN::AclnnUtil::IsRegbase(curArch)) {
         return ASCEND910BC_TENSOR_DTYPE_DTYPE_SUPPORT_LIST;
     } else {
         return EMPTY_LIST;

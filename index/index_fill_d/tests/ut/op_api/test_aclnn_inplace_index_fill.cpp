@@ -118,3 +118,29 @@ TEST(InplaceIndexFillValidation, RejectsUnrequestedTypes)
         }
     }
 }
+
+// DAV_9201（960DT）分支：覆盖 CheckDtypeValid 的 fp4 dtype 列表校验
+TEST(InplaceIndexFillArchCoverage, Accepts960DtDtypePath)
+{
+    op::NpuArchManager arch(NpuArch::DAV_9201);
+    auto self = TensorDesc({2, 3}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 1);
+    auto index = TensorDesc({1}, ACL_INT64, ACL_FORMAT_ND).Value(std::vector<int64_t>{0});
+    auto value = ScalarDesc(1.0);
+    auto out = TensorDesc({2, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnIndexFill, INPUT(self, 0L, index, value), OUTPUT(out));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+}
+
+// DAV_9202（960PR）分支：覆盖 CheckDtypeValid 的 960PR dtype 列表校验
+TEST(InplaceIndexFillArchCoverage, Accepts960PrDtypePath)
+{
+    op::NpuArchManager arch(NpuArch::DAV_9202);
+    auto self = TensorDesc({2, 3}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 1);
+    auto index = TensorDesc({1}, ACL_INT64, ACL_FORMAT_ND).Value(std::vector<int64_t>{0});
+    auto value = ScalarDesc(1.0);
+    auto out = TensorDesc({2, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnIndexFill, INPUT(self, 0L, index, value), OUTPUT(out));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+}

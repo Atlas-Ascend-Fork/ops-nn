@@ -14,6 +14,6 @@ add_kernel_sources(
 )
 add_kernel_sources(
     KERNEL_SRC arch35/apply_adam_w_quant.cpp
-    COMPUTE_UNITS ascend950 ascend350 ascend960dt ascend960pr
+    COMPUTE_UNITS dav_3510 dav_9201 dav_9202
     AUTO_SYNC false
 )

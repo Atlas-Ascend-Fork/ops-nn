@@ -26,6 +26,7 @@
  * 该"proto 与实现不自洽"是本族常态，已在 README 显式声明。
  */
 #include "register/op_def_registry.h"
+#include "op_common/op_host/util/op_arch_helper.h"
 
 namespace ops {
 
@@ -72,10 +73,9 @@ public:
             .DynamicShapeSupportFlag(true) // 支持 -1（UNKNOWN_DIM）
             .PrecisionReduceFlag(false)    // 对齐 ascend910b precision_reduce.flag=false
             .ExtendCfgInfo("opInterface.value", "sgd");
-        this->AICore().AddConfig("ascend950", aicoreConfig);
-        this->AICore().AddConfig("ascend960dt", aicoreConfig);
-        this->AICore().AddConfig("ascend960pr", aicoreConfig);
-        this->AICore().AddConfig("ascend350", aicoreConfig);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_3510, aicoreConfig);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9201, aicoreConfig);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9202, aicoreConfig);
     }
 };
 

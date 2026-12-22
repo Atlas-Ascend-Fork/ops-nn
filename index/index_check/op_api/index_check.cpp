@@ -20,6 +20,7 @@
 #include "opdev/op_dfx.h"
 #include "opdev/platform.h"
 #include "op_api/aclnn_util_nn.h"
+#include "op_common/op_host/util/op_const_def.h"
 
 using namespace op;
 
@@ -64,7 +65,7 @@ void IndexCheck(const aclTensor* bounds, const aclTensorList* indices, aclOpExec
         return;
     }
     auto curArch = GetCurrentPlatformInfo().GetCurNpuArch();
-    if (curArch != NpuArch::DAV_2201 && !Ops::NN::AclnnUtil::IsRegbase(curArch)) {
+    if (curArch != Ops::Base::DAV_2201 && !Ops::NN::AclnnUtil::IsRegbase(curArch)) {
         OP_LOGD("IndexCheck is not supported on current platform, skip.");
         return;
     }

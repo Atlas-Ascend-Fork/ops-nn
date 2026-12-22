@@ -21,6 +21,7 @@
 #include "opdev/make_op_executor.h"
 #include "op_api/aclnn_util_nn.h"
 #include "aclnn_kernels/common/op_error_check.h"
+#include "op_common/op_host/util/op_const_def.h"
 
 using namespace op;
 
@@ -63,7 +64,7 @@ static bool CheckDtypeValid(const aclTensor* self, const aclTensor* index, const
 
     // 仅910B支持BF16
     if (self->GetDataType() == DataType::DT_BF16) {
-        if (GetCurrentPlatformInfo().GetCurNpuArch() != NpuArch::DAV_2201 && !Ops::NN::AclnnUtil::IsRegbase()) {
+        if (GetCurrentPlatformInfo().GetCurNpuArch() != Ops::Base::DAV_2201 && !Ops::NN::AclnnUtil::IsRegbase()) {
             OP_LOGE(ACLNN_ERR_PARAM_INVALID,
                     "take operator doesn't support [%s], except on ASCEND910B or ASCEND950 chip",
                     op::ToString(self->GetDataType()).GetString());

@@ -29,6 +29,7 @@
 #include "opdev/op_dfx.h"
 #include "opdev/platform.h"
 #include "op_api/aclnn_util_nn.h"
+#include "op_common/op_host/util/op_const_def.h"
 
 using namespace op;
 
@@ -95,7 +96,7 @@ static const std::initializer_list<DataType>& GetDtypeSupportList()
     auto ver = GetCurrentPlatformInfo().GetCurNpuArch();
     if (Ops::NN::AclnnUtil::IsRegbase(ver)) {
         return DTYPE_SUPPORT_LIST_950;
-    } else if (ver == NpuArch::DAV_2201) {
+    } else if (ver == Ops::Base::DAV_2201) {
         return DTYPE_SUPPORT_LIST_2201;
     } else {
         return DTYPE_SUPPORT_LIST;

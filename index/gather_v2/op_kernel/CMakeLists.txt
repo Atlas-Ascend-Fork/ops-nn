@@ -13,6 +13,7 @@ add_kernel_sources(
     KERNEL_SRC arch35/gather_v2_apt.cpp
     COMPUTE_UNITS dav_3510 mc62
     IMPL_MODE high_performance,high_precision,support_out_of_bound_index
+    AUTO_SYNC false
     OPTIONS "--cce-no-dcache-flush"
 )
 add_kernel_sources(
@@ -25,6 +26,7 @@ add_kernel_sources(
     KERNEL_SRC arch92/gather_v2_apt.cpp
     COMPUTE_UNITS dav_9201 dav_9202
     IMPL_MODE high_performance,high_precision,support_out_of_bound_index
+    AUTO_SYNC false
     OPTIONS "--cce-no-dcache-flush"
 )
 # arch31(kirinx90/kirin9030) 使用 arch31/gather_v2.cpp 作为 kernel 入口

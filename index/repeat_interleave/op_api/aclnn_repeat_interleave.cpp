@@ -26,6 +26,7 @@
 #include "opdev/op_dfx.h"
 #include "opdev/op_executor.h"
 #include "opdev/tensor_view_utils.h"
+#include "op_common/op_host/util/op_const_def.h"
 
 using namespace op;
 #ifdef __cplusplus
@@ -81,7 +82,7 @@ static const std::initializer_list<op::DataType> BIG_SHAPE_DTYPE_SUPPORT_LIST = 
 
 static bool IsRepeatInterleaveV2Support(const aclTensor* x, const aclTensor* repeats, int64_t axis, int64_t outputSize)
 {
-    if (GetCurrentPlatformInfo().GetCurNpuArch() != NpuArch::DAV_2201) {
+    if (GetCurrentPlatformInfo().GetCurNpuArch() != Ops::Base::DAV_2201) {
         return false;
     }
 

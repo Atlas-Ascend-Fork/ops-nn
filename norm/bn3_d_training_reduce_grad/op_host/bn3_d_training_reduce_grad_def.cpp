@@ -14,6 +14,7 @@
  */
 
 #include "register/op_def_registry.h" // OpDef 基类与算子注册宏
+#include "op_common/op_host/util/op_arch_helper.h"
 
 namespace ops {
 
@@ -75,13 +76,10 @@ public:
             .DynamicShapeSupportFlag(true) // Support variable shapes at runtime
             .NeedCheckSupportFlag(false)   // Skip chip support check
             .PrecisionReduceFlag(true)     // Allow FP32→FP16 precision reduction
-            .ExtendCfgInfo("opFile.value",
-                           "bn3_d_training_reduce_grad") // Links to kernel file bn3_d_training_reduce_grad.cpp
             .ExtendCfgInfo("opInterface.value", "bn3_d_training_reduce_grad");
-        this->AICore().AddConfig("ascend950", aiCoreConfig);
-        this->AICore().AddConfig("ascend960dt", aiCoreConfig);
-        this->AICore().AddConfig("ascend960pr", aiCoreConfig);
-        this->AICore().AddConfig("ascend350", aiCoreConfig);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_3510, aiCoreConfig);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9201, aiCoreConfig);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9202, aiCoreConfig);
     }
 };
 

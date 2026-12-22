@@ -26,6 +26,7 @@
 #include "opdev/op_dfx.h"
 #include "opdev/op_executor.h"
 #include "op_api/aclnn_util_nn.h"
+#include "op_common/op_host/util/op_const_def.h"
 
 using namespace op;
 #ifdef __cplusplus
@@ -60,7 +61,7 @@ static bool CheckDtypeValid(const aclTensor* data, const aclTensor* indices, con
     OP_CHECK_DTYPE_NOT_MATCH(out, data->GetDataType(), return false);
 
     if (data->GetDataType() == op::DataType::DT_BF16 &&
-        (GetCurrentPlatformInfo().GetCurNpuArch() != NpuArch::DAV_2201) && (!Ops::NN::AclnnUtil::IsRegbase())) {
+        (GetCurrentPlatformInfo().GetCurNpuArch() != Ops::Base::DAV_2201) && (!Ops::NN::AclnnUtil::IsRegbase())) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "data dtype %s is unsupported by the current SOC version.",
                 op::ToString(data->GetDataType()).GetString());
         return false;

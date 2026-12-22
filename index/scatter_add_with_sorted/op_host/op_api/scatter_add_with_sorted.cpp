@@ -17,6 +17,7 @@
 #include "opdev/op_dfx.h"
 #include "opdev/platform.h"
 #include "op_api/aclnn_util_nn.h"
+#include "op_common/op_host/util/op_const_def.h"
 
 using namespace op;
 
@@ -29,7 +30,7 @@ const aclTensor* ScatterAddWithSorted(const aclTensor* self, const aclTensor* va
     L0_DFX(ScatterAddWithSorted, self, value, sorted_index, pos);
     // ASCEND950平台支持DT_FLOAT, DT_FLOAT16, DT_INT32, DT_BF16
     auto npuArch = GetCurrentPlatformInfo().GetCurNpuArch();
-    if (npuArch != NpuArch::DAV_2201 && !Ops::NN::AclnnUtil::IsRegbase(npuArch)) {
+    if (npuArch != Ops::Base::DAV_2201 && !Ops::NN::AclnnUtil::IsRegbase(npuArch)) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID,
                 "[ScatterAddWithSorted] only support ASCEND910B, ASCEND910_93 and RegBase platforms(Ascend950, "
                 "Ascend960DT, Ascend960PR). Got architecture %d.",

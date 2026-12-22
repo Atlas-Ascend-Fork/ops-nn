@@ -23,6 +23,7 @@
 #include "opdev/aicpu/aicpu_task.h"
 #include "opdev/platform.h"
 #include "op_api/aclnn_util_nn.h"
+#include "op_common/op_host/util/op_const_def.h"
 
 using namespace op;
 
@@ -38,7 +39,7 @@ static const std::initializer_list<op::DataType> AICORE_DTYPE_SUPPORT_LIST_REGBA
 
 static bool CheckSupportV1(const aclTensor* self, const aclTensor* mask, const aclTensor* source)
 {
-    if (GetCurrentPlatformInfo().GetCurNpuArch() != NpuArch::DAV_2201) {
+    if (GetCurrentPlatformInfo().GetCurNpuArch() != Ops::Base::DAV_2201) {
         return false;
     }
     auto maskShape = mask->GetViewShape();

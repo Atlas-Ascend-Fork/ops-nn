@@ -31,6 +31,7 @@
 #include "opdev/framework_op.h"
 #include "opdev/tensor_view_utils.h"
 #include "op_api/aclnn_util_nn.h"
+#include "op_common/op_host/util/op_const_def.h"
 
 using namespace op;
 #ifdef __cplusplus
@@ -115,11 +116,11 @@ static bool CheckDtypeValid(const aclTensor* self, const aclScalar* value, const
     // 检查self的数据类型是否在算子的支持列表内
     auto socVersion = GetCurrentPlatformInfo().GetSocVersion();
     auto npuArch = GetCurrentPlatformInfo().GetCurNpuArch();
-    if (npuArch == NpuArch::DAV_9201) {
+    if (npuArch == Ops::Base::DAV_9201) {
         // 仅 960DT（DAV_9201）支持 fp4 系列 dtype
         OP_CHECK_DTYPE_NOT_SUPPORT(self, DTYPE_960_SUPPORT_LIST, return false);
         OP_CHECK_DTYPE_NOT_SUPPORT(value, DTYPE_960_SUPPORT_LIST, return false);
-    } else if (npuArch == NpuArch::DAV_9202) {
+    } else if (npuArch == Ops::Base::DAV_9202) {
         // 960PR 不支持 fp4，dtype 能力与 IndexFillD 兜底内核对齐
         OP_CHECK_DTYPE_NOT_SUPPORT(self, DTYPE_960PR_SUPPORT_LIST, return false);
     } else if (Ops::NN::AclnnUtil::IsRegbase()) {
@@ -396,8 +397,8 @@ aclnnStatus aclnnIndexFillTensorGetWorkspaceSize(const aclTensor* self, int64_t 
     auto npuArch = GetCurrentPlatformInfo().GetCurNpuArch();
     // 仅 960DT（DAV_9201）强制走 AiCore（IndexFill 内核仅注册 ascend960dt）；
     // 960PR（DAV_9202）走 IndexFillD 兜底路径（内核已注册 ascend960pr）
-    if (npuArch == NpuArch::DAV_9201 || (npuArch != NpuArch::DAV_9202 && Ops::NN::AclnnUtil::IsRegbase() &&
-                                         CheckType(self->GetDataType(), DTYPE_950_SUPPORT_LIST))) {
+    if (npuArch == Ops::Base::DAV_9201 || (npuArch != Ops::Base::DAV_9202 && Ops::NN::AclnnUtil::IsRegbase() &&
+                                           CheckType(self->GetDataType(), DTYPE_950_SUPPORT_LIST))) {
         return IndexFillAiCore(self, dim, index, value, out, workspaceSize, executor, uniqueExecutor);
     }
 

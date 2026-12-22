@@ -18,6 +18,7 @@
 #include "opdev/op_dfx.h"
 #include "opdev/platform.h"
 #include "op_api/aclnn_util_nn.h"
+#include "op_common/op_host/util/op_const_def.h"
 
 using namespace op;
 
@@ -661,7 +662,7 @@ static bool BaseCheck(const aclTensor* data, const aclTensor* indices, const acl
     }
     // 仅支持DAV_2201
     auto curArch = GetCurrentPlatformInfo().GetCurNpuArch();
-    if (curArch != NpuArch::DAV_2201) {
+    if (curArch != Ops::Base::DAV_2201) {
         OP_LOGD("ScatterElementsV2 No Transpose only support for DAV_2201");
         return false;
     }

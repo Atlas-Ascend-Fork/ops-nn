@@ -8,3 +8,8 @@
 # ============================================================================
 
 add_modules_sources(HOSTNAME ${OPHOST_NAME} MODE PRIVATE DIR ${CMAKE_CURRENT_SOURCE_DIR} OPTYPE index_check ACLNNTYPE aclnn_exclude)
+
+add_kernel_sources(
+    KERNEL_SRC index_check.cpp
+    COMPUTE_UNITS dav_3510 dav_9201 dav_9202
+)

@@ -356,7 +356,7 @@ aclnnStatus aclnnScatterNdUpdateGetWorkspaceSize(aclTensor* varRef, const aclTen
             // arch35：非索引轴连续，索引轴非连续 → 通用 view 优化路径
             return ProcessNonContiguousCase(varRef, indices, updates, workspaceSize, executor, uniqueExecutor);
         }
-        if (socVersion == NpuArch::DAV_2201 && IsSupportNonContiguousArch22(varRef, indexAxisNum)) {
+        if (socVersion == Ops::Base::DAV_2201 && IsSupportNonContiguousArch22(varRef, indexAxisNum)) {
             // arch22：仅支持 var.stride[0] 非连续、其余 stride 连续 → 透传给 arch22 tiling/kernel
             return ProcessNonContiguousCase(varRef, indices, updates, workspaceSize, executor, uniqueExecutor);
         }

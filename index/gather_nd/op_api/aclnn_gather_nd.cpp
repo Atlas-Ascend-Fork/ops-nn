@@ -24,6 +24,7 @@
 #include "opdev/tensor_view_utils.h"
 #include "opdev/platform.h"
 #include "op_api/aclnn_util_nn.h"
+#include "op_common/op_host/util/op_const_def.h"
 
 using namespace op;
 
@@ -95,12 +96,12 @@ static const std::initializer_list<DataType>& GetOutDtypeSupportList()
         case Ops::Base::DAV_9201: {
             return DTYPE_SUPPORT_LIST_950;
         }
-        case NpuArch::DAV_2201: {
+        case Ops::Base::DAV_2201: {
             return DTYPE_SUPPORT_LIST_910B;
         }
-        case NpuArch::DAV_2002:
+        case Ops::Base::DAV_2002:
             return DTYPE_SUPPORT_LIST_310P;
-        case NpuArch::DAV_1001:
+        case Ops::Base::DAV_1001:
             return DTYPE_SUPPORT_LIST_910;
         default: {
             SocVersion socVersion = GetCurrentPlatformInfo().GetSocVersion();

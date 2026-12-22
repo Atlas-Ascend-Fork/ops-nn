@@ -20,3 +20,10 @@ add_kernel_sources(
     COMPUTE_UNITS kirinx90 kirin9030
     IMPL_MODE high_performance,high_precision,support_out_of_bound_index
 )
+
+add_kernel_sources(
+    KERNEL_SRC scatter_nd_update_apt.cpp
+    COMPUTE_UNITS dav_3510 dav_9201 dav_9202
+    IMPL_MODE high_performance,high_precision,support_out_of_bound_index
+    OPTIONS "--cce-no-dcache-flush"
+)

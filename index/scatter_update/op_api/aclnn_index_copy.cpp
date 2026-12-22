@@ -34,6 +34,7 @@
 #include "op_api/aclnn_util_nn.h"
 #include "runtime/context.h"
 #include "acl/acl_rt.h"
+#include "op_common/op_host/util/op_const_def.h"
 
 using namespace op;
 #ifdef __cplusplus
@@ -115,8 +116,8 @@ static const std::initializer_list<DataType>& GetDtypeSupportList()
     if (GetCurrentPlatformInfo().GetSocVersion() == SocVersion::ASCEND910B ||
         GetCurrentPlatformInfo().GetSocVersion() == SocVersion::ASCEND910_93) {
         return SELF_DTYPE_SUPPORT_LIST_910B;
-    } else if (GetCurrentPlatformInfo().GetCurNpuArch() == NpuArch::DAV_9201 ||
-               GetCurrentPlatformInfo().GetCurNpuArch() == NpuArch::DAV_9202) {
+    } else if (GetCurrentPlatformInfo().GetCurNpuArch() == Ops::Base::DAV_9201 ||
+               GetCurrentPlatformInfo().GetCurNpuArch() == Ops::Base::DAV_9202) {
         return SELF_DTYPE_SUPPORT_LIST_960DT;
     } else if (Ops::NN::AclnnUtil::IsRegbase()) {
         return SELF_DTYPE_SUPPORT_LIST_950;

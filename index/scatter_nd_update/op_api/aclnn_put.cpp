@@ -29,6 +29,7 @@
 #include "opdev/tensor_view_utils.h"
 #include "opdev/platform.h"
 #include "op_api/aclnn_util_nn.h"
+#include "op_common/op_host/util/op_const_def.h"
 
 using namespace op;
 #ifdef __cplusplus
@@ -77,7 +78,7 @@ static bool CheckNotNull(const aclTensor* self, const aclTensor* index, const ac
 
 static const std::initializer_list<DataType>& GetDtypeSupportList(bool accumulate)
 {
-    if (((GetCurrentPlatformInfo().GetCurNpuArch() == NpuArch::DAV_2201) || Ops::NN::AclnnUtil::IsRegbase()) &&
+    if (((GetCurrentPlatformInfo().GetCurNpuArch() == Ops::Base::DAV_2201) || Ops::NN::AclnnUtil::IsRegbase()) &&
         accumulate == false) {
         return ASCEND910B_DTYPE_DTYPE_SUPPORT_LIST;
     } else {

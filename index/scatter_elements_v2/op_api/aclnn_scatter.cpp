@@ -44,6 +44,7 @@
 #include "op_api/aclnn_util_nn.h"
 #include "runtime/context.h"
 #include "acl/acl_rt.h"
+#include "op_common/op_host/util/op_const_def.h"
 
 using namespace op;
 #ifdef __cplusplus
@@ -107,7 +108,7 @@ static bool IsUseScatterAddWithSorted(const aclTensor* varRef, const aclTensor* 
 static const std::initializer_list<DataType>& GetDtypeSupportList()
 {
     auto curArch = GetCurrentPlatformInfo().GetCurNpuArch();
-    if (curArch == NpuArch::DAV_2201 || Ops::NN::AclnnUtil::IsRegbase(curArch)) {
+    if (curArch == Ops::Base::DAV_2201 || Ops::NN::AclnnUtil::IsRegbase(curArch)) {
         return ASCEND910B_DTYPE_SUPPORT_LIST;
     } else {
         return ASCEND910_DTYPE_SUPPORT_LIST;
@@ -353,7 +354,7 @@ static const aclTensor* InitializeTensor(const aclTensor* x, aclOpExecutor* exec
 static bool IsArch22BoolOverwrite(const aclTensor* self, int64_t reduce)
 {
     return self->GetDataType() == op::DataType::DT_BOOL && reduce == REDUCE_NONE &&
-           GetCurrentPlatformInfo().GetCurNpuArch() == NpuArch::DAV_2201;
+           GetCurrentPlatformInfo().GetCurNpuArch() == Ops::Base::DAV_2201;
 }
 
 static aclnnStatus ExecScatterNoTranspose(const aclTensor* self, int64_t dim, const aclTensor* index,
@@ -704,7 +705,7 @@ static aclnnStatus ExecScatterBase(const aclTensor* self, int64_t dim, const acl
     ret = CheckParams2(self, index, src, out, dim);
     CHECK_RET(ret == ACLNN_SUCCESS, ret);
 
-    if (GetCurrentPlatformInfo().GetCurNpuArch() == NpuArch::DAV_2201 && reduce == REDUCE_MAX) {
+    if (GetCurrentPlatformInfo().GetCurNpuArch() == Ops::Base::DAV_2201 && reduce == REDUCE_MAX) {
         return ExecScatterReduceMax(selfContiguous, index, srcContiguous, out, includeSelf, executor);
     }
 
@@ -714,7 +715,7 @@ static aclnnStatus ExecScatterBase(const aclTensor* self, int64_t dim, const acl
     bool flag910b = false;
     bool flagRebase = false;
     auto selfType = selfContiguous->GetDataType();
-    if (curArch == NpuArch::DAV_2201 || Ops::NN::AclnnUtil::IsRegbase(curArch)) {
+    if (curArch == Ops::Base::DAV_2201 || Ops::NN::AclnnUtil::IsRegbase(curArch)) {
         aicoreSupport = CheckType(selfType, AICORE_910B_DTYPE_SUPPORT_LIST);
         scatterAddRegbaseSupport = CheckType(selfType, SCATTER_ADD_AICORE_REGBASE_DTYPE_SUPPORT_LIST);
         flag910b = !(Ops::NN::AclnnUtil::IsRegbase(curArch));
@@ -732,7 +733,7 @@ static aclnnStatus ExecScatterBase(const aclTensor* self, int64_t dim, const acl
         aicoreSupport = CheckType(selfContiguous->GetDataType(), AICORE_DTYPE_SUPPORT_LIST);
     }
 
-    aicoreSupport = aicoreSupport && (curArch != NpuArch::DAV_2002);
+    aicoreSupport = aicoreSupport && (curArch != Ops::Base::DAV_2002);
     // Keep Ascend 960 on ScatterElementsV2 until the ScatterAdd shortcut is registered there.
     scatterAddRegbaseSupport = scatterAddRegbaseSupport && (reduction == REDUCTION_ADD) &&
                                Ops::NN::AclnnUtil::IsRegbase(curArch);
@@ -951,7 +952,7 @@ static aclnnStatus ExecScatterGetWorkspaceSize(const aclTensor* self, int64_t di
     OP_CHECK(uniqueExecutor.get() != nullptr,
              OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_CREATE_EXECUTOR, "CREATE_EXECUTOR failed!"),
              return ACLNN_ERR_INNER_CREATE_EXECUTOR);
-    bool supportNoTranspose = !(GetCurrentPlatformInfo().GetCurNpuArch() == NpuArch::DAV_2201 &&
+    bool supportNoTranspose = !(GetCurrentPlatformInfo().GetCurNpuArch() == Ops::Base::DAV_2201 &&
                                 reduce == REDUCE_MAX) &&
                               includeSelf && l0op::SupportNoTranspose(self, index, src, dim, GetReduceStr(reduce));
     aclnnStatus ret;
@@ -984,7 +985,7 @@ static aclnnStatus ExecScatterReduceGetWorkspaceSize(const aclTensor* self, int6
 
     // The arch35 kernel reused on 960 always includes self in add/mul reductions.
     auto curArch = GetCurrentPlatformInfo().GetCurNpuArch();
-    if ((curArch == NpuArch::DAV_9201 || curArch == NpuArch::DAV_9202) &&
+    if ((curArch == Ops::Base::DAV_9201 || curArch == Ops::Base::DAV_9202) &&
         (reduce == REDUCE_ADD || reduce == REDUCE_MUL)) {
         CHECK_COND(includeSelf, ACLNN_ERR_PARAM_INVALID,
                    "ScatterReduce add/mul on Ascend 960 requires include_self=true.");
@@ -1157,8 +1158,8 @@ aclnnStatus aclnnScatterReduceGetWorkspaceSize(const aclTensor* self, int64_t di
 
     // A2/A3 support FP32 sum and first-axis FP32/FP16/BF16 max.
     // Each path validates its AI Core shape constraints before dispatch.
-    // 310P (NpuArch::DAV_2002) is not affected.
-    if (reduce == REDUCE_MAX && GetCurrentPlatformInfo().GetCurNpuArch() == NpuArch::DAV_2201) {
+    // 310P (Ops::Base::DAV_2002) is not affected.
+    if (reduce == REDUCE_MAX && GetCurrentPlatformInfo().GetCurNpuArch() == Ops::Base::DAV_2201) {
         auto status = CheckParams(self, index, src, out);
         CHECK_RET(status == ACLNN_SUCCESS, status);
         status = CheckScatterReduceMaxParams(self, index, src, out, dim);
@@ -1166,7 +1167,7 @@ aclnnStatus aclnnScatterReduceGetWorkspaceSize(const aclTensor* self, int64_t di
     }
     if (self != nullptr) {
         auto curArch = GetCurrentPlatformInfo().GetCurNpuArch();
-        if (curArch == NpuArch::DAV_2201) {
+        if (curArch == Ops::Base::DAV_2201) {
             const std::string& reduction = GetReduceStr(reduce);
             if (!(self->GetDataType() == op::DataType::DT_FLOAT && reduction == REDUCTION_ADD) &&
                 reduce != REDUCE_MAX) {
@@ -1243,8 +1244,8 @@ aclnnStatus aclnnInplaceScatterReduceGetWorkspaceSize(aclTensor* selfRef, int64_
 
     // A2/A3 support FP32 sum and first-axis FP32/FP16/BF16 max.
     // Each path validates its AI Core shape constraints before dispatch.
-    // 310P (NpuArch::DAV_2002) is not affected.
-    if (reduce == REDUCE_MAX && GetCurrentPlatformInfo().GetCurNpuArch() == NpuArch::DAV_2201) {
+    // 310P (Ops::Base::DAV_2002) is not affected.
+    if (reduce == REDUCE_MAX && GetCurrentPlatformInfo().GetCurNpuArch() == Ops::Base::DAV_2201) {
         auto status = CheckParams(selfRef, index, src, selfRef);
         CHECK_RET(status == ACLNN_SUCCESS, status);
         status = CheckScatterReduceMaxParams(selfRef, index, src, selfRef, dim);
@@ -1252,7 +1253,7 @@ aclnnStatus aclnnInplaceScatterReduceGetWorkspaceSize(aclTensor* selfRef, int64_
     }
     if (selfRef != nullptr) {
         auto curArch = GetCurrentPlatformInfo().GetCurNpuArch();
-        if (curArch == NpuArch::DAV_2201) {
+        if (curArch == Ops::Base::DAV_2201) {
             const std::string& reduction = GetReduceStr(reduce);
             if (!(selfRef->GetDataType() == op::DataType::DT_FLOAT && reduction == REDUCTION_ADD) &&
                 reduce != REDUCE_MAX) {

@@ -22,6 +22,7 @@
 #include "op_api/aclnn_util_nn.h"
 #include "aclnn_kernels/common/op_error_check.h"
 #include "../../../common/inc/op_host/op_const_def_nn.h"
+#include "op_common/op_host/util/op_const_def.h"
 
 using namespace op;
 namespace l0op {
@@ -48,8 +49,8 @@ static const std::initializer_list<op::DataType> ASCEND960DT_AICORE_DTYPE_SUPPOR
 inline static bool IsAiCoreSupport(const aclTensor* self)
 {
     // ScatterNdUpdate只需要判断self
-    if (GetCurrentPlatformInfo().GetCurNpuArch() == NpuArch::DAV_9201 ||
-        GetCurrentPlatformInfo().GetCurNpuArch() == NpuArch::DAV_9202) {
+    if (GetCurrentPlatformInfo().GetCurNpuArch() == Ops::Base::DAV_9201 ||
+        GetCurrentPlatformInfo().GetCurNpuArch() == Ops::Base::DAV_9202) {
         return CheckType(self->GetDataType(), ASCEND960DT_AICORE_DTYPE_SUPPORT_LIST);
     }
     if (Ops::NN::AclnnUtil::IsRegbase()) {

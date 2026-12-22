@@ -11,4 +11,5 @@
 add_kernel_sources(
     KERNEL_SRC arch35/scatter_add_with_sorted.cpp
     COMPUTE_UNITS dav_3510 dav_9201 dav_9202
+    AUTO_SYNC false
 )

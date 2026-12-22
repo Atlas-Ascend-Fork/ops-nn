@@ -422,3 +422,33 @@ TEST_F(l2GatherNdTest, ascend910B2_l2_gather_nd_case_bfloat16_002)
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
     EXPECT_EQ(aclRet, ACL_SUCCESS);
 }
+
+// DAV_2002（310P）分支：覆盖 GetOutDtypeSupportList 的 310P dtype 列表
+TEST_F(l2GatherNdTest, l2_gather_nd_case_arch_310p_dtype_list)
+{
+    NpuArchManager arch(NpuArch::DAV_2002);
+    auto selfDesc = TensorDesc({2, 2}, ACL_FLOAT, ACL_FORMAT_ND).Value(vector<float>{1.1, 1.2, 1.3, 1.4});
+    auto indexDesc = TensorDesc({2, 2}, ACL_INT32, ACL_FORMAT_ND).Value(vector<int32_t>{0, 0, 1, 1});
+    bool negativeIndexSupport = false;
+    auto outputDesc = TensorDesc({2}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnGatherNd, INPUT(selfDesc, indexDesc, negativeIndexSupport), OUTPUT(outputDesc));
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+// DAV_1001（910）分支：覆盖 GetOutDtypeSupportList 的 910 dtype 列表
+TEST_F(l2GatherNdTest, l2_gather_nd_case_arch_910_dtype_list)
+{
+    NpuArchManager arch(NpuArch::DAV_1001);
+    auto selfDesc = TensorDesc({2, 2}, ACL_FLOAT, ACL_FORMAT_ND).Value(vector<float>{1.1, 1.2, 1.3, 1.4});
+    auto indexDesc = TensorDesc({2, 2}, ACL_INT32, ACL_FORMAT_ND).Value(vector<int32_t>{0, 0, 1, 1});
+    bool negativeIndexSupport = false;
+    auto outputDesc = TensorDesc({2}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnGatherNd, INPUT(selfDesc, indexDesc, negativeIndexSupport), OUTPUT(outputDesc));
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}

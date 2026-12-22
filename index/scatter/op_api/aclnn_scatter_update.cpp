@@ -26,6 +26,7 @@
 #include "opdev/op_dfx.h"
 #include "op_api/aclnn_util_nn.h"
 #include "opdev/op_executor.h"
+#include "op_common/op_host/util/op_const_def.h"
 
 using namespace op;
 #ifdef __cplusplus
@@ -60,7 +61,7 @@ static inline const std::initializer_list<op::DataType>& GetDtypeSupportListBySo
 
 static inline bool CheckSocVersionIsSupportBf16(void)
 {
-    return GetCurrentPlatformInfo().GetCurNpuArch() == NpuArch::DAV_2201 || Ops::NN::AclnnUtil::IsRegbase();
+    return GetCurrentPlatformInfo().GetCurNpuArch() == Ops::Base::DAV_2201 || Ops::NN::AclnnUtil::IsRegbase();
 }
 
 static inline bool CheckNotNull(aclTensor* data, const aclTensor* indices, const aclTensor* updates)

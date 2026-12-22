@@ -16,6 +16,7 @@
 #include "opdev/platform.h"
 #include "op_api/aclnn_util_nn.h"
 #include "aclnn_kernels/common/op_error_check.h"
+#include "op_common/op_host/util/op_const_def.h"
 
 using namespace op;
 
@@ -55,7 +56,7 @@ static bool IsAiCoreSupport(const aclTensor* self, const aclTensor* indices, con
     auto checkIndicesType = CheckType(indices->GetDataType(), AICORE_DTYPE_SUPPORT_LIST_INDICES);
     auto checkAxisType = CheckType(axis->GetDataType(), AICORE_DTYPE_SUPPORT_LIST_AXIS);
     bool supportBF16 = self->GetDataType() == op::DataType::DT_BF16 &&
-                       (GetCurrentPlatformInfo().GetCurNpuArch() == NpuArch::DAV_2201);
+                       (GetCurrentPlatformInfo().GetCurNpuArch() == Ops::Base::DAV_2201);
     return ((checkSelfType || supportBF16) && checkIndicesType && checkAxisType);
 }
 

@@ -12,6 +12,7 @@
 #include <array>
 #include "gtest/gtest.h"
 #include "../../../op_api/aclnn_index_fill_tensor.h"
+#include "opdev/platform.h"
 #include "op_api_ut_common/tensor_desc.h"
 #include "op_api_ut_common/scalar_desc.h"
 #include "op_api_ut_common/op_api_ut.h"
@@ -653,6 +654,54 @@ TEST_F(l2_index_fill_tensor_test, test_index_fill_self0x3_out0x3)
     auto ut = OP_API_UT(aclnnIndexFillTensor, INPUT(tensor_self, dim, index, fillVal), OUTPUT(output_tensor));
 
     // SAMPLE: only test GetWorkspaceSize
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+// DAV_9201（960DT）分支：覆盖 CheckDtypeValid 的 960DT 分支和 AiCore 派发
+TEST_F(l2_index_fill_tensor_test, test_index_fill_arch_960dt)
+{
+    op::NpuArchManager arch(NpuArch::DAV_9201);
+    int64_t dim = 1;
+    auto tensor_self = TensorDesc({2, 3}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(-10, 10);
+    auto index = IntArrayDesc(vector<int64_t>{0, 2});
+    auto fillVal = ScalarDesc(static_cast<float>(1));
+    auto output_tensor = TensorDesc(tensor_self);
+
+    auto ut = OP_API_UT(aclnnIndexFillTensor, INPUT(tensor_self, dim, index, fillVal), OUTPUT(output_tensor));
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+// DAV_9202（960PR）分支：覆盖 CheckDtypeValid 的 960PR 分支
+TEST_F(l2_index_fill_tensor_test, test_index_fill_arch_960pr)
+{
+    op::NpuArchManager arch(NpuArch::DAV_9202);
+    int64_t dim = 1;
+    auto tensor_self = TensorDesc({2, 3}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(-10, 10);
+    auto index = IntArrayDesc(vector<int64_t>{0, 2});
+    auto fillVal = ScalarDesc(static_cast<float>(1));
+    auto output_tensor = TensorDesc(tensor_self);
+
+    auto ut = OP_API_UT(aclnnIndexFillTensor, INPUT(tensor_self, dim, index, fillVal), OUTPUT(output_tensor));
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+// DAV_3510（950）分支：覆盖 GetWorkspaceSize 中 IsRegbase + DTYPE_950 的短路条件
+TEST_F(l2_index_fill_tensor_test, test_index_fill_arch_950_regbase)
+{
+    op::NpuArchManager arch(NpuArch::DAV_3510);
+    int64_t dim = 1;
+    auto tensor_self = TensorDesc({2, 3}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(-10, 10);
+    auto index = IntArrayDesc(vector<int64_t>{0, 2});
+    auto fillVal = ScalarDesc(static_cast<float>(1));
+    auto output_tensor = TensorDesc(tensor_self);
+
+    auto ut = OP_API_UT(aclnnIndexFillTensor, INPUT(tensor_self, dim, index, fillVal), OUTPUT(output_tensor));
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
     EXPECT_EQ(aclRet, ACL_SUCCESS);

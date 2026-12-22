@@ -16,6 +16,7 @@
  */
 
 #include "../../foreach_utils/op_host/foreach_proto_utils.h"
+#include "op_common/op_host/util/op_arch_helper.h"
 
 namespace ops {
 class ForeachNeg : public OpDef {
@@ -38,10 +39,9 @@ public:
             .UnknownShapeFormat(format_list)
             .AutoContiguous();
         OpAICoreConfig config_950 = GetA5CoreConfig();
-        this->AICore().AddConfig("ascend950", config_950);
-        this->AICore().AddConfig("ascend960dt", config_950);
-        this->AICore().AddConfig("ascend960pr", config_950);
-        this->AICore().AddConfig("ascend350", config_950);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_3510, config_950);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9201, config_950);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9202, config_950);
         this->AICore().AddConfig("ascend910_93");
         this->AICore().AddConfig("ascend910b");
 
@@ -61,8 +61,7 @@ private:
             .DynamicRankSupportFlag(true)
             .DynamicShapeSupportFlag(true)
             .NeedCheckSupportFlag(false)
-            .PrecisionReduceFlag(true)
-            .ExtendCfgInfo("opFile.value", "foreach_neg");
+            .PrecisionReduceFlag(true);
         config_950.Input("x")
             .ParamType(DYNAMIC)
             .DataType(tensor_dtype_list_950)

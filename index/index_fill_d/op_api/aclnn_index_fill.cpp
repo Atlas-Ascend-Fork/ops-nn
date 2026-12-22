@@ -34,6 +34,7 @@
 #include "opdev/framework_op.h"
 #include "opdev/tensor_view_utils.h"
 #include "op_api/aclnn_util_nn.h"
+#include "op_common/op_host/util/op_const_def.h"
 
 using namespace op;
 #ifdef __cplusplus
@@ -122,11 +123,11 @@ static bool CheckDtypeValid(const aclTensor* self, const aclScalar* value, const
     auto npuArch = GetCurrentPlatformInfo().GetCurNpuArch();
     if (socVersion == SocVersion::ASCEND910B || socVersion == SocVersion::ASCEND910_93) {
         OP_CHECK_DTYPE_NOT_SUPPORT(self, DTYPE_910B_SUPPORT_LIST, return false);
-    } else if (npuArch == NpuArch::DAV_9201) {
+    } else if (npuArch == Ops::Base::DAV_9201) {
         // 仅 960DT（DAV_9201）支持 fp4 系列 dtype
         OP_CHECK_DTYPE_NOT_SUPPORT(self, DTYPE_960_SUPPORT_LIST, return false);
         OP_CHECK_DTYPE_NOT_SUPPORT(value, DTYPE_960_SUPPORT_LIST, return false);
-    } else if (npuArch == NpuArch::DAV_9202) {
+    } else if (npuArch == Ops::Base::DAV_9202) {
         // 960PR 不支持 fp4，dtype 能力与 IndexFillD 兜底内核对齐
         OP_CHECK_DTYPE_NOT_SUPPORT(self, DTYPE_960PR_SUPPORT_LIST, return false);
     } else if (Ops::NN::AclnnUtil::IsRegbase()) {
