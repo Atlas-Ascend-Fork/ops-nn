@@ -22,6 +22,7 @@ import numpy as np
 __spec__ = {
     "rms_norm_grad_quant": "RmsNormGradQuantTestSpec",
     "aclnnRmsNormGradQuant": "AclnnRmsNormGradQuantTestSpec",
+    "torch_npu._npu_rms_norm_backward_quant": "NpuRmsNormBackwardQuantSpec",
 }
 
 
@@ -357,6 +358,11 @@ class RmsNormGradQuantTestSpec:
     # numerical-neighbor comparison (requant), without overriding its limits.
     tolerance = {
         "int8": {"standard": "quant"},
+        # e2e (torch_npu._npu_rms_norm_backward_quant) 的 hifloat8(dst_type=290) 输出
+        # tensor 的 torch dtype 是 Byte(uint8)，TTK 按 uint8 走 binary_equal，1 ULP
+        # 舍入边界会误报。hifloat8 本质是浮点，按 uint8 量化语义绝对误差 <= 1（= 1
+        # ULP 位差）比对，与 kernel/aclnn 的 requant 路由一致。
+        "uint8": {"standard": "quant", "ptol": 0.001},
         "float32": {"standard": "mix_tolerance"},
     }
 
@@ -422,4 +428,106 @@ class AclnnRmsNormGradQuantTestSpec:
     golden = staticmethod(aclnn_rms_norm_grad_quant_golden)
     third_party = {"torch": AclnnRmsNormGradQuantTorchReference}
     customize_inputs = staticmethod(aclnn_rms_norm_grad_quant_inputs)
+    tolerance = RmsNormGradQuantTestSpec.tolerance
+
+
+def _e2e_kernel_dst_type(dst_type):
+    """e2e torch 枚举 dst_type（1=int8）→ 内核 dst_type（2=int8, 34=hifloat8）。"""
+    if dst_type is None or int(dst_type) == 1:
+        return 2
+    return 34
+
+
+def _npu_rms_norm_backward_quant_golden(
+    dy,
+    x,
+    rstd,
+    gamma,
+    scale_x,
+    offset_x=None,
+    div_mode=True,
+    quant_mode="static",
+    dst_type=1,
+    **kwargs,
+):
+    """torch_npu._npu_rms_norm_backward_quant 的 CPU 真值（torch 入）。
+
+    对齐 schema _npu_rms_norm_backward_quant(dy, x, rstd, gamma, scale_x, *,
+    offset_x=None, div_mode=True, quant_mode="static", dst_type=1) -> (dx, dgamma)。
+    与内核 RmsNormGradQuant 语义一致，返回 [dx_quant, dgamma]。
+    """
+    result = _torch_device_reference(
+        dy,
+        x,
+        rstd,
+        gamma,
+        scale_x,
+        offset_x=offset_x,
+        quant_mode=quant_mode,
+        div_mode=div_mode,
+        dst_type=_e2e_kernel_dst_type(dst_type),
+    )
+    if int(dst_type if dst_type is not None else 1) != 1:
+        # hifloat8：torch_npu 用 uint8(Byte) 承载其 8-bit 存储，golden 对齐算子输出 dtype
+        result[0] = result[0].view(np.uint8)
+    return result
+
+
+class NpuRmsNormBackwardQuantReference:
+    """torch_npu._npu_rms_norm_backward_quant 三方标杆：caller device 上原生 FP32 计算。"""
+
+    def __call__(
+        self,
+        dy,
+        x,
+        rstd,
+        gamma,
+        scale_x,
+        offset_x=None,
+        div_mode=True,
+        quant_mode="static",
+        dst_type=1,
+        **kwargs,
+    ):
+        result = _torch_device_reference(
+            dy,
+            x,
+            rstd,
+            gamma,
+            scale_x,
+            offset_x=offset_x,
+            quant_mode=quant_mode,
+            div_mode=div_mode,
+            dst_type=_e2e_kernel_dst_type(dst_type),
+        )
+        if int(dst_type if dst_type is not None else 1) != 1:
+            # hifloat8：torch_npu 用 uint8(Byte) 承载其 8-bit 存储，golden 对齐算子输出 dtype
+            result[0] = result[0].view(np.uint8)
+        return result
+
+
+def npu_rms_norm_backward_quant_inputs(
+    dy,
+    x,
+    rstd,
+    gamma,
+    scale_x,
+    offset_x=None,
+    div_mode=True,
+    quant_mode="static",
+    dst_type=1,
+    **kwargs,
+):
+    """torch_npu._npu_rms_norm_backward_quant 的输入生成：复用 kernel 修复逻辑。
+
+    与 kernel/aclnn 一致：随机 rstd 不代表一次真实 RMSNorm 前向，需由 x 重建；
+    scale_x 在 div_mode=True 时不得为 0（否则 golden 抛错），修复为 1。
+    """
+    return rms_norm_grad_quant_inputs(dy, x, rstd, gamma, scale_x, offset_x)
+
+
+class NpuRmsNormBackwardQuantSpec:
+    golden = staticmethod(_npu_rms_norm_backward_quant_golden)
+    third_party = {"torch": NpuRmsNormBackwardQuantReference}
+    customize_inputs = staticmethod(npu_rms_norm_backward_quant_inputs)
     tolerance = RmsNormGradQuantTestSpec.tolerance

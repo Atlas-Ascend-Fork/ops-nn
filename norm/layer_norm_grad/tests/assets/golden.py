@@ -10,9 +10,10 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------
 
-"""LayerNormGrad golden（TTK kernel / GEIR 模式）。
+"""LayerNormGrad golden（TTK kernel / GEIR / e2e 模式）。
 
-真值通路为 CPU 上的 torch.ops.aten.native_layer_norm_backward。
+kernel / GEIR 真值通路为 CPU 上的 torch.ops.aten.native_layer_norm_backward；
+e2e 真值通路为 TensorFlow 实现（对齐原生 FusedLayerNormGrad 语义）。
 全部输入先统一 cast 到同一计算精度再计算（cast 后整体升档，不混合）：
 默认 fp32（与算子内部 fp32 累加一致）；开启 --golden-mode Promote 时
 （框架把 fp32 入参升为 fp64，据此探测）整体用 fp64 算高精度真值。
@@ -20,9 +21,10 @@
 
 注册关系（GEIR 模式按 op_name 复用 kernel 条目，框架无独立 geir 键）：
 - kernel/GEIR : op_name = layer_norm_grad （框架规定 numpy 入/出参）
+- e2e         : api_name = npu_device.npu_device.gen_npu_ops.fused_layer_norm_grad
+                （原生 TF 接口 FusedLayerNormGrad，tf.Tensor 入/出参）
 
-本算子无 aclnn API（仓内无 op_api），e2e 的 aten 接口在 NPU 侧由
-LayerNormGradV3 通路承接，故仅提供 kernel/GEIR 真值。
+本算子无 aclnn API（仓内无 op_api）。
 
 计算公式（与 README 一致）：
     rstd     = 1 / sqrt(variance + epsilon)
@@ -47,7 +49,10 @@ __golden__ = {
     "kernel": {"layer_norm_grad": "layer_norm_grad_golden"},
 }
 
-__spec__ = {"layer_norm_grad": "LayerNormGradTestSpec"}
+__spec__ = {
+    "layer_norm_grad": "LayerNormGradTestSpec",
+    "npu_device.npu_device.gen_npu_ops.fused_layer_norm_grad": "TfLayerNormGradTestSpec",
+}
 
 # epsilon 取值与 tiling 一致（layer_norm_grad_tiling_base.cpp）：x 为 FLOAT 时 1e-12，否则 1e-5
 _EPSILON_FP32 = 1e-12
@@ -172,3 +177,87 @@ class LayerNormGradTorchThirdParty:
 class LayerNormGradTestSpec:
     golden = staticmethod(layer_norm_grad_golden)
     third_party = {"torch": LayerNormGradTorchThirdParty}
+
+
+# ---------------------------------------------------------------------------
+# e2e golden（npu_device fused_layer_norm_grad，tf.Tensor 入/出参）
+# ---------------------------------------------------------------------------
+def _epsilon_for(dtype):
+    """x 为 FP32 取 1e-12，否则（FP16/BF16）取 1e-5（与 tiling 一致）。"""
+    return _EPSILON_FP32 if "float32" in str(dtype).lower() else _EPSILON_HALF
+
+
+def _layer_norm_grad_tf(dy, x, variance, mean, gamma, epsilon):
+    """TensorFlow 实现 LayerNormGrad 语义，返回 [pd_x, pd_gamma, pd_beta]。
+
+    dy/x/variance/mean/gamma 为 tf.Tensor。归约轴由 gamma 的秩推出：gamma 恒
+    覆盖 x 尾部维度（normalized_suffix），故 normalized 维 = x 尾部
+    len(gamma.shape) 个维度，batch 维 = 其余前导维度。整体升到计算精度
+    （Promote 下 fp64，否则 fp32，对齐内核 fp32 累加）后按输出 dtype 回转
+    （pd_x 随 x，pd_gamma/pd_beta 随 gamma）。
+    """
+    import tensorflow as tf
+
+    rank = x.shape.rank
+    gamma_rank = gamma.shape.rank
+    norm_axes = list(range(rank - gamma_rank, rank))
+    batch_axes = list(range(0, rank - gamma_rank))
+
+    x_dtype = x.dtype
+    gamma_dtype = gamma.dtype
+    compute = (
+        tf.float64
+        if any(t.dtype == tf.float64 for t in (dy, x, variance, mean, gamma))
+        else tf.float32
+    )
+
+    dy_c = tf.cast(dy, compute)
+    x_c = tf.cast(x, compute)
+    variance_c = tf.cast(variance, compute)
+    mean_c = tf.cast(mean, compute)
+    gamma_c = tf.cast(gamma, compute)
+
+    rstd = tf.math.rsqrt(variance_c + tf.cast(epsilon, compute))
+    x_hat = (x_c - mean_c) * rstd
+    dy_g = dy_c * gamma_c
+
+    pd_x_c = (
+        dy_g
+        - tf.reduce_mean(dy_g, axis=norm_axes, keepdims=True)
+        - x_hat * tf.reduce_mean(dy_g * x_hat, axis=norm_axes, keepdims=True)
+    ) * rstd
+
+    if batch_axes:
+        pd_gamma_c = tf.reduce_sum(dy_c * x_hat, axis=batch_axes)
+        pd_beta_c = tf.reduce_sum(dy_c, axis=batch_axes)
+    else:
+        pd_gamma_c = dy_c * x_hat
+        pd_beta_c = dy_c
+
+    pd_x = tf.cast(pd_x_c, x_dtype)
+    pd_gamma = tf.cast(pd_gamma_c, gamma_dtype)
+    pd_beta = tf.cast(pd_beta_c, gamma_dtype)
+    return [pd_x, pd_gamma, pd_beta]
+
+
+class TfLayerNormGradRef:
+    """E2E 三方标杆（cross_check）：参数名对齐 npu_device fused_layer_norm_grad。"""
+
+    def __call__(self, dy, x, variance, mean, gamma, **kwargs):
+        epsilon = _epsilon_for(getattr(x, "dtype", "float32"))
+        return _layer_norm_grad_tf(dy, x, variance, mean, gamma, epsilon)
+
+
+class TfLayerNormGradTestSpec:
+    """E2E 流程：npu_device fused_layer_norm_grad（tf.Tensor 入/出）。
+
+    e2e 的 FusedLayerNormGrad 各输入同 dtype（仅 FP16/FP32），故 epsilon 直接
+    按 x 的 dtype 判定。
+    """
+
+    @staticmethod
+    def golden(dy, x, variance, mean, gamma, **kwargs):
+        epsilon = _epsilon_for(getattr(x, "dtype", "float32"))
+        return _layer_norm_grad_tf(dy, x, variance, mean, gamma, epsilon)
+
+    third_party = {"tf": TfLayerNormGradRef}

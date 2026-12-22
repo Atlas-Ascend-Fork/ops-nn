@@ -18,12 +18,14 @@ batch_norm_grad 仅支持 TensorFlow，不注册 torch / aclnn。
     kernel/GEIR : op_name = batch_norm_grad（numpy 入/出）。GEIR 复用 kernel 条目。
     e2e        : api_name = tf.raw_ops.FusedBatchNormGradV3（tf 入/出）。
 
-语义说明（kernel/GEIR 与 e2e 存在 SEMANTIC_DIFF，须分别给真值）：
-    - kernel/GEIR 走自定义 AscendC BatchNormGrad 算子，reserve_space_2 在
-      training 下保存的是 rstd（1/sqrt(var+eps)）而非 variance；inference 下
-      保存 variance。原生 TF 无对应 rstd 语义接口，故用 TF 小算子拼接公式实现。
-    - e2e 的 api_name 即原生 TF 算子 tf.raw_ops.FusedBatchNormGradV3，其
-      reserve_space_2 恒为 variance，故直接调用原生 TF 接口作真值。
+语义说明（kernel/GEIR 与 e2e 走同一 rstd 语义，共用同一套真值）：
+    - npu 侧 batch_norm_grad / FusedBatchNormGradV3 均落到自定义 AscendC
+      BatchNormGrad 算子，reserve_space_2 在 training 下保存的是 rstd
+      （1/sqrt(var+eps)）而非 variance；inference 下保存 variance。这与原生
+      TF FusedBatchNormGradV3 恒 variance 的语义存在 SEMANTIC_DIFF，原生 TF
+      无对应 rstd 语义接口，故 kernel/GEIR 与 e2e 均用 TF 小算子拼接公式
+      实现真值（training: rstd=rs2；inference: rstd=1/sqrt(rs2+eps)，
+      与原生 TF 一致）。
 
 kernel/GEIR 公式（N = 通道内元素数，归约除通道轴外的所有轴）：
     x_hat      = (x - mean) * rstd
@@ -273,32 +275,31 @@ def batch_norm_grad_e2e_golden(
     is_training=True,
     **kwargs,
 ):
-    """e2e golden：直接调用原生 TF 接口 tf.raw_ops.FusedBatchNormGradV3。
+    """e2e golden：与 kernel/GEIR 共用 rstd 语义公式。
 
-    原生 TF 语义下 reserve_space_2 恒为 variance，与 api_name 自洽；入参可
-    为 tf.Tensor 或 numpy，先转 numpy 再经 tf.convert_to_tensor 喂入。返回
-    5 路 numpy 输出，reserve_space_4/5 为原生 TF 产出的空 shape(0,) 张量
-    （FusedBatchNormGradShape 对这两路固定 Vector(0)，kernel 侧
-    allocate_output 为 TensorShape({0})）。
+    npu 侧 tf.raw_ops.FusedBatchNormGradV3 落到自定义 BatchNormGrad 算子，
+    与 kernel/GEIR 同源：reserve_space_2 在 training 下同样保存 rstd
+    （1/sqrt(var+eps)）而非 variance（inference 下保存 variance）。这与原生
+    TF 恒 variance 的语义存在 SEMANTIC_DIFF——若直接调原生 TF 接口作真值，
+    会把 rstd 当成 variance 再开方，training 下取值被放大（1/sqrt(rstd)），
+    x_backprop 溢出 fp16 → inf，与 npu 真值错位。故此处同样走
+    _tf_batch_norm_grad 的 rstd 公式（training: rstd=rs2；
+    inference: rstd=1/sqrt(rs2+eps)，与原生 TF 一致）。reserve_space_4/5
+    恒为空 shape(0,)，由 kernel golden 统一产出。
     """
-    dx_t, dscale_t, doffset_t, rs4_t, rs5_t = tf.raw_ops.FusedBatchNormGradV3(
-        y_backprop=tf.convert_to_tensor(_as_numpy(y_backprop)),
-        x=tf.convert_to_tensor(_as_numpy(x)),
-        scale=tf.convert_to_tensor(_as_numpy(scale)),
-        reserve_space_1=tf.convert_to_tensor(_as_numpy(reserve_space_1)),
-        reserve_space_2=tf.convert_to_tensor(_as_numpy(reserve_space_2)),
-        reserve_space_3=tf.convert_to_tensor(_as_numpy(reserve_space_3)),
-        epsilon=float(epsilon),
-        data_format=str(data_format),
-        is_training=bool(is_training),
+    return batch_norm_grad_golden(
+        y_backprop,
+        x,
+        scale,
+        reserve_space_1,
+        reserve_space_2,
+        reserve_space_3=reserve_space_3,
+        epsilon=epsilon,
+        data_format=data_format,
+        is_training=is_training,
+        output_mask=None,
+        **kwargs,
     )
-    return [
-        np.asarray(dx_t.numpy()),
-        np.asarray(dscale_t.numpy()),
-        np.asarray(doffset_t.numpy()),
-        np.asarray(rs4_t.numpy(), dtype=np.float32),
-        np.asarray(rs5_t.numpy(), dtype=np.float32),
-    ]
 
 
 # ---------------------------------------------------------------------------
@@ -349,5 +350,5 @@ class BatchNormGradE2ETestSpec:
     """e2e 流程：tf.raw_ops.FusedBatchNormGradV3（原生 TF 接口）。"""
 
     golden = staticmethod(batch_norm_grad_e2e_golden)
-    third_party = {"tf": "tf.raw_ops.FusedBatchNormGradV3"}
+    third_party = {"tf": _TfRstdThirdPartyImpl}
     tolerance = _TOLERANCE

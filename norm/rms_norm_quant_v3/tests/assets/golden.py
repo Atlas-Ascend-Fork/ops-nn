@@ -35,6 +35,7 @@ __golden__ = {
 __spec__ = {
     "rms_norm_quant_v3": "RmsNormQuantV3TestSpec",
     "aclnnRmsNormQuantV3": "AclnnRmsNormQuantV3TestSpec",
+    "torch_npu.npu_rms_norm_quant_v2": "NpuRmsNormQuantV2Spec",
 }
 
 _DST_TYPE_MAP = {
@@ -652,5 +653,121 @@ class RmsNormQuantV3TestSpec:
 class AclnnRmsNormQuantV3TestSpec:
     golden = staticmethod(aclnn_rms_norm_quant_v3_golden)
     third_party = {"torch": AclnnRmsNormQuantV3TorchReference}
+    tolerance = _ACLNN_TOLERANCE
+    pre_compare = staticmethod(_unpack_int4_pre_compare)
+
+
+_E2E_DST_DTYPE_MAP = {
+    None: "int8",
+    1: "int8",
+    16: "int32",  # torch.quint4x2 打包进 int32
+    290: "hifloat8",
+    291: "float8_e5m2",
+    292: "float8_e4m3fn",
+}
+
+
+def _npu_rms_norm_quant_v2_torch(
+    x, gamma, scale, offset, beta, epsilon, div_mode, target_dtype
+):
+    """torch_npu.npu_rms_norm_quant_v2 的共享 torch 实现（单路量化 + rstd）。
+
+    RmsNorm: rstd = 1/sqrt(mean(x^2)+eps)，norm = x*rstd*gamma(+beta)；
+    量化: quant = norm/scale(+offset)（div_mode=True）或 norm*scale(+offset)。
+    """
+    import torch
+
+    device = x.device if isinstance(x, torch.Tensor) else torch.device("cpu")
+    x_f = _to_torch_float32(x, device)
+    gamma_f = _to_torch_float32(gamma, device).reshape(-1)
+    scale_f = _to_torch_float32(scale, device).reshape(-1)
+    offset_f = (
+        _to_torch_float32(offset, device).reshape(-1) if offset is not None else None
+    )
+    beta_f = _to_torch_float32(beta, device).reshape(-1) if beta is not None else None
+
+    mean_sq = torch.mean(x_f * x_f, dim=-1, keepdim=True)
+    rstd = torch.rsqrt(mean_sq + float(epsilon))
+    norm = (x_f * rstd) * gamma_f
+    if beta_f is not None:
+        norm = norm + beta_f
+
+    quant = (norm / scale_f) if div_mode else (norm * scale_f)
+    if offset_f is not None:
+        quant = quant + offset_f
+
+    y = _quant_torch(quant, target_dtype)
+    if target_dtype == "hifloat8":
+        # torch_npu 的 npu_rms_norm_quant_v2 对 hifloat8 输出 tensor 的 torch dtype
+        # 是 Byte(uint8)（torch 无原生 hifloat8，ACL_HIFLOAT8 映射到 ScalarType::Byte），
+        # golden 用 uint8 承载同一 8-bit 字节与算子输出对齐，避免比对 dtype 失配。
+        y = y.view(np.uint8)
+    rstd_out = rstd.reshape(x_f.shape[:-1] + (1,) * max(1, gamma_f.ndim)).to(
+        torch.float32
+    )
+    return [y, rstd_out]
+
+
+def _npu_rms_norm_quant_v2_target(dst_dtype):
+    return _E2E_DST_DTYPE_MAP.get(None if dst_dtype is None else int(dst_dtype), "int8")
+
+
+def npu_rms_norm_quant_v2_golden(
+    x,
+    gamma,
+    scale,
+    offset=None,
+    beta=None,
+    epsilon=1e-6,
+    div_mode=True,
+    dst_dtype=None,
+    **kwargs,
+):
+    """torch_npu.npu_rms_norm_quant_v2 的 CPU 真值。
+
+    对齐 schema npu_rms_norm_quant_v2(x, gamma, scale, *, offset=None, beta=None,
+    epsilon=1e-6, div_mode=True, dst_dtype=None) -> (y, rstd)。y 为量化结果，
+    rstd 仅当 x.requires_grad 时有效（否则设备返回空 [0]，此处对齐）。
+    """
+    import torch
+
+    target = _npu_rms_norm_quant_v2_target(dst_dtype)
+    y, rstd = _npu_rms_norm_quant_v2_torch(
+        x, gamma, scale, offset, beta, epsilon, div_mode, target
+    )
+    if not getattr(x, "requires_grad", False):
+        rstd = torch.empty(0, dtype=torch.float32)
+    return [y, rstd]
+
+
+class NpuRmsNormQuantV2TorchReference:
+    """torch_npu.npu_rms_norm_quant_v2 三方标杆：caller device 上原生 FP32 计算。"""
+
+    def __call__(
+        self,
+        x,
+        gamma,
+        scale,
+        offset=None,
+        beta=None,
+        epsilon=1e-6,
+        div_mode=True,
+        dst_dtype=None,
+        **kwargs,
+    ):
+        import torch
+
+        target = _npu_rms_norm_quant_v2_target(dst_dtype)
+        y, rstd = _npu_rms_norm_quant_v2_torch(
+            x, gamma, scale, offset, beta, epsilon, div_mode, target
+        )
+        if not getattr(x, "requires_grad", False):
+            rstd = torch.empty(0, dtype=torch.float32)
+        return [y, rstd]
+
+
+class NpuRmsNormQuantV2Spec:
+    golden = staticmethod(npu_rms_norm_quant_v2_golden)
+    third_party = {"torch": NpuRmsNormQuantV2TorchReference}
     tolerance = _ACLNN_TOLERANCE
     pre_compare = staticmethod(_unpack_int4_pre_compare)

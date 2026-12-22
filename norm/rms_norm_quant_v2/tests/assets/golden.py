@@ -25,10 +25,12 @@ import numpy as np
 __golden__ = {
     "kernel": {"rms_norm_quant_v2": "rms_norm_quant_v2"},
     "aclnn": {"aclnnRmsNormQuant": "aclnn_rms_norm_quant_golden"},
+    "e2e": {"torch_npu.npu_rms_norm_quant": "npu_rms_norm_quant_golden"},
 }
 __spec__ = {
     "rms_norm_quant_v2": "RmsNormQuantV2TestSpec",
     "aclnnRmsNormQuant": "AclnnRmsNormQuantTestSpec",
+    "torch_npu.npu_rms_norm_quant": "TorchNpuRmsNormQuantSpec",
 }
 
 _DST_TYPE_MAP = {
@@ -60,6 +62,11 @@ _TOLERANCE = {
     # hifloat8 is omitted so TTK resolve._dtype_policy natively routes it to requant.
     "float8_e4m3fn": {"standard": "mix_tolerance"},
     "float8_e5m2": {"standard": "mix_tolerance"},
+    # e2e (torch_npu.npu_rms_norm_quant) 对 hifloat8 输出 tensor 的 torch dtype 是
+    # Byte(uint8)（torch 无原生 hifloat8），输出 dtype 被 TTK 识别为 uint8 走
+    # binary_equal，1 ULP 舍入边界会误报。hifloat8 本质是浮点，按 uint8 量化语义
+    # 绝对误差 <= 1（= 1 ULP 位差）比对，与 kernel/aclnn 的 requant 路由一致。
+    "uint8": {"standard": "quant"},
 }
 
 
@@ -427,4 +434,90 @@ class AclnnRmsNormQuantTorchReference:
 class AclnnRmsNormQuantTestSpec:
     golden = staticmethod(aclnn_rms_norm_quant_golden)
     third_party = {"torch": AclnnRmsNormQuantTorchReference}
+    tolerance = _TOLERANCE
+
+
+_E2E_DST_DTYPE_MAP = {
+    None: "int8",
+    1: "int8",
+    290: "hifloat8",
+    291: "float8_e5m2",
+    292: "float8_e4m3fn",
+}
+
+
+def _rms_norm_quant_v1_torch(x, gamma, beta, scale, offset, epsilon, y_dtype="int8"):
+    """torch_npu.npu_rms_norm_quant 的共享 torch 实现：RmsNorm + 单路量化。
+
+    与 aclnnRmsNormQuant 语义一致：norm = rsqrt(mean(x^2)+eps) * x * gamma + beta，
+    quant = norm / scale + offset，round 后饱和到目标 dtype。在 caller device 上执行。
+    """
+    import torch
+
+    device = x.device if isinstance(x, torch.Tensor) else torch.device("cpu")
+    x_f = _to_torch_float32(x, device)
+    gamma_f = _to_torch_float32(gamma, device).reshape(-1)
+    beta_f = _to_torch_float32(beta, device).reshape(-1)
+    scale_f = _to_torch_float32(scale, device).reshape(-1)
+    offset_f = _to_torch_float32(offset, device).reshape(-1)
+
+    mean_sq = torch.mean(x_f * x_f, dim=-1, keepdim=True)
+    rstd = torch.rsqrt(mean_sq + float(epsilon))
+    norm = (x_f * rstd) * gamma_f + beta_f
+    quant = norm / scale_f + offset_f
+    result = _quant_torch(quant, y_dtype)
+    if y_dtype == "hifloat8":
+        # torch_npu 的 npu_rms_norm_quant 对 hifloat8 输出 tensor 的 torch dtype 是
+        # Byte(uint8)：torch 无原生 hifloat8，ACL_HIFLOAT8 映射到 at::ScalarType::Byte。
+        # golden 用 uint8 承载同一 8-bit 字节，与算子输出 dtype 对齐，避免比对失配。
+        result = result.view(np.uint8)
+    return result
+
+
+def npu_rms_norm_quant_golden(
+    x,
+    gamma,
+    beta,
+    scale,
+    offset,
+    epsilon=1e-6,
+    dst_dtype=None,
+    **kwargs,
+):
+    """torch_npu.npu_rms_norm_quant 的 CPU 真值（torch 入 / torch 出，单输出）。
+
+    对齐 torch_npu 签名 npu_rms_norm_quant(x, gamma, beta, scale, offset,
+    epsilon=1e-6, *, dst_dtype=None)，dst_dtype 缺省 / 1 时输出 int8。
+    """
+    y_dtype = _E2E_DST_DTYPE_MAP.get(
+        None if dst_dtype is None else int(dst_dtype), "int8"
+    )
+    return [_rms_norm_quant_v1_torch(x, gamma, beta, scale, offset, epsilon, y_dtype)]
+
+
+class TorchNpuRmsNormQuantReference:
+    """torch_npu.npu_rms_norm_quant 三方标杆：在 caller device 上以原生 FP32 计算。"""
+
+    def __call__(
+        self,
+        x,
+        gamma,
+        beta,
+        scale,
+        offset,
+        epsilon=1e-6,
+        dst_dtype=None,
+        **kwargs,
+    ):
+        y_dtype = _E2E_DST_DTYPE_MAP.get(
+            None if dst_dtype is None else int(dst_dtype), "int8"
+        )
+        return [
+            _rms_norm_quant_v1_torch(x, gamma, beta, scale, offset, epsilon, y_dtype)
+        ]
+
+
+class TorchNpuRmsNormQuantSpec:
+    golden = staticmethod(npu_rms_norm_quant_golden)
+    third_party = {"torch": TorchNpuRmsNormQuantReference}
     tolerance = _TOLERANCE
