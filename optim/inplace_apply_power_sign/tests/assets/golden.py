@@ -38,8 +38,6 @@ class InplaceApplyPowerSignTestSpec:
             raise TypeError("PowerSign reference requires floating-point input tensors")
         if var.shape != m.shape or var.shape != grad.shape:
             raise ValueError("var, m and grad must have the same shape")
-        if any(value.ndim > 8 for value in raw_inputs):
-            raise ValueError("input rank must not exceed 8")
         for name, value in zip(
             ("lr", "logbase", "sign_decay", "beta"), raw_inputs[2:6]
         ):
@@ -117,8 +115,6 @@ class InplaceApplyPowerSignTestSpec:
                 raise ValueError("all seven inputs must have the same dtype and device")
             if var.shape != m.shape or var.shape != grad.shape:
                 raise ValueError("var, m and grad must have the same shape")
-            if any(value.ndim > 8 for value in inputs):
-                raise ValueError("input rank must not exceed 8")
             for name, value in zip(
                 ("lr", "logbase", "sign_decay", "beta"), inputs[2:6]
             ):

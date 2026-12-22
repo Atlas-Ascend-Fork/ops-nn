@@ -139,12 +139,11 @@ static ge::graphStatus GetShapeAttrsInfo(gert::TilingContext* context, int64_t* 
                     return ge::GRAPH_FAILED);
     }
     const auto result = GetShapeInfoPure(var, var, var, var, *dataType);
-    OP_CHECK_IF(
-        result.status != SHAPE_STATUS_OK,
-        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
-            context->GetNodeName(), "var", Ops::Base::ToString(var).c_str(),
-            "Storage rank must be at most 8; dimensions must be nonnegative and the element count must fit in int64"),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(result.status != SHAPE_STATUS_OK,
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                    context->GetNodeName(), "var", Ops::Base::ToString(var).c_str(),
+                    "Storage dimensions must be nonnegative and the element count must fit in int64"),
+                return ge::GRAPH_FAILED);
     *totalElements = result.totalElements;
     status = CheckOutputs(context, *dataType);
     if (status != ge::GRAPH_SUCCESS) {

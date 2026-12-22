@@ -14,6 +14,7 @@
 #include "tiling/platform/platform_ascendc.h"
 #include "platform/soc_spec.h"
 #include <graph/utils/type_utils.h>
+#include <algorithm>
 
 using namespace ge;
 
@@ -398,10 +399,6 @@ ge::graphStatus DequantizeTiling::ReadOneTensorShape(bool is_input, size_t index
             dims.push_back(dim);
         }
     }
-    OP_CHECK_IF(dims.size() > static_cast<size_t>(kMaxRank),
-                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(ctx_->GetNodeName(), name, std::to_string(dims.size()).c_str(),
-                                                         "rank must not exceed max rank 8"),
-                return ge::GRAPH_FAILED);
     return GRAPH_SUCCESS;
 }
 
@@ -548,6 +545,50 @@ void DequantizeTiling::PrecomputeConstants()
     }
 }
 
+// Adjacent axes can share one index only when every input broadcasts on both axes or neither.
+static bool CollapseBroadcastAxes(std::vector<int64_t>& shape, std::vector<std::vector<int64_t>>& inputs,
+                                  std::vector<std::vector<int64_t>>& outputs)
+{
+    size_t count = 1;
+    for (size_t axis = 1; axis < shape.size(); ++axis) {
+        const size_t prev = count - 1;
+        const bool merge = std::all_of(inputs.begin(), inputs.end(),
+                                       [&](const auto& input) { return (input[prev] == 1) == (input[axis] == 1); });
+        if (merge) {
+            int64_t extent;
+            if (__builtin_mul_overflow(shape[prev], shape[axis], &extent)) {
+                return false;
+            }
+            shape[prev] = extent;
+            for (auto& input : inputs) {
+                if (input[prev] != 1) {
+                    input[prev] = extent;
+                }
+            }
+            for (auto& output : outputs) {
+                output[prev] = extent;
+            }
+        } else {
+            shape[count] = shape[axis];
+            for (auto& input : inputs) {
+                input[count] = input[axis];
+            }
+            for (auto& output : outputs) {
+                output[count] = output[axis];
+            }
+            ++count;
+        }
+    }
+    shape.resize(count);
+    for (auto& input : inputs) {
+        input.resize(count);
+    }
+    for (auto& output : outputs) {
+        output.resize(count);
+    }
+    return true;
+}
+
 ge::graphStatus DequantizeTiling::BuildAndValidateBroadcast()
 {
     PadAndSqueeze(raw_input_shapes_, raw_output_shapes_, max_bro_shape_, normal_input_shapes_, normal_output_shapes_);
@@ -557,6 +598,20 @@ ge::graphStatus DequantizeTiling::BuildAndValidateBroadcast()
     rank_ = static_cast<int64_t>(max_bro_shape_.size());
     if (!CheckBroadcastShape(normal_input_shapes_, normal_output_shapes_, rank_, ctx_->GetNodeName())) {
         return ge::GRAPH_FAILED;
+    }
+    if (rank_ > kMaxRank) {
+        OP_CHECK_IF(x_numel_ < 0 || !CollapseBroadcastAxes(max_bro_shape_, normal_input_shapes_, normal_output_shapes_),
+                    OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+                        ctx_->GetNodeName(), kInputNames[kXIndex],
+                        Arr2String(raw_input_shapes_[kXIndex].data(), raw_input_shapes_[kXIndex].size()).c_str(),
+                        "broadcast element count or merged extent overflows int64"),
+                    return GRAPH_FAILED);
+        rank_ = static_cast<int64_t>(max_bro_shape_.size());
+        OP_CHECK_IF(rank_ > kMaxRank,
+                    OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(ctx_->GetNodeName(), kInputNames[kXIndex],
+                                                             std::to_string(rank_).c_str(),
+                                                             "effective broadcast rank after axis merging exceeds 8"),
+                    return GRAPH_FAILED);
     }
     return GRAPH_SUCCESS;
 }

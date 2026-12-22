@@ -49,17 +49,12 @@ constexpr int64_t MIN_TILING_BITS = 32768;   // 每核最小分配粒度（bit�
 constexpr int64_t ELEM_ALIGN_FACTOR = 512;   // 元素对齐因子，满足 DataCopy 32B 对齐要求
 constexpr int64_t SCALAR_BUFFER_BYTES = 256; // 8 个 32B 槽，与 kernel scalarBuf 保持一致
 
-static ge::graphStatus CheckInputRankLimit(gert::TilingContext* context, int64_t inputIndex, const char* inputName)
+static ge::graphStatus CheckInputDimensions(gert::TilingContext* context, int64_t inputIndex, const char* inputName)
 {
     auto inputShape = context->GetInputShape(inputIndex);
     OP_CHECK_IF(inputShape == nullptr, OP_LOGE_WITH_INVALID_INPUT(context->GetNodeName(), inputName),
                 return ge::GRAPH_FAILED);
     const auto& shape = inputShape->GetStorageShape();
-    OP_CHECK_IF(
-        shape.GetDimNum() > 8,
-        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), inputName,
-                                                 std::to_string(shape.GetDimNum()).c_str(), "Rank must not exceed 8"),
-        return ge::GRAPH_FAILED);
     for (size_t i = 0; i < shape.GetDimNum(); ++i) {
         OP_CHECK_IF(
             shape.GetDim(i) < 0,
@@ -113,11 +108,11 @@ static ge::graphStatus GetShapeAttrsInfo(gert::TilingContext* context, int64_t* 
             "Storage shapes must match"),
         return ge::GRAPH_FAILED);
 
-    constexpr int64_t TOTAL_RANK_INPUTS = 7;
-    const char* rankInputNames[] = {"var", "m", "lr", "logbase", "sign_decay", "beta", "grad"};
-    for (int64_t i = 0; i < TOTAL_RANK_INPUTS; ++i) {
-        OP_CHECK_IF(CheckInputRankLimit(context, i, rankInputNames[i]) != ge::GRAPH_SUCCESS,
-                    OP_LOGE_WITHOUT_REPORT(context, "Input validation failed for %s", rankInputNames[i]),
+    constexpr int64_t TOTAL_SHAPE_INPUTS = 7;
+    const char* shapeInputNames[] = {"var", "m", "lr", "logbase", "sign_decay", "beta", "grad"};
+    for (int64_t i = 0; i < TOTAL_SHAPE_INPUTS; ++i) {
+        OP_CHECK_IF(CheckInputDimensions(context, i, shapeInputNames[i]) != ge::GRAPH_SUCCESS,
+                    OP_LOGE_WITHOUT_REPORT(context, "Input validation failed for %s", shapeInputNames[i]),
                     return ge::GRAPH_FAILED);
     }
 

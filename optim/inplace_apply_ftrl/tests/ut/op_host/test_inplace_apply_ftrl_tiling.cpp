@@ -301,6 +301,17 @@ TEST(InplaceApplyFtrlShapeBounds, PreservesScalarAndEmptyShapes)
     }
 }
 
+TEST(InplaceApplyFtrlShapeBounds, AcceptsHighRankStates)
+{
+    for (size_t rank : {8U, 9U, 10U}) {
+        SCOPED_TRACE(rank);
+        const auto shape = MakeShape(std::vector<int64_t>(rank, 2));
+        const auto result = optiling::GetShapeInfoPure(shape, shape, shape, shape, ge::DT_FLOAT);
+        EXPECT_EQ(result.status, optiling::SHAPE_STATUS_OK);
+        EXPECT_EQ(result.totalElements, int64_t{1} << rank);
+    }
+}
+
 #ifdef INPLACE_APPLY_FTRL_TILING_UT
 class InplaceApplyFtrlTilingValidation : public testing::Test {
 protected:
@@ -422,8 +433,7 @@ TEST_F(InplaceApplyFtrlTilingValidation, ValidScalarsAndEmptyStates)
 TEST_F(InplaceApplyFtrlTilingValidation, RejectsInvalidStateAndScalarShapesOnce)
 {
     const int64_t max = std::numeric_limits<int64_t>::max();
-    for (const auto& shape : {gert::Shape{-1}, gert::Shape{-1, -1}, gert::Shape{0, -1}, gert::Shape{max, 2},
-                              gert::Shape{1, 1, 1, 1, 1, 1, 1, 1, 1}}) {
+    for (const auto& shape : {gert::Shape{-1}, gert::Shape{-1, -1}, gert::Shape{0, -1}, gert::Shape{max, 2}}) {
         for (size_t i = 0; i < 4; ++i) {
             SetTensor(inputs[i], shape);
         }

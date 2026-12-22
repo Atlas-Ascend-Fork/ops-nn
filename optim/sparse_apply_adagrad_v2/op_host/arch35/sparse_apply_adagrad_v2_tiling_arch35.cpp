@@ -35,7 +35,6 @@ constexpr uint32_t DCACHE_SIZE = 128 * 1024;
 constexpr uint32_t STATIC_UB_ESTIMATE = 0;
 constexpr int64_t MIN_ELEMENTS_PER_CORE = 1024;
 constexpr int64_t UNKNOWN_DIM = -1;
-constexpr int64_t MAX_VAR_RANK = 8; // se_spec.yaml rank_range [2,8]
 constexpr int64_t SIMD_ADMIT_TOTAL_ELEMENTS = 20000;
 constexpr int64_t SIMD_ADMIT_MIN_INNER_DIM = 512;
 constexpr int64_t SIMD_UB_FACTOR_MIN = 512;
@@ -109,11 +108,6 @@ static ge::graphStatus SparseApplyAdagradV2TilingFunc(gert::TilingContext* conte
     OP_CHECK_IF(varStorageShape.GetDimNum() < 2,
                 OP_LOGE_FOR_INVALID_SHAPEDIM(context->GetNodeName(), "var", std::to_string(varStorageShape.GetDimNum()),
                                              "at least 2D"),
-                return ge::GRAPH_FAILED);
-
-    OP_CHECK_IF(varStorageShape.GetDimNum() > MAX_VAR_RANK,
-                OP_LOGE_FOR_INVALID_SHAPEDIM(context->GetNodeName(), "var", std::to_string(varStorageShape.GetDimNum()),
-                                             "at most 8D"),
                 return ge::GRAPH_FAILED);
 
     OP_CHECK_IF(accumStorageShape.GetDimNum() != varStorageShape.GetDimNum(),

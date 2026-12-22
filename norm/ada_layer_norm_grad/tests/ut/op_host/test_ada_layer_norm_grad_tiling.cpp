@@ -823,14 +823,15 @@ static const auto _inst_ADA_LAYER_NORM_GRAD = []() {
     return 0;
 }();
 
-TEST_F(AdaLayerNormGradTiling, ada_layer_norm_grad_tiling_950_rank_upper_bound)
+TEST_F(AdaLayerNormGradTiling, ada_layer_norm_grad_tiling_950_high_rank)
 {
     gert::StorageShape gamma = {{133}, {133}};
-    for (size_t rank : {8U, 9U}) {
+    for (size_t rank : {8U, 9U, 10U}) {
+        SCOPED_TRACE(rank);
         gert::StorageShape dy;
         gert::StorageShape stats;
         for (size_t axis = 0; axis < rank; ++axis) {
-            int64_t statDim = axis == 0 ? 64 : 1;
+            int64_t statDim = axis < 6 ? 2 : 1;
             int64_t dyDim = axis == rank - 1 ? 133 : statDim;
             dy.MutableOriginShape().AppendDim(dyDim);
             dy.MutableStorageShape().AppendDim(dyDim);
@@ -839,8 +840,7 @@ TEST_F(AdaLayerNormGradTiling, ada_layer_norm_grad_tiling_950_rank_upper_bound)
         }
         // The singleton sequence axis allows scale to use the full dy shape.
         RunAdaLayerNormGrad950Tiling(dy, dy, stats, stats, dy, gamma, gamma, dy, dy, dy, gamma, gamma, ge::DT_FLOAT,
-                                     ge::DT_FLOAT, 110, 64, 64 * 136 * 2 * 4, ASCEND_950_UB_SIZE,
-                                     rank == 8 ? ge::GRAPH_SUCCESS : ge::GRAPH_FAILED);
+                                     ge::DT_FLOAT, 110, 64, 64 * 136 * 2 * 4, ASCEND_950_UB_SIZE, ge::GRAPH_SUCCESS);
     }
 }
 

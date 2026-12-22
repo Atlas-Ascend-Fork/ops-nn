@@ -105,10 +105,7 @@ inline gert::Shape EnsureNotScalar(const gert::Shape& inShape)
 constexpr int32_t SHAPE_STATUS_OK = 0;
 constexpr int32_t SHAPE_STATUS_MISMATCH = 1;
 constexpr int32_t SHAPE_STATUS_BAD_DTYPE = 2;
-constexpr int32_t SHAPE_STATUS_BAD_RANK = 3;
 constexpr int32_t SHAPE_STATUS_BAD_SIZE = 4;
-
-constexpr int64_t MAX_TENSOR_RANK = 8;
 struct ShapeInfoResult {
     int32_t status;
     int64_t totalElements;
@@ -119,9 +116,6 @@ inline ShapeInfoResult GetShapeInfoPure(const gert::Shape& var, const gert::Shap
 {
     if (!ShapeEqual(var, accum) || !ShapeEqual(var, linear) || !ShapeEqual(var, grad)) {
         return ShapeInfoResult{SHAPE_STATUS_MISMATCH, 0};
-    }
-    if (var.GetDimNum() > MAX_TENSOR_RANK) {
-        return ShapeInfoResult{SHAPE_STATUS_BAD_RANK, 0};
     }
     if (!IsSupportedDtype(dataType)) {
         return ShapeInfoResult{SHAPE_STATUS_BAD_DTYPE, 0};

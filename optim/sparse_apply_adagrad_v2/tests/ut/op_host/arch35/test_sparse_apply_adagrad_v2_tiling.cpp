@@ -198,8 +198,7 @@ TEST_F(SparseApplyAdagradV2TilingTest, tiling_indices_invalid_dtype_rejected)
            useLocking, ge::GRAPH_FAILED, expectData, expectWorkspaces);
 }
 
-// var/accum rank > 8（超出公开声明 rank_range [2,8]），tiling 应拒绝
-TEST_F(SparseApplyAdagradV2TilingTest, tiling_var_rank_gt8_rejected)
+TEST_F(SparseApplyAdagradV2TilingTest, tiling_var_high_rank)
 {
     auto varDtype = ge::DT_FLOAT;
     auto indicesDtype = ge::DT_INT32;
@@ -207,20 +206,28 @@ TEST_F(SparseApplyAdagradV2TilingTest, tiling_var_rank_gt8_rejected)
     bool updateSlots = true;
     bool useLocking = false;
 
-    gert::StorageShape var = {{2, 2, 2, 2, 2, 2, 2, 2, 2}, {2, 2, 2, 2, 2, 2, 2, 2, 2}};
-    gert::StorageShape accum = {{2, 2, 2, 2, 2, 2, 2, 2, 2}, {2, 2, 2, 2, 2, 2, 2, 2, 2}};
-    gert::StorageShape lr = {{}, {}};
-    gert::StorageShape epsilon = {{}, {}};
-    gert::StorageShape grad = {{1, 2, 2, 2, 2, 2, 2, 2, 2}, {1, 2, 2, 2, 2, 2, 2, 2, 2}};
-    gert::StorageShape indices = {{1}, {1}};
-    gert::StorageShape var_out = {{2, 2, 2, 2, 2, 2, 2, 2, 2}, {2, 2, 2, 2, 2, 2, 2, 2, 2}};
-    gert::StorageShape accum_out = {{2, 2, 2, 2, 2, 2, 2, 2, 2}, {2, 2, 2, 2, 2, 2, 2, 2, 2}};
-
-    string expectData;
-    std::vector<size_t> expectWorkspaces;
-
-    DoTest(var, accum, lr, epsilon, grad, indices, var_out, accum_out, varDtype, indicesDtype, dataFormat, updateSlots,
-           useLocking, ge::GRAPH_FAILED, expectData, expectWorkspaces);
+    for (size_t rank : {8U, 9U, 10U}) {
+        SCOPED_TRACE(rank);
+        gert::StorageShape var = {{4}, {4}};
+        gert::StorageShape grad = {{2}, {2}};
+        for (size_t axis = 1; axis < rank; ++axis) {
+            const int64_t dim = axis == rank - 1 ? 3 : 1;
+            var.MutableOriginShape().AppendDim(dim);
+            var.MutableStorageShape().AppendDim(dim);
+            grad.MutableOriginShape().AppendDim(dim);
+            grad.MutableStorageShape().AppendDim(dim);
+        }
+        gert::StorageShape accum = var;
+        gert::StorageShape lr = {{}, {}};
+        gert::StorageShape epsilon = {{}, {}};
+        gert::StorageShape indices = {{2}, {2}};
+        gert::StorageShape varOut = var;
+        gert::StorageShape accumOut = var;
+        string expectData = "1 6 2 3 4 1 0 ";
+        std::vector<size_t> expectWorkspaces = {16777216};
+        DoTest(var, accum, lr, epsilon, grad, indices, varOut, accumOut, varDtype, indicesDtype, dataFormat,
+               updateSlots, useLocking, ge::GRAPH_SUCCESS, expectData, expectWorkspaces);
+    }
 }
 
 // 动态标量：lr/epsilon 为 {-1}（1D 未知值），与 InferShape S005 约定一致，tiling 应放行

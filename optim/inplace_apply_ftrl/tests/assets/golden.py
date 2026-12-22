@@ -69,8 +69,6 @@ def _prepare_inputs(values, use_locking):
     for name, value in zip(_INPUT_NAMES, inputs):
         if value.dtype != var.dtype:
             raise TypeError(f"{name} must have the same dtype as var")
-    if var.ndim > 8:
-        raise ValueError("InplaceApplyFtrl state rank must be at most 8")
     if any(value.shape != var.shape for value in inputs[1:4]):
         raise ValueError("var, accum, linear and grad must have the same shape")
     for name, value in zip(_INPUT_NAMES[4:], inputs[4:]):
@@ -168,8 +166,6 @@ class _TfInplaceApplyFtrl:
                 raise TypeError(f"{name} must have the same dtype as var")
             if value.device != var.device:
                 raise ValueError(f"{name} must be on the same device as var")
-        if var.shape.rank > 8:
-            raise ValueError("InplaceApplyFtrl state rank must be at most 8")
         if any(value.shape != var.shape for value in inputs[1:4]):
             raise ValueError("var, accum, linear and grad must have the same shape")
         for name, value in zip(_INPUT_NAMES[4:], inputs[4:]):
