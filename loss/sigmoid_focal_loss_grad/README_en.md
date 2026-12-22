@@ -58,7 +58,9 @@ When `reduction=mean`, the element-wise result is further divided by the number 
 
 ## Constraints
 
-- `pred`, `target`, `dout`, `grad`, and `weight` (when present) must be non-empty 2D ND tensors with completely identical shapes. Broadcasting is not supported.
+- On Ascend950 and later platforms, tiling does not require an ND storage format tag. The shape and layout requirements below still apply.
+
+- `pred`, `target`, `dout`, `grad`, and `weight` (when present) must be non-empty 2D tensors with completely identical shapes. Broadcasting is not supported.
 - `target` supports only INT32, and the business label semantics are 0 or 1. The IR and Kernel do not check device-side values element by element before running; values other than 0/1 do not guarantee correct results.
 - `pred`, `dout`, and `weight` can use FLOAT16 or FLOAT respectively, and the data type of `grad` must be the same as that of `pred`.
 - FLOAT16 inputs are computed internally in FLOAT32, and the result is written back in the `pred` data type (FLOAT16 output is rounded to nearest). If an intermediate result exceeds the FLOAT16 range, it is written back as ±Inf.

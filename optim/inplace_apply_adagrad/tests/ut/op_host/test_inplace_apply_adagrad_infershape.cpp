@@ -220,14 +220,13 @@ TEST_F(InplaceApplyAdagradTest, infer_shape_lr_rank0_and_one_element_accepted)
     EXPECT_EQ(RunInferShape(StandardInputs(&varShape, &lrUnknownDim), {&outVar, &outAccum}), ge::GRAPH_SUCCESS);
 }
 
-TEST_F(InplaceApplyAdagradTest, infer_shape_rank9_reject)
+TEST_F(InplaceApplyAdagradTest, infer_shape_rank9_and_mismatched_peers)
 {
     gert::Shape varRank9 = {2, 3, 4, 5, 6, 7, 8, 9, 10};
     gert::Shape lrShape = {1};
     gert::Shape outVar = {};
     gert::Shape outAccum = {};
-    // FORMAT_ND 公开契约 rank 0..8, rank-9 在 Host 推理阶段拒绝
-    EXPECT_EQ(RunInferShape(StandardInputs(&varRank9, &lrShape), {&outVar, &outAccum}), ge::GRAPH_FAILED);
+    EXPECT_EQ(RunInferShape(StandardInputs(&varRank9, &lrShape), {&outVar, &outAccum}), ge::GRAPH_SUCCESS);
     gert::Shape peerRank9 = {2, 3, 4, 5, 6, 7, 8, 9, 10};
     gert::Shape varRank1 = {128};
     EXPECT_EQ(RunInferShape(StandardInputs(&varRank1, &lrShape, &peerRank9, 1), {&outVar, &outAccum}),

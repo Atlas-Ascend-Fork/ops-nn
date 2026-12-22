@@ -118,7 +118,7 @@ English | [简体中文](./README.md)
 
 - The input tensors `var`, `accum`, and `grad` must have the same shape, dtype, and format. The `var` and `accum` outputs have the same shape/dtype as their inputs.
 - `lr` must be a rank-0 scalar or a single-element tensor with shape `{1}`.
-- Ranks 0 to 8 are supported; empty tensors are supported.
+- Empty tensors are supported.
 - FP16/BF16 inputs are computed in the FP32 domain and written back in the destination dtype.
 - `use_locking` is provided only for compatibility and does not change the computation result.
 
@@ -129,7 +129,6 @@ The operator has no independent named error codes. For invalid inputs, it always
 | Violation scenario | Rejection stage | Log characteristics |
 |---|---|---|
 | A required input/output is missing | GE graph construction parameter check; empty-check fallback in Host InferShape | required input/output shape must not be null |
-| var/accum/grad rank > 8 | Host InferShape / Tiling | var ... should be rank 0..8 |
 | The shape of accum/grad is inconsistent with var | Host InferShape / Tiling | accum/grad ... should be the same as var |
 | lr is neither a rank-0 scalar nor `{1}` | Host InferShape / Tiling | lr ... should be rank-0 scalar or shape {1} / lr must be a scalar |
 | dtype out of domain or inconsistent with var | Host InferDataType / Tiling | var ... should be float16, bfloat16 or float32 / Their dtypes should be the same |

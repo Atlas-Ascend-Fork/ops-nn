@@ -26,8 +26,6 @@ constexpr size_t INPUT_LR_IDX = 2;
 constexpr size_t INPUT_GRAD_IDX = 3;
 constexpr size_t INPUT_NUM = 4;
 constexpr size_t OUTPUT_NUM = 2;
-// FORMAT_ND 公开契约 rank 0..8
-constexpr size_t MAX_TENSOR_RANK = 8;
 constexpr const char* INPUT_NAMES[INPUT_NUM] = {"var", "accum", "lr", "grad"};
 constexpr const char* OUTPUT_NAMES[OUTPUT_NUM] = {"var", "accum"};
 
@@ -59,20 +57,6 @@ static ge::graphStatus CheckRequiredIoExist(gert::InferShapeContext* context)
         OP_CHECK_IF(context->GetOutputShape(i) == nullptr,
                     OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), OUTPUT_NAMES[i], "nullptr",
                                                           "Required output shape must not be null"),
-                    return ge::GRAPH_FAILED);
-    }
-    return ge::GRAPH_SUCCESS;
-}
-
-// 张量输入 rank 上限: FORMAT_ND 公开契约 rank 0..8
-static ge::graphStatus CheckTensorRank(gert::InferShapeContext* context)
-{
-    constexpr size_t TENSOR_INPUT_IDX[INPUT_NUM - 1] = {INPUT_VAR_IDX, INPUT_ACCUM_IDX, INPUT_GRAD_IDX};
-    for (size_t i = 0; i < INPUT_NUM - 1; ++i) {
-        const gert::Shape* tensorShape = context->GetInputShape(TENSOR_INPUT_IDX[i]);
-        OP_CHECK_IF(tensorShape->GetDimNum() > MAX_TENSOR_RANK,
-                    OP_LOGE_FOR_INVALID_SHAPE(context->GetNodeName(), INPUT_NAMES[TENSOR_INPUT_IDX[i]],
-                                              Ops::Base::ToString(*tensorShape).c_str(), "rank 0..8"),
                     return ge::GRAPH_FAILED);
     }
     return ge::GRAPH_SUCCESS;
@@ -126,7 +110,7 @@ static ge::graphStatus CheckLrScalar(gert::InferShapeContext* context)
 
 static ge::graphStatus InferShape4InplaceApplyAdagrad(gert::InferShapeContext* context)
 {
-    if (CheckRequiredIoExist(context) != ge::GRAPH_SUCCESS || CheckTensorRank(context) != ge::GRAPH_SUCCESS ||
+    if (CheckRequiredIoExist(context) != ge::GRAPH_SUCCESS ||
         CheckTensorShapesConsistent(context) != ge::GRAPH_SUCCESS || CheckLrScalar(context) != ge::GRAPH_SUCCESS) {
         return ge::GRAPH_FAILED;
     }

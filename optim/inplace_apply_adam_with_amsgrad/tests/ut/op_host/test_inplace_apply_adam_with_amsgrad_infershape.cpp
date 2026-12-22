@@ -14,7 +14,7 @@
  * \file test_inplace_apply_adam_with_amsgrad_infershape.cpp
  * \brief InferShape UT for InplaceApplyAdamWithAmsgrad.
  *        Covers: normal equal-shape cases, unknown rank propagation,
- *        rank mismatch / rank-9 rejection, shape mismatch rejection.
+ *        rank mismatch / rank-9 acceptance, shape mismatch rejection.
  */
 
 #include <gtest/gtest.h> // NOLINT
@@ -111,9 +111,8 @@ TEST_F(InplaceApplyAdamWithAmsgradInferShape, infershape_case_2_rank0_scalar)
     ASSERT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_SUCCESS);
 }
 
-TEST_F(InplaceApplyAdamWithAmsgradInferShape, infershape_case_3_rank8_max)
+TEST_F(InplaceApplyAdamWithAmsgradInferShape, infershape_case_3_rank8)
 {
-    // rank = 8 is the maximum allowed rank (spec.yaml rank_range [0, 8]).
     auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("InplaceApplyAdamWithAmsgrad")->infer_shape;
     ASSERT_NE(inferShapeFunc, nullptr);
 
@@ -201,9 +200,8 @@ TEST_F(InplaceApplyAdamWithAmsgradInferShape, infershape_reject_rank_mismatch)
     ASSERT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
 }
 
-TEST_F(InplaceApplyAdamWithAmsgradInferShape, infershape_reject_rank9)
+TEST_F(InplaceApplyAdamWithAmsgradInferShape, AcceptsRankNine)
 {
-    // 9-D tensor exceeds the max rank 8 (spec.yaml rank_range [0, 8]) -> reject.
     auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("InplaceApplyAdamWithAmsgrad")->infer_shape;
     ASSERT_NE(inferShapeFunc, nullptr);
 
@@ -219,7 +217,7 @@ TEST_F(InplaceApplyAdamWithAmsgradInferShape, infershape_reject_rank9)
                       .OutputShapes({&outShape, &outShape, &outShape, &outShape})
                       .Build();
 
-    ASSERT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
+    ASSERT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_SUCCESS);
 }
 
 TEST_F(InplaceApplyAdamWithAmsgradInferShape, infershape_reject_shape_mismatch)

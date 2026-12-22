@@ -38,7 +38,6 @@ constexpr uint32_t FP32_DTYPE_SIZE = 4;
 constexpr uint32_t HALF_DTYPE_SIZE = 2;
 constexpr uint32_t FP32_UB_BYTES_PER_ELEM = 16;
 constexpr uint32_t HALF_UB_BYTES_PER_ELEM = 32;
-constexpr size_t kMaxRank = 8;
 
 static const gert::Shape g_vec_1_shape = {1};
 
@@ -104,12 +103,6 @@ static ge::graphStatus GetShapeAttrsInfo(gert::TilingContext* context, int64_t* 
     auto inputVar = context->GetInputShape(0);
     OP_CHECK_NULL_WITH_CONTEXT(context, inputVar);
     auto varShape = EnsureNotScalar(inputVar->GetStorageShape());
-
-    const size_t varRank = inputVar->GetOriginShape().GetDimNum();
-    OP_CHECK_IF(
-        varRank > kMaxRank,
-        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(opName, "var", std::to_string(varRank), "rank must not exceed 8"),
-        return ge::GRAPH_FAILED);
 
     auto inputAccum = context->GetInputShape(1);
     OP_CHECK_NULL_WITH_CONTEXT(context, inputAccum);

@@ -44,7 +44,6 @@ constexpr size_t WORKSPACE_NUM = 1;
 // Buffer 数量常量
 constexpr int64_t SELECT_UB_RESERVE = 8192;    // Select 8K 预留
 constexpr int64_t DEFAULT_BYTES_PER_ELEM = 40; // 默认每元素 UB 字节数（兜底）
-constexpr size_t MAX_SUPPORTED_RANK = 8;
 
 // 获取平台信息
 static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t* ubSize, int64_t* coreNum)
@@ -57,16 +56,6 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t* u
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, *ubSize);
     OP_CHECK_IF(*ubSize == 0, OP_LOGE(context, "ubSize is 0"), return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
-}
-
-static bool CheckRank(gert::TilingContext* context, const gert::Shape& shape, const char* tensorName)
-{
-    OP_CHECK_IF(
-        shape.GetDimNum() > MAX_SUPPORTED_RANK,
-        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), tensorName, std::to_string(shape.GetDimNum()),
-                                                 "The rank must be in [0, " + std::to_string(MAX_SUPPORTED_RANK) + "]"),
-        return false);
-    return true;
 }
 
 // 获取并校验 shape、dtype 信息
@@ -83,11 +72,6 @@ static ge::graphStatus GetShapeAttrsInfo(gert::TilingContext* context, int64_t* 
     auto outputY = context->GetOutputShape(0);
     OP_CHECK_NULL_WITH_CONTEXT(context, outputY);
     auto yShape = outputY->GetStorageShape();
-
-    if (!CheckRank(context, gradShape, "gradients") || !CheckRank(context, outShape, "outputs") ||
-        !CheckRank(context, yShape, "y")) {
-        return ge::GRAPH_FAILED;
-    }
 
     OP_CHECK_IF(
         gradShape != outShape || gradShape != yShape,

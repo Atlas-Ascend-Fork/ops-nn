@@ -80,7 +80,7 @@
 ## 约束说明
 
 - gradients与outputs的shape必须完全一致（不支持广播），shape不一致时返回错误。
-- 支持0-8维，0维表示标量；支持含零长度维度的空Tensor。
+- 支持标量和高维Tensor；支持含零长度维度的空Tensor。
 - 确定性计算：SeluGrad默认确定性实现。
 
 ## 调用说明

@@ -82,7 +82,7 @@ English | [简体中文](./README.md)
 ## Constraints
 
 - The shapes of gradients and outputs must be exactly the same (broadcasting is not supported). An error is returned when the shapes are inconsistent.
-- Ranks 0-8 are supported, including rank-0 scalars and empty tensors with zero-length dimensions.
+- Scalars, higher-rank tensors, and empty tensors with zero-length dimensions are supported.
 - Deterministic computation: SeluGrad is a default deterministic implementation.
 
 ## Invocation Description

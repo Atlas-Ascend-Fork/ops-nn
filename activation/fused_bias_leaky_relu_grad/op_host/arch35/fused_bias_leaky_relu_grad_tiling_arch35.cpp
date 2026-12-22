@@ -451,13 +451,6 @@ static ge::graphStatus ReadContextShapes(gert::TilingContext* context, std::vect
     size_t rank1 = input_shapes[1].size();
     size_t max_rank = std::max(rank0, rank1);
 
-    if (max_rank > 8) {
-        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
-            context->GetNodeName(), "y_grad", std::to_string(max_rank).c_str(),
-            "The rank of y_grad and features after broadcast should be less than or equal to 8");
-        return ge::GRAPH_FAILED;
-    }
-
     for (size_t i = 0; i < max_rank; ++i) {
         int64_t d0 = (i < rank0) ? input_shapes[0][rank0 - 1 - i] : 1;
         int64_t d1 = (i < rank1) ? input_shapes[1][rank1 - 1 - i] : 1;
@@ -534,15 +527,6 @@ static ge::graphStatus TilingFuncFusedBiasLeakyReluGrad(gert::TilingContext* con
 
     int64_t rank = static_cast<int64_t>(maximum_bro_shape.size());
 
-    // Squeezed rank must not exceed the maximum template rank (kRank=8); the
-    // rank>4 dispatch below uses DoTiling<8>, whose TilingData arrays and the
-    // stack buffers in FillIOStrides/ComputeStrides are sized kRank. A rank>8
-    // shape would overflow those fixed-size arrays.
-    OP_CHECK_IF(rank > FUSED_BIAS_LEAKY_RELU_GRAD_RANK_8,
-                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "x", std::to_string(rank),
-                                                         "rank must not exceed 8"),
-                return ge::GRAPH_FAILED);
-
     bool isEmpty = false;
     for (auto d : maximum_bro_shape) {
         if (d == 0) {
@@ -558,11 +542,15 @@ static ge::graphStatus TilingFuncFusedBiasLeakyReluGrad(gert::TilingContext* con
         ASCENDC_TPL_SEL_PARAM(context, static_cast<uint64_t>(FUSED_BIAS_LEAKY_RELU_GRAD_RANK_4));
         return DoTiling<4>(context, maximum_bro_shape, normal_input_shapes, normal_output_shapes, rank, ubSize, coreNum,
                            negativeSlope, scale);
-    } else {
+    } else if (rank <= FUSED_BIAS_LEAKY_RELU_GRAD_RANK_8) {
         ASCENDC_TPL_SEL_PARAM(context, static_cast<uint64_t>(FUSED_BIAS_LEAKY_RELU_GRAD_RANK_8));
         return DoTiling<8>(context, maximum_bro_shape, normal_input_shapes, normal_output_shapes, rank, ubSize, coreNum,
                            negativeSlope, scale);
     }
+    ASCENDC_TPL_SEL_PARAM(context, static_cast<uint64_t>(FUSED_BIAS_LEAKY_RELU_GRAD_RANK_MAX));
+    return DoTiling<FUSED_BIAS_LEAKY_RELU_GRAD_RANK_MAX>(context, maximum_bro_shape, normal_input_shapes,
+                                                         normal_output_shapes, rank, ubSize, coreNum, negativeSlope,
+                                                         scale);
 }
 
 static ge::graphStatus TilingPrepareForFusedBiasLeakyReluGrad([[maybe_unused]] gert::TilingParseContext* context)

@@ -152,7 +152,6 @@ $$
 - The five state tensors var, m, v, vhat, and grad must have exactly the same shape, and broadcasting is not supported among the five.
 - beta1_power, beta2_power, lr, beta1, beta2, and epsilon must be rank-0 scalars or tensors with shape [1].
 - Only the ND format is supported.
-- The rank of the state tensors must not exceed 8.
 
 ## Invocation Description
 

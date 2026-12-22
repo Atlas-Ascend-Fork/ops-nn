@@ -130,15 +130,15 @@ ge::graphStatus RunTiling(const std::vector<int64_t>& varDims, const std::vector
 } // namespace
 
 // Negative cases: assert the first structured error id reported by error_manager.
-// tiling: var rank 超过8 → EZ0012
-TEST_F(ApplyKerasMomentumTiling, errmsg_tiling_var_rank_exceeds_ez0012)
+TEST_F(ApplyKerasMomentumTiling, high_rank_tiling)
 {
-    errmsg_test::ClearErrorMessages();
-    EXPECT_EQ(RunTiling({1, 2, 3, 4, 5, 6, 7, 8, 9}, {1, 2, 3, 4, 5, 6, 7, 8, 9}, {1}, {1, 2, 3, 4, 5, 6, 7, 8, 9}, {1},
-                        ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT),
-              ge::GRAPH_FAILED);
-    errmsg_test::ExpectFirstError("EZ0012", {{"param_name", "var"}});
+    for (size_t rank : {9, 10}) {
+        const std::vector<int64_t> shape(rank, 2);
+        EXPECT_EQ(RunTiling(shape, shape, {1}, shape, {1}, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT),
+                  ge::GRAPH_SUCCESS);
+    }
 }
+
 // tiling: accum shape与var不一致 → EZ0010
 TEST_F(ApplyKerasMomentumTiling, errmsg_tiling_accum_shape_mismatch_ez0010)
 {

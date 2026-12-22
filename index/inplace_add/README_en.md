@@ -69,7 +69,7 @@ English | [简体中文](./README.md)
       <td>x</td>
       <td>Input</td>
       <td>Input <code>x</code> in the formula, serving as the update base value.</td>
-      <td>[N, d1, ..., d(D-1)], supporting 1 to 8 dimensions.</td>
+      <td>[N, d1, ..., d(D-1)].</td>
       <td>FLOAT16, FLOAT, BFLOAT16, INT8, INT16, INT32, INT64, UINT8, UINT16, UINT32, UINT64, COMPLEX32, COMPLEX64</td>
       <td>ND</td>
     </tr>
@@ -85,7 +85,7 @@ English | [简体中文](./README.md)
       <td>v</td>
       <td>Input</td>
       <td>Input <code>v</code> in the formula, representing the update values added to the target rows; its data type must be the same as that of <code>x</code>.</td>
-      <td>[K, d1, ..., d(D-1)], supporting 1 to 8 dimensions, and the number of dimensions must be the same as that of x.</td>
+      <td>[K, d1, ..., d(D-1)], and the number of dimensions must be the same as that of x.</td>
       <td>FLOAT16, FLOAT, BFLOAT16, INT8, INT16, INT32, INT64, UINT8, UINT16, UINT32, UINT64, COMPLEX32, COMPLEX64</td>
       <td>ND</td>
     </tr>
@@ -93,7 +93,7 @@ English | [简体中文](./README.md)
       <td>y</td>
       <td>Output</td>
       <td>Output <code>y</code> in the formula, with the same shape and data type as <code>x</code>; the interface does not declare storage sharing with <code>x</code>.</td>
-      <td>Same as x, supporting 1 to 8 dimensions.</td>
+      <td>Same as x.</td>
       <td>FLOAT16, FLOAT, BFLOAT16, INT8, INT16, INT32, INT64, UINT8, UINT16, UINT32, UINT64, COMPLEX32, COMPLEX64</td>
       <td>ND</td>
     </tr>
@@ -102,7 +102,7 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
-- The inputs and outputs of all supported products use the ND format; `x`, `v`, and `y` support 1 to 8 dimensions, and `indices` supports only 1 dimension.
+- The inputs and outputs of all supported products use the ND format; `x`, `v`, and `y` must have at least one dimension, and `indices` supports only 1 dimension.
 - For products that support dynamic shape/rank, `-1` denotes an unknown dimension and `[-2]` denotes an unknown rank at graph compilation time; the output `y` inherits the shape of `x`. During execution, resolve them into concrete non-negative dimensions first, and then perform validation according to the rank, empty tensor, and scale limits of the corresponding product.
 - `v.shape[0]` must equal `indices.shape[0]`; `v.shape[1:]` must equal `x.shape[1:]`.
 - The data types of `x`, `v`, and `y` must be consistent, and the data type of `indices` must be INT32.

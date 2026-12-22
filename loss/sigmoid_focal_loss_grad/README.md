@@ -56,7 +56,9 @@ $$
 
 ## 约束说明
 
-- `pred`、`target`、`dout`、`grad`与存在时的`weight`必须是非空二维ND Tensor，shape完全相同，不支持广播。
+- Ascend950 及以上平台的分核逻辑不要求存储格式标签为 ND。张量仍须满足下述形状和布局要求。
+
+- `pred`、`target`、`dout`、`grad`与存在时的`weight`必须是非空二维 Tensor，shape完全相同，不支持广播。
 - `target`只支持INT32，业务标签语义为0或1；IR和Kernel不在运行前逐元素检查Device侧数值，取0/1以外的值时不保证结果正确。
 - `pred`、`dout`和`weight`可分别使用FLOAT16或FLOAT，`grad`的数据类型必须与`pred`相同。
 - FLOAT16输入在算子内部统一按FLOAT32计算，结果再按`pred`的数据类型回写（FLOAT16输出按就近舍入）；中间结果超出FLOAT16可表示范围时回写为±Inf。

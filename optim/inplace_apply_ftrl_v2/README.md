@@ -147,7 +147,7 @@ $$
 
 - 输入和输出均在算子定义中启用自动连续化；非连续张量由框架转换为连续张量后再执行，转换过程可能产生额外的数据拷贝和性能开销。
 - 数据类型一致性：全部9路输入（var/accum/linear/grad + lr/l1/l2/l2_shrinkage/lr_power）与3路输出的数据类型必须完全相同（以var为准，不支持混合精度）；不支持FLOAT64及整型。
-- Shape约束：var/accumulation/linear/grad四路张量的shape必须完全一致，不支持张量间广播；四路张量的rank范围为[0, 8]。
+- Shape约束：var/accumulation/linear/grad四路张量的shape必须完全一致，不支持张量间广播。
 - 标量约束：lr/l1/l2/l2_shrinkage/lr_power五路标量输入为rank-0或shape [1]，按numpy规则广播到var.shape。
 - 标量值域：要求lr > 0、l1 >= 0、l2 >= 0、l2_shrinkage >= 0、accum >= 0、lr_power <= 0；lr=0等域外取值不做拦截，实现不承诺与TensorFlow Golden数值一致，仅做无崩溃、无越界访问的健壮性测试。
 - 幂运算等中间计算在FLOAT32下进行后回降为输入类型。

@@ -189,12 +189,6 @@ ge::graphStatus InplaceApplyAdagradTiling::CheckShape()
     const gert::Shape& gradShape = EnsureNotScalar(gradStorageShape->GetStorageShape());
     const gert::Shape& varOutShape = EnsureNotScalar(varOutStorageShape->GetStorageShape());
     const gert::Shape& accumOutShape = EnsureNotScalar(accumOutStorageShape->GetStorageShape());
-    // FORMAT_ND 公开契约 rank 0..8
-    constexpr size_t MAX_TENSOR_RANK = 8;
-    OP_CHECK_IF(varShape.GetDimNum() > MAX_TENSOR_RANK,
-                OP_LOGE_FOR_INVALID_SHAPE(tilingContext_->GetNodeName(), "var", Ops::Base::ToString(varShape).c_str(),
-                                          "rank 0..8"),
-                return ge::GRAPH_FAILED);
     if (varShape != accumShape || varShape != gradShape || varShape != varOutShape || varShape != accumOutShape) {
         std::string varShapeStr = Ops::Base::ToString(varShape);
         std::string accumShapeStr = Ops::Base::ToString(accumShape);

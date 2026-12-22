@@ -22,10 +22,6 @@ using namespace ge;
 
 namespace ops {
 
-static constexpr size_t MAX_DIM_NUM = 8;
-static constexpr size_t NUM_TENSOR_INPUTS = 4;
-static constexpr const char* INPUT_NAMES[NUM_TENSOR_INPUTS] = {"var", "accum", "linear", "grad"};
-
 static ge::graphStatus InferShape4InplaceApplyFtrlV2(gert::InferShapeContext* context)
 {
     const gert::Shape* varShape = context->GetInputShape(0);
@@ -42,16 +38,6 @@ static ge::graphStatus InferShape4InplaceApplyFtrlV2(gert::InferShapeContext* co
                                                Ops::Base::ToString({varShape, accumShape, linearShape, gradShape}),
                                                "All four tensors must have the same shape");
         return ge::GRAPH_FAILED;
-    }
-    for (size_t i = 0; i < NUM_TENSOR_INPUTS; i++) {
-        const gert::Shape* shape = context->GetInputShape(i);
-        OP_CHECK_NULL_WITH_CONTEXT(context, shape);
-        if (shape->GetDimNum() > MAX_DIM_NUM) {
-            OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(Ops::Base::GetOpInfo(context), INPUT_NAMES[i],
-                                                     std::to_string(shape->GetDimNum()),
-                                                     "The rank must not exceed " + std::to_string(MAX_DIM_NUM));
-            return ge::GRAPH_FAILED;
-        }
     }
 
     gert::Shape* outVarShape = context->GetOutputShape(0);

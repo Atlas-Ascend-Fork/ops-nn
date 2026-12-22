@@ -158,11 +158,11 @@ TEST_F(InplaceApplyFtrlV2TilingTest, tiling_fp32_rank0)
     DoTilingTest(ge::DT_FLOAT, varShape, scalarShape);
 }
 
-TEST_F(InplaceApplyFtrlV2TilingTest, tiling_reject_rank9)
+TEST_F(InplaceApplyFtrlV2TilingTest, AcceptsRankNine)
 {
     gert::StorageShape varShape = {{1, 1, 1, 1, 1, 1, 1, 1, 1}, {1, 1, 1, 1, 1, 1, 1, 1, 1}};
     gert::StorageShape scalarShape = {{1}, {1}};
-    DoTilingTest(ge::DT_FLOAT, varShape, scalarShape, ge::GRAPH_FAILED);
+    DoTilingTest(ge::DT_FLOAT, varShape, scalarShape, ge::GRAPH_SUCCESS);
 }
 
 TEST_F(InplaceApplyFtrlV2TilingTest, tiling_reject_rank2_hyperparameter)

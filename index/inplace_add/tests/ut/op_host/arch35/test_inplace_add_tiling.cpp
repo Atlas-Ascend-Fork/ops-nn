@@ -460,12 +460,12 @@ TEST_F(InplaceAddTilingTest, rejectRankZeroX)
     EXPECT_EQ(result.status, ge::GRAPH_FAILED);
 }
 
-TEST_F(InplaceAddTilingTest, rejectRankNineX)
+TEST_F(InplaceAddTilingTest, rankNineSuccess)
 {
-    auto result = RunInplaceAddTiling({{1, 1, 1, 1, 1, 1, 1, 1, 1}, {1, 1, 1, 1, 1, 1, 1, 1, 1}}, {{1}, {1}},
-                                      {{1, 1, 1, 1, 1, 1, 1, 1, 1}, {1, 1, 1, 1, 1, 1, 1, 1, 1}},
-                                      {{1, 1, 1, 1, 1, 1, 1, 1, 1}, {1, 1, 1, 1, 1, 1, 1, 1, 1}});
-    EXPECT_EQ(result.status, ge::GRAPH_FAILED);
+    const gert::StorageShape shape({2, 2, 2, 2, 2, 2, 2, 2, 2}, {2, 2, 2, 2, 2, 2, 2, 2, 2});
+    auto result = RunInplaceAddTiling(shape, {{2}, {2}}, shape, shape);
+    ExpectSuccessfulSingleKeyTiling(result);
+    EXPECT_EQ(result.tilingData.innerSize, 256);
 }
 
 TEST_F(InplaceAddTilingTest, rejectNonOneDimensionalIndices)
