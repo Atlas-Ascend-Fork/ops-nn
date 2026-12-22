@@ -9,7 +9,7 @@
  */
 
 /*!
- * \file embedding_hash_table_apply_adam_w_tiling.h
+ * \file embedding_hash_table_apply_adam_w_tiling_arch35.h
  * \brief
  */
 
