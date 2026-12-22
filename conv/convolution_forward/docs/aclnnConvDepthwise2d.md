@@ -94,7 +94,7 @@ aclnnStatus aclnnConvDepthwise2d(
   <td>weight（aclTensor*）</td>
   <td>输入</td>
   <td>公式中的weight，表示卷积权重。</td>
-  <td><ul><li>支持空Tensor。</li><li>数据类型与self的数据类型需满足数据类型推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md">互推导关系</a>）。</li><li>shape为（C<sub>out</sub>,C<sub>in</sub>/groups,K<sub>H</sub>,K<sub>W</sub>）。</li><li>weight第一维的数值应等于self通道数的整数倍，第二维仅能为1。</li><li>所有维度≥1，H、W维度应小于self的H、W维度。</li></ul></td>
+  <td><ul><li>支持空Tensor。</li><li>数据类型与self的数据类型需满足数据类型推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md">互推导关系</a>）。</li><li>shape为（C<sub>out</sub>,C<sub>in</sub>/groups,K<sub>H</sub>,K<sub>W</sub>）。</li><li>weight第一维的数值应等于self通道数的整数倍，第二维仅能为1。</li><li>所有维度≥1，self经过padding操作后的H、W空间尺度应不小于weight经过dilation扩张后的H、W空间尺度。</li></ul></td>
   <td>FLOAT、FLOAT16、BFLOAT16、HIFLOAT8</td>
   <td>NCHW</td>
   <td>4</td>
@@ -114,7 +114,7 @@ aclnnStatus aclnnConvDepthwise2d(
   <td>bias（aclTensor*）</td>
   <td>输入</td>
   <td>公式中的bias，表示卷积偏置。</td>
-  <td><ul><li>shape为（C<sub>out</sub>）。</li><li>一维且数值与weight第一维相等。</li></ul></td>
+  <td><ul><li>无bias场景，可传入nullptr。</li><li>shape为（C<sub>out</sub>）。</li><li>一维且数值与weight第一维相等。</li></ul></td>
   <td>FLOAT、FLOAT16、BFLOAT16</td>
   <td>ND</td>
   <td>1</td>
@@ -303,7 +303,8 @@ aclnnStatus aclnnConvDepthwise2d(
   - kernelSize约束：
     - kernelSize数值为weight的H、W两维的大小。
   - 其他约束：
-    - self、weight、bias中每一组Tensor的每一维大小都应不大于1000000，其中W轴维度（self的w、weight的kernel_w、output的w）最大支持到10000000。
+    - self、weight、bias、out中每一组Tensor的每一维大小都应不大于1000000，其中self、weight、out的W轴维度可最大支持到10000000。
+    - out的H维度与W维度大小的乘积应不大于4294967295（uint32上限）。
 <!-- end id8 -->
 
 ## 调用示例

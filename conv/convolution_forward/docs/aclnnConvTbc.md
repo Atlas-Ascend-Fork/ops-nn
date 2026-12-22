@@ -31,10 +31,10 @@
   假定输入（self）的shape是($H_{\text{in}},N,C_{\text{in}}$)，输出（output）的shape是($H_{\text{out}},N,C_{\text{out}}$)，那输出将被表示为：
 
   $$
-  output_{N_i,C_{out j}} = bias(C_{out j}) + \sum_{k = 0}^{C_{in} - 1} weight(k, C_{out j}) \cdot self(N_i, k)
+  output_{H_i,N_j,C_{\text{out}_k}} = bias(C_{\text{out}_k}) + \sum_{m = 0}^{K - 1} \sum_{c = 0}^{C_{\text{in}} - 1} weight(m, c, C_{\text{out}_k}) \cdot self(H_i + m - pad, N_j, c)
   $$
 
-  其中$N$表示批次大小（batch size），$C_{\text{in}}$和$C_{\text{out}}$分别表示输入、输出通道数，$H_{\text{in}}$和$H_{\text{out}}$分别表示输入、输出在时间或空间维度上的长度，$K$表示卷积核在时间或空间维度上的长度，$\text{weight}(k,C_{\text{out}j})$表示第$k$个输入通道与第$C_{\text{out}j}$个输出通道之间的卷积权重，$\text{bias}(C_{\text{out}j})$表示第$C_{\text{out}j}$个输出通道的偏置，$N_i$和$C_{\text{out}j}$分别表示批次索引和输出通道索引。
+  其中$N$表示批次大小（batch size），$C_{\text{in}}$和$C_{\text{out}}$分别表示输入、输出通道数，$H_{\text{in}}$和$H_{\text{out}}$分别表示输入、输出在时间或空间维度上的长度，且$H_{\text{out}} = H_{\text{in}} + 2 \times pad - K + 1$；$K$表示卷积核在时间或空间维度上的长度，$pad$表示H维度前后两侧填充的个数；$\text{weight}(m,c,C_{\text{out}k})$表示卷积核第$m$个位置上第$c$个输入通道与第$C_{\text{out}k}$个输出通道之间的卷积权重，$\text{bias}(C_{\text{out}k})$表示第$C_{\text{out}k}$个输出通道的偏置；$H_i$、$N_j$和$C_{\text{out}k}$分别表示输出在时间或空间维度上的索引、批次索引和输出通道索引。当$H_i + m - pad$超出$[0, H_{\text{in}})$范围时，$\text{self}(H_i + m - pad, N_j, c)$按0处理（即补零填充）。
 
 ## 函数原型
 
@@ -298,6 +298,8 @@ aclnnStatus aclnnConvTbc(
     - 为1（ALLOW_FP32_DOWN_PRECISION）时，当输入是FLOAT允许转换为HFLOAT32计算。
     - 为2（USE_FP16）时，当输入是BFLOAT16不支持该选项。
     - 为3（USE_HF32）时，当输入是FLOAT转换为HFLOAT32计算。
+  - 其他约束：
+    - 非空Tensor场景下，self、weight、bias、output的shape中每一组Tensor的每一维大小都应在[1,1000000]，其中self、output的H维度最大支持到10000000。
 <!-- end id8 -->
 
 ## 调用示例

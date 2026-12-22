@@ -420,7 +420,8 @@ aclnnStatus aclnnConvolution(
     - 为3（USE_HF32）时，当输入是FLOAT转换为HFLOAT32计算。
   - 其他约束：
     - transposed为true的场景，支持1D、2D和3D卷积，支持空Tensor，此时padding区域梯度的计算行为取决于输入shape，根据算子优化策略的不同，padding区域梯度可能直接置0。
-    - transposed为false的1D、2D卷积场景，input、weight、bias中每一组Tensor的每一维大小都应不大于1000000，其中W轴维度（input的w、weight的kernel_w、output的w）最大支持到10000000。
+    - transposed为false的1D、2D卷积场景，input、weight、bias、output中每一组Tensor的每一维大小都应不大于1000000，其中input、weight、output的W轴维度最大支持到10000000。
+    - transposed为false时，2D卷积场景output的H、W维度的乘积、3D卷积场景output的D、H、W维度的乘积，应不大于4294967295（uint32上限）。
 <!-- end id10 -->
 
 ## 调用示例

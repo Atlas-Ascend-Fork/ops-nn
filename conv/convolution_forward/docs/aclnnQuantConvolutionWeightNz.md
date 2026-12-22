@@ -105,7 +105,7 @@ aclnnStatus aclnnQuantConvolutionWeightNz(
   <td>weight（aclTensor*）</td>
   <td>输入</td>
   <td>公式中的weight，表示卷积权重。</td>
-  <td><ul><li>其原shape的C维度需要与input的C维度保持一致。</li><li>不支持空Tensor。</li><li>数据类型与input的数据类型需满足数据类型推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md">互推导关系</a>）。</li><li>FRACTAL_Z_3D是3D卷积权重格式。格式各个维度表示：（D * C1 * H * W，N1，N0，C0），其中D、H、W为transdata前的NCDHW。N0=16，C0=32，N1与C<sub>out</sub>满足关系：N1=CEIL(C<sub>out</sub>,N0)，C1与C<sub>in</sub>满足关系：C1=CEIL(C<sub>in</sub>,C0)。</li><li>所有维度≥1。</li></ul></td>
+  <td><ul><li>该参数原始shape的C维度与groups的乘积，需要与input的C维度保持一致。</li><li>不支持空Tensor。</li><li>数据类型与input的数据类型需满足数据类型推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md">互推导关系</a>）。</li><li>FRACTAL_Z_3D是3D卷积权重格式。格式各个维度表示：（D * C1 * H * W，N1，N0，C0），其中D、H、W为transdata前的NCDHW。N0=16，C0=32，N1与C<sub>out</sub>满足关系：N1=CEIL(C<sub>out</sub>,N0)，C1与C<sub>in</sub>满足关系：C1=CEIL(C<sub>in</sub>,C0)。</li><li>所有维度≥1。</li></ul></td>
   <td>INT8</td>
   <td>FRACTAL_Z_3D</td>
   <td>4</td>
@@ -115,7 +115,11 @@ aclnnStatus aclnnQuantConvolutionWeightNz(
   <td>bias（aclTensor*）</td>
   <td>输入</td>
   <td>公式中的bias，表示卷积偏置。</td>
-  <td>一维且与weight原shape第一维相等。</td>
+  <td><ul>
+  <li>一维且与weight原shape第一维相等。</li>
+  <li>FLOAT16、BFLOAT16会转换为FLOAT参与计算。</li>
+  <li>bias必须传入，不可为nullptr。</li>
+  </ul></td>
   <td>BFLOAT16、FLOAT16、FLOAT</td>
   <td>ND</td>
   <td>1</td>
@@ -195,7 +199,7 @@ aclnnStatus aclnnQuantConvolutionWeightNz(
   <td>groups（int64_t）</td>
   <td>输入</td>
   <td>表示从输入通道到输出通道的块连接个数。</td>
-  <td>值=1</td>
+  <td>值必须为1。</td>
   <td>INT64</td>
   <td>-</td>
   <td>-</td>
@@ -340,6 +344,8 @@ aclnnStatus aclnnQuantConvolutionWeightNz(
 
 ## 约束说明
 
+- 算子仅支持在推理场景下调用。
+- 仅支持正向三维卷积。
 - 确定性计算
   - aclnnQuantConvolutionWeightNz默认确定性实现。
 
@@ -354,10 +360,16 @@ aclnnStatus aclnnQuantConvolutionWeightNz(
   - roundMode：
     - roundMode暂不支持，传入空指针nullptr。
   - 其他约束：
-    - 算子仅支持在推理场景下调用。
-    - 仅支持正向三维卷积。
     - input、weight原shape、bias、scale中每一组tensor的每一维大小都应小于1000000。
 <!-- end id7 -->
+<!-- npu="950,960" id9 -->
+- Ascend 950PR&950DT系列产品、Ascend 960DT系列产品支持的约束类型如下：
+  - padding：
+    - padding的数组长度可为3或6。当前数组长度为3时，表示对称padding，表示D前后、H前后、W前后填充，输出公式需要相应使用三个填充值；当前数组长度为6时，表示非对称padding，表示D前、D后、H前、H后、W前、W后填充，输出公式需要相应使用六个填充值。
+  - 其他约束：
+    - input、weight、bias、scale、output的原始shape中每一组tensor的每一维大小都应在[1,1000000]，其中input、weight、output的D轴最大支持到10000000。
+    - output的D、H、W维度大小的乘积应不大于4294967295（uint32上限）。
+<!-- end id9 -->
 
 ## 调用示例
 

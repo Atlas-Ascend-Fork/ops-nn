@@ -106,7 +106,7 @@ aclnnStatus aclnnQuantConvolution(
   <td>weight (aclTensor*)</td>
   <td>Input</td>
   <td>weight in the formula, indicating the convolution weight.</td>
-  <td><ul><li>Null tensor is not supported.</li><li>The data type and the data type of input must satisfy the data type deduction rule (see <a href="../../../docs/en/context/deduction_relationship.md">deduction relationship</a>).</li><li>The C dimension of its shape must be consistent with the C dimension of input.</li><li>All dimensions ≥1.</li></ul></td>
+  <td><ul><li>Null tensor is not supported.</li><li>The data type and the data type of input must satisfy the data type deduction rule (see <a href="../../../docs/en/context/deduction_relationship.md">deduction relationship</a>).</li><li>The product of the C dimension of its shape and groups must be consistent with the C dimension of input.</li><li>The C<sub>out</sub> dimension (the first dimension) of its shape must be divisible by groups.</li><li>All dimensions ≥1.</li></ul></td>
   <td>INT8, FLOAT8_E4M3FN, HIFLOAT8</td>
   <td>NCHW, NCDHW</td>
   <td>4-5</td>
@@ -345,7 +345,8 @@ aclnnStatus aclnnQuantConvolution(
 
 <table style="undefined;table-layout: fixed; width: 1000px"><colgroup>
     <col style="width:150px">
-    <col style="width:700px">
+    <col style="width:425px">
+    <col style="width:425px">
     </colgroup>
    <thead>
     <tr>
@@ -353,25 +354,45 @@ aclnnStatus aclnnQuantConvolution(
      <!-- npu="A3,910b" id7 -->
      <th><term>Atlas A2 products</term>, <term>Atlas A3 products</term></th>
      <!-- end id7 -->
+     <!-- npu="950,960" id8 -->
+     <th><term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term></th>
+     <!-- end id8 -->
    </tr>
    </thead>
    <tbody>
    <tr>
      <th scope="row">input, weight</th>
      <td>
-        The data type of input and weight does not support FLOAT8_E4M3FN and HIFLOAT8, and the data format does not support NCHW.
+        The data type of input and weight only supports INT8, and the data format only supports NCDHW.
+     </td>
+     <td>
+        The data type of input and weight only supports INT8, FLOAT8_E4M3FN, and HIFLOAT8. In the 2D convolution scenario the data format only supports NCHW, and in the 3D convolution scenario the data format only supports NCDHW.
      </td>
    </tr>
    <tr>
      <th scope="row">bias</th>
      <td>
-          The data type of bias does not support INT32, which is converted to FLOAT for the calculation.
+          The data type of bias only supports FLOAT and BFLOAT16, and BFLOAT16 is converted to FLOAT for the calculation.
+     </td>
+     <td>
+         <ul>
+          <li>When the data type of input and weight is INT8 and the data type of scale is INT64 or UINT64, nullptr can be passed in for the case without bias, and the data type only supports INT32.</li>
+          <li>When the data type of input and weight is INT8 and the data type of scale is FLOAT, bias must exist and nullptr cannot be passed in, the data type only supports FLOAT, FLOAT16, and BFLOAT16 (FLOAT16 and BFLOAT16 are converted to FLOAT for the calculation), and this scenario supports only 3D convolution.</li>
+          <li>When the data type of input and weight is HIFLOAT8 or FLOAT8_E4M3FN, nullptr can be passed in for the case without bias, and the data type only supports FLOAT.</li>
+         </ul>
      </td>
    </tr>
    <tr>
      <th scope="row">scale</th>
      <td>
-          The data type of scale does not support INT64 and UINT64.
+          The data type of scale only supports FLOAT.
+     </td>
+     <td>
+        <ul>
+          <li>When the data type of input and weight is INT8 and the data type of bias is INT32, the data type of scale only supports INT64 and UINT64.</li>
+          <li>When the data type of input and weight is INT8 and the data type of bias is FLOAT, FLOAT16, or BFLOAT16, the data type of scale only supports FLOAT, and this scenario supports only 3D convolution.</li>
+          <li>When the data type of input and weight is HIFLOAT8 or FLOAT8_E4M3FN, the data type of scale only supports INT64 and UINT64.</li>
+        </ul>
      </td>
    </tr>
    <tr>
@@ -379,11 +400,18 @@ aclnnStatus aclnnQuantConvolution(
      <td>
           The array length of padding must be equal to 3.
      </td>
+     <td>
+          In the 2D convolution scenario the array length is 2 or 4. When the array length is 2, symmetric padding is indicated, which means padding before and after H and before and after W, and the output formula needs to use the two padding values accordingly; when the array length is 4, asymmetric padding is indicated, which means padding before H, after H, before W, and after W, and the output formula needs to use the four padding values accordingly.
+          In the 3D convolution scenario the array length is 3 or 6. When the array length is 3, symmetric padding is indicated, which means padding before and after D, before and after H, and before and after W, and the output formula needs to use the three padding values accordingly; when the array length is 6, asymmetric padding is indicated, which means padding before D, after D, before H, after H, before W, and after W, and the output formula needs to use the six padding values accordingly.
+     </td>
    </tr>
    <tr>
      <th scope="row">groups</th>
      <td>
           The value of groups must be 1.
+     </td>
+     <td>
+          When the data type of input and weight is INT8 and the data type of scale is FLOAT, the value of groups must be 1. In other scenarios, groups can be greater than or equal to 1.
      </td>
    </tr>
    <tr>
@@ -391,17 +419,32 @@ aclnnStatus aclnnQuantConvolution(
      <td>
           offsetx is not supported yet. Pass 0.
      </td>
+     <td>
+          When the data type of input is HIFLOAT8 or FLOAT8_E4M3FN, offsetx only supports being configured as 0; in other scenarios, the value range is [-128,127].
+     </td>
    </tr>
    <tr>
      <th scope="row">roundMode</th>
      <td>
           roundMode is not supported yet. Pass a null pointer nullptr.
      </td>
+     <td>
+          When the data type of output is FLOAT8_E4M3FN, it must be rint; when it is HIFLOAT8, it must be round. In other scenarios, passing nullptr is recommended.
+     </td>
    </tr>
    <tr>
      <th scope="row">output</th>
      <td>
-          The data type of output supports BFLOAT16 and FLOAT16, and the data format only supports NCDHW.
+          The data type of output only supports BFLOAT16 and FLOAT16, and the data format only supports NCDHW.
+     </td>
+     <td>
+        <ul>
+          <li>The data format of output only supports NCHW in the 2D convolution scenario and NCDHW in the 3D convolution scenario.</li>
+          <li>When the data type of input and weight is INT8, the data type of bias is INT32, and the data type of scale is INT64 or UINT64, the data type of output only supports FLOAT16.</li>
+          <li>When the data type of input and weight is INT8, the data type of bias is FLOAT, FLOAT16, or BFLOAT16, and the data type of scale is FLOAT, the data type of output supports FLOAT16 and BFLOAT16.</li>
+          <li>When the data type of input and weight is HIFLOAT8, the data type of bias is FLOAT, and the data type of scale is INT64 or UINT64, the data type of output supports FLOAT, FLOAT16, BFLOAT16, and HIFLOAT8.</li>
+          <li>When the data type of input and weight is FLOAT8_E4M3FN, the data type of bias is FLOAT, and the data type of scale is INT64 or UINT64, the data type of output supports FLOAT, FLOAT16, BFLOAT16, and FLOAT8_E4M3FN.</li>
+        </ul>
      </td>
    </tr>
    <tr>
@@ -411,6 +454,13 @@ aclnnStatus aclnnQuantConvolution(
           <li>The operator only supports being called in the inference scenario.</li>
           <li>Only forward three-dimensional convolution is supported.</li>
           <li>The size of each dimension of each tensor in input, weight, bias, and scale should be less than 1000000.</li>
+        </ul>
+     </td>
+     <td>
+        <ul>
+          <li>Forward 2D and 3D convolution are supported.</li>
+          <li>The size of each dimension of each tensor in the shape of input, weight, bias, scale, and output should be within [1,1000000], where the D-axis dimensions of input, weight, and output support up to 10000000.</li>
+          <li>In the 2D convolution scenario, the product of the H and W dimensions of output, and in the 3D convolution scenario, the product of the D, H, and W dimensions of output, should not be greater than 4294967295 (the upper limit of uint32).</li>
         </ul>
      </td>
    </tr>

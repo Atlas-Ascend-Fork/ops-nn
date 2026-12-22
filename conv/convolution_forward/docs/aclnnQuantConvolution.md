@@ -104,7 +104,13 @@ aclnnStatus aclnnQuantConvolution(
   <td>weight（aclTensor*）</td>
   <td>输入</td>
   <td>公式中的weight，表示卷积权重。</td>
-  <td><ul><li>不支持空Tensor。</li><li>数据类型与input的数据类型需满足数据类型推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md">互推导关系</a>）。</li><li>其shape的C维度需要与input的C维度保持一致。</li><li>所有维度≥1。</li></ul></td>
+  <td><ul>
+  <li>不支持空Tensor。</li>
+  <li>数据类型与input的数据类型需满足数据类型推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md">互推导关系</a>）。</li>
+  <li>其shape的C维度与groups的乘积，需要与input的C维度保持一致。</li>
+  <li>其shape的C<sub>out</sub>维度（即第一维）必须能被groups整除。</li>
+  <li>所有维度≥1。</li>
+  </ul></td>
   <td>INT8、FLOAT8_E4M3FN、HIFLOAT8</td>
   <td>NCHW、NCDHW</td>
   <td>4-5</td>
@@ -344,11 +350,11 @@ aclnnStatus aclnnQuantConvolution(
 <!-- npu="A3,910b" id7 -->
 - Atlas A2系列产品、Atlas A3系列产品支持的约束类型如下：
   - input、weight：
-    - input、weight数据类型不支持FLOAT8_E4M3FN、HIFLOAT8，数据格式不支持NCHW。
+    - input、weight数据类型仅支持INT8，数据格式仅支持NCDHW。
   - bias：
-    - bias数据类型不支持INT32，会转成FLOAT参与计算。
+    - bias数据类型仅支持FLOAT、BFLOAT16，BFLOAT16会转成FLOAT参与计算。
   - scale：
-    - scale数据类型不支持INT64、UINT64。
+    - scale数据类型仅支持FLOAT。
   - padding：
     - padding的数组长度需要等于3。
   - groups：
@@ -364,6 +370,38 @@ aclnnStatus aclnnQuantConvolution(
     - 仅支持正向三维卷积。
     - input、weight、bias、scale中每一组tensor的每一维大小都应小于1000000。
 <!-- end id7 -->
+<!-- npu="950,960" id9 -->
+- Ascend 950PR&950DT系列产品、Ascend 960DT系列产品支持的约束类型如下：
+  - input、weight：
+    - input、weight数据类型仅支持INT8、FLOAT8_E4M3FN、HIFLOAT8。2D卷积场景数据格式仅支持NCHW，3D卷积场景数据格式仅支持NCDHW。
+  - bias：
+    - 当input、weight数据类型为INT8且scale的数据类型为INT64或UINT64，无bias场景可nullptr传入，数据类型仅支持INT32。
+    - 当input、weight数据类型为INT8且scale的数据类型为FLOAT，bias必须存在且不可nullptr传入，数据类型仅支持FLOAT、FLOAT16、BFLOAT16（其中FLOAT16、BFLOAT16会转换为FLOAT参与计算），且该场景仅支持3D卷积。
+    - 当input、weight数据类型为HIFLOAT8或FLOAT8_E4M3FN时，无bias场景可nullptr传入，数据类型仅支持FLOAT。
+  - scale：
+    - input、weight数据类型为INT8且bias数据类型为INT32时，scale数据类型仅支持INT64、UINT64。
+    - input、weight数据类型为INT8且bias数据类型为FLOAT、FLOAT16或BFLOAT16时，scale数据类型仅支持FLOAT，且该场景仅支持3D卷积。
+    - input、weight数据类型为HIFLOAT8或FLOAT8_E4M3FN时，scale数据类型仅支持INT64、UINT64。
+  - padding：
+    - 2D卷积场景下数组长度为2或4。当数组长度为2时，表示对称padding，表示H前后、W前后填充，输出公式需要相应使用两个填充值；当数组长度为4时，表示非对称padding，表示H前、H后、W前、W后填充，输出公式需要相应使用四个填充值。
+    - 3D卷积场景下数组长度为3或6。当数组长度为3时，表示对称padding，表示D前后、H前后、W前后填充，输出公式需要相应使用三个填充值；当数组长度为6时，表示非对称padding，表示D前、D后、H前、H后、W前、W后填充，输出公式需要相应使用六个填充值。
+  - groups：
+    - 当input、weight数据类型为INT8且scale的数据类型为FLOAT时，groups数值必须为1。其他场景groups可大于或等于1。
+  - offsetx：
+    - input数据类型为HIFLOAT8或FLOAT8_E4M3FN时，offsetx仅支持配置为0；其他场景取值范围为[-128,127]。
+  - roundMode：
+    - output数据类型为FLOAT8_E4M3FN时必须为rint，为HIFLOAT8时必须为round，其他场景建议传入nullptr。
+  - output：
+    - output数据格式：2D卷积场景仅支持NCHW，3D卷积场景仅支持NCDHW。
+    - input、weight数据类型为INT8，bias数据类型为INT32，scale数据类型为INT64或UINT64时，output数据类型仅支持FLOAT16。
+    - input、weight数据类型为INT8，bias数据类型为FLOAT、FLOAT16、BFLOAT16，scale数据类型为FLOAT时，output数据类型支持FLOAT16、BFLOAT16。
+    - input、weight数据类型为HIFLOAT8，bias数据类型为FLOAT，scale数据类型为INT64或UINT64时，output数据类型支持FLOAT、FLOAT16、BFLOAT16、HIFLOAT8。
+    - input、weight数据类型为FLOAT8_E4M3FN，bias数据类型为FLOAT，scale数据类型为INT64或UINT64时，output数据类型支持FLOAT、FLOAT16、BFLOAT16、FLOAT8_E4M3FN。
+  - 其他约束：
+    - 支持正向二维卷积和正向三维卷积。
+    - input、weight、bias、scale、output的shape中每一组tensor的每一维大小都应在[1,1000000]，其中input、weight、output的D轴最大支持到10000000。
+    - 2D卷积场景output的H、W维度的乘积、3D卷积场景output的D、H、W维度的乘积，应不大于4294967295（uint32上限）。
+<!-- end id9 -->
 
 ## 调用示例
 

@@ -96,7 +96,7 @@ aclnnStatus aclnnConvDepthwise2d(
   <td>weight (aclTensor*)</td>
   <td>Input</td>
   <td>weight in the formula, which represents the convolution weight.</td>
-  <td><ul><li>Supports null tensor.</li><li>The data type of weight and self must satisfy the data type deduction rules (see <a href="../../../docs/en/context/deduction_relationship.md">deduction relationship</a>).</li><li>The shape is (C<sub>out</sub>,C<sub>in</sub>/groups,K<sub>H</sub>,K<sub>W</sub>).</li><li>The value of the first dimension of weight should be an integer multiple of the number of channels of self, and the second dimension can only be 1.</li><li>All dimensions ≥1, and the H and W dimensions should be less than the H and W dimensions of self.</li></ul></td>
+  <td><ul><li>Supports null tensor.</li><li>The data type of weight and self must satisfy the data type deduction rules (see <a href="../../../docs/en/context/deduction_relationship.md">deduction relationship</a>).</li><li>The shape is (C<sub>out</sub>,C<sub>in</sub>/groups,K<sub>H</sub>,K<sub>W</sub>).</li><li>The value of the first dimension of weight should be an integer multiple of the number of channels of self, and the second dimension can only be 1.</li><li>All dimensions ≥1, and the H and W spatial scales of self after the padding operation should not be smaller than the H and W spatial scales of weight after dilation expansion.</li></ul></td>
   <td>FLOAT, FLOAT16, BFLOAT16, HIFLOAT8</td>
   <td>NCHW</td>
   <td>4</td>
@@ -116,7 +116,7 @@ aclnnStatus aclnnConvDepthwise2d(
   <td>bias (aclTensor*)</td>
   <td>Input</td>
   <td>bias in the formula, which represents the convolution bias.</td>
-  <td><ul><li>The shape is (C<sub>out</sub>).</li><li>One-dimensional, and its value is equal to the first dimension of weight.</li></ul></td>
+  <td><ul><li>For the case without bias, nullptr can be passed in.</li><li>The shape is (C<sub>out</sub>).</li><li>One-dimensional, and its value is equal to the first dimension of weight.</li></ul></td>
   <td>FLOAT, FLOAT16, BFLOAT16</td>
   <td>ND</td>
   <td>1</td>
@@ -339,8 +339,14 @@ aclnnStatus aclnnConvDepthwise2d(
   </tr>
   <tr>
     <th scope="row">Other constraints</th>
-    <td colspan="2">
+    <td>
       The size of each dimension of each tensor in self, weight, and bias should not be greater than 1000000.
+    </td>
+    <td>
+      <ul>
+        <li>The size of each dimension of each tensor in self, weight, bias, and out should not be greater than 1000000, and the W-axis dimensions of self, weight, and out can be up to 10000000.</li>
+        <li>The product of the H and W dimension sizes of out should not be greater than 4294967295 (the upper limit of uint32).</li>
+      </ul>
     </td>
   </tr>
   </tbody>

@@ -477,7 +477,8 @@ aclnnStatus aclnnConvolution(
      </td>
      <td>        <ul>
           <li>When transposed is true, 1D, 2D, and 3D Convolution are supported, and empty tensors are supported. In this case, the computation behavior of gradients in the padding area depends on the input shape. Depending on the operator optimization strategy, gradients in the padding area may be directly set to 0.</li>
-          <li>In the 1D/2D convolution scenarios with transposed=false, the size of each dimension of each group of tensors in input, weight, and bias must not exceed 1000000, except that the W-axis dimensions (the w of input, the kernel_w of weight, and the w of output) support up to 10000000.</li>
+          <li>In the 1D/2D convolution scenarios with transposed=false, the size of each dimension of each group of tensors in input, weight, bias, and output must not exceed 1000000, and the W-axis dimensions of input, weight, and output support up to 10000000.</li>
+          <li>When transposed is false, in the 2D convolution scenario, the product of the H and W dimensions of output, and in the 3D convolution scenario, the product of the D, H, and W dimensions of output, should not be greater than 4294967295 (the upper limit of uint32).</li>
         </ul>
      </td>
    </tr>

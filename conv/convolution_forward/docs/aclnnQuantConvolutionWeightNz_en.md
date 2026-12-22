@@ -107,7 +107,7 @@ aclnnStatus aclnnQuantConvolutionWeightNz(
   <td>weight (aclTensor*)</td>
   <td>Input</td>
   <td>weight in the formula, indicating the convolution weight.</td>
-  <td><ul><li>The C dimension of its original shape must be consistent with the C dimension of input.</li><li>Null tensors are not supported.</li><li>The data type and the data type of input must satisfy the data type deduction rule (see <a href="../../../docs/en/context/deduction_relationship.md">deduction relationship</a>).</li><li>FRACTAL_Z_3D is the 3D convolution weight format. The dimensions of the format are: (D * C1 * H * W, N1, N0, C0), where D, H, and W are NCDHW before transdata. N0=16, C0=32, N1 and C<sub>out</sub> satisfy the relationship: N1=CEIL(C<sub>out</sub>,N0), and C1 and C<sub>in</sub> satisfy the relationship: C1=CEIL(C<sub>in</sub>,C0). </li><li>All dimensions ≥ 1.</li></ul></td>
+  <td><ul><li>The product of the C dimension of the original shape of this parameter and groups must be consistent with the C dimension of input.</li><li>Null tensors are not supported.</li><li>The data type and the data type of input must satisfy the data type deduction rule (see <a href="../../../docs/en/context/deduction_relationship.md">deduction relationship</a>).</li><li>FRACTAL_Z_3D is the 3D convolution weight format. The dimensions of the format are: (D * C1 * H * W, N1, N0, C0), where D, H, and W are NCDHW before transdata. N0=16, C0=32, N1 and C<sub>out</sub> satisfy the relationship: N1=CEIL(C<sub>out</sub>,N0), and C1 and C<sub>in</sub> satisfy the relationship: C1=CEIL(C<sub>in</sub>,C0). </li><li>All dimensions ≥ 1.</li></ul></td>
   <td>INT8</td>
   <td>FRACTAL_Z_3D</td>
   <td>4</td>
@@ -117,7 +117,7 @@ aclnnStatus aclnnQuantConvolutionWeightNz(
   <td>bias (aclTensor*)</td>
   <td>Input</td>
   <td>bias in the formula, indicating the convolution bias.</td>
-  <td>One-dimensional and equal to the first dimension of the original shape of weight.</td>
+  <td><ul><li>One-dimensional and equal to the first dimension of the original shape of weight.</li><li>FLOAT16 and BFLOAT16 are converted to FLOAT for the calculation.</li><li>bias must be passed in and cannot be nullptr.</li></ul></td>
   <td>BFLOAT16, FLOAT16, FLOAT</td>
   <td>ND</td>
   <td>1</td>
@@ -197,7 +197,7 @@ aclnnStatus aclnnQuantConvolutionWeightNz(
   <td>groups (int64_t)</td>
   <td>Input</td>
   <td>Indicates the number of block connections from input channels to output channels.</td>
-  <td>Value = 1</td>
+  <td>The value must be 1.</td>
   <td>INT64</td>
   <td>-</td>
   <td>-</td>
@@ -342,12 +342,15 @@ aclnnStatus aclnnQuantConvolutionWeightNz(
 
 ## Constraints
 
+- The operator can only be called in the inference scenario.
+- Only forward 3D convolution is supported.
 - Deterministic computation
   - aclnnQuantConvolutionWeightNz defaults to a deterministic implementation.
 
-<table style="undefined;table-layout: fixed; width: 850px"><colgroup>
+<table style="undefined;table-layout: fixed; width: 1000px"><colgroup>
     <col style="width:150px">
-    <col style="width:700px">
+    <col style="width:425px">
+    <col style="width:425px">
     </colgroup>
    <thead>
     <tr>
@@ -355,68 +358,54 @@ aclnnStatus aclnnQuantConvolutionWeightNz(
      <!-- npu="A3,910b" id7 -->
      <th><term>Atlas A2 products</term>, <term>Atlas A3 products</term></th>
      <!-- end id7 -->
-   </tr>
-   </thead>
-   <tbody>
-   <tr>
-     <th scope="row">input, weight</th>
-     <td>
-        -
-     </td>
-   </tr>
-   <tr>
-     <th scope="row">bias</th>
-     <td>
-          -
-     </td>
-   </tr>
-   <tr>
-     <th scope="row">scale</th>
-     <td>
-          -
-     </td>
-   </tr>
-   <tr>
-     <th scope="row">padding</th>
-     <td>
-          The array length of padding must be equal to 3.
-     </td>
-   </tr>
-   <tr>
-     <th scope="row">groups</th>
-     <td>
-          The value of groups must be 1.
-     </td>
-   </tr>
-   <tr>
-     <th scope="row">offsetx</th>
-     <td>
-          offsetx is not supported yet. Pass 0.
-     </td>
-   </tr>
-   <tr>
-     <th scope="row">roundMode</th>
-     <td>
-          roundMode is not supported yet. Pass a null pointer nullptr.
-     </td>
-   </tr>
-   <tr>
-     <th scope="row">output</th>
-     <td>
-          -
-     </td>
-   </tr>
-   <tr>
-     <th scope="row">Other constraints</th>
+     <!-- npu="950,960" id8 -->
+     <th><term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term></th>
+     <!-- end id8 -->
+    </tr>
+    </thead>
+    <tbody>
+    <tr>
+      <th scope="row">padding</th>
+      <td>
+           The array length of padding must be equal to 3.
+      </td>
+      <td>
+           The array length of padding can be 3 or 6. When the array length is 3, symmetric padding is indicated, which means padding before and after D, before and after H, and before and after W, and the output formula needs to use the three padding values accordingly; when the array length is 6, asymmetric padding is indicated, which means padding before D, after D, before H, after H, before W, and after W, and the output formula needs to use the six padding values accordingly.
+      </td>
+    </tr>
+    <tr>
+      <th scope="row">offsetx</th>
+      <td>
+           offsetx is not supported yet. Pass 0.
+      </td>
+      <td>
+           -
+      </td>
+    </tr>
+    <tr>
+      <th scope="row">roundMode</th>
+      <td>
+           roundMode is not supported yet. Pass a null pointer nullptr.
+      </td>
+      <td>
+           -
+      </td>
+    </tr>
+    <tr>
+      <th scope="row">Other constraints</th>
      <td>
         <ul>
-          <li>The operator can only be called in the inference scenario.</li>
-          <li>Only forward 3D convolution is supported.</li>
-          <li>Each dimension size of each tensor in input, the original shape of weight, bias, and scale should be less than 1000000.</li>
+          <li>The size of each dimension of each tensor in input, the original shape of weight, bias, and scale should be less than 1000000.</li>
         </ul>
      </td>
-   </tr>
-   </tbody>
+      <td>
+         <ul>
+           <li>The size of each dimension of each tensor in the original shape of input, weight, bias, scale, and output should be within [1,1000000], where the D-axis dimensions of input, weight, and output support up to 10000000.</li>
+           <li>The product of the D, H, and W dimension sizes of output should not be greater than 4294967295 (the upper limit of uint32).</li>
+         </ul>
+      </td>
+    </tr>
+    </tbody>
   </table>
 
 ## Examples

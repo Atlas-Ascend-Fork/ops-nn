@@ -33,10 +33,10 @@
   Assume that the input (self) shape is ($H_{\text{in}},N,C_{\text{in}}$) and the output (output) shape is ($H_{\text{out}},N,C_{\text{out}}$). The output is expressed as:
 
   $$
-  output_{N_i,C_{out j}} = bias(C_{out j}) + \sum_{k = 0}^{C_{in} - 1} weight(k, C_{out j}) \cdot self(N_i, k)
+  output_{H_i,N_j,C_{\text{out}_k}} = bias(C_{\text{out}_k}) + \sum_{m = 0}^{K - 1} \sum_{c = 0}^{C_{\text{in}} - 1} weight(m, c, C_{\text{out}_k}) \cdot self(H_i + m - pad, N_j, c)
   $$
 
-  Where $N$ represents the batch size, $C_{\text{in}}$ and $C_{\text{out}}$ represent the numbers of input and output channels respectively, $H_{\text{in}}$ and $H_{\text{out}}$ represent the input and output lengths in the time or spatial dimension respectively, $K$ represents the kernel length in the time or spatial dimension, $\text{weight}(k,C_{\text{out}j})$ represents the convolution weight between the $k$-th input channel and the $C_{\text{out}j}$-th output channel, $\text{bias}(C_{\text{out}j})$ represents the bias of the $C_{\text{out}j}$-th output channel, and $N_i$ and $C_{\text{out}j}$ represent the batch index and output-channel index respectively.
+  Where $N$ represents the batch size, $C_{\text{in}}$ and $C_{\text{out}}$ represent the numbers of input and output channels respectively, $H_{\text{in}}$ and $H_{\text{out}}$ represent the input and output lengths in the time or spatial dimension respectively, and $H_{\text{out}} = H_{\text{in}} + 2 \times pad - K + 1$; $K$ represents the kernel length in the time or spatial dimension, and $pad$ represents the number of padding elements on both sides of the H dimension; $\text{weight}(m,c,C_{\text{out}k})$ represents the convolution weight between the $c$-th input channel at the $m$-th kernel position and the $C_{\text{out}k}$-th output channel, $\text{bias}(C_{\text{out}k})$ represents the bias of the $C_{\text{out}k}$-th output channel, and $H_i$, $N_j$, and $C_{\text{out}k}$ represent the output index in the time or spatial dimension, the batch index, and the output-channel index respectively. When $H_i + m - pad$ is out of the range $[0, H_{\text{in}})$, $\text{self}(H_i + m - pad, N_j, c)$ is treated as 0 (that is, zero padding).
 
 ## Prototype
 
@@ -313,11 +313,11 @@ aclnnStatus aclnnConvTbc(
      <th scope="row">output</th>
      <td>        output supports H, N, and C dimensions greater than or equal to 0 (a dimension can be 0 only when the corresponding H, N, or C dimension of self is 0).
      </td>
-     <td>        <ul>
-          <li>Supports H and N dimensions greater than or equal to 0 and a C dimension greater than or equal to 0 (the C dimension can be 0 only when the C<sub>out</sub> dimension of weight is 0).</li>
-          <li>The H dimension can be 0 only when the H dimension of self is 0.</li>
-        </ul>
-     </td>
+      <td>        <ul>
+           <li>Supports H and N dimensions greater than or equal to 0 and a C dimension greater than or equal to 0 (the C dimension can be 0 only when the C<sub>out</sub> dimension of weight is 0).</li>
+           <li>The H dimension can be 0 only when the H dimension of self is 0.</li>
+         </ul>
+      </td>
    </tr>
    <tr>
      <th scope="row">cubeMathType</th>
@@ -334,6 +334,17 @@ aclnnStatus aclnnConvTbc(
           <li>When it is 1 (ALLOW_FP32_DOWN_PRECISION), FLOAT input allows conversion to HFLOAT32 for computation.</li>
           <li>When it is 2 (USE_FP16), BFLOAT16 input does not support this option.</li>
           <li>When it is 3 (USE_HF32), FLOAT input is converted to HFLOAT32 for computation.</li>
+        </ul>
+     </td>
+   </tr>
+   <tr>
+     <th scope="row">Other constraints</th>
+     <td>
+        -
+     </td>
+     <td>
+        <ul>
+          <li>In non-empty tensor scenarios, the size of each dimension of each tensor in the shape of self, weight, bias, and output should be within [1,1000000], where the H dimensions of self and output support up to 10000000.</li>
         </ul>
      </td>
    </tr>
