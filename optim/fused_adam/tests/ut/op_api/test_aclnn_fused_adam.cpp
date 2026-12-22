@@ -9,6 +9,7 @@
  */
 #include <vector>
 #include <array>
+#include <limits>
 #include "gtest/gtest.h"
 
 #include "../../../op_api/aclnn_fused_adam.h"
@@ -17,6 +18,45 @@
 
 using namespace op;
 using namespace std;
+
+namespace {
+// maxMode: 0 = normal list, 1 = empty list, 2 = nullptr, 3 = count mismatch, 4 = wrong shape, 5 = wrong dtype
+aclnnStatus GetFusedAdamWorkspaceStatus(double lr, double beta1, double beta2, double weightDecay, double eps,
+                                        int maxMode = 0, bool amsgrad = false)
+{
+    vector<vector<int64_t>> selfDims = {{2, 2}, {1}};
+    auto params = TensorDesc(selfDims[0], ACL_FLOAT, ACL_FORMAT_ND).ValueRange(-1, 1);
+    auto grads = TensorDesc(selfDims[0], ACL_FLOAT, ACL_FORMAT_ND).ValueRange(-1, 1);
+    auto expAvgs = TensorDesc(selfDims[0], ACL_FLOAT, ACL_FORMAT_ND).ValueRange(-1, 1);
+    auto expAvgSqs = TensorDesc(selfDims[0], ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 1);
+    vector<int64_t> maxShape = (maxMode == 4) ? vector<int64_t>{1, 5} : selfDims[0];
+    aclDataType maxDtype = (maxMode == 5) ? ACL_FLOAT16 : ACL_FLOAT;
+    auto maxExpAvgSqs = TensorDesc(maxShape, maxDtype, ACL_FORMAT_ND).ValueRange(0, 1);
+    auto step = TensorDesc(selfDims[1], ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0.0, 100.0);
+    auto foundInfOptional = TensorDesc(selfDims[1], ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0.0, 0.0);
+    auto paramsList = TensorListDesc({params});
+    auto gradsList = TensorListDesc({grads});
+    auto expAvgsList = TensorListDesc({expAvgs});
+    auto expAvgSqsList = TensorListDesc({expAvgSqs});
+    auto stateStepsList = TensorListDesc({step});
+
+    aclTensorList* maxExpAvgSqsList = nullptr;
+    if (maxMode == 0 || maxMode == 4 || maxMode == 5) {
+        maxExpAvgSqsList = TensorListDesc({maxExpAvgSqs}).ToAclTypeRawPtr();
+    } else if (maxMode == 1) {
+        aclTensor* dummy = nullptr;
+        maxExpAvgSqsList = aclCreateTensorList(&dummy, 0);
+    } else if (maxMode == 3) {
+        maxExpAvgSqsList = TensorListDesc({maxExpAvgSqs, maxExpAvgSqs}).ToAclTypeRawPtr();
+    }
+    auto ut = OP_API_UT(aclnnFusedAdam,
+                        INPUT(paramsList, gradsList, expAvgsList, expAvgSqsList, maxExpAvgSqsList, stateStepsList,
+                              nullptr, foundInfOptional, lr, beta1, beta2, weightDecay, eps, amsgrad, false),
+                        OUTPUT());
+    uint64_t workspaceSize = 0;
+    return ut.TestGetWorkspaceSize(&workspaceSize);
+}
+} // namespace
 
 class l2_fused_adam_test : public testing::Test {
 protected:
@@ -349,4 +389,46 @@ TEST_F(l2_fused_adam_test, fused_adam_test_success)
     uint64_t workspaceSize = 0;
     aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
     EXPECT_EQ(getWorkspaceResult, ACLNN_SUCCESS);
+}
+
+TEST_F(l2_fused_adam_test, fused_adam_test_amsgrad_false_empty_max_exp_avg_sqs)
+{
+    EXPECT_EQ(GetFusedAdamWorkspaceStatus(0.01, 0.9, 0.999, 0.01, 1e-8, 1, false), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_fused_adam_test, fused_adam_test_amsgrad_false_nullptr_max_exp_avg_sqs)
+{
+    EXPECT_EQ(GetFusedAdamWorkspaceStatus(0.01, 0.9, 0.999, 0.01, 1e-8, 2, false), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_fused_adam_test, fused_adam_test_amsgrad_true_nullptr_max_exp_avg_sqs)
+{
+    EXPECT_EQ(GetFusedAdamWorkspaceStatus(0.01, 0.9, 0.999, 0.01, 1e-8, 2, true), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_fused_adam_test, fused_adam_test_amsgrad_false_max_exp_avg_sqs_invalid)
+{
+    EXPECT_EQ(GetFusedAdamWorkspaceStatus(0.01, 0.9, 0.999, 0.01, 1e-8, 3, false), ACLNN_ERR_PARAM_INVALID);
+    EXPECT_EQ(GetFusedAdamWorkspaceStatus(0.01, 0.9, 0.999, 0.01, 1e-8, 4, false), ACLNN_ERR_PARAM_INVALID);
+    EXPECT_EQ(GetFusedAdamWorkspaceStatus(0.01, 0.9, 0.999, 0.01, 1e-8, 5, false), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_fused_adam_test, fused_adam_test_attr_nan)
+{
+    const double nanVal = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_EQ(GetFusedAdamWorkspaceStatus(nanVal, 0.9, 0.999, 0.01, 1e-8), ACLNN_ERR_PARAM_INVALID);
+    EXPECT_EQ(GetFusedAdamWorkspaceStatus(0.01, nanVal, 0.999, 0.01, 1e-8), ACLNN_ERR_PARAM_INVALID);
+    EXPECT_EQ(GetFusedAdamWorkspaceStatus(0.01, 0.9, nanVal, 0.01, 1e-8), ACLNN_ERR_PARAM_INVALID);
+    EXPECT_EQ(GetFusedAdamWorkspaceStatus(0.01, 0.9, 0.999, nanVal, 1e-8), ACLNN_ERR_PARAM_INVALID);
+    EXPECT_EQ(GetFusedAdamWorkspaceStatus(0.01, 0.9, 0.999, 0.01, nanVal), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_fused_adam_test, fused_adam_test_attr_inf)
+{
+    const double infVal = std::numeric_limits<double>::infinity();
+    EXPECT_EQ(GetFusedAdamWorkspaceStatus(infVal, 0.9, 0.999, 0.01, 1e-8), ACLNN_ERR_PARAM_INVALID);
+    EXPECT_EQ(GetFusedAdamWorkspaceStatus(0.01, infVal, 0.999, 0.01, 1e-8), ACLNN_ERR_PARAM_INVALID);
+    EXPECT_EQ(GetFusedAdamWorkspaceStatus(0.01, 0.9, infVal, 0.01, 1e-8), ACLNN_ERR_PARAM_INVALID);
+    EXPECT_EQ(GetFusedAdamWorkspaceStatus(0.01, 0.9, 0.999, infVal, 1e-8), ACLNN_ERR_PARAM_INVALID);
+    EXPECT_EQ(GetFusedAdamWorkspaceStatus(0.01, 0.9, 0.999, 0.01, infVal), ACLNN_ERR_PARAM_INVALID);
 }

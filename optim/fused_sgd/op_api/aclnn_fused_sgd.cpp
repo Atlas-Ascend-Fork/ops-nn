@@ -8,6 +8,7 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
+#include <cmath>
 #include "aclnn_fused_sgd.h"
 #include "aclnn_kernels/contiguous.h"
 #include "fused_sgd.h"
@@ -165,30 +166,36 @@ static void CheckIsFirstStep(bool isFirstStep)
 static bool CheckAttr(const aclTensorList* momentumBufferListOptionalRef, float weightDecay, float momentum, float lr,
                       float dampening, bool nesterov)
 {
-    if (weightDecay < 0) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "weightDecay[%f] should be greater than or equal to 0", weightDecay);
+    if (!std::isfinite(weightDecay) || weightDecay < 0) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "weightDecay[%f] should be a finite value greater than or equal to 0",
+                weightDecay);
         return false;
     }
-    if (momentum < 0) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "momentum[%f] should be greater than or equal to 0", momentum);
+    if (!std::isfinite(momentum) || momentum < 0) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "momentum[%f] should be a finite value greater than or equal to 0", momentum);
         return false;
     }
-    if (lr < 0) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "lr[%f] should be greater than or equal to 0", lr);
+    if (!std::isfinite(lr) || lr < 0) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "lr[%f] should be a finite value greater than or equal to 0", lr);
+        return false;
+    }
+    if (!std::isfinite(dampening) || dampening < 0) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "dampening[%f] should be a finite value greater than or equal to 0",
+                dampening);
         return false;
     }
     const float EPS = 1e-6f;
-    if (nesterov && (momentum <= 0 || std::abs(dampening) >= EPS)) {
+    if (nesterov && (!(momentum > 0) || !(std::abs(dampening) < EPS))) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "nesterov[%d] momentum requires a momentum[%f] and zero dampening[%f].",
                 static_cast<int32_t>(nesterov), momentum, dampening);
         return false;
     }
-    if ((momentumBufferListOptionalRef == nullptr && std::abs(momentum) >= EPS)) {
+    if ((momentumBufferListOptionalRef == nullptr && !(std::abs(momentum) < EPS))) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID,
                 "momentum[%g] should be less than %g when momentumBufferListOptionalRef is nullptr.", momentum, EPS);
         return false;
     }
-    if ((momentumBufferListOptionalRef != nullptr && (momentum < 0.0 || std::abs(momentum) < EPS))) {
+    if ((momentumBufferListOptionalRef != nullptr && (!(momentum >= 0.0) || !(std::abs(momentum) >= EPS)))) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID,
                 "momentum[%g] should be greater than or equal to %g when momentumBufferListOptionalRef is not nullptr.",
                 momentum, EPS);

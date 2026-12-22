@@ -13,6 +13,7 @@
  * \brief
  */
 
+#include <cmath>
 #include "aclnn_fused_adamw.h"
 #include "aclnn_kernels/contiguous.h"
 #include "fused_adamw.h"
@@ -156,31 +157,36 @@ static void CheckOptionalTensorEmpty(const aclTensor*& tensor)
     }
 }
 
-static bool CheckAttr(double lr, double beta1, double beta2, double weightDecay, double eps, bool amsgrad,
+static bool CheckAttr(double lr, double beta1, double beta2, double weightDecay, double eps,
                       const aclTensorList* maxExpAvgSqsRef)
 {
-    if (lr < 0) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The lr[%f] shoule be greater or equal than 0", lr);
+    if (!std::isfinite(lr) || lr < 0) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The lr[%f] shoule be a finite value greater or equal than 0", lr);
         return false;
     }
-    if (beta1 < 0) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The beta1[%f] shoule be greater or equal than 0", beta1);
+    if (!std::isfinite(beta1) || beta1 < 0) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The beta1[%f] shoule be a finite value greater or equal than 0", beta1);
         return false;
     }
-    if (beta2 < 0) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The beta2[%f] shoule be greater or equal than 0", beta2);
+    if (!std::isfinite(beta2) || beta2 < 0) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The beta2[%f] shoule be a finite value greater or equal than 0", beta2);
         return false;
     }
-    if (weightDecay < 0) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The weightDecay[%f] shoule be greater or equal than 0", weightDecay);
+    if (!std::isfinite(weightDecay) || weightDecay < 0) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The weightDecay[%f] shoule be a finite value greater or equal than 0",
+                weightDecay);
+        return false;
+    }
+    if (!std::isfinite(eps)) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The eps[%f] shoule be finite", eps);
         return false;
     }
     const float EPS = 1e-7f;
     if (eps > EPS || eps < 0) {
         OP_LOGW("An incorrect value for eps[%f] will affect accuracy, a value of 1e-8 is recommended.", eps);
     }
-    if (amsgrad == true && maxExpAvgSqsRef == nullptr) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "When amsgrad is true, maxExpAvgSqsRef should not be nullptr.");
+    if (maxExpAvgSqsRef == nullptr || maxExpAvgSqsRef->Size() == 0) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "maxExpAvgSqsRef should not be nullptr or empty.");
         return false;
     }
     return true;
@@ -198,6 +204,7 @@ static bool CheckShape(const aclTensorList* paramsRef, const aclTensorList* grad
         }
         if (maxExpAvgSqsRef != nullptr && (*maxExpAvgSqsRef)[i]->GetViewShape() != expectShape) {
             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "expects all input tensors with the same shape.");
+            return false;
         }
     }
     return true;
@@ -206,9 +213,9 @@ static bool CheckShape(const aclTensorList* paramsRef, const aclTensorList* grad
 static aclnnStatus CheckParams(const aclTensorList* paramsRef, const aclTensorList* grads,
                                const aclTensorList* expAvgsRef, const aclTensorList* expAvgSqsRef,
                                const aclTensorList* maxExpAvgSqsRef, const aclTensorList* stateSteps, double lr,
-                               double beta1, double beta2, double weightDecay, double eps, bool amsgrad)
+                               double beta1, double beta2, double weightDecay, double eps)
 {
-    CHECK_RET(CheckAttr(lr, beta1, beta2, weightDecay, eps, amsgrad, maxExpAvgSqsRef), ACLNN_ERR_PARAM_INVALID);
+    CHECK_RET(CheckAttr(lr, beta1, beta2, weightDecay, eps, maxExpAvgSqsRef), ACLNN_ERR_PARAM_INVALID);
     CHECK_RET(CheckNotNull(paramsRef, grads, expAvgsRef, expAvgSqsRef, stateSteps, maxExpAvgSqsRef),
               ACLNN_ERR_PARAM_NULLPTR);
     CHECK_RET(CheckTensorListCount(paramsRef, grads, expAvgsRef, expAvgSqsRef, stateSteps, maxExpAvgSqsRef),
@@ -291,7 +298,7 @@ aclnnStatus aclnnFusedAdamwGetWorkspaceSize(const aclTensorList* paramsRef, cons
     auto uniqueExecutor = CREATE_EXECUTOR();
     CHECK_RET(uniqueExecutor.get() != nullptr, ACLNN_ERR_INNER_CREATE_EXECUTOR);
     auto ret = CheckParams(paramsRef, grads, expAvgsRef, expAvgSqsRef, maxExpAvgSqsRef, stateSteps, lr, beta1, beta2,
-                           weightDecay, eps, amsgrad);
+                           weightDecay, eps);
     CHECK_RET(ret == ACLNN_SUCCESS, ret);
 
     CheckOptionalTensorEmpty(gradScaleOptional);
