@@ -39,13 +39,23 @@ def _normalize_lambd(lambd):
     return float(np.float32(float(lambd)))
 
 
+def _hardshrink_torch(x, lambd=0.5):
+    import torch
+
+    lambd_f32 = _normalize_lambd(lambd)
+    if x.dtype in (torch.float16, torch.bfloat16):
+        result = torch.nn.functional.hardshrink(x.to(torch.float32), lambd=lambd_f32)
+        return result.to(x.dtype)
+    return torch.nn.functional.hardshrink(x, lambd=lambd_f32)
+
+
 def _compute(x, lambd=0.5):
     import torch
     from ttk.utilities.dtypes import numpy_to_torch_tensor, torch_to_numpy_tensor
 
     is_torch = isinstance(x, torch.Tensor)
     tensor = x if is_torch else numpy_to_torch_tensor(x)
-    result = torch.nn.functional.hardshrink(tensor, lambd=_normalize_lambd(lambd))
+    result = _hardshrink_torch(tensor, lambd)
     return result if is_torch else torch_to_numpy_tensor(result.detach().cpu())
 
 
@@ -86,10 +96,8 @@ class _TorchHardShrink:
         self.lambd = _normalize_lambd(lambd)
 
     def __call__(instance, *args, **kwargs):
-        import torch
-
         x = _get_torch_input(args, kwargs)
-        return [torch.nn.functional.hardshrink(x, lambd=instance.lambd)]
+        return [_hardshrink_torch(x, lambd=instance.lambd)]
 
 
 class _HardShrinkGraph(torch.nn.Module):
@@ -100,7 +108,7 @@ class _HardShrinkGraph(torch.nn.Module):
 
     def forward(self, input, **kwargs):
         del kwargs
-        return torch.nn.functional.hardshrink(input, lambd=self.lambd)
+        return _hardshrink_torch(input, lambd=self.lambd)
 
 
 class HardShrinkKernelSpec:
