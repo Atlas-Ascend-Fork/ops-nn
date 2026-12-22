@@ -371,68 +371,79 @@ ge::graphStatus AddRmsNormCastRegbaseTiling::SetTilingParams()
     OP_LOGD(nodeName.c_str(), "Enter AddRmsNormCastRegbaseTiling SetTilingParams.");
     uint64_t tmpUBSize;
     // Full Load with High-Performance Sum
-    tilingParams.baseN = tilingParams.numN;
-    tilingParams.baseNDtypeAlign = Ops::Base::CeilAlign(tilingParams.baseN, tilingParams.xDtypeAlignNum);
-    tmpUBSize = tilingParams.maxUbSize - UB_RESERVE_FOR_RSTDALIGN -
-                (tilingParams.baseNDtypeAlign * tilingParams.xDtypeSize);
-
-    // Calculate with binary add
-    uint64_t binAddQuotient = tilingParams.baseNDtypeAlign == 0 ?
-                                  1 :
-                                  (1L << (ULONG_BIT_LEN - 1 - __builtin_clzl(tilingParams.baseNDtypeAlign)));
-    binAddQuotient = (binAddQuotient == tilingParams.baseNDtypeAlign) ? binAddQuotient / NUM_TWO : binAddQuotient;
-    uint64_t binAddBufferOneline = Ops::Base::CeilAlign(
-        (binAddQuotient + tilingParams.vecLength - 1) / tilingParams.vecLength, tilingParams.b32BlockNum);
-
     // binary add 阈值由 VL 派生：VL_FP32 * VL_FP32 * 2 * 2 (= 16384 @ 950)
     uint64_t fullLoadRMax = tilingParams.vecLength * tilingParams.vecLength * NUM_TWO * NUM_TWO;
-    if (tmpUBSize > 0 && tilingParams.baseNDtypeAlign <= fullLoadRMax) {
-        tilingParams.baseM = tmpUBSize /
-                             (tilingParams.baseNDtypeAlign * tilingParams.xDtypeSize * DOUBLE_BUFFER_NUM *
-                                  QUE_MODE_NORMAL_NUM +
-                              tilingParams.baseNDtypeAlign * sizeof(float) * DOUBLE_BUFFER_NUM +
-                              tilingParams.baseNDtypeAlign * sizeof(float) + sizeof(float) * (DOUBLE_BUFFER_NUM + 1) +
-                              binAddBufferOneline * sizeof(float));
-    }
-    if (tilingParams.baseM >= 1 && tilingParams.mPerCore > 1) { // Meets hign performance && Meets no single_n
-        tilingParams.baseM = std::min(tilingParams.baseM, tilingParams.mPerCore);
-        tilingParams.powerSplit = binAddQuotient;
-        tilingParams.tilingType = TILING_TYPE_HIGN_PERFORMANCE;
-        return ge::GRAPH_SUCCESS;
+    if (tilingParams.numN <= fullLoadRMax) {
+        tilingParams.baseN = tilingParams.numN;
+        tilingParams.baseNDtypeAlign = Ops::Base::CeilAlign(tilingParams.baseN, tilingParams.xDtypeAlignNum);
+        uint64_t gammaReserve = UB_RESERVE_FOR_RSTDALIGN + tilingParams.baseNDtypeAlign * tilingParams.xDtypeSize;
+        if (tilingParams.baseNDtypeAlign <= fullLoadRMax && tilingParams.maxUbSize > gammaReserve) {
+            tmpUBSize = tilingParams.maxUbSize - gammaReserve;
+
+            // Calculate with binary add
+            uint64_t binAddQuotient = tilingParams.baseNDtypeAlign == 0 ?
+                                          1 :
+                                          (1ULL << (ULONG_BIT_LEN - 1 - __builtin_clzl(tilingParams.baseNDtypeAlign)));
+            binAddQuotient = (binAddQuotient == tilingParams.baseNDtypeAlign) ? binAddQuotient / NUM_TWO :
+                                                                                binAddQuotient;
+            uint64_t binAddBufferOneline = Ops::Base::CeilAlign(
+                (binAddQuotient + tilingParams.vecLength - 1) / tilingParams.vecLength, tilingParams.b32BlockNum);
+
+            tilingParams.baseM = tmpUBSize /
+                                 (tilingParams.baseNDtypeAlign * tilingParams.xDtypeSize * DOUBLE_BUFFER_NUM *
+                                      QUE_MODE_NORMAL_NUM +
+                                  tilingParams.baseNDtypeAlign * sizeof(float) * DOUBLE_BUFFER_NUM +
+                                  tilingParams.baseNDtypeAlign * sizeof(float) +
+                                  sizeof(float) * (DOUBLE_BUFFER_NUM + 1) + binAddBufferOneline * sizeof(float));
+            if (tilingParams.baseM >= 1 && tilingParams.mPerCore > 1) { // Meets hign performance && Meets no single_n
+                tilingParams.baseM = std::min(tilingParams.baseM, tilingParams.mPerCore);
+                tilingParams.powerSplit = binAddQuotient;
+                tilingParams.tilingType = TILING_TYPE_HIGN_PERFORMANCE;
+                return ge::GRAPH_SUCCESS;
+            }
+        }
     }
 
-    // 1. No cut
-    tmpUBSize = CalUBTotalSize(tilingParams.mPerCore, tilingParams.numN);
-    if (tmpUBSize < tilingParams.maxUbSize) {
-        tilingParams.baseM = tilingParams.mPerCore;
-        tilingParams.baseN = tilingParams.numN;
-        tilingParams.tilingType = (tilingParams.mPerCore > 1) ? TILING_TYPE_NORMAL : TILING_TYPE_MAGIC_AND_WONDERFUL;
-        return ge::GRAPH_SUCCESS;
+    // 1. No cut (guard against uint64 UB-budget wraparound when mPerCore or numN is huge)
+    if (tilingParams.mPerCore <= tilingParams.maxUbSize && tilingParams.numN <= tilingParams.maxUbSize &&
+        (tilingParams.mPerCore == 0 || tilingParams.numN <= tilingParams.maxUbSize / tilingParams.mPerCore)) {
+        tmpUBSize = CalUBTotalSize(tilingParams.mPerCore, tilingParams.numN);
+        if (tmpUBSize < tilingParams.maxUbSize) {
+            tilingParams.baseM = tilingParams.mPerCore;
+            tilingParams.baseN = tilingParams.numN;
+            tilingParams.tilingType = (tilingParams.mPerCore > 1) ? TILING_TYPE_NORMAL :
+                                                                    TILING_TYPE_MAGIC_AND_WONDERFUL;
+            return ge::GRAPH_SUCCESS;
+        }
     }
 
     // 2. Cut m
-    tmpUBSize = CalUBTotalSize(1, tilingParams.numN);
-    if (tmpUBSize <= tilingParams.maxUbSize) {
-        tilingParams.baseN = tilingParams.numN;
-        uint64_t justNUBSize = CalUBTotalSize(0, tilingParams.baseN);
-        uint64_t rstdCount = 1; // rstd
-        uint64_t rstdRemainUBSize = rstdCount * tilingParams.ubBlockSize;
-        // Note: CalUBTotalSize(M, N) can be see as:
-        //       CalUBTotalSize(M, N) = rstdCount*AlignB32(M) + b*Align1(N) + c*M*Align2(N)
-        //       CalUBTotalSize(1, N) = rstdCount*BLOCK_SIZE + b*Align1(N) + c*Align2(N)
-        //       CalUBTotalSize(0, N) = b*Align1(N)
-        // Note:
-        //       rstdCount*M*sizeof(float) + b*Align1(N) + c*M*Align2(N) ~= UBSize - rstdCount*BLOCK_SIZE
-        //       baseM ~= (UBSize - rstdCount*BLOCK_SIZE - b*Align1(N)) / (c*Align2(N) + rstdCount*sizeof(float))
-        //       baseM ~= (UBSize - rstdCount*BLOCK_SIZE - CalUBTotalSize(0, N)) /
-        //                (CalUBTotalSize(1, N) - rstdCount*BLOCK_SIZE - CalUBTotalSize(0, N) + rstdCount*sizeof(float))
-        tilingParams.baseM = 1;
-        if (rstdRemainUBSize + justNUBSize <= tilingParams.maxUbSize) {
-            tilingParams.baseM = (tilingParams.maxUbSize - rstdRemainUBSize - justNUBSize) /
-                                 (tmpUBSize - rstdRemainUBSize - justNUBSize + rstdCount * sizeof(float));
+    if (tilingParams.numN <= tilingParams.maxUbSize) {
+        tmpUBSize = CalUBTotalSize(1, tilingParams.numN);
+        if (tmpUBSize <= tilingParams.maxUbSize) {
+            tilingParams.baseN = tilingParams.numN;
+            uint64_t justNUBSize = CalUBTotalSize(0, tilingParams.baseN);
+            uint64_t rstdCount = 1; // rstd
+            uint64_t rstdRemainUBSize = rstdCount * tilingParams.ubBlockSize;
+            // Note: CalUBTotalSize(M, N) can be see as:
+            //       CalUBTotalSize(M, N) = rstdCount*AlignB32(M) + b*Align1(N) + c*M*Align2(N)
+            //       CalUBTotalSize(1, N) = rstdCount*BLOCK_SIZE + b*Align1(N) + c*Align2(N)
+            //       CalUBTotalSize(0, N) = b*Align1(N)
+            // Note:
+            //       rstdCount*M*sizeof(float) + b*Align1(N) + c*M*Align2(N) ~= UBSize - rstdCount*BLOCK_SIZE
+            //       baseM ~= (UBSize - rstdCount*BLOCK_SIZE - b*Align1(N)) / (c*Align2(N) + rstdCount*sizeof(float))
+            //       baseM ~= (UBSize - rstdCount*BLOCK_SIZE - CalUBTotalSize(0, N)) /
+            //                (CalUBTotalSize(1, N) - rstdCount*BLOCK_SIZE - CalUBTotalSize(0, N) +
+            //                 rstdCount*sizeof(float))
+            tilingParams.baseM = 1;
+            if (rstdRemainUBSize + justNUBSize <= tilingParams.maxUbSize) {
+                tilingParams.baseM = (tilingParams.maxUbSize - rstdRemainUBSize - justNUBSize) /
+                                     (tmpUBSize - rstdRemainUBSize - justNUBSize + rstdCount * sizeof(float));
+            }
+            tilingParams.tilingType = (tilingParams.mPerCore > 1) ? TILING_TYPE_NORMAL :
+                                                                    TILING_TYPE_MAGIC_AND_WONDERFUL;
+            return ge::GRAPH_SUCCESS;
         }
-        tilingParams.tilingType = (tilingParams.mPerCore > 1) ? TILING_TYPE_NORMAL : TILING_TYPE_MAGIC_AND_WONDERFUL;
-        return ge::GRAPH_SUCCESS;
     }
 
     // 3. Cut n
@@ -447,9 +458,23 @@ ge::graphStatus AddRmsNormCastRegbaseTiling::SetTilingParams()
         }
         tilingParams.powerSplit = tmpPower;
         uint64_t tmpLoop = 1;
-        while (tmpLoop * MULTI_FACTOR_2 * tilingParams.powerSplit <= tilingParams.numN) {
+        while (tmpLoop <= tilingParams.numN / MULTI_FACTOR_2 / tilingParams.powerSplit) {
             tmpLoop *= MULTI_FACTOR_2;
         }
+        // Each split contributes one value after folding the tail into the main blocks.
+        // The kernel has three levels, each with ONCE_VECTOR_SIZE fp32 slots.
+        const uint64_t levelSize = Ops::Base::GetVRegSize(context_);
+        const uint64_t maxReduceLoops = levelSize * levelSize * levelSize;
+        const gert::Shape gammaShape = context_->GetInputShape(GAMMA_INDEX)->GetStorageShape();
+        OP_CHECK_IF(tmpLoop > maxReduceLoops,
+                    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                        nodeName.c_str(), "gamma", Ops::Base::ToString(gammaShape).c_str(),
+                        ("Reduction dimension product (" + std::to_string(tilingParams.numN) +
+                         ") requires powerLoop=" + std::to_string(tmpLoop) +
+                         ", which exceeds the three-level buffer capacity (" + std::to_string(maxReduceLoops) +
+                         " loops for powerSplit=" + std::to_string(tilingParams.powerSplit) + ")")
+                            .c_str()),
+                    return ge::GRAPH_FAILED);
         tilingParams.powerLoop = tmpLoop;
         tilingParams.baseM = 1;
         tilingParams.baseN = tilingParams.powerSplit;

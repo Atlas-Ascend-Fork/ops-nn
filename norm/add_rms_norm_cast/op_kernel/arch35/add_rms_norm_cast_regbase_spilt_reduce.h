@@ -196,7 +196,7 @@ private:
         Duplicate(level3Local, (float)0.0, RmsNorm::ONCE_VECTOR_SIZE);
         // Stage1: Cal TailLoop
         // Use TailBlock as MainBlock and reduce 2 nearby Mainblock twice.
-        for (uint32_t repeat = 0; repeat < tailLoop; repeat++) {
+        for (uint64_t repeat = 0; repeat < tailLoop; repeat++) {
             // Tail
             ComputeFormerHandle(tempLocal, offset, 0, powerSplit_, powerSplit_);
             offset += powerSplit_;
@@ -232,7 +232,7 @@ private:
             RmsNorm::ComputeMultiLevelReduce(level1Local, level2Local, level3Local, level1Idx, level2Idx, level3Idx);
         }
         // Stage3: Cal MasterLoop
-        for (uint32_t repeat = 0; repeat < masterLoop; repeat++) {
+        for (uint64_t repeat = 0; repeat < masterLoop; repeat++) {
             ComputeFormerHandle(level1Local, offset, level1Idx, powerSplit_, powerSplit_);
             offset += powerSplit_;
             level1Idx += 1;
