@@ -26,6 +26,7 @@ struct NpuScatterAddTilingData {
     uint32_t hiddenState = 0;
     uint32_t alignHiddenState = 0;
     uint32_t usedCoreNum = 0;
+    uint32_t yRows = 0;
     uint8_t withValid = 0;
 };
 #pragma pack()

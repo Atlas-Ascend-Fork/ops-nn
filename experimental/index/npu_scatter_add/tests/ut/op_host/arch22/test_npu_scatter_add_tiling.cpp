@@ -111,6 +111,7 @@ TEST_F(TestNpuScatterAddTiling, npu_scatter_add_tiling_bf16_with_scale_and_valid
     EXPECT_GT(context->GetBlockDim(), 0U);
     auto raw = reinterpret_cast<const optiling::NpuScatterAddTilingData*>(context->GetRawTilingData()->GetData());
     EXPECT_EQ(raw->totalRows, 8U);
+    EXPECT_EQ(raw->yRows, 4U);
     EXPECT_EQ(raw->hiddenState, 16U);
     EXPECT_EQ(raw->alignHiddenState, 16U);
     EXPECT_EQ(raw->withValid, 1);
@@ -369,4 +370,47 @@ TEST_F(TestNpuScatterAddTiling, npu_scatter_add_tiling_hidden_too_large_failed)
     auto context = holder.GetContext<gert::TilingContext>();
     SetPlatformInfo(context);
     EXPECT_EQ(tilingFunc(context), ge::GRAPH_FAILED);
+}
+
+TEST_F(TestNpuScatterAddTiling, npu_scatter_add_tiling_null_and_nonpositive_dim_failed)
+{
+    auto opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl("NpuScatterAdd");
+    ASSERT_NE(opImpl, nullptr);
+    ASSERT_NE(opImpl->tiling, nullptr);
+    ASSERT_NE(opImpl->tiling_parse, nullptr);
+    EXPECT_EQ(opImpl->tiling(nullptr), ge::GRAPH_FAILED);
+    EXPECT_EQ(opImpl->tiling_parse(nullptr), ge::GRAPH_FAILED);
+
+    fe::PlatFormInfos platformInfo;
+    platformInfo.Init();
+    int32_t compileInfo = 0;
+    auto tilingData = gert::TilingData::CreateCap(4096);
+    auto workspaceHolder = gert::ContinuousVector::Create<size_t>(4096);
+    auto workspace = reinterpret_cast<gert::ContinuousVector*>(workspaceHolder.get());
+    gert::StorageShape x = {{8, 0}, {8, 0}};
+    gert::StorageShape y = {{4, 0}, {4, 0}};
+    gert::StorageShape indices = {{8}, {8}};
+    gert::StorageShape sortIdx = {{8}, {8}};
+    gert::StorageShape yOut = {{4, 0}, {4, 0}};
+
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("NpuScatterAdd")
+                      .NodeIoNum(4, 1)
+                      .IrInstanceNum({1, 1, 0, 1, 1, 0}, {1})
+                      .InputShapes({&x, &y, &indices, &sortIdx})
+                      .OutputShapes({&yOut})
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                      .NodeInputTd(0, ge::DT_BF16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_BF16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(3, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_BF16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({{"use_high_precision", Ops::NN::AnyValue::CreateFrom<bool>(false)}})
+                      .TilingData(tilingData.get())
+                      .Workspace(workspace)
+                      .Build();
+    auto context = holder.GetContext<gert::TilingContext>();
+    SetPlatformInfo(context);
+    EXPECT_EQ(opImpl->tiling(context), ge::GRAPH_FAILED);
 }

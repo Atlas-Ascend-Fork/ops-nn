@@ -153,9 +153,10 @@ protected:
             sData[static_cast<size_t>(i)] = params.isBf16 ? FloatToBf16Bits(1.0f) : FloatToFp16Bits(1.0f);
             indicesData[static_cast<size_t>(i)] = static_cast<int32_t>((i * 7 + 3) % D);
         }
-        // sort_idx = argsort(indices)，稳定排序
+        // sort_idx = argsort(indices[:validRows])，稳定排序（仅前 validRows 个有效 token 参与散射累加）
+        const int64_t validRows = params.withValid ? params.validTokenNum : S;
         iota(sortIdxData.begin(), sortIdxData.end(), 0);
-        stable_sort(sortIdxData.begin(), sortIdxData.end(),
+        stable_sort(sortIdxData.begin(), sortIdxData.begin() + validRows,
                     [&indicesData](int32_t a, int32_t b) { return indicesData[a] < indicesData[b]; });
 
         // 拷贝到GM
@@ -175,6 +176,7 @@ protected:
         tilingData->hiddenState = static_cast<uint32_t>(H);
         tilingData->alignHiddenState = alignH;
         tilingData->usedCoreNum = static_cast<uint32_t>(coreNum);
+        tilingData->yRows = static_cast<uint32_t>(D);
         tilingData->withValid = params.withValid ? 1 : 0;
 
         // 执行Kernel
@@ -183,7 +185,6 @@ protected:
         ICPU_RUN_KF(npu_scatter_add, coreNum, xGM, yGM, sGM, indicesGM, sortIdxGM, validGM, yGM, workspace, tiling);
 
         // 计算golden：整数累加，与kernel逐位一致
-        const int64_t validRows = params.withValid ? params.validTokenNum : S;
         vector<uint16_t> golden(static_cast<size_t>(D * H), 0);
         for (int64_t i = 0; i < validRows; i++) {
             int64_t dst = indicesData[static_cast<size_t>(i)];
@@ -261,4 +262,98 @@ TEST_F(npu_scatter_add_test, npu_scatter_add_kernel_test_fp16_single_core)
     NpuScatterAddTestParams params = {
         .S = 16, .D = 8, .H = 32, .isBf16 = false, .withValid = false, .validTokenNum = 0};
     RunTest(params, 1, 1);
+}
+
+TEST_F(npu_scatter_add_test, npu_scatter_add_kernel_unaligned_multicore_and_zero_guard)
+{
+    NpuScatterAddTestParams unalignedFp16 = {
+        .S = 12, .D = 5, .H = 30, .isBf16 = false, .withValid = false, .validTokenNum = 0};
+    RunTest(unalignedFp16, 1, 4);
+
+    NpuScatterAddTestParams unalignedBf16 = {
+        .S = 6, .D = 3, .H = 30, .isBf16 = true, .withValid = false, .validTokenNum = 0};
+    RunTest(unalignedBf16, 0, 2);
+
+    // Zero usedCoreNum guard must safely no-op without divide-by-zero or mutating y.
+    const size_t kSysWs = 16 * 1024 * 1024 + 4096;
+    uint8_t* workspace = static_cast<uint8_t*>(AscendC::GmAlloc(kSysWs));
+    uint8_t* tiling = static_cast<uint8_t*>(AscendC::GmAlloc(sizeof(NpuScatterAddTilingData)));
+    uint8_t* buf = static_cast<uint8_t*>(AscendC::GmAlloc(64));
+    uint8_t* yOut = static_cast<uint8_t*>(AscendC::GmAlloc(64));
+    ASSERT_NE(workspace, nullptr);
+    ASSERT_NE(tiling, nullptr);
+    ASSERT_NE(buf, nullptr);
+    ASSERT_NE(yOut, nullptr);
+    std::memset(buf, 0, 64);
+    std::memset(yOut, 0xA5, 64);
+    std::memset(tiling, 0, sizeof(NpuScatterAddTilingData));
+
+    ICPU_SET_TILING_KEY(1);
+    AscendC::SetKernelMode(KernelMode::AIV_MODE);
+    ICPU_RUN_KF(npu_scatter_add, 1, buf, yOut, buf, buf, buf, nullptr, yOut, workspace, tiling);
+
+    for (size_t i = 0; i < 64; ++i) {
+        EXPECT_EQ(yOut[i], 0xA5U);
+    }
+
+    AscendC::GmFree(yOut);
+    AscendC::GmFree(buf);
+    AscendC::GmFree(tiling);
+    AscendC::GmFree(workspace);
+}
+
+TEST_F(npu_scatter_add_test, npu_scatter_add_kernel_out_of_range_dst_skipped)
+{
+    constexpr int64_t S = 4;
+    constexpr int64_t D = 2;
+    constexpr int64_t H = 16;
+    constexpr uint32_t kCores = 2U;
+    constexpr size_t kElemBytes = 2U;
+    constexpr uint8_t kGuardByte = 0xA5U;
+    constexpr size_t kSysWs = 16U * 1024U * 1024U + 4096U;
+    const size_t xSize = static_cast<size_t>(S * H) * kElemBytes;
+    const size_t ySize = static_cast<size_t>(D * H) * kElemBytes;
+    const size_t yGuardSize = static_cast<size_t>((D + 2) * H) * kElemBytes;
+    const size_t idxSize = static_cast<size_t>(S) * sizeof(int32_t);
+    const size_t wsSize = kSysWs + kCores * static_cast<size_t>(H) * kElemBytes + kCores * sizeof(int32_t);
+
+    auto* workspace = static_cast<uint8_t*>(AscendC::GmAlloc(wsSize));
+    auto* tiling = static_cast<uint8_t*>(AscendC::GmAlloc(sizeof(NpuScatterAddTilingData)));
+    auto* xGM = static_cast<uint8_t*>(AscendC::GmAlloc(xSize));
+    auto* yGM = static_cast<uint8_t*>(AscendC::GmAlloc(yGuardSize));
+    auto* sGM = static_cast<uint8_t*>(AscendC::GmAlloc(static_cast<size_t>(S) * kElemBytes));
+    auto* idxGM = static_cast<uint8_t*>(AscendC::GmAlloc(idxSize));
+    auto* sortGM = static_cast<uint8_t*>(AscendC::GmAlloc(idxSize));
+
+    const uint16_t expThree = FloatToFp16Bits(3.0f);
+    vector<uint16_t> xData(static_cast<size_t>(S * H), expThree);
+    vector<uint16_t> sData(static_cast<size_t>(S), FloatToFp16Bits(1.0f));
+    vector<int32_t> idxData = {-1, 0, 1, 2};
+    vector<int32_t> sortData = {0, 1, 2, 3};
+    std::memset(yGM, kGuardByte, yGuardSize);
+    std::memset(yGM, 0, ySize);
+    std::memcpy(xGM, xData.data(), xSize);
+    std::memcpy(sGM, sData.data(), static_cast<size_t>(S) * kElemBytes);
+    std::memcpy(idxGM, idxData.data(), idxSize);
+    std::memcpy(sortGM, sortData.data(), idxSize);
+
+    auto* td = reinterpret_cast<NpuScatterAddTilingData*>(tiling);
+    *td = {static_cast<uint32_t>(S), static_cast<uint32_t>(H),
+           static_cast<uint32_t>(H), kCores,
+           static_cast<uint32_t>(D), 0};
+    ICPU_SET_TILING_KEY(1);
+    AscendC::SetKernelMode(KernelMode::AIV_MODE);
+    ICPU_RUN_KF(npu_scatter_add, kCores, xGM, yGM, sGM, idxGM, sortGM, nullptr, yGM, workspace, tiling);
+
+    vector<uint16_t> yRes(static_cast<size_t>(D * H), 0);
+    std::memcpy(yRes.data(), yGM, ySize);
+    for (size_t i = 0; i < yRes.size(); ++i) {
+        EXPECT_EQ(yRes[i], expThree) << "index: " << i;
+    }
+    for (size_t i = ySize; i < yGuardSize; ++i) {
+        EXPECT_EQ(yGM[i], kGuardByte) << "guard byte: " << i;
+    }
+    for (auto* ptr : {sortGM, idxGM, sGM, yGM, xGM, tiling, workspace}) {
+        AscendC::GmFree(ptr);
+    }
 }

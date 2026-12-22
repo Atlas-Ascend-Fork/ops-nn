@@ -23,10 +23,13 @@ TILING_DATA_FIELD_DEF(uint32_t, totalRows);
 TILING_DATA_FIELD_DEF(uint32_t, hiddenState);
 TILING_DATA_FIELD_DEF(uint32_t, alignHiddenState);
 TILING_DATA_FIELD_DEF(uint32_t, usedCoreNum);
+TILING_DATA_FIELD_DEF(uint32_t, yRows);
 TILING_DATA_FIELD_DEF(uint8_t, withValid);
 END_TILING_DATA_DEF;
 
 REGISTER_TILING_DATA_CLASS(NpuScatterAdd, NpuScatterAddTilingData)
+
+struct NpuScatterAddCompileInfo {};
 } // namespace optiling
 
 #endif // OPS_BUILT_IN_OP_TILING_RUNTIME_NPU_SCATTER_ADD_H
