@@ -72,6 +72,10 @@ def resolve_resources(roots, private, search_orders=None):
                         break
                 else:
                     target = direct if direct in files else None
+                if not target and any(
+                    (directory / include).is_file() for directory in order
+                ):
+                    continue
                 if not target:
                     # The Ascend C compiler always adds "<staging-root>/common"
                     # to its include search path (scripts/util/ascendc_impl_build.py).
@@ -83,10 +87,6 @@ def resolve_resources(roots, private, search_orders=None):
                     )
                     if via_include_base in files:
                         target = via_include_base
-                if not target and any(
-                    (directory / include).is_file() for directory in order
-                ):
-                    continue
             if target:
                 pending.append((target, order))
                 continue
