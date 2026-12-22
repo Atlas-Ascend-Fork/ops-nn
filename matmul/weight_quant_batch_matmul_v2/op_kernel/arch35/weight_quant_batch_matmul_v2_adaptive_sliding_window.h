@@ -352,8 +352,8 @@ __aicore__ inline void WeightQuantBatchMatmulV2ASWKernel<LOCAL_TEMPLATE_FUNC_PAR
             uint64_t batchB2Offset = b2Index * batchB3B4 * multiB2C2 + batchB1Offset;
             for (uint64_t b3Index = 0; b3Index < tiling_->batchC3; ++b3Index) {
                 uint64_t batchC3Offset = b3Index * tiling_->batchC4 + batchC2Offset;
-                uint64_t batchA3Offset = b3Index * batchA3A4 * multiA3C3 + batchA2Offset;
-                uint64_t batchB3Offset = b3Index * batchB3B4 * multiB3C3 + batchB2Offset;
+                uint64_t batchA3Offset = b3Index * tiling_->batchA4 * multiA3C3 + batchA2Offset;
+                uint64_t batchB3Offset = b3Index * tiling_->batchB4 * multiB3C3 + batchB2Offset;
                 for (uint64_t b4Index = 0; b4Index < tiling_->batchC4; ++b4Index) {
                     block_.offset_.batchCOffset = batchC3Offset + b4Index;
                     block_.offset_.batchAOffset = batchA3Offset + b4Index * multiA4C4;
