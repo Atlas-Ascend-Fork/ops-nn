@@ -23,6 +23,7 @@ SOC_TO_ST_ARCH=(["ascend910b"]="arch22" ["ascend950"]="arch35" ["ascend960"]="ar
 # the same template instantiation semantics as the prebuilt binaries.
 KERNEL_DYN_COMPILE_WHITELIST=(
     "extend_conv_transpose"
+    "quantized_batch_norm"
 )
 
 # Check if an op is in the kernel dynamic-compile whitelist
