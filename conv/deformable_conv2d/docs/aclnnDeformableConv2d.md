@@ -158,7 +158,7 @@ aclnnStatus aclnnDeformableConv2d(
       <td>offset</td>
       <td>输入</td>
       <td>表示x-y坐标偏移和掩码的4D张量。对应公式中的`offset`。</td>
-<td><ul><li>支持空Tensor。</li><li>数据类型、数据格式与入参`x`保持一致。</li><li>当`modulated`为True时，shape为[N, 3 * deformableGroups * K_H * K_W, outH, outW]；当`modulated`为False时，shape为[N, 2 * deformableGroups * K_H * K_W, outH, outW]。</li><li>当`modulated`为True时，C维由dx、dy、mask三个连续的块组成；当`modulated`为False时，C维仅由dx、dy两个块组成。块顺序为x方向偏移（dx）、y方向偏移（dy）、掩码（mask）。每个块包含deformableGroups * K_H * K_W个通道，块内通道索引为dg * K_H * K_W + kh * K_W + kw，其中dg、kh、kw分别为可变形组、K_H方向、K_W方向的索引。第一个块（dx）作用在W方向，第二个块（dy）作用在H方向。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>数据类型、数据格式与入参`x`保持一致。</li><li>当`modulated`为True时，shape为[N, 3 * deformableGroups * K_H * K_W, outH, outW]；当`modulated`为False时，shape为[N, 2 * deformableGroups * K_H * K_W, outH, outW]。</li><li>当`modulated`为True时，C维由dx、dy、mask三个连续的块组成；当`modulated`为False时，C维仅由dx、dy两个块组成。块顺序为x方向偏移（dx）、y方向偏移（dy）、掩码（mask）。每个块包含deformableGroups * K_H * K_W个通道，块内通道索引为dg * K_H * K_W + kh * K_W + kw，其中dg、kh、kw分别为可变形组、K_H方向、K_W方向的索引。第一个块（dx）作用在W方向，第二个块（dy）作用在H方向。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND、NCHW</td>
       <td>4</td>
