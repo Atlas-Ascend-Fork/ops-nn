@@ -566,6 +566,10 @@ aclnnStatus aclnnInplaceBaddbmm(
 - Determinism:
 aclnnBaddbmm&aclnnInplaceBaddbmm default to a deterministic implementation.
 
+<!-- npu="950,960" id16 -->
+- <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>: For aclnnBaddbmm, when alpha=1 and beta=1, self is used as the bias input of BatchMatMulV3 for fused computation if the shape of self is (N,) or (B,1,N) (N is the last dimension of batch2 and B is the output batch), or if the output batch is 1 and the shape of self is (1,N) or (1,1,N). Fusion is not applied when cubeMathType=2 (USE_FP16) and batch1 or batch2 is FLOAT or their data types differ, when the output batch is greater than 1 and the batch of batch2 is 1, or when self and out share the same address; in these cases the generic implementation is used with unchanged semantics.
+<!-- end id16 -->
+
 <!-- npu="910,310p" id14 -->
 - <term>Atlas training products</term>, <term>Atlas inference products</term>: The Cube unit does not support FLOAT32 computation. If the input is FLOAT32, set cubeMathType=1 (ALLOW_FP32_DOWN_PRECISION) to allow the API to cast the input to FLOAT16 for internal computation.
 <!-- end id14 -->

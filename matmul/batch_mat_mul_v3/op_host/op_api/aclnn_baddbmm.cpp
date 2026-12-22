@@ -374,6 +374,75 @@ constexpr size_t FMM_MM_DIM = 2;      // self 的二维矩阵形态维度数
 constexpr size_t FMM_BMM_DIM = 3;     // batch1/batch2 的三维批次矩阵维度数
 constexpr size_t FMM_BMM_COL_IDX = 2; // 三维(B,M,K)/(B,K,N)/(B,M,N) 的第三维索引
 
+constexpr size_t FMM_BMM_MID_IDX = 1; // 三维(B,M,K)/(B,K,N)/(B,M,N) 的中间维索引
+
+// 命中静态图 bias 形态：bias 为 (N,) 或 (B,1,N)；输出 batch 为 1 时还可以是 (1,N)、(1,1,N)。
+static bool CheckBaddbmmBiasShape(const aclTensor* self, int64_t outBatch, int64_t n)
+{
+    const auto& shape = self->GetViewShape();
+    const size_t dimNum = shape.GetDimNum();
+    return (dimNum == 1 && shape.GetDim(0) == n) ||
+           (dimNum == 2 && outBatch == 1 && shape.GetDim(0) == 1 && shape.GetDim(1) == n) ||
+           (dimNum == FMM_BMM_DIM && shape.GetDim(0) == outBatch && shape.GetDim(FMM_BMM_MID_IDX) == 1 &&
+            shape.GetDim(FMM_BMM_COL_IDX) == n);
+}
+
+static bool CheckBaddbmmBiasFusionSupport(const aclTensor* self, const aclTensor* batch1, const aclTensor* batch2,
+                                          const aclTensor* out, const aclScalar* alpha, const aclScalar* beta,
+                                          int8_t cubeMathType)
+{
+    // 仅 DAV_3510 系列（含 DAV_920x）支持。
+    if (!IsNpuArch3510Series()) {
+        return false;
+    }
+    // batch1/batch2 的形状与格式已由入口 CheckInputParams 校验。
+    const op::Shape& b2Shape = batch2->GetViewShape();
+    const int64_t batch2Dim = b2Shape.GetDim(0);
+    const int64_t n = b2Shape.GetDim(FMM_BMM_COL_IDX);
+    const int64_t outBatch = out->GetViewShape().GetDim(0);
+    const int64_t k = batch1->GetViewShape().GetDim(FMM_BMM_COL_IDX);
+    // K=0 时融合结果错误，回退。
+    if (k <= 0) {
+        OP_LOGD("baddbmm bias fusion: K=%ld, fall back.", k);
+        return false;
+    }
+    // bias 入口无缩放语义，要求 α=β=1。
+    if (!IsUnitCoefficient(alpha) || !IsUnitCoefficient(beta)) {
+        return false;
+    }
+    // batch2 单批、输出多批时融合结果错误，回退。
+    if (outBatch > 1 && batch2Dim <= 1) {
+        OP_LOGD("baddbmm bias fusion: batch2 single batch with out batch %ld, fall back.", outBatch);
+        return false;
+    }
+    // self 与 out 同址（inplace）时不能复用为 bias。
+    const bool isInplace = self->GetData() != nullptr && out->GetData() != nullptr && self->GetData() == out->GetData();
+    if (isInplace) {
+        OP_LOGD("baddbmm bias fusion: self and out share the same address (inplace), fall back.");
+        return false;
+    }
+    // USE_FP16 + FLOAT/混 dtype 会降到 FP16 计算，与既有路径不一致。
+    const bool isUseFp16MixedOrFloat = cubeMathType == USE_FP16 && (batch1->GetDataType() == op::DataType::DT_FLOAT ||
+                                                                    batch2->GetDataType() == op::DataType::DT_FLOAT ||
+                                                                    batch1->GetDataType() != batch2->GetDataType());
+    if (isUseFp16MixedOrFloat) {
+        OP_LOGD("baddbmm bias fusion: cubeMathType=USE_FP16 with FLOAT/mixed dtype, fall back.");
+        return false;
+    }
+    // fp32 + 逐 batch bias 会落到 asw_basic 广播 kernel（不做切 K），
+    // fp32 累加朝零截断误差 ∝ K²，K 大时放大明显，回退既有路径。
+    const bool isFp32 = batch1->GetDataType() == op::DataType::DT_FLOAT &&
+                        batch2->GetDataType() == op::DataType::DT_FLOAT;
+    const bool isPerBatchBias = self->GetViewShape().GetDimNum() == FMM_BMM_DIM && self->GetViewShape().GetDim(0) > 1;
+    if (isFp32 && isPerBatchBias) {
+        OP_LOGD("baddbmm bias fusion: fp32 with per-batch bias, fall back.");
+        return false;
+    }
+    const bool isBiasShapeMatch = CheckBaddbmmBiasShape(self, outBatch, n);
+    OP_LOGD("baddbmm bias fusion: isBiasShapeMatch=%d", static_cast<int>(isBiasShapeMatch));
+    return isBiasShapeMatch;
+}
+
 // 一级门禁: fmm BMM+add 的可覆盖子集
 static bool CheckFmmBaddbmmSupport(const aclTensor* self, const aclTensor* batch1, const aclTensor* batch2,
                                    const aclTensor* out, const aclScalar* alpha, const aclScalar* beta,
@@ -482,6 +551,13 @@ public:
 
     aclnnStatus Impl() override
     {
+        if (CheckBaddbmmBiasFusionSupport(bias, matA, matB, output, alpha, beta, cubeMathType)) {
+            OP_LOGI("baddbmm run in BatchMatMulV3 bias fusion branch");
+            const aclTensor* biasFusedOut = ExecBmmOpWithBiasV2(matA, matB, bias, output, cubeMathType, executor, true);
+            CHECK_RET(biasFusedOut != nullptr, ACLNN_ERR_INNER_NULLPTR);
+            convOut = biasFusedOut;
+            return ACLNN_SUCCESS;
+        }
         // check iterBatch with add -> fusedMatmul
         bool isNeedSwapInnerTwoDim = false;
         if (checkFusedmm(bias, matA, matB, alpha, beta, cubeMathType, isNeedSwapInnerTwoDim)) {
