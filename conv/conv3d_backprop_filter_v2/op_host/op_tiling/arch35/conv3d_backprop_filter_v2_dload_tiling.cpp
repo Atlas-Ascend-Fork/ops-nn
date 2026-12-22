@@ -72,17 +72,27 @@ bool Conv3DBackpropFilterV2DLoadTiling::CheckFormat()
 
 bool Conv3DBackpropFilterV2DLoadTiling::CheckDLoadDtype()
 {
-    // 仅放通 hf32
-    if (runInfo_.a_dtype != ge::DataType::DT_FLOAT || runInfo_.b_dtype != ge::DataType::DT_FLOAT ||
-        runInfo_.c_dtype != ge::DataType::DT_FLOAT) {
-        OP_LOGD(opName_, "DLoad tiling only supports float, x dtype:%s, out_backprop dtype:%s, y dtype:%s",
-                ge::TypeUtils::DataTypeToSerialString(runInfo_.a_dtype).c_str(),
+    // fp16/bf16：a/b 16bit 浮点 + c fp32（960 支持）
+    const bool isFp16bit = IsSocVersion960() &&
+                           ((runInfo_.a_dtype == ge::DataType::DT_FLOAT16 &&
+                             runInfo_.b_dtype == ge::DataType::DT_FLOAT16) ||
+                            (runInfo_.a_dtype == ge::DataType::DT_BF16 && runInfo_.b_dtype == ge::DataType::DT_BF16));
+    // fp32：a/b fp32 + c fp32
+    const bool isFp32 = runInfo_.a_dtype == ge::DataType::DT_FLOAT && runInfo_.b_dtype == ge::DataType::DT_FLOAT;
+    if (runInfo_.c_dtype != ge::DataType::DT_FLOAT || (!isFp16bit && !isFp32)) {
+        const auto dloadTypeStr = IsSocVersion960() ? "fp16/bf16/fp32" : "fp32";
+        OP_LOGD(opName_,
+                "DLoad tiling only supports %s input with fp32 output, x dtype:%s, out_backprop dtype:%s, "
+                "y dtype:%s",
+                dloadTypeStr, ge::TypeUtils::DataTypeToSerialString(runInfo_.a_dtype).c_str(),
                 ge::TypeUtils::DataTypeToSerialString(runInfo_.b_dtype).c_str(),
                 ge::TypeUtils::DataTypeToSerialString(runInfo_.c_dtype).c_str());
         return false;
     }
-    if (runInfo_.hf32Flag != 1) {
-        OP_LOGD(opName_, "DLoad tiling only supports hf32, hf32Flag:%u, expected: 1", runInfo_.hf32Flag);
+    // fp32 需开启 hf32
+    if (isFp32 && runInfo_.hf32Flag != 1) {
+        OP_LOGD(opName_, "DLoad tiling expects hf32Flag to be 1 when input dtype is fp32, but actual hf32Flag is %u",
+                runInfo_.hf32Flag);
         return false;
     }
     return true;
@@ -199,7 +209,8 @@ ge::graphStatus Conv3DBackpropFilterV2DLoadTiling::DoOpTiling()
     // hf32Flag 显式写（基类 DoOpTiling 同款 runInfo 直传，本类 override 后须自写；
     // SetAttrTiling 只覆盖 stride/pad/dilation/realGroup）；singleCoreCin/Ho/Cout 为
     // DoLibApiTiling 派生量（baseN/hkwk/C0 与 singleCoreK/wo）
-    tilingData_.dwTiling.hf32Flag = static_cast<uint8_t>(runInfo_.hf32Flag); // 支持场景恒 1（cube_math_type==3）
+    tilingData_.dwTiling.hf32Flag = static_cast<uint8_t>(
+        runInfo_.hf32Flag); // fp32 场景恒 1（cube_math_type==3）；960 上 fp16/bf16 场景恒 0
 
     if (IsSocVersion960()) {
         // 尾轮切K准入（口径同主模板 DoStreamKTiling 的"主轮全量 + 尾轮切K"）

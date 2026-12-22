@@ -24,8 +24,8 @@
  *       + pt*C0 + (co%C0)，paddedDhowo = CeilAlign(dhowo,16)
  *   S4. load3d(B1→L0B)：每 (窗,dk,tap) 一条命令，rt=cinAlign16/C0、rs=din*hkwk、
  *       dst=l0b[128*cin16G*tap]；L0C 块序 B = cin16G*tap + g
- *   S5. load2d(A1→L0A)：单命令转置整窗，mStep=Ceil(窗宽,16)、kStep=M/8、
- *       srcStride=paddedDhowo/16、dstStride=kStep/2；尾窗 k∈[howoLen,16) garbage 不被
+ *   S5. load2d(A1→L0A)：单命令转置整窗，mStep=Ceil(窗宽,16)、kStep=M/8(fp32), M/16(fp16/bf16，960)、
+ *       srcStride=paddedDhowo/16、dstStride=M/16；尾窗 k∈[howoLen,16) garbage 不被
  *       Mmad（k=howoLen）消费
  *   S6. Mmad：A(co,howo)×B(howo,ci 展开)→C(co,ci)，n=cinAlign16*hkwk、k=howoLen；
  *       dk 段 L0C 基址 = cinAlign16*coutAlign16*hkwk*dk 元素（段间 n 区不相交免背压）；
@@ -347,9 +347,7 @@ private:
         load2d.mStep = Ops::Base::CeilDiv<uint32_t>(howoLen, BLOCK_CUBE);
         load2d.kStep = static_cast<uint16_t>(coutAlign16 / C0<SrcT>());
         load2d.srcStride = Ops::Base::CeilDiv<uint32_t>(dhowo, BLOCK_CUBE);
-        // dstStride 半单位语义：kStep 恒偶（M 16 对齐 ⇒ kStep=M/8 偶），折半无损
-        constexpr uint32_t LOAD2D_DST_STRIDE_DIVISOR = 2;
-        load2d.dstStride = static_cast<uint16_t>(load2d.kStep / LOAD2D_DST_STRIDE_DIVISOR);
+        load2d.dstStride = static_cast<uint16_t>(coutAlign16 / BLOCK_CUBE);
         const uint32_t srcOff = (doutIdx * shape.hout * shape.wout + howoIdx) * BpUtils::C0<SrcT>();
         LoadData(l0a, al1[srcOff], load2d);
     }
