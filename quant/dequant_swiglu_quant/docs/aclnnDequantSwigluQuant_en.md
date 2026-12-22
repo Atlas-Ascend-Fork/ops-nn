@@ -246,6 +246,7 @@ aclnnStatus aclnnDequantSwigluQuant(
       - When groupIndexOptional is not a null pointer (groupNum is the 0th dimension of groupIndexOptional):
         - static: It must be provided. The data type and shape must be consistent with quantScaleOptional.
         - dynamic: A null pointer must be passed.
+    - In the groupIndexOptional parameter, only INT64 is supported for the data type.
     - In the quantModeOptional parameter, "dynamic" and "static" are supported.
   <!-- end id7 -->
 
@@ -255,7 +256,7 @@ aclnnStatus aclnnDequantSwigluQuant(
     - In the activationScaleOptional parameter, the shape is [N,...]. The number of dimensions is no more than 7 and no less than 1, one less than that of x, and the shape is the same as that of x in corresponding dimensions.
     - In the quantScaleOptional parameter, only FLOAT is supported, and it is only supported in the use case where quantModeOptional is dynamic. When quantModeOptional is dynamic, the shape is represented as [H/2] or [groupNum, H/2]. When groupIndexOptional is a null pointer, the shape is [H/2]; when groupIndexOptional is not a null pointer, the shape is [groupNum, H/2].
     - In the quantOffsetOptional parameter, this parameter is temporarily not supported.
-    - In the groupIndexOptional parameter, only INT64 is supported. The shape is [groupNum], and groupNum must be greater than or equal to 1. Optional parameter, supports passing a null pointer.
+    - In the groupIndexOptional parameter, the data types INT32 and INT64 are supported. The shape is [groupNum], and groupNum must be greater than or equal to 1. Optional parameter, supports passing a null pointer.
     - In the quantModeOptional parameter, only "dynamic" is supported. Passing a null pointer is not supported; pass "dynamic" explicitly.
     - Empty tensors are not supported for input x or outputs yOut and scaleOut. If any dimension of the shape is 0 or the total number of elements is 0, parameter validation fails.
     - In the yOut parameter, the shape is [N...,H/2], and the last dimension of yOut must not exceed 5120.

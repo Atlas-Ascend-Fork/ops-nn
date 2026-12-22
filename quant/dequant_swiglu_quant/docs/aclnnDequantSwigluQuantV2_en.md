@@ -272,7 +272,7 @@ aclnnStatus aclnnDequantSwigluQuantV2(
       <td>Input</td>
       <td>group_index required for MoE grouping.</td>
       <td><ul><li>The shape supports a 1D or 2D tensor, with shape [groupNum] or [groupNum, 2], where groupNum is greater than or equal to 1.</li><li>Optional parameter. Supports passing a null pointer.</li></ul></td>
-      <td>INT64</td>
+      <td>INT32, INT64</td>
       <td>ND</td>
       <td>1 or 2</td>
       <td>x</td>
@@ -371,7 +371,7 @@ aclnnStatus aclnnDequantSwigluQuantV2(
       <td>yOut (aclTensor*)</td>
       <td>Output</td>
       <td>-</td>
-      <td><ul><li>When activateDim corresponds to the trailing axis of x, the shape is [X1,X2,...Xn,H].</li><li>When activateDim does not correspond to the trailing axis of x, the shape is [X1,X2,...,XactivateDim / 2,...,2H].</li><li>When the data type of yOut is FLOAT4_E2M1 or FLOAT4_E1M2, the last dimension of yOut must be a multiple of 2.</li><li>When activateDim does not correspond to the trailing axis of x, the trailing axis of yOut must be less than 5120.</li></ul></td>
+      <td><ul><li>When activateDim corresponds to the trailing axis of x, the shape is [X1,X2,...Xn,H].</li><li>When activateDim does not correspond to the trailing axis of x, the shape is [X1,X2,...,XactivateDim / 2,...,2H].</li><li>When the data type of yOut is FLOAT4_E2M1 or FLOAT4_E1M2, the last dimension of yOut must be a multiple of 2.</li><li>When activateDim does not correspond to the trailing axis of x, the trailing axis of yOut must not exceed 5120.</li></ul></td>
       <td>INT8, HIFLOAT8, FLOAT8_E5M2, FLOAT8_E4M3FN, FLOAT4_E2M1, FLOAT4_E1M2</td>
       <td>ND</td>
       <td>2-8</td>
@@ -439,6 +439,7 @@ aclnnStatus aclnnDequantSwigluQuantV2(
       - When groupIndexOptional is a null pointer: the shape is [1] or [H].
       - When groupIndexOptional is not a null pointer (groupNum is the 0th dimension of groupIndexOptional): the 0th dimension must be groupNum, and the shape is [groupNum] or [groupNum, H] (for 2 dimensions, the last dimension is H or 1).
       - When quantScaleOptional and quantOffsetOptional exist at the same time, the total number of elements of the two must be the same.
+    - In the groupIndexOptional parameter, the data types INT32 and INT64 are supported.
   <!-- end id11 -->
 
 - **Return value**

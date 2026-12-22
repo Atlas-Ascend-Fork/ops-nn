@@ -244,6 +244,7 @@ aclnnStatus aclnnDequantSwigluQuant(
       - groupIndexOptional不为空指针时（groupNum为groupIndexOptional的第0维）：
         - static：必须输入，数据类型和shape需与quantScaleOptional一致。
         - dynamic：必须传空指针。
+    - groupIndexOptional参数中，数据类型仅支持INT64。
     - quantModeOptional参数中，支持“dynamic”和“static”。
   <!-- end id7 -->
 
@@ -253,7 +254,7 @@ aclnnStatus aclnnDequantSwigluQuant(
     - activationScaleOptional参数中，shape为[N,...]，shape不超过7维不小于1维，维度比x的维度少一维，且shape与对应维度的x的shape一致。
     - quantScaleOptional参数中，仅支持FLOAT，仅支持quantModeOptional为dynamic的场景。当quantModeOptional为dynamic时，shape表示为[H/2]或[groupNum, H/2]。当groupIndexOptional为空指针时，shape为[H/2]；当groupIndexOptional不为空指针时，shape为[groupNum, H/2]。
     - quantOffsetOptional参数中，暂时不支持该参数。
-    - groupIndexOptional参数中，仅支持INT64。shape为[groupNum]，groupNum大于等于1。可选参数，支持传空指针。
+    - groupIndexOptional参数中，数据类型支持INT32、INT64。shape为[groupNum]，groupNum大于等于1。可选参数，支持传空指针。
     - quantModeOptional参数中，仅支持“dynamic”；不支持传入空指针，需显式传入“dynamic”。
     - 输入x及输出yOut、scaleOut不支持空Tensor，shape中任一维度为0或元素总数为0时，接口校验失败。
     - yOut参数中，shape为[N...,H/2]，yOut的尾轴需要不超过5120。

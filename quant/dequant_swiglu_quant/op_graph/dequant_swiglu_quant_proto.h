@@ -23,7 +23,8 @@ namespace ge {
 
 * @par Inputs:
 * Seven inputs, including:
-* @li x: A tensor. Shape is (X..., H), dim must > 2, and H must be even. Type is int32, float16, bfloat16.
+ * @li x: A tensor. Shape is (X..., H), dim must be no less than 2, and H must be even. Type is int32, float16,
+bfloat16.
 * @li weight_scale: Dequantization scale of weight. An optional tensor. Type is float32. Shape is (1..., H).
 * @li activation_scale: Dequantization scale of activation. An optional tensor. Type is float32. Shape is  (X..., 1).
 * @li bias: Bias for matmul. An optional tensor. Type is float16/bfloat16/int32/float32. Shape is (X..., H).
