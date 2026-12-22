@@ -20,10 +20,10 @@
 namespace ge {
 /**
 * @brief RmsNormQuantV2 operator interface implementation.
-* Calculating input: x, gamma, scales1, scales2, zero_points1, zero_points2 \n
+* Calculating input: x, gamma, scales1, scales2, zero_points1, zero_points2, beta \n
 * Calculating process: \n
-*  rstd = np.rsqrt(np.mean(np.power(x, 2), reduce_axis, keepdims=True) + epsilon)) \n
-*  rmsnorm_out = x * rstd * gamma \n
+*  rstd = np.rsqrt(np.mean(np.power(x, 2), reduce_axis, keepdims=True) + epsilon) \n
+*  rmsnorm_out = x * rstd * gamma + beta \n
 *  if div_mode is true: \n
 *    y1 = round(rmsnorm_out / scales1 + zero_points1) \n
 *    y2 = round(rmsnorm_out / scales2 + zero_points2) \n
@@ -32,32 +32,35 @@ namespace ge {
 *    y2 = round(rmsnorm_out * scales2 + zero_points2) \n
 
 * @par Inputs
-* @li x: A tensor. Input x for the add operation.
+* @li x: A tensor. Input x for the rmsnorm operation.
 *         Support dtype: float32/float16/bfloat16, support format: ND.
 * @li gamma: A tensor. Describing the weight of the rmsnorm operation.
 *            Support dtype: float32/float16/bfloat16, support format: ND.
 * @li scales1: A tensor. Describing the weight of the first quant operation.
 *              Support dtype: float32/float16/bfloat16, support format: ND.
-* @li scales2: An optional input tensor. Describing the weight of the secend quant operation.
+* @li scales2: An optional input tensor. Describing the weight of the second quant operation.
 *              Support dtype: float32/float16/bfloat16, support format: ND.
 * @li zero_points1: An optional input tensor. Describing the bias of the first quant operation.
 *                   Support dtype: int32/int8/float32/float16/bfloat16, support format: ND.
-* @li zero_points2: An optional input tensor. Describing the bias of the secend quant operation.
+* @li zero_points2: An optional input tensor. Describing the bias of the second quant operation.
 *                   Support dtype: int32/int8/float32/float16/bfloat16, support format: ND.
+* @li beta: An optional input tensor. Describing the bias of the rmsnorm operation.
+*           Support dtype: float32/float16/bfloat16, support format: ND.
+*           The shape must be the same as gamma.
 
 * @par Attributes
 * @li epsilon: An optional attribute. Describing the epsilon of the rmsnorm operation.
 *              The type is float. Defaults to 1e-6.
-* @li div_mode: An optional attribute. When div_mode is true, the quant opertaion uses division, otherwise, uses
-multiplication.
+* @li div_mode: An optional attribute. When div_mode is true, the quant operation uses division, otherwise, uses
+*               multiplication.
 *               The type is bool. Defaults to true.
-* @li dst_type: An optional int32. Output y data type enum value. Support DT_INT8, DT_INT4, DT_HIFLOAT8, DT_FP8_E5M2,
-*               DT_FP8_E4M3FN. Defaults to DT_INT8.
+* @li dst_type: An optional int64. Output y1/y2 data type enum value. Support DT_INT8, DT_INT4, DT_HIFLOAT8,
+*               DT_FP8_E5M2, DT_FP8_E4M3FN. Defaults to DT_INT8.
 * @par Outputs
 * @li y1: A tensor. Describing the output of the first quant operation.
-*                   Support dtype: int8/hifloat8/float8e5m2/float8e4m3fn, support format: ND.
+*                   Support dtype: int8/int4/hifloat8/float8e5m2/float8e4m3fn, support format: ND.
 * @li y2: A tensor. Describing the output of the second quant operation.
-*                   Support dtype: int8/hifloat8/float8e5m2/float8e4m3fn, support format: ND.
+*                   Support dtype: int8/int4/hifloat8/float8e5m2/float8e4m3fn, support format: ND.
 *                   When scales2 is absent, y2 is an invalid placeholder tensor with shape [0] if x is empty,
 *                   and shape [1] otherwise.
 */

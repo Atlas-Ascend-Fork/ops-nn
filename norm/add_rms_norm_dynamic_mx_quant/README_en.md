@@ -76,14 +76,14 @@ English | [简体中文](./README.md)
     $$
 
   - Convert the factor to the scaling value $S_{ue8m0}^b$ representable in FP8 format
-  - Extract the unbiased exponent $E_{int}^b$ and the mantissa $M_{fixp}^b$ from the floating-point block scale factor $S_{fp32}^b$
+  - Extract the biased exponent $E_{int}^b$ (FP32 exponent bias is 127) and the mantissa $M_{fixp}^b$ from the floating-point block scale factor $S_{fp32}^b$
   - To prevent overflow during quantization, round the exponent up:
 
     $$
-    E_{int}^b = \begin{cases} E_{int}^b + 1, & \text{如果} S_{fp32}^b \text{为正规数，且} E_{int}^b < 254 \text{且} M_{fixp}^b > 0 \\ E_{int}^b + 1, & \text{如果} S_{fp32}^b \text{为非正规数，且} M_{fixp}^b > 0.5 \\ E_{int}^b, & \text{否则} \end{cases}
+    E_{int}^b = \begin{cases} E_{int}^b + 1, & \text{if } S_{fp32}^b \text{ is a normal number, } E_{int}^b < 254 \text{, and } M_{fixp}^b > 0 \\ E_{int}^b + 1, & \text{if } S_{fp32}^b \text{ is a subnormal number, and } M_{fixp}^b > 0.5 \\ E_{int}^b, & \text{otherwise} \end{cases}
     $$
 
-  - Compute the block scale factor: $S_{ue8m0}^b=2^{E_{int}^b}$
+  - Compute the block scale factor: $S_{ue8m0}^b=2^{E_{int}^b-127}$
   - Compute the block conversion factor: $R_{fp32}^b=\frac{1}{fp32(S_{ue8m0}^b)}$
   - Apply the factor in the final quantization step: $d^i = DType(d_{fp32}^i \cdot R_{fp32}^b)$
 
@@ -231,7 +231,7 @@ English | [简体中文](./README.md)
 
 | Invocation method   | Sample code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
-| aclnn invocation  | [test_aclnn_add_rms_norm_dynamic_mx_quant](examples/test_aclnn_add_rms_norm_dynamic_mx_quant.cpp) | Invoke the AddRmsNormDynamicMxQuant operator through the [aclnnAddRmsNormDynamicMxQuant](docs/aclnnAddRmsNormDynamicMxQuant_en.md) interface. |
-| aclnnV2 invocation  | [test_aclnn_add_rms_norm_dynamic_mx_quant_v2](examples/test_aclnn_add_rms_norm_dynamic_mx_quant_v2.cpp) | Invoke the operator through the [aclnnAddRmsNormDynamicMxQuantV2](docs/aclnnAddRmsNormDynamicMxQuantV2_en.md) interface, supporting the optional input x3. |
-| Graph-mode invocation | -  | Invoke the AddRmsNormDynamicMxQuant operator by constructing a graph through the [operator IR](op_graph/add_rms_norm_dynamic_mx_quant_proto.h).         |
-| PyTorch API | [test_torch_extension](tests/ut/torch_extension/test_torch_extension.py) | Invoke the AddRmsNormDynamicMxQuant operator through the [cann_ops_nn.add_rms_norm_dynamic_quant](docs/torchapi_add_rms_norm_dynamic_quant_en.md) interface. You need to install the `cann_ops_nn` whl package. Single-operator mode and graph mode (torch.compile + torchair) are supported. For the interface usage, refer to the linked document. |
+| aclnn API | [test_aclnn_add_rms_norm_dynamic_mx_quant](examples/test_aclnn_add_rms_norm_dynamic_mx_quant.cpp) | Invoke the AddRmsNormDynamicMxQuant operator through the [aclnnAddRmsNormDynamicMxQuant](docs/aclnnAddRmsNormDynamicMxQuant_en.md) interface. |
+| aclnn V2 API | [test_aclnn_add_rms_norm_dynamic_mx_quant_v2](examples/test_aclnn_add_rms_norm_dynamic_mx_quant_v2.cpp) | Invoke the operator through the [aclnnAddRmsNormDynamicMxQuantV2](docs/aclnnAddRmsNormDynamicMxQuantV2_en.md) interface, supporting the optional input x3. |
+| GE graph mode | -  | Invoke the AddRmsNormDynamicMxQuant operator by constructing a graph through the [operator IR](op_graph/add_rms_norm_dynamic_mx_quant_proto.h).         |
+| PyTorch API | - | Invoke the AddRmsNormDynamicMxQuant operator through the [cann_ops_nn.add_rms_norm_dynamic_quant](docs/torchapi_add_rms_norm_dynamic_quant_en.md) interface. You need to install the `cann_ops_nn` whl package. Single-operator mode and graph mode (torch.compile + torchair) are supported. For interface usage and examples, refer to the linked document. |

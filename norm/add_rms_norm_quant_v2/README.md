@@ -94,7 +94,7 @@
     <tr>
       <td>scales1</td>
       <td>输入</td>
-      <td>表示量化过程中得到y1的scales张量，对应公式中的`scales1`。当参数`div_mode`的值为True时，该参数的值不能为0。</td>
+      <td>表示量化过程中得到y1的scales张量，对应公式中的`scales1`。shape需与`gamma`保持一致，或为[1]（标量量化适用条件参见<a href="#约束说明">约束说明</a>）。当参数`div_mode`的值为True时，该参数的值不能为0。</td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
     </tr>
@@ -215,7 +215,7 @@
 
 ## 约束说明
 
-- <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>的ACLNN接口要求非空指针Tensor的rank为1–8，实际维长不大于INT32_MAX；图模式运行时rank不大于8。`gamma`对应完整归一化尾轴。历史`[1,N]` gamma/beta别名的兼容处理属于ACLNN接口，不改变图模式的尾轴归约规则。
+- <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：ACLNN接口非空指针Tensor与图模式运行时输入、输出均要求rank为1–8（不支持rank=0标量），实际维长不大于INT32_MAX。`gamma`对应完整归一化尾轴。历史`[1,N]` gamma/beta别名的兼容处理属于ACLNN接口，不改变图模式的尾轴归约规则。
 - <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>的ACLNN接口要求`xOut`与`rmsNormOut`至少一个非空，二者也可以同时输出；`rmsNormOut`与`betaOptional`相互独立。图模式通过`output_res`决定是否输出`resOut`；`resOut`是加偏置、量化之前的归一化结果。`scales2`或`zero_points2`任一存在时启用第二路量化；两者均缺省时，图模式的`y2`为shape `[1]`的无效占位输出，ACLNN的`y2Out`不写入有效量化结果，不应参与数值比对。
 - <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>支持第一路标量量化：`scales1`与非空的`zero_points1`均为shape `[1]`，`scales2`、`zero_points2`均缺省，且`div_mode=True`。同一个scale与zero point用于完整归一化尾轴的所有元素；数据类型关系仍须满足产品组合约束。
 - GE图定义中未知维用`-1`、未知rank用`[-2]`表示，执行前必须具体化并满足对应产品的shape约束；ACLNN接口只接收具体的Tensor描述。<term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>图模式按连续ND存储处理；ACLNN支持参数表中的非连续输入、输出视图，由接口连续化输入并回写启用的输出。

@@ -74,14 +74,14 @@
     $$
 
   - 转换为FP8格式下可表示的缩放值$S_{ue8m0}^b$
-  - 从块的浮点缩放因子$S_{fp32}^b$中提取无偏指数$E_{int}^b$和尾数$M_{fixp}^b$
+  - 从块的浮点缩放因子$S_{fp32}^b$中提取有偏指数$E_{int}^b$（FP32指数位偏移为127）和尾数$M_{fixp}^b$
   - 为保证量化时不溢出，对指数进行向上取整：
 
     $$
     E_{int}^b = \begin{cases} E_{int}^b + 1, & \text{如果} S_{fp32}^b \text{为正规数，且} E_{int}^b < 254 \text{且} M_{fixp}^b > 0 \\ E_{int}^b + 1, & \text{如果} S_{fp32}^b \text{为非正规数，且} M_{fixp}^b > 0.5 \\ E_{int}^b, & \text{否则} \end{cases}
     $$
 
-  - 计算块缩放因子：$S_{ue8m0}^b=2^{E_{int}^b}$
+  - 计算块缩放因子：$S_{ue8m0}^b=2^{E_{int}^b-127}$
   - 计算块转换因子：$R_{fp32}^b=\frac{1}{fp32(S_{ue8m0}^b)}$
   - 应用到量化的最终步骤：$d^i = DType(d_{fp32}^i \cdot R_{fp32}^b)$
 
@@ -229,7 +229,7 @@
 
 | 调用方式   | 样例代码           | 说明                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
-| aclnn接口  | [test_aclnn_add_rms_norm_dynamic_mx_quant](examples/test_aclnn_add_rms_norm_dynamic_mx_quant.cpp) | 通过[aclnnAddRmsNormDynamicMxQuant](docs/aclnnAddRmsNormDynamicMxQuant.md)接口方式调用AddRmsNormDynamicMxQuant算子。 |
-| aclnnV2接口  | [test_aclnn_add_rms_norm_dynamic_mx_quant_v2](examples/test_aclnn_add_rms_norm_dynamic_mx_quant_v2.cpp) | 通过[aclnnAddRmsNormDynamicMxQuantV2](docs/aclnnAddRmsNormDynamicMxQuantV2.md)接口方式调用，支持可选输入x3。 |
+| aclnn API | [test_aclnn_add_rms_norm_dynamic_mx_quant](examples/test_aclnn_add_rms_norm_dynamic_mx_quant.cpp) | 通过[aclnnAddRmsNormDynamicMxQuant](docs/aclnnAddRmsNormDynamicMxQuant.md)接口方式调用AddRmsNormDynamicMxQuant算子。 |
+| aclnn V2 API | [test_aclnn_add_rms_norm_dynamic_mx_quant_v2](examples/test_aclnn_add_rms_norm_dynamic_mx_quant_v2.cpp) | 通过[aclnnAddRmsNormDynamicMxQuantV2](docs/aclnnAddRmsNormDynamicMxQuantV2.md)接口方式调用，支持可选输入x3。 |
 | GE图模式 | -  | 通过[算子IR](op_graph/add_rms_norm_dynamic_mx_quant_proto.h)构图方式调用AddRmsNormDynamicMxQuant算子。         |
-| PyTorch API | [test_torch_extension](tests/ut/torch_extension/test_torch_extension.py) | 通过[cann_ops_nn.add_rms_norm_dynamic_quant](docs/torchapi_add_rms_norm_dynamic_quant.md)接口调用AddRmsNormDynamicMxQuant算子，需安装`cann_ops_nn` whl包，支持单算子模式和图模式（torch.compile + torchair），接口使用方式详见链接文档。 |
+| PyTorch API | - | 通过[cann_ops_nn.add_rms_norm_dynamic_quant](docs/torchapi_add_rms_norm_dynamic_quant.md)接口调用AddRmsNormDynamicMxQuant算子，需安装`cann_ops_nn` whl包，支持单算子模式和图模式（torch.compile + torchair），接口使用方式及调用示例详见链接文档。 |

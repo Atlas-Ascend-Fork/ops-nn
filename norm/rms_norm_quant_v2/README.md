@@ -134,24 +134,30 @@
       <td>y1</td>
       <td>输出</td>
       <td>表示量化输出Tensor，对应公式中的`y1`。</td>
-      <td>INT8、INT4、FLOAT8、HIF8</td>
+      <td>INT8、INT4、HIFLOAT8、FLOAT8_E5M2、FLOAT8_E4M3FN</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>y2</td>
       <td>输出</td>
       <td>表示量化输出Tensor，对应公式中的`y2`。未传入`scales2`时，该输出为无效占位Tensor，不参与计算；`x`为空时占位shape为[0]，否则为[1]。</td>
-      <td>INT8、INT4、FLOAT8、HIF8</td>
+      <td>INT8、INT4、HIFLOAT8、FLOAT8_E5M2、FLOAT8_E4M3FN</td>
       <td>ND</td>
     </tr>
   </tbody></table>
 
 ## 约束说明
 
+- 图推导阶段允许输入存在未知维度（`-1`）和未知rank（`[-2]`）：`y1`的shape跟随`x`；传入`scales2`时`y2`的shape跟随`x`，未传入`scales2`时`y2`按参数说明中的占位规则推导。实际执行前，须具体化为满足参数说明及对应产品约束的shape。
+
 - 满足输入shape、数据类型约束时，支持`x`为空Tensor且所有输出均为空Tensor，GE框架不执行Kernel。未启用的`y2`也推导为空Tensor。
 
 - <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：
-  - 当`x`的数据类型为FLOAT32时，`scales1`、`scales2`和`zero_points1`、`zero_points2`的数据类型只能为FLOAT32；当`x`的数据类型为FLOAT16或者BFLOAT16，并且`scales1`、`scales2`的数据类型为FLOAT32时，`zero_points1`、`zero_points2`的数据类型只能是FLOAT32或者INT32，否则`scales1`、`scales2`的数据类型需要与`x`的数据类型保持一致同为FLOAT16或者BFLOAT16，`zero_points1`、`zero_points2`的数据类型也需要与`x`的数据类型保持一致或者为INT8。
+  - 所有输入张量的维度数均不超过8维（支持0-8维，其中`scales1`、`scales2`、`zero_points1`、`zero_points2`按张量量化时支持0维标量）；`gamma`的维度数不超过`x`且shape与`x`的尾部维度一致；若传入`beta`，其shape须与`gamma`一致。
+  - 数据类型须满足以下约束：
+    - `gamma`、`beta`（若传入）的数据类型须与`x`一致；`scales2`（若传入）的数据类型须与`scales1`一致；`zero_points1`与`zero_points2`（若同时传入）的数据类型须一致；`y1`与`y2`的数据类型一致（由`dst_type`指定）。
+    - 当`x`的数据类型为FLOAT32时，`scales1`、`scales2`、`zero_points1`、`zero_points2`的数据类型均须为FLOAT32。
+    - 当`x`的数据类型为FLOAT16或BFLOAT16时：若`scales1`（及`scales2`）的数据类型为FLOAT32，则`zero_points1`（及`zero_points2`）的数据类型须为FLOAT32或INT32；否则`scales1`（及`scales2`）的数据类型须与`x`保持一致同为FLOAT16或BFLOAT16，`zero_points1`（及`zero_points2`）的数据类型须与`x`保持一致或为INT8。
   - 当`y`的数据类型为INT4时，`x`、`gamma`以及`beta`的最后一维必须为偶数。
   - `zero_points2`必须在`scales2`存在的情况下，才能作为可选输入。
 
@@ -159,5 +165,5 @@
 
 | 调用方式   | 样例代码           | 说明                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
-| aclnn接口  | [test_aclnn_rms_norm_quant](../rms_norm_quant/examples/test_aclnn_rms_norm_quant.cpp) | 通过[aclnnRmsNormQuant](../rms_norm_quant/docs/aclnnRmsNormQuant.md)接口方式调用RmsNormQuantV2算子。 |
-| 图模式 | [test_geir_rms_norm_quant_v2](examples/test_geir_rms_norm_quant_v2.cpp) | 通过[算子IR](op_graph/rms_norm_quant_v2_proto.h)构图方式调用RmsNormQuantV2算子。 |
+| aclnn API  | [test_aclnn_rms_norm_quant](../rms_norm_quant/examples/test_aclnn_rms_norm_quant.cpp) | 通过[aclnnRmsNormQuant](../rms_norm_quant/docs/aclnnRmsNormQuant.md)接口方式调用RmsNormQuantV2算子。 |
+| GE图模式 | [test_geir_rms_norm_quant_v2](examples/test_geir_rms_norm_quant_v2.cpp) | 通过[算子IR](op_graph/rms_norm_quant_v2_proto.h)构图方式调用RmsNormQuantV2算子。 |

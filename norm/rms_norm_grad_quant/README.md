@@ -87,7 +87,7 @@
     <tr>
       <td>scales_x</td>
       <td>输入</td>
-      <td><ul><li>表示输入梯度量化缩放因子，对应公式中的<code>scales_x</code>。</li><li>shape为[1]，维度为1。</li><li>dtype与dy相同或为FLOAT32。</li></ul></td>
+      <td><ul><li>表示输入梯度量化缩放因子，对应公式中的<code>scales_x</code>。</li><li>shape为[1]，维度为1。</li><li>dtype与dy相同或为FLOAT32。</li><li>当参数<code>div_mode</code>的值为True时，该参数的值不能为0（Host侧不做元素值校验，传入0可能导致除零产生Inf/NaN或未定义量化结果）。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
     </tr>
@@ -115,14 +115,14 @@
     <tr>
       <td>dst_type</td>
       <td>可选属性</td>
-      <td><ul><li>表示指定数据转换后dx的类型。</li><li>输入范围为{2, 34}，分别对应{INT8, HIFLOAT8}。</li><li>默认值为2。</li></ul></td>
+      <td><ul><li>表示指定数据转换后<code>dx</code>的类型。图模式下用于推导输出<code>dx</code>的数据类型（aclnn API无需传入该属性，由输出<code>dx</code>的数据类型自动推导）。</li><li>输入范围为{2, 34}，分别对应{INT8, HIFLOAT8}。</li><li>默认值为2。</li></ul></td>
       <td>INT64</td>
       <td>-</td>
     </tr>
     <tr>
       <td>dx</td>
       <td>输出</td>
-      <td><ul><li>表示输入<code>x</code>的量化梯度，对应公式中的<code>dx_quant</code>。</li><li>shape与入参<code>dy</code>的shape保持一致。</li></ul></td>
+      <td><ul><li>表示输入<code>x</code>的量化梯度，对应公式中的<code>dx_quant</code>。</li><li>shape与入参<code>dy</code>的shape保持一致。</li><li>图模式下数据类型由<code>dst_type</code>属性决定，调用方声明的<code>dx</code>数据类型须与<code>dst_type</code>一致（图推导阶段按<code>dst_type</code>设置输出类型；绕过图推导且二者不一致时按<code>dx</code>张量自身数据类型执行）。</li></ul></td>
       <td>INT8、HIFLOAT8</td>
       <td>ND</td>
     </tr>
@@ -145,5 +145,5 @@
 
 | 调用方式   | 样例代码           | 说明                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
-| aclnn接口  | [test_aclnn_rms_norm_grad_quant](examples/arch35/test_aclnn_rms_norm_grad_quant.cpp) | 通过[aclnnRmsNormGradQuant](docs/aclnnRmsNormGradQuant.md)接口方式调用RmsNormGradQuant算子。 |
-| 图模式 | -  | 通过[算子IR](op_graph/rms_norm_grad_quant_proto.h)构图方式调用RmsNormGradQuant算子。         |
+| aclnn API | [test_aclnn_rms_norm_grad_quant](examples/arch35/test_aclnn_rms_norm_grad_quant.cpp) | 通过[aclnnRmsNormGradQuant](docs/aclnnRmsNormGradQuant.md)接口方式调用RmsNormGradQuant算子。 |
+| GE图模式 | -  | 通过[算子IR](op_graph/rms_norm_grad_quant_proto.h)构图方式调用RmsNormGradQuant算子。         |

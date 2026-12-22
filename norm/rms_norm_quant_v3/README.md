@@ -170,10 +170,11 @@
   - 当`x`的数据类型为FLOAT32时，`scales1`、`scales2`和`zero_points1`、`zero_points2`的数据类型只能为FLOAT32；当`x`的数据类型为FLOAT16或者BFLOAT16，并且`scales1`、`scales2`的数据类型为FLOAT32时，`zero_points1`、`zero_points2`的数据类型只能是FLOAT32或者INT32，否则`scales1`、`scales2`的数据类型需要与`x`的数据类型保持一致同为FLOAT16或者BFLOAT16，`zero_points1`、`zero_points2`的数据类型也需要与`x`的数据类型保持一致或者为INT8。
   - 当`y`的数据类型为INT4时，`x`、`gamma`以及`beta`的最后一维必须为偶数。
   - `zero_points2`必须在`scales2`存在的情况下，才能作为可选输入。
+  - 在GE图模式（算子IR）下，所有输入维度数均不超过8维，`gamma`支持1-8维（维度数不超过`x`且shape与`x`的尾部维度一致，支持尾部多轴归一化），`beta`（若传入）的shape须与`gamma`一致；通过aclnn API（[aclnnRmsNormQuantV3](docs/aclnnRmsNormQuantV3.md)）调用时，仅支持对`x`尾轴归一化，`gamma`与`beta`（若传入）限定为1-2维（shape为`[H]`或`[1,H]`，其中`H`为`x`尾轴大小）。
 
 ## 调用说明
 
 | 调用方式   | 样例代码           | 说明                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
-| aclnn接口  | [test_aclnn_rms_norm_quant_v3](../rms_norm_quant_v3/examples/test_aclnn_rms_norm_quant_v3.cpp) | 通过[aclnnRmsNormQuantV3](../rms_norm_quant_v3/docs/aclnnRmsNormQuantV3.md)接口方式调用RmsNormQuantV3算子。 |
-| 图模式 | -  | 通过[算子IR](op_graph/rms_norm_quant_v3_proto.h)构图方式调用RmsNormQuantV3算子。         |
+| aclnn API | [test_aclnn_rms_norm_quant_v3](../rms_norm_quant_v3/examples/test_aclnn_rms_norm_quant_v3.cpp) | 通过[aclnnRmsNormQuantV3](../rms_norm_quant_v3/docs/aclnnRmsNormQuantV3.md)接口方式调用RmsNormQuantV3算子。 |
+| GE图模式 | -  | 通过[算子IR](op_graph/rms_norm_quant_v3_proto.h)构图方式调用RmsNormQuantV3算子。         |

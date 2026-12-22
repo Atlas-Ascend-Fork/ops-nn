@@ -61,14 +61,14 @@
       $$
 
     - 转换为FP8格式下可表示的缩放值$S_{ue8m0}^b$
-    - 从块的浮点缩放因子$S_{fp32}^b$中提取无偏指数$E_{int}^b$和尾数$M_{fixp}^b$
+    - 从块的浮点缩放因子$S_{fp32}^b$中提取有偏指数$E_{int}^b$（FP32指数位偏移为127）和尾数$M_{fixp}^b$
     - 为保证量化时不溢出，对指数进行向上取整：
 
       $$
       E_{int}^b = \begin{cases} E_{int}^b + 1, & \text{如果} S_{fp32}^b \text{为正规数，且} E_{int}^b < 254 \text{且} M_{fixp}^b > 0 \\ E_{int}^b + 1, & \text{如果} S_{fp32}^b \text{为非正规数，且} M_{fixp}^b > 0.5 \\ E_{int}^b, & \text{否则} \end{cases}
       $$
 
-    - 计算块缩放因子：$S_{ue8m0}^b=2^{E_{int}^b}$
+    - 计算块缩放因子：$S_{ue8m0}^b=2^{E_{int}^b-127}$
     - 计算块转换因子：$R_{fp32}^b=\frac{1}{fp32(S_{ue8m0}^b)}$
     - 应用到量化的最终步骤：$d^i = DType(d_{fp32}^i \cdot R_{fp32}^b)$
 
@@ -114,14 +114,14 @@
     <tr>
       <td>epsilon</td>
       <td>可选属性</td>
-      <td><ul><li>表示添加到分母中的值，以确保数值稳定。对应公式中的epsilon。</li><li>默认值为1e-6。</li></ul></td>
+      <td><ul><li>表示添加到分母中的值，用于防止除0并确保数值稳定，对应公式中的epsilon。</li><li>须为有限正数，默认值为1e-6。参数按FLOAT32参与计算且不做范围拦截，传入0、负值、非有限值（NaN、±Inf）或转FLOAT32后下溢为0的极小正数时，结果不保证。</li></ul></td>
       <td>FLOAT32</td>
       <td>-</td>
     </tr>
     <tr>
       <td>scale_alg</td>
       <td>可选属性</td>
-      <td><ul><li>表示mxscale的计算方法，对应公式中的scale_alg。</li><li>支持取值0和1，取值为0表示Open Compute Project(OCP)实现，取值为1表示cuBLAS实现。当dst_type为FLOAT4_E2M1/FLOAT4_E1M2时仅支持取值为0。</li><li>默认值为0。</li></ul></td>
+      <td><ul><li>表示mxscale的计算方法，对应公式中的scale_alg。</li><li>支持取值0和1，取值为0表示Open Compute Project（OCP）Microscaling规范算法（对应公式中scale_alg为0），取值为1表示指数向上取整（ceil）算法（对应算子IR中的CUSTOM_NV及公式中scale_alg为1，即块最大绝对值除以FP8最大可表示值后向上取整指数，避免溢出）。当dst_type为FLOAT4_E2M1/FLOAT4_E1M2时仅支持取值为0。</li><li>默认值为0。</li></ul></td>
       <td>INT64</td>
       <td>-</td>
     </tr>

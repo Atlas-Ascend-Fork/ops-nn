@@ -136,24 +136,30 @@ English | [简体中文](./README.md)
       <td>y1</td>
       <td>Output</td>
       <td>Quantization output tensor, corresponding to `y1` in the formula.</td>
-      <td>INT8, INT4, FLOAT8, HIF8</td>
+      <td>INT8, INT4, HIFLOAT8, FLOAT8_E5M2, FLOAT8_E4M3FN</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>y2</td>
       <td>Output</td>
       <td>Quantization output tensor, corresponding to `y2` in the formula. When `scales2` is not passed in, this output is an invalid placeholder tensor and does not participate in the computation. When `x` is empty, the placeholder shape is [0]; otherwise, it is [1].</td>
-      <td>INT8, INT4, FLOAT8, HIF8</td>
+      <td>INT8, INT4, HIFLOAT8, FLOAT8_E5M2, FLOAT8_E4M3FN</td>
       <td>ND</td>
     </tr>
   </tbody></table>
 
 ## Constraints
 
+- During graph shape inference, inputs may contain unknown dimensions (`-1`) and unknown rank (`[-2]`): `y1` inherits the shape of `x`; `y2` inherits the shape of `x` when `scales2` is provided, and otherwise follows the placeholder rule in Parameters. Before execution, all shapes must be resolved to concrete shapes that satisfy the parameter and product constraints.
+
 - When the input shape and data type constraints are met, `x` is supported as an empty tensor with all outputs as empty tensors, and the GE framework does not execute the kernel. The disabled `y2` is also deduced as an empty tensor.
 
 - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>:
-  - When the data type of `x` is FLOAT32, the data types of `scales1`, `scales2`, `zero_points1`, and `zero_points2` can only be FLOAT32. When the data type of `x` is FLOAT16 or BFLOAT16 and the data types of `scales1` and `scales2` are FLOAT32, the data types of `zero_points1` and `zero_points2` can only be FLOAT32 or INT32. Otherwise, the data types of `scales1` and `scales2` must be consistent with the data type of `x` and be both FLOAT16 or BFLOAT16, and the data types of `zero_points1` and `zero_points2` must also be consistent with the data type of `x` or be INT8.
+  - All input tensors have at most 8 dimensions (supporting 0–8 dimensions, where `scales1`, `scales2`, `zero_points1`, and `zero_points2` support 0D scalars for per-tensor quantization). The rank of `gamma` must not exceed that of `x` and its shape must match the trailing dimensions of `x`; if `beta` is provided, its shape must match `gamma`.
+  - Data types must satisfy the following constraints:
+    - The data types of `gamma` and `beta` (if provided) must match `x`; the data type of `scales2` (if provided) must match `scales1`; when both `zero_points1` and `zero_points2` are provided, their data types must match; `y1` and `y2` have the same data type (specified by `dst_type`).
+    - When the data type of `x` is FLOAT32, the data types of `scales1`, `scales2`, `zero_points1`, and `zero_points2` must all be FLOAT32.
+    - When the data type of `x` is FLOAT16 or BFLOAT16: if the data types of `scales1` (and `scales2`) are FLOAT32, the data types of `zero_points1` (and `zero_points2`) must be FLOAT32 or INT32; otherwise, the data types of `scales1` (and `scales2`) must match `x` (both FLOAT16 or BFLOAT16), and the data types of `zero_points1` (and `zero_points2`) must match `x` or be INT8.
   - When the data type of `y` is INT4, the last dimensions of `x`, `gamma`, and `beta` must be even numbers.
   - `zero_points2` can be used as an optional input only when `scales2` exists.
 
@@ -161,5 +167,5 @@ English | [简体中文](./README.md)
 
 | Invocation method   | Sample code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
-| aclnn invocation  | [test_aclnn_rms_norm_quant](../rms_norm_quant/examples/test_aclnn_rms_norm_quant.cpp) | Calls the RmsNormQuantV2 operator through the [aclnnRmsNormQuant](../rms_norm_quant/docs/aclnnRmsNormQuant_en.md) interface. |
-| Graph mode | [test_geir_rms_norm_quant_v2](examples/test_geir_rms_norm_quant_v2.cpp) | Calls the RmsNormQuantV2 operator by building a graph through the [operator IR](op_graph/rms_norm_quant_v2_proto.h). |
+| aclnn API  | [test_aclnn_rms_norm_quant](../rms_norm_quant/examples/test_aclnn_rms_norm_quant.cpp) | Calls the RmsNormQuantV2 operator through the [aclnnRmsNormQuant](../rms_norm_quant/docs/aclnnRmsNormQuant_en.md) interface. |
+| GE graph mode | [test_geir_rms_norm_quant_v2](examples/test_geir_rms_norm_quant_v2.cpp) | Calls the RmsNormQuantV2 operator by building a graph through the [operator IR](op_graph/rms_norm_quant_v2_proto.h). |

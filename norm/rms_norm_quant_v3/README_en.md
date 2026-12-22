@@ -172,10 +172,11 @@ English | [简体中文](./README.md)
   - When the data type of `x` is FLOAT32, the data types of `scales1`, `scales2`, `zero_points1`, and `zero_points2` can only be FLOAT32; when the data type of `x` is FLOAT16 or BFLOAT16 and the data types of `scales1` and `scales2` are FLOAT32, the data types of `zero_points1` and `zero_points2` can only be FLOAT32 or INT32; otherwise, the data types of `scales1` and `scales2` need to be consistent with the data type of `x`, both being FLOAT16 or BFLOAT16, and the data types of `zero_points1` and `zero_points2` also need to be consistent with the data type of `x` or be INT8.
   - When the data type of `y` is INT4, the last dimension of `x`, `gamma`, and `beta` must be an even number.
   - `zero_points2` can serve as an optional input only when `scales2` exists.
+  - In GE graph mode (operator IR), all inputs have at most 8 dimensions; `gamma` supports 1-8 dimensions (no more than the rank of `x`, matching the trailing dimensions of `x` for multi-axis normalization), and `beta` (if provided) must have the same shape as `gamma`. When invoked through the aclnn API ([aclnnRmsNormQuantV3](docs/aclnnRmsNormQuantV3_en.md)), only last-axis normalization of `x` is supported, and `gamma` and `beta` (if provided) are restricted to 1-2 dimensions with shape `[H]` or `[1, H]` (where `H` is the last dimension of `x`).
 
 ## Invocation Description
 
 | Invocation method   | Sample code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
-| aclnn invocation  | [test_aclnn_rms_norm_quant_v3](../rms_norm_quant_v3/examples/test_aclnn_rms_norm_quant_v3.cpp) | Invokes the RmsNormQuantV3 operator through the [aclnnRmsNormQuantV3](../rms_norm_quant_v3/docs/aclnnRmsNormQuantV3_en.md) API. |
-| Graph mode | -  | Invokes the RmsNormQuantV3 operator by constructing the graph through the [operator IR](op_graph/rms_norm_quant_v3_proto.h).         |
+| aclnn API | [test_aclnn_rms_norm_quant_v3](../rms_norm_quant_v3/examples/test_aclnn_rms_norm_quant_v3.cpp) | Invokes the RmsNormQuantV3 operator through the [aclnnRmsNormQuantV3](../rms_norm_quant_v3/docs/aclnnRmsNormQuantV3_en.md) API. |
+| GE graph mode | -  | Invokes the RmsNormQuantV3 operator by constructing the graph through the [operator IR](op_graph/rms_norm_quant_v3_proto.h).         |

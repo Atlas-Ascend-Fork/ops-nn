@@ -89,7 +89,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>scales_x</td>
       <td>Input</td>
-      <td><ul><li>Represents the quantization scale factor of the input gradient, corresponding to <code>scales_x</code> in the formula.</li><li>The shape is [1] with 1 dimension.</li><li>Its dtype is the same as dy or is FLOAT32.</li></ul></td>
+      <td><ul><li>Represents the quantization scale factor of the input gradient, corresponding to <code>scales_x</code> in the formula.</li><li>The shape is [1] with 1 dimension.</li><li>Its dtype is the same as dy or is FLOAT32.</li><li>When <code>div_mode</code> is True, the value of this parameter cannot be 0 (Host does not validate element values; passing 0 may cause division by zero and produce Inf/NaN or undefined quantized results).</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
     </tr>
@@ -117,14 +117,14 @@ English | [简体中文](./README.md)
     <tr>
       <td>dst_type</td>
       <td>Optional attribute</td>
-      <td><ul><li>Specifies the type of dx after data conversion.</li><li>The input range is {2, 34}, corresponding to {INT8, HIFLOAT8} respectively.</li><li>The default value is 2.</li></ul></td>
+      <td><ul><li>Specifies the type of <code>dx</code> after data conversion. In graph mode, it is used to infer the data type of output <code>dx</code> (the aclnn API does not accept this attribute and derives it automatically from the data type of output <code>dx</code>).</li><li>The input range is {2, 34}, corresponding to {INT8, HIFLOAT8} respectively.</li><li>The default value is 2.</li></ul></td>
       <td>INT64</td>
       <td>-</td>
     </tr>
     <tr>
       <td>dx</td>
       <td>Output</td>
-      <td><ul><li>Represents the quantized gradient of input <code>x</code>, corresponding to <code>dx_quant</code> in the formula.</li><li>Its shape is the same as the shape of the input parameter <code>dy</code>.</li></ul></td>
+      <td><ul><li>Represents the quantized gradient of input <code>x</code>, corresponding to <code>dx_quant</code> in the formula.</li><li>Its shape is the same as the shape of the input parameter <code>dy</code>.</li><li>In graph mode, its data type is determined by <code>dst_type</code>, and the caller-declared data type of <code>dx</code> must match <code>dst_type</code> (graph type inference sets the output type from <code>dst_type</code>; if graph inference is bypassed and they differ, execution uses the data type of <code>dx</code> itself).</li></ul></td>
       <td>INT8, HIFLOAT8</td>
       <td>ND</td>
     </tr>
@@ -147,5 +147,5 @@ English | [简体中文](./README.md)
 
 | Invocation method   | Sample code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
-| aclnn interface  | [test_aclnn_rms_norm_grad_quant](examples/arch35/test_aclnn_rms_norm_grad_quant.cpp) | Invokes the RmsNormGradQuant operator through the [aclnnRmsNormGradQuant](docs/aclnnRmsNormGradQuant_en.md) interface. |
-| Graph-mode invocation | -  | Invokes the RmsNormGradQuant operator through the operator IR-based [graph construction](op_graph/rms_norm_grad_quant_proto.h) method.         |
+| aclnn API | [test_aclnn_rms_norm_grad_quant](examples/arch35/test_aclnn_rms_norm_grad_quant.cpp) | Invokes the RmsNormGradQuant operator through the [aclnnRmsNormGradQuant](docs/aclnnRmsNormGradQuant_en.md) interface. |
+| GE graph mode | -  | Invokes the RmsNormGradQuant operator through the operator IR-based [graph construction](op_graph/rms_norm_grad_quant_proto.h) method.         |

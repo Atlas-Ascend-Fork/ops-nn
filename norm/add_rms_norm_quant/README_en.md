@@ -94,28 +94,28 @@ English | [简体中文](./README.md)
     <tr>
       <td>scales1</td>
       <td>Input</td>
-      <td>Represents the scales tensor used to obtain y1 in the quantization process, corresponding to `scales1` in the formula.</td>
+      <td>Represents the scales tensor used to obtain y1 in the quantization process, corresponding to `scales1` in the formula. The shape must match `gamma`; when `div_mode` is True, element values cannot be 0.</td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>scales2</td>
       <td>Optional input</td>
-      <td>Represents the scales tensor used to obtain y2 in the quantization process, corresponding to `scales2` in the formula.</td>
+      <td>Represents the scales tensor used to obtain y2 in the quantization process, corresponding to `scales2` in the formula. Omitted by default (disables the second quantization path). The shape must match `scales1`; when `div_mode` is True, element values cannot be 0.</td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>zero_points1</td>
       <td>Optional input</td>
-      <td>Represents the offset tensor used to obtain y1 in the quantization process, corresponding to `zero_points1` in the formula.</td>
+      <td>Represents the offset tensor used to obtain y1 in the quantization process, corresponding to `zero_points1` in the formula. Omitted by default (no offset is added). The shape must match `scales1`.</td>
       <td>INT32, FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>zero_points2</td>
       <td>Optional input</td>
-      <td>Represents the offset tensor used to obtain y2 in the quantization process, corresponding to `zero_points2` in the formula.</td>
+      <td>Represents the offset tensor used to obtain y2 in the quantization process, corresponding to `zero_points2` in the formula. Omitted by default (no offset is added). The shape must match `scales1`.</td>
       <td>INT32, FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
     </tr>
@@ -136,7 +136,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>epsilon</td>
       <td>Optional attribute</td>
-      <td><ul><li>Used to prevent division-by-zero errors, corresponding to `epsilon` in the formula.</li><li>The default value is 1e-6.</li></ul></td>
+      <td><ul><li>Used to prevent division-by-zero errors, corresponding to `epsilon` in the formula.</li><li>Must be a finite positive number (a small positive number is recommended); the default value is 1e-6. The ACLNN interface checks finiteness and positivity after converting to FLOAT32 and returns 161002 for 0, negative values, non-finite values (NaN or ±Inf), or values that overflow/underflow upon conversion; graph-mode tiling does not intercept out-of-range values, and passing non-positive or non-finite values yields undefined results.</li></ul></td>
       <td>FLOAT32</td>
       <td>-</td>
     </tr>
@@ -189,7 +189,7 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
-- For the ACLNN interface, a non-null pointer tensor requires a rank of 1–8, and the size of each dimension must not be greater than INT32_MAX (2147483647); a rank-0 scalar is not within the support scope of this interface. In graph mode, the rank of inputs is not greater than 8, `gamma` corresponds to the complete normalization tail axis of `x1`, the shapes of `x1`, `x2`, `y1`, and `x` are the same, and the quantization parameters must satisfy the shape relationships in Parameters.
+- Both non-null pointer tensors in the ACLNN interface and runtime inputs and outputs in graph mode require a rank of 1–8 (rank-0 scalars are not supported), and the size of each dimension must not be greater than INT32_MAX (2147483647). `gamma` corresponds to the complete normalization tail axis of `x1`; the shapes of `x1`, `x2`, `y1`, and `x` are the same, and the quantization parameters must satisfy the shape relationships in Parameters.
 - Dynamic shape/rank belongs to the GE graph compilation capability: in a graph definition, an unknown dimension is represented by `-1`, and an unknown rank is represented by `[-2]`. Before execution, you must concretize them into an actual shape that satisfies the preceding rank and shape relationships and the product constraints. The two-stage ACLNN interface receives concrete tensor descriptions and does not accept `-1` or `-2` passed in as actual dimension lengths.
 - For <term>Ascend 960DT products</term> and <term>Ascend 950PR&950DT products</term>, inputs and outputs in graph mode are processed as contiguous ND storage, and directly passing in tensor views with arbitrary strides or storage offsets is not supported. When calling the ACLNN interface, `x1`, `x2`, `gamma`, and the quantization parameters support non-contiguous inputs, and the interface makes them contiguous first; `y1Out`, the enabled `y2Out`, and `xOut` support non-contiguous output views, which the interface writes back. The layout conventions of the two paths apply separately.
 - <term>Ascend 960DT products</term> and <term>Ascend 950PR&950DT products</term> support empty tensors with valid shapes; in this case, outputs keep the shape inference results and input elements are not read. The second quantization pass is enabled if either `scales2` or `zero_points2` exists; when only `zero_points2` exists, the scale of the second pass is treated as 1. When both are absent, `y2` in graph mode is a placeholder output with shape `[1]`, and its value is invalid; the ACLNN `y2Out` must still satisfy the shape/dtype validation of the interface, but no valid quantization result is written and it should not participate in numerical comparison.
@@ -203,5 +203,5 @@ English | [简体中文](./README.md)
 
 | Invocation method   | Sample code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
-| aclnn invocation  | [test_aclnn_add_rms_norm_quant](examples/test_aclnn_add_rms_norm_quant.cpp) | Calls the AddRmsNormQuant operator through the [aclnnAddRmsNormQuant](docs/aclnnAddRmsNormQuant_en.md) interface. |
-| Graph-mode invocation | -  | Calls the AddRmsNormQuant operator by building a graph through the [operator IR](op_graph/add_rms_norm_quant_proto.h).          |
+| aclnn API  | [test_aclnn_add_rms_norm_quant](examples/test_aclnn_add_rms_norm_quant.cpp) | Calls the AddRmsNormQuant operator through the [aclnnAddRmsNormQuant](docs/aclnnAddRmsNormQuant_en.md) interface. |
+| GE graph mode | -  | Calls the AddRmsNormQuant operator by building a graph through the [operator IR](op_graph/add_rms_norm_quant_proto.h).          |

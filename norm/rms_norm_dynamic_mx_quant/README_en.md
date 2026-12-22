@@ -63,14 +63,14 @@ English | [简体中文](./README.md)
       $$
 
     - Converts the value to the scaling value $S_{ue8m0}^b$ representable in the FP8 format
-    - Extracts the unbiased exponent $E_{int}^b$ and the mantissa $M_{fixp}^b$ from the floating-point block scaling factor $S_{fp32}^b$
+    - Extracts the biased exponent $E_{int}^b$ (FP32 exponent bias is 127) and the mantissa $M_{fixp}^b$ from the floating-point block scaling factor $S_{fp32}^b$
     - To prevent overflow during quantization, rounds the exponent up:
 
       $$
       E_{int}^b = \begin{cases} E_{int}^b + 1, & \text{if } S_{fp32}^b \text{ is a normal number, } E_{int}^b < 254 \text{, and } M_{fixp}^b > 0 \\ E_{int}^b + 1, & \text{if } S_{fp32}^b \text{ is a subnormal number, and } M_{fixp}^b > 0.5 \\ E_{int}^b, & \text{otherwise} \end{cases}
       $$
 
-    - Computes the block scaling factor: $S_{ue8m0}^b=2^{E_{int}^b}$
+    - Computes the block scaling factor: $S_{ue8m0}^b=2^{E_{int}^b-127}$
     - Computes the block conversion factor: $R_{fp32}^b=\frac{1}{fp32(S_{ue8m0}^b)}$
     - Applies the final step of quantization: $d^i = DType(d_{fp32}^i \cdot R_{fp32}^b)$
 
@@ -116,14 +116,14 @@ English | [简体中文](./README.md)
     <tr>
       <td>epsilon</td>
       <td>Optional attribute</td>
-      <td><ul><li>Denotes the value added to the denominator to ensure numerical stability, corresponding to epsilon in the formula.</li><li>The default value is 1e-6.</li></ul></td>
+      <td><ul><li>Denotes the value added to the denominator to prevent division by zero and ensure numerical stability, corresponding to epsilon in the formula.</li><li>Must be a finite positive number; the default value is 1e-6. The parameter is used in FLOAT32 computation without range interception; passing 0, a negative value, a non-finite value (NaN or ±Inf), or a tiny positive value that underflows to 0 in FLOAT32 yields undefined results.</li></ul></td>
       <td>FLOAT32</td>
       <td>-</td>
     </tr>
     <tr>
       <td>scale_alg</td>
       <td>Optional attribute</td>
-      <td><ul><li>Denotes the method for computing mxscale, corresponding to scale_alg in the formula.</li><li>Supports the values 0 and 1. Value 0 indicates the Open Compute Project (OCP) implementation, and value 1 indicates the cuBLAS implementation. When dst_type is FLOAT4_E2M1/FLOAT4_E1M2, only the value 0 is supported.</li><li>The default value is 0.</li></ul></td>
+      <td><ul><li>Denotes the method for computing mxscale, corresponding to scale_alg in the formula.</li><li>Supports values 0 and 1. Value 0 indicates the Open Compute Project (OCP) Microscaling Specification algorithm (corresponding to scale_alg = 0 in the formula), and value 1 indicates the ceil-exponent rounding algorithm (corresponding to CUSTOM_NV in the operator IR and scale_alg = 1 in the formula, rounding up the exponent after dividing the block maximum absolute value by the maximum representable FP8 value to avoid overflow). When dst_type is FLOAT4_E2M1/FLOAT4_E1M2, only value 0 is supported.</li><li>The default value is 0.</li></ul></td>
       <td>INT64</td>
       <td>-</td>
     </tr>

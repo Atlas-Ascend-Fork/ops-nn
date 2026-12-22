@@ -92,28 +92,28 @@
     <tr>
       <td>scales1</td>
       <td>输入</td>
-      <td>表示量化过程中得到y1的scales张量，对应公式中的`scales1`。</td>
+      <td>表示量化过程中得到y1的scales张量，对应公式中的`scales1`。shape需与`gamma`保持一致；当`div_mode`为True时，元素值不能为0。</td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>scales2</td>
       <td>可选输入</td>
-      <td>表示量化过程中得到y2的scales张量，对应公式中的`scales2`。</td>
+      <td>表示量化过程中得到y2的scales张量，对应公式中的`scales2`。默认不传入（不启用第二路量化）；shape需与`scales1`保持一致；当`div_mode`为True时，元素值不能为0。</td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>zero_points1</td>
       <td>可选输入</td>
-      <td>表示量化过程中得到y1的offset张量，对应公式中的`zero_points1`。</td>
+      <td>表示量化过程中得到y1的offset张量，对应公式中的`zero_points1`。默认不传入（不叠加offset）；shape需与`scales1`保持一致。</td>
       <td>INT32、FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>zero_points2</td>
       <td>可选输入</td>
-      <td>表示量化过程中得到y2的offset张量，对应公式中的`zero_points2`。</td>
+      <td>表示量化过程中得到y2的offset张量，对应公式中的`zero_points2`。默认不传入（不叠加offset）；shape需与`scales1`保持一致。</td>
       <td>INT32、FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
     </tr>
@@ -134,7 +134,7 @@
     <tr>
       <td>epsilon</td>
       <td>可选属性</td>
-      <td><ul><li>用于防止除0错误，对应公式中的`epsilon`。</li><li>默认值为1e-6。</li></ul></td>
+      <td><ul><li>用于防止除0错误，对应公式中的`epsilon`。</li><li>须为有限正数（建议传较小的正数），默认值为1e-6。ACLNN接口在转换为FLOAT32后校验有限正数，传入0、负值、非有限值（NaN、±Inf）或转换后溢出/下溢时返回161002；图模式tiling不做范围拦截，传入非正数或非有限值时结果不保证。</li></ul></td>
       <td>FLOAT32</td>
       <td>-</td>
     </tr>
@@ -187,7 +187,7 @@
 
 ## 约束说明
 
-- ACLNN接口的非空指针Tensor要求rank为1–8，每一维大小不大于INT32_MAX（2147483647）；rank=0标量不在该接口支持范围内。图模式运行时输入的rank不大于8，`gamma`对应`x1`的完整归一化尾轴；`x1`、`x2`、`y1`、`x`的shape一致，量化参数须满足参数说明中的shape关系。
+- ACLNN接口的非空指针Tensor和图模式运行时输入、输出均要求rank为1–8（不支持rank=0标量），每一维大小不大于INT32_MAX（2147483647）。`gamma`对应`x1`的完整归一化尾轴；`x1`、`x2`、`y1`、`x`的shape一致，量化参数须满足参数说明中的shape关系。
 - 动态shape/rank属于GE图编译能力：图定义中未知维用`-1`表示，未知rank用`[-2]`表示。执行前必须具体化为满足上述rank、shape关系和产品约束的实际shape。ACLNN两段式接口接收具体的Tensor描述，不接受将`-1`、`-2`作为实际维长传入。
 - <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>图模式的输入、输出按连续ND存储处理，不支持直接传入任意stride或storage offset的Tensor视图。调用ACLNN接口时，`x1`、`x2`、`gamma`、量化参数支持非连续输入，接口先连续化；`y1Out`、启用的`y2Out`、`xOut`支持非连续输出视图，由接口回写。两种通路的布局约定分别适用。
 - <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>支持shape合法的空Tensor；此时输出保留形状推导结果，不读取输入元素。`scales2`或`zero_points2`任一存在即启用第二路量化；仅存在`zero_points2`时第二路scale按1处理。两者均缺省时，图模式`y2`是shape为`[1]`的占位输出，其值无效；ACLNN的`y2Out`仍须满足接口shape/dtype校验，但不写入有效量化结果，不应参与数值比对。
@@ -201,5 +201,5 @@
 
 | 调用方式   | 样例代码           | 说明                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
-| aclnn接口  | [test_aclnn_add_rms_norm_quant](examples/test_aclnn_add_rms_norm_quant.cpp) | 通过[aclnnAddRmsNormQuant](docs/aclnnAddRmsNormQuant.md)接口方式调用AddRmsNormQuant算子。 |
-| 图模式 | -  | 通过[算子IR](op_graph/add_rms_norm_quant_proto.h)构图方式调用AddRmsNormQuant算子。         |
+| aclnn API  | [test_aclnn_add_rms_norm_quant](examples/test_aclnn_add_rms_norm_quant.cpp) | 通过[aclnnAddRmsNormQuant](docs/aclnnAddRmsNormQuant.md)接口方式调用AddRmsNormQuant算子。 |
+| GE图模式 | -  | 通过[算子IR](op_graph/add_rms_norm_quant_proto.h)构图方式调用AddRmsNormQuant算子。         |

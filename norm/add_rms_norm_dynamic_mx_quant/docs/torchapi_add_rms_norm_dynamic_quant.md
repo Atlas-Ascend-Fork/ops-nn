@@ -89,14 +89,14 @@
     $$
 
   - 转换为FP8格式下可表示的缩放值$S_{ue8m0}^b$。
-  - 从块的浮点缩放因子$S_{fp32}^b$中提取无偏指数$E_{int}^b$和尾数$M_{fixp}^b$。
+  - 从块的浮点缩放因子$S_{fp32}^b$中提取有偏指数$E_{int}^b$（FP32指数位偏移为127）和尾数$M_{fixp}^b$。
   - 为保证量化时不溢出，对指数进行向上取整：
 
     $$
     E_{int}^b = \begin{cases} E_{int}^b + 1, & \text{如果} S_{fp32}^b \text{为正规数，且} E_{int}^b < 254 \text{且} M_{fixp}^b > 0 \\ E_{int}^b + 1, & \text{如果} S_{fp32}^b \text{为非正规数，且} M_{fixp}^b > 0.5 \\ E_{int}^b, & \text{否则} \end{cases}
     $$
 
-  - 计算块缩放因子：$S_{ue8m0}^b=2^{E_{int}^b}$。
+  - 计算块缩放因子：$S_{ue8m0}^b=2^{E_{int}^b-127}$。
   - 计算块转换因子：$R_{fp32}^b=\frac{1}{fp32(S_{ue8m0}^b)}$。
   - 应用到量化的最终步骤：$d^i = DType(d_{fp32}^i \cdot R_{fp32}^b)$。
 

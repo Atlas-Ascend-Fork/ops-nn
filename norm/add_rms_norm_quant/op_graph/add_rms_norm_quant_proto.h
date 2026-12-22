@@ -23,7 +23,7 @@ namespace ge {
 * Calculating input: x1, x2, gamma, scales1, scales2, zero_points1, zero_points2, beta \n
 * Calculating process: \n
 *  x = x1 + x2 \n
-*  rstd = np.rsqrt(np.mean(np.power(x, 2), reduce_axis, keepdims=True) + epsilon)) \n
+*  rstd = np.rsqrt(np.mean(np.power(x, 2), reduce_axis, keepdims=True) + epsilon) \n
 *  rmsnorm_out = x * rstd * gamma + beta \n
 *  if div_mode is true: \n
 *    y1 = round(rmsnorm_out / scales1 + zero_points1) \n
@@ -47,7 +47,7 @@ namespace ge {
 *                   Support dtype: int32/float32/float16/bfloat16, support format: ND.
 * @li zero_points2: An optional input tensor. Describing the bias of the second quant operation.
 *                   Support dtype: int32/float32/float16/bfloat16, support format: ND.
-* @li beta: An optional input tensor. Describing the bias of the add operation.
+* @li beta: An optional input tensor. Describing the bias of the rmsnorm operation.
 *                   Support dtype: float32/float16/bfloat16, support format: ND.
 
 * @par Attributes
@@ -56,7 +56,7 @@ namespace ge {
 * @li epsilon: An optional attribute. Describing the epsilon of the rmsnorm operation.
 *              The type is float. Defaults to 1e-6.
 * @li div_mode: An optional attribute. When div_mode is true, the quant operation uses division, otherwise, uses
-multiplication.
+*               multiplication.
 *               The type is bool. Defaults to true.
 * @li dst_type: An optional int32. Output y data type enum value. Support DT_INT8, DT_HIFLOAT8, DT_FLOAT8_E5M2,
 *               DT_FLOAT8_E4M3FN. Defaults to DT_INT8.
