@@ -9,6 +9,7 @@
  */
 
 #include <algorithm>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -38,6 +39,196 @@
 using namespace std;
 using namespace op;
 using namespace Ops::NN;
+
+namespace tqbmm {
+constexpr std::size_t kNzViewDim = 3;
+constexpr std::size_t kNzStorageDim = 5;
+constexpr int64_t kBatchAxis = 0;
+constexpr int64_t kNzRowAxis = 1;
+constexpr int64_t kNzColAxis = 2;
+// FRACTAL_NZ fractal geometry: 16 rows per fractal and a 32-byte block row.
+// FP4 packs two values per byte (64 values per row); one-byte dtypes hold 32 values per row.
+constexpr int64_t kNzM0 = 16;
+constexpr int64_t kNzRowBytes = 32;
+constexpr int64_t kFp4ValuesPerByte = 2;
+constexpr int64_t kFp4NzN0 = kNzRowBytes * kFp4ValuesPerByte;
+constexpr int64_t kOneByteNzN0 = kNzRowBytes;
+
+static bool ReportInvalidTensorStorage(const aclTensor* tensor, const char* opName, const char* name,
+                                       const char* reason)
+{
+    const std::string layout = std::string("viewShape=") + op::ToString(tensor->GetViewShape()).GetString() +
+                               ", strides=" + op::ToString(tensor->GetViewStrides()).GetString() +
+                               ", offset=" + std::to_string(tensor->GetViewOffset()) +
+                               ", storageShape=" + op::ToString(tensor->GetStorageShape()).GetString();
+    OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName, name, layout.c_str(), reason);
+    return false;
+}
+
+// Contiguous 3-D logical strides, or a batch-expanded view (batch stride 0) with contiguous
+// inner strides, are fully covered by the padded NZ bound; other stride layouts also need the
+// linear stride check.
+static bool IsNzStridesStandard(const aclTensor* tensor, const op::Shape& viewShape)
+{
+    const auto& strides = tensor->GetViewStrides();
+    constexpr int64_t kMax = std::numeric_limits<int64_t>::max();
+    int64_t expected = 1;
+    for (int64_t i = static_cast<int64_t>(viewShape.GetDimNum()) - 1; i >= 0; --i) {
+        const int64_t dim = viewShape.GetDim(i);
+        if (dim <= 1) {
+            continue;
+        }
+        if (i == kBatchAxis && strides[kBatchAxis] == 0) {
+            continue;
+        }
+        if (strides[i] != expected) {
+            return false;
+        }
+        if (expected > kMax / dim) {
+            return false;
+        }
+        expected *= dim;
+    }
+    return true;
+}
+
+// Linear max-index check: maxIndex = offset + sum((viewShape[i] - 1) * strides[i]).
+// Subtract from the remaining capacity so neither multiplication nor accumulation can overflow.
+static bool CheckLinearTensorStorageBounds(const aclTensor* tensor, const op::Shape& viewShape, int64_t storageElements,
+                                           int64_t offset, const char* opName, const char* name)
+{
+    const auto& strides = tensor->GetViewStrides();
+    int64_t remaining = storageElements - 1 - offset;
+    for (std::size_t i = 0; i < viewShape.GetDimNum(); ++i) {
+        const int64_t steps = viewShape.GetDim(i) - 1;
+        if (steps != 0 && strides[i] > remaining / steps) {
+            return ReportInvalidTensorStorage(tensor, opName, name, "view shape, strides and offset exceed storage");
+        }
+        remaining -= steps * strides[i];
+    }
+    return true;
+}
+
+// WeightNz x2 stores a 3-D logical view (batch, M, N) as padded 5-D FRACTAL_NZ blocks
+// (batch, N1, M1, 16, N0). The 32-byte NZ block row holds N0 = 64 FP4 elements or N0 = 32
+// one-byte elements. Each batch occupies ceil(M/16)*16 * ceil(N/N0)*N0 storage elements
+// (the M/M0*M0 and N/N0*N0 padded blocks); the kernel loads full fractal blocks, so the
+// padded footprint (not just the logical view extent) must fit in the declared storage.
+static bool CheckNzTensorStorageBounds(const aclTensor* tensor, const op::Shape& viewShape, int64_t storageElements,
+                                       int64_t offset, bool isFp4, const char* opName, const char* name)
+{
+    // WeightNz x2 only uses FP4 and one-byte dtypes.
+    const int64_t nzN0 = isFp4 ? kFp4NzN0 : kOneByteNzN0;
+    const int64_t batch = viewShape.GetDim(kBatchAxis);
+    const int64_t m = viewShape.GetDim(kNzRowAxis);
+    const int64_t n = viewShape.GetDim(kNzColAxis);
+    constexpr int64_t kMax = std::numeric_limits<int64_t>::max();
+    if (m > kMax - (kNzM0 - 1) || n > kMax - (nzN0 - 1)) {
+        return ReportInvalidTensorStorage(tensor, opName, name, "view shape, strides and offset exceed storage");
+    }
+    const int64_t m1 = (m + kNzM0 - 1) / kNzM0;
+    const int64_t n1 = (n + nzN0 - 1) / nzN0;
+    if (m1 > kMax / kNzM0 || n1 > kMax / nzN0) {
+        return ReportInvalidTensorStorage(tensor, opName, name, "view shape, strides and offset exceed storage");
+    }
+    const int64_t paddedM = m1 * kNzM0;
+    const int64_t paddedN = n1 * nzN0;
+    if (paddedM > kMax / paddedN) {
+        return ReportInvalidTensorStorage(tensor, opName, name, "view shape, strides and offset exceed storage");
+    }
+    const int64_t batchSpan = paddedM * paddedN;
+    // View dimensions are strictly positive here; the kernel lays out the batch blocks
+    // contiguously with stride equal to the padded per-batch footprint, regardless of the
+    // declared logical batch stride.
+    const int64_t available = storageElements - offset;
+    if (batchSpan > available / batch) {
+        return ReportInvalidTensorStorage(tensor, opName, name, "view shape, strides and offset exceed storage");
+    }
+    return true;
+}
+
+// Check the caller's descriptor before any unpacking, CreateView, Contiguous or kernel preparation.
+// View shape, strides, storage shape and offset are all expressed in declared tensor elements;
+// 4-bit dtypes count 4-bit elements in storage as well, not bytes.
+// This validates the declared storage only; aclTensor does not expose the caller's allocation size.
+bool CheckTensorStorageBounds(const aclTensor* tensor, const char* opName, const char* name)
+{
+    // Required/optional null semantics belong to each operator's existing parameter checks.
+    if (tensor == nullptr) {
+        return true;
+    }
+    const auto& viewShape = tensor->GetViewShape();
+    const auto& strides = tensor->GetViewStrides();
+    const auto& storageShape = tensor->GetStorageShape();
+    const int64_t offset = tensor->GetViewOffset();
+    if (viewShape.GetDimNum() != strides.size()) {
+        return ReportInvalidTensorStorage(tensor, opName, name, "view shape and strides must have the same rank");
+    }
+    if (offset < 0) {
+        return ReportInvalidTensorStorage(tensor, opName, name, "offset must be nonnegative");
+    }
+    bool emptyView = false;
+    for (std::size_t i = 0; i < viewShape.GetDimNum(); ++i) {
+        if (viewShape.GetDim(i) < 0 || strides[i] < 0) {
+            return ReportInvalidTensorStorage(tensor, opName, name, "view dimensions and strides must be nonnegative");
+        }
+        emptyView = emptyView || viewShape.GetDim(i) == 0;
+    }
+    bool emptyStorage = false;
+    for (std::size_t i = 0; i < storageShape.GetDimNum(); ++i) {
+        if (storageShape.GetDim(i) < 0) {
+            return ReportInvalidTensorStorage(tensor, opName, name, "storage dimensions must be nonnegative");
+        }
+        emptyStorage = emptyStorage || storageShape.GetDim(i) == 0;
+    }
+    // Empty-view/empty-storage semantics:
+    // - a nonempty view cannot use empty storage;
+    // - an empty view has no element to access, but its offset must still stay consistent with the
+    //   declared storage: inside a non-empty storage, or 0 for empty storage.
+    if (emptyStorage) {
+        if (!emptyView) {
+            return ReportInvalidTensorStorage(tensor, opName, name, "a nonempty view cannot use empty storage");
+        }
+        if (offset > 0) {
+            return ReportInvalidTensorStorage(tensor, opName, name, "offset is outside storage");
+        }
+        return true;
+    }
+    int64_t storageElements = 1;
+    for (std::size_t i = 0; i < storageShape.GetDimNum(); ++i) {
+        const int64_t dim = storageShape.GetDim(i);
+        // Negative dimensions were rejected above; the empty-storage case has already returned,
+        // so every dimension is strictly positive here.
+        if (storageElements > std::numeric_limits<int64_t>::max() / dim) {
+            return ReportInvalidTensorStorage(tensor, opName, name, "storage element count overflows int64");
+        }
+        storageElements *= dim;
+    }
+    const auto dtype = tensor->GetDataType();
+    const auto format = ge::GetPrimaryFormat(tensor->GetStorageFormat());
+    const bool isFp4 = dtype == op::DataType::DT_FLOAT4_E2M1 || dtype == op::DataType::DT_FLOAT4_E1M2;
+    const bool isNz = format == op::Format::FORMAT_FRACTAL_NZ;
+    if (offset >= storageElements) {
+        return ReportInvalidTensorStorage(tensor, opName, name, "offset is outside storage");
+    }
+    // An empty view has no element to access; its offset consistency was checked above.
+    if (emptyView) {
+        return true;
+    }
+    // WeightNz x2 stores a 3-D logical view as padded 5-D FRACTAL_NZ blocks; other tensors use
+    // the declared strides directly.
+    if (isNz && viewShape.GetDimNum() == kNzViewDim && storageShape.GetDimNum() == kNzStorageDim) {
+        if (!CheckNzTensorStorageBounds(tensor, viewShape, storageElements, offset, isFp4, opName, name)) {
+            return false;
+        }
+        if (!IsNzStridesStandard(tensor, viewShape)) {
+            return CheckLinearTensorStorageBounds(tensor, viewShape, storageElements, offset, opName, name);
+        }
+        return true;
+    }
+    return CheckLinearTensorStorageBounds(tensor, viewShape, storageElements, offset, opName, name);
+}
+} // namespace tqbmm
 
 // Supported dtype combinations: {x1, x2, x1Scale, x2Scale}
 // x1Scale is optional only in HIFP8 mode; DT_UNDEFINED is used as a placeholder when omitted.
@@ -594,6 +785,11 @@ inline static aclnnStatus CheckParams(const aclTensor* x1, const aclTensor* x2, 
 {
     // Check null
     CHECK_RET(CheckNotNull(x1, x2, out, x1Scale, x2Scale, permX1, permX2, permY), ACLNN_ERR_PARAM_NULLPTR);
+    CHECK_RET(tqbmm::CheckTensorStorageBounds(x1, OP_NAME, "x1"), ACLNN_ERR_PARAM_INVALID);
+    CHECK_RET(tqbmm::CheckTensorStorageBounds(x2, OP_NAME, "x2"), ACLNN_ERR_PARAM_INVALID);
+    CHECK_RET(tqbmm::CheckTensorStorageBounds(x1Scale, OP_NAME, "x1Scale"), ACLNN_ERR_PARAM_INVALID);
+    CHECK_RET(tqbmm::CheckTensorStorageBounds(x2Scale, OP_NAME, "x2Scale"), ACLNN_ERR_PARAM_INVALID);
+    CHECK_RET(tqbmm::CheckTensorStorageBounds(out, OP_NAME, "out"), ACLNN_ERR_PARAM_INVALID);
     bool isW8A8 = x1->GetDataType() == DataType::DT_INT8 && x2->GetDataType() == DataType::DT_INT8;
     auto soc = GetCurrentPlatformInfo().GetSocVersion();
     bool isA2A3 = soc == SocVersion::ASCEND910B || soc == SocVersion::ASCEND910_93;

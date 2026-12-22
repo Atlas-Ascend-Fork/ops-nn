@@ -622,3 +622,420 @@ TEST_F(l2_transpose_quant_batch_mat_mul_test, unsupported_soc)
     uint64_t ws = 0;
     EXPECT_EQ(ut.TestGetWorkspaceSize(&ws), ACLNN_ERR_PARAM_INVALID);
 }
+
+// x1 has contiguous strides but viewOffset is far larger than storage; the first interface must reject before graph
+// building.
+TEST_F(l2_transpose_quant_batch_mat_mul_test, dav3510_tqbmm_invalid_x1_offset_huge)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    constexpr int64_t M = 32;
+    constexpr int64_t K = 512;
+    constexpr int64_t N = 128;
+    constexpr int64_t Batch = 16;
+    const std::vector<int64_t> x1Strides = {Batch * K, K, 1};
+    const std::vector<int64_t> x1Storage = {M, Batch, K};
+    TensorDesc x1_desc = TensorDesc({M, Batch, K}, ACL_FLOAT8_E5M2, ACL_FORMAT_ND, x1Strides, 100000000, x1Storage);
+    TensorDesc x2_desc = TensorDesc({Batch, K, N}, ACL_FLOAT8_E5M2, ACL_FORMAT_ND);
+    TensorDesc x1Scale_desc = TensorDesc({M}, ACL_FLOAT, ACL_FORMAT_ND);
+    TensorDesc x2Scale_desc = TensorDesc({N}, ACL_FLOAT, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({M, Batch, N}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto permX1 = IntArrayDesc(std::vector<int64_t>{1, 0, 2});
+    auto permX2 = IntArrayDesc(std::vector<int64_t>{0, 1, 2});
+    auto permY = IntArrayDesc(std::vector<int64_t>{1, 0, 2});
+    auto ut = OP_API_UT(aclnnTransposeQuantBatchMatMul,
+                        INPUT(x1_desc, x2_desc, nullptr, x1Scale_desc, x2Scale_desc, 1, 0, permX1, permX2, permY, 1),
+                        OUTPUT(out_desc));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+// x1 has contiguous strides and storage matches view shape; offset=1 makes the unrolled access exceed the end of
+// storage.
+TEST_F(l2_transpose_quant_batch_mat_mul_test, dav3510_tqbmm_invalid_x1_offset_boundary)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    constexpr int64_t M = 32;
+    constexpr int64_t K = 512;
+    constexpr int64_t N = 128;
+    constexpr int64_t Batch = 16;
+    const std::vector<int64_t> x1Strides = {Batch * K, K, 1};
+    const std::vector<int64_t> x1Storage = {M, Batch, K};
+    TensorDesc x1_desc = TensorDesc({M, Batch, K}, ACL_FLOAT8_E5M2, ACL_FORMAT_ND, x1Strides, 1, x1Storage);
+    TensorDesc x2_desc = TensorDesc({Batch, K, N}, ACL_FLOAT8_E5M2, ACL_FORMAT_ND);
+    TensorDesc x1Scale_desc = TensorDesc({M}, ACL_FLOAT, ACL_FORMAT_ND);
+    TensorDesc x2Scale_desc = TensorDesc({N}, ACL_FLOAT, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({M, Batch, N}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto permX1 = IntArrayDesc(std::vector<int64_t>{1, 0, 2});
+    auto permX2 = IntArrayDesc(std::vector<int64_t>{0, 1, 2});
+    auto permY = IntArrayDesc(std::vector<int64_t>{1, 0, 2});
+    auto ut = OP_API_UT(aclnnTransposeQuantBatchMatMul,
+                        INPUT(x1_desc, x2_desc, nullptr, x1Scale_desc, x2Scale_desc, 1, 0, permX1, permX2, permY, 1),
+                        OUTPUT(out_desc));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+// Valid non-contiguous slice: x1 strides leave gaps along the batch dimension (IsContiguous is false), and the non-zero
+// offset and unrolled access stay within storage.
+TEST_F(l2_transpose_quant_batch_mat_mul_test, dav3510_tqbmm_valid_x1_offset_slice)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    constexpr int64_t M = 32;
+    constexpr int64_t K = 512;
+    constexpr int64_t N = 128;
+    constexpr int64_t Batch = 16;
+    const std::vector<int64_t> x1Strides = {Batch * K + 1, K, 1};
+    const std::vector<int64_t> x1Storage = {M + 2, Batch, K};
+    TensorDesc x1_desc = TensorDesc({M, Batch, K}, ACL_FLOAT8_E5M2, ACL_FORMAT_ND, x1Strides, Batch * K, x1Storage);
+    TensorDesc x2_desc = TensorDesc({Batch, K, N}, ACL_FLOAT8_E5M2, ACL_FORMAT_ND);
+    TensorDesc x1Scale_desc = TensorDesc({M}, ACL_FLOAT, ACL_FORMAT_ND);
+    TensorDesc x2Scale_desc = TensorDesc({N}, ACL_FLOAT, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({M, Batch, N}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto permX1 = IntArrayDesc(std::vector<int64_t>{1, 0, 2});
+    auto permX2 = IntArrayDesc(std::vector<int64_t>{0, 1, 2});
+    auto permY = IntArrayDesc(std::vector<int64_t>{1, 0, 2});
+    auto ut = OP_API_UT(aclnnTransposeQuantBatchMatMul,
+                        INPUT(x1_desc, x2_desc, nullptr, x1Scale_desc, x2Scale_desc, 1, 0, permX1, permX2, permY, 1),
+                        OUTPUT(out_desc));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+}
+
+// Invalid non-contiguous slice: same non-contiguous strides and non-zero offset as the valid case, but storage only has
+// M+1 batch planes, so the unrolled access exceeds the end of storage.
+TEST_F(l2_transpose_quant_batch_mat_mul_test, dav3510_tqbmm_invalid_x1_non_contiguous_offset)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    constexpr int64_t M = 32;
+    constexpr int64_t K = 512;
+    constexpr int64_t N = 128;
+    constexpr int64_t Batch = 16;
+    const std::vector<int64_t> x1Strides = {Batch * K + 1, K, 1};
+    const std::vector<int64_t> x1Storage = {M + 1, Batch, K};
+    TensorDesc x1_desc = TensorDesc({M, Batch, K}, ACL_FLOAT8_E5M2, ACL_FORMAT_ND, x1Strides, Batch * K, x1Storage);
+    TensorDesc x2_desc = TensorDesc({Batch, K, N}, ACL_FLOAT8_E5M2, ACL_FORMAT_ND);
+    TensorDesc x1Scale_desc = TensorDesc({M}, ACL_FLOAT, ACL_FORMAT_ND);
+    TensorDesc x2Scale_desc = TensorDesc({N}, ACL_FLOAT, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({M, Batch, N}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto permX1 = IntArrayDesc(std::vector<int64_t>{1, 0, 2});
+    auto permX2 = IntArrayDesc(std::vector<int64_t>{0, 1, 2});
+    auto permY = IntArrayDesc(std::vector<int64_t>{1, 0, 2});
+    auto ut = OP_API_UT(aclnnTransposeQuantBatchMatMul,
+                        INPUT(x1_desc, x2_desc, nullptr, x1Scale_desc, x2Scale_desc, 1, 0, permX1, permX2, permY, 1),
+                        OUTPUT(out_desc));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+// Per-input negative case: x2 has contiguous strides and storage matches view shape; offset=1 makes the unrolled access
+// exceed the end of storage.
+TEST_F(l2_transpose_quant_batch_mat_mul_test, dav3510_tqbmm_invalid_x2_offset)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    constexpr int64_t M = 32;
+    constexpr int64_t K = 512;
+    constexpr int64_t N = 128;
+    constexpr int64_t Batch = 16;
+    const std::vector<int64_t> x2Strides = {K * N, N, 1};
+    const std::vector<int64_t> x2Storage = {Batch, K, N};
+    TensorDesc x1_desc = TensorDesc({M, Batch, K}, ACL_FLOAT8_E5M2, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({Batch, K, N}, ACL_FLOAT8_E5M2, ACL_FORMAT_ND, x2Strides, 1, x2Storage);
+    TensorDesc x1Scale_desc = TensorDesc({M}, ACL_FLOAT, ACL_FORMAT_ND);
+    TensorDesc x2Scale_desc = TensorDesc({N}, ACL_FLOAT, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({M, Batch, N}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto permX1 = IntArrayDesc(std::vector<int64_t>{1, 0, 2});
+    auto permX2 = IntArrayDesc(std::vector<int64_t>{0, 1, 2});
+    auto permY = IntArrayDesc(std::vector<int64_t>{1, 0, 2});
+    auto ut = OP_API_UT(aclnnTransposeQuantBatchMatMul,
+                        INPUT(x1_desc, x2_desc, nullptr, x1Scale_desc, x2Scale_desc, 1, 0, permX1, permX2, permY, 1),
+                        OUTPUT(out_desc));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+// Per-input negative case: x1Scale offset is out of bounds.
+TEST_F(l2_transpose_quant_batch_mat_mul_test, dav3510_tqbmm_invalid_x1scale_offset)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    constexpr int64_t M = 32;
+    constexpr int64_t K = 512;
+    constexpr int64_t N = 128;
+    constexpr int64_t Batch = 16;
+    TensorDesc x1_desc = TensorDesc({M, Batch, K}, ACL_FLOAT8_E5M2, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({Batch, K, N}, ACL_FLOAT8_E5M2, ACL_FORMAT_ND);
+    TensorDesc x1Scale_desc = TensorDesc({M}, ACL_FLOAT, ACL_FORMAT_ND, {1}, 1, {M});
+    TensorDesc x2Scale_desc = TensorDesc({N}, ACL_FLOAT, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({M, Batch, N}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto permX1 = IntArrayDesc(std::vector<int64_t>{1, 0, 2});
+    auto permX2 = IntArrayDesc(std::vector<int64_t>{0, 1, 2});
+    auto permY = IntArrayDesc(std::vector<int64_t>{1, 0, 2});
+    auto ut = OP_API_UT(aclnnTransposeQuantBatchMatMul,
+                        INPUT(x1_desc, x2_desc, nullptr, x1Scale_desc, x2Scale_desc, 1, 0, permX1, permX2, permY, 1),
+                        OUTPUT(out_desc));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+// Per-input negative case: x2Scale offset is out of bounds.
+TEST_F(l2_transpose_quant_batch_mat_mul_test, dav3510_tqbmm_invalid_x2scale_offset)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    constexpr int64_t M = 32;
+    constexpr int64_t K = 512;
+    constexpr int64_t N = 128;
+    constexpr int64_t Batch = 16;
+    TensorDesc x1_desc = TensorDesc({M, Batch, K}, ACL_FLOAT8_E5M2, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({Batch, K, N}, ACL_FLOAT8_E5M2, ACL_FORMAT_ND);
+    TensorDesc x1Scale_desc = TensorDesc({M}, ACL_FLOAT, ACL_FORMAT_ND);
+    TensorDesc x2Scale_desc = TensorDesc({N}, ACL_FLOAT, ACL_FORMAT_ND, {1}, 1, {N});
+    TensorDesc out_desc = TensorDesc({M, Batch, N}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto permX1 = IntArrayDesc(std::vector<int64_t>{1, 0, 2});
+    auto permX2 = IntArrayDesc(std::vector<int64_t>{0, 1, 2});
+    auto permY = IntArrayDesc(std::vector<int64_t>{1, 0, 2});
+    auto ut = OP_API_UT(aclnnTransposeQuantBatchMatMul,
+                        INPUT(x1_desc, x2_desc, nullptr, x1Scale_desc, x2Scale_desc, 1, 0, permX1, permX2, permY, 1),
+                        OUTPUT(out_desc));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+// Per-input negative case: out offset is out of bounds.
+TEST_F(l2_transpose_quant_batch_mat_mul_test, dav3510_tqbmm_invalid_out_offset)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    constexpr int64_t M = 32;
+    constexpr int64_t K = 512;
+    constexpr int64_t N = 128;
+    constexpr int64_t Batch = 16;
+    TensorDesc x1_desc = TensorDesc({M, Batch, K}, ACL_FLOAT8_E5M2, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({Batch, K, N}, ACL_FLOAT8_E5M2, ACL_FORMAT_ND);
+    TensorDesc x1Scale_desc = TensorDesc({M}, ACL_FLOAT, ACL_FORMAT_ND);
+    TensorDesc x2Scale_desc = TensorDesc({N}, ACL_FLOAT, ACL_FORMAT_ND);
+    const std::vector<int64_t> outStrides = {Batch * N, N, 1};
+    const std::vector<int64_t> outStorage = {M, Batch, N};
+    TensorDesc out_desc = TensorDesc({M, Batch, N}, ACL_FLOAT16, ACL_FORMAT_ND, outStrides, 1, outStorage);
+    auto permX1 = IntArrayDesc(std::vector<int64_t>{1, 0, 2});
+    auto permX2 = IntArrayDesc(std::vector<int64_t>{0, 1, 2});
+    auto permY = IntArrayDesc(std::vector<int64_t>{1, 0, 2});
+    auto ut = OP_API_UT(aclnnTransposeQuantBatchMatMul,
+                        INPUT(x1_desc, x2_desc, nullptr, x1Scale_desc, x2Scale_desc, 1, 0, permX1, permX2, permY, 1),
+                        OUTPUT(out_desc));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+// x1 strides exceed the unrolled storage range (offset itself is valid); the first interface must reject before graph
+// building.
+TEST_F(l2_transpose_quant_batch_mat_mul_test, dav3510_tqbmm_invalid_x1_strides_beyond_storage)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    constexpr int64_t M = 32;
+    constexpr int64_t K = 512;
+    constexpr int64_t N = 128;
+    constexpr int64_t Batch = 16;
+    const std::vector<int64_t> x1Strides = {Batch * K + 1, K, 1};
+    const std::vector<int64_t> x1Storage = {M, Batch, K};
+    TensorDesc x1_desc = TensorDesc({M, Batch, K}, ACL_FLOAT8_E5M2, ACL_FORMAT_ND, x1Strides, 0, x1Storage);
+    TensorDesc x2_desc = TensorDesc({Batch, K, N}, ACL_FLOAT8_E5M2, ACL_FORMAT_ND);
+    TensorDesc x1Scale_desc = TensorDesc({M}, ACL_FLOAT, ACL_FORMAT_ND);
+    TensorDesc x2Scale_desc = TensorDesc({N}, ACL_FLOAT, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({M, Batch, N}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto permX1 = IntArrayDesc(std::vector<int64_t>{1, 0, 2});
+    auto permX2 = IntArrayDesc(std::vector<int64_t>{0, 1, 2});
+    auto permY = IntArrayDesc(std::vector<int64_t>{1, 0, 2});
+    auto ut = OP_API_UT(aclnnTransposeQuantBatchMatMul,
+                        INPUT(x1_desc, x2_desc, nullptr, x1Scale_desc, x2Scale_desc, 1, 0, permX1, permX2, permY, 1),
+                        OUTPUT(out_desc));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+// WeightNz positive case: x2 is a 3-D logical view + 5-D NZ storage (FP4 element units, N0 = 64), permX2 = [0, 1, 2].
+TEST_F(l2_transpose_quant_batch_mat_mul_test, dav3510_tqbmm_mxfp4_weight_nz)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    constexpr int64_t M = 32;
+    constexpr int64_t K = 512;
+    constexpr int64_t N = 128;
+    constexpr int64_t B = 16;
+    TensorDesc x1_desc = TensorDesc({M, B, K}, ACL_FLOAT4_E2M1, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({B, K, N}, ACL_FLOAT4_E2M1, ACL_FORMAT_FRACTAL_NZ, {}, 0,
+                                    {B, (N + 63) / 64, (K + 15) / 16, 16, 64});
+    TensorDesc x1Scale_desc = TensorDesc({M, B, K / 64, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND);
+    TensorDesc x2Scale_desc = TensorDesc({B, K / 64, N, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({M, B, N}, ACL_BF16, ACL_FORMAT_ND);
+    auto p1 = IntArrayDesc(std::vector<int64_t>{1, 0, 2});
+    auto p2 = IntArrayDesc(std::vector<int64_t>{0, 1, 2});
+    auto py = IntArrayDesc(std::vector<int64_t>{1, 0, 2});
+    auto ut = OP_API_UT(aclnnTransposeQuantBatchMatMulWeightNz,
+                        INPUT(x1_desc, x2_desc, nullptr, x1Scale_desc, x2Scale_desc, 27, 32, p1, p2, py, 1),
+                        OUTPUT(out_desc));
+    uint64_t ws = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&ws), ACLNN_SUCCESS);
+}
+
+// WeightNz negative case: FP4 storage dimensions are counted in 4-bit elements; a last dim of 32 declares only half of
+// a 64-element fractal row, so the full-block read exceeds storage and must be rejected.
+TEST_F(l2_transpose_quant_batch_mat_mul_test, dav3510_tqbmm_invalid_mxfp4_weight_nz_undersized_storage)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    constexpr int64_t M = 32;
+    constexpr int64_t K = 512;
+    constexpr int64_t N = 128;
+    constexpr int64_t B = 16;
+    TensorDesc x1_desc = TensorDesc({M, B, K}, ACL_FLOAT4_E2M1, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({B, K, N}, ACL_FLOAT4_E2M1, ACL_FORMAT_FRACTAL_NZ, {}, 0,
+                                    {B, (N + 63) / 64, (K + 15) / 16, 16, 32});
+    TensorDesc x1Scale_desc = TensorDesc({M, B, K / 64, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND);
+    TensorDesc x2Scale_desc = TensorDesc({B, K / 64, N, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({M, B, N}, ACL_BF16, ACL_FORMAT_ND);
+    auto p1 = IntArrayDesc(std::vector<int64_t>{1, 0, 2});
+    auto p2 = IntArrayDesc(std::vector<int64_t>{0, 1, 2});
+    auto py = IntArrayDesc(std::vector<int64_t>{1, 0, 2});
+    auto ut = OP_API_UT(aclnnTransposeQuantBatchMatMulWeightNz,
+                        INPUT(x1_desc, x2_desc, nullptr, x1Scale_desc, x2Scale_desc, 27, 32, p1, p2, py, 1),
+                        OUTPUT(out_desc));
+    uint64_t ws = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&ws), ACLNN_ERR_PARAM_INVALID);
+}
+
+// WeightNz negative case: x2 has logical batch stride 0 (expanded view), but storage declares only one batch block; the
+// NZ kernel reads all batches contiguously with one padded block per batch, so it must be rejected.
+TEST_F(l2_transpose_quant_batch_mat_mul_test, dav3510_tqbmm_invalid_weightnz_batch_expand_storage)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    constexpr int64_t M = 32;
+    constexpr int64_t K = 512;
+    constexpr int64_t N = 128;
+    constexpr int64_t B = 16;
+    TensorDesc x1_desc = TensorDesc({M, B, K}, ACL_FLOAT8_E4M3FN, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({B, K, N}, ACL_FLOAT8_E4M3FN, ACL_FORMAT_FRACTAL_NZ, {0, N, 1}, 0,
+                                    {1, (N + 31) / 32, (K + 15) / 16, 16, 32});
+    TensorDesc x1Scale_desc = TensorDesc({M, B, K / 64, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND);
+    TensorDesc x2Scale_desc = TensorDesc({B, K / 64, N, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({M, B, N}, ACL_BF16, ACL_FORMAT_ND);
+    auto p1 = IntArrayDesc(std::vector<int64_t>{1, 0, 2});
+    auto p2 = IntArrayDesc(std::vector<int64_t>{0, 1, 2});
+    auto py = IntArrayDesc(std::vector<int64_t>{1, 0, 2});
+    auto ut = OP_API_UT(aclnnTransposeQuantBatchMatMulWeightNz,
+                        INPUT(x1_desc, x2_desc, nullptr, x1Scale_desc, x2Scale_desc, 27, 32, p1, p2, py, 1),
+                        OUTPUT(out_desc));
+    uint64_t ws = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&ws), ACLNN_ERR_PARAM_INVALID);
+}
+
+// WeightNz positive case: HIFP8 x2 has 5-D NZ storage (N0 = 32) and a 3-D logical view, with x1Scale null.
+TEST_F(l2_transpose_quant_batch_mat_mul_test, dav3510_tqbmm_hifp8_weight_nz)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    TensorDesc x1_desc = TensorDesc({32, 16, 256}, ACL_HIFLOAT8, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({16, 256, 64}, ACL_HIFLOAT8, ACL_FORMAT_FRACTAL_NZ, {}, 0, {16, 2, 16, 16, 32});
+    TensorDesc x2Scale_desc = TensorDesc({64}, ACL_UINT64, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({32, 16, 64}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto p1 = IntArrayDesc(std::vector<int64_t>{1, 0, 2});
+    auto p2 = IntArrayDesc(std::vector<int64_t>{0, 1, 2});
+    auto py = IntArrayDesc(std::vector<int64_t>{1, 0, 2});
+    auto ut = OP_API_UT(aclnnTransposeQuantBatchMatMulWeightNz,
+                        INPUT(x1_desc, x2_desc, nullptr, nullptr, x2Scale_desc, 1, 0, p1, p2, py, 1), OUTPUT(out_desc));
+    uint64_t ws = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&ws), ACLNN_SUCCESS);
+}
+
+// WeightNz positive case: MXFP8 with non-aligned N=72; x2 storage is padded to N0 = 32 (element count larger than the
+// 3-D view) and must still be accepted.
+TEST_F(l2_transpose_quant_batch_mat_mul_test, dav3510_tqbmm_mxfp8_weight_nz_padded_storage)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    constexpr int64_t M = 32;
+    constexpr int64_t K = 512;
+    constexpr int64_t N = 72;
+    constexpr int64_t B = 16;
+    TensorDesc x1_desc = TensorDesc({M, B, K}, ACL_FLOAT8_E4M3FN, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({B, K, N}, ACL_FLOAT8_E4M3FN, ACL_FORMAT_FRACTAL_NZ, {}, 0,
+                                    {B, (N + 31) / 32, (K + 15) / 16, 16, 32});
+    TensorDesc x1Scale_desc = TensorDesc({M, B, K / 64, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND);
+    TensorDesc x2Scale_desc = TensorDesc({B, K / 64, N, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({M, B, N}, ACL_BF16, ACL_FORMAT_ND);
+    auto p1 = IntArrayDesc(std::vector<int64_t>{1, 0, 2});
+    auto p2 = IntArrayDesc(std::vector<int64_t>{0, 1, 2});
+    auto py = IntArrayDesc(std::vector<int64_t>{1, 0, 2});
+    auto ut = OP_API_UT(aclnnTransposeQuantBatchMatMulWeightNz,
+                        INPUT(x1_desc, x2_desc, nullptr, x1Scale_desc, x2Scale_desc, 27, 32, p1, p2, py, 1),
+                        OUTPUT(out_desc));
+    uint64_t ws = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&ws), ACLNN_SUCCESS);
+}
+
+// WeightNz negative case: the last block of non-aligned NZ storage is accessed as a full 16xN0 block, so a non-zero
+// offset is out of bounds.
+TEST_F(l2_transpose_quant_batch_mat_mul_test, dav3510_tqbmm_mxfp8_weight_nz_padded_invalid_offset)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    constexpr int64_t M = 32;
+    constexpr int64_t K = 512;
+    constexpr int64_t N = 72;
+    constexpr int64_t B = 16;
+    TensorDesc x1_desc = TensorDesc({M, B, K}, ACL_FLOAT8_E4M3FN, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({B, K, N}, ACL_FLOAT8_E4M3FN, ACL_FORMAT_FRACTAL_NZ, {}, 1,
+                                    {B, (N + 31) / 32, (K + 15) / 16, 16, 32});
+    TensorDesc x1Scale_desc = TensorDesc({M, B, K / 64, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND);
+    TensorDesc x2Scale_desc = TensorDesc({B, K / 64, N, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({M, B, N}, ACL_BF16, ACL_FORMAT_ND);
+    auto p1 = IntArrayDesc(std::vector<int64_t>{1, 0, 2});
+    auto p2 = IntArrayDesc(std::vector<int64_t>{0, 1, 2});
+    auto py = IntArrayDesc(std::vector<int64_t>{1, 0, 2});
+    auto ut = OP_API_UT(aclnnTransposeQuantBatchMatMulWeightNz,
+                        INPUT(x1_desc, x2_desc, nullptr, x1Scale_desc, x2Scale_desc, 27, 32, p1, p2, py, 1),
+                        OUTPUT(out_desc));
+    uint64_t ws = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&ws), ACLNN_ERR_PARAM_INVALID);
+}
+
+// WeightNz negative case: x2 viewOffset is out of bounds; must return ACLNN_ERR_PARAM_INVALID before graph building.
+TEST_F(l2_transpose_quant_batch_mat_mul_test, dav3510_tqbmm_invalid_weightnz_x2_offset)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    constexpr int64_t M = 32;
+    constexpr int64_t K = 512;
+    constexpr int64_t N = 128;
+    constexpr int64_t B = 16;
+    TensorDesc x1_desc = TensorDesc({M, B, K}, ACL_FLOAT8_E4M3FN, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({B, K, N}, ACL_FLOAT8_E4M3FN, ACL_FORMAT_FRACTAL_NZ, {}, 100000000,
+                                    {B, (N + 31) / 32, (K + 15) / 16, 16, 32});
+    TensorDesc x1Scale_desc = TensorDesc({M, B, K / 64, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND);
+    TensorDesc x2Scale_desc = TensorDesc({B, K / 64, N, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({M, B, N}, ACL_BF16, ACL_FORMAT_ND);
+    auto p1 = IntArrayDesc(std::vector<int64_t>{1, 0, 2});
+    auto p2 = IntArrayDesc(std::vector<int64_t>{0, 1, 2});
+    auto py = IntArrayDesc(std::vector<int64_t>{1, 0, 2});
+    auto ut = OP_API_UT(aclnnTransposeQuantBatchMatMulWeightNz,
+                        INPUT(x1_desc, x2_desc, nullptr, x1Scale_desc, x2Scale_desc, 27, 32, p1, p2, py, 1),
+                        OUTPUT(out_desc));
+    uint64_t ws = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&ws), ACLNN_ERR_PARAM_INVALID);
+}
+
+// WeightNz positive case: x2 storage has one extra batch block, offset skips one batch block, and the unrolled access
+// stays within storage.
+TEST_F(l2_transpose_quant_batch_mat_mul_test, dav3510_tqbmm_valid_weightnz_x2_offset)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    constexpr int64_t M = 32;
+    constexpr int64_t K = 512;
+    constexpr int64_t N = 128;
+    constexpr int64_t B = 16;
+    TensorDesc x1_desc = TensorDesc({M, B, K}, ACL_FLOAT8_E4M3FN, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({B, K, N}, ACL_FLOAT8_E4M3FN, ACL_FORMAT_FRACTAL_NZ, {}, K * N,
+                                    {B + 1, (N + 31) / 32, (K + 15) / 16, 16, 32});
+    TensorDesc x1Scale_desc = TensorDesc({M, B, K / 64, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND);
+    TensorDesc x2Scale_desc = TensorDesc({B, K / 64, N, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({M, B, N}, ACL_BF16, ACL_FORMAT_ND);
+    auto p1 = IntArrayDesc(std::vector<int64_t>{1, 0, 2});
+    auto p2 = IntArrayDesc(std::vector<int64_t>{0, 1, 2});
+    auto py = IntArrayDesc(std::vector<int64_t>{1, 0, 2});
+    auto ut = OP_API_UT(aclnnTransposeQuantBatchMatMulWeightNz,
+                        INPUT(x1_desc, x2_desc, nullptr, x1Scale_desc, x2Scale_desc, 27, 32, p1, p2, py, 1),
+                        OUTPUT(out_desc));
+    uint64_t ws = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&ws), ACLNN_SUCCESS);
+}
