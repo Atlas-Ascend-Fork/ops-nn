@@ -6,15 +6,15 @@ English | [简体中文](./README.md)
 
 | Product | Support |
 | ---- | :----:|
-|Ascend 960DT products|√|
-|Ascend 950PR&950DT products|√|
-|Atlas A3 products|√|
-|Atlas A2 products|√|
-|Atlas 200I/500 A2 inference products|×|
-|Atlas inference products|×|
-|Atlas training products|×|
-|Kirin X90 processor series products|√|
-|Kirin 9030 processor series products|√|
+|<term>Ascend 960DT products</term>|√|
+|<term>Ascend 950PR&950DT products</term>|√|
+|<term>Atlas A3 products</term>|√|
+|<term>Atlas A2 products</term>|√|
+|<term>Atlas 200I/500 A2 inference products</term>|×|
+|<term>Atlas inference products</term>|×|
+|<term>Atlas training products</term>|×|
+|<term>KirinX90 processor series products</term>|√|
+|<term>Kirin9030 processor series products</term>|√|
 
 ## Function
 
@@ -98,12 +98,14 @@ English | [简体中文](./README.md)
       <td>indices</td>
       <td>Output</td>
       <td>Denotes the index positions of the `y` elements in the input `x`. Its shape is consistent with the output parameter `y`.</td>
-      <td>INT32 (only INT32 is supported on Atlas A3 products and Atlas A2 products; INT32 and INT64 are supported on Ascend 950PR&950DT products and Ascend 960DT products)</td>
+      <td>INT32, INT64</td>
       <td>ND</td>
     </tr>
   </tbody></table>
 
- - Kirin X90/Kirin 9030 processor series products: BFLOAT16 is not supported.
+ - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>: The data type of the `indices` parameter does not support INT64.
+
+ - <term>KirinX90 processor series products</term>, <term>Kirin9030 processor series products</term>: BFLOAT16 is not supported.
 
 ## Constraints
 

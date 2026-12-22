@@ -4,15 +4,15 @@
 
 | 产品 | 是否支持 |
 | ---- | :----:|
-|Ascend 960DT系列产品|√|
-|Ascend 950PR&950DT系列产品|√|
-|Atlas A3系列产品|√|
-|Atlas A2系列产品|√|
-|Atlas 200I/500 A2推理产品|×|
-|Atlas推理系列产品|×|
-|Atlas训练系列产品|×|
-|Kirin X90处理器系列产品|√|
-|Kirin 9030处理器系列产品|√|
+|<term>Ascend 960DT系列产品</term>|√|
+|<term>Ascend 950PR&950DT系列产品</term>|√|
+|<term>Atlas A3系列产品</term>|√|
+|<term>Atlas A2系列产品</term>|√|
+|<term>Atlas 200I/500 A2推理产品</term>|×|
+|<term>Atlas推理系列产品</term>|×|
+|<term>Atlas训练系列产品</term>|×|
+|<term>KirinX90处理器系列产品</term>|√|
+|<term>Kirin9030处理器系列产品</term>|√|
 
 ## 功能说明
 
@@ -96,12 +96,14 @@
       <td>indices</td>
       <td>输出</td>
       <td>表示`y`元素在输入`x`中的索引位置。shape与出参`y`的保持一致。</td>
-      <td>INT32（Atlas A3系列产品、Atlas A2系列产品仅支持INT32；Ascend 950PR&950DT系列产品、Ascend 960DT系列产品支持INT32、INT64）</td>
+      <td>INT32、INT64</td>
       <td>ND</td>
     </tr>
   </tbody></table>
 
- - Kirin X90/Kirin 9030处理器系列产品: 不支持BFLOAT16。
+ - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：参数`indices`的数据类型不支持INT64。
+
+ - <term>KirinX90处理器系列产品</term>、<term>Kirin9030处理器系列产品</term>：不支持BFLOAT16。
 
 ## 约束说明
 

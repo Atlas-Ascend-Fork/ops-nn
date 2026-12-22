@@ -78,7 +78,7 @@ aclnnStatus aclnnAdaptiveAvgPool3dBackward(
       <td>gradOutput</td>
       <td>输入</td>
       <td>当前节点的梯度。</td>
-      <td>数据类型与self一致，NC维度和self保持一致。</td>
+      <td>数据类型与self一致，NC维度和self保持一致。支持空Tensor（第0维为0）。</td>
       <td>FLOAT32、FLOAT16、BFLOAT16、DOUBLE</td>
       <td>NCDHW、ND</td>
       <td>4-5</td>
@@ -88,7 +88,7 @@ aclnnStatus aclnnAdaptiveAvgPool3dBackward(
       <td>self</td>
       <td>输入</td>
       <td>叶子节点。</td>
-      <td>-</td>
+      <td>支持空Tensor（第0维为0）。</td>
       <td>FLOAT32、FLOAT16、BFLOAT16、DOUBLE</td>
       <td>NCDHW、ND</td>
       <td>4-5</td>
@@ -98,7 +98,7 @@ aclnnStatus aclnnAdaptiveAvgPool3dBackward(
       <td>out</td>
       <td>输出</td>
       <td>对应了输入叶子节点的梯度。</td>
-      <td>-</td>
+      <td>支持空Tensor（第0维为0）。</td>
       <td>FLOAT32、FLOAT16、BFLOAT16、DOUBLE</td>
       <td>NCDHW、ND</td>
       <td>4-5</td>
@@ -125,6 +125,10 @@ aclnnStatus aclnnAdaptiveAvgPool3dBackward(
       <td>-</td>
     </tr>
   </tbody></table>
+
+  <!-- npu="950,960" id21 -->
+  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：参数校验通过后，若`self`或`gradOutput`为空Tensor（第0维为0），接口返回成功，workspaceSize为0；`out`为空Tensor时需与`self`的shape保持一致。
+  <!-- end id21 -->
 
   <!-- npu="950,960,A3,910b" id14 -->
   - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>、<term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：`gradOutput`的D、H、W均为1时，`gradOutput`、`self`、`out`支持`DOUBLE`；D、H、W不均为1时，不支持`DOUBLE`。

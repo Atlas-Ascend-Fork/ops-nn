@@ -6,13 +6,13 @@ English | [简体中文](./README.md)
 
 | Product | Support |
 | ---- | :----:|
-|Ascend 960DT products|√|
-|Ascend 950PR&950DT products|√|
-|Atlas A3 products|√|
-|Atlas A2 products|√|
-|Atlas 200I/500 A2 inference products|×|
-|Atlas inference products|×|
-|Atlas training products|×|
+|<term>Ascend 960DT products</term>|√|
+|<term>Ascend 950PR&950DT products</term>|√|
+|<term>Atlas A3 products</term>|√|
+|<term>Atlas A2 products</term>|√|
+|<term>Atlas 200I/500 A2 inference products</term>|×|
+|<term>Atlas inference products</term>|√|
+|<term>Atlas training products</term>|√|
 
 ## Function
 

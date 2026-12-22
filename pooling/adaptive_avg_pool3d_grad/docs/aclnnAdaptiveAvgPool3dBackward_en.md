@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id13 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id13 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -77,7 +80,7 @@ aclnnStatus aclnnAdaptiveAvgPool3dBackward(
       <td>gradOutput</td>
       <td>Input</td>
       <td>Gradient of the current node.</td>
-      <td>Data type is the same as self, and NC dimensions are consistent with self.</td>
+      <td>Data type is the same as self, and NC dimensions are consistent with self. Supports empty Tensor (dim 0 is 0).</td>
       <td>FLOAT32, FLOAT16, BFLOAT16, DOUBLE</td>
       <td>NCDHW, ND</td>
       <td>4-5</td>
@@ -87,7 +90,7 @@ aclnnStatus aclnnAdaptiveAvgPool3dBackward(
       <td>self</td>
       <td>Input</td>
       <td>Leaf node.</td>
-      <td>-</td>
+      <td>Supports empty Tensor (dim 0 is 0).</td>
       <td>FLOAT32, FLOAT16, BFLOAT16, DOUBLE</td>
       <td>NCDHW, ND</td>
       <td>4-5</td>
@@ -97,7 +100,7 @@ aclnnStatus aclnnAdaptiveAvgPool3dBackward(
       <td>out</td>
       <td>Output</td>
       <td>Corresponds to the gradient of the input leaf nodes.</td>
-      <td>-</td>
+      <td>Supports empty Tensor (dim 0 is 0).</td>
       <td>FLOAT32, FLOAT16, BFLOAT16, DOUBLE</td>
       <td>NCDHW, ND</td>
       <td>4-5</td>
@@ -125,11 +128,21 @@ aclnnStatus aclnnAdaptiveAvgPool3dBackward(
     </tr>
   </tbody></table>
 
-  - <term>Ascend 950PR&950DT products</term>, <term>Atlas A3 products</term>, <term>Atlas A2 products</term>: when D, H, and W of `gradOutput` are all 1, `gradOutput`, `self`, and `out` support `DOUBLE`; when D, H, and W are not all 1, `DOUBLE` is not supported.
+  <!-- npu="950,960" id21 -->
+  - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>: after parameter validation, an empty `self` or `gradOutput` (dim 0 is 0) returns success with workspaceSize set to 0; an empty `out` must have the same shape as `self`.
+  <!-- end id21 -->
 
+  <!-- npu="950,960,A3,910b" id14 -->
+  - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>, <term>Atlas A3 products</term>, <term>Atlas A2 products</term>: when D, H, and W of `gradOutput` are all 1, `gradOutput`, `self`, and `out` support `DOUBLE`; when D, H, and W are not all 1, `DOUBLE` is not supported.
+  <!-- end id14 -->
+
+  <!-- npu="310p" id15 -->
   - <term>Atlas inference products</term>: `FLOAT32` and `FLOAT16` are supported, and `BFLOAT16` is not supported; `DOUBLE` is supported only when D, H, and W of `gradOutput` are all 1.
+  <!-- end id15 -->
 
+  <!-- npu="910" id16 -->
   - <term>Atlas training products</term>: only inputs whose D, H, and W of `gradOutput` are all 1 are supported; in this case, `FLOAT32`, `FLOAT16`, and `DOUBLE` are supported, and `BFLOAT16` is not supported.
+  <!-- end id16 -->
 
 - **Return value**
 
@@ -178,7 +191,9 @@ aclnnStatus aclnnAdaptiveAvgPool3dBackward(
       </tr>
     </tbody>
     </table>
-    Ascend 950PR&950DT products: the value of the N dim in the shapes of gradOutput and self can be 0
+    <!-- npu="950,960" id17 -->
+    - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>: the value of the N dim in the shapes of gradOutput and self can be 0
+    <!-- end id17 -->
 
 ## aclnnAdaptiveAvgPool3dBackward
 
@@ -228,14 +243,20 @@ aclnnStatus aclnnAdaptiveAvgPool3dBackward(
   <!-- npu="A3,910b,310p,910" id11 -->
   - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, <term>Atlas inference products</term>, <term>Atlas training products</term>: aclnnAdaptiveAvgPool3dBackward defaults to a non-deterministic implementation and supports enabling determinism via aclrtCtxSetSysParamOpt.
   <!-- end id11 -->
-  <!-- npu="950" id12 -->
-  - <term>Ascend 950PR&950DT products</term>: aclnnAdaptiveAvgPool3dBackward defaults to a deterministic implementation.
+  <!-- npu="950,960" id12 -->
+  - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>: aclnnAdaptiveAvgPool3dBackward defaults to a deterministic implementation.
   <!-- end id12 -->
 
 - The supported data types depend on the D, H, and W dims of `gradOutput`:
-  - <term>Ascend 950PR&950DT products</term>, <term>Atlas A3 products</term>, <term>Atlas A2 products</term>: when D, H, and W of `gradOutput` are all 1, `FLOAT32`, `FLOAT16`, `BFLOAT16`, and `DOUBLE` are supported; when D, H, and W are not all 1, `FLOAT32`, `FLOAT16`, and `BFLOAT16` are supported.
+  <!-- npu="950,960,A3,910b" id18 -->
+  - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>, <term>Atlas A3 products</term>, <term>Atlas A2 products</term>: when D, H, and W of `gradOutput` are all 1, `FLOAT32`, `FLOAT16`, `BFLOAT16`, and `DOUBLE` are supported; when D, H, and W are not all 1, `FLOAT32`, `FLOAT16`, and `BFLOAT16` are supported.
+  <!-- end id18 -->
+  <!-- npu="310p" id19 -->
   - <term>Atlas inference products</term>: `FLOAT32` and `FLOAT16` are supported, and `BFLOAT16` is not supported; `DOUBLE` is supported only when D, H, and W of `gradOutput` are all 1.
+  <!-- end id19 -->
+  <!-- npu="910" id20 -->
   - <term>Atlas training products</term>: only inputs whose D, H, and W of `gradOutput` are all 1 are supported; in this case, `FLOAT32`, `FLOAT16`, and `DOUBLE` are supported, and `BFLOAT16` is not supported.
+  <!-- end id20 -->
 
 ## Example
 

@@ -12,7 +12,17 @@
 
 import numpy as np
 
-__input__ = {"kernel": {"max_pool_grad_with_argmax": "max_pool_grad_with_argmax_input"}}
+__input__ = {
+    "kernel": {"max_pool_grad_with_argmax": "max_pool_grad_with_argmax_input"},
+    "geir": {
+        "max_pool_grad_with_argmax": "max_pool_grad_with_argmax_input",
+        "MaxPoolGradWithArgmax": "max_pool_grad_with_argmax_input",
+    },
+    "e2e": {
+        "torch.ops.aten.max_pool3d_with_indices_backward": "max_pool_grad_with_argmax_e2e_input",
+        "torch.ops.aten.max_pool3d_with_indices_backward.default": "max_pool_grad_with_argmax_e2e_input",
+    },
+}
 
 
 def max_pool_grad_with_argmax_input(
@@ -129,3 +139,40 @@ def max_pool_grad_with_argmax_input(
     argmax_out = argmax_out.astype(argmax_dtype)
 
     return [input_data, grad_out, argmax_out]
+
+
+def max_pool_grad_with_argmax_e2e_input(
+    grad_output,
+    self,
+    kernel_size,
+    stride,
+    padding,
+    dilation,
+    ceil_mode,
+    indices,
+    **kwargs,
+):
+    """
+    E2E input function for torch.ops.aten.max_pool3d_with_indices_backward.
+    用正向 max_pool3d_with_indices 生成的合法索引替换随机 argmax，
+    保证 (indices 与输入通道/空间位置一致) 的语义约束。
+    """
+    import torch
+
+    x = self
+    if not torch.is_tensor(x):
+        x = torch.as_tensor(x)
+    x_in = x.float() if x.dtype in (torch.float16, torch.bfloat16) else x
+    _, idx = torch.nn.functional.max_pool3d_with_indices(
+        x_in,
+        kernel_size=list(kernel_size),
+        stride=list(stride) if stride is not None else None,
+        padding=list(padding) if padding is not None else 0,
+        dilation=list(dilation) if dilation is not None else 1,
+        ceil_mode=bool(ceil_mode),
+    )
+    if torch.is_tensor(indices):
+        out_idx = idx.to(indices.dtype)
+    else:
+        out_idx = idx.numpy().astype(indices.dtype)
+    return [None, None, out_idx]

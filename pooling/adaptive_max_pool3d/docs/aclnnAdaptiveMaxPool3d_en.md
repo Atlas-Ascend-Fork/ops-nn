@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id8 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id8 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -115,9 +118,9 @@ aclnnStatus aclnnAdaptiveMaxPool3d(
         <td>self</td>
         <td>Input</td>
         <td>Tensor to be computed.</td>
-        <td>The product D*H*W of the three dimensions D, H, and W cannot exceed the maximum value of int32, and the data type must be the same as that of outputOut.</td>
+        <td>The product D*H*W of the three dimensions D, H, and W cannot exceed the maximum value of int32, and the data type must be the same as that of outputOut. Supports empty Tensor (dim 0 is 0).</td>
         <td>BFLOAT16, FLOAT16, FLOAT32</td>
-        <td>NCHW, NCDHW, ND (ND is supported only on Ascend 950PR&950DT products)</td>
+        <td>NCHW, NCDHW</td>
         <td>4-5</td>
         <td>√</td>
       </tr>
@@ -135,7 +138,7 @@ aclnnStatus aclnnAdaptiveMaxPool3d(
         <td>outputOut</td>
         <td>Output</td>
         <td>Pooling result.</td>
-        <td>Same data type as self, and the shape is the same as indicesOut.</td>
+        <td>Same data type as self, and the shape is the same as indicesOut. Supports empty Tensor (dim 0 is 0, must be consistent with self).</td>
         <td>BFLOAT16, FLOAT16, FLOAT32</td>
         <td>NCHW, NCDHW</td>
         <td>4-5</td>
@@ -145,7 +148,7 @@ aclnnStatus aclnnAdaptiveMaxPool3d(
         <td>indicesOut</td>
         <td>Output</td>
         <td>Indices of outputOut elements in the input self.</td>
-        <td>The shape is the same as that of outputOut.</td>
+        <td>The shape is the same as that of outputOut. Supports empty Tensor (dim 0 is 0, must be consistent with outputOut).</td>
         <td>INT32, INT64</td>
         <td>NCHW, NCDHW</td>
         <td>4-5</td>
@@ -172,6 +175,14 @@ aclnnStatus aclnnAdaptiveMaxPool3d(
         <td>-</td>
       </tr>
     </tbody></table>
+
+  <!-- npu="950,960" id10 -->
+  - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>: after parameter validation, an empty `self` (dim 0 is 0) returns success with workspaceSize set to 0.
+  <!-- end id10 -->
+
+  <!-- npu="950" id9 -->
+  - <term>Ascend 950PR&950DT products</term>: In addition to NCHW and NCDHW, the `self` parameter also supports the ND data format.
+  <!-- end id9 -->
 
   <!-- npu="A3,910b" id7 -->
   - <term>Atlas A3 products</term> and <term>Atlas A2 products</term>: The data type of the parameter <code>indicesOut</code> does not support INT64,
