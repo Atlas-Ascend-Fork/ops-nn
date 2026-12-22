@@ -180,7 +180,7 @@ aclnnStatus aclnnSoftmaxCrossEntropyWithLogits(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>Any of the input features, labels, loss, or backprop is a null pointer.</td>
+      <td>At least one of features, labels, loss, and backprop is a null pointer.</td>
     </tr>
     <tr>
       <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
