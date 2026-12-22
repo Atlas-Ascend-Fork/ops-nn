@@ -172,22 +172,34 @@ class OpDesc:
         return conf.split("=", 1)[1].split(",")
 
     def parse_input(self: any, conf: str):
-        if conf.startswith("input{}.name".format(int(self.input_idx) + 1)):
+        if conf.partition("=")[0].strip() == "input{}.name".format(
+            int(self.input_idx) + 1
+        ):
             self.input_idx += 1
             self.input_ori_name.append(self._parse_str(conf))
             self.input_name.append(self.input_ori_name[-1] + "_in__")
-        elif conf.startswith("input{}.paramType".format(int(self.input_idx))):
+        elif conf.partition("=")[0].strip() == "input{}.paramType".format(
+            int(self.input_idx)
+        ):
             param_type = self._parse_str(conf)
             self.input_type.append(param_type)
             if param_type == "dynamic":
                 self.param_type_dynamic = True
-        elif conf.startswith("input{}.dtype".format(int(self.input_idx))):
+        elif conf.partition("=")[0].strip() == "input{}.dtype".format(
+            int(self.input_idx)
+        ):
             self.input_dtype.append(self._parse_str(conf))
-        elif conf.startswith("input{}.format".format(int(self.input_idx))):
+        elif conf.partition("=")[0].strip() == "input{}.format".format(
+            int(self.input_idx)
+        ):
             self.input_fmt.append(self._parse_str(conf))
-        elif conf.startswith("input{}.virtual".format(int(self.input_idx))):
+        elif conf.partition("=")[0].strip() == "input{}.virtual".format(
+            int(self.input_idx)
+        ):
             self.input_virt[self.input_idx] = self._parse_str(conf)
-        elif conf.startswith("input{}.initValue".format(int(self.input_idx))):
+        elif conf.partition("=")[0].strip() == "input{}.initValue".format(
+            int(self.input_idx)
+        ):
             raise Exception(
                 f"[ERROR]: Op: {{'{self.op_type}'}} input {self.input_ori_name[int(self.input_idx)]}\
  has InitValue, which is not support!"
@@ -196,21 +208,31 @@ class OpDesc:
             return
 
     def parse_output(self: any, conf: str):
-        if conf.startswith("output{}.name".format(int(self.output_idx) + 1)):
+        if conf.partition("=")[0].strip() == "output{}.name".format(
+            int(self.output_idx) + 1
+        ):
             self.output_idx += 1
             self.output_ori_name.append(self._parse_str(conf))
             self.output_name.append(self.output_ori_name[-1] + "_out_")
             self.output_init_value.append(None)
-        elif conf.startswith("output{}.paramType".format(int(self.output_idx))):
+        elif conf.partition("=")[0].strip() == "output{}.paramType".format(
+            int(self.output_idx)
+        ):
             param_type = self._parse_str(conf)
             self.output_type.append(param_type)
             if param_type == "dynamic":
                 self.param_type_dynamic = True
-        elif conf.startswith("output{}.dtype".format(int(self.output_idx))):
+        elif conf.partition("=")[0].strip() == "output{}.dtype".format(
+            int(self.output_idx)
+        ):
             self.output_dtype.append(self._parse_str(conf))
-        elif conf.startswith("output{}.format".format(int(self.output_idx))):
+        elif conf.partition("=")[0].strip() == "output{}.format".format(
+            int(self.output_idx)
+        ):
             self.output_fmt.append(self._parse_str(conf))
-        elif conf.startswith("output{}.initValue".format(int(self.output_idx))):
+        elif conf.partition("=")[0].strip() == "output{}.initValue".format(
+            int(self.output_idx)
+        ):
             self.output_init_value[int(self.output_idx)] = self._parse_str(conf)
         elif conf.startswith(
             "output{}.outputShapeDependOnCompute=true".format(int(self.output_idx))
