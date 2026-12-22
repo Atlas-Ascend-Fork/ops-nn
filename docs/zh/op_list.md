@@ -980,11 +980,10 @@
   <tr>
     <td>control</td>
     <td><a href="../../control/npu_clear_float_status/README.md">npu_clear_float_status</a></td>
-    <td>√</td>
-    <td>×</td>
-    <td>×</td>
-    <td>√</td>
-    <td>√</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✗</td>
+    <td>✓</td>
     <td>AI Core</td>
     <td>清除NPU浮点溢出状态寄存器，输出固定8个float32零值。</td>
   </tr>
@@ -2020,16 +2019,6 @@
   </tr>
   <tr>
     <td>index</td>
-    <td><a href="../../index/index_fill/README.md">index_fill</a></td>
-    <td>✓</td>
-    <td>✓</td>
-    <td>✓</td>
-    <td>✓</td>
-    <td>AI Core</td>
-    <td>在输入Tensor副本上指定维度dim，根据index填写特定的数value。</td>
-  </tr>
-  <tr>
-    <td>index</td>
     <td><a href="../../index/index_check/README.md">index_check</a></td>
     <td>✓</td>
     <td>✓</td>
@@ -2127,6 +2116,16 @@
     <td>✗</td>
     <td>AI Core</td>
     <td>根据给定的indices，将updates中的值加到输入张量var的第一维度上。</td>
+  </tr>
+  <tr>
+    <td>index</td>
+    <td><a href="../../index/inplace_sub/README.md">inplace_sub</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✗</td>
+    <td>✓</td>
+    <td>AI Core</td>
+    <td>根据indices指定的第0维位置，将v中的值从x的对应切片中减去，通过输出y返回结果。</td>
   </tr>
   <tr>
     <td>index</td>
@@ -2470,6 +2469,16 @@
   </tr>
   <tr>
     <td>index</td>
+    <td><a href="../../index/scatter_nd_sub/README.md">scatter_nd_sub</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✗</td>
+    <td>✓</td>
+    <td>AI Core</td>
+    <td>根据indices指定的索引位置，将updates中的值从var中逐元素减去，并将结果写回var（in-place）。</td>
+  </tr>
+  <tr>
+    <td>index</td>
     <td><a href="../../index/scatter_nd_update/README.md">scatter_nd_update</a></td>
     <td>✓</td>
     <td>✓</td>
@@ -2667,6 +2676,26 @@
     <td>✓</td>
     <td>AI Core</td>
     <td>求二元交叉熵反向传播的梯度值。</td>
+  </tr>
+  <tr>
+    <td>loss</td>
+    <td><a href="../../loss/chunk_loss/README.md">chunk_loss</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>AI Core</td>
+    <td>融合计算语言模型头线性变换与稀疏交叉熵，并返回对隐状态的梯度。</td>
+  </tr>
+  <tr>
+    <td>loss</td>
+    <td><a href="../../loss/chunk_loss_grad/README.md">chunk_loss_grad</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✗</td>
+    <td>AI Core</td>
+    <td>计算ChunkLoss的权重梯度，根据隐藏状态、投影权重和正向保存的softmax统计量重算词表得分，输出经归一化及上游梯度缩放后的gradWeightOut。</td>
   </tr>
   <tr>
     <td>loss</td>
@@ -3130,6 +3159,16 @@
   </tr>
   <tr>
     <td>matmul</td>
+    <td><a href="../../matmul/batch_matmul_quant/README.md">batch_matmul_quant</a></td>
+    <td>✗</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✗</td>
+    <td>AI Core</td>
+    <td>实现输入Tensor的dtype为float16、输出dtype为int8的矩阵乘量化计算。</td>
+  </tr>
+  <tr>
+    <td>matmul</td>
     <td><a href="../../matmul/confidence_head_fused/README.md">confidence_head_fused</a></td>
     <td>✓</td>
     <td>✓</td>
@@ -3237,6 +3276,16 @@
     <td>✗</td>
     <td>AI Core</td>
     <td>计算α乘以A与A转置的乘积，再与β和input C的乘积求和，原地更新对称矩阵C。</td>
+  </tr>
+  <tr>
+    <td>matmul</td>
+    <td><a href="../../matmul/gemm_symm/README.md">gemm_symm</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✗</td>
+    <td>AI Core</td>
+    <td>计算Y = alpha * (A @ B) + beta * C，调用方保证A @ B对称，支持float16、bfloat16和Ascend950。</td>
   </tr>
   <tr>
     <td>matmul</td>
@@ -3759,6 +3808,7 @@
     <td>BN3DTrainingUpdate算子用于3D BatchNorm训练流程的更新环节，结合前驱算子产出的逐通道sum和square_sum对输入做批归一化，输出归一化结果y，同时以factor为EMA权重更新running mean和running variance。</td>
   </tr>
   <tr>
+    <td>norm</td>
     <td><a href="../../norm/bn_training_reduce_grad/README.md">bn_training_reduce_grad</a></td>
     <td>✓</td>
     <td>✓</td>
@@ -4904,8 +4954,8 @@
     <td>✓</td>
     <td>✓</td>
     <td>✓</td>
-    <td>✗</td>
-    <td>AI Core</td>
+    <td>✓</td>
+    <td>AI Core/AI CPU</td>
     <td>根据输入的output_size计算每次kernel的大小，对输入x进行2维最大池化操作，输出池化后的值y和索引indices。</td>
   </tr>
   <tr>
@@ -4917,16 +4967,6 @@
     <td>✓</td>
     <td>AI Core</td>
     <td>根据输入的outputSize计算每次kernel的大小，对输入self进行3维最大池化操作，输出池化后的值outputOut和索引indicesOut。aclnnAdaptiveMaxPool3d与aclnnMaxPool3d的区别在于，只需指定outputSize大小，并按outputSize的大小来划分pooling区域。</td>
-  </tr>
-  <tr>
-    <td>pooling</td>
-    <td><a href="../../pooling/adaptive_max_pool2d/README.md">adaptive_max_pool2d</a></td>
-    <td>✓</td>
-    <td>✓</td>
-    <td>✓</td>
-    <td>✓</td>
-    <td>AI Core/AI CPU</td>
-    <td>根据输入的outputSize计算每次kernel的大小，对输入self进行2维最大池化操作，输出池化后的值outputOut和索引indicesOut。aclnnAdaptiveMaxPool2d与aclnnMaxPool2d的区别在于，只需指定outputSize大小，并按outputSize的大小来划分pooling区域。</td>
   </tr>
   <tr>
     <td>pooling</td>
@@ -5470,6 +5510,16 @@
   </tr>
   <tr>
     <td>quant</td>
+    <td><a href="../../quant/dynamic_mx_quant_with_dual_axis/README.md">dynamic_mx_quant_with_dual_axis</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>AI Core</td>
+    <td>在-1轴和-2轴上同时进行FLOAT4类、FLOAT8类目的数据类型的MX量化，每32个数计算对应的量化尺度mxscale1、mxscale2。</td>
+  </tr>
+  <tr>
+    <td>quant</td>
     <td><a href="../../quant/dynamic_quant_update_scatter/README.md">dynamic_quant_update_scatter</a></td>
     <td>✓</td>
     <td>✓</td>
@@ -5710,6 +5760,16 @@
   </tr>
   <tr>
     <td>quant</td>
+    <td><a href="../../quant/turbo_quant/README.md">turbo_quant</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✗</td>
+    <td>AI Core</td>
+    <td>将MLA的KV latent按token归一化后量化为4bit codebook索引，并单独输出每个token的L2 norm scale。</td>
+  </tr>
+  <tr>
+    <td>quant</td>
     <td><a href="../../quant/ifmr/README.md">ifmr</a></td>
     <td>✓</td>
     <td>✓</td>
@@ -5897,6 +5957,16 @@
     <td>✓</td>
     <td>AI Core</td>
     <td>GRUCell中三个门中matmul后剩余计算的反向传播，计算正向输出三个门激活前的值gates、前向workspace（[r,z,n,hx,hn]五平面）的梯度，以及输入hx与偏置b的梯度。</td>
+  </tr>
+  <tr>
+    <td>vfusion</td>
+    <td><a href="../../vfusion/modulate/README.md">modulate</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✗</td>
+    <td>AI Core</td>
+    <td>实现特征的自适应缩放（scale）和平移（shift）。</td>
   </tr>
   <tr>
     <td>vfusion</td>
@@ -6097,7 +6167,6 @@
     <td>✓</td>
     <td>AI Core</td>
     <td>实现带L1/L2正则化的近端梯度下降一步更新，常用于带稀疏正则的优化场景。</td>
-      <td>实现带L1/L2正则化的近端梯度下降一步更新，常用于带稀疏正则的优化场景。</td>
     </tr>
     <tr>
     <td>optim</td>
@@ -6188,6 +6257,16 @@
     <td>✓</td>
     <td>AI Core</td>
     <td>查询hash表是否存在key，如果存在，则更新其value，如果不存在，则插入key。</td>
+  </tr>
+  <tr>
+    <td>hash</td>
+    <td><a href="../../hash/embedding_hash_table_evict/README.md">embedding_hash_table_evict</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✗</td>
+    <td>✓</td>
+    <td>AI Core</td>
+    <td>根据输入key在hash表中查找对应桶并标记为evicted，同时重置计数并按指定模式重新初始化value。</td>
   </tr>
   <tr>
     <td>hash</td>

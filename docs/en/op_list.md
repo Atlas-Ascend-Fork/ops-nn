@@ -962,11 +962,10 @@ All operator categories and operators provided by the project are as follows:
   <tr>
     <td>control</td>
     <td><a href="../../control/npu_clear_float_status/README_en.md">npu_clear_float_status</a></td>
-    <td>√</td>
-    <td>×</td>
-    <td>×</td>
-    <td>√</td>
-    <td>√</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✗</td>
+    <td>✓</td>
     <td>AI Core</td>
     <td>Clears the NPU floating-point overflow status register and outputs a fixed eight float32 zero values.</td>
   </tr>
@@ -1962,16 +1961,6 @@ All operator categories and operators provided by the project are as follows:
   </tr>
   <tr>
     <td>index</td>
-    <td><a href="../../index/index_fill/README_en.md">index_fill</a></td>
-    <td>✓</td>
-    <td>✓</td>
-    <td>✓</td>
-    <td>✓</td>
-    <td>AI Core</td>
-    <td>On a copy of the input tensor, fills the specified value at the specified dimension dim according to index.</td>
-  </tr>
-  <tr>
-    <td>index</td>
     <td><a href="../../index/index_check/README_en.md">index_check</a></td>
     <td>✓</td>
     <td>✓</td>
@@ -2069,6 +2058,16 @@ All operator categories and operators provided by the project are as follows:
     <td>✗</td>
     <td>AI Core</td>
     <td>Adds the values in updates to the first dimension of the input tensor var according to the given indices.</td>
+  </tr>
+  <tr>
+    <td>index</td>
+    <td><a href="../../index/inplace_sub/README_en.md">inplace_sub</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✗</td>
+    <td>✓</td>
+    <td>AI Core</td>
+    <td>Subtracts the values in v from the corresponding slices of x according to the 0th-dimension positions specified by indices, and returns the result through output y.</td>
   </tr>
   <tr>
     <td>index</td>
@@ -2402,6 +2401,16 @@ All operator categories and operators provided by the project are as follows:
   </tr>
   <tr>
     <td>index</td>
+    <td><a href="../../index/scatter_nd_sub/README_en.md">scatter_nd_sub</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✗</td>
+    <td>✓</td>
+    <td>AI Core</td>
+    <td>Subtracts the values in updates from var element by element at the index positions specified by indices, and writes the result back to var (in-place).</td>
+  </tr>
+  <tr>
+    <td>index</td>
     <td><a href="../../index/scatter_nd_update/README_en.md">scatter_nd_update</a></td>
     <td>✓</td>
     <td>✓</td>
@@ -2579,6 +2588,26 @@ All operator categories and operators provided by the project are as follows:
     <td>✓</td>
     <td>AI Core</td>
     <td>Computes the gradient of the binary cross entropy backward propagation.</td>
+  </tr>
+  <tr>
+    <td>loss</td>
+    <td><a href="../../loss/chunk_loss/README_en.md">chunk_loss</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>AI Core</td>
+    <td>Fuses the language-model head linear transform with sparse cross-entropy and returns the gradient with respect to the hidden states.</td>
+  </tr>
+  <tr>
+    <td>loss</td>
+    <td><a href="../../loss/chunk_loss_grad/README_en.md">chunk_loss_grad</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✗</td>
+    <td>AI Core</td>
+    <td>Computes the ChunkLoss weight gradient by recomputing vocabulary logits from hidden states, projection weights, and saved forward softmax statistics, and outputs gradWeightOut after normalization and upstream gradient scaling.</td>
   </tr>
   <tr>
     <td>loss</td>
@@ -3042,6 +3071,16 @@ All operator categories and operators provided by the project are as follows:
   </tr>
   <tr>
     <td>matmul</td>
+    <td><a href="../../matmul/batch_matmul_quant/README_en.md">batch_matmul_quant</a></td>
+    <td>✗</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✗</td>
+    <td>AI Core</td>
+    <td>Performs matrix multiplication quantization where the input tensor dtype is float16 and the output dtype is int8.</td>
+  </tr>
+  <tr>
+    <td>matmul</td>
     <td><a href="../../matmul/confidence_head_fused/README_en.md">confidence_head_fused</a></td>
     <td>✓</td>
     <td>✓</td>
@@ -3149,6 +3188,16 @@ All operator categories and operators provided by the project are as follows:
     <td>✗</td>
     <td>AI Core</td>
     <td>Computes α times the product of A and the transpose of A, then adds β times input C, and updates the symmetric matrix C in place.</td>
+  </tr>
+  <tr>
+    <td>matmul</td>
+    <td><a href="../../matmul/gemm_symm/README_en.md">gemm_symm</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✗</td>
+    <td>AI Core</td>
+    <td>Computes Y = alpha * (A @ B) + beta * C, with the caller guaranteeing that A @ B is symmetric; supports float16, bfloat16, and Ascend950.</td>
   </tr>
   <tr>
     <td>matmul</td>
@@ -3671,6 +3720,7 @@ All operator categories and operators provided by the project are as follows:
     <td>The BN3DTrainingUpdate operator is used in the update phase of the 3D BatchNorm training process. It performs batch normalization on the input using the per-channel sum and square_sum produced by the preceding operator, outputs the normalization result y, and updates running mean and running variance with factor as the EMA weight.</td>
   </tr>
   <tr>
+    <td>norm</td>
     <td><a href="../../norm/bn_training_reduce_grad/README_en.md">bn_training_reduce_grad</a></td>
     <td>✓</td>
     <td>✓</td>
@@ -4662,16 +4712,6 @@ All operator categories and operators provided by the project are as follows:
   </tr>
   <tr>
     <td>optim</td>
-    <td><a href="../../optim/apply_gradient_descent/README_en.md">apply_gradient_descent</a></td>
-    <td>✓</td>
-    <td>✓</td>
-    <td>✗</td>
-    <td>✓</td>
-    <td>AI Core</td>
-    <td>Updates model parameters during gradient descent training.</td>
-  </tr>
-  <tr>
-    <td>optim</td>
     <td><a href="../../optim/apply_fused_ema_adam/README_en.md">apply_fused_ema_adam</a></td>
     <td>✓</td>
     <td>✓</td>
@@ -4776,8 +4816,8 @@ All operator categories and operators provided by the project are as follows:
     <td>✓</td>
     <td>✓</td>
     <td>✓</td>
-    <td>✗</td>
-    <td>AI Core</td>
+    <td>✓</td>
+    <td>AI Core/AI CPU</td>
     <td>Computes the size of each kernel based on the input output_size, performs 2D max pooling on the input x, and outputs the pooled value y and index indices.</td>
   </tr>
   <tr>
@@ -4789,16 +4829,6 @@ All operator categories and operators provided by the project are as follows:
     <td>✓</td>
     <td>AI Core</td>
     <td>Computes the size of each kernel based on the input outputSize, performs 3D max pooling on the input self, and outputs the pooled value outputOut and index indicesOut. The difference between aclnnAdaptiveMaxPool3d and aclnnMaxPool3d is that only the outputSize needs to be specified, and the pooling region is divided according to the outputSize.</td>
-  </tr>
-  <tr>
-    <td>pooling</td>
-    <td><a href="../../pooling/adaptive_max_pool2d/README_en.md">adaptive_max_pool2d</a></td>
-    <td>✓</td>
-    <td>✓</td>
-    <td>✓</td>
-    <td>✓</td>
-    <td>AI Core/AI CPU</td>
-    <td>Computes the size of each kernel based on the input outputSize, performs 2D max pooling on the input self, and outputs the pooled value outputOut and index indicesOut. The difference between aclnnAdaptiveMaxPool2d and aclnnMaxPool2d is that only the outputSize needs to be specified, and the pooling region is divided according to the outputSize.</td>
   </tr>
   <tr>
     <td>pooling</td>
@@ -5332,6 +5362,16 @@ All operator categories and operators provided by the project are as follows:
   </tr>
   <tr>
     <td>quant</td>
+    <td><a href="../../quant/dynamic_mx_quant_with_dual_axis/README_en.md">dynamic_mx_quant_with_dual_axis</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>AI Core</td>
+    <td>Performs MX quantization with the FLOAT4-class or FLOAT8-class destination data type simultaneously on the -1 and -2 axes, computing quantization scales mxscale1 and mxscale2 for every 32 values.</td>
+  </tr>
+  <tr>
+    <td>quant</td>
     <td><a href="../../quant/dynamic_quant_update_scatter/README_en.md">dynamic_quant_update_scatter</a></td>
     <td>✓</td>
     <td>✓</td>
@@ -5562,6 +5602,16 @@ All operator categories and operators provided by the project are as follows:
   </tr>
   <tr>
     <td>quant</td>
+    <td><a href="../../quant/turbo_quant/README_en.md">turbo_quant</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✗</td>
+    <td>AI Core</td>
+    <td>Normalizes the KV latent of MLA by token and quantizes it into 4bit codebook indices, and separately outputs the L2 norm scale of each token.</td>
+  </tr>
+  <tr>
+    <td>quant</td>
     <td><a href="../../quant/ifmr/README_en.md">ifmr</a></td>
     <td>✓</td>
     <td>✓</td>
@@ -5711,16 +5761,6 @@ All operator categories and operators provided by the project are as follows:
     <td>LRN (local response normalization): normalizes a 4-D NCHW input across a channel window (ACROSS_CHANNELS).</td>
   </tr>
   <tr>
-    <td>matmul</td>
-    <td><a href="../../matmul/quant_matmul_activation_quant/README_en.md">quant_matmul_activation_quant</a></td>
-    <td>✓</td>
-    <td>✓</td>
-    <td>✓</td>
-    <td>✗</td>
-    <td>AI Core</td>
-    <td>Forward computation of a single-layer unidirectional LSTM. Outputs the hidden state sequence and the gate values and states used for backward propagation.</td>
-  </tr>
-  <tr>
     <td>rnn</td>
       <td><a href="../../rnn/single_layer_lstm_grad/README_en.md">single_layer_lstm_grad</a></td>
       <td>✓</td>
@@ -5769,6 +5809,16 @@ All operator categories and operators provided by the project are as follows:
     <td>✓</td>
     <td>AI Core</td>
     <td>Backward propagation of the remaining computation after matmul in the three gates of a GRU cell. Computes the gradients of the pre-activation values gates of the three forward output gates, the forward workspace (five planes [r, z, n, hx, hn]), the input hx, and the bias b.</td>
+  </tr>
+  <tr>
+    <td>vfusion</td>
+    <td><a href="../../vfusion/modulate/README_en.md">modulate</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✗</td>
+    <td>AI Core</td>
+    <td>Implements adaptive scaling (scale) and shifting (shift) of features.</td>
   </tr>
   <tr>
     <td>vfusion</td>
@@ -5969,7 +6019,6 @@ All operator categories and operators provided by the project are as follows:
     <td>✓</td>
     <td>AI Core</td>
     <td>Implements a single-step update of proximal gradient descent with L1/L2 regularization. Commonly used in optimization use cases with sparse regularization.</td>
-      <td>Implements a single-step update of proximal gradient descent with L1/L2 regularization. Commonly used in optimization use cases with sparse regularization.</td>
     </tr>
     <tr>
     <td>optim</td>
@@ -6060,6 +6109,16 @@ All operator categories and operators provided by the project are as follows:
     <td>✓</td>
     <td>AI Core</td>
     <td>Checks whether the key exists in the hash table. If it exists, updates its value. If it does not exist, inserts the key.</td>
+  </tr>
+  <tr>
+    <td>hash</td>
+    <td><a href="../../hash/embedding_hash_table_evict/README_en.md">embedding_hash_table_evict</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✗</td>
+    <td>✓</td>
+    <td>AI Core</td>
+    <td>Searches the hash table for the bucket corresponding to the input key and marks it as evicted, resets the counter, and re-initializes the value according to the specified mode.</td>
   </tr>
   <tr>
     <td>hash</td>
