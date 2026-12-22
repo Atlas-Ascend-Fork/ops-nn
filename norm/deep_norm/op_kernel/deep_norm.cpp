@@ -496,6 +496,7 @@ private:
         SetFlag<HardEvent::S_MTE3>(event_s_mte3_1);
         WaitFlag<HardEvent::S_MTE3>(event_s_mte3_1);
         mean_que_fp32.EnQue(mean_local);
+        PipeBarrier<PIPE_V>();
 
         Mul(local_x_fp32, local_y_fp32, local_y_fp32, stepSize);
         PipeBarrier<PIPE_V>();
@@ -575,6 +576,7 @@ private:
         SetFlag<HardEvent::S_MTE3>(event_s_mte3);
         WaitFlag<HardEvent::S_MTE3>(event_s_mte3);
         mean_que_fp32.EnQue(mean_local);
+        PipeBarrier<PIPE_V>();
         Mul(local_x_fp32, local_y_fp32, local_y_fp32, stepSize);
         PipeBarrier<PIPE_V>();
 
@@ -647,6 +649,7 @@ private:
         SetFlag<HardEvent::S_MTE3>(event_s_mte3);
         WaitFlag<HardEvent::S_MTE3>(event_s_mte3);
         mean_que_fp32.EnQue(mean_local);
+        PipeBarrier<PIPE_V>();
         Mul(gx_local, z_local, z_local, stepSize);
         PipeBarrier<PIPE_V>();
 
