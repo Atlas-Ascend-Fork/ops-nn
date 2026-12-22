@@ -14,6 +14,7 @@
  */
 #include "log/log.h"
 #include "register/op_impl_registry.h"
+#include "util/shape_util.h"
 
 using namespace ge;
 using namespace Ops::Base;
@@ -25,6 +26,7 @@ constexpr size_t INPUT_BETA_IDX = 2;
 constexpr size_t INPUT_SCALE_IDX = 3;
 constexpr size_t INPUT_OFFSET_IDX = 4;
 constexpr size_t OUTPUT_RESULT_IDX = 0;
+constexpr size_t OUTPUT_SCALE_OUT_IDX = 1;
 
 static graphStatus InferShape4LayerNormQuant(gert::InferShapeContext* context)
 {
@@ -75,7 +77,13 @@ static graphStatus InferShape4LayerNormQuant(gert::InferShapeContext* context)
     gert::Shape* resultShape = context->GetOutputShape(OUTPUT_RESULT_IDX);
     OP_CHECK_NULL_WITH_CONTEXT(context, resultShape);
 
+    gert::Shape* scaleOutShape = context->GetOutputShape(OUTPUT_SCALE_OUT_IDX);
+    OP_CHECK_NULL_WITH_CONTEXT(context, scaleOutShape);
     *resultShape = *xShape;
+    *scaleOutShape = *xShape;
+    if (!IsUnknownRank(*xShape) && xShape->GetDimNum() > 0) {
+        scaleOutShape->SetDimNum(xShape->GetDimNum() - 1);
+    }
     OP_LOGD(context, "End to do InferShape4LayerNormQuant.");
     return GRAPH_SUCCESS;
 }
@@ -84,6 +92,7 @@ static graphStatus InferDataType4LayerNormQuant(gert::InferDataTypeContext* cont
 {
     OP_LOGD(context, "Begin to do InferDataType4LayerNormQuant");
     context->SetOutputDataType(OUTPUT_RESULT_IDX, DT_INT8);
+    context->SetOutputDataType(OUTPUT_SCALE_OUT_IDX, DT_FLOAT);
     OP_LOGD(context, "End to do InferDataType4LayerNormQuant");
     return GRAPH_SUCCESS;
 }

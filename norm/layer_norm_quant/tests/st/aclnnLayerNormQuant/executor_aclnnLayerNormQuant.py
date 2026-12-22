@@ -65,14 +65,17 @@ class LayerNormQuantNonContiguous(BaseApi):
             ).half()
             # print("res====================")
             # print(res)
-            output = res / input_scale + input_zeroPointsOptional
+            # 与 arch35 的 Normal 和 SplitD 路径一致，scale 为 0 时按 1 处理。
+            scale = torch.where(
+                input_scale == 0, torch.ones_like(input_scale), input_scale
+            )
+            output = res / scale + input_zeroPointsOptional
             output = torch.clamp(output, -128, 127)
             output = output.to(torch.int8)
             # print("output====================")
             # print(output)
-        # 不比较这个输出
-        # scaleOut = torch.zeros(input_scale.shape).to(torch.float32)
-        scaleOut = torch.empty(input_x.shape[:-1]).to(torch.float32)
+        # 静态量化不写入 scaleOut，仅保留与接口形状一致的占位输出，不参与精度比较。
+        scaleOut = torch.zeros(input_x.shape[:-1], dtype=torch.float32)
         return output, scaleOut
 
 
@@ -102,14 +105,17 @@ class LayerNormQuant(BaseApi):
             ).half()
             # print("res====================")
             # print(res)
-            output = res / input_scale + input_zeroPointsOptional
+            # 与 arch35 的 Normal 和 SplitD 路径一致，scale 为 0 时按 1 处理。
+            scale = torch.where(
+                input_scale == 0, torch.ones_like(input_scale), input_scale
+            )
+            output = res / scale + input_zeroPointsOptional
             output = torch.clamp(output, -128, 127)
             output = output.to(torch.int8)
             # print("output====================")
             # print(output)
-        # 不比较这个输出
-        # scaleOut = torch.zeros(input_scale.shape).to(torch.float32)
-        scaleOut = torch.empty(input_x.shape[:-1]).to(torch.float32)
+        # 静态量化不写入 scaleOut，仅保留与接口形状一致的占位输出，不参与精度比较。
+        scaleOut = torch.zeros(input_x.shape[:-1], dtype=torch.float32)
         return output, scaleOut
 
 
@@ -136,7 +142,7 @@ class SampleAclnnApi(AclnnBaseApi):  # SampleApi类型仅需设置唯一即可�
         return output
 
     def get_cpp_func_signature_type(self):
-        return "aclnnStatus aclnnLayerNormQuantGetWorkspaceSize(const aclTensor* x, const aclTensor* gammma, const aclTensor* beta, const aclTensor* scalesOptional, \
+        return "aclnnStatus aclnnLayerNormQuantGetWorkspaceSize(const aclTensor* x, const aclTensor* gamma, const aclTensor* beta, const aclTensor* scale, \
                     const aclTensor* zeroPointsOptional, int quantMode, double epsilon, aclTensor* res, aclTensor* scaleOut, uint64_t* workspaceSize, aclOpExecutor** executor)"
 
 
