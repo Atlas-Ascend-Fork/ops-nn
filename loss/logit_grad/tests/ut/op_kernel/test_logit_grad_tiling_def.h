@@ -21,9 +21,10 @@
 #define __CCE_UT_TEST__
 
 struct LogitGradTilingDataTest {
-    int32_t elementNum = 8;
-    float eps = -1.0;
-    uint32_t needCoreNum = 1;
+    int64_t elementNum = 8;
+    float eps = -1.0f;
+    uint8_t needCoreNumPH[4] = {0};
+    uint64_t needCoreNum = 1;
 };
 
 inline void ILogitGradTilingData(uint8_t* tiling, LogitGradTilingDataTest* const_data)

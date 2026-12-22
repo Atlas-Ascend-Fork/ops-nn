@@ -64,6 +64,7 @@ TEST_F(logit_grad_test, test_logit_grad_float_0)
     ReadFile(dyFileName, dyFileSize, dy, dyFileSize);
 
     LogitGradTilingDataTest* tilingDatafromBin = reinterpret_cast<LogitGradTilingDataTest*>(tiling);
+    *tilingDatafromBin = LogitGradTilingDataTest{};
     tilingDatafromBin->elementNum = 8;
     tilingDatafromBin->eps = -1.0;
 
@@ -115,6 +116,7 @@ TEST_F(logit_grad_test, test_logit_grad_float16_1)
     ReadFile(dyFileName, dyFileSize, dy, dyFileSize);
 
     LogitGradTilingDataTest* tilingDatafromBin = reinterpret_cast<LogitGradTilingDataTest*>(tiling);
+    *tilingDatafromBin = LogitGradTilingDataTest{};
     tilingDatafromBin->elementNum = 8;
     tilingDatafromBin->eps = -1.0;
 
@@ -166,6 +168,7 @@ TEST_F(logit_grad_test, test_logit_grad_bfloat16_2)
     ReadFile(dyFileName, dyFileSize, dy, dyFileSize);
 
     LogitGradTilingDataTest* tilingDatafromBin = reinterpret_cast<LogitGradTilingDataTest*>(tiling);
+    *tilingDatafromBin = LogitGradTilingDataTest{};
     tilingDatafromBin->elementNum = 8;
     tilingDatafromBin->eps = -1.0;
 
