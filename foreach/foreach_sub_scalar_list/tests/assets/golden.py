@@ -16,11 +16,10 @@ foreach_sub_scalar_list 两方 Golden（无 GPU 版）
 来源: /data/w50064389/SIMT-LongTails/ForeachSubScalarList/deliverables/thirdparty_golden/golden.py
 
 适配内容（相对原文件）：
-1. tolerance: cross_check/L1 → mix_tolerance（生态混合容差标准；无需三方参考即可出 PASS/FAIL）
-   保留整型 binary_equal
+1. tolerance 按标准口径恢复为浮点 cross_check/L1（三方交叉校验），整型保留 binary_equal
 2. kernel golden 增加 bf16 (ml_dtypes 载体 / numpy 'V' dtype) 处理与按用例 output_dtypes 回转，
    修复原版逐元素相减在 bf16/numpy 载体上的 dtype 问题
-3. third_party 保留为按名绑定类形式（两方 mix_tolerance 不消费 third_party，
+3. third_party 保留为按名绑定类形式（两方模式不消费 third_party，
    仅在具备 XPU endpoint 的 cross_check 轮次中启用）
 
 公式: y[i] = x[i] - scalars[i]
@@ -43,9 +42,9 @@ except ImportError:  # pragma: no cover
     _bf16 = None
 
 _TOLERANCE = {
-    "float16": {"standard": "mix_tolerance"},
-    "float32": {"standard": "mix_tolerance"},
-    "bfloat16": {"standard": "mix_tolerance"},
+    "float16": {"standard": "cross_check", "level": "L1"},
+    "float32": {"standard": "cross_check", "level": "L1"},
+    "bfloat16": {"standard": "cross_check", "level": "L1"},
     "int8": {"standard": "binary_equal"},
     "int16": {"standard": "binary_equal"},
     "int32": {"standard": "binary_equal"},
