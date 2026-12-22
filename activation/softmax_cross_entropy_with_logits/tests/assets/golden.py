@@ -26,8 +26,10 @@
     4D：本参考沿 dim1 计算，与 InferShape 的 loss 形状一致；arch35 非广播路径沿末轴计算。
     标准 ACLNN 仅接受同形的 2D 输入，不支持广播，不能用于裁定 4D 语义。在算子契约统一前，不将任一轴作为验收依据。
 
-dtype 合同：FP16/BF16/FP32。Kernel/GEIR 的 CPU 参考使用 FP64，以避免长归约中的抵消误差；
-返回请求的参考 dtype。ACLNN 遵循 TTK 的输入精度提升，独立校验设备输出 dtype。
+dtype 合同：FP16/BF16/FP32。Kernel/GEIR 的 CPU 参考按输出分别取精度：loss 用 FP32 算术语义
+（对齐 TF 原生 FP32，见 softmax_cross_entropy_with_logits_golden 说明），backprop 用 FP64
+以避免长归约中的抵消误差；均返回请求的参考 dtype。ACLNN 遵循 TTK 的输入精度提升，
+独立校验设备输出 dtype。
 
 通路注册（GOLDEN.01/1、GOLDEN.13/1、GOLDEN.16/1 整改）：
     Kernel/GEIR : softmax_cross_entropy_with_logits（numpy 入/出；GEIR 复用）
@@ -283,10 +285,33 @@ class _ScewlTfCompose:
 
 
 def softmax_cross_entropy_with_logits_golden(features, labels, **kwargs):
-    """Kernel/GEIR 旧式 golden：numpy 入/出，双输出 [loss, backprop]。"""
+    """Kernel/GEIR 旧式 golden：numpy 入/出，双输出 [loss, backprop]。
+
+    两个输出按各自的数值特性分别选参考精度：
+
+    loss —— 按 FP32 算术语义计算，与 TensorFlow 原生 FP32 kernel 对齐。
+        loss 的算序为 (log(sum_exp) - (x - x_max)) * label，当
+        max(x) - min(x) 超过 FP32 可表示范围时，x - x_max 溢出为 -inf，
+        随后与 label 相乘得到 NaN（label 为 0）或 ±Inf。这是 FP32 算术
+        的既定行为，TF 原生 FP32 kernel 完全一致；此时正确值本身可能
+        仍在 FP32 内可表示（例如标签为 0 时 loss 恒为 0），因此不能按
+        FP64 参考判 FAIL。本改动同时使 Kernel/GEIR 与本文件 ACLNN 通路
+        ScewlAclnnSpec.golden 对齐——后者在 FP32 输入下本就按 FP32 计算，
+        不经 .double()。
+
+    backprop —— 保留 FP64 参考。softmax 在 x - x_max 溢出时饱和到 0/1，
+        不受该溢出影响，实测在 FP32 极值输入上与 FP64 参考仍逐元素一致，
+        因此收紧的参考不引入误报，且能拦住真实精度回归。
+
+    注意：TTK 在 Promote 模式下会把输入提升为 float64 再调用 golden，
+    因此这里必须显式 .float()，不能依赖 _promote_for_compute（它对
+    float64 是恒等变换）。设备输入本身是 FLOAT/FLOAT16/BF16，提升到
+    float64 再转回 float32 是无损的；AICore 配置也不支持 DOUBLE 输入。
+    """
     f_t = _np_to_torch(features)
     l_t = _np_to_torch(labels)
-    loss, backprop = _scewl_core(f_t.double(), l_t.double())
+    loss, _ = _scewl_core(f_t.float(), l_t.float())
+    _, backprop = _scewl_core(f_t.double(), l_t.double())
     loss_name, bp_name = _output_dtype_names(kwargs, f_t, 2)
     return [_torch_to_np(loss, loss_name), _torch_to_np(backprop, bp_name)]
 
