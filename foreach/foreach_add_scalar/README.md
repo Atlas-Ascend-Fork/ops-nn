@@ -87,6 +87,8 @@
 - 图模式（Kernel）输出不支持非连续Tensor；aclnn 接口支持非连续输出。
 - aclnn 接口的 x、out 为运行时张量，维度为 0-8，不支持负维（-1/-2）；图模式声明支持动态 shape/rank。
 - 浮点 subnormal（次正规数）及 FP16 溢出输入未做特殊处理，遵循设备默认浮点语义；FP16 溢出可能产生 ±Inf 或饱和到 ±65504。
+- scalar为单元素张量：元素个数为1，维度数不超过8。
+- 上述长度、dtype、shape、维度等约束在aclnn接口路径下返回ACLNN_ERR_PARAM_INVALID（161002）；图模式（Kernel）与算子直调由tiling统一校验，失败返回tiling错误（对应ACLNN_ERR_INNER_TILING_ERROR语义）。
 
 ## 调用说明
 

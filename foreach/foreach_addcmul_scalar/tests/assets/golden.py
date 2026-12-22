@@ -133,3 +133,130 @@ def aclnn_foreach_addcmul_scalar_golden(x1, x2, x3, scalar, out, **kwargs):
     dtype_str = str(x1[0].dtype)
 
     return _foreach_addcmul_impl(x1, x2, x3, scalar, dtype_str)
+
+
+# ---- 三方精度验证注册（参考库上 foreach_log1p + 长尾 skill golden 模板）----
+# golden() 委托既有函数（竞品接口 torch._foreach_addcmul）；
+# third_party 用【独立逐张量拼接】而非同款 _foreach_*，保证 cross_check 的 golden/三方路径相互独立。
+_TOLERANCE = {
+    "float16": {"standard": "cross_check", "level": "L1"},
+    "float32": {"standard": "cross_check", "level": "L1"},
+    "bfloat16": {"standard": "cross_check", "level": "L1"},
+}
+
+
+class _Compose:
+    """third_party 独立拼接：y_i = x1_i + scalar*(x2_i*x3_i)（分步，避免 FMA），逐张量循环。"""
+
+    def __init__(self, **kwargs):
+        pass
+
+    def __call__(self, x1, x2, x3, scalar, **kwargs):
+        import torch
+
+        s = scalar.item() if torch.is_tensor(scalar) else scalar
+        out_dtype = x1[0].dtype if torch.is_tensor(x1[0]) else None
+        res = []
+        for a, b, c in zip(x1, x2, x3):
+            y = a + (b * c) * s
+            res.append(y.to(out_dtype) if out_dtype is not None else y)
+        return res
+
+
+_THIRD_PARTY = {"torch": _Compose}
+
+
+def _e2e_scalar(v):
+    if v is None:
+        return None
+    try:
+        import torch
+
+        if torch.is_tensor(v):
+            return v.reshape(-1)[0].item()
+    except Exception:
+        pass
+    try:
+        import numpy as _np
+
+        if isinstance(v, _np.ndarray):
+            return _np.asarray(v).reshape(-1)[0].item()
+    except Exception:
+        pass
+    if hasattr(v, "item"):
+        return v.item()
+    return v
+
+
+class _TpE2e:
+    """E2E 通路三方：torch._foreach_addcmul 形参 self/tensor1/tensor2/value，转调 _Compose。"""
+
+    def __call__(self, /, *args, tensor1=None, tensor2=None, value=None, **kwargs):
+        vals = list(args)
+        x1 = vals[0] if vals else kwargs.pop("self", None)
+        if x1 is None:
+            x1 = kwargs.pop("x1", None)
+        x2 = (
+            tensor1
+            if tensor1 is not None
+            else (vals[1] if len(vals) > 1 else kwargs.get("x2"))
+        )
+        x3 = (
+            tensor2
+            if tensor2 is not None
+            else (vals[2] if len(vals) > 2 else kwargs.get("x3"))
+        )
+        sc = (
+            value
+            if value is not None
+            else (vals[3] if len(vals) > 3 else kwargs.get("scalar"))
+        )
+        return _Compose()(x1, x2, x3, sc)
+
+
+_E2E_THIRD_PARTY = {"torch": _TpE2e}
+
+
+class ForeachAddcmulScalarKernelSpec:
+    """Kernel/GEIR 路径 Golden（委托既有 foreach_addcmul_scalar_golden，数值不变）。"""
+
+    def golden(x1, x2, x3, scalar, **kwargs):
+        return foreach_addcmul_scalar_golden(x1, x2, x3, scalar, **kwargs)
+
+    third_party = _THIRD_PARTY
+    tolerance = _TOLERANCE
+
+
+class ForeachAddcmulScalarAclnnSpec:
+    """ACLNN 路径 Golden（V1/V2，委托既有 aclnn golden，数值不变）。"""
+
+    def golden(x1, x2, x3, scalar, out=None, **kwargs):
+        return aclnn_foreach_addcmul_scalar_golden(x1, x2, x3, scalar, out, **kwargs)
+
+    third_party = _THIRD_PARTY
+    tolerance = _TOLERANCE
+
+
+class ForeachAddcmulScalarTorchSpec:
+    """E2E 路径 Golden（torch 接口 torch._foreach_addcmul，形参 self/tensor1/tensor2/value）。"""
+
+    def golden(self=None, tensor1=None, tensor2=None, value=None, **kwargs):
+        import torch
+
+        x1 = self if self is not None else kwargs.pop("x1", None)
+        x2 = tensor1 if tensor1 is not None else kwargs.get("x2")
+        x3 = tensor2 if tensor2 is not None else kwargs.get("x3")
+        sc = value if value is not None else kwargs.get("scalar")
+        return list(torch._foreach_addcmul(x1, x2, x3, _e2e_scalar(sc)))
+
+    third_party = _E2E_THIRD_PARTY
+    tolerance = _TOLERANCE
+
+
+__spec__ = {
+    "foreach_addcmul_scalar": "ForeachAddcmulScalarKernelSpec",
+    "ForeachAddcmulScalar": "ForeachAddcmulScalarKernelSpec",
+    "aclnnForeachAddcmulScalar": "ForeachAddcmulScalarAclnnSpec",
+    "aclnnForeachAddcmulScalarV2": "ForeachAddcmulScalarAclnnSpec",
+    "torch._foreach_addcmul": "ForeachAddcmulScalarTorchSpec",
+}

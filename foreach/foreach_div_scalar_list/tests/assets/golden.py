@@ -92,3 +92,111 @@ def aclnn_foreach_div_scalar_list_golden(x, scalars, out, **kwargs):
         Output tensors.
     """
     return _aclnn_foreach_div_scalar_list_core(x, scalars)
+
+
+# ---- 三方精度验证注册（参考库上 foreach_log1p + 长尾 skill golden 模板）----
+# third_party 用【独立逐张量拼接】而非同款 _foreach_*，保证 cross_check 的 golden/三方路径相互独立。
+_TOLERANCE = {
+    "float16": {"standard": "cross_check", "level": "L1"},
+    "float32": {"standard": "cross_check", "level": "L1"},
+    "bfloat16": {"standard": "cross_check", "level": "L1"},
+}
+
+
+class _Compose:
+    """third_party 独立拼接：y_i = x_i / scalars_i，逐张量循环。"""
+
+    def __init__(self, **kwargs):
+        pass
+
+    def __call__(self, x, scalars, **kwargs):
+        import torch
+
+        out_dtype = x[0].dtype if torch.is_tensor(x[0]) else None
+        res = []
+        for xi, si in zip(x, scalars):
+            s = si.item() if torch.is_tensor(si) else si
+            y = xi / s
+            res.append(y.to(out_dtype) if out_dtype is not None else y)
+        return res
+
+
+_THIRD_PARTY = {"torch": _Compose}
+
+
+def _e2e_scalar(v):
+    if v is None:
+        return None
+    try:
+        import torch
+
+        if torch.is_tensor(v):
+            return v.reshape(-1)[0].item()
+    except Exception:
+        pass
+    try:
+        import numpy as _np
+
+        if isinstance(v, _np.ndarray):
+            return _np.asarray(v).reshape(-1)[0].item()
+    except Exception:
+        pass
+    if hasattr(v, "item"):
+        return v.item()
+    return v
+
+
+class _TpE2e:
+    """E2E 通路三方：torch._foreach_div 形参 self/scalars（与 kernel def 名 x/scalars 不同），转调 _Compose。"""
+
+    def __call__(self, /, *args, scalars=None, **kwargs):
+        x = args[0] if args else kwargs.pop("self", None)
+        if x is None:
+            x = kwargs.pop("x", None)
+        scl = (
+            scalars
+            if scalars is not None
+            else (args[1] if len(args) > 1 else kwargs.get("scalars"))
+        )
+        return _Compose()(x, scl)
+
+
+_E2E_THIRD_PARTY = {"torch": _TpE2e}
+
+
+class ForeachDivScalarListKernelSpec:
+    def golden(x, scalars, **kwargs):
+        return foreach_div_scalar_list_golden(x, scalars, **kwargs)
+
+    third_party = _THIRD_PARTY
+    tolerance = _TOLERANCE
+
+
+class ForeachDivScalarListAclnnSpec:
+    def golden(x, scalars, out=None, **kwargs):
+        return aclnn_foreach_div_scalar_list_golden(x, scalars, out, **kwargs)
+
+    third_party = _THIRD_PARTY
+    tolerance = _TOLERANCE
+
+
+class ForeachDivScalarListTorchSpec:
+    """E2E 路径 Golden（torch 接口 torch._foreach_div，形参 self/scalars）。"""
+
+    def golden(self=None, scalars=None, **kwargs):
+        import torch
+
+        x = self if self is not None else kwargs.pop("x", None)
+        scl = scalars if scalars is not None else kwargs.get("scalars")
+        return list(torch._foreach_div(x, scl))
+
+    third_party = _E2E_THIRD_PARTY
+    tolerance = _TOLERANCE
+
+
+__spec__ = {
+    "foreach_div_scalar_list": "ForeachDivScalarListKernelSpec",
+    "ForeachDivScalarList": "ForeachDivScalarListKernelSpec",
+    "aclnnForeachDivScalarList": "ForeachDivScalarListAclnnSpec",
+    "torch._foreach_div": "ForeachDivScalarListTorchSpec",
+}

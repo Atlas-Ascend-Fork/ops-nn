@@ -81,6 +81,8 @@
 - 单成员元素数/字节数无公开上限，请确保不超过 Device 可分配范围。
 - 图模式下，输出`y`的每个Tensor的shape与入参`x`对应位置的Tensor逐成员一致（维度与各维大小均相同）。
 - 浮点次正规数按设备默认浮点语义处理（FTZ，按 0 处理）；结果可能与高精度参考的有限值不同。
+- 成员Tensor维度数为0-8；成员维度超过8、`y`的shape size小于`x`、输出非连续Tensor等无效输入，在图模式（Kernel）与算子直调路径下由tiling统一校验并拒绝。
+- 上述列表长度、dtype、shape、维度等约束在aclnn接口路径下返回ACLNN_ERR_PARAM_INVALID（161002）；图模式（Kernel）与算子直调由tiling统一校验，失败返回tiling错误（对应ACLNN_ERR_INNER_TILING_ERROR语义）；输出非连续Tensor仅在图模式（Kernel）与算子直调路径下由tiling校验拒绝（aclnn接口支持非连续输出）。
 
 ## 调用说明
 

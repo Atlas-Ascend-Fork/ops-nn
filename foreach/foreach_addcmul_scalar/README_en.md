@@ -102,6 +102,8 @@ English | [简体中文](./README.md)
 - The lists x1, x2, x3, and y must contain at least 1 tensor.
 - In kernel (graph) mode, each tensor has at most 8 dimensions.
 - NaN/±Inf/-0.0/subnormal inputs are not specially handled and follow IEEE 754 semantics; finite extreme inputs may produce ±Inf/NaN from intermediate overflow or 0×inf; the computation is evaluated as (x2×x3)×scalar + x1 and is not guaranteed to be bitwise identical to other association orders.
+- Empty tensor members: on aclnnForeachAddcmulScalar (V1), x1, x2, x3, and out support empty tensor members (0 elements); aclnnForeachAddcmulScalarV2 does not support empty tensors.
+- The above length, dtype, and shape constraints, as well as the empty-tensor constraint of aclnnForeachAddcmulScalarV2, return ACLNN_ERR_PARAM_INVALID (161002) on the aclnn API path; in graph (kernel) mode and direct operator invocation they are validated by tiling, returning a tiling error (equivalent to ACLNN_ERR_INNER_TILING_ERROR semantics) on failure.
 
 ## Invocation Description
 

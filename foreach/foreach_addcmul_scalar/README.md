@@ -100,6 +100,8 @@
 - x1、x2、x3、y 列表至少包含 1 个 Tensor。
 - Kernel（图模式）单成员 Tensor 的维度上限为 8。
 - 张量位的 NaN/±Inf/-0.0/subnormal 输入未做特殊处理，遵循 IEEE 754 浮点语义；有限极值输入下中间量溢出或 0×inf 可能产生 ±Inf/NaN；计算按 (x2×x3)×scalar + x1 求值，不保证与其他结合顺序逐位一致。
+- 空Tensor成员：aclnnForeachAddcmulScalar（V1）的x1、x2、x3、out支持成员空Tensor（元素个数为0）；aclnnForeachAddcmulScalarV2不支持空Tensor。
+- 上述长度、dtype、shape等约束，以及aclnnForeachAddcmulScalarV2的空Tensor约束，在aclnn接口路径下返回ACLNN_ERR_PARAM_INVALID（161002）；图模式（Kernel）与算子直调由tiling统一校验，失败返回tiling错误（对应ACLNN_ERR_INNER_TILING_ERROR语义）。
 
 ## 调用说明
 

@@ -82,6 +82,8 @@ English | [简体中文](./README.md)
 - x supports non-contiguous input; zero stride and non-zero storage offset are not part of the public support scope.
 - In graph mode, the shape of each output tensor is identical to the corresponding member of `x`.
 - Floating-point subnormal inputs follow the device default floating-point semantics (FTZ, treated as zero); results may differ from high-precision references.
+- Each tensor member has 0-8 dimensions; invalid inputs such as members with more than 8 dimensions, `y` whose shape size is smaller than `x`, or non-contiguous output tensors are uniformly validated and rejected by tiling in graph (kernel) mode and direct operator invocation.
+- The above list-length, dtype, shape, and dimension constraints return ACLNN_ERR_PARAM_INVALID (161002) on the aclnn API path; in graph (kernel) mode and direct operator invocation they are validated by tiling, returning a tiling error (equivalent to ACLNN_ERR_INNER_TILING_ERROR semantics) on failure; non-contiguous output tensors are rejected only by tiling in graph (kernel) mode and direct operator invocation (the aclnn API supports non-contiguous output).
 
 ## Invocation Description
 

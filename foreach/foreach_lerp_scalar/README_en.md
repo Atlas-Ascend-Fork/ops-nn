@@ -87,7 +87,7 @@ English | [简体中文](./README.md)
 
 - The output does not support non-contiguous tensors.
 - For the aclnn API, x1, x2, and out are runtime tensors with dimensions 0-8; negative dimensions (-1/-2) are not supported. Graph mode declares support for dynamic shape/rank.
-- An empty TensorList (length 0) is treated as a no-op returning success.
+- An empty TensorList (length 0): the aclnn API treats it as a no-op returning success; in graph (kernel) mode and direct operator invocation it is treated as invalid input (totalTensorCount≤0 is rejected by tiling, returning a tiling error equivalent to ACLNN_ERR_INNER_TILING_ERROR semantics).
 - The weight supports FLOAT32 and DOUBLE; DOUBLE is converted to FLOAT32 for computation. In graph/IR mode, the weight only supports FLOAT32.
 - Data format: ND, NCHW, NHWC, HWCN, NDHWC, and NCDHW are supported; private formats are not supported.
 - The computation uses FP32 intermediate precision; NaN/±Inf/-0.0/subnormal inputs are not specially handled and follow IEEE 754 semantics; finite extreme inputs may also produce ±Inf/NaN from intermediate overflow or 0×inf; the output depends on the combination of x1, x2, and weight (for example, x1=+Inf, finite x2, and weight=1 yield NaN).

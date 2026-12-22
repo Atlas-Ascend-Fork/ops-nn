@@ -89,6 +89,8 @@ English | [简体中文](./README.md)
 - In kernel (graph) mode, the output does not support non-contiguous tensors; the aclnn API supports non-contiguous output.
 - For the aclnn API, x and out are runtime tensors with dimensions 0-8; negative dimensions (-1/-2) are not supported. Graph mode declares support for dynamic shape/rank.
 - Floating-point subnormal inputs and FP16 overflow are not specially handled and follow the device default floating-point semantics; FP16 overflow may produce ±Inf or saturate to ±65504.
+- The scalar is a single-element tensor: the number of elements is 1 and the number of dimensions does not exceed 8.
+- The above length, dtype, shape, and dimension constraints return ACLNN_ERR_PARAM_INVALID (161002) on the aclnn API path; in graph (kernel) mode and direct operator invocation they are validated by tiling, returning a tiling error (equivalent to ACLNN_ERR_INNER_TILING_ERROR semantics) on failure.
 
 ## Invocation Description
 
