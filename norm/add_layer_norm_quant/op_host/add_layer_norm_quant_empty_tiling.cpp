@@ -268,8 +268,9 @@ ge::graphStatus AddLayerNormQuantEmptyTiling::DoOpTiling()
     // split cores
     CalcUsedCoreNums();
 
-    auto scale2 = context_->GetOptionalInputTensor(SCALE2_IDX);
-    if (scale2 != nullptr) {
+    // 图模式下编译期可选输入 tensor 指针恒为空，改用 GetOptionalInputDesc 判断是否启用双量化。
+    const gert::CompileTimeTensorDesc* scale2Desc = context_->GetOptionalInputDesc(SCALE2_IDX);
+    if (scale2Desc != nullptr) {
         isDualQuant_ = 1;
     }
     tilingData_.set_isDualQuant(isDualQuant_);

@@ -188,7 +188,8 @@ bool AddLayerNormQuantRegbaseTiling::DoTiling()
                 OP_LOGE("AddLayerNormQuantRegbaseTiling", "Helper context_ get nullptr, return failed."), return false);
     OP_CHECK_IF(!GetBaseInfo(), OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "GetBaseInfo failed, return false"),
                 return false);
-    OP_CHECK_IF(!GetShapeInfo(), OP_LOGE(context_->GetNodeName(), "GetShapeInfo failed, return false"), return false);
+    OP_CHECK_IF(!GetShapeInfo(), OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "GetShapeInfo failed, return false"),
+                return false);
     OP_CHECK_IF(!CheckDtype(), OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "CheckDtype failed, return false"),
                 return false);
     OP_CHECK_IF(!DoBlockTiling(), OP_LOGE(context_->GetNodeName(), "DoBlockTiling failed, return false"), return false);
@@ -285,16 +286,17 @@ bool AddLayerNormQuantRegbaseTiling::GetBaseInfo()
 
 bool AddLayerNormQuantRegbaseTiling::GetShapeInfo()
 {
-    OP_CHECK_IF((!CheckTensorAndAttr()), OP_LOGE(context_->GetNodeName(), "Check tensor shape and attr failed."),
-                return false);
-    OP_CHECK_IF((!CheckOptionalTensor()), OP_LOGE(context_->GetNodeName(), "Check optional tensor shape failed."),
-                return false);
-    const gert::Tensor* x1Tensor = context_->GetInputTensor(X1_IDX);
-    OP_CHECK_IF(x1Tensor == nullptr, OP_LOGE(context_->GetNodeName(), "x1Tensor is nullptr!"), return false);
-    this->dataTypeX1_ = x1Tensor->GetDataType();
+    RequiredTensorShapes shapes{};
+    OP_CHECK_IF((!CheckTensorAndAttr(shapes)),
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "Check tensor shape and attr failed."), return false);
+    OP_CHECK_IF((!CheckOptionalTensor(shapes.x1Shape, shapes.gammaShape)),
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "Check optional tensor shape failed."), return false);
+    const gert::CompileTimeTensorDesc* x1Desc = context_->GetInputDesc(X1_IDX);
+    OP_CHECK_IF(x1Desc == nullptr, OP_LOGE(context_->GetNodeName(), "x1Desc is nullptr!"), return false);
+    this->dataTypeX1_ = x1Desc->GetDataType();
     this->dtSizeX1_ = GetSizeByDataType(this->dataTypeX1_);
-    auto xShape = context_->GetInputShape(X1_IDX)->GetStorageShape();
-    auto gammaShape = context_->GetInputShape(GAMMA_IDX)->GetStorageShape();
+    auto xShape = shapes.x1Shape->GetStorageShape();
+    auto gammaShape = shapes.gammaShape->GetStorageShape();
     auto biasShape = context_->GetOptionalInputShape(BIAS_IDX);
     size_t xDimNum = xShape.GetDimNum();
     size_t gammaDimNum = gammaShape.GetDimNum();
@@ -579,22 +581,18 @@ bool AddLayerNormQuantRegbaseTiling::CheckStcQuantWelfordTiling()
     return true;
 }
 
-bool AddLayerNormQuantRegbaseTiling::CheckTensorAndAttr()
+bool AddLayerNormQuantRegbaseTiling::CheckTensorAndAttr(RequiredTensorShapes& shapes)
 {
     // Check Shape Not NULL
-    const gert::StorageShape* x1Shape = this->context_->GetInputShape(X1_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(this->context_, x1Shape);
-    const gert::StorageShape* x2Shape = this->context_->GetInputShape(X2_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(this->context_, x2Shape);
-    const gert::StorageShape* gammaShape = this->context_->GetInputShape(GAMMA_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(this->context_, gammaShape);
-    const gert::StorageShape* betaShape = this->context_->GetInputShape(BETA_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(this->context_, betaShape);
-
-    const gert::StorageShape* y1Shape = this->context_->GetOutputShape(Y1_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(this->context_, y1Shape);
-    const gert::StorageShape* xShape = this->context_->GetOutputShape(X_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(this->context_, xShape);
+    if (CheckRequiredTensorShapesNotNull(this->context_, shapes) != ge::GRAPH_SUCCESS) {
+        return false;
+    }
+    const gert::StorageShape* x1Shape = shapes.x1Shape;
+    const gert::StorageShape* x2Shape = shapes.x2Shape;
+    const gert::StorageShape* gammaShape = shapes.gammaShape;
+    const gert::StorageShape* betaShape = shapes.betaShape;
+    const gert::StorageShape* y1Shape = shapes.y1Shape;
+    const gert::StorageShape* xShape = shapes.xShape;
 
     size_t elewiseDimNum = x1Shape->GetStorageShape().GetDimNum();
     size_t weightDimNum = gammaShape->GetStorageShape().GetDimNum();
@@ -642,10 +640,9 @@ static inline bool checkOptionalShape(const size_t x1DimNum, const gert::Storage
     return true;
 }
 
-bool AddLayerNormQuantRegbaseTiling::CheckOptionalTensor()
+bool AddLayerNormQuantRegbaseTiling::CheckOptionalTensor(const gert::StorageShape* x1Shape,
+                                                         const gert::StorageShape* gammaShape)
 {
-    const gert::StorageShape* x1Shape = this->context_->GetInputShape(X1_IDX);
-    const gert::StorageShape* gammaShape = this->context_->GetInputShape(GAMMA_IDX);
     size_t elewiseDimNum = x1Shape->GetStorageShape().GetDimNum();
     size_t weightDimNum = gammaShape->GetStorageShape().GetDimNum();
 
@@ -697,27 +694,31 @@ bool AddLayerNormQuantRegbaseTiling::CheckOptionalTensor()
                                                        "The shapes of zeroPoints2 and gamma should be the same"),
                 return false);
 
-    const gert::Tensor* scale1Tensor = context_->GetOptionalInputTensor(SCALE1_IDX);
-    this->dataTypeScale_ = (nullptr != scale1Tensor) ? scale1Tensor->GetDataType() : ge::DataType::DT_FLOAT;
+    const gert::CompileTimeTensorDesc* scale1Desc = context_->GetOptionalInputDesc(SCALE1_IDX);
+    this->dataTypeScale_ = (nullptr != scale1Desc) ? scale1Desc->GetDataType() : ge::DataType::DT_FLOAT;
     this->dtSizeScale_ = GetSizeByDataType(this->dataTypeScale_);
 
-    const gert::StorageShape* y2Shape = this->context_->GetOutputShape(Y2_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(this->context_, y2Shape);
-    OP_CHECK_IF(((this->scale2Exist_) && (*y2Shape) != (*x1Shape)),
-                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON("CheckOptionalTensor", "y2 and x1",
-                                                       (Ops::Base::ToString(y2Shape->GetStorageShape()) + " and " +
-                                                        Ops::Base::ToString(x1Shape->GetStorageShape()))
-                                                           .c_str(),
-                                                       "The shapes of y2 and x1 should be the same"),
-                return false);
+    if (this->scale2Exist_) {
+        const gert::StorageShape* y2Shape = nullptr;
+        if (!CheckOutputShapeNotNull(this->context_, Y2_IDX, "y2", y2Shape)) {
+            return false;
+        }
+        OP_CHECK_IF((*y2Shape) != (*x1Shape),
+                    OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context_->GetNodeName(), "y2 and x1",
+                                                           (Ops::Base::ToString(y2Shape->GetStorageShape()) + " and " +
+                                                            Ops::Base::ToString(x1Shape->GetStorageShape()))
+                                                               .c_str(),
+                                                           "The shapes of y2 and x1 should be the same"),
+                    return false);
+    }
 
-    const gert::StorageShape* outScale1Shape = this->context_->GetOutputShape(OUT_SCALE1_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(this->context_, outScale1Shape);
-    const gert::StorageShape* outScale2Shape = this->context_->GetOutputShape(OUT_SCALE2_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(this->context_, outScale2Shape);
-    size_t outScaleDimNum = outScale1Shape->GetStorageShape().GetDimNum();
-    OP_LOGI("CheckOptionalTensor", "outScaleDimNum=%zu", outScaleDimNum);
     if (this->isDynamicQuant_) {
+        const gert::StorageShape* outScale1Shape = nullptr;
+        if (!CheckOutputShapeNotNull(this->context_, OUT_SCALE1_IDX, "out_scales1", outScale1Shape)) {
+            return false;
+        }
+        size_t outScaleDimNum = outScale1Shape->GetStorageShape().GetDimNum();
+        OP_LOGI("CheckOptionalTensor", "outScaleDimNum=%zu", outScaleDimNum);
         // elewiseDimNum等于weightDimNum时，有场景会把outScale shape由[]转换为[1]
         OP_CHECK_IF(((outScaleDimNum != elewiseDimNum - weightDimNum) && (elewiseDimNum != weightDimNum)),
                     OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
@@ -727,14 +728,20 @@ bool AddLayerNormQuantRegbaseTiling::CheckOptionalTensor()
                          std::to_string(weightDimNum) + ") and the shape dim of outScale1")
                             .c_str()),
                     return false);
-        OP_CHECK_IF(
-            (this->scale2Exist_) && ((*outScale1Shape) != (*outScale2Shape)),
-            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context_->GetNodeName(), "outScale1 and outScale2",
-                                                   (Ops::Base::ToString(outScale1Shape->GetStorageShape()) + " and " +
-                                                    Ops::Base::ToString(outScale2Shape->GetStorageShape()))
-                                                       .c_str(),
-                                                   "The shape of outScale1 should be equal to the shape of outScale2"),
-            return false);
+        if (this->scale2Exist_) {
+            const gert::StorageShape* outScale2Shape = nullptr;
+            if (!CheckOutputShapeNotNull(this->context_, OUT_SCALE2_IDX, "out_scales2", outScale2Shape)) {
+                return false;
+            }
+            OP_CHECK_IF((*outScale1Shape) != (*outScale2Shape),
+                        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                            context_->GetNodeName(), "outScale1 and outScale2",
+                            (Ops::Base::ToString(outScale1Shape->GetStorageShape()) + " and " +
+                             Ops::Base::ToString(outScale2Shape->GetStorageShape()))
+                                .c_str(),
+                            "The shape of outScale1 should be equal to the shape of outScale2"),
+                        return false);
+        }
 
         for (size_t i = 0; i < outScaleDimNum; i++) {
             OP_CHECK_IF((outScale1Shape->GetStorageShape().GetDim(i) != x1Shape->GetStorageShape().GetDim(i)),

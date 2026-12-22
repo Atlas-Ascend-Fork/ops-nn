@@ -96,8 +96,8 @@ private:
     bool CheckDynQuantFullLoadTiling();
     bool CheckDynQuantWelfordTiling();
 
-    bool CheckTensorAndAttr();
-    bool CheckOptionalTensor();
+    bool CheckTensorAndAttr(RequiredTensorShapes& shapes);
+    bool CheckOptionalTensor(const gert::StorageShape* x1Shape, const gert::StorageShape* gammaShape);
     bool CheckWorkspaceSize();
 
     bool GetPlatformInfo();

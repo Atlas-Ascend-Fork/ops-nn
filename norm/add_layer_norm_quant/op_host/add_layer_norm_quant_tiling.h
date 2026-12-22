@@ -24,6 +24,7 @@
 #include "op_common/op_host/util/platform_util.h"
 #include "op_host/tiling_templates_registry.h"
 #include "op_common/op_host/util/op_const_def.h"
+#include "../../norm_common/op_host/norm_error_report.h"
 
 namespace optiling {
 static constexpr int X1_IDX = 0;
@@ -46,6 +47,51 @@ static constexpr int QUANT_MODE_IDX = 0;
 static constexpr int EPS_IDX = 1;
 static constexpr int X_OUT_IDX = 2;
 static constexpr int DIV_MODE_IDX = 3;
+
+struct RequiredTensorShapes {
+    const gert::StorageShape* x1Shape{nullptr};
+    const gert::StorageShape* x2Shape{nullptr};
+    const gert::StorageShape* gammaShape{nullptr};
+    const gert::StorageShape* betaShape{nullptr};
+    const gert::StorageShape* y1Shape{nullptr};
+    const gert::StorageShape* xShape{nullptr};
+};
+
+// 校验基础输入输出 shape 非空；OP_CHECK_NULL_WITH_CONTEXT 固定返回 ge::GRAPH_FAILED，
+// 必须在 ge::graphStatus 返回值函数内执行，避免在 bool 函数中隐式转为 true 绕过空指针检查。
+inline ge::graphStatus CheckRequiredTensorShapesNotNull(const gert::TilingContext* context,
+                                                        RequiredTensorShapes& shapes)
+{
+    OP_CHECK_NULL_WITH_CONTEXT(context, context);
+    shapes.x1Shape = context->GetInputShape(X1_IDX);
+    OP_CHECK_NULL_WITH_CONTEXT(context, shapes.x1Shape);
+    shapes.x2Shape = context->GetInputShape(X2_IDX);
+    OP_CHECK_NULL_WITH_CONTEXT(context, shapes.x2Shape);
+    shapes.gammaShape = context->GetInputShape(GAMMA_IDX);
+    OP_CHECK_NULL_WITH_CONTEXT(context, shapes.gammaShape);
+    shapes.betaShape = context->GetInputShape(BETA_IDX);
+    OP_CHECK_NULL_WITH_CONTEXT(context, shapes.betaShape);
+    shapes.y1Shape = context->GetOutputShape(Y1_IDX);
+    OP_CHECK_NULL_WITH_CONTEXT(context, shapes.y1Shape);
+    shapes.xShape = context->GetOutputShape(X_IDX);
+    OP_CHECK_NULL_WITH_CONTEXT(context, shapes.xShape);
+    return ge::GRAPH_SUCCESS;
+}
+
+// 按需校验输出 shape 非空；直接返回 bool 并按 EZ1008 上报，避免 OP_CHECK_NULL_WITH_CONTEXT 在 bool 函数内隐式转 true。
+inline bool CheckOutputShapeNotNull(const gert::TilingContext* context, int32_t outputIdx, const char* outputName,
+                                    const gert::StorageShape*& outShape)
+{
+    if (context == nullptr) {
+        return false;
+    }
+    outShape = context->GetOutputShape(outputIdx);
+    OP_CHECK_IF(
+        outShape == nullptr,
+        Ops::NN::ErrorReport::TilingFailure(context->GetNodeName(), std::string(outputName) + " shape is nullptr"),
+        return false);
+    return true;
+}
 
 BEGIN_TILING_DATA_DEF(AddLayerNormQuantTilingData)
 TILING_DATA_FIELD_DEF(uint32_t, numCore);
@@ -248,8 +294,8 @@ private:
     bool CheckDynQuantFullLoadTiling();
     bool CheckDynQuantWelfordTiling();
 
-    bool CheckTensorAndAttr();
-    bool CheckOptionalTensor();
+    bool CheckTensorAndAttr(RequiredTensorShapes& shapes);
+    bool CheckOptionalTensor(const gert::StorageShape* x1Shape, const gert::StorageShape* gammaShape);
 
     bool GetPlatformInfo();
     bool GetAttrs();
