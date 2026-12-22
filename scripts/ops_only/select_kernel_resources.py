@@ -14,7 +14,7 @@ from pathlib import Path
 import posixpath
 import sys
 
-from prepare_private_source import INCLUDE, mask_comments
+from prepare_private_source import COMMENT_OR_LITERAL, INCLUDE, blank, mask_comments
 
 
 SOURCE_SUFFIXES = {".cpp", ".cc", ".c", ".h", ".hh", ".hpp", ".inc", ".inl", ".asc"}
@@ -56,7 +56,10 @@ def resolve_resources(roots, private, search_orders=None):
         source = files[name]
         # C/C++ splices physical lines before recognizing comments and includes.
         text = source.read_text(encoding="utf-8").replace("\\\n", "")
+        directives = COMMENT_OR_LITERAL.sub(lambda m: blank(m[0]), text)
         for match in INCLUDE.finditer(mask_comments(text)):
+            if not directives[match.start() : match.end(1)].lstrip().startswith("#"):
+                continue
             include = match[3]
             local = posixpath.normpath(posixpath.join(posixpath.dirname(name), include))
             direct = posixpath.normpath(include)
