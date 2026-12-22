@@ -456,10 +456,10 @@ if __name__ == "__main__":
     parse_ini_list = []
 
     for arg in args:
-        if arg.endswith(".ini"):
+        if arg.endswith("ini"):
             ini_file_path_list.append(arg)
-            OUTPUT_FILE_PATH = os.path.splitext(arg)[0] + ".json"
-        if arg.endswith(".json"):
+            OUTPUT_FILE_PATH = arg.replace(".ini", ".json")
+        if arg.endswith("json"):
             OUTPUT_FILE_PATH = arg
 
     if not ini_file_path_list:
@@ -469,10 +469,7 @@ if __name__ == "__main__":
         if os.path.exists(ini_file):
             parse_ini_list.append(ini_file)
 
-    if not parse_ini_list:
-        print("[ERROR] No ops-info ini file found: %s" % ", ".join(ini_file_path_list))
-        sys.exit(1)
-
-    if not parse_ini_to_json(parse_ini_list, OUTPUT_FILE_PATH):
-        sys.exit(1)
-    sys.exit(0)
+    if parse_ini_list:
+        if not parse_ini_to_json(parse_ini_list, OUTPUT_FILE_PATH):
+            sys.exit(1)
+        sys.exit(0)
