@@ -46,6 +46,7 @@ struct SituGluGroupGradTilingCase {
     // < 0 -> derived (bs when weight present, else 0). Set to inject an invalid grad_weight numel.
     int64_t gradWeightNumelOverride = -1;
     ge::graphStatus status = ge::GRAPH_SUCCESS;
+    bool expectSync = false;
 };
 
 class SituGluGroupGradTilingTest : public testing::Test {
@@ -180,7 +181,11 @@ void ExecuteTilingCase(const SituGluGroupGradTilingCase& tc)
     tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
     tilingContext->GetPlatformInfo()->SetPlatformRes("version", socVersions);
 
-    EXPECT_EQ(tilingFunc(tilingContext), tc.status);
+    ASSERT_EQ(tilingFunc(tilingContext), tc.status);
+    if (tc.status == ge::GRAPH_SUCCESS) {
+        EXPECT_EQ(tilingContext->GetTilingKey(), tc.expectSync ? 1U : 0U);
+        EXPECT_EQ(tilingContext->GetScheduleMode(), tc.expectSync ? 1U : 0U);
+    }
 }
 
 TEST_F(SituGluGroupGradTilingTest, tiling_fp16)
@@ -207,6 +212,22 @@ TEST_F(SituGluGroupGradTilingTest, tiling_weight_valid)
 {
     SituGluGroupGradTilingCase tc;
     tc.hasWeight = true;
+    ExecuteTilingCase(tc);
+}
+
+TEST_F(SituGluGroupGradTilingTest, tiling_d_split_sync_only_with_weight)
+{
+    // A single long row is split across cores with or without weight.
+    SituGluGroupGradTilingCase tc;
+    tc.xShape = {{1, 1048578}, {1, 1048578}};
+    ExecuteTilingCase(tc);
+
+    tc.hasWeight = true;
+    tc.weightShape = {{1}, {1}};
+    tc.expectSync = true;
+    ExecuteTilingCase(tc);
+
+    tc.hasGroupIndex = true;
     ExecuteTilingCase(tc);
 }
 
@@ -289,6 +310,7 @@ TEST_F(SituGluGroupGradTilingTest, tiling_dim_non_last)
     tc.dim = 1;
     tc.hasWeight = true;
     tc.weightShape = {{8}, {8}};
+    tc.expectSync = true;
     ExecuteTilingCase(tc);
 }
 

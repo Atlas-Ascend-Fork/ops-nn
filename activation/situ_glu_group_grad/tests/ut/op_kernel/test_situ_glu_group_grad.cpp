@@ -126,7 +126,7 @@ void RunKernelNumeric(int64_t bs, int64_t d, bool withWeight, bool hasLinearBeta
     tilingData->hasWeight = withWeight ? 1 : 0;
     tilingData->hasGradW = withWeight ? 1 : 0;
 
-    ICPU_SET_TILING_KEY(0); // schMode == SITU_GLU_GROUP_GRAD_TPL_SCH_MODE_0
+    ICPU_SET_TILING_KEY(0);
     ICPU_RUN_KF((situ_glu_group_grad<0>), blockDim, gradY, x, weight, nullptr, gradX, gradWeight, workspace, tiling);
 
     auto* gradXH = reinterpret_cast<half*>(gradX);
@@ -227,7 +227,7 @@ void RunKernelPartialGroup(int64_t bs, int64_t d, bool withWeight, bool hasLinea
     tilingData->hasGroupIndex = 1;
     tilingData->groupListType = groupListType;
 
-    ICPU_SET_TILING_KEY(0); // schMode == SITU_GLU_GROUP_GRAD_TPL_SCH_MODE_0
+    ICPU_SET_TILING_KEY(0);
     ICPU_RUN_KF((situ_glu_group_grad<0>), blockDim, gradY, x, weight, groupIndex, gradX, gradWeight, workspace, tiling);
 
     for (int64_t r = 0; r < realBs; r++) {
@@ -317,7 +317,7 @@ void RunKernelGroupTail(int64_t bs, int64_t d, int64_t gLen, int64_t realBs, int
     tilingData->hasGroupIndex = 1;
     tilingData->groupListType = groupListType;
 
-    ICPU_SET_TILING_KEY(0); // schMode == SITU_GLU_GROUP_GRAD_TPL_SCH_MODE_0
+    ICPU_SET_TILING_KEY(0);
     ICPU_RUN_KF((situ_glu_group_grad<0>), blockDim, gradY, x, nullptr, groupIndex, gradX, nullptr, workspace, tiling);
 
     for (int64_t r = 0; r < realBs; r++) {
@@ -415,7 +415,7 @@ void RunKernelEmptyD(int64_t bs, uint32_t blockDim, bool withWeight, bool hasGro
         tilingData->groupListType = groupListType;
     }
 
-    ICPU_SET_TILING_KEY(0); // schMode == SITU_GLU_GROUP_GRAD_TPL_SCH_MODE_0
+    ICPU_SET_TILING_KEY(0);
     ICPU_RUN_KF((situ_glu_group_grad<0>), blockDim, gradY, x, weight, groupIndex, gradX, gradWeight, workspace, tiling);
 
     if (withWeight) {

@@ -964,13 +964,28 @@ __aicore__ inline void CopyOut(const LocalTensor<T>& outputTensor, const GlobalT
     DataCopyPad<T, mode>(outputGm, outputTensor, outCopyParams);
 }
 
-template <typename T>
+// Preserve the left-to-right FP32 addition order, including the initial addition to +0.
+__simd_vf__ inline void VFCombineGradWeight(__ubuf__ float* dst, __ubuf__ float* partials, uint16_t count)
+{
+    MaskReg first = CreateMask<float, AscendC::Reg::MaskPattern::VL1>();
+    RegTensor<float> sum;
+    RegTensor<float> value;
+    AscendC::Reg::Duplicate(sum, 0.0f, first);
+    for (uint16_t d = 0; d < count; ++d) {
+        AscendC::Reg::LoadAlign<float, AscendC::Reg::LoadDist::DIST_BRC_B32>(value, partials + d);
+        AscendC::Reg::Add(sum, sum, value, first);
+    }
+    AscendC::Reg::Store(dst, sum, 1);
+}
+
+template <typename T, bool syncGradWeight>
 class SituGluGroupGradKernel {
 public:
     __aicore__ inline SituGluGroupGradKernel() {}
 
     __aicore__ inline void Init(GM_ADDR gradY, GM_ADDR x, GM_ADDR weight, GM_ADDR groupIndex, GM_ADDR gradX,
-                                GM_ADDR gradWeight, const SituGluGroupGradTilingData* tilingDataPtr, TPipe* pipePtr)
+                                GM_ADDR gradWeight, GM_ADDR workspace, const SituGluGroupGradTilingData* tilingDataPtr,
+                                TPipe* pipePtr)
     {
         pipe_ = pipePtr;
         tilingData_ = tilingDataPtr;
@@ -1002,6 +1017,11 @@ public:
             hasGradW_ = true;
             weightGm.SetGlobalBuffer((__gm__ float*)weight);
             gradWeightGm.SetGlobalBuffer((__gm__ float*)gradWeight);
+            if constexpr (syncGradWeight) {
+                GM_ADDR userWs = GetUserWorkspace(workspace);
+                gradWeightPartialGm.SetGlobalBuffer((__gm__ float*)userWs,
+                                                    static_cast<uint64_t>(tilingData_->dCoreNum * tilingData_->bs));
+            }
         }
 
         // splitD == 1 (d == 2) makes every row a single gate/up pair. The generic row-per-column
@@ -1009,8 +1029,8 @@ public:
         // the many-row case; take the flat (contiguous DMA + row-vectorized) path instead. The row
         // range comes from the block/group tiling (realBs when group_index is present), and the
         // padded tail is never written back to GM, so group_index cases are safe here too.
-        fastSplitD1_ = (tilingData_->splitD == 1) && (tilingData_->d == 2) && ((sizeof(T) == 2) || (sizeof(T) == 4)) &&
-                       (tilingData_->rowFactor > 0);
+        fastSplitD1_ = !syncGradWeight && (tilingData_->splitD == 1) && (tilingData_->d == 2) &&
+                       ((sizeof(T) == 2) || (sizeof(T) == 4)) && (tilingData_->rowFactor > 0);
         if (fastSplitD1_) {
             // Pad to a whole number of vector regs of T (128 elements for 16-bit, 64 for fp32).
             const int64_t vecRows = static_cast<int64_t>(256 / sizeof(T));
@@ -1033,8 +1053,8 @@ public:
         }
 
         // Flat splitD == 2 (d == 4) weighted fast path (bit-identical to the per-row path).
-        fastSplitD2_ = hasGradW_ && (tilingData_->splitD == 2) && (tilingData_->d == 4) &&
-                       (tilingData_->rowFactor > 0) && (tilingData_->dCoreNum <= 1);
+        fastSplitD2_ = !syncGradWeight && hasGradW_ && (tilingData_->splitD == 2) && (tilingData_->d == 4) &&
+                       (tilingData_->rowFactor > 0);
         if (fastSplitD2_) {
             constexpr int64_t P = SPLITD2_CHUNK_ROWS;
             constexpr int64_t slack = 256;
@@ -1092,19 +1112,21 @@ public:
 
     __aicore__ inline void Process()
     {
-        if (fastSplitD1_) {
-            ProcessFastSplitD1();
-            return;
-        }
-        if (fastSplitD2_) {
-            ProcessFastSplitD2();
-            return;
-        }
-        if (tilingData_->bs == 0 || tilingData_->splitD == 0) {
-            // Empty input (zero row count or zero cut-dim extent): nothing to compute. grad_weight is
-            // still owed zeros when d == 0 leaves rows behind (bs == 0 makes it empty as well).
-            ZeroFillGradWeight();
-            return;
+        if constexpr (!syncGradWeight) {
+            if (fastSplitD1_) {
+                ProcessFastSplitD1();
+                return;
+            }
+            if (fastSplitD2_) {
+                ProcessFastSplitD2();
+                return;
+            }
+            if (tilingData_->bs == 0 || tilingData_->splitD == 0) {
+                // Empty input (zero row count or zero cut-dim extent): nothing to compute. grad_weight is
+                // still owed zeros when d == 0 leaves rows behind (bs == 0 makes it empty as well).
+                ZeroFillGradWeight();
+                return;
+            }
         }
         // Block mapping: total blocks = rowCores * dCoreNum (dCoreNum == 1 unless the d loop was
         // split). row = blockIdx / dCoreNum, d-chunk slice = blockIdx % dCoreNum.
@@ -1117,21 +1139,22 @@ public:
         if (dLoopEnd > tilingData_->dLoop) {
             dLoopEnd = tilingData_->dLoop;
         }
-        bool hasDLoopWork = dLoopStart < dLoopEnd;
-        // With the d loop split across cores, grad_weight is the per-row sum of the per-core
-        // partials: one d-core zeroes the rows this launch owns, a cross-core barrier makes the
-        // zeros visible, then every d-core atomically adds its partial. All launched blocks must
-        // reach SyncAll, so the row-range early-out is placed after the barrier.
-        bool dSplitWeight = hasGradW_ && (dCoreNum > 1);
-        if (dSplitWeight) {
-            if (curBlockIdx < usedCoreNums_ && dCoreIdx == 0) {
-                ZeroGradWeightRows(curBlockIdx);
-            }
+        if (curBlockIdx < usedCoreNums_ && dLoopStart < dLoopEnd) {
+            ProcessRows(curBlockIdx, dCoreIdx, dLoopStart, dLoopEnd);
+        }
+
+        if constexpr (syncGradWeight) {
+            // All launched blocks participate, including idle rows and empty trailing d slices.
             AscendC::SyncAll();
+            if (curBlockIdx < usedCoreNums_ && dCoreIdx == 0) {
+                // Nonempty slices form a prefix. Never read the unused workspace slots.
+                CombineGradWeightPartials(curBlockIdx, CeilDiv(tilingData_->dLoop, dLoopPerCore));
+            }
         }
-        if (curBlockIdx >= usedCoreNums_) {
-            return;
-        }
+    }
+
+    __aicore__ inline void ProcessRows(int64_t curBlockIdx, int64_t dCoreIdx, int64_t dLoopStart, int64_t dLoopEnd)
+    {
         int64_t rowOuterLoop = (curBlockIdx == usedCoreNums_ - 1) ? rowLoopOfTailBlock_ : rowLoopOfFormerBlock_;
         int64_t tailRowFactor = (curBlockIdx == usedCoreNums_ - 1) ? tailRowFactorOfTailBlock_ :
                                                                      tailRowFactorOfFormerBlock_;
@@ -1149,7 +1172,7 @@ public:
                 weightQue.template EnQue(weightLocal);
                 weightLocal = weightQue.template DeQue<float>();
             }
-            if (hasGradW_ && hasDLoopWork) {
+            if (hasGradW_) {
                 // The accumulator is allocated once per tile so the d-chunk loop can accumulate into it;
                 // AllocTensor waits for the previous tile's grad_weight copy-out to release the buffer.
                 gradWAccLocal = gradWAccQue.template AllocTensor<float>();
@@ -1203,17 +1226,14 @@ public:
                 gradUpQue.template FreeTensor(gradUpLocal);
             }
 
-            if (hasGradW_ && hasDLoopWork) {
+            if (hasGradW_) {
                 gradWAccQue.template EnQue(gradWAccLocal);
                 gradWAccLocal = gradWAccQue.template DeQue<float>();
-                if (dSplitWeight) {
-                    // Combine this core's d-slice partial into grad_weight; the rows were zeroed and
-                    // barrier-synchronised before any core reaches here.
-                    SetAtomicAdd<float>();
-                }
-                CopyOut(gradWAccLocal, gradWeightGm[weightGmBaseOffset + rowBase], 1, curRowFactor);
-                if (dSplitWeight) {
-                    SetAtomicNone();
+                if constexpr (syncGradWeight) {
+                    // Weighted d-split assigns exactly one row to each row-core.
+                    CopyOut(gradWAccLocal, gradWeightPartialGm[curBlockIdx * tilingData_->dCoreNum + dCoreIdx], 1, 1);
+                } else {
+                    CopyOut(gradWAccLocal, gradWeightGm[weightGmBaseOffset + rowBase], 1, curRowFactor);
                 }
                 gradWAccQue.template FreeTensor(gradWAccLocal);
             }
@@ -1412,33 +1432,21 @@ public:
         }
     }
 
-    // Zero grad_weight for the rows owned by row-core rowCoreIdx. Only the dCoreIdx == 0 block of
-    // each row-core calls this; a SyncAll barrier then makes the zeros visible before the per-d-core
-    // atomic adds. Rows past validRows_ are padding and are left untouched.
-    __aicore__ inline void ZeroGradWeightRows(int64_t rowCoreIdx)
+    __aicore__ inline void CombineGradWeightPartials(int64_t row, int64_t count)
     {
-        if (!hasGradW_) {
-            return;
-        }
-        int64_t rowBegin = rowCoreIdx * rowOfFormerBlock_;
-        int64_t rowsThisCore = (rowCoreIdx == usedCoreNums_ - 1) ? rowOfTailBlock_ : rowOfFormerBlock_;
-        int64_t rowLimit = rowBegin + rowsThisCore;
-        if (rowLimit > validRows_) {
-            rowLimit = validRows_;
-        }
-        int64_t chunkRows = tilingData_->rowFactor > 0 ? tilingData_->rowFactor : 1;
-        for (int64_t rb = rowBegin; rb < rowLimit; rb += chunkRows) {
-            int64_t curRows = rowLimit - rb;
-            if (curRows > chunkRows) {
-                curRows = chunkRows;
-            }
-            gradWAccLocal = gradWAccQue.template AllocTensor<float>();
-            Duplicate(gradWAccLocal, 0.0f, static_cast<int32_t>(curRows));
-            gradWAccQue.template EnQue(gradWAccLocal);
-            gradWAccLocal = gradWAccQue.template DeQue<float>();
-            CopyOut(gradWAccLocal, gradWeightGm[rb], 1, static_cast<uint32_t>(curRows));
-            gradWAccQue.template FreeTensor(gradWAccLocal);
-        }
+        // ProcessRows has released the grad_y buffers. Tiling guarantees one tile fits the entire row of partials.
+        LocalTensor<float> partials = gradYQue.template AllocTensor<float>();
+        CopyIn(gradWeightPartialGm[row * tilingData_->dCoreNum], partials, 1, static_cast<uint32_t>(count));
+        gradYQue.template EnQue(partials);
+        partials = gradYQue.template DeQue<float>();
+        gradWAccLocal = gradWAccQue.template AllocTensor<float>();
+        AscendC::VF_CALL<VFCombineGradWeight>((__ubuf__ float*)gradWAccLocal.GetPhyAddr(),
+                                              (__ubuf__ float*)partials.GetPhyAddr(), static_cast<uint16_t>(count));
+        gradYQue.template FreeTensor(partials);
+        gradWAccQue.template EnQue(gradWAccLocal);
+        gradWAccLocal = gradWAccQue.template DeQue<float>();
+        CopyOut(gradWAccLocal, gradWeightGm[row], 1, 1);
+        gradWAccQue.template FreeTensor(gradWAccLocal);
     }
 
     // d == 0 makes grad_weight[n] = sum over an empty cut dim, i.e. 0, for every valid row. The main
@@ -1490,6 +1498,7 @@ private:
     GlobalTensor<T> gradXGm;
     GlobalTensor<float> weightGm;
     GlobalTensor<float> gradWeightGm;
+    GlobalTensor<float> gradWeightPartialGm;
     GlobalTensor<int64_t> groupIndexGm;
 
     TQue<QuePosition::VECIN, 1> gradYQue;

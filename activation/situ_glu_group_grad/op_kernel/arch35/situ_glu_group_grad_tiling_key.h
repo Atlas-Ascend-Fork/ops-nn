@@ -20,12 +20,17 @@
 // The data type is not part of the TilingKey: the build registers DTYPE_X for the x input of each
 // compiled binary, so the kernel reads the actual C++ type from that macro instead of encoding
 // fp16/bf16/fp32 as a TilingKey axis.
-#define SITU_GLU_GROUP_GRAD_TPL_SCH_MODE_0 0
+#define SITU_GLU_GROUP_GRAD_NO_SYNC 0
+#define SITU_GLU_GROUP_GRAD_SYNC_GRAD_WEIGHT 1
 
 ASCENDC_TPL_ARGS_DECL(SituGluGroupGrad,
-                      ASCENDC_TPL_UINT_DECL(schMode, 1, ASCENDC_TPL_UI_LIST, SITU_GLU_GROUP_GRAD_TPL_SCH_MODE_0));
+                      ASCENDC_TPL_UINT_DECL(schMode, 1, ASCENDC_TPL_UI_LIST, SITU_GLU_GROUP_GRAD_NO_SYNC,
+                                            SITU_GLU_GROUP_GRAD_SYNC_GRAD_WEIGHT));
 
-ASCENDC_TPL_SEL(ASCENDC_TPL_ARGS_SEL(ASCENDC_TPL_UINT_SEL(schMode, ASCENDC_TPL_UI_LIST,
-                                                          SITU_GLU_GROUP_GRAD_TPL_SCH_MODE_0)));
+ASCENDC_TPL_SEL(ASCENDC_TPL_ARGS_SEL(ASCENDC_TPL_KERNEL_TYPE_SEL(ASCENDC_TPL_AIV_ONLY),
+                                     ASCENDC_TPL_UINT_SEL(schMode, ASCENDC_TPL_UI_LIST, SITU_GLU_GROUP_GRAD_NO_SYNC)),
+                ASCENDC_TPL_ARGS_SEL(ASCENDC_TPL_KERNEL_TYPE_SEL(ASCENDC_TPL_MIX_AIV_1_0),
+                                     ASCENDC_TPL_UINT_SEL(schMode, ASCENDC_TPL_UI_LIST,
+                                                          SITU_GLU_GROUP_GRAD_SYNC_GRAD_WEIGHT)));
 
 #endif // SITU_GLU_GROUP_GRAD_TILING_KEY_H_

@@ -723,8 +723,8 @@ ge::graphStatus SituGluGroupGradArch35Tiling::CalcOpTiling()
 // only engages usedCoreNums cores and the remaining ones idle while one core walks the whole d. If
 // splitD is large enough to have several d-chunks, give the spare cores a slice of the d loop.
 // grad_x is elementwise per d-chunk. grad_weight is a per-row sum over the d-chunks, so with the
-// split each core accumulates its slice and the kernel combines the partials across cores
-// (zero + SyncAll barrier + atomic add).
+// split each core writes its partial to [row, dCoreIdx]. After SyncAll the first d-core
+// loads the contiguous partials and adds them in increasing d-core order.
 void SituGluGroupGradArch35Tiling::InitDSplitTiling()
 {
     dCoreNum_ = 1;
@@ -740,6 +740,11 @@ void SituGluGroupGradArch35Tiling::InitDSplitTiling()
         dCores = dLoopCount_;
     }
     if (dCores < 2) {
+        return;
+    }
+    // Weighted d-split uses one row per row-core and reuses one grad_y tile for the FP32 partials.
+    // A group_index can only reduce the row count. Keep both bounds explicit if tiling changes.
+    if (hasWeight_ && (rowOfFormerBlock_ != 1 || dCores * B32_BYTES > dFactor_ * xElemBytes_)) {
         return;
     }
     dCoreNum_ = dCores;
@@ -813,9 +818,6 @@ ge::graphStatus SituGluGroupGradArch35Tiling::DoTiling()
     FillTilingData();
     PrintTilingInfo();
 
-    // The mode axis is a compile-time template argument (no hardcoded TilingKey branch in the
-    // kernel); the data type is not part of the key, the build registers DTYPE_X per binary.
-    context_->SetTilingKey(GET_TPL_TILING_KEY(SITU_GLU_GROUP_GRAD_TPL_SCH_MODE_0));
     if (hasGroupIndex_) {
         context_->SetBlockDim(coreNum_);
     } else {
@@ -823,15 +825,28 @@ ge::graphStatus SituGluGroupGradArch35Tiling::DoTiling()
     }
     size_t* workspaces = context_->GetWorkspaceSizes(1);
     OP_CHECK_NULL_WITH_CONTEXT(context_, workspaces);
-    workspaces[0] = workspaceSize_;
+    // Only a weighted D split needs cross-core reduction, partials and batch scheduling.
+    if (dCoreNum_ > 1 && hasWeight_) {
+        context_->SetTilingKey(GET_TPL_TILING_KEY(SITU_GLU_GROUP_GRAD_SYNC_GRAD_WEIGHT));
+        workspaces[0] = workspaceSize_ + static_cast<size_t>(dCoreNum_ * bs_ * sizeof(float));
+        // The kernel uses SyncAll() hard sync on this path (d-split grad_weight combine). Batch mode
+        // makes the operator occupy all its cores at once, avoiding a multi-stream deadlock where
+        // partially-scheduled blocks wait at the barrier for peers that never get launched.
+        auto scheduleRet = context_->SetScheduleMode(1);
+        OP_CHECK_IF(scheduleRet != ge::GRAPH_SUCCESS,
+                    OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "SetScheduleMode error"), return ge::GRAPH_FAILED);
+    } else {
+        context_->SetTilingKey(GET_TPL_TILING_KEY(SITU_GLU_GROUP_GRAD_NO_SYNC));
+        workspaces[0] = workspaceSize_;
+    }
     auto* rawTilingData = context_->GetRawTilingData();
     OP_CHECK_NULL_WITH_CONTEXT(context_, rawTilingData);
     tilingOut_.SaveToBuffer(rawTilingData->GetData(), rawTilingData->GetCapacity());
     rawTilingData->SetDataSize(tilingOut_.GetDataSize());
 
     OP_LOGD(context_->GetNodeName(),
-            "SituGluGroupGradArch35Tiling done: blockDim:%lu, dCoreNum:%ld, workspaceSize:%ldB.",
-            hasGroupIndex_ ? coreNum_ : usedCoreNums_ * static_cast<uint64_t>(dCoreNum_), dCoreNum_, workspaceSize_);
+            "SituGluGroupGradArch35Tiling done: blockDim:%lu, dCoreNum:%ld, workspaceSize:%zuB.",
+            hasGroupIndex_ ? coreNum_ : usedCoreNums_ * static_cast<uint64_t>(dCoreNum_), dCoreNum_, workspaces[0]);
     return ge::GRAPH_SUCCESS;
 }
 } // namespace
