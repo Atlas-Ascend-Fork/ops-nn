@@ -31,8 +31,8 @@ namespace ge {
 *            np.sum(((-2.0)*(data_x - data_mean)), reduce_axis, keepdims=True) \n
 *  pd_x = pd_xl*rstd +
 *         pd_var*(2.0/m)*(data_x - data_mean) + pd_mean*(1.0/m) \n
-*  pd_gamma = np.sum((data_dy*(data_x - data_mean)*rstd), param_axis, keepdims=True) \n
-*  pd_beta = np.sum(data_dy, param_axis, keepdims=True)
+*  pd_gamma = np.sum((data_dy*(data_x - data_mean)*rstd), param_axis) \n
+*  pd_beta = np.sum(data_dy, param_axis)
 
 *@par Inputs:
 *Five inputs, including:
@@ -55,7 +55,7 @@ namespace ge {
 * Has the same type and format as rstd.
 * @li gamma: A tensor. Indicates the weight tensor.
 * Must be one of the following types: float16, float32, bfloat16.
-* The format must be ND. Has the same type as x. The shape is [R1,...,Rj].
+* The format must be ND. Its data type must be float32 or the same as x. The shape is [R1,...,Rj].
 
 *@par Outputs:
 *Three outputs, including:

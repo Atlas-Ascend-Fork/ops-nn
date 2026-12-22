@@ -225,7 +225,6 @@ END_TILING_DATA_DEF;
 
 REGISTER_TILING_DATA_CLASS(LayerNormGrad_900, LayerNormGradTilingDataEmptyRegBase) // TilingKey=900
 
-// TilingKey生成方式：LNGTemplateKey * 100 + isDeterministicKey * 10 + dtypeKey
 enum class LNGDtypeKey : int {
     FLOAT_FLOAT = 1,
     FLOAT16_FLOAT16 = 2,

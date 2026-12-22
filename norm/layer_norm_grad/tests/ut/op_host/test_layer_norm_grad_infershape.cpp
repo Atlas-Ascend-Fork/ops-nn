@@ -31,7 +31,7 @@ TEST_F(LayerNormGradTest, layer_norm_grad_infershape_test_0)
 
     op.UpdateInputDesc("dy", create_desc({2, 4, 6, 4}, ge::DT_FLOAT16));
     op.UpdateInputDesc("x", create_desc({2, 4, 6, 4}, ge::DT_FLOAT16));
-    op.UpdateInputDesc("rstd", create_desc({2, 4}, ge::DT_FLOAT16));
+    ASSERT_EQ(op.UpdateInputDesc("variance", create_desc({2, 4}, ge::DT_FLOAT16)), ge::GRAPH_SUCCESS);
     op.UpdateInputDesc("mean", create_desc({2, 4}, ge::DT_FLOAT16));
     op.UpdateInputDesc("gamma", create_desc({4}, ge::DT_FLOAT16));
     EXPECT_EQ(InferShapeTest(op), ge::GRAPH_SUCCESS);
@@ -54,7 +54,7 @@ TEST_F(LayerNormGradTest, layer_norm_grad_infershape_test_1)
 
     op.UpdateInputDesc("dy", create_desc({2, 4, 6, 4}, ge::DT_FLOAT16));
     op.UpdateInputDesc("x", create_desc({2, 4, 6, 4}, ge::DT_FLOAT16));
-    op.UpdateInputDesc("rstd", create_desc({2, 4, 1, 1}, ge::DT_FLOAT16));
+    ASSERT_EQ(op.UpdateInputDesc("variance", create_desc({2, 4, 1, 1}, ge::DT_FLOAT16)), ge::GRAPH_SUCCESS);
     op.UpdateInputDesc("mean", create_desc({2, 4, 1, 1}, ge::DT_FLOAT16));
     op.UpdateInputDesc("gamma", create_desc({4}, ge::DT_FLOAT16));
     EXPECT_EQ(InferShapeTest(op), ge::GRAPH_SUCCESS);
@@ -77,7 +77,7 @@ TEST_F(LayerNormGradTest, layer_norm_grad_infershape_test_2)
 
     op.UpdateInputDesc("dy", create_desc({2, 4, 6, 4}, ge::DT_FLOAT16));
     op.UpdateInputDesc("x", create_desc({2, 4, 6, 4}, ge::DT_FLOAT16));
-    op.UpdateInputDesc("rstd", create_desc({2, 4, 1, 1}, ge::DT_FLOAT16));
+    ASSERT_EQ(op.UpdateInputDesc("variance", create_desc({2, 4, 1, 1}, ge::DT_FLOAT16)), ge::GRAPH_SUCCESS);
     op.UpdateInputDesc("mean", create_desc({2, 4, 1, 1}, ge::DT_FLOAT16));
     op.UpdateInputDesc("gamma", create_desc({6, 4}, ge::DT_FLOAT16));
     EXPECT_EQ(InferShapeTest(op), ge::GRAPH_SUCCESS);
@@ -100,7 +100,7 @@ TEST_F(LayerNormGradTest, layer_norm_grad_infershape_test_3)
 
     op.UpdateInputDesc("dy", create_desc({2, 4, 6, 4}, ge::DT_FLOAT16));
     op.UpdateInputDesc("x", create_desc({2, 4, 6, 4}, ge::DT_FLOAT16));
-    op.UpdateInputDesc("rstd", create_desc({2, 4, 6, 1}, ge::DT_FLOAT16));
+    ASSERT_EQ(op.UpdateInputDesc("variance", create_desc({2, 4, 6, 1}, ge::DT_FLOAT16)), ge::GRAPH_SUCCESS);
     op.UpdateInputDesc("mean", create_desc({2, 4, 6, 1}, ge::DT_FLOAT16));
     op.UpdateInputDesc("gamma", create_desc({6, 4}, ge::DT_FLOAT16));
     EXPECT_EQ(InferShapeTest(op), ge::GRAPH_SUCCESS);
@@ -123,7 +123,7 @@ TEST_F(LayerNormGradTest, layer_norm_grad_infershape_test_4)
 
     op.UpdateInputDesc("dy", create_desc({}, ge::DT_FLOAT16));
     op.UpdateInputDesc("x", create_desc({}, ge::DT_FLOAT16));
-    op.UpdateInputDesc("rstd", create_desc({}, ge::DT_FLOAT16));
+    ASSERT_EQ(op.UpdateInputDesc("variance", create_desc({}, ge::DT_FLOAT16)), ge::GRAPH_SUCCESS);
     op.UpdateInputDesc("mean", create_desc({}, ge::DT_FLOAT16));
     op.UpdateInputDesc("gamma", create_desc({}, ge::DT_FLOAT16));
     EXPECT_EQ(InferShapeTest(op), ge::GRAPH_SUCCESS);
@@ -154,11 +154,7 @@ TEST_F(LayerNormGradTest, layer_norm_grad_infershape_test_5)
                                     -2,
                                 },
                                 ge::DT_FLOAT16));
-    op.UpdateInputDesc("rstd", create_desc(
-                                   {
-                                       -2,
-                                   },
-                                   ge::DT_FLOAT16));
+    ASSERT_EQ(op.UpdateInputDesc("variance", create_desc({-2}, ge::DT_FLOAT16)), ge::GRAPH_SUCCESS);
     op.UpdateInputDesc("mean", create_desc(
                                    {
                                        -2,

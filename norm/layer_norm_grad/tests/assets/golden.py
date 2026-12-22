@@ -47,6 +47,8 @@ __golden__ = {
     "kernel": {"layer_norm_grad": "layer_norm_grad_golden"},
 }
 
+__spec__ = {"layer_norm_grad": "LayerNormGradTestSpec"}
+
 # epsilon 取值与 tiling 一致（layer_norm_grad_tiling_base.cpp）：x 为 FLOAT 时 1e-12，否则 1e-5
 _EPSILON_FP32 = 1e-12
 _EPSILON_HALF = 1e-5
@@ -144,3 +146,29 @@ def layer_norm_grad_golden(dy, x, variance, mean, gamma, **kwargs):
         else:
             outputs.append(_torch_to_numpy(result, "float32"))
     return outputs
+
+
+class LayerNormGradTorchThirdParty:
+    def __call__(self, dy, x, variance, mean, gamma, output_dtypes=None, **kwargs):
+        epsilon = _EPSILON_FP32 if x.dtype == torch.float32 else _EPSILON_HALF
+        rstd = torch.rsqrt(variance.float() + epsilon)
+        weight = gamma.float()
+        outputs = torch.ops.aten.native_layer_norm_backward(
+            dy.float(),
+            x.float(),
+            gamma.shape,
+            mean.float(),
+            rstd,
+            weight,
+            torch.zeros_like(weight),
+            [True, True, True],
+        )
+        dtypes = (x.dtype, gamma.dtype, gamma.dtype)
+        if output_dtypes:
+            dtypes = [getattr(torch, name) for name in output_dtypes]
+        return [value.to(dtype) for value, dtype in zip(outputs, dtypes)]
+
+
+class LayerNormGradTestSpec:
+    golden = staticmethod(layer_norm_grad_golden)
+    third_party = {"torch": LayerNormGradTorchThirdParty}

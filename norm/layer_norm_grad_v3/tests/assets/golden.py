@@ -48,6 +48,13 @@ __golden__ = {
 }
 
 
+__spec__ = {
+    "layer_norm_grad_v3": "LayerNormGradV3TestSpec",
+    "aclnnLayerNormBackward": "AclnnLayerNormBackwardTestSpec",
+    "torch.ops.aten.native_layer_norm_backward": "TorchLayerNormBackwardTestSpec",
+}
+
+
 # ---------------------------------------------------------------------------
 # 小工具（每个只做一件事）
 # ---------------------------------------------------------------------------
@@ -67,7 +74,7 @@ def _compute_dtype(*tensors):
     """计算精度：任一入参为 fp64 即 Promote 模式（框架把 fp32 升到了 fp64），
     整体用 fp64 算高精度真值；否则整体 fp32（对齐算子内部 fp32 累加）。"""
     for tensor in tensors:
-        if tensor.dtype == torch.float64:
+        if tensor is not None and tensor.dtype == torch.float64:
             return torch.float64
     return torch.float32
 
@@ -141,6 +148,25 @@ def layer_norm_grad_v3_golden(dy, x, rstd, mean, gamma, output_mask=None, **kwar
     return outputs
 
 
+def _torch_backward(grad_out, x, normalized_shape, mean, rstd, weight, mask):
+    compute = _compute_dtype(grad_out, x, mean, rstd, weight)
+    weight = (
+        x.new_ones(normalized_shape, dtype=compute)
+        if weight is None
+        else weight.to(compute).contiguous()
+    )
+    return torch.ops.aten.native_layer_norm_backward(
+        grad_out.to(compute).contiguous(),
+        x.to(compute).contiguous(),
+        normalized_shape,
+        mean.to(compute).contiguous(),
+        rstd.to(compute).contiguous(),
+        weight,
+        torch.zeros_like(weight),
+        _check_mask(mask),
+    )
+
+
 # ---------------------------------------------------------------------------
 # aclnn golden（torch CPU 张量入/出参）
 # ---------------------------------------------------------------------------
@@ -166,35 +192,8 @@ def aclnn_layer_norm_backward_golden(
     Returns:
         [gradInputOut, gradWeightOut, gradBiasOut]（torch），mask 为 False 的位置为 None。
     """
-    # ---- 1. 异常校验 ----
-    mask = _check_mask(outputMask)
-
-    # ---- 2. 前处理：cast 到计算精度并加 contiguous 适配非连续输入；weight 为空按算子语义视为全 1 ----
-    raw = [gradOut, input, mean, rstd] + (
-        [weightOptional] if weightOptional is not None else []
-    )
-    compute = _compute_dtype(*raw)
-    grad_out_t = gradOut.to(compute).contiguous()
-    input_t = input.to(compute).contiguous()
-    mean_t = mean.to(compute).contiguous()
-    rstd_t = rstd.to(compute).contiguous()
-    if weightOptional is not None:
-        weight_t = weightOptional.to(compute).contiguous()
-    else:
-        weight_t = torch.ones([int(d) for d in normalizedShape], dtype=compute)
-
-    # ---- 3. 计算：aten 真值 ----
-    # aten 不接受 None bias，传零张量
-    bias_t = torch.zeros_like(weight_t)
-    grad_input, grad_weight, grad_bias = torch.ops.aten.native_layer_norm_backward(
-        grad_out_t,
-        input_t,
-        [int(d) for d in normalizedShape],
-        mean_t,
-        rstd_t,
-        weight_t,
-        bias_t,
-        mask,
+    grad_input, grad_weight, grad_bias = _torch_backward(
+        gradOut, input, normalizedShape, mean, rstd, weightOptional, outputMask
     )
 
     # ---- 4. 后处理：cast 到用例预分配的输出 dtype（CSV tensor_dtypes 决定）----
@@ -229,7 +228,7 @@ def aten_native_layer_norm_backward_golden(
     """
     E2E golden for torch.ops.aten.native_layer_norm_backward.
     参数名与顺序跟随 aten schema。输出 dtype 遵循 torch 语义：
-    grad_input/grad_bias 同 grad_out，grad_weight 同 weight。
+    grad_input与grad_out同类型。grad_weight和grad_bias与weight同类型，未传weight时与grad_out同类型。
 
     Returns:
         [grad_input, grad_weight, grad_bias]（torch），mask 为 False 的位置为 None。
@@ -273,8 +272,108 @@ def aten_native_layer_norm_backward_golden(
     )
 
     # ---- 4. 后处理：cast 回 torch 语义 dtype，mask=False 置 None ----
-    target_dtypes = [grad_out.dtype, weight_dtype, grad_out.dtype]
+    target_dtypes = [grad_out.dtype, weight_dtype, weight_dtype]
     outputs = []
     for result, dtype in zip((grad_input, grad_weight, grad_bias), target_dtypes):
         outputs.append(result.to(dtype) if result is not None else None)
     return outputs
+
+
+class LayerNormGradV3TorchThirdParty:
+    def __call__(
+        self, dy, x, rstd, mean, gamma, output_mask=None, output_dtypes=None, **kwargs
+    ):
+        outputs = _torch_backward(dy, x, gamma.shape, mean, rstd, gamma, output_mask)
+        return _cast_third_party_outputs(outputs, output_dtypes, x.dtype, gamma.dtype)
+
+
+class AclnnLayerNormBackwardTorchThirdParty:
+    def __call__(
+        self,
+        gradOut,
+        input,
+        normalizedShape,
+        mean,
+        rstd,
+        weightOptional=None,
+        biasOptional=None,
+        outputMask=None,
+        output_dtypes=None,
+        **kwargs,
+    ):
+        outputs = _torch_backward(
+            gradOut, input, normalizedShape, mean, rstd, weightOptional, outputMask
+        )
+        weight_dtype = (
+            weightOptional.dtype if weightOptional is not None else input.dtype
+        )
+        return _cast_third_party_outputs(
+            outputs, output_dtypes, input.dtype, weight_dtype
+        )
+
+
+def _cast_third_party_outputs(outputs, output_dtypes, input_dtype, weight_dtype):
+    dtypes = (input_dtype, weight_dtype, weight_dtype)
+    if output_dtypes:
+        dtypes = [getattr(torch, name) if name else None for name in output_dtypes]
+    return [
+        value.to(dtype) if value is not None else None
+        for value, dtype in zip(outputs, dtypes)
+    ]
+
+
+class LayerNormGradV3TestSpec:
+    golden = staticmethod(layer_norm_grad_v3_golden)
+    third_party = {"torch": LayerNormGradV3TorchThirdParty}
+
+
+class AclnnLayerNormBackwardTestSpec:
+    golden = staticmethod(aclnn_layer_norm_backward_golden)
+    third_party = {"torch": AclnnLayerNormBackwardTorchThirdParty}
+
+
+class TorchLayerNormBackwardThirdParty:
+    def __call__(
+        self, grad_out, input, normalized_shape, mean, rstd, weight, bias, output_mask
+    ):
+        backward = torch.ops.aten.native_layer_norm_backward
+        dtype = input.dtype
+        low_precision = (torch.float16, torch.bfloat16)
+        # CUDA reads weight for the backward calculation and bias only for grad_bias.
+        affine_dtypes = {p.dtype for p in (weight, bias) if p is not None}
+        fp32_affine = (weight is not None or output_mask[2]) and affine_dtypes == {
+            torch.float32
+        }
+        adapt = (
+            dtype in low_precision
+            and grad_out.dtype == dtype
+            and mean.dtype == rstd.dtype
+            and (affine_dtypes <= {dtype} or affine_dtypes <= {torch.float32})
+            and (
+                mean.dtype in low_precision
+                or (mean.dtype == torch.float32 and fp32_affine)
+            )
+        )
+        if not adapt:
+            return backward(
+                grad_out, input, normalized_shape, mean, rstd, weight, bias, output_mask
+            )
+
+        # CUDA requires FP32 statistics and same-dtype input and affine parameters.
+        outputs = backward(
+            grad_out.float(),
+            input.float(),
+            normalized_shape,
+            mean.float(),
+            rstd.float(),
+            weight.float() if weight is not None else None,
+            bias.float() if bias is not None else None,
+            output_mask,
+        )
+        weight_dtype = weight.dtype if weight is not None else dtype
+        return _cast_third_party_outputs(outputs, None, dtype, weight_dtype)
+
+
+class TorchLayerNormBackwardTestSpec:
+    golden = staticmethod(aten_native_layer_norm_backward_golden)
+    third_party = {"torch": TorchLayerNormBackwardThirdParty}

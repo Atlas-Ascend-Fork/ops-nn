@@ -106,7 +106,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>gamma</td>
       <td>Input</td>
-      <td><ul><li>Empty tensors are supported.</li><li>Represents the weight tensor, corresponding to `weight` in the formula.</li><li>The data type of `gamma` must be FLOAT32 or match that of `x`.</li></ul></td>
+      <td><ul><li>Empty tensors are supported.</li><li>Represents the weight tensor, corresponding to `weight` in the formula.</li><li>The data type of `gamma` must be FLOAT32 or match that of `x`.</li><li>Its shape is `[R1,...,Rj]`, matching the trailing dimensions of `dy` over which normalization is performed.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
     </tr>
@@ -120,14 +120,14 @@ English | [简体中文](./README.md)
     <tr>
       <td>pd_gamma</td>
       <td>Output</td>
-      <td><ul><li>Empty tensors are supported.</li><li>Represents the gradient of the backpropagated weight, corresponding to `gradWeightOut` in the formula.</li><li>Has the same data type as output `pd_beta`; the data type is FLOAT32 or the same as that of input `gamma`. Its shape equals the shape of `pd_beta`.</li></ul></td>
+      <td><ul><li>Empty tensors are supported.</li><li>Represents the gradient of the backpropagated weight, corresponding to `gradWeightOut` in the formula.</li><li>Has the same data type as output `pd_beta`; the data type is FLOAT32 or the same as that of input `gamma`. It has the same shape as the input `gamma`.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>pd_beta</td>
       <td>Output</td>
-      <td><ul><li>Empty tensors are supported.</li><li>Represents the gradient of the backpropagated bias, corresponding to `gradBiasOut` in the formula.</li><li>Has the same data type as output `pd_gamma`; the data type is FLOAT32 or the same as that of input `gamma`. Its shape equals the shape of `pd_gamma`.</li></ul></td>
+      <td><ul><li>Empty tensors are supported.</li><li>Represents the gradient of the backpropagated bias, corresponding to `gradBiasOut` in the formula.</li><li>Has the same data type as output `pd_gamma`; the data type is FLOAT32 or the same as that of input `gamma`. It has the same shape as the input `gamma`.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
     </tr>
