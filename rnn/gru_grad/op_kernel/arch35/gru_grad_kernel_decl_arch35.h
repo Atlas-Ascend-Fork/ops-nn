@@ -29,6 +29,10 @@ constexpr int64_t GATE_IDX_NEW = 2;    // new 门
 constexpr int64_t AIV_PER_AIC = 2;
 constexpr int64_t FLOAT_BYTES = 4;
 constexpr int64_t DEFAULT_UB_BUF_ELEMENTS = 4096;
+constexpr int64_t DW_K_SEG_CHUNKS = 128; // dw 矩阵乘 K 方向分段：每段的分块数（不足一段时不分段）
+constexpr int64_t DW_K_SEG_MAX = 8;      // dw 矩阵乘 K 方向最多分段数
+constexpr int64_t BIAS_ACC_MAX = 32;     // 偏置梯度归约的累加器个数上限（轮转累加后合并）
+constexpr int64_t GEMM_K_TO_END = -1;    // RunGemmTiles 的 kTo 哨兵值：归约到 K 末尾
 constexpr int64_t L1_ALIGN_BYTES = 512;      // L1/L0C 分形粒度对齐（512B）
 constexpr int64_t DG_RESIDENT_MIN_RATIO = 4; // dgate B 侧驻留率至少 1/4 才值得切换
 constexpr int64_t ALIGN_32B_FP32 = 8;        // UB fp32 tile 行距对齐（元素）
@@ -141,7 +145,8 @@ private:
     __aicore__ inline void RunGemmTiles(const GGemmPlan& p, GlobalTensor<DTYPE>& aGm, int64_t aRowPitch,
                                         GlobalTensor<DTYPE>& bGm, int64_t bRowPitch, GlobalTensor<float>& cGm,
                                         int64_t cRowPitch, int64_t m0, int64_t n0, int64_t mExt, int64_t nExt,
-                                        bool batched = false, bool pipelined = false);
+                                        bool batched = false, bool pipelined = false, int64_t kFrom = 0,
+                                        int64_t kTo = GEMM_K_TO_END);
 
     __aicore__ inline void RunDgateSliceGEMM(int64_t aBase, int64_t kFrom, int64_t kTo);
 

@@ -392,11 +392,17 @@ __aicore__ inline void GruGradKernel<DTYPE>::ProcessBiasReduce(GlobalTensor<DTYP
         int64_t cAligned = ((cCnt + this->alignMask) / this->alignPara) * this->alignPara;
         int64_t cGlobalOff = nStart + cStart;
 
-        Duplicate(this->ubTmp, 0.0f, cAligned);
+        // 偏置梯度的舍入误差随顺序累加链长度的平方根增长，T×batch 很大时会超出精度判据。
+        // 改为两级的归约：每批载入的行先在 UB 内两两成对求和（加法次数不变），各批的和再轮转
+        // 累加到多个累加器，最后合并。累加器放在 ubTmp 内，个数由列宽决定，不超过 BIAS_ACC_MAX。
+        const int64_t accFit = this->allocLength / cAligned;
+        const int64_t accCnt = (accFit < 1) ? 1 : ((accFit < BIAS_ACC_MAX) ? accFit : BIAS_ACC_MAX);
+        Duplicate(this->ubTmp, 0.0f, accCnt * cAligned);
         SyncVtoM2();
-        // fp32 行分批：每批 ROW_BATCH 行整块载入（多行快路径）后 UB 内 V 管逐行累加
+        // fp32 行分批：每批 ROW_BATCH 行整块载入（多行快路径）后 UB 内 V 管求和
         // （950PR 同管 RAW 互锁免事件），事件数降 ROW_BATCH 倍——原逐行 2 事件
         // × 2 平面是尾部 scalar 开销大头。fp16 受 CopyInRow 多行 staging pitch 限制保持逐行。
+        int64_t accIdx = 0;
         if constexpr (sizeof(DTYPE) == FLOAT_BYTES) {
             const int64_t rowBatch = (this->allocLength / cAligned) > 0 ? (this->allocLength / cAligned) : 1;
             for (int64_t r0 = 0; r0 < rows; r0 += rowBatch) {
@@ -406,18 +412,27 @@ __aicore__ inline void GruGradKernel<DTYPE>::ProcessBiasReduce(GlobalTensor<DTYP
                 // dx 回披(整行连续, 间隙 0)与转置(慢路径, 元素 pitch)是两套语义, 勿混。
                 CopyInRow(srcGm, this->ubTmp2, r0 * cols + cGlobalOff, rCnt, cCnt, cAligned, cols - cCnt);
                 SyncM2toV();
-                for (int64_t r = 0; r < rCnt; ++r) {
-                    Add(this->ubTmp, this->ubTmp, this->ubTmp2[r * cAligned], cAligned);
+                for (int64_t s = 1; s < rCnt; s += s) {
+                    for (int64_t r = 0; r + s < rCnt; r += 2 * s) {
+                        Add(this->ubTmp2[r * cAligned], this->ubTmp2[r * cAligned], this->ubTmp2[(r + s) * cAligned],
+                            cAligned);
+                    }
                 }
+                Add(this->ubTmp[accIdx * cAligned], this->ubTmp[accIdx * cAligned], this->ubTmp2, cAligned);
+                accIdx = (accIdx + 1 == accCnt) ? 0 : (accIdx + 1);
                 SyncVtoM2();
             }
         } else {
             for (int64_t r = 0; r < rows; ++r) {
                 CopyInRow(srcGm, this->ubTmp2, r * cols + cGlobalOff, 1, cCnt, cAligned, 0);
                 SyncM2toV();
-                Add(this->ubTmp, this->ubTmp, this->ubTmp2, cAligned);
+                Add(this->ubTmp[accIdx * cAligned], this->ubTmp[accIdx * cAligned], this->ubTmp2, cAligned);
+                accIdx = (accIdx + 1 == accCnt) ? 0 : (accIdx + 1);
                 SyncVtoM2();
             }
+        }
+        for (int64_t k = 1; k < accCnt; ++k) {
+            Add(this->ubTmp, this->ubTmp, this->ubTmp[k * cAligned], cAligned);
         }
         SyncVtoM3();
         CopyOutRow(dstGm, this->ubTmp, cGlobalOff, 1, cCnt, 0, cAligned);

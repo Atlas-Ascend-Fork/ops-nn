@@ -143,7 +143,31 @@ __aicore__ inline void GruGradKernel<DTYPE>::RunDwGemm2D(const GGemmPlan& p, Glo
         const int64_t mExt = (p.M - m0 < mBand) ? (p.M - m0) : mBand;
         const int64_t n0 = nb * nBand;
         const int64_t nExt = (p.N - n0 < nBand) ? (p.N - n0) : nBand;
-        RunGemmTiles(p, aGm, aRowPitch, bGm, bRowPitch, cGm, cRowPitch, m0, n0, mExt, nExt, true);
+        // K 方向分段累加：每段在 L0C 从零累加，首段直写、后续段原子累加到同一输出。
+        // 单链顺序累加的舍入误差随 sqrt(K) 增长（T×batch 大时 dw 偏大），分段后降为 sqrt(K/段数)。
+        // 段数按本 plan 的分块数计算，dw_ih 与 dw_hh 各自独立；分块数不足一段时不分段。
+        // SetAtomicAdd/SetAtomicNone 在标量侧生效，切换前后须用全流水栅栏等 Fixpipe 完成或排空。
+        const int64_t chunks = (p.K + p.kChunk - 1) / p.kChunk;
+        int64_t kSeg = chunks / DW_K_SEG_CHUNKS;
+        kSeg = kSeg < 1 ? 1 : kSeg;
+        kSeg = kSeg > DW_K_SEG_MAX ? DW_K_SEG_MAX : kSeg;
+        for (int64_t s = 0; s < kSeg; ++s) {
+            const int64_t c0 = chunks * s / kSeg;
+            const int64_t c1 = chunks * (s + 1) / kSeg;
+            if (c1 <= c0) {
+                continue;
+            }
+            if (s > 0) {
+                PipeBarrier<PIPE_ALL>(); // 等上一段 Fixpipe 落地后再切入原子模式
+                AscendC::SetAtomicAdd<float>();
+            }
+            RunGemmTiles(p, aGm, aRowPitch, bGm, bRowPitch, cGm, cRowPitch, m0, n0, mExt, nExt, true, false,
+                         c0 * p.kChunk, c1 * p.kChunk);
+            if (s > 0) {
+                PipeBarrier<PIPE_ALL>(); // 等本段原子累加落地后再退出原子模式
+                AscendC::SetAtomicNone();
+            }
+        }
     }
 }
 

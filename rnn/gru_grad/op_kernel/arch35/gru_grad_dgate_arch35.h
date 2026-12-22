@@ -213,9 +213,11 @@ __aicore__ inline void GruGradKernel<DTYPE>::RunGemmTiles(const GGemmPlan& p, Gl
                                                           int64_t aRowPitch, GlobalTensor<DTYPE>& bGm,
                                                           int64_t bRowPitch, GlobalTensor<float>& cGm,
                                                           int64_t cRowPitch, int64_t m0, int64_t n0, int64_t mExt,
-                                                          int64_t nExt, bool batched, bool pipelined)
+                                                          int64_t nExt, bool batched, bool pipelined, int64_t kFrom,
+                                                          int64_t kTo)
 {
-    if (mExt <= 0 || nExt <= 0) {
+    const int64_t kEnd = (kTo < 0 || kTo > p.K) ? p.K : kTo; // kTo<0 表示到 K 末尾
+    if (mExt <= 0 || nExt <= 0 || kEnd <= kFrom) {
         return;
     }
     // 批路径的 L1 足迹 = SUPER×(chunkA+chunkB), 超预算回退逐 chunk 路径
@@ -269,16 +271,18 @@ __aicore__ inline void GruGradKernel<DTYPE>::RunGemmTiles(const GGemmPlan& p, Gl
                     int64_t chunkIdx = 0;
                     bool firstK = true;
                     {
-                        const int64_t kSub = (p.K < p.kChunk) ? p.K : p.kChunk;
+                        const int64_t kSub = (kEnd - kFrom < p.kChunk) ? (kEnd - kFrom) : p.kChunk;
                         const int64_t kLoad = (kSub > ggcube::CUBE_BLOCK) ?
                                                   (kSub + ggcube::CUBE_BLOCK - 1) / ggcube::CUBE_BLOCK *
                                                       ggcube::CUBE_BLOCK :
                                                   kSub;
-                        ggcube::CopyInNd2Nz<DTYPE>(a1p[0], aGm[(m0 + mSub0) * aRowPitch], mSub, kSub, aRowPitch, mSub);
-                        ggcube::CopyInNd2Nz<DTYPE>(b1p[0], bGm[n0 + nSub0], kLoad, nLd0, bRowPitch, kLoad);
+                        ggcube::CopyInNd2Nz<DTYPE>(a1p[0], aGm[(m0 + mSub0) * aRowPitch + kFrom], mSub, kSub, aRowPitch,
+                                                   mSub);
+                        ggcube::CopyInNd2Nz<DTYPE>(b1p[0], bGm[kFrom * bRowPitch + n0 + nSub0], kLoad, nLd0, bRowPitch,
+                                                   kLoad);
                     }
-                    for (int64_t k0 = 0; k0 < p.K; k0 += p.kChunk) {
-                        const int64_t kSub = (p.K - k0 < p.kChunk) ? (p.K - k0) : p.kChunk;
+                    for (int64_t k0 = kFrom; k0 < kEnd; k0 += p.kChunk) {
+                        const int64_t kSub = (kEnd - k0 < p.kChunk) ? (kEnd - k0) : p.kChunk;
                         const int64_t kLoad = (kSub > ggcube::CUBE_BLOCK) ?
                                                   (kSub + ggcube::CUBE_BLOCK - 1) / ggcube::CUBE_BLOCK *
                                                       ggcube::CUBE_BLOCK :
@@ -302,8 +306,8 @@ __aicore__ inline void GruGradKernel<DTYPE>::RunGemmTiles(const GGemmPlan& p, Gl
                         } else {
                             ggcube::MmadAccum<float, DTYPE, DTYPE>(c, a2, b2, mSub, nSub, kSub);
                         }
-                        if (k0 + p.kChunk < p.K) {
-                            const int64_t kSubN = (p.K - k0 - p.kChunk < p.kChunk) ? (p.K - k0 - p.kChunk) : p.kChunk;
+                        if (k0 + p.kChunk < kEnd) {
+                            const int64_t kSubN = (kEnd - k0 - p.kChunk < p.kChunk) ? (kEnd - k0 - p.kChunk) : p.kChunk;
                             const int64_t kLoadN = (kSubN > ggcube::CUBE_BLOCK) ?
                                                        (kSubN + ggcube::CUBE_BLOCK - 1) / ggcube::CUBE_BLOCK *
                                                            ggcube::CUBE_BLOCK :
@@ -328,12 +332,12 @@ __aicore__ inline void GruGradKernel<DTYPE>::RunGemmTiles(const GGemmPlan& p, Gl
                 // 超块尾补 MTE1→MTE2(护下一超块 L1 重写)。终轮 GEMM(K=TS, kChunk
                 // L0B 压至 16 → 400 次串行 MTE2 等待)的喂给瓶颈解法。
                 bool firstK = true;
-                for (int64_t sc0 = 0; sc0 < p.K; sc0 += p.kChunk * SUPER) {
-                    int64_t nSc = (p.K - sc0 + p.kChunk - 1) / p.kChunk;
+                for (int64_t sc0 = kFrom; sc0 < kEnd; sc0 += p.kChunk * SUPER) {
+                    int64_t nSc = (kEnd - sc0 + p.kChunk - 1) / p.kChunk;
                     nSc = (nSc < SUPER) ? nSc : SUPER;
                     for (int64_t ci = 0; ci < nSc; ++ci) {
                         const int64_t k0 = sc0 + ci * p.kChunk;
-                        const int64_t kSub = (p.K - k0 < p.kChunk) ? (p.K - k0) : p.kChunk;
+                        const int64_t kSub = (kEnd - k0 < p.kChunk) ? (kEnd - k0) : p.kChunk;
                         const int64_t kLoad = (kSub > ggcube::CUBE_BLOCK) ?
                                                   (kSub + ggcube::CUBE_BLOCK - 1) / ggcube::CUBE_BLOCK *
                                                       ggcube::CUBE_BLOCK :
@@ -346,7 +350,7 @@ __aicore__ inline void GruGradKernel<DTYPE>::RunGemmTiles(const GGemmPlan& p, Gl
                     ggsync::WaitMte2ToMte1();
                     for (int64_t ci = 0; ci < nSc; ++ci) {
                         const int64_t k0 = sc0 + ci * p.kChunk;
-                        const int64_t kSub = (p.K - k0 < p.kChunk) ? (p.K - k0) : p.kChunk;
+                        const int64_t kSub = (kEnd - k0 < p.kChunk) ? (kEnd - k0) : p.kChunk;
                         const int64_t kLoad = (kSub > ggcube::CUBE_BLOCK) ?
                                                   (kSub + ggcube::CUBE_BLOCK - 1) / ggcube::CUBE_BLOCK *
                                                       ggcube::CUBE_BLOCK :
@@ -369,8 +373,8 @@ __aicore__ inline void GruGradKernel<DTYPE>::RunGemmTiles(const GGemmPlan& p, Gl
                 }
             } else {
             vanillaKLoop:
-                for (int64_t k0 = 0; k0 < p.K; k0 += p.kChunk) {
-                    const int64_t kSub = (p.K - k0 < p.kChunk) ? (p.K - k0) : p.kChunk;
+                for (int64_t k0 = kFrom; k0 < kEnd; k0 += p.kChunk) {
+                    const int64_t kSub = (kEnd - k0 < p.kChunk) ? (kEnd - k0) : p.kChunk;
                     // B 侧装载 K 填充到 16 倍数：SplitB 的 L1 布局公式仅在被 16 整除的 K 上实测
                     // （k=32/64/128/256）；非整除 K（如 3H=24、TS=21）的分组跨步落在未测区。
                     // Mmad 仍用真实 kSub——"k 恰好按值采用，pad 通道不贡献"（真机实测）。
@@ -397,7 +401,7 @@ __aicore__ inline void GruGradKernel<DTYPE>::RunGemmTiles(const GGemmPlan& p, Gl
                     ggcube::SplitA<DTYPE>(a2, a1, mSub, kSub);
                     ggcube::SplitB<DTYPE>(b2, b1, kLoad, nSub);
                     ggsync::WaitMte1ToM();
-                    if (k0 == 0) {
+                    if (k0 == kFrom) {
                         ggcube::MmadPlain<float, DTYPE, DTYPE>(c, a2, b2, mSub, nSub, kSub);
                     } else {
                         ggcube::MmadAccum<float, DTYPE, DTYPE>(c, a2, b2, mSub, nSub, kSub);
