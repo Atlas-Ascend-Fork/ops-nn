@@ -6,11 +6,11 @@
 |:-------------------------|:----------:|
 | <term>Ascend 960DT系列产品</term>                     |    √     |
 | <term>Ascend 950PR&950DT系列产品</term>                     |    √     |
-| <term>Atlas A3系列产品</term>    |    x     |
-| <term>Atlas A2系列产品</term>     |    x     |
-| <term>Atlas 200I/500 A2推理产品</term>                     |    x     |
-| <term>Atlas推理系列产品</term>                             |    x     |
-| <term>Atlas训练系列产品</term>                             |    x     |
+| <term>Atlas A3系列产品</term>    |    ×     |
+| <term>Atlas A2系列产品</term>     |    ×     |
+| <term>Atlas 200I/500 A2推理产品</term>                     |    ×     |
+| <term>Atlas推理系列产品</term>                             |    ×     |
+| <term>Atlas训练系列产品</term>                             |    ×     |
 
 ## 功能说明
 
@@ -47,7 +47,7 @@
     <tr>
       <td>orig_input_shape</td>
       <td>输入</td>
-      <td>原始输入的形状，描述前向AvgPoolV2的输入维度[N,C,H,W]或[N,H,W,C]。</td>
+      <td>原始输入的形状，描述前向AvgPoolV2的输入维度：3维时NCHW为[C,H,W]、NHWC为[H,W,C]，4维时NCHW为[N,C,H,W]、NHWC为[N,H,W,C]。</td>
       <td>INT32</td>
       <td>ND</td>
     </tr>
@@ -124,7 +124,7 @@
     <tr>
       <td>out_grad</td>
       <td>输出</td>
-      <td>输出的梯度张量，形状与orig_input_shape相同。</td>
+      <td>输出的梯度张量，形状与orig_input_shape张量所描述的形状相同。</td>
       <td>FLOAT16、FLOAT、BFLOAT16</td>
       <td>ND</td>
     </tr>
@@ -133,12 +133,12 @@
 ## 约束说明
 
 - **值域限制说明：**
-  - orig_input_shape：必须是一维张量，长度为4，描述[N,C,H,W]或[N,H,W,C]。
-  - input_grad：4D张量，支持FLOAT16、FLOAT、BFLOAT16类型。
+  - orig_input_shape：必须是一维张量，长度为3或4，描述原始输入形状：3维时NCHW为[C,H,W]、NHWC为[H,W,C]，4维时NCHW为[N,C,H,W]、NHWC为[N,H,W,C]。
+  - input_grad：3D或4D张量，支持FLOAT16、FLOAT、BFLOAT16类型。
   - ksize：长度为4，必须大于0，指定池化窗口大小。
   - strides：长度为4，必须大于0，指定滑动步长。
   - padding_mode：只支持"VALID"、"SAME"、"CALCULATED"三种模式。
-  - pads：长度为4，必须大于0，仅在padding_mode为"CALCULATED"时生效。不超过ksize对应位置的1/2。
+  - pads：支持长度为1、2或4，各元素必须大于等于0，不超过ksize对应位置的1/2，仅在padding_mode为"CALCULATED"时生效。
   - data_format：支持"NCHW"或"NHWC"。
   - global_pooling：若为true，ksize和pads将被忽略。
   - ceil_mode：若为true，使用ceil计算输出形状；否则使用floor。
@@ -149,4 +149,5 @@
 
 | 调用方式   | 样例代码           | 说明                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
+| 图模式接口 | [test_geir_avg_pool_v2_grad.cpp](examples/arch35/test_geir_avg_pool_v2_grad.cpp) | 通过IR [AvgPoolV2Grad](op_graph/avg_pool_v2_grad_proto.h)构图方式调用AvgPoolV2Grad算子。 |
 | aclnn接口  | [test_aclnn_avg_pool_v2_grad](examples/arch35/test_aclnn_avg_pool_v2_grad.cpp) | 通过[aclnnAvgPool2dBackward](../../pooling/avg_pool3_d_grad/docs/aclnnAvgPool2dBackward.md)接口方式调用AvgPoolV2Grad算子。 |

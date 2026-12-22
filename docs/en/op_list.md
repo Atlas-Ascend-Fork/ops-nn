@@ -4892,6 +4892,16 @@ All operator categories and operators provided by the project are as follows:
   </tr>
   <tr>
     <td>pooling</td>
+    <td><a href="../../pooling/avg_pool_grad/README_en.md">avg_pool_grad</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✗</td>
+    <td>✓</td>
+    <td>AI Core</td>
+    <td>Backward propagation of two-dimensional average pooling. Computes the input gradient of the forward two-dimensional average pooling.</td>
+  </tr>
+  <tr>
+    <td>pooling</td>
     <td><a href="../../pooling/avg_pool3_d/README_en.md">avg_pool3_d</a></td>
     <td>✓</td>
     <td>✓</td>

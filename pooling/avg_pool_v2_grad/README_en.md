@@ -8,11 +8,11 @@ English | [简体中文](./README.md)
 |:-------------------------|:----------:|
 | <term>Ascend 960DT products</term>                     |    √     |
 | <term>Ascend 950PR&950DT products</term>                     |    √     |
-| <term>Atlas A3 products</term>    |    x     |
-| <term>Atlas A2 products</term>     |    x     |
-| <term>Atlas 200I/500 A2 inference products</term>                     |    x     |
-| <term>Atlas inference products</term>                             |    x     |
-| <term>Atlas training products</term>                             |    x     |
+| <term>Atlas A3 products</term>    |    ×     |
+| <term>Atlas A2 products</term>     |    ×     |
+| <term>Atlas 200I/500 A2 inference products</term>                     |    ×     |
+| <term>Atlas inference products</term>                             |    ×     |
+| <term>Atlas training products</term>                             |    ×     |
 
 ## Function
 
@@ -49,7 +49,7 @@ Backpropagation of 2D average pooling, which computes the input gradient of the 
     <tr>
       <td>orig_input_shape</td>
       <td>Input</td>
-      <td>Shape of the original input, describing the input dimensions [N,C,H,W] or [N,H,W,C] of the forward AvgPoolV2.</td>
+      <td>Shape of the original input, describing the input dimensions of the forward AvgPoolV2: [C,H,W] for NCHW or [H,W,C] for NHWC when 3D, and [N,C,H,W] for NCHW or [N,H,W,C] for NHWC when 4D.</td>
       <td>INT32</td>
       <td>ND</td>
     </tr>
@@ -126,7 +126,7 @@ Backpropagation of 2D average pooling, which computes the input gradient of the 
     <tr>
       <td>out_grad</td>
       <td>Output</td>
-      <td>Output gradient tensor, with the same shape as orig_input_shape.</td>
+      <td>Output gradient tensor, with the same shape as described by the orig_input_shape tensor.</td>
       <td>FLOAT16, FLOAT, BFLOAT16</td>
       <td>ND</td>
     </tr>
@@ -135,12 +135,12 @@ Backpropagation of 2D average pooling, which computes the input gradient of the 
 ## Constraints
 
 - **Value range restrictions:**
-  - orig_input_shape: must be a 1D tensor of length 4, describing [N,C,H,W] or [N,H,W,C].
-  - input_grad: 4D tensor, supporting FLOAT16, FLOAT, and BFLOAT16 types.
+  - orig_input_shape: must be a 1D tensor of length 3 or 4, describing the original input shape: [C,H,W] for NCHW or [H,W,C] for NHWC when 3D, and [N,C,H,W] for NCHW or [N,H,W,C] for NHWC when 4D.
+  - input_grad: 3D or 4D tensor, supporting FLOAT16, FLOAT, and BFLOAT16 types.
   - ksize: length 4, must be greater than 0, specifying the pooling window size.
   - strides: length 4, must be greater than 0, specifying the sliding stride.
   - padding_mode: only the three modes "VALID", "SAME", and "CALCULATED" are supported.
-  - pads: length 4, must be greater than 0, and takes effect only when padding_mode is "CALCULATED". It must not exceed 1/2 of the value at the corresponding position of ksize.
+  - pads: length 1, 2, or 4; each element must be greater than or equal to 0 and must not exceed 1/2 of the value at the corresponding position of ksize; takes effect only when padding_mode is "CALCULATED".
   - data_format: "NCHW" and "NHWC" are supported.
   - global_pooling: if it is true, ksize and pads are ignored.
   - ceil_mode: if it is true, ceil is used to compute the output shape; otherwise, floor is used.
@@ -151,4 +151,5 @@ Backpropagation of 2D average pooling, which computes the input gradient of the 
 
 | Invocation method   | Sample code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
+| Graph mode invocation | [test_geir_avg_pool_v2_grad.cpp](examples/arch35/test_geir_avg_pool_v2_grad.cpp) | Invokes the AvgPoolV2Grad operator by constructing a graph with IR [AvgPoolV2Grad](op_graph/avg_pool_v2_grad_proto.h). |
 | aclnn invocation  | [test_aclnn_avg_pool_v2_grad](examples/arch35/test_aclnn_avg_pool_v2_grad.cpp) | Invokes the AvgPoolV2Grad operator through the [aclnnAvgPool2dBackward](../../pooling/avg_pool3_d_grad/docs/aclnnAvgPool2dBackward_en.md) interface. |
