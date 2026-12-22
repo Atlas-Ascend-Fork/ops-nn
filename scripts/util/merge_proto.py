@@ -121,13 +121,15 @@ def merge_op_proto(
             continue
         if proto_path.endswith("_proto.h"):
             op_name, op_def = match_op_proto(proto_path)
-            if op_def:
+            if op_def and op_name not in ops:
                 op_defs.append(op_def)
                 ops.add(op_name)
         if proto_path.endswith("_proto_extend.h"):
             results = match_op_proto_extend(proto_path, ops)
-            for _, op_def in results:
-                op_defs.append(op_def)
+            for op_name, op_def in results:
+                if op_name not in ops:
+                    op_defs.append(op_def)
+                    ops.add(op_name)
 
     # merge op_proto
     merged_content = f"""#ifndef OP_NN_PROTO_H_
