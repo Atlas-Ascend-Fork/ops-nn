@@ -43,6 +43,8 @@ class aclnnForeachRoundOffNumberExecutor(BaseApi):
                 output = [torch.zeros_like(t) for t in x]
             else:
                 output = torch._foreach_frac(x)
+        else:
+            raise ValueError(f"Unsupported roundMode: {roundMode}")
         return output
 
 
