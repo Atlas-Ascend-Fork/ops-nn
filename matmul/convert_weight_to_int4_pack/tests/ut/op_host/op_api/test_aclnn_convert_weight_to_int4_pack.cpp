@@ -9,6 +9,7 @@
  */
 #include <float.h>
 #include "acl/acl_rt.h"
+#include <algorithm>
 #include <array>
 #include <new>
 #include <stdexcept>
@@ -443,8 +444,39 @@ TEST_F(l2_ConvertWeightToINT4Pack_Dav3510_test, dav3510_invalid_float_nz_storage
 
 // Include the host implementation to exercise its internal ND-to-NZ conversion directly.
 static int whiteboxAllocationFailure = 0;
-static aclError WhiteboxMemcpy(void*, size_t, const void*, size_t, aclrtMemcpyKind)
+struct PackCopyBuffer {
+    std::vector<int32_t> input;
+    std::vector<uint8_t> output;
+    bool failWrite = false;
+    size_t reads = 0;
+    size_t writes = 0;
+};
+
+static thread_local PackCopyBuffer* packCopy = nullptr;
+static aclError WhiteboxMemcpy(void* dst, size_t capacity, const void* src, size_t count, aclrtMemcpyKind kind)
 {
+    if (packCopy != nullptr) {
+        if (count > capacity) {
+            return ACL_ERROR_FAILURE;
+        }
+        if (kind == ACL_MEMCPY_DEVICE_TO_HOST) {
+            ++packCopy->reads;
+            if (count != packCopy->input.size() * sizeof(int32_t)) {
+                return ACL_ERROR_FAILURE;
+            }
+            std::copy(packCopy->input.begin(), packCopy->input.end(), static_cast<int32_t*>(dst));
+            return ACL_SUCCESS;
+        }
+        if (kind == ACL_MEMCPY_HOST_TO_DEVICE) {
+            ++packCopy->writes;
+            if (!packCopy->failWrite) {
+                const auto* bytes = static_cast<const uint8_t*>(src);
+                packCopy->output.assign(bytes, bytes + count);
+                return ACL_SUCCESS;
+            }
+        }
+        return ACL_ERROR_FAILURE;
+    }
     int failure = whiteboxAllocationFailure;
     whiteboxAllocationFailure = 0;
     if (failure == 1) {
@@ -675,3 +707,186 @@ TEST_F(l2_ConvertWeightToINT4Pack_test, multigroup_nz_padding_preserves_groups)
         }
     }
 }
+
+namespace {
+class WeightPackArchTest : public testing::TestWithParam<NpuArch> {
+protected:
+    op::NpuArchManager arch{GetParam()};
+    PackCopyBuffer buffer;
+
+    void SetUp() override { packCopy = &buffer; }
+    void TearDown() override { packCopy = nullptr; }
+
+    aclnnStatus Pack(const aclTensor* input, aclTensor* output)
+    {
+        uint64_t workspace = 1;
+        aclOpExecutor* executor = nullptr;
+        auto status = ConvertWeightWhiteboxGetWorkspaceSize(input, output, &workspace, &executor);
+        if (status == ACLNN_SUCCESS) {
+            EXPECT_EQ(workspace, 0U);
+            EXPECT_EQ(executor, nullptr);
+            EXPECT_EQ(ConvertWeightWhiteboxRun(nullptr, workspace, executor, nullptr), ACLNN_SUCCESS);
+        }
+        return status;
+    }
+};
+
+TEST_P(WeightPackArchTest, SignedInt4LowNibbleFirst)
+{
+    buffer.input = {-8, 7, -1, 0, 1, -2, 3, -4};
+    auto input = TensorDesc({1, 8}, ACL_INT32, ACL_FORMAT_ND).ToAclType();
+    for (auto dtype : {ACL_INT4, ACL_INT32}) {
+        auto output = TensorDesc({1, dtype == ACL_INT4 ? 8 : 1}, dtype, ACL_FORMAT_ND).ToAclType();
+        ASSERT_EQ(Pack(input.get(), output.get()), ACLNN_SUCCESS);
+        EXPECT_EQ(buffer.output, (std::vector<uint8_t>{0x78, 0x0f, 0xe1, 0xc3}));
+    }
+    EXPECT_EQ(buffer.reads, 2U);
+    EXPECT_EQ(buffer.writes, 2U);
+}
+
+TEST_P(WeightPackArchTest, Fp4E2M1BothSignsAndSignedZero)
+{
+    const std::array<float, 16> values = {0.F,  0.5F,  1.F,  1.5F,  2.F,  3.F,  4.F,  6.F,
+                                          -0.F, -0.5F, -1.F, -1.5F, -2.F, -3.F, -4.F, -6.F};
+    buffer.input.resize(values.size());
+    auto* bytes = reinterpret_cast<const unsigned char*>(values.data());
+    std::copy_n(bytes, values.size() * sizeof(float), reinterpret_cast<unsigned char*>(buffer.input.data()));
+    auto input = TensorDesc({2, 8}, ACL_FLOAT, ACL_FORMAT_ND).ToAclType();
+    for (auto dtype : {ACL_FLOAT4_E2M1, ACL_FLOAT}) {
+        auto output = TensorDesc({2, dtype == ACL_FLOAT ? 1 : 8}, dtype, ACL_FORMAT_ND).ToAclType();
+        ASSERT_EQ(Pack(input.get(), output.get()), ACLNN_SUCCESS);
+        EXPECT_EQ(buffer.output, (std::vector<uint8_t>{0x10, 0x32, 0x54, 0x76, 0x98, 0xba, 0xdc, 0xfe}));
+    }
+    EXPECT_EQ(buffer.writes, 2U);
+}
+
+TEST_P(WeightPackArchTest, GroupedNzPaddingAcrossBothTileBoundaries)
+{
+    const std::vector<int64_t> blocks = GetParam() == Ops::Base::DAV_3510 ? std::vector<int64_t>{16, 32} :
+                                                                            std::vector<int64_t>{64};
+    for (int64_t c0 : blocks) {
+        SCOPED_TRACE(c0);
+        // Two groups with 17 rows and one pair of values in the last column tile.
+        int64_t cols = c0 + 2;
+        int64_t group = 17 * cols;
+        buffer.input.assign(2 * group, 0);
+        buffer.input[0] = 1;
+        buffer.input[16 * cols] = 2;
+        buffer.input[group - 1] = 3;
+        buffer.input[group] = 4;
+        buffer.input[group + c0] = 5;
+        auto input = TensorDesc({2, 17, cols}, ACL_INT32, ACL_FORMAT_ND).ToAclType();
+        auto output = TensorDesc({2, 17, cols}, ACL_INT4, ACL_FORMAT_FRACTAL_NZ, {group, cols, 1}, 0, {2, 2, 2, 16, c0})
+                          .ToAclType();
+        ASSERT_EQ(Pack(input.get(), output.get()), ACLNN_SUCCESS);
+        const size_t tileBytes = 16 * c0 / 2;
+        std::vector<uint8_t> expected(8 * tileBytes, 0);
+        expected[0] = 1;
+        expected[tileBytes] = 2;
+        expected[3 * tileBytes] = 0x30;
+        expected[4 * tileBytes] = 4;
+        expected[6 * tileBytes] = 5;
+        EXPECT_EQ(buffer.output, expected);
+        EXPECT_EQ(output->GetOriginalShape(), output->GetViewShape());
+    }
+}
+
+TEST_P(WeightPackArchTest, RejectsMalformedGroupedNzBeforeRead)
+{
+    for (auto dtype : {ACL_INT4, ACL_FLOAT4_E2M1, ACL_INT32, ACL_FLOAT}) {
+        SCOPED_TRACE(dtype);
+        const bool packed = dtype == ACL_INT32 || dtype == ACL_FLOAT;
+        const int64_t cols = packed ? 8 : 64;
+        const int64_t c0 = (GetParam() == Ops::Base::DAV_3510 ? 16 : 64) / (packed ? 8 : 1);
+        const std::vector<int64_t> shape = {2, cols / c0, 2, 16, c0};
+        auto weight = TensorDesc({2, 17, 64}, dtype == ACL_INT4 || dtype == ACL_INT32 ? ACL_INT32 : ACL_FLOAT,
+                                 ACL_FORMAT_ND)
+                          .ToAclType();
+        for (size_t axis = 0; axis < shape.size(); ++axis) {
+            SCOPED_TRACE(axis);
+            auto storage = shape;
+            ++storage[axis];
+            auto output = TensorDesc({2, 17, cols}, dtype, ACL_FORMAT_FRACTAL_NZ, {17 * cols, cols, 1}, 0, storage)
+                              .ToAclType();
+            EXPECT_EQ(Pack(weight.get(), output.get()), ACLNN_ERR_PARAM_INVALID);
+        }
+    }
+    EXPECT_EQ(buffer.reads, 0U);
+    EXPECT_EQ(buffer.writes, 0U);
+}
+
+TEST_P(WeightPackArchTest, RejectsViewAndStorageOffsetsOnEitherSide)
+{
+    const std::vector<int64_t> shape = {2, 16};
+    for (size_t index = 0; index < 4; ++index) {
+        SCOPED_TRACE(index);
+        auto input = TensorDesc(shape, ACL_INT32, ACL_FORMAT_ND, {16, 1}, index == 0 ? 16 : 0, {3, 16}).ToAclType();
+        auto output = TensorDesc(shape, ACL_INT4, ACL_FORMAT_ND, {16, 1}, index == 1 ? 16 : 0, {3, 16}).ToAclType();
+        input->SetStorageOffset(index == 2 ? 16 : 0);
+        output->SetStorageOffset(index == 3 ? 16 : 0);
+        EXPECT_EQ(Pack(input.get(), output.get()), ACLNN_ERR_PARAM_INVALID);
+    }
+    EXPECT_EQ(buffer.reads, 0U);
+}
+
+TEST_P(WeightPackArchTest, RejectsRowGapsOnEitherSide)
+{
+    auto input = TensorDesc({2, 16}, ACL_INT32, ACL_FORMAT_ND).ToAclType();
+    auto output = TensorDesc({2, 16}, ACL_INT4, ACL_FORMAT_ND).ToAclType();
+    auto stridedInput = TensorDesc({2, 16}, ACL_INT32, ACL_FORMAT_ND, {32, 1}, 0, {2, 32}).ToAclType();
+    auto stridedOutput = TensorDesc({2, 16}, ACL_INT4, ACL_FORMAT_ND, {32, 1}, 0, {2, 32}).ToAclType();
+    EXPECT_EQ(Pack(stridedInput.get(), output.get()), ACLNN_ERR_PARAM_INVALID);
+    EXPECT_EQ(Pack(input.get(), stridedOutput.get()), ACLNN_ERR_PARAM_INVALID);
+    EXPECT_EQ(buffer.reads, 0U);
+}
+
+TEST_P(WeightPackArchTest, RejectsInvalidDescriptorBeforeCopy)
+{
+    auto input = TensorDesc({2, 16}, ACL_INT32, ACL_FORMAT_ND).ToAclType();
+    auto output = TensorDesc({2, 16}, ACL_INT4, ACL_FORMAT_ND).ToAclType();
+    EXPECT_EQ(Pack(nullptr, output.get()), ACLNN_ERR_PARAM_NULLPTR);
+    EXPECT_EQ(Pack(input.get(), nullptr), ACLNN_ERR_PARAM_NULLPTR);
+    auto wrongFormat = TensorDesc({2, 16}, ACL_INT4, ACL_FORMAT_NCHW).ToAclType();
+    auto wrongType = TensorDesc({2, 16}, ACL_FLOAT4_E2M1, ACL_FORMAT_ND).ToAclType();
+    auto wrongRank = TensorDesc({1, 2, 16}, ACL_INT4, ACL_FORMAT_ND).ToAclType();
+    auto empty = TensorDesc({2, 0}, ACL_INT4, ACL_FORMAT_ND).ToAclType();
+    EXPECT_EQ(Pack(input.get(), wrongFormat.get()), ACLNN_ERR_PARAM_INVALID);
+    EXPECT_EQ(Pack(input.get(), wrongType.get()), ACLNN_ERR_PARAM_INVALID);
+    EXPECT_EQ(Pack(input.get(), wrongRank.get()), ACLNN_ERR_PARAM_INVALID);
+    EXPECT_EQ(Pack(input.get(), empty.get()), ACLNN_ERR_PARAM_INVALID);
+    EXPECT_EQ(buffer.reads, 0U);
+}
+
+TEST_P(WeightPackArchTest, RejectsWrongPackedView)
+{
+    auto input = TensorDesc({2, 16}, ACL_INT32, ACL_FORMAT_ND).ToAclType();
+    for (auto dtype : {ACL_INT4, ACL_INT32}) {
+        SCOPED_TRACE(dtype);
+        int64_t cols = dtype == ACL_INT4 ? 16 : 2;
+        auto shortRows = TensorDesc({1, cols}, dtype, ACL_FORMAT_ND).ToAclType();
+        auto shortCols = TensorDesc({2, cols - 1}, dtype, ACL_FORMAT_ND).ToAclType();
+        EXPECT_EQ(Pack(input.get(), shortRows.get()), ACLNN_ERR_PARAM_INVALID);
+        EXPECT_EQ(Pack(input.get(), shortCols.get()), ACLNN_ERR_PARAM_INVALID);
+    }
+    auto unaligned = TensorDesc({2, 10}, ACL_INT32, ACL_FORMAT_ND).ToAclType();
+    auto packed = TensorDesc({2, 1}, ACL_INT32, ACL_FORMAT_ND).ToAclType();
+    EXPECT_EQ(Pack(unaligned.get(), packed.get()), ACLNN_ERR_PARAM_INVALID);
+    EXPECT_EQ(buffer.reads, 0U);
+}
+
+TEST_P(WeightPackArchTest, FailedWriteReturnsRuntimeError)
+{
+    buffer.input = {1, -2};
+    buffer.failWrite = true;
+    auto input = TensorDesc({1, 2}, ACL_INT32, ACL_FORMAT_ND).ToAclType();
+    auto output = TensorDesc({1, 2}, ACL_INT4, ACL_FORMAT_ND).ToAclType();
+    EXPECT_EQ(Pack(input.get(), output.get()), ACLNN_ERR_RUNTIME_ERROR);
+    EXPECT_EQ(buffer.reads, 1U);
+    EXPECT_EQ(buffer.writes, 1U);
+    EXPECT_TRUE(buffer.output.empty());
+}
+
+INSTANTIATE_TEST_SUITE_P(Ascend950, WeightPackArchTest, testing::Values(Ops::Base::DAV_3510));
+INSTANTIATE_TEST_SUITE_P(Ascend960DT, WeightPackArchTest, testing::Values(Ops::Base::DAV_9201));
+INSTANTIATE_TEST_SUITE_P(Ascend960PR, WeightPackArchTest, testing::Values(Ops::Base::DAV_9202));
+} // namespace

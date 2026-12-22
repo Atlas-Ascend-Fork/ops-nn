@@ -215,8 +215,8 @@ static gert::Shape TransNd2Nz(const gert::Shape& inShape)
 
 static void SetNpuArch(DualLevelQuantBatchMatmulCompileInfo& compileInfo, const std::string& npuArch)
 {
-    static std::unordered_map<std::string, NpuArch> npuArchMap{{"DAV_3510", Ops::Base::DAV_3510},
-                                                               {"UnknowNpuArch", NpuArch::DAV_RESV}};
+    static std::unordered_map<std::string, NpuArch> npuArchMap{
+        {"DAV_3510", Ops::Base::DAV_3510}, {"DAV_9201", Ops::Base::DAV_9201}, {"UnknowNpuArch", NpuArch::DAV_RESV}};
     compileInfo.npuArch = npuArchMap.count(npuArch) > 0 ? npuArchMap[npuArch] : NpuArch::DAV_RESV;
 }
 
@@ -252,6 +252,9 @@ static void InitPlatformInfo(const std::string& npuArch, gert::TilingContext* ti
                           })";
     }
     GetPlatFormInfosDavAware(compileInfoStr, socInfos, aicoreSpec, intrinsics, npuArchInfos);
+    if (npuArch == "DAV_9201") {
+        npuArchInfos["NpuArch"] = "9201";
+    }
     aicoreSpec["cube_freq"] = "1650";
 
     if (aicNum > 0) {
@@ -446,6 +449,11 @@ void DualLevelQuantBatchMatmulTilingTestParam::Prepare(DualLevelQuantBatchMatmul
     ASSERT_NE(tilingParseFunc, nullptr);
     if (tilingParseResult) {
         ASSERT_EQ(tilingParseFunc(kernelHold.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
+        if (npuArch == "DAV_9201") {
+            EXPECT_EQ(compileInfo.npuArch, Ops::Base::DAV_9201);
+            EXPECT_EQ(compileInfo.aicNum, static_cast<uint32_t>(aicNum));
+            EXPECT_EQ(compileInfo.aivNum, static_cast<uint32_t>(aivNum));
+        }
     } else {
         ASSERT_EQ(tilingParseFunc(kernelHold.GetContext<gert::KernelContext>()), ge::GRAPH_FAILED);
     }
@@ -723,3 +731,4 @@ static void TestMultiThreadSeparate(const DualLevelQuantBatchMatmulTilingTestPar
         threadsInvoke[idx].join();
     }
 }
+INSTANTIATE_TEST_CASE_P(DLQBMM_DAV_9201, TestDualLevelQuantBatchMatmulTiling, testing::ValuesIn(GetParams("DAV_9201")));

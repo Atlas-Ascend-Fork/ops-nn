@@ -182,12 +182,12 @@ static aclTensor* CreateTensorDesc(const vector<int64_t>& viewShape, const aclDa
     }
 }
 
-static void TestOneParamCase(const DualLevelQuantMatmulNzTestParam& param)
+static void TestOneParamCase(const DualLevelQuantMatmulNzTestParam& param, NpuArch arch = Ops::Base::DAV_3510)
 {
     std::cout << "run case start: " << param.caseName << std::endl;
     // 引用op_api_ut_common中的符号，确保libop_api_ut_common.so被链接，从而提供LegacyCommonMgr桩
     (void)GetOpUtSrcPath();
-    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    op::NpuArchManager archManager(arch);
     aclTensor* x1 = CreateTensorDesc(param.x1, param.x1Type, param.x1Format, param.ctgsX1);
     aclTensor* x2 = CreateTensorDesc(param.x2, param.x2Type, param.x2Format, param.ctgsX2);
     aclTensor* x1Level0Scale = CreateTensorDesc(param.x1Level0Scale, param.x1Level0ScaleType, param.x1Level0ScaleFormat,
@@ -214,6 +214,12 @@ static void TestOneParamCase(const DualLevelQuantMatmulNzTestParam& param)
     std::cout << "run case end:" << param.caseName << std::endl;
     if (param.expectRet == ACLNN_SUCCESS) {
         EXPECT_NE(exe, nullptr);
+    }
+    delete exe;
+    for (auto* tensor : {x1, x2, x1Level0Scale, x2Level0Scale, x1Level1Scale, x2Level1Scale, biasOptional, y}) {
+        if (tensor != nullptr) {
+            aclDestroyTensor(tensor);
+        }
     }
 }
 
@@ -253,6 +259,76 @@ static DualLevelQuantMatmulNzTestParam MakeBaseParam(const string& caseName, acl
     p.expectRet = expectRet;
     return p;
 }
+
+namespace {
+TEST(DualLevelArchTest, RejectsUnsupported960PR)
+{
+    auto param = MakeBaseParam("unsupported_960pr", ACLNN_ERR_RUNTIME_ERROR);
+    TestOneParamCase(param, Ops::Base::DAV_9202);
+}
+
+class DualLevelScaleTest : public testing::TestWithParam<NpuArch> {};
+
+TEST_P(DualLevelScaleTest, AcceptsIndependentLevel1Layouts)
+{
+    for (bool x1Nd : {true, false}) {
+        SCOPED_TRACE(x1Nd);
+        auto param = MakeBaseParam("mixed_level1_layout");
+        param.x1Level1ScaleFormat = x1Nd ? ACL_FORMAT_ND : ACL_FORMAT_NCL;
+        param.x2Level1ScaleFormat = x1Nd ? ACL_FORMAT_NCL : ACL_FORMAT_ND;
+        param.yType = ACL_BF16;
+        param.isBiasOptionalNotNull = false;
+        TestOneParamCase(param, GetParam());
+    }
+}
+
+TEST_P(DualLevelScaleTest, RejectsNonContiguousWeightScales)
+{
+    auto param = MakeBaseParam("strided_weight_scale", ACLNN_ERR_PARAM_INVALID);
+    param.ctgsX2Level0Scale = NOT_CONTIGUOUS;
+    TestOneParamCase(param, GetParam());
+    param.ctgsX2Level0Scale = CONTIGUOUS;
+    param.ctgsX2Level1Scale = NOT_CONTIGUOUS;
+    TestOneParamCase(param, GetParam());
+}
+
+TEST_P(DualLevelScaleTest, RejectsWrongLevel0Rank)
+{
+    auto param = MakeBaseParam("invalid_level0_rank", ACLNN_ERR_PARAM_INVALID);
+    param.x2Level0Scale = {14 * 1536};
+    TestOneParamCase(param, GetParam());
+    param.x2Level0Scale = {1, 14, 1536};
+    TestOneParamCase(param, GetParam());
+}
+
+TEST_P(DualLevelScaleTest, RejectsFlattenedLevel1Pairs)
+{
+    auto param = MakeBaseParam("flattened_level1_pairs", ACLNN_ERR_PARAM_INVALID);
+    param.x2Level1ScaleFormat = ACL_FORMAT_ND;
+    param.x2Level1Scale = {1536, 224};
+    TestOneParamCase(param, GetParam());
+}
+
+TEST_P(DualLevelScaleTest, PackedKMustMatchAfterUnpacking)
+{
+    auto param = MakeBaseParam("one_level0_group");
+    param.x1 = {16, 512};
+    param.x2 = {1536, 256};
+    param.x1Level0Scale = {16, 1};
+    param.x2Level0Scale = {1, 1536};
+    param.x1Level1Scale = {16, 8, 2};
+    param.x2Level1Scale = {1536, 8, 2};
+    param.y = {16, 1536};
+    TestOneParamCase(param, GetParam());
+
+    param.x2.back() -= 1;
+    param.expectRet = ACLNN_ERR_PARAM_INVALID;
+    TestOneParamCase(param, GetParam());
+}
+
+INSTANTIATE_TEST_SUITE_P(Ascend950, DualLevelScaleTest, testing::Values(Ops::Base::DAV_3510));
+INSTANTIATE_TEST_SUITE_P(Ascend960DT, DualLevelScaleTest, testing::Values(Ops::Base::DAV_9201));
+} // namespace
 
 static vector<DualLevelQuantMatmulNzTestParam> MakeCasesParams()
 {

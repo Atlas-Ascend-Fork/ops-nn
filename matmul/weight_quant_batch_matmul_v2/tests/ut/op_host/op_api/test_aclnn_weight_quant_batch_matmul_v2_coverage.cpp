@@ -1298,3 +1298,196 @@ TEST_F(l2_weight_quant_batch_matmul_v2_cov_950, n_exceed_int32_invalid)
     auto* y = MakeTensor({16, 2147483648LL}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
     EXPECT_EQ(RunV2(x, weight, scale, nullptr, nullptr, nullptr, nullptr, 0, y), ACLNN_ERR_PARAM_INVALID);
 }
+
+namespace {
+class WeightQuantArchTest : public testing::TestWithParam<NpuArch> {
+protected:
+    NpuArchManager arch{GetParam()};
+    TensorDesc x{{16, 64}, ACL_FLOAT16, ACL_FORMAT_ND};
+    TensorDesc weight{{64, 32}, ACL_INT8, ACL_FORMAT_ND};
+    TensorDesc scale{{1, 32}, ACL_FLOAT16, ACL_FORMAT_ND};
+    TensorDesc out{{16, 32}, ACL_FLOAT16, ACL_FORMAT_ND};
+
+    aclnnStatus Query(int precision = 0, int group = 0, const aclTensor* bias = nullptr,
+                      const aclTensor* offset = nullptr)
+    {
+        auto a = x.ToAclType();
+        auto b = weight.ToAclType();
+        auto s = scale.ToAclType();
+        auto y = out.ToAclType();
+        const auto view = b->GetViewShape();
+        const auto storage = b->GetStorageShape();
+        const auto strides = b->GetViewStrides();
+        const auto dtype = s->GetDataType();
+        uint64_t workspace = 0;
+        aclOpExecutor* executor = nullptr;
+        auto status = aclnnWeightQuantBatchMatmulV3GetWorkspaceSize(a.get(), b.get(), s.get(), offset, nullptr, nullptr,
+                                                                    bias, group, precision, y.get(), &workspace,
+                                                                    &executor);
+        if (status == ACLNN_SUCCESS) {
+            EXPECT_NE(executor, nullptr);
+        }
+        delete executor;
+        EXPECT_EQ(b->GetViewShape(), view);
+        EXPECT_EQ(b->GetStorageShape(), storage);
+        EXPECT_EQ(b->GetViewStrides(), strides);
+        EXPECT_EQ(s->GetDataType(), dtype);
+        return status;
+    }
+};
+
+TEST_P(WeightQuantArchTest, V3PrecisionBounds)
+{
+    EXPECT_EQ(Query(0), ACLNN_SUCCESS);
+    EXPECT_EQ(Query(1), ACLNN_SUCCESS);
+    EXPECT_EQ(Query(-1), ACLNN_ERR_PARAM_INVALID);
+    EXPECT_EQ(Query(2), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_P(WeightQuantArchTest, RejectsIncompatibleOutput)
+{
+    out = TensorDesc({16, 31}, ACL_FLOAT16, ACL_FORMAT_ND);
+    EXPECT_EQ(Query(), ACLNN_ERR_PARAM_INVALID);
+    out = TensorDesc({15, 32}, ACL_FLOAT16, ACL_FORMAT_ND);
+    EXPECT_EQ(Query(), ACLNN_ERR_PARAM_INVALID);
+    out = TensorDesc({16, 32}, ACL_BF16, ACL_FORMAT_ND);
+    EXPECT_EQ(Query(), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_P(WeightQuantArchTest, RejectsNonMatrixInputs)
+{
+    weight = TensorDesc({1, 64, 32}, ACL_INT8, ACL_FORMAT_ND);
+    EXPECT_EQ(Query(), ACLNN_ERR_PARAM_INVALID);
+    weight = TensorDesc({64, 32}, ACL_INT8, ACL_FORMAT_ND);
+    x = TensorDesc({64}, ACL_FLOAT16, ACL_FORMAT_ND);
+    EXPECT_EQ(Query(), ACLNN_ERR_PARAM_INVALID);
+    x = TensorDesc({1, 16, 64}, ACL_FLOAT16, ACL_FORMAT_ND);
+    EXPECT_EQ(Query(), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_P(WeightQuantArchTest, RejectsGapsInMatrixRows)
+{
+    x = TensorDesc({16, 64}, ACL_FLOAT16, ACL_FORMAT_ND, {65, 1}, 0, {16, 65});
+    EXPECT_EQ(Query(), ACLNN_ERR_PARAM_INVALID);
+    x = TensorDesc({16, 64}, ACL_FLOAT16, ACL_FORMAT_ND);
+    weight = TensorDesc({64, 32}, ACL_INT8, ACL_FORMAT_ND, {33, 1}, 0, {64, 33});
+    EXPECT_EQ(Query(), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_P(WeightQuantArchTest, BiasMustMatchOutputChannels)
+{
+    auto bias = TensorDesc({32}, ACL_FLOAT16, ACL_FORMAT_ND).ToAclType();
+    EXPECT_EQ(Query(1, 0, bias.get()), ACLNN_SUCCESS);
+    auto shortBias = TensorDesc({31}, ACL_FLOAT16, ACL_FORMAT_ND).ToAclType();
+    EXPECT_EQ(Query(1, 0, shortBias.get()), ACLNN_ERR_PARAM_INVALID);
+    auto intBias = TensorDesc({32}, ACL_INT32, ACL_FORMAT_ND).ToAclType();
+    EXPECT_EQ(Query(1, 0, intBias.get()), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_P(WeightQuantArchTest, RejectsMismatchedAntiquantOffset)
+{
+    auto wrongType = TensorDesc({1, 32}, ACL_FLOAT, ACL_FORMAT_ND).ToAclType();
+    EXPECT_EQ(Query(0, 0, nullptr, wrongType.get()), ACLNN_ERR_PARAM_INVALID);
+    auto wrongShape = TensorDesc({1, 31}, ACL_FLOAT16, ACL_FORMAT_ND).ToAclType();
+    EXPECT_EQ(Query(0, 0, nullptr, wrongShape.get()), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_P(WeightQuantArchTest, Fp8BiasAndOffset)
+{
+    x = TensorDesc({16, 64}, ACL_BF16, ACL_FORMAT_ND);
+    scale = TensorDesc({1, 32}, ACL_BF16, ACL_FORMAT_ND);
+    out = TensorDesc({16, 32}, ACL_BF16, ACL_FORMAT_ND);
+    weight = TensorDesc({64, 32}, ACL_FLOAT8_E4M3FN, ACL_FORMAT_ND);
+    auto bias = TensorDesc({32}, ACL_BF16, ACL_FORMAT_ND).ToAclType();
+    EXPECT_EQ(Query(0, 0, bias.get()), ACLNN_SUCCESS);
+    auto fpBias = TensorDesc({32}, ACL_FLOAT, ACL_FORMAT_ND).ToAclType();
+    EXPECT_EQ(Query(0, 0, fpBias.get()), ACLNN_ERR_PARAM_INVALID);
+    auto offset = TensorDesc({1, 32}, ACL_BF16, ACL_FORMAT_ND).ToAclType();
+    EXPECT_EQ(Query(0, 0, nullptr, offset.get()), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_P(WeightQuantArchTest, MxScaleUsesPlatformLayout)
+{
+    weight = TensorDesc({64, 32}, ACL_FLOAT4_E2M1, ACL_FORMAT_ND);
+    const bool is950 = GetParam() == Ops::Base::DAV_3510;
+    scale = TensorDesc({2, 32}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND);
+    EXPECT_EQ(Query(0, 32), is950 ? ACLNN_SUCCESS : ACLNN_ERR_PARAM_INVALID);
+    for (auto format : {ACL_FORMAT_ND, ACL_FORMAT_NCL}) {
+        SCOPED_TRACE(format);
+        scale = TensorDesc({1, 32, 2}, ACL_FLOAT8_E8M0, format);
+        EXPECT_EQ(Query(0, 32), is950 ? ACLNN_ERR_PARAM_INVALID : ACLNN_SUCCESS);
+    }
+    scale = TensorDesc({1, 32, 1}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND);
+    EXPECT_EQ(Query(0, 32), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_P(WeightQuantArchTest, RejectsInvalidMxGroupAndChannelCount)
+{
+    weight = TensorDesc({64, 32}, ACL_FLOAT4_E2M1, ACL_FORMAT_ND);
+    const bool is950 = GetParam() == Ops::Base::DAV_3510;
+    scale = TensorDesc(is950 ? vector<int64_t>{2, 32} : vector<int64_t>{1, 32, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND);
+    EXPECT_EQ(Query(0, 16), ACLNN_ERR_PARAM_INVALID);
+    scale = TensorDesc(is950 ? vector<int64_t>{2, 31} : vector<int64_t>{1, 31, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND);
+    EXPECT_EQ(Query(0, 32), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_P(WeightQuantArchTest, PreservesCallerScaleWhenReinterpretingPackedTypes)
+{
+    if (GetParam() == Ops::Base::DAV_3510) {
+        weight = TensorDesc({64, 32}, ACL_FLOAT4_E2M1, ACL_FORMAT_ND);
+        scale = TensorDesc({2, 32}, ACL_UINT8, ACL_FORMAT_ND);
+        EXPECT_EQ(Query(0, 32), ACLNN_SUCCESS);
+    } else {
+        weight = TensorDesc({64, 32}, ACL_INT8, ACL_FORMAT_ND, {1, 64}, 0, {32, 64});
+        for (auto dtype : {ACL_INT64, ACL_UINT64}) {
+            SCOPED_TRACE(dtype);
+            scale = TensorDesc({1, 32}, dtype, ACL_FORMAT_ND, {1, 1}, 0, {32, 1});
+            EXPECT_EQ(Query(), ACLNN_SUCCESS);
+        }
+    }
+}
+
+TEST_P(WeightQuantArchTest, RejectsOffsetWithoutOutputScale)
+{
+    auto a = x.ToAclType();
+    auto b = weight.ToAclType();
+    auto s = scale.ToAclType();
+    auto y = out.ToAclType();
+    auto offset = TensorDesc({32}, ACL_FLOAT, ACL_FORMAT_ND).ToAclType();
+    EXPECT_EQ(RunV2(a.get(), b.get(), s.get(), nullptr, nullptr, offset.get(), nullptr, 0, y.get()),
+              ACLNN_ERR_PARAM_INVALID);
+    EXPECT_EQ(RunV3(a.get(), b.get(), s.get(), nullptr, nullptr, offset.get(), nullptr, 0, 0, y.get()),
+              ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_P(WeightQuantArchTest, RejectsInvalidWeightAndScaleFormats)
+{
+    if (GetParam() == Ops::Base::DAV_3510) {
+        weight = TensorDesc({64, 32}, ACL_INT8, ACL_FORMAT_NCHW);
+        EXPECT_EQ(Query(), ACLNN_ERR_PARAM_INVALID);
+    } else {
+        // DAV_92xx 会将非 NZ 权重转为 ND，用 INT8 NZ 的 C0 限制验证非法布局。
+        scale = TensorDesc({2, 32}, ACL_FLOAT16, ACL_FORMAT_ND);
+        weight = TensorDesc({64, 32}, ACL_INT8, ACL_FORMAT_FRACTAL_NZ, {32, 1}, 0, {2, 4, 16, 16});
+        EXPECT_EQ(Query(0, 32), ACLNN_SUCCESS);
+        weight = TensorDesc({64, 32}, ACL_INT8, ACL_FORMAT_FRACTAL_NZ, {32, 1}, 0, {4, 4, 16, 8});
+        EXPECT_EQ(Query(0, 32), ACLNN_ERR_PARAM_INVALID);
+    }
+    weight = TensorDesc({64, 32}, ACL_INT8, ACL_FORMAT_ND);
+    scale = TensorDesc({1, 32}, ACL_FLOAT16, ACL_FORMAT_NCHW);
+    EXPECT_EQ(Query(), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_P(WeightQuantArchTest, RejectsShortReductionAndStridedOutput)
+{
+    weight = TensorDesc({32, 32}, ACL_INT8, ACL_FORMAT_ND);
+    EXPECT_EQ(Query(), ACLNN_ERR_PARAM_INVALID);
+    weight = TensorDesc({64, 32}, ACL_INT8, ACL_FORMAT_ND);
+    out = TensorDesc({16, 32}, ACL_FLOAT16, ACL_FORMAT_ND, {64, 1}, 0, {16, 64});
+    EXPECT_EQ(Query(), ACLNN_ERR_PARAM_INVALID);
+}
+
+INSTANTIATE_TEST_SUITE_P(Ascend950, WeightQuantArchTest, testing::Values(Ops::Base::DAV_3510));
+INSTANTIATE_TEST_SUITE_P(Ascend960DT, WeightQuantArchTest, testing::Values(Ops::Base::DAV_9201));
+INSTANTIATE_TEST_SUITE_P(Ascend960PR, WeightQuantArchTest, testing::Values(Ops::Base::DAV_9202));
+} // namespace
