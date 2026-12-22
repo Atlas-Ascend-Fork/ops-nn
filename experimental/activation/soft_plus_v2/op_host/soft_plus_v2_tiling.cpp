@@ -102,7 +102,8 @@ static ge::graphStatus SoftPlusV2TilingFunc(gert::TilingContext* context)
     if (totalIdx <= 0) {
         SoftPlusV2TilingData* tiling = context->GetTilingData<SoftPlusV2TilingData>();
         OP_CHECK_NULL_WITH_CONTEXT(context, tiling);
-        memset_s(tiling, sizeof(SoftPlusV2TilingData), 0, sizeof(SoftPlusV2TilingData));
+        OP_CHECK_IF(memset_s(tiling, sizeof(SoftPlusV2TilingData), 0, sizeof(SoftPlusV2TilingData)) != EOK,
+                    OP_LOGE(context, "set tiling data error"), return ge::GRAPH_FAILED);
         context->SetBlockDim(1);
         return ge::GRAPH_SUCCESS;
     }

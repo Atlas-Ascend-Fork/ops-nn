@@ -136,10 +136,11 @@ static ge::graphStatus HardShrinkGradTilingFunc(gert::TilingContext* context)
 
     // Handle empty tensor
     if (totalNum == 0) {
-        context->SetBlockDim(1);
         HardShrinkGradTilingData* tiling = context->GetTilingData<HardShrinkGradTilingData>();
         OP_CHECK_NULL_WITH_CONTEXT(context, tiling);
-        memset_s(tiling, sizeof(HardShrinkGradTilingData), 0, sizeof(HardShrinkGradTilingData));
+        OP_CHECK_IF(memset_s(tiling, sizeof(HardShrinkGradTilingData), 0, sizeof(HardShrinkGradTilingData)) != EOK,
+                    OP_LOGE(context, "set tiling data error"), return ge::GRAPH_FAILED);
+        context->SetBlockDim(1);
         tiling->lambd = lambd;
         uint32_t dTypeVal = static_cast<uint32_t>(dataType);
         uint64_t useDoubleBuffer = 0;

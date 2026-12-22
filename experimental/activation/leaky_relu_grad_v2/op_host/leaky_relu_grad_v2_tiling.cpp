@@ -137,7 +137,8 @@ static ge::graphStatus LeakyReluGradV2TilingFunc(gert::TilingContext* context)
     if (totalIdx <= 0) {
         LeakyReluGradV2TilingData* tiling = context->GetTilingData<LeakyReluGradV2TilingData>();
         OP_CHECK_NULL_WITH_CONTEXT(context, tiling);
-        memset_s(tiling, sizeof(LeakyReluGradV2TilingData), 0, sizeof(LeakyReluGradV2TilingData));
+        OP_CHECK_IF(memset_s(tiling, sizeof(LeakyReluGradV2TilingData), 0, sizeof(LeakyReluGradV2TilingData)) != EOK,
+                    OP_LOGE(context, "set tiling data error"), return ge::GRAPH_FAILED);
         context->SetBlockDim(1);
         context->SetTilingKey(GET_TPL_TILING_KEY(ELEMENTWISE_TPL_SCH_MODE_0));
         return ge::GRAPH_SUCCESS;

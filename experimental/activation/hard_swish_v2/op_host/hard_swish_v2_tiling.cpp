@@ -128,7 +128,8 @@ static ge::graphStatus HardSwishV2TilingFunc(gert::TilingContext* context)
     if (totalIdx <= 0) {
         HardSwishV2TilingData* tiling = context->GetTilingData<HardSwishV2TilingData>();
         OP_CHECK_NULL_WITH_CONTEXT(context, tiling);
-        memset_s(tiling, sizeof(HardSwishV2TilingData), 0, sizeof(HardSwishV2TilingData));
+        OP_CHECK_IF(memset_s(tiling, sizeof(HardSwishV2TilingData), 0, sizeof(HardSwishV2TilingData)) != EOK,
+                    OP_LOGE(context, "set tiling data error"), return ge::GRAPH_FAILED);
         context->SetBlockDim(1);
         return ge::GRAPH_SUCCESS;
     }
