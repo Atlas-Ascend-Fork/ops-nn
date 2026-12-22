@@ -186,7 +186,7 @@ TEST_F(InplaceApplyPowerSignWorkspaceTest, RejectsInsufficientWorkspaceCapacity)
 
 TEST_F(InplaceApplyPowerSignWorkspaceTest, ValidationReportsSpecificErrorOnce)
 {
-    const char* codes[] = {"EZ0019", "EZ0019", "EZ0009", "EZ0010", "EZ0012",
+    const char* codes[] = {"EZ0019", "EZ0019", "EZ0009", "EZ0010", "EZ0009",
                            "EZ0009", "EZ0009", "EZ9999", "EZ9999", "EZ9999"};
     for (int scenario = 1; scenario <= 10; ++scenario) {
         SCOPED_TRACE(scenario);

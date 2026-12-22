@@ -145,6 +145,19 @@ TEST_F(SoftShrinkGradTilingTest, test_empty_tensor)
     DoTilingTest(shape, shape, ge::DT_FLOAT16, ge::GRAPH_SUCCESS);
 }
 
+TEST_F(SoftShrinkGradTilingTest, test_fp32_high_rank)
+{
+    for (size_t rank : {8U, 9U, 10U}) {
+        SCOPED_TRACE(rank);
+        gert::StorageShape shape;
+        for (size_t axis = 0; axis < rank; ++axis) {
+            shape.MutableOriginShape().AppendDim(2);
+            shape.MutableStorageShape().AppendDim(2);
+        }
+        DoTilingTest(shape, shape, ge::DT_FLOAT, ge::GRAPH_SUCCESS);
+    }
+}
+
 TEST_F(SoftShrinkGradTilingTest, UnsupportedDtypeIsReportedAtInputValidation)
 {
     auto& manager = ErrorManager::GetInstance();

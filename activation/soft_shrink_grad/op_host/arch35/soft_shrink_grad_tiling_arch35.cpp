@@ -118,19 +118,6 @@ static ge::graphStatus GetShapeAttrsInfo(gert::TilingContext* context, int64_t* 
     }
     auto inputShapeX = EnsureNotScalar(inputX->GetStorageShape());
 
-    // Rank validation: contract supports 0D-8D (proto.h: "within the range of 0D to 8D")
-    constexpr size_t MAX_SUPPORTED_RANK = 8;
-    OP_CHECK_IF(
-        inputGrad->GetStorageShape().GetDimNum() > MAX_SUPPORTED_RANK,
-        OP_LOGE_FOR_INVALID_SHAPEDIM(
-            opName, "input_grad", (std::to_string(inputGrad->GetStorageShape().GetDimNum()) + "D").c_str(), "0D to 8D"),
-        return ge::GRAPH_FAILED);
-    OP_CHECK_IF(
-        inputX->GetStorageShape().GetDimNum() > MAX_SUPPORTED_RANK,
-        OP_LOGE_FOR_INVALID_SHAPEDIM(opName, "input_x",
-                                     (std::to_string(inputX->GetStorageShape().GetDimNum()) + "D").c_str(), "0D to 8D"),
-        return ge::GRAPH_FAILED);
-
     // Shape validation: rank consistency
     OP_CHECK_IF(inputShapeGrad.GetDimNum() != inputShapeX.GetDimNum(),
                 OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(

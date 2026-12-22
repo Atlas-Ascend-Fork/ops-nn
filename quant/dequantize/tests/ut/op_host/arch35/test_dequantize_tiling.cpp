@@ -10,6 +10,7 @@
 
 #include "../../../../op_host/arch35/dequantize_tiling_arch35.h"
 #include <gtest/gtest.h>
+#include <cstring>
 #include "base/err_mgr.h"
 #include "tiling_context_faker.h"
 #include "tiling_case_executor.h"
@@ -188,18 +189,47 @@ TEST_F(DequantizeTilingTest, case10_int8_min_first)
     ExecuteTestCase(ctx, GRAPH_SUCCESS, 1, expect, {{0}});
 }
 
-// case11: rank 9 input/output is rejected
-TEST_F(DequantizeTilingTest, case11_rank9_rejected)
+TEST_F(DequantizeTilingTest, high_rank_broadcast_checked_before_axis_merging)
 {
     optiling::DequantizeCompileInfo ci = {64, 262144};
-    gert::TilingContextPara ctx(
-        "Dequantize",
-        {{{{{1, 1, 1, 1, 1, 1, 1, 1, 1}, {1, 1, 1, 1, 1, 1, 1, 1, 1}}, DT_INT8, FORMAT_ND},
-          {{{1}, {1}}, DT_FLOAT, FORMAT_ND},
-          {{{1}, {1}}, DT_FLOAT, FORMAT_ND}}},
-        {{{{{1, 1, 1, 1, 1, 1, 1, 1, 1}, {1, 1, 1, 1, 1, 1, 1, 1, 1}}, DT_FLOAT, FORMAT_ND}}},
-        {gert::TilingContextPara::OpAttr("mode", Ops::NN::AnyValue::CreateFrom<std::string>("MIN_COMBINED"))}, &ci);
-    ExecuteTestCase(ctx, GRAPH_FAILED);
+    const gert::Shape dense{2, 2, 2, 2, 2, 2, 2, 2, 2};
+    const gert::Shape mergeable{1, 1, 2, 1, 2, 1, 2, 1, 2};
+    const gert::Shape alternating{2, 1, 2, 1, 2, 1, 2, 1, 2};
+    const gert::Shape invalid{1, 4, 2, 1, 2, 1, 2, 1, 2};
+    auto makeContext = [&](const gert::Shape& data, const gert::Shape& range, const gert::Shape& result) {
+        auto storageShape = [](const gert::Shape& shape) {
+            gert::StorageShape result;
+            result.MutableOriginShape() = shape;
+            result.MutableStorageShape() = shape;
+            return result;
+        };
+        const auto dataShape = storageShape(data);
+        const auto rangeShape = storageShape(range);
+        const auto resultShape = storageShape(result);
+        return gert::TilingContextPara(
+            "Dequantize",
+            {{dataShape, DT_INT8, FORMAT_ND}, {rangeShape, DT_FLOAT, FORMAT_ND}, {rangeShape, DT_FLOAT, FORMAT_ND}},
+            {{resultShape, DT_FLOAT, FORMAT_ND}},
+            {gert::TilingContextPara::OpAttr("mode", Ops::NN::AnyValue::CreateFrom<std::string>("MIN_COMBINED"))}, &ci);
+    };
+
+    const gert::Shape mergedData{4, 2, 2, 2, 2, 2, 2, 2};
+    const gert::Shape mergedRange{1, 2, 1, 2, 1, 2, 1, 2};
+    TilingInfo highRank;
+    TilingInfo rank8;
+    ASSERT_TRUE(ExecuteTiling(makeContext(dense, mergeable, dense), highRank));
+    ASSERT_TRUE(ExecuteTiling(makeContext(mergedData, mergedRange, mergedData), rank8));
+    EXPECT_EQ(highRank.tilingKey, rank8.tilingKey);
+    EXPECT_EQ(highRank.blockNum, rank8.blockNum);
+    ASSERT_EQ(highRank.tilingDataSize, rank8.tilingDataSize);
+    EXPECT_EQ(std::memcmp(highRank.tilingData.get(), rank8.tilingData.get(), rank8.tilingDataSize), 0);
+
+    ExecuteTestCase(makeContext(dense, alternating, dense), GRAPH_FAILED);
+    ExecuteTestCase(makeContext(dense, invalid, dense), GRAPH_FAILED);
+    const gert::Shape rank10{2, 2, 2, 2, 2, 2, 2, 2, 2, 2};
+    TilingInfo flat;
+    ASSERT_TRUE(ExecuteTiling(makeContext(rank10, gert::Shape{1}, rank10), flat));
+    EXPECT_EQ(flat.tilingKey, 0);
 }
 
 // case12: rank 8 input/output is accepted

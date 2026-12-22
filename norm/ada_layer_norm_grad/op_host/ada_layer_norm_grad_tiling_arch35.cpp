@@ -56,7 +56,6 @@ static constexpr int64_t CUT_D_T_INPUT_NUM = 6;
 static constexpr int64_t CUT_D_FP32_CHUNK_NUM = 6;
 static constexpr int64_t CUT_D_CAST_OUT_NUM = 3;
 static constexpr uint8_t SCHEDULE_MODE = 1;
-static constexpr int64_t MAX_DIM_NUM = 8;
 static constexpr size_t MIN_DIM_NUM = 1;
 
 static inline int64_t CeilDiv(int64_t value, int64_t factor)
@@ -88,9 +87,9 @@ static bool AdaLayerNormGradArch35CheckScaleShape(const gert::TilingContext* con
         return false);
     const gert::Shape& scaleShape = scaleShapePtr->GetStorageShape();
     const int64_t dyDim = dyShape.GetDimNum();
-    if (dyDim < 2 || dyDim > MAX_DIM_NUM) {
+    if (dyDim < 2) {
         OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "dy", Ops::Base::ToString(dyShape).c_str(),
-                                              "dy rank must be between 2 and 8");
+                                              "dy rank must be at least 2");
         return false;
     }
     const int64_t scaleDim = scaleShape.GetDimNum();

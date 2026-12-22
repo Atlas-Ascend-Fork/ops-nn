@@ -161,6 +161,12 @@ TEST_F(InplaceApplyPowerSignTiling, inplace_apply_power_sign_tiling_fp32)
     DoTest(ge::DT_FLOAT, ge::FORMAT_ND, false, 0, {64, 10, 10, 32});
 }
 
+TEST_F(InplaceApplyPowerSignTiling, inplace_apply_power_sign_tiling_high_rank)
+{
+    DoTest(ge::DT_FLOAT, ge::FORMAT_ND, false, 0, {2, 2, 2, 2, 2, 2, 2, 2, 2});
+    DoTest(ge::DT_FLOAT, ge::FORMAT_ND, false, 0, {2, 2, 2, 2, 2, 2, 2, 2, 2, 2});
+}
+
 TEST_F(InplaceApplyPowerSignTiling, inplace_apply_power_sign_tiling_fp16)
 {
     DoTest(ge::DT_FLOAT16, ge::FORMAT_ND, false, 0, {64, 10, 10, 32});
