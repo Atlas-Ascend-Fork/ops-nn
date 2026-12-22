@@ -414,3 +414,43 @@ TEST_F(DuaQuantizeAddLayerNormTiling, err_ub_limit_ez1008)
     EXPECT_EQ(RunDqalnTilingErrCase(input_shape, gamma_shape), ge::GRAPH_FAILED);
     EXPECT_ERROR_CODE("EZ1008");
 }
+
+TEST_F(DuaQuantizeAddLayerNormTiling, err_x1_rank0_ez0011)
+{
+    // x1 为 0 维 -> tiling 入口 rank >= 1 校验拒绝 (EZ0011), 修复前会走 GetDim(SIZE_MAX) 越界
+    gert::StorageShape input_shape = {{}, {}};
+    gert::StorageShape gamma_shape = {{16}, {16}};
+    InitErrMgr();
+    EXPECT_EQ(RunDqalnTilingErrCase(input_shape, gamma_shape), ge::GRAPH_FAILED);
+    EXPECT_ERROR_CODE("EZ0011");
+}
+
+TEST_F(DuaQuantizeAddLayerNormTiling, err_numrow_mul_overflow_ez0009)
+{
+    // 单维即超过 UINT32_MAX，首维即触发累乘溢出防护 (EZ0009)
+    gert::StorageShape input_shape = {{4294967296LL, 4294967296LL, 16}, {4294967296LL, 4294967296LL, 16}};
+    gert::StorageShape gamma_shape = {{16}, {16}};
+    InitErrMgr();
+    EXPECT_EQ(RunDqalnTilingErrCase(input_shape, gamma_shape), ge::GRAPH_FAILED);
+    EXPECT_ERROR_CODE("EZ0009");
+}
+
+TEST_F(DuaQuantizeAddLayerNormTiling, err_numrow_mul_overflow_multi_dim_ez0009)
+{
+    // 各维都在 UINT32_MAX 内，但累乘后 4294967295^2 溢出 int64；防护须在第二轮拦截，避免回绕后绕过上界校验 (EZ0009)
+    gert::StorageShape input_shape = {{4294967295LL, 4294967295LL, 16}, {4294967295LL, 4294967295LL, 16}};
+    gert::StorageShape gamma_shape = {{16}, {16}};
+    InitErrMgr();
+    EXPECT_EQ(RunDqalnTilingErrCase(input_shape, gamma_shape), ge::GRAPH_FAILED);
+    EXPECT_ERROR_CODE("EZ0009");
+}
+
+TEST_F(DuaQuantizeAddLayerNormTiling, err_lastdim_overflow_ez0009)
+{
+    // 末维 3000000000 > INT32_MAX -> 收窄到 int32 前显式拦截 (EZ0009)
+    gert::StorageShape input_shape = {{2, 3000000000LL}, {2, 3000000000LL}};
+    gert::StorageShape gamma_shape = {{3000000000LL}, {3000000000LL}};
+    InitErrMgr();
+    EXPECT_EQ(RunDqalnTilingErrCase(input_shape, gamma_shape), ge::GRAPH_FAILED);
+    EXPECT_ERROR_CODE("EZ0009");
+}

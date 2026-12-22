@@ -13,6 +13,7 @@
  * \brief
  */
 #include <iostream>
+#include <limits>
 #include <vector>
 #include "dua_quantize_add_layer_norm_tiling.h"
 
@@ -115,14 +116,25 @@ static bool GetAndSetAttrs(gert::TilingContext* context, DuaQuantizeAddLayerNorm
     return true;
 }
 
-static inline void GetRowCols(gert::TilingContext* context, int64_t& numRow, int32_t& numLastDim)
+static inline void GetRowCols(const gert::Shape& x1Shape, int64_t& numRow, int64_t& numLastDim)
 {
+    const size_t dimNum = x1Shape.GetDimNum();
     numRow = 1;
-    for (size_t i = 0; i < context->GetInputShape(0)->GetStorageShape().GetDimNum() - 1; i++) {
-        numRow *= context->GetInputShape(0)->GetStorageShape().GetDim(i);
+    numLastDim = 1;
+    // 0 维输入时 dimNum - 1 会回绕成 SIZE_MAX, 这里提前返回, 不依赖调用方的前置 rank 校验
+    if (dimNum == 0UL) {
+        return;
     }
-    numLastDim = context->GetInputShape(0)->GetStorageShape().GetDim(
-        context->GetInputShape(0)->GetStorageShape().GetDimNum() - 1);
+    numLastDim = x1Shape.GetDim(dimNum - 1);
+    for (size_t i = 0; i + 1 < dimNum; i++) {
+        const int64_t dim = x1Shape.GetDim(i);
+        // 前导维乘积超过 UINT32_MAX 时置超限哨兵并退出，避免 int64 有符号乘法溢出(UB)绕过 numRow 上界校验
+        if (dim > 0 && numRow > static_cast<int64_t>(UINT32_MAX) / dim) {
+            numRow = static_cast<int64_t>(UINT32_MAX) + 1;
+            return;
+        }
+        numRow *= dim;
+    }
 }
 
 static inline void SetOptInputs(gert::TilingContext* context, DuaQuantizeAddLayerNormTilingData* tiling)
@@ -141,12 +153,12 @@ static inline void SetOptInputs(gert::TilingContext* context, DuaQuantizeAddLaye
     }
 }
 
-static inline void SetTilingData(DuaQuantizeAddLayerNormTilingData* tiling, int64_t numRow, int32_t numLastDim,
+static inline void SetTilingData(DuaQuantizeAddLayerNormTilingData* tiling, int64_t numRow, int64_t numLastDim,
                                  int64_t numCore, int64_t nlFirstDimPerCore)
 {
     tiling->set_numCore(numCore);
     tiling->set_numRow(numRow);
-    tiling->set_numLastDim(numLastDim);
+    tiling->set_numLastDim(static_cast<uint32_t>(numLastDim));
     tiling->set_nlFirstDimPerCore(nlFirstDimPerCore);
     if (nlFirstDimPerCore == 0LL) {
         return;
@@ -166,7 +178,7 @@ static inline void SetTilingData(DuaQuantizeAddLayerNormTilingData* tiling, int6
     tiling->set_colMoveCnt(1);
     tiling->set_colTail(1);
 
-    OP_LOGD("DuaQuantizeAddLayerNorm", "numCore:%ld, numLastDim:%d, numRow:%d, nlFirstDimPerCore:%ld, aveNum:%f",
+    OP_LOGD("DuaQuantizeAddLayerNorm", "numCore:%ld, numLastDim:%ld, numRow:%ld, nlFirstDimPerCore:%ld, aveNum:%f",
             numCore, numLastDim, numRow, nlFirstDimPerCore, aveNum);
 }
 
@@ -183,9 +195,25 @@ static ge::graphStatus Tiling4DuaQuantizeAddLayerNorm(gert::TilingContext* conte
     OP_CHECK_IF(!res, OP_LOGE_WITHOUT_REPORT("DuaQuantizeAddLayerNorm", "GetAndSetAttrs Failed"),
                 return ge::GRAPH_FAILED);
 
+    const auto* x1Shape = context->GetInputShape(0);
+    OP_CHECK_IF(x1Shape == nullptr,
+                ReportTilingStageError(context->GetNodeName(),
+                                       "the x1 input shape is null; check the graph construction on the node"),
+                return ge::GRAPH_FAILED);
+    // arch22 没有 arch35 EnsureNotScalar 的标量归一化路径（内核侧也不支持标量布局），修复前 rank-0 会命中
+    // GetDimNum()-1 的越界读；本 PR 在入口按参数错误拒绝，与 arch35 把 scalar 归一化为 {1} 属于有意的架构差异。
+    OP_CHECK_IF(x1Shape->GetStorageShape().GetDimNum() == 0,
+                OP_LOGE_FOR_INVALID_SHAPEDIM(context->GetNodeName(), "x1",
+                                             std::to_string(x1Shape->GetStorageShape().GetDimNum()), ">= 1"),
+                return ge::GRAPH_FAILED);
     int64_t numRow = 1;
-    int32_t numLastDim = 1;
-    GetRowCols(context, numRow, numLastDim);
+    int64_t numLastDim = 1;
+    GetRowCols(x1Shape->GetStorageShape(), numRow, numLastDim);
+    OP_CHECK_IF(numLastDim > static_cast<int64_t>(std::numeric_limits<int32_t>::max()),
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "x1", std::to_string(numLastDim),
+                                                      "the last dim must fit in int32 for UB usage and tiling"),
+                return ge::GRAPH_FAILED);
+    const int32_t numLastDim32 = static_cast<int32_t>(numLastDim);
 
     OP_CHECK_IF(numRow > static_cast<int64_t>(UINT32_MAX),
                 OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON("DuaQuantizeAddLayerNorm", "x1", std::to_string(numRow).c_str(),
@@ -197,7 +225,7 @@ static ge::graphStatus Tiling4DuaQuantizeAddLayerNorm(gert::TilingContext* conte
     int64_t numCore = CEIL_DIV(numRow, nlFirstDimPerCore);
 
     int32_t dataTypeSize = GetSizeByDataType(context->GetInputDesc(0)->GetDataType());
-    OP_CHECK_IF(!(CheckUbLimit(ubSize, numLastDim, dataTypeSize)),
+    OP_CHECK_IF(!(CheckUbLimit(ubSize, numLastDim32, dataTypeSize)),
                 ReportTilingStageError(context->GetNodeName(),
                                        "the tiling requires more UB than the platform provides for the given "
                                        "input; reduce the last-dim size of x1 or check the SoC UB capacity"),
