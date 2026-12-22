@@ -69,6 +69,7 @@ enum class ComputeMode : uint64_t {
     SINGLE_ROW = 2,
     SPLIT = 3,
     REDUCE_EMPTY = 4,
+    SPLIT_N = 5,
 };
 
 enum class Y3Mode : uint64_t {
@@ -135,6 +136,8 @@ struct AddRmsNormDynamicQuantRegbaseTilingParams {
     uint64_t mPerCore{0};
     uint64_t mLastCore{0};
     uint64_t usedCoreNum{0};
+    uint64_t coresPerRow{1};
+    uint32_t cachedTiles{0};
     // Workspace
     uint64_t workspaceSize{0};
     // Tiling key parmas
@@ -203,7 +206,7 @@ public:
     AddRmsNormDynamicQuantRegbaseTilingParams tilingParams;
 
     ge::graphStatus SetInputParams() override;
-    uint64_t CalUBTotalSize(uint64_t baseM, uint64_t baseN, const uint32_t tilingType);
+    uint64_t CalNormalUbSize(uint64_t baseM, uint64_t baseN);
     int64_t CalFullLoadBaseM(uint64_t baseN, int64_t& tmpPower);
     uint64_t CalUsedSize(uint64_t baseM, uint64_t baseNB8Align, uint64_t baseNB32Align, uint64_t baseNDtypeAlign,
                          int64_t firstVcaddLength);

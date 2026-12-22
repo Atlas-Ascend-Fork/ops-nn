@@ -15,6 +15,15 @@
 #ifndef ADD_RMS_NORM_DYNAMIC_QUANT_TILING_DATA_H_
 #define ADD_RMS_NORM_DYNAMIC_QUANT_TILING_DATA_H_
 
+namespace AddRmsNormDynamicQuantSplit {
+constexpr uint32_t SEGMENT_ALIGN = 256;
+constexpr uint32_t MAX_TILE = 8192; // ReduceSumRstd reads at most one VL of 128-element partials.
+constexpr uint32_t MAX_GROUP = 64;  // One fp32 VL for the cross-core sum.
+constexpr uint32_t CACHE_LEVELS = 64;
+constexpr uint32_t SLOT_BYTES = 64;
+constexpr uint32_t PHASES = 2;
+} // namespace AddRmsNormDynamicQuantSplit
+
 struct AddRmsNormDynamicQuantRegbaseTilingData {
     uint64_t numM;
     uint64_t numN;
@@ -33,6 +42,7 @@ struct AddRmsNormDynamicQuantRegbaseTilingData {
     uint32_t hasBeta;
     uint32_t outQuant1Flag;
     uint32_t outQuant2Flag;
+    uint32_t cachedTiles; // Split only, per row. Uses the previous tail padding.
 };
 
 struct AddRmsNormDynamicQuantEmptyTilingData {

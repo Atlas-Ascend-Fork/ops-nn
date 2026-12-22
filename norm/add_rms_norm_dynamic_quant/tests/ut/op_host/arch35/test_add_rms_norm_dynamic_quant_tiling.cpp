@@ -103,7 +103,8 @@ static void ExecuteTestCase(gert::StorageShape input_shape, gert::StorageShape g
                             gert::StorageShape out_shape, gert::StorageShape reduce_shape, int num_inputs,
                             ge::DataType input_dtype, ge::DataType output_dtype, std::vector<bool> output_mask,
                             int64_t dst_type, int expected_tiling_key, float epsilon = 0.01f,
-                            ge::graphStatus status = ge::GRAPH_SUCCESS, int invalidSmooth = 0)
+                            ge::graphStatus status = ge::GRAPH_SUCCESS, int invalidSmooth = 0,
+                            int32_t deterministicLevel = 0)
 {
     gert::StorageShape smooth1 = invalidSmooth == 1 ? gert::StorageShape({5}, {5}) : gamma_shape;
     gert::StorageShape smooth2 = invalidSmooth == 2 ? gert::StorageShape({5}, {5}) : gamma_shape;
@@ -112,7 +113,7 @@ static void ExecuteTestCase(gert::StorageShape input_shape, gert::StorageShape g
                    "Intrinsic_fix_pipe_l0c2out": false, "Intrinsic_data_move_l12ub": true, "Intrinsic_data_move_l0c2ub": true, "Intrinsic_data_move_out2l1_nd2nz": false,
                    "UB_SIZE": 254976, "L2_SIZE": 33554432, "L1_SIZE": 524288,
                    "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
-                   "CORE_NUM": 64}
+                   "CORE_NUM": 64, "vector_core_cnt": 64}
                    })";
     map<string, string> soc_infos;
     map<string, string> aicore_spec;
@@ -182,6 +183,7 @@ static void ExecuteTestCase(gert::StorageShape input_shape, gert::StorageShape g
                             {"output_mask", Ops::NN::AnyValue::CreateFrom<std::vector<bool>>(output_mask)},
                             {"dst_type", Ops::NN::AnyValue::CreateFrom<int64_t>(dst_type)}})
                 .TilingData(param.get())
+                .DeterministicLevelInfo(deterministicLevel)
                 .Workspace(ws_size)
                 .Build();
         } else if (num_inputs == 5) {
@@ -207,6 +209,7 @@ static void ExecuteTestCase(gert::StorageShape input_shape, gert::StorageShape g
                             {"output_mask", Ops::NN::AnyValue::CreateFrom<std::vector<bool>>(output_mask)},
                             {"dst_type", Ops::NN::AnyValue::CreateFrom<int64_t>(dst_type)}})
                 .TilingData(param.get())
+                .DeterministicLevelInfo(deterministicLevel)
                 .Workspace(ws_size)
                 .Build();
         } else {
@@ -231,6 +234,7 @@ static void ExecuteTestCase(gert::StorageShape input_shape, gert::StorageShape g
                             {"output_mask", Ops::NN::AnyValue::CreateFrom<std::vector<bool>>(output_mask)},
                             {"dst_type", Ops::NN::AnyValue::CreateFrom<int64_t>(dst_type)}})
                 .TilingData(param.get())
+                .DeterministicLevelInfo(deterministicLevel)
                 .Workspace(ws_size)
                 .Build();
         }
@@ -249,6 +253,59 @@ static void ExecuteTestCase(gert::StorageShape input_shape, gert::StorageShape g
     }
     auto tiling_key = tiling_context->GetTilingKey();
     ASSERT_EQ(tiling_key, expected_tiling_key);
+    const auto mode = tiling_key & 0xf;
+    if (mode != COMPUTE_MODE_SPLIT && mode != COMPUTE_MODE_SPLIT_N) {
+        return;
+    }
+    const auto* data = reinterpret_cast<const AddRmsNormDynamicQuantRegbaseTilingData*>(
+        tiling_context->GetRawTilingData()->GetData());
+    ASSERT_NE(data, nullptr);
+    ASSERT_EQ(data->numN, static_cast<uint64_t>(gamma_shape.GetStorageShape().GetDim(0)));
+    ASSERT_EQ(compile_info.totalCoreNum, 64U);
+    auto* workspace = tiling_context->GetWorkspaceSizes(1);
+    ASSERT_NE(workspace, nullptr);
+    const uint64_t blocks = tiling_context->GetBlockDim();
+    if (mode == COMPUTE_MODE_SPLIT_N) {
+        EXPECT_EQ(tiling_context->GetScheduleMode(), 1);
+        auto platform = platform_ascendc::PlatformAscendC(tiling_context->GetPlatformInfo());
+        EXPECT_EQ(workspace[0], platform.GetLibApiWorkSpaceSize() + blocks * 128);
+        EXPECT_EQ(blocks % data->numM, 0U);
+        EXPECT_EQ(data->mPerCore, 1U);
+    } else {
+        EXPECT_EQ(workspace[0], 16U * 1024 * 1024);
+        EXPECT_EQ((blocks - 1) * data->mPerCore + data->mLastCore, data->numM);
+    }
+    EXPECT_EQ(data->baseNDtypeAlign, data->baseN);
+    EXPECT_EQ(data->baseNReduceAlign, data->baseN);
+    EXPECT_EQ(data->powerSplit, data->baseN);
+    if (data->numN == 20480) {
+        EXPECT_EQ(blocks, 15U);
+        EXPECT_EQ(data->baseN, 4096U);
+        EXPECT_EQ(data->powerLoop, 1U);
+        EXPECT_EQ(data->cachedTiles, 1U);
+    } else if (data->numN == (1ULL << 32)) {
+        EXPECT_EQ(blocks, 64U);
+        EXPECT_EQ(data->baseN, 4096U);
+        EXPECT_EQ(data->powerLoop, 16384U);
+        EXPECT_EQ(data->cachedTiles, 8U);
+    } else if (data->numN == 32768) {
+        EXPECT_EQ(blocks, 64U);
+        EXPECT_EQ(data->baseN, 8192U);
+        EXPECT_EQ(data->powerLoop, 4U);
+        EXPECT_EQ(data->cachedTiles, 2U);
+    } else if (data->numM == 513) {
+        EXPECT_EQ(blocks, 57U);
+        EXPECT_EQ(data->baseM, 2U);
+        EXPECT_EQ(data->baseN, 4096U);
+        EXPECT_EQ(data->powerLoop, 32U);
+        EXPECT_EQ(data->cachedTiles, 3U);
+    } else {
+        EXPECT_EQ(blocks, data->numM);
+        EXPECT_EQ(data->baseM, 1U);
+        EXPECT_EQ(data->baseN, 4096U);
+        EXPECT_EQ(data->powerLoop, 32U);
+        EXPECT_EQ(data->cachedTiles, 7U);
+    }
 }
 
 // ========== Input FLOAT16, output INT8 ==========
@@ -305,7 +362,7 @@ TEST_F(AddRmsNormDynamicQuantTilingArch35, add_rms_norm_dynamic_quant_tiling_reg
     gert::StorageShape reduce_shape = {{3, 1}, {3, 1}};
 
     ExecuteTestCase(input_shape, gamma_shape, out_shape, reduce_shape, 5, ge::DT_FLOAT16, ge::DT_INT8, {true, true}, 2,
-                    3);
+                    5);
 }
 
 TEST_F(AddRmsNormDynamicQuantTilingArch35, add_rms_norm_dynamic_quant_tiling_regbase_tiling_large_m_small_n)
@@ -373,7 +430,7 @@ TEST_F(AddRmsNormDynamicQuantTilingArch35, add_rms_norm_dynamic_quant_tiling_reg
     gert::StorageShape reduce_shape = {{3, 1}, {3, 1}};
 
     ExecuteTestCase(input_shape, gamma_shape, out_shape, reduce_shape, 5, ge::DT_FLOAT16, ge::DT_HIFLOAT8, {true, true},
-                    34, 3);
+                    34, 5);
 }
 
 TEST_F(AddRmsNormDynamicQuantTilingArch35, add_rms_norm_dynamic_quant_tiling_regbase_tiling_large_m_small_n_hifloat8)
@@ -430,7 +487,7 @@ TEST_F(AddRmsNormDynamicQuantTilingArch35, add_rms_norm_dynamic_quant_tiling_reg
     gert::StorageShape reduce_shape = {{3, 1}, {3, 1}};
 
     ExecuteTestCase(input_shape, gamma_shape, out_shape, reduce_shape, 5, ge::DT_FLOAT16, ge::DT_FLOAT8_E5M2, {}, 35,
-                    3);
+                    5);
 }
 
 TEST_F(AddRmsNormDynamicQuantTilingArch35, add_rms_norm_dynamic_quant_tiling_regbase_tiling_large_m_small_n_float8_e5m2)
@@ -487,7 +544,7 @@ TEST_F(AddRmsNormDynamicQuantTilingArch35, add_rms_norm_dynamic_quant_tiling_reg
     gert::StorageShape reduce_shape = {{3, 1}, {3, 1}};
 
     ExecuteTestCase(input_shape, gamma_shape, out_shape, reduce_shape, 5, ge::DT_FLOAT16, ge::DT_FLOAT8_E4M3FN,
-                    {true, true}, 36, 3);
+                    {true, true}, 36, 5);
 }
 
 TEST_F(AddRmsNormDynamicQuantTilingArch35,
@@ -558,5 +615,26 @@ TEST_F(AddRmsNormDynamicQuantTilingArch35, add_rms_norm_dynamic_quant_tiling_reg
     gert::StorageShape reduce_shape = {{1}, {1}};
 
     ExecuteTestCase(input_shape, gamma_shape, out_shape, reduce_shape, 5, ge::DT_FLOAT16, ge::DT_INT8, {true, true}, 2,
-                    3);
+                    5);
+}
+
+TEST_F(AddRmsNormDynamicQuantTilingArch35, split_rows_and_batch_invariant)
+{
+    constexpr int64_t cols = 65537;
+    for (int64_t rows : {3, 33, 64, 513}) {
+        const int32_t level = rows == 3 ? 3 : 0;
+        gert::StorageShape x = {{rows, cols}, {rows, cols}};
+        gert::StorageShape gamma = {{cols}, {cols}};
+        gert::StorageShape scale = {{rows}, {rows}};
+        ExecuteTestCase(x, gamma, x, scale, 6, ge::DT_BF16, ge::DT_INT8, {true, true}, 2, 3, 0.01f, ge::GRAPH_SUCCESS,
+                        0, level);
+    }
+}
+
+TEST_F(AddRmsNormDynamicQuantTilingArch35, split_single_quant_int4)
+{
+    gert::StorageShape x = {{64, 32768}, {64, 32768}};
+    gert::StorageShape gamma = {{32768}, {32768}};
+    gert::StorageShape scale = {{64}, {64}};
+    ExecuteTestCase(x, gamma, x, scale, 4, ge::DT_FLOAT16, ge::DT_INT4, {true, false}, 29, 3);
 }
