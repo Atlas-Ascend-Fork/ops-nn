@@ -570,9 +570,6 @@ ge::graphStatus X2PerGroupTiling::PostTiling()
         return ge::GRAPH_FAILED;
     }
     context_->SetBlockDim(basicTiling_.usedCoreNum);
-    // 1 = batchmode, which SetScheduleMode() requires for any cross-core-sync operator. Without it,
-    // multi-stream runs may preempt part of the cores and the CrossCoreFlag wait deadlocks.
-    context_->SetScheduleMode(1);
     context_->GetRawTilingData()->SetDataSize(tilingDataSize_);
     size_t* workspaces = context_->GetWorkspaceSizes(1);
     OPS_CHECK_NULL_WITH_CONTEXT(context_, workspaces);

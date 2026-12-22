@@ -154,6 +154,10 @@ __aicore__ inline typename Kernel::Params MakeX2PerGroupCmctTiling(
     compute.broadcastReuse = false;
     compute.l1Params = {mm.kAL1, mm.kBL1, p.groupSizeK};
     compute.l1Layout = BlockMmad::CalculateL1Layout(compute, groupCount);
+    // Keep broadcast reuse limited to NONE_FULL_LOAD_MODE: the kernel's segment events borrow
+    // MTE1_MTE2 IDs 2/3, which only the two input slots of this mode leave idle. Opening it to
+    // another mode requires re-assigning the kernel's fixed event IDs first (see the notes next to
+    // SEGMENT_BUFFER_FLAG_0 in block_mmad_qbmm_pergroup.h).
     if constexpr (loadMode == Cmct::Gemm::NONE_FULL_LOAD_MODE) {
         const auto resident = BlockMmad::CalculateL1Layout(compute, groupCount, true);
         compute.broadcastReuse = CanX2PerGroupBroadcastReuse(data, resident.bufferStride);
@@ -205,10 +209,11 @@ __aicore__ inline typename Kernel::Params MakeX2PerGroupCmctTiling(
 // yScale (FP32[1], nullptr when absent) enables the AIV per-tensor requant; hasRelu is
 // set only by the fqmm entry. UbDequant selects the FP32-scale route (see the route
 // comparison in block_mmad_qbmm_pergroup.h).
+// Like QbmmCmctPertileKernel, this kernel uses fixed event IDs and needs no TPipe.
 template <class BType, bool TransB, uint64_t LoadMode, bool UbDequant = false>
 __aicore__ inline void QbmmX2PerGroupCmctKernel(GM_ADDR x1, GM_ADDR x2, GM_ADDR scale, GM_ADDR bias, GM_ADDR y,
                                                 const DequantBmm::QuantBatchMatmulV3BasicAPITilingData& data,
-                                                AscendC::TPipe* pipe, GM_ADDR yScale = nullptr, bool hasRelu = false)
+                                                GM_ADDR yScale = nullptr, bool hasRelu = false)
 {
     using BlockMmad = Cmct::Gemm::Block::BlockMmadX2PerGroup<X2PerGroupWeightTraits<BType>, TransB, LoadMode,
                                                              UbDequant>;
@@ -218,7 +223,7 @@ __aicore__ inline void QbmmX2PerGroupCmctKernel(GM_ADDR x1, GM_ADDR x2, GM_ADDR 
                                                               BlockScheduler>;
     const auto params = MakeX2PerGroupCmctTiling<Kernel>(x1, x2, scale, bias, y, data, yScale, hasRelu);
     Kernel kernel;
-    kernel(params, pipe);
+    kernel(params);
 }
 
 } // namespace QuantBatchMatmulV3

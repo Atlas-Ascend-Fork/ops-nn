@@ -72,16 +72,14 @@ public:
         bool biasIsFp32{false};
     };
 
-    __aicore__ inline void Init(const Params& params, AscendC::TPipe* pipe)
+    __aicore__ inline void Init(const Params& params)
     {
         params_ = &params;
-        pipe_ = pipe;
         pairReduction_ = params.pairReduction;
         hasRelu_ = params.hasRelu;
         // y_scale presence is the sole requant switch: qbmmv4 INT8 output always passes it,
         // the FP16 forms (qbmmv3 / qbmmv4 without requant / fqmm relu-only) pass nullptr.
         hasRequant_ = params.yScaleGmAddr != nullptr;
-        InitEvents();
         ringSlotElements_ = static_cast<uint64_t>(params_->baseM) * params_->baseN;
         InitGlobalTensor(params);
         InitUbBuffer();
@@ -270,9 +268,10 @@ public:
     {
         WaitPendingAccumulation();
         WaitPreviousStore();
-        for (uint8_t slot = 0U; slot < GroupResultParams::UB_RING_DEPTH; ++slot) {
-            pipe_->ReleaseEventID<AscendC::HardEvent::MTE2_V>(inputReadyEvent_[slot]);
-            pipe_->ReleaseEventID<AscendC::HardEvent::V_MTE2>(slotReadDoneEvent_[slot]);
+        if constexpr (UbDequant) {
+            for (uint8_t slot = 0U; slot < GroupResultParams::UB_RING_DEPTH; ++slot) {
+                AscendC::WaitFlag<AscendC::HardEvent::V_MTE2>(slotReadDoneEvent_[slot]);
+            }
         }
     }
 
@@ -302,7 +301,7 @@ private:
     __aicore__ inline void WaitBiasBufferAvailable()
     {
         // Wait for Vector before reusing the FP16 bias buffer.
-        const auto biasReadDone = pipe_->FetchEventID<AscendC::HardEvent::V_MTE2>();
+        const auto biasReadDone = BIAS_READ_DONE_EVENT;
         AscendC::SetFlag<AscendC::HardEvent::V_MTE2>(biasReadDone);
         AscendC::WaitFlag<AscendC::HardEvent::V_MTE2>(biasReadDone);
     }
@@ -448,16 +447,6 @@ private:
         // The final full-register read stays inside baseM*baseN capacity;
         // only actualM*aligned(actualN) elements are written under the mask.
         AscendC::VF_CALL<AccumulateGroupsVf<isFirstPair, hasSecond>>(dst, first, second, count, repeats, lanes);
-    }
-
-    __aicore__ inline void InitEvents()
-    {
-        for (uint8_t slot = 0U; slot < GroupResultParams::UB_RING_DEPTH; ++slot) {
-            inputReadyEvent_[slot] = pipe_->AllocEventID<AscendC::HardEvent::MTE2_V>();
-            slotReadDoneEvent_[slot] = pipe_->AllocEventID<AscendC::HardEvent::V_MTE2>();
-        }
-        outputReadyEvent_ = pipe_->FetchEventID<AscendC::HardEvent::V_MTE3>();
-        outputReleasedEvent_ = pipe_->FetchEventID<AscendC::HardEvent::MTE3_V>();
     }
 
     __aicore__ inline void InitGlobalTensor(const Params& params)
@@ -792,9 +781,10 @@ private:
     // Two banks of two staged rows each: one bank per pair-reduction pair, rotated so a copy
     // only drains the pair two batches back, never the in-flight one.
     static constexpr uint32_t X2_SCALE_UB_ROWS = 4U;
+    // Fixed V_MTE2 event for the bias-buffer drain; IDs 0/1 belong to slotReadDoneEvent_.
+    static constexpr auto BIAS_READ_DONE_EVENT = static_cast<AscendC::TEventID>(2U);
 
     const Params* params_{nullptr};
-    AscendC::TPipe* pipe_{nullptr};
     AscendC::GlobalTensor<half> yGlobal_;
     AscendC::GlobalTensor<half> biasGlobal_;
     AscendC::GlobalTensor<float> biasGlobalF32_;
@@ -820,10 +810,11 @@ private:
     bool accumulationPending_{false};
     float yScaleVal_{0.0f};
     uint64_t ringSlotElements_{0};
-    AscendC::TEventID inputReadyEvent_[GroupResultParams::UB_RING_DEPTH]{};
-    AscendC::TEventID slotReadDoneEvent_[GroupResultParams::UB_RING_DEPTH]{};
-    AscendC::TEventID outputReadyEvent_{};
-    AscendC::TEventID outputReleasedEvent_{};
+    // Fixed event IDs, one ID range per pipe pair (no TPipe).
+    AscendC::TEventID inputReadyEvent_[GroupResultParams::UB_RING_DEPTH]{0, 1};
+    AscendC::TEventID slotReadDoneEvent_[GroupResultParams::UB_RING_DEPTH]{0, 1};
+    AscendC::TEventID outputReadyEvent_{0};
+    AscendC::TEventID outputReleasedEvent_{0};
 };
 
 } // namespace Block

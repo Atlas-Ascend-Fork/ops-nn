@@ -69,6 +69,8 @@ __global__ __aicore__ void fused_quant_mat_mul(GM_ADDR x1, GM_ADDR x2, GM_ADDR b
     if (workSpace == nullptr) {
         return;
     }
+    // Keep this TPipe: its constructor sets and its destructor waits the M_MTE1 events 0/1/2,
+    // which the Matmul-API kernels rely on (the X2 per-group kernel owns its L0 events on 6/7).
     TPipe tPipe;
     GM_ADDR user = GetUserWorkspace(workSpace);
     if (user == nullptr) {
@@ -93,7 +95,7 @@ __global__ __aicore__ void fused_quant_mat_mul(GM_ADDR x1, GM_ADDR x2, GM_ADDR b
                                                    Cmct::Gemm::B_FULL_LOAD_MODE :
                                                    Cmct::Gemm::NONE_FULL_LOAD_MODE);
             QuantBatchMatmulV3::QbmmX2PerGroupCmctKernel<DTYPE_X2, transB, loadMode, /*UbDequant=*/true>(
-                x1, x2, x2Scale, bias, y, tilingData, &tPipe, yScale, /*hasRelu=*/true);
+                x1, x2, x2Scale, bias, y, tilingData, yScale, /*hasRelu=*/true);
             return;
         }
 #endif

@@ -61,7 +61,7 @@ public:
         return l0cBufferCount == BlockMmad::L0C_BUFFER_COUNT && groupSizeK != 0UL && k > groupSizeK;
     }
 
-    __aicore__ inline void operator()(const Params& params, AscendC::TPipe* pipe) { Run(params, pipe); }
+    __aicore__ inline void operator()(const Params& params) { Run(params); }
 
 private:
     __aicore__ inline void Init(const Params& params)
@@ -73,15 +73,15 @@ private:
         nCount_ = Cmct::Gemm::CeilDiv(static_cast<uint64_t>(params.problemShape.n), params.mmadParams.baseN);
     }
 
-    __aicore__ inline void Run(const Params& params, AscendC::TPipe* pipe)
+    __aicore__ inline void Run(const Params& params)
     {
         if (params.problemShape.m <= 0 || params.problemShape.n <= 0 || params.problemShape.b <= 0 ||
             params.mmadParams.baseM == 0U || params.mmadParams.baseN == 0U || params.groupParams.groupSizeK == 0UL) {
             return;
         }
         Init(params);
-        mmadOp_.Init(params.mmadParams, pipe);
-        epilogue_.Init(params.epilogueParams, pipe);
+        mmadOp_.Init(params.mmadParams);
+        epilogue_.Init(params.epilogueParams);
         Process(epilogue_);
     }
 

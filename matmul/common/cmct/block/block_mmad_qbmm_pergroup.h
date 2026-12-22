@@ -179,10 +179,9 @@ public:
     __aicore__ inline BlockMmadX2PerGroup() = default;
     __aicore__ inline ~BlockMmadX2PerGroup() = default;
 
-    __aicore__ inline void Init(const Params& params, AscendC::TPipe* pipe)
+    __aicore__ inline void Init(const Params& params)
     {
         params_ = &params;
-        pipe_ = pipe;
         l0PingPong_ = 0U;
         isBFullLoad_ = false;
         isAFullLoad_ = false;
@@ -257,20 +256,15 @@ public:
     {
         for (uint8_t i = 0; i < INPUT_BUFFER_COUNT; ++i) {
             AscendC::WaitFlag<AscendC::HardEvent::MTE1_MTE2>(inputEvent_[i]);
-            pipe_->ReleaseEventID<AscendC::HardEvent::MTE1_MTE2>(inputEvent_[i]);
         }
         for (uint8_t i = 0; i < DOUBLE_BUFFER; ++i) {
             AscendC::WaitFlag<AscendC::HardEvent::M_MTE1>(l0Event_[i]);
             AscendC::WaitFlag<AscendC::HardEvent::FIX_M>(l0cEvent_[i]);
             AscendC::WaitFlag<AscendC::HardEvent::FIX_MTE2>(scaleEvent_[i]);
-            pipe_->ReleaseEventID<AscendC::HardEvent::M_MTE1>(l0Event_[i]);
-            pipe_->ReleaseEventID<AscendC::HardEvent::FIX_M>(l0cEvent_[i]);
-            pipe_->ReleaseEventID<AscendC::HardEvent::FIX_MTE2>(scaleEvent_[i]);
         }
         if (broadcastReuse_) {
             for (uint8_t i = 0; i < DOUBLE_BUFFER; ++i) {
                 AscendC::WaitFlag<AscendC::HardEvent::MTE1_MTE2>(segmentEvent_[i]);
-                pipe_->ReleaseEventID<AscendC::HardEvent::MTE1_MTE2>(segmentEvent_[i]);
             }
         }
         // Restore the platform-default row-first direction (false): every MMAD component in
@@ -286,14 +280,11 @@ private:
     __aicore__ inline void InitEvents()
     {
         for (uint8_t i = 0; i < INPUT_BUFFER_COUNT; ++i) {
-            // FetchEventID does not reserve IDs; each ping/pong slot needs its own event.
-            inputEvent_[i] = pipe_->AllocEventID<AscendC::HardEvent::MTE1_MTE2>();
+            // Fixed event IDs: each ping/pong slot keeps its own event.
+            inputEvent_[i] = i;
             AscendC::SetFlag<AscendC::HardEvent::MTE1_MTE2>(inputEvent_[i]);
         }
         for (uint8_t i = 0; i < DOUBLE_BUFFER; ++i) {
-            l0Event_[i] = pipe_->AllocEventID<AscendC::HardEvent::M_MTE1>();
-            l0cEvent_[i] = pipe_->AllocEventID<AscendC::HardEvent::FIX_M>();
-            scaleEvent_[i] = pipe_->AllocEventID<AscendC::HardEvent::FIX_MTE2>();
             AscendC::SetFlag<AscendC::HardEvent::M_MTE1>(l0Event_[i]);
             AscendC::SetFlag<AscendC::HardEvent::FIX_M>(l0cEvent_[i]);
             AscendC::SetFlag<AscendC::HardEvent::FIX_MTE2>(scaleEvent_[i]);
@@ -335,9 +326,10 @@ private:
 
     __aicore__ inline void InitSegmentEvents()
     {
+        // Valid only while broadcast reuse is limited to NONE_FULL_LOAD_MODE: its two input slots
+        // leave IDs 2/3 idle. See the fixed-ID notes next to SEGMENT_BUFFER_FLAG_0.
         if (broadcastReuse_) {
             for (uint8_t i = 0; i < DOUBLE_BUFFER; ++i) {
-                segmentEvent_[i] = pipe_->AllocEventID<AscendC::HardEvent::MTE1_MTE2>();
                 AscendC::SetFlag<AscendC::HardEvent::MTE1_MTE2>(segmentEvent_[i]);
             }
         }
@@ -901,7 +893,6 @@ private:
     static constexpr uint64_t DATA_BLOCK_BYTES = 32UL;
 
     const Params* params_{nullptr};
-    AscendC::TPipe* pipe_{nullptr};
     AscendC::GlobalTensor<int8_t> x1_;
     AscendC::GlobalTensor<BType> x2_;
     AscendC::GlobalTensor<uint64_t> scale_;
@@ -910,11 +901,32 @@ private:
     AscendC::LocalTensor<BType> bL0_{AscendC::TPosition::B2, 0,
                                      AscendC::TOTAL_L0B_SIZE* WeightPolicy::ELEMENTS_PER_BYTE};
     AscendC::LocalTensor<int32_t> cL0_{AscendC::TPosition::CO1, 0, AscendC::TOTAL_L0C_SIZE / sizeof(int32_t)};
+    // Fixed event IDs, one named flag per slot as in block_mmad_a8w8_fixpipe_quant.h: L1 input
+    // windows on MTE1_MTE2 IDs 0~3, L0C slots on FIX_M IDs 0/1, and the scale handshake on
+    // FIX_MTE2 IDs 4/5 because it waits in the same pipes as the first two groups. The L0 slots
+    // sit on M_MTE1 IDs 6/7, clear of the 0/1/2 an entry TPipe manages, and this class sets and
+    // drains every token itself, so it runs with or without a TPipe. Broadcast mode touches
+    // only input slot 0, so segmentEvent_ borrows the idle input IDs 2/3.
+    // segmentEvent_ (IDs 2/3) stays clear of inputEvent_ only because broadcast reuse is enabled
+    // in NONE_FULL_LOAD_MODE alone, where INPUT_BUFFER_COUNT is DOUBLE_BUFFER (input IDs 0/1).
+    // The full-load modes own input IDs 0~3, and the adapter never enables broadcast for them.
+    // If NONE_FULL_LOAD_MODE ever gets more input buffers, or broadcast reuse is opened to a
+    // full-load mode, re-assign the fixed IDs so that the two groups stay disjoint; otherwise
+    // InitEvents() and InitSegmentEvents() would seed the same hardware event. The gate lives in
+    // MakeX2PerGroupCmctTiling (quant_batch_matmul_v3_pergroup.h); change both sides together.
+    static constexpr uint16_t L0C_BUFFER_FLAG_0 = 0U;
+    static constexpr uint16_t L0C_BUFFER_FLAG_1 = 1U;
+    static constexpr uint16_t SEGMENT_BUFFER_FLAG_0 = 2U;
+    static constexpr uint16_t SEGMENT_BUFFER_FLAG_1 = 3U;
+    static constexpr uint16_t SCALE_BUFFER_FLAG_0 = 4U;
+    static constexpr uint16_t SCALE_BUFFER_FLAG_1 = 5U;
+    static constexpr uint16_t L0_BUFFER_FLAG_0 = 6U;
+    static constexpr uint16_t L0_BUFFER_FLAG_1 = 7U;
     AscendC::TEventID inputEvent_[INPUT_BUFFER_COUNT]{};
-    AscendC::TEventID segmentEvent_[DOUBLE_BUFFER]{};
-    AscendC::TEventID l0Event_[DOUBLE_BUFFER]{};
-    AscendC::TEventID l0cEvent_[DOUBLE_BUFFER]{};
-    AscendC::TEventID scaleEvent_[DOUBLE_BUFFER]{};
+    AscendC::TEventID segmentEvent_[DOUBLE_BUFFER]{SEGMENT_BUFFER_FLAG_0, SEGMENT_BUFFER_FLAG_1};
+    AscendC::TEventID l0Event_[DOUBLE_BUFFER]{L0_BUFFER_FLAG_0, L0_BUFFER_FLAG_1};
+    AscendC::TEventID l0cEvent_[DOUBLE_BUFFER]{L0C_BUFFER_FLAG_0, L0C_BUFFER_FLAG_1};
+    AscendC::TEventID scaleEvent_[DOUBLE_BUFFER]{SCALE_BUFFER_FLAG_0, SCALE_BUFFER_FLAG_1};
     uint64_t alignedL1M_{0};
     uint64_t alignedN_{0};
     uint64_t kL1_{0};

@@ -185,9 +185,11 @@ __global__ __aicore__ void quant_batch_matmul_v4(GM_ADDR x1, GM_ADDR x2, GM_ADDR
                                           (KERNEL_TEMPLATE_TYPE == QBMMV4_X2_PERGROUP_BFULL ?
                                                Cmct::Gemm::B_FULL_LOAD_MODE :
                                                Cmct::Gemm::NONE_FULL_LOAD_MODE);
+        // Keep this TPipe: its constructor sets and its destructor waits the M_MTE1 events 0/1/2;
+        // the X2 per-group kernel owns its L0 events (M_MTE1 6/7) itself and runs either way.
         AscendC::TPipe tPipe;
         QuantBatchMatmulV3::QbmmX2PerGroupCmctKernel<DTYPE_X2, transB, loadMode, /*UbDequant=*/true>(
-            x1, x2, x2_scale, bias, y, tilingData, &tPipe, y_scale, /*hasRelu=*/false);
+            x1, x2, x2_scale, bias, y, tilingData, y_scale, /*hasRelu=*/false);
     } else {
         GM_ADDR userWS = AscendC::GetUserWorkspace(workspace);
         if (userWS == nullptr) {
