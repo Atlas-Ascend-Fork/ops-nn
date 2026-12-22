@@ -17,7 +17,7 @@ from pathlib import Path
 from prepare_private_source import COMMENT_OR_LITERAL, DIRECTIVE, blank
 
 
-LINE_MARKER = re.compile(r'^#\s+\d+\s+"([^"]+)"(?:\s+[\d ]+)?$')
+LINE_MARKER = re.compile(r'^#\s+\d+\s+"((?:\\.|[^"\\])+)"(?:\s+[\d ]+)?$')
 DECLARATION = re.compile(r"\b(?:OP_ADD|REG_OP)\s*\(\s*([A-Za-z_]\w*)\s*\)")
 
 
@@ -46,7 +46,7 @@ def active_source(path, compiler, flags, inputs):
     for line in result.stdout.splitlines():
         marker = LINE_MARKER.fullmatch(line)
         if marker:
-            filename = marker[1]
+            filename = re.sub(r'\\(["\\])', r"\1", marker[1])
             in_source = filename == str(path)
             if inputs is not None and not filename.startswith("<"):
                 inputs.add(filename)
