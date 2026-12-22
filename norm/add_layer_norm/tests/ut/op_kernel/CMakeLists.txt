@@ -7,5 +7,8 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 #/
 if ((UT_TEST_ALL OR OP_KERNEL_UT) AND NOT UT_DONE)
-    AddOpTestCase(add_layer_norm "ascend910B1" "" )
+    set_property(SOURCE arch35/test_add_layer_norm_regbase.cpp APPEND PROPERTY
+        COMPILE_DEFINITIONS ADD_LAYER_NORM_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/add_layer_norm_data")
+    AddOpTestCase(add_layer_norm "ascend950pr_9599" "-DADD_LAYER_NORM_ARCH35_UT" MULTI_KERNEL_TARGET norm_common)
+    AddOpTestCase(add_layer_norm "ascend910B1" "")
 endif()

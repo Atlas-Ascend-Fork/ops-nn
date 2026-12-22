@@ -71,36 +71,39 @@ TEST_F(AddLayerNorm, AddLayerNorm_infershape_multi_dim_gamma)
 
 TEST_F(AddLayerNorm, AddLayerNorm_InferDtype_mix_case_0)
 {
-    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl("AddLayerNorm"), nullptr);
-    auto data_type_func = gert::OpImplRegistry::GetInstance().GetOpImpl("AddLayerNorm")->infer_datatype;
+    const auto* op_impl = gert::OpImplRegistry::GetInstance().GetOpImpl("AddLayerNorm");
+    ASSERT_NE(op_impl, nullptr);
+    const auto data_type_func = op_impl->infer_datatype;
+    ASSERT_NE(data_type_func, nullptr);
 
-    if (data_type_func != nullptr) {
-        ge::DataType x1_ref = ge::DT_FLOAT16;
-        ge::DataType x2_ref = ge::DT_FLOAT;
-        ge::DataType gamma_ref = ge::DT_FLOAT;
-        ge::DataType beta_ref = ge::DT_FLOAT;
-        ge::DataType y_ref = ge::DT_FLOAT;
-        ge::DataType mean_ref = ge::DT_FLOAT;
-        ge::DataType rstd_ref = ge::DT_FLOAT;
-        auto context_holder = gert::InferDataTypeContextFaker()
-                                  .IrInputNum(4)
-                                  .NodeIoNum(4, 3)
-                                  .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
-                                  .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
-                                  .NodeInputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
-                                  .NodeInputTd(3, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
-                                  .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
-                                  .NodeOutputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
-                                  .NodeOutputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
-                                  .InputDataTypes({&x1_ref, &x2_ref, &gamma_ref, &beta_ref})
-                                  .OutputDataTypes({&y_ref, &mean_ref, &rstd_ref})
-                                  .Build();
-        auto context = context_holder.GetContext<gert::InferDataTypeContext>();
-        EXPECT_EQ(data_type_func(context), ge::GRAPH_SUCCESS);
-        ASSERT_NE(context, nullptr);
+    ge::DataType x1_ref = ge::DT_FLOAT16;
+    ge::DataType x2_ref = ge::DT_FLOAT;
+    ge::DataType gamma_ref = ge::DT_FLOAT;
+    ge::DataType beta_ref = ge::DT_FLOAT;
+    ge::DataType y_ref = ge::DT_UNDEFINED;
+    ge::DataType mean_ref = ge::DT_UNDEFINED;
+    ge::DataType rstd_ref = ge::DT_UNDEFINED;
+    ge::DataType x_ref = ge::DT_UNDEFINED;
+    auto context_holder = gert::InferDataTypeContextFaker()
+                              .IrInputNum(4)
+                              .NodeIoNum(4, 4)
+                              .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                              .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                              .NodeInputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                              .NodeInputTd(3, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                              .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                              .NodeOutputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                              .NodeOutputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                              .NodeOutputTd(3, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                              .InputDataTypes({&x1_ref, &x2_ref, &gamma_ref, &beta_ref})
+                              .OutputDataTypes({&y_ref, &mean_ref, &rstd_ref, &x_ref})
+                              .Build();
+    auto context = context_holder.GetContext<gert::InferDataTypeContext>();
+    ASSERT_NE(context, nullptr);
+    ASSERT_EQ(data_type_func(context), ge::GRAPH_SUCCESS);
 
-        EXPECT_EQ(context->GetOutputDataType(0), y_ref);
-        EXPECT_EQ(context->GetOutputDataType(1), mean_ref);
-        EXPECT_EQ(context->GetOutputDataType(2), rstd_ref);
-    }
+    EXPECT_EQ(context->GetOutputDataType(0), ge::DT_FLOAT);
+    EXPECT_EQ(context->GetOutputDataType(1), ge::DT_FLOAT);
+    EXPECT_EQ(context->GetOutputDataType(2), ge::DT_FLOAT);
+    EXPECT_EQ(context->GetOutputDataType(3), ge::DT_FLOAT);
 }

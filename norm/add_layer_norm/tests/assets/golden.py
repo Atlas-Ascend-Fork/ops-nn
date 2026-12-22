@@ -13,9 +13,17 @@
 import numpy as np
 
 
-__golden__ = {"kernel": {"add_layer_norm": "add_layer_norm_golden"}}
+__golden__ = {
+    "kernel": {"add_layer_norm": "add_layer_norm_golden"},
+    "aclnn": {"aclnnAddLayerNorm": "aclnn_add_layer_norm_golden"},
+    "e2e": {"torch_npu.npu_add_layer_norm": "torch_add_layer_norm_golden"},
+}
 
-__spec__ = {"add_layer_norm": "AddLayerNormTestSpec"}
+__spec__ = {
+    "add_layer_norm": "AddLayerNormTestSpec",
+    "aclnnAddLayerNorm": "AclnnAddLayerNormTestSpec",
+    "torch_npu.npu_add_layer_norm": "TorchAddLayerNormTestSpec",
+}
 
 
 def add_layer_norm_golden(
@@ -55,9 +63,10 @@ def add_layer_norm_golden(
     normalized_shape = tuple(gamma.shape)
     stat_shape = x1.shape[: x1.ndim - gamma.ndim] + (1,) * gamma.ndim
 
-    x = x1.astype(calc_dtype) + x2.astype(calc_dtype)
     if bias is not None:
-        x = x + bias.astype(calc_dtype)
+        x = (x2.astype(calc_dtype) + bias.astype(calc_dtype)) + x1.astype(calc_dtype)
+    else:
+        x = x1.astype(calc_dtype) + x2.astype(calc_dtype)
 
     if 0 in normalized_shape:
         # 950 空归一化维度：mean=0，rstd=NaN。
@@ -81,6 +90,70 @@ def add_layer_norm_golden(
     return y_out, mean_out, rstd_out, x_out
 
 
+def _torch_reference(
+    x1, x2, gamma, beta, bias, epsilon, additional_output, *, promote=True
+):
+    import torch
+
+    out_dtype = torch.promote_types(x1.dtype, x2.dtype)
+    wide = out_dtype == torch.float64 or (promote and out_dtype == torch.float32)
+    calc_dtype = torch.float64 if wide else torch.float32
+    x1 = x1.to(calc_dtype)
+    x2 = x2.to(calc_dtype)
+    x = x1 + x2 if bias is None else (x2 + bias.to(calc_dtype)) + x1
+    # 950和960DT按[1]处理标量；y和附加输出保留输入shape。
+    norm_shape = gamma.shape or (1,)
+    data = torch.atleast_1d(x)
+    if 0 in norm_shape:
+        stat_shape = data.shape[: -len(norm_shape)] + (1,) * len(norm_shape)
+        y = torch.empty_like(data)
+        mean = data.new_zeros(stat_shape)
+        rstd = data.new_full(stat_shape, float("nan"))
+    else:
+        y, mean, rstd = torch.ops.aten.native_layer_norm(
+            data,
+            norm_shape,
+            gamma.to(calc_dtype).reshape(norm_shape),
+            beta.to(calc_dtype).reshape(norm_shape),
+            float(epsilon),
+        )
+    return (
+        y.reshape(x1.shape).to(out_dtype),
+        mean.float(),
+        rstd.float(),
+        x.reshape(x1.shape).to(out_dtype) if additional_output else None,
+    )
+
+
+def aclnn_add_layer_norm_golden(
+    x1,
+    x2,
+    gamma,
+    beta,
+    biasOptional,
+    epsilon,
+    additionalOutput,
+    yOut,
+    meanOut,
+    rstdOut,
+    xOut,
+    **kwargs,
+):
+    outputs = _torch_reference(
+        x1, x2, gamma, beta, biasOptional, epsilon, additionalOutput
+    )
+    return tuple(
+        value.reshape_as(out).to(out.dtype) if value is not None else None
+        for value, out in zip(outputs, (yOut, meanOut, rstdOut, xOut))
+    )
+
+
+def torch_add_layer_norm_golden(
+    x1, x2, gamma, beta, epsilon=1e-5, additional_output=False, **kwargs
+):
+    return _torch_reference(x1, x2, gamma, beta, None, epsilon, additional_output)
+
+
 class AddLayerNormTorchThirdParty:
     """Torch 三方对照，低精度输入用 FP32 累积。"""
 
@@ -95,29 +168,19 @@ class AddLayerNormTorchThirdParty:
         additional_output=False,
         **kwargs,
     ):
-        import torch
-
-        out_dtype = torch.promote_types(x1.dtype, x2.dtype)
-        calc_dtype = torch.float64 if out_dtype == torch.float64 else torch.float32
-        x = x1.to(calc_dtype) + x2.to(calc_dtype)
-        if bias is not None:
-            x = x + bias.to(calc_dtype)
-        y, mean, rstd = torch.ops.aten.native_layer_norm(
-            x,
-            list(gamma.shape),
-            weight=gamma.to(calc_dtype),
-            bias=beta.to(calc_dtype),
-            eps=float(epsilon),
-        )
-        # 保留输出槽位，关闭 x 输出时跳过比较。
-        return (
-            y.to(out_dtype),
-            mean.to(torch.float32),
-            rstd.to(torch.float32),
-            x.to(out_dtype) if additional_output else None,
+        return _torch_reference(
+            x1, x2, gamma, beta, bias, epsilon, additional_output, promote=False
         )
 
 
 class AddLayerNormTestSpec:
     golden = staticmethod(add_layer_norm_golden)
     third_party = {"torch": AddLayerNormTorchThirdParty}
+
+
+class AclnnAddLayerNormTestSpec:
+    golden = staticmethod(aclnn_add_layer_norm_golden)
+
+
+class TorchAddLayerNormTestSpec:
+    golden = staticmethod(torch_add_layer_norm_golden)

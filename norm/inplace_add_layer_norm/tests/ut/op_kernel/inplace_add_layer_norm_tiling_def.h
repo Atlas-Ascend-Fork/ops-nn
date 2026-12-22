@@ -19,19 +19,18 @@
 #pragma pack(1)
 
 struct InplaceAddLayerNormTilingData {
-    uint32_t numCore = 0;
-    uint32_t numLastDim = 0;
-    uint32_t numFirstDim = 0;
-    uint32_t firstDimPerCore = 0;
-    uint32_t firstDimPerCoreTail = 0;
-    uint32_t firstDimPerTime = 0;
-    uint32_t lastDimPerTime = 0;
+    int64_t numCore = 0;
+    int64_t numLastDim = 0;
+    int64_t numFirstDim = 0;
+    int64_t firstDimPerCore = 0;
+    int64_t firstDimPerCoreTail = 0;
+    int64_t firstDimPerTime = 0;
+    int64_t lastDimPerTime = 0;
     float eps = 0;
     float aveFactor = 0;
-    uint32_t data_type = 0;
-    uint32_t colMoveCnt = 0;
-    uint32_t colTail = 0;
-    uint32_t workspaceSize = 0;
+    int64_t colMoveCnt = 0;
+    int64_t colTail = 0;
+    int64_t workspaceSize = 0;
 };
 
 #pragma pack()

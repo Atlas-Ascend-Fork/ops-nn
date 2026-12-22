@@ -125,21 +125,21 @@ English | [简体中文](./README.md)
     <tr>
       <td>mean</td>
       <td>Output</td>
-      <td>Outputs the mean of the result of (x1 + x2 + bias) computed during LayerNorm, corresponding to the average of `x` in the formula. The shape must satisfy a broadcast relationship with `x1` (the first few dimensions are the same as the first few dimensions of `x1`, the later dimensions are 1, the total number of dimensions equals the number of dimensions of `x1`, and the first few dimensions refer to the number of dimensions of `x1` minus the number of dimensions of `gamma`, denoting the dimensions that do not require normalization).</td>
+      <td>Denotes the mean of the sum `x` over the normalized dimensions. The shape must satisfy a broadcast relationship with `x1` (the first few dimensions are the same as the first few dimensions of `x1`, the later dimensions are 1, the total number of dimensions equals the number of dimensions of `x1`, and the first few dimensions refer to the number of dimensions of `x1` minus the number of dimensions of `gamma`, denoting the dimensions that do not require normalization).</td>
       <td>FLOAT32</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>rstd</td>
       <td>Output</td>
-      <td>Outputs the result of `rstd` computed during LayerNorm, corresponding to `rstd` in the formula. The shape must satisfy a broadcast relationship with `x1` (the first few dimensions are the same as the first few dimensions of `x1`, the later dimensions are 1, the total number of dimensions equals the number of dimensions of `x1`, and the first few dimensions refer to the number of dimensions of `x1` minus the number of dimensions of gamma, denoting the dimensions that do not require normalization).</td>
+      <td>Denotes the reciprocal standard deviation used in layer normalization, corresponding to `rstd` in the formula. The shape must satisfy a broadcast relationship with `x1` (the first few dimensions are the same as the first few dimensions of `x1`, the later dimensions are 1, the total number of dimensions equals the number of dimensions of `x1`, and the first few dimensions refer to the number of dimensions of `x1` minus the number of dimensions of gamma, denoting the dimensions that do not require normalization).</td>
       <td>FLOAT32</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>x</td>
       <td>Output</td>
-      <td>Denotes the result output `x` of LayerNorm, corresponding to `x` in the formula. The shape must be consistent with input `x1`.</td>
+      <td>Denotes the sum before normalization, corresponding to `x` in the formula. The shape must be consistent with input `x1`.</td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
     </tr>

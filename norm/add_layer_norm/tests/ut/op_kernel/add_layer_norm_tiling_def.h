@@ -11,6 +11,9 @@
 #ifndef ADD_LAYER_NORM_NORM_TILING_H_
 #define ADD_LAYER_NORM_NORM_TILING_H_
 
+#ifdef ADD_LAYER_NORM_ARCH35_UT
+#include "add_layer_norm_regbase_tiling.h"
+#else
 #include "kernel_tiling/kernel_tiling.h"
 
 #define DT_BF16 bfloat16_t
@@ -20,18 +23,18 @@
 #pragma pack(1)
 
 struct AddLayerNormTilingData {
-    uint32_t numCore = 0;
-    uint32_t numLastDim = 0;
-    uint32_t numFirstDim = 0;
-    uint32_t firstDimPerCore = 0;
-    uint32_t firstDimPerCoreTail = 0;
-    uint32_t firstDimPerTime = 0;
-    uint32_t lastDimPerTime = 0;
+    int64_t numCore = 0;
+    int64_t numLastDim = 0;
+    int64_t numFirstDim = 0;
+    int64_t firstDimPerCore = 0;
+    int64_t firstDimPerCoreTail = 0;
+    int64_t firstDimPerTime = 0;
+    int64_t lastDimPerTime = 0;
     float eps = 0;
     float aveFactor = 0;
-    uint32_t colMoveCnt = 0;
-    uint32_t colTail = 0;
-    uint32_t workspaceSize = 0;
+    int64_t colMoveCnt = 0;
+    int64_t colTail = 0;
+    int64_t workspaceSize = 0;
 };
 
 #pragma pack()
@@ -64,4 +67,5 @@ struct AddLayerNormTilingData {
 #define DTYPE_GAMMA half
 #define DTYPE_Y half
 #define DTYPE_X half
+#endif
 #endif

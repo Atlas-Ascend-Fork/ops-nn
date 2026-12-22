@@ -4,6 +4,7 @@
 
 |产品             |  是否支持  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT系列产品</term>   |     √    |
 |  <term>Ascend 950PR&950DT系列产品</term>   |     √    |
 |  <term>Atlas A3系列产品</term>   |     √    |
 |  <term>Atlas A2系列产品</term>     |     √    |
@@ -58,28 +59,28 @@
     <tr>
       <td>x2</td>
       <td>输入</td>
-      <td>表示AddLayerNorm中加法计算的输入，对应公式中的`x2`。</td>
+      <td>表示AddLayerNorm中加法计算的输入，对应公式中的`x2`。shape与`x1`相同。</td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>gamma</td>
       <td>输入</td>
-      <td>表示层归一化中的`gamma`参数，对应公式中的`γ`。</td>
+      <td>表示层归一化中的`gamma`参数，对应公式中的`γ`。shape与`x1`参与归一化的尾部各维一致。</td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>beta</td>
       <td>输入</td>
-      <td>表示层归一化中的`beta`参数，对应公式中的`β`。</td>
+      <td>表示层归一化中的`beta`参数，对应公式中的`β`。shape与`gamma`相同。</td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>bias</td>
       <td>可选输入</td>
-      <td>表示AddLayerNorm中加法计算的输入，对应公式中的`biasOptional`。</td>
+      <td>表示AddLayerNorm中加法计算的输入，对应公式中的`biasOptional`。shape可以与`x1`或`gamma`相同。</td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
     </tr>
@@ -107,14 +108,14 @@
     <tr>
       <td>mean</td>
       <td>输出</td>
-      <td>输出LayerNorm计算过程中（x1 + x2 + biasOptional）的结果的均值，对应公式中的x的平均值。</td>
+      <td>表示加法结果`x`沿归一化维度的均值。shape由`x1`的shape将归一化维度置为1得到。</td>
       <td>FLOAT32</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>rstd</td>
       <td>输出</td>
-      <td>输出LayerNorm计算过程中`rstd`的结果，对应公式中的`rstd`。</td>
+      <td>表示层归一化中的标准差倒数，对应公式中的`rstd`。shape与`mean`相同。</td>
       <td>FLOAT32</td>
       <td>ND</td>
     </tr>
@@ -126,6 +127,10 @@
       <td>ND</td>
     </tr>
   </tbody></table>
+
+  <!-- npu="950,960" id1 -->
+  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>要求`x2`和可选输入`bias`的数据类型与`x1`相同，`gamma`和`beta`的数据类型须相同，且为`x1`的数据类型或`FLOAT32`。
+  <!-- end id1 -->
 
   - <term>Atlas推理系列产品</term>、<term>Atlas训练系列产品</term>：
     - 所有的输入参数和输出参数`x1`、`x2`的数据类型不支持BFLOAT16。

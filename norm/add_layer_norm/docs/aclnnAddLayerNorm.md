@@ -231,6 +231,10 @@ aclnnStatus aclnnAddLayerNorm(
   </tbody>
   </table>
 
+  <!-- npu="950,960" id14 -->
+  <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>支持0维标量。输入和输出的形状仍须满足上表所列的约束，其中标量按形状`[1]`处理。
+  <!-- end id14 -->
+
   <!-- npu="310p" id8 -->
   - <term>Atlas推理系列产品</term>：
     - 参数`x1`、`x2`、`beta`、`gamma`、`biasOptional`、`yOut`、`xOut`的数据类型不支持BFLOAT16。

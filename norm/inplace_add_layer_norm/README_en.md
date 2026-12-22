@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
@@ -60,28 +61,28 @@ English | [简体中文](./README.md)
     <tr>
       <td>x2</td>
       <td>Input</td>
-      <td>Denotes the input of the addition computation in AddLayerNorm, corresponding to `x2` in the formula.</td>
+      <td>Denotes the input of the addition computation in AddLayerNorm, corresponding to `x2` in the formula. Its shape matches that of `x1`.</td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>gamma</td>
       <td>Input</td>
-      <td>Denotes the `gamma` parameter in layer normalization, corresponding to `γ` in the formula.</td>
+      <td>Denotes the `gamma` parameter in layer normalization, corresponding to `γ` in the formula. Its shape matches the trailing dimensions of `x1` over which normalization is performed.</td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>beta</td>
       <td>Input</td>
-      <td>Denotes the `beta` parameter in layer normalization, corresponding to `β` in the formula.</td>
+      <td>Denotes the `beta` parameter in layer normalization, corresponding to `β` in the formula. Its shape matches that of `gamma`.</td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>bias</td>
       <td>Optional input</td>
-      <td>Denotes the input of the addition computation in AddLayerNorm, corresponding to `biasOptional` in the formula.</td>
+      <td>Denotes the input of the addition computation in AddLayerNorm, corresponding to `biasOptional` in the formula. Its shape can match that of `x1` or `gamma`.</td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
     </tr>
@@ -109,14 +110,14 @@ English | [简体中文](./README.md)
     <tr>
       <td>mean</td>
       <td>Output</td>
-      <td>Outputs the mean of the result of (x1 + x2 + biasOptional) during the LayerNorm computation, corresponding to the mean of x in the formula.</td>
+      <td>Denotes the mean of the sum `x` over the normalized dimensions. Its shape is the shape of `x1` with each normalized dimension set to 1.</td>
       <td>FLOAT32</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>rstd</td>
       <td>Output</td>
-      <td>Outputs the result of `rstd` during the LayerNorm computation, corresponding to `rstd` in the formula.</td>
+      <td>Denotes the reciprocal standard deviation used in layer normalization, corresponding to `rstd` in the formula. Its shape matches that of `mean`.</td>
       <td>FLOAT32</td>
       <td>ND</td>
     </tr>
@@ -128,6 +129,10 @@ English | [简体中文](./README.md)
       <td>ND</td>
     </tr>
   </tbody></table>
+
+  <!-- npu="950,960" id1 -->
+  - On <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term>, `x2` and the optional input `bias` must have the same data type as `x1`, and `gamma` and `beta` must share a data type that is either the data type of `x1` or `FLOAT32`.
+  <!-- end id1 -->
 
   - <term>Atlas inference products</term> and <term>Atlas training products</term>:
     - The data type BFLOAT16 is not supported for all input parameters and the output parameters `x1` and `x2`.
