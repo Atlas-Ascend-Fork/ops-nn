@@ -12,4 +12,19 @@
 set(SUPPORT_COMPUTE_UNIT "dav_3510" "dav_9201" "dav_9202")
 # 设置每种芯片类型对应的tiling文件目录，即采用op_host目录下哪个文件夹下的tiling文件编译
 set(SUPPORT_TILING_DIR "arch35" "arch35" "arch35")
-add_modules_sources(HOSTNAME ${OPHOST_NAME} MODE PRIVATE DIR ${CMAKE_CURRENT_SOURCE_DIR} OPTYPE dynamic_mx_quant_with_dual_axis ACLNNTYPE aclnn)
+add_all_modules_sources(
+    OPTYPE dynamic_mx_quant_with_dual_axis
+    ACLNNTYPE aclnn
+    COMPUTE_UNIT ${SUPPORT_COMPUTE_UNIT}
+    TILING_DIR ${SUPPORT_TILING_DIR}
+)
+
+add_kernel_sources(
+    KERNEL_SRC dynamic_mx_quant_with_dual_axis.cpp
+    COMPUTE_UNITS dav_3510 dav_9201 dav_9202
+    AUTO_SYNC false
+)
+
+if ((UT_TEST_ALL OR OP_KERNEL_UT) AND NOT UT_DONE)
+    AddOpTestCase(dynamic_mx_quant_with_dual_axis "ascend950pr_9599" "-DDTYPE_X=half -DDTYPE_Y1=fp8_e5m2_t -DDTYPE_Y2=fp8_e5m2_t")
+endif()

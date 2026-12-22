@@ -137,7 +137,8 @@ void RunPartialLoadCase(const PartialLoadCase& testCase)
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
     if (testCase.useProductionEntry) {
         ASSERT_TRUE((std::is_same<T, float>::value));
-        ICPU_RUN_KF(deep_norm, testCase.blockDim, x, gx, beta, gamma, mean, rstd, y, workspace, tiling);
+        ICPU_RUN_KF(deep_norm<DEEP_NORM_MODE_PARTIAL_LOAD>, testCase.blockDim, x, gx, beta, gamma, mean, rstd, y,
+                    workspace, tiling);
     } else {
         ICPU_RUN_KF(RunDeepNormPartialLoadArch35Kernel<T>, testCase.blockDim, x, gx, beta, gamma, mean, rstd, y,
                     workspace, tiling);
@@ -236,7 +237,7 @@ TEST(DeepNormKernelArch35, Fp32UnalignedReduceAxis)
 
     ICPU_SET_TILING_KEY(0);
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
-    ICPU_RUN_KF(deep_norm, blockDim, x, gx, beta, gamma, mean, rstd, y, workspace, tiling);
+    ICPU_RUN_KF(deep_norm<DEEP_NORM_MODE_FULL_LOAD>, blockDim, x, gx, beta, gamma, mean, rstd, y, workspace, tiling);
 
     auto meanData = reinterpret_cast<float*>(mean);
     auto rstdData = reinterpret_cast<float*>(rstd);
@@ -307,7 +308,8 @@ TEST(DeepNormKernelArch35, ReduceEmptyWritesMultipleTilesAndTail)
     tilingData->tileLength = 4096;
     ICPU_SET_TILING_KEY(2);
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
-    ICPU_RUN_KF(deep_norm, 1, dummy, dummy, dummy, dummy, mean, rstd, dummy, dummy, tiling);
+    ICPU_RUN_KF(deep_norm<DEEP_NORM_MODE_REDUCE_EMPTY>, 1, dummy, dummy, dummy, dummy, mean, rstd, dummy, dummy,
+                tiling);
     for (uint32_t i = 0; i < rows; ++i) {
         EXPECT_TRUE(std::isnan(meanData[i])) << i;
         EXPECT_TRUE(std::isnan(rstdData[i])) << i;

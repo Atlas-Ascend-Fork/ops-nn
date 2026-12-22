@@ -13,4 +13,21 @@
 set(SUPPORT_COMPUTE_UNIT "dav_3510")
 # 设置每种芯片类型对应的tiling文件目录，即采用op_host目录下哪个文件夹下的tiling文件编译
 set(SUPPORT_TILING_DIR "arch35")
-add_modules_sources(HOSTNAME ${OPHOST_NAME} MODE PRIVATE DIR ${CMAKE_CURRENT_SOURCE_DIR} COMPUTE_UNIT ${SUPPORT_COMPUTE_UNIT} TILING_DIR ${SUPPORT_TILING_DIR} OPTYPE max_pool_ext2 ACLNNTYPE aclnn_exclude DISABLE_IN_OPP TRUE DEPENDENCIES max_pool_v3)
+
+add_all_modules_sources(
+    OPTYPE max_pool_ext2
+    ACLNNTYPE aclnn_exclude
+    COMPUTE_UNIT ${SUPPORT_COMPUTE_UNIT}
+    TILING_DIR ${SUPPORT_TILING_DIR}
+    DISABLE_IN_OPP TRUE
+    DEPENDENCIES max_pool_v3
+)
+
+add_kernel_sources(
+    KERNEL_SRC max_pool_ext2_apt.cpp
+    COMPUTE_UNITS dav_3510
+)
+
+if ((UT_TEST_ALL OR OP_KERNEL_UT) AND NOT UT_DONE)
+    AddOpTestCase(max_pool_ext2 "ascend950pr_9599" "-DDTYPE_X=float")
+endif()

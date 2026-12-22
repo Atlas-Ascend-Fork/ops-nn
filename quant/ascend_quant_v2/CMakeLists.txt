@@ -7,5 +7,24 @@
 # INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
 # See LICENSE in the root of the software repository for the full text of the License.
 #/
+add_all_modules_sources(
+    OPTYPE ascend_quant_v2
+    ACLNNTYPE aclnn_exclude
+    DEPENDENCIES quantize
+)
 
-add_modules_sources(HOSTNAME ${OPHOST_NAME} MODE PRIVATE DIR ${CMAKE_CURRENT_SOURCE_DIR} OPTYPE ascend_quant_v2 ACLNNTYPE aclnn_exclude DEPENDENCIES quantize)
+add_kernel_sources(
+    KERNEL_SRC ascend_quant_v2_apt.cpp
+    COMPUTE_UNITS dav_3510 dav_9201 dav_9202
+    AUTO_SYNC false
+    OPTIONS "--cce-no-dcache-flush"
+)
+
+add_kernel_sources(
+    KERNEL_SRC ascend_quant_v2_apt.cpp
+    COMPUTE_UNITS ascend5162
+)
+
+if ((UT_TEST_ALL OR OP_KERNEL_UT) AND NOT UT_DONE)
+    AddOpTestCase(ascend_quant_v2 "ascend910B1" "" )
+endif()

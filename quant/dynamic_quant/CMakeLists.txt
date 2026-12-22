@@ -7,13 +7,23 @@
 # INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------
+add_all_modules_sources(
+    OPTYPE dynamic_quant
+    ACLNNTYPE aclnn_exclude
+    DEPENDENCIES dynamic_quant_v2
+)
 
-file(GLOB CURRENT_DIRS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/*)
-if(NOT ENABLE_TEST AND NOT BENCHMARK)
-    list(REMOVE_ITEM CURRENT_DIRS tests)
+add_kernel_sources(
+    KERNEL_SRC arch31/dynamic_quant.cpp
+    COMPUTE_UNITS kirinx90 kirin9030
+)
+
+add_kernel_sources(
+    KERNEL_SRC dynamic_quant_apt.cpp
+    COMPUTE_UNITS dav_3510 dav_9201 dav_9202
+    OPTIONS "--cce-no-dcache-flush"
+)
+
+if ((UT_TEST_ALL OR OP_KERNEL_UT) AND NOT UT_DONE)
+    AddOpTestCase(dynamic_quant "ascend910B1" "" "MULTI_KERNEL_TARGET")
 endif()
-foreach(SUB_DIR ${CURRENT_DIRS})
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${SUB_DIR}/CMakeLists.txt")
-        add_subdirectory(${SUB_DIR})
-    endif()
-endforeach()
