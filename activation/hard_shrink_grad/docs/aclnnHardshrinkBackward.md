@@ -109,7 +109,7 @@ aclnnStatus aclnnHardshrinkBackward(
       <td>输入</td>
       <td>公式中的λ。</td>
       <td>取值无限制；数值标量内部转换为FLOAT参与计算（复数除外）；当λ为+inf（含超出FLOAT表示范围的值）时，非NaN元素输出0；当λ为NaN时，梯度全部透传。</td>
-      <td>FLOAT</td>
+      <td>除复数外的数值标量类型</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -178,7 +178,7 @@ aclnnStatus aclnnHardshrinkBackward(
     <tr>
       <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
       <td rowspan="5">161002</td>
-      <td>gradOutput、self、lambd或gradInput的数据类型不在支持的范围之内。</td>
+      <td>gradOutput、self或gradInput的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
       <td>gradOutput与self的数据类型提升后的数据类型不能转换为gradInput的数据类型。</td>

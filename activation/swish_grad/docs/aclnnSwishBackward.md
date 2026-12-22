@@ -190,11 +190,11 @@ aclnnStatus aclnnSwishBackward(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>传入的gradOutput、self或gradInput是空指针。</td>
+      <td>传入的gradOutput、self、gradInput、workspaceSize或executor是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="3">161002</td>
+      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="4">161002</td>
       <td>gradOutput、self、betaOptional或gradInput的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
@@ -202,6 +202,9 @@ aclnnStatus aclnnSwishBackward(
     </tr>
     <tr>
       <td>gradOutput、self和gradInput的shape不同。</td>
+    </tr>
+    <tr>
+      <td>gradOutput、self或gradInput的维度大于8。</td>
     </tr>
   </tbody></table>
 
@@ -251,6 +254,8 @@ aclnnStatus aclnnSwishBackward(
 
 - 确定性计算：
   - aclnnSwishBackward默认确定性实现。
+- 特殊数值语义：
+  - 当self为NaN或±inf，或betaOptional为±inf或NaN（或betaOptional与self的乘积溢出）时，按计算公式输出NaN。
 
 ## 调用示例
 

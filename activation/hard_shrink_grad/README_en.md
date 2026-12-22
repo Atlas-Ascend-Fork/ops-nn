@@ -72,7 +72,7 @@ English | [简体中文](./README.md)
       <td>lambd</td>
       <td>Attribute</td>
       <td>λ in the formula, threshold parameter, default value 0.5, with no restriction on its value.</td>
-      <td>FLOAT</td>
+      <td>Numeric scalar types except complex numbers</td>
       <td>-</td>
     </tr>
   </tbody>

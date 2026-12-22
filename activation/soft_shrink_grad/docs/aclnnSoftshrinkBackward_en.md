@@ -123,7 +123,7 @@ aclnnStatus aclnnSoftshrinkBackward(
       <td>lambd (aclScalar*)</td>
       <td>Input</td>
       <td>Threshold for the Softshrink computation, λ in the formula.</td>
-      <td>Null pointers cannot be passed in; the value must be greater than or equal to 0.</td>
+      <td>Null pointers cannot be passed in; the value must be greater than or equal to 0 (including +inf). The numeric scalar is internally converted to FLOAT for computation (except complex numbers). When λ is +inf, non-NaN elements output 0. When λ is NaN, error code 161002 is returned.</td>
       <td>FLOAT</td>
       <td>-</td>
       <td>-</td>
@@ -133,7 +133,7 @@ aclnnStatus aclnnSoftshrinkBackward(
       <td>gradInput (aclTensor*)</td>
       <td>Output</td>
       <td>Output gradient of Softshrink backward propagation, that is, gradInput in the formula.</td>
-      <td><ul><li>Null pointers cannot be passed in; empty tensors are supported.</li><li>The shape must be the same as the broadcast result of self and gradOutput.</li></ul></td>
+      <td><ul><li>Null pointers cannot be passed in; empty tensors are supported.</li><li>The shape must be the same as the broadcast result of self and gradOutput.</li><li>If the data types of gradOutput and self are different, they are internally converted to FLOAT for computation, and the result is written back in the data type declared by gradInput. The data type of gradInput must support conversion from the computation type.</li></ul></td>
       <td>FLOAT16, FLOAT, BFLOAT16</td>
       <td>ND</td>
       <td>0-8</td>

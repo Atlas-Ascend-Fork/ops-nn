@@ -369,6 +369,8 @@ aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../
 
 - Deterministic computation:
   - aclnnHardswish&aclnnInplaceHardswish default to a deterministic implementation.
+- A broadcast-view tensor with stride=0 is not within the declared support scope of this interface: the current implementation is executable and returns normally, and the only storage element of the broadcast view is written back, which is equivalent to the last write taking effect. The behavior of this form is undefined and is not guaranteed to remain unchanged in later versions.
+- The dimension (shape) range 0-8 in the parameter table is the declared support scope; inputs with more than 8 dimensions are executable in the current implementation. The behavior of this form is undefined and is not guaranteed to remain unchanged in later versions.
 
 ## Example
 

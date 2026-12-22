@@ -103,7 +103,7 @@ aclnnStatus aclnnInplaceMish(
       <td>self（aclTensor*）</td>
       <td>输入</td>
       <td>输入的张量，公式中的输入self。</td>
-      <td><ul><li>数据类型和shape与out相同。</li><li>支持空Tensor。</li></ul></td>
+      <td><ul><li>数据类型和shape与out相同。</li><li>支持空Tensor。numel==0时，第一段接口返回workspaceSize=0，第二段接口成功执行且不写出out。</li></ul></td>
       <td>FLOAT16、FLOAT、BFLOAT16</td>
       <td>ND</td>
       <td>0-8</td>
@@ -113,7 +113,7 @@ aclnnStatus aclnnInplaceMish(
       <td>out（aclTensor*）</td>
       <td>输出</td>
       <td>表示激活函数的输出，公式中的输出out。</td>
-      <td><ul><li>数据类型和shape与self相同。</li><li>数据格式需要与self一致。</li></ul></td>
+      <td><ul><li>数据类型和shape与self相同。</li><li>仅支持ND。</li></ul></td>
       <td>FLOAT16、FLOAT、BFLOAT16</td>
       <td>ND</td>
       <td>0-8</td>
@@ -182,7 +182,7 @@ aclnnStatus aclnnInplaceMish(
       <td>self与out的shape不同。</td>
     </tr>
     <tr>
-      <td>dim超出输入self的维度范围。</td>
+      <td>self或out的维度大于8。</td>
     </tr>
   </tbody></table>
 

@@ -27,6 +27,17 @@
 ## 功能说明
 
 - 接口功能：计算[aclnnMish](../../mish/docs/aclnnMish&aclnnInplaceMish.md)的反向传播。
+- 计算公式：
+
+  $$
+  gradInput = gradOutput * (t + x*sigmoid(x)*(1-t^2))
+  $$
+
+  $$
+  t = tanh(softplus(x))
+  $$
+
+  其中，$x$为正向输入self，$sigmoid(x) = {\frac{1} {1+{e}^{-x}}}$为Sigmoid函数，$softplus(x) = log(1+e^x)$。
 
 ## 函数原型
 
@@ -78,7 +89,7 @@ aclnnStatus aclnnMishBackward(
       <td>gradOutput（aclTensor*）</td>
       <td>输入</td>
       <td>反向传播过程中上一步输出的梯度，作为本反向算子的输入，公式中的gradOutput。</td>
-      <td><ul><li>不支持空Tensor。</li><li>数据类型与self的数据类型需满足数据类型推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md" target="_blank">互推导关系</a>）。</li><li>shape需要与self满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">Broadcast关系</a>。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>数据类型与self的数据类型需满足数据类型推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md" target="_blank">互推导关系</a>）。</li><li>shape需要与self满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">Broadcast关系</a>。</li></ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT32</td>
       <td>ND</td>
       <td>0-8</td>
@@ -88,7 +99,7 @@ aclnnStatus aclnnMishBackward(
       <td>self（aclTensor*）</td>
       <td>输入</td>
       <td>正向的输入数据，公式中的self。</td>
-      <td><ul><li>不支持空Tensor。</li><li>数据类型与gradOutput的数据类型需满足数据类型推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md" target="_blank">互推导关系</a>）。</li><li>shape需要与gradOutput满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">Broadcast关系</a>。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>数据类型与gradOutput的数据类型需满足数据类型推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md" target="_blank">互推导关系</a>）。</li><li>shape需要与gradOutput满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">Broadcast关系</a>。</li></ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT32</td>
       <td>ND</td>
       <td>0-8</td>
@@ -98,7 +109,7 @@ aclnnStatus aclnnMishBackward(
       <td>gradInput（aclTensor*）</td>
       <td>输出</td>
       <td>计算得到梯度，作为反向传播下一步反向算子的计算输入。</td>
-      <td><ul><li>不支持空Tensor。</li><li>数据类型与gradOutput的数据类型需满足数据类型推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md" target="_blank">互推导关系</a>）。</li><li>shape与gradOutput和self进行Broadcast后的shape一致。</li></ul></td>
+      <td><ul><li>支持空Tensor。任一输入为空Tensor时，第一段接口返回workspaceSize=0，第二段接口成功执行且不写出gradInput。</li><li>数据类型与gradOutput的数据类型需满足数据类型推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md" target="_blank">互推导关系</a>）。</li><li>gradOutput、self与gradInput的数据类型可以不同；不同时内部转换为FLOAT计算。</li><li>shape与gradOutput和self进行Broadcast后的shape一致。</li></ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT32</td>
       <td>ND</td>
       <td>0-8</td>
@@ -107,7 +118,7 @@ aclnnStatus aclnnMishBackward(
       <tr>
       <td>workspaceSize（uint64_t*）</td>
       <td>输出</td>
-      <td>返回需要在Device侧申请的workspace大小。</td>
+      <td>返回需要在Device侧申请的workspace大小。当gradOutput与self同shape且数据类型相同时，workspaceSize为0；当gradOutput与self满足广播（Broadcast）关系或数据类型不同（内部转换为FLOAT计算）时，workspaceSize非0，须按第一段接口返回值申请workspace。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -156,15 +167,18 @@ aclnnStatus aclnnMishBackward(
       <td>传入的gradOutput、self或gradInput是空指针时。</td>
     </tr>
     <tr>
-      <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="3">161002</td>
+      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="4">161002</td>
       <td>gradOutput、self或gradInput的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
       <td>gradOutput的shape不能向self Broadcast。</td>
     </tr>
     <tr>
-      <td>gradOutput或self的shape dim大于8。</td>
+      <td>gradInput的shape与gradOutput和self进行Broadcast后的shape不一致。</td>
+    </tr>
+    <tr>
+      <td>gradOutput、self或gradInput的shape dim大于8。</td>
     </tr>
   </tbody></table>
 

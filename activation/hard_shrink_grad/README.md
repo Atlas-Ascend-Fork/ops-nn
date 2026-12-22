@@ -70,7 +70,7 @@
       <td>lambd</td>
       <td>属性</td>
       <td>公式中的λ，阈值参数，默认值0.5，取值无限制。</td>
-      <td>FLOAT</td>
+      <td>除复数外的数值标量类型</td>
       <td>-</td>
     </tr>
   </tbody>

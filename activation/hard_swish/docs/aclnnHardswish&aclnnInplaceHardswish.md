@@ -367,6 +367,8 @@ aclnnStatus aclnnInplaceHardswish(
 
 - 确定性计算：
   - aclnnHardswish&aclnnInplaceHardswish默认确定性实现。
+- stride=0的广播视图Tensor不在本接口支持面内：当前实现可执行并正常返回，广播视图的唯一存储元素会被写回，等价于最后一次写生效；该形态行为未定义，不保证后续版本保持一致。
+- 参数表中维度(shape)范围0-8为声明支持范围；超过8维的输入当前实现可执行，该形态行为未定义，不保证后续版本保持一致。
 
 ## 调用示例
 

@@ -183,7 +183,7 @@ aclnnStatus aclnnSwishBackward(
   </colgroup>
   <thead>
     <tr>
-      <th>Error Code</th>
+      <th>Return Code</th>
       <th>Error Code</th>
       <th>Description</th>
     </tr>
@@ -192,11 +192,11 @@ aclnnStatus aclnnSwishBackward(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>gradOutput, self, or gradInput is a null pointer.</td>
+      <td>gradOutput, self, gradInput, workspaceSize, or executor is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="3">161002</td>
+      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="4">161002</td>
       <td>The data type of gradOutput, self, betaOptional, or gradInput is not in the supported range.</td>
     </tr>
     <tr>
@@ -204,6 +204,9 @@ aclnnStatus aclnnSwishBackward(
     </tr>
     <tr>
       <td>The shapes of gradOutput, self, and gradInput are different.</td>
+    </tr>
+    <tr>
+      <td>The dimension of gradOutput, self, or gradInput is greater than 8.</td>
     </tr>
   </tbody></table>
 
@@ -253,6 +256,8 @@ aclnnStatus aclnnSwishBackward(
 
 - Deterministic computation:
   - aclnnSwishBackward defaults to a deterministic implementation.
+- Special numeric semantics:
+  - When self is NaN or ±inf, or betaOptional is ±inf or NaN (or the product of betaOptional and self overflows), NaN is output according to the computation formula.
 
 ## Example
 

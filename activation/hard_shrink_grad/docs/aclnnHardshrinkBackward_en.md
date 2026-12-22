@@ -111,7 +111,7 @@ aclnnStatus aclnnHardshrinkBackward(
       <td>Input</td>
       <td>λ in the formula.</td>
       <td>The value is unrestricted. The numeric scalar is internally converted to FLOAT for computation (except complex numbers). When λ is +inf (including values beyond the FLOAT representation range), non-NaN elements output 0. When λ is NaN, all gradients are passed through.</td>
-      <td>FLOAT</td>
+      <td>Numeric scalar types except complex numbers</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -180,7 +180,7 @@ aclnnStatus aclnnHardshrinkBackward(
     <tr>
       <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
       <td rowspan="5">161002</td>
-      <td>The data type of gradOutput, self, lambd, or gradInput is not within the supported range.</td>
+      <td>The data type of gradOutput, self, or gradInput is not within the supported range.</td>
     </tr>
     <tr>
       <td>The data type after data type promotion of gradOutput and self cannot be converted to the data type of gradInput.</td>

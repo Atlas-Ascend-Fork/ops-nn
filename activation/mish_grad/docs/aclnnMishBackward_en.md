@@ -29,6 +29,17 @@
 ## Function
 
 - Description: Computes the backward propagation of [aclnnMish](../../mish/docs/aclnnMish&aclnnInplaceMish_en.md).
+- Formula:
+
+  $$
+  gradInput = gradOutput * (t + x*sigmoid(x)*(1-t^2))
+  $$
+
+  $$
+  t = tanh(softplus(x))
+  $$
+
+  where $x$ is the input self in the forward pass, $sigmoid(x) = {\frac{1} {1+{e}^{-x}}}$ is the Sigmoid function, and $softplus(x) = log(1+e^x)$.
 
 ## Function Prototype
 
@@ -80,7 +91,7 @@ aclnnStatus aclnnMishBackward(
       <td>gradOutput (aclTensor*)</td>
       <td>Input</td>
       <td>Gradient output in the previous step of backward propagation. It is used as the input of this backward operator. gradOutput in the formula.</td>
-      <td><ul><li>This operator does not support null tensors.</li><li>The data type must satisfy the data type derivation rule with self (see <a href="../../../docs/en/context/deduction_relationship.md" target="_blank">deduction relationship</a>).</li><li>The shape must satisfy the <a href="../../../docs/en/context/broadcast_relationship.md" target="_blank">broadcast relationship</a> with self.</li></ul></td>
+      <td><ul><li>Empty tensors are supported.</li><li>The data type must satisfy the data type derivation rule with self (see <a href="../../../docs/en/context/deduction_relationship.md" target="_blank">deduction relationship</a>).</li><li>The shape must satisfy the <a href="../../../docs/en/context/broadcast_relationship.md" target="_blank">broadcast relationship</a> with self.</li></ul></td>
       <td>BFLOAT16, FLOAT16, FLOAT32</td>
       <td>ND</td>
       <td>0-8</td>
@@ -90,7 +101,7 @@ aclnnStatus aclnnMishBackward(
       <td>self (aclTensor*)</td>
       <td>Input</td>
       <td>Input data in the forward pass. self in the formula.</td>
-      <td><ul><li>Does not support null tensors.</li><li>The data type must comply with the data type derivation rule of gradOutput (see <a href="../../../docs/en/context/deduction_relationship.md" target="_blank">deduction relationship</a>).</li><li>The shape must comply with the <a href="../../../docs/en/context/broadcast_relationship.md" target="_blank">broadcast relationship</a> of gradOutput.</li></ul></td>
+      <td><ul><li>Empty tensors are supported.</li><li>The data type must comply with the data type derivation rule of gradOutput (see <a href="../../../docs/en/context/deduction_relationship.md" target="_blank">deduction relationship</a>).</li><li>The shape must comply with the <a href="../../../docs/en/context/broadcast_relationship.md" target="_blank">broadcast relationship</a> of gradOutput.</li></ul></td>
       <td>BFLOAT16, FLOAT16, FLOAT32</td>
       <td>ND</td>
       <td>0-8</td>
@@ -100,7 +111,7 @@ aclnnStatus aclnnMishBackward(
       <td>gradInput (aclTensor*)</td>
       <td>Output</td>
       <td>Gradient obtained by computation, serving as the computation input of the backward operator in the next step of backward propagation.</td>
-      <td><ul><li>Does not support null tensors.</li><li>The data type must comply with the derivation rule of gradOutput (see <a href="../../../docs/en/context/deduction_relationship.md" target="_blank">deduction relationship</a>).</li><li>The shape must be the same as the shape obtained after broadcasting gradOutput and self.</li></ul></td>
+      <td><ul><li>Empty tensors are supported. When any input is an empty tensor, the first-phase API returns workspaceSize=0, and the second-phase API succeeds without writing gradInput.</li><li>The data type must comply with the derivation rule of gradOutput (see <a href="../../../docs/en/context/deduction_relationship.md" target="_blank">deduction relationship</a>).</li><li>The data types of gradOutput, self, and gradInput can be different; when they are different, they are internally converted to FLOAT for computation.</li><li>The shape must be the same as the shape obtained after broadcasting gradOutput and self.</li></ul></td>
       <td>BFLOAT16, FLOAT16, FLOAT32</td>
       <td>ND</td>
       <td>0-8</td>
@@ -109,7 +120,7 @@ aclnnStatus aclnnMishBackward(
       <tr>
       <td>workspaceSize (uint64_t*)</td>
       <td>Output</td>
-      <td>Returns the workspace size that needs to be allocated on the Device.</td>
+      <td>Returns the workspace size that needs to be allocated on the Device. When gradOutput and self have the same shape and data type, workspaceSize is 0. When gradOutput and self satisfy the broadcast relationship or have different data types (internally converted to FLOAT for computation), workspaceSize is non-zero, and the workspace must be allocated based on the value returned by the first-phase API.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -158,15 +169,18 @@ aclnnStatus aclnnMishBackward(
       <td>gradOutput, self, or gradInput is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="3">161002</td>
+      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="4">161002</td>
       <td>The data type of gradOutput, self, or gradInput is not within the supported range.</td>
     </tr>
     <tr>
       <td>The shape of gradOutput cannot be broadcast to self.</td>
     </tr>
     <tr>
-      <td>The shape dim of gradOutput or self is greater than 8.</td>
+      <td>The shape of gradInput is different from the shape obtained after broadcasting gradOutput and self.</td>
+    </tr>
+    <tr>
+      <td>The shape dim of gradOutput, self, or gradInput is greater than 8.</td>
     </tr>
   </tbody></table>
 

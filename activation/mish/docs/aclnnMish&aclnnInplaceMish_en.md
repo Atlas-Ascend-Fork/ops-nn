@@ -105,7 +105,7 @@ aclnnStatus aclnnInplaceMish(
       <td>self (aclTensor*)</td>
       <td>Input</td>
       <td>Input tensor, which is self in the formula.</td>
-      <td><ul><li>The data type and shape are the same as those of out.</li><li>Empty tensors are supported.</li></ul></td>
+      <td><ul><li>The data type and shape are the same as those of out.</li><li>Empty tensors are supported. When numel==0, the first-phase API returns workspaceSize=0, and the second-phase API succeeds without writing out.</li></ul></td>
       <td>FLOAT16, FLOAT, BFLOAT16</td>
       <td>ND</td>
       <td>0-8</td>
@@ -115,7 +115,7 @@ aclnnStatus aclnnInplaceMish(
       <td>out (aclTensor*)</td>
       <td>Output</td>
       <td>Output of the activation function, which is out in the formula.</td>
-      <td><ul><li>Data type and shape are the same as those of self.</li><li>Data format must be consistent with that of self.</li></ul></td>
+      <td><ul><li>Data type and shape are the same as those of self.</li><li>Only ND is supported.</li></ul></td>
       <td>FLOAT16, FLOAT, BFLOAT16</td>
       <td>ND</td>
       <td>0-8</td>
@@ -184,7 +184,7 @@ aclnnStatus aclnnInplaceMish(
       <td>The shapes of self and out are different.</td>
     </tr>
     <tr>
-      <td>dim exceeds the dimension range of input self.</td>
+      <td>The dimension of self or out is greater than 8.</td>
     </tr>
   </tbody></table>
 

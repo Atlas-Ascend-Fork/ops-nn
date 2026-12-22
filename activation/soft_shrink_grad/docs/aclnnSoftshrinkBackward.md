@@ -121,7 +121,7 @@ aclnnStatus aclnnSoftshrinkBackward(
       <td>lambd（aclScalar*）</td>
       <td>输入</td>
       <td>Softshrink计算的阈值，公式中的λ。</td>
-      <td>不能传入空指针，取值必须大于或等于0。</td>
+      <td>不能传入空指针，取值必须大于或等于0（含+inf）；数值标量内部转换为FLOAT参与计算（复数除外）；当λ为+inf时，非NaN元素输出0；当λ为NaN时，返回161002。</td>
       <td>FLOAT</td>
       <td>-</td>
       <td>-</td>
@@ -131,7 +131,7 @@ aclnnStatus aclnnSoftshrinkBackward(
       <td>gradInput（aclTensor*）</td>
       <td>输出</td>
       <td>Softshrink反向传播的输出梯度，公式中的gradInput。</td>
-      <td><ul><li>不能传入空指针，支持空Tensor。</li><li>shape必须与self和gradOutput的broadcast结果一致。</li></ul></td>
+      <td><ul><li>不能传入空指针，支持空Tensor。</li><li>shape必须与self和gradOutput的broadcast结果一致。</li><li>gradOutput与self数据类型不同时内部转换为FLOAT计算，结果按gradInput声明的数据类型回写，gradInput的数据类型须支持从计算类型转换。</li></ul></td>
       <td>FLOAT16、FLOAT、BFLOAT16</td>
       <td>ND</td>
       <td>0-8</td>
