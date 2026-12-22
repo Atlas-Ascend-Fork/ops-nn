@@ -352,14 +352,36 @@ TEST_F(l2_weight_quant_batch_matmul_v2_cov_9201, int8_nz_c016_transposed_invalid
     EXPECT_EQ(RunV2(x, weight, scale, nullptr, nullptr, nullptr, nullptr, 0, y), ACLNN_ERR_PARAM_INVALID);
 }
 
-// INT8 NZ C016模板per-group: groupSize只支持32/64/128/256
-TEST_F(l2_weight_quant_batch_matmul_v2_cov_9201, int8_nz_c016_gs_invalid)
+// INT8 NZ C016 分组大小可以是小于 K 的任意正 32 倍数，最后一组允许不足。
+TEST_F(l2_weight_quant_batch_matmul_v2_cov_9201, int8_nz_c016_gs96_success)
 {
     auto* x = MakeTensor({16, 128}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
     auto* weight = MakeTensor({128, 32}, ACL_INT8, ACL_FORMAT_FRACTAL_NZ, LAYOUT_CONTIGUOUS, {2, 8, 16, 16});
     auto* scale = MakeTensor({2, 32}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
     auto* y = MakeTensor({16, 32}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
-    EXPECT_EQ(RunV2(x, weight, scale, nullptr, nullptr, nullptr, nullptr, 96, y), ACLNN_ERR_PARAM_INVALID);
+    EXPECT_EQ(RunV2(x, weight, scale, nullptr, nullptr, nullptr, nullptr, 96, y), ACLNN_SUCCESS);
+}
+
+TEST_F(l2_weight_quant_batch_matmul_v2_cov_9201, int8_nz_c016_unaligned_kn_with_offset_success)
+{
+    auto* x = MakeTensor({16, 257}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
+    auto* weight = MakeTensor({257, 129}, ACL_INT8, ACL_FORMAT_FRACTAL_NZ, LAYOUT_CONTIGUOUS, {9, 17, 16, 16});
+    auto* scale = MakeTensor({3, 129}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
+    auto* offset = MakeTensor({3, 129}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
+    auto* y = MakeTensor({16, 129}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
+    EXPECT_EQ(RunV2(x, weight, scale, offset, nullptr, nullptr, nullptr, 96, y), ACLNN_SUCCESS);
+}
+
+TEST_F(l2_weight_quant_batch_matmul_v2_cov_9201, int8_nz_c016_gs_invalid)
+{
+    auto* x = MakeTensor({16, 128}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
+    auto* weight = MakeTensor({128, 32}, ACL_INT8, ACL_FORMAT_FRACTAL_NZ, LAYOUT_CONTIGUOUS, {2, 8, 16, 16});
+    auto* scale = MakeTensor({1, 32}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
+    auto* y = MakeTensor({16, 32}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
+    EXPECT_EQ(RunV2(x, weight, scale, nullptr, nullptr, nullptr, nullptr, 0, y), ACLNN_ERR_PARAM_INVALID);
+    EXPECT_EQ(RunV2(x, weight, scale, nullptr, nullptr, nullptr, nullptr, 128, y), ACLNN_ERR_PARAM_INVALID);
+    auto* scale3 = MakeTensor({3, 32}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
+    EXPECT_EQ(RunV2(x, weight, scale3, nullptr, nullptr, nullptr, nullptr, 48, y), ACLNN_ERR_PARAM_INVALID);
 }
 
 // INT8 NZ C016模板per-group
@@ -423,14 +445,35 @@ TEST_F(l2_weight_quant_batch_matmul_v2_cov_9201, int4_nz_c064_not_transposed_inv
     EXPECT_EQ(RunV2(x, weight, scale, nullptr, nullptr, nullptr, nullptr, 64, y), ACLNN_ERR_PARAM_INVALID);
 }
 
-// INT4 NZ C016模板(V+C)per-group: groupSize只支持32/64/128/256
+// INT4 NZ C016 沿 N 打包。K=257、groupSize=96 时最后一组有 65 行。
+TEST_F(l2_weight_quant_batch_matmul_v2_cov_9201, int4_nz_c016_odd_k_gs96_with_offset_success)
+{
+    auto* x = MakeTensor({16, 257}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
+    auto* weight = MakeTensor({257, 130}, ACL_INT4, ACL_FORMAT_FRACTAL_NZ, LAYOUT_CONTIGUOUS, {9, 17, 16, 16});
+    auto* scale = MakeTensor({3, 130}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
+    auto* offset = MakeTensor({3, 130}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
+    auto* y = MakeTensor({16, 130}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
+    EXPECT_EQ(RunNz(x, weight, scale, offset, nullptr, nullptr, nullptr, 96, y), ACLNN_SUCCESS);
+}
+
 TEST_F(l2_weight_quant_batch_matmul_v2_cov_9201, int4_nz_c016_gs_invalid)
 {
     auto* x = MakeTensor({16, 128}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
     auto* weight = MakeTensor({128, 64}, ACL_INT4, ACL_FORMAT_FRACTAL_NZ, LAYOUT_CONTIGUOUS, {4, 8, 16, 16});
     auto* scale = MakeTensor({2, 64}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
     auto* y = MakeTensor({16, 64}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
-    EXPECT_EQ(RunV2(x, weight, scale, nullptr, nullptr, nullptr, nullptr, 96, y), ACLNN_ERR_PARAM_INVALID);
+    EXPECT_EQ(RunV2(x, weight, scale, nullptr, nullptr, nullptr, nullptr, 80, y), ACLNN_ERR_PARAM_INVALID);
+    auto* scale1 = MakeTensor({1, 64}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
+    EXPECT_EQ(RunV2(x, weight, scale1, nullptr, nullptr, nullptr, nullptr, 128, y), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_weight_quant_batch_matmul_v2_cov_9201, fp4_nz_c016_gs96_invalid)
+{
+    auto* x = MakeTensor({16, 128}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
+    auto* weight = MakeTensor({128, 64}, ACL_FLOAT4_E2M1, ACL_FORMAT_FRACTAL_NZ, LAYOUT_CONTIGUOUS, {4, 8, 16, 16});
+    auto* scale = MakeTensor({2, 64}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
+    auto* y = MakeTensor({16, 64}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
+    EXPECT_EQ(RunNz(x, weight, scale, nullptr, nullptr, nullptr, nullptr, 96, y), ACLNN_ERR_PARAM_INVALID);
 }
 
 // INT4 NZ C016模板: transposeWeight必须为false

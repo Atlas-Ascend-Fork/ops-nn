@@ -40,7 +40,6 @@ static const std::unordered_set<uint64_t> SUPPORT_GROUP_SIZE = {0UL, 32UL, 64UL,
 static const std::unordered_set<uint64_t> A16W4_GROUP_SIZE = {64UL, 128UL, 256UL};
 static const std::unordered_set<uint64_t> A16W4_GROUP_SIZE_GENERAL = {32UL, 64UL, 128UL, 256UL};
 static const std::unordered_set<uint64_t> A16W8_GROUP_SIZE = {64UL, 128UL};
-static const std::unordered_set<uint64_t> A16W8_GROUP_SIZE_GENERAL = {32UL, 64UL, 128UL, 256UL};
 
 ge::graphStatus WeightQuantBatchMatmulV2CheckerFor920R1::CheckContext()
 {
@@ -207,7 +206,7 @@ bool WeightQuantBatchMatmulV2CheckerFor920R1::CheckDtype()
 The function is check the attr limit:
     1. transposeX should be false
     2. group size should be 0 when per channel
-       group size should be 64/128/256 when per group
+       per-group limits depend on weight dtype and layout
        group size should be 32/64 when mx
     3. innerPrecise only support 0 or 1
 */
@@ -239,10 +238,10 @@ bool WeightQuantBatchMatmulV2CheckerFor920R1::CheckAttr()
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(inputParams_.opName, "transA", "true", "transA must be false"),
         return false);
     if (groupSizePtr != nullptr) {
-        OP_TILING_CHECK(SUPPORT_GROUP_SIZE.find(*groupSizePtr) == SUPPORT_GROUP_SIZE.end(),
+        OP_TILING_CHECK(*groupSizePtr < 0 || *groupSizePtr > static_cast<int64_t>(MAX_INT32),
                         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(inputParams_.opName, "groupSize",
                                                               std::to_string(*groupSizePtr).c_str(),
-                                                              "groupSize must be 0, 32, 64, 128 or 256"),
+                                                              "groupSize must be in [0, 2147483647]"),
                         return false);
         inputParams_.groupSize = static_cast<uint64_t>(*groupSizePtr);
     }
@@ -561,7 +560,7 @@ bool WeightQuantBatchMatmulV2CheckerFor920R1::BuildPerGroupExpectShape(gert::Sha
         expectShape.AppendDim(static_cast<int64_t>(ops::CeilDiv(inputParams_.kSize, HIFLOAT4_GROUP_SIZE)));
         expectShape.AppendDim(static_cast<int64_t>(1));
         inputParams_.antiQuantType = QuantType::MX;
-    } else if (!BuildPerGroupQuantExpectShape(expectShape, kNum, isA16W8C016PerG)) {
+    } else if (!BuildPerGroupQuantExpectShape(expectShape, kNum)) {
         return false;
     }
     OP_TILING_CHECK(
@@ -576,36 +575,35 @@ bool WeightQuantBatchMatmulV2CheckerFor920R1::BuildPerGroupExpectShape(gert::Sha
     return true;
 }
 
-bool WeightQuantBatchMatmulV2CheckerFor920R1::BuildPerGroupQuantExpectShape(gert::Shape& expectShape, uint64_t& kNum,
-                                                                            bool isA16W8C016PerG)
+bool WeightQuantBatchMatmulV2CheckerFor920R1::BuildPerGroupQuantExpectShape(gert::Shape& expectShape, uint64_t& kNum)
 {
     // PerGroup 量化
     bool isA16W4PerG = (inputParams_.bDtype == ge::DT_INT4 || inputParams_.bDtype == ge::DT_FLOAT4_E2M1) && !isNZC016_;
     bool isA16W8PerG = (inputParams_.bDtype == ge::DT_INT8 || inputParams_.bDtype == ge::DT_FLOAT8_E4M3FN) &&
                        !isNZC016_;
+    OP_TILING_CHECK(inputParams_.bDtype == ge::DT_INT4 && inputParams_.bFormat == ge::FORMAT_FRACTAL_NZ &&
+                        !inputParams_.transB && !isNZC016_,
+                    OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                        inputParams_.opName, "transB", "false",
+                        "Non-transposed INT4 FRACTAL_NZ weight requires C0 = 16 for per-group quantization"),
+                    return false);
     OP_TILING_CHECK(isA16W4PerG && A16W4_GROUP_SIZE.find(inputParams_.groupSize) == A16W4_GROUP_SIZE.end(),
                     OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(inputParams_.opName, "groupSize",
                                                           std::to_string(inputParams_.groupSize).c_str(),
                                                           "groupSize must be 64, 128 or 256"),
                     return false);
-    OP_TILING_CHECK(
-        isA16W4C016PerG_ && A16W4_GROUP_SIZE_GENERAL.find(inputParams_.groupSize) == A16W4_GROUP_SIZE_GENERAL.end(),
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(inputParams_.opName, "groupSize",
-                                              std::to_string(inputParams_.groupSize).c_str(),
-                                              "groupSize must be 32, 64, 128 or 256"),
-        return false);
+    OP_TILING_CHECK(isA16W4C016PerG_ && inputParams_.bDtype == ge::DT_FLOAT4_E2M1 &&
+                        A16W4_GROUP_SIZE_GENERAL.find(inputParams_.groupSize) == A16W4_GROUP_SIZE_GENERAL.end(),
+                    OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(inputParams_.opName, "groupSize",
+                                                          std::to_string(inputParams_.groupSize).c_str(),
+                                                          "groupSize must be 32, 64, 128 or 256"),
+                    return false);
 
     OP_TILING_CHECK(isA16W8PerG && A16W8_GROUP_SIZE.find(inputParams_.groupSize) == A16W8_GROUP_SIZE.end(),
                     OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(inputParams_.opName, "groupSize",
                                                           std::to_string(inputParams_.groupSize).c_str(),
                                                           "groupSize must be 64 or 128"),
                     return false);
-    OP_TILING_CHECK(
-        isA16W8C016PerG && A16W8_GROUP_SIZE_GENERAL.find(inputParams_.groupSize) == A16W8_GROUP_SIZE_GENERAL.end(),
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(inputParams_.opName, "groupSize",
-                                              std::to_string(inputParams_.groupSize).c_str(),
-                                              "groupSize must be 32, 64, 128 or 256"),
-        return false);
     kNum = ops::CeilDiv(inputParams_.kSize, inputParams_.groupSize);
     expectShape.AppendDim(static_cast<int64_t>(kNum));
     expectShape.AppendDim(static_cast<int64_t>(inputParams_.nSize));
@@ -687,20 +685,21 @@ bool WeightQuantBatchMatmulV2CheckerFor920R1::CheckAntiQuantShape(const gert::St
 
 bool WeightQuantBatchMatmulV2CheckerFor920R1::CheckShapeAdvanced()
 {
+    // INT4 NZ C016 非转置分组量化沿 N 打包，每字节两个值，K 可为奇数。
+    const bool isInt4C016PerG = isA16W4C016PerG_ && inputParams_.bDtype == ge::DT_INT4 &&
+                                inputParams_.antiQuantType == QuantType::PER_GROUP;
     if ((inputParams_.bDtype == ge::DT_INT4 && (inputParams_.antiQuantType == QuantType::PER_CHANNEL ||
                                                 inputParams_.antiQuantType == QuantType::PER_TENSOR)) ||
         isA16W4C016PerG_) {
-        // A16W4 输入 PerChannel/PerTensor weight ND 和 PerGroup weight NZ非转置 支持非对齐，仅要求 n 和 k 是偶数
-        OP_TILING_CHECK(
-            // 2 对齐
-            inputParams_.nSize % 2 != 0 || inputParams_.kSize % 2 != 0,
-            OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
-                inputParams_.opName, "x, weight",
-                Ops::NN::FormatString("%llu, %llu", static_cast<unsigned long long>(inputParams_.kSize),
-                                      static_cast<unsigned long long>(inputParams_.nSize))
-                    .c_str(),
-                "the K and N dimensions must be divisible by 2"),
-            return false);
+        OP_TILING_CHECK(inputParams_.nSize % 2 != 0 || (!isInt4C016PerG && inputParams_.kSize % 2 != 0),
+                        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+                            inputParams_.opName, "x, weight",
+                            Ops::NN::FormatString("%llu, %llu", static_cast<unsigned long long>(inputParams_.kSize),
+                                                  static_cast<unsigned long long>(inputParams_.nSize))
+                                .c_str(),
+                            isInt4C016PerG ? "the N dimension must be divisible by 2" :
+                                             "the K and N dimensions must be divisible by 2"),
+                        return false);
     } else if (inputParams_.bDtype == ge::DT_FLOAT4_E2M1) {
         OP_TILING_CHECK(
             // 64对齐
@@ -714,8 +713,16 @@ bool WeightQuantBatchMatmulV2CheckerFor920R1::CheckShapeAdvanced()
             return false);
     }
 
+    // INT4 和 INT8 NZ C016 分组量化仅需满足下方通用的 groupSize 校验。
+    const bool isA16W8C016PerG = inputParams_.bDtype == ge::DT_INT8 && isNZC016_ &&
+                                 inputParams_.antiQuantType == QuantType::PER_GROUP;
+    OP_TILING_CHECK(!isA16W8C016PerG && !isInt4C016PerG && SUPPORT_GROUP_SIZE.count(inputParams_.groupSize) == 0,
+                    OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(inputParams_.opName, "groupSize",
+                                                          std::to_string(inputParams_.groupSize).c_str(),
+                                                          "groupSize must be 0, 32, 64, 128 or 256"),
+                    return false);
     // E4M3FN ND 使用与 x 同类型的按张量或按通道 scale 时，允许 K/N 非 32 对齐。
-    if ((inputParams_.bDtype == ge::DT_INT8 && inputParams_.bFormat != ge::Format::FORMAT_ND) ||
+    if ((inputParams_.bDtype == ge::DT_INT8 && inputParams_.bFormat != ge::Format::FORMAT_ND && !isA16W8C016PerG) ||
         (inputParams_.bDtype == ge::DT_FLOAT8_E4M3FN &&
          (inputParams_.bFormat != ge::FORMAT_ND || inputParams_.groupSize != 0 ||
           inputParams_.antiQuantScaleDtype != inputParams_.aDtype))) {

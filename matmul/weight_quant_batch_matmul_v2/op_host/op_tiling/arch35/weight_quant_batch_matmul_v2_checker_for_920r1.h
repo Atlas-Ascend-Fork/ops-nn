@@ -44,7 +44,7 @@ private:
     bool CheckAntiQuantPerChannelSize(size_t antiQuantScaleShapeSize);
     bool BuildAntiQuantExpectShape(gert::Shape& expectShape, uint64_t& kNum, bool isA16W8C016PerG);
     bool BuildPerGroupExpectShape(gert::Shape& expectShape, uint64_t& kNum, bool isA16W8C016PerG);
-    bool BuildPerGroupQuantExpectShape(gert::Shape& expectShape, uint64_t& kNum, bool isA16W8C016PerG);
+    bool BuildPerGroupQuantExpectShape(gert::Shape& expectShape, uint64_t& kNum);
     bool CheckAntiQuantScaleAndOffsetShape(const gert::Shape& expectShape,
                                            const gert::StorageShape* antiQuantScaleShape,
                                            const gert::StorageShape* antiQuantOffsetShape);

@@ -108,6 +108,8 @@ protected:
     WeightQuantBatchMatmulV2::Arch35::WeightQuantBmmAswBlock block_;
 
 private:
+    static constexpr bool INT4_NZ_PER_GROUP = IsSameType<wType, int4b_t>::value && !bTrans &&
+                                              weightFormat == CubeFormat::NZ && antiQuantType == QuantType::PER_GROUP;
     uint64_t sumLoopNum_ = 0;
     uint64_t totalLoop_ = 0;
     uint64_t roundDbFlag_ = 0;
@@ -119,6 +121,7 @@ private:
     uint64_t scaleElements_ = 0;
     uint64_t weightUbOutElements_ = 0;
     uint64_t kUbSize_ = 0;
+    uint64_t kInGroup_ = 0;
     uint64_t nUbSize_ = 0;
     scaleType scaleValue_ = 0;
     scaleType offsetValue_ = 0;
@@ -142,6 +145,7 @@ private:
 
     __aicore__ inline void CopyBias2L1();
     __aicore__ inline void AntiquantCompute();
+    __aicore__ inline void AntiquantComputeNzPerGroup(ScaleQuantParam<xType, wType, scaleType>& param);
     __aicore__ inline void GetAToL1(uint64_t kOutIdx);
     __aicore__ inline void CopyWeightGm2UB(uint64_t kOutIdx);
     __aicore__ inline void CopyWeightUB2L1();
@@ -233,9 +237,13 @@ LOCAL_TEMPLATE_CLASS_PARAMS_GENERAL
 __aicore__ inline void WeightQuantBatchMatmulV2ASWGeneralKernel<LOCAL_TEMPLATE_FUNC_PARAMS_GENERAL>::InitUbBuffs()
 {
     if constexpr (antiQuantType == QuantType::PER_GROUP) {
-        scaleElements_ = tiling_->matmulTiling.stepN * tiling_->matmulTiling.baseN *
-                         CeilDiv<uint64_t>(tiling_->matmulTiling.baseK * tiling_->matmulTiling.stepKb,
-                                           tiling_->groupSize);
+        uint64_t scaleRows = CeilDiv<uint64_t>(kBlockSize_, tiling_->groupSize);
+        if constexpr (IsSameType<wType, int8_t>::value || INT4_NZ_PER_GROUP) {
+            if (kBlockSize_ % tiling_->groupSize != 0) {
+                ++scaleRows;
+            }
+        }
+        scaleElements_ = tiling_->matmulTiling.stepN * tiling_->matmulTiling.baseN * scaleRows;
         weightUbOutElements_ = tiling_->matmulTiling.baseN * tiling_->matmulTiling.stepN * tiling_->matmulTiling.baseK *
                                tiling_->matmulTiling.stepKb;
     } else {
@@ -400,19 +408,23 @@ WeightQuantBatchMatmulV2ASWGeneralKernel<LOCAL_TEMPLATE_FUNC_PARAMS_GENERAL>::Co
                     antiquantScaleGlobal_[block_.offset_.offsetN], dataCopyParams, padParams, tiling_->enablePreAlloc);
     }
     if constexpr (antiQuantType == QuantType::PER_GROUP) {
-        dataCopyParams.blockCount = CeilDiv<uint64_t>(kUbSize_, tiling_->groupSize);
+        const uint64_t kStart = kOutIdx * kBlockSize_;
+        const uint64_t firstGroup = kStart / tiling_->groupSize;
+        if constexpr (IsSameType<wType, int8_t>::value || INT4_NZ_PER_GROUP) {
+            kInGroup_ = kStart - firstGroup * tiling_->groupSize;
+        }
+        dataCopyParams.blockCount = CeilDiv<uint64_t>(kInGroup_ + kUbSize_, tiling_->groupSize);
         // 32B对齐
         dataCopyParams.blockLen = sizeof(scaleType) * nUbSize_;
         dataCopyParams.srcStride = (tiling_->matmulTiling.N - nUbSize_) * sizeof(scaleType);
         dataCopyParams.dstStride = (tiling_->matmulTiling.stepN * tiling_->matmulTiling.baseN - nUbSize_) *
                                    sizeof(scaleType) / ONE_BLK_SIZE;
-        uint64_t gmScakeOffset = (kOutIdx * kBlockSize_ / tiling_->groupSize) * tiling_->matmulTiling.N +
-                                 block_.offset_.offsetN;
+        const uint64_t gmScaleOffset = firstGroup * tiling_->matmulTiling.N + block_.offset_.offsetN;
         if constexpr (hasAntiQuantOffset) {
-            DataCopyPad(offsetLocalTensor_[scaleElements_ * l1DbFlag_], antiquantOffsetGlobal_[gmScakeOffset],
+            DataCopyPad(offsetLocalTensor_[scaleElements_ * l1DbFlag_], antiquantOffsetGlobal_[gmScaleOffset],
                         dataCopyParams, padParams, tiling_->enablePreAlloc);
         }
-        DataCopyPad(scaleLocalTensor_[scaleElements_ * l1DbFlag_], antiquantScaleGlobal_[gmScakeOffset], dataCopyParams,
+        DataCopyPad(scaleLocalTensor_[scaleElements_ * l1DbFlag_], antiquantScaleGlobal_[gmScaleOffset], dataCopyParams,
                     padParams, tiling_->enablePreAlloc);
     }
 }
@@ -756,6 +768,44 @@ __aicore__ inline void AntiquantComputeKNB8PerGVF(const ScaleQuantParam<xType, w
 }
 
 LOCAL_TEMPLATE_CLASS_PARAMS_GENERAL
+__aicore__ inline void WeightQuantBatchMatmulV2ASWGeneralKernel<
+    LOCAL_TEMPLATE_FUNC_PARAMS_GENERAL>::AntiquantComputeNzPerGroup(ScaleQuantParam<xType, wType, scaleType>& param)
+{
+    // 整组共用一次 VF 调用，跨 K 块的首尾残组分别处理。每个 NZ 分形覆盖 16 行 K。
+    uint64_t remaining = kUbSize_;
+    uint64_t offset = kInGroup_;
+    while (remaining > 0) {
+        const uint64_t span = Min<uint64_t>(tiling_->groupSize - offset, remaining);
+        param.kCount = span == tiling_->groupSize ? remaining / span : 1;
+        param.groupKNum = CeilDiv<uint64_t>(span, BLOCK_CUBE);
+        if constexpr (INT4_NZ_PER_GROUP) {
+            AscendC::VF_CALL<AntiquantComputeKNB4PerGVF<xType, wType, scaleType, hasAntiQuantOffset>>(param);
+        } else {
+            AscendC::VF_CALL<AntiquantComputeKNB8PerGVF<xType, wType, scaleType, hasAntiQuantOffset>>(param);
+        }
+        const uint64_t rows = span * param.kCount;
+        if (rows == remaining) {
+            break;
+        }
+        if constexpr (INT4_NZ_PER_GROUP) {
+            // C016 每行 16 个 INT4，UB 指针按字节推进。
+            auto* packed = reinterpret_cast<__local_mem__ int8_t*>(param.weightAddr);
+            param.weightAddr = reinterpret_cast<__local_mem__ wType*>(packed + rows * (BLOCK_CUBE / 2));
+        } else {
+            param.weightAddr += rows * BLOCK_CUBE;
+        }
+        // 输出按 16x16 分形交织存放 ping/pong，保持整个 K 块的 N 方向跨度不变。
+        param.weightF16Addr += rows * BLOCK_CUBE * DOUBLE_BUFFER;
+        param.scaleAddr += param.kCount * param.singleCoreN;
+        if constexpr (hasAntiQuantOffset) {
+            param.antiQuantOffsetAddr += param.kCount * param.singleCoreN;
+        }
+        remaining -= rows;
+        offset = 0;
+    }
+}
+
+LOCAL_TEMPLATE_CLASS_PARAMS_GENERAL
 __aicore__ inline void WeightQuantBatchMatmulV2ASWGeneralKernel<LOCAL_TEMPLATE_FUNC_PARAMS_GENERAL>::AntiquantCompute()
 {
     ScaleQuantParam<xType, wType, scaleType> param;
@@ -763,7 +813,6 @@ __aicore__ inline void WeightQuantBatchMatmulV2ASWGeneralKernel<LOCAL_TEMPLATE_F
     param.singleCoreK = tiling_->matmulTiling.stepKb * tiling_->matmulTiling.baseK;
     param.kUbSize = kUbSize_;
     param.nUbSize = nUbSize_;
-    param.groupKNum = tiling_->groupSize / BLOCK_CUBE;
     // VF每次处理128个数字
     param.kCount = CeilDiv<uint16_t>(kUbSize_, 128);
     if constexpr (weightFormat == CubeFormat::NZ) {
@@ -786,7 +835,6 @@ __aicore__ inline void WeightQuantBatchMatmulV2ASWGeneralKernel<LOCAL_TEMPLATE_F
         }
     }
     if constexpr (antiQuantType == QuantType::PER_GROUP) {
-        param.kCount = CeilDiv<uint16_t>(kUbSize_, tiling_->groupSize);
         param.scaleAddr = (__local_mem__ scaleType*)scaleLocalTensor_[scaleElements_ * l1DbFlag_].GetPhyAddr();
         if constexpr (hasAntiQuantOffset) {
             param.antiQuantOffsetAddr = (__local_mem__ scaleType*)offsetLocalTensor_[scaleElements_ * l1DbFlag_]
@@ -805,10 +853,12 @@ __aicore__ inline void WeightQuantBatchMatmulV2ASWGeneralKernel<LOCAL_TEMPLATE_F
         AscendC::VF_CALL<AntiquantComputeNKVF<xType, wType, scaleType, antiQuantType, hasAntiQuantOffset>>(param);
     } else {
         if constexpr (antiQuantType == QuantType::PER_GROUP) {
-            if constexpr (AscendC::IsSupportB4<wType>()) {
+            if constexpr (AscendC::IsSupportB4<wType>() && !INT4_NZ_PER_GROUP) {
+                param.kCount = CeilDiv<uint16_t>(kUbSize_, tiling_->groupSize);
+                param.groupKNum = tiling_->groupSize / BLOCK_CUBE;
                 AscendC::VF_CALL<AntiquantComputeKNB4PerGVF<xType, wType, scaleType, hasAntiQuantOffset>>(param);
             } else {
-                AscendC::VF_CALL<AntiquantComputeKNB8PerGVF<xType, wType, scaleType, hasAntiQuantOffset>>(param);
+                AntiquantComputeNzPerGroup(param);
             }
         } else {
             if constexpr (IsSameType<wType, int4b_t>::value && weightFormat == CubeFormat::NZ) {
@@ -843,18 +893,29 @@ __aicore__ inline void WeightQuantBatchMatmulV2ASWGeneralKernel<LOCAL_TEMPLATE_F
     } else {
         if constexpr (weightFormat == CubeFormat::NZ) {
             dataCopyParams.blockCount = CeilDiv<uint16_t>(nUbSize_, BLOCK_CUBE);
-            if constexpr (AscendC::IsSupportB4<wType>()) {
+            const uint64_t kStride = CeilAlign<uint64_t>(tiling_->matmulTiling.Kb, BLOCK_CUBE);
+            weightGmOffset = block_.offset_.offsetN * kStride + kOffset * BLOCK_CUBE;
+            if constexpr (AscendC::IsSupportB4<wType>() && !INT4_NZ_PER_GROUP) {
                 dataCopyParams.blockLen = kUbSize_ * BLOCK_CUBE >> 1;
-                dataCopyParams.srcStride = (CeilAlign(tiling_->matmulTiling.Kb, BLOCK_CUBE) - kUbSize_) * BLOCK_CUBE >>
-                                           1;
+                dataCopyParams.srcStride = (kStride - kUbSize_) * BLOCK_CUBE >> 1;
                 dataCopyParams.dstStride = ((kBlockSize_ - kUbSize_) * BLOCK_CUBE / ONE_BLK_SIZE) >> 1;
             } else {
-                dataCopyParams.blockLen = kUbSize_ * BLOCK_CUBE * sizeof(wType);
-                dataCopyParams.srcStride = (tiling_->matmulTiling.Kb - kUbSize_) * BLOCK_CUBE * sizeof(wType);
-                dataCopyParams.dstStride = ((kBlockSize_ - kUbSize_) * BLOCK_CUBE / ONE_BLK_SIZE) * sizeof(wType);
+                // NZ 尾块搬完整分形，blockLen 和 srcStride 按字节计算。
+                constexpr uint64_t rowBytes = INT4_NZ_PER_GROUP ? BLOCK_CUBE / 2 : BLOCK_CUBE * sizeof(wType);
+                const uint64_t paddedK = CeilAlign<uint64_t>(kUbSize_, BLOCK_CUBE);
+                dataCopyParams.blockLen = paddedK * rowBytes;
+                const auto srcStride = (kStride - paddedK) * rowBytes;
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
+                // INT4 和 INT8 NZ C016 分组量化的跨 N1 字节间隔可能超过 4 GiB。
+                static_assert(
+                    antiQuantType != QuantType::PER_GROUP ||
+                        (!INT4_NZ_PER_GROUP && !IsSameType<wType, int8_t>::value) ||
+                        (sizeof(srcStride) >= sizeof(uint64_t) && sizeof(dataCopyParams.srcStride) >= sizeof(int64_t)),
+                    "INT4/INT8 NZ per-group requires 64-bit source strides");
+#endif
+                dataCopyParams.srcStride = srcStride;
+                dataCopyParams.dstStride = (kBlockSize_ - paddedK) * rowBytes / ONE_BLK_SIZE;
             }
-            weightGmOffset = block_.offset_.offsetN * CeilAlign(tiling_->matmulTiling.Kb, BLOCK_CUBE) +
-                             kOffset * BLOCK_CUBE;
         } else {
             dataCopyParams.blockCount = kUbSize_;
             dataCopyParams.blockLen = nUbSize_ * sizeof(wType);

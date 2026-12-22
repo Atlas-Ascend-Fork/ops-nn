@@ -309,7 +309,17 @@ void WeightQuantBatchMatmulV2TilingASWGeneral::CalStepKs()
         if (matmulInfoPtr_->antiQuantType == QuantType::PER_GROUP) {
             weightOutSize = adaptiveWin_.baseN * adaptiveWin_.baseK * stepK * GetDtypeBits(matmulInfoPtr_->aDtype) /
                             BYTE_BITS;
-            scaleSize = scaleSize * ops::CeilDiv<uint64_t>(stepK * adaptiveWin_.baseK, matmulInfoPtr_->groupSize);
+            const uint64_t kBlockSize = stepK * adaptiveWin_.baseK;
+            uint64_t scaleRows = ops::CeilDiv<uint64_t>(kBlockSize, matmulInfoPtr_->groupSize);
+            // K 分块起点可能在组内，最多多搬一行 scale 和 offset。
+            const bool isInt4NzC016 = matmulInfoPtr_->bDtype == ge::DT_INT4 &&
+                                      matmulInfoPtr_->bFormat == ge::FORMAT_FRACTAL_NZ &&
+                                      matmulInfoPtr_->c0Size == CUBE_BLOCK && !matmulInfoPtr_->transB;
+            if ((matmulInfoPtr_->bDtype == ge::DT_INT8 || isInt4NzC016) &&
+                kBlockSize % matmulInfoPtr_->groupSize != 0) {
+                ++scaleRows;
+            }
+            scaleSize *= scaleRows;
         }
         if (matmulInfoPtr_->hasAntiQuantOffset) {
             // 2：offset 大小与scale一致，不再重复计算

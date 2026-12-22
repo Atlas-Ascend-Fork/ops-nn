@@ -116,7 +116,7 @@ vector<int64_t> WeightStorageDims(const CheckerCase& c, int64_t kW, int64_t nW)
         const int64_t n1 = c.nzN1Override > 0 ? c.nzN1Override : CeilDivInt(nW, 16);
         if (c.transB) {
             // n0 = dim(2), n1 = dim(1), n0 * n1 must equal N for non-Mx cases
-            return {CeilDivInt(kW, 16), n1, 16, c.nzC0};
+            return {CeilDivInt(kW, c.nzC0), n1, 16, c.nzC0};
         }
         return {CeilDivInt(nW, c.nzC0), CeilDivInt(kW, 16), 16, c.nzC0};
     }
@@ -582,6 +582,19 @@ vector<CheckerCase> BuildCheckerCases()
         add("antiq_w8_group_256_fail", false, c);
     }
     {
+        auto c = w8NzC016PerGroup();
+        c.groupSize = 48;
+        add("antiq_w8_c016_group_not_multiple_of_32_fail", false, c);
+        c.groupSize = c.k;
+        add("antiq_w8_c016_group_equal_to_k_fail", false, c);
+    }
+    {
+        auto c = w8NzC032PerGroup();
+        c.k = 192;
+        c.groupSize = 96;
+        add("antiq_w8_c032_group_96_fail", false, c);
+    }
+    {
         auto c = w4NdPerGroup();
         c.groupSize = 32;
         add("antiq_w4_nd_group_32_fail", false, c);
@@ -725,6 +738,35 @@ vector<CheckerCase> BuildCheckerCases()
         auto c = w4NzC016PerGroup();
         c.n = 127;
         add("align_w4_c016_per_group_odd_n_fail", false, c);
+    }
+    {
+        auto c = w4NzC016PerGroup();
+        c.groupSize = 48;
+        add("antiq_int4_c016_group_not_multiple_of_32_fail", false, c);
+        c.groupSize = c.k;
+        add("antiq_int4_c016_group_equal_to_k_fail", false, c);
+        c.groupSize = 0;
+        c.k = 129;
+        add("align_int4_c016_per_channel_odd_k_fail", false, c);
+    }
+    {
+        auto c = w4NzC016PerGroup();
+        c.wDtype = ge::DT_FLOAT4_E2M1;
+        c.groupSize = 96;
+        add("antiq_fp4_c016_group_96_fail", false, c);
+        c.groupSize = 64;
+        c.k = 129;
+        add("align_fp4_c016_per_group_odd_k_fail", false, c);
+    }
+    {
+        auto c = w4NzC016PerGroup();
+        c.nzC0 = 64;
+        add("antiq_int4_c064_per_group_no_transb_fail", false, c);
+        c.transB = true;
+        add("ok_int4_c064_per_group_transb", true, c);
+        c.k = 192;
+        c.groupSize = 96;
+        add("antiq_int4_c064_group_96_fail", false, c);
     }
 
     // =============== CheckShapeAdvanced: size limits ===============
@@ -870,12 +912,46 @@ vector<CheckerCase> BuildCheckerCases()
         add("ok_w8_nz_c016_per_group_g64", true, c);
     }
     {
+        auto c = w8NzC016PerGroup();
+        c.k = 257;
+        c.n = 129;
+        c.groupSize = 96;
+        c.hasOffset = true;
+        add("ok_w8_nz_c016_per_group_g96_unaligned_kn", true, c);
+        c.scaleShapeOverride = {2, 129};
+        add("antiq_w8_c016_missing_last_group_fail", false, c);
+    }
+    {
+        auto c = w8NzC016PerGroup();
+        c.k = 65537;
+        c.groupSize = 65536;
+        add("ok_w8_nz_c016_per_group_g65536", true, c);
+    }
+    {
         auto c = w4NzC032PerChannel();
         add("ok_w4_nz_c032_per_channel", true, c);
     }
     {
         auto c = w4NzC016PerGroup();
         add("ok_w4_nz_c016_per_group", true, c);
+        c.transB = true;
+        add("antiq_int4_c016_per_group_transb_fail", false, c);
+    }
+    {
+        auto c = w4NzC016PerGroup();
+        c.k = 257;
+        c.n = 130;
+        c.groupSize = 96;
+        c.hasOffset = true;
+        add("ok_int4_nz_c016_per_group_g96_odd_k", true, c);
+        c.scaleShapeOverride = {2, 130};
+        add("antiq_int4_c016_missing_last_group_fail", false, c);
+    }
+    {
+        auto c = w4NzC016PerGroup();
+        c.k = 65537;
+        c.groupSize = 65536;
+        add("ok_int4_nz_c016_per_group_g65536", true, c);
     }
     {
         auto c = w4NzC032PerChannel();

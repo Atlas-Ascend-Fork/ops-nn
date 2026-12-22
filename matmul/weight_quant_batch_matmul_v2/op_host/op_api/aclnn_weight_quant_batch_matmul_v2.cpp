@@ -58,6 +58,7 @@ const size_t MX_SCALE_LAST_DIM_SIZE_SOC96 = 2; // SOC96(非HIF4) MicroScaling场
 const size_t MX_SCALE_LAST_DIM_SIZE_HIF4 = 1;  // HIF4 MicroScaling场景下scale tensor最后一维的大小
 const uint64_t MX_SCALE_LAST_DIM_INDEX_SOC96 = 2;
 const size_t WEIGHT_K_OFFSET = 2;
+const size_t WEIGHT_NZ_DIM_NUM = 4;
 const size_t BIAS_DIM_MAX_VALUE = 2;
 const uint64_t INPUT_DIM_MIN_VALUE = 2;
 const uint64_t INPUT_DIM_MAX_VALUE = 2;
@@ -674,12 +675,23 @@ static bool CheckInt8DimValue(const aclTensor* weight, int64_t kX, int64_t nWeig
     return true;
 }
 
-static bool CheckInt4DimValue(const aclTensor* weight, int64_t kWeight, int64_t nWeight, bool transposeWeight)
+static bool IsInt4NzC016PerGroup(const aclTensor* weight, int antiquantGroupSize)
+{
+    const auto& storageShape = weight->GetStorageShape();
+    return antiquantGroupSize > 0 && weight->GetDataType() == DataType::DT_INT4 &&
+           weight->GetStorageFormat() == Format::FORMAT_FRACTAL_NZ && !IsTransposeLastTwoDims(weight) &&
+           storageShape.GetDimNum() == WEIGHT_NZ_DIM_NUM &&
+           storageShape.GetDim(WEIGHT_NZ_DIM_NUM - 1) == ALIGN_VALUE_VC_SOC96;
+}
+
+static bool CheckInt4DimValue(const aclTensor* weight, int64_t kWeight, int64_t nWeight, bool transposeWeight,
+                              int antiquantGroupSize)
 {
     if (weight->GetDataType() != DataType::DT_INT4) {
         return true;
     }
-    if (IsDav92Platform() && ((static_cast<uint64_t>(kWeight) & 1) != 0 || (static_cast<uint64_t>(nWeight) & 1) != 0)) {
+    if (IsDav92Platform() && !IsInt4NzC016PerGroup(weight, antiquantGroupSize) &&
+        (kWeight % EVEN_ALIGN_VALUE != 0 || nWeight % EVEN_ALIGN_VALUE != 0)) {
         OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(kOpName, "weight K, weight N",
                                                (std::to_string(kWeight) + ", " + std::to_string(nWeight)).c_str(),
                                                "When the dtype of weight is INT4, K and N must both be even");
@@ -705,18 +717,19 @@ static bool CheckInt4DimValue(const aclTensor* weight, int64_t kWeight, int64_t 
     return true;
 }
 
-static bool CheckXWeightDimValue(const aclTensor* weight, int64_t kX, int64_t mX, bool transposeX, bool transposeWeight)
+static bool CheckXWeightDimValue(const aclTensor* weight, int64_t kX, int64_t mX, bool transposeX, bool transposeWeight,
+                                 int antiquantGroupSize)
 {
     int64_t kWeight = GetWeightK(weight);
     int64_t nWeight = GetWeightN(weight);
     CHECK_RET(CheckDimValueLimit(weight, kX, mX, nWeight, transposeX), false);
     CHECK_RET(CheckDimValueLimitForDav3510(kX, mX, nWeight), false);
     CHECK_RET(CheckInt8DimValue(weight, kX, nWeight), false);
-    CHECK_RET(CheckInt4DimValue(weight, kWeight, nWeight, transposeWeight), false);
+    CHECK_RET(CheckInt4DimValue(weight, kWeight, nWeight, transposeWeight, antiquantGroupSize), false);
     return true;
 }
 
-static bool CheckXWeight(const aclTensor* x, const aclTensor* weight, bool transposeWeight)
+static bool CheckXWeight(const aclTensor* x, const aclTensor* weight, bool transposeWeight, int antiquantGroupSize)
 {
     size_t kDimX = x->GetViewShape().GetDimNum() - 1;
     int64_t kX = x->GetViewShape().GetDim(kDimX);
@@ -743,7 +756,7 @@ static bool CheckXWeight(const aclTensor* x, const aclTensor* weight, bool trans
         return false;
     }
 
-    return CheckXWeightDimValue(weight, kX, mX, transposeX, transposeWeight);
+    return CheckXWeightDimValue(weight, kX, mX, transposeX, transposeWeight, antiquantGroupSize);
 }
 
 bool CheckMultiplyOverflow(int64_t a, int64_t b)
@@ -826,7 +839,7 @@ static bool CheckShapeForWeightB4NzPerGrp9201(const aclTensor* weight, int antiq
             "K must be divisible by antiquantGroupSize");
         return false;
     }
-    if ((kWeight % EVEN_ALIGN_VALUE) != 0 && (!cVTemplate9201)) {
+    if (kWeight % EVEN_ALIGN_VALUE != 0 && !cVTemplate9201 && !IsInt4NzC016PerGroup(weight, antiquantGroupSize)) {
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
             kOpName, "weight K", std::to_string(kWeight).c_str(),
             "When the format of weight is FRACTAL_NZ with per-group quantization, K must be even");
@@ -976,7 +989,7 @@ static bool CheckB4NzPerGroup9201(const aclTensor* weight, const aclTensor* anti
     auto storageShapeDim = storageShape.GetDimNum();
     bool is4Bit = weight->GetDataType() == DataType::DT_INT4 || weight->GetDataType() == DataType::DT_FLOAT4_E2M1;
     // dav9201 上的 C + V 性能场景，NZC0为64，不支持 offset
-    // C+V模板(C064模板)PerGroup仅支持groupSize为64/128 , V+C模板(C016模板)PerGroup支持32/64/128/256
+    // C064 仅支持 64/128。INT4 C016 的分组大小由 CheckAntiquantGroupSize 校验。
     bool soc96CVTemplate = antiquantOffsetOptional == nullptr &&
                            storageShape[storageShapeDim - 1] == ALIGN_VALUE_B4_SOC96 && is4Bit;
     if (storageShape[storageShapeDim - 1] == ALIGN_VALUE_B4_SOC96 && antiquantOffsetOptional != nullptr) {
@@ -992,7 +1005,7 @@ static bool CheckB4NzPerGroup9201(const aclTensor* weight, const aclTensor* anti
                                               "antiquantGroupSize must be 64 or 128");
         return false;
     }
-    if (is4Bit &&
+    if (is4Bit && !IsInt4NzC016PerGroup(weight, antiquantGroupSize) &&
         (DAV9201_VC_GROUPSIZE_SUPPORT_LIST.find(antiquantGroupSize) == DAV9201_VC_GROUPSIZE_SUPPORT_LIST.end()) &&
         !soc96CVTemplate) {
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
@@ -1137,7 +1150,7 @@ static bool CheckValForWeightC032B89201(const aclTensor* weight, bool transposeW
     return true;
 }
 
-static bool CheckValForWeightC016B89201(bool transposeWeight, int antiquantGroupSize)
+static bool CheckValForWeightC016B89201(bool transposeWeight, int antiquantGroupSize, bool isInt8)
 {
     // per-group场景 C016 B8系列不存在perchannel/perTensor场景
     OP_CHECK(!transposeWeight,
@@ -1146,11 +1159,12 @@ static bool CheckValForWeightC016B89201(bool transposeWeight, int antiquantGroup
                  "When INT8 or FLOAT8_E4M3FN weight uses FRACTAL_NZ format with C0 equal to 16, "
                  "transposeWeight must be false"),
              return false);
-    OP_CHECK(DAV9201_VC_GROUPSIZE_SUPPORT_LIST.find(antiquantGroupSize) != DAV9201_VC_GROUPSIZE_SUPPORT_LIST.end(),
+    // INT8 的分组大小已由 CheckAntiquantGroupSize 校验，这里仅排除非分组场景。
+    OP_CHECK(isInt8 ? antiquantGroupSize > 0 : DAV9201_VC_GROUPSIZE_SUPPORT_LIST.count(antiquantGroupSize) != 0,
              OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
                  kOpName, "antiquantGroupSize", std::to_string(antiquantGroupSize).c_str(),
-                 "When INT8 or FLOAT8_E4M3FN weight uses FRACTAL_NZ format with C0 equal to 16, "
-                 "antiquantGroupSize must be 32, 64, 128 or 256"),
+                 "For FRACTAL_NZ with C0 equal to 16, antiquantGroupSize must be a positive multiple of 32 "
+                 "less than K for INT8, or 32, 64, 128 or 256 for FLOAT8_E4M3FN"),
              return false);
 
     return true;
@@ -1173,16 +1187,18 @@ static bool CheckValForWeightB89201(const aclTensor* x, const aclTensor* weight,
     // NZ 校验
     int64_t kWeight = GetWeightK(weight);
     int64_t nWeight = GetWeightN(weight);
-    OP_CHECK(kWeight % ALIGN_VALUE_B8 == 0 && nWeight % ALIGN_VALUE_B8 == 0,
+    const bool isInt8C016 = weight->GetDataType() == DataType::DT_INT8 && soc96C0Size == ALIGN_VALUE_VC_SOC96 &&
+                            antiquantGroupSize > 0;
+    OP_CHECK(isInt8C016 || (kWeight % ALIGN_VALUE_B8 == 0 && nWeight % ALIGN_VALUE_B8 == 0),
              OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
                  kOpName, "weight N, weight K", (std::to_string(nWeight) + ", " + std::to_string(kWeight)).c_str(),
-                 "When INT8 or FLOAT8_E4M3FN weight uses FRACTAL_NZ format, N and K must each be divisible by 32"),
+                 "For INT8 C032 or FLOAT8_E4M3FN FRACTAL_NZ weight, N and K must each be divisible by 32"),
              return false);
     if (soc96C0Size == ALIGN_VALUE_B8) {
         return CheckValForWeightC032B89201(weight, transposeWeight, antiquantGroupSize, antiquantScale,
                                            antiquantOffsetOptional);
     } else if (soc96C0Size == ALIGN_VALUE_VC_SOC96) {
-        return CheckValForWeightC016B89201(transposeWeight, antiquantGroupSize);
+        return CheckValForWeightC016B89201(transposeWeight, antiquantGroupSize, isInt8C016);
     } else {
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
             kOpName, "weight C0", std::to_string(soc96C0Size).c_str(),
@@ -1231,8 +1247,8 @@ static bool CheckValForA16Hif4Nz9201(const aclTensor* weight, bool transposeWeig
 static bool AdvancedWeightParamsCheck(const aclTensor* x, const aclTensor* weight, int antiquantGroupSize,
                                       bool transposeWeight, const aclTensor* y)
 {
-    return CheckXWeight(x, weight, transposeWeight) && CheckXWeightY(x, weight, y, antiquantGroupSize) &&
-           CheckShapeValid(x, weight, y);
+    return CheckXWeight(x, weight, transposeWeight, antiquantGroupSize) &&
+           CheckXWeightY(x, weight, y, antiquantGroupSize) && CheckShapeValid(x, weight, y);
 }
 
 static bool AdvancedShapeParamsCheck(const aclTensor* weight, const aclTensor* quantScaleOptional,
