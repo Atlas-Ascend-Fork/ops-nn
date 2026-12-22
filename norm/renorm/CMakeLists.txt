@@ -8,7 +8,6 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------------------------------------
 
-message(STATUS "=== Debug: start ops.norm.renorm.CMakeLists.txt ")
 
 # 设置算子定义时支持的芯片类型
 # ascend960dt ascend960pr 复用 arch35 指令集（与 ascend950 同属 NpuArch=3510），tiling 目录沿用 arch35
