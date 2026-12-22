@@ -63,7 +63,8 @@ void RunSwiGluQuantTiling(const std::vector<std::pair<std::string, Ops::NN::AnyV
                           const gert::StorageShape* outShapeOverride = nullptr,
                           const gert::StorageShape* scaleShapeOverride = nullptr,
                           ge::graphStatus expectStatus = ge::GRAPH_SUCCESS,
-                          const std::function<void(const SwiGluQuantTilingDataHead&)>& checkTilingData = nullptr)
+                          const std::function<void(const SwiGluQuantTilingDataHead&)>& checkTilingData = nullptr,
+                          bool clearPlatform = false)
 {
     gert::StorageShape input_shape = {{256, 512}, {256, 512}};
     gert::StorageShape smooth_scales_shape = {{16, 256}, {16, 256}};
@@ -155,11 +156,24 @@ void RunSwiGluQuantTiling(const std::vector<std::pair<std::string, Ops::NN::AnyV
 
     gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
     ASSERT_NE(tiling_context, nullptr);
-    ASSERT_NE(tiling_context->GetPlatformInfo(), nullptr);
-    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
-    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
-    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
-    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    if (clearPlatform) {
+        auto* kernelContext = holder.GetContext<gert::KernelContext>();
+        ASSERT_NE(kernelContext, nullptr);
+        auto* nodeInfo = tiling_context->GetComputeNodeInfo();
+        ASSERT_NE(nodeInfo, nullptr);
+        const size_t platformIndex = nodeInfo->GetInputsNum() + nodeInfo->GetOutputsNum() + 1;
+        auto* platformInput = kernelContext->MutableInput(platformIndex);
+        ASSERT_NE(platformInput, nullptr);
+        platformInput->Set(nullptr, nullptr);
+        ASSERT_EQ(tiling_context->GetPlatformInfo(), nullptr);
+    } else {
+        ASSERT_NE(tiling_context->GetPlatformInfo(), nullptr);
+        holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+        holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+        holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+        holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap",
+                                                                                    intrinsics);
+    }
 
     ge::graphStatus ret = tiling_func(tiling_context);
     ASSERT_EQ(ret, expectStatus);
@@ -320,4 +334,13 @@ TEST_F(SwiGluQuantTiling, missing_optional_quant_mode_uses_dynamic_default)
     // quant_mode 缺失、activate_left 显式 false；应按 OpDef 默认 dynamic 继续 tiling。
     RunSwiGluQuantTiling({{"activate_left", Ops::NN::AnyValue::CreateFrom<bool>(false)}}, 206U,
                          static_cast<int64_t>(ge::DT_INT8), 0);
+}
+
+TEST_F(SwiGluQuantTiling, null_platform_info_returns_failed)
+{
+    RunSwiGluQuantTiling({{"activate_left", Ops::NN::AnyValue::CreateFrom<bool>(false)},
+                          {"quant_mode", Ops::NN::AnyValue::CreateFrom<std::string>("dynamic")},
+                          {"group_list_type", Ops::NN::AnyValue::CreateFrom<int64_t>(0)},
+                          {"dst_type", Ops::NN::AnyValue::CreateFrom<int64_t>(ge::DT_INT8)}},
+                         0U, 0, 0, nullptr, nullptr, nullptr, ge::GRAPH_FAILED, nullptr, true);
 }

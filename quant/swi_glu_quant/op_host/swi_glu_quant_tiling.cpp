@@ -42,6 +42,7 @@ ge::graphStatus GetCompileInfo(gert::TilingContext* context, SwiGluQuantCompileI
 {
     OP_LOGD(context, "GetCompileInfo start.");
     auto platformInfo = context->GetPlatformInfo();
+    OP_CHECK_NULL_WITH_CONTEXT(context, platformInfo);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     uint32_t totalCoreNum = ascendcPlatform.GetCoreNumAiv(); // 总核数
     uint64_t ubSizePlatForm;
@@ -115,7 +116,9 @@ static ge::graphStatus Tiling4SwiGluQuant(gert::TilingContext* context)
     context->SetTilingKey(tilingData.get_tilingKey());
     size_t* workspaces = context->GetWorkspaceSizes(1);
     OP_CHECK_NULL_WITH_CONTEXT(context, workspaces);
-    auto ascendcPlatform = platform_ascendc::PlatformAscendC(context->GetPlatformInfo());
+    auto platformInfo = context->GetPlatformInfo();
+    OP_CHECK_NULL_WITH_CONTEXT(context, platformInfo);
+    auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     uint32_t sysWorkspaceSize = ascendcPlatform.GetLibApiWorkSpaceSize();
     workspaces[0] = sysWorkspaceSize + tilingData.get_realCoreNum() * BLOCK_SIZE;
     OP_LOGD(context, "Tiling4SwiGluQuant end.");
