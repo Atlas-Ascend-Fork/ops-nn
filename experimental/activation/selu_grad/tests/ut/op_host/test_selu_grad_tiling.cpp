@@ -187,3 +187,68 @@ TEST_F(SeluGradTilingTest, shape_mismatch_failed)
 {
     RunTilingCase(ge::DT_FLOAT, ge::DT_FLOAT, SELUGRAD_TPL_SCH_MODE_FP32, ge::GRAPH_FAILED, false, true);
 }
+
+TEST_F(SeluGradTilingTest, null_and_negative_even_dims_and_tiny_ub_failed)
+{
+    auto* opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl("SeluGrad");
+    ASSERT_NE(opImpl, nullptr);
+    ASSERT_NE(opImpl->tiling, nullptr);
+    ASSERT_NE(opImpl->tiling_parse, nullptr);
+    EXPECT_EQ(opImpl->tiling(nullptr), ge::GRAPH_FAILED);
+    EXPECT_EQ(opImpl->tiling_parse(nullptr), ge::GRAPH_FAILED);
+
+    constexpr size_t TILING_DATA_CAP = 4096U;
+    constexpr uint64_t UB_SIZE_192K = 196608ULL;
+    constexpr uint64_t UB_SIZE_1K = 1024ULL;
+    auto runCustom = [&](gert::StorageShape shape, uint64_t ubSizeBytes, ge::graphStatus& status) {
+        std::string infoStr = std::string(
+                                  R"({"hardware_info":{"BT_SIZE":0,"load3d_constraints":"1",)"
+                                  R"("Intrinsic_fix_pipe_l0c2out":false,"Intrinsic_data_move_l12ub":true,)"
+                                  R"("Intrinsic_data_move_l0c2ub":true,"Intrinsic_data_move_out2l1_nd2nz":false,)"
+                                  R"("UB_SIZE":)") +
+                              std::to_string(ubSizeBytes) +
+                              R"(,"L2_SIZE":33554432,"L1_SIZE":524288,"L0A_SIZE":65536,"L0B_SIZE":65536,)"
+                              R"("L0C_SIZE":131072,"CORE_NUM":48}})";
+        std::map<std::string, std::string> socInfos;
+        std::map<std::string, std::string> aicoreSpec;
+        std::map<std::string, std::string> intrinsics;
+        GetPlatFormInfos(infoStr.c_str(), socInfos, aicoreSpec, intrinsics);
+        fe::PlatFormInfos platformInfo;
+        platformInfo.Init();
+        SeluGradTilingCompileInfo compileInfo;
+        auto tilingData = gert::TilingData::CreateCap(TILING_DATA_CAP);
+        ASSERT_NE(tilingData, nullptr);
+        auto wsHolder = gert::ContinuousVector::Create<size_t>(1);
+        ASSERT_NE(wsHolder, nullptr);
+        auto* wsSizes = reinterpret_cast<gert::ContinuousVector*>(wsHolder.get());
+        auto holder = gert::TilingContextFaker()
+                          .SetOpType("SeluGrad")
+                          .NodeIoNum(2, 1)
+                          .IrInstanceNum({1, 1})
+                          .InputShapes({&shape, &shape})
+                          .OutputShapes({&shape})
+                          .CompileInfo(&compileInfo)
+                          .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                          .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .TilingData(tilingData.get())
+                          .Workspace(wsSizes)
+                          .Build();
+        auto* ctx = holder.GetContext<gert::TilingContext>();
+        ASSERT_NE(ctx, nullptr);
+        ASSERT_NE(ctx->GetPlatformInfo(), nullptr);
+        ctx->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+        ctx->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+        ctx->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+        ctx->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+        status = opImpl->tiling(ctx);
+    };
+
+    ge::graphStatus negStatus = ge::GRAPH_SUCCESS;
+    runCustom(gert::StorageShape({-2, -4}, {-2, -4}), UB_SIZE_192K, negStatus);
+    EXPECT_EQ(negStatus, ge::GRAPH_FAILED);
+    ge::graphStatus tinyUbStatus = ge::GRAPH_SUCCESS;
+    runCustom(gert::StorageShape({8, 8}, {8, 8}), UB_SIZE_1K, tinyUbStatus);
+    EXPECT_EQ(tinyUbStatus, ge::GRAPH_FAILED);
+}

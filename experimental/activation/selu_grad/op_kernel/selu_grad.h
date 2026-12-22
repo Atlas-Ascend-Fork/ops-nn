@@ -35,18 +35,24 @@ constexpr float SCALE_ALPHA_PRODUCT = 1.7580993408473768599402175208123f;
 template <typename RawT, typename ComputeT, bool NeedCast>
 class SeluGrad {
 public:
-    __aicore__ inline SeluGrad(){};
+    __aicore__ inline SeluGrad() {}
 
     __aicore__ inline void Init(TPipe& pipe, GM_ADDR gradients, GM_ADDR outputs, GM_ADDR y,
                                 const SeluGradTilingData* tilingData);
     __aicore__ inline void Process();
 
 private:
+    template <HardEvent EVENT>
+    __aicore__ inline void SyncHardEvent();
     __aicore__ inline void CopyIn(int64_t progress, int64_t currentNum);
     __aicore__ inline void CopyOut(int64_t progress, int64_t currentNum);
+    __aicore__ inline void ComputeScalarTail(LocalTensor<ComputeT>& gradientsCompute,
+                                             LocalTensor<ComputeT>& outputsCompute, LocalTensor<ComputeT>& yCompute,
+                                             int64_t vectorNum, int64_t currentNum);
     __aicore__ inline void Compute(int64_t currentNum);
 
 private:
+    TPipe* pipe_ = nullptr;
     TQue<QuePosition::VECIN, 1> gradientsQueue_;
     TQue<QuePosition::VECIN, 1> outputsQueue_;
     TQue<QuePosition::VECOUT, 1> yQueue_;
@@ -67,10 +73,25 @@ private:
 };
 
 template <typename RawT, typename ComputeT, bool NeedCast>
+template <HardEvent EVENT>
+__aicore__ inline void SeluGrad<RawT, ComputeT, NeedCast>::SyncHardEvent()
+{
+    const TEventID eventId = pipe_->AllocEventID<EVENT>();
+    SetFlag<EVENT>(eventId);
+    WaitFlag<EVENT>(eventId);
+    pipe_->ReleaseEventID<EVENT>(eventId);
+}
+
+template <typename RawT, typename ComputeT, bool NeedCast>
 __aicore__ inline void SeluGrad<RawT, ComputeT, NeedCast>::Init(TPipe& pipe, GM_ADDR gradients, GM_ADDR outputs,
                                                                 GM_ADDR y, const SeluGradTilingData* tilingData)
 {
-    if (tilingData == nullptr || tilingData->totalNum == 0 || tilingData->ubFactor == 0) {
+    pipe_ = &pipe;
+    blockOffset_ = 0;
+    blockLength_ = 0;
+    ubLength_ = 0;
+    if (tilingData == nullptr || tilingData->totalNum == 0ULL || tilingData->ubFactor == 0U ||
+        tilingData->blockFactor == 0U) {
         return;
     }
 
@@ -119,6 +140,42 @@ __aicore__ inline void SeluGrad<RawT, ComputeT, NeedCast>::CopyIn(int64_t progre
 }
 
 template <typename RawT, typename ComputeT, bool NeedCast>
+__aicore__ inline void SeluGrad<RawT, ComputeT, NeedCast>::ComputeScalarTail(LocalTensor<ComputeT>& gradientsCompute,
+                                                                             LocalTensor<ComputeT>& outputsCompute,
+                                                                             LocalTensor<ComputeT>& yCompute,
+                                                                             int64_t vectorNum, int64_t currentNum)
+{
+    if constexpr (NeedCast) {
+        SyncHardEvent<HardEvent::V_S>();
+    } else if (vectorNum > 0) {
+        SyncHardEvent<HardEvent::V_S>();
+    } else {
+        SyncHardEvent<HardEvent::MTE2_S>();
+        SyncHardEvent<HardEvent::MTE3_S>();
+    }
+    for (int64_t i = vectorNum; i < currentNum; ++i) {
+        const float gradientValue = static_cast<float>(gradientsCompute.GetValue(i));
+        const float outputValue = static_cast<float>(outputsCompute.GetValue(i));
+        float factorValue = static_cast<float>(static_cast<ComputeT>(SCALE));
+        // Use !(outputValue >= 0.0f) so NaN outputs propagate through outputValue + SCALE_ALPHA_PRODUCT.
+        if (!(outputValue >= 0.0f)) {
+            if constexpr (sizeof(ComputeT) == sizeof(half)) {
+                const ComputeT roundedFactor = static_cast<ComputeT>(
+                    outputValue + static_cast<float>(static_cast<ComputeT>(SCALE_ALPHA_PRODUCT)));
+                factorValue = static_cast<float>(roundedFactor);
+            } else {
+                factorValue = outputValue + SCALE_ALPHA_PRODUCT;
+            }
+        }
+        yCompute.SetValue(i, static_cast<ComputeT>(gradientValue * factorValue));
+    }
+    SyncHardEvent<HardEvent::S_V>();
+    if constexpr (!NeedCast) {
+        SyncHardEvent<HardEvent::S_MTE3>();
+    }
+}
+
+template <typename RawT, typename ComputeT, bool NeedCast>
 __aicore__ inline void SeluGrad<RawT, ComputeT, NeedCast>::Compute(int64_t currentNum)
 {
     LocalTensor<RawT> gradientsRaw = gradientsQueue_.template DeQue<RawT>();
@@ -147,37 +204,25 @@ __aicore__ inline void SeluGrad<RawT, ComputeT, NeedCast>::Compute(int64_t curre
     constexpr int64_t vectorAlign = VECTOR_BYTES / sizeof(ComputeT);
     const int64_t vectorNum = currentNum / vectorAlign * vectorAlign;
     if (vectorNum > 0) {
-        CompareScalar(mask, outputsCompute, static_cast<ComputeT>(0), CMPMODE::LT, vectorNum);
+        // Use inverted GE mask so NaN outputs take the tmp (= output + SCALE_ALPHA_PRODUCT) branch and propagate NaN.
+        CompareScalar(mask, outputsCompute, static_cast<ComputeT>(0), CMPMODE::GE, vectorNum);
         Adds(tmp, outputsCompute, static_cast<ComputeT>(SCALE_ALPHA_PRODUCT), vectorNum);
+        PipeBarrier<PIPE_V>();
+        Not(mask.template ReinterpretCast<uint16_t>(), mask.template ReinterpretCast<uint16_t>(),
+            static_cast<int32_t>(vectorNum / 16));
         PipeBarrier<PIPE_V>();
         Select(outputsCompute, mask, tmp, static_cast<ComputeT>(SCALE), SELMODE::VSEL_TENSOR_SCALAR_MODE, vectorNum);
         PipeBarrier<PIPE_V>();
         Mul(yCompute, gradientsCompute, outputsCompute, vectorNum);
+        PipeBarrier<PIPE_V>();
     }
-
-    for (int64_t i = vectorNum; i < currentNum; ++i) {
-        const float gradientValue = static_cast<float>(gradientsCompute.GetValue(i));
-        const float outputValue = static_cast<float>(outputsCompute.GetValue(i));
-        float factorValue;
-        if (outputValue < 0.0f) {
-            if constexpr (sizeof(ComputeT) == sizeof(half)) {
-                const ComputeT roundedFactor = static_cast<ComputeT>(
-                    outputValue + static_cast<float>(static_cast<ComputeT>(SCALE_ALPHA_PRODUCT)));
-                factorValue = static_cast<float>(roundedFactor);
-            } else {
-                factorValue = outputValue + SCALE_ALPHA_PRODUCT;
-            }
-        } else {
-            factorValue = static_cast<float>(static_cast<ComputeT>(SCALE));
-        }
-        yCompute.SetValue(i, static_cast<ComputeT>(gradientValue * factorValue));
+    if (vectorNum < currentNum) {
+        ComputeScalarTail(gradientsCompute, outputsCompute, yCompute, vectorNum, currentNum);
     }
 
     if constexpr (NeedCast) {
-        if (vectorNum > 0) {
-            PipeBarrier<PIPE_V>();
-        }
         Cast(yRaw, yCompute, RoundMode::CAST_RINT, currentNum);
+        PipeBarrier<PIPE_V>();
     }
 
     yQueue_.EnQue(yRaw);

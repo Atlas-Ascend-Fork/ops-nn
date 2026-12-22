@@ -30,9 +30,9 @@ using Ops::Base::CeilAlign;
 using Ops::Base::CeilDiv;
 using Ops::Base::FloorAlign;
 
+constexpr const char* OP_NAME = "SeluGrad";
 constexpr uint32_t WS_SYS_SIZE = 0U;
 constexpr uint64_t RESERVED_UB_BYTES = 8U * 1024U;
-// 小工作集展开到最多 8 个核；更大工作集恢复 32KB/核，避免多核固定开销反超。
 constexpr uint64_t SMALL_BYTES_PER_CORE = 8U * 1024U;
 constexpr uint64_t LARGE_BYTES_PER_CORE = 32U * 1024U;
 constexpr int64_t SMALL_CORE_LIMIT = 8;
@@ -40,8 +40,19 @@ constexpr int64_t GM_ALIGN_BYTES = 512;
 
 struct SeluGradCompileInfo {};
 
-static ge::graphStatus TilingParseForSeluGrad([[maybe_unused]] gert::TilingParseContext* context)
+struct SeluGradMeta {
+    int64_t rawTypeSize = 0;
+    int64_t ubBytesPerElement = 0;
+    uint32_t scheduleMode = UINT32_MAX;
+    uint64_t totalNum = 0ULL;
+};
+
+static ge::graphStatus TilingParseForSeluGrad(gert::TilingParseContext* context)
 {
+    if (context == nullptr) {
+        OP_LOGE(OP_NAME, "TilingParseContext is nullptr");
+        return ge::GRAPH_FAILED;
+    }
     return ge::GRAPH_SUCCESS;
 }
 
@@ -85,9 +96,7 @@ static int64_t GetUbBytesPerElement(ge::DataType dataType)
     if (rawSize == 0 || computeSize == 0) {
         return 0;
     }
-
-    // 3 条双缓冲 GM 队列 + 比较掩码 + 系数临时区。
-    const bool directCompute = dataType == ge::DT_FLOAT16 || dataType == ge::DT_FLOAT;
+    const bool directCompute = (dataType == ge::DT_FLOAT16 || dataType == ge::DT_FLOAT);
     const int64_t computeBufferNum = directCompute ? 1 : 4;
     return 6 * rawSize + computeBufferNum * computeSize + 1;
 }
@@ -112,111 +121,158 @@ static uint32_t GetScheduleMode(ge::DataType dataType)
     }
 }
 
+static bool ComputeCheckedTotalNum(const gert::Shape& shape, uint64_t& totalNum)
+{
+    uint64_t count = 1ULL;
+    const uint64_t maxI64 = static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
+    for (size_t i = 0U; i < shape.GetDimNum(); ++i) {
+        const int64_t dim = shape.GetDim(i);
+        if (dim < 0) {
+            return false;
+        }
+        if (dim == 0) {
+            count = 0ULL;
+            continue;
+        }
+        const uint64_t uDim = static_cast<uint64_t>(dim);
+        if (count > maxI64 / uDim) {
+            return false;
+        }
+        count *= uDim;
+    }
+    totalNum = count;
+    return true;
+}
+
 static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t& ubSize, int64_t& coreNum)
 {
     fe::PlatFormInfos* platformInfoPtr = context->GetPlatformInfo();
     OP_CHECK_NULL_WITH_CONTEXT(context, platformInfoPtr);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
     coreNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF(coreNum == 0, OP_LOGE(context, "coreNum is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(coreNum <= 0, OP_LOGE(context, "coreNum is invalid"), return ge::GRAPH_FAILED);
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
-    OP_CHECK_IF(ubSize == 0, OP_LOGE(context, "ubSize is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ubSize == 0ULL, OP_LOGE(context, "ubSize is 0"), return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
-static ge::graphStatus GetWorkspaceSize(gert::TilingContext* context)
+static ge::graphStatus ValidateInputs(gert::TilingContext* context, SeluGradMeta& meta)
 {
-    size_t* currentWorkspace = context->GetWorkspaceSizes(1);
-    OP_CHECK_NULL_WITH_CONTEXT(context, currentWorkspace);
-    currentWorkspace[0] = WS_SYS_SIZE;
-    return ge::GRAPH_SUCCESS;
-}
-
-static ge::graphStatus SeluGradTilingFunc(gert::TilingContext* context)
-{
-    if (context == nullptr || context->GetInputShape(0) == nullptr || context->GetInputShape(1) == nullptr ||
+    if (context->GetInputShape(0) == nullptr || context->GetInputShape(1) == nullptr ||
         context->GetInputDesc(0) == nullptr || context->GetInputDesc(1) == nullptr) {
+        OP_LOGE(context, "Input shape or descriptor is nullptr");
         return ge::GRAPH_FAILED;
     }
-
-    uint64_t ubSize;
-    int64_t coreNum;
-    OP_CHECK_IF(GetPlatformInfo(context, ubSize, coreNum) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context, "GetPlatformInfo error"), return ge::GRAPH_FAILED);
-
-    OP_CHECK_IF(GetWorkspaceSize(context) != ge::GRAPH_SUCCESS, OP_LOGE(context, "GetWorkspaceSize error"),
-                return ge::GRAPH_FAILED);
-
-    SeluGradTilingData* tiling = context->GetTilingData<SeluGradTilingData>();
-    OP_CHECK_NULL_WITH_CONTEXT(context, tiling);
-
     const ge::DataType dataType = context->GetInputDesc(0)->GetDataType();
     if (dataType != context->GetInputDesc(1)->GetDataType()) {
+        OP_LOGE(context, "Input dtypes do not match");
         return ge::GRAPH_FAILED;
     }
-    const int64_t rawTypeSize = GetRawTypeSize(dataType);
-    const int64_t computeTypeSize = GetComputeTypeSize(dataType);
-    const int64_t ubBytesPerElement = GetUbBytesPerElement(dataType);
-    const uint32_t scheduleMode = GetScheduleMode(dataType);
-    if (rawTypeSize == 0 || computeTypeSize == 0 || ubBytesPerElement == 0 || scheduleMode == UINT32_MAX) {
+    if (context->GetOutputDesc(0) != nullptr && context->GetOutputDesc(0)->GetDataType() != dataType) {
+        OP_LOGE(context, "Output dtype does not match input dtype");
+        return ge::GRAPH_FAILED;
+    }
+    meta.rawTypeSize = GetRawTypeSize(dataType);
+    meta.ubBytesPerElement = GetUbBytesPerElement(dataType);
+    meta.scheduleMode = GetScheduleMode(dataType);
+    if (meta.rawTypeSize == 0 || meta.ubBytesPerElement == 0 || meta.scheduleMode == UINT32_MAX) {
         return ge::GRAPH_FAILED;
     }
 
-    const gert::Shape& gradientsShape = context->GetInputShape(0)->GetStorageShape();
-    const gert::Shape& outputsShape = context->GetInputShape(1)->GetStorageShape();
-    if (gradientsShape.GetDimNum() != outputsShape.GetDimNum()) {
+    const gert::Shape& gradShape = context->GetInputShape(0)->GetStorageShape();
+    const gert::Shape& outShape = context->GetInputShape(1)->GetStorageShape();
+    if (gradShape.GetDimNum() != outShape.GetDimNum()) {
         return ge::GRAPH_FAILED;
     }
-    for (size_t i = 0; i < gradientsShape.GetDimNum(); ++i) {
-        if (gradientsShape.GetDim(i) != outputsShape.GetDim(i)) {
+    for (size_t i = 0U; i < gradShape.GetDimNum(); ++i) {
+        if (gradShape.GetDim(i) != outShape.GetDim(i)) {
             return ge::GRAPH_FAILED;
         }
     }
-
-    const int64_t totalNum = gradientsShape.GetShapeSize();
-    if (totalNum < 0) {
+    if (!ComputeCheckedTotalNum(gradShape, meta.totalNum)) {
+        OP_LOGE(context, "Invalid negative or overflowing dimensions");
         return ge::GRAPH_FAILED;
     }
-    if (totalNum == 0) {
-        tiling->totalNum = 0;
-        tiling->blockFactor = 0;
-        tiling->ubFactor = 0;
-        context->SetBlockDim(1);
-        context->SetTilingKey(GET_TPL_TILING_KEY(scheduleMode));
-        return ge::GRAPH_SUCCESS;
-    }
+    return ge::GRAPH_SUCCESS;
+}
 
-    const int64_t alignNum = std::max<int64_t>(1, GM_ALIGN_BYTES / rawTypeSize);
-    const uint64_t totalBytes = static_cast<uint64_t>(totalNum) * static_cast<uint64_t>(rawTypeSize);
+static ge::graphStatus ComputeAndWritePlan(gert::TilingContext* context, const SeluGradMeta& meta, uint64_t ubSize,
+                                           int64_t coreNum, SeluGradTilingData* tiling)
+{
+    const int64_t alignNum = std::max<int64_t>(1, GM_ALIGN_BYTES / meta.rawTypeSize);
+    const uint64_t rawSizeU64 = static_cast<uint64_t>(meta.rawTypeSize);
+    const uint64_t maxU64 = std::numeric_limits<uint64_t>::max();
+    const uint64_t totalBytes = (meta.totalNum > maxU64 / rawSizeU64) ? maxU64 : (meta.totalNum * rawSizeU64);
     int64_t usedCoreNum = std::max<int64_t>(1, CeilDiv(totalBytes, SMALL_BYTES_PER_CORE));
     if (usedCoreNum > SMALL_CORE_LIMIT) {
         usedCoreNum = std::max<int64_t>(1, CeilDiv(totalBytes, LARGE_BYTES_PER_CORE));
     }
     usedCoreNum = std::min<int64_t>(usedCoreNum, coreNum);
 
-    int64_t blockFactor = CeilAlign(CeilDiv(totalNum, usedCoreNum), alignNum);
-    usedCoreNum = std::max<int64_t>(1, CeilDiv(totalNum, blockFactor));
+    const int64_t totalNumI64 = static_cast<int64_t>(meta.totalNum);
+    const int64_t blockFactor = CeilAlign(CeilDiv(totalNumI64, usedCoreNum), alignNum);
+    usedCoreNum = std::max<int64_t>(1, CeilDiv(totalNumI64, blockFactor));
 
-    const uint64_t availableUb = ubSize > RESERVED_UB_BYTES ? ubSize - RESERVED_UB_BYTES : ubSize;
-    int64_t maxUbFactor = FloorAlign(static_cast<int64_t>(availableUb / static_cast<uint64_t>(ubBytesPerElement)),
-                                     alignNum);
-    if (maxUbFactor < alignNum) {
-        maxUbFactor = alignNum;
+    if (ubSize <= RESERVED_UB_BYTES) {
+        OP_LOGE(context, "UB size is insufficient");
+        return ge::GRAPH_FAILED;
     }
-    const int64_t ubFactor = std::max<int64_t>(alignNum, std::min<int64_t>(blockFactor, maxUbFactor));
-
+    const uint64_t availableUb = ubSize - RESERVED_UB_BYTES;
+    const int64_t maxUbFactor = FloorAlign(
+        static_cast<int64_t>(availableUb / static_cast<uint64_t>(meta.ubBytesPerElement)), alignNum);
+    if (maxUbFactor < alignNum) {
+        OP_LOGE(context, "UB size cannot fit one aligned tile");
+        return ge::GRAPH_FAILED;
+    }
+    const int64_t ubFactor = std::min<int64_t>(blockFactor, maxUbFactor);
     if (blockFactor > static_cast<int64_t>(std::numeric_limits<uint32_t>::max()) ||
         ubFactor > static_cast<int64_t>(std::numeric_limits<uint32_t>::max())) {
         return ge::GRAPH_FAILED;
     }
 
-    tiling->totalNum = static_cast<uint64_t>(totalNum);
+    tiling->totalNum = meta.totalNum;
     tiling->blockFactor = static_cast<uint32_t>(blockFactor);
     tiling->ubFactor = static_cast<uint32_t>(ubFactor);
-
-    context->SetBlockDim(static_cast<uint32_t>(usedCoreNum));
-    context->SetTilingKey(GET_TPL_TILING_KEY(scheduleMode));
+    if (context->SetBlockDim(static_cast<uint32_t>(usedCoreNum)) != ge::GRAPH_SUCCESS ||
+        context->SetTilingKey(GET_TPL_TILING_KEY(meta.scheduleMode)) != ge::GRAPH_SUCCESS) {
+        OP_LOGE(context, "SetBlockDim or SetTilingKey failed");
+        return ge::GRAPH_FAILED;
+    }
     return ge::GRAPH_SUCCESS;
+}
+
+static ge::graphStatus SeluGradTilingFunc(gert::TilingContext* context)
+{
+    if (context == nullptr) {
+        OP_LOGE(OP_NAME, "TilingContext is nullptr");
+        return ge::GRAPH_FAILED;
+    }
+    uint64_t ubSize = 0ULL;
+    int64_t coreNum = 0;
+    SeluGradMeta meta{};
+    if (GetPlatformInfo(context, ubSize, coreNum) != ge::GRAPH_SUCCESS ||
+        ValidateInputs(context, meta) != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
+
+    size_t* currentWorkspace = context->GetWorkspaceSizes(1);
+    OP_CHECK_NULL_WITH_CONTEXT(context, currentWorkspace);
+    currentWorkspace[0] = WS_SYS_SIZE;
+
+    SeluGradTilingData* tiling = context->GetTilingData<SeluGradTilingData>();
+    OP_CHECK_NULL_WITH_CONTEXT(context, tiling);
+    if (meta.totalNum == 0ULL) {
+        tiling->totalNum = 0ULL;
+        tiling->blockFactor = 0U;
+        tiling->ubFactor = 0U;
+        if (context->SetBlockDim(1U) != ge::GRAPH_SUCCESS ||
+            context->SetTilingKey(GET_TPL_TILING_KEY(meta.scheduleMode)) != ge::GRAPH_SUCCESS) {
+            OP_LOGE(context, "SetBlockDim or SetTilingKey failed for empty tensor");
+            return ge::GRAPH_FAILED;
+        }
+        return ge::GRAPH_SUCCESS;
+    }
+    return ComputeAndWritePlan(context, meta, ubSize, coreNum, tiling);
 }
 
 IMPL_OP_OPTILING(SeluGrad).Tiling(SeluGradTilingFunc).TilingParse<SeluGradCompileInfo>(TilingParseForSeluGrad);
