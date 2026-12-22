@@ -99,14 +99,14 @@ aclnnStatus aclnnFlip(
         <td>支持空Tensor：self为空Tensor时，接口返回成功，workspaceSize=0，不写out。</td>
         <td>FLOAT16、FLOAT、INT32、UINT32、INT16、UINT16、INT64、UINT64、BOOL、INT8、UINT8、DOUBLE、COMPLEX64、COMPLEX128、BFLOAT16</td>
         <td>ND</td>
-        <td>1-8</td>
+        <td>0-8</td>
         <td>√</td>
       </tr>
       <tr>
         <td>dims</td>
         <td>输入</td>
         <td>aclIntArray类型，表示需要翻转的轴。</td>
-        <td>取值范围为[-self.dim(), self.dim())。当dims为空数组（数组长度为0）时，不翻转任何维度，out与self的数据一致。</td>
+        <td>取值范围为[-self.dim(), self.dim())；当self为0维Tensor时，取值范围为[-1, 0]。当dims为空数组（数组长度为0）时，不翻转任何维度，out与self的数据一致。</td>
         <td>INT64</td>
         <td>-</td>
         <td>-</td>
@@ -119,8 +119,8 @@ aclnnStatus aclnnFlip(
         <td>维度与输入一致，shape和dtype与输入一致。支持空Tensor：self为空Tensor时out也为空Tensor，接口返回成功，workspaceSize=0。</td>
         <td>与self一致</td>
         <td>ND</td>
-        <td>1-8</td>
-        <td>-</td>
+        <td>0-8</td>
+        <td>√</td>
       </tr>
       <tr>
         <td>workspaceSize</td>
@@ -188,7 +188,7 @@ aclnnStatus aclnnFlip(
       <td>self的维度数大于8。</td>
       </tr>
       <tr>
-      <td>dims的取值超出[-self.dim(), self.dim())范围，或dims中存在重复的轴。</td>
+      <td>dims的取值超出[-self.dim(), self.dim())范围（self为0维Tensor时为[-1, 0]），或dims中存在重复的轴。</td>
       </tr>
     </tbody>
     </table>

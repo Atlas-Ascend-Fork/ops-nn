@@ -19,13 +19,13 @@ English | [简体中文](./README.md)
 
 | Parameter name | Input/Output/Attribute | Description | Data type | Data format |
 | --- | --- | --- | --- | --- |
-| `x` | Input | The tensor to be reversed. | INT8, UINT8, INT16, UINT16, INT32, UINT32, INT64, UINT64, FLOAT16, FLOAT32, DOUBLE, BFLOAT16, BOOL, COMPLEX64 | ND |
+| `x` | Input | The tensor to be reversed. | INT8, UINT8, INT16, UINT16, INT32, UINT32, INT64, UINT64, FLOAT16, FLOAT32, DOUBLE, BFLOAT16, BOOL, COMPLEX64, COMPLEX128 | ND |
 | `axis` | Input | The dimensions to be reversed. | INT32, INT64 | ND |
 | `y` | Output | The reversed tensor. Its shape and data type are the same as those of `x`. | Same as the data type of `x` | ND |
 
 ## Constraints
 
-None
+- This operator supports the AI Core implementation and the AI CPU implementation. When the data type of x or y is COMPLEX128, only the AI CPU implementation supports it.
 
 ## Invocation Description
 

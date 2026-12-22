@@ -17,13 +17,13 @@
 
 | 参数名 | 输入/输出/属性 | 描述 | 数据类型 | 数据格式 |
 | --- | --- | --- | --- | --- |
-| `x` | 输入 | 待翻转的张量。 | INT8、UINT8、INT16、UINT16、INT32、UINT32、INT64、UINT64、FLOAT16、FLOAT32、DOUBLE、BFLOAT16、BOOL、COMPLEX64 | ND |
+| `x` | 输入 | 待翻转的张量。 | INT8、UINT8、INT16、UINT16、INT32、UINT32、INT64、UINT64、FLOAT16、FLOAT32、DOUBLE、BFLOAT16、BOOL、COMPLEX64、COMPLEX128 | ND |
 | `axis` | 输入 | 指定翻转的维度。 | INT32、INT64 | ND |
 | `y` | 输出 | 翻转后的张量，shape和数据类型与`x`一致。 | 与`x`的数据类型一致 | ND |
 
 ## 约束说明
 
-无
+- 本算子支持AI Core实现和AI CPU实现。x、y的数据类型为COMPLEX128时，仅AI CPU实现支持。
 
 ## 调用说明
 

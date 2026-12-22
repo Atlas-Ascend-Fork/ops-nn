@@ -91,14 +91,14 @@ aclnnStatus aclnnFlip(
         <td>Empty tensors are supported: when self is an empty tensor, the API returns success with workspaceSize=0 and does not write out.</td>
         <td>FLOAT16, FLOAT, INT32, UINT32, INT16, UINT16, INT64, UINT64, BOOL, INT8, UINT8, DOUBLE, COMPLEX64, COMPLEX128, BFLOAT16</td>
         <td>ND</td>
-        <td>1-8</td>
+        <td>0-8</td>
         <td>√</td>
       </tr>
       <tr>
         <td>dims</td>
         <td>Input</td>
         <td>aclIntArray type. Specifies the dimensions to flip.</td>
-        <td>Value range: [-self.dim(), self.dim()). When dims is an empty array (with a length of 0), no axis is flipped, and out is the same as self.</td>
+        <td>Value range: [-self.dim(), self.dim()). The value range is [-1, 0] when self is a 0-dimensional tensor. When dims is an empty array (with a length of 0), no axis is flipped, and out is the same as self.</td>
         <td>INT64</td>
         <td>-</td>
         <td>-</td>
@@ -111,8 +111,8 @@ aclnnStatus aclnnFlip(
         <td>The dimensions, shape, and dtype are the same as those of the input. Empty tensors are supported: when self is an empty tensor, out is also an empty tensor and the API returns success with workspaceSize=0.</td>
         <td>Same as self</td>
         <td>ND</td>
-        <td>1-8</td>
-        <td>-</td>
+        <td>0-8</td>
+        <td>√</td>
       </tr>
       <tr>
         <td>workspaceSize</td>
@@ -180,7 +180,7 @@ aclnnStatus aclnnFlip(
       <td>The number of dimensions of self is greater than 8.</td>
       </tr>
       <tr>
-      <td>A value in dims is out of the range [-self.dim(), self.dim()), or dims contains duplicate axes.</td>
+      <td>A value in dims is out of the range [-self.dim(), self.dim()) ([-1, 0] when self is a 0-dimensional tensor), or dims contains duplicate axes.</td>
       </tr>
     </tbody>
     </table>
