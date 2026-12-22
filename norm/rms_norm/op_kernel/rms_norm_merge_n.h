@@ -86,9 +86,9 @@ public:
     {
         CopyInGamma();
         LocalTensor<float> gammaLocal = inQueueGamma.DeQue<float>();
-        if (isPerformance != 1) {
-            BroadCastGamma(gammaLocal);
-        }
+        // gamma 广播对两条路径都需要：perf 路径的 gamma 乘法改为整块连续 Mul，
+        // 不再使用 mulRepeat 的 src2RepStride=0 多 repeat 读取（本平台不可靠）
+        BroadCastGamma(gammaLocal);
         for (uint32_t i_o = 0; i_o < rowLoop - 1; i_o++) {
             DoMainCompute(i_o, rowFactor, gammaLocal);
         }
@@ -152,10 +152,15 @@ private:
 
     __aicore__ inline void BroadCastGamma(LocalTensor<float>& gammaLocal)
     {
-        const uint32_t srcShape[2] = {1, numColAlign};
-        const uint32_t dstShape[2] = {rowFactor, numColAlign};
-        LocalTensor<uint8_t> tmpLocal = tmpBuf.Get<uint8_t>();
-        BroadCast<float, DIM_NUM, 0>(gammaLocal, gammaLocal, dstShape, srcShape, tmpLocal);
+        // Replicate row 0 into rows [1, rowFactor). Each Muls reads only row 0 and writes a
+        // disjoint row: no read-after-write dependency between instructions, no barrier needed
+        // between instructions, and row 0 is never written (fixes the in-place src==dst hazard).
+        // rowFactor is clamped to blockFactor by the tiling when the core computes fewer rows,
+        // so no rows are broadcast that no loop ever reads.
+        for (uint32_t row = 1; row < rowFactor; row++) {
+            Muls(gammaLocal[row * numColAlign], gammaLocal, 1.0f, numColAlign);
+        }
+        PipeBarrier<PIPE_V>();
     }
 
     __aicore__ inline void ComputeMulGammaCast(LocalTensor<float> gammaLocal, uint32_t elementNum, uint32_t calcRowNum)
@@ -164,7 +169,11 @@ private:
         LocalTensor<float> sqx = sqxBuf.Get<float>();
         if (isPerformance == 1) {
             LocalTensor<float> xFp32 = xFp32Buf.Get<float>();
-            repeatByRow(xFp32, xFp32, gammaLocal, calcRowNum, 0);
+            // 整块连续乘法：dst==src1（元素级原地，标准形态），src2 为已广播的 gamma 缓冲
+            // （替代 mulRepeat 的 src2RepStride=0 多 repeat 读取——该模式实测 repeat 1+ 退化）
+            PipeBarrier<PIPE_V>();
+            Mul(xFp32, xFp32, gammaLocal, elementNum);
+            PipeBarrier<PIPE_V>();
             if constexpr (is_same<T, half>::value) {
                 Cast(yLocal, xFp32, RoundMode::CAST_NONE, elementNum);
             } else {
@@ -377,17 +386,20 @@ private:
                 PipeBarrier<PIPE_V>();
             }
         } else {
-            for (uint32_t m_i = 0; m_i < mulLoop; m_i++) {
-                Mul(dstLocal[m_i * NUM_PER_REP_FP32], src1Local[m_i * NUM_PER_REP_FP32],
-                    src2Local[m_i * NUM_PER_REP_FP32], NUM_PER_REP_FP32, calcRowNum,
-                    {1, 1, 1, dstRepStride, dstRepStride, 0});
-                PipeBarrier<PIPE_V>();
-            }
-            if (mulTail > 0) {
-                Mul(dstLocal[mulLoop * NUM_PER_REP_FP32], src1Local[mulLoop * NUM_PER_REP_FP32],
-                    src2Local[mulLoop * NUM_PER_REP_FP32], mulTail, calcRowNum,
-                    {1, 1, 1, dstRepStride, dstRepStride, 0});
-                PipeBarrier<PIPE_V>();
+            // gamma 乘法：逐行逐块显式单 repeat，src2 地址显式给出。
+            // 规避多 repeat + src2RepStride=0 在本平台的不可靠语义（repeat 1+ 的 src2
+            // 读取实测退化为单标量，行 0 正确、行 1+ 错误）。
+            for (uint32_t r_i = 0; r_i < calcRowNum; r_i++) {
+                for (uint32_t m_i = 0; m_i < mulLoop; m_i++) {
+                    Mul(dstLocal[r_i * dstRepStride * 8 + m_i * NUM_PER_REP_FP32],
+                        src1Local[r_i * dstRepStride * 8 + m_i * NUM_PER_REP_FP32], src2Local[m_i * NUM_PER_REP_FP32],
+                        NUM_PER_REP_FP32, 1, {1, 1, 1, 0, 0, 0});
+                }
+                if (mulTail > 0) {
+                    Mul(dstLocal[r_i * dstRepStride * 8 + mulLoop * NUM_PER_REP_FP32],
+                        src1Local[r_i * dstRepStride * 8 + mulLoop * NUM_PER_REP_FP32],
+                        src2Local[mulLoop * NUM_PER_REP_FP32], mulTail, 1, {1, 1, 1, 0, 0, 0});
+                }
             }
         }
     }

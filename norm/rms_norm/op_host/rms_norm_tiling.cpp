@@ -533,6 +533,11 @@ static ge::graphStatus Tiling4RmsNorm(gert::TilingContext* context)
         bool res = CalMixDtypeTiling(modeKey, rowFactor, ubFactor, rmsNormTilingInfo);
         OP_TILING_CHECK(!res, OP_LOGE_WITHOUT_REPORT(context, "CalMixDtypeTiling run failed."),
                         return ge::GRAPH_FAILED);
+        // 仅 910B merge_n 模式裁剪（NORMAL/SINGLE_ROW/SPLIT_D 模式的 rowFactor/ubFactor 语义不同，不得改写）
+        if (modeKey == MODE_MERGE_N && isSoc910B && blockFactor < rowFactor) {
+            rowFactor = blockFactor;
+            ubFactor = rowFactor * numColAlign;
+        }
     } else {
         bool dimOK = ((xDimNum == PERFORMANC_DIM_TWO || xDimNum == PERFORMANC_DIM_THREE) &&
                       gammaDimNum == PERFORMANC_DIM_ONE);
@@ -583,6 +588,10 @@ static ge::graphStatus Tiling4RmsNorm(gert::TilingContext* context)
             tiling.set_normal_flag(PERFORMANC_DIM_ZERO);
             uint64_t numColAlignWeight = 16UL;
             rowFactor = ubSize / (numColAlign * numColAlignWeight + 260UL);
+            // 仅 910B 裁剪广播行数；310P rowFactor 需保持 /8*8 对齐语义，不得裁剪
+            if (curSocVersion == platform_ascendc::SocVersion::ASCEND910B && blockFactor < rowFactor) {
+                rowFactor = blockFactor;
+            }
             if (curSocVersion == platform_ascendc::SocVersion::ASCEND310P) {
                 rowFactor = rowFactor / FLOAT_BLOCK_ALIGN_NUM * FLOAT_BLOCK_ALIGN_NUM; // BroadCast need 32B Align
                 blockFactor = (blockFactor + FLOAT_BLOCK_ALIGN_NUM - 1) / FLOAT_BLOCK_ALIGN_NUM * FLOAT_BLOCK_ALIGN_NUM;
