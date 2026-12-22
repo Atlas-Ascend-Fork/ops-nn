@@ -11,7 +11,8 @@
 # ----------------------------------------------------------------------------
 """Kernel-level golden for MatmulEmuSplitWeight.
 
-op: matmul_emu_split_weight   formula: y = x @ w_high + scale * (x @ w_low)
+op: matmul_emu_split_weight
+formula: y = x @ w_high + w_low_scale * (x @ w_low)
 """
 
 import os
@@ -32,11 +33,10 @@ def _kernel_compute(
     *,
     transpose_x=False,
     transpose_w=False,
-    scale=0.00390625,
+    w_low_scale=0.00390625,
     **kwargs,
 ):
     """Core matmul_emu_split_weight numpy simulation."""
-
     x_f = x.astype(np.float32)
     w_high_f = w_high.astype(np.float32)
     w_low_f = w_low.astype(np.float32)
@@ -49,19 +49,18 @@ def _kernel_compute(
 
     out_high = np.matmul(x_f, w_high_f)
     out_low = np.matmul(x_f, w_low_f)
-
-    out = out_high + out_low * np.float32(scale)
+    out = out_high + out_low * np.float32(w_low_scale)
 
     output_dtypes = kwargs.get("output_dtypes", None)
     if output_dtypes is not None:
         out = _util.cast_output_dtype(out, output_dtypes[0])
     else:
         out = out.astype(np.float32)
-
     return [out]
 
 
 class MatmulEmuSplitWeightKernelTestSpec:
+    tolerance = _util.STORAGE_DTYPE_TOLERANCE
     compare = _util.isclose_compare
 
     @staticmethod
@@ -72,7 +71,7 @@ class MatmulEmuSplitWeightKernelTestSpec:
         *,
         transpose_x=False,
         transpose_w=False,
-        scale=0.00390625,
+        w_low_scale=0.00390625,
         y_dtype=0,
         **kwargs,
     ):
@@ -83,7 +82,7 @@ class MatmulEmuSplitWeightKernelTestSpec:
             w_low,
             transpose_x=transpose_x,
             transpose_w=transpose_w,
-            scale=scale,
+            w_low_scale=w_low_scale,
             y_dtype=y_dtype,
             **kwargs,
         )

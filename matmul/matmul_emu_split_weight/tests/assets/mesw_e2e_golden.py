@@ -9,9 +9,9 @@
 # INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------
-"""E2E 层 golden 实现。
+"""E2E-level golden for MatmulEmuSplitWeight.
 
-委托 mesw_aclnn_golden 完成计算。
+Delegates computation to mesw_aclnn_golden.
 """
 
 import os
@@ -22,17 +22,18 @@ sys.path.insert(0, os.path.dirname(__file__))
 import mesw_aclnn_golden as _aclnn
 
 
-class TorchMatmulEmuSplitWeightTestSpec:
+class CannOpsNnMatmulEmuSplitWeightTestSpec:
+    tolerance = _aclnn.AclnnMatmulEmuSplitWeightTestSpec.tolerance
+    compare = _aclnn.AclnnMatmulEmuSplitWeightTestSpec.compare
+
     @staticmethod
-    def golden(
-        x, w_high, w_low, *, w_low_scale=0.00390625, y_dtype=0, out=None, **kwargs
-    ):
-        """torch.matmul_emu_split_weight."""
+    def golden(x, w_high, w_low, *, w_low_scale=0.00390625, y_dtype=0, **kwargs):
+        """torch.ops.cann_ops_nn.matmul_emu_split_weight."""
         return _aclnn.AclnnMatmulEmuSplitWeightTestSpec.golden(
             x,
             w_high,
             w_low,
-            out=out,
+            out=None,
             w_low_scale=w_low_scale,
             y_dtype=y_dtype,
             **kwargs,
@@ -40,5 +41,7 @@ class TorchMatmulEmuSplitWeightTestSpec:
 
 
 __spec__ = {
-    "torch.matmul_emu_split_weight": "TorchMatmulEmuSplitWeightTestSpec",
+    "torch.ops.cann_ops_nn.matmul_emu_split_weight": (
+        "CannOpsNnMatmulEmuSplitWeightTestSpec"
+    ),
 }

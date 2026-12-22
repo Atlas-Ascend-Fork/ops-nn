@@ -9,11 +9,19 @@
 # INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------
-"""ACLNN 层 golden 实现。"""
+"""ACLNN-level golden for MatmulEmuSplitWeight.
+
+C parameter order: (x, wHigh, wLow, y, wLowScale, yDtype).
+ACLNN detects transposed operands from strides (IsTransposeLastTwoDims) and
+swaps their descriptor shapes before launching the kernel. Mirror that flow:
+materialize the logical view, restore the storage layout for transposed
+operands, then invoke the kernel golden with the matching transpose flags.
+"""
 
 import os
 import sys
 
+import numpy as np
 
 sys.path.insert(0, os.path.dirname(__file__))
 sys.path.insert(
@@ -32,25 +40,32 @@ def _detect_transpose(tensor, kwargs, key):
 
 
 class AclnnMatmulEmuSplitWeightTestSpec:
+    tolerance = _util.STORAGE_DTYPE_TOLERANCE
+    compare = _util.isclose_compare
+
     @staticmethod
     def golden(x, w_high, w_low, out=None, w_low_scale=0.00390625, y_dtype=0, **kwargs):
         x_np, w_high_np, w_low_np = _util.to_numpy(x, w_high, w_low)
         transpose_x = _detect_transpose(x, kwargs, "transpose_x")
         transpose_w = _detect_transpose(w_high, kwargs, "transpose_w")
-        out_dtype = _util.dtype_to_str(out if out is not None else x.dtype)
+        if transpose_x:
+            x_np = np.ascontiguousarray(np.swapaxes(x_np, -2, -1))
+        if transpose_w:
+            w_high_np = np.ascontiguousarray(np.swapaxes(w_high_np, -2, -1))
+            w_low_np = np.ascontiguousarray(np.swapaxes(w_low_np, -2, -1))
+        out_dtype = _util.dtype_to_str(out) if out is not None else "float32"
         temp_kwargs = dict(kwargs)
-        if out_dtype:
-            temp_kwargs["output_dtypes"] = [out_dtype]
+        temp_kwargs["output_dtypes"] = [out_dtype]
         return _kernel.MatmulEmuSplitWeightKernelTestSpec.golden(
             x_np,
             w_high_np,
             w_low_np,
             transpose_x=transpose_x,
             transpose_w=transpose_w,
-            scale=w_low_scale,
+            w_low_scale=w_low_scale,
             y_dtype=y_dtype,
             **temp_kwargs,
-        )[0]
+        )
 
 
 __spec__ = {
