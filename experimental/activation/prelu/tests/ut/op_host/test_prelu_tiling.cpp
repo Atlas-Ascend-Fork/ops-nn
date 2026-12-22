@@ -131,3 +131,57 @@ TEST_F(PreluTiling, prelu_bf16_channel_weight_success)
 
     TestPreluTiling(xShape, weightShape, yShape, ge::DT_BF16, GET_TPL_TILING_KEY(PRELU_TPL_CHANNEL_FULL_L_MODE));
 }
+
+TEST_F(PreluTiling, prelu_null_and_negative_dims_failed)
+{
+    auto opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl("Prelu");
+    ASSERT_NE(opImpl, nullptr);
+    ASSERT_NE(opImpl->tiling, nullptr);
+    ASSERT_NE(opImpl->tiling_parse, nullptr);
+    EXPECT_EQ(opImpl->tiling(nullptr), ge::GRAPH_FAILED);
+    EXPECT_EQ(opImpl->tiling_parse(nullptr), ge::GRAPH_FAILED);
+
+    string compileInfoString = R"({"hardware_info":{"BT_SIZE":0,"load3d_constraints":"1",)"
+                               R"("Intrinsic_fix_pipe_l0c2out":false,"Intrinsic_data_move_l12ub":true,)"
+                               R"("Intrinsic_data_move_l0c2ub":true,"Intrinsic_data_move_out2l1_nd2nz":false,)"
+                               R"("UB_SIZE":196608,"L2_SIZE":33554432,"L1_SIZE":524288,"L0A_SIZE":65536,)"
+                               R"("L0B_SIZE":65536,"L0C_SIZE":131072,"CORE_NUM":48}})";
+    map<string, string> socInfos;
+    map<string, string> aicoreSpec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compileInfoString.c_str(), socInfos, aicoreSpec, intrinsics);
+
+    auto runInvalidShape = [&](gert::StorageShape xShape) {
+        fe::PlatFormInfos platformInfo;
+        platformInfo.Init();
+        struct PreluTilingCompileInfo {};
+        PreluTilingCompileInfo compileInfo;
+        gert::StorageShape weightShape = {{1}, {1}};
+        auto param = gert::TilingData::CreateCap(4096);
+        auto wsHolder = gert::ContinuousVector::Create<size_t>(4096);
+        auto wsSize = reinterpret_cast<gert::ContinuousVector*>(wsHolder.get());
+        auto holder = gert::TilingContextFaker()
+                          .SetOpType("Prelu")
+                          .NodeIoNum(2, 1)
+                          .IrInstanceNum({1, 1})
+                          .InputShapes({&xShape, &weightShape})
+                          .OutputShapes({&xShape})
+                          .CompileInfo(&compileInfo)
+                          .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                          .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .TilingData(param.get())
+                          .Workspace(wsSize)
+                          .Build();
+        auto* ctx = holder.GetContext<gert::TilingContext>();
+        ctx->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+        ctx->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+        ctx->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+        ctx->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+        return opImpl->tiling(ctx);
+    };
+
+    EXPECT_EQ(runInvalidShape(gert::StorageShape({-8}, {-8})), ge::GRAPH_FAILED);
+    EXPECT_EQ(runInvalidShape(gert::StorageShape({-2, -4}, {-2, -4})), ge::GRAPH_FAILED);
+}

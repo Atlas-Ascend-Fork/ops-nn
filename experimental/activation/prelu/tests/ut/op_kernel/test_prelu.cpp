@@ -9,6 +9,8 @@
  */
 
 #include <cstdint>
+#include <cstring>
+#include <vector>
 #include <iostream>
 #include "gtest/gtest.h"
 
@@ -63,4 +65,82 @@ TEST_F(prelu_test, scalar_float32_success)
     AscendC::GmFree(y);
     AscendC::GmFree(workspace);
     AscendC::GmFree(tiling);
+}
+
+TEST_F(prelu_test, scalar_and_channel_nc_weight_reuse_golden_and_zero_guard)
+{
+    // 1) Channel NC weight reuse (N=2, C=3, L=5 -> unaligned FillWeightSpan + S_V + ComputeNc PIPE_V)
+    constexpr int64_t kN = 2;
+    constexpr int64_t kC = 3;
+    constexpr int64_t kL = 5;
+    constexpr int64_t kTotal = kN * kC * kL;
+    constexpr int64_t kAlignedRow = 16; // ceil(15, 8)
+    constexpr int64_t kTileLen = 32;    // 2 rows per tile
+
+    uint8_t* x = static_cast<uint8_t*>(AscendC::GmAlloc(kTotal * sizeof(float)));
+    uint8_t* w = static_cast<uint8_t*>(AscendC::GmAlloc(kC * sizeof(float)));
+    uint8_t* y = static_cast<uint8_t*>(AscendC::GmAlloc(kTotal * sizeof(float)));
+    uint8_t* ws = static_cast<uint8_t*>(AscendC::GmAlloc(1024));
+    uint8_t* tl = static_cast<uint8_t*>(AscendC::GmAlloc(sizeof(PreluTilingData)));
+    ASSERT_NE(x, nullptr);
+    ASSERT_NE(w, nullptr);
+    ASSERT_NE(y, nullptr);
+    ASSERT_NE(ws, nullptr);
+    ASSERT_NE(tl, nullptr);
+
+    std::vector<float> xHost(kTotal);
+    for (int64_t i = 0; i < kTotal; ++i) {
+        xHost[i] = static_cast<float>(i - 15) * 0.5f;
+    }
+    const std::vector<float> wHost = {0.1f, 0.25f, -0.5f};
+    std::memcpy(x, xHost.data(), kTotal * sizeof(float));
+    std::memcpy(w, wHost.data(), kC * sizeof(float));
+    std::memset(y, 0, kTotal * sizeof(float));
+
+    auto* td = reinterpret_cast<PreluTilingData*>(tl);
+    *td = PreluTilingData{};
+    td->totalLength = kTotal;
+    td->usedCoreNum = 1;
+    td->tileLength = kTileLen;
+    td->channelSize = kC;
+    td->innerSize = kL;
+    td->innerSizeAligned = kAlignedRow;
+    td->baseRows = kN;
+    td->extraRows = 0;
+
+    auto ncKernel = [](GM_ADDR xBuf, GM_ADDR wBuf, GM_ADDR yBuf, GM_ADDR wsBuf, GM_ADDR tlBuf) {
+        ::prelu<PRELU_TPL_CHANNEL_NC_WEIGHT_REUSE_MODE>(xBuf, wBuf, yBuf, wsBuf, tlBuf);
+    };
+    ICPU_SET_TILING_KEY(GET_TPL_TILING_KEY(PRELU_TPL_CHANNEL_NC_WEIGHT_REUSE_MODE));
+    AscendC::SetKernelMode(KernelMode::AIV_MODE);
+    ICPU_RUN_KF(ncKernel, 1, x, w, y, ws, tl);
+
+    const float* actual = reinterpret_cast<const float*>(y);
+    for (int64_t n = 0; n < kN; ++n) {
+        for (int64_t c = 0; c < kC; ++c) {
+            for (int64_t l = 0; l < kL; ++l) {
+                const int64_t idx = (n * kC + c) * kL + l;
+                const float expected = xHost[idx] >= 0.0f ? xHost[idx] : xHost[idx] * wHost[c];
+                EXPECT_NEAR(actual[idx], expected, 1e-5f) << "idx=" << idx;
+            }
+        }
+    }
+
+    // 2) Zero tileLength guard must no-op without divide-by-zero or mutating sentinel output.
+    std::memset(y, 0xA5, kTotal * sizeof(float));
+    *td = PreluTilingData{};
+    auto scalarKernel = [](GM_ADDR xBuf, GM_ADDR wBuf, GM_ADDR yBuf, GM_ADDR wsBuf, GM_ADDR tlBuf) {
+        ::prelu<PRELU_TPL_SCALAR_MODE>(xBuf, wBuf, yBuf, wsBuf, tlBuf);
+    };
+    ICPU_SET_TILING_KEY(GET_TPL_TILING_KEY(PRELU_TPL_SCALAR_MODE));
+    ICPU_RUN_KF(scalarKernel, 1, x, w, y, ws, tl);
+    for (size_t i = 0; i < kTotal * sizeof(float); ++i) {
+        EXPECT_EQ(y[i], 0xA5U);
+    }
+
+    AscendC::GmFree(x);
+    AscendC::GmFree(w);
+    AscendC::GmFree(y);
+    AscendC::GmFree(ws);
+    AscendC::GmFree(tl);
 }

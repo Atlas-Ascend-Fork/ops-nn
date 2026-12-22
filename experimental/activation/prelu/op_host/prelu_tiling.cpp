@@ -45,7 +45,7 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t& u
     OP_CHECK_NULL_WITH_CONTEXT(context, platformInfoPtr);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
     coreNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF(coreNum == 0, OP_LOGE(context, "coreNum is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(coreNum <= 0, OP_LOGE(context, "coreNum is invalid"), return ge::GRAPH_FAILED);
     coreNum = std::min(coreNum, MAX_AIV_CORE_NUM);
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     OP_CHECK_IF(ubSize == 0, OP_LOGE(context, "ubSize is 0"), return ge::GRAPH_FAILED);
@@ -139,7 +139,22 @@ static ge::graphStatus GetShapeAndDtypeInfo(gert::TilingContext* context, int64_
         weightMode = 1;
     }
 
-    totalNum = inputX->GetOriginShape().GetShapeSize();
+    uint64_t count = 1ULL;
+    const uint64_t maxI64 = static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
+    for (size_t i = 0U; i < xShape.GetDimNum(); ++i) {
+        const int64_t dim = xShape.GetDim(i);
+        OP_CHECK_IF(dim < 0, OP_LOGE(context, "Prelu: x dim %zu must be non-negative, got %ld", i, dim),
+                    return ge::GRAPH_FAILED);
+        if (dim == 0) {
+            count = 0ULL;
+            continue;
+        }
+        const uint64_t uDim = static_cast<uint64_t>(dim);
+        OP_CHECK_IF(count > maxI64 / uDim, OP_LOGE(context, "Prelu: totalNum exceeds int64 range"),
+                    return ge::GRAPH_FAILED);
+        count *= uDim;
+    }
+    totalNum = static_cast<int64_t>(count);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -419,7 +434,11 @@ static ge::graphStatus CalcTiling(gert::TilingContext* context, uint64_t ubSize,
 
 static ge::graphStatus PreluTilingFunc(gert::TilingContext* context)
 {
-    uint64_t ubSize;
+    if (context == nullptr) {
+        OP_LOGE("Prelu", "TilingContext is nullptr");
+        return ge::GRAPH_FAILED;
+    }
+    uint64_t ubSize = 0ULL;
     int64_t coreNum;
     OP_CHECK_IF(GetPlatformInfo(context, ubSize, coreNum) != ge::GRAPH_SUCCESS,
                 OP_LOGE(context, "GetPlatformInfo error"), return ge::GRAPH_FAILED);
@@ -452,7 +471,8 @@ static ge::graphStatus PreluTilingFunc(gert::TilingContext* context)
                            useNcResidentWeightReuse) != ge::GRAPH_SUCCESS,
                 OP_LOGE(context, "CalcTiling error"), return ge::GRAPH_FAILED);
 
-    context->SetBlockDim(usedCoreNum);
+    OP_CHECK_IF(context->SetBlockDim(usedCoreNum) != ge::GRAPH_SUCCESS, OP_LOGE(context, "Prelu: SetBlockDim failed"),
+                return ge::GRAPH_FAILED);
 
     uint64_t tilingKey = GET_TPL_TILING_KEY(PRELU_TPL_SCALAR_MODE);
     if (weightMode == 1) {
@@ -470,12 +490,17 @@ static ge::graphStatus PreluTilingFunc(gert::TilingContext* context)
             tilingKey = GET_TPL_TILING_KEY(PRELU_TPL_CHANNEL_SPLIT_L_MODE);
         }
     }
-    context->SetTilingKey(tilingKey);
+    OP_CHECK_IF(context->SetTilingKey(tilingKey) != ge::GRAPH_SUCCESS, OP_LOGE(context, "Prelu: SetTilingKey failed"),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
-static ge::graphStatus TilingParseForPrelu([[maybe_unused]] gert::TilingParseContext* context)
+static ge::graphStatus TilingParseForPrelu(gert::TilingParseContext* context)
 {
+    if (context == nullptr) {
+        OP_LOGE("Prelu", "TilingParseContext is nullptr");
+        return ge::GRAPH_FAILED;
+    }
     return ge::GRAPH_SUCCESS;
 }
 
