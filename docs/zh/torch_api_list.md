@@ -48,6 +48,7 @@
 |[flat_quant](../../matmul/flat_quant/docs/torchapi_flat_quant.md)| 为矩阵x依次进行两次克罗内克积小矩阵乘法，然后针对矩阵乘的结果进行量化处理。 |默认支持确定性计算|默认支持确定性计算| 默认确定性实现 |
 |[rotate_quant](../../matmul/rotate_quant/docs/torchapi_rotate_quant.md)| 对输入按最后一维分段进行旋转矩阵乘和量化，Ascend 950 支持按 M 轴分组选择不同的旋转矩阵。 |默认支持确定性计算|默认支持确定性计算| 默认确定性实现 |
 |[matmul_emu_split_weight](../../matmul/matmul_emu_split_weight/docs/torchapi_matmul_emu_split_weight.md)| 使用双路BF16 GEMM融合模拟FP32精度矩阵乘法。离线将FP32权重拆分为高位BF16与低位残差BF16，推理阶段执行两次BF16 GEMM并做线性组合，激活值全程保持BF16，两路矩阵乘均运行在Cube上。 |默认支持确定性计算|默认支持确定性计算| 默认确定性实现 |
+|[chunk_loss](../../loss/chunk_loss/docs/torchapi_chunk_loss.md)| 融合计算单个分块的语言模型头投影和交叉熵损失。 | 默认确定性实现 | 默认确定性实现 | - |
 |[cross_entropy_sum_exp_and_index_logit](../../loss/cross_entropy_sum_exp_and_index_logit/docs/torchapi_cross_entropy_sum_exp_and_index_logit.md)| 面向vocab并行（Tensor Parallel）场景的CrossEntropy本地计算融合算子。|-| 默认确定性实现 | 默认确定性实现 |
 |[inplace_cross_entropy_sum_exp_and_index_logit](../../loss/inplace_cross_entropy_sum_exp_and_index_logit/docs/torchapi_inplace_cross_entropy_sum_exp_and_index_logit.md)| 面向vocab并行（Tensor Parallel）场景的CrossEntropy本地计算融合算子（原地更新版）。|-| 默认确定性实现 | - |
 |[mx_to_block_mx_quant](../../quant/mx_to_block_mx_quant/docs/torchapi_mx_to_block_mx_quant.md)| 将调用 npu_dynamic_mx_quant 量化得到的 FLOAT4 的 Tensor 结合 FLOAT8_E8M0 缩放系数，转换为 FLOAT8 分块量化格式，同时输出 -1 轴和 -2 轴方向的量化尺度。|-| 默认确定性实现 | 默认确定性实现 |
