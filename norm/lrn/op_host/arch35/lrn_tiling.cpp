@@ -95,8 +95,20 @@ constexpr uint32_t LRN_ATTR_ALPHA = 2;
 constexpr uint32_t LRN_ATTR_BETA = 3;
 constexpr uint32_t LRN_ATTR_NORM_REGION = 4;
 constexpr uint32_t LRN_ATTR_DATA_FORMAT = 5;
+constexpr int64_t LRN_DEFAULT_DEPTH_RADIUS = 5;
+constexpr float LRN_DEFAULT_BIAS = 1.0f;
+constexpr float LRN_DEFAULT_ALPHA = 1.0f;
+constexpr float LRN_DEFAULT_BETA = 0.5f;
+constexpr const char* LRN_DEFAULT_NORM_REGION = "ACROSS_CHANNELS";
+constexpr const char* LRN_DEFAULT_DATA_FORMAT = "NCHW";
 // int64_t 乘法溢出守卫：维度累乘之前调用，入参均为非负数。
 bool LRNIsMulOverflow(int64_t lhs, int64_t rhs) { return lhs != 0 && rhs != 0 && lhs > INT64_MAX / rhs; }
+// 属性容器为空时与同仓库兄弟算子一致，按“全部属性未设置”处理，逐项回退原型默认值。
+template <typename T>
+const T* LRNGetOptionalAttr(const gert::RuntimeAttrs* attrs, size_t attrIndex)
+{
+    return attrs != nullptr ? attrs->GetAttrPointer<T>(attrIndex) : nullptr;
+}
 } // namespace
 
 static ge::graphStatus LRNTilingFunc(gert::TilingContext* context)
@@ -153,51 +165,69 @@ static ge::graphStatus LRNTilingFunc(gert::TilingContext* context)
                     return ge::GRAPH_FAILED);
 
     // ---- attrs (declaration order: depth_radius, bias, alpha, beta, norm_region, data_format) ----
-    auto attrs = context->GetAttrs();
-    OPS_CHECK_NULL_WITH_CONTEXT(context, attrs);
+    const auto attrs = context->GetAttrs();
 
-    const char* dataFormatPtr = attrs->GetAttrPointer<char>(LRN_ATTR_DATA_FORMAT);
-    OPS_CHECK_NULL_WITH_CONTEXT(context, dataFormatPtr);
-    const std::string dataFormat(dataFormatPtr);
+    const char* dataFormatPtr = LRNGetOptionalAttr<char>(attrs, LRN_ATTR_DATA_FORMAT);
+    const char* dataFormatRaw = dataFormatPtr;
+    if (dataFormatRaw == nullptr) {
+        OP_LOGD(context->GetNodeName(), "data_format attr is unset; use op-def default %s.", LRN_DEFAULT_DATA_FORMAT);
+        dataFormatRaw = LRN_DEFAULT_DATA_FORMAT;
+    }
+    const std::string dataFormat(dataFormatRaw);
     OP_TILING_CHECK(dataFormat != "NCHW" && dataFormat != "NHWC",
-                    OP_LOGE_FOR_INVALID_VALUE(context->GetNodeName(), "data_format", dataFormatPtr, "NCHW or NHWC"),
+                    OP_LOGE_FOR_INVALID_VALUE(context->GetNodeName(), "data_format", dataFormatRaw, "NCHW or NHWC"),
                     return ge::GRAPH_FAILED);
     const bool isNhwc = (dataFormat == "NHWC");
 
-    const int64_t* depthRadiusPtr = attrs->GetAttrPointer<int64_t>(LRN_ATTR_DEPTH_RADIUS);
-    OPS_CHECK_NULL_WITH_CONTEXT(context, depthRadiusPtr);
-    const int64_t depthRadius = *depthRadiusPtr;
+    const int64_t* depthRadiusPtr = LRNGetOptionalAttr<int64_t>(attrs, LRN_ATTR_DEPTH_RADIUS);
+    const int64_t depthRadius = (depthRadiusPtr != nullptr) ? *depthRadiusPtr : LRN_DEFAULT_DEPTH_RADIUS;
+    if (depthRadiusPtr == nullptr) {
+        OP_LOGD(context->GetNodeName(), "depth_radius attr is unset; use op-def default %ld.",
+                static_cast<long>(LRN_DEFAULT_DEPTH_RADIUS));
+    }
     OP_TILING_CHECK(depthRadius < 0 || depthRadius > LRN_R_MAX,
                     OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
                         context->GetNodeName(), "depth_radius", std::to_string(depthRadius).c_str(),
                         ("depth_radius should be in range [0, " + std::to_string(LRN_R_MAX) + "]").c_str()),
                     return ge::GRAPH_FAILED);
 
-    const float* biasPtr = attrs->GetAttrPointer<float>(LRN_ATTR_BIAS);
-    OPS_CHECK_NULL_WITH_CONTEXT(context, biasPtr);
-    const float bias = *biasPtr;
+    const float* biasPtr = LRNGetOptionalAttr<float>(attrs, LRN_ATTR_BIAS);
+    const float bias = (biasPtr != nullptr) ? *biasPtr : LRN_DEFAULT_BIAS;
+    if (biasPtr == nullptr) {
+        OP_LOGD(context->GetNodeName(), "bias attr is unset; use op-def default %f.",
+                static_cast<double>(LRN_DEFAULT_BIAS));
+    }
     OP_TILING_CHECK(bias <= 0.0f,
                     OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "bias", std::to_string(bias).c_str(),
                                                           "bias should be greater than 0 (norm > 0)"),
                     return ge::GRAPH_FAILED);
 
-    const float* alphaPtr = attrs->GetAttrPointer<float>(LRN_ATTR_ALPHA);
-    OPS_CHECK_NULL_WITH_CONTEXT(context, alphaPtr);
-    const float alpha = *alphaPtr;
+    const float* alphaPtr = LRNGetOptionalAttr<float>(attrs, LRN_ATTR_ALPHA);
+    const float alpha = (alphaPtr != nullptr) ? *alphaPtr : LRN_DEFAULT_ALPHA;
+    if (alphaPtr == nullptr) {
+        OP_LOGD(context->GetNodeName(), "alpha attr is unset; use op-def default %f.",
+                static_cast<double>(LRN_DEFAULT_ALPHA));
+    }
     OP_TILING_CHECK(
         alpha <= 0.0f,
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "alpha", std::to_string(alpha).c_str(),
                                               "alpha should be greater than 0"),
         return ge::GRAPH_FAILED);
 
-    const float* betaPtr = attrs->GetAttrPointer<float>(LRN_ATTR_BETA);
-    OPS_CHECK_NULL_WITH_CONTEXT(context, betaPtr);
-    const float beta = *betaPtr;
+    const float* betaPtr = LRNGetOptionalAttr<float>(attrs, LRN_ATTR_BETA);
+    const float beta = (betaPtr != nullptr) ? *betaPtr : LRN_DEFAULT_BETA;
+    if (betaPtr == nullptr) {
+        OP_LOGD(context->GetNodeName(), "beta attr is unset; use op-def default %f.",
+                static_cast<double>(LRN_DEFAULT_BETA));
+    }
 
-    const char* normRegionPtr = attrs->GetAttrPointer<char>(LRN_ATTR_NORM_REGION);
-    OPS_CHECK_NULL_WITH_CONTEXT(context, normRegionPtr);
-    OP_TILING_CHECK(std::string(normRegionPtr) != "ACROSS_CHANNELS",
-                    OP_LOGE_FOR_INVALID_VALUE(context->GetNodeName(), "norm_region", normRegionPtr, "ACROSS_CHANNELS"),
+    const char* normRegionPtr = LRNGetOptionalAttr<char>(attrs, LRN_ATTR_NORM_REGION);
+    const char* normRegionRaw = normRegionPtr != nullptr ? normRegionPtr : LRN_DEFAULT_NORM_REGION;
+    if (normRegionPtr == nullptr) {
+        OP_LOGD(context->GetNodeName(), "norm_region attr is unset; use op-def default %s.", LRN_DEFAULT_NORM_REGION);
+    }
+    OP_TILING_CHECK(std::string(normRegionRaw) != "ACROSS_CHANNELS",
+                    OP_LOGE_FOR_INVALID_VALUE(context->GetNodeName(), "norm_region", normRegionRaw, "ACROSS_CHANNELS"),
                     return ge::GRAPH_FAILED);
 
     // ---- shape dims, mapped per data_format ----

@@ -8,10 +8,13 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
+#include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <iostream>
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -25,6 +28,12 @@
 #include "test_cube_util.h"
 #include "ut_op_util.h"
 #include "../../../../op_host/arch35/lrn_tiling.h"
+#if __has_include("LRNTiling_tiling.h")
+#include "LRNTiling_tiling.h"
+#define LRN_HAS_GENERATED_TILING 1
+#else
+#define LRN_HAS_GENERATED_TILING 0
+#endif
 
 using namespace ge;
 using namespace ut_util;
@@ -57,6 +66,32 @@ using namespace ut_util;
 // NHWC = 384 + (j << 4); NHWC_PACK tier0 = 512.
 // ====================================================================
 
+// Raw payload written by PyPTO's generated LRNTiling (plain struct): 5 x int64_t then 3 x float.
+struct LRNTilingView {
+    int64_t n;
+    int64_t c;
+    int64_t hw;
+    int64_t r;
+    int64_t nb;
+    float bias;
+    float alpha;
+    float beta;
+};
+static_assert(offsetof(LRNTilingView, bias) == 5 * sizeof(int64_t),
+              "LRNTilingView must mirror the generated LRNTiling field order");
+static_assert(offsetof(LRNTilingView, beta) + sizeof(float) == 52,
+              "LRNTilingView payload must be 5 x int64_t + 3 x float");
+constexpr size_t kLRNTilingPayloadSize = 52;
+#if LRN_HAS_GENERATED_TILING
+static_assert(offsetof(LRNTiling, n) == 0 && offsetof(LRNTiling, c) == sizeof(int64_t) &&
+                  offsetof(LRNTiling, hw) == 2 * sizeof(int64_t) && offsetof(LRNTiling, r) == 3 * sizeof(int64_t) &&
+                  offsetof(LRNTiling, nb) == 4 * sizeof(int64_t) && offsetof(LRNTiling, bias) == 5 * sizeof(int64_t) &&
+                  offsetof(LRNTiling, alpha) == 5 * sizeof(int64_t) + sizeof(float) &&
+                  offsetof(LRNTiling, beta) == 5 * sizeof(int64_t) + 2 * sizeof(float) &&
+                  offsetof(LRNTiling, beta) + sizeof(float) == kLRNTilingPayloadSize,
+              "generated LRNTiling layout drifted from the 5 x int64_t + 3 x float payload");
+#endif
+
 struct LrnCase {
     std::vector<int64_t> shape;
     ge::DataType dtype;
@@ -69,6 +104,7 @@ struct LrnCase {
     uint64_t expectKey;
     bool expectSuccess;
     std::string dataFormat = "NCHW";
+    int attrCount = 6;
 };
 
 static gert::StorageShape MakeShape(const std::vector<int64_t>& dims)
@@ -153,6 +189,25 @@ static void DoCase(const LrnCase& c)
     auto workspaceHolder = gert::ContinuousVector::Create<size_t>(4096);
     ASSERT_NE(workspaceHolder, nullptr);
     auto* workspace = reinterpret_cast<gert::ContinuousVector*>(workspaceHolder.get());
+    std::vector<std::pair<std::string, Ops::NN::AnyValue>> attrs;
+    if (c.attrCount > 0) {
+        attrs.emplace_back("depth_radius", Ops::NN::AnyValue::CreateFrom<int64_t>(c.depthRadius));
+    }
+    if (c.attrCount > 1) {
+        attrs.emplace_back("bias", Ops::NN::AnyValue::CreateFrom<float>(c.bias));
+    }
+    if (c.attrCount > 2) {
+        attrs.emplace_back("alpha", Ops::NN::AnyValue::CreateFrom<float>(c.alpha));
+    }
+    if (c.attrCount > 3) {
+        attrs.emplace_back("beta", Ops::NN::AnyValue::CreateFrom<float>(c.beta));
+    }
+    if (c.attrCount > 4) {
+        attrs.emplace_back("norm_region", Ops::NN::AnyValue::CreateFrom<std::string>(c.normRegion));
+    }
+    if (c.attrCount > 5) {
+        attrs.emplace_back("data_format", Ops::NN::AnyValue::CreateFrom<std::string>(c.dataFormat));
+    }
     auto holder = gert::TilingContextFaker()
                       .SetOpType(opType)
                       .NodeIoNum(1, 1)
@@ -163,23 +218,29 @@ static void DoCase(const LrnCase& c)
                       .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
                       .NodeInputTd(0, c.dtype, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, c.dtype, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({{"depth_radius", Ops::NN::AnyValue::CreateFrom<int64_t>(c.depthRadius)},
-                                  {"bias", Ops::NN::AnyValue::CreateFrom<float>(c.bias)},
-                                  {"alpha", Ops::NN::AnyValue::CreateFrom<float>(c.alpha)},
-                                  {"beta", Ops::NN::AnyValue::CreateFrom<float>(c.beta)},
-                                  {"norm_region", Ops::NN::AnyValue::CreateFrom<std::string>(c.normRegion)},
-                                  {"data_format", Ops::NN::AnyValue::CreateFrom<std::string>(c.dataFormat)}})
+                      .NodeAttrs(attrs)
                       .TilingData(tilingData.get())
                       .Workspace(workspace)
                       .Build();
     auto* tilingContext = holder.GetContext<gert::TilingContext>();
     ASSERT_NE(tilingContext, nullptr);
     ASSERT_NE(tilingContext->GetPlatformInfo(), nullptr);
+    ASSERT_NE(tilingContext->GetAttrs(), nullptr);
+    ASSERT_EQ(tilingContext->GetAttrs()->GetAttrNum(), static_cast<size_t>(c.attrCount));
     SetPlatformRes(tilingContext->GetPlatformInfo(), socInfos, aicoreSpec, intrinsics, socVersion);
 
     if (c.expectSuccess) {
         EXPECT_EQ(tilingFn(tilingContext), ge::GRAPH_SUCCESS);
         EXPECT_EQ(tilingContext->GetTilingKey(), c.expectKey);
+        auto* rawTiling = tilingContext->GetRawTilingData();
+        ASSERT_NE(rawTiling, nullptr);
+        ASSERT_GE(rawTiling->GetDataSize(), kLRNTilingPayloadSize);
+        LRNTilingView view{};
+        std::memcpy(&view, rawTiling->GetData(), kLRNTilingPayloadSize);
+        EXPECT_EQ(view.r, c.attrCount > 0 ? c.depthRadius : 5);
+        EXPECT_FLOAT_EQ(view.bias, c.attrCount > 1 ? c.bias : 1.0f);
+        EXPECT_FLOAT_EQ(view.alpha, c.attrCount > 2 ? c.alpha : 1.0f);
+        EXPECT_FLOAT_EQ(view.beta, c.attrCount > 3 ? c.beta : 0.5f);
     } else {
         EXPECT_EQ(tilingFn(tilingContext), ge::GRAPH_FAILED);
     }
@@ -369,4 +430,35 @@ TEST_F(LRNTilingTest, err_x_dtype_bf16)
 TEST_F(LRNTilingTest, err_soc_310p)
 {
     RunFail({2, 64, 8, 16}, ge::DT_FLOAT16, 2, 1.0f, 1.0f, "ACROSS_CHANNELS", "Ascend310P");
+}
+
+// GE graphs may omit OPTIONAL attrs that equal the op-def defaults. Every missing
+// suffix must fall back to the prototype defaults and remain observable in tiling data.
+TEST_F(LRNTilingTest, missing_optional_attrs_prefix_uses_defaults)
+{
+    for (int attrCount = 0; attrCount <= 6; ++attrCount) {
+        DoCase({{2, 65, 8, 16},
+                ge::DT_FLOAT16,
+                5,
+                1.0f,
+                1.0f,
+                0.5f,
+                "ACROSS_CHANNELS",
+                "Ascend950",
+                64,
+                true,
+                "NCHW",
+                attrCount});
+    }
+}
+
+TEST_F(LRNTilingTest, partial_explicit_depth_radius_keeps_value_and_defaults_rest)
+{
+    DoCase({{2, 65, 8, 16}, ge::DT_FLOAT16, 2, 1.0f, 1.0f, 0.5f, "ACROSS_CHANNELS", "Ascend950", 32, true, "NCHW", 1});
+}
+
+TEST_F(LRNTilingTest, explicit_non_default_optional_attrs_are_observed)
+{
+    DoCase(
+        {{2, 8, 16, 64}, ge::DT_FLOAT16, 2, 2.0f, 3.0f, 0.25f, "ACROSS_CHANNELS", "Ascend950", 416, true, "NHWC", 6});
 }
