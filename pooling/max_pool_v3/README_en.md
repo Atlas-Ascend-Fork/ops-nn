@@ -10,35 +10,27 @@ English | [简体中文](./README.md)
 |<term>Ascend 950PR&950DT products</term>   |     √    |
 | <term>Atlas A3 products</term>    |    √     |
 | <term>Atlas A2 products</term>     |    √     |
-| <term>Atlas 200I/500 A2 inference products</term>                     |    x     |
+| <term>Atlas 200I/500 A2 inference products</term>                     |    ×     |
 | <term>Atlas inference products</term>                             |    √     |
 | <term>Atlas training products</term>                             |    √     |
 
 ## Function
 
-- Description:
-Performs max pooling on input tensors of 3 or 4 dimensions.
-- Formula:
-  - When ceilMode is False, the derivation formula of the H and W dimensions in the shape of the out tensor:
+MaxPoolV3 performs 2D max pooling. The GE operator takes a 4D tensor. The aclnnMaxPool API accepts 3D or 4D tensors.
 
-    $$
-    [H_{out}, W_{out}]=[\lfloor{\frac{H_{in}+  padding\_size_{Htop} + padding\_size_{Hbottom} - dilation\_size \times(k_h - 1) - 1}{s_h}}\rfloor + 1,\lfloor{\frac{W_{in}+ padding\_size_{Wleft} + padding\_size_{Wright} - dilation\_size \times(k_w - 1) - 1}{s_w}}\rfloor + 1]
-    $$
+For `global_pooling=False` and `padding_mode="CALCULATED"`, apply the formula below to height and width separately. $L_{in}$ and $L_{out}$ are the input and output sizes on that axis. $k$ and $s$ are the corresponding entries of ksize and strides in data_format order. The batch and channel sizes are unchanged.
 
-  - When ceilMode is True, the derivation formula of the H and W dimensions in the shape of the out tensor:
+- For height, $(p_{start}, p_{end})$ is (top, bottom), the first two entries of pads.
+- For width, $(p_{start}, p_{end})$ is (left, right), the last two entries of pads.
 
-    $$
-    [H_{out}, W_{out}]=[\lceil{\frac{H_{in}+  padding\_size_{Htop} + padding\_size_{Hbottom} - dilation\_size \times(k_h - 1) - 1}{s_h}}\rceil + 1,\lceil{\frac{W_{in}+ padding\_size_{Wleft} + padding\_size_{Wright} - dilation\_size \times(k_w - 1) - 1}{s_w}}\rceil + 1]
-    $$
+$$
+L_{out} = \begin{cases}
+\left\lfloor\frac{L_{in} + p_{start} + p_{end} - k}{s}\right\rfloor + 1 & \text{if ceil\_mode is False} \\
+\left\lceil\frac{L_{in} + p_{start} + p_{end} - k}{s}\right\rceil + 1 & \text{if ceil\_mode is True}
+\end{cases}
+$$
 
-    - When the start position at the top-left corner of the sliding window is located on the bottom or right padding positions or out of bounds (no valid value can be obtained), discard the sliding window result, and the shape of the corresponding spatial axis needs to be reduced by 1 based on the preceding derivation formula:
-
-      $$
-      \begin{cases}
-      H_{out}=H_{out} - 1& \text{if } (H_{out}-1)*s_h>=H_{in}+padding\_size_{Htop} \\
-      W_{out}=W_{out} - 1& \text{if } (W_{out}-1)*s_w>=W_{in}+padding\_size_{Wleft}  \\
-      \end{cases}\\
-      $$
+When `ceil_mode=True`, subtract 1 from $L_{out}$ if $(L_{out}-1)s \ge L_{in}+p_{start}$. This discards a final window starting in or beyond the trailing padding.
 
 ## Parameters
 
@@ -63,7 +55,7 @@ Performs max pooling on input tensors of 3 or 4 dimensions.
       <td>Input</td>
       <td>4D input tensor.</td>
       <td>FLOAT16, BF16, FLOAT32, DOUBLE, INT32, INT64, UINT8, INT16, INT8, UINT16, QINT8</td>
-      <td>ND</td>
+      <td>ND, NHWC, NCHW</td>
     </tr>
     <tr>
       <td>ksize</td>
@@ -82,14 +74,14 @@ Performs max pooling on input tensors of 3 or 4 dimensions.
     <tr>
       <td>padding_mode</td>
       <td>Attribute</td>
-      <td>Specifies the padding mode. "SAME", "VALID", and "CALCULATED" are supported, and the default is "CALCULATED". "SAME" pads zeros so that the output shape equals ceil(input shape / stride); "VALID" does not pad zeros; "CALCULATED" uses pads to compute the output shape.</td>
+      <td>Specifies the padding mode. "SAME", "VALID", and "CALCULATED" are supported, and the default is "CALCULATED". "SAME" adds padding so that the output shape equals ceil(input shape / stride); "VALID" uses no padding; "CALCULATED" uses pads to compute the output shape.</td>
       <td>String</td>
       <td>-</td>
     </tr>
     <tr>
       <td>pads</td>
       <td>Attribute</td>
-      <td>Padding at the start and end positions along the spatial axes, corresponding to padding_size in the formula. Length 4, specifying the padding amounts of [top, bottom, left, right]. It takes effect only when padding_mode is "CALCULATED". Default value: {0,0,0,0}.</td>
+      <td>Padding at the start and end positions along the spatial axes. Length 4, specifying the padding amounts of [top, bottom, left, right]. It takes effect only when padding_mode is "CALCULATED". Default value: {0,0,0,0}.</td>
       <td>ListInt</td>
       <td>-</td>
     </tr>
@@ -119,11 +111,13 @@ Performs max pooling on input tensors of 3 or 4 dimensions.
       <td>Output</td>
       <td>4D output tensor, with the same data type and format as input x.</td>
       <td>FLOAT16, BF16, FLOAT32, DOUBLE, INT32, INT64, UINT8, INT16, INT8, UINT16, QINT8</td>
-      <td>NHWC, NCHW</td>
+      <td>ND, NHWC, NCHW</td>
     </tr>
   </tbody></table>
 
 ## Constraints
+
+On Ascend 950PR and 950DT, the ND descriptor uses the dimension order specified by `data_format`. DOUBLE and QINT8 are not supported on these products.
 
 - **Value range restrictions:**
   - ksize: a list of length 4. ksize in the H and W dimensions must be greater than 0, and ksize in the N and C dimensions must be 1.
@@ -138,3 +132,23 @@ Performs max pooling on input tensors of 3 or 4 dimensions.
 | Invocation method   | Sample code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn interface | [test_aclnn_max_pool](examples/test_aclnn_max_pool.cpp) | Calls the MaxPoolV3 operator through the [aclnnMaxPool](docs/aclnnMaxPool_en.md) interface. |
+| GE graph mode | [test_geir_max_pool_v3](examples/test_geir_max_pool_v3.cpp) | Builds a graph using the [MaxPoolV3 IR definition](op_graph/max_pool_v3_proto.h). |
+
+GE uses [top, bottom, left, right] for pads. The four-element aclnnMaxPool array uses [top, left, bottom, right].
+
+### Running the examples on Ascend 950PR and 950DT
+
+Source `set_env.sh` from the CANN installation directory, then run the following commands in `pooling/max_pool_v3/examples` on a system with device 0 available.
+
+```bash
+g++ -std=c++17 test_geir_max_pool_v3.cpp -I"$ASCEND_HOME_PATH/include" \
+    -I"$ASCEND_OPP_PATH/built-in/op_proto/inc" -L"$ASCEND_HOME_PATH/lib64" \
+    -lge_runner -lgraph -lgraph_base -o test_geir_max_pool_v3
+./test_geir_max_pool_v3
+
+g++ -std=c++17 test_aclnn_max_pool.cpp -I"$ASCEND_HOME_PATH/include" \
+    -L"$ASCEND_HOME_PATH/lib64" -lascendcl -lnnopbase -lopapi_nn -o test_aclnn_max_pool
+./test_aclnn_max_pool
+```
+
+The GE example uses a 2 × 2 window and a stride of 2 on a [1, 1, 4, 4] input. It checks the output shape and values and prints `MaxPoolV3 passed: 6 8 14 16` on success. The aclnn example uses ceil mode and prints 16 values, starting with 5, 6, 8, and 9.

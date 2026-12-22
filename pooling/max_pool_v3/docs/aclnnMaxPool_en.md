@@ -28,6 +28,9 @@
 - Description:
 Performs max pooling on input tensors with dim=3 or dim=4.
 - Formula:
+  - $H_{in}$ and $W_{in}$ are the height and width of self. $H_{out}$ and $W_{out}$ are those of out. The channel and batch dimensions are unchanged.
+  - $(k_h, k_w)$ and $(s_h, s_w)$ are the height and width entries of kernelShape and strides, respectively. A single value applies to both axes. $dilation\_size$ is 1.
+  - The subscripts Htop, Wleft, Hbottom, and Wright of $padding\_size$ denote the top, left, bottom, and right pads, in the order used by a four-element pads array.
   - When ceilMode=False, the formula for deriving the H and W dimensions of the output tensor shape:
 
     $$
@@ -103,10 +106,10 @@ aclnnStatus aclnnMaxPool(
     <tr>
       <td>self (const aclTensor*)</td>
       <td>Input</td>
-      <td>Tensor to be computed.</td>
-      <td>-</td>
+      <td>Input tensor with shape (C, H, W) or (N, C, H, W).</td>
+      <td>An empty tensor is supported only for 4D input with N = 0. C, H, and W must be positive.</td>
       <td>FLOAT16, FLOAT, BFLOAT16, INT32, INT64, UINT8, INT16, INT8, UINT16.</td>
-      <td>ND</td>
+      <td>ND, NCHW (4D)</td>
       <td>3-4</td>
       <td>√</td>
     </tr>
@@ -144,7 +147,7 @@ aclnnStatus aclnnMaxPool(
       <td>pads (const aclIntArray*)</td>
       <td>Input</td>
       <td>Pads the start and end positions along the spatial axes, corresponding to padding_size in the formula.</td>
-      <td>The length is 0, 1, 2, or 4. If the length is 2, padding = {top (bottom), left (right)}. If the length is 4, padding = {top, left, bottom, right}.</td>
+      <td>An empty array means no padding. One value applies to all sides. Two values specify {top and bottom, left and right}. Four values specify {top, left, bottom, right}. Pads must be nonnegative and their sum on each axis must not exceed the corresponding window size.</td>
       <td>INT64</td>
       <td>-</td>
       <td>-</td>
@@ -174,9 +177,9 @@ aclnnStatus aclnnMaxPool(
       <td>out (aclTensor*)</td>
       <td>Output</td>
       <td>The output tensor.</td>
-      <td>The data type is the same as that of self. The shape is derived from the preceding formula. The data format and dimensions are the same as those of the input self. For a nonempty output, each dimension of size greater than one must have a nonzero stride.</td>
+      <td>The data type and format must match self. The shape must match the formula above. An empty tensor is supported only when self is 4D with N = 0. The output height and width must be positive. For a nonempty output, each dimension of size greater than one must have a nonzero stride.</td>
       <td>FLOAT16, FLOAT, BFLOAT16, INT32, INT64, UINT8, INT16, INT8, UINT16.</td>
-      <td>ND</td>
+      <td>ND, NCHW (4D)</td>
       <td>3-4</td>
       <td>√</td>
     </tr>
@@ -203,7 +206,7 @@ aclnnStatus aclnnMaxPool(
   </tbody></table>
 
   <!-- npu="910" id7 -->
-  - <term>Atlas training products</term>: The data type of the self and out parameters does not support BFLOAT16, INT32, INT64, UINT8, INT16, INT8, or UINT16.
+  - <term>Atlas training products</term>: Only FLOAT16 is supported for self and out.
 
   <!-- end id7 -->
   <!-- npu="A3,910b" id8 -->
@@ -223,7 +226,7 @@ aclnnStatus aclnnMaxPool(
   </colgroup>
   <thead>
     <tr>
-      <th>Error Code</th>
+      <th>Return Code</th>
       <th>Error Code</th>
       <th>Description</th>
     </tr></thead>
@@ -231,39 +234,20 @@ aclnnStatus aclnnMaxPool(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>self or out is a null pointer.</td>
+      <td>At least one of self, kernelShape, strides, pads, dilations, and out is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="10">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="10">161002</td>
-      <td>The data type or data format of self is out of the supported range.</td>
-    </tr>
-    <tr>
-      <td>The dimensions of self are not 3D or 4D.</td>
-    </tr>
-    <tr>
-      <td>The output shape computed based on max pooling semantics is inconsistent with the specified shape.</td>
-    </tr>
-    <tr>
-      <td>The length of kernelShape does not equal 1 or 2.</td>
-    </tr>
-    <tr>
-      <td>kernelShape contains a value that is less than or equal to 0.</td>
-    </tr>
-    <tr>
-      <td>The length of strides does not equal 0, 1, or 2.</td>
-    </tr>
-    <tr>
-      <td>strides contains a value that is less than or equal to 0.</td>
-    </tr>
-    <tr>
-      <td>Each pad must be nonnegative. The sum of pad values along a single spatial axis must be less than or equal to kernelShape in the corresponding direction.</td>
-    </tr>
-    <tr>
-      <td>The length of dilations does not equal 0, 1, 2, or 4.</td>
-    </tr>
-    <tr>
-      <td>The value of dilations does not equal 1.</td>
+      <td>ACLNN_ERR_PARAM_INVALID</td>
+      <td>161002</td>
+      <td>1. The data type or format of self is unsupported, or out differs from self in data type or format.<br>
+          2. The rank of self is neither 3 nor 4, or C, H, or W is zero.<br>
+          3. The calculated output height or width is nonpositive, or the shape of out differs from the calculated shape.<br>
+          4. A dimension of nonempty out has size greater than one and a stride of zero.<br>
+          5. kernelShape has a length other than 1 or 2, or contains a nonpositive value.<br>
+          6. strides has a length other than 0, 1, or 2, or contains a nonpositive value.<br>
+          7. autoPad is nonzero.<br>
+          8. pads has a length other than 0, 1, 2, or 4, contains a negative value, or the total padding on an axis exceeds the corresponding window size.<br>
+          9. dilations has a length other than 0, 1, 2, or 4, or contains a value other than 1.</td>
     </tr>
   </tbody>
   </table>
@@ -311,6 +295,8 @@ aclnnStatus aclnnMaxPool(
     aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
 ## Constraints
+
+- For a valid empty batch (N = 0), aclnnMaxPoolGetWorkspaceSize returns ACLNN_SUCCESS with workspaceSize set to 0. No pooling is performed.
 
 - Deterministic computation:
 
@@ -451,9 +437,13 @@ int main() {
     LOG_PRINT("result[%ld] is: %f\n", i, outData[i]);
   }
 
-  // 6. Release aclTensor and aclScalar. Modify this step based on the specific API definition.
+  // 6. Release the tensors and integer arrays.
   aclDestroyTensor(self);
   aclDestroyTensor(out);
+  aclDestroyIntArray(kernel_shape);
+  aclDestroyIntArray(strides);
+  aclDestroyIntArray(padding);
+  aclDestroyIntArray(dilations);
 
   // 7. Release device resources.
   aclrtFree(selfDeviceAddr);

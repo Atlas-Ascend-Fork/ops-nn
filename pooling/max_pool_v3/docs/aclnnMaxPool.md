@@ -29,6 +29,9 @@
 - 接口功能：
 对于dim=3或4的输入张量，进行最大池化（max pooling）操作。
 - 计算公式：
+  - $H_{in}$、$W_{in}$ 为self的高、宽，$H_{out}$、$W_{out}$ 为out的高、宽。通道数和批次大小保持不变。
+  - $(k_h, k_w)$、$(s_h, s_w)$ 分别对应kernelShape、strides在高、宽方向的取值。数组长度为1时，两个方向共用该值。$dilation\_size$ 固定为1。
+  - $padding\_size$ 的下标Htop、Wleft、Hbottom、Wright依次表示上、左、下、右的填充量，对应长度为4的pads数组。
   - 当ceilMode=False时，out Tensor的shape中H和W维度推导公式：
 
     $$
@@ -104,10 +107,10 @@ aclnnStatus aclnnMaxPool(
     <tr>
       <td>self（const aclTensor*）</td>
       <td>输入</td>
-      <td>待计算张量。</td>
-      <td>-</td>
+      <td>输入张量，形状为(C, H, W)或(N, C, H, W)。</td>
+      <td>仅四维输入且N为0时支持空Tensor。C、H、W均须大于0。</td>
       <td>FLOAT16、FLOAT、BFLOAT16、INT32、INT64、UINT8、INT16、INT8、UINT16。</td>
-      <td>ND</td>
+      <td>ND、NCHW（四维）</td>
       <td>3-4</td>
       <td>√</td>
     </tr>
@@ -145,7 +148,7 @@ aclnnStatus aclnnMaxPool(
       <td>pads（const aclIntArray*）</td>
       <td>输入</td>
       <td>沿着空间轴方向开始和结束的位置填充，对应公式中的padding_size。</td>
-      <td>长度为0、1、2或4。当长度为2时，padding = {上(下),左(右)}，长度为4时，padding = {上,左,下,右}。</td>
+      <td>长度为0时不填充，长度为1时四侧共用该值，长度为2时为{上（下），左（右）}，长度为4时为{上，左，下，右}。各侧填充量应非负，每个方向的填充量之和不能超过对应的窗口大小。</td>
       <td>INT64</td>
       <td>-</td>
       <td>-</td>
@@ -175,9 +178,9 @@ aclnnStatus aclnnMaxPool(
       <td>out（aclTensor*）</td>
       <td>输出</td>
       <td>输出的tensor。</td>
-      <td>数据类型和self一致。shape由上述公式推导出。数据格式和维度与输入self一致。非空输出中，长度大于1的维度的步长不能为0。</td>
+      <td>数据类型和格式与self一致，shape须符合上述公式。仅当self为四维且N为0时支持空Tensor，输出的高和宽均须大于0。非空输出中，长度大于1的维度的步长不能为0。</td>
       <td>FLOAT16、FLOAT、BFLOAT16、INT32、INT64、UINT8、INT16、INT8、UINT16。</td>
-      <td>ND</td>
+      <td>ND、NCHW（四维）</td>
       <td>3-4</td>
       <td>√</td>
     </tr>
@@ -232,39 +235,20 @@ aclnnStatus aclnnMaxPool(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>传入的self或out是空指针。</td>
+      <td>self、kernelShape、strides、pads、dilations、out中任一参数为空指针。</td>
     </tr>
     <tr>
-      <td rowspan="10">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="10">161002</td>
-      <td>self的数据类型和数据格式不在支持的范围之内。</td>
-    </tr>
-    <tr>
-      <td>self的维度不是3D或4D。</td>
-    </tr>
-    <tr>
-      <td>根据最大池化语义计算的output shape与指定shape不一致。</td>
-    </tr>
-    <tr>
-      <td>kernelShape的长度不等于1或2。</td>
-    </tr>
-    <tr>
-      <td>kernelShape的数值中存在小于等于0的值。</td>
-    </tr>
-    <tr>
-      <td>strides的长度不等于0、1或2。</td>
-    </tr>
-    <tr>
-      <td>strides的数值中存在小于等于0的值。</td>
-    </tr>
-    <tr>
-      <td>各侧填充量应非负，单个空间轴方向的填充量之和需小于等于对应方向的kernelShape。</td>
-    </tr>
-    <tr>
-      <td>dilations的长度不等于0、1、2或4。</td>
-    </tr>
-    <tr>
-      <td>dilations的数值不等于1。</td>
+      <td>ACLNN_ERR_PARAM_INVALID</td>
+      <td>161002</td>
+      <td>1. self的数据类型或格式不受支持，或out的数据类型或格式与self不一致。<br>
+          2. self不是三维或四维张量，或C、H、W中任一维度为0。<br>
+          3. 推导出的输出高度或宽度小于等于0，或out的shape与推导结果不一致。<br>
+          4. 非空out中存在长度大于1且步长为0的维度。<br>
+          5. kernelShape的长度不是1或2，或存在小于等于0的元素。<br>
+          6. strides的长度不是0、1或2，或存在小于等于0的元素。<br>
+          7. autoPad不为0。<br>
+          8. pads的长度不是0、1、2或4，存在负数填充量，或某个方向的填充量之和超过对应的窗口大小。<br>
+          9. dilations的长度不是0、1、2或4，或存在不等于1的元素。</td>
     </tr>
   </tbody>
   </table>
@@ -312,6 +296,8 @@ aclnnStatus aclnnMaxPool(
     aclnnStatus：返回状态码，具体参见[aclnn返回码](../../../docs/zh/context/aclnn_return_code.md)。
 
 ## 约束说明
+
+- 当N为0且其他参数合法时，aclnnMaxPoolGetWorkspaceSize返回ACLNN_SUCCESS，workspaceSize为0，不执行池化计算。
 
 - 确定性计算：
 
@@ -452,9 +438,13 @@ int main() {
     LOG_PRINT("result[%ld] is: %f\n", i, outData[i]);
   }
 
-  // 6. 释放aclTensor和aclScalar，需要根据具体API的接口定义修改
+  // 6. 释放aclTensor和aclIntArray
   aclDestroyTensor(self);
   aclDestroyTensor(out);
+  aclDestroyIntArray(kernel_shape);
+  aclDestroyIntArray(strides);
+  aclDestroyIntArray(padding);
+  aclDestroyIntArray(dilations);
 
   // 7. 释放device资源
   aclrtFree(selfDeviceAddr);
