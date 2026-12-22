@@ -89,7 +89,7 @@ TEST_F(p_relu_grad_reduce_test, test_case_fp32_1)
 
     auto KernelPReluGradReduce = [](GM_ADDR grads, GM_ADDR features, GM_ADDR weights, GM_ADDR updates, GM_ADDR da,
                                     GM_ADDR workspace, GM_ADDR tiling) {
-        ::prelu_grad_reduce<true, 10, 10, 0>(grads, features, weights, updates, da, workspace, tiling);
+        ::prelu_grad_reduce<true, false, 10, 10, 0>(grads, features, weights, updates, da, workspace, tiling);
     };
 
     ICPU_SET_TILING_KEY(10);

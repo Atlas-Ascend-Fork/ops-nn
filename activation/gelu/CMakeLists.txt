@@ -11,13 +11,39 @@
 # 设置算子定义时支持的芯片类型
 set(SUPPORT_COMPUTE_UNIT "dav_3510" "mc62" "dav_9201" "dav_9202" "ascend5162" "kirinx90" "kirin9030")
 # 设置每种芯片类型对应的tiling文件目录，即采用op_host目录下哪个文件夹下的tiling文件编译
-set(SUPPORT_TILING_DIR "arch35" "arch35" "arch35" "arch35" "arch35" "arch31" "arch31")
-add_modules_sources(HOSTNAME ${OPHOST_NAME} MODE PRIVATE DIR ${CMAKE_CURRENT_SOURCE_DIR} OPTYPE gelu ACLNNTYPE aclnn_exclude COMPUTE_UNIT ${SUPPORT_COMPUTE_UNIT} TILING_DIR ${SUPPORT_TILING_DIR} DISABLE_IN_OPP TRUE)
-
 # arch31: kirinx90/kirin9030 使用 arch31/gelu.cpp 作为 kernel 入口
+set(SUPPORT_TILING_DIR "arch35" "arch35" "arch35" "arch35" "arch35" "arch31" "arch31")
+
+add_all_modules_sources(
+    OPTYPE gelu
+    ACLNNTYPE aclnn_exclude
+    COMPUTE_UNIT ${SUPPORT_COMPUTE_UNIT}
+    TILING_DIR ${SUPPORT_TILING_DIR}
+    DISABLE_IN_OPP TRUE
+)
+
+add_kernel_sources(
+    KERNEL_SRC gelu_apt.cpp
+    COMPUTE_UNITS dav_3510 dav_9201 dav_9202
+    IMPL_MODE high_performance,high_precision
+    AUTO_SYNC false
+    OPTIONS "--cce-no-dcache-flush"
+)
+
+
+add_kernel_sources(
+    KERNEL_SRC gelu_apt.cpp
+    COMPUTE_UNITS ascend5162
+    IMPL_MODE high_performance,high_precision
+)
+
 add_kernel_sources(
     KERNEL_SRC arch31/gelu.cpp
     COMPUTE_UNITS kirinx90 kirin9030
     IMPL_MODE high_performance,high_precision
     AUTO_SYNC false
 )
+
+if ((UT_TEST_ALL OR OP_KERNEL_UT) AND NOT UT_DONE)
+    AddOpTestCase(gelu "ascend950pr_9599" "-DDTYPE_X=half" )
+endif()

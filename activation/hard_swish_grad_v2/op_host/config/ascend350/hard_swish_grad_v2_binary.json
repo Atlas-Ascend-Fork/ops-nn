@@ -1,16 +1,18 @@
 {
-    "op_type": "GLUGrad",
+    "op_type": "HardSwishGradV2",
     "op_list": [
         {
-            "bin_filename": "GLUGrad_fp32",
+            "bin_filename": "HardSwishGradV2_33ddaeb278cf9fee0c6e482de6fbbe93",
             "inputs": [
                 {
-                    "name": "grad_out",
+                    "name": "gradOutput",
                     "index": 0,
                     "dtype": "float32",
                     "format": "ND",
                     "paramType": "required",
-                    "shape": [-2],
+                    "shape": [
+                    -2
+                    ],
                     "format_match_mode": "FormatAgnostic"
                 },
                 {
@@ -19,7 +21,9 @@
                     "dtype": "float32",
                     "format": "ND",
                     "paramType": "required",
-                    "shape": [-2],
+                    "shape": [
+                    -2
+                    ],
                     "format_match_mode": "FormatAgnostic"
                 }
             ],
@@ -30,37 +34,36 @@
                     "dtype": "float32",
                     "format": "ND",
                     "paramType": "required",
-                    "shape": [-2],
+                    "shape": [
+                    -2
+                    ],
                     "format_match_mode": "FormatAgnostic"
-                }
-            ],
-            "attrs": [
-                {
-                    "name": "dim",
-                    "dtype": "int",
-                    "value": -1
                 }
             ]
         },
         {
-            "bin_filename": "GLUGrad_fp16",
+            "bin_filename": "HardSwishGradV2_93b3e48f8ccb2ceb98ad5009d9de923c",
             "inputs": [
                 {
-                    "name": "grad_out",
+                    "name": "gradOutput",
                     "index": 0,
-                    "dtype": "float16",
+                    "dtype": "bfloat16",
                     "format": "ND",
                     "paramType": "required",
-                    "shape": [-2],
+                    "shape": [
+                    -2
+                    ],
                     "format_match_mode": "FormatAgnostic"
                 },
                 {
                     "name": "self",
                     "index": 1,
-                    "dtype": "float16",
+                    "dtype": "bfloat16",
                     "format": "ND",
                     "paramType": "required",
-                    "shape": [-2],
+                    "shape": [
+                    -2
+                    ],
                     "format_match_mode": "FormatAgnostic"
                 }
             ],
@@ -68,40 +71,39 @@
                 {
                     "name": "out",
                     "index": 0,
-                    "dtype": "float16",
+                    "dtype": "bfloat16",
                     "format": "ND",
                     "paramType": "required",
-                    "shape": [-2],
+                    "shape": [
+                    -2
+                    ],
                     "format_match_mode": "FormatAgnostic"
-                }
-            ],
-            "attrs": [
-                {
-                    "name": "dim",
-                    "dtype": "int",
-                    "value": -1
                 }
             ]
         },
         {
-            "bin_filename": "GLUGrad_bf16",
+            "bin_filename": "HardSwishGradV2_b063fa3fb8fbdeac5b8280005f86c154",
             "inputs": [
                 {
-                    "name": "grad_out",
+                    "name": "gradOutput",
                     "index": 0,
-                    "dtype": "bfloat16",
+                    "dtype": "float16",
                     "format": "ND",
                     "paramType": "required",
-                    "shape": [-2],
+                    "shape": [
+                    -2
+                    ],
                     "format_match_mode": "FormatAgnostic"
                 },
                 {
                     "name": "self",
                     "index": 1,
-                    "dtype": "bfloat16",
+                    "dtype": "float16",
                     "format": "ND",
                     "paramType": "required",
-                    "shape": [-2],
+                    "shape": [
+                    -2
+                    ],
                     "format_match_mode": "FormatAgnostic"
                 }
             ],
@@ -109,18 +111,13 @@
                 {
                     "name": "out",
                     "index": 0,
-                    "dtype": "bfloat16",
+                    "dtype": "float16",
                     "format": "ND",
                     "paramType": "required",
-                    "shape": [-2],
+                    "shape": [
+                    -2
+                    ],
                     "format_match_mode": "FormatAgnostic"
-                }
-            ],
-            "attrs": [
-                {
-                    "name": "dim",
-                    "dtype": "int",
-                    "value": -1
                 }
             ]
         }

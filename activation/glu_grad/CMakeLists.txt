@@ -5,15 +5,24 @@
 # THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
 # INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
 # See LICENSE in the root of the software repository for the full text of the License.
+add_all_modules_sources(
+    OPTYPE glu_grad
+    ACLNNTYPE aclnn_exclude
+    DEPENDENCIES sigmoid
+)
 
+add_kernel_sources(
+    KERNEL_SRC glu_grad.cpp
+    COMPUTE_UNITS dav_3510 dav_9201 dav_9202
+)
 
-
-file(GLOB CURRENT_DIRS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/*)
-if(NOT ENABLE_TEST AND NOT BENCHMARK)
-    list(REMOVE_ITEM CURRENT_DIRS tests)
-endif()
-foreach(SUB_DIR ${CURRENT_DIRS})
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${SUB_DIR}/CMakeLists.txt")
-        add_subdirectory(${SUB_DIR})
+if ((UT_TEST_ALL OR OP_KERNEL_UT) AND NOT UT_DONE)
+    set(glu_grad_tiling_files
+        ${CMAKE_CURRENT_SOURCE_DIR}/op_host/glu_grad_tiling.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/op_host/glu_grad_infershape.cpp
+    )
+    AddOpTestCase(glu_grad "ascend950pr_9599" "" "${glu_grad_tiling_files}")
+    if(TARGET opkernel_glu_grad)
+        target_compile_definitions(opkernel_glu_grad PRIVATE ASCENDC_TPL_KERNEL)
     endif()
-endforeach()
+endif()
