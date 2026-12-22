@@ -150,7 +150,7 @@ aclnnStatus aclnnAddRmsNormDynamicQuant(
       <td>x1 (const aclTensor*)</td>
       <td>Input</td>
       <td>Indicates the source data tensor during the standardization process. Corresponds to `x1` in the formula.</td>
-      <td>Supports null tensor.</td>
+      <td>Empty tensors are supported.</td>
       <td>FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>2-8</td>
@@ -160,7 +160,7 @@ aclnnStatus aclnnAddRmsNormDynamicQuant(
       <td>x2 (const aclTensor*)</td>
       <td>Input</td>
       <td>Indicates the source data tensor during the standardization process. Corresponds to `x2` in the formula.</td>
-      <td><ul><li>Supports null tensor.</li><li>Shape and data type must be consistent with `x1`.</li></ul></td>
+      <td><ul><li>Empty tensors are supported.</li><li>Shape and data type must be consistent with `x1`.</li></ul></td>
       <td>FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>2-8</td>
@@ -170,7 +170,7 @@ aclnnStatus aclnnAddRmsNormDynamicQuant(
       <td>gamma (const aclTensor*)</td>
       <td>Input</td>
       <td>Indicates the weight tensor during the standardization process. Corresponds to `gamma` in the formula.</td>
-      <td><ul><li>Supports null tensor.</li><li>Data type must be consistent with `x1`.</li><li>Shape must be consistent with the last dimension of `x1`.</li></ul></td>
+      <td><ul><li>Empty tensors are supported.</li><li>Data type must be consistent with `x1`.</li><li>Shape must be consistent with the last dimension of `x1`.</li></ul></td>
       <td>FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1</td>
@@ -180,7 +180,7 @@ aclnnStatus aclnnAddRmsNormDynamicQuant(
       <td>smoothScale1Optional (const aclTensor*)</td>
       <td>Input</td>
       <td>Indicates the smoothScale tensor used to obtain `y1Out` during quantization. Corresponds to `smoothScale1Optional` in the formula.</td>
-      <td><ul><li>Supports null tensor.</li><li>Optional parameter. Supports passing in a null pointer.</li><li>Shape and data type must be consistent with `gamma`.</li></ul></td>
+      <td><ul><li>Empty tensors are supported.</li><li>Optional parameter. Supports passing in a null pointer.</li><li>Shape and data type must be consistent with `gamma`.</li></ul></td>
       <td>FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1</td>
@@ -190,7 +190,7 @@ aclnnStatus aclnnAddRmsNormDynamicQuant(
       <td>smoothScale2Optional (const aclTensor*)</td>
       <td>Input</td>
       <td>Indicates the smoothScale tensor used to obtain `y2Out` during quantization. Corresponds to `smoothScale2Optional` in the formula.</td>
-      <td><ul><li>Supports null tensor.</li><li>Optional parameter. Supports passing in a null pointer. Must be used together with smoothScale1Optional.</li><li>Shape and data type must be consistent with `gamma`.</li></ul></td>
+      <td><ul><li>Empty tensors are supported.</li><li>Optional parameter. Supports passing in a null pointer. Must be used together with smoothScale1Optional.</li><li>Shape and data type must be consistent with `gamma`.</li></ul></td>
       <td>FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1</td>
@@ -210,7 +210,7 @@ aclnnStatus aclnnAddRmsNormDynamicQuant(
       <td>y1Out (aclTensor*)</td>
       <td>Output</td>
       <td>Indicates the quantization output tensor. Corresponds to `y1Out` in the formula.</td>
-      <td><ul><li>Supports null tensor.</li><li>Shape must be consistent with the input `x1`/`x2`.</li></ul></td>
+      <td><ul><li>Empty tensors are supported.</li><li>Shape must be consistent with the input `x1`/`x2`.</li></ul></td>
       <td>INT8, HIFLOAT8, FLOAT8_E5M2, FLOAT8_E4M3FN</td>
       <td>ND</td>
       <td>2-8</td>
@@ -220,7 +220,7 @@ aclnnStatus aclnnAddRmsNormDynamicQuant(
       <td>y2Out (aclTensor*)</td>
       <td>Output</td>
       <td>Indicates the quantization output tensor. Corresponds to `y2Out` in the formula.</td>
-      <td><ul><li>Supports null tensor.</li><li>When smoothScale2Optional does not exist, this output has no meaning.</li><li>If `y2Out` output has no meaning, the shape is [1]; in other scenarios, the shape must be consistent with `y1Out`.</li></ul></td>
+      <td><ul><li>Empty tensors are supported.</li><li>When smoothScale2Optional does not exist, this output has no meaning.</li><li>If `y2Out` output has no meaning, the shape is [1]; in other scenarios, the shape must be consistent with `y1Out`.</li></ul></td>
       <td>INT8, HIFLOAT8, FLOAT8_E5M2, FLOAT8_E4M3FN</td>
       <td>ND</td>
       <td>2-8</td>
@@ -230,7 +230,7 @@ aclnnStatus aclnnAddRmsNormDynamicQuant(
       <td>xOut (aclTensor*)</td>
       <td>Output</td>
       <td>Indicates the sum of x1 and x2. Corresponds to `x` in the formula.</td>
-      <td><ul><li>Supports null tensor.</li><li>Shape and data type must be consistent with the input `x1`/`x2`.</li></ul></td>
+      <td><ul><li>Empty tensors are supported.</li><li>Shape and data type must be consistent with the input `x1`/`x2`.</li></ul></td>
       <td>FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>2-8</td>
@@ -240,7 +240,7 @@ aclnnStatus aclnnAddRmsNormDynamicQuant(
       <td>scale1Out (aclTensor*)</td>
       <td>Output</td>
       <td>Indicates the output of the first path quantization. Corresponds to `scale1Out` in the formula.</td>
-      <td><ul><li>Supports null tensor.</li><li>Shape must be consistent with the shape of the input `x1` after removing the last dimension, or consistent with the product of `x1` after removing the last dimension.</li></ul></td>
+      <td><ul><li>Empty tensors are supported.</li><li>Shape must be consistent with the shape of the input `x1` after removing the last dimension, consistent with the product of `x1` after removing the last dimension, or a same-rank shape matching `x1` on all dimensions except the last with the last dimension equal to 1.</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
       <td>1-8</td>
@@ -250,7 +250,7 @@ aclnnStatus aclnnAddRmsNormDynamicQuant(
       <td>scale2Out (aclTensor*)</td>
       <td>Output</td>
       <td>Indicates the output of the second path quantization. Corresponds to `scale2Out` in the formula.</td>
-      <td><ul><li>Supports null tensor.</li><li>When smoothScale2Optional does not exist, this output has no meaning.</li><li>Shape must be consistent with `scale1Out`.</li></ul></td>
+      <td><ul><li>Empty tensors are supported.</li><li>When smoothScale2Optional exists, the shape constraint is the same as `scale1Out`; when smoothScale2Optional does not exist, this output has no meaning (not written and shape not validated), and [1] is recommended as a placeholder.</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
       <td>1-8</td>
@@ -316,7 +316,7 @@ aclnnStatus aclnnAddRmsNormDynamicQuant(
     <tr>
       <td>ACLNN_ERR_INNER_TILING_ERROR</td>
       <td>561002</td>
-      <td>The shape of the input or output does not meet the constraint conditions, for example, the number of dimensions exceeds the supported range.</td>
+      <td>The shape of the input or output does not meet the constraint conditions, for example, the number of dimensions exceeds the supported range, or when the last dimension of `x1` is non-zero, the element count of a valid `scale1Out`/`scale2Out` output is not equal to the product of all dimensions of `x1` except the last one.</td>
     </tr>
   </tbody></table>
 

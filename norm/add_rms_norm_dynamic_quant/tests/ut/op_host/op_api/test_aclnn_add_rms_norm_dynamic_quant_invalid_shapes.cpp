@@ -164,3 +164,240 @@ TEST_P(AddRmsNormDynamicQuantOutputShape, SkipsOutputShapeCheckOnNonRegbase)
     EXPECT_NE(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_INNER_TILING_ERROR);
 }
 } // namespace
+
+// 有效输出 scale 的元素数须等于 x1 除末维外各维乘积：小于行数时首段必须返回
+// 561002（资料 :308 的 shape 约束码），而不是放行到执行段越界写（issue #11799）。
+TEST(AddRmsNormDynamicQuantScaleShape, RejectsScaleSmallerThanRows)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    const std::vector<int64_t> inputShape{4, 8};
+    auto x1 = TensorDesc(inputShape, ACL_BF16, ACL_FORMAT_ND);
+    auto x2 = TensorDesc(inputShape, ACL_BF16, ACL_FORMAT_ND);
+    auto gamma = TensorDesc({8}, ACL_BF16, ACL_FORMAT_ND);
+    auto smooth1 = TensorDesc({8}, ACL_BF16, ACL_FORMAT_ND);
+    auto smooth2 = TensorDesc({8}, ACL_BF16, ACL_FORMAT_ND);
+    auto y1 = TensorDesc(inputShape, ACL_INT8, ACL_FORMAT_ND);
+    auto y2 = TensorDesc(inputShape, ACL_INT8, ACL_FORMAT_ND);
+    auto xOut = TensorDesc(inputShape, ACL_BF16, ACL_FORMAT_ND);
+    auto scale1 = TensorDesc({2}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto scale2 = TensorDesc({4}, ACL_FLOAT, ACL_FORMAT_ND);
+    double epsilon = 1e-5;
+    auto ut = OP_API_UT(aclnnAddRmsNormDynamicQuant, INPUT(x1, x2, gamma, smooth1, smooth2, epsilon),
+                        OUTPUT(y1, y2, xOut, scale1, scale2));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_INNER_TILING_ERROR);
+}
+
+// 声明元素数大于行数时同样拒绝，校验口径为元素数相等而非仅防“过小”。
+TEST(AddRmsNormDynamicQuantScaleShape, RejectsScaleLargerThanRows)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    const std::vector<int64_t> inputShape{4, 8};
+    auto x1 = TensorDesc(inputShape, ACL_BF16, ACL_FORMAT_ND);
+    auto x2 = TensorDesc(inputShape, ACL_BF16, ACL_FORMAT_ND);
+    auto gamma = TensorDesc({8}, ACL_BF16, ACL_FORMAT_ND);
+    auto smooth1 = TensorDesc({8}, ACL_BF16, ACL_FORMAT_ND);
+    auto smooth2 = TensorDesc({8}, ACL_BF16, ACL_FORMAT_ND);
+    auto y1 = TensorDesc(inputShape, ACL_INT8, ACL_FORMAT_ND);
+    auto y2 = TensorDesc(inputShape, ACL_INT8, ACL_FORMAT_ND);
+    auto xOut = TensorDesc(inputShape, ACL_BF16, ACL_FORMAT_ND);
+    auto scale1 = TensorDesc({5}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto scale2 = TensorDesc({4}, ACL_FLOAT, ACL_FORMAT_ND);
+    double epsilon = 1e-5;
+    auto ut = OP_API_UT(aclnnAddRmsNormDynamicQuant, INPUT(x1, x2, gamma, smooth1, smooth2, epsilon),
+                        OUTPUT(y1, y2, xOut, scale1, scale2));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_INNER_TILING_ERROR);
+}
+
+// 非 RegBase（A3）同样在首段拒绝 scale 小于行数，错误码与 RegBase 一致为 561002。
+TEST(AddRmsNormDynamicQuantScaleShape, RejectsScaleSmallerThanRowsOnNonRegbase)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND910_93);
+    const std::vector<int64_t> inputShape{4, 8};
+    auto x1 = TensorDesc(inputShape, ACL_BF16, ACL_FORMAT_ND);
+    auto x2 = TensorDesc(inputShape, ACL_BF16, ACL_FORMAT_ND);
+    auto gamma = TensorDesc({8}, ACL_BF16, ACL_FORMAT_ND);
+    auto smooth1 = TensorDesc({8}, ACL_BF16, ACL_FORMAT_ND);
+    auto smooth2 = TensorDesc({8}, ACL_BF16, ACL_FORMAT_ND);
+    auto y1 = TensorDesc(inputShape, ACL_INT8, ACL_FORMAT_ND);
+    auto y2 = TensorDesc(inputShape, ACL_INT8, ACL_FORMAT_ND);
+    auto xOut = TensorDesc(inputShape, ACL_BF16, ACL_FORMAT_ND);
+    auto scale1 = TensorDesc({2}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto scale2 = TensorDesc({4}, ACL_FLOAT, ACL_FORMAT_ND);
+    double epsilon = 1e-5;
+    auto ut = OP_API_UT(aclnnAddRmsNormDynamicQuant, INPUT(x1, x2, gamma, smooth1, smooth2, epsilon),
+                        OUTPUT(y1, y2, xOut, scale1, scale2));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_INNER_TILING_ERROR);
+}
+
+// 双路启用时 scale2Out 为有效输出，元素数小于行数同样在首段返回 561002。
+TEST(AddRmsNormDynamicQuantScaleShape, RejectsScale2SmallerThanRowsWhenSecondPathEnabled)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    const std::vector<int64_t> inputShape{4, 8};
+    auto x1 = TensorDesc(inputShape, ACL_BF16, ACL_FORMAT_ND);
+    auto x2 = TensorDesc(inputShape, ACL_BF16, ACL_FORMAT_ND);
+    auto gamma = TensorDesc({8}, ACL_BF16, ACL_FORMAT_ND);
+    auto smooth1 = TensorDesc({8}, ACL_BF16, ACL_FORMAT_ND);
+    auto smooth2 = TensorDesc({8}, ACL_BF16, ACL_FORMAT_ND);
+    auto y1 = TensorDesc(inputShape, ACL_INT8, ACL_FORMAT_ND);
+    auto y2 = TensorDesc(inputShape, ACL_INT8, ACL_FORMAT_ND);
+    auto xOut = TensorDesc(inputShape, ACL_BF16, ACL_FORMAT_ND);
+    auto scale1 = TensorDesc({4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto scale2 = TensorDesc({2}, ACL_FLOAT, ACL_FORMAT_ND);
+    double epsilon = 1e-5;
+    auto ut = OP_API_UT(aclnnAddRmsNormDynamicQuant, INPUT(x1, x2, gamma, smooth1, smooth2, epsilon),
+                        OUTPUT(y1, y2, xOut, scale1, scale2));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_INNER_TILING_ERROR);
+}
+
+// RegBase 仅接受既有三种合法 scale 输出 shape：1D 展平、x1 去掉末维、同秩末维为 1。
+TEST(AddRmsNormDynamicQuantScaleShape, AcceptsSameElementCountScaleShapes)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    auto expectAccepted = [](const std::vector<int64_t>& inputShape, const std::vector<int64_t>& scaleShape) {
+        auto x1 = TensorDesc(inputShape, ACL_BF16, ACL_FORMAT_ND);
+        auto x2 = TensorDesc(inputShape, ACL_BF16, ACL_FORMAT_ND);
+        auto gamma = TensorDesc({inputShape.back()}, ACL_BF16, ACL_FORMAT_ND);
+        auto smooth1 = TensorDesc({inputShape.back()}, ACL_BF16, ACL_FORMAT_ND);
+        auto smooth2 = TensorDesc({inputShape.back()}, ACL_BF16, ACL_FORMAT_ND);
+        auto y1 = TensorDesc(inputShape, ACL_INT8, ACL_FORMAT_ND);
+        auto y2 = TensorDesc(inputShape, ACL_INT8, ACL_FORMAT_ND);
+        auto xOut = TensorDesc(inputShape, ACL_BF16, ACL_FORMAT_ND);
+        auto scale1 = TensorDesc(scaleShape, ACL_FLOAT, ACL_FORMAT_ND);
+        auto scale2 = TensorDesc(scaleShape, ACL_FLOAT, ACL_FORMAT_ND);
+        double epsilon = 1e-5;
+        auto ut = OP_API_UT(aclnnAddRmsNormDynamicQuant, INPUT(x1, x2, gamma, smooth1, smooth2, epsilon),
+                            OUTPUT(y1, y2, xOut, scale1, scale2));
+        uint64_t workspaceSize = 0;
+        EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+    };
+    expectAccepted({4, 8}, {4});
+    expectAccepted({4, 8}, {4, 1});
+    expectAccepted({2, 3, 4}, {2, 3});
+    expectAccepted({2, 3, 4}, {6});
+    expectAccepted({2, 3, 4}, {2, 3, 1});
+}
+
+// 非 RegBase 的首段仅做元素数兜底，不收紧既有非标准同元素数 reshape 视图。
+TEST(AddRmsNormDynamicQuantScaleShape, AcceptsNonStandardEqualCountScaleShapesOnNonRegbase)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND910_93);
+    auto expectAccepted = [](const std::vector<int64_t>& inputShape, const std::vector<int64_t>& scaleShape) {
+        auto x1 = TensorDesc(inputShape, ACL_BF16, ACL_FORMAT_ND);
+        auto x2 = TensorDesc(inputShape, ACL_BF16, ACL_FORMAT_ND);
+        auto gamma = TensorDesc({inputShape.back()}, ACL_BF16, ACL_FORMAT_ND);
+        auto smooth1 = TensorDesc({inputShape.back()}, ACL_BF16, ACL_FORMAT_ND);
+        auto smooth2 = TensorDesc({inputShape.back()}, ACL_BF16, ACL_FORMAT_ND);
+        auto y1 = TensorDesc(inputShape, ACL_INT8, ACL_FORMAT_ND);
+        auto y2 = TensorDesc(inputShape, ACL_INT8, ACL_FORMAT_ND);
+        auto xOut = TensorDesc(inputShape, ACL_BF16, ACL_FORMAT_ND);
+        auto scale1 = TensorDesc(scaleShape, ACL_FLOAT, ACL_FORMAT_ND);
+        auto scale2 = TensorDesc(scaleShape, ACL_FLOAT, ACL_FORMAT_ND);
+        double epsilon = 1e-5;
+        auto ut = OP_API_UT(aclnnAddRmsNormDynamicQuant, INPUT(x1, x2, gamma, smooth1, smooth2, epsilon),
+                            OUTPUT(y1, y2, xOut, scale1, scale2));
+        uint64_t workspaceSize = 0;
+        EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+    };
+    expectAccepted({4, 8}, {2, 2});
+    expectAccepted({2, 3, 4}, {1, 6});
+}
+
+// 非 RegBase 首段对双路 scale 只做元素数兜底；RegBase 仍受既有 shape 约束。
+TEST(AddRmsNormDynamicQuantScaleShape, AcceptsDifferentScaleShapesWithSameElementCountOnNonRegbase)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND910_93);
+    const std::vector<int64_t> inputShape{4, 8};
+    auto x1 = TensorDesc(inputShape, ACL_BF16, ACL_FORMAT_ND);
+    auto x2 = TensorDesc(inputShape, ACL_BF16, ACL_FORMAT_ND);
+    auto gamma = TensorDesc({8}, ACL_BF16, ACL_FORMAT_ND);
+    auto smooth1 = TensorDesc({8}, ACL_BF16, ACL_FORMAT_ND);
+    auto smooth2 = TensorDesc({8}, ACL_BF16, ACL_FORMAT_ND);
+    auto y1 = TensorDesc(inputShape, ACL_INT8, ACL_FORMAT_ND);
+    auto y2 = TensorDesc(inputShape, ACL_INT8, ACL_FORMAT_ND);
+    auto xOut = TensorDesc(inputShape, ACL_BF16, ACL_FORMAT_ND);
+    auto scale1 = TensorDesc({4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto scale2 = TensorDesc({2, 2}, ACL_FLOAT, ACL_FORMAT_ND);
+    double epsilon = 1e-5;
+    auto ut = OP_API_UT(aclnnAddRmsNormDynamicQuant, INPUT(x1, x2, gamma, smooth1, smooth2, epsilon),
+                        OUTPUT(y1, y2, xOut, scale1, scale2));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+}
+
+// 单路多行（不传 smoothScale2Optional）：scale2Out 为无效输出，不校验其形状，也不执行
+// scale2 的 ViewCopy；传占位 [1] 或任意形状都不得在首段或执行段失败（issue #11799 检视意见）。
+TEST(AddRmsNormDynamicQuantScaleShape, AcceptsSinglePathMultiRowWithDummyScale2)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    auto expectAccepted = [](bool withSmooth1, const std::vector<int64_t>& scale2Shape) {
+        const std::vector<int64_t> inputShape{4, 8};
+        auto x1 = TensorDesc(inputShape, ACL_BF16, ACL_FORMAT_ND);
+        auto x2 = TensorDesc(inputShape, ACL_BF16, ACL_FORMAT_ND);
+        auto gamma = TensorDesc({8}, ACL_BF16, ACL_FORMAT_ND);
+        auto smooth1 = TensorDesc({8}, ACL_BF16, ACL_FORMAT_ND);
+        auto y1 = TensorDesc(inputShape, ACL_INT8, ACL_FORMAT_ND);
+        auto y2 = TensorDesc({1}, ACL_INT8, ACL_FORMAT_ND);
+        auto xOut = TensorDesc(inputShape, ACL_BF16, ACL_FORMAT_ND);
+        auto scale1 = TensorDesc({4}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto scale2 = TensorDesc(scale2Shape, ACL_FLOAT, ACL_FORMAT_ND);
+        aclTensor* smooth1Ptr = withSmooth1 ? smooth1.ToAclTypeRawPtr() : nullptr;
+        double epsilon = 1e-5;
+        auto ut = OP_API_UT(aclnnAddRmsNormDynamicQuant, INPUT(x1, x2, gamma, smooth1Ptr, (aclTensor*)nullptr, epsilon),
+                            OUTPUT(y1, y2, xOut, scale1, scale2));
+        uint64_t workspaceSize = 0;
+        EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+    };
+    expectAccepted(false, {1});
+    expectAccepted(false, {4});
+    expectAccepted(true, {1});
+    expectAccepted(true, {4});
+}
+
+// x1 尾轴为 0（空张量）：scale shape 校验跳过除零；进入空 tensor 早退并返回成功。
+TEST(AddRmsNormDynamicQuantScaleShape, AcceptsEmptyNormAxisWithoutScaleShapeCheck)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    const std::vector<int64_t> inputShape{2, 0};
+    auto x1 = TensorDesc(inputShape, ACL_BF16, ACL_FORMAT_ND);
+    auto x2 = TensorDesc(inputShape, ACL_BF16, ACL_FORMAT_ND);
+    auto gamma = TensorDesc({0}, ACL_BF16, ACL_FORMAT_ND);
+    auto y1 = TensorDesc(inputShape, ACL_INT8, ACL_FORMAT_ND);
+    auto y2 = TensorDesc({1}, ACL_INT8, ACL_FORMAT_ND);
+    auto xOut = TensorDesc(inputShape, ACL_BF16, ACL_FORMAT_ND);
+    auto scale1 = TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto scale2 = TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_ND);
+    double epsilon = 1e-5;
+    auto ut = OP_API_UT(aclnnAddRmsNormDynamicQuant,
+                        INPUT(x1, x2, gamma, (aclTensor*)nullptr, (aclTensor*)nullptr, epsilon),
+                        OUTPUT(y1, y2, xOut, scale1, scale2));
+    uint64_t workspaceSize = 99;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+    EXPECT_EQ(workspaceSize, 0U);
+}
+
+// A3 非 RegBase 仅支持 INT8 出参；FP8 输出应在首段返回 161002，而不是执行段 561000。
+TEST(AddRmsNormDynamicQuantScaleShape, RejectsFp8OutputOnA3)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND910_93);
+    const std::vector<int64_t> inputShape{4, 8};
+    auto x1 = TensorDesc(inputShape, ACL_BF16, ACL_FORMAT_ND);
+    auto x2 = TensorDesc(inputShape, ACL_BF16, ACL_FORMAT_ND);
+    auto gamma = TensorDesc({8}, ACL_BF16, ACL_FORMAT_ND);
+    auto smooth1 = TensorDesc({8}, ACL_BF16, ACL_FORMAT_ND);
+    auto smooth2 = TensorDesc({8}, ACL_BF16, ACL_FORMAT_ND);
+    auto y1 = TensorDesc(inputShape, ACL_FLOAT8_E4M3FN, ACL_FORMAT_ND);
+    auto y2 = TensorDesc(inputShape, ACL_FLOAT8_E4M3FN, ACL_FORMAT_ND);
+    auto xOut = TensorDesc(inputShape, ACL_BF16, ACL_FORMAT_ND);
+    auto scale1 = TensorDesc({4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto scale2 = TensorDesc({4}, ACL_FLOAT, ACL_FORMAT_ND);
+    double epsilon = 1e-5;
+    auto ut = OP_API_UT(aclnnAddRmsNormDynamicQuant, INPUT(x1, x2, gamma, smooth1, smooth2, epsilon),
+                        OUTPUT(y1, y2, xOut, scale1, scale2));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}

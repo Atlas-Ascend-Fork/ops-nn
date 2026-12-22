@@ -238,7 +238,7 @@ aclnnStatus aclnnAddRmsNormDynamicQuant(
       <td>scale1Out（aclTensor*）</td>
       <td>输出</td>
       <td>表示第一路量化的输出，对应公式中的`scale1Out`。</td>
-      <td><ul><li>支持空Tensor。</li><li>shape需要与输入`x1`除了最后一维后的shape一致，或者与`x1`除了最后一维的乘积一致。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>shape需要与输入`x1`除了最后一维后的shape一致，或与`x1`除最后一维外各维的乘积一致（1维），或与`x1`除最后一维外各维一致且最后一维为1（同秩）。</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
       <td>1-8</td>
@@ -248,7 +248,7 @@ aclnnStatus aclnnAddRmsNormDynamicQuant(
       <td>scale2Out（aclTensor*）</td>
       <td>输出</td>
       <td>表示第二路量化的输出，对应公式中的`scale2Out`。</td>
-      <td><ul><li>支持空Tensor。</li><li>当smoothScale2Optional不存在时，此输出无意义。</li><li>shape需要与`scale1Out`一致。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>当smoothScale2Optional存在时，shape约束与`scale1Out`一致；当smoothScale2Optional不存在时，此输出无意义（不写入、不校验shape），建议占位[1]。</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
       <td>1-8</td>
@@ -314,7 +314,7 @@ aclnnStatus aclnnAddRmsNormDynamicQuant(
     <tr>
       <td>ACLNN_ERR_INNER_TILING_ERROR</td>
       <td>561002</td>
-      <td>输入或输出的shape不满足约束条件，例如维数超出支持范围。</td>
+      <td>输入或输出的shape不满足约束条件，例如维数超出支持范围，或当x1最后一维非零时，有效输出`scale1Out`/`scale2Out`的元素数与`x1`除最后一维后各维的乘积不一致。</td>
     </tr>
     <tr>
       <td>ACLNN_ERR_INNER_NULLPTR</td>

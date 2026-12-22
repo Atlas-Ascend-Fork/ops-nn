@@ -227,7 +227,7 @@ aclnnStatus aclnnAddRmsNormDynamicQuantV2(
       <td>y1Out (aclTensor*)</td>
       <td>Output</td>
       <td>Quantized output tensor, corresponding to `y1Out` in the formula.</td>
-      <td><ul><li>Supports empty tensors.</li><li>If `y1Out` is a valid output, the shape and data type need to be consistent with those of input `x1`; if `y1Out` is an invalid output, the shape is [1].</li><li>For specific constraints, see Constraints.</li></ul></td>
+      <td><ul><li>Supports empty tensors.</li><li>If `y1Out` is a valid output, the shape and data type need to be consistent with those of input `x1`; if `y1Out` is an invalid output, it has no meaning (not written and shape not validated), and [1] is recommended as a placeholder.</li><li>For specific constraints, see Constraints.</li></ul></td>
       <td>INT4, INT32, INT8, HIFLOAT8, FLOAT8_E5M2, FLOAT8_E4M3FN</td>
       <td>ND</td>
       <td>2-8</td>
@@ -237,7 +237,7 @@ aclnnStatus aclnnAddRmsNormDynamicQuantV2(
       <td>y2Out (aclTensor*)</td>
       <td>Output</td>
       <td>Quantization output tensor, corresponding to `y2Out` in the formula.</td>
-      <td><ul><li>Supports empty tensors.</li><li>If `y2Out` is a valid output, its shape and data type need to be consistent with `y1Out`; if `y2Out` is an invalid output, its shape is [1].</li><li>For specific constraints, see Constraints.</li></ul></td>
+      <td><ul><li>Supports empty tensors.</li><li>If `y2Out` is a valid output, its shape and data type need to be consistent with `y1Out`; if `y2Out` is an invalid output, it has no meaning (not written and shape not validated), and [1] is recommended as a placeholder.</li><li>For specific constraints, see Constraints.</li></ul></td>
       <td>INT4, INT32, INT8, HIFLOAT8, FLOAT8_E5M2, FLOAT8_E4M3FN</td>
       <td>ND</td>
       <td>2-8</td>
@@ -257,7 +257,7 @@ aclnnStatus aclnnAddRmsNormDynamicQuantV2(
       <td>scale1Out (aclTensor*)</td>
       <td>Output</td>
       <td>Represents the output of the first quantization path, corresponding to `scale1Out` in the formula.</td>
-      <td><ul><li>Supports empty tensors.</li><li>If this output is a valid output, the shape needs to be consistent with the shape of `x1` except the last dimension, or the product of the dimensions of `x1` except the last dimension; otherwise, the shape is [1].</li><li>For specific constraints, see Constraints.</li></ul></td>
+      <td><ul><li>Supports empty tensors.</li><li>If this output is a valid output, the shape needs to be consistent with the shape of `x1` except the last dimension, the product of the dimensions of `x1` except the last dimension, or a same-rank shape matching `x1` on all dimensions except the last with the last dimension equal to 1; otherwise, it has no meaning (not written and shape not validated), and [1] is recommended as a placeholder.</li><li>For specific constraints, see Constraints.</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
       <td>1-8</td>
@@ -267,7 +267,7 @@ aclnnStatus aclnnAddRmsNormDynamicQuantV2(
       <td>scale2Out (aclTensor*)</td>
       <td>Output</td>
       <td>Represents the output of the second quantization path, corresponding to `scale2Out` in the formula.</td>
-      <td><ul><li>Supports empty tensors.</li><li>If this output is a valid output, the shape needs to be consistent with the shape of `x1` except the last dimension, or the product of the dimensions of `x1` except the last dimension; otherwise, the shape is [1].</li><li>For specific constraints, see Constraints.</li></ul></td>
+      <td><ul><li>Supports empty tensors.</li><li>If this output is a valid output, the shape needs to be consistent with the shape of `x1` except the last dimension, the product of the dimensions of `x1` except the last dimension, or a same-rank shape matching `x1` on all dimensions except the last with the last dimension equal to 1; otherwise, it has no meaning (not written and shape not validated), and [1] is recommended as a placeholder.</li><li>For specific constraints, see Constraints.</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
       <td>1-8</td>

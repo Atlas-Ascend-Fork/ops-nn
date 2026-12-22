@@ -62,6 +62,7 @@ constexpr size_t MAX_X_DIM_NUM = 8;
 
 static const std::initializer_list<op::DataType> ASCEND910B_DTYPE_SUPPORT_LIST_X_SCALE = {op::DataType::DT_FLOAT16,
                                                                                           op::DataType::DT_BF16};
+static const std::initializer_list<op::DataType> ASCEND910B_DTYPE_SUPPORT_LIST_Y = {op::DataType::DT_INT8};
 static const std::initializer_list<op::DataType> REGBASE_DTYPE_SUPPORT_LIST_Y = {
     op::DataType::DT_FLOAT8_E4M3FN, op::DataType::DT_FLOAT8_E5M2, op::DataType::DT_HIFLOAT8, op::DataType::DT_INT8};
 static bool CheckNotNull(const aclTensor* x1, const aclTensor* x2, const aclTensor* gamma, aclTensor* y1Out,
@@ -95,8 +96,10 @@ static bool CheckDtypeValid(const aclTensor* x1, const aclTensor* x2, const aclT
         OP_CHECK_DTYPE_NOT_SUPPORT(smoothScale2Optional, ASCEND910B_DTYPE_SUPPORT_LIST_X_SCALE, return false);
     }
 
-    OP_CHECK_DTYPE_NOT_SUPPORT(y1Out, REGBASE_DTYPE_SUPPORT_LIST_Y, return false);
-    OP_CHECK_DTYPE_NOT_SUPPORT(y2Out, REGBASE_DTYPE_SUPPORT_LIST_Y, return false); // Mandatory output
+    const bool isRegbase = Ops::NN::AclnnUtil::IsRegbase();
+    const auto& ySupportList = isRegbase ? REGBASE_DTYPE_SUPPORT_LIST_Y : ASCEND910B_DTYPE_SUPPORT_LIST_Y;
+    OP_CHECK_DTYPE_NOT_SUPPORT(y1Out, ySupportList, return false);
+    OP_CHECK_DTYPE_NOT_SUPPORT(y2Out, ySupportList, return false); // Mandatory output
     OP_CHECK_DTYPE_NOT_SAME(y1Out, y2Out, return false);
     OP_CHECK_DTYPE_NOT_SUPPORT(xOut, ASCEND910B_DTYPE_SUPPORT_LIST_X_SCALE, return false);
 
@@ -183,6 +186,28 @@ static bool CheckShapeValid(const aclTensor* x1, const aclTensor* x2, const aclT
     return true;
 }
 
+static bool CheckScaleShape(const aclTensor* scaleOut, const char* name, const aclTensor* x1)
+{
+    auto xShape = x1->GetViewShape();
+    // 尾轴为 0 即 x1 为空 tensor（走 HandleEmptyTensor 早退），跳过校验避免除零
+    int64_t xLastDim = xShape.GetDim(xShape.GetDimNum() - 1);
+    if (xLastDim == 0) {
+        return true;
+    }
+    // 有效输出的 scale 元素数须等于按 x1 推导的行数（x1 元素数 / 尾轴），否则 kernel 按行数
+    // 回写会越出声明缓冲；与 V2 CheckScaleShapeValid 及 #11789 口径一致，不额外收紧 shape 枚举
+    int64_t numRow = xShape.GetShapeSize() / xLastDim;
+    auto scaleShape = scaleOut->GetViewShape();
+    if (scaleShape.GetShapeSize() == numRow) {
+        return true;
+    }
+    OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+        "aclnnAddRmsNormDynamicQuant", name,
+        std::string(op::ToString(scaleShape).GetString()) + ", x1 " + op::ToString(xShape).GetString(),
+        "scale output shape size must be equal to the product of x1 dims except the last one");
+    return false;
+}
+
 static aclnnStatus CheckParams(const aclTensor* x1, const aclTensor* x2, const aclTensor* gamma,
                                const aclTensor* smoothScale1Optional, const aclTensor* smoothScale2Optional,
                                aclTensor* y1Out, aclTensor* y2Out, aclTensor* xOut, aclTensor* scale1Out,
@@ -206,6 +231,18 @@ static aclnnStatus CheckParams(const aclTensor* x1, const aclTensor* x2, const a
 
     // 4. 检查输入 shape 是否合法
     CHECK_RET(CheckShapeValid(x1, x2, gamma, smoothScale1Optional, smoothScale2Optional), ACLNN_ERR_INNER_TILING_ERROR);
+
+    // 5. 检查有效 scale 输出 shape：元素数须等于 x1 除末维外各维乘积。
+    //    修复前该形状不校验，scaleOut 小于行数时 kernel 仍按行数整块写出（issue #11799）。
+    //    scale2Out 仅在 smoothScale2Optional 非空时有效；未启用第二路时 kernel 输出占位
+    //    [1] 且不会回写 scale2Out，不能按行数校验（否则单路多行场景无合法 shape 可用）。
+    //    形状约束错误按资料 :308 返回 ACLNN_ERR_INNER_TILING_ERROR（561002），与同函数
+    //    CheckShapeValid / CheckOutputMatchesInput 的 shape 出口一致。
+    bool scaleShapeValid = CheckScaleShape(scale1Out, "scale1Out", x1);
+    if (scaleShapeValid && smoothScale2Optional != nullptr) {
+        scaleShapeValid = CheckScaleShape(scale2Out, "scale2Out", x1);
+    }
+    CHECK_RET(scaleShapeValid, ACLNN_ERR_INNER_TILING_ERROR);
 
     return ACLNN_SUCCESS;
 }
@@ -264,8 +301,11 @@ static aclnnStatus ComputeAddRmsNormDynamicQuant(const aclTensor* x1, const aclT
     // scale1/scale2 output logic
     auto viewCopyScale1Result = l0op::ViewCopy(scale1ComputeOut, scale1Out, executor);
     CHECK_RET(viewCopyScale1Result != nullptr, ACLNN_ERR_INNER_NULLPTR);
-    auto viewCopyScale2Result = l0op::ViewCopy(scale2ComputeOut, scale2Out, executor);
-    CHECK_RET(viewCopyScale2Result != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    // 未启用第二路时 kernel 输出占位 [1]，不得向无效的 scale2Out 执行 ViewCopy
+    if (smoothScale2Optional != nullptr) {
+        auto viewCopyScale2Result = l0op::ViewCopy(scale2ComputeOut, scale2Out, executor);
+        CHECK_RET(viewCopyScale2Result != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    }
 
     return ACLNN_SUCCESS;
 }
@@ -365,8 +405,10 @@ aclnnStatus aclnnAddRmsNormDynamicQuantGetWorkspaceSize(const aclTensor* x1, con
         // scale1/scale2 output logic for empty tensor
         auto viewCopyScale1Result = l0op::ViewCopy(scale1ComputeOut, scale1Out, uniqueExecutor.get());
         CHECK_RET(viewCopyScale1Result != nullptr, ACLNN_ERR_INNER_NULLPTR);
-        auto viewCopyScale2Result = l0op::ViewCopy(scale2ComputeOut, scale2Out, uniqueExecutor.get());
-        CHECK_RET(viewCopyScale2Result != nullptr, ACLNN_ERR_INNER_NULLPTR);
+        if (smoothScale2Optional != nullptr) {
+            auto viewCopyScale2Result = l0op::ViewCopy(scale2ComputeOut, scale2Out, uniqueExecutor.get());
+            CHECK_RET(viewCopyScale2Result != nullptr, ACLNN_ERR_INNER_NULLPTR);
+        }
 
         *workspaceSize = uniqueExecutor->GetWorkspaceSize();
         uniqueExecutor.ReleaseTo(executor);

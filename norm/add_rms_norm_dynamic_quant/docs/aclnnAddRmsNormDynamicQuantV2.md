@@ -223,7 +223,7 @@ aclnnStatus aclnnAddRmsNormDynamicQuantV2(
       <td>y1Out（aclTensor*）</td>
       <td>输出</td>
       <td>表示量化输出Tensor，对应公式中的`y1Out`。</td>
-      <td><ul><li>支持空Tensor。</li><li>如果`y1Out`为有效输出时，量化数据类型满足下述产品约束；INT32打包视图的shape与`x1`一致但最后一维为其1/8，其他量化类型的shape与`x1`一致；如果`y1Out`为无效输出时，shape为[1]。</li><li>具体约束详见约束说明。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>如果`y1Out`为有效输出时，量化数据类型满足下述产品约束；INT32打包视图的shape与`x1`一致但最后一维为其1/8，其他量化类型的shape与`x1`一致；如果`y1Out`为无效输出时，无意义（不写入、不校验shape），建议占位[1]。</li><li>具体约束详见约束说明。</li></ul></td>
       <td>INT4、INT32、INT8、HIFLOAT8、FLOAT8_E5M2、FLOAT8_E4M3FN</td>
       <td>ND</td>
       <td>2-8</td>
@@ -233,7 +233,7 @@ aclnnStatus aclnnAddRmsNormDynamicQuantV2(
       <td>y2Out（aclTensor*）</td>
       <td>输出</td>
       <td>表示量化输出Tensor，对应公式中的`y2Out`。</td>
-      <td><ul><li>支持空Tensor。</li><li>如果`y2Out`为有效输出时，量化数据类型满足下述产品约束；INT32打包视图的shape与`x1`一致但最后一维为其1/8，其他量化类型的shape与`x1`一致；如果`y2Out`为无效输出时，shape为[1]。</li><li>仅当`y1Out`和`y2Out`均为有效输出时，两者的数据类型需要一致。</li><li>具体约束详见约束说明。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>如果`y2Out`为有效输出时，量化数据类型满足下述产品约束；INT32打包视图的shape与`x1`一致但最后一维为其1/8，其他量化类型的shape与`x1`一致；如果`y2Out`为无效输出时，无意义（不写入、不校验shape），建议占位[1]。</li><li>仅当`y1Out`和`y2Out`均为有效输出时，两者的数据类型需要一致。</li><li>具体约束详见约束说明。</li></ul></td>
       <td>INT4、INT32、INT8、HIFLOAT8、FLOAT8_E5M2、FLOAT8_E4M3FN</td>
       <td>ND</td>
       <td>2-8</td>
@@ -253,7 +253,7 @@ aclnnStatus aclnnAddRmsNormDynamicQuantV2(
       <td>scale1Out（aclTensor*）</td>
       <td>输出</td>
       <td>表示第一路量化的输出，对应公式中的`scale1Out`。</td>
-      <td><ul><li>支持空Tensor。</li><li>如果此输出为有效输出，shape需要与`x1`除了最后一维后的shape一致，或者与`x1`除了最后一维的乘积一致；否则shape为[1]。</li><li>具体约束详见约束说明。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>如果此输出为有效输出，shape需要与`x1`除了最后一维后的shape一致，或者与`x1`除了最后一维的乘积一致，或者与`x1`除最后一维外各维一致且最后一维为1（同秩）；如果此输出为无效输出，无意义（不写入、不校验shape），建议占位[1]。</li><li>具体约束详见约束说明。</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
       <td>1-8</td>
@@ -263,7 +263,7 @@ aclnnStatus aclnnAddRmsNormDynamicQuantV2(
       <td>scale2Out（aclTensor*）</td>
       <td>输出</td>
       <td>表示第二路量化的输出，对应公式中的`scale2Out`。</td>
-      <td><ul><li>支持空Tensor。</li><li>如果此输出为有效输出，shape需要与`x1`除了最后一维后的shape一致，或者与`x1`除了最后一维的乘积一致；否则shape为[1]。</li><li>具体约束详见约束说明。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>如果此输出为有效输出，shape需要与`x1`除了最后一维后的shape一致，或者与`x1`除了最后一维的乘积一致，或者与`x1`除最后一维外各维一致且最后一维为1（同秩）；如果此输出为无效输出，无意义（不写入、不校验shape），建议占位[1]。</li><li>具体约束详见约束说明。</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
       <td>1-8</td>
@@ -348,12 +348,9 @@ aclnnStatus aclnnAddRmsNormDynamicQuantV2(
       <td>对有效的非INT32输出y1Out或y2Out进行shape校验时，其shape与x1的shape不一致。</td>
     </tr>
     <tr>
-      <td rowspan="3">ACLNN_ERR_INNER_NULLPTR</td>
-      <td rowspan="3">561103</td>
+      <td rowspan="2">ACLNN_ERR_INNER_NULLPTR</td>
+      <td rowspan="2">561103</td>
       <td>y1Out或y2Out的数据类型为INT32时，除最后一维满足与x1最后一维的1/8关系外，其他维度与x1不一致。</td>
-    </tr>
-    <tr>
-      <td>y2Out为无效输出时，其占位shape不为[1]。</td>
     </tr>
     <tr>
       <td>epsilon的取值不满足约束。</td>
