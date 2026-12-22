@@ -52,6 +52,10 @@
   h(x)=\begin{cases}0,&h(x) == Inf \text{ or } h(x) == -Inf \\h(x),&\text { else }\end{cases}
   $$
 
+  <!-- npu="A3,950,960" id12 -->
+  <term>Atlas A3 products</term>, <term>Ascend 950PR&950DT products</term>, and <term>Ascend 960DT products</term>: The current implementation does not read zeroInfinity, so the formula above does not take effect and infinite losses are not zeroed.
+  <!-- end id12 -->
+
 ## Function Prototype
 
 Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). You must first call the "aclnnCtcLossGetWorkspaceSize" API to obtain the workspace size required for computation and the executor that contains the operator computation process, and then call the "aclnnCtcLoss" API to perform computation.
@@ -310,8 +314,19 @@ aclnnStatus aclnnCtcLoss(
   - When the data type of `logProbs` is FLOAT16 or BFLOAT16, the batch size N must be less than or equal to 8180, the number of classes C must be less than or equal to 200000, and the maximum value of `targetlengths` must be less than or equal to 999 (the validation back-calculates from the 8-byte-aligned tail dimension of `logAlphaOut`, so the effective boundary is 999). If any of these limits is exceeded, the interface returns `ACLNN_ERR_PARAM_INVALID`.
   - When the data type of `logProbs` is FLOAT or DOUBLE, the above scale constraints do not apply.
 
+- **Empty Tensor:**
+  - When `logProbs` is three-dimensional ($T, N, C$) and $N = 0$, the interface returns `ACLNN_SUCCESS`
+    directly after the input validation passes. `workspaceSize` is 0, no kernel is launched, and both
+    `negLogLikelihoodOut` and `logAlphaOut` are empty tensors.
+
 - Deterministic computation:
   - aclnnCtcLoss defaults to a deterministic implementation.
+
+- **Product differences of the zeroInfinity parameter:**
+
+  <!-- npu="A3,950,960" id13 -->
+  - <term>Atlas A3 products</term>, <term>Ascend 950PR&950DT products</term>, and <term>Ascend 960DT products</term>: The current implementation does not read this parameter, so infinite losses are not zeroed even when it is set to true.
+  <!-- end id13 -->
 
 ## Example
 

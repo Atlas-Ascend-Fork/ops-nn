@@ -40,6 +40,8 @@
   h(x)=\begin{cases}0,&h(x) == Inf \text{ or } h(x) == -Inf \\h(x),&\text { else }\end{cases}
   $$
 
+  <term>Atlas A3系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：当前实现不读取zeroInfinity，上述公式不生效，无穷损失不会被置零。
+
 ## 参数说明
 
 <table style="undefined;table-layout: fixed; width: 1005px"><colgroup>
@@ -61,15 +63,15 @@
       <tr>
       <td>log_probs</td>
       <td>输入</td>
-      <td>表示输出的对数概率，公式中的y。shape为(T, N, C)或(T, C)，其中T为输入长度、N为批处理大小、C为类别数（含空白标识）。</td>
+      <td>表示输出的对数概率，公式中的y。shape为(T, N, C)或(T, C)，其中T为输入长度、N为批处理大小、C为类别数（含空白标识）。通过aclnn调用时支持(T, N, C)和(T, C)两种shape，(T, C)按N=1处理；直接构造CTCLossV2图节点时，log_probs必须为三维(T, N, C)。</td>
       <td>FLOAT16、FLOAT、BFLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
-      <td>target</td>
+      <td>targets</td>
       <td>输入</td>
-      <td>表示包含目标序列的标签，公式中的π。</td>
-      <td>INT64、INT32、BOOL、FLOAT、FLOAT16</td>
+      <td>表示包含目标序列的标签，公式中的π。shape为(N, S)或(SUM(target_lengths))，其中S为不小于target_lengths中最大值的值。</td>
+      <td>INT64、INT32、BOOL、FLOAT、FLOAT16。其中BOOL、FLOAT、FLOAT16仅在通过aclnn调用时支持，接口内部将其转成INT64后计算；算子原型和kernel只接受INT64、INT32。</td>
       <td>ND</td>
     </tr>
     <tr>
@@ -85,6 +87,20 @@
       <td>表示目标序列的实际长度，公式中的l的长度为target_lengths中的元素。元素个数为N。</td>
       <td>INT32、INT64</td>
       <td>ND</td>
+    </tr>
+    <tr>
+      <td>blank</td>
+      <td>属性</td>
+      <td>表示空白标签的类别编号，默认值为0。</td>
+      <td>INT</td>
+      <td>-</td>
+    </tr>
+    <tr>
+      <td>zero_infinity</td>
+      <td>属性</td>
+      <td>表示是否将无穷损失置零，默认值为false。</td>
+      <td>BOOL</td>
+      <td>-</td>
     </tr>
     <tr>
       <td>neg_log_likelihood</td>
@@ -104,7 +120,12 @@
 
 ## 约束说明
 
-无
+- targets的取值范围为[0, C-1]，且不包含blank对应的数值。
+- input_lengths的取值范围为[1, T]，target_lengths的取值不小于1，且不超过input_lengths中对应的元素；长度元素为0时host侧不报错，是否受device支持以算子实现为准。
+- blank的取值范围为[0, C)。
+- input_lengths与target_lengths的元素个数均为N。
+- <term>Atlas A3系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：当前实现不读取zero_infinity属性，取值为true时无穷损失不会被置零。
+- 在<term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>上，log_probs的数据类型为FLOAT16或BFLOAT16时，N不超过8180，C不超过200000，target_lengths的最大值不超过999；log_probs的数据类型为FLOAT时不受上述限制。
 
 ## 调用说明
 

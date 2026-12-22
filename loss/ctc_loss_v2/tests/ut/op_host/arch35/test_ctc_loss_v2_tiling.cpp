@@ -10,6 +10,7 @@
 
 #include <iostream>
 #include <fstream>
+#include <limits>
 #include <vector>
 #include <gtest/gtest.h>
 
@@ -364,6 +365,215 @@ TEST_F(CTCLossV2Tiling, ctc_loss_v2_tiling_large_size_512_threads)
     EXPECT_EQ(tiling_key, CTC_TILING_KEY_IS_FP32); // 1, no int32-thread bit
     EXPECT_EQ(tiling.blockDimX, 3);                // threadsTarget = min(512 >= 3) -> 2*1+1
     EXPECT_GT(block_dim, 0);
+}
+
+// log_alpha holds more than INT32_MAX elements while every value read by the kernel fits int32:
+// the wide-index path (512 threads, no int32-thread key bit) is selected.
+TEST_F(CTCLossV2Tiling, ctc_loss_v2_tiling_log_alpha_beyond_int32_wide_path_success)
+{
+    gert::StorageShape log_probs_shape = {{1000, 1100, 5}, {1000, 1100, 5}};
+    gert::StorageShape targets_shape = {{1100, 1000}, {1100, 1000}};
+    gert::StorageShape input_lengths_shape = {{1100}, {1100}};
+    gert::StorageShape target_lengths_shape = {{1100}, {1100}};
+    gert::StorageShape neg_log_likelihood_shape = {{1100}, {1100}};
+    gert::StorageShape log_alpha_shape = {{1100, 1000, 2001}, {1100, 1000, 2001}};
+    std::vector<int64_t> input_lengths(1100, 1000);
+    std::vector<int64_t> target_lengths(1100, 1000);
+
+    CtcLossV2TilingPod tiling{};
+    uint64_t tiling_key = 0;
+    uint32_t block_dim = 0;
+    ASSERT_EQ(RunCtcLossV2Tiling(log_probs_shape, targets_shape, input_lengths_shape, target_lengths_shape,
+                                 neg_log_likelihood_shape, log_alpha_shape, ge::DT_FLOAT, ge::DT_INT32, input_lengths,
+                                 target_lengths, 0, tiling, tiling_key, block_dim),
+              ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tiling_key, CTC_TILING_KEY_IS_FP32);
+    EXPECT_EQ(tiling.batchSize, 1100);
+    EXPECT_EQ(tiling.laInputStride, 2001);
+    EXPECT_EQ(tiling.laBatchStride, 2001000);
+    EXPECT_EQ(tiling.blockDimX, 512);
+    EXPECT_EQ(block_dim, 64);
+}
+
+// T exceeds INT32_MAX: accepted on the wide-index path, which reads maxInputLength as 64-bit.
+TEST_F(CTCLossV2Tiling, ctc_loss_v2_tiling_time_steps_beyond_int32_wide_path_success)
+{
+    int64_t timeSteps = static_cast<int64_t>(std::numeric_limits<int32_t>::max()) + 1;
+    gert::StorageShape log_probs_shape = {{timeSteps, 1, 2}, {timeSteps, 1, 2}};
+    gert::StorageShape targets_shape = {{1, 1}, {1, 1}};
+    gert::StorageShape input_lengths_shape = {{1}, {1}};
+    gert::StorageShape target_lengths_shape = {{1}, {1}};
+    gert::StorageShape neg_log_likelihood_shape = {{1}, {1}};
+    gert::StorageShape log_alpha_shape = {{1, timeSteps, 3}, {1, timeSteps, 3}};
+
+    CtcLossV2TilingPod tiling{};
+    uint64_t tiling_key = 0;
+    uint32_t block_dim = 0;
+    ASSERT_EQ(RunCtcLossV2Tiling(log_probs_shape, targets_shape, input_lengths_shape, target_lengths_shape,
+                                 neg_log_likelihood_shape, log_alpha_shape, ge::DT_FLOAT, ge::DT_INT32, {1}, {1}, 0,
+                                 tiling, tiling_key, block_dim),
+              ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tiling_key, CTC_TILING_KEY_IS_FP32);
+    EXPECT_EQ(tiling.maxInputLength, timeSteps);
+    EXPECT_EQ(tiling.blockDimX, 3);
+}
+
+// 2 * max(target_lengths) + 1 does not fit int64: rejected before any arithmetic on max_target_lengths overflows.
+TEST_F(CTCLossV2Tiling, ctc_loss_v2_tiling_label_length_int64_overflow_failed)
+{
+    int64_t maxTargetLength = int64_t(1) << 62;
+    gert::StorageShape log_probs_shape = {{4, 1, 5}, {4, 1, 5}};
+    gert::StorageShape targets_shape = {{1, 1}, {1, 1}};
+    gert::StorageShape input_lengths_shape = {{1}, {1}};
+    gert::StorageShape target_lengths_shape = {{1}, {1}};
+    gert::StorageShape neg_log_likelihood_shape = {{1}, {1}};
+    gert::StorageShape log_alpha_shape = {{1, 4, 3}, {1, 4, 3}};
+
+    CtcLossV2TilingPod tiling{};
+    uint64_t tiling_key = 0;
+    uint32_t block_dim = 0;
+    EXPECT_EQ(RunCtcLossV2Tiling(log_probs_shape, targets_shape, input_lengths_shape, target_lengths_shape,
+                                 neg_log_likelihood_shape, log_alpha_shape, ge::DT_FLOAT, ge::DT_INT64, {4},
+                                 {maxTargetLength}, 0, tiling, tiling_key, block_dim),
+              ge::GRAPH_FAILED);
+}
+
+// 2 * max(target_lengths) + 1 just below INT32_MAX: the wide-index path is selected, where block_s and s are 64-bit.
+TEST_F(CTCLossV2Tiling, ctc_loss_v2_tiling_label_length_near_int32_max_wide_path_success)
+{
+    int64_t maxTargetLength = (static_cast<int64_t>(std::numeric_limits<int32_t>::max()) - 1024 - 1) / 2;
+    gert::StorageShape log_probs_shape = {{4, 1, 5}, {4, 1, 5}};
+    gert::StorageShape targets_shape = {{1, 1}, {1, 1}};
+    gert::StorageShape input_lengths_shape = {{1}, {1}};
+    gert::StorageShape target_lengths_shape = {{1}, {1}};
+    gert::StorageShape neg_log_likelihood_shape = {{1}, {1}};
+    gert::StorageShape log_alpha_shape = {{1, 4, 3}, {1, 4, 3}};
+
+    CtcLossV2TilingPod tiling{};
+    uint64_t tiling_key = 0;
+    uint32_t block_dim = 0;
+    ASSERT_EQ(RunCtcLossV2Tiling(log_probs_shape, targets_shape, input_lengths_shape, target_lengths_shape,
+                                 neg_log_likelihood_shape, log_alpha_shape, ge::DT_FLOAT, ge::DT_INT32, {4},
+                                 {maxTargetLength}, 0, tiling, tiling_key, block_dim),
+              ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tiling_key, CTC_TILING_KEY_IS_FP32);
+    EXPECT_EQ(tiling.laInputStride, 2147482623);
+    EXPECT_EQ(tiling.blockDimX, 512);
+}
+
+// 2 * max(target_lengths) + 1 is exactly INT32_MAX with T = N = 1: only the last condition of IsLargeSize is
+// satisfied, so the wide-index path is selected without any other condition contributing.
+TEST_F(CTCLossV2Tiling, ctc_loss_v2_tiling_label_length_int32_max_wide_path_success)
+{
+    int64_t maxTargetLength = (static_cast<int64_t>(std::numeric_limits<int32_t>::max()) - 1) / 2;
+    gert::StorageShape log_probs_shape = {{1, 1, 5}, {1, 1, 5}};
+    gert::StorageShape targets_shape = {{1, 1}, {1, 1}};
+    gert::StorageShape input_lengths_shape = {{1}, {1}};
+    gert::StorageShape target_lengths_shape = {{1}, {1}};
+    gert::StorageShape neg_log_likelihood_shape = {{1}, {1}};
+    gert::StorageShape log_alpha_shape = {{1, 1, 2147483647}, {1, 1, 2147483647}};
+
+    CtcLossV2TilingPod tiling{};
+    uint64_t tiling_key = 0;
+    uint32_t block_dim = 0;
+    ASSERT_EQ(RunCtcLossV2Tiling(log_probs_shape, targets_shape, input_lengths_shape, target_lengths_shape,
+                                 neg_log_likelihood_shape, log_alpha_shape, ge::DT_FLOAT, ge::DT_INT32, {1},
+                                 {maxTargetLength}, 0, tiling, tiling_key, block_dim),
+              ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tiling_key, CTC_TILING_KEY_IS_FP32);
+    EXPECT_EQ(tiling.laInputStride, std::numeric_limits<int32_t>::max());
+    EXPECT_EQ(tiling.blockDimX, 512);
+}
+
+// The element count of 2D targets exceeds INT32_MAX while every log_probs dimension is small: the wide-index path is
+// selected so that tgBatchStride and the batch offsets of targets are computed in 64-bit.
+TEST_F(CTCLossV2Tiling, ctc_loss_v2_tiling_targets_size_beyond_int32_wide_path_success)
+{
+    gert::StorageShape log_probs_shape = {{4, 2, 5}, {4, 2, 5}};
+    gert::StorageShape targets_shape = {{2, 3000000000}, {2, 3000000000}};
+    gert::StorageShape input_lengths_shape = {{2}, {2}};
+    gert::StorageShape target_lengths_shape = {{2}, {2}};
+    gert::StorageShape neg_log_likelihood_shape = {{2}, {2}};
+    gert::StorageShape log_alpha_shape = {{2, 4, 3}, {2, 4, 3}};
+
+    CtcLossV2TilingPod tiling{};
+    uint64_t tiling_key = 0;
+    uint32_t block_dim = 0;
+    ASSERT_EQ(RunCtcLossV2Tiling(log_probs_shape, targets_shape, input_lengths_shape, target_lengths_shape,
+                                 neg_log_likelihood_shape, log_alpha_shape, ge::DT_FLOAT, ge::DT_INT32, {4, 4}, {1, 1},
+                                 0, tiling, tiling_key, block_dim),
+              ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tiling_key, CTC_TILING_KEY_IS_FP32);
+    EXPECT_EQ(tiling.tgBatchStride, 3000000000);
+}
+
+// The element count of 2D targets is exactly INT32_MAX with N = 1: every targets offset stays within int32, so the
+// int32 thread path is still selected.
+TEST_F(CTCLossV2Tiling, ctc_loss_v2_tiling_targets_size_int32_boundary_success)
+{
+    gert::StorageShape log_probs_shape = {{4, 1, 5}, {4, 1, 5}};
+    gert::StorageShape targets_shape = {{1, 2147483647}, {1, 2147483647}};
+    gert::StorageShape input_lengths_shape = {{1}, {1}};
+    gert::StorageShape target_lengths_shape = {{1}, {1}};
+    gert::StorageShape neg_log_likelihood_shape = {{1}, {1}};
+    gert::StorageShape log_alpha_shape = {{1, 4, 3}, {1, 4, 3}};
+
+    CtcLossV2TilingPod tiling{};
+    uint64_t tiling_key = 0;
+    uint32_t block_dim = 0;
+    ASSERT_EQ(RunCtcLossV2Tiling(log_probs_shape, targets_shape, input_lengths_shape, target_lengths_shape,
+                                 neg_log_likelihood_shape, log_alpha_shape, ge::DT_FLOAT, ge::DT_INT32, {4}, {1}, 0,
+                                 tiling, tiling_key, block_dim),
+              ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tiling_key, CTC_TILING_KEY_IS_FP32 | CTC_TILING_KEY_INT32_THREAD);
+    EXPECT_EQ(tiling.tgBatchStride, 2147483647);
+}
+
+// T * (2 * max(target_lengths) + 1) exceeds INT32_MAX: accepted on the wide-index path, where laInputStride is 64-bit
+// and the per-batch log_alpha offset is multiplied in 64-bit.
+TEST_F(CTCLossV2Tiling, ctc_loss_v2_tiling_log_alpha_per_batch_beyond_int32_wide_path_success)
+{
+    int64_t timeSteps = int64_t(1) << 20;
+    gert::StorageShape log_probs_shape = {{timeSteps, 1, 5}, {timeSteps, 1, 5}};
+    gert::StorageShape targets_shape = {{1, 1024}, {1, 1024}};
+    gert::StorageShape input_lengths_shape = {{1}, {1}};
+    gert::StorageShape target_lengths_shape = {{1}, {1}};
+    gert::StorageShape neg_log_likelihood_shape = {{1}, {1}};
+    gert::StorageShape log_alpha_shape = {{1, timeSteps, 2049}, {1, timeSteps, 2049}};
+
+    CtcLossV2TilingPod tiling{};
+    uint64_t tiling_key = 0;
+    uint32_t block_dim = 0;
+    ASSERT_EQ(RunCtcLossV2Tiling(log_probs_shape, targets_shape, input_lengths_shape, target_lengths_shape,
+                                 neg_log_likelihood_shape, log_alpha_shape, ge::DT_FLOAT, ge::DT_INT32, {1}, {1024}, 0,
+                                 tiling, tiling_key, block_dim),
+              ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tiling_key, CTC_TILING_KEY_IS_FP32);
+    EXPECT_EQ(tiling.laInputStride, 2049);
+    EXPECT_EQ(tiling.blockDimX, 512);
+}
+
+// T * (2 * max(target_lengths) + 1) stays within INT32_MAX: accepted on the int32 thread path.
+TEST_F(CTCLossV2Tiling, ctc_loss_v2_tiling_log_alpha_per_batch_int32_boundary_success)
+{
+    int64_t timeSteps = int64_t(1) << 20;
+    gert::StorageShape log_probs_shape = {{timeSteps, 1, 5}, {timeSteps, 1, 5}};
+    gert::StorageShape targets_shape = {{1, 1023}, {1, 1023}};
+    gert::StorageShape input_lengths_shape = {{1}, {1}};
+    gert::StorageShape target_lengths_shape = {{1}, {1}};
+    gert::StorageShape neg_log_likelihood_shape = {{1}, {1}};
+    gert::StorageShape log_alpha_shape = {{1, timeSteps, 2047}, {1, timeSteps, 2047}};
+
+    CtcLossV2TilingPod tiling{};
+    uint64_t tiling_key = 0;
+    uint32_t block_dim = 0;
+    ASSERT_EQ(RunCtcLossV2Tiling(log_probs_shape, targets_shape, input_lengths_shape, target_lengths_shape,
+                                 neg_log_likelihood_shape, log_alpha_shape, ge::DT_FLOAT, ge::DT_INT32, {1}, {1023}, 0,
+                                 tiling, tiling_key, block_dim),
+              ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tiling_key, CTC_TILING_KEY_IS_FP32 | CTC_TILING_KEY_INT32_THREAD);
+    EXPECT_EQ(tiling.laInputStride, 2047);
+    EXPECT_EQ(tiling.blockDimX, 1024);
 }
 
 // Unsupported log_probs dtype (int32) is rejected.
