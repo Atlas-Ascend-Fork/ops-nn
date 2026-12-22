@@ -37,7 +37,7 @@ bool BatchMatMulV3AswBasicTiling::IsCapable()
     // 广播场景(batch子维不等)和bias带batch维的场景仅能由tensor api的广播模板承接，
     // 基础API模板的kernel不支持广播寻址和逐batch bias
     isBatchBias_ = batchInfo_->batchBias > 1UL;
-    if ((isBroadcast_ || isBatchBias_) && (args_.isAvoidTensorApi || compileInfo_.npuArch == NpuArch::DAV_RESV)) {
+    if ((isBroadcast_ || isBatchBias_) && compileInfo_.npuArch == NpuArch::DAV_RESV) {
         return false;
     }
     return true;
@@ -76,7 +76,7 @@ void BatchMatMulV3AswBasicTiling::CheckTensorApiSupport()
     bool isSplitK = !(isBroadcast_ || isBatchBias_) && isFp32 && !args_.isHf32 && isNdFormat &&
                     args_.kValue > fp32SplitKThreshold && fullLoad_ == MatMulV3FullLoad::NONE_FULL_LOAD;
     // 切K场景走基础API，其余场景切换tensor api实现；1952当前只支持基础API
-    apiLevel_ = (isBatchMatmul && !isSplitK && !args_.isAvoidTensorApi && compileInfo_.npuArch != NpuArch::DAV_RESV) ?
+    apiLevel_ = (isBatchMatmul && !isSplitK && compileInfo_.npuArch != NpuArch::DAV_RESV) ?
                     MatMulV3ApiLevel::TENSOR_LEVEL :
                     MatMulV3ApiLevel::BASIC_LEVEL;
     batchModel_ = (isBroadcast_ || isBatchBias_) ? MatMulV3BatchModel::BROADCAST_BATCH_MODEL :

@@ -36,7 +36,7 @@ MM_REGISTER_TILING_TEMPLATE(BatchMatMulV3, BatchMatMulV3AswAL1FullLoadBasicTilin
 
 bool BatchMatMulV3AswAL1FullLoadBasicTiling::TryBatchedResident()
 {
-    if (compileInfo_.npuArch != NpuArch::DAV_3510 || args_.isAvoidTensorApi) {
+    if (compileInfo_.npuArch != NpuArch::DAV_3510) {
         return false;
     }
     if (strcmp(context_->GetNodeType(), "BatchMatMulV3") != 0 || args_.hasBias) {
@@ -181,9 +181,8 @@ ge::graphStatus BatchMatMulV3AswAL1FullLoadBasicTiling::DoOpTiling()
 
         // DAV_RESV及CV自动融合当前只支持基础API
         bool isBatchMatmul = strcmp(context_->GetNodeType(), "BatchMatMulV3") == 0;
-        apiLevel_ = (args_.isAvoidTensorApi || compileInfo_.npuArch == NpuArch::DAV_RESV || !isBatchMatmul) ?
-                        MatMulV3ApiLevel::BASIC_LEVEL :
-                        MatMulV3ApiLevel::TENSOR_LEVEL;
+        apiLevel_ = (compileInfo_.npuArch == NpuArch::DAV_RESV || !isBatchMatmul) ? MatMulV3ApiLevel::BASIC_LEVEL :
+                                                                                    MatMulV3ApiLevel::TENSOR_LEVEL;
 
         return ge::GRAPH_SUCCESS;
     }

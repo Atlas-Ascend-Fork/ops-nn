@@ -316,7 +316,7 @@ void MatMulV3BasicAswtTiling::DoBL1FullLoad()
 void MatMulV3BasicAswtTiling::CheckApiLevelAndModel()
 {
     bool isMatmul = strcmp(context_->GetNodeType(), "MatMulV3") == 0;
-    apiLevel_ = (isMatmul && !args_.isAvoidTensorApi) ? MatMulV3ApiLevel::TENSOR_LEVEL : MatMulV3ApiLevel::BASIC_LEVEL;
+    apiLevel_ = isMatmul ? MatMulV3ApiLevel::TENSOR_LEVEL : MatMulV3ApiLevel::BASIC_LEVEL;
     // 非连续3D M轴slice单独设置model=slice, 2D slice走BASIC由kernel运行时判断
     auto selfDimNum = context_->GetInputShape(0)->GetOriginShape().GetDimNum();
     if (isSlice_ && selfDimNum == NUM_THREE) {
@@ -335,7 +335,7 @@ ge::graphStatus MatMulV3BasicAswtTiling::DoOpTiling()
     // Slice标记需要在全载和Fixpipe分支选择前统一初始化，避免分支遗漏拦截
     isSlice_ = MatMulV3TilingHelper::IsSelfNonContiguous(context_);
     bool isMatmul = strcmp(context_->GetNodeType(), "MatMulV3") == 0;
-    bool isTensorApi = isMatmul && !args_.isAvoidTensorApi && compileInfo_.npuArch != NpuArch::DAV_RESV;
+    bool isTensorApi = isMatmul && compileInfo_.npuArch != NpuArch::DAV_RESV;
     isSplitK_ = MatMulV3TilingHelper::IsSplitSingleCoreK(compileInfo_, args_, isTensorApi);
     l0C2Out_ = MatMulV3TilingHelper::GetL0C2Out(compileInfo_, args_, runInfo_, isSplitK_, context_->GetPlatformInfo());
     if (CheckAL1FullLoad()) {
