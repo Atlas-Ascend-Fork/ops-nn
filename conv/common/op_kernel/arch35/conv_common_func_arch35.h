@@ -262,6 +262,22 @@ struct ConvPreProcess {
                     if (self->ctx.enableVectorQuant) {
                         self->ctx.scaleL1 = self->ctx.queueScaleL1.template AllocTensor<typename Intf::ScaleT>();
                         if constexpr (Intf::isExtendConv2d) {
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 5162)
+                            // 5162：取消首组多块预装，每个 group 在此重新装载当前组的 scale（单块，
+                            // GM 基址已由 DealFixpiepParams 逐组重指），fixpipe 侧
+                            // GetExtendConv2dScaleL1Addr 同步去掉 groupOptIter 组偏移
+                            if (self->ctx.convTilingData->quantMode0 ==
+                                static_cast<uint8_t>(QuantModeType::VECTOR_QUANT)) {
+                                self->ctx.loadScaleL1Ins.LoadChannelWiseL1FullLoad(self->ctx.scaleL1, self->ctx.scalegm,
+                                                                                   scaleLoadNum, 0, 1);
+                            }
+                            if (self->ctx.convTilingData->quantMode1 ==
+                                static_cast<uint8_t>(QuantModeType::VECTOR_QUANT)) {
+                                self->ctx.loadScaleL1Ins.LoadChannelWiseL1FullLoad(
+                                    self->ctx.scaleL1[self->ctx.scale1L1offset], self->ctx.scale1gm, scaleLoadNum, 0,
+                                    1);
+                            }
+#else
                             // 首组一次性装载本核所有组的 scale，后续组由 fixpipe 的 groupOptIter
                             // 偏移直接索引 L1 已有数据。本分支位于 fixpParamsFullLoadFlag 门控内，
                             // 非 fullLoad 场景走 IterateBiasScale 每组重装载（L1 按单组分配、无组偏移）。
@@ -291,6 +307,7 @@ struct ConvPreProcess {
                                         0, scaleBlockCountExt);
                                 }
                             }
+#endif
                         } else if constexpr (Intf::isConv3D) {
                             // conv3D 的组推进走 DealFixpiepParams 的 GM 逐组重指（SetScale），
                             // fixpipe 经 GetScaleL1Addr 恒从 L1 头部索引，每组重装载当前组单块即可，

@@ -429,11 +429,14 @@ __aicore__ inline uint64_t CopyOutToolsHWMode<Intf, OutputT, FixpipeIdx>::GetExt
         return 0;
     }
     if (self_->ctx.convTilingData->fixpParamsFullLoadFlag) {
+        // 5162：scale L1 由 ConvPreProcess 按 group 逐组重装载（单块），不叠加 groupOptIter 组偏移
+#if !(defined(__NPU_ARCH__) && (__NPU_ARCH__ == 5162))
         if constexpr (Intf::groupOptFlag) {
             return static_cast<uint64_t>(self_->ctx.groupOptIter) * self_->ctx.convTilingData->singleCoreCo +
                    self_->ctx.nBL1Iter * self_->ctx.convTilingData->nBL1 +
                    self_->ctx.nL0Iter * self_->ctx.convTilingData->nL0;
         }
+#endif
         return self_->ctx.nBL1Iter * self_->ctx.convTilingData->nBL1 +
                self_->ctx.nL0Iter * self_->ctx.convTilingData->nL0;
     }
