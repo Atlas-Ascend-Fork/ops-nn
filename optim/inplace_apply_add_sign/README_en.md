@@ -114,6 +114,9 @@ Here `sign(x)` follows the numpy.sign semantics: +1 when x>0, -1 when x<0, 0 whe
 - The three tensor inputs var, m, and grad must have the same shape and data type.
 - lr, alpha, sign_decay, and beta must be scalars: both rank=0 scalars and scalar tensors with shape (1,) are accepted.
 - The rank of tensor inputs is not limited.
+- float32 rounding: When the operator computes the updates of m and var in float32, the multiply-add operations in m_out and var_out are rounded only once (fused multiply-add). Compared with a step-by-step float32 evaluation that computes the multiplication and the addition (subtraction) separately and rounds each of them, the results may differ in the last bit. This is normal.
+- sign discontinuity: The update of var depends on sign(m_out), where m_out is the updated value of m. When m_out is close to 0, sign is discontinuous there, and float32 rounding may turn m_out into 0 or give it the opposite sign to the exact value. On a very small number of isolated elements, the output of var can therefore differ from a high-precision reference by approximately $|lr \times sign\_decay \times grad|$ (when m_out becomes 0) or twice that value (when m_out takes the opposite sign). This is an inherent property of the formula, not a computation error.
+- Value range: When float32 inputs (such as lr and sign_decay) are close in magnitude to the largest representable float32 value (approximately $3.4 \times 10^{38}$), intermediate quantities (such as $alpha + sign\_decay \times sign(grad) \times sign(m\_out)$ and its product with lr) can exceed the float32 range and overflow to Inf or NaN. This is a range limitation of the float32 data type. Avoid such extreme inputs.
 
 ## Invocation Description
 
