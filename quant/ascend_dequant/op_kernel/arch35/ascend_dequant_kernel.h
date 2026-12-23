@@ -24,7 +24,7 @@
 //   prototype declares.
 // CONTENTS:
 //   - DequantScaleVF<HAS_RELU, HAS_SQRT>  : register chain Mul -> [Maxs] -> [Mul],
-//                                           entered only through asc_vf_call.
+//                                           entered only through AscendC::VF_CALL.
 //   - GetCoreRange / GetUBSplitRange / FlatToEffectiveCoord / CalcOffset /
 //     FillNdDmaLoopInfo                  : tiling-coordinate helpers.
 //   - AscendDequantKernel<T, RANK>       : Init / Process / CopyInBrc / CastIn /
@@ -359,15 +359,19 @@ private:
 
         if (td_->reluFlag != 0) {
             if (td_->sqrtMode != 0) {
-                asc_vf_call<DequantScaleVF<true, true>>(dstAddr, x32Addr, sAddr, elemCnt, oneRepeatSize, repeatTimes);
+                AscendC::VF_CALL<DequantScaleVF<true, true>>(dstAddr, x32Addr, sAddr, elemCnt, oneRepeatSize,
+                                                             repeatTimes);
             } else {
-                asc_vf_call<DequantScaleVF<true, false>>(dstAddr, x32Addr, sAddr, elemCnt, oneRepeatSize, repeatTimes);
+                AscendC::VF_CALL<DequantScaleVF<true, false>>(dstAddr, x32Addr, sAddr, elemCnt, oneRepeatSize,
+                                                              repeatTimes);
             }
         } else {
             if (td_->sqrtMode != 0) {
-                asc_vf_call<DequantScaleVF<false, true>>(dstAddr, x32Addr, sAddr, elemCnt, oneRepeatSize, repeatTimes);
+                AscendC::VF_CALL<DequantScaleVF<false, true>>(dstAddr, x32Addr, sAddr, elemCnt, oneRepeatSize,
+                                                              repeatTimes);
             } else {
-                asc_vf_call<DequantScaleVF<false, false>>(dstAddr, x32Addr, sAddr, elemCnt, oneRepeatSize, repeatTimes);
+                AscendC::VF_CALL<DequantScaleVF<false, false>>(dstAddr, x32Addr, sAddr, elemCnt, oneRepeatSize,
+                                                               repeatTimes);
             }
         }
     }

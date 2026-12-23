@@ -288,7 +288,7 @@ private:
         __ubuf__ T1* scaleLocalAddr = (__ubuf__ T1*)scaleLocal.GetPhyAddr();
         __ubuf__ T2* offsetLocalAddr = (__ubuf__ T2*)offsetLocal.GetPhyAddr();
         __ubuf__ yCopyDtype* outLocalAddr = (__ubuf__ yCopyDtype*)outLocal.GetPhyAddr();
-        uint16_t VL = AscendC::VECTOR_REG_WIDTH / sizeof(float);
+        constexpr uint16_t VL = AscendC::VECTOR_REG_WIDTH / sizeof(float);
         __VEC_SCOPE__
         {
             // x: fp32, fp16, bf16
@@ -520,8 +520,17 @@ private:
                             QuantizeBase<T, T1, T2, U, DivMode, RoundMode, SqrtMode>::CAST_TRAIT_F16_TO_I8>(
                             (AscendC::Reg::RegTensor<int4x2_t>&)vregTmp2Y, (AscendC::Reg::RegTensor<half>&)vregTmp1Y,
                             mask);
-                        AscendC::Reg::StoreAlign<yCopyDtype, AscendC::Reg::StoreDist::DIST_PACK4_B32>(
-                            outLocalAddr + (i * VL / 2 + j * tilingData_.baseLen), vregTmp2Y, mask4Int4);
+                        // 32 = UB block size; DIST_PACK4_B32 aligns to min(32, VL) bytes, int4 step is VL / 2
+                        if constexpr (((VL / 2) % ((VL < 32) ? VL : 32)) != 0) {
+                            AscendC::Reg::RegTensor<yCopyDtype> vPacked;
+                            AscendC::Reg::Squeeze<yCopyDtype, AscendC::Reg::GatherMaskMode::NO_STORE_REG>(
+                                vPacked, vregTmp2Y, mask4Int4);
+                            AscendC::Reg::Store<yCopyDtype>(outLocalAddr + (i * VL / 2 + j * tilingData_.baseLen),
+                                                            vPacked, VL / 2);
+                        } else {
+                            AscendC::Reg::StoreAlign<yCopyDtype, AscendC::Reg::StoreDist::DIST_PACK4_B32>(
+                                outLocalAddr + (i * VL / 2 + j * tilingData_.baseLen), vregTmp2Y, mask4Int4);
+                        }
                     }
                 }
             }

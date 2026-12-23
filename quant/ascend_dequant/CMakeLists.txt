@@ -9,9 +9,9 @@
 # ----------------------------------------------------------------------------
 
 # 设置算子定义时支持的芯片类型
-set(SUPPORT_COMPUTE_UNIT "dav_3510" "mc62" "dav_9201" "dav_9202")
+set(SUPPORT_COMPUTE_UNIT "dav_3510" "mc62" "dav_9201" "dav_9202" "ascend5162")
 # 设置每种芯片类型对应的tiling文件目录，即采用op_host目录下哪个文件夹下的tiling文件编译
-set(SUPPORT_TILING_DIR "arch35" "arch35" "arch35" "arch35")
+set(SUPPORT_TILING_DIR "arch35" "arch35" "arch35" "arch35" "arch35")
 
 add_all_modules_sources(
     OPTYPE ascend_dequant
@@ -23,6 +23,11 @@ add_all_modules_sources(
 add_kernel_sources(
     KERNEL_SRC arch35/ascend_dequant.cpp
     COMPUTE_UNITS dav_3510 dav_9201 dav_9202
+)
+
+add_kernel_sources(
+    KERNEL_SRC arch35/ascend_dequant.cpp
+    COMPUTE_UNITS ascend5162
 )
 
 if ((UT_TEST_ALL OR OP_KERNEL_UT) AND NOT UT_DONE)

@@ -212,7 +212,7 @@ __aicore__ inline void QuantizePerChannelNddmaRegbase<T, T1, T2, U, DivMode, Rou
     __ubuf__ T1* scaleLocalAddr = (__ubuf__ T1*)sLocal.GetPhyAddr();
     __ubuf__ yCopyDtype* outLocalAddr = (__ubuf__ yCopyDtype*)outLocal.GetPhyAddr();
 
-    uint16_t VL = AscendC::VECTOR_REG_WIDTH / sizeof(float);
+    constexpr uint16_t VL = AscendC::VECTOR_REG_WIDTH / sizeof(float);
     __ubuf__ T2* offsetLocalAddr = (__ubuf__ T2*)oLocal.GetPhyAddr();
 
     // has offset
@@ -398,8 +398,16 @@ __aicore__ inline void QuantizePerChannelNddmaRegbase<T, T1, T2, U, DivMode, Rou
                 AscendC::Reg::Cast<int4x2_t, half,
                                    QuantizeBase<T, T1, T2, U, DivMode, RoundMode, SqrtMode>::CAST_TRAIT_F16_TO_I8>(
                     (AscendC::Reg::RegTensor<int4x2_t>&)vregTmp2Y, (AscendC::Reg::RegTensor<half>&)vregTmp1Y, mask);
-                AscendC::Reg::StoreAlign<yCopyDtype, AscendC::Reg::StoreDist::DIST_PACK4_B32>(
-                    outLocalAddr + (i * VL / 2), vregTmp2Y, mask4Int4);
+                // 32 = UB block size; DIST_PACK4_B32 aligns to min(32, VL) bytes, int4 step is VL / 2
+                if constexpr (((VL / 2) % ((VL < 32) ? VL : 32)) != 0) {
+                    AscendC::Reg::RegTensor<yCopyDtype> vPacked;
+                    AscendC::Reg::Squeeze<yCopyDtype, AscendC::Reg::GatherMaskMode::NO_STORE_REG>(vPacked, vregTmp2Y,
+                                                                                                  mask4Int4);
+                    AscendC::Reg::Store<yCopyDtype>(outLocalAddr + (i * VL / 2), vPacked, VL / 2);
+                } else {
+                    AscendC::Reg::StoreAlign<yCopyDtype, AscendC::Reg::StoreDist::DIST_PACK4_B32>(
+                        outLocalAddr + (i * VL / 2), vregTmp2Y, mask4Int4);
+                }
             }
         }
     }
