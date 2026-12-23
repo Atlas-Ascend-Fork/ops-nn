@@ -8,7 +8,6 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------
 
-message(STATUS "=== Debug: start ops.norm.group_norm.op_host.CMakeLists.txt ")
 
 set(SUPPORT_COMPUTE_UNIT "ascend950" "dav_9201" "dav_9202")
 set(SUPPORT_TILING_DIR "arch35" "arch35" "arch35")

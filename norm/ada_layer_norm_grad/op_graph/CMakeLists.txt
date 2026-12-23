@@ -7,5 +7,4 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 #/
 
-message(STATUS "=== Debug: start ops.norm.ada_layer_norm_grad.graph_plugin.CMakeLists.txt ")
 add_graph_plugin_sources()
