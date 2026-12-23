@@ -38,7 +38,8 @@ class GemmSymmOpBuilder(OpBuilder):
     def schema(self) -> str:
         return (
             "gemm_symm(Tensor a, Tensor b, Tensor? c=None, *, float alpha=1.0, float beta=1.0, "
-            'bool transpose_a=False, bool transpose_b=False, str symm_type="full", int cube_math_type=0) -> Tensor'
+            'bool transpose_a=False, bool transpose_b=False, bool is_inplace=True, str fill_mode="up", '
+            'str side="left", int cube_math_type=0) -> Tensor'
         )
 
     def register_meta(self):
@@ -52,9 +53,17 @@ class GemmSymmOpBuilder(OpBuilder):
             beta=1.0,
             transpose_a=False,
             transpose_b=False,
-            symm_type="full",
+            is_inplace=True,
+            fill_mode="up",
+            side="left",
             cube_math_type=0,
         ):
+            if is_inplace:
+                raise ValueError("is_inplace only supports False (non-inplace mode).")
+            if fill_mode != "full":
+                raise ValueError('fill_mode must be "full" when is_inplace=False.')
+            if side != "out":
+                raise ValueError('side must be "out" when is_inplace=False.')
             m = a.size(-1) if transpose_a else a.size(-2)
             out_shape = (a.size(0), m, m) if a.dim() == 3 else (m, m)
             return torch.empty(out_shape, dtype=a.dtype, device="meta")
@@ -74,10 +83,28 @@ def gemm_symm(
     beta=1.0,
     transpose_a=False,
     transpose_b=False,
-    symm_type="full",
+    is_inplace=True,
+    fill_mode="up",
+    side="left",
     cube_math_type=0,
 ):
+    if is_inplace:
+        raise ValueError("is_inplace only supports False (non-inplace mode).")
+    if fill_mode != "full":
+        raise ValueError('fill_mode must be "full" when is_inplace=False.')
+    if side != "out":
+        raise ValueError('side must be "out" when is_inplace=False.')
     op_module = gemm_symm_builder.load()
     return op_module.gemm_symm(
-        a, b, c, alpha, beta, transpose_a, transpose_b, symm_type, cube_math_type
+        a,
+        b,
+        c,
+        alpha,
+        beta,
+        transpose_a,
+        transpose_b,
+        is_inplace,
+        fill_mode,
+        side,
+        cube_math_type,
     )

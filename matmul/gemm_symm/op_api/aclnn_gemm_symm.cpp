@@ -37,7 +37,9 @@ struct GemmSymmParams {
     const aclScalar* betaOptional{nullptr};
     bool transposeA{false};
     bool transposeB{false};
+    bool isInplace{false};
     const char* fillMode{nullptr};
+    const char* side{nullptr};
     int8_t cubeMathType{0};
 };
 
@@ -83,8 +85,18 @@ aclnnStatus CheckParams(const GemmSymmParams& params)
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "c must match a in dtype and rank.");
         return ACLNN_ERR_PARAM_INVALID;
     }
-    if (params.fillMode != nullptr && std::string(params.fillMode) != "full") {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "fillMode only supports full.");
+    if (params.isInplace) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "isInplace only supports false (non-inplace mode).");
+        return ACLNN_ERR_PARAM_INVALID;
+    }
+    const char* fillMode = params.fillMode == nullptr ? "full" : params.fillMode;
+    if (std::string(fillMode) != "full") {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "fillMode must be full in non-inplace mode.");
+        return ACLNN_ERR_PARAM_INVALID;
+    }
+    const char* side = params.side == nullptr ? "out" : params.side;
+    if (std::string(side) != "out") {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "side must be out in non-inplace mode.");
         return ACLNN_ERR_PARAM_INVALID;
     }
     if (params.cubeMathType < 0 || params.cubeMathType > 4) {
@@ -150,16 +162,17 @@ extern "C" {
 
 aclnnStatus aclnnGemmSymmGetWorkspaceSize(const aclTensor* a, const aclTensor* b, const aclTensor* c, aclTensor* y,
                                           const aclScalar* alphaOptional, const aclScalar* betaOptional,
-                                          bool transposeA, bool transposeB, const char* fillMode, int8_t cubeMathType,
-                                          uint64_t* workspaceSize, aclOpExecutor** executor)
+                                          bool transposeA, bool transposeB, bool isInplace, const char* fillMode,
+                                          const char* side, int8_t cubeMathType, uint64_t* workspaceSize,
+                                          aclOpExecutor** executor)
 {
     L2_DFX_PHASE_1(aclnnGemmSymm, DFX_IN(a, b, c, alphaOptional, betaOptional, cubeMathType), DFX_OUT(y));
     OP_CHECK_COMM_INPUT(workspaceSize, executor);
     auto uniqueExecutor = CREATE_EXECUTOR();
     CHECK_RET(uniqueExecutor.get() != nullptr, ACLNN_ERR_INNER_CREATE_EXECUTOR);
-    auto ret = BuildGraph(
-        GemmSymmParams{a, b, c, y, alphaOptional, betaOptional, transposeA, transposeB, fillMode, cubeMathType},
-        uniqueExecutor.get());
+    auto ret = BuildGraph(GemmSymmParams{a, b, c, y, alphaOptional, betaOptional, transposeA, transposeB, isInplace,
+                                         fillMode, side, cubeMathType},
+                          uniqueExecutor.get());
     CHECK_RET(ret == ACLNN_SUCCESS, ret);
     *workspaceSize = uniqueExecutor->GetWorkspaceSize();
     uniqueExecutor.ReleaseTo(executor);

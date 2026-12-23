@@ -39,7 +39,7 @@ public:
         this->Attr("beta").AttrType(OPTIONAL).Float(1.0f);
         this->Attr("transpose_a").AttrType(OPTIONAL).Bool(false);
         this->Attr("transpose_b").AttrType(OPTIONAL).Bool(false);
-        this->Attr("symm_type").AttrType(OPTIONAL).String("full");
+        this->Attr("fill_mode").AttrType(OPTIONAL).String("full");
         this->Attr("op_impl_mode").AttrType(OPTIONAL).Int(0x1);
 
         OpAICoreConfig config;

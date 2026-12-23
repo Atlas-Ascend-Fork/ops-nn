@@ -40,7 +40,7 @@ struct GemmSymmTilingParam {
     float beta{1.0F};
     bool transA{false};
     bool transB{false};
-    string symmType{"full"};
+    string fillMode{"full"};
     ge::DataType dtype{ge::DT_BF16};
     ge::graphStatus expectStatus{ge::GRAPH_SUCCESS};
     uint32_t expectM{0};
@@ -102,7 +102,7 @@ void RunTilingCase(const GemmSymmTilingParam& param)
                                   {"beta", Ops::NN::AnyValue::CreateFrom<float>(param.beta)},
                                   {"transpose_a", Ops::NN::AnyValue::CreateFrom<bool>(param.transA)},
                                   {"transpose_b", Ops::NN::AnyValue::CreateFrom<bool>(param.transB)},
-                                  {"symm_type", Ops::NN::AnyValue::CreateFrom<std::string>(param.symmType)},
+                                  {"fill_mode", Ops::NN::AnyValue::CreateFrom<std::string>(param.fillMode)},
                                   {"op_impl_mode", Ops::NN::AnyValue::CreateFrom<int64_t>(param.cubeMathType)}})
                       .NodeInputTd(0, param.dtype, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(1, param.dtype, ge::FORMAT_ND, ge::FORMAT_ND)
@@ -123,7 +123,7 @@ void RunTilingCase(const GemmSymmTilingParam& param)
                                  {"beta", Ops::NN::AnyValue::CreateFrom<float>(param.beta)},
                                  {"transpose_a", Ops::NN::AnyValue::CreateFrom<bool>(param.transA)},
                                  {"transpose_b", Ops::NN::AnyValue::CreateFrom<bool>(param.transB)},
-                                 {"symm_type", Ops::NN::AnyValue::CreateFrom<std::string>(param.symmType)},
+                                 {"fill_mode", Ops::NN::AnyValue::CreateFrom<std::string>(param.fillMode)},
                                  {"op_impl_mode", Ops::NN::AnyValue::CreateFrom<int64_t>(param.cubeMathType)}})
                      .NodeInputTd(0, param.dtype, ge::FORMAT_ND, ge::FORMAT_ND)
                      .NodeInputTd(1, param.dtype, ge::FORMAT_ND, ge::FORMAT_ND)
@@ -690,17 +690,17 @@ static const GemmSymmTilingParam kCases[] = {
      0,
      1,
      1},
-    {"reject_symm_type",
+    {"reject_fill_mode",
      {32, 16},
      {16, 32},
      {32, 32},
-     {1, 1},
+     {32, 32},
      true,
      1.0F,
      1.0F,
      false,
      false,
-     "upper",
+     "up",
      ge::DT_BF16,
      ge::GRAPH_FAILED,
      0,

@@ -46,7 +46,9 @@ aclnnStatus aclnnGemmSymmGetWorkspaceSize(
   const aclScalar *betaOptional,
   bool            transposeA,
   bool            transposeB,
+  bool            isInplace,
   const char      *fillMode,
+  const char      *side,
   int8_t          cubeMathType,
   uint64_t        *workspaceSize,
   aclOpExecutor   **executor)
@@ -170,10 +172,30 @@ aclnnStatus aclnnGemmSymm(
       <td>-</td>
     </tr>
     <tr>
+      <td>isInplace</td>
+      <td>输入</td>
+      <td>是否原地累加。</td>
+      <td>当前仅支持false（非inplace模式）；传入true返回参数错误。</td>
+      <td>BOOL</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+    </tr>
+    <tr>
       <td>fillMode</td>
       <td>输入</td>
       <td>输出区域模式。</td>
-      <td>可传 nullptr 或 "full"。当前只写出完整对称矩阵，传入其他字符串返回参数错误。</td>
+      <td>非inplace模式下仅支持"full"（空指针按"full"处理），传入其他值返回参数错误。</td>
+      <td>STRING</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+    </tr>
+    <tr>
+      <td>side</td>
+      <td>输入</td>
+      <td>对称矩阵位置。</td>
+      <td>非inplace模式下仅支持"out"（空指针按"out"处理），传入其他值返回参数错误。</td>
       <td>STRING</td>
       <td>-</td>
       <td>-</td>
@@ -237,8 +259,8 @@ aclnnStatus aclnnGemmSymm(
       <td>β 不为 0 时 c 是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="5">161002</td>
+      <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="7">161002</td>
       <td>a、b、c、y 的数据类型不是 FLOAT16 或 BFLOAT16，彼此不一致，或数据格式不在支持的范围之内。</td>
     </tr>
     <tr>
@@ -248,7 +270,13 @@ aclnnStatus aclnnGemmSymm(
       <td>m、k 或 batch 超出取值范围，或 b、y 的 shape 与 a 不匹配。</td>
     </tr>
     <tr>
-      <td>fillMode 不是空指针且不为 "full"。</td>
+      <td>isInplace为true（当前仅支持false）。</td>
+    </tr>
+    <tr>
+      <td>fillMode不是空指针且不为"full"。</td>
+    </tr>
+    <tr>
+      <td>side不是空指针且不为"out"。</td>
     </tr>
     <tr>
       <td>cubeMathType 不在 0 到 4 之间。</td>
@@ -319,7 +347,7 @@ aclnnStatus aclnnGemmSymm(
 - k 为 0 或 α 为 0 时跳过矩阵乘，输出为 β × C。此时若 β 也为 0，输出为全 0。
 - β 不为 0 时必须传入 c。调用方需要保证 A @ B 对称；β 不为 0 时，输出的对称性还依赖 C 对称。
 - y 是独立输出，不原地更新 c。
-- fillMode 只支持空指针或 "full"。
+- isInplace当前仅支持false；非inplace模式下fillMode只支持"full"（空指针按"full"处理），side只支持"out"（空指针按"out"处理）。
 
 ## 调用示例
 
@@ -424,7 +452,7 @@ int main() {
 
   uint64_t workspaceSize = 0;
   aclOpExecutor* executor = nullptr;
-  ret = aclnnGemmSymmGetWorkspaceSize(a, b, nullptr, y, alpha, beta, false, false, "full", 0, &workspaceSize, &executor);
+  ret = aclnnGemmSymmGetWorkspaceSize(a, b, nullptr, y, alpha, beta, false, false, false, "full", "out", 0, &workspaceSize, &executor);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnGemmSymmGetWorkspaceSize failed. ERROR: %d\n", ret); return ret);
   void* workspaceAddr = nullptr;
   if (workspaceSize > 0) {

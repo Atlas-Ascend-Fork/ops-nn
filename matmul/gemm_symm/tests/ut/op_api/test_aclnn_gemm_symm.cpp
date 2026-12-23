@@ -23,7 +23,7 @@ namespace {
 constexpr int64_t kAboveDimLimit = static_cast<int64_t>(INT32_MAX) + 1;
 
 void ExpectWorkspaceStatus(const TensorDesc& aDesc, const TensorDesc& bDesc, const TensorDesc& outputDesc,
-                           aclnnStatus expectedStatus)
+                           aclnnStatus expectedStatus, const char* fillMode = "full")
 {
     op::SocVersionManager socVersionManager(op::SocVersion::ASCEND950);
     const auto a = aDesc.ToAclType();
@@ -33,7 +33,7 @@ void ExpectWorkspaceStatus(const TensorDesc& aDesc, const TensorDesc& bDesc, con
     uint64_t workspaceSize = 0;
     aclOpExecutor* executor = nullptr;
     const auto status = aclnnGemmSymmGetWorkspaceSize(a.get(), b.get(), c.get(), y.get(), nullptr, nullptr, false,
-                                                      false, "full", 0, &workspaceSize, &executor);
+                                                      false, false, fillMode, "out", 0, &workspaceSize, &executor);
     const std::unique_ptr<aclOpExecutor, decltype(&aclDestroyAclOpExecutor)> executorGuard(executor,
                                                                                            aclDestroyAclOpExecutor);
 
@@ -42,6 +42,20 @@ void ExpectWorkspaceStatus(const TensorDesc& aDesc, const TensorDesc& bDesc, con
 }
 
 } // namespace
+
+TEST(GemmSymmApiTest, AcceptDefaultFillMode)
+{
+    ExpectWorkspaceStatus(TensorDesc({32, 16}, ACL_FLOAT16, ACL_FORMAT_ND),
+                          TensorDesc({16, 32}, ACL_FLOAT16, ACL_FORMAT_ND),
+                          TensorDesc({32, 32}, ACL_FLOAT16, ACL_FORMAT_ND), ACLNN_SUCCESS, nullptr);
+}
+
+TEST(GemmSymmApiTest, RejectTriangularFillMode)
+{
+    ExpectWorkspaceStatus(TensorDesc({32, 16}, ACL_FLOAT16, ACL_FORMAT_ND),
+                          TensorDesc({16, 32}, ACL_FLOAT16, ACL_FORMAT_ND),
+                          TensorDesc({32, 32}, ACL_FLOAT16, ACL_FORMAT_ND), ACLNN_ERR_PARAM_INVALID, "up");
+}
 
 TEST(GemmSymmApiTest, AcceptKAtInt32Max)
 {

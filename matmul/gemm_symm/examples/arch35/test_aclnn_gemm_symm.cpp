@@ -151,8 +151,8 @@ int RunGemmSymm(aclrtStream& stream, bool transposeA, bool transposeB)
 
     uint64_t workspaceSize = 0;
     aclOpExecutor* executor = nullptr;
-    ret = aclnnGemmSymmGetWorkspaceSize(a, b, c, y, alpha, beta, transposeA, transposeB, "full", 0, &workspaceSize,
-                                        &executor);
+    ret = aclnnGemmSymmGetWorkspaceSize(a, b, c, y, alpha, beta, transposeA, transposeB, false, "full", "out", 0,
+                                        &workspaceSize, &executor);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnGemmSymmGetWorkspaceSize failed. ERROR: %d\n", ret); return ret);
     void* workspaceAddr = nullptr;
     std::unique_ptr<void, aclError (*)(void*)> workspaceAddrPtr(nullptr, aclrtFree);

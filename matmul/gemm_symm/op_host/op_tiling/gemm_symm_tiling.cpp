@@ -26,7 +26,7 @@ constexpr uint32_t kAttrAlpha = 0;
 constexpr uint32_t kAttrBeta = 1;
 constexpr uint32_t kAttrTransA = 2;
 constexpr uint32_t kAttrTransB = 3;
-constexpr uint32_t kAttrSymmType = 4;
+constexpr uint32_t kAttrFillMode = 4;
 constexpr uint32_t kAttrImplMode = 5;
 constexpr uint32_t kTileStep = 64;
 constexpr uint32_t kRowAlignment = 16;
@@ -39,7 +39,7 @@ constexpr uint32_t kTaskOverhead = 500000;
 constexpr int64_t kCubeMathFp32Add = 4;
 constexpr size_t kRank2 = 2;
 constexpr size_t kRank3 = 3;
-const char* kSymmTypeFull = "full";
+constexpr char kFillModeFull[] = "full";
 
 int64_t DimM(const gert::Shape& shape, bool transposed)
 {
@@ -149,13 +149,13 @@ static ge::graphStatus GemmSymmDoTiling(gert::TilingContext* context)
     const auto* transBAttr = attrs->GetAttrPointer<bool>(kAttrTransB);
     const auto* alphaAttr = attrs->GetAttrPointer<float>(kAttrAlpha);
     const auto* betaAttr = attrs->GetAttrPointer<float>(kAttrBeta);
-    const auto* symmType = attrs->GetAttrPointer<char>(kAttrSymmType);
+    const auto* fillMode = attrs->GetAttrPointer<char>(kAttrFillMode);
     const bool transA = transAAttr != nullptr && *transAAttr;
     const bool transB = transBAttr != nullptr && *transBAttr;
     const float alpha = alphaAttr != nullptr ? *alphaAttr : 1.0F;
     const float beta = betaAttr != nullptr ? *betaAttr : 1.0F;
-    if (symmType != nullptr && std::string(symmType) != kSymmTypeFull) {
-        OP_LOGE(context->GetNodeName(), "symm_type only supports full");
+    if (fillMode != nullptr && std::string(fillMode) != kFillModeFull) {
+        OP_LOGE(context->GetNodeName(), "fill_mode only supports full");
         return ge::GRAPH_FAILED;
     }
     const gert::Shape& a = aShape->GetStorageShape();

@@ -46,7 +46,9 @@ aclnnStatus aclnnGemmSymmGetWorkspaceSize(
   const aclScalar *betaOptional,
   bool            transposeA,
   bool            transposeB,
+  bool            isInplace,
   const char      *fillMode,
+  const char      *side,
   int8_t          cubeMathType,
   uint64_t        *workspaceSize,
   aclOpExecutor   **executor)
@@ -170,10 +172,30 @@ aclnnStatus aclnnGemmSymm(
       <td>-</td>
     </tr>
     <tr>
+      <td>isInplace</td>
+      <td>Input</td>
+      <td>Whether to accumulate in place.</td>
+      <td>Currently supports only false (non-inplace mode); true returns a parameter error.</td>
+      <td>BOOL</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+    </tr>
+    <tr>
       <td>fillMode</td>
       <td>Input</td>
       <td>Output region mode.</td>
-      <td>Pass nullptr or "full". Only the full symmetric matrix is written. Any other string returns a parameter error.</td>
+      <td>Non-inplace mode supports only "full" (a null pointer is treated as "full"); any other value returns a parameter error.</td>
+      <td>STRING</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+    </tr>
+    <tr>
+      <td>side</td>
+      <td>Input</td>
+      <td>Position of the symmetric matrix.</td>
+      <td>Non-inplace mode supports only "out" (a null pointer is treated as "out"); any other value returns a parameter error.</td>
       <td>STRING</td>
       <td>-</td>
       <td>-</td>
@@ -237,8 +259,8 @@ aclnnStatus aclnnGemmSymm(
       <td>c is a null pointer when β is not 0.</td>
     </tr>
     <tr>
-      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="5">161002</td>
+      <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="7">161002</td>
       <td>The data type is not FLOAT16 or BFLOAT16, a, b, c, and y do not share one data type, or the data format is not supported.</td>
     </tr>
     <tr>
@@ -248,7 +270,13 @@ aclnnStatus aclnnGemmSymm(
       <td>m, k, or batch is outside its valid range, or the shape of b or y does not match a.</td>
     </tr>
     <tr>
+      <td>isInplace is true (currently only false is supported).</td>
+    </tr>
+    <tr>
       <td>fillMode is not a null pointer and is not "full".</td>
+    </tr>
+    <tr>
+      <td>side is not a null pointer and is not "out".</td>
     </tr>
     <tr>
       <td>cubeMathType is outside 0 to 4.</td>
@@ -319,7 +347,7 @@ aclnnStatus aclnnGemmSymm(
 - When k is 0 or α is 0, the matmul is skipped and the output is β × C. If β is also 0, the output is all zeros.
 - c is required when β is not 0. The caller must guarantee that A @ B is symmetric. When β is not 0, symmetry of the output also depends on C being symmetric.
 - y is an independent output. c is not updated in place.
-- fillMode accepts only a null pointer or "full".
+- isInplace currently supports only false; non-inplace mode requires fillMode "full" (a null pointer is treated as "full") and side "out" (a null pointer is treated as "out").
 
 ## Sample
 
@@ -424,7 +452,7 @@ int main() {
 
   uint64_t workspaceSize = 0;
   aclOpExecutor* executor = nullptr;
-  ret = aclnnGemmSymmGetWorkspaceSize(a, b, nullptr, y, alpha, beta, false, false, "full", 0, &workspaceSize, &executor);
+  ret = aclnnGemmSymmGetWorkspaceSize(a, b, nullptr, y, alpha, beta, false, false, false, "full", "out", 0, &workspaceSize, &executor);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnGemmSymmGetWorkspaceSize failed. ERROR: %d\n", ret); return ret);
   void* workspaceAddr = nullptr;
   if (workspaceSize > 0) {

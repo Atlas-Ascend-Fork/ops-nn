@@ -9,7 +9,9 @@ The two-phase aclnn interfaces are `aclnnGemmSymmGetWorkspaceSize` and `aclnnGem
 Torch:
 
 ```python
-torch.ops.cann_ops_nn.gemm_symm(a, b, c, alpha=1.0, beta=1.0, transpose_a=False, transpose_b=False)
+torch.ops.cann_ops_nn.gemm_symm(a, b, c, alpha=1.0, beta=1.0, transpose_a=False, transpose_b=False, is_inplace=True, fill_mode="up", side="left", cube_math_type=0)
 ```
+
+This version supports only non-inplace mode. Explicitly pass `is_inplace=False`, `fill_mode="full"`, and `side="out"`.
 
 `c` may be `None`, in which case `beta` must be 0. When `k == 0`, the matmul is skipped and the result is `beta * C`.

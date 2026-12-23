@@ -25,9 +25,9 @@ const aclTensor* GemmSymm(const aclTensor* a, const aclTensor* b, const aclTenso
 {
     L0_DFX(GemmSymm, a, b, c, y, alpha, beta, transposeA, transposeB, cubeMathType);
     const int64_t opImplMode = cubeMathType;
-    const char* symmType = fillMode == nullptr ? "full" : fillMode;
+    const char* resolvedFillMode = fillMode == nullptr ? "full" : fillMode;
     auto ret = ADD_TO_LAUNCHER_LIST_AICORE(GemmSymm, OP_INPUT(a, b, c), OP_OUTPUT(y),
-                                           OP_ATTR(alpha, beta, transposeA, transposeB, symmType, opImplMode));
+                                           OP_ATTR(alpha, beta, transposeA, transposeB, resolvedFillMode, opImplMode));
     if (ret != ACLNN_SUCCESS) {
         OP_LOGE(ACLNN_ERR_INNER, "ADD_TO_LAUNCHER_LIST_AICORE GemmSymm failed.");
         return nullptr;
