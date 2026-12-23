@@ -216,12 +216,13 @@ aclnnStatus aclnnConvDepthwise2d(
   <td align="left">The passed pointer-type input parameter is a null pointer.</td>
   </tr>
   <tr>
-  <td rowspan="6" align="left">ACLNN_ERR_PARAM_INVALID</td>
-  <td rowspan="6" align="left">161002</td>
+  <td rowspan="7" align="left">ACLNN_ERR_PARAM_INVALID</td>
+  <td rowspan="7" align="left">161002</td>
   <td align="left">The data type and data format of self, weight, bias, and out are out of the supported range.</td>
   </tr>
   <tr><td align="left">The data types of self, weight, and out are inconsistent.</td></tr>
   <tr><td align="left">The input shapes of stride, padding, and dilation are incorrect.</td></tr>
+  <tr><td align="left">The cubeMathType is not within the supported range (only 0 to 3 are supported).</td></tr>
   <tr><td align="left">The number of channels of weight and self does not satisfy the requirement.</td></tr>
   <tr><td align="left">The shape of out does not satisfy the infer_shape result.</td></tr>
   <tr><td align="left">self, weight, bias, or out is an unsupported null tensor input or output.</td></tr>

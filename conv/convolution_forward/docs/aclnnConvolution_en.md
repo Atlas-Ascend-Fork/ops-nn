@@ -265,8 +265,8 @@ aclnnStatus aclnnConvolution(
   <td align="left">The passed-in pointer-type input parameter is a null pointer.</td>
   </tr>
   <tr>
-  <td rowspan="11" align="left">ACLNN_ERR_PARAM_INVALID</td>
-  <td rowspan="11" align="left">161002</td>
+  <td rowspan="12" align="left">ACLNN_ERR_PARAM_INVALID</td>
+  <td rowspan="12" align="left">161002</td>
   <td align="left">The data type and data format of input, weight, bias, and output are not within the supported range.</td>
   </tr>
   <tr><td align="left">The data types of input and output are inconsistent. Inconsistent data types are supported when transposed=false, or when the data types are FLOAT, FLOAT16, or BFLOAT16, transposed=true, and output is not FLOAT, and this type of error is not triggered. When transposed=true and output is FLOAT, the data types of input and output must be consistent.</td></tr>
@@ -274,6 +274,7 @@ aclnnStatus aclnnConvolution(
   <tr><td align="left">The case where the groups input is incorrect.</td></tr>
   <tr><td align="left">The shape of output does not meet the infershape result.</td></tr>
   <tr><td align="left">The outputPadding value does not meet the requirements.</td></tr>
+  <tr><td align="left">The cubeMathType is not within the supported range (only 0 to 3 are supported).</td></tr>
   <tr><td align="left">Among the empty tensors passed in for input, weight, bias, and output, those with some zero dimensions do not meet the requirements.</td></tr>
   <tr><td align="left">When transposed=false, the spatial scale of input after the padding operation is smaller than the spatial scale of weight (after dilation expansion, if dilation>1 exists).</td></tr>
   <tr><td align="left">When transposed=true, the shape of bias is not 1.</td></tr>

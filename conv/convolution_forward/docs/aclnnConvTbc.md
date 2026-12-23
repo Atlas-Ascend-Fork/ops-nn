@@ -203,11 +203,12 @@ aclnnStatus aclnnConvTbc(
   <td align="left">传入的指针类型入参是空指针。</td>
   </tr>
   <tr>
-  <td rowspan="9" align="left">ACLNN_ERR_PARAM_INVALID</td>
-  <td rowspan="9" align="left">161002</td>
+  <td rowspan="10" align="left">ACLNN_ERR_PARAM_INVALID</td>
+  <td rowspan="10" align="left">161002</td>
   <td align="left">self、weight、bias、output的数据类型和格式不在支持的范围内。</td>
   </tr>
   <tr><td align="left">self、weight、output数据类型不一致。</td></tr>
+  <tr><td align="left">cubeMathType不在支持范围内（仅支持0~3）。</td></tr>
   <tr><td align="left">output的shape不满足InferShape结果。</td></tr>
   <tr><td align="left">output的shape中存在小于0的情况。</td></tr>
   <tr><td align="left">self的dim不为3。</td></tr>

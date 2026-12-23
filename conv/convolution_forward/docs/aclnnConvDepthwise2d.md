@@ -214,12 +214,13 @@ aclnnStatus aclnnConvDepthwise2d(
   <td align="left">传入的指针类型入参是空指针。</td>
   </tr>
   <tr>
-  <td rowspan="6" align="left">ACLNN_ERR_PARAM_INVALID</td>
-  <td rowspan="6" align="left">161002</td>
+  <td rowspan="7" align="left">ACLNN_ERR_PARAM_INVALID</td>
+  <td rowspan="7" align="left">161002</td>
   <td align="left">self、weight、bias、out数据类型和数据格式不在支持的范围之内。</td>
   </tr>
   <tr><td align="left">self、weight、out数据类型不一致。</td></tr>
   <tr><td align="left">stride、padding、dilation输入shape不对。</td></tr>
+  <tr><td align="left">cubeMathType不在支持范围内（仅支持0~3）。</td></tr>
   <tr><td align="left">weight和self通道数不满足要求。</td></tr>
   <tr><td align="left">out的shape不满足infer_shape结果。</td></tr>
   <tr><td align="left">self、weight、bias、out为不支持的空Tensor输入或输出。</td></tr>

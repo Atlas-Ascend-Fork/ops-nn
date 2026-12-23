@@ -1373,6 +1373,28 @@ public:
             CHECK_RET(bias != nullptr, ACLNN_ERR_INNER_NULLPTR);
         }
 
+        if (!isConv3DQuant && input->GetDataType() == DataType::DT_INT8 &&
+            ((bias != nullptr && bias->GetDataType() != DataType::DT_INT32) || outputDtype != DataType::DT_FLOAT16)) {
+            std::string entityName = is_weight_nz ? "aclnnQuantConvolutionWeightNzGetWorkspaceSize" :
+                                                    "aclnnQuantConvolutionGetWorkspaceSize";
+            std::string reason = "When x is int8 and scale is int64 or uint64, bias only supports int32 and y only "
+                                 "supports float16";
+            if (bias != nullptr) {
+                OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
+                    entityName, "x, filter, bias, y",
+                    GeDtypeToString(input->GetDataType()) + ", " + GeDtypeToString(weight->GetDataType()) + ", " +
+                        GeDtypeToString(bias->GetDataType()) + ", " + GeDtypeToString(outputDtype),
+                    reason);
+            } else {
+                OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(entityName, "x, filter, y",
+                                                       GeDtypeToString(input->GetDataType()) + ", " +
+                                                           GeDtypeToString(weight->GetDataType()) + ", " +
+                                                           GeDtypeToString(outputDtype),
+                                                       reason);
+            }
+            return ACLNN_ERR_PARAM_INVALID;
+        }
+
         return ACLNN_SUCCESS;
     }
 
@@ -1595,8 +1617,8 @@ aclnnStatus aclnnQuantConvolutionGetWorkspaceSize(const aclTensor* input, const 
 
     aclnnStatus preProcessRet = quantConvImpl->PreProcess();
     if (preProcessRet != ACLNN_SUCCESS) {
-        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER, "quant convolution run preprocess failed, rc=%d", preProcessRet);
-        return ACLNN_ERR_INNER;
+        OP_LOGE_WITHOUT_REPORT(preProcessRet, "quant convolution run preprocess failed, rc=%d", preProcessRet);
+        return preProcessRet;
     }
 
     aclnnStatus implRet = quantConvImpl->Impl();
@@ -1657,9 +1679,9 @@ aclnnStatus aclnnQuantConvolutionWeightNzGetWorkspaceSize(
 
     aclnnStatus preProcessRet = quantConvImpl->PreProcess();
     if (preProcessRet != ACLNN_SUCCESS) {
-        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER, "quant convolution weight nz run preprocess failed, rc=%d",
+        OP_LOGE_WITHOUT_REPORT(preProcessRet, "quant convolution weight nz run preprocess failed, rc=%d",
                                preProcessRet);
-        return ACLNN_ERR_INNER;
+        return preProcessRet;
     }
 
     aclnnStatus implRet = quantConvImpl->Impl();

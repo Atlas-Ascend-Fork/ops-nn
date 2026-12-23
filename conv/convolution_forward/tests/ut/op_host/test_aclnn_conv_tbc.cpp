@@ -473,3 +473,21 @@ TEST_F(conv_tbc_test, test_convTbc_format_ncl_cubeMathType3)
         EXPECT_EQ(aclRet, ACLNN_SUCCESS);
     }
 }
+
+// cubeMathType 仅支持 0~3，传入 4 时参数校验失败
+TEST_F(conv_tbc_test, test_cubeMathType_invalid)
+{
+    vector<int64_t> inp_dims = {8, 1, 4};
+    vector<int64_t> weight_dims = {16, 4, 16};
+    vector<int64_t> bias_dims = {16};
+    vector<int64_t> output_dims = {1, 1, 16};
+    int64_t pad = 4;
+    auto inp_desc = TensorDesc(inp_dims, ACL_FLOAT16, ACL_FORMAT_NCL).ValueRange(0, 2);
+    auto weight_desc = TensorDesc(weight_dims, ACL_FLOAT16, ACL_FORMAT_NCL).ValueRange(0, 2);
+    auto bias_desc = TensorDesc(bias_dims, ACL_FLOAT16, ACL_FORMAT_ND).ValueRange(0, 2);
+    auto output_desc = TensorDesc(output_dims, ACL_FLOAT16, ACL_FORMAT_NCL).Precision(0.01, 0.01);
+    auto ut = OP_API_UT(aclnnConvTbc, INPUT(inp_desc, weight_desc, bias_desc, pad), OUTPUT(output_desc), 4);
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}

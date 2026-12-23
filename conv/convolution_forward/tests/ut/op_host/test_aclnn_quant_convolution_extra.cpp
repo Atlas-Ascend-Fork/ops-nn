@@ -459,6 +459,33 @@ TEST_F(quant_convolution_nd_test, scale_dtype_int64_success)
 
     auto inpDesc = TensorDesc(inp, ACL_INT8, ACL_FORMAT_NCDHW).ValueRange(0, 2);
     auto weightDesc = TensorDesc(weight, ACL_INT8, ACL_FORMAT_NCDHW).ValueRange(0, 2);
+    auto biasDesc = TensorDesc(bias, ACL_INT32, ACL_FORMAT_ND).ValueRange(0, 2);
+    auto scaleDesc = TensorDesc(scale, ACL_INT64, ACL_FORMAT_ND).ValueRange(0, 2);
+    auto outputDesc = TensorDesc(output, ACL_FLOAT16, ACL_FORMAT_NCDHW).Precision(0.01, 0.01);
+    auto ut = OP_API_UT(aclnnQuantConvolution,
+                        INPUT(inpDesc, weightDesc, biasDesc, scaleDesc, nullptr, stridesDesc, paddingDesc, dilationDesc,
+                              false, outputPaddingDesc, kGroups1, kOffsetX0, nullptr),
+                        OUTPUT(outputDesc));
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+// 5D int8 + INT64 scale：bias 仅支持INT32、output仅支持FLOAT16，其余组合参数校验失败
+TEST_F(quant_convolution_nd_test, scale_dtype_int64_unsupported_bias_output_fail)
+{
+    vector<int64_t> inp = {1, 2, 16, 16, 16};
+    vector<int64_t> weight = {2, 2, 3, 3, 3};
+    vector<int64_t> bias = {2};
+    vector<int64_t> scale = {2};
+    vector<int64_t> output = {1, 2, 16, 16, 16};
+    auto stridesDesc = IntArrayDesc(std::vector<int64_t>{1, 1, 1});
+    auto paddingDesc = IntArrayDesc(std::vector<int64_t>{1, 1, 1});
+    auto dilationDesc = IntArrayDesc(std::vector<int64_t>{1, 1, 1});
+    auto outputPaddingDesc = IntArrayDesc(std::vector<int64_t>{0, 0, 0});
+
+    auto inpDesc = TensorDesc(inp, ACL_INT8, ACL_FORMAT_NCDHW).ValueRange(0, 2);
+    auto weightDesc = TensorDesc(weight, ACL_INT8, ACL_FORMAT_NCDHW).ValueRange(0, 2);
     auto biasDesc = TensorDesc(bias, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 2);
     auto scaleDesc = TensorDesc(scale, ACL_INT64, ACL_FORMAT_ND).ValueRange(0, 2);
     auto outputDesc = TensorDesc(output, ACL_BF16, ACL_FORMAT_NCDHW).Precision(0.01, 0.01);
@@ -468,7 +495,32 @@ TEST_F(quant_convolution_nd_test, scale_dtype_int64_success)
                         OUTPUT(outputDesc));
     uint64_t workspaceSize = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
-    EXPECT_EQ(aclRet, ACL_SUCCESS);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+// 5D int8 + INT64 scale：bias 为空、output 为 BF16 时参数校验失败
+TEST_F(quant_convolution_nd_test, scale_dtype_int64_unsupported_output_no_bias_fail)
+{
+    vector<int64_t> inp = {1, 2, 16, 16, 16};
+    vector<int64_t> weight = {2, 2, 3, 3, 3};
+    vector<int64_t> scale = {2};
+    vector<int64_t> output = {1, 2, 16, 16, 16};
+    auto stridesDesc = IntArrayDesc(std::vector<int64_t>{1, 1, 1});
+    auto paddingDesc = IntArrayDesc(std::vector<int64_t>{1, 1, 1});
+    auto dilationDesc = IntArrayDesc(std::vector<int64_t>{1, 1, 1});
+    auto outputPaddingDesc = IntArrayDesc(std::vector<int64_t>{0, 0, 0});
+
+    auto inpDesc = TensorDesc(inp, ACL_INT8, ACL_FORMAT_NCDHW).ValueRange(0, 2);
+    auto weightDesc = TensorDesc(weight, ACL_INT8, ACL_FORMAT_NCDHW).ValueRange(0, 2);
+    auto scaleDesc = TensorDesc(scale, ACL_INT64, ACL_FORMAT_ND).ValueRange(0, 2);
+    auto outputDesc = TensorDesc(output, ACL_BF16, ACL_FORMAT_NCDHW).Precision(0.01, 0.01);
+    auto ut = OP_API_UT(aclnnQuantConvolution,
+                        INPUT(inpDesc, weightDesc, nullptr, scaleDesc, nullptr, stridesDesc, paddingDesc, dilationDesc,
+                              false, outputPaddingDesc, kGroups1, kOffsetX0, nullptr),
+                        OUTPUT(outputDesc));
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
 
 // transposed=true：走权重转置校验分支

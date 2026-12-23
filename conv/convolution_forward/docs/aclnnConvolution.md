@@ -263,8 +263,8 @@ aclnnStatus aclnnConvolution(
   <td align="left">传入的指针类型入参是空指针。</td>
   </tr>
   <tr>
-  <td rowspan="11" align="left">ACLNN_ERR_PARAM_INVALID</td>
-  <td rowspan="11" align="left">161002</td>
+  <td rowspan="12" align="left">ACLNN_ERR_PARAM_INVALID</td>
+  <td rowspan="12" align="left">161002</td>
   <td align="left">input、weight、bias、output数据类型和数据格式不在支持的范围之内。</td>
   </tr>
   <tr><td align="left">input和output数据类型不一致；transposed = false时，或数据类型属于FLOAT、FLOAT16、BFLOAT16且transposed = true、output的数据类型不为FLOAT时，支持数据类型不一致，不会触发该类型报错。transposed = true且output的数据类型为FLOAT时，input和output数据类型需要保持一致。</td></tr>
@@ -272,6 +272,7 @@ aclnnStatus aclnnConvolution(
   <tr><td align="left">groups输入不对的情况。</td></tr>
   <tr><td align="left">output的shape不满足InferShape结果。</td></tr>
   <tr><td align="left">outputPadding值不满足要求。</td></tr>
+  <tr><td align="left">cubeMathType不在支持范围内（仅支持0~3）。</td></tr>
   <tr><td align="left">input、weight、bias、output传入的空Tensor中部分维度为零的不满足要求。</td></tr>
   <tr><td align="left">transposed = false时，input空间尺度在padding操作后小于weight（经过dilation扩张（如存在dilation > 1的情况））的空间尺度。</td></tr>
   <tr><td align="left">transposed = true时，bias的shape不为1。</td></tr>

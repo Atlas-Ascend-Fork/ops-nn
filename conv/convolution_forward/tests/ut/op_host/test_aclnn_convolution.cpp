@@ -5363,3 +5363,32 @@ TEST_F(convolution_test, ascend960dt_test_conv3D_weight5HD)
         EXPECT_EQ(aclRet, ACL_SUCCESS);
     }
 }
+
+// cubeMathType 仅支持 0~3，传入 4 时参数校验失败
+TEST_F(convolution_test, test_cubeMathType_invalid)
+{
+    vector<int64_t> inp_dims = {2, 16, 32, 16};
+    vector<int64_t> weight_dims = {16, 16, 3, 3};
+    vector<int64_t> bias_dims = {16};
+    vector<int64_t> output_dims = {2, 16, 32, 16};
+    vector<int64_t> strides_dims = {1, 1};
+    vector<int64_t> padding_dims = {1, 1};
+    vector<int64_t> dilation_dims = {1, 1};
+    vector<int64_t> output_padding_dims = {0, 0};
+
+    auto inp_desc = TensorDesc(inp_dims, ACL_FLOAT16, ACL_FORMAT_NCHW).ValueRange(0, 2);
+    auto weight_desc = TensorDesc(weight_dims, ACL_FLOAT16, ACL_FORMAT_NCHW).ValueRange(0, 2);
+    auto bias_desc = TensorDesc(bias_dims, ACL_FLOAT16, ACL_FORMAT_NCHW).ValueRange(0, 2);
+    auto strides_desc = IntArrayDesc(strides_dims);
+    auto padding_desc = IntArrayDesc(padding_dims);
+    auto dilation_desc = IntArrayDesc(dilation_dims);
+    auto output_padding_desc = IntArrayDesc(output_padding_dims);
+    auto output_desc = TensorDesc(output_dims, ACL_FLOAT16, ACL_FORMAT_NCHW).Precision(0.01, 0.01);
+    auto ut = OP_API_UT(aclnnConvolution,
+                        INPUT(inp_desc, weight_desc, bias_desc, strides_desc, padding_desc, dilation_desc, false,
+                              output_padding_desc, 1),
+                        OUTPUT(output_desc), 4);
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}

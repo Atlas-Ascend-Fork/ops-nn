@@ -2064,6 +2064,19 @@ public:
     }
 };
 
+static aclnnStatus CheckConvCubeMathType(const std::string& entityName, int8_t cubeMathType, DataType dtype)
+{
+    if (cubeMathType < KEEP_DTYPE || cubeMathType > USE_HF32) {
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+            entityName, "cubeMathType", std::to_string(cubeMathType),
+            "The value of cubeMathType only supports {0: KEEP_DTYPE, 1: ALLOW_FP32_DOWN_PRECISION, 2: USE_FP16, "
+            "3: USE_HF32}");
+        return ACLNN_ERR_PARAM_INVALID;
+    }
+    CHECK_RET(CheckCubeMathType(dtype, cubeMathType), ACLNN_ERR_PARAM_INVALID);
+    return ACLNN_SUCCESS;
+}
+
 class HardwareLimitChecker : public ConvolutionChecker {
 public:
     HardwareLimitChecker() = default;
@@ -2071,8 +2084,7 @@ public:
     aclnnStatus Check(ConvEngine& engine) override
     {
         DataType upperDtype = engine.meta.calculatDataType;
-        CHECK_RET(CheckCubeMathType(upperDtype, engine.params.cubeMathType), ACLNN_ERR_PARAM_INVALID);
-        return ACLNN_SUCCESS;
+        return CheckConvCubeMathType(engine.entityName, engine.params.cubeMathType, upperDtype);
     }
 };
 
@@ -2083,8 +2095,7 @@ public:
     aclnnStatus Check(ConvEngine& engine) override
     {
         DataType inputDtype = engine.meta.input.dataType; // input和weight应该是一个Dtype
-        CHECK_RET(CheckCubeMathType(inputDtype, engine.params.cubeMathType), ACLNN_ERR_PARAM_INVALID);
-        return ACLNN_SUCCESS;
+        return CheckConvCubeMathType(engine.entityName, engine.params.cubeMathType, inputDtype);
     }
 };
 

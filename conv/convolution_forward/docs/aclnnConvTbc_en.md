@@ -205,11 +205,12 @@ aclnnStatus aclnnConvTbc(
   <td align="left">The passed pointer-type input parameter is a null pointer.</td>
   </tr>
   <tr>
-  <td rowspan="9" align="left">ACLNN_ERR_PARAM_INVALID</td>
-  <td rowspan="9" align="left">161002</td>
+  <td rowspan="10" align="left">ACLNN_ERR_PARAM_INVALID</td>
+  <td rowspan="10" align="left">161002</td>
   <td align="left">The data type and format of self, weight, bias, and output are not within the supported range.</td>
   </tr>
   <tr><td align="left">The data types of self, weight, and output are inconsistent.</td></tr>
+  <tr><td align="left">The cubeMathType is not within the supported range (only 0 to 3 are supported).</td></tr>
   <tr><td align="left">The shape of output does not satisfy the infershape result.</td></tr>
   <tr><td align="left">The shape of output contains a value less than 0.</td></tr>
   <tr><td align="left">The dim of self is not 3.</td></tr>
