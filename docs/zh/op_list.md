@@ -5740,6 +5740,16 @@
   </tr>
   <tr>
     <td>quant</td>
+    <td><a href="../../quant/swiglu_hi_f4_quant/README.md">swiglu_hi_f4_quant</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>AI Core</td>
+    <td>融合SwiGLU激活函数与HiFloat4块量化，实现输入x的SwigluHiF4Quant计算，输出FP4量化张量和对应的HIFLOAT4_SCALE缩放因子。</td>
+  </tr>
+  <tr>
+    <td>quant</td>
     <td><a href="../../quant/swiglu_backward_mx_quant_with_dual_axis/README.md">swiglu_backward_mx_quant_with_dual_axis</a></td>
     <td>✓</td>
     <td>✓</td>

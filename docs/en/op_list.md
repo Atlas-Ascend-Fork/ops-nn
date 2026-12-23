@@ -5582,6 +5582,16 @@ All operator categories and operators provided by the project are as follows:
   </tr>
   <tr>
     <td>quant</td>
+    <td><a href="../../quant/swiglu_hi_f4_quant/README_en.md">swiglu_hi_f4_quant</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>AI Core</td>
+    <td>Fuses the SwiGLU activation function with HiFloat4 block quantization to compute SwigluHiF4Quant of input x, outputting an FP4 quantized tensor and the corresponding HIFLOAT4_SCALE scale factors.</td>
+  </tr>
+  <tr>
+    <td>quant</td>
     <td><a href="../../quant/swiglu_backward_mx_quant_with_dual_axis/README_en.md">swiglu_backward_mx_quant_with_dual_axis</a></td>
     <td>✓</td>
     <td>✓</td>

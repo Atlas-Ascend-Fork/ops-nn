@@ -266,6 +266,7 @@
 - [aclnnHardswishBackwardV2](../../activation/hard_swish_grad_v2/docs/aclnnHardswishBackwardV2.md)
 - [aclnnHardtanhBackward](../../activation/hardtanh_grad/docs/aclnnHardtanhBackward.md)
 - [aclnnHeaviside](../../activation/heaviside/docs/aclnnHeaviside.md)
+- [aclnnSwigluHiF4Quant](../../quant/swiglu_hi_f4_quant/docs/aclnnSwigluHiF4Quant.md)
 - [aclnnIndex](../../index/index/docs/aclnnIndex.md)
 - [aclnnIndexAdd](../../index/inplace_scatter_add/docs/aclnnIndexAdd.md)
 - [aclnnIndexAddV2](../../index/inplace_scatter_add/docs/aclnnIndexAddV2.md)
