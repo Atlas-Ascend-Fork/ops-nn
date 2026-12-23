@@ -1300,6 +1300,18 @@ TEST(TransposeQuantBatchMatMulTilingRuntimeExtra, TilingAdvancedMxfp4NzX2ScaleDi
     EXPECT_EQ(ret, ge::GRAPH_FAILED);
 }
 
+// k slot (perm_x2 = [0, 2, 1]) with a malformed 2-D x2Scale: x2Scale has no dim 2, so the group
+// cross-check finds no value and the k slot is not restored. The malformed scale is then rejected
+// by the scale-shape check in CheckScale -> clean GRAPH_FAILED.
+TEST(TransposeQuantBatchMatMulTilingRuntimeExtra, TilingAdvancedMxfp4NzX2ScaleDim2Perm021KNotRestored)
+{
+    ge::graphStatus ret = RunTqbmmTiling({32, 16, 512}, {16, 128, 256}, {32, 16, 8, 2}, {16, 128}, {32, 16, 128},
+                                         MakeTqbmmAttrs(32, 1, {1, 0, 2}, {0, 2, 1}, {1, 0, 2}), DT_FLOAT4_E2M1,
+                                         DT_FLOAT4_E2M1, DT_FLOAT8_E8M0, DT_FLOAT8_E8M0, DT_FLOAT16, ge::FORMAT_ND,
+                                         ge::FORMAT_FRACTAL_NZ, kTqbmmCompileInfo, {16, 8, 8, 16, 64});
+    EXPECT_EQ(ret, ge::GRAPH_FAILED);
+}
+
 // UT-EVEN-N-002 (v005 R-EVEN-N-007): the tiling MX-branch fallback rejects an odd LOGICAL N when
 // permX2 = [0, 1, 2] maps the fp4x2 packed axis to the n slot (GE graph path bypasses op_api).
 // Logical N = 129 with a matching x2Scale n = 129 -> GRAPH_FAILED.

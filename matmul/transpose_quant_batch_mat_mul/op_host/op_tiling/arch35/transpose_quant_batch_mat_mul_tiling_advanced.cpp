@@ -150,32 +150,50 @@ constexpr int64_t FP4X2_VALUES_PER_BYTE = 2;
 // (SUPPORTED_GROUP_SIZE each), the same packing CheckMxScaleShape derives
 // numGroup from.
 constexpr int64_t FP4X2_GROUPS_PER_SCALE_SLOT = 2;
-static gert::Shape GetX2LogicalOriginShape(const gert::TilingContext& context)
+
+// Only an fp4x2 carrier (DT_FLOAT4_E2M1) stored in FRACTAL_NZ can arrive with a byte-count origin shape.
+static inline bool TQBMMIsFp4NzX2(const gert::TilingContext& context)
 {
-    const gert::Shape& bShape = context.GetInputShape(X2_IDX)->GetOriginShape();
     auto x2Desc = context.GetInputDesc(X2_IDX);
     if (x2Desc == nullptr || x2Desc->GetDataType() != ge::DT_FLOAT4_E2M1 ||
         ge::GetPrimaryFormat(x2Desc->GetStorageFormat()) != ge::FORMAT_FRACTAL_NZ) {
-        return bShape;
+        return false;
     }
-    gert::Shape logicalShape = bShape;
+    return true;
+}
+
+// Returns true and writes perm_x1 / perm_x2 to aPerm / bPerm only when both can be used as shape
+// indexes: the attrs exist, each holds ALLOW_DIM elements in [0, ALLOW_DIM), and x1 / x2 both have
+// ALLOW_DIM dims. Returns false otherwise and leaves aPerm / bPerm untouched.
+static inline bool TQBMMGetIndexablePerm(const gert::TilingContext& context, const gert::Shape& bShape,
+                                         const int64_t*& aPerm, const int64_t*& bPerm)
+{
     auto attrs = context.GetAttrs();
     const gert::ContinuousVector* aPermList = attrs->GetAttrPointer<gert::ContinuousVector>(PERM_X1_IDX);
     const gert::ContinuousVector* bPermList = attrs->GetAttrPointer<gert::ContinuousVector>(PERM_X2_IDX);
     if (aPermList == nullptr || bPermList == nullptr) {
-        return logicalShape;
+        return false;
     }
-    // This helper runs before the perm / dim-count validation at its call
-    // sites (TQBMMGetShape and CheckArgs), so the perm data must not be used
-    // as a shape index until it is confirmed to be a valid 3-element
-    // permutation over 3-D shapes; otherwise defer to the existing checks.
-    const int64_t* aPerm = static_cast<const int64_t*>(aPermList->GetData());
-    const int64_t* bPerm = static_cast<const int64_t*>(bPermList->GetData());
+    // GetX2LogicalOriginShape calls this helper from TQBMMGetShape and CheckArgs, before the perm /
+    // dim-count validation there, so the perm data must not be used as a shape index until it is
+    // confirmed to be a valid 3-element permutation over 3-D shapes; otherwise defer to those checks.
+    const int64_t* aPermData = static_cast<const int64_t*>(aPermList->GetData());
+    const int64_t* bPermData = static_cast<const int64_t*>(bPermList->GetData());
     const gert::Shape& aShape = context.GetInputShape(X1_IDX)->GetOriginShape();
-    if (aPermList->GetSize() != ALLOW_DIM || bPermList->GetSize() != ALLOW_DIM || !TQBMMIsValidPermutation(aPerm) ||
-        !TQBMMIsValidPermutation(bPerm) || aShape.GetDimNum() != ALLOW_DIM || bShape.GetDimNum() != ALLOW_DIM) {
-        return logicalShape;
+    if (aPermList->GetSize() != ALLOW_DIM || bPermList->GetSize() != ALLOW_DIM || !TQBMMIsValidPermutation(aPermData) ||
+        !TQBMMIsValidPermutation(bPermData) || aShape.GetDimNum() != ALLOW_DIM || bShape.GetDimNum() != ALLOW_DIM) {
+        return false;
     }
+    aPerm = aPermData;
+    bPerm = bPermData;
+    return true;
+}
+
+// k slot (perm_x2 = [0, 2, 1]) reads the packed given dim; restores it to x1's logical k only
+// when the halved relation and the x2Scale group cross-check both hold.
+static inline void TQBMMRestoreX2KSlot(const gert::TilingContext& context, const int64_t* aPerm, const int64_t* bPerm,
+                                       const gert::Shape& aShape, gert::Shape& logicalShape)
+{
     if (bPerm[KB_IDX] == 2) { // k slot reads the packed given dim (perm_x2 = [0, 2, 1])
         const int64_t kA = aShape[aPerm[KA_IDX]];
         const int64_t kB = logicalShape[bPerm[KB_IDX]];
@@ -200,6 +218,13 @@ static gert::Shape GetX2LogicalOriginShape(const gert::TilingContext& context)
             logicalShape.SetDim(bPerm[KB_IDX], kA);
         }
     }
+}
+
+// n slot (perm_x2 = [0, 1, 2]) reads the packed given dim; restores it to the logical n carried
+// by x2Scale only when the byte dim is exactly half of it.
+static inline void TQBMMRestoreX2NSlot(const gert::TilingContext& context, const int64_t* bPerm,
+                                       gert::Shape& logicalShape)
+{
     if (bPerm[N_IDX] == 2) { // n slot reads the packed given dim (perm_x2 = [0, 1, 2])
         auto scaleX2ShapePtr = context.GetOptionalInputShape(SCALE_X2_IDX);
         if (scaleX2ShapePtr != nullptr && scaleX2ShapePtr->GetStorageShape().GetDimNum() > bPerm[N_IDX]) {
@@ -210,6 +235,23 @@ static gert::Shape GetX2LogicalOriginShape(const gert::TilingContext& context)
             }
         }
     }
+}
+
+static gert::Shape GetX2LogicalOriginShape(const gert::TilingContext& context)
+{
+    const gert::Shape& bShape = context.GetInputShape(X2_IDX)->GetOriginShape();
+    if (!TQBMMIsFp4NzX2(context)) {
+        return bShape;
+    }
+    gert::Shape logicalShape = bShape;
+    const int64_t* aPerm = nullptr;
+    const int64_t* bPerm = nullptr;
+    if (!TQBMMGetIndexablePerm(context, bShape, aPerm, bPerm)) {
+        return logicalShape;
+    }
+    const gert::Shape& aShape = context.GetInputShape(X1_IDX)->GetOriginShape();
+    TQBMMRestoreX2KSlot(context, aPerm, bPerm, aShape, logicalShape);
+    TQBMMRestoreX2NSlot(context, bPerm, logicalShape);
     return logicalShape;
 }
 
