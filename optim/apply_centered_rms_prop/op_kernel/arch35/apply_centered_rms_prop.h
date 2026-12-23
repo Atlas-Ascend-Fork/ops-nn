@@ -12,7 +12,7 @@
 
 /*!
  * \file apply_centered_rms_prop.h
- * \brief ApplyCenteredRMSProp kernel class definition (arch35 / Ascend950)
+ * \brief ApplyCenteredRMSProp kernel class definition (arch35 / Ascend950/Ascend960)
  *
  * Implements Centered RMSProp optimizer state update:
  *   mg_out  = rho * mg + (1 - rho) * grad

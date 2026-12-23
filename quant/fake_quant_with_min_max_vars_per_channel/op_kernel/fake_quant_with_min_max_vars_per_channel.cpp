@@ -10,7 +10,7 @@
 
 /*!
  * \file fake_quant_with_min_max_vars_per_channel_arch35.cpp
- * \brief FakeQuantWithMinMaxVarsPerChannel kernel 入口（仅 arch35 / DAV_3510）
+ * \brief FakeQuantWithMinMaxVarsPerChannel kernel 入口（arch35 / DAV_3510 / DAV_9201 / DAV_9202）
  *
  * 模板参数（与 fake_quant_with_min_max_vars_per_channel_tiling_key.h 对应）：
  *   - D_T_X      : 输入 x 数据类型占位（仅 FQ_TPL_DT_FP32）

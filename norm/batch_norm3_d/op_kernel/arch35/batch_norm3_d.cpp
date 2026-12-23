@@ -10,7 +10,7 @@
 
 /*!
  * \file batch_norm3d.cpp
- * \brief BatchNorm3D kernel entry for arch35 / Ascend950.
+ * \brief BatchNorm3D kernel entry for arch35 / Ascend950/Ascend960.
  */
 
 #include "kernel_operator.h"

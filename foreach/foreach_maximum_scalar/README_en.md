@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
@@ -83,4 +84,4 @@ English | [简体中文](./README.md)
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn invocation  | [test_aclnn_foreach_maximum_scalar](examples/test_aclnn_foreach_maximum_scalar.cpp) | Invokes the ForeachMaximumScalar operator through the [aclnnForeachMaximumScalar](docs/aclnnForeachMaximumScalar_en.md) API. |
 | aclnn invocation  | [test_aclnn_foreach_maximum_scalar_v2](examples/test_aclnn_foreach_maximum_scalar_v2.cpp) | Invokes the ForeachMaximumScalar operator through the [aclnnForeachMaximumScalarV2](docs/aclnnForeachMaximumScalarV2_en.md) API. |
-| Graph mode | -  | Invokes the ForeachMaximumScalar operator by constructing the graph through the [operator IR](op_graph/foreach_maximum_scalar_proto.h).         |
+| Graph mode | [test_geir_foreach_maximum_scalar](examples/test_geir_foreach_maximum_scalar.cpp) | Invokes the ForeachMaximumScalar operator by constructing the graph through the [operator IR](op_graph/foreach_maximum_scalar_proto.h).         |

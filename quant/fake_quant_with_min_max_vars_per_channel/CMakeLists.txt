@@ -7,8 +7,8 @@
 # INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------------------------------------
-set(SUPPORT_COMPUTE_UNIT "dav_3510")
-set(SUPPORT_TILING_DIR "arch35")
+set(SUPPORT_COMPUTE_UNIT "dav_3510" "dav_9201" "dav_9202")
+set(SUPPORT_TILING_DIR "arch35" "arch35" "arch35")
 
 add_all_modules_sources(
     OPTYPE fake_quant_with_min_max_vars_per_channel
@@ -21,7 +21,7 @@ add_all_modules_sources(
 
 add_kernel_sources(
     KERNEL_SRC fake_quant_with_min_max_vars_per_channel.cpp
-    COMPUTE_UNITS dav_3510
+    COMPUTE_UNITS dav_3510 dav_9201 dav_9202
 )
 
 if ((UT_TEST_ALL OR OP_KERNEL_UT) AND NOT UT_DONE)

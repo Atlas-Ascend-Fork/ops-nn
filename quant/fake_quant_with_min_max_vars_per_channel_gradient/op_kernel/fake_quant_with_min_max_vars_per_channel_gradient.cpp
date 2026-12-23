@@ -22,7 +22,7 @@
 #include "arch35/fake_quant_with_min_max_vars_per_channel_gradient_tilingdata.h"
 #include "arch35/fake_quant_with_min_max_vars_per_channel_gradient_tiling_key.h"
 
-#if (__NPU_ARCH__ == 3510)
+#if (__NPU_ARCH__ == 3510 || __NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
 #include "arch35/fake_quant_with_min_max_vars_per_channel_gradient_regbase.h"
 #include "arch35/fake_quant_with_min_max_vars_per_channel_gradient_empty.h"
 #endif
@@ -38,7 +38,7 @@ __global__ __aicore__ void fake_quant_with_min_max_vars_per_channel_gradient(GM_
     REGISTER_TILING_DEFAULT(FakeQuantWithMinMaxVarsPerChannelGradientTilingData);
     GET_TILING_DATA_WITH_STRUCT(FakeQuantWithMinMaxVarsPerChannelGradientTilingData, tilingData, tiling);
 
-#if (__NPU_ARCH__ == 3510)
+#if (__NPU_ARCH__ == 3510 || __NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
     if constexpr (MODE == FQPCG_TPL_MODE_EMPTY) {
         FakeQuantWMMVPCG::EmptyKernel<float> op;
         op.Init(backprops_wrt_min, backprops_wrt_max, &tilingData);

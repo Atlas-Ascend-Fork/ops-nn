@@ -12,7 +12,7 @@
 
 /*!
  * \file apply_centered_rms_prop_tiling.cpp
- * \brief ApplyCenteredRMSProp tiling logic (arch35 / Ascend950)
+ * \brief ApplyCenteredRMSProp tiling logic (arch35 / Ascend950/Ascend960)
  *
  * UB budget analysis:
  *   fp16/bf16: 9 T-queues (2B) + 7 FP32 queues (4B) = 18+28 = 46 B/elem

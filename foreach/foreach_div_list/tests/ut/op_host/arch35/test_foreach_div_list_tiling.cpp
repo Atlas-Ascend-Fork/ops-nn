@@ -768,14 +768,22 @@ static FlatTilingProbe RunFlatTilingProbe(ge::DataType dtype, const std::vector<
     GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
     soc_infos["Short_SoC_version"] = socVersion;
 
-    soc_infos["NpuArch"] = "3510";
+    std::string npuArch = "3510";
+    if (socVersion == "Ascend910B" || socVersion == "Ascend910_93") {
+        npuArch = "2201";
+    } else if (socVersion == "Ascend960DT") {
+        npuArch = "9201";
+    } else if (socVersion == "Ascend960PR") {
+        npuArch = "9202";
+    }
+    soc_infos["NpuArch"] = npuArch;
     fe::PlatFormInfos platform_info;
     platform_info.Init();
     platform_info.SetPlatformRes("SoCInfo", soc_infos);
     platform_info.SetPlatformRes("AICoreSpec", aicore_spec);
     platform_info.SetCoreNumByCoreType("AICore");
     platform_info.SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
-    std::map<std::string, std::string> version_info{{"Short_SoC_version", socVersion}};
+    std::map<std::string, std::string> version_info{{"Short_SoC_version", socVersion}, {"NpuArch", npuArch}};
     platform_info.SetPlatformResWithLock("version", version_info);
     ProbeCompileInfo compile_info{static_cast<int64_t>(PROBE_CORE_NUM), static_cast<int64_t>(PROBE_UB_SIZE)};
 

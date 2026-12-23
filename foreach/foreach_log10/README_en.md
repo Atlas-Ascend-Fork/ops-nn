@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
@@ -77,4 +78,4 @@ English | [简体中文](./README.md)
 | Invocation method   | Sample code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn API  | [test_aclnn_foreach_log10](examples/test_aclnn_foreach_log10.cpp) | Calls the ForeachLog10 operator through the [aclnnForeachLog10](docs/aclnnForeachLog10_en.md) interface. |
-| GE graph mode | -  | Calls the ForeachLog10 operator by building a graph with the [operator IR](op_graph/foreach_log10_proto.h).         |
+| GE graph mode | [test_geir_foreach_log10](examples/test_geir_foreach_log10.cpp) | Calls the ForeachLog10 operator by building a graph with the [operator IR](op_graph/foreach_log10_proto.h).         |

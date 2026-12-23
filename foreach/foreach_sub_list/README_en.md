@@ -91,3 +91,4 @@ English | [简体中文](./README.md)
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn API  | [test_aclnn_foreach_sub_list](examples/test_aclnn_foreach_sub_list.cpp) | Invokes the ForeachSubList operator through the [aclnnForeachSubList](docs/aclnnForeachSubList_en.md) API. |
 | aclnn API  | [test_aclnn_foreach_sub_list_v2](examples/test_aclnn_foreach_sub_list_v2.cpp) | Invokes the ForeachSubList operator through the [aclnnForeachSubListV2](docs/aclnnForeachSubListV2_en.md) API. |
+| GE graph mode | [test_geir_foreach_sub_list](examples/test_geir_foreach_sub_list.cpp) | Invokes the ForeachSubList operator by constructing a graph through the [operator IR](op_graph/foreach_sub_list_proto.h). |

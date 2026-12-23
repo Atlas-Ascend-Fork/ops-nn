@@ -12,7 +12,7 @@
 
 /*!
  * \file apply_centered_rms_prop_arch35.cpp
- * \brief ApplyCenteredRMSProp kernel entry point (arch35 / Ascend950)
+ * \brief ApplyCenteredRMSProp kernel entry point (arch35 / Ascend950/Ascend960)
  *
  * Dtype dispatch: the framework compiles one kernel binary per supported
  * dtype and injects the C++ type via the DTYPE_VAR macro. No tilingKey is

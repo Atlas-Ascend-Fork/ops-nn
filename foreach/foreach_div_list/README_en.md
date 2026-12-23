@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
@@ -85,4 +86,4 @@ English | [简体中文](./README.md)
 | Invocation method   | Sample code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn API  | [test_aclnn_foreach_div_list](examples/test_aclnn_foreach_div_list.cpp) | Calls the ForeachDivList operator through the [aclnnForeachDivList](docs/aclnnForeachDivList_en.md) interface. |
-| GE graph mode | -  | Calls the ForeachDivList operator by constructing a graph through the [operator IR](op_graph/foreach_div_list_proto.h).         |
+| GE graph mode | [test_geir_foreach_div_list](examples/test_geir_foreach_div_list.cpp) | Calls the ForeachDivList operator by constructing a graph through the [operator IR](op_graph/foreach_div_list_proto.h).         |

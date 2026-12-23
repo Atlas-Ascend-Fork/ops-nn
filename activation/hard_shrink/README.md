@@ -4,6 +4,7 @@
 
 |产品             |  是否支持  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT系列产品</term>   |     √    |
 |  <term>Ascend 950PR&950DT系列产品</term>   |     √    |
 |  <term>Atlas A3系列产品</term>   |     √    |
 |  <term>Atlas A2系列产品</term>     |     √    |
@@ -80,4 +81,4 @@ $$
 | 调用方式 | 调用样例                                                                   | 说明                                                             |
 |--------------|------------------------------------------------------------------------|----------------------------------------------------------------|
 | aclnn调用 | [test_aclnn_hard_shrink](./examples/test_aclnn_hard_shrink.cpp) | 通过[aclnnHardshrink](./docs/aclnnHardshrink.md)接口方式调用HardShrink算子。    |
-| GE图模式 | [hard_shrink_proto.h](./op_graph/hard_shrink_proto.h) | 通过`REG_OP(HardShrink)`图算子原型在GE图中调用HardShrink算子。    |
+| GE图模式 | [test_geir_hard_shrink](./examples/test_geir_hard_shrink.cpp) | 通过[算子IR](./op_graph/hard_shrink_proto.h)构图方式调用HardShrink算子。 |

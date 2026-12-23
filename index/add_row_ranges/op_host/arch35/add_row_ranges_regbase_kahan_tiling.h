@@ -10,7 +10,7 @@
 
 /*!
  * \file add_row_ranges_regbase_kahan_tiling.h
- * \brief Ascend950 (DAV_3510) RegBase Kahan tiling for add_row_ranges operator
+ * \brief RegBase Kahan tiling for add_row_ranges operator (DAV_3510/DAV_9201/DAV_9202)
  *
  * 方案 arr-regvec-kahan-v2 的 host 侧：
  *   - numLaneGroups = 2 当且仅当 M*ceil(N/128) >= coreNum/2，否则 1；
@@ -19,7 +19,7 @@
  *     不使用每核最小元素门限压核；
  *   - TilingData 尾部追加 M/tileCols/numLaneGroups/numColTiles/usedCoreNum/blockRows，
  *     前三个字段 totalElements/N/K 的类型与顺序不变（fallback 只读这三项）；
- *   - TilingKey = ADD_ROW_RANGES_TPL_SCH_MODE_KAHAN（仅 Ascend950）。
+ *   - TilingKey = ADD_ROW_RANGES_TPL_SCH_MODE_KAHAN（DAV_3510/DAV_9201/DAV_9202）。
  */
 
 #ifndef ADD_ROW_RANGES_REGBASE_KAHAN_TILING_H_
@@ -153,7 +153,7 @@ inline ge::graphStatus AddRowRangesKahanTiling(gert::TilingContext* context, int
     uint64_t tilingKey = GET_TPL_TILING_KEY(ADD_ROW_RANGES_TPL_SCH_MODE_KAHAN);
     context->SetTilingKey(tilingKey);
     OP_LOGD(context,
-            "AddRowRanges kahan route: soc=ASCEND950 M=%ld N=%ld K=%ld groups=%ld tileCols=%ld rowsPerTask=%ld "
+            "AddRowRanges kahan route: arch=RegBase M=%ld N=%ld K=%ld groups=%ld tileCols=%ld rowsPerTask=%ld "
             "numRowBlocks=%ld tasks=%ld usedCoreNum=%ld key=%lu",
             M, N, K, groups, tileCols, rowsPerTask, numRowBlocks, tasks, usedCoreNum, tilingKey);
 

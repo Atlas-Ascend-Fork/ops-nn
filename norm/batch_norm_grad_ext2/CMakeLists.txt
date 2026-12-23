@@ -10,14 +10,14 @@
 add_all_modules_sources(
     OPTYPE batch_norm_grad_ext2
     ACLNNTYPE aclnn_exclude
-    COMPUTE_UNIT dav_3510
-    TILING_DIR arch35
+    COMPUTE_UNIT dav_3510 dav_9201 dav_9202
+    TILING_DIR arch35 arch35 arch35
     DEPENDENCIES norm_common
 )
 
 add_kernel_sources(
     KERNEL_SRC arch35/batch_norm_grad_ext2.cpp
-    COMPUTE_UNITS dav_3510
+    COMPUTE_UNITS dav_3510 dav_9201 dav_9202
     AUTO_SYNC false
     OPTIONS "--cce-long-scbz=true"
 )

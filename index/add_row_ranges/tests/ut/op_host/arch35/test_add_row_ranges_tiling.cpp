@@ -217,7 +217,7 @@ TEST_F(AddRowRangesTilingTest, add_row_ranges_tiling_float16)
     EXPECT_EQ(to_string<int64_t>(tilingData->GetData(), tilingData->GetDataSize()), "32784 68719478785 0 0 0 0 ");
 }
 
-static const string kCompileInfoString350 = R"({
+static const string kCompileInfoString910B = R"({
     "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
                       "Intrinsic_fix_pipe_l0c2out": false,
                       "Intrinsic_data_move_l12ub": true,
@@ -225,7 +225,7 @@ static const string kCompileInfoString350 = R"({
                       "Intrinsic_data_move_out2l1_nd2nz": false,
                       "UB_SIZE": 196608, "L2_SIZE": 33554432, "L1_SIZE": 524288,
                       "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
-                      "CORE_NUM": 64, "socVersion": "Ascend350"}
+                      "CORE_NUM": 40, "socVersion": "Ascend910B"}
                       })";
 
 // 非目标 SoC 必须保持原有 SIMT 路径：TilingKey=0，只写 totalElements/N/K，新增字段保持 0。
@@ -240,7 +240,7 @@ TEST_F(AddRowRangesTilingTest, add_row_ranges_tiling_non_target_soc_fallback)
     map<string, string> aicore_spec;
     map<string, string> intrinsics;
     map<string, string> soc_version;
-    GetPlatFormInfos(kCompileInfoString350.c_str(), soc_infos, aicore_spec, intrinsics, soc_version);
+    GetPlatFormInfos(kCompileInfoString910B.c_str(), soc_infos, aicore_spec, intrinsics, soc_version);
 
     fe::PlatFormInfos platform_info;
     platform_info.Init();
@@ -252,7 +252,7 @@ TEST_F(AddRowRangesTilingTest, add_row_ranges_tiling_non_target_soc_fallback)
 
     auto kernel_holder = gert::KernelRunContextFaker()
                              .KernelIONum(2, 1)
-                             .Inputs({const_cast<char*>(kCompileInfoString350.c_str()),
+                             .Inputs({const_cast<char*>(kCompileInfoString910B.c_str()),
                                       reinterpret_cast<void*>(&platform_info)})
                              .Outputs({&compile_info})
                              .Build();

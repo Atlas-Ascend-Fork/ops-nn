@@ -56,7 +56,7 @@ private:
     uint64_t totalLengthAligned = 0; // length to align 32B
     uint64_t ubSizePlatForm = 0;
     uint32_t bytesPerData = 0;
-    platform_ascendc::SocVersion socVersion = platform_ascendc::SocVersion::ASCEND910B;
+    NpuArch npuArch = NpuArch::DAV_2201;
 };
 
 void FakeQuantAffineCachemaskTiling::SetTilingKeyMode(ge::DataType dType)
@@ -95,7 +95,7 @@ void FakeQuantAffineCachemaskTiling::CalTilingAligned(ge::DataType dType)
     }
     totalLengthAligned = ((calcLength + alignNum - 1) / alignNum) * alignNum;
 
-    if (socVersion == platform_ascendc::SocVersion::ASCEND910) {
+    if (npuArch == NpuArch::DAV_1001) {
         tileLength = ubSizePlatForm / bytesPerData / dataPerRepeat * dataPerRepeat;
     } else {
         tileLength = (ubSizePlatForm - SELECT_MODE_GE_ZERO_TMP_UB) / bytesPerData / dataPerRepeat * dataPerRepeat;

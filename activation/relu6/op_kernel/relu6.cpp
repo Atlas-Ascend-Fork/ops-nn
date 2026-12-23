@@ -12,7 +12,7 @@
 
 /*!
  * \file relu6.cpp
- * \brief Relu6 Kernel 入口（arch35 = Ascend950）
+ * \brief Relu6 Kernel 入口（arch35 = Ascend950/Ascend960）
  *
  * dtype 驱动方式：def 文件声明 DataType 列表，构建系统注入 DTYPE_X 宏，
  * Kernel 直接使用 DTYPE_X 获取输入 x 的实际 C++ 类型，无需 TilingKey 编码 dtype。

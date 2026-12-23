@@ -12,7 +12,7 @@
 
 /*!
  * \file hard_shrink.cpp
- * \brief HardShrink 算子 Kernel 入口（arch35 架构，Ascend950）
+ * \brief HardShrink 算子 Kernel 入口（arch35 架构，Ascend950/Ascend960）
  *
  * def 驱动 dtype 模式：dtype 由 _def.cpp 的 DataType 列表经构建系统注入
  * DTYPE_INPUT_X 编译宏，kernel 入口直接使用该宏作为 IO 类型，无需 tiling_key 编码。

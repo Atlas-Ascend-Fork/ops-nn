@@ -4,6 +4,7 @@
 
 |产品             |  是否支持  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT系列产品</term>   |     √    |
 |  <term>Ascend 950PR&950DT系列产品</term>   |     √    |
 |  <term>Atlas A3系列产品</term>   |     √    |
 |  <term>Atlas A2系列产品</term>     |     √    |
@@ -81,4 +82,4 @@
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn接口  | [test_aclnn_foreach_maximum_scalar](examples/test_aclnn_foreach_maximum_scalar.cpp) | 通过[aclnnForeachMaximumScalar](docs/aclnnForeachMaximumScalar.md)接口方式调用ForeachMaximumScalar算子。 |
 | aclnn接口  | [test_aclnn_foreach_maximum_scalar_v2](examples/test_aclnn_foreach_maximum_scalar_v2.cpp) | 通过[aclnnForeachMaximumScalarV2](docs/aclnnForeachMaximumScalarV2.md)接口方式调用ForeachMaximumScalar算子。 |
-| 图模式 | -  | 通过[算子IR](op_graph/foreach_maximum_scalar_proto.h)构图方式调用ForeachMaximumScalar算子。         |
+| 图模式 | [test_geir_foreach_maximum_scalar](examples/test_geir_foreach_maximum_scalar.cpp) | 通过[算子IR](op_graph/foreach_maximum_scalar_proto.h)构图方式调用ForeachMaximumScalar算子。         |

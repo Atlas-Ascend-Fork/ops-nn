@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
@@ -130,4 +131,4 @@ English | [简体中文](./README.md)
 | Invocation method   | Sample code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn invocation  | [test_aclnn_deep_norm](examples/test_aclnn_deep_norm.cpp) | Calls the DeepNorm operator through the [aclnnDeepNorm](docs/aclnnDeepNorm_en.md) interface. |
-| Graph-mode invocation | -  | Calls the DeepNorm operator by building a graph through the [operator IR](op_graph/deep_norm_proto.h).         |
+| Graph-mode invocation | [test_geir_deep_norm](examples/test_geir_deep_norm.cpp) | Calls the DeepNorm operator by building a graph through the [operator IR](op_graph/deep_norm_proto.h).         |

@@ -10,7 +10,7 @@
 
 /*!
  * \file bn_training_reduce_grad_def.cpp
- * \brief BNTrainingReduceGrad op def (ascend950 vendor 注册)
+ * \brief BNTrainingReduceGrad op def (ascend950/ascend960 vendor 注册)
  *        built-in proto 已有完整定义（op_graph/bn_training_reduce_grad_proto.h 逐字照抄 canndev）：
  *          grads/x fp16/fp32/bf16；diff_scale/diff_offset/scale/batch_mean/batch_variance 恒 fp32
  *          （910b TBE para_check 契约）；epsilon 为 OPTIONAL float 属性（默认 0.0001，与 proto 一致）；
@@ -74,6 +74,8 @@ public:
             .PrecisionReduceFlag(true)
             .ExtendCfgInfo("opFile.value", "bn_training_reduce_grad");
         opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_3510, aicoreConfig);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9201, aicoreConfig);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9202, aicoreConfig);
     }
 };
 

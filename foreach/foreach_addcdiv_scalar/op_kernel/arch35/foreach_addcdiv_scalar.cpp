@@ -12,7 +12,7 @@
 
 /*!
  * \file foreach_addcdiv_scalar.cpp
- * \brief Kernel entry point for foreach_addcdiv_scalar operator (arch35/Ascend950).
+ * \brief Kernel entry point for foreach_addcdiv_scalar operator (arch35/Ascend950/Ascend960).
  *        Dispatches to SIMT Process based on TilingKey (dtype combination).
  *        The scalar value is read from the scalar GM input, not from TilingData.
  */

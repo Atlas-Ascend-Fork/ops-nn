@@ -9,10 +9,10 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------------------------------------
 # 设置算子定义时支持的芯片类型
-set(SUPPORT_COMPUTE_UNIT "ascend910b" "ascend910_93" "dav_3510")
+set(SUPPORT_COMPUTE_UNIT "ascend910b" "ascend910_93" "dav_3510" "dav_9201" "dav_9202")
 # 设置每种芯片类型对应的 tiling 文件目录，与 SUPPORT_COMPUTE_UNIT 一一对应
-# （arch22 = 910 原有实现；arch35 = Ascend950 实现）
-set(SUPPORT_TILING_DIR "arch22" "arch22" "arch35")
+# （arch22 = 910 原有实现；arch35 = Ascend950/Ascend960 实现）
+set(SUPPORT_TILING_DIR "arch22" "arch22" "arch35" "arch35" "arch35")
 
 # DEPENDENCIES 必留：910 分支的 op_kernel/dua_quantize_add_layer_norm_single_row_kernel.h
 # 复用兄弟算子 op_kernel 下的 quantize_add_layer_norm_base.h（相对路径 ../quantize_add_layer_norm/）。
@@ -34,7 +34,7 @@ add_kernel_sources(
 
 add_kernel_sources(
     KERNEL_SRC arch35/dua_quantize_add_layer_norm.cpp
-    COMPUTE_UNITS dav_3510
+    COMPUTE_UNITS dav_3510 dav_9201 dav_9202
     AUTO_SYNC false
 )
 

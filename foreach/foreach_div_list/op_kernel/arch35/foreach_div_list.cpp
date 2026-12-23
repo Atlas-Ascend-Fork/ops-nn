@@ -18,7 +18,7 @@
  */
 
 #include "foreach_div_list_simt.h"
-#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 3510)
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 3510 || __NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
 #include "foreach_div_list_regbase.h"
 #endif
 
@@ -37,7 +37,7 @@ __global__ __aicore__ void foreach_div_list(GM_ADDR x1, GM_ADDR x2, GM_ADDR y, G
     REGISTER_TILING_DEFAULT(ForeachDivListTilingData);
     GET_TILING_DATA_WITH_STRUCT(ForeachDivListTilingData, tilingData, tiling);
 
-#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 3510)
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 3510 || __NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
     if (tilingData.useRegbase != 0U) {
         TPipe pipeOp;
         if constexpr (schMode == static_cast<uint32_t>(ForeachDivListTilingKey::TILING_KEY_FLOAT32)) {

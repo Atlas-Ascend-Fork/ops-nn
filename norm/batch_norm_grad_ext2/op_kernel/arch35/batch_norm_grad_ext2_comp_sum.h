@@ -665,8 +665,14 @@ __aicore__ inline void RstdExactF32(RegTensor<float>& var, RegTensor<float>& rst
 {
     static constexpr AscendC::Reg::SqrtSpecificMode PRECISE_SQRT = {MaskMergeMode::ZEROING, false,
                                                                     AscendC::SqrtAlgo::PRECISION_0ULP_FTZ_FALSE};
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9202)
+    // On dav_9202, PRECISION_1ULP_FTZ_FALSE only supports half. Use the default float sqrt here.
+    static constexpr AscendC::Reg::SqrtSpecificMode RANGE_SQRT = {MaskMergeMode::ZEROING, false,
+                                                                  AscendC::SqrtAlgo::INTRINSIC};
+#else
     static constexpr AscendC::Reg::SqrtSpecificMode RANGE_SQRT = {MaskMergeMode::ZEROING, false,
                                                                   AscendC::SqrtAlgo::PRECISION_1ULP_FTZ_FALSE};
+#endif
     static constexpr AscendC::Reg::DivSpecificMode PRECISE_DIV = {MaskMergeMode::ZEROING, false,
                                                                   AscendC::DivAlgo::PRECISION_0ULP_FTZ_FALSE};
     RegTensor<float> v, root, preciseRoot, selectedRoot, one, magnitude, infReg, nanReg;

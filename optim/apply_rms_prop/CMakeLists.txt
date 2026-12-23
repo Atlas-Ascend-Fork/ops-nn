@@ -12,8 +12,8 @@
 # The TF plugin routes Ascend950 to InplaceApplyRMSProp, so the inplace implementation must
 # be part of the same single-op package (--ops=apply_rms_prop); DEPENDENCIES feeds the
 # dependency parser that expands ASCEND_COMPILE_OPS.
-set(SUPPORT_COMPUTE_UNIT "dav_3510")
-set(SUPPORT_TILING_DIR "arch35")
+set(SUPPORT_COMPUTE_UNIT "dav_3510" "dav_9201" "dav_9202")
+set(SUPPORT_TILING_DIR "arch35" "arch35" "arch35")
 
 add_all_modules_sources(
     OPTYPE apply_rms_prop
@@ -26,7 +26,7 @@ add_all_modules_sources(
 
 add_kernel_sources(
     KERNEL_SRC apply_rms_prop.cpp
-    COMPUTE_UNITS dav_3510
+    COMPUTE_UNITS dav_3510 dav_9201 dav_9202
 )
 
 if ((UT_TEST_ALL OR OP_KERNEL_UT) AND NOT UT_DONE)

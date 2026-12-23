@@ -10,7 +10,7 @@
 
 /*!
  * \file add_row_ranges_regbase_kahan.h
- * \brief Ascend950 (DAV_3510) RegBase Kahan kernel for add_row_ranges operator
+ * \brief RegBase Kahan kernel for add_row_ranges operator (DAV_3510/DAV_9201/DAV_9202)
  *
  * 方案 arr-regvec-kahan-v2：(行, lane 组) 任务 + 逐 lane、j 严格升序的 fp32 Kahan 链。
  *

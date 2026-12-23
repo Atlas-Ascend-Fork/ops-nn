@@ -23,6 +23,7 @@
 #include "tiling/tiling_api.h"
 #include "platform/platform_info.h"
 #include "log/log.h"
+#include "op_common/op_host/util/op_const_def.h"
 #include "foreach_div_list_tiling.h"
 
 using namespace AscendC;
@@ -35,7 +36,7 @@ constexpr int64_t INPUT_IDX_X1 = 0;
 constexpr int64_t INPUT_IDX_X2 = 1;
 constexpr int64_t MAX_SUPPORT_DIM_NUMS = 8;
 constexpr int32_t WS_ALIGN = 128;
-// arch35 RegBase (Ascend950) planning constants. 40960 B is the PB-32
+// arch35 RegBase (DAV_3510/DAV_9201/DAV_9202) planning constants. 40960 B is the PB-32
 // SIMT/regbase top-of-UB reserve; 1024 B keeps headroom for the tiling-data
 // copy and VF bursts. Six slots = 3 queues (x1/x2/y) x depth 2.
 constexpr int64_t UB_SIMT_RESERVE = 40 * 1024;
@@ -227,8 +228,8 @@ static ge::graphStatus CheckTensorListInfo(gert::TilingContext* context, uint64_
 
 namespace optiling {
 
-// Ascend950 (DAV_3510) is the only target that enables the RegBase path; every
-// other arch35 target (Ascend350) keeps the original SIMT implementation.
+// DAV_3510/DAV_9201/DAV_9202 (RegBase) enable the RegBase path; other arch35
+// targets keep the original SIMT implementation.
 static bool IsRegbaseSoc(gert::TilingContext* context)
 {
     fe::PlatFormInfos* platformInfoPtr = context->GetPlatformInfo();
@@ -236,7 +237,8 @@ static bool IsRegbaseSoc(gert::TilingContext* context)
         return false;
     }
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
-    return ascendcPlatform.GetSocVersion() == platform_ascendc::SocVersion::ASCEND950;
+    const auto npuArch = ascendcPlatform.GetCurNpuArch();
+    return npuArch == Ops::Base::DAV_3510 || npuArch == Ops::Base::DAV_9201 || npuArch == Ops::Base::DAV_9202;
 }
 
 static int64_t GetDtypeBytes(ge::DataType dtype)
@@ -473,7 +475,7 @@ static ge::graphStatus ForeachDivListTilingFunc(gert::TilingContext* context)
     // 4. Compute core split
     int64_t needCoreNum = 1;
     if (useRegbase) {
-        // 4a. Ascend950 RegBase: tensor-count-aware split plus per-core flat
+        // 4a. RegBase (DAV_3510/DAV_9201/DAV_9202): tensor-count-aware split plus per-core flat
         // tensor ranges consumed by the shared FlatFlowKernel.
         OP_CHECK_IF(FillRegbaseTiling(context, dataType, ubSize, coreNum, static_cast<int64_t>(tensorNum),
                                       totalElements, needCoreNum, tilingData) != ge::GRAPH_SUCCESS,

@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
@@ -80,4 +81,4 @@ where x is the input tensor, and $\lambda$ is the threshold parameter lambd.
 | Invocation method | Invocation sample                                                                   | Description                                                             |
 |--------------|------------------------------------------------------------------------|----------------------------------------------------------------|
 | aclnn invocation | [test_aclnn_hard_shrink](./examples/test_aclnn_hard_shrink.cpp) | Invokes the HardShrink operator through the [aclnnHardshrink](./docs/aclnnHardshrink_en.md) interface.    |
-| GE graph mode | [hard_shrink_proto.h](./op_graph/hard_shrink_proto.h) | Invokes the HardShrink operator in the GE graph through the `REG_OP(HardShrink)` graph operator prototype.    |
+| GE graph mode | [test_geir_hard_shrink](./examples/test_geir_hard_shrink.cpp) | Invokes the HardShrink operator by constructing a graph through the [operator IR](./op_graph/hard_shrink_proto.h). |

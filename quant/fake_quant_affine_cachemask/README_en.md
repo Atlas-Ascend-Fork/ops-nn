@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product | Support |
 | ---- | :----:|
+|<term>Ascend 960DT products</term>|√|
 |<term>Ascend 950PR&950DT products</term>|√|
 |<term>Atlas A3 products</term>|√|
 |<term>Atlas A2 products</term>|√|
@@ -140,4 +141,4 @@ Product difference notes (by product):
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn invocation  | [test_aclnn_fake_quant_per_channel_affine_cachemask.cpp](examples/test_aclnn_fake_quant_per_channel_affine_cachemask.cpp) | Invokes the FakeQuantAffineCachemask operator through the [aclnnFakeQuantPerChannelAffineCachemask](docs/aclnnFakeQuantPerChannelAffineCachemask_en.md) interface. |
 | aclnn invocation  | [test_aclnn_fake_quant_per_tensor_affine_cachemask.cpp](examples/test_aclnn_fake_quant_per_tensor_affine_cachemask.cpp) | Invokes the FakeQuantAffineCachemask operator through the [aclnnFakeQuantPerTensorAffineCachemask](docs/aclnnFakeQuantPerTensorAffineCachemask_en.md) interface. |
-| Graph-mode invocation | - | Builds the graph and invokes the FakeQuantAffineCachemask operator through the [operator IR](op_graph/fake_quant_affine_cachemask_proto.h).         |
+| Graph-mode invocation | [test_geir_fake_quant_affine_cachemask](examples/test_geir_fake_quant_affine_cachemask.cpp) | Builds the graph and invokes the FakeQuantAffineCachemask operator through the [operator IR](op_graph/fake_quant_affine_cachemask_proto.h).         |

@@ -4,6 +4,7 @@
 
 |产品             |  是否支持  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT系列产品</term>   |     √    |
 |  <term>Ascend 950PR&950DT系列产品</term>   |     √    |
 |  <term>Atlas A3系列产品</term>   |     √    |
 |  <term>Atlas A2系列产品</term>     |     √    |
@@ -75,4 +76,4 @@
 | 调用方式   | 样例代码           | 说明                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn API  | [test_aclnn_foreach_log10](examples/test_aclnn_foreach_log10.cpp) | 通过[aclnnForeachLog10](docs/aclnnForeachLog10.md)接口方式调用ForeachLog10算子。 |
-| GE图模式 | -  | 通过[算子IR](op_graph/foreach_log10_proto.h)构图方式调用ForeachLog10算子。         |
+| GE图模式 | [test_geir_foreach_log10](examples/test_geir_foreach_log10.cpp) | 通过[算子IR](op_graph/foreach_log10_proto.h)构图方式调用ForeachLog10算子。         |

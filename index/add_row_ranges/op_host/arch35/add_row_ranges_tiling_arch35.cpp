@@ -159,8 +159,8 @@ static ge::graphStatus AddRowRangesTilingFunc(gert::TilingContext* context)
         perCoreElements = PER_CORE_MIN_ELEMENTS;
     }
     int64_t needCoreNum = (totalElements > 0) ? Ops::Base::CeilDiv(totalElements, perCoreElements) : 1;
-    if (platform_ascendc::PlatformAscendC(context->GetPlatformInfo()).GetSocVersion() ==
-        platform_ascendc::SocVersion::ASCEND950) {
+    const auto npuArch = platform_ascendc::PlatformAscendC(context->GetPlatformInfo()).GetCurNpuArch();
+    if (npuArch == Ops::Base::DAV_3510 || npuArch == Ops::Base::DAV_9201 || npuArch == Ops::Base::DAV_9202) {
         if (KahanRoutePreferred(M, N, K, coreNum)) {
             return AddRowRangesKahanTiling(context, M, N, K, ubSize, coreNum);
         }

@@ -21,6 +21,7 @@
 #include "opdev/shape_utils.h"
 #include "opdev/tensor_view_utils.h"
 #include "opdev/op_log.h"
+#include "op_common/op_host/util/op_const_def.h"
 
 using namespace op;
 #ifdef __cplusplus
@@ -38,8 +39,8 @@ static const std::initializer_list<op::DataType> ASCEND910_DTYPE_SUPPORT_LIST = 
 static inline const std::initializer_list<op::DataType>& GetDtypeSupportList()
 {
     // 910/310P 不支持 BF16，910B/950 支持 BF16
-    if (GetCurrentPlatformInfo().GetSocVersion() == SocVersion::ASCEND910 ||
-        GetCurrentPlatformInfo().GetSocVersion() == SocVersion::ASCEND310P) {
+    const auto npuArch = GetCurrentPlatformInfo().GetCurNpuArch();
+    if (npuArch == Ops::Base::DAV_1001 || npuArch == Ops::Base::DAV_2002) {
         return ASCEND910_DTYPE_SUPPORT_LIST;
     } else {
         return ASCEND910B_DTYPE_SUPPORT_LIST;

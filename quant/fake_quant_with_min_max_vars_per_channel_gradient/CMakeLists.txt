@@ -14,5 +14,5 @@ add_all_modules_sources(
 
 add_kernel_sources(
     KERNEL_SRC fake_quant_with_min_max_vars_per_channel_gradient.cpp
-    COMPUTE_UNITS dav_3510
+    COMPUTE_UNITS dav_3510 dav_9201 dav_9202
 )

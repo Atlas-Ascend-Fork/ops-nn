@@ -10,7 +10,7 @@
 
 /* !
  * \file batch_norm_grad_ext2.cpp
- * \brief BatchNormGradExt2 kernel entry for arch35 / Ascend950.
+ * \brief BatchNormGradExt2 kernel entry for arch35 / Ascend950/Ascend960.
  */
 #include "kernel_operator.h"
 #include "batch_norm_grad_ext2_full_load_regbase.h"

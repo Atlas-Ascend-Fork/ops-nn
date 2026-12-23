@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product | Support |
 |:---|:---:|
+| <term>Ascend 960DT products</term> | √ |
 | <term>Ascend 950PR&950DT products</term> | √ |
 | <term>Atlas A3 products</term> | √ |
 | <term>Atlas A2 products</term> | √ |
@@ -99,6 +100,6 @@ English | [简体中文](./README.md)
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn API  | [test_aclnn_foreach_addcdiv_scalar](examples/test_aclnn_foreach_addcdiv_scalar.cpp) | Invoke the ForeachAddcdivScalar operator through the [aclnnForeachAddcdivScalar](docs/aclnnForeachAddcdivScalar_en.md) API. |
 | aclnn API  | [test_aclnn_foreach_addcdiv_scalar_v2](examples/test_aclnn_foreach_addcdiv_scalar_v2.cpp) | Invoke the ForeachAddcdivScalar operator through the [aclnnForeachAddcdivScalarV2](docs/aclnnForeachAddcdivScalarV2_en.md) API. |
-| GE graph mode | -  | Invoke the ForeachAddcdivScalar operator through graph construction using the [operator IR](op_graph/foreach_addcdiv_scalar_proto.h).         |
+| GE graph mode | [test_geir_foreach_addcdiv_scalar](examples/test_geir_foreach_addcdiv_scalar.cpp) | Invoke the ForeachAddcdivScalar operator through graph construction using the [operator IR](op_graph/foreach_addcdiv_scalar_proto.h).         |
 
 - Note: This repository delivers only the aclnn and graph mode paths in the preceding table. The E2E Torch/TF paths are not delivered in this repository. (If you need to invoke the operator through a framework, you can rely on external paths such as `torch._foreach_addcdiv` of torch_npu.)

@@ -25,7 +25,7 @@
  *   3   fp32     bool             fp32             fp32
  *
  * dtype 走 DTYPE_X 编译期实例化（DTYPE_Y_GRAD / DTYPE_CLAMP_MAX_MASK），不进 TilingKey。
- * 目标芯片仅 ascend950（arch35 / DAV_3510 RegBase）。调用方式为图模式（GE REG_OP），
+ * 目标芯片为 ascend950 / ascend960（arch35 / DAV_3510、DAV_9201、DAV_9202 RegBase）。调用方式为图模式（GE REG_OP），
  * 不交付 aclnn（ACLNNTYPE=aclnn_exclude）。
  */
 #include "register/op_def_registry.h"
@@ -65,7 +65,7 @@ public:
             .UnknownShapeFormat({ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND})
             .AutoContiguous();
 
-        // AI Core 编译配置（只支持 ascend950 / arch35 / DAV_3510 RegBase）
+        // AI Core 编译配置（支持 ascend950 / ascend960 / arch35 RegBase）
         OpAICoreConfig aiCoreConfig;
         aiCoreConfig.DynamicCompileStaticFlag(true)
             .DynamicFormatFlag(false)
@@ -75,6 +75,8 @@ public:
             .PrecisionReduceFlag(true)
             .ExtendCfgInfo("opFile.value", "act_ulq_clamp_max_grad");
         opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_3510, aiCoreConfig);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9201, aiCoreConfig);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9202, aiCoreConfig);
     }
 };
 
