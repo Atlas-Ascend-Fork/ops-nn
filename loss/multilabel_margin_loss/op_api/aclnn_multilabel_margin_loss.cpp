@@ -14,6 +14,8 @@
 #include "multilabel_margin_loss.h"
 #include "level0/unsqueeze.h"
 #include "level0/fill.h"
+#include "level0/greater.h"
+#include "level0/zero_op.h"
 #include "aclnn_kernels/common/op_error_check.h"
 #include "opdev/common_types.h"
 #include "opdev/data_type_utils.h"
@@ -203,8 +205,9 @@ static aclnnStatus FillEmptyReducedOut(const aclTensor* self, int64_t reduction,
 }
 
 // 结果搬回用户 out / isTarget。is_target 输出跟随 self dtype(对齐 torch is_target==self)。按 soc 门控:
-//   A5(950/DAV_3510): kernel 直产 self,直接 ViewCopy(绕开开发机缺失的 int32->float Cast);
-//   非 A5(910b/910_93): kernel 产 int32,走原始 Cast int32->self(A2 基线,910b 有内置 Cast)。
+//   A5(950/DAV_3510): kernel 直产 0/1 的 self dtype,直接 ViewCopy(绕开开发机缺失的 int32->float Cast);
+//   非 A5(910b/910_93): 需先归一化: Greater(isTarget,0) 得到 0/1 掩码, 再 Cast 到 isTarget dtype(A2 基线有内置
+//   Greater/Cast)。
 static aclnnStatus WriteBackOutputs(const aclTensor* outLoss, const aclTensor* outIsTarget, aclTensor* out,
                                     aclTensor* isTarget, aclOpExecutor* executor)
 {
@@ -215,8 +218,12 @@ static aclnnStatus WriteBackOutputs(const aclTensor* outLoss, const aclTensor* o
 
     const aclTensor* isTargetOut = outIsTarget;
     if (!Ops::NN::AclnnUtil::IsRegbase()) {
-        isTargetOut = l0op::Cast(outIsTarget, isTarget->GetDataType(), executor);
-        CHECK_COND(isTargetOut != nullptr, ACLNN_ERR_INNER_NULLPTR, "cast isTarget failed!");
+        auto zeroIsTarget = l0op::ZerosLike(outIsTarget, executor);
+        CHECK_COND(zeroIsTarget != nullptr, ACLNN_ERR_INNER_NULLPTR, "zeroslike isTarget failed!");
+        auto isTargetMask = l0op::Greater(outIsTarget, zeroIsTarget, executor);
+        CHECK_COND(isTargetMask != nullptr, ACLNN_ERR_INNER_NULLPTR, "greater isTarget failed!");
+        isTargetOut = l0op::Cast(isTargetMask, isTarget->GetDataType(), executor);
+        CHECK_COND(isTargetOut != nullptr, ACLNN_ERR_INNER_NULLPTR, "cast isTarget mask failed!");
     }
     auto viewCopyIsTarget = l0op::ViewCopy(isTargetOut, isTarget, executor);
     CHECK_COND(viewCopyIsTarget != nullptr, ACLNN_ERR_INNER_NULLPTR, "viewcopy isTarget failed!");
