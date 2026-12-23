@@ -25,11 +25,14 @@
 
 ## Function
 
-- Description: Computes matrix multiplication between tensor self and tensor mat2. (Supports matrix multiplication with 1 to 6 dimensions as input.)
+- Description: Computes matrix multiplication between tensor self and tensor mat2. (Supports matrix multiplication with 1 to 8 dimensions as input.)
   Similar APIs include aclnnMm (supports 2D tensors as input for matrix multiplication) and aclnnBatchMatmul (supports only 3D matrix multiplication, where the first dimension is the batch).
   <!-- npu="A3,910b" id14 -->
   - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>: Supports matrix multiplication with 1 to 8 dimensions as input.
   <!-- end id14 -->
+  <!-- npu="950,910,310p" id16 -->
+  - <term>Ascend 950PR&950DT products</term>, <term>Atlas training products</term>, <term>Atlas inference products</term>: Supports only matrix multiplication with 1 to 6 dimensions as input.
+  <!-- end id16 -->
 - Formula:
 
   $$
@@ -91,7 +94,7 @@ aclnnStatus aclnnMatmul(
       <li>Needs to be with mat2 to satisfy the <a href="../../../docs/en/context/broadcast_relationship.md">broadcast relationship</a>.</li></ul></td>
       <td>BFLOAT16, FLOAT16, FLOAT32</td>
       <td>ND</td>
-      <td>1-6</td>
+      <td>1-8</td>
       <td>√</td>
     </tr>
     <tr>
@@ -102,7 +105,7 @@ aclnnStatus aclnnMatmul(
       </td>
       <td>BFLOAT16, FLOAT16, FLOAT32</td>
       <td>ND</td>
-      <td>1-6</td>
+      <td>1-8</td>
       <td>√</td>
     </tr>
     <tr>
@@ -112,7 +115,7 @@ aclnnStatus aclnnMatmul(
       <td>The data type must satisfy the deduction rule with the data type derived from self and mat2 (see <a href="../../../docs/en/context/deduction_relationship.md">deduction relationship</a> and <a href="#constraints">Constraints</a>). For non-empty inputs, the total number of elements in out must be consistent with the result deduced from self and mat2; the shape may differ.</td>
       <td>BFLOAT16, FLOAT16, FLOAT32</td>
       <td>ND</td>
-      <td>1-6</td>
+      <td>1-8</td>
       <td>-</td>
     </tr>
     <tr>

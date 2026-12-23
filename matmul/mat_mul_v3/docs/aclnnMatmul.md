@@ -23,11 +23,14 @@
 
 ## 功能说明
 
-- 接口功能：完成张量self与张量mat2的矩阵乘计算（支持1维到6维作为输入的矩阵乘）。
+- 接口功能：完成张量self与张量mat2的矩阵乘计算（支持1维到8维作为输入的矩阵乘）。
   相似接口有aclnnMm（支持2维张量作为输入的矩阵乘）和aclnnBatchMatmul（仅支持3维的矩阵乘，其中第1维为Batch）。
   <!-- npu="A3,910b" id14 -->
   - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：支持1维到8维作为输入的矩阵乘。
   <!-- end id14 -->
+  <!-- npu="950,910,310p" id16 -->
+  - <term>Ascend 950PR&950DT系列产品</term>、<term>Atlas训练系列产品</term>、<term>Atlas推理系列产品</term>：仅支持1维到6维作为输入的矩阵乘。
+  <!-- end id16 -->
 - 计算公式：
 
   $$
@@ -89,7 +92,7 @@ aclnnStatus aclnnMatmul(
       <li>需要与mat2满足<a href="../../../docs/zh/context/broadcast_relationship.md">broadcast关系</a>。</li></ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT32</td>
       <td>ND</td>
-      <td>1~6</td>
+      <td>1~8</td>
       <td>√</td>
     </tr>
     <tr>
@@ -100,7 +103,7 @@ aclnnStatus aclnnMatmul(
       </td>
       <td>BFLOAT16、FLOAT16、FLOAT32</td>
       <td>ND</td>
-      <td>1~6</td>
+      <td>1~8</td>
       <td>√</td>
     </tr>
     <tr>
@@ -110,7 +113,7 @@ aclnnStatus aclnnMatmul(
       <td>数据类型需要与self与mat2推导之后的数据类型满足推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md">互推导关系</a>和<a href="#约束说明">约束说明</a>）。非空输入时，out的元素总数需与self和mat2推导出的结果一致，形状允许不同。</td>
       <td>BFLOAT16、FLOAT16、FLOAT32</td>
       <td>ND</td>
-      <td>1~6</td>
+      <td>1~8</td>
       <td>-</td>
     </tr>
     <tr>
