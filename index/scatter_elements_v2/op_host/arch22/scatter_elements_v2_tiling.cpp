@@ -15,6 +15,7 @@
 #include "register/op_impl_registry.h"
 #include "util/math_util.h"
 #include "log/log.h"
+#include "exe_graph/runtime/runtime_attrs.h"
 #include "tiling/platform/platform_ascendc.h"
 #include "platform/platform_info.h"
 #include "op_host/tiling_util.h"
@@ -23,6 +24,7 @@
 #include "../../common/scatter_elements_v2_low_memory_policy.h"
 #include <vector>
 #include "../../common/scatter_elements_v2_amax_policy.h"
+#include "../../common/scatter_elements_v2_attr_defaults.h"
 
 using namespace std;
 using Ops::NN::Optiling::TilingRegistry;
@@ -89,6 +91,34 @@ const uint32_t CACHE_OP_X_LOCAL_LENGTH = 40000;
 const uint32_t CACHE_OP_X_LOCAL_LENGTH_REDUCE = 20480;
 const uint32_t CACHE_OP_INDICES_LOCAL_LENGTH = 2048;
 const uint32_t CACHE_OP_ALL_UB_SIZE = 16384 * 3 * SIZE_OF_FP32;
+
+const size_t ATTR_AXIS_IDX = 0;
+const size_t ATTR_REDUCTION_IDX = 1;
+const size_t ATTR_INCLUDE_SELF_IDX = 2;
+
+template <typename T>
+const T* GetOptionalAttrPtr(const gert::RuntimeAttrs* attrs, size_t index)
+{
+    return attrs == nullptr ? nullptr : attrs->GetAttrPointer<T>(index);
+}
+
+int64_t GetOptionalAxisAttr(const gert::RuntimeAttrs* attrs)
+{
+    const int64_t* axis = GetOptionalAttrPtr<int64_t>(attrs, ATTR_AXIS_IDX);
+    return axis == nullptr ? ScatterElementsV2AttrDefaults::AXIS : *axis;
+}
+
+const char* GetOptionalReductionAttr(const gert::RuntimeAttrs* attrs)
+{
+    const char* reduction = GetOptionalAttrPtr<char>(attrs, ATTR_REDUCTION_IDX);
+    return reduction == nullptr ? ScatterElementsV2AttrDefaults::REDUCTION : reduction;
+}
+
+bool GetOptionalIncludeSelfAttr(const gert::RuntimeAttrs* attrs)
+{
+    const bool* includeSelf = GetOptionalAttrPtr<bool>(attrs, ATTR_INCLUDE_SELF_IDX);
+    return includeSelf == nullptr ? ScatterElementsV2AttrDefaults::INCLUDE_SELF : *includeSelf;
+}
 } // namespace
 
 namespace optiling {
@@ -216,10 +246,9 @@ ge::graphStatus ScatterElementsV2Tiling310P::Init()
     const gert::StorageShape* indicesShape = context->GetInputShape(1);
     const gert::StorageShape* updatesShape = context->GetInputShape(2);
     auto attrs = context->GetAttrs();
-
-    int64_t axis = *(attrs->GetAttrPointer<int64_t>(0));
+    int64_t axis = GetOptionalAxisAttr(attrs);
     const int64_t originalAxis = axis;
-    const char* reduce = attrs->GetAttrPointer<char>(1);
+    const char* reduce = GetOptionalReductionAttr(attrs);
     if (strcmp(reduce, "none") == 0) {
         tilingData.computeMode = 0;
     } else if (strcmp(reduce, "add") == 0) {
@@ -343,7 +372,7 @@ private:
     uint64_t updatesAlign = 8;
     uint64_t inputOnePiece = 0;
     uint64_t modeFlag = 0;
-    uint64_t includeSelf = 1;
+    uint64_t includeSelf = static_cast<uint64_t>(ScatterElementsV2AttrDefaults::INCLUDE_SELF);
     uint64_t lastIndicesLoop = 1;
     uint64_t lastIndicesEach = 1;
     uint64_t lastIndicesLast = 1;
@@ -377,12 +406,11 @@ ge::graphStatus ScatterElementsV2Tiling::Init()
     OP_LOGD(tilingContext, "ubSizePlatForm: %lu.", ubSizePlatForm);
 
     auto attrs = tilingContext->GetAttrs();
-    if (attrs == nullptr || tilingContext->GetInputShape(INPUT_0) == nullptr ||
-        tilingContext->GetInputShape(INPUT_1) == nullptr || tilingContext->GetInputShape(INPUT_2) == nullptr ||
-        tilingContext->GetInputDesc(INPUT_0) == nullptr || tilingContext->GetInputDesc(INPUT_1) == nullptr ||
-        tilingContext->GetRawTilingData() == nullptr) {
+    if (tilingContext->GetInputShape(INPUT_0) == nullptr || tilingContext->GetInputShape(INPUT_1) == nullptr ||
+        tilingContext->GetInputShape(INPUT_2) == nullptr || tilingContext->GetInputDesc(INPUT_0) == nullptr ||
+        tilingContext->GetInputDesc(INPUT_1) == nullptr || tilingContext->GetRawTilingData() == nullptr) {
         ReportScatterElementsV2TilingError(tilingContext->GetNodeName(),
-                                           "attributes, input shapes/descriptors or raw tiling storage are null");
+                                           "input shapes/descriptors or raw tiling storage are null");
         return ge::GRAPH_FAILED;
     }
     auto inputDtype = tilingContext->GetInputDesc(INPUT_0)->GetDataType();
@@ -430,20 +458,10 @@ ge::graphStatus ScatterElementsV2Tiling::Init()
     uint32_t inputDataAlign = dataAlign / inputSize;
     uint32_t indexDataAlign = dataAlign / indicesSize;
 
-    const int64_t* dim = (attrs->GetAttrPointer<int64_t>(0));
-    if (dim == nullptr) {
-        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(tilingContext->GetNodeName(), "dim", "required attribute is missing");
-        return ge::GRAPH_FAILED;
-    }
-    const char* reduce = attrs->GetAttrPointer<char>(1);
-    if (reduce == nullptr) {
-        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(tilingContext->GetNodeName(), "reduction",
-                                                 "required attribute is missing");
-        return ge::GRAPH_FAILED;
-    }
+    const int64_t dim = GetOptionalAxisAttr(attrs);
+    const char* reduce = GetOptionalReductionAttr(attrs);
     isDeterministic = IsArch22DeterministicMode(tilingContext, reduce);
-    const bool* includeSelfAttr = attrs->GetAttrPointer<bool>(2);
-    includeSelf = includeSelfAttr == nullptr ? 1 : static_cast<uint64_t>(*includeSelfAttr);
+    includeSelf = GetOptionalIncludeSelfAttr(attrs) ? 1U : 0U;
     auto inputShape = tilingContext->GetInputShape(INPUT_0)->GetStorageShape();
     auto indicesShape = tilingContext->GetInputShape(INPUT_1)->GetStorageShape();
     auto updatesShape = tilingContext->GetInputShape(INPUT_2)->GetStorageShape();
@@ -477,14 +495,14 @@ ge::graphStatus ScatterElementsV2Tiling::Init()
         return ge::GRAPH_FAILED;
     }
 
-    if (*dim < 0) {
-        realDim = *dim + inputDimNum;
+    if (dim < 0) {
+        realDim = dim + inputDimNum;
     } else {
-        realDim = *dim;
+        realDim = dim;
     }
 
     if (realDim != inputDimNum - 1) {
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(tilingContext->GetNodeName(), "dim", std::to_string(*dim).c_str(),
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(tilingContext->GetNodeName(), "dim", std::to_string(dim).c_str(),
                                               "only the last dimension is supported");
         return ge::GRAPH_FAILED;
     }
@@ -725,25 +743,18 @@ bool ScatterElementsV2Tiling::CacheOpSupport()
     }
 
     auto attrs = tilingContext->GetAttrs();
-    if (attrs == nullptr || tilingContext->GetInputDesc(INPUT_0) == nullptr ||
-        tilingContext->GetInputShape(INPUT_0) == nullptr || tilingContext->GetInputShape(INPUT_1) == nullptr ||
-        tilingContext->GetInputShape(INPUT_2) == nullptr) {
+    if (tilingContext->GetInputDesc(INPUT_0) == nullptr || tilingContext->GetInputShape(INPUT_0) == nullptr ||
+        tilingContext->GetInputShape(INPUT_1) == nullptr || tilingContext->GetInputShape(INPUT_2) == nullptr) {
         return false;
     }
     auto inputDtype = tilingContext->GetInputDesc(INPUT_0)->GetDataType();
-    const int64_t* dim = (attrs->GetAttrPointer<int64_t>(0));
-    if (dim == nullptr) {
-        return false;
-    }
+    const int64_t dim = GetOptionalAxisAttr(attrs);
     auto indicesShape = tilingContext->GetInputShape(INPUT_1)->GetStorageShape();
     auto inputDimNum = indicesShape.GetDimNum();
-    realDim = (*dim < 0 ? *dim + inputDimNum : *dim);
+    realDim = (dim < 0 ? dim + inputDimNum : dim);
 
     auto xShape = tilingContext->GetInputShape(INPUT_0)->GetStorageShape();
-    const char* reduce = attrs->GetAttrPointer<char>(1);
-    if (reduce == nullptr) {
-        return false;
-    }
+    const char* reduce = GetOptionalReductionAttr(attrs);
     if (IsArch22DeterministicMode(tilingContext, reduce)) {
         OP_LOGD("ScatterElementsV2", "cache-op disabled in deterministic mode on arch22.");
         return false;
@@ -852,12 +863,11 @@ bool ScatterElementsV2Tiling::CheckCacheOpXDim1Limit(const gert::Shape& inputSha
     // [tileColumns, rows] before ScatterElementsCacheOp consumes one row.
     // Both first- and middle-axis BOOL overwrite use the post-transpose row.
     auto platform = platform_ascendc::PlatformAscendC(tilingContext->GetPlatformInfo());
-    const auto includeSelfAttr = tilingContext->GetAttrs()->GetAttrPointer<bool>(2);
     bool boundedFirstAxis = ScatterElementsV2LowMemory::IsSupportedSoc(platform.GetSocVersion()) &&
                             inputDtype == ge::DT_FLOAT &&
                             tilingContext->GetInputDesc(INPUT_1)->GetDataType() == ge::DT_INT64 &&
                             tilingContext->GetInputDesc(INPUT_2)->GetDataType() == ge::DT_FLOAT && reduce != nullptr &&
-                            strcmp(reduce, "add") == 0 && (includeSelfAttr == nullptr || *includeSelfAttr) &&
+                            strcmp(reduce, "add") == 0 && GetOptionalIncludeSelfAttr(tilingContext->GetAttrs()) &&
                             ScatterElementsV2LowMemory::IsBoundedFirstAxisShape(inputShape, indicesShape, updatesShape,
                                                                                 savedRealDim, platform.GetCoreNumAiv());
     const bool transposedBool = platform.GetCurNpuArch() == NpuArch::DAV_2201 && inputDtype == ge::DT_BOOL &&
@@ -1028,9 +1038,8 @@ ge::graphStatus ScatterElementsV2Tiling::SetCacheOpTiling()
 void ScatterElementsV2Tiling::ParseAttrs()
 {
     auto attrs = tilingContext->GetAttrs();
-    const char* reduce = attrs->GetAttrPointer<char>(1);
-    const bool* includeSelfAttr = attrs->GetAttrPointer<bool>(2);
-    includeSelf = includeSelfAttr == nullptr ? 1 : static_cast<uint64_t>(*includeSelfAttr);
+    const char* reduce = GetOptionalReductionAttr(attrs);
+    includeSelf = GetOptionalIncludeSelfAttr(attrs) ? 1U : 0U;
     if (strcmp(reduce, "none") == 0) {
         mode = NONE;
     } else if (strcmp(reduce, "add") == 0) {
@@ -1129,8 +1138,8 @@ ge::graphStatus ScatterElementsV2Tiling::RunCacheOpTiling()
 
     auto inputDimNum = inputShape.GetDimNum();
     auto attrs = tilingContext->GetAttrs();
-    const int64_t* dim = (attrs->GetAttrPointer<int64_t>(0));
-    realDim = (*dim < 0 ? *dim + inputDimNum : *dim);
+    const int64_t dim = GetOptionalAxisAttr(attrs);
+    realDim = (dim < 0 ? dim + inputDimNum : dim);
 
     SetDimsByAxisType(inputShape, indicesShape, updatesShape, inputDimNum);
 
@@ -1152,13 +1161,13 @@ static bool IsRowMax(const gert::TilingContext* context)
         indexDesc == nullptr || indexDesc->GetDataType() != ge::DT_INT64) {
         return false;
     }
-    const auto* dim = attrs->GetAttrPointer<int64_t>(0);
-    const auto* reduce = attrs->GetAttrPointer<char>(1);
+    const int64_t dim = GetOptionalAxisAttr(attrs);
+    const char* reduce = GetOptionalReductionAttr(attrs);
     const auto& x = self->GetStorageShape();
     const auto& i = index->GetStorageShape();
     const auto& u = src->GetStorageShape();
     const auto dtype = desc->GetDataType();
-    return dim != nullptr && (*dim == 0 || *dim == -2) && reduce != nullptr && strcmp(reduce, "max") == 0 &&
+    return (dim == 0 || dim == -2) && strcmp(reduce, "max") == 0 &&
            (dtype == ge::DT_FLOAT || dtype == ge::DT_FLOAT16 || dtype == ge::DT_BF16) && x.GetDimNum() == 2 &&
            u.GetDimNum() == 2 && (i.GetDimNum() == 1 || i.GetDimNum() == 2) && x.GetDim(0) > 0 && x.GetDim(1) > 0 &&
            u.GetDim(0) > 0 && u.GetDim(1) == x.GetDim(1) && i.GetDim(0) == u.GetDim(0) &&
@@ -1199,8 +1208,7 @@ static ge::graphStatus TilingRowMax(gert::TilingContext* context, const ScatterE
     data.set_amaxChunkLength(plan.chunk);
     data.set_amaxTileLength(plan.tile);
     data.set_amaxCompactRows(i.GetDimNum() == 1 ? 1 : 0);
-    const auto* includeSelf = context->GetAttrs()->GetAttrPointer<bool>(2);
-    data.set_includeSelf(includeSelf == nullptr || *includeSelf ? 1 : 0);
+    data.set_includeSelf(GetOptionalIncludeSelfAttr(context->GetAttrs()) ? 1 : 0);
     data.SaveToBuffer(context->GetRawTilingData()->GetData(), context->GetRawTilingData()->GetCapacity());
     context->GetRawTilingData()->SetDataSize(data.GetDataSize());
     context->SetBlockDim(plan.cores);

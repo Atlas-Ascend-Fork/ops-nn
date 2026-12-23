@@ -17,6 +17,7 @@
  */
 #include "op_common/op_host/util/op_arch_helper.h"
 #include "register/op_def_registry.h"
+#include "../common/scatter_elements_v2_attr_defaults.h"
 
 namespace ops {
 class ScatterElementsV2 : public OpDef {
@@ -64,9 +65,9 @@ public:
             .UnknownShapeFormat({ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND,
                                  ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND,
                                  ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND});
-        this->Attr("axis").AttrType(OPTIONAL).Int(0);
-        this->Attr("reduction").AttrType(OPTIONAL).String("none");
-        this->Attr("include_self").AttrType(OPTIONAL).Bool(true);
+        this->Attr("axis").AttrType(OPTIONAL).Int(ScatterElementsV2AttrDefaults::AXIS);
+        this->Attr("reduction").AttrType(OPTIONAL).String(ScatterElementsV2AttrDefaults::REDUCTION);
+        this->Attr("include_self").AttrType(OPTIONAL).Bool(ScatterElementsV2AttrDefaults::INCLUDE_SELF);
         OpAICoreConfig aicore_config;
         aicore_config.DynamicCompileStaticFlag(true)
             .DynamicFormatFlag(true)

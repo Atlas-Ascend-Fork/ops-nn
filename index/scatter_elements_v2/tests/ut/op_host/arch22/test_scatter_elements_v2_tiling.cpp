@@ -17,6 +17,7 @@
 #include "../../../../common/scatter_elements_v2_amax_policy.h"
 #include <vector>
 #include <thread>
+#include <utility>
 #include <nlohmann/json.hpp>
 #include <gtest/gtest.h>
 #include "log/log.h"
@@ -73,14 +74,23 @@ struct Arch22TilingResult {
     ge::graphStatus status = ge::GRAPH_FAILED;
     uint64_t tilingKey = 0;
     uint32_t blockDim = 0;
+    uint64_t includeSelf = 0;
+    uint64_t mode = 0;
+    uint64_t realDim = 0;
+    uint64_t xDim0 = 0;
+    uint64_t xDim1 = 0;
+    uint32_t scheduleMode = 0;
 };
 
 enum class Arch22Workspace { Ready, Missing, Empty };
 
-static Arch22TilingResult ExecuteArch22DeterministicCase(
-    ge::DataType inputDtype, ge::DataType indicesDtype, ge::DataType updatesDtype, gert::StorageShape& inputShape,
-    gert::StorageShape& indicesShape, gert::StorageShape& updatesShape, int64_t axis, const std::string& reduction,
-    int32_t deterministic, Arch22Workspace workspaceState = Arch22Workspace::Ready, bool includeSelf = true)
+static Arch22TilingResult ExecuteArch22DeterministicCase(ge::DataType inputDtype, ge::DataType indicesDtype,
+                                                         ge::DataType updatesDtype, gert::StorageShape& inputShape,
+                                                         gert::StorageShape& indicesShape,
+                                                         gert::StorageShape& updatesShape, int64_t axis,
+                                                         const std::string& reduction, int32_t deterministic,
+                                                         Arch22Workspace workspaceState = Arch22Workspace::Ready,
+                                                         bool includeSelf = true, bool omitAttrs = false)
 {
     std::string op_type("ScatterElementsV2");
     EXPECT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str()), nullptr);
@@ -128,17 +138,19 @@ static Arch22TilingResult ExecuteArch22DeterministicCase(
     auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holer.get());
     auto outputShape = inputShape;
 
-    auto holder = gert::TilingContextFaker()
-                      .NodeIoNum(3, 1)
-                      .IrInstanceNum({1, 1, 1})
-                      .InputShapes({&inputShape, &indicesShape, &updatesShape})
-                      .OutputShapes({&outputShape})
-                      .CompileInfo(&compile_info)
-                      .DeterministicInfo(reinterpret_cast<int32_t*>(deterministic))
-                      .NodeAttrs({{"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(axis)},
-                                  {"reduction", Ops::NN::AnyValue::CreateFrom<std::string>(reduction)},
-                                  {"include_self", Ops::NN::AnyValue::CreateFrom<bool>(includeSelf)}})
-                      .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+    gert::TilingContextFaker contextFaker;
+    contextFaker.NodeIoNum(3, 1)
+        .IrInstanceNum({1, 1, 1})
+        .InputShapes({&inputShape, &indicesShape, &updatesShape})
+        .OutputShapes({&outputShape})
+        .CompileInfo(&compile_info)
+        .DeterministicInfo(reinterpret_cast<int32_t*>(deterministic));
+    if (!omitAttrs) {
+        contextFaker.NodeAttrs({{"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(axis)},
+                                {"reduction", Ops::NN::AnyValue::CreateFrom<std::string>(reduction)},
+                                {"include_self", Ops::NN::AnyValue::CreateFrom<bool>(includeSelf)}});
+    }
+    auto holder = contextFaker.PlatformInfo(reinterpret_cast<char*>(&platform_info))
                       .NodeInputTd(0, inputDtype, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(1, indicesDtype, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(2, updatesDtype, ge::FORMAT_ND, ge::FORMAT_ND)
@@ -159,6 +171,16 @@ static Arch22TilingResult ExecuteArch22DeterministicCase(
     result.status = tiling_func(tiling_context);
     result.tilingKey = tiling_context->GetTilingKey();
     result.blockDim = tiling_context->GetBlockDim();
+    result.scheduleMode = tiling_context->GetScheduleMode();
+    auto* raw_tiling = tiling_context->GetRawTilingData();
+    if (result.status == ge::GRAPH_SUCCESS && raw_tiling != nullptr && raw_tiling->GetData() != nullptr) {
+        optiling::ScatterElementsV2TilingData tiling_data(raw_tiling->GetData());
+        result.includeSelf = tiling_data.get_includeSelf();
+        result.mode = tiling_data.get_mode();
+        result.realDim = tiling_data.get_realDim();
+        result.xDim0 = tiling_data.get_xDim0();
+        result.xDim1 = tiling_data.get_xDim1();
+    }
     return result;
 }
 
@@ -1065,4 +1087,162 @@ TEST_F(ScatterElementsV2Tiling, arch22_bool_broadcast_uses_existing_keys_for_wid
     auto partial = ExecuteArch22DeterministicCase(ge::DT_BOOL, ge::DT_INT64, ge::DT_BOOL, self, partialIndex,
                                                   partialIndex, 0, "none", 0);
     EXPECT_FALSE(partial.status == ge::GRAPH_SUCCESS && partial.tilingKey == 420U);
+}
+
+TEST_F(ScatterElementsV2Tiling, optional_attrs_default_to_op_def)
+{
+    std::string op_type("ScatterElementsV2");
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str()), nullptr);
+    auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling;
+    auto tiling_parse_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling_parse;
+
+    string compile_info_string = R"({"hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                                                       "Intrinsic_fix_pipe_l0c2out": false,
+                                                       "Intrinsic_data_move_l12ub": true,
+                                                       "Intrinsic_data_move_l0c2ub": true,
+                                                       "Intrinsic_data_move_out2l1_nd2nz": false,
+                                                       "UB_SIZE": 196608, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                                                       "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                                                       "CORE_NUM": 48, "socVersion": "Ascend310P"}
+                                    })";
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+    std::map<std::string, std::string> soc_version_infos = {{"Short_SoC_version", "Ascend310P"}, {"NpuArch", "2002"}};
+
+    // platform info
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    // compile info
+    optiling::ScatterElementsV2CompileInfo compile_info;
+    // tilingParseFunc simulate
+    auto kernel_holder = gert::KernelRunContextFaker()
+                             .KernelIONum(2, 1)
+                             .Inputs({const_cast<char*>(compile_info_string.c_str()),
+                                      reinterpret_cast<void*>(&platform_info)})
+                             .Outputs({&compile_info})
+                             .Build();
+    ASSERT_TRUE(kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->Init());
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap",
+                                                                                            intrinsics);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("version",
+                                                                                            soc_version_infos);
+    ASSERT_EQ(tiling_parse_func(kernel_holder.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
+
+    auto run_310p_case = [&](const std::vector<std::pair<std::string, Ops::NN::AnyValue>>& attrs,
+                             gert::StorageShape shape) -> std::pair<ge::graphStatus, uint64_t> {
+        auto indices_shape = shape;
+        auto updates_shape = shape;
+        auto output_shape = shape;
+        auto param = gert::TilingData::CreateCap(4096);
+        EXPECT_NE(param, nullptr);
+        if (param == nullptr) {
+            return std::make_pair(ge::GRAPH_FAILED, uint64_t{0});
+        }
+        auto workspace_size_holer = gert::ContinuousVector::Create<size_t>(4096);
+        auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holer.get());
+        auto holder = gert::TilingContextFaker()
+                          .NodeIoNum(3, 1)
+                          .IrInstanceNum({1, 1, 1})
+                          .InputShapes({&shape, &indices_shape, &updates_shape})
+                          .OutputShapes({&output_shape})
+                          .CompileInfo(&compile_info)
+                          .NodeAttrs(attrs)
+                          .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                          .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(1, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .TilingData(param.get())
+                          .Workspace(ws_size)
+                          .Build();
+        gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
+        EXPECT_NE(tiling_context, nullptr);
+        if (tiling_context == nullptr || tiling_context->GetPlatformInfo() == nullptr) {
+            return std::make_pair(ge::GRAPH_FAILED, uint64_t{0});
+        }
+        tiling_context->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+        tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+        tiling_context->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+        tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+        tiling_context->GetPlatformInfo()->SetPlatformRes("version", soc_version_infos);
+
+        const auto status = tiling_func(tiling_context);
+        uint64_t computeMode = 0;
+        if (status == ge::GRAPH_SUCCESS) {
+            auto* raw_tiling = tiling_context->GetRawTilingData();
+            EXPECT_NE(raw_tiling, nullptr);
+            if (raw_tiling != nullptr) {
+                optiling::ScatterElementsV2TilingData tiling_data(raw_tiling->GetData());
+                computeMode = tiling_data.get_computeMode();
+            }
+        }
+        return std::make_pair(status, computeMode);
+    };
+
+    gert::StorageShape default_shape = {{8}, {8}};
+    // 缺省属性：reduction 应回退 none，computeMode=0。
+    auto default_result = run_310p_case({}, default_shape);
+    EXPECT_EQ(default_result.first, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(default_result.second, 0U);
+
+    // 显式 reduction=add：computeMode=1，确保测试能区分默认 none 与显式 add。
+    auto add_result = run_310p_case({{"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(0)},
+                                     {"reduction", Ops::NN::AnyValue::CreateFrom<std::string>("add")}},
+                                    default_shape);
+    EXPECT_EQ(add_result.first, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(add_result.second, 1U);
+
+    // 缺省 axis 应回退为 0：2D 输入仅支持末轴，缺省 axis=0 会失败，显式 axis=1 成功。
+    gert::StorageShape two_dim_shape = {{2, 4}, {2, 4}};
+    auto default_axis_result = run_310p_case({}, two_dim_shape);
+    EXPECT_EQ(default_axis_result.first, ge::GRAPH_FAILED);
+    auto explicit_axis_result = run_310p_case({{"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(1)}}, two_dim_shape);
+    EXPECT_EQ(explicit_axis_result.first, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(explicit_axis_result.second, 0U);
+}
+
+TEST_F(ScatterElementsV2Tiling, optional_attrs_default_to_op_def_arch22)
+{
+    // 910B 通用路径缺省属性：axis=0 / reduction="none" / include_self=true。
+    gert::StorageShape input_shape = {{8}, {8}};
+    gert::StorageShape indic_shape = {{8}, {8}};
+    gert::StorageShape src_shape = {{8}, {8}};
+    auto regular = ExecuteArch22DeterministicCase(ge::DT_FLOAT, ge::DT_INT64, ge::DT_FLOAT, input_shape, indic_shape,
+                                                  src_shape, 0, "none", 0, Arch22Workspace::Ready, true, true);
+    ASSERT_EQ(regular.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(regular.mode, 1U);
+    EXPECT_EQ(regular.includeSelf, 1U);
+
+    // 缺省 axis=0 在通用路径生效：2D 大首维输入绕过 cache-op 后，缺省 axis=0 失败，显式 axis=1 成功。
+    gert::StorageShape axis_input_shape = {{40001, 4}, {40001, 4}};
+    auto default_axis = ExecuteArch22DeterministicCase(ge::DT_FLOAT, ge::DT_INT64, ge::DT_FLOAT, axis_input_shape,
+                                                       axis_input_shape, axis_input_shape, 0, "none", 0,
+                                                       Arch22Workspace::Ready, true, true);
+    EXPECT_EQ(default_axis.status, ge::GRAPH_FAILED);
+    auto explicit_axis = ExecuteArch22DeterministicCase(ge::DT_FLOAT, ge::DT_INT64, ge::DT_FLOAT, axis_input_shape,
+                                                        axis_input_shape, axis_input_shape, 1, "none", 0);
+    ASSERT_EQ(explicit_axis.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(explicit_axis.includeSelf, 1U);
+    EXPECT_EQ(explicit_axis.mode, 1U);
+
+    // 910B cache-op 路径缺省属性：应同样回退默认值并走 cache-op 调度。
+    gert::StorageShape cache_input_shape = {{2, 4}, {2, 4}};
+    gert::StorageShape cache_indic_shape = {{2, 4}, {2, 4}};
+    gert::StorageShape cache_src_shape = {{2, 4}, {2, 4}};
+    auto cache = ExecuteArch22DeterministicCase(ge::DT_FLOAT, ge::DT_INT64, ge::DT_FLOAT, cache_input_shape,
+                                                cache_indic_shape, cache_src_shape, 0, "none", 0,
+                                                Arch22Workspace::Ready, true, true);
+    ASSERT_EQ(cache.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(cache.mode, 1U);
+    EXPECT_EQ(cache.includeSelf, 1U);
+    EXPECT_EQ(cache.realDim, 1U);
+    EXPECT_EQ(cache.xDim0, 2U);
+    EXPECT_EQ(cache.xDim1, 4U);
+    EXPECT_EQ(cache.tilingKey, 120U);
+    EXPECT_EQ(cache.scheduleMode, 1U);
 }
