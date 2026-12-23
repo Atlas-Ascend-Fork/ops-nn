@@ -284,18 +284,23 @@ aclnnStatus aclnnGroupedDynamicMxQuantWithDualAxis(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>x、groupIndex、y1Out、y1ScaleOut、y2Out、y2ScaleOut、workspaceSize或executor为空指针。</td>
+      <td>x、groupIndex、y1Out、y1ScaleOut、y2Out、y2ScaleOut或executor为空指针。</td>
     </tr>
     <tr>
-      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="5">161002</td>
-      <td>x、groupIndex、y1Out、y1ScaleOut、y2Out或y2ScaleOut的数据类型、数据格式或shape不在支持范围内。</td>
+      <td>ACLNN_ERR_PARAM_INVALID</td>
+      <td>161002</td>
+      <td>x、groupIndex、y1Out、y1ScaleOut、y2Out或y2ScaleOut的数据类型或数据格式不在支持范围内。</td>
     </tr>
     <tr>
-      <td>x不是2维ND Tensor，或x.shape[1]不大于0或不能被64整除。</td>
+      <td rowspan="5">ACLNN_ERR_INNER_TILING_ERROR</td>
+      <td rowspan="5">561002</td>
+      <td>x不是2维Tensor，或x.shape[1]不能被64整除。</td>
     </tr>
     <tr>
-      <td>groupIndex为空Tensor、不是1维ND Tensor、元素值为负、元素值不满足非递减要求，或最后一个元素不等于x.shape[0]。</td>
+      <td>groupIndex为空Tensor，或不是1维Tensor。</td>
+    </tr>
+    <tr>
+      <td>y1Out、y2Out的数据类型与dstDtype不一致。</td>
     </tr>
     <tr>
       <td>roundModeOptional、scaleAlg、dstDtype或maxDtypeValue不在支持取值范围内。</td>

@@ -286,18 +286,23 @@ aclnnStatus aclnnGroupedDynamicMxQuantWithDualAxis(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>x, groupIndex, y1Out, y1ScaleOut, y2Out, y2ScaleOut, workspaceSize, or executor is a null pointer.</td>
+      <td>x, groupIndex, y1Out, y1ScaleOut, y2Out, y2ScaleOut, or executor is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="5">161002</td>
-      <td>The data type, data format, or shape of x, groupIndex, y1Out, y1ScaleOut, y2Out, or y2ScaleOut is out of the supported range.</td>
+      <td>ACLNN_ERR_PARAM_INVALID</td>
+      <td>161002</td>
+      <td>The data type or data format of x, groupIndex, y1Out, y1ScaleOut, y2Out, or y2ScaleOut is out of the supported range.</td>
     </tr>
     <tr>
-      <td>x is not a 2D ND tensor, or x.shape[1] is not greater than 0 or is not divisible by 64.</td>
+      <td rowspan="5">ACLNN_ERR_INNER_TILING_ERROR</td>
+      <td rowspan="5">561002</td>
+      <td>x is not a 2D tensor, or x.shape[1] is not divisible by 64.</td>
     </tr>
     <tr>
-      <td>groupIndex is an empty tensor, is not a 1D ND tensor, has negative element values, does not meet the non-decreasing requirement, or its last element is not equal to x.shape[0].</td>
+      <td>groupIndex is an empty tensor or is not a 1D tensor.</td>
+    </tr>
+    <tr>
+      <td>The data type of y1Out or y2Out is inconsistent with dstDtype.</td>
     </tr>
     <tr>
       <td>roundModeOptional, scaleAlg, dstDtype, or maxDtypeValue is out of the supported value range.</td>
