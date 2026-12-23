@@ -830,3 +830,53 @@ TEST_F(convolution_extra_test, init_conv2d_split_w_info_2d_pad)
     EXPECT_EQ(info.padL, 2);
     EXPECT_EQ(info.padR, 2);
 }
+
+TEST_F(convolution_extra_test, output_plane_over_uint32_fail)
+{
+    op::NpuArchManager platform(NpuArch::DAV_3510);
+    vector<int64_t> inp = {1, 1, 430, 10000000};
+    vector<int64_t> weight = {1, 1, 1, 1};
+    vector<int64_t> bias = {1};
+    vector<int64_t> output = {1, 1, 430, 10000000};
+    auto stridesDesc = IntArrayDesc(std::vector<int64_t>{1, 1});
+    auto paddingDesc = IntArrayDesc(std::vector<int64_t>{0, 0});
+    auto dilationDesc = IntArrayDesc(std::vector<int64_t>{1, 1});
+    auto outputPaddingDesc = IntArrayDesc(std::vector<int64_t>{0, 0});
+
+    auto inpDesc = TensorDesc(inp, ACL_FLOAT16, ACL_FORMAT_NCHW);
+    auto weightDesc = TensorDesc(weight, ACL_FLOAT16, ACL_FORMAT_NCHW);
+    auto biasDesc = TensorDesc(bias, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto outputDesc = TensorDesc(output, ACL_FLOAT16, ACL_FORMAT_NCHW);
+    auto ut = OP_API_UT(aclnnConvolution,
+                        INPUT(inpDesc, weightDesc, biasDesc, stridesDesc, paddingDesc, dilationDesc, false,
+                              outputPaddingDesc, kGroups1),
+                        OUTPUT(outputDesc), kCubeMathType);
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(convolution_extra_test, output_plane_3d_over_uint32_fail)
+{
+    op::NpuArchManager platform(NpuArch::DAV_3510);
+    vector<int64_t> inp = {1, 1, 2000, 2000, 2000};
+    vector<int64_t> weight = {1, 1, 1, 1, 1};
+    vector<int64_t> bias = {1};
+    vector<int64_t> output = {1, 1, 2000, 2000, 2000};
+    auto stridesDesc = IntArrayDesc(std::vector<int64_t>{1, 1, 1});
+    auto paddingDesc = IntArrayDesc(std::vector<int64_t>{0, 0, 0});
+    auto dilationDesc = IntArrayDesc(std::vector<int64_t>{1, 1, 1});
+    auto outputPaddingDesc = IntArrayDesc(std::vector<int64_t>{0, 0, 0});
+
+    auto inpDesc = TensorDesc(inp, ACL_FLOAT16, ACL_FORMAT_NCDHW);
+    auto weightDesc = TensorDesc(weight, ACL_FLOAT16, ACL_FORMAT_NCDHW);
+    auto biasDesc = TensorDesc(bias, ACL_FLOAT16, ACL_FORMAT_NCDHW);
+    auto outputDesc = TensorDesc(output, ACL_FLOAT16, ACL_FORMAT_NCDHW);
+    auto ut = OP_API_UT(aclnnConvolution,
+                        INPUT(inpDesc, weightDesc, biasDesc, stridesDesc, paddingDesc, dilationDesc, false,
+                              outputPaddingDesc, kGroups1),
+                        OUTPUT(outputDesc), kCubeMathType);
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}

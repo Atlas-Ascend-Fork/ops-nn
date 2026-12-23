@@ -44,6 +44,30 @@ const char* MakeLongRoundMode()
     static std::string longStr(1200, 'a');
     return longStr.c_str();
 }
+
+// WeightNz 的 weight 需要同时设置 view/storage 格式，TensorDesc 无法表达，直接构造 aclTensor。
+constexpr int64_t WEIGHT_NZ_C0 = 32;
+constexpr int64_t WEIGHT_NZ_N0 = 16;
+
+aclTensor* CreateWeightNzWeight(const std::vector<int64_t>& viewDims, aclDataType dtype)
+{
+    int64_t c1 = (viewDims[1] + WEIGHT_NZ_C0 - 1) / WEIGHT_NZ_C0;
+    int64_t n1 = (viewDims[0] + WEIGHT_NZ_N0 - 1) / WEIGHT_NZ_N0;
+    std::vector<int64_t> storageDims = {viewDims[2] * c1 * viewDims[3] * viewDims[4], n1, WEIGHT_NZ_N0, WEIGHT_NZ_C0};
+    std::vector<int64_t> strides(viewDims.size(), 1);
+    for (int64_t i = static_cast<int64_t>(viewDims.size()) - 2; i >= 0; --i) {
+        strides[i] = viewDims[i + 1] * strides[i + 1];
+    }
+    aclTensor* tensor = aclCreateTensor(viewDims.data(), viewDims.size(), dtype, strides.data(), 0, ACL_FRACTAL_Z_3D,
+                                        storageDims.data(), storageDims.size(), nullptr);
+    if (tensor == nullptr) {
+        return nullptr;
+    }
+    tensor->SetViewFormat(op::Format::FORMAT_NCDHW);
+    tensor->SetOriginalFormat(op::Format::FORMAT_NCDHW);
+    tensor->SetOriginalShape(op::Shape{viewDims[0], viewDims[1], viewDims[2], viewDims[3], viewDims[4]});
+    return tensor;
+}
 } // namespace
 
 class quant_convolution_extra_test : public testing::Test {
@@ -82,7 +106,7 @@ TEST_F(quant_convolution_nd_test, hif8_output_round_mode_valid)
     auto inpDesc = TensorDesc(inp, ACL_HIFLOAT8, ACL_FORMAT_NCDHW).ValueRange(0, 2);
     auto weightDesc = TensorDesc(weight, ACL_HIFLOAT8, ACL_FORMAT_NCDHW).ValueRange(0, 2);
     auto biasDesc = TensorDesc(bias, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 2);
-    auto scaleDesc = TensorDesc(scale, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 2);
+    auto scaleDesc = TensorDesc(scale, ACL_INT64, ACL_FORMAT_ND).ValueRange(0, 2);
     auto outputDesc = TensorDesc(output, ACL_HIFLOAT8, ACL_FORMAT_NCDHW).Precision(0.01, 0.01);
     auto ut = OP_API_UT(aclnnQuantConvolution,
                         INPUT(inpDesc, weightDesc, biasDesc, scaleDesc, nullptr, stridesDesc, paddingDesc, dilationDesc,
@@ -109,7 +133,7 @@ TEST_F(quant_convolution_nd_test, hif8_output_round_mode_wrong)
     auto inpDesc = TensorDesc(inp, ACL_HIFLOAT8, ACL_FORMAT_NCDHW).ValueRange(0, 2);
     auto weightDesc = TensorDesc(weight, ACL_HIFLOAT8, ACL_FORMAT_NCDHW).ValueRange(0, 2);
     auto biasDesc = TensorDesc(bias, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 2);
-    auto scaleDesc = TensorDesc(scale, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 2);
+    auto scaleDesc = TensorDesc(scale, ACL_INT64, ACL_FORMAT_ND).ValueRange(0, 2);
     auto outputDesc = TensorDesc(output, ACL_HIFLOAT8, ACL_FORMAT_NCDHW).Precision(0.01, 0.01);
     auto ut = OP_API_UT(aclnnQuantConvolution,
                         INPUT(inpDesc, weightDesc, biasDesc, scaleDesc, nullptr, stridesDesc, paddingDesc, dilationDesc,
@@ -136,7 +160,7 @@ TEST_F(quant_convolution_nd_test, hif8_output_round_mode_nullptr)
     auto inpDesc = TensorDesc(inp, ACL_HIFLOAT8, ACL_FORMAT_NCDHW).ValueRange(0, 2);
     auto weightDesc = TensorDesc(weight, ACL_HIFLOAT8, ACL_FORMAT_NCDHW).ValueRange(0, 2);
     auto biasDesc = TensorDesc(bias, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 2);
-    auto scaleDesc = TensorDesc(scale, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 2);
+    auto scaleDesc = TensorDesc(scale, ACL_INT64, ACL_FORMAT_ND).ValueRange(0, 2);
     auto outputDesc = TensorDesc(output, ACL_HIFLOAT8, ACL_FORMAT_NCDHW).Precision(0.01, 0.01);
     auto ut = OP_API_UT(aclnnQuantConvolution,
                         INPUT(inpDesc, weightDesc, biasDesc, scaleDesc, nullptr, stridesDesc, paddingDesc, dilationDesc,
@@ -244,7 +268,7 @@ TEST_F(quant_convolution_nd_test, hif8_input_offsetx_not_zero)
     auto inpDesc = TensorDesc(inp, ACL_HIFLOAT8, ACL_FORMAT_NCDHW).ValueRange(0, 2);
     auto weightDesc = TensorDesc(weight, ACL_HIFLOAT8, ACL_FORMAT_NCDHW).ValueRange(0, 2);
     auto biasDesc = TensorDesc(bias, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 2);
-    auto scaleDesc = TensorDesc(scale, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 2);
+    auto scaleDesc = TensorDesc(scale, ACL_INT64, ACL_FORMAT_ND).ValueRange(0, 2);
     auto outputDesc = TensorDesc(output, ACL_FLOAT, ACL_FORMAT_NCDHW).Precision(0.01, 0.01);
     auto ut = OP_API_UT(aclnnQuantConvolution,
                         INPUT(inpDesc, weightDesc, biasDesc, scaleDesc, nullptr, stridesDesc, paddingDesc, dilationDesc,
@@ -488,7 +512,7 @@ TEST_F(quant_convolution_nd_test, scale_dtype_int64_unsupported_bias_output_fail
     auto weightDesc = TensorDesc(weight, ACL_INT8, ACL_FORMAT_NCDHW).ValueRange(0, 2);
     auto biasDesc = TensorDesc(bias, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 2);
     auto scaleDesc = TensorDesc(scale, ACL_INT64, ACL_FORMAT_ND).ValueRange(0, 2);
-    auto outputDesc = TensorDesc(output, ACL_BF16, ACL_FORMAT_NCDHW).Precision(0.01, 0.01);
+    auto outputDesc = TensorDesc(output, ACL_FLOAT16, ACL_FORMAT_NCDHW).Precision(0.01, 0.01);
     auto ut = OP_API_UT(aclnnQuantConvolution,
                         INPUT(inpDesc, weightDesc, biasDesc, scaleDesc, nullptr, stridesDesc, paddingDesc, dilationDesc,
                               false, outputPaddingDesc, kGroups1, kOffsetX0, nullptr),
@@ -679,6 +703,372 @@ TEST_F(quant_convolution_extra_test, x_dtype_int32_fail)
     auto ut = OP_API_UT(aclnnQuantConvolution,
                         INPUT(inpDesc, weightDesc, biasDesc, scaleDesc, nullptr, stridesDesc, paddingDesc, dilationDesc,
                               false, outputPaddingDesc, kGroups1, kOffsetX0, nullptr),
+                        OUTPUT(outputDesc));
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(quant_convolution_nd_test, scale_dtype_int64_with_float_bias_fail)
+{
+    vector<int64_t> inp = {1, 2, 16, 16, 16};
+    vector<int64_t> weight = {2, 2, 3, 3, 3};
+    vector<int64_t> bias = {2};
+    vector<int64_t> scale = {2};
+    vector<int64_t> output = {1, 2, 16, 16, 16};
+    auto stridesDesc = IntArrayDesc(std::vector<int64_t>{1, 1, 1});
+    auto paddingDesc = IntArrayDesc(std::vector<int64_t>{1, 1, 1});
+    auto dilationDesc = IntArrayDesc(std::vector<int64_t>{1, 1, 1});
+    auto outputPaddingDesc = IntArrayDesc(std::vector<int64_t>{0, 0, 0});
+
+    auto inpDesc = TensorDesc(inp, ACL_INT8, ACL_FORMAT_NCDHW).ValueRange(0, 2);
+    auto weightDesc = TensorDesc(weight, ACL_INT8, ACL_FORMAT_NCDHW).ValueRange(0, 2);
+    auto biasDesc = TensorDesc(bias, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 2);
+    auto scaleDesc = TensorDesc(scale, ACL_INT64, ACL_FORMAT_ND).ValueRange(0, 2);
+    auto outputDesc = TensorDesc(output, ACL_BF16, ACL_FORMAT_NCDHW).Precision(0.01, 0.01);
+    auto ut = OP_API_UT(aclnnQuantConvolution,
+                        INPUT(inpDesc, weightDesc, biasDesc, scaleDesc, nullptr, stridesDesc, paddingDesc, dilationDesc,
+                              false, outputPaddingDesc, kGroups1, kOffsetX0, nullptr),
+                        OUTPUT(outputDesc));
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(quant_convolution_nd_test, quant2d_scale_float_fail)
+{
+    vector<int64_t> inp = {1, 4, 16, 16};
+    vector<int64_t> weight = {8, 4, 3, 3};
+    vector<int64_t> bias = {8};
+    vector<int64_t> scale = {8};
+    vector<int64_t> output = {1, 8, 16, 16};
+    auto stridesDesc = IntArrayDesc(std::vector<int64_t>{1, 1});
+    auto paddingDesc = IntArrayDesc(std::vector<int64_t>{1, 1});
+    auto dilationDesc = IntArrayDesc(std::vector<int64_t>{1, 1});
+    auto outputPaddingDesc = IntArrayDesc(std::vector<int64_t>{0, 0});
+
+    auto inpDesc = TensorDesc(inp, ACL_INT8, ACL_FORMAT_NCHW).ValueRange(0, 2);
+    auto weightDesc = TensorDesc(weight, ACL_INT8, ACL_FORMAT_NCHW).ValueRange(0, 2);
+    auto biasDesc = TensorDesc(bias, ACL_INT32, ACL_FORMAT_ND).ValueRange(0, 2);
+    auto scaleDesc = TensorDesc(scale, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 2);
+    auto outputDesc = TensorDesc(output, ACL_FLOAT16, ACL_FORMAT_NCHW).Precision(0.01, 0.01);
+    auto ut = OP_API_UT(aclnnQuantConvolution,
+                        INPUT(inpDesc, weightDesc, biasDesc, scaleDesc, nullptr, stridesDesc, paddingDesc, dilationDesc,
+                              false, outputPaddingDesc, kGroups1, kOffsetX0, nullptr),
+                        OUTPUT(outputDesc));
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(quant_convolution_nd_test, quant3d_float_scale_bias_null_fail)
+{
+    vector<int64_t> inp = {1, 2, 16, 16, 16};
+    vector<int64_t> weight = {2, 2, 3, 3, 3};
+    vector<int64_t> scale = {2};
+    vector<int64_t> output = {1, 2, 16, 16, 16};
+    auto stridesDesc = IntArrayDesc(std::vector<int64_t>{1, 1, 1});
+    auto paddingDesc = IntArrayDesc(std::vector<int64_t>{1, 1, 1});
+    auto dilationDesc = IntArrayDesc(std::vector<int64_t>{1, 1, 1});
+    auto outputPaddingDesc = IntArrayDesc(std::vector<int64_t>{0, 0, 0});
+
+    auto inpDesc = TensorDesc(inp, ACL_INT8, ACL_FORMAT_NCDHW).ValueRange(0, 2);
+    auto weightDesc = TensorDesc(weight, ACL_INT8, ACL_FORMAT_NCDHW).ValueRange(0, 2);
+    auto scaleDesc = TensorDesc(scale, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 2);
+    auto outputDesc = TensorDesc(output, ACL_BF16, ACL_FORMAT_NCDHW).Precision(0.01, 0.01);
+    auto ut = OP_API_UT(aclnnQuantConvolution,
+                        INPUT(inpDesc, weightDesc, nullptr, scaleDesc, nullptr, stridesDesc, paddingDesc, dilationDesc,
+                              false, outputPaddingDesc, kGroups1, kOffsetX0, nullptr),
+                        OUTPUT(outputDesc));
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_NULLPTR);
+}
+
+TEST_F(quant_convolution_nd_test, quant3d_float_scale_groups2_fail)
+{
+    vector<int64_t> inp = {1, 4, 16, 16, 16};
+    vector<int64_t> weight = {4, 2, 3, 3, 3};
+    vector<int64_t> bias = {4};
+    vector<int64_t> scale = {4};
+    vector<int64_t> output = {1, 4, 16, 16, 16};
+    auto stridesDesc = IntArrayDesc(std::vector<int64_t>{1, 1, 1});
+    auto paddingDesc = IntArrayDesc(std::vector<int64_t>{1, 1, 1});
+    auto dilationDesc = IntArrayDesc(std::vector<int64_t>{1, 1, 1});
+    auto outputPaddingDesc = IntArrayDesc(std::vector<int64_t>{0, 0, 0});
+
+    auto inpDesc = TensorDesc(inp, ACL_INT8, ACL_FORMAT_NCDHW).ValueRange(0, 2);
+    auto weightDesc = TensorDesc(weight, ACL_INT8, ACL_FORMAT_NCDHW).ValueRange(0, 2);
+    auto biasDesc = TensorDesc(bias, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 2);
+    auto scaleDesc = TensorDesc(scale, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 2);
+    auto outputDesc = TensorDesc(output, ACL_BF16, ACL_FORMAT_NCDHW).Precision(0.01, 0.01);
+    auto ut = OP_API_UT(aclnnQuantConvolution,
+                        INPUT(inpDesc, weightDesc, biasDesc, scaleDesc, nullptr, stridesDesc, paddingDesc, dilationDesc,
+                              false, outputPaddingDesc, 2, kOffsetX0, nullptr),
+                        OUTPUT(outputDesc));
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(quant_convolution_nd_test, weightnz_valid)
+{
+    vector<int64_t> inp = {1, 8, 4, 4, 4};
+    vector<int64_t> weight = {16, 8, 2, 2, 2};
+    vector<int64_t> bias = {16};
+    vector<int64_t> scale = {16};
+    vector<int64_t> output = {1, 16, 3, 3, 3};
+    auto stridesDesc = IntArrayDesc(std::vector<int64_t>{1, 1, 1});
+    auto paddingDesc = IntArrayDesc(std::vector<int64_t>{0, 0, 0});
+    auto dilationDesc = IntArrayDesc(std::vector<int64_t>{1, 1, 1});
+    auto outputPaddingDesc = IntArrayDesc(std::vector<int64_t>{0, 0, 0});
+
+    auto inpDesc = TensorDesc(inp, ACL_INT8, ACL_FORMAT_NCDHW).ValueRange(0, 2);
+    auto weightDesc = CreateWeightNzWeight(weight, ACL_INT8);
+    ASSERT_NE(weightDesc, nullptr);
+    auto biasDesc = TensorDesc(bias, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 2);
+    auto scaleDesc = TensorDesc(scale, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 2);
+    auto outputDesc = TensorDesc(output, ACL_FLOAT16, ACL_FORMAT_NCDHW).Precision(0.01, 0.01);
+    auto ut = OP_API_UT(aclnnQuantConvolutionWeightNz,
+                        INPUT(inpDesc, weightDesc, biasDesc, scaleDesc, nullptr, stridesDesc, paddingDesc, dilationDesc,
+                              false, outputPaddingDesc, kGroups1, kOffsetX0, nullptr),
+                        OUTPUT(outputDesc));
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+TEST_F(quant_convolution_nd_test, weightnz_scale_int64_fail)
+{
+    vector<int64_t> inp = {1, 8, 4, 4, 4};
+    vector<int64_t> weight = {16, 8, 2, 2, 2};
+    vector<int64_t> bias = {16};
+    vector<int64_t> scale = {16};
+    vector<int64_t> output = {1, 16, 3, 3, 3};
+    auto stridesDesc = IntArrayDesc(std::vector<int64_t>{1, 1, 1});
+    auto paddingDesc = IntArrayDesc(std::vector<int64_t>{0, 0, 0});
+    auto dilationDesc = IntArrayDesc(std::vector<int64_t>{1, 1, 1});
+    auto outputPaddingDesc = IntArrayDesc(std::vector<int64_t>{0, 0, 0});
+
+    auto inpDesc = TensorDesc(inp, ACL_INT8, ACL_FORMAT_NCDHW).ValueRange(0, 2);
+    auto weightDesc = CreateWeightNzWeight(weight, ACL_INT8);
+    ASSERT_NE(weightDesc, nullptr);
+    auto biasDesc = TensorDesc(bias, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 2);
+    auto scaleDesc = TensorDesc(scale, ACL_INT64, ACL_FORMAT_ND).ValueRange(0, 2);
+    auto outputDesc = TensorDesc(output, ACL_FLOAT16, ACL_FORMAT_NCDHW).Precision(0.01, 0.01);
+    auto ut = OP_API_UT(aclnnQuantConvolutionWeightNz,
+                        INPUT(inpDesc, weightDesc, biasDesc, scaleDesc, nullptr, stridesDesc, paddingDesc, dilationDesc,
+                              false, outputPaddingDesc, kGroups1, kOffsetX0, nullptr),
+                        OUTPUT(outputDesc));
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(quant_convolution_nd_test, weightnz_hifloat8_input_fail)
+{
+    vector<int64_t> inp = {1, 8, 4, 4, 4};
+    vector<int64_t> weight = {16, 8, 2, 2, 2};
+    vector<int64_t> bias = {16};
+    vector<int64_t> scale = {16};
+    vector<int64_t> output = {1, 16, 3, 3, 3};
+    auto stridesDesc = IntArrayDesc(std::vector<int64_t>{1, 1, 1});
+    auto paddingDesc = IntArrayDesc(std::vector<int64_t>{0, 0, 0});
+    auto dilationDesc = IntArrayDesc(std::vector<int64_t>{1, 1, 1});
+    auto outputPaddingDesc = IntArrayDesc(std::vector<int64_t>{0, 0, 0});
+
+    auto inpDesc = TensorDesc(inp, ACL_HIFLOAT8, ACL_FORMAT_NCDHW).ValueRange(0, 2);
+    auto weightDesc = CreateWeightNzWeight(weight, ACL_HIFLOAT8);
+    ASSERT_NE(weightDesc, nullptr);
+    auto biasDesc = TensorDesc(bias, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 2);
+    auto scaleDesc = TensorDesc(scale, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 2);
+    auto outputDesc = TensorDesc(output, ACL_FLOAT16, ACL_FORMAT_NCDHW).Precision(0.01, 0.01);
+    auto ut = OP_API_UT(aclnnQuantConvolutionWeightNz,
+                        INPUT(inpDesc, weightDesc, biasDesc, scaleDesc, nullptr, stridesDesc, paddingDesc, dilationDesc,
+                              false, outputPaddingDesc, kGroups1, kOffsetX0, nullptr),
+                        OUTPUT(outputDesc));
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(quant_convolution_nd_test, weightnz_bias_null_fail)
+{
+    vector<int64_t> inp = {1, 8, 4, 4, 4};
+    vector<int64_t> weight = {16, 8, 2, 2, 2};
+    vector<int64_t> scale = {16};
+    vector<int64_t> output = {1, 16, 3, 3, 3};
+    auto stridesDesc = IntArrayDesc(std::vector<int64_t>{1, 1, 1});
+    auto paddingDesc = IntArrayDesc(std::vector<int64_t>{0, 0, 0});
+    auto dilationDesc = IntArrayDesc(std::vector<int64_t>{1, 1, 1});
+    auto outputPaddingDesc = IntArrayDesc(std::vector<int64_t>{0, 0, 0});
+
+    auto inpDesc = TensorDesc(inp, ACL_INT8, ACL_FORMAT_NCDHW).ValueRange(0, 2);
+    auto weightDesc = CreateWeightNzWeight(weight, ACL_INT8);
+    ASSERT_NE(weightDesc, nullptr);
+    auto scaleDesc = TensorDesc(scale, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 2);
+    auto outputDesc = TensorDesc(output, ACL_FLOAT16, ACL_FORMAT_NCDHW).Precision(0.01, 0.01);
+    auto ut = OP_API_UT(aclnnQuantConvolutionWeightNz,
+                        INPUT(inpDesc, weightDesc, nullptr, scaleDesc, nullptr, stridesDesc, paddingDesc, dilationDesc,
+                              false, outputPaddingDesc, kGroups1, kOffsetX0, nullptr),
+                        OUTPUT(outputDesc));
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_NULLPTR);
+}
+
+TEST_F(quant_convolution_nd_test, weightnz_bias_int32_fail)
+{
+    vector<int64_t> inp = {1, 8, 4, 4, 4};
+    vector<int64_t> weight = {16, 8, 2, 2, 2};
+    vector<int64_t> bias = {16};
+    vector<int64_t> scale = {16};
+    vector<int64_t> output = {1, 16, 3, 3, 3};
+    auto stridesDesc = IntArrayDesc(std::vector<int64_t>{1, 1, 1});
+    auto paddingDesc = IntArrayDesc(std::vector<int64_t>{0, 0, 0});
+    auto dilationDesc = IntArrayDesc(std::vector<int64_t>{1, 1, 1});
+    auto outputPaddingDesc = IntArrayDesc(std::vector<int64_t>{0, 0, 0});
+
+    auto inpDesc = TensorDesc(inp, ACL_INT8, ACL_FORMAT_NCDHW).ValueRange(0, 2);
+    auto weightDesc = CreateWeightNzWeight(weight, ACL_INT8);
+    ASSERT_NE(weightDesc, nullptr);
+    auto biasDesc = TensorDesc(bias, ACL_INT32, ACL_FORMAT_ND).ValueRange(0, 2);
+    auto scaleDesc = TensorDesc(scale, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 2);
+    auto outputDesc = TensorDesc(output, ACL_FLOAT16, ACL_FORMAT_NCDHW).Precision(0.01, 0.01);
+    auto ut = OP_API_UT(aclnnQuantConvolutionWeightNz,
+                        INPUT(inpDesc, weightDesc, biasDesc, scaleDesc, nullptr, stridesDesc, paddingDesc, dilationDesc,
+                              false, outputPaddingDesc, kGroups1, kOffsetX0, nullptr),
+                        OUTPUT(outputDesc));
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(quant_convolution_nd_test, weightnz_groups2_fail)
+{
+    vector<int64_t> inp = {1, 8, 4, 4, 4};
+    vector<int64_t> weight = {16, 4, 2, 2, 2};
+    vector<int64_t> bias = {16};
+    vector<int64_t> scale = {16};
+    vector<int64_t> output = {1, 16, 3, 3, 3};
+    auto stridesDesc = IntArrayDesc(std::vector<int64_t>{1, 1, 1});
+    auto paddingDesc = IntArrayDesc(std::vector<int64_t>{0, 0, 0});
+    auto dilationDesc = IntArrayDesc(std::vector<int64_t>{1, 1, 1});
+    auto outputPaddingDesc = IntArrayDesc(std::vector<int64_t>{0, 0, 0});
+
+    auto inpDesc = TensorDesc(inp, ACL_INT8, ACL_FORMAT_NCDHW).ValueRange(0, 2);
+    auto weightDesc = CreateWeightNzWeight(weight, ACL_INT8);
+    ASSERT_NE(weightDesc, nullptr);
+    auto biasDesc = TensorDesc(bias, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 2);
+    auto scaleDesc = TensorDesc(scale, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 2);
+    auto outputDesc = TensorDesc(output, ACL_FLOAT16, ACL_FORMAT_NCDHW).Precision(0.01, 0.01);
+    auto ut = OP_API_UT(aclnnQuantConvolutionWeightNz,
+                        INPUT(inpDesc, weightDesc, biasDesc, scaleDesc, nullptr, stridesDesc, paddingDesc, dilationDesc,
+                              false, outputPaddingDesc, 2, kOffsetX0, nullptr),
+                        OUTPUT(outputDesc));
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(quant_convolution_nd_test, output_plane_over_uint32_fail)
+{
+    vector<int64_t> inp = {1, 1, 430, 10000000};
+    vector<int64_t> weight = {1, 1, 1, 1};
+    vector<int64_t> bias = {1};
+    vector<int64_t> scale = {1};
+    vector<int64_t> output = {1, 1, 430, 10000000};
+    auto stridesDesc = IntArrayDesc(std::vector<int64_t>{1, 1});
+    auto paddingDesc = IntArrayDesc(std::vector<int64_t>{0, 0});
+    auto dilationDesc = IntArrayDesc(std::vector<int64_t>{1, 1});
+    auto outputPaddingDesc = IntArrayDesc(std::vector<int64_t>{0, 0});
+
+    auto inpDesc = TensorDesc(inp, ACL_INT8, ACL_FORMAT_NCHW);
+    auto weightDesc = TensorDesc(weight, ACL_INT8, ACL_FORMAT_NCHW);
+    auto biasDesc = TensorDesc(bias, ACL_INT32, ACL_FORMAT_ND);
+    auto scaleDesc = TensorDesc(scale, ACL_INT64, ACL_FORMAT_ND);
+    auto outputDesc = TensorDesc(output, ACL_FLOAT16, ACL_FORMAT_NCHW);
+    auto ut = OP_API_UT(aclnnQuantConvolution,
+                        INPUT(inpDesc, weightDesc, biasDesc, scaleDesc, nullptr, stridesDesc, paddingDesc, dilationDesc,
+                              false, outputPaddingDesc, kGroups1, kOffsetX0, nullptr),
+                        OUTPUT(outputDesc));
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(quant_convolution_nd_test, weightnz_2d_input_fail)
+{
+    vector<int64_t> inp = {1, 8, 4, 4};
+    vector<int64_t> weight = {16, 8, 2, 2};
+    vector<int64_t> bias = {16};
+    vector<int64_t> scale = {16};
+    vector<int64_t> output = {1, 16, 3, 3};
+    auto stridesDesc = IntArrayDesc(std::vector<int64_t>{1, 1});
+    auto paddingDesc = IntArrayDesc(std::vector<int64_t>{0, 0});
+    auto dilationDesc = IntArrayDesc(std::vector<int64_t>{1, 1});
+    auto outputPaddingDesc = IntArrayDesc(std::vector<int64_t>{0, 0});
+
+    auto inpDesc = TensorDesc(inp, ACL_INT8, ACL_FORMAT_NCHW);
+    auto weightDesc = TensorDesc(weight, ACL_INT8, ACL_FORMAT_NCHW);
+    auto biasDesc = TensorDesc(bias, ACL_FLOAT, ACL_FORMAT_ND);
+    auto scaleDesc = TensorDesc(scale, ACL_FLOAT, ACL_FORMAT_ND);
+    auto outputDesc = TensorDesc(output, ACL_FLOAT16, ACL_FORMAT_NCHW);
+    auto ut = OP_API_UT(aclnnQuantConvolutionWeightNz,
+                        INPUT(inpDesc, weightDesc, biasDesc, scaleDesc, nullptr, stridesDesc, paddingDesc, dilationDesc,
+                              false, outputPaddingDesc, kGroups1, kOffsetX0, nullptr),
+                        OUTPUT(outputDesc));
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(quant_convolution_nd_test, output_plane_3d_over_uint32_fail)
+{
+    vector<int64_t> inp = {1, 1, 2000, 2000, 2000};
+    vector<int64_t> weight = {1, 1, 1, 1, 1};
+    vector<int64_t> bias = {1};
+    vector<int64_t> scale = {1};
+    vector<int64_t> output = {1, 1, 2000, 2000, 2000};
+    auto stridesDesc = IntArrayDesc(std::vector<int64_t>{1, 1, 1});
+    auto paddingDesc = IntArrayDesc(std::vector<int64_t>{0, 0, 0});
+    auto dilationDesc = IntArrayDesc(std::vector<int64_t>{1, 1, 1});
+    auto outputPaddingDesc = IntArrayDesc(std::vector<int64_t>{0, 0, 0});
+
+    auto inpDesc = TensorDesc(inp, ACL_INT8, ACL_FORMAT_NCDHW);
+    auto weightDesc = TensorDesc(weight, ACL_INT8, ACL_FORMAT_NCDHW);
+    auto biasDesc = TensorDesc(bias, ACL_INT32, ACL_FORMAT_ND);
+    auto scaleDesc = TensorDesc(scale, ACL_INT64, ACL_FORMAT_ND);
+    auto outputDesc = TensorDesc(output, ACL_FLOAT16, ACL_FORMAT_NCDHW);
+    auto ut = OP_API_UT(aclnnQuantConvolution,
+                        INPUT(inpDesc, weightDesc, biasDesc, scaleDesc, nullptr, stridesDesc, paddingDesc, dilationDesc,
+                              false, outputPaddingDesc, kGroups1, kOffsetX0, nullptr),
+                        OUTPUT(outputDesc));
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(quant_convolution_nd_test, fp8_scale_float_fail)
+{
+    vector<int64_t> inp = {1, 2, 16, 16, 16};
+    vector<int64_t> weight = {2, 2, 3, 3, 3};
+    vector<int64_t> bias = {2};
+    vector<int64_t> scale = {2};
+    vector<int64_t> output = {1, 2, 16, 16, 16};
+    auto stridesDesc = IntArrayDesc(std::vector<int64_t>{1, 1, 1});
+    auto paddingDesc = IntArrayDesc(std::vector<int64_t>{1, 1, 1});
+    auto dilationDesc = IntArrayDesc(std::vector<int64_t>{1, 1, 1});
+    auto outputPaddingDesc = IntArrayDesc(std::vector<int64_t>{0, 0, 0});
+
+    auto inpDesc = TensorDesc(inp, ACL_FLOAT8_E4M3FN, ACL_FORMAT_NCDHW).ValueRange(0, 2);
+    auto weightDesc = TensorDesc(weight, ACL_FLOAT8_E4M3FN, ACL_FORMAT_NCDHW).ValueRange(0, 2);
+    auto biasDesc = TensorDesc(bias, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 2);
+    auto scaleDesc = TensorDesc(scale, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 2);
+    auto outputDesc = TensorDesc(output, ACL_FLOAT8_E4M3FN, ACL_FORMAT_NCDHW).Precision(0.01, 0.01);
+    auto ut = OP_API_UT(aclnnQuantConvolution,
+                        INPUT(inpDesc, weightDesc, biasDesc, scaleDesc, nullptr, stridesDesc, paddingDesc, dilationDesc,
+                              false, outputPaddingDesc, kGroups1, kOffsetX0, "rint"),
                         OUTPUT(outputDesc));
     uint64_t workspaceSize = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);

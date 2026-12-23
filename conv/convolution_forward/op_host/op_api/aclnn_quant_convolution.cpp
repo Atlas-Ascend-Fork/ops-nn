@@ -116,13 +116,11 @@ const std::vector<std::vector<DataType>> SUPPORTED_DTYPES_GROUPS_DEFAULT = {
     {DataType::DT_INT8, DataType::DT_INT8, DataType::DT_FLOAT16, DataType::DT_FLOAT},
     {DataType::DT_INT8, DataType::DT_INT8, DataType::DT_FLOAT16, DataType::DT_FLOAT16}};
 
-const std::vector<std::vector<DataType>> SUPPORTED_DTYPES_GROUPS_DAV = {
+// DAV 950/960：INT8 + INT64/UINT64 scale 路径（QuantConv3D / ExtendConv2D）与
+// HIFLOAT8/FLOAT8_E4M3FN scale 路径共用同一组 dtype 组合。
+const std::vector<std::vector<DataType>> SUPPORTED_DTYPES_GROUPS_INT_SCALE_DAV = {
     // input, weight, output, bias
     {DataType::DT_INT8, DataType::DT_INT8, DataType::DT_FLOAT16, DataType::DT_INT32},
-    {DataType::DT_INT8, DataType::DT_INT8, DataType::DT_BF16, DataType::DT_FLOAT},
-    {DataType::DT_INT8, DataType::DT_INT8, DataType::DT_BF16, DataType::DT_BF16},
-    {DataType::DT_INT8, DataType::DT_INT8, DataType::DT_FLOAT16, DataType::DT_FLOAT},
-    {DataType::DT_INT8, DataType::DT_INT8, DataType::DT_FLOAT16, DataType::DT_FLOAT16},
     {DataType::DT_HIFLOAT8, DataType::DT_HIFLOAT8, DataType::DT_FLOAT, DataType::DT_FLOAT},
     {DataType::DT_HIFLOAT8, DataType::DT_HIFLOAT8, DataType::DT_FLOAT16, DataType::DT_FLOAT},
     {DataType::DT_HIFLOAT8, DataType::DT_HIFLOAT8, DataType::DT_BF16, DataType::DT_FLOAT},
@@ -131,6 +129,21 @@ const std::vector<std::vector<DataType>> SUPPORTED_DTYPES_GROUPS_DAV = {
     {DataType::DT_FLOAT8_E4M3FN, DataType::DT_FLOAT8_E4M3FN, DataType::DT_FLOAT16, DataType::DT_FLOAT},
     {DataType::DT_FLOAT8_E4M3FN, DataType::DT_FLOAT8_E4M3FN, DataType::DT_BF16, DataType::DT_FLOAT},
     {DataType::DT_FLOAT8_E4M3FN, DataType::DT_FLOAT8_E4M3FN, DataType::DT_FLOAT8_E4M3FN, DataType::DT_FLOAT}};
+
+// DAV 950/960：INT8 + FLOAT scale 路径（Conv3DV2）和 WeightNz 路径。
+const std::vector<std::vector<DataType>> SUPPORTED_DTYPES_GROUPS_FLOAT_SCALE_DAV = {
+    // input, weight, output, bias
+    {DataType::DT_INT8, DataType::DT_INT8, DataType::DT_FLOAT16, DataType::DT_FLOAT},
+    {DataType::DT_INT8, DataType::DT_INT8, DataType::DT_FLOAT16, DataType::DT_FLOAT16},
+    {DataType::DT_INT8, DataType::DT_INT8, DataType::DT_BF16, DataType::DT_FLOAT},
+    {DataType::DT_INT8, DataType::DT_INT8, DataType::DT_BF16, DataType::DT_BF16}};
+
+const std::vector<std::vector<DataType>> SUPPORTED_DTYPES_GROUPS_WEIGHT_NZ_DAV = {
+    // input, weight, output, bias
+    {DataType::DT_INT8, DataType::DT_INT8, DataType::DT_FLOAT16, DataType::DT_FLOAT},
+    {DataType::DT_INT8, DataType::DT_INT8, DataType::DT_FLOAT16, DataType::DT_FLOAT16},
+    {DataType::DT_INT8, DataType::DT_INT8, DataType::DT_BF16, DataType::DT_FLOAT},
+    {DataType::DT_INT8, DataType::DT_INT8, DataType::DT_BF16, DataType::DT_BF16}};
 
 static inline ge::AscendString ToString(const std::int64_t value)
 {
@@ -141,19 +154,31 @@ static inline ge::AscendString ToString(const std::int64_t value)
 
 namespace {
 
-static bool IsSocSupportND()
+static constexpr uint64_t MAX_OUTPUT_PLANE_SIZE = 4294967295ULL;
+
+static bool IsOutputPlaneLimitArch()
 {
-    return GetCurrentPlatformInfo().GetCurNpuArch() == Ops::Base::DAV_3510 ||
-           GetCurrentPlatformInfo().GetCurNpuArch() == Ops::Base::DAV_9201 ||
-           GetCurrentPlatformInfo().GetCurNpuArch() == Ops::Base::DAV_9202;
+    auto npuArch = GetCurrentPlatformInfo().GetCurNpuArch();
+    return npuArch == Ops::Base::DAV_3510 || npuArch == Ops::Base::DAV_9201 || npuArch == Ops::Base::DAV_9202;
 }
+
+static bool IsOutputPlaneSizeOverLimit(uint64_t d, uint64_t h, uint64_t w)
+{
+    if (d > MAX_OUTPUT_PLANE_SIZE || h > MAX_OUTPUT_PLANE_SIZE || w > MAX_OUTPUT_PLANE_SIZE) {
+        return true;
+    }
+    if (h == 0 || w == 0) {
+        return false;
+    }
+    if (d > MAX_OUTPUT_PLANE_SIZE / h) {
+        return true;
+    }
+    return d * h > MAX_OUTPUT_PLANE_SIZE / w;
+}
+
+static bool IsSocSupportND() { return IsOutputPlaneLimitArch(); }
 
 } // namespace
-
-static std::vector<std::vector<DataType>> GetSupportedDtypesBySoc()
-{
-    return IsSocSupportND() ? SUPPORTED_DTYPES_GROUPS_DAV : SUPPORTED_DTYPES_GROUPS_DEFAULT;
-}
 
 static FVector<int64_t> ConstructV2Padding(const FVector<int64_t>& oldPad, const FVector<int64_t>& inputShape)
 {
@@ -420,6 +445,11 @@ public:
         if (CheckInOutDim(engine) != ACLNN_SUCCESS) {
             return ACLNN_ERR_PARAM_INVALID;
         }
+        if (engine.params.isWeightNz && engine.meta.input.shape.size() != QUANT_CONV_3D_DIM_SIZE) {
+            OP_LOGE_FOR_INVALID_SHAPEDIM(engine.entityName, "x", std::to_string(engine.meta.input.shape.size()),
+                                         std::to_string(QUANT_CONV_3D_DIM_SIZE));
+            return ACLNN_ERR_PARAM_INVALID;
+        }
         if (CheckAttrDim(engine) != ACLNN_SUCCESS) {
             return ACLNN_ERR_PARAM_INVALID;
         }
@@ -588,6 +618,14 @@ public:
         if (!IsSocSupportND()) {
             CHECK_PARAM_NULLPTR(engine.entityName, engine.params.bias, "bias");
         }
+        if (engine.params.isWeightNz) {
+            CHECK_PARAM_NULLPTR(engine.entityName, engine.params.bias, "bias");
+        }
+        // INT8 + FLOAT scale 走 Conv3DV2 路径，该路径没有无 bias 的 scale dtype 组合。
+        if (IsSocSupportND() && engine.meta.input.shape.size() == QUANT_CONV_3D_DIM_SIZE &&
+            engine.meta.input.dataType == DataType::DT_INT8 && engine.meta.scale.dataType == DataType::DT_FLOAT) {
+            CHECK_PARAM_NULLPTR(engine.entityName, engine.params.bias, "bias");
+        }
         CHECK_PARAM_NULLPTR(engine.entityName, engine.params.input, "x");
         CHECK_PARAM_NULLPTR(engine.entityName, engine.params.weight, "filter");
         CHECK_PARAM_NULLPTR(engine.entityName, engine.params.scale, "scale");
@@ -711,21 +749,59 @@ public:
     aclnnStatus CheckScaleDtypeBySoc(const QuantConvEngine& engine) const
     {
         DataType scaleDtype = engine.meta.scale.dataType;
-        if (IsSocSupportND()) {
-            if (scaleDtype != DataType::DT_INT64 && scaleDtype != DataType::DT_UINT64 &&
-                scaleDtype != DataType::DT_FLOAT) {
+        if (!IsSocSupportND()) {
+            if (scaleDtype != DataType::DT_FLOAT) {
+                OP_LOGE_FOR_INVALID_DTYPE(engine.entityName, "scale", GeDtypeToString(scaleDtype),
+                                          GeDtypeToString(DataType::DT_FLOAT));
+                return ACLNN_ERR_PARAM_INVALID;
+            }
+            return ACLNN_SUCCESS;
+        }
+
+        if (engine.params.isWeightNz) {
+            if (scaleDtype != DataType::DT_FLOAT) {
+                OP_LOGE_FOR_INVALID_DTYPE(engine.entityName, "scale", GeDtypeToString(scaleDtype),
+                                          GeDtypeToString(DataType::DT_FLOAT));
+                return ACLNN_ERR_PARAM_INVALID;
+            }
+            return ACLNN_SUCCESS;
+        }
+
+        size_t inputDim = engine.meta.input.shape.size();
+        DataType inputDtype = engine.meta.input.dataType;
+        if (inputDim == QUANT_CONV_2D_DIM_SIZE) {
+            // 950/960 2D 量化卷积只有 ExtendConv2D 路径，仅支持 INT64/UINT64 scale。
+            if (scaleDtype != DataType::DT_INT64 && scaleDtype != DataType::DT_UINT64) {
+                OP_LOGE_FOR_INVALID_DTYPE(engine.entityName, "scale", GeDtypeToString(scaleDtype),
+                                          "one of {" + GeDtypeToString(DataType::DT_INT64) + ", " +
+                                              GeDtypeToString(DataType::DT_UINT64) + "}");
+                return ACLNN_ERR_PARAM_INVALID;
+            }
+            return ACLNN_SUCCESS;
+        }
+
+        if (inputDim == QUANT_CONV_3D_DIM_SIZE && inputDtype == DataType::DT_INT8) {
+            // INT8 使用 Conv3DV2 处理 FLOAT scale，使用 QuantConv3D 处理 INT64/UINT64 scale。
+            if (scaleDtype != DataType::DT_FLOAT && scaleDtype != DataType::DT_INT64 &&
+                scaleDtype != DataType::DT_UINT64) {
                 OP_LOGE_FOR_INVALID_DTYPE(engine.entityName, "scale", GeDtypeToString(scaleDtype),
                                           "one of {" + GeDtypeToString(DataType::DT_INT64) + ", " +
                                               GeDtypeToString(DataType::DT_UINT64) + ", " +
                                               GeDtypeToString(DataType::DT_FLOAT) + "}");
                 return ACLNN_ERR_PARAM_INVALID;
             }
-        } else {
-            if (scaleDtype != DataType::DT_FLOAT) {
+            return ACLNN_SUCCESS;
+        }
+
+        if (inputDim == QUANT_CONV_3D_DIM_SIZE &&
+            (inputDtype == DataType::DT_HIFLOAT8 || inputDtype == DataType::DT_FLOAT8_E4M3FN)) {
+            if (scaleDtype != DataType::DT_INT64 && scaleDtype != DataType::DT_UINT64) {
                 OP_LOGE_FOR_INVALID_DTYPE(engine.entityName, "scale", GeDtypeToString(scaleDtype),
-                                          GeDtypeToString(DataType::DT_FLOAT));
+                                          "one of {" + GeDtypeToString(DataType::DT_INT64) + ", " +
+                                              GeDtypeToString(DataType::DT_UINT64) + "}");
                 return ACLNN_ERR_PARAM_INVALID;
             }
+            return ACLNN_SUCCESS;
         }
         return ACLNN_SUCCESS;
     }
@@ -747,7 +823,18 @@ public:
             dtypesGroup.push_back(biasDtype);
             checkedLength++;
         }
-        auto supportedDtypesGroups = GetSupportedDtypesBySoc();
+        std::vector<std::vector<DataType>> supportedDtypesGroups;
+        if (!IsSocSupportND()) {
+            supportedDtypesGroups = SUPPORTED_DTYPES_GROUPS_DEFAULT;
+        } else if (engine.params.isWeightNz) {
+            supportedDtypesGroups = SUPPORTED_DTYPES_GROUPS_WEIGHT_NZ_DAV;
+        } else if (engine.meta.input.shape.size() == QUANT_CONV_2D_DIM_SIZE) {
+            supportedDtypesGroups = SUPPORTED_DTYPES_GROUPS_INT_SCALE_DAV;
+        } else if (engine.meta.scale.dataType == DataType::DT_FLOAT) {
+            supportedDtypesGroups = SUPPORTED_DTYPES_GROUPS_FLOAT_SCALE_DAV;
+        } else {
+            supportedDtypesGroups = SUPPORTED_DTYPES_GROUPS_INT_SCALE_DAV;
+        }
         for (uint64_t kindsId = 0; kindsId < supportedDtypesGroups.size(); kindsId++) {
             if (QuantConvDtypesMatch(dtypesGroup, supportedDtypesGroups[kindsId], checkedLength)) {
                 return ACLNN_SUCCESS;
@@ -944,6 +1031,19 @@ private:
                     "shape[" + std::to_string(engine.meta.weight.NIdx()) +
                         "] of this parameter should be exactly divided by attribute groups(" + std::to_string(groups) +
                         ")");
+                return ACLNN_ERR_PARAM_INVALID;
+            }
+            if (engine.params.isWeightNz && groups != 1L) {
+                OP_LOGE_FOR_INVALID_VALUE(engine.entityName, "groups", std::to_string(groups), "1");
+                return ACLNN_ERR_PARAM_INVALID;
+            }
+            // INT8 + FLOAT scale 走 Conv3DV2，该路径的分组卷积仅支持 groups == 1，
+            // 保持接口契约与可执行路径一致。
+            if (engine.meta.input.shape.size() == QUANT_CONV_3D_DIM_SIZE &&
+                engine.meta.input.dataType == DataType::DT_INT8 && engine.meta.scale.dataType == DataType::DT_FLOAT &&
+                groups != 1L) {
+                OP_LOGE_FOR_INVALID_VALUE(engine.entityName, "groups", std::to_string(groups),
+                                          "1 for INT8 input with FLOAT scale");
                 return ACLNN_ERR_PARAM_INVALID;
             }
         } else {
@@ -1147,6 +1247,26 @@ private:
                     engine.entityName, "y", op::FVectorToString(engine.meta.output.shape),
                     "shape[" + std::to_string(i) + "] of y must be equal to its inferred value(" +
                         std::to_string(inferredOutputShape[i]) + ")");
+                return ACLNN_ERR_PARAM_INVALID;
+            }
+        }
+        if (IsOutputPlaneLimitArch() && !engine.params.transposed) {
+            uint64_t outputPlaneD = 1;
+            uint64_t outputPlaneH = 0;
+            uint64_t outputPlaneW = 0;
+            if (inferredOutputShape.size() == QUANT_CONV_2D_DIM_SIZE) {
+                outputPlaneH = static_cast<uint64_t>(engine.meta.output.H());
+                outputPlaneW = static_cast<uint64_t>(engine.meta.output.W());
+            } else if (inferredOutputShape.size() == QUANT_CONV_3D_DIM_SIZE) {
+                outputPlaneD = static_cast<uint64_t>(engine.meta.output.D());
+                outputPlaneH = static_cast<uint64_t>(engine.meta.output.H());
+                outputPlaneW = static_cast<uint64_t>(engine.meta.output.W());
+            }
+            if (outputPlaneH != 0 && outputPlaneW != 0 &&
+                IsOutputPlaneSizeOverLimit(outputPlaneD, outputPlaneH, outputPlaneW)) {
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                    engine.entityName, "y", op::FVectorToString(engine.meta.output.shape),
+                    "the product of the output spatial dimensions must not be greater than 4294967295");
                 return ACLNN_ERR_PARAM_INVALID;
             }
         }

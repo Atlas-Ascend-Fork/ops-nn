@@ -72,6 +72,27 @@ static constexpr int64_t CONV2D_SHAPE_SIZE = 4;
 static constexpr int64_t CONV3D_SHAPE_SIZE = 5;
 static const std::string REFLECTION_MODE = "constant";
 const FVector<int64_t> WEIGHT_TRANSPOSE_SHAPE_DIMS = {0, 2, 3, 4, 1};
+static constexpr uint64_t MAX_OUTPUT_PLANE_SIZE = 4294967295ULL;
+
+static bool IsOutputPlaneLimitArch()
+{
+    auto npuArch = GetCurrentPlatformInfo().GetCurNpuArch();
+    return npuArch == Ops::Base::DAV_3510 || npuArch == Ops::Base::DAV_9201 || npuArch == Ops::Base::DAV_9202;
+}
+
+static bool IsOutputPlaneSizeOverLimit(uint64_t d, uint64_t h, uint64_t w)
+{
+    if (d > MAX_OUTPUT_PLANE_SIZE || h > MAX_OUTPUT_PLANE_SIZE || w > MAX_OUTPUT_PLANE_SIZE) {
+        return true;
+    }
+    if (h == 0 || w == 0) {
+        return false;
+    }
+    if (d > MAX_OUTPUT_PLANE_SIZE / h) {
+        return true;
+    }
+    return d * h > MAX_OUTPUT_PLANE_SIZE / w;
+}
 
 // 根据API定义，需要列出所能支持的所有dtype
 static constexpr const std::initializer_list<op::DataType> BIAS_SUPPORT_LIST = {
@@ -2034,6 +2055,27 @@ public:
                     engine.entityName, "y", op::FVectorToString(engine.meta.output.shape),
                     "shape[" + std::to_string(i) + "] of y must be equal to its inferred value(" +
                         std::to_string(outputShape[i]) + ")");
+                return ACLNN_ERR_PARAM_INVALID;
+            }
+        }
+
+        if (IsOutputPlaneLimitArch() && !engine.params.transposed) {
+            uint64_t outputPlaneD = 1;
+            uint64_t outputPlaneH = 0;
+            uint64_t outputPlaneW = 0;
+            if (outputShape.size() == CONV_2D_DIM_SIZE) {
+                outputPlaneH = static_cast<uint64_t>(engine.meta.output.H());
+                outputPlaneW = static_cast<uint64_t>(engine.meta.output.W());
+            } else if (outputShape.size() == CONV_3D_DIM_SIZE) {
+                outputPlaneD = static_cast<uint64_t>(engine.meta.output.D());
+                outputPlaneH = static_cast<uint64_t>(engine.meta.output.H());
+                outputPlaneW = static_cast<uint64_t>(engine.meta.output.W());
+            }
+            if (outputPlaneH != 0 && outputPlaneW != 0 &&
+                IsOutputPlaneSizeOverLimit(outputPlaneD, outputPlaneH, outputPlaneW)) {
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                    engine.entityName, "y", op::FVectorToString(engine.meta.output.shape),
+                    "the product of the output spatial dimensions must not be greater than 4294967295");
                 return ACLNN_ERR_PARAM_INVALID;
             }
         }
