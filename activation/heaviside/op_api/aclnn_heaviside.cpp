@@ -121,9 +121,11 @@ aclnnStatus aclnnHeavisideGetWorkspaceSize(const aclTensor* input, const aclTens
     // 申请heaviside的输出tensor
     const aclTensor* result = nullptr;
 
-    // 判断输入shape不相等需要调用BroadcastTo
-    if (valuesContiguous->GetViewShape().GetShapeSize() != 1 &&
-        inputContiguous->GetViewShape() != valuesContiguous->GetViewShape()) {
+    // 判断输入shape不相等需要调用BroadcastTo；values为单元素但秩高于input时，
+    // 也需按out/broadcastShape广播，避免l0op按input shape分配结果后ViewCopy失败
+    if ((valuesContiguous->GetViewShape().GetShapeSize() != 1 &&
+         inputContiguous->GetViewShape() != valuesContiguous->GetViewShape()) ||
+        inputContiguous->GetViewShape() != out->GetViewShape()) {
         const aclTensor* inputBroadcast = inputContiguous;
         const aclTensor* valuesBroadcast = valuesContiguous;
         op::Shape broadcastShape;

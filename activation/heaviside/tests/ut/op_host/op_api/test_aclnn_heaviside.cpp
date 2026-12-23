@@ -89,6 +89,32 @@ TEST_F(l2_heaviside_test, case_broadcast)
     // EXPECT_EQ(aclRet, ACLNN_SUCCESS);
 }
 
+// 测试values为单元素但秩高于input时的广播：input=(4,), values=(1,1), out=(1,4)
+TEST_F(l2_heaviside_test, case_scalar_values_higher_rank_broadcast_fp32)
+{
+    auto self_tensor_desc = TensorDesc({4}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(-2, 2);
+    auto other_tensor_desc = TensorDesc({1, 1}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(-2, 2);
+    auto out_tensor_desc = TensorDesc({1, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnHeaviside, INPUT(self_tensor_desc, other_tensor_desc), OUTPUT(out_tensor_desc));
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_SUCCESS);
+}
+
+// 测试values为单元素但秩高于input时的广播：input=(3,5), values=(1,1,1,1), out=(1,1,3,5)
+TEST_F(l2_heaviside_test, case_scalar_values_higher_rank_broadcast_fp16)
+{
+    auto self_tensor_desc = TensorDesc({3, 5}, ACL_FLOAT16, ACL_FORMAT_ND).ValueRange(-2, 2);
+    auto other_tensor_desc = TensorDesc({1, 1, 1, 1}, ACL_FLOAT16, ACL_FORMAT_ND).ValueRange(-2, 2);
+    auto out_tensor_desc = TensorDesc({1, 1, 3, 5}, ACL_FLOAT16, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnHeaviside, INPUT(self_tensor_desc, other_tensor_desc), OUTPUT(out_tensor_desc));
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_SUCCESS);
+}
+
 // 测试不支持broadcast
 TEST_F(l2_heaviside_test, case_broadcast_not_support)
 {
