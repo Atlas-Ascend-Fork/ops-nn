@@ -13,6 +13,7 @@
 #include "error_util.h"
 #include "matmul/common/op_host/math_util_nn.h"
 #include <cmath>
+#include <vector>
 #include "op_common/op_host/util/op_const_def.h"
 
 namespace {
@@ -30,10 +31,19 @@ static constexpr uint64_t DATA_SIZE_FP32 = 4UL;
 static constexpr uint64_t DB_SIZE = 2UL;
 static constexpr uint64_t BASIC_BLOCK_SIZE_16 = 16UL;
 static constexpr uint64_t HARDCODED_BASE_M = 256UL;
+static constexpr uint64_t BASE_N_MAX = 128UL;
+static constexpr uint64_t ALIGN_128B_ELEMS_BF16 = 64UL;
 // Arch3510: UB 248KB(半区124KB)下 fp32 256×N 的 16 对齐最大值
 static constexpr uint64_t HARDCODED_BASE_N_950 = 112UL;
 // Arch9201/Arch9202: UB 384KB(半区192KB)不再受限, 取 L0C DB 半区(128KB)恰好容纳的 256×128
 static constexpr uint64_t HARDCODED_BASE_N_960 = 128UL;
+// 代价模型系数
+static constexpr uint64_t COST_AREA = 14000UL; // 计算量: 每个 tile 的面积 baseM*baseN
+static constexpr uint64_t COST_DATA = 560000UL; // 搬运量: 每个 tile 读入的行数 baseM + 2*baseN (A 一份, 权重两份)
+static constexpr uint64_t COST_TILE = 220000UL; // 每个 tile 与 K 无关的固定开销
+static constexpr uint64_t COST_TALL_SQ = 120UL; // 长宽比惩罚, baseM > baseN 时按比例差的平方计
+static constexpr uint64_t COST_WIDE_SQ = 230UL; // 长宽比惩罚, baseN > baseM 时按比例差的平方计
+static constexpr uint64_t COST_TIE_PERCENT = 2UL; // 代价与最小值相差不超过该百分比视为相近, 此时取 tile 面积更大的候选
 static constexpr uint64_t NUM_TWO = 2UL;
 static constexpr uint64_t NUM_FOUR = 4UL;
 static constexpr uint64_t AIV_PER_AIC_950 = 2UL; // Arch3510: AIC:AIV = 1:2
@@ -111,6 +121,13 @@ ge::graphStatus MatmulEmuSplitWeightTiling::ExtractShape()
     auto wHighShape = context_->GetInputShape(INDEX_W_HIGH)->GetOriginShape();
     auto wLowShape = context_->GetInputShape(INDEX_W_LOW)->GetOriginShape();
 
+    // 仅支持2维
+    OP_TILING_CHECK(
+        xShape.GetDimNum() != NUM_TWO || wHighShape.GetDimNum() != NUM_TWO || wLowShape.GetDimNum() != NUM_TWO,
+        CUBE_INNER_ERR_REPORT(context_->GetNodeName(), "all inputs must be 2D, got x=%zuD, w_high=%zuD, w_low=%zuD.",
+                              xShape.GetDimNum(), wHighShape.GetDimNum(), wLowShape.GetDimNum()),
+        return ge::GRAPH_FAILED);
+
     m_ = transX_ ? static_cast<uint64_t>(xShape.GetDim(1)) : static_cast<uint64_t>(xShape.GetDim(0));
     k_ = transX_ ? static_cast<uint64_t>(xShape.GetDim(0)) : static_cast<uint64_t>(xShape.GetDim(1));
     n_ = transW_ ? static_cast<uint64_t>(wHighShape.GetDim(0)) : static_cast<uint64_t>(wHighShape.GetDim(1));
@@ -163,13 +180,6 @@ ge::graphStatus MatmulEmuSplitWeightTiling::ValidateShape() const
     auto xShape = context_->GetInputShape(INDEX_X)->GetOriginShape();
     auto wHighShape = context_->GetInputShape(INDEX_W_HIGH)->GetOriginShape();
     auto wLowShape = context_->GetInputShape(INDEX_W_LOW)->GetOriginShape();
-    // 仅支持2维
-    OP_TILING_CHECK(
-        xShape.GetDimNum() != NUM_TWO || wHighShape.GetDimNum() != NUM_TWO || wLowShape.GetDimNum() != NUM_TWO,
-        CUBE_INNER_ERR_REPORT(context_->GetNodeName(), "all inputs must be 2D, got x=%zuD, w_high=%zuD, w_low=%zuD.",
-                              xShape.GetDimNum(), wHighShape.GetDimNum(), wLowShape.GetDimNum()),
-        return ge::GRAPH_FAILED);
-
     OP_TILING_CHECK(m_ == 0 || m_ > static_cast<uint64_t>(INT32_MAX) || n_ == 0 ||
                         n_ > static_cast<uint64_t>(INT32_MAX) || k_ == 0 || k_ > static_cast<uint64_t>(INT32_MAX),
                     CUBE_INNER_ERR_REPORT(context_->GetNodeName(),
@@ -250,45 +260,165 @@ ge::graphStatus MatmulEmuSplitWeightTiling::GetShapeAttrsInfo()
 
 // ====== Tiling calculation phases ======
 
+// 单个 tile 的 fp32 结果在 L0C/UB 半区内可容纳的元素数
+uint64_t MatmulEmuSplitWeightTiling::GetTileElemsCap() const
+{
+    return std::min(ubSize_, l0cSize_) / DB_SIZE / DATA_SIZE_FP32;
+}
+
+// 给定 baseM/baseN 时 L0A/L0B 允许的最大 baseK: 各按半个 buffer 双缓冲, A 占 baseM*baseK 个 bf16, 两份权重共
+// 2*baseK*baseN 个
+uint64_t MatmulEmuSplitWeightTiling::CalcBaseKFor(uint64_t baseM, uint64_t baseN) const
+{
+    uint64_t kAlign = ops::CeilAlign(k_, BASIC_BLOCK_SIZE_16);
+    uint64_t l0aBudget = l0aSize_ / DB_SIZE / DATA_SIZE_BF16;
+    uint64_t l0bBudget = l0bSize_ / DB_SIZE / DATA_SIZE_BF16;
+    uint64_t baseKMaxL0A = ops::FloorAlign(l0aBudget / baseM, BASIC_BLOCK_SIZE_16);
+    uint64_t baseKMaxL0B = ops::FloorAlign(l0bBudget / (NUM_TWO * baseN), BASIC_BLOCK_SIZE_16);
+    return std::min({kAlign, baseKMaxL0A, baseKMaxL0B});
+}
+
+// baseM/baseN 选择
 void MatmulEmuSplitWeightTiling::CalcBaseMN()
 {
     uint64_t mAlign = ops::CeilAlign(m_, BASIC_BLOCK_SIZE_16);
     uint64_t nAlign = ops::CeilAlign(n_, BASIC_BLOCK_SIZE_16);
+    uint64_t tileElemsCap = GetTileElemsCap();
 
-    baseM_ = std::min(mAlign, HARDCODED_BASE_M);
+    if (mAlign < ALIGN_128B_ELEMS_BF16 && nAlign < ALIGN_128B_ELEMS_BF16) {
+        baseM_ = mAlign;
+        baseN_ = nAlign;
+        return;
+    }
+
     // N方向均分: tile数由上限值决定, 各tile宽度向上16对齐均分(有效列不足时尾tile收缩),
-    // 避免大小条带经核间奇偶聚簇后造成负载不均(如192按贪心切成[112,80]时偶数核恒取大条带)
+    // 避免大小条带经核间奇偶聚簇后造成负载不均
     uint64_t nTileNum = ops::CeilDiv(nAlign, baseNCap_);
-    if (nTileNum <= 1UL) {
-        baseN_ = std::min(nAlign, baseNCap_);
-    } else {
-        baseN_ = ops::CeilAlign(ops::CeilDiv(nAlign, nTileNum), BASIC_BLOCK_SIZE_16);
+    uint64_t baseNDefault = nTileNum <= 1UL ? std::min(nAlign, baseNCap_) :
+                                              ops::CeilAlign(ops::CeilDiv(nAlign, nTileNum), BASIC_BLOCK_SIZE_16);
+    uint64_t baseMDefault = std::min(mAlign, HARDCODED_BASE_M);
+
+    std::vector<uint64_t> baseNCands{baseNDefault};
+    for (uint64_t baseN = ALIGN_128B_ELEMS_BF16; baseN <= BASE_N_MAX; baseN += ALIGN_128B_ELEMS_BF16) {
+        if (baseN <= nAlign && nAlign % baseN == 0UL && baseN != baseNDefault) {
+            baseNCands.push_back(baseN);
+        }
+    }
+
+    struct TileCand {
+        uint64_t baseM;
+        uint64_t baseN;
+        uint64_t baseK;
+        __int128 cost;
+    };
+    std::vector<TileCand> tileCands;
+    for (uint64_t baseN : baseNCands) {
+        uint64_t baseMMax = std::min(
+            {mAlign, HARDCODED_BASE_M, ops::FloorAlign(tileElemsCap / baseN, BASIC_BLOCK_SIZE_16)});
+        uint64_t step = transX_ ? ALIGN_128B_ELEMS_BF16 : BASIC_BLOCK_SIZE_16;
+        std::vector<uint64_t> baseMCands;
+        for (uint64_t baseM = std::min(ALIGN_128B_ELEMS_BF16, baseMMax); baseM <= baseMMax; baseM += step) {
+            baseMCands.push_back(baseM);
+        }
+        // transX 时 baseM 取 64 的倍数, 另外补充对齐 16 的 M 本身, 让小 M 也能整条放进一个 tile
+        if (transX_ && mAlign <= baseMMax && mAlign % ALIGN_128B_ELEMS_BF16 != 0UL) {
+            baseMCands.push_back(mAlign);
+        }
+        for (uint64_t baseM : baseMCands) {
+            uint64_t baseK = CalcBaseKFor(baseM, baseN);
+            if (baseK > 0UL) {
+                tileCands.push_back({baseM, baseN, baseK, CalcTileCost(baseM, baseN)});
+            }
+        }
+    }
+    // 代价相近时取 tile 面积更大的切分: tile 越少, A/B 重复读取越少
+    __int128 minCost = tileCands.front().cost;
+    for (const TileCand& cand : tileCands) {
+        minCost = std::min(minCost, cand.cost);
+    }
+    uint64_t bestArea = 0UL;
+    for (const TileCand& cand : tileCands) {
+        if (cand.cost <= minCost + minCost * COST_TIE_PERCENT / 100 && cand.baseM * cand.baseN > bestArea) {
+            bestArea = cand.baseM * cand.baseN;
+            baseM_ = cand.baseM;
+            baseN_ = cand.baseN;
+        }
     }
 
     uint64_t mTileNum = ops::CeilDiv(m_, baseM_);
     nTileNum = ops::CeilDiv(n_, baseN_);
     if (mTileNum * nTileNum < aicNum_) {
-        CalcBasicBlock();
+        baseM_ = baseMDefault;
+        baseN_ = baseNDefault;
+        mTileNum = ops::CeilDiv(m_, baseM_);
+        nTileNum = ops::CeilDiv(n_, baseN_);
+        if (mTileNum * nTileNum < aicNum_) {
+            CalcBasicBlock();
+        }
     }
+}
+
+// 单个 tile 折算到每个 K 上的代价: 计算量 + 搬运量 + 长宽比惩罚
+uint64_t MatmulEmuSplitWeightTiling::CalcTileCostPerK(uint64_t baseM, uint64_t baseN) const
+{
+    uint64_t perK = COST_AREA * baseM * baseN + COST_DATA * (baseM + NUM_TWO * baseN);
+    if (baseM > baseN) {
+        perK += COST_TALL_SQ * baseM * (baseM - baseN) * (baseM - baseN) / baseN;
+    } else {
+        perK += COST_WIDE_SQ * baseN * (baseN - baseM) * (baseN - baseM) / baseM;
+    }
+    return perK;
+}
+
+// tile 估算耗时 = ceil(tile数/核数) * (K * CalcTileCostPerK + 固定开销):
+// 最忙的核至少要算 ceil(tile数/核数) 个 tile, 每个 tile 的耗时随 K 线性增长并带一个固定开销。
+// tile 数不能整除核数时最后半波会浪费, 所以优先选 tile 数为核数整数倍的切分。
+__int128 MatmulEmuSplitWeightTiling::CalcTileCost(uint64_t baseM, uint64_t baseN) const
+{
+    uint64_t tiles = ops::CeilDiv(m_, baseM) * ops::CeilDiv(n_, baseN);
+    return static_cast<__int128>(ops::CeilDiv(tiles, aicNum_)) *
+           (static_cast<__int128>(k_) * CalcTileCostPerK(baseM, baseN) + COST_TILE);
 }
 
 void MatmulEmuSplitWeightTiling::CalcBasicBlock()
 {
+    uint64_t tileElemsCap = GetTileElemsCap();
+    uint64_t baseMPrev = baseM_;
+    uint64_t baseNPrev = baseN_;
+    // 单个tile的fp32结果需放进L0C/UB的半个buffer, 放不下时保持上一组可用的baseM/baseN
+    auto updateIfFits = [&](uint64_t baseM, uint64_t baseN) {
+        if (baseM * baseN > tileElemsCap) {
+            baseM_ = baseMPrev;
+            baseN_ = baseNPrev;
+            return false;
+        }
+        baseMPrev = baseM;
+        baseNPrev = baseN;
+        baseM_ = baseM;
+        baseN_ = baseN;
+        return true;
+    };
     uint64_t mCore = ops::CeilDiv(m_, baseM_);
     uint64_t nCore = ops::CeilDiv(n_, baseN_);
     if (mCore == 0UL || nCore == 0UL) {
         return;
     }
     if (mCore <= nCore) {
-        baseM_ = ops::CeilAlign(ops::CeilDiv(m_, aicNum_ / nCore), BASIC_BLOCK_SIZE_16);
-        mCore = ops::CeilDiv(m_, baseM_);
+        uint64_t baseM = ops::CeilAlign(ops::CeilDiv(m_, aicNum_ / nCore), BASIC_BLOCK_SIZE_16);
+        mCore = ops::CeilDiv(m_, baseM);
         nCore = aicNum_ / mCore;
-        baseN_ = ops::CeilAlign(ops::CeilDiv(n_, nCore), BASIC_BLOCK_SIZE_16);
+        uint64_t baseN = ops::CeilAlign(ops::CeilDiv(n_, nCore), BASIC_BLOCK_SIZE_16);
+        if (!updateIfFits(baseM, baseN)) {
+            return;
+        }
     } else {
-        baseN_ = ops::CeilAlign(ops::CeilDiv(n_, aicNum_ / mCore), BASIC_BLOCK_SIZE_16);
-        nCore = ops::CeilDiv(n_, baseN_);
+        uint64_t baseN = ops::CeilAlign(ops::CeilDiv(n_, aicNum_ / mCore), BASIC_BLOCK_SIZE_16);
+        nCore = ops::CeilDiv(n_, baseN);
         mCore = aicNum_ / nCore;
-        baseM_ = ops::CeilAlign(ops::CeilDiv(m_, mCore), BASIC_BLOCK_SIZE_16);
+        uint64_t baseM = ops::CeilAlign(ops::CeilDiv(m_, mCore), BASIC_BLOCK_SIZE_16);
+        if (!updateIfFits(baseM, baseN)) {
+            return;
+        }
     }
     mCore = ops::CeilDiv(m_, baseM_);
     nCore = ops::CeilDiv(n_, baseN_);
@@ -297,8 +427,11 @@ void MatmulEmuSplitWeightTiling::CalcBasicBlock()
     while (baseN_ >= baseM_ * NUM_TWO && nCore < aicNum_ / NUM_TWO) {
         nCore = nCore * NUM_TWO;
         mCore = aicNum_ / nCore;
-        baseM_ = ops::CeilAlign(ops::CeilDiv(m_, mCore), BASIC_BLOCK_SIZE_16);
-        baseN_ = ops::CeilAlign(ops::CeilDiv(n_, nCore), BASIC_BLOCK_SIZE_16);
+        uint64_t baseM = ops::CeilAlign(ops::CeilDiv(m_, mCore), BASIC_BLOCK_SIZE_16);
+        uint64_t baseN = ops::CeilAlign(ops::CeilDiv(n_, nCore), BASIC_BLOCK_SIZE_16);
+        if (!updateIfFits(baseM, baseN)) {
+            return;
+        }
         mCore = ops::CeilDiv(m_, baseM_);
         nCore = ops::CeilDiv(n_, baseN_);
     }
@@ -306,22 +439,17 @@ void MatmulEmuSplitWeightTiling::CalcBasicBlock()
     while (baseM_ >= baseN_ * NUM_TWO && mCore < aicNum_ / NUM_TWO) {
         mCore = mCore * NUM_TWO;
         nCore = aicNum_ / mCore;
-        baseM_ = ops::CeilAlign(ops::CeilDiv(m_, mCore), BASIC_BLOCK_SIZE_16);
-        baseN_ = ops::CeilAlign(ops::CeilDiv(n_, nCore), BASIC_BLOCK_SIZE_16);
+        uint64_t baseM = ops::CeilAlign(ops::CeilDiv(m_, mCore), BASIC_BLOCK_SIZE_16);
+        uint64_t baseN = ops::CeilAlign(ops::CeilDiv(n_, nCore), BASIC_BLOCK_SIZE_16);
+        if (!updateIfFits(baseM, baseN)) {
+            return;
+        }
         mCore = ops::CeilDiv(m_, baseM_);
         nCore = ops::CeilDiv(n_, baseN_);
     }
 }
 
-void MatmulEmuSplitWeightTiling::CalcBaseK()
-{
-    uint64_t kAlign = ops::CeilAlign(k_, BASIC_BLOCK_SIZE_16);
-    uint64_t l0aBudget = l0aSize_ / DB_SIZE / DATA_SIZE_BF16;
-    uint64_t baseKMaxL0A = ops::FloorAlign(l0aBudget / baseM_, BASIC_BLOCK_SIZE_16);
-    uint64_t l0bBudget = l0bSize_ / DB_SIZE / DATA_SIZE_BF16;
-    uint64_t baseKMaxL0B = ops::FloorAlign(l0bBudget / (NUM_TWO * baseN_), BASIC_BLOCK_SIZE_16);
-    baseK_ = std::min({kAlign, baseKMaxL0A, baseKMaxL0B});
-}
+void MatmulEmuSplitWeightTiling::CalcBaseK() { baseK_ = CalcBaseKFor(baseM_, baseN_); }
 
 void MatmulEmuSplitWeightTiling::CalcKL1()
 {
@@ -334,6 +462,7 @@ void MatmulEmuSplitWeightTiling::CalcKL1()
         stepK = 1;
     }
     kL1_ = std::min(kAlign, baseK_ * stepK);
+    kL1_ = ops::FloorAlign(kL1_, ALIGN_128B_ELEMS_BF16);
     kL1_ = std::max(kL1_, baseK_);
     kL1_ = ops::FloorAlign(kL1_, BASIC_BLOCK_SIZE_16);
     if (kL1_ == 0) {
@@ -397,6 +526,12 @@ ge::graphStatus MatmulEmuSplitWeightTiling::PostTiling()
                     OP_LOGE(context_->GetNodeName(), "tiling data size[%zu] is not aligned to 8", sizeTilingData),
                     return ge::GRAPH_FAILED);
     OPS_CHECK_NULL_WITH_CONTEXT(context_, context_->GetRawTilingData());
+    errno_t ret = memcpy_s(context_->GetRawTilingData()->GetData(), context_->GetRawTilingData()->GetCapacity(),
+                           reinterpret_cast<void*>(&tilingData_), sizeTilingData);
+    if (ret != EOK) {
+        OP_LOGE(context_->GetNodeName(), "memcpy_s failed, ret=%d", ret);
+        return ge::GRAPH_FAILED;
+    }
     context_->GetRawTilingData()->SetDataSize(sizeTilingData);
     context_->SetBlockDim(tilingData_.usedCoreNum);
 
@@ -405,8 +540,6 @@ ge::graphStatus MatmulEmuSplitWeightTiling::PostTiling()
                     return ge::GRAPH_FAILED);
     workspaces[0] = 0;
 
-    auto tilingPtr = static_cast<MatmulEmuSplitWeightTilingData*>(context_->GetRawTilingData()->GetData());
-    *tilingPtr = tilingData_;
     return ge::GRAPH_SUCCESS;
 }
 
