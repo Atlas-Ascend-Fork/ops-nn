@@ -48,7 +48,7 @@ static void ExecuteTestCase(gert::StorageShape input_shape, gert::StorageShape g
                    "Intrinsic_fix_pipe_l0c2out": false, "Intrinsic_data_move_l12ub": true, "Intrinsic_data_move_l0c2ub": true, "Intrinsic_data_move_out2l1_nd2nz": false,
                    "UB_SIZE": 254976, "L2_SIZE": 33554432, "L1_SIZE": 524288,
                    "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
-                   "CORE_NUM": 64, "vector_core_cnt": 64}
+                   "CORE_NUM": 64}
                    })";
     map<string, string> soc_infos;
     map<string, string> aicore_spec;
@@ -194,45 +194,6 @@ static void ExecuteTestCase(gert::StorageShape input_shape, gert::StorageShape g
     }
     auto tiling_key = tiling_context->GetTilingKey();
     ASSERT_EQ(tiling_key, expected_tiling_key);
-    const auto mode = tiling_key & 0xf;
-    if (mode != COMPUTE_MODE_SPLIT && mode != COMPUTE_MODE_SPLIT_N) {
-        return;
-    }
-    const auto* data = reinterpret_cast<const AddRmsNormDynamicQuantRegbaseTilingData*>(
-        tiling_context->GetRawTilingData()->GetData());
-    ASSERT_NE(data, nullptr);
-    ASSERT_EQ(data->numN, static_cast<uint64_t>(gamma_shape.GetStorageShape().GetDim(0)));
-    ASSERT_EQ(compile_info.totalCoreNum, 64U);
-    auto* workspace = tiling_context->GetWorkspaceSizes(1);
-    ASSERT_NE(workspace, nullptr);
-    const uint64_t blocks = tiling_context->GetBlockDim();
-    if (mode == COMPUTE_MODE_SPLIT_N) {
-        EXPECT_EQ(tiling_context->GetScheduleMode(), 1);
-        auto platform = platform_ascendc::PlatformAscendC(tiling_context->GetPlatformInfo());
-        EXPECT_EQ(workspace[0], platform.GetLibApiWorkSpaceSize() + blocks * 128);
-        EXPECT_EQ(blocks % data->numM, 0U);
-        EXPECT_EQ(data->mPerCore, 1U);
-    } else {
-        EXPECT_EQ(workspace[0], 16U * 1024 * 1024);
-        EXPECT_EQ((blocks - 1) * data->mPerCore + data->mLastCore, data->numM);
-    }
-    EXPECT_EQ(data->baseNDtypeAlign, data->baseN);
-    EXPECT_EQ(data->baseNReduceAlign, data->baseN);
-    EXPECT_EQ(data->powerSplit, data->baseN);
-    EXPECT_EQ(data->baseN, 4096U);
-    if (data->numN == (1ULL << 32)) {
-        EXPECT_EQ(blocks, 64U);
-        EXPECT_EQ(data->powerLoop, 16384U);
-        EXPECT_EQ(data->cachedTiles, 5U);
-    } else if (data->numM == 24) {
-        EXPECT_EQ(blocks, 48U);
-        EXPECT_EQ(data->powerLoop, 4U);
-        EXPECT_EQ(data->cachedTiles, 4U);
-    } else {
-        EXPECT_EQ(blocks, 64U);
-        EXPECT_EQ(data->powerLoop, 32U);
-        EXPECT_EQ(data->cachedTiles, 4U);
-    }
 }
 
 TEST_F(AddRmsNormDynamicQuantV2TilingArch35, add_rms_norm_dynamic_quant_v2_tiling_001)
@@ -254,7 +215,7 @@ TEST_F(AddRmsNormDynamicQuantV2TilingArch35, add_rms_norm_dynamic_quant_v2_tilin
     gert::StorageShape reduce_shape = {{24, 1}, {24, 1}};
 
     ExecuteTestCase(input_shape, gamma_shape, out_shape, reduce_shape, 6, ge::DT_FLOAT16, ge::DT_INT8,
-                    {true, true, true, true}, 2, 53);
+                    {true, true, true, true}, 2, 51);
 }
 
 TEST_F(AddRmsNormDynamicQuantV2TilingArch35, add_rms_norm_dynamic_quant_v2_tiling_003)
@@ -310,13 +271,5 @@ TEST_F(AddRmsNormDynamicQuantV2TilingArch35, add_rms_norm_dynamic_quant_v2_tilin
     gert::StorageShape reduce_shape = {{1}, {1}};
 
     ExecuteTestCase(input_shape, gamma_shape, out_shape, reduce_shape, 5, ge::DT_FLOAT16, ge::DT_INT8,
-                    {true, true, true, true}, 2, 53);
-}
-
-TEST_F(AddRmsNormDynamicQuantV2TilingArch35, split_full_cores_with_both_norm_outputs)
-{
-    gert::StorageShape x = {{64, 65537}, {64, 65537}};
-    gert::StorageShape gamma = {{65537}, {65537}};
-    gert::StorageShape scale = {{64}, {64}};
-    ExecuteTestCase(x, gamma, x, scale, 6, ge::DT_BF16, ge::DT_INT8, {true, true, true, true}, 2, 51);
+                    {true, true, true, true}, 2, 51);
 }

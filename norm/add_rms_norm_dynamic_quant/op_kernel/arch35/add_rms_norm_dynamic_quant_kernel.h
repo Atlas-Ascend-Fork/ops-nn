@@ -22,11 +22,11 @@
 using namespace AddRmsNormDynamicQuant;
 using namespace AscendC;
 
-#define INIT_AND_PROCESS_WORKSPACE                                                                          \
-    do {                                                                                                    \
-        op.Init(x1, x2, gamma, smoothScale1, smoothScale2, beta, y1, y2, y3, y4, x, scale1, scale2, userWs, \
-                tilingData);                                                                                \
-        op.Process();                                                                                       \
+#define INIT_AND_PROCESS_WORKSPACE                                                                             \
+    do {                                                                                                       \
+        op.Init(x1, x2, gamma, smoothScale1, smoothScale2, beta, y1, y2, y3, y4, x, scale1, scale2, workspace, \
+                tilingData);                                                                                   \
+        op.Process();                                                                                          \
     } while (0)
 
 #define INIT_AND_PROCESS                                                                                         \
@@ -51,11 +51,7 @@ __aicore__ void add_rms_norm_dynamic_quant_impl(GM_ADDR x1, GM_ADDR x2, GM_ADDR 
         op.Init(scale1, scale2);
         op.Process();
     } else {
-        if constexpr (COMPUTE_MODE == COMPUTE_MODE_SPLIT_N) {
-            KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_MIX_AIV_1_0);
-        } else {
-            KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_AIV_ONLY);
-        }
+        KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_AIV_ONLY);
         GET_TILING_DATA_WITH_STRUCT(AddRmsNormDynamicQuantRegbaseTilingData, tilingDataIn, tiling);
         const AddRmsNormDynamicQuantRegbaseTilingData* __restrict tilingData = &tilingDataIn;
         if (tilingData->numM == 0) {
@@ -70,14 +66,8 @@ __aicore__ void add_rms_norm_dynamic_quant_impl(GM_ADDR x1, GM_ADDR x2, GM_ADDR 
         } else if constexpr (COMPUTE_MODE == COMPUTE_MODE_SINGLE_ROW) {
             KernelAddRmsNormDynamicQuantRegbaseSingleRow<DTYPE_X1, DTYPE_Y1, Y3_MODE, Y4_MODE> op(&pipe);
             INIT_AND_PROCESS;
-        } else if constexpr (COMPUTE_MODE == COMPUTE_MODE_SPLIT || COMPUTE_MODE == COMPUTE_MODE_SPLIT_N) {
-            constexpr bool splitN = COMPUTE_MODE == COMPUTE_MODE_SPLIT_N;
-            GM_ADDR userWs = nullptr;
-            if constexpr (splitN) {
-                AscendC::SetSysWorkspace(workspace);
-                userWs = AscendC::GetUserWorkspace(workspace);
-            }
-            KernelAddRmsNormDynamicQuantSplitReduce<DTYPE_X1, DTYPE_Y1, Y3_MODE, Y4_MODE, splitN> op(&pipe);
+        } else if constexpr (COMPUTE_MODE == COMPUTE_MODE_SPLIT) {
+            KernelAddRmsNormDynamicQuantRegbaseSpiltReduce<DTYPE_X1, DTYPE_Y1, Y3_MODE, Y4_MODE> op(&pipe);
             INIT_AND_PROCESS_WORKSPACE;
         }
     }

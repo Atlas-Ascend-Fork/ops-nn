@@ -23,7 +23,6 @@
 #define COMPUTE_MODE_SINGLE_ROW 2
 #define COMPUTE_MODE_SPLIT 3
 #define COMPUTE_MODE_REDUCE_EMPTY 4
-#define COMPUTE_MODE_SPLIT_N 5
 
 #define TPL_NO_Y3 0
 #define TPL_HAS_Y3 1
@@ -33,7 +32,7 @@
 ASCENDC_TPL_ARGS_DECL(AddRmsNormDynamicQuant,
                       ASCENDC_TPL_UINT_DECL(COMPUTE_MODE, ASCENDC_TPL_4_BW, ASCENDC_TPL_UI_LIST, COMPUTE_MODE_PERF,
                                             COMPUTE_MODE_NORMAL, COMPUTE_MODE_SINGLE_ROW, COMPUTE_MODE_SPLIT,
-                                            COMPUTE_MODE_REDUCE_EMPTY, COMPUTE_MODE_SPLIT_N),
+                                            COMPUTE_MODE_REDUCE_EMPTY),
                       ASCENDC_TPL_UINT_DECL(Y3_MODE, 1, ASCENDC_TPL_UI_LIST, TPL_NO_Y3, TPL_HAS_Y3),
                       ASCENDC_TPL_UINT_DECL(Y4_MODE, 1, ASCENDC_TPL_UI_LIST, TPL_NO_Y4, TPL_HAS_Y4));
 
@@ -41,11 +40,6 @@ ASCENDC_TPL_SEL(ASCENDC_TPL_ARGS_SEL(ASCENDC_TPL_KERNEL_TYPE_SEL(ASCENDC_TPL_AIV
                                      ASCENDC_TPL_UINT_SEL(COMPUTE_MODE, ASCENDC_TPL_UI_LIST, COMPUTE_MODE_PERF,
                                                           COMPUTE_MODE_NORMAL, COMPUTE_MODE_SINGLE_ROW,
                                                           COMPUTE_MODE_SPLIT),
-                                     ASCENDC_TPL_UINT_SEL(Y3_MODE, ASCENDC_TPL_UI_LIST, TPL_NO_Y3, TPL_HAS_Y3),
-                                     ASCENDC_TPL_UINT_SEL(Y4_MODE, ASCENDC_TPL_UI_LIST, TPL_NO_Y4, TPL_HAS_Y4),
-                                     ASCENDC_TPL_TILING_STRUCT_SEL(AddRmsNormDynamicQuantRegbaseTilingData)),
-                ASCENDC_TPL_ARGS_SEL(ASCENDC_TPL_KERNEL_TYPE_SEL(ASCENDC_TPL_MIX_AIV_1_0),
-                                     ASCENDC_TPL_UINT_SEL(COMPUTE_MODE, ASCENDC_TPL_UI_LIST, COMPUTE_MODE_SPLIT_N),
                                      ASCENDC_TPL_UINT_SEL(Y3_MODE, ASCENDC_TPL_UI_LIST, TPL_NO_Y3, TPL_HAS_Y3),
                                      ASCENDC_TPL_UINT_SEL(Y4_MODE, ASCENDC_TPL_UI_LIST, TPL_NO_Y4, TPL_HAS_Y4),
                                      ASCENDC_TPL_TILING_STRUCT_SEL(AddRmsNormDynamicQuantRegbaseTilingData)),

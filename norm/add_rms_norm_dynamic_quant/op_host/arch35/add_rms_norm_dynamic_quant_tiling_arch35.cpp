@@ -13,7 +13,6 @@
  * \brief
  */
 
-#include <algorithm>
 #include "../../../norm_common/op_host/norm_error_report.h"
 #include "add_rms_norm_dynamic_quant_tiling_arch35.h"
 #include "norm/norm_common/op_host/norm_tiling_check_common.h"
@@ -29,11 +28,15 @@ constexpr uint32_t CONST_FOUR = 4;
 constexpr uint32_t CONST_EIGHT = 8;
 constexpr uint32_t CONST_SIXTEEN = 16;
 constexpr uint32_t CONST_THIRTY_TWO = 32;
-constexpr uint32_t BATCH_INVARIANT_LEVEL = 3;
-constexpr uint32_t BATCH_MODE_SCHEDULE = 1;
-constexpr uint64_t MIN_COLS_PER_CORE = 4096;
+constexpr uint32_t WORKSPACE_COUNT = 3;
 constexpr uint32_t ALIGN_FACTOR_512 = 512;
 constexpr uint32_t DEFAULT_SYS_WORKSPACE = 16 * 1024 * 1024;
+// NormCommon::LevelMergeRstd folds 4 sub-vectors per pass, one fp32 vreg each, so one level
+// buffer holds 4 * VL_FP32 elements. Must stay equal to the kernel side
+// RmsNorm::ONCE_VECTOR_SIZE used to allocate level1/2/3Buf_.
+constexpr uint32_t LEVEL_MERGE_PARALLEL = 4;
+
+constexpr uint32_t LEVEL_BUFFER_CNT = 3;
 constexpr uint32_t MULTI_FACTOR_2 = 2;
 constexpr uint32_t ALIGN_SPACE = 1 * 1024;
 constexpr uint32_t DOUBLE_BUFFER = 2;
@@ -124,7 +127,7 @@ bool AddRmsNormDynamicQuantRegbaseTiling::IsCapable() { return true; }
  * @param N dim Num
  * @return Bytes of UBSize
  */
-uint64_t AddRmsNormDynamicQuantRegbaseTiling::CalNormalUbSize(uint64_t baseM, uint64_t baseN)
+uint64_t AddRmsNormDynamicQuantRegbaseTiling::CalUBTotalSize(uint64_t baseM, uint64_t baseN, const uint32_t tilingType)
 {
     uint64_t baseMB32Align = Ops::Base::CeilAlign(baseM, tilingParams.b32BlockNum);
     uint64_t baseNB8Align = Ops::Base::CeilAlign(baseN, tilingParams.b8BlockNum);
@@ -163,8 +166,27 @@ uint64_t AddRmsNormDynamicQuantRegbaseTiling::CalNormalUbSize(uint64_t baseM, ui
         totalSize += baseNDtypeAlign * tilingParams.xDtypeSize; // y4
     }
 
-    const uint64_t scalarCount = 1 + tilingParams.outQuant1Flag + tilingParams.outQuant2Flag;
-    totalSize += scalarCount * baseMB32Align * sizeof(float); // rstd and active scales
+    if (TILING_TYPE_NORMAL == tilingType) {
+        totalSize += 1 * baseMB32Align * sizeof(float); // rstd
+        if (tilingParams.outQuant1Flag) {
+            totalSize += 1 * baseMB32Align * sizeof(float); // scale1
+        }
+        if (tilingParams.outQuant2Flag) {
+            totalSize += 1 * baseMB32Align * sizeof(float); // scale2
+        }
+    } else {
+        totalSize += 1 * tilingParams.b32BlockNum * sizeof(float); // rstd
+        if (tilingParams.outQuant1Flag) {
+            totalSize += 1 * tilingParams.b32BlockNum * sizeof(float); // scale1
+        }
+        if (tilingParams.outQuant2Flag) {
+            totalSize += 1 * tilingParams.b32BlockNum * sizeof(float); // scale2
+        }
+        uint64_t onceVectorSize = LEVEL_MERGE_PARALLEL * tilingParams.vecLength;
+        totalSize += LEVEL_BUFFER_CNT * onceVectorSize * sizeof(float); // levelbuf
+        totalSize += 1 * tilingParams.vecLength * sizeof(float);        // tempBuf
+    }
+
     return totalSize;
 }
 
@@ -293,10 +315,10 @@ bool AddRmsNormDynamicQuantRegbaseTiling::TryPerfTiling()
 
 bool AddRmsNormDynamicQuantRegbaseTiling::TryNormTiling()
 {
-    uint64_t tmpUBSize = CalNormalUbSize(1, tilingParams.numN);
+    uint64_t tmpUBSize = CalUBTotalSize(1, tilingParams.numN, TILING_TYPE_NORMAL);
     if (tmpUBSize <= tilingParams.maxUbSize) {
         tilingParams.baseN = tilingParams.numN;
-        uint64_t justNUBSize = CalNormalUbSize(0, tilingParams.baseN);
+        uint64_t justNUBSize = CalUBTotalSize(0, tilingParams.baseN, TILING_TYPE_NORMAL);
         uint64_t rstdCount = 1 + (tilingParams.outQuant1Flag ? 1 : 0) + (tilingParams.outQuant2Flag ? 1 : 0);
         uint64_t rstdRemainUBSize = rstdCount * tilingParams.ubBlockSize;
         tilingParams.baseM = 1;
@@ -328,59 +350,21 @@ bool AddRmsNormDynamicQuantRegbaseTiling::TrySingleRowTiling()
 
 bool AddRmsNormDynamicQuantRegbaseTiling::TrySplitTiling()
 {
-    using namespace AddRmsNormDynamicQuantSplit;
-    auto& p = tilingParams;
-    // One group owns exactly one row. Batch-invariant execution must keep the same
-    // reduction tree regardless of the number of rows launched together.
-    if (p.numM > 0 && p.numM <= p.totalCoreNum / CONST_TWO &&
-        context_->GetDeterministicLevel() != BATCH_INVARIANT_LEVEL) {
-        p.coresPerRow = std::min(
-            {p.totalCoreNum / p.numM, p.numN / MIN_COLS_PER_CORE, static_cast<uint64_t>(MAX_GROUP)});
-        p.coresPerRow = std::max<uint64_t>(1, p.coresPerRow);
-    }
-    const uint64_t units = Ops::Base::CeilDiv(p.numN, static_cast<uint64_t>(SEGMENT_ALIGN));
-    const uint64_t maxCols = static_cast<uint64_t>(Ops::Base::CeilDiv(units, p.coresPerRow)) * SEGMENT_ALIGN;
-    if (p.coresPerRow > 1) {
-        p.usedCoreNum = p.numM * p.coresPerRow;
-    }
-    // rstd and the two scale arrays each occupy one UB block. The binary
-    // counter and the scratch for ReduceSumRstd are reused across rows.
-    const uint64_t maxRows = std::max<uint64_t>(1, std::min(p.mPerCore, p.b32BlockNum));
-    const uint64_t fixedBytes = (1 + CONST_TWO) * p.ubBlockSize + (CACHE_LEVELS + p.vecLength) * sizeof(float) +
-                                (p.coresPerRow > 1 ? (1 + p.coresPerRow) * SLOT_BYTES : 0);
-    const uint64_t weights = 1 + p.hasBeta + p.quantBufCnt;
-    const uint64_t ioBytes = static_cast<uint64_t>(X_BUF_CNT + weights + p.hasY4) * p.xDtypeSize +
-                             p.hasY3 * sizeof(float);
-    const uint64_t quantBytes = static_cast<uint64_t>(p.outQuant1Flag + p.outQuant2Flag) * sizeof(int8_t);
-    for (uint64_t tile = MAX_TILE; tile >= SEGMENT_ALIGN; tile /= CONST_TWO) {
-        const uint64_t baseN = std::min(tile, maxCols);
-        const uint64_t tiles = Ops::Base::CeilDiv(maxCols, baseN);
-        const uint32_t depth = tiles == 1 ? 1 : DOUBLE_BUFFER;
-        const uint64_t bufferedCols = static_cast<uint64_t>(depth) * baseN;
-        const uint64_t bytes = fixedBytes + static_cast<uint64_t>(bufferedCols) * ioBytes;
-        const uint64_t cacheTileBytes = static_cast<uint64_t>(baseN) * sizeof(float);
-        if (bytes + cacheTileBytes > p.maxUbSize) {
-            continue;
+    uint64_t tmpUBSize = CalUBTotalSize(1, tilingParams.xReduceAlignNum, TILING_TYPE_SPILT);
+    if (tmpUBSize <= tilingParams.maxUbSize) {
+        uint64_t tmpPowerCutN = tilingParams.xReduceAlignNum;
+        while (CalUBTotalSize(1, tmpPowerCutN * MULTI_FACTOR_2, TILING_TYPE_SPILT) <= tilingParams.maxUbSize) {
+            tmpPowerCutN *= MULTI_FACTOR_2;
         }
-        const uint64_t slots = (p.maxUbSize - bytes) / cacheTileBytes;
-        if (slots >= tiles) {
-            p.baseM = std::min(maxRows, slots / tiles);
-            p.cachedTiles = static_cast<uint32_t>(tiles);
-        } else {
-            const uint64_t outputBytes = static_cast<uint64_t>(bufferedCols) * quantBytes;
-            if (bytes + outputBytes + cacheTileBytes > p.maxUbSize) {
-                continue;
-            }
-            const uint64_t capacity = (p.maxUbSize - bytes - outputBytes) / cacheTileBytes;
-            const bool pairRows = capacity >= CONST_TWO && tiles >= CONST_TWO * capacity;
-            p.baseM = pairRows ? std::min<uint64_t>(maxRows, CONST_TWO) : 1;
-            p.cachedTiles = static_cast<uint32_t>(capacity / p.baseM);
+        tilingParams.powerSplit = tmpPowerCutN;
+        uint64_t curLoop = 1;
+        while (curLoop * MULTI_FACTOR_2 * tilingParams.powerSplit <= tilingParams.numN) {
+            curLoop *= MULTI_FACTOR_2;
         }
-        p.baseN = baseN;
-        p.powerSplit = GetSingleRowPowerSplit(baseN);
-        // Pad the binary counter on the left. No dummy DMA or zero-tile loop.
-        p.powerLoop = tiles == 1 ? 1 : GetSingleRowPowerSplit(tiles - 1) * CONST_TWO;
-        p.tilingType = TILING_TYPE_SPILT;
+        tilingParams.powerLoop = curLoop;
+        tilingParams.baseM = 1;
+        tilingParams.baseN = tilingParams.powerSplit;
+        tilingParams.tilingType = TILING_TYPE_SPILT;
         return true;
     }
     return false;
@@ -438,7 +422,6 @@ void AddRmsNormDynamicQuantRegbaseTiling::SetTilingData()
     tilingData.hasBeta = static_cast<uint32_t>(tilingParams.hasBeta);
     tilingData.outQuant1Flag = tilingParams.outQuant1Flag;
     tilingData.outQuant2Flag = tilingParams.outQuant2Flag;
-    tilingData.cachedTiles = tilingParams.cachedTiles;
 }
 
 void AddRmsNormDynamicQuantRegbaseTiling::PrintTilingData()
@@ -459,9 +442,8 @@ ge::graphStatus AddRmsNormDynamicQuantRegbaseTiling::DoLibApiTiling() { return g
 ge::graphStatus AddRmsNormDynamicQuantRegbaseTiling::GetWorkspaceSize()
 {
     tilingParams.workspaceSize = 0;
-    if (tilingParams.coresPerRow > 1) {
-        using namespace AddRmsNormDynamicQuantSplit;
-        tilingParams.workspaceSize = tilingParams.usedCoreNum * PHASES * SLOT_BYTES;
+    if (TILING_TYPE_SPILT == tilingParams.tilingType) {
+        tilingParams.workspaceSize = WORKSPACE_COUNT * tilingParams.usedCoreNum * tilingParams.numN * sizeof(float);
     }
 
     return ge::GRAPH_SUCCESS;
@@ -487,16 +469,7 @@ ge::graphStatus AddRmsNormDynamicQuantRegbaseTiling::PostTiling()
 
     size_t usrWorkspaceSize = tilingParams.workspaceSize;
     size_t sysWorkSpaceSize = DEFAULT_SYS_WORKSPACE;
-    if (tilingParams.coresPerRow > 1) {
-        auto* platform = context_->GetPlatformInfo();
-        OP_CHECK_NULL_WITH_CONTEXT(context_, platform);
-        sysWorkSpaceSize = platform_ascendc::PlatformAscendC(platform).GetLibApiWorkSpaceSize();
-        OP_CHECK_IF(context_->SetScheduleMode(BATCH_MODE_SCHEDULE) != ge::GRAPH_SUCCESS,
-                    OP_LOGE(context_->GetNodeName(), "Failed to set the SplitN schedule mode."),
-                    return ge::GRAPH_FAILED);
-    }
     size_t* currentWorkspace = context_->GetWorkspaceSizes(1);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, currentWorkspace);
     currentWorkspace[0] = usrWorkspaceSize + sysWorkSpaceSize;
     return ge::GRAPH_SUCCESS;
 }
@@ -525,8 +498,7 @@ uint64_t AddRmsNormDynamicQuantRegbaseTiling::GetTilingKey() const
             tilingKey.SetComputeMode(ComputeMode::SINGLE_ROW, y3Mode, y4Mode);
             break;
         case TILING_TYPE_SPILT:
-            tilingKey.SetComputeMode(tilingParams.coresPerRow > 1 ? ComputeMode::SPLIT_N : ComputeMode::SPLIT, y3Mode,
-                                     y4Mode);
+            tilingKey.SetComputeMode(ComputeMode::SPLIT, y3Mode, y4Mode);
             break;
         default:
             tilingKey.SetComputeMode(ComputeMode::REDUCE_EMPTY, y3Mode, y4Mode);
