@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id16 -->
+- <term>Ascend 960DT系列产品</term>：支持
+<!-- end id16 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
@@ -27,8 +30,8 @@
 
 - 计算公式：
 
-  <!-- npu="950" id7 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：
+  <!-- npu="950,960" id7 -->
+  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：
 
     $$
     y = (x-E[x]) * invstd * weight + bias
@@ -310,8 +313,8 @@ aclnnStatus aclnnBatchNormElemt(
 
 - 数据格式与通道位置：
 
-  <!-- npu="950" id10 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：5维输入支持NDHWC、4维输入支持NHWC，这两种存储格式的通道为末维；NDHWC仅接受5维、NHWC仅接受4维，其余维度组合（如6维NDHWC）在参数校验阶段拒绝。其余格式的通道为第2维。
+  <!-- npu="950,960" id10 -->
+  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：5维输入支持NDHWC、4维输入支持NHWC，这两种存储格式的通道为末维；NDHWC仅接受5维、NHWC仅接受4维，其余维度组合（如6维NDHWC）在参数校验阶段拒绝。其余格式的通道为第2维。
   <!-- end id10 -->
   <!-- npu="A3,910b,910" id11 -->
   - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas训练系列产品</term>：channel轴固定为第2维，与存储格式无关。
@@ -319,14 +322,14 @@ aclnnStatus aclnnBatchNormElemt(
 
 - eps与invstd取值：
 
-  <!-- npu="950" id12 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：eps为兼容保留参数，不参与计算，任意取值不影响输出；invstd元素值可为0或负值：0时输出为bias，负值按符号语义参与计算。
+  <!-- npu="950,960" id12 -->
+  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：eps为兼容保留参数，不参与计算，任意取值不影响输出；invstd元素值可为0或负值：0时输出为bias，负值按符号语义参与计算。
   <!-- end id12 -->
 
 - 统计量数据类型：
 
-  <!-- npu="950" id13 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：weight/bias/mean/invstd允许为与input不同的FLOAT16、BFLOAT16类型，内部统一按FLOAT32计算，不因此报错。
+  <!-- npu="950,960" id13 -->
+  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：weight/bias/mean/invstd允许为与input不同的FLOAT16、BFLOAT16类型，内部统一按FLOAT32计算，不因此报错。
   <!-- end id13 -->
 
 - 确定性计算：
@@ -334,8 +337,8 @@ aclnnStatus aclnnBatchNormElemt(
   <!-- npu="A3,910b,910" id14 -->
   - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas训练系列产品</term>：aclnnBatchNormElemt默认非确定性实现，支持通过aclrtSetSysParamOpt开启确定性。
   <!-- end id14 -->
-  <!-- npu="950" id15 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：aclnnBatchNormElemt默认确定性实现。
+  <!-- npu="950,960" id15 -->
+  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：aclnnBatchNormElemt默认确定性实现。
   <!-- end id15 -->
 
 ## 调用示例
