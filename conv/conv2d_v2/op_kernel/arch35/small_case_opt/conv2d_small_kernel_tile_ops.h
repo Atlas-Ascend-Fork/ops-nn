@@ -383,7 +383,8 @@ struct LoadBiasToBTTool {
         uint32_t btElemNum = static_cast<uint32_t>(AlignB(curN * sizeof(L0cT), BT_ALIGN)) / sizeof(L0cT);
         LocalTensor<L0cT> biasBT(TPosition::C2, 0, btElemNum);
         LocalTensor<BiasT> biasL1src(TPosition::A1, l1.biasL1OffBytes, tiling.singleCoreCo);
-        uint32_t blkCnt = static_cast<uint32_t>(AlignB(curN * sizeof(BiasT), BT_ALIGN)) / CP_BLK_BYTES;
+        // Align curN to the 16-element L0 block then scale by element size (matches L1 segment).
+        uint32_t blkCnt = static_cast<uint32_t>(AlignB(curN, BLOCK_L0_N) * sizeof(BiasT)) / CP_BLK_BYTES;
         DataCopyParams cp(1, static_cast<uint16_t>(blkCnt), 0, 0);
 #if defined(__DAV_35_FAMILY__)
         if constexpr (AscendC::IsSameType<typename BlockCtx::WeightT, half>::value) {

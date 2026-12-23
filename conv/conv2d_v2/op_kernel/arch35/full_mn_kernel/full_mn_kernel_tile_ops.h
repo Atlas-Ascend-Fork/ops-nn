@@ -127,7 +127,8 @@ struct LoadBiasToBTTool {
         uint32_t btElemNum = static_cast<uint32_t>(AlignB(tiling.singleCoreCo * sizeof(L0cT), BT_ALIGN)) / sizeof(L0cT);
         LocalTensor<L0cT> biasBT(TPosition::C2, 0, btElemNum);
         LocalTensor<BiasT> biasL1src(TPosition::A1, biasL1Offset, bc.actualCo);
-        uint32_t blkCnt = static_cast<uint32_t>(AlignB(bc.actualCo * sizeof(BiasT), BT_ALIGN)) / 32;
+        // Align to the 16-element L0 block then scale by element size (matches L1 bias segment).
+        uint32_t blkCnt = static_cast<uint32_t>(AlignB(bc.actualCo, BLOCK_L0_N) * sizeof(BiasT)) / 32;
         DataCopyParams cp(1, static_cast<uint16_t>(blkCnt), 0, 0);
         DataCopy(biasBT, biasL1src[0], cp);
     }

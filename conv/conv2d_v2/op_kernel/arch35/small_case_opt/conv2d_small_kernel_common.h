@@ -113,14 +113,11 @@ struct L1Layout {
     uint32_t endBytes; // end of the whole chain; used for L1 capacity checks
 };
 
-// Channel-wise segment extent: BLOCK_L0_N reservation plus the BT copy's 64B over-read.
+// Channel-wise segment extent: BLOCK_L0_N reservation.
 template <typename ChannelWiseT>
 __aicore__ inline uint32_t ChannelWiseSegBytes(uint64_t n)
 {
-    constexpr uint32_t blkBytes = BLOCK_L0_N * sizeof(ChannelWiseT);
-    constexpr uint32_t btSize = static_cast<uint32_t>(BT_SIZE);
-    constexpr uint32_t btOverread = (blkBytes < btSize) ? btSize - blkBytes : 0;
-    return static_cast<uint32_t>(AlignB(n, BLOCK_L0_N)) * sizeof(ChannelWiseT) + btOverread;
+    return static_cast<uint32_t>(AlignB(n, BLOCK_L0_N)) * sizeof(ChannelWiseT);
 }
 
 // Channel-wise bias/scale/relu-weight L1 full-load with right padding.
