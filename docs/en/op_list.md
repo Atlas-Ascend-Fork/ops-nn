@@ -3521,6 +3521,16 @@ All operator categories and operators provided by the project are as follows:
   </tr>
   <tr>
     <td>norm</td>
+    <td><a href="../../norm/add_rms_norm_hi_f4_quant/README_en.md">add_rms_norm_hi_f4_quant</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>AI Core</td>
+    <td>The RmsNorm operator is a normalization operation commonly used in large models. Compared to the LayerNorm operator, it removes the mean subtraction. The AddRmsNormHiF4Quant operator fuses the Add operator before RmsNorm, RmsNorm normalization, and HiF4 quantization to reduce data move-in and move-out.</td>
+  </tr>
+  <tr>
+    <td>norm</td>
     <td><a href="../../norm/add_rms_norm_quant/README_en.md">add_rms_norm_quant</a></td>
     <td>✓</td>
     <td>✓</td>
@@ -4229,6 +4239,16 @@ All operator categories and operators provided by the project are as follows:
     <td>✓</td>
     <td>AI Core</td>
     <td>RmsNormGrad computes the gradient of RmsNorm, that is, it computes the gradient of the input tensor during backward propagation. The RmsNormGradQuant operator fuses RmsNormGrad and Quantize. After RmsNormGrad computes dx, it performs the quant computation to reduce load-in and load-out operations.</td>
+  </tr>
+  <tr>
+    <td>norm</td>
+    <td><a href="../../norm/rms_norm_hi_f4_quant/README_en.md">rms_norm_hi_f4_quant</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>AI Core</td>
+    <td>The RmsNorm operator is a normalization operation commonly used in large models. Compared to the LayerNorm operator, it removes the mean subtraction. The RmsNormHiF4Quant operator fuses RmsNorm normalization and HiF4 quantization to reduce data move-in and move-out.</td>
   </tr>
   <tr>
     <td>norm</td>

@@ -8,6 +8,7 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
+#include <cstdint>
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"
@@ -46,26 +47,6 @@ int Init(int32_t deviceId, aclrtStream* stream)
     return 0;
 }
 
-template <typename T>
-int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& shape, void** deviceAddr,
-                    aclDataType dataType, aclTensor** tensor)
-{
-    auto size = GetShapeSize(shape) * sizeof(T);
-    auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
-    ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
-
-    std::vector<int64_t> strides(shape.size(), 1);
-    for (int64_t i = shape.size() - 2; i >= 0; i--) {
-        strides[i] = shape[i + 1] * strides[i + 1];
-    }
-
-    *tensor = aclCreateTensor(shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND,
-                              shape.data(), shape.size(), *deviceAddr);
-    return 0;
-}
-
 int main()
 {
     int32_t deviceId = 0;
@@ -75,7 +56,7 @@ int main()
 
     // x: shape [2, 128], FP16
     // y_out: shape [2, 128], HIFLOAT4 (4bit packed, actual bytes = elements / 2)
-    // scale_out: shape [2, 2, 1], HIFLOAT4_SCALE (float32 per element)
+    // scale_out: shape [2, 2, 1], HIFLOAT4_SCALE (4 bytes packed per block)
     // rstd_out: shape [2, 1], FLOAT32
     std::vector<int64_t> xShape = {2, 128};
     std::vector<int64_t> gammaShape = {128};
@@ -89,11 +70,12 @@ int main()
     // Host data
     std::vector<aclFloat16> xHostData(xTotal);
     std::vector<aclFloat16> gammaHostData(gammaTotal);
+    const aclFloat16 oneFp16 = aclFloatToFloat16(1.0f);
     for (int64_t i = 0; i < xTotal; i++) {
-        xHostData[i] = aclFloat16(1.0f);
+        xHostData[i] = oneFp16;
     }
     for (int64_t i = 0; i < gammaTotal; i++) {
-        gammaHostData[i] = aclFloat16(1.0f);
+        gammaHostData[i] = oneFp16;
     }
 
     // y: HIFLOAT4, 4bit packed, bytes = elementCount / 2
@@ -101,10 +83,10 @@ int main()
     size_t yBytes = yElementNum / 2;
     std::vector<uint8_t> yOutHostData(yBytes, 0);
 
-    // scale: HIFLOAT4_SCALE, float32 per element
+    // scale: HIFLOAT4_SCALE, 4 bytes packed per block
     int64_t scaleTotal = GetShapeSize(scaleOutShape);
-    size_t scaleBytes = scaleTotal * sizeof(float);
-    std::vector<float> scaleOutHostData(scaleTotal, 0.0f);
+    size_t scaleBytes = scaleTotal * sizeof(uint32_t);
+    std::vector<uint32_t> scaleOutHostData(scaleTotal, 0);
 
     // rstd: FLOAT32
     int64_t rstdTotal = GetShapeSize(rstdOutShape);
@@ -151,7 +133,7 @@ int main()
     std::vector<int64_t> gammaStrides = {1};
     std::vector<int64_t> yStrides = {128, 1};
     std::vector<int64_t> scaleStrides = {2, 1, 1};
-    std::vector<int64_t> rstdStrides = {1};
+    std::vector<int64_t> rstdStrides = {1, 1};
 
     aclTensor* x = aclCreateTensor(xShape.data(), xShape.size(), aclDataType::ACL_FLOAT16, xStrides.data(), 0,
                                    aclFormat::ACL_FORMAT_ND, xShape.data(), xShape.size(), xDeviceAddr);
@@ -205,7 +187,7 @@ int main()
     ret = aclrtMemcpy(yResultData.data(), yBytes, yOutDeviceAddr, yBytes, ACL_MEMCPY_DEVICE_TO_HOST);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy yOut failed. ERROR: %d\n", ret); return ret);
 
-    std::vector<float> scaleResultData(scaleTotal, 0.0f);
+    std::vector<uint32_t> scaleResultData(scaleTotal, 0);
     ret = aclrtMemcpy(scaleResultData.data(), scaleBytes, scaleOutDeviceAddr, scaleBytes, ACL_MEMCPY_DEVICE_TO_HOST);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy scaleOut failed. ERROR: %d\n", ret); return ret);
 
@@ -217,9 +199,9 @@ int main()
     for (int64_t i = 0; i < std::min(static_cast<int64_t>(yBytes), int64_t(16)); i++) {
         LOG_PRINT("y[%ld] = 0x%02x\n", i, yResultData[i]);
     }
-    LOG_PRINT("---- scale result (HIFLOAT4_SCALE, float32) ----\n");
+    LOG_PRINT("---- scale result (HIFLOAT4_SCALE, packed uint32) ----\n");
     for (int64_t i = 0; i < scaleTotal; i++) {
-        LOG_PRINT("scale[%ld] = %f\n", i, scaleResultData[i]);
+        LOG_PRINT("scale[%ld] = 0x%08x\n", i, scaleResultData[i]);
     }
     LOG_PRINT("---- rstd result (FLOAT32) ----\n");
     for (int64_t i = 0; i < rstdTotal; i++) {

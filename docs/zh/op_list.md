@@ -3609,6 +3609,16 @@
   </tr>
   <tr>
     <td>norm</td>
+    <td><a href="../../norm/add_rms_norm_hi_f4_quant/README.md">add_rms_norm_hi_f4_quant</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>AI Core</td>
+    <td>RmsNorm算子是大模型常用的归一化操作，相比LayerNorm算子，其去掉了减去均值的部分。AddRmsNormHiF4Quant算子将RmsNorm前的Add算子、RmsNorm归一化以及HiF4量化融合起来，减少搬入搬出操作。</td>
+  </tr>
+  <tr>
+    <td>norm</td>
     <td><a href="../../norm/add_rms_norm_quant/README.md">add_rms_norm_quant</a></td>
     <td>✓</td>
     <td>✓</td>
@@ -4337,6 +4347,16 @@
     <td>✓</td>
     <td>AI Core</td>
     <td>RmsNormGrad是用于计算RmsNorm的梯度，即在反向传播过程中计算输入张量的梯度的算子。RmsNormGradQuant算子将RmsNormGrad和Quantize两个算子融合，RmsNormGrad计算完dx后进行quant计算，减少搬入搬出操作。</td>
+  </tr>
+  <tr>
+    <td>norm</td>
+    <td><a href="../../norm/rms_norm_hi_f4_quant/README.md">rms_norm_hi_f4_quant</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>AI Core</td>
+    <td>RmsNorm算子是大模型常用的归一化操作，相比LayerNorm算子，其去掉了减去均值的部分。RmsNormHiF4Quant算子将RmsNorm归一化以及HiF4量化融合起来，减少搬入搬出操作。</td>
   </tr>
   <tr>
     <td>norm</td>

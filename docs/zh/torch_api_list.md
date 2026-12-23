@@ -64,3 +64,5 @@
 |[gemm_symm](../../matmul/gemm_symm/docs/torchapi_gemm_symm.md)|对称矩阵乘：默认is_inplace=True，计算α(sym(A)@B)+βC并原地写回c（side仅支持"left"）；is_inplace=False时计算Y=α(A@B)+βC并写独立输出。|-|默认支持确定性计算|默认支持确定性计算|
 |[union_sparse_gen](../../index/union_sparse_gen/docs/torchapi_union_sparse_gen.md)|生成稀疏注意力块并集、并集块数和逐KV位置的查询位掩码。|默认支持确定性计算|默认支持确定性计算| - |
 |[quant_max](../../quant/quant_max_v2/docs/torchapi_quant_max.md)|按分组（可选）求输入绝对值的最大值 amax 并输出量化结果 y；支持静态（传入 scale）与动态（按 amax 现算系数并输出 y_scale）两种量化模式。|-|默认确定性实现| - |
+|[add_rms_norm_hi_f4_quant](../../norm/add_rms_norm_hi_f4_quant/docs/torchapi_add_rms_norm_hi_f4_quant.md)|融合Add、RmsNorm与HiF4三层分层缩放量化，在尾轴上按64个元素分块，输出HIFLOAT4量化结果、加法结果、缩放因子及标准差倒数。|-|-|默认确定性实现|
+|[rms_norm_hi_f4_quant](../../norm/rms_norm_hi_f4_quant/docs/torchapi_rms_norm_hi_f4_quant.md)|融合RmsNorm与HiF4三层分层缩放量化，在尾轴上按64个元素分块，输出HIFLOAT4量化结果、缩放因子及标准差倒数。|-|-|默认确定性实现|
