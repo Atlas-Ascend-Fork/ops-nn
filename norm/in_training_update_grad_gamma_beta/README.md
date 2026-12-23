@@ -4,6 +4,7 @@
 
 | 产品 | 是否支持 |
 |:---|:---:|
+| <term>Ascend 960DT系列产品</term> | √ |
 | <term>Ascend 950PR&950DT系列产品</term> | √ |
 | <term>Atlas A3系列产品</term> | √ |
 | <term>Atlas A2系列产品</term> | √ |
@@ -38,14 +39,14 @@ $$
 
 | 产品 | 参数或场景 | 静态shape能力 | 动态shape能力 | shape/rank及组合限制 |
 |:---|:---|:---|:---|:---|
-| <term>Ascend 950PR&950DT系列产品</term> | 输入、输出均为FLOAT | NCHW、NHWC、NCDHW、NDHWC、ND | NCHW、NHWC、NCDHW、NDHWC、ND，支持动态rank | 所有支持格式（NCHW、NHWC、NCDHW、NDHWC、ND）均支持rank>=1的稠密张量（不再按格式绑定4D/5D，仅拒绝0维标量）；支持下文所述空Tensor语义；不支持NDC1HWC0或NC1HWC0。 |
-| <term>Atlas A3系列产品</term><br><term>Atlas A2系列产品</term><br><term>Atlas 200I/500 A2推理产品</term><br><term>Atlas推理系列产品</term><br><term>Atlas训练系列产品</term> | 公共GE IR逻辑接口为FLOAT、4D NCHW/NHWC；CANN built-in内部执行采用NDC1HWC0 | 内部执行/存储格式为NDC1HWC0 | 支持动态shape的存量产品，其unknown-shape内部执行/存储格式为NDC1HWC0 | NDC1HWC0是built-in内部格式，不是<term>Ascend 950PR&950DT系列产品</term>的用户输入格式；本目录新增的5D、ND和空Tensor扩展不改变存量产品行为。 |
+| <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term> | 输入、输出均为FLOAT | NCHW、NHWC、NCDHW、NDHWC、ND | NCHW、NHWC、NCDHW、NDHWC、ND，支持动态rank | 所有支持格式（NCHW、NHWC、NCDHW、NDHWC、ND）均支持rank>=1的稠密张量（不再按格式绑定4D/5D，仅拒绝0维标量）；支持下文所述空Tensor语义；不支持NDC1HWC0或NC1HWC0。 |
+| <term>Atlas A3系列产品</term><br><term>Atlas A2系列产品</term><br><term>Atlas 200I/500 A2推理产品</term><br><term>Atlas推理系列产品</term><br><term>Atlas训练系列产品</term> | 公共GE IR逻辑接口为FLOAT、4D NCHW/NHWC；CANN built-in内部执行采用NDC1HWC0 | 内部执行/存储格式为NDC1HWC0 | 支持动态shape的存量产品，其unknown-shape内部执行/存储格式为NDC1HWC0 | NDC1HWC0是built-in内部格式，不是<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>的用户输入格式；本目录新增的5D、ND和空Tensor扩展不改变存量产品行为。 |
 
 ## 约束说明
 
 - 本算子无属性，规约轴固定为第0维并保留规约维。
 - 两个输入必须具有相同的shape、数据类型和数据格式，不支持广播。
-- <term>Ascend 950PR&950DT系列产品</term>
+- <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>
   - 输入rank须大于等于1，对全部支持的数据格式生效（包括NCHW、NHWC、NCDHW、NDHWC和ND，不再绑定origin格式与4D/5D配对）；0维标量输入因无第0维可归约一律拒绝。
   - 各维取值无额外上限限制：各维为非负int64（实际上限由设备内存与全shape元素总数约束），不设逐维数值上限；第0维与其他维的边界行为一致（0维触发空集/空张量语义，见下）。
   - 数值语义：使用fp32累加并按第0维顺序求和，内部可根据输入选择不同补偿策略，对外统一按fp32sum精度容差验收。输入含NaN的列输出NaN，同列同时含+Inf与-Inf时输出NaN，有限真值超出FLOAT范围时输出对应符号的Inf。本算子不承诺与其他产品实现或不同tiling配置的位级一致。

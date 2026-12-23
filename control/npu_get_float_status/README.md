@@ -4,6 +4,7 @@
 
 | 产品                                                         | 是否支持 |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT系列产品</term>                     |     √    |
 | <term>Ascend 950PR&950DT系列产品</term>                     |     √    |
 | <term>Atlas A3系列产品</term>   |    ×     |
 | <term>Atlas A2系列产品</term>    |    ×     |
@@ -13,7 +14,7 @@
 
 ## 功能说明
 
-* 算子功能：读取NPU硬件浮点溢出状态寄存器，并在检测到溢出时将溢出标志写回输入`addr`（side effect），输出`data`固定为全零。该算子常与NPUAllocFloatStatus配合使用，用于混合精度训练中loss scaling溢出状态的读取场景。本仓交付<term>Ascend 950PR&950DT系列产品</term>实现（暂未支持溢出探测的空实现）：不修改输入`addr`，输出`data`固定全零；其余支持产品的实现由canndev仓交付。
+* 算子功能：读取NPU硬件浮点溢出状态寄存器，并在检测到溢出时将溢出标志写回输入`addr`（side effect），输出`data`固定为全零。该算子常与NPUAllocFloatStatus配合使用，用于混合精度训练中loss scaling溢出状态的读取场景。本仓交付<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>实现（暂未支持溢出探测的空实现）：不修改输入`addr`，输出`data`固定全零；其余支持产品的实现由canndev仓交付。
 
 - 计算公式：
 
@@ -27,7 +28,7 @@
   \text{addr} = \text{ones}(8, \text{dtype}=\text{float32})
   $$
 
-  Ascend 950上暂未支持溢出探测，status恒为0，故`addr`不被修改，`data`恒为全零。
+  Ascend 950、960DT上暂未支持溢出探测，status恒为0，故`addr`不被修改，`data`恒为全零。
 
 - 示例：
 
@@ -59,7 +60,7 @@
     <tr>
       <td>addr</td>
       <td>输入</td>
-      <td>接收溢出标志写回的Tensor，固定shape为(8,)。检测到溢出时被写为全1（Ascend 950空实现中恒不写回）。</td>
+      <td>接收溢出标志写回的Tensor，固定shape为(8,)。检测到溢出时被写为全1（Ascend 950、960DT空实现中恒不写回）。</td>
       <td>FLOAT</td>
       <td>ND</td>
     </tr>
@@ -80,7 +81,7 @@
 - 输出`data`的dtype仅支持float32，不支持其他数据类型。
 - 输出`data`的format仅支持ND。
 - 输出`data`的值始终为全零（8个float32零值），不承载状态信息；溢出状态通过side effect写回输入`addr`。
-- 在Ascend 950上为空实现：overflowStatus固定为0，不修改输入`addr`，输出固定全零，无并行归约，天然确定性。
+- 在Ascend 950、960DT上为空实现：overflowStatus固定为0，不修改输入`addr`，输出固定全零，无并行归约，天然确定性。
 
 ## 调用说明
 

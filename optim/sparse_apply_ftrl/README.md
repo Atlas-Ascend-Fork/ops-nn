@@ -4,6 +4,7 @@
 
 | 产品                                                         | 是否支持 |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT系列产品</term>                     |     √    |
 | <term>Ascend 950PR&950DT系列产品</term>                     |     √    |
 | <term>Atlas A3系列产品</term>   |    √     |
 | <term>Atlas A2系列产品</term>    |    √     |
@@ -12,7 +13,8 @@
 | <term>Atlas训练系列产品</term>                               |    √     |
 
 > 说明：
-> - Ascend 950PR/950DT 由本仓 Ascend C 实现提供（OpDef 注册 ascend950/ascend350，构建 ascend950/ascend350）；Atlas A3/A2、Atlas推理/训练由 canndev TBE 实现承接；Atlas 200I/500 A2 无对应二进制配置，不支持。
+>
+> - Ascend 950PR/950DT、Ascend 960DT 由本仓 Ascend C 实现提供（OpDef 注册 ascend950/ascend350，构建 ascend950/ascend350）；Atlas A3/A2、Atlas推理/训练由 canndev TBE 实现承接；Atlas 200I/500 A2 无对应二进制配置，不支持。
 > - 当前各实现的数据类型均为 FLOAT（var/accum/linear/grad/lr/l1/l2/lr_power）与 INT32/INT64（indices），数据格式为 ND。
 
 ## 功能说明

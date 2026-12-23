@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id9 -->
+- <term>Ascend 960DT系列产品</term>：支持
+<!-- end id9 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
@@ -239,8 +242,8 @@ aclnnStatus aclnnForeachAddcmulScalarList(
 
 ## 约束说明
 
-<!-- npu="950" id7 -->
-- <term>Ascend 950PR&950DT系列产品</term>：参数x1、x2、x3、out的TensorList中Tensor的个数不超过128。
+<!-- npu="950,960" id7 -->
+- <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：参数x1、x2、x3、out的TensorList中Tensor的个数不超过128。
 <!-- end id7 -->
 <!-- npu="A3,910b" id8 -->
 - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：参数x1、x2、x3、out的TensorList中Tensor的个数不超过256。

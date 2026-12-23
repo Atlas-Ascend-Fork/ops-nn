@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product | Support |
 | :--- | :---: |
+| <term>Ascend 960DT products</term> | √ |
 | <term>Ascend 950PR&950DT products</term> | √ |
 | <term>Atlas A3 products</term> | √ |
 | <term>Atlas A2 products</term> | √ |
@@ -13,7 +14,7 @@ English | [简体中文](./README.md)
 | <term>Atlas inference products</term> | √ |
 | <term>Atlas training products</term> | √ |
 
->Note: This table is determined by the registration/delivery support scope of the operator on each product — the <term>Ascend 950PR&950DT products</term> use the arch35 implementation of this repository (4-dim NCHW/NHWC and 5-dim NCDHW, see the product restrictions in the Parameters and Constraints sections); the other products use the TBE implementation delivered by CANN (NC1HWC0/NDC1HWC0/NCDHW, and NCHW/NHWC under dynamic templates).
+>Note: This table is determined by the registration/delivery support scope of the operator on each product — the <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term> use the arch35 implementation of this repository (4-dim NCHW/NHWC and 5-dim NCDHW, see the product restrictions in the Parameters and Constraints sections); the other products use the TBE implementation delivered by CANN (NC1HWC0/NDC1HWC0/NCDHW, and NCHW/NHWC under dynamic templates).
 
 ## Function
 
@@ -169,7 +170,7 @@ English | [简体中文](./README.md)
 
 - The data formats in the parameter table are the union of the formats supported by all products. For the specific support scope, refer to the product descriptions in this section.
 
-**<term>Ascend 950PR&950DT products</term>:**
+**<term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term>:**
 
 - x is a 4-dim (NCHW/NHWC) or 5-dim (NCDHW) tensor, and supports the three data formats NCHW, NHWC, and NCDHW; under NCHW/NHWC the channel dimension is dim 1/dim 3, and under NCDHW the channel dimension is dim 1. If the format and the number of dimensions do not match, the operator rejects execution on the host side.
 - x supports FLOAT16/FLOAT32/BFLOAT16; sum/square_sum/scale/offset/mean/variance are always FLOAT32 in ND format, with shape [C], and the number of elements must equal the channel dimension C of x.

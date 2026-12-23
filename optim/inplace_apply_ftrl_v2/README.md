@@ -6,6 +6,7 @@
 
 |产品             |  是否支持  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT系列产品</term>   |     √    |
 |  <term>Ascend 950PR&950DT系列产品</term>   |     √    |
 |  <term>Atlas A3系列产品</term>  |     ×    |
 |  <term>Atlas A2系列产品</term>     |     ×    |
@@ -154,7 +155,7 @@ $$
 - 属性约束：use_locking仅支持false（NPU无Ref语义）。
 - 支持空Tensor（shape含0维，如[0, N]），短路返回空输出。
 - 支持动态Shape（-1未知维度）与动态Rank（-2未知秩）。
-- 仅在Ascend 950PR&950DT系列产品上注册，其他产品不支持。
+- 仅在Ascend 950PR&950DT系列产品、Ascend 960DT系列产品上注册，其他产品不支持。
 
 ## 调用说明
 

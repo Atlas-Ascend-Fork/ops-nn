@@ -8,6 +8,7 @@ English | [简体中文](./README.md)
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>  |     ×    |
 |  <term>Atlas A2 products</term>     |     ×    |
@@ -156,7 +157,7 @@ When `l2_shrinkage=0`, `gs=grad`, and the behavior degenerates to FTRL V1. `out_
 - Attribute constraint: use_locking supports only false (the NPU does not have Ref semantics).
 - Empty tensors are supported (the shape contains a 0 dimension, for example [0, N]), and the operator returns empty outputs through short-circuit.
 - Dynamic shapes (-1 unknown dimensions) and dynamic ranks (-2 unknown rank) are supported.
-- The operator is registered only on the Ascend 950PR&950DT products, and other products are not supported.
+- The operator is registered only on the Ascend 950PR&950DT products and Ascend 960DT products, and other products are not supported.
 
 ## Invocation Description
 

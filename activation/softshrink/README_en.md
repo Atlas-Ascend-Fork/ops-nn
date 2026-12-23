@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product | Support |
 |:---|:---:|
+| <term>Ascend 960DT products</term> | √ |
 | <term>Ascend 950PR&950DT products</term> | √ |
 | <term>Atlas A3 products</term> | √ |
 | <term>Atlas A2 products</term> | √ |
@@ -14,8 +15,9 @@ English | [简体中文](./README.md)
 | <term>Atlas training products</term> | √ |
 
 > Notes:
-> - Ascend 950PR/950DT is provided by the Ascend C implementation in this repository; Atlas A3/A2 and Atlas inference/training products are provided by the canndev TBE implementation. Atlas 200I/500 A2 has no corresponding binary configuration and is not supported.
-> - Ascend 950PR/950DT, Atlas A3, and Atlas A2 support FLOAT, FLOAT16, and BFLOAT16. Atlas inference/training products support only FLOAT and FLOAT16, not BFLOAT16.
+>
+> - Ascend 950PR/950DT and Ascend 960DT is provided by the Ascend C implementation in this repository; Atlas A3/A2 and Atlas inference/training products are provided by the canndev TBE implementation. Atlas 200I/500 A2 has no corresponding binary configuration and is not supported.
+> - Ascend 950PR/950DT and Ascend 960DT, Atlas A3, and Atlas A2 support FLOAT, FLOAT16, and BFLOAT16. Atlas inference/training products support only FLOAT and FLOAT16, not BFLOAT16.
 
 ## Function
 

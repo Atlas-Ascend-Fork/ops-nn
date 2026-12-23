@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product | Support |
 | :--- | :---: |
+| <term>Ascend 960DT products</term> | √ |
 | <term>Ascend 950PR&950DT products</term> | √ |
 | <term>Atlas A3 products</term>| √ |
 | <term>Atlas A2 products</term> | √ |
@@ -68,7 +69,7 @@ When `reduction=mean`, the element-wise result is further divided by the number 
 - When `pred`, `dout`, or `weight` contains NaN or ±Inf, the input is outside the supported scope and the result is not guaranteed to be correct.
 - `alpha` and `gamma` must be finite numbers. `reduction` can only be mean, sum, or none.
 - If an intermediate value such as the product of `alpha` and `gamma` exceeds the FP32 range, it propagates as IEEE Inf/NaN without additional interception; for scenarios requiring finite extremes, avoid such attribute combinations.
-- The Ascend 950 graph mode supports dynamic shapes (-1 for unknown dimensions) and does not support dynamic ranks (-2 for unknown ranks).
+- The Ascend 950 and 960DT graph mode supports dynamic shapes (-1 for unknown dimensions) and does not support dynamic ranks (-2 for unknown ranks).
 
 ## Invocation Description
 

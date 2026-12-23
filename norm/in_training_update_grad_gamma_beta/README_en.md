@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product | Support |
 |:---|:---:|
+| <term>Ascend 960DT products</term> | √ |
 | <term>Ascend 950PR&950DT products</term> | √ |
 | <term>Atlas A3 products</term> | √ |
 | <term>Atlas A2 products</term> | √ |
@@ -39,14 +40,14 @@ The output shape is the same as the input shape, but dimension 0 is fixed to 1.
 
 | Product | Parameter or scenario | Static shape capability | Dynamic shape capability | Shape/rank and combination restrictions |
 |:---|:---|:---|:---|:---|
-| <term>Ascend 950PR&950DT products</term> | Inputs and outputs are both FLOAT | NCHW, NHWC, NCDHW, NDHWC, ND | NCHW, NHWC, NCDHW, NDHWC, ND, with dynamic rank support | All supported formats (NCHW, NHWC, NCDHW, NDHWC, and ND) accept dense tensors with rank >= 1 (no longer coupled to 4D/5D by format; only rank-0 scalars are rejected); the empty tensor semantics described below are supported; NDC1HWC0 and NC1HWC0 are not supported. |
-| <term>Atlas A3 products</term><br><term>Atlas A2 products</term><br><term>Atlas 200I/500 A2 inference products</term><br><term>Atlas inference products</term><br><term>Atlas training products</term> | The public GE IR logical interface is FLOAT and 4D NCHW/NHWC; CANN built-in internal execution uses NDC1HWC0 | The internal execution/storage format is NDC1HWC0 | For existing products that support dynamic shapes, the internal execution/storage format for unknown shapes is NDC1HWC0 | NDC1HWC0 is a built-in internal format and is not the user input format for <term>Ascend 950PR&950DT products</term>; the new 5D, ND, and empty tensor extensions added in this directory do not change the behavior of existing products. |
+| <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term> | Inputs and outputs are both FLOAT | NCHW, NHWC, NCDHW, NDHWC, ND | NCHW, NHWC, NCDHW, NDHWC, ND, with dynamic rank support | All supported formats (NCHW, NHWC, NCDHW, NDHWC, and ND) accept dense tensors with rank >= 1 (no longer coupled to 4D/5D by format; only rank-0 scalars are rejected); the empty tensor semantics described below are supported; NDC1HWC0 and NC1HWC0 are not supported. |
+| <term>Atlas A3 products</term><br><term>Atlas A2 products</term><br><term>Atlas 200I/500 A2 inference products</term><br><term>Atlas inference products</term><br><term>Atlas training products</term> | The public GE IR logical interface is FLOAT and 4D NCHW/NHWC; CANN built-in internal execution uses NDC1HWC0 | The internal execution/storage format is NDC1HWC0 | For existing products that support dynamic shapes, the internal execution/storage format for unknown shapes is NDC1HWC0 | NDC1HWC0 is a built-in internal format and is not the user input format for <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term>; the new 5D, ND, and empty tensor extensions added in this directory do not change the behavior of existing products. |
 
 ## Constraints
 
 - This operator has no attributes. The reduction axis is fixed to dimension 0, and the reduced dimension is kept.
 - The two inputs must have the same shape, data type, and data format. Broadcasting is not supported.
-- <term>Ascend 950PR&950DT products</term>
+- <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term>
   - The input rank must be at least 1, applying to all supported data formats (NCHW, NHWC, NCDHW, NDHWC, and ND, without coupling origin format to 4D/5D). Rank-0 scalar inputs are always rejected because there is no axis 0 to reduce.
   - There is no additional upper limit on dimension values: each dimension is a non-negative int64 (the actual limit is constrained by device memory and the total number of elements across the full shape), and no per-dimension numeric cap is set. The boundary behavior of dimension 0 is consistent with that of other dimensions (a 0 dimension triggers the empty-set/empty-tensor semantics, see below).
   - Numerical semantics: the operator accumulates in fp32 and sums in dimension 0 order. Internally it can select different compensation strategies based on the input, and externally it is accepted uniformly against fp32sum precision tolerances. A column that contains NaN outputs NaN; a column that contains both +Inf and -Inf outputs NaN; when a finite true value exceeds the FLOAT range, the output is an Inf with the corresponding sign. This operator does not guarantee bit-level consistency with implementations on other products or with different tiling configurations.

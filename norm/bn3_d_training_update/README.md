@@ -4,6 +4,7 @@
 
 | 产品 | 是否支持 |
 |:-------------------------|:----------:|
+| <term>Ascend 960DT系列产品</term> | √ |
 | <term>Ascend 950PR&950DT系列产品</term> | √ |
 | <term>Atlas A3系列产品</term> | √ |
 | <term>Atlas A2系列产品</term> | √ |
@@ -181,7 +182,7 @@
 </tbody>
 </table>
 
-- <term>Ascend 950PR&950DT系列产品</term>：数据格式不支持NDC1HWC0。
+- <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：数据格式不支持NDC1HWC0。
 - <term>Atlas A3系列产品</term>：数据格式不支持NHWC、NDHWC
 - <term>Atlas A2系列产品</term>：数据格式不支持NHWC、NDHWC。
 - <term>Atlas 200I/500 A2推理产品</term>：数据类型不支持BFLOAT16，数据格式不支持NCHW、NCDHW、NHWC、NDHWC。
@@ -191,7 +192,7 @@
 ## 约束说明
 
 - 通道轴C由x的数据格式决定。
-- <term>Ascend 950PR&950DT系列产品</term>：x的维度rank仅支持4（NCHW/NHWC）与5（NCDHW/NDHWC）。
+- <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：x的维度rank仅支持4（NCHW/NHWC）与5（NCDHW/NDHWC）。
 - y的数据类型、数据格式与shape均与x保持一致。
 - mean、variance、batch_mean、batch_variance的shape须与sum一致。
 - mean、variance为inplace输入输出：调用完成后原tensor内容被EMA更新后的running统计量覆盖。

@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product                                                         | Support |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT products</term>                     |     √    |
 | <term>Ascend 950PR&950DT products</term>                     |     √    |
 | <term>Atlas A3 products</term>   |    ×     |
 | <term>Atlas A2 products</term>    |    ×     |
@@ -15,7 +16,7 @@ English | [简体中文](./README.md)
 
 ## Function
 
-* Operator function: Reads the NPU hardware floating-point overflow status register, and writes the overflow flag back to input `addr` (side effect) when overflow is detected. The output `data` is fixed to all zeros. This operator is often used together with NPUAllocFloatStatus for reading the loss scaling overflow status in mixed-precision training. This repository delivers the implementation for <term>Ascend 950PR&950DT products</term> (an empty implementation that does not yet support overflow detection): it does not modify input `addr`, and the output `data` is fixed to all zeros; implementations for other supported products are delivered by the canndev repository.
+* Operator function: Reads the NPU hardware floating-point overflow status register, and writes the overflow flag back to input `addr` (side effect) when overflow is detected. The output `data` is fixed to all zeros. This operator is often used together with NPUAllocFloatStatus for reading the loss scaling overflow status in mixed-precision training. This repository delivers the implementation for <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term> (an empty implementation that does not yet support overflow detection): it does not modify input `addr`, and the output `data` is fixed to all zeros; implementations for other supported products are delivered by the canndev repository.
 
 - Formula:
 
@@ -29,7 +30,7 @@ English | [简体中文](./README.md)
   \text{addr} = \text{ones}(8, \text{dtype}=\text{float32})
   $$
 
-  Overflow detection is not yet supported on Ascend 950, and status is always 0. Therefore, `addr` is not modified, and `data` is always all zeros.
+  Overflow detection is not yet supported on Ascend 950 and 960DT, and status is always 0. Therefore, `addr` is not modified, and `data` is always all zeros.
 
 - Example:
 
@@ -61,7 +62,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>addr</td>
       <td>Input</td>
-      <td>Tensor that receives the write-back of the overflow flag, with fixed shape (8,). It is written to all ones when overflow is detected (never written back in the empty implementation on Ascend 950).</td>
+      <td>Tensor that receives the write-back of the overflow flag, with fixed shape (8,). It is written to all ones when overflow is detected (never written back in the empty implementation on Ascend 950 and 960DT).</td>
       <td>FLOAT</td>
       <td>ND</td>
     </tr>
@@ -82,7 +83,7 @@ English | [简体中文](./README.md)
 - The dtype of output `data` supports only float32, and other data types are not supported.
 - The format of output `data` supports only ND.
 - The value of output `data` is always all zeros (8 float32 zero values) and carries no status information; the overflow status is written back to input `addr` through the side effect.
-- On Ascend 950, this is an empty implementation: overflowStatus is fixed to 0, input `addr` is not modified, the output is fixed to all zeros, there is no parallel reduction, and the result is naturally deterministic.
+- On Ascend 950 and 960DT, this is an empty implementation: overflowStatus is fixed to 0, input `addr` is not modified, the output is fixed to all zeros, there is no parallel reduction, and the result is naturally deterministic.
 
 ## Invocation Description
 

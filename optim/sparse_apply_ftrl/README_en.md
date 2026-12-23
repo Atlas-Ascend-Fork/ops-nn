@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product                                                         | Support |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT products</term>                     |     √    |
 | <term>Ascend 950PR&950DT products</term>                     |     √    |
 | <term>Atlas A3 products</term>   |    √     |
 | <term>Atlas A2 products</term>    |    √     |
@@ -14,7 +15,8 @@ English | [简体中文](./README.md)
 | <term>Atlas training products</term>                               |    √     |
 
 > Notes:
-> - Ascend 950PR/950DT is provided by the Ascend C implementation in this repository (OpDef registers ascend950/ascend350; the build covers ascend950/ascend350). Atlas A3/A2 and Atlas inference/training products are provided by the canndev TBE implementation. Atlas 200I/500 A2 has no corresponding binary configuration and is not supported.
+>
+> - Ascend 950PR/950DT and Ascend 960DT is provided by the Ascend C implementation in this repository (OpDef registers ascend950/ascend350; the build covers ascend950/ascend350). Atlas A3/A2 and Atlas inference/training products are provided by the canndev TBE implementation. Atlas 200I/500 A2 has no corresponding binary configuration and is not supported.
 > - The current implementations use FLOAT for var/accum/linear/grad/lr/l1/l2/lr_power, INT32/INT64 for indices, and the ND data format.
 
 ## Function

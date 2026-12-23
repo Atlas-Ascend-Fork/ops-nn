@@ -4,6 +4,7 @@
 
 | 产品 | 是否支持 |
 | :--- | :---: |
+| <term>Ascend 960DT系列产品</term> | √ |
 | <term>Ascend 950PR&950DT系列产品</term> | √ |
 | <term>Atlas A3系列产品</term>| √ |
 | <term>Atlas A2系列产品</term> | √ |
@@ -66,7 +67,7 @@ $$
 - `pred`、`dout`或`weight`包含NaN或±Inf时不在支持范围内，结果不保证正确。
 - `alpha`和`gamma`必须为有限数；`reduction`只能为mean、sum或none。
 - `alpha`、`gamma` 的乘积等中间量超出 FP32 表示范围时按 IEEE Inf/NaN 传播，不额外拦截；需要有限极值的场景应在属性取值上避免此类组合。
-- Ascend 950图模式支持动态Shape（-1未知维），不支持动态Rank（-2未知秩）。
+- Ascend 950、960DT图模式支持动态Shape（-1未知维），不支持动态Rank（-2未知秩）。
 
 ## 调用说明
 

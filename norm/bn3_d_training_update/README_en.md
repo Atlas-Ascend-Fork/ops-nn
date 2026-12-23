@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product | Support |
 |:-------------------------|:----------:|
+| <term>Ascend 960DT products</term> | √ |
 | <term>Ascend 950PR&950DT products</term> | √ |
 | <term>Atlas A3 products</term> | √ |
 | <term>Atlas A2 products</term> | √ |
@@ -182,7 +183,7 @@ English | [简体中文](./README.md)
 </tbody>
 </table>
 
-- <term>Ascend 950PR&950DT products</term>: the data format NDC1HWC0 is not supported.
+- <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term>: the data format NDC1HWC0 is not supported.
 - <term>Atlas A3 products</term>: the data formats NHWC and NDHWC are not supported.
 - <term>Atlas A2 products</term>: the data formats NHWC and NDHWC are not supported.
 - <term>Atlas 200I/500 A2 inference products</term>: the data type BFLOAT16 is not supported, and the data formats NCHW, NCDHW, NHWC, and NDHWC are not supported.
@@ -192,7 +193,7 @@ English | [简体中文](./README.md)
 ## Constraints
 
 - The channel axis C is determined by the data format of x.
-- <term>Ascend 950PR&950DT products</term>: the dimension rank of x supports only 4 (NCHW/NHWC) and 5 (NCDHW/NDHWC).
+- <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term>: the dimension rank of x supports only 4 (NCHW/NHWC) and 5 (NCDHW/NDHWC).
 - The data type, data format, and shape of y are all the same as those of x.
 - The shapes of mean, variance, batch_mean, and batch_variance must be the same as sum.
 - mean and variance are in-place input and output: after the invocation completes, the original tensor content is overwritten by the running statistics after the EMA update.

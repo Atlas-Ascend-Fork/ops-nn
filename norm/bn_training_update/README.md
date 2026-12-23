@@ -4,6 +4,7 @@
 
 | 产品 | 是否支持 |
 | :--- | :---: |
+| <term>Ascend 960DT系列产品</term> | √ |
 | <term>Ascend 950PR&950DT系列产品</term> | √ |
 | <term>Atlas A3系列产品</term> | √ |
 | <term>Atlas A2系列产品</term> | √ |
@@ -11,7 +12,7 @@
 | <term>Atlas推理系列产品</term> | √ |
 | <term>Atlas训练系列产品</term> | √ |
 
->注：本表按算子在各产品的注册/交付支持面判定——<term>Ascend 950PR&950DT系列产品</term>为本仓arch35实现（4维NCHW/NHWC、5维NCDHW，见参数说明与约束说明中的产品限定）；其余产品由CANN交付的TBE实现（NC1HWC0/NDC1HWC0/NCDHW及动态模板下的NCHW/NHWC）。
+>注：本表按算子在各产品的注册/交付支持面判定——<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>为本仓arch35实现（4维NCHW/NHWC、5维NCDHW，见参数说明与约束说明中的产品限定）；其余产品由CANN交付的TBE实现（NC1HWC0/NDC1HWC0/NCDHW及动态模板下的NCHW/NHWC）。
 
 ## 功能说明
 
@@ -167,7 +168,7 @@
 
 - 参数表中的数据格式为各产品所支持格式的并集，具体支持范围以本节的产品说明为准。
 
-**<term>Ascend 950PR&950DT系列产品</term>：**
+**<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：**
 
 - x为4维（NCHW/NHWC）或5维（NCDHW）张量，支持NCHW、NHWC、NCDHW三种数据格式；NCHW/NHWC下通道维为dim 1/dim 3，NCDHW下通道维为dim 1，格式与维数不匹配时算子在host侧拒绝执行。
 - x支持FLOAT16/FLOAT32/BFLOAT16；sum/square_sum/scale/offset/mean/variance恒为FLOAT32、ND格式，shape为[C]，元素数必须等于x的通道维C。

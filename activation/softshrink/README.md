@@ -4,6 +4,7 @@
 
 |产品             |  是否支持  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT系列产品</term>   |     √    |
 |  <term>Ascend 950PR&950DT系列产品</term>   |     √    |
 |  <term>Atlas A3系列产品</term>   |     √    |
 |  <term>Atlas A2系列产品</term>     |     √    |
@@ -12,7 +13,8 @@
 |  <term>Atlas训练系列产品</term>    |     √    |
 
 > 说明：
-> - Ascend 950PR/950DT 由本仓 Ascend C 实现提供；Atlas A3/A2、Atlas推理/训练由 canndev TBE 实现承接；Atlas 200I/500 A2 无对应二进制配置，不支持。
+>
+> - Ascend 950PR/950DT、Ascend 960DT 由本仓 Ascend C 实现提供；Atlas A3/A2、Atlas推理/训练由 canndev TBE 实现承接；Atlas 200I/500 A2 无对应二进制配置，不支持。
 > - Ascend 950PR/950DT、Atlas A3/A2 支持 FLOAT、FLOAT16、BFLOAT16；Atlas推理/训练仅支持 FLOAT、FLOAT16，不支持 BFLOAT16。
 
 ## 功能说明
