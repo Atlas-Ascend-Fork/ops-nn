@@ -89,6 +89,56 @@ def ensure_list(param, num_dims):
     return [int(param)] * num_dims
 
 
+def _conv_output_shape(
+    input_shape,
+    weight_shape,
+    stride,
+    padding,
+    dilation,
+    transposed,
+    outputPadding,
+    groups=1,
+):
+    """Compute the output shape (N, Cout, spatial...) of a convolution from input and weight shapes."""
+    conv_dim = len(input_shape) - 2
+    stride = ensure_list(stride, conv_dim)
+    dilation = ensure_list(dilation, conv_dim)
+    outputPadding = ensure_list(outputPadding, conv_dim)
+    if isinstance(padding, (list, tuple)):
+        padding = [int(p) for p in padding]
+    else:
+        padding = [int(padding)] * conv_dim
+    if len(padding) == 1:
+        padding = padding * conv_dim
+    if len(padding) == conv_dim:
+        pad_begin = pad_end = padding
+    else:
+        pad_begin, pad_end = padding[0::2], padding[1::2]
+    out_channels = weight_shape[1] * groups if transposed else weight_shape[0]
+    shape = [input_shape[0], out_channels]
+    for i in range(conv_dim):
+        kernel = weight_shape[2 + i]
+        if transposed:
+            size = (
+                (input_shape[2 + i] - 1) * stride[i]
+                - pad_begin[i]
+                - pad_end[i]
+                + dilation[i] * (kernel - 1)
+                + outputPadding[i]
+                + 1
+            )
+        else:
+            size = (
+                input_shape[2 + i]
+                + pad_begin[i]
+                + pad_end[i]
+                - dilation[i] * (kernel - 1)
+                - 1
+            ) // stride[i] + 1
+        shape.append(size)
+    return tuple(shape)
+
+
 def simulate_hf32_precision(data):
     """Simulate HF32: round fp32 mantissa to 10 bits (19 bits total), RNE (round-to-nearest-even)."""
     bits = np.ascontiguousarray(data, dtype=np.float32).view(np.uint32)
@@ -541,20 +591,36 @@ def aclnn_convolution_golden(
     if tensor_view_shapes is not None and output_tensor_index < len(tensor_view_shapes):
         output_shape = tensor_view_shapes[output_tensor_index]
 
-    out = _compute_conv_forward(
-        input,
-        weight,
-        bias,
-        stride,
-        padding,
-        dilation,
-        groups,
-        conv_dim,
-        transposed,
-        outputPadding,
-        cubeMathType,
-        output_shape,
-    )
+    check_shape = output_shape
+    if check_shape is None and input_shape is not None and weight_shape is not None:
+        check_shape = _conv_output_shape(
+            input_shape,
+            weight_shape,
+            stride,
+            padding,
+            dilation,
+            transposed,
+            outputPadding,
+            groups,
+        )
+
+    if any(d == 0 for d in check_shape):
+        out = torch.empty(tuple(int(d) for d in check_shape), dtype=torch.float32)
+    else:
+        out = _compute_conv_forward(
+            input,
+            weight,
+            bias,
+            stride,
+            padding,
+            dilation,
+            groups,
+            conv_dim,
+            transposed,
+            outputPadding,
+            cubeMathType,
+            output_shape,
+        )
 
     output_tensor_index = kwargs.get("output_tensor_indexes", [-1])[0]
     output_dtype = kwargs.get("tensor_dtypes")[output_tensor_index]
@@ -608,6 +674,9 @@ def aclnn_conv_tbc_golden(
     if bias is not None:
         bias = to_float32(bias)
 
+    tbc_self_shape = tuple(self.shape)
+    tbc_weight_shape = tuple(weight.shape)
+
     if weight.dim() == 3:
         weight = weight.permute(2, 1, 0).contiguous()
 
@@ -644,10 +713,25 @@ def aclnn_conv_tbc_golden(
         if bias is not None:
             bias = bias.to(torch.float16)
 
-    out = torch.ops.aten.convolution(self, weight, bias, [1], [pad], [1], False, [0], 1)
+    output_shapes = kwargs.get("tensor_view_shapes") or []
+    output_shape = output_shapes[-1] if output_shapes else None
+    if output_shape is None:
+        h_in, n_in, _ = tbc_self_shape
+        k_size, _, c_out = tbc_weight_shape
+        output_shape = (h_in + 2 * pad - k_size + 1, n_in, c_out)
+    if any(d == 0 for d in output_shape):
+        out = torch.empty(tuple(int(d) for d in output_shape), dtype=torch.float32)
+    elif self.shape[1] == 0:
+        out = torch.zeros(tuple(int(d) for d in output_shape), dtype=torch.float32)
+        if bias is not None:
+            out = out + bias.to(torch.float32).reshape(1, 1, -1)
+    else:
+        out = torch.ops.aten.convolution(
+            self, weight, bias, [1], [pad], [1], False, [0], 1
+        )
 
-    if out.dim() == 3:
-        out = out.permute(2, 0, 1).contiguous()
+        if out.dim() == 3:
+            out = out.permute(2, 0, 1).contiguous()
 
     if use_fp16_conv:
         out = out.to(torch.float16)
@@ -759,9 +843,19 @@ def aclnn_conv_depthwise2d_golden(
     padding = ensure_list(padding, 2)
     dilation = ensure_list(dilation, 2)
 
-    out = torch.ops.aten.convolution(
-        self, weight, bias, stride, padding, dilation, False, [0, 0], groups
-    )
+    output_tensor_index = kwargs.get("output_tensor_indexes", [-1])[0]
+    output_shapes = kwargs.get("tensor_view_shapes") or []
+    output_shape = output_shapes[output_tensor_index] if output_shapes else None
+    if output_shape is None:
+        output_shape = _conv_output_shape(
+            tuple(self.shape), tuple(weight.shape), stride, padding, dilation, False, 0
+        )
+    if any(d == 0 for d in output_shape):
+        out = torch.empty(tuple(int(d) for d in output_shape), dtype=torch.float32)
+    else:
+        out = torch.ops.aten.convolution(
+            self, weight, bias, stride, padding, dilation, False, [0, 0], groups
+        )
     if use_fp16_conv:
         out = out.to(torch.float16)
 
