@@ -8,7 +8,6 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------
 
-message(STATUS "=== Debug: start ops.foreach.foreach_mul_scalar.op_host.CMakeLists.txt ")
 
 add_modules_sources(HOSTNAME ${OPHOST_NAME} MODE PRIVATE DIR ${CMAKE_CURRENT_SOURCE_DIR} OPTYPE foreach_mul_scalar ACLNNTYPE aclnn_exclude DEPENDENCIES foreach_utils)
 
