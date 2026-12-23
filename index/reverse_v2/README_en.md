@@ -25,7 +25,9 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
-- This operator supports the AI Core implementation and the AI CPU implementation. When the data type of x or y is COMPLEX128, only the AI CPU implementation supports it.
+- This operator supports the AI Core implementation and the AI CPU implementation:
+  - Atlas A2 and Atlas A3 products: when the data type of x or y is FLOAT32, FLOAT16, INT32, INT16, or INT64, the AI Core implementation is used. Other supported data types use the AI CPU implementation.
+  - Ascend 950PR&950DT and Ascend 960DT products: when the data type of x or y is COMPLEX128, only the AI CPU implementation is used. Other supported data types use the AI Core implementation.
 
 ## Invocation Description
 

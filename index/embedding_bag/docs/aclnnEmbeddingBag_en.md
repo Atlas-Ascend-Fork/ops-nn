@@ -176,7 +176,7 @@ aclnnStatus aclnnEmbeddingBag(
         <td>offsets</td>
         <td>Optional input</td>
         <td>Tensor of offsets used to split indices into multiple bags.</td>
-        <td>Elements must be sorted in ascending order. Supports empty tensors, but when includeLastOffset is true, offsets cannot be an empty tensor and must contain at least the last boundary element. On Ascend 950PR&950DT products, when the offsets used for 1D indices is an empty tensor, all outputs must also be empty tensors; otherwise, ACLNN_ERR_PARAM_INVALID is returned.</td>
+        <td>Elements must be sorted in ascending order. offsets[0] must be 0, and each element must not be greater than the number of elements in indices. When includeLastOffset is true, the last element is the end boundary of the last bag. Supports empty tensors, but when includeLastOffset is true, offsets cannot be an empty tensor and must contain at least the last boundary element.</td>
         <td>INT32, INT64, INT16, INT8, UINT8</td>
         <td>ND</td>
         <td>0-1</td>
@@ -311,6 +311,7 @@ aclnnStatus aclnnEmbeddingBag(
   <!-- end id9 -->
   <!-- npu="950" id10 -->
   - <term>Ascend 950PR&950DT products</term>: indices supports 1-2 dimensions, and non-nullptr perSampleWeights supports 1-2 dimensions.
+  - <term>Ascend 950PR&950DT products</term>: when the offsets used for 1D indices are empty tensors, the API supports only empty outputs; otherwise, ACLNN_ERR_PARAM_INVALID is returned.
   <!-- end id10 -->
 
 - **Return Value**

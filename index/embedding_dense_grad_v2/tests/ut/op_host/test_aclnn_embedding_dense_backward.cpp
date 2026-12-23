@@ -885,3 +885,41 @@ TEST_F(l2_embedding_dense_backward_test, case_out_shape_mismatch)
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
+
+// grad维度为0维
+TEST_F(l2_embedding_dense_backward_test, case_grad_dim_zero)
+{
+    int64_t numWeights = 10;
+    int64_t paddingIdx = 0;
+    bool scaleGradByFreq = false;
+    auto tensorGradDesc = TensorDesc({}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto tensorIndicesDesc = TensorDesc({1}, ACL_INT32, ACL_FORMAT_ND).Value(vector<int>{1});
+    auto tensorOutDesc = TensorDesc({10, 1}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnEmbeddingDenseBackward,
+                        INPUT(tensorGradDesc, tensorIndicesDesc, numWeights, paddingIdx, scaleGradByFreq),
+                        OUTPUT(tensorOutDesc));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+// grad维度为1维
+TEST_F(l2_embedding_dense_backward_test, case_grad_dim_one)
+{
+    int64_t numWeights = 10;
+    int64_t paddingIdx = 0;
+    bool scaleGradByFreq = false;
+    auto tensorGradDesc = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto tensorIndicesDesc = TensorDesc({1}, ACL_INT32, ACL_FORMAT_ND).Value(vector<int>{1});
+    auto tensorOutDesc = TensorDesc({10, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnEmbeddingDenseBackward,
+                        INPUT(tensorGradDesc, tensorIndicesDesc, numWeights, paddingIdx, scaleGradByFreq),
+                        OUTPUT(tensorOutDesc));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}

@@ -95,7 +95,7 @@ static inline bool CheckNotNull(const aclTensor* weight, const aclTensor* indice
         return false;
     }
     if (output == nullptr) {
-        OP_LOGE_WITH_INVALID_INPUT(kOpName, "y");
+        OP_LOGE_WITH_INVALID_INPUT(kOpName, "output");
         return false;
     }
     if (offset2bag == nullptr) {
@@ -103,11 +103,11 @@ static inline bool CheckNotNull(const aclTensor* weight, const aclTensor* indice
         return false;
     }
     if (bagSize == nullptr) {
-        OP_LOGE_WITH_INVALID_INPUT(kOpName, "bag_size");
+        OP_LOGE_WITH_INVALID_INPUT(kOpName, "bagSize");
         return false;
     }
     if (maxIndices == nullptr) {
-        OP_LOGE_WITH_INVALID_INPUT(kOpName, "max_indices");
+        OP_LOGE_WITH_INVALID_INPUT(kOpName, "maxIndices");
         return false;
     }
     return true;
@@ -152,7 +152,7 @@ static bool CheckDtypeValid(const aclTensor* weight, const aclTensor* indices, c
 
     // 检查weight和output的数据类型一致
     if (weight->GetDataType() != output->GetDataType()) {
-        return ReportInvalidDtype(output, "y", "y dtype must be the same as weight dtype");
+        return ReportInvalidDtype(output, "output", "output dtype must be the same as weight dtype");
     }
 
     // 检查offset2bag的数据类型是否在算子的支持列表内
@@ -162,12 +162,12 @@ static bool CheckDtypeValid(const aclTensor* weight, const aclTensor* indices, c
 
     // 检查bagSize的数据类型是否在算子支持列表内
     if (bagSize != nullptr && !CheckType(bagSize->GetDataType(), INT_DTYPE_LIST)) {
-        return ReportInvalidDtype(bagSize, "bag_size", "bag_size dtype should be one of [INT32, INT64]");
+        return ReportInvalidDtype(bagSize, "bagSize", "bagSize dtype should be one of [INT32, INT64]");
     }
 
     // 检查maxIndices的数据类型是否在算子支持列表内
     if (maxIndices != nullptr && !CheckType(maxIndices->GetDataType(), INT_DTYPE_LIST)) {
-        return ReportInvalidDtype(maxIndices, "max_indices", "max_indices dtype should be one of [INT32, INT64]");
+        return ReportInvalidDtype(maxIndices, "maxIndices", "maxIndices dtype should be one of [INT32, INT64]");
     }
     return true;
 }
@@ -214,7 +214,7 @@ static bool CheckDims(const aclTensor* weight, const aclTensor* indices, const a
     if (output != nullptr) {
         int64_t dimNum = static_cast<int64_t>(output->GetViewShape().GetDimNum());
         if (dimNum != MAX_SUPPORT_DIM) {
-            return ReportInvalidShapedim("y", dimNum, "y must be 2D");
+            return ReportInvalidShapedim("output", dimNum, "output must be 2D");
         }
     }
 
@@ -228,7 +228,7 @@ static bool CheckDims(const aclTensor* weight, const aclTensor* indices, const a
     if (bagSize != nullptr) {
         int64_t dimNum = static_cast<int64_t>(bagSize->GetViewShape().GetDimNum());
         if (dimNum > MIN_SUPPORT_DIM) {
-            return ReportInvalidShapedim("bag_size", dimNum, "bag_size must be at most 1D");
+            return ReportInvalidShapedim("bagSize", dimNum, "bagSize must be at most 1D");
         }
     }
 
@@ -236,15 +236,14 @@ static bool CheckDims(const aclTensor* weight, const aclTensor* indices, const a
         int64_t dimNum = static_cast<int64_t>(maxIndices->GetViewShape().GetDimNum());
         if (Ops::NN::AclnnUtil::IsRegbase()) {
             if (dimNum > MAX_SUPPORT_DIM) {
-                return ReportInvalidShapedim("max_indices", dimNum, "max_indices must be at most 2D");
+                return ReportInvalidShapedim("maxIndices", dimNum, "maxIndices must be at most 2D");
             }
         } else if (modeStr == "max") {
             if (dimNum != MAX_SUPPORT_DIM) {
-                return ReportInvalidShapedim("max_indices", dimNum, "max_indices must be 2D when mode is 'max'");
+                return ReportInvalidShapedim("maxIndices", dimNum, "maxIndices must be 2D when mode is 'max'");
             }
         } else if (dimNum > MIN_SUPPORT_DIM) {
-            return ReportInvalidShapedim("max_indices", dimNum,
-                                         "max_indices must be at most 1D when mode is not 'max'");
+            return ReportInvalidShapedim("maxIndices", dimNum, "maxIndices must be at most 1D when mode is not 'max'");
         }
     }
     return true;
@@ -288,7 +287,7 @@ static bool CheckShape(const aclTensor* weight, const aclTensor* indices, const 
 
     auto outputShape = GetOutPutShape(weight, indices, offsets, includeLastOffset);
     if (output->GetViewShape() != outputShape) {
-        OP_LOGE_FOR_INVALID_SHAPE(kOpName, "y", op::ToString(output->GetViewShape()).GetString(),
+        OP_LOGE_FOR_INVALID_SHAPE(kOpName, "output", op::ToString(output->GetViewShape()).GetString(),
                                   op::ToString(outputShape).GetString());
         return false;
     }
@@ -307,23 +306,23 @@ static bool CheckShape(const aclTensor* weight, const aclTensor* indices, const 
                                       offsets->GetViewShape().GetDim(0);
         if (bagSize->GetViewShape().GetShapeSize() != expectedBagSize) {
             OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
-                kOpName, "bag_size", std::to_string(bagSize->GetViewShape().GetShapeSize()).c_str(),
-                "bag_size shape size must equal the number of offsets for 1D indices or rows for 2D indices");
+                kOpName, "bagSize", std::to_string(bagSize->GetViewShape().GetShapeSize()).c_str(),
+                "bagSize shape size must equal the number of offsets for 1D indices or rows for 2D indices");
             return false;
         }
     } else {
         if (includeLastOffset) {
             if (bagSize->GetViewShape().GetShapeSize() != offsets->GetViewShape().GetDim(0) - 1) {
                 OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
-                    kOpName, "bag_size", std::to_string(bagSize->GetViewShape().GetShapeSize()).c_str(),
-                    "bag_size shape size must equal the number of offsets minus one when include_last_offset is true");
+                    kOpName, "bagSize", std::to_string(bagSize->GetViewShape().GetShapeSize()).c_str(),
+                    "bagSize shape size must equal the number of offsets minus one when include_last_offset is true");
                 return false;
             }
         } else {
             if (bagSize->GetViewShape().GetShapeSize() != offsets->GetViewShape().GetDim(0)) {
                 OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
-                    kOpName, "bag_size", std::to_string(bagSize->GetViewShape().GetShapeSize()).c_str(),
-                    "bag_size shape size must equal the number of offsets");
+                    kOpName, "bagSize", std::to_string(bagSize->GetViewShape().GetShapeSize()).c_str(),
+                    "bagSize shape size must equal the number of offsets");
                 return false;
             }
         }
@@ -332,7 +331,7 @@ static bool CheckShape(const aclTensor* weight, const aclTensor* indices, const 
     if (modeStr == "max") {
         auto maxIndicesShape = GetOutPutShape(weight, indices, offsets, includeLastOffset);
         if (maxIndices->GetViewShape() != maxIndicesShape) {
-            OP_LOGE_FOR_INVALID_SHAPE(kOpName, "max_indices", op::ToString(maxIndices->GetViewShape()).GetString(),
+            OP_LOGE_FOR_INVALID_SHAPE(kOpName, "maxIndices", op::ToString(maxIndices->GetViewShape()).GetString(),
                                       op::ToString(maxIndicesShape).GetString());
             return false;
         }
@@ -340,7 +339,7 @@ static bool CheckShape(const aclTensor* weight, const aclTensor* indices, const 
         if (IsA5Platform()) {
             const op::Shape maxIndicesShape{0};
             if (maxIndices->GetViewShape() != maxIndicesShape) {
-                OP_LOGE_FOR_INVALID_SHAPE(kOpName, "max_indices", op::ToString(maxIndices->GetViewShape()).GetString(),
+                OP_LOGE_FOR_INVALID_SHAPE(kOpName, "maxIndices", op::ToString(maxIndices->GetViewShape()).GetString(),
                                           op::ToString(maxIndicesShape).GetString());
                 return false;
             }
@@ -349,8 +348,8 @@ static bool CheckShape(const aclTensor* weight, const aclTensor* indices, const 
                                                        offsets->GetViewShape().GetDim(0);
             if (maxIndices->GetViewShape().GetShapeSize() != expectedSize) {
                 OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
-                    kOpName, "max_indices", std::to_string(maxIndices->GetViewShape().GetShapeSize()).c_str(),
-                    "max_indices shape size must equal the expected number of bags");
+                    kOpName, "maxIndices", std::to_string(maxIndices->GetViewShape().GetShapeSize()).c_str(),
+                    "maxIndices shape size must equal the expected number of bags");
                 return false;
             }
         }

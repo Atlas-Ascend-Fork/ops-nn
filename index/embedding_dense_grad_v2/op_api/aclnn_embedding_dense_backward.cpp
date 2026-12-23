@@ -112,6 +112,16 @@ static bool CheckMaxDimension(const aclTensor* tensor)
     return true;
 }
 
+static bool CheckGradDimRange(const aclTensor* grad)
+{
+    const auto gradDimNum = grad->GetViewShape().GetDimNum();
+    if (gradDimNum < 2) {
+        OP_LOGE_FOR_INVALID_SHAPEDIM("aclnnEmbeddingDenseBackward", "grad", std::to_string(gradDimNum).c_str(), "2-8");
+        return false;
+    }
+    return true;
+}
+
 static bool CheckDimension(const aclTensor* grad, const aclTensor* indices)
 {
     auto gradShape = grad->GetViewShape();
@@ -194,17 +204,22 @@ static aclnnStatus CheckParams(const aclTensor* grad, const aclTensor* indices, 
         return ACLNN_ERR_PARAM_INVALID;
     }
 
-    // 4. 检查grad和indices的维度匹配关系
+    // 4. grad的维度需在2-8之间，维度小于2时按尾轴计算会越界
+    if (!CheckGradDimRange(grad)) {
+        return ACLNN_ERR_PARAM_INVALID;
+    }
+
+    // 5. 检查grad和indices的维度匹配关系
     if (!CheckDimension(grad, indices)) {
         return ACLNN_ERR_PARAM_INVALID;
     }
 
-    // 5. 检查out的shape是否符合推导规则
+    // 6. 检查out的shape是否符合推导规则
     if (!CheckOutShape(out, grad, numWeights)) {
         return ACLNN_ERR_PARAM_INVALID;
     }
 
-    // 6. 检查参数数据格式是否合法
+    // 7. 检查参数数据格式是否合法
     if (!CheckFormat(grad, indices, out)) {
         return ACLNN_ERR_PARAM_INVALID;
     }

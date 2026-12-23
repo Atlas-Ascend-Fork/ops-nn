@@ -304,6 +304,12 @@ private:
 
     __aicore__ inline void MoveAndCompute(DTYPE length, DTYPE startNumber, int i, bool flag)
     {
+        if (length <= 0) {
+            if (flag) {
+                TensorCopyOut();
+            }
+            return;
+        }
         GMToUB(indicesGm_, indicesDataLocal, startNumber, indicesMaxMoveLength_, length);
 
         if (mode_ == MODE_SUM && hasPerSampleWeights_) {
@@ -367,6 +373,16 @@ private:
                 Duplicate<float>(yDataLocal, 0, realCountNum_);
                 DTYPE startNumber = offsetDataLocal.GetValue(i);
                 DTYPE endNumber = offsetDataLocal.GetValue(i + 1);
+                // offsets 越界或非升序时按合法区间裁剪，避免越界读取；offsets 合法性仍由调用方保证
+                int64_t startNumber64 = static_cast<int64_t>(startNumber);
+                int64_t endNumber64 = static_cast<int64_t>(endNumber);
+                startNumber64 = (startNumber64 < 0) ? 0 : startNumber64;
+                endNumber64 = (endNumber64 < 0) ? 0 : endNumber64;
+                startNumber64 = (startNumber64 > numIndices_) ? numIndices_ : startNumber64;
+                endNumber64 = (endNumber64 > numIndices_) ? numIndices_ : endNumber64;
+                endNumber64 = (endNumber64 < startNumber64) ? startNumber64 : endNumber64;
+                startNumber = static_cast<DTYPE>(startNumber64);
+                endNumber = static_cast<DTYPE>(endNumber64);
                 if (mode_ == MODE_MAX) {
                     Duplicate<DTYPE>(maxIndicesDataLocal, 0, realCountNum_);
                 }

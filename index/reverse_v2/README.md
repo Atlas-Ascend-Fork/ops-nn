@@ -23,7 +23,9 @@
 
 ## 约束说明
 
-- 本算子支持AI Core实现和AI CPU实现。x、y的数据类型为COMPLEX128时，仅AI CPU实现支持。
+- 本算子支持AI Core实现和AI CPU实现：
+  - Atlas A2系列产品、Atlas A3系列产品：x、y的数据类型为FLOAT32、FLOAT16、INT32、INT16、INT64时走AI Core实现，其余支持的数据类型走AI CPU实现。
+  - Ascend 950PR&950DT系列产品、Ascend 960DT系列产品：x、y的数据类型为COMPLEX128时仅走AI CPU实现，其余支持的数据类型走AI Core实现。
 
 ## 调用说明
 

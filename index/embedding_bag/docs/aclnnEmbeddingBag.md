@@ -179,7 +179,7 @@ aclnnStatus aclnnEmbeddingBag(
         <td>offsets</td>
         <td>可选输入</td>
         <td>用于将indices分割成多个bag的偏移量张量。</td>
-        <td>元素需按升序排列。支持空Tensor，但includeLastOffset为true时offsets不能为空Tensor，需至少包含最后一个边界元素。</td>
+        <td>元素需按升序排列，且需满足：offsets[0]必须为0；offsets中每个元素均不大于indices的元素个数（当includeLastOffset为true时，最后一个元素为最后一个bag的结束边界）。支持空Tensor，但includeLastOffset为true时offsets不能为空Tensor，需至少包含最后一个边界元素。</td>
         <td>INT32、INT64、INT16、INT8、UINT8</td>
         <td>ND</td>
         <td>0-1</td>
