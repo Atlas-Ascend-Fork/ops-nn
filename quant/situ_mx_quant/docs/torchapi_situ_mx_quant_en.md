@@ -142,7 +142,7 @@ cann_ops_nn.situ_mx_quant(
         <td>round_mode</td>
         <td>str</td>
         <td>Optional</td>
-        <td>Specifies the rounding mode of quantization, that is, the rounding mode of cast in the formula. Supported values are "rint", "round", and "floor". Default: "rint".</td>
+        <td>Specifies the rounding mode for cast_to_fp8 in the formula. The only supported value is "rint", which is also the default.</td>
         <td>-</td>
         <td>-</td>
     </tr>

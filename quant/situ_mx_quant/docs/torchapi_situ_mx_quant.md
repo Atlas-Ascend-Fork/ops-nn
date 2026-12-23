@@ -140,7 +140,7 @@ cann_ops_nn.situ_mx_quant(
         <td>round_mode</td>
         <td>str</td>
         <td>可选</td>
-        <td>表示量化舍入模式，公式中cast的舍入方式。支持"rint"、"round"、"floor"。默认"rint"。</td>
+        <td>指定公式中cast_to_fp8的舍入模式。当前仅支持"rint"，默认值为"rint"。</td>
         <td>-</td>
         <td>-</td>
     </tr>

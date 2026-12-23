@@ -24,7 +24,7 @@ class TurboQuantOpBuilder(OpBuilder):
     TurboQuant 算子的构建器
 
     基于 aclnnTurboQuant API 实现，将 MLA KV latent 逐 token 归一化后按 16 个码本中心
-    量化成 4bit，两个 nibble 打包成一个字节，并在其后附加 float16 的 L2 范数。
+    量化成 4bit，两个 nibble 打包成一个字节，另返回每个 token 的 float16 L2 范数。
     """
 
     def __init__(self):
@@ -95,7 +95,7 @@ def turbo_quant(
     NPU 上的 TurboQuant latent 压缩
 
     :param latent: [numTokens, headDim] float32（不支持 float16/bfloat16），已完成 signed Hadamard 旋转且未归一化
-    :param centroids: [16] float32，升序排列的 Lloyd-Max 码本
+    :param centroids: [16] float32，Lloyd-Max 码本中心点，取值必须有限且严格递增，无需等间距
     :return: ([numTokens, headDim // 2] uint8, [numTokens] float16)
     """
     op_module = builder.load()

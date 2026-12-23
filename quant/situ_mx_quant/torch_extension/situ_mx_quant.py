@@ -25,7 +25,7 @@ SCALE_ALIGN_NUM = 2
 # dst_type枚举值（与aclDataType保持一致）：36=FLOAT8_E4M3FN，35=FLOAT8_E5M2
 DST_TYPE_FLOAT8_E4M3FN = 36
 DST_TYPE_FLOAT8_E5M2 = 35
-# 支持的量化舍入模式
+# 舍入模式名称的初步校验，后续FP8输出校验仅允许"rint"
 SUPPORTED_ROUND_MODES = ("rint", "round", "floor")
 
 
@@ -152,8 +152,7 @@ def situ_mx_quant(
             为False时gate取后半部分、up取前半部分。默认False。
         dst_type (int, optional): 输出y的数据类型枚举，36=FLOAT8_E4M3FN，
             35=FLOAT8_E5M2，仅支持{35, 36}。默认36。
-        round_mode (str, optional): 量化舍入模式，取值为"rint"/"round"/"floor"，
-            当前FP8输出仅支持"rint"。默认"rint"。
+        round_mode (str, optional): FP8量化的舍入模式。当前仅支持"rint"，默认值为"rint"。
 
     Returns:
         Tuple[torch.Tensor, torch.Tensor]:

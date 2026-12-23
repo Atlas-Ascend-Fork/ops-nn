@@ -78,7 +78,7 @@ cann_ops_nn.mx_to_block_mx_quant(x, mxscale, *, dst_type=292, x_type=296)
         <td>x</td>
         <td>Tensor</td>
         <td>必选</td>
-        <td>算子输入的量化Tensor，公式中的x_fp4。</td>
+        <td>量化输入，对应公式中的x_fp4。每个torch.uint8元素打包两个FLOAT4值，具体格式由x_type指定。</td>
         <td>FLOAT4_E2M1、FLOAT4_E1M2</td>
         <td>2-3</td>
     </tr>
@@ -134,7 +134,7 @@ cann_ops_nn.mx_to_block_mx_quant(x, mxscale, *, dst_type=292, x_type=296)
         <td>y</td>
         <td>Tensor</td>
         <td>必选</td>
-        <td>量化输出，公式中的x_fp8，shape与x一致，数据类型由dst_type决定。</td>
+        <td>量化输出，对应公式中的x_fp8。最后一维是打包后输入x最后一维的2倍，其余维度不变。数据类型由dst_type决定。</td>
         <td>FLOAT8_E5M2、FLOAT8_E4M3FN</td>
         <td>2-3</td>
     </tr>
@@ -159,24 +159,14 @@ cann_ops_nn.mx_to_block_mx_quant(x, mxscale, *, dst_type=292, x_type=296)
 
 ## 约束说明
 
-- `x`只支持2维或3维输入，且-2轴是64的倍数，-1轴是2的倍数。
-- 输入`x`、`mxscale`和输出`y`、`scale1`、`scale2`均只支持连续Tensor，不支持非连续Tensor。
-- 关于`x`、`mxscale`、`scale1`、`scale2`的shape约束说明如下：
-  - rank(mxscale) = rank(x) + 1。
-  - mxscale.shape[-2] = (Ceil(x.shape[-1] / 32) + 2 - 1) / 2。
-  - mxscale.shape[-1] = 2。
-  - 其它维度与输入`x`一致。
-- 关于输出`scale1`的shape约束说明如下：
-  - rank(scale1) = rank(x) + 1。
-  - scale1.shape[-2] = (Ceil(x.shape[-1] / 32) + 2 - 1) / 2。
-  - scale1.shape[-1] = 2。
-  - 其它维度和输入`x`保持一致。
-- 关于输出`scale2`的shape约束说明如下：
-  - rank(scale2) = rank(x) + 1。
-  - scale2.shape[-3] = ((Ceil(x.shape[-2] / 32) + 2 - 1) / 2) * 2 / 2。
-  - scale2.shape[-2] = x.shape[-1]。
-  - scale2.shape[-1] = 2。
-  - 其它维度和输入`x`保持一致。
+- `x`只支持2维或3维输入，倒数第二维必须是64的倍数。
+- 当`x`由`npu_dynamic_mx_quant`生成时，`x_type`必须与该次调用的`dst_type`指定的FLOAT4格式一致。
+- 输入和输出均只支持连续Tensor。
+- 设`K = 2 * x.shape[-1]`，表示打包前每行的FLOAT4元素个数。每32个元素共享一个量化尺度，每两个尺度成对存储。
+  - `y.shape = x.shape[:-1] + (K,)`
+  - `mxscale.shape = x.shape[:-1] + (ceil(K / 64), 2)`
+  - `scale1.shape = mxscale.shape`
+  - `scale2.shape = x.shape[:-2] + (ceil(x.shape[-2] / 64), K, 2)`
 - 该接口支持推理场景下使用。
 - 该接口支持单算子模式和TorchAir图模式调用。
 
@@ -198,11 +188,12 @@ cann_ops_nn.mx_to_block_mx_quant(x, mxscale, *, dst_type=292, x_type=296)
     # 构造64×64 bf16随机输入并搬迁至NPU
     x_tmp = torch.randn((64, 64), dtype=torch.bfloat16).npu()
     # 沿-1轴按block_size=32分组量化，得到FLOAT4_E2M1张量x与FLOAT8_E8M0缩放系数mxscale
+    fp4_type = torch_npu.float4_e2m1fn_x2
     x, mxscale = torch_npu.npu_dynamic_mx_quant(
         x_tmp,
         axis=-1,
         round_mode="rint",
-        dst_type=torch_npu.float4_e2m1fn_x2,
+        dst_type=fp4_type,
         block_size=32,
         scale_alg=0,
     )
@@ -211,9 +202,9 @@ cann_ops_nn.mx_to_block_mx_quant(x, mxscale, *, dst_type=292, x_type=296)
 
     # 转换为FLOAT8分块量化格式，输出y、scale1、scale2
     # dst_type=torch_npu.float8_e5m2等价于枚举值291，对应输出FLOAT8_E5M2
-    # x_type=torch_npu.float4_e2m1fn_x2等价于枚举值296，对应输入FLOAT4_E2M1，与上一步量化输出类型一致
+    # x_type复用上一步量化时指定的FLOAT4_E2M1格式（296）。
     y, scale1, scale2 = cann_ops_nn.mx_to_block_mx_quant(
-        x, mxscale, dst_type=torch_npu.float8_e5m2, x_type=torch_npu.float4_e2m1fn_x2
+        x, mxscale, dst_type=torch_npu.float8_e5m2, x_type=fp4_type
     )
     print("npu_mx_to_block_mx_quant:============")
     # 打印各张量shape与数据，mxscale/scale1/scale2为FLOAT8_E8M0，以uint8视图打印便于核对

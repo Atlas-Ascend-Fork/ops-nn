@@ -80,7 +80,7 @@ cann_ops_nn.mx_to_block_mx_quant(x, mxscale, *, dst_type=292, x_type=296)
         <td>x</td>
         <td>Tensor</td>
         <td>Mandatory</td>
-        <td>Quantization tensor input to the operator, x_fp4 in the formula.</td>
+        <td>Quantized input x_fp4 in the formula. Each torch.uint8 element packs two FLOAT4 values in the format specified by x_type.</td>
         <td>FLOAT4_E2M1, FLOAT4_E1M2</td>
         <td>2-3</td>
     </tr>
@@ -136,7 +136,7 @@ cann_ops_nn.mx_to_block_mx_quant(x, mxscale, *, dst_type=292, x_type=296)
         <td>y</td>
         <td>Tensor</td>
         <td>Required</td>
-        <td>Quantization output, which is x_fp8 in the Formula. The shape is the same as that of x, and the data type is determined by dst_type.</td>
+        <td>Quantized output x_fp8 in the formula. Its last dimension is twice that of the packed input x. The other dimensions are unchanged. dst_type specifies the output data type.</td>
         <td>FLOAT8_E5M2, FLOAT8_E4M3FN</td>
         <td>2-3</td>
     </tr>
@@ -161,24 +161,14 @@ cann_ops_nn.mx_to_block_mx_quant(x, mxscale, *, dst_type=292, x_type=296)
 
 ## Constraints
 
-- `x` supports only 2D or 3D input, with the -2 axis being a multiple of 64 and the -1 axis being a multiple of 2.
-- The inputs `x`, `mxscale` and the outputs `y`, `scale1`, `scale2` support only contiguous tensors. Non-contiguous tensors are not supported.
-- The shape constraints of `x`, `mxscale`, `scale1`, and `scale2` are as follows:
-  - rank(mxscale) = rank(x) + 1.
-  - mxscale.shape[-2] = (Ceil(x.shape[-1] / 32) + 2 - 1) / 2.
-  - mxscale.shape[-1] = 2.
-  - Other dimensions are the same as input `x`.
-- Shape constraints of output `scale1` are as follows:
-  - rank(scale1) = rank(x) + 1.
-  - scale1.shape[-2] = (Ceil(x.shape[-1] / 32) + 2 - 1) / 2.
-  - scale1.shape[-1] = 2.
-  - Other dimensions are the same as input `x`.
-- Shape constraints of output `scale2` are as follows:
-  - rank(scale2) = rank(x) + 1.
-  - scale2.shape[-3] = ((Ceil(x.shape[-2] / 32) + 2 - 1) / 2) * 2 / 2.
-  - scale2.shape[-2] = x.shape[-1].
-  - scale2.shape[-1] = 2.
-  - Other dimensions are consistent with the input `x`.
+- `x` must be a 2D or 3D tensor. Its second-to-last dimension must be a multiple of 64.
+- When `npu_dynamic_mx_quant` produces `x`, set `x_type` to the same FLOAT4 format as that call's `dst_type`.
+- All input and output tensors must be contiguous.
+- Let `K = 2 * x.shape[-1]` be the number of FLOAT4 values per row before packing. The scales are stored in pairs, with one scale per group of 32 values.
+  - `y.shape = x.shape[:-1] + (K,)`
+  - `mxscale.shape = x.shape[:-1] + (ceil(K / 64), 2)`
+  - `scale1.shape = mxscale.shape`
+  - `scale2.shape = x.shape[:-2] + (ceil(x.shape[-2] / 64), K, 2)`
 - This API supports use in inference scenarios.
 - This API supports calls in single-operator mode and TorchAir graph mode.
 
@@ -201,11 +191,12 @@ Defaults to a deterministic computation.
     x_tmp = torch.randn((64, 64), dtype=torch.bfloat16).npu()
     # Quantize along the -1 axis in groups of block_size=32 to obtain
     # the FLOAT4_E2M1 tensor x and the FLOAT8_E8M0 scale mxscale
+    fp4_type = torch_npu.float4_e2m1fn_x2
     x, mxscale = torch_npu.npu_dynamic_mx_quant(
         x_tmp,
         axis=-1,
         round_mode="rint",
-        dst_type=torch_npu.float4_e2m1fn_x2,
+        dst_type=fp4_type,
         block_size=32,
         scale_alg=0,
     )
@@ -215,11 +206,9 @@ Defaults to a deterministic computation.
     # Convert to the FLOAT8 block quantization format, outputting y, scale1, and scale2
     # dst_type=torch_npu.float8_e5m2 is equivalent to the enum value 291,
     # corresponding to output FLOAT8_E5M2
-    # x_type=torch_npu.float4_e2m1fn_x2 is equivalent to the enum value 296,
-    # corresponding to input FLOAT4_E2M1, consistent with the quantization
-    # output in the previous step
+    # Reuse the FLOAT4_E2M1 format (296) used to quantize x.
     y, scale1, scale2 = cann_ops_nn.mx_to_block_mx_quant(
-        x, mxscale, dst_type=torch_npu.float8_e5m2, x_type=torch_npu.float4_e2m1fn_x2
+        x, mxscale, dst_type=torch_npu.float8_e5m2, x_type=fp4_type
     )
     print("npu_mx_to_block_mx_quant:============")
     # Print the shape and data of each tensor. mxscale/scale1/scale2 are FLOAT8_E8M0

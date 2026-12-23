@@ -71,7 +71,7 @@ torch.ops.cann_ops_nn.turbo_quant(latent, centroids)
 | 参数名 | 参数类型 | 可选/必选 | 描述 | 数据类型 | 维度（shape） |
 | --- | --- | --- | --- | --- | --- |
 | latent | Tensor | 必选 | 输入latent，对应公式中的`latent`。必须已完成signed Hadamard旋转，且未归一化。 | FLOAT32 | `[numTokens, 512]` |
-| centroids | Tensor | 必选 | 严格升序排列且不含非有限值的16个Lloyd-Max codebook中心点，对应公式中的`centroids`。 | FLOAT32 | `[16]` |
+| centroids | Tensor | 必选 | Lloyd-Max码本的16个中心点，对应公式中的`centroids`。取值须在FLOAT32的有限值范围内（不含NaN和正负无穷），且严格递增。无需等间距，接口不限定额外的取值区间。 | FLOAT32 | `[16]` |
 
 ## 返回值说明
 
@@ -99,11 +99,26 @@ torch.ops.cann_ops_nn.turbo_quant(latent, centroids)
     import torch_npu
     import cann_ops_nn
 
-    # latent需已完成signed Hadamard旋转，且未归一化
-    latent = torch.randn((2, 512), dtype=torch.float32).npu()
-    # centroids必须为升序排列的16个中心点
-    centroids = torch.linspace(-1.0, 1.0, 16, dtype=torch.float32).npu()
+    # 对两个token使用同一组随机符号和同一个正交Hadamard矩阵。
+    torch.manual_seed(0)
+    x = torch.randn((2, 512), dtype=torch.float32)
+    signs = 2 * torch.randint(0, 2, (512,)) - 1
+    h2 = torch.tensor([[1, 1], [1, -1]], dtype=torch.float32)
+    h = h2
+    while h.size(0) < x.size(1):
+        h = torch.kron(h, h2)
+    # 除以sqrt(512)使旋转保持每个token的L2范数，归一化由算子完成。
+    latent = ((x * signs) @ (h / x.size(1) ** 0.5)).npu()
+
+    # 使用非等间距的Lloyd-Max码本。
+    centroids = torch.tensor([
+        -0.1209128, -0.0911112, -0.0711246, -0.0551360,
+        -0.0413207, -0.0287497, -0.0170049, -0.0056868,
+         0.0054729,  0.0168041,  0.0285761,  0.0410862,
+         0.0549298,  0.0710182,  0.0911537,  0.1203780,
+    ], dtype=torch.float32).npu()
     y, scale = cann_ops_nn.turbo_quant(latent, centroids)
-    print("y:============", y.shape, y.cpu())
-    print("scale:============", scale.shape, scale.cpu())
+    # y的每个字节存储两个4bit索引，scale存储每个token的L2范数。
+    print(y.shape, y.dtype)          # torch.Size([2, 256]) torch.uint8
+    print(scale.shape, scale.dtype)  # torch.Size([2]) torch.float16
     ```

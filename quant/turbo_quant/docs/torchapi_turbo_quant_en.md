@@ -5,7 +5,7 @@
 ## Applicable Products
 
 <!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT products</term>: Not supported
+- <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
 <!-- npu="A3" id2 -->
 - <term>Atlas A3 products</term>: Supported
@@ -72,15 +72,15 @@ torch.ops.cann_ops_nn.turbo_quant(latent, centroids)
 
 | Parameter | Type | Required/Optional | Description | Data Type | Dimensions (Shape) |
 | --- | --- | --- | --- | --- | --- |
-| latent | Tensor | Required | Input latent, corresponding to `latent` in the formula. latent must have completed signed Hadamard rotation and not be normalized. | float32 | `[numTokens, 512]` |
-| centroids | Tensor | Required | 16 Lloyd-Max codebook centroids in ascending order, corresponding to `centroids` in the formula. | float32 | `[16]` |
+| latent | Tensor | Required | Input `latent` in the formula. Apply the signed Hadamard rotation before calling the operator. Leave L2 normalization to the operator. | FLOAT32 | `[numTokens, 512]` |
+| centroids | Tensor | Required | The 16 Lloyd-Max codebook centroids, denoted by `centroids` in the formula. Values must be finite FLOAT32 numbers (excluding NaN and both infinities) in strictly increasing order. The API requires neither uniform spacing nor a narrower range. | FLOAT32 | `[16]` |
 
 ## Return Values
 
 | Output | Output Type | Required/Optional | Description | Data Type | Dimensions (Shape) |
 | --- | --- | --- | --- | --- | --- |
-| y | Tensor | Required | Quantization result after packing two 4-bit indexes, corresponding to `y` in the formula, with the low nibble first. | uint8 | `[numTokens, 256]` |
-| scale | Tensor | Required | L2 norm of each token, corresponding to `scale` in the formula. | float16 | `[numTokens]` |
+| y | Tensor | Required | Packed indices, denoted by `y` in the formula. Each byte stores two 4-bit indices, with the first in the low nibble. | UINT8 | `[numTokens, 256]` |
+| scale | Tensor | Required | L2 norm of each token, corresponding to `scale` in the formula. | FLOAT16 | `[numTokens]` |
 
 ## Constraints
 
@@ -101,11 +101,26 @@ It defaults to a deterministic implementation.
     import torch_npu
     import cann_ops_nn
 
-    # latent must have completed the signed Hadamard rotation and not be normalized.
-    latent = torch.randn((2, 512), dtype=torch.float32).npu()
-    # centroids must be 16 center points sorted in ascending order.
-    centroids = torch.linspace(-1.0, 1.0, 16, dtype=torch.float32).npu()
+    # Use the same random signs and orthogonal Hadamard matrix for both tokens.
+    torch.manual_seed(0)
+    x = torch.randn((2, 512), dtype=torch.float32)
+    signs = 2 * torch.randint(0, 2, (512,)) - 1
+    h2 = torch.tensor([[1, 1], [1, -1]], dtype=torch.float32)
+    h = h2
+    while h.size(0) < x.size(1):
+        h = torch.kron(h, h2)
+    # Scaling by 1/sqrt(512) preserves each token's L2 norm. The operator normalizes the tokens.
+    latent = ((x * signs) @ (h / x.size(1) ** 0.5)).npu()
+
+    # Use a Lloyd-Max codebook with nonuniform spacing.
+    centroids = torch.tensor([
+        -0.1209128, -0.0911112, -0.0711246, -0.0551360,
+        -0.0413207, -0.0287497, -0.0170049, -0.0056868,
+         0.0054729,  0.0168041,  0.0285761,  0.0410862,
+         0.0549298,  0.0710182,  0.0911537,  0.1203780,
+    ], dtype=torch.float32).npu()
     y, scale = cann_ops_nn.turbo_quant(latent, centroids)
-    print("y:============", y.shape, y.cpu())
-    print("scale:============", scale.shape, scale.cpu())
+    # Each byte of y packs two 4-bit indices. scale holds each token's L2 norm.
+    print(y.shape, y.dtype)          # torch.Size([2, 256]) torch.uint8
+    print(scale.shape, scale.dtype)  # torch.Size([2]) torch.float16
     ```
