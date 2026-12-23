@@ -585,3 +585,78 @@ TEST_F(Conv3dStaticHelperExtra, workspace_size_weight5hd)
     const size_t expectWeight5HDSize = 512ULL * 512 * 3 * 3 * 3 * 2;
     ASSERT_EQ(ctx->GetWorkspaceSizes(1)[0], libApiWs + expectWeight5HDSize);
 }
+
+/*
+ * 覆盖 Conv3dBaseTilingV2::NumBlocksDecision 的 W5HD 理论模型分支（9201）：
+ * w5hd_mmode_9201::TryPlan 成功后置 mBasicBlockFlag=false 并提前返回，
+ * 后续 GetTiling 跳过 Compute，直接使用模型给出的 L1/L0 切分。
+ * 用例：fmap [1, 65, 3, 8, 16] / weight [80, 65, 3, 3, 3] fp16，stride/dilation 全 1，
+ *       ci/co > 64 满足 weight5HD 条件，带 bias。
+ */
+TEST_F(Conv3dStaticHelperExtra, fast_tiling_selects_w5hd_mmode_9201_plan)
+{
+    Conv3dBaseTilingV2 sut(nullptr);
+    sut.shapeInfo_.batch = 1;
+    sut.shapeInfo_.ci = 65;
+    sut.shapeInfo_.di = 3;
+    sut.shapeInfo_.hi = 8;
+    sut.shapeInfo_.wi = 16;
+    sut.shapeInfo_.co = 80;
+    sut.shapeInfo_.kd = 3;
+    sut.shapeInfo_.kh = 3;
+    sut.shapeInfo_.kw = 3;
+    sut.shapeInfo_.dout = 1;
+    sut.shapeInfo_.ho = 6;
+    sut.shapeInfo_.wo = 14;
+    sut.attrInfo_.groups = 1;
+    sut.descInfo_.fMapDtype = ge::DT_FLOAT16;
+    sut.descInfo_.weightDtype = ge::DT_FLOAT16;
+    sut.descInfo_.outDtype = ge::DT_FLOAT16;
+    sut.descInfo_.biasDtype = ge::DT_FLOAT16;
+    sut.descInfo_.fMapFormat = ge::FORMAT_NCDHW;
+    sut.descInfo_.weightFormat = ge::FORMAT_NCDHW;
+    sut.descInfo_.outFormat = ge::FORMAT_NCDHW;
+    sut.flagInfo_.hasBias = true;
+    sut.flagInfo_.mSplitModeFlag = true;
+    sut.flagInfo_.mBasicBlockFlag = true;
+    sut.paramInfo_.nodeType = "Conv3DV2";
+    sut.convOpsConstParams_.m0 = 16;
+    sut.convOpsConstParams_.k0 = 16;
+    sut.convOpsConstParams_.n0 = 16;
+
+    conv_tiling::PlatformInfo platform;
+    platform.npuArch = NpuArch::DAV_9201;
+    platform.aicoreNum = 64;
+    platform.l1Size = 512 * 1024;
+    platform.l0ASize = 64 * 1024;
+    platform.l0BSize = 64 * 1024;
+    platform.l0CSize = 256 * 1024;
+    platform.ubSize = 384 * 1024;
+    platform.btSize = 4096;
+    sut.conv3dApiTiling_ = conv_tiling::Conv3dTiling(platform);
+
+    sut.NumBlocksDecision();
+
+    EXPECT_TRUE(sut.useW5hdPlan9201_);
+    EXPECT_FALSE(sut.flagInfo_.mBasicBlockFlag);
+    EXPECT_EQ(sut.numBlocksRes.groupDim, 1u);
+    EXPECT_GT(sut.numBlocksRes.mDim, 0u);
+    EXPECT_GT(sut.numBlocksRes.nDim, 0u);
+    EXPECT_LE(sut.numBlocksRes.batchDim * sut.numBlocksRes.doDim * sut.numBlocksRes.mDim * sut.numBlocksRes.nDim, 64u);
+
+    EXPECT_EQ(sut.GetConv3dOpsTiling(), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(sut.GetConv3dApiTiling(), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(sut.tilingData_.batchDim, sut.numBlocksRes.batchDim);
+    EXPECT_EQ(sut.tilingData_.nDim, sut.numBlocksRes.nDim);
+    EXPECT_EQ(sut.tilingData_.doDim, sut.numBlocksRes.doDim);
+    EXPECT_EQ(sut.tilingData_.groupDim, sut.numBlocksRes.groupDim);
+    EXPECT_EQ(sut.tilingData_.hoDim, sut.numBlocksRes.mDim);
+    EXPECT_EQ(sut.tilingData_.hoL1, sut.conv3dApiTiling_.l1TilingInfo.mAL1);
+    EXPECT_EQ(sut.tilingData_.hoL0, sut.conv3dApiTiling_.l0TilingInfo.mL0);
+    EXPECT_EQ(sut.tilingData_.kAL1, sut.conv3dApiTiling_.l1TilingInfo.kAL1);
+    EXPECT_EQ(sut.tilingData_.kBL1, sut.conv3dApiTiling_.l1TilingInfo.kBL1);
+    EXPECT_EQ(sut.tilingData_.nBL1, sut.conv3dApiTiling_.l1TilingInfo.nBL1);
+    EXPECT_EQ(sut.tilingData_.kL0, sut.conv3dApiTiling_.l0TilingInfo.kL0);
+    EXPECT_EQ(sut.tilingData_.nL0, sut.conv3dApiTiling_.l0TilingInfo.nL0);
+    EXPECT_EQ(sut.tilingData_.pBufferFlag, sut.conv3dApiTiling_.dbValue.pBufferFlag);
+}

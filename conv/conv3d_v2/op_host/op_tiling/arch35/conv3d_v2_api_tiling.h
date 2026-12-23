@@ -37,6 +37,7 @@ public:
     explicit Conv3dTiling(const PlatformInfo& platform) : ConvTilingBase(platform) {};
     ~Conv3dTiling() override {};
     int64_t GetTiling(Ops::NN::Conv3dV2::Conv3DV2TilingDataV2& tiling);
+    int64_t GetTiling(Ops::NN::Conv3dV2::Conv3DV2TilingDataV2& tiling, bool useW5hdPlan9201);
     int64_t Compute() override;
     bool GetTiling(conv_tiling::BasicBlockInfo& basicBlockInfo, Ops::NN::Conv3dV2::Conv3DV2TilingDataV2& tiling,
                    std::shared_ptr<conv_tiling::ConvAPIStrategy> apiStrategy);

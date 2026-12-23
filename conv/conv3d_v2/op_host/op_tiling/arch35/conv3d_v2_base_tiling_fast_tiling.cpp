@@ -13,6 +13,7 @@
  * \brief
  */
 #include "conv3d_v2_base_tiling.h"
+#include "../arch92/conv3d_v2_tm_tiling_plan.h"
 #include "conv/common/op_host/op_tiling/arch35/conv_basic_block.h"
 #include "conv/common/op_host/op_tiling/arch35/conv3d_basic_block_strategy.h"
 #include "conv/common/op_host/op_tiling/arch35/conv3d_dimension_strategy.h"
@@ -177,6 +178,12 @@ void Conv3dBaseTilingV2::NumBlocksDecision()
 {
     InitApiTilingCommon();
     convBase_.UpdateFlagInfo(flagInfo_);
+    useW5hdPlan9201_ = w5hd_mmode_9201::TryPlan(shapeInfo_, attrInfo_, descInfo_, flagInfo_, conv3dApiTiling_,
+                                                numBlocksRes);
+    if (useW5hdPlan9201_) {
+        flagInfo_.mBasicBlockFlag = false;
+        return;
+    }
     if (flagInfo_.mSplitModeFlag) { // M split mode
         auto strategy = std::make_shared<conv_tiling::Conv3DBasicBlockStrategy>();
         conv_tiling::BBCommonParams params = {shapeInfo_,
@@ -249,7 +256,7 @@ ge::graphStatus Conv3dBaseTilingV2::GetConv3dApiTiling()
             return ge::GRAPH_FAILED;
         }
     } else {
-        if (conv3dApiTiling_.GetTiling(tilingData_) == -1) {
+        if (conv3dApiTiling_.GetTiling(tilingData_, useW5hdPlan9201_) == -1) {
             OP_LOGE(context_->GetNodeType(), "%s AscendC: get api tiling wrong.", paramInfo_.nodeType.c_str());
             return ge::GRAPH_FAILED;
         }

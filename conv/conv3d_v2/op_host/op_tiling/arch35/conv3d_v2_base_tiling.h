@@ -96,6 +96,7 @@ private:
     NumBlocksRange numBlocksRanges;
     std::vector<uint32_t> numBlocksInit;
     NumBlocksRes numBlocksRes;
+    bool useW5hdPlan9201_ = false;
     ConvTilingKeyPara tilingKeyPara_;
     Conv3dOriginFormatAixsPosInfo conv3dOriginFormatAixsPosInfo_;
     ConvInputArgs cacheInputArgs_;

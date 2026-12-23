@@ -105,7 +105,9 @@ void Conv3dTiling::InitFlag()
     }
 }
 
-int64_t Conv3dTiling::GetTiling(Ops::NN::Conv3dV2::Conv3DV2TilingDataV2& tiling)
+int64_t Conv3dTiling::GetTiling(Ops::NN::Conv3dV2::Conv3DV2TilingDataV2& tiling) { return GetTiling(tiling, false); }
+
+int64_t Conv3dTiling::GetTiling(Ops::NN::Conv3dV2::Conv3DV2TilingDataV2& tiling, bool useW5hdPlan9201)
 {
     if (!CheckInputParam()) {
         OP_LOGE(nodeType, "conv3d api tiling check params failed.");
@@ -116,7 +118,7 @@ int64_t Conv3dTiling::GetTiling(Ops::NN::Conv3dV2::Conv3DV2TilingDataV2& tiling)
     Infer5hdShape();
 
     platformInfo.abL1mte2BandWidthCof = GetBandWidthCof();
-    int64_t ret = Compute();
+    int64_t ret = useW5hdPlan9201 ? 0 : Compute();
     if (ret == RET_FAIL) {
         OP_LOGE(nodeType, "conv3d api tiling compute failed.");
         return RET_FAIL;
