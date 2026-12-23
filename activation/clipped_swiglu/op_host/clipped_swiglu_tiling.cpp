@@ -14,6 +14,7 @@
  */
 #include "clipped_swiglu_tiling.h"
 #include <string>
+#include <cmath>
 #include <vector>
 #include "base/err_msg.h"
 
@@ -240,7 +241,7 @@ ge::graphStatus ClippedSwigluTiling::CheckAndGetXAndAttrs()
         return ge::GRAPH_FAILED;
     };
     ParseAttrs(attrs);
-    OP_CHECK_IF(gluLimit_ <= 0.0f,
+    OP_CHECK_IF(std::isnan(gluLimit_) || gluLimit_ <= 0.0f,
                 OP_LOGE_FOR_INVALID_VALUE(context_->GetNodeName(), "limit", std::to_string(gluLimit_), "> 0"),
                 return ge::GRAPH_FAILED);
     // 获取x shape

@@ -14,6 +14,7 @@
  */
 
 #include <iostream>
+#include <cmath>
 #include <cstring>
 #include "register/tilingdata_base.h"
 #include "register/op_def_registry.h"
@@ -234,7 +235,7 @@ ge::graphStatus ClippedSwigluArch35Tiling::CheckAndGetXAndAttrs()
     auto* attrLimit = attrs->GetAttrPointer<float>(LIMIT_INDEX);
     gluLimit_ = attrLimit == nullptr ? CLAMP_LIMIT_DEFAULT : *attrLimit;
 
-    OP_CHECK_IF(gluLimit_ <= 0.0f,
+    OP_CHECK_IF(std::isnan(gluLimit_) || gluLimit_ <= 0.0f,
                 OP_LOGE_FOR_INVALID_VALUE(context_->GetNodeName(), "limit", std::to_string(gluLimit_), "> 0"),
                 return ge::GRAPH_FAILED);
     auto* attrBias = attrs->GetAttrPointer<float>(BIAS_INDEX);

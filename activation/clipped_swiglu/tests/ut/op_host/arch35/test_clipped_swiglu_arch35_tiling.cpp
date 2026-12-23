@@ -16,6 +16,7 @@
 #include <iostream>
 #include <map>
 #include <string>
+#include <limits>
 #include <vector>
 #include <gtest/gtest.h>
 #include "log/log.h"
@@ -326,6 +327,12 @@ TEST_F(ClippedSwigluArch35TilingTest, arch35_limit_negative_wrong)
 {
     RunArch35TilingCase({5760}, nullptr, {2880}, ge::DT_FLOAT16, ge::DT_INT64, -1, 1.702f, -1.0f, 1.0f, false,
                         ge::GRAPH_FAILED);
+}
+
+TEST_F(ClippedSwigluArch35TilingTest, arch35_limit_nan_wrong)
+{
+    RunArch35TilingCase({5760}, nullptr, {2880}, ge::DT_FLOAT16, ge::DT_INT64, -1, 1.702f,
+                        std::numeric_limits<float>::quiet_NaN(), 1.0f, false, ge::GRAPH_FAILED);
 }
 
 TEST_F(ClippedSwigluArch35TilingTest, arch35_groupindex_dtype_wrong)
