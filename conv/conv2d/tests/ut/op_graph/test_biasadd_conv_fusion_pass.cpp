@@ -669,25 +669,32 @@ static P0ParentGraphCase BuildP0ParentConstMappedConv3DReshapeGraph(bool biasMap
 }
 
 static std::shared_ptr<Graph> BuildP0DirectDataConvAddGraph(const std::string& convType, const std::string& addType,
-                                                            const std::vector<int64_t>& biasDims)
+                                                            const std::vector<int64_t>& biasDims, bool nchw = false)
 {
     const bool isConv3D = convType == "Conv3D";
     const std::vector<int64_t> dimsX = isConv3D ? std::vector<int64_t>{1, 4, 8, 8, 8} :
-                                                  std::vector<int64_t>{1, 8, 8, 64};
+                                                  (nchw ? std::vector<int64_t>{1, 64, 8, 8} :
+                                                          std::vector<int64_t>{1, 8, 8, 64});
     const std::vector<int64_t> dimsFilter = isConv3D ? std::vector<int64_t>{4, 4, 1, 1, 1} :
-                                                       std::vector<int64_t>{64, 1, 1, 64};
+                                                       (nchw ? std::vector<int64_t>{64, 64, 1, 1} :
+                                                               std::vector<int64_t>{64, 1, 1, 64});
     const std::vector<int64_t> dimsOut = isConv3D ? std::vector<int64_t>{1, 4, 8, 8, 8} :
-                                                    std::vector<int64_t>{1, 4, 4, 64};
-    const Format dataFormat = isConv3D ? FORMAT_NCDHW : FORMAT_NHWC;
-    const std::string dataFormatName = isConv3D ? "NCDHW" : "NHWC";
+                                                    (nchw ? std::vector<int64_t>{1, 64, 8, 8} :
+                                                            std::vector<int64_t>{1, 4, 4, 64});
+    const Format dataFormat = isConv3D ? FORMAT_NCDHW : (nchw ? FORMAT_NCHW : FORMAT_NHWC);
+    const std::string dataFormatName = isConv3D ? "NCDHW" : (nchw ? "NCHW" : "NHWC");
     auto graphBuilder = es::EsGraphBuilder("p0_direct_data_conv_add");
     auto x = graphBuilder.CreateInput(0, "x", DT_FLOAT, dataFormat, dimsX);
     auto filter = BuildConstNodeWithValue(graphBuilder, "filter", dimsFilter, dataFormat, DT_FLOAT);
     auto bias = graphBuilder.CreateInput(1, "bias_data", DT_FLOAT, FORMAT_ND, biasDims);
     auto convOutput = BuildConvNode(
         graphBuilder, "conv", x, filter,
-        {convType, isConv3D ? std::vector<int64_t>{1, 1, 1, 1, 1} : std::vector<int64_t>{1, 2, 2, 1},
-         isConv3D ? std::vector<int64_t>{0, 0, 0, 0, 0, 0} : std::vector<int64_t>{1, 1, 1, 1}, dataFormatName});
+        {convType,
+         isConv3D ? std::vector<int64_t>{1, 1, 1, 1, 1} :
+                    (nchw ? std::vector<int64_t>{1, 1, 1, 1} : std::vector<int64_t>{1, 2, 2, 1}),
+         isConv3D ? std::vector<int64_t>{0, 0, 0, 0, 0, 0} :
+                    (nchw ? std::vector<int64_t>{0, 0, 0, 0} : std::vector<int64_t>{1, 1, 1, 1}),
+         dataFormatName});
     auto convNode = convOutput.GetProducer();
     SetOutputDesc(*convNode, 0, dimsOut, dataFormat, DT_FLOAT);
     auto addOutput = (addType == "BiasAdd") ? BuildBiasAddNode(graphBuilder, "add", convOutput, bias) :
@@ -1263,15 +1270,15 @@ protected:
 
     void SetUp() override { SaveGlobalPlatformState(); }
 
-    void SetUpFixpipePlatform()
+    void SetUpFixpipePlatform(const std::string& shortSoc = "Ascend910B")
     {
         PlatformInfo platformInfo;
         OptionalInfo optiInfo;
         platformInfo.soc_info.ai_core_cnt = 64;
-        platformInfo.str_info.short_soc_version = "Ascend910B";
+        platformInfo.str_info.short_soc_version = shortSoc;
         platformInfo.ai_core_intrinsic_dtype_map["Intrinsic_fix_pipe_l0c2out"] = {"float16"};
-        optiInfo.soc_version = "Ascend910B";
-        PlatformInfoManager::Instance().platform_info_map_["Ascend910B"] = platformInfo;
+        optiInfo.soc_version = shortSoc;
+        PlatformInfoManager::Instance().platform_info_map_[shortSoc] = platformInfo;
         PlatformInfoManager::Instance().SetOptionalCompilationInfo(optiInfo);
     }
 
@@ -1283,6 +1290,19 @@ protected:
         platformInfo.str_info.short_soc_version = "Ascend910A";
         optiInfo.soc_version = "Ascend910A";
         PlatformInfoManager::Instance().platform_info_map_["Ascend910A"] = platformInfo;
+        PlatformInfoManager::Instance().SetOptionalCompilationInfo(optiInfo);
+    }
+
+    void SetUpAscend950Platform()
+    {
+        PlatformInfo platformInfo;
+        OptionalInfo optiInfo;
+        platformInfo.soc_info.ai_core_cnt = 32;
+        platformInfo.soc_info.arch_type = 3510;
+        platformInfo.str_info.short_soc_version = "Ascend950";
+        platformInfo.ai_core_intrinsic_dtype_map["Intrinsic_fix_pipe_l0c2out"] = {"float16"};
+        optiInfo.soc_version = "Ascend950";
+        PlatformInfoManager::Instance().platform_info_map_["Ascend950"] = platformInfo;
         PlatformInfoManager::Instance().SetOptionalCompilationInfo(optiInfo);
     }
 
@@ -2462,6 +2482,101 @@ TEST_F(AABiasaddConvFusionTest, p0Conv2dAddNchwConst1dFuses)
     ASSERT_EQ(fusedConv.GetInputDesc(2, fusedBiasDesc), GRAPH_SUCCESS);
     EXPECT_EQ(fusedBiasDesc.GetShape().GetDims(), dimsBias);
 
+    ClearPlatform();
+}
+
+TEST_F(AABiasaddConvFusionTest, p0Add1dChannelAxisAscend950Matrix)
+{
+    SetUpAscend950Platform();
+    struct AxisCase {
+        std::string convType;
+        std::vector<int64_t> outputDims;
+        Format format;
+        std::string formatName;
+        bool shouldFuse;
+    };
+    const std::vector<AxisCase> cases = {
+        {"Conv2D", {1, 64, 64, 64}, FORMAT_NCHW, "NCHW", false},
+        {"Conv2D", {1, 64, 64, 64}, FORMAT_NHWC, "NHWC", true},
+        {"Conv2D", {8, 8, 64, 1}, FORMAT_HWCN, "HWCN", false},
+        {"Conv3D", {1, 64, 8, 8, 8}, FORMAT_NCDHW, "NCDHW", false},
+        {"Conv3D", {1, 8, 8, 8, 64}, FORMAT_NDHWC, "NDHWC", true},
+    };
+    for (const auto& axisCase : cases) {
+        auto graph = BuildP0DirectConstConvAddGraph(
+            {axisCase.convType, "Add", {64}, axisCase.outputDims, axisCase.format, axisCase.formatName});
+        ASSERT_NE(graph, nullptr);
+        RunPass(graph, axisCase.shouldFuse ? SUCCESS : GRAPH_NOT_CHANGED);
+        EXPECT_EQ(CountNodes(graph, "Add"), axisCase.shouldFuse ? 0 : 1);
+        EXPECT_EQ(CountNodes(graph, axisCase.convType), 1);
+    }
+    ClearPlatform();
+}
+
+TEST_F(AABiasaddConvFusionTest, p0AddReversedNchwConst1dAscend950MustNotFuse)
+{
+    SetUpAscend950Platform();
+
+    std::vector<int64_t> dimsX{1, 64, 64, 64};
+    std::vector<int64_t> dimsFilter{64, 64, 1, 1};
+    std::vector<int64_t> dimsBias{64};
+    std::vector<int64_t> dimsOut{1, 64, 64, 64};
+
+    auto graphBuilder = es::EsGraphBuilder("p0_add_reversed_nchw_const1d_ascend950");
+    auto x = graphBuilder.CreateInput(0, "x", DT_FLOAT, FORMAT_NCHW, dimsX);
+    auto filter = BuildConstNodeWithValue(graphBuilder, "filter", dimsFilter, FORMAT_NCHW, DT_FLOAT);
+    auto bias = BuildConstNodeWithValue(graphBuilder, "bias_const", dimsBias, FORMAT_ND, DT_FLOAT);
+
+    auto convOutput = BuildConvNode(graphBuilder, "conv", x, filter, {"Conv2D", {1, 1, 1, 1}, {0, 0, 0, 0}, "NCHW"});
+    SetOutputDesc(*convOutput.GetProducer(), 0, dimsOut, FORMAT_NCHW, DT_FLOAT);
+    auto addOutput = BuildAddNode(graphBuilder, "add", bias, convOutput);
+    SetOutputDesc(*addOutput.GetProducer(), 0, dimsOut, FORMAT_NCHW, DT_FLOAT);
+
+    std::shared_ptr<Graph> graph = graphBuilder.BuildAndReset({addOutput});
+    RunPass(graph, GRAPH_NOT_CHANGED);
+    EXPECT_EQ(CountNodes(graph, "Add"), 1);
+    EXPECT_EQ(CountNodes(graph, "Conv2D"), 1);
+    ClearPlatform();
+}
+
+TEST_F(AABiasaddConvFusionTest, p0AddPlaceholder1dAxisAscend950)
+{
+    SetUpAscend950Platform();
+    auto nhwcGraph = BuildP0DirectDataConvAddGraph("Conv2D", "Add", {64});
+    ASSERT_NE(nhwcGraph, nullptr);
+    RunPass(nhwcGraph, SUCCESS);
+    EXPECT_EQ(CountNodes(nhwcGraph, "Add"), 0);
+    EXPECT_EQ(CountNodes(nhwcGraph, "Conv2D"), 1);
+
+    auto nchwGraph = BuildP0DirectDataConvAddGraph("Conv2D", "Add", {64}, true);
+    ASSERT_NE(nchwGraph, nullptr);
+    RunPass(nchwGraph, GRAPH_NOT_CHANGED);
+    EXPECT_EQ(CountNodes(nchwGraph, "Add"), 1);
+    EXPECT_EQ(CountNodes(nchwGraph, "Conv2D"), 1);
+    ClearPlatform();
+}
+
+TEST_F(AABiasaddConvFusionTest, p0AddNchwConst1dNonAscend950Fuses)
+{
+    for (const auto& shortSoc : std::vector<std::string>{"Ascend910B", "Ascend350"}) {
+        SetUpFixpipePlatform(shortSoc);
+        auto graph = BuildP0DirectConstConvAddGraph({"Conv2D", "Add", {64}, {1, 64, 64, 64}, FORMAT_NCHW, "NCHW"});
+        ASSERT_NE(graph, nullptr);
+        RunPass(graph, SUCCESS);
+        EXPECT_EQ(CountNodes(graph, "Add"), 0);
+        EXPECT_EQ(CountNodes(graph, "Conv2D"), 1);
+        ClearPlatform();
+    }
+}
+
+TEST_F(AABiasaddConvFusionTest, p0BiasAddNchwConst1dAscend950Fuses)
+{
+    SetUpAscend950Platform();
+    auto graph = BuildP0DirectConstConvAddGraph({"Conv2D", "BiasAdd", {64}, {1, 64, 4, 4}, FORMAT_NCHW, "NCHW"});
+    ASSERT_NE(graph, nullptr);
+    RunPass(graph, SUCCESS);
+    EXPECT_EQ(CountNodes(graph, "BiasAdd"), 0);
+    EXPECT_EQ(CountNodes(graph, "Conv2D"), 1);
     ClearPlatform();
 }
 

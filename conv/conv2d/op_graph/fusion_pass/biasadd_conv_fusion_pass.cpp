@@ -73,6 +73,25 @@ bool IsConstCandidate(const GNode& consumer, int32_t inputIndex)
     return consumer.GetInputConstData(inputIndex, probe) == GRAPH_SUCCESS;
 }
 
+// Ascend950-only guard: a 1D Add bias must align with the conv output channel axis. The channel
+// axis is the last axis only for NHWC/NDHWC, so NCHW/HWCN/NCDHW keep their legacy behavior.
+bool IsAddChannelAxisLast(const TensorDesc& convOutputDesc, const AscendString& convType)
+{
+    const auto format = convOutputDesc.GetOriginFormat();
+    if (convType == CONV2D || convType == DEPTHWISE_CONV2D) {
+        return format == FORMAT_NHWC;
+    }
+    if (convType == CONV3D) {
+        return format == FORMAT_NDHWC;
+    }
+    return false;
+}
+
+bool IsAscend950Platform(const PlatformInfo& platformInfo)
+{
+    return platformInfo.str_info.short_soc_version.rfind("Ascend950", 0) == 0;
+}
+
 // Conv2D/DepthwiseConv2D/Conv3D require the bias channel dim to match Cout
 bool CheckCoutMatch(const TensorDesc& convOutputDesc, const AscendString& convType, int64_t biasDim,
                     int64_t& expectedCout)
@@ -108,7 +127,7 @@ bool CheckCoutMatch(const TensorDesc& convOutputDesc, const AscendString& convTy
 }
 
 bool NormalizeConstShape(const TensorDesc& convOutputDesc, const TensorDesc& biasDesc, const AscendString& convType,
-                         std::vector<int64_t>& normalizedShape, int64_t& expectedCout)
+                         bool restrictAdd1D, std::vector<int64_t>& normalizedShape, int64_t& expectedCout)
 {
     const auto dims = biasDesc.GetShape().GetDims();
     if (dims.empty()) {
@@ -116,6 +135,10 @@ bool NormalizeConstShape(const TensorDesc& convOutputDesc, const TensorDesc& bia
     }
     if (dims.size() == 1U) {
         if (!CheckCoutMatch(convOutputDesc, convType, dims[0], expectedCout)) {
+            return false;
+        }
+        if (restrictAdd1D && !IsAddChannelAxisLast(convOutputDesc, convType)) {
+            OP_LOGD(FUSION_NAME, "Add 1D bias is not aligned to the last channel axis on Ascend950, no fusion.");
             return false;
         }
         normalizedShape = dims;
@@ -143,7 +166,7 @@ bool NormalizeConstShape(const TensorDesc& convOutputDesc, const TensorDesc& bia
     return true;
 }
 
-bool CheckConstBias(const GNode& conv, const Tensor& biasTensor, const AscendString& convType)
+bool CheckConstBias(const GNode& conv, const Tensor& biasTensor, const AscendString& convType, bool restrictAdd1D)
 {
     TensorDesc convOutputDesc;
     FUSION_PASS_CHECK(conv.GetOutputDesc(0, convOutputDesc) != GRAPH_SUCCESS,
@@ -151,7 +174,8 @@ bool CheckConstBias(const GNode& conv, const Tensor& biasTensor, const AscendStr
     std::vector<int64_t> normalizedShape;
     int64_t expectedCout = UNKNOWN_DIM_SENTINEL;
     FUSION_PASS_CHECK(
-        !NormalizeConstShape(convOutputDesc, biasTensor.GetTensorDesc(), convType, normalizedShape, expectedCout),
+        !NormalizeConstShape(convOutputDesc, biasTensor.GetTensorDesc(), convType, restrictAdd1D, normalizedShape,
+                             expectedCout),
         OP_LOGD(FUSION_NAME, "Const bias dim num %zu, expected Cout %ld, conv output format %s, no fusion.",
                 biasTensor.GetTensorDesc().GetShape().GetDimNum(), static_cast<long>(expectedCout),
                 GeFormatToString(convOutputDesc.GetOriginFormat()).c_str()),
@@ -159,7 +183,7 @@ bool CheckConstBias(const GNode& conv, const Tensor& biasTensor, const AscendStr
     return true;
 }
 
-bool CheckPlaceholderBias(const GNode& conv, const GNode& addNode, const AscendString& convType)
+bool CheckPlaceholderBias(const GNode& conv, const GNode& addNode, const AscendString& convType, bool restrictAdd1D)
 {
     const auto source = addNode.GetInDataNodesAndPortIndexs(ADD_BIAS_INPUT_INDEX).first;
     FUSION_PASS_CHECK(convType == CONV3D, OP_LOGD(FUSION_NAME, "Conv3D does not support Placeholder fusion."),
@@ -188,6 +212,11 @@ bool CheckPlaceholderBias(const GNode& conv, const GNode& addNode, const AscendS
                       OP_LOGD(FUSION_NAME, "Placeholder bias length %ld mismatches Cout %ld, no fusion.",
                               static_cast<long>(dims[0]), static_cast<long>(expectedCout)),
                       return false);
+    if (restrictAdd1D && !IsAddChannelAxisLast(convOutputDesc, convType)) {
+        OP_LOGD(FUSION_NAME,
+                "Add placeholder 1D bias is not aligned to the last channel axis on Ascend950, no fusion.");
+        return false;
+    }
     OP_LOGD(FUSION_NAME, "Platform supports direct Conv and Placeholder bias fusion.");
     return true;
 }
@@ -274,7 +303,8 @@ bool GetReplacementBiasShape(const GNode& conv, const GNode& biasConsumer, int32
                       OP_LOGD(FUSION_NAME, "Get Const bias data failed."), return false);
 
     int64_t expectedCout = UNKNOWN_DIM_SENTINEL;
-    NormalizeConstShape(convOutputDesc, tensor.GetTensorDesc(), convType, normalizedShape, expectedCout);
+    // The match phase already applied the Ascend950 Add 1D axis restriction.
+    NormalizeConstShape(convOutputDesc, tensor.GetTensorDesc(), convType, false, normalizedShape, expectedCout);
     return true;
 }
 
@@ -339,6 +369,7 @@ void AABiasaddConvFusion::InitMember()
     addNodeName.clear();
     convInputPortOfAdd = -1;
     biasInputIndex = -1;
+    isAddNode = false;
     isReversedAdd = false;
     isReshapeMode = false;
     reshapeHasOtherConsumer = false;
@@ -370,6 +401,7 @@ bool AABiasaddConvFusion::ResolveMatchStructure(const AscendString& addType)
     FUSION_PASS_CHECK(convInputPortOfAdd < 0, OP_LOGD(FUSION_NAME, "Get conv input port of add failed, no fusion."),
                       return false);
     const bool isAdd = addType == ADD;
+    isAddNode = isAdd;
     if (addType == BIASADD) {
         FUSION_PASS_CHECK(convInputPortOfAdd != ADD_CONV_INPUT_INDEX,
                           OP_LOGD(FUSION_NAME, "Reversed BiasAdd input order is not supported, no fusion."),
@@ -486,6 +518,7 @@ bool AABiasaddConvFusion::MeetRequirements(const GNode& convNode)
                       OP_LOGD(FUSION_NAME, "Conv already has bias, no fusion."), return false);
     PlatformInfo platformInfo;
     FUSION_PASS_CHECK_NOLOG(!QueryPlatform(platformInfo), return false);
+    const bool restrictAdd1D = isAddNode && IsAscend950Platform(platformInfo);
     if (isReshapeMode) {
         return CheckReshapeBias(convNode, *reshapeNode);
     }
@@ -515,7 +548,7 @@ bool AABiasaddConvFusion::MeetRequirements(const GNode& convNode)
     if (IsConstCandidate(*addNode, biasInputIndex)) {
         Tensor biasTensor;
         if (addNode->GetInputConstData(biasInputIndex, biasTensor) == GRAPH_SUCCESS) {
-            return CheckConstBias(convNode, biasTensor, convType);
+            return CheckConstBias(convNode, biasTensor, convType, restrictAdd1D);
         }
     }
 
@@ -524,7 +557,7 @@ bool AABiasaddConvFusion::MeetRequirements(const GNode& convNode)
                       return false);
     const bool supportsFixPipe = SupportsFixPipe(platformInfo);
     if (supportsFixPipe) {
-        return CheckPlaceholderBias(convNode, *addNode, convType);
+        return CheckPlaceholderBias(convNode, *addNode, convType, restrictAdd1D);
     }
     return false;
 }

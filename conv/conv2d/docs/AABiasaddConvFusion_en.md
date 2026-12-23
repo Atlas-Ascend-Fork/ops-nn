@@ -38,6 +38,7 @@ This fusion rule fuses the Conv convolution operator that does not contain Bias 
 - The number of input data edges of the convolution operator must be greater than or equal to 1.
 - When the convolution operator already has a Bias, fusion is not supported.
 - The scenario where the bias shape is unknown (dynamic shape) is not supported. The bias shape supports the reshape scenario of 1D (the dimension value equals the number C of convolution output channels) or 4D (at least 4 dimension values are 1).
+- On Ascend950, for ordinary `Add` (Const/Placeholder/Reversed) fusion, a 1D bias is supported only when the channel axis of the convolution output is the last axis (NHWC/NDHWC). For NCHW/HWCN/NCDHW, the 1D bias broadcasts along the last axis and is not fused. R mode (Conv3D+Add+Reshape) is not handled this time; other SoCs keep the legacy rule.
 
 ## Supported Products
 

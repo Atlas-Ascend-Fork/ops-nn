@@ -82,6 +82,7 @@ private:
     std::string addNodeName;
     int32_t convInputPortOfAdd = -1;
     int32_t biasInputIndex = -1;
+    bool isAddNode = false;
     bool isReversedAdd = false;
     bool isReshapeMode = false;
     bool reshapeHasOtherConsumer = false;
