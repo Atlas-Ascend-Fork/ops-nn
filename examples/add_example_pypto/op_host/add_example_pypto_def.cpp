@@ -63,9 +63,11 @@ public:
             // opFile.value必须与PyPTO kernel文件名(op_kernel/add_example_pypto.py)以及
             // enable_pypto_kernel(add_example_pypto)保持一致
             .ExtendCfgInfo("opFile.value", "add_example_pypto");
-        // 仅注册ascend950。PyPTO按平台自动推导arch(本toolkit下为a5/dav-c310)，与ascend950匹配；
+        // 注册ascend950与ascend960dt。编译kernel二进制时cmake按所编soc导出PYPTOPRO_JIT_ARCH
+        // (ascend950对应3510，ascend960dt对应9201)，映射见scripts/util/pypto_codegen.py的_ARCH_MAP；
         // 若需支持a3(ascend910b/ascend910_93)，需在@pl.jit中显式指定arch并确认kernel指令集可用。
         this->AICore().AddConfig("ascend950", aicoreConfig);
+        this->AICore().AddConfig("ascend960dt", aicoreConfig);
     }
 };
 OP_ADD(AddExamplePypto); // 注册算子到算子信息库

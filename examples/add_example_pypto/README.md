@@ -56,15 +56,15 @@ host 与 kernel 因此共享同一份 tiling 布局与 tiling key 位分配，�
 
 ## 芯片与 arch
 
-PyPTO 的 codegen arch 由平台自动推导，pypto-pro 仅支持 `dav-3510` arch（canonical token 为
-`__NPU_ARCH__` 版本号 `3510`）。本算子只注册了 `ascend950`，与当前 toolkit 自动推导的 arch 一致。
-编译 kernel 二进制时，cmake 会按所编 soc 导出 `PYPTOPRO_JIT_ARCH`（`ascend950` → `3510`），
+PyPTO 的 codegen arch 由平台自动推导，pypto-pro 支持 `dav-3510` 与 `dav-9201` 两个 arch（canonical token 为
+`__NPU_ARCH__` 版本号 `3510` 与 `9201`）。本算子注册了 `ascend950` 与 `ascend960dt`。
+编译 kernel 二进制时，cmake 会按所编 soc 导出 `PYPTOPRO_JIT_ARCH`（`ascend950` → `3510`，`ascend960dt` → `9201`），
 将 codegen arch 显式固定为目标芯片。
 
 ## 运行验证
 
 ```bash
-# 编译（仅支持ascend950）
+# 编译（支持 ascend950 与 ascend960dt）
 bash build.sh --pkg --soc=ascend950 --ops=add_example_pypto -j16
 
 # 安装

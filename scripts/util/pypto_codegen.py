@@ -48,9 +48,10 @@ def _disable_bytecode_writes():
 
 
 # soc (ASCEND_COMPUTE_UNIT, lowercased) -> pypto arch token used by PYPTOPRO_JIT_ARCH.
-# pypto-pro only supports the dav-3510 arch; its canonical token is "3510".
+# pypto-pro supports the dav-3510 and dav-9201 archs; their canonical tokens are "3510" and "9201".
 _ARCH_MAP = {
     "ascend950": "3510",
+    "ascend960dt": "9201",
 }
 
 

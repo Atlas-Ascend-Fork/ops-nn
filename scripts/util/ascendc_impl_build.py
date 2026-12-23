@@ -21,6 +21,7 @@ from typing import List
 
 import opdesc_parser
 import const_var
+from pypto_codegen import _ARCH_MAP
 
 PYF_PATH = os.path.dirname(os.path.realpath(__file__))
 
@@ -289,7 +290,14 @@ PYPTO_COMPILE_OP_API = """
         attrs = __attrs__, impl_mode = impl_mode, origin_inputs=[{}], origin_outputs = [{}],\\
                 param_type_dynamic = {}, mc2_ctx = {}, param_type_list = {}, init_value_list = {},\\
                 output_shape_depend_on_compute = {})
-    pypto_compile_op(src, origin_func_name, op_info, options, code_channel, '{}')
+    arch = os.environ.get("PYPTOPRO_JIT_ARCH")
+    if not arch:
+        soc = get_soc_spec("SHORT_SOC_VERSION").lower()
+        arch = {}.get(soc)
+        if not arch:
+            raise RuntimeError("cannot resolve pypto arch for soc '" + soc + \\
+                "'; set PYPTOPRO_JIT_ARCH explicitly")
+    pypto_compile_op(src, origin_func_name, op_info, options, code_channel, '{}', arch=arch)
 """
 
 PYPTO_IMPORT_HEADER = """
@@ -690,6 +698,7 @@ class AdpBuilder(opdesc_parser.OpDesc):
                     self.input_type + self.output_type,
                     self.output_init_value,
                     self.output_shape_depend_on_compute,
+                    repr(_ARCH_MAP),
                     self.op_compile_option,
                 )
             )
