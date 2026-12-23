@@ -267,17 +267,12 @@ The first-phase API performs input parameter validation and returns an error in 
   <tr>
     <td>ACLNN_ERR_PARAM_NULLPTR</td>
     <td>161001</td>
-    <td><ul><li>self is a null pointer.</li><li>When quantMode is static, inputScaleOptional and inputOffsetOptional are null pointers.</li></ul></td>
+    <td><ul><li>self, quantMode, approximate, roundMode, or y is a null pointer.</li><li>When quantMode is static, inputScaleOptional is a null pointer.</li><li>When quantMode is dynamic, outScaleOptional is a null pointer.</li></ul></td>
   </tr>
   <tr>
     <td>ACLNN_ERR_PARAM_INVALID</td>
     <td>161002</td>
-      <td><ul><li>self, inputScaleOptional, inputOffsetOptional, y, or outScaleOptional is an empty tensor.</li><li>The data type of self, inputScaleOptional, inputOffsetOptional, y, or outScaleOptional is not within the supported range.</li><li>approximate, quantMode, roundMode, or dstType is not within the supported range.</li><li>The shape of self, inputScaleOptional, inputOffsetOptional, y, or outScaleOptional does not meet the verification conditions.</li></ul></td>
-  </tr>
-  <tr>
-    <td rowspan="1">ACLNN_ERR_RUNTIME_ERROR</td>
-    <td rowspan="1">361001</td>
-    <td>The current platform is not within the range of supported platforms.</td>
+      <td><ul><li>self, inputScaleOptional, inputOffsetOptional, y, or outScaleOptional is an empty tensor.</li><li>The data type of self, inputScaleOptional, inputOffsetOptional, y, or outScaleOptional is not within the supported range.</li><li>approximate, quantMode, roundMode, or dstType is not within the supported range.</li><li>The shape of self, inputScaleOptional, inputOffsetOptional, y, or outScaleOptional does not meet the verification conditions.</li><li>The current platform is not within the range of supported platforms.</li></ul></td>
   </tr>
 </tbody>
 </table>
