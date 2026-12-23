@@ -221,13 +221,21 @@ ge::graphStatus AscendAntiQuantV2Regbase::CheckAttrs(const gert::Shape& xShape)
     auto* attrs = context_->GetAttrs();
     OP_CHECK_NULL_WITH_CONTEXT(context_, attrs);
     // get dstType
-    const int32_t* dstType = attrs->GetAttrPointer<int32_t>(ATTR_DST_TYPE_INDEX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, dstType);
-    dstType_ = *dstType;
+    const int64_t* dstType = attrs->GetAttrPointer<int64_t>(ATTR_DST_TYPE_INDEX);
+    if (dstType == nullptr) {
+        OP_LOGD(context_->GetNodeName(), "dst_type attr is unset; use op-def default DT_FLOAT16.");
+        dstType_ = static_cast<int32_t>(ge::DT_FLOAT16);
+    } else {
+        dstType_ = static_cast<int32_t>(*dstType);
+    }
     // get sqrtMode
     const auto* sqrtMode = attrs->GetAttrPointer<bool>(ATTR_SQRT_MODE_INDEX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, sqrtMode);
-    sqrtMode_ = static_cast<int16_t>(*sqrtMode);
+    if (sqrtMode == nullptr) {
+        OP_LOGD(context_->GetNodeName(), "sqrt_mode attr is unset; use op-def default false.");
+        sqrtMode_ = 0;
+    } else {
+        sqrtMode_ = static_cast<int16_t>(*sqrtMode ? 1 : 0);
+    }
 
     int32_t xDimNum = static_cast<int32_t>(xShape.GetDimNum());
     const std::string xShapeStr = Ops::Base::ToString(xShape);

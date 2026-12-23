@@ -7,6 +7,9 @@
  * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
  * See LICENSE in the root of the software repository for the full text of the License.
  */
+#include <string>
+#include <utility>
+#include <vector>
 #include "gtest/gtest.h"
 #include "ut_op_common.h"
 #include "infershape_test_util.h"
@@ -48,4 +51,77 @@ TEST_F(AscendAntiQuantV2Proto, AscendAntiQuantV2_proto_0)
     ASSERT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_SUCCESS);
     gert::Shape* output = holder.GetContext<gert::InferShapeContext>()->GetOutputShape(0);
     ASSERT_EQ(Ops::Base::ToString(*output), "[1, 64]");
+}
+
+namespace {
+ge::graphStatus RunInferDataType(bool includeDstType, int64_t dstTypeValue, ge::DataType& outDtype)
+{
+    auto impl = gert::OpImplRegistry::GetInstance().GetOpImpl("AscendAntiQuantV2");
+    if (impl == nullptr || impl->infer_datatype == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
+    ge::DataType xDtype = ge::DT_INT8;
+    ge::DataType scaleDtype = ge::DT_FLOAT;
+    ge::DataType yDtype = ge::DT_FLOAT16;
+    std::vector<std::pair<std::string, Ops::NN::AnyValue>> attrs;
+    if (includeDstType) {
+        attrs.emplace_back("dst_type", Ops::NN::AnyValue::CreateFrom<int64_t>(dstTypeValue));
+        attrs.emplace_back("sqrt_mode", Ops::NN::AnyValue::CreateFrom<bool>(false));
+    }
+    auto holder = gert::InferDataTypeContextFaker()
+                      .IrInputNum(3)
+                      .NodeIoNum(3, 1)
+                      .NodeInputTd(0, xDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, scaleDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, scaleDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, yDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .InputDataTypes({&xDtype, &scaleDtype, &scaleDtype})
+                      .OutputDataTypes({&yDtype})
+                      .NodeAttrs(attrs)
+                      .Build();
+    auto context = holder.GetContext<gert::InferDataTypeContext>();
+    const ge::graphStatus ret = impl->infer_datatype(context);
+    if (ret == ge::GRAPH_SUCCESS) {
+        outDtype = context->GetOutputDataType(0);
+    }
+    return ret;
+}
+} // namespace
+
+TEST_F(AscendAntiQuantV2Proto, AscendAntiQuantV2_infer_dtype_missing_dst_type_uses_default)
+{
+    ge::DataType outDtype = ge::DT_UNDEFINED;
+    ASSERT_EQ(RunInferDataType(false, 0, outDtype), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(outDtype, ge::DT_FLOAT16);
+}
+
+TEST_F(AscendAntiQuantV2Proto, AscendAntiQuantV2_infer_dtype_explicit_dst_type_is_honored)
+{
+    ge::DataType outDtype = ge::DT_UNDEFINED;
+    ASSERT_EQ(RunInferDataType(true, static_cast<int64_t>(ge::DT_BF16), outDtype), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(outDtype, ge::DT_BF16);
+}
+
+TEST_F(AscendAntiQuantV2Proto, AscendAntiQuantV2_infer_shape_missing_output_returns_failed)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("AscendAntiQuantV2")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+    gert::StorageShape xShape = {{1, 64}, {}};
+    gert::StorageShape sShape = {{64}, {}};
+    gert::StorageShape yShape = {{}, {}};
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(3, 1)
+                      .IrInstanceNum({1, 1, 1}, {1})
+                      .NodeInputTd(0, ge::DT_INT8, ge::Format::FORMAT_ND, ge::Format::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_FLOAT, ge::Format::FORMAT_ND, ge::Format::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_FLOAT, ge::Format::FORMAT_ND, ge::Format::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT16, ge::Format::FORMAT_ND, ge::Format::FORMAT_ND)
+                      .InputShapes({&xShape, &sShape, &sShape})
+                      .OutputShapes({&yShape})
+                      .Build();
+    auto context = holder.GetContext<gert::InferShapeContext>();
+    ASSERT_NE(context, nullptr);
+    reinterpret_cast<gert::KernelContext*>(context)->GetOutput(0)->Set(nullptr, nullptr);
+    ASSERT_EQ(context->GetOutputShape(0), nullptr);
+    EXPECT_EQ(inferShapeFunc(context), ge::GRAPH_FAILED);
 }

@@ -26,6 +26,7 @@ static graphStatus InferShapeForAscendAntiQuantV2(gert::InferShapeContext* conte
     OP_CHECK_NULL_WITH_CONTEXT(context, inputXShape);
 
     gert::Shape* outputShape = context->GetOutputShape(0);
+    OP_CHECK_NULL_WITH_CONTEXT(context, outputShape);
 
     *outputShape = *inputXShape;
     OP_LOGD(context->GetNodeName(), "End to do InferShapeForAscendAntiQuantV2");
@@ -34,10 +35,19 @@ static graphStatus InferShapeForAscendAntiQuantV2(gert::InferShapeContext* conte
 
 static ge::graphStatus InferDataTypeForAscendAntiQuantV2(gert::InferDataTypeContext* context)
 {
+    if (context == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
     OP_LOGD(context->GetNodeName(), "Begin to do InferDataTypeForAscendAntiQuantV2");
-    const int32_t* dstDtype = context->GetAttrs()->GetAttrPointer<int32_t>(g_AttrDstType);
-    OP_CHECK_NULL_WITH_CONTEXT(context, dstDtype);
-    ge::DataType outDtype = static_cast<ge::DataType>(*dstDtype);
+    auto attrs = context->GetAttrs();
+    OP_CHECK_NULL_WITH_CONTEXT(context, attrs);
+    const int64_t* dstDtype = attrs->GetAttrPointer<int64_t>(g_AttrDstType);
+    ge::DataType outDtype = ge::DT_FLOAT16;
+    if (dstDtype == nullptr) {
+        OP_LOGD(context->GetNodeName(), "dst_type attr is unset; use op-def default DT_FLOAT16.");
+    } else {
+        outDtype = static_cast<ge::DataType>(*dstDtype);
+    }
     context->SetOutputDataType(0, outDtype);
     OP_LOGD(context->GetNodeName(), "End to do InferDataTypeForAscendAntiQuantV2");
     return ge::GRAPH_SUCCESS;

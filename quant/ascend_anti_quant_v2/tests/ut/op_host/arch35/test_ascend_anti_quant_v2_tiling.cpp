@@ -1146,9 +1146,10 @@ struct AntiQuantCase {
     int64_t dstType = 1;
     bool sqrtMode = false;
     bool hasOffset = true;
+    bool includeAttrs = true;
 };
 
-static ge::graphStatus RunAntiQuantTiling(AntiQuantCase& c)
+static ge::graphStatus RunAntiQuantTiling(AntiQuantCase& c, uint64_t* tilingKey = nullptr)
 {
     fe::PlatFormInfos platform_info;
     map<string, string> soc_infos;
@@ -1216,11 +1217,11 @@ static ge::graphStatus RunAntiQuantTiling(AntiQuantCase& c)
     if (c.hasOffset) {
         builder.NodeInputTd(2, c.offsetDtype, ge::FORMAT_ND, ge::FORMAT_ND);
     }
-    builder.NodeOutputTd(0, c.yDtype, ge::FORMAT_ND, ge::FORMAT_ND)
-        .NodeAttrs({{"dst_type", Ops::NN::AnyValue::CreateFrom<int64_t>(c.dstType)},
-                    {"sqrt_mode", Ops::NN::AnyValue::CreateFrom<bool>(c.sqrtMode)}})
-        .TilingData(param.get())
-        .Workspace(ws_size);
+    builder.NodeOutputTd(0, c.yDtype, ge::FORMAT_ND, ge::FORMAT_ND).TilingData(param.get()).Workspace(ws_size);
+    if (c.includeAttrs) {
+        builder.NodeAttrs({{"dst_type", Ops::NN::AnyValue::CreateFrom<int64_t>(c.dstType)},
+                           {"sqrt_mode", Ops::NN::AnyValue::CreateFrom<bool>(c.sqrtMode)}});
+    }
     auto holder = builder.Build();
     auto* context = holder.GetContext<gert::TilingContext>();
     if (context == nullptr || context->GetPlatformInfo() == nullptr) {
@@ -1231,7 +1232,11 @@ static ge::graphStatus RunAntiQuantTiling(AntiQuantCase& c)
     context->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
     context->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
     context->GetPlatformInfo()->SetPlatformRes("version", socversions);
-    return tiling_func(context);
+    const ge::graphStatus status = tiling_func(context);
+    if (tilingKey != nullptr && status == ge::GRAPH_SUCCESS) {
+        *tilingKey = context->GetTilingKey();
+    }
+    return status;
 }
 
 static void ExpectSingleError(const std::string& code, const std::initializer_list<std::string>& parts)
@@ -1424,4 +1429,42 @@ TEST_F(AscendAntiQuantV2Tiling, ascend_anti_quant_v2_error_scale_offset_rank_mis
     (void)ErrorManager::GetInstance().GetRawErrorMessages();
     EXPECT_EQ(RunAntiQuantTiling(c), ge::GRAPH_FAILED);
     ExpectSingleError("EZ0010", {"scale, offset", "the shape of scale and offset must be the same"});
+}
+
+TEST_F(AscendAntiQuantV2Tiling, ascend_anti_quant_v2_missing_optional_attrs_950_9)
+{
+    AntiQuantCase c;
+    c.xShape = {{4, 10}, {4, 10}};
+    c.scaleShape = {{10}, {10}};
+    c.offsetShape = {{10}, {10}};
+    c.yShape = {{4, 10}, {4, 10}};
+    c.includeAttrs = false;
+    uint64_t missingAttrsKey = 0;
+    EXPECT_EQ(RunAntiQuantTiling(c, &missingAttrsKey), ge::GRAPH_SUCCESS);
+
+    AntiQuantCase explicitDefaults = c;
+    explicitDefaults.includeAttrs = true;
+    explicitDefaults.dstType = static_cast<int64_t>(ge::DT_FLOAT16);
+    explicitDefaults.sqrtMode = false;
+    uint64_t explicitDefaultsKey = 0;
+    EXPECT_EQ(RunAntiQuantTiling(explicitDefaults, &explicitDefaultsKey), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(missingAttrsKey, explicitDefaultsKey);
+
+    AntiQuantCase explicitSqrtMode = explicitDefaults;
+    explicitSqrtMode.sqrtMode = true;
+    uint64_t explicitSqrtModeKey = 0;
+    EXPECT_EQ(RunAntiQuantTiling(explicitSqrtMode, &explicitSqrtModeKey), ge::GRAPH_SUCCESS);
+    EXPECT_NE(missingAttrsKey, explicitSqrtModeKey);
+}
+
+TEST_F(AscendAntiQuantV2Tiling, ascend_anti_quant_v2_missing_optional_attrs_still_checks_y_dtype)
+{
+    AntiQuantCase c;
+    c.xShape = {{4, 10}, {4, 10}};
+    c.scaleShape = {{10}, {10}};
+    c.offsetShape = {{10}, {10}};
+    c.yShape = {{4, 10}, {4, 10}};
+    c.yDtype = ge::DT_BF16;
+    c.includeAttrs = false;
+    EXPECT_EQ(RunAntiQuantTiling(c), ge::GRAPH_FAILED);
 }
