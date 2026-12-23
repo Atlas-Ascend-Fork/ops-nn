@@ -23,6 +23,7 @@
 - [flat_quant](../../matmul/flat_quant/docs/torchapi_flat_quant.md)
 - [rotate_quant](../../matmul/rotate_quant/docs/torchapi_rotate_quant.md)
 - [matmul_emu_split_weight](../../matmul/matmul_emu_split_weight/docs/torchapi_matmul_emu_split_weight.md)
+- [chunk_loss](../../loss/chunk_loss/docs/torchapi_chunk_loss.md)
 - [cross_entropy_sum_exp_and_index_logit](../../loss/cross_entropy_sum_exp_and_index_logit/docs/torchapi_cross_entropy_sum_exp_and_index_logit.md)
 - [inplace_cross_entropy_sum_exp_and_index_logit](../../loss/inplace_cross_entropy_sum_exp_and_index_logit/docs/torchapi_inplace_cross_entropy_sum_exp_and_index_logit.md)
 - [mx_to_block_mx_quant](../../quant/mx_to_block_mx_quant/docs/torchapi_mx_to_block_mx_quant.md)
