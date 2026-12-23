@@ -231,8 +231,8 @@ aclnnStatus aclnnBinaryCrossEntropyWithLogitsBackward(
       <td>The input gradOutput, self, target, or out is a null pointer.</td>
       </tr>
       <tr>
-      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="6">161002</td>
+      <td rowspan="9">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="9">161002</td>
       <td>The data types and data formats of gradOutput, self, target, and out are not within the supported range.</td>
       </tr>
       <tr>
@@ -249,6 +249,15 @@ aclnnStatus aclnnBinaryCrossEntropyWithLogitsBackward(
       </tr>
       <tr>
       <td>The value of reduction is not 0, 1, or 2.</td>
+      </tr>
+      <tr>
+      <td>The data formats of self, target, and out are inconsistent.</td>
+      </tr>
+      <tr>
+      <td>The data type of out is inconsistent with that of target.</td>
+      </tr>
+      <tr>
+      <td>The data types of gradOutput, self, target, weightOptional, and posWeightOptional cannot be promoted, or the promoted data type cannot be converted to the data type of out.</td>
       </tr>
     </tbody>
     </table>
@@ -299,6 +308,15 @@ aclnnStatus aclnnBinaryCrossEntropyWithLogitsBackward(
 ## Constraints
 
 - Input data types: The data types of gradOutput, self, target, weightOptional, and posWeightOptional do not need to be consistent with each other. They are promoted to a common type (promote) before computation, and the promoted type must be convertible to the data type of out. The data type of out must be consistent with that of target.
+
+- Data types supported on each product:
+
+  <!-- npu="950,960,A3,910b" id8 -->
+  - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>, <term>Atlas A2 products</term>, <term>Atlas A3 products</term>: gradOutput, self, target, weightOptional, posWeightOptional, and out support FLOAT, FLOAT16, and BFLOAT16.
+  <!-- end id8 -->
+  <!-- npu="910,310p" id9 -->
+  - <term>Atlas inference products</term>, <term>Atlas training products</term>: gradOutput, self, target, weightOptional, posWeightOptional, and out support FLOAT and FLOAT16. BFLOAT16 is not supported. Passing in BFLOAT16 returns 161002.
+  <!-- end id9 -->
 
 - Deterministic computation:
 

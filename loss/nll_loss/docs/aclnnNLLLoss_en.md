@@ -288,6 +288,7 @@ aclnnStatus aclnnNLLLoss(
 ## Constraints
 
 - Empty input scenario: when the number of elements of self is 0, reduction mean outputs NaN, sum outputs 0, and totalWeightOut is 0; when reduction is none, the output is not written.
+- For non-empty input, when reduction is mean and totalWeight is 0 (for example, all targets equal ignoreIndex or all weights are 0), the output is NaN and totalWeightOut is 0.
 - When the class dimension C of self is 0 and target is non-empty, the input is invalid and the API returns error 161002.
 - Each element of target should be in the range [0, C-1] or equal to ignoreIndex; elements equal to ignoreIndex do not participate in the loss computation. The current implementation does not explicitly validate out-of-range values, so the behavior for out-of-range values is outside the public contract.
 - ignoreIndex should take an integer outside [0, C-1] that is comparable with the target data type.

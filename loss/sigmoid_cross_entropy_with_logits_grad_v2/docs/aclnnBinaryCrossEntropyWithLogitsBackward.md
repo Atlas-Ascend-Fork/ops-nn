@@ -231,8 +231,8 @@ aclnnStatus aclnnBinaryCrossEntropyWithLogitsBackward(
       <td>传入的gradOutput、self、target、out为空指针。</td>
       </tr>
       <tr>
-      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="6">161002</td>
+      <td rowspan="9">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="9">161002</td>
       <td>gradOutput、self、target、out的数据类型和数据格式不在支持的范围内。</td>
       </tr>
       <tr>
@@ -249,6 +249,15 @@ aclnnStatus aclnnBinaryCrossEntropyWithLogitsBackward(
       </tr>
       <tr>
       <td>reduction的值非0、1、2三值之一。</td>
+      </tr>
+      <tr>
+      <td>self、target、out的数据格式不一致。</td>
+      </tr>
+      <tr>
+      <td>out的数据类型与target不一致。</td>
+      </tr>
+      <tr>
+      <td>gradOutput、self、target、weightOptional、posWeightOptional的数据类型无法进行类型提升（promote），或提升后的数据类型无法转换为out的数据类型。</td>
       </tr>
     </tbody>
     </table>
@@ -299,6 +308,15 @@ aclnnStatus aclnnBinaryCrossEntropyWithLogitsBackward(
 ## 约束说明
 
 - 输入数据类型：gradOutput、self、target、weightOptional、posWeightOptional的数据类型无需保持一致，内部会统一做类型提升（promote）后再计算，要求提升后的数据类型可转换为out的数据类型；out的数据类型必须与target保持一致。
+
+- 各产品支持的数据类型：
+
+  <!-- npu="950,960,A3,910b" id9 -->
+  - <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：gradOutput、self、target、weightOptional、posWeightOptional、out的数据类型支持FLOAT、FLOAT16、BFLOAT16。
+  <!-- end id9 -->
+  <!-- npu="910,310p" id10 -->
+  - <term>Atlas推理系列产品</term>、<term>Atlas训练系列产品</term>：gradOutput、self、target、weightOptional、posWeightOptional、out的数据类型支持FLOAT、FLOAT16，不支持BFLOAT16。传入BFLOAT16将返回161002。
+  <!-- end id10 -->
 
 - 确定性计算：
 

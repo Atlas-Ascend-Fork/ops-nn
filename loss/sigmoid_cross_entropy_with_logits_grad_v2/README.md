@@ -14,7 +14,7 @@
 
 ## 功能说明
 
-将输入`self`执行`logits`计算，将得到的值与标签值`target`一起进行`BCELoss`的反向传播计算。
+将输入`predict`执行`logits`计算，将得到的值与标签值`target`一起进行`BCELoss`的反向传播计算。
 
 ## 参数说明
 
@@ -35,14 +35,7 @@
   </tr></thead>
 <tbody>
   <tr>
-    <td class="tg-0lax">gradOutput</td>
-    <td class="tg-0lax">输入</td>
-    <td class="tg-0lax">网络反向传播前一步的梯度值。</td>
-    <td class="tg-0lax">FLOAT16、FLOAT、BFLOAT16</td>
-    <td class="tg-0lax">ND</td>
-  </tr>
-  <tr>
-    <td class="tg-0lax">self</td>
+    <td class="tg-0lax">predict</td>
     <td class="tg-0lax">输入</td>
     <td class="tg-0lax">网络正向前一层的计算结果。</td>
     <td class="tg-0lax">FLOAT16、FLOAT、BFLOAT16</td>
@@ -56,32 +49,39 @@
     <td class="tg-0lax">ND</td>
   </tr>
   <tr>
-    <td class="tg-0lax">weightOptional</td>
+    <td class="tg-0lax">dout</td>
     <td class="tg-0lax">输入</td>
-    <td class="tg-0lax">二分交叉熵权重，shape可以broadcast到self的shape</td>
+    <td class="tg-0lax">网络反向传播前一步的梯度值。</td>
     <td class="tg-0lax">FLOAT16、FLOAT、BFLOAT16</td>
     <td class="tg-0lax">ND</td>
   </tr>
   <tr>
-    <td class="tg-0lax">posWeightOptional</td>
-    <td class="tg-0lax">输入</td>
-    <td class="tg-0lax">正类的权重。</td>
+    <td class="tg-0lax">weight</td>
+    <td class="tg-0lax">输入（可选）</td>
+    <td class="tg-0lax">二分交叉熵权重，shape可以broadcast到predict的shape。为空时，按predict的shape创建全1的Tensor。</td>
+    <td class="tg-0lax">FLOAT16、FLOAT、BFLOAT16</td>
+    <td class="tg-0lax">ND</td>
+  </tr>
+  <tr>
+    <td class="tg-0lax">pos_weight</td>
+    <td class="tg-0lax">输入（可选）</td>
+    <td class="tg-0lax">正类的权重。为空时，按predict的shape创建全1的Tensor。</td>
     <td class="tg-0lax">FLOAT16、FLOAT、BFLOAT16</td>
     <td class="tg-0lax">ND</td>
   </tr>
   <tr>
     <td class="tg-0lax">reduction</td>
-    <td class="tg-0lax">输入</td>
+    <td class="tg-0lax">属性</td>
     <td class="tg-0lax">表示对二元交叉熵反向求梯度计算结果做的reduce操作。</td>
-    <td class="tg-0lax">INT64</td>
+    <td class="tg-0lax">STRING（可选，默认值为"mean"），取值范围为none、mean、sum</td>
     <td class="tg-0lax">-</td>
   </tr>
   <tr>
-    <td class="tg-0lax">out</td>
+    <td class="tg-0lax">gradient</td>
     <td class="tg-0lax">输出</td>
     <td class="tg-0lax">存储梯度计算结果。</td>
     <td class="tg-0lax">与target保持一致</td>
-    <td class="tg-0lax">与self保持一致</td>
+    <td class="tg-0lax">与predict保持一致</td>
   </tr>
 </tbody></table>
 

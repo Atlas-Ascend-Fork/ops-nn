@@ -16,7 +16,7 @@ English | [简体中文](./README.md)
 
 ## Function
 
-Performs the `logits` computation on input `self`, and performs the backward propagation computation of `BCELoss` on the obtained value together with the label value `target`.
+Performs the `logits` computation on input `predict`, and performs the backward propagation computation of `BCELoss` on the obtained value together with the label value `target`.
 
 ## Parameters
 
@@ -37,14 +37,7 @@ Performs the `logits` computation on input `self`, and performs the backward pro
   </tr></thead>
 <tbody>
   <tr>
-    <td class="tg-0lax">gradOutput</td>
-    <td class="tg-0lax">Input</td>
-    <td class="tg-0lax">Gradient value from the previous step of network backpropagation.</td>
-    <td class="tg-0lax">FLOAT16, FLOAT, BFLOAT16</td>
-    <td class="tg-0lax">ND</td>
-  </tr>
-  <tr>
-    <td class="tg-0lax">self</td>
+    <td class="tg-0lax">predict</td>
     <td class="tg-0lax">Input</td>
     <td class="tg-0lax">Computation result of the previous layer in the forward network.</td>
     <td class="tg-0lax">FLOAT16, FLOAT, BFLOAT16</td>
@@ -58,32 +51,39 @@ Performs the `logits` computation on input `self`, and performs the backward pro
     <td class="tg-0lax">ND</td>
   </tr>
   <tr>
-    <td class="tg-0lax">weightOptional</td>
+    <td class="tg-0lax">dout</td>
     <td class="tg-0lax">Input</td>
-    <td class="tg-0lax">Weight of the binary cross entropy, whose shape can be broadcast to the shape of self</td>
+    <td class="tg-0lax">Gradient value from the previous step of network backpropagation.</td>
     <td class="tg-0lax">FLOAT16, FLOAT, BFLOAT16</td>
     <td class="tg-0lax">ND</td>
   </tr>
   <tr>
-    <td class="tg-0lax">posWeightOptional</td>
-    <td class="tg-0lax">Input</td>
-    <td class="tg-0lax">Weight of the positive class.</td>
+    <td class="tg-0lax">weight</td>
+    <td class="tg-0lax">Input (optional)</td>
+    <td class="tg-0lax">Weight of the binary cross entropy, whose shape can be broadcast to the shape of predict. When left empty, an all-1 Tensor is created with the shape of predict.</td>
+    <td class="tg-0lax">FLOAT16, FLOAT, BFLOAT16</td>
+    <td class="tg-0lax">ND</td>
+  </tr>
+  <tr>
+    <td class="tg-0lax">pos_weight</td>
+    <td class="tg-0lax">Input (optional)</td>
+    <td class="tg-0lax">Weight of the positive class. When left empty, an all-1 Tensor is created with the shape of predict.</td>
     <td class="tg-0lax">FLOAT16, FLOAT, BFLOAT16</td>
     <td class="tg-0lax">ND</td>
   </tr>
   <tr>
     <td class="tg-0lax">reduction</td>
-    <td class="tg-0lax">Input</td>
+    <td class="tg-0lax">Attribute</td>
     <td class="tg-0lax">Denotes the reduce operation performed on the backward gradient computation result of the binary cross entropy.</td>
-    <td class="tg-0lax">INT64</td>
+    <td class="tg-0lax">STRING (optional, default value "mean"); value range: none, mean, sum</td>
     <td class="tg-0lax">-</td>
   </tr>
   <tr>
-    <td class="tg-0lax">out</td>
+    <td class="tg-0lax">gradient</td>
     <td class="tg-0lax">Output</td>
     <td class="tg-0lax">Stores the gradient computation result.</td>
     <td class="tg-0lax">Same as target</td>
-    <td class="tg-0lax">Same as self</td>
+    <td class="tg-0lax">Same as predict</td>
   </tr>
 </tbody></table>
 
