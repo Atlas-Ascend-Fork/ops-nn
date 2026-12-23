@@ -30,6 +30,7 @@ constexpr int64_t AR_RECOMPUTE_SUM_LEN = AR_RECOMPUTE_SUM_BUFFER_BTYES / sizeof(
 constexpr int64_t AR_RECOMPUTE_CACHE_SLOT_NUM = 64; // UB间二分累加Cache最大数量
 constexpr int64_t AR_RECOMPUTE_BINARY_CACHE_BTYES = AR_RECOMPUTE_CACHE_SLOT_NUM * Ops::Base::GetUbBlockSize();
 constexpr static uint32_t TRIPLE_BUFFER = 3;
+constexpr static uint32_t QUADRUPLE_BUFFER = 4;
 constexpr static float CONST_FP32_MIN = -(__builtin_inff());
 constexpr int64_t A_IN_IN = 1;
 
@@ -76,6 +77,7 @@ protected:
 
     static constexpr bool xToFp32_ = !IsSameType<Tx, float>::value;
     static constexpr bool yToFp32_ = IsSameType<Ty, float>::value;
+    static constexpr uint32_t xQueueBufferNum_ = xToFp32_ ? TRIPLE_BUFFER : QUADRUPLE_BUFFER;
 };
 
 template <typename Tx, typename Ty>
@@ -102,10 +104,12 @@ __aicore__ inline void SoftmaxV2ArRecompute<Tx, Ty>::Init(GM_ADDR x, GM_ADDR y,
     xGm_.SetGlobalBuffer((__gm__ Tx*)x);
     yGm_.SetGlobalBuffer((__gm__ Ty*)y);
 
-    pipe_->InitBuffer(xQueue_, TRIPLE_BUFFER, tl_->ubFactor * sizeof(Tx));
+    pipe_->InitBuffer(xQueue_, xQueueBufferNum_, tl_->ubFactor * sizeof(Tx));
     pipe_->InitBuffer(yQueue_, DOUBLE_BUFFER, tl_->ubFactor * sizeof(Ty));
 
-    pipe_->InitBuffer(xTmpBuffer, tl_->ubFactor * sizeof(float));
+    if constexpr (xToFp32_) {
+        pipe_->InitBuffer(xTmpBuffer, tl_->ubFactor * sizeof(float));
+    }
     pipe_->InitBuffer(xMaxBuffer, AR_RECOMPUTE_MAX_BUFFER_BTYES);
     pipe_->InitBuffer(xSumBuffer, AR_RECOMPUTE_SUM_BUFFER_BTYES);
     pipe_->InitBuffer(cachebuffer, AR_RECOMPUTE_BINARY_CACHE_BTYES);
@@ -154,8 +158,12 @@ __aicore__ inline void SoftmaxV2ArRecompute<Tx, Ty>::Process()
         }
 
         // step 2. UB间二分累加：计算每行的Σe^(x - max)
-        LocalTensor<float> xTmpLocal = xTmpBuffer.Get<float>();
-        __ubuf__ float* xTmpFp32Ptr = (__ubuf__ float*)xTmpLocal.GetPhyAddr();
+        LocalTensor<float> xTmpLocal;
+        __ubuf__ float* xTmpFp32Ptr = nullptr;
+        if constexpr (xToFp32_) {
+            xTmpLocal = xTmpBuffer.Get<float>();
+            xTmpFp32Ptr = (__ubuf__ float*)xTmpLocal.GetPhyAddr();
+        }
 
         x1DataCopyExtParams.blockLen = tl_->ubFactor * sizeof(Tx);
 
@@ -177,8 +185,14 @@ __aicore__ inline void SoftmaxV2ArRecompute<Tx, Ty>::Process()
             x1Local = xQueue_.DeQue<Tx>();
 
             __ubuf__ Tx* x1Ptr = (__ubuf__ Tx*)x1Local.GetPhyAddr();
+            if constexpr (!xToFp32_) {
+                xTmpLocal = x1Local;
+                xTmpFp32Ptr = (__ubuf__ float*)x1Ptr;
+            }
             MainBlockCastSubExpVF(xTmpFp32Ptr, x1Ptr, xMaxPtr, A_IN_IN, tl_->ubFactor);
-            xQueue_.FreeTensor(x1Local);
+            if constexpr (xToFp32_) {
+                xQueue_.FreeTensor(x1Local);
+            }
 
             // 折叠部分：X2折叠到X1上
             if (basicBlockIdx < tl_->mainFoldCount) {
@@ -208,6 +222,9 @@ __aicore__ inline void SoftmaxV2ArRecompute<Tx, Ty>::Process()
             uint32_t srcShape[2] = {uint32_t(A_IN_IN), uint32_t(tl_->ubFactor)};
             AscendC::ReduceSum<float, AscendC::Pattern::Reduce::AR, true>(xSumLocal, xTmpLocal, srcShape, false);
             UpdateCache(cacheLocal, xSumLocal, cacheId, A_IN_IN * AR_RECOMPUTE_SUM_LEN, A_IN_IN);
+            if constexpr (!xToFp32_) {
+                xQueue_.FreeTensor(x1Local);
+            }
         }
 
         // R很小，不需要做UB间二分累加
@@ -218,10 +235,19 @@ __aicore__ inline void SoftmaxV2ArRecompute<Tx, Ty>::Process()
             xQueue_.EnQue<Tx>(x1Local);
             x1Local = xQueue_.DeQue<Tx>();
 
+            if constexpr (!xToFp32_) {
+                xTmpLocal = x1Local;
+                xTmpFp32Ptr = (__ubuf__ float*)x1Ptr;
+            }
             MainBlockCastSubExpVF(xTmpFp32Ptr, x1Ptr, xMaxPtr, A_IN_IN, tl_->ubFactor);
-            xQueue_.FreeTensor(x1Local);
+            if constexpr (xToFp32_) {
+                xQueue_.FreeTensor(x1Local);
+            }
             uint32_t srcShape[2] = {uint32_t(A_IN_IN), uint32_t(tl_->ubFactor)};
             AscendC::ReduceSum<float, AscendC::Pattern::Reduce::AR, true>(xSumLocal, xTmpLocal, srcShape, false);
+            if constexpr (!xToFp32_) {
+                xQueue_.FreeTensor(x1Local);
+            }
         }
         // 不做UB间二分累加时直接获取结果
         totalSumLocal_ = tl_->basicBlockLoop > 0 ? cacheLocal[resultCacheID_ * AR_RECOMPUTE_SUM_LEN] : xSumLocal;
