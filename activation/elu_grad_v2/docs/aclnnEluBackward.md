@@ -115,7 +115,7 @@ aclnnStatus aclnnEluBackward(
       <td>alpha（aclScalar*）</td>
       <td>输入</td>
       <td>表示ELU激活函数的激活系数，公式中的α。</td>
-      <td><ul><li>如果isResult为True，α必须大于等于0。</li><li>数据类型需要是可转换为FLOAT的数据类型（参见<a href="../../../docs/zh/context/conversion_relationship.md" target="_blank">互转换关系</a>）。</li></ul></td>
+      <td><ul><li>如果isResult为True，α必须大于等于0，且不能为NaN。</li><li>数据类型需要是可转换为FLOAT的数据类型（参见<a href="../../../docs/zh/context/conversion_relationship.md" target="_blank">互转换关系</a>）。</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -242,7 +242,7 @@ aclnnStatus aclnnEluBackward(
       <td>参数gradOutput、selfOrResult、gradInput的维度大于8。</td>
     </tr>
     <tr>
-      <td>参数isResult为True时，alpha小于0。</td>
+      <td>参数isResult为True时，alpha小于0或为NaN。</td>
     </tr>
   </tbody></table>
 

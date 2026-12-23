@@ -117,7 +117,7 @@ aclnnStatus aclnnEluBackward(
       <td>alpha (aclScalar*)</td>
       <td>Input</td>
       <td>Indicates the activation coefficient of the ELU activation function, that is, α in the formula.</td>
-      <td><ul><li>If isResult is true, α must be greater than or equal to 0.</li><li>The data type must be convertible to FLOAT (see also <a href="../../../docs/en/context/conversion_relationship.md" target="_blank">conversion relationship</a>).</li></ul></td>
+      <td><ul><li>If isResult is true, α must be greater than or equal to 0 and cannot be NaN.</li><li>The data type must be convertible to FLOAT (see also <a href="../../../docs/en/context/conversion_relationship.md" target="_blank">conversion relationship</a>).</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -244,7 +244,7 @@ aclnnStatus aclnnEluBackward(
       <td>The dimensions of gradOutput, selfOrResult, and gradInput are greater than 8.</td>
     </tr>
     <tr>
-      <td>When isResult is True, alpha is less than 0.</td>
+      <td>When isResult is True, alpha is less than 0 or is NaN.</td>
     </tr>
   </tbody></table>
 

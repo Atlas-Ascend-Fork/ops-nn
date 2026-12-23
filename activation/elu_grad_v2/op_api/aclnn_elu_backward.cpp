@@ -107,12 +107,12 @@ static inline bool CheckShape(const aclTensor* gradOutput, const aclTensor* self
 
 static inline bool CheckAttributeValue(const aclScalar* alpha, bool isResult)
 {
-    // 当isResult为True时，alpha不能小于0
-    if (isResult && (alpha->ToFloat() < 0)) {
+    // 当isResult为True时，alpha不能小于0；使用取反比较同时拦截NaN
+    if (isResult && !(alpha->ToFloat() >= 0)) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                "In-place elu backward calculation is triggered with a negative slope which is "
-                "not supported. This is caused by calling in-place forward function with a negative slope, please call "
-                "out-of-place version instead.");
+                "In-place elu backward calculation is triggered with a negative or NaN slope which is "
+                "not supported. This is caused by calling in-place forward function with a negative or NaN "
+                "slope, please call out-of-place version instead.");
         return false;
     }
 

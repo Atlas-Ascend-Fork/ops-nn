@@ -10,6 +10,7 @@
 #include <vector>
 #include <array>
 #include <complex>
+#include <limits>
 #include "gtest/gtest.h"
 
 #include "../../../op_api/aclnn_elu_backward.h"
@@ -1102,4 +1103,26 @@ TEST_F(l2_elu_backward_test, l2_elu_backward_normal_alpha_zero)
     EXPECT_EQ(aclRet, ACLNN_SUCCESS);
 
     ut.TestPrecision();
+}
+
+TEST_F(l2_elu_backward_test, l2_elu_backward_abnormal_alpha_nan)
+{
+    auto gradOutputDesc = TensorDesc({2}, ACL_FLOAT, ACL_FORMAT_ND);
+    float alpha = std::numeric_limits<float>::quiet_NaN();
+    auto alphaDesc = ScalarDesc(alpha);
+    float scale = 2.0;
+    auto scaleDesc = ScalarDesc(scale);
+    float inputScale = 1.0;
+    auto inputScaleDesc = ScalarDesc(inputScale);
+    bool isResultDesc = true;
+    auto selfOrResultDesc = TensorDesc({2}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto gradInputDesc = TensorDesc({2}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnEluBackward,
+                        INPUT(gradOutputDesc, alphaDesc, scaleDesc, inputScaleDesc, isResultDesc, selfOrResultDesc),
+                        OUTPUT(gradInputDesc));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
