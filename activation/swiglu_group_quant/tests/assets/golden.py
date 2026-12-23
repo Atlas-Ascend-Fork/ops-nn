@@ -7,7 +7,7 @@
 # INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
 # See LICENSE in the root of the software repository for the full text of the License.
 
-"""CPU reference for the Torch-supported quantization modes 0, 1, 2, 3 and 5."""
+"""CPU reference for SwigluGroupQuant modes 0 through 5."""
 
 import numpy as np
 
@@ -18,10 +18,16 @@ from ttk.utilities.dtypes import (
 )
 
 
+__spec__ = {
+    "aclnnSwigluGroupQuantV4": "SwigluGroupQuantTestSpec",
+    "swiglu_group_quant": "SwigluGroupQuantTestSpec",
+}
+
 __golden__ = {
     "aclnn": {
         "aclnnSwigluGroupQuant": "aclnn_swiglu_group_quant_golden",
         "aclnnSwigluGroupQuantV3": "aclnn_swiglu_group_quant_v3_golden",
+        "aclnnSwigluGroupQuantV4": "aclnn_swiglu_group_quant_v4_golden",
     },
     "kernel": {
         "swiglu_group_quant": "swiglu_group_quant_golden",
@@ -32,6 +38,7 @@ __input__ = {
     "aclnn": {
         "aclnnSwigluGroupQuant": "aclnn_swiglu_group_quant_input",
         "aclnnSwigluGroupQuantV3": "aclnn_swiglu_group_quant_v3_input",
+        "aclnnSwigluGroupQuantV4": "aclnn_swiglu_group_quant_v4_input",
     },
     "kernel": {
         "swiglu_group_quant": "swiglu_group_quant_input",
@@ -59,6 +66,7 @@ INV_FP8_MAX_VALUE = {
 EPS = np.float32(1e-4)
 PER_BLOCK_FP16 = 128
 PER_MX_FP16 = 32
+PER_HIF4 = 64
 MX_SCALE_ALIGN = 2
 E1M2_STEP = 0.25
 E1M2_MAX_CODE = 7
@@ -363,6 +371,53 @@ def _quantize_fp4(y_origin, dst_type, pack=True):
     return packed.reshape(*y_shape[:-1], _ceil_div(hidden, 2)), scale
 
 
+def _quantize_hif4(weighted, scale_alg):
+    """Return logical E1M2 values and the four packed scale bytes per 64 values."""
+    bf16 = resolve_numpy_dtype("bfloat16")
+
+    def round_bf16(values):
+        return values.astype(bf16).astype(np.float32)
+
+    shape = weighted.shape
+    if shape[-1] % PER_HIF4:
+        raise ValueError("HiFloat4 requires a multiple of 64 output values per row")
+    eb_threshold, ec_threshold = (4.0, 2.0) if scale_alg == 0 else (3.75, 1.875)
+    groups = round_bf16(weighted).reshape(-1, 16, 4)
+    max4 = np.max(np.abs(groups), axis=-1)
+    max8 = max4.reshape(-1, 8, 2).max(axis=-1)
+
+    # Ea uses BF16(1/7) = 0x3e12, followed by E6M2 round-to-nearest-even.
+    sf = round_bf16(max8.max(axis=-1, keepdims=True) * np.float32(146 / 1024))
+    # E6M2 has no zero. SAT maps zero and underflow to 0x00 (2^-48).
+    sf = np.maximum(sf, np.float32(2.0**-48))
+    valid = sf < 1.625 * 2.0**15
+    fraction, exponent = np.frexp(np.where(valid, sf, np.float32(1.0)))
+    significand = np.rint(fraction * 8)
+    ea = ((exponent - 1 + 48) * 4 + significand - 4).astype(np.uint8)
+    ea[~valid] = 0xFF
+    inv = round_bf16(1.0 / np.ldexp(significand, exponent - 3))
+    inv[~valid] = np.nan
+
+    eb = round_bf16(max8 * inv) >= eb_threshold
+    coeff8 = np.repeat(np.where(eb, np.float32(0.5), np.float32(1.0)), 2, axis=1)
+    ec = round_bf16(max4 * inv) * coeff8 >= ec_threshold
+    inv4 = inv * coeff8 * np.where(ec, np.float32(0.5), np.float32(1.0))
+    y = round_bf16(groups * inv4[..., None]).astype(resolve_numpy_dtype("hifloat4"))
+
+    # Keep the scale payload intact, including bit patterns that look like FP32 NaNs.
+    packed = np.concatenate(
+        (
+            ea,
+            np.packbits(eb, axis=1, bitorder="little"),
+            np.packbits(ec, axis=1, bitorder="little"),
+        ),
+        axis=1,
+    )
+    return y.reshape(shape), packed.view(np.float32).reshape(
+        *shape[:-1], shape[-1] // PER_HIF4, 1
+    )
+
+
 def _cast_y_origin(y_origin, x):
     x_np = _to_numpy(x)
     return y_origin.astype(x_np.dtype, copy=False)
@@ -446,9 +501,14 @@ def _swiglu_group_quant_reference(
     scale_out=None,
     origin_out=None,
     pack_fp4=True,
+    scale_alg=0,
 ):
     quant_mode = int(quant_mode)
-    if quant_mode not in (0, 1, 2, 3, 5):
+    if scale_alg not in (0, 1) or (scale_alg and quant_mode != 4):
+        raise ValueError(
+            "scale_alg must be 0 or 1 for HiFloat4 and 0 for all other modes"
+        )
+    if quant_mode not in (0, 1, 2, 3, 4, 5):
         raise ValueError(f"Unsupported quant_mode={quant_mode}")
     counts = _group_counts(group_index, group_list_type, quant_mode)
     token_num = _token_num(x)
@@ -463,14 +523,24 @@ def _swiglu_group_quant_reference(
         )
         return y, y_scale, y_origin
 
-    dst_type = _dtype_to_int(dst_type)
-    if dst_type in (DT_FLOAT4_E2M1, DT_FLOAT4_E1M2):
-        # ACLNN test buffers can use either logical FP4 values or packed bytes.
-        if y_out is not None and y_out.shape[-1] == y_weighted.shape[-1]:
-            pack_fp4 = False
-        y, y_scale = _quantize_fp4(y_weighted, dst_type, pack=pack_fp4)
+    if quant_mode == 4:
+        y, y_scale = _quantize_hif4(y_weighted, scale_alg)
+        if y_out is not None and y_out.shape[-1] * 2 == y.shape[-1]:
+            bits = y.view(np.uint8)
+            y = bits[..., ::2] | (bits[..., 1::2] << 4)
+        if y_out is not None and _to_numpy(y_out).dtype.itemsize == 1:
+            y = y.view(_to_numpy(y_out).dtype)
     else:
-        y, y_scale = _quantize_fp8(y_weighted, dst_type, quant_mode, bool(round_scale))
+        dst_type = _dtype_to_int(dst_type)
+        if dst_type in (DT_FLOAT4_E2M1, DT_FLOAT4_E1M2):
+            # ACLNN test buffers can use either logical FP4 values or packed bytes.
+            if y_out is not None and y_out.shape[-1] == y_weighted.shape[-1]:
+                pack_fp4 = False
+            y, y_scale = _quantize_fp4(y_weighted, dst_type, pack=pack_fp4)
+        else:
+            y, y_scale = _quantize_fp8(
+                y_weighted, dst_type, quant_mode, bool(round_scale)
+            )
 
     real_bs = (
         token_num if counts is None else min(max(sum(map(int, counts)), 0), token_num)
@@ -499,6 +569,7 @@ def aclnn_swiglu_group_quant_golden(
     yOriginOut,
     *,
     groupListType=GROUP_LIST_TYPE_COUNT,
+    scaleAlg=0,
     alpha=1.0,
     bias=0.0,
     **kwargs,
@@ -519,6 +590,7 @@ def aclnn_swiglu_group_quant_golden(
         groupListType,
         alpha=alpha,
         bias=bias,
+        scale_alg=scaleAlg,
         y_out=yOut,
         scale_out=yScaleOut,
         origin_out=yOriginOut,
@@ -568,6 +640,50 @@ def aclnn_swiglu_group_quant_v3_golden(
     )
 
 
+def aclnn_swiglu_group_quant_v4_golden(
+    x,
+    weightOptional,
+    groupIndexOptional,
+    scaleOptional,
+    dstType,
+    quantMode,
+    blockSize,
+    roundScale,
+    clampLimit,
+    dstTypeMax,
+    outputOrigin,
+    alpha,
+    bias,
+    groupListType,
+    scaleAlg,
+    yOut,
+    yScaleOut,
+    yOriginOut,
+    **kwargs,
+):
+    return aclnn_swiglu_group_quant_golden(
+        x,
+        weightOptional,
+        groupIndexOptional,
+        scaleOptional,
+        dstType,
+        quantMode,
+        blockSize,
+        roundScale,
+        clampLimit,
+        dstTypeMax,
+        outputOrigin,
+        yOut,
+        yScaleOut,
+        yOriginOut,
+        groupListType=groupListType,
+        scaleAlg=scaleAlg,
+        alpha=alpha,
+        bias=bias,
+        **kwargs,
+    )
+
+
 def aclnn_swiglu_group_quant_input(
     x,
     weightOptional,
@@ -589,6 +705,17 @@ def aclnn_swiglu_group_quant_input(
 ):
     del blockSize, roundScale
     del scaleOptional, clampLimit, dstTypeMax, outputOrigin, yOut, yScaleOut, yOriginOut
+    if quantMode == 4 and _token_num(x) and x.shape[-1] >= 128:
+        # Put both pairs of exact thresholds in one group and keep the remaining random inputs.
+        data = _to_numpy(x).astype(np.float32)
+        first = data.reshape(-1, data.shape[-1])[0]
+        half = first.size // 2
+        first[:PER_HIF4] = 32
+        first[half : half + PER_HIF4] = 0
+        first[half : half + 40 : 8] = (
+            np.array([7, 3.75, 1.875, 4, 2], dtype=np.float32) / 32
+        )
+        _write_tensor(x, data)
     dst_type = _dtype_to_int(dstType) if quantMode == 1 else None
     if dst_type in (DT_FLOAT4_E2M1, DT_FLOAT4_E1M2):
         x_np = _to_numpy(x)
@@ -663,6 +790,48 @@ def aclnn_swiglu_group_quant_v3_input(
     )
 
 
+def aclnn_swiglu_group_quant_v4_input(
+    x,
+    weightOptional,
+    groupIndexOptional,
+    scaleOptional,
+    dstType,
+    quantMode,
+    blockSize,
+    roundScale,
+    clampLimit,
+    dstTypeMax,
+    outputOrigin,
+    alpha,
+    bias,
+    groupListType,
+    scaleAlg,
+    yOut,
+    yScaleOut,
+    yOriginOut,
+    **kwargs,
+):
+    del alpha, bias, scaleAlg
+    return aclnn_swiglu_group_quant_input(
+        x,
+        weightOptional,
+        groupIndexOptional,
+        scaleOptional,
+        dstType,
+        quantMode,
+        blockSize,
+        roundScale,
+        clampLimit,
+        dstTypeMax,
+        outputOrigin,
+        yOut,
+        yScaleOut,
+        yOriginOut,
+        groupListType=groupListType,
+        **kwargs,
+    )
+
+
 def swiglu_group_quant_golden(
     x,
     weight,
@@ -678,6 +847,7 @@ def swiglu_group_quant_golden(
     dst_type_max=15.0,
     alpha=1.0,
     bias=0.0,
+    scale_alg=0,
     **kwargs,
 ):
     del block_size, kwargs
@@ -696,6 +866,7 @@ def swiglu_group_quant_golden(
         alpha=alpha,
         bias=bias,
         pack_fp4=False,
+        scale_alg=scale_alg,
     )
 
 
@@ -732,3 +903,26 @@ def swiglu_group_quant_input(
         groupListType=group_list_type,
     )
     return x, weight, group_index, scale
+
+
+class SwigluGroupQuantTestSpec:
+    @staticmethod
+    def pre_compare(*tensors):
+        # TTK stores HiFloat4 scales as FP32. Expose the four bytes individually
+        # so that FP32 tolerances and NaN handling cannot hide a changed bit.
+        count = len(tensors) // 2
+        if count < 2 or tensors[count] is None or tensors[count + 1] is None:
+            return None
+        if (
+            _to_numpy(tensors[count]).dtype.name != "float4_e1m2"
+            or _to_numpy(tensors[count + 1]).dtype != np.float32
+        ):
+            return None
+        result = list(tensors)
+        for idx in (1, count + 1):
+            result[idx] = (
+                np.ascontiguousarray(_to_numpy(tensors[idx]))
+                .view(np.uint8)
+                .astype(np.float32)
+            )
+        return result

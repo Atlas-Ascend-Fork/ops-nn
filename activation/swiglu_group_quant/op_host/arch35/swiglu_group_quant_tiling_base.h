@@ -48,6 +48,7 @@ struct SwigluGroupQuantCompileInfo {
 
 constexpr int64_t MAX_CORE_COUNT = 64;
 constexpr size_t ATTR_INDEX_GROUP_LIST_TYPE = 9;
+constexpr size_t ATTR_INDEX_SCALE_ALG = 10;
 constexpr int64_t GROUP_LIST_TYPE_COUNT = 1;
 constexpr int64_t GROUP_LIST_TYPE_PAIR = 2;
 constexpr int64_t GROUP_INDEX_PAIR_COLS = 2;
@@ -78,8 +79,8 @@ TILING_DATA_FIELD_DEF(int64_t, gFactor);
 TILING_DATA_FIELD_DEF(int64_t, tailGFactor);
 TILING_DATA_FIELD_DEF(int64_t, coreNum);
 TILING_DATA_FIELD_DEF(int64_t, groupListType);
+TILING_DATA_FIELD_DEF(int64_t, scaleAlg);
 END_TILING_DATA_DEF;
-
 REGISTER_TILING_DATA_CLASS(SwigluGroupQuant, SwigluGroupQuantTilingData)
 
 BEGIN_TILING_DATA_DEF(SwigluGroupQuantMxExtendTilingData)

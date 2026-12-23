@@ -86,6 +86,18 @@ def _quant_output_shape(x, dst_type, quant_mode):
     return shape
 
 
+def _check_scale_alg(quant_mode, scale_alg):
+    """scale_alg 仅支持 0/1，且 1（无偏）只在 quant_mode=4（HiFloat4）下生效。"""
+    torch._check(
+        scale_alg in (0, 1),
+        lambda: f"scale_alg must be 0 (mse_first) or 1 (unbiased), got {scale_alg}",
+    )
+    torch._check(
+        scale_alg == 0 or _is_hif4_quant_mode(quant_mode),
+        lambda: "scale_alg=1 (unbiased) is only supported when quant_mode=4 (HiFloat4)",
+    )
+
+
 def _check_group_index(group_index, group_list_type, quant_mode):
     torch._check(
         group_list_type in (GROUP_LIST_TYPE_COUNT, GROUP_LIST_TYPE_PAIR),
@@ -153,7 +165,7 @@ class SwigluGroupQuantOpBuilder(OpBuilder):
             "swiglu_group_quant(Tensor x, Tensor? weight=None, Tensor? group_index=None, Tensor? scale=None, *, "
             "int dst_type=291, int quant_mode=0, int block_size=0, bool round_scale=False, "
             "float clamp_limit=-1.0, float dst_type_max=15.0, bool output_origin=False, "
-            "float alpha=1.0, float bias=0.0, int group_list_type=1) -> (Tensor, Tensor, Tensor)"
+            "float alpha=1.0, float bias=0.0, int group_list_type=1, int scale_alg=0) -> (Tensor, Tensor, Tensor)"
         )
 
     def register_meta(self):
@@ -174,8 +186,10 @@ class SwigluGroupQuantOpBuilder(OpBuilder):
             alpha=1.0,
             bias=0.0,
             group_list_type=GROUP_LIST_TYPE_COUNT,
+            scale_alg=0,
         ):
             _check_group_index(group_index, group_list_type, quant_mode)
+            _check_scale_alg(quant_mode, scale_alg)
             y = x.new_empty(
                 _quant_output_shape(x, dst_type, quant_mode),
                 dtype=_quant_output_dtype(dst_type, quant_mode),
@@ -213,8 +227,10 @@ def _swiglu_group_quant_npu(
     alpha=1.0,
     bias=0.0,
     group_list_type=GROUP_LIST_TYPE_COUNT,
+    scale_alg=0,
 ):
     _check_group_index(group_index, group_list_type, quant_mode)
+    _check_scale_alg(quant_mode, scale_alg)
     use_v2 = quant_mode == MX_QUANT_V2_MODE
     if use_v2 and (x.requires_grad or (weight is not None and weight.requires_grad)):
         raise RuntimeError(
@@ -235,6 +251,7 @@ def _swiglu_group_quant_npu(
         alpha,
         bias,
         group_list_type,
+        scale_alg,
     )
     if use_v2:
         return tuple(output.detach() for output in outputs)
@@ -258,6 +275,7 @@ def swiglu_group_quant(
     alpha=1.0,
     bias=0.0,
     group_list_type=GROUP_LIST_TYPE_COUNT,
+    scale_alg=0,
 ):
     return torch.ops.cann_ops_nn.swiglu_group_quant.default(
         x,
@@ -274,6 +292,7 @@ def swiglu_group_quant(
         alpha=alpha,
         bias=bias,
         group_list_type=group_list_type,
+        scale_alg=scale_alg,
     )
 
 

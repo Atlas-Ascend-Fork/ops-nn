@@ -165,12 +165,16 @@ std::tuple<at::Tensor, at::Tensor, at::Tensor> swiglu_group_quant(
     const at::Tensor& x, const c10::optional<at::Tensor>& weight, const c10::optional<at::Tensor>& group_index,
     const c10::optional<at::Tensor>& scale, int64_t dst_type, const c10::optional<int64_t>& quant_mode,
     const c10::optional<int64_t>& block_size, const c10::optional<bool>& round_scale, double clamp_limit,
-    double dst_type_max, bool output_origin, double alpha, double bias, int64_t group_list_type)
+    double dst_type_max, bool output_origin, double alpha, double bias, int64_t group_list_type, int64_t scale_alg)
 {
     CheckNpuTensor(x, "x");
     CheckOptionalNpuTensor(weight, "weight");
     CheckOptionalNpuTensor(group_index, "group_index");
     CheckOptionalNpuTensor(scale, "scale");
+
+    TORCH_CHECK(scale_alg == 0 || scale_alg == 1, "scale_alg must be 0 (mse_first) or 1 (unbiased), got ", scale_alg);
+    TORCH_CHECK(scale_alg == 0 || IsHif4QuantMode(quant_mode.value_or(kBlockFp8QuantMode)),
+                "scale_alg=1 (unbiased) is only supported when quant_mode=4 (HiFloat4)");
 
     const double resolvedAlpha = alpha;
     const double resolvedBias = bias;
@@ -207,9 +211,20 @@ std::tuple<at::Tensor, at::Tensor, at::Tensor> swiglu_group_quant(
     if (group_list_type == kGroupListTypePair) {
         const at::Tensor groupPairs = group_index.value().contiguous();
         const int64_t dstType = yAclType;
-        ACLNN_CMD(aclnnSwigluGroupQuantV3, x, weight, groupPairs, scale, dstType, resolvedQuantMode, resolvedBlockSize,
+        if (scale_alg != 0) {
+            ACLNN_CMD(aclnnSwigluGroupQuantV4, x, weight, groupPairs, scale, dstType, resolvedQuantMode,
+                      resolvedBlockSize, resolvedRoundScale, clamp_limit, dst_type_max, output_origin, resolvedAlpha,
+                      resolvedBias, group_list_type, scale_alg, yWrapper, yScaleWrapper, yOriginWrapper);
+        } else {
+            ACLNN_CMD(aclnnSwigluGroupQuantV3, x, weight, groupPairs, scale, dstType, resolvedQuantMode,
+                      resolvedBlockSize, resolvedRoundScale, clamp_limit, dst_type_max, output_origin, resolvedAlpha,
+                      resolvedBias, group_list_type, yWrapper, yScaleWrapper, yOriginWrapper);
+        }
+    } else if (scale_alg != 0) {
+        const int64_t dstType = yAclType;
+        ACLNN_CMD(aclnnSwigluGroupQuantV4, x, weight, group_index, scale, dstType, resolvedQuantMode, resolvedBlockSize,
                   resolvedRoundScale, clamp_limit, dst_type_max, output_origin, resolvedAlpha, resolvedBias,
-                  group_list_type, yWrapper, yScaleWrapper, yOriginWrapper);
+                  group_list_type, scale_alg, yWrapper, yScaleWrapper, yOriginWrapper);
     } else if (useV2) {
         ACLNN_CMD(aclnnSwigluGroupQuantV2, x, weight, group_index, scale, yAclType, resolvedQuantMode,
                   resolvedBlockSize, resolvedRoundScale, clamp_limit, dst_type_max, output_origin, resolvedAlpha,

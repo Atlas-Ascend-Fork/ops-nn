@@ -153,7 +153,7 @@ public:
                     yLocal.template ReinterpretCast<int32_t>(), swigluLocal.template ReinterpretCast<float>(),
                     eALocal.template ReinterpretCast<uint8_t>(), eBLocal.template ReinterpretCast<uint32_t>(),
                     eCLocal.template ReinterpretCast<uint8_t>(),
-                    CeilAlign(curRowFactor * RoundUp<T0>(curDFactor), HIF4_QUANT_ALIGN_NUM));
+                    CeilAlign(curRowFactor * RoundUp<T0>(curDFactor), HIF4_QUANT_ALIGN_NUM), tilingData->scaleAlg);
                 xQue.template FreeTensor(xLocal);
 
                 yQue.template EnQue(yLocal);

@@ -25,6 +25,7 @@ constexpr float DEFAULT_ALPHA = 1.0f;
 constexpr float DEFAULT_BIAS = 0.0f;
 constexpr uint32_t SWIGLU_GROUP_QUANT_VERSION_TWO = 2;
 constexpr uint32_t SWIGLU_GROUP_QUANT_VERSION_THREE = 3;
+constexpr uint32_t SWIGLU_GROUP_QUANT_VERSION_FOUR = 4;
 
 #if defined(METADEF_VERSION_NUM) && METADEF_VERSION_NUM >= 90300000
 static const std::vector<ge::DataType> xDataType960dt = {
@@ -202,6 +203,7 @@ public:
         this->Attr("alpha").AttrType(OPTIONAL).Version(SWIGLU_GROUP_QUANT_VERSION_TWO).Float(DEFAULT_ALPHA);
         this->Attr("bias").AttrType(OPTIONAL).Version(SWIGLU_GROUP_QUANT_VERSION_TWO).Float(DEFAULT_BIAS);
         this->Attr("group_list_type").AttrType(OPTIONAL).Version(SWIGLU_GROUP_QUANT_VERSION_THREE).Int(1);
+        this->Attr("scale_alg").AttrType(OPTIONAL).Version(SWIGLU_GROUP_QUANT_VERSION_FOUR).Int(0);
 
         OpAICoreConfig aicoreConfig;
         aicoreConfig.DynamicCompileStaticFlag(true)

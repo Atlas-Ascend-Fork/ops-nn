@@ -29,6 +29,13 @@ using AscendC::Reg::RegTensor;
 constexpr int32_t PER_HIF4 = 64;
 constexpr int64_t HIF4_QUANT_ALIGN_NUM = 512;
 
+enum class ScaleAlg : int64_t { MSE_FIRST = 0, UNBIASED = 1 };
+
+constexpr float SCALE_HALVING_THRESHOLD_EB_MSE_FIRST = 4.0f;
+constexpr float SCALE_HALVING_THRESHOLD_EC_MSE_FIRST = 2.0f;
+constexpr float SCALE_HALVING_THRESHOLD_EB_UNBIASED = 3.75f;
+constexpr float SCALE_HALVING_THRESHOLD_EC_UNBIASED = 1.875f;
+
 constexpr AscendC::MicroAPI::CastTrait castTraitReciprocal = {
     AscendC::MicroAPI::RegLayout::ZERO,
     AscendC::MicroAPI::SatMode::SAT,
@@ -40,8 +47,11 @@ __simd_vf__ inline void VFProcessSwigluHiF4InvScaleAndQuantVf(__ubuf__ int32_t* 
                                                               __ubuf__ float* xLocalAddr, __ubuf__ uint8_t* eaLocalAddr,
                                                               __ubuf__ uint32_t* ebLocalAddr,
                                                               __ubuf__ uint8_t* ecLocalAddr, uint16_t loopCount,
-                                                              uint16_t vlForB32)
+                                                              uint16_t vlForB32, const float ebThreshold,
+                                                              const float ecThreshold)
 {
+    const bfloat16_t ebThresholdB16 = static_cast<bfloat16_t>(ebThreshold);
+    const bfloat16_t ecThresholdB16 = static_cast<bfloat16_t>(ecThreshold);
     // 512个数 -128个ec 64个eb和8个ea  1 0 1 0
     RegTensor<bfloat16_t> x1;
     RegTensor<bfloat16_t> x2;
@@ -139,13 +149,13 @@ __simd_vf__ inline void VFProcessSwigluHiF4InvScaleAndQuantVf(__ubuf__ int32_t* 
         Interleave(maxPer8, tmp, maxPer8, maxPer8); // 64 -> 128
 
         Mul(maxPer8, maxPer8, vb16EaRecBf16, maskAll);
-        CompareScalar<bfloat16_t, CMPMODE::GE>(ebMask, maxPer8, 4, maskAll);
+        CompareScalar<bfloat16_t, CMPMODE::GE>(ebMask, maxPer8, ebThresholdB16, maskAll);
         DataCopyUnAlign<uint32_t>(ebLocalAddr, ebMask, uregEb);
         Select(maxPer8Coeff, numHalf, numOne, ebMask);
 
         Mul(maxPer4, maxPer4, vb16EaRecBf16, maskAll);
         Mul(maxPer4, maxPer4, maxPer8Coeff, maskAll);
-        CompareScalar<bfloat16_t, CMPMODE::GE>(ecMask, maxPer4, 2, maskAll);
+        CompareScalar<bfloat16_t, CMPMODE::GE>(ecMask, maxPer4, ecThresholdB16, maskAll);
         Select(maxPer4Coeff, numHalf, numOne, ecMask);
         DataCopy<uint8_t, PostLiteral::POST_MODE_UPDATE, MaskDist::DIST_PACK>(ecLocalAddr, ecMask, 16);
 
@@ -182,10 +192,16 @@ __simd_vf__ inline void VFProcessSwigluHiF4InvScaleAndQuantVf(__ubuf__ int32_t* 
     DataCopyUnAlignPost<uint32_t, MicroAPI::PostLiteral::POST_MODE_UPDATE>(ebLocalAddr, uregEb, 0);
 }
 
-__aicore__ inline void VFProcessSwigluHiF4InvScaleAndQuant(
-    const LocalTensor<int32_t>& yQuantLocal, const LocalTensor<float>& xLocal, const LocalTensor<uint8_t>& eaLocal,
-    const LocalTensor<uint32_t>& ebLocal, const LocalTensor<uint8_t>& ecLocal, const uint32_t curColNum)
+__aicore__ inline void VFProcessSwigluHiF4InvScaleAndQuant(const LocalTensor<int32_t>& yQuantLocal,
+                                                           const LocalTensor<float>& xLocal,
+                                                           const LocalTensor<uint8_t>& eaLocal,
+                                                           const LocalTensor<uint32_t>& ebLocal,
+                                                           const LocalTensor<uint8_t>& ecLocal,
+                                                           const uint32_t curColNum, const int64_t scaleAlg)
 {
+    const bool unbiased = scaleAlg == static_cast<int64_t>(ScaleAlg::UNBIASED);
+    const float ebThreshold = unbiased ? SCALE_HALVING_THRESHOLD_EB_UNBIASED : SCALE_HALVING_THRESHOLD_EB_MSE_FIRST;
+    const float ecThreshold = unbiased ? SCALE_HALVING_THRESHOLD_EC_UNBIASED : SCALE_HALVING_THRESHOLD_EC_MSE_FIRST;
     __ubuf__ int32_t* yQuantLocalAddr = (__ubuf__ int32_t*)yQuantLocal.GetPhyAddr();
     __ubuf__ float* xLocalAddr = (__ubuf__ float*)xLocal.GetPhyAddr();
     __ubuf__ uint8_t* eaLocalAddr = (__ubuf__ uint8_t*)eaLocal.GetPhyAddr();
@@ -196,7 +212,7 @@ __aicore__ inline void VFProcessSwigluHiF4InvScaleAndQuant(
     uint16_t vlForB32 = VL_LEN / sizeof(float);
     uint16_t loopCount = CeilDiv(curColNum, vlForB16 * 4); // 一次搬入4个VL的输入，也就是512个b16数据
     AscendC::VF_CALL<VFProcessSwigluHiF4InvScaleAndQuantVf>(yQuantLocalAddr, xLocalAddr, eaLocalAddr, ebLocalAddr,
-                                                            ecLocalAddr, loopCount, vlForB32);
+                                                            ecLocalAddr, loopCount, vlForB32, ebThreshold, ecThreshold);
 }
 
 // Ea:Eb:Ec=1:1:2 最终合并的Scale为32bits

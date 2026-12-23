@@ -48,6 +48,7 @@ struct SwigluGroupQuantTilingData {
     int64_t tailGFactor;
     int64_t coreNum;
     int64_t groupListType;
+    int64_t scaleAlg;
 };
 
 struct SwigluGroupQuantMxExtendTilingData {

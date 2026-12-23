@@ -145,8 +145,17 @@ if _TORCHAIR_AVAILABLE:
         alpha: float = 1.0,
         bias: float = 0.0,
         group_list_type: int = 1,
+        scale_alg: int = 0,
         meta_outputs: TensorSpec = None,
     ):
+        if scale_alg not in (0, 1):
+            raise RuntimeError(
+                f"scale_alg must be 0 (mse_first) or 1 (unbiased), got {scale_alg}"
+            )
+        if scale_alg == 1 and quant_mode != HIF4_QUANT_MODE:
+            raise RuntimeError(
+                "scale_alg=1 (unbiased) is only supported when quant_mode=4 (HiFloat4)"
+            )
         if quant_mode in (
             STATIC_HIFP8_QUANT_MODE,
             DYNAMIC_HIFP8_QUANT_MODE,
@@ -179,6 +188,7 @@ if _TORCHAIR_AVAILABLE:
                 "alpha": attr.Float(alpha),
                 "bias": attr.Float(bias),
                 "group_list_type": attr.Int(group_list_type),
+                "scale_alg": attr.Int(scale_alg),
             },
             outputs=["y", "y_scale", "y_origin"],
             ir=IrDef("SwigluGroupQuant")
@@ -196,6 +206,7 @@ if _TORCHAIR_AVAILABLE:
             .attr("alpha", attr.Float(1.0))
             .attr("bias", attr.Float(0.0))
             .attr("group_list_type", attr.Int(1))
+            .attr("scale_alg", attr.Int(0))
             .output(
                 "y",
                 "DT_FLOAT8_E4M3FN, DT_FLOAT8_E5M2, DT_FLOAT4_E2M1, DT_FLOAT4_E1M2, DT_HIFLOAT8"

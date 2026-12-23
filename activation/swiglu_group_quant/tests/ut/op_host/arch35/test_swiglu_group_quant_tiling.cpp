@@ -52,6 +52,8 @@ struct TilingCase {
     float alpha = 1.0f;
     float bias = 0.0f;
     int64_t groupListType = 1;
+    int64_t scaleAlg = 0;
+    bool omitScaleAlg = false;
     uint64_t tilingKey = 0;
     bool hasWeight = false;
     bool hasGroupIndex = false;
@@ -136,6 +138,20 @@ void ExecuteTilingCase(const TilingCase& tc)
                                                     tc.hasGroupIndex ? &groupIndexShape : nullptr,
                                                     tc.hasScale ? &scaleShape : nullptr};
 
+    std::vector<std::pair<std::string, Ops::NN::AnyValue>> attrs = {
+        {"dst_type", Ops::NN::AnyValue::CreateFrom<int64_t>(tc.dstType)},
+        {"quant_mode", Ops::NN::AnyValue::CreateFrom<int64_t>(tc.quantMode)},
+        {"block_size", Ops::NN::AnyValue::CreateFrom<int64_t>(tc.blockSize)},
+        {"round_scale", Ops::NN::AnyValue::CreateFrom<bool>(tc.roundScale)},
+        {"clamp_limit", Ops::NN::AnyValue::CreateFrom<float>(tc.clampLimit)},
+        {"dst_type_max", Ops::NN::AnyValue::CreateFrom<float>(tc.dstTypeMax)},
+        {"output_origin", Ops::NN::AnyValue::CreateFrom<bool>(tc.outputOrigin)},
+        {"alpha", Ops::NN::AnyValue::CreateFrom<float>(tc.alpha)},
+        {"bias", Ops::NN::AnyValue::CreateFrom<float>(tc.bias)},
+        {"group_list_type", Ops::NN::AnyValue::CreateFrom<int64_t>(tc.groupListType)}};
+    if (!tc.omitScaleAlg) {
+        attrs.emplace_back("scale_alg", Ops::NN::AnyValue::CreateFrom<int64_t>(tc.scaleAlg));
+    }
     gert::TilingContextFaker contextFaker;
     contextFaker.SetOpType(opType)
         .NodeIoNum(4, 3)
@@ -148,16 +164,7 @@ void ExecuteTilingCase(const TilingCase& tc)
         .NodeOutputTd(0, tc.yDtype, ge::FORMAT_ND, ge::FORMAT_ND)
         .NodeOutputTd(1, tc.scaleDtype, ge::FORMAT_ND, ge::FORMAT_ND)
         .NodeOutputTd(2, tc.yOriginDtype, ge::FORMAT_ND, ge::FORMAT_ND)
-        .NodeAttrs({{"dst_type", Ops::NN::AnyValue::CreateFrom<int64_t>(tc.dstType)},
-                    {"quant_mode", Ops::NN::AnyValue::CreateFrom<int64_t>(tc.quantMode)},
-                    {"block_size", Ops::NN::AnyValue::CreateFrom<int64_t>(tc.blockSize)},
-                    {"round_scale", Ops::NN::AnyValue::CreateFrom<bool>(tc.roundScale)},
-                    {"clamp_limit", Ops::NN::AnyValue::CreateFrom<float>(tc.clampLimit)},
-                    {"dst_type_max", Ops::NN::AnyValue::CreateFrom<float>(tc.dstTypeMax)},
-                    {"output_origin", Ops::NN::AnyValue::CreateFrom<bool>(tc.outputOrigin)},
-                    {"alpha", Ops::NN::AnyValue::CreateFrom<float>(tc.alpha)},
-                    {"bias", Ops::NN::AnyValue::CreateFrom<float>(tc.bias)},
-                    {"group_list_type", Ops::NN::AnyValue::CreateFrom<int64_t>(tc.groupListType)}})
+        .NodeAttrs(attrs)
         .TilingData(tilingData.get())
         .Workspace(workspaceSizes);
     if (tc.hasWeight) {
@@ -197,23 +204,22 @@ void ExecuteTilingCase(const TilingCase& tc)
         }
     }
     if (status == ge::GRAPH_SUCCESS && tc.quantMode != 5) {
-        // groupListType is appended to both serialized tiling layouts.
-        int64_t groupListType = 0;
-        const auto* raw = static_cast<const uint8_t*>(tilingContext->GetRawTilingData()->GetData());
+        auto* raw = tilingContext->GetRawTilingData()->GetData();
         const size_t size = tilingContext->GetRawTilingData()->GetDataSize();
-        ASSERT_GE(size, sizeof(groupListType));
-        std::memcpy(&groupListType, raw + size - sizeof(groupListType), sizeof(groupListType));
-        EXPECT_EQ(groupListType, tc.groupListType);
-        if (tc.hasGroupIndex && tc.groupListType == 2 && tc.quantMode < 2) {
-            // The block/MX tiling ends in the seven int64 group-index fields.
-            struct GroupTilingTail {
-                int64_t g, ubSize, gLoop, gFactor, tailGFactor, coreNum, groupListType;
-            } data{};
-            ASSERT_GE(size, sizeof(data));
-            std::memcpy(&data, raw + size - sizeof(data), sizeof(data));
-            EXPECT_EQ(data.g, 2 * tc.groupIndexShape.GetStorageShape().GetDim(0));
-            EXPECT_EQ(data.gFactor % 2, 0);
-            EXPECT_EQ(data.tailGFactor % 2, 0);
+        if (tc.quantMode == 2 || tc.quantMode == 3) {
+            optiling::SwigluGroupQuantHifp8TilingData data(raw);
+            ASSERT_EQ(size, data.GetDataSize());
+            EXPECT_EQ(data.get_groupListType(), tc.groupListType);
+        } else {
+            optiling::SwigluGroupQuantTilingData data(raw);
+            ASSERT_EQ(size, data.GetDataSize());
+            EXPECT_EQ(data.get_groupListType(), tc.groupListType);
+            EXPECT_EQ(data.get_scaleAlg(), tc.omitScaleAlg ? 0 : tc.scaleAlg);
+            if (tc.hasGroupIndex && tc.groupListType == 2 && tc.quantMode < 2) {
+                EXPECT_EQ(data.get_g(), 2 * tc.groupIndexShape.GetStorageShape().GetDim(0));
+                EXPECT_EQ(data.get_gFactor() % 2, 0);
+                EXPECT_EQ(data.get_tailGFactor() % 2, 0);
+            }
         }
     }
     if (status == ge::GRAPH_SUCCESS && tc.tilingKey != 0) {
@@ -408,6 +414,75 @@ TEST_F(SwigluGroupQuantTilingTest, tiling_error_hif4_alpha)
     tc.alpha = 1.702f;
     tc.status = ge::GRAPH_FAILED;
     ExecuteTilingCase(tc);
+}
+
+TEST_F(SwigluGroupQuantTilingTest, tiling_hif4_scale_alg)
+{
+    for (bool outputOrigin : {false, true}) {
+        TilingCase tc;
+        tc.yDtype = Ops::NN::DT_HIFLOAT4;
+        tc.scaleDtype = Ops::NN::DT_HIFLOAT4_SCALE;
+        tc.scaleShape = {{8, 128, 64, 1}, {8, 128, 64, 1}};
+        tc.quantMode = 4;
+        tc.outputOrigin = outputOrigin;
+        tc.tilingKey = outputOrigin ? 6100 : 6000;
+        tc.omitScaleAlg = true;
+        ExecuteTilingCase(tc);
+        tc.omitScaleAlg = false;
+        for (int64_t alg : {-1, 0, 1, 2}) {
+            SCOPED_TRACE(::testing::Message() << "outputOrigin=" << outputOrigin << ", scaleAlg=" << alg);
+            tc.scaleAlg = alg;
+            tc.status = (alg == 0 || alg == 1) ? ge::GRAPH_SUCCESS : ge::GRAPH_FAILED;
+            ExecuteTilingCase(tc);
+        }
+    }
+}
+
+TEST_F(SwigluGroupQuantTilingTest, tiling_hif4_scale_alg_pair)
+{
+    TilingCase tc;
+    tc.quantMode = 4;
+    tc.yDtype = Ops::NN::DT_HIFLOAT4;
+    tc.scaleDtype = Ops::NN::DT_HIFLOAT4_SCALE;
+    tc.scaleShape = {{8, 128, 64, 1}, {8, 128, 64, 1}};
+    tc.hasGroupIndex = true;
+    tc.groupListType = 2;
+    tc.groupIndexShape = {{2, 2}, {2, 2}};
+    tc.outputOrigin = true;
+    tc.tilingKey = 6100;
+    for (int64_t alg : {0, 1}) {
+        tc.scaleAlg = alg;
+        ExecuteTilingCase(tc);
+    }
+}
+
+TEST_F(SwigluGroupQuantTilingTest, tiling_non_hif4_requires_default_scale_alg)
+{
+    for (int64_t mode : {0, 1, 2, 3, 5}) {
+        TilingCase tc;
+        tc.quantMode = mode;
+        if (mode == 1 || mode == 5) {
+            SetMxV2Shapes(tc);
+            tc.scaleDtype = ge::DT_FLOAT8_E8M0;
+            tc.roundScale = true;
+        } else if (mode == 2 || mode == 3) {
+            tc.dstType = ge::DT_HIFLOAT8;
+            tc.yDtype = ge::DT_HIFLOAT8;
+            tc.scaleShape = {{1}, {1}};
+            tc.hasScale = mode == 2;
+            tc.dstTypeMax = 15.0f;
+        }
+        // The V1-V3 attribute list has no scale_alg. It must retain the default behavior.
+        tc.omitScaleAlg = true;
+        ExecuteTilingCase(tc);
+        tc.omitScaleAlg = false;
+        for (int64_t alg : {0, -1, 1, 2}) {
+            SCOPED_TRACE(::testing::Message() << "quantMode=" << mode << ", scaleAlg=" << alg);
+            tc.scaleAlg = alg;
+            tc.status = alg == 0 ? ge::GRAPH_SUCCESS : ge::GRAPH_FAILED;
+            ExecuteTilingCase(tc);
+        }
+    }
 }
 
 TEST_F(SwigluGroupQuantTilingTest, tiling_mx_v2_fp8)

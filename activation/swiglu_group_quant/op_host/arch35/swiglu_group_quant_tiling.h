@@ -96,6 +96,7 @@ private:
     double clampLimit_ = 0.0;
     int64_t hasClampLimit_ = 0;
     bool outputOrigin_ = false;
+    int64_t scaleAlg_ = 0;
     bool isMxFp4Quant_ = false;
     bool hasWeight_ = false;
     int64_t g_ = 0;

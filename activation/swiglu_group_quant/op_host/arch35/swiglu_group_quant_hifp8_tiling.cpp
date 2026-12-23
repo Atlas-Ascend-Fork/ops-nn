@@ -128,6 +128,11 @@ ge::graphStatus SwigluGroupQuantHifp8Tiling::GetAttr()
 {
     auto* attrs = context_->GetAttrs();
     OP_CHECK_NULL_WITH_CONTEXT(context_, attrs);
+    const auto* scaleAlg = attrs->GetAttrPointer<int64_t>(ATTR_INDEX_SCALE_ALG);
+    OP_CHECK_IF(scaleAlg != nullptr && *scaleAlg != 0,
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "scale_alg", std::to_string(*scaleAlg),
+                                                      "scale_alg must be 0 for HiFloat8 quantization"),
+                return ge::GRAPH_FAILED);
     auto groupListTypeAttr = attrs->GetAttrPointer<int64_t>(ATTR_INDEX_GROUP_LIST_TYPE);
     groupListType_ = groupListTypeAttr == nullptr ? GROUP_LIST_TYPE_COUNT : *groupListTypeAttr;
     OP_CHECK_IF(groupListType_ != GROUP_LIST_TYPE_COUNT && groupListType_ != GROUP_LIST_TYPE_PAIR,

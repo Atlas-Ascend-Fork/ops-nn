@@ -259,6 +259,19 @@ ge::graphStatus SwigluGroupQuantTiling::GetAttr()
                     "The value of attr quant_mode must be 1 (mx_quant) when dst_type is FLOAT4_E2M1 or FLOAT4_E1M2"),
                 return ge::GRAPH_FAILED);
 
+    auto scaleAlgAttr = attrs->GetAttrPointer<int64_t>(ATTR_INDEX_SCALE_ALG);
+    scaleAlg_ = scaleAlgAttr == nullptr ? 0 : *scaleAlgAttr;
+    OP_CHECK_IF(
+        scaleAlg_ != 0 && scaleAlg_ != 1,
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "scale_alg", std::to_string(scaleAlg_),
+                                              "The value of attr scale_alg must be 0 (mse_first) or 1 (unbiased)"),
+        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(scaleAlg_ == 1 && !isHif4Quant,
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                    context_->GetNodeName(), "scale_alg", std::to_string(scaleAlg_),
+                    "The value of attr scale_alg must be 0 (mse_first) when quant_mode is not 4 (hif4_quant)"),
+                return ge::GRAPH_FAILED);
+
     if (isHif4Quant) {
         // quant_mode=4 uses the fixed HIF4 group size and ignores block_size/round_scale.
         splitFactor_ = PER_HIF4;
@@ -984,6 +997,7 @@ void SwigluGroupQuantTiling::SetBaseTilingData(TilingDataType& tilingData) const
     tilingData.set_tailGFactor(tailGFactor_);
     tilingData.set_coreNum(coreNum_);
     tilingData.set_groupListType(groupListType_);
+    tilingData.set_scaleAlg(scaleAlg_);
 }
 
 void SwigluGroupQuantTiling::SetTilingData()

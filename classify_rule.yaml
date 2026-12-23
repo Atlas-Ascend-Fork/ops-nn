@@ -1794,6 +1794,11 @@ HPTG5@ops-nn:
         - ops/ops-nn/activation/swi_glu/op_host/swi_glu_infershape.cpp
         - ops/ops-nn/activation/swi_glu/op_host/swi_glu_tiling.cpp
         - ops/ops-nn/activation/swi_glu/op_host/swi_glu_tiling.h
+        - ops/ops-nn/activation/swiglu_group_quant/README.md
+        - ops/ops-nn/activation/swiglu_group_quant/README_en.md
+        - ops/ops-nn/activation/swiglu_group_quant/docs/aclnnSwigluGroupQuantV4.md
+        - ops/ops-nn/activation/swiglu_group_quant/docs/torchapi_swiglu_group_quant.md
+        - ops/ops-nn/activation/swiglu_group_quant/docs/torchapi_swiglu_group_quant_en.md
         - ops/ops-nn/activation/swiglu_group_quant/op_graph/
         - ops/ops-nn/activation/swiglu_group_quant/op_host/swiglu_group_quant_def.cpp
         - ops/ops-nn/activation/swiglu_group_quant/op_host/swiglu_group_quant_infershape.cpp
@@ -1801,11 +1806,20 @@ HPTG5@ops-nn:
         - ops/ops-nn/activation/swiglu_group_quant/op_host/arch35/swiglu_group_quant_tiling.h
         - ops/ops-nn/activation/swiglu_group_quant/op_host/arch35/swiglu_group_quant_tiling_base.h
         - ops/ops-nn/activation/swiglu_group_quant/op_host/arch35/swiglu_group_quant_tiling_register.cpp
+        - ops/ops-nn/activation/swiglu_group_quant/op_host/config/ascend350/swiglu_group_quant_binary.json
+        - ops/ops-nn/activation/swiglu_group_quant/op_host/config/ascend950/swiglu_group_quant_binary.json
+        - ops/ops-nn/activation/swiglu_group_quant/op_host/config/ascend960dt/swiglu_group_quant_binary.json
+        - ops/ops-nn/activation/swiglu_group_quant/op_host/config/ascend960pr/swiglu_group_quant_binary.json
         - ops/ops-nn/activation/swiglu_group_quant/op_kernel/swiglu_group_quant.cpp
         - ops/ops-nn/activation/swiglu_group_quant/op_kernel/arch35/swiglu_group_quant_base.h
         - ops/ops-nn/activation/swiglu_group_quant/op_kernel/arch35/swiglu_group_quant_perf.h
         - ops/ops-nn/activation/swiglu_group_quant/op_kernel/arch35/swiglu_mx_quant_perf.h
         - ops/ops-nn/activation/swiglu_group_quant/op_kernel/arch35/swiglu_mxfp4_quant_perf.h
+        - ops/ops-nn/activation/swiglu_group_quant/op_kernel/arch92/swiglu_hif4_quant_common.h
+        - ops/ops-nn/activation/swiglu_group_quant/op_kernel/arch92/swiglu_hif4_quant_perf.h
+        - ops/ops-nn/activation/swiglu_group_quant/torch_extension/csrc/swiglu_group_quant.cpp
+        - ops/ops-nn/activation/swiglu_group_quant/torch_extension/graph_convert_swiglu_group_quant.py
+        - ops/ops-nn/activation/swiglu_group_quant/torch_extension/swiglu_group_quant.py
         - ops/ops-nn/norm/group_norm/
         - ops/ops-nn/norm/group_norm_silu/op_host/group_norm_silu_def.cpp
         - ops/ops-nn/norm/group_norm_silu/op_host/group_norm_silu_infershape.cpp
@@ -1819,6 +1833,9 @@ HPTG5@ops-nn:
         - ops/ops-nn/norm/group_norm/examples/
       non_delivery: null
       open_source: null
+  llt:
+    ut_filter:
+      - ops/ops-nn/activation/swiglu_group_quant/torch_extension/csrc/swiglu_group_quant.cpp
 
 HPTG3@ops-nn:
   src:

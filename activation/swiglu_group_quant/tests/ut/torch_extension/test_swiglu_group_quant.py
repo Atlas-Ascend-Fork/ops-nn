@@ -26,6 +26,31 @@ class TestSwigluGroupQuant(unittest.TestCase):
         self.assertEqual(scale.shape, (3,))
         self.assertEqual(scale.dtype, torch.float32)
 
+    def test_meta_scale_alg_and_hif4_outputs(self):
+        from cann_ops_nn import swiglu_group_quant
+
+        x = torch.empty((2, 3, 256), device="meta", dtype=torch.bfloat16)
+        for alg in (None, 0, 1):
+            for origin in (False, True):
+                options = {} if alg is None else {"scale_alg": alg}
+                y, scale, raw = swiglu_group_quant(
+                    x, quant_mode=4, output_origin=origin, **options
+                )
+                self.assertEqual((y.shape, y.dtype), ((2, 3, 64), torch.uint8))
+                self.assertEqual(
+                    (scale.shape, scale.dtype), ((2, 3, 2, 1), torch.float32)
+                )
+                self.assertEqual(raw.shape, (2, 3, 128) if origin else (0,))
+        for mode in range(6):
+            for alg in (-1, 1, 2):
+                if mode == 4 and alg == 1:
+                    continue
+                with (
+                    self.subTest(mode=mode, alg=alg),
+                    self.assertRaisesRegex(RuntimeError, "scale_alg"),
+                ):
+                    swiglu_group_quant(x, quant_mode=mode, scale_alg=alg)
+
     def test_mx_accepts_noncontiguous_pairs(self):
         from cann_ops_nn import swiglu_group_quant
 
