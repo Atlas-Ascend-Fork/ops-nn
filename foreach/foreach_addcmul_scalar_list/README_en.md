@@ -95,7 +95,8 @@ English | [简体中文](./README.md)
 - All tensors in a list must have the same data type.
 - The dimension of a single tensor does not exceed 8.
 - The number of elements in scalars equals the number of tensors in x1.
-- The maximum number of tensors in a list is 128.
+- <term>Ascend 950PR&950DT products</term>: The maximum number of tensors in a list is 128.
+- <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, <term>Kirin X90 processor series products</term>, <term>Kirin 9030 processor series products</term>: The maximum number of tensors in a list is 256.
 
 ## Invocation Description
 

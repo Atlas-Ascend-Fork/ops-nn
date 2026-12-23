@@ -152,8 +152,8 @@ aclnnStatus aclnnForeachLog10(
       <td>传入的x或out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="3">161002</td>
+      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="6">161002</td>
       <td>x或out的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
@@ -163,8 +163,6 @@ aclnnStatus aclnnForeachLog10(
       <td>x或out的数据格式不在支持的范围之内。</td>
     </tr>
     <tr>
-      <td rowspan="3">ACLNN_ERR_INNER_TILING_ERROR</td>
-      <td rowspan="3">561002</td>
       <td>x与out的shape不满足约束。</td>
     </tr>
     <tr>

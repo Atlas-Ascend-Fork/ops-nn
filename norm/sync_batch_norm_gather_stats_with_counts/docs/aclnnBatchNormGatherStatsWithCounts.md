@@ -116,7 +116,7 @@ aclnnStatus aclnnBatchNormGatherStatsWithCounts(
       <td>mean（aclTensor*）</td>
       <td>输入</td>
       <td>表示输入数据均值，对应公式中的`E(x)`。</td>
-      <td><ul><li>不支持空Tensor。</li><li>第一维的size需要与`invstd`和`counts`一致，第二维对应的size需要与`input`的channel轴size一致。</li></ul></td>
+      <td><ul><li>空Tensor仅支持<a href="#约束说明">约束说明</a>中定义的场景。</li><li>第一维的size需要与`invstd`和`counts`一致，第二维对应的size需要与`input`的channel轴size一致。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>2</td>
@@ -126,7 +126,7 @@ aclnnStatus aclnnBatchNormGatherStatsWithCounts(
       <td>invstd（aclTensor*）</td>
       <td>输入</td>
       <td>表示输入数据标准差的倒数，对应公式中的`Var(x)+ eps`开平方的倒数。</td>
-      <td><ul><li>不支持空Tensor。</li><li>元素值要求均大于0，小于等于0时，精度不做保证。</li><li>第一维的size需要与`mean`和`counts`一致，第二维对应的size需要与`input`的channel轴size一致。</li></ul></td>
+      <td><ul><li>空Tensor仅支持<a href="#约束说明">约束说明</a>中定义的场景。</li><li>元素值要求均大于0，小于等于0时，精度不做保证。</li><li>第一维的size需要与`mean`和`counts`一致，第二维对应的size需要与`input`的channel轴size一致。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>2</td>
@@ -134,9 +134,9 @@ aclnnStatus aclnnBatchNormGatherStatsWithCounts(
     </tr>
     <tr>
       <td>runningMean（aclTensor*）</td>
-      <td>输入</td>
+      <td>输入/输出</td>
       <td>可选参数，表示用于跟踪整个训练过程中的均值，对应公式中的`runningMean`。</td>
-      <td><ul><li>不支持空Tensor。</li><li>当`runningMean`非空指针时，shape支持1维，size需要与`input`的Channel轴size一致。</li></ul></td>
+      <td><ul><li>不支持空Tensor。</li><li>当`runningMean`非空指针时，shape支持1维，size需要与`input`的Channel轴size一致。</li><li>当参数同时作为输入和输出时，仅支持<a href="#约束说明">约束说明</a>中定义的场景；在其他场景中，该参数仅能作为输入参数使用。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>1</td>
@@ -144,9 +144,9 @@ aclnnStatus aclnnBatchNormGatherStatsWithCounts(
     </tr>
     <tr>
       <td>runningVar（aclTensor*）</td>
-      <td>输入</td>
+      <td>输入/输出</td>
       <td>可选参数，表示用于跟踪整个训练过程中的方差，对应公式中的`runningVar`。</td>
-      <td><ul><li>不支持空Tensor。</li><li>元素值要求均大于0，小于等于0时，精度不做保证。</li><li>当`runningVar`非空指针时，shape支持1维，size需要与`input`的Channel轴size一致。</li></ul></td>
+      <td><ul><li>不支持空Tensor。</li><li>元素值要求均大于0，小于等于0时，精度不做保证。</li><li>当`runningVar`非空指针时，shape支持1维，size需要与`input`的Channel轴size一致。</li><li>当参数同时作为输入和输出时，仅支持<a href="#约束说明">约束说明</a>中定义的场景；在其他场景中，该参数仅能作为输入参数使用。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>1</td>
@@ -176,7 +176,7 @@ aclnnStatus aclnnBatchNormGatherStatsWithCounts(
       <td>counts（aclTensor*）</td>
       <td>输入</td>
       <td>表示输入数据元素的个数。</td>
-      <td><ul><li>不支持空Tensor。</li><li>支持元素值均为正整数，其余场景不做保证。</li><li>第一维的size需要与mean和invstd的第一维的size一致。</li></ul></td>
+      <td><ul><li>空Tensor仅支持<a href="#约束说明">约束说明</a>中定义的场景。</li><li>支持元素值均为正整数，其余场景不做保证。</li><li>第一维的size需要与mean和invstd的第一维的size一致。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>1</td>
@@ -186,7 +186,7 @@ aclnnStatus aclnnBatchNormGatherStatsWithCounts(
       <td>meanAll（aclTensor*）</td>
       <td>输出</td>
       <td>表示所有卡上数据的均值，对应公式中的`E(x)`。</td>
-      <td><ul><li>不支持空Tensor。</li><li>shape与入参`input`中channel轴保持一致。</li><li>数据格式与入参`input`中数据格式保持一致。</li></ul></td>
+      <td><ul><li>空Tensor仅支持<a href="#约束说明">约束说明</a>中定义的场景。</li><li>shape与入参`input`中channel轴保持一致。</li><li>数据格式与入参`input`中数据格式保持一致。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>1</td>
@@ -254,8 +254,8 @@ aclnnStatus aclnnBatchNormGatherStatsWithCounts(
       <td>传入的input、mean、invstd、counts、meanAll或invstdAll是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="10">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="10">161002</td>
+      <td rowspan="11">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="11">161002</td>
       <td>input、meanAll、invstdAll、mean、invstd、runningMean、runningVar或counts的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
@@ -284,6 +284,9 @@ aclnnStatus aclnnBatchNormGatherStatsWithCounts(
     </tr>
     <tr>
       <td>meanAll或invstdAll的shape与input的channel轴不一致。</td>
+    </tr>
+    <tr>
+      <td>input、mean、invstd或counts使用了私有数据格式。</td>
     </tr>
   </tbody></table>
 
@@ -333,7 +336,12 @@ aclnnStatus aclnnBatchNormGatherStatsWithCounts(
 ## 约束说明
 
 - 确定性计算：
-  - aclnnBatchNormGatherStatsWithCounts默认确定性实现。
+
+  aclnnBatchNormGatherStatsWithCounts默认确定性实现。
+- 空Tensor约束：
+
+  仅当mean和invstd的shape均为[0, C]、counts的shape为[0]时，meanAll填充为0，invstdAll填充为NaN，runningMean和runningVar不更新。
+- 当`runningMean`和`runningVar`均不为空指针且`mean`不为空Tensor时，`runningMean`和`runningVar`支持原地更新运行统计量。不满足以上条件，`runningMean`和`runningVar`不支持原地更新。
 
 ## 调用示例
 

@@ -203,8 +203,8 @@ aclnnStatus aclnnForeachAddcmulScalar(
       <td>传入的x1、x2、x3、scalar或out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="6">161002</td>
+      <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="7">161002</td>
       <td>x1、x2、x3、scalar或out的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
@@ -223,11 +223,9 @@ aclnnStatus aclnnForeachAddcmulScalar(
       <td>scalar元素个数不为1。</td>
     </tr>
     <tr>
-      <td rowspan="1">ACLNN_ERR_INNER_TILING_ERROR</td>
-      <td rowspan="1">561002</td>
       <td>x1、x2、x3或out的TensorList中Tensor个数超过256。</td>
     </tr>
-   </tbody></table>
+  </tbody></table>
 
 ## aclnnForeachAddcmulScalar
 

@@ -51,14 +51,14 @@ English | [简体中文](./README.md)
       <td>x</td>
       <td>Input</td>
       <td>The input tensor list for the error function computation, corresponding to `x` in the formula. The data types of all tensors in this parameter are consistent. Non-contiguous input tensors are automatically converted to contiguous tensors by the framework before computation.</td>
-      <td>FLOAT, FLOAT16, BFLOAT16</td>
+      <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>y</td>
       <td>Output</td>
       <td>The output tensor list for the error function computation, corresponding to `y` in the formula. The data type and data format are consistent with those of input parameter `x`, and the shape is the same as that of the corresponding tensor in `x`. The data types of all tensors in this parameter are consistent. Non-contiguous output tensors are automatically converted to contiguous tensors by the framework before computation.</td>
-      <td>FLOAT, FLOAT16, BFLOAT16</td>
+      <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
     </tr>
   </tbody></table>

@@ -68,7 +68,11 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
-- The output does not support non-contiguous tensors.
+- The output supports non-contiguous Tensors. The implementation makes the output contiguous first, and writes the results back to the caller's original output tensor after computation.
+- Dimensions: Each Tensor in x and y supports 0 to 8 dimensions.
+- Data format: ND, NCHW, NHWC, HWCN, NDHWC, and NCDHW are supported. Private formats are not supported.
+- A TensorList contains at most 256 tensors.
+- An empty TensorList with zero members is treated as a no-op: the API returns success and writes noting to the output.
 
 ## Invocation Description
 

@@ -89,11 +89,12 @@
 ## 约束说明
 
 - 输出不支持非连续Tensor。
-- x1、x2、x3 三个列表中 Tensor 数量一致，且对应位置 Tensor 的 shape 一致。
-- 列表内所有 Tensor 的数据类型保持一致。
-- 单个 Tensor 的维度不超过 8。
-- scalars 的元素个数与 x1 中 Tensor 的个数相等。
-- 列表的 Tensor 个数上限为 128。
+- x1、x2、x3 三个列表中Tensor数量一致，且对应位置Tensor的shape一致。
+- 列表内所有Tensor的数据类型保持一致。
+- 单个Tensor的维度不超过 8。
+- scalars的元素个数与x1中Tensor的个数相等。
+- <term>Ascend 950PR&950DT系列产品</term>：列表的Tensor个数上限为128。
+- <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Kirin X90处理器系列产品</term>、<term>Kirin 9030处理器系列产品</term>：列表的Tensor个数上限为256。
 
 ## 调用说明
 

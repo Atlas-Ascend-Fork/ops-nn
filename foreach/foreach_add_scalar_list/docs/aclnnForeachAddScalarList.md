@@ -197,7 +197,9 @@ aclnnStatus aclnnForeachAddScalarList(
   <!-- npu="950,960" id13 -->
   > 说明：
   >
-  > <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：x与out的tensorList长度（包含的Tensor个数）不一致，报错的返回码和错误码分别为：'ACLNN_ERR_INNER_TILING_ERROR和561002'。
+  > <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：
+  > - x的tensorList长度（包含的Tensor个数）大于out的tensorList长度（包含的Tensor个数），报错的返回码和错误码分别为：'ACLNN_ERR_INNER_TILING_ERROR和561002'。
+  > - x的tensorList长度（包含的Tensor个数）小于out的tensorList长度（包含的Tensor个数），报错的返回码和错误码分别为：'ACLNN_ERR_PARAM_INVALID和161002'。
 
   <!-- end id13 -->
 
@@ -255,7 +257,8 @@ aclnnStatus aclnnForeachAddScalarList(
 - `out`的Tensor个数大于等于入参`x`的Tensor个数，多出的Tensor不会被写入计算结果。
 - 确定性计算：
   - aclnnForeachAddScalarList默认确定性实现。
-- 不同产品中out与x的tensorList长度约束关系如下：
+- out与x的tensorList长度约束关系如下：
+  - 单个TensorList中Tensor的数量满足[1, 256]。
   <!-- npu="A3,910b" id10 -->
   - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：
     out的tensorList长度（包含的Tensor个数）需大于等于x的tensorList长度（包含的Tensor个数）。

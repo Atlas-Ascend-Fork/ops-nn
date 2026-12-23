@@ -164,8 +164,8 @@ aclnnStatus aclnnForeachMulList(
       <td>传入的x1、x2、out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="5">161002</td>
+      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="6">161002</td>
       <td>x1、x2、out的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
@@ -179,6 +179,9 @@ aclnnStatus aclnnForeachMulList(
     </tr>
     <tr>
       <td>x1、x2或out中的Tensor维度超过8维。</td>
+    </tr>
+    <tr>
+      <td>x1、x2或out使用了私有数据格式。</td>
     </tr>
   </tbody></table>
 
@@ -229,7 +232,7 @@ aclnnStatus aclnnForeachMulList(
 
 - 确定性计算：
   - aclnnForeachMulList默认确定性实现。
-- 列表长度：x1、x2、out单个列表长度n满足1≤n≤256。
+- 列表长度：x1、x2、out单个列表长度n满足0≤n≤256。
 - 整数类型（INT32、INT16、INT8、UINT8）乘法发生溢出时，按C语义回绕，不报错。
 - FLOAT16、BFLOAT16类型的输入会先提升为FLOAT32相乘，再将结果舍入为原类型。
 

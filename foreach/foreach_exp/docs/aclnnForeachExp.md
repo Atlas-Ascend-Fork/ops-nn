@@ -152,8 +152,8 @@ aclnnStatus aclnnForeachExp(
       <td>传入的x或out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="7">161002</td>
+      <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="8">161002</td>
       <td>x或out的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
@@ -173,6 +173,14 @@ aclnnStatus aclnnForeachExp(
     </tr>
     <tr>
       <td>x或out的Tensor列表中存在空指针的Tensor。</td>
+    </tr>
+    <tr>
+      <td>x或out使用了私有数据格式。</td>
+    </tr>
+    <tr>
+      <td>ACLNN_ERR_INNER_TILING_ERROR</td>
+      <td>561002</td>
+      <td>x或out中Tensor的个数超过256。</td>
     </tr>
   </tbody></table>
 
@@ -221,7 +229,7 @@ aclnnStatus aclnnForeachExp(
 
 ## 约束说明
 
-- x与out的Tensor数量必须一致。
+- x与out的Tensor数量必须一致，且Tensor的个数不超过256。
 - x中所有Tensor的数据类型必须一致，支持的数据类型见参数说明。
 - out中对应位置的Tensor的数据类型：当x为INT16、INT8、UINT8时为FLOAT32，其他情况与x一致。
 - x/out中单个Tensor的维度取值范围为0-8维，超过时报错。

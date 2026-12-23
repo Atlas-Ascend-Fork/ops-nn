@@ -6,39 +6,22 @@
 - <term>Ascend 960DT系列产品</term>：支持
 <!-- end id1 -->
 <!-- npu="950" id2 -->
-
 - <term>Ascend 950PR&950DT系列产品</term>：支持
-
 <!-- end id2 -->
-
 <!-- npu="A3" id3 -->
-
 - <term>Atlas A3系列产品</term>：支持
-
 <!-- end id3 -->
-
 <!-- npu="910b" id4 -->
-
 - <term>Atlas A2系列产品</term>：支持
-
 <!-- end id4 -->
-
 <!-- npu="310b" id5 -->
-
 - <term>Atlas 200I/500 A2推理产品</term>：不支持
-
 <!-- end id5 -->
-
 <!-- npu="310p" id6 -->
-
 - <term>Atlas推理系列产品</term>：不支持
-
 <!-- end id6 -->
-
 <!-- npu="910" id7 -->
-
 - <term>Atlas训练系列产品</term>：不支持
-
 <!-- end id7 -->
 
 ## 功能说明
@@ -201,8 +184,8 @@ aclnnStatus aclnnForeachMulScalar(
       <td>传入的x、scalar、out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="6">161002</td>
+      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="5">161002</td>
       <td>x、scalar、out的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
@@ -218,6 +201,8 @@ aclnnStatus aclnnForeachMulScalar(
       <td>x或out中的Tensor维度超过8维。</td>
     </tr>
     <tr>
+      <td rowspan="1">ACLNN_ERR_INNER_TILING_ERROR</td>
+      <td rowspan="1">561002</td>
       <td>scalar元素个数不为1。</td>
     </tr>
   </tbody></table>
