@@ -142,7 +142,7 @@ TEST_F(ChunkLossTiling, chunk_loss_tiling_fp16_small)
     std::cout << tilingDataResult << std::endl;
 }
 
-TEST_F(ChunkLossTiling, chunk_loss_tiling_bf16_short_m_v_split)
+TEST_F(ChunkLossTiling, chunk_loss_tiling_bf16_v_split_and_core_cap)
 {
     string compileInfoString = R"({
         "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
@@ -186,9 +186,12 @@ TEST_F(ChunkLossTiling, chunk_loss_tiling_bf16_short_m_v_split)
     auto wsSize = reinterpret_cast<gert::ContinuousVector*>(workspaceSizeHolder.get());
     ASSERT_NE(param, nullptr);
 
-    constexpr std::array<std::array<uint32_t, 7>, 2> cases = {{
+    constexpr std::array<std::array<uint32_t, 7>, 4> cases = {{
         {128, 256, 8192, 1, 1, 0, 128},
         {128, 256, 32768, 64, 64, 0, 128},
+        // Large M can use all 64 mock cores. Retain the cap for a small vocabulary.
+        {4096, 2048, 248320, 64, 2, 0, 128},
+        {4096, 2048, 1024, 28, 1, 0, 128},
     }};
     for (const auto& expected : cases) {
         const uint32_t m = expected[0], h = expected[1], v = expected[2];

@@ -402,12 +402,12 @@ static ge::graphStatus TilingChunkLoss(gert::TilingContext* context)
             return ge::GRAPH_FAILED;
         }
     }
-    // Use available Cube cores for split-V. Preserve the established large-M schedule.
-    constexpr uint32_t kLargeMCoreCap = 28u;
+    // Keep the core cap only for small vocabularies.
+    constexpr uint32_t kSmallVCoreCap = 28u;
     constexpr uint32_t kMinNTilesForSplit = 32u;
     const uint32_t nTilesV = (v + kTileN - 1u) / kTileN;
-    if (aic > kLargeMCoreCap && (m > (kLargeMCoreCap - 1u) * kTileMDefault || nTilesV <= kMinNTilesForSplit)) {
-        aic = kLargeMCoreCap;
+    if (aic > kSmallVCoreCap && nTilesV <= kMinNTilesForSplit) {
+        aic = kSmallVCoreCap;
     }
     const uint32_t aicFull = aic;
     ScenarioCfg scen = SelectScenario(m, v, aic);
