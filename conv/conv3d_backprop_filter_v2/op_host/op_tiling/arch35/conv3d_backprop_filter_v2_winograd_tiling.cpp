@@ -28,6 +28,7 @@ namespace Conv {
 namespace {
 constexpr uint32_t WINO_KERNEL_SIZE_3 = 3;
 constexpr uint32_t SINGLE_SHAPE_C = 64;
+constexpr uint32_t MIN_SINGLE_SHAPE_BLOCKS = 16;
 constexpr uint32_t FP32_BYTES = 4;
 constexpr uint32_t FP16_BYTES = 2;
 constexpr uint32_t TILE_W_8 = 8;
@@ -125,6 +126,12 @@ bool CheckWinoShape(const Conv3dBpFilterV2RunInfo& runInfo, const char* opName, 
     }
     if (kAxis > kMaxSize) {
         OP_LOGD(opName, "current reduce axis is too large for Winograd impl, kAxis:%lu, limit:%lu", kAxis, kMaxSize);
+        return false;
+    }
+    // c轴块数门禁仅A5(950)生效, A6(960)不套用: c轴太小时winograd性能不一定比原始kernel性能好,
+    // 所以限制c轴能划出至少16个基本块(K为归约轴不提供核间并行, 核间并行全在(Cout*Cin)块上)
+    if (!isSocVersion960 && (runInfo.co / SINGLE_SHAPE_C) * (runInfo.ci / SINGLE_SHAPE_C) < MIN_SINGLE_SHAPE_BLOCKS) {
+        OP_LOGD(opName, "the cout/cin is too small for winograd");
         return false;
     }
     // pad判据按平台分流: A6(960)上2D/3D统一pad<kernel判据(3D有效tile占比无法用单一比例建模);
