@@ -275,7 +275,6 @@ aclnnStatus aclnnGroupNormBackward(
   <!-- npu="950,960" id9 -->
   - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：
 
-    - C/group需小于等于8000，否则返回161002。
     - 参数`mean`与`gradOut`支持的数据类型对应关系如下：
 
     |输入参数 | gradOut | mean |

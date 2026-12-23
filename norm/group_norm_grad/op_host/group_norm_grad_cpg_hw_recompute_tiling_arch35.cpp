@@ -23,8 +23,9 @@ constexpr uint32_t FLOAT_DTYPE_BYTES = 4;
 constexpr uint32_t FLOAT16_DTYPE_BYTES = 2;
 // ---- 模板定位域门限常量 ----
 constexpr int64_t RECOMPUTE_BIG_CPERG = 8000;
-// 小NG大Cpg分核域的最小单g工作量（元素）
-constexpr int64_t RECOMPUTE_MIN_PER_G_ELEMS = 131072;
+// 小NG分核域准入：Cpg >= RECOMPUTE_BIG_CPG_FACTOR*coreNum，或 HxW >= RECOMPUTE_MIN_HW
+constexpr int64_t RECOMPUTE_BIG_CPG_FACTOR = 3;
+constexpr int64_t RECOMPUTE_MIN_HW = 16384;
 constexpr uint32_t UB_RESERVE_SIZE = 1024;
 // DataCopyPad blockCount 上限（4095，tiling 侧钳制）
 constexpr int64_t MAX_BLOCK_COUNT = 4095;
@@ -107,8 +108,9 @@ bool GroupNormGradCpgHwRecomputeTiling::IsCapable()
         return true;
     }
     if (commonParams.N * commonParams.G <= static_cast<int64_t>(commonParams.coreNum) / 4 &&
-        commonParams.CPerG >= 2 * static_cast<int64_t>(commonParams.coreNum) &&
-        commonParams.CPerG * commonParams.HxW >= RECOMPUTE_MIN_PER_G_ELEMS) {
+        commonParams.CPerG > static_cast<int64_t>(commonParams.coreNum) &&
+        (commonParams.CPerG >= RECOMPUTE_BIG_CPG_FACTOR * static_cast<int64_t>(commonParams.coreNum) ||
+         commonParams.HxW >= RECOMPUTE_MIN_HW)) {
         return true;
     }
     return false;

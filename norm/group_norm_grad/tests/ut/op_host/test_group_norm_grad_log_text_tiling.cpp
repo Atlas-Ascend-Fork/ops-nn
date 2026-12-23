@@ -337,17 +337,19 @@ TEST(GroupNormGradLogTextTiling, block_tiling_failure_reports_failed_to_calculat
 }
 
 // covers group_norm_grad_tiling_arch35.cpp:430
-// fp16 且 C/num_groups=8000 时预留 UB 超过 196608 字节平台 UB，UbTiling 失败后外层记录 "Failed to calculate UB tiling"
+// fp16 且 C/num_groups=8000 时 mix 模板预留 UB（160064 字节）超过 150000 字节平台 UB，UbTiling 失败后外层记录 "Failed
+// to calculate UB tiling" N*G=17 > coreNum/4（UT 环境 coreNum=64），不满足 cpg×hw 重计算模板的小NG准入； Cpg×HxW×2B =
+// 64000，cpg×hw 全载模板放不下 dy/x/dx 三份 tile（192000 > 150000），故由 mix 模板承接并在 UbTiling 失败
 TEST(GroupNormGradLogTextTiling, ub_tiling_failure_reports_failed_to_calculate_ub_tiling)
 {
-    GroupNormGradTilingEnv env("196608");
+    GroupNormGradTilingEnv env("150000");
     ASSERT_EQ(env.ParseCompileInfo(), ge::GRAPH_SUCCESS);
-    auto dy = MakeShape({1, 8000, 1, 1});
-    auto mean = MakeShape({1, 1});
+    auto dy = MakeShape({17, 8000, 4, 1});
+    auto mean = MakeShape({17, 1});
     auto gamma = MakeShape({8000});
     GroupNormGradTensors tensors{&dy, &mean, &mean, &dy, &gamma, &dy, &gamma, &gamma};
     const auto run = env.RunRegisteredTiling(tensors, ge::DT_FLOAT16, ge::DT_FLOAT16, 1);
-    ASSERT_EQ(run.status, ge::GRAPH_FAILED);
+    ASSERT_EQ(run.status, ge::GRAPH_FAILED) << "tilingKey=" << run.tilingKey << Describe(run.errors);
     const auto messages = TextOf(run.errors);
     EXPECT_NE(messages.find("Error:[UbTiling] ubSize less than reserveSpace"), std::string::npos)
         << Describe(run.errors);
