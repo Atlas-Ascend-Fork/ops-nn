@@ -18,13 +18,14 @@
 #include "kernel_tiling/kernel_tiling.h"
 class ChunkLossGradArch22TilingData {
 public:
+    static constexpr uint32_t REDUCTION_TOKENS = 8192;
     uint64_t numTokens;
     uint64_t hiddenDim;
     uint64_t vocabSize;
     uint32_t coreNum;
     uint32_t tokenTile;
     uint32_t vocabTile;
-    uint32_t vectorChunk;
+    uint32_t vectorChunk; // Key 1 dW tile width or key 5 columns per reduction pass.
     uint64_t logitsBytes;
     uint64_t logitsGradBytes;
     uint64_t partialBytes;

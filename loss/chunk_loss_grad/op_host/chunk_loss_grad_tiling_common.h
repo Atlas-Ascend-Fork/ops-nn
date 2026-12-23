@@ -50,10 +50,36 @@ inline bool WriteChunkLossGradTilingData(gert::TilingContext* context, const Til
     return true;
 }
 
+// Key 1 keeps G alive through dW. The two projection slots and the FP32
+// result have disjoint lifetimes and share the larger allocation.
+struct ChunkLossGradWorkspace {
+    uint64_t logitsRows;
+    uint64_t resultCols;
+    uint64_t logitsBytes;
+    uint64_t logitsGradBytes;
+    uint64_t partialBytes;
+    uint64_t perCore;
+};
+
+inline ChunkLossGradWorkspace GetChunkLossGradWorkspace(uint64_t tokens, uint64_t hidden, uint64_t vocabTile,
+                                                        uint64_t maxLogitsRows, uint64_t logitsSplits = 1)
+{
+    const auto align512 = [](uint64_t value) { return (value + 511) / 512 * 512; };
+    const bool panel = maxLogitsRows != 0;
+    const uint64_t rows = panel ? std::min(maxLogitsRows, tokens) : tokens;
+    const uint64_t cols = panel ? std::min(hidden, 2 * rows) : hidden;
+    const uint64_t logits = align512(rows * vocabTile * sizeof(float));
+    const uint64_t grad = align512(tokens * vocabTile * sizeof(uint16_t));
+    const uint64_t result = align512(vocabTile * cols * sizeof(float));
+    const uint64_t slots = rows < tokens ? 2 : 1;
+    const uint64_t bytes = panel ? grad + std::max(slots * logits, result) : grad + logits * logitsSplits + 2 * result;
+    return {rows, cols, logits, grad, result, bytes};
+}
+
 // Each MIX group owns complete [Vt,H] output rows and reduces N locally.
 template <class TilingData, uint32_t TOKEN_TILE, uint32_t VOCAB_TILE>
 ge::graphStatus BuildChunkLossGradTiling(gert::TilingContext* context, uint64_t paddedTokens = 0,
-                                         uint64_t physicalHiddenDim = 0, bool splitLogitsK = false)
+                                         uint64_t maxLogitsRows = 0, bool splitLogitsK = false)
 {
     if (!context || !context->GetPlatformInfo() || !context->GetInputShape(0) || !context->GetInputShape(1) ||
         !context->GetInputDesc(0) || !context->GetInputDesc(1) || !context->GetRawTilingData()) {
@@ -111,7 +137,7 @@ ge::graphStatus BuildChunkLossGradTiling(gert::TilingContext* context, uint64_t 
     }
     TilingData tilingData{};
     tilingData.set_alpha(alpha);
-    const uint64_t cubeHiddenDim = physicalHiddenDim == 0 ? uint64_t(hiddenDim) : physicalHiddenDim;
+    const uint64_t cubeHiddenDim = hiddenDim;
     const uint64_t cubeTokenTile = std::max<uint64_t>(TOKEN_TILE, paddedTokens);
     // Bound both the length of each FP32 accumulation chain and the number of partial tiles.
     constexpr uint64_t maxLogitsSplits = 16;
@@ -126,33 +152,25 @@ ge::graphStatus BuildChunkLossGradTiling(gert::TilingContext* context, uint64_t 
     tilingData.set_numTokens(numTokens);
     tilingData.set_hiddenDim(hiddenDim);
     tilingData.set_vocabSize(vocabSize);
-    tilingData.set_coreNum(numCoreGroups);
-    tilingData.set_tokenTile(cubeTokenTile);
+    const auto layout = GetChunkLossGradWorkspace(cubeTokenTile, cubeHiddenDim, VOCAB_TILE, maxLogitsRows,
+                                                  logitsSplits);
+    tilingData.set_tokenTile(layout.logitsRows);
     tilingData.set_vocabTile(VOCAB_TILE);
-    tilingData.set_vectorChunk(4096);
-    auto align512 = [](uint64_t value) { return (value + 511) / 512 * 512; };
-    const uint64_t logitsBytes = align512(cubeTokenTile * VOCAB_TILE * 4);
-    const uint64_t logitsGradBytes = align512(cubeTokenTile * VOCAB_TILE * 2);
-    // Only the arch22 one-window path supplies a physical pitch. Other paths
-    // retain their original logical shapes and workspace layout.
-    const uint64_t partialBytes = align512(uint64_t(VOCAB_TILE) * cubeHiddenDim * 4);
-    // One-window A2 tails reuse the accumulator region for a padded hidden copy.
-    // Compute the final stride here, before serializing the tiling data.
-    const bool paddedHidden = paddedTokens != 0 &&
-                              (paddedTokens != uint64_t(numTokens) || cubeHiddenDim != uint64_t(hiddenDim));
-    const uint64_t hiddenBytes = paddedHidden ? align512(paddedTokens * cubeHiddenDim * 2) : 0;
-    const bool paddedWeight = physicalHiddenDim != 0 &&
-                              (cubeHiddenDim != uint64_t(hiddenDim) || vocabSize % VOCAB_TILE != 0);
-    const uint64_t weightBytes = paddedWeight ? align512(uint64_t(VOCAB_TILE) * cubeHiddenDim * 2) : 0;
-    const uint64_t perCore = logitsBytes * logitsSplits + logitsGradBytes + partialBytes +
-                             std::max(partialBytes, hiddenBytes) + weightBytes;
+    tilingData.set_vectorChunk(maxLogitsRows ? layout.resultCols : 4096);
+    const uint64_t perCore = layout.perCore;
+    if (maxLogitsRows) {
+        // Each group owns one G panel. Limit replication for very long sequences.
+        const uint64_t budgetGroups = UINT32_MAX / perCore;
+        numCoreGroups = std::min<uint64_t>(numCoreGroups, std::max<uint64_t>(budgetGroups, 1));
+    }
+    tilingData.set_coreNum(numCoreGroups);
     const uint64_t systemWorkspaceBytes = platform.GetLibApiWorkSpaceSize();
     if (perCore > (std::numeric_limits<uint64_t>::max() - systemWorkspaceBytes) / numCoreGroups) {
         return ge::GRAPH_FAILED;
     }
-    tilingData.set_logitsBytes(logitsBytes);
-    tilingData.set_logitsGradBytes(logitsGradBytes);
-    tilingData.set_partialBytes(partialBytes);
+    tilingData.set_logitsBytes(layout.logitsBytes);
+    tilingData.set_logitsGradBytes(layout.logitsGradBytes);
+    tilingData.set_partialBytes(layout.partialBytes);
     tilingData.set_coreWorkspaceBytes(perCore);
     uint64_t ubBytes = 0;
     platform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubBytes);
@@ -178,8 +196,9 @@ ge::graphStatus BuildChunkLossGradTiling(gert::TilingContext* context, uint64_t 
     };
     AscendC::tiling::TCubeTiling logitsTiling{};
     AscendC::tiling::TCubeTiling weightTiling{};
-    if (!makeMatmul(logitsTiling, false, true, cubeTokenTile, VOCAB_TILE, logitsKTile, cubeHiddenDim) ||
-        !makeMatmul(weightTiling, true, false, VOCAB_TILE, cubeHiddenDim, cubeTokenTile, cubeTokenTile)) {
+    const auto reduction = cubeTokenTile > INT32_MAX ? uint64_t(numTokens) : cubeTokenTile;
+    if (!makeMatmul(logitsTiling, false, true, layout.logitsRows, VOCAB_TILE, logitsKTile, cubeHiddenDim) ||
+        !makeMatmul(weightTiling, true, false, VOCAB_TILE, cubeHiddenDim, reduction, reduction)) {
         return ge::GRAPH_FAILED;
     }
     tilingData.set_logitsTiling(logitsTiling);
@@ -188,8 +207,9 @@ ge::graphStatus BuildChunkLossGradTiling(gert::TilingContext* context, uint64_t 
         return ge::GRAPH_FAILED;
     }
     context->SetBlockDim(numCoreGroups);
-    // DTYPE_HIDDEN is selected by the fp16/bf16 binary; both use the default kernel key.
-    context->SetTilingKey(0);
+    if (!maxLogitsRows) {
+        context->SetTilingKey(0);
+    }
     context->GetWorkspaceSizes(1)[0] = perCore * numCoreGroups + systemWorkspaceBytes;
     return ge::GRAPH_SUCCESS;
 }

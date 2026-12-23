@@ -203,7 +203,10 @@ __simd_vf__ inline void NarrowLabels(__ubuf__ int32_t* destination, __ubuf__ int
     Reg::LocalMemBar<Reg::MemType::VEC_STORE, Reg::MemType::VEC_LOAD>();
 }
 
-template <class InputType, bool precise>
+constexpr Reg::DivSpecificMode PANEL_DIV = {Reg::MaskMergeMode::ZEROING, false,
+                                            AscendC::DivAlgo::PRECISION_1ULP_FTZ_TRUE};
+
+template <class InputType, bool precise, bool panel = false>
 __simd_vf__ inline void MakeGradientBlock(__ubuf__ InputType* destination, __ubuf__ float* source,
                                           __ubuf__ float* maxima, __ubuf__ float* sums, __ubuf__ int32_t* labels,
                                           uint32_t rows, uint32_t count, uint32_t inputPitch, uint32_t outputPitch,
@@ -232,7 +235,16 @@ __simd_vf__ inline void MakeGradientBlock(__ubuf__ InputType* destination, __ubu
             if constexpr (precise) {
                 Reg::Exp<float, &PRECISE_EXP>(corrected, value, valid);
                 Reg::Move(value, corrected);
-                Reg::Div<float, &PRECISE_DIV>(corrected, value, denominator, valid);
+                if constexpr (panel) {
+                    // A stable softmax has exp(logit - max) <= 1 and 1 <= sum <= V.
+                    // Scale by an exact power of two so even a subnormal FP32
+                    // numerator stays normal through hardware division.
+                    Reg::Muls(value, value, 0x1p64f, valid);
+                    Reg::Div<float, &PANEL_DIV>(corrected, value, denominator, valid);
+                    Reg::Muls(corrected, corrected, 0x1p-64f, valid);
+                } else {
+                    Reg::Div<float, &PRECISE_DIV>(corrected, value, denominator, valid);
+                }
                 Reg::Move(value, corrected);
             } else {
                 Reg::Exp(value, value, valid);

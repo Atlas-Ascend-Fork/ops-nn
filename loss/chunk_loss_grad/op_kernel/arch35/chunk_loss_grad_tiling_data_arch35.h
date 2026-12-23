@@ -18,6 +18,8 @@
 #include "kernel_tiling/kernel_tiling.h"
 class ChunkLossGradArch35TilingData {
 public:
+    static constexpr uint32_t FULL_TOKEN_REDUCTION = 6;
+    static constexpr uint32_t SHARED_TOKEN_REDUCTION = 7;
     uint64_t numTokens;
     uint64_t hiddenDim;
     uint64_t vocabSize;

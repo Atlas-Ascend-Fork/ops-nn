@@ -19,7 +19,7 @@
 namespace ChunkLossGradDirect {
 // Source-backed custom Block: Basic's Copy/Mmad sequence, with explicit L1
 // ownership and a split-M UB epilogue. No vendored header is modified.
-template <class InputType>
+template <class InputType, bool panel = false>
 class DirectBlock {
     using LA = asc::te::nd_ext_layout_ptn;
     using DN = asc::te::dn_ext_layout_ptn;
@@ -45,31 +45,35 @@ public:
         }
     }
 
-    template <bool l1Input, bool ubOutput, class A, class B, class C>
+    template <bool weightGrad, bool ubOutput, class A, class B, class C>
     __aicore__ inline void Run(A& matrixA, B& matrixB, C& matrixC, uint32_t rowCount, uint32_t columnCount,
                                uint32_t reductionSize)
     {
+        // With G in GM, all four 128 KiB L1 slots are available. Each
+        // stages M128 x K128 and K128 x N256 before two K64 MMADs.
+        constexpr bool l1Input = weightGrad && !panel;
+        constexpr uint32_t step = panel ? 128 : 256;
         const uint32_t accumulatorSlot = tiles & 1;
         WaitL0C(accumulatorSlot);
         auto l0cLayout = asc::te::frame_layout_format<NZ, asc::te::_16>{}(rowCount, columnCount);
         auto l0cTensor = asc::te::make_tensor(
             asc::te::make_mem_ptr<asc::te::location::l0c, float>(accumulatorSlot * 128 * 1024), l0cLayout);
         auto copyGmToL1 = asc::te::make_copy(asc::te::copy_gm_to_l1{});
-        for (uint32_t reductionOffset = 0; reductionOffset < reductionSize; reductionOffset += 256) {
-            const uint32_t reductionTileSize = reductionSize - reductionOffset < 256 ? reductionSize - reductionOffset :
-                                                                                       256;
-            const uint32_t stage = l1Sequence & 1;
+        for (uint32_t reductionOffset = 0; reductionOffset < reductionSize; reductionOffset += step) {
+            const uint32_t reductionTileSize = reductionSize - reductionOffset < step ?
+                                                   reductionSize - reductionOffset :
+                                                   step;
+            const uint32_t stage = l1Sequence & (panel ? 3 : 1);
             const uint32_t base = stage * 128 * 1024;
             auto l1aLayout = asc::te::frame_layout_format<NZ, asc::te::layout_trait_default<InputType>>{}(
                 rowCount, reductionTileSize);
             auto l1aTensor = asc::te::make_tensor(asc::te::make_mem_ptr<asc::te::location::l1, InputType>(base),
                                                   l1aLayout);
-            using BL = AscendC::Std::conditional_t<l1Input, NZ, ZN>;
+            using BL = AscendC::Std::conditional_t<weightGrad, NZ, ZN>;
             auto l1bLayout = asc::te::frame_layout_format<BL, asc::te::layout_trait_default<InputType>>{}(
                 reductionTileSize, columnCount);
-            // M1's A is already resident in the dedicated G slots. Its B
-            // can use the entire128KiB staging slot (K256 x N256). M0
-            // divides the same slot into64KiB A and64KiB B regions.
+            // Only the L1-resident G route can give the entire slot to B.
+            // Otherwise A and B each own one 64 KiB half.
             constexpr uint32_t bOffset = l1Input ? 0 : 64 * 1024;
             auto l1bTensor = asc::te::make_tensor(
                 asc::te::make_mem_ptr<asc::te::location::l1, InputType>(base + bOffset), l1bLayout);
@@ -84,7 +88,7 @@ public:
             asc::te::copy(copyGmToL1, l1bTensor, bs);
             Blaze::Gemm::UnLockMte2(stage);
             // N256/K64 keeps each double-buffered L0B tile within32KiB.
-            constexpr uint32_t baseK = l1Input ? 64 : 128;
+            constexpr uint32_t baseK = l1Input || panel ? 64 : 128;
             for (uint32_t innerReductionOffset = 0; innerReductionOffset < reductionTileSize;
                  innerReductionOffset += baseK) {
                 const uint32_t reductionCount = reductionTileSize - innerReductionOffset < baseK ?

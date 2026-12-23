@@ -92,9 +92,9 @@ inline ge::graphStatus BuildLargeHiddenTiling(gert::TilingContext* context)
     const uint64_t panels = (hiddenDim + panelWidth - 1) / panelWidth;
     const uint64_t vocabPitch = (vocabSize + 15) / 16 * 16;
     auto align512 = [](uint64_t value) { return (value + 511) / 512 * 512; };
-    // A5 reads the original row stride for long sequences and wider vocabularies.
-    // This also leaves UB available for the wider logits rows.
-    const bool stageInputs = !directInputSupported || (numTokens <= 1024 && vocabSize <= 1024);
+    // A5 reads each H panel with the original row stride. Only the
+    // 16-bit stride backend needs a contiguous copy of the inputs.
+    const bool stageInputs = !directInputSupported && hiddenDim >= UINT16_MAX;
     const uint64_t panelHiddenBytes = stageInputs ? align512(uint64_t(numTokens) * panelWidth * 2) : 0;
     const uint64_t panelWeightBytes = stageInputs ? align512(uint64_t(vocabSize) * panelWidth * 2) : 0;
     const uint64_t panelLogitsBytes = align512(uint64_t(numTokens) * vocabSize * 4);
