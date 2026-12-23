@@ -271,6 +271,15 @@ ge::graphStatus InplaceIndexAddTiling::CheckInputShape()
                     return ge::GRAPH_FAILED);
     }
 
+    OP_CHECK_IF(
+        varAxis_ == 0 || indicesAxis_ == 0 || updatesAxis_ == 0,
+        OP_LOGE_FOR_INVALID_SHAPESIZES_WITH_REASON(
+            context_->GetNodeName(), "var, indices, updates",
+            (std::to_string(varAxis_) + ", " + std::to_string(indicesAxis_) + ", " + std::to_string(updatesAxis_))
+                .c_str(),
+            "var, indices, and updates do not support empty tensors"),
+        return ge::GRAPH_FAILED);
+
     OP_CHECK_IF((indicesDimNum > 1),
                 OP_LOGE_FOR_INVALID_SHAPEDIM(context_->GetNodeName(), "indices",
                                              (std::to_string(indicesDimNum) + "D").c_str(), "1D"),

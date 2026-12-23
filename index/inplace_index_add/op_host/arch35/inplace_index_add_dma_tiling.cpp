@@ -30,7 +30,11 @@ constexpr int64_t INDICES_MIN_BLOCK_SIZE = 64;
 constexpr int64_t SCATTER_DMA_MAX_FACTOR = 4095;
 constexpr int64_t ASCENDC_TOOLS_WORKSPACE = 16L * 1024L * 1024L;
 constexpr int64_t THRESHOLD_USE_SORT_960 = 100;
-constexpr int64_t MIN_SIZE_SIMD_HANDLE = 128;
+constexpr int64_t MIN_DMA_TAIL_BYTES = 128;
+constexpr int64_t MIN_SIZE_SIMD_HANDLE = 512;
+constexpr int64_t THRESHOLD_USE_SORT_BASE = 5;
+constexpr int64_t DMA_NO_SORT_INDEX_LIMIT = 512;
+constexpr int64_t DMA_SORT_INDEX_LIMIT = 10240;
 constexpr int64_t DCACHE_SIZE_SIMT = 32L * 1024L;
 
 static const std::set<ge::DataType> SUPPORT_DTYPE_DMA = {ge::DT_FLOAT, ge::DT_FLOAT16, ge::DT_BF16, ge::DT_INT32,
@@ -38,14 +42,27 @@ static const std::set<ge::DataType> SUPPORT_DTYPE_DMA = {ge::DT_FLOAT, ge::DT_FL
 
 bool InplaceIndexAddDmaTiling::IsCapable()
 {
-    if (isAscend960DT_ && updatesInAxis_ / varInAxis_ <= THRESHOLD_USE_SORT_960 &&
-        afterAxis_ * varTypeSize_ >= MIN_SIZE_SIMD_HANDLE &&
-        SUPPORT_DTYPE_DMA.find(dtype_) != SUPPORT_DTYPE_DMA.end()) {
-        ubSize_ += DCACHE_SIZE_SIMT;
-        return true;
-    } else {
+    if (!(isAscend960DT_ && updatesInAxis_ / varInAxis_ <= THRESHOLD_USE_SORT_960 &&
+          afterAxis_ * varTypeSize_ >= MIN_DMA_TAIL_BYTES &&
+          SUPPORT_DTYPE_DMA.find(dtype_) != SUPPORT_DTYPE_DMA.end())) {
         return false;
     }
+    const int64_t tailBytes = afterAxis_ * varTypeSize_;
+    bool useDma = tailBytes >= MIN_SIZE_SIMD_HANDLE;
+    // 当尾轴在128到512时，按 updatesInAxis_ / varInAxis_（整数除法，>=5 为目标分流条件）与 indicesAxis_ 决定是否走
+    // DMA：ratio >= 5 时 indicesAxis_ < 10240 走 DMA，否则 indicesAxis_ > 512 走 DMA；
+    if (!useDma) {
+        if (updatesInAxis_ / varInAxis_ >= THRESHOLD_USE_SORT_BASE) {
+            useDma = indicesAxis_ < DMA_SORT_INDEX_LIMIT;
+        } else {
+            useDma = indicesAxis_ > DMA_NO_SORT_INDEX_LIMIT;
+        }
+    }
+    if (useDma) {
+        ubSize_ += DCACHE_SIZE_SIMT;
+        return true;
+    }
+    return false;
 }
 
 int64_t InplaceIndexAddDmaTiling::GetIndicesAlignBlockSize(int64_t indicesFactor)
