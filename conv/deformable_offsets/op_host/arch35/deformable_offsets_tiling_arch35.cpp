@@ -260,7 +260,7 @@ ge::graphStatus CheckDeformableOffsetAttrs(gert::TilingContext* context, Deforma
         return ge::GRAPH_FAILED);
     bool isModulated = *modulatePtr;
 
-    auto deformableGroupsPtr = attrs->GetAttrPointer<int>(DEFORMABLE_GROUPS_ATTR_INDEX);
+    auto deformableGroupsPtr = attrs->GetAttrPointer<int64_t>(DEFORMABLE_GROUPS_ATTR_INDEX);
     OP_CHECK_IF(
         deformableGroupsPtr == nullptr,
         ReportTilingExecutionFailure((context->GetNodeName() != nullptr ? context->GetNodeName() : "DeformableOffsets"),

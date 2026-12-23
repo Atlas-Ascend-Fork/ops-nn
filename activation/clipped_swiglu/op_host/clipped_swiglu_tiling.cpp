@@ -201,7 +201,7 @@ ge::graphStatus ClippedSwigluTiling::GetShapeAttrsInfoInner()
 
 void ClippedSwigluTiling::ParseAttrs(const gert::RuntimeAttrs* attrs)
 {
-    auto* attrDim = attrs->GetAttrPointer<int>(DIM_INDEX);
+    auto* attrDim = attrs->GetAttrPointer<int64_t>(DIM_INDEX);
     cutDim_ = attrDim == nullptr ? -1 : *attrDim;
     auto* attrAlpha = attrs->GetAttrPointer<float>(ALPHA_INDEX);
     gluAlpha_ = attrAlpha == nullptr ? GLU_ALPHA_DEFAULT : *attrAlpha;

@@ -454,7 +454,7 @@ ge::graphStatus DeformableOffsetsGradAscendCTilingImpl::GetAttrInfoAndCheck()
                     "modulate is nullptr"),
                 return ge::GRAPH_FAILED);
     isModulated_ = *modulatePtr;
-    auto deformableGroupsPtr = attrs->GetAttrPointer<int>(DEFORMABLE_GROUPS_ATTR_INDEX);
+    auto deformableGroupsPtr = attrs->GetAttrPointer<int64_t>(DEFORMABLE_GROUPS_ATTR_INDEX);
     OP_CHECK_IF(deformableGroupsPtr == nullptr,
                 ReportTilingExecutionFailure(
                     (context_->GetNodeName() != nullptr ? context_->GetNodeName() : "DeformableOffsetsGrad"),
