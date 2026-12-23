@@ -75,7 +75,7 @@ English | [简体中文](./README.md)
       <td>num_groups</td>
       <td>Attribute</td>
       <td>Dimension 1 of x is divided into group groups.</td>
-      <td>INT32, INT64</td>
+      <td>INT64</td>
       <td>-</td>
     </tr>
      <tr>
@@ -88,8 +88,8 @@ English | [简体中文](./README.md)
     <tr>
       <td>eps</td>
       <td>Optional attribute</td>
-      <td>The eps value in the computation formulas of out and rstdOut. Default value: 0.00001f.</td>
-      <td>DOUBLE</td>
+      <td>The eps value in the computation formulas of out and rstdOut. The value range is greater than 0; values less than or equal to 0 are not rejected and may cause Inf or NaN in the result. Default value: 0.00001f.</td>
+      <td>FLOAT</td>
       <td>-</td>
     </tr>
     <tr>

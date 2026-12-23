@@ -31,7 +31,8 @@ namespace ge {
 * Default is {}, meaning all axes will be computed.
 * @li keepdim: An optional bool. If set to true, the reduced dimensions are retained in the result
 * as dimensions with size one. Default is false.
-* @li epsilon: An optional float. A value added to the denominator for numerical stability. Default is 1e-12.
+* @li epsilon: An optional float. Specifies the lower bound of the norm result; the result is clamped to a value
+* no less than epsilon. Default is 1e-12.
 
 * @par Outputs:
 * y: A ND tensor has the same dtype as "x". The shape of "y" is depending on "axes" and "keepdim".

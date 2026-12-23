@@ -24,7 +24,8 @@ English | [简体中文](./README.md)
   y = grad - sum(grad \cdot x, axis=-1)
   $$
 
-- **Parameters:**
+## Parameters
+
   <table style="undefined;table-layout: fixed; width: 813px"><colgroup>
   <col style="width: 103px">
   <col style="width: 144px">

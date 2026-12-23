@@ -73,7 +73,7 @@
       <td>num_groups</td>
       <td>属性</td>
       <td>x的第1维度分为group组。</td>
-      <td>INT32、INT64</td>
+      <td>INT64</td>
       <td>-</td>
     </tr>
      <tr>
@@ -86,8 +86,8 @@
     <tr>
       <td>eps</td>
       <td>可选属性</td>
-      <td>out和rstdOut计算公式中的eps值，默认值为0.00001f。</td>
-      <td>DOUBLE</td>
+      <td>out和rstdOut计算公式中的eps值，取值范围应大于0；传入小于或等于0时算子照常执行，结果可能为Inf或NaN。默认值为0.00001f。</td>
+      <td>FLOAT</td>
       <td>-</td>
     </tr>
     <tr>

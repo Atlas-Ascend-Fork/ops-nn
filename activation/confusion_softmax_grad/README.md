@@ -22,7 +22,8 @@
   y = grad - sum(grad \cdot x, axis=-1)
   $$
 
-- **参数说明：**
+## 参数说明
+
   <table style="undefined;table-layout: fixed; width: 813px"><colgroup>
   <col style="width: 103px">
   <col style="width: 144px">
@@ -56,7 +57,7 @@
     <tr>
       <td>y</td>
       <td>输出</td>
-      <td>公式中的y，数据类型和shape与grad一致</td>
+      <td>公式中的y，数据类型和shape与grad一致。</td>
       <td>FLOAT16、FLOAT32、BFLOAT16</td>
       <td>ND</td>
     </tr>
