@@ -133,13 +133,16 @@ static bool CheckAntiQuantTensorValid(const aclTensor* addOffset, const aclTenso
 {
     if (SelectFixPipe(M)) {
         if (!CheckOffsetAndScale(deqOffset, false, N)) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                    "fixpipe Offset's broad cast dim is not equal to one or N, can't broadcast");
+            OP_LOGE(
+                ACLNN_ERR_PARAM_INVALID,
+                "fixpipe Offset's broadcast dim is not equal to one or N(%ld), can't broadcast. Offset shape is %s.", N,
+                op::ToString(deqOffset->GetViewShape()).GetString());
             return false;
         }
         if (!CheckOffsetAndScale(deqScale, false, N)) {
             OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                    "fixpipe Scale's broad cast dim is not equal to one or N, can't broadcast");
+                    "fixpipe Scale's broadcast dim is not equal to one or N(%ld), can't broadcast. Scale shape is %s.",
+                    N, op::ToString(deqScale->GetViewShape()).GetString());
             return false;
         }
         // diagmatrix check shape need equal to [32, 32], length = 2
@@ -148,18 +151,23 @@ static bool CheckAntiQuantTensorValid(const aclTensor* addOffset, const aclTenso
         if ((diagonalMatrix->GetViewShape().GetDimNum() != diagDim) ||
             (diagonalMatrix->GetViewShape().GetDim(0) != diagSize) ||
             (diagonalMatrix->GetViewShape().GetDim(1) != diagSize)) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "diagonalMatrix shape is not equal to [32, 32]");
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "diagonalMatrix shape %s is not equal to [32, 32]",
+                    op::ToString(diagonalMatrix->GetViewShape()).GetString());
             return false;
         }
     } else {
         if ((addOffset != nullptr) && !CheckOffsetAndScale(addOffset, transposeX2, N)) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                    "single op Offset's broad cast dim is not equal to one or N, can't broadcast");
+            OP_LOGE(
+                ACLNN_ERR_PARAM_INVALID,
+                "single op Offset's broadcast dim is not equal to one or N(%ld), can't broadcast. Offset shape is %s.",
+                N, op::ToString(addOffset->GetViewShape()).GetString());
             return false;
         }
         if ((mulScale != nullptr) && !CheckOffsetAndScale(mulScale, transposeX2, N)) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                    "single op Scale's broad cast dim is not equal to one or N, can't broadcast");
+            OP_LOGE(
+                ACLNN_ERR_PARAM_INVALID,
+                "single op Scale's broadcast dim is not equal to one or N(%ld), can't broadcast. Scale shape is %s.", N,
+                op::ToString(mulScale->GetViewShape()).GetString());
             return false;
         }
     }
@@ -182,7 +190,7 @@ static bool CheckShapeValid(const aclTensor* x1, const aclTensor* x2, const aclT
     if ((dimTensor1 < minDim) || (dimTensor2 < minDim)) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID,
                 "The dims of the two inputs should be same or larger than 2,"
-                "now the shapes are  %s, %s",
+                " now the shapes are %s, %s",
                 op::ToString(x1Shape).GetString(), op::ToString(x2Shape).GetString());
         return false;
     }
@@ -203,7 +211,8 @@ static bool CheckShapeValid(const aclTensor* x1, const aclTensor* x2, const aclT
         auto dimTensorBias = bias->GetViewShape().GetDimNum();
         if ((bias->GetViewShape().GetDim(dimTensorBias - 1) != 1) &&
             (bias->GetViewShape().GetDim(dimTensorBias - 1) != N)) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Bias shape last dim need equal to 1 or N");
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The last dim of bias shape needs to be 1 or N(%ld), but got %ld", N,
+                    bias->GetViewShape().GetDim(dimTensorBias - 1));
             return false;
         }
     }
@@ -212,21 +221,21 @@ static bool CheckShapeValid(const aclTensor* x1, const aclTensor* x2, const aclT
     OP_CHECK_MAX_DIM(x2, MAX_SUPPORT_DIMS_NUMS, return false);
 
     if (x1KDim != x2KDim) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The k-axis of the two inputs are different %s, %s",
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The k-axis of the two inputs is different: %s, %s",
                 op::ToString(x1Shape).GetString(), op::ToString(x2Shape).GetString());
         return false;
     }
     // 2是矩阵的维度
     for (int i = 0; i < dimTensorout - 2; i++) {
         if (x1Shape.GetDim(i) != outShape.GetDim(i)) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The shape above 2 dims of input %s is not match output %s",
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The shape above 2 dims of input %s does not match output %s",
                     op::ToString(x1Shape).GetString(), op::ToString(outShape).GetString());
             return false;
         }
     }
     // 2 or 1 is axis offset
     if (M != outShape.GetDim(dimTensorout - 2) || N != outShape.GetDim(dimTensorout - 1)) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The m-axis or n-axis of inputs %s, %s are not match output %s",
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The m-axis or n-axis of inputs %s, %s do not match output %s",
                 op::ToString(x1Shape).GetString(), op::ToString(x2Shape).GetString(),
                 op::ToString(outShape).GetString());
         return false;
@@ -288,12 +297,12 @@ aclnnStatus InputPreProcess(const aclTensor* inputTensor, aclOpExecutor* executo
         inputTensor = l0op::Contiguous(inputTensor, executor);
         OP_CHECK(
             inputTensor != nullptr,
-            OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "The input perprocess failed, contiguous return nullptr."),
+            OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "The input preprocess failed, contiguous returns nullptr."),
             return ACLNN_ERR_INNER_NULLPTR);
         inputTensor = l0op::ReFormat(inputTensor, op::Format::FORMAT_ND);
         OP_CHECK(
             inputTensor != nullptr,
-            OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "The input perprocess failed, reformat return nullptr."),
+            OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "The input preprocess failed, reformat returns nullptr."),
             return ACLNN_ERR_INNER_NULLPTR);
     }
 

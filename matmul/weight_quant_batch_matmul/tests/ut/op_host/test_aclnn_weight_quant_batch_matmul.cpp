@@ -42,6 +42,27 @@ protected:
             ut.TestPrecision(); // soc version  2. 二段接口
         }
     }
+
+    void CheckInvalidShape(int64_t m)
+    {
+        TensorDesc x1_desc({m, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
+        TensorDesc x2_desc({16, 16}, ACL_INT8, ACL_FORMAT_ND);
+        TensorDesc bias_desc(biasShape_, ACL_FLOAT, ACL_FORMAT_ND);
+        TensorDesc addOffset_desc(addOffsetShape_, ACL_FLOAT16, ACL_FORMAT_ND);
+        TensorDesc mulScale_desc(mulScaleShape_, ACL_FLOAT16, ACL_FORMAT_ND);
+        TensorDesc diagonalMatrix_desc(diagonalMatrixShape_, ACL_INT8, ACL_FORMAT_ND);
+        TensorDesc deqOffset_desc(deqOffsetShape_, ACL_INT32, ACL_FORMAT_ND);
+        TensorDesc deqScale_desc({16}, ACL_UINT64, ACL_FORMAT_ND);
+        TensorDesc out_desc({m, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
+        MatMulCommonTest(x1_desc, x2_desc, bias_desc, addOffset_desc, mulScale_desc, diagonalMatrix_desc,
+                         deqOffset_desc, deqScale_desc, false, false, out_desc, ACLNN_ERR_PARAM_INVALID);
+    }
+
+    vector<int64_t> biasShape_{16};
+    vector<int64_t> addOffsetShape_{1};
+    vector<int64_t> mulScaleShape_{1};
+    vector<int64_t> diagonalMatrixShape_{32, 32};
+    vector<int64_t> deqOffsetShape_{16};
 };
 
 TEST_F(l2_weight_quant_batch_matmul_test, ascend910B2_test_mm_case_0)
@@ -157,6 +178,36 @@ TEST_F(l2_weight_quant_batch_matmul_test, ascend910B2_test_mm_wrongscale)
     TensorDesc out_desc = TensorDesc({16, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
     MatMulCommonTest(x1_desc, x2_desc, bias_desc, addOffset_desc, mulScale_desc, diagonalMatrix_desc, deqOffset_desc,
                      deqScale_desc, false, false, out_desc, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_weight_quant_batch_matmul_test, ascend910B2_test_mm_invalid_deq_offset)
+{
+    deqOffsetShape_ = {7};
+    CheckInvalidShape(16);
+}
+
+TEST_F(l2_weight_quant_batch_matmul_test, ascend910B2_test_mm_invalid_diagonal_matrix)
+{
+    diagonalMatrixShape_ = {32, 19};
+    CheckInvalidShape(16);
+}
+
+TEST_F(l2_weight_quant_batch_matmul_test, ascend910B2_test_mm_invalid_add_offset)
+{
+    addOffsetShape_ = {7};
+    CheckInvalidShape(128);
+}
+
+TEST_F(l2_weight_quant_batch_matmul_test, ascend910B2_test_mm_invalid_mul_scale)
+{
+    mulScaleShape_ = {7};
+    CheckInvalidShape(128);
+}
+
+TEST_F(l2_weight_quant_batch_matmul_test, ascend910B2_test_mm_invalid_bias)
+{
+    biasShape_ = {7};
+    CheckInvalidShape(16);
 }
 
 TEST_F(l2_weight_quant_batch_matmul_test, ascend910B2_test_mm_wrongoutputshape0)
