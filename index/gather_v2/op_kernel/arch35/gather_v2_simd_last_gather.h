@@ -383,7 +383,7 @@ __aicore__ inline void Gatherv2SimdLastGather<X_T, INDICES_T, NEG_INDICE_SUPPORT
 template <typename X_T, typename INDICES_T, bool NEG_INDICE_SUPPORT>
 __aicore__ inline void Gatherv2SimdLastGather<X_T, INDICES_T, NEG_INDICE_SUPPORT>::Process()
 {
-    if (blockIdx_ >= tilingData_->needCoreNum) {
+    if (blockIdx_ >= tilingData_->needCoreNum || curGatherFactor_ <= 0) {
         return;
     }
 

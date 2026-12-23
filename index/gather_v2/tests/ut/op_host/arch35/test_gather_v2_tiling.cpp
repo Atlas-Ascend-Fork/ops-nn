@@ -903,3 +903,132 @@ TEST_F(GatherV2TilingTest, gather_v2_simd_two_dim_rows_enough_tiling)
               1024);
     EXPECT_EQ(ReadSimdTwoDimField(tiling_bytes, SimdTwoDimFieldOffset(fields, "needCoreNum"), sizeof(int16_t)), 64);
 }
+
+// LastGather 路径尾核裁减回归：x int64 {128}、indices {N}、axis=0 走 LastGather（tilingKey=1100000008）。
+// 核数 aivNum 由平台 CORE_NUM 决定：初分 coreInCols=min(ceil(N/minCols), aivNum)、gFactor=ceil(N/coreInCols)，
+// 修复后须重算 coreInCols=ceil(N/gFactor)；修复前不重算，末核有效列数 = N - (coreInCols-1)*gFactor 可能 <= 0，
+// 内核保护直接 return 丢数据。
+static void CheckLastGatherTailCoreTiling(int64_t gatherSize, int16_t expectCoreInCols, int16_t expectNeedCoreNum,
+                                          int64_t expectGFactor, int64_t expectTailCols, int64_t aivNum)
+{
+    gert::StorageShape params_shape = {{128}, {128}};
+    gert::StorageShape indices_shape = {{gatherSize}, {gatherSize}};
+    gert::StorageShape axis_shape = {{1}, {1}};
+    gert::StorageShape y_shape = {{gatherSize}, {gatherSize}};
+    ge::DataType params_dtype = ge::DT_INT64;
+    ge::DataType indices_dtype = ge::DT_INT32;
+
+    int64_t batch_dims = 0;
+    int32_t axis_data[1] = {0};
+
+    std::string compile_info_string =
+        R"json({"hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+            "Intrinsic_fix_pipe_l0c2out": false, "Intrinsic_data_move_l12ub": true,
+            "Intrinsic_data_move_l0c2ub": true, "Intrinsic_data_move_out2l1_nd2nz": false,
+            "UB_SIZE": 196608, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+            "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+            "CORE_NUM": )json" +
+        std::to_string(aivNum) + "}}";
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+    map<string, string> soc_version_infos = {{"Short_SoC_version", "Ascend950"}, {"NpuArch", "3510"}};
+
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    optiling::GatherV2CompileInfo compile_info;
+
+    std::string op_type("GatherV2");
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str()), nullptr);
+    auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling;
+
+    auto param = gert::TilingData::CreateCap(4096);
+    auto workspace_size_holer = gert::ContinuousVector::Create<size_t>(4096);
+    auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holer.get());
+    ASSERT_NE(param, nullptr);
+    gert::TensorV2 x_tensor(params_shape, {ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()},
+                            gert::TensorPlacement::kOnHost, params_dtype, nullptr, nullptr);
+    gert::TensorV2 indices_tensor(indices_shape, {ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()},
+                                  gert::TensorPlacement::kOnHost, indices_dtype, nullptr, nullptr);
+    gert::TensorV2 axis_tensor(axis_shape, {ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()},
+                               gert::TensorPlacement::kOnHost, ge::DT_INT32, axis_data, nullptr);
+    std::vector<gert::TensorV2*> input_tensors = {&x_tensor, &indices_tensor, &axis_tensor};
+    auto holder = gert::TilingContextFaker()
+                      .NodeIoNum(3, 1)
+                      .IrInstanceNum({1, 1, 1})
+                      .InputTensors(input_tensors)
+                      .OutputShapes({&y_shape})
+                      .CompileInfo(&compile_info)
+                      .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                      .NodeInputTd(0, params_dtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, indices_dtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, params_dtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({{"batch_dims", Ops::NN::AnyValue::CreateFrom<int64_t>(batch_dims)},
+                                  {"negative_index_support", Ops::NN::AnyValue::CreateFrom<bool>(false)}})
+                      .TilingData(param.get())
+                      .Workspace(ws_size)
+                      .Build();
+
+    gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tiling_context->GetPlatformInfo(), nullptr);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("version", soc_version_infos);
+    GatherV2ViewSetTilingInputTd(tiling_context, params_dtype, indices_dtype);
+
+    EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
+    ASSERT_EQ(tiling_context->GetTilingKey(), 1100000008UL);
+
+    auto* raw_tiling = tiling_context->GetRawTilingData();
+    ASSERT_NE(raw_tiling, nullptr);
+    optiling::GatherV2LastTilingData tilingDef;
+    const auto fields = tilingDef.GetFieldInfo();
+    const auto* tiling_bytes = static_cast<const uint8_t*>(raw_tiling->GetData());
+    const int16_t coreInCols = static_cast<int16_t>(
+        ReadSimdTwoDimField(tiling_bytes, SimdTwoDimFieldOffset(fields, "coreInCols"), sizeof(int16_t)));
+    const int16_t needCoreNum = static_cast<int16_t>(
+        ReadSimdTwoDimField(tiling_bytes, SimdTwoDimFieldOffset(fields, "needCoreNum"), sizeof(int16_t)));
+    const int64_t gFactor = ReadSimdTwoDimField(tiling_bytes, SimdTwoDimFieldOffset(fields, "gFactor"),
+                                                sizeof(int64_t));
+    const int64_t gatherSizeInTiling = ReadSimdTwoDimField(tiling_bytes, SimdTwoDimFieldOffset(fields, "gatherSize"),
+                                                           sizeof(int64_t));
+    EXPECT_EQ(gatherSizeInTiling, gatherSize);
+    EXPECT_EQ(coreInCols, expectCoreInCols);
+    // 本场景 outerSize_=1，needCoreNum 等于 coreInCols，但两者语义独立，单独给出期望值
+    EXPECT_EQ(needCoreNum, expectNeedCoreNum);
+    EXPECT_EQ(gFactor, expectGFactor);
+    EXPECT_EQ(tiling_context->GetBlockDim(), static_cast<uint32_t>(expectNeedCoreNum));
+    // GatherV2LastTilingData 无尾核列数字段，只能按内核 gather_v2_simd_last_gather.h 的公式反推：
+    // curGatherFactor_ = gatherSize - (coreInCols - 1) * gFactor，<= 0 时内核直接 return。
+    const int64_t tailCoreCols = gatherSizeInTiling - (static_cast<int64_t>(coreInCols) - 1) * gFactor;
+    EXPECT_EQ(tailCoreCols, expectTailCols);
+    EXPECT_GT(tailCoreCols, 0);
+}
+
+// 非整除场景（128 AIV）：8193 个索引、minCols=64，初分 gFactor=65，尾核裁减后 coreInCols=needCoreNum=127，尾核 3 列
+TEST_F(GatherV2TilingTest, gather_v2_last_gather_tail_core_drop_when_not_divisible)
+{
+    CheckLastGatherTailCoreTiling(8193, 127, 127, 65, 3, 128);
+}
+
+// 整除场景（128 AIV）：8192 个索引时 gFactor=64 可整除，coreInCols=needCoreNum=128 全部保留，尾核 64 列
+TEST_F(GatherV2TilingTest, gather_v2_last_gather_keep_all_cores_when_divisible)
+{
+    CheckLastGatherTailCoreTiling(8192, 128, 128, 64, 64, 128);
+}
+
+// 真机 A5 核数场景（72 AIV）：4609 个索引、minCols=64，初分 coreInCols=min(ceil(4609/64)=73, 72)=72，
+// gFactor=ceil(4609/72)=65，修复前尾核 4609-71*65=-6（507035/UB 越界），修复后 coreInCols=ceil(4609/65)=71，尾核 59 列
+TEST_F(GatherV2TilingTest, gather_v2_last_gather_tail_core_drop_72_aiv)
+{
+    CheckLastGatherTailCoreTiling(4609, 71, 71, 65, 59, 72);
+}
+
+// 真机 A5 核数场景（72 AIV）整除对照：4608 个索引时 gFactor=64 整除，72 核全部保留，尾核 64 列
+TEST_F(GatherV2TilingTest, gather_v2_last_gather_keep_all_cores_72_aiv)
+{
+    CheckLastGatherTailCoreTiling(4608, 72, 72, 64, 64, 72);
+}

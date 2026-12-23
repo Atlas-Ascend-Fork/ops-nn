@@ -994,6 +994,9 @@ ge::graphStatus Gatherv2TilingBase::LastGatherTiling()
     if (needCoreNum_ <= aivNum_ / NUM_TWO && gFactor >= gatherDimSize_ && gFactor > minCols && needCoreNum_ != 0) {
         coreInCols = std::min(CeilDiv(gFactor, minCols), aivNum_ / needCoreNum_);
         gFactor = CeilDiv(gFactor, static_cast<int64_t>(coreInCols));
+        // gFactor may not divide gatherSize_ exactly: drop the empty tail cores,
+        // otherwise the last core gets a negative gather factor and overflows UB.
+        coreInCols = CeilDiv(gatherSize_, gFactor);
         needCoreNum_ = needCoreNum_ * coreInCols;
     }
 
