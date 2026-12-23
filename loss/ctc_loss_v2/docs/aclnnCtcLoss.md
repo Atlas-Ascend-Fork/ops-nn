@@ -50,8 +50,8 @@
   h(x)=\begin{cases}0,&h(x) == Inf \text{ or } h(x) == -Inf \\h(x),&\text { else }\end{cases}
   $$
 
-  <!-- npu="A3,950,960" id12 -->
-  <term>Atlas A3系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：当前实现不读取zeroInfinity，上述公式不生效，无穷损失不会被置零。
+  <!-- npu="950,A3" id12 -->
+  <term>Atlas A3系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：当前实现不读取zeroInfinity，上述公式不生效，无穷损失不会被置零。
   <!-- end id12 -->
 
 ## 函数原型
@@ -209,7 +209,6 @@ aclnnStatus aclnnCtcLoss(
     </tbody></table>
 
   - logAlphaOut：
-
      <!-- npu="A3,910b" id7 -->
      - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：shape为($N, T, (2*max(targetlengths)+8)/8*8$)。
      <!-- end id7 -->
@@ -320,9 +319,8 @@ aclnnStatus aclnnCtcLoss(
   - aclnnCtcLoss默认确定性实现。
 
 - **zeroInfinity参数的产品差异：**
-
-  <!-- npu="A3,950,960" id13 -->
-  - <term>Atlas A3系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：当前实现不读取该参数，取值为true时无穷损失不会被置零。
+  <!-- npu="950,A3" id13 -->
+  - <term>Atlas A3系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：当前实现不读取该参数，取值为true时无穷损失不会被置零。
   <!-- end id13 -->
 
 ## 调用示例

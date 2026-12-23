@@ -52,8 +52,8 @@
   h(x)=\begin{cases}0,&h(x) == Inf \text{ or } h(x) == -Inf \\h(x),&\text { else }\end{cases}
   $$
 
-  <!-- npu="A3,950,960" id12 -->
-  <term>Atlas A3 products</term>, <term>Ascend 950PR&950DT products</term>, and <term>Ascend 960DT products</term>: The current implementation does not read zeroInfinity, so the formula above does not take effect and infinite losses are not zeroed.
+  <!-- npu="950,A3" id12 -->
+  <term>Atlas A3 products</term>, <term>Ascend 950PR&950DT products</term>: The current implementation does not read zeroInfinity, so the formula above does not take effect and infinite losses are not zeroed.
   <!-- end id12 -->
 
 ## Function Prototype
@@ -324,8 +324,8 @@ aclnnStatus aclnnCtcLoss(
 
 - **Product differences of the zeroInfinity parameter:**
 
-  <!-- npu="A3,950,960" id13 -->
-  - <term>Atlas A3 products</term>, <term>Ascend 950PR&950DT products</term>, and <term>Ascend 960DT products</term>: The current implementation does not read this parameter, so infinite losses are not zeroed even when it is set to true.
+  <!-- npu="950,A3" id13 -->
+  - <term>Atlas A3 products</term>, <term>Ascend 950PR&950DT products</term>: The current implementation does not read this parameter, so infinite losses are not zeroed even when it is set to true.
   <!-- end id13 -->
 
 ## Example
