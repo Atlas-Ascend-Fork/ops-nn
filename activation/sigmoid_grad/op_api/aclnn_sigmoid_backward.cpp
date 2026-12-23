@@ -126,6 +126,23 @@ static aclTensor* BroadcastTensor(const op::Shape dstShape, const aclTensor* src
     return const_cast<aclTensor*>(result);
 }
 
+inline static bool CheckFormat(const aclTensor* gradOutput, const aclTensor* output, const aclTensor* gradInput)
+{
+    OP_CHECK(gradOutput->GetStorageFormat() == Format::FORMAT_ND,
+             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "gradOutput format %s is not supported, only ND is supported.",
+                     op::ToString(gradOutput->GetStorageFormat()).GetString()),
+             return false);
+    OP_CHECK(output->GetStorageFormat() == Format::FORMAT_ND,
+             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "output format %s is not supported, only ND is supported.",
+                     op::ToString(output->GetStorageFormat()).GetString()),
+             return false);
+    OP_CHECK(gradInput->GetStorageFormat() == Format::FORMAT_ND,
+             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "gradInput format %s is not supported, only ND is supported.",
+                     op::ToString(gradInput->GetStorageFormat()).GetString()),
+             return false);
+    return true;
+}
+
 static aclnnStatus CheckParams(const aclTensor* gradOutput, const aclTensor* output, const aclTensor* gradInput)
 {
     // 1. 检查参数是否为空指针
@@ -134,7 +151,8 @@ static aclnnStatus CheckParams(const aclTensor* gradOutput, const aclTensor* out
     // 2. 检查输入的数据类型是否在API支持的数据类型范围之内，需要根据api定义校验
     CHECK_RET(CheckDtypeValid(gradOutput, output, gradInput), ACLNN_ERR_PARAM_INVALID);
 
-    // 3. ND 算子不检查格式
+    // 3. 检查输入和输出是否为 ND 格式
+    CHECK_RET(CheckFormat(gradOutput, output, gradInput), ACLNN_ERR_PARAM_INVALID);
     // 4. 检查self和out的shape是否一致
     CHECK_RET(CheckShape(gradOutput, output, gradInput), ACLNN_ERR_PARAM_INVALID);
 

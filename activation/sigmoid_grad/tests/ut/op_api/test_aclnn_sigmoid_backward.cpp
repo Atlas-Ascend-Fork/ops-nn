@@ -112,15 +112,15 @@ TEST_F(l2_sigmoid_backward_test, case_5)
 // CheckFormat
 TEST_F(l2_sigmoid_backward_test, case_6)
 {
-    vector<aclFormat> ValidList = {
-        ACL_FORMAT_UNDEFINED, ACL_FORMAT_NCHW,        ACL_FORMAT_NHWC, ACL_FORMAT_ND,    ACL_FORMAT_NC1HWC0,
-        ACL_FORMAT_FRACTAL_Z, ACL_FORMAT_NC1HWC0_C04, ACL_FORMAT_HWCN, ACL_FORMAT_NDHWC, ACL_FORMAT_FRACTAL_NZ,
-        ACL_FORMAT_NCDHW,     ACL_FORMAT_NDC1HWC0,    ACL_FRACTAL_Z_3D};
+    vector<aclFormat> InvalidList = {ACL_FORMAT_NCHW,      ACL_FORMAT_NHWC,        ACL_FORMAT_NC1HWC0,
+                                     ACL_FORMAT_FRACTAL_Z, ACL_FORMAT_NC1HWC0_C04, ACL_FORMAT_HWCN,
+                                     ACL_FORMAT_NDHWC,     ACL_FORMAT_FRACTAL_NZ,  ACL_FORMAT_NCDHW,
+                                     ACL_FORMAT_NDC1HWC0,  ACL_FRACTAL_Z_3D};
 
-    int length = ValidList.size();
+    int length = InvalidList.size();
     for (int i = 0; i < length; i++) {
-        auto grad_output_desc = TensorDesc({1, 16, 1, 1}, ACL_FLOAT, ValidList[i]);
-        auto output_desc = TensorDesc({1, 16, 1, 1}, ACL_FLOAT, ValidList[i]);
+        auto grad_output_desc = TensorDesc({1, 16, 1, 1}, ACL_FLOAT, InvalidList[i]);
+        auto output_desc = TensorDesc({1, 16, 1, 1}, ACL_FLOAT, InvalidList[i]);
         auto grad_input_desc = TensorDesc(grad_output_desc).Precision(0.0001, 0.0001);
         auto ut = OP_API_UT(aclnnSigmoidBackward, INPUT(grad_output_desc, output_desc), OUTPUT(grad_input_desc));
 
@@ -128,8 +128,17 @@ TEST_F(l2_sigmoid_backward_test, case_6)
         uint64_t workspaceSize = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
 
-        EXPECT_EQ(aclRet, ACL_SUCCESS);
+        EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
     }
+
+    // ND format is supported
+    auto nd_grad_output_desc = TensorDesc({1, 16, 1, 1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto nd_output_desc = TensorDesc({1, 16, 1, 1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto nd_grad_input_desc = TensorDesc(nd_grad_output_desc).Precision(0.0001, 0.0001);
+    auto nd_ut = OP_API_UT(aclnnSigmoidBackward, INPUT(nd_grad_output_desc, nd_output_desc),
+                           OUTPUT(nd_grad_input_desc));
+    uint64_t nd_workspaceSize = 0;
+    EXPECT_EQ(nd_ut.TestGetWorkspaceSize(&nd_workspaceSize), ACL_SUCCESS);
 
     // different format between input and output
     auto grad_output_desc = TensorDesc({1, 16, 1, 1}, ACL_FLOAT, ACL_FORMAT_ND);
@@ -140,7 +149,7 @@ TEST_F(l2_sigmoid_backward_test, case_6)
     // SAMPLE: only test GetWorkspaceSize
     uint64_t workspaceSize = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
-    EXPECT_EQ(aclRet, ACL_SUCCESS);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
 
 // CheckShape
@@ -232,7 +241,7 @@ TEST_F(l2_sigmoid_backward_test, case_12)
     EXPECT_EQ(aclRet, ACL_SUCCESS);
 }
 
-// 正常路径，nchw
+// 非ND格式 nchw，返回参数非法
 TEST_F(l2_sigmoid_backward_test, case_13)
 {
     auto grad_output_desc = TensorDesc({2, 64, 112, 112}, ACL_FLOAT16, ACL_FORMAT_NCHW).ValueRange(-1, 1);
@@ -242,7 +251,7 @@ TEST_F(l2_sigmoid_backward_test, case_13)
     auto ut = OP_API_UT(aclnnSigmoidBackward, INPUT(grad_output_desc, output_desc), OUTPUT(grad_input_desc));
     uint64_t workspaceSize = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
-    EXPECT_EQ(aclRet, ACL_SUCCESS);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
 
 // 正常路径，value range
