@@ -28,8 +28,8 @@
 #include "platform/platform_info.h"
 #include "exe_graph/runtime/kernel_run_context.h"
 #include "exe_graph/runtime/tiling_context.h"
-#include "../op_kernel/arch35/unsorted_segment_sum_tiling_data.h"
-#include "../op_kernel/arch35/unsorted_segment_sum_tiling_key.h"
+#include "../../op_kernel/arch35/unsorted_segment_sum_tiling_data.h"
+#include "../../op_kernel/arch35/unsorted_segment_sum_tiling_key.h"
 
 using namespace Ops::NN::Optiling;
 

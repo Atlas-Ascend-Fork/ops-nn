@@ -18,6 +18,8 @@
 #include <string>
 #include <gtest/gtest.h>
 #include "log/log.h"
+#include "../../../../op_host/arch35/unsorted_segment_sum_output_fullload_tiling.h"
+#include "../../../../op_host/arch35/unsorted_segment_sum_tiling.h"
 #include "kernel_run_context_facker.h"
 #include "register/op_impl_registry.h"
 #include "exe_graph/runtime/storage_format.h"
@@ -43,6 +45,7 @@ ge::graphStatus CalcTiling4Float(gert::TilingContext* context, const int32_t e_s
 } // namespace optiling
 
 using namespace ut_util;
+using namespace UnsortedSegmentSum;
 
 class UnsortedSegmentSumTilingArch35 : public testing::Test {
 protected:
@@ -103,6 +106,134 @@ void ExpectSingleRawError(const char* expectedCode, const std::map<std::string, 
 }
 
 } // namespace
+
+TEST_F(UnsortedSegmentSumTilingArch35, output_full_load_yields_only_on_arch92)
+{
+    // Give all architectures the same UB capacity so the platform guard alone protects older devices.
+    auto check = [](const std::string& arch, int64_t rows, int64_t numSegments, int64_t width, uint32_t expectedCores,
+                    int32_t deterministic = 0, ge::DataType idsType = ge::DT_INT32, ge::DataType xType = ge::DT_FLOAT) {
+        SCOPED_TRACE(arch);
+        SCOPED_TRACE(rows);
+        SCOPED_TRACE(numSegments);
+        SCOPED_TRACE(width);
+        fe::PlatFormInfos platform;
+        ASSERT_TRUE(platform.Init());
+        std::map<std::string, std::string> version = {{"NpuArch", arch}};
+        std::map<std::string, std::string> spec = {{"ub_size", "385024"}};
+        platform.SetPlatformRes("version", version);
+        platform.SetPlatformRes("AICoreSpec", spec);
+        optiling::TilingPrepareForUnsortedSegmentSumCompileInfo info{};
+        info.core_num = 64;
+        info.max_thread = 2048;
+        gert::StorageShape x = {{rows, width}, {rows, width}};
+        gert::StorageShape ids = {{rows}, {rows}};
+        gert::StorageShape segments = {{1}, {1}};
+        gert::StorageShape y = {{numSegments, width}, {numSegments, width}};
+        auto data = gert::TilingData::CreateCap(8192);
+        auto workspace = gert::ContinuousVector::Create<size_t>(1);
+        gert::TilingContextFaker faker;
+        auto holder = faker.SetOpType("UnsortedSegmentSum")
+                          .NodeIoNum(3, 1)
+                          .IrInstanceNum({1, 1, 1}, {1})
+                          .InputShapes({&x, &ids, &segments})
+                          .OutputShapes({&y})
+                          .NodeInputTd(0, xType, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(1, idsType, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(2, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(0, xType, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .CompileInfo(&info)
+                          .PlatformInfo(&platform)
+                          .DeterministicInfo(deterministic)
+                          .TilingData(data.get())
+                          .Workspace(reinterpret_cast<gert::ContinuousVector*>(workspace.get()))
+                          .Build();
+        auto* ctx = holder.GetContext<gert::TilingContext>();
+        ASSERT_NE(ctx, nullptr);
+        optiling::UnsortedSegmentSumOutFlTiling tiling(ctx);
+        if (expectedCores == 0) {
+            EXPECT_EQ(tiling.DoTiling(), ge::GRAPH_PARAM_INVALID);
+            return;
+        }
+        ASSERT_EQ(tiling.DoTiling(), ge::GRAPH_SUCCESS);
+        EXPECT_EQ(ctx->GetTilingKey(), USS_TEMPLATE_OUT_FL);
+        EXPECT_EQ(ctx->GetBlockDim(), expectedCores);
+    };
+    // Zero cores means the full-load template yields to the next eligible template.
+    check("3510", 828354, 771, 5, 64);
+    check("9201", 828354, 771, 5, 0);
+    check("9202", 32768, 32, 31, 0);
+    check("9201", 32767, 32, 5, 64);
+    check("9201", 32768, 31, 5, 64);
+    check("9201", 32768, 32, 32, 64);
+    check("9201", 32768, 32, 5, 64, 1);
+    check("9201", 32768, 32, 5, 64, 0, ge::DT_INT64);
+    check("9201", 32768, 32, 5, 64, 0, ge::DT_INT32, ge::DT_FLOAT16);
+    check("3510", 1000, 771, 5, 63);
+    check("9201", 1000, 771, 5, 8);
+    check("9202", 24, 771, 5, 1);
+    check("9201", 128, 771, 5, 1);
+    check("9201", 129, 771, 5, 2);
+    check("9201", 24, 771, 5, 24, 1);
+    check("9201", 0, 771, 5, 8);
+}
+
+TEST_F(UnsortedSegmentSumTilingArch35, arch92_yield_selects_sort_simt_and_covers_all_rows)
+{
+    constexpr int64_t INPUT_ROWS = 828354;
+    constexpr int64_t NUM_SEGMENTS = 771;
+    constexpr int64_t INNER_DIM = 5;
+    constexpr uint64_t CORE_NUM = 64;
+
+    fe::PlatFormInfos platform;
+    ASSERT_TRUE(platform.Init());
+    std::map<std::string, std::string> version = {{"NpuArch", "9201"}};
+    std::map<std::string, std::string> spec = {{"ub_size", "385024"}};
+    platform.SetPlatformRes("version", version);
+    platform.SetPlatformRes("AICoreSpec", spec);
+
+    optiling::TilingPrepareForUnsortedSegmentSumCompileInfo info{};
+    info.core_num = CORE_NUM;
+    info.max_thread = 2048;
+    gert::StorageShape x = {{INPUT_ROWS, INNER_DIM}, {INPUT_ROWS, INNER_DIM}};
+    gert::StorageShape ids = {{INPUT_ROWS}, {INPUT_ROWS}};
+    gert::StorageShape segments = {{1}, {1}};
+    gert::StorageShape y = {{NUM_SEGMENTS, INNER_DIM}, {NUM_SEGMENTS, INNER_DIM}};
+    auto tilingData = gert::TilingData::CreateCap(8192);
+    auto workspace = gert::ContinuousVector::Create<size_t>(1);
+    gert::TilingContextFaker faker;
+    auto holder = faker.SetOpType("UnsortedSegmentSum")
+                      .NodeIoNum(3, 1)
+                      .IrInstanceNum({1, 1, 1}, {1})
+                      .InputShapes({&x, &ids, &segments})
+                      .OutputShapes({&y})
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .CompileInfo(&info)
+                      .PlatformInfo(&platform)
+                      .DeterministicInfo(0)
+                      .TilingData(tilingData.get())
+                      .Workspace(reinterpret_cast<gert::ContinuousVector*>(workspace.get()))
+                      .Build();
+    auto* ctx = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(ctx, nullptr);
+    ASSERT_EQ(optiling::Tiling4UnsortedSegmentSumForAscendC(ctx), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(ctx->GetTilingKey(), GET_TPL_TILING_KEY(USS_TEMPLATE_SORT_SIMT, USS_CAST_INT32_TO_INT16));
+    EXPECT_EQ(ctx->GetBlockDim(), CORE_NUM);
+
+    const auto* data = ctx->GetTilingData<UnsortedSegmentSum::UnsortedSegmentSumSortSimtTilingData>();
+    ASSERT_NE(data, nullptr);
+    EXPECT_GE(data->maxIndexNum, 256U);
+    EXPECT_EQ(data->usedCoreNum, CORE_NUM);
+    EXPECT_GE(data->oneCoreUbLoopTimes, 1U);
+    EXPECT_GE(data->tailCoreUbLoopTimes, 1U);
+    EXPECT_GE(data->tailIndexNum, 1U);
+    EXPECT_LE(data->tailIndexNum, data->maxIndexNum);
+    const uint64_t coveredRows = (data->usedCoreNum - 1) * data->oneCoreUbLoopTimes * data->maxIndexNum +
+                                 (data->tailCoreUbLoopTimes - 1) * data->maxIndexNum + data->tailIndexNum;
+    EXPECT_EQ(coveredRows, INPUT_ROWS);
+}
 
 // ---------------------------------------------------------------------------
 // Error-code remediation negative test: GetTilingMode has no branch for a

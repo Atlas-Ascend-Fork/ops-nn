@@ -26,9 +26,30 @@ static constexpr uint64_t DCACHE_SIZE = static_cast<uint64_t>(32 * 1024);
 static constexpr uint64_t BUFFER_ADD_NUM = 2;
 static constexpr uint64_t UB_MIN_FACTOR = 2048;
 static constexpr uint32_t SIMD_RESERVED_SIZE = 8192;
+static constexpr uint64_t ARCH92_MIN_ROWS_PER_CORE = 128;
+static constexpr uint64_t ARCH92_SORT_MIN_SEGMENTS = 32;
+static constexpr uint64_t ARCH92_SORT_MIN_ROWS = 32768;
+static constexpr uint64_t SORT_MIN_RATIO = 5;
+static constexpr uint64_t SORT_MAX_ROW_BYTES_EXCLUSIVE = 128;
+
+bool UnsortedSegmentSumOutFlTiling::UseArch92Tuning()
+{
+    return dataType_ == ge::DT_FLOAT && idType_ == ge::DT_INT32 && IsArch92Platform() &&
+           context_->GetDeterministic() == 0;
+}
 
 bool UnsortedSegmentSumOutFlTiling::IsCapable()
 {
+    // OutputFullLoad has higher priority than SortSimt. Measurements on 960 show that when the input is
+    // sufficiently large, has enough segments, and has a narrow row, SortSimt's reduction benefit amortizes
+    // its sorting cost. Let this template yield so that the later SortSimt template can be considered.
+    // These thresholds are empirically derived for 960, not OutputFullLoad capability requirements.
+    // UseArch92Tuning keeps the behavior unchanged on older architectures, other dtype combinations, and
+    // deterministic mode. Empty inputs retain the existing OutputFullLoad handling.
+    if (dataShapeSize_ != 0 && inputOuterDim_ >= ARCH92_SORT_MIN_ROWS && outputOuterDim_ >= ARCH92_SORT_MIN_SEGMENTS &&
+        ratio_ >= SORT_MIN_RATIO && innerDim_ * valueTypeBytes_ < SORT_MAX_ROW_BYTES_EXCLUSIVE && UseArch92Tuning()) {
+        return false;
+    }
     if ((isSupportDtype() && isSupportSize()) || dataShapeSize_ == 0UL) {
         return true;
     }
@@ -52,10 +73,7 @@ bool UnsortedSegmentSumOutFlTiling::isSupportSize()
     uint64_t tmpBufferSize = Ops::Base::CeilAlign(outSize * valueTypeBytes_, ubBlockSize_) * ROW_NUM;
     uint64_t needUb = xBufferSize * BUFFER_ADD_NUM + indexBufferSize * BUFFER_ADD_NUM + tmpBufferSize;
     ubSize_ = ubSize_ - DCACHE_SIZE - SIMD_RESERVED_SIZE;
-    if (needUb < ubSize_ && innerDimAlign_ <= lastDimRange) {
-        return true;
-    }
-    return false;
+    return needUb < ubSize_ && innerDimAlign_ <= lastDimRange;
 }
 
 ge::graphStatus UnsortedSegmentSumOutFlTiling::DoOpTiling()
@@ -75,6 +93,12 @@ ge::graphStatus UnsortedSegmentSumOutFlTiling::UbAddBranch()
         return ge::GRAPH_SUCCESS;
     }
     maxIndexNum_ = Ops::Base::CeilDiv(inputOuterDim_, totalCoreNum_);
+    // maxIndexNum_ is the target number of input rows assigned to each core. OutputFullLoad has a fixed per-core
+    // cost to clear, reduce, and write back the complete set of output replicas. On arch92, avoid launching many
+    // cores for tiny row slices by using at least 128 rows per active core; usedCoreNum_ is recomputed below.
+    if (maxIndexNum_ < ARCH92_MIN_ROWS_PER_CORE && UseArch92Tuning()) {
+        maxIndexNum_ = std::min(inputOuterDim_, ARCH92_MIN_ROWS_PER_CORE);
+    }
     if (1UL == maxIndexNum_) {
         usedCoreNum_ = std::min(inputOuterDim_, totalCoreNum_);
     } else {

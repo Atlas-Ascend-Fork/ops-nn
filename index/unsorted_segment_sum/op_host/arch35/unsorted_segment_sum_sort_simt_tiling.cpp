@@ -25,6 +25,7 @@ namespace optiling {
 using namespace UnsortedSegmentSum;
 static constexpr uint32_t IN_OUT_RATE_THRESHOLD = 5;
 static constexpr uint32_t INNER_DIM_THRESHOLD = 128;
+static constexpr int64_t MIN_ROWS_PER_BLOCK_ARCH92 = 256;
 static constexpr uint64_t DCACHE_SIZE = static_cast<uint64_t>(32 * 1024);
 static constexpr uint32_t MAX_INDEX_NUM = 1024;
 static constexpr int64_t DOUBLE = 2;
@@ -100,18 +101,29 @@ ge::graphStatus UnsortedSegmentSumSortSimtTiling::CalcTiling()
     int64_t totalLoop = Ops::Base::CeilDiv(static_cast<int64_t>(inputOuterDim_), rowUb);
     int64_t eachCoreLoop = Ops::Base::CeilDiv(totalLoop, static_cast<int64_t>(totalCoreNum_));
     usedCoreNum_ = Ops::Base::CeilDiv(totalLoop, eachCoreLoop);
-    int64_t tailCoreLoop = totalLoop - eachCoreLoop * (static_cast<int64_t>(usedCoreNum_) - 1);
-    int64_t tailIndexNum = static_cast<int64_t>(inputOuterDim_) -
-                           rowUb * eachCoreLoop * (static_cast<int64_t>(usedCoreNum_) - 1) - rowUb * (tailCoreLoop - 1);
     while (usedCoreNum_ < (totalCoreNum_ / static_cast<uint64_t>(DOUBLE)) && rowUb > 1) {
         rowUb = rowUb / DOUBLE;
         totalLoop = Ops::Base::CeilDiv(static_cast<int64_t>(inputOuterDim_), rowUb);
         eachCoreLoop = Ops::Base::CeilDiv(totalLoop, static_cast<int64_t>(totalCoreNum_));
         usedCoreNum_ = Ops::Base::CeilDiv(totalLoop, eachCoreLoop);
-        tailCoreLoop = totalLoop - eachCoreLoop * (static_cast<int64_t>(usedCoreNum_) - 1);
-        tailIndexNum = static_cast<int64_t>(inputOuterDim_) -
-                       rowUb * eachCoreLoop * (static_cast<int64_t>(usedCoreNum_) - 1) - rowUb * (tailCoreLoop - 1);
     }
+
+    if (IsArch92Platform() && rowUb > MIN_ROWS_PER_BLOCK_ARCH92) {
+        // On arch92, the UB-maximized rowUb can leave cores idle when the total number of tiles is only
+        // slightly larger than the number of cores. Keep eachCoreLoop unchanged, and reduce rowUb only as
+        // much as needed to spread those loops across more cores. The 256-row floor avoids making the
+        // per-tile sort and reduction overhead dominant; this is a performance heuristic, not a correctness
+        // requirement.
+        const int64_t balancedRows = Ops::Base::CeilDiv(static_cast<int64_t>(inputOuterDim_),
+                                                        static_cast<int64_t>(totalCoreNum_) * eachCoreLoop);
+        if (balancedRows >= MIN_ROWS_PER_BLOCK_ARCH92 && balancedRows < rowUb) {
+            rowUb = balancedRows;
+            totalLoop = Ops::Base::CeilDiv(static_cast<int64_t>(inputOuterDim_), rowUb);
+            usedCoreNum_ = Ops::Base::CeilDiv(totalLoop, eachCoreLoop);
+        }
+    }
+    const int64_t tailCoreLoop = totalLoop - eachCoreLoop * (static_cast<int64_t>(usedCoreNum_) - 1);
+    const int64_t tailIndexNum = static_cast<int64_t>(inputOuterDim_) - rowUb * (totalLoop - 1);
 
     auto tilingData = context_->GetTilingData<UnsortedSegmentSumSortSimtTilingData>();
     tilingData->inputOuterDim = inputOuterDim_;

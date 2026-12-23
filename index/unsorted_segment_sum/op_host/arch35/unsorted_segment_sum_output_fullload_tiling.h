@@ -34,6 +34,7 @@ private:
     void SetTilingData();
     bool isSupportDtype();
     bool isSupportSize();
+    bool UseArch92Tuning();
     ge::graphStatus UbAddBranch();
 
 private:
