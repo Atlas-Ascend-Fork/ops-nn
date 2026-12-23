@@ -23,15 +23,15 @@
 
 ## 功能说明
 
-- 接口功能：将scalar value中的值按指定的轴和方向和对应的位置关系逐个填入tensor self中。value会被broadcast成和tensor index的shape一致的tensor src进行Scatter的计算。
+- `aclnnScatterValue` 沿 `dim` 轴，在 `index` 指定的位置使用标量 `value` 进行计算，结果写入 `out`，`self` 保持不变。`aclnnInplaceScatterValue` 直接更新 `selfRef`。
+- `value` 在逻辑上广播到与 `index` 相同的形状。`reduce` 指定替换、累加或累乘操作。
 
-- 示例：
-  对于一个3D tensor，self会按照如下的规则进行更新：
+- 以三维张量和替换操作（`reduce=0`）为例，`out` 的初始值取自 `self`。原地调用时，公式中的 `out` 表示 `selfRef`。
 
   ```text
-  self[index[i][j][k]][j][k] = value # 如果dim == 0
-  self[i][index[i][j][k]][k] = value # 如果dim == 1
-  self[i][j][index[i][j][k]] = value # 如果dim == 2
+  out[index[i][j][k]][j][k] = value # 如果dim == 0
+  out[i][index[i][j][k]][k] = value # 如果dim == 1
+  out[i][j][index[i][j][k]] = value # 如果dim == 2
   ```
 
   在计算时需要满足以下要求：
@@ -118,8 +118,8 @@
     <tr>
       <td>self</td>
       <td>输入</td>
-      <td>公式中的self。</td>
-      <td>scatter的目标张量。self的维度数量需要与index相同。<br>支持空Tensor：self或index为空Tensor时，接口返回成功，out与self一致。</td>
+      <td>提供初始值的输入张量。</td>
+      <td>self与index的维度数量必须相同。<br>支持空Tensor：self或index为空Tensor时，接口返回成功，out与self一致。</td>
       <td>UINT8、INT8、INT16、INT32、INT64、BOOL、FLOAT16、FLOAT、DOUBLE、COMPLEX64、COMPLEX128、BFLOAT16</td>
       <td>ND</td>
       <td>0-8</td>
@@ -148,7 +148,7 @@
     <tr>
       <td>value</td>
       <td>输入</td>
-      <td></td>
+      <td>参与替换、累加或累乘的标量。index指定out中的更新位置。</td>
       <td>当value为COMPLEX时，self也必须为COMPLEX tensor，无其他数据类型限制。</td>
       <td>-</td>
       <td>-</td>
@@ -159,7 +159,7 @@
       <td rowspan="4">reduce</td>
       <td rowspan="4">输入</td>
       <td rowspan="4">选择应用的reduction操作。</td>
-      <td rowspan="4">选的操作选项以及对应的int值为(add, 1), (mul, 2)，(none, 0)。具体操作含义如下：<br>0：表示替换操作，将value按照index替换到out中的对应位置。<br>1：表示累加操作，将value按照index累加到out中的对应位置。<br>2：表示累乘操作，将value按照index累乘到out的对应位置。<br></td>
+      <td rowspan="4">选择的操作选项以及对应的int值为(add, 1)、(mul, 2)、(none, 0)。具体操作含义如下：<br>0：表示替换操作，将value按照index替换到out中的对应位置。<br>1：表示累加操作，将value按照index累加到out中的对应位置。<br>2：表示累乘操作，将value按照index累乘到out的对应位置。<br></td>
       <td rowspan="4">-</td>
       <td rowspan="4">-</td>
       <td rowspan="4">-</td>
@@ -329,7 +329,7 @@
       <tr>
         <td>selfRef</td>
         <td>输入/输出</td>
-        <td>公式中的self。</td>
+        <td>原地更新的输入输出张量。</td>
         <td>scatter的目标张量。selfRef的维度数量需要与index相同，支持空tensor。</td>
         <td>UINT8、INT8、INT16、INT32、INT64、BOOL、FLOAT16、FLOAT、DOUBLE、COMPLEX64、COMPLEX128、BFLOAT16。</td>
         <td>ND</td>
@@ -359,7 +359,7 @@
       <tr>
         <td>value</td>
         <td>输入</td>
-        <td></td>
+        <td>参与替换、累加或累乘的标量。index指定selfRef中的更新位置。</td>
         <td>当value为COMPLEX时，selfRef也必须为COMPLEX tensor，无其他数据类型限制。</td>
         <td>-</td>
         <td>-</td>
@@ -370,7 +370,7 @@
         <td rowspan="4">reduce</td>
         <td rowspan="4">输入</td>
         <td rowspan="4">选择应用的reduction操作。</td>
-        <td rowspan="4">选的操作选项以及对应的int值为(add, 1), (mul, 2)，(none, 0)。具体操作含义如下：<br>0：表示替换操作，将value按照index替换到selfRef中的对应位置。<br>1：表示累加操作，将value按照index累加到selfRef中的对应位置<br>2：表示累乘操作，将value按照index累乘到selfRef的对应位置</td>
+        <td rowspan="4">选择的操作选项以及对应的int值为(add, 1)、(mul, 2)、(none, 0)。具体操作含义如下：<br>0：表示替换操作，将value按照index替换到selfRef中的对应位置。<br>1：表示累加操作，将value按照index累加到selfRef中的对应位置<br>2：表示累乘操作，将value按照index累乘到selfRef的对应位置</td>
         <td rowspan="4">-</td>
         <td rowspan="4">-</td>
         <td rowspan="4">-</td>
