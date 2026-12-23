@@ -7,9 +7,7 @@
  * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
  * See LICENSE in the root of the software repository for the full text of the License.
  */
-#include <algorithm>
 #include <array>
-#include <memory>
 #include <vector>
 #include <iostream>
 #include <string>
@@ -1304,57 +1302,4 @@ TEST_F(add_rms_norm_test, post_test_case_1)
     AscendC::GmFree(workspace);
     AscendC::GmFree(tiling);
     free(path_);
-}
-
-TEST_F(add_rms_norm_test, dav2201_bf16_residual_rounding)
-{
-    // 在 1.0 的上下各取半个 BF16 舍入间隔。所有残差均应舍入为 1，且参与归一化的值必须相同。
-    constexpr uint16_t one = 0x3f80;
-    constexpr uint16_t halfStepUp = 0x3b80;
-    constexpr uint16_t halfStepDown = 0xbb00;
-    constexpr uint32_t rows = 5;
-    auto alloc = [](size_t bytes) {
-        return std::unique_ptr<uint8_t, decltype(&AscendC::GmFree)>(static_cast<uint8_t*>(AscendC::GmAlloc(bytes)),
-                                                                    &AscendC::GmFree);
-    };
-    // 同时检查对齐列、非对齐尾列及按列分块。
-    for (uint32_t cols : {4096U, 6145U, 8192U, 16384U}) {
-        const bool split = cols > 12288;
-        const size_t bytes = rows * cols * sizeof(uint16_t);
-        auto x1 = alloc(bytes);
-        auto x2 = alloc(bytes);
-        auto gamma = alloc(cols * sizeof(uint16_t));
-        auto x = alloc(bytes);
-        auto y = alloc(bytes);
-        auto rstd = alloc(rows * sizeof(float));
-        auto workspace = alloc(256);
-        auto tiling = alloc(sizeof(AddRMSNormTilingData));
-        auto& t = *reinterpret_cast<AddRMSNormTilingData*>(tiling.get());
-        t = {};
-        t.num_row = t.block_factor = rows;
-        t.num_col = cols;
-        t.num_col_align = (cols + 15) / 16 * 16;
-        t.ub_factor = split ? 8192 : 12288;
-        t.row_factor = 64;
-        t.avg_factor = 1.0F / cols;
-        t.epsilon = 1e-6F;
-        std::fill_n(reinterpret_cast<uint16_t*>(x1.get()), rows * cols, one);
-        std::fill_n(reinterpret_cast<uint16_t*>(gamma.get()), cols, one);
-        auto addend = reinterpret_cast<uint16_t*>(x2.get());
-        std::fill_n(addend, rows * cols, halfStepUp);
-        for (uint32_t j = 1; j < cols; j += 2) {
-            addend[cols + j] = halfStepDown;
-        }
-        AscendC::SetKernelMode(KernelMode::AIV_MODE);
-        ICPU_SET_TILING_KEY(split ? 31 : 30);
-        ICPU_RUN_KF(add_rms_norm, 1, x1.get(), x2.get(), gamma.get(), y.get(), rstd.get(), x.get(), workspace.get(),
-                    tiling.get());
-        for (uint32_t i = 0; i < rows; ++i) {
-            EXPECT_NEAR(reinterpret_cast<float*>(rstd.get())[i], 0.99999952F, 2e-6F) << "列数 " << cols;
-        }
-        const auto residual = reinterpret_cast<uint16_t*>(x.get());
-        const auto result = reinterpret_cast<uint16_t*>(y.get());
-        EXPECT_EQ(std::count(residual, residual + rows * cols, one), rows * cols);
-        EXPECT_EQ(std::count(result, result + rows * cols, one), rows * cols);
-    }
 }
