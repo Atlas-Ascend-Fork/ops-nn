@@ -390,17 +390,16 @@ static ge::graphStatus TilingChunkLoss(gert::TilingContext* context)
                                             " (required UB >= " + std::to_string(kNeedUb) + ")");
         }
     }
-    // Use available Cube cores for split-V. Preserve the established large-M schedule.
-    constexpr uint32_t kLargeMCoreCap = 28u;
+    // Keep the core cap only for small vocabularies without a wide split.
+    constexpr uint32_t kSmallVCoreCap = 28u;
     constexpr uint32_t kMinNTilesForSplit = 32u;
     const uint32_t nTilesV = (v / kTileN + (v % kTileN != 0u));
     // Large K makes the two matmuls dominate the cost of a split-V reduction.
     constexpr uint32_t kWideHidden = 1024u;
     const bool splitWide = (h >= kWideHidden && nTilesV >= 8u && nTilesV <= kMinNTilesForSplit) ||
                            (m < kTileMDefault && nTilesV >= kMinNTilesForSplit && nTilesV <= aic);
-    if (!splitWide && aic > kLargeMCoreCap &&
-        (m > (kLargeMCoreCap - 1u) * kTileMDefault || nTilesV <= kMinNTilesForSplit)) {
-        aic = kLargeMCoreCap;
+    if (!splitWide && aic > kSmallVCoreCap && nTilesV <= kMinNTilesForSplit) {
+        aic = kSmallVCoreCap;
     }
     const uint32_t aicFull = aic;
     ScenarioCfg scen = SelectScenario(m, v, aic);

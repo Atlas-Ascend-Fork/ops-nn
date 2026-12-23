@@ -192,6 +192,9 @@ TEST_F(ChunkLossTiling, chunk_loss_tiling_fp16_small)
     constexpr int64_t maxHV = u32Range - 1;
     checkTiling(256, 4096, 8192, ge::GRAPH_SUCCESS);
     checkTiling(32, 128, 4096, ge::GRAPH_SUCCESS, 1);
+    // Large M can use all 64 mock cores. Retain the cap for a small vocabulary.
+    checkTiling(4096, 2048, 248320, ge::GRAPH_SUCCESS, 64);
+    checkTiling(4096, 2048, 1024, ge::GRAPH_SUCCESS, 28);
     checkTiling(maxM, 8, 16, ge::GRAPH_SUCCESS);
     checkTiling(maxM + 1, 8, 16, ge::GRAPH_FAILED);
     // The last 256-column workspace tile is shared by all H in this interval.
