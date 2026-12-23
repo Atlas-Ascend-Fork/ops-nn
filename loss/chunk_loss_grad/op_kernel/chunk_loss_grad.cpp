@@ -14,7 +14,6 @@
  */
 
 #include "arch22/chunk_loss_grad_tiling_data_arch22.h"
-#include "common/chunk_loss_grad_fused.h"
 #include "common/chunk_loss_grad_zero.h"
 #include "arch22/chunk_loss_grad_optimized.h"
 #include "common/chunk_loss_grad_large_h.h"
@@ -33,13 +32,9 @@ extern "C" __global__ __aicore__ void chunk_loss_grad(GM_ADDR hidden, GM_ADDR we
         ChunkLossGradLargeH::Kernel<DTYPE_HIDDEN, ChunkLossGradArch22TilingData> op;
         op.Init(hidden, weight, labels, softmaxMax, softmaxSum, gradOutput, output, workspace, tilingData);
         op.Process();
-    } else if (TILING_KEY_IS(1)) {
+    } else if (TILING_KEY_IS(1) || TILING_KEY_IS(2) || TILING_KEY_IS(5)) {
         ChunkLossGradArch22Opt::Kernel<DTYPE_HIDDEN, ChunkLossGradArch22TilingData> op;
         op.Init(hidden, weight, labels, softmaxMax, softmaxSum, gradOutput, output, workspace, tilingData);
-        op.Process();
-    } else if (TILING_KEY_IS(0)) {
-        ChunkLossGradNative::Kernel<DTYPE_HIDDEN, ChunkLossGradArch22TilingData> op;
-        op.Init(hidden, weight, labels, softmaxMax, softmaxSum, gradOutput, output, workspace, tilingData);
-        op.Process();
+        op.Process(TILING_KEY_IS(2), TILING_KEY_IS(5));
     }
 }

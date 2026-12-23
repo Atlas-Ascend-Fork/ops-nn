@@ -185,14 +185,7 @@ public:
     }
 
 private:
-    __aicore__ inline bool UsesStagedInput() const
-    {
-#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 3510)
-        return tilingData.largePanelHiddenBytes != 0;
-#else
-        return true;
-#endif
-    }
+    __aicore__ inline bool UsesStagedInput() const { return tilingData.largePanelHiddenBytes != 0; }
 
     __aicore__ inline uint32_t LogitsTokenRows() const
     {
@@ -280,7 +273,9 @@ private:
         if (begin >= end) {
             return;
         }
-        const uint32_t aligned = valid / 16 * 16;
+        // ReadStage pads the final 32-byte block and WriteStage copies it
+        // in full. Zero only the blocks beyond it to avoid overlapping stores.
+        const uint32_t aligned = (valid + 15) / 16 * 16;
         if (aligned < pitch) {
             // A 2D copy advances through the source for every block, so the zero
             // buffer holds STAGE_ROWS complete rows and is written in row groups.

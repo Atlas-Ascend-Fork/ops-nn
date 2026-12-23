@@ -41,16 +41,19 @@ private:
 
 class DirectSync {
 public:
-    __aicore__ inline void TileReady(uint32_t softmaxSumGm) { CrossCoreSetFlag<2, PIPE_FIX>(2 + softmaxSumGm); }
-    __aicore__ inline void WaitTile(uint32_t softmaxSumGm) { CrossCoreWaitFlag<2, PIPE_V>(2 + softmaxSumGm); }
-    __aicore__ inline void TileFree(uint32_t softmaxSumGm) { CrossCoreSetFlag<2, PIPE_V>(10 + softmaxSumGm); }
-    __aicore__ inline void WaitTileFree(uint32_t softmaxSumGm) { CrossCoreWaitFlag<2, PIPE_FIX>(10 + softmaxSumGm); }
-    __aicore__ inline void GReady(uint32_t softmaxSumGm) { CrossCoreSetFlag<2, PIPE_MTE3>(4 + softmaxSumGm); }
-    __aicore__ inline void WaitG(uint32_t softmaxSumGm) { CrossCoreWaitFlag<2, PIPE_MTE1>(4 + softmaxSumGm); }
-    __aicore__ inline void PReady(uint32_t softmaxSumGm) { CrossCoreSetFlag<2, PIPE_FIX>(6 + softmaxSumGm); }
-    __aicore__ inline void WaitP(uint32_t softmaxSumGm) { CrossCoreWaitFlag<2, PIPE_V>(6 + softmaxSumGm); }
-    __aicore__ inline void PFree(uint32_t softmaxSumGm) { CrossCoreSetFlag<2, PIPE_V>(8 + softmaxSumGm); }
-    __aicore__ inline void WaitPFree(uint32_t softmaxSumGm) { CrossCoreWaitFlag<2, PIPE_FIX>(8 + softmaxSumGm); }
+    __aicore__ inline void TileReady(uint32_t slot) { CrossCoreSetFlag<2, PIPE_FIX>(2 + slot); }
+    __aicore__ inline void WaitTile(uint32_t slot) { CrossCoreWaitFlag<2, PIPE_V>(2 + slot); }
+    // Keep both slot IDs below the range reserved for SyncAll (11-14).
+    __aicore__ inline void TileFree(uint32_t slot) { CrossCoreSetFlag<2, PIPE_V>(slot); }
+    __aicore__ inline void WaitTileFree(uint32_t slot) { CrossCoreWaitFlag<2, PIPE_FIX>(slot); }
+    __aicore__ inline void GReady(uint32_t slot) { CrossCoreSetFlag<2, PIPE_MTE3>(4 + slot); }
+    __aicore__ inline void WaitG(uint32_t slot) { CrossCoreWaitFlag<2, PIPE_MTE1>(4 + slot); }
+    // A GM panel is consumed by MTE2 before MTE1, unlike an L1-resident G.
+    __aicore__ inline void WaitPanel() { CrossCoreWaitFlag<2, PIPE_MTE2>(4); }
+    __aicore__ inline void PReady(uint32_t slot) { CrossCoreSetFlag<2, PIPE_FIX>(6 + slot); }
+    __aicore__ inline void WaitP(uint32_t slot) { CrossCoreWaitFlag<2, PIPE_V>(6 + slot); }
+    __aicore__ inline void PFree(uint32_t slot) { CrossCoreSetFlag<2, PIPE_V>(8 + slot); }
+    __aicore__ inline void WaitPFree(uint32_t slot) { CrossCoreWaitFlag<2, PIPE_FIX>(8 + slot); }
 };
 
 template <class Tiling>
@@ -92,9 +95,11 @@ private:
     Tiling tilingData;
 };
 
-template <class InputType, class Tiling>
+template <class InputType, class Tiling, bool panel = false>
 class VectorStage {
-    static constexpr uint32_t options = IsSameType<InputType, bfloat16_t>::value ?
+    static constexpr uint32_t options = panel ?
+                                            0 :
+                                        IsSameType<InputType, bfloat16_t>::value ?
                                             ChunkLossGradOptions::BUILD_MASK :
                                             (ChunkLossGradOptions::BUILD_MASK & ChunkLossGradOptions::REUSE_METADATA);
     static constexpr bool separate = (options & ChunkLossGradOptions::SEPARATE_L_P) != 0;
@@ -120,7 +125,8 @@ public:
             softmaxSumGm.SetGlobalBuffer((__gm__ float*)sum);
             upstream.SetGlobalBuffer((__gm__ float*)grad);
             gradWeightGm.SetGlobalBuffer((__gm__ InputType*)output);
-            pipe.InitBuffer(gBuf, (tilingData.vocabTile + 1) * CV_N * sizeof(InputType));
+            const uint32_t gElements = panel ? tilingData.vectorChunk : (tilingData.vocabTile + 1) * CV_N;
+            pipe.InitBuffer(gBuf, gElements * sizeof(InputType));
             pipe.InitBuffer(maxBuf, tilingData.cacheElements * sizeof(float));
             pipe.InitBuffer(sumBuf, tilingData.cacheElements * sizeof(float));
             pipe.InitBuffer(labelBuf, tilingData.cacheElements * sizeof(int64_t));
@@ -142,21 +148,9 @@ public:
             auto params = paramBuf.template Get<float>();
             DataCopyExtParams copyParams{1, 4, 0, 0, 0};
             DataCopyPad(params[8], upstream, copyParams, DataCopyPadExtParams<float>{false, 0, 0, 0});
-            // The complete call's immutable metadata fits in UB. Load once
-            // per AIV, then all V tasks reuse slices of this cache.
-            copyParams.blockLen = tilingData.numTokens * sizeof(float);
-            DataCopyPad(maxBuf.template Get<float>(), softmaxMaxGm, copyParams,
-                        DataCopyPadExtParams<float>{false, 0, 0, 0});
-            DataCopyPad(sumBuf.template Get<float>(), softmaxSumGm, copyParams,
-                        DataCopyPadExtParams<float>{false, 0, 0, 0});
-            copyParams.blockLen = tilingData.numTokens * sizeof(int64_t);
-            DataCopyPad(labelBuf.template Get<int64_t>(), labelsGm, copyParams,
-                        DataCopyPadExtParams<int64_t>{false, 0, 0, 0});
-            SetFlag<HardEvent::MTE2_V>(0);
-            WaitFlag<HardEvent::MTE2_V>(0);
-            ChunkLossGradOpt::NarrowLabels((__ubuf__ int32_t*)label32Buf.template Get<int32_t>().GetPhyAddr(),
-                                           (__ubuf__ int64_t*)labelBuf.template Get<int64_t>().GetPhyAddr(),
-                                           tilingData.numTokens, tilingData.ignoreIndex);
+            if constexpr (!panel) {
+                LoadMetadata(0, tilingData.numTokens);
+            }
             SetFlag<HardEvent::MTE2_S>(0);
             WaitFlag<HardEvent::MTE2_S>(0);
             alphaValue = tilingData.alpha;
@@ -165,12 +159,13 @@ public:
                 // A valid normalized forward cache has sum in [1,V]. Limit
                 // the reciprocal candidate to this finite, normal range;
                 // arbitrary tiny/large/nonfinite sums retain exact Div.
-                sumReciprocalSafe = true;
+                // Amortize the scalar validation pass across multiple V
+                // tiles. For a single wave use the exact vector division.
+                sumReciprocalSafe = tilingData.vocabSize > uint64_t(tilingData.coreNum) * tilingData.vocabTile;
                 auto cachedSum = sumBuf.template Get<float>();
-                for (uint32_t i = 0; i < tilingData.numTokens; ++i) {
+                for (uint32_t i = 0; sumReciprocalSafe && i < tilingData.numTokens; ++i) {
                     const float denominator = cachedSum.GetValue(i);
-                    sumReciprocalSafe = sumReciprocalSafe && denominator >= 1.0f &&
-                                        denominator <= float(tilingData.vocabSize);
+                    sumReciprocalSafe = denominator >= 1.0f && denominator <= float(tilingData.vocabSize);
                 }
             }
             sync.TileFree(0);
@@ -193,6 +188,44 @@ public:
         }
         return uint64_t(sharedBuf.template Get<float>()[slot * (tilingData.vocabTile / 2) * P_H].GetPhyAddr());
     }
+    template <bool single = false>
+    __aicore__ inline void MakePanel(GM_ADDR address, uint64_t vocabOffset, uint32_t vocabCount,
+                                     uint32_t firstToken = 0)
+    {
+        GlobalTensor<InputType> gradient;
+        gradient.SetGlobalBuffer((__gm__ InputType*)address);
+        const uint32_t rows = vocabCount / 2;
+        const uint32_t first = lane * rows;
+        const uint32_t pitch = tilingData.tokenPitch;
+        auto low = gBuf.template Get<InputType>();
+        for (uint32_t offset = firstToken; offset < tilingData.numTokens; offset += P_H) {
+            const uint32_t count = tilingData.numTokens - offset < P_H ? tilingData.numTokens - offset : P_H;
+            const uint32_t slot = transfers.Next(false);
+            SetFlag<HardEvent::V_MTE2>(0);
+            WaitFlag<HardEvent::V_MTE2>(0);
+            LoadMetadata(offset, count);
+            SetFlag<HardEvent::MTE3_V>(0);
+            WaitFlag<HardEvent::MTE3_V>(0);
+            sync.WaitTile(slot);
+            ChunkLossGradOpt::MakeGradientBlock<InputType, true, true>(
+                (__ubuf__ InputType*)low.GetPhyAddr(), (__ubuf__ float*)TileAddress(slot),
+                (__ubuf__ float*)maxBuf.template Get<float>().GetPhyAddr(),
+                (__ubuf__ float*)sumBuf.template Get<float>().GetPhyAddr(),
+                (__ubuf__ int32_t*)label32Buf.template Get<int32_t>().GetPhyAddr(), rows, count, P_H, P_H,
+                vocabOffset + first);
+            sync.TileFree(slot);
+            SetFlag<HardEvent::V_MTE3>(0);
+            WaitFlag<HardEvent::V_MTE3>(0);
+            DataCopyExtParams store{uint16_t(rows), uint32_t(P_H * sizeof(InputType)), 0,
+                                    uint32_t((pitch - P_H) * sizeof(InputType)), 0};
+            DataCopyPad(gradient[first * pitch + offset], low, store);
+            if constexpr (single) {
+                return;
+            }
+        }
+        sync.GReady(0);
+    }
+
     __aicore__ inline void MakeFullG(uint64_t task, uint64_t vocabOffset, uint32_t vocabCount)
     {
         const uint32_t half = vocabCount / 2;
@@ -277,7 +310,8 @@ public:
         }
         sync.GReady(task % 2);
     }
-    __aicore__ inline void Finalize(uint64_t vocabOffset, uint32_t vocabCount, uint32_t skipRows)
+    template <bool single = false>
+    __aicore__ inline void Finalize(uint64_t vocabOffset, uint32_t vocabCount, uint32_t skipRows, uint32_t firstH = 0)
     {
         const uint32_t tileRows = vocabCount / 2;
         const uint32_t laneStart = lane * tileRows;
@@ -285,7 +319,7 @@ public:
         const uint32_t skipped = overlap < tileRows ? overlap : tileRows;
         const uint32_t rows = tileRows - skipped;
         const uint64_t first = vocabOffset + laneStart + skipped;
-        for (uint32_t h0 = 0; h0 < tilingData.hiddenDim; h0 += P_H) {
+        for (uint32_t h0 = firstH; h0 < tilingData.hiddenDim; h0 += P_H) {
             const uint32_t hc = tilingData.hiddenDim - h0 < P_H ? tilingData.hiddenDim - h0 : P_H;
             const uint32_t pitch = (hc + 15) / 16 * 16;
             const uint32_t slot = transfers.Next(true);
@@ -336,6 +370,9 @@ public:
             if constexpr (doubleOutput) {
                 ReleaseOutput(outputSlot);
             }
+            if constexpr (single) {
+                return;
+            }
         }
     }
     __aicore__ inline void Drain()
@@ -348,6 +385,23 @@ public:
     }
 
 private:
+    __aicore__ inline void LoadMetadata(uint32_t offset, uint32_t count)
+    {
+        DataCopyExtParams params{1, uint32_t(count * sizeof(float)), 0, 0, 0};
+        DataCopyPad(maxBuf.template Get<float>(), softmaxMaxGm[offset], params,
+                    DataCopyPadExtParams<float>{false, 0, 0, 0});
+        DataCopyPad(sumBuf.template Get<float>(), softmaxSumGm[offset], params,
+                    DataCopyPadExtParams<float>{false, 0, 0, 0});
+        params.blockLen = count * sizeof(int64_t);
+        DataCopyPad(labelBuf.template Get<int64_t>(), labelsGm[offset], params,
+                    DataCopyPadExtParams<int64_t>{false, 0, 0, 0});
+        SetFlag<HardEvent::MTE2_V>(0);
+        WaitFlag<HardEvent::MTE2_V>(0);
+        ChunkLossGradOpt::NarrowLabels((__ubuf__ int32_t*)label32Buf.template Get<int32_t>().GetPhyAddr(),
+                                       (__ubuf__ int64_t*)labelBuf.template Get<int64_t>().GetPhyAddr(), count,
+                                       tilingData.ignoreIndex);
+    }
+
     __aicore__ inline void WaitOutput(uint32_t id) { WaitFlag<HardEvent::MTE3_V>(id); }
     __aicore__ inline void ReleaseOutput(uint32_t id) { SetFlag<HardEvent::MTE3_V>(id); }
     Tiling tilingData;
@@ -365,9 +419,9 @@ private:
 
 // The universal kernel owns the scheduler, Block and Vector epilogue at the
 // same lifetime level. All math remains in this single MIX kernel.
-template <class InputType, class Tiling>
+template <class InputType, class Tiling, bool panel = false>
 class GemmUniversal {
-    static constexpr bool separate = IsSameType<InputType, bfloat16_t>::value &&
+    static constexpr bool separate = !panel && IsSameType<InputType, bfloat16_t>::value &&
                                      ((ChunkLossGradOptions::BUILD_MASK & ChunkLossGradOptions::SEPARATE_L_P) != 0);
 
 public:
@@ -378,9 +432,26 @@ public:
         hiddenAddr = hidden;
         weightAddr = weight;
         scheduler.Init(tilingData);
+        if constexpr (panel) {
+            gradient = GetUserWorkspace(workspace);
+            if (!SharePanels()) {
+                gradient += scheduler.group * tilingData.coreWorkspaceBytes;
+            }
+        }
         vec.Init(labels, maximum, sum, grad, output, tilingData, scheduler.lane);
     }
     __aicore__ inline void Process()
+    {
+        if constexpr (panel) {
+            ProcessPanels();
+        } else {
+            ProcessResident();
+        }
+        PipeBarrier<PIPE_ALL>();
+    }
+
+private:
+    __aicore__ inline void ProcessResident()
     {
         if ASCEND_IS_AIC {
             ProduceG(0);
@@ -409,10 +480,88 @@ public:
             }
             vec.Drain();
         }
-        PipeBarrier<PIPE_ALL>();
     }
 
-private:
+    // One G panel per core. All H tiles consume it before the next V tile.
+    // The two Fixpipe slots carry logits and dW in the same order on AIC/AIV.
+    __aicore__ inline bool SharePanels() const { return tilingData.scheduleMode == Tiling::SHARED_TOKEN_REDUCTION; }
+
+    // Distribute (V, token) and (V, H) tiles independently. Each dW tile
+    // still reduces over all tokens in one fixed order on one Cube core.
+    __aicore__ inline void ProcessSharedPanels()
+    {
+        const uint32_t rows = tilingData.vocabTile;
+        const uint32_t panels = tilingData.vocabSize / rows;
+        const uint32_t tokenTiles = (tilingData.numTokens + P_H - 1) / P_H;
+        const uint32_t hiddenTiles = (tilingData.hiddenDim + P_H - 1) / P_H;
+        for (uint32_t id = scheduler.group; id < panels * tokenTiles; id += tilingData.coreNum) {
+            const uint32_t index = id % panels;
+            const uint32_t offset = (id / panels) * P_H;
+            if ASCEND_IS_AIC {
+                ProduceG<true>(index, offset);
+            }
+            if ASCEND_IS_AIV {
+                vec.template MakePanel<true>(gradient + index * tilingData.coreWorkspaceBytes, index * rows, rows,
+                                             offset);
+            }
+        }
+        if ASCEND_IS_AIV {
+            // Publish all G columns before any Cube reads another group's panel.
+            SyncAll();
+            sync.GReady(0);
+        }
+        if ASCEND_IS_AIC {
+            sync.WaitPanel();
+        }
+        for (uint32_t id = scheduler.group; id < panels * hiddenTiles; id += tilingData.coreNum) {
+            const uint32_t index = id % panels;
+            const uint32_t offset = (id / panels) * P_H;
+            if ASCEND_IS_AIC {
+                auto la = Blaze::Gemm::MakeNDExtLayout<InputType>(rows, tilingData.numTokens, tilingData.tokenPitch);
+                auto ga = asc::te::make_tensor(
+                    asc::te::make_mem_ptr<asc::te::location::gm>(
+                        (__gm__ InputType*)(gradient + index * tilingData.coreWorkspaceBytes)),
+                    la);
+                WeightTiles<true>(ga, rows, offset);
+            }
+            if ASCEND_IS_AIV {
+                vec.template Finalize<true>(index * rows, rows, 0, offset);
+            }
+        }
+        if ASCEND_IS_AIC {
+            block.Drain();
+            sync.WaitTileFree(0);
+            sync.WaitTileFree(1);
+        }
+    }
+
+    __aicore__ inline void ProcessPanels()
+    {
+        if (SharePanels()) {
+            ProcessSharedPanels();
+            return;
+        }
+        for (uint64_t task = 0; task < scheduler.tasks; ++task) {
+            if ASCEND_IS_AIC {
+                ProduceG(task);
+                sync.WaitPanel();
+                const uint32_t rows = scheduler.Rows(task);
+                auto la = Blaze::Gemm::MakeNDExtLayout<InputType>(rows, tilingData.numTokens, tilingData.tokenPitch);
+                auto ga = asc::te::make_tensor(
+                    asc::te::make_mem_ptr<asc::te::location::gm>((__gm__ InputType*)gradient), la);
+                WeightTiles(ga, rows);
+            }
+            if ASCEND_IS_AIV {
+                vec.MakePanel(gradient, scheduler.V0(task), scheduler.Rows(task));
+                vec.Finalize(scheduler.V0(task), scheduler.Rows(task), scheduler.SkipRows(task));
+            }
+        }
+        if ASCEND_IS_AIC {
+            sync.WaitTileFree(0);
+            sync.WaitTileFree(1);
+        }
+    }
+
     struct LogitsEpilogue {
         GemmUniversal* owner;
         template <class C>
@@ -430,16 +579,18 @@ private:
         }
         uint32_t rows;
     };
-    __aicore__ inline void ProduceG(uint64_t task)
+    template <bool single = false>
+    __aicore__ inline void ProduceG(uint64_t task, uint32_t firstToken = 0)
     {
-        const uint64_t vocabOffset = scheduler.V0(task);
-        const uint32_t vocabCount = scheduler.Rows(task);
+        constexpr uint32_t width = panel ? P_H : CV_N;
+        const uint64_t vocabOffset = single ? task * tilingData.vocabTile : scheduler.V0(task);
+        const uint32_t vocabCount = single ? tilingData.vocabTile : scheduler.Rows(task);
         auto la = Blaze::Gemm::MakeNDExtLayout<InputType>(vocabCount, tilingData.hiddenDim, tilingData.hiddenDim);
         auto ga = asc::te::make_tensor(
             asc::te::make_mem_ptr<asc::te::location::gm>(
                 (__gm__ InputType*)(weightAddr + vocabOffset * tilingData.hiddenDim * sizeof(InputType))),
             la);
-        if constexpr (ChunkLossGradOptions::BUILD_MASK & ChunkLossGradOptions::REUSE_LOGITS_WEIGHT) {
+        if constexpr (!panel && (ChunkLossGradOptions::BUILD_MASK & ChunkLossGradOptions::REUSE_LOGITS_WEIGHT)) {
             if ((tilingData.scheduleMode >> ChunkLossGradOptions::MODE_SHIFT) &
                 ChunkLossGradOptions::REUSE_LOGITS_WEIGHT) {
                 auto lb = asc::te::frame_layout_format<asc::te::dn_ext_layout_ptn,
@@ -465,9 +616,10 @@ private:
                 return;
             }
         }
-        for (uint32_t tokenOffset = 0; tokenOffset < tilingData.numTokens; tokenOffset += CV_N) {
-            const uint32_t tokenCount = tilingData.numTokens - tokenOffset < CV_N ? tilingData.numTokens - tokenOffset :
-                                                                                    CV_N;
+        for (uint32_t tokenOffset = firstToken; tokenOffset < tilingData.numTokens; tokenOffset += width) {
+            const uint32_t tokenCount = tilingData.numTokens - tokenOffset < width ?
+                                            tilingData.numTokens - tokenOffset :
+                                            width;
             const uint32_t slot = transfers.Next(false);
             auto lb = asc::te::frame_layout_format<asc::te::dn_ext_layout_ptn,
                                                    asc::te::layout_trait_default<InputType>>{}(tilingData.hiddenDim,
@@ -476,14 +628,19 @@ private:
                 asc::te::make_mem_ptr<asc::te::location::gm>(
                     (__gm__ InputType*)(hiddenAddr + uint64_t(tokenOffset) * tilingData.hiddenDim * sizeof(InputType))),
                 lb);
-            auto l0cLayout = Blaze::Gemm::MakeNDExtLayout<float>(vocabCount, tokenCount, CV_N);
+            auto l0cLayout = Blaze::Gemm::MakeNDExtLayout<float>(vocabCount, tokenCount, width);
             auto ub = asc::te::make_tensor(
                 asc::te::make_mem_ptr<asc::te::location::ub>((__ubuf__ float*)vec.TileAddress(slot)), l0cLayout);
             sync.WaitTileFree(slot);
             block.template Run<false, true>(ga, gb, ub, vocabCount, tokenCount, tilingData.hiddenDim);
             sync.TileReady(slot);
+            if constexpr (single) {
+                return;
+            }
         }
-        block.Drain();
+        if constexpr (!panel) {
+            block.Drain();
+        }
     }
     __aicore__ inline void Weight(uint64_t task)
     {
@@ -494,10 +651,15 @@ private:
             tilingData.vocabTile, tilingData.tokenPitch);
         auto ga = asc::te::make_tensor(
             asc::te::make_mem_ptr<asc::te::location::l1, InputType>(G_L1_BASE + (task % 2) * bytes), la);
+        WeightTiles(ga, vocabCount);
+    }
+    template <bool single = false, class TensorA>
+    __aicore__ inline void WeightTiles(TensorA& ga, uint32_t vocabCount, uint32_t firstH = 0)
+    {
         auto lb = Blaze::Gemm::MakeNDExtLayout<InputType>(tilingData.numTokens, tilingData.hiddenDim,
                                                           tilingData.hiddenDim);
         auto gb = asc::te::make_tensor(asc::te::make_mem_ptr<asc::te::location::gm>((__gm__ InputType*)hiddenAddr), lb);
-        for (uint32_t h0 = 0; h0 < tilingData.hiddenDim; h0 += P_H) {
+        for (uint32_t h0 = firstH; h0 < tilingData.hiddenDim; h0 += P_H) {
             const uint32_t hc = tilingData.hiddenDim - h0 < P_H ? tilingData.hiddenDim - h0 : P_H;
             const uint32_t slot = transfers.Next(true);
             auto b = gb.slice(asc::te::make_coord(0, int64_t(h0)),
@@ -516,16 +678,20 @@ private:
             } else {
                 sync.TileReady(slot);
             }
+            if constexpr (single) {
+                return;
+            }
         }
         block.Drain();
     }
     Tiling tilingData;
     BlockScheduler<Tiling> scheduler;
-    VectorStage<InputType, Tiling> vec;
-    DirectBlock<InputType> block;
+    VectorStage<InputType, Tiling, panel> vec;
+    DirectBlock<InputType, panel> block;
     DirectSync sync;
     GM_ADDR hiddenAddr;
     GM_ADDR weightAddr;
+    GM_ADDR gradient;
     TransferCounter<separate> transfers;
 };
 } // namespace ChunkLossGradDirect

@@ -39,7 +39,12 @@ extern "C" __global__ __aicore__ void chunk_loss_grad(GM_ADDR hidden, GM_ADDR we
         op.Process();
     } else if (TILING_KEY_IS(2)) {
         AscendC::InitSocState();
-        if constexpr (ChunkLossGradOptions::BUILD_MASK & ChunkLossGradOptions::P_VIA_GM) {
+        if (tilingData.scheduleMode == ChunkLossGradArch35TilingData::FULL_TOKEN_REDUCTION ||
+            tilingData.scheduleMode == ChunkLossGradArch35TilingData::SHARED_TOKEN_REDUCTION) {
+            ChunkLossGradDirect::GemmUniversal<DTYPE_HIDDEN, ChunkLossGradArch35TilingData, true> op;
+            op.Init(hidden, weight, labels, softmaxMax, softmaxSum, gradOutput, output, workspace, tilingData);
+            op.Process();
+        } else if constexpr (ChunkLossGradOptions::BUILD_MASK & ChunkLossGradOptions::P_VIA_GM) {
             ChunkLossGradPGm::GemmUniversal<DTYPE_HIDDEN, ChunkLossGradArch35TilingData> op;
             op.Init(hidden, weight, labels, softmaxMax, softmaxSum, gradOutput, output, workspace, tilingData);
             op.Process();

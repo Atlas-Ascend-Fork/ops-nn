@@ -15,12 +15,96 @@
 
 #include "../../op_kernel/arch35/chunk_loss_grad_tiling_data_arch35.h"
 #include "../chunk_loss_grad_large_h_tiling.h"
-#include "../../op_kernel/arch35/chunk_loss_grad_direct_options.h"
+#include "chunk_loss_grad_direct_tiling.h"
 
 namespace optiling {
 namespace {
-constexpr uint64_t RESERVE = 16 * 1024;
-uint64_t Align(uint64_t value, uint64_t numTokens) { return (value + numTokens - 1) / numTokens * numTokens; }
+using ChunkLossGradDirectTiling::Align;
+using ChunkLossGradDirectTiling::UB_RESERVE;
+
+bool TryDirect(gert::TilingContext* context, platform_ascendc::PlatformAscendC& platform, uint64_t ubBytes,
+               uint64_t numTokens, uint64_t hiddenDim, uint64_t vocabSize, bool bf16)
+{
+    using namespace ChunkLossGradOptions;
+    using namespace ChunkLossGradDirectTiling;
+    const uint32_t cores = platform.GetCoreNumAic();
+    // Split-M Fixpipe needs an even tile. An odd tail overlaps its predecessor
+    // and cannot extend before the first vocabulary row.
+    if (cores == 0 || vocabSize < MIN_ROWS) {
+        return false;
+    }
+    uint32_t rows = SelectVocabTile(vocabSize, cores);
+    const uint32_t groups = std::min<uint64_t>(cores, (vocabSize + rows - 1) / rows);
+    if (platform.GetCoreNumAiv() < 2 * groups) {
+        return false;
+    }
+    uint32_t options = bf16 ? BUILD_MASK :
+                              (BUILD_MASK &
+                               (REUSE_METADATA | P_VIA_GM | REUSE_LOGITS_WEIGHT | LOGITS_GROUP_TWO | REUSE_LOGITS_L0A));
+    if (numTokens < 2 * TOKEN_COLS || hiddenDim < 2 * OUTPUT_COLS) {
+        options &= ~(REUSE_LOGITS_WEIGHT | LOGITS_GROUP_TWO | REUSE_LOGITS_L0A);
+    }
+    uint64_t l1Bytes = 0;
+    platform.GetCoreMemSize(platform_ascendc::CoreMemType::L1, l1Bytes);
+    const Storage storage = SelectStorage(numTokens, rows, l1Bytes, ubBytes, options);
+    const bool panel = storage == Storage::GM_PANEL;
+    const bool pViaGm = !panel && (options & P_VIA_GM);
+    if (storage == Storage::WINDOW || (pViaGm && (vocabSize & 1))) {
+        return false;
+    }
+    const uint32_t sharedRows = panel && platform.GetCoreNumAiv() >= 2 * cores ?
+                                    SelectSharedRows(numTokens, hiddenDim, vocabSize, rows, cores, l1Bytes, ubBytes,
+                                                     options) :
+                                    0;
+    const bool share = sharedRows != 0;
+    const uint32_t blocks = share ? cores : groups;
+    // In shared mode one G buffer belongs to a V panel, not to a physical core.
+    const uint32_t buffers = share ? vocabSize / sharedRows : groups;
+    if (share) {
+        rows = sharedRows;
+    }
+    const uint32_t pitch = Align(numTokens, panel ? OUTPUT_COLS : 16);
+    const uint64_t gradient = panel ? uint64_t(rows) * pitch * sizeof(uint16_t) : 0;
+    const uint64_t partial = pViaGm ? Align(uint64_t(rows) * hiddenDim * sizeof(float), 512) : 0;
+    const uint64_t perCore = gradient + 2 * partial;
+    const uint64_t system = platform.GetLibApiWorkSpaceSize();
+    if (perCore > (UINT64_MAX - system) / buffers) {
+        return false;
+    }
+    ChunkLossGradArch35TilingData data{};
+    data.set_alpha(GetChunkLossGradAlpha(context));
+    data.set_ignoreIndex(GetChunkLossGradIgnoreIndex(context));
+    data.set_numTokens(numTokens);
+    data.set_hiddenDim(hiddenDim);
+    data.set_vocabSize(vocabSize);
+    data.set_coreNum(blocks);
+    data.set_tokenTile(panel ? OUTPUT_COLS : TOKEN_COLS);
+    data.set_vocabTile(rows);
+    data.set_vectorChunk(rows / 2 * OUTPUT_COLS);
+    data.set_tokenPitch(pitch);
+    data.set_cacheElements(panel ? OUTPUT_COLS : Align(numTokens, 64));
+    data.set_logitsGradBytes(gradient);
+    data.set_partialBytes(partial);
+    data.set_coreWorkspaceBytes(perCore);
+    data.set_slotCount(2);
+    if (share) {
+        // All vector cores must be resident together for the G publication barrier.
+        if (context->SetScheduleMode(1) != ge::GRAPH_SUCCESS) {
+            return false;
+        }
+        data.set_scheduleMode(ChunkLossGradArch35TilingData::SHARED_TOKEN_REDUCTION);
+    } else {
+        data.set_scheduleMode(panel ? ChunkLossGradArch35TilingData::FULL_TOKEN_REDUCTION :
+                                      (5 | (options << MODE_SHIFT)));
+    }
+    if (!WriteChunkLossGradTilingData(context, data)) {
+        return false;
+    }
+    context->SetBlockDim(blocks);
+    context->SetTilingKey(2);
+    context->GetWorkspaceSizes(1)[0] = system + perCore * buffers;
+    return true;
+}
 } // namespace
 static ge::graphStatus Tiling(gert::TilingContext* context)
 {
@@ -52,7 +136,7 @@ static ge::graphStatus Tiling(gert::TilingContext* context)
         context->SetTilingKey(1);
         return ge::GRAPH_SUCCESS;
     }
-    if (hiddenDim > 65535) {
+    if (hiddenDim > UINT16_MAX) {
         // Explicitly mark the validated batched coarse-layout fallback.
         auto* fallback = context->GetTilingData<ChunkLossGradArch35TilingData>();
         if (fallback == nullptr) {
@@ -62,88 +146,21 @@ static ge::graphStatus Tiling(gert::TilingContext* context)
         return ge::GRAPH_SUCCESS;
     }
     platform_ascendc::PlatformAscendC platform(context->GetPlatformInfo());
+
     uint64_t ubBytes = 0;
     platform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubBytes);
-    const bool largeDense = numTokens >= 128 && hiddenDim >= 128 && vocabSize >= 1024;
-    // A half N128 fragment can still amortize direct-path setup for large W.
-    const bool directDense = largeDense || (numTokens >= 64 && hiddenDim >= 512 && vocabSize >= 16384);
-    // BF16's exact probability VF benefits from smaller CV batches in the
-    // measured long-N partition. Keep enough V tasks for several core waves.
     const bool bf16 = context->GetInputDesc(0)->GetDataType() == ge::DT_BF16;
+    if (TryDirect(context, platform, ubBytes, numTokens, hiddenDim, vocabSize, bf16)) {
+        return ge::GRAPH_SUCCESS;
+    }
+    // Bounded token windows cover unsupported pitches, short vocabularies
+    // and devices without enough on-chip memory for the direct kernel.
+    const bool largeDense = numTokens >= 128 && hiddenDim >= 128 && vocabSize >= 1024;
     uint32_t vocabTileSize = largeDense ? (bf16 ? 64 : 128) :
                                           (numTokens <= 4 && hiddenDim <= 4 && vocabSize >= 2048 ? 256 : 16);
     if (largeDense) {
         while (vocabTileSize > 16 && (vocabSize + vocabTileSize - 1) / vocabTileSize < 4 * platform.GetCoreNumAic()) {
             vocabTileSize /= 2;
-        }
-    }
-    // The UB direct path uses a full overlapping Cube tile for an odd final
-    // tile. The GM comparison path retains its even-V restriction.
-    if (directDense && numTokens <= 512 &&
-        (vocabSize % 2 == 0 || !(ChunkLossGradOptions::BUILD_MASK & ChunkLossGradOptions::P_VIA_GM))) {
-        using namespace ChunkLossGradOptions;
-        uint32_t options = bf16 ? BUILD_MASK :
-                                  (BUILD_MASK & (REUSE_METADATA | P_VIA_GM | REUSE_LOGITS_WEIGHT | LOGITS_GROUP_TWO |
-                                                 REUSE_LOGITS_L0A));
-        // Grouping trades first-fragment latency for operand reuse. Keep the
-        // original path for small N/H, where screening did not show a gain.
-        if (numTokens < 256 || hiddenDim < 512) {
-            options &= ~(REUSE_LOGITS_WEIGHT | LOGITS_GROUP_TWO | REUSE_LOGITS_L0A);
-        }
-        const bool pViaGm = (options & P_VIA_GM) != 0;
-        uint32_t directVt = (!bf16 || (options & BF16_VT128)) ? 128 : 64;
-        while (directVt > 16 && (vocabSize + directVt - 1) / directVt < 4 * platform.GetCoreNumAic()) {
-            directVt /= 2;
-        }
-        uint64_t l1Bytes = 0;
-        platform.GetCoreMemSize(platform_ascendc::CoreMemType::L1, l1Bytes);
-        const uint64_t gL1 = Align(uint64_t(directVt) * Align(numTokens, 16) * 2, 512);
-        const uint32_t numCoreGroups = std::min<uint64_t>(platform.GetCoreNumAic(),
-                                                          (vocabSize + directVt - 1) / directVt);
-        // Two shared FP32 L/P slots (split-M per AIV), one G NZ scratch,
-        // immutable metadata and one low-precision H256 output tile.
-        const uint32_t vectorElements = (directVt / 2) * 256;
-        const uint32_t outputSlots = (options & OUTPUT_DOUBLE_BUFFER) ? 2 : 1;
-        const uint64_t separateL = (options & SEPARATE_L_P) ? uint64_t(directVt) * 128 * 4 : 0;
-        const uint64_t vectorBytes = uint64_t(directVt) * 256 * 4 + separateL + uint64_t(directVt + 1) * 128 * 2 +
-                                     Align(numTokens, 64) * 20 + uint64_t(vectorElements) * 2 * outputSlots + 64 +
-                                     (pViaGm ? 64 * 4 : 0);
-        if (numCoreGroups > 0 && platform.GetCoreNumAiv() >= 2 * numCoreGroups && 256 * 1024 + 2 * gL1 <= l1Bytes &&
-            vectorBytes + RESERVE <= ubBytes) {
-            const uint64_t system = platform.GetLibApiWorkSpaceSize();
-            const uint64_t partial = pViaGm ? Align(uint64_t(directVt) * hiddenDim * 4, 512) : 0;
-            const uint64_t perCore = 2 * partial;
-            if (perCore > (UINT64_MAX - system) / numCoreGroups) {
-                return ge::GRAPH_FAILED;
-            }
-            ChunkLossGradArch35TilingData tilingData{};
-            tilingData.set_alpha(GetChunkLossGradAlpha(context));
-            tilingData.set_logitsKTile(0);
-            tilingData.set_ignoreIndex(GetChunkLossGradIgnoreIndex(context));
-            tilingData.set_numTokens(numTokens);
-            tilingData.set_hiddenDim(hiddenDim);
-            tilingData.set_vocabSize(vocabSize);
-            tilingData.set_coreNum(numCoreGroups);
-            tilingData.set_tokenTile(128);
-            tilingData.set_vocabTile(directVt);
-            tilingData.set_vectorChunk(vectorElements);
-            tilingData.set_logitsBytes(0);
-            tilingData.set_logitsGradBytes(0);
-            tilingData.set_partialBytes(partial);
-            tilingData.set_coreWorkspaceBytes(perCore);
-            tilingData.set_scheduleMode(5 | (options << MODE_SHIFT));
-            tilingData.set_tokenPitch(Align(numTokens, 16));
-            tilingData.set_cacheElements(Align(numTokens, 64));
-            tilingData.set_residentAccum(0);
-            tilingData.set_accumElements(0);
-            tilingData.set_slotCount(2);
-            if (!WriteChunkLossGradTilingData(context, tilingData)) {
-                return ge::GRAPH_FAILED;
-            }
-            context->SetBlockDim(numCoreGroups);
-            context->SetTilingKey(2);
-            context->GetWorkspaceSizes(1)[0] = system + perCore * numCoreGroups;
-            return ge::GRAPH_SUCCESS;
         }
     }
     uint32_t tokenTileSize = std::min<uint64_t>(numTokens, largeDense ? 512 : 256);
@@ -169,7 +186,7 @@ static ge::graphStatus Tiling(gert::TilingContext* context)
                                                       (resident ? (accumElementsPerLane + 64) * 4 :
                                                                   uint64_t(vectorElements + 64) * 4);
                 vectorBytes = staging + accum;
-                if (vectorBytes + RESERVE <= ubBytes) {
+                if (vectorBytes + UB_RESERVE <= ubBytes) {
                     fits = true;
                     break;
                 }

@@ -22,10 +22,9 @@ constexpr uint16_t LOGITS_READY = 8;
 constexpr uint16_t G_READY = 9;
 constexpr uint16_t PARTIAL_READY = 10;
 constexpr uint16_t SLOT_RELEASED = 11;
-constexpr uint16_t HIDDEN_READY = 12;
-constexpr uint16_t WEIGHT_READY = 13;
-constexpr uint32_t VOCAB_TILE = 128;
-constexpr uint32_t HIDDEN_ALIGNMENT = 128;
+constexpr uint16_t PANEL_FLAG_STRIDE = 4;
+constexpr uint32_t MAX_VOCAB_TILE = 128;
+constexpr uint32_t WEIGHT_K = 1024;
 constexpr uint32_t MAX_LANE_ROWS = 256;
 constexpr uint32_t BATCH_ROWS = 16;
 constexpr uint32_t BATCH_COUNT = MAX_LANE_ROWS / BATCH_ROWS;
@@ -33,13 +32,13 @@ constexpr uint32_t STATE_BYTES = MAX_LANE_ROWS * (sizeof(float) * 2 + sizeof(int
 constexpr uint32_t SCALAR_BYTES = 64;
 constexpr uint32_t BROADCAST_FLOATS = MAX_LANE_ROWS * 8;
 // Each lane caches coefficients for up to MAX_LANE_ROWS at a time.
-constexpr uint32_t VECTOR_ELEMENTS = BATCH_ROWS * VOCAB_TILE;
+constexpr uint32_t VECTOR_ELEMENTS = BATCH_ROWS * MAX_VOCAB_TILE;
 constexpr uint32_t OPT_UB_BYTES = 2 * VECTOR_ELEMENTS * (sizeof(float) + sizeof(half)) + STATE_BYTES + SCALAR_BYTES +
                                   BROADCAST_FLOATS * sizeof(float) * 2;
 static_assert(OPT_UB_BYTES <= 4096 * (sizeof(float) * 2 + sizeof(half)) + 8192,
               "Vector buffers must fit the UB bound checked by host tiling");
-// Pure-AIC MDL backend; TPipe initializes its synchronization state in the constructor.
-constexpr auto MM_CONFIG = GetMDLConfig(false, false, 0, false, false, false, false, true, true, false, false, false);
+// Enable Matmul's stride guard for rows beyond the 16-bit ND-to-NZ limit.
+constexpr auto MM_CONFIG = GetMDLConfig(true, false, 0, false, false, false, false, true, true, false, false, false);
 template <class InputType>
 using LogitsMatmul = matmul::MatmulImpl<matmul::MatmulType<TPosition::GM, CubeFormat::ND, InputType>,
                                         matmul::MatmulType<TPosition::GM, CubeFormat::ND, InputType, true>,
@@ -72,22 +71,14 @@ public:
         upstream.SetGlobalBuffer((__gm__ float*)grad);
         gradWeightGm.SetGlobalBuffer((__gm__ InputType*)output);
         auto base = GetUserWorkspace(workspace) + uint64_t(group) * tilingData.coreWorkspaceBytes;
-        logits.SetGlobalBuffer((__gm__ float*)base);
-        logitsGradGm.SetGlobalBuffer((__gm__ InputType*)(base + tilingData.logitsBytes));
-        partial.SetGlobalBuffer((__gm__ float*)(base + tilingData.logitsBytes + tilingData.logitsGradBytes));
-        paddedTokens = (tilingData.numTokens + 127) / 128 * 128;
-        hiddenPitch = (tilingData.hiddenDim + HIDDEN_ALIGNMENT - 1) / HIDDEN_ALIGNMENT * HIDDEN_ALIGNMENT;
-        if (paddedTokens != tilingData.numTokens || hiddenPitch != tilingData.hiddenDim) {
-            const uint64_t hiddenOffset = tilingData.logitsBytes + tilingData.logitsGradBytes + tilingData.partialBytes;
-            hiddenGm.SetGlobalBuffer((__gm__ InputType*)(base + hiddenOffset));
-            sourceHiddenGm.SetGlobalBuffer((__gm__ InputType*)hidden);
-            sourceHiddenPacked.SetGlobalBuffer((__gm__ float*)hidden);
-            paddedHiddenPacked.SetGlobalBuffer((__gm__ float*)(base + hiddenOffset));
-        }
-        if (hiddenPitch != tilingData.hiddenDim || tilingData.vocabSize % VOCAB_TILE != 0) {
-            const uint64_t weightBytes = uint64_t(VOCAB_TILE) * hiddenPitch * sizeof(InputType);
-            packedWeightGm.SetGlobalBuffer((__gm__ InputType*)(base + tilingData.coreWorkspaceBytes - weightBytes));
-        }
+        vocabTile = tilingData.vocabTile;
+        hiddenPitch = tilingData.hiddenDim;
+        logitsGradGm.SetGlobalBuffer((__gm__ InputType*)base);
+        // Each logits slot is released before Cube reuses it for dW.
+        panelBase = base;
+        auto scratch = (__gm__ float*)(base + tilingData.logitsGradBytes);
+        logits.SetGlobalBuffer(scratch);
+        partial.SetGlobalBuffer(scratch);
         if ASCEND_IS_AIC {
             logitsMatmul.Init(&tilingData.logitsTiling, &pipe);
             gradWeightMatmul.Init(&tilingData.weightTiling, &pipe);
@@ -98,160 +89,237 @@ public:
             pipe.InitBuffer(stateBuf, STATE_BYTES + SCALAR_BYTES);
             pipe.InitBuffer(broadcastBuf, BROADCAST_FLOATS * sizeof(float) * 2);
             InitEvents();
-            laneRows = paddedTokens / 2;
-            laneBegin = lane * laneRows;
-            const uint32_t numTokens = static_cast<uint32_t>(tilingData.numTokens);
-            validRows = numTokens > laneBegin ? (numTokens - laneBegin < laneRows ? numTokens - laneBegin : laneRows) :
-                                                0;
-            if (laneRows <= MAX_LANE_ROWS) {
-                CacheVectorState(laneBegin, laneRows, validRows);
+            if (tilingData.numTokens <= 2 * MAX_LANE_ROWS) {
+                const uint32_t rows = (tilingData.numTokens + 127) / 128 * 64;
+                const uint32_t begin = lane * rows;
+                const uint32_t remaining = tilingData.numTokens > begin ? tilingData.numTokens - begin : 0;
+                CacheVectorState(begin, rows, remaining < rows ? remaining : rows);
             }
         }
     }
-    __aicore__ inline void Process()
+
+    __aicore__ inline void Process(bool pipeline, bool segmented)
     {
-        if (paddedTokens != tilingData.numTokens || hiddenPitch != tilingData.hiddenDim) {
-            if ASCEND_IS_AIV {
-                if (hiddenPitch == tilingData.hiddenDim) {
-                    PadHidden();
-                } else {
-                    PackRows(sourceHiddenGm, hiddenGm, laneBegin, laneBegin, validRows, laneRows);
-                }
-                CrossCoreSetFlag<2, PIPE_MTE3>(HIDDEN_READY);
-            }
-            if ASCEND_IS_AIC {
-                CrossCoreWaitFlag(HIDDEN_READY);
-            }
-        }
-        for (uint64_t vocabOffset = uint64_t(group) * tilingData.vocabTile; vocabOffset < tilingData.vocabSize;
-             vocabOffset += uint64_t(tilingData.coreNum) * tilingData.vocabTile) {
-            uint32_t vocabCount = tilingData.vocabSize - vocabOffset < tilingData.vocabTile ?
-                                      tilingData.vocabSize - vocabOffset :
-                                      tilingData.vocabTile;
-            const uint32_t tokenCount = paddedTokens;
-            const bool packWeight = hiddenPitch != tilingData.hiddenDim || vocabCount != VOCAB_TILE;
-            if (packWeight) {
-                if ASCEND_IS_AIV {
-                    const uint32_t weightBegin = lane * (VOCAB_TILE / 2);
-                    const uint32_t remaining = vocabCount > weightBegin ? vocabCount - weightBegin : 0;
-                    const uint32_t weightRows = remaining < VOCAB_TILE / 2 ? remaining : VOCAB_TILE / 2;
-                    PackRows(weightGm, packedWeightGm, vocabOffset + weightBegin, weightBegin, weightRows,
-                             VOCAB_TILE / 2);
-                    CrossCoreSetFlag<2, PIPE_MTE3>(WEIGHT_READY);
-                }
-                if ASCEND_IS_AIC {
-                    CrossCoreWaitFlag(WEIGHT_READY);
-                }
-            }
-            if ASCEND_IS_AIC {
-                ComputeLogits(vocabOffset, tokenCount, packWeight);
-                CrossCoreSetFlag<2, PIPE_FIX>(LOGITS_READY);
-                CrossCoreWaitFlag(G_READY);
-                ComputeWeight(tokenCount);
-                CrossCoreSetFlag<2, PIPE_FIX>(PARTIAL_READY);
-                CrossCoreWaitFlag(SLOT_RELEASED);
-            }
-            if ASCEND_IS_AIV {
-                CrossCoreWaitFlag(LOGITS_READY);
-                MakeGBatched(vocabOffset, vocabCount);
-                CrossCoreSetFlag<2, PIPE_MTE3>(G_READY);
-                CrossCoreWaitFlag(PARTIAL_READY);
-                if (hiddenPitch == tilingData.hiddenDim) {
-                    ReduceWeight(vocabOffset, vocabCount);
-                } else {
-                    ReduceWeightCropped(vocabOffset, vocabCount);
-                }
-                CrossCoreSetFlag<2, PIPE_MTE3>(SLOT_RELEASED);
-            }
+        if (segmented) {
+            ProcessSegments();
+        } else if (pipeline) {
+            ProcessVocabPipeline();
+        } else {
+            ProcessTokenSlices();
         }
         if ASCEND_IS_AIV {
             DrainEvents();
         }
         if ASCEND_IS_AIC {
-            // End releases queue events; each object stays live across all token/vocab windows.
             logitsMatmul.End();
             gradWeightMatmul.End();
         }
     }
 
 private:
-    __aicore__ inline void PackRows(GlobalTensor<InputType>& source, GlobalTensor<InputType>& destination,
-                                    uint64_t sourceRow, uint32_t destinationRow, uint32_t validCount, uint32_t rowCount)
+    // Z(i+1) overlaps G(i). Publish G(i) only after the previous dW
+    // has been consumed by both lanes, so a single FP32 output suffices.
+    __aicore__ inline void ProcessVocabPipeline()
     {
-        // Borrow both input slots while Cube waits for the packed operand.
-        WaitFlag<HardEvent::V_MTE2>(inputFree[0]);
-        WaitFlag<HardEvent::V_MTE2>(inputFree[1]);
-        auto values = inputBuf.Get<float>();
-        auto low = inputBuf.Get<InputType>();
-        const uint32_t rowsPerCopy = (2 * VECTOR_ELEMENTS * sizeof(float)) / (hiddenPitch * sizeof(InputType));
-        const uint32_t nativePitch = (tilingData.hiddenDim + 15) / 16 * 16;
-        const auto ready = static_cast<event_t>(pipe.AllocEventID<HardEvent::MTE2_MTE3>());
-        const auto free = static_cast<event_t>(pipe.AllocEventID<HardEvent::MTE3_V>());
-        for (uint32_t offset = 0; offset < rowCount; offset += rowsPerCopy) {
-            const uint32_t rows = rowCount - offset < rowsPerCopy ? rowCount - offset : rowsPerCopy;
-            const uint32_t remaining = validCount > offset ? validCount - offset : 0;
-            const uint32_t valid = remaining < rows ? remaining : rows;
-            // Clear inter-row pitch gaps and fully padded rows before the DMA.
-            Duplicate(values, 0.0f, rows * hiddenPitch / 2);
-            SetFlag<HardEvent::V_MTE2>(inputFree[0]);
-            WaitFlag<HardEvent::V_MTE2>(inputFree[0]);
-            if (valid != 0) {
-                DataCopyExtParams read{uint16_t(valid), uint32_t(tilingData.hiddenDim * sizeof(InputType)), 0,
-                                       (hiddenPitch - nativePitch) / 16, 0};
-                DataCopyPad(low, source[(sourceRow + offset) * tilingData.hiddenDim], read,
-                            DataCopyPadExtParams<InputType>{true, 0, uint8_t(nativePitch - tilingData.hiddenDim),
-                                                            InputType(0)});
+        const uint64_t stride = uint64_t(tilingData.coreNum) * vocabTile;
+        const uint64_t first = uint64_t(group) * vocabTile;
+        const uint64_t pairBytes = tilingData.logitsBytes + tilingData.logitsGradBytes;
+        partial.SetGlobalBuffer((__gm__ float*)(panelBase + 2 * pairBytes));
+        uint32_t slot = 0;
+        uint32_t previous = 0;
+        for (uint64_t offset = first; offset < tilingData.vocabSize + stride; offset += stride) {
+            const uint64_t left = offset < tilingData.vocabSize ? tilingData.vocabSize - offset : 0;
+            const uint32_t count = left < vocabTile ? left : vocabTile;
+            const auto flag = slot * PANEL_FLAG_STRIDE;
+            if (count) {
+                auto base = panelBase + slot * pairBytes;
+                logits.SetGlobalBuffer((__gm__ float*)(base + tilingData.logitsGradBytes));
+                if ASCEND_IS_AIC {
+                    ComputeLogits(offset, count, 0, tilingData.numTokens, 0);
+                    CrossCoreSetFlag<2, PIPE_FIX>(LOGITS_READY + flag);
+                }
+                if ASCEND_IS_AIV {
+                    logitsGradGm.SetGlobalBuffer((__gm__ InputType*)base);
+                    CrossCoreWaitFlag(LOGITS_READY + flag);
+                    MakeGBatched(offset, count, 0, tilingData.numTokens, 0);
+                }
             }
-            SetFlag<HardEvent::MTE2_MTE3>(ready);
-            WaitFlag<HardEvent::MTE2_MTE3>(ready);
-            DataCopyExtParams write{1, uint32_t(rows * hiddenPitch * sizeof(InputType)), 0, 0, 0};
-            DataCopyPad(destination[uint64_t(destinationRow + offset) * hiddenPitch], low, write);
-            SetFlag<HardEvent::MTE3_V>(free);
-            WaitFlag<HardEvent::MTE3_V>(free);
+            slot ^= 1;
+            if (previous) {
+                if ASCEND_IS_AIC {
+                    logitsGradGm.SetGlobalBuffer((__gm__ InputType*)(panelBase + slot * pairBytes));
+                    CrossCoreWaitFlag(G_READY + slot * PANEL_FLAG_STRIDE);
+                    ComputeWeight(previous, 0, hiddenPitch);
+                    CrossCoreSetFlag<2, PIPE_FIX>(PARTIAL_READY + slot * PANEL_FLAG_STRIDE);
+                }
+                if ASCEND_IS_AIV {
+                    CrossCoreWaitFlag(PARTIAL_READY + slot * PANEL_FLAG_STRIDE);
+                    WriteWeight(offset - stride, previous, 0, hiddenPitch);
+                }
+            }
+            if ASCEND_IS_AIV {
+                if (count) {
+                    CrossCoreSetFlag<2, PIPE_MTE3>(G_READY + flag);
+                }
+            }
+            previous = count;
         }
-        pipe.ReleaseEventID<HardEvent::MTE2_MTE3>(ready);
-        pipe.ReleaseEventID<HardEvent::MTE3_V>(free);
-        SetFlag<HardEvent::V_MTE2>(inputFree[0]);
-        SetFlag<HardEvent::V_MTE2>(inputFree[1]);
     }
 
-    __aicore__ inline void PadHidden()
+    // Key 5 keeps the same two projection slots. G is local to one N
+    // window and the stack holds one FP32 partial per live tree level.
+    __aicore__ inline void ProcessSegments()
     {
-        // Copy raw pairs of FP16/BF16 values, preserving every input bit.
-        // Each AIV owns disjoint complete rows in this group's private workspace.
-        const uint64_t rowPairs = tilingData.hiddenDim / 2;
-        const uint64_t elements = uint64_t(laneRows) * rowPairs;
-        const uint64_t validElements = uint64_t(validRows) * rowPairs;
-        const uint64_t begin = uint64_t(laneBegin) * rowPairs;
-        const auto ready = static_cast<event_t>(pipe.AllocEventID<HardEvent::MTE2_MTE3>());
-        const auto free = static_cast<event_t>(pipe.AllocEventID<HardEvent::MTE3_V>());
-        for (uint64_t offset = 0; offset < elements; offset += VECTOR_ELEMENTS) {
-            const uint32_t count = elements - offset < VECTOR_ELEMENTS ? elements - offset : VECTOR_ELEMENTS;
-            const uint64_t remaining = validElements > offset ? validElements - offset : 0;
-            const uint32_t valid = remaining < count ? remaining : count;
-            WaitFlag<HardEvent::V_MTE2>(inputFree[0]);
-            auto values = Input(0);
-            if (valid < count) {
-                Duplicate(values, 0.0f, count);
-                SetFlag<HardEvent::V_MTE2>(inputFree[0]);
-                WaitFlag<HardEvent::V_MTE2>(inputFree[0]);
+        constexpr uint32_t window = Tiling::REDUCTION_TOKENS;
+        const uint32_t tokens = tilingData.numTokens;
+        const uint64_t stride = uint64_t(tilingData.coreNum) * vocabTile;
+        const uint32_t passWidth = tilingData.vectorChunk;
+        for (uint64_t v = uint64_t(group) * vocabTile; v < tilingData.vocabSize; v += stride) {
+            const uint32_t count = tilingData.vocabSize - v < vocabTile ? tilingData.vocabSize - v : vocabTile;
+            for (uint32_t pass = 0; pass < hiddenPitch; pass += passWidth) {
+                const uint32_t width = hiddenPitch - pass < passWidth ? hiddenPitch - pass : passWidth;
+                for (uint32_t first = 0; first < tokens; first += window) {
+                    const uint32_t rows = tokens - first < window ? tokens - first : window;
+                    BuildGradient(v, count, first, rows);
+                    for (uint32_t col = 0; col < width; col += VECTOR_ELEMENTS) {
+                        const uint32_t cols = width - col < VECTOR_ELEMENTS ? width - col : VECTOR_ELEMENTS;
+                        if ASCEND_IS_AIC {
+                            ComputeWeight(count, pass + col, cols, first, rows);
+                            CrossCoreSetFlag<2, PIPE_FIX>(PARTIAL_READY);
+                            CrossCoreWaitFlag(SLOT_RELEASED);
+                        }
+                        if ASCEND_IS_AIV {
+                            CrossCoreWaitFlag(PARTIAL_READY);
+                            ReduceSegment(v, count, pass, col, cols, first / window, first + rows == tokens);
+                            CrossCoreSetFlag<2, PIPE_MTE3>(SLOT_RELEASED);
+                        }
+                    }
+                }
             }
-            if (valid != 0) {
-                DataCopyExtParams read{1, uint32_t(valid * sizeof(float)), 0, 0, 0};
-                DataCopyPad(values, sourceHiddenPacked[begin + offset], read,
-                            DataCopyPadExtParams<float>{false, 0, 0, 0});
-            }
-            SetFlag<HardEvent::MTE2_MTE3>(ready);
-            WaitFlag<HardEvent::MTE2_MTE3>(ready);
-            DataCopyExtParams write{1, uint32_t(count * sizeof(float)), 0, 0, 0};
-            DataCopyPad(paddedHiddenPacked[begin + offset], values, write);
-            // UB is reused by both Vector zero-fill and MTE2. Order MTE3 -> V -> MTE2.
-            SetFlag<HardEvent::MTE3_V>(free);
-            WaitFlag<HardEvent::MTE3_V>(free);
-            SetFlag<HardEvent::V_MTE2>(inputFree[0]);
         }
-        pipe.ReleaseEventID<HardEvent::MTE2_MTE3>(ready);
-        pipe.ReleaseEventID<HardEvent::MTE3_V>(free);
+    }
+
+    __aicore__ inline void SavePartial(GlobalTensor<float> dst, LocalTensor<float>& value, uint32_t count)
+    {
+        SetFlag<HardEvent::V_MTE3>(outputReady[0]);
+        WaitFlag<HardEvent::V_MTE3>(outputReady[0]);
+        DataCopyExtParams copy{1, uint32_t(count * sizeof(float)), 0, 0, 0};
+        DataCopyPad(dst, value, copy);
+        auto done = pipe.FetchEventID<HardEvent::MTE3_V>();
+        SetFlag<HardEvent::MTE3_V>(done);
+        WaitFlag<HardEvent::MTE3_V>(done);
+        SetFlag<HardEvent::V_MTE2>(inputFree[0]);
+    }
+
+    __aicore__ inline void ReduceSegment(uint64_t v, uint32_t count, uint32_t pass, uint32_t col, uint32_t cols,
+                                         uint32_t index, bool final)
+    {
+        const uint32_t split = ((count + 1) / 2 + 15) / 16 * 16;
+        const uint32_t begin = lane * split;
+        const uint32_t end = count < begin + split ? count : begin + split;
+        const uint32_t pitch = vocabTile * tilingData.vectorChunk;
+        GlobalTensor<float> stack;
+        stack.SetGlobalBuffer((__gm__ float*)(panelBase + tilingData.logitsGradBytes + 2 * tilingData.logitsBytes));
+        // Each column tile occupies [Vt, cols] packed rows at every level.
+        const uint32_t step = final && cols != hiddenPitch ? cols : VECTOR_ELEMENTS;
+        for (uint32_t pos = begin * cols; pos < end * cols; pos += step) {
+            const uint32_t size = end * cols - pos < step ? end * cols - pos : step;
+            Prefetch(0, partial[pos], size);
+            WaitFlag<HardEvent::MTE2_V>(inputReady[0]);
+            auto sum = Input(0);
+            uint32_t addr = col * vocabTile + pos;
+            // Carry through consecutive occupied levels. On the last
+            // window, fold every remaining level from smallest to largest.
+            for (uint32_t bits = index; bits && (final || (bits & 1)); bits >>= 1, addr += pitch) {
+                if (bits & 1) {
+                    Prefetch(1, stack[addr], size);
+                    WaitFlag<HardEvent::MTE2_V>(inputReady[1]);
+                    Add(sum, sum, Input(1), size);
+                    PipeBarrier<PIPE_V>();
+                    SetFlag<HardEvent::V_MTE2>(inputFree[1]);
+                }
+            }
+            if (final) {
+                ScaleWeight(sum, size);
+                const uint64_t dst = v * hiddenPitch + pass + col +
+                                     (cols == hiddenPitch ? pos : uint64_t(pos / cols) * hiddenPitch);
+                Store(0, sum, gradWeightGm[dst], size);
+            } else {
+                SavePartial(stack[addr], sum, size);
+            }
+        }
+    }
+
+    __aicore__ inline void ProcessTokenSlices()
+    {
+        const uint64_t stride = uint64_t(tilingData.coreNum) * vocabTile;
+        const bool overlap = tilingData.numTokens > WEIGHT_K && tilingData.tokenTile == WEIGHT_K;
+        for (uint64_t offset = uint64_t(group) * vocabTile; offset < tilingData.vocabSize; offset += stride) {
+            const uint64_t remaining = tilingData.vocabSize - offset;
+            const uint32_t count = remaining < vocabTile ? remaining : vocabTile;
+            BuildGradient(offset, count, 0, tilingData.numTokens, overlap);
+            // Once the penultimate projection is consumed, slot 0 can
+            // already hold dW. Alternate slots so stores overlap the next
+            // output tile. Keep at most one unacknowledged result.
+            // With one projection the scratch still holds min(H, 2 * step)
+            // columns. The second slot is used only for the remaining width.
+            const uint32_t step = tilingData.tokenTile;
+            for (uint32_t col = 0, slot = 0; col < hiddenPitch; col += step, slot ^= 1) {
+                auto scratch = panelBase + tilingData.logitsGradBytes + slot * tilingData.logitsBytes;
+                partial.SetGlobalBuffer((__gm__ float*)scratch);
+                const uint32_t cols = hiddenPitch - col < step ? hiddenPitch - col : step;
+                if ASCEND_IS_AIC {
+                    ComputeWeight(count, col, cols, 0, tilingData.numTokens, overlap && col == 0);
+                    if (col) {
+                        CrossCoreWaitFlag(SLOT_RELEASED);
+                    }
+                    CrossCoreSetFlag<2, PIPE_FIX>(PARTIAL_READY);
+                    if (col + step >= hiddenPitch) {
+                        CrossCoreWaitFlag(SLOT_RELEASED);
+                    }
+                }
+                if ASCEND_IS_AIV {
+                    CrossCoreWaitFlag(PARTIAL_READY);
+                    WriteWeight(offset, count, col, cols);
+                    CrossCoreSetFlag<2, PIPE_MTE3>(SLOT_RELEASED);
+                }
+            }
+        }
+    }
+
+    // With overlap, always leave the last projection in slot 1. Slot 0
+    // and the first G slice are ready here. ComputeWeight drains slot 1
+    // before it reads the last G slice or reuses that slot for output.
+    __aicore__ inline void BuildGradient(uint64_t vocabOffset, uint32_t vocabCount, uint32_t tokenBase, uint32_t tokens,
+                                         bool overlap = false)
+    {
+        const uint32_t step = tilingData.tokenTile;
+        const uint32_t slices = (tokens + step - 1) / step;
+        for (uint32_t i = 0; i < slices; ++i) {
+            const uint32_t first = i * step;
+            const uint32_t rows = tokens - first < step ? tokens - first : step;
+            const uint32_t slot = overlap ? ((slices - i) & 1) : (i & 1);
+            const uint16_t flag = slot * PANEL_FLAG_STRIDE;
+            const uint32_t start = slot * step * vocabTile;
+            if ASCEND_IS_AIC {
+                if (i >= 2) {
+                    CrossCoreWaitFlag(G_READY + flag);
+                }
+                ComputeLogits(vocabOffset, vocabCount, tokenBase + first, rows, start);
+                CrossCoreSetFlag<2, PIPE_FIX>(LOGITS_READY + flag);
+            }
+            if ASCEND_IS_AIV {
+                CrossCoreWaitFlag(LOGITS_READY + flag);
+                MakeGBatched(vocabOffset, vocabCount, first, rows, start, tokenBase);
+                CrossCoreSetFlag<2, PIPE_MTE3>(G_READY + flag);
+            }
+        }
+        if ASCEND_IS_AIC {
+            CrossCoreWaitFlag(G_READY);
+            if (slices > 1 && !overlap) {
+                CrossCoreWaitFlag(G_READY + PANEL_FLAG_STRIDE);
+            }
+        }
     }
 
     __aicore__ inline void InitEvents()
@@ -313,29 +381,50 @@ private:
         SetFlag<HardEvent::MTE3_V>(outputFree[slot]);
     }
 
-    __aicore__ inline void ComputeLogits(uint64_t vocabOffset, uint32_t tokenCount, bool packed)
+    __aicore__ inline void ComputeLogits(uint64_t vocabOffset, uint32_t vocabCount, uint32_t first, uint32_t rows,
+                                         uint32_t start)
     {
-        logitsMatmul.SetOrgShape(tokenCount, VOCAB_TILE, hiddenPitch);
-        logitsMatmul.SetSingleShape(tokenCount, VOCAB_TILE, hiddenPitch);
-        logitsMatmul.SetTensorA(hiddenGm, false);
-        if (packed) {
-            logitsMatmul.SetTensorB(packedWeightGm, true);
-        } else {
-            logitsMatmul.SetTensorB(weightGm[vocabOffset * tilingData.hiddenDim], true);
+        logitsMatmul.SetOrgShape(rows, vocabTile, hiddenPitch);
+        logitsMatmul.SetSingleShape(rows, vocabCount, hiddenPitch);
+        logitsMatmul.SetTensorA(hiddenGm[uint64_t(first) * hiddenPitch], false);
+        logitsMatmul.SetTensorB(weightGm[vocabOffset * hiddenPitch], true);
+        logitsMatmul.IterateAll(logits[start]);
+        PipeBarrier<PIPE_ALL>();
+    }
+
+    __aicore__ inline void ComputeWeight(uint32_t vocabCount, uint32_t col, uint32_t cols, uint32_t first = 0,
+                                         uint32_t rows = 0, bool overlap = false)
+    {
+        const uint32_t tokens = rows ? rows : tilingData.numTokens;
+        // Cap each Cube accumulation independently of the G window. For a
+        // small FP32 output (at most one 128x256 tile), shorter reductions
+        // are inexpensive. Keep the full K step for bandwidth-bound panels.
+        constexpr uint32_t align = MAX_VOCAB_TILE;
+        const uint32_t rowsV = tilingData.vocabSize < vocabTile ? tilingData.vocabSize : vocabTile;
+        const bool compact = uint64_t(rowsV) * hiddenPitch <= MAX_VOCAB_TILE * 256;
+        const uint32_t quarter = (tokens + 4 * align - 1) / (4 * align) * align;
+        const uint32_t step = compact && quarter < WEIGHT_K ? quarter : WEIGHT_K;
+        const uint32_t blocks = (tokens + step - 1) / step;
+        for (uint32_t i = 0; i < blocks; ++i) {
+            // Pair opposite ends so their large terms can cancel before
+            // adding inner blocks. X keeps its original row stride.
+            const uint32_t block = (i & 1) ? blocks - 1 - i / 2 : i / 2;
+            const uint32_t k = block * step;
+            const uint32_t rowsK = tokens - k < step ? tokens - k : step;
+            if (overlap && i == 1) {
+                CrossCoreWaitFlag(G_READY + PANEL_FLAG_STRIDE);
+            }
+            gradWeightMatmul.SetOrgShape(vocabTile, hiddenPitch, rowsK, rowsK, cols);
+            gradWeightMatmul.SetSingleShape(vocabCount, cols, rowsK);
+            gradWeightMatmul.SetTensorA(logitsGradGm[uint64_t(k) * vocabTile], true);
+            gradWeightMatmul.SetTensorB(hiddenGm[uint64_t(first + k) * hiddenPitch + col], false);
+            // One Cube owns this FP32 tile. Overwrite stale scratch on
+            // the first block, then accumulate on the same Fixpipe.
+            gradWeightMatmul.IterateAll(partial, i != 0);
         }
-        logitsMatmul.IterateAll(logits);
-        // Drain MDL's outstanding L1 transfers before the next GEMM reuses L1.
         PipeBarrier<PIPE_ALL>();
     }
-    __aicore__ inline void ComputeWeight(uint32_t tokenCount)
-    {
-        gradWeightMatmul.SetOrgShape(VOCAB_TILE, hiddenPitch, tokenCount);
-        gradWeightMatmul.SetSingleShape(VOCAB_TILE, hiddenPitch, tokenCount);
-        gradWeightMatmul.SetTensorA(logitsGradGm, true);
-        gradWeightMatmul.SetTensorB(hiddenGm, false);
-        gradWeightMatmul.IterateAll(partial);
-        PipeBarrier<PIPE_ALL>();
-    }
+
     __aicore__ inline void CacheVectorState(uint32_t rowBegin, uint32_t rows, uint32_t valid)
     {
         auto maximum = stateBuf.GetWithOffset<float>(MAX_LANE_ROWS, 0);
@@ -373,12 +462,11 @@ private:
             if (label == tilingData.ignoreIndex) {
                 ignoredRows[row / BATCH_ROWS] |= 1U << (row % BATCH_ROWS);
             } else if (label >= 0 && label < static_cast<int64_t>(tilingData.vocabSize)) {
-                const uint32_t tile = static_cast<uint32_t>(label) / VOCAB_TILE;
+                const uint32_t tile = static_cast<uint32_t>(label) / vocabTile;
                 if (tile % tilingData.coreNum == group) {
                     const uint32_t batch = row / BATCH_ROWS;
                     targetTiles[targets] = tile;
-                    targetOffsets[targets] = (row % BATCH_ROWS) * VOCAB_TILE +
-                                             static_cast<uint32_t>(label) % VOCAB_TILE;
+                    targetOffsets[targets] = (row % BATCH_ROWS) * vocabTile + static_cast<uint32_t>(label) % vocabTile;
                     targetNext[targets] = targetHeads[batch];
                     targetHeads[batch] = static_cast<int32_t>(targets++);
                 }
@@ -421,75 +509,82 @@ private:
     __aicore__ inline void ClearVocabPadding(LocalTensor<float>& values, uint32_t vocabCount)
     {
         // Bit masks keep every Vector destination aligned to a complete repeat.
-        for (uint32_t block = vocabCount / 64; block < VOCAB_TILE / 64; ++block) {
+        for (uint32_t block = vocabCount / 64; block < vocabTile / 64; ++block) {
             const uint32_t valid = vocabCount > block * 64 ? vocabCount - block * 64 : 0;
             uint64_t mask[2] = {~uint64_t(0) << valid, 0};
-            Duplicate(values[block * 64], 0.0f, mask, uint8_t(BATCH_ROWS), 1, VOCAB_TILE / 8);
+            Duplicate(values[block * 64], 0.0f, mask, uint8_t(BATCH_ROWS), 1, vocabTile / 8);
         }
         PipeBarrier<PIPE_V>();
     }
 
-    __aicore__ inline void MakeGBatched(uint64_t vocabOffset, uint32_t vocabCount)
+    __aicore__ inline void MakeGBatched(uint64_t vocabOffset, uint32_t vocabCount, uint32_t first, uint32_t sliceRows,
+                                        uint32_t start, uint32_t tokenBase = 0)
     {
-        // The Cube GEMMs still span all paddedTokens. Only the per-row Vector
-        // state is loaded in smaller batches when it does not fit in UB.
+        const uint32_t laneRows = (sliceRows + 127) / 128 * 64;
+        const uint32_t begin = lane * laneRows;
         for (uint32_t offset = 0; offset < laneRows; offset += MAX_LANE_ROWS) {
             const uint32_t rows = laneRows - offset < MAX_LANE_ROWS ? laneRows - offset : MAX_LANE_ROWS;
-            const uint32_t remaining = validRows > offset ? validRows - offset : 0;
+            const uint32_t local = begin + offset;
+            const uint32_t remaining = sliceRows > local ? sliceRows - local : 0;
             const uint32_t valid = remaining < rows ? remaining : rows;
-            if (laneRows > MAX_LANE_ROWS) {
-                CacheVectorState(laneBegin + offset, rows, valid);
+            if (tilingData.numTokens > 2 * MAX_LANE_ROWS) {
+                CacheVectorState(tokenBase + first + local, rows, valid);
             }
-            MakeGWindow(vocabOffset, vocabCount, laneBegin + offset, rows, valid);
+            MakeGWindow(vocabOffset, vocabCount, first + local, start + local * vocabTile, rows, valid);
         }
     }
 
-    __aicore__ inline void MakeGWindow(uint64_t vocabOffset, uint32_t vocabCount, uint32_t rowBegin, uint32_t rows,
-                                       uint32_t valid)
+    __aicore__ inline void MakeGWindow(uint64_t vocabOffset, uint32_t vocabCount, uint32_t rowBegin, uint32_t zOffset,
+                                       uint32_t rows, uint32_t valid)
     {
         auto brcbMax = broadcastBuf.GetWithOffset<float>(BROADCAST_FLOATS, 0);
         auto brcbInverse = broadcastBuf.GetWithOffset<float>(BROADCAST_FLOATS, BROADCAST_FLOATS * sizeof(float));
-        // FP32 block=8 elements; each repeat advances one 128-column row,
+        // FP32 block=8 elements; each repeat advances one vocabulary row,
         // and src1 advances one block containing eight copies of its scalar.
-        const BinaryRepeatParams broadcast{1, 1, 0, VOCAB_TILE / 8, VOCAB_TILE / 8, 1};
+        const uint8_t stride = vocabTile / 8;
+        const BinaryRepeatParams broadcast{1, 1, 0, stride, stride, 1};
         const uint32_t firstRows = valid < BATCH_ROWS ? valid : BATCH_ROWS;
-        Prefetch(0, logits[uint64_t(rowBegin) * VOCAB_TILE], firstRows * VOCAB_TILE);
+        Prefetch(0, logits[zOffset], firstRows * vocabTile);
         for (uint32_t first = 0; first < rows; first += BATCH_ROWS) {
             const uint32_t slot = (first / BATCH_ROWS) & 1;
-            const uint32_t count = VECTOR_ELEMENTS;
+            const uint32_t count = BATCH_ROWS * vocabTile;
             WaitFlag<HardEvent::MTE2_V>(inputReady[slot]);
             if (first + BATCH_ROWS < rows) {
                 const uint32_t remaining = valid > first + BATCH_ROWS ? valid - first - BATCH_ROWS : 0;
                 const uint32_t nextRows = remaining < BATCH_ROWS ? remaining : BATCH_ROWS;
-                Prefetch(slot ^ 1, logits[uint64_t(rowBegin + first + BATCH_ROWS) * VOCAB_TILE], nextRows * VOCAB_TILE);
+                Prefetch(slot ^ 1, logits[zOffset + (first + BATCH_ROWS) * vocabTile], nextRows * vocabTile);
             }
             auto values = Input(slot);
             Sub(values, values, brcbMax[first * 8], uint64_t(64), uint8_t(BATCH_ROWS), broadcast);
-            Sub(values[64], values[64], brcbMax[first * 8], uint64_t(64), uint8_t(BATCH_ROWS), broadcast);
+            if (vocabTile == MAX_VOCAB_TILE) {
+                Sub(values[64], values[64], brcbMax[first * 8], uint64_t(64), uint8_t(BATCH_ROWS), broadcast);
+            }
             PipeBarrier<PIPE_V>();
-            if (vocabCount != VOCAB_TILE) {
+            if (vocabCount != vocabTile) {
                 // Avoid exponentiating padding against an unrelated real-row max.
                 ClearVocabPadding(values, vocabCount);
             }
             Exp(values, values, count);
             PipeBarrier<PIPE_V>();
             Mul(values, values, brcbInverse[first * 8], uint64_t(64), uint8_t(BATCH_ROWS), broadcast);
-            Mul(values[64], values[64], brcbInverse[first * 8], uint64_t(64), uint8_t(BATCH_ROWS), broadcast);
-            CorrectTargets(values, first / BATCH_ROWS, static_cast<uint32_t>(vocabOffset / VOCAB_TILE));
+            if (vocabTile == MAX_VOCAB_TILE) {
+                Mul(values[64], values[64], brcbInverse[first * 8], uint64_t(64), uint8_t(BATCH_ROWS), broadcast);
+            }
+            CorrectTargets(values, first / BATCH_ROWS, static_cast<uint32_t>(vocabOffset / vocabTile));
             PipeBarrier<PIPE_V>();
-            if (vocabCount != VOCAB_TILE) {
+            if (vocabCount != vocabTile) {
                 ClearVocabPadding(values, vocabCount);
             }
             const uint32_t ignored = ignoredRows[first / BATCH_ROWS];
             if (ignored != 0) {
                 for (uint32_t row = 0; row < BATCH_ROWS; ++row) {
                     if (ignored & (1U << row)) {
-                        Duplicate(values[row * VOCAB_TILE], 0.0f, VOCAB_TILE);
+                        Duplicate(values[row * vocabTile], 0.0f, vocabTile);
                     }
                 }
                 PipeBarrier<PIPE_V>();
             }
-            Store(slot, values, logitsGradGm[uint64_t(rowBegin + first) * VOCAB_TILE], count);
+            Store(slot, values, logitsGradGm[uint64_t(rowBegin + first) * vocabTile], count);
         }
     }
 
@@ -501,116 +596,40 @@ private:
         PipeBarrier<PIPE_V>();
     }
 
-    __aicore__ inline void ReduceWeight(uint64_t vocabOffset, uint32_t vocabCount)
+    __aicore__ inline void WriteWeight(uint64_t vocabOffset, uint32_t vocabCount, uint32_t col, uint32_t cols)
     {
-        const uint32_t rowsPerLane = (vocabCount + 1) / 2;
+        // A 16-row split keeps the two output lanes in disjoint 32-byte blocks even for odd H.
+        const uint32_t rowsPerLane = ((vocabCount + 1) / 2 + 15) / 16 * 16;
         const uint32_t firstRow = lane * rowsPerLane;
         const uint32_t endRow = vocabCount < firstRow + rowsPerLane ? vocabCount : firstRow + rowsPerLane;
-        const uint64_t begin = uint64_t(firstRow) * tilingData.hiddenDim;
-        const uint64_t end = uint64_t(endRow) * tilingData.hiddenDim;
-        if (begin >= end) {
+        if (firstRow >= endRow) {
             return;
         }
-        const uint32_t firstCount = end - begin < VECTOR_ELEMENTS ? end - begin : VECTOR_ELEMENTS;
-        Prefetch(0, partial[begin], firstCount);
-        uint32_t iteration = 0;
-        for (uint64_t offset = begin; offset < end; offset += VECTOR_ELEMENTS, ++iteration) {
-            const uint32_t slot = iteration & 1;
-            const uint32_t count = end - offset < VECTOR_ELEMENTS ? end - offset : VECTOR_ELEMENTS;
+        const uint32_t rows = endRow - firstRow;
+        const uint32_t chunk = cols == hiddenPitch ? VECTOR_ELEMENTS : cols;
+        const uint32_t elements = rows * cols;
+        const uint32_t begin = firstRow * cols;
+        const uint64_t dst = (vocabOffset + firstRow) * hiddenPitch + col;
+        const uint32_t stride = cols == hiddenPitch ? chunk : hiddenPitch;
+        Prefetch(0, partial[begin], elements < chunk ? elements : chunk);
+        for (uint32_t offset = 0, i = 0; offset < elements; offset += chunk, ++i) {
+            const uint32_t slot = i & 1;
+            const uint32_t count = elements - offset < chunk ? elements - offset : chunk;
             WaitFlag<HardEvent::MTE2_V>(inputReady[slot]);
-            if (offset + VECTOR_ELEMENTS < end) {
-                const uint64_t next = offset + VECTOR_ELEMENTS;
-                const uint32_t nextCount = end - next < VECTOR_ELEMENTS ? end - next : VECTOR_ELEMENTS;
-                Prefetch(slot ^ 1, partial[next], nextCount);
+            if (offset + chunk < elements) {
+                const uint32_t next = offset + chunk;
+                Prefetch(slot ^ 1, partial[begin + next], elements - next < chunk ? elements - next : chunk);
             }
             auto value = Input(slot);
             ScaleWeight(value, count);
-            Store(slot, value, gradWeightGm[vocabOffset * tilingData.hiddenDim + offset], count);
+            Store(slot, value, gradWeightGm[dst + uint64_t(i) * stride], count);
         }
     }
 
-    __aicore__ inline void PrefetchCropped(uint32_t slot, uint32_t row, uint32_t column, uint32_t rows,
-                                           uint32_t columns, uint32_t pitch)
-    {
-        WaitFlag<HardEvent::V_MTE2>(inputFree[slot]);
-        auto value = Input(slot);
-        if (columns != pitch) {
-            // GM float rows align to eight elements, while the half output
-            // needs sixteen. Initialize the extra skipped UB block as well.
-            Duplicate(value, 0.0f, rows * pitch);
-            SetFlag<HardEvent::V_MTE2>(inputFree[slot]);
-            WaitFlag<HardEvent::V_MTE2>(inputFree[slot]);
-        }
-        const uint32_t nativePitch = (columns + 7) / 8 * 8;
-        DataCopyExtParams read{uint16_t(rows), uint32_t(columns * sizeof(float)),
-                               uint32_t((hiddenPitch - columns) * sizeof(float)), (pitch - nativePitch) / 8, 0};
-        DataCopyPad(value, partial[uint64_t(row) * hiddenPitch + column], read,
-                    DataCopyPadExtParams<float>{true, 0, uint8_t(nativePitch - columns), 0.0f});
-        SetFlag<HardEvent::MTE2_V>(inputReady[slot]);
-    }
-
-    __aicore__ inline void StoreCropped(uint32_t slot, LocalTensor<float>& value, uint64_t row, uint32_t column,
-                                        uint32_t rows, uint32_t columns, uint32_t pitch)
-    {
-        WaitFlag<HardEvent::MTE3_V>(outputFree[slot]);
-        auto low = outputBuf.GetWithOffset<InputType>(VECTOR_ELEMENTS, slot * VECTOR_ELEMENTS * sizeof(InputType));
-        Cast(low, value, RoundMode::CAST_RINT, rows * pitch);
-        SetFlag<HardEvent::V_MTE2>(inputFree[slot]);
-        SetFlag<HardEvent::V_MTE3>(outputReady[slot]);
-        WaitFlag<HardEvent::V_MTE3>(outputReady[slot]);
-        DataCopyExtParams write{uint16_t(rows), uint32_t(columns * sizeof(InputType)), 0,
-                                uint32_t((tilingData.hiddenDim - columns) * sizeof(InputType)), 0};
-        DataCopyPad(gradWeightGm[row * tilingData.hiddenDim + column], low, write);
-        SetFlag<HardEvent::MTE3_V>(outputFree[slot]);
-    }
-
-    __aicore__ inline void ReduceWeightCropped(uint64_t vocabOffset, uint32_t vocabCount)
-    {
-        // An aligned row boundary gives the two AIVs disjoint GM data blocks,
-        // even when the logical H is odd. Empty lanes keep their free events.
-        const uint32_t split = ((vocabCount + 1) / 2 + 15) / 16 * 16;
-        const uint32_t begin = lane == 0 ? 0 : split;
-        const uint32_t end = lane == 0 && vocabCount > split ? split : vocabCount;
-        if (begin >= end) {
-            return;
-        }
-        constexpr uint32_t COLUMNS = VECTOR_ELEMENTS / BATCH_ROWS;
-        const uint32_t firstRows = end - begin < BATCH_ROWS ? end - begin : BATCH_ROWS;
-        const uint32_t firstColumns = tilingData.hiddenDim < COLUMNS ? tilingData.hiddenDim : COLUMNS;
-        PrefetchCropped(0, begin, 0, firstRows, firstColumns, (firstColumns + 15) / 16 * 16);
-        uint32_t iteration = 0;
-        for (uint32_t row = begin; row < end; row += BATCH_ROWS) {
-            const uint32_t rows = end - row < BATCH_ROWS ? end - row : BATCH_ROWS;
-            for (uint32_t column = 0; column < tilingData.hiddenDim; column += COLUMNS, ++iteration) {
-                const uint32_t slot = iteration & 1;
-                const uint32_t columns = tilingData.hiddenDim - column < COLUMNS ? tilingData.hiddenDim - column :
-                                                                                   COLUMNS;
-                const uint32_t pitch = (columns + 15) / 16 * 16;
-                WaitFlag<HardEvent::MTE2_V>(inputReady[slot]);
-                uint32_t nextRow = row;
-                uint32_t nextColumn = column + COLUMNS;
-                if (nextColumn >= tilingData.hiddenDim) {
-                    nextRow += BATCH_ROWS;
-                    nextColumn = 0;
-                }
-                if (nextRow < end) {
-                    const uint32_t nextRows = end - nextRow < BATCH_ROWS ? end - nextRow : BATCH_ROWS;
-                    const uint32_t nextColumns = tilingData.hiddenDim - nextColumn < COLUMNS ?
-                                                     tilingData.hiddenDim - nextColumn :
-                                                     COLUMNS;
-                    PrefetchCropped(slot ^ 1, nextRow, nextColumn, nextRows, nextColumns, (nextColumns + 15) / 16 * 16);
-                }
-                auto value = Input(slot);
-                ScaleWeight(value, rows * pitch);
-                StoreCropped(slot, value, vocabOffset + row, column, rows, columns, pitch);
-            }
-        }
-    }
-
+    GM_ADDR panelBase;
     Tiling tilingData;
     uint32_t group, lane;
-    uint32_t laneBegin, laneRows, validRows, paddedTokens;
-    uint32_t hiddenPitch;
+    uint32_t hiddenPitch, vocabTile;
     float outputScale;
     int32_t targetHeads[BATCH_COUNT];
     uint32_t ignoredRows[BATCH_COUNT];
@@ -620,10 +639,8 @@ private:
     LogitsMatmul<InputType> logitsMatmul;
     WeightMatmul<InputType> gradWeightMatmul;
     GlobalTensor<InputType> hiddenGm, weightGm, logitsGradGm, gradWeightGm;
-    GlobalTensor<InputType> sourceHiddenGm, packedWeightGm;
     GlobalTensor<int64_t> labelsGm;
     GlobalTensor<float> softmaxMaxGm, softmaxSumGm, upstream, logits, partial;
-    GlobalTensor<float> sourceHiddenPacked, paddedHiddenPacked;
     event_t inputReady[2], inputFree[2], outputReady[2], outputFree[2];
     TBuf<TPosition::VECCALC> inputBuf, outputBuf;
     TBuf<TPosition::VECCALC> stateBuf, broadcastBuf;
