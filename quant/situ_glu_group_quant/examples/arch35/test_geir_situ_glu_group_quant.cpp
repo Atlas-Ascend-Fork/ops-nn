@@ -14,8 +14,10 @@
  *        SituGluGroupQuant port: build the op into a ge::Graph via the
  *        op_graph proto (ge::op::SituGluGroupQuant), run it through a
  *        ge::Session and compare y/y_scale against the recipes-semantics CPU
- *        reference (same caliber as the eager example). Two cases: all rows
- *        valid, and zero-token expert + padding rows (validRows only).
+ *        reference (same caliber as the eager example). Cases: all rows
+ *        valid, zero-token expert + padding rows (validRows only), cumsum
+ *        mode (group_list_type=0), and the default signature (group_list_type
+ *        unset, no group_index).
  */
 
 #include <iostream>
@@ -143,9 +145,25 @@ uint8_t FloatToFp8E4M3(float val)
 }
 
 // ==================== CPU reference (recipes SituGluGroupQuant semantics) ====================
+// Valid row count selected by group_index: its last element in cumsum mode
+// (group_list_type=0), the sum of all elements in count mode
+// (group_list_type=1), clamped to [0, totalRows].
+int64_t ValidRowsOf(const std::vector<int64_t>& groupIndex, int64_t totalRows, int64_t groupListType)
+{
+    int64_t validRows = 0;
+    if (groupListType == 0) {
+        validRows = groupIndex.empty() ? 0 : groupIndex.back();
+    } else {
+        for (auto t : groupIndex) {
+            validRows += t;
+        }
+    }
+    return std::min(std::max<int64_t>(validRows, 0), totalRows);
+}
+
 void CpuSituGluGroupQuant(const std::vector<uint16_t>& xBf16, int64_t totalRows, int64_t colNum, float beta,
-                          float linearBeta, const std::vector<int64_t>& groupIndex, std::vector<uint8_t>& yFp8,
-                          std::vector<uint8_t>& y_scaleE8M0)
+                          float linearBeta, const std::vector<int64_t>& groupIndex, int64_t groupListType,
+                          std::vector<uint8_t>& yFp8, std::vector<uint8_t>& y_scaleE8M0)
 {
     const int64_t epr = colNum / 2;
     const int64_t blockSize = 32;
@@ -153,11 +171,7 @@ void CpuSituGluGroupQuant(const std::vector<uint16_t>& xBf16, int64_t totalRows,
     const int64_t scaleColNum = (groupCount + 1) / 2 * 2;
     const int32_t emax = 8;
 
-    int64_t validRows = 0;
-    for (auto t : groupIndex) {
-        validRows += t;
-    }
-    validRows = std::min(validRows, totalRows);
+    const int64_t validRows = ValidRowsOf(groupIndex, totalRows, groupListType);
 
     // Two-path beta*tanh(x) (tanh.h reference form, mirrors VFTanhBetaTwoPathVf
     // with beta folded into both paths; aligned with test_aclnn example).
@@ -239,10 +253,14 @@ void CpuSituGluGroupQuant(const std::vector<uint16_t>& xBf16, int64_t totalRows,
 }
 
 // ==================== graph case runner ====================
-// Builds Data(x) + Data(group_index) -> SituGluGroupQuant -> {y, y_scale},
+// Builds Data(x) [+ Data(group_index)] -> SituGluGroupQuant -> {y, y_scale},
 // runs it and compares against the CPU reference within validRows.
+// group_list_type is only set on the node when setGroupListType is true (its
+// default value 0, cumsum mode, applies otherwise); without group_index every
+// row is valid whatever the mode.
 int RunGraphCase(ge::Session* session, uint32_t graphId, int64_t totalRows, int64_t epr,
-                 const std::vector<int64_t>& groupIndex, float beta, float linearBeta, const char* desc)
+                 const std::vector<int64_t>& groupIndex, float beta, float linearBeta, const char* desc,
+                 int64_t groupListType = 1, bool setGroupListType = true, bool withGroupIndex = true)
 {
     LOG_PRINT("\n--- %s ---\n", desc);
     const int64_t colNum = epr * 2;
@@ -268,28 +286,35 @@ int RunGraphCase(ge::Session* session, uint32_t graphId, int64_t totalRows, int6
     }
     Tensor xTensor(xDesc, reinterpret_cast<uint8_t*>(xHost.data()), xHost.size() * sizeof(uint16_t));
 
-    // input group_index: int64 host tensor
+    // input group_index: int64 host tensor (absent -> whole-tensor mode, every row valid)
     std::vector<int64_t> tokensShape = {static_cast<int64_t>(groupIndex.size())};
     TensorDesc tokensDesc(ge::Shape(tokensShape), FORMAT_ND, DT_INT64);
     tokensDesc.SetRealDimCnt(tokensShape.size());
     tokensDesc.SetPlacement(ge::kPlacementHost);
     tokensDesc.SetFormat(FORMAT_ND);
-    Tensor tokensTensor(tokensDesc, reinterpret_cast<uint8_t*>(const_cast<int64_t*>(groupIndex.data())),
-                        groupIndex.size() * sizeof(int64_t));
+    Tensor tokensTensor;
+    if (withGroupIndex) {
+        tokensTensor = Tensor(tokensDesc, reinterpret_cast<uint8_t*>(const_cast<int64_t*>(groupIndex.data())),
+                              groupIndex.size() * sizeof(int64_t));
+    }
 
     auto dataX = op::Data("data_x");
     dataX.update_input_desc_x(xDesc);
-    auto dataTokens = op::Data("data_group_index");
-    dataTokens.update_input_desc_x(tokensDesc);
 
     opNode.set_input_x(dataX);
-    opNode.set_input_group_index(dataTokens);
     opNode.set_attr_beta(beta);
     opNode.set_attr_linear_beta(linearBeta);
     opNode.set_attr_activate_left(true); // keep recipes direction in the geir example
-    // group_list_type defaults to 0 (cumsum, reserved) and would be rejected by
-    // the host tiling; the example runs the supported count mode explicitly.
-    opNode.set_attr_group_list_type(1);
+    // group_list_type selects how group_index yields the valid row count:
+    // 1 = count (sum of all elements), 0 = cumsum (last element), the default.
+    if (setGroupListType) {
+        opNode.set_attr_group_list_type(groupListType);
+    }
+    auto dataTokens = op::Data("data_group_index");
+    dataTokens.update_input_desc_x(tokensDesc);
+    if (withGroupIndex) {
+        opNode.set_input_group_index(dataTokens);
+    }
 
     TensorDesc yDesc(ge::Shape({totalRows, epr}), FORMAT_ND, DT_FLOAT8_E4M3FN);
     opNode.update_output_desc_y(yDesc);
@@ -297,9 +322,14 @@ int RunGraphCase(ge::Session* session, uint32_t graphId, int64_t totalRows, int6
     opNode.update_output_desc_y_scale(scaleDesc);
 
     graph.AddOp(dataX);
-    graph.AddOp(dataTokens);
+    std::vector<Operator> graphInputs = {dataX};
+    std::vector<ge::Tensor> inputs = {xTensor};
+    if (withGroupIndex) {
+        graph.AddOp(dataTokens);
+        graphInputs.push_back(dataTokens);
+        inputs.push_back(tokensTensor);
+    }
     graph.AddOp(opNode);
-    std::vector<Operator> graphInputs = {dataX, dataTokens};
     std::vector<Operator> graphOutputs = {opNode};
     graph.SetInputs(graphInputs).SetOutputs(graphOutputs);
 
@@ -307,22 +337,24 @@ int RunGraphCase(ge::Session* session, uint32_t graphId, int64_t totalRows, int6
     ret = session->AddGraph(graphId, graph, graphOptions);
     CHECK_RET(ret == SUCCESS, LOG_PRINT("AddGraph failed: %u\n", ret); return FAILED);
 
-    std::vector<ge::Tensor> inputs = {xTensor, tokensTensor};
     std::vector<ge::Tensor> outputs;
     ret = session->RunGraph(graphId, inputs, outputs);
     CHECK_RET(ret == SUCCESS, LOG_PRINT("RunGraph failed: %u\n", ret); return FAILED);
     CHECK_RET(outputs.size() == 2, LOG_PRINT("unexpected output count %zu\n", outputs.size()); return FAILED);
 
-    // CPU reference
+    // CPU reference: group_index absent (whole-tensor mode) means the kernel
+    // processes every row, so the reference must too — pass an equivalent
+    // count-mode group_index {totalRows} to CpuSituGluGroupQuant; ValidRowsOf
+    // on an empty vector with cumsum mode would yield 0 valid rows and the
+    // reference would stay all-zero while the comparison iterates totalRows.
+    const int64_t effectiveGroupListType = setGroupListType ? groupListType : 0;
+    const std::vector<int64_t> refGroupIndex = withGroupIndex ? groupIndex : std::vector<int64_t>{totalRows};
+    const int64_t refGroupListType = withGroupIndex ? effectiveGroupListType : 1;
     std::vector<uint8_t> yRef(totalRows * epr, 0);
     std::vector<uint8_t> scaleRef(totalRows * scaleColNum, 0);
-    CpuSituGluGroupQuant(xHost, totalRows, colNum, beta, linearBeta, groupIndex, yRef, scaleRef);
+    CpuSituGluGroupQuant(xHost, totalRows, colNum, beta, linearBeta, refGroupIndex, refGroupListType, yRef, scaleRef);
 
-    int64_t validRows = 0;
-    for (auto t : groupIndex) {
-        validRows += t;
-    }
-    validRows = std::min(validRows, totalRows);
+    const int64_t validRows = withGroupIndex ? ValidRowsOf(groupIndex, totalRows, effectiveGroupListType) : totalRows;
 
     const uint8_t* yGot = outputs[0].GetData();
     const uint8_t* scaleGot = outputs[1].GetData();
@@ -385,10 +417,19 @@ int main()
     // Case 2: zero-token expert + padding rows (5/8 valid), hp=true
     failed += (RunGraphCase(session, 1, 8, 128, {2, 0, 3}, 0.5f, 1.5f, "GR2: zero-token expert + padding rows") !=
                SUCCESS);
+    // Case 3: cumsum mode (group_list_type=0), last cumulative offset 5 < 8 rows
+    failed += (RunGraphCase(session, 2, 8, 128, {2, 5}, 1.0f, 2.0f, "GR3: cumsum, last offset 5 (5/8 valid)", 0) !=
+               SUCCESS);
+    // Case 4: cumsum mode, last cumulative offset 8 == totalRows
+    failed += (RunGraphCase(session, 3, 8, 128, {3, 8}, 1.0f, 2.0f, "GR4: cumsum, last offset 8 (8/8 valid)", 0) !=
+               SUCCESS);
+    // Case 5: default signature, group_list_type unset (default 0) and no group_index
+    failed += (RunGraphCase(session, 4, 8, 128, {}, 1.0f, 2.0f,
+                            "GR5: default group_list_type, no group_index (8/8 valid)", 0, false, false) != SUCCESS);
 
     delete session;
     ge::GEFinalize();
 
-    LOG_PRINT("\n=== Summary: %d/2 graph cases PASSED ===\n", 2 - failed);
+    LOG_PRINT("\n=== Summary: %d/%d graph cases PASSED ===\n", 5 - failed, 5);
     return (failed == 0) ? SUCCESS : FAILED;
 }

@@ -37,7 +37,8 @@ std::tuple<at::Tensor, at::Tensor> situ_glu_group_quant(const at::Tensor& x, con
 {
     // 入参校验：设备/维度/数据类型/取值范围；更全的约束由 aclnn 壳防呆拦截。
     // group_index 可选（owner 决策）：不传 = 全行模式（所有行参与计算，由
-    // kernel fullRowsMode 处理）；传 = recipes 分组稀疏语义（sum 钳制 + padding 跳行）。
+    // kernel fullRowsMode 处理）；传 = 分组稀疏语义（count 模式按累加和、cumsum
+    // 模式按最后一个元素确定有效行数，padding 跳行）。
     const bool isGrouped = !TensorAbsent(group_index);
     const bool hasWeight = !TensorAbsent(weight);
     CheckNpuTensor(x, "x");
@@ -64,10 +65,8 @@ std::tuple<at::Tensor, at::Tensor> situ_glu_group_quant(const at::Tensor& x, con
     TORCH_CHECK(dst_type == 36, "dst_type only supports 36 (FP8_E4M3FN) currently, but got ", dst_type);
     TORCH_CHECK(dst_type_max >= 0.0, "dst_type_max must be >= 0, but got ", dst_type_max);
     TORCH_CHECK(round_mode == "rint", "round_mode only supports \"rint\" currently, but got \"", round_mode, "\"");
-    TORCH_CHECK(group_list_type == 1,
-                "group_list_type=0 (cumsum mode) is reserved and not supported yet, pass 1 (count mode) instead, "
-                "but got ",
-                group_list_type);
+    TORCH_CHECK(group_list_type == 0 || group_list_type == 1,
+                "group_list_type must be 0 (cumsum mode) or 1 (count mode), but got ", group_list_type);
 
     // 输出y：shape与x一致，最后一维减半（gate/up激活输出）
     auto yShape = op_infer::array_to_small_vector(x.sizes());

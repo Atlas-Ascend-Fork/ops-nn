@@ -38,9 +38,10 @@ extern "C" {
  * 按全局行号索引）。存在时激活结果按 act = T(fp32(act) * w[row]) 缩放后
  * 再做MX量化；不传（nullptr）则不做缩放。
  * @param [in] groupIndexOptional: npu device侧的aclTensor，可选输入，数据类型INT64，
- * 不传（nullptr）时为全行模式（所有行参与计算）；传入时第i个元素为专家i分到的
- * token行数，kernel逐元素累加得到有效行数
- * validRows=min(sum(group_index), totalRows)，仅处理前validRows行，
+ * 不传（nullptr）时为全行模式（所有行参与计算）；传入时第i个元素的含义由groupListType
+ * 决定：count模式下为专家i分到的token行数，有效行数为所有元素之和；cumsum模式下为
+ * 前i+1个分组的累计行数，有效行数为最后一个元素。有效行数按
+ * validRows=min(有效行数, totalRows)钳制，仅处理前validRows行，
  * 其余padding行不被写出。
  * @param [in] beta: host侧的double类型，SiTU激活gate支路的beta参数，必须大于0。默认1.0。
  * @param [in] linearBeta: host侧的double类型，SiTU激活up支路软限幅参数：
@@ -58,8 +59,8 @@ extern "C" {
  * @param [in] roundModeOptional: host侧的char*类型，舍入模式：rint/round/floor。
  * 当前仅支持rint，默认rint。
  * @param [in] groupListType: host侧的int64_t类型，group_index的语义模式：
- * 0=cumsum模式（元素为组结束偏移，预留未实现，会被拒绝），
- * 1=count模式（元素为每组的行数，当前语义）。默认0，当前必须显式传1。
+ * 0=cumsum模式（元素为分组的累计结束行偏移，有效行数为最后一个元素），
+ * 1=count模式（元素为每组的行数，有效行数为所有元素之和）。默认0。
  * @param [out] yOut: npu device侧的aclTensor，量化后的输出，数据类型FLOAT8_E4M3FN，
  * shape为x.shape[:-1]+[EPR]。
  * @param [out] yScaleOut: npu device侧的aclTensor，MX量化的scale，

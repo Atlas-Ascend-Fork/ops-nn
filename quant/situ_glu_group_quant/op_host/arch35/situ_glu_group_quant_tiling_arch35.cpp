@@ -260,9 +260,9 @@ ge::graphStatus SituGluGroupQuantRegbaseTiling::ParseAttrs()
                 return ge::GRAPH_FAILED);
     attrParam_.roundMode = roundModeStr;
 
-    // group_list_type: 0=cumsum (reserved), 1=count (current). The default is 0,
-    // so an omitted attr is rejected the same way as an explicit 0 — cumsum is
-    // not implemented yet and callers must explicitly opt into count mode.
+    // group_list_type selects how the kernel reads the valid row count from
+    // group_index: 0=cumsum (the last element), 1=count (the sum of all
+    // elements). The default is 0, so an omitted attr means cumsum mode.
     auto* attrGroupListType = attrs->GetAttrPointer<int64_t>(INDEX_ATTR_GROUP_LIST_TYPE);
     attrParam_.groupListType = (attrGroupListType != nullptr) ? static_cast<int64_t>(*attrGroupListType) : 0;
     OP_CHECK_IF((attrParam_.groupListType != 0 && attrParam_.groupListType != 1),
@@ -270,12 +270,6 @@ ge::graphStatus SituGluGroupQuantRegbaseTiling::ParseAttrs()
                     context_->GetNodeName(), "group_list_type", std::to_string(attrParam_.groupListType),
                     ("Invalid group_list_type: " + std::to_string(attrParam_.groupListType) +
                      ", only 0(cumsum), 1(count) supported.")),
-                return ge::GRAPH_FAILED);
-    OP_CHECK_IF((attrParam_.groupListType != 1),
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
-                    context_->GetNodeName(), "group_list_type", std::to_string(attrParam_.groupListType),
-                    ("group_list_type=0 (cumsum mode) is reserved and not supported yet; "
-                     "explicitly pass group_list_type=1 (count mode) instead.")),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }

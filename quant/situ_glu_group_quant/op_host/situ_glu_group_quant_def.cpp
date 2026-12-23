@@ -82,9 +82,9 @@ public:
         this->Attr("dst_type").AttrType(OPTIONAL).Int(ge::DT_FLOAT8_E4M3FN);
         this->Attr("dst_type_max").AttrType(OPTIONAL).Float(0.0f);
         this->Attr("round_mode").AttrType(OPTIONAL).String("rint");
-        // group_list_type: 0=cumsum mode (RESERVED, rejected by tiling until
-        // implemented), 1=count mode (current semantics). Default 0 points at
-        // the future mode; callers must explicitly pass 1 today.
+        // group_list_type: 0=cumsum mode (each group_index element is a cumulative
+        // row end offset, so the last one is the valid row count), 1=count mode
+        // (each element is a per-group row count, so their sum is). Default 0.
         this->Attr("group_list_type").AttrType(OPTIONAL).Int(0);
 
         // Ascend 950/350 (arch35, Regbase)、Ascend 960DT (dav_9201) 与

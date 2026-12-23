@@ -30,8 +30,8 @@
 #define TPL_ACTIVATE_NOT_LEFT 0 // gate = second half (situ normal, default)
 #define TPL_ACTIVATE_LEFT 1     // gate = first half (recipes original)
 
-#define TPL_GROUP_LIST_CUMSUM 0 // group_list_type=0: cumsum mode (RESERVED, not yet implemented)
-#define TPL_GROUP_LIST_COUNT 1  // group_list_type=1: count mode (only supported value currently)
+#define TPL_GROUP_LIST_CUMSUM 0 // group_list_type=0: cumsum mode (default; the last element is the valid row count)
+#define TPL_GROUP_LIST_COUNT 1  // group_list_type=1: count mode (the sum of all elements is the valid row count)
 
 #define TPL_LINEAR_ENABLED 0  // linear_beta > 0: up = linearBeta * tanh(up/linearBeta)
 #define TPL_LINEAR_DISABLED 1 // linear_beta <= 0: up passthrough (no tanh soft-clamp)

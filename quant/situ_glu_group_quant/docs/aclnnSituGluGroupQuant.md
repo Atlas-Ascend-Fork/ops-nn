@@ -71,7 +71,7 @@
 
   MXFP8量化：沿axis（当前仅支持 -1）每32个元素为一组，由组内最大绝对值Amax的指数域导出FLOAT8_E8M0缩放因子s（OCP MX语义），组内每个元素除以s后按roundModeOptional舍入并饱和到FLOAT8_E4M3FN范围得到y。特殊值语义（设备实测口径）：激活结果中的NaN元素逐个置为+0（不整组清零，与NaN同组的有限元素正常量化）；±Inf及有限溢出经饱和转换钳位到输入类型的最大有限值后参与量化；组内全部为NaN时Amax为0，整组y = +0、y_scale = 0。当组数为奇数时y_scale每行末尾含1个补位字节，该字节不写出（保留输出缓冲区原值），调用方不应将其读取为有效scale。
 
-- 分组语义：可选输入groupIndexOptional的第i个元素为专家i分到的token行数（count模式）；kernel逐元素累加得到有效行数validRows = min(sum(groupIndexOptional), totalRows)，仅处理前validRows行，其余padding行不写出；groupIndexOptional不传时为全行模式（所有行参与计算）。
+- 分组语义：可选输入groupIndexOptional的元素含义由属性groupListType决定。count模式（groupListType=1）下，第i个元素为专家i分到的token行数，kernel逐元素累加得到有效行数validRows = min(sum(groupIndexOptional), totalRows)；cumsum模式（groupListType=0，默认）下，第i个元素为前i+1个分组的累计结束行偏移，仅最后一个元素生效，validRows = min(groupIndexOptional[-1], totalRows)。两种模式都仅处理前validRows行，其余padding行不写出；groupIndexOptional不传时为全行模式（所有行参与计算）。
 
 ## 函数原型
 
@@ -154,8 +154,8 @@ aclnnStatus aclnnSituGluGroupQuant(
     <tr>
       <td>groupIndexOptional（aclTensor*）</td>
       <td>输入</td>
-      <td>可选输入。每个专家分到的token行数（count模式）。</td>
-      <td><ul><li>不传（nullptr）为全行模式（所有行参与计算）。</li><li>传入为分组语义：validRows = min(sum, totalRows)，padding行不写出。</li><li>groupListType必须为1。</li></ul></td>
+      <td>可选输入。分组索引，元素含义由属性groupListType决定（count模式为各专家分到的token行数，cumsum模式为各分组的累计结束行偏移）。</td>
+      <td><ul><li>不传（nullptr）为全行模式（所有行参与计算）。</li><li>传入为分组语义，元素含义由groupListType决定：count模式下为各专家分到的token行数，cumsum模式下为各分组的累计结束行偏移（仅最后一个元素生效）。</li><li>仅前validRows行写出，validRows在count模式下按min(sum(groupIndexOptional), totalRows)、cumsum模式下按min(groupIndexOptional[-1], totalRows)钳制，padding行不写出。</li></ul></td>
       <td>INT64</td>
       <td>ND</td>
       <td>1</td>
@@ -244,8 +244,8 @@ aclnnStatus aclnnSituGluGroupQuant(
     <tr>
       <td>groupListType（int64_t）</td>
       <td>输入</td>
-      <td>groupIndexOptional的语义模式。</td>
-      <td>当前必须显式传1（count模式）；0（cumsum预留模式）会被拒收。</td>
+      <td>groupIndexOptional的语义模式：0表示cumsum模式，1表示count模式。</td>
+      <td>取值0（cumsum模式）或1（count模式）；不传groupIndexOptional时该参数不影响结果，传入count格式的groupIndexOptional时须显式传1。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -324,7 +324,7 @@ aclnnStatus aclnnSituGluGroupQuant(
       <td>beta小于等于0，或为NaN/Inf（非有限值）。</td>
   </tr>
   <tr>
-    <td>dstTypeMax小于0；groupListType不为1（0为预留cumsum模式，同样拒收）。</td>
+    <td>dstTypeMax小于0；groupListType既不是0也不是1。</td>
   </tr>
   <tr>
     <td>x的数据类型不在FLOAT16、BFLOAT16范围之内；weightOptional传入时不是FLOAT32；groupIndexOptional传入时不是INT64。</td>
@@ -401,7 +401,7 @@ aclnnStatus aclnnSituGluGroupQuant(
 
 - x.shape[-1]必须为正偶数；EPR = x.shape[-1] / 2必须为32的倍数且在[128, 3072]区间内（越界场景对应原算子已知缺陷：EPR &lt; 128时y_scale静默丢失、EPR &gt; 3072时整行拷贝越界踩踏UB、EPR % 32 != 0时尾组垃圾，tiling防呆直接拒收）。
 - beta > 0。linearBeta ≤ 0禁用软限幅（up直通），> 0启用，任意取值合法。
-- axis当前仅支持 -1；quantMode仅支持0；dstType仅支持36（FLOAT8_E4M3FN）；roundModeOptional仅支持 "rint"；groupListType必须显式传1。非法值均被校验拒收。
+- axis当前仅支持 -1；quantMode仅支持0；dstType仅支持36（FLOAT8_E4M3FN）；roundModeOptional仅支持 "rint"；groupListType支持0（cumsum模式，默认）和1（count模式），传入count格式的groupIndexOptional时须显式传1。非法值均被校验拒收。
 - weightOptional存在时元素个数必须等于x展开后的总行数，否则拒收。
 - x支持1-24维（y_scale比x多一维，受框架shape 25维上限约束，x上限为24维），不拒空Tensor（零长维度退化为0行计算）。
 - 确定性说明：aclnnSituGluGroupQuant默认确定性实现。
@@ -493,7 +493,7 @@ int main()
                                         ACL_FORMAT_ND, scaleShape.data(), scaleShape.size(), scaleDevice);
 
     // 4. 两段式调用：beta=1.0, linearBeta=2.0, activateLeft=true（gate 取前半），
-    //    扩展属性当前均为单一支持值，groupListType 必须显式传 1（count 模式）
+    //    axis/quantMode/dstType/roundMode等扩展属性当前均为单一支持值；groupListType支持count模式（传1）与cumsum模式（传0）
     uint64_t workspaceSize = 0;
     aclOpExecutor *executor = nullptr;
     auto ret = aclnnSituGluGroupQuantGetWorkspaceSize(x, nullptr, tokens, 1.0, 2.0, true, -1, 0, 36, 0.0,

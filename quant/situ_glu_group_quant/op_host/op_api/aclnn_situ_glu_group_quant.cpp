@@ -212,13 +212,8 @@ static aclnnStatus CheckParams(const aclTensor* x, const aclTensor* weight, cons
         return ACLNN_ERR_PARAM_INVALID;
     }
     if (groupListType != 0 && groupListType != 1) {
-        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Invalid groupListType: %ld, only 0(cumsum), 1(count).",
-                               groupListType);
-        return ACLNN_ERR_PARAM_INVALID;
-    }
-    if (groupListType != 1) {
         OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
-                               "groupListType=0 (cumsum mode) is reserved and not supported yet, pass 1 instead.");
+                               "groupListType must be 0 (cumsum mode) or 1 (count mode), but got %ld.", groupListType);
         return ACLNN_ERR_PARAM_INVALID;
     }
     (void)axis;

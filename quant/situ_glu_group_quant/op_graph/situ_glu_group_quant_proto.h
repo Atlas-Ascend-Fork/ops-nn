@@ -35,9 +35,10 @@ namespace ge {
  * @li weight: An optional float32 tensor of per-token scalar scales, length N
  * (= totalRows, global row index). Present: act = T(fp32(act) * w[row]) is
  * applied between activation and quantization. Absent: no scaling.
- * @li group_index: An optional int64 tensor. Present: each element is the token
- * (row) count of the corresponding expert; the kernel sums them to get the number of
- * valid rows, and rows beyond sum(group_index) are padding that stay untouched.
+ * @li group_index: An optional int64 tensor. Present: each element describes the token
+ * (row) count of the corresponding group; how it is interpreted is selected by
+ * group_list_type. The kernel derives the number of valid rows from it, and rows
+ * beyond the valid rows are padding that stay untouched.
  * Absent: whole-tensor mode - ALL rows are processed (validRows = totalRows).
  *
  * @par Attributes:
@@ -60,9 +61,10 @@ namespace ge {
  * @li round_mode: An optional string. Rounding mode: rint/round/floor. Currently only
  * supports "rint". Defaults to "rint".
  * @li group_list_type: An optional int. Semantics of group_index: 0 = cumsum mode
- * (each element is a group end offset; RESERVED and rejected until implemented),
- * 1 = count mode (each element is a per-group row count; current semantics).
- * Defaults to 0, so callers must explicitly pass 1 today.
+ * (each element is a cumulative group end offset; only the last element decides the
+ * number of valid rows), 1 = count mode (each element is a per-group row count; their
+ * sum is the number of valid rows). Defaults to 0, so callers passing group_index in
+ * count format must pass 1 explicitly.
  *
  * @par Outputs:
  * @li y: Quantized output, dtype float8_e4m3fn. Shape is x.shape[:-1] + [EPR].

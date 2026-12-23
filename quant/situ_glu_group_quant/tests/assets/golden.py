@@ -32,7 +32,8 @@
      预填解耦（aclnn/kernel/GE 通用）
 
 用例约束：EPR = x.shape[-1]/2 须为 32 的倍数（tiling 防呆口径）；group_index 由
-customize_inputs 修为满额（padding 行契约由 bench 0xA5 哨兵对拍覆盖）。
+customize_inputs 修为满额（count 模式写各组行数，cumsum 模式写累计结束偏移；padding
+行契约由 bench 0xA5 哨兵对拍覆盖）。
 """
 
 import os
@@ -329,17 +330,44 @@ def _reference(x, group_index, beta, linear_beta, activate_left=False, weight=No
     return y, mx
 
 
+GROUP_LIST_TYPE_CUMSUM = 0  # group_index[i] is a cumulative row end offset
+GROUP_LIST_TYPE_COUNT = 1  # group_index[i] is a per-group row count
+
+
+def _resolve_group_list_type(*values):
+    """group_list_type of the case: 0 (cumsum, the operator default) or 1 (count).
+
+    TTK injects the case attributes as kwargs, snake_case on the kernel path and
+    camelCase on the aclnn path; the first value that is present wins.
+    """
+    mode = GROUP_LIST_TYPE_CUMSUM
+    for value in values:
+        if value is not None:
+            mode = int(value)
+            break
+    if mode not in (GROUP_LIST_TYPE_CUMSUM, GROUP_LIST_TYPE_COUNT):
+        raise ValueError(
+            f"group_list_type must be 0 (cumsum) or 1 (count), but got {mode}"
+        )
+    return mode
+
+
 def customize_inputs(x, weight, groupIndex=None, *unused_attrs, **kwargs):
     """TTK 输入修补钩子（参照 fused_adam 的 customize_inputs）。
 
     修补规则（随机输入 -> 合法输入）：
     - group_index 修为满额分布：总行数 rows = numel(x) / x.shape[-1]，
-      按当前 token 槽位数均分（rows 均分有余则并入最后一个专家），
-      保证 sum(tokens) == rows -> 无 padding 行（TTK 输出 buffer 不受
+      按当前 token 槽位数均分（rows 均分有余则并入最后一个分组）。
+      count 模式（group_list_type=1）写入各组行数，sum(tokens) == rows；
+      cumsum 模式（group_list_type=0，默认）把同一分布写成累计结束偏移，
+      最后一个元素 == rows。两种模式都无 padding 行（TTK 输出 buffer 不受
       稀疏契约控制，padding 场景由 bench 0xA5 哨兵对拍覆盖）。
     入参/返回均为 aclnn 头的输入序列（不含输出）；torch 路径原地 copy_，
     numpy 路径原地 [...] 写回。
     """
+    group_list_type = _resolve_group_list_type(
+        kwargs.get("group_list_type"), kwargs.get("groupListType")
+    )
     xt = _to_torch(x)
     rows = xt.numel() // xt.shape[-1]
 
@@ -350,6 +378,8 @@ def customize_inputs(x, weight, groupIndex=None, *unused_attrs, **kwargs):
     base = rows // n
     vals = [base] * n
     vals[-1] += rows - base * n
+    if group_list_type == GROUP_LIST_TYPE_CUMSUM:
+        vals = torch.cumsum(torch.tensor(vals, dtype=torch.int64), dim=0).tolist()
     tgt = torch.tensor(vals, dtype=tk.dtype)
 
     if torch.is_tensor(groupIndex):
@@ -514,7 +544,7 @@ class AclnnSituGluGroupQuantSpec:
         dstType=36,
         dstTypeMax=0.0,
         roundModeOptional="rint",
-        groupListType=1,
+        groupListType=GROUP_LIST_TYPE_CUMSUM,
         yOut=None,
         yScaleOut=None,
         **kwargs,
@@ -533,11 +563,9 @@ class AclnnSituGluGroupQuantSpec:
             raise ValueError(
                 f"round_mode only supports rint currently, but got {roundModeOptional}"
             )
-        if groupListType != 1:
-            raise ValueError(
-                "group_list_type=0 (cumsum mode) is reserved and not supported yet, pass 1, but got "
-                f"{groupListType}"
-            )
+        # The valid row count itself is not needed here: customize_inputs keeps
+        # group_index covering every row in both modes.
+        _resolve_group_list_type(groupListType)
         y, mx = _reference(
             x,
             groupIndex,
@@ -577,8 +605,8 @@ class SituGluGroupQuantE2ESpec(AclnnSituGluGroupQuantSpec):
             quant_mode=0, dst_type=36, dst_type_max=0.0,
             round_mode="rint", group_list_type=0)
     形参口径为 snake_case 且与 aclnn 顺序不同（weight/group_index 位置一致），
-    统一转发到 aclnn 参考实现；group_list_type 默认 0（cumsum 预留）会被算子
-    拒收，e2e 用例须显式传 1。
+    统一转发到 aclnn 参考实现；group_list_type 默认 0（cumsum 模式），与算子
+    默认值一致。
     """
 
     @staticmethod
@@ -594,7 +622,7 @@ class SituGluGroupQuantE2ESpec(AclnnSituGluGroupQuantSpec):
         dst_type=36,
         dst_type_max=0.0,
         round_mode="rint",
-        group_list_type=1,
+        group_list_type=GROUP_LIST_TYPE_CUMSUM,
         **kwargs,
     ):
         return AclnnSituGluGroupQuantSpec.golden(
@@ -663,5 +691,5 @@ class SituGluGroupQuantKernelSpec(AclnnSituGluGroupQuantSpec):
             dstType=pick("dst_type", 36),
             dstTypeMax=pick("dst_type_max", 0.0),
             roundModeOptional=pick("round_mode", "rint"),
-            groupListType=pick("group_list_type", 1),
+            groupListType=pick("group_list_type", GROUP_LIST_TYPE_CUMSUM),
         )

@@ -393,15 +393,16 @@ public:
         const int64_t totalRows = tiling_->totalElements / epr_;
         // Optional group_index (owner decision): absent -> whole-tensor mode,
         // ALL rows are processed (no tokens buffer exists in this instance);
-        // present -> recipes grouped semantics (sum + clamp, padding skipped).
+        // present -> grouped semantics (validRows + clamp, padding skipped).
+        // group_list_type selects how group_index yields the valid row count:
+        //   1 = count : each element is a per-group row count, so their sum is validRows;
+        //   0 = cumsum : each element is a cumulative row end offset, so the last one is.
         int64_t validRows = totalRows;
         if constexpr (hasGroupIndex) {
             if constexpr (kGroupListCount) {
                 validRows = LoadValidRows(totalRows);
             } else {
-                // cumsum mode (group_list_type=0) is reserved: the host tiling
-                // rejects it, so this instance is unreachable; process nothing.
-                validRows = 0;
+                validRows = LoadValidRowsCumsum(totalRows);
             }
         }
         const int64_t block = GetBlockIdx();
@@ -435,6 +436,21 @@ private:
         for (int64_t i = 0; i < tiling_->groupIndexCount; ++i) {
             validRows += groupIndexGm_.GetValue(i);
         }
+        return validRows > totalRows ? totalRows : (validRows > 0 ? validRows : 0);
+    }
+
+    // cumsum mode (group_list_type=0): group_index holds the cumulative row
+    // count of every group, so its last element already is the number of valid
+    // rows (situ_glu_group_grad caliber). One scalar GM read, no UB buffer.
+    // The clamp is the same as in count mode. An empty group_index has no last
+    // element: nothing is processed, the same as the count-mode empty case
+    // (this op does not reject an empty group_index).
+    __aicore__ inline int64_t LoadValidRowsCumsum(int64_t totalRows)
+    {
+        if (tiling_->groupIndexCount <= 0) {
+            return 0;
+        }
+        const int64_t validRows = groupIndexGm_.GetValue(static_cast<uint64_t>(tiling_->groupIndexCount - 1));
         return validRows > totalRows ? totalRows : (validRows > 0 ? validRows : 0);
     }
 

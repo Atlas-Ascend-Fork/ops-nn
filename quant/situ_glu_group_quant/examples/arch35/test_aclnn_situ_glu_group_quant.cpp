@@ -15,7 +15,8 @@
  *        recipes kernel semantics exactly: gate = first half, up = linearBeta*tanh(up/linearBeta),
  *        exp/Div direct evaluation, intermediate round-trip,
  *        then OCP MXFP8-e4m3fn quantization (group=32). Padding rows beyond
- *        sum(group_index) must stay untouched (sentinel checked).
+ *        the valid row count (sum of group_index in count mode, its last
+ *        element in cumsum mode) must stay untouched (sentinel checked).
  */
 
 #include <iostream>
@@ -210,9 +211,27 @@ float E8M0ToFloat(uint8_t e8m0)
 //   at EPR=192/3072: 1-2 groups x 32 y bytes off by 2x).
 // Quantization: identical OCP e4m3fn algorithm as the normal path (emax=8).
 
+// Valid row count selected by group_index: its last element in cumsum mode
+// (group_list_type=0), the sum of all elements in count mode
+// (group_list_type=1), clamped to [0, totalRows].
+int64_t ValidRowsOf(const std::vector<int64_t>& groupIndex, int64_t totalRows, int64_t groupListType)
+{
+    int64_t validRows = 0;
+    if (groupListType == 0) {
+        validRows = groupIndex.empty() ? 0 : groupIndex.back();
+    } else {
+        for (auto t : groupIndex) {
+            validRows += t;
+        }
+    }
+    return std::min(std::max<int64_t>(validRows, 0), totalRows);
+}
+
+// weight (nullable): per-token fp32 scale applied to the fp32 activation
+// before its single exit rounding, as the kernel does.
 void CpuSituGluGroupQuant(const std::vector<uint16_t>& xBf16, int64_t totalRows, int64_t colNum, float beta,
-                          float linearBeta, const std::vector<int64_t>& groupIndex, std::vector<uint8_t>& yFp8,
-                          std::vector<uint8_t>& y_scaleE8M0)
+                          float linearBeta, const std::vector<int64_t>& groupIndex, int64_t groupListType,
+                          const float* weight, std::vector<uint8_t>& yFp8, std::vector<uint8_t>& y_scaleE8M0)
 {
     const int64_t epr = colNum / 2;
     const int64_t blockSize = 32;
@@ -220,11 +239,7 @@ void CpuSituGluGroupQuant(const std::vector<uint16_t>& xBf16, int64_t totalRows,
     const int64_t scaleColNum = (groupCount + 1) / 2 * 2;
     const int32_t emax = 8;
 
-    int64_t validRows = 0;
-    for (auto t : groupIndex) {
-        validRows += t;
-    }
-    validRows = std::min(validRows, totalRows);
+    const int64_t validRows = ValidRowsOf(groupIndex, totalRows, groupListType);
 
     // Two-path beta*tanh(x) (tanh.h reference form, mirrors VFTanhBetaTwoPathVf
     // with beta folded into both paths). Horner uses explicit fmaf() to mirror
@@ -263,8 +278,13 @@ void CpuSituGluGroupQuant(const std::vector<uint16_t>& xBf16, int64_t totalRows,
             float up = Bf16ToFloat(xBf16[r * colNum + c + epr]);
             float gateBranch = SituBranch(gate);
             float upBranch = UpBranch(up);
-            // pure fp32 chain, single exit rounding to bf16 (kernel caliber)
-            act[c] = Bf16ToFloat(FloatToBf16(gateBranch * upBranch));
+            // pure fp32 chain, single exit rounding to bf16 (kernel caliber);
+            // weight scales the fp32 activation before that rounding
+            float actVal = gateBranch * upBranch;
+            if (weight != nullptr) {
+                actVal *= weight[r];
+            }
+            act[c] = Bf16ToFloat(FloatToBf16(actVal));
         }
 
         for (int64_t g = 0; g < groupCount; g++) {
@@ -318,6 +338,9 @@ struct GroupedTestConfig {
     float beta;
     float linearBeta; // maps to aclnn linearBeta
     const char* desc;
+    // 0=cumsum (group_index holds cumulative row ends), 1=count (per-group row counts)
+    int64_t groupListType = 1;
+    bool hasWeight = false; // per-token fp32 weight input
 };
 
 int RunGroupedTest(int32_t deviceId, aclrtStream stream, const GroupedTestConfig& cfg)
@@ -344,15 +367,24 @@ int RunGroupedTest(int32_t deviceId, aclrtStream stream, const GroupedTestConfig
     // prefill y/y_scale with sentinel bytes to verify padding rows stay untouched
     std::vector<uint8_t> yHost(cfg.totalRows * epr, 0xA5);
     std::vector<uint8_t> scaleHost(cfg.totalRows * scaleColNum, 0xA5);
+    // per-token weight in [0.5, 1.25), deterministic per row
+    std::vector<float> weightHost;
+    if (cfg.hasWeight) {
+        for (int64_t r = 0; r < cfg.totalRows; r++) {
+            weightHost.push_back(0.5f + 0.25f * static_cast<float>(r % 4));
+        }
+    }
 
     void* xDevice = nullptr;
     void* tokensDevice = nullptr;
     void* yDevice = nullptr;
     void* scaleDevice = nullptr;
+    void* weightDevice = nullptr;
     aclTensor* x = nullptr;
     aclTensor* groupIndex = nullptr;
     aclTensor* y = nullptr;
     aclTensor* y_scale = nullptr;
+    aclTensor* weight = nullptr;
 
     int ret = CreateAclTensor(xHost, xShape, &xDevice, ACL_BF16, &x);
     CHECK_RET(ret == 0, return ret);
@@ -362,11 +394,16 @@ int RunGroupedTest(int32_t deviceId, aclrtStream stream, const GroupedTestConfig
     CHECK_RET(ret == 0, return ret);
     ret = CreateAclTensor(scaleHost, y_scaleShape, &scaleDevice, ACL_FLOAT8_E8M0, &y_scale);
     CHECK_RET(ret == 0, return ret);
+    if (cfg.hasWeight) {
+        std::vector<int64_t> weightShape = {cfg.totalRows};
+        ret = CreateAclTensor(weightHost, weightShape, &weightDevice, ACL_FLOAT, &weight);
+        CHECK_RET(ret == 0, return ret);
+    }
 
     uint64_t workspaceSize = 0;
     aclOpExecutor* executor = nullptr;
-    ret = aclnnSituGluGroupQuantGetWorkspaceSize(x, nullptr, groupIndex, cfg.beta, cfg.linearBeta, true, -1, 0, 36, 0.0,
-                                                 "rint", 1, y, y_scale, &workspaceSize, &executor);
+    ret = aclnnSituGluGroupQuantGetWorkspaceSize(x, weight, groupIndex, cfg.beta, cfg.linearBeta, true, -1, 0, 36, 0.0,
+                                                 "rint", cfg.groupListType, y, y_scale, &workspaceSize, &executor);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnSituGluGroupQuantGetWorkspaceSize failed. ERROR: %d\n", ret);
               return 1);
 
@@ -388,13 +425,10 @@ int RunGroupedTest(int32_t deviceId, aclrtStream stream, const GroupedTestConfig
 
     std::vector<uint8_t> yRef(cfg.totalRows * epr, 0xA5);
     std::vector<uint8_t> scaleRef(cfg.totalRows * scaleColNum, 0xA5);
-    CpuSituGluGroupQuant(xHost, cfg.totalRows, cfg.colNum, cfg.beta, cfg.linearBeta, cfg.groupIndex, yRef, scaleRef);
+    CpuSituGluGroupQuant(xHost, cfg.totalRows, cfg.colNum, cfg.beta, cfg.linearBeta, cfg.groupIndex, cfg.groupListType,
+                         cfg.hasWeight ? weightHost.data() : nullptr, yRef, scaleRef);
 
-    int64_t validRows = 0;
-    for (auto t : cfg.groupIndex) {
-        validRows += t;
-    }
-    validRows = std::min(validRows, cfg.totalRows);
+    const int64_t validRows = ValidRowsOf(cfg.groupIndex, cfg.totalRows, cfg.groupListType);
 
     // exact byte compare on valid rows; sentinel compare on padding rows
     int64_t yMismatch = 0;
@@ -458,6 +492,10 @@ int RunGroupedTest(int32_t deviceId, aclrtStream stream, const GroupedTestConfig
     aclrtFree(tokensDevice);
     aclrtFree(yDevice);
     aclrtFree(scaleDevice);
+    if (cfg.hasWeight) {
+        aclDestroyTensor(weight);
+        aclrtFree(weightDevice);
+    }
     if (workspace != nullptr) {
         aclrtFree(workspace);
     }
@@ -466,7 +504,7 @@ int RunGroupedTest(int32_t deviceId, aclrtStream stream, const GroupedTestConfig
 
 // negative probe: illegal params must be rejected at stage 1 (ACLNN_ERR_PARAM_INVALID)
 int RunNegativeProbe(double beta, double linearBeta, bool badYDtype, bool emptyTokens, bool oddLastDim,
-                     bool eprTooLarge, const char* desc)
+                     bool eprTooLarge, const char* desc, int64_t groupListType = 1)
 {
     LOG_PRINT("  probe: %s\n", desc);
     std::vector<int64_t> xShape = {4, oddLastDim ? 127 : (eprTooLarge ? 8192 : 256)};
@@ -499,7 +537,7 @@ int RunNegativeProbe(double beta, double linearBeta, bool badYDtype, bool emptyT
     uint64_t workspaceSize = 0;
     aclOpExecutor* executor = nullptr;
     auto ret = aclnnSituGluGroupQuantGetWorkspaceSize(x, nullptr, tokens, beta, linearBeta, true, -1, 0, 36, 0.0,
-                                                      "rint", 1, y, scale, &workspaceSize, &executor);
+                                                      "rint", groupListType, y, scale, &workspaceSize, &executor);
     bool passed = (ret == ACLNN_ERR_PARAM_INVALID);
     LOG_PRINT("    -> %s (ret=%d)\n", passed ? "PASS" : "FAIL", static_cast<int>(ret));
 
@@ -543,6 +581,10 @@ int main(int argc, char** argv)
         {8, 256, {20}, 1.0f, 2.0f, "G4: validRows clamp (sum=20 > totalRows=8)"},
         {16, 256, {3, 5, 8}, 1.0f, 0.8f, "G5: 3 experts uneven, EPR=128"},
         {4, 6144, {4}, 1.0f, 2.0f, "G6: EPR=3072 (recipes chunk boundary)"},
+        // cumsum mode (group_list_type=0): group_index holds cumulative row ends
+        {8, 256, {4, 8}, 1.0f, 2.0f, "C1: cumsum, last offset 8 == totalRows (8/8 valid)", 0, false},
+        {8, 256, {2, 5}, 1.0f, 2.0f, "C2: cumsum, last offset 5 < totalRows (padding rows 5..7 untouched)", 0, false},
+        {8, 256, {3, 6}, 1.0f, 2.0f, "C3: cumsum + weight, last offset 6 (6/8 valid)", 0, true},
     };
 
     int failed = 0;
@@ -560,6 +602,7 @@ int main(int argc, char** argv)
                                     "beta=+Inf rejected");
     probeFailed += RunNegativeProbe(1.0, 2.0, true, false, false, false, "y dtype e5m2 rejected");
     probeFailed += RunNegativeProbe(1.0, 2.0, false, false, true, false, "odd last dim rejected");
+    probeFailed += RunNegativeProbe(1.0, 2.0, false, false, false, false, "groupListType=2 rejected", 2);
 
     LOG_PRINT("\n=== Summary: %ld/%ld functional PASSED, %d probe(s) FAILED ===\n",
               static_cast<int64_t>(tests.size()) - failed, static_cast<int64_t>(tests.size()), probeFailed);

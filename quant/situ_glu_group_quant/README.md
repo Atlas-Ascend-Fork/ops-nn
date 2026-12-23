@@ -29,7 +29,7 @@
   全程在fp32域计算（单次退出舍入），无中间低精度回退；可选输入`weight`存在时按行缩放：$act = fp32(act) \times w[row]$。
 
 - 量化说明：沿`axis`（当前仅 -1轴）每32个元素为一个MX block，从block内最大绝对值Amax的指数域导出FLOAT8_E8M0缩放因子s（OCP MX语义），block内每个元素除以s后按`round_mode`舍入并饱和到FLOAT8_E4M3FN范围，得到y。特殊值语义：激活结果中的NaN元素逐个置为+0（不整组清零）；±Inf及有限溢出钳位到输入类型的最大有限值后参与量化；全NaN组的Amax为0，整组y=+0、y_scale=0。组数为奇数时y_scale每行末尾有1个补位字节不写出，调用方不应读取。
-- 分组语义（`group_index`存在时）：group_index第i个元素为专家i分到的token行数（count模式），kernel逐元素累加得到有效行数validRows = min(sum(group_index), totalRows)，仅处理前validRows行，其余padding行不写出；`group_index`不传时为全行模式（所有行参与计算）。
+- 分组语义（`group_index`存在时）：有效行数由属性`group_list_type`决定。count模式（1）下，group_index第i个元素为专家i分到的token行数，kernel逐元素累加得到有效行数validRows = min(sum(group_index), totalRows)；cumsum模式（0，默认）下，第i个元素为前i+1个分组的累计结束行偏移，仅最后一个元素生效，validRows = min(group_index[-1], totalRows)。两种模式都仅处理前validRows行，其余padding行不写出；`group_index`不传时为全行模式（所有行参与计算）。
 
 ## 参数说明
 
@@ -66,7 +66,7 @@
     <tr>
       <td>group_index</td>
       <td>可选输入</td>
-      <td>每个专家分到的token行数。不传 = 全行模式；传入 = 分组稀疏语义（validRows = min(sum, totalRows)，padding行不写出）。</td>
+      <td>分组的token行数，含义由属性group_list_type决定（count模式下为每个专家分到的行数，cumsum模式下为各分组的累计结束行偏移）。不传 = 全行模式；传入 = 分组稀疏语义（仅前validRows行写出，padding行不写出）。</td>
       <td>INT64</td>
       <td>ND</td>
     </tr>
@@ -129,7 +129,7 @@
     <tr>
       <td>group_list_type</td>
       <td>属性</td>
-      <td>group_index语义模式：0 = cumsum模式（预留，传入会被拒收）；1 = count模式（当前语义，必须显式传入）。</td>
+      <td>group_index的语义模式：0 = cumsum模式（每个元素是一个分组的累计结束行偏移，仅最后一个元素决定有效行数）；1 = count模式（每个元素是一个分组的行数，所有元素之和为有效行数）。默认值0。</td>
       <td>INT64</td>
       <td>-</td>
     </tr>
@@ -154,7 +154,7 @@
 - x.shape[-1]必须为正偶数；EPR = x.shape[-1] / 2必须为32的倍数且在[128, 3072]区间内（tiling防呆校验拒收，越界场景对应原算子已知缺陷：EPR &lt; 128时y_scale静默丢失、EPR &gt; 3072时整行拷贝越界踩踏UB、EPR % 32 != 0时尾组垃圾）。
 - beta > 0。linear_beta ≤ 0禁用up支路软限幅（up直通），> 0启用，任意取值合法。
 - x支持1维及以上（无8维上限校验），不拒空Tensor（零长维度退化为0行，与移植前原算子口径一致）；数据格式支持ND/NCL/NCHW/NCDHW（连续存储视同ND）。
-- **group_list_type默认值为0（cumsum预留模式，会被拒收），不传即报错，必须显式传1（count模式）方可调用。**
+- group_list_type支持0（cumsum模式）和1（count模式），默认值为0；不传group_index时该属性不影响结果。传入count格式的group_index时必须显式传1，否则会按cumsum语义只处理最后一个元素指定的行数。传入其他值会被参数校验拒收。
 
 ## 调用说明
 

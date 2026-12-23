@@ -42,7 +42,8 @@ static void ExecuteTestCase(ge::DataType xDtype, ge::DataType yDtype, ge::DataTy
                             ge::graphStatus status = ge::GRAPH_SUCCESS, bool tokensAbsent = false, int64_t axis = -1,
                             int64_t quantMode = 0, int64_t dstType = 36, float dstTypeMax = 0.0f,
                             const std::string& roundMode = "rint", int64_t groupListType = 1,
-                            int64_t* outRowsPerBatch = nullptr, uint64_t ubSize = 253952U)
+                            int64_t* outRowsPerBatch = nullptr, uint64_t ubSize = 253952U,
+                            uint64_t* outTilingKey = nullptr, bool groupListTypeSet = true)
 {
     string compile_info_string = R"({
         "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
@@ -93,6 +94,19 @@ static void ExecuteTestCase(ge::DataType xDtype, ge::DataType yDtype, ge::DataTy
     auto workspace_size_holer = gert::ContinuousVector::Create<size_t>(4096);
     auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holer.get());
     ASSERT_NE(param, nullptr);
+    // group_list_type is optional: leave it out to exercise the default-value path
+    std::vector<std::pair<std::string, Ops::NN::AnyValue>> attrs = {
+        {"beta", Ops::NN::AnyValue::CreateFrom<float>(beta)},
+        {"linear_beta", Ops::NN::AnyValue::CreateFrom<float>(linearBeta)},
+        {"activate_left", Ops::NN::AnyValue::CreateFrom<bool>(false)},
+        {"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(axis)},
+        {"quant_mode", Ops::NN::AnyValue::CreateFrom<int64_t>(quantMode)},
+        {"dst_type", Ops::NN::AnyValue::CreateFrom<int64_t>(dstType)},
+        {"dst_type_max", Ops::NN::AnyValue::CreateFrom<float>(dstTypeMax)},
+        {"round_mode", Ops::NN::AnyValue::CreateFrom<std::string>(roundMode)}};
+    if (groupListTypeSet) {
+        attrs.emplace_back("group_list_type", Ops::NN::AnyValue::CreateFrom<int64_t>(groupListType));
+    }
     gert::TilingContextFaker holderBuilder;
     holderBuilder.SetOpType(op_type)
         .NodeIoNum(3, 2)
@@ -104,15 +118,7 @@ static void ExecuteTestCase(ge::DataType xDtype, ge::DataType yDtype, ge::DataTy
         .NodeInputTd(0, xDtype, ge::FORMAT_ND, ge::FORMAT_ND)
         .NodeOutputTd(0, yDtype, ge::FORMAT_ND, ge::FORMAT_ND)
         .NodeOutputTd(1, y_scaleDtype, ge::FORMAT_ND, ge::FORMAT_ND)
-        .NodeAttrs({{"beta", Ops::NN::AnyValue::CreateFrom<float>(beta)},
-                    {"linear_beta", Ops::NN::AnyValue::CreateFrom<float>(linearBeta)},
-                    {"activate_left", Ops::NN::AnyValue::CreateFrom<bool>(false)},
-                    {"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(axis)},
-                    {"quant_mode", Ops::NN::AnyValue::CreateFrom<int64_t>(quantMode)},
-                    {"dst_type", Ops::NN::AnyValue::CreateFrom<int64_t>(dstType)},
-                    {"dst_type_max", Ops::NN::AnyValue::CreateFrom<float>(dstTypeMax)},
-                    {"round_mode", Ops::NN::AnyValue::CreateFrom<std::string>(roundMode)},
-                    {"group_list_type", Ops::NN::AnyValue::CreateFrom<int64_t>(groupListType)}})
+        .NodeAttrs(attrs)
         .TilingData(param.get())
         .Workspace(ws_size);
     if (!tokensAbsent) {
@@ -130,6 +136,9 @@ static void ExecuteTestCase(ge::DataType xDtype, ge::DataType yDtype, ge::DataTy
     tiling_context->GetPlatformInfo()->SetPlatformRes("version", socversions);
 
     EXPECT_EQ(tiling_func(tiling_context), status);
+    if (outTilingKey != nullptr) {
+        *outTilingKey = tiling_context->GetTilingKey();
+    }
     if (outRowsPerBatch != nullptr) {
         auto* tilingData = tiling_context->GetTilingData<SituGluGroupQuantTilingData>();
         ASSERT_NE(tilingData, nullptr);
@@ -411,15 +420,54 @@ TEST_F(SituGluGroupQuantTilingTest, test_tiling_error_round_mode_invalid_string)
                     1.0f, 2.0f, ge::GRAPH_FAILED, false, -1, 0, 36, 0.0f, /*roundMode=*/"nearest");
 }
 
-// ---- group_list_type: 0=cumsum (reserved, rejected), 1=count (only supported) ----
-TEST_F(SituGluGroupQuantTilingTest, test_tiling_error_group_list_type_cumsum_reserved)
+// ---- group_list_type: 0=cumsum (the default), 1=count ----
+// cumsum mode is accepted and selects its own tiling key, distinct from the
+// count-mode key of the same inputs
+TEST_F(SituGluGroupQuantTilingTest, test_tiling_group_list_type_cumsum)
 {
     gert::StorageShape xShape = {{8, 256}, {8, 256}};
     gert::StorageShape yShape = {{8, 128}, {8, 128}};
     gert::StorageShape y_scaleShape = {{8, 2, 2}, {8, 2, 2}};
     gert::StorageShape tokensShape = {{2}, {2}};
+    uint64_t cumsumKey = 0;
+    uint64_t countKey = 0;
     ExecuteTestCase(ge::DT_BF16, ge::DT_FLOAT8_E4M3FN, ge::DT_FLOAT8_E8M0, xShape, yShape, y_scaleShape, tokensShape,
-                    1.0f, 2.0f, ge::GRAPH_FAILED, false, -1, 0, 36, 0.0f, "rint", /*groupListType=*/0);
+                    1.0f, 2.0f, ge::GRAPH_SUCCESS, false, -1, 0, 36, 0.0f, "rint", /*groupListType=*/0, nullptr,
+                    253952U, &cumsumKey);
+    ExecuteTestCase(ge::DT_BF16, ge::DT_FLOAT8_E4M3FN, ge::DT_FLOAT8_E8M0, xShape, yShape, y_scaleShape, tokensShape,
+                    1.0f, 2.0f, ge::GRAPH_SUCCESS, false, -1, 0, 36, 0.0f, "rint", /*groupListType=*/1, nullptr,
+                    253952U, &countKey);
+    EXPECT_NE(cumsumKey, countKey);
+}
+
+// group_list_type defaults to 0: an absent attribute behaves like an explicit 0
+TEST_F(SituGluGroupQuantTilingTest, test_tiling_group_list_type_default_is_cumsum)
+{
+    gert::StorageShape xShape = {{8, 256}, {8, 256}};
+    gert::StorageShape yShape = {{8, 128}, {8, 128}};
+    gert::StorageShape y_scaleShape = {{8, 2, 2}, {8, 2, 2}};
+    gert::StorageShape tokensShape = {{2}, {2}};
+    uint64_t defaultKey = 0;
+    uint64_t cumsumKey = 0;
+    ExecuteTestCase(ge::DT_BF16, ge::DT_FLOAT8_E4M3FN, ge::DT_FLOAT8_E8M0, xShape, yShape, y_scaleShape, tokensShape,
+                    1.0f, 2.0f, ge::GRAPH_SUCCESS, false, -1, 0, 36, 0.0f, "rint", /*groupListType=*/0, nullptr,
+                    253952U, &defaultKey, /*groupListTypeSet=*/false);
+    ExecuteTestCase(ge::DT_BF16, ge::DT_FLOAT8_E4M3FN, ge::DT_FLOAT8_E8M0, xShape, yShape, y_scaleShape, tokensShape,
+                    1.0f, 2.0f, ge::GRAPH_SUCCESS, false, -1, 0, 36, 0.0f, "rint", /*groupListType=*/0, nullptr,
+                    253952U, &cumsumKey);
+    EXPECT_EQ(defaultKey, cumsumKey);
+}
+
+// cumsum mode without group_index: whole-tensor mode, the default-signature call
+TEST_F(SituGluGroupQuantTilingTest, test_tiling_group_list_type_cumsum_without_group_index)
+{
+    gert::StorageShape xShape = {{8, 256}, {8, 256}};
+    gert::StorageShape yShape = {{8, 128}, {8, 128}};
+    gert::StorageShape y_scaleShape = {{8, 2, 2}, {8, 2, 2}};
+    gert::StorageShape tokensShape;
+    ExecuteTestCase(ge::DT_BF16, ge::DT_FLOAT8_E4M3FN, ge::DT_FLOAT8_E8M0, xShape, yShape, y_scaleShape, tokensShape,
+                    1.0f, 2.0f, ge::GRAPH_SUCCESS, /*tokensAbsent=*/true, -1, 0, 36, 0.0f, "rint",
+                    /*groupListType=*/0);
 }
 
 TEST_F(SituGluGroupQuantTilingTest, test_tiling_error_group_list_type_out_of_range)

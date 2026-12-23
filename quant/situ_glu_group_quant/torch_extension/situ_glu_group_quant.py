@@ -31,8 +31,8 @@ class SituGluGroupQuantOpBuilder(OpBuilder):
     基于 aclnnSituGluGroupQuant API 实现（独立移植自 cann-recipes-infer
     SituGluGroupQuant，非合并版）。稀疏 SiTU 门控激活 + MXFP8(e4m3fn,
     group_size=32) 尾轴动态量化融合，面向 MoE 分组场景：
-    group_index 逐元素累加得到有效行数 validRows，仅处理前 validRows 行，
-    padding 行不写出。与 npu_situ_and_mul_sparse -> npu_dynamic_mx_quant
+    有效行数由 group_list_type 决定（count 模式为 group_index 逐元素累加和，
+    cumsum 模式为其最后一个元素），仅处理前 validRows 行，padding 行不写出。与 npu_situ_and_mul_sparse -> npu_dynamic_mx_quant
     (dst=e4m3fn) 串联逐位一致（有效行内）。
     """
 
@@ -125,9 +125,9 @@ class SituGluGroupQuantOpBuilder(OpBuilder):
                 lambda: f'round_mode only supports "rint" currently, but got "{round_mode}"',
             )
             torch._check(
-                group_list_type == 1,
-                lambda: "group_list_type=0 (cumsum mode) is reserved and not supported yet, "
-                f"pass 1 (count mode) instead, but got {group_list_type}",
+                group_list_type in (0, 1),
+                lambda: "group_list_type must be 0 (cumsum mode) or 1 (count mode), "
+                f"but got {group_list_type}",
             )
 
             y_shape = list(x.shape)
@@ -171,16 +171,17 @@ def situ_glu_group_quant(
     beta*tanh(g/beta)*sigmoid(g)，up 支路 linear_beta*tanh(u/linear_beta)，
     linear_beta<=0 时 up 直通不做 tanh 软限幅），
     再按 MX 算法做 FP8(E4M3FN, group=32) 动态量化，返回量化结果 y 与
-    E8M0 格式的 scale 张量 y_scale。仅处理 sum(group_index) 覆盖的
-    有效行（超出部分为 padding，不写出）。
+        E8M0 格式的 scale 张量 y_scale。仅处理有效行（超出部分为 padding，不写出）：
+        count 模式下有效行数为 sum(group_index)，cumsum 模式下为 group_index 的最后一个元素。
 
     Args:
         x (torch.Tensor): 必选，输入Tensor。数据类型为 float16/bfloat16，
             shape 为 (..., 2H)，最后一维必须为正偶数，EPR=H 不可超过 3072；
             必须是NPU上的Tensor，数据格式ND（空Tensor输出为空）。
-        group_index (torch.Tensor): 可选，int64 Tensor，非空，第 i 个元素为
-            专家 i 分到的 token 行数；kernel 逐元素累加得到有效行数，并按
-            min(sum, totalRows) 钳制；不传则全行模式。
+        group_index (torch.Tensor): 可选，int64 Tensor，元素含义由 group_list_type 决定：
+            count 模式下第 i 个元素为专家 i 分到的 token 行数，cumsum 模式下第 i 个
+            元素为前 i+1 个分组的累计行数（仅最后一个元素生效）；有效行数按
+            min(·, totalRows) 钳制；不传则全行模式。
         weight (torch.Tensor): 可选，float32 Tensor，逐 token 缩放因子，
             元素个数与总行数一致；不传则不缩放。
         beta (float, optional): SiTU 激活 gate 支路的 beta 参数，必须大于0。默认1.0。
@@ -195,8 +196,8 @@ def situ_glu_group_quant(
             当前仅支持 36（FLOAT8_E4M3FN）。默认 36。
         dst_type_max (float, optional): 目标数据类型数值上限，取值 >= 0。默认 0。
         round_mode (str, optional): 舍入模式 rint/round/floor，当前仅支持 rint。默认 "rint"。
-        group_list_type (int, optional): group_index 语义：0=cumsum 模式（预留未实现，会被拒绝），
-            1=count 模式（当前语义）。默认 0，当前必须显式传 1。
+        group_list_type (int, optional): group_index 的语义模式：0=cumsum 模式，
+            1=count 模式。默认 0；传入 count 格式的 group_index 时必须显式传 1。
 
     Returns:
         Tuple[torch.Tensor, torch.Tensor]:
