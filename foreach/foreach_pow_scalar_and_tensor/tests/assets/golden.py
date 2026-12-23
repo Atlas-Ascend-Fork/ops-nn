@@ -9,7 +9,20 @@
 # INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------
-"""foreach_pow_scalar_and_tensor 三方 Golden — 标量底数张量指数幂。"""
+"""foreach_pow_scalar_and_tensor 三方 Golden — 标量底数张量指数幂。
+
+参考语义（GPU baseline）：torch _foreach_pow.ScalarAndTensor 的 CUDA 快路径把
+标量底数转到 opmath（bf16/half/fp32 -> float32）后计算，不先舍入到张量窄 dtype。
+
+本算子支持的全部 dtype 均有 torch 原生 pow 实现，统一走 torch._foreach_pow：
+1. golden（二方）路径：
+   - 通用场景直接调用 torch._foreach_pow(scalar, x_list)；
+   - 仅对需要对齐 GPU 语义的场景做特殊处理：float16 / bfloat16 按 opmath 抬到
+     float32 后调用 _foreach_pow 再单次舍回；int* 直接以标量底数调用
+     _foreach_pow(int(s), tensor_list)，由原生接口处理整型回绕与负数指数；
+2. third_party（三方）路径：直接以输入原 dtype 调用 torch._foreach_pow，
+   不做任何精度提升。
+"""
 
 __spec__ = {
     "foreach_pow_scalar_and_tensor": "ForeachPowScalarAndTensorKernelSpec",
@@ -40,37 +53,7 @@ _OPMATH_DTYPE = {
     torch.float64: torch.float64,
 }
 
-
-def _pow_reference(s, t):
-    """Match the operator (GPU baseline): torch _foreach_pow.ScalarAndTensor's CUDA fast
-    path casts the scalar base to opmath (bf16/half/fp32 -> float) and does NOT round it
-    to the narrow storage dtype.
-
-    - float paths: base = scalar in opmath dtype; pow in opmath; result cast to x dtype.
-    - int32 path: scalar is int64; exponent is int32; overflow wraps to int64
-      during the multiply and to int32 on the final store, matching IntPow.
-    """
-    if t.dtype in (torch.int32, torch.int64):
-        base = int(s)
-        exp = t.to(torch.int64)
-        result = torch.zeros_like(exp, dtype=torch.int32)
-        pos = exp >= 0
-        if pos.any():
-            result[pos] = torch.pow(torch.tensor(base, dtype=torch.int64), exp[pos]).to(
-                torch.int32
-            )
-        neg = ~pos
-        if neg.any():
-            if base == 1:
-                result[neg] = 1
-            elif base == -1:
-                result[neg] = torch.where(exp[neg] % 2 == 0, 1, -1).to(torch.int32)
-            else:
-                result[neg] = 0
-        return result
-    om = _OPMATH_DTYPE.get(t.dtype, torch.float32)
-    base = torch.tensor(float(s), dtype=om)
-    return torch.pow(base, t.to(om)).to(t.dtype)
+_INT_DTYPES = (torch.int8, torch.int16, torch.int32, torch.int64, torch.uint8)
 
 
 def _to_scalar(v):
@@ -81,24 +64,79 @@ def _to_scalar(v):
     return v
 
 
-class _TorchForeachPowScalarAndTensorImpl:
-    def __init__(self, scalar, x, **kwargs):
-        value = _to_scalar(scalar)
-        self._bases = [torch.tensor(value, dtype=t.dtype, device=t.device) for t in x]
+def _as_torch_tensor(t):
+    if isinstance(t, torch.Tensor):
+        return t
+    return numpy_to_torch_tensor(np.ascontiguousarray(t))
 
-    def __call__(self, x, **kwargs):
-        return [torch.pow(base, exponent) for base, exponent in zip(self._bases, x)]
+
+def _as_torch_list(x):
+    """Accepts torch.Tensor or numpy.ndarray inputs (kernel vs aclnn/e2e)."""
+    return [_as_torch_tensor(t) for t in x]
+
+
+def _pow_native(s, x_list):
+    """golden 路径：统一走 torch._foreach_pow；仅 opmath / 整型回绕场景做特殊处理。"""
+    if not x_list:
+        return []
+    results = [None] * len(x_list)
+    groups = {}
+    for index, tensor in enumerate(x_list):
+        groups.setdefault(tensor.dtype, []).append((index, tensor))
+
+    for dtype, items in groups.items():
+        tensors = [tensor for _, tensor in items]
+        if dtype in (torch.float16, torch.bfloat16):
+            om = _OPMATH_DTYPE[dtype]
+            computed = torch._foreach_pow(
+                float(s), [tensor.to(om) for tensor in tensors]
+            )
+            computed = [tensor.to(dtype) for tensor in computed]
+        elif dtype in _INT_DTYPES:
+            computed = list(torch._foreach_pow(int(s), tensors))
+        else:
+            computed = list(torch._foreach_pow(float(s), tensors))
+        for (index, _), tensor in zip(items, computed):
+            results[index] = tensor
+    return results
+
+
+def _pow_third_party(s, x_list):
+    """三方标杆：torch 原生接口直接计算（原 dtype，禁止任何精度提升）。"""
+    if not x_list:
+        return []
+    return list(torch._foreach_pow(s, x_list))
+
+
+class _TorchForeachPowScalarAndTensorImpl:
+    """Kernel/ACLNN 三方标杆：torch 原生 _foreach_pow（原 dtype，不做精度提升）。"""
+
+    def __init__(self, **kwargs):
+        pass
+
+    def __call__(self, scalar, x, **kwargs):
+        return _pow_third_party(_to_scalar(scalar), _as_torch_list(x))
 
 
 class _TorchForeachPowScalarAndTensorE2EImpl:
-    def __init__(self, *args, exponent=None, **kwargs):
-        value = _to_scalar(args[0])
-        self._bases = [
-            torch.tensor(value, dtype=t.dtype, device=t.device) for t in exponent
-        ]
+    """E2E 三方标杆：torch 原生 _foreach_pow（原 dtype，不做精度提升）。"""
 
-    def __call__(self, exponent, *args):
-        return [torch.pow(base, value) for base, value in zip(self._bases, exponent)]
+    def __init__(self, **kwargs):
+        pass
+
+    def __call__(self, *args, **kwargs):
+        if len(args) >= 2:
+            base_arg, x_arg = args[0], args[1]
+        else:
+            base_arg = kwargs.pop("self", kwargs.get("scalar"))
+            x_arg = kwargs.pop("exponent", kwargs.get("x"))
+        base = _to_scalar(base_arg)
+        xs = (
+            _as_torch_list(x_arg)
+            if isinstance(x_arg, (list, tuple))
+            else [_as_torch_tensor(x_arg)]
+        )
+        return _pow_third_party(base, xs)
 
 
 _ACLNN_THIRD_PARTY = {"torch": _TorchForeachPowScalarAndTensorImpl}
@@ -110,8 +148,8 @@ class ForeachPowScalarAndTensorKernelSpec:
 
     def golden(scalar, x, **kwargs):
         s = _to_scalar(scalar)
-        x_list = [numpy_to_torch_tensor(np.ascontiguousarray(t)) for t in x]
-        result = [_pow_reference(s, t) for t in x_list]
+        x_list = _as_torch_list(x)
+        result = _pow_native(s, x_list)
         return [torch_to_numpy_tensor(t) for t in result]
 
     third_party = _ACLNN_THIRD_PARTY
@@ -126,7 +164,7 @@ class AclnnForeachPowScalarAndTensorSpec:
 
     def golden(scalar, x, out=None, **kwargs):
         s = _to_scalar(scalar)
-        result = [_pow_reference(s, t) for t in x]
+        result = _pow_native(s, _as_torch_list(x))
         if out is not None:
             for o, r in zip(out, result):
                 o.copy_(r)
@@ -138,14 +176,22 @@ class AclnnForeachPowScalarAndTensorSpec:
 
 
 class TorchForeachPowScalarAndTensorSpec:
-    """E2E 路径 — list[torch.Tensor] -> list[torch.Tensor]。"""
+    """E2E 路径 — list[torch.Tensor] -> list[torch.Tensor]。
 
-    def golden(exponent=None, self=None, scalar=None, x=None, **kwargs):
+    torch 接口 torch._foreach_pow(self: Scalar, exponent: TensorList)，golden
+    使用 _foreach_pow 并仅对 opmath / 整型回绕等特殊场景对齐 GPU 语义。
+    """
+
+    def golden(self=None, exponent=None, scalar=None, x=None, **kwargs):
         actual_scalar = self if self is not None else scalar
         actual_x = exponent if exponent is not None else x
         s = _to_scalar(actual_scalar)
-        result = [torch.pow(torch.tensor(s, dtype=t.dtype), t) for t in actual_x]
-        return list(result)
+        xs = (
+            _as_torch_list(actual_x)
+            if isinstance(actual_x, (list, tuple))
+            else [_as_torch_tensor(actual_x)]
+        )
+        return _pow_native(s, xs)
 
     third_party = _E2E_THIRD_PARTY
     tolerance = _TOLERANCE
