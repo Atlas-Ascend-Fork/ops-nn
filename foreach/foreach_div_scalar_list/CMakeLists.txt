@@ -9,7 +9,6 @@
 # ----------------------------------------------------------------------------
 
 
-message(STATUS "=== Debug: start ops.foreach.foreach_div_scalar_list.CMakeLists.txt ")
 file(GLOB CURRENT_DIRS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/*)
 if(NOT ENABLE_TEST AND NOT BENCHMARK)
     list(REMOVE_ITEM CURRENT_DIRS tests)
