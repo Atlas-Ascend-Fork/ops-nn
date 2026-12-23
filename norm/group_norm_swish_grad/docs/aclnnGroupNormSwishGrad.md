@@ -472,10 +472,12 @@ int main() {
   aclTensor* dbetaOut = nullptr;
   std::vector<float> dyHostData = {1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0,
                                    13.0, 14.0, 15.0, 16.0, 17.0, 18.0, 19.0, 20.0, 21.0, 22.0, 23.0, 24.0};
-  std::vector<float> meanHostData = {2.0, 2};
-  std::vector<float> rstdHostData = {2.0, 2};
   std::vector<float> xHostData = {1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0,
                                   13.0, 14.0, 15.0, 16.0, 17.0, 18.0, 19.0, 20.0, 21.0, 22.0, 23.0, 24.0};
+  // 实际调用时，使用aclnnGroupNormSwish正向计算得到的meanOut和rstdOut。
+  // 本例中numGroups=1，eps=1e-5，每个样本的组内方差均为143/12，rstd=1/sqrt(143.0/12 + eps)。
+  std::vector<float> meanHostData = {6.5f, 18.5f};
+  std::vector<float> rstdHostData = {0.2896826f, 0.2896826f};
   std::vector<float> gammaHostData = {2.0, 2, 2};
   std::vector<float> betaHostData = {2.0, 2, 2};
   std::vector<float> dxOutHostData = {1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0,
