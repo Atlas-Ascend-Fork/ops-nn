@@ -115,11 +115,8 @@ void OnceReduceMaxColsAlign64(uint64_t& onceReduceMaxCols, uint32_t& mask, uint3
 
 static bool CheckInputShape4RmsNorm(const gert::TilingContext* context)
 {
-    auto* platformInfo = context->GetPlatformInfo();
     const bool allowEmpty = std::string(context->GetNodeType()) == "RmsNorm" &&
-                            Ops::NN::OpTiling::IsRegbaseSocVersion(context) && platformInfo != nullptr &&
-                            platform_ascendc::PlatformAscendC(platformInfo).GetSocVersion() ==
-                                platform_ascendc::SocVersion::ASCEND950;
+                            Ops::NN::OpTiling::IsRegbaseSocVersion(context);
     const gert::StorageShape* xShape = context->GetInputShape(0);
     const gert::StorageShape* gammaShape = context->GetInputShape(1);
     const gert::StorageShape* yShape = context->GetOutputShape(0);

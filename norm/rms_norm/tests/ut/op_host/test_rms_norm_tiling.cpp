@@ -1932,12 +1932,30 @@ TEST(RmsNormTemplatesTiling, A6ProductFallbackAndInvalidInputs)
                         EXPECT_EQ(result.workspace, 0);
                     }
                 }
-                // Empty-input support is currently restricted to Ascend950 by the shared shape validator.
-                for (const auto& [a, r] : {std::pair<int64_t, int64_t>{7, 0}, {0, 64}}) {
-                    EXPECT_EQ(RunShapeTiling({{a, r}, {a, r}}, {{r}, {r}}, {{a, 1}, {a, 1}}, dx, dg, 0, "RmsNorm",
-                                             cores, 393216, soc, arch)
-                                  .status,
-                              ge::GRAPH_FAILED);
+                // Empty-input support covers the whole regbase family, so Ascend 960 products behave like Ascend950.
+                for (const auto& [a, r] : {std::pair<int64_t, int64_t>{7, 0}, {0, 64}, {100001, 0}}) {
+                    auto empty = RunShapeTiling({{a, r}, {a, r}}, {{r}, {r}}, {{a, 1}, {a, 1}}, dx, dg, 0, "RmsNorm",
+                                                cores, 393216, soc, arch);
+                    ASSERT_EQ(empty.status, ge::GRAPH_SUCCESS);
+                    EXPECT_EQ(empty.key, optiling::RMSNORM_REGBASE_REDUCE_EMPTY);
+                    EXPECT_GE(empty.blockDim, 1U);
+                    EXPECT_LE(empty.blockDim, cores);
+                    EXPECT_EQ(empty.workspaceCount, 1U);
+                    EXPECT_EQ(empty.workspace, 0U);
+                    const auto data = Decode<EmptyPacket>(empty);
+                    EXPECT_EQ(data.numRow, static_cast<uint64_t>(a));
+                    EXPECT_EQ(data.usedCoreNum, empty.blockDim);
+                    EXPECT_EQ(data.tailCoreStartIndex, empty.blockDim - 1);
+                    EXPECT_EQ((data.usedCoreNum - 1) * data.rowsPerCore + data.rowsPerTailCore,
+                              static_cast<uint64_t>(a));
+                    EXPECT_GT(data.rowsPerLoop, 0U);
+                    if (a > 0) {
+                        EXPECT_EQ(data.rowsPerCore % 8, 0U);
+                        EXPECT_GT(data.rowsPerTailCore, 0U);
+                    } else {
+                        EXPECT_EQ(empty.blockDim, 1U);
+                        EXPECT_EQ(data.rowsPerTailCore, 0U);
+                    }
                 }
                 EXPECT_EQ(RunShapeTiling({{64, 512}, {64, 512}}, {{512}, {512}}, {{64, 1}, {64, 1}}, dx, dg, 0,
                                          "RmsNorm", 0, 393216, soc, arch)
@@ -2283,13 +2301,24 @@ TEST(RmsNormTemplatesTiling, EmptyInputProductScope)
         for (const char* soc : {"Ascend950", "Ascend350"}) {
             auto empty = RunShapeTiling({{2, 0}, {2, 0}}, {{0}, {0}}, {{2, 1}, {2, 1}}, dx, dg, 0, "RmsNorm", 56,
                                         253952, soc);
-            EXPECT_EQ(empty.status == ge::GRAPH_SUCCESS, std::string(soc) == "Ascend950");
+            ASSERT_EQ(empty.status, ge::GRAPH_SUCCESS);
+            EXPECT_EQ(empty.key, optiling::RMSNORM_REGBASE_REDUCE_EMPTY);
+            EXPECT_EQ(empty.blockDim, 1U);
+            EXPECT_EQ(empty.workspaceCount, 1U);
+            EXPECT_EQ(empty.workspace, 0U);
+            const auto data = Decode<EmptyPacket>(empty);
+            EXPECT_EQ(data.numRow, 2U);
+            EXPECT_EQ(data.usedCoreNum, empty.blockDim);
+            EXPECT_EQ(data.rowsPerTailCore, 2U);
+            EXPECT_EQ(data.tailCoreStartIndex, 0U);
+            EXPECT_GT(data.rowsPerLoop, 0U);
+            EXPECT_EQ(data.rowsPerCore % 8, 0U);
             auto nonEmpty = RunShapeTiling({{2, 16}, {2, 16}}, {{16}, {16}}, {{2, 1}, {2, 1}}, dx, dg, 0, "RmsNorm", 56,
                                            253952, soc);
             EXPECT_EQ(nonEmpty.status, ge::GRAPH_SUCCESS);
         }
         EXPECT_NE(RunShapeTiling({{2, 0}, {2, 0}}, {{0}, {0}}, {{2, 1}, {2, 1}}, dx, dg, 0, "RmsNorm", 56, 253952,
-                                 "Unknown", "5102")
+                                 "Ascend910B", "2201")
                       .status,
                   ge::GRAPH_SUCCESS);
         EXPECT_NE(RunTiling(2, 0, dx, dg, 0, "GemmaRmsNorm").status, ge::GRAPH_SUCCESS);
