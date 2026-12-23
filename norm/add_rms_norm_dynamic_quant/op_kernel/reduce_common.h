@@ -164,6 +164,10 @@ __aicore__ inline float ReduceSumHalfInterval(const LocalTensor<float>& src_loca
     event_t event_v_s = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::V_S));
     SetFlag<HardEvent::V_S>(event_v_s);
     WaitFlag<HardEvent::V_S>(event_v_s);
-    return src_local1.GetValue(0);
+    float res = src_local1.GetValue(0);
+    event_t event_s_v = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::S_V));
+    SetFlag<HardEvent::S_V>(event_s_v);
+    WaitFlag<HardEvent::S_V>(event_s_v);
+    return res;
 }
 #endif // _REDUCE_COMMON_H_

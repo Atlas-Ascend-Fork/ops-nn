@@ -113,6 +113,9 @@ public:
             if (this->oldDouble || (this->outQuant2Flag == 1)) {
                 scalesTensor.SetValue(ELEM_PER_BLK_FP32, 1 / this->localMax2);
             }
+            event_t eventSMte3 = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::S_MTE3));
+            SetFlag<HardEvent::S_MTE3>(eventSMte3);
+            WaitFlag<HardEvent::S_MTE3>(eventSMte3);
             scalesQue.EnQue(scalesTensor);
             CopyOutScale(rowIdx);
 
@@ -324,6 +327,7 @@ private:
         ReduceMaxInplace(tmpTensor, elementCount2);
         PIPE_V_S();
         float maxTemp = tmpTensor.GetValue(0);
+        PIPE_S_V();
         return maxTemp;
     }
 
