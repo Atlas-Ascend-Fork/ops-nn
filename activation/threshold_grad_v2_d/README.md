@@ -86,3 +86,4 @@
 | 调用方式   | 调用样例                                                | 说明                            |
 | :--------- | :------------------------------------------------------ | :------------------------------ |
 | aclnn调用 | [test_aclnn_threshold_backward.cpp](./examples/test_aclnn_threshold_backward.cpp) | 通过[aclnnThresholdBackward](./docs/aclnnThresholdBackward.md)接口方式调用threshold_grad_v2_d算子。 |
+| 图模式 | [test_geir_threshold_grad_v2_d](examples/test_geir_threshold_grad_v2_d.cpp) | 通过[算子IR](op_graph/threshold_grad_v2_d_proto.h)构图方式调用ThresholdGradV2D算子。 |

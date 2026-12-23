@@ -88,3 +88,4 @@ English | [简体中文](./README.md)
 | Invocation method   | Invocation sample                                                | Description                            |
 | :--------- | :------------------------------------------------------ | :------------------------------ |
 | aclnn invocation | [test_aclnn_threshold_backward.cpp](./examples/test_aclnn_threshold_backward.cpp) | Invoke the threshold_grad_v2_d operator through the [aclnnThresholdBackward](./docs/aclnnThresholdBackward_en.md) API. |
+| Graph mode | [test_geir_threshold_grad_v2_d](examples/test_geir_threshold_grad_v2_d.cpp) | Invoke the ThresholdGradV2D operator by constructing a graph through the [operator IR](op_graph/threshold_grad_v2_d_proto.h). |
