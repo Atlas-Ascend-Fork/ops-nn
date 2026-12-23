@@ -169,7 +169,7 @@ struct SetFixpipeParams {
                             int16_t clipMaxS16 = static_cast<int16_t>(clipMaxRaw);
                             self->ctx.clipValue0 = static_cast<uint64_t>(reinterpret_cast<uint16_t&>(clipMaxS16));
                         } else {
-                            float16_t clipMaxHalf = static_cast<float16_t>(clipMaxRaw);
+                            half clipMaxHalf = static_cast<half>(clipMaxRaw);
                             self->ctx.clipValue0 = static_cast<uint64_t>(reinterpret_cast<uint16_t&>(clipMaxHalf));
                         }
                     }

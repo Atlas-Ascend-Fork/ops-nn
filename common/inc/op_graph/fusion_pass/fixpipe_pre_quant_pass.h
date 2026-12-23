@@ -75,6 +75,9 @@ private:
     // check whether the multi-branch size is allowed when the head node has no multiple output ability
     static bool CheckQuantsAndrelusSize(const ge::GNodePtr& dequantNode, const std::vector<ge::GNodePtr>& quants,
                                         const std::map<ge::GNodePtr, std::vector<ge::GNodePtr>>& relus);
+    // whether the requant absorb would create several outputs of the head node
+    static bool IsMultiOutputScene(const ge::GNodePtr& dequantNode, const std::vector<ge::GNodePtr>& quants,
+                                   const std::map<ge::GNodePtr, std::vector<ge::GNodePtr>>& relus);
     bool IsCubeVectorCombineFuse() const;
     // tiny platform check: Intrinsic_set_l1 supports f16 but not f32 (equals UtilPlatform::isTiny)
     bool IsTinyPlatform() const;
@@ -130,6 +133,10 @@ protected:
     // the relu types of the pre_act unit, shared with the derived fixpipe relu quant pass
     // (equals the protected config_relus_ of the legacy FixPipePreQuantPass)
     std::set<std::string> configRelus_;
+    // whether the soc is one of the DAV_5162_ARCHS
+    bool IsDav5162Arch() const;
+    // whether the head cube node computes more than one group
+    static bool IsGroupedConv(const ge::GNodePtr& headNode);
 
 private:
     std::vector<std::string> mUnits_;

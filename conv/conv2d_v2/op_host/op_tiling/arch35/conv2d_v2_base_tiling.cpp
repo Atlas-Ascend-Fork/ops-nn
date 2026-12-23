@@ -399,9 +399,14 @@ ge::graphStatus Conv2dBaseTiling::ParseAndCheckInfo()
 void Conv2dBaseTiling::SetArch5162BufferSize() const
 {
     if (IsArch5162(opInfo_->npuArch)) {
+        // Buffer sizes of this chip. They differ from the platform defaults.
         opInfo_->l1Size = L1_SIZE_5162;
         opInfo_->l0aSize = L0A_VIRTUAL_SIZE_5162;
         opInfo_->l0cSize = L0C_SIZE;
+        opInfo_->l0bSize = L0B_SIZE_5162;
+        opInfo_->ubSize = UB_SIZE_5162;
+        opInfo_->btSize = BT_SIZE_5162;
+        opInfo_->fbSize = FB_SIZE_5162;
     }
 }
 

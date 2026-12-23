@@ -260,6 +260,16 @@ constexpr uint64_t CONV_TO_L1_ENABLE_L1 = 2;
 constexpr uint64_t CONV_TO_L1_ENABLE_TILING_KH = 3;
 constexpr uint64_t L0A_VIRTUAL_SIZE_5162 = 786432;
 constexpr uint64_t L1_SIZE_5162 = 524288;
+// Other buffer sizes of this chip, which differ from the defaults: L0B 16KB / UB 128KB / BT 1KB / PPB 2KB
+constexpr uint64_t L0B_SIZE_5162 = 16384;
+constexpr uint64_t UB_SIZE_5162 = 131072;
+constexpr uint64_t BT_SIZE_5162 = 1024;
+constexpr uint64_t FB_SIZE_5162 = 2048;
+
+// Size of the address space of the relu weight in the fixpipe buffer
+constexpr uint64_t RELU_FB_SIZE_5162 = 1024;
+// A1 is loaded in bands instead of at once when it is larger than this size, in bytes
+constexpr uint64_t A1_BAND_THRESHOLD_5162 = 131072;
 
 // Fix shift val，A16W8：29位，A16W16: 58位
 constexpr uint32_t FIX_SHIFT_VAL_LEN_A16W16 = 58;

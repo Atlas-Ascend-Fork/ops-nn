@@ -34,8 +34,9 @@ template <class Intf>
 __aicore__ inline void LoadAL1BaseModule(Intf* self, IterateParam& iterParam)
 {
     self->ctx.al1 = self->ctx.queueAL1.template AllocTensor<typename Intf::FmapT>();
-    if constexpr (Intf::kl0FullLoadFlag ||
-                  Intf::convToL1Mode == static_cast<int8_t>(ConvToL1::OPEN_WEIGHT_L1_WITH_CUT_KERNEL)) {
+    // The cube reads A directly from L1. Wait for it before the buffer is overwritten. ReduceK has its own
+    // sync for this, so only the single-K path needs it here.
+    if constexpr (Intf::kl0FullLoadFlag) {
         event_t eventId = static_cast<event_t>(self->ctx.pipe.FetchEventID(AscendC::HardEvent::M_MTE2));
         AscendC::SetFlag<AscendC::HardEvent::M_MTE2>(eventId);
         AscendC::WaitFlag<AscendC::HardEvent::M_MTE2>(eventId);

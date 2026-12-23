@@ -35,6 +35,7 @@
 // quant pass suites of the split fixpipe ut files)
 #define DISABLE_COMPILE_V1
 #include "../../../../activation/relu/op_graph/relu_proto.h"
+#include "../../../../activation/relu6/op_graph/relu6_proto.h"
 #include "../../../../quant/ascend_dequant/op_graph/ascend_dequant_proto.h"
 #undef DISABLE_COMPILE_V1
 
@@ -261,7 +262,8 @@ protected:
 
     // multiOutput: the Intrinsic_fix_pipe_support_multiple_output platform res value
     // preUnitsEnabled: false removes the pre_conv/pre_act units so the pre quant ReadConfig fails
-    static void ApplyPlatform(bool multiOutput, bool preUnitsEnabled)
+    // npuArch: value of the NpuArch platform resource, e.g. "5162"; empty leaves the resource unset
+    static void ApplyPlatform(bool multiOutput, bool preUnitsEnabled, const std::string& npuArch = "")
     {
         fe::PlatformInfo platformInfo;
         platformInfo.soc_info.ai_core_cnt = 64;
@@ -299,6 +301,9 @@ protected:
         }
         platformInfos.SetFixPipeDtypeMap(fixpipeDtypeMap);
         std::map<std::string, std::string> versionRes = {{"AIC_version", "AIC-C-310"}};
+        if (!npuArch.empty()) {
+            versionRes["NpuArch"] = npuArch;
+        }
         platformInfos.SetPlatformRes("version", versionRes);
         std::map<std::string, std::string> intrinsicRes;
         intrinsicRes[kFixpipeMultiOutputKey] = multiOutput ? "true" : "false";
@@ -329,6 +334,8 @@ protected:
             "AscendDequant", [](const std::string& name) { return ge::op::AscendDequant(name); });
         static const ge::OperatorCreatorRegister gRegisterRelu(
             "Relu", [](const std::string& name) { return ge::op::Relu(name); });
+        static const ge::OperatorCreatorRegister gRegisterRelu6(
+            "Relu6", [](const std::string& name) { return ge::op::Relu6(name); });
     }
 
     // the plain cube graph: x -> cube -> (graph output), only the descs matter for the ability pass

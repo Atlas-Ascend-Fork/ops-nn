@@ -496,7 +496,12 @@ ge::Status FIXPIPEARELUQUANTFUSIONPASS::Run(ge::GraphPtr& graph, ge::CustomPassC
             if (PostCubeComm::GetConv2DReluSwapForbiddenFlag(headNode) == ge::GRAPH_SUCCESS) {
                 const std::string reluType = GNodeGetType(reluNode).GetString();
                 if (reluType != RELU && reluType != LEAKY_RELU) {
-                    continue; // Conv2D not support relu quant swap in this condition
+                    // On this soc the fixpipe also handles PRelu with constant values and Relu6.
+                    const bool isExtraType = (reluType == kPRelu && PostCubeComm::CheckConstValueData(reluNode)) ||
+                                             reluType == RELU6;
+                    if (!isExtraType || !IsDav5162Arch()) {
+                        continue; // Conv2D not support relu quant swap in this condition
+                    }
                 }
             }
             if (PostCubeComm::GetOutDataNodesSize(headNode) > 1U && PostCubeComm::GetOutDataNodesSize(reluNode) > 1U) {
@@ -529,9 +534,11 @@ ge::Status FIXPIPEARELUQUANTFUSIONPASS::Run(ge::GraphPtr& graph, ge::CustomPassC
             if (ops::fusion::ReportMatchNodes({*headNode, *reluNode, *quantNode}, passContext) != ge::SUCCESS) {
                 OPS_LOG_W(kFixpipeReluQuantModule, "ReportMatch failed, match_times statistic may be incomplete.");
             }
+            // A grouped conv has no multiple output fixpipe on this soc.
             if ((PostCubeComm::GetOutDataNodesSize(headNode) > 1U ||
                  PostCubeComm::GetOutDataNodesSize(reluNode) > 1U) &&
-                !PostCubeComm::CheckPostCubeAbilityAttr(headNode, PostCubeAbilityType::SupportMultipleOutput)) {
+                (!PostCubeComm::CheckPostCubeAbilityAttr(headNode, PostCubeAbilityType::SupportMultipleOutput) ||
+                 (IsDav5162Arch() && IsGroupedConv(headNode)))) {
                 OPS_LOG_D(kFixpipeReluQuantModule, "Node[%s, %s] does not support fixpipe multiple output.",
                           GNodeGetName(headNode).GetString(), GNodeGetType(headNode).GetString());
                 continue;

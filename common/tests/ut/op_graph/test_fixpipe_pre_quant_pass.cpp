@@ -66,6 +66,60 @@ protected:
         builder.SetOutDesc("quant", kOutPort, DT_INT8, FORMAT_NCHW, {1, 3, 8, 8});
         return builder.Build({"quant"});
     }
+
+    // x -> Conv2D -> AscendDequant -> Relu6 -> AscendQuant -> (graph output)
+    static std::shared_ptr<Graph> BuildConvDequantRelu6QuantGraph(FixpipeTestGraph& builder)
+    {
+        auto xInput = builder.CreateInput("x", DT_INT8, FORMAT_NCHW, {1, 16, 16, 16});
+        auto filterInput = builder.CreateInput("filter", DT_INT8, FORMAT_NCHW, {16, 32, 3, 3});
+        auto scaleInput = builder.CreateInput("deq_scale", DT_UINT64, FORMAT_ND, {1});
+        builder.AddNode("cube", "Conv2D", {{"x", true}, {"filter", true}, {"bias", false}, {"offset_w", false}});
+        GNode& dequant = builder.AddNode("dequant", "AscendDequant", {{"x", true}, {"deq_scale", true}});
+        bool sqrtMode = false;
+        (void)dequant.SetAttr(ge::AscendString("sqrt_mode"), sqrtMode);
+        bool reluFlag = false;
+        (void)dequant.SetAttr(ge::AscendString("relu_flag"), reluFlag);
+        int64_t dequantDtype = static_cast<int64_t>(DT_FLOAT16);
+        (void)dequant.SetAttr(ge::AscendString("dtype"), dequantDtype);
+        builder.AddNode("relu6", "Relu6", {{"x", true}});
+        GNode& quant = builder.AddNode("quant", "AscendQuant", {{"x", true}});
+        (void)quant.SetAttr(ge::AscendString("sqrt_mode"), sqrtMode);
+        float quantScale = 1.0f;
+        (void)quant.SetAttr(ge::AscendString("scale"), quantScale);
+        float quantOffset = 0.5f;
+        (void)quant.SetAttr(ge::AscendString("offset"), quantOffset);
+
+        builder.ConnectInput(xInput, "cube", kCubeFmapPort);
+        builder.ConnectInput(filterInput, "cube", kCubeFilterPort);
+        builder.ConnectInput(scaleInput, "dequant", kDequantScalePort);
+        builder.Connect("cube", kOutPort, "dequant", kDequantXPort);
+        builder.Connect("dequant", kOutPort, "relu6", kReluXPort);
+        builder.Connect("relu6", kOutPort, "quant", kQuantXPort);
+
+        builder.SetInDesc("cube", kCubeFmapPort, DT_INT8, FORMAT_NCHW, {1, 16, 16, 16});
+        builder.SetInDesc("cube", kCubeFilterPort, DT_INT8, FORMAT_NCHW, {16, 32, 3, 3});
+        builder.SetOutDesc("cube", kOutPort, DT_INT32, FORMAT_NCHW, {1, 3, 8, 8});
+        builder.SetInDesc("dequant", kDequantXPort, DT_INT32, FORMAT_NCHW, {1, 3, 8, 8});
+        builder.SetInDesc("dequant", kDequantScalePort, DT_UINT64, FORMAT_ND, {1});
+        builder.SetOutDesc("dequant", kOutPort, DT_FLOAT16, FORMAT_NCHW, {1, 3, 8, 8});
+        builder.SetInDesc("relu6", kReluXPort, DT_FLOAT16, FORMAT_NCHW, {1, 3, 8, 8});
+        builder.SetOutDesc("relu6", kOutPort, DT_FLOAT16, FORMAT_NCHW, {1, 3, 8, 8});
+        builder.SetInDesc("quant", kQuantXPort, DT_FLOAT16, FORMAT_NCHW, {1, 3, 8, 8});
+        builder.SetOutDesc("quant", kOutPort, DT_INT8, FORMAT_NCHW, {1, 3, 8, 8});
+        return builder.Build({"quant"});
+    }
+};
+
+// The 5162 cases switch the process-wide platform. The default platform is restored afterwards, so that the other
+// suites of the ut binary are not affected.
+class FixpipePreQuantPass5162Test : public FixpipePreQuantPassTest {
+protected:
+    void SetUp() override
+    {
+        FixpipePreQuantPassTest::SetUp();
+        ApplyPlatform(true, true, "5162");
+    }
+    void TearDown() override { ApplyPlatform(true, true); }
 };
 
 TEST_F(FixpipePreQuantPassTest, NullGraphFailed)
@@ -199,6 +253,89 @@ TEST_F(FixpipePreQuantPassTest, DequantMultiBranchNotChanged)
     RunPreQuantPass(graph, res);
     EXPECT_EQ(res, ge::GRAPH_NOT_CHANGED);
     EXPECT_TRUE(HasNodeName(graph, "dequant"));
+    EXPECT_TRUE(HasNodeName(graph, "quant"));
+    EXPECT_FALSE(HasNodeType(graph, "VectorMulScalar"));
+}
+
+TEST_F(FixpipePreQuantPassTest, Relu6QuantNotChangedOnOtherSoc)
+{
+    // other socs cannot swap Relu6 with the quant behind it, nothing is absorbed
+    FixpipeTestGraph builder("relu6_quant_graph");
+    auto graph = BuildConvDequantRelu6QuantGraph(builder);
+    ASSERT_NE(graph, nullptr);
+
+    ge::Status res = ge::GRAPH_SUCCESS;
+    RunPreQuantPass(graph, res);
+    EXPECT_EQ(res, ge::GRAPH_NOT_CHANGED);
+    EXPECT_TRUE(HasNodeName(graph, "dequant"));
+    EXPECT_TRUE(HasNodeName(graph, "relu6"));
+    EXPECT_TRUE(HasNodeName(graph, "quant"));
+}
+
+TEST_F(FixpipePreQuantPass5162Test, Relu6QuantAbsorbedOn5162)
+{
+    // the fixpipe of 5162 also handles Relu6, so the quant behind it is absorbed into the dequant
+    FixpipeTestGraph builder("relu6_quant_5162_graph");
+    auto graph = BuildConvDequantRelu6QuantGraph(builder);
+    ASSERT_NE(graph, nullptr);
+
+    ge::Status res = ge::GRAPH_NOT_CHANGED;
+    RunPreQuantPass(graph, res);
+    EXPECT_EQ(res, ge::GRAPH_SUCCESS);
+}
+
+TEST_F(FixpipePreQuantPass5162Test, GroupedConvMultiBranchNotChangedOn5162)
+{
+    // a grouped conv has no multiple output fixpipe on 5162: the dequant and the relu stay shared
+    FixpipeTestGraph builder("grouped_conv_multi_branch_graph");
+    auto xInput = builder.CreateInput("x", DT_INT8, FORMAT_NCHW, {1, 16, 16, 16});
+    auto filterInput = builder.CreateInput("filter", DT_INT8, FORMAT_NCHW, {16, 32, 3, 3});
+    auto scaleInput = builder.CreateInput("deq_scale", DT_UINT64, FORMAT_ND, {1});
+    GNode& cube = builder.AddNode("cube", "Conv2D",
+                                  {{"x", true}, {"filter", true}, {"bias", false}, {"offset_w", false}});
+    constexpr int64_t groupedConvGroups = 2;
+    int64_t groups = groupedConvGroups;
+    (void)cube.SetAttr(ge::AscendString("groups"), groups);
+    // the multiple output ability as FixPipeAbilityProcessPass writes it on this platform
+    (void)cube.SetAttr(kAbilityAttrName, kAbilityMultipleOutput);
+    GNode& dequant = builder.AddNode("dequant", "AscendDequant", {{"x", true}, {"deq_scale", true}});
+    bool sqrtMode = false;
+    (void)dequant.SetAttr(ge::AscendString("sqrt_mode"), sqrtMode);
+    bool reluFlag = false;
+    (void)dequant.SetAttr(ge::AscendString("relu_flag"), reluFlag);
+    GNode& quant = builder.AddNode("quant", "AscendQuant", {{"x", true}});
+    (void)quant.SetAttr(ge::AscendString("sqrt_mode"), sqrtMode);
+    float quantScale = 1.0f;
+    (void)quant.SetAttr(ge::AscendString("scale"), quantScale);
+    float quantOffset = 0.5f;
+    (void)quant.SetAttr(ge::AscendString("offset"), quantOffset);
+    builder.AddNode("relu", "Relu", {{"x", true}});
+
+    builder.ConnectInput(xInput, "cube", kCubeFmapPort);
+    builder.ConnectInput(filterInput, "cube", kCubeFilterPort);
+    builder.ConnectInput(scaleInput, "dequant", kDequantScalePort);
+    builder.Connect("cube", kOutPort, "dequant", kDequantXPort);
+    builder.Connect("dequant", kOutPort, "quant", kQuantXPort);
+    builder.Connect("dequant", kOutPort, "relu", kReluXPort);
+
+    builder.SetInDesc("cube", kCubeFmapPort, DT_INT8, FORMAT_NCHW, {1, 16, 16, 16});
+    builder.SetInDesc("cube", kCubeFilterPort, DT_INT8, FORMAT_NCHW, {16, 32, 3, 3});
+    builder.SetOutDesc("cube", kOutPort, DT_INT32, FORMAT_NCHW, {1, 3, 8, 8});
+    builder.SetInDesc("dequant", kDequantXPort, DT_INT32, FORMAT_NCHW, {1, 3, 8, 8});
+    builder.SetInDesc("dequant", kDequantScalePort, DT_UINT64, FORMAT_ND, {1});
+    builder.SetOutDesc("dequant", kOutPort, DT_FLOAT16, FORMAT_NCHW, {1, 3, 8, 8});
+    builder.SetInDesc("quant", kQuantXPort, DT_FLOAT16, FORMAT_NCHW, {1, 3, 8, 8});
+    builder.SetOutDesc("quant", kOutPort, DT_INT8, FORMAT_NCHW, {1, 3, 8, 8});
+    builder.SetInDesc("relu", kReluXPort, DT_FLOAT16, FORMAT_NCHW, {1, 3, 8, 8});
+    builder.SetOutDesc("relu", kOutPort, DT_FLOAT16, FORMAT_NCHW, {1, 3, 8, 8});
+    auto graph = builder.Build({"quant", "relu"});
+    ASSERT_NE(graph, nullptr);
+
+    ge::Status res = ge::GRAPH_SUCCESS;
+    RunPreQuantPass(graph, res);
+    EXPECT_EQ(res, ge::GRAPH_NOT_CHANGED);
+    EXPECT_TRUE(HasNodeName(graph, "dequant"));
+    EXPECT_TRUE(HasNodeName(graph, "relu"));
     EXPECT_TRUE(HasNodeName(graph, "quant"));
     EXPECT_FALSE(HasNodeType(graph, "VectorMulScalar"));
 }

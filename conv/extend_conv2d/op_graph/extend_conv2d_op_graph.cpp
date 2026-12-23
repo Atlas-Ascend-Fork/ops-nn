@@ -343,37 +343,51 @@ std::vector<ge::Format> extendConv2dOutputFormatList = {
     ge::FORMAT_NCHW, ge::FORMAT_NHWC, ge::FORMAT_NHWC, ge::FORMAT_NCHW, ge::FORMAT_NHWC, ge::FORMAT_NCHW,
     ge::FORMAT_NCHW, ge::FORMAT_NHWC, ge::FORMAT_NCHW, ge::FORMAT_NHWC, ge::FORMAT_NCHW, ge::FORMAT_NHWC};
 
-std::vector<ge::DataType> extendConv2dFmpDataTypeListArch5162 = {ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_INT8,
-                                                                 ge::DT_INT8};
+std::vector<ge::DataType> extendConv2dFmpDataTypeListArch5162 = {
+    ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_INT8, ge::DT_INT8, ge::DT_INT8, ge::DT_INT8};
 
-std::vector<ge::DataType> extendConv2dWeightDataTypeListArch5162 = {ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_INT8,
-                                                                    ge::DT_INT8};
+std::vector<ge::DataType> extendConv2dWeightDataTypeListArch5162 = {
+    ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_INT8, ge::DT_INT8, ge::DT_INT8, ge::DT_INT8};
 
-std::vector<ge::DataType> extendConv2dBiasDataTypeListArch5162 = {ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_INT32,
-                                                                  ge::DT_INT32};
+std::vector<ge::DataType> extendConv2dBiasDataTypeListArch5162 = {ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16,
+                                                                  ge::DT_FLOAT16, ge::DT_INT32,   ge::DT_INT32,
+                                                                  ge::DT_INT32,   ge::DT_INT32};
 
-std::vector<ge::DataType> extendConv2dOffsetWDataTypeListArch5162 = {ge::DT_INT8, ge::DT_INT8, ge::DT_INT8,
-                                                                     ge::DT_INT8};
+std::vector<ge::DataType> extendConv2dOffsetWDataTypeListArch5162 = {
+    ge::DT_INT8, ge::DT_INT8, ge::DT_INT8, ge::DT_INT8, ge::DT_INT8, ge::DT_INT8, ge::DT_INT8, ge::DT_INT8};
 
 std::vector<ge::DataType> extendConv2dScaleAttrDataTypeListArch5162 = {ge::DT_UINT64, ge::DT_UINT64, ge::DT_UINT64,
-                                                                       ge::DT_UINT64};
+                                                                       ge::DT_UINT64, ge::DT_UINT64, ge::DT_UINT64,
+                                                                       ge::DT_UINT64, ge::DT_UINT64};
 
-std::vector<ge::DataType> extendConv2dReluWeightAttrDataTypeListArch5162 = {ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT,
-                                                                            ge::DT_FLOAT};
+std::vector<ge::DataType> extendConv2dReluWeightAttrDataTypeListArch5162 = {
+    ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT};
 
-std::vector<ge::DataType> extendConv2dOutputDataTypeListArch5162 = {ge::DT_FLOAT16, ge::DT_INT8, ge::DT_FLOAT16,
-                                                                    ge::DT_INT8};
+std::vector<ge::DataType> extendConv2dOutput0DataTypeListArch5162 = {
+    ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_INT8, ge::DT_INT8, ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_INT8, ge::DT_INT8};
+
+std::vector<ge::DataType> extendConv2dOutput1DataTypeListArch5162 = {
+    ge::DT_FLOAT16, ge::DT_INT8, ge::DT_FLOAT16, ge::DT_INT8, ge::DT_FLOAT16, ge::DT_INT8, ge::DT_FLOAT16, ge::DT_INT8};
+
+// The clip value of a fused Relu6 is fp16, whatever the dtype of the output is.
+std::vector<ge::DataType> extendConv2dClipValueDataTypeListArch5162 = {ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16,
+                                                                       ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16,
+                                                                       ge::DT_FLOAT16, ge::DT_FLOAT16};
 
 std::vector<ge::Format> extendConv2dFmapFormatListArch5162 = {ge::FORMAT_NCHW, ge::FORMAT_NCHW, ge::FORMAT_NCHW,
-                                                              ge::FORMAT_NCHW};
+                                                              ge::FORMAT_NCHW, ge::FORMAT_NCHW, ge::FORMAT_NCHW,
+                                                              ge::FORMAT_NCHW, ge::FORMAT_NCHW};
 
-std::vector<ge::Format> extendConv2dWeightFormatListArch5162 = {ge::FORMAT_FRACTAL_Z, ge::FORMAT_FRACTAL_Z,
-                                                                ge::FORMAT_FRACTAL_Z, ge::FORMAT_FRACTAL_Z};
+std::vector<ge::Format> extendConv2dWeightFormatListArch5162 = {
+    ge::FORMAT_FRACTAL_Z, ge::FORMAT_FRACTAL_Z, ge::FORMAT_FRACTAL_Z, ge::FORMAT_FRACTAL_Z,
+    ge::FORMAT_FRACTAL_Z, ge::FORMAT_FRACTAL_Z, ge::FORMAT_FRACTAL_Z, ge::FORMAT_FRACTAL_Z};
 
-std::vector<ge::Format> extendConv2dNDFormatListArch5162 = {ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND};
+std::vector<ge::Format> extendConv2dNDFormatListArch5162 = {ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND,
+                                                            ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND};
 
 std::vector<ge::Format> extendConv2dOutputFormatListArch5162 = {ge::FORMAT_NCHW, ge::FORMAT_NCHW, ge::FORMAT_NCHW,
-                                                                ge::FORMAT_NCHW};
+                                                                ge::FORMAT_NCHW, ge::FORMAT_NCHW, ge::FORMAT_NCHW,
+                                                                ge::FORMAT_NCHW, ge::FORMAT_NCHW};
 
 std::string DtToString(ge::DataType dt)
 {
@@ -826,18 +840,18 @@ static ge::graphStatus ExtendConv2dOpSelectFormatArch5162(ge::AscendString& resu
         GenTensorSpec("input4", "scale0", extendConv2dScaleAttrDataTypeListArch5162, extendConv2dNDFormatListArch5162));
     opInfo.push_back(GenTensorSpec("input5", "relu_weight0", extendConv2dReluWeightAttrDataTypeListArch5162,
                                    extendConv2dNDFormatListArch5162));
-    opInfo.push_back(GenTensorSpec("input6", "clip_value0", extendConv2dOutputDataTypeListArch5162,
+    opInfo.push_back(GenTensorSpec("input6", "clip_value0", extendConv2dClipValueDataTypeListArch5162,
                                    extendConv2dNDFormatListArch5162));
     opInfo.push_back(
         GenTensorSpec("input7", "scale1", extendConv2dScaleAttrDataTypeListArch5162, extendConv2dNDFormatListArch5162));
     opInfo.push_back(GenTensorSpec("input8", "relu_weight1", extendConv2dReluWeightAttrDataTypeListArch5162,
                                    extendConv2dNDFormatListArch5162));
-    opInfo.push_back(GenTensorSpec("input9", "clip_value1", extendConv2dOutputDataTypeListArch5162,
+    opInfo.push_back(GenTensorSpec("input9", "clip_value1", extendConv2dClipValueDataTypeListArch5162,
                                    extendConv2dNDFormatListArch5162));
     opInfo.push_back(
-        GenTensorSpec("output0", "y0", extendConv2dOutputDataTypeListArch5162, extendConv2dOutputFormatListArch5162));
+        GenTensorSpec("output0", "y0", extendConv2dOutput0DataTypeListArch5162, extendConv2dOutputFormatListArch5162));
     opInfo.push_back(
-        GenTensorSpec("output1", "y1", extendConv2dOutputDataTypeListArch5162, extendConv2dOutputFormatListArch5162));
+        GenTensorSpec("output1", "y1", extendConv2dOutput1DataTypeListArch5162, extendConv2dOutputFormatListArch5162));
 
     nlohmann::json jsonResult = nlohmann::json::object();
     ToJson(jsonResult, opInfo);

@@ -21,6 +21,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <map>
+#include <set>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -33,6 +34,7 @@
 #include "graph/attr_value.h"
 #include "graph/types.h"
 #include "graph/utils/type_utils.h"
+#include "op_graph/arch_utils.h"
 #include "platform/platform_info.h"
 #include "platform/platform_infos_def.h"
 
@@ -49,6 +51,7 @@ extern void SetOriginDataType() __asm__("_ZN2ge10TensorDesc17SetOriginDataTypeEN
 namespace ops {
 namespace {
 constexpr const char* const kLogTag = "BiasOptQuant";
+const std::set<std::string> kDav5162Archs = {"5162"};
 
 constexpr const char* const kEnterOpType = "Enter";
 constexpr const char* const kDataOpType = "Data";
@@ -683,7 +686,8 @@ ge::Status BiasOptimizeQuantRollbackBase::GetQuantProcessMode(const ge::GNodePtr
     }
     const int64_t fp16C0Value = GetC0OfFloat16();
     const bool isCubeSupportFloat16 = IsCubeSupportDtype(cubeNode, ge::DT_FLOAT16);
-    if (cDim > fp16C0Value || !isCubeSupportFloat16) {
+    // Every quant fusion keeps the bias optimize on this soc.
+    if (ops::CheckNpuArch(kLogTag, kDav5162Archs) || cDim > fp16C0Value || !isCubeSupportFloat16) {
         quantProcessMode = QuantProcessMode::BIAS_OPTIMIZE;
     } else {
         quantProcessMode = QuantProcessMode::QUANT_ROLLBACK;

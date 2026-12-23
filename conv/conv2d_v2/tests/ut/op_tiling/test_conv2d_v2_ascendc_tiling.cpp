@@ -601,7 +601,7 @@ void SelectMmodeAlgorithm(TilingParam& tilingData, bool& mBasicBlockModeFlag, Dt
     mBasicBlockModeFlag = true;
 }
 
-void CheckHWModeForConv2dPartOne(TilingParam& tilingData, uint64_t k0, bool dma_flag)
+void CheckHWModeForConv2dPartOne(TilingParam& tilingData, uint64_t k0, bool dma_flag, bool smallKernel5162 = false)
 {
     // K direction check
     EXPECT_GE(tilingData.kL0, k0);
@@ -634,8 +634,14 @@ void CheckHWModeForConv2dPartOne(TilingParam& tilingData, uint64_t k0, bool dma_
         EXPECT_EQ(tilingData.hoL0, 1);
     }
     if (tilingData.hoL0 > 1 && !(dma_flag && tilingData.groups > 1)) {
-        EXPECT_EQ(tilingData.woL0, tilingData.orgWo);
-        EXPECT_EQ(tilingData.woL1, tilingData.orgWo);
+        if (smallKernel5162) {
+            // The small kernel of chip 5162 pads the width tile to a multiple of m0, so the tile can be wider than the
+            // feature map.
+            EXPECT_EQ(tilingData.woL0 % CUBE_M0, 0U);
+        } else {
+            EXPECT_EQ(tilingData.woL0, tilingData.orgWo);
+            EXPECT_EQ(tilingData.woL1, tilingData.orgWo);
+        }
     }
 
     // H direction check
@@ -651,9 +657,9 @@ void CheckHWModeForConv2dPartOne(TilingParam& tilingData, uint64_t k0, bool dma_
 }
 
 void CheckHWModeTilingDataValidForConv2d(TilingParam& tilingData, uint64_t k0, bool isC04Flag, bool dma_flag,
-                                         bool isOptPreloadFlag)
+                                         bool isOptPreloadFlag, bool smallKernel5162 = false)
 {
-    CheckHWModeForConv2dPartOne(tilingData, k0, dma_flag);
+    CheckHWModeForConv2dPartOne(tilingData, k0, dma_flag, smallKernel5162);
 
     if (isC04Flag) {
         EXPECT_EQ(tilingData.kAL1, ConvCeilDiv(CUBE_C04_SIZE * tilingData.kernelH * tilingData.kernelW, k0) * k0);
@@ -705,7 +711,8 @@ void CheckGroupsTiling(TilingParam& tilingData, uint64_t tilingKey)
 }
 
 bool CheckValidTilingDataPartOne(TilingParam& tilingData, DtypeSize dtypeSize, std::vector<int64_t> pads, bool hasScale,
-                                 uint64_t tilingKey, optiling::conv_ops_tiling::ConvTilingParseInfo& compile_info)
+                                 uint64_t tilingKey, optiling::conv_ops_tiling::ConvTilingParseInfo& compile_info,
+                                 bool smallKernel5162 = false)
 {
     uint64_t k0 = CUBE_C0_SIZE / dtypeSize.fMapDtypeSize;
     bool hasBias = tilingData.hasBias;
@@ -741,9 +748,17 @@ bool CheckValidTilingDataPartOne(TilingParam& tilingData, DtypeSize dtypeSize, s
         }
     }
 
+    if (smallKernel5162) {
+        // The small kernel of this chip keeps A1 and B1 in L1 and loads L0A and L0B step by step, so the generic
+        // formulas of L1 and L0A do not apply; the narrow gate has checked the L1 pool. L0B is one slot.
+        EXPECT_LE(CalcUsdL0BSize(tilingData, weightDtyeSize, 0), compile_info.l0bSize);
+        EXPECT_LE(CalcUsdL0CSize(tilingData, outputOrder, pbCL0), compile_info.l0cSize);
+        return mBasicBlockModeFlag;
+    }
+
     EXPECT_LE(CalcUsdL1Size(tilingData, dtypeSize, padCompensationValue, hasScale, isC04Flag), MEM_SIZE_512K);
-    EXPECT_LE(CalcUsdL0ASize(tilingData, outputOrder, featuremapDtyeSize, pbAL0), MEM_SIZE_64K);
-    EXPECT_LE(CalcUsdL0BSize(tilingData, weightDtyeSize, pbBL0), MEM_SIZE_64K);
+    EXPECT_LE(CalcUsdL0ASize(tilingData, outputOrder, featuremapDtyeSize, pbAL0), compile_info.l0aSize);
+    EXPECT_LE(CalcUsdL0BSize(tilingData, weightDtyeSize, pbBL0), compile_info.l0bSize);
     EXPECT_LE(CalcUsdL0CSize(tilingData, outputOrder, pbCL0), compile_info.l0cSize);
     return mBasicBlockModeFlag;
 }
@@ -803,10 +818,11 @@ void CheckMModeTilingDataValidForConv2d(TilingParam& tilingData, DtypeSize dtype
 }
 
 void CheckValidTilingData(TilingParam& tilingData, DtypeSize dtypeSize, std::vector<int64_t> pads, bool hasScale,
-                          uint64_t tilingKey, optiling::conv_ops_tiling::ConvTilingParseInfo& compile_info)
+                          uint64_t tilingKey, optiling::conv_ops_tiling::ConvTilingParseInfo& compile_info,
+                          bool smallKernel5162 = false)
 {
     bool mBasicBlockModeFlag = CheckValidTilingDataPartOne(tilingData, dtypeSize, pads, hasScale, tilingKey,
-                                                           compile_info);
+                                                           compile_info, smallKernel5162);
     uint64_t k0 = CUBE_C0_SIZE / dtypeSize.fMapDtypeSize;
     bool isC04Flag = (tilingData.bUbNStep > 0 && tilingData.bUbKStep == 0) ? true : false;
     bool dma_flag = (tilingKey & 0x2000) >> NUM_13;
@@ -819,7 +835,7 @@ void CheckValidTilingData(TilingParam& tilingData, DtypeSize dtypeSize, std::vec
     }
 
     if (outputOrder == 0) {
-        CheckHWModeTilingDataValidForConv2d(tilingData, k0, isC04Flag, dma_flag, isOptPreloadFlag);
+        CheckHWModeTilingDataValidForConv2d(tilingData, k0, isC04Flag, dma_flag, isOptPreloadFlag, smallKernel5162);
     }
 }
 
@@ -897,6 +913,13 @@ struct Conv2DParams {
     bool resetCacheSocVersionBefore = true;
     bool resetCacheSocVersionAfter = true;
 };
+
+// Values of the 5162 chip; the default platform of the harness is for other chips.
+constexpr uint32_t CORE_NUM_5162 = 1;
+constexpr uint32_t L0A_SIZE_5162 = 786432;
+constexpr uint32_t L0B_SIZE_5162 = 16384;
+// Bits 21 and 22 of the tiling key select the small kernel.
+constexpr uint64_t SMALL_KERNEL_KEY_MASK = 0x3UL << 21;
 
 void Conv2DTestCase(const Conv2DParams& params, TilingParam* outTiling = nullptr, uint64_t* outKey = nullptr,
                     uint32_t* outBlockDim = nullptr)
@@ -1006,12 +1029,19 @@ void Conv2DTestCase(const Conv2DParams& params, TilingParam* outTiling = nullptr
     fe::PlatFormInfos platform_info;
     platform_info.Init();
     optiling::conv_ops_tiling::ConvTilingParseInfo compile_info;
+    compile_info.l0aSize = MEM_SIZE_64K;
+    compile_info.l0bSize = MEM_SIZE_64K;
     if (params.npuArch == "9201") {
         compile_info.aicoreNum = 48;
         compile_info.l0cSize = MEM_SIZE_256K;
     } else {
         compile_info.aicoreNum = AIC_NUM;
         compile_info.l0cSize = MEM_SIZE_256K;
+    }
+    if (params.npuArch == "5162") {
+        // The L0A of this chip is a virtual 768KB and its L0B is 16KB.
+        compile_info.l0aSize = L0A_SIZE_5162;
+        compile_info.l0bSize = L0B_SIZE_5162;
     }
     // Emulate a device core limit (aclrtSetDeviceLimit / torch.npu.set_device_limit): shrink the
     // AIC/AIV core counts visible in the tiling platform info. On MIX SoCs (core_type_list
@@ -1128,7 +1158,8 @@ void Conv2DTestCase(const Conv2DParams& params, TilingParam* outTiling = nullptr
     dtypeSize.fMapDtypeSize = featuremapDtyeSize;
     dtypeSize.weightDtypeSize = weightDtyeSize;
     if (tilingParam.batchDim > 0 && tilingParam.hoDim > 0 && tilingParam.nDim > 0 && tilingParam.groupDim > 0) {
-        CheckValidTilingData(tilingParam, dtypeSize, padsVec, hasScale, tilingKey, compile_info);
+        CheckValidTilingData(tilingParam, dtypeSize, padsVec, hasScale, tilingKey, compile_info,
+                             params.npuArch == "5162" && (tilingKey & SMALL_KERNEL_KEY_MASK) != 0);
     }
 
     if (params.feature == "aswt") {
@@ -1301,6 +1332,9 @@ TEST_F(Conv2dv2Tiling, run_conv2d_case_limit_core_with_zero_aiv)
 constexpr uint64_t TILING_KEY_INNER_BATCH_MASK = 0x3UL << 15;
 constexpr uint64_t TILING_KEY_SMALL_KERNEL_MASK = 0x3UL << 21;
 
+// Bit offset of the small kernel field
+constexpr uint64_t TILING_KEY_SMALL_KERNEL_OFFSET = 21;
+
 TEST_F(Conv2dv2Tiling, run_conv2d_small_kernel_innerbatch_1x1_nchw)
 {
     TilingParam tp;
@@ -1428,6 +1462,199 @@ TEST_F(Conv2dv2Tiling, run_conv2d_small_kernel_single_batch_regression)
     EXPECT_EQ(tp.singleCoreBatch, 1U);
     EXPECT_EQ(key & TILING_KEY_INNER_BATCH_MASK, 0UL);
     EXPECT_EQ(key & TILING_KEY_SMALL_KERNEL_MASK, 1UL << 21);
+}
+
+// On 5162 the small kernel is selected by the narrow gate: a normal conv with an FZ weight, one batch per core,
+// and a kL0 that is a multiple of both k0 and kernelH * kernelW.
+constexpr uint32_t GROUPED_CONV_GROUPS = 2;
+
+static uint64_t Kl0Unit5162(uint32_t dtypeSize, uint32_t khkw)
+{
+    uint64_t k0 = CUBE_C0_SIZE / dtypeSize;
+    uint64_t a = k0;
+    uint64_t b = khkw;
+    while (b != 0) {
+        uint64_t t = a % b;
+        a = b;
+        b = t;
+    }
+    return k0 / a * khkw;
+}
+
+TEST_F(Conv2dv2Tiling, run_conv2d_small_kernel_5162_full_load)
+{
+    TilingParam tp;
+    uint64_t key = 0;
+    Conv2DParams params{{1, 64, 8, 320}, {128, 1, 1}, {0, 0, 0, 0}, {1, 1}, {1, 1}, ge::DT_FLOAT16, 1,          0,
+                        false,           1,           "SPECIFIC",   false,  "NCHW", "5162",         "FRACTAL_Z"};
+    params.aicNumOverride = CORE_NUM_5162;
+    Conv2DTestCase(params, &tp, &key);
+    EXPECT_EQ(key & TILING_KEY_SMALL_KERNEL_MASK, 1UL << TILING_KEY_SMALL_KERNEL_OFFSET);
+    EXPECT_EQ(tp.singleCoreBatch, 1U);
+    // A failed tiling leaves the fields at 0; the check must not divide by 0 then.
+    const uint64_t kl0Unit = Kl0Unit5162(1U, tp.kernelHxkernelW);
+    ASSERT_NE(kl0Unit, 0U);
+    EXPECT_EQ(tp.kL0 % kl0Unit, 0U);
+}
+
+TEST_F(Conv2dv2Tiling, run_conv2d_small_kernel_5162_kl0_aligned_to_kernel)
+{
+    TilingParam tp;
+    uint64_t key = 0;
+    Conv2DParams params{{1, 3, 64, 64}, {128, 3, 3}, {1, 1, 1, 1}, {1, 1}, {1, 1}, ge::DT_FLOAT16, 1,          0,
+                        false,          1,           "SPECIFIC",   false,  "NCHW", "5162",         "FRACTAL_Z"};
+    params.aicNumOverride = CORE_NUM_5162;
+    Conv2DTestCase(params, &tp, &key);
+    EXPECT_NE(key & TILING_KEY_SMALL_KERNEL_MASK, 0UL);
+    // A 3x3 kernel on fp16: k0 is 16, so kL0 is a multiple of lcm(16, 9).
+    const uint64_t kl0Unit = Kl0Unit5162(DTYPESIZE_2, tp.kernelHxkernelW);
+    ASSERT_NE(kl0Unit, 0U);
+    EXPECT_EQ(tp.kL0 % kl0Unit, 0U);
+}
+
+TEST_F(Conv2dv2Tiling, run_conv2d_small_kernel_5162_large_feature_map)
+{
+    TilingParam tp;
+    uint64_t key = 0;
+    Conv2DParams params{{1, 96, 192, 192}, {24, 3, 3}, {1, 1, 1, 1}, {1, 1}, {1, 1},     ge::DT_FLOAT16, 0, 0, false, 1,
+                        "SPECIFIC",        false,      "NCHW",       "5162", "FRACTAL_Z"};
+    params.aicNumOverride = CORE_NUM_5162;
+    Conv2DTestCase(params, &tp, &key);
+    EXPECT_NE(key & TILING_KEY_SMALL_KERNEL_MASK, 0UL);
+    EXPECT_EQ(tp.singleCoreBatch, 1U);
+}
+
+// The cases the narrow gate rejects: a grouped conv and more than one batch per core.
+TEST_F(Conv2dv2Tiling, run_conv2d_small_kernel_5162_group_conv_rejected)
+{
+    TilingParam tp;
+    uint64_t key = 0;
+    Conv2DParams params{{1, 64, 8, 320},     {128, 1, 1}, {0, 0, 0, 0}, {1, 1}, {1, 1}, ge::DT_FLOAT16, 1, 0, false,
+                        GROUPED_CONV_GROUPS, "SPECIFIC",  false,        "NCHW", "5162", "FRACTAL_Z"};
+    params.aicNumOverride = CORE_NUM_5162;
+    Conv2DTestCase(params, &tp, &key);
+    EXPECT_EQ(key & TILING_KEY_SMALL_KERNEL_MASK, 0UL);
+}
+
+TEST_F(Conv2dv2Tiling, run_conv2d_small_kernel_5162_batch_split_rejected)
+{
+    TilingParam tp;
+    uint64_t key = 0;
+    Conv2DParams params{
+        {128, 256, 16, 16}, {128, 1, 1}, {0, 0, 0, 0}, {1, 1}, {1, 1},     ge::DT_FLOAT16, 0, 0, false, 1,
+        "SPECIFIC",         false,       "NCHW",       "5162", "FRACTAL_Z"};
+    params.aicNumOverride = CORE_NUM_5162;
+    Conv2DTestCase(params, &tp, &key);
+    EXPECT_GT(tp.singleCoreBatch, 1U);
+    EXPECT_EQ(key & TILING_KEY_SMALL_KERNEL_MASK, 0UL);
+}
+
+TEST_F(Conv2dv2Tiling, run_conv2d_small_kernel_5162_weight_not_fz_rejected)
+{
+    // This chip supports an FZ weight only: a weight in another format is rejected by the format check, before the
+    // narrow gate of the small kernel.
+    Conv2DParams params{{1, 64, 8, 320}, {128, 1, 1}, {0, 0, 0, 0}, {1, 1}, {1, 1}, ge::DT_FLOAT16, 1,     0,
+                        false,           1,           "SPECIFIC",   true,   "NCHW", "5162",         "NCHW"};
+    params.aicNumOverride = CORE_NUM_5162;
+    Conv2DTestCase(params);
+}
+
+TEST_F(Conv2dv2Tiling, run_conv2d_small_kernel_5162_large_a1_halves_ho_l0)
+{
+    // The feature map of the whole core is larger than the band threshold, so the height tile is halved and the cube
+    // starts after the first band.
+    TilingParam tp;
+    uint64_t key = 0;
+    Conv2DParams params{{1, 512, 16, 16}, {32, 1, 1}, {0, 0, 0, 0}, {1, 1}, {1, 1},     ge::DT_FLOAT16, 0, 0, false, 1,
+                        "SPECIFIC",       false,      "NCHW",       "5162", "FRACTAL_Z"};
+    params.aicNumOverride = CORE_NUM_5162;
+    Conv2DTestCase(params, &tp, &key);
+    EXPECT_NE(key & TILING_KEY_SMALL_KERNEL_MASK, 0UL);
+    EXPECT_EQ(tp.hoL0, tp.singleCoreHo / NUM_2);
+    EXPECT_EQ(tp.hoL1, tp.singleCoreHo);
+}
+
+TEST_F(Conv2dv2Tiling, run_conv2d_small_kernel_5162_kl0_cut_to_multiple_of_k0)
+{
+    // One L0B step of the 1x1 kernel with 64 input channels exceeds half of L0B, so kL0 is cut to a multiple of k0.
+    TilingParam tp;
+    uint64_t key = 0;
+    Conv2DParams params{{1, 64, 8, 16}, {128, 1, 1}, {0, 0, 0, 0}, {1, 1}, {1, 1}, ge::DT_FLOAT16, 0,          0,
+                        false,          1,           "SPECIFIC",   false,  "NCHW", "5162",         "FRACTAL_Z"};
+    params.aicNumOverride = CORE_NUM_5162;
+    Conv2DTestCase(params, &tp, &key);
+    EXPECT_NE(key & TILING_KEY_SMALL_KERNEL_MASK, 0UL);
+    const uint64_t kl0Unit = Kl0Unit5162(DTYPESIZE_2, tp.kernelHxkernelW);
+    ASSERT_NE(kl0Unit, 0U);
+    EXPECT_EQ(tp.kL0 % kl0Unit, 0U);
+}
+
+TEST_F(Conv2dv2Tiling, run_conv2d_small_kernel_5162_kl0_uses_whole_l0b)
+{
+    // One L0B step of the 3x3 kernel with the channel tile does not fit in half of L0B, so the small kernel uses the
+    // whole L0B as one slot.
+    TilingParam tp;
+    uint64_t key = 0;
+    Conv2DParams params{{1, 32, 8, 8}, {32, 3, 3}, {1, 1, 1, 1}, {1, 1}, {1, 1}, ge::DT_FLOAT16, 0,          0,
+                        false,         1,          "SPECIFIC",   false,  "NCHW", "5162",         "FRACTAL_Z"};
+    params.aicNumOverride = CORE_NUM_5162;
+    Conv2DTestCase(params, &tp, &key);
+    EXPECT_NE(key & TILING_KEY_SMALL_KERNEL_MASK, 0UL);
+    const uint64_t slotBytes = tp.nL0 * tp.kL0 * DTYPESIZE_2;
+    EXPECT_LE(slotBytes, L0B_SIZE_5162);
+    EXPECT_GT(slotBytes * NUM_2, L0B_SIZE_5162);
+}
+
+TEST_F(Conv2dv2Tiling, run_conv2d_small_kernel_5162_kl0_whole_l0b_single_buffer)
+{
+    // One L0B step of the 5x5 kernel does not fit in half of L0B but fits in the whole L0B, so the double buffer of L0B
+    // is closed and kL0 keeps the whole K direction.
+    TilingParam tp;
+    uint64_t key = 0;
+    Conv2DParams params{{1, 16, 8, 8}, {32, 5, 5}, {2, 2, 2, 2}, {1, 1}, {1, 1}, ge::DT_FLOAT16, 0,          0,
+                        false,         1,          "SPECIFIC",   false,  "NCHW", "5162",         "FRACTAL_Z"};
+    params.aicNumOverride = CORE_NUM_5162;
+    Conv2DTestCase(params, &tp, &key);
+    EXPECT_NE(key & TILING_KEY_SMALL_KERNEL_MASK, 0UL);
+    const uint64_t k0 = CUBE_C0_SIZE / DTYPESIZE_2;
+    EXPECT_EQ(tp.kL0, ConvAlignB(tp.cin, k0) * tp.kernelH * tp.kernelW);
+    // Bit 1 of the buffer flags is the double buffer of L0B.
+    constexpr uint32_t l0bDoubleBufferFlag = 0x2;
+    EXPECT_EQ(tp.pBufferFlag & l0bDoubleBufferFlag, 0U);
+}
+
+TEST_F(Conv2dv2Tiling, run_conv2d_small_kernel_5162_small_a1_keeps_whole_ho)
+{
+    // The feature map of the whole core is small enough for the cube to cover the whole height, so the channel tile is
+    // reduced until the whole height fits in one L0C slot.
+    TilingParam tp;
+    uint64_t key = 0;
+    Conv2DParams params{{1, 64, 32, 32}, {256, 1, 1}, {0, 0, 0, 0}, {1, 1}, {1, 1}, ge::DT_FLOAT16, 0,          0,
+                        false,           1,           "SPECIFIC",   false,  "NCHW", "5162",         "FRACTAL_Z"};
+    params.aicNumOverride = CORE_NUM_5162;
+    Conv2DTestCase(params, &tp, &key);
+    EXPECT_NE(key & TILING_KEY_SMALL_KERNEL_MASK, 0UL);
+    EXPECT_EQ(tp.hoL0, tp.singleCoreHo);
+    EXPECT_EQ(tp.hoL1, tp.singleCoreHo);
+    EXPECT_EQ(tp.nL0 % CUBE_N0, 0U);
+}
+
+TEST_F(Conv2dv2Tiling, run_conv2d_small_kernel_5162_weight_partload)
+{
+    // The weight does not fit in L1 together with the feature map, so it is loaded in slices. A 1x1 kernel is used:
+    // the L0B step of a 3x3 kernel leaves no room for the channel tile.
+    TilingParam tp;
+    uint64_t key = 0;
+    Conv2DParams params{
+        {1, 256, 16, 16}, {1024, 1, 1}, {0, 0, 0, 0}, {1, 1}, {1, 1},     ge::DT_FLOAT16, 0, 0, false, 1,
+        "SPECIFIC",       false,        "NCHW",       "5162", "FRACTAL_Z"};
+    params.aicNumOverride = CORE_NUM_5162;
+    Conv2DTestCase(params, &tp, &key);
+    EXPECT_EQ(key & TILING_KEY_SMALL_KERNEL_MASK, 3UL << TILING_KEY_SMALL_KERNEL_OFFSET);
+    const uint64_t k0 = CUBE_C0_SIZE / DTYPESIZE_2;
+    const uint64_t fullK = ConvAlignB(tp.cin, k0) * tp.kernelH * tp.kernelW;
+    // The weight is not loaded in full: the K direction or the N direction is cut.
+    EXPECT_TRUE(tp.kBL1 < fullK || tp.nBL1 < tp.singleCoreCo);
 }
 
 class Conv2dParameterizedTest : public ::testing::TestWithParam<Conv2DParams> {};

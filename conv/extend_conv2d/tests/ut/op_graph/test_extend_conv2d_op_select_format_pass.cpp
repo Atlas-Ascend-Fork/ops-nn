@@ -283,3 +283,25 @@ TEST_F(ExtendConv2DOpSelectFormatTest, null_context_uses_fractal_z)
     ASSERT_NE(result.GetString(), nullptr);
     EXPECT_EQ(std::string(result.GetString()), BuildJsonString(false));
 }
+
+// The entry of this chip builds the lists directly. The source file is included above, so it can be called here.
+TEST_F(ExtendConv2DOpSelectFormatTest, arch5162_clip_value_is_float16)
+{
+    ge::AscendString result;
+    ASSERT_EQ(ops::ExtendConv2dOpSelectFormatArch5162(result), ge::GRAPH_SUCCESS);
+    ASSERT_NE(result.GetString(), nullptr);
+    const Json info = Json::parse(result.GetString());
+    // The clip value of a fused Relu6 is fp16 on this chip, whatever the dtype of the output is.
+    for (const std::string& input : {"input6", "input9"}) {
+        const auto dtypes = GetField(info, input, "dtype");
+        ASSERT_FALSE(dtypes.empty());
+        for (const auto& dtype : dtypes) {
+            EXPECT_EQ(dtype, "float16");
+        }
+    }
+    const auto scales = GetField(info, "input4", "dtype");
+    ASSERT_FALSE(scales.empty());
+    for (const auto& dtype : scales) {
+        EXPECT_EQ(dtype, "uint64");
+    }
+}

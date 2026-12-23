@@ -25,6 +25,7 @@
 
 #include "fusion_pass/fixpipe_fusion_report_utils.h"
 #include "graph/operator_factory.h"
+#include "op_graph/arch_utils.h"
 #include "version/ge-compiler_version.h"
 
 // Weakly import the public TensorDesc origin-dtype methods so a GE runtime without them can still
@@ -58,6 +59,10 @@ const char* const kDtypeAttr = "dtype";
 const char* const kFixpipeMultiOutputKey = "Intrinsic_fix_pipe_support_multiple_output";
 // relu candidates whose out data nodes are limited during the multi out judge
 constexpr int MULTI_OUT_RELU_LIMIT = 2;
+// the socs whose grouped conv has no multiple output fixpipe
+const std::set<std::string> kDav5162Archs = {"5162"};
+// the groups attribute of the conv
+constexpr const char* kGroupsAttr = "groups";
 
 // equals the SetOriginDtype of bias_optimize_quant_rollback_base: TensorDesc only exports the
 // origin dtype setter since the 9.3.0 headers and not every runtime libgraph resolves it, the
@@ -848,6 +853,39 @@ bool FIXPIPEAPREQUANTFUSIONPASS::IsTinyPlatform() const
     return supportFp16Flag && !supportFp32Flag;
 }
 
+bool FIXPIPEAPREQUANTFUSIONPASS::IsDav5162Arch() const
+{
+    return ops::CheckNpuArch(kFixpipePreQuantModule, kDav5162Archs);
+}
+
+bool FIXPIPEAPREQUANTFUSIONPASS::IsGroupedConv(const ge::GNodePtr& headNode)
+{
+    int64_t groups = 1;
+    if (headNode == nullptr || headNode->GetAttr(ge::AscendString(kGroupsAttr), groups) != ge::GRAPH_SUCCESS) {
+        return false;
+    }
+    return groups > 1;
+}
+
+bool FIXPIPEAPREQUANTFUSIONPASS::IsMultiOutputScene(const ge::GNodePtr& dequantNode,
+                                                    const std::vector<ge::GNodePtr>& quants,
+                                                    const std::map<ge::GNodePtr, std::vector<ge::GNodePtr>>& relus)
+{
+    if (quants.size() + relus.size() > 1UL) {
+        return true;
+    }
+    // the dequant or a relu also feeds nodes outside of the quant branch
+    if (PostCubeComm::GetOutDataNodesSize(dequantNode) > 1U) {
+        return true;
+    }
+    for (const auto& iter : relus) {
+        if (PostCubeComm::GetOutDataNodesSize(iter.first) > iter.second.size()) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool FIXPIPEAPREQUANTFUSIONPASS::JudgeMultiOutNode(const ge::GNodePtr& headNode, const ge::GNodePtr& dequantNode,
                                                    const std::vector<ge::GNodePtr>& quants,
                                                    const std::map<ge::GNodePtr, std::vector<ge::GNodePtr>>& relus) const
@@ -904,6 +942,13 @@ ge::graphStatus FIXPIPEAPREQUANTFUSIONPASS::HandlePattern0(const ge::GNodePtr& h
             OPS_LOG_W(kFixpipePreQuantModule, "ReportMatch failed, match_times statistic may be incomplete.");
         }
     }
+    // A grouped conv has no multiple output fixpipe on this soc. The dequant and the relu stay shared, and the
+    // following passes fuse a single output.
+    if (IsDav5162Arch() && IsGroupedConv(headNode) && IsMultiOutputScene(dequantNode, quants, relus)) {
+        OPS_LOG_D(kFixpipePreQuantModule, "Node[%s, %s] is a grouped conv and has no multiple output fixpipe.",
+                  GNodeGetName(headNode).GetString(), GNodeGetType(headNode).GetString());
+        return ge::GRAPH_NOT_CHANGED;
+    }
     if (!JudgeMultiOutNode(headNode, dequantNode, quants, relus)) {
         OPS_LOG_D(kFixpipePreQuantModule, "Node[%s, %s]: quants size = %zu, reluquant size = %zu",
                   GNodeGetName(headNode).GetString(), GNodeGetType(headNode).GetString(), quants.size(), relus.size());
@@ -916,11 +961,16 @@ ge::graphStatus FIXPIPEAPREQUANTFUSIONPASS::HandlePattern0(const ge::GNodePtr& h
         for (auto it = relus.begin(); it != relus.end(); ++it) {
             const std::string reluType = GNodeGetType(it->first).GetString();
             if (reluType != RELU && reluType != LEAKY_RELU) {
-                OPS_LOG_D(kFixpipePreQuantModule,
-                          "Special relu exist in match list, but forbidden to swap position "
-                          "with quant, dequant name [%s]",
-                          GNodeGetName(dequantNode).GetString());
-                return ge::GRAPH_NOT_CHANGED;
+                // On this soc the fixpipe also handles PRelu with constant values and Relu6.
+                const bool isExtraType = (reluType == kPRelu && PostCubeComm::CheckConstValueData(it->first)) ||
+                                         reluType == RELU6;
+                if (!isExtraType || !IsDav5162Arch()) {
+                    OPS_LOG_D(kFixpipePreQuantModule,
+                              "Special relu exist in match list, but forbidden to swap position "
+                              "with quant, dequant name [%s]",
+                              GNodeGetName(dequantNode).GetString());
+                    return ge::GRAPH_NOT_CHANGED;
+                }
             }
         }
     } else if (retSwapForbidden == ge::GRAPH_NOT_CHANGED) { // platforminfo get failed

@@ -60,6 +60,18 @@ protected:
     }
 };
 
+// The 5162 case switches the process-wide platform. The default platform is restored afterwards, so that the other
+// suites of the ut binary are not affected.
+class FixpipeReluQuantPass5162Test : public FixpipeReluQuantPassTest {
+protected:
+    void SetUp() override
+    {
+        FixpipeReluQuantPassTest::SetUp();
+        ApplyPlatform(true, true, "5162");
+    }
+    void TearDown() override { ApplyPlatform(true, true); }
+};
+
 TEST_F(FixpipeReluQuantPassTest, NullGraphFailed)
 {
     std::shared_ptr<Graph> graph = nullptr;
@@ -195,4 +207,57 @@ TEST_F(FixpipeReluQuantPassTest, ReluWithTwoQuantsNotChanged)
     EXPECT_TRUE(HasNodeName(graph, "relu"));
     EXPECT_TRUE(HasNodeName(graph, "quant1"));
     EXPECT_TRUE(HasNodeName(graph, "quant2"));
+}
+
+TEST_F(FixpipeReluQuantPass5162Test, GroupedConvMultiOutputNotChangedOn5162)
+{
+    // a grouped conv has no multiple output fixpipe on 5162: the relu is not swapped with the quant
+    FixpipeTestGraph builder("grouped_conv_relu_quant_graph");
+    auto xInput = builder.CreateInput("x", DT_INT8, FORMAT_NCHW, {1, 16, 16, 16});
+    auto filterInput = builder.CreateInput("filter", DT_INT8, FORMAT_NCHW, {16, 32, 3, 3});
+    GNode& cube = builder.AddNode("cube", "Conv2D",
+                                  {{"x", true}, {"filter", true}, {"bias", false}, {"offset_w", false}});
+    constexpr int64_t groupedConvGroups = 2;
+    int64_t groups = groupedConvGroups;
+    (void)cube.SetAttr(ge::AscendString("groups"), groups);
+    // the multiple output ability as FixPipeAbilityProcessPass writes it on this platform
+    (void)cube.SetAttr(kAbilityAttrName, kAbilityMultipleOutput);
+    builder.AddNode("relu", "Relu", {{"x", true}});
+    GNode& quant = builder.AddNode("quant", "AscendQuant", {{"x", true}});
+    bool sqrtMode = false;
+    (void)quant.SetAttr(ge::AscendString("sqrt_mode"), sqrtMode);
+    float quantScale = 1.0f;
+    (void)quant.SetAttr(ge::AscendString("scale"), quantScale);
+    float quantOffset = 0.5f;
+    (void)quant.SetAttr(ge::AscendString("offset"), quantOffset);
+    // the second consumer of the relu makes it a multiple output scene
+    builder.AddNode("tail", "Relu", {{"x", true}});
+
+    builder.ConnectInput(xInput, "cube", kCubeFmapPort);
+    builder.ConnectInput(filterInput, "cube", kCubeFilterPort);
+    builder.Connect("cube", kOutPort, "relu", kReluXPort);
+    builder.Connect("relu", kOutPort, "quant", kQuantXPort);
+    builder.Connect("relu", kOutPort, "tail", kReluXPort);
+
+    builder.SetInDesc("cube", kCubeFmapPort, DT_INT8, FORMAT_NCHW, {1, 16, 16, 16});
+    builder.SetInDesc("cube", kCubeFilterPort, DT_INT8, FORMAT_NCHW, {16, 32, 3, 3});
+    builder.SetOutDesc("cube", kOutPort, DT_INT32, FORMAT_NCHW, {1, 3, 8, 8});
+    builder.SetInDesc("relu", kReluXPort, DT_INT32, FORMAT_NCHW, {1, 3, 8, 8});
+    builder.SetOutDesc("relu", kOutPort, DT_INT32, FORMAT_NCHW, {1, 3, 8, 8});
+    builder.SetInDesc("quant", kQuantXPort, DT_INT32, FORMAT_NCHW, {1, 3, 8, 8});
+    builder.SetOutDesc("quant", kOutPort, DT_INT8, FORMAT_NCHW, {1, 3, 8, 8});
+    builder.SetInDesc("tail", kReluXPort, DT_INT32, FORMAT_NCHW, {1, 3, 8, 8});
+    builder.SetOutDesc("tail", kOutPort, DT_INT32, FORMAT_NCHW, {1, 3, 8, 8});
+    auto graph = builder.Build({"quant", "tail"});
+    ASSERT_NE(graph, nullptr);
+
+    ge::Status res = ge::GRAPH_SUCCESS;
+    RunReluQuantPass(graph, res);
+    EXPECT_EQ(res, ge::GRAPH_NOT_CHANGED);
+    EXPECT_TRUE(HasNodeName(graph, "relu"));
+    EXPECT_TRUE(HasNodeName(graph, "quant"));
+    // the quant still consumes the relu output: nothing was swapped
+    GNode quantNode;
+    ASSERT_TRUE(FindNodeByName(graph, "quant", quantNode));
+    EXPECT_EQ(GetInputProducerName(quantNode, kQuantXPort), "relu");
 }

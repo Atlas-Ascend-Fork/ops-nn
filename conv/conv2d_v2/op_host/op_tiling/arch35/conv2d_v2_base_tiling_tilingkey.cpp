@@ -164,7 +164,7 @@ uint64_t Conv2dBaseTiling::GetOutputOrderVal()
 
 uint64_t Conv2dBaseTiling::GetSmallKernelVal()
 {
-    if (IsSmallKernelBlocked() || IsArch5162(opInfo_->npuArch)) {
+    if (IsSmallKernelBlocked()) {
         return CONV_NOT_SMALL_KERNEL;
     }
 
@@ -199,6 +199,67 @@ uint64_t Conv2dBaseTiling::GetSmallKernelVal()
         bool hoL1FullloadFlag = tilingData_.get_singleCoreHo() <= tilingData_.get_hoL1();
         bool woL1FullloadFlag = tilingData_.get_singleCoreWo() <= tilingData_.get_woL1();
         al1Fullload = kAL1FullloadFlag && hoL1FullloadFlag && woL1FullloadFlag;
+    }
+
+    if (IsArch5162(opInfo_->npuArch)) {
+        // CO1, A1 and B1 share one pool. A case that does not fit goes to the legacy kernel.
+        // 256KB
+        constexpr uint64_t L0C_BYTES_5162 = L0A_VIRTUAL_SIZE_5162 - L1_SIZE_5162;
+        uint64_t fMapDTypeSz = static_cast<uint64_t>(ge::GetSizeByDataType(descInfo_.fMapDtype));
+        uint64_t weightDTypeSz = static_cast<uint64_t>(ge::GetSizeByDataType(descInfo_.weightDtype));
+        // fm_partload keeps two cin blocks in A1, so its size is computed differently.
+        bool isFmPartload = bl1Fullload && !al1Fullload && IsWeightNZFormat(descInfo_.weightFormat);
+        uint64_t a1Bytes = 0;
+        if (isFmPartload) {
+            uint64_t ho0 = tilingData_.get_hoL0() == 0 ? 1UL : tilingData_.get_hoL0();
+            uint64_t wo0 = tilingData_.get_woL0() == 0 ? 1UL : tilingData_.get_woL0();
+            uint64_t chunkHi = (ho0 - 1) * attrInfo_.strideH + (shapeInfo_.kh - 1) * attrInfo_.dilationH + 1;
+            chunkHi = (chunkHi > shapeInfo_.hi) ? shapeInfo_.hi : chunkHi;
+            uint64_t chunkWi = (wo0 - 1) * attrInfo_.strideW + (shapeInfo_.kw - 1) * attrInfo_.dilationW + 1;
+            chunkWi = (chunkWi > shapeInfo_.wi) ? shapeInfo_.wi : chunkWi;
+            a1Bytes = 2UL * chunkHi * chunkWi * tilingData_.get_cinAInCore() * fMapDTypeSz;
+        } else {
+            uint64_t cinAlignedFmap = ConvAlignB(shapeInfo_.ci, convOpsConstParams_.k0);
+            uint64_t fmapHiMax = (tilingData_.get_singleCoreHo() - 1) * attrInfo_.strideH +
+                                 (shapeInfo_.kh - 1) * attrInfo_.dilationH + 1;
+            uint64_t fmapWiMax = (tilingData_.get_singleCoreWo() - 1) * attrInfo_.strideW +
+                                 (shapeInfo_.kw - 1) * attrInfo_.dilationW + 1;
+            a1Bytes = fmapHiMax * fmapWiMax * cinAlignedFmap * fMapDTypeSz;
+        }
+        uint64_t b1Bytes;
+        if (weightFull) {
+            b1Bytes = weightKSize * singleCoreNSize * weightDTypeSz;
+        } else {
+            b1Bytes = tilingData_.get_kBL1() * tilingData_.get_nBL1() * weightDTypeSz;
+        }
+        uint64_t biasBytes = 0;
+        if (flagInfo_.hasBias && descInfo_.biasDtype != ge::DT_UNDEFINED) {
+            biasBytes = ConvAlignB(shapeInfo_.co * ge::GetSizeByDataType(descInfo_.biasDtype), 64UL);
+        }
+        auto channelWiseL1Bytes = [](uint64_t co, uint64_t nL0, uint64_t elemSz, bool preQuant) -> uint64_t {
+            uint64_t lastCount = (co % nL0 == 0) ? nL0 : (co % nL0);
+            uint64_t lastCopy = ConvAlignB(lastCount * elemSz, 32UL);
+            if (preQuant) {
+                lastCopy = ConvAlignB(lastCopy, 128UL);
+            }
+            return ConvAlignB((co - lastCount) * elemSz + lastCopy, 32UL);
+        };
+        uint64_t nL0ForBudget = tilingData_.get_nL0() > 0 ? tilingData_.get_nL0() : 1UL;
+        uint64_t scaleBytes = tilingData_.get_quantMode0() == static_cast<uint8_t>(QuantMode::VECTOR_QUANT) ?
+                                  channelWiseL1Bytes(shapeInfo_.co, nL0ForBudget, sizeof(uint64_t), true) :
+                                  0UL;
+        uint64_t reluBytes = tilingData_.get_reluMode0() == static_cast<uint8_t>(ReluMode::VECTORRELU) ?
+                                 channelWiseL1Bytes(shapeInfo_.co, nL0ForBudget, sizeof(float), false) :
+                                 0UL;
+        if (L0C_BYTES_5162 + a1Bytes + b1Bytes + biasBytes + scaleBytes + reluBytes > L0A_VIRTUAL_SIZE_5162) {
+            OP_LOGD(paramInfo_.nodeType.c_str(),
+                    "AscendC: 5162 smallkernel rejected by unified pool cap: fm=%d l0c=%lu a1=%lu b1=%lu bias=%lu "
+                    "scale=%lu relu=%lu pool=%lu.",
+                    static_cast<int>(isFmPartload), L0C_BYTES_5162, a1Bytes, b1Bytes, biasBytes, scaleBytes, reluBytes,
+                    L0A_VIRTUAL_SIZE_5162);
+            return CONV_NOT_SMALL_KERNEL;
+        }
+        return GetSmallKernelValFor5162(al1Fullload, bl1Fullload, weightFull);
     }
 
     // Highest priority: weight partially loaded in L1 goes to the dedicated weight-partload
@@ -262,6 +323,166 @@ uint64_t Conv2dBaseTiling::GetSmallKernelVal()
         return CONV_SMALL_KERNEL;
     }
     return CONV_NOT_SMALL_KERNEL;
+}
+
+uint64_t Conv2dBaseTiling::GetSmallKernelValFor5162(bool al1Fullload, bool bl1Fullload, bool weightFull)
+{
+    if (attrInfo_.dualOutput != 0) {
+        return CONV_NOT_SMALL_KERNEL;
+    }
+    if (flagInfo_.convGroupType != ConvGroupType::NORMAL_CONV) {
+        return CONV_NOT_SMALL_KERNEL;
+    }
+    if (tilingData_.get_khConv() != 0 && tilingData_.get_khConv() < tilingData_.get_kernelH()) {
+        return CONV_NOT_SMALL_KERNEL;
+    }
+    // One batch per core: the kernels reload A1 for each batch without waiting for the previous batch.
+    if (tilingData_.get_singleCoreBatch() != 1) {
+        return CONV_NOT_SMALL_KERNEL;
+    }
+    bool dtypeOk = (descInfo_.fMapDtype == descInfo_.weightDtype) &&
+                   (descInfo_.fMapDtype == ge::DataType::DT_FLOAT16 || descInfo_.fMapDtype == ge::DataType::DT_INT8);
+    if (!dtypeOk) {
+        return CONV_NOT_SMALL_KERNEL;
+    }
+    // The scale and relu tensors are provided by ExtendConv2D only.
+    {
+        uint8_t q0 = tilingData_.get_quantMode0();
+        uint8_t r0 = tilingData_.get_reluMode0();
+        bool q0Ok = (q0 == 0 || q0 == static_cast<uint8_t>(QuantMode::SCALAR_QUANT) ||
+                     q0 == static_cast<uint8_t>(QuantMode::VECTOR_QUANT));
+        bool r0Ok = (r0 == 0 || r0 == static_cast<uint8_t>(ReluMode::NORMALRELU) ||
+                     r0 == static_cast<uint8_t>(ReluMode::SCALARRELU) ||
+                     r0 == static_cast<uint8_t>(ReluMode::VECTORRELU));
+        bool hasQuantRelu = (q0 != 0 || r0 != 0);
+        bool isExtendConv2d = (paramInfo_.nodeType == "ExtendConv2D");
+        if (!q0Ok || !r0Ok || tilingData_.get_reluMode1() != 0 || tilingData_.get_quantMode1() != 0 ||
+            tilingData_.get_clipMode0() != 0 || tilingData_.get_clipMode1() != 0 || (hasQuantRelu && !isExtendConv2d)) {
+            return CONV_NOT_SMALL_KERNEL;
+        }
+    }
+    if (tilingData_.get_khUb() > 0 && tilingData_.get_kwUb() > 0) {
+        return CONV_NOT_SMALL_KERNEL;
+    }
+    if (tilingData_.get_kL0() == 0 || tilingData_.get_kL0() % tilingData_.get_kernelHxkernelW() != 0) {
+        return CONV_NOT_SMALL_KERNEL;
+    }
+    // The threshold must agree with the one in UpdateHoWoForArch5162.
+    if (al1Fullload && bl1Fullload) {
+        uint64_t targetHo = tilingData_.get_singleCoreHo();
+        uint64_t curNL0 = tilingData_.get_nL0();
+        uint64_t woL0 = tilingData_.get_woL0() == 0 ? 1UL : tilingData_.get_woL0();
+        uint64_t hoL0 = tilingData_.get_hoL0();
+        uint64_t fmapHiMax = (targetHo - 1) * attrInfo_.strideH + (shapeInfo_.kh - 1) * attrInfo_.dilationH + 1;
+        uint64_t fmapWiMax = (tilingData_.get_singleCoreWo() - 1) * attrInfo_.strideW +
+                             (shapeInfo_.kw - 1) * attrInfo_.dilationW + 1;
+        uint64_t a1Bytes = fmapHiMax * fmapWiMax * ConvAlignB(shapeInfo_.ci, convOpsConstParams_.k0) *
+                           static_cast<uint64_t>(ge::GetSizeByDataType(descInfo_.fMapDtype));
+        if (a1Bytes <= A1_BAND_THRESHOLD_5162 && hoL0 < targetHo && curNL0 > 0) {
+            constexpr uint64_t L0C_ELEMS_PER_HALF = (L0A_VIRTUAL_SIZE_5162 - L1_SIZE_5162) / CONST_VALUE_2 /
+                                                    sizeof(int32_t);
+            // nL0 must stay a multiple of n0: the weight offset of a tile and the scale buffer slots rely on it.
+            const uint64_t n0 = convOpsConstParams_.n0;
+            // The reshape halves nL0 step by step.
+            uint64_t tryNL0 = curNL0 / CONST_VALUE_2 / n0 * n0;
+
+            // Not below one n0 group
+            while (tryNL0 >= n0) {
+                uint64_t hoL0Max = L0C_ELEMS_PER_HALF / (woL0 * tryNL0);
+                if (hoL0Max >= targetHo) {
+                    tilingData_.set_nL0(static_cast<uint32_t>(tryNL0));
+                    tilingData_.set_hoL0(static_cast<uint32_t>(targetHo));
+                    tilingData_.set_hoL1(static_cast<uint32_t>(targetHo));
+                    OP_LOGD(paramInfo_.nodeType.c_str(),
+                            "AscendC: 5162 full_load reshape (small A1): nL0 %lu -> %lu, hoL0/hoL1 -> %lu "
+                            "(singleCoreHo=%lu, a1=%lu).",
+                            curNL0, tryNL0, targetHo, targetHo, a1Bytes);
+                    break;
+                }
+                tryNL0 = tryNL0 / CONST_VALUE_2 / n0 * n0;
+            }
+        }
+    }
+
+    // The kernels keep two slots of the scale (2048 bytes) and of the relu weight (1024 bytes) in the fixpipe
+    // buffer, so nL0 is reduced to fit. This runs before the L0B check, which uses nL0.
+    {
+        const uint64_t n0 = convOpsConstParams_.n0;
+        bool vecQuantUsed = tilingData_.get_quantMode0() == static_cast<uint8_t>(QuantMode::VECTOR_QUANT) ||
+                            tilingData_.get_quantMode1() == static_cast<uint8_t>(QuantMode::VECTOR_QUANT);
+        bool vecReluUsed = tilingData_.get_reluMode0() == static_cast<uint8_t>(ReluMode::VECTORRELU) ||
+                           tilingData_.get_reluMode1() == static_cast<uint8_t>(ReluMode::VECTORRELU);
+        if (vecQuantUsed || vecReluUsed) {
+            uint64_t maxNL0 = vecQuantUsed ? FB_SIZE_5162 / CONST_VALUE_2 / sizeof(uint64_t) :
+                                             RELU_FB_SIZE_5162 / CONST_VALUE_2 / sizeof(float);
+            maxNL0 = maxNL0 / n0 * n0;
+            if (tilingData_.get_nL0() > maxNL0) {
+                OP_LOGD(paramInfo_.nodeType.c_str(), "AscendC: 5162 smallkernel nL0 %lu -> %lu for the fixpipe buffer.",
+                        tilingData_.get_nL0(), maxNL0);
+                tilingData_.set_nL0(static_cast<uint32_t>(maxNL0));
+            }
+        }
+    }
+
+    // L0B: the single slot is checked first. The order matters: this function runs again when the tiling cache
+    // is hit, and the result must not depend on the number of calls.
+    bool stepFitsL0bHalf = false;
+    {
+        // BLOCK_L0_N
+        const uint64_t GN0 = convOpsConstParams_.n0;
+        uint64_t weightDTypeSz = (descInfo_.weightDtype == ge::DT_INT8) ? 1UL : 2UL;
+        // C0_SIZE / sizeof(WeightT)
+        uint64_t GK0 = C0_SIZE / weightDTypeSz;
+        uint64_t nL0 = tilingData_.get_nL0();
+        // conv_tiling::AlignB(nL0, GN0)/GN0
+        uint64_t n1Tile = conv_tiling::AlignB(nL0, GN0) / GN0;
+        uint64_t kL0 = tilingData_.get_kL0();
+
+        // The shared tiling keeps kL0 a multiple of both k0 and kernelH * kernelW: the L0B load starts in units
+        // of k0 and the offset of the A window in units of kernelH * kernelW. Where it could not, the small
+        // kernels cannot be used.
+        uint64_t khkw = tilingData_.get_kernelHxkernelW();
+        if (kL0 % conv_tiling::Lcm(GK0, khkw) != 0) {
+            return CONV_NOT_SMALL_KERNEL;
+        }
+
+        // The kernel then uses the whole L0B as one slot. fm_partload must not enter this mode.
+        uint64_t cinAlign = ConvAlignB(shapeInfo_.ci, GK0);
+        uint64_t weightKSize = cinAlign * shapeInfo_.kh * shapeInfo_.kw;
+        bool isFmPartload = !al1Fullload && bl1Fullload && IsWeightNZFormat(descInfo_.weightFormat);
+        bool singleSlot = !isFmPartload && weightKSize * n1Tile * GN0 * weightDTypeSz <= L0B_SIZE_5162 && khkw > 0 &&
+                          weightKSize % khkw == 0 && weightKSize <= tilingData_.get_kAL1() &&
+                          weightKSize <= tilingData_.get_kBL1() && tilingData_.get_kAL1() % weightKSize == 0 &&
+                          tilingData_.get_kBL1() % weightKSize == 0;
+        uint64_t stepK = singleSlot ? weightKSize : kL0;
+        // full_load and weight_partload also use the whole L0B as one slot. fm_partload divides it into two.
+        uint64_t bl0StepBytes = n1Tile * GN0 * conv_tiling::AlignB(stepK, GK0) * weightDTypeSz;
+        if (bl0StepBytes > L0B_SIZE_5162) {
+            return CONV_NOT_SMALL_KERNEL;
+        }
+        if (singleSlot) {
+            tilingData_.set_kL0(weightKSize);
+        }
+        stepFitsL0bHalf = bl0StepBytes <= L0B_SIZE_5162 / CONST_VALUE_2;
+    }
+
+    if (al1Fullload && bl1Fullload && IsWeightNZFormat(descInfo_.weightFormat)) {
+        return CONV_SMALL_KERNEL;
+    }
+    if (!al1Fullload && bl1Fullload && IsWeightNZFormat(descInfo_.weightFormat) && stepFitsL0bHalf && kSplitOk_5162()) {
+        return CONV_SMALL_KERNEL_FM_PARTLOAD;
+    }
+    if (!weightFull && IsWeightNZFormat(descInfo_.weightFormat) && kSplitOk_5162()) {
+        return CONV_SMALL_KERNEL_WEIGHT_PARTLOAD;
+    }
+    return CONV_NOT_SMALL_KERNEL;
+}
+
+bool Conv2dBaseTiling::kSplitOk_5162()
+{
+    uint64_t kL0 = tilingData_.get_kL0();
+    return kL0 != 0 && tilingData_.get_kAL1() >= kL0 && tilingData_.get_kBL1() >= kL0 &&
+           tilingData_.get_kAL1() % kL0 == 0 && tilingData_.get_kBL1() % kL0 == 0;
 }
 
 bool Conv2dBaseTiling::IsSmallKernelBlocked()
@@ -482,7 +703,9 @@ ge::graphStatus Conv2dBaseTiling::SetTilingKey()
     }
     tilingKeyPara_.smallKernel = GetSmallKernelVal();
     ReSetTilingKeyPara();
-    tilingKeyPara_.convToL1 = GetConvToL1Mode();
+    // The smallkernel is registered with ConvToL1 disabled.
+    tilingKeyPara_.convToL1 = tilingKeyPara_.smallKernel != CONV_NOT_SMALL_KERNEL ? CONV_TO_L1_DISABLE :
+                                                                                    GetConvToL1Mode();
     if (IsWeightNZFormat(descInfo_.weightFormat) && !IsArch5162(opInfo_->npuArch)) {
         tilingKey_ = GET_TPL_TILING_KEY(
             tilingKeyPara_.fmpTiling, tilingKeyPara_.weightTiling, tilingKeyPara_.l1PingPong, tilingKeyPara_.l0PingPong,

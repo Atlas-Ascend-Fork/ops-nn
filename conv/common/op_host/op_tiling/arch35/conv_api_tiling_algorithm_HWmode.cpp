@@ -193,6 +193,59 @@ void ConvTilingAlgorithmHWmode::UpdateHoWoForArch5162()
             break;
         }
     }
+
+    // With a large A1, hoL0 is reduced so that the cube starts after the first band. The threshold is the
+    // constant that the smallkernel gate also uses.
+    uint64_t a1BandThreshold = optiling::conv_ops_tiling::A1_BAND_THRESHOLD_5162;
+    uint64_t kTotalAlign = AlignB(tilingIns_->shapeInfo.singleCi, tilingIns_->cubeInfo.k0) *
+                           tilingIns_->shapeInfo.orgkH * tilingIns_->shapeInfo.orgkW;
+    bool a1FullLoad = l1Params.kAL1 == kTotalAlign &&
+                      static_cast<uint64_t>(tilingIns_->shapeInfo.singleHo) <= l1Params.hoAL1 &&
+                      static_cast<uint64_t>(tilingIns_->shapeInfo.singleWo) <= l1Params.woAL1;
+    bool weightFullLoad = l1Params.kBL1 == kTotalAlign &&
+                          l1Params.nBL1 == tilingIns_->shapeInfo.singleCo1 * tilingIns_->cubeInfo.n0;
+    uint64_t inRows = (tilingIns_->shapeInfo.singleHo - 1) * tilingIns_->attrInfo.strideH +
+                      (tilingIns_->shapeInfo.singlekH - 1) * tilingIns_->attrInfo.dilationH + 1;
+    uint64_t a1Bytes = inRows * static_cast<uint64_t>(tilingIns_->shapeInfo.orgWi) *
+                       static_cast<uint64_t>(tilingIns_->shapeInfo.singleCi) * this->fMapDTypeSize;
+    uint64_t halfHo = tilingIns_->shapeInfo.singleHo / CONST_VALUE_2;
+    if (a1FullLoad && weightFullLoad && a1Bytes > a1BandThreshold && halfHo > 0 && l0Params.hoL0 > halfHo) {
+        uint64_t newHoL0 = 0;
+        for (auto it = l0TilingRange.hoL0Range.rbegin(); it != l0TilingRange.hoL0Range.rend(); ++it) {
+            if (*it <= halfHo) {
+                newHoL0 = *it;
+                break;
+            }
+        }
+        uint64_t newNL0 = 0;
+        if (newHoL0 > 0 && newHoL0 < l0Params.hoL0) {
+            uint64_t l0bHalf = tilingIns_->platformInfo.l0BSize / CONST_VALUE_2;
+            constexpr uint64_t GN0 = N0;
+            uint64_t GK0 = C0_SIZE / this->weightDTypeSize;
+            for (auto it = l0TilingRange.nL0Range.rbegin(); it != l0TilingRange.nL0Range.rend(); ++it) {
+                uint64_t cand = *it;
+                if (cand < l0Params.nL0) {
+                    break;
+                }
+                if (l1Params.nBL1 > 0 && (cand > l1Params.nBL1 || l1Params.nBL1 % cand != 0)) {
+                    continue;
+                }
+                uint64_t bl0StepBytes = ((cand + GN0 - 1) / GN0) * ((l0Params.kL0 + GK0 - 1) / GK0) * GN0 * GK0 *
+                                        this->weightDTypeSize;
+                if (CalcCL0Size(newHoL0 * l0Params.woL0, cand) > tilingIns_->platformInfo.l0CSize ||
+                    bl0StepBytes > l0bHalf || CalcBTSize(cand) > tilingIns_->platformInfo.btSize ||
+                    CalcFBSize(cand) > tilingIns_->platformInfo.fbSize) {
+                    continue;
+                }
+                newNL0 = cand;
+                break;
+            }
+            if (newNL0 > 0) {
+                l0Params.hoL0 = newHoL0;
+                l0Params.nL0 = newNL0;
+            }
+        }
+    }
 }
 
 uint64_t ConvTilingAlgorithmHWmode::IterKwL1()
@@ -418,6 +471,54 @@ void ConvTilingAlgorithmHWmode::HoWoNL0TilingDecision()
         l0Params.woL0 = l0TilingRange.woL0Range[preL0Params.woL0Index];
         l0Params.hoL0 = l0TilingRange.hoL0Range[preL0Params.hoL0Index];
     } // else --- The loop ends because the index is completely traversed. l0Params updated in the loop.
+
+    // One BL0 step must fit in half of L0B: the kernel divides L0B into two slots.
+    if (tilingIns_->platformInfo.npuArch == Ops::Base::DAV_5162) {
+        // One slot of the L0B double buffer
+        uint64_t l0bHalf = tilingIns_->platformInfo.l0BSize / CONST_VALUE_2;
+        // BLOCK_L0_N
+        constexpr uint64_t GN0 = N0;
+        // C0_SIZE / sizeof(WeightT)
+        uint64_t GK0 = C0_SIZE / weightDTypeSize;
+        uint64_t n1Tile = AlignB(l0Params.nL0, GN0) / GN0;
+        uint64_t kStep = AlignB(l0Params.kL0, GK0) / GK0;
+        uint64_t bl0StepBytes = n1Tile * kStep * GN0 * GK0 * weightDTypeSize;
+        if (bl0StepBytes > l0bHalf) {
+            // The L0B load starts in units of k0 and the offset of the A window in units of kernelH * kernelW,
+            // so the cut keeps multiples of both.
+            uint64_t khkw = static_cast<uint64_t>(tilingIns_->shapeInfo.orgkH) *
+                            static_cast<uint64_t>(tilingIns_->shapeInfo.orgkW);
+            uint64_t kUnit = Lcm(GK0, khkw);
+            uint64_t kUnitBytes = n1Tile * GN0 * kUnit * weightDTypeSize;
+            // The largest multiple of the unit that fits in one slot
+            uint64_t maxKUnits = l0bHalf / kUnitBytes;
+            uint64_t newKL0 = maxKUnits * kUnit;
+            if (newKL0 == 0) {
+                // The whole L0B is used as one slot.
+                maxKUnits = tilingIns_->platformInfo.l0BSize / kUnitBytes;
+                newKL0 = maxKUnits * kUnit;
+                if (newKL0 > 0) {
+                    this->dbValue.pbBL0 = SINGLE_BUFFER_NUM;
+                }
+            }
+            if (newKL0 == 0) {
+                // Not one unit fits. Only the alignment to k0 can be kept.
+                uint64_t maxKStep = l0bHalf / (n1Tile * GN0 * GK0 * weightDTypeSize);
+                if (maxKStep > 0) {
+                    newKL0 = maxKStep * GK0;
+                    if (khkw > 1) {
+                        newKL0 = FloorAlign(newKL0, khkw);
+                        if (newKL0 == 0) {
+                            newKL0 = khkw;
+                        }
+                    }
+                }
+            }
+            if (newKL0 > 0 && newKL0 < l0Params.kL0) {
+                l0Params.kL0 = newKL0;
+            }
+        }
+    }
 }
 
 uint64_t ConvTilingAlgorithmHWmode::CalcL1SizeForL0Tiling(uint64_t currHoL0, uint64_t currWoL0, uint64_t currNL0)
