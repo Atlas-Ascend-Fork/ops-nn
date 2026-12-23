@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product                                                         | Support |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT products</term>                          |    √   |
 | <term>Ascend 950PR&950DT products</term>                          |    √   |
 | <term>Atlas A3 products</term>    |    √     |
 | <term>Atlas A2 products</term>     |    √     |
@@ -88,7 +89,7 @@ English | [简体中文](./README.md)
   </tbody></table>
 
 - Kirin X90/Kirin 9030 processor series products: the data types of var and value do not support BFLOAT16.
-- Ascend 950PR&950DT products: the data types of var and value support only FLOAT16 and BFLOAT16, and the data type of alpha supports only FLOAT.
+- Ascend 960DT products, Ascend 950PR&950DT products: the data types of var and value support only FLOAT16 and BFLOAT16, and the data type of alpha supports only FLOAT.
 
 ## Constraints
 
