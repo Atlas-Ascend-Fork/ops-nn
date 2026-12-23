@@ -45,10 +45,10 @@
   $$
   \begin{bmatrix}
   \begin{bmatrix}
-   2 & 1 & 2
+   1 & 2 & 1
   \end{bmatrix}\\
    \begin{bmatrix}
-   1 & 2 & 1
+   2 & 1 & 2
   \end{bmatrix}\\
   \end{bmatrix}
   $$
@@ -57,7 +57,7 @@
 
   $$
   \begin{bmatrix}
-   0 & 1 & 0
+   1 & 0 & 1
   \end{bmatrix}
   $$
 
@@ -133,7 +133,7 @@ aclnnStatus aclnnUniqueDim(
     <tr>
       <td>sorted</td>
       <td>输入</td>
-      <td>表示返回的输出结果valueOut是否排序。</td>
+      <td>dim版输出按字典序排序，sorted不影响输出顺序，该参数为兼容保留。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -164,7 +164,7 @@ aclnnStatus aclnnUniqueDim(
       <td>valueOut</td>
       <td>输出</td>
       <td>示例中的valueOut，表示去重结果。</td>
-      <td>数据类型与self一致。该参数为动态shape输出，调用前需按self的元素个数预分配容量，执行后通过aclGetViewShape获取实际shape。</td>
+      <td>数据类型与self一致。实际shape为将self.shape的dim轴替换为唯一数K后的shape。该参数为动态shape输出，调用前需按self的元素个数预分配容量，执行后通过aclGetViewShape获取实际shape。</td>
       <td>BOOL、FLOAT、FLOAT16、DOUBLE、UINT8、INT8、UINT16、INT16、INT32、UINT32、UINT64、INT64、BFLOAT16</td>
       <td>-</td>
       <td>-</td>
@@ -174,7 +174,7 @@ aclnnStatus aclnnUniqueDim(
       <td>inverseOut</td>
       <td>输出</td>
       <td>示例中的inverseOut，表示self在dim轴上各元素在valueOut中对应元素的位置下标。</td>
-      <td>returnInverse为True时，调用前需至少预分配self.shape[dim]个元素。</td>
+      <td>returnInverse为True时，输出为一维[self.shape[dim]]，调用前需至少预分配self.shape[dim]个元素。</td>
       <td>INT64</td>
       <td>-</td>
       <td>-</td>
@@ -184,7 +184,7 @@ aclnnStatus aclnnUniqueDim(
       <td>countsOut</td>
       <td>输出</td>
       <td>示例中的countsOut，表示valueOut中的各元素在self中出现的次数。</td>
-      <td>该参数为动态shape输出，调用前需至少预分配self.shape[dim]个元素，执行后通过aclGetViewShape获取实际shape。</td>
+      <td>输出为一维[K]，该参数为动态shape输出，调用前需至少预分配self.shape[dim]个元素，执行后通过aclGetViewShape获取实际shape。</td>
       <td>INT64</td>
       <td>-</td>
       <td>-</td>

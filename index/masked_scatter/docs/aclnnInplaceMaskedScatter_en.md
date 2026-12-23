@@ -26,15 +26,15 @@
 - <term>Atlas training products</term>: Not supported
 <!-- end id6 -->
 
-## Function
+## Description
 
 Copies elements from source to the corresponding positions in selfRef based on the positions where the mask tensor elements are True.
 
-## Function Prototype
+## Prototype
 
 Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). First call the "aclnnInplaceMaskedScatterGetWorkspaceSize" API to obtain the workspace size required for the computation and the executor that contains the computation flow of the operator, and then call the "aclnnInplaceMaskedScatter" API to execute the computation.
 
-```Cpp
+```cpp
 aclnnStatus aclnnInplaceMaskedScatterGetWorkspaceSize(
  aclTensor*         selfRef,
  const aclTensor*   mask,
@@ -43,7 +43,7 @@ aclnnStatus aclnnInplaceMaskedScatterGetWorkspaceSize(
  aclOpExecutor**    executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnInplaceMaskedScatter(
  void*          workspace,
  uint64_t       workspaceSize,
@@ -77,7 +77,7 @@ aclnnStatus aclnnInplaceMaskedScatter(
       </tr></thead>
     <tbody>
       <tr>
-        <td>selfRef</td>
+        <td>selfRef (aclTensor*)</td>
         <td>Input</td>
         <td>Input tensor.</td>
         <td>When selfRef or mask is an empty tensor, the API returns success with workspaceSize=0 and leaves selfRef unchanged.</td>
@@ -87,7 +87,7 @@ aclnnStatus aclnnInplaceMaskedScatter(
         <td>√</td>
       </tr>
       <tr>
-        <td>mask</td>
+        <td>mask (aclTensor*)</td>
         <td>Input</td>
         <td>Input tensor.</td>
         <td>The shape cannot be greater than that of selfRef and must satisfy the broadcast relationship with selfRef. When selfRef or mask is an empty tensor, the API returns success with workspaceSize=0.</td>
@@ -97,7 +97,7 @@ aclnnStatus aclnnInplaceMaskedScatter(
         <td>√</td>
       </tr>
       <tr>
-        <td>source</td>
+        <td>source (aclTensor*)</td>
         <td>Input</td>
         <td>Input tensor.</td>
         <td>The number of elements must be guaranteed by the caller to be greater than or equal to the number of elements that are true after mask is broadcast to the shape of selfRef; the API does not check this constraint, and correctness of the result or an error code is not guaranteed when it is not met. When source is an empty tensor: on Atlas A2 and Atlas A3 products the API returns success with workspaceSize=0; on Ascend 950PR&950DT products the API does not check it.</td>
@@ -107,7 +107,7 @@ aclnnStatus aclnnInplaceMaskedScatter(
         <td>√</td>
       </tr>
       <tr>
-        <td>workspaceSize</td>
+        <td>workspaceSize (uint64_t*)</td>
         <td>Output</td>
         <td>Returns the size of the workspace to be allocated on the Device side.</td>
         <td>-</td>
@@ -117,7 +117,7 @@ aclnnStatus aclnnInplaceMaskedScatter(
         <td>-</td>
       </tr>
       <tr>
-        <td>executor</td>
+        <td>executor (aclOpExecutor**)</td>
         <td>Output</td>
         <td>Returns the op executor, which contains the operator computation flow.</td>
         <td>-</td>
@@ -215,11 +215,11 @@ aclnnStatus aclnnInplaceMaskedScatter(
 - deterministic computation:
   - aclnnInplaceMaskedScatter defaults to a deterministic implementation.
 
-## Example
+## Examples
 
 The following sample code is for reference only. For details about compilation and execution, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
-```Cpp
+```cpp
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"
@@ -267,7 +267,7 @@ int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& 
   ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
 
-  // Calculate the strides of the contiguous tensor
+  // Compute the strides of the contiguous tensor
   std::vector<int64_t> strides(shape.size(), 1);
   for (int64_t i = shape.size() - 2; i >= 0; i--) {
     strides[i] = shape[i + 1] * strides[i + 1];
@@ -287,7 +287,7 @@ int main() {
   auto ret = Init(deviceId, &stream);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
 
-  // 2. Construct the inputs and outputs as required by the API interface
+  // 2. Construct the inputs and outputs as required by the API
   std::vector<int64_t> selfShape = {4, 2};
   std::vector<int64_t> maskShape = {4, 2};
   std::vector<int64_t> sourceShape = {4, 2};
@@ -316,7 +316,7 @@ int main() {
   // Call the first-phase API of aclnnInplaceMaskedScatter.
   ret = aclnnInplaceMaskedScatterGetWorkspaceSize(self, mask, source, &workspaceSize, &executor);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnInplaceMaskedScatterGetWorkspaceSize failed. ERROR: %d\n", ret); return ret);
-  // Allocate device memory based on the workspaceSize calculated by the first-phase API.
+  // Allocate device memory based on the workspaceSize computed by the first-phase API.
   void* workspaceAddr = nullptr;
   if (workspaceSize > 0) {
     ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);

@@ -85,7 +85,7 @@ aclnnStatus aclnnInplaceMaskedScatter(
         <td>√</td>
       </tr>
       <tr>
-        <td>mask</td>
+        <td>mask（aclTensor*）</td>
         <td>输入</td>
         <td>输入Tensor。</td>
         <td>shape不能大于selfRef，且需要和selfRef满足Broadcast关系。selfRef或mask为空Tensor时，接口返回成功，workspaceSize=0。</td>
@@ -95,7 +95,7 @@ aclnnStatus aclnnInplaceMaskedScatter(
         <td>√</td>
       </tr>
       <tr>
-        <td>source</td>
+        <td>source（aclTensor*）</td>
         <td>输入</td>
         <td>输入Tensor。</td>
         <td>source元素数量需要由调用方保证大于等于mask广播到selfRef的shape后值为true的元素数量，接口不校验该约束；不满足时不保证计算结果的正确性，也不保证返回错误码。</td>
@@ -105,7 +105,7 @@ aclnnStatus aclnnInplaceMaskedScatter(
         <td>√</td>
       </tr>
       <tr>
-        <td>workspaceSize</td>
+        <td>workspaceSize（uint64_t*）</td>
         <td>输出</td>
         <td>返回需要在Device侧申请的workspace大小。</td>
         <td>-</td>
@@ -115,7 +115,7 @@ aclnnStatus aclnnInplaceMaskedScatter(
         <td>-</td>
       </tr>
       <tr>
-        <td>executor</td>
+        <td>executor（aclOpExecutor**）</td>
         <td>输出</td>
         <td>返回op执行器，包含了算子计算流程。</td>
         <td>-</td>

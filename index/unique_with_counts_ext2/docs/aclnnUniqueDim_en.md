@@ -23,10 +23,10 @@
 - <term>Atlas training products</term>: Not supported
 <!-- end id6 -->
 
-## Function
+## Description
 
 - Function: Deduplicates the input tensor `self` along a specified dim.
-- Example: Assume `self` is
+- Sample: Assume `self` is
 
   $$
   \begin{bmatrix}
@@ -47,10 +47,10 @@
   $$
   \begin{bmatrix}
   \begin{bmatrix}
-   2 & 1 & 2
+   1 & 2 & 1
   \end{bmatrix}\\
    \begin{bmatrix}
-   1 & 2 & 1
+   2 & 1 & 2
   \end{bmatrix}\\
   \end{bmatrix}
   $$
@@ -59,7 +59,7 @@
 
   $$
   \begin{bmatrix}
-   0 & 1 & 0
+   1 & 0 & 1
   \end{bmatrix}
   $$
 
@@ -71,9 +71,9 @@
   \end{bmatrix}
   $$
 
-## Function Prototype
+## Prototype
 
-Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). You must first call `aclnnUniqueDimGetWorkspaceSize` to obtain input parameters and calculate the required workspace size, then call `aclnnUniqueDim` to perform the computation.
+Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). You must first call `aclnnUniqueDimGetWorkspaceSize` to obtain input parameters and compute the required workspace size, then call `aclnnUniqueDim` to perform the computation.
 
 ```cpp
 aclnnStatus aclnnUniqueDimGetWorkspaceSize(
@@ -125,7 +125,7 @@ aclnnStatus aclnnUniqueDim(
     <tr>
       <td>self</td>
       <td>Input</td>
-      <td>The self in the example.</td>
+      <td>The self in the sample.</td>
       <td>-</td>
       <td>FLOAT, FLOAT16, UINT8, INT8, UINT16, INT16, UINT32, INT32, UINT64, INT64, DOUBLE, BOOL, BFLOAT16.</td>
       <td>ND</td>
@@ -135,7 +135,7 @@ aclnnStatus aclnnUniqueDim(
     <tr>
       <td>sorted</td>
       <td>Input</td>
-      <td>Indicates whether the returned output valueOut is sorted.</td>
+      <td>For the dim variant, outputs are sorted in lexicographical order. sorted does not change the output order and is retained for compatibility.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -145,7 +145,7 @@ aclnnStatus aclnnUniqueDim(
     <tr>
       <td>returnInverse</td>
       <td>Input</td>
-      <td>Indicates whether to return the position indices in valueOut of each element of self along the dim axis. Returned when True, not returned when False.</td>
+      <td>Whether to return the position indices in valueOut of each element of self along the dim axis. Returned when True, not returned when False.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -155,7 +155,7 @@ aclnnStatus aclnnUniqueDim(
     <tr>
       <td>dim</td>
       <td>Input</td>
-      <td>The dim in the example.</td>
+      <td>The dim in the sample.</td>
       <td>Specifies the dimension for the deduplication operation. The data type is INT64. The value range is [-self.dim(), self.dim()).</td>
       <td>INT64</td>
       <td>ND</td>
@@ -165,8 +165,8 @@ aclnnStatus aclnnUniqueDim(
     <tr>
       <td>valueOut</td>
       <td>Output</td>
-      <td>valueOut in the example, indicating the deduplication result.</td>
-      <td>The data type must be the same as that of self. This is a dynamic-shape output. Before execution, pre-allocate capacity for self.numel() elements. After execution, call aclGetViewShape to obtain the actual shape.</td>
+      <td>valueOut in the sample, indicating the deduplication result.</td>
+      <td>The data type must be the same as that of self. The actual shape is self.shape with the dim axis replaced by the number of unique slices K. This is a dynamic-shape output. Before execution, pre-allocate capacity for self.numel() elements. After execution, call aclGetViewShape to obtain the actual shape.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -175,8 +175,8 @@ aclnnStatus aclnnUniqueDim(
     <tr>
       <td>inverseOut</td>
       <td>Output</td>
-      <td>inverseOut in the example indicates the position index of the corresponding element in valueOut for each element of self along dim.</td>
-      <td>When returnInverse is True, pre-allocate at least self.shape[dim] elements before execution.</td>
+      <td>inverseOut in the sample indicates the position index of the corresponding element in valueOut for each element of self along dim.</td>
+      <td>When returnInverse is True, the output shape is [self.shape[dim]]. Pre-allocate at least self.shape[dim] elements before execution.</td>
       <td>INT64</td>
       <td>-</td>
       <td>-</td>
@@ -185,8 +185,8 @@ aclnnStatus aclnnUniqueDim(
     <tr>
       <td>countsOut</td>
       <td>Output</td>
-      <td>countsOut in the example indicates the number of occurrences of each element in valueOut in self.</td>
-      <td>This is a dynamic-shape output. Before execution, pre-allocate at least self.shape[dim] elements. After execution, call aclGetViewShape to obtain the actual shape.</td>
+      <td>countsOut in the sample indicates the number of occurrences of each element in valueOut in self.</td>
+      <td>The output shape is [K]. This is a dynamic-shape output. Before execution, pre-allocate at least self.shape[dim] elements. After execution, call aclGetViewShape to obtain the actual shape.</td>
       <td>INT64</td>
       <td>-</td>
       <td>-</td>
@@ -316,7 +316,7 @@ aclnnStatus aclnnUniqueDim(
 - Performance:
   - On A2, A3, and training products, if the dimension size of self along dim exceeds 200 million, performance is poor or even the execution times out.
 
-## Example
+## Examples
 
 The following sample code is for reference only. For details about compilation and execution, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
@@ -370,7 +370,7 @@ int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& 
   ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
 
-  // Calculate the strides of the contiguous tensor.
+  // Compute the strides of the contiguous tensor.
   std::vector<int64_t> strides(shape.size(), 1);
   for (int64_t i = shape.size() - 2; i >= 0; i--) {
     strides[i] = shape[i + 1] * strides[i + 1];
