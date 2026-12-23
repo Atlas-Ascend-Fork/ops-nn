@@ -1,7 +1,5 @@
 # PReluGradUpdate
 
-English | [简体中文](./README.md)
-
 ## Applicable Products
 
 |Product             |  Support  |
@@ -14,7 +12,7 @@ English | [简体中文](./README.md)
 |  <term>Atlas inference products</term>     |     ×    |
 |  <term>Atlas training products</term>    |     ×    |
 
-## Function
+## Description
 
 - Operator function: An activation function that returns a tensor with the same shape as the input tensor. When a value in the tensor is greater than or equal to 0, the value is taken; when it is less than 0, 0 is taken.
 - Formula:
@@ -101,5 +99,5 @@ None
 
 | Invocation method | Invocation sample                                                                   | Description                                                           |
 |--------------|------------------------------------------------------------------------|--------------------------------------------------------------|
-| aclnn invocation | [test_aclnn_prelu_backward](./examples/test_aclnn_prelu_backward.cpp) | Calls the PReluGradUpdate operator through the [aclnnPReluBackward](./docs/aclnnPreluBackward_en.md) interface. |
+| aclnn invocation | [test_aclnn_prelu_backward](./examples/test_aclnn_prelu_backward.cpp) | Calls the PReluGradUpdate operator through the [aclnnPReluBackward](./docs/aclnnPreluBackward_en.md) API. |
 | Graph mode | [test_geir_prelu_grad](./examples/test_geir_prelu_grad.cpp) | Invoke the PReluGrad operator by constructing a graph through the [operator IR](./op_graph/prelu_grad_proto.h). |

@@ -1,7 +1,5 @@
 # RepeatInterleaveGrad
 
-English | [简体中文](./README.md)
-
 ## Applicable Products
 
 | Product                                                         | Support |
@@ -14,7 +12,7 @@ English | [简体中文](./README.md)
 | <term>Atlas inference products</term>                             |    ×     |
 | <term>Atlas training products</term>                              |    ×   |
 
-## Function
+## Description
 
 - Operator function: The backward pass of the RepeatInterleave operator. It performs ReduceSum on the axis dimension of the y_grad tensor according to repeats.
 
@@ -68,12 +66,12 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
-- y_grad must have no more than eight dimensions.
+- y_grad must have no more than 8 dimensions.
 - repeats must be a non-empty 0D or 1D tensor.
 
 ## Invocation Description
 
 | Invocation method | Invocation sample                                                                   | Description                                                           |
 |--------------|------------------------------------------------------------------------|--------------------------------------------------------------|
-| aclnn invocation | [test_aclnn_repeat_interleave_grad](./examples/test_aclnn_repeat_interleave_grad.cpp) | Calls the RepeatInterleaveGrad operator through the [aclnnRepeatInterleaveGrad](./docs/aclnnRepeatInterleaveGrad_en.md) interface. |
+| aclnn invocation | [test_aclnn_repeat_interleave_grad](./examples/test_aclnn_repeat_interleave_grad.cpp) | Calls the RepeatInterleaveGrad operator through the [aclnnRepeatInterleaveGrad](./docs/aclnnRepeatInterleaveGrad_en.md) API. |
 | Graph-mode invocation | [test_geir_repeat_interleave_grad](./examples/test_geir_repeat_interleave_grad.cpp) | Calls the RepeatInterleaveGrad operator by building a graph through the [operator IR](./op_graph/repeat_interleave_grad_proto.h). |

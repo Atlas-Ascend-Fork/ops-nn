@@ -1,7 +1,5 @@
 # GeluMul
 
-English | [简体中文](./README.md)
-
 ## Applicable Products
 
 | Product             |  Support  |
@@ -13,14 +11,14 @@ English | [简体中文](./README.md)
 |  <term>Atlas 200I/500 A2 inference products</term>    |     ×    |
 |  <term>Atlas inference products</term>     |     ×    |
 |  <term>Atlas training products</term>    |     ×    |
-|  <term>Kirin X90 processor series products</term>    |     √    |
-|  <term>Kirin 9030 processor series products</term>    |     √    |
+|  <term>Kirin X90 processor products</term>    |     √    |
+|  <term>Kirin 9030 processor products</term>    |     √    |
 
-## Function
+## Description
 
-- Description:
+- API function:
 
-  Split the input Tensor into the left and right Tensors x1 and x2 along the last dimension, perform the GELU computation on the left x1, and multiply the computation result by x2.
+  The API splits the input tensor into x1 and x2 along the last dimension. It applies GELU to the left half x1 and multiplies the result by the right half x2.
 
 - Formula:
 
@@ -95,7 +93,7 @@ English | [简体中文](./README.md)
     </tr>
   </tbody></table>
 
-- <term>Kirin X90 processor series products</term> and <term>Kirin 9030 processor series products</term>: BFLOAT16 is not supported.
+- <term>Kirin X90 processor products</term> and <term>Kirin 9030 processor products</term>: BFLOAT16 is not supported.
 
 ## Constraints
 
@@ -105,5 +103,5 @@ In a typical scenario, the trailing axis is a multiple of 16. When the trailing 
 
 | Invocation method | Invocation sample                                                                   | Description                                                             |
 |--------------|------------------------------------------------------------------------|----------------------------------------------------------------|
-| aclnn invocation | [test_aclnn_gelu_mul](./examples/test_aclnn_gelu_mul.cpp) | Invoke the GeluMul operator through the [aclnnGeluMul](./docs/aclnnGeluMul_en.md) interface.    |
+| aclnn invocation | [test_aclnn_gelu_mul](./examples/test_aclnn_gelu_mul.cpp) | Invoke the GeluMul operator through the [aclnnGeluMul](./docs/aclnnGeluMul_en.md) API.    |
 | Graph-mode invocation | -   | Invoke the GeluMul operator by constructing a graph through the [operator IR](./op_graph/gelu_mul_proto.h). |
