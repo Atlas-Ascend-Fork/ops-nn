@@ -195,11 +195,14 @@ actual dtype is %s.",
                     op::ToString(out->GetDataType()).GetString());
             return false;
         }
-        if (out->GetDataType() == op::DataType::DT_FLOAT16 &&
-            (scale->GetDataType() != op::DataType::DT_FLOAT && scale->GetDataType() != op::DataType::DT_UINT64)) {
+        // A2/A3 上 QuantBatchMatmulV3 的 FP16 per-token 仅支持 FLOAT scale，
+        // 仅 A8W4 MSD 走 QuantBatchMatmulV4 通路支持 UINT64 scale；其余组合在首段拦截，避免落入 tiling 返回 561103。
+        if (out->GetDataType() == op::DataType::DT_FLOAT16 && scale->GetDataType() != op::DataType::DT_FLOAT &&
+            !isA8W4Msd(std::get<INDEX_X1_IN_MANDTORY_TUPLE>(mandatoryTensors),
+                       std::get<INDEX_X2_IN_MANDTORY_TUPLE>(mandatoryTensors), scale, pertokenScaleOptional)) {
             OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                    "When pertokenScaleOptional is not nullptr, out dtype is FLOAT16, scale dtype should be FLOAT \
-or UINT64, actual dtype is %s.",
+                    "When pertokenScaleOptional is not nullptr and out dtype is FLOAT16, scale dtype should be FLOAT "
+                    "(or UINT64 in A8W4 MSD scenario), actual dtype is %s.",
                     op::ToString(scale->GetDataType()).GetString());
             return false;
         }

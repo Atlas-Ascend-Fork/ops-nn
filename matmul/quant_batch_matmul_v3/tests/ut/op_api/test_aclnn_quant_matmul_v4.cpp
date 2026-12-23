@@ -585,3 +585,55 @@ TEST(l2_QuantBatchMatmulV4_310P_pertoken, pp_matmul)
                         OUTPUT(outDesc));
     EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
 }
+
+TEST(QuantBatchMatmulV4Error, RejectsUint64ScaleWithPertokenFp16OnA2A3)
+{
+    for (const auto soc : {SocVersion::ASCEND910B, SocVersion::ASCEND910_93}) {
+        SCOPED_TRACE(static_cast<int>(soc));
+        op::NpuArchManager archManager(NpuArch::DAV_2201);
+        op::SocVersionManager versionManager(soc);
+
+        TensorDesc x1Int4Desc({16, 64}, ACL_INT4, ACL_FORMAT_ND);
+        TensorDesc x2Int4Desc({64, 64}, ACL_INT4, ACL_FORMAT_ND);
+        TensorDesc x1Int8Desc({16, 64}, ACL_INT8, ACL_FORMAT_ND);
+        TensorDesc x2Int8Desc({64, 64}, ACL_INT8, ACL_FORMAT_ND);
+        TensorDesc scaleU64Desc({64}, ACL_UINT64, ACL_FORMAT_ND);
+        TensorDesc scaleFp32Desc({64}, ACL_FLOAT, ACL_FORMAT_ND);
+        TensorDesc pertokenDesc({16}, ACL_FLOAT, ACL_FORMAT_ND);
+        TensorDesc outDesc({16, 64}, ACL_FLOAT16, ACL_FORMAT_ND);
+
+        uint64_t workspaceSize = 0;
+        auto utInt4 = OP_API_UT(
+            aclnnQuantMatmulV4,
+            INPUT(x1Int4Desc, x2Int4Desc, scaleU64Desc, nullptr, pertokenDesc, nullptr, false, false), OUTPUT(outDesc));
+        EXPECT_EQ(utInt4.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+        EXPECT_EQ(workspaceSize, 0U);
+
+        workspaceSize = 0;
+        auto utInt8 = OP_API_UT(
+            aclnnQuantMatmulV4,
+            INPUT(x1Int8Desc, x2Int8Desc, scaleU64Desc, nullptr, pertokenDesc, nullptr, false, false), OUTPUT(outDesc));
+        EXPECT_EQ(utInt8.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+        EXPECT_EQ(workspaceSize, 0U);
+
+        workspaceSize = 0;
+        auto utStaticU64 = OP_API_UT(
+            aclnnQuantMatmulV4, INPUT(x1Int4Desc, x2Int4Desc, scaleU64Desc, nullptr, nullptr, nullptr, false, false),
+            OUTPUT(outDesc));
+        EXPECT_EQ(utStaticU64.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+
+        workspaceSize = 0;
+        auto utPertokenFp32 = OP_API_UT(
+            aclnnQuantMatmulV4,
+            INPUT(x1Int4Desc, x2Int4Desc, scaleFp32Desc, nullptr, pertokenDesc, nullptr, false, false),
+            OUTPUT(outDesc));
+        EXPECT_EQ(utPertokenFp32.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+
+        workspaceSize = 0;
+        auto utInt8PertokenFp32 = OP_API_UT(
+            aclnnQuantMatmulV4,
+            INPUT(x1Int8Desc, x2Int8Desc, scaleFp32Desc, nullptr, pertokenDesc, nullptr, false, false),
+            OUTPUT(outDesc));
+        EXPECT_EQ(utInt8PertokenFp32.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+    }
+}
