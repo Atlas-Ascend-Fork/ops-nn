@@ -167,8 +167,8 @@ aclnnStatus aclnnRepeatInterleaveInt(
         <td>self或out存在空指针。</td>
       </tr>
       <tr>
-        <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
-        <td rowspan="4">161002</td>
+        <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
+        <td rowspan="5">161002</td>
         <td>self的数据类型不在支持范围内。</td>
       </tr>
       <tr>
@@ -179,6 +179,9 @@ aclnnStatus aclnnRepeatInterleaveInt(
       </tr>
       <tr>
         <td>self的维度数超过8。</td>
+      </tr>
+      <tr>
+        <td>repeatInterleave计算的结果与out的shape不一致。</td>
       </tr>
     </tbody></table>
 

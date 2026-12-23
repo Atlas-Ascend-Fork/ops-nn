@@ -733,6 +733,7 @@ aclnnStatus aclnnRepeatInterleaveIntGetWorkspaceSize(const aclTensor* self, int6
         auto flattenShape = GetFlattenShape(selfContiguous, uniqueExecutor.get());
         auto flattenSelf = l0op::Reshape(selfContiguous, flattenShape, uniqueExecutor.get());
         CHECK_RET(flattenSelf != nullptr, ACLNN_ERR_INNER_NULLPTR);
+        CHECK_RET(CheckRepeatresOutShape(flattenSelf, out), ACLNN_ERR_PARAM_INVALID);
         auto viewcopyResult = l0op::ViewCopy(flattenSelf, out, uniqueExecutor.get());
         CHECK_RET(viewcopyResult != nullptr, ACLNN_ERR_INNER_NULLPTR);
         *workspaceSize = uniqueExecutor->GetWorkspaceSize();

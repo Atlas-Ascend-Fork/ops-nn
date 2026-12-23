@@ -169,8 +169,8 @@ aclnnStatus aclnnRepeatInterleaveInt(
         <td>self or out contains a null pointer.</td>
       </tr>
       <tr>
-        <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
-        <td rowspan="4">161002</td>
+        <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
+        <td rowspan="5">161002</td>
         <td>The data type of self is not in the supported range.</td>
       </tr>
       <tr>
@@ -181,6 +181,9 @@ aclnnStatus aclnnRepeatInterleaveInt(
       </tr>
       <tr>
         <td>The number of dimensions of self exceeds 8.</td>
+      </tr>
+      <tr>
+        <td>The result of the repeatInterleave computation is inconsistent with the shape of out.</td>
       </tr>
     </tbody></table>
 

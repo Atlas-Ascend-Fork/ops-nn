@@ -110,3 +110,17 @@ TEST_F(l2_repeat_interleave_int_test, zero_repeats_invalid_output)
     test_run_invalid({2, 4}, ACL_FLOAT, ACL_FORMAT_ND, {-1, 1}, 0, 0, {0, 4}, ACL_FLOAT, ACL_FORMAT_ND);
     test_run_invalid({2, 4}, ACL_FLOAT, ACL_FORMAT_ND, {-1, 1}, 0, 0, {4}, ACL_FLOAT, ACL_FORMAT_ND);
 }
+
+// repeats==1 fast path: out shape must still equal the flattened self shape.
+TEST_F(l2_repeat_interleave_int_test, scalar_repeat_validates_out_shape)
+{
+    // valid: out shape equals the flattened self shape
+    test_run({2, 3}, ACL_FLOAT, ACL_FORMAT_ND, {-1, 1}, 1, 6, {6}, ACL_FLOAT, ACL_FORMAT_ND);
+    test_run({1, 4}, ACL_FLOAT, ACL_FORMAT_ND, {-1, 1}, 1, 4, {4}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    // invalid: out shape differs from the flattened self shape
+    test_run_invalid({2, 3}, ACL_FLOAT, ACL_FORMAT_ND, {-1, 1}, 1, 6, {5}, ACL_FLOAT, ACL_FORMAT_ND);
+    test_run_invalid({2, 3}, ACL_FLOAT, ACL_FORMAT_ND, {-1, 1}, 1, 6, {2, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    test_run_invalid({1, 4}, ACL_FLOAT, ACL_FORMAT_ND, {-1, 1}, 1, 4, {1, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    test_run_invalid({2, 3}, ACL_FLOAT, ACL_FORMAT_ND, {-1, 1}, 1, 5, {5}, ACL_FLOAT, ACL_FORMAT_ND);
+}
