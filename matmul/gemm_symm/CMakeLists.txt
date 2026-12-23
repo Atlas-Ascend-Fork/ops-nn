@@ -10,6 +10,7 @@
 
 add_all_modules_sources(
     ACLNNTYPE aclnn_exclude
+    DEPENDENCIES inplace_gemm_symm
 )
 
 add_kernel_sources(

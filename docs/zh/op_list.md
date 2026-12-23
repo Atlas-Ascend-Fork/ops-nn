@@ -3285,7 +3285,7 @@
     <td>✓</td>
     <td>✗</td>
     <td>AI Core</td>
-    <td>计算Y = alpha * (A @ B) + beta * C，调用方保证A @ B对称，支持float16、bfloat16和Ascend950。</td>
+    <td>通过isInplace选择输出对称（写独立输出Y）或输入对称（原地更新C）模式的对称矩阵乘。</td>
   </tr>
   <tr>
     <td>matmul</td>

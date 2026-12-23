@@ -237,6 +237,7 @@
 - [aclnnGeluQuant](../../activation/gelu_quant/docs/aclnnGeluQuant_en.md)
 - [aclnnGeluV2](../../activation/gelu_v2/docs/aclnnGeluV2_en.md)
 - [aclnnGemm](../../matmul/gemm/docs/aclnnGemm_en.md)
+- [aclnnGemmSymm](../../matmul/gemm_symm/docs/aclnnGemmSymm_en.md)
 - [aclnnGemmSyrk](../../matmul/gemm_syrk/docs/aclnnGemmSyrk_en.md)
 - [aclnnGemmaRmsNorm](../../norm/gemma_rms_norm/docs/aclnnGemmaRmsNorm_en.md)
 - [aclnnGlu](../../activation/glu/docs/aclnnGlu_en.md)

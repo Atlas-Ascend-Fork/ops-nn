@@ -24,7 +24,7 @@ std::vector<std::pair<std::string, Ops::NN::AnyValue>> Attrs(bool transA, bool t
             {"beta", Ops::NN::AnyValue::CreateFrom<float>(1.0F)},
             {"transpose_a", Ops::NN::AnyValue::CreateFrom<bool>(transA)},
             {"transpose_b", Ops::NN::AnyValue::CreateFrom<bool>(transB)},
-            {"symm_type", Ops::NN::AnyValue::CreateFrom<std::string>("full")},
+            {"fill_mode", Ops::NN::AnyValue::CreateFrom<std::string>("full")},
             {"op_impl_mode", Ops::NN::AnyValue::CreateFrom<int64_t>(0x1)}};
 }
 

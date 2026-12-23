@@ -3197,7 +3197,7 @@ All operator categories and operators provided by the project are as follows:
     <td>✓</td>
     <td>✗</td>
     <td>AI Core</td>
-    <td>Computes Y = alpha * (A @ B) + beta * C, with the caller guaranteeing that A @ B is symmetric; supports float16, bfloat16, and Ascend950.</td>
+    <td>Symmetric matrix multiply with isInplace selecting output-symmetric (writes independent output Y) or input-symmetric (updates C in place) mode.</td>
   </tr>
   <tr>
     <td>matmul</td>

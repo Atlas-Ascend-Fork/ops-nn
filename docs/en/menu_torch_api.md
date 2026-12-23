@@ -36,4 +36,5 @@
 - [transpose_quant_batch_mat_mul](../../matmul/transpose_quant_batch_mat_mul/docs/torchapi_transpose_quant_batch_mat_mul_en.md)
 - [transpose_batch_mat_mul](../../matmul/transpose_batch_mat_mul/docs/torchapi_transpose_batch_mat_mul_en.md)
 - [gemm_syrk](../../matmul/gemm_syrk/docs/torchapi_gemm_syrk_en.md)
+- [gemm_symm](../../matmul/gemm_symm/docs/torchapi_gemm_symm_en.md)
 - [quant_max](../../quant/quant_max_v2/docs/torchapi_quant_max_en.md)

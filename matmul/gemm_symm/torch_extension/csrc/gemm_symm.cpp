@@ -23,7 +23,7 @@ namespace {
 aclTensor* CreateAclTensorND(const at::Tensor& tensor)
 {
     static const auto aclCreateTensor = GET_OP_API_FUNC(CreateTensor);
-    TORCH_CHECK(aclCreateTensor != nullptr, "aclCreateTensor is not available");
+    TORCH_CHECK(aclCreateTensor != nullptr, "aclCreateTensor is not available.");
     const aclDataType aclType = ConvertToAclDataType(tensor.scalar_type());
     const auto sizes = tensor.sizes();
     const auto strides = tensor.strides();
@@ -36,23 +36,48 @@ aclTensor* CreateAclTensorND(const at::Tensor& tensor)
 aclScalar* CreateFloatScalar(float value)
 {
     static const auto aclCreateScalar = GET_OP_API_FUNC(CreateScalar);
-    TORCH_CHECK(aclCreateScalar != nullptr, "aclCreateScalar is not available");
+    TORCH_CHECK(aclCreateScalar != nullptr, "aclCreateScalar is not available.");
     aclScalar* scalar = aclCreateScalar(&value, ACL_FLOAT);
-    TORCH_CHECK(scalar != nullptr, "aclCreateScalar failed");
+    TORCH_CHECK(scalar != nullptr, "aclCreateScalar failed.");
     return scalar;
+}
+
+void CheckTensorND(const at::Tensor& tensor, const char* name)
+{
+    TORCH_CHECK(at_npu::native::get_npu_format(tensor) != ACL_FORMAT_FRACTAL_NZ, name,
+                " must be ND format, FRACTAL_NZ is not supported.");
 }
 
 } // namespace
 
-at::Tensor gemm_symm(const at::Tensor& a, const at::Tensor& b, const c10::optional<at::Tensor>& c, double alpha,
-                     double beta, bool transposeA, bool transposeB, const std::string& symmType, int64_t cubeMathType)
+at::Tensor gemm_symm(const at::Tensor& a, const at::Tensor& b, const at::Tensor& c, double alpha, double beta,
+                     bool transposeA, bool transposeB, bool isInplace, const std::string& fillMode,
+                     const std::string& side, int64_t cubeMathType)
 {
-    TORCH_CHECK(a.device().type() == at::kPrivateUse1 && b.device() == a.device(), "a and b must be on the same NPU");
-    const bool supported = a.scalar_type() == at::kHalf || a.scalar_type() == at::kBFloat16;
-    TORCH_CHECK(supported && b.scalar_type() == a.scalar_type(), "a and b must both be float16 or both be bfloat16");
-    TORCH_CHECK(symmType == "full", "symm_type only supports full");
+    TORCH_CHECK(a.device().type() == at::kPrivateUse1 && b.device() == a.device(), "a and b must be on the same NPU.");
+    TORCH_CHECK(cubeMathType >= 0 && cubeMathType <= 4, "cube_math_type must be in [0, 4].");
+    CheckTensorND(a, "a");
+    CheckTensorND(b, "b");
+    const bool inplace = isInplace;
+    const bool dtypeSupported = a.scalar_type() == at::kHalf || a.scalar_type() == at::kBFloat16 ||
+                                (inplace && a.scalar_type() == at::kFloat);
+    TORCH_CHECK(dtypeSupported && b.scalar_type() == a.scalar_type(),
+                "a and b must have the same dtype: float16/bfloat16, or float32 for is_inplace=true (HF32).");
+    if (inplace) {
+        TORCH_CHECK(fillMode == "up" || fillMode == "low", "fill_mode only supports up/low when is_inplace=true.");
+        TORCH_CHECK(side == "left",
+                    "side only supports left when is_inplace=true; right is temporarily not supported.");
+    } else {
+        TORCH_CHECK(fillMode == "full", "fill_mode must be full when is_inplace=false.");
+        TORCH_CHECK(side == "out", "side must be out when is_inplace=false.");
+    }
     const int64_t m = transposeA ? a.size(-1) : a.size(-2);
-    at::Tensor y = a.dim() == 3 ? at::empty({a.size(0), m, m}, a.options()) : at::empty({m, m}, a.options());
+    // inplace: the result is written back into c in place, so the output IS c
+    // (aclnn is called with y = nullptr); no extra at::Tensor / aclTensor is built.
+    // non-inplace: allocate an independent symmetric [..., m, m] output.
+    at::Tensor y = inplace ?
+                       c :
+                       (a.dim() == 3 ? at::empty({a.size(0), m, m}, a.options()) : at::empty({m, m}, a.options()));
 
     const c10::OptionalDeviceGuard deviceGuard(a.device());
     static const auto getWorkspaceSizeAddr = GetOpApiFuncAddr("aclnnGemmSymmGetWorkspaceSize");
@@ -69,15 +94,12 @@ at::Tensor gemm_symm(const at::Tensor& a, const at::Tensor& b, const c10::option
         aclrtUseStreamResInCurrentThread(aclStream);
     }
 
+    TORCH_CHECK(c.device() == a.device() && c.scalar_type() == a.scalar_type(), "c must match a in dtype and device.");
+    CheckTensorND(c, "c");
     aclTensor* aclA = CreateAclTensorND(a);
     aclTensor* aclB = CreateAclTensorND(b);
-    aclTensor* aclC = nullptr;
-    if (c.has_value() && c->defined()) {
-        TORCH_CHECK(c->device() == a.device() && c->scalar_type() == a.scalar_type(),
-                    "c must match a in dtype and device");
-        aclC = CreateAclTensorND(*c);
-    }
-    aclTensor* aclY = CreateAclTensorND(y);
+    aclTensor* aclC = CreateAclTensorND(c);
+    aclTensor* aclY = inplace ? nullptr : CreateAclTensorND(y);
     aclScalar* aclAlpha = CreateFloatScalar(static_cast<float>(alpha));
     aclScalar* aclBeta = CreateFloatScalar(static_cast<float>(beta));
 
@@ -85,7 +107,9 @@ at::Tensor gemm_symm(const at::Tensor& a, const at::Tensor& b, const c10::option
         Release(aclA);
         Release(aclB);
         Release(aclC);
-        Release(aclY);
+        if (aclY != nullptr) {
+            Release(aclY);
+        }
         Release(aclAlpha);
         Release(aclBeta);
     };
@@ -103,15 +127,15 @@ at::Tensor gemm_symm(const at::Tensor& a, const at::Tensor& b, const c10::option
     ApplyDeterministicConfig();
     uint64_t workspaceSize = 0;
     aclOpExecutor* executor = nullptr;
-    using GetWs = int (*)(aclTensor*, aclTensor*, aclTensor*, aclTensor*, aclScalar*, aclScalar*, bool, bool,
-                          const char*, int8_t, uint64_t*, aclOpExecutor**);
+    using GetWs = int (*)(aclTensor*, aclTensor*, aclTensor*, aclTensor*, aclScalar*, aclScalar*, bool, bool, bool,
+                          const char*, const char*, int8_t, uint64_t*, aclOpExecutor**);
     auto getWs = reinterpret_cast<GetWs>(getWorkspaceSizeAddr);
-    int status = getWs(aclA, aclB, aclC, aclY, aclAlpha, aclBeta, transposeA, transposeB, symmType.c_str(),
-                       static_cast<int8_t>(cubeMathType), &workspaceSize, &executor);
+    int status = getWs(aclA, aclB, aclC, aclY, aclAlpha, aclBeta, transposeA, transposeB, isInplace, fillMode.c_str(),
+                       side.c_str(), static_cast<int8_t>(cubeMathType), &workspaceSize, &executor);
     if (status != 0) {
         releaseHost();
         unInitMem();
-        TORCH_CHECK(false, "aclnnGemmSymmGetWorkspaceSize failed, detail:", aclGetRecentErrMsg());
+        TORCH_CHECK(false, "aclnnGemmSymmGetWorkspaceSize failed, detail:", aclGetRecentErrMsg(), ".");
     }
 
     void* workspaceAddr = nullptr;
@@ -134,14 +158,16 @@ at::Tensor gemm_symm(const at::Tensor& a, const at::Tensor& b, const c10::option
         Release(aclA);
         Release(aclB);
         Release(aclC);
-        Release(aclY);
+        if (aclY != nullptr) {
+            Release(aclY);
+        }
         Release(aclAlpha);
         Release(aclBeta);
         auto releaseMem = reinterpret_cast<ReleaseHugeMem>(releaseMemAddr);
         if (releaseMem != nullptr) {
             releaseMem(nullptr, false);
         }
-        TORCH_CHECK(apiStatus == 0, "aclnnGemmSymm failed, detail:", aclGetRecentErrMsg());
+        TORCH_CHECK(apiStatus == 0, "aclnnGemmSymm failed, detail:", aclGetRecentErrMsg(), ".");
         return apiStatus;
     };
     at_npu::native::OpCommand cmd;
@@ -150,9 +176,7 @@ at::Tensor gemm_symm(const at::Tensor& a, const at::Tensor& b, const c10::option
     cmd.Run();
     c10_npu::NPUCachingAllocator::recordStream(a.storage().data_ptr(), npuStream);
     c10_npu::NPUCachingAllocator::recordStream(b.storage().data_ptr(), npuStream);
-    if (c.has_value() && c->defined()) {
-        c10_npu::NPUCachingAllocator::recordStream(c->storage().data_ptr(), npuStream);
-    }
+    c10_npu::NPUCachingAllocator::recordStream(c.storage().data_ptr(), npuStream);
     c10_npu::NPUCachingAllocator::recordStream(y.storage().data_ptr(), npuStream);
     if (workspaceTensor.defined()) {
         c10_npu::NPUCachingAllocator::recordStream(workspaceTensor.storage().data_ptr(), npuStream);
