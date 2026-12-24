@@ -31,8 +31,8 @@ constexpr uint32_t UB_RESERVE_SIZE = 1024;
 constexpr int64_t MAX_BLOCK_COUNT = 4095;
 // stage1 HW 分块长度上限（元素）
 constexpr int64_t SPLIT_C_PER_G_HW_FACTOR_MAX = 2048;
-// workspace 段数：wsDs/wsDb/wsDgamma 三段，c2/c3 两行
-constexpr int64_t WS_NC_BUF_COUNT = 3;
+// workspace 的 NC 段数（wsDs、wsDb）
+constexpr int64_t WS_NC_BUF_COUNT = 2;
 constexpr int64_t WS_NG_BUF_COUNT = 2;
 constexpr int64_t CONST_ONE = 1;
 constexpr int64_t CONST_TWO = 2;
@@ -165,9 +165,12 @@ uint64_t GroupNormGradCpgHwRecomputeTiling::GetTilingKey() const
 
 ge::graphStatus GroupNormGradCpgHwRecomputeTiling::GetWorkspaceSize()
 {
-    // workspace布局（float元素）：wsDs[NC] | wsDb[NC] | wsDgamma[NC] | c2[NG] | c3[NG]
-    workSpaceSize_ = WS_NC_BUF_COUNT * (commonParams.N * commonParams.C) +
-                     WS_NG_BUF_COUNT * (commonParams.N * commonParams.G);
+    // workspace布局（float元素）：wsDs[NC] | wsDb[NC] | c2[NG] | c3[NG]，c2/c3 仅 dx_is_require 为 true 时申请
+    int64_t nc = commonParams.N * commonParams.C;
+    workSpaceSize_ = WS_NC_BUF_COUNT * nc;
+    if (commonParams.dxIsRequire) {
+        workSpaceSize_ += WS_NG_BUF_COUNT * (commonParams.N * commonParams.G);
+    }
     auto workspaces = context_->GetWorkspaceSizes(1);
     OP_CHECK_NULL_WITH_CONTEXT(context_, workspaces);
     size_t usrWorkspaceSize = static_cast<size_t>(workSpaceSize_) * FLOAT_DTYPE_BYTES;

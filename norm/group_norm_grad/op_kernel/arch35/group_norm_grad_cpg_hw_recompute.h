@@ -303,18 +303,19 @@ __aicore__ inline void GroupNormGradCpgHwRecompute<T, U>::Init(GM_ADDR dy, GM_AD
     gammaInTensorGM.SetGlobalBuffer((__gm__ U*)gamma, C);
     dgammaOutTensorGM.SetGlobalBuffer((__gm__ U*)dgamma, C);
     dbetaOutTensorGM.SetGlobalBuffer((__gm__ U*)dbeta, C);
-    // workspace 布局
+    // workspace 布局：wsDs[NC]（stage2 起复用为 wsDgamma） | wsDb[NC] | c2[NG] | c3[NG]，c2/c3 仅 dxIsRequire 时有效
     int64_t NC = N * C;
     __gm__ float* wsDs = (__gm__ float*)workspaceAddr_;
     __gm__ float* wsDb = wsDs + NC;
-    __gm__ float* wsDgamma = wsDb + NC;
-    __gm__ float* wsC2 = wsDgamma + NC;
+    __gm__ float* wsC2 = wsDb + NC;
     __gm__ float* wsC3 = wsC2 + NG;
     dsWorkspaceGM.SetGlobalBuffer(wsDs, NC);
     dbWorkspaceGM.SetGlobalBuffer(wsDb, NC);
-    dgammaWorkspaceGM.SetGlobalBuffer(wsDgamma, NC);
-    c2GM.SetGlobalBuffer(wsC2, NG);
-    c3GM.SetGlobalBuffer(wsC3, NG);
+    dgammaWorkspaceGM.SetGlobalBuffer(wsDs, NC);
+    if (dxIsRequire) {
+        c2GM.SetGlobalBuffer(wsC2, NG);
+        c3GM.SetGlobalBuffer(wsC3, NG);
+    }
 }
 
 template <typename T, typename U>
