@@ -39,6 +39,8 @@ constexpr int IDX_0 = 0;
 constexpr int IDX_1 = 1;
 constexpr int IDX_2 = 2;
 constexpr int IDX_3 = 3;
+constexpr int64_t MIN_X_DIM_NUM = 1;
+constexpr int64_t MAX_X_DIM_NUM = 7;
 
 static bool CheckNotNull(const aclTensor* x1, const aclTensor* x2, const aclTensor* gamma, aclTensor* yOut,
                          aclTensor* xOut, aclTensor* scaleOut, bool outputRstd, aclTensor* rstdOut)
@@ -134,8 +136,9 @@ static aclnnStatus CheckShape(const aclTensor* x1, const aclTensor* x2, const ac
     const Shape& xShape = x1->GetViewShape();
     const Shape& gammaShape = gamma->GetViewShape();
     const int64_t xDimNum = static_cast<int64_t>(xShape.GetDimNum());
-    if (xDimNum < 1 || xDimNum > 7) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "x1 rank must be in [1, 7], but got %ld.", xDimNum);
+    if (xDimNum < MIN_X_DIM_NUM || xDimNum > MAX_X_DIM_NUM) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "x1 rank must be in [%ld, %ld], but got %ld.", MIN_X_DIM_NUM, MAX_X_DIM_NUM,
+                xDimNum);
         return ACLNN_ERR_PARAM_INVALID;
     }
     if (x2->GetViewShape() != xShape) {
