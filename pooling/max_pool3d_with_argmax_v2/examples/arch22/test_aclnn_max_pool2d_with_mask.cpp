@@ -153,14 +153,14 @@ int main()
         LOG_PRINT("result[%ld] is: %f\n", i, resultData[i]);
     }
 
-    size = GetShapeSize(indicesShape);
-    std::vector<int8_t> indicesResultData(size, 0);
+    // Atlas A2系列产品、Atlas A3系列产品上，本例使用2×2窗口，每个输出元素对应一个INT32索引。
+    std::vector<int32_t> indicesResultData(size, 0);
     ret = aclrtMemcpy(indicesResultData.data(), indicesResultData.size() * sizeof(indicesResultData[0]),
                       indicesDeviceAddr, size * sizeof(indicesResultData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy indices result from device to host failed. ERROR: %d\n", ret);
               return ret);
     for (int64_t i = 0; i < size; i++) {
-        LOG_PRINT("result[%ld] is: %d\n", i, indicesResultData[i]);
+        LOG_PRINT("indices[%ld] is: %d\n", i, indicesResultData[i]);
     }
 
     // 6. 释放aclTensor和aclScalar，需要根据具体API的接口定义修改

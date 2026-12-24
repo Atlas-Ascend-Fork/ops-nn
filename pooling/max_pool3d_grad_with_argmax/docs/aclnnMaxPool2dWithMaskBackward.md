@@ -104,7 +104,7 @@ aclnnStatus aclnnMaxPool2dWithMaskBackward(
     <td>indices</td>
     <td>输入</td>
     <td>正向输出的索引。</td>
-    <td>最大值在mask的kernel位置的bit值组成的Tensor。</td>
+    <td>原样传入aclnnMaxPool2dWithMask输出的INT8容器indices，编码方式取决于产品和池化窗口大小。</td>
     <td>INT8</td>
     <td>NCHW</td>
     <td>4</td>
@@ -310,7 +310,8 @@ aclnnStatus aclnnMaxPool2dWithMaskBackward(
 
 ## 调用示例
 
-示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
+<!-- npu="A3,910b" id14 -->
+本示例适用于Atlas A2系列产品、Atlas A3系列产品，使用2×2池化窗口，两个最大值在输入通道内的展平下标分别为0和6，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
 ```cpp
 #include <cstdio>
@@ -404,7 +405,8 @@ int main() {
   std::vector<float> gradOutHostData = {0.4757, 0.1726};
   std::vector<float> selfHostData = {0.0850, -0.5147, -0.0212, -0.5654, -0.3222, 0.5847, 1.7510, 0.9954, 0.1842, 0.8392, 0.4835, 0.9213};
   std::vector<int8_t> indicesHostData(256, 0);
-  std::fill_n(indicesHostData.begin(), 32, -1);
+  // 按小端INT32编码索引0和6。
+  indicesHostData[4] = 6;
   std::vector<float> gradInHostData = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 
   // 创建gradOut aclTensor
@@ -479,3 +481,8 @@ int main() {
   return 0;
 }
 ```
+<!-- end id14 -->
+
+<!-- npu="910" id15 -->
+Atlas训练系列产品上，请将aclnnMaxPool2dWithMask输出的位图直接传给反向接口。
+<!-- end id15 -->

@@ -31,8 +31,11 @@ extern "C" {
  * @param [in] ceilMode: aclIntArray类型， 为true时用上取整的方法计算输出形状，默认向下取整。
  * @param [in] out: npu device侧的aclTensor，数据类型支持float16、float32、bfloat16（仅昇腾910B
  * AI处理器、昇腾910_93 AI处理器支持）， 数据格式支持NCHW(ND)， 支持非连续的Tensor。
- * @param [in] indices: npu
- * device侧的aclTensor，最大值在求mask的kernel位置的bit值组成的Tensor，数据类型支持int8，数据格式支持NCHW(ND)，
+ * @param [out] indices: npu
+ * device侧保存最大值位置的INT8容器。Atlas A2系列产品、Atlas A3系列产品上，窗口非1×1时，
+ * 前4*N*C*Hout*Wout字节按输出顺序连续存放小端INT32展平索引（h*Win+w，3维输入取N=1），
+ * 其余字节未定义，不应读取。其他场景使用窗口内位置位图。
+ * 数据格式支持NCHW(ND)，
  * 支持非连续的Tensor。
  * @param [out] workspace_size: 返回用户需要在npu device侧申请的workspace大小。
  * @param [out] executor: 返回op执行器，包含算子计算流程。

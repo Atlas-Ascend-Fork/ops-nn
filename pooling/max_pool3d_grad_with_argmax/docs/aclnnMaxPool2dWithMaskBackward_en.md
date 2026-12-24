@@ -103,7 +103,7 @@ aclnnStatus aclnnMaxPool2dWithMaskBackward(
     <td>indices</td>
     <td>Input</td>
     <td>Indices output by forward propagation.</td>
-    <td>Tensor composed of bit values indicating the kernel positions where the maximum values are located.</td>
+    <td>Pass the INT8 indices tensor returned by aclnnMaxPool2dWithMask unchanged. Its encoding depends on the product and kernel size.</td>
     <td>INT8</td>
     <td>NCHW</td>
     <td>4</td>
@@ -309,7 +309,8 @@ aclnnStatus aclnnMaxPool2dWithMaskBackward(
 
 ## Example
 
-The following sample code is for reference only. For details about compilation and execution, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
+<!-- npu="A3,910b" id14 -->
+This sample uses a 2 x 2 kernel on Atlas A2 or A3 products. The two maxima have flattened input indices 0 and 6. For details about compilation and execution, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
 ```Cpp
 #include <cstdio>
@@ -403,7 +404,8 @@ int main() {
   std::vector<float> gradOutHostData = {0.4757, 0.1726};
   std::vector<float> selfHostData = {0.0850, -0.5147, -0.0212, -0.5654, -0.3222, 0.5847, 1.7510, 0.9954, 0.1842, 0.8392, 0.4835, 0.9213};
   std::vector<int8_t> indicesHostData(256, 0);
-  std::fill_n(indicesHostData.begin(), 32, -1);
+  // Encode indices 0 and 6 as little-endian INT32 values.
+  indicesHostData[4] = 6;
   std::vector<float> gradInHostData = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 
   // Create gradOut aclTensor.
@@ -478,3 +480,8 @@ int main() {
   return 0;
 }
 ```
+<!-- end id14 -->
+
+<!-- npu="910" id15 -->
+On Atlas training products, pass the bitmap returned by aclnnMaxPool2dWithMask directly to the backward API.
+<!-- end id15 -->

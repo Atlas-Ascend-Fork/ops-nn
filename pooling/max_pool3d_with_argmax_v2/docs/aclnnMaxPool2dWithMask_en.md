@@ -26,7 +26,7 @@
 ## Function
 
 - Description:
-For the input channel of the input signal, performs 2D max pooling, outputting the pooled values out and indices (computed using mask semantics, referring to the mask information that records the position of the maximum value during pooling).
+Performs 2D max pooling on each input channel. The output tensor out contains the maximum values, and indices records their positions.
 
 - Formula:
 
@@ -47,6 +47,18 @@ For the input channel of the input signal, performs 2D max pooling, outputting t
     $$
     [N, C, H_{indices}, W_{indices}]=[N,C,k_h \times k_w,   (\lceil{\frac{H_{out} \times W_{out}}{16}}\rceil+1) \times 2 \times 16]
     $$
+
+    The formula specifies the size of the INT8 buffer. For a 3D input, omit the batch dimension and use $N=1$ when calculating the byte count.
+
+    <!-- npu="A3,910b" id12 -->
+    - On Atlas A2 and A3 products with a kernel other than $1 \times 1$, the first $4 \times N \times C \times H_{out} \times W_{out}$ bytes contain contiguous little-endian INT32 argmax indices in output order (NCHW). Each index is the zero-based offset $h_{in} \times W_{in} + w_{in}$ within the corresponding input channel. Here, $h_{in}$ and $w_{in}$ are the row and column of the maximum value in the input channel. The remaining bytes are undefined. Do not read them.
+    - On Atlas A2 and A3 products with a $1 \times 1$ kernel, indices stores a bitmap of maximum positions within the pooling window.
+    <!-- end id12 -->
+    <!-- npu="910,310p" id13 -->
+    - On Atlas training and inference products, indices stores a bitmap of maximum positions within the pooling window for all supported kernel sizes.
+    <!-- end id13 -->
+
+    Pass indices unchanged to aclnnMaxPool2dWithMaskBackward.
 
 ## Function Prototype
 
@@ -172,8 +184,8 @@ aclnnStatus aclnnMaxPool2dWithMask(
     <tr>
       <td>indices</td>
       <td>Output</td>
-      <td>A tensor composed of index positions of maximum values (with mask semantics).</td>
-      <td>The shape is derived from the preceding formula. The values are custom mask values.</td>
+      <td>An INT8 buffer that stores the positions of the maximum values.</td>
+      <td>Use the buffer shape and encoding described above.</td>
       <td>INT8.</td>
       <td>NCHW/ND</td>
       <td>3-4</td>
@@ -349,7 +361,8 @@ $$s_w >= (W_{in} + padding\_size) / (W_{out} - 1)$$
 
 ## Example
 
-The following sample code prints the pooled values of out and the mask values of indices after running. It is for reference only. For details about compilation and execution, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
+<!-- npu="A3,910b" id14 -->
+This sample runs on Atlas A2 and A3 products with a little-endian host. It prints the pooled values and their flattened input indices. It is for reference only. For details about compilation and execution, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
 ```Cpp
 #include <cstdio>
@@ -489,13 +502,13 @@ int main() {
     LOG_PRINT("result[%ld] is: %f\n", i, resultData[i]);
   }
 
-  size = GetShapeSize(indicesShape);
-  std::vector<int8_t> indicesResultData(size, 0);
+  // Read one INT32 index per output element for this 2 x 2 kernel.
+  std::vector<int32_t> indicesResultData(size, 0);
   ret = aclrtMemcpy(indicesResultData.data(), indicesResultData.size() * sizeof(indicesResultData[0]), indicesDeviceAddr,
                     size * sizeof(indicesResultData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy indices result from device to host failed. ERROR: %d\n", ret); return ret);
   for (int64_t i = 0; i < size; i++) {
-    LOG_PRINT("result[%ld] is: %d\n", i, indicesResultData[i]);
+    LOG_PRINT("indices[%ld] is: %d\n", i, indicesResultData[i]);
   }
 
   // 6. Release the aclTensor and aclScalar. Modify the code based on the specific API definition.
@@ -516,3 +529,8 @@ int main() {
   return 0;
 }
 ```
+<!-- end id14 -->
+
+<!-- npu="910,310p" id15 -->
+On Atlas training and inference products, do not read indices as INT32 indices.
+<!-- end id15 -->

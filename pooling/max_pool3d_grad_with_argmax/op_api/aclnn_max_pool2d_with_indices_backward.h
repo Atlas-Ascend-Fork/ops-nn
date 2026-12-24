@@ -28,7 +28,7 @@ extern "C" {
  * @param [in] self: npu device侧的aclTensor，数据类型支持float16、float32（仅昇腾910B AI处理器支持）,
  * 数据格式支持NCHW(CHW)， 支持非连续的Tensor。
  * @param [in] indices: npu
- * device侧的aclTensor，最大值在求mask的kernel位置的bit值组成的Tensor，数据类型支持int8，数据格式支持NCHW(CHW)，
+ * 原样传入aclnnMaxPool2dWithMask输出的INT8容器，数据格式支持NCHW(CHW)，
  * 支持非连续的Tensor。
  * @param [in] kernelSize: aclIntArray类型， 表示最大池化的窗口大小。
  * @param [in] stride: aclIntArray类型， 窗口移动的步长。

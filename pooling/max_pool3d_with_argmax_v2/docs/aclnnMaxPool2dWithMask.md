@@ -27,7 +27,7 @@
 ## 功能说明
 
 - 接口功能：
-对于输入信号的输入通道，提供2维最大池化（max pooling）操作，输出池化后的值out和索引indices（采用mask语义计算得出，指在池化过程中记录最大值所在位置的掩码信息）。
+对输入的每个通道执行二维最大池化（max pooling），输出池化后的最大值out及其位置信息indices。
 
 - 计算公式：
 
@@ -48,6 +48,18 @@
     $$
     [N, C, H_{indices}, W_{indices}]=[N,C,k_h \times k_w,   (\lceil{\frac{H_{out} \times W_{out}}{16}}\rceil+1) \times 2 \times 16]
     $$
+
+    上述公式表示INT8容器的大小。输入为3维时，省略批次维度，计算字节数时取$N=1$。
+
+    <!-- npu="A3,910b" id12 -->
+    - Atlas A2系列产品、Atlas A3系列产品上，池化窗口非$1 \times 1$时，前$4 \times N \times C \times H_{out} \times W_{out}$字节按输出元素顺序（NCHW）连续存放小端INT32 argmax索引。每个索引为最大值在对应输入通道内从0开始的展平下标$h_{in} \times W_{in} + w_{in}$，其中$h_{in}$和$w_{in}$分别为最大值在输入通道内的行、列下标。其余字节未定义，不应读取。
+    - Atlas A2系列产品、Atlas A3系列产品上，池化窗口为$1 \times 1$时，indices以位图记录最大值在池化窗口内的位置。
+    <!-- end id12 -->
+    <!-- npu="910,310p" id13 -->
+    - Atlas训练系列产品、Atlas推理系列产品上，所有支持的池化窗口均使用位图记录最大值在窗口内的位置。
+    <!-- end id13 -->
+
+    调用aclnnMaxPool2dWithMaskBackward时，请原样传入正向输出的indices。
 
 ## 函数原型
 
@@ -173,8 +185,8 @@ aclnnStatus aclnnMaxPool2dWithMask(
     <tr>
       <td>indices</td>
       <td>输出</td>
-      <td>最大值的索引位置组成的Tensor（采用mask语义）。</td>
-      <td>shape由上述公式推导出，为自定义mask值。</td>
+      <td>保存最大值位置信息的INT8容器。</td>
+      <td>容器shape及编码方式见上文。</td>
       <td>INT8</td>
       <td>NCHW、ND</td>
       <td>3-4</td>
@@ -350,7 +362,8 @@ $$s_w >= (W_{in} + padding\_size) / (W_{out} - 1)$$
 
 ## 调用示例
 
-示例代码如下，运行后会打印out的池化结果与indices的mask值，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
+<!-- npu="A3,910b" id14 -->
+本示例适用于Atlas A2系列产品、Atlas A3系列产品，要求主机采用小端字节序。运行后打印池化结果及对应的展平索引，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
 ```cpp
 #include <cstdio>
@@ -490,13 +503,13 @@ int main() {
     LOG_PRINT("result[%ld] is: %f\n", i, resultData[i]);
   }
 
-  size = GetShapeSize(indicesShape);
-  std::vector<int8_t> indicesResultData(size, 0);
+  // 本例使用2×2窗口，每个输出元素对应一个INT32索引。
+  std::vector<int32_t> indicesResultData(size, 0);
   ret = aclrtMemcpy(indicesResultData.data(), indicesResultData.size() * sizeof(indicesResultData[0]), indicesDeviceAddr,
                     size * sizeof(indicesResultData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy indices result from device to host failed. ERROR: %d\n", ret); return ret);
   for (int64_t i = 0; i < size; i++) {
-    LOG_PRINT("result[%ld] is: %d\n", i, indicesResultData[i]);
+    LOG_PRINT("indices[%ld] is: %d\n", i, indicesResultData[i]);
   }
 
   // 6. 释放aclTensor和aclScalar，需要根据具体API的接口定义修改
@@ -517,3 +530,8 @@ int main() {
   return 0;
 }
 ```
+<!-- end id14 -->
+
+<!-- npu="910,310p" id15 -->
+Atlas训练系列产品、Atlas推理系列产品上，请勿将indices按INT32索引读取。
+<!-- end id15 -->
