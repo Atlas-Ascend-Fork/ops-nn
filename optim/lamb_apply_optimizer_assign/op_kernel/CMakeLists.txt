@@ -11,7 +11,7 @@
 # 手写 regbase 内核自行下发 SetFlag/WaitFlag, 关闭自动插同步。
 add_kernel_sources(
     KERNEL_SRC arch35/lamb_apply_optimizer_assign.cpp
-    COMPUTE_UNITS ascend950 ascend350 ascend960dt ascend960pr
+    COMPUTE_UNITS dav_3510 dav_9201 dav_9202
     AUTO_SYNC false
     OPTIONS "--cce-no-dcache-flush" "--cce-long-scbz=true" "-mllvm --cce-aicore-jump-expand=false"
 )

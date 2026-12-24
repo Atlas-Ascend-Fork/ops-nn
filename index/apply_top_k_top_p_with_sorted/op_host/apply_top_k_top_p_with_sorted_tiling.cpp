@@ -25,6 +25,7 @@
 #include "tiling/tiling_api.h"
 #include "apply_top_k_top_p_with_sorted_tiling.h"
 #include "platform/soc_spec.h"
+#include "op_common/op_host/util/op_const_def.h"
 
 namespace {
 ge::graphStatus ReportTilingFailure(const char* opName, const std::string& reason)
@@ -194,7 +195,7 @@ ge::graphStatus ApplyTopKTopPWithSortedTiling::CheckShape()
     auto logitsShapePtr = tilingcontext->GetOptionalInputShape(LOGITS_INPUT_INDEX);
     bool logitsAvailable = (logitsShapePtr != nullptr && logitsShapePtr->GetStorageShape().GetDimNum() > 0 &&
                             batchSize_ > 0 && vocabSize_ > 0);
-    if (socVersion_ == NpuArch::DAV_2002) {
+    if (socVersion_ == Ops::Base::DAV_2002) {
         // 310P: the opt kernel writes through DataCopy, which needs 32B-aligned GM addresses. Rows
         // of a vocabSize that is not a multiple of the 32B block would start mid-block and the
         // write would spill into the neighbouring row, so such shapes stay on the scalar path.
@@ -245,7 +246,7 @@ void ApplyTopKTopPWithSortedTiling::SetTilingKey()
 
 void ApplyTopKTopPWithSortedTiling::GetUsedCore()
 {
-    if (socVersion_ == NpuArch::DAV_3510 && tilingKey_ == ONLY_TOP_P_KEY) {
+    if (socVersion_ == Ops::Base::DAV_3510 && tilingKey_ == ONLY_TOP_P_KEY) {
         coreNum_ = coreNum_ > ONLY_TOP_950_MAX_CORENUM ? ONLY_TOP_950_MAX_CORENUM : coreNum_;
     }
     if (coreNum_ > 0) {
@@ -276,7 +277,7 @@ void ApplyTopKTopPWithSortedTiling::CalDataPerCore()
     uint32_t pBytes = dataPerBlock * inputDataTypeByte;
     uint32_t kBytes = DATA_PER_BLOCK_B32 * BYTES_B32;
     uint32_t outTensorBytes = ubFactorElementAligned_ * inputDataTypeByte;
-    if (socVersion_ == NpuArch::DAV_2002) {
+    if (socVersion_ == Ops::Base::DAV_2002) {
         outTensorBytes = BLOCK_BYTES * dataNumInit_;
     }
 
@@ -333,7 +334,7 @@ ge::graphStatus ApplyTopKTopPWithSortedTiling::RunKernelTiling()
 
     uint32_t syncWorkspaceSize = SYS_WORKSPACESIZE;
     size_t* currentWorkspace = tilingcontext->GetWorkspaceSizes(1);
-    if (socVersion_ == NpuArch::DAV_2002) {
+    if (socVersion_ == Ops::Base::DAV_2002) {
         currentWorkspace[0] = syncWorkspaceSize + batchSize_ * BLOCK_BYTES * 2;
     } else if (tilingKey_ == OPT_TOP_P_KEY || tilingKey_ == OPT_TOP_K_TOP_P_KEY || tilingKey_ == OPT_TOP_K_KEY) {
         currentWorkspace[0] = 0;

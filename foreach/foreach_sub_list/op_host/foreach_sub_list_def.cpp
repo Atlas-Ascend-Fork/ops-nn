@@ -81,8 +81,7 @@ private:
             .DynamicRankSupportFlag(true)
             .DynamicShapeSupportFlag(true)
             .NeedCheckSupportFlag(false)
-            .PrecisionReduceFlag(true)
-            .ExtendCfgInfo("opFile.value", "foreach_sub_list_apt");
+            .PrecisionReduceFlag(true);
         config_950.Input("x1")
             .ParamType(DYNAMIC)
             .DataType(tensor_dtype_list_950)

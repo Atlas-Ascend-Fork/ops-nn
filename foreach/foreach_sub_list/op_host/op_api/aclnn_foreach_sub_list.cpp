@@ -19,6 +19,7 @@
 #include "opdev/op_dfx.h"
 #include "opdev/make_op_executor.h"
 #include "opdev/platform.h"
+#include "op_common/op_host/util/op_const_def.h"
 
 using namespace op;
 
@@ -77,7 +78,7 @@ static inline bool CheckAlpha(const aclTensor* alpha)
 static const std::initializer_list<ge::DataType>& GetDtypeSupportList()
 {
     auto subListArch = GetCurrentPlatformInfo().GetCurNpuArch();
-    if (subListArch == NpuArch::DAV_2201 || Ops::NN::AclnnUtil::IsRegbase(subListArch)) {
+    if (subListArch == Ops::Base::DAV_2201 || Ops::NN::AclnnUtil::IsRegbase(subListArch)) {
         return ASCEND910BC_TENSOR_DTYPE_DTYPE_SUPPORT_LIST;
     } else {
         OP_LOGE(ACLNN_ERR_RUNTIME_ERROR, "support for %s is not implemented",

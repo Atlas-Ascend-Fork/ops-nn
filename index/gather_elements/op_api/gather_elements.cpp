@@ -77,9 +77,8 @@ static const std::initializer_list<op::DataType> VGATHER_DTYPE_LIST = {op::DataT
 // The non-Regbase bool AICore configurations are available only on A2/A3.
 static bool IsA2A3Bool(const op::DataType dtype)
 {
-    auto socVersion = GetCurrentPlatformInfo().GetSocVersion();
-    return dtype == op::DataType::DT_BOOL &&
-           (socVersion == SocVersion::ASCEND910B || socVersion == SocVersion::ASCEND910_93);
+    auto curArch = GetCurrentPlatformInfo().GetCurNpuArch();
+    return dtype == op::DataType::DT_BOOL && curArch == Ops::Base::DAV_2201;
 }
 
 static int64_t GetDtypeSize(const op::DataType dtype)

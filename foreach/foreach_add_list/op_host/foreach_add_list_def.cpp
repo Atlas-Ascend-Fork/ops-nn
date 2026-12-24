@@ -14,6 +14,7 @@
  */
 
 #include "../../foreach_utils/op_host/foreach_proto_utils.h"
+#include "op_common/op_host/util/op_arch_helper.h"
 
 namespace ops {
 class ForeachAddList : public OpDef {
@@ -65,8 +66,7 @@ public:
             .DynamicRankSupportFlag(true)
             .DynamicShapeSupportFlag(true)
             .NeedCheckSupportFlag(false)
-            .PrecisionReduceFlag(true)
-            .ExtendCfgInfo("opFile.value", "foreach_add_list");
+            .PrecisionReduceFlag(true);
         aicoreConfig950.Input("x1")
             .ParamType(DYNAMIC)
             .DataType(tensor_dtype_list_ascend950)
@@ -90,10 +90,9 @@ public:
             .Format(format_list_ascend950)
             .UnknownShapeFormat(format_list_ascend950)
             .AutoContiguous();
-        this->AICore().AddConfig("ascend950", aicoreConfig950);
-        this->AICore().AddConfig("ascend960pr", aicoreConfig950);
-        this->AICore().AddConfig("ascend960dt", aicoreConfig950);
-        this->AICore().AddConfig("ascend350", aicoreConfig950);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_3510, aicoreConfig950);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9202, aicoreConfig950);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9201, aicoreConfig950);
 
         OpAICoreConfig config_kirin = GetKirinCoreConfig();
         this->AICore().AddConfig("kirinx90", config_kirin);

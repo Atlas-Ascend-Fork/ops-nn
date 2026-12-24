@@ -9,5 +9,6 @@
 # ----------------------------------------------------------------------------
 
 add_kernel_sources(
-    COMPUTE_UNITS ascend950 ascend350 ascend960dt ascend960pr
+    KERNEL_SRC apply_came_part3.cpp
+    COMPUTE_UNITS dav_3510 dav_9201 dav_9202
 )

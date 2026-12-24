@@ -12,9 +12,9 @@ add_kernel_sources(
     COMPUTE_UNITS ascend910b ascend910_93 kirinx90 kirin9030
     AUTO_SYNC false
 )
-# arch35 (ascend950 ascend350): regbase Reg-VF kernel
+# arch35: regbase Reg-VF kernel
 add_kernel_sources(
     KERNEL_SRC arch35/foreach_addcmul_list.cpp
-    COMPUTE_UNITS ascend950 ascend350 ascend960dt ascend960pr
+    COMPUTE_UNITS dav_3510 dav_9201 dav_9202
     AUTO_SYNC false
 )

@@ -16,6 +16,8 @@ add_kernel_sources(
 add_kernel_sources(
     KERNEL_SRC non_zero_apt.cpp
     COMPUTE_UNITS DAV_3510 DAV_9201 DAV_9202
+    AUTO_SYNC false
+    OPTIONS "--cce-no-dcache-flush"
 )
 
 add_kernel_sources(

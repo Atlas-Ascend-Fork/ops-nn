@@ -13,6 +13,7 @@
  * \brief
  */
 #include "register/op_def_registry.h"
+#include "op_common/op_host/util/op_arch_helper.h"
 
 namespace ops {
 class MaskedSoftmaxWithRelPosBias : public OpDef {
@@ -55,10 +56,9 @@ public:
             .ExtendCfgInfo("aclnnSupport.value", "support_aclnn");
         this->AICore().AddConfig("ascend910b", config_910b);
         this->AICore().AddConfig("ascend910_93", config_910b);
-        this->AICore().AddConfig("ascend950", config_910b);
-        this->AICore().AddConfig("ascend960dt", config_910b);
-        this->AICore().AddConfig("ascend960pr", config_910b);
-        this->AICore().AddConfig("ascend350", config_910b);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_3510, config_910b);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9201, config_910b);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9202, config_910b);
 
         OpAICoreConfig config;
         config.Input("x")

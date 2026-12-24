@@ -19,6 +19,7 @@
 #include "opdev/platform.h"
 #include "opdev/tensor_view_utils.h"
 #include "../../foreach_utils/op_host/foreach_null_check_helper.h"
+#include "op_common/op_host/util/op_const_def.h"
 
 using namespace op;
 
@@ -42,10 +43,10 @@ static inline bool CheckNotNull(const aclTensorList* x1, const aclTensorList* x2
 static const std::initializer_list<DataType>& GetDtypeSupportList()
 {
     switch (GetCurrentPlatformInfo().GetCurNpuArch()) {
-        case NpuArch::DAV_2201:
-        case NpuArch::DAV_3510:
-        case NpuArch::DAV_9201:
-        case NpuArch::DAV_9202:
+        case Ops::Base::DAV_2201:
+        case Ops::Base::DAV_3510:
+        case Ops::Base::DAV_9201:
+        case Ops::Base::DAV_9202:
             return ASCEND910BC_TENSOR_DTYPE_DTYPE_SUPPORT_LIST;
         default:
             return EMPTY_LIST;

@@ -600,11 +600,11 @@ static bool IsDataTypeDouble(op::DataType xDataType)
 //       与 ops-math math/topk/op_api/topk.cpp 的同名门控保持一致。
 static bool IsRadixTopKSupported(const aclTensor* self, int64_t k, bool sorted, op::DataType indicesDType)
 {
-    SocVersion version = GetCurrentPlatformInfo().GetSocVersion();
+    auto curArch = GetCurrentPlatformInfo().GetCurNpuArch();
     auto inputShape = self->GetViewShape();
     int64_t dimNum = static_cast<int64_t>(inputShape.GetDimNum());
     int64_t sortLen = inputShape.GetDim(dimNum - 1);
-    bool socCheck = version == SocVersion::ASCEND910B || version == SocVersion::ASCEND910_93;
+    bool socCheck = curArch == Ops::Base::DAV_2201;
     bool dtypeCheck = self->GetDataType() == op::DataType::DT_FLOAT16 || self->GetDataType() == op::DataType::DT_BF16;
     bool shapeCheck = false;
     if (sortLen > MAX_INT32_INPUTSIZE) {

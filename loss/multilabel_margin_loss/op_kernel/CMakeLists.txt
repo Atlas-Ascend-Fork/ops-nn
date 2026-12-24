@@ -9,10 +9,10 @@
 # ----------------------------------------------------------------------------
 
 # 非 regbase (ascend910b/ascend910_93) -> 顶层 multilabel_margin_loss.cpp: A2 原有内核, 保持不变(红线: 不动 A2)。
-# regbase (ascend950 ascend350)                  -> arch35/multilabel_margin_loss.cpp: 新写 arch35 regbase 内核。
+# regbase (dav_3510 dav_9201 dav_9202) -> arch35/multilabel_margin_loss.cpp
 
 add_kernel_sources(
     KERNEL_SRC arch35/multilabel_margin_loss.cpp
-    COMPUTE_UNITS ascend950 ascend350 ascend960dt ascend960pr
+    COMPUTE_UNITS dav_3510 dav_9201 dav_9202
     AUTO_SYNC false
 )

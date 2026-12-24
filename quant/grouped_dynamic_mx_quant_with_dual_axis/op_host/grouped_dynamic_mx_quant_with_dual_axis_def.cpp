@@ -69,8 +69,7 @@ public:
             .DynamicRankSupportFlag(true)
             .DynamicShapeSupportFlag(true)
             .NeedCheckSupportFlag(false)
-            .PrecisionReduceFlag(true)
-            .ExtendCfgInfo("opFile.value", "grouped_dynamic_mx_quant_with_dual_axis");
+            .PrecisionReduceFlag(true);
         // AICore().AddConfig 为 per-soc 注册点：ascend960dt 复用 ascend950 的同一份配置
         opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_3510, aicoreConfig);
         opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9201, aicoreConfig);
