@@ -45,7 +45,9 @@ static inline const std::initializer_list<op::DataType>& GetDtypeSupportListBySo
     auto curArch = GetCurrentPlatformInfo().GetCurNpuArch();
     switch (curArch) {
         case Ops::Base::DAV_2201:
-        case Ops::Base::DAV_3510: {
+        case Ops::Base::DAV_3510:
+        case Ops::Base::DAV_9201:
+        case Ops::Base::DAV_9202: {
             return ASCEND910B_DTYPE_SUPPORT_LIST;
         }
         default: {
@@ -183,8 +185,8 @@ aclnnStatus aclnnMishBackwardGetWorkspaceSize(const aclTensor* gradOutput, const
     // 进行计算
     auto curArch = GetCurrentPlatformInfo().GetCurNpuArch();
     const aclTensor* grad = nullptr;
-    if (curArch == Ops::Base::DAV_3510) {
-        // 950 芯片版本的梯度计算逻辑
+    if (curArch == Ops::Base::DAV_3510 || curArch == Ops::Base::DAV_9201 || curArch == Ops::Base::DAV_9202) {
+        // 950/960 芯片版本的梯度计算逻辑
         grad = l0op::MishGradWithTanhX(gradOutputCasted, selfCasted, nullptr, uniqueExecutor.get());
         CHECK_RET(grad != nullptr, ACLNN_ERR_INNER_NULLPTR);
     } else {

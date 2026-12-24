@@ -38,8 +38,8 @@ namespace ops {
 const int64_t SIZE_2 = 2;
 const int64_t SIZE_3 = 3;
 static const std::string PASS_NAME = "PReluGradFusionPass";
-// NpuArch "3510" 覆盖 Ascend950/Ascend350
-const std::set<std::string> kSupportedNpuArchs = {"3510"};
+// NpuArch "3510" 覆盖 Ascend950/Ascend350；"9201"/"9202" 对应 Ascend960DT/Ascend960PR
+const std::set<std::string> kSupportedNpuArchs = {"3510", "9201", "9202"};
 const int64_t CAPTURE_TENSOR_IDX_PRELU_GRAD = 0l;
 
 std::vector<es::EsTensorHolder> CreatePatternPreluGrad(es::EsGraphBuilder& graph_builder, const es::EsTensorHolder& dy,

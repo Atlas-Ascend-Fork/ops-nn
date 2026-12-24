@@ -19,6 +19,7 @@
 #include "log/log.h"
 #include "platform/platform_info.h"
 #include "../../../op_graph/anti_mx_quant_proto.h"
+#include "../../../op_host/anti_mx_quant_def.cpp"
 
 namespace {
 class AntiMxQuant : public testing::Test {
@@ -177,3 +178,35 @@ TEST_F(AntiMxQuant, AntiMxQuant_InferDtype_case_2)
 }
 
 } // namespace
+
+// ------------------ op_def 注册 ------------------
+// 适配原则：ascend960pr(DAV_9202) 与 ascend960dt(DAV_9201) 使用同款 AICore 配置
+namespace {
+bool HasSocConfig(ops::OpAICoreDef& aicore, const char* soc)
+{
+    return aicore.GetAICoreConfigs().find(ge::AscendString(soc)) != aicore.GetAICoreConfigs().end();
+}
+} // namespace
+
+class AntiMxQuantDefTest : public testing::Test {
+protected:
+    ops::AntiMxQuant def{"AntiMxQuant"};
+};
+
+TEST_F(AntiMxQuantDefTest, RegistersAscend960PrConfig)
+{
+    EXPECT_TRUE(HasSocConfig(def.AICore(), "ascend950"));
+    EXPECT_TRUE(HasSocConfig(def.AICore(), "ascend960dt"));
+    EXPECT_TRUE(HasSocConfig(def.AICore(), "ascend960pr"));
+}
+
+// ascend960pr 配置的扩展信息（如 opFile.value）应与 ascend960dt 一致
+TEST_F(AntiMxQuantDefTest, Ascend960PrConfigSameAsAscend960Dt)
+{
+    auto& configs = def.AICore().GetAICoreConfigs();
+    ASSERT_NE(configs.find(ge::AscendString("ascend960dt")), configs.end());
+    ASSERT_NE(configs.find(ge::AscendString("ascend960pr")), configs.end());
+    const bool sameCfgInfo = configs.at(ge::AscendString("ascend960pr")).GetCfgInfo() ==
+                             configs.at(ge::AscendString("ascend960dt")).GetCfgInfo();
+    EXPECT_TRUE(sameCfgInfo);
+}

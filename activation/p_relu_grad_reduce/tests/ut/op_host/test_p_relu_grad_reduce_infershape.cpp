@@ -17,6 +17,7 @@
 #include "exe_graph/runtime/storage_shape.h"
 #include "base/context_builder/op_infer_datatype_context_builder.h"
 #include "log/log.h"
+#include "../../../op_host/p_relu_grad_reduce_def.cpp"
 using namespace ge;
 
 // PReluGradReduce: inputs(grads 0, features 1, weights 2, updates 3) -> output(da 0)
@@ -110,3 +111,35 @@ TEST_P(PReluGradReduceInferDataTypeTest, test_da_dtype_follows_grads)
 
 INSTANTIATE_TEST_SUITE_P(PReluGradReduceInferDataTypeSuite, PReluGradReduceInferDataTypeTest,
                          testing::Values(ge::DT_FLOAT, ge::DT_FLOAT16, ge::DT_BF16));
+
+// ------------------ op_def 注册 ------------------
+// 适配原则：ascend960pr(DAV_9202) 与 ascend960dt(DAV_9201) 使用同款 AICore 配置
+namespace {
+bool HasSocConfig(ops::OpAICoreDef& aicore, const char* soc)
+{
+    return aicore.GetAICoreConfigs().find(ge::AscendString(soc)) != aicore.GetAICoreConfigs().end();
+}
+} // namespace
+
+class PReluGradReduceDefTest : public testing::Test {
+protected:
+    ops::PReluGradReduce def{"PReluGradReduce"};
+};
+
+TEST_F(PReluGradReduceDefTest, RegistersAscend960PrConfig)
+{
+    EXPECT_TRUE(HasSocConfig(def.AICore(), "ascend950"));
+    EXPECT_TRUE(HasSocConfig(def.AICore(), "ascend960dt"));
+    EXPECT_TRUE(HasSocConfig(def.AICore(), "ascend960pr"));
+}
+
+// ascend960pr 配置的扩展信息（如 opFile.value）应与 ascend960dt 一致
+TEST_F(PReluGradReduceDefTest, Ascend960PrConfigSameAsAscend960Dt)
+{
+    auto& configs = def.AICore().GetAICoreConfigs();
+    ASSERT_NE(configs.find(ge::AscendString("ascend960dt")), configs.end());
+    ASSERT_NE(configs.find(ge::AscendString("ascend960pr")), configs.end());
+    const bool sameCfgInfo = configs.at(ge::AscendString("ascend960pr")).GetCfgInfo() ==
+                             configs.at(ge::AscendString("ascend960dt")).GetCfgInfo();
+    EXPECT_TRUE(sameCfgInfo);
+}

@@ -67,7 +67,9 @@ static ge::graphStatus InferShapeForGeluGradV2(gert::InferShapeContext* context)
         return ge::GRAPH_FAILED;
     };
     OP_LOGD(context->GetNodeName(), "soc version is %s", platform_info.str_info.short_soc_version.c_str());
-    if (platform_info.str_info.short_soc_version == "Ascend950") {
+    if (platform_info.str_info.short_soc_version == "Ascend950" ||
+        platform_info.str_info.short_soc_version == "Ascend960DT" ||
+        platform_info.str_info.short_soc_version == "Ascend960PR") {
         const size_t inputCount = 2;
         std::vector<const gert::Shape*> to_broadcast_shapes(inputCount);
         for (size_t i = 0; i < inputCount; i++) {

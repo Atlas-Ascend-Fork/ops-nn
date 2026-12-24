@@ -9,9 +9,9 @@
 # ----------------------------------------------------------------------------
 
 # 设置算子定义时支持的芯片类型
-set(SUPPORT_COMPUTE_UNIT "dav_3510" "dav_9201")
+set(SUPPORT_COMPUTE_UNIT "dav_3510" "dav_9201" "dav_9202")
 # 设置每种芯片类型对应的tiling文件目录，即采用op_host目录下哪个文件夹下的tiling文件编译
-set(SUPPORT_TILING_DIR "arch35" "arch35")
+set(SUPPORT_TILING_DIR "arch35" "arch35" "arch35")
 
 add_all_modules_sources(
     OPTYPE gelu_grad_v2
@@ -23,7 +23,7 @@ add_all_modules_sources(
 
 add_kernel_sources(
     KERNEL_SRC gelu_grad_v2_apt.cpp
-    COMPUTE_UNITS dav_3510 dav_9201
+    COMPUTE_UNITS dav_3510 dav_9201 dav_9202
     IMPL_MODE high_performance,high_precision
     AUTO_SYNC false
     OPTIONS "--cce-no-dcache-flush"

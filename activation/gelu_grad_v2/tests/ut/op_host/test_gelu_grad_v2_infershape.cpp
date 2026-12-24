@@ -15,6 +15,7 @@
 #include "register/op_impl_registry.h"
 #include "kernel_run_context_facker.h"
 #include "../../../op_graph/gelu_grad_v2_proto.h"
+#include "../../../op_host/gelu_grad_v2_def.cpp"
 #include "exe_graph/runtime/storage_format.h"
 #include "exe_graph/runtime/storage_shape.h"
 #include "log/log.h"
@@ -313,4 +314,72 @@ TEST_F(GeluGradV2Test, gelu_grad_v2_infershape_950_large_test)
                       .Build();
 
     ASSERT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_SUCCESS);
+}
+
+// ascend960pr 与 ascend950/ascend960dt 走同一广播分支：dy 与 x 广播得到 z
+TEST_F(GeluGradV2Test, gelu_grad_v2_infershape_960pr_broadcast_test)
+{
+    fe::PlatformInfo platformInfo;
+    fe::OptionalInfo optiCompilationInfo;
+    platformInfo.soc_info.ai_core_cnt = 64;
+    platformInfo.str_info.short_soc_version = "Ascend960PR";
+    optiCompilationInfo.soc_version = "Ascend960PR";
+    fe::PlatformInfoManager::Instance().platform_info_map_["Ascend960PR"] = platformInfo;
+    fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optiCompilationInfo);
+
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("GeluGradV2")->infer_shape;
+
+    gert::Shape input_shape_dy = {1, 16};
+    gert::Shape input_shape_x = {16, 16};
+    gert::Shape output_shape_z = {};
+
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(2, 1)
+                      .IrInstanceNum({1, 1})
+                      .InputShapes({&input_shape_dy, &input_shape_x})
+                      .OutputShapes({&output_shape_z})
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .Build();
+
+    auto context = holder.GetContext<gert::InferShapeContext>();
+    ASSERT_EQ(inferShapeFunc(context), ge::GRAPH_SUCCESS);
+    auto out_shape = context->GetOutputShape(0);
+    ASSERT_NE(out_shape, nullptr);
+    EXPECT_EQ(out_shape->GetDimNum(), 2);
+    EXPECT_EQ(out_shape->GetDim(0), 16);
+    EXPECT_EQ(out_shape->GetDim(1), 16);
+}
+
+// ------------------ op_def 注册 ------------------
+// 适配原则：ascend960pr(DAV_9202) 与 ascend960dt(DAV_9201) 使用同款 AICore 配置
+namespace {
+bool HasSocConfig(ops::OpAICoreDef& aicore, const char* soc)
+{
+    return aicore.GetAICoreConfigs().find(ge::AscendString(soc)) != aicore.GetAICoreConfigs().end();
+}
+} // namespace
+
+class GeluGradV2DefTest : public testing::Test {
+protected:
+    ops::GeluGradV2 def{"GeluGradV2"};
+};
+
+TEST_F(GeluGradV2DefTest, RegistersAscend960PrConfig)
+{
+    EXPECT_TRUE(HasSocConfig(def.AICore(), "ascend950"));
+    EXPECT_TRUE(HasSocConfig(def.AICore(), "ascend960dt"));
+    EXPECT_TRUE(HasSocConfig(def.AICore(), "ascend960pr"));
+}
+
+// ascend960pr 配置的扩展信息（如 opFile.value）应与 ascend960dt 一致
+TEST_F(GeluGradV2DefTest, Ascend960PrConfigSameAsAscend960Dt)
+{
+    auto& configs = def.AICore().GetAICoreConfigs();
+    ASSERT_NE(configs.find(ge::AscendString("ascend960dt")), configs.end());
+    ASSERT_NE(configs.find(ge::AscendString("ascend960pr")), configs.end());
+    const bool sameCfgInfo = configs.at(ge::AscendString("ascend960pr")).GetCfgInfo() ==
+                             configs.at(ge::AscendString("ascend960dt")).GetCfgInfo();
+    EXPECT_TRUE(sameCfgInfo);
 }

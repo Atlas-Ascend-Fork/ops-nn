@@ -184,7 +184,7 @@ template <typename T, typename U, AscendC::RoundMode roundMode>
 __aicore__ inline void DynamicBlockHiF4QuantKernel<T, U, roundMode>::Init(GM_ADDR x, GM_ADDR y, GM_ADDR scale1,
                                                                           GM_ADDR scale2)
 {
-#if (__NPU_ARCH__ == 3510 || __NPU_ARCH__ == 9201)
+#if (__NPU_ARCH__ == 3510 || __NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
     SetCtrlSpr<FLOAT_OVERFLOW_MODE_CTRL, FLOAT_OVERFLOW_MODE_CTRL>(0);
 #endif
 

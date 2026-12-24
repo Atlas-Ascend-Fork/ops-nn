@@ -15,6 +15,7 @@
 #include "infershape_test_util.h"
 #include "log/log.h"
 #include "../../../op_graph/ascend_anti_quant_v2_proto.h"
+#include "../../../op_host/ascend_anti_quant_v2_def.cpp"
 
 using namespace ge;
 using namespace op;
@@ -124,4 +125,36 @@ TEST_F(AscendAntiQuantV2Proto, AscendAntiQuantV2_infer_shape_missing_output_retu
     reinterpret_cast<gert::KernelContext*>(context)->GetOutput(0)->Set(nullptr, nullptr);
     ASSERT_EQ(context->GetOutputShape(0), nullptr);
     EXPECT_EQ(inferShapeFunc(context), ge::GRAPH_FAILED);
+}
+
+// ------------------ op_def 注册 ------------------
+// 适配原则：ascend960pr(DAV_9202) 与 ascend960dt(DAV_9201) 使用同款 AICore 配置
+namespace {
+bool HasSocConfig(ops::OpAICoreDef& aicore, const char* soc)
+{
+    return aicore.GetAICoreConfigs().find(ge::AscendString(soc)) != aicore.GetAICoreConfigs().end();
+}
+} // namespace
+
+class AscendAntiQuantV2DefTest : public testing::Test {
+protected:
+    ops::AscendAntiQuantV2 def{"AscendAntiQuantV2"};
+};
+
+TEST_F(AscendAntiQuantV2DefTest, RegistersAscend960PrConfig)
+{
+    EXPECT_TRUE(HasSocConfig(def.AICore(), "ascend950"));
+    EXPECT_TRUE(HasSocConfig(def.AICore(), "ascend960dt"));
+    EXPECT_TRUE(HasSocConfig(def.AICore(), "ascend960pr"));
+}
+
+// ascend960pr 配置的扩展信息（如 opFile.value）应与 ascend960dt 一致
+TEST_F(AscendAntiQuantV2DefTest, Ascend960PrConfigSameAsAscend960Dt)
+{
+    auto& configs = def.AICore().GetAICoreConfigs();
+    ASSERT_NE(configs.find(ge::AscendString("ascend960dt")), configs.end());
+    ASSERT_NE(configs.find(ge::AscendString("ascend960pr")), configs.end());
+    const bool sameCfgInfo = configs.at(ge::AscendString("ascend960pr")).GetCfgInfo() ==
+                             configs.at(ge::AscendString("ascend960dt")).GetCfgInfo();
+    EXPECT_TRUE(sameCfgInfo);
 }

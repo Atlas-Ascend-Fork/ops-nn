@@ -200,9 +200,63 @@ TEST_F(PReluGradFusionPassTest, prelu_grad_fusion_950_success)
     EXPECT_EQ(findPReluGradReduce, true);
 }
 
+// NpuArch "9201"（Ascend960DT）与 Ascend950 同样启用融合
+TEST_F(PReluGradFusionPassTest, prelu_grad_fusion_960dt_success)
+{
+    SetPlatform("9201", "Ascend960DT");
+
+    std::shared_ptr<Graph> graph = BuildPReluGradGraph(DT_FLOAT);
+    CustomPassContext pass_context;
+    ops::PReluGradFusionPass pass;
+    Status status = pass.Run(graph, pass_context);
+    EXPECT_EQ(status, SUCCESS);
+
+    bool findPReluGradUpdate = false;
+    bool findPReluGradReduce = false;
+    for (auto node : graph->GetAllNodes()) {
+        AscendString type;
+        node.GetType(type);
+        if (type == "PReluGradUpdate") {
+            findPReluGradUpdate = true;
+        }
+        if (type == "PReluGradReduce") {
+            findPReluGradReduce = true;
+        }
+    }
+    EXPECT_EQ(findPReluGradUpdate, true);
+    EXPECT_EQ(findPReluGradReduce, true);
+}
+
+// NpuArch "9202"（Ascend960PR）与 Ascend950/Ascend960DT 同样启用融合
+TEST_F(PReluGradFusionPassTest, prelu_grad_fusion_960pr_success)
+{
+    SetPlatform("9202", "Ascend960PR");
+
+    std::shared_ptr<Graph> graph = BuildPReluGradGraph(DT_FLOAT);
+    CustomPassContext pass_context;
+    ops::PReluGradFusionPass pass;
+    Status status = pass.Run(graph, pass_context);
+    EXPECT_EQ(status, SUCCESS);
+
+    bool findPReluGradUpdate = false;
+    bool findPReluGradReduce = false;
+    for (auto node : graph->GetAllNodes()) {
+        AscendString type;
+        node.GetType(type);
+        if (type == "PReluGradUpdate") {
+            findPReluGradUpdate = true;
+        }
+        if (type == "PReluGradReduce") {
+            findPReluGradReduce = true;
+        }
+    }
+    EXPECT_EQ(findPReluGradUpdate, true);
+    EXPECT_EQ(findPReluGradReduce, true);
+}
+
 TEST_F(PReluGradFusionPassTest, prelu_grad_fusion_unsupported_platform_fail)
 {
-    SetPlatform("2201", "Ascend910_93"); // 非 3510，不融合
+    SetPlatform("2201", "Ascend910_93"); // 非 3510/9201/9202，不融合
     fe::PlatformInfo platformInfo;
     fe::OptionalInfo optiCompilationInfo;
     platformInfo.soc_info.ai_core_cnt = 64;

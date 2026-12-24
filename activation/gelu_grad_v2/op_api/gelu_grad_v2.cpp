@@ -31,7 +31,8 @@ static inline const std::initializer_list<DataType>& GetAiCoreDtypeSupportListBy
     switch (curArch) {
         case Ops::Base::DAV_2201:
         case Ops::Base::DAV_3510:
-        case Ops::Base::DAV_9201: {
+        case Ops::Base::DAV_9201:
+        case Ops::Base::DAV_9202: {
             return ASCEND910B_AICORE_DTYPE_SUPPORT_LIST;
         }
         case Ops::Base::DAV_1001: {
