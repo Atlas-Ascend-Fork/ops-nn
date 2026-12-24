@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
@@ -83,4 +84,4 @@ English | [简体中文](./README.md)
 | Invocation method   | Sample code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn API  | [test_aclnn_foreach_sub_scalar_list](examples/test_aclnn_foreach_sub_scalar_list.cpp) | Invokes the ForeachSubScalarList operator through the [aclnnForeachSubScalarList](docs/aclnnForeachSubScalarList_en.md) interface. |
-| GE graph mode | -  | Invokes the ForeachSubScalarList operator through the operator IR-based [graph construction](op_graph/foreach_sub_scalar_list_proto.h) method.         |
+| GE graph mode | [test_geir_foreach_sub_scalar_list](examples/test_geir_foreach_sub_scalar_list.cpp) | Invokes the ForeachSubScalarList operator through the operator IR-based [graph construction](op_graph/foreach_sub_scalar_list_proto.h) method.         |
