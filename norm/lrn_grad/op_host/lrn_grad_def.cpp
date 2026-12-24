@@ -25,7 +25,6 @@
  */
 
 #include "register/op_def_registry.h"
-#include "op_common/op_host/util/op_arch_helper.h"
 
 namespace ops {
 class LRNGrad : public OpDef {
@@ -78,11 +77,7 @@ public:
             // opFile.value must stay consistent with the PyPTO kernel file name (op_kernel/lrn_grad.py)
             // and enable_pypto_kernel(lrn_grad)
             .ExtendCfgInfo("opFile.value", "lrn_grad");
-        // Registered by NpuArch: DAV_3510 covers ascend950/ascend350, DAV_9201 is ascend960dt and DAV_9202 is
-        // ascend960pr. A2/A3 (arch22) have no PyPTO implementation of this operator and are not registered.
-        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_3510, aicoreConfig);
-        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9201, aicoreConfig);
-        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9202, aicoreConfig);
+        this->AICore().AddConfig("ascend950", aicoreConfig);
     }
 };
 OP_ADD(LRNGrad);

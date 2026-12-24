@@ -7,23 +7,23 @@
 # INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE.
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------
-# PyPTO kernel integration: codegen must run before add_all_modules_sources and always runs as ascend950,
-# because the pypto framework only maps ascend950 to arch 3510 and the arch35 family shares that one artifact.
-# The soc gate mirrors the NpuArch registration in lrn_grad_def.cpp; A2/A3 have no PyPTO implementation.
-if("${ASCEND_COMPUTE_UNIT}" STREQUAL "ascend950" OR "${ASCEND_COMPUTE_UNIT}" STREQUAL "ascend350" OR
-   "${ASCEND_COMPUTE_UNIT}" STREQUAL "ascend960dt" OR "${ASCEND_COMPUTE_UNIT}" STREQUAL "ascend960pr")
+# PyPTO kernel 仅支持 ascend950：非 950 芯片不执行 codegen（pypto_codegen 对无 arch 映射的 soc 直接报错）。
+# 其余芯片（如 ascend910b）照常编译 host（def/infershape/op_graph/framework），tiling 因 arch 不匹配不编。
+# ascend350 与 ascend950 同属 dav_3510，若继续走 add_all_modules_sources 会按 arch 误收 arch35 tiling，
+# 而 PyPTO codegen 头文件只在 950 生成，lrn_grad_tiling.cpp 会因找不到生成头编译失败，因此 350 直接跳过。
+if("${ASCEND_COMPUTE_UNIT}" STREQUAL "ascend950")
     require_pypto_pro(lrn_grad)
-    set(_LRN_GRAD_SAVED_CU ${ASCEND_COMPUTE_UNIT})
-    set(ASCEND_COMPUTE_UNIT "ascend950")
     enable_pypto_kernel(lrn_grad)
-    set(ASCEND_COMPUTE_UNIT ${_LRN_GRAD_SAVED_CU})
-    unset(_LRN_GRAD_SAVED_CU)
 endif()
 
-# Chip types supported by the operator definition
-set(SUPPORT_COMPUTE_UNIT "dav_3510" "dav_9201" "dav_9202")
-# Tiling file directory for each chip type, i.e. which folder under op_host provides the tiling files to build
-set(SUPPORT_TILING_DIR "arch35" "arch35" "arch35")
+if("${ASCEND_COMPUTE_UNIT}" STREQUAL "ascend350")
+    return()
+endif()
+
+# 设置算子定义时支持的芯片类型
+set(SUPPORT_COMPUTE_UNIT "ascend950")
+# 设置每种芯片类型对应的tiling文件目录，即采用op_host目录下哪个文件夹下的tiling文件编译
+set(SUPPORT_TILING_DIR "arch35")
 add_all_modules_sources(OPTYPE lrn_grad ACLNNTYPE aclnn_exclude
                         COMPUTE_UNIT ${SUPPORT_COMPUTE_UNIT}
                         TILING_DIR ${SUPPORT_TILING_DIR})
