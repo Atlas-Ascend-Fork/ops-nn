@@ -9,9 +9,9 @@
 # ----------------------------------------------------------------------------
 
 # Supported compute unit for Relu6Grad
-set(SUPPORT_COMPUTE_UNIT "dav_3510")
+set(SUPPORT_COMPUTE_UNIT "dav_3510" "dav_9201" "dav_9202")
 # Tiling directory selected from op_host/<TILING_DIR>/
-set(SUPPORT_TILING_DIR "arch35")
+set(SUPPORT_TILING_DIR "arch35" "arch35" "arch35")
 
 add_modules_sources(HOSTNAME ${OPHOST_NAME} MODE PRIVATE DIR ${CMAKE_CURRENT_SOURCE_DIR}
     OPTYPE relu6_grad
@@ -22,5 +22,5 @@ add_modules_sources(HOSTNAME ${OPHOST_NAME} MODE PRIVATE DIR ${CMAKE_CURRENT_SOU
 
 add_kernel_sources(
     KERNEL_SRC relu6_grad_apt.cpp
-    COMPUTE_UNITS dav_3510
+    COMPUTE_UNITS dav_3510 dav_9201 dav_9202
 )

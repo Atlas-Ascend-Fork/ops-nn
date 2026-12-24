@@ -19,5 +19,5 @@ endforeach()
 
 add_kernel_sources(
     KERNEL_SRC fatrelu_mul_apt.cpp
-    COMPUTE_UNITS dav_3510
+    COMPUTE_UNITS dav_3510 dav_9201 dav_9202
 )
