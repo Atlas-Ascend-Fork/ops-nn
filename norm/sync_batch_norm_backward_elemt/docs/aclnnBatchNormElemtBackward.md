@@ -227,7 +227,7 @@ aclnnStatus aclnnBatchNormElemtBackward(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>传入的gradOut、input、mean、invstd、sumDy、sumDyXmu、counter或gradInput是空指针。</td>
+      <td>传入的gradOut、input、mean、invstd、sumDy、sumDyXmu、counter、gradInput、workspaceSize或executor是空指针。</td>
     </tr>
     <tr>
       <td rowspan="10">ACLNN_ERR_PARAM_INVALID</td>

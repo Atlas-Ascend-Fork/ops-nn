@@ -276,7 +276,7 @@ aclnnStatus aclnnBatchNormReduceBackward(
     <tr>
       <td rowspan="4">ACLNN_ERR_PARAM_NULLPTR</td>
       <td rowspan="4">161001</td>
-      <td>传入的gradOut、input、mean、invstd是空指针。</td>
+      <td>传入的gradOut、input、mean、invstd、workspaceSize或executor是空指针。</td>
     </tr>
     <tr>
       <td>当inputG为true时，sumDy或sumDyXmu是空指针。</td>
