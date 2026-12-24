@@ -170,9 +170,19 @@ __aicore__ inline void ComputeRstdExact(RegTensor<float>& variance, RegTensor<fl
     RegTensor<float> oneReg;
     AscendC::Reg::Duplicate(epsilonReg, epsilon, mask);
     AscendC::Reg::Add(variance, variance, epsilonReg, mask);
+#if BN_INFERENCE_SOFT_SQRT
+    // 960PR keeps the exact reciprocal through the merged root (0-ULP inside
+    // the bounded positive range, intrinsic elsewhere) plus the 0-ULP division.
+    static constexpr AscendC::Reg::DivSpecificMode kPreciseDiv = {AscendC::Reg::MaskMergeMode::ZEROING, false,
+                                                                  AscendC::DivAlgo::PRECISION_0ULP_FTZ_FALSE};
+    SqrtF32Merged(rstd, variance, mask);
+    AscendC::Reg::Duplicate(oneReg, 1.0f, mask);
+    AscendC::Reg::Div<float, &kPreciseDiv>(rstd, oneReg, rstd, mask);
+#else
     AscendC::Reg::Sqrt<float, &SQRT_NO_FTZ_MODE>(rstd, variance, mask);
     AscendC::Reg::Duplicate(oneReg, 1.0f, mask);
     AscendC::Reg::Div<float, &kHighPrecisionDiv>(rstd, oneReg, rstd, mask);
+#endif
 }
 
 template <typename T_X, typename T_MEAN, typename T_VARIANCE, bool HAS_SCALE, bool HAS_OFFSET>
@@ -274,9 +284,14 @@ __aicore__ inline void FoldWithoutAffine(RegTensor<float>& mean, RegTensor<float
     AscendC::Reg::Mul(variance, variance, factorReg, mask);
     AscendC::Reg::Duplicate(epsilonReg, epsilon, mask);
     AscendC::Reg::Add(variance, variance, epsilonReg, mask);
-    AscendC::Reg::Sqrt<float, &SQRT_NO_FTZ_MODE>(beta, variance, mask);
     AscendC::Reg::Duplicate(oneReg, 1.0f, mask);
+#if BN_INFERENCE_SOFT_SQRT
+    SqrtF32Merged(beta, variance, mask);
     AscendC::Reg::Div(beta, oneReg, beta, mask);
+#else
+    AscendC::Reg::Sqrt<float, &SQRT_NO_FTZ_MODE>(beta, variance, mask);
+    AscendC::Reg::Div(beta, oneReg, beta, mask);
+#endif
     if constexpr (IsSameType<T_MEAN, float>::value && IsSameType<T_VARIANCE, float>::value) {
         if (factor > 1.0f && factor <= FP32_MAX_FINITE) {
             // factor * variance can overflow although its reciprocal square
@@ -358,7 +373,13 @@ __aicore__ inline void FoldWithAffine(RegTensor<float>& mean, RegTensor<float>& 
     AscendC::Reg::Compares<float, CMPMODE::GT>(positiveRadicand, variance, 0.0f, mask);
     AscendC::Reg::Compares<float, CMPMODE::LE>(preciseRange, variance, FP32_MAX_FINITE * 0.25f, positiveRadicand);
     AscendC::Reg::Sqrt<float, &kPreciseSqrt>(preciseRoot, variance, preciseRange);
+#if BN_INFERENCE_SOFT_SQRT
+    // The full-range fallback loses the 1-ULP FTZ_FALSE tier on 960PR; the
+    // intrinsic root only feeds the lanes outside the bounded positive range.
+    AscendC::Reg::Sqrt<float>(variance, variance, mask);
+#else
     AscendC::Reg::Sqrt<float, &SQRT_NO_FTZ_MODE>(variance, variance, mask);
+#endif
     AscendC::Reg::Select(variance, preciseRoot, variance, preciseRange);
     AscendC::Reg::Duplicate(oneReg, 1.0f, mask);
     // A reciprocal error can move the final low-precision output across a

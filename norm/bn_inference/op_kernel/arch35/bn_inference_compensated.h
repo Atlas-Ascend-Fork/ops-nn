@@ -13,6 +13,36 @@
 #include "kernel_operator.h"
 
 namespace BNInferenceOps {
+
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9202)
+#define BN_INFERENCE_SOFT_SQRT 1
+#else
+#define BN_INFERENCE_SOFT_SQRT 0
+#endif
+
+#if BN_INFERENCE_SOFT_SQRT
+// Ascend960PR (dav_9202) drops the FP32 Sqrt precision tiers that preserve
+// subnormal radicands: SqrtAlgo::PRECISION_1ULP_FTZ_FALSE rejects float on
+// this SoC. Split the radicand lanes the way FoldWithAffine already does for
+// its precise root: the bounded positive range runs the 0-ULP software root
+// (subnormal-safe, full IEEE boundary handling), while zero, negative,
+// nonfinite and larger lanes run the default intrinsic root.
+__aicore__ inline void SqrtF32Merged(AscendC::MicroAPI::RegTensor<float>& dst, AscendC::MicroAPI::RegTensor<float>& src,
+                                     AscendC::MicroAPI::MaskReg& mask)
+{
+    static constexpr AscendC::Reg::SqrtSpecificMode kPreciseSqrt = {AscendC::Reg::MaskMergeMode::ZEROING, false,
+                                                                    AscendC::SqrtAlgo::PRECISION_0ULP_FTZ_FALSE};
+    AscendC::MicroAPI::RegTensor<float> preciseRoot;
+    AscendC::MicroAPI::MaskReg positiveRadicand;
+    AscendC::MicroAPI::MaskReg preciseRange;
+    AscendC::Reg::Compares<float, AscendC::CMPMODE::GT>(positiveRadicand, src, 0.0f, mask);
+    AscendC::Reg::Compares<float, AscendC::CMPMODE::LE>(preciseRange, src, 0x1.fffffep125f, positiveRadicand);
+    AscendC::Reg::Sqrt<float, &kPreciseSqrt>(preciseRoot, src, preciseRange);
+    AscendC::Reg::Sqrt<float>(dst, src, mask);
+    AscendC::Reg::Select(dst, preciseRoot, dst, preciseRange);
+}
+#endif
+
 namespace Compensated {
 using namespace AscendC::Reg;
 
@@ -68,9 +98,13 @@ __aicore__ inline void ComputeInverseRoot(AscendC::Reg::RegTensor<float>& rh, As
     Duplicate(one, 1.0f, mask);
     Duplicate(zero, 0.0f, mask);
     // Refine a full-range root/reciprocal seed with a compensated Newton step.
+#if BN_INFERENCE_SOFT_SQRT
+    SqrtF32Merged(root, hi, mask);
+#else
     static constexpr SqrtSpecificMode sqrtMode{MaskMergeMode::ZEROING, false,
                                                AscendC::SqrtAlgo::PRECISION_1ULP_FTZ_FALSE};
     Sqrt<float, &sqrtMode>(root, hi, mask);
+#endif
     Div<float, &divMode>(rh, one, root, mask);
     MulPair(ph, pl, hi, lo, rh, zero, mask);
     MulPair(ph, pl, ph, pl, rh, zero, mask);
