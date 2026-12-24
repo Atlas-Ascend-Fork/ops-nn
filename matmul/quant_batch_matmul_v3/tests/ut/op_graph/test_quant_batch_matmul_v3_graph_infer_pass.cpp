@@ -21,6 +21,7 @@
 #include "op_impl_registry.h"
 
 namespace ops {
+bool IsSupportedYDtypeValue(int64_t dtypeValue);
 ge::graphStatus InferDataTypeForQuantBatchMatmulV3(gert::InferDataTypeContext* context);
 ge::graphStatus SetQuantBatchMatmulV3OutputDtype(gert::InferDataTypeContext* context, int64_t dtypeValue);
 } // namespace ops
@@ -100,7 +101,7 @@ TEST(QuantBatchMatmulV3GraphInfer, RejectsMissingDtypeAttribute)
 
 TEST(QuantBatchMatmulV3GraphInfer, AcceptsEverySupportedOutputDtype)
 {
-    for (ge::DataType dtype : {ge::DT_FLOAT, ge::DT_FLOAT16, ge::DT_INT8, ge::DT_INT32, ge::DT_BF16}) {
+    for (ge::DataType dtype : {ge::DT_FLOAT, ge::DT_FLOAT16, ge::DT_INT8, ge::DT_INT32, ge::DT_BF16, ge::DT_HIFLOAT8}) {
         SCOPED_TRACE(static_cast<int32_t>(dtype));
         auto holder = BuildContext();
         auto* context = holder.GetContext();
@@ -109,6 +110,14 @@ TEST(QuantBatchMatmulV3GraphInfer, AcceptsEverySupportedOutputDtype)
         EXPECT_EQ(ops::SetQuantBatchMatmulV3OutputDtype(context, static_cast<int64_t>(dtype)), ge::GRAPH_SUCCESS);
         EXPECT_EQ(context->GetOutputDataType(0), dtype);
     }
+}
+
+TEST(QuantBatchMatmulV3GraphInfer, RecognizesHif8OutputWithoutAcceptingOtherEightBitTypes)
+{
+    EXPECT_TRUE(ops::IsSupportedYDtypeValue(static_cast<int64_t>(ge::DT_HIFLOAT8)));
+    EXPECT_FALSE(ops::IsSupportedYDtypeValue(static_cast<int64_t>(ge::DT_FLOAT8_E4M3FN)));
+    EXPECT_FALSE(ops::IsSupportedYDtypeValue(static_cast<int64_t>(ge::DT_UINT8)));
+    EXPECT_FALSE(ops::IsSupportedYDtypeValue(int64_t{4294967330})); // Low 32 bits equal DT_HIFLOAT8.
 }
 
 TEST(QuantBatchMatmulV3GraphInfer, RejectsUnsupportedDtypeValues)
@@ -140,7 +149,7 @@ TEST(QuantBatchMatmulV3GraphInfer, RejectsValuesOutside32BitRange)
 
 TEST(QuantBatchMatmulV3GraphInfer, ReadsDtypeAttribute)
 {
-    for (int64_t dtype : {ge::DT_FLOAT, ge::DT_FLOAT16, ge::DT_INT8, ge::DT_INT32, ge::DT_BF16}) {
+    for (int64_t dtype : {ge::DT_FLOAT, ge::DT_FLOAT16, ge::DT_INT8, ge::DT_INT32, ge::DT_BF16, ge::DT_HIFLOAT8}) {
         SCOPED_TRACE(dtype);
         auto holder = BuildContext(&dtype);
         auto* context = holder.GetContext();

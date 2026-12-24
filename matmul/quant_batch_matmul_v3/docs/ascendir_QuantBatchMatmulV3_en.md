@@ -33,13 +33,13 @@
     y = (op(x1) @ op(x2)) * scale * pertokenScale + offset
     $$
 
-  - With INT32 bias, accumulate before scaling:
+  - Add INT32 bias before scaling. For FLOAT8_E4M3FN, FLOAT8_E5M2, or HIFLOAT8 inputs, also add FLOAT32 bias before scaling when pertoken_scale is omitted.
 
     $$
     y = (op(x1) @ op(x2) + bias) * scale * pertokenScale + offset
     $$
 
-  - With BFLOAT16, FLOAT16, or FLOAT32 bias, accumulate after scaling (offset is not supported in this case):
+  - In all other supported non-grouped cases with BFLOAT16, FLOAT16, or FLOAT32 bias, add bias after scaling. These cases do not support offset.
 
     $$
     y = (op(x1) @ op(x2)) * scale * pertokenScale + bias
@@ -68,7 +68,7 @@ REG_OP(QuantBatchMatmulV3)
     .OPTIONAL_INPUT(offset, TensorType({DT_FLOAT}))
     .OPTIONAL_INPUT(bias, TensorType({DT_INT32, DT_BF16, DT_FLOAT16, DT_FLOAT}))
     .OPTIONAL_INPUT(pertoken_scale, TensorType({DT_FLOAT, DT_FLOAT8_E8M0}))
-    .OUTPUT(y, TensorType({DT_FLOAT16, DT_INT8, DT_BF16, DT_INT32, DT_FLOAT}))
+    .OUTPUT(y, TensorType({DT_FLOAT16, DT_INT8, DT_BF16, DT_INT32, DT_FLOAT, DT_HIFLOAT8}))
     .REQUIRED_ATTR(dtype, Int)
     .ATTR(transpose_x1, Bool, false)
     .ATTR(transpose_x2, Bool, false)
@@ -88,8 +88,8 @@ The table lists types declared by the IR; arbitrary combinations are not support
 | offset | Optional input | Output quantization offset, corresponding to $offset$ in the formulas. | Shape (1,) or (N,). Supported only in the corresponding INT8-output combinations. Treated as 0 when omitted. | FLOAT32 | ND | 1 |
 | bias | Optional input | Matrix-product accumulation bias, corresponding to $bias$ in the formulas. | Shape (N,) or (B, 1, N), where B is the output batch count. Outputs of rank 2, 4, 5, or 6 require one-dimensional bias. Rank-3 outputs support one- or three-dimensional bias. | INT32, BFLOAT16, FLOAT16, FLOAT32 | ND | 1 or 3 |
 | pertoken_scale | Optional input | Left-matrix quantization scale, corresponding to $pertokenScale$ in the formulas. | For non-grouped modes, INT8 and INT4 inputs require shape (M,); FLOAT8_E4M3FN, FLOAT8_E5M2, and HIFLOAT8 inputs support (1,) or (M,), subject to the WeightNZ restrictions below. For grouped modes, see the table below. Treated as 1 when omitted; required for G-B, B-B, and MX. | FLOAT32, FLOAT8_E8M0 | ND | 1–7 |
-| y | Required output | Matrix multiplication result, corresponding to $y$ in the formulas. | Uses the broadcast batch shape of x1 and x2, with last two logical dimensions (M, N). dtype specifies its data type. Per-token quantization on Atlas inference products uses FRACTAL_NZ. | FLOAT16, INT8, BFLOAT16, INT32, FLOAT32 | ND, FRACTAL_NZ (product dependent) | 2–6 |
-| dtype | Required attribute | Specifies the data type of output y. | Must be set explicitly; the IR has no default. Values: 0 (FLOAT32), 1 (FLOAT16), 2 (INT8), 3 (INT32), and 27 (BFLOAT16), subject to product and input-combination restrictions. | Int | - | - |
+| y | Required output | Matrix multiplication result, corresponding to $y$ in the formulas. | Uses the broadcast batch shape of x1 and x2, with last two logical dimensions (M, N). dtype specifies its data type. | FLOAT16, INT8, BFLOAT16, INT32, FLOAT32, HIFLOAT8 | ND, FRACTAL_NZ (product dependent) | 2–6 |
+| dtype | Required attribute | Specifies the data type of output y. | Must be set explicitly; the IR has no default. Values: 0 (FLOAT32), 1 (FLOAT16), 2 (INT8), 3 (INT32), 27 (BFLOAT16), and 34 (HIFLOAT8), subject to product and input-combination restrictions. | Int | - | - |
 | transpose_x1 | Optional attribute | Whether to transpose left matrix x1 before multiplication. | Defaults to false. true logically transposes the last two dimensions. | Bool | - | - |
 | transpose_x2 | Optional attribute | Whether to transpose right matrix x2 before multiplication. | Defaults to false. true logically transposes the last two dimensions. | Bool | - | - |
 | group_size | Optional attribute | Group size for grouped quantization. | Defaults to 0. The low 16 bits store group_size_k, bits 16–31 store group_size_n, and bits 32–47 store group_size_m: group_size = group_size_k \| (group_size_n << 16) \| (group_size_m << 32). | Int | - | - |
@@ -121,7 +121,7 @@ The following table describes G-B, B-B, and MX grouped-quantization shapes on <t
 
 #### <term>Atlas A3 products</term>, <term>Atlas A2 products</term>
 
-x1 and x2 support only INT8 and INT4. scale does not support FLOAT8_E8M0; pertoken_scale supports only FLOAT32; y does not support FLOAT32. If x1 uses FRACTAL_NZ, x2 must also use FRACTAL_NZ, x1 cannot be INT4, and y cannot be INT8. The last logical dimension of x1 and x2 must not exceed 65535.
+x1 and x2 support only INT8 and INT4. scale does not support FLOAT8_E8M0; pertoken_scale supports only FLOAT32; y does not support FLOAT32 or HIFLOAT8. If x1 uses FRACTAL_NZ, x2 must also use FRACTAL_NZ, x1 cannot be INT4, and y cannot be INT8. The last logical dimension of x1 and x2 must not exceed 65535.
 
 <!-- end id7 -->
 
@@ -137,9 +137,15 @@ x1 and x2 support only INT8. scale supports UINT64 and INT64, and also FLOAT32 f
 
 #### <term>Ascend 950PR&950DT products</term>
 
-For the ND-scale cases covered here, only x2 supports FRACTAL_NZ; all other inputs and outputs use ND. For WeightNZ, x1 and x2 must have the same type: INT8, HIFLOAT8, FLOAT8_E4M3FN, or FLOAT4_E2M1. INT4 and FLOAT8_E5M2 are not supported. Neither K nor N can be 1.
+For HIFLOAT8 output, both x1 and x2 must be HIFLOAT8. Omit offset. If provided, bias must be FLOAT32. Only the following quantization modes are supported.
 
-- For non-MX HIFLOAT8 and FLOAT8_E4M3FN: if pertoken_scale is omitted, scale uses UINT64/INT64. If pertoken_scale is provided, both scales use FLOAT32 and transpose_x1 must be false. In the latter case, non-grouped quantization supports only K-C and K-T, with pertoken_scale shape (M,). When M > 1, shape (1,) cannot be used to implement T-C or T-T.
+- For static T-T and T-C quantization, x2 supports ND and FRACTAL_NZ. Omit pertoken_scale and use a UINT64 or INT64 scale with shape (1,) for T-T or (N,) for T-C.
+- For dynamic T-T quantization, x2 supports only ND. Both scale and pertoken_scale must be FLOAT32 tensors of shape (1,).
+
+When scale uses ND, only x2 can use FRACTAL_NZ. All other inputs and outputs use ND. FRACTAL_NZ weights (WeightNZ) require a static graph and must meet the following conditions.
+
+- x1 and x2 must have the same data type, either INT8, HIFLOAT8, FLOAT8_E4M3FN, or FLOAT4_E2M1. Neither K nor N can be 1.
+- For non-MX quantization with HIFLOAT8 or FLOAT8_E4M3FN inputs, use a UINT64 or INT64 scale when pertoken_scale is omitted. If pertoken_scale is provided, both scales must be FLOAT32, transpose_x1 must be false, and y cannot be HIFLOAT8. In this case, non-grouped quantization supports only K-C and K-T, with pertoken_scale of shape (M,).
 - For MX with FLOAT8_E4M3FN or FLOAT4_E2M1: scale and pertoken_scale must both be provided as FLOAT8_E8M0, with shapes matching an applicable transpose combination in the MX table above.
 - For FLOAT4_E2M1 WeightNZ: the current [IR prototype](../op_graph/quant_batch_matmul_v3_proto.h) requires transpose_x1=false. N must be greater than 2 when transpose_x2=false, and greater than 1 when transpose_x2=true. The MX requirements below for even inner dimensions and K > 2 also apply.
 

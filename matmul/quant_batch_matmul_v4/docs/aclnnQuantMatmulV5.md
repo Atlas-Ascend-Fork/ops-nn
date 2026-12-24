@@ -429,7 +429,7 @@ aclnnStatus aclnnQuantMatmulV5(
         <td>输出</td>
         <td>公式中的输出out。</td>
         <td><ul> <li>空Tensor支持情况见<a href="#空tensor支持情况">空Tensor支持情况</a>。</li> </ul></td>
-        <td>FLOAT16、INT8、BFLOAT16、INT32、FLOAT32<sup>1</sup></td>
+        <td>FLOAT16、INT8、BFLOAT16、INT32、FLOAT32<sup>1</sup>、HIFLOAT8<sup>1</sup></td>
         <td>ND</td>
         <td>2-6，具体限制见<a href="#约束说明">约束说明</a>。</td>
         <td>√</td>
@@ -770,9 +770,8 @@ aclnnStatus aclnnQuantMatmulV5(
   - yOffset为预留参数，当前版本不支持，需要传入nullptr或空Tensor。
   - bias相关约束：
     - 可选参数，支持传入nullptr。
-    - 当out的shape为2维时，bias的shape支持1维(n,)或2维(1, n)。
-    - 当out的shape为4、5、6维时，bias的shape支持1维(n,)。
-    - 当out的shape为3维时，bias的shape支持1维(n,)或3维(batch, 1, n)。
+    - A8W8和A4W4全量化场景下，out为2、4、5、6维时，bias的shape仅支持(n,)。out为3维时，bias的shape支持(n,)或(batch, 1, n)。
+    - 仅A8W4的MX伪量化支持2维bias，shape为(1, n)。
   - groupSize相关约束：
     - 仅在MX、G-B、B-B、K-G、T-CG[量化模式](../../../docs/zh/context/quant_mode_introduction.md)中生效，其他场景下必须为0。
     - 传入的groupSize内部会按如下公式分解得到groupSizeM、groupSizeN、groupSizeK，当其中有1个或多个为0，会根据x1/x2/x1Scale/x2Scale输入shape重新设置groupSizeM、groupSizeN、groupSizeK用于计算。原理：假设groupSizeM=0，表示m方向量化分组值由接口推断，推断公式为groupSizeM = m / scaleM（需保证m能被scaleM整除），其中m与x1 shape中的m一致，scaleM与x1Scale shape中的m一致。
@@ -810,9 +809,9 @@ aclnnStatus aclnnQuantMatmulV5(
       | INT8 | INT8 | null | FLOAT32/BFLOAT16 | null | null | null/INT32/FLOAT32/BFLOAT16 | BFLOAT16 |
       | INT8 | INT8 | null | FLOAT32/BFLOAT16 | null | null | null/INT32 | INT32 |
       | FLOAT8_E4M3FN/FLOAT8_E5M2 | FLOAT8_E4M3FN/FLOAT8_E5M2 | null | UINT64/INT64 | null | null | null/FLOAT32 | FLOAT16/BFLOAT16/FLOAT32 |
-      | HIFLOAT8 | HIFLOAT8 | null | UINT64/INT64 | null | null | null/FLOAT32 | FLOAT16/BFLOAT16/FLOAT32 |
+      | HIFLOAT8 | HIFLOAT8 | null | UINT64/INT64 | null | null | null/FLOAT32 | FLOAT16/BFLOAT16/FLOAT32/HIFLOAT8 |
       | FLOAT8_E4M3FN/FLOAT8_E5M2 | FLOAT8_E4M3FN/FLOAT8_E5M2 | FLOAT32 | FLOAT32 | null | null | null/FLOAT32 | FLOAT16/BFLOAT16/FLOAT32 |
-      | HIFLOAT8 | HIFLOAT8 | FLOAT32 | FLOAT32 | null | null | null/FLOAT32 | FLOAT16/BFLOAT16/FLOAT32 |
+      | HIFLOAT8 | HIFLOAT8 | FLOAT32 | FLOAT32 | null | null | null/FLOAT32 | FLOAT16/BFLOAT16/FLOAT32/HIFLOAT8 |
       | INT4/INT32 | INT4/INT32 | null | UINT64/INT64 | null | null | null/INT32 | FLOAT16 |
 
   - x1的约束：
@@ -828,9 +827,10 @@ aclnnStatus aclnnQuantMatmulV5(
       - 当前仅支持2维ND格式。
       - transposeX2为true时维度为：(n, ceil(k / 8))，要求k为8的倍数。
       - transposeX2为false时维度为：(k, ceil(n / 8))，要求n为8的倍数。
-  - T-T量化场景下，x1Scale的shape为(1,)或nullptr，x2Scale的shape为(1,)。
-  - T-C量化场景下，x1Scale的shape为(1,)或nullptr，x2Scale的shape为(n,)，其中n与x2的n一致。
-  - x1/x2的数据类型为FLOAT8_E4M3FN/FLOAT8_E5M2/HIFLOAT8时，区分静态量化和动态量化。静态量化时x2Scale数据类型为UINT64/INT64，动态量化时x2Scale数据类型为FLOAT32；x1/x2数据类型为INT8、INT4或INT32时，不支持动态T-C或动态T-T量化。
+  - T-T量化时，x2Scale的shape为(1,)。
+  - T-C量化时，x2Scale的shape为(n,)，其中n为输出矩阵的列数。动态T-C量化不支持HIFLOAT8输出。
+  - 静态量化时，x1Scale传入nullptr。
+  - 动态量化仅支持FLOAT8_E4M3FN、FLOAT8_E5M2和HIFLOAT8输入。x1Scale和x2Scale的数据类型均为FLOAT32，x1Scale的shape为(1,)。
   - 静态量化场景下，当x1/x2为INT4或INT32时，x1支持2-6维，x2仅支持2维。
   - Batch一致性说明：T-T量化和T-C量化场景若需满足Batch一致性，在对不同M值的输入进行对比时，当x1Scale不为nullptr时，x1Scale的输入值不得随x1的输入值动态变化，必须保持不变。
 

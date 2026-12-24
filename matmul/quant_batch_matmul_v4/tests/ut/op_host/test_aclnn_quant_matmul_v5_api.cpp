@@ -34,6 +34,7 @@ using namespace op;
 
 struct QuantBatchMatmulV5TestParam {
     string caseName;
+    NpuArch arch = NpuArch::DAV_2201;
     vector<int64_t> x1Shape;
     vector<int64_t> x2Shape;
     vector<int64_t> x1StorageShape;
@@ -115,7 +116,7 @@ vector<int64_t> GenerateNZShape(const vector<int64_t>& viewShape, const aclDataT
 
 static std::string GetRepoRootPath() { return ut_str::GetExeDirPath() + "../../../../"; }
 
-static std::vector<QuantBatchMatmulV5TestParam> LoadParamsFromCsv(const string& socVersion)
+static std::vector<QuantBatchMatmulV5TestParam> LoadParamsFromCsv(const string& socVersion, NpuArch arch)
 {
     std::vector<QuantBatchMatmulV5TestParam> params;
     const std::string rootPath = GetRepoRootPath();
@@ -151,6 +152,7 @@ static std::vector<QuantBatchMatmulV5TestParam> LoadParamsFromCsv(const string& 
         }
         QuantBatchMatmulV5TestParam param;
         param.caseName = row["caseName"];
+        param.arch = arch;
         param.x1Shape = ParseInt64Vec(row["x1Shape"]);
         param.x2Shape = ParseInt64Vec(row["x2Shape"]);
         if (row.find("x1StorageShape") != row.end()) {
@@ -201,9 +203,7 @@ static std::vector<QuantBatchMatmulV5TestParam> LoadParamsFromCsv(const string& 
 static void TestOneParamCase(const QuantBatchMatmulV5TestParam& param)
 {
     std::cout << "run case " << param.caseName << std::endl;
-    const bool isDav3510 = param.caseName.rfind("dav3510", 0) == 0 || param.caseName.rfind("ascend3510", 0) == 0 ||
-                           param.caseName.rfind("ascend910D", 0) == 0;
-    op::NpuArchManager archManager(isDav3510 ? Ops::Base::DAV_3510 : NpuArch::DAV_2201);
+    op::NpuArchManager archManager(param.arch);
     vector<int64_t> stride;
     void* deviceAddr = nullptr;
     aclTensor* x1Desc = nullptr;
@@ -308,13 +308,24 @@ TEST_P(l2_QuantBatchMatmulV5_test_910B2, ascend910B2_generalTest)
     TestOneParamCase(param);
 }
 
-static const std::vector<QuantBatchMatmulV5TestParam> kCasesParamsDav3510 = LoadParamsFromCsv("Dav3510");
-static const std::vector<QuantBatchMatmulV5TestParam> kCasesParams910B2 = LoadParamsFromCsv("Ascend910B2");
+static const std::vector<QuantBatchMatmulV5TestParam> kCasesParamsDav3510 = LoadParamsFromCsv("Dav3510",
+                                                                                              Ops::Base::DAV_3510);
+static const std::vector<QuantBatchMatmulV5TestParam> kCasesParams910B2 = LoadParamsFromCsv("Ascend910B2",
+                                                                                            NpuArch::DAV_2201);
 
 INSTANTIATE_TEST_SUITE_P(Dav3510_QuantBatchMatmulV5, l2_QuantBatchMatmulV5_test_dav3510,
                          testing::ValuesIn(kCasesParamsDav3510));
 INSTANTIATE_TEST_SUITE_P(Ascend910B2_QuantBatchMatmulV5, l2_QuantBatchMatmulV5_test_910B2,
                          testing::ValuesIn(kCasesParams910B2));
+
+using QuantBatchMatmulV5Arch92 = testing::TestWithParam<QuantBatchMatmulV5TestParam>;
+
+TEST_P(QuantBatchMatmulV5Arch92, GeneralTest) { TestOneParamCase(GetParam()); }
+
+INSTANTIATE_TEST_SUITE_P(Dav9201, QuantBatchMatmulV5Arch92,
+                         testing::ValuesIn(LoadParamsFromCsv("Dav92", Ops::Base::DAV_9201)));
+INSTANTIATE_TEST_SUITE_P(Dav9202, QuantBatchMatmulV5Arch92,
+                         testing::ValuesIn(LoadParamsFromCsv("Dav92", Ops::Base::DAV_9202)));
 
 static void ThreadFunc(const QuantBatchMatmulV5TestParam* params, size_t testcase_num, size_t thread_idx,
                        size_t thread_num)

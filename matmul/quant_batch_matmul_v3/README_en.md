@@ -41,11 +41,9 @@ English | [简体中文](./README.md)
     y=(X_1@X_2)\odot S_2\odot S_1+bias
     $$
 
-  - Non-grouped quantization with FLOAT8_E4M3FN, FLOAT8_E5M2, or HIFLOAT8 inputs and FLOAT32 bias:
-
-    $$
-    y=(X_1@X_2+bias)\odot S_2\odot S_1
-    $$
+  - For non-grouped quantization with FLOAT8_E4M3FN, FLOAT8_E5M2, or HIFLOAT8 inputs and FLOAT32 bias, the order of operations depends on pertoken_scale.
+    - Without pertoken_scale, add bias before scaling. $y=(X_1@X_2+bias)\odot S_2$.
+    - With pertoken_scale, add bias after scaling. $y=(X_1@X_2)\odot S_2\odot S_1+bias$.
 
   - INT32 output: Returns the integer accumulation result directly, without scaling.
 
@@ -75,13 +73,13 @@ English | [简体中文](./README.md)
 | offset | Optional input | Output quantization offset. Treated as 0 when omitted; used only in supported INT8-output combinations. | FLOAT32 | ND |
 | bias | Optional input | Matrix-product accumulation bias. Omitted bias adds nothing. Its accumulation position depends on the input and bias data types. | INT32, BFLOAT16, FLOAT16, FLOAT32 | ND |
 | pertoken_scale | Optional input | Left-matrix quantization scale. Treated as 1 when omitted. The corresponding scales are required for per-token and grouped quantization. | FLOAT32, FLOAT8_E8M0 | ND |
-| y | Output | Result after matrix multiplication and quantization, with data type specified by dtype. | FLOAT16, INT8, BFLOAT16, INT32, FLOAT32 | ND, FRACTAL_NZ |
-| dtype | Attribute | Output y data type: 0 (FLOAT32), 1 (FLOAT16), 2 (INT8), 3 (INT32), or 27 (BFLOAT16), subject to product and input-combination restrictions. | INT64 | - |
+| y | Output | Result after matrix multiplication and quantization, with data type specified by dtype. | FLOAT16, INT8, BFLOAT16, INT32, FLOAT32, HIFLOAT8 | ND, FRACTAL_NZ |
+| dtype | Attribute | Output y data type: 0 (FLOAT32), 1 (FLOAT16), 2 (INT8), 3 (INT32), 27 (BFLOAT16), or 34 (HIFLOAT8), subject to product and input-combination restrictions. | INT64 | - |
 | transpose_x1 | Optional attribute | <ul><li>Whether to transpose the last two dimensions of x1: false disables transposition and true enables it.</li><li>Defaults to false.</li></ul> | BOOL | - |
 | transpose_x2 | Optional attribute | <ul><li>Whether to transpose the last two dimensions of x2: false disables transposition and true enables it.</li><li>Defaults to false.</li></ul> | BOOL | - |
 | group_size | Optional attribute | <ul><li>Encodes quantization group sizes along M, N, and K, with 16 bits per component. For supported combinations, see <a href="#constraints">Constraints</a>.</li><li>Defaults to 0.</li></ul> | INT64 | - |
 
-- <term>Atlas A3 products</term>, <term>Atlas A2 products</term>: x1 and x2 do not support HIFLOAT8, FLOAT8_E5M2, FLOAT8_E4M3FN, or FLOAT4_E2M1. scale does not support FLOAT8_E8M0; pertoken_scale supports only FLOAT32; y does not support FLOAT32.
+- <term>Atlas A3 products</term>, <term>Atlas A2 products</term>: x1 and x2 do not support HIFLOAT8, FLOAT8_E5M2, FLOAT8_E4M3FN, or FLOAT4_E2M1. scale does not support FLOAT8_E8M0; pertoken_scale supports only FLOAT32; y does not support FLOAT32 or HIFLOAT8.
 - <term>Atlas inference products</term>: x1 and x2 support only INT8. scale supports UINT64 and INT64, and also FLOAT32 for per-token quantization. bias supports INT32, and also FLOAT32 for per-token quantization. pertoken_scale supports only FLOAT32. y supports FLOAT16 and INT8, but only FLOAT16 for per-token quantization. y uses FRACTAL_NZ for per-token quantization and ND otherwise.
 - <term>Kirin X90 processor products</term>, <term>Kirin 9030 processor products</term>: x1 and x2 support only INT8; x1 uses ND and x2 uses FRACTAL_NZ. scale supports only UINT64 and INT64; bias only INT32; pertoken_scale only FLOAT32; y only FLOAT16 and INT8.
 - <term>Ascend 950PR&950DT products</term>: FRACTAL_NZ scale is used only for ScaleNZ in full MX quantization. x2 must also use FRACTAL_NZ, and x1 and x2 must share the same type, FLOAT8_E4M3FN or FLOAT4_E2M1. For layout and conversion requirements, see [ScaleNZ Constraints](docs/aclnnQuantMatmulWeightNz_en.md#scalenz-constraints). scale uses ND on other products.

@@ -429,7 +429,7 @@ aclnnStatus aclnnQuantMatmulV5(
         <td>Output</td>
         <td>The output out in the formula.</td>
         <td><ul> <li>For empty tensor support, see <a href="#empty-tensor-support">Empty Tensor Support</a>.</li> </ul></td>
-        <td>FLOAT16, INT8, BFLOAT16, INT32, FLOAT32<sup>1</sup></td>
+        <td>FLOAT16, INT8, BFLOAT16, INT32, FLOAT32<sup>1</sup>, HIFLOAT8<sup>1</sup></td>
         <td>ND</td>
         <td>2-6. For specific restrictions, see <a href="#constraints">Constraints</a>.</td>
         <td>√</td>
@@ -770,9 +770,8 @@ aclnnStatus aclnnQuantMatmulV5(
   - yOffset is reserved and unsupported in the current version. Pass nullptr or an empty tensor.
   - Constraints on bias:
     - Optional parameter. Passing nullptr is supported.
-    - For a two-dimensional out, bias supports a one-dimensional shape (n,) or a two-dimensional shape (1, n).
-    - For a four-, five-, or six-dimensional out, bias supports only a one-dimensional shape (n,).
-    - For a three-dimensional out, bias supports a one-dimensional shape (n,) or a three-dimensional shape (batch, 1, n).
+    - For A8W8 and A4W4 full quantization, bias must have shape (n,) when out has 2, 4, 5, or 6 dimensions. When out has 3 dimensions, bias can have shape (n,) or (batch, 1, n).
+    - Only A8W4 MX weight-only quantization supports a two-dimensional bias of shape (1, n).
   - Constraints on groupSize:
     - Takes effect only in the MX, G-B, B-B, K-G, and T-CG [quantization modes](../../../docs/en/context/quant_mode_introduction.md). It must be 0 in other scenarios.
     - The input groupSize is internally decomposed into groupSizeM, groupSizeN, and groupSizeK using the following formula. When one or more of them are 0, groupSizeM, groupSizeN, and groupSizeK are reset based on the input shapes of x1, x2, x1Scale, and x2Scale for computation. Principle: If groupSizeM = 0, it indicates that the quantization group value in the m direction is inferred by the API. The inference formula is groupSizeM = m / scaleM (m must be divisible by scaleM), where m is consistent with the m in the x1 shape, and scaleM is consistent with the m in the x1Scale shape.
@@ -810,9 +809,9 @@ aclnnStatus aclnnQuantMatmulV5(
       | INT8 | INT8 | null | FLOAT32/BFLOAT16 | null | null | null/INT32/FLOAT32/BFLOAT16 | BFLOAT16 |
       | INT8 | INT8 | null | FLOAT32/BFLOAT16 | null | null | null/INT32 | INT32 |
       | FLOAT8_E4M3FN/FLOAT8_E5M2 | FLOAT8_E4M3FN/FLOAT8_E5M2 | null | UINT64/INT64 | null | null | null/FLOAT32 | FLOAT16/BFLOAT16/FLOAT32 |
-      | HIFLOAT8 | HIFLOAT8 | null | UINT64/INT64 | null | null | null/FLOAT32 | FLOAT16/BFLOAT16/FLOAT32 |
+      | HIFLOAT8 | HIFLOAT8 | null | UINT64/INT64 | null | null | null/FLOAT32 | FLOAT16/BFLOAT16/FLOAT32/HIFLOAT8 |
       | FLOAT8_E4M3FN/FLOAT8_E5M2 | FLOAT8_E4M3FN/FLOAT8_E5M2 | FLOAT32 | FLOAT32 | null | null | null/FLOAT32 | FLOAT16/BFLOAT16/FLOAT32 |
-      | HIFLOAT8 | HIFLOAT8 | FLOAT32 | FLOAT32 | null | null | null/FLOAT32 | FLOAT16/BFLOAT16/FLOAT32 |
+      | HIFLOAT8 | HIFLOAT8 | FLOAT32 | FLOAT32 | null | null | null/FLOAT32 | FLOAT16/BFLOAT16/FLOAT32/HIFLOAT8 |
       | INT4/INT32 | INT4/INT32 | null | UINT64/INT64 | null | null | null/INT32 | FLOAT16 |
 
   - x1 constraints:
@@ -828,9 +827,10 @@ aclnnStatus aclnnQuantMatmulV5(
       - Currently, only 2D ND format is supported.
       - When transposeX2 is true, the dimension is (n, ceil(k / 8)), and k must be a multiple of 8.
       - When transposeX2 is false, the dimension is (k, ceil(n / 8)), and n must be a multiple of 8.
-  - In the T-T quantization scenario, the shape of x1Scale is (1,) or nullptr, and the shape of x2Scale is (1,).
-  - In the T-C quantization scenario, the shape of x1Scale is (1,) or nullptr, and the shape of x2Scale is (n,), where n is consistent with the n of x2.
-  - When the data type of x1/x2 is FLOAT8_E4M3FN/FLOAT8_E5M2/HIFLOAT8, static quantization and dynamic quantization are distinguished. For static quantization, the x2Scale data type is UINT64/INT64; for dynamic quantization, the x2Scale data type is FLOAT32. When the x1/x2 data type is INT8, INT4, or INT32, dynamic T-C or dynamic T-T quantization is not supported.
+  - For T-T quantization, x2Scale has shape (1,).
+  - For T-C quantization, x2Scale has shape (n,), where n is the number of columns in the output matrix. Dynamic T-C quantization does not support HIFLOAT8 output.
+  - For static quantization, pass nullptr for x1Scale.
+  - Dynamic quantization supports only FLOAT8_E4M3FN, FLOAT8_E5M2, and HIFLOAT8 inputs. Both x1Scale and x2Scale must be FLOAT32, and x1Scale must have shape (1,).
   - In static quantization use cases, when x1/x2 is INT4 or INT32, x1 supports 2-6 dimensions and x2 supports only 2 dimensions.
   - Batch consistency: To satisfy batch consistency in the T-T quantization and T-C quantization scenarios, when comparing inputs with different M values, if x1Scale is not nullptr, the input value of x1Scale must not dynamically change with the input value of x1 and must remain unchanged.
 

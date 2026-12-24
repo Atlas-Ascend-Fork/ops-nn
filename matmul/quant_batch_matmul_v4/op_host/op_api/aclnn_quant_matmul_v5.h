@@ -35,7 +35,7 @@ extern "C" {
  * @param [in] transposeX1: x1矩阵是否转置。
  * @param [in] transposeX2: x2矩阵是否转置。
  * @param [in] groupSize: 量化参数，数据类型支持：int64。
- * @param [out] out: 计算结果，数据类型：int8，float16, bfloat16, float32，int32。
+ * @param [out] out: 计算结果，数据类型：int8, float16, bfloat16, float32, int32, hifloat8。
  * @param [out] workspaceSize: 返回需要在npu device侧申请的workspace大小。
  * @param [out] executor: 返回op执行器，包含了算子计算流程。
  * @return aclnnStatus: 返回状态码

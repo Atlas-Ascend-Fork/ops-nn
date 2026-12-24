@@ -70,7 +70,7 @@
   <details>
   <summary><term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>、<term>Ascend 950PR&950DT系列产品</term></summary>
 
-  - bias BFLOAT16/FLOAT32（此场景无x2Offset）：
+  - x1和x2均为INT8，未传入x1Scale，bias为BFLOAT16或FLOAT32时，在缩放后累加bias（此场景无x2Offset）。
 
     $$
     out = x1@x2 * x2Scale + bias
@@ -106,6 +106,12 @@
   <!-- npu="950" id9 -->
   <details>
   <summary><term>Ascend 950PR&950DT系列产品</term></summary>
+
+  - x1和x2均为HIFLOAT8或均为FLOAT8_E4M3FN时，静态T-T和T-C量化在缩放前累加FLOAT32类型的bias。
+
+    $$
+    out = (x1@x2 + bias) * x2Scale
+    $$
 
   - G-B、B-B、MX量化模式：
 
@@ -261,10 +267,10 @@ aclnnStatus aclnnQuantMatmulWeightNz(
         <td>bias（const aclTensor*）</td>
         <td>可选输入</td>
         <td>可选参数，公式中的输入bias。</td>
-        <td><ul> <li>shape支持1维(n, )或3维(batch, 1, n)，n与x2的n一致。</li> <li>当out的shape为2、4、5、6维时，bias的shape只支持1维(n, )。</li> <li>不使用偏置时传入nullptr。</li></ul></td>
+        <td><ul> <li>A8W8和A4W4全量化场景下，bias的shape为(n,)，其中n与x2的n一致。当out为3维时，还支持(batch, 1, n)。</li> <li>仅A8W4的MX伪量化支持2维bias，shape为(1, n)。</li> <li>不使用偏置时传入nullptr。</li></ul></td>
         <td>INT32、BFLOAT16<sup>1</sup>、FLOAT16<sup>1</sup>、FLOAT32</td>
         <td>ND</td>
-        <td>1、3</td>
+        <td>1-3</td>
         <td>√</td>
       </tr>
       <tr>
@@ -302,7 +308,7 @@ aclnnStatus aclnnQuantMatmulWeightNz(
         <td>输出</td>
         <td>公式中的输出out。</td>
         <td><ul> <li>shape支持2~6维，(batch, m, n)，batch可不存在。</li> <li>支持x1与x2的batch维度broadcast，输出batch与broadcast之后的batch一致，m与x1的m一致，n与x2的n1以及n0满足ceil(n / n0) = n1的关系。</li> </ul></td>
-        <td>FLOAT16、INT8、BFLOAT16<sup>1</sup>、INT32<sup>1</sup>、FLOAT32<sup>1、2</sup></td>
+        <td>FLOAT16、INT8、BFLOAT16<sup>1</sup>、INT32<sup>1</sup>、FLOAT32<sup>1、2</sup>、HIFLOAT8<sup>1、2</sup></td>
         <td>ND</td>
         <td>2-6</td>
         <td>√</td>
@@ -544,7 +550,7 @@ aclnnStatus aclnnQuantMatmulWeightNz(
       | INT8 | INT8 | null | UINT64/INT64 | null/FLOAT32 | null | null/INT32 | INT8 |
       | INT8 | INT8 | null | FLOAT32/BFLOAT16 | null | null | null/INT32/FLOAT32/BFLOAT16 | BFLOAT16 |
       | INT8 | INT8 | null | FLOAT32/BFLOAT16 | null | null | null/INT32 | INT32 |
-      | HIFLOAT8 | HIFLOAT8 | null | UINT64/INT64 | null | null | null/FLOAT32 | FLOAT16/BFLOAT16/FLOAT32 |
+      | HIFLOAT8 | HIFLOAT8 | null | UINT64/INT64 | null | null | null/FLOAT32 | FLOAT16/BFLOAT16/FLOAT32/HIFLOAT8 |
       | FLOAT8_E4M3FN | FLOAT8_E4M3FN | null | UINT64/INT64 | null | null | null/FLOAT32 | FLOAT16/BFLOAT16/FLOAT32 |
 
   - T-T量化场景下，x1Scale传入null，x2Scale的shape为(1,)。

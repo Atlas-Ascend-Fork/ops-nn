@@ -28,6 +28,7 @@ Kernel、aclnn、e2e 和 GEIR FixPipe 共享 qbmmv3_kernel_compute。
 import ast
 import os
 import sys
+from functools import lru_cache
 
 import numpy as np
 import torch
@@ -278,6 +279,7 @@ _CANN_OUTPUT_DTYPES = {
     _DT_INT8: "int8",
     3: "int32",
     27: "bfloat16",
+    34: "hifloat8",
 }
 HIF4_SCALE_DTYPE = "hifloat4_scale"
 HIF4_GROUP_SIZE = 64
@@ -1360,6 +1362,25 @@ _CLOSE_STANDARD = {
 }
 
 
+@lru_cache(maxsize=1)
+def _hif8_ulp_table():
+    """Distances on the HiF8 value grid; -1 denotes a NaN/Inf mismatch."""
+    values = _QUANTIZED_BYTES.view(_util.np_hif8).astype(np.float32)
+    # HiF8 codes are not monotonic: 0x17 is 3.75, but 0x18 is 0.5.
+    # Like RotateQuant, order distinct finite values before measuring ULPs.
+    finite_values = np.unique(values[np.isfinite(values)])
+    ranks = np.searchsorted(finite_values, values).astype(np.int16)
+    distances = np.abs(ranks[:, None] - ranks[None, :])
+    special = ~np.isfinite(values)
+    special_pairs = special[:, None] | special[None, :]
+    same_special = (values[:, None] == values[None, :]) | (
+        np.isnan(values[:, None]) & np.isnan(values[None, :])
+    )
+    distances[special_pairs] = -1
+    distances[special_pairs & same_special] = 0
+    return distances
+
+
 def compare_qbmm_output(actual, golden, *, compare_context=None, geir_matmul=False):
     """Compare outputs using the precision rules for the selected test path."""
     if geir_matmul:
@@ -1385,8 +1406,41 @@ def compare_qbmm_output(actual, golden, *, compare_context=None, geir_matmul=Fal
             "precision": 0.0,
             "error_info": f"Output size {actual.size} != Golden size {golden.size}",
         }
+    is_hif8 = golden.dtype == np.dtype(_util.np_hif8)
+    if is_hif8 and (
+        actual.shape != golden.shape
+        or actual.dtype not in (np.dtype(_util.np_hif8), np.dtype("uint8"))
+    ):
+        return {
+            "pass": False,
+            "precision": 0.0,
+            "error_info": "HiF8 output dtype/shape mismatch",
+        }
     if actual.size == 0:
         return {"pass": True, "precision": 100.0}
+
+    if is_hif8:
+        table = _hif8_ulp_table()
+        bad = nonfinite_mismatches = 0
+        for actual_bits, golden_bits in np.nditer(
+            (actual.view(np.uint8), golden.view(np.uint8)),
+            flags=["external_loop", "buffered"],
+            buffersize=_OUTPUT_CHUNK_SIZE,
+        ):
+            if np.array_equal(actual_bits, golden_bits):
+                continue
+            ulp = table[actual_bits, golden_bits]
+            bad += int(np.count_nonzero(ulp > 1))
+            nonfinite_mismatches += int(np.count_nonzero(ulp < 0))
+            del ulp
+        return {
+            "pass": nonfinite_mismatches == 0 and bad * 1000 <= actual.size,
+            "precision": 100.0 * (1 - (bad + nonfinite_mismatches) / actual.size),
+            "error_info": (
+                f"{bad}/{actual.size} elements exceed 1 HiF8 ULP; "
+                f"NaN/Inf mismatches: {nonfinite_mismatches}"
+            ),
+        }
 
     boundary_indices = getattr(golden, "overflow_boundary_indices", None)
     actual, golden = np.asarray(actual).ravel(), np.asarray(golden).ravel()
@@ -1941,6 +1995,7 @@ class AclnnQuantMatmulWeightNzTestSpec:
 # torch ScalarType enum → dtype 字符串
 # npu_quant_matmul 的 output_dtype 参数使用 torch ScalarType int（不是 CANN dtype int）
 _SCALAR_TYPE_TO_STR = {
+    290: "hifloat8",
     1: "int8",
     3: "int32",
     5: "float16",

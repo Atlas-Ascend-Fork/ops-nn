@@ -32,7 +32,7 @@ bool IsSupportedYDtypeValue(const int64_t dtypeValue)
 {
     return dtypeValue == static_cast<int64_t>(ge::DT_FLOAT) || dtypeValue == static_cast<int64_t>(ge::DT_FLOAT16) ||
            dtypeValue == static_cast<int64_t>(ge::DT_INT8) || dtypeValue == static_cast<int64_t>(ge::DT_INT32) ||
-           dtypeValue == static_cast<int64_t>(ge::DT_BF16);
+           dtypeValue == static_cast<int64_t>(ge::DT_BF16) || dtypeValue == static_cast<int64_t>(ge::DT_HIFLOAT8);
 }
 
 ge::graphStatus SetQuantBatchMatmulV3OutputDtype(gert::InferDataTypeContext* context, const int64_t dtypeValue)
@@ -41,7 +41,7 @@ ge::graphStatus SetQuantBatchMatmulV3OutputDtype(gert::InferDataTypeContext* con
     // values (e.g. 4294967297) into legal enum values and silently accept them.
     if (!IsSupportedYDtypeValue(dtypeValue)) {
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "dtype", std::to_string(dtypeValue).c_str(),
-                                              "y dtype must be one of float32/float16/int8/int32/bfloat16");
+                                              "y dtype must be one of float32/float16/int8/int32/bfloat16/hifloat8");
         return ge::GRAPH_FAILED;
     }
     const ge::DataType outDtype = static_cast<ge::DataType>(dtypeValue);

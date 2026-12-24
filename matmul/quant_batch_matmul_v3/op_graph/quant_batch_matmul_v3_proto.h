@@ -97,8 +97,8 @@ group_size). \n
 
 * @par Attributes:
 * Four attributes, including:
-* @li dtype: An Int. Declare the output type, supports 0(float32), 1(float16), 2(int8), 3(int32), 27(bfloat16). Default:
-2(int8).
+* @li dtype: A required Int specifying the output type. Valid values are 0 (float32), 1 (float16), 2 (int8),
+* 3 (int32), 27 (bfloat16), and 34 (hifloat8).
 * @li transpose_x1: An optional bool. If true, changes the shape of "x1" from [m, k] to
 * [k, m] before multiplication. Default: false.
 * @li transpose_x2: An optional bool. If true, changes the shape of "x2" from [k, n] to
@@ -120,7 +120,7 @@ values in x1 along the k-dimension. \n
 
 * @par Outputs:
 * One output, including:
-* y: A matrix Tensor. Must be one of the following types: float16, int8, bfloat16, int32, float32.
+* y: A matrix Tensor. Must be one of the following types: float16, int8, bfloat16, int32, float32, hifloat8.
      The format supports ND. The shape ranges from 2D to 6D,
      that is (batch, m, n), where batch is optional. Broadcasting can be performed on the batch dimension of x1 and x2.
      The output batch is the same as the batch after broadcasting, m is the same as that of x1, and n is the same as
@@ -165,6 +165,9 @@ hifloat4_scale:
 format.
 * @li When x2 is NZ format and input type of x1 and x2 is hifloat8 or float8_e4m3fn, static quantization supports
 scale uint64/int64, and dynamic quantization supports scale and pertoken_scale both float32.
+* @li When y is hifloat8, x1 and x2 must both be hifloat8 and offset must be null.
+* The optional bias must be float32. Static T-T/T-C uses uint64/int64 scale without pertoken_scale and supports
+* ND or NZ weights. Dynamic T-T requires ND weights and float32 scale and pertoken_scale, each of shape (1,).
 * @li The following are the supported data type combinations by platform.
 
 * - Atlas inference products:
@@ -199,8 +202,8 @@ int8                      | float32/bfloat16     | null          | null/int32/fl
 | | int8                      | int8                      | float32              | null          |
 null/int32/float32/float16  | float32     | float16                                | | hifloat8                  |
 hifloat8                  | uint64/int64         | null          | null/float32                | null        |
-float16/bfloat16/float32               | | hifloat8                  | hifloat8                  | float32 | null |
-null/float32                | float32     | float16/bfloat16/float32               | | float8_e4m3fn/float8_e5m2 |
+float16/bfloat16/float32/hifloat8      | | hifloat8                  | hifloat8                  | float32 | null |
+null/float32                | float32     | float16/bfloat16/float32/hifloat8      | | float8_e4m3fn/float8_e5m2 |
 float8_e4m3fn/float8_e5m2 | uint64/int64         | null          | null/float32                | null        |
 float16/bfloat16/float32               | | float8_e4m3fn/float8_e5m2 | float8_e4m3fn/float8_e5m2 | float32 | null |
 null/float32                | float32     | float16/bfloat16/float32               | | float8_e4m3fn/float8_e5m2 |
@@ -307,7 +310,7 @@ REG_OP(QuantBatchMatmulV3)
     .OPTIONAL_INPUT(offset, TensorType({DT_FLOAT}))
     .OPTIONAL_INPUT(bias, TensorType({DT_INT32, DT_BF16, DT_FLOAT16, DT_FLOAT}))
     .OPTIONAL_INPUT(pertoken_scale, TensorType({DT_FLOAT, DT_FLOAT8_E8M0, Ops::NN::DT_HIFLOAT4_SCALE}))
-    .OUTPUT(y, TensorType({DT_FLOAT16, DT_INT8, DT_BF16, DT_INT32, DT_FLOAT}))
+    .OUTPUT(y, TensorType({DT_FLOAT16, DT_INT8, DT_BF16, DT_INT32, DT_FLOAT, DT_HIFLOAT8}))
     .REQUIRED_ATTR(dtype, Int)
     .ATTR(transpose_x1, Bool, false)
     .ATTR(transpose_x2, Bool, false)

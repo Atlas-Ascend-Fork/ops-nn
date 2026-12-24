@@ -88,7 +88,7 @@ static const std::initializer_list<op::DataType> X2_INT8_X2_SCALE_TYPE_SUPPORT_L
 static const std::initializer_list<op::DataType> INT8_OUT_TYPE_SUPPORT_LIST = {
     op::DataType::DT_INT8, op::DataType::DT_FLOAT16, op::DataType::DT_BF16, op::DataType::DT_INT32};
 static const std::initializer_list<op::DataType> HIF8_OUT_TYPE_SUPPORT_LIST = {
-    op::DataType::DT_FLOAT16, op::DataType::DT_BF16, op::DataType::DT_FLOAT};
+    op::DataType::DT_HIFLOAT8, op::DataType::DT_FLOAT16, op::DataType::DT_BF16, op::DataType::DT_FLOAT};
 static const std::initializer_list<op::DataType> FP8_OUT_TYPE_SUPPORT_LIST = {
     op::DataType::DT_FLOAT16, op::DataType::DT_BF16, op::DataType::DT_FLOAT};
 static const std::initializer_list<op::DataType> PERTOKEN_FP16_OUT_BIAS_SUPPORT_LIST = {
@@ -2301,8 +2301,9 @@ bool QuantMatmulChecker::CheckDoubleScaleAndFp8Hif8PertokenPerblock() const
     const GroupSizeMNK groupSizeMnk = DecodeGroupSizeMnk(groupSize_);
     const bool isGbOrBb = (groupSizeMnk.m == 1UL || groupSizeMnk.m == PERBLOCK_BLOCK_SIZE) &&
                           groupSizeMnk.n == PERBLOCK_BLOCK_SIZE && groupSizeMnk.k == PERBLOCK_BLOCK_SIZE;
-    if ((IsFp8Input(x1_, x2_) || IsHif8Input(x1_, x2_)) && IsPerblock(x1_, x2_, x1Scale_, x2Scale_) &&
-        ge::GetPrimaryFormat(x2_->GetStorageFormat()) == Format::FORMAT_FRACTAL_NZ && isGbOrBb && transposeX1_) {
+    const bool isPerblock = IsPerblock(x1_, x2_, x1Scale_, x2Scale_);
+    const auto x2Format = ge::GetPrimaryFormat(x2_->GetStorageFormat());
+    if (isPerblock && x2Format == Format::FORMAT_FRACTAL_NZ && isGbOrBb && transposeX1_) {
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
             apiName_, "transposeX1", "true",
             "in FP8/HIFLOAT8 G-B/B-B quantization with x2 in FRACTAL_NZ format, transposeX1 must be false");
@@ -2317,19 +2318,28 @@ bool QuantMatmulChecker::CheckDoubleScaleAndFp8Hif8PertokenPerblock() const
              OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check OpCheckDtypeNotMatch(interfaceType_, X2SCALE_NAME, "
                                                              "x2Scale_, op::DataType::DT_FLOAT, apiName_) failed."),
              return false);
-    OP_CHECK(
-        OpCheckDtypeNotSupport(interfaceType_, OUT_NAME, out_, FP8_AND_HIF8_COMMON_OUT_TYPE_SUPPORT_LIST, apiName_),
-        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check OpCheckDtypeNotSupport(interfaceType_, OUT_NAME, out_, "
-                                                        "FP8_AND_HIF8_COMMON_OUT_TYPE_SUPPORT_LIST, apiName_) failed."),
-        return false);
-    if (IsPerblock(x1_, x2_, x1Scale_, x2Scale_)) {
-        if (bias_ != nullptr) {
+    if (outType_ == op::DataType::DT_HIFLOAT8) {
+        const op::Shape perTensorShape{1};
+        OP_CHECK(IsHif8Input(x1_, x2_) && x2Format == Format::FORMAT_ND && x1Scale_->GetViewShape() == perTensorShape &&
+                     x2Scale_->GetViewShape() == perTensorShape,
+                 OP_LOGE_WITHOUT_REPORT(
+                     ACLNN_ERR_PARAM_INVALID,
+                     "Dynamic HIFLOAT8 output requires two ND HIFLOAT8 inputs and FLOAT scales of shape [1]."),
+                 return false);
+    } else {
+        OP_CHECK(
+            OpCheckDtypeNotSupport(interfaceType_, OUT_NAME, out_, FP8_AND_HIF8_COMMON_OUT_TYPE_SUPPORT_LIST, apiName_),
+            OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                   "Check OpCheckDtypeNotSupport(interfaceType_, OUT_NAME, out_, "
+                                   "FP8_AND_HIF8_COMMON_OUT_TYPE_SUPPORT_LIST, apiName_) failed."),
+            return false);
+    }
+    if (bias_ != nullptr) {
+        if (isPerblock) {
             OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(apiName_, GetInputName(BIAS_NAME, interfaceType_).c_str(), "not null",
                                                   "when the quantization mode is G-B or B-B, bias must be null");
             return false;
         }
-    }
-    if (bias_ != nullptr) {
         OP_CHECK(
             OpCheckDtypeNotMatch(interfaceType_, BIAS_NAME, bias_, op::DataType::DT_FLOAT, apiName_),
             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check OpCheckDtypeNotMatch(interfaceType_, BIAS_NAME, "
@@ -2397,6 +2407,10 @@ bool QuantMatmulChecker::CheckHif4Scaling() const
 
 aclnnStatus QuantMatmulChecker::CheckDtypeL0c2outOrL0c2ub() const
 {
+    if (outType_ == op::DataType::DT_HIFLOAT8 && npuArch_ != NpuArch::DAV_3510) {
+        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "HIFLOAT8 output is only supported on DAV_3510.");
+        return ACLNN_ERR_PARAM_INVALID;
+    }
     if (ge::GetPrimaryFormat(x2_->GetStorageFormat()) == op::Format::FORMAT_FRACTAL_NZ && !CheckDtype4WeightNz()) {
         return ACLNN_ERR_PARAM_INVALID;
     }

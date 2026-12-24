@@ -52,7 +52,8 @@
 
 namespace QuantBatchMatmulV3Arch35TilingKey {
 
-#if (defined(ORIG_DTYPE_X1) && defined(ORIG_DTYPE_SCALE))
+#if defined(ORIG_DTYPE_X1) && defined(ORIG_DTYPE_SCALE) && \
+    !(defined(ORIG_DTYPE_Y) && defined(DT_HIFLOAT8) && ORIG_DTYPE_Y == DT_HIFLOAT8)
 #define SUPPORT_PERBLOCK             \
     (ORIG_DTYPE_SCALE == DT_FLOAT && \
      (ORIG_DTYPE_X1 == DT_HIFLOAT8 || ORIG_DTYPE_X1 == DT_FLOAT8_E4M3FN || ORIG_DTYPE_X1 == DT_FLOAT8_E5M2))
@@ -139,7 +140,9 @@ namespace QuantBatchMatmulV3Arch35TilingKey {
           (ORIG_DTYPE_X2 == DT_FLOAT8_E4M3FN || ORIG_DTYPE_X2 == DT_FLOAT8_E5M2))) ||         \
         (ORIG_DTYPE_X1 == DT_HIFLOAT8 && ORIG_DTYPE_X2 == DT_HIFLOAT8)) &&                    \
        (ORIG_DTYPE_Y == DT_FLOAT16 || ORIG_DTYPE_Y == DT_BF16 || ORIG_DTYPE_Y == DT_FLOAT) && \
-       ORIG_DTYPE_SCALE == DT_FLOAT)))
+       ORIG_DTYPE_SCALE == DT_FLOAT) ||                                                       \
+      (__NPU_ARCH__ == 3510 && ORIG_DTYPE_Y == DT_HIFLOAT8 && ORIG_DTYPE_SCALE == DT_FLOAT && \
+       ORIG_DTYPE_X1 == DT_HIFLOAT8 && ORIG_DTYPE_X2 == DT_HIFLOAT8)))
 #else
 #define SUPPORT_MIX_TILING_KEY false
 #endif

@@ -33,13 +33,13 @@
     y = (op(x1) @ op(x2)) * scale * pertokenScale + offset
     $$
 
-  - bias为INT32时，在缩放前累加：
+  - INT32类型的bias在缩放前累加。输入为FLOAT8_E4M3FN、FLOAT8_E5M2或HIFLOAT8且未传入pertoken_scale时，FLOAT32类型的bias也在缩放前累加。
 
     $$
     y = (op(x1) @ op(x2) + bias) * scale * pertokenScale + offset
     $$
 
-  - bias为BFLOAT16、FLOAT16或FLOAT32时，在缩放后累加（此场景不支持offset）：
+  - 其余支持BFLOAT16、FLOAT16或FLOAT32类型bias的非分组量化场景在缩放后累加bias，此时不支持offset。
 
     $$
     y = (op(x1) @ op(x2)) * scale * pertokenScale + bias
@@ -68,7 +68,7 @@ REG_OP(QuantBatchMatmulV3)
     .OPTIONAL_INPUT(offset, TensorType({DT_FLOAT}))
     .OPTIONAL_INPUT(bias, TensorType({DT_INT32, DT_BF16, DT_FLOAT16, DT_FLOAT}))
     .OPTIONAL_INPUT(pertoken_scale, TensorType({DT_FLOAT, DT_FLOAT8_E8M0}))
-    .OUTPUT(y, TensorType({DT_FLOAT16, DT_INT8, DT_BF16, DT_INT32, DT_FLOAT}))
+    .OUTPUT(y, TensorType({DT_FLOAT16, DT_INT8, DT_BF16, DT_INT32, DT_FLOAT, DT_HIFLOAT8}))
     .REQUIRED_ATTR(dtype, Int)
     .ATTR(transpose_x1, Bool, false)
     .ATTR(transpose_x2, Bool, false)
@@ -88,8 +88,8 @@ REG_OP(QuantBatchMatmulV3)
 | offset | 可选输入 | 输出量化的偏置因子，公式中的 $offset$。 | shape为(1,)或(N,)，仅支持相应的INT8输出组合；不传入时按0处理。 | FLOAT32 | ND | 1 |
 | bias | 可选输入 | 矩阵乘累加的偏置，公式中的 $bias$。 | shape为(N,)或(B, 1, N)，其中B为输出batch数。输出为二维、四维、五维、六维时仅支持一维bias；三维输出支持一维或三维bias。 | INT32、BFLOAT16、FLOAT16、FLOAT32 | ND | 1或3 |
 | pertoken_scale | 可选输入 | 左矩阵的量化缩放参数，公式中的 $pertokenScale$。 | 非分组模式下，INT8、INT4输入要求shape为(M,)；FLOAT8_E4M3FN、FLOAT8_E5M2、HIFLOAT8输入支持(1,)或(M,)，还须满足下述WeightNZ限制。分组模式的shape见下表。未传入时按1处理，G-B、B-B、MX模式需传入。 | FLOAT32、FLOAT8_E8M0 | ND | 1 ~ 7 |
-| y | 必选输出 | 矩阵乘运算的计算结果，公式中的 $y$。 | batch维为x1与x2广播后的结果，逻辑shape的最后两维为(M, N)。数据类型由dtype指定；Atlas推理系列产品的pertoken场景使用FRACTAL_NZ。 | FLOAT16、INT8、BFLOAT16、INT32、FLOAT32 | ND、FRACTAL_NZ（受产品限制） | 2 ~ 6 |
-| dtype | 必选属性 | 指定输出y的数据类型。 | 必须显式设置，无IR默认值。取值0（FLOAT32）、1（FLOAT16）、2（INT8）、3（INT32）、27（BFLOAT16），受产品及输入组合限制。 | Int | - | - |
+| y | 必选输出 | 矩阵乘运算的计算结果，公式中的 $y$。 | batch维为x1与x2广播后的结果，逻辑shape的最后两维为(M, N)。数据类型由dtype指定。 | FLOAT16、INT8、BFLOAT16、INT32、FLOAT32、HIFLOAT8 | ND、FRACTAL_NZ（受产品限制） | 2 ~ 6 |
+| dtype | 必选属性 | 指定输出y的数据类型。 | 必须显式设置，无IR默认值。取值0（FLOAT32）、1（FLOAT16）、2（INT8）、3（INT32）、27（BFLOAT16）、34（HIFLOAT8），受产品及输入组合限制。 | Int | - | - |
 | transpose_x1 | 可选属性 | 指示左矩阵x1参与矩阵乘前是否转置。 | 默认值false，为true时逻辑转置最后两维。 | Bool | - | - |
 | transpose_x2 | 可选属性 | 指示右矩阵x2参与矩阵乘前是否转置。 | 默认值false，为true时逻辑转置最后两维。 | Bool | - | - |
 | group_size | 可选属性 | 分组量化的分组大小。 | 默认值0。低16位为group_size_k，第16 ~ 31位为group_size_n，第32 ~ 47位为group_size_m，即group_size = group_size_k \| (group_size_n << 16) \| (group_size_m << 32)。 | Int | - | - |
@@ -121,7 +121,7 @@ REG_OP(QuantBatchMatmulV3)
 
 #### <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>
 
-x1、x2仅支持INT8、INT4；scale不支持FLOAT8_E8M0；pertoken_scale仅支持FLOAT32；y不支持FLOAT32。x1为FRACTAL_NZ时要求x2为FRACTAL_NZ，且x1不能为INT4，y不能为INT8。x1、x2的逻辑shape最后一维均不能超过65535。
+x1、x2仅支持INT8、INT4；scale不支持FLOAT8_E8M0；pertoken_scale仅支持FLOAT32；y不支持FLOAT32、HIFLOAT8。x1为FRACTAL_NZ时要求x2为FRACTAL_NZ，且x1不能为INT4，y不能为INT8。x1、x2的逻辑shape最后一维均不能超过65535。
 
 <!-- end id7 -->
 
@@ -137,9 +137,15 @@ x1、x2仅支持INT8；scale支持UINT64、INT64，pertoken场景支持FLOAT32�
 
 #### <term>Ascend 950PR&950DT系列产品</term>
 
-本文ND scale场景中，仅x2支持FRACTAL_NZ，其余输入输出使用ND。WeightNZ的x1与x2类型必须相同，且为INT8、HIFLOAT8、FLOAT8_E4M3FN或FLOAT4_E2M1，不支持INT4、FLOAT8_E5M2；K、N不能为1。
+当y为HIFLOAT8时，x1和x2均须为HIFLOAT8，offset不传入。bias可选，传入时须为FLOAT32。仅支持以下量化模式。
 
-- HIFLOAT8、FLOAT8_E4M3FN的非MX场景：未传入pertoken_scale时，scale为UINT64/INT64；传入pertoken_scale时，scale与pertoken_scale均为FLOAT32，且transpose_x1必须为false。后一场景的非分组量化仅支持K-C、K-T，pertoken_scale的shape为(M,)，不支持M大于1时传入(1,)实现T-C、T-T。
+- 静态T-T和T-C量化时，x2支持ND和FRACTAL_NZ格式，pertoken_scale不传入，scale为UINT64或INT64。T-T量化时scale的shape为(1,)，T-C量化时为(N,)。
+- 动态T-T量化时，x2仅支持ND格式，scale和pertoken_scale均为FLOAT32，shape均为(1,)。
+
+当scale为ND格式时，仅x2支持FRACTAL_NZ，其余输入输出均为ND格式。x2为FRACTAL_NZ格式（WeightNZ）时，仅支持静态图，并须满足以下要求。
+
+- x1和x2的数据类型必须相同，且为INT8、HIFLOAT8、FLOAT8_E4M3FN或FLOAT4_E2M1。K和N均不能为1。
+- 非MX量化中，若x1和x2均为HIFLOAT8或均为FLOAT8_E4M3FN，未传入pertoken_scale时，scale为UINT64或INT64。传入pertoken_scale时，scale和pertoken_scale均为FLOAT32，transpose_x1必须为false，y不支持HIFLOAT8。此时非分组量化仅支持K-C和K-T，pertoken_scale的shape为(M,)。
 - FLOAT8_E4M3FN、FLOAT4_E2M1的MX场景：scale与pertoken_scale均为FLOAT8_E8M0，二者均须传入，shape按上述MX表中适用的转置组合设置。
 - FLOAT4_E2M1的WeightNZ场景：按当前[IR原型](../op_graph/quant_batch_matmul_v3_proto.h)约定，transpose_x1必须为false；transpose_x2 = false时N必须大于2，transpose_x2 = true时N必须大于1。同时需满足下述MX输入内轴为偶数、K大于2的约束。
 

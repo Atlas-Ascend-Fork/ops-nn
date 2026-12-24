@@ -70,7 +70,7 @@
   <details>
   <summary><term>Atlas A2 products</term>, <term>Atlas A3 products</term>, <term>Ascend 950PR&950DT products</term></summary>
 
-  - bias BFLOAT16/FLOAT32 (no x2Offset in this scenario):
+  - For INT8 inputs without x1Scale, add BFLOAT16 or FLOAT32 bias after scaling. This case does not support x2Offset.
 
     $$
     out = x1@x2 * x2Scale + bias
@@ -106,6 +106,12 @@
   <!-- npu="950" id9 -->
   <details>
   <summary><term>Ascend 950PR&950DT products</term></summary>
+
+  - When both inputs are HIFLOAT8 or both are FLOAT8_E4M3FN, static T-T and T-C quantization add FLOAT32 bias before scaling.
+
+    $$
+    out = (x1@x2 + bias) * x2Scale
+    $$
 
   - G-B, B-B, and MX quantization modes:
 
@@ -261,10 +267,10 @@ aclnnStatus aclnnQuantMatmulWeightNz(
         <td>bias (const aclTensor*)</td>
         <td>Optional input</td>
         <td>Optional parameter, the input bias in the formula.</td>
-        <td><ul><li>Supports shape (n,) or (batch, 1, n), where n matches x2.</li><li>When out has 2, 4, 5, or 6 dimensions, bias must have shape (n,).</li><li>Pass nullptr when no bias is used.</li></ul></td>
+        <td><ul><li>For A8W8 and A4W4 full quantization, bias has shape (n,), where n matches the n dimension of x2. When out has 3 dimensions, bias can also have shape (batch, 1, n).</li><li>Only A8W4 MX weight-only quantization supports a two-dimensional bias of shape (1, n).</li><li>Pass nullptr when no bias is used.</li></ul></td>
         <td>INT32, BFLOAT16<sup>1</sup>, FLOAT16<sup>1</sup>, FLOAT32</td>
         <td>ND</td>
-        <td>1, 3</td>
+        <td>1-3</td>
         <td>√</td>
       </tr>
       <tr>
@@ -302,7 +308,7 @@ aclnnStatus aclnnQuantMatmulWeightNz(
         <td>Output</td>
         <td>The output out in the formula.</td>
         <td><ul> <li>The shape supports 2-6 dimensions, (batch, m, n), and batch may not exist.</li> <li>The batch dimensions of x1 and x2 support broadcasting. The output batch is the same as the batch after broadcasting, m is the same as the m of x1, and n, together with n1 and n0 of x2, satisfies the relationship ceil(n / n0) = n1.</li> </ul></td>
-        <td>FLOAT16, INT8, BFLOAT16<sup>1</sup>, INT32<sup>1</sup>, FLOAT32<sup>1, 2</sup></td>
+        <td>FLOAT16, INT8, BFLOAT16<sup>1</sup>, INT32<sup>1</sup>, FLOAT32<sup>1, 2</sup>, HIFLOAT8<sup>1, 2</sup></td>
         <td>ND</td>
         <td>2-6</td>
         <td>√</td>
@@ -544,7 +550,7 @@ aclnnStatus aclnnQuantMatmulWeightNz(
       | INT8 | INT8 | null | UINT64/ INT64 | null/FLOAT32 | null | null/INT32 | INT8 |
       | INT8 | INT8 | null | FLOAT32/BFLOAT16 | null | null | null/INT32/FLOAT32/BFLOAT16 | BFLOAT16 |
       | INT8 | INT8 | null | FLOAT32/BFLOAT16 | null | null | null/INT32 | INT32 |
-      | HIFLOAT8 | HIFLOAT8 | null | UINT64/INT64 | null | null | null/FLOAT32 | FLOAT16/BFLOAT16/FLOAT32 |
+      | HIFLOAT8 | HIFLOAT8 | null | UINT64/INT64 | null | null | null/FLOAT32 | FLOAT16/BFLOAT16/FLOAT32/HIFLOAT8 |
       | FLOAT8_E4M3FN | FLOAT8_E4M3FN | null | UINT64/INT64 | null | null | null/FLOAT32 | FLOAT16/BFLOAT16/FLOAT32 |
 
   - In the T-T quantization scenario, null is passed to x1Scale, and the shape of x2Scale is (1,).

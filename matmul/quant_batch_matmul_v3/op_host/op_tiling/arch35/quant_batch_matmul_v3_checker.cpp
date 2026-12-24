@@ -312,13 +312,18 @@ bool QuantBatchMatmulV3Checker::CheckBiasDtype() const
 
 bool QuantBatchMatmulV3Checker::CheckOutputDtype() const
 {
+    if (inputParams_.cDtype == ge::DT_HIFLOAT8) {
+        OP_TILING_CHECK(npuArch_ != NpuArch::DAV_3510 || !IsHifloat8Pair(inputParams_.aDtype, inputParams_.bDtype),
+                        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(inputParams_.opName, "output", "HIFLOAT8",
+                                                              "HIFLOAT8 output requires HIFLOAT8 inputs on DAV_3510"),
+                        return false);
+        return true;
+    }
     OP_TILING_CHECK(
-        IsLowFloatInputType(inputParams_.aDtype) &&
-            (inputParams_.cDtype == ge::DT_INT8 || inputParams_.cDtype == ge::DT_HIFLOAT8),
-        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
-            inputParams_.opName, "output", ge::TypeUtils::DataTypeToSerialString(inputParams_.cDtype).c_str(),
-            "when the dtype of input is HIFLOAT8/FLOAT8/FLOAT4/HIFLOAT4, the dtype of output can not be "
-            "INT8/HIFLOAT8"),
+        IsLowFloatInputType(inputParams_.aDtype) && inputParams_.cDtype == ge::DT_INT8,
+        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(inputParams_.opName, "output",
+                                              ge::TypeUtils::DataTypeToSerialString(inputParams_.cDtype).c_str(),
+                                              "HIFLOAT8/FLOAT8/FLOAT4/HIFLOAT4 inputs do not support INT8 output"),
         return false);
     OP_TILING_CHECK(
         inputParams_.aDtype == ge::DT_HIFLOAT8 &&
@@ -1144,6 +1149,15 @@ bool QuantBatchMatmulV3Checker::PerTokenDimValueCheck(const gert::Shape& scaleSh
                      inputParams_.aDtype == ge::DT_HIFLOAT8;
     uint64_t perTokenDim0 = static_cast<uint64_t>(pertoken.GetDim(0));
     OP_TILING_CHECK(
+        inputParams_.cDtype == ge::DT_HIFLOAT8 &&
+            (inputParams_.aFormat != ge::FORMAT_ND || inputParams_.bFormat != ge::FORMAT_ND ||
+             !inputParams_.isDoubleScale || !inputParams_.isPerTensor),
+        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+            inputParams_.opName, "pertokenScale shape, scale shape",
+            FormatString("%s, %s", Shape2String(pertoken).c_str(), Shape2String(scaleShape).c_str()).c_str(),
+            "dynamic HIFLOAT8 output requires ND inputs and both scales of shape [1]"),
+        return false);
+    OP_TILING_CHECK(
         inputParams_.bFormat == ge::FORMAT_FRACTAL_NZ && isFp8HiF8 && inputParams_.scaleDtype == ge::DT_FLOAT &&
             inputParams_.perTokenScaleDtype == ge::DT_FLOAT && pertoken.GetDimNum() == 1 && perTokenDim0 == 1UL &&
             inputParams_.mSize != 1UL && scaleShape.GetDimNum() == 1 &&
@@ -1291,8 +1305,8 @@ const std::vector<ge::DataType>& QuantBatchMatmulV3Checker::GetLegalInputDtypes(
 
 const std::vector<ge::DataType>& QuantBatchMatmulV3Checker::GetLegalOutputDtypes() const
 {
-    static const std::vector<ge::DataType> legalOutputDtypes3510 = {ge::DT_INT8, ge::DT_FLOAT16, ge::DT_BF16,
-                                                                    ge::DT_FLOAT, ge::DT_INT32};
+    static const std::vector<ge::DataType> legalOutputDtypes3510 = {ge::DT_INT8,  ge::DT_FLOAT16, ge::DT_BF16,
+                                                                    ge::DT_FLOAT, ge::DT_INT32,   ge::DT_HIFLOAT8};
     static const std::vector<ge::DataType> legalOutputDtypes9201 = {
         ge::DT_INT8, ge::DT_FLOAT16, ge::DT_BF16, ge::DT_FLOAT8_E4M3FN, ge::DT_HIFLOAT8, ge::DT_FLOAT, ge::DT_INT32};
     return IsArch92() ? legalOutputDtypes9201 : legalOutputDtypes3510;
@@ -1307,7 +1321,7 @@ const char* QuantBatchMatmulV3Checker::GetLegalInputDtypesDesc() const
 const char* QuantBatchMatmulV3Checker::GetLegalOutputDtypesDesc() const
 {
     return IsArch92() ? "INT8/FLOAT16/BFLOAT16/FLOAT8_E4M3FN/HIFLOAT8/FLOAT/INT32" :
-                        "INT8/FLOAT16/BFLOAT16/FLOAT/INT32";
+                        "INT8/FLOAT16/BFLOAT16/FLOAT/INT32/HIFLOAT8";
 }
 
 bool QuantBatchMatmulV3Checker::IsFp4Input() const { return inputParams_.aDtype == ge::DT_FLOAT4_E2M1; }

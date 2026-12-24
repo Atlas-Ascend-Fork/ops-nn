@@ -39,11 +39,9 @@
     y=(X_1@X_2)\odot S_2\odot S_1+bias
     $$
 
-  - FLOAT8_E4M3FN、FLOAT8_E5M2或HIFLOAT8的非分组量化，bias为FLOAT32：
-
-    $$
-    y=(X_1@X_2+bias)\odot S_2\odot S_1
-    $$
+  - FLOAT8_E4M3FN、FLOAT8_E5M2或HIFLOAT8输入采用非分组量化且bias为FLOAT32时，bias的累加顺序取决于是否传入pertoken_scale。
+    - 未传入pertoken_scale时，先累加bias再缩放，$y=(X_1@X_2+bias)\odot S_2$。
+    - 传入pertoken_scale时，先缩放再累加bias，$y=(X_1@X_2)\odot S_2\odot S_1+bias$。
 
   - INT32输出：直接输出整数累加结果，不执行缩放。
 
@@ -73,13 +71,13 @@
 | offset | 可选输入 | 输出量化的偏置因子；未提供时按0处理，仅用于支持的INT8输出组合。 | FLOAT32 | ND |
 | bias | 可选输入 | 矩阵乘的累加偏置；未提供时不加偏置。累加位置由输入及bias的数据类型决定。 | INT32、BFLOAT16、FLOAT16、FLOAT32 | ND |
 | pertoken_scale | 可选输入 | 左矩阵的量化缩放参数；未提供时按1处理。逐token及分组量化场景须提供对应的缩放参数。 | FLOAT32、FLOAT8_E8M0 | ND |
-| y | 输出 | 矩阵乘及量化处理后的结果，数据类型由dtype指定。 | FLOAT16、INT8、BFLOAT16、INT32、FLOAT32 | ND、FRACTAL_NZ |
-| dtype | 属性 | 输出y的数据类型枚举，支持0（FLOAT32）、1（FLOAT16）、2（INT8）、3（INT32）、27（BFLOAT16），具体取值受产品及输入组合限制。 | INT64 | - |
+| y | 输出 | 矩阵乘及量化处理后的结果，数据类型由dtype指定。 | FLOAT16、INT8、BFLOAT16、INT32、FLOAT32、HIFLOAT8 | ND、FRACTAL_NZ |
+| dtype | 属性 | 输出y的数据类型枚举，支持0（FLOAT32）、1（FLOAT16）、2（INT8）、3（INT32）、27（BFLOAT16）、34（HIFLOAT8），具体取值受产品及输入组合限制。 | INT64 | - |
 | transpose_x1 | 可选属性 | <ul><li>是否转置x1的最后两维：false表示不转置，true表示转置。</li><li>默认值为false。</li></ul> | BOOL | - |
 | transpose_x2 | 可选属性 | <ul><li>是否转置x2的最后两维：false表示不转置，true表示转置。</li><li>默认值为false。</li></ul> | BOOL | - |
 | group_size | 可选属性 | <ul><li>M、N、K方向量化分组大小的编码值，各分量占16位；支持的分组组合见<a href="#约束说明">约束说明</a>。</li><li>默认值为0。</li></ul> | INT64 | - |
 
-- <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：x1、x2不支持HIFLOAT8、FLOAT8_E5M2、FLOAT8_E4M3FN、FLOAT4_E2M1；scale不支持FLOAT8_E8M0；pertoken_scale仅支持FLOAT32；y不支持FLOAT32。
+- <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：x1、x2不支持HIFLOAT8、FLOAT8_E5M2、FLOAT8_E4M3FN、FLOAT4_E2M1；scale不支持FLOAT8_E8M0；pertoken_scale仅支持FLOAT32；y不支持FLOAT32、HIFLOAT8。
 - <term>Atlas推理系列产品</term>：x1、x2仅支持INT8；scale支持UINT64、INT64，逐token场景还支持FLOAT32；bias支持INT32，逐token场景还支持FLOAT32；pertoken_scale仅支持FLOAT32；y支持FLOAT16、INT8，逐token场景仅支持FLOAT16。逐token场景的y使用FRACTAL_NZ，其余场景使用ND。
 - <term>KirinX90处理器系列产品</term>、<term>Kirin9030处理器系列产品</term>：x1、x2仅支持INT8，x1使用ND，x2使用FRACTAL_NZ；scale仅支持UINT64、INT64；bias仅支持INT32；pertoken_scale仅支持FLOAT32；y仅支持FLOAT16、INT8。
 - <term>Ascend 950PR&950DT系列产品</term>：scale的FRACTAL_NZ格式仅用于MX全量化的ScaleNZ场景，要求x2也使用FRACTAL_NZ，且x1、x2类型相同，为FLOAT8_E4M3FN或FLOAT4_E2M1。布局和转换要求见[ScaleNZ约束](docs/aclnnQuantMatmulWeightNz.md#scalenz约束)。其他产品的scale使用ND。
