@@ -23,7 +23,7 @@
 
 namespace BNGV3InferGradRASplitR {
 using namespace BatchNormGradV3;
-BNG_V3_INFER_GRAD_COMMON_USINGS
+BNG_V3_INFER_GRAD_COMMON_USINGS;
 
 // 切R模板的编译期分发档位,与 host GetTilingKey 的 50/51/52 一一对应。
 // 放在 namespace 作用域(而非类内),使 apt.cpp 的模板实参可以直接引用而不必先实例化本类。

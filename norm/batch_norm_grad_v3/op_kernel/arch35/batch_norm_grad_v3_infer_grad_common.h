@@ -57,7 +57,7 @@ namespace BatchNormGradV3 {
     using BatchNormGradV3::TWO_BLK_SIZE;            \
     using BatchNormGradV3::TWO;                     \
     using BatchNormGradV3::VECTOR_LENGTH;           \
-    using BatchNormGradV3::VL_FP32;
+    using BatchNormGradV3::VL_FP32
 // The inference kernels keep the FP32 queue buffers of the training kernels. Running statistics are
 // copied compactly into the first n*sizeof(T) bytes and converted in place afterwards.
 template <typename T>

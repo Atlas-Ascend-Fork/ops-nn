@@ -22,7 +22,7 @@
 
 namespace BNGV3InferGradRARSplitR1 {
 using namespace BatchNormGradV3;
-BNG_V3_INFER_GRAD_COMMON_USINGS
+BNG_V3_INFER_GRAD_COMMON_USINGS;
 
 constexpr uint32_t DIGIT_TWO = 2;
 constexpr uint32_t DIGIT_THREE = 3;

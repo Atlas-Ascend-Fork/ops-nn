@@ -22,7 +22,7 @@
 
 namespace BNGV3InferGradRARFullLoad {
 using namespace BatchNormGradV3;
-BNG_V3_INFER_GRAD_COMMON_USINGS
+BNG_V3_INFER_GRAD_COMMON_USINGS;
 
 // Inference copy of the RAR full-load training kernel. dbeta/dgamma keep the training computation;
 // rstd comes from running_var and dx is dy * rstd * gamma, so it no longer depends on the reduced sums.

@@ -24,7 +24,7 @@
 
 namespace BNGV3InferGradRARSplitCoreR0 {
 using namespace BatchNormGradV3;
-BNG_V3_INFER_GRAD_COMMON_USINGS
+BNG_V3_INFER_GRAD_COMMON_USINGS;
 using namespace AscendC::Reg;
 
 static constexpr int64_t CONST_ONE = 1;

@@ -22,7 +22,7 @@
 
 namespace BNGV3InferGradRARecompute {
 using namespace BatchNormGradV3;
-BNG_V3_INFER_GRAD_COMMON_USINGS
+BNG_V3_INFER_GRAD_COMMON_USINGS;
 using AscendC::Reg::LocalMemBar;
 using AscendC::Reg::MemType;
 
