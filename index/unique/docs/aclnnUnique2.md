@@ -122,7 +122,7 @@ aclnnStatus aclnnUnique2(
     <tr>
       <td>valueOut</td>
       <td>输出</td>
-      <td>第一个输出张量，保存输入张量中的唯一元素，shape仅支持1维，元素个数小于等于self的元素个数。</td>
+      <td>第一个输出张量，保存输入张量中的唯一元素，shape仅支持1维，元素个数小于等于self的元素个数。执行完成后valueOut的viewShape会刷新为实际输出形状[K]，K为去重后唯一元素的个数（K ≤ self的元素总个数），建议通过aclGetViewShape获取实际形状后再回读输出数据。</td>
       <td>数据类型与self一致。</td>
       <td>BOOL、FLOAT、FLOAT16、DOUBLE、UINT8、INT8、UINT16、INT16、INT32、UINT32、UINT64、INT64、BFLOAT16</td>
       <td>-</td>
@@ -194,12 +194,15 @@ aclnnStatus aclnnUnique2(
         <td>传入的self或valueOut或inverseOut或countsOut是空指针时。</td>
       </tr>
       <tr>
-        <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
-        <td rowspan="3">161002</td>
+        <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
+        <td rowspan="4">161002</td>
         <td>self的数据类型不在支持的范围之内，或valueOut的数据类型与self不一致。</td>
       </tr>
       <tr>
-        <td>returnInverse为True，且inverseOut与self shape不一致。</td>
+        <td>inverseOut或countsOut的数据类型不为INT64。</td>
+      </tr>
+      <tr>
+        <td>returnInverse或returnCounts为True，且inverseOut与self shape不一致。</td>
       </tr>
       <tr>
         <td>returnCounts为True，且countsOut与valueOut shape不一致。</td>
@@ -398,7 +401,13 @@ int main() {
   ret = aclrtSynchronizeStream(stream);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
   // 5. 获取输出的值，将device侧内存上的结果拷贝至host侧，需要根据具体API的接口定义修改
-  auto size = GetShapeSize(valueShape);
+  // valueOut的实际输出长度动态确定，通过aclGetViewShape获取执行后的实际形状再回读
+  int64_t* viewDims = nullptr;
+  uint64_t viewDimsNum = 0;
+  ret = aclGetViewShape(valueOut, &viewDims, &viewDimsNum);
+  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclGetViewShape failed. ERROR: %d\n", ret); return ret);
+  std::vector<int64_t> valueOutShape(viewDims, viewDims + viewDimsNum);
+  auto size = GetShapeSize(valueOutShape);
   std::vector<float> resultData(size, 0);
   ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]), valueDeviceAddr, size * sizeof(float),
                     ACL_MEMCPY_DEVICE_TO_HOST);
