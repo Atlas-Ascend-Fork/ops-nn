@@ -305,7 +305,7 @@ aclnnStatus aclnnConvolutionBackward(
       <td>FLOAT, FLOAT16, BFLOAT16 (BFLOAT16 is not supported on Atlas inference products and Atlas training products)</td>
       <td>NCL, NCHW, NCDHW</td>
       <td>-</td>
-      <td>×</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>gradWeight</td>
@@ -318,7 +318,7 @@ aclnnStatus aclnnConvolutionBackward(
       <td>FLOAT, FLOAT16, BFLOAT16 (BFLOAT16 is not supported on Atlas inference products and Atlas training products)</td>
       <td>NCL, NCHW, NCDHW</td>
       <td>-</td>
-      <td>×</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>gradBias</td>
@@ -331,7 +331,7 @@ aclnnStatus aclnnConvolutionBackward(
       <td>FLOAT, FLOAT16, BFLOAT16 (BFLOAT16 is not supported on Atlas inference products and Atlas training products)</td>
       <td>ND</td>
       <td>-</td>
-      <td>×</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>workspaceSize</td>
@@ -384,8 +384,8 @@ aclnnStatus aclnnConvolutionBackward(
    <tr>
    </tr>
    <tr>
-     <td rowspan="9">ACLNN_ERR_PARAM_INVALID</td>
-     <td rowspan="9">161002</td>
+     <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
+     <td rowspan="8">161002</td>
    </tr>
    <tr>
      <td>The data type of gradOutput, input, or weight is not within the supported range.</td>
@@ -404,9 +404,6 @@ aclnnStatus aclnnConvolutionBackward(
    </tr>
    <tr>
      <td>The condition groups * C dimension of weight = C dimension of input is not met.</td>
-   </tr>
-   <tr>
-     <td>For the 2D transposed=false scenario, when outputMask[1]=true and the promoted data type of gradOutput, input, and weight is FLOAT32, the H or W dimension of weight or dilation is greater than or equal to 255.</td>
    </tr>
    <tr>
      <td>The current processor does not support convolution backward propagation.</td>
@@ -575,7 +572,7 @@ aclnnStatus aclnnConvolutionBackward(
    </tr>
    <tr>
      <th scope="row">dtype constraint</th>
-     <td>        The data types support HIFLOAT8 and FLOAT8_E4M3FN only when transposed=true and outputMask[0]=true.
+     <td>        The data types support HIFLOAT8 only for the gradInput path when transposed=true and outputMask[0]=true; the gradWeight and gradBias paths do not support HIFLOAT8 (8-bit is supported only for gradInput).
      </td>
      <td>
         HIFLOAT8 and FLOAT8_E4M3FN are not supported.
@@ -605,7 +602,6 @@ aclnnStatus aclnnConvolutionBackward(
      <th scope="row">Other constraints</th>
      <td>        <ul>
         <li>The computation behavior of the gradients in the padding area depends on the input shape. Depending on the operator optimization strategy, the gradients in the padding area may be directly set to 0.</li>
-        <li>For 3D transposed=false scenarios, when the D, H, and W dimensions of weight are all 1, strideD, strideH, and strideW must be 1, and paddingD, paddingH, and paddingW must be 0.</li>
         </ul>
      </td>
      <td>-</td>
@@ -620,8 +616,6 @@ aclnnStatus aclnnConvolutionBackward(
     $$
         (input_{dim} + pad_{dim} \times 2) \ge ((weight_{dim}  - 1) \times dilation_{dim} + 1)
     $$
-
-- For the 2D transposed=false scenario, when outputMask[1]=true and the promoted data type of gradOutput, input, and weight is FLOAT32, the H and W dimensions of weight and dilation must be in the range of [1,254]. When either value is greater than or equal to 255, the first-stage API returns ACLNN_ERR_PARAM_INVALID (161002).
 
 Due to hardware resource limits, the operator may fail for some parameter value combinations. Analyze and troubleshoot the problem based on the log information. If the problem cannot be resolved, visit [here](https://www.hiascend.com/support) to obtain technical support.
 

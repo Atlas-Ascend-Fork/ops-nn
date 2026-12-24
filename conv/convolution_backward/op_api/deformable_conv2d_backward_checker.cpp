@@ -35,6 +35,22 @@ static constexpr const char* ACLNN_DEFORMABLE_NAME = "aclnnDeformableConv2dBackw
 static const std::initializer_list<op::DataType> DTYPE_SUPPORT_LIST = {op::DataType::DT_FLOAT, op::DataType::DT_FLOAT16,
                                                                        op::DataType::DT_BF16};
 
+static bool CalcDeformableConvNumerator(int64_t inDim, int64_t padBefore, int64_t padAfter, int64_t dilation,
+                                        int64_t kernel, int64_t& numerator)
+{
+    int64_t kernelSub1 = 0;
+    int64_t dilatedKernelSub1 = 0;
+    int64_t result = inDim;
+    if (__builtin_sub_overflow(kernel, 1, &kernelSub1) ||
+        __builtin_mul_overflow(dilation, kernelSub1, &dilatedKernelSub1) ||
+        __builtin_add_overflow(result, padBefore, &result) || __builtin_add_overflow(result, padAfter, &result) ||
+        __builtin_sub_overflow(result, dilatedKernelSub1, &result) || __builtin_sub_overflow(result, 1, &result)) {
+        return false;
+    }
+    numerator = result;
+    return true;
+}
+
 bool DeformableConv2dBackwardChecker::CheckNotNull()
 {
     OP_CHECK_NULL(inputTensor_.gradOutput, return false);
@@ -175,7 +191,8 @@ bool DeformableConv2dBackwardChecker::CheckAttrs()
                                                     (std::to_string(kH) + "," + std::to_string(kW)).c_str(),
                                                     "all axes of [kH, kW] must be greater than 0"),
              return false);
-    OP_CHECK(kH * kW <= MAX_KERNEL_SIZE,
+    int64_t kernelSize = 0;
+    OP_CHECK(!__builtin_mul_overflow(kH, kW, &kernelSize) && kernelSize <= MAX_KERNEL_SIZE,
              OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(ACLNN_DEFORMABLE_NAME, "kH,kW",
                                                     (std::to_string(kH) + "," + std::to_string(kW)).c_str(),
                                                     "kH * kW must be less than or equal to 2048"),
@@ -243,7 +260,7 @@ bool DeformableConv2dBackwardChecker::CheckShape()
     int64_t inC = inputTensor_.input->GetViewShape()[INDEX_ONE];
     int64_t inH = inputTensor_.input->GetViewShape()[INDEX_TWO];
     int64_t inW = inputTensor_.input->GetViewShape()[INDEX_THREE];
-    int64_t inSize = inH * inW;
+    int64_t inSize = 0;
     int64_t outC = inputTensor_.weight->GetViewShape()[INDEX_ZERO];
     OP_CHECK(inC % params_.deformableGroups == 0,
              OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
@@ -257,7 +274,7 @@ bool DeformableConv2dBackwardChecker::CheckShape()
                  (std::to_string(inC) + "," + std::to_string(outC) + "," + std::to_string(params_.groups)).c_str(),
                  "All axes of [inC, outC] must be divisible by groups"),
              return false);
-    OP_CHECK(inSize <= INT_MAX_VALUE,
+    OP_CHECK(!__builtin_mul_overflow(inH, inW, &inSize) && inSize <= INT_MAX_VALUE,
              OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(ACLNN_DEFORMABLE_NAME, "inH,inW",
                                                     (std::to_string(inH) + "," + std::to_string(inW)).c_str(),
                                                     "inH * inW must not be greater than 2147483647"),
@@ -273,13 +290,40 @@ bool DeformableConv2dBackwardChecker::CheckShape()
     int64_t dilationW = (*params_.dilation)[INDEX_THREE];
     int64_t strideH = (*params_.stride)[INDEX_TWO];
     int64_t strideW = (*params_.stride)[INDEX_THREE];
-    int64_t outH = (inH + padTop + padBottom - (kH - 1) * dilationH - 1) / strideH + 1;
-    int64_t outW = (inW + padLeft + padRight - (kW - 1) * dilationW - 1) / strideW + 1;
+    int64_t numeratorH = 0;
+    int64_t numeratorW = 0;
+    int64_t outH = 0;
+    int64_t outW = 0;
+    int64_t deformOutH = 0;
+    int64_t deformOutW = 0;
+    int64_t kernelArea = 0;
+    int64_t offsetChannels = 0;
+    int64_t matmulKProduct = 0;
+    bool validOutputShape = CalcDeformableConvNumerator(inH, padTop, padBottom, dilationH, kH, numeratorH) &&
+                            CalcDeformableConvNumerator(inW, padLeft, padRight, dilationW, kW, numeratorW) &&
+                            numeratorH >= 0 && numeratorW >= 0 &&
+                            !__builtin_add_overflow(numeratorH / strideH, 1, &outH) &&
+                            !__builtin_add_overflow(numeratorW / strideW, 1, &outW) &&
+                            !__builtin_mul_overflow(outH, kH, &deformOutH) &&
+                            !__builtin_mul_overflow(outW, kW, &deformOutW) &&
+                            !__builtin_mul_overflow(kH, kW, &kernelArea) &&
+                            !__builtin_mul_overflow(kernelArea, params_.deformableGroups, &offsetChannels) &&
+                            !__builtin_mul_overflow(offsetChannels, THREE_NUM, &offsetChannels) &&
+                            !__builtin_mul_overflow(kernelArea, inC, &matmulKProduct);
+    OP_CHECK(validOutputShape,
+             OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                 ACLNN_DEFORMABLE_NAME, "inH,inW,kH,kW,padTop,padBottom,padLeft,padRight,dilationH,dilationW",
+                 FormatString("%ld,%ld,%ld,%ld,%ld,%ld,%ld,%ld,%ld,%ld", inH, inW, kH, kW, padTop, padBottom, padLeft,
+                              padRight, dilationH, dilationW),
+                 "the output height and width computed with floor division must be greater than 0, and the "
+                 "numerator, outH * kH, outW * kW and shape product calculations must not overflow int64, "
+                 "(in_dim + pad_dim) must be greater than or equal to ((kernel_size - 1) * dilation + 1)"),
+             return false);
 
     op::Shape weightExpectShape = {outC, inC / params_.groups, kH, kW};
-    op::Shape offsetExpectShape = {n, THREE_NUM * params_.deformableGroups * kH * kW, outH, outW};
+    op::Shape offsetExpectShape = {n, offsetChannels, outH, outW};
     op::Shape outExpectShape = {n, outC, outH, outW};
-    op::Shape deformOutExpectShape = {n, inC, outH * kH, outW * kW};
+    op::Shape deformOutExpectShape = {n, inC, deformOutH, deformOutW};
     op::Shape biasExpectShape = {outC};
     OP_CHECK_SHAPE_NOT_EQUAL_WITH_EXPECTED_SIZE(inputTensor_.weight, weightExpectShape, return false);
     OP_CHECK_SHAPE_NOT_EQUAL_WITH_EXPECTED_SIZE(inputTensor_.offset, offsetExpectShape, return false);
@@ -293,7 +337,7 @@ bool DeformableConv2dBackwardChecker::CheckShape()
                                                 return false);
     OP_CHECK_SHAPE_NOT_EQUAL_WITH_EXPECTED_SIZE(outputTensor_.gradBias, biasExpectShape, return false);
 
-    int64_t matmulK = kH * kW * inC / params_.groups;
+    int64_t matmulK = matmulKProduct / params_.groups;
     OP_CHECK(matmulK <= MAX_MATMUL_K,
              OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(ACLNN_DEFORMABLE_NAME, "(kH * kW * inC) / params_.groups",
                                                     (std::to_string(matmulK)).c_str(),

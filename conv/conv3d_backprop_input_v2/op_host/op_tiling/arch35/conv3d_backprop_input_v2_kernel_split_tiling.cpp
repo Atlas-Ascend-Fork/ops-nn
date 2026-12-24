@@ -256,6 +256,9 @@ bool Conv3DDXV2KernelSplitTiling::IsBaseShapeFitKernelSplitHW(const uint32_t bes
     cout1A1 = cout1A1 >= cout1 ? cout1 : cout1A1;
 
     kSCoutFullLoad_ = false;
+    if (cout1A1 * a1Size > availableL1size) {
+        return false;
+    }
     uint64_t nValue = static_cast<uint64_t>(runInfo_.dedx_cin1_g) * BLOCK_CUBE;
     uint32_t curBaseN = nValue > bestBaseMN ? bestBaseMN : nValue;
     uint64_t b1Size = static_cast<uint64_t>(dtypeByteL0b_) * curBaseN * kernelSplitPara_.splitHkWkC0;
@@ -615,13 +618,13 @@ ge::graphStatus Conv3DDXV2KernelSplitTiling::DoLibApiTiling()
             // 重新设置核间切分数据，只允许调小baseMN
             SetSingleCoreInfo(coreParams, l0Params);
         } else {
-            CUBE_INNER_ERR_REPORT(context_->GetNodeName(),
-                                  "params exceed max L1 limit size. baseM:%u, baseN:%u, baseK:%u, stepKa:%u, "
-                                  "stepKb:%u, al1Pbuffer:%u, bl1Pbuffer:%u, l1Size:%lu bytes",
-                                  l0Params.baseM, l0Params.baseN, l0Params.baseK, l1Params.stepKa, l1Params.stepKb,
-                                  static_cast<uint32_t>(l1Params.al1Pbuffer),
-                                  static_cast<uint32_t>(l1Params.bl1Pbuffer), platformInfo_.l1_size);
-            return ge::GRAPH_FAILED;
+            OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(),
+                                   "params exceed max L1 limit size. baseM:%u, baseN:%u, baseK:%u, stepKa:%u, "
+                                   "stepKb:%u, al1Pbuffer:%u, bl1Pbuffer:%u, l1Size:%lu bytes",
+                                   l0Params.baseM, l0Params.baseN, l0Params.baseK, l1Params.stepKa, l1Params.stepKb,
+                                   static_cast<uint32_t>(l1Params.al1Pbuffer),
+                                   static_cast<uint32_t>(l1Params.bl1Pbuffer), platformInfo_.l1_size);
+            return ge::GRAPH_PARAM_INVALID;
         }
     }
 

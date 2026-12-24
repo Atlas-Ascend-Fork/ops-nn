@@ -303,7 +303,7 @@ aclnnStatus aclnnConvolutionBackward(
       <td>FLOAT、FLOAT16、BFLOAT16。</td>
       <td>ND、NCL、NCHW、NCDHW</td>
       <td>-</td>
-      <td>×</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>gradWeight</td>
@@ -316,7 +316,7 @@ aclnnStatus aclnnConvolutionBackward(
       <td>FLOAT、FLOAT16、BFLOAT16。</td>
       <td>ND、NCL、NCHW、NCDHW</td>
       <td>-</td>
-      <td>×</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>gradBias</td>
@@ -329,7 +329,7 @@ aclnnStatus aclnnConvolutionBackward(
       <td>FLOAT、FLOAT16、BFLOAT16。</td>
       <td>ND</td>
       <td>-</td>
-      <td>×</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>workspaceSize</td>
@@ -386,8 +386,8 @@ aclnnStatus aclnnConvolutionBackward(
    <tr>
    </tr>
    <tr>
-     <td rowspan="9">ACLNN_ERR_PARAM_INVALID</td>
-     <td rowspan="9">161002</td>
+     <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
+     <td rowspan="8">161002</td>
    </tr>
    <tr>
      <td>gradOutput、input、weight的数据类型不在支持的范围之内。</td>
@@ -406,9 +406,6 @@ aclnnStatus aclnnConvolutionBackward(
    </tr>
    <tr>
      <td>不符合groups*weight的C维度=input的C维度。</td>
-   </tr>
-   <tr>
-     <td>transposed=false的2D场景下，当outputMask[1]=true且gradOutput、input、weight提升后的数据类型为FLOAT32时，weight的H、W维度或dilation的H、W维度取值大于等于255。</td>
    </tr>
    <tr>
      <td>当前处理器不支持卷积反向传播。</td>
@@ -496,7 +493,7 @@ aclnnStatus aclnnConvolutionBackward(
   - dilation约束：
     - 1D、2D和3D transposed=false场景，各个值都应该大于等于1。1D、2D和3D transposed=true场景，dilationD应该在[1,1000000]的范围内，dilationH、dilationW应该在[1,2147483646]的范围内。
   - dtype约束：
-    - 只有在transposed=true且outputMask[0]=true时，数据类型才支持HIFLOAT8、FLOAT8_E4M3FN。
+    - 只有在transposed=true且outputMask[0]=true时，数据类型才支持HIFLOAT8，且仅支持 gradInput 路径，不支持 gradWeight、gradBias 路径。
   - 数据格式约束：
     - ND格式仅1D卷积反向（Tensor维度为3）场景支持，此时按NCL格式处理；2D场景仅支持NCHW格式，3D场景仅支持NCDHW格式。
   - cubeMathType说明：
@@ -506,7 +503,6 @@ aclnnStatus aclnnConvolutionBackward(
     - 枚举值为3：当输入是FLOAT，转换为HFLOAT32计算。当输入为其他数据类型时不做处理。
   - 其他约束：
     - padding区域梯度的计算行为取决于输入shape，根据算子优化策略的不同，padding区域梯度可能直接置0。
-    - 3D transposed=false场景下，当weight的D、H、W维度大小均为1时，strideD、strideH、strideW仅支持1，paddingD、paddingH、paddingW仅支持0。
 <!-- end id9 -->
 <!-- npu="A3,910b" id10 -->
 - Atlas A2系列产品、Atlas A3系列产品支持的约束类型如下：
@@ -563,8 +559,6 @@ aclnnStatus aclnnConvolutionBackward(
     $$
         (input_{dim} + pad_{dim} \times 2) \ge ((weight_{dim} - 1) \times dilation_{dim} + 1)
     $$
-
-- transposed=false的2D场景下，当outputMask[1]=true且gradOutput、input、weight提升后的数据类型为FLOAT32时，weight的H、W维度和dilation的H、W维度取值范围为[1,254]；取值大于等于255时，第一段接口返回ACLNN_ERR_PARAM_INVALID（161002）。
 
 由于硬件资源限制，算子在部分参数取值组合场景下会执行失败，请根据日志信息提示分析并排查问题。若无法解决，请单击[昇腾社区技术支持页面](https://www.hiascend.com/support)获取技术支持。
 

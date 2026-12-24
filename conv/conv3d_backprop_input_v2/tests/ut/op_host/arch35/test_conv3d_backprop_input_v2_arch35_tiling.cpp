@@ -31,6 +31,8 @@
 #include "conv/conv3d_backprop_input_v2/op_host/op_tiling/arch35/conv3d_backprop_input_v2_inner_product_tiling.h"
 #include "conv/conv3d_backprop_input_v2/op_host/op_tiling/arch35/conv3d_backprop_input_v2_small_kernel_tiling.h"
 #include "conv/conv3d_backprop_input_v2/op_host/op_tiling/arch35/conv3d_backprop_input_v2_fullLoad_tiling.h"
+#include "conv/conv3d_backprop_input_v2/op_host/op_tiling/arch35/conv3d_backprop_input_v2_small_shape_tiling.h"
+#include "conv/conv3d_backprop_input_v2/op_host/op_tiling/arch35/conv3d_backprop_input_v2_kernel_split_fullLoad_tiling.h"
 #include "op_host/tiling_key.h"
 #include "conv/conv3d_backprop_input_v2/op_kernel/conv3d_backprop_input_v2_arch35_tiling_key.h"
 #include "conv/conv3d_backprop_input_v2/op_host/op_tiling/arch35/conv3d_backprop_input_v2_kernel_split_tiling.h"
@@ -42,6 +44,10 @@ using namespace std;
 using namespace ge;
 
 namespace {
+constexpr uint64_t L1_SIZE_FOR_INVALID_TILING = 256;
+constexpr uint64_t L1_SIZE_FOR_KERNEL_SPLIT_L1_FAILURE = 4096;
+constexpr uint64_t K_VALUE_FULL_LOAD_FALLBACK = 64;
+constexpr uint32_t BEST_BASE_MN_FOR_KERNEL_SPLIT = 256;
 extern std::string GetTestSuiteName();
 extern std::string GetTestCaseName();
 
@@ -189,7 +195,8 @@ using TilingResultHook = std::function<void(gert::TilingContext*)>;
 
 static void TestOneParamCase(const Conv3DBpInputV2TilingTestParam& param, const TilingContextHook& contextHook = {},
                              bool runTilingAfterHook = false, bool checkTilingOutput = true,
-                             const TilingResultHook& tilingResultHook = {}, bool paddingAttrAfterImpl = false)
+                             const TilingResultHook& tilingResultHook = {}, bool paddingAttrAfterImpl = false,
+                             bool fuseSoc = true)
 {
     std::cout << "run case " << param.case_name << std::endl;
 
@@ -294,9 +301,11 @@ static void TestOneParamCase(const Conv3DBpInputV2TilingTestParam& param, const 
 
     // 白盒测试复用完整 TilingContext。
     if (contextHook) {
-        // 同步 Fuse SoC 属性。
-        std::map<std::string, std::string> fuseSocInfo = {{"cube_vector_combine", "fuse"}};
-        tiling_context->GetPlatformInfo()->SetPlatformRes("SoCInfo", fuseSocInfo);
+        if (fuseSoc) {
+            // 同步 Fuse SoC 属性，保留原有 SoCInfo 字段。
+            soc_infos["cube_vector_combine"] = "fuse";
+            tiling_context->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+        }
         contextHook(tiling_context);
         if (!runTilingAfterHook) {
             return;
@@ -2954,6 +2963,98 @@ TEST_F(Conv3DBackpropInputV2TilingRunTime3, direct_fz_b1_full_k_capacity_need_no
         EXPECT_TRUE(tiling.ValidateLoadB1Copy(l1Params, l0Params, bMatrixByteSize));
         EXPECT_EQ(bMatrixByteSize, 5120);
     });
+}
+
+static const Conv3DBpInputV2TilingTestParam* FindTilingParam950(const char* caseName)
+{
+    for (const auto& item : cases_params_950) {
+        if (item.case_name == caseName) {
+            return &item;
+        }
+    }
+    return nullptr;
+}
+
+TEST_F(Conv3DBackpropInputV2TilingRunTime3, small_shape_calc_l1_invalid_returns_param_invalid)
+{
+    const Conv3DBpInputV2TilingTestParam* smallParam = FindTilingParam950("conv3d_dx_12_small_shape");
+    ASSERT_NE(smallParam, nullptr);
+    TestOneParamCase(
+        *smallParam,
+        [](gert::TilingContext* context) {
+            Ops::NN::Conv::Conv3DDXV2SmallShapeTiling tiling(context);
+            ASSERT_EQ(tiling.GetShapeAttrsInfo(), ge::GRAPH_SUCCESS);
+            ASSERT_EQ(tiling.GetPlatformInfo(), ge::GRAPH_SUCCESS);
+            tiling.platformInfo_.l1_size = L1_SIZE_FOR_INVALID_TILING;
+            EXPECT_EQ(tiling.DoLibApiTiling(), ge::GRAPH_PARAM_INVALID);
+        },
+        false, true, {}, false, false);
+}
+
+TEST_F(Conv3DBackpropInputV2TilingRunTime3, small_shape_full_load_fallback_path)
+{
+    const Conv3DBpInputV2TilingTestParam* smallParam = FindTilingParam950("conv3d_dx_12_small_shape");
+    ASSERT_NE(smallParam, nullptr);
+    TestOneParamCase(
+        *smallParam,
+        [](gert::TilingContext* context) {
+            Ops::NN::Conv::Conv3DDXV2SmallShapeTiling tiling(context);
+            ASSERT_EQ(tiling.GetShapeAttrsInfo(), ge::GRAPH_SUCCESS);
+            ASSERT_EQ(tiling.GetPlatformInfo(), ge::GRAPH_SUCCESS);
+            tiling.tilingRunInfo_.enableFullLoadTiling = true;
+            tiling.tilingRunInfo_.kValue = K_VALUE_FULL_LOAD_FALLBACK;
+            EXPECT_EQ(tiling.DoLibApiTiling(), ge::GRAPH_SUCCESS);
+        },
+        false, true, {}, false, false);
+}
+
+TEST_F(Conv3DBackpropInputV2TilingRunTime3, full_load_l1_invalid_returns_param_invalid)
+{
+    const Conv3DBpInputV2TilingTestParam* param = FindTilingParam950("conv3d_dx_12_small_shape");
+    ASSERT_NE(param, nullptr);
+    TestOneParamCase(
+        *param,
+        [](gert::TilingContext* context) {
+            Ops::NN::Conv::Conv3DDXV2FullLoadTiling tiling(context);
+            ASSERT_EQ(tiling.GetShapeAttrsInfo(), ge::GRAPH_SUCCESS);
+            ASSERT_EQ(tiling.GetPlatformInfo(), ge::GRAPH_SUCCESS);
+            tiling.platformInfo_.l1_size = L1_SIZE_FOR_INVALID_TILING;
+            EXPECT_EQ(tiling.DoLibApiTiling(), ge::GRAPH_PARAM_INVALID);
+        },
+        false, true, {}, false, false);
+}
+
+TEST_F(Conv3DBackpropInputV2TilingRunTime3, kernel_split_l1_invalid_returns_param_invalid)
+{
+    const Conv3DBpInputV2TilingTestParam* param = FindTilingParam950("conv3d_dx_6_kernel_split");
+    ASSERT_NE(param, nullptr);
+    TestOneParamCase(
+        *param,
+        [](gert::TilingContext* context) {
+            Ops::NN::Conv::Conv3DDXV2KernelSplitTiling tiling(context);
+            ASSERT_EQ(tiling.GetShapeAttrsInfo(), ge::GRAPH_SUCCESS);
+            ASSERT_EQ(tiling.GetPlatformInfo(), ge::GRAPH_SUCCESS);
+            tiling.platformInfo_.l1_size = L1_SIZE_FOR_KERNEL_SPLIT_L1_FAILURE;
+            EXPECT_FALSE(tiling.IsBaseShapeFitKernelSplitHW(BEST_BASE_MN_FOR_KERNEL_SPLIT));
+            EXPECT_EQ(tiling.DoLibApiTiling(), ge::GRAPH_PARAM_INVALID);
+        },
+        false, true, {}, false, false);
+}
+
+TEST_F(Conv3DBackpropInputV2TilingRunTime3, kernel_split_full_load_l1_invalid_returns_param_invalid)
+{
+    const Conv3DBpInputV2TilingTestParam* param = FindTilingParam950("conv3d_dx_6_kernel_split");
+    ASSERT_NE(param, nullptr);
+    TestOneParamCase(
+        *param,
+        [](gert::TilingContext* context) {
+            Ops::NN::Conv::Conv3DDXV2KernelSplitFullLoadTiling tiling(context);
+            ASSERT_EQ(tiling.GetShapeAttrsInfo(), ge::GRAPH_SUCCESS);
+            ASSERT_EQ(tiling.GetPlatformInfo(), ge::GRAPH_SUCCESS);
+            tiling.platformInfo_.l1_size = L1_SIZE_FOR_INVALID_TILING;
+            EXPECT_EQ(tiling.DoLibApiTiling(), ge::GRAPH_PARAM_INVALID);
+        },
+        false, true, {}, false, false);
 }
 
 TEST_F(Conv3DBackpropInputV2TilingRunTime3, direct_fz_b1_enumerates_last_physical_group)

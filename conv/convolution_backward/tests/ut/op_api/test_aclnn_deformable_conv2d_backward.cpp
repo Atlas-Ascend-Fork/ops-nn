@@ -728,4 +728,72 @@ TEST_F(deformable_conv2d_backward_test, test_DeformableConv2dBackward_weight_inp
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
+
+TEST_F(deformable_conv2d_backward_test, test_DeformableConv2dBackward_invalid_zero_output_shape)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    int64_t N = 1, inC = 1, inH = 1, inW = 1;
+    int64_t outC = 1, K_H = 2, K_W = 2;
+    int64_t groups = 1, deformableGroups = 1;
+    bool modulated = true;
+    auto stride_desc = IntArrayDesc(vector<int64_t>{1, 1, 2, 2});
+    auto padding_desc = IntArrayDesc(vector<int64_t>{0, 0, 0, 0});
+    auto dilation_desc = IntArrayDesc(vector<int64_t>{1, 1, 1, 1});
+
+    auto input_tensor_desc = TensorDesc({N, inC, inH, inW}, ACL_FLOAT16, ACL_FORMAT_NCHW);
+    auto grad_output_tensor_desc = TensorDesc({N, outC, 1, 1}, ACL_FLOAT16, ACL_FORMAT_NCHW);
+    auto offset_out_tensor_desc = TensorDesc({N, inC, 2, 2}, ACL_FLOAT16, ACL_FORMAT_NCHW);
+    auto weight_tensor_desc = TensorDesc({outC, inC / groups, K_H, K_W}, ACL_FLOAT16, ACL_FORMAT_NCHW);
+    auto offset_tensor_desc = TensorDesc({N, 12, 1, 1}, ACL_FLOAT16, ACL_FORMAT_NCHW);
+    auto gradInput = TensorDesc({N, inC, inH, inW}, ACL_FLOAT16, ACL_FORMAT_NCHW);
+    auto gradWeight = TensorDesc({outC, inC / groups, K_H, K_W}, ACL_FLOAT16, ACL_FORMAT_NCHW);
+    auto gradBias = TensorDesc({outC}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto gradOffset = TensorDesc({N, 12, 1, 1}, ACL_FLOAT16, ACL_FORMAT_NCHW);
+    auto kernel_size_desc = IntArrayDesc(vector<int64_t>{K_H, K_W});
+
+    auto ut = OP_API_UT(aclnnDeformableConv2dBackward,
+                        INPUT(input_tensor_desc, grad_output_tensor_desc, offset_out_tensor_desc, weight_tensor_desc,
+                              offset_tensor_desc, kernel_size_desc, stride_desc, padding_desc, dilation_desc, groups,
+                              deformableGroups, modulated),
+                        OUTPUT(gradInput, gradWeight, gradOffset, gradBias));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(deformable_conv2d_backward_test, test_DeformableConv2dBackward_overflow_output_shape)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    int64_t N = 1, inC = 1, inH = 1, inW = 2;
+    int64_t outC = 1, K_H = 5, K_W = 2;
+    int64_t groups = 1, deformableGroups = 1;
+    bool modulated = true;
+    constexpr int64_t DILATION_H = 4611686018427387909LL;
+    constexpr int64_t PADDING_H = 20;
+    auto stride_desc = IntArrayDesc(vector<int64_t>{1, 1, 1, 1});
+    auto padding_desc = IntArrayDesc(vector<int64_t>{PADDING_H, 0, 0, 0});
+    auto dilation_desc = IntArrayDesc(vector<int64_t>{1, 1, DILATION_H, 1});
+
+    auto input_tensor_desc = TensorDesc({N, inC, inH, inW}, ACL_FLOAT16, ACL_FORMAT_NCHW);
+    auto grad_output_tensor_desc = TensorDesc({N, outC, 1, 1}, ACL_FLOAT16, ACL_FORMAT_NCHW);
+    auto offset_out_tensor_desc = TensorDesc({N, inC, K_H, K_W}, ACL_FLOAT16, ACL_FORMAT_NCHW);
+    auto weight_tensor_desc = TensorDesc({outC, inC / groups, K_H, K_W}, ACL_FLOAT16, ACL_FORMAT_NCHW);
+    auto offset_tensor_desc = TensorDesc({N, 30, 1, 1}, ACL_FLOAT16, ACL_FORMAT_NCHW);
+    auto gradInput = TensorDesc({N, inC, inH, inW}, ACL_FLOAT16, ACL_FORMAT_NCHW);
+    auto gradWeight = TensorDesc({outC, inC / groups, K_H, K_W}, ACL_FLOAT16, ACL_FORMAT_NCHW);
+    auto gradBias = TensorDesc({outC}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto gradOffset = TensorDesc({N, 30, 1, 1}, ACL_FLOAT16, ACL_FORMAT_NCHW);
+    auto kernel_size_desc = IntArrayDesc(vector<int64_t>{K_H, K_W});
+
+    auto ut = OP_API_UT(aclnnDeformableConv2dBackward,
+                        INPUT(input_tensor_desc, grad_output_tensor_desc, offset_out_tensor_desc, weight_tensor_desc,
+                              offset_tensor_desc, kernel_size_desc, stride_desc, padding_desc, dilation_desc, groups,
+                              deformableGroups, modulated),
+                        OUTPUT(gradInput, gradWeight, gradOffset, gradBias));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
 } // namespace

@@ -110,8 +110,9 @@ ge::graphStatus Conv3DDXV2SmallShapeTiling::DoLibApiTiling()
 
     // 设置MN和循环轴的核间切分策略, 允许重写BaseMNK
     CoreTilingParams coreParams;
-    if (CalcAndValidateTiling(l0Params, l1Params, coreParams) != ge::GRAPH_SUCCESS) {
-        return ge::GRAPH_FAILED;
+    ge::graphStatus status = CalcAndValidateTiling(l0Params, l1Params, coreParams);
+    if (status != ge::GRAPH_SUCCESS) {
+        return status;
     }
 
     // smallShape 接入 fullLoad 后, 部分shape下单缓冲串行代价超过 B1 复用收益, 需复核
@@ -122,8 +123,9 @@ ge::graphStatus Conv3DDXV2SmallShapeTiling::DoLibApiTiling()
         L0TilingParams l0ParamsFallback;
         L1TilingParams l1ParamsFallback;
         CoreTilingParams coreParamsFallback;
-        if (CalcAndValidateTiling(l0ParamsFallback, l1ParamsFallback, coreParamsFallback) != ge::GRAPH_SUCCESS) {
-            return ge::GRAPH_FAILED;
+        status = CalcAndValidateTiling(l0ParamsFallback, l1ParamsFallback, coreParamsFallback);
+        if (status != ge::GRAPH_SUCCESS) {
+            return status;
         }
         l0Params = l0ParamsFallback;
         l1Params = l1ParamsFallback;
@@ -155,13 +157,13 @@ ge::graphStatus Conv3DDXV2SmallShapeTiling::CalcAndValidateTiling(L0TilingParams
         if (IsL1ParamsValid(l1Params, l0Params)) {
             SetSingleCoreInfo(coreParams, l0Params); // 重新设置核间切分数据，只允许调小baseMN
         } else {
-            CUBE_INNER_ERR_REPORT(context_->GetNodeName(),
-                                  "params exceed max L1 limit size. baseM:%u, baseN:%u, baseK:%u, stepKa:%u, "
-                                  "stepKb:%u, al1Pbuffer:%u, bl1Pbuffer:%u, l1Size:%lu bytes",
-                                  l0Params.baseM, l0Params.baseN, l0Params.baseK, l1Params.stepKa, l1Params.stepKb,
-                                  static_cast<uint32_t>(l1Params.al1Pbuffer),
-                                  static_cast<uint32_t>(l1Params.bl1Pbuffer), platformInfo_.l1_size);
-            return ge::GRAPH_FAILED;
+            OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(),
+                                   "params exceed max L1 limit size. baseM:%u, baseN:%u, baseK:%u, stepKa:%u, "
+                                   "stepKb:%u, al1Pbuffer:%u, bl1Pbuffer:%u, l1Size:%lu bytes",
+                                   l0Params.baseM, l0Params.baseN, l0Params.baseK, l1Params.stepKa, l1Params.stepKb,
+                                   static_cast<uint32_t>(l1Params.al1Pbuffer),
+                                   static_cast<uint32_t>(l1Params.bl1Pbuffer), platformInfo_.l1_size);
+            return ge::GRAPH_PARAM_INVALID;
         }
     }
     return ge::GRAPH_SUCCESS;
