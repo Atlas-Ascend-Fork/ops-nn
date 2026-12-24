@@ -21,6 +21,8 @@
 
 using namespace op;
 
+static constexpr uint64_t MAX_TENSOR_COUNT = 256;
+
 static aclnnStatus CheckParams(const aclTensorList* x, const aclScalarList* scalars, const aclTensorList* out)
 {
     OP_CHECK_NULL(x, return ACLNN_ERR_PARAM_NULLPTR);
@@ -28,6 +30,16 @@ static aclnnStatus CheckParams(const aclTensorList* x, const aclScalarList* scal
     OP_CHECK_NULL(out, return ACLNN_ERR_PARAM_NULLPTR);
     CHECK_RET(CheckTensorListNotNull(x, "x"), ACLNN_ERR_PARAM_INVALID);
     CHECK_RET(CheckTensorListNotNull(out, "out"), ACLNN_ERR_PARAM_INVALID);
+    if (x->Size() > MAX_TENSOR_COUNT || scalars->Size() > MAX_TENSOR_COUNT || out->Size() > MAX_TENSOR_COUNT) {
+        const std::string counts = std::to_string(x->Size()) + ", " + std::to_string(scalars->Size()) + ", " +
+                                   std::to_string(out->Size());
+        const char* reason = "Each tensor list must have at most 256 tensors";
+        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "%s, but got x, scalars, out = %s.", reason, counts.c_str());
+        REPORT_PREDEFINED_ERR_MSG(
+            "EZ0023", (std::vector<const char*>{"param_names", "op_name", "incorrect_nums", "reason"}),
+            (std::vector<const char*>{"x, scalars, out", "aclnnForeachAddScalarList", counts.c_str(), reason}));
+        return ACLNN_ERR_PARAM_INVALID;
+    }
     CHECK_RET(x->Size() > 0 && out->Size() > 0 && scalars->Size() > 0, ACLNN_ERR_PARAM_INVALID);
     CHECK_RET(scalars->Size() == x->Size(), ACLNN_ERR_PARAM_INVALID);
     // out 的 Tensor 个数需大于等于 x 的 Tensor 个数，多出的 out 块不写入（与同族接口口径一致）
