@@ -404,3 +404,59 @@ TEST_F(SwiGluGradTiling, swi_glu_grad_tiling_006_dim_neg1_success)
     gert::StorageShape out_shape = {{2, 32}, {2, 32}};
     EXPECT_EQ(RunSwiGluGradTilingWithDim(grad_shape, input_shape, out_shape, -1), ge::GRAPH_SUCCESS);
 }
+
+TEST_F(SwiGluGradTiling, swi_glu_grad_tiling_007_invalid_ygrad_rank)
+{
+    gert::StorageShape grad_shape = {{2, 2, 8}, {2, 2, 8}};
+    gert::StorageShape input_shape = {{2, 32}, {2, 32}};
+    gert::StorageShape out_shape = {{2, 32}, {2, 32}};
+    EXPECT_EQ(RunSwiGluGradTilingWithDim(grad_shape, input_shape, out_shape, -1), ge::GRAPH_FAILED);
+}
+
+TEST_F(SwiGluGradTiling, swi_glu_grad_tiling_008_invalid_ygrad_nonsplit_dim)
+{
+    gert::StorageShape grad_shape = {{3, 16}, {3, 16}};
+    gert::StorageShape input_shape = {{4, 32}, {4, 32}};
+    gert::StorageShape out_shape = {{4, 32}, {4, 32}};
+    EXPECT_EQ(RunSwiGluGradTilingWithDim(grad_shape, input_shape, out_shape, -1), ge::GRAPH_FAILED);
+}
+
+TEST_F(SwiGluGradTiling, swi_glu_grad_tiling_009_invalid_ygrad_split_dim)
+{
+    gert::StorageShape grad_shape = {{2, 15}, {2, 15}};
+    gert::StorageShape input_shape = {{2, 32}, {2, 32}};
+    gert::StorageShape out_shape = {{2, 32}, {2, 32}};
+    EXPECT_EQ(RunSwiGluGradTilingWithDim(grad_shape, input_shape, out_shape, -1), ge::GRAPH_FAILED);
+}
+
+TEST_F(SwiGluGradTiling, swi_glu_grad_tiling_010_invalid_out_shape)
+{
+    gert::StorageShape grad_shape = {{2, 16}, {2, 16}};
+    gert::StorageShape input_shape = {{2, 32}, {2, 32}};
+    gert::StorageShape out_shape = {{2, 16}, {2, 16}};
+    EXPECT_EQ(RunSwiGluGradTilingWithDim(grad_shape, input_shape, out_shape, -1), ge::GRAPH_FAILED);
+}
+
+TEST_F(SwiGluGradTiling, swi_glu_grad_tiling_011_invalid_out_rank)
+{
+    gert::StorageShape grad_shape = {{2, 16}, {2, 16}};
+    gert::StorageShape input_shape = {{2, 32}, {2, 32}};
+    gert::StorageShape out_shape = {{64}, {64}};
+    EXPECT_EQ(RunSwiGluGradTilingWithDim(grad_shape, input_shape, out_shape, -1), ge::GRAPH_FAILED);
+}
+
+TEST_F(SwiGluGradTiling, swi_glu_grad_tiling_012_positive_dim0)
+{
+    gert::StorageShape grad_shape = {{1, 7808}, {1, 7808}};
+    gert::StorageShape input_shape = {{2, 7808}, {2, 7808}};
+    gert::StorageShape out_shape = {{2, 7808}, {2, 7808}};
+    EXPECT_EQ(RunSwiGluGradTilingWithDim(grad_shape, input_shape, out_shape, 0), ge::GRAPH_SUCCESS);
+}
+
+TEST_F(SwiGluGradTiling, swi_glu_grad_tiling_013_positive_dim1)
+{
+    gert::StorageShape grad_shape = {{2, 64}, {2, 64}};
+    gert::StorageShape input_shape = {{2, 128}, {2, 128}};
+    gert::StorageShape out_shape = {{2, 128}, {2, 128}};
+    EXPECT_EQ(RunSwiGluGradTilingWithDim(grad_shape, input_shape, out_shape, 1), ge::GRAPH_SUCCESS);
+}
