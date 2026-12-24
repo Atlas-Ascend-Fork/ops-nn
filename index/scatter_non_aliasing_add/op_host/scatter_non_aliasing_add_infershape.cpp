@@ -14,12 +14,15 @@
 #include "log/log.h"
 #include "util/shape_util.h"
 
+#include <string>
+
 using namespace ge;
 
 namespace ops {
 
 namespace {
 constexpr size_t X_INPUT_INDEX = 0;
+constexpr size_t INDICES_INPUT_INDEX = 1;
 constexpr size_t Y_OUTPUT_INDEX = 0;
 } // namespace
 
@@ -37,6 +40,17 @@ static ge::graphStatus InferShapeScatterNonAliasingAdd(gert::InferShapeContext* 
         Ops::Base::SetUnknownRank(*yShape);
         OP_LOGD(context->GetNodeName(), "[InferShape] input rank is unknown, output shape is unknown rank");
         return GRAPH_SUCCESS;
+    }
+
+    const gert::Shape* indicesShape = context->GetInputShape(INDICES_INPUT_INDEX);
+    OP_CHECK_NULL_WITH_CONTEXT(context, indicesShape);
+    if (!Ops::Base::IsUnknownRank(*indicesShape)) {
+        const int32_t indicesRank = static_cast<int32_t>(indicesShape->GetDimNum());
+        OP_CHECK_IF(indicesRank < 1,
+                    OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "indices",
+                                                             std::to_string(indicesRank).c_str(),
+                                                             "The rank of indices must be >= 1"),
+                    return GRAPH_FAILED);
     }
 
     // y.shape = x.shape; unknown dims (-1) are propagated unchanged.

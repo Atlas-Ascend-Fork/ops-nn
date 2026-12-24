@@ -635,3 +635,289 @@ TEST_F(ScatterNonAliasingAddTilingTest, dynamic_unknown_dim_uses_placeholder)
     EXPECT_EQ(tiling->K, 0);
     EXPECT_EQ(tiling_context->GetBlockDim(), 1U);
 }
+
+namespace {
+struct ScatterTilingResult {
+    ge::graphStatus status = ge::GRAPH_FAILED;
+    ScatterNonAliasingAddTilingData tiling{};
+    uint64_t tilingKey = 0;
+    uint32_t blockDim = 0;
+    uint32_t localMemorySize = 0;
+    size_t workspaceSize = 0;
+};
+
+ScatterTilingResult RunScatterNonAliasingAddTiling(const gert::StorageShape& xShape,
+                                                   const gert::StorageShape& indicesShape,
+                                                   const gert::StorageShape& updatesShape,
+                                                   const gert::StorageShape& yShape, ge::DataType xDtype,
+                                                   ge::DataType indicesDtype, uint64_t ubSize)
+{
+    ScatterTilingResult result;
+    std::string compile_info_string = "{\"hardware_info\": {\"UB_SIZE\": " + std::to_string(ubSize) +
+                                      ", \"CORE_NUM\": 64, \"version\": \"Ascend950\"}}";
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    ScatterNonAliasingAddCompileInfo compile_info{};
+    compile_info.coreNum = 64;
+    compile_info.ubSize = ubSize;
+    compile_info.sysWorkspaceSize = 0;
+
+    std::string op_type("ScatterNonAliasingAdd");
+    auto op_impl = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str());
+    if (op_impl == nullptr || op_impl->tiling == nullptr) {
+        return result;
+    }
+    auto tiling_func = op_impl->tiling;
+
+    auto param = gert::TilingData::CreateCap(4096);
+    auto workspace_size_holder = gert::ContinuousVector::Create<size_t>(4096);
+    auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holder.get());
+    if (param == nullptr || workspace_size_holder == nullptr) {
+        return result;
+    }
+
+    gert::StorageShape x = xShape;
+    gert::StorageShape indices = indicesShape;
+    gert::StorageShape updates = updatesShape;
+    gert::StorageShape y = yShape;
+    auto holder = gert::TilingContextFaker()
+                      .NodeIoNum(3, 1)
+                      .IrInstanceNum({1, 1, 1})
+                      .InputShapes({&x, &indices, &updates})
+                      .OutputShapes({&y})
+                      .CompileInfo(&compile_info)
+                      .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                      .NodeInputTd(0, xDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, indicesDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, xDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, xDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .TilingData(param.get())
+                      .Workspace(ws_size)
+                      .Build();
+    auto tiling_context = holder.GetContext<gert::TilingContext>();
+    if (tiling_context == nullptr) {
+        return result;
+    }
+    tiling_context->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    tiling_context->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+
+    result.status = tiling_func(tiling_context);
+    if (result.status != ge::GRAPH_SUCCESS) {
+        return result;
+    }
+    auto* tiling = tiling_context->GetTilingData<ScatterNonAliasingAddTilingData>();
+    if (tiling != nullptr) {
+        result.tiling = *tiling;
+    }
+    result.tilingKey = tiling_context->GetTilingKey();
+    result.blockDim = tiling_context->GetBlockDim();
+    result.localMemorySize = tiling_context->GetLocalMemorySize();
+    auto workspace_sizes = tiling_context->GetWorkspaceSizes(1);
+    if (workspace_sizes != nullptr) {
+        result.workspaceSize = workspace_sizes[0];
+    }
+    return result;
+}
+} // namespace
+
+TEST_F(ScatterNonAliasingAddTilingTest, whitebox_fp16_simd_no_workspace_and_local_memory)
+{
+    constexpr uint64_t kUbSize = 253952;
+    gert::StorageShape x = {{4, 8, 16}, {4, 8, 16}};
+    gert::StorageShape indices = {{10, 2}, {10, 2}};
+    gert::StorageShape updates = {{10, 16}, {10, 16}};
+    gert::StorageShape y = {{4, 8, 16}, {4, 8, 16}};
+    auto result = RunScatterNonAliasingAddTiling(x, indices, updates, y, ge::DT_FLOAT16, ge::DT_INT32, kUbSize);
+    ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(result.tiling.execMode, SCATTER_EXEC_SIMD);
+    EXPECT_EQ(result.tilingKey, GET_TPL_TILING_KEY(SCATTER_IDX_INT32));
+    EXPECT_EQ(result.localMemorySize, kUbSize);
+    EXPECT_EQ(result.workspaceSize, 0U);
+}
+
+TEST_F(ScatterNonAliasingAddTilingTest, whitebox_fp32_simd_has_no_workspace)
+{
+    constexpr uint64_t kUbSize = 253952;
+    gert::StorageShape x = {{4, 8, 16}, {4, 8, 16}};
+    gert::StorageShape indices = {{10, 2}, {10, 2}};
+    gert::StorageShape updates = {{10, 16}, {10, 16}};
+    gert::StorageShape y = {{4, 8, 16}, {4, 8, 16}};
+    auto result = RunScatterNonAliasingAddTiling(x, indices, updates, y, ge::DT_FLOAT, ge::DT_INT64, kUbSize);
+    ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(result.tiling.execMode, SCATTER_EXEC_SIMD);
+    EXPECT_EQ(result.tilingKey, GET_TPL_TILING_KEY(SCATTER_IDX_INT64));
+    EXPECT_EQ(result.localMemorySize, kUbSize);
+    EXPECT_EQ(result.workspaceSize, 0U);
+}
+
+TEST_F(ScatterNonAliasingAddTilingTest, whitebox_fp16_empty_x_has_no_workspace)
+{
+    constexpr uint64_t kUbSize = 253952;
+    gert::StorageShape x = {{2, 0, 3}, {2, 0, 3}};
+    gert::StorageShape indices = {{2, 1}, {2, 1}};
+    gert::StorageShape updates = {{2, 0, 3}, {2, 0, 3}};
+    gert::StorageShape y = {{2, 0, 3}, {2, 0, 3}};
+    auto result = RunScatterNonAliasingAddTiling(x, indices, updates, y, ge::DT_FLOAT16, ge::DT_INT32, kUbSize);
+    ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(result.tiling.execMode, SCATTER_EXEC_SIMD);
+    EXPECT_EQ(result.tiling.totalElements, 0);
+    EXPECT_EQ(result.workspaceSize, 0U);
+    EXPECT_EQ(result.localMemorySize, kUbSize);
+}
+
+TEST_F(ScatterNonAliasingAddTilingTest, whitebox_per_core_elements_over_int32_falls_back_simt)
+{
+    constexpr uint64_t kUbSize = 253952;
+    constexpr uint64_t kDcache = 128U * 1024U;
+    constexpr int64_t kUpdateDataNum = 67108864; // 2^26
+    gert::StorageShape x = {{1, kUpdateDataNum}, {1, kUpdateDataNum}};
+    gert::StorageShape indices = {{1, 1}, {1, 1}};
+    gert::StorageShape updates = {{1, kUpdateDataNum}, {1, kUpdateDataNum}};
+    gert::StorageShape y = {{1, kUpdateDataNum}, {1, kUpdateDataNum}};
+    auto result = RunScatterNonAliasingAddTiling(x, indices, updates, y, ge::DT_FLOAT, ge::DT_INT32, kUbSize);
+    ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+    EXPECT_GT(result.tiling.perCoreElements, static_cast<int64_t>(INT32_MAX));
+    EXPECT_EQ(result.tiling.execMode, SCATTER_EXEC_SIMT);
+    EXPECT_EQ(result.workspaceSize, 0U);
+    EXPECT_EQ(result.localMemorySize, kUbSize - kDcache);
+}
+
+TEST_F(ScatterNonAliasingAddTilingTest, whitebox_fp16_int64_per_core_elements_over_int32_falls_back_simt)
+{
+    constexpr uint64_t kUbSize = 253952;
+    constexpr uint64_t kDcache = 128U * 1024U;
+    constexpr int64_t kUpdateDataNum = 67108864; // 2^26
+    gert::StorageShape x = {{1, kUpdateDataNum}, {1, kUpdateDataNum}};
+    gert::StorageShape indices = {{1, 1}, {1, 1}};
+    gert::StorageShape updates = {{1, kUpdateDataNum}, {1, kUpdateDataNum}};
+    gert::StorageShape y = {{1, kUpdateDataNum}, {1, kUpdateDataNum}};
+    auto result = RunScatterNonAliasingAddTiling(x, indices, updates, y, ge::DT_FLOAT16, ge::DT_INT64, kUbSize);
+    ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+    EXPECT_GT(result.tiling.perCoreElements, static_cast<int64_t>(INT32_MAX));
+    EXPECT_EQ(result.tiling.totalElements, kUpdateDataNum);
+    EXPECT_EQ(result.tiling.totalScatters, 1);
+    EXPECT_EQ(result.tiling.updateDataNum, kUpdateDataNum);
+    EXPECT_EQ(result.tiling.K, 1);
+    EXPECT_EQ(result.tiling.execMode, SCATTER_EXEC_SIMT);
+    EXPECT_EQ(result.tilingKey, GET_TPL_TILING_KEY(SCATTER_IDX_INT64));
+    EXPECT_EQ(result.blockDim, 1U);
+    EXPECT_EQ(result.workspaceSize, 0U);
+    EXPECT_EQ(result.localMemorySize, kUbSize - kDcache);
+}
+
+TEST_F(ScatterNonAliasingAddTilingTest, whitebox_total_elements_over_int32_falls_back_simt)
+{
+    constexpr uint64_t kUbSize = 253952;
+    constexpr int64_t kOverInt32 = 2147483648LL;
+    gert::StorageShape x = {{kOverInt32}, {kOverInt32}};
+    gert::StorageShape indices = {{0, 1}, {0, 1}};
+    gert::StorageShape updates = {{0}, {0}};
+    gert::StorageShape y = {{kOverInt32}, {kOverInt32}};
+    auto result = RunScatterNonAliasingAddTiling(x, indices, updates, y, ge::DT_FLOAT, ge::DT_INT32, kUbSize);
+    ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(result.tiling.totalElements, kOverInt32);
+    EXPECT_EQ(result.tiling.execMode, SCATTER_EXEC_SIMT);
+    EXPECT_EQ(result.workspaceSize, 0U);
+}
+
+TEST_F(ScatterNonAliasingAddTilingTest, whitebox_total_scatters_over_int32_falls_back_simt)
+{
+    constexpr uint64_t kUbSize = 253952;
+    constexpr int64_t kOverInt32 = 2147483648LL;
+    gert::StorageShape x = {{8}, {8}};
+    gert::StorageShape indices = {{kOverInt32, 1}, {kOverInt32, 1}};
+    gert::StorageShape updates = {{kOverInt32}, {kOverInt32}};
+    gert::StorageShape y = {{8}, {8}};
+    auto result = RunScatterNonAliasingAddTiling(x, indices, updates, y, ge::DT_FLOAT, ge::DT_INT32, kUbSize);
+    ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(result.tiling.totalScatters, kOverInt32);
+    EXPECT_EQ(result.tiling.execMode, SCATTER_EXEC_SIMT);
+}
+
+TEST_F(ScatterNonAliasingAddTilingTest, whitebox_total_scatters_times_k_over_int32_falls_back_simt)
+{
+    constexpr uint64_t kUbSize = 253952;
+    constexpr int64_t kScatters = 268435456LL; // 2^28, > INT32_MAX / K(=8)
+    gert::StorageShape x = {{2, 2, 2, 2, 2, 2, 2, 2}, {2, 2, 2, 2, 2, 2, 2, 2}};
+    gert::StorageShape indices = {{kScatters, 8}, {kScatters, 8}};
+    gert::StorageShape updates = {{kScatters}, {kScatters}};
+    gert::StorageShape y = {{2, 2, 2, 2, 2, 2, 2, 2}, {2, 2, 2, 2, 2, 2, 2, 2}};
+    auto result = RunScatterNonAliasingAddTiling(x, indices, updates, y, ge::DT_FLOAT, ge::DT_INT32, kUbSize);
+    ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(result.tiling.totalScatters, kScatters);
+    EXPECT_EQ(result.tiling.K, 8);
+    EXPECT_EQ(result.tiling.execMode, SCATTER_EXEC_SIMT);
+}
+
+TEST_F(ScatterNonAliasingAddTilingTest, whitebox_total_scatters_times_update_data_over_int32_falls_back_simt)
+{
+    constexpr uint64_t kUbSize = 253952;
+    constexpr int64_t kScatters = 1073741824LL; // 2^30, > INT32_MAX / updateDataNum(=2)
+    gert::StorageShape x = {{1, 2}, {1, 2}};
+    gert::StorageShape indices = {{kScatters, 1}, {kScatters, 1}};
+    gert::StorageShape updates = {{kScatters, 2}, {kScatters, 2}};
+    gert::StorageShape y = {{1, 2}, {1, 2}};
+    auto result = RunScatterNonAliasingAddTiling(x, indices, updates, y, ge::DT_FLOAT, ge::DT_INT32, kUbSize);
+    ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(result.tiling.totalScatters, kScatters);
+    EXPECT_EQ(result.tiling.updateDataNum, 2);
+    EXPECT_EQ(result.tiling.execMode, SCATTER_EXEC_SIMT);
+}
+
+TEST_F(ScatterNonAliasingAddTilingTest, whitebox_ub_below_simd_threshold_falls_back_simt)
+{
+    constexpr uint64_t kUbSize = 159744; // 156KB: >= dcache, < 160KB SIMD threshold
+    constexpr uint64_t kDcache = 128U * 1024U;
+    gert::StorageShape x = {{4, 8, 16}, {4, 8, 16}};
+    gert::StorageShape indices = {{10, 2}, {10, 2}};
+    gert::StorageShape updates = {{10, 16}, {10, 16}};
+    gert::StorageShape y = {{4, 8, 16}, {4, 8, 16}};
+    auto result = RunScatterNonAliasingAddTiling(x, indices, updates, y, ge::DT_FLOAT16, ge::DT_INT32, kUbSize);
+    ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(result.tiling.execMode, SCATTER_EXEC_SIMT);
+    EXPECT_EQ(result.workspaceSize, 0U);
+    EXPECT_EQ(result.localMemorySize, kUbSize - kDcache);
+}
+
+TEST_F(ScatterNonAliasingAddTilingTest, whitebox_ub_at_simd_threshold_stays_simd)
+{
+    constexpr uint64_t kUbSize = 163840; // exactly 160KB
+    gert::StorageShape x = {{4, 8, 16}, {4, 8, 16}};
+    gert::StorageShape indices = {{10, 2}, {10, 2}};
+    gert::StorageShape updates = {{10, 16}, {10, 16}};
+    gert::StorageShape y = {{4, 8, 16}, {4, 8, 16}};
+    auto result = RunScatterNonAliasingAddTiling(x, indices, updates, y, ge::DT_FLOAT16, ge::DT_INT32, kUbSize);
+    ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(result.tiling.execMode, SCATTER_EXEC_SIMD);
+    EXPECT_EQ(result.localMemorySize, kUbSize);
+    EXPECT_EQ(result.workspaceSize, 0U);
+}
+
+TEST_F(ScatterNonAliasingAddTilingTest, whitebox_ub_not_enough_for_simt_dcache_fails)
+{
+    constexpr uint64_t kUbSize = 131072; // 128KB: SIMT fallback cannot reserve dcache
+    gert::StorageShape x = {{4, 8, 16}, {4, 8, 16}};
+    gert::StorageShape indices = {{10, 2}, {10, 2}};
+    gert::StorageShape updates = {{10, 16}, {10, 16}};
+    gert::StorageShape y = {{4, 8, 16}, {4, 8, 16}};
+    auto result = RunScatterNonAliasingAddTiling(x, indices, updates, y, ge::DT_FLOAT, ge::DT_INT32, kUbSize);
+    EXPECT_EQ(result.status, ge::GRAPH_FAILED);
+}
+
+TEST_F(ScatterNonAliasingAddTilingTest, whitebox_scalar_indices_rank_zero_rejected)
+{
+    constexpr uint64_t kUbSize = 253952;
+    gert::StorageShape x = {{4, 3}, {4, 3}};
+    gert::StorageShape indices = {{}, {}};
+    gert::StorageShape updates = {{3}, {3}};
+    gert::StorageShape y = {{4, 3}, {4, 3}};
+    auto result = RunScatterNonAliasingAddTiling(x, indices, updates, y, ge::DT_FLOAT, ge::DT_INT32, kUbSize);
+    EXPECT_EQ(result.status, ge::GRAPH_FAILED);
+}

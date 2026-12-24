@@ -26,16 +26,91 @@ namespace optiling {
 
 constexpr int64_t PER_CORE_MIN_ELEMENTS = 1024;
 constexpr int64_t SLOT_ALIGN = 32;
+constexpr uint64_t DCACHE_SIZE = 128 * 1024;
+constexpr uint64_t SIMD_MIN_UB_SIZE = 160 * 1024;
 
 struct ScatterNonAliasingAddCompileInfo {
     int64_t coreNum;
     uint64_t ubSize;
 };
 
-static ge::graphStatus ComputeScatterTilingParams(gert::TilingContext* context, int64_t coreNum, int64_t& totalElements,
-                                                  int64_t& totalScatters, int64_t& updateDataNum, int32_t& K,
-                                                  int64_t& maxIndice, int64_t* strides, int64_t& perCoreSlots,
-                                                  int64_t& needCoreNum, int64_t& perCoreElements)
+static bool UseInt32Offset(int64_t totalElements, int64_t perCoreElements, int64_t totalScatters, int64_t updateDataNum,
+                           int32_t K)
+{
+    constexpr int64_t kInt32Max = static_cast<int64_t>(std::numeric_limits<int32_t>::max());
+    if (totalElements > kInt32Max || perCoreElements > kInt32Max || totalScatters > kInt32Max ||
+        updateDataNum > kInt32Max) {
+        return false;
+    }
+    if (totalScatters > 0) {
+        if (K > 0 && totalScatters > kInt32Max / static_cast<int64_t>(K)) {
+            return false;
+        }
+        if (updateDataNum > 0 && totalScatters > kInt32Max / updateDataNum) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static int32_t ComputeResidentMode(gert::TilingContext* context, int32_t execMode, int64_t perCoreSlots,
+                                   int64_t maxIndice, int64_t updateDataNum, uint64_t ubSize)
+{
+    if (execMode != SCATTER_EXEC_SIMD || updateDataNum <= 0 || maxIndice <= 0 || perCoreSlots <= 0) {
+        return 0;
+    }
+    auto xDesc = context->GetInputDesc(0);
+    if (xDesc == nullptr) {
+        return 0;
+    }
+    const auto xDtype = xDesc->GetDataType();
+    int64_t xElemBytes = 0;
+    if (xDtype == ge::DT_FLOAT16) {
+        xElemBytes = 2;
+    } else if (xDtype == ge::DT_FLOAT || xDtype == ge::DT_INT32) {
+        xElemBytes = 4;
+    } else {
+        return 0;
+    }
+    const int64_t stagingRowPitch = Ops::Base::CeilAlign(updateDataNum * xElemBytes, SCATTER_RESIDENT_ALIGN_BYTES);
+    if (stagingRowPitch + static_cast<int64_t>(SCATTER_RESIDENT_SLACK_BYTES) >
+        static_cast<int64_t>(SCATTER_RESIDENT_STAGING_BYTES)) {
+        return 0;
+    }
+    const int64_t pitchBytes = Ops::Base::CeilAlign(
+        updateDataNum * static_cast<int64_t>(SCATTER_RESIDENT_ACC_ELEM_BYTES), SCATTER_RESIDENT_ALIGN_BYTES);
+    const int64_t maxCoreSlots = (perCoreSlots < maxIndice) ? perCoreSlots : maxIndice;
+    if (maxCoreSlots <= 0 || pitchBytes <= 0 || maxCoreSlots > static_cast<int64_t>(ubSize) / pitchBytes) {
+        return 0;
+    }
+    if (xDtype == ge::DT_FLOAT16) {
+        const bool packed = ((updateDataNum * static_cast<int64_t>(SCATTER_RESIDENT_ACC_ELEM_BYTES)) %
+                             SCATTER_RESIDENT_ALIGN_BYTES) == 0;
+        const int64_t fp16SliceBytes = packed ? (maxCoreSlots * updateDataNum * 2) :
+                                                (maxCoreSlots *
+                                                 Ops::Base::CeilAlign(updateDataNum * 2, SCATTER_RESIDENT_ALIGN_BYTES));
+        if (fp16SliceBytes > static_cast<int64_t>(SCATTER_RESIDENT_STAGING_BYTES)) {
+            return 0;
+        }
+    }
+    const int64_t accBytes = maxCoreSlots * pitchBytes + static_cast<int64_t>(SCATTER_RESIDENT_SLACK_BYTES);
+    const int64_t totalBytes = accBytes + static_cast<int64_t>(SCATTER_RESIDENT_STAGING_BYTES) +
+                               static_cast<int64_t>(SCATTER_RESIDENT_INDICES_BYTES) +
+                               static_cast<int64_t>(SCATTER_RESIDENT_OFFSET_BYTES) +
+                               static_cast<int64_t>(SCATTER_RESIDENT_META_BYTES) +
+                               static_cast<int64_t>(SCATTER_RESIDENT_STRIDE_BYTES) +
+                               static_cast<int64_t>(SCATTER_RESIDENT_MARGIN_BYTES);
+    if (totalBytes > static_cast<int64_t>(ubSize)) {
+        return 0;
+    }
+    return 1;
+}
+
+static ge::graphStatus ComputeScatterTilingParams(gert::TilingContext* context, int64_t coreNum, uint64_t ubSize,
+                                                  int64_t& totalElements, int64_t& totalScatters,
+                                                  int64_t& updateDataNum, int32_t& K, int64_t& maxIndice,
+                                                  int64_t* strides, int64_t& perCoreSlots, int64_t& needCoreNum,
+                                                  int64_t& perCoreElements, int32_t& execMode)
 {
     auto xInput = context->GetInputShape(0);
     OP_CHECK_NULL_WITH_CONTEXT(context, xInput);
@@ -60,6 +135,7 @@ static ge::graphStatus ComputeScatterTilingParams(gert::TilingContext* context, 
         perCoreSlots = 0;
         needCoreNum = 1;
         perCoreElements = 0;
+        execMode = SCATTER_EXEC_SIMD;
         auto indicesDesc = context->GetInputDesc(1);
         OP_CHECK_NULL_WITH_CONTEXT(context, indicesDesc);
         context->SetTilingKey(indicesDesc->GetDataType() == ge::DT_INT32 ? GET_TPL_TILING_KEY(SCATTER_IDX_INT32) :
@@ -69,12 +145,19 @@ static ge::graphStatus ComputeScatterTilingParams(gert::TilingContext* context, 
 
     int32_t xRank = static_cast<int32_t>(xShape.GetDimNum());
     int32_t indicesRank = static_cast<int32_t>(indicesShape.GetDimNum());
+    // GE may normalize a scalar (rank 0) tensor to storage shape (1,), so also
+    // check the origin shape rank to reject scalar indices at tiling time.
+    const gert::Shape& indicesOriginShape = indicesInput->GetOriginShape();
+    const int32_t indicesOriginRank = static_cast<int32_t>(indicesOriginShape.GetDimNum());
+    const bool indicesRankTooSmall = (indicesRank < 1) ||
+                                     (!Ops::Base::IsUnknownRank(indicesOriginShape) && indicesOriginRank < 1);
 
-    OP_CHECK_IF(
-        indicesRank < 1,
-        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "indices", std::to_string(indicesRank).c_str(),
-                                                 "The rank of indices must be >= 1"),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(indicesRankTooSmall,
+                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+                    context->GetNodeName(), "indices",
+                    std::to_string(indicesRank < indicesOriginRank ? indicesRank : indicesOriginRank).c_str(),
+                    "The rank of indices must be >= 1"),
+                return ge::GRAPH_FAILED);
 
     int64_t kDim = indicesShape.GetDim(indicesRank - 1);
     OP_CHECK_IF(
@@ -138,6 +221,12 @@ static ge::graphStatus ComputeScatterTilingParams(gert::TilingContext* context, 
                 OP_LOGE(context, "perCoreSlots %ld * updateDataNum %ld overflows int64", perCoreSlots, updateDataNum),
                 return ge::GRAPH_FAILED);
     perCoreElements = perCoreSlots * updateDataNum;
+    // The SIMD path computes slot offsets in int32 for int32 indices and uses
+    // per-core target ownership without 64-bit overflow; tensors that need
+    // 64-bit offsets (or a platform with too little UB) fall back to SIMT.
+    const bool useSimd = UseInt32Offset(totalElements, perCoreElements, totalScatters, updateDataNum, K) &&
+                         ubSize >= SIMD_MIN_UB_SIZE;
+    execMode = useSimd ? SCATTER_EXEC_SIMD : SCATTER_EXEC_SIMT;
     auto indicesDesc = context->GetInputDesc(1);
     OP_CHECK_NULL_WITH_CONTEXT(context, indicesDesc);
     auto indicesDtype = indicesDesc->GetDataType();
@@ -164,10 +253,13 @@ static ge::graphStatus ScatterNonAliasingAddTilingFunc(gert::TilingContext* cont
     int64_t totalElements, totalScatters, updateDataNum, maxIndice;
     int64_t perCoreSlots, needCoreNum, perCoreElements;
     int32_t K;
+    int32_t execMode = SCATTER_EXEC_SIMD;
     int64_t strides[MAX_STRIDES] = {0};
-    OP_CHECK_IF(ComputeScatterTilingParams(context, coreNum, totalElements, totalScatters, updateDataNum, K, maxIndice,
-                                           strides, perCoreSlots, needCoreNum, perCoreElements) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context, "ComputeScatterTilingParams failed"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        ComputeScatterTilingParams(context, coreNum, ubSize, totalElements, totalScatters, updateDataNum, K, maxIndice,
+                                   strides, perCoreSlots, needCoreNum, perCoreElements, execMode) != ge::GRAPH_SUCCESS,
+        OP_LOGE(context, "ComputeScatterTilingParams failed"), return ge::GRAPH_FAILED);
+    const int32_t residentMode = ComputeResidentMode(context, execMode, perCoreSlots, maxIndice, updateDataNum, ubSize);
     auto* tiling = context->GetTilingData<ScatterNonAliasingAddTilingData>();
     OP_CHECK_NULL_WITH_CONTEXT(context, tiling);
     OP_CHECK_IF(
@@ -178,19 +270,31 @@ static ge::graphStatus ScatterNonAliasingAddTilingFunc(gert::TilingContext* cont
     tiling->totalScatters = totalScatters;
     tiling->updateDataNum = updateDataNum;
     tiling->K = K;
+    tiling->execMode = execMode;
+    tiling->residentMode = residentMode;
     tiling->reserved = 0;
-    tiling->reservedTail = 0;
     for (int32_t k = 0; k < K && k < MAX_STRIDES; k++) {
         tiling->strides[k] = strides[k];
     }
     context->SetBlockDim(static_cast<uint32_t>(needCoreNum));
+    // The SIMD path keeps FLOAT16 accumulation in on-chip UB fp32 slots and
+    // casts to fp16 once on write-back, so it needs no GM workspace.
     size_t* ws = context->GetWorkspaceSizes(1);
     OP_CHECK_NULL_WITH_CONTEXT(context, ws);
     ws[0] = 0;
-    constexpr uint32_t DCACHE_SIZE = 128 * 1024;
-    constexpr uint32_t STATIC_UB_ESTIMATE = 0;
-    if (ubSize > static_cast<uint64_t>(DCACHE_SIZE) + static_cast<uint64_t>(STATIC_UB_ESTIMATE)) {
-        context->SetLocalMemorySize(static_cast<uint32_t>(ubSize - DCACHE_SIZE - STATIC_UB_ESTIMATE));
+    uint64_t localMemorySize = 0;
+    if (execMode == SCATTER_EXEC_SIMT) {
+        OP_CHECK_IF(ubSize <= DCACHE_SIZE,
+                    OP_LOGE(context, "ubSize %lu is not enough for SIMT dcache %lu", ubSize, DCACHE_SIZE),
+                    return ge::GRAPH_FAILED);
+        localMemorySize = ubSize - DCACHE_SIZE;
+    } else {
+        localMemorySize = ubSize;
+    }
+    if (localMemorySize > 0) {
+        auto res = context->SetLocalMemorySize(static_cast<uint32_t>(localMemorySize));
+        OP_CHECK_IF(res != ge::GRAPH_SUCCESS, OP_LOGE(context, "SetLocalMemorySize %lu failed", localMemorySize),
+                    return ge::GRAPH_FAILED);
     }
     return ge::GRAPH_SUCCESS;
 }

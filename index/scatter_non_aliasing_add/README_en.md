@@ -78,17 +78,27 @@ $$
 
 - Output y does not share memory with input x (Non-Aliasing), and y is an independently allocated tensor.
 - All inputs and outputs use FORMAT_ND (contiguous storage), and non-contiguous tensors are not supported.
-- The rank of indices must be greater than or equal to 1, and the last dimension indicates the index depth K.
+- The rank of indices must be greater than or equal to 1 and less than or equal to 8, and the last dimension indicates the index depth K. An indices tensor with rank > 8 is rejected by the CANN platform dynamic wrapper pre-check (RANK_LIMIT=8) with E80012.
 - The rank of x must be less than or equal to 8.
 - The dtype of updates must be the same as x.
-- The shape of updates must be indices.shape[:-1] + x.shape[K:]. When the result is a scalar, a single-element updates tensor with shape (1,) is also accepted.
+- The shape of updates must be indices.shape[:-1] + x.shape[K:]. When the result is a scalar, updates can be a scalar with shape () or a single-element tensor with shape (1,).
+- Empty tensors are supported: when x contains a zero dimension (x has zero elements), output y is an empty tensor with the same shape; when any dimension in indices.shape[:-1] is 0 (the number of scatter rows N is 0), output y is a full copy of x.
 - Repeated indices are accumulated multiple times in the original order of indices, and the result is deterministic.
 - Each index value in indices must satisfy 0 ≤ index < x.shape[dim]. Negative indices and out-of-bounds indices are not supported. The operator does not validate index validity. You must ensure that the indices are valid; otherwise, the result is undefined.
+- Static shape, dynamic shape, and dynamic rank are supported: at graph compile time, -1 indicates an unknown dimension and -2 indicates an unknown rank. Output y inherits the shape and rank of x; at run time, dimensions are resolved to concrete values and then validated against the constraints above.
+- When the dtype, format, rank, K, or shape constraints above are not satisfied, the operator returns a failure during graph construction, compilation, or tiling and does not execute the kernel. The specific error code depends on the stage at which the rejection occurs.
+
+## Implementation Notes
+
+- The primary path uses SIMD (DMA data movement + vector register computation, `op_kernel/arch35/scatter_non_aliasing_add_simd.h`): target slots are partitioned across cores, each core exclusively owns its target range without cross-core contention, and scatter accumulation follows the original row order of indices. FLOAT16 accumulates in on-chip UB fp32 slots and is rounded to fp16 once on write-back; the SIMD path does not use a GM workspace. FLOAT/INT32 accumulate directly on the output.
+- The SIMT implementation is kept as the fallback path (`op_kernel/arch35/scatter_non_aliasing_add_simt.h`): tiling automatically switches to SIMT when 64-bit offsets are required (total elements, per-core elements, scatter rows N, update elements per row, or the products N×K and N×update elements per row exceed the INT32 range) or when the platform UB size is less than 160 KB.
 
 ## Invocation Description
+
+The operator does not provide a standalone aclnn API and supports only GE graph mode invocation.
 
 | Invocation method | Sample code | Description |
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | Graph mode | [test_geir_scatter_non_aliasing_add](examples/arch35/test_geir_scatter_non_aliasing_add.cpp) | Invoke the ScatterNonAliasingAdd operator through the [operator IR](op_graph/scatter_non_aliasing_add_proto.h) API. |
 
-Sample input: x is [3, 2] FLOAT32, indices is [2, 1] INT32, updates is [2, 2] FLOAT32, and the output y is [3, 2] FLOAT32. In the repository root, run `bash build.sh --run_example scatter_non_aliasing_add graph --soc=ascend950` to compile and run the sample.
+Sample input: x is [3, 2] FLOAT32 (all elements are 1), indices is [2, 1] INT32 (values [[0], [2]]), updates is [2, 2] FLOAT32 (all elements are 1), and the output y is [3, 2] FLOAT32 (values [[2, 2], [1, 1], [2, 2]]). In the repository root, run `bash build.sh --run_example scatter_non_aliasing_add graph --soc=ascend950` to compile and run the sample.

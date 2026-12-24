@@ -76,17 +76,27 @@ $$
 
 - 输出y与输入x不共享内存（Non-Aliasing），y是独立分配的tensor。
 - 所有输入输出均为FORMAT_ND（连续存储），不支持非连续tensor。
-- indices的rank必须大于等于1，最后一维表示索引深度K。
+- indices的rank必须大于等于1且不超过8，最后一维表示索引深度K。rank > 8的indices会被CANN平台动态编译wrapper的RANK_LIMIT=8前置校验以E80012拒绝。
 - x的rank不超过8（实现按MAX_STRIDES=8保存strides）。
 - updates与x的dtype必须相同。
-- updates的形状必须等于`indices.shape[:-1] + x.shape[K:]`；当该结果为标量时，也接受形状为`(1,)`的单元素updates。
+- updates的形状必须等于`indices.shape[:-1] + x.shape[K:]`；当该结果为标量时，updates可为标量形状`()`或形状为`(1,)`的单元素tensor。
+- 支持空tensor：当x包含0维（x元素数为0）时，输出y为同shape的空tensor；当`indices.shape[:-1]`中存在0（散射条数N=0）时，输出y为x的完整拷贝。
 - 重复索引按indices原始顺序多次累加，结果确定性。
 - indices中每个索引值必须满足0 ≤ index < x.shape[dim]，不支持负索引和越界索引。算子不对索引做合法性校验，调用方需保证索引合法，否则结果未定义。
+- 支持静态shape、动态shape和动态Rank：图编译期以-1表示未知维度、-2表示未知rank，输出y继承x的shape与rank；执行期解析为具体维度后再按上述约束校验。
+- 不满足上述dtype、format、rank、K及shape约束时，算子在构图、编译或tiling阶段返回失败，不进入kernel执行；具体错误码取决于拒绝发生的阶段。
+
+## 实现说明
+
+- 主路径采用SIMD实现（DMA数据搬运 + 向量寄存器计算，`op_kernel/arch35/scatter_non_aliasing_add_simd.h`）：按目标slot区间将工作分配给各核，每核独占目标区间内元素、无跨核竞争，按indices原始行序完成散射累加。FLOAT16在片上UB的fp32槽位中累加，回写时一次性舍入为fp16，SIMD路径不使用GM workspace；FLOAT/INT32直接在输出上累加。
+- 保留SIMT实现作为托底路径（`op_kernel/arch35/scatter_non_aliasing_add_simt.h`）：当需要64位偏移（总元素数、每核元素数、散射条数N、每行更新元素数，或N×K、N×每行更新元素数超出INT32范围）或平台UB容量小于160KB时，tiling自动切换为SIMT执行。
 
 ## 调用说明
+
+本算子不提供aclnn单算子接口，仅支持GE图模式调用。
 
 | 调用方式   | 样例代码           | 说明                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | 图模式 | [test_geir_scatter_non_aliasing_add](examples/arch35/test_geir_scatter_non_aliasing_add.cpp) | 通过[算子IR](op_graph/scatter_non_aliasing_add_proto.h)构图方式调用ScatterNonAliasingAdd算子。 |
 
-样例输入：`x`为`[3, 2]` FLOAT32，`indices`为`[2, 1]` INT32，`updates`为`[2, 2]` FLOAT32，输出`y`为`[3, 2]` FLOAT32。在仓库根目录执行`bash build.sh --run_example scatter_non_aliasing_add graph --soc=ascend950`可编译并运行该样例。
+样例输入：`x`为`[3, 2]` FLOAT32（元素全为1），`indices`为`[2, 1]` INT32（值为`[[0], [2]]`），`updates`为`[2, 2]` FLOAT32（元素全为1），输出`y`为`[3, 2]` FLOAT32（值为`[[2, 2], [1, 1], [2, 2]]`）。在仓库根目录执行`bash build.sh --run_example scatter_non_aliasing_add graph --soc=ascend950`可编译并运行该样例。

@@ -12,7 +12,6 @@
 import inspect
 
 import numpy as np
-import tensorflow as tf
 
 __spec__ = {
     "scatter_non_aliasing_add": "ScatterNonAliasingAddKernelSpec",
@@ -20,8 +19,19 @@ __spec__ = {
 }
 
 
+def _import_tensorflow():
+    try:
+        import tensorflow as tf
+    except ImportError as exc:
+        raise RuntimeError(
+            "tensorflow is not installed; _numpy_scatter_add is the CPU reference"
+        ) from exc
+    return tf
+
+
 def _scatter_nd_non_aliasing_add(input, indices, updates, bad_indices_policy=""):
     """Call both the TF 2.6 and newer raw-op signatures."""
+    tf = _import_tensorflow()
     kwargs = {
         "input": input,
         "indices": indices,
@@ -53,6 +63,7 @@ def _size_of(shape):
 
 
 def _reshape_rank1_indices(input_tensor, indices, updates):
+    tf = _import_tensorflow()
     if indices.shape.rank == 1:
         index_depth = int(indices.shape[-1])
         tail_shape = tuple(int(d) for d in input_tensor.shape[index_depth:])
@@ -77,6 +88,8 @@ def _reshape_rank1_indices(input_tensor, indices, updates):
 
 
 def _needs_numpy_scatter(x_shape, indices_shape, updates_shape):
+    if len(updates_shape) == 0:
+        return True
     if indices_shape[-1] > 5:
         return True
     index_depth = indices_shape[-1]
@@ -104,6 +117,7 @@ def _use_chunked_tf(x_shape, indices_shape):
 
 
 def _tf_chunked_scatter_add(input_tensor, indices, updates):
+    tf = _import_tensorflow()
     x_shape = _shape_of(input_tensor)
     indices_shape = _shape_of(indices)
     index_depth = indices_shape[-1]
@@ -186,6 +200,7 @@ class ScatterNonAliasingAddKernelSpec:
             return _numpy_scatter_add(
                 _to_numpy(x), _to_numpy(indices), _to_numpy(updates)
             )
+        tf = _import_tensorflow()
         x = tf.convert_to_tensor(x)
         indices = tf.convert_to_tensor(indices)
         updates = tf.convert_to_tensor(updates)
@@ -222,6 +237,7 @@ class ScatterNonAliasingAddKernelSpec:
                 self.indices = _to_numpy(indices)
                 self.updates = _to_numpy(updates)
             else:
+                tf = _import_tensorflow()
                 self.x = tf.convert_to_tensor(x)
                 self.indices = tf.convert_to_tensor(indices)
                 self.updates = tf.convert_to_tensor(updates)
@@ -232,6 +248,7 @@ class ScatterNonAliasingAddKernelSpec:
                 )
 
         def __call__(self):
+            tf = _import_tensorflow()
             if self._mode == "numpy":
                 return tf.convert_to_tensor(
                     _numpy_scatter_add(self.x, self.indices, self.updates)
@@ -267,6 +284,24 @@ class TfScatterNdNonAliasingAddSpec:
         **kwargs,
     ):
         del name, kwargs
+        input_shape = _shape_of(input)
+        indices_shape = _shape_of(indices)
+        updates_shape = _shape_of(updates)
+        if (
+            _size_of(input_shape) == 0
+            or _size_of(indices_shape) == 0
+            or _size_of(updates_shape) == 0
+        ):
+            return [np.array(_to_numpy(input), copy=True)]
+        if _needs_numpy_scatter(input_shape, indices_shape, updates_shape):
+            return [
+                _numpy_scatter_add(
+                    _to_numpy(input),
+                    _to_numpy(indices),
+                    _to_numpy(updates),
+                )
+            ]
+        tf = _import_tensorflow()
         input = tf.convert_to_tensor(input)
         indices = tf.convert_to_tensor(indices)
         updates = tf.convert_to_tensor(updates)
@@ -293,18 +328,62 @@ class TfScatterNdNonAliasingAddSpec:
             **kwargs,
         ):
             del name, kwargs
-            with tf.device(device or "/GPU:0"):
-                self.input = tf.convert_to_tensor(input)
-                self.indices = tf.convert_to_tensor(indices)
-                self.updates = tf.convert_to_tensor(updates)
-                self.indices, self.updates = _reshape_rank1_indices(
-                    self.input,
-                    self.indices,
-                    self.updates,
-                )
+            input_shape = _shape_of(input)
+            indices_shape = _shape_of(indices)
+            updates_shape = _shape_of(updates)
+            empty = (
+                _size_of(input_shape) == 0
+                or _size_of(indices_shape) == 0
+                or _size_of(updates_shape) == 0
+            )
+            needs_numpy = _needs_numpy_scatter(
+                input_shape,
+                indices_shape,
+                updates_shape,
+            )
+            if (
+                not empty
+                and needs_numpy
+                and _use_chunked_tf(input_shape, indices_shape)
+            ):
+                self._mode = "chunked_tf"
+            elif empty or needs_numpy:
+                self._mode = "numpy"
+            else:
+                self._mode = "tf"
+            if self._mode == "numpy":
+                self.input = _to_numpy(input)
+                self.indices = _to_numpy(indices)
+                self.updates = _to_numpy(updates)
+            else:
+                tf = _import_tensorflow()
+                with tf.device(device or "/GPU:0"):
+                    self.input = tf.convert_to_tensor(input)
+                    self.indices = tf.convert_to_tensor(indices)
+                    self.updates = tf.convert_to_tensor(updates)
+                    self.indices, self.updates = _reshape_rank1_indices(
+                        self.input,
+                        self.indices,
+                        self.updates,
+                    )
             self.bad_indices_policy = bad_indices_policy
 
         def __call__(self):
+            tf = _import_tensorflow()
+            if self._mode == "numpy":
+                return [
+                    tf.convert_to_tensor(
+                        _numpy_scatter_add(self.input, self.indices, self.updates)
+                    )
+                ]
+            if self._mode == "chunked_tf":
+                return [
+                    _tf_chunked_scatter_add(
+                        self.input,
+                        self.indices,
+                        self.updates,
+                    )
+                ]
             return [
                 _scatter_nd_non_aliasing_add(
                     self.input,
