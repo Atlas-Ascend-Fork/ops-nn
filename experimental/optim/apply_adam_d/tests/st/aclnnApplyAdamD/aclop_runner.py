@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
+# -*- coding: UTF-8 -*-
+# -----------------------------------------------------------------------------------------------------------
 # Copyright (c) 2026 Huawei Technologies Co., Ltd.
 # This program is free software, you can redistribute it and/or modify it under the terms and conditions of
 # CANN Open Software License Agreement Version 2.0 (the "License").
+# Please refer to the License for details. You may not use this file except in compliance with the License.
+# THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
+# INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
 # See LICENSE in the root of the software repository for the full text of the License.
+# -----------------------------------------------------------------------------------------------------------
 """
 Standalone ACL single-op runner for ApplyAdamD (aclop dynamic launch).
 
@@ -28,6 +33,7 @@ Inputs order (matches op_host/apply_adam_d_def.cpp):
   var/m/v/grad: shape [n] ; the 6 scalar params: shape [1].
 Outputs (in-place / ref): var, m, v.
 """
+
 import argparse
 import ctypes
 import json
@@ -55,22 +61,45 @@ def _load_libs():
     acl = ctypes.CDLL("libascendcl.so", mode=ctypes.RTLD_GLOBAL)
     occ = ctypes.CDLL("libacl_op_compiler.so", mode=ctypes.RTLD_GLOBAL)
     acl.aclCreateTensorDesc.restype = ctypes.c_void_p
-    acl.aclCreateTensorDesc.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.POINTER(ctypes.c_int64), ctypes.c_int]
+    acl.aclCreateTensorDesc.argtypes = [
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.POINTER(ctypes.c_int64),
+        ctypes.c_int,
+    ]
     acl.aclCreateDataBuffer.restype = ctypes.c_void_p
     acl.aclCreateDataBuffer.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
     acl.aclopCreateAttr.restype = ctypes.c_void_p
     acl.aclopSetAttrBool.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint8]
-    acl.aclrtMalloc.argtypes = [ctypes.POINTER(ctypes.c_void_p), ctypes.c_size_t, ctypes.c_int]
-    acl.aclrtMemcpy.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_int]
+    acl.aclrtMalloc.argtypes = [
+        ctypes.POINTER(ctypes.c_void_p),
+        ctypes.c_size_t,
+        ctypes.c_int,
+    ]
+    acl.aclrtMemcpy.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_size_t,
+        ctypes.c_void_p,
+        ctypes.c_size_t,
+        ctypes.c_int,
+    ]
     acl.aclrtCreateStream.argtypes = [ctypes.POINTER(ctypes.c_void_p)]
     acl.aclrtSynchronizeStream.argtypes = [ctypes.c_void_p]
     acl.aclrtSetDevice.argtypes = [ctypes.c_int]
     acl.aclrtResetDevice.argtypes = [ctypes.c_int]
     occ.aclopCompileAndExecuteV2.argtypes = [
         ctypes.c_char_p,
-        ctypes.c_int, ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(ctypes.c_void_p),
-        ctypes.c_int, ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(ctypes.c_void_p),
-        ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_char_p, ctypes.c_void_p,
+        ctypes.c_int,
+        ctypes.POINTER(ctypes.c_void_p),
+        ctypes.POINTER(ctypes.c_void_p),
+        ctypes.c_int,
+        ctypes.POINTER(ctypes.c_void_p),
+        ctypes.POINTER(ctypes.c_void_p),
+        ctypes.c_void_p,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_char_p,
+        ctypes.c_void_p,
     ]
     occ.aclopCompileAndExecuteV2.restype = ctypes.c_int
     return acl, occ
@@ -84,7 +113,10 @@ def _ck(acl, ret, what):
             msg = acl.aclGetRecentErrMsg() or b""
         except Exception:
             pass
-        raise RuntimeError("ACL call failed (%s) ret=%d msg=%s" % (what, ret, msg.decode("utf-8", "ignore")))
+        raise RuntimeError(
+            "ACL call failed (%s) ret=%d msg=%s"
+            % (what, ret, msg.decode("utf-8", "ignore"))
+        )
 
 
 def _numel(shape):
@@ -94,7 +126,9 @@ def _numel(shape):
     return n
 
 
-def run_op(dtype, shapes, nesterov, in_bytes, acl=None, occ=None, device=0, own_ctx=True):
+def run_op(
+    dtype, shapes, nesterov, in_bytes, acl=None, occ=None, device=0, own_ctx=True
+):
     """shapes: dict name->shape list for the 10 inputs (rank-0 -> [], empty -> [0]).
     in_bytes: dict name->raw bytes. Returns dict of raw bytes for var/m/v outputs."""
     acl_dt, esz = DTYPE_MAP[dtype]
@@ -112,12 +146,22 @@ def run_op(dtype, shapes, nesterov, in_bytes, acl=None, occ=None, device=0, own_
     for nm, raw in in_bytes.items():
         nb = nelem[nm] * esz
         assert len(raw) == nb, "%s expected %d bytes got %d" % (nm, nb, len(raw))
-        alloc = max(nb, esz)  # malloc(0) is invalid; keep a valid pointer for empty tensors
+        alloc = max(
+            nb, esz
+        )  # malloc(0) is invalid; keep a valid pointer for empty tensors
         p = ctypes.c_void_p()
-        _ck(acl, acl.aclrtMalloc(ctypes.byref(p), alloc, ACL_MEM_MALLOC_HUGE_FIRST), "malloc " + nm)
+        _ck(
+            acl,
+            acl.aclrtMalloc(ctypes.byref(p), alloc, ACL_MEM_MALLOC_HUGE_FIRST),
+            "malloc " + nm,
+        )
         if nb > 0:
             buf = (ctypes.c_char * nb).from_buffer_copy(raw)
-            _ck(acl, acl.aclrtMemcpy(p, nb, buf, nb, ACL_MEMCPY_HOST_TO_DEVICE), "H2D " + nm)
+            _ck(
+                acl,
+                acl.aclrtMemcpy(p, nb, buf, nb, ACL_MEMCPY_HOST_TO_DEVICE),
+                "H2D " + nm,
+            )
         dev[nm] = (p, nb)
 
     def mk_desc(shape):
@@ -129,7 +173,18 @@ def run_op(dtype, shapes, nesterov, in_bytes, acl=None, occ=None, device=0, own_
         return d
 
     # input order MUST match op def
-    in_order = ["var", "m", "v", "beta1_power", "beta2_power", "lr", "beta1", "beta2", "epsilon", "grad"]
+    in_order = [
+        "var",
+        "m",
+        "v",
+        "beta1_power",
+        "beta2_power",
+        "lr",
+        "beta1",
+        "beta2",
+        "epsilon",
+        "grad",
+    ]
     in_desc = (ctypes.c_void_p * 10)()
     in_buf = (ctypes.c_void_p * 10)()
     for i, nm in enumerate(in_order):
@@ -141,14 +196,32 @@ def run_op(dtype, shapes, nesterov, in_bytes, acl=None, occ=None, device=0, own_
     out_buf = (ctypes.c_void_p * 3)()
     for i, nm in enumerate(out_order):
         out_desc[i] = mk_desc(shapes[nm])
-        out_buf[i] = acl.aclCreateDataBuffer(dev[nm][0], dev[nm][1])  # in-place ref: reuse addr
+        out_buf[i] = acl.aclCreateDataBuffer(
+            dev[nm][0], dev[nm][1]
+        )  # in-place ref: reuse addr
 
     attr = acl.aclopCreateAttr()
     _ck(acl, acl.aclopSetAttrBool(attr, b"use_locking", 0), "set use_locking")
-    _ck(acl, acl.aclopSetAttrBool(attr, b"use_nesterov", 1 if nesterov else 0), "set use_nesterov")
+    _ck(
+        acl,
+        acl.aclopSetAttrBool(attr, b"use_nesterov", 1 if nesterov else 0),
+        "set use_nesterov",
+    )
 
-    ret = occ.aclopCompileAndExecuteV2(b"ApplyAdamD", 10, in_desc, in_buf, 3, out_desc, out_buf,
-                                       attr, ACL_ENGINE_SYS, ACL_COMPILE_SYS, None, stream)
+    ret = occ.aclopCompileAndExecuteV2(
+        b"ApplyAdamD",
+        10,
+        in_desc,
+        in_buf,
+        3,
+        out_desc,
+        out_buf,
+        attr,
+        ACL_ENGINE_SYS,
+        ACL_COMPILE_SYS,
+        None,
+        stream,
+    )
     _ck(acl, ret, "aclopCompileAndExecuteV2")
     _ck(acl, acl.aclrtSynchronizeStream(stream), "sync")
 
@@ -159,7 +232,11 @@ def run_op(dtype, shapes, nesterov, in_bytes, acl=None, occ=None, device=0, own_
             out[nm] = b""
             continue
         host = (ctypes.c_char * nb)()
-        _ck(acl, acl.aclrtMemcpy(host, nb, p, nb, ACL_MEMCPY_DEVICE_TO_HOST), "D2H " + nm)
+        _ck(
+            acl,
+            acl.aclrtMemcpy(host, nb, p, nb, ACL_MEMCPY_DEVICE_TO_HOST),
+            "D2H " + nm,
+        )
         out[nm] = bytes(host)
 
     # cleanup
@@ -186,11 +263,13 @@ def run_op(dtype, shapes, nesterov, in_bytes, acl=None, occ=None, device=0, own_
 # ---------- float codec (selftest only) ----------
 def f2half(f):
     import numpy as np
+
     return np.float16(f).tobytes()
 
 
 def half2f(b):
     import numpy as np
+
     return float(np.frombuffer(b, dtype=np.float16)[0])
 
 
@@ -219,7 +298,7 @@ def decode(dtype, raw):
     esz = DTYPE_MAP[dtype][1]
     out = []
     for i in range(len(raw) // esz):
-        chunk = raw[i * esz:(i + 1) * esz]
+        chunk = raw[i * esz : (i + 1) * esz]
         if dtype == "fp32":
             out.append(struct.unpack("<f", chunk)[0])
         elif dtype == "fp16":
@@ -236,17 +315,35 @@ def selftest(dtype, n, nesterov):
     v = [0.2 + 0.0003 * (i % 31) for i in range(n)]
     grad = [-0.05 + 0.0007 * (i % 41) for i in range(n)]
     in_bytes = {
-        "var": encode(dtype, var), "m": encode(dtype, m), "v": encode(dtype, v),
+        "var": encode(dtype, var),
+        "m": encode(dtype, m),
+        "v": encode(dtype, v),
         "grad": encode(dtype, grad),
-        "beta1_power": encode(dtype, [B1P]), "beta2_power": encode(dtype, [B2P]),
-        "lr": encode(dtype, [LR]), "beta1": encode(dtype, [B1]),
-        "beta2": encode(dtype, [B2]), "epsilon": encode(dtype, [EPS]),
+        "beta1_power": encode(dtype, [B1P]),
+        "beta2_power": encode(dtype, [B2P]),
+        "lr": encode(dtype, [LR]),
+        "beta1": encode(dtype, [B1]),
+        "beta2": encode(dtype, [B2]),
+        "epsilon": encode(dtype, [EPS]),
     }
-    shapes = {"var": [n], "m": [n], "v": [n], "grad": [n],
-              "beta1_power": [1], "beta2_power": [1], "lr": [1],
-              "beta1": [1], "beta2": [1], "epsilon": [1]}
+    shapes = {
+        "var": [n],
+        "m": [n],
+        "v": [n],
+        "grad": [n],
+        "beta1_power": [1],
+        "beta2_power": [1],
+        "lr": [1],
+        "beta1": [1],
+        "beta2": [1],
+        "epsilon": [1],
+    }
     out = run_op(dtype, shapes, nesterov, in_bytes)
-    got_var, got_m, got_v = decode(dtype, out["var"]), decode(dtype, out["m"]), decode(dtype, out["v"])
+    got_var, got_m, got_v = (
+        decode(dtype, out["var"]),
+        decode(dtype, out["m"]),
+        decode(dtype, out["v"]),
+    )
     lr_t = LR * math.sqrt(1.0 - B2P) / (1.0 - B1P)
     rtol = {"fp32": 1.220703125e-04, "fp16": 9.765625e-04, "bf16": 7.8125e-03}[dtype]
     atol = rtol
@@ -263,17 +360,31 @@ def selftest(dtype, n, nesterov):
             mx = max(mx, rel)
             if ad > atol + rtol * abs(gold):
                 bad += 1
-    print("[SELFTEST] dtype=%s n=%d nesterov=%d maxRel=%.3e rtol=%.3e bad=%d -> %s"
-          % (dtype, n, nesterov, mx, rtol, bad, "OK" if bad == 0 else "FAIL"))
+    print(
+        "[SELFTEST] dtype=%s n=%d nesterov=%d maxRel=%.3e rtol=%.3e bad=%d -> %s"
+        % (dtype, n, nesterov, mx, rtol, bad, "OK" if bad == 0 else "FAIL")
+    )
     return 0 if bad == 0 else 3
 
 
 def atk_mode(io_dir):
-    meta = json.load(open(os.path.join(io_dir, "meta.json")))
+    with open(os.path.join(io_dir, "meta.json"), encoding="utf-8") as fh:
+        meta = json.load(fh)
     dtype = meta["dtype"]
     nesterov = int(meta.get("nesterov", 0))
     shapes = meta["shapes"]
-    in_order = ["var", "m", "v", "beta1_power", "beta2_power", "lr", "beta1", "beta2", "epsilon", "grad"]
+    in_order = [
+        "var",
+        "m",
+        "v",
+        "beta1_power",
+        "beta2_power",
+        "lr",
+        "beta1",
+        "beta2",
+        "epsilon",
+        "grad",
+    ]
     in_bytes = {}
     for nm in in_order:
         with open(os.path.join(io_dir, nm + ".bin"), "rb") as fh:
@@ -282,7 +393,9 @@ def atk_mode(io_dir):
     for nm in ("var", "m", "v"):
         with open(os.path.join(io_dir, nm + "_out.bin"), "wb") as fh:
             fh.write(out[nm])
-    print("[ATK_MODE] ok dtype=%s nesterov=%d shape=%s" % (dtype, nesterov, shapes["var"]))
+    print(
+        "[ATK_MODE] ok dtype=%s nesterov=%d shape=%s" % (dtype, nesterov, shapes["var"])
+    )
     return 0
 
 
