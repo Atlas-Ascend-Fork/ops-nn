@@ -57,18 +57,18 @@ $$
       <td>ND</td>
     </tr>
     <tr>
-      <td>momentum</td>
-      <td>Attribute</td>
-      <td>Exponential smoothing parameter of runningMean, with a default value of 0.1.</td>
-      <td>FLOAT32</td>
-      <td>-</td>
-    </tr>
-    <tr>
       <td>running_mean_update</td>
       <td>Output</td>
       <td>Updated mean, corresponding to `running_mean_update` in the formula.</td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
+    </tr>
+    <tr>
+      <td>momentum</td>
+      <td>Attribute</td>
+      <td>Exponential smoothing parameter of running_mean, with a default value of 0.1.</td>
+      <td>FLOAT32</td>
+      <td>-</td>
     </tr>
   </tbody>
   </table>

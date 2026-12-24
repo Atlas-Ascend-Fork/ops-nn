@@ -55,18 +55,18 @@ $$
       <td>ND</td>
     </tr>
     <tr>
-      <td>momentum</td>
-      <td>属性</td>
-      <td>runningMean的指数平滑参数,默认值0.1。</td>
-      <td>FLOAT32</td>
-      <td>-</td>
-    </tr>
-    <tr>
       <td>running_mean_update</td>
       <td>输出</td>
       <td>更新后的均值，对应公式中的`running_mean_update`。</td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
+    </tr>
+    <tr>
+      <td>momentum</td>
+      <td>属性</td>
+      <td>running_mean的指数平滑参数，默认值0.1。</td>
+      <td>FLOAT32</td>
+      <td>-</td>
     </tr>
   </tbody>
   </table>

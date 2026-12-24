@@ -37,7 +37,7 @@ normalization layer.
 *@par Outputs:
 *@li sum_dy_xmu: A ND tensor. Represents the sum of the gradients of the loss function against the mean.
 * Has the same type, shape and format as "sum_dy".
-*@li y: A ND tensor. Indicates the adjusted gradient, which is used for backpropagation to the previous layer.
+*@li y: A ND tensor. Indicates the gradient of the scale parameter (gradWeight).
 * Has the same type, shape and format as "sum_dy". \n
 */
 REG_OP(SyncBatchNormBackwardReduce)
