@@ -8,7 +8,10 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
+#include <algorithm>
+#include <cctype>
 #include <iostream>
+#include <string>
 #include <vector>
 #include "acl/acl.h"
 #include "aclnnop/aclnn_kl_div_backward.h"
@@ -46,6 +49,29 @@ int Init(int32_t deviceId, aclrtStream* stream)
     return 0;
 }
 
+bool CheckHardwareSupport()
+{
+    const char* socName = aclrtGetSocName();
+    if (socName == nullptr) {
+        LOG_PRINT("Warning: Cannot get SOC name, skip test\n");
+        return false;
+    }
+
+    LOG_PRINT("Current SOC: %s\n", socName);
+    std::string soc(socName);
+    std::transform(soc.begin(), soc.end(), soc.begin(),
+                   [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+    if (soc.find("ascend950") != std::string::npos || soc.find("ascend350") != std::string::npos ||
+        soc.find("ascend960dt") != std::string::npos || soc.find("ascend960pr") != std::string::npos) {
+        return true;
+    }
+
+    LOG_PRINT("Warning: KlDivLossGrad only supports Ascend950/Ascend350/Ascend960DT/Ascend960PR, current SOC '%s' is "
+              "not supported. Skip test.\n",
+              socName);
+    return false;
+}
+
 template <typename T>
 int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& shape, void** deviceAddr,
                     aclDataType dataType, aclTensor** tensor)
@@ -79,6 +105,14 @@ int main()
     aclrtStream stream;
     auto ret = Init(deviceId, &stream);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
+
+    if (!CheckHardwareSupport()) {
+        LOG_PRINT("\n=== Test SKIPPED (hardware not supported) ===\n");
+        aclrtDestroyStream(stream);
+        aclrtResetDevice(deviceId);
+        aclFinalize();
+        return 0;
+    }
 
     // 2. 构造输入与输出，需要根据API的接口自定义构造
     std::vector<int64_t> gradOutputShape = {2, 2};

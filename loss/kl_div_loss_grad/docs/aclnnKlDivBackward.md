@@ -24,6 +24,8 @@
 - <term>Atlas训练系列产品</term>：不支持
 <!-- end id6 -->
 
+> 说明：本算子支持Regbase（arch35）架构产品，包括Ascend 950PR&950DT系列产品、Ascend 960DT系列产品和Ascend 960PR系列产品，以及共用arch35实现的其他同架构产品。
+
 ## 功能说明
 
 - 接口功能：计算[aclnnKlDiv](https://gitcode.com/cann/ops-math/blob/master/math/kl_div_v2/docs/aclnnKlDiv.md)的反向传播，即KL散度损失对输入self的梯度。

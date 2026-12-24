@@ -9,20 +9,29 @@
  */
 
 #include <array>
+#include <memory>
 #include <vector>
 #include "gtest/gtest.h"
 #include "../../../op_api/aclnn_kl_div_backward.h"
 #include "op_api_ut_common/op_api_ut.h"
 #include "op_api_ut_common/scalar_desc.h"
 #include "op_api_ut_common/tensor_desc.h"
+#include "opdev/platform.h"
+#include "op_common/op_host/util/op_const_def.h"
 
 using namespace std;
 
 class l2_kl_div_backward_test : public testing::Test {
 protected:
+    void SetUp() override { socVersionManager_ = std::make_unique<op::SocVersionManager>(op::SocVersion::ASCEND950); }
+
+    void TearDown() override { socVersionManager_.reset(); }
+
     static void SetUpTestCase() { cout << "kl_div_backward SetUp" << endl; }
 
     static void TearDownTestCase() { cout << "kl_div_backward TearDown" << endl; }
+
+    std::unique_ptr<op::SocVersionManager> socVersionManager_;
 };
 
 TEST_F(l2_kl_div_backward_test, case_fp_reduction_none)
@@ -157,7 +166,7 @@ TEST_F(l2_kl_div_backward_test, case_logtarget_true)
     ut.TestPrecision();
 }
 
-TEST_F(l2_kl_div_backward_test, ascend910B2_case_fp_logtarget_true)
+TEST_F(l2_kl_div_backward_test, case_fp16_grad_logtarget_true)
 {
     auto gradDesc = TensorDesc({3, 5, 4, 6}, ACL_FLOAT16, ACL_FORMAT_HWCN);
     auto selfDesc = TensorDesc({3, 5, 4, 6}, ACL_FLOAT, ACL_FORMAT_HWCN).ValueRange(-1, 1);
@@ -515,4 +524,78 @@ TEST_F(l2_kl_div_backward_test, case_broadcast_3)
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
     EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+TEST_F(l2_kl_div_backward_test, case_unsupported_soc_rejected)
+{
+    const op::SocVersion unsupportedSocs[] = {op::SocVersion::ASCEND910, op::SocVersion::ASCEND310P,
+                                              op::SocVersion::ASCEND910B, op::SocVersion::ASCEND910_93};
+    const aclDataType unsupportedDtypes[] = {ACL_FLOAT, ACL_FLOAT16};
+    for (op::SocVersion socVersion : unsupportedSocs) {
+        for (aclDataType dataType : unsupportedDtypes) {
+            op::SocVersionManager socVersionManager(socVersion);
+            auto gradDesc = TensorDesc({3, 5}, dataType, ACL_FORMAT_ND);
+            auto selfDesc = TensorDesc({3, 5}, dataType, ACL_FORMAT_ND);
+            auto targetDesc = TensorDesc({3, 5}, dataType, ACL_FORMAT_ND).ValueRange(0, 4);
+            int64_t reduction = 0;
+            bool logTarget = false;
+            auto outDesc = TensorDesc({3, 5}, dataType, ACL_FORMAT_ND);
+
+            auto ut = OP_API_UT(aclnnKlDivBackward, INPUT(gradDesc, selfDesc, targetDesc, reduction, logTarget),
+                                OUTPUT(outDesc));
+
+            uint64_t workspaceSize = 0;
+            aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+            EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID)
+                << "soc=" << static_cast<int>(socVersion) << ", dtype=" << static_cast<int>(dataType);
+        }
+    }
+}
+
+TEST_F(l2_kl_div_backward_test, case_unregistered_regbase_arch_rejected)
+{
+    // 5162 is the DAV_5162 architecture ID, kept numeric for older platform headers without the enum name.
+    const NpuArch dav5162Arch = static_cast<NpuArch>(5162);
+    for (auto npuArch : {Ops::Base::DAV_5102, dav5162Arch}) {
+        op::NpuArchManager npuArchManager(npuArch);
+        for (bool isEmpty : {false, true}) {
+            const std::vector<int64_t> shape = isEmpty ? std::vector<int64_t>{3, 1, 0, 5} : std::vector<int64_t>{3, 5};
+            auto gradDesc = TensorDesc(shape, ACL_FLOAT, ACL_FORMAT_ND);
+            auto selfDesc = TensorDesc(shape, ACL_FLOAT, ACL_FORMAT_ND);
+            auto targetDesc = TensorDesc(shape, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 4);
+            int64_t reduction = 0;
+            bool logTarget = false;
+            auto outDesc = TensorDesc(shape, ACL_FLOAT, ACL_FORMAT_ND);
+
+            auto ut = OP_API_UT(aclnnKlDivBackward, INPUT(gradDesc, selfDesc, targetDesc, reduction, logTarget),
+                                OUTPUT(outDesc));
+
+            uint64_t workspaceSize = 0;
+            aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+            EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID)
+                << "npuArch=" << static_cast<int>(npuArch) << ", empty=" << isEmpty;
+        }
+    }
+}
+
+TEST_F(l2_kl_div_backward_test, case_regbase_soc_supported)
+{
+    const op::SocVersion supportedSocs[] = {op::SocVersion::ASCEND350, op::SocVersion::ASCEND960DT,
+                                            op::SocVersion::ASCEND960PR};
+    for (op::SocVersion socVersion : supportedSocs) {
+        op::SocVersionManager socVersionManager(socVersion);
+        auto gradDesc = TensorDesc({3, 5}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto selfDesc = TensorDesc({3, 5}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto targetDesc = TensorDesc({3, 5}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 4);
+        int64_t reduction = 0;
+        bool logTarget = false;
+        auto outDesc = TensorDesc({3, 5}, ACL_FLOAT, ACL_FORMAT_ND);
+
+        auto ut = OP_API_UT(aclnnKlDivBackward, INPUT(gradDesc, selfDesc, targetDesc, reduction, logTarget),
+                            OUTPUT(outDesc));
+
+        uint64_t workspaceSize = 0;
+        aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+        EXPECT_EQ(aclRet, ACLNN_SUCCESS) << "soc=" << static_cast<int>(socVersion);
+    }
 }

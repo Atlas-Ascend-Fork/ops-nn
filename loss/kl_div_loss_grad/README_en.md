@@ -12,6 +12,8 @@
 | <term>Atlas inference products</term>                               |     ×     |
 | <term>Atlas training products</term>                               |     ×     |
 
+> Note: This operator supports Regbase (arch35) products, including Ascend 950PR&950DT products, Ascend 960DT products, Ascend 960PR products, and other products sharing the arch35 implementation.
+
 ## Function Description
 
 - Operator function: Computes the gradient of the KL divergence loss with respect to the input `input`.

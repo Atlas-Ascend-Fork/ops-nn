@@ -25,7 +25,8 @@
 #include "opdev/shape_utils.h"
 #include "opdev/tensor_view_utils.h"
 #include "loss/common/level2_base_loss.h"
-#include "op_api/aclnn_util_nn.h"
+#include "opdev/platform.h"
+#include "op_common/op_host/util/op_const_def.h"
 
 using namespace op;
 #ifdef __cplusplus
@@ -39,21 +40,15 @@ static const char* REDUCTION_MEAN = "mean";
 static const char* REDUCTION_SUM = "sum";
 static const char* REDUCTION_BATCHMEAN = "batchmean";
 
-static const std::initializer_list<op::DataType> ASCEND910_DTYPE_SUPPORT_LIST = {op::DataType::DT_FLOAT,
-                                                                                 op::DataType::DT_FLOAT16};
-
-static const std::initializer_list<op::DataType> ASCEND910B_DTYPE_SUPPORT_LIST = {
+static const std::initializer_list<op::DataType> REGBASE_DTYPE_SUPPORT_LIST = {
     op::DataType::DT_FLOAT, op::DataType::DT_FLOAT16, op::DataType::DT_BF16};
 
-static const inline std::initializer_list<DataType>& GetSupportDtypeList(SocVersion socVersion)
+static const inline std::initializer_list<DataType>& GetSupportDtypeList()
 {
     static const std::initializer_list<DataType> emptyDtypes = {};
-    if (socVersion == SocVersion::ASCEND910B || socVersion == SocVersion::ASCEND910_93 ||
-        Ops::NN::AclnnUtil::IsRegbase()) {
-        return ASCEND910B_DTYPE_SUPPORT_LIST;
-    }
-    if (socVersion == SocVersion::ASCEND910 || socVersion == SocVersion::ASCEND310P) {
-        return ASCEND910_DTYPE_SUPPORT_LIST;
+    const auto curArch = GetCurrentPlatformInfo().GetCurNpuArch();
+    if (curArch == Ops::Base::DAV_3510 || curArch == Ops::Base::DAV_9201 || curArch == Ops::Base::DAV_9202) {
+        return REGBASE_DTYPE_SUPPORT_LIST;
     }
     return emptyDtypes;
 }
@@ -61,8 +56,7 @@ static const inline std::initializer_list<DataType>& GetSupportDtypeList(SocVers
 static bool CheckDtypeValid(const aclTensor* gradOutput, const aclTensor* self, const aclTensor* target,
                             const aclTensor* out)
 {
-    auto socVersion = GetCurrentPlatformInfo().GetSocVersion();
-    const auto& supportList = GetSupportDtypeList(socVersion);
+    const auto& supportList = GetSupportDtypeList();
 
     OP_CHECK_RESULT_DTYPE_CAST_FAILED(self->GetDataType(), out->GetDataType(), return false);
     // 检查gradOutput的数据类型是否在支持列表内
