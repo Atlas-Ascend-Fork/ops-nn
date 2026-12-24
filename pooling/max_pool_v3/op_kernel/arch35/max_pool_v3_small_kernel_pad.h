@@ -20,6 +20,10 @@
 #include "pool_utils/arch35/index/pool_2d_nchw_small_kernel_index.h"
 #include "pool_utils/arch35/data_move/pool_2d_row_data_move.h"
 #include "pool_utils/arch35/data_move/pool_ub_strided_copy.h"
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 5162)
+// sW==1 快速直通路径（判断+搬运+计算收敛 arch51 s1.h，与 nopad 侧共享）
+#include "../arch51/max_pool_v3_small_kernel_s1.h"
+#endif
 
 namespace MaxPoolV3 {
 using namespace AscendC;
@@ -129,13 +133,21 @@ __aicore__ inline void MaxPoolV3SmallPadKernel<T>::BaseCompute()
     uint32_t maxRows = (outUbFactorH - 1) * sH + tilingData_->kH;
     uint32_t elemNum = Ops::Base::GetUbBlockSize() / sizeof(T);
     uint32_t batchElementsIn = static_cast<uint32_t>(maxRows * alignCols);
-    PoolUtils::Index::GenGatherIndex<U, GATHER_MODE>(outUbFactorH, outUbFactorW, batchElementsIn, alignCols, sH, sW,
-                                                     tilingData_->kW, tilingData_->kH, indexLocal);
-
-    if (tilingData_->copyMode == SCATTER_MULTI_ROW) {
-        PoolUtils::Index::GenScatterIndex<U, false>(tilingData_->wInDim, alignCols, scatterIndexLocal);
-    } else if (tilingData_->copyMode == SCATTER_SINGLE_ROW) {
-        PoolUtils::Index::GenScatterIndex<U, true>(tilingData_->wInDim, alignCols, scatterIndexLocal);
+    // 5162 快速路径全 tile 命中时免索引生成（索引仅原路径消费；判断收敛 s1.h AllTilesDirectMax）
+    bool genIndex = true;
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 5162)
+    if (AllTilesDirectMax<T, true>(tilingData_, tilingData_->copyMode == SCATTER_MULTI_ROW)) {
+        genIndex = false;
+    }
+#endif
+    if (genIndex) {
+        PoolUtils::Index::GenGatherIndex<U, GATHER_MODE>(outUbFactorH, outUbFactorW, batchElementsIn, alignCols, sH, sW,
+                                                         tilingData_->kW, tilingData_->kH, indexLocal);
+        if (tilingData_->copyMode == SCATTER_MULTI_ROW) {
+            PoolUtils::Index::GenScatterIndex<U, false>(tilingData_->wInDim, alignCols, scatterIndexLocal);
+        } else if (tilingData_->copyMode == SCATTER_SINGLE_ROW) {
+            PoolUtils::Index::GenScatterIndex<U, true>(tilingData_->wInDim, alignCols, scatterIndexLocal);
+        }
     }
     for (int64_t idx = startIdx; idx < endIdx; idx++) {
         int64_t nIdx = idx / (tilingData_->hLoop * tilingData_->wLoop);
@@ -163,21 +175,42 @@ __aicore__ inline void MaxPoolV3SmallPadKernel<T>::BaseCompute()
         int64_t expectCols = (cols - 1) * sW + tilingData_->kW;
         int64_t rowStart = expectRowStart >= tilingData_->tPad ? 0 : tilingData_->tPad - expectRowStart;
         int64_t colStart = expectColStart >= tilingData_->lPad ? 0 : tilingData_->lPad - expectColStart;
-        if (tilingData_->copyMode == SCATTER_MULTI_ROW) {
-            PoolUtils::DataMove::SmallKernel::CopyInMultiRowsCompact<T, BUFFER_NUM>(
-                inputQue_, xGm_, srcOffset, n, realRows, realCols, tilingData_->wInDim, tilingData_->hInDim);
-        } else {
-            PoolUtils::DataMove::Pad::CopyInMultiRows(inputQue_, xGm_, srcOffset, n, realRows, realCols,
-                                                      tilingData_->wInDim, tilingData_->hInDim);
+        // ---- 搬运分派：5162 快速路径（判断+搬运收敛 s1.h CopyInDirectRowsIfOk）----
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 5162)
+        bool directMax = false;
+        uint32_t directRowAlign = 0; // s1.h IsDirectMaxEligible 实算行距（搬运/计算同源）
+        if (CopyInDirectRowsIfOk<T, BUFFER_NUM, true>(inputQue_, xGm_, tilingData_, srcOffset, n, realRows, realCols,
+                                                      rows, cols, colStart, tilingData_->copyMode == SCATTER_MULTI_ROW,
+                                                      directRowAlign)) {
+            directMax = true;
+        } else
+#endif
+        {
+            if (tilingData_->copyMode == SCATTER_MULTI_ROW) {
+                PoolUtils::DataMove::SmallKernel::CopyInMultiRowsCompact<T, BUFFER_NUM>(
+                    inputQue_, xGm_, srcOffset, n, realRows, realCols, tilingData_->wInDim, tilingData_->hInDim);
+            } else {
+                PoolUtils::DataMove::Pad::CopyInMultiRows(inputQue_, xGm_, srcOffset, n, realRows, realCols,
+                                                          tilingData_->wInDim, tilingData_->hInDim);
+            }
         }
-        if constexpr (GATHER_MODE == GATHER_SINGLE_ROW) {
-            ComputeSingleRow<M, U>(n, expectRows, alignCols, rows, cols, rowStart, colStart, realRows, realCols);
-        } else if constexpr (GATHER_MODE == GATHER_MULTI_ROW) {
-            ComputeMultiRow<M, U>(n, expectRows, alignCols, rows, cols, rowStart, colStart, realRows, realCols);
-        } else if constexpr (GATHER_MODE == GATHER_MULTI_BATCH) {
-            ComputeMultiBatch<M, U>(n, expectRows, alignCols, rows, cols, rowStart, colStart, realRows, realCols);
-        } else {
-            ComputeSingleKernel<M, U>(n, expectRows, alignCols, rows, cols, rowStart, colStart, realRows, realCols);
+        // ---- 计算分派：5162 快速路径（直读布局不依赖 GATHER_MODE）----
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 5162)
+        if (directMax) {
+            ComputeDirectMaxInt8<T, M, U, true>(maxUBOutput_, inputQue_, tmpBuf_, tilingData_, n, expectRows, rows,
+                                                cols, rowStart, colStart, realRows, realCols, directRowAlign);
+        } else
+#endif
+        {
+            if constexpr (GATHER_MODE == GATHER_SINGLE_ROW) {
+                ComputeSingleRow<M, U>(n, expectRows, alignCols, rows, cols, rowStart, colStart, realRows, realCols);
+            } else if constexpr (GATHER_MODE == GATHER_MULTI_ROW) {
+                ComputeMultiRow<M, U>(n, expectRows, alignCols, rows, cols, rowStart, colStart, realRows, realCols);
+            } else if constexpr (GATHER_MODE == GATHER_MULTI_BATCH) {
+                ComputeMultiBatch<M, U>(n, expectRows, alignCols, rows, cols, rowStart, colStart, realRows, realCols);
+            } else {
+                ComputeSingleKernel<M, U>(n, expectRows, alignCols, rows, cols, rowStart, colStart, realRows, realCols);
+            }
         }
         PoolUtils::DataMove::CopyMaxOut<T>(maxUBOutput_, maxGm_, dstOffset, n, rows, cols);
     }
@@ -208,7 +241,7 @@ __aicore__ inline void MaxPoolV3SmallPadKernel<T>::CopyAndPad(LocalTensor<M>& in
     uint32_t elemNum = Ops::Base::GetUbBlockSize() / sizeof(T);
     uint16_t dupLoop = static_cast<uint16_t>((totalDupNum + dupRepeatElm - 1) / dupRepeatElm);
     if (tilingData_->copyMode == COPY_SINGLE_ROW) {
-        constexpr uint32_t repeatElm = Ops::Base::GetVRegSize() / sizeof(U);
+        constexpr uint32_t repeatElm = GetAlignedRepeatElm<M, U>();
         uint16_t preColsLoop = realCols / repeatElm;
         uint32_t tailPreCols = realCols - preColsLoop * repeatElm;
         if (tailPreCols == 0) {
@@ -255,7 +288,7 @@ __aicore__ inline void MaxPoolV3SmallPadKernel<T>::CopyAndPad(LocalTensor<M>& in
                                                tailRepeatElm);
         }
     } else {
-        constexpr uint32_t repeatElm = Ops::Base::GetVRegSize() / sizeof(U);
+        constexpr uint32_t repeatElm = GetAlignedRepeatElm<M, U>();
         uint16_t preColsLoop = (realCols + repeatElm - 1) / repeatElm;
         uint32_t totalCols = realCols;
         uint32_t srcColStride = Ops::Base::CeilAlign(static_cast<uint32_t>(realCols), elemNum);

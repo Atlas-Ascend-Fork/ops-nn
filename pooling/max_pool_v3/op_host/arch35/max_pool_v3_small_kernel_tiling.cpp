@@ -40,6 +40,19 @@ static constexpr int64_t B64 = 8;
 static constexpr int64_t B32 = 4;
 static constexpr int64_t B8 = 1;
 static constexpr int64_t SINGLE_KERNEL_MAX_REG_NUM = 16;
+static constexpr int64_t GATHER_SINGLE_KERNEL_THREHOLD = 4;
+// ---- 5162 (arch51) Gather-DMA 契约/阈值常量（与 kernel arch51 dma.h/s1.h 成对同值，分属不同 TU 须手工同步）----
+static constexpr int64_t GATHER_DMA_MODE = 4;          // gatherMode 值：5162 行级 span 路径
+static constexpr int64_t GATHER_DMA_CHUNK_RL = 8;      // chunk 行数（dma.h CHUNK_RL 成对同值）
+static constexpr int64_t GATHER_DMA_TABLE_CNT_PAD = 2; // pad offset 表份数（dma.h TABLE_CNT 同义）
+static constexpr int64_t GATHER_DMA_BUF_NUM = 2;       // gather 双缓冲数（dma.h 同名同值）
+static constexpr int64_t GATHER_DMA_PHASE_NUM = 2; // DINTLV 双相槽宽因子：槽长 = 2×组输出（dma.h 同名同值）
+static constexpr int64_t GATHER_DMA_STRIDE_W = 2;             // sW 契约值（DINTLV 相位对齐假设）
+static constexpr int64_t GATHER_DMA_TAP_MIN = 2;              // tap（kH×kW）下限
+static constexpr int64_t GATHER_DMA_MIN_W_IN = 3;             // 输入行宽下限（s1.h S1_MIN_W_IN 成对同值）
+static constexpr int64_t GATHER_DMA_EDGE_COLS = 2;            // 首窗图像内列数下限（dma.h 成对同值）
+static constexpr int64_t GATHER_DMA_MIN_OUT_ELEMS_B8 = 2048;  // b8 输出规模下限
+static constexpr int64_t GATHER_DMA_MIN_OUT_ELEMS_B16 = 4096; // b16 输出规模下限
 
 void MaxPoolV3SmallKernelTiling::InitializationVars()
 {
@@ -313,16 +326,115 @@ void MaxPoolV3SmallKernelTiling::DoBlockTiling()
     }
     inUbSize_ = ubFactorN_ * inRows * Ops::Base::CeilAlign(inCols, oneBlockNum_);
     outUbSize_ = ubFactorN_ * Ops::Base::CeilAlign(outUbFactorW_ * outUbFactorH_, oneBlockNum_);
+    // 5162 nopad s1 专用（kernel S1HmaxElements 同式）；其他架构无 s1 路径，恒 0 无消费方
+    hmaxUbAvail_ = 0;
+    auto platformInfoPtr = context_->GetPlatformInfo();
+    if (platformInfoPtr != nullptr &&
+        platform_ascendc::PlatformAscendC(platformInfoPtr).GetCurNpuArch() == Ops::Base::DAV_5162) {
+        hmaxUbAvail_ = availableUb_ - DOUBLE_BUFFER * (inUbSize_ + outUbSize_);
+        if (hmaxUbAvail_ < 0) {
+            hmaxUbAvail_ = 0;
+        }
+    }
     if (wLoop_ == 1 && inputData.inputShape[W_DIM] <= maxGatherScatterElm_) {
         onceCopyRow_ = std::min(maxGatherScatterElm_ / inputData.inputShape[W_DIM], inputData.inputShape[H_DIM]);
     }
 }
 
+// 5162 (arch51) Gather-DMA 门控
+static bool DmaEligibleBasic(int64_t dtypeSize, const MaxPoolV3InputInfo& input)
+{
+    return (dtypeSize == B8 || dtypeSize == B16) && input.stride[W_DIM] == GATHER_DMA_STRIDE_W && !input.ceilMode &&
+           !input.globalPooling;
+}
+
+static bool DmaEligibleGeometry(const MaxPoolV3InputInfo& input, int64_t wLoop, int64_t hLoop, bool isPadding)
+{
+    const int64_t kH = input.kernelSize[H_DIM];
+    const int64_t kW = input.kernelSize[W_DIM];
+    const int64_t sW = input.stride[W_DIM];
+    const int64_t lPad = input.pad[LEFT_PAD_INDEX];
+    const int64_t lastWinW = (input.outShape[W_DIM] - 1) * sW - lPad + kW;
+    const int64_t lastWinH = (input.outShape[H_DIM] - 1) * input.stride[H_DIM] - input.pad[TOP_PAD_INDEX] + kH;
+    return wLoop == 1 &&                // span 表按整图行规划
+           !(isPadding && hLoop > 1) && // pad 表行钳位假设 tile 顶=图像顶
+           input.pad[TOP_PAD_INDEX] < kH && input.pad[BOTTOM_PAD_INDEX] < kH && // 四边 pad<k
+           input.pad[LEFT_PAD_INDEX] < kW && input.pad[RIGHT_PAD_INDEX] < kW &&
+           kH * kW >= GATHER_DMA_TAP_MIN &&                                              // tap 总数上/下限
+           lastWinW <= input.inputShape[W_DIM] && lastWinH <= input.inputShape[H_DIM] && // 末窗口右/下沿不越输入
+           (lPad == 0 || (lPad <= sW && kW - lPad <= GATHER_DMA_EDGE_COLS)) &&           // 左边界 lane0 路径覆盖
+           input.inputShape[W_DIM] >= GATHER_DMA_MIN_W_IN &&                             // 输入行宽下限
+           (!isPadding ||
+            input.pad[TOP_PAD_INDEX] <= GATHER_DMA_CHUNK_RL * input.stride[H_DIM]); // 表B基址回退不越过通道起点
+}
+
+static bool DmaEligibleResource(int64_t vregBytes, int64_t dtypeSize, bool isPadding, int64_t outUbFactorW,
+                                int64_t outUbSize, int64_t availableUb, const MaxPoolV3InputInfo& input)
+{
+    const int64_t goElm = vregBytes / dtypeSize; // 每组输出数：b8=32 / b16=16（kernel outPerRound_ 同式）
+    const int64_t slotBytes = GATHER_DMA_PHASE_NUM * goElm * dtypeSize; // 槽长恒 64B（2×VReg 宽）
+    const int64_t kW = input.kernelSize[W_DIM];
+    const int64_t kH = input.kernelSize[H_DIM];
+    const int64_t lPad = input.pad[LEFT_PAD_INDEX];
+    const int64_t sW = input.stride[W_DIM];
+    const int64_t j0 = isPadding ? (lPad + sW - 1) / sW : 0;  // 首 tile 左 pad 输出数（kernel j0_ 同式）
+    int64_t groups = (outUbFactorW - j0 + goElm - 1) / goElm; // 列组数（kernel groups_ 同式）
+    if (groups == 0) {
+        groups = 1; // kernel 0 兜底 1 同式
+    }
+    const int64_t spanMain = kH * (kW / GATHER_DMA_PHASE_NUM +
+                                   kW % GATHER_DMA_PHASE_NUM); // 主通路每 (rl,g) span 数（kernel 同式）
+    int64_t rowSpanSlots;
+    if (isPadding) {
+        const int64_t spanG0 = kH * (1 + (kW - 1) / GATHER_DMA_PHASE_NUM +
+                                     (kW % GATHER_DMA_PHASE_NUM == 0 ? 1 : 0)); // g0 组左边界相位（kernel 同式）
+        rowSpanSlots = spanG0 + (groups - 1) * spanMain;
+    } else {
+        rowSpanSlots = groups * spanMain;
+    }
+    const int64_t entriesPerUnit = GATHER_DMA_CHUNK_RL * rowSpanSlots; // 每 chunk 单元表项数（kernel Init 同式）
+    const int64_t gatherUb = GATHER_DMA_BUF_NUM * entriesPerUnit * slotBytes;
+    const int64_t tableCnt = isPadding ? GATHER_DMA_TABLE_CNT_PAD : 1; // pad 双表 A/B（kernel TABLE_CNT 同义）
+    const int64_t tableBytes = tableCnt * entriesPerUnit * static_cast<int64_t>(sizeof(int32_t)); // offset 表 i32 字节
+    const int64_t dmaUbNeed = gatherUb + tableBytes + DOUBLE_BUFFER * (outUbSize + goElm) * dtypeSize;
+    const int64_t inputTotalBytes = static_cast<int64_t>(input.batches) * input.inputShape[H_DIM] *
+                                    input.inputShape[W_DIM] * dtypeSize;
+    return entriesPerUnit <= MAX_INPUT_ELEMENTS && dmaUbNeed <= availableUb * dtypeSize &&
+           inputTotalBytes <= std::numeric_limits<int32_t>::max();
+}
+
+static bool DmaEligiblePerf(int64_t dtypeSize, const MaxPoolV3InputInfo& input)
+{
+    const int64_t minOutElems = (dtypeSize == B8) ? GATHER_DMA_MIN_OUT_ELEMS_B8 : GATHER_DMA_MIN_OUT_ELEMS_B16;
+    const int64_t totalOutElems = input.batches * input.outShape[H_DIM] * input.outShape[W_DIM];
+    return totalOutElems >= minOutElems;
+}
+
 void MaxPoolV3SmallKernelTiling::CalcGatherMode()
 {
     int64_t max_reg_num = (dtypeSize == B64) ? SINGLE_KERNEL_MAX_REG_NUM / DIGIT_TWO : SINGLE_KERNEL_MAX_REG_NUM;
-    if (inputData.kernelSize[H_DIM] * inputData.kernelSize[W_DIM] >= maxGatherScatterElm_ / DIGIT_TWO &&
-        inputData.kernelSize[H_DIM] * inputData.kernelSize[W_DIM] <= max_reg_num * maxGatherScatterElm_) {
+    int64_t kernelElm = inputData.kernelSize[H_DIM] * inputData.kernelSize[W_DIM];
+    bool gatherSingleKernel = kernelElm >= maxGatherScatterElm_ / DIGIT_TWO &&
+                              kernelElm <= max_reg_num * maxGatherScatterElm_;
+    auto platformInfo = context_->GetPlatformInfo();
+    if (platformInfo != nullptr) {
+        auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
+        if (ascendcPlatform.GetCurNpuArch() == Ops::Base::DAV_5162) {
+            // 5162 Gather-DMA 门控：资格→几何→资源→性能四段（段序即求值序），任一不过回落 arch35。
+            bool dmaEligible = DmaEligibleBasic(dtypeSize, inputData) &&
+                               DmaEligibleGeometry(inputData, wLoop_, hLoop_, isPadding_) &&
+                               DmaEligibleResource(Ops::Base::GetVRegSize(context_), dtypeSize, isPadding_,
+                                                   outUbFactorW_, outUbSize_, availableUb_, inputData) &&
+                               DmaEligiblePerf(dtypeSize, inputData);
+            if (dmaEligible) {
+                gatherMode_ = GATHER_DMA_MODE;
+                return;
+            }
+            gatherSingleKernel = kernelElm > GATHER_SINGLE_KERNEL_THREHOLD * maxGatherScatterElm_ &&
+                                 kernelElm <= max_reg_num * maxGatherScatterElm_;
+        }
+    }
+    if (gatherSingleKernel) {
         gatherMode_ = GATHER_SINGLE_KERNEL;
     } else if (inputData.outShape[H_DIM] * inputData.outShape[W_DIM] <= maxGatherScatterElm_) {
         gatherMode_ = GATHER_MULTI_BATCH;
@@ -335,9 +447,14 @@ void MaxPoolV3SmallKernelTiling::CalcGatherMode()
 
 void MaxPoolV3SmallKernelTiling::CalcCopyMode()
 {
+    bool isArch5162 = false;
+    auto platformInfo = context_->GetPlatformInfo();
+    if (platformInfo != nullptr) {
+        isArch5162 = platform_ascendc::PlatformAscendC(platformInfo).GetCurNpuArch() == Ops::Base::DAV_5162;
+    }
     if (inputData.inputShape[W_DIM] <= maxGatherScatterElm_ && splitMode_ != SPLIT_COLS) {
         copyMode_ = SCATTER_MULTI_ROW;
-    } else if (inputData.inputShape[W_DIM] <= SCATTER_THREHOLD * maxGatherScatterElm_) {
+    } else if (!isArch5162 && inputData.inputShape[W_DIM] <= SCATTER_THREHOLD * maxGatherScatterElm_) {
         copyMode_ = SCATTER_SINGLE_ROW;
     } else {
         copyMode_ = COPY_SINGLE_ROW;
@@ -372,6 +489,7 @@ void MaxPoolV3SmallKernelTiling::SetTilingData()
     tilingData.set_copyMode(copyMode_);
     tilingData.set_onceCopyRow(onceCopyRow_);
     tilingData.set_splitMode(splitMode_);
+    tilingData.set_hmaxUbAvail(hmaxUbAvail_);
 }
 
 ge::graphStatus MaxPoolV3SmallKernelTiling::DoOpTiling()
@@ -425,6 +543,7 @@ void MaxPoolV3SmallKernelTiling::DumpTilingInfo()
     str += " copyMode:" + std::to_string(tilingData.get_copyMode());
     str += " onceCopyRow:" + std::to_string(tilingData.get_onceCopyRow());
     str += " splitMode:" + std::to_string(tilingData.get_splitMode());
+    str += " hmaxUbAvail:" + std::to_string(tilingData.get_hmaxUbAvail());
     OP_LOGI(context_->GetNodeName(), "%s", str.c_str());
 }
 

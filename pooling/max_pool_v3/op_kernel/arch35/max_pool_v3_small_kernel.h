@@ -20,6 +20,9 @@
 #include "pool_utils/arch35/index/pool_2d_nchw_small_kernel_index.h"
 #include "pool_utils/arch35/data_move/pool_2d_row_data_move.h"
 #include "pool_utils/arch35/kernel/pool_2d_small_kernel_base.h"
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 5162)
+#include "../arch51/max_pool_v3_small_kernel_s1.h"
+#endif
 
 namespace MaxPoolV3 {
 using namespace AscendC;
@@ -60,6 +63,7 @@ private:
 
     GlobalTensor<T> xGm_;
     GlobalTensor<T> maxGm_;
+    AscendC::TBuf<AscendC::QuePosition::VECCALC> tmpBuf_;
     const MaxPoolV3SmallKernelTilingData* tilingData_;
     int64_t inHW_ = 1;
     int64_t curOriginH_ = 0;
@@ -73,6 +77,11 @@ template <typename T>
 __aicore__ inline void MaxPoolV3SmallKernel<T>::Init(GM_ADDR x, GM_ADDR y)
 {
     InitIo<T>(x, y, xGm_, maxGm_, tilingData_, tilingData_->indiceUbSize);
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 5162)
+    if (S1HmaxElements<T>(tilingData_) <= tilingData_->hmaxUbAvail) {
+        pipe_->InitBuffer(tmpBuf_, static_cast<uint32_t>(S1HmaxElements<T>(tilingData_)) * sizeof(T));
+    }
+#endif
 }
 
 template <typename T>
@@ -123,14 +132,23 @@ __aicore__ inline void MaxPoolV3SmallKernel<T>::BaseCompute()
 
     LocalTensor<U> indexLocal = indexBuf_.Get<U>();
     uint32_t batchElementsIn = tilingData_->hInDim * tilingData_->wInDim;
-    if (isSparse) {
-        uint32_t elemNum = Ops::Base::GetUbBlockSize() / sizeof(T);
-        batchElementsIn = Ops::Base::CeilAlign(static_cast<uint32_t>(outUbFactorH * kH * tilingData_->wInDim), elemNum);
-        PoolUtils::Index::GenGatherIndex<U, GATHER_MODE>(outUbFactorH, outUbFactorW, batchElementsIn, colsInUb, kH, sW,
-                                                         kW, kH, indexLocal);
-    } else {
-        PoolUtils::Index::GenGatherIndex<U, GATHER_MODE>(outUbFactorH, outUbFactorW, batchElementsIn, colsInUb, sH, sW,
-                                                         kW, kH, indexLocal);
+    bool genIndex = true;
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 5162)
+    if (AllTilesDirectMax<T, false>(tilingData_, isSparse)) {
+        genIndex = false;
+    }
+#endif
+    if (genIndex) {
+        if (isSparse) {
+            uint32_t elemNum = Ops::Base::GetUbBlockSize() / sizeof(T);
+            batchElementsIn = Ops::Base::CeilAlign(static_cast<uint32_t>(outUbFactorH * kH * tilingData_->wInDim),
+                                                   elemNum);
+            PoolUtils::Index::GenGatherIndex<U, GATHER_MODE>(outUbFactorH, outUbFactorW, batchElementsIn, colsInUb, kH,
+                                                             sW, kW, kH, indexLocal);
+        } else {
+            PoolUtils::Index::GenGatherIndex<U, GATHER_MODE>(outUbFactorH, outUbFactorW, batchElementsIn, colsInUb, sH,
+                                                             sW, kW, kH, indexLocal);
+        }
     }
 
     for (int64_t idx = startIdx; idx < endIdx; idx++) {
@@ -152,26 +170,46 @@ __aicore__ inline void MaxPoolV3SmallKernel<T>::BaseCompute()
                                                                   (rows - 1) * sH + tilingData_->kH;
         int64_t inCols = tilingData_->splitMode != SPLIT_COLS ? tilingData_->wInDim : (cols - 1) * sW + tilingData_->kW;
         ComputeParam param = {n, inRows, colsInUb, rows, cols, sH, sW, batchElementsIn};
-        if (isSparse) {
-            inRows = outUbFactorH * kH;
-            param.inRows = outUbFactorH * kH;
-            PoolUtils::DataMove::SmallKernel::CopyInMultiRowsSparse<T, BUFFER_NUM>(
-                inputQue_, xGm_, srcOffset, param.n, param.outRows, inCols, colsInUb, batchElementsIn,
-                tilingData_->splitMode, SPLIT_COLS, tilingData_->kH, tilingData_->sH, tilingData_->wInDim,
-                tilingData_->hInDim);
-            param.sH = kH;
-        } else {
-            PoolUtils::DataMove::NoPad::CopyInMultiRows(inputQue_, xGm_, srcOffset, n, inRows, inCols, colsInUb,
-                                                        tilingData_->splitMode, tilingData_->wInDim);
+        // ---- 搬运分派：5162 快速路径（判断+搬运收敛 s1.h CopyInDirectRowsIfOk）----
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 5162)
+        bool directMax = false;
+        uint32_t directRowAlign = 0; // s1.h IsDirectMaxEligible 实算行距（搬运/计算同源）
+        if (CopyInDirectRowsIfOk<T, BUFFER_NUM, false>(inputQue_, xGm_, tilingData_, srcOffset, n, inRows, inCols, rows,
+                                                       cols, 0, isSparse, directRowAlign)) {
+            directMax = true;
+        } else
+#endif
+        {
+            if (isSparse) {
+                inRows = outUbFactorH * kH;
+                param.inRows = outUbFactorH * kH;
+                PoolUtils::DataMove::SmallKernel::CopyInMultiRowsSparse<T, BUFFER_NUM>(
+                    inputQue_, xGm_, srcOffset, param.n, param.outRows, inCols, colsInUb, batchElementsIn,
+                    tilingData_->splitMode, SPLIT_COLS, tilingData_->kH, tilingData_->sH, tilingData_->wInDim,
+                    tilingData_->hInDim);
+                param.sH = kH;
+            } else {
+                PoolUtils::DataMove::NoPad::CopyInMultiRows(inputQue_, xGm_, srcOffset, n, inRows, inCols, colsInUb,
+                                                            tilingData_->splitMode, tilingData_->wInDim);
+            }
         }
-        if constexpr (GATHER_MODE == GATHER_SINGLE_ROW) {
-            ComputeSingleRow<M, U>(param);
-        } else if constexpr (GATHER_MODE == GATHER_MULTI_ROW) {
-            ComputeMultiRow<M, U>(param);
-        } else if constexpr (GATHER_MODE == GATHER_MULTI_BATCH) {
-            ComputeMultiBatch<M, U>(param);
-        } else {
-            ComputeSingleKernel<M, U>(param);
+        // ---- 计算分派：5162 快速路径（直读布局不依赖 GATHER_MODE）----
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 5162)
+        if (directMax) {
+            ComputeDirectMaxInt8<T, M, U, false>(maxUBOutput_, inputQue_, tmpBuf_, tilingData_, n, inRows, rows, cols,
+                                                 0, 0, inRows, inCols, directRowAlign);
+        } else
+#endif
+        {
+            if constexpr (GATHER_MODE == GATHER_SINGLE_ROW) {
+                ComputeSingleRow<M, U>(param);
+            } else if constexpr (GATHER_MODE == GATHER_MULTI_ROW) {
+                ComputeMultiRow<M, U>(param);
+            } else if constexpr (GATHER_MODE == GATHER_MULTI_BATCH) {
+                ComputeMultiBatch<M, U>(param);
+            } else {
+                ComputeSingleKernel<M, U>(param);
+            }
         }
         PoolUtils::DataMove::CopyMaxOut(maxUBOutput_, maxGm_, dstOffset, n, rows, cols);
     }

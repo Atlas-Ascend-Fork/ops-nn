@@ -236,7 +236,7 @@ __aicore__ inline void MaxPoolV3NHWCSmallPadKernel<T>::CopyAndPad(LocalTensor<M>
     uint32_t totalDupNum = ubFactorN * oneBatchElements;
     uint16_t dupLoop = static_cast<uint16_t>((totalDupNum + dupRepeatElm - 1) / dupRepeatElm);
     if (tilingData_->copyMode == COPY_SINGLE_ROW) {
-        constexpr uint32_t repeatElm = Ops::Base::GetVRegSize() / sizeof(U);
+        constexpr uint32_t repeatElm = GetAlignedRepeatElm<M, U>();
         uint16_t realColsElm = realCols * channels;
         uint16_t preColsLoop = static_cast<uint16_t>(realColsElm / repeatElm);
         uint32_t tailPreCols = realColsElm - preColsLoop * repeatElm;
@@ -274,7 +274,7 @@ __aicore__ inline void MaxPoolV3NHWCSmallPadKernel<T>::CopyAndPad(LocalTensor<M>
                                                tailRepeatElm);
         }
     } else {
-        constexpr uint32_t repeatElm = Ops::Base::GetVRegSize() / sizeof(U);
+        constexpr uint32_t repeatElm = GetAlignedRepeatElm<M, U>();
         uint16_t realColsElm = realCols * channels;
         uint16_t preColsLoop = static_cast<uint16_t>((realColsElm + repeatElm - 1) / repeatElm);
         uint32_t totalCols = realCols;
@@ -543,7 +543,7 @@ __aicore__ inline void MaxPoolV3NHWCSmallPadKernel<T>::MultiChannelCopyAndPad(Lo
 
     uint32_t totalDupNum = ubFactorN * oneBatchElements;
     uint16_t dupLoop = static_cast<uint16_t>((totalDupNum + dupRepeatElm - 1) / dupRepeatElm);
-    constexpr uint32_t repeatElm = Ops::Base::GetVRegSize() / sizeof(U);
+    constexpr uint32_t repeatElm = GetAlignedRepeatElm<M, U>();
     uint32_t realColsElm = realCols * alignChannels;
     uint16_t preColsLoop = static_cast<uint16_t>(realColsElm / repeatElm);
     uint32_t tailPreCols = realColsElm - preColsLoop * repeatElm;

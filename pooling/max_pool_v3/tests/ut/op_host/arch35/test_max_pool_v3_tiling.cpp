@@ -77,7 +77,8 @@ static void ExecuteTestCase(gert::StorageShape xShape, gert::StorageShape yShape
                             std::vector<int64_t> strides, std::string padding_mode, std::vector<int64_t> pads,
                             std::string data_format, bool global_pooling, bool ceil_mode, ge::DataType dtype,
                             uint64_t except_tilingkey, std::string expect,
-                            ge::graphStatus expect_status = ge::GRAPH_SUCCESS)
+                            ge::graphStatus expect_status = ge::GRAPH_SUCCESS,
+                            const std::string& socVersion = "Ascend950")
 {
     string compile_info_string = R"({
         "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
@@ -93,7 +94,10 @@ static void ExecuteTestCase(gert::StorageShape xShape, gert::StorageShape yShape
     map<string, string> aicore_spec;
     map<string, string> intrinsics;
     GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
-    std::map<std::string, std::string> soc_version_infos = {{"Short_SoC_version", "Ascend950"}};
+    std::map<std::string, std::string> soc_version_infos = {{"Short_SoC_version", socVersion}};
+    if (socVersion == "Ascend5162") {
+        soc_version_infos["NpuArch"] = "5162";
+    }
 
     // platform info
     fe::PlatFormInfos platform_info;
@@ -242,7 +246,7 @@ TEST_F(MaxPoolV3Tiling, MaxPoolV3Tiling_NCHW_Test2)
     std::string padding_mode = "CALCULATED";
     bool global_pooling = false;
     uint64_t except_tilingkey = 300001;
-    std::string expect = "32 32 64 16 16 2 2 2 2 0 0 1 0 1 16 16 64 1 1 1024 256 256 1 1 2 3 ";
+    std::string expect = "32 32 64 16 16 2 2 2 2 0 0 1 0 1 16 16 64 1 1 1024 256 256 1 1 2 3 0 ";
     ExecuteTestCase(xShape, yShape, ksize, strides, padding_mode, pads, data_format, global_pooling, ceil_mode, dtype,
                     except_tilingkey, expect);
 }
@@ -262,7 +266,7 @@ TEST_F(MaxPoolV3Tiling, MaxPoolV3Tiling_NCHW_Test3)
     std::string padding_mode = "CALCULATED";
     bool global_pooling = false;
     uint64_t except_tilingkey = 300002;
-    std::string expect = "30 30 64 16 16 2 2 2 2 1 1 1 0 1 16 16 64 1 1 1024 256 256 1 1 2 3 ";
+    std::string expect = "30 30 64 16 16 2 2 2 2 1 1 1 0 1 16 16 64 1 1 1024 256 256 1 1 2 3 0 ";
     ExecuteTestCase(xShape, yShape, ksize, strides, padding_mode, pads, data_format, global_pooling, ceil_mode, dtype,
                     except_tilingkey, expect);
 }
@@ -341,7 +345,7 @@ TEST_F(MaxPoolV3Tiling, MaxPoolV3Tiling_NCHW_Test7)
     std::string padding_mode = "CALCULATED";
     bool global_pooling = false;
     uint64_t except_tilingkey = 300002;
-    std::string expect = "64 32 32 22 11 3 3 3 3 0 0 1 0 1 20 11 32 2 1 2400 224 256 1 1 2 2 ";
+    std::string expect = "64 32 32 22 11 3 3 3 3 0 0 1 0 1 20 11 32 2 1 2400 224 256 1 1 2 2 0 ";
     ExecuteTestCase(xShape, yShape, ksize, strides, padding_mode, pads, data_format, global_pooling, ceil_mode, dtype,
                     except_tilingkey, expect);
 }
@@ -361,7 +365,7 @@ TEST_F(MaxPoolV3Tiling, MaxPoolV3Tiling_NCHW_Test8)
     std::string padding_mode = "CALCULATED";
     bool global_pooling = false;
     uint64_t except_tilingkey = 300002;
-    std::string expect = "32 32 64 33 33 2 2 1 1 1 1 1 0 1 33 33 64 1 1 1360 1096 256 1 1 2 3 ";
+    std::string expect = "32 32 64 33 33 2 2 1 1 1 1 1 0 1 33 33 64 1 1 1360 1096 256 1 1 2 3 0 ";
     ExecuteTestCase(xShape, yShape, ksize, strides, padding_mode, pads, data_format, global_pooling, ceil_mode, dtype,
                     except_tilingkey, expect);
 }
@@ -401,7 +405,7 @@ TEST_F(MaxPoolV3Tiling, MaxPoolV3Tiling_NCHW_Test10)
     std::string padding_mode = "SAME";
     bool global_pooling = false;
     uint64_t except_tilingkey = 300002;
-    std::string expect = "94 304 352 2 28 19 25 11 55 0 6 11 0 1 1 28 352 2 1 7900 28 2048 3 2 1 2 ";
+    std::string expect = "94 304 352 2 28 19 25 11 55 0 6 11 0 1 1 28 352 2 1 7900 28 2048 3 2 1 2 0 ";
     ExecuteTestCase(xShape, yShape, ksize, strides, padding_mode, pads, data_format, global_pooling, ceil_mode, dtype,
                     except_tilingkey, expect);
 }
@@ -421,7 +425,7 @@ TEST_F(MaxPoolV3Tiling, MaxPoolV3Tiling_NCHW_Test11)
     std::string padding_mode = "VALID";
     bool global_pooling = false;
     uint64_t except_tilingkey = 300001;
-    std::string expect = "276 997 2 5 56 5 45 18 48 0 0 1 6 1 1 9 2 5 7 6840 12 1024 3 2 1 1 ";
+    std::string expect = "276 997 2 5 56 5 45 18 48 0 0 1 6 1 1 9 2 5 7 6840 12 1024 3 2 1 1 0 ";
     ExecuteTestCase(xShape, yShape, ksize, strides, padding_mode, pads, data_format, global_pooling, ceil_mode, dtype,
                     except_tilingkey, expect);
 }
@@ -441,7 +445,7 @@ TEST_F(MaxPoolV3Tiling, MaxPoolV3Tiling_NCHW_Test12)
     std::string padding_mode = "CALCULATED";
     bool global_pooling = false;
     uint64_t except_tilingkey = 300001;
-    std::string expect = "260 260 256 130 130 2 2 2 2 0 0 8 0 1 113 130 256 2 1 65088 14720 256 0 0 1 2 ";
+    std::string expect = "260 260 256 130 130 2 2 2 2 0 0 8 0 1 113 130 256 2 1 65088 14720 256 0 0 1 2 0 ";
     ExecuteTestCase(xShape, yShape, ksize, strides, padding_mode, pads, data_format, global_pooling, ceil_mode, dtype,
                     except_tilingkey, expect);
 }
@@ -461,7 +465,7 @@ TEST_F(MaxPoolV3Tiling, MaxPoolV3Tiling_NCHW_Test13)
     std::string padding_mode = "CALCULATED";
     bool global_pooling = false;
     uint64_t except_tilingkey = 300001;
-    std::string expect = "300 52000 256 75 26000 2 4 2 4 0 0 1200 0 1 1 8176 256 75 4 65408 8192 256 0 2 1 1 ";
+    std::string expect = "300 52000 256 75 26000 2 4 2 4 0 0 1200 0 1 1 8176 256 75 4 65408 8192 256 0 2 1 1 0 ";
     ExecuteTestCase(xShape, yShape, ksize, strides, padding_mode, pads, data_format, global_pooling, ceil_mode, dtype,
                     except_tilingkey, expect);
 }
@@ -481,7 +485,7 @@ TEST_F(MaxPoolV3Tiling, MaxPoolV3Tiling_NCHW_Test14)
     std::string padding_mode = "SAME";
     bool global_pooling = false;
     uint64_t except_tilingkey = 300001;
-    std::string expect = "2 2 33592 1 1 2 2 2 2 0 0 1 0 529 1 1 64 1 1 16928 8464 256 2 1 2 3 ";
+    std::string expect = "2 2 33592 1 1 2 2 2 2 0 0 1 0 529 1 1 64 1 1 16928 8464 256 2 1 2 3 0 ";
     ExecuteTestCase(xShape, yShape, ksize, strides, padding_mode, pads, data_format, global_pooling, ceil_mode, dtype,
                     except_tilingkey, expect);
 }
@@ -659,4 +663,194 @@ TEST_F(MaxPoolV3Tiling, CalculatedPaddingRejectsExcessiveSumAndNegativeSide)
                     ge::DT_FLOAT, 0, "", ge::GRAPH_FAILED);
     ExecuteTestCase(xShape, yShape, {1, 1, 3, 3}, {1, 1, 2, 2}, "CALCULATED", {2, 1, -1, 2}, "NCHW", false, false,
                     ge::DT_FLOAT, 0, "", ge::GRAPH_FAILED);
+}
+
+TEST_F(MaxPoolV3Tiling, MaxPoolV3Tiling_NCHW_Arch5162_DmaPass_Test0)
+{
+    gert::StorageShape xShape = {{64, 1, 224, 224}, {64, 1, 224, 224}};
+    gert::StorageShape yShape = {{64, 1, 112, 112}, {64, 1, 112, 112}};
+    std::vector<int64_t> ksize = {1, 1, 3, 3};
+    std::vector<int64_t> strides = {1, 1, 2, 2};
+    std::vector<int64_t> pads = {1, 1, 1, 1};
+    ge::DataType dtype = ge::DT_INT8;
+
+    bool ceil_mode = false;
+    std::string data_format = "NCHW";
+    std::string padding_mode = "CALCULATED";
+    bool global_pooling = false;
+    uint64_t except_tilingkey = 300002;
+    std::string expect = "224 224 64 112 112 3 3 2 2 1 1 1 0 1 112 112 64 1 1 57856 12544 32 4 2 1 3 104416 ";
+    ExecuteTestCase(xShape, yShape, ksize, strides, padding_mode, pads, data_format, global_pooling, ceil_mode, dtype,
+                    except_tilingkey, expect, ge::GRAPH_SUCCESS, "Ascend5162");
+}
+
+TEST_F(MaxPoolV3Tiling, MaxPoolV3Tiling_NCHW_Arch5162_DmaPass_Test1)
+{
+    gert::StorageShape xShape = {{64, 1, 225, 225}, {64, 1, 225, 225}};
+    gert::StorageShape yShape = {{64, 1, 112, 112}, {64, 1, 112, 112}};
+    std::vector<int64_t> ksize = {1, 1, 3, 3};
+    std::vector<int64_t> strides = {1, 1, 2, 2};
+    std::vector<int64_t> pads = {0, 0, 0, 0};
+    ge::DataType dtype = ge::DT_INT8;
+
+    bool ceil_mode = false;
+    std::string data_format = "NCHW";
+    std::string padding_mode = "CALCULATED";
+    bool global_pooling = false;
+    uint64_t except_tilingkey = 300001;
+    std::string expect = "225 225 64 112 112 3 3 2 2 0 0 1 0 1 112 112 64 1 1 57600 12544 32 4 2 1 3 104928 ";
+    ExecuteTestCase(xShape, yShape, ksize, strides, padding_mode, pads, data_format, global_pooling, ceil_mode, dtype,
+                    except_tilingkey, expect, ge::GRAPH_SUCCESS, "Ascend5162");
+}
+
+TEST_F(MaxPoolV3Tiling, MaxPoolV3Tiling_NCHW_Arch5162_DmaPass_Test2)
+{
+    gert::StorageShape xShape = {{64, 1, 150, 150}, {64, 1, 150, 150}};
+    gert::StorageShape yShape = {{64, 1, 75, 75}, {64, 1, 75, 75}};
+    std::vector<int64_t> ksize = {1, 1, 3, 3};
+    std::vector<int64_t> strides = {1, 1, 2, 2};
+    std::vector<int64_t> pads = {1, 1, 1, 1};
+    ge::DataType dtype = ge::DT_FLOAT16;
+
+    bool ceil_mode = false;
+    std::string data_format = "NCHW";
+    std::string padding_mode = "CALCULATED";
+    bool global_pooling = false;
+    uint64_t except_tilingkey = 300002;
+    std::string expect = "150 150 64 75 75 3 3 2 2 1 1 1 0 1 75 75 64 1 1 24320 5632 32 4 2 1 3 62704 ";
+    ExecuteTestCase(xShape, yShape, ksize, strides, padding_mode, pads, data_format, global_pooling, ceil_mode, dtype,
+                    except_tilingkey, expect, ge::GRAPH_SUCCESS, "Ascend5162");
+}
+
+TEST_F(MaxPoolV3Tiling, MaxPoolV3Tiling_NCHW_Arch5162_DmaPass_Test3)
+{
+    gert::StorageShape xShape = {{64, 1, 640, 32}, {64, 1, 640, 32}};
+    gert::StorageShape yShape = {{64, 1, 320, 16}, {64, 1, 320, 16}};
+    std::vector<int64_t> ksize = {1, 1, 3, 3};
+    std::vector<int64_t> strides = {1, 1, 2, 2};
+    std::vector<int64_t> pads = {1, 1, 1, 1};
+    ge::DataType dtype = ge::DT_INT8;
+
+    bool ceil_mode = false;
+    std::string data_format = "NCHW";
+    std::string padding_mode = "CALCULATED";
+    bool global_pooling = false;
+    uint64_t except_tilingkey = 300002;
+    std::string expect = "640 32 64 320 16 3 3 2 2 1 1 1 0 1 320 16 64 1 1 41088 5120 32 4 2 1 3 152800 ";
+    ExecuteTestCase(xShape, yShape, ksize, strides, padding_mode, pads, data_format, global_pooling, ceil_mode, dtype,
+                    except_tilingkey, expect, ge::GRAPH_SUCCESS, "Ascend5162");
+}
+
+TEST_F(MaxPoolV3Tiling, MaxPoolV3Tiling_NCHW_Arch5162_DmaGateReject_Test0)
+{
+    gert::StorageShape xShape = {{8, 1, 56, 56}, {8, 1, 56, 56}};
+    gert::StorageShape yShape = {{8, 1, 28, 28}, {8, 1, 28, 28}};
+    std::vector<int64_t> ksize = {1, 1, 3, 3};
+    std::vector<int64_t> strides = {1, 1, 2, 2};
+    std::vector<int64_t> pads = {1, 1, 1, 1};
+    ge::DataType dtype = ge::DT_FLOAT;
+
+    bool ceil_mode = false;
+    std::string data_format = "NCHW";
+    std::string padding_mode = "CALCULATED";
+    bool global_pooling = false;
+    uint64_t except_tilingkey = 300002;
+    std::string expect = "56 56 8 28 28 3 3 2 2 1 1 1 16 1 3 28 8 10 1 448 88 64 0 2 1 2 832 ";
+    ExecuteTestCase(xShape, yShape, ksize, strides, padding_mode, pads, data_format, global_pooling, ceil_mode, dtype,
+                    except_tilingkey, expect, ge::GRAPH_SUCCESS, "Ascend5162");
+}
+
+TEST_F(MaxPoolV3Tiling, MaxPoolV3Tiling_NCHW_Arch5162_DmaGateReject_Test1)
+{
+    gert::StorageShape xShape = {{8, 1, 56, 56}, {8, 1, 56, 56}};
+    gert::StorageShape yShape = {{8, 1, 28, 28}, {8, 1, 28, 28}};
+    std::vector<int64_t> ksize = {1, 1, 1, 1};
+    std::vector<int64_t> strides = {1, 1, 2, 2};
+    std::vector<int64_t> pads = {0, 0, 0, 0};
+    ge::DataType dtype = ge::DT_INT8;
+
+    bool ceil_mode = false;
+    std::string data_format = "NCHW";
+    std::string padding_mode = "CALCULATED";
+    bool global_pooling = false;
+    uint64_t except_tilingkey = 300001;
+    std::string expect = "56 56 8 28 28 1 1 2 2 0 0 0 16 1 24 28 8 2 1 3008 672 32 0 2 1 2 0 ";
+    ExecuteTestCase(xShape, yShape, ksize, strides, padding_mode, pads, data_format, global_pooling, ceil_mode, dtype,
+                    except_tilingkey, expect, ge::GRAPH_SUCCESS, "Ascend5162");
+}
+
+TEST_F(MaxPoolV3Tiling, MaxPoolV3Tiling_NCHW_Arch5162_DmaGateReject_Test2)
+{
+    gert::StorageShape xShape = {{8, 1, 56, 3}, {8, 1, 56, 3}};
+    gert::StorageShape yShape = {{8, 1, 28, 1}, {8, 1, 28, 1}};
+    std::vector<int64_t> ksize = {1, 1, 3, 3};
+    std::vector<int64_t> strides = {1, 1, 2, 2};
+    std::vector<int64_t> pads = {1, 1, 1, 0};
+    ge::DataType dtype = ge::DT_INT8;
+
+    bool ceil_mode = false;
+    std::string data_format = "NCHW";
+    std::string padding_mode = "CALCULATED";
+    bool global_pooling = false;
+    uint64_t except_tilingkey = 300002;
+    std::string expect = "56 3 8 28 1 2 3 2 2 1 0 0 8 1 28 1 8 1 1 1856 32 32 1 1 5 3 0 ";
+    ExecuteTestCase(xShape, yShape, ksize, strides, padding_mode, pads, data_format, global_pooling, ceil_mode, dtype,
+                    except_tilingkey, expect, ge::GRAPH_SUCCESS, "Ascend5162");
+}
+
+TEST_F(MaxPoolV3Tiling, MaxPoolV3Tiling_NCHW_Arch5162_DmaGateReject_Test3)
+{
+    gert::StorageShape xShape = {{1, 1, 199, 5}, {1, 1, 199, 5}};
+    gert::StorageShape yShape = {{1, 1, 100, 2}, {1, 1, 100, 2}};
+    std::vector<int64_t> ksize = {1, 1, 1, 2};
+    std::vector<int64_t> strides = {1, 1, 2, 2};
+    std::vector<int64_t> pads = {0, 0, 0, 0};
+    ge::DataType dtype = ge::DT_INT8;
+
+    bool ceil_mode = false;
+    std::string data_format = "NCHW";
+    std::string padding_mode = "CALCULATED";
+    bool global_pooling = false;
+    uint64_t except_tilingkey = 300001;
+    std::string expect = "199 5 1 100 2 2 1 2 2 0 0 0 2 1 58 2 1 2 1 3680 128 32 1 1 3 2 0 ";
+    ExecuteTestCase(xShape, yShape, ksize, strides, padding_mode, pads, data_format, global_pooling, ceil_mode, dtype,
+                    except_tilingkey, expect, ge::GRAPH_SUCCESS, "Ascend5162");
+}
+
+TEST_F(MaxPoolV3Tiling, MaxPoolV3Tiling_NCHW_Arch5162_DmaGateReject_Test4)
+{
+    gert::StorageShape xShape = {{8, 1, 56, 56}, {8, 1, 56, 56}};
+    gert::StorageShape yShape = {{8, 1, 19, 19}, {8, 1, 19, 19}};
+    std::vector<int64_t> ksize = {1, 1, 3, 3};
+    std::vector<int64_t> strides = {1, 1, 3, 3};
+    std::vector<int64_t> pads = {1, 1, 1, 1};
+    ge::DataType dtype = ge::DT_INT8;
+
+    bool ceil_mode = false;
+    std::string data_format = "NCHW";
+    std::string padding_mode = "CALCULATED";
+    bool global_pooling = false;
+    uint64_t except_tilingkey = 300002;
+    std::string expect = "56 56 8 19 19 3 3 3 3 1 1 0 16 1 12 19 8 2 1 2304 256 32 0 2 1 2 0 ";
+    ExecuteTestCase(xShape, yShape, ksize, strides, padding_mode, pads, data_format, global_pooling, ceil_mode, dtype,
+                    except_tilingkey, expect, ge::GRAPH_SUCCESS, "Ascend5162");
+}
+
+TEST_F(MaxPoolV3Tiling, MaxPoolV3Tiling_NCHW_Arch5162_DmaGateReject_Test5)
+{
+    gert::StorageShape xShape = {{8, 1, 56, 56}, {8, 1, 56, 56}};
+    gert::StorageShape yShape = {{8, 1, 24, 24}, {8, 1, 24, 24}};
+    std::vector<int64_t> ksize = {1, 1, 9, 9};
+    std::vector<int64_t> strides = {1, 1, 2, 2};
+    std::vector<int64_t> pads = {0, 0, 0, 0};
+    ge::DataType dtype = ge::DT_FLOAT;
+
+    bool ceil_mode = false;
+    std::string data_format = "NCHW";
+    std::string padding_mode = "CALCULATED";
+    bool global_pooling = false;
+    uint64_t except_tilingkey = 300001;
+    std::string expect = "56 56 8 24 24 9 9 2 2 0 0 1 0 1 3 24 8 8 1 728 72 352 3 2 1 2 232 ";
+    ExecuteTestCase(xShape, yShape, ksize, strides, padding_mode, pads, data_format, global_pooling, ceil_mode, dtype,
+                    except_tilingkey, expect, ge::GRAPH_SUCCESS, "Ascend5162");
 }

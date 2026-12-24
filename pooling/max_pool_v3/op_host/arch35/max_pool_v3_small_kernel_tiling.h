@@ -46,6 +46,7 @@ TILING_DATA_FIELD_DEF(int64_t, gatherMode);
 TILING_DATA_FIELD_DEF(int64_t, copyMode);
 TILING_DATA_FIELD_DEF(int64_t, onceCopyRow);
 TILING_DATA_FIELD_DEF(int64_t, splitMode);
+TILING_DATA_FIELD_DEF(int64_t, hmaxUbAvail);
 END_TILING_DATA_DEF;
 
 // 300001 - no padding, 300002 - padding
@@ -99,6 +100,7 @@ protected:
     int64_t maxGatherScatterElm_{0};
     int64_t onceCopyRow_{1};
     int64_t splitMode_{0};
+    int64_t hmaxUbAvail_{0};
     bool isZero_{false};
 };
 

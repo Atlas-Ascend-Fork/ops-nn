@@ -20,6 +20,9 @@
 #include "arch35/max_pool_v3_nhwc_big_kernel.h"
 #include "arch35/max_pool_v3_nhwc_small_kernel.h"
 #include "arch35/max_pool_v3_nhwc_small_kernel_pad.h"
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 5162)
+#include "arch51/max_pool_v3_small_kernel_dma.h"
+#endif
 
 #define BIG_KERNEL_FORMAT_NCHW 311110
 #define SMALL_KERNEL_NO_PADDING_FORMAT_NCHW 300001
@@ -39,14 +42,32 @@ extern "C" __global__ __aicore__ void max_pool_v3(GM_ADDR x, GM_ADDR y, GM_ADDR 
         op.Process();
     } else if (TILING_KEY_IS(SMALL_KERNEL_NO_PADDING_FORMAT_NCHW)) {
         GET_TILING_DATA_WITH_STRUCT(MaxPoolV3SmallKernelTilingData, tilingData, tiling);
-        MaxPoolV3::MaxPoolV3SmallKernel<DTYPE_X> op(&pipeBase, &tilingData);
-        op.Init(x, y);
-        op.Process();
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 5162)
+        if (tilingData.gatherMode == MaxPoolV3::GATHER_DMA_MODE) {
+            MaxPoolV3::MaxPoolV3SmallKernelDma<DTYPE_X> op(&pipeBase, &tilingData);
+            op.Init(x, y);
+            op.Process();
+        } else
+#endif
+        {
+            MaxPoolV3::MaxPoolV3SmallKernel<DTYPE_X> op(&pipeBase, &tilingData);
+            op.Init(x, y);
+            op.Process();
+        }
     } else if (TILING_KEY_IS(SMALL_KERNEL_PADDING_FORMAT_NCHW)) {
         GET_TILING_DATA_WITH_STRUCT(MaxPoolV3SmallKernelTilingData, tilingData, tiling);
-        MaxPoolV3::MaxPoolV3SmallPadKernel<DTYPE_X> op(&pipeBase, &tilingData);
-        op.Init(x, y);
-        op.Process();
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 5162)
+        if (tilingData.gatherMode == MaxPoolV3::GATHER_DMA_MODE) {
+            MaxPoolV3::MaxPoolV3SmallKernelDma<DTYPE_X, true> op(&pipeBase, &tilingData);
+            op.Init(x, y);
+            op.Process();
+        } else
+#endif
+        {
+            MaxPoolV3::MaxPoolV3SmallPadKernel<DTYPE_X> op(&pipeBase, &tilingData);
+            op.Init(x, y);
+            op.Process();
+        }
     } else if (TILING_KEY_IS(BIG_KERNEL_FORMAT_NHWC)) {
         GET_TILING_DATA_WITH_STRUCT(MaxPoolV3NHWCBigKernelTilingData, tilingData, tiling);
         MaxPoolV3::MaxPoolV3NHWCBigKernel<DTYPE_X> op(&pipeBase, &tilingData);

@@ -105,6 +105,14 @@ struct IndexTypeGet {
     using type = typename std::conditional<sizeof(T) == B8 || sizeof(T) == B16, uint16_t, uint32_t>::type;
 };
 
+template <typename T, typename U>
+__aicore__ inline constexpr uint32_t GetAlignedRepeatElm()
+{
+    constexpr uint32_t vregElm = Ops::Base::GetVRegSize() / sizeof(U);
+    constexpr uint32_t alignElm = Ops::Base::GetUbBlockSize() / sizeof(T);
+    return (vregElm + alignElm - 1) / alignElm * alignElm;
+}
+
 constexpr Reg::CastTrait castTraitB82B16 = {Reg::RegLayout::ZERO, Reg::SatMode::UNKNOWN, Reg::MaskMergeMode::ZEROING,
                                             RoundMode::UNKNOWN};
 constexpr AscendC::Reg::CastTrait castTraitB162B8 = {
@@ -148,6 +156,8 @@ __aicore__ inline constexpr T GetNegInf()
         negInf = MIN_UINT16;
     } else if constexpr (IsSame<T, float>::value) {
         negInf = *reinterpret_cast<const float*>(&FLOAT32_NEG_INF);
+    } else if constexpr (IsSame<T, bfloat16_t>::value) {
+        negInf = *reinterpret_cast<const bfloat16_t*>(&BFLOAT16_NEG_INF);
     } else {
         negInf = *reinterpret_cast<const half*>(&FLOAT16_NEG_INF);
     }
