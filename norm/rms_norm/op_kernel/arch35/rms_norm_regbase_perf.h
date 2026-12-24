@@ -140,11 +140,20 @@ public:
                 xFp32Local = xFp32Buf.Get<float>();
                 ComputeSquareReduceSum(xLocal, xTmpLocal, xReduceTmpLocal, xFp32Local, curUbFactor);
             } else {
-                NormCommon::NormCommonRegbase::CalculateSquareReduceSum<DX>(
-                    xLocal, xReduceTmpLocal, xTmpLocal, static_cast<uint16_t>(curUbFactor),
-                    static_cast<uint32_t>(numColAlign), static_cast<uint32_t>(numCol),
-                    static_cast<uint32_t>(colFlodFactor), static_cast<uint32_t>(blockSizeB32),
-                    static_cast<uint32_t>(numColAlign));
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 5162)
+                // 5162 大 C 域（>4*VL^2）：norm_common 折叠链收尾只到 2*VL 部分和，改走 VL 分段直累
+                if (numColAlign > static_cast<uint64_t>(VectorLenB32) * VectorLenB32 * NUM_FOUR) {
+                    CalculateSquareReduceSumLargeC(xLocal, xReduceTmpLocal, static_cast<uint32_t>(curUbFactor),
+                                                   static_cast<uint32_t>(numCol), static_cast<uint32_t>(numColAlign));
+                } else
+#endif
+                {
+                    NormCommon::NormCommonRegbase::CalculateSquareReduceSum<DX>(
+                        xLocal, xReduceTmpLocal, xTmpLocal, static_cast<uint16_t>(curUbFactor),
+                        static_cast<uint32_t>(numColAlign), static_cast<uint32_t>(numCol),
+                        static_cast<uint32_t>(colFlodFactor), static_cast<uint32_t>(blockSizeB32),
+                        static_cast<uint32_t>(numColAlign));
+                }
             }
             // NEED_MAX=true clamps var at -99.99 so large negative (mean(x^2) + epsilon <= -1/FLT_MIN)
             // cannot flush 1/var to -0.0 and turn sqrt(-0.0) into -0.0 instead of NaN.
@@ -396,6 +405,68 @@ private:
         }
     }
 
+    // 大 C 域平方和直累（numColAlign > 4*VL^2）：VL 分段直累 + 双 fp32 累加器断 Add 依赖，
+    // 尾块无效 lane 显式清零；每行写 1 标量到 xReduceTmp（与 NormCommon 契约一致）。
+    __aicore__ inline void CalculateSquareReduceSumLargeC(LocalTensor<DX> xLocal, LocalTensor<float> xReduceTmpLocal,
+                                                          uint32_t rows, uint32_t colNum, uint32_t colNumAlign)
+    {
+        __local_mem__ DX* xLocalAddr = (__local_mem__ DX*)xLocal.GetPhyAddr();
+        __local_mem__ float* dstAddr = (__local_mem__ float*)xReduceTmpLocal.GetPhyAddr();
+        uint16_t mainLoops = static_cast<uint16_t>(colNum / VectorLenB32);
+        uint16_t pairLoops = static_cast<uint16_t>(mainLoops / NUM_TWO);
+        uint32_t tailNum = colNum - static_cast<uint32_t>(mainLoops) * VectorLenB32;
+        uint32_t tailOffset = static_cast<uint32_t>(mainLoops) * VectorLenB32;
+        uint16_t curAloops = static_cast<uint16_t>(rows);
+
+        __VEC_SCOPE__
+        {
+            RegTensor<float> xReg0;
+            RegTensor<float> xReg1;
+            RegTensor<float> acc0;
+            RegTensor<float> acc1;
+            RegTensor<float> sumReg;
+            MaskReg pregFull = CreateMask<float, MaskPattern::ALL>();
+            MaskReg pregOne = CreateMask<float, MaskPattern::VL1>();
+            MaskReg pregTail = pregFull;
+            if (tailNum > 0) {
+                uint32_t tailSreg = tailNum;
+                pregTail = UpdateMask<float>(tailSreg);
+            }
+            for (uint16_t i = 0; i < curAloops; i++) {
+                uint32_t rowBase = static_cast<uint32_t>(i) * colNumAlign;
+                Duplicate(acc0, 0.0f, pregFull);
+                Duplicate(acc1, 0.0f, pregFull);
+                // 双路交错累加，打断 Add 依赖链
+                for (uint16_t p = 0; p < pairLoops; p++) {
+                    uint32_t j = static_cast<uint32_t>(p) * NUM_TWO;
+                    LoadTensorForDtypeTIn(xLocalAddr, xReg0, pregFull, rowBase + j * VectorLenB32);
+                    LoadTensorForDtypeTIn(xLocalAddr, xReg1, pregFull, rowBase + (j + 1) * VectorLenB32);
+                    Mul(xReg0, xReg0, xReg0, pregFull);
+                    Mul(xReg1, xReg1, xReg1, pregFull);
+                    Add(acc0, acc0, xReg0, pregFull);
+                    Add(acc1, acc1, xReg1, pregFull);
+                }
+                if ((mainLoops % NUM_TWO) != 0) {
+                    uint32_t oddOff = static_cast<uint32_t>(mainLoops - 1) * VectorLenB32;
+                    LoadTensorForDtypeTIn(xLocalAddr, xReg0, pregFull, rowBase + oddOff);
+                    Mul(xReg0, xReg0, xReg0, pregFull);
+                    Add(acc0, acc0, xReg0, pregFull);
+                }
+                if (tailNum > 0) {
+                    LoadTensorForDtypeTIn(xLocalAddr, xReg1, pregTail, rowBase + tailOffset);
+                    Mul(xReg1, xReg1, xReg1, pregTail);
+                    // 尾块无效 lane 显式清零
+                    ShiftLefts((RegTensor<uint32_t>&)xReg1, (RegTensor<uint32_t>&)xReg1, static_cast<int16_t>(0),
+                               pregTail);
+                    Add(acc1, acc1, xReg1, pregFull);
+                }
+                Add(acc0, acc0, acc1, pregFull);
+                ReduceSum(sumReg, acc0, pregFull);
+                DataCopy<float, StoreDist::DIST_FIRST_ELEMENT_B32>(dstAddr + i, sumReg, pregOne);
+            }
+        }
+    }
+
     __aicore__ inline void ComputeY(LocalTensor<DX> xLocal, LocalTensor<DG> gammaLocal, LocalTensor<float> rstdLocal,
                                     LocalTensor<DX> yLocal, LocalTensor<float> xFp32Local, uint64_t curUbFactor)
     {
@@ -411,6 +482,16 @@ private:
         uint16_t curAloops = static_cast<uint16_t>(curUbFactor);
         uint16_t colLoops = static_cast<uint16_t>((numColAlign + VectorLenB32 - 1) / VectorLenB32);
         uint32_t colNumAlign = static_cast<uint32_t>(numColAlign);
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 5162)
+        // y 链 f16 原生（DX=DG=half、numCol%16==0、非 Gemma/SAVE_X_FP32），否则回退 fp32 路径
+        if constexpr (IsSameType<DX, half>::value && IsSameType<DG, half>::value && !IS_GEMMA && !SAVE_X_FP32) {
+            if ((numCol % VectorLenB16) == 0) {
+                ComputeYRowOuterF16((__ubuf__ half*)xLocalAddr, (__ubuf__ half*)gammaLocalUbAddr, rstdLocalUbAddr,
+                                    (__ubuf__ half*)yLocalUbAddr, curAloops, colNumAlign);
+                return;
+            }
+        }
+#endif
         if constexpr (SAVE_X_FP32) {
             // Prefer row-major traversal unless this tile has more than four rows per column vector.
             if (curAloops > colLoops * COL_OUTER_ROW_PER_VECTOR_THRESHOLD) {
@@ -426,6 +507,67 @@ private:
         }
         ComputeYRowOuter(xLocalAddr, xFp32LocalUbAddr, gammaLocalUbAddr, rstdLocalUbAddr, yLocalUbAddr, curAloops,
                          colLoops, colNumAlign);
+    }
+
+    // y 链 f16 原生（half 域满道 16 元素/拍，全程无 Cast）：x/γ 用 DIST_NORM 满道加载
+    // （勿用 DIST_UNPACK_B16——那是 Cast 半宽偶道布局，会隔道错位）；2×Mul<half> 后 DIST_NORM 存储；
+    // 掩码入口一次建立、循环内无 UpdateMask；rstd 按 8 行/批转 half 入 xReduceTmp 别名 scratch
+    // （fp32 平方和已被 NR 消费），LocalMemBar 后 DIST_BRC_B16 逐行广播。
+    __aicore__ inline void ComputeYRowOuterF16(__ubuf__ half* xLocalAddr, __ubuf__ half* gammaLocalUbAddr,
+                                               __ubuf__ float* rstdLocalUbAddr, __ubuf__ half* yLocalUbAddr,
+                                               uint16_t curAloops, uint32_t colNumAlign)
+    {
+        LocalTensor<half> rstdHalfScratch = xReduceTmpBuf.Get<half>();
+        __ubuf__ half* scratchAddr = (__ubuf__ half*)rstdHalfScratch.GetPhyAddr();
+        uint16_t colLoops16 = static_cast<uint16_t>(colNumAlign / VectorLenB16);
+        uint16_t fullBatches = static_cast<uint16_t>(curAloops / VectorLenB32);
+        uint32_t tailRows = curAloops - static_cast<uint32_t>(fullBatches) * VectorLenB32;
+
+        __VEC_SCOPE__
+        {
+            RegTensor<float> rstdF32Reg;
+            RegTensor<half> rstdHalfReg;
+            RegTensor<half> rstdBrcReg;
+            RegTensor<half> xRegH;
+            RegTensor<half> gammaRegH;
+            MaskReg pregFull = CreateMask<half, MaskPattern::ALL>();
+            MaskReg pregFullF32 = CreateMask<float, MaskPattern::ALL>();
+            MaskReg pregTailRows = pregFullF32;
+            if (tailRows > 0) {
+                uint32_t tailSreg = tailRows;
+                pregTailRows = UpdateMask<float>(tailSreg);
+            }
+            // rstd fp32 → half（8 行/批）写入 xReduceTmp 别名 scratch
+            for (uint16_t b = 0; b < fullBatches; b++) {
+                DataCopy<float, LoadDist::DIST_NORM>(rstdF32Reg,
+                                                     rstdLocalUbAddr + static_cast<uint32_t>(b) * VectorLenB32);
+                Cast<half, float, castTraitB322B16>(rstdHalfReg, rstdF32Reg, pregFullF32);
+                DataCopy<half, StoreDist::DIST_PACK_B32>(scratchAddr + static_cast<uint32_t>(b) * VectorLenB32,
+                                                         rstdHalfReg, pregFullF32);
+            }
+            if (tailRows > 0) {
+                DataCopy<float, LoadDist::DIST_NORM>(
+                    rstdF32Reg, rstdLocalUbAddr + static_cast<uint32_t>(fullBatches) * VectorLenB32);
+                Cast<half, float, castTraitB322B16>(rstdHalfReg, rstdF32Reg, pregTailRows);
+                DataCopy<half, StoreDist::DIST_PACK_B32>(
+                    scratchAddr + static_cast<uint32_t>(fullBatches) * VectorLenB32, rstdHalfReg, pregTailRows);
+            }
+            LocalMemBar<MemType::VEC_STORE, MemType::VEC_LOAD>();
+            // 逐行广播 rstd + y = x·rstd·γ
+            for (uint16_t i = 0; i < curAloops; i++) {
+                LoadAlign<half, LoadDist::DIST_BRC_B16>(rstdBrcReg, scratchAddr + i);
+                uint32_t rowBase = static_cast<uint32_t>(i) * colNumAlign;
+                for (uint16_t j = 0; j < colLoops16; j++) {
+                    uint32_t off = rowBase + static_cast<uint32_t>(j) * VectorLenB16;
+                    DataCopy<half, LoadDist::DIST_NORM>(xRegH, xLocalAddr + off);
+                    Mul(xRegH, xRegH, rstdBrcReg, pregFull);
+                    DataCopy<half, LoadDist::DIST_NORM>(gammaRegH,
+                                                        gammaLocalUbAddr + static_cast<uint32_t>(j) * VectorLenB16);
+                    Mul(xRegH, xRegH, gammaRegH, pregFull);
+                    DataCopy<half, StoreDist::DIST_NORM>(yLocalUbAddr + off, xRegH, pregFull);
+                }
+            }
+        }
     }
 
     __aicore__ inline void ComputeYRowOuter(__ubuf__ DX* xLocalAddr, __ubuf__ float* xFp32LocalUbAddr,
@@ -540,10 +682,12 @@ private:
     uint32_t blockSize = GetUbBlockSize();
     uint32_t blockSizeB32 = GetUbBlockSize() / sizeof(float);
     static constexpr uint32_t VectorLenB32 = GetVRegSize() / sizeof(float);
+    static constexpr uint32_t VectorLenB16 = GetVRegSize() / sizeof(half);
     static constexpr float RMS_POS_INF = 3.40282366920938E+38;
     static constexpr float RMS_ZERO = 0.0f;
     static constexpr int32_t NUM_ONE = 1;
     static constexpr int32_t NUM_TWO = 2;
+    static constexpr int32_t NUM_FOUR = 4;
 };
 } // namespace RmsNorm
 #endif // OPS_BUILT_IN_TBE_IMPL_ASCENDC_RMS_NORM_REGBASE_PERF_H

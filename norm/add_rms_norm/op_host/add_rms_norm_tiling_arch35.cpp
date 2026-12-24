@@ -348,8 +348,16 @@ ge::graphStatus TilingSplitD(gert::TilingContext* context, uint64_t numRow, uint
                                static_cast<uint32_t>(ubFactor * MULTI_FACTOR_2), true, vlfp32) < ubSize) {
         ubFactor *= MULTI_FACTOR_2;
     }
+    const unsigned __int128 foldFactorMax = static_cast<unsigned __int128>(MULTI_FACTOR_2) * MULTI_FACTOR_2 * vlfp32 *
+                                            vlfp32 * vlfp32;
+    if (static_cast<unsigned __int128>(ubFactor) > foldFactorMax) {
+        ubFactor = static_cast<uint64_t>(foldFactorMax);
+    }
     if (ubFactor > numCol) {
-        ubFactor = numCol;
+        ubFactor = 1U;
+        while (MULTI_FACTOR_2 * ubFactor <= numCol) {
+            ubFactor *= MULTI_FACTOR_2;
+        }
     }
     uint64_t loopCapacity = numCol / ubFactor;
     while (ubLoop <= loopCapacity / MULTI_FACTOR_2) {

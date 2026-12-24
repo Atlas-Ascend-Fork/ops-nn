@@ -289,6 +289,7 @@ ge::graphStatus TilingArch354RmsNorm(gert::TilingContext* context, uint64_t numR
                                                    platform_ascendc::PlatformAscendC(platformInfo).GetCurNpuArch();
     const bool enableXFp32Cache = isRmsNorm && (xDataType == ge::DT_FLOAT16 || xDataType == ge::DT_BF16) &&
                                   (npuArch == NpuArch::DAV_9201 || npuArch == NpuArch::DAV_9202);
+    const bool isArch5162 = npuArch == Ops::Base::DAV_5162;
     const bool enableNewTemplates = isRmsNorm && isAscend950 &&
                                     context->GetDeterministicLevel() != BATCH_INVARIANT_LEVEL;
     const uint64_t blockFactor = RegbaseCeilDiv(numRow, static_cast<uint64_t>(numCore));
@@ -317,20 +318,25 @@ ge::graphStatus TilingArch354RmsNorm(gert::TilingContext* context, uint64_t numR
     const uint64_t dataPerBlockX = blockSize / curElementByteX;
     const uint64_t numColAlignFullLoad = RegbaseCeilDiv(numCol, dataPerBlockX) * dataPerBlockX;
     const uint64_t fullLoadRMax = vectorLength * vectorLength * MULTI_FACTOR_2 * MULTI_FACTOR_2;
+    // Ascend5162A：full-load 门限放宽为 UB 行驻留预算唯一约束（>4×VL² 由 kernel LargeC 直累承接），
+    // 其余架构维持原 4×VL² 上限。
+    const uint64_t fullLoadGate = isArch5162 ? std::numeric_limits<uint64_t>::max() : fullLoadRMax;
     uint64_t powerFactor = 0;
     int64_t ubFactor = 0;
     bool saveXFp32 = false;
     uint32_t tilingKey;
     // Only size a full row when it is within the full-load reduction limit.
-    if (numColAlignFullLoad > 0 && numColAlignFullLoad <= fullLoadRMax) {
+    if (numColAlignFullLoad > 0 && numColAlignFullLoad <= fullLoadGate) {
         powerFactor = 1ULL << (std::numeric_limits<uint64_t>::digits - 1 - __builtin_clzll(numColAlignFullLoad - 1));
+        // firstVcaddLength 未乘 float 字节数；5162 门限放宽后补字节换算，防边界 UB 超卖
         const uint64_t firstVcaddLength = RegbaseCeilDiv(RegbaseCeilDiv(powerFactor, vectorLength), blockSize) *
                                           blockSize;
+        const uint64_t firstVcaddBytes = isArch5162 ? firstVcaddLength * FLOAT_BYTE_SIZE : firstVcaddLength;
         const uint64_t gammaRowBytes = numColAlignFullLoad * curElementByteGamma;
         if (ubSize > RETAINED_SIZE_1K + gammaRowBytes) {
             const uint64_t availableBytes = ubSize - RETAINED_SIZE_1K - gammaRowBytes;
             const uint64_t rowBytes = numColAlignFullLoad * curElementByteX * MULTI_FACTOR_2 * DOUBLE_BUFFER_NUM +
-                                      FLOAT_BYTE_SIZE * (DOUBLE_BUFFER_NUM + X_REDUCE_TMP_NUM) + firstVcaddLength;
+                                      FLOAT_BYTE_SIZE * (DOUBLE_BUFFER_NUM + X_REDUCE_TMP_NUM) + firstVcaddBytes;
             ubFactor = static_cast<int64_t>(availableBytes / rowBytes);
             if (enableXFp32Cache) {
                 // Reserve the entire FP32 X tile for reuse by ComputeY.
@@ -351,7 +357,7 @@ ge::graphStatus TilingArch354RmsNorm(gert::TilingContext* context, uint64_t numR
             }
         }
     }
-    if (ubFactor >= 1 && numColAlignFullLoad <= fullLoadRMax) {
+    if (ubFactor >= 1 && numColAlignFullLoad <= fullLoadGate) {
         float avgFactor = (numCol == 0ULL) ? 0.0f : 1.0f / static_cast<float>(numCol);
         uint64_t colFlodFactor = powerFactor; // 二分累加折叠点
         uint64_t lastBlockFactor = numRow - (useCoreNum - 1) * blockFactor;
@@ -410,6 +416,17 @@ ge::graphStatus TilingArch354RmsNorm(gert::TilingContext* context, uint64_t numR
         while (ComputeTotalBufSize(computeTotalBufSizeParam) < ubSize) {
             ubFactor *= MULTI_FACTOR_2;
             computeTotalBufSizeParam.length = static_cast<uint32_t>(ubFactor) * MULTI_FACTOR_2;
+        }
+        const unsigned __int128 foldFactorMax = static_cast<unsigned __int128>(MULTI_FACTOR_2) * MULTI_FACTOR_2 *
+                                                vectorLength * vectorLength * vectorLength;
+        if (static_cast<unsigned __int128>(ubFactor) > foldFactorMax) {
+            ubFactor = static_cast<int64_t>(foldFactorMax);
+        }
+        if (ubFactor > numCol) {
+            ubFactor = 1;
+            while (MULTI_FACTOR_2 * ubFactor <= numCol) {
+                ubFactor *= MULTI_FACTOR_2;
+            }
         }
         ubLoop = 1UL;
         while (ubLoop * MULTI_FACTOR_2 * ubFactor <= numCol) {
