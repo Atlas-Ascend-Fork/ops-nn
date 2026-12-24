@@ -301,3 +301,39 @@ def test_situ_glu_group_grad_group_only(dtype, group_list_type):
         dtype,
         name=f"grad_x_group_clamp_{dtype}_{group_list_type}",
     )
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float16, torch.bfloat16])
+@pytest.mark.parametrize("group_list_type", [None, 0, 1])
+def test_situ_glu_group_grad_d_split_determinism(dtype, group_list_type):
+    # Long rows force d-splitting. Truncation also leaves idle blocks at the barrier.
+    rows, h = 7, 131073
+    rng = torch.Generator().manual_seed(21203)
+    x = torch.randn(rows, 2 * h, generator=rng).to(dtype)
+    grad_y = torch.randn(rows, h, generator=rng).to(dtype)
+    weight = torch.rand(rows, generator=rng)
+    group = None
+    if group_list_type is not None:
+        group = torch.tensor([1, 4] if group_list_type == 0 else [1, 3])
+    valid = rows if group is None else 4
+    args = (grad_y.npu(), x.npu())
+    kwargs = {
+        "weight": weight.npu(),
+        "group_index": None if group is None else group.npu(),
+        "group_list_type": group_list_type or 0,
+    }
+
+    def run():
+        gx, gw = cann_ops_nn.situ_glu_group_grad(*args, **kwargs)
+        return gx[:valid].cpu(), gw[:valid].cpu()
+
+    gx, gw = run()
+    ref_x, ref_w, _ = situ_glu_group_grad_cpu(
+        grad_y[:valid], x[:valid], weight=weight[:valid]
+    )
+    torch.testing.assert_close(gx, ref_x, rtol=1e-2, atol=1e-5)
+    torch.testing.assert_close(gw, ref_w, rtol=1e-5, atol=1e-3)
+    for _ in range(8):
+        next_x, next_w = run()
+        assert torch.equal(next_x.view(torch.uint8), gx.view(torch.uint8))
+        assert torch.equal(next_w.view(torch.uint8), gw.view(torch.uint8))
