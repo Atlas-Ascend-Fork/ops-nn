@@ -72,63 +72,63 @@
     </tr>
     <tr>
       <td>beta</td>
-      <td>Attribute</td>
-      <td>SiTU activation parameter of the gate branch; must be greater than 0.</td>
-      <td>double</td>
+      <td>Optional Attribute</td>
+      <td>SiTU activation parameter of the gate branch; must be greater than 0; defaults to 1.0.</td>
+      <td>FLOAT32</td>
       <td>-</td>
     </tr>
     <tr>
       <td>linear_beta</td>
-      <td>Attribute</td>
-      <td>SiTU activation parameter of the up branch; must be greater than 0.</td>
-      <td>double</td>
+      <td>Optional Attribute</td>
+      <td>Soft clamp parameter of the up branch: <=0 disables (up passthrough), >0 enables (amplitude clamped to ±linear_beta); defaults to 0.0 (disabled).</td>
+      <td>FLOAT32</td>
       <td>-</td>
     </tr>
     <tr>
       <td>activate_left</td>
-      <td>Attribute</td>
-      <td>gate/up direction selection: true takes gate from the first half of x; false (default) takes gate from the second half.</td>
+      <td>Optional Attribute</td>
+      <td>gate/up direction selection: true takes gate from the first half of x (the original direction before porting); false takes gate from the second half; defaults to false.</td>
       <td>bool</td>
       <td>-</td>
     </tr>
     <tr>
       <td>axis</td>
-      <td>Attribute</td>
-      <td>Quantization axis; currently only -1 (the tail axis) is supported.</td>
+      <td>Optional Attribute</td>
+      <td>Quantization axis; currently only -1 (the tail axis) is supported; defaults to -1.</td>
       <td>INT64</td>
       <td>-</td>
     </tr>
     <tr>
       <td>quant_mode</td>
-      <td>Attribute</td>
-      <td>Quantization mode; currently only 0 (MX quantization) is supported.</td>
+      <td>Optional Attribute</td>
+      <td>Quantization mode; currently only 0 (MX quantization) is supported; defaults to 0.</td>
       <td>INT64</td>
       <td>-</td>
     </tr>
     <tr>
       <td>dst_type</td>
-      <td>Attribute</td>
-      <td>Target quantized data type; currently only 36 (FLOAT8_E4M3FN) is supported.</td>
+      <td>Optional Attribute</td>
+      <td>Target quantized data type; currently only 36 (FLOAT8_E4M3FN) is supported; defaults to 36.</td>
       <td>INT64</td>
       <td>-</td>
     </tr>
     <tr>
       <td>dst_type_max</td>
-      <td>Attribute</td>
-      <td>Numeric upper bound of the target data type; must be >= 0; currently not used in computation.</td>
-      <td>double</td>
+      <td>Optional Attribute</td>
+      <td>Numeric upper bound of the target data type; must be >= 0; currently not used in computation; defaults to 0.0.</td>
+      <td>FLOAT32</td>
       <td>-</td>
     </tr>
     <tr>
       <td>round_mode</td>
-      <td>Attribute</td>
-      <td>Rounding mode; currently only rint is supported.</td>
+      <td>Optional Attribute</td>
+      <td>Rounding mode; currently only rint is supported; defaults to rint.</td>
       <td>String</td>
       <td>-</td>
     </tr>
     <tr>
       <td>group_list_type</td>
-      <td>Attribute</td>
+      <td>Optional Attribute</td>
       <td>Semantic mode of group_index: 0 = cumsum mode (each element is the cumulative end row offset of a group; only the last element decides the effective row count); 1 = count mode (each element is the row count of a group; their sum is the effective row count). Defaults to 0.</td>
       <td>INT64</td>
       <td>-</td>

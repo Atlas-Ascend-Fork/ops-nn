@@ -72,63 +72,63 @@
     </tr>
     <tr>
       <td>beta</td>
-      <td>属性</td>
-      <td>gate支路的SiTU激活参数，必须大于0。</td>
-      <td>double</td>
+      <td>可选属性</td>
+      <td>gate支路的SiTU激活参数，必须大于0，默认1.0。</td>
+      <td>FLOAT32</td>
       <td>-</td>
     </tr>
     <tr>
       <td>linear_beta</td>
-      <td>属性</td>
-      <td>up支路软限幅参数：≤0禁用（up直通），>0启用（幅度钳位 ±linear_beta）。默认0.0（禁用）。</td>
-      <td>double</td>
+      <td>可选属性</td>
+      <td>up支路软限幅参数：≤0禁用（up直通），>0启用（幅度钳位 ±linear_beta），默认0.0（禁用）。</td>
+      <td>FLOAT32</td>
       <td>-</td>
     </tr>
     <tr>
       <td>activate_left</td>
-      <td>属性</td>
-      <td>gate/up方向选择：true时gate取x前半部分（移植前原始方向）；false（默认）时gate取x后半部分。</td>
+      <td>可选属性</td>
+      <td>gate/up方向选择：true时gate取x前半部分（移植前原始方向）；false时gate取x后半部分，默认false。</td>
       <td>bool</td>
       <td>-</td>
     </tr>
     <tr>
       <td>axis</td>
-      <td>属性</td>
-      <td>量化轴，当前仅支持 -1（尾轴）。</td>
+      <td>可选属性</td>
+      <td>量化轴，当前仅支持-1（尾轴），默认-1。</td>
       <td>INT64</td>
       <td>-</td>
     </tr>
     <tr>
       <td>quant_mode</td>
-      <td>属性</td>
-      <td>量化模式，当前仅支持0（MX量化）。</td>
+      <td>可选属性</td>
+      <td>量化模式，当前仅支持0（MX量化），默认0。</td>
       <td>INT64</td>
       <td>-</td>
     </tr>
     <tr>
       <td>dst_type</td>
-      <td>属性</td>
-      <td>目标量化数据类型，当前仅支持36（FLOAT8_E4M3FN）。</td>
+      <td>可选属性</td>
+      <td>目标量化数据类型，当前仅支持36（FLOAT8_E4M3FN），默认36。</td>
       <td>INT64</td>
       <td>-</td>
     </tr>
     <tr>
       <td>dst_type_max</td>
-      <td>属性</td>
-      <td>目标数据类型数值上限，取值 >= 0，当前不参与计算。</td>
-      <td>double</td>
+      <td>可选属性</td>
+      <td>目标数据类型数值上限，取值 >= 0，当前不参与计算，默认0.0。</td>
+      <td>FLOAT32</td>
       <td>-</td>
     </tr>
     <tr>
       <td>round_mode</td>
-      <td>属性</td>
-      <td>舍入模式，当前仅支持rint。</td>
+      <td>可选属性</td>
+      <td>舍入模式，当前仅支持rint，默认rint。</td>
       <td>String</td>
       <td>-</td>
     </tr>
     <tr>
       <td>group_list_type</td>
-      <td>属性</td>
+      <td>可选属性</td>
       <td>group_index的语义模式：0 = cumsum模式（每个元素是一个分组的累计结束行偏移，仅最后一个元素决定有效行数）；1 = count模式（每个元素是一个分组的行数，所有元素之和为有效行数）。默认值0。</td>
       <td>INT64</td>
       <td>-</td>
