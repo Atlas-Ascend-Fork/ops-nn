@@ -295,14 +295,13 @@ static aclnnStatus ComputeAddRmsNormDynamicQuant(const aclTensor* x1, const aclT
     auto viewCopyXResult = l0op::ViewCopy(xComputeOut, xOut, executor);
     CHECK_RET(viewCopyXResult != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
-    auto viewCopyY2Result = l0op::ViewCopy(y2ComputeOut, y2Out, executor);
-    CHECK_RET(viewCopyY2Result != nullptr, ACLNN_ERR_INNER_NULLPTR);
-
     // scale1/scale2 output logic
     auto viewCopyScale1Result = l0op::ViewCopy(scale1ComputeOut, scale1Out, executor);
     CHECK_RET(viewCopyScale1Result != nullptr, ACLNN_ERR_INNER_NULLPTR);
-    // 未启用第二路时 kernel 输出占位 [1]，不得向无效的 scale2Out 执行 ViewCopy
+    // 未启用第二路时 kernel 输出占位 [1]，不得向无效的 y2Out 和 scale2Out 执行 ViewCopy
     if (smoothScale2Optional != nullptr) {
+        auto viewCopyY2Result = l0op::ViewCopy(y2ComputeOut, y2Out, executor);
+        CHECK_RET(viewCopyY2Result != nullptr, ACLNN_ERR_INNER_NULLPTR);
         auto viewCopyScale2Result = l0op::ViewCopy(scale2ComputeOut, scale2Out, executor);
         CHECK_RET(viewCopyScale2Result != nullptr, ACLNN_ERR_INNER_NULLPTR);
     }
@@ -372,7 +371,7 @@ aclnnStatus aclnnAddRmsNormDynamicQuantGetWorkspaceSize(const aclTensor* x1, con
     }
 
     // 支持空tensor
-    bool hasEmptyTensor = x1->IsEmpty() || gamma->IsEmpty() || y2Out->IsEmpty();
+    bool hasEmptyTensor = x1->IsEmpty() || gamma->IsEmpty() || (smoothScale2Optional != nullptr && y2Out->IsEmpty());
     bool hasReduceEmptyTensor = gamma->IsEmpty();
     // 非reduce轴为0处理
     if (HandleEmptyTensor(hasEmptyTensor, workspaceSize)) {
