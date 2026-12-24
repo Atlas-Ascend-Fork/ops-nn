@@ -59,6 +59,7 @@ struct ScatterAddOpsParamInfos {
     gert::StorageShape indiceShape;
     gert::StorageShape updateShape;
     gert::StorageShape varShape;
+    ge::DataType updatesDtype = ge::DT_UNDEFINED;
 };
 
 static void ExecuteTestCase(const ScatterAddOpsParamInfos& scatterAddOpsParamInfos, int32_t deterministic,
@@ -108,7 +109,11 @@ static void ExecuteTestCase(const ScatterAddOpsParamInfos& scatterAddOpsParamInf
                       .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
                       .NodeInputTd(0, scatterAddOpsParamInfos.varDtype, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(1, scatterAddOpsParamInfos.indiceDtype, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(2, scatterAddOpsParamInfos.varDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2,
+                                   scatterAddOpsParamInfos.updatesDtype == ge::DT_UNDEFINED ?
+                                       scatterAddOpsParamInfos.varDtype :
+                                       scatterAddOpsParamInfos.updatesDtype,
+                                   ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, scatterAddOpsParamInfos.varDtype, ge::FORMAT_ND, ge::FORMAT_ND)
                       .DeterministicInfo(reinterpret_cast<int32_t*>(deterministic))
                       .TilingData(param.get())
@@ -224,4 +229,270 @@ TEST_F(ScatterAddTiling, ScatterAdd_tiling_ascendc_var_dtype_invalid_failed)
     scatterAddOpsParamInfos.varShape = {{191, 1, 130}, {191, 1, 130}};
 
     ExecuteTestCase(scatterAddOpsParamInfos, 0, ge::GRAPH_FAILED);
+}
+
+TEST_F(ScatterAddTiling, ScatterAdd_tiling_float_indice_int64)
+{
+    ScatterAddOpsParamInfos caseCfg;
+    caseCfg.indiceDtype = ge::DT_INT64;
+    caseCfg.varDtype = ge::DT_FLOAT;
+    caseCfg.indiceShape = {{2, 1}, {2, 1}};
+    caseCfg.updateShape = {{2, 1, 8}, {2, 1, 8}};
+    caseCfg.varShape = {{4, 8}, {4, 8}};
+    ExecuteTestCase(caseCfg, 0);
+}
+
+TEST_F(ScatterAddTiling, ScatterAdd_tiling_float16_indice_int32)
+{
+    ScatterAddOpsParamInfos caseCfg;
+    caseCfg.indiceDtype = ge::DT_INT32;
+    caseCfg.varDtype = ge::DT_FLOAT16;
+    caseCfg.indiceShape = {{2, 1}, {2, 1}};
+    caseCfg.updateShape = {{2, 1, 8}, {2, 1, 8}};
+    caseCfg.varShape = {{4, 8}, {4, 8}};
+    ExecuteTestCase(caseCfg, 0);
+}
+
+TEST_F(ScatterAddTiling, ScatterAdd_tiling_bf16_indice_int64_deterministic)
+{
+    ScatterAddOpsParamInfos caseCfg;
+    caseCfg.indiceDtype = ge::DT_INT64;
+    caseCfg.varDtype = ge::DT_BF16;
+    caseCfg.indiceShape = {{2, 1}, {2, 1}};
+    caseCfg.updateShape = {{2, 1, 8}, {2, 1, 8}};
+    caseCfg.varShape = {{4, 8}, {4, 8}};
+    ExecuteTestCase(caseCfg, 1);
+}
+
+TEST_F(ScatterAddTiling, ScatterAdd_tiling_int32_indice_int32)
+{
+    ScatterAddOpsParamInfos caseCfg;
+    caseCfg.indiceDtype = ge::DT_INT32;
+    caseCfg.varDtype = ge::DT_INT32;
+    caseCfg.indiceShape = {{2, 1}, {2, 1}};
+    caseCfg.updateShape = {{2, 1, 8}, {2, 1, 8}};
+    caseCfg.varShape = {{4, 8}, {4, 8}};
+    ExecuteTestCase(caseCfg, 0);
+}
+
+TEST_F(ScatterAddTiling, ScatterAdd_tiling_int8_small_block)
+{
+    ScatterAddOpsParamInfos caseCfg;
+    caseCfg.indiceDtype = ge::DT_INT32;
+    caseCfg.varDtype = ge::DT_INT8;
+    caseCfg.indiceShape = {{8, 1}, {8, 1}};
+    caseCfg.updateShape = {{8, 1, 32}, {8, 1, 32}};
+    caseCfg.varShape = {{16, 32}, {16, 32}};
+    ExecuteTestCase(caseCfg, 0);
+}
+
+TEST_F(ScatterAddTiling, ScatterAdd_tiling_small_shape)
+{
+    ScatterAddOpsParamInfos caseCfg;
+    caseCfg.indiceDtype = ge::DT_INT32;
+    caseCfg.varDtype = ge::DT_FLOAT;
+    caseCfg.indiceShape = {{1}, {1}};
+    caseCfg.updateShape = {{1, 1}, {1, 1}};
+    caseCfg.varShape = {{1, 1}, {1, 1}};
+    ExecuteTestCase(caseCfg, 0);
+}
+
+TEST_F(ScatterAddTiling, ScatterAdd_tiling_rank3_var)
+{
+    ScatterAddOpsParamInfos caseCfg;
+    caseCfg.indiceDtype = ge::DT_INT32;
+    caseCfg.varDtype = ge::DT_FLOAT;
+    caseCfg.indiceShape = {{1}, {1}};
+    caseCfg.updateShape = {{1, 5, 6}, {1, 5, 6}};
+    caseCfg.varShape = {{4, 5, 6}, {4, 5, 6}};
+    ExecuteTestCase(caseCfg, 0);
+}
+
+TEST_F(ScatterAddTiling, ScatterAdd_tiling_large_deterministic)
+{
+    ScatterAddOpsParamInfos caseCfg;
+    caseCfg.indiceDtype = ge::DT_INT64;
+    caseCfg.varDtype = ge::DT_FLOAT;
+    caseCfg.indiceShape = {{64, 1}, {64, 1}};
+    caseCfg.updateShape = {{64, 1, 128}, {64, 1, 128}};
+    caseCfg.varShape = {{512, 128}, {512, 128}};
+    ExecuteTestCase(caseCfg, 1);
+}
+
+TEST_F(ScatterAddTiling, ScatterAdd_extra_simd_sort_path)
+{
+    ScatterAddOpsParamInfos caseCfg;
+    caseCfg.indiceDtype = ge::DT_INT32;
+    caseCfg.varDtype = ge::DT_FLOAT;
+    caseCfg.indiceShape = {{1024, 1}, {1024, 1}};
+    caseCfg.updateShape = {{1024, 1, 256}, {1024, 1, 256}};
+    caseCfg.varShape = {{4, 256}, {4, 256}};
+    ExecuteTestCase(caseCfg, 0);
+}
+
+TEST_F(ScatterAddTiling, ScatterAdd_extra_simd_sort_path_int64)
+{
+    ScatterAddOpsParamInfos caseCfg;
+    caseCfg.indiceDtype = ge::DT_INT64;
+    caseCfg.varDtype = ge::DT_FLOAT16;
+    caseCfg.indiceShape = {{1024, 1}, {1024, 1}};
+    caseCfg.updateShape = {{1024, 1, 256}, {1024, 1, 256}};
+    caseCfg.varShape = {{4, 256}, {4, 256}};
+    ExecuteTestCase(caseCfg, 0);
+}
+
+TEST_F(ScatterAddTiling, ScatterAdd_extra_simt_sort_path)
+{
+    ScatterAddOpsParamInfos caseCfg;
+    caseCfg.indiceDtype = ge::DT_INT32;
+    caseCfg.varDtype = ge::DT_FLOAT;
+    caseCfg.indiceShape = {{1024, 1}, {1024, 1}};
+    caseCfg.updateShape = {{1024, 1, 8}, {1024, 1, 8}};
+    caseCfg.varShape = {{4, 8}, {4, 8}};
+    ExecuteTestCase(caseCfg, 0);
+}
+
+TEST_F(ScatterAddTiling, ScatterAdd_extra_simt_sort_path_int64)
+{
+    ScatterAddOpsParamInfos caseCfg;
+    caseCfg.indiceDtype = ge::DT_INT64;
+    caseCfg.varDtype = ge::DT_FLOAT;
+    caseCfg.indiceShape = {{1024, 1}, {1024, 1}};
+    caseCfg.updateShape = {{1024, 1, 8}, {1024, 1, 8}};
+    caseCfg.varShape = {{4, 8}, {4, 8}};
+    ExecuteTestCase(caseCfg, 0);
+}
+
+TEST_F(ScatterAddTiling, ScatterAdd_extra_simd_atomic_compute_path)
+{
+    ScatterAddOpsParamInfos caseCfg;
+    caseCfg.indiceDtype = ge::DT_INT32;
+    caseCfg.varDtype = ge::DT_FLOAT;
+    caseCfg.indiceShape = {{64, 1}, {64, 1}};
+    caseCfg.updateShape = {{64, 1, 64}, {64, 1, 64}};
+    caseCfg.varShape = {{64, 64}, {64, 64}};
+    ExecuteTestCase(caseCfg, 0);
+}
+
+TEST_F(ScatterAddTiling, ScatterAdd_extra_simd_atomic_compute_path_large_tail)
+{
+    ScatterAddOpsParamInfos caseCfg;
+    caseCfg.indiceDtype = ge::DT_INT64;
+    caseCfg.varDtype = ge::DT_FLOAT16;
+    caseCfg.indiceShape = {{2, 1}, {2, 1}};
+    caseCfg.updateShape = {{2, 1, 4096}, {2, 1, 4096}};
+    caseCfg.varShape = {{4, 4096}, {4, 4096}};
+    ExecuteTestCase(caseCfg, 0);
+}
+
+TEST_F(ScatterAddTiling, ScatterAdd_extra_deterministic_quant_branch1)
+{
+    ScatterAddOpsParamInfos caseCfg;
+    caseCfg.indiceDtype = ge::DT_INT32;
+    caseCfg.varDtype = ge::DT_FLOAT;
+    caseCfg.indiceShape = {{4096, 1}, {4096, 1}};
+    caseCfg.updateShape = {{4096, 1, 16}, {4096, 1, 16}};
+    caseCfg.varShape = {{8192, 16}, {8192, 16}};
+    ExecuteTestCase(caseCfg, 1);
+}
+
+TEST_F(ScatterAddTiling, ScatterAdd_extra_deterministic_quant_branch2)
+{
+    ScatterAddOpsParamInfos caseCfg;
+    caseCfg.indiceDtype = ge::DT_INT32;
+    caseCfg.varDtype = ge::DT_FLOAT;
+    caseCfg.indiceShape = {{4096, 1}, {4096, 1}};
+    caseCfg.updateShape = {{4096, 1, 16}, {4096, 1, 16}};
+    caseCfg.varShape = {{100, 16}, {100, 16}};
+    ExecuteTestCase(caseCfg, 1);
+}
+
+TEST_F(ScatterAddTiling, ScatterAdd_extra_deterministic_quant_branch2_int64)
+{
+    ScatterAddOpsParamInfos caseCfg;
+    caseCfg.indiceDtype = ge::DT_INT64;
+    caseCfg.varDtype = ge::DT_FLOAT16;
+    caseCfg.indiceShape = {{4096, 1}, {4096, 1}};
+    caseCfg.updateShape = {{4096, 1, 16}, {4096, 1, 16}};
+    caseCfg.varShape = {{100, 16}, {100, 16}};
+    ExecuteTestCase(caseCfg, 1);
+}
+
+TEST_F(ScatterAddTiling, ScatterAdd_extra_indices_dtype_invalid)
+{
+    ScatterAddOpsParamInfos caseCfg;
+    caseCfg.indiceDtype = ge::DT_FLOAT;
+    caseCfg.varDtype = ge::DT_FLOAT;
+    caseCfg.indiceShape = {{2, 1}, {2, 1}};
+    caseCfg.updateShape = {{2, 1, 8}, {2, 1, 8}};
+    caseCfg.varShape = {{4, 8}, {4, 8}};
+    ExecuteTestCase(caseCfg, 0, ge::GRAPH_FAILED);
+}
+
+TEST_F(ScatterAddTiling, ScatterAdd_extra_updates_dtype_mismatch)
+{
+    ScatterAddOpsParamInfos caseCfg;
+    caseCfg.indiceDtype = ge::DT_INT32;
+    caseCfg.varDtype = ge::DT_FLOAT;
+    caseCfg.updatesDtype = ge::DT_FLOAT16;
+    caseCfg.indiceShape = {{2, 1}, {2, 1}};
+    caseCfg.updateShape = {{2, 1, 8}, {2, 1, 8}};
+    caseCfg.varShape = {{4, 8}, {4, 8}};
+    ExecuteTestCase(caseCfg, 0, ge::GRAPH_FAILED);
+}
+
+TEST_F(ScatterAddTiling, ScatterAdd_extra_updates_shape_invalid)
+{
+    ScatterAddOpsParamInfos caseCfg;
+    caseCfg.indiceDtype = ge::DT_INT32;
+    caseCfg.varDtype = ge::DT_FLOAT;
+    caseCfg.indiceShape = {{3, 1}, {3, 1}};
+    caseCfg.updateShape = {{2, 1, 8}, {2, 1, 8}};
+    caseCfg.varShape = {{4, 8}, {4, 8}};
+    ExecuteTestCase(caseCfg, 0, ge::GRAPH_FAILED);
+}
+
+TEST_F(ScatterAddTiling, ScatterAdd_extra_updates_shape_invalid2)
+{
+    ScatterAddOpsParamInfos caseCfg;
+    caseCfg.indiceDtype = ge::DT_INT32;
+    caseCfg.varDtype = ge::DT_FLOAT;
+    caseCfg.indiceShape = {{2, 1}, {2, 1}};
+    caseCfg.updateShape = {{2, 1, 7}, {2, 1, 7}};
+    caseCfg.varShape = {{4, 8}, {4, 8}};
+    ExecuteTestCase(caseCfg, 0, ge::GRAPH_FAILED);
+}
+
+TEST_F(ScatterAddTiling, ScatterAdd_extra_updates_dtype_invalid)
+{
+    ScatterAddOpsParamInfos caseCfg;
+    caseCfg.indiceDtype = ge::DT_INT32;
+    caseCfg.varDtype = ge::DT_FLOAT;
+    caseCfg.updatesDtype = ge::DT_DOUBLE;
+    caseCfg.indiceShape = {{2, 1}, {2, 1}};
+    caseCfg.updateShape = {{2, 1, 8}, {2, 1, 8}};
+    caseCfg.varShape = {{4, 8}, {4, 8}};
+    ExecuteTestCase(caseCfg, 0, ge::GRAPH_FAILED);
+}
+
+TEST_F(ScatterAddTiling, ScatterAdd_extra_large_tail_sort_ratio)
+{
+    ScatterAddOpsParamInfos caseCfg;
+    caseCfg.indiceDtype = ge::DT_INT32;
+    caseCfg.varDtype = ge::DT_FLOAT;
+    caseCfg.indiceShape = {{200, 1}, {200, 1}};
+    caseCfg.updateShape = {{200, 1, 100000}, {200, 1, 100000}};
+    caseCfg.varShape = {{4, 100000}, {4, 100000}};
+    ExecuteTestCase(caseCfg, 0);
+}
+
+TEST_F(ScatterAddTiling, ScatterAdd_extra_zero_shape)
+{
+    ScatterAddOpsParamInfos caseCfg;
+    caseCfg.indiceDtype = ge::DT_INT32;
+    caseCfg.varDtype = ge::DT_FLOAT;
+    caseCfg.indiceShape = {{0, 1}, {0, 1}};
+    caseCfg.updateShape = {{0, 1, 8}, {0, 1, 8}};
+    caseCfg.varShape = {{0, 8}, {0, 8}};
+    ExecuteTestCase(caseCfg, 0);
 }

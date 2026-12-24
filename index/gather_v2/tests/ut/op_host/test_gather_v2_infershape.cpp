@@ -304,3 +304,177 @@ TEST_F(GatherV2InfershapeTest, gather_v2_infershape_indices_unknown_rank)
     gert::Shape expectedShape = {-2};
     ASSERT_EQ(Ops::Base::ToString(*output), Ops::Base::ToString(expectedShape));
 }
+
+TEST_F(GatherV2InfershapeTest, proto_construct)
+{
+    ge::op::GatherV2 op;
+    EXPECT_FALSE(op.IsEmpty());
+}
+
+static ge::graphStatus RunGatherV2InferWithTensors(gert::Shape xShape, gert::Shape idxShape, gert::Shape axisShape,
+                                                   int64_t batchDims, int32_t axisData, bool axisDataReady,
+                                                   const std::string& opName = "GatherV2", int64_t inputNum = 3)
+{
+    auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl(opName.c_str());
+    if (impl == nullptr) {
+        ADD_FAILURE() << "Failed to get op impl for " << opName;
+        return ge::GRAPH_FAILED;
+    }
+    auto inferShapeFunc = impl->infer_shape;
+    if (inferShapeFunc == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
+    gert::Shape outShape = {};
+    gert::StorageShape xStorage;
+    gert::StorageShape idxStorage;
+    gert::StorageShape axisStorage;
+    xStorage.MutableOriginShape() = xShape;
+    xStorage.MutableStorageShape() = xShape;
+    idxStorage.MutableOriginShape() = idxShape;
+    idxStorage.MutableStorageShape() = idxShape;
+    axisStorage.MutableOriginShape() = axisShape;
+    axisStorage.MutableStorageShape() = axisShape;
+    gert::Tensor xTensor(xStorage, gert::StorageFormat(ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()),
+                         gert::TensorPlacement::kOnHost, ge::DT_FLOAT, nullptr);
+    gert::Tensor idxTensor(idxStorage, gert::StorageFormat(ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()),
+                           gert::TensorPlacement::kOnHost, ge::DT_INT32, nullptr);
+    gert::Tensor axisTensor(axisStorage, gert::StorageFormat(ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()),
+                            gert::TensorPlacement::kOnHost, ge::DT_INT32, axisDataReady ? &axisData : nullptr);
+    if (inputNum == 2) {
+        auto holder = gert::InferShapeContextFaker()
+                          .NodeIoNum(2, 1)
+                          .IrInstanceNum({1, 1})
+                          .InputShapes({&xShape, &idxShape})
+                          .OutputShapes({&outShape})
+                          .InputTensors({&xTensor, &idxTensor})
+                          .NodeAttrs({{"batch_dims", Ops::NN::AnyValue::CreateFrom<int64_t>(batchDims)}})
+                          .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .Build();
+        return inferShapeFunc(holder.GetContext<gert::InferShapeContext>());
+    }
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(3, 1)
+                      .IrInstanceNum({1, 1, 1})
+                      .InputShapes({&xShape, &idxShape, &axisShape})
+                      .OutputShapes({&outShape})
+                      .InputTensors({&xTensor, &idxTensor, &axisTensor})
+                      .NodeAttrs({{"batch_dims", Ops::NN::AnyValue::CreateFrom<int64_t>(batchDims)}})
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .Build();
+    return inferShapeFunc(holder.GetContext<gert::InferShapeContext>());
+}
+
+TEST_F(GatherV2InfershapeTest, gather_v2_infershape_invalid_batch_dims)
+{
+    gert::Shape xShape = {4, 3};
+    gert::Shape idxShape = {2};
+    gert::Shape axisShape = {1};
+    EXPECT_EQ(RunGatherV2InferWithTensors(xShape, idxShape, axisShape, 10, 0, true), ge::GRAPH_FAILED);
+}
+
+TEST_F(GatherV2InfershapeTest, gather_v2_infershape_batch_dim_mismatch)
+{
+    gert::Shape xShape = {4, 3};
+    gert::Shape idxShape = {2, 1};
+    gert::Shape axisShape = {1};
+    EXPECT_EQ(RunGatherV2InferWithTensors(xShape, idxShape, axisShape, 1, 1, true), ge::GRAPH_FAILED);
+}
+
+TEST_F(GatherV2InfershapeTest, gather_v2_infershape_negative_batch_dims)
+{
+    gert::Shape xShape = {4, 3, 2};
+    gert::Shape idxShape = {4, 2};
+    gert::Shape axisShape = {1};
+    EXPECT_EQ(RunGatherV2InferWithTensors(xShape, idxShape, axisShape, -1, 1, true), ge::GRAPH_SUCCESS);
+}
+
+TEST_F(GatherV2InfershapeTest, gather_v2_infershape_negative_axis)
+{
+    gert::Shape xShape = {4, 3};
+    gert::Shape idxShape = {2};
+    gert::Shape axisShape = {1};
+    EXPECT_EQ(RunGatherV2InferWithTensors(xShape, idxShape, axisShape, 0, -1, true), ge::GRAPH_SUCCESS);
+}
+
+TEST_F(GatherV2InfershapeTest, gather_v2_infershape_scalar_x)
+{
+    gert::Shape xShape = {};
+    gert::Shape idxShape = {2};
+    gert::Shape axisShape = {1};
+    EXPECT_EQ(RunGatherV2InferWithTensors(xShape, idxShape, axisShape, 0, 0, true), ge::GRAPH_SUCCESS);
+}
+
+TEST_F(GatherV2InfershapeTest, gather_v2_infershape_empty_axis)
+{
+    gert::Shape xShape = {4, 3};
+    gert::Shape idxShape = {2};
+    gert::Shape axisShape = {0};
+    EXPECT_EQ(RunGatherV2InferWithTensors(xShape, idxShape, axisShape, 0, 0, false), ge::GRAPH_FAILED);
+}
+
+TEST_F(GatherV2InfershapeTest, gather_infershape_gather_op_attrs)
+{
+    auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("Gather");
+    ASSERT_NE(impl, nullptr);
+    auto inferShapeFunc = impl->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+    gert::Shape xShape = {4, 3};
+    gert::Shape idxShape = {2};
+    gert::Shape outShape = {};
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(2, 1)
+                      .IrInstanceNum({1, 1})
+                      .InputShapes({&xShape, &idxShape})
+                      .OutputShapes({&outShape})
+                      .NodeAttrs({{"validate_indices", Ops::NN::AnyValue::CreateFrom<bool>(true)},
+                                  {"batch_dims", Ops::NN::AnyValue::CreateFrom<int64_t>(0)}})
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .Build();
+    auto* context = holder.GetContext<gert::InferShapeContext>();
+    ASSERT_NE(context, nullptr);
+    ASSERT_EQ(inferShapeFunc(context), ge::GRAPH_SUCCESS);
+    const auto* output = context->GetOutputShape(0);
+    ASSERT_NE(output, nullptr);
+    gert::Shape expected = {2, 3};
+    EXPECT_EQ(Ops::Base::ToString(*output), Ops::Base::ToString(expected));
+}
+
+TEST_F(GatherV2InfershapeTest, gather_infershape_gather_op_batch_dims_one)
+{
+    auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("Gather");
+    ASSERT_NE(impl, nullptr);
+    auto inferShapeFunc = impl->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+    gert::Shape xShape = {2, 3};
+    gert::Shape idxShape = {2, 4};
+    gert::Shape outShape = {};
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(2, 1)
+                      .IrInstanceNum({1, 1})
+                      .InputShapes({&xShape, &idxShape})
+                      .OutputShapes({&outShape})
+                      .NodeAttrs({{"validate_indices", Ops::NN::AnyValue::CreateFrom<bool>(true)},
+                                  {"batch_dims", Ops::NN::AnyValue::CreateFrom<int64_t>(1)}})
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .Build();
+    auto* context = holder.GetContext<gert::InferShapeContext>();
+    ASSERT_NE(context, nullptr);
+    EXPECT_EQ(inferShapeFunc(context), ge::GRAPH_SUCCESS);
+}
+
+TEST_F(GatherV2InfershapeTest, gather_v2_infershape_axis_unavailable_negative_batch_dims)
+{
+    gert::Shape xShape = {4, 3, 2};
+    gert::Shape idxShape = {4, 2};
+    gert::Shape axisShape = {1};
+    EXPECT_EQ(RunGatherV2InferWithTensors(xShape, idxShape, axisShape, -1, 0, false), ge::GRAPH_SUCCESS);
+}

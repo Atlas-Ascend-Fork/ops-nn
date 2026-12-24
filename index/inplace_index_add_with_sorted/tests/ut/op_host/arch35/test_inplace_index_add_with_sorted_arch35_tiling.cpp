@@ -14,6 +14,7 @@
  */
 #include <iostream>
 #include <vector>
+#include <limits>
 #include <gtest/gtest.h>
 #include "log/log.h"
 #include "kernel_run_context_facker.h"
@@ -654,4 +655,221 @@ TEST_F(InplaceIndexAddWithSortedTilingArch35, test_arch35_dim_num_exceed_limit)
 
     gert::TilingContext* tilingContext = holder.GetContext<gert::TilingContext>();
     EXPECT_EQ(tilingFunc(tilingContext), ge::GRAPH_FAILED);
+}
+
+TEST_F(InplaceIndexAddWithSortedTilingArch35, invalid_dtype_branches)
+{
+    string compileInfoString = R"({"hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+        "Intrinsic_fix_pipe_l0c2out": false, "Intrinsic_data_move_l12ub": true,
+        "Intrinsic_data_move_l0c2ub": true, "Intrinsic_data_move_out2l1_nd2nz": false,
+        "UB_SIZE": 196608, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+        "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072, "CORE_NUM": 64}})";
+    map<string, string> socInfos;
+    map<string, string> aicoreSpec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compileInfoString.c_str(), socInfos, aicoreSpec, intrinsics);
+    auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("InplaceIndexAddWithSorted");
+    ASSERT_NE(impl, nullptr);
+    auto tilingFunc = impl->tiling;
+    ASSERT_NE(tilingFunc, nullptr);
+
+    struct LocalCompileInfo {
+        int32_t totalCoreNum = 64;
+        uint64_t ubSizePlatForm = 0;
+        uint64_t workspaceSize = 0;
+    } compileInfo;
+    auto run = [&](ge::DataType varDtype, ge::DataType valueDtype) {
+        fe::PlatFormInfos platformInfo;
+        platformInfo.Init();
+        auto param = gert::TilingData::CreateCap(4096);
+        auto wsHolder = gert::ContinuousVector::Create<size_t>(4096);
+        gert::StorageShape inputShape = {{8, 16}, {8, 16}};
+        gert::StorageShape srcShape = {{4, 16}, {4, 16}};
+        gert::StorageShape indicShape = {{4}, {4}};
+        gert::StorageShape posShape = {{4}, {4}};
+        gert::StorageShape outputShape = {{8, 16}, {8, 16}};
+        auto holder = gert::TilingContextFaker()
+                          .SetOpType("InplaceIndexAddWithSorted")
+                          .NodeIoNum(4, 1)
+                          .IrInstanceNum({1, 1, 1, 1})
+                          .InputShapes({&inputShape, &srcShape, &indicShape, &posShape})
+                          .OutputShapes({&outputShape})
+                          .CompileInfo(&compileInfo)
+                          .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                          .NodeInputTd(0, varDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(1, valueDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(2, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(3, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(0, varDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeAttrs({{"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(0)}})
+                          .TilingData(param.get())
+                          .Workspace(reinterpret_cast<gert::ContinuousVector*>(wsHolder.get()))
+                          .Build();
+        auto* ctx = holder.GetContext<gert::TilingContext>();
+        ASSERT_NE(ctx, nullptr);
+        ctx->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+        ctx->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+        ctx->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+        ctx->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+        EXPECT_EQ(tilingFunc(ctx), ge::GRAPH_FAILED);
+    };
+    run(ge::DT_FLOAT, ge::DT_FLOAT);
+    run(ge::DT_FLOAT16, ge::DT_FLOAT);
+}
+
+TEST_F(InplaceIndexAddWithSortedTilingArch35, error_and_fallback_branches)
+{
+    auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("InplaceIndexAddWithSorted");
+    ASSERT_NE(impl, nullptr);
+    auto tilingFunc = impl->tiling;
+    ASSERT_NE(tilingFunc, nullptr);
+
+    struct LocalCompileInfo {
+        int32_t totalCoreNum = 64;
+        uint64_t ubSizePlatForm = 196608;
+        uint64_t workspaceSize = 0;
+    };
+    struct Cfg {
+        std::vector<int64_t> xDims{8, 16};
+        std::vector<int64_t> updatesDims{4, 16};
+        std::vector<int64_t> idxDims{4};
+        std::vector<int64_t> posDims{4};
+        ge::DataType xDataType = ge::DT_FLOAT16;
+        ge::DataType updatesDataType = ge::DT_FLOAT16;
+        ge::DataType indicesDataType = ge::DT_INT32;
+        ge::DataType posDataType = ge::DT_INT32;
+        int64_t axis = 0;
+        bool noPlatform = false;
+        int32_t totalCoreNum = 64;
+        uint64_t ubSize = 196608;
+        ge::graphStatus expect = ge::GRAPH_SUCCESS;
+    };
+    auto makeShape = [](const std::vector<int64_t>& dims) {
+        gert::StorageShape shape;
+        for (auto d : dims) {
+            shape.MutableOriginShape().AppendDim(d);
+            shape.MutableStorageShape().AppendDim(d);
+        }
+        return shape;
+    };
+    auto run = [&](const Cfg& caseCfg) {
+        fe::PlatFormInfos platformInfo;
+        platformInfo.Init();
+        std::map<std::string, std::string> socInfos;
+        std::map<std::string, std::string> aicoreSpec;
+        std::map<std::string, std::string> intrinsics;
+        LocalCompileInfo compileInfo;
+        compileInfo.totalCoreNum = caseCfg.totalCoreNum;
+        compileInfo.ubSizePlatForm = caseCfg.ubSize;
+        if (!caseCfg.noPlatform) {
+            std::string compileInfoString =
+                R"({"hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                    "Intrinsic_fix_pipe_l0c2out": false, "Intrinsic_data_move_l12ub": true,
+                    "Intrinsic_data_move_l0c2ub": true, "Intrinsic_data_move_out2l1_nd2nz": false,
+                    "UB_SIZE": )" +
+                std::to_string(caseCfg.ubSize) +
+                R"(, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                    "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072, "CORE_NUM": 64}})";
+            GetPlatFormInfos(compileInfoString.c_str(), socInfos, aicoreSpec, intrinsics);
+        }
+        auto param = gert::TilingData::CreateCap(4096);
+        auto wsHolder = gert::ContinuousVector::Create<size_t>(4096);
+        gert::StorageShape inputShape = makeShape(caseCfg.xDims);
+        gert::StorageShape srcShape = makeShape(caseCfg.updatesDims);
+        gert::StorageShape indicShape = makeShape(caseCfg.idxDims);
+        gert::StorageShape posShape = makeShape(caseCfg.posDims);
+        gert::StorageShape outputShape = makeShape(caseCfg.xDims);
+        gert::TilingContextFaker faker;
+        faker.SetOpType("InplaceIndexAddWithSorted");
+        faker.NodeIoNum(4, 1)
+            .IrInstanceNum({1, 1, 1, 1})
+            .InputShapes({&inputShape, &srcShape, &indicShape, &posShape})
+            .OutputShapes({&outputShape})
+            .NodeInputTd(0, caseCfg.xDataType, ge::FORMAT_ND, ge::FORMAT_ND)
+            .NodeInputTd(1, caseCfg.updatesDataType, ge::FORMAT_ND, ge::FORMAT_ND)
+            .NodeInputTd(2, caseCfg.indicesDataType, ge::FORMAT_ND, ge::FORMAT_ND)
+            .NodeInputTd(3, caseCfg.posDataType, ge::FORMAT_ND, ge::FORMAT_ND)
+            .NodeOutputTd(0, caseCfg.xDataType, ge::FORMAT_ND, ge::FORMAT_ND);
+        faker.CompileInfo(&compileInfo);
+        faker.NodeAttrs({{"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(caseCfg.axis)}});
+        faker.TilingData(param.get());
+        faker.Workspace(reinterpret_cast<gert::ContinuousVector*>(wsHolder.get()));
+        if (caseCfg.noPlatform) {
+            faker.PlatformInfo(static_cast<const void*>(nullptr));
+        } else {
+            faker.PlatformInfo(reinterpret_cast<char*>(&platformInfo));
+        }
+        auto holder = faker.Build();
+        auto* ctx = holder.GetContext<gert::TilingContext>();
+        ASSERT_NE(ctx, nullptr);
+        if (!caseCfg.noPlatform) {
+            ctx->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+            ctx->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+            ctx->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+            ctx->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+        }
+        EXPECT_EQ(tilingFunc(ctx), caseCfg.expect);
+    };
+
+    Cfg caseCfg;
+    caseCfg.indicesDataType = ge::DT_FLOAT;
+    caseCfg.expect = ge::GRAPH_FAILED;
+    run(caseCfg);
+
+    caseCfg = Cfg();
+    caseCfg.posDataType = ge::DT_FLOAT;
+    caseCfg.expect = ge::GRAPH_FAILED;
+    run(caseCfg);
+
+    caseCfg = Cfg();
+    caseCfg.xDims = {2, 8};
+    caseCfg.updatesDims = {2};
+    caseCfg.expect = ge::GRAPH_FAILED;
+    run(caseCfg);
+
+    caseCfg = Cfg();
+    caseCfg.xDims = {2, 8};
+    caseCfg.updatesDims = {2, 16};
+    caseCfg.expect = ge::GRAPH_FAILED;
+    run(caseCfg);
+
+    caseCfg = Cfg();
+    caseCfg.xDims = {1, 0};
+    caseCfg.updatesDims = {1, 0};
+    caseCfg.idxDims = {1};
+    caseCfg.posDims = {1};
+    caseCfg.expect = ge::GRAPH_FAILED;
+    run(caseCfg);
+
+    caseCfg = Cfg();
+    caseCfg.ubSize = 4096;
+    caseCfg.expect = ge::GRAPH_FAILED;
+    run(caseCfg);
+
+    caseCfg = Cfg();
+    caseCfg.ubSize = 12400;
+    caseCfg.xDims = {1, 1};
+    caseCfg.updatesDims = {1, 1};
+    caseCfg.idxDims = {1};
+    caseCfg.posDims = {1};
+    caseCfg.expect = ge::GRAPH_FAILED;
+    run(caseCfg);
+
+    const int64_t hugeOverflow = std::numeric_limits<int64_t>::max() / 8 + 1;
+    caseCfg = Cfg();
+    caseCfg.xDims = {1, hugeOverflow};
+    caseCfg.updatesDims = {1, hugeOverflow};
+    caseCfg.idxDims = {1};
+    caseCfg.posDims = {1};
+    caseCfg.expect = ge::GRAPH_FAILED;
+    run(caseCfg);
+
+    const int64_t hugeColOverflow = (std::numeric_limits<int64_t>::max() - 16) / 8;
+    caseCfg = Cfg();
+    caseCfg.xDims = {1, hugeColOverflow};
+    caseCfg.updatesDims = {1, hugeColOverflow};
+    caseCfg.idxDims = {1};
+    caseCfg.posDims = {1};
+    caseCfg.expect = ge::GRAPH_FAILED;
+    run(caseCfg);
 }

@@ -3223,3 +3223,430 @@ TEST_F(ScatterTiling, scatter_tiling_invalid_reduce)
     EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
     ExpectSingleErrorReport("EZ0024", {"reduce", "has incorrect value sum", "It should be 'update', 'none' or empty"});
 }
+
+TEST_F(ScatterTiling, scatter_tiling_invalid_input_dtype)
+{
+    gert::StorageShape dataShape = {{4, 8}, {4, 8}};
+    gert::StorageShape indicesShape = {{4}, {4}};
+    gert::StorageShape updateShape = {{4, 8}, {4, 8}};
+    int64_t axis = 1;
+    string reduction = "none";
+    std::vector<gert::StorageShape> outputShapes(1, {{4, 8}, {4, 8}});
+    std::vector<void*> outputShapesRef(1, &outputShapes[0]);
+    string platformInfoString = R"({
+        "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                          "Intrinsic_fix_pipe_l0c2out": false, "Intrinsic_data_move_l12ub": true,
+                          "Intrinsic_data_move_l0c2ub": true, "Intrinsic_data_move_out2l1_nd2nz": false,
+                          "UB_SIZE": 196608, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                          "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                          "cube_core_cnt": 24, "vector_core_cnt": 48, "core_type_list": "CubeCore,VectorCore"}
+                          })";
+    map<string, string> socInfos;
+    map<string, string> aicoreSpec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(platformInfoString.c_str(), socInfos, aicoreSpec, intrinsics);
+    fe::PlatFormInfos platformInfo;
+    platformInfo.Init();
+    struct ScatterKvCompileInfo {
+        int64_t coreNum;
+        int64_t ubSize;
+        bool isRegbase;
+        bool supportDataMovePad;
+    };
+    ScatterKvCompileInfo compileInfo = {48, 196608, true, true};
+    auto param = gert::TilingData::CreateCap(4096);
+    auto workspaceSizeHolder = gert::ContinuousVector::Create<size_t>(4096);
+    auto wsSize = reinterpret_cast<gert::ContinuousVector*>(workspaceSizeHolder.get());
+    ASSERT_NE(param, nullptr);
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("Scatter")
+                      .NodeIoNum(3, 1)
+                      .IrInstanceNum({1, 1, 1})
+                      .InputShapes({&dataShape, &indicesShape, &updateShape})
+                      .OutputShapes(outputShapesRef)
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                      .NodeInputTd(0, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({{"reduction", Ops::NN::AnyValue::CreateFrom<std::string>(reduction)},
+                                  {"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(axis)}})
+                      .TilingData(param.get())
+                      .Workspace(wsSize)
+                      .Build();
+    gert::TilingContext* tilingContext = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tilingContext->GetPlatformInfo(), nullptr);
+    tilingContext->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    tilingContext->GetPlatformInfo()->SetCoreNumByCoreType("VectorCore");
+    tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("Scatter");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->tiling, nullptr);
+    EXPECT_EQ(impl->tiling(tilingContext), ge::GRAPH_FAILED);
+}
+
+TEST_F(ScatterTiling, scatter_deterministic_tiling)
+{
+    gert::StorageShape dataShape = {{8, 4, 256, 4096}, {8, 4, 256, 4096}};
+    gert::StorageShape indicesShape = {{8, 2}, {8, 2}};
+    gert::StorageShape updateShape = {{8, 4, 256, 1}, {8, 4, 256, 1}};
+    int64_t axis = -1;
+    string reduction = "update";
+    std::vector<gert::StorageShape> outputShapes(1, {{8, 4, 256, 4096}, {8, 4, 256, 4096}});
+    std::vector<void*> outputShapesRef(1);
+    for (size_t i = 0; i < outputShapes.size(); ++i) {
+        outputShapesRef[i] = &outputShapes[i];
+    }
+    string platformInfoString = R"({
+        "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                          "Intrinsic_fix_pipe_l0c2out": false, "Intrinsic_data_move_l12ub": true,
+                          "Intrinsic_data_move_l0c2ub": true, "Intrinsic_data_move_out2l1_nd2nz": false,
+                          "UB_SIZE": 196608, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                          "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                          "cube_core_cnt": 24, "vector_core_cnt": 48, "core_type_list": "CubeCore,VectorCore"}
+                          })";
+    map<string, string> socInfos;
+    map<string, string> aicoreSpec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(platformInfoString.c_str(), socInfos, aicoreSpec, intrinsics);
+    fe::PlatFormInfos platformInfo;
+    platformInfo.Init();
+    struct ScatterKvCompileInfo {
+        int64_t coreNum;
+        int64_t ubSize;
+        bool isRegbase;
+        bool supportDataMovePad;
+    };
+    ScatterKvCompileInfo compileInfo = {48, 196608, false, true};
+    std::string opType("Scatter");
+    auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str());
+    ASSERT_NE(impl, nullptr);
+    auto tilingFunc = impl->tiling;
+    ASSERT_NE(tilingFunc, nullptr);
+    auto param = gert::TilingData::CreateCap(4096);
+    auto workspaceSizeHolder = gert::ContinuousVector::Create<size_t>(4096);
+    auto wsSize = reinterpret_cast<gert::ContinuousVector*>(workspaceSizeHolder.get());
+    ASSERT_NE(param, nullptr);
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType(opType)
+                      .NodeIoNum(3, 1)
+                      .IrInstanceNum({1, 1, 1})
+                      .InputShapes({&dataShape, &indicesShape, &updateShape})
+                      .OutputShapes(outputShapesRef)
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                      .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({{"reduction", Ops::NN::AnyValue::CreateFrom<string>(reduction)},
+                                  {"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(axis)}})
+                      .DeterministicInfo(1)
+                      .TilingData(param.get())
+                      .Workspace(wsSize)
+                      .Build();
+    gert::TilingContext* tilingContext = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tilingContext, nullptr);
+    ASSERT_NE(tilingContext->GetPlatformInfo(), nullptr);
+    tilingContext->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    tilingContext->GetPlatformInfo()->SetCoreNumByCoreType("VectorCore");
+    tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    EXPECT_EQ(tilingFunc(tilingContext), ge::GRAPH_SUCCESS);
+}
+
+namespace {
+struct ScatterExtraCfg {
+    std::vector<int64_t> xDims{2, 4, 8, 16};
+    std::vector<int64_t> idxDims{2};
+    std::vector<int64_t> updatesDims{2, 4, 8, 1};
+    int64_t axis = -1;
+    std::string reduction = "none";
+    ge::DataType xDataType = ge::DT_FLOAT16;
+    ge::DataType indicesDataType = ge::DT_INT32;
+    ge::DataType updatesDataType = ge::DT_FLOAT16;
+    bool deterministic = false;
+    bool noPlatform = false;
+    bool nullCompileInfo = false;
+    bool versionInfo = false;
+    ge::graphStatus expect = ge::GRAPH_SUCCESS;
+};
+
+static void RunScatterExtra(const ScatterExtraCfg& cfg)
+{
+    auto makeShape = [](const std::vector<int64_t>& dims) {
+        gert::StorageShape shape;
+        for (auto d : dims) {
+            shape.MutableOriginShape().AppendDim(d);
+            shape.MutableStorageShape().AppendDim(d);
+        }
+        return shape;
+    };
+    gert::StorageShape dataShape = makeShape(cfg.xDims);
+    gert::StorageShape indicesShape = makeShape(cfg.idxDims);
+    gert::StorageShape updateShape = makeShape(cfg.updatesDims);
+    std::vector<gert::StorageShape> outputShapes(1, makeShape(cfg.xDims));
+    std::vector<void*> outputShapesRef(1);
+    for (size_t i = 0; i < outputShapes.size(); ++i) {
+        outputShapesRef[i] = &outputShapes[i];
+    }
+    std::string platformInfoString = R"({
+        "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                          "Intrinsic_fix_pipe_l0c2out": false, "Intrinsic_data_move_l12ub": true,
+                          "Intrinsic_data_move_l0c2ub": true, "Intrinsic_data_move_out2l1_nd2nz": false,
+                          "UB_SIZE": 196608, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                          "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                          "cube_core_cnt": 24, "vector_core_cnt": 48, "core_type_list": "CubeCore,VectorCore"}
+                          })";
+    std::map<std::string, std::string> socInfos;
+    std::map<std::string, std::string> aicoreSpec;
+    std::map<std::string, std::string> intrinsics;
+    GetPlatFormInfos(platformInfoString.c_str(), socInfos, aicoreSpec, intrinsics);
+    std::map<std::string, std::string> socVersionInfos = {{"Short_SoC_version", "Ascend960DT"}, {"NpuArch", "9201"}};
+    fe::PlatFormInfos platformInfo;
+    platformInfo.Init();
+    optiling::ScatterKvCompileInfo compileInfo = {48, 196608};
+    std::string opType("Scatter");
+    auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str());
+    ASSERT_NE(impl, nullptr);
+    auto tilingFunc = impl->tiling;
+    ASSERT_NE(tilingFunc, nullptr);
+    auto param = gert::TilingData::CreateCap(4096);
+    auto wsHolder = gert::ContinuousVector::Create<size_t>(4096);
+    gert::TilingContextFaker faker;
+    faker.SetOpType(opType);
+    faker.NodeIoNum(3, 1)
+        .IrInstanceNum({1, 1, 1})
+        .InputShapes({&dataShape, &indicesShape, &updateShape})
+        .OutputShapes(outputShapesRef)
+        .CompileInfo(cfg.nullCompileInfo ? static_cast<void*>(nullptr) : &compileInfo)
+        .NodeInputTd(0, cfg.xDataType, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeInputTd(1, cfg.indicesDataType, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeInputTd(2, cfg.updatesDataType, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeOutputTd(0, cfg.xDataType, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeAttrs({{"reduction", Ops::NN::AnyValue::CreateFrom<std::string>(cfg.reduction)},
+                    {"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(cfg.axis)}})
+        .DeterministicInfo(cfg.deterministic ? 1 : 0)
+        .TilingData(param.get())
+        .Workspace(reinterpret_cast<gert::ContinuousVector*>(wsHolder.get()));
+    if (cfg.noPlatform) {
+        faker.PlatformInfo(static_cast<const void*>(nullptr));
+    } else {
+        faker.PlatformInfo(reinterpret_cast<char*>(&platformInfo));
+    }
+    auto holder = faker.Build();
+    auto* ctx = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(ctx, nullptr);
+    if (!cfg.noPlatform) {
+        ctx->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+        ctx->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+        ctx->GetPlatformInfo()->SetCoreNumByCoreType("VectorCore");
+        ctx->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+        if (cfg.versionInfo) {
+            ctx->GetPlatformInfo()->SetPlatformRes("version", socVersionInfos);
+        }
+    }
+    EXPECT_EQ(tilingFunc(ctx), cfg.expect);
+}
+} // namespace
+
+TEST_F(ScatterTiling, scatter_extra_error_and_special_branches)
+{
+    ScatterExtraCfg caseCfg;
+    caseCfg.indicesDataType = ge::DT_FLOAT;
+    caseCfg.expect = ge::GRAPH_FAILED;
+    RunScatterExtra(caseCfg);
+
+    caseCfg = ScatterExtraCfg();
+    caseCfg.updatesDataType = ge::DT_DOUBLE;
+    caseCfg.expect = ge::GRAPH_FAILED;
+    RunScatterExtra(caseCfg);
+
+    caseCfg = ScatterExtraCfg();
+    caseCfg.xDataType = ge::DT_FLOAT;
+    caseCfg.updatesDataType = ge::DT_FLOAT16;
+    caseCfg.expect = ge::GRAPH_FAILED;
+    RunScatterExtra(caseCfg);
+
+    caseCfg = ScatterExtraCfg();
+    caseCfg.xDims = {4, 4, 4, 4};
+    caseCfg.idxDims = {2, 2, 2};
+    caseCfg.updatesDims = {2, 2, 1, 4};
+    caseCfg.expect = ge::GRAPH_FAILED;
+    RunScatterExtra(caseCfg);
+
+    caseCfg = ScatterExtraCfg();
+    caseCfg.xDims = {4, 4, 4, 4};
+    caseCfg.idxDims = {2};
+    caseCfg.updatesDims = {2, 4, 4};
+    caseCfg.expect = ge::GRAPH_FAILED;
+    RunScatterExtra(caseCfg);
+
+    caseCfg = ScatterExtraCfg();
+    caseCfg.xDims = {0, 4, 2, 2};
+    caseCfg.idxDims = {0};
+    caseCfg.updatesDims = {0, 4, 1, 2};
+    caseCfg.expect = ge::GRAPH_FAILED;
+    RunScatterExtra(caseCfg);
+
+    caseCfg = ScatterExtraCfg();
+    caseCfg.xDims = {4, 4, 4, 4};
+    caseCfg.idxDims = {2, 3};
+    caseCfg.updatesDims = {2, 4, 1, 4};
+    caseCfg.expect = ge::GRAPH_FAILED;
+    RunScatterExtra(caseCfg);
+
+    caseCfg = ScatterExtraCfg();
+    caseCfg.xDims = {4, 4, 4, 4};
+    caseCfg.idxDims = {2, 2};
+    caseCfg.updatesDims = {3, 4, 1, 4};
+    caseCfg.axis = -2;
+    caseCfg.expect = ge::GRAPH_FAILED;
+    RunScatterExtra(caseCfg);
+
+    caseCfg = ScatterExtraCfg();
+    caseCfg.xDims = {4, 4, 4, 4};
+    caseCfg.idxDims = {5, 2};
+    caseCfg.updatesDims = {5, 4, 1, 4};
+    caseCfg.axis = -2;
+    caseCfg.expect = ge::GRAPH_FAILED;
+    RunScatterExtra(caseCfg);
+
+    caseCfg = ScatterExtraCfg();
+    caseCfg.xDims = {4, 4, 4, 4};
+    caseCfg.idxDims = {2, 2};
+    caseCfg.updatesDims = {2, 5, 1, 4};
+    caseCfg.axis = -2;
+    caseCfg.expect = ge::GRAPH_FAILED;
+    RunScatterExtra(caseCfg);
+
+    caseCfg = ScatterExtraCfg();
+    caseCfg.xDims = {4, 4, 4, 6};
+    caseCfg.idxDims = {2, 2};
+    caseCfg.updatesDims = {2, 4, 1, 5};
+    caseCfg.axis = -2;
+    caseCfg.expect = ge::GRAPH_FAILED;
+    RunScatterExtra(caseCfg);
+
+    caseCfg = ScatterExtraCfg();
+    caseCfg.xDims = {1, 1, 8, 8192};
+    caseCfg.idxDims = {1};
+    caseCfg.updatesDims = {1, 1, 8, 8192};
+    caseCfg.axis = -2;
+    RunScatterExtra(caseCfg);
+
+    caseCfg = ScatterExtraCfg();
+    caseCfg.xDims = {1, 1536, 1, 1};
+    caseCfg.idxDims = {1};
+    caseCfg.updatesDims = {1, 1536, 1, 1};
+    caseCfg.axis = -2;
+    RunScatterExtra(caseCfg);
+
+    caseCfg = ScatterExtraCfg();
+    caseCfg.xDims = {4, 4, 4, 5000000};
+    caseCfg.idxDims = {4, 2};
+    caseCfg.updatesDims = {4, 4, 1, 5000000};
+    caseCfg.axis = -2;
+    caseCfg.deterministic = true;
+    RunScatterExtra(caseCfg);
+
+    caseCfg = ScatterExtraCfg();
+    caseCfg.xDims = {1, 1, 8, 8192};
+    caseCfg.idxDims = {1};
+    caseCfg.updatesDims = {1, 1, 8, 8192};
+    caseCfg.axis = -2;
+    caseCfg.versionInfo = true;
+    RunScatterExtra(caseCfg);
+
+    caseCfg = ScatterExtraCfg();
+    caseCfg.xDims = {1, 1, 60000, 1};
+    caseCfg.idxDims = {1};
+    caseCfg.updatesDims = {1, 1, 60000, 1};
+    caseCfg.axis = -2;
+    caseCfg.versionInfo = true;
+    RunScatterExtra(caseCfg);
+
+    caseCfg = ScatterExtraCfg();
+    caseCfg.xDims = {1, 1, 1, 4};
+    caseCfg.idxDims = {1};
+    caseCfg.updatesDims = {1, 1, 1, 4};
+    caseCfg.axis = -2;
+    caseCfg.xDataType = ge::DT_INT8;
+    caseCfg.updatesDataType = ge::DT_INT8;
+    caseCfg.indicesDataType = ge::DT_INT64;
+    RunScatterExtra(caseCfg);
+
+    caseCfg = ScatterExtraCfg();
+    caseCfg.xDims = {1, 1, 1, 2};
+    caseCfg.idxDims = {1};
+    caseCfg.updatesDims = {1, 1, 1, 2};
+    caseCfg.axis = -2;
+    caseCfg.xDataType = ge::DT_INT8;
+    caseCfg.updatesDataType = ge::DT_INT8;
+    caseCfg.indicesDataType = ge::DT_INT64;
+    RunScatterExtra(caseCfg);
+
+    caseCfg = ScatterExtraCfg();
+    caseCfg.xDims = {2147483648LL, 1, 1, 4};
+    caseCfg.idxDims = {2147483648LL};
+    caseCfg.updatesDims = {2147483648LL, 1, 1, 4};
+    caseCfg.axis = -2;
+    caseCfg.xDataType = ge::DT_INT8;
+    caseCfg.updatesDataType = ge::DT_INT8;
+    caseCfg.indicesDataType = ge::DT_INT32;
+    RunScatterExtra(caseCfg);
+
+    caseCfg = ScatterExtraCfg();
+    caseCfg.xDims = {2147483648LL, 1, 1, 2};
+    caseCfg.idxDims = {2147483648LL};
+    caseCfg.updatesDims = {2147483648LL, 1, 1, 2};
+    caseCfg.axis = -2;
+    caseCfg.xDataType = ge::DT_INT8;
+    caseCfg.updatesDataType = ge::DT_INT8;
+    caseCfg.indicesDataType = ge::DT_INT32;
+    RunScatterExtra(caseCfg);
+
+    caseCfg = ScatterExtraCfg();
+    caseCfg.xDims = {2147483648LL, 1, 1, 4};
+    caseCfg.idxDims = {2147483648LL};
+    caseCfg.updatesDims = {2147483648LL, 1, 1, 4};
+    caseCfg.axis = -2;
+    caseCfg.xDataType = ge::DT_INT8;
+    caseCfg.updatesDataType = ge::DT_INT8;
+    caseCfg.indicesDataType = ge::DT_INT64;
+    RunScatterExtra(caseCfg);
+
+    caseCfg = ScatterExtraCfg();
+    caseCfg.xDims = {2147483648LL, 1, 1, 2};
+    caseCfg.idxDims = {2147483648LL};
+    caseCfg.updatesDims = {2147483648LL, 1, 1, 2};
+    caseCfg.axis = -2;
+    caseCfg.xDataType = ge::DT_INT8;
+    caseCfg.updatesDataType = ge::DT_INT8;
+    caseCfg.indicesDataType = ge::DT_INT64;
+    RunScatterExtra(caseCfg);
+
+    caseCfg = ScatterExtraCfg();
+    caseCfg.xDims = {2147483648LL, 1, 1, 16};
+    caseCfg.idxDims = {2147483648LL};
+    caseCfg.updatesDims = {2147483648LL, 1, 1, 16};
+    caseCfg.axis = -2;
+    caseCfg.xDataType = ge::DT_INT8;
+    caseCfg.updatesDataType = ge::DT_INT8;
+    caseCfg.indicesDataType = ge::DT_INT64;
+    caseCfg.versionInfo = true;
+    RunScatterExtra(caseCfg);
+
+    caseCfg = ScatterExtraCfg();
+    caseCfg.xDims = {2147483648LL, 1, 1, 8};
+    caseCfg.idxDims = {2147483648LL};
+    caseCfg.updatesDims = {2147483648LL, 1, 1, 8};
+    caseCfg.axis = -2;
+    caseCfg.xDataType = ge::DT_INT8;
+    caseCfg.updatesDataType = ge::DT_INT8;
+    caseCfg.indicesDataType = ge::DT_INT64;
+    caseCfg.versionInfo = true;
+    RunScatterExtra(caseCfg);
+}
