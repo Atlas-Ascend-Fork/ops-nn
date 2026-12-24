@@ -44,7 +44,7 @@
      x = x[ : sum, : ]
      $$
 
-     其中sum表示group_index的所有元素之和。当不输入group_index时，跳过该步骤。
+     其中sum表示group_index的所有元素之和。当不输入group_index时，跳过该步骤。输出中未被截取覆盖的行（pre轴的第sum至第pre-1行）补0。
 
   3. 根据输入参数interleaved，对x进行切分，公式如下：
 

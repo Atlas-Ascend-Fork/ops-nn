@@ -43,7 +43,7 @@
   \end{cases}
   $$
 
-  输入为INT32时，计算结果截断后转换为INT32输出。
+  输入为INT32时，升精度到FLOAT32计算，计算结果截断后转换为INT32输出。
 
 ## 函数原型
 
@@ -385,6 +385,7 @@ aclnnStatus aclnnInplaceHardsigmoid(
 
 - 确定性计算：
   - aclnnHardsigmoid&aclnnInplaceHardsigmoid默认确定性实现。
+- 支持空Tensor（元素个数为0），此时第一段接口返回workspaceSize为0，执行段不写出out。
 
 ## 调用示例
 

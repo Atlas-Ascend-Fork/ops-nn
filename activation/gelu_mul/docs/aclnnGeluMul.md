@@ -263,8 +263,7 @@ aclnnStatus aclnnGeluMul(
 
 - 确定性计算：
   - aclnnGeluMul默认确定性实现。
-
-- 典型场景最后一维为16的倍数，当最后一维为非32字节对齐时，建议走小算子拼接逻辑。
+- 支持空Tensor，空Tensor时第一段接口直接返回（workspaceSize为0），不执行approximate与末维等校验，执行段不写出out。
 
 ## 调用示例
 

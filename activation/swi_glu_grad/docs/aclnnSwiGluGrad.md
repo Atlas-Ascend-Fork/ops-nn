@@ -100,7 +100,7 @@ aclnnStatus aclnnSwiGluGrad(
       <td>x（aclTensor*）</td>
       <td>输入</td>
       <td>表示待计算的数据，公式中的A和B。</td>
-      <td><ul><li>不支持空Tensor。</li><li>Tensor的维度必须大于0，shape中除dim维外，其它维的大小跟yGrad一样，dim维的大小是yGrad的两倍。</li><li>shape不支持非64字节对齐。</li></ul></td>
+      <td><ul><li>不支持空Tensor。</li><li>Tensor的维度必须大于0，shape中除dim维外，其它维的大小跟yGrad一样，dim维的大小是yGrad的两倍。</li></ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT32</td>
       <td>ND</td>
       <td>1-8</td>
@@ -152,6 +152,9 @@ aclnnStatus aclnnSwiGluGrad(
     <!-- npu="310p" id7 -->
     - <term>Atlas推理系列产品</term>：数据类型支持FLOAT16、FLOAT32。
     <!-- end id7 -->
+    <!-- npu="310p" id9 -->
+    - <term>Atlas推理系列产品</term>：要求x的shape 64字节对齐。
+    <!-- end id9 -->
 
 - **返回值：**
 
@@ -183,8 +186,8 @@ aclnnStatus aclnnSwiGluGrad(
       <td>yGrad或x或out的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
-      <td rowspan="3">ACLNN_ERR_INNER_TILING_ERROR</td>
-      <td rowspan="3">561002</td>
+      <td rowspan="5">ACLNN_ERR_INNER_TILING_ERROR</td>
+      <td rowspan="5">561002</td>
       <td>dim不在取值范围内，或x在dim维的大小不能被2整除。</td>
     </tr>
     <tr>
@@ -192,6 +195,12 @@ aclnnStatus aclnnSwiGluGrad(
     </tr>
     <tr>
       <td>yGrad与x在非dim维的大小不一致，或yGrad在dim维的大小不等于x在该维大小的一半。</td>
+    </tr>
+    <tr>
+      <td>x的维度数不在1-8范围内。</td>
+    </tr>
+    <tr>
+      <td>yGrad或x为空Tensor。</td>
     </tr>
   </tbody></table>
 

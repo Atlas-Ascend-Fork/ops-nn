@@ -18,7 +18,7 @@
 - <term>Atlas 200I/500 A2推理产品</term>：不支持
 <!-- end id4 -->
 <!-- npu="310p" id5 -->
-- <term>Atlas推理系列产品</term>：不支持
+- <term>Atlas推理系列产品</term>：支持
 <!-- end id5 -->
 <!-- npu="910" id6 -->
 - <term>Atlas训练系列产品</term>：支持
@@ -123,8 +123,8 @@ aclnnStatus aclnnLogSigmoid(
   </tbody>
   </table>
 
-   <!-- npu="910" id7 -->
-   - <term>Atlas训练系列产品</term>：数据类型支持FLOAT、FLOAT16。
+   <!-- npu="910,310p" id7 -->
+   - <term>Atlas推理系列产品</term>、<term>Atlas训练系列产品</term>：数据类型支持FLOAT、FLOAT16。
    <!-- end id7 -->
 
 - **返回值：**
@@ -211,6 +211,7 @@ aclnnStatus aclnnLogSigmoid(
 
 - 确定性计算：
   - aclnnLogSigmoid默认确定性实现。
+- 支持空Tensor（元素个数为0），此时第一段接口返回workspaceSize为0，执行段不写出out。
 
 ## 调用示例
 

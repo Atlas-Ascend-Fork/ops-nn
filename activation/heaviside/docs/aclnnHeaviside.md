@@ -162,12 +162,15 @@ aclnnStatus aclnnHeaviside(
       <td>传入的输入参数（input、values）或输出参数out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="5">161002</td>
+      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="6">161002</td>
       <td>输入/输出参数的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
       <td>输入参数input和values的数据类型不一致。</td>
+    </tr>
+    <tr>
+      <td>输出参数out的数据类型与输入参数input不一致。</td>
     </tr>
     <tr>
       <td>输入参数input和values的shape无法做Broadcast。</td>

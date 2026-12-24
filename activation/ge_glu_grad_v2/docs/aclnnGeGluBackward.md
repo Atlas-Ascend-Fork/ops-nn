@@ -210,12 +210,24 @@ aclnnStatus aclnnGeGluBackward(
       <td>参数gradOutput、self、gelu、gradInput为空指针。</td>
     </tr>
     <tr>
-      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="4">161002</td>
+      <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="8">161002</td>
       <td>参数gradOutput、self、gelu、gradInput的数据类型不在支持的范围内。</td>
     </tr>
     <tr>
-      <td>参数gradOutput、self、gelu、gradInput的shape不满足要求。</td>
+      <td>参数gradOutput、self、gelu、gradInput的shape不满足要求，具体包括：</td>
+    </tr>
+    <tr>
+      <td>gradOutput在dim维上的维度不是self的一半（self在dim维上的维度为奇数时无法对半切分）。</td>
+    </tr>
+    <tr>
+      <td>gradOutput与self除dim维外的维度不一致，或维度数与self不同。</td>
+    </tr>
+    <tr>
+      <td>gelu的shape与gradOutput不一致。</td>
+    </tr>
+    <tr>
+      <td>gradInput的shape与self不一致。</td>
     </tr>
     <tr>
       <td>当self.dim()=0时，参数dim的取值范围不在[-1, 0]内；当self.dim()>0时，参数dim的取值范围不在[-self.dim(), self.dim()-1]内。</td>

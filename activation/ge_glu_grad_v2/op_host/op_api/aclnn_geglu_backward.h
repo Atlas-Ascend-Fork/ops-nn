@@ -51,9 +51,8 @@ extern "C" {
  * @param [in] gelu：计算输入，npu
  * device侧的aclTensor，数据类型支持FLOAT16、FLOAT32、BFLOAT16，shape需要与gradOutput一样，支持非连续的Tensor，
  * 数据格式支持ND。
- * @param [in] dim: 计算属性，host侧的整数，数据类型支持INT64，当前取值只支持-1。
- * @param [in] approximate: 计算属性，host侧的整数，数据类型支持INT64，取值范围是0('none')、1('tanh') ，当前取值只支持
- * 1('tanh') 。
+ * @param [in] dim: 计算属性，host侧的整数，数据类型支持INT64，取值范围为[-self.dim(), self.dim()-1]。
+ * @param [in] approximate: 计算属性，host侧的整数，数据类型支持INT64，取值范围是0('none')、1('tanh')。
  * @param [out] gradInput：计算输出，npu
  * device侧的aclTensor，数据类型支持FLOAT16、FLOAT32、BFLOAT16，shape需要与self一样，支持非连续的Tensor，
  * 数据格式支持ND。
@@ -78,9 +77,8 @@ ACLNN_API aclnnStatus aclnnGeGluBackwardGetWorkspaceSize(const aclTensor* gradOu
  * @param [in] gelu：计算输入，npu
  * device侧的aclTensor，数据类型支持FLOAT16、FLOAT32、BFLOAT16，shape需要与gradOutput一样，支持非连续的Tensor，
  * 数据格式支持ND。
- * @param [in] dim: 计算属性，host侧的整数，数据类型支持INT64，当前取值只支持-1。
- * @param [in] approximate: 计算属性，host侧的整数，数据类型支持INT64，取值范围是0('none')、1('tanh') ，当前取值只支持
- * 1('tanh') 。
+ * @param [in] dim: 计算属性，host侧的整数，数据类型支持INT64，取值范围为[-self.dim(), self.dim()-1]。
+ * @param [in] approximate: 计算属性，host侧的整数，数据类型支持INT64，取值范围是0('none')、1('tanh')。
  * @param [in] activateLeft:
  * 计算属性，host侧的布尔值，表示激活函数操作数据块的方向，默认值为false，表示对右边做activate。
  * @param [out] gradInput：计算输出，npu

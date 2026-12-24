@@ -33,25 +33,19 @@
   Gelu正向（其中x可以为标量或者Tensor）：
 
   $$
-  Gelu(x)=x \cdot \Phi(x)=x/2 \cdot [1+erf(x/\sqrt{2})]
-  $$
-
-  其中erf的计算公式为：
-
-  $$
-  erf(x)=\frac{2}{\sqrt \pi}\sum^{\infty}_{n=0}{\frac{(-1)^n \cdot x^{2n+1}}{n! \cdot (2n+1)}}
+  Gelu(x)=0.5x(1+tanh(\sqrt{2/\pi}(x+0.044715x^3)))
   $$
 
   gradInput和gradOutput的关系可以表示为：
 
   $$
-  gradInput = gradOutput \cdot (\frac{1}{2}+\frac{1}{2} \cdot erf(\frac{x}{\sqrt2})+\frac{x}{\sqrt{2\pi}} \cdot e^{-\frac{x^2}{2}})
+  gradInput = gradOutput \cdot (\frac{1}{2}(1+tanh(inner))+\frac{1}{2}x \cdot (1-tanh^2(inner)) \cdot \sqrt{2/\pi} \cdot (1+3 \cdot 0.044715x^2))
   $$
 
-  Gelu近似计算公式为：
+  其中：
 
   $$
-  Gelu(x)=0.5x(1+tanh(\sqrt{2/\pi}(x+0.044715x^3)))
+  inner=\sqrt{2/\pi}(x+0.044715x^3)
   $$
 
 ## 函数原型

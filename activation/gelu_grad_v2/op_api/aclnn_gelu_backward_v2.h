@@ -21,14 +21,15 @@ extern "C" {
  * @brief aclnnGeluBackwardV2的第一段接口，根据具体的计算流程，计算workspace大小。
  * @domain aclnn_ops_train
  * 算子功能：完成Gelu的反向。
- * @param [in] gradOutput：反向传播的梯度值，即上一层的输出梯度，和正向输出的shape一致。
+ * @param [in] gradOutput：反向传播的梯度值，即上一层的输出梯度，shape需要和self满足broadcast关系。
  * npu device侧的aclTensor，数据类型支持FLOAT16、FLOAT32、BFLOAT16类型，
  * 数据格式支持FRACTAL_NZ，NC1HWC0,ND，支持非连续的Tensor。
- * @param [in] self：gelu的输出值。
+ * @param [in] self：Gelu的正向输入值，shape需要和gradOutput满足broadcast关系。
  * npu device侧的aclTensor，数据类型支持FLOAT16、FLOAT32、BFLOAT16类型，
  * 数据格式支持FRACTAL_NZ，NC1HWC0,ND，支持非连续的Tensor。
  * @param [in] approximate: gelu_backward计算的入参，指定高斯近似算法，可配置为"none"或"tanh"。
- * @param [out] gradInput：gelu_backward的输出，为输入的梯度值，即对输入进行求导后的结果。
+ * @param [out] gradInput：gelu_backward的输出，为输入的梯度值，即对输入进行求导后的结果，
+ * shape为gradOutput和self进行Broadcast后的shape。
  * npu device侧的aclTensor，数据类型支持FLOAT16、FLOAT32、BFLOAT16类型，
  * 数据格式支持FRACTAL_NZ，NC1HWC0,ND，支持非连续的Tensor。
  * @param [out] workspace_size: 返回用户需要在npu device侧申请的workspace大小。
