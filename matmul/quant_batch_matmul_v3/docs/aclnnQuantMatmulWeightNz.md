@@ -472,6 +472,9 @@ aclnnStatus aclnnQuantMatmulWeightNz(
 
 ## 约束说明
 
+- 对于非空x2，第一段接口依据逻辑shape、stride、transposeX2和适用的打包规则，检查NZ存储shape的维数和各轴大小。即使元素总数相同，未通过此项检查也会返回`ACLNN_ERR_PARAM_INVALID`（161002）。
+- x2的形状检查以张量描述为依据。调用方须按对应产品和量化模式准备NZ权重数据，确保实际排布与逻辑shape、stride、存储分块和transposeX2一致，并确认权重数据符合预期的转置方向。
+
 - 确定性说明：
   - aclnnQuantMatmulWeightNz默认确定性实现。
 

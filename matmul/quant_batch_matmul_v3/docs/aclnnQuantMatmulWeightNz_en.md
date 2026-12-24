@@ -472,6 +472,9 @@ aclnnStatus aclnnQuantMatmulWeightNz(
 
 ## Constraints
 
+- For nonempty x2, the first-stage API checks the rank and axis sizes of the NZ storage shape using the logical shape, strides, transposeX2, and applicable packing rules. If this check fails, the API returns `ACLNN_ERR_PARAM_INVALID` (161002), even if the storage shape has the expected number of elements.
+- Shape validation for x2 uses the tensor descriptor. The caller must prepare NZ weight data for the applicable product and quantization mode, ensure that the actual layout agrees with the logical shape, strides, storage blocks, and transposeX2, and verify that the weight data has the intended transpose direction.
+
 - Determinism:
   - aclnnQuantMatmulWeightNz defaults to a deterministic implementation.
 

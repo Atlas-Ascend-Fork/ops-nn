@@ -803,3 +803,279 @@ INSTANTIATE_TEST_SUITE_P(Arch92S8S4, l2_QuantBatchMatmulWeightNzArch92S8S4_test,
                          [](const testing::TestParamInfo<Arch92S8S4Param>& info) { return info.param.caseName; });
 
 INSTANTIATE_TEST_SUITE_P(QuantBatchMatmulWeightNz, l2_QuantBatchMatmulWeightNz_test, testing::ValuesIn(GetParams()));
+
+constexpr bool kNoTranspose = false;
+constexpr int64_t kUngroupedQuantGroupSize = 0;
+constexpr int64_t kX2ViewOffset = 0;
+
+TEST(QuantBatchMatmulWeightNzStorageShape, InnerAxisSwappedStorageRejectedOnDav2201)
+{
+    // Issue 11741 S1a: x1 INT8[M, K] ND, x2 INT8[K, N] FRACTAL_NZ, x2Scale UINT64[N], out FLOAT16[M, N].
+    constexpr int64_t kActivationM = 8;
+    constexpr int64_t kSharedK = 32;
+    constexpr int64_t kWeightN = 32;
+    constexpr int64_t kContiguousInnerStride = 1;
+    // INT8 NZ layout is [N1, K1, 16, K0]; N1 = ceil(N / K0) and K1 = ceil(K / 16).
+    constexpr int64_t kNzK0Value = 32;
+    constexpr int64_t kNzPenultimateDim = 16;
+    constexpr int64_t kNzN1 = (kWeightN + kNzK0Value - 1) / kNzK0Value;
+    constexpr int64_t kNzK1 = (kSharedK + kNzPenultimateDim - 1) / kNzPenultimateDim;
+    // Legal storage matches the derived NZ shape axis by axis.
+    const std::vector<int64_t> legalStorage = {kNzN1, kNzK1, kNzPenultimateDim, kNzK0Value};
+    // Wrong-axis storage keeps element count, rank and the K1 axis, swapping only the 16/32 inner axes.
+    const std::vector<int64_t> innerAxisSwappedStorage = {kNzN1, kNzK1, kNzK0Value, kNzPenultimateDim};
+    constexpr int kAclnnErrParamInvalidCode = 161002;
+
+    op::NpuArchManager archManager(NpuArch::DAV_2201);
+
+    const TensorDesc x1Desc({kActivationM, kSharedK}, ACL_INT8, ACL_FORMAT_ND, {kSharedK, kContiguousInnerStride});
+    const TensorDesc x2ScaleDesc({kWeightN}, ACL_UINT64, ACL_FORMAT_ND, {kContiguousInnerStride});
+    const TensorDesc outDesc({kActivationM, kWeightN}, ACL_FLOAT16, ACL_FORMAT_ND, {kWeightN, kContiguousInnerStride});
+
+    const auto queryWorkspaceSize = [&](const std::vector<int64_t>& x2StorageShape) -> aclnnStatus {
+        const TensorDesc x2Desc({kSharedK, kWeightN}, ACL_INT8, ACL_FORMAT_FRACTAL_NZ,
+                                {kWeightN, kContiguousInnerStride}, kX2ViewOffset, x2StorageShape);
+        auto ut = OP_API_UT(aclnnQuantMatmulWeightNz,
+                            INPUT(x1Desc, x2Desc, nullptr, x2ScaleDesc, nullptr, nullptr, nullptr, nullptr, nullptr,
+                                  kNoTranspose, kNoTranspose, kUngroupedQuantGroupSize),
+                            OUTPUT(outDesc));
+        uint64_t workspaceSize = 0;
+        return ut.TestGetWorkspaceSize(&workspaceSize);
+    };
+
+    EXPECT_EQ(queryWorkspaceSize(legalStorage), ACLNN_SUCCESS);
+    EXPECT_EQ(queryWorkspaceSize(innerAxisSwappedStorage), kAclnnErrParamInvalidCode);
+}
+
+TEST(QuantBatchMatmulWeightNzStorageShape, AxisMismatchRejectedForTwoDimWeightOnDav2201)
+{
+    // Issue 11741 S1b group A: same descriptors as S1a, only the x2 storage differs.
+    constexpr int64_t kActivationM = 8;
+    constexpr int64_t kSharedK = 32;
+    constexpr int64_t kWeightN = 32;
+    constexpr int64_t kContiguousInnerStride = 1;
+    constexpr int64_t kNzK0Value = 32;
+    constexpr int64_t kNzPenultimateDim = 16;
+    constexpr int64_t kNzK1 = (kSharedK + kNzPenultimateDim - 1) / kNzPenultimateDim;
+    constexpr int kAclnnErrParamInvalidCode = 161002;
+
+    // Repro cases: element count, rank and the K1 axis stay, other axes differ from the derived NZ shape.
+    constexpr int64_t kA2OuterBlocks = 2;
+    constexpr int64_t kA3OuterBlocks = 4;
+    constexpr int64_t kA3InnerDim = 8;
+    const std::vector<int64_t> a2Storage = {kA2OuterBlocks, kNzK1, kNzPenultimateDim, kNzPenultimateDim};
+    const std::vector<int64_t> a3Storage = {kA3OuterBlocks, kNzK1, kNzPenultimateDim, kA3InnerDim};
+    // Guard-only cases: the K1 axis or the rank already differs, so the baseline rejects them as well.
+    // They are regression guards and are not repro evidence for this defect.
+    constexpr int64_t kA4OuterBlocks = 2;
+    constexpr int64_t kA4InnerBlocks = 1;
+    const std::vector<int64_t> a4Storage = {kA4OuterBlocks, kA4InnerBlocks, kNzPenultimateDim, kNzK0Value};
+    const std::vector<int64_t> a5Storage = {kSharedK, kWeightN};
+
+    op::NpuArchManager archManager(NpuArch::DAV_2201);
+
+    const TensorDesc x1Desc({kActivationM, kSharedK}, ACL_INT8, ACL_FORMAT_ND, {kSharedK, kContiguousInnerStride});
+    const TensorDesc x2ScaleDesc({kWeightN}, ACL_UINT64, ACL_FORMAT_ND, {kContiguousInnerStride});
+    const TensorDesc outDesc({kActivationM, kWeightN}, ACL_FLOAT16, ACL_FORMAT_ND, {kWeightN, kContiguousInnerStride});
+
+    const auto queryWorkspaceSize = [&](const std::vector<int64_t>& x2StorageShape) -> aclnnStatus {
+        const TensorDesc x2Desc({kSharedK, kWeightN}, ACL_INT8, ACL_FORMAT_FRACTAL_NZ,
+                                {kWeightN, kContiguousInnerStride}, kX2ViewOffset, x2StorageShape);
+        auto ut = OP_API_UT(aclnnQuantMatmulWeightNz,
+                            INPUT(x1Desc, x2Desc, nullptr, x2ScaleDesc, nullptr, nullptr, nullptr, nullptr, nullptr,
+                                  kNoTranspose, kNoTranspose, kUngroupedQuantGroupSize),
+                            OUTPUT(outDesc));
+        uint64_t workspaceSize = 0;
+        return ut.TestGetWorkspaceSize(&workspaceSize);
+    };
+
+    EXPECT_EQ(queryWorkspaceSize(a2Storage), kAclnnErrParamInvalidCode);
+    EXPECT_EQ(queryWorkspaceSize(a3Storage), kAclnnErrParamInvalidCode);
+    EXPECT_EQ(queryWorkspaceSize(a4Storage), kAclnnErrParamInvalidCode);
+    EXPECT_EQ(queryWorkspaceSize(a5Storage), kAclnnErrParamInvalidCode);
+}
+
+TEST(QuantBatchMatmulWeightNzStorageShape, AxisMismatchRejectedForBatchedWeightOnDav2201)
+{
+    // Issue 11741 S1b group B: batched x2 view, x1 and out carry the same batch dimension.
+    constexpr int64_t kBatch = 2;
+    constexpr int64_t kActivationM = 4;
+    constexpr int64_t kSharedK = 32;
+    constexpr int64_t kWeightN = 96;
+    constexpr int64_t kContiguousInnerStride = 1;
+    constexpr int64_t kNzK0Value = 32;
+    constexpr int64_t kNzPenultimateDim = 16;
+    constexpr int64_t kNzN1 = (kWeightN + kNzK0Value - 1) / kNzK0Value;
+    constexpr int64_t kNzK1 = (kSharedK + kNzPenultimateDim - 1) / kNzPenultimateDim;
+    constexpr int kAclnnErrParamInvalidCode = 161002;
+
+    // Legal storage: [batch, N1, K1, 16, K0], axis by axis equal to the derived NZ shape.
+    const std::vector<int64_t> b0Storage = {kBatch, kNzN1, kNzK1, kNzPenultimateDim, kNzK0Value};
+    // Repro cases: element count, rank and the K1 axis stay, other axes differ from the derived NZ shape.
+    const std::vector<int64_t> b1Storage = {kBatch, kNzN1, kNzK1, kNzK0Value, kNzPenultimateDim};
+    constexpr int64_t kB2BatchAxis = 3;
+    constexpr int64_t kB2OuterBlocks = 2;
+    const std::vector<int64_t> b2Storage = {kB2BatchAxis, kB2OuterBlocks, kNzK1, kNzPenultimateDim, kNzK0Value};
+    // Guard-only case: the K1 axis already differs, so the baseline rejects it as well.
+    // It is a regression guard and is not repro evidence for this defect.
+    constexpr int64_t kB3InnerBlocks = 3;
+    const std::vector<int64_t> b3Storage = {kBatch, kNzK1, kB3InnerBlocks, kNzPenultimateDim, kNzK0Value};
+
+    op::NpuArchManager archManager(NpuArch::DAV_2201);
+
+    const TensorDesc x1Desc({kBatch, kActivationM, kSharedK}, ACL_INT8, ACL_FORMAT_ND,
+                            {kActivationM * kSharedK, kSharedK, kContiguousInnerStride});
+    const TensorDesc x2ScaleDesc({kWeightN}, ACL_UINT64, ACL_FORMAT_ND);
+    const TensorDesc outDesc({kBatch, kActivationM, kWeightN}, ACL_FLOAT16, ACL_FORMAT_ND,
+                             {kActivationM * kWeightN, kWeightN, kContiguousInnerStride});
+
+    const auto queryWorkspaceSize = [&](const std::vector<int64_t>& x2StorageShape) -> aclnnStatus {
+        const TensorDesc x2Desc({kBatch, kSharedK, kWeightN}, ACL_INT8, ACL_FORMAT_FRACTAL_NZ,
+                                {kSharedK * kWeightN, kWeightN, kContiguousInnerStride}, kX2ViewOffset, x2StorageShape);
+        auto ut = OP_API_UT(aclnnQuantMatmulWeightNz,
+                            INPUT(x1Desc, x2Desc, nullptr, x2ScaleDesc, nullptr, nullptr, nullptr, nullptr, nullptr,
+                                  kNoTranspose, kNoTranspose, kUngroupedQuantGroupSize),
+                            OUTPUT(outDesc));
+        uint64_t workspaceSize = 0;
+        return ut.TestGetWorkspaceSize(&workspaceSize);
+    };
+
+    EXPECT_EQ(queryWorkspaceSize(b0Storage), ACLNN_SUCCESS);
+    EXPECT_EQ(queryWorkspaceSize(b1Storage), kAclnnErrParamInvalidCode);
+    EXPECT_EQ(queryWorkspaceSize(b2Storage), kAclnnErrParamInvalidCode);
+    EXPECT_EQ(queryWorkspaceSize(b3Storage), kAclnnErrParamInvalidCode);
+}
+
+TEST(QuantBatchMatmulWeightNzStorageShape, AxisMismatchRejectedOnDav3510)
+{
+    // Issue 11741 S1b group C: per-tensor x2Scale with BF16 out, legal on DAV_3510 only.
+    constexpr int64_t kActivationM = 4;
+    constexpr int64_t kSharedK = 32;
+    constexpr int64_t kWeightN = 64;
+    constexpr int64_t kContiguousInnerStride = 1;
+    constexpr int64_t kPerTensorScaleElements = 1;
+    constexpr int64_t kNzK0Value = 32;
+    constexpr int64_t kNzPenultimateDim = 16;
+    constexpr int64_t kNzN1 = (kWeightN + kNzK0Value - 1) / kNzK0Value;
+    constexpr int64_t kNzK1 = (kSharedK + kNzPenultimateDim - 1) / kNzPenultimateDim;
+    constexpr int kAclnnErrParamInvalidCode = 161002;
+
+    // Legal storage: [N1, K1, 16, K0], axis by axis equal to the derived NZ shape.
+    const std::vector<int64_t> c0Storage = {kNzN1, kNzK1, kNzPenultimateDim, kNzK0Value};
+    // Repro case: element count, rank and the K1 axis stay, only the inner axes are swapped.
+    const std::vector<int64_t> c1Storage = {kNzN1, kNzK1, kNzK0Value, kNzPenultimateDim};
+
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+
+    const TensorDesc x1Desc({kActivationM, kSharedK}, ACL_INT8, ACL_FORMAT_ND, {kSharedK, kContiguousInnerStride});
+    const TensorDesc x2ScaleDesc({kPerTensorScaleElements}, ACL_UINT64, ACL_FORMAT_ND);
+    const TensorDesc outDesc({kActivationM, kWeightN}, ACL_BF16, ACL_FORMAT_ND, {kWeightN, kContiguousInnerStride});
+
+    const auto queryWorkspaceSize = [&](const std::vector<int64_t>& x2StorageShape) -> aclnnStatus {
+        const TensorDesc x2Desc({kSharedK, kWeightN}, ACL_INT8, ACL_FORMAT_FRACTAL_NZ,
+                                {kWeightN, kContiguousInnerStride}, kX2ViewOffset, x2StorageShape);
+        auto ut = OP_API_UT(aclnnQuantMatmulWeightNz,
+                            INPUT(x1Desc, x2Desc, nullptr, x2ScaleDesc, nullptr, nullptr, nullptr, nullptr, nullptr,
+                                  kNoTranspose, kNoTranspose, kUngroupedQuantGroupSize),
+                            OUTPUT(outDesc));
+        uint64_t workspaceSize = 0;
+        return ut.TestGetWorkspaceSize(&workspaceSize);
+    };
+
+    EXPECT_EQ(queryWorkspaceSize(c0Storage), ACLNN_SUCCESS);
+    EXPECT_EQ(queryWorkspaceSize(c1Storage), kAclnnErrParamInvalidCode);
+}
+
+TEST(QuantBatchMatmulWeightNzStorageShape, PackedFourBitC0_32StorageAcceptedOnDav3510)
+{
+    // Issue 11741 S3: packed 4-bit storage {4,4,16,32} equals the derived NZ shape {2,4,16,64} under the named
+    // C0_32 to C0_64 normalization, which halves the outer block axis and doubles the inner C0 axis.
+    constexpr int64_t kActivationM = 16;
+    constexpr int64_t kSharedK = 64;
+    constexpr int64_t kWeightN = 128;
+    constexpr int64_t kNzPenultimateDim = 16;
+    constexpr int64_t kNzK1 = (kSharedK + kNzPenultimateDim - 1) / kNzPenultimateDim;
+    constexpr int64_t kPackedC0Value = 32;
+    constexpr int64_t kPackedOuterBlocks = (kWeightN + kPackedC0Value - 1) / kPackedC0Value;
+    constexpr int64_t kMxScalePairDim = 2;
+    constexpr int64_t kX1ScaleGroupDim = 1;
+    constexpr int64_t kX2ScaleGroupDim = 1;
+    constexpr int64_t kMxGroupSize = 32;
+
+    const std::vector<int64_t> packedStorage = {kPackedOuterBlocks, kNzK1, kNzPenultimateDim, kPackedC0Value};
+
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+
+    const TensorDesc x1Desc({kActivationM, kSharedK}, ACL_FLOAT4_E2M1, ACL_FORMAT_ND);
+    const TensorDesc x1ScaleDesc({kActivationM, kX1ScaleGroupDim, kMxScalePairDim}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND);
+    const TensorDesc x2ScaleDesc({kX2ScaleGroupDim, kWeightN, kMxScalePairDim}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND);
+    const TensorDesc outDesc({kActivationM, kWeightN}, ACL_BF16, ACL_FORMAT_ND);
+    const TensorDesc x2Desc({kSharedK, kWeightN}, ACL_FLOAT4_E2M1, ACL_FORMAT_FRACTAL_NZ, {}, kX2ViewOffset,
+                            packedStorage);
+
+    auto ut = OP_API_UT(aclnnQuantMatmulWeightNz,
+                        INPUT(x1Desc, x2Desc, x1ScaleDesc, x2ScaleDesc, nullptr, nullptr, nullptr, nullptr, nullptr,
+                              kNoTranspose, kNoTranspose, kMxGroupSize),
+                        OUTPUT(outDesc));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+}
+
+constexpr int64_t kMxA8W4K = 128;
+constexpr int64_t kMxA8W4N = 64;
+constexpr int64_t kMxA8W4NzC0 = 32;
+constexpr int64_t kMxA8W4NzBlockRows = 16;
+
+static aclnnStatus QueryDav3510MxA8W4BiasFp16WorkspaceSize(const std::vector<int64_t>& x2StorageShape)
+{
+    // Match the DAV_3510 MX A8W4 FP16 bias and output case in the CSV.
+    constexpr int64_t kActivationM = 16;
+    constexpr int64_t kMxScalePairDim = 2;
+    constexpr int64_t kScaleGroupDim = 2;
+    constexpr int64_t kBiasLeadingDim = 1;
+    constexpr int64_t kMxGroupSize = 32;
+    constexpr bool kTransposeX2 = true;
+
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+
+    const TensorDesc x1Desc({kActivationM, kMxA8W4K}, ACL_FLOAT8_E4M3FN, ACL_FORMAT_ND);
+    const TensorDesc x1ScaleDesc({kActivationM, kScaleGroupDim, kMxScalePairDim}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND);
+    const TensorDesc x2ScaleDesc({kMxA8W4N, kScaleGroupDim, kMxScalePairDim}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND);
+    const TensorDesc biasDesc({kBiasLeadingDim, kMxA8W4N}, ACL_FLOAT16, ACL_FORMAT_ND);
+    const TensorDesc outDesc({kActivationM, kMxA8W4N}, ACL_FLOAT16, ACL_FORMAT_ND);
+    const TensorDesc x2Desc({kMxA8W4N, kMxA8W4K}, ACL_FLOAT4_E2M1, ACL_FORMAT_FRACTAL_NZ, {}, kX2ViewOffset,
+                            x2StorageShape);
+
+    auto ut = OP_API_UT(aclnnQuantMatmulWeightNz,
+                        INPUT(x1Desc, x2Desc, x1ScaleDesc, x2ScaleDesc, nullptr, nullptr, nullptr, nullptr, biasDesc,
+                              kNoTranspose, kTransposeX2, kMxGroupSize),
+                        OUTPUT(outDesc));
+    uint64_t workspaceSize = 0;
+    return ut.TestGetWorkspaceSize(&workspaceSize);
+}
+
+TEST(QuantBatchMatmulWeightNzStorageShape, BlockAxisMismatchRejectedForPackedFourBitOnDav3510)
+{
+    // Storage {2,8,16,32} has different block axes from the derived NZ shape {4,4,16,32}.
+    constexpr int64_t kMismatchOuterBlocks = 2;
+    constexpr int64_t kMismatchInnerBlocks = 8;
+    const std::vector<int64_t> blockAxisMismatchStorage = {kMismatchOuterBlocks, kMismatchInnerBlocks,
+                                                           kMxA8W4NzBlockRows, kMxA8W4NzC0};
+
+    EXPECT_EQ(QueryDav3510MxA8W4BiasFp16WorkspaceSize(blockAxisMismatchStorage), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST(QuantBatchMatmulWeightNzStorageShape, HalfC0StorageRejectedForMxA8W4OnDav3510)
+{
+    constexpr int64_t kOuterKBlocks = (kMxA8W4K + kMxA8W4NzC0 - 1) / kMxA8W4NzC0;
+    constexpr int64_t kOuterNBlocks = (kMxA8W4N + kMxA8W4NzBlockRows - 1) / kMxA8W4NzBlockRows;
+    constexpr int64_t kC0PackingRatio = 2;
+    const std::vector<int64_t> legalStorage = {kOuterKBlocks, kOuterNBlocks, kMxA8W4NzBlockRows, kMxA8W4NzC0};
+    // Doubling the outer K blocks and halving C0 preserves the element count.
+    // This would fit the packing rule without its required derived C0 of 64.
+    const std::vector<int64_t> halvedC0Storage = {kOuterKBlocks * kC0PackingRatio, kOuterNBlocks, kMxA8W4NzBlockRows,
+                                                  kMxA8W4NzC0 / kC0PackingRatio};
+
+    ASSERT_EQ(QueryDav3510MxA8W4BiasFp16WorkspaceSize(legalStorage), ACLNN_SUCCESS);
+    EXPECT_EQ(QueryDav3510MxA8W4BiasFp16WorkspaceSize(halvedC0Storage), ACLNN_ERR_PARAM_INVALID);
+}

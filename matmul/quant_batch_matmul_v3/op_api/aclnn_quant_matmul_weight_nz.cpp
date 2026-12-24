@@ -70,7 +70,54 @@ static op::Shape GetWeightNzShape(const aclTensor* input, bool transpose, bool i
     return weightNzShape;
 }
 
-static bool CheckWeightNzStorageShape(const op::Shape& nzShape, const op::Shape& storageShape)
+// Packed 4-bit weights describe the physical storage with C0=32 while the derived NZ shape uses the
+// element-domain C0=64: the outer block axis halves and the inner C0 axis doubles, other axes stay.
+constexpr int64_t NZ_C0_32_TO_C0_64_RATIO = 2;
+constexpr size_t NZ_OUTER_BLOCK_AXIS_OFFSET = 4;
+constexpr size_t NZ_INNER_C0_AXIS_OFFSET = 1;
+
+static bool IsPackedFourBitDtype(op::DataType x2Dtype)
+{
+    return x2Dtype == op::DataType::DT_INT4 || x2Dtype == op::DataType::DT_FLOAT4_E2M1 ||
+           x2Dtype == Ops::NN::DT_HIFLOAT4;
+}
+
+static bool IsC0_32ToC0_64EquivalentNzStorage(const op::Shape& nzShape, const op::Shape& storageShape)
+{
+    const size_t dimNum = nzShape.GetDimNum();
+    if (dimNum != storageShape.GetDimNum()) {
+        return false;
+    }
+    if (dimNum < NZ_OUTER_BLOCK_AXIS_OFFSET) {
+        return false;
+    }
+    const size_t outerBlockAxis = dimNum - NZ_OUTER_BLOCK_AXIS_OFFSET;
+    const size_t innerC0Axis = dimNum - NZ_INNER_C0_AXIS_OFFSET;
+    // Only a derived element-domain C0 of 64 pairs with a packed physical C0 of 32.
+    if (nzShape[innerC0Axis] != NZ_K0_VALUE_INT4_TRANS) {
+        return false;
+    }
+    if (storageShape[outerBlockAxis] <= 0 || storageShape[outerBlockAxis] % NZ_C0_32_TO_C0_64_RATIO != 0) {
+        return false;
+    }
+    if (storageShape[outerBlockAxis] / NZ_C0_32_TO_C0_64_RATIO != nzShape[outerBlockAxis]) {
+        return false;
+    }
+    if (nzShape[innerC0Axis] <= 0 || nzShape[innerC0Axis] % NZ_C0_32_TO_C0_64_RATIO != 0) {
+        return false;
+    }
+    if (nzShape[innerC0Axis] / NZ_C0_32_TO_C0_64_RATIO != storageShape[innerC0Axis]) {
+        return false;
+    }
+    for (size_t i = 0; i < dimNum; i++) {
+        if (i != outerBlockAxis && i != innerC0Axis && storageShape[i] != nzShape[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool CheckWeightNzStorageShape(const op::Shape& nzShape, const op::Shape& storageShape, op::DataType x2Dtype)
 {
     uint64_t nzDimMultiply = 1;
     uint64_t nzDimNum = nzShape.GetDimNum();
@@ -84,7 +131,30 @@ static bool CheckWeightNzStorageShape(const op::Shape& nzShape, const op::Shape&
         storageDimMultiply *= storageShape[i];
     }
 
-    return nzDimMultiply == storageDimMultiply;
+    if (nzDimMultiply != storageDimMultiply) {
+        return false;
+    }
+    // Empty tensors are not read downstream, so a zero element count stays accepted.
+    if (nzDimMultiply == 0) {
+        return true;
+    }
+    if (nzDimNum != storageDimNum) {
+        return false;
+    }
+    bool axisByAxisEqual = true;
+    for (uint64_t i = 0; i < nzDimNum; i++) {
+        if (nzShape[i] != storageShape[i]) {
+            axisByAxisEqual = false;
+            break;
+        }
+    }
+    if (axisByAxisEqual) {
+        return true;
+    }
+    if (!IsPackedFourBitDtype(x2Dtype)) {
+        return false;
+    }
+    return IsC0_32ToC0_64EquivalentNzStorage(nzShape, storageShape);
 }
 
 static const aclTensor* SetTensorToNZFormat(const aclTensor* input, op::Shape& shape, aclOpExecutor* executor)
@@ -355,9 +425,9 @@ aclnnStatus aclnnQuantMatmulWeightNzGetWorkspaceSize(const aclTensor* x1, const 
     }
 
     op::Shape weightNzShape = GetWeightNzShape(x2, transposeX2, isA8W4Float(x1, x2));
-    if (!CheckWeightNzStorageShape(weightNzShape, x2->GetStorageShape())) {
+    if (!CheckWeightNzStorageShape(weightNzShape, x2->GetStorageShape(), x2->GetDataType())) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                "The x2 storage shape %s must have the same element count as the expected NZ shape %s. Use "
+                "The x2 storage shape %s must match the expected NZ shape %s axis by axis. Use "
                 "aclnnCalculateMatmulWeightSizeV2 and aclnnTransMatmulWeight to convert ND weights.",
                 op::ToString(x2->GetStorageShape()).GetString(), op::ToString(weightNzShape).GetString());
         return ACLNN_ERR_PARAM_INVALID;
