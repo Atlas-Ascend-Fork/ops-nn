@@ -85,12 +85,12 @@ aclnnStatus aclnnUnique(
       <td>BOOL、FLOAT、FLOAT16、DOUBLE、UINT8、INT8、UINT16、INT16、INT32、UINT32、UINT64、INT64、BFLOAT16</td>
       <td>ND</td>
       <td>≤8</td>
-      <td>-</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>sorted</td>
       <td>输入</td>
-      <td>表示是否对valueOut按升序进行排序。True时排序，False时乱序。</td>
+      <td>表示是否对valueOut按升序进行排序。部分产品在sorted为False时的实际输出顺序存在差异，具体以约束说明为准。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -111,10 +111,10 @@ aclnnStatus aclnnUnique(
       <td>valueOut</td>
       <td>输出</td>
       <td>第一个输出张量，保存输入张量中的唯一元素。</td>
-      <td>数据类型与self一致。</td>
+      <td>数据类型与self一致。执行完成后valueOut的viewShape会刷新为实际输出形状[K]，K为去重后唯一元素的个数（K ≤ self的元素总个数），建议通过aclGetViewShape获取实际形状后再回读输出数据。</td>
       <td>BOOL、FLOAT、FLOAT16、DOUBLE、UINT8、INT8、UINT16、INT16、INT32、UINT32、UINT64、INT64、BFLOAT16</td>
       <td>ND</td>
-      <td>与self一致</td>
+      <td>动态1D [K]</td>
       <td>-</td>
     </tr>
     <tr>
@@ -173,18 +173,15 @@ aclnnStatus aclnnUnique(
       <td>传入的self或valueOut或inverseOut是空指针时。</td>
     </tr>
     <tr>
-      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="4">161002</td>
+      <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="3">161002</td>
       <td>self的数据类型不在支持的范围之内，或valueOut的数据类型与self不一致。</td>
-    </tr>
-    <tr>
-      <td>self为非连续张量。</td>
     </tr>
     <tr>
       <td>returnInverse为True，且inverseOut与self shape不一致。</td>
     </tr>
     <tr>
-      <td>returnInverse为True，inverseOut的数据类型不为INT64。</td>
+      <td>inverseOut的数据类型不为INT64。</td>
     </tr>
   </tbody>
   </table>
@@ -238,9 +235,8 @@ aclnnStatus aclnnUnique(
   - aclnnUnique默认确定性实现。
   <!-- npu="950,960" id7 -->
   - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：
-      - 由于去重算法实现差异，当满足下列所有条件时，算子将无视sorted入参的值，固定对输出结果进行升序排序：
-          - self输入为1D
-          - self的数据类型为下列类型：FLOAT、FLOAT16、UINT8、INT8、UINT16、INT16、INT32、UINT32、UINT64、INT64、BFLOAT16
+      - 由于去重算法实现差异，当self的数据类型为下列类型时，算子将无视sorted入参的值，固定对输出结果进行升序排序：FLOAT、FLOAT16、UINT8、INT8、UINT16、INT16、INT32、UINT32、UINT64、INT64、BFLOAT16。
+      - 当self的数据类型为BOOL或DOUBLE且sorted为False时，valueOut按元素在self中的首次出现顺序输出。
   <!-- end id7 -->
   <!-- npu="A3,910b" id8 -->
   - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：在输入self包含0 的情况下，算子的输出中会包含正0 和负0，而非只输出一个0。
@@ -365,7 +361,12 @@ int main() {
   ret = aclrtSynchronizeStream(stream);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
   // 5. 获取输出的值，将device侧内存上的结果拷贝至host侧，需要根据具体API的接口定义修改
-  auto size = GetShapeSize(valueShape);
+  int64_t* viewDims = nullptr;
+  uint64_t viewDimsNum = 0;
+  ret = aclGetViewShape(valueOut, &viewDims, &viewDimsNum);
+  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclGetViewShape failed. ERROR: %d\n", ret); return ret);
+  std::vector<int64_t> valueOutShape(viewDims, viewDims + viewDimsNum);
+  auto size = GetShapeSize(valueOutShape);
   std::vector<float> resultData(size, 0);
   ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]), valueDeviceAddr, size * sizeof(float),
                     ACL_MEMCPY_DEVICE_TO_HOST);
@@ -373,11 +374,12 @@ int main() {
   for (int64_t i = 0; i < size; i++) {
     LOG_PRINT("result[%ld] is: %f\n", i, resultData[i]);
   }
-  std::vector<int64_t> resultData1(size, 0);
-  ret = aclrtMemcpy(resultData1.data(), resultData1.size() * sizeof(resultData1[0]), inverseDeviceAddr, size * sizeof(int64_t),
-                    ACL_MEMCPY_DEVICE_TO_HOST);
+  auto inverseSize = GetShapeSize(selfShape);
+  std::vector<int64_t> resultData1(inverseSize, 0);
+  ret = aclrtMemcpy(resultData1.data(), resultData1.size() * sizeof(resultData1[0]), inverseDeviceAddr,
+                    inverseSize * sizeof(int64_t), ACL_MEMCPY_DEVICE_TO_HOST);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from device to host failed. ERROR: %d\n", ret); return ret);
-  for (int64_t i = 0; i < size; i++) {
+  for (int64_t i = 0; i < inverseSize; i++) {
     LOG_PRINT("result1[%ld] is: %ld\n", i, resultData1[i]);
   }
 
