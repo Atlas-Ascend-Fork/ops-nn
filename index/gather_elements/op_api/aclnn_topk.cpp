@@ -319,6 +319,16 @@ static bool IsTopKCopy(const aclTensor* self, int64_t k, int64_t sortDimValue, b
     return !sorted;
 }
 
+static bool CheckFastPathOutShape(const aclTensor* out, const aclTensor* expected)
+{
+    if (out->GetViewShape() != expected->GetViewShape()) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The out tensor's shape%s is not equal with expected shape%s.",
+                ToString(out->GetViewShape()).GetString(), ToString(expected->GetViewShape()).GetString());
+        return false;
+    }
+    return true;
+}
+
 static const aclTensor* CopyContiguousOrView(const aclTensor* src, aclTensor* dst, aclOpExecutor* executor)
 {
     if (op::IsContiguous(src) && op::IsContiguous(dst) && src->GetStorageShape() == dst->GetStorageShape()) {
@@ -751,6 +761,13 @@ aclnnStatus aclnnTopkGetWorkspaceSizeCommon(const aclTensor* self, int64_t k, in
     auto ret = CheckParams(self, k, dim, valuesOut, indicesOut);
     CHECK_RET(ret == ACLNN_SUCCESS, ret);
 
+    // 非空输入且 k > 0 时，valuesOut 和 indicesOut 都不能为空
+    if (!self->IsEmpty() && k > 0 && (valuesOut->IsEmpty() || indicesOut->IsEmpty())) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "valuesOut and indicesOut must be non-empty when self is non-empty and k > 0.");
+        return ACLNN_ERR_PARAM_INVALID;
+    }
+
     // 支持空tensor
     if (self->IsEmpty() || valuesOut->IsEmpty() || indicesOut->IsEmpty()) {
         // 根据实际支持情况补充
@@ -787,6 +804,8 @@ aclnnStatus aclnnTopkGetWorkspaceSizeCommon(const aclTensor* self, int64_t k, in
 
     if (IsTopkAxisOneCopy(k, sortDimValue)) {
         OP_LOGD("topk axis one copy sortDimValue=[%ld].", sortDimValue);
+        CHECK_RET(CheckFastPathOutShape(valuesOut, selfCast) && CheckFastPathOutShape(indicesOut, selfCast),
+                  ACLNN_ERR_PARAM_INVALID);
         // self 如果非连续，需要转换
         auto selfContiguousCast = l0op::Contiguous(selfCast, uniqueExecutor.get());
         CHECK_RET(selfContiguousCast != nullptr, ACLNN_ERR_INNER_NULLPTR);
@@ -801,7 +820,10 @@ aclnnStatus aclnnTopkGetWorkspaceSizeCommon(const aclTensor* self, int64_t k, in
 
     if (IsTopKCopy(selfCast, k, sortDimValue, sorted)) {
         OP_LOGD("aclnn topk copy, positiveDim = %ld, lastDim = %ld", positiveDim, lastDim);
-        TopKCopy(selfCast, k, positiveDim, lastDim, valuesOut, indicesOut, uniqueExecutor.get());
+        CHECK_RET(CheckFastPathOutShape(valuesOut, selfCast) && CheckFastPathOutShape(indicesOut, selfCast),
+                  ACLNN_ERR_PARAM_INVALID);
+        auto copyRet = TopKCopy(selfCast, k, positiveDim, lastDim, valuesOut, indicesOut, uniqueExecutor.get());
+        CHECK_RET(copyRet == ACLNN_SUCCESS, copyRet);
         // 获取计算过程中需要使用的workspace大小
         *workspaceSize = uniqueExecutor->GetWorkspaceSize();
         uniqueExecutor.ReleaseTo(executor);

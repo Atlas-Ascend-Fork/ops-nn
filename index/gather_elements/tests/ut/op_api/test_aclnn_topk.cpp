@@ -613,3 +613,188 @@ INSTANTIATE_TEST_SUITE_P(radix_sort_with_index, l2_topk_radix_sort_with_index_te
                          testing::Combine(testing::Values(op::SocVersion::ASCEND910B, op::SocVersion::ASCEND910_93),
                                           testing::Values(ACL_FLOAT16, ACL_BF16), testing::Bool(), testing::Bool(),
                                           testing::Values(-1, 0, 1, 2, 3)));
+
+// 异常路径，regbase axis==1 快速路径校验 valuesOut shape
+TEST_F(l2_topk_test, regbase_axis_one_copy_rejects_invalid_values_shape)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    auto selfDesc = TensorDesc({2, 3, 1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto valDesc = TensorDesc({2, 3, 2}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto indDesc = TensorDesc({2, 3, 1}, ACL_INT64, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnTopk, INPUT(selfDesc, 1, -1, true, true), OUTPUT(valDesc, indDesc));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_ERR_PARAM_INVALID);
+}
+
+// 异常路径，regbase axis==1 快速路径校验 indicesOut shape
+TEST_F(l2_topk_test, regbase_axis_one_copy_rejects_invalid_indices_shape)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    auto selfDesc = TensorDesc({2, 3, 1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto valDesc = TensorDesc({2, 3, 1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto indDesc = TensorDesc({2, 3, 2}, ACL_INT64, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnTopk, INPUT(selfDesc, 1, -1, true, true), OUTPUT(valDesc, indDesc));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_ERR_PARAM_INVALID);
+}
+
+// 异常路径，regbase Copy 快速路径校验 valuesOut shape
+TEST_F(l2_topk_test, regbase_copy_path_rejects_invalid_values_shape)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    auto selfDesc = TensorDesc({2, 4, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto valDesc = TensorDesc({2, 2, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto indDesc = TensorDesc({2, 4, 3}, ACL_INT64, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnTopk, INPUT(selfDesc, 4, 1, true, false), OUTPUT(valDesc, indDesc));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_ERR_PARAM_INVALID);
+}
+
+// 异常路径，regbase Copy 快速路径校验 indicesOut shape
+TEST_F(l2_topk_test, regbase_copy_path_rejects_invalid_indices_shape)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    auto selfDesc = TensorDesc({2, 4, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto valDesc = TensorDesc({2, 4, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto indDesc = TensorDesc({2, 2, 3}, ACL_INT64, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnTopk, INPUT(selfDesc, 4, 1, true, false), OUTPUT(valDesc, indDesc));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_ERR_PARAM_INVALID);
+}
+
+// 正常路径，regbase axis==1 快速路径校验输出 shape 通过
+TEST_F(l2_topk_test, regbase_axis_one_copy_succeeds)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    auto selfDesc = TensorDesc({2, 3, 1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto valDesc = TensorDesc({2, 3, 1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto indDesc = TensorDesc({2, 3, 1}, ACL_INT64, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnTopk, INPUT(selfDesc, 1, -1, true, true), OUTPUT(valDesc, indDesc));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_SUCCESS);
+}
+
+// 正常路径，regbase Copy 快速路径校验输出 shape 通过
+TEST_F(l2_topk_test, regbase_copy_path_succeeds)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    auto selfDesc = TensorDesc({2, 4, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto valDesc = TensorDesc({2, 4, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto indDesc = TensorDesc({2, 4, 3}, ACL_INT64, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnTopk, INPUT(selfDesc, 4, 1, true, false), OUTPUT(valDesc, indDesc));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_SUCCESS);
+}
+
+// 异常路径，regbase axis==1 快速路径要求 valuesOut shape 与 self 精确一致
+TEST_F(l2_topk_test, regbase_axis_one_copy_rejects_inexact_values_shape)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    auto selfDesc = TensorDesc({1, 1, 1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto valDesc = TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto indDesc = TensorDesc({1, 1, 1}, ACL_INT64, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnTopk, INPUT(selfDesc, 1, -1, true, true), OUTPUT(valDesc, indDesc));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_ERR_PARAM_INVALID);
+}
+
+// 异常路径，regbase axis==1 快速路径要求 indicesOut shape 与 self 精确一致
+TEST_F(l2_topk_test, regbase_axis_one_copy_rejects_inexact_indices_shape)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    auto selfDesc = TensorDesc({1, 1, 1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto valDesc = TensorDesc({1, 1, 1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto indDesc = TensorDesc({1}, ACL_INT64, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnTopk, INPUT(selfDesc, 1, -1, true, true), OUTPUT(valDesc, indDesc));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_ERR_PARAM_INVALID);
+}
+
+// 异常路径，regbase 快速路径下输出 dtype 与 self/indices 约束不符时返回参数错误
+TEST_F(l2_topk_test, regbase_fast_path_rejects_invalid_output_dtype)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    uint64_t workspaceSize = 0;
+
+    auto selfDesc = TensorDesc({2, 3, 1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto valBadDesc = TensorDesc({2, 3, 1}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto indDesc = TensorDesc({2, 3, 1}, ACL_INT64, ACL_FORMAT_ND);
+    auto utValuesBad = OP_API_UT(aclnnTopk, INPUT(selfDesc, 1, -1, true, true), OUTPUT(valBadDesc, indDesc));
+    EXPECT_EQ(utValuesBad.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+
+    auto valDesc = TensorDesc({2, 3, 1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto indBadDesc = TensorDesc({2, 3, 1}, ACL_INT32, ACL_FORMAT_ND);
+    auto utIndicesBad = OP_API_UT(aclnnTopk, INPUT(selfDesc, 1, -1, true, true), OUTPUT(valDesc, indBadDesc));
+    EXPECT_EQ(utIndicesBad.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+
+    auto copySelfDesc = TensorDesc({2, 4, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto copyValBadDesc = TensorDesc({2, 4, 3}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto copyIndDesc = TensorDesc({2, 4, 3}, ACL_INT64, ACL_FORMAT_ND);
+    auto utCopyValuesBad = OP_API_UT(aclnnTopk, INPUT(copySelfDesc, 4, 1, true, false),
+                                     OUTPUT(copyValBadDesc, copyIndDesc));
+    EXPECT_EQ(utCopyValuesBad.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+
+    auto copyValDesc = TensorDesc({2, 4, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto copyIndBadDesc = TensorDesc({2, 4, 3}, ACL_INT32, ACL_FORMAT_ND);
+    auto utCopyIndicesBad = OP_API_UT(aclnnTopk, INPUT(copySelfDesc, 4, 1, true, false),
+                                      OUTPUT(copyValDesc, copyIndBadDesc));
+    EXPECT_EQ(utCopyIndicesBad.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+// 异常路径，非空 self 且 k > 0 时任一输出为空应返回参数错误
+TEST_F(l2_topk_test, regbase_fast_path_rejects_single_empty_output)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    uint64_t workspaceSize = 0;
+
+    auto selfDesc = TensorDesc({2, 3, 1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto emptyValDesc = TensorDesc({2, 3, 0}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto indDesc = TensorDesc({2, 3, 1}, ACL_INT64, ACL_FORMAT_ND);
+    auto utValuesEmpty = OP_API_UT(aclnnTopk, INPUT(selfDesc, 1, -1, true, true), OUTPUT(emptyValDesc, indDesc));
+    EXPECT_EQ(utValuesEmpty.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+
+    auto copySelfDesc = TensorDesc({2, 4, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto copyValDesc = TensorDesc({2, 4, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto emptyIndDesc = TensorDesc({2, 0, 3}, ACL_INT64, ACL_FORMAT_ND);
+    auto utIndicesEmpty = OP_API_UT(aclnnTopk, INPUT(copySelfDesc, 4, 1, true, false),
+                                    OUTPUT(copyValDesc, emptyIndDesc));
+    EXPECT_EQ(utIndicesEmpty.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+// 正常路径，空 self 且 k > 0 时保留空 tensor 成功语义
+TEST_F(l2_topk_test, regbase_empty_self_with_positive_k_succeeds)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    auto selfDesc = TensorDesc({0, 3, 1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto valDesc = TensorDesc({0, 3, 1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto indDesc = TensorDesc({0, 3, 1}, ACL_INT64, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnTopk, INPUT(selfDesc, 1, -1, true, true), OUTPUT(valDesc, indDesc));
+
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+}
