@@ -29,6 +29,7 @@
 - 接口功能：
   - fake_quant_enabled >= 1: 对于输入数据self，使用scale和zero_point对输入self进行伪量化处理，并根据quant_min和quant_max对伪量化输出进行值域更新，最终返回结果out及对应位置掩码mask。
   - fake_quant_enabled < 1: 返回结果out为self.clone()对象，掩码mask为全True。
+- out的数据类型可以与self不同；无论fake_quant_enabled取何值，最终结果都会转换为out声明的数据类型。
 - 计算公式：在fake_quant_enabled >= 1的情况下，根据算子功能先计算临时变量qval，再计算得出out和mask。
 
   $$
@@ -114,20 +115,20 @@ aclnnStatus aclnnFakeQuantPerTensorAffineCachemask(
        <td>scale</td>
        <td>输入</td>
        <td>公式中的scale，表示输入伪量化的缩放系数。</td>
-       <td>size大小为1。</td>
+       <td>支持0维（标量）或大小为1的1维Tensor。</td>
        <td>FLOAT16、FLOAT32</td>
        <td>ND</td>
-       <td>1</td>
+       <td>0-1</td>
        <td>√</td>
       </tr>
       <tr>
        <td>zeroPoint</td>
        <td>输入</td>
        <td>公式中的zero_point，表示输入伪量化的零基准参数。</td>
-       <td>size大小为1。</td>
+       <td>支持0维（标量）或大小为1的1维Tensor。</td>
        <td>INT32</td>
        <td>ND</td>
-       <td>1</td>
+       <td>0-1</td>
        <td>√</td>
       </tr>
       <tr>
@@ -164,7 +165,7 @@ aclnnStatus aclnnFakeQuantPerTensorAffineCachemask(
        <td>out</td>
        <td>输出</td>
        <td>公式中的out。</td>
-       <td>shape需要和self一致。</td>
+       <td>shape需要和self一致；数据类型可以与self不同，最终结果转换为out的数据类型。</td>
        <td>FLOAT16、FLOAT32</td>
        <td>ND</td>
        <td>0-8</td>
@@ -231,7 +232,7 @@ aclnnStatus aclnnFakeQuantPerTensorAffineCachemask(
       <td>self、scale、zeroPoint、out或mask的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
-      <td>scale或zeroPoint的size大小不是1。</td>
+      <td>scale或zeroPoint既不是0维Tensor，也不是大小为1的1维Tensor。</td>
     </tr>
     <tr>
       <td>out和mask的shape与self不一致。</td>
@@ -289,6 +290,7 @@ aclnnStatus aclnnFakeQuantPerTensorAffineCachemask(
 
 - 确定性计算：
   - aclnnFakeQuantPerTensorAffineCachemask默认确定性实现。
+- zeroPoint的绝对值应小于 $2^{24}$（FLOAT32可精确表示的整数范围）。超出时zeroPoint在计算中按FLOAT32舍入，可能导致out和mask偏离公式结果；该约束为精度建议，接口不会拒绝该输入。
 
 ## 调用示例
 

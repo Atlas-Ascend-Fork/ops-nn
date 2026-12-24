@@ -31,6 +31,7 @@
 - Description:
   - fake_quant_enabled >= 1: For the input data self, performs fake quantization on the input self using scale and zero_point, clamps the fake quantization output to the range defined by quant_min and quant_max, and finally returns the result out and the corresponding position mask.
   - fake_quant_enabled < 1: Returns out as a self.clone() object, with the mask being all True.
+- The data type of out can differ from that of self. Regardless of the value of fake_quant_enabled, the final result is converted to the data type of out.
 - Formula: When fake_quant_enabled >= 1, a temporary variable qval is first computed based on the operator functionality, and then out and mask are derived from it.
 
   $$
@@ -116,20 +117,20 @@ aclnnStatus aclnnFakeQuantPerTensorAffineCachemask(
        <td>scale</td>
        <td>Input</td>
        <td>scale in the formula, indicates the scaling factor of the input pseudo quantization.</td>
-       <td>The size is 1.</td>
+       <td>Supports a 0-D (scalar) tensor or a 1-D tensor containing one element.</td>
        <td>FLOAT16, FLOAT32</td>
        <td>ND</td>
-       <td>1</td>
+       <td>0-1</td>
        <td>√</td>
       </tr>
       <tr>
        <td>zeroPoint</td>
        <td>Input</td>
        <td>zero_point in the formula, indicates the input zero point parameter for fake quantization.</td>
-       <td>The size is 1.</td>
+       <td>Supports a 0-D (scalar) tensor or a 1-D tensor containing one element.</td>
        <td>INT32</td>
        <td>ND</td>
-       <td>1</td>
+       <td>0-1</td>
        <td>√</td>
       </tr>
       <tr>
@@ -166,7 +167,7 @@ aclnnStatus aclnnFakeQuantPerTensorAffineCachemask(
        <td>out</td>
        <td>Output</td>
        <td>The out in the formula.</td>
-       <td>The shape must be the same as that of `self`.</td>
+       <td>The shape must be the same as that of `self`. The data type can differ from that of `self`; the final result is converted to the data type of `out`.</td>
        <td>FLOAT16, FLOAT32</td>
        <td>ND</td>
        <td>0-8</td>
@@ -233,7 +234,7 @@ aclnnStatus aclnnFakeQuantPerTensorAffineCachemask(
       <td>The data types of self, scale, zeroPoint, out, or mask are not within the supported range.</td>
     </tr>
     <tr>
-      <td>The size of scale or zeroPoint is not 1.</td>
+      <td>scale or zeroPoint is neither a 0-D tensor nor a 1-D tensor containing one element.</td>
     </tr>
     <tr>
       <td>The shapes of out and mask are inconsistent with that of self.</td>
@@ -291,6 +292,7 @@ aclnnStatus aclnnFakeQuantPerTensorAffineCachemask(
 
 - Deterministic computation:
   - aclnnFakeQuantPerTensorAffineCachemask defaults to a deterministic implementation.
+- The absolute value of zeroPoint should be less than $2^{24}$ (the integer range exactly representable in FLOAT32). When this range is exceeded, zeroPoint is rounded to FLOAT32 during computation, which may cause out and mask to deviate from the formula results. This is a precision recommendation; the API does not reject such input.
 
 ## Example
 

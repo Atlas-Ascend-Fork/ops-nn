@@ -66,12 +66,12 @@
      align\_num = (input.size(0) + 7) / 8 * 8\\
      mask\_bit[p] = \begin{cases}
      uint8(target\_mask[p]) & \text{p < input.size(0)}\\
-     1 & \text{input.size(0) <= p < align\_num}
+     uint8((0 < vocab\_start\_index) | (0 >= vocab\_end\_index)) & \text{input.size(0) <= p < align\_num}
      \end{cases} \\
      target\_mask[k] = 0b(mask\_bit[8*k:8*k+8])
      $$
 
-  其中$0 \le b \lt input.size(0), 0 \le n \lt weight.size(0), 0 \le p \lt align\_num, 0 \le k \lt align\_num / 8$。
+  其中$0 \le b \lt input.size(0), 0 \le n \lt weight.size(0), 0 \le p \lt align\_num, 0 \le k \lt align\_num / 8$。padding位以pad target=0参与与步骤5相同的掩码比较：当$vocab\_start\_index=0$且$vocab\_end\_index>0$时padding位为0，否则为1。
 
 ## 参数说明
 

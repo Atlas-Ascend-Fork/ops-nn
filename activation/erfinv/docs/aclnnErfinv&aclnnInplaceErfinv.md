@@ -34,6 +34,10 @@
   x = erf(y)=\frac{2}{\sqrt{\pi } } \int_{0}^{y} e^{-t^{2} } \mathrm{d}t
   $$
 
+- 特殊值说明：
+  - 当 $|x|>1$ 时，输出为 NaN；当 $x=±1$ 时，输出为 ±inf（$x=1$ 时输出 +inf，$x=-1$ 时输出 -inf）。
+  - 当输入为 -0.0 时，输出保持 -0.0，即保留符号位。
+
 ## 函数原型
 
 - aclnnErfinv和aclnnInplaceErfinv实现相同的功能，使用区别如下，请根据自身实际场景选择合适的算子。
@@ -254,7 +258,7 @@ aclnnStatus aclnnInplaceErfinv(
       <td>selfRef（aclTensor*）</td>
       <td>输入/输出</td>
       <td>待进行erfinv计算的入参。输入时对应计算公式中的x，输出时内容为计算公式中的y，复用输入的空间。</td>
-      <td>支持空Tensor。</td>
+      <td>支持空Tensor。numel==0时，第一段接口返回成功且workspaceSize=0，第二段接口成功执行且不写出selfRef。</td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>0-8</td>

@@ -36,6 +36,10 @@
   x = erf(y)=\frac{2}{\sqrt{\pi } } \int_{0}^{y} e^{-t^{2} } \mathrm{d}t
   $$
 
+- Special-value semantics:
+  - When $|x|>1$, the output is NaN. When $x=±1$, the output is ±inf ($x=1$ outputs +inf and $x=-1$ outputs -inf).
+  - When the input is -0.0, the output remains -0.0 with the sign bit preserved.
+
 ## Function Prototype
 
 - aclnnErfinv and aclnnInplaceErfinv implement the same functionality. The differences are as follows. Select the appropriate operator based on your actual scenario.
@@ -256,7 +260,7 @@ aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../
       <td>selfRef (aclTensor*)</td>
       <td>Input/Output</td>
       <td>Input parameter for the erfinv computation. Corresponds to x in the computation formula when used as input. Contains y in the computation formula and reuses the input space when used as output.</td>
-      <td>Supports empty tensors.</td>
+      <td>Supports empty tensors. When numel==0, the first-phase API returns success with workspaceSize=0, and the second-phase API succeeds without writing selfRef.</td>
       <td>FLOAT, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>0-8</td>

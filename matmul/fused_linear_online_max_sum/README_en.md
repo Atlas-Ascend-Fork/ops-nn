@@ -66,12 +66,12 @@ English | [简体中文](./README.md)
      align\_num = (input.size(0) + 7) / 8 * 8\\
      mask\_bit[p] = \begin{cases}
      uint8(target\_mask[p]) & \text{p < input.size(0)}\\
-     1 & \text{input.size(0) <= p < align\_num}
+     uint8((0 < vocab\_start\_index) | (0 >= vocab\_end\_index)) & \text{input.size(0) <= p < align\_num}
      \end{cases} \\
      target\_mask[k] = 0b(mask\_bit[8*k:8*k+8])
      $$
 
-  Here, $0 \le b \lt input.size(0), 0 \le n \lt weight.size(0), 0 \le p \lt align\_num, 0 \le k \lt align\_num / 8$.
+  Here, $0 \le b \lt input.size(0), 0 \le n \lt weight.size(0), 0 \le p \lt align\_num, 0 \le k \lt align\_num / 8$. Padding positions are compared as pad target=0 using the same mask condition as step 5: a padding bit is 0 when $vocab\_start\_index=0$ and $vocab\_end\_index>0$, and 1 otherwise.
 
 ## Parameters
 

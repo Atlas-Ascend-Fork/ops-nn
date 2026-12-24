@@ -80,12 +80,12 @@
      alignNum = (input.size(0) + 7) / 8 * 8\\
      maskBit[p] = \begin{cases}
      uint8(targetMask[p]) & \text{p < input.size(0)}\\
-     1 & \text{input.size(0) <= p < alignNum}
+     uint8((0 < vocabStartIndex) | (0 >= vocabEndIndex)) & \text{input.size(0) <= p < alignNum}
      \end{cases} \\
      targetMaskOut[k] = 0b(maskBit[8*k:8*k+8])
      $$
 
-  Where $0 \le b \lt input.size(0), 0 \le n \lt weight.size(0), 0 \le p \lt alignNum, 0 \le k \lt alignNum / 8$.
+  Where $0 \le b \lt input.size(0), 0 \le n \lt weight.size(0), 0 \le p \lt alignNum, 0 \le k \lt alignNum / 8$. Padding positions are compared as pad target=0 using the same mask condition as step 5: a padding bit is 0 when $vocabStartIndex=0$ and $vocabEndIndex>0$, and 1 otherwise.
 
 ## Function Prototype
 
