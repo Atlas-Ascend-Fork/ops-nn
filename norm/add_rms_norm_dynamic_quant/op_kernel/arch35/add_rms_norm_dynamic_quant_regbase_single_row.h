@@ -70,8 +70,7 @@ public:
         uint64_t gmOffset = 0;
         uint64_t gmOffsetReduce = 0;
 
-        int64_t oriOverflowMode = GetOverflowMode<T_Y>();
-        SetOverflowMode<T_Y>(0);
+        const uint64_t oriOverflowMode = GetOverflowMode<T_Y>();
 
         for (int32_t loopIdx = 0; loopIdx < outLoopCount; ++loopIdx) {
             AscendC::LocalTensor<float> scalesLocalOut1 = scalesQue.template AllocTensor<float>();
@@ -81,7 +80,7 @@ public:
                 CopyInGamma();
                 ComputeRmsNorm(gmOffset);
                 CopyInSmooth();
-                ComputeDynamicQuant(innerIdx, scalesLocalOut1);
+                ComputeDynamicQuant(innerIdx, scalesLocalOut1, oriOverflowMode);
                 CopyOut(gmOffset);
                 gmOffset += this->numLastDim;
             }
@@ -97,15 +96,13 @@ public:
                 CopyInGamma();
                 ComputeRmsNorm(gmOffset);
                 CopyInSmooth();
-                ComputeDynamicQuant(innerIdx1, scalesLocalOut1);
+                ComputeDynamicQuant(innerIdx1, scalesLocalOut1, oriOverflowMode);
                 CopyOut(gmOffset);
                 gmOffset += this->numLastDim;
             }
             scalesQue.EnQue(scalesLocalOut1);
             CopyOutScale(gmOffsetReduce, outLoopTail);
         }
-
-        SetOverflowMode<T_Y>(oriOverflowMode);
     }
 
 private:
@@ -281,7 +278,8 @@ private:
         PipeBarrier<PIPE_V>();
     }
 
-    __aicore__ inline void ComputeDynamicQuant(int32_t idx, LocalTensor<float>& scalesLocalOut)
+    __aicore__ inline void ComputeDynamicQuant(int32_t idx, LocalTensor<float>& scalesLocalOut,
+                                               uint64_t oriOverflowMode)
     {
         LocalTensor<float> xLocalFp32 = xBufFp32.Get<float>();
         LocalTensor<float> yLocalFp32 = yBufFp32.Get<float>();
@@ -289,6 +287,7 @@ private:
         auto y1Local = yLocal[0];
         auto y2Local = yLocal[this->numLastDimAligned];
 
+        SetOverflowMode<T_Y>(0);
         if (this->outQuant2Flag_) { // outQuant2Flag_  smooth2Exist
             if (this->smooth2Exist) {
                 AscendC::LocalTensor<T_X> smooth2Local = inRowsQue.template DeQue<T_X>();
@@ -333,6 +332,7 @@ private:
             RoundFloat2Quant(y1Local, yLocalFp32, static_cast<uint32_t>(this->numLastDim));
             PipeBarrier<PIPE_V>();
         }
+        SetOverflowMode<T_Y>(oriOverflowMode);
         yQue.EnQue(yLocal);
     }
 
