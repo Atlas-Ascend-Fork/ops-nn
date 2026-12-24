@@ -381,6 +381,117 @@ GNodePtr FindNodeByType(const std::shared_ptr<Graph>& graph, const char* nodeTyp
     return nullptr;
 }
 
+constexpr char kOpTypeTranspose[] = "Transpose";
+constexpr char kOpTypeTransposeD[] = "TransposeD";
+constexpr char kOpTypeAscendAntiQuantV2[] = "AscendAntiQuantV2";
+
+// Weight chain of the matmul: x2 -> [AscendAntiQuantV2] -> [Transpose / TransposeD] -> MatMulV3.x2
+struct WeightChainParam {
+    bool withAntiQuant = true;
+    bool withTranspose = false;
+    bool useTransposeD = false;
+    std::vector<int32_t> perm = {1, 0};
+    DataType permDtype = DT_INT64;
+    // dtype of the weight dequantized by AscendAntiQuantV2 (only int4 is left to the first-level fusion)
+    DataType antiQuantWeightDtype = DT_INT4;
+    bool permIsConst = true;      // false: the perm input is a Data node instead of a Const
+    bool transposeShared = false; // the transpose output is also a graph output (two consumers)
+};
+
+// Create an AscendAntiQuantV2 node with CompliantNodeBuilder (no generated ES API in this repo).
+es::EsTensorHolder MakeAntiQuantV2Node(es::EsGraphBuilder& graphBuilder, const es::EsTensorHolder& x,
+                                       const std::vector<int64_t>& dims, DataType dtype, DataType weightDtype)
+{
+    auto* graph = graphBuilder.GetCGraphBuilder()->GetGraph();
+    auto antiQuantNode = es::CompliantNodeBuilder(graph)
+                             .OpType(kOpTypeAscendAntiQuantV2)
+                             .Name(kOpTypeAscendAntiQuantV2)
+                             .IrDefInputs({{"x", es::CompliantNodeBuilder::kEsIrInputRequired, ""}})
+                             .IrDefOutputs({{"y", es::CompliantNodeBuilder::kEsIrOutputRequired, ""}})
+                             .Build();
+    AddEdgeAndUpdatePeerDesc(*graph, *x.GetProducer(), x.GetProducerOutIndex(), antiQuantNode, 0);
+    SetNodeInputDesc(antiQuantNode, 0, dims, weightDtype);
+    SetNodeOutputDesc(antiQuantNode, dims, dtype);
+    return es::EsTensorHolder(graphBuilder.GetCGraphBuilder()->GetTensorHolderFromNode(antiQuantNode, 0));
+}
+
+// Create a Transpose / TransposeD node on x and return its output holder.
+es::EsTensorHolder MakeWeightTransposeNode(es::EsGraphBuilder& graphBuilder, const es::EsTensorHolder& x,
+                                           const WeightChainParam& p, const std::vector<int64_t>& dims, DataType dtype,
+                                           int64_t permInputIndex)
+{
+    auto* graph = graphBuilder.GetCGraphBuilder()->GetGraph();
+    const std::vector<int64_t> permDims{static_cast<int64_t>(p.perm.size())};
+    GNode transNode;
+    if (p.useTransposeD) {
+        std::vector<int64_t> permInt64(p.perm.begin(), p.perm.end());
+        transNode = es::CompliantNodeBuilder(graph)
+                        .OpType(kOpTypeTransposeD)
+                        .Name("transposeD_weight")
+                        .IrDefInputs({{"x", es::CompliantNodeBuilder::kEsIrInputRequired, ""}})
+                        .IrDefOutputs({{"y", es::CompliantNodeBuilder::kEsIrOutputRequired, ""}})
+                        .IrDefAttrs(
+                            {{"perm", es::CompliantNodeBuilder::kEsAttrRequired, "ListInt", CreateFrom(permInt64)}})
+                        .Build();
+        AddEdgeAndUpdatePeerDesc(*graph, *x.GetProducer(), x.GetProducerOutIndex(), transNode, 0);
+    } else {
+        transNode = es::CompliantNodeBuilder(graph)
+                        .OpType(kOpTypeTranspose)
+                        .Name("transpose_weight")
+                        .IrDefInputs({{"x", es::CompliantNodeBuilder::kEsIrInputRequired, ""},
+                                      {"perm", es::CompliantNodeBuilder::kEsIrInputRequired, ""}})
+                        .IrDefOutputs({{"y", es::CompliantNodeBuilder::kEsIrOutputRequired, ""}})
+                        .Build();
+        AddEdgeAndUpdatePeerDesc(*graph, *x.GetProducer(), x.GetProducerOutIndex(), transNode, 0);
+        es::EsTensorHolder permInput = nullptr;
+        if (p.permIsConst) {
+            std::vector<int64_t> permInt64(p.perm.begin(), p.perm.end());
+            permInput = p.permDtype == DT_INT32 ? graphBuilder.CreateConst(p.perm, permDims) :
+                                                  graphBuilder.CreateConst(permInt64, permDims);
+        } else {
+            permInput = graphBuilder.CreateInput(permInputIndex, "perm", p.permDtype, FORMAT_ND, permDims);
+            SetNodeOutputDesc(*permInput.GetProducer(), permDims, p.permDtype);
+        }
+        AddEdgeAndUpdatePeerDesc(*graph, *permInput.GetProducer(), permInput.GetProducerOutIndex(), transNode, 1);
+    }
+    SetNodeInputDesc(transNode, 0, dims, dtype);
+    SetNodeOutputDesc(transNode, dims, dtype);
+    return es::EsTensorHolder(graphBuilder.GetCGraphBuilder()->GetTensorHolderFromNode(transNode, 0));
+}
+
+// Build graph: x1 / weight chain -> MatMulV3 -> Relu, all descs are set (fp16).
+std::shared_ptr<Graph> BuildMatmulReluWeightChainGraph(const WeightChainParam& p)
+{
+    auto graphBuilder = es::EsGraphBuilder("fused_mat_mul_weight_chain_test_graph");
+    MatmulReluGraphParam param;
+    auto x1 = graphBuilder.CreateInput(0, "x1", param.dtype, FORMAT_ND, param.x1Dims);
+    auto x2 = graphBuilder.CreateInput(1, "x2", param.dtype, FORMAT_ND, param.x2Dims);
+    SetNodeOutputDesc(*x1.GetProducer(), param.x1Dims, param.dtype);
+    SetNodeOutputDesc(*x2.GetProducer(), param.x2Dims, param.dtype);
+
+    es::EsTensorHolder weight = x2;
+    if (p.withAntiQuant) {
+        weight = MakeAntiQuantV2Node(graphBuilder, weight, param.x2Dims, param.dtype, p.antiQuantWeightDtype);
+    }
+    if (p.withTranspose) {
+        weight = MakeWeightTransposeNode(graphBuilder, weight, p, param.x2Dims, param.dtype, 2);
+    }
+
+    auto matmulOut = MakeMatmulNode(graphBuilder, param, x1, weight, nullptr);
+    auto reluOut = MakeReluNode(graphBuilder, matmulOut);
+
+    GNode matmulNode = *matmulOut.GetProducer();
+    SetMatmulNodeDescs(matmulNode, param);
+    GNode reluNode = *reluOut.GetProducer();
+    SetNodeInputDesc(reluNode, 0, param.yDims, param.dtype);
+    SetNodeOutputDesc(reluNode, param.yDims, param.dtype);
+
+    if (p.transposeShared) {
+        return graphBuilder.BuildAndReset({reluOut, weight});
+    }
+    return graphBuilder.BuildAndReset({reluOut});
+}
+
 std::string GetFusedOpTypeAttr(const GNodePtr& node)
 {
     AscendString fusedOpType;
@@ -569,6 +680,134 @@ TEST_F(FusedMatMulFusionPassTest, matmulReluQuantFusesReluOnly)
     GNodePtr fusedMatMul = FindNodeByType(graph, kOpTypeFusedMatMul);
     ASSERT_NE(fusedMatMul, nullptr);
     EXPECT_EQ(GetFusedOpTypeAttr(fusedMatMul), kFusedOpTypeRelu);
+}
+
+// The weight (x2) is dequantized in-graph by AscendAntiQuantV2: the MatMul + Relu is left to the
+// WeightQuantBatchMatmul fusion pass, so no FusedMatMul is generated.
+TEST_F(FusedMatMulFusionPassTest, matmulWeightFromAntiQuantV2NotFused)
+{
+    WeightChainParam p;
+    std::shared_ptr<Graph> graph = BuildMatmulReluWeightChainGraph(p);
+
+    Status status = RunFusedMatMulFusionPass(graph);
+    EXPECT_EQ(status, GRAPH_NOT_CHANGED);
+    EXPECT_EQ(CountNodesByType(graph, kOpTypeFusedMatMul), 0);
+    EXPECT_EQ(CountNodesByType(graph, kOpTypeMatMulV3), 1);
+    EXPECT_EQ(CountNodesByType(graph, kOpTypeRelu), 1);
+    EXPECT_EQ(CountNodesByType(graph, kOpTypeAscendAntiQuantV2), 1);
+}
+
+// AscendAntiQuantV2 dequantizes an int8 weight: not the int4 weight-quant pattern (the first-level
+// fusion does not take it), the normal FusedMatMul fusion still applies.
+TEST_F(FusedMatMulFusionPassTest, matmulWeightFromAntiQuantV2Int8WeightFused)
+{
+    WeightChainParam p;
+    p.antiQuantWeightDtype = DT_INT8;
+    std::shared_ptr<Graph> graph = BuildMatmulReluWeightChainGraph(p);
+
+    Status status = RunFusedMatMulFusionPass(graph);
+    EXPECT_EQ(status, SUCCESS);
+    EXPECT_EQ(CountNodesByType(graph, kOpTypeFusedMatMul), 1);
+    EXPECT_EQ(CountNodesByType(graph, kOpTypeMatMulV3), 0);
+    EXPECT_EQ(CountNodesByType(graph, kOpTypeRelu), 0);
+}
+
+// AscendAntiQuantV2 -> Transpose (int64 perm {1, 0}) -> MatMul: same as above, not fused.
+TEST_F(FusedMatMulFusionPassTest, matmulWeightFromAntiQuantV2ThroughTransposeNotFused)
+{
+    WeightChainParam p;
+    p.withTranspose = true;
+    std::shared_ptr<Graph> graph = BuildMatmulReluWeightChainGraph(p);
+
+    Status status = RunFusedMatMulFusionPass(graph);
+    EXPECT_EQ(status, GRAPH_NOT_CHANGED);
+    EXPECT_EQ(CountNodesByType(graph, kOpTypeFusedMatMul), 0);
+    EXPECT_EQ(CountNodesByType(graph, kOpTypeMatMulV3), 1);
+    EXPECT_EQ(CountNodesByType(graph, kOpTypeRelu), 1);
+}
+
+// AscendAntiQuantV2 -> Transpose (int32 perm {1, 0}) -> MatMul: not fused.
+TEST_F(FusedMatMulFusionPassTest, matmulWeightFromAntiQuantV2ThroughInt32PermTransposeNotFused)
+{
+    WeightChainParam p;
+    p.withTranspose = true;
+    p.permDtype = DT_INT32;
+    std::shared_ptr<Graph> graph = BuildMatmulReluWeightChainGraph(p);
+
+    Status status = RunFusedMatMulFusionPass(graph);
+    EXPECT_EQ(status, GRAPH_NOT_CHANGED);
+    EXPECT_EQ(CountNodesByType(graph, kOpTypeFusedMatMul), 0);
+    EXPECT_EQ(CountNodesByType(graph, kOpTypeMatMulV3), 1);
+    EXPECT_EQ(CountNodesByType(graph, kOpTypeRelu), 1);
+}
+
+// AscendAntiQuantV2 -> TransposeD (perm attr {1, 0}) -> MatMul: not fused.
+TEST_F(FusedMatMulFusionPassTest, matmulWeightFromAntiQuantV2ThroughTransposeDNotFused)
+{
+    WeightChainParam p;
+    p.withTranspose = true;
+    p.useTransposeD = true;
+    std::shared_ptr<Graph> graph = BuildMatmulReluWeightChainGraph(p);
+
+    Status status = RunFusedMatMulFusionPass(graph);
+    EXPECT_EQ(status, GRAPH_NOT_CHANGED);
+    EXPECT_EQ(CountNodesByType(graph, kOpTypeFusedMatMul), 0);
+    EXPECT_EQ(CountNodesByType(graph, kOpTypeMatMulV3), 1);
+    EXPECT_EQ(CountNodesByType(graph, kOpTypeRelu), 1);
+}
+
+// AscendAntiQuantV2 -> Transpose with a non-swap perm {0, 1}: not the weight-quant pattern, fused.
+TEST_F(FusedMatMulFusionPassTest, matmulWeightFromAntiQuantV2ThroughIdentityTransposeFused)
+{
+    WeightChainParam p;
+    p.withTranspose = true;
+    p.perm = {0, 1};
+    std::shared_ptr<Graph> graph = BuildMatmulReluWeightChainGraph(p);
+
+    Status status = RunFusedMatMulFusionPass(graph);
+    EXPECT_EQ(status, SUCCESS);
+    EXPECT_EQ(CountNodesByType(graph, kOpTypeFusedMatMul), 1);
+    EXPECT_EQ(CountNodesByType(graph, kOpTypeMatMulV3), 0);
+    EXPECT_EQ(CountNodesByType(graph, kOpTypeRelu), 0);
+}
+
+// The perm of the Transpose is a Data node (not a Const): the perm cannot be read, fused.
+TEST_F(FusedMatMulFusionPassTest, matmulWeightFromAntiQuantV2ThroughNonConstPermTransposeFused)
+{
+    WeightChainParam p;
+    p.withTranspose = true;
+    p.permIsConst = false;
+    std::shared_ptr<Graph> graph = BuildMatmulReluWeightChainGraph(p);
+
+    Status status = RunFusedMatMulFusionPass(graph);
+    EXPECT_EQ(status, SUCCESS);
+    EXPECT_EQ(CountNodesByType(graph, kOpTypeFusedMatMul), 1);
+}
+
+// The perm Const holds a single element: the perm is invalid, fused.
+TEST_F(FusedMatMulFusionPassTest, matmulWeightFromAntiQuantV2ThroughTooShortPermTransposeFused)
+{
+    WeightChainParam p;
+    p.withTranspose = true;
+    p.perm = {1};
+    std::shared_ptr<Graph> graph = BuildMatmulReluWeightChainGraph(p);
+
+    Status status = RunFusedMatMulFusionPass(graph);
+    EXPECT_EQ(status, SUCCESS);
+    EXPECT_EQ(CountNodesByType(graph, kOpTypeFusedMatMul), 1);
+}
+
+// The Transpose output is shared with another consumer: not the weight-quant pattern, fused.
+TEST_F(FusedMatMulFusionPassTest, matmulWeightFromAntiQuantV2ThroughSharedTransposeFused)
+{
+    WeightChainParam p;
+    p.withTranspose = true;
+    p.transposeShared = true;
+    std::shared_ptr<Graph> graph = BuildMatmulReluWeightChainGraph(p);
+
+    Status status = RunFusedMatMulFusionPass(graph);
+    EXPECT_EQ(status, SUCCESS);
+    EXPECT_EQ(CountNodesByType(graph, kOpTypeFusedMatMul), 1);
 }
 
 // matmul with multiple outputs does not fuse.

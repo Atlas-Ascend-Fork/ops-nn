@@ -99,6 +99,66 @@ inline bool FlipTransposeAttr(const char* logTag, ge::GNode& n, const char* attr
     return true;
 }
 
+// 读取转置节点的 perm：TransposeD 取属性 perm；Transpose 取第 2 个输入（Const）中的前两个元素
+inline bool GetTransposePerm(const ge::GNode& node, bool isTransposeD, std::vector<int64_t>& perm)
+{
+    if (isTransposeD) {
+        return node.GetAttr(ge::AscendString("perm"), perm) == ge::GRAPH_SUCCESS;
+    }
+    ge::Tensor tensor;
+    const auto constInput = node.GetInDataNodesAndPortIndexs(1).first;
+    if (constInput == nullptr || constInput->GetAttr(ge::AscendString("value"), tensor) != ge::GRAPH_SUCCESS ||
+        tensor.GetData() == nullptr) {
+        return false;
+    }
+    const auto dtype = tensor.GetTensorDesc().GetDataType();
+    if (dtype == ge::DT_INT32 && tensor.GetSize() >= 2 * sizeof(int32_t)) {
+        const auto* data = reinterpret_cast<const int32_t*>(tensor.GetData());
+        perm = {data[0], data[1]};
+        return true;
+    }
+    if (dtype == ge::DT_INT64 && tensor.GetSize() >= 2 * sizeof(int64_t)) {
+        const auto* data = reinterpret_cast<const int64_t*>(tensor.GetData());
+        perm = {data[0], data[1]};
+        return true;
+    }
+    return false;
+}
+
+// weight 伪量化场景判定：MatMul 的 weight 由 AscendAntiQuantV2 在图内反量化（可经一个二维行列互换的
+// Transpose/TransposeD），且被反量化的是 int4 weight。仅 int4 会被 MatmulToWeightQuantBatchMatmulFusion
+// 承接；其它 dtype（如 int8）不属于该场景。weight dtype 读不到时按 int4 处理。
+inline bool IsWeightDequantizedByAntiQuant(const ge::GNode& matmulNode, int64_t weightInputIdx)
+{
+    auto producer = matmulNode.GetInDataNodesAndPortIndexs(weightInputIdx).first;
+    if (producer == nullptr) {
+        return false;
+    }
+    ge::AscendString type;
+    if (producer->GetType(type) != ge::GRAPH_SUCCESS) {
+        return false;
+    }
+    const bool isTransposeD = type == "TransposeD";
+    if (isTransposeD || type == "Transpose") {
+        if (producer->GetOutDataNodesAndPortIndexs(0).size() != 1 || !producer->GetOutControlNodes().empty()) {
+            return false;
+        }
+        std::vector<int64_t> perm;
+        if (!GetTransposePerm(*producer, isTransposeD, perm) || perm != std::vector<int64_t>{1, 0}) {
+            return false;
+        }
+        producer = producer->GetInDataNodesAndPortIndexs(0).first;
+        if (producer == nullptr || producer->GetType(type) != ge::GRAPH_SUCCESS) {
+            return false;
+        }
+    }
+    if (type != "AscendAntiQuantV2" || producer->GetOutDataNodesAndPortIndexs(0).size() != 1) {
+        return false;
+    }
+    ge::TensorDesc weightDesc;
+    return producer->GetInputDesc(0, weightDesc) != ge::GRAPH_SUCCESS || weightDesc.GetDataType() == ge::DT_INT4;
+}
+
 } // namespace weight_quant
 } // namespace ops
 

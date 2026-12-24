@@ -13,8 +13,10 @@
  * \brief FusedWeightQuantMatMul（supportMmadS8S4 平台）参数合法性校验。
  *        dtype/shape 校验逻辑对齐底座 WeightQuantBatchMatmulV2Checker4MmadS8S4；
  *        属性读取按本算子布局适配（索引 4 为 String fused_op_type，底座在索引 4 读 int64
- *        inner_precise，GetAttrPointer 无类型校验不可复用）；叠加一期收紧：
- *        y ∈ {FP16, INT8}、antiquant 仅 PerChannel、fused_op_type ∈ {"relu"}。
+ *        inner_precise，GetAttrPointer 无类型校验不可复用）；叠加收紧：
+ *        y ∈ {FP16, INT8}、fused_op_type ∈ {"relu"}；
+ *        A16W8（weight INT8 ND）仅 PerChannel 且 antiquant_offset/quant_scale 为空、bias ∈ {FP16, INT32}；
+ *        A16W4（weight INT4 FRACTAL_NZ）仅 pergroup、antiquant_offset 可选、y INT8 需 quant_scale、bias 仅 FP16。
  */
 
 #ifndef OPS_MATMUL_FUSED_WEIGHT_QUANT_MAT_MUL_CHECKER_H

@@ -21,10 +21,13 @@
  *        A 侧流水 / L0C 乒乓 / bias / 尾块 / 多 batch 逻辑与 ASW kernel 一致；
  *        B 区"反量化写入(MTE3) <-> LoadData2D 读取(MTE1)"的就绪与复用由核内硬事件
  *        （MTE3_MTE1 / MTE1_MTE3）同步，参考 weight_nz_performance 的 CV 耦合写法。
+ *        融合 epilogue：FusedOpType::RELU 由 FixpipeOut 的 fixpipeParams.reluEn 随路生效
+ *        （供薄封装融合算子 fused_weight_quant_mat_mul 以模板参数注入；底座调用显式传 NONE，行为不变）。
  */
 
 #pragma once
 
+#include "weight_quant_batch_matmul_v2_adaptive_sliding_window.h"
 #include "weight_quant_batch_matmul_v2_asw_block.h"
 #include "weight_quant_batch_matmul_v2_vf.h"
 #include "../weight_quant_batch_matmul_v2_constant.h"
@@ -200,11 +203,15 @@ __aicore__ inline void ASWVCAntiQuantInt4NzPergroupTransVf(uint64_t n1Cnt, uint6
     }
 }
 
+// asw 头文件（FusedOpType 定义来源）已声明同名宏，此处按 ASW-VC 模板签名重新定义
+#undef LOCAL_TEMPLATE_CLASS_PARAMS
+#undef LOCAL_TEMPLATE_FUNC_PARAMS
 #define LOCAL_TEMPLATE_CLASS_PARAMS                                                                               \
     template <typename xType, typename wType, typename scaleType, typename biasType, typename yType, bool aTrans, \
-              bool bTrans, QuantType antiQuantType, bool hasAntiQuantOffset, QuantType quantType>
+              bool bTrans, QuantType antiQuantType, bool hasAntiQuantOffset, QuantType quantType,                 \
+              FusedOpType fusedOpType>
 #define LOCAL_TEMPLATE_FUNC_PARAMS \
-    xType, wType, scaleType, biasType, yType, aTrans, bTrans, antiQuantType, hasAntiQuantOffset, quantType
+    xType, wType, scaleType, biasType, yType, aTrans, bTrans, antiQuantType, hasAntiQuantOffset, quantType, fusedOpType
 
 using VCTiling = wqbmmv2_tiling::WeightQuantBatchMatmulV2ASWVCTilingDataParams;
 
@@ -935,6 +942,10 @@ __aicore__ inline void WeightQuantBatchMatmulV2ASWVCKernel<LOCAL_TEMPLATE_FUNC_P
     fixpipeParams.mSize = singleM_;
     fixpipeParams.dstStride = tiling_->n;
     fixpipeParams.srcStride = CeilAlign(singleM_, BLOCK_CUBE_SIZE);
+    if constexpr (fusedOpType == FusedOpType::RELU) {
+        // fixpipe随路relu：作用于bias加与随路反量化之后、搬出GM之前，relu(mm + bias)语义
+        fixpipeParams.reluEn = 1;
+    }
     if constexpr (AscendC::IsSameType<yType, int8_t>::value) {
         if constexpr (quantType == QuantType::PER_TENSOR) {
             fixpipeParams.quantPre = QuantMode_t::REQ8;

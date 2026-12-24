@@ -25,10 +25,12 @@ namespace ge {
 REG_OP(FusedWeightQuantMatMul)
     .INPUT(x, TensorType({DT_FLOAT16}))            // A16，仅 FP16
     .INPUT(weight, TensorType({DT_INT8, DT_INT4})) // W8/W4
-    .INPUT(antiquant_scale, TensorType({DT_FLOAT, DT_UINT64}))
-    .OPTIONAL_INPUT(antiquant_offset, TensorType({DT_FLOAT})) // 仅 float32
-    .OPTIONAL_INPUT(quant_scale, TensorType({DT_UINT64}))     // 输出量化，存在时 y 为 INT8
-    .OPTIONAL_INPUT(quant_offset, TensorType({DT_UINT64}))    // 仅 uint64
+    // antiquant_scale：W8 为 uint64 PerChannel，W4 为 fp16 pergroup（fp32 预留，checker 未放开）
+    .INPUT(antiquant_scale, TensorType({DT_FLOAT, DT_UINT64, DT_FLOAT16}))
+    // antiquant_offset：仅 W4 pergroup（fp16），dtype/shape 同 scale
+    .OPTIONAL_INPUT(antiquant_offset, TensorType({DT_FLOAT, DT_FLOAT16}))
+    .OPTIONAL_INPUT(quant_scale, TensorType({DT_UINT64}))  // 输出量化，存在时 y 为 INT8
+    .OPTIONAL_INPUT(quant_offset, TensorType({DT_UINT64})) // 仅 uint64
     .OPTIONAL_INPUT(bias, TensorType({DT_FLOAT16, DT_INT32}))
     .OUTPUT(y, TensorType({DT_FLOAT16, DT_INT8}))
     .ATTR(transpose_x, Bool, false)

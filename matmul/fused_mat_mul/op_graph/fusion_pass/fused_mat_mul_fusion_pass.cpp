@@ -305,6 +305,12 @@ bool IsMatmulSkippable(const GNode& matmulNode)
         OPS_LOG_D(kPassName, "Matmul with offset_w is not supported, no fusion.");
         return true;
     }
+    // Weight pseudo-quant pattern (weight dequantized in-graph from an int4 const): left to the
+    // WeightQuantBatchMatmul fusion pass instead of being fused into FusedMatMul.
+    if (ops::weight_quant::IsWeightDequantizedByAntiQuant(matmulNode, kX2InputIdx)) {
+        OPS_LOG_D(kPassName, "Matmul weight is dequantized by AscendAntiQuantV2, no fusion.");
+        return true;
+    }
     return false;
 }
 

@@ -63,6 +63,11 @@ constexpr int64_t QUANT_NODE_OFFSET_PORT = 2;
 constexpr int64_t FUSED_INPUT_NUM_WITHOUT_BIAS = 3;
 constexpr int64_t FUSED_INPUT_NUM_WITH_BIAS = 4;
 constexpr int64_t DEFAULT_GROUP_SIZE = 0;
+constexpr int64_t INT4_GROUP_SIZE = 64; // A16W4 pergroup：k(128)/gs(64) = 2 组
+constexpr int64_t INT4_NZ_BLOCK = 16;
+constexpr int64_t QUANT_SCALE_PORT = 4;
+constexpr int64_t FUSED_INPUT_NUM_INT4_QUANT = 4;       // x/weight/antiquant_scale/quant_scale(Const)
+constexpr int64_t FUSED_INPUT_NUM_INT4_OFFSET_BIAS = 5; // x/weight/antiquant_scale/antiquant_offset/bias
 constexpr int64_t DEFAULT_DTYPE = -1;
 constexpr int64_t DEFAULT_INNER_PRECISE = 0;
 constexpr int64_t QUANT_DST_TYPE_INT8 = 2;
@@ -112,6 +117,17 @@ struct FusedResult {
     int64_t fusedInputNum = 0;
     DataType fusedYDtype = DT_UNDEFINED;
     DataType fusedScaleDtype = DT_UNDEFINED;
+    // A16W4：weight desc 透传（INT4 FRACTAL_NZ 4D storage）、antiquant_offset/quant_scale 接入情况
+    DataType fusedWeightDtype = DT_UNDEFINED;
+    Format fusedWeightFormat = FORMAT_ND;
+    std::vector<int64_t> fusedWeightStorageDims;
+    std::vector<int64_t> fusedWeightOriginDims;
+    Format fusedWeightOriginFormat = FORMAT_ND;
+    bool fusedHasAntiQuantOffset = false;
+    DataType fusedOffsetDtype = DT_UNDEFINED;
+    std::vector<int64_t> fusedOffsetDims;
+    bool fusedHasQuantScale = false;
+    DataType fusedQuantScaleDtype = DT_UNDEFINED;
 };
 
 static bool GetNodeType(const GNode& node, std::string& type)
@@ -157,6 +173,34 @@ FusedResult CheckFusionResult(Graph& graph)
             TensorDesc scaleDesc;
             if (node.GetInputDesc(ANTIQUANT_SCALE_PORT, scaleDesc) == GRAPH_SUCCESS) {
                 result.fusedScaleDtype = scaleDesc.GetDataType();
+            }
+            TensorDesc wDesc;
+            if (node.GetInDataNodesAndPortIndexs(WEIGHT_PORT).first != nullptr &&
+                node.GetInputDesc(WEIGHT_PORT, wDesc) == GRAPH_SUCCESS) {
+                result.fusedWeightDtype = wDesc.GetDataType();
+                result.fusedWeightFormat = wDesc.GetFormat();
+                for (auto dim : wDesc.GetShape().GetDims()) {
+                    result.fusedWeightStorageDims.emplace_back(dim);
+                }
+                for (auto dim : wDesc.GetOriginShape().GetDims()) {
+                    result.fusedWeightOriginDims.emplace_back(dim);
+                }
+                result.fusedWeightOriginFormat = wDesc.GetOriginFormat();
+            }
+            TensorDesc offsetDesc;
+            if (node.GetInDataNodesAndPortIndexs(ANTIQUANT_OFFSET_PORT).first != nullptr &&
+                node.GetInputDesc(ANTIQUANT_OFFSET_PORT, offsetDesc) == GRAPH_SUCCESS) {
+                result.fusedHasAntiQuantOffset = true;
+                result.fusedOffsetDtype = offsetDesc.GetDataType();
+                for (auto dim : offsetDesc.GetShape().GetDims()) {
+                    result.fusedOffsetDims.emplace_back(dim);
+                }
+            }
+            TensorDesc quantScaleDesc;
+            if (node.GetInDataNodesAndPortIndexs(QUANT_SCALE_PORT).first != nullptr &&
+                node.GetInputDesc(QUANT_SCALE_PORT, quantScaleDesc) == GRAPH_SUCCESS) {
+                result.fusedHasQuantScale = true;
+                result.fusedQuantScaleDtype = quantScaleDesc.GetDataType();
             }
         } else if (type == "WeightQuantBatchMatmulV2") {
             result.hasWqbmm = true;
@@ -226,6 +270,30 @@ static bool ReadFusedScaleConst(Graph& graph, std::vector<uint64_t>& data)
             return false;
         }
         if (tensor.GetSize() % sizeof(uint64_t) != 0UL) {
+            return false;
+        }
+        const uint64_t* ptr = reinterpret_cast<const uint64_t*>(tensor.GetData());
+        data.assign(ptr, ptr + tensor.GetSize() / sizeof(uint64_t));
+        return true;
+    }
+    return false;
+}
+
+// 读取融合节点 quant_scale 输入的 Const 数据（A16W4 子模式 c 为 pass 生成的 uint64 编码 Const）
+static bool ReadFusedQuantScaleConst(Graph& graph, std::vector<uint64_t>& data)
+{
+    for (auto node : graph.GetAllNodes()) {
+        std::string type;
+        if (!GetNodeType(node, type) || type != "FusedWeightQuantMatMul") {
+            continue;
+        }
+        auto peer = node.GetInDataNodesAndPortIndexs(QUANT_SCALE_PORT);
+        if (peer.first == nullptr) {
+            return false;
+        }
+        Tensor tensor;
+        if (peer.first->GetAttr(AscendString("value"), tensor) != GRAPH_SUCCESS || tensor.GetData() == nullptr ||
+            tensor.GetSize() % sizeof(uint64_t) != 0UL) {
             return false;
         }
         const uint64_t* ptr = reinterpret_cast<const uint64_t*>(tensor.GetData());
@@ -330,6 +398,55 @@ static void SetWqbmmInputDescs(const es::EsTensorHolder& wq, bool hasBias, DataT
     bool tw = transWeight;
     node->SetAttr("transpose_weight", tw);
     int64_t groupSize = DEFAULT_GROUP_SIZE;
+    node->SetAttr("antiquant_group_size", groupSize);
+}
+
+// A16W4 WQBMMV2 输入 desc 可调项（缺省为 MatmulToWeightQuantBatchMatmulFusion 产出的合法形态）
+struct Int4WqbmmDesc {
+    bool hasOffset = false;
+    bool hasBias = false;
+    int64_t groupSize = INT4_GROUP_SIZE; // antiquant_group_size 属性
+    DataType weightDtype = DT_INT4;
+    Format weightFormat = FORMAT_FRACTAL_NZ;
+    DataType scaleDtype = DT_FLOAT16;
+    DataType offsetDtype = DT_FLOAT16;
+    std::vector<int64_t> scaleShape;        // 缺省 [k/gs, n]
+    std::vector<int64_t> weightOriginShape; // 缺省 (K, N)；可设为带批次轴的形状
+};
+
+// NZ weight desc：storage 4D [n/16, k/16, 16, 16]，origin 缺省 (K, N)
+static TensorDesc MakeInt4NzWeightTD(DataType dtype, Format format, const std::vector<int64_t>& originShape)
+{
+    TensorDesc desc;
+    desc.SetDataType(dtype);
+    desc.SetShape(Shape({DIM_N / INT4_NZ_BLOCK, DIM_K / INT4_NZ_BLOCK, INT4_NZ_BLOCK, INT4_NZ_BLOCK}));
+    desc.SetOriginShape(Shape(originShape.empty() ? std::vector<int64_t>{DIM_K, DIM_N} : originShape));
+    desc.SetFormat(format);
+    desc.SetOriginFormat(FORMAT_ND);
+    return desc;
+}
+
+// A16W4 pergroup WQBMMV2 输入 desc/attr（es 建点仅连边不落 desc，需显式 UpdateInputDesc）
+static void SetWqbmmInt4InputDescs(const es::EsTensorHolder& wq, const Int4WqbmmDesc& d)
+{
+    auto* node = wq.GetProducer();
+    const std::vector<int64_t> scaleShape = d.scaleShape.empty() ? std::vector<int64_t>{DIM_K / d.groupSize, DIM_N} :
+                                                                   d.scaleShape;
+    node->UpdateInputDesc(X_PORT, MakeTD({DIM_M, DIM_K}, DT_FLOAT16));
+    node->UpdateInputDesc(WEIGHT_PORT, MakeInt4NzWeightTD(d.weightDtype, d.weightFormat, d.weightOriginShape));
+    node->UpdateInputDesc(ANTIQUANT_SCALE_PORT, MakeTD(scaleShape, d.scaleDtype));
+    if (d.hasOffset) {
+        node->UpdateInputDesc(ANTIQUANT_OFFSET_PORT, MakeTD(scaleShape, d.offsetDtype));
+    }
+    if (d.hasBias) {
+        node->UpdateInputDesc(BIAS_PORT, MakeTD({DIM_N}, DT_FLOAT16));
+    }
+    node->UpdateOutputDesc(OUTPUT_PORT, MakeTD({DIM_M, DIM_N}, DT_FLOAT16));
+    bool tx = false;
+    node->SetAttr("transpose_x", tx);
+    bool tw = false;
+    node->SetAttr("transpose_weight", tw);
+    int64_t groupSize = d.groupSize;
     node->SetAttr("antiquant_group_size", groupSize);
 }
 } // namespace
@@ -1641,4 +1758,412 @@ TEST_F(FusedWeightQuantMatMulFusionPassTest, FusionWithFeLayoutBiasViaIrNames)
     EXPECT_TRUE(r.hasFused);
     EXPECT_FALSE(r.hasWqbmm);
     EXPECT_EQ(r.fusedInputNum, FUSED_INPUT_NUM_WITH_BIAS);
+}
+
+// ===== A16W4（weight INT4 FRACTAL_NZ，scale FP16 pergroup，源 WQBMMV2 由 MatmulToWeightQuantBatchMatmulFusion 产生）
+// =====
+
+// 构造 A16W4 WQBMMV2 + Relu（可选 antiquant_offset/bias），返回 Relu holder
+static es::EsTensorHolder BuildInt4WqbmmRelu(es::EsGraphBuilder& gb, const Int4WqbmmDesc& d, es::EsTensorHolder& wqOut)
+{
+    auto x = gb.CreateInput(X_INPUT_INDEX, "x", DT_FLOAT16, FORMAT_ND, {DIM_M, DIM_K});
+    auto w = gb.CreateInput(WEIGHT_INPUT_INDEX, "weight", d.weightDtype, d.weightFormat, {DIM_K, DIM_N});
+    const std::vector<int64_t> scaleShape = d.scaleShape.empty() ? std::vector<int64_t>{DIM_K / d.groupSize, DIM_N} :
+                                                                   d.scaleShape;
+    auto s = gb.CreateInput(ANTIQUANT_SCALE_INPUT_INDEX, "antiquant_scale", d.scaleDtype, FORMAT_ND, scaleShape);
+    // 输入索引连续：x=0/weight=1/antiquant_scale=2/antiquant_offset=3/bias=4
+    es::EsTensorHolder o(nullptr);
+    if (d.hasOffset) {
+        o = gb.CreateInput(ANTIQUANT_OFFSET_INPUT_INDEX, "antiquant_offset", d.offsetDtype, FORMAT_ND, scaleShape);
+    }
+    es::EsTensorHolder b(nullptr);
+    if (d.hasBias) {
+        b = gb.CreateInput(d.hasOffset ? BIAS_INPUT_INDEX + 1 : BIAS_INPUT_INDEX, "bias", DT_FLOAT16, FORMAT_ND,
+                           {DIM_N});
+    }
+    auto wq = es::WeightQuantBatchMatmulV2(x, w, s, o, nullptr, nullptr, b, false, false, d.groupSize, DEFAULT_DTYPE,
+                                           DEFAULT_INNER_PRECISE);
+    auto relu = BuildRelu(gb, wq);
+    SetWqbmmInt4InputDescs(wq, d);
+    relu.GetProducer()->UpdateOutputDesc(OUTPUT_PORT, MakeTD({DIM_M, DIM_N}, DT_FLOAT16));
+    wqOut = wq;
+    return relu;
+}
+
+// 基本 A16W4 融合：WQBMMV2(A16W4 pergroup) + Relu → FusedWeightQuantMatMul，weight NZ desc/group_size 透传
+TEST_F(FusedWeightQuantMatMulFusionPassTest, Int4BasicFusion)
+{
+    es::EsGraphBuilder gb("fwqm_int4_basic");
+    Int4WqbmmDesc d;
+    es::EsTensorHolder wq(nullptr);
+    auto relu = BuildInt4WqbmmRelu(gb, d, wq);
+
+    std::shared_ptr<Graph> graph = gb.BuildAndReset({relu});
+    ASSERT_NE(graph, nullptr);
+
+    CustomPassContext passContext;
+    TestablePass pass;
+    EXPECT_EQ(pass.Run(graph, passContext), SUCCESS);
+
+    auto r = CheckFusionResult(*graph);
+    EXPECT_TRUE(r.hasFused);
+    EXPECT_FALSE(r.hasWqbmm);
+    EXPECT_FALSE(r.hasRelu);
+    EXPECT_EQ(r.fusedOpType, "relu");
+    EXPECT_EQ(r.groupSize, INT4_GROUP_SIZE);
+    EXPECT_EQ(r.fusedYDtype, DT_FLOAT16);
+    EXPECT_EQ(r.fusedScaleDtype, DT_FLOAT16);
+    EXPECT_EQ(r.fusedInputNum, FUSED_INPUT_NUM_WITHOUT_BIAS);
+    EXPECT_FALSE(r.fusedHasAntiQuantOffset);
+    EXPECT_FALSE(r.fusedHasQuantScale);
+    // weight INT4 FRACTAL_NZ（storage 4D）透传到融合节点
+    EXPECT_EQ(r.fusedWeightDtype, DT_INT4);
+    EXPECT_EQ(r.fusedWeightFormat, FORMAT_FRACTAL_NZ);
+    EXPECT_EQ(r.fusedWeightStorageDims,
+              (std::vector<int64_t>{DIM_N / INT4_NZ_BLOCK, DIM_K / INT4_NZ_BLOCK, INT4_NZ_BLOCK, INT4_NZ_BLOCK}));
+    // 融合节点 weight 的 origin 必须保持逻辑形状 (K, N)/ND：若被写成 4D storage，GE 会按 int4 NZ
+    // （C0=64）重新展开 storage 为 6D，导致 tiling 取到 c0Size=64 并拒绝 ASW-VC 模板
+    EXPECT_EQ(r.fusedWeightOriginDims, (std::vector<int64_t>{DIM_K, DIM_N}));
+    EXPECT_EQ(r.fusedWeightOriginFormat, FORMAT_ND);
+}
+
+// A16W4 + antiquant_offset(fp16, 同 scale shape) + bias(fp16)：offset/bias 边与 desc 均透传
+TEST_F(FusedWeightQuantMatMulFusionPassTest, Int4FusionWithOffsetAndBias)
+{
+    es::EsGraphBuilder gb("fwqm_int4_offset_bias");
+    Int4WqbmmDesc d;
+    d.hasOffset = true;
+    d.hasBias = true;
+    es::EsTensorHolder wq(nullptr);
+    auto relu = BuildInt4WqbmmRelu(gb, d, wq);
+
+    std::shared_ptr<Graph> graph = gb.BuildAndReset({relu});
+    ASSERT_NE(graph, nullptr);
+
+    CustomPassContext passContext;
+    TestablePass pass;
+    EXPECT_EQ(pass.Run(graph, passContext), SUCCESS);
+
+    auto r = CheckFusionResult(*graph);
+    EXPECT_TRUE(r.hasFused);
+    EXPECT_FALSE(r.hasWqbmm);
+    EXPECT_FALSE(r.hasRelu);
+    EXPECT_EQ(r.fusedInputNum, FUSED_INPUT_NUM_INT4_OFFSET_BIAS); // x/weight/scale/offset/bias
+    EXPECT_TRUE(r.fusedHasAntiQuantOffset);
+    EXPECT_EQ(r.fusedOffsetDtype, DT_FLOAT16);
+    EXPECT_EQ(r.fusedOffsetDims, (std::vector<int64_t>{DIM_K / INT4_GROUP_SIZE, DIM_N}));
+    EXPECT_EQ(r.fusedWeightFormat, FORMAT_FRACTAL_NZ);
+}
+
+// A16W4 子模式 c：WQBMMV2 + Relu + AscendQuant(V1 per-tensor scale) → Fused(y int8)，
+// 量化参数编码为 quant_scale(uint64) Const，antiquant_scale 保持外部输入
+TEST_F(FusedWeightQuantMatMulFusionPassTest, Int4QuantFusionV1PerTensorScale)
+{
+    es::EsGraphBuilder gb("fwqm_int4_quant_v1");
+    Int4WqbmmDesc d;
+    es::EsTensorHolder wq(nullptr);
+    auto relu = BuildInt4WqbmmRelu(gb, d, wq);
+    auto quant = BuildAscendQuant(gb, relu, V1_QUANT_SCALE, ZERO_OFFSET, false, "round", QUANT_DST_TYPE_INT8);
+    quant.GetProducer()->UpdateInputDesc(X_PORT, MakeTD({DIM_M, DIM_N}, DT_FLOAT16));
+    quant.GetProducer()->UpdateOutputDesc(OUTPUT_PORT, MakeTD({DIM_M, DIM_N}, DT_INT8));
+
+    std::shared_ptr<Graph> graph = gb.BuildAndReset({quant});
+    ASSERT_NE(graph, nullptr);
+
+    CustomPassContext passContext;
+    TestablePass pass;
+    EXPECT_EQ(pass.Run(graph, passContext), SUCCESS);
+
+    auto r = CheckFusionResult(*graph);
+    EXPECT_TRUE(r.hasFused);
+    EXPECT_FALSE(r.hasWqbmm);
+    EXPECT_FALSE(r.hasRelu);
+    EXPECT_FALSE(r.hasQuant);
+    EXPECT_EQ(r.fusedYDtype, DT_INT8);
+    EXPECT_EQ(r.fusedDtype, static_cast<int64_t>(DT_INT8));
+    EXPECT_EQ(r.fusedScaleDtype, DT_FLOAT16);               // antiquant_scale 不折叠，仍为 fp16 外部输入
+    EXPECT_EQ(r.fusedInputNum, FUSED_INPUT_NUM_INT4_QUANT); // x/weight/antiquant_scale/quant_scale(Const)
+    EXPECT_TRUE(r.fusedHasQuantScale);
+    EXPECT_EQ(r.fusedQuantScaleDtype, DT_UINT64);
+
+    std::vector<uint64_t> quantScale;
+    ASSERT_TRUE(ReadFusedQuantScaleConst(*graph, quantScale));
+    ASSERT_EQ(quantScale.size(), 1UL);
+    EXPECT_EQ(quantScale[0], RefEncodeDeqScale(V1_QUANT_SCALE));
+}
+
+// A16W4 子模式 c 拒绝 per-channel：AscendQuantV2 per-channel scale/offset 不融合量化，回退子模式 a，
+// Fused 输出 FP16，AscendQuant 保留原图独立执行
+TEST_F(FusedWeightQuantMatMulFusionPassTest, Int4QuantFallbackToReluWhenPerChannelScale)
+{
+    es::EsGraphBuilder gb("fwqm_int4_quant_v2_per_channel_rejected");
+    Int4WqbmmDesc d;
+    d.hasBias = true;
+    es::EsTensorHolder wq(nullptr);
+    auto relu = BuildInt4WqbmmRelu(gb, d, wq);
+    std::vector<float> scales;
+    std::vector<float> offsets;
+    for (int64_t i = 0; i < DIM_N; i++) {
+        scales.push_back(PER_CHANNEL_QUANT_SCALE_BASE + PER_CHANNEL_QUANT_SCALE_STEP * static_cast<float>(i));
+        const int64_t pattern = i % OFFSET_PATTERN_PERIOD;
+        offsets.push_back(pattern == 0 ? NEGATIVE_OFFSET : (pattern == 1 ? POSITIVE_OFFSET : ZERO_OFFSET));
+    }
+    auto qScale = gb.CreateConst(scales, {DIM_N}, DT_FLOAT, FORMAT_ND);
+    auto qOffset = gb.CreateConst(offsets, {DIM_N}, DT_FLOAT, FORMAT_ND);
+    auto quant = BuildAscendQuantV2(gb, relu, qScale, &qOffset, false, "round", QUANT_DST_TYPE_INT8,
+                                    DEFAULT_QUANT_AXIS);
+    quant.GetProducer()->UpdateInputDesc(X_PORT, MakeTD({DIM_M, DIM_N}, DT_FLOAT16));
+    quant.GetProducer()->UpdateOutputDesc(OUTPUT_PORT, MakeTD({DIM_M, DIM_N}, DT_INT8));
+
+    std::shared_ptr<Graph> graph = gb.BuildAndReset({quant});
+    ASSERT_NE(graph, nullptr);
+
+    CustomPassContext passContext;
+    TestablePass pass;
+    EXPECT_EQ(pass.Run(graph, passContext), SUCCESS);
+
+    auto r = CheckFusionResult(*graph);
+    EXPECT_TRUE(r.hasFused);
+    EXPECT_FALSE(r.hasWqbmm);
+    EXPECT_FALSE(r.hasRelu);
+    EXPECT_TRUE(r.hasQuant);
+    EXPECT_FALSE(r.fusedHasQuantScale);
+    EXPECT_EQ(r.fusedYDtype, DT_FLOAT16);
+    EXPECT_EQ(r.fusedInputNum, FUSED_INPUT_NUM_WITH_BIAS); // x/weight/antiquant_scale/bias
+}
+
+// A16W4 准入拒绝：weight 非 NZ / scale 非 fp16 / group_size 为 0 或未 32 对齐 / offset dtype 不一致 / scale 形状非
+// pergroup
+TEST_F(FusedWeightQuantMatMulFusionPassTest, Int4NoFusionWhenAdmissionFails)
+{
+    std::vector<Int4WqbmmDesc> badCases;
+    Int4WqbmmDesc weightNd;
+    weightNd.weightFormat = FORMAT_ND;
+    badCases.push_back(weightNd);
+    Int4WqbmmDesc scaleUint64;
+    scaleUint64.scaleDtype = DT_UINT64;
+    badCases.push_back(scaleUint64);
+    Int4WqbmmDesc groupZero;
+    groupZero.groupSize = DEFAULT_GROUP_SIZE;
+    groupZero.scaleShape = {DIM_K / INT4_GROUP_SIZE, DIM_N};
+    badCases.push_back(groupZero);
+    Int4WqbmmDesc groupUnaligned;
+    groupUnaligned.groupSize = 48;
+    badCases.push_back(groupUnaligned);
+    Int4WqbmmDesc offsetDtype;
+    offsetDtype.hasOffset = true;
+    offsetDtype.offsetDtype = DT_FLOAT;
+    badCases.push_back(offsetDtype);
+    Int4WqbmmDesc scaleShapeMismatch;
+    scaleShapeMismatch.scaleShape = {DIM_N}; // 1D per-channel 形状
+    badCases.push_back(scaleShapeMismatch);
+    for (const auto& bad : badCases) {
+        es::EsGraphBuilder gb("fwqm_int4_admission");
+        es::EsTensorHolder wq(nullptr);
+        auto relu = BuildInt4WqbmmRelu(gb, bad, wq);
+        std::shared_ptr<Graph> graph = gb.BuildAndReset({relu});
+        ASSERT_NE(graph, nullptr) << "groupSize " << bad.groupSize;
+        CustomPassContext passContext;
+        TestablePass pass;
+        EXPECT_EQ(pass.Run(graph, passContext), GRAPH_NOT_CHANGED) << "groupSize " << bad.groupSize;
+        auto r = CheckFusionResult(*graph);
+        EXPECT_FALSE(r.hasFused) << "groupSize " << bad.groupSize;
+        EXPECT_TRUE(r.hasWqbmm);
+    }
+
+    // A16W4 bias 仅 fp16：int32 bias 拒绝融合
+    es::EsGraphBuilder gb("fwqm_int4_bias_int32");
+    Int4WqbmmDesc d;
+    d.hasBias = true;
+    es::EsTensorHolder wq(nullptr);
+    auto relu = BuildInt4WqbmmRelu(gb, d, wq);
+    wq.GetProducer()->UpdateInputDesc(BIAS_PORT, MakeTD({DIM_N}, DT_INT32));
+    std::shared_ptr<Graph> graph = gb.BuildAndReset({relu});
+    ASSERT_NE(graph, nullptr);
+    CustomPassContext passContext;
+    TestablePass pass;
+    EXPECT_EQ(pass.Run(graph, passContext), GRAPH_NOT_CHANGED);
+    EXPECT_FALSE(CheckFusionResult(*graph).hasFused);
+}
+
+// A16W4 子模式 c 条件不满足（sqrt_mode）：fallback 子模式 a，AscendQuant 保持独立节点
+TEST_F(FusedWeightQuantMatMulFusionPassTest, Int4QuantFallbackToReluWhenSqrtMode)
+{
+    es::EsGraphBuilder gb("fwqm_int4_quant_sqrt_mode");
+    Int4WqbmmDesc d;
+    es::EsTensorHolder wq(nullptr);
+    auto relu = BuildInt4WqbmmRelu(gb, d, wq);
+    auto qScale = gb.CreateConst(std::vector<float>{QUANT_SCALE}, {SCALAR_DIM}, DT_FLOAT, FORMAT_ND);
+    auto quant = BuildAscendQuantV2(gb, relu, qScale, nullptr, true, "round", QUANT_DST_TYPE_INT8, DEFAULT_QUANT_AXIS);
+    quant.GetProducer()->UpdateInputDesc(X_PORT, MakeTD({DIM_M, DIM_N}, DT_FLOAT16));
+    quant.GetProducer()->UpdateOutputDesc(OUTPUT_PORT, MakeTD({DIM_M, DIM_N}, DT_INT8));
+
+    std::shared_ptr<Graph> graph = gb.BuildAndReset({quant});
+    ASSERT_NE(graph, nullptr);
+
+    CustomPassContext passContext;
+    TestablePass pass;
+    EXPECT_EQ(pass.Run(graph, passContext), SUCCESS);
+
+    auto r = CheckFusionResult(*graph);
+    EXPECT_TRUE(r.hasFused);
+    EXPECT_FALSE(r.hasRelu);
+    EXPECT_TRUE(r.hasQuant);
+    EXPECT_EQ(r.fusedYDtype, DT_FLOAT16);
+    EXPECT_FALSE(r.fusedHasQuantScale);
+    EXPECT_EQ(r.fusedInputNum, FUSED_INPUT_NUM_WITHOUT_BIAS);
+}
+
+// A16W4：weight 带批次轴（三维逻辑形状）时不融合——per-group scale/offset 不含批次轴，
+// kernel 按 weight 批次偏移读取会越界
+TEST_F(FusedWeightQuantMatMulFusionPassTest, Int4BatchedWeightNotFused)
+{
+    es::EsGraphBuilder gb("fwqm_int4_batched_weight");
+    Int4WqbmmDesc d;
+    d.weightOriginShape = {2, DIM_K, DIM_N};
+    es::EsTensorHolder wq(nullptr);
+    auto relu = BuildInt4WqbmmRelu(gb, d, wq);
+
+    std::shared_ptr<Graph> graph = gb.BuildAndReset({relu});
+    ASSERT_NE(graph, nullptr);
+
+    CustomPassContext passContext;
+    TestablePass pass;
+    EXPECT_EQ(pass.Run(graph, passContext), GRAPH_NOT_CHANGED);
+
+    auto r = CheckFusionResult(*graph);
+    EXPECT_FALSE(r.hasFused);
+    EXPECT_TRUE(r.hasWqbmm);
+    EXPECT_TRUE(r.hasRelu);
+}
+
+// A16W4：weight 逻辑形状带长度为 1 的批次轴（批次仍为 1）时正常融合
+TEST_F(FusedWeightQuantMatMulFusionPassTest, Int4WeightWithUnitBatchAxisFused)
+{
+    es::EsGraphBuilder gb("fwqm_int4_unit_batch_weight");
+    Int4WqbmmDesc d;
+    d.weightOriginShape = {1, DIM_K, DIM_N};
+    es::EsTensorHolder wq(nullptr);
+    auto relu = BuildInt4WqbmmRelu(gb, d, wq);
+
+    std::shared_ptr<Graph> graph = gb.BuildAndReset({relu});
+    ASSERT_NE(graph, nullptr);
+
+    CustomPassContext passContext;
+    TestablePass pass;
+    EXPECT_EQ(pass.Run(graph, passContext), SUCCESS);
+
+    auto r = CheckFusionResult(*graph);
+    EXPECT_TRUE(r.hasFused);
+    EXPECT_FALSE(r.hasWqbmm);
+    EXPECT_FALSE(r.hasRelu);
+}
+
+// 构造与 weight 伪量化无关的 MatMulV3 -> Relu（x1/x2 均为 fp16 输入）
+static es::EsTensorHolder BuildPlainMatmulRelu(es::EsGraphBuilder& gb, int64_t x1InputIndex, int64_t x2InputIndex)
+{
+    constexpr int64_t kMmOpImplMode = 0x1;
+    const std::vector<int64_t> x1Dims = {DIM_M, DIM_K};
+    const std::vector<int64_t> x2Dims = {DIM_K, DIM_N};
+    const std::vector<int64_t> yDims = {DIM_M, DIM_N};
+    auto x1 = gb.CreateInput(x1InputIndex, "mm_x1", DT_FLOAT16, FORMAT_ND, x1Dims);
+    auto x2 = gb.CreateInput(x2InputIndex, "mm_x2", DT_FLOAT16, FORMAT_ND, x2Dims);
+    x1.GetProducer()->UpdateOutputDesc(OUTPUT_PORT, MakeTD(x1Dims, DT_FLOAT16));
+    x2.GetProducer()->UpdateOutputDesc(OUTPUT_PORT, MakeTD(x2Dims, DT_FLOAT16));
+    auto mm = es::MatMulV3(x1, x2, nullptr, nullptr, false, false, 0, kMmOpImplMode);
+    mm.GetProducer()->UpdateInputDesc(0, MakeTD(x1Dims, DT_FLOAT16));
+    mm.GetProducer()->UpdateInputDesc(1, MakeTD(x2Dims, DT_FLOAT16));
+    mm.GetProducer()->UpdateOutputDesc(OUTPUT_PORT, MakeTD(yDims, DT_FLOAT16));
+    auto relu = BuildRelu(gb, mm);
+    relu.GetProducer()->UpdateOutputDesc(OUTPUT_PORT, MakeTD(yDims, DT_FLOAT16));
+    return relu;
+}
+
+// 图中已有 WQBMMV2 + Relu，另有无关的 MatMulV3 + Relu（输入索引接在 WQBMMV2 的输入之后）：pass 先调用
+// 一级融合（对本图无改动），再完成 WQBMMV2 + Relu 的融合；无关的 MatMulV3 + Relu 保持不变
+TEST_F(FusedWeightQuantMatMulFusionPassTest, RunFusesExistingV2WhenUnrelatedMatmulRemains)
+{
+    es::EsGraphBuilder gb("fwqm_run_with_unrelated_matmul");
+    Int4WqbmmDesc d;
+    es::EsTensorHolder wq(nullptr);
+    auto relu = BuildInt4WqbmmRelu(gb, d, wq);
+    auto mmRelu = BuildPlainMatmulRelu(gb, 3, 4);
+
+    const std::vector<es::EsTensorHolder> outputs{relu, mmRelu};
+    std::shared_ptr<Graph> graph = gb.BuildAndReset(outputs);
+    ASSERT_NE(graph, nullptr);
+
+    CustomPassContext passContext;
+    TestablePass pass;
+    EXPECT_EQ(pass.Run(graph, passContext), SUCCESS);
+
+    auto r = CheckFusionResult(*graph);
+    EXPECT_TRUE(r.hasFused);
+    EXPECT_FALSE(r.hasWqbmm);
+    int32_t matmulCnt = 0;
+    for (auto& node : graph->GetAllNodes()) {
+        std::string type;
+        if (GetNodeType(node, type) && type == "MatMulV3") {
+            ++matmulCnt;
+        }
+    }
+    EXPECT_EQ(matmulCnt, 1);
+}
+
+// 图中只有无关的 MatMulV3 + Relu：一级融合无改动，图里也没有 WQBMMV2，pass 返回未变更
+TEST_F(FusedWeightQuantMatMulFusionPassTest, RunReturnsNotChangedWhenOnlyUnrelatedMatmulRemains)
+{
+    es::EsGraphBuilder gb("fwqm_run_only_unrelated_matmul");
+    auto mmRelu = BuildPlainMatmulRelu(gb, 0, 1);
+
+    std::shared_ptr<Graph> graph = gb.BuildAndReset({mmRelu});
+    ASSERT_NE(graph, nullptr);
+
+    CustomPassContext passContext;
+    TestablePass pass;
+    EXPECT_EQ(pass.Run(graph, passContext), GRAPH_NOT_CHANGED);
+
+    auto r = CheckFusionResult(*graph);
+    EXPECT_FALSE(r.hasFused);
+}
+
+// W8 逐通道量化的 axis 不是最后一维：scale 与输出列不对应，不折叠量化节点，只融合 relu
+TEST_F(FusedWeightQuantMatMulFusionPassTest, QuantFallbackToReluWhenPerChannelAxisIsNotLast)
+{
+    es::EsGraphBuilder gb("fwqm_quant_v2_per_channel_axis");
+    auto x = gb.CreateInput(X_INPUT_INDEX, "x", DT_FLOAT16, FORMAT_ND, {DIM_M, DIM_K});
+    auto w = gb.CreateInput(WEIGHT_INPUT_INDEX, "weight", DT_INT8, FORMAT_ND, {DIM_K, DIM_N});
+    auto s = gb.CreateConst(GenAntiScaleConst(DIM_N), {DIM_N}, DT_UINT64, FORMAT_ND);
+    auto wq = es::WeightQuantBatchMatmulV2(x, w, s, nullptr, nullptr, nullptr, nullptr, false, false,
+                                           DEFAULT_GROUP_SIZE, DEFAULT_DTYPE, DEFAULT_INNER_PRECISE);
+    auto relu = BuildRelu(gb, wq);
+    std::vector<float> qScaleData(static_cast<size_t>(DIM_N));
+    for (int64_t i = 0; i < DIM_N; i++) {
+        qScaleData[static_cast<size_t>(i)] = PER_CHANNEL_QUANT_SCALE_BASE +
+                                             PER_CHANNEL_QUANT_SCALE_STEP *
+                                                 static_cast<float>(i % PER_CHANNEL_QUANT_SCALE_PERIOD);
+    }
+    auto qScale = gb.CreateConst(qScaleData, {DIM_N}, DT_FLOAT, FORMAT_ND);
+    // axis = -2：沿行方向逐通道量化，不是最后一维
+    auto quant = BuildAscendQuantV2(gb, relu, qScale, nullptr, false, "round", QUANT_DST_TYPE_INT8, -2);
+
+    SetWqbmmInputDescs(wq, false, DT_FLOAT16, {DIM_M, DIM_K}, {DIM_K, DIM_N}, {DIM_N}, DIM_N);
+    relu.GetProducer()->UpdateOutputDesc(OUTPUT_PORT, MakeTD({DIM_M, DIM_N}, DT_FLOAT16));
+    quant.GetProducer()->UpdateInputDesc(X_PORT, MakeTD({DIM_M, DIM_N}, DT_FLOAT16));
+    quant.GetProducer()->UpdateOutputDesc(OUTPUT_PORT, MakeTD({DIM_M, DIM_N}, DT_INT8));
+
+    std::shared_ptr<Graph> graph = gb.BuildAndReset({quant});
+    ASSERT_NE(graph, nullptr);
+
+    CustomPassContext passContext;
+    TestablePass pass;
+    EXPECT_EQ(pass.Run(graph, passContext), SUCCESS);
+
+    auto r = CheckFusionResult(*graph);
+    EXPECT_TRUE(r.hasFused);
+    EXPECT_FALSE(r.hasWqbmm);
+    EXPECT_FALSE(r.hasRelu);
+    EXPECT_TRUE(r.hasQuant);
+    EXPECT_EQ(r.fusedYDtype, DT_FLOAT16);
+    EXPECT_EQ(r.fusedScaleDtype, DT_UINT64);
 }

@@ -23,6 +23,7 @@
 #include "op_host/tiling_templates_registry.h"
 #include "../../../op_host/op_tiling/fused_weight_quant_mat_mul_tiling_common.h"
 #include "../../../op_host/op_tiling/arch35/fused_weight_quant_mat_mul_asw_tiling.h"
+#include "../../../op_host/op_tiling/arch35/fused_weight_quant_mat_mul_asw_vc_tiling.h"
 #include "../../../op_host/op_tiling/arch35/fused_weight_quant_mat_mul_iterbatch_tiling.h"
 #include "../../../op_kernel/arch35/fused_weight_quant_mat_mul_tilingkey.h"
 #include "test_cube_util.h"
@@ -39,7 +40,12 @@ constexpr uint64_t kFusedOpTypeShift = 36UL;
 constexpr uint64_t kFusedOpTypeMask = 0x3UL;
 constexpr uint64_t kIsBiasInt32Shift = 34UL;
 constexpr uint64_t kIsBiasInt32Mask = 0x1UL;
+constexpr uint64_t kIsWeightNzShift = 35UL;
+constexpr uint64_t kIsWeightNzMask = 0x1UL;
+constexpr uint64_t kSubAlgorithmShift = 12UL; // SOC(4)+SUB_SOC(2)+SCENARIO(2)+ALGORITHM(4)
+constexpr uint64_t kSubAlgorithmMask = 0xFUL;
 constexpr int64_t kUnsupportedGroupSize = 128;
+constexpr int64_t kNzBlock = 16;
 
 // 与底座 UT 相同的平台信息（Intrinsic_mmad 含 s8s4 → supportMmadS8S4 = true）
 const std::string kS8S4CompileInfo = R"({
@@ -86,7 +92,13 @@ struct FusedTilingParam {
     std::string fusedOpType = "relu";
     std::string compileInfo = kS8S4CompileInfo;
     ge::Format xFormat = ge::FORMAT_ND;
+    // A16W4（weight INT4 FRACTAL_NZ）专用：weight storage 4D [n1,k1,16,16]（transB 时 [k1,n1,16,16]），
+    // origin 仍为 (K,N)/(N,K)；scale 缺省 shape 为 [k/gs, n]（transB 时 [n, k/gs]）
     ge::Format weightFormat = ge::FORMAT_ND;
+    ge::DataType offsetDtype = ge::DT_FLOAT16;
+    int64_t quantScaleSize = 1;          // quant_scale 元素数（1 per-tensor / n per-channel）
+    vector<int64_t> offsetShapeOverride; // 非空时覆盖 antiquant_offset shape（缺省与 scale 同 shape）
+    int64_t weightBatch = 1;             // A16W4：weight 逻辑形状前置的批次轴长度（>1 即带批次轴）
 };
 
 uint64_t ExpectedAswKey(bool transA, bool transB, bool hasBias, bool isBiasInt32 = false)
@@ -99,16 +111,28 @@ uint64_t ExpectedAswKey(bool transA, bool transB, bool hasBias, bool isBiasInt32
                               false, FWQM_FUSED_OPTYPE_RELU);
 }
 
+uint64_t ExpectedAswVcKey(bool transA, bool transB, uint64_t quantType, bool hasAntiQuantOffset, bool hasBias)
+{
+    // 与 kernel 侧 ASW-VC ASCENDC_TPL_SEL 一致的编码：MMAD_S8S4 + VECTOR_ANTIQUANT + ASW_VC + PerGroup +
+    // quantType{NONE(y fp16)/PER_TENSOR/PER_CHANNEL(y int8)} + offset{有无} + bias{有无，fp16} + weight NZ + relu
+    return GET_TPL_TILING_KEY(FWQM_SOC_SUPPORT_MMAD_S8S4, FWQM_DEFAULT, FWQM_DEFAULT, FWQM_ALGO_VECTOR_ANTIQUANT,
+                              FWQM_SUB_ALGO_ASW_VC, FWQM_TEMPLATE_MTE2_INNER_SIZE_512_BUF_NUM_2, 0, transA, transB,
+                              FWQM_ANTIQUANT_TYPE_PER_GROUP, quantType, hasAntiQuantOffset, hasBias, false, true,
+                              FWQM_FUSED_OPTYPE_RELU);
+}
+
 struct FusedTilingResult {
     ge::graphStatus ret = ge::GRAPH_FAILED;
     uint64_t tilingKey = 0UL;
     bool tilingInvoked = false;
 };
 
+// 直接驱动模式：跳过 TilingFunc 的模板注册表分发，以指定 tiling 子类 DoTiling（覆盖 IsCapable 互斥）
+enum class DirectTiling { kNone, kAsw, kIterbatch, kAswVc };
+
 // 注意：TilingContextFaker 为栈上对象，出函数即销毁；
 // tilingKey 等信息须在函数内读取，不得外泄 TilingContext 指针
-// directAsw = true 时跳过 TilingFunc 分发，直接以 FusedWeightQuantMatMulASWTiling 驱动 DoTiling
-FusedTilingResult RunFusedTiling(const FusedTilingParam& p, bool directAsw = false)
+FusedTilingResult RunFusedTiling(const FusedTilingParam& p, DirectTiling direct = DirectTiling::kNone)
 {
     gert::StorageShape xShape;
     gert::StorageShape weightShape;
@@ -117,6 +141,8 @@ FusedTilingResult RunFusedTiling(const FusedTilingParam& p, bool directAsw = fal
     gert::StorageShape quantScaleShape;
     gert::StorageShape biasShape;
     gert::StorageShape outputShape({p.m, p.n}, {p.m, p.n});
+    const bool isInt4 = p.weightDtype == ge::DT_INT4;
+    const int64_t groupSize = p.groupSize;
 
     if (p.transA) {
         xShape.MutableStorageShape() = gert::Shape({p.k, p.m});
@@ -125,7 +151,27 @@ FusedTilingResult RunFusedTiling(const FusedTilingParam& p, bool directAsw = fal
         xShape.MutableStorageShape() = gert::Shape({p.m, p.k});
         xShape.MutableOriginShape() = gert::Shape({p.m, p.k});
     }
-    if (p.transB) {
+    if (isInt4) {
+        // NZ storage：非转置 [n1, k1, 16, 16]，转置 [k1, n1, 16, 16]；origin 2D
+        const int64_t n1 = (p.n + kNzBlock - 1) / kNzBlock;
+        const int64_t k1 = (p.k + kNzBlock - 1) / kNzBlock;
+        const vector<int64_t> storage = p.transB ? vector<int64_t>{k1, n1, kNzBlock, kNzBlock} :
+                                                   vector<int64_t>{n1, k1, kNzBlock, kNzBlock};
+        const vector<int64_t> origin = p.transB ? vector<int64_t>{p.n, p.k} : vector<int64_t>{p.k, p.n};
+        gert::Shape storageShape;
+        gert::Shape originShape;
+        if (p.weightBatch > 1) {
+            originShape.AppendDim(p.weightBatch);
+        }
+        for (auto dim : storage) {
+            storageShape.AppendDim(dim);
+        }
+        for (auto dim : origin) {
+            originShape.AppendDim(dim);
+        }
+        weightShape.MutableStorageShape() = storageShape;
+        weightShape.MutableOriginShape() = originShape;
+    } else if (p.transB) {
         weightShape.MutableStorageShape() = gert::Shape({p.n, p.k});
         weightShape.MutableOriginShape() = gert::Shape({p.n, p.k});
     } else {
@@ -139,6 +185,11 @@ FusedTilingResult RunFusedTiling(const FusedTilingParam& p, bool directAsw = fal
         }
         antiQuantScaleShape.MutableStorageShape() = scaleShape;
         antiQuantScaleShape.MutableOriginShape() = scaleShape;
+    } else if (isInt4 && groupSize > 0) {
+        const int64_t groupNum = p.k / groupSize;
+        antiQuantScaleShape.MutableStorageShape() = p.transB ? gert::Shape({p.n, groupNum}) :
+                                                               gert::Shape({groupNum, p.n});
+        antiQuantScaleShape.MutableOriginShape() = antiQuantScaleShape.GetStorageShape();
     } else if (p.perChannelScale) {
         antiQuantScaleShape.MutableStorageShape() = gert::Shape({p.n});
         antiQuantScaleShape.MutableOriginShape() = gert::Shape({p.n});
@@ -146,8 +197,16 @@ FusedTilingResult RunFusedTiling(const FusedTilingParam& p, bool directAsw = fal
         antiQuantScaleShape.MutableStorageShape() = gert::Shape({1});
         antiQuantScaleShape.MutableOriginShape() = gert::Shape({1});
     }
-    antiQuantOffsetShape.MutableStorageShape() = gert::Shape({p.n});
-    quantScaleShape.MutableStorageShape() = gert::Shape({1});
+    // antiquant_offset 缺省与 scale 同 shape
+    antiQuantOffsetShape.MutableStorageShape() = antiQuantScaleShape.GetStorageShape();
+    if (!p.offsetShapeOverride.empty()) {
+        gert::Shape offsetShape;
+        for (auto dim : p.offsetShapeOverride) {
+            offsetShape.AppendDim(dim);
+        }
+        antiQuantOffsetShape.MutableStorageShape() = offsetShape;
+    }
+    quantScaleShape.MutableStorageShape() = gert::Shape({p.quantScaleSize});
     biasShape.MutableStorageShape() = gert::Shape({p.n});
 
     map<std::string, std::string> socInfos;
@@ -192,14 +251,14 @@ FusedTilingResult RunFusedTiling(const FusedTilingParam& p, bool directAsw = fal
                       .NodeInputTd(0, p.xDtype, ge::FORMAT_ND, p.xFormat)
                       .NodeInputTd(1, p.weightDtype, ge::FORMAT_ND, p.weightFormat)
                       .NodeInputTd(2, p.scaleDtype, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(3, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(3, p.offsetDtype, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(4, ge::DT_UINT64, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(5, ge::DT_UINT64, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(6, p.biasDtype, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, p.yDtype, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeAttrs({{"transpose_x", Ops::NN::AnyValue::CreateFrom<bool>(p.transA)},
                                   {"transpose_weight", Ops::NN::AnyValue::CreateFrom<bool>(p.transB)},
-                                  {"antiquant_group_size", Ops::NN::AnyValue::CreateFrom<int64_t>(p.groupSize)},
+                                  {"antiquant_group_size", Ops::NN::AnyValue::CreateFrom<int64_t>(groupSize)},
                                   {"dtype", Ops::NN::AnyValue::CreateFrom<int64_t>(-1)},
                                   {"fused_op_type", Ops::NN::AnyValue::CreateFrom<std::string>(p.fusedOpType)}})
                       .TilingData(rawTilingData.get())
@@ -226,11 +285,17 @@ FusedTilingResult RunFusedTiling(const FusedTilingParam& p, bool directAsw = fal
         return result;
     }
     result.tilingInvoked = true;
-    if (directAsw) {
-        auto aswTiling = optiling::fused_weight_quant_mat_mul::FusedWeightQuantMatMulASWTiling(tilingContext);
-        result.ret = aswTiling.DoTiling();
-    } else {
+    if (direct == DirectTiling::kNone) {
         result.ret = tilingFunc(tilingContext);
+    } else if (direct == DirectTiling::kAsw) {
+        auto tiling = optiling::fused_weight_quant_mat_mul::FusedWeightQuantMatMulASWTiling(tilingContext);
+        result.ret = tiling.DoTiling();
+    } else if (direct == DirectTiling::kIterbatch) {
+        auto tiling = optiling::fused_weight_quant_mat_mul::FusedWeightQuantMatMulIterbatchTiling(tilingContext);
+        result.ret = tiling.DoTiling();
+    } else {
+        auto tiling = optiling::fused_weight_quant_mat_mul::FusedWeightQuantMatMulASWVCTiling(tilingContext);
+        result.ret = tiling.DoTiling();
     }
     result.tilingKey = tilingContext->GetTilingKey();
     return result;
@@ -257,11 +322,162 @@ TEST_P(TestFusedWeightQuantMatMulTiling, generalTest)
     bool isBiasInt32 = param.hasBias && param.biasDtype == ge::DT_INT32;
     ASSERT_EQ((tilingKey >> kIsBiasInt32Shift) & kIsBiasInt32Mask, static_cast<uint64_t>(isBiasInt32))
         << "tiling key: " << tilingKey;
+    if (param.weightDtype == ge::DT_INT4) {
+        // A16W4 由 ASW-VC 模板承接：校验 SUB_ALGORITHM/IS_WEIGHT_NZ 位与整体 key（host/kernel 编码一致性）
+        ASSERT_EQ((tilingKey >> kSubAlgorithmShift) & kSubAlgorithmMask, static_cast<uint64_t>(FWQM_SUB_ALGO_ASW_VC))
+            << "tiling key: " << tilingKey;
+        ASSERT_EQ((tilingKey >> kIsWeightNzShift) & kIsWeightNzMask, 1UL) << "tiling key: " << tilingKey;
+        const uint64_t quantType = param.yDtype != ge::DT_INT8 ?
+                                       FWQM_QUANT_TYPE_NONE :
+                                       (param.quantScaleSize == 1 ? FWQM_QUANT_TYPE_PER_TENSOR :
+                                                                    FWQM_QUANT_TYPE_PER_CHANNEL);
+        ASSERT_EQ(tilingKey,
+                  ExpectedAswVcKey(param.transA, param.transB, quantType, param.hasAntiQuantOffset, param.hasBias))
+            << "tiling key: " << tilingKey;
+        return;
+    }
     if (!param.transA && !param.transB) {
         // 2D 无 batch 场景由 ASW 模板承接，校验 key 与 ASCENDC_TPL_SEL 声明一致（host/kernel 编码一致性）
         ASSERT_EQ(tilingKey, ExpectedAswKey(param.transA, param.transB, param.hasBias, isBiasInt32))
             << "tiling key: " << tilingKey;
     }
+}
+
+// 正向：A16W4 pergroup（weight INT4 FRACTAL_NZ，scale FP16）× offset/bias/trans × y{fp16,int8}
+static vector<FusedTilingParam> GenInt4PositiveCases()
+{
+    vector<FusedTilingParam> cases;
+    auto makeInt4 = [](const char* name, int64_t m, int64_t k, int64_t n, int64_t groupSize) {
+        FusedTilingParam p;
+        p.caseName = name;
+        p.m = m;
+        p.k = k;
+        p.n = n;
+        p.groupSize = groupSize;
+        p.weightDtype = ge::DT_INT4;
+        p.weightFormat = ge::FORMAT_FRACTAL_NZ;
+        p.scaleDtype = ge::DT_FLOAT16;
+        p.scaleShape = {k / groupSize, n};
+        return p;
+    };
+    cases.push_back(makeInt4("int4_basic_128_128_128_gs64", 128, 128, 128, 64));
+    FusedTilingParam offset = makeInt4("int4_with_antiquant_offset", 128, 256, 128, 128);
+    offset.hasAntiQuantOffset = true;
+    cases.push_back(offset);
+    FusedTilingParam bias = makeInt4("int4_with_bias_fp16", 128, 128, 128, 64);
+    bias.hasBias = true;
+    cases.push_back(bias);
+    FusedTilingParam transA = makeInt4("int4_trans_a", 128, 128, 128, 64);
+    transA.transA = true;
+    cases.push_back(transA);
+    FusedTilingParam transB = makeInt4("int4_trans_b", 128, 128, 128, 64);
+    transB.transB = true;
+    transB.scaleShape = {128, 128 / 64};
+    cases.push_back(transB);
+    cases.push_back(makeInt4("int4_llm_shape_3072_2048_4096_gs128", 3072, 2048, 4096, 128));
+    // y INT8（子模式 c）：quant_scale 承载输出量化，仅 per-tensor (1,)
+    FusedTilingParam yInt8PerTensor = makeInt4("int4_y_int8_quant_per_tensor", 128, 128, 128, 64);
+    yInt8PerTensor.yDtype = ge::DT_INT8;
+    yInt8PerTensor.hasQuantScale = true;
+    yInt8PerTensor.quantScaleSize = 1;
+    cases.push_back(yInt8PerTensor);
+    return cases;
+}
+
+// 非法：A16W4 checker 收紧项全部拒绝
+static vector<FusedTilingParam> GenInt4NegativeCases()
+{
+    vector<FusedTilingParam> cases;
+    auto base = GenInt4PositiveCases().front(); // int4_basic_128_128_128_gs64
+    base.expectSuccess = false;
+
+    FusedTilingParam scaleUint64 = base;
+    scaleUint64.caseName = "neg_int4_scale_uint64";
+    scaleUint64.scaleDtype = ge::DT_UINT64;
+    cases.push_back(scaleUint64);
+
+    FusedTilingParam weightNd = base;
+    weightNd.caseName = "neg_int4_weight_format_nd";
+    weightNd.weightFormat = ge::FORMAT_ND;
+    cases.push_back(weightNd);
+
+    // 带批次轴的 weight：per-group scale/offset 不含批次轴，kernel 按 weight 批次偏移会越界，拒绝
+    FusedTilingParam weightBatched = base;
+    weightBatched.caseName = "neg_int4_weight_with_batch";
+    weightBatched.weightBatch = 2;
+    cases.push_back(weightBatched);
+
+    FusedTilingParam groupSizeZero = base;
+    groupSizeZero.caseName = "neg_int4_group_size_0";
+    groupSizeZero.groupSize = 0;
+    groupSizeZero.scaleShape = {128 / 64, 128}; // scale 形状合法，仅 group_size 属性非法
+    cases.push_back(groupSizeZero);
+
+    FusedTilingParam groupSizeUnaligned = base;
+    groupSizeUnaligned.caseName = "neg_int4_group_size_not_aligned_48";
+    groupSizeUnaligned.groupSize = 48;
+    groupSizeUnaligned.scaleShape = {128 / 48 + 1, 128}; // ceil(128/48)
+    cases.push_back(groupSizeUnaligned);
+
+    FusedTilingParam groupSizeGeK = base;
+    groupSizeGeK.caseName = "neg_int4_group_size_ge_k";
+    groupSizeGeK.groupSize = 128;
+    groupSizeGeK.scaleShape = {1, 128};
+    cases.push_back(groupSizeGeK);
+
+    FusedTilingParam scaleMismatch = base;
+    scaleMismatch.caseName = "neg_int4_scale_shape_mismatch";
+    scaleMismatch.scaleShape = {128}; // 1D per-channel 形状，不是 pergroup
+    cases.push_back(scaleMismatch);
+
+    FusedTilingParam offsetMismatch = base;
+    offsetMismatch.caseName = "neg_int4_offset_shape_mismatch";
+    offsetMismatch.hasAntiQuantOffset = true;
+    offsetMismatch.offsetShapeOverride = {128, 128 / 64}; // 与 scale [k/gs, n] 转置，不一致
+    cases.push_back(offsetMismatch);
+
+    FusedTilingParam offsetDtype = base;
+    offsetDtype.caseName = "neg_int4_offset_dtype_fp32";
+    offsetDtype.hasAntiQuantOffset = true;
+    offsetDtype.offsetDtype = ge::DT_FLOAT;
+    cases.push_back(offsetDtype);
+
+    FusedTilingParam biasInt32 = base;
+    biasInt32.caseName = "neg_int4_bias_int32";
+    biasInt32.hasBias = true;
+    biasInt32.biasDtype = ge::DT_INT32;
+    cases.push_back(biasInt32);
+
+    FusedTilingParam yInt8NoQuant = base;
+    yInt8NoQuant.caseName = "neg_int4_y_int8_without_quant_scale";
+    yInt8NoQuant.yDtype = ge::DT_INT8;
+    cases.push_back(yInt8NoQuant);
+
+    FusedTilingParam quantBadSize = base;
+    quantBadSize.caseName = "neg_int4_quant_scale_bad_size";
+    quantBadSize.yDtype = ge::DT_INT8;
+    quantBadSize.hasQuantScale = true;
+    quantBadSize.quantScaleSize = 2;
+    cases.push_back(quantBadSize);
+
+    FusedTilingParam quantPerChannel = base;
+    quantPerChannel.caseName = "neg_int4_quant_scale_per_channel";
+    quantPerChannel.yDtype = ge::DT_INT8;
+    quantPerChannel.hasQuantScale = true;
+    quantPerChannel.quantScaleSize = 128;
+    cases.push_back(quantPerChannel);
+
+    FusedTilingParam yFp16WithQuant = base;
+    yFp16WithQuant.caseName = "neg_int4_y_fp16_with_quant_scale";
+    yFp16WithQuant.hasQuantScale = true;
+    cases.push_back(yFp16WithQuant);
+
+    FusedTilingParam xBf16 = base;
+    xBf16.caseName = "neg_int4_x_bf16";
+    xBf16.xDtype = ge::DT_BF16;
+    cases.push_back(xBf16);
+
+    return cases;
 }
 
 // 正向：A16W8 PerChannel × trans × bias{fp16,int32,无} × y{fp16,int8}
@@ -384,6 +600,10 @@ INSTANTIATE_TEST_CASE_P(FusedWeightQuantMatMulPositive, TestFusedWeightQuantMatM
                         testing::ValuesIn(GenPositiveCases()));
 INSTANTIATE_TEST_CASE_P(FusedWeightQuantMatMulNegative, TestFusedWeightQuantMatMulTiling,
                         testing::ValuesIn(GenNegativeCases()));
+INSTANTIATE_TEST_CASE_P(FusedWeightQuantMatMulInt4Positive, TestFusedWeightQuantMatMulTiling,
+                        testing::ValuesIn(GenInt4PositiveCases()));
+INSTANTIATE_TEST_CASE_P(FusedWeightQuantMatMulInt4Negative, TestFusedWeightQuantMatMulTiling,
+                        testing::ValuesIn(GenInt4NegativeCases()));
 
 TEST(TestFusedWeightQuantMatMulTilingParse, MissingPlatformInfoPreservesCompileInfo)
 {
@@ -428,7 +648,23 @@ TEST(TestFusedWeightQuantMatMulTilingDirect, DirectDoTiling)
     p.m = 64;
     p.k = 64;
     p.n = 64;
-    auto result = RunFusedTiling(p, true);
+    auto result = RunFusedTiling(p, DirectTiling::kAsw);
     ASSERT_EQ(result.ret, ge::GRAPH_SUCCESS);
     ASSERT_EQ(result.tilingKey, ExpectedAswKey(false, false, false)) << "tiling key: " << result.tilingKey;
+}
+
+// 模板互斥：A16W4 pergroup 仅由 ASW-VC 承接（ASW/ITERBATCH 的 IsCapable 拒绝，返回 PARAM_INVALID）；
+// A16W8 PerChannel 仅由 ASW/ITERBATCH 承接（ASW-VC 的 IsCapable 拒绝）
+TEST(TestFusedWeightQuantMatMulTilingDirect, DirectDoTilingInt4AswVc)
+{
+    FusedTilingParam int4 = GenInt4PositiveCases().front();
+    auto aswVc = RunFusedTiling(int4, DirectTiling::kAswVc);
+    ASSERT_EQ(aswVc.ret, ge::GRAPH_SUCCESS);
+    ASSERT_EQ(aswVc.tilingKey, ExpectedAswVcKey(false, false, FWQM_QUANT_TYPE_NONE, false, false))
+        << "tiling key: " << aswVc.tilingKey;
+    EXPECT_EQ(RunFusedTiling(int4, DirectTiling::kAsw).ret, ge::GRAPH_PARAM_INVALID);
+    EXPECT_EQ(RunFusedTiling(int4, DirectTiling::kIterbatch).ret, ge::GRAPH_PARAM_INVALID);
+
+    FusedTilingParam int8 = GenPositiveCases().front();
+    EXPECT_EQ(RunFusedTiling(int8, DirectTiling::kAswVc).ret, ge::GRAPH_PARAM_INVALID);
 }

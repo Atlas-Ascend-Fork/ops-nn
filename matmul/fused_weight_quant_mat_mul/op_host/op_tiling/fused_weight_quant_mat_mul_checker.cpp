@@ -10,17 +10,20 @@
 
 /*!
  * \file fused_weight_quant_mat_mul_checker.cpp
- * \brief dtype/shape 约束（A16W8 PerChannel + relu，与底座能力对齐）：
- *        1. x 仅 FP16，weight 仅 INT8，antiquant_scale 仅 UINT64（FP32 为 A16W4 通路，未放开）
- *        2. y ∈ {FP16, INT8}——**合并编码契约**：y INT8 时
- *           antiquant_scale 的 uint64 编码为"反量化 × 输出量化"合并 scale（s_w*s_q，由融合
- *           pass 常量折叠生成，与底座 wqbmm_v2 的 y=INT8 契约一致）；y FP16 时为纯反量化 scale
- *        3. bias 仅 FP16/INT32
- *        4. antiquant 仅 PerChannel（scale shape (n)/(1,n)/(n,1)，group_size == 0）
- *        5. antiquant_offset/quant_scale/quant_offset 必须为空（quant 输入为后续独立通路
- *           的预留槽位，当前不支持）
- *        6. x/weight 仅 ND 格式
- *        7. fused_op_type 仅 "relu"（输出量化由 y dtype 承载，不占 fused_op_type）
+ * \brief dtype/shape 约束（A16W8 PerChannel / A16W4 pergroup + relu，与底座 ASW/ASW-VC 能力对齐）：
+ *        公共：x 仅 FP16；y ∈ {FP16, INT8}；fused_op_type 仅 "relu"（输出量化由 y dtype 承载，
+ *        不占 fused_op_type）；x 仅 ND 格式。
+ *        A16W8（weight INT8 ND）：
+ *        1. antiquant_scale 仅 UINT64 且 PerChannel（group_size == 0，shape (n)/(1,n)/(n,1)）
+ *        2. antiquant_offset/quant_scale/quant_offset 必须为空——y INT8 时 antiquant_scale 的 uint64
+ *           编码为"反量化 × 输出量化"合并 scale（s_w*s_q，由融合 pass 常量折叠生成，与底座
+ *           wqbmm_v2 的 y=INT8 契约一致）；y FP16 时为纯反量化 scale
+ *        3. bias ∈ {FP16, INT32}（tiling key 位 34 承载 dtype）
+ *        A16W4（weight INT4 FRACTAL_NZ，storage 4D [n1,k1,16,16]，origin 仍为 (K, N)）：
+ *        4. antiquant_scale 仅 FP16 且 pergroup（group_size > 0、小于 k、32 对齐，shape
+ *           [ceil(k/gs), n]，transB 时 [n, ceil(k/gs)]）；antiquant_offset 可选，dtype/shape 与 scale 一致
+ *        5. y INT8 时 quant_scale 必填（UINT64，1D，size 为 1，仅 per-tensor）；quant_offset 始终为空
+ *        6. bias 仅 FP16（底座 ASW-VC 选择器仅实例化单一 bias dtype）
  */
 
 #include <cstring>
@@ -35,6 +38,9 @@ constexpr size_t MIN_SHAPE_LEN_ND = 2UL;
 constexpr size_t MAX_SHAPE_LEN_ND = 6UL;
 constexpr size_t LAST_SECOND_DIM_INDEX = 2;
 constexpr size_t LAST_FIRST_DIM_INDEX = 1;
+constexpr uint32_t ANTIQUANT_OFFSET_INDEX = 3UL;
+constexpr uint32_t QUANT_SCALE_INDEX = 4UL;
+constexpr uint64_t MIN_GROUP_SIZE = 32UL;
 } // namespace
 
 namespace optiling {
@@ -70,25 +76,54 @@ bool FusedWeightQuantMatMulChecker::CheckDtype()
                         "the dtype of x must be FLOAT16"),
                     return false);
 
+    const bool isInt4 = inputParams_.bDtype == ge::DT_INT4;
     OP_TILING_CHECK(
-        inputParams_.bDtype != ge::DT_INT8,
+        !isInt4 && inputParams_.bDtype != ge::DT_INT8,
         OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(inputParams_.opName, "weight",
                                               ge::TypeUtils::DataTypeToSerialString(inputParams_.bDtype).c_str(),
-                                              "the dtype of weight must be INT8"),
+                                              "the dtype of weight must be INT8 or INT4"),
         return false);
 
-    OP_TILING_CHECK(inputParams_.antiQuantScaleDtype != ge::DT_UINT64,
-                    VECTOR_INNER_ERR_REPORT_TILIING(
-                        inputParams_.opName, "Input antiquant scale dtype must be UINT64, but is [%s]",
-                        ge::TypeUtils::DataTypeToSerialString(inputParams_.antiQuantScaleDtype).c_str()),
-                    return false);
+    if (isInt4) {
+        // A16W4 pergroup：scale 为 fp16 [k/gs, n]，输出量化由 quant_scale（uint64）承载
+        OP_TILING_CHECK(inputParams_.antiQuantScaleDtype != ge::DT_FLOAT16,
+                        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
+                            inputParams_.opName, "antiquantScale",
+                            ge::TypeUtils::DataTypeToSerialString(inputParams_.antiQuantScaleDtype).c_str(),
+                            "the dtype of antiquantScale must be FLOAT16 when weight dtype is INT4"),
+                        return false);
+        if (inputParams_.cDtype == ge::DT_INT8) {
+            auto quantScaleDesc = context_->GetOptionalInputDesc(QUANT_SCALE_INDEX);
+            OP_TILING_CHECK(
+                quantScaleDesc == nullptr || quantScaleDesc->GetDataType() != ge::DT_UINT64,
+                VECTOR_INNER_ERR_REPORT_TILIING(inputParams_.opName,
+                                                "INT8 output requires UINT64 quant_scale when weight dtype is INT4"),
+                return false);
+        }
+        auto antiQuantOffsetDesc = context_->GetOptionalInputDesc(ANTIQUANT_OFFSET_INDEX);
+        if (antiQuantOffsetDesc != nullptr) {
+            auto antiQuantOffsetDtype = antiQuantOffsetDesc->GetDataType();
+            OP_TILING_CHECK(antiQuantOffsetDtype != inputParams_.antiQuantScaleDtype,
+                            OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
+                                inputParams_.opName, "antiquantOffset",
+                                ge::TypeUtils::DataTypeToSerialString(antiQuantOffsetDtype).c_str(),
+                                "the dtype of antiquantOffset must be the same as antiquantScale"),
+                            return false);
+        }
+    } else {
+        OP_TILING_CHECK(inputParams_.antiQuantScaleDtype != ge::DT_UINT64,
+                        VECTOR_INNER_ERR_REPORT_TILIING(
+                            inputParams_.opName, "Input antiquant scale dtype must be UINT64, but is [%s]",
+                            ge::TypeUtils::DataTypeToSerialString(inputParams_.antiQuantScaleDtype).c_str()),
+                        return false);
+    }
 
     OP_TILING_CHECK(inputParams_.cDtype != ge::DT_FLOAT16 && inputParams_.cDtype != ge::DT_INT8,
                     OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
                         inputParams_.opName, "y", ge::TypeUtils::DataTypeToSerialString(inputParams_.cDtype).c_str(),
                         "the dtype of y must be FLOAT16 or INT8"),
                     return false);
-    // 合并编码契约：y INT8 时 antiquant_scale 为"反量化 × 输出量化"合并编码（pass 折叠生成），
+    // 合并编码契约（A16W8）：y INT8 时 antiquant_scale 为"反量化 × 输出量化"合并编码（pass 折叠生成），
     // 仅由融合 pass 产生；checker 不区分编码来源（与底座 y=INT8 行为一致）
 
     auto biasDesc = context_->GetOptionalInputDesc(BIAS_INDEX);
@@ -99,6 +134,13 @@ bool FusedWeightQuantMatMulChecker::CheckDtype()
             OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(inputParams_.opName, "bias",
                                                   ge::TypeUtils::DataTypeToSerialString(inputParams_.biasDtype).c_str(),
                                                   "the dtype of bias must be FLOAT16 or INT32"),
+            return false);
+        // A16W4 仅支持 fp16 bias（底座 ASW-VC 选择器仅实例化单一 bias dtype，IS_BIAS_INT32 固定 0）
+        OP_TILING_CHECK(
+            isInt4 && inputParams_.biasDtype != ge::DT_FLOAT16,
+            OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(inputParams_.opName, "bias",
+                                                  ge::TypeUtils::DataTypeToSerialString(inputParams_.biasDtype).c_str(),
+                                                  "the dtype of bias must be FLOAT16 when weight dtype is INT4"),
             return false);
     }
     return true;
@@ -122,11 +164,21 @@ bool FusedWeightQuantMatMulChecker::CheckAttr()
     inputParams_.transB = transposeWeight != nullptr && *transposeWeight;
 
     if (groupSizePtr != nullptr) {
-        OP_TILING_CHECK(*groupSizePtr != 0,
-                        VECTOR_INNER_ERR_REPORT_TILIING(
-                            inputParams_.opName, "Group size should be 0 (per-channel), but is [%ld]", *groupSizePtr),
-                        return false);
         inputParams_.groupSize = static_cast<uint64_t>(*groupSizePtr);
+    }
+    // A16W8 仅 PerChannel（group_size == 0）；A16W4 仅 pergroup（group_size > 0，范围在 CheckShape 校验）
+    if (inputParams_.bDtype == ge::DT_INT4) {
+        OP_TILING_CHECK(inputParams_.groupSize == 0UL,
+                        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                            inputParams_.opName, "groupSize", "0",
+                            "the value of groupSize must be greater than 0 when weight dtype is INT4"),
+                        return false);
+    } else {
+        OP_TILING_CHECK(
+            inputParams_.groupSize != 0UL,
+            VECTOR_INNER_ERR_REPORT_TILIING(inputParams_.opName, "Group size should be 0 (per-channel), but is [%lu]",
+                                            inputParams_.groupSize),
+            return false);
     }
     OP_TILING_CHECK(
         fusedOpType == nullptr || strcmp(fusedOpType, ops::fused_weight_quant_mat_mul::FUSED_OP_TYPE_RELU) != 0,
@@ -147,12 +199,22 @@ bool FusedWeightQuantMatMulChecker::CheckInputShape(const gert::StorageShape* xS
                         "the format of x must be ND or NCHW"),
                     return false);
 
-    OP_TILING_CHECK(
-        inputParams_.bFormat != ge::Format::FORMAT_ND && inputParams_.bFormat != ge::Format::FORMAT_NCHW,
-        OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(inputParams_.opName, "weight",
-                                               ge::TypeUtils::FormatToSerialString(inputParams_.bFormat).c_str(),
-                                               "the format of weight must be ND or NCHW"),
-        return false);
+    // A16W4 pergroup 场景 weight 为 FRACTAL_NZ（storage 4D [N/16, K/16, 16, 16]，origin 仍为 (K, N)）
+    if (inputParams_.bDtype == ge::DT_INT4) {
+        OP_TILING_CHECK(
+            inputParams_.bFormat != ge::Format::FORMAT_FRACTAL_NZ,
+            OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(inputParams_.opName, "weight",
+                                                   ge::TypeUtils::FormatToSerialString(inputParams_.bFormat).c_str(),
+                                                   "the format of weight must be FRACTAL_NZ when dtype is INT4"),
+            return false);
+    } else {
+        OP_TILING_CHECK(
+            inputParams_.bFormat != ge::Format::FORMAT_ND && inputParams_.bFormat != ge::Format::FORMAT_NCHW,
+            OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(inputParams_.opName, "weight",
+                                                   ge::TypeUtils::FormatToSerialString(inputParams_.bFormat).c_str(),
+                                                   "the format of weight must be ND or NCHW"),
+            return false);
+    }
 
     size_t xOriDimNum = xShape->GetOriginShape().GetDimNum();
     size_t weightOriDimNum = weightShape->GetOriginShape().GetDimNum();
@@ -229,6 +291,44 @@ bool FusedWeightQuantMatMulChecker::CheckAntiQuantShape(const gert::StorageShape
                                                     "antiquant scale shape dim should not be more than 2, but is [%zu]",
                                                     antiQuantScaleDimNum),
                     return false);
+    if (inputParams_.bDtype == ge::DT_INT4) {
+        // A16W4 pergroup：scale 为 2D [ceil(k/gs), n]（transB 时 [n, ceil(k/gs)]），
+        // antiquant_offset 可选且 shape 与 scale 一致
+        OP_TILING_CHECK(antiQuantScaleDimNum != MM_SHAPE_LEN_ND,
+                        VECTOR_INNER_ERR_REPORT_TILIING(
+                            inputParams_.opName,
+                            "antiquant scale must be 2D per-group [k/groupSize, n] when weight dtype is INT4, "
+                            "but dim is [%zu]",
+                            antiQuantScaleDimNum),
+                        return false);
+        const uint64_t kNum = ops::CeilDiv(inputParams_.kSize, inputParams_.groupSize);
+        gert::Shape expectShape;
+        if (inputParams_.transB) {
+            expectShape.AppendDim(static_cast<int64_t>(inputParams_.nSize));
+            expectShape.AppendDim(static_cast<int64_t>(kNum));
+        } else {
+            expectShape.AppendDim(static_cast<int64_t>(kNum));
+            expectShape.AppendDim(static_cast<int64_t>(inputParams_.nSize));
+        }
+        const bool shapeMatch = expectShape == antiQuantScaleShape->GetStorageShape();
+        OP_TILING_CHECK(!shapeMatch,
+                        VECTOR_INNER_ERR_REPORT_TILIING(
+                            inputParams_.opName, "Antiquant scale must have per-group shape %s, but shape is %s",
+                            Ops::Base::ToString(expectShape).c_str(),
+                            Ops::Base::ToString(antiQuantScaleShape->GetStorageShape()).c_str()),
+                        return false);
+        inputParams_.antiQuantType = QuantType::PER_GROUP;
+        if (antiQuantOffsetShape != nullptr) {
+            OP_TILING_CHECK(antiQuantScaleShape->GetStorageShape() != antiQuantOffsetShape->GetStorageShape(),
+                            VECTOR_INNER_ERR_REPORT_TILIING(
+                                inputParams_.opName, "Antiquant scale %s and offset %s should have the same shape",
+                                Ops::Base::ToString(antiQuantScaleShape->GetStorageShape()).c_str(),
+                                Ops::Base::ToString(antiQuantOffsetShape->GetStorageShape()).c_str()),
+                            return false);
+            inputParams_.hasAntiQuantOffset = true;
+        }
+        return true;
+    }
     inputParams_.antiQuantType = QuantType::PER_CHANNEL;
     if (antiQuantScaleDimNum == MM_SHAPE_LEN_ND) {
         gert::Shape expectShape;
@@ -295,16 +395,56 @@ bool FusedWeightQuantMatMulChecker::CheckShape()
                 .c_str(),
             "when the batch dimensions of x and weight are not 1, they must be equal"),
         return false);
+    // A16W4：per-group scale/offset 为不含批次轴的二维参数，ASW-VC kernel 按 weight 批次偏移读取，
+    // weight 的批次大于 1（逻辑形状前置批次轴不全为 1）时会越界（与融合 pass 的准入一致）
+    if (inputParams_.bDtype == ge::DT_INT4) {
+        const gert::Shape& weightOriginShape = weightShape->GetOriginShape();
+        bool weightBatchIsOne = weightOriginShape.GetDimNum() >= MM_SHAPE_LEN_ND;
+        for (size_t i = 0; i + MM_SHAPE_LEN_ND < weightOriginShape.GetDimNum(); ++i) {
+            weightBatchIsOne = weightBatchIsOne && weightOriginShape.GetDim(i) == 1;
+        }
+        OP_TILING_CHECK(!weightBatchIsOne,
+                        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                            inputParams_.opName, "weight", Ops::Base::ToString(weightOriginShape).c_str(),
+                            "the batch of int4 weight must be 1 when weight dtype is INT4"),
+                        return false);
+    }
     OP_TILING_CHECK(!CheckAntiQuantShape(antiQuantScaleShape, antiQuantOffsetShape),
                     VECTOR_INNER_ERR_REPORT_TILIING(inputParams_.opName, "Check antiquant shape failed"), return false);
-    // quant_scale/quant_offset 必须为空（y INT8 的输出量化由 pass 常量折叠进 antiquant_scale
-    // 合并编码承载，不走独立 quant 输入；独立通路为后续阶段预留）
-    OP_TILING_CHECK(quantScaleShape != nullptr,
-                    VECTOR_INNER_ERR_REPORT_TILIING(inputParams_.opName, "Quant scale should be nullptr"),
-                    return false);
+    // quant_scale/quant_offset：A16W8 必须为空（y INT8 的输出量化由 pass 常量折叠进 antiquant_scale
+    // 合并编码承载，不走独立 quant 输入）；A16W4 y INT8 时 quant_scale 必填（1D，size 为 1，仅
+    // per-tensor，由融合 pass 生成），y FP16 时为空；quant_offset 始终为空（独立通路为后续阶段预留）
+    if (inputParams_.bDtype == ge::DT_INT4 && inputParams_.cDtype == ge::DT_INT8) {
+        OP_TILING_CHECK(
+            quantScaleShape == nullptr || quantScaleShape->GetStorageShape().GetDimNum() != 1,
+            VECTOR_INNER_ERR_REPORT_TILIING(
+                inputParams_.opName, "INT8 output requires a one-dimensional quant scale when weight dtype is INT4"),
+            return false);
+        const auto quantScaleSize = quantScaleShape->GetStorageShape().GetShapeSize();
+        OP_TILING_CHECK(
+            quantScaleSize != 1,
+            VECTOR_INNER_ERR_REPORT_TILIING(
+                inputParams_.opName, "Quant scale size should be 1 (per-tensor only), but is [%ld]", quantScaleSize),
+            return false);
+        inputParams_.quantType = QuantType::PER_TENSOR;
+    } else {
+        OP_TILING_CHECK(quantScaleShape != nullptr,
+                        VECTOR_INNER_ERR_REPORT_TILIING(inputParams_.opName, "Quant scale should be nullptr"),
+                        return false);
+    }
     OP_TILING_CHECK(quantOffsetShape != nullptr,
                     VECTOR_INNER_ERR_REPORT_TILIING(inputParams_.opName, "Quant offset should be nullptr"),
                     return false);
+    // A16W4 pergroup groupSize 取值范围：小于 k 且 32 对齐（对齐底座 Checker4MmadS8S4）
+    if (inputParams_.bDtype == ge::DT_INT4) {
+        OP_TILING_CHECK(
+            inputParams_.groupSize >= inputParams_.kSize || inputParams_.groupSize % MIN_GROUP_SIZE != 0,
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                inputParams_.opName, "groupSize", std::to_string(inputParams_.groupSize).c_str(),
+                ("groupSize must be less than kSize " + std::to_string(inputParams_.kSize) + " and aligned to 32")
+                    .c_str()),
+            return false);
+    }
     if (biasShape != nullptr) {
         OP_TILING_CHECK(biasShape->GetStorageShape().GetDimNum() != 1,
                         OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(inputParams_.opName, "bias",

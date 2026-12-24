@@ -11,8 +11,9 @@
 /*!
  * \file fused_weight_quant_mat_mul_tiling.cpp
  * \brief FusedWeightQuantMatMul tiling 主入口 + TilingParse + 模板注册。
- *        主 TilingFunc 对齐底座分发（supportMmadS8S4 时 checker + {ITERBATCH, ASW} 模板），
- *        checker 换用融合版（一期收紧 + 属性布局适配），对齐 fused_quant_mat_mul 的薄封装模式。
+ *        主 TilingFunc 对齐底座分发（supportMmadS8S4 时 checker + {ITERBATCH, ASW_VC, ASW} 模板，
+ *        A16W8 由 ITERBATCH/ASW 承接、A16W4 由 ASW_VC 承接，IsCapable 互斥），
+ *        checker 换用融合版（收紧 + 属性布局适配），对齐 fused_quant_mat_mul 的薄封装模式。
  */
 
 #include <cstring>
@@ -128,7 +129,7 @@ static ge::graphStatus FusedWeightQuantMatMulTilingFunc(gert::TilingContext* con
     OP_TILING_CHECK(checker.Check() != ge::GRAPH_SUCCESS,
                     VECTOR_INNER_ERR_REPORT_TILIING(context->GetNodeName(), "FusedWeightQuantMatMul para is illegal"),
                     return ge::GRAPH_FAILED);
-    std::vector<int32_t> registerList = {FWQM_ITERBATCH_PRIORITY, FWQM_ASW_PRIORITY};
+    std::vector<int32_t> registerList = {FWQM_ITERBATCH_PRIORITY, FWQM_ASW_VC_PRIORITY, FWQM_ASW_PRIORITY};
     return TilingRegistry::GetInstance().DoTilingImpl(context, registerList);
 }
 
