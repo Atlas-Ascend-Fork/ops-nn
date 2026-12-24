@@ -653,10 +653,8 @@ ge::graphStatus RmsNormGradQuantRegbaseTiling::CalcTilingDataDx()
         // tilingKey_ += DX_SPLIT_KEY;
         computeModeDx_ = ComputeModeDx::SPLIT_D;
         bodyPart_ = 1; // only for splitD
-        int32_t powerofTwoValueDx = 0;
-        while (bodyPart_ < cols_ / TWO) {
-            powerofTwoValueDx += 1;
-            bodyPart_ = std::pow(TWO, powerofTwoValueDx);
+        while (bodyPart_ < Ops::Base::CeilDiv(cols_, TWO)) {
+            bodyPart_ *= TWO;
         }
     } else {
         bodyPart_ = 1;

@@ -8,6 +8,7 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
+#include <cstring>
 #include <iostream>
 #include <fstream>
 #include <vector>
@@ -21,6 +22,7 @@
 #include "exe_graph/runtime/storage_format.h"
 #include "exe_graph/runtime/storage_shape.h"
 #include "base/err_mgr.h"
+#include "../../../op_kernel/arch35/rms_norm_grad_quant_tiling_data.h"
 
 using namespace ut_util;
 using namespace std;
@@ -193,7 +195,8 @@ static ge::graphStatus RunRmsNormGradQuantTiling(const std::vector<gert::Storage
                                                  const std::vector<ge::DataType>& inputDtypes,
                                                  const std::vector<ge::DataType>& outputDtypes,
                                                  const std::vector<uint32_t>& irInstanceNum, bool divMode,
-                                                 uint64_t& outTilingKey, int64_t dstType = 34)
+                                                 uint64_t& outTilingKey, int64_t dstType = 34,
+                                                 std::vector<uint8_t>* outRawTiling = nullptr)
 {
     std::map<std::string, std::string> soc_version_infos = {{"NpuArch", "3510"}};
     string compile_info_string = R"({
@@ -287,6 +290,11 @@ static ge::graphStatus RunRmsNormGradQuantTiling(const std::vector<gert::Storage
     auto ret = tiling_func(tiling_context);
     if (ret == ge::GRAPH_SUCCESS) {
         outTilingKey = tiling_context->GetTilingKey();
+        if (outRawTiling != nullptr && tiling_context->GetRawTilingData() != nullptr) {
+            const auto* raw = static_cast<const uint8_t*>(tiling_context->GetRawTilingData()->GetData());
+            const size_t dataSize = tiling_context->GetRawTilingData()->GetDataSize();
+            outRawTiling->assign(raw, raw + dataSize);
+        }
     }
     return ret;
 }
@@ -1254,6 +1262,44 @@ TEST_F(RmsNormGradQuantTilingTest, rms_norm_grad_quant_shape_max_dims_success)
     EXPECT_EQ(RunRmsNormGradQuantTiling(inputs, outputs, inputDtypes, outputDtypes, irInstanceNum, true, tilingKey),
               ge::GRAPH_SUCCESS);
 }
+TEST_F(RmsNormGradQuantTilingTest, rms_norm_grad_quant_regbase_dx_split_body_part_pow2_plus_one)
+{
+    const std::vector<std::pair<int64_t, uint64_t>> cases = {
+        {8192, 4096}, {8193, 8192}, {8194, 8192}, {16385, 16384}, {32769, 32768},
+    };
+    for (const auto& item : cases) {
+        const int64_t cols = item.first;
+        const uint64_t expectBodyPart = item.second;
+        gert::StorageShape dy_shape = {{1, cols}, {1, cols}};
+        gert::StorageShape x_shape = {{1, cols}, {1, cols}};
+        gert::StorageShape rstd_shape = {{1}, {1}};
+        gert::StorageShape gamma_shape = {{cols}, {cols}};
+        gert::StorageShape scales_x_shape = {{1}, {1}};
+        gert::StorageShape dx_out_shape = {{1, cols}, {1, cols}};
+        gert::StorageShape dgamma_out_shape = {{cols}, {cols}};
+
+        std::vector<gert::StorageShape*> inputs = {&dy_shape, &x_shape, &rstd_shape, &gamma_shape, &scales_x_shape};
+        std::vector<gert::StorageShape*> outputs = {&dx_out_shape, &dgamma_out_shape};
+        std::vector<ge::DataType> inputDtypes = {ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT};
+        std::vector<ge::DataType> outputDtypes = {ge::DT_INT8, ge::DT_FLOAT};
+        std::vector<uint32_t> irInstanceNum = {1, 1, 1, 1, 1, 0};
+
+        uint64_t tilingKey = 0;
+        std::vector<uint8_t> rawTiling;
+        EXPECT_EQ(RunRmsNormGradQuantTiling(inputs, outputs, inputDtypes, outputDtypes, irInstanceNum, true, tilingKey,
+                                            2, &rawTiling),
+                  ge::GRAPH_SUCCESS);
+        ASSERT_GE(rawTiling.size(), sizeof(RmsNormGradQuantRegbaseTilingData));
+        RmsNormGradQuantRegbaseTilingData tilingData{};
+        std::memcpy(&tilingData, rawTiling.data(), sizeof(tilingData));
+        EXPECT_EQ(tilingData.dxTilingData.cols, static_cast<uint64_t>(cols));
+        EXPECT_EQ(tilingData.dxTilingData.bodyPart, expectBodyPart);
+        EXPECT_GE(tilingData.dxTilingData.bodyPart, 4096U);
+        EXPECT_LT(tilingData.dxTilingData.bodyPart, static_cast<uint64_t>(cols));
+        EXPECT_GE(tilingData.dxTilingData.bodyPart * 2, static_cast<uint64_t>(cols));
+    }
+}
+
 // namespace error_message
 
 // Global listener: after each test, verify no EZ9999 was captured
