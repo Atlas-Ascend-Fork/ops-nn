@@ -460,6 +460,7 @@
 - [aclnnUnique2](../../index/unique/docs/aclnnUnique2_en.md)
 - [aclnnUniqueConsecutive](../../index/unique_consecutive/docs/aclnnUniqueConsecutive_en.md)
 - [aclnnUniqueDim](../../index/unique_with_counts_ext2/docs/aclnnUniqueDim_en.md)
+- [aclnnUnsortedSegmentSum](../../index/unsorted_segment_sum/docs/aclnnUnsortedSegmentSum_en.md)
 - [aclnnWeightQuantBatchMatmul](../../matmul/weight_quant_batch_matmul/docs/aclnnWeightQuantBatchMatmul_en.md)
 - [aclnnWeightQuantBatchMatmulNz](../../matmul/weight_quant_batch_matmul_v2/docs/aclnnWeightQuantBatchMatmulNz_en.md)
 - [aclnnWeightQuantBatchMatmulV2](../../matmul/weight_quant_batch_matmul_v2/docs/aclnnWeightQuantBatchMatmulV2_en.md)
