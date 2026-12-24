@@ -47,7 +47,7 @@ English | [简体中文](./README.md)
 | dout       | Input                  | Backward gradient input.                                     | BFLOAT16, FLOAT16, FLOAT32 | ND     |
 | gradient   | Output                 | Computed output gradient, whose shape is the broadcast result of predict, label and dout. | BFLOAT16, FLOAT16, FLOAT32 | ND     |
 | sigma      | Optional attribute     | The threshold that switches between the L1 and L2 losses. The default value is 1.0 and it must be non-negative. | FLOAT32                  | -      |
-| reduction  | Optional attribute     | Specifies the reduction to be applied. The default value is "mean". The supported values are "none", "mean" and "sum". For the backward gradient: 'mean' divides each gradient element by the number of elements in the output gradient (that is, the number of elements after predict, label and dout are broadcast); 'none' and 'sum' perform no extra scaling. | STRING                   | -      |
+| reduction  | Optional attribute     | Specifies the reduction to be applied. The default value is "mean". The supported values are "none", "mean" and "sum". For the backward gradient: 'mean' divides each gradient element by the number of elements in predict (before broadcasting); 'none' and 'sum' perform no extra scaling. | STRING                   | -      |
 
 ## Constraints
 

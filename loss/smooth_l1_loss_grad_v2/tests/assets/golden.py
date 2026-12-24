@@ -72,6 +72,11 @@ def smooth_l1_loss_grad_v2_golden(
         predicts = predicts.detach().requires_grad_(True)
         loss = F.smooth_l1_loss(predicts, target, reduction=reduction, beta=sigma)
         (res,) = torch.autograd.grad(loss, predicts, grad_outputs=torch.ones_like(loss))
+    if reduction == "mean":
+        # autograd divides by the element count after broadcasting. The operator follows
+        # aten::smooth_l1_loss_backward and divides by the element count of predict
+        # before broadcasting.
+        res = res * (predict.size / int(np.prod(predict_shape)))
     if sigma == 0:
         # Public L1 backward uses sign(NaN)=0. Preserve the IR's documented NaN
         # propagation (including Inf-Inf), as the previous reference did.
