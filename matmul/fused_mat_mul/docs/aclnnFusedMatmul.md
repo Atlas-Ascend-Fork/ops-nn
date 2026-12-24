@@ -128,7 +128,7 @@ aclnnStatus aclnnFusedMatmul(
         <td>x1</td>
         <td>输入</td>
         <td>表示矩阵乘的第一个矩阵，对应公式中的x1。</td>
-        <td><li>数据类型需要与x2满足数据类型推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md" target="_blank">互推导关系</a>）。</li></td>
+        <td><li>数据类型必须与x2一致。</li></td>
         <td>FLOAT16、BFLOAT16、FLOAT32</td>
         <td>ND</td>
         <td>2-6（fusedOpType为""、"relu"时）；2-3（fusedOpType为"add"、"mul"时）；2（其他取值）</td>
@@ -138,7 +138,7 @@ aclnnStatus aclnnFusedMatmul(
         <td>x2</td>
         <td>输入</td>
         <td>表示矩阵乘的第二个矩阵，对应公式中的x2。</td>
-        <td><li>数据类型需要与x1满足数据类型推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md" target="_blank">互推导关系</a>）。</li></td>
+        <td><li>数据类型必须与x1一致。</li></td>
         <td>数据类型与x1保持一致</td>
         <td>ND</td>
         <td>2-6（fusedOpType为""、"relu"时）；2-3（fusedOpType为"add"、"mul"时）；2（其他取值）</td>
@@ -158,7 +158,7 @@ aclnnStatus aclnnFusedMatmul(
         <td>x3</td>
         <td>输入</td>
         <td>表示融合操作的第二个矩阵，对应公式中的x3。</td>
-        <td>仅当fusedOpType为"add"、"mul"时生效，其他情况传入空指针即可。</td>
+        <td>fusedOpType为"add"或"mul"时必须传入x3，其他情况必须传入空指针。</td>
         <td>数据类型与x1保持一致</td>
         <td>ND</td>
         <td>2-3</td>
@@ -168,7 +168,7 @@ aclnnStatus aclnnFusedMatmul(
         <td>y</td>
         <td>输出</td>
         <td>表示计算的输出矩阵，对应公式中的y。</td>
-        <td><li>数据类型需要与x1和x2推导后的数据类型一致（参见<a href="../../../docs/zh/context/deduction_relationship.md" target="_blank">互推导关系</a>）；当fusedOpType为"16cast32"时，y的数据类型固定为FLOAT32。</li></td>
+        <td><li>fusedOpType为"16cast32"时，数据类型必须为FLOAT32，否则必须与x1一致。</li><li>当x1和x2均非空时，y的最后两维必须为(M, N)，其中M为x1的倒数第二维长度，N为x2的最后一维长度。</li></td>
         <td>FLOAT16、BFLOAT16、FLOAT32</td>
         <td>ND</td>
         <td>2-6（fusedOpType为""、"relu"时）；2-3（fusedOpType为"add"、"mul"时）；2（其他取值）</td>
@@ -178,7 +178,7 @@ aclnnStatus aclnnFusedMatmul(
       <td>cubeMathType</td>
       <td>输入</td>
       <td>用于指定Cube单元的计算逻辑。</td>
-      <td>如果输入的数据类型存在互推导关系，该参数默认对互推导后的数据类型进行处理。支持的枚举值如下：<ul>
+      <td>支持的枚举值如下：<ul>
         <li>0：KEEP_DTYPE，保持输入的数据类型进行计算。</li>
         <li>1：ALLOW_FP32_DOWN_PRECISION，支持将输入数据降精度计算。</li>
         <li>2：USE_FP16，支持将输入降精度至FLOAT16计算。</li>
@@ -267,12 +267,12 @@ aclnnStatus aclnnFusedMatmul(
         <td>fusedOpType为add、mul时，传入的x3为空指针。</td>
       </tr>
       <tr>
-        <td>fusedOpType为sigmoid时，传入的x3不为空指针。</td>
+        <td>fusedOpType既不是"add"也不是"mul"时，传入的x3不为空指针。</td>
       </tr>
       <tr>
         <td rowspan="9">ACLNN_ERR_PARAM_INVALID</td>
         <td rowspan="9">161002</td>
-        <td>x1和x2的数据类型不在支持的范围之内。</td>
+        <td>x1和x2的数据类型不一致或不在支持的范围之内。</td>
       </tr>
       <tr>
         <td>x1、x2或y的数据格式不在支持的范围内。</td>
@@ -287,13 +287,13 @@ aclnnStatus aclnnFusedMatmul(
         <td>传入的fusedOpType不属于""、"16cast32"、"add"、"mul"、"gelu_tanh"、"gelu_erf"、"relu"、"sigmoid"中的一种。</td>
       </tr>
       <tr>
-        <td>x1和x2无法做数据类型推导。</td>
+        <td>当x1和x2均非空时，y的最后两维与矩阵乘结果的(M, N)不一致。</td>
       </tr>
       <tr>
         <td>bias的shape不为(N,)或(1, N)，N为x2逻辑shape的最后一维。</td>
       </tr>
       <tr>
-        <td>传入bias时，矩阵乘的K轴长度为0。</td>
+        <td>K轴长度为0时传入了bias，或在fusedOpType为"16cast32"、"sigmoid"时传入了空的x1或x2。</td>
       </tr>
       <tr>
         <td>当传入的fusedOpType属于""、"add"、"mul"、"relu"中的一种，且输入的数据类型为FLOAT32时，cubeMathType取值不符合当前产品的要求。</td>
@@ -378,7 +378,7 @@ aclnnStatus aclnnFusedMatmul(
 <!-- end id15 -->
 - 当fusedOpType取值为"add"、"mul"时，在BMM（三维）场景下，x1、x2和y支持三维；x3支持2-3维，二维x3可按矩阵广播用于三维输出，三维x3的Batch轴需要与y一致或为1。
 - 当fusedOpType取值为"16cast32"时，输出y的数据类型必须为FLOAT32。
-- 当x1或x2为空Tensor时，fusedOpType取值为""、"relu"、"gelu_erf"、"gelu_tanh"、"add"、"mul"时支持，取值为"16cast32"、"sigmoid"时不支持。
+- 当x1或x2为空Tensor时，fusedOpType取值为""、"relu"、"gelu_erf"、"gelu_tanh"、"add"、"mul"时支持，取值为"16cast32"、"sigmoid"时不支持。K为0时，bias必须为空指针。
 
 ## 调用示例
 

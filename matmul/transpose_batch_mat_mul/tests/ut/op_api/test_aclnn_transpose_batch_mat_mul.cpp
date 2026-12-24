@@ -1732,6 +1732,22 @@ TEST_F(l2_transpose_batch_mat_mul_test, ascend910B2_tbmm_weightnz_batch_k_over_l
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
 
+TEST_F(l2_transpose_batch_mat_mul_test, dav3510_reject_batch_over_uint32_max)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    constexpr int64_t batch = static_cast<int64_t>(UINT32_MAX) + 1;
+    TensorDesc x1({1, batch, 1}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc x2({batch, 1, 1}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc out({1, batch, 1}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto p1 = IntArrayDesc(vector<int64_t>{1, 0, 2});
+    auto p2 = IntArrayDesc(vector<int64_t>{0, 1, 2});
+    auto py = IntArrayDesc(vector<int64_t>{1, 0, 2});
+    auto ut = OP_API_UT(aclnnTransposeBatchMatMul, INPUT(x1, x2, nullptr, nullptr, p1, p2, py, int8_t(0), int32_t(1)),
+                        OUTPUT(out));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
 TEST_F(l2_transpose_batch_mat_mul_test, dav3510_fp16_bias_vector)
 {
     op::NpuArchManager archManager(Ops::Base::DAV_3510);

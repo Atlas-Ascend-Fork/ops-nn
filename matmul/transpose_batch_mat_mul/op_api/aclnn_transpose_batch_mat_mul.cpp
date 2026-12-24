@@ -300,7 +300,8 @@ static bool CheckShapeValid(const aclTensor* x1, const aclTensor* x2, const aclT
     op::Shape x2Shape = x2->GetViewShape();
     int64_t x1KDim = x1->GetViewShape().GetDim((*perm_x1)[2]);
     int64_t x2KDim = x2->GetViewShape().GetDim((*perm_x2)[1]);
-    int64_t batchNum = x2->GetViewShape().GetDim((*perm_x2)[0]);
+    const int64_t x1Batch = x1Shape.GetDim((*perm_x1)[0]);
+    const int64_t batchNum = x2Shape.GetDim((*perm_x2)[0]);
     int64_t N = x2->GetViewShape().GetDim((*perm_x2)[2]);
 
     if (x1KDim != x2KDim) {
@@ -309,7 +310,13 @@ static bool CheckShapeValid(const aclTensor* x1, const aclTensor* x2, const aclT
         return false;
     }
 
-    if (!IsNpuArch3510Series()) {
+    if (IsNpuArch3510Series()) {
+        if (x1Batch != batchNum || batchNum <= 0 || batchNum > UINT32_MAX) {
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Batch dimensions must match and be in [1, %u], got x1[%ld], x2[%ld].",
+                    UINT32_MAX, x1Batch, batchNum);
+            return false;
+        }
+    } else {
         auto x1_need_transpose = ((*perm_x1)[0] == 1 && (*perm_x1)[1] == 0 && (*perm_x1)[2] == 2);
         const bool isWeightNz = ge::GetPrimaryFormat(x2->GetStorageFormat()) == Format::FORMAT_FRACTAL_NZ;
         if (N >= SUPPORTED_INNER_AXIS || batchNum >= SUPPORTED_INNER_AXIS) {
@@ -351,9 +358,9 @@ static bool CheckShapeValid(const aclTensor* x1, const aclTensor* x2, const aclT
         return false;
     }
 
-    if (batch_split_factor > 1 && x1->GetViewShape().GetDim((*perm_x1)[0]) % batch_split_factor != 0) {
+    if (batch_split_factor > 1 && x1Batch % batch_split_factor != 0) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "batch_split_factor[%d] should be factor of batch[%ld]", batch_split_factor,
-                x1->GetViewShape().GetDim((*perm_x1)[0]));
+                x1Batch);
         return false;
     }
     if (x2->GetStorageFormat() == Format::FORMAT_FRACTAL_NZ && !CheckNzStorageShape(x2)) {

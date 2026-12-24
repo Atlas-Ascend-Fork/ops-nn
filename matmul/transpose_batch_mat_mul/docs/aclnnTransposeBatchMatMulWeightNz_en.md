@@ -404,6 +404,7 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
 <!-- end id7 -->
 <!-- npu="950" id8 -->
 - <term>Ascend 950PR&950DT products</term>:
+  - x1 and x2 must have the same batch size B, in the range [1, 4294967295].
   - permX1 supports input [0, 1, 2], [1, 0, 2], and [0, 2, 1].
   - permX2 supports input [0, 1, 2] and [0, 2, 1].
   - permY supports input [1, 0, 2] and [0, 1, 2]; [0, 1, 2] indicates that the output is in (B, M, N) batch-first layout, which only supports the use case where scale is empty and batchSplitFactor is 1.

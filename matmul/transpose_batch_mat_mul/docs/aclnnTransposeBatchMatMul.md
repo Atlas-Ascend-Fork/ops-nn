@@ -346,6 +346,7 @@ aclnnStatus aclnnTransposeBatchMatMul(
 <!-- end id7 -->
 <!-- npu="950" id8 -->
 - <term>Ascend 950PR&950DT系列产品</term>：
+    - x1和x2的批次数B必须相等，且B的取值范围为[1, 4294967295]。
     - permX1支持输入[0, 1, 2]、[1, 0, 2]、[0, 2, 1]。
     - permX2支持输入[0, 1, 2]、[0, 2, 1]、[1, 0, 2]、[1, 2, 0]。
     - permY支持输入[1, 0, 2]、[0, 1, 2]；[0, 1, 2]表示输出为(B, M, N)批次前置布局，仅支持scale为空且batchSplitFactor为1的场景。

@@ -140,7 +140,7 @@ aclnnStatus aclnnFusedMatmulV2(
         <td>x1</td>
         <td>Input</td>
         <td>Indicates the first matrix of matrix multiplication, corresponding to x1 in the formula.</td>
-        <td><li>The data type must satisfy the data type deduction rules with x2 (see <a href="../../../docs/en/context/deduction_relationship.md" target="_blank">deduction relationship</a>).</li></td>
+        <td><li>The data type must match that of x2.</li></td>
         <td>FLOAT16, BFLOAT16, FLOAT32</td>
         <td>ND</td>
         <td>2-6 (when fusedOpType is "" or "relu"); 2-3 (when fusedOpType is "add" or "mul"); 2 (other values)</td>
@@ -150,7 +150,7 @@ aclnnStatus aclnnFusedMatmulV2(
         <td>x2</td>
         <td>Input</td>
         <td>Indicates the second matrix of matrix multiplication, corresponding to x2 in the formula.</td>
-        <td><li>The data type must satisfy the data type deduction rules with x1 (see <a href="../../../docs/en/context/deduction_relationship.md" target="_blank">deduction relationship</a>).</li></td>
+        <td><li>The data type must match that of x1.</li></td>
         <td>The data type remains consistent with x1</td>
         <td>ND</td>
         <td>2-6 (when fusedOpType is "" or "relu"); 2-3 (when fusedOpType is "add" or "mul"); 2 (other values)</td>
@@ -170,7 +170,7 @@ aclnnStatus aclnnFusedMatmulV2(
         <td>x3</td>
         <td>Input</td>
         <td>Indicates the second matrix of the fusion operation, corresponding to x3 in the formula.</td>
-        <td>Takes effect only when fusedOpType is "add" or "mul". In other cases, pass in a null pointer.</td>
+        <td>Pass x3 when fusedOpType is "add" or "mul". Otherwise, you must pass a null pointer.</td>
         <td>The data type remains consistent with x1</td>
         <td>ND</td>
         <td>2-3</td>
@@ -211,7 +211,7 @@ aclnnStatus aclnnFusedMatmulV2(
         <td>cubeMathType</td>
         <td>Input</td>
         <td>Specifies the computation logic of the Cube unit.</td>
-        <td>If the input data types have a deduction relationship, this parameter processes the deduced data type by default. The supported enumeration values are as follows:<ul>
+        <td>The supported enumeration values are as follows:<ul>
           <li>0: KEEP_DTYPE, keeps the input data type for computation.</li>
           <li>1: ALLOW_FP32_DOWN_PRECISION, supports down-precision computation of the input data.</li>
           <li>2: USE_FP16, supports down-precision of the input to FLOAT16 for computation.</li>
@@ -227,7 +227,7 @@ aclnnStatus aclnnFusedMatmulV2(
         <td>y</td>
         <td>Output</td>
         <td>Indicates the output matrix of the computation, corresponding to y in the formula.</td>
-        <td><li>The data type must be consistent with the deduced data type of x1 and x2 (see <a href="../../../docs/en/context/deduction_relationship.md" target="_blank">deduction relationship</a>). When fusedOpType is "16cast32", the data type of y is fixed to FLOAT32.</li></td>
+        <td><li>The data type must be FLOAT32 when fusedOpType is "16cast32". Otherwise, it must match that of x1.</li><li>When both x1 and x2 are nonempty, the last two dimensions of y must be (M, N), where M is the size of the second-to-last dimension of x1 and N is the size of the last dimension of x2.</li></td>
         <td>FLOAT16, BFLOAT16, FLOAT32</td>
         <td>ND</td>
         <td>2-6 (when fusedOpType is "" or "relu"); 2-3 (when fusedOpType is "add" or "mul"); 2 (other values)</td>
@@ -300,12 +300,12 @@ aclnnStatus aclnnFusedMatmulV2(
         <td>When fusedOpType is add or mul, the passed-in x3 is a null pointer.</td>
       </tr>
       <tr>
-        <td>When fusedOpType is sigmoid, the passed-in x3 is not a null pointer.</td>
+        <td>x3 is not null when fusedOpType is neither "add" nor "mul".</td>
       </tr>
       <tr>
         <td rowspan="11">ACLNN_ERR_PARAM_INVALID</td>
         <td rowspan="11">161002</td>
-        <td>The data types of x1 and x2 are not within the supported range.</td>
+        <td>The data types of x1 and x2 differ or are not supported.</td>
       </tr>
       <tr>
         <td>The data format of x1, x2, or y is not within the supported range.</td>
@@ -323,13 +323,13 @@ aclnnStatus aclnnFusedMatmulV2(
         <td>The passed-in fusedOpType is not one of "", "16cast32", "add", "mul", "gelu_tanh", "gelu_erf", "relu", or "sigmoid".</td>
       </tr>
       <tr>
-        <td>Data type deduction cannot be performed for x1 and x2.</td>
+        <td>Both x1 and x2 are nonempty, but the last two dimensions of y do not match (M, N) of the matrix product.</td>
       </tr>
       <tr>
         <td>The shape of bias is not (N,) or (1, N), where N is the last dimension of the logical shape of x2.</td>
       </tr>
       <tr>
-        <td>When bias is passed in, the K axis length of matrix multiplication is 0.</td>
+        <td>Bias is provided when K is 0, or x1 or x2 is empty when fusedOpType is "16cast32" or "sigmoid".</td>
       </tr>
       <tr>
         <td>When the passed-in fusedOpType is one of "", "add", "mul", or "relu", and the input data type is FLOAT32, cubeMathType only supports 3.</td>
@@ -410,7 +410,7 @@ aclnnStatus aclnnFusedMatmulV2(
 <!-- end -->
 - When fusedOpType is "add" or "mul", in the BMM (3-dimensional) use case, x1, x2, and y support 3 dimensions. x3 supports 2-3 dimensions. A 2-dimensional x3 can be broadcast as a matrix for a 3-dimensional output. For a 3-dimensional x3, its batch axis must be the same as that of y or be 1.
 - When fusedOpType is "16cast32", the data type of the output y must be FLOAT32.
-- When x1 or x2 is an empty Tensor, fusedOpType values "", "relu", "gelu_erf", "gelu_tanh", "add", and "mul" are supported, while "16cast32" and "sigmoid" are not supported.
+- When x1 or x2 is an empty Tensor, fusedOpType values "", "relu", "gelu_erf", "gelu_tanh", "add", and "mul" are supported, while "16cast32" and "sigmoid" are not supported. When K is 0, bias must be a null pointer.
 - In aclnnFusedMatmulV2, when alphaOptional or betaOptional is not 1, only the two-dimensional or three-dimensional "add" use case where M and N are greater than 0 and K is non-negative is supported. For three-dimensional inputs, B must also be greater than 0. When K is 0, the matmul contribution is 0 and the output is betaOptional*x3. This use case does not support bias or batch axis broadcasting. The data types of x1, x2, x3, and y must all be FLOAT16, BFLOAT16, or FLOAT32 (for FLOAT32, cubeMathType only supports 3, computed in HF32 mode).
 
 ## Examples

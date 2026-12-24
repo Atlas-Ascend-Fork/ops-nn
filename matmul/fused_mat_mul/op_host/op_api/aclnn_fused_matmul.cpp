@@ -9,6 +9,7 @@
  */
 
 #include "aclnn_fused_matmul.h"
+#include <algorithm>
 #include <climits>
 #include <cstdint>
 #include <cstdio>
@@ -123,8 +124,8 @@ bool CheckNotNull(const aclTensor* x1, const aclTensor* x2, const aclTensor* bia
     }
     if (IsInSupportedOpTypes(fusedOpType, kSupportedX3OpTypes)) {
         OP_CHECK_NULL(x3, return false);
-    } else if (strcmp(fusedOpType, "sigmoid") == 0 && x3 != nullptr) {
-        OP_LOGE(ACLNN_ERR_PARAM_NULLPTR, "x3 is not supported for sigmoid fusedOpType");
+    } else if (x3 != nullptr) {
+        OP_LOGE(ACLNN_ERR_PARAM_NULLPTR, "x3 must be null unless fusedOpType is add or mul");
         return false;
     }
     OP_CHECK_NULL(y, return false);
@@ -353,6 +354,37 @@ static bool CheckKZeroBias(const aclTensor* x1, const aclTensor* bias)
     return false;
 }
 
+static bool CheckNonEmptyOutputShape(const op::Shape& xShape, const op::Shape& x2Shape, const op::Shape& yShape,
+                                     bool canMergeBatch)
+{
+    const size_t yDimNum = yShape.GetDimNum();
+    if (yDimNum != std::max(xShape.GetDimNum(), x2Shape.GetDimNum())) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The dimension of y must be the maximum of x1 and x2 dimensions.");
+        return false;
+    }
+    const int64_t m = xShape[xShape.GetDimNum() - DIM_LEN_MIN];
+    const int64_t n = x2Shape[x2Shape.GetDimNum() - 1];
+    if (yShape[yDimNum - DIM_LEN_MIN] != m || yShape[yDimNum - 1] != n) {
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+            "aclnnFusedMatmul", "y", op::ToString(yShape).GetString(),
+            FormatString("The last two dimensions of y must be [%ld, %ld]", m, n).c_str());
+        return false;
+    }
+    if (canMergeBatch) {
+        // A higher-rank shared x2 only adds leading size-1 axes to the batch shape of x1.
+        const size_t offset = yDimNum - xShape.GetDimNum();
+        for (size_t i = 0; i < yDimNum - DIM_LEN_MIN; ++i) {
+            const int64_t expected = i < offset ? 1 : xShape[i - offset];
+            if (yShape[i] != expected) {
+                OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Expected y batch dim[%zu] to be %ld, got %ld.", i, expected,
+                        yShape[i]);
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 static inline bool CheckShape(const aclTensor* x1, const aclTensor* x2, const aclTensor* x3, const char* fusedOpType,
                               const aclTensor* y)
 {
@@ -376,37 +408,41 @@ static inline bool CheckShape(const aclTensor* x1, const aclTensor* x2, const ac
         return false;
     }
 
-    // A shared x2 may add leading size-1 batch axes to y after standard MatMul broadcasting.
-    if (y->GetViewShape().GetDimNum() != x1->GetViewShape().GetDimNum() && !canMergeBatch) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                "x1 dimension and y dimension should be the same, but x1 dimension is %zu, y dimension is %zu.",
-                x1->GetViewShape().GetDimNum(), y->GetViewShape().GetDimNum());
-        return false;
-    }
-
     const auto& xShape = x1->GetViewShape();
     const auto& x2Shape = x2->GetViewShape();
     const int64_t xDimNum = xShape.GetDimNum();
     const int64_t x2DimNum = x2Shape.GetDimNum();
     const int64_t xKDim = xShape[xDimNum - 1];
     const int64_t x2KDim = x2Shape[x2DimNum - DIM_LEN_MIN];
-    if (xKDim != x2KDim) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The k-axis of the two inputs are different, x1 Kdim[%ld], x2 Kdim[%ld].",
+    if (xKDim < 0 || xKDim != x2KDim) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The K dimensions must be equal and non-negative, x1 Kdim[%ld], x2 Kdim[%ld].",
                 xKDim, x2KDim);
+        return false;
+    }
+    if (xShape[xDimNum - DIM_LEN_MIN] < 0 || x2Shape[x2DimNum - 1] < 0) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "M and N must be non-negative.");
+        return false;
+    }
+    // Empty inputs have separate output rules, including a merged [B*M, N] for K=0 ReLU.
+    const bool hasEmptyInput = x1->IsEmpty() || x2->IsEmpty();
+    if (!hasEmptyInput) {
+        CHECK_RET(CheckNonEmptyOutputShape(xShape, x2Shape, y->GetViewShape(), canMergeBatch), false);
+    } else if (!canMergeBatch && y->GetViewShape().GetDimNum() != xShape.GetDimNum()) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "x1 and y must have the same rank for non-broadcast inputs.");
         return false;
     }
 
     // 空Tensor仅准入列表内的fusedOpType支持；sigmoid/16cast32等类型配空输入属参数非法，
     // 须在第一段拦截返回161002，不能依赖构图返回nullptr（会被映射为561103内部错误）
-    if (!IsInSupportedOpTypes(fusedOpType, kSupportedEmptyTensorOpTypes) && (x1->IsEmpty() || x2->IsEmpty())) {
+    if (hasEmptyInput && !IsInSupportedOpTypes(fusedOpType, kSupportedEmptyTensorOpTypes)) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "FusedMatmul does not support empty tensor for fusedOpType: %s.", fusedOpType);
         return false;
     }
 
     // 空Tensor且y非空时，仅 K=0 且 M/N 非 0 才有全零语义；否则 y 与 x1/x2 形状不自洽，
     // 属非法调用，须在第一段拦截，不能按 y 的 shape 静默写零
-    if (IsInSupportedOpTypes(fusedOpType, kSupportedEmptyTensorOpTypes) && (x1->IsEmpty() || x2->IsEmpty()) &&
-        !y->IsEmpty() && (xKDim != 0 || xShape[xDimNum - DIM_LEN_MIN] == 0 || x2Shape[x2DimNum - 1] == 0)) {
+    if (hasEmptyInput && !y->IsEmpty() &&
+        (xKDim != 0 || xShape[xDimNum - DIM_LEN_MIN] == 0 || x2Shape[x2DimNum - 1] == 0)) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID,
                 "FusedMatmul: non-empty y with empty x1/x2 requires K=0 and positive M/N, "
                 "but x1 shape is %s, x2 shape is %s, y shape is %s.",
@@ -417,8 +453,7 @@ static inline bool CheckShape(const aclTensor* x1, const aclTensor* x2, const ac
 
     // K=0早退按y的shape写零，绕过下游tiling的形状校验，y须与x1/x2推导的输出形状一致，
     // 否则属非法调用，须在此拦截，不能静默向错误形状的输出写零
-    if (IsInSupportedOpTypes(fusedOpType, kSupportedEmptyTensorOpTypes) && (x1->IsEmpty() || x2->IsEmpty()) &&
-        !y->IsEmpty()) {
+    if (hasEmptyInput && !y->IsEmpty()) {
         const auto& yShape = y->GetViewShape();
         const int64_t yDimNum = yShape.GetDimNum();
         const int64_t nDim = x2Shape[x2DimNum - 1];
@@ -455,6 +490,11 @@ static inline bool CheckShape(const aclTensor* x1, const aclTensor* x2, const ac
 
     if (!canMergeBatch) {
         CHECK_RET(CheckNoBroadcastBatchShape(x1, x2, y, fusedOpType), false);
+    }
+    if (xDimNum == DIM_LEN_MAX && IsInSupportedOpTypes(fusedOpType, kSupportedIn16CastOut32OpTypes) && xShape[0] != 1) {
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON("aclnnFusedMatmul", "x1", op::ToString(xShape).GetString(),
+                                              "The batch dimension must be 1 for 3D 16cast32 inputs");
+        return false;
     }
     if (isGelu) {
         CHECK_RET(CheckGeluBatchShape(x1), false);

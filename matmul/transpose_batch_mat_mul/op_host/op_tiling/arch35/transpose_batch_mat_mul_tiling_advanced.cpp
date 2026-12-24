@@ -519,15 +519,21 @@ ge::graphStatus TransposeBatchMatMulTiling::GetBatchInfo(const gert::TilingConte
     const gert::ContinuousVector* bPermList = attrs->GetAttrPointer<gert::ContinuousVector>(idx++);
 
     const int64_t* aPerm = static_cast<const int64_t*>(aPermList->GetData());
-    uint64_t batchA = aShape[aPerm[BATCH_IDX]];
+    const int64_t batchA = aShape[aPerm[BATCH_IDX]];
     const int64_t* bPerm = static_cast<const int64_t*>(bPermList->GetData());
-    uint64_t batchB = bShape[bPerm[BATCH_IDX]];
+    const int64_t batchB = bShape[bPerm[BATCH_IDX]];
     if (batchA != batchB) {
         OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
             args.opName, "x1, x2",
             Ops::NN::FormatString("%s, %s", Ops::Base::ToString(aShape).c_str(), Ops::Base::ToString(bShape).c_str())
                 .c_str(),
             Ops::NN::FormatString("%s of %s must be equal", "Batch-axis", "x1, x2").c_str());
+        return ge::GRAPH_FAILED;
+    }
+    // ASW and IterBatch both store the batch count in uint32_t tiling fields.
+    if (batchA <= 0 || batchA > UINT32_MAX) {
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(args.opName, "x1", Ops::Base::ToString(aShape).c_str(),
+                                              "The batch dimension must be in [1, UINT32_MAX].");
         return ge::GRAPH_FAILED;
     }
     batchInfo.batchA3 = batchA;

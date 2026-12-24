@@ -1031,6 +1031,27 @@ TEST(TransposeBatchMatMulAdvancedTilingTest, BatchMismatch)
     EXPECT_EQ(tiling.DoTiling(), ge::GRAPH_FAILED);
 }
 
+TEST(TransposeBatchMatMulAdvancedTilingTest, BatchAtUint32Max)
+{
+    constexpr int64_t batch = UINT32_MAX;
+    AdvancedContext c({1, batch, 1}, {batch, 1, 1}, {1, batch, 1});
+    TransposeBatchMatMulTiling tiling(c.ctx);
+    tiling.args_.opName = "TransposeBatchMatMul";
+    ASSERT_EQ(tiling.GetBatchInfo(*c.ctx, tiling.args_, tiling.batchInfo_), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tiling.batchInfo_.batchC, UINT32_MAX);
+}
+
+TEST(TransposeBatchMatMulAdvancedTilingTest, RejectBatchOutsideUint32Range)
+{
+    constexpr int64_t maxBatch = UINT32_MAX;
+    for (int64_t batch : {int64_t{-1}, int64_t{0}, maxBatch + 1, maxBatch + 2}) {
+        AdvancedContext c({1, batch, 1}, {batch, 1, 1}, {1, batch, 1});
+        TransposeBatchMatMulTiling tiling(c.ctx);
+        tiling.args_.opName = "TransposeBatchMatMul";
+        EXPECT_EQ(tiling.GetBatchInfo(*c.ctx, tiling.args_, tiling.batchInfo_), ge::GRAPH_FAILED) << batch;
+    }
+}
+
 // ================== Base tiling failure path tests ==================
 // These test error paths in transpose_batch_mat_mul_base_tiling.cpp
 // by directly instantiating TransposeBatchMatMulBaseTiling and calling
