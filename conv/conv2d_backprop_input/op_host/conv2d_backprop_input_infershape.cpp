@@ -137,15 +137,6 @@ static ge::graphStatus CheckFilterShapeForConv2DBackpropInput(gert::InferShapeCo
         OP_LOGD(context->GetNodeName(), "padding is SAME, skip dy H/W consistency check.");
         return ge::GRAPH_SUCCESS;
     }
-    OP_CHECK_IF(pads[kPadTopIdx] < 0 || pads[kPadBottomIdx] < 0 || pads[kPadLeftIdx] < 0 || pads[kPadRightIdx] < 0,
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
-                    context->GetNodeName(), "pads",
-                    (std::string("pad_top=") + std::to_string(pads[kPadTopIdx]) + ", pad_bottom=" +
-                     std::to_string(pads[kPadBottomIdx]) + ", pad_left=" + std::to_string(pads[kPadLeftIdx]) +
-                     ", pad_right=" + std::to_string(pads[kPadRightIdx]))
-                        .c_str(),
-                    "Each value of pads attribute must be greater than or equal to 0"),
-                return ge::GRAPH_FAILED);
     const int64_t dyHNew = (dxH + pads[kPadTopIdx] + pads[kPadBottomIdx] - kernelH) / strideH + 1;
     const int64_t dyWNew = (dxW + pads[kPadLeftIdx] + pads[kPadRightIdx] - kernelW) / strideW + 1;
     if (dyHNew != dyH || dyWNew != dyW) {
