@@ -54,12 +54,22 @@ protected:
     static void SetUpTestCase() { std::cout << "HashTableLookupOrInsertTiling SetUp" << std::endl; }
 
     static void TearDownTestCase() { std::cout << "HashTableLookupOrInsertTiling TearDown" << std::endl; }
+
+    void RunTilingCase(int64_t embedding_dim, uint64_t expect_tiling_key, const std::string& expect_tiling,
+                       int64_t bucket_size = 6, ge::graphStatus expect_status = ge::GRAPH_SUCCESS,
+                       int64_t key_count = 1, uint32_t expected_groups = 1,
+                       const std::string& filter_mode = "no_filter", int64_t filter_freq = 0);
+
+    bool provideTilingData_ = true;
+    bool provideWorkspace_ = true;
+    size_t workspaceCapacity_ = 4096;
 };
 
-static void RunTilingCase(int64_t embedding_dim, uint64_t expect_tiling_key, const std::string& expect_tiling,
-                          int64_t bucket_size = 6, ge::graphStatus expect_status = ge::GRAPH_SUCCESS,
-                          int64_t key_count = 1, uint32_t expected_groups = 1,
-                          const std::string& filter_mode = "no_filter", int64_t filter_freq = 0)
+void HashTableLookupOrInsertTiling::RunTilingCase(int64_t embedding_dim, uint64_t expect_tiling_key,
+                                                  const std::string& expect_tiling, int64_t bucket_size,
+                                                  ge::graphStatus expect_status, int64_t key_count,
+                                                  uint32_t expected_groups, const std::string& filter_mode,
+                                                  int64_t filter_freq)
 {
     gert::StorageShape hash_shape = {{
                                          5,
@@ -116,9 +126,10 @@ static void RunTilingCase(int64_t embedding_dim, uint64_t expect_tiling_key, con
 
     // tilingFunc simulate
     auto param = gert::TilingData::CreateCap(4096);
-    auto workspace_size_holer = gert::ContinuousVector::Create<size_t>(4096);
-    auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holer.get());
     ASSERT_NE(param, nullptr);
+    auto workspaceHolder = gert::ContinuousVector::Create<size_t>(workspaceCapacity_);
+    ASSERT_NE(workspaceHolder, nullptr);
+    auto* wsSize = reinterpret_cast<gert::ContinuousVector*>(workspaceHolder.get());
     auto holder = gert::TilingContextFaker()
                       .SetOpType("EmbeddingHashTableLookupOrInsert")
                       .NodeIoNum(2, 1)
@@ -141,11 +152,12 @@ static void RunTilingCase(int64_t embedding_dim, uint64_t expect_tiling_key, con
                           {"filter_key_flag", Ops::NN::AnyValue::CreateFrom<bool>(false)},
                           {"filter_key", Ops::NN::AnyValue::CreateFrom<int64_t>(-1)},
                       })
-                      .TilingData(param.get())
-                      .Workspace(ws_size)
+                      .TilingData(provideTilingData_ ? param.get() : nullptr)
+                      .Workspace(provideWorkspace_ ? wsSize : nullptr)
                       .Build();
 
     gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tiling_context, nullptr);
     ASSERT_NE(tiling_context->GetPlatformInfo(), nullptr);
     holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
     holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
@@ -157,10 +169,32 @@ static void RunTilingCase(int64_t embedding_dim, uint64_t expect_tiling_key, con
         return;
     }
     ASSERT_EQ(tiling_context->GetTilingKey(), expect_tiling_key);
+    ASSERT_EQ(tiling_context->GetWorkspaceNum(), 1U);
+    const auto* workspace = tiling_context->GetWorkspaceSizes(1);
+    ASSERT_NE(workspace, nullptr);
+    EXPECT_EQ(workspace[0], 0U);
     ASSERT_GT(compile_info.coreNum, 0U);
     EXPECT_EQ(tiling_context->GetBlockDim(), std::min(expected_groups, compile_info.coreNum));
     auto tiling_data_result = TilingData2Str(tiling_context->GetRawTilingData());
     ASSERT_EQ(expect_tiling, tiling_data_result);
+}
+
+TEST_F(HashTableLookupOrInsertTiling, rejects_missing_tiling_data)
+{
+    provideTilingData_ = false;
+    RunTilingCase(2, 0, "", 6, ge::GRAPH_FAILED);
+}
+
+TEST_F(HashTableLookupOrInsertTiling, rejects_missing_workspace)
+{
+    provideWorkspace_ = false;
+    RunTilingCase(2, 0, "", 6, ge::GRAPH_FAILED);
+}
+
+TEST_F(HashTableLookupOrInsertTiling, rejects_insufficient_workspace_capacity)
+{
+    workspaceCapacity_ = 0;
+    RunTilingCase(2, 0, "", 6, ge::GRAPH_FAILED);
 }
 
 // filter_mode 取值域与 filter_freq 约束

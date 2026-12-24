@@ -244,11 +244,13 @@ ge::graphStatus Tiling4LookupOrInsert(gert::TilingContext* context)
     context->SetBlockDim(
         std::min(static_cast<uint32_t>(CeilDiv<uint32_t>(static_cast<uint32_t>(tiling.get_keyNum()), threadYNum)),
                  compileInfo->coreNumAiv));
-    // 保存TilingData
-    tiling.SaveToBuffer(context->GetRawTilingData()->GetData(), context->GetRawTilingData()->GetCapacity());
-    context->GetRawTilingData()->SetDataSize(tiling.GetDataSize());
-    // 设置Workspace大小
+    auto* rawTilingData = context->GetRawTilingData();
+    OP_CHECK_NULL_WITH_CONTEXT(context, rawTilingData);
     size_t* workspace = context->GetWorkspaceSizes(1);
+    OP_CHECK_NULL_WITH_CONTEXT(context, workspace);
+
+    tiling.SaveToBuffer(rawTilingData->GetData(), rawTilingData->GetCapacity());
+    rawTilingData->SetDataSize(tiling.GetDataSize());
     workspace[0] = DEFAULT_WORKSPACE_SIZE;
     return ge::GRAPH_SUCCESS;
 }

@@ -142,9 +142,13 @@ ge::graphStatus Tiling4InitEmbeddingHashTable(gert::TilingContext* context)
     tiling.set_bucketLength(static_cast<int64_t>(bucketLength));
     tiling.set_useThreadDim(static_cast<int64_t>(threadDim));
 
-    tiling.SaveToBuffer(context->GetRawTilingData()->GetData(), context->GetRawTilingData()->GetCapacity());
-    context->GetRawTilingData()->SetDataSize(tiling.GetDataSize());
+    auto* rawTilingData = context->GetRawTilingData();
+    OP_CHECK_NULL_WITH_CONTEXT(context, rawTilingData);
     size_t* workspace = context->GetWorkspaceSizes(1);
+    OP_CHECK_NULL_WITH_CONTEXT(context, workspace);
+
+    tiling.SaveToBuffer(rawTilingData->GetData(), rawTilingData->GetCapacity());
+    rawTilingData->SetDataSize(tiling.GetDataSize());
     workspace[0] = DEFAULT_WORKSPACE_SIZE;
     OP_LOGD(context->GetNodeName(), "Tiling4InitEmbeddingHashTable ends");
     return ge::GRAPH_SUCCESS;

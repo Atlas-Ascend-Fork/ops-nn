@@ -34,9 +34,15 @@ protected:
     static void SetUpTestCase() { std::cout << "InitEmbeddingHashTableTiling SetUp" << std::endl; }
 
     static void TearDownTestCase() { std::cout << "InitEmbeddingHashTableTiling TearDown" << std::endl; }
+
+    void RunTilingCase(ge::graphStatus expect_status);
+
+    bool provideTilingData_ = true;
+    bool provideWorkspace_ = true;
+    size_t workspaceCapacity_ = 4096;
 };
 
-TEST_F(InitEmbeddingHashTableTiling, InitEmbeddingHashTable_tiling_0)
+void InitEmbeddingHashTableTiling::RunTilingCase(ge::graphStatus expect_status)
 {
     string compile_info_string = R"({
                                     "hardware_info": {
@@ -76,8 +82,9 @@ TEST_F(InitEmbeddingHashTableTiling, InitEmbeddingHashTable_tiling_0)
     // tilingFunc simulate
     auto param = gert::TilingData::CreateCap(4096);
     ASSERT_NE(param, nullptr);
-    auto workspace_size_holer = gert::ContinuousVector::Create<size_t>(4096);
-    auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holer.get());
+    auto workspaceHolder = gert::ContinuousVector::Create<size_t>(workspaceCapacity_);
+    ASSERT_NE(workspaceHolder, nullptr);
+    auto* wsSize = reinterpret_cast<gert::ContinuousVector*>(workspaceHolder.get());
     gert::StorageShape table_handle = {{5}, {5}};
     gert::StorageShape sampled_values = {{16}, {16}};
     auto holder = gert::TilingContextFaker()
@@ -93,22 +100,48 @@ TEST_F(InitEmbeddingHashTableTiling, InitEmbeddingHashTable_tiling_0)
                                   {"embedding_dim", Ops::NN::AnyValue::CreateFrom<int64_t>(4)},
                                   {"initializer_mode", Ops::NN::AnyValue::CreateFrom<string>("random")},
                                   {"constant_value", Ops::NN::AnyValue::CreateFrom<float>(0.0)}})
-                      .TilingData(param.get())
-                      .Workspace(ws_size)
+                      .TilingData(provideTilingData_ ? param.get() : nullptr)
+                      .Workspace(provideWorkspace_ ? wsSize : nullptr)
                       .Build();
 
     gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tiling_context, nullptr);
     ASSERT_NE(tiling_context->GetPlatformInfo(), nullptr);
     holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
     holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
     holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
     holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
 
-    // workspaces nullptr return failed
-    EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
-    auto tiling_key = tiling_context->GetTilingKey();
-    ASSERT_EQ(tiling_key, 0);
-    // auto raw_tiling_data = tiling_context->GetRawTilingData();
-    // auto tiling_data_result = to_string<int64_t>(raw_tiling_data->GetData(), raw_tiling_data->GetDataSize());
-    // ASSERT_EQ(tiling_data_result, "4 4 0 0 5 512 ");
+    ASSERT_EQ(tiling_func(tiling_context), expect_status);
+    if (expect_status != ge::GRAPH_SUCCESS) {
+        return;
+    }
+    ASSERT_EQ(tiling_context->GetTilingKey(), 0U);
+    const auto* rawTilingData = tiling_context->GetRawTilingData();
+    ASSERT_NE(rawTilingData, nullptr);
+    EXPECT_EQ(rawTilingData->GetDataSize(), optiling::InitEmbeddingHashTableTilingData().GetDataSize());
+    ASSERT_EQ(tiling_context->GetWorkspaceNum(), 1U);
+    const auto* workspace = tiling_context->GetWorkspaceSizes(1);
+    ASSERT_NE(workspace, nullptr);
+    EXPECT_EQ(workspace[0], 0U);
+}
+
+TEST_F(InitEmbeddingHashTableTiling, InitEmbeddingHashTable_tiling_0) { RunTilingCase(ge::GRAPH_SUCCESS); }
+
+TEST_F(InitEmbeddingHashTableTiling, rejects_missing_tiling_data)
+{
+    provideTilingData_ = false;
+    RunTilingCase(ge::GRAPH_FAILED);
+}
+
+TEST_F(InitEmbeddingHashTableTiling, rejects_missing_workspace)
+{
+    provideWorkspace_ = false;
+    RunTilingCase(ge::GRAPH_FAILED);
+}
+
+TEST_F(InitEmbeddingHashTableTiling, rejects_insufficient_workspace_capacity)
+{
+    workspaceCapacity_ = 0;
+    RunTilingCase(ge::GRAPH_FAILED);
 }
