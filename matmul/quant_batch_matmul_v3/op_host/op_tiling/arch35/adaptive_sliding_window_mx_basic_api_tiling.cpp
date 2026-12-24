@@ -109,11 +109,7 @@ void AdaptiveSlidingWindowMXBasicAPITiling::ResetTilingData()
     tilingDataSize_ = sizeof(DequantBmm::QuantBatchMatmulV3BasicAPITilingData);
 }
 
-bool AdaptiveSlidingWindowMXBasicAPITiling::IsWithoutBatchTilingData() const
-{
-    return inputParams_.batchC == 1UL &&
-           (compileInfo_.npuArch == Ops::Base::DAV_3510 || compileInfo_.npuArch == NpuArch::DAV_9201);
-}
+bool AdaptiveSlidingWindowMXBasicAPITiling::IsWithoutBatchTilingData() const { return inputParams_.batchC == 1UL; }
 
 void AdaptiveSlidingWindowMXBasicAPITiling::AdjustScaleFactorForL0CPingpong(uint32_t& scaleFactor, uint32_t step,
                                                                             uint32_t baseK) const
@@ -140,11 +136,9 @@ const void* AdaptiveSlidingWindowMXBasicAPITiling::GetTilingData() const
                                         static_cast<const void*>(&tilingData_);
 }
 
-uint64_t AdaptiveSlidingWindowMXBasicAPITiling::GetApiLevel(NpuArch npuArch) const
+uint64_t AdaptiveSlidingWindowMXBasicAPITiling::GetApiLevel() const
 {
-    const bool supportsBlaze = npuArch == Ops::Base::DAV_3510 || npuArch == NpuArch::DAV_9201;
-    return supportsBlaze ? static_cast<uint64_t>(QMMApiLevel::BLAZE_LEVEL) :
-                           static_cast<uint64_t>(QMMApiLevel::BASIC_LEVEL);
+    return static_cast<uint64_t>(QMMApiLevel::BLAZE_LEVEL);
 }
 
 uint64_t AdaptiveSlidingWindowMXBasicAPITiling::GetBatchMode() const
@@ -308,6 +302,32 @@ AdaptiveSlidingWindowMXBasicAPITiling::MxL0TilePlan AdaptiveSlidingWindowMXBasic
                                                       inputParams_.aDtype);
     const uint64_t l0bElements = GetShapeWithDataType(l0bBytes / qmmv3_tiling_const::DOUBLE_BUFFER_NUM,
                                                       inputParams_.bDtype);
+    if (compileInfo_.npuArch == Ops::Base::DAV_9202) {
+        // DAV_9202 keeps baseM/baseN/baseK as the basic block computed them, and only splits a tile
+        // whose longer M/N side exceeds half of L0A/L0B, along that longer side at a ceil-aligned
+        // point. A tile within half of L0 returns an empty plan and keeps the regular Blaze template.
+        const uint64_t baseK = adaptiveWin_.baseK;
+        if (baseK == 0) {
+            return {};
+        }
+        const bool isSplitM = baseM > baseN;
+        const uint64_t curMN = isSplitM ? baseM : baseN;
+        const uint64_t splitAlign = isSplitM ? mAlign : nAlign;
+        const uint64_t halfL0Elements = isSplitM ? l0aElements : l0bElements;
+        constexpr uint64_t splitNum = qmmv3_tiling_const::DOUBLE_BUFFER_NUM;
+        if (curMN <= splitAlign || ops::CeilAlign(curMN, splitAlign) * baseK <= halfL0Elements) {
+            return {};
+        }
+        // The first slice is ceiled up to the alignment boundary, e.g. 96 -> 64 + 32.
+        const uint64_t splitPoint = ops::CeilAlign(ops::CeilDiv(curMN, splitNum), splitAlign);
+        const uint64_t m = isSplitM ? splitPoint : baseM;
+        const uint64_t n = isSplitM ? baseN : splitPoint;
+        if (m > MMAD_DIM_LIMIT || n > MMAD_DIM_LIMIT || m % mAlign != 0 || n % nAlign != 0 ||
+            m * n * sizeof(float) > l0cBytes / splitNum || m * baseK > l0aElements || n * baseK > l0bElements) {
+            return {};
+        }
+        return {static_cast<uint32_t>(m), static_cast<uint32_t>(n), static_cast<uint32_t>(baseK)};
+    }
     // Prefer no split, then split N, then split M.
     const uint64_t splitFactors[][2] = {{1, 1}, {1, 2}, {2, 1}};
     for (const auto& split : splitFactors) {

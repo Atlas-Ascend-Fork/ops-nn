@@ -276,7 +276,9 @@ inline bool IsHif4BasicApiCapable(const QuantBatchMatmulInfo& inputParams)
 constexpr uint64_t GHZ_TO_MHZ = 1000UL;
 
 struct MxL0CPingpongEligibility {
+    // Host 切分：Host 计算 mL0/nL0 拆分点并下发给 kernel，按方案拆 M 或 N。
     bool explicitPlan = false;
+    // kernel 切分：Host 不下发方案，由 kernel 只在最后一个 L1 迭代按对齐尺寸拆 N。
     bool legacyTail = false;
 };
 

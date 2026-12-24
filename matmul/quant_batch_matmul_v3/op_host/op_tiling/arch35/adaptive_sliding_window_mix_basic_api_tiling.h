@@ -60,7 +60,7 @@ protected:
     bool CheckCoreNum() const override;
     ge::graphStatus GetWorkspaceSize() override;
     uint64_t GetBatchCoreCnt() const override;
-    uint64_t GetApiLevel(NpuArch npuArch) const override;
+    uint64_t GetApiLevel() const override;
     uint64_t GetBatchMode() const override;
     uint64_t GetKernelType() const override;
     const void* GetTilingData() const override;

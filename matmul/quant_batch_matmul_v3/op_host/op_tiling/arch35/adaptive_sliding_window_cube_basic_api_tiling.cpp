@@ -131,9 +131,9 @@ uint64_t AdaptiveSlidingWindowCubeBasicAPITiling::GetKernelType() const
     return static_cast<uint64_t>(QMMKernelType::NO_VEC_EPILOGUE_WITH_MMAPI);
 }
 
-uint64_t AdaptiveSlidingWindowCubeBasicAPITiling::GetApiLevel(NpuArch npuArch) const
+uint64_t AdaptiveSlidingWindowCubeBasicAPITiling::GetApiLevel() const
 {
-    switch (npuArch) {
+    switch (compileInfo_.npuArch) {
         case Ops::Base::DAV_3510:
         case Ops::Base::DAV_9201:
             return static_cast<uint64_t>(QMMApiLevel::BLAZE_LEVEL);

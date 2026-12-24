@@ -246,17 +246,13 @@ uint64_t AdaptiveSlidingWindowTiling::GetKernelType() const
                           static_cast<uint64_t>(QMMKernelType::VEC_EPILOGUE_WITH_MMAPI);
 }
 
-uint64_t AdaptiveSlidingWindowTiling::GetApiLevel(NpuArch npuArch) const
-{
-    (void)npuArch;
-    return static_cast<uint64_t>(QMMApiLevel::HIGH_LEVEL);
-}
+uint64_t AdaptiveSlidingWindowTiling::GetApiLevel() const { return static_cast<uint64_t>(QMMApiLevel::HIGH_LEVEL); }
 
 uint64_t AdaptiveSlidingWindowTiling::GetTilingKey() const
 {
     uint64_t kernelType = GetKernelType();
     return GET_TPL_TILING_KEY(static_cast<uint64_t>(inputParams_.transA), static_cast<uint64_t>(inputParams_.transB),
-                              GetBatchMode(), kernelType, GetApiLevel(compileInfo_.npuArch));
+                              GetBatchMode(), kernelType, GetApiLevel());
 }
 
 ge::graphStatus AdaptiveSlidingWindowTiling::GetWorkspaceSize()

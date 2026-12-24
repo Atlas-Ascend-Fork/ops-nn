@@ -48,11 +48,7 @@
 #define QBMMV3_IS_HIF4_DTYPE_TPL false
 #endif
 
-#if (ORIG_DTYPE_SCALE == DT_FLOAT8_E8M0 || QBMMV3_IS_HIF4_DTYPE_TPL)
-#include "qbmm_mx_basic_api_cmct.h"
-#else
 #include "qbmm_cube_basic_api_cmct.h"
-#endif
 
 #if !defined(__FIXED_POINT_ONLY_CUBE_TO_L0C__) || !__FIXED_POINT_ONLY_CUBE_TO_L0C__
 #include "tensor_api/tensor.h"
@@ -216,17 +212,6 @@ constexpr CubeFormat format_y = CubeFormat::ND;
         GET_TILING_DATA_WITH_STRUCT(DequantBmm::QuantBatchMatmulV3StreamKBasicAPITilingData, tilingData, tiling); \
         QbmmMxStreamKBasicApiKernel<DTYPE_X1, DTYPE_X2, DTYPE_Y, aLayout, bLayout, cLayout, fullLoadMode>(        \
             x1, x2, scale, bias, pertokenScale, y, user1, &tilingData);                                           \
-    } while (0)
-#endif
-
-#if defined(ORIG_DTYPE_SCALE) && ((ORIG_DTYPE_SCALE == DT_FLOAT8_E8M0) || QBMMV3_IS_HIF4_DTYPE_TPL)
-#define QUANT_BMMV3_MX_CMCT_IMPL_CLASS(aLayout, bLayout, cLayout, fullLoadMode)                                \
-    do {                                                                                                       \
-        if ASCEND_IS_AIC {                                                                                     \
-            GET_TILING_DATA_WITH_STRUCT(DequantBmm::QuantBatchMatmulV3BasicAPITilingData, tilingData, tiling); \
-            QbmmMxBasicApiKernel<DTYPE_X1, DTYPE_X2, DTYPE_Y, aLayout, bLayout, cLayout, fullLoadMode>(        \
-                x1, x2, scale, bias, pertokenScale, y, &tilingData);                                           \
-        }                                                                                                      \
     } while (0)
 #endif
 
@@ -451,50 +436,9 @@ UT_STATIC __global__ __aicore__ void quant_batch_matmul_v3(GM_ADDR x1, GM_ADDR x
 #endif
 
 #if !defined(__FIXED_POINT_ONLY_CUBE_TO_L0C__) || !__FIXED_POINT_ONLY_CUBE_TO_L0C__
-#if QBMMV3_IS_HIF4_DTYPE_TPL && defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
-    if constexpr (DequantBmm::IsHif4Type<DTYPE_X1, DTYPE_SCALE>()) {
-        // 9201 ASW/StreamK 均走 Blaze，9202 仅 StreamK 走 Blaze，ASW 走 CMCT。
-#if defined(FORMAT_X2) && FORMAT_X2 == FORMAT_FRACTAL_NZ
-        using Hif4TeBLayout = TeBLayoutNz;
-#else
-        using Hif4TeBLayout = TeBLayoutNd;
-#endif
-#if __NPU_ARCH__ == 9201
-        if constexpr (TPL_BATCHMODE == TPL_WITHOUT_BATCH && TPL_KERNELTYPE == TPL_NO_VEC_EPILOGUE_WITH_MMAPI &&
-                      TPL_APILEVEL == TPL_API_LEVEL_BLAZE) {
-            QUANT_BMMV3_MX_WITHOUT_BATCH_BLAZE_IMPL_CLASS(TeALayout, Hif4TeBLayout, asc::te::nd_ext_layout_ptn, 0);
-        } else if constexpr (TPL_BATCHMODE == TPL_WITHOUT_BATCH &&
-                             TPL_KERNELTYPE == TPL_NO_VEC_EPILOGUE_CUSTOM_GMTOAL1_WITH_MMAPI &&
-                             TPL_APILEVEL == TPL_API_LEVEL_BLAZE) {
-            QUANT_BMMV3_MX_WITHOUT_BATCH_BLAZE_IMPL_CLASS(TeALayout, Hif4TeBLayout, asc::te::nd_ext_layout_ptn,
-                                                          Blaze::Gemm::A_FULL_LOAD_MODE);
-        } else if constexpr (TPL_BATCHMODE == TPL_WITH_BATCH && TPL_KERNELTYPE == TPL_NO_VEC_EPILOGUE_WITH_MMAPI &&
-                             TPL_APILEVEL == TPL_API_LEVEL_BLAZE) {
-            QUANT_BMMV3_MX_BLAZE_IMPL_CLASS(TeALayout, Hif4TeBLayout, asc::te::nd_ext_layout_ptn, 0);
-        }
-#else
-        // 9202 ASW / 9201 tensorapi fallback
-        if constexpr (TPL_BATCHMODE == TPL_WITH_BATCH && TPL_KERNELTYPE == TPL_NO_VEC_EPILOGUE_WITH_MMAPI &&
-                      TPL_APILEVEL == TPL_API_LEVEL_BASIC) {
-            QUANT_BMMV3_MX_CMCT_IMPL_CLASS(CmctALayout, CmctBLayoutNd, Cmct::Gemm::layout::RowMajorAlign, 0);
-        } else if constexpr (TPL_BATCHMODE == TPL_WITH_BATCH &&
-                             TPL_KERNELTYPE == TPL_NO_VEC_EPILOGUE_CUSTOM_GMTOAL1_WITH_MMAPI &&
-                             TPL_APILEVEL == TPL_API_LEVEL_BASIC) {
-            QUANT_BMMV3_MX_CMCT_IMPL_CLASS(CmctALayout, CmctBLayoutNd, Cmct::Gemm::layout::RowMajorAlign,
-                                           Cmct::Gemm::A_FULL_LOAD_MODE);
-        }
-#endif
-        if constexpr (TPL_BATCHMODE == TPL_WITHOUT_BATCH && TPL_KERNELTYPE == TPL_VEC_EPILOGUE_STREAMK_WITH_MMAPI &&
-                      TPL_APILEVEL == TPL_API_LEVEL_BLAZE) {
-            // hif4 streamk: 9201/9202 均走 Blaze
-            QUANT_BMMV3_MX_STREAMK_BLAZE_IMPL_CLASS(TeALayout, Hif4TeBLayout, asc::te::nd_ext_layout_ptn, 0);
-        }
-    } else
-#endif
-
-        if constexpr (DequantBmm::IsMxType<DTYPE_SCALE>()) {
+    if constexpr (DequantBmm::IsMxType<DTYPE_SCALE>() || DequantBmm::IsHif4Type<DTYPE_X1, DTYPE_SCALE>()) {
 #if IS_MX
-#if defined(ORIG_DTYPE_SCALE) && (ORIG_DTYPE_SCALE == DT_FLOAT8_E8M0)
+#if defined(ORIG_DTYPE_SCALE) && ((ORIG_DTYPE_SCALE == DT_FLOAT8_E8M0) || QBMMV3_IS_HIF4_DTYPE_TPL)
 #if defined(FORMAT_X2) && FORMAT_X2 == FORMAT_FRACTAL_NZ
         using MxTeBLayout = TeBLayoutNz;
 #else
@@ -534,20 +478,6 @@ UT_STATIC __global__ __aicore__ void quant_batch_matmul_v3(GM_ADDR x1, GM_ADDR x
                              TPL_APILEVEL == TPL_API_LEVEL_BLAZE) {
             QUANT_BMMV3_MX_BLAZE_IMPL_CLASS(TeALayout, MxTeBLayout, asc::te::nd_ext_layout_ptn,
                                             Blaze::Gemm::A_FULL_LOAD_MODE);
-        }
-#endif
-#if defined(__NPU_ARCH__) && __NPU_ARCH__ == 9202
-#if defined(FORMAT_X2) && FORMAT_X2 == FORMAT_FRACTAL_NZ
-        using MxCmctBLayout = CmctBLayoutNz;
-#else
-        using MxCmctBLayout = CmctBLayoutNd;
-#endif
-        if constexpr (TPL_KERNELTYPE == TPL_NO_VEC_EPILOGUE_WITH_MMAPI && TPL_APILEVEL == TPL_API_LEVEL_BASIC) {
-            QUANT_BMMV3_MX_CMCT_IMPL_CLASS(CmctALayout, MxCmctBLayout, Cmct::Gemm::layout::RowMajorAlign, 0);
-        } else if constexpr (TPL_KERNELTYPE == TPL_NO_VEC_EPILOGUE_CUSTOM_GMTOAL1_WITH_MMAPI &&
-                             TPL_APILEVEL == TPL_API_LEVEL_BASIC) {
-            QUANT_BMMV3_MX_CMCT_IMPL_CLASS(CmctALayout, MxCmctBLayout, Cmct::Gemm::layout::RowMajorAlign,
-                                           Cmct::Gemm::A_FULL_LOAD_MODE);
         }
 #endif
 #endif

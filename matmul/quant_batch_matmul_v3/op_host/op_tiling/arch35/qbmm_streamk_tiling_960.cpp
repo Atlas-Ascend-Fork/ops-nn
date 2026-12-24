@@ -302,7 +302,7 @@ uint64_t QBMMV3StreamKTiling960::GetBatchMode() const { return TPL_WITHOUT_BATCH
 
 uint64_t QBMMV3StreamKTiling960::GetKernelType() const { return TPL_VEC_EPILOGUE_STREAMK_WITH_MMAPI; }
 
-uint64_t QBMMV3StreamKTiling960::GetApiLevel(NpuArch npuArch) const
+uint64_t QBMMV3StreamKTiling960::GetApiLevel() const
 {
     // DAV_9201/DAV_9202所有StreamK量化场景统一走Blaze路径：直接复用3510的
     // QbmmMxStreamKBasicApiKernel（tiling data已统一）。
@@ -312,7 +312,7 @@ uint64_t QBMMV3StreamKTiling960::GetApiLevel(NpuArch npuArch) const
 uint64_t QBMMV3StreamKTiling960::GetTilingKey() const
 {
     return GET_TPL_TILING_KEY(static_cast<uint64_t>(inputParams_.transA), static_cast<uint64_t>(inputParams_.transB),
-                              GetBatchMode(), GetKernelType(), GetApiLevel(compileInfo_.npuArch));
+                              GetBatchMode(), GetKernelType(), GetApiLevel());
 }
 
 ge::graphStatus QBMMV3StreamKTiling960::DoLibApiTiling()

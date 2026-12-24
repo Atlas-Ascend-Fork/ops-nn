@@ -1577,18 +1577,18 @@ TEST(QuantBatchMatmulV3Checker960, Hif4BatchUsesBlazeBatchTilingKeyOn9201)
 
         EXPECT_FALSE(tiling.IsWithoutBatchTilingData());
         EXPECT_EQ(tiling.GetBatchMode(), static_cast<uint64_t>(TPL_WITH_BATCH));
-        EXPECT_EQ(tiling.GetApiLevel(NpuArch::DAV_9201), static_cast<uint64_t>(TPL_API_LEVEL_BLAZE));
+        EXPECT_EQ(tiling.GetApiLevel(), static_cast<uint64_t>(TPL_API_LEVEL_BLAZE));
         EXPECT_EQ(tiling.GetKernelType(), static_cast<uint64_t>(TPL_NO_VEC_EPILOGUE_WITH_MMAPI));
         EXPECT_EQ(tiling.GetTilingKey(), GET_TPL_TILING_KEY(trans, trans, static_cast<uint64_t>(TPL_WITH_BATCH),
                                                             static_cast<uint64_t>(TPL_NO_VEC_EPILOGUE_WITH_MMAPI),
                                                             static_cast<uint64_t>(TPL_API_LEVEL_BLAZE)));
 
-        // 9202 keeps using the CMCT Basic path for the same batched HIF4 shape.
+        // 9202 follows 9201 onto the Blaze batch path for the same batched HIF4 shape.
         tiling.compileInfo_.npuArch = NpuArch::DAV_9202;
-        EXPECT_EQ(tiling.GetApiLevel(NpuArch::DAV_9202), static_cast<uint64_t>(TPL_API_LEVEL_BASIC));
+        EXPECT_EQ(tiling.GetApiLevel(), static_cast<uint64_t>(TPL_API_LEVEL_BLAZE));
         EXPECT_EQ(tiling.GetTilingKey(), GET_TPL_TILING_KEY(trans, trans, static_cast<uint64_t>(TPL_WITH_BATCH),
                                                             static_cast<uint64_t>(TPL_NO_VEC_EPILOGUE_WITH_MMAPI),
-                                                            static_cast<uint64_t>(TPL_API_LEVEL_BASIC)));
+                                                            static_cast<uint64_t>(TPL_API_LEVEL_BLAZE)));
 
         // A single batch on 9201 uses the compact Blaze tiling data and key.
         tiling.compileInfo_.npuArch = NpuArch::DAV_9201;
@@ -1634,7 +1634,7 @@ TEST(QuantBatchMatmulV3Checker960, Hif4WeightNzKeepsBlazeTilingKey)
         EXPECT_FALSE(IsHif4BasicApiCapable(unsupportedFormat));
 
         EXPECT_EQ(tiling.GetBatchMode(), static_cast<uint64_t>(TPL_WITH_BATCH));
-        EXPECT_EQ(tiling.GetApiLevel(NpuArch::DAV_9201), static_cast<uint64_t>(TPL_API_LEVEL_BLAZE));
+        EXPECT_EQ(tiling.GetApiLevel(), static_cast<uint64_t>(TPL_API_LEVEL_BLAZE));
         EXPECT_EQ(tiling.GetKernelType(), static_cast<uint64_t>(TPL_NO_VEC_EPILOGUE_WITH_MMAPI));
         EXPECT_EQ(tiling.GetTilingKey(), GET_TPL_TILING_KEY(trans, trans, static_cast<uint64_t>(TPL_WITH_BATCH),
                                                             static_cast<uint64_t>(TPL_NO_VEC_EPILOGUE_WITH_MMAPI),
@@ -1999,6 +1999,24 @@ TEST_F(QuantBatchMatmulV3StreamK960, Hif4WeightNzBiasWritesTilingDataFields)
     input.hasBias = false;
     ASSERT_EQ(tiling->DoLibApiTiling(), ge::GRAPH_SUCCESS);
     EXPECT_EQ(tiling->tilingData_.matmulTiling.isBias, 0);
+}
+
+TEST_F(QuantBatchMatmulV3StreamK960, TilingKeyUsesBlazeApiLevel)
+{
+    using namespace QuantBatchMatmulV3Arch35TilingKey;
+    auto& input = tiling->inputParams_;
+    for (bool transA : {false, true}) {
+        for (bool transB : {false, true}) {
+            input.transA = transA;
+            input.transB = transB;
+            EXPECT_EQ(tiling->GetApiLevel(), static_cast<uint64_t>(TPL_API_LEVEL_BLAZE));
+            EXPECT_EQ(tiling->GetTilingKey(),
+                      GET_TPL_TILING_KEY(static_cast<uint64_t>(transA), static_cast<uint64_t>(transB),
+                                         static_cast<uint64_t>(TPL_WITHOUT_BATCH),
+                                         static_cast<uint64_t>(TPL_VEC_EPILOGUE_STREAMK_WITH_MMAPI),
+                                         static_cast<uint64_t>(TPL_API_LEVEL_BLAZE)));
+        }
+    }
 }
 
 TEST_F(QuantBatchMatmulV3StreamK960, FloatingBiasMustMatchScaleAndAccumulationDomain)

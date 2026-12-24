@@ -139,7 +139,9 @@ public:
         aicoreParams_.l1Size = 64 * (16 * 32 + 32 * 32) + 32 * sizeof(uint64_t);
     }
     using QuantBatchMatmulV3IterbatchTiling::CalcIterBatch;
+    using QuantBatchMatmulV3IterbatchTiling::GetApiLevel;
     using QuantBatchMatmulV3IterbatchTiling::GetBroadCastInfo;
+    using QuantBatchMatmulV3IterbatchTiling::GetKernelType;
     using QuantBatchMatmulV3IterbatchTiling::IsCapable;
     using QuantBatchMatmulV3TilingBase::aicoreParams_;
     using QuantBatchMatmulV3TilingBase::inputParams_;
@@ -337,6 +339,19 @@ TEST(QuantBatchMatmulIterBatchState, UnsupportedQuantizationAndDtypeRejectIterBa
     tiling.inputParams_.isPerTensor = true;
     tiling.inputParams_.bDtype = ge::DT_INT4;
     EXPECT_FALSE(tiling.IsCapable());
+}
+
+TEST(QuantBatchMatmulIterBatchState, TilingKeyUsesHighApiLevel)
+{
+    using namespace QuantBatchMatmulV3Arch35TilingKey;
+    IterBatchProbe tiling;
+    tiling.inputParams_.transA = true;
+    tiling.inputParams_.transB = false;
+    EXPECT_EQ(tiling.GetApiLevel(), static_cast<uint64_t>(TPL_API_LEVEL_HIGH));
+    EXPECT_EQ(tiling.GetKernelType(), static_cast<uint64_t>(TPL_NO_VEC_EPILOGUE_WITH_BMMAPI));
+    EXPECT_EQ(tiling.GetTilingKey(), GET_TPL_TILING_KEY(1UL, 0UL, static_cast<uint64_t>(TPL_WITH_BATCH),
+                                                        static_cast<uint64_t>(TPL_NO_VEC_EPILOGUE_WITH_BMMAPI),
+                                                        static_cast<uint64_t>(TPL_API_LEVEL_HIGH)));
 }
 
 TEST(QuantBatchMatmulMxState, PingpongScaleFactorNeverGrowsAndHandlesZeroStep)
@@ -639,6 +654,7 @@ public:
         inputParams_.Reset();
         inputParams_.aDtype = inputParams_.bDtype = dtype;
     }
+    using AdaptiveSlidingWindowTiling::adaptiveWin_;
 };
 constexpr uint64_t L0_AB_BYTES = 65536;
 constexpr uint64_t L0_C_BYTES = 262144;
@@ -723,6 +739,109 @@ TEST(MxL0TilePlan, BoundsComputeMAndNIndependentlyOfCapacity)
     EXPECT_EQ(choose(16, 4096).nL0, 2048U);
     EXPECT_EQ(choose(8192, 16).mL0, 0U);
     EXPECT_EQ(choose(16, 8192).nL0, 0U);
+}
+
+TEST(QuantBatchMatmulMxState, PlanDecidesSplitAndBaseKWhileL1WindowStays)
+{
+    // The plan searches K from kL1 within half of L0A/L0B: with kL1 256, 384 rows only reach k 64,
+    // below the 128 minimum, so N is split evenly and baseK grows to 128. With kL1 128 the unsplit
+    // tile is valid with baseK 64.
+    MxTiling fp8;
+    const auto split = fp8.SelectMxL0TilePlan(128, 384, 256, L0_AB_BYTES, L0_AB_BYTES, 512 * 1024, false, false);
+    EXPECT_EQ(split.mL0, 128U);
+    EXPECT_EQ(split.nL0, 192U);
+    EXPECT_EQ(split.baseK, 128U);
+    const auto unsplit = fp8.SelectMxL0TilePlan(128, 384, 128, L0_AB_BYTES, L0_AB_BYTES, 512 * 1024, false, false);
+    EXPECT_EQ(unsplit.mL0, 128U);
+    EXPECT_EQ(unsplit.nL0, 384U);
+    EXPECT_EQ(unsplit.baseK, 64U);
+
+    // The L1 window fields were planned with the basic block baseK and stay unchanged when the plan sets baseK.
+    MxStateProbe tiling;
+    tiling.compileInfo_.l0aSize = tiling.compileInfo_.l0bSize = L0_AB_BYTES;
+    tiling.compileInfo_.l0cSize = 512 * 1024;
+    tiling.mxL0CPingpongEligibility_ = {true, false};
+    auto& cube = tiling.tilingData_.matmulTiling;
+    cube.baseM = 128;
+    cube.baseN = 384;
+    cube.baseK = 64;
+    cube.kAL1 = cube.kBL1 = 256;
+    cube.scaleKL1 = 128;
+    ASSERT_TRUE(tiling.ApplyMxL0CPingpongPlan());
+    EXPECT_EQ(cube.baseK, 128U);
+    EXPECT_EQ(cube.kAL1, 256U);
+    EXPECT_EQ(cube.kBL1, 256U);
+    EXPECT_EQ(cube.scaleKL1, 128U);
+    EXPECT_EQ(tiling.tilingData_.adaptiveSlidingWin.mL0, 128U);
+    EXPECT_EQ(tiling.tilingData_.adaptiveSlidingWin.nL0, 192U);
+}
+
+TEST(MxL0TilePlan, SplitsAtCeilAlignedPointOnDav9202)
+{
+    // DAV_9202 splits a side at a ceil-aligned point, so an odd multiple of the alignment (400) still
+    // splits into aligned slices instead of failing.
+    MxTiling fp8;
+    fp8.compileInfo_.npuArch = Ops::Base::DAV_9202;
+    fp8.adaptiveWin_.baseK = 128;
+    const auto splitM = fp8.SelectMxL0TilePlan(400, 128, 256, L0_AB_BYTES, L0_AB_BYTES, 512 * 1024, false, false);
+    EXPECT_EQ(splitM.mL0, 208U);
+    EXPECT_EQ(splitM.nL0, 128U);
+    EXPECT_EQ(splitM.baseK, 128U);
+    // The second slice 400 - 208 = 192 stays aligned and also fits half of L0A/L0B.
+    EXPECT_EQ((400U - splitM.mL0) % 16U, 0U);
+    EXPECT_LE(splitM.mL0 * splitM.baseK, L0_AB_BYTES / 2);
+    EXPECT_LE((400U - splitM.mL0) * splitM.baseK, L0_AB_BYTES / 2);
+    const auto splitN = fp8.SelectMxL0TilePlan(128, 400, 256, L0_AB_BYTES, L0_AB_BYTES, 512 * 1024, false, true);
+    EXPECT_EQ(splitN.mL0, 128U);
+    EXPECT_EQ(splitN.nL0, 208U);
+    EXPECT_EQ(splitN.baseK, 128U);
+    // Other architectures keep the even split: 400 cannot split into aligned equal halves.
+    MxTiling other;
+    EXPECT_EQ(other.SelectMxL0TilePlan(400, 128, 256, L0_AB_BYTES, L0_AB_BYTES, 512 * 1024, false, false).mL0, 0U);
+}
+
+TEST(MxL0TilePlan, KeepsBasicBlockBaseKOnDav9202)
+{
+    // kL1=192 cannot produce a valid k from kL1 alone, but the basic block already chose baseK=192
+    // for the split tile; splitting M keeps every slice within half of L0A/L0B.
+    MxTiling fp8;
+    fp8.compileInfo_.npuArch = Ops::Base::DAV_9202;
+    fp8.adaptiveWin_.baseK = 192;
+    const auto split = fp8.SelectMxL0TilePlan(320, 128, 192, L0_AB_BYTES, L0_AB_BYTES, 512 * 1024, false, false);
+    EXPECT_EQ(split.mL0, 160U);
+    EXPECT_EQ(split.nL0, 128U);
+    EXPECT_EQ(split.baseK, 192U);
+    // A tile that already fits half of L0A/L0B returns an empty plan and keeps the regular Blaze template.
+    fp8.adaptiveWin_.baseK = 128;
+    const auto unsplit = fp8.SelectMxL0TilePlan(128, 128, 128, L0_AB_BYTES, L0_AB_BYTES, 512 * 1024, false, false);
+    EXPECT_EQ(unsplit.mL0, 0U);
+    EXPECT_EQ(unsplit.nL0, 0U);
+    EXPECT_EQ(unsplit.baseK, 0U);
+}
+
+TEST(MxL0TilePlan, RejectsInvalidDav9202SplitPlans)
+{
+    MxTiling fp8;
+    fp8.compileInfo_.npuArch = Ops::Base::DAV_9202;
+    fp8.adaptiveWin_.baseK = 0;
+    const auto noBaseK = fp8.SelectMxL0TilePlan(400, 128, 256, L0_AB_BYTES, L0_AB_BYTES, 512 * 1024, false, false);
+    EXPECT_EQ(noBaseK.mL0, 0U);
+    EXPECT_EQ(noBaseK.nL0, 0U);
+    EXPECT_EQ(noBaseK.baseK, 0U);
+
+    fp8.adaptiveWin_.baseK = 192;
+    const auto l0Overflow = fp8.SelectMxL0TilePlan(400, 128, 256, L0_AB_BYTES, L0_AB_BYTES, 512 * 1024, false, false);
+    EXPECT_EQ(l0Overflow.mL0, 0U);
+    EXPECT_EQ(l0Overflow.nL0, 0U);
+    EXPECT_EQ(l0Overflow.baseK, 0U);
+    const auto l0cOverflow = fp8.SelectMxL0TilePlan(400, 320, 256, L0_AB_BYTES, L0_AB_BYTES, 512 * 1024, false, false);
+    EXPECT_EQ(l0cOverflow.mL0, 0U);
+    EXPECT_EQ(l0cOverflow.nL0, 0U);
+    EXPECT_EQ(l0cOverflow.baseK, 0U);
+    const auto dimOverflow = fp8.SelectMxL0TilePlan(9000, 128, 256, L0_AB_BYTES, L0_AB_BYTES, 512 * 1024, false, false);
+    EXPECT_EQ(dimOverflow.mL0, 0U);
+    EXPECT_EQ(dimOverflow.nL0, 0U);
+    EXPECT_EQ(dimOverflow.baseK, 0U);
 }
 
 TEST(QuantBatchMatmulMxState, ChecksBiasTableUsingL1StrideBeforeSelectingL0Plan)

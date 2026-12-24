@@ -79,9 +79,8 @@ bool AdaptiveSlidingWindowMixBasicAPITiling::IsWithoutBatchTilingData() const
     return !isTilingOut_ && inputParams_.batchC == 1UL;
 }
 
-uint64_t AdaptiveSlidingWindowMixBasicAPITiling::GetApiLevel(NpuArch npuArch) const
+uint64_t AdaptiveSlidingWindowMixBasicAPITiling::GetApiLevel() const
 {
-    (void)npuArch;
     return static_cast<uint64_t>(QMMApiLevel::BLAZE_LEVEL);
 }
 

@@ -51,7 +51,7 @@ protected:
     void SetTilingData();
     uint64_t GetBatchMode() const;
     uint64_t GetKernelType() const;
-    uint64_t GetApiLevel(NpuArch npuArch) const;
+    uint64_t GetApiLevel() const;
     DequantBmm::QuantBatchMatmulV3TilingDataParams tilingDataSelf_;
     DequantBmm::QuantBatchMatmulV3TilingDataParams& tilingData_;
 

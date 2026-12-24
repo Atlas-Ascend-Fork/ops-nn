@@ -78,7 +78,7 @@ namespace QuantBatchMatmulV3Arch35TilingKey {
 #define QBMMV3_IS_MX_DTYPE_TPL false
 #endif
 
-#define SUPPORT_MX_WITHOUT_BATCH_TILING_KEY QBMMV3_IS_MX_DTYPE_TPL
+#define SUPPORT_MX_WITHOUT_BATCH_TILING_KEY (QBMMV3_IS_MX_DTYPE_TPL || QBMMV3_IS_HIF4_DTYPE_TPL)
 
 // This is the compile-time upper bound for non-MX per-tensor StreamK. Host tiling further validates optional
 // scale/bias inputs, batch, and the all-SK requirement. Keep the dtype-family guards independent because some
@@ -177,8 +177,7 @@ namespace QuantBatchMatmulV3Arch35TilingKey {
     (SUPPORT_MX_WITHOUT_BATCH_TILING_KEY || SUPPORT_CUBE_WITHOUT_BATCH_TILING_KEY)
 
 // Kernel type 11 is shared by the MX StreamK path, the non-MX per-tensor StreamK path and the HIF4 StreamK path.
-#define SUPPORT_STREAMK_TILING_KEY \
-    (SUPPORT_MX_WITHOUT_BATCH_TILING_KEY || SUPPORT_NON_MX_STREAMK_TILING_KEY || QBMMV3_IS_HIF4_DTYPE_TPL)
+#define SUPPORT_STREAMK_TILING_KEY (SUPPORT_MX_WITHOUT_BATCH_TILING_KEY || SUPPORT_NON_MX_STREAMK_TILING_KEY)
 
 // Batch Mode
 #define TPL_WITH_BATCH 0
@@ -258,7 +257,9 @@ ASCENDC_TPL_SEL(
         ASCENDC_TPL_UINT_SEL(APILEVEL, ASCENDC_TPL_UI_LIST, TPL_API_LEVEL_BASIC)),
 #endif
 #if !defined(__CCE_AICORE__) || !defined(__FIXED_POINT_ONLY_CUBE_TO_L0C__) || !__FIXED_POINT_ONLY_CUBE_TO_L0C__
-#if !defined(__CCE_AICORE__) || (defined(__NPU_ARCH__) && (__NPU_ARCH__ == 3510 || __NPU_ARCH__ == 9201) && \
+#if !defined(__CCE_AICORE__) || (defined(__NPU_ARCH__) &&                                                            \
+                                 (__NPU_ARCH__ == 3510 || __NPU_ARCH__ == 9201 ||                                    \
+                                  (__NPU_ARCH__ == 9202 && (QBMMV3_IS_MX_DTYPE_TPL || QBMMV3_IS_HIF4_DTYPE_TPL))) && \
                                  SUPPORT_NO_VEC_WITHOUT_BATCH_TILING_KEY)
     ASCENDC_TPL_ARGS_SEL( // kernel type {0, 1} * batch mode {1} * ATRANS {0, 1} * BTRANS {0, 1}
         ASCENDC_TPL_KERNEL_TYPE_SEL(ASCENDC_TPL_AIC_ONLY), ASCENDC_TPL_UINT_SEL(ATRANS, ASCENDC_TPL_UI_LIST, 0, 1),
@@ -315,7 +316,7 @@ ASCENDC_TPL_SEL(
 #if !defined(__CCE_AICORE__) || !defined(__FIXED_POINT_ONLY_CUBE_TO_L0C__) || !__FIXED_POINT_ONLY_CUBE_TO_L0C__
 #if ((!defined(__CCE_AICORE__)) ||                                                                       \
      (defined(__NPU_ARCH__) && (__NPU_ARCH__ == 3510 || __NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202) && \
-      QBMMV3_IS_MX_DTYPE_TPL))
+      (QBMMV3_IS_MX_DTYPE_TPL || QBMMV3_IS_HIF4_DTYPE_TPL)))
     ASCENDC_TPL_ARGS_SEL( // kernel type {9, 10} * batch mode {0, 1} * api level {2} * ATRANS {0, 1} * BTRANS {0, 1}
         ASCENDC_TPL_KERNEL_TYPE_SEL(ASCENDC_TPL_AIC_ONLY), ASCENDC_TPL_UINT_SEL(ATRANS, ASCENDC_TPL_UI_LIST, 0, 1),
         ASCENDC_TPL_UINT_SEL(BTRANS, ASCENDC_TPL_UI_LIST, 0, 1),
@@ -324,9 +325,12 @@ ASCENDC_TPL_SEL(
                              TPL_NO_VEC_EPILOGUE_CUSTOM_GMTOAL1_WITH_MMAPI_MX_L0C_PINGPONG),
         ASCENDC_TPL_UINT_SEL(APILEVEL, ASCENDC_TPL_UI_LIST, TPL_API_LEVEL_BLAZE)),
 #endif
-#if ((!defined(__CCE_AICORE__)) ||                                               \
-     (defined(__NPU_ARCH__) && (__NPU_ARCH__ == 3510 || __NPU_ARCH__ == 9201) && \
-      (QBMMV3_IS_MX_DTYPE_TPL || QBMMV3_IS_NON_MX_CUBE_ND_TPL || QBMMV3_IS_NON_MX_WEIGHT_NZ_TPL)))
+#if ((!defined(__CCE_AICORE__)) ||                                                                 \
+     (defined(__NPU_ARCH__) &&                                                                     \
+      (__NPU_ARCH__ == 3510 || __NPU_ARCH__ == 9201 ||                                             \
+       (__NPU_ARCH__ == 9202 && (QBMMV3_IS_MX_DTYPE_TPL || QBMMV3_IS_HIF4_DTYPE_TPL))) &&          \
+      (QBMMV3_IS_MX_DTYPE_TPL || QBMMV3_IS_NON_MX_CUBE_ND_TPL || QBMMV3_IS_NON_MX_WEIGHT_NZ_TPL || \
+       QBMMV3_IS_HIF4_DTYPE_TPL)))
     ASCENDC_TPL_ARGS_SEL( // kernel type {0, 1} * api level {2} * ATRANS {0, 1} * BTRANS {0, 1}
 #ifdef IS_A4W4I
         ASCENDC_TPL_KERNEL_TYPE_SEL(QBMMV3_MIX_AIC_RATION),
@@ -341,7 +345,7 @@ ASCENDC_TPL_SEL(
         ASCENDC_TPL_UINT_SEL(APILEVEL, ASCENDC_TPL_UI_LIST, TPL_API_LEVEL_BLAZE)),
 #endif
 #if !defined(__CCE_AICORE__) || (defined(__NPU_ARCH__) && __NPU_ARCH__ == 9202)
-#if !defined(__CCE_AICORE__) || QBMMV3_IS_MX_DTYPE_TPL || QBMMV3_IS_NON_MX_CUBE_ND_TPL
+#if !defined(__CCE_AICORE__) || QBMMV3_IS_NON_MX_CUBE_ND_TPL
     ASCENDC_TPL_ARGS_SEL( // kernel type {0, 1} * api level {1} * ATRANS {0, 1} * BTRANS {0, 1}
 #ifdef IS_A4W4I
         ASCENDC_TPL_KERNEL_TYPE_SEL(QBMMV3_MIX_AIC_RATION),
@@ -363,32 +367,6 @@ ASCENDC_TPL_SEL(
         ASCENDC_TPL_UINT_SEL(KERNELTYPE, ASCENDC_TPL_UI_LIST, TPL_NO_VEC_EPILOGUE_WITH_MMAPI,
                              TPL_NO_VEC_EPILOGUE_CUSTOM_GMTOAL1_WITH_MMAPI),
         ASCENDC_TPL_UINT_SEL(APILEVEL, ASCENDC_TPL_UI_LIST, TPL_API_LEVEL_HIGH)),
-#endif
-#endif
-#if ((!defined(__CCE_AICORE__)) || \
-     (defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202) && QBMMV3_IS_HIF4_DTYPE_TPL))
-#if !defined(__CCE_AICORE__) || __NPU_ARCH__ == 9201
-    ASCENDC_TPL_ARGS_SEL( // hif4 9201 blaze without batch: kernel type {0, 1} * api level {2}
-        ASCENDC_TPL_KERNEL_TYPE_SEL(ASCENDC_TPL_AIC_ONLY), ASCENDC_TPL_UINT_SEL(ATRANS, ASCENDC_TPL_UI_LIST, 0, 1),
-        ASCENDC_TPL_UINT_SEL(BTRANS, ASCENDC_TPL_UI_LIST, 0, 1),
-        ASCENDC_TPL_UINT_SEL(BATCHMODE, ASCENDC_TPL_UI_LIST, TPL_WITHOUT_BATCH),
-        ASCENDC_TPL_UINT_SEL(KERNELTYPE, ASCENDC_TPL_UI_LIST, TPL_NO_VEC_EPILOGUE_WITH_MMAPI,
-                             TPL_NO_VEC_EPILOGUE_CUSTOM_GMTOAL1_WITH_MMAPI),
-        ASCENDC_TPL_UINT_SEL(APILEVEL, ASCENDC_TPL_UI_LIST, TPL_API_LEVEL_BLAZE)),
-    ASCENDC_TPL_ARGS_SEL( // hif4 9201 blaze with batch: kernel type {0} (A full load is disabled for batch > 1)
-        ASCENDC_TPL_KERNEL_TYPE_SEL(ASCENDC_TPL_AIC_ONLY), ASCENDC_TPL_UINT_SEL(ATRANS, ASCENDC_TPL_UI_LIST, 0, 1),
-        ASCENDC_TPL_UINT_SEL(BTRANS, ASCENDC_TPL_UI_LIST, 0, 1),
-        ASCENDC_TPL_UINT_SEL(BATCHMODE, ASCENDC_TPL_UI_LIST, TPL_WITH_BATCH),
-        ASCENDC_TPL_UINT_SEL(KERNELTYPE, ASCENDC_TPL_UI_LIST, TPL_NO_VEC_EPILOGUE_WITH_MMAPI),
-        ASCENDC_TPL_UINT_SEL(APILEVEL, ASCENDC_TPL_UI_LIST, TPL_API_LEVEL_BLAZE)),
-#else
-    ASCENDC_TPL_ARGS_SEL( // hif4 CMCT basic (ASW): 9202
-        ASCENDC_TPL_KERNEL_TYPE_SEL(ASCENDC_TPL_AIC_ONLY), ASCENDC_TPL_UINT_SEL(ATRANS, ASCENDC_TPL_UI_LIST, 0, 1),
-        ASCENDC_TPL_UINT_SEL(BTRANS, ASCENDC_TPL_UI_LIST, 0, 1),
-        ASCENDC_TPL_UINT_SEL(BATCHMODE, ASCENDC_TPL_UI_LIST, TPL_WITH_BATCH),
-        ASCENDC_TPL_UINT_SEL(KERNELTYPE, ASCENDC_TPL_UI_LIST, TPL_NO_VEC_EPILOGUE_WITH_MMAPI,
-                             TPL_NO_VEC_EPILOGUE_CUSTOM_GMTOAL1_WITH_MMAPI),
-        ASCENDC_TPL_UINT_SEL(APILEVEL, ASCENDC_TPL_UI_LIST, TPL_API_LEVEL_BASIC)),
 #endif
 #endif
 #endif

@@ -224,8 +224,10 @@ MxL0CPingpongEligibility GetMxL0CPingpongEligibility(const QuantBatchMatmulInfo&
                                                      uint64_t totalWinCnt)
 {
     const NpuArch npuArch = compileInfo.npuArch;
-    // MX L0C ping-pong 模板在 DAV_3510/DAV_9201 生效。
-    if ((npuArch != Ops::Base::DAV_3510 && npuArch != Ops::Base::DAV_9201) || !IsMxBasicApiCapable(inputParams)) {
+    // MX L0C ping-pong 模板在 DAV_3510/DAV_9201/DAV_9202 生效。HIF4 与 MX 在同一个 tiling 中处理，这里一并准入，
+    // 实际只有 DAV_9202 使用：DAV_9201 由下面的回退分支排除。
+    const bool isMxOrHif4 = IsMxBasicApiCapable(inputParams) || IsHif4BasicApiCapable(inputParams);
+    if (!isMxOrHif4) {
         return {};
     }
 
@@ -235,6 +237,13 @@ MxL0CPingpongEligibility GetMxL0CPingpongEligibility(const QuantBatchMatmulInfo&
         ((inputParams.aDtype == ge::DT_FLOAT4_E2M1 && inputParams.bDtype == ge::DT_FLOAT4_E2M1) ||
          (inputParams.aDtype == ge::DT_HIFLOAT4 && inputParams.bDtype == ge::DT_HIFLOAT4))) {
         return {};
+    }
+
+    // 9202 only uses the Host split: explicitPlan = true enables the Host L0 split plan, and the
+    // plan decides between the L0C DB template and the regular Blaze template; legacyTail = false
+    // disables the kernel split.
+    if (npuArch == Ops::Base::DAV_9202) {
+        return {/* explicitPlan */ true, /* legacyTail */ false};
     }
 
     // 9201 仅 mxfp8 + cube bound + 每核多轮的完整条件集才走入 l0cDB，各门槛对 explicitPlan
