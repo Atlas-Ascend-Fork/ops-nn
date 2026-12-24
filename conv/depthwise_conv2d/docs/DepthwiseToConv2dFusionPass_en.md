@@ -13,8 +13,11 @@ This fusion rule converts the DepthwiseConv2D operator into a Conv2D operator.
 - The original shape of input must be 4D.
 - The format of input only supports NCHW or NHWC.
 - The channel count of input cannot be -1 (unknown).
-<!-- npu="950,A3,910b" id4 -->
+<!-- npu="950,960,A3,910b" id4 -->
 - Dynamic shape support depends on the model:
+  <!-- npu="960" id8 -->
+  - Ascend 960DT products: both static and dynamic shape scenarios are supported.
+  <!-- end id8 -->
   <!-- npu="950" id5 -->
   - Ascend 950PR&950DT products: both static and dynamic shape scenarios are supported.
   <!-- end id5 -->
@@ -39,3 +42,7 @@ Atlas A3 products
 <!-- npu="950" id1 -->
 Ascend 950PR&950DT products
 <!-- end id1 -->
+
+<!-- npu="960" id9 -->
+Ascend 960DT products
+<!-- end id9 -->

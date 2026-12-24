@@ -20,3 +20,6 @@ This fusion rule fuses Conv3d + AscendDequant into QuantConv3d.
 <!-- npu="950" id1 -->
 Ascend 950PR&950DT products
 <!-- end id1 -->
+<!-- npu="960" id2 -->
+Ascend 960DT products
+<!-- end id2 -->

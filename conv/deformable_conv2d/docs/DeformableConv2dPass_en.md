@@ -20,3 +20,7 @@ This fusion rule splits the DeformableConv2D operator into a DeformableOffset op
 <!-- npu="950" id1 -->
 Ascend 950PR&950DT products
 <!-- end id1 -->
+
+<!-- npu="960" id2 -->
+Ascend 960DT products
+<!-- end id2 -->
