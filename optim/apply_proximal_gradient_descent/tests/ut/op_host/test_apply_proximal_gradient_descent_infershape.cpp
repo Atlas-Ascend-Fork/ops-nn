@@ -217,3 +217,9 @@ TEST(ApplyProximalGradientDescentErrorCodes, InferShapeReportsOneSpecificError)
     ASSERT_EQ(errors.size(), 1U);
     EXPECT_EQ(errors[0].error_id, "EZ9999");
 }
+
+TEST_F(ApplyProximalGradientDescentProtoTest, proto_construct)
+{
+    ge::op::ApplyProximalGradientDescent op("apply_proximal_gradient_descent_proto");
+    EXPECT_EQ(op.GetOpType(), "ApplyProximalGradientDescent");
+}

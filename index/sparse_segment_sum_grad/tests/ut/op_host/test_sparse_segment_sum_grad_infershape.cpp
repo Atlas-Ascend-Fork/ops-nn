@@ -350,3 +350,9 @@ TEST_F(SparseSegmentSumGradInfershapeTest, InferShapeGradUnknownRankIndicesNot1d
     // indices/segment_ids constraints are enforced even when grad rank is unknown.
     ASSERT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
 }
+
+TEST_F(SparseSegmentSumGradInfershapeTest, sparse_segment_sum_grad_proto_operator_construct)
+{
+    ge::op::SparseSegmentSumGrad op("sparse_segment_sum_grad_proto");
+    EXPECT_EQ(op.GetOpType(), "SparseSegmentSumGrad");
+}

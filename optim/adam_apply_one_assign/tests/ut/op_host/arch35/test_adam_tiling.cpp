@@ -17,6 +17,10 @@
 #include "tiling_context_faker.h"
 #include "register/op_impl_registry.h"
 #include "tiling_case_executor.h"
+#include "kernel_run_context_facker.h"
+#include "platform/platform_infos_def.h"
+#include "test_cube_util.h"
+#include "ut_op_util.h"
 
 using namespace std;
 using namespace ge;
@@ -427,4 +431,101 @@ TEST_F(AdamTilingTest, singleton_axes_and_full_issue59_shape_coalesce)
     CheckNormalizedShape(std::vector<std::vector<int64_t>>(10, {1, 2, 1, 3, 1, 5, 1, 7}), {210}, ge::DT_FLOAT);
     CheckNormalizedShape(std::vector<std::vector<int64_t>>(10, {2, 2, 351971, 2, 2, 2, 2, 2}), {45052288},
                          ge::DT_FLOAT16);
+}
+
+namespace {
+static void RunAdamInvalidCase(int64_t ubSize, bool nullTilingData, bool nullWorkspace, bool nullPlatform,
+                               int nullOutputShapeIdx, ge::graphStatus expected)
+{
+    auto implementation = gert::OpImplRegistry::GetInstance().GetOpImpl("AdamApplyOneAssign");
+    ASSERT_NE(implementation, nullptr);
+    ASSERT_NE(implementation->tiling, nullptr);
+    gert::StorageShape tensor = {{2, 3}, {2, 3}};
+    std::vector<gert::StorageShape*> inputs(10, &tensor);
+    optiling::AdamCompileInfo compileInfo{64, ubSize};
+    auto data = gert::TilingData::CreateCap(4096);
+    auto workspace = gert::ContinuousVector::Create<size_t>(1);
+    fe::PlatFormInfos platform;
+    ASSERT_TRUE(platform.Init());
+    gert::TilingContextFaker builder;
+    builder.SetOpType("AdamApplyOneAssign")
+        .NodeIoNum(10, 3)
+        .IrInstanceNum({1, 1, 1, 1, 1, 1, 1, 1, 1, 1})
+        .CompileInfo(&compileInfo)
+        .InputShapes(inputs)
+        .OutputShapes({&tensor, &tensor, &tensor})
+        .PlatformInfo(nullPlatform ? nullptr : &platform)
+        .TilingData(nullTilingData ? nullptr : data.get())
+        .Workspace(nullWorkspace ? nullptr : reinterpret_cast<gert::ContinuousVector*>(workspace.get()));
+    for (size_t i = 0; i < inputs.size(); ++i) {
+        builder.NodeInputTd(i, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND);
+    }
+    for (size_t i = 0; i < 3; ++i) {
+        builder.NodeOutputTd(i, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND);
+    }
+    auto holder = builder.Build();
+    auto* context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(context, nullptr);
+    if (nullOutputShapeIdx >= 0) {
+        auto* slot = holder.GetContext<gert::KernelContext>()->MutableInput(10 + nullOutputShapeIdx);
+        ASSERT_NE(slot, nullptr);
+        slot->Set(nullptr, nullptr);
+        ASSERT_EQ(context->GetOutputShape(nullOutputShapeIdx), nullptr);
+    }
+    EXPECT_EQ(implementation->tiling(context), expected);
+}
+} // namespace
+
+TEST_F(AdamTilingTest, output_shape_null_rejected)
+{
+    RunAdamInvalidCase(253952, false, false, false, 0, ge::GRAPH_FAILED);
+}
+
+TEST_F(AdamTilingTest, tiling_data_null_rejected)
+{
+    RunAdamInvalidCase(253952, true, false, false, -1, ge::GRAPH_FAILED);
+}
+
+TEST_F(AdamTilingTest, insufficient_ub_rejected) { RunAdamInvalidCase(64, false, false, false, -1, ge::GRAPH_FAILED); }
+
+TEST_F(AdamTilingTest, workspace_null_rejected)
+{
+    RunAdamInvalidCase(253952, false, true, false, -1, ge::GRAPH_FAILED);
+}
+
+TEST_F(AdamTilingTest, null_tiling_parse_context_rejected)
+{
+    auto implementation = gert::OpImplRegistry::GetInstance().GetOpImpl("AdamApplyOneAssign");
+    ASSERT_NE(implementation, nullptr);
+    ASSERT_NE(implementation->tiling_parse, nullptr);
+    EXPECT_EQ(implementation->tiling_parse(nullptr), ge::GRAPH_FAILED);
+}
+
+TEST_F(AdamTilingTest, tiling_parse_success)
+{
+    auto implementation = gert::OpImplRegistry::GetInstance().GetOpImpl("AdamApplyOneAssign");
+    ASSERT_NE(implementation, nullptr);
+    ASSERT_NE(implementation->tiling_parse, nullptr);
+    std::string compileInfoString = R"({"hardware_info": {"UB_SIZE": 253952, "CORE_NUM": 64}})";
+    map<string, string> socInfos;
+    map<string, string> aicoreSpec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compileInfoString.c_str(), socInfos, aicoreSpec, intrinsics);
+    fe::PlatFormInfos platformInfo;
+    ASSERT_TRUE(platformInfo.Init());
+    optiling::AdamCompileInfo compileInfo{0, 0};
+    auto holder = gert::KernelRunContextFaker()
+                      .KernelIONum(2, 1)
+                      .Inputs({const_cast<char*>(compileInfoString.c_str()), reinterpret_cast<void*>(&platformInfo)})
+                      .Outputs({&compileInfo})
+                      .Build();
+    auto* parseContext = holder.GetContext<gert::TilingParseContext>();
+    ASSERT_NE(parseContext, nullptr);
+    parseContext->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    parseContext->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    parseContext->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    parseContext->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    EXPECT_EQ(implementation->tiling_parse(holder.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(compileInfo.coreNum, 64U);
+    EXPECT_GT(compileInfo.ubSize, 0U);
 }

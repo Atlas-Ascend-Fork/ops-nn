@@ -931,3 +931,167 @@ TEST_F(l2_masked_scatter_test, empty_self_with_private_source_format_needs_no_wo
     EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
     EXPECT_EQ(workspaceSize, 0U);
 }
+
+TEST_F(l2_masked_scatter_test, broadcast_mask_left_and_full_rank_cases)
+{
+    SocVersionManager soc(SocVersion::ASCEND950);
+    for (const auto& maskShape : vector<vector<int64_t>>{{4}, {1, 4}}) {
+        auto self = TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto mask = TensorDesc(maskShape, ACL_BOOL, ACL_FORMAT_ND);
+        auto source = TensorDesc({8}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto ut = OP_API_UT(aclnnInplaceMaskedScatter, INPUT(self, mask, source), OUTPUT());
+        uint64_t workspaceSize = 0;
+        EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACL_SUCCESS);
+    }
+}
+
+TEST_F(l2_masked_scatter_test, broadcast_mask_middle_and_both_sides_cases)
+{
+    SocVersionManager soc(SocVersion::ASCEND950);
+    for (const auto& pair : vector<pair<vector<int64_t>, vector<int64_t>>>{
+             {{2, 3, 4}, {2, 1, 4}}, {{2, 3, 4}, {1, 4}}, {{2, 3, 4}, {1, 3, 1}}, {{1, 3, 4}, {1, 3, 4}}}) {
+        auto self = TensorDesc(pair.first, ACL_FLOAT, ACL_FORMAT_ND);
+        auto mask = TensorDesc(pair.second, ACL_BOOL, ACL_FORMAT_ND);
+        auto source = TensorDesc({24}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto ut = OP_API_UT(aclnnInplaceMaskedScatter, INPUT(self, mask, source), OUTPUT());
+        uint64_t workspaceSize = 0;
+        EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACL_SUCCESS);
+    }
+}
+
+TEST_F(l2_masked_scatter_test, uint8_mask_and_non_contiguous_success)
+{
+    SocVersionManager soc(SocVersion::ASCEND950);
+    auto self = TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_ND, {1, 2}, 0, {4, 2});
+    auto mask = TensorDesc({2, 4}, ACL_UINT8, ACL_FORMAT_ND);
+    auto source = TensorDesc({8}, ACL_FLOAT, ACL_FORMAT_ND, {2}, 0, {16});
+    auto ut = OP_API_UT(aclnnInplaceMaskedScatter, INPUT(self, mask, source), OUTPUT());
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACL_SUCCESS);
+}
+
+TEST_F(l2_masked_scatter_test, scalar_inputs_success)
+{
+    SocVersionManager soc(SocVersion::ASCEND950);
+    auto self = TensorDesc({}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto mask = TensorDesc({}, ACL_BOOL, ACL_FORMAT_ND);
+    auto source = TensorDesc({}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnInplaceMaskedScatter, INPUT(self, mask, source), OUTPUT());
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACL_SUCCESS);
+}
+
+TEST_F(l2_masked_scatter_test, invalid_mask_rank_rejected)
+{
+    SocVersionManager soc(SocVersion::ASCEND950);
+    auto self = TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto mask = TensorDesc({1, 2, 4}, ACL_BOOL, ACL_FORMAT_ND);
+    auto source = TensorDesc({8}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnInplaceMaskedScatter, INPUT(self, mask, source), OUTPUT());
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_masked_scatter_test, non_broadcast_mask_shape_rejected)
+{
+    SocVersionManager soc(SocVersion::ASCEND950);
+    auto self = TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto mask = TensorDesc({3}, ACL_BOOL, ACL_FORMAT_ND);
+    auto source = TensorDesc({8}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnInplaceMaskedScatter, INPUT(self, mask, source), OUTPUT());
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_masked_scatter_test, invalid_mask_dtype_rejected)
+{
+    SocVersionManager soc(SocVersion::ASCEND950);
+    auto self = TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto mask = TensorDesc({2, 4}, ACL_INT32, ACL_FORMAT_ND);
+    auto source = TensorDesc({8}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnInplaceMaskedScatter, INPUT(self, mask, source), OUTPUT());
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_masked_scatter_test, source_dtype_mismatch_rejected)
+{
+    SocVersionManager soc(SocVersion::ASCEND950);
+    auto self = TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto mask = TensorDesc({2, 4}, ACL_BOOL, ACL_FORMAT_ND);
+    auto source = TensorDesc({8}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnInplaceMaskedScatter, INPUT(self, mask, source), OUTPUT());
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_masked_scatter_test, rank_exceeds_max_rejected)
+{
+    SocVersionManager soc(SocVersion::ASCEND950);
+    auto self = TensorDesc({1, 1, 1, 1, 1, 1, 1, 1, 1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto mask = TensorDesc({1, 1, 1, 1, 1, 1, 1, 1, 1}, ACL_BOOL, ACL_FORMAT_ND);
+    auto source = TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnInplaceMaskedScatter, INPUT(self, mask, source), OUTPUT());
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_masked_scatter_test, private_format_logged_success)
+{
+    SocVersionManager soc(SocVersion::ASCEND950);
+    auto self = TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_FRACTAL_NZ);
+    auto mask = TensorDesc({2, 4}, ACL_BOOL, ACL_FORMAT_ND);
+    auto source = TensorDesc({8}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnInplaceMaskedScatter, INPUT(self, mask, source), OUTPUT());
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACL_SUCCESS);
+}
+
+TEST_F(l2_masked_scatter_test, launch_null_executor)
+{
+    EXPECT_NE(aclnnInplaceMaskedScatter(nullptr, 0, nullptr, nullptr), ACL_SUCCESS);
+}
+
+TEST_F(l2_masked_scatter_test, ascend950_broadcast_both_sides_align_right)
+{
+    SocVersionManager soc(SocVersion::ASCEND950);
+    auto self = TensorDesc({4, 3, 2}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto mask = TensorDesc({1, 3, 1}, ACL_BOOL, ACL_FORMAT_ND);
+    auto source = TensorDesc({24}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnInplaceMaskedScatter, INPUT(self, mask, source), OUTPUT());
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACL_SUCCESS);
+}
+
+TEST_F(l2_masked_scatter_test, ascend950_broadcast_left_align)
+{
+    SocVersionManager soc(SocVersion::ASCEND950);
+    auto self = TensorDesc({2, 3, 4, 5}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto mask = TensorDesc({2, 1, 4, 1}, ACL_BOOL, ACL_FORMAT_ND);
+    auto source = TensorDesc({120}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnInplaceMaskedScatter, INPUT(self, mask, source), OUTPUT());
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACL_SUCCESS);
+}
+
+TEST_F(l2_masked_scatter_test, ascend950_broadcast_right_align)
+{
+    SocVersionManager soc(SocVersion::ASCEND950);
+    auto self = TensorDesc({2, 3, 4, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto mask = TensorDesc({1, 1, 4, 4}, ACL_BOOL, ACL_FORMAT_ND);
+    auto source = TensorDesc({96}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnInplaceMaskedScatter, INPUT(self, mask, source), OUTPUT());
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACL_SUCCESS);
+}
+
+TEST_F(l2_masked_scatter_test, ascend950_large_broadcast_mask_with_position)
+{
+    SocVersionManager soc(SocVersion::ASCEND950);
+    auto self = TensorDesc({8, 32}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto mask = TensorDesc({1, 32}, ACL_BOOL, ACL_FORMAT_ND);
+    auto source = TensorDesc({256}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnInplaceMaskedScatter, INPUT(self, mask, source), OUTPUT());
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACL_SUCCESS);
+}

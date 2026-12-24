@@ -196,3 +196,9 @@ TEST_F(SparseToDenseInfershapeTest, InferShapeFailedWhenOutputShapeUnavailable)
     auto context = holder.GetContext<gert::InferShapeContext>();
     EXPECT_EQ(inferShapeFunc(context), ge::GRAPH_FAILED);
 }
+
+TEST_F(SparseToDenseInfershapeTest, sparse_to_dense_proto_operator_construct)
+{
+    ge::op::SparseToDense op("sparse_to_dense_proto");
+    EXPECT_EQ(op.GetOpType(), "SparseToDense");
+}

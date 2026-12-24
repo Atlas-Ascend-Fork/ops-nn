@@ -74,3 +74,81 @@ TEST_F(l2_foreach_abs_test, reports_private_format_on_the_offending_parameter)
         EXPECT_EQ(reports[0].args_map.at("incorrect_format"), "NC1HWC0");
     }
 }
+
+TEST_F(l2_foreach_abs_test, unsupported_platform_rejected)
+{
+    op::SocVersionManager soc(op::SocVersion::ASCEND310P);
+    auto x = TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto out = TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto xList = TensorListDesc({x});
+    auto outList = TensorListDesc({out});
+    auto ut = OP_API_UT(aclnnForeachAbs, INPUT(xList), OUTPUT(outList));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_foreach_abs_test, inconsistent_dtype_in_list_rejected)
+{
+    op::NpuArchManager platform(NpuArch::DAV_3510);
+    auto x0 = TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto x1 = TensorDesc({2, 4}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto out0 = TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto out1 = TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnForeachAbs, INPUT(TensorListDesc({x0, x1})), OUTPUT(TensorListDesc({out0, out1})));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_foreach_abs_test, out_dtype_mismatch_rejected)
+{
+    op::NpuArchManager platform(NpuArch::DAV_3510);
+    auto x = TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto out = TensorDesc({2, 4}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnForeachAbs, INPUT(TensorListDesc({x})), OUTPUT(TensorListDesc({out})));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_foreach_abs_test, list_size_mismatch_rejected)
+{
+    op::NpuArchManager platform(NpuArch::DAV_3510);
+    auto x0 = TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto x1 = TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto out0 = TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnForeachAbs, INPUT(TensorListDesc({x0, x1})), OUTPUT(TensorListDesc({out0})));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_foreach_abs_test, shape_mismatch_rejected)
+{
+    op::NpuArchManager platform(NpuArch::DAV_3510);
+    auto x = TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto out = TensorDesc({4, 2}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnForeachAbs, INPUT(TensorListDesc({x})), OUTPUT(TensorListDesc({out})));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_foreach_abs_test, rank_exceeds_max_rejected)
+{
+    op::NpuArchManager platform(NpuArch::DAV_3510);
+    auto x = TensorDesc({1, 1, 1, 1, 1, 1, 1, 1, 1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto out = TensorDesc({1, 1, 1, 1, 1, 1, 1, 1, 1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnForeachAbs, INPUT(TensorListDesc({x})), OUTPUT(TensorListDesc({out})));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_foreach_abs_test, null_tensor_list_rejected)
+{
+    auto x = TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnForeachAbs, INPUT((aclTensorList*)nullptr), OUTPUT(TensorListDesc({x})));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_NULLPTR);
+}
+
+TEST_F(l2_foreach_abs_test, launch_null_executor)
+{
+    EXPECT_NE(aclnnForeachAbs(nullptr, 0, nullptr, nullptr), ACL_SUCCESS);
+}

@@ -732,3 +732,222 @@ TEST_F(SparseSegmentMeanTiling, SparseSegmentMean_ascend96_full_load_tiling)
         EXPECT_LE(tiling_context->GetBlockDim(), 64U);
     }
 }
+
+namespace {
+struct SparseSegmentMeanTilingOptions {
+    std::vector<int64_t> xShape;
+    int64_t indicesSize = 4;
+    int64_t segmentNum = 2;
+    ge::DataType xDtype = ge::DT_FLOAT16;
+    ge::DataType idxDtype = ge::DT_INT32;
+    ge::DataType segDtype = ge::DT_INT32;
+    ge::DataType yDtype = ge::DT_FLOAT16;
+};
+
+static void RunSparseSegmentMeanCase(const SparseSegmentMeanTilingOptions& opt, ge::graphStatus expectStatus,
+                                     uint64_t expectKey = 0)
+{
+    string compile_info_string = R"({
+            "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                            "Intrinsic_fix_pipe_l0c2out": false, "Intrinsic_data_move_l12ub": true, "Intrinsic_data_move_l0c2ub": true, "Intrinsic_data_move_out2l1_nd2nz": false,
+                            "UB_SIZE": 253952, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                            "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                            "CORE_NUM": 64}
+                            })";
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    std::map<std::string, std::string> soc_version_infos = {{"Short_SoC_version", "Ascend910_95"}};
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    optiling::SparseSegmentMeanCompileInfo compile_info;
+    compile_info.ubSize = 253952;
+    compile_info.coreNum = 64;
+
+    std::string op_type("SparseSegmentMean");
+    auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling;
+    ASSERT_NE(tiling_func, nullptr);
+
+    auto param = gert::TilingData::CreateCap(4096);
+    ASSERT_NE(param, nullptr);
+    auto workspace_size_holder = gert::ContinuousVector::Create<size_t>(4096);
+    auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holder.get());
+
+    gert::StorageShape x;
+    for (int64_t dim : opt.xShape) {
+        x.MutableOriginShape().AppendDim(dim);
+        x.MutableStorageShape().AppendDim(dim);
+    }
+    gert::StorageShape indices = {{opt.indicesSize}, {opt.indicesSize}};
+    gert::StorageShape id = {{opt.indicesSize}, {opt.indicesSize}};
+    gert::StorageShape y;
+    y.MutableOriginShape().AppendDim(opt.segmentNum);
+    y.MutableStorageShape().AppendDim(opt.segmentNum);
+    for (size_t i = 1; i < opt.xShape.size(); ++i) {
+        y.MutableOriginShape().AppendDim(opt.xShape[i]);
+        y.MutableStorageShape().AppendDim(opt.xShape[i]);
+    }
+
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType(op_type)
+                      .NodeIoNum(3, 1)
+                      .IrInstanceNum({1, 1, 1})
+                      .InputShapes({&x, &indices, &id})
+                      .OutputShapes({&y})
+                      .CompileInfo(&compile_info)
+                      .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                      .NodeInputTd(0, opt.xDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, opt.idxDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, opt.segDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, opt.yDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .TilingData(param.get())
+                      .Workspace(ws_size)
+                      .Build();
+
+    gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tiling_context->GetPlatformInfo(), nullptr);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    tiling_context->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("version", soc_version_infos);
+
+    EXPECT_EQ(tiling_func(tiling_context), expectStatus);
+    if (expectStatus == ge::GRAPH_SUCCESS) {
+        EXPECT_EQ(tiling_context->GetTilingKey(), expectKey);
+    }
+}
+
+class TestableSparseSegmentMeanBaseTiling : public optiling::SparseSegmentMeanBaseTiling {
+public:
+    using SparseSegmentMeanBaseTiling::DoLibApiTiling;
+    using SparseSegmentMeanBaseTiling::DoOpTiling;
+    using SparseSegmentMeanBaseTiling::GetPlatformInfo;
+    using SparseSegmentMeanBaseTiling::GetTilingKey;
+    using SparseSegmentMeanBaseTiling::GetWorkspaceSize;
+    using SparseSegmentMeanBaseTiling::IsCapable;
+    using SparseSegmentMeanBaseTiling::PostTiling;
+    using SparseSegmentMeanBaseTiling::SparseSegmentMeanBaseTiling;
+};
+} // namespace
+
+TEST_F(SparseSegmentMeanTiling, SparseSegmentMean_invalid_y_dtype)
+{
+    SparseSegmentMeanTilingOptions opt;
+    opt.xShape = {2, 4};
+    opt.yDtype = ge::DT_FLOAT;
+    RunSparseSegmentMeanCase(opt, ge::GRAPH_FAILED);
+}
+
+TEST_F(SparseSegmentMeanTiling, SparseSegmentMean_invalid_indices_dtype)
+{
+    SparseSegmentMeanTilingOptions opt;
+    opt.xShape = {2, 4};
+    opt.idxDtype = ge::DT_FLOAT;
+    RunSparseSegmentMeanCase(opt, ge::GRAPH_FAILED);
+}
+
+TEST_F(SparseSegmentMeanTiling, SparseSegmentMean_invalid_segment_ids_dtype)
+{
+    SparseSegmentMeanTilingOptions opt;
+    opt.xShape = {2, 4};
+    opt.segDtype = ge::DT_FLOAT;
+    RunSparseSegmentMeanCase(opt, ge::GRAPH_FAILED);
+}
+
+TEST_F(SparseSegmentMeanTiling, SparseSegmentMean_full_load_inner_one)
+{
+    SparseSegmentMeanTilingOptions opt;
+    opt.xShape = {1, 1};
+    opt.indicesSize = 2000;
+    opt.segmentNum = 1;
+    RunSparseSegmentMeanCase(opt, ge::GRAPH_SUCCESS, 11);
+}
+
+TEST_F(SparseSegmentMeanTiling, SparseSegmentMean_full_load_normal_add)
+{
+    SparseSegmentMeanTilingOptions opt;
+    opt.xShape = {1, 64};
+    opt.indicesSize = 64;
+    opt.segmentNum = 64;
+    RunSparseSegmentMeanCase(opt, ge::GRAPH_SUCCESS, 10);
+}
+
+TEST_F(SparseSegmentMeanTiling, SparseSegmentMean_full_load_loop_add)
+{
+    SparseSegmentMeanTilingOptions opt;
+    opt.xShape = {1, 4096};
+    opt.indicesSize = 1;
+    opt.segmentNum = 1;
+    RunSparseSegmentMeanCase(opt, ge::GRAPH_SUCCESS, 10);
+}
+
+TEST_F(SparseSegmentMeanTiling, SparseSegmentMean_full_load_special_block_remainder_large)
+{
+    SparseSegmentMeanTilingOptions opt;
+    opt.xShape = {1, 2};
+    opt.indicesSize = 4000;
+    opt.segmentNum = 2001;
+    RunSparseSegmentMeanCase(opt, ge::GRAPH_SUCCESS, 11);
+}
+
+TEST_F(SparseSegmentMeanTiling, SparseSegmentMean_full_load_special_block_remainder_small)
+{
+    SparseSegmentMeanTilingOptions opt;
+    opt.xShape = {1, 2};
+    opt.indicesSize = 4000;
+    opt.segmentNum = 2000;
+    RunSparseSegmentMeanCase(opt, ge::GRAPH_SUCCESS, 11);
+}
+
+TEST_F(SparseSegmentMeanTiling, SparseSegmentMean_full_load_inner_above_min_size)
+{
+    SparseSegmentMeanTilingOptions opt;
+    opt.xShape = {1, 12001};
+    opt.indicesSize = 20;
+    opt.segmentNum = 1;
+    RunSparseSegmentMeanCase(opt, ge::GRAPH_SUCCESS, 100);
+}
+
+TEST_F(SparseSegmentMeanTiling, SparseSegmentMean_simt_special_block_remainder_large)
+{
+    SparseSegmentMeanTilingOptions opt;
+    opt.xShape = {100, 2};
+    opt.indicesSize = 4000;
+    opt.segmentNum = 2001;
+    RunSparseSegmentMeanCase(opt, ge::GRAPH_SUCCESS, 300);
+}
+
+TEST_F(SparseSegmentMeanTiling, SparseSegmentMean_simt_special_block_remainder_small)
+{
+    SparseSegmentMeanTilingOptions opt;
+    opt.xShape = {100, 2};
+    opt.indicesSize = 4000;
+    opt.segmentNum = 2000;
+    RunSparseSegmentMeanCase(opt, ge::GRAPH_SUCCESS, 300);
+}
+
+TEST_F(SparseSegmentMeanTiling, SparseSegmentMean_simd_small_rows)
+{
+    SparseSegmentMeanTilingOptions opt;
+    opt.xShape = {2, 50000};
+    opt.indicesSize = 2;
+    opt.segmentNum = 1;
+    RunSparseSegmentMeanCase(opt, ge::GRAPH_SUCCESS, 100);
+}
+
+TEST_F(SparseSegmentMeanTiling, SparseSegmentMean_simd_capability_clauses)
+{
+    const std::vector<std::pair<int64_t, int64_t>> cases = {
+        {320, 8640}, {540, 5400}, {1280, 8960}, {16, 400}, {10000, 10000}};
+    for (const auto& [segmentNum, outterSize] : cases) {
+        SCOPED_TRACE(segmentNum);
+        SparseSegmentMeanTilingOptions opt;
+        opt.xShape = {200, 1024};
+        opt.indicesSize = outterSize;
+        opt.segmentNum = segmentNum;
+        RunSparseSegmentMeanCase(opt, ge::GRAPH_SUCCESS, 100);
+    }
+}

@@ -472,3 +472,51 @@ TEST_F(SparseApplyAdagradV2TilingTest, tiling_unresolved_dynamic_shape_rejected)
     DoTest(var, accum, lr, epsilon, grad, indices, var_out, accum_out, varDtype, indicesDtype, dataFormat, updateSlots,
            useLocking, ge::GRAPH_FAILED, expectData, expectWorkspaces);
 }
+
+TEST_F(SparseApplyAdagradV2TilingTest, tiling_empty_indices_zero_work)
+{
+    auto varDtype = ge::DT_FLOAT;
+    auto indicesDtype = ge::DT_INT32;
+    auto dataFormat = ge::FORMAT_ND;
+    bool updateSlots = true;
+    bool useLocking = false;
+
+    gert::StorageShape var = {{4, 3}, {4, 3}};
+    gert::StorageShape accum = {{4, 3}, {4, 3}};
+    gert::StorageShape lr = {{}, {}};
+    gert::StorageShape epsilon = {{}, {}};
+    gert::StorageShape grad = {{0, 3}, {0, 3}};
+    gert::StorageShape indices = {{0}, {0}};
+    gert::StorageShape var_out = {{4, 3}, {4, 3}};
+    gert::StorageShape accum_out = {{4, 3}, {4, 3}};
+
+    string expectData = "1 0 0 3 4 1 0 ";
+    std::vector<size_t> expectWorkspaces = {16777216};
+
+    DoTest(var, accum, lr, epsilon, grad, indices, var_out, accum_out, varDtype, indicesDtype, dataFormat, updateSlots,
+           useLocking, ge::GRAPH_SUCCESS, expectData, expectWorkspaces);
+}
+
+TEST_F(SparseApplyAdagradV2TilingTest, tiling_simd_path_large_inner)
+{
+    auto varDtype = ge::DT_FLOAT;
+    auto indicesDtype = ge::DT_INT32;
+    auto dataFormat = ge::FORMAT_ND;
+    bool updateSlots = true;
+    bool useLocking = false;
+
+    gert::StorageShape var = {{4, 4096}, {4, 4096}};
+    gert::StorageShape accum = {{4, 4096}, {4, 4096}};
+    gert::StorageShape lr = {{}, {}};
+    gert::StorageShape epsilon = {{}, {}};
+    gert::StorageShape grad = {{8, 4096}, {8, 4096}};
+    gert::StorageShape indices = {{8}, {8}};
+    gert::StorageShape var_out = {{4, 4096}, {4, 4096}};
+    gert::StorageShape accum_out = {{4, 4096}, {4, 4096}};
+
+    string expectData = "32 32768 8 4096 4 1 1024 ";
+    std::vector<size_t> expectWorkspaces = {16777216};
+
+    DoTest(var, accum, lr, epsilon, grad, indices, var_out, accum_out, varDtype, indicesDtype, dataFormat, updateSlots,
+           useLocking, ge::GRAPH_SUCCESS, expectData, expectWorkspaces);
+}

@@ -33,7 +33,7 @@ protected:
 };
 
 static void DoCase(std::initializer_list<int64_t> xShape, ge::DataType dt, uint64_t expectKey,
-                   bool expectSuccess = true, bool missingOutputShape = false)
+                   bool expectSuccess = true, bool missingOutputShape = false, bool missingCompileInfo = false)
 {
     fe::PlatFormInfos pf;
     std::map<std::string, std::string> soc, ai, intr;
@@ -45,6 +45,10 @@ static void DoCase(std::initializer_list<int64_t> xShape, ge::DataType dt, uint6
         int64_t coreNum = 64;
         int64_t ubSize = 253952;
     } ci;
+    if (missingCompileInfo) {
+        ci.coreNum = 0;
+        ci.ubSize = 0;
+    }
     auto opType = std::string("ForeachAbs");
     auto tilingFn = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->tiling;
     auto tilingParseFn = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->tiling_parse;
@@ -133,4 +137,14 @@ TEST_F(ForeachAbsArch35TilingTest, missing_required_output_shape_reports_an_exte
     ASSERT_EQ(errors.size(), 1U);
     EXPECT_EQ(errors[0].error_id, "EZ0004");
     EXPECT_EQ(errors[0].args_map.at("param_name"), "y[0] shape");
+}
+
+TEST_F(ForeachAbsArch35TilingTest, foreach_abs_empty_element_total)
+{
+    DoCase({0, 4}, ge::DT_FLOAT, GET_TPL_TILING_KEY(FOREACH_ABS_TPL_SCH_MODE_FLOAT32));
+}
+
+TEST_F(ForeachAbsArch35TilingTest, foreach_abs_platform_fallback_without_compile_info)
+{
+    DoCase({4, 4}, ge::DT_FLOAT, GET_TPL_TILING_KEY(FOREACH_ABS_TPL_SCH_MODE_FLOAT32), true, false, true);
 }

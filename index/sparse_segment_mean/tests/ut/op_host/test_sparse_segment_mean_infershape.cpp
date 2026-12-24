@@ -213,3 +213,109 @@ TEST_F(SparseSegmentMeanInfershapeTest, InferShapeFailedWhenIndicesAndSegmentIds
 
     EXPECT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
 }
+
+TEST_F(SparseSegmentMeanInfershapeTest, InferShapeFailedWhenXRankZero)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("SparseSegmentMean")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+
+    gert::Shape xShape = {};
+    gert::Shape indicesShape = {4};
+    gert::Shape segmentIdsShape = {4};
+    gert::Shape yShape = {};
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(kInputNum, kOutputNum)
+                      .IrInstanceNum({1, 1, 1})
+                      .InputShapes({&xShape, &indicesShape, &segmentIdsShape})
+                      .OutputShapes({&yShape})
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .Build();
+    EXPECT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
+}
+
+TEST_F(SparseSegmentMeanInfershapeTest, InferShapeFailedWhenSegmentIdsNot1d)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("SparseSegmentMean")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+
+    gert::Shape xShape = {8, 16};
+    gert::Shape indicesShape = {4};
+    gert::Shape segmentIdsShape = {2, 2};
+    gert::Shape yShape = {};
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(kInputNum, kOutputNum)
+                      .IrInstanceNum({1, 1, 1})
+                      .InputShapes({&xShape, &indicesShape, &segmentIdsShape})
+                      .OutputShapes({&yShape})
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .Build();
+    EXPECT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
+}
+
+TEST_F(SparseSegmentMeanInfershapeTest, InferShapeWithUnknownRankIndices)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("SparseSegmentMean")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+
+    gert::Shape xShape = {8, 16};
+    gert::Shape indicesShape = {-2};
+    gert::Shape segmentIdsShape = {4};
+    gert::Shape yShape = {};
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(kInputNum, kOutputNum)
+                      .IrInstanceNum({1, 1, 1})
+                      .InputShapes({&xShape, &indicesShape, &segmentIdsShape})
+                      .OutputShapes({&yShape})
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .Build();
+    auto context = holder.GetContext<gert::InferShapeContext>();
+    EXPECT_EQ(inferShapeFunc(context), ge::GRAPH_SUCCESS);
+    auto outputShape = context->GetOutputShape(kOutputIndex);
+    ASSERT_NE(outputShape, nullptr);
+    EXPECT_EQ(outputShape->GetDimNum(), 2);
+    EXPECT_EQ(outputShape->GetDim(0), -1);
+    EXPECT_EQ(outputShape->GetDim(1), 16);
+}
+
+TEST_F(SparseSegmentMeanInfershapeTest, InferShapeWithUnknownRankSegmentIds)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("SparseSegmentMean")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+
+    gert::Shape xShape = {8, 16};
+    gert::Shape indicesShape = {4};
+    gert::Shape segmentIdsShape = {-2};
+    gert::Shape yShape = {};
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(kInputNum, kOutputNum)
+                      .IrInstanceNum({1, 1, 1})
+                      .InputShapes({&xShape, &indicesShape, &segmentIdsShape})
+                      .OutputShapes({&yShape})
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .Build();
+    auto context = holder.GetContext<gert::InferShapeContext>();
+    EXPECT_EQ(inferShapeFunc(context), ge::GRAPH_SUCCESS);
+    auto outputShape = context->GetOutputShape(kOutputIndex);
+    ASSERT_NE(outputShape, nullptr);
+    EXPECT_EQ(outputShape->GetDimNum(), 2);
+    EXPECT_EQ(outputShape->GetDim(0), -1);
+    EXPECT_EQ(outputShape->GetDim(1), 16);
+}
+
+TEST_F(SparseSegmentMeanInfershapeTest, SparseSegmentMeanProtoConstruct)
+{
+    ge::op::SparseSegmentMean op("sparse_segment_mean_proto");
+    EXPECT_EQ(op.GetOpType(), "SparseSegmentMean");
+}

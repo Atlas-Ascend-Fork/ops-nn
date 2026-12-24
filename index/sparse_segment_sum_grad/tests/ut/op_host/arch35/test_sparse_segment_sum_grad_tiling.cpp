@@ -23,6 +23,7 @@
 #include "ut_op_util.h"
 #include "ut_op_common.h"
 #include "platform/platform_infos_def.h"
+#include "tiling/platform/platform_ascendc.h"
 #include "../../../../op_kernel/arch35/sparse_segment_sum_grad_tiling_data.h"
 
 using namespace std;
@@ -39,7 +40,8 @@ static void ExecuteTestCase(ge::DataType grad_dtype, ge::DataType indices_dtype,
                             gert::StorageShape segment_ids_shape, gert::StorageShape output_dim0_shape,
                             gert::StorageShape output_shape, int64_t expectN, int64_t expectInnerSize,
                             int64_t expectOutputDim0, int64_t expectTotalOutput,
-                            ge::graphStatus status = ge::GRAPH_SUCCESS, ge::DataType output_dim0_dtype = ge::DT_INT32)
+                            ge::graphStatus status = ge::GRAPH_SUCCESS, ge::DataType output_dim0_dtype = ge::DT_INT32,
+                            int32_t expectPathMode = -1, int64_t expectUserWorkspace = -1)
 {
     string compile_info_string = R"({
         "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
@@ -125,6 +127,16 @@ static void ExecuteTestCase(ge::DataType grad_dtype, ge::DataType indices_dtype,
         EXPECT_EQ(tilingData->innerSize, expectInnerSize);
         EXPECT_EQ(tilingData->outputDim0, expectOutputDim0);
         EXPECT_EQ(tilingData->totalOutputElements, expectTotalOutput);
+        if (expectPathMode >= 0) {
+            EXPECT_EQ(tilingData->pathMode, expectPathMode);
+        }
+        if (expectUserWorkspace >= 0) {
+            const size_t* workspaceSizes = tiling_context->GetWorkspaceSizes(1);
+            ASSERT_NE(workspaceSizes, nullptr);
+            platform_ascendc::PlatformAscendC ascendcPlatform(tiling_context->GetPlatformInfo());
+            const uint64_t sysWorkspaceSize = ascendcPlatform.GetLibApiWorkSpaceSize();
+            EXPECT_EQ(workspaceSizes[0], static_cast<size_t>(expectUserWorkspace) + sysWorkspaceSize);
+        }
     }
 }
 
@@ -218,4 +230,63 @@ TEST_F(SparseSegmentSumGradTiling, fail_output_dim0_not_const)
     ExecuteTestCase(ge::DT_FLOAT, ge::DT_INT32, ge::DT_INT32, gert::StorageShape({4, 2}, {4, 2}),
                     gert::StorageShape({4}, {4}), gert::StorageShape({4}, {4}), gert::StorageShape({}, {}),
                     gert::StorageShape({-1, 2}, {-1, 2}), 0, 0, 0, 0, ge::GRAPH_FAILED);
+}
+
+TEST_F(SparseSegmentSumGradTiling, fail_segment_ids_not_1d)
+{
+    ExecuteTestCase(ge::DT_FLOAT, ge::DT_INT32, ge::DT_INT32, gert::StorageShape({4, 2}, {4, 2}),
+                    gert::StorageShape({4}, {4}), gert::StorageShape({2, 2}, {2, 2}), gert::StorageShape({}, {}),
+                    gert::StorageShape({4, 2}, {4, 2}), 0, 0, 0, 0, ge::GRAPH_FAILED);
+}
+
+TEST_F(SparseSegmentSumGradTiling, fail_segment_ids_unknown_dim)
+{
+    ExecuteTestCase(ge::DT_FLOAT, ge::DT_INT32, ge::DT_INT32, gert::StorageShape({4, 2}, {4, 2}),
+                    gert::StorageShape({4}, {4}), gert::StorageShape({-1}, {-1}), gert::StorageShape({}, {}),
+                    gert::StorageShape({4, 2}, {4, 2}), 0, 0, 0, 0, ge::GRAPH_FAILED);
+}
+
+TEST_F(SparseSegmentSumGradTiling, empty_indices_gather_path)
+{
+    ExecuteTestCase(ge::DT_FLOAT, ge::DT_INT32, ge::DT_INT32, gert::StorageShape({4, 2}, {4, 2}),
+                    gert::StorageShape({0}, {0}), gert::StorageShape({0}, {0}), gert::StorageShape({}, {}),
+                    gert::StorageShape({4, 2}, {4, 2}), 0, 2, 4, 8);
+}
+
+TEST_F(SparseSegmentSumGradTiling, huge_indices_gather_path)
+{
+    ExecuteTestCase(ge::DT_FLOAT, ge::DT_INT32, ge::DT_INT32, gert::StorageShape({4, 2}, {4, 2}),
+                    gert::StorageShape({2147483648LL}, {2147483648LL}),
+                    gert::StorageShape({2147483648LL}, {2147483648LL}), gert::StorageShape({}, {}),
+                    gert::StorageShape({4, 2}, {4, 2}), 2147483648LL, 2, 4, 8);
+}
+
+TEST_F(SparseSegmentSumGradTiling, inner_size_recovered_from_output)
+{
+    ExecuteTestCase(ge::DT_FLOAT, ge::DT_INT32, ge::DT_INT32, gert::StorageShape({0, 2}, {0, 2}),
+                    gert::StorageShape({4}, {4}), gert::StorageShape({4}, {4}), gert::StorageShape({}, {}),
+                    gert::StorageShape({4, 2}, {4, 2}), 4, 2, 4, 8);
+}
+
+TEST_F(SparseSegmentSumGradTiling, streamscatter_large_inner)
+{
+    ExecuteTestCase(ge::DT_FLOAT, ge::DT_INT32, ge::DT_INT32, gert::StorageShape({4, 256}, {4, 256}),
+                    gert::StorageShape({4}, {4}), gert::StorageShape({4}, {4}), gert::StorageShape({}, {}),
+                    gert::StorageShape({4, 256}, {4, 256}), 4, 256, 4, 1024);
+}
+
+TEST_F(SparseSegmentSumGradTiling, streamscatter_workspace_cap_fallback)
+{
+    ExecuteTestCase(ge::DT_FLOAT, ge::DT_INT32, ge::DT_INT32, gert::StorageShape({4, 256}, {4, 256}),
+                    gert::StorageShape({4}, {4}), gert::StorageShape({4}, {4}), gert::StorageShape({}, {}),
+                    gert::StorageShape({20000000LL, 256}, {20000000LL, 256}), 4, 256, 20000000LL, 5120000000LL,
+                    ge::GRAPH_SUCCESS, ge::DT_INT32, 1, 256);
+}
+
+TEST_F(SparseSegmentSumGradTiling, scatter_workspace_cap_fallback)
+{
+    ExecuteTestCase(ge::DT_FLOAT, ge::DT_INT32, ge::DT_INT32, gert::StorageShape({4, 16}, {4, 16}),
+                    gert::StorageShape({4}, {4}), gert::StorageShape({4}, {4}), gert::StorageShape({}, {}),
+                    gert::StorageShape({20000000LL, 16}, {20000000LL, 16}), 4, 16, 20000000LL, 320000000LL,
+                    ge::GRAPH_SUCCESS, ge::DT_INT32, 1, 256);
 }

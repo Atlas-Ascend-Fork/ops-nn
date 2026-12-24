@@ -107,3 +107,8 @@ TEST_F(ForeachAbsTest, infer_dtype_test_1)
     auto output_dtype_2 = context->GetOutputDataType(2);
     EXPECT_EQ(output_dtype_2, expected_datatype);
 }
+TEST_F(ForeachAbsTest, foreach_abs_proto_operator_construct)
+{
+    ge::op::ForeachAbs op("foreach_abs_proto");
+    EXPECT_EQ(op.GetOpType(), "ForeachAbs");
+}

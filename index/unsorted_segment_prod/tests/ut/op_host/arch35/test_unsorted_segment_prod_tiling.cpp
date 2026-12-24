@@ -102,3 +102,37 @@ TEST(UnsortedSegmentProdTilingTest, simt_large_ratio_large_inner)
     ExpectTilingKey({{30000, 512}, {30000, 512}}, {{30000}, {30000}}, {{60, 512}, {60, 512}}, ge::DT_FLOAT,
                     ge::DT_INT32, numSegments, USS_TEMPLATE_SIMT);
 }
+
+TEST(UnsortedSegmentProdTilingTest, output_fullload_zero_data_shape)
+{
+    int32_t numSegments = 8;
+    auto context = MakeTilingContext({{0, 16}, {0, 16}}, {{0}, {0}}, {{8, 16}, {8, 16}}, ge::DT_FLOAT, ge::DT_INT32,
+                                     numSegments);
+    TilingInfo tilingInfo;
+    ASSERT_TRUE(ExecuteTiling(context, tilingInfo));
+}
+
+TEST(UnsortedSegmentProdTilingTest, ws_merge_economic_early_rejected_to_sort_simt)
+{
+    int32_t numSegments = 20000;
+    ExpectTilingKey({{40000000, 16}, {40000000, 16}}, {{40000000}, {40000000}}, {{20000, 16}, {20000, 16}},
+                    ge::DT_FLOAT, ge::DT_INT32, numSegments, USS_TEMPLATE_SORT_SIMT);
+}
+
+TEST(UnsortedSegmentProdTilingTest, segment_sort_large_rows_pad_loop)
+{
+    int32_t numSegments = 128;
+    auto context = MakeTilingContext({{20000, 256}, {20000, 256}}, {{20000}, {20000}}, {{128, 256}, {128, 256}},
+                                     ge::DT_FLOAT, ge::DT_INT32, numSegments);
+    TilingInfo tilingInfo;
+    ASSERT_TRUE(ExecuteTiling(context, tilingInfo));
+}
+
+TEST(UnsortedSegmentProdTilingTest, simt_small_input_dynamic_thread)
+{
+    int32_t numSegments = 60;
+    auto context = MakeTilingContext({{64, 512}, {64, 512}}, {{64}, {64}}, {{60, 512}, {60, 512}}, ge::DT_FLOAT,
+                                     ge::DT_INT32, numSegments);
+    TilingInfo tilingInfo;
+    ASSERT_TRUE(ExecuteTiling(context, tilingInfo));
+}

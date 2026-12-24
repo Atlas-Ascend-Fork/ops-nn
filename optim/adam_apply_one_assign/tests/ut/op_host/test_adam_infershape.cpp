@@ -122,3 +122,24 @@ TEST_F(AdamInferShapeTest, infershape_partial_unknown_rank)
     ASSERT_EQ(Ops::Base::ToString(*holder.GetContext<gert::InferShapeContext>()->GetOutputShape(0)),
               Ops::Base::ToString(expectedShape));
 }
+
+TEST_F(AdamInferShapeTest, output_shape_null_rejected)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("AdamApplyOneAssign")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+    gert::StorageShape t = {{4, 8}, {4, 8}};
+    gert::StorageShape s = {{1}, {1}};
+    std::vector<gert::StorageShape*> in{&t, &t, &t, &t, &s, &s, &s, &s, &s, &s};
+    gert::StorageShape out = {{}, {}};
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(10, 3)
+                      .IrInstanceNum({1, 1, 1, 1, 1, 1, 1, 1, 1, 1}, {1, 1, 1})
+                      .InputShapes({in[0], in[1], in[2], in[3], in[4], in[5], in[6], in[7], in[8], in[9]})
+                      .OutputShapes({&out, &out, &out})
+                      .Build();
+    auto* context = holder.GetContext<gert::InferShapeContext>();
+    auto* kernelContext = reinterpret_cast<gert::KernelContext*>(context);
+    kernelContext->GetOutput(0)->Set(nullptr, nullptr);
+    ASSERT_EQ(context->GetOutputShape(0), nullptr);
+    EXPECT_EQ(inferShapeFunc(context), ge::GRAPH_FAILED);
+}

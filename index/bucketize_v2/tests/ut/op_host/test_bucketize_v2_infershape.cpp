@@ -138,3 +138,9 @@ TEST_F(BucketizeV2ProtoTest, bucketize_v2_inferdtype_test1)
 
     EXPECT_EQ(output_dtype, expect_out_dtype);
 }
+
+TEST_F(BucketizeV2ProtoTest, bucketize_v2_proto_operator_construct)
+{
+    ge::op::BucketizeV2 op("bucketize_v2_proto");
+    EXPECT_EQ(op.GetOpType(), "BucketizeV2");
+}

@@ -207,3 +207,9 @@ TEST_F(UnsortedSegmentProdInfershapeTest, unsorted_segment_prod_infershape_num_s
 
     EXPECT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
 }
+
+TEST_F(UnsortedSegmentProdInfershapeTest, unsorted_segment_prod_proto_operator_construct)
+{
+    ge::op::UnsortedSegmentProd op("unsorted_segment_prod_proto");
+    EXPECT_EQ(op.GetOpType(), "UnsortedSegmentProd");
+}
