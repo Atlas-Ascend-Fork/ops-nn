@@ -344,6 +344,7 @@ static aclnnStatus DoFusionAdaptiveAvgPool2DBackward(const aclTensor* gradOutput
     gradOutputShape[0] = gradOutputShapes.GetDim(gradOutputDim - hDimIndexFromLast);
     gradOutputShape[1] = gradOutputShapes.GetDim(gradOutputDim - wDimIndexFromLast);
     aclIntArray* output_size = executor->AllocIntArray(gradOutputShape, hwShapeSizes);
+    CHECK_RET(output_size != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
     auto selfShape = l0op::Shape_op(self, executor);
     checkRetReFormat(selfShape != nullptr, ACLNN_ERR_INNER_NULLPTR, gradOutput, gradOutputOriFormat);
@@ -386,6 +387,7 @@ static aclnnStatus DoFusionAdaptiveAvgPool2DBackward(const aclTensor* gradOutput
         const int64_t append_dim[] = {0, 1};
         nchwShape = executor->AllocIntArray(append_dim, hwShapeSizes);
     }
+    CHECK_RET(nchwShape != nullptr, ACLNN_ERR_INNER_NULLPTR);
     auto leftMaitrixUnsqueeze = l0op::UnsqueezeNd(leftMaitrix, nchwShape, executor);
     CHECK_RET(leftMaitrixUnsqueeze != nullptr, ACLNN_ERR_INNER_NULLPTR);
     checkRetReFormat(leftMaitrixUnsqueeze != nullptr, ACLNN_ERR_INNER_NULLPTR, gradOutput, gradOutputOriFormat);
@@ -434,7 +436,9 @@ static aclnnStatus DoAdapativeAvgPool2DBackward(const aclTensor* gradOutput, con
         // fill value tensor
         float fillVaule = 1.0 / (adaptive_avg_pool2d_backward_safe_size(self));
         aclScalar* value = executor->AllocScalar(fillVaule);
+        CHECK_RET(value != nullptr, ACLNN_ERR_INNER_NULLPTR);
         const aclTensor* castTensor = executor->ConvertToTensor(value, static_cast<op::DataType>(self->GetDataType()));
+        CHECK_RET(castTensor != nullptr, ACLNN_ERR_INNER_NULLPTR);
         // fill dims tensor
         size_t dimNum = self->GetViewShape().GetDimNum();
         FVector<int64_t> dimTmp;
@@ -444,8 +448,10 @@ static aclnnStatus DoAdapativeAvgPool2DBackward(const aclTensor* gradOutput, con
         }
 
         aclIntArray* shapeArray = executor->AllocIntArray(dimTmp.data(), dimTmp.size());
+        CHECK_RET(shapeArray != nullptr, ACLNN_ERR_INNER_NULLPTR);
         const aclTensor* dims = executor->ConvertToTensor(dimTmp.data(), dimTmp.size(),
                                                           static_cast<op::DataType>(ACL_INT64));
+        CHECK_RET(dims != nullptr, ACLNN_ERR_INNER_NULLPTR);
         auto fillOut = l0op::Fill(dims, castTensor, shapeArray, executor);
         CHECK_RET(fillOut != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
@@ -483,6 +489,7 @@ aclnnStatus aclnnAdaptiveAvgPool2dBackwardGetWorkspaceSize(const aclTensor* grad
             auto outContiguous = l0op::Contiguous(out, uniqueExecutor.get());
             CHECK_RET(outContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
             auto zeroScalar = uniqueExecutor->AllocScalar(0);
+            CHECK_RET(zeroScalar != nullptr, ACLNN_ERR_INNER_NULLPTR);
             auto zeroTensor = uniqueExecutor->ConvertToTensor(zeroScalar, outContiguous->GetDataType());
             CHECK_RET(zeroTensor != nullptr, ACLNN_ERR_INNER_NULLPTR);
             auto fillShape = op::ToShapeVector(outContiguous->GetViewShape());

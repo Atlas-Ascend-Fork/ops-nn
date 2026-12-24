@@ -17,6 +17,7 @@
 #include <algorithm>
 #include "log/log.h"
 #include "util/math_util.h"
+#include "utils/extern_math_util.h"
 #include "error_util.h"
 #include "op_host/tiling_base.h"
 #include "op_host/tiling_templates_registry.h"
@@ -36,6 +37,9 @@ constexpr int64_t H_IDX = 2;
 constexpr int64_t W_IDX = 3;
 
 namespace optiling {
+
+constexpr uint64_t ADAPTIVE_MAX_POOL2D_TILING_KEY_INT32 = 0;
+constexpr uint64_t ADAPTIVE_MAX_POOL2D_TILING_KEY_INT64 = 1;
 
 static const gert::Shape g_vec_1_shape = {1};
 
@@ -110,6 +114,34 @@ ge::graphStatus AdaMaxPool2dTilingSIMT::CheckPlatformAndGetShapes()
         OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "x", Ops::Base::ToString(inputShape).c_str(),
                                               "The dimensions N, C, Hi, Wi must be at least 1"),
         return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        outShape.GetDimNum() != NCHW_DIMS,
+        OP_LOGE_FOR_INVALID_SHAPEDIM(context_->GetNodeName(), "y", std::to_string(outShape.GetDimNum()).c_str(), "4"),
+        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        outShape.GetDim(H_IDX) < 1 || outShape.GetDim(W_IDX) < 1,
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "y", Ops::Base::ToString(outShape).c_str(),
+                                              "The dimensions Ho, Wo must be at least 1"),
+        return ge::GRAPH_FAILED);
+
+    const int64_t n = inputShape.GetDim(N_IDX);
+    const int64_t c = inputShape.GetDim(C_IDX);
+    const int64_t hi = inputShape.GetDim(H_IDX);
+    const int64_t wi = inputShape.GetDim(W_IDX);
+    const int64_t ho = outShape.GetDim(H_IDX);
+    const int64_t wo = outShape.GetDim(W_IDX);
+    int64_t nc = 0;
+    int64_t inputHW = 0;
+    int64_t outputHW = 0;
+    int64_t inputCount = 0;
+    int64_t outputCount = 0;
+    OP_CHECK_IF(ge::MulOverflow(n, c, nc) || ge::MulOverflow(hi, wi, inputHW) || ge::MulOverflow(ho, wo, outputHW) ||
+                    ge::MulOverflow(nc, inputHW, inputCount) || ge::MulOverflow(nc, outputHW, outputCount),
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                    context_->GetNodeName(), "x, y",
+                    (Ops::Base::ToString(inputShape) + ", " + Ops::Base::ToString(outShape)).c_str(),
+                    "element-count multiplication overflowed"),
+                return ge::GRAPH_FAILED);
 
     inputData.inputShape = array<uint64_t, NCHW_DIMS>{
         uint64_t(inputShape.GetDim(N_IDX)), uint64_t(inputShape.GetDim(C_IDX)), uint64_t(inputShape.GetDim(H_IDX)),
@@ -245,14 +277,23 @@ ge::graphStatus AdaMaxPool2dTilingSIMT::DoOpTiling()
 
 uint64_t AdaMaxPool2dTilingSIMT::GetTilingKey() const
 {
-    const int64_t nc = static_cast<int64_t>(inputData.inputShape[N_DIM_]) *
-                       static_cast<int64_t>(inputData.inputShape[C_DIM_]);
-    const int64_t plane = static_cast<int64_t>(inputData.inputShape[H_DIM_]) *
-                          static_cast<int64_t>(inputData.inputShape[W_DIM_]);
-    const int64_t totalOut = nc * static_cast<int64_t>(inputData.outShape[H_DIM_]) *
-                             static_cast<int64_t>(inputData.outShape[W_DIM_]);
-    const int64_t totalIn = nc * plane;
-    return (plane > MAX_INT32 || totalOut > MAX_INT32 || totalIn > MAX_UINT32) ? 1ULL : 0ULL;
+    const int64_t n = static_cast<int64_t>(inputData.inputShape[N_DIM_]);
+    const int64_t c = static_cast<int64_t>(inputData.inputShape[C_DIM_]);
+    const int64_t hi = static_cast<int64_t>(inputData.inputShape[H_DIM_]);
+    const int64_t wi = static_cast<int64_t>(inputData.inputShape[W_DIM_]);
+    const int64_t ho = static_cast<int64_t>(inputData.outShape[H_DIM_]);
+    const int64_t wo = static_cast<int64_t>(inputData.outShape[W_DIM_]);
+    int64_t nc = 0;
+    int64_t inputHW = 0;
+    int64_t outputHW = 0;
+    int64_t inputCount = 0;
+    int64_t outputCount = 0;
+    if (ge::MulOverflow(n, c, nc) || ge::MulOverflow(hi, wi, inputHW) || ge::MulOverflow(ho, wo, outputHW) ||
+        ge::MulOverflow(nc, inputHW, inputCount) || ge::MulOverflow(nc, outputHW, outputCount)) {
+        return ADAPTIVE_MAX_POOL2D_TILING_KEY_INT64;
+    }
+    return (inputCount > MAX_INT32 || outputCount > MAX_INT32) ? ADAPTIVE_MAX_POOL2D_TILING_KEY_INT64 :
+                                                                 ADAPTIVE_MAX_POOL2D_TILING_KEY_INT32;
 }
 
 ge::graphStatus AdaMaxPool2dTilingSIMT::GetWorkspaceSize()
@@ -271,12 +312,14 @@ ge::graphStatus AdaMaxPool2dTilingSIMT::GetWorkspaceSize()
 
 ge::graphStatus AdaMaxPool2dTilingSIMT::PostTiling()
 {
-    OP_CHECK_IF(context_->GetRawTilingData()->GetCapacity() < tiling.GetDataSize(),
+    auto rawTilingData = context_->GetRawTilingData();
+    OP_CHECK_IF(rawTilingData == nullptr, OP_LOGE(context_, "raw tiling data is null."), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(rawTilingData->GetCapacity() < tiling.GetDataSize(),
                 OP_LOGE(context_, "tiling data's[%zu] is larger than capacity[%zu].", tiling.GetDataSize(),
-                        context_->GetRawTilingData()->GetCapacity()),
+                        rawTilingData->GetCapacity()),
                 return ge::GRAPH_FAILED);
-    tiling.SaveToBuffer(context_->GetRawTilingData()->GetData(), context_->GetRawTilingData()->GetCapacity());
-    context_->GetRawTilingData()->SetDataSize(tiling.GetDataSize());
+    tiling.SaveToBuffer(rawTilingData->GetData(), rawTilingData->GetCapacity());
+    rawTilingData->SetDataSize(tiling.GetDataSize());
     return ge::GRAPH_SUCCESS;
 }
 

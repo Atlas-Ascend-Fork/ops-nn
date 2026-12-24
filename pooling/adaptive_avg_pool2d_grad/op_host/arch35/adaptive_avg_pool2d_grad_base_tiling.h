@@ -63,6 +63,9 @@ protected:
     ge::graphStatus PostTiling() override;
     uint64_t GetTilingKey() const override;
     bool IsGreaterThanInt32Max();
+    static bool NeedInt64ForCount(const int64_t* dims, size_t dimNum);
+    static bool NeedInt64ForIndexRange(int64_t isize, int64_t osize);
+    static bool NeedInt64ForReverseIndex(int64_t gradSize, int64_t inputSize);
 
 protected:
     int64_t coreNum_{0};

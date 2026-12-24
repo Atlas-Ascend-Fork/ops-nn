@@ -36,6 +36,7 @@ struct AdaptiveMaxPool2dTilingTestParam {
     uint32_t expected_block_dim;
     uint64_t expected_tiling_key;
     string expected_tiling_data;
+    ge::DataType indices_dtype = ge::DT_INT32;
 };
 
 namespace optiling {
@@ -125,7 +126,7 @@ static void InitPlatformAndCompileInfo(PlatformTestBundle& bundle)
 // Build tiling context faker and set platform res on the resulting context
 static void BuildTilingTestContext(TilingTestContext& ctx, gert::StorageShape* x_shape, gert::StorageShape* y_shape,
                                    gert::StorageShape* indices_shape, const std::vector<int64_t>& output_size,
-                                   ge::DataType data_type)
+                                   ge::DataType data_type, ge::DataType indices_dtype = ge::DT_INT32)
 {
     InitPlatformAndCompileInfo(ctx.bundle);
 
@@ -145,7 +146,7 @@ static void BuildTilingTestContext(TilingTestContext& ctx, gert::StorageShape* x
                       .PlatformInfo(reinterpret_cast<char*>(&ctx.bundle.platform_info))
                       .NodeInputTd(0, data_type, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, data_type, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(1, indices_dtype, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeAttrs({{"output_size", Ops::NN::AnyValue::CreateFrom<vector<int64_t>>(output_size)}})
                       .TilingData(tiling_data.get())
                       .Workspace(ws_size)
@@ -173,7 +174,7 @@ TEST_P(AdaptiveMaxPool2dTilingTest, test_case_adaptive_max_pool2d_tiling)
     vector<int64_t> output_size = param.output_size;
 
     TilingTestContext ctx;
-    BuildTilingTestContext(ctx, &x_shape, &y_shape, &indices_shape, output_size, param.data_type);
+    BuildTilingTestContext(ctx, &x_shape, &y_shape, &indices_shape, output_size, param.data_type, param.indices_dtype);
 
     string op_type("AdaptiveMaxPool2d");
     auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling;
@@ -210,6 +211,10 @@ static AdaptiveMaxPool2dTilingTestParam cases[] = {
      1,
      0UL,
      "1 64 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 64 1 1 1 "},
+    // Input element count exceeds int32, needs the 64-bit index kernel.
+    {"test_case_int64_input_count", {1, 1, 65536, 32768}, {1, 1, 1, 1}, {1, 1}, ge::DT_FLOAT, 1, 1UL, "", ge::DT_INT64},
+    // Output element count exceeds int32, needs the 64-bit index kernel.
+    {"test_case_int64_output_count", {1, 1, 1, 1}, {1, 1, 65536, 32768}, {65536, 32768}, ge::DT_FLOAT, 1, 1UL, ""},
 };
 INSTANTIATE_TEST_CASE_P(AdaptiveMaxPool2d, AdaptiveMaxPool2dTilingTest, testing::ValuesIn(cases));
 
@@ -217,14 +222,15 @@ INSTANTIATE_TEST_CASE_P(AdaptiveMaxPool2d, AdaptiveMaxPool2dTilingTest, testing:
 
 static void RunTilingAndExpect(gert::StorageShape* x_shape, gert::StorageShape* y_shape,
                                gert::StorageShape* indices_shape, const std::vector<int64_t>& output_size,
-                               ge::DataType data_type, ge::graphStatus expect_result)
+                               ge::DataType data_type, ge::graphStatus expect_result,
+                               ge::DataType indices_dtype = ge::DT_INT32)
 {
     string op_type("AdaptiveMaxPool2d");
     auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling;
     ASSERT_NE(tiling_func, nullptr);
 
     TilingTestContext ctx;
-    BuildTilingTestContext(ctx, x_shape, y_shape, indices_shape, output_size, data_type);
+    BuildTilingTestContext(ctx, x_shape, y_shape, indices_shape, output_size, data_type, indices_dtype);
     EXPECT_EQ(tiling_func(ctx.GetTilingContext()), expect_result);
 }
 
@@ -289,4 +295,20 @@ TEST(AdaptiveMaxPool2dTilingFail, tiling_fail_indices_shape_mismatch)
     gert::StorageShape y_shape = {{1, 64, 1, 1}, {1, 64, 1, 1}};
     gert::StorageShape indices_shape = {{1, 64, 2, 2}, {1, 64, 2, 2}};
     RunTilingAndExpect(&x_shape, &y_shape, &indices_shape, {1, 1}, ge::DT_FLOAT, ge::GRAPH_FAILED);
+}
+
+TEST(AdaptiveMaxPool2dTilingFail, tiling_fail_element_count_overflow)
+{
+    gert::StorageShape x_shape = {{1, 1, 4000000000LL, 4000000000LL}, {1, 1, 4000000000LL, 4000000000LL}};
+    gert::StorageShape y_shape = {{1, 1, 1, 1}, {1, 1, 1, 1}};
+    gert::StorageShape indices_shape = {{1, 1, 1, 1}, {1, 1, 1, 1}};
+    RunTilingAndExpect(&x_shape, &y_shape, &indices_shape, {1, 1}, ge::DT_FLOAT, ge::GRAPH_FAILED);
+}
+
+TEST(AdaptiveMaxPool2dTilingFail, tiling_fail_plane_over_int32_with_int32_indices)
+{
+    gert::StorageShape x_shape = {{1, 1, 65536, 32768}, {1, 1, 65536, 32768}};
+    gert::StorageShape y_shape = {{1, 1, 1, 1}, {1, 1, 1, 1}};
+    gert::StorageShape indices_shape = {{1, 1, 1, 1}, {1, 1, 1, 1}};
+    RunTilingAndExpect(&x_shape, &y_shape, &indices_shape, {1, 1}, ge::DT_FLOAT, ge::GRAPH_FAILED, ge::DT_INT32);
 }

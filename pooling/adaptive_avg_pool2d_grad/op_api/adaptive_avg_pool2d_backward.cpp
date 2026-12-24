@@ -60,6 +60,7 @@ const aclTensor* AdaptiveAvgPool2dGrad(const aclTensor* gradOutput, const aclTen
         FVector<int64_t> originInput{c, h, w};
         inputShape = executor->AllocIntArray(originInput.data(), DIM_CHW);
     }
+    CHECK_RET(inputShape != nullptr, nullptr);
     auto out = executor->AllocTensor(selfShape, self->GetDataType(), self->GetStorageFormat());
     if (out == nullptr) {
         OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "out is nullptr.");

@@ -404,6 +404,7 @@ static aclnnStatus Handle910BCase(const aclTensor* self, const aclIntArray* outp
     // 将2d参数转换为3d可以使用的参数
     int64_t newOutputSizeData[] = {1, (*outputSize)[0], (*outputSize)[1]};
     aclIntArray* newOutputSize = executor->AllocIntArray(newOutputSizeData, 3);
+    CHECK_RET(newOutputSize != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
     auto inputContiguous = l0op::Contiguous(self, executor);
     CHECK_RET(inputContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);

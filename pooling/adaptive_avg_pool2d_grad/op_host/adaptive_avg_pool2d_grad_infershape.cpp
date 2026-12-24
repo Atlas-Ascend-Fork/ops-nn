@@ -53,6 +53,11 @@ static ge::graphStatus InferShape4AdaptiveAvgPool2dGrad(gert::InferShapeContext*
                                                  "required input, descriptor, attribute or attribute data is missing"),
         return ge::GRAPH_FAILED);
     auto output_size_ptr = attr_ptr->GetAttrPointer<gert::ContinuousVector>(0);
+    OP_CHECK_IF(
+        output_size_ptr == nullptr,
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(Ops::Base::GetOpInfo(context).c_str(), "orig_input_shape",
+                                                 "required input, descriptor, attribute or attribute data is missing"),
+        return ge::GRAPH_FAILED);
     size_t output_size_len = output_size_ptr->GetSize();
     auto output_size = static_cast<const int64_t*>(output_size_ptr->GetData());
     size_t inputDimNum = gradShape->GetDimNum();

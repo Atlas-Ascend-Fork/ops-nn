@@ -564,6 +564,7 @@ void AdaptiveAvgPool2dGradTilingSmallKernel::PrintSplitData() const
 
 ge::graphStatus AdaptiveAvgPool2dGradTilingSmallKernel::DoOpTiling()
 {
+    OP_CHECK_NULL_WITH_CONTEXT(context_, tilingData);
     DoUBTiling();
     DoBlockTiling();
     SetTilingData();
@@ -582,8 +583,11 @@ ge::graphStatus AdaptiveAvgPool2dGradTilingSmallKernel::GetWorkspaceSize()
 
 uint64_t AdaptiveAvgPool2dGradTilingSmallKernel::GetTilingKey() const
 {
-    const int64_t outDataCount = inputData_.nX * inputData_.cX * inputData_.hX * inputData_.wX;
-    const uint32_t idxDtype = outDataCount <= static_cast<int64_t>(MAX_INT32) ? TPL_INT32 : TPL_INT64;
+    const int64_t outDims[] = {inputData_.nX, inputData_.cX, inputData_.hX, inputData_.wX};
+    const bool needInt64 = (NeedInt64ForCount(outDims, 4) ||
+                            NeedInt64ForReverseIndex(inputData_.hGrad, inputData_.hX) ||
+                            NeedInt64ForReverseIndex(inputData_.wGrad, inputData_.wX));
+    const uint32_t idxDtype = needInt64 ? TPL_INT64 : TPL_INT32;
     const uint32_t isChannelLast = 0;
     return GET_TPL_TILING_KEY(TPL_SMALL_KERNEL, idxDtype, isChannelLast);
 }
@@ -592,7 +596,7 @@ ge::graphStatus AdaptiveAvgPool2dGradTilingSmallKernel::PostTiling()
 {
     const uint64_t tilingKey = GetTilingKey();
     context_->SetTilingKey(tilingKey);
-    context_->SetBlockDim(tilingData->usedCoreNum);
+    context_->SetBlockDim(splitData.usedCoreNum);
     return ge::GRAPH_SUCCESS;
 }
 

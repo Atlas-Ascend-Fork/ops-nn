@@ -292,10 +292,13 @@ __aicore__ inline void AdaptiveAvgPool2dGradBigKernel<T, INDEX>::CopyOut()
     loopModeParamsT.loop2DstStride = 0;
 
     SetLoopModePara(loopModeParamsT, DataCopyMVType::UB_TO_OUT);
-    DataCopyExtParams copyOutParamT = {static_cast<uint16_t>(hOutputActual_),
-                                       static_cast<uint32_t>(wOutputActual_ * sizeof(T)), static_cast<uint32_t>(0),
-                                       static_cast<uint32_t>((tilingData_.wOutput - wOutputActual_) * sizeof(T)),
-                                       static_cast<uint32_t>(0)};
+    DataCopyExtParams copyOutParamT;
+    copyOutParamT.blockCount = static_cast<uint16_t>(hOutputActual_);
+    copyOutParamT.blockLen = static_cast<uint32_t>(wOutputActual_ * sizeof(T));
+    copyOutParamT.srcStride = 0;
+    copyOutParamT.dstStride = static_cast<decltype(copyOutParamT.dstStride)>((tilingData_.wOutput - wOutputActual_) *
+                                                                             sizeof(T));
+    copyOutParamT.rsv = 0;
 
     DataCopyPad(yGm_[outputGmOffset], yLocal, copyOutParamT);
     ResetLoopModePara(DataCopyMVType::UB_TO_OUT);

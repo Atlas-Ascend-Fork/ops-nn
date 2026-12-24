@@ -274,10 +274,10 @@ ge::graphStatus AdaptiveAvgPool2dGradTilingBigKernel::GetWorkspaceSize()
 
 uint64_t AdaptiveAvgPool2dGradTilingBigKernel::GetTilingKey() const
 {
-    int64_t outDataCount = inputData_.nX * inputData_.cX * inputData_.hX * inputData_.wX;
-    bool needInt64 = (outDataCount > static_cast<int64_t>(INT32_MAX) ||
-                      inputData_.hGrad * inputData_.hX > static_cast<int64_t>(INT32_MAX) ||
-                      inputData_.wGrad * inputData_.wX > static_cast<int64_t>(INT32_MAX));
+    const int64_t outDims[] = {inputData_.nX, inputData_.cX, inputData_.hX, inputData_.wX};
+    const bool needInt64 = (NeedInt64ForCount(outDims, 4) ||
+                            NeedInt64ForReverseIndex(inputData_.hGrad, inputData_.hX) ||
+                            NeedInt64ForReverseIndex(inputData_.wGrad, inputData_.wX));
     uint32_t idxDtype = needInt64 ? TPL_INT64 : TPL_INT32;
     uint32_t isChannelLast = 0;
     return GET_TPL_TILING_KEY(TPL_BIG_KERNEL, idxDtype, isChannelLast);

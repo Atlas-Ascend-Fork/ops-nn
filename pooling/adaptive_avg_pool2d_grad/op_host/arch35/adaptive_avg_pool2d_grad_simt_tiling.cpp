@@ -22,6 +22,7 @@ bool AdaptiveAvgPool2dGradTilingSimt::IsCapable() { return true; }
 ge::graphStatus AdaptiveAvgPool2dGradTilingSimt::DoOpTiling()
 {
     OP_LOGD(context_->GetNodeName(), "Enter AdaptiveAvgPool2dGradTilingSimt DoOpTiling.");
+    OP_CHECK_NULL_WITH_CONTEXT(context_, tilingData_);
     tilingData_->nDim = inputData_.nX;
     tilingData_->cDim = inputData_.cX;
     tilingData_->hInDim = inputData_.hX;
@@ -44,13 +45,17 @@ ge::graphStatus AdaptiveAvgPool2dGradTilingSimt::PostTiling()
 
 bool AdaptiveAvgPool2dGradTilingSimt::NeedInt64(int64_t isize, int64_t osize) const
 {
-    return static_cast<int64_t>(isize) * static_cast<int64_t>(osize) > INT32_MAX;
+    return NeedInt64ForIndexRange(isize, osize);
 }
+
 uint64_t AdaptiveAvgPool2dGradTilingSimt::GetTilingKey() const
 {
-    int64_t outDataCount = inputData_.nX * inputData_.cX * inputData_.hX * inputData_.wX;
-    bool needInt64 = (outDataCount > static_cast<int64_t>(INT32_MAX) || NeedInt64(inputData_.hX, inputData_.hGrad) ||
-                      NeedInt64(inputData_.wX, inputData_.wGrad) ||
+    const int64_t outDims[] = {inputData_.nX, inputData_.cX, inputData_.hX, inputData_.wX};
+    const int64_t gradDims[] = {inputData_.nGrad, inputData_.cGrad, inputData_.hGrad, inputData_.wGrad};
+    bool needInt64 = (NeedInt64ForCount(outDims, 4) || NeedInt64ForCount(gradDims, 4) ||
+                      NeedInt64(inputData_.hX, inputData_.hGrad) || NeedInt64(inputData_.wX, inputData_.wGrad) ||
+                      NeedInt64(inputData_.hGrad, inputData_.wGrad) ||
+                      inputData_.gradShapeSize > static_cast<int64_t>(INT32_MAX) ||
                       inputData_.hGrad > static_cast<int64_t>(INT32_MAX) ||
                       inputData_.wGrad > static_cast<int64_t>(INT32_MAX));
     uint32_t idxDtype = needInt64 ? TPL_INT64 : TPL_INT32;

@@ -15,6 +15,8 @@
 #include "adaptive_avg_pool2d_grad_base_tiling.h"
 #include "error_util.h"
 #include "op_host/tiling_util.h"
+#include "utils/extern_math_util.h"
+#include <algorithm>
 
 namespace optiling {
 constexpr size_t CDHW_DIM_NUM = 4U;
@@ -46,7 +48,7 @@ bool AdaptiveAvgPool2dGradTilingBase::CheckInputShape()
     }
     auto originInputShapeSize = static_cast<const int64_t*>(originInputShapePtr->GetData());
     for (uint32_t i = 0; i < originDim; i++) {
-        if (originInputShapeSize[i] == 0) {
+        if (originInputShapeSize[i] <= 0) {
             OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "orig_input_shape",
                                                   std::to_string(originInputShapeSize[i]),
                                                   "orig_input_shape must be greater than 0");
@@ -73,6 +75,14 @@ bool AdaptiveAvgPool2dGradTilingBase::CheckInputShape()
             OP_LOGE_FOR_INVALID_SHAPESIZE(context_->GetNodeName(), "origin input shape",
                                           std::to_string(originInputShapeSize[i]),
                                           std::to_string(outputShape.GetDim(i)));
+            return false;
+        }
+    }
+    for (uint32_t i = 0; i < gradDimNum; i++) {
+        if (inputShape.GetDim(i) <= 0) {
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "input_grad",
+                                                  std::to_string(inputShape.GetDim(i)),
+                                                  "input_grad dimensions must be greater than 0");
             return false;
         }
     }
@@ -105,7 +115,9 @@ ge::graphStatus AdaptiveAvgPool2dGradTilingBase::CheckInputDtype()
 
 ge::graphStatus AdaptiveAvgPool2dGradTilingBase::SetInputParams()
 {
-    const gert::Shape gradShape = context_->GetInputShape(INPUT_GRAD_INDEX)->GetStorageShape();
+    const gert::StorageShape* gradShapePtr = context_->GetInputShape(INPUT_GRAD_INDEX);
+    OP_CHECK_NULL_WITH_CONTEXT(context_, gradShapePtr);
+    const gert::Shape gradShape = gradShapePtr->GetStorageShape();
     auto attrs = context_->GetAttrs();
     OP_CHECK_NULL_WITH_CONTEXT(context_, attrs);
     auto originInputShapePtr = attrs->GetAttrPointer<gert::ContinuousVector>(ORIGIN_INPUT_SHAPE);
@@ -125,14 +137,69 @@ ge::graphStatus AdaptiveAvgPool2dGradTilingBase::SetInputParams()
     inputData_.cGrad = gradShape.GetDim(cPosIdx);
     inputData_.hGrad = gradShape.GetDim(hPosIdx);
     inputData_.wGrad = gradShape.GetDim(wPosIdx);
-    inputData_.gradShapeSize = gradShape.GetShapeSize();
+    int64_t gradShapeSize = 1;
+    for (size_t i = 0; i < gradShape.GetDimNum(); ++i) {
+        if (ge::MulOverflow(gradShapeSize, gradShape.GetDim(i), gradShapeSize)) {
+            OP_LOGE(context_->GetNodeName(), "input_grad shape size overflows int64.");
+            return ge::GRAPH_FAILED;
+        }
+    }
+    int64_t outShapeSize = 1;
+    const int64_t outDims[] = {inputData_.nX, inputData_.cX, inputData_.hX, inputData_.wX};
+    for (int64_t dim : outDims) {
+        if (ge::MulOverflow(outShapeSize, dim, outShapeSize)) {
+            OP_LOGE(context_->GetNodeName(), "orig_input_shape element count overflows int64.");
+            return ge::GRAPH_FAILED;
+        }
+    }
+    inputData_.gradShapeSize = gradShapeSize;
     return ge::GRAPH_SUCCESS;
+}
+
+bool AdaptiveAvgPool2dGradTilingBase::NeedInt64ForCount(const int64_t* dims, size_t dimNum)
+{
+    int64_t count = 1;
+    for (size_t i = 0; i < dimNum; ++i) {
+        if (dims[i] < 0 || ge::MulOverflow(count, dims[i], count)) {
+            return true;
+        }
+        if (count > static_cast<int64_t>(INT32_MAX)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool AdaptiveAvgPool2dGradTilingBase::NeedInt64ForIndexRange(int64_t isize, int64_t osize)
+{
+    int64_t product = 0;
+    if (ge::MulOverflow(isize, osize, product)) {
+        return true;
+    }
+    int64_t maxNumerator = 0;
+    if (ge::AddOverflow(product, std::max(isize, osize), maxNumerator)) {
+        return true;
+    }
+    return maxNumerator > static_cast<int64_t>(INT32_MAX) + 1;
+}
+
+bool AdaptiveAvgPool2dGradTilingBase::NeedInt64ForReverseIndex(int64_t gradSize, int64_t inputSize)
+{
+    int64_t product = 0;
+    if (ge::MulOverflow(gradSize, inputSize, product)) {
+        return true;
+    }
+    int64_t maxNumerator = 0;
+    if (ge::AddOverflow(product, gradSize, maxNumerator)) {
+        return true;
+    }
+    return maxNumerator > static_cast<int64_t>(INT32_MAX) + 1;
 }
 
 bool AdaptiveAvgPool2dGradTilingBase::IsGreaterThanInt32Max()
 {
-    int64_t cubeSize = inputData_.nX * inputData_.cX * inputData_.hX * inputData_.wX;
-    return cubeSize > static_cast<int64_t>(INT32_MAX);
+    const int64_t outDims[] = {inputData_.nX, inputData_.cX, inputData_.hX, inputData_.wX};
+    return NeedInt64ForCount(outDims, 4);
 }
 
 void AdaptiveAvgPool2dGradTilingBase::SetOtherInputParams()

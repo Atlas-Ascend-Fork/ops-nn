@@ -203,7 +203,7 @@ __aicore__ inline void AdaptiveAvgPool2dGradNCHWSmallKernel<T, INDEX>::CopyIn()
 
     DataCopyExtParams paramsIn = {static_cast<uint16_t>(hGradInputActual_),
                                   static_cast<uint32_t>(wGradInputActual_ * sizeof(T)),
-                                  static_cast<uint32_t>((tiling_->wInput - wGradInputActual_) * sizeof(T)),
+                                  static_cast<int64_t>((tiling_->wInput - wGradInputActual_) * sizeof(T)),
                                   static_cast<uint32_t>(0), static_cast<uint32_t>(0)};
 
     DataCopyPadExtParams<T> padParams = {true, 0, 0, 0};
@@ -577,7 +577,7 @@ __aicore__ inline void AdaptiveAvgPool2dGradNCHWSmallKernel<T, INDEX>::CopyOut()
     valueParams.blockCount = static_cast<uint16_t>(hOutputActual_);
     valueParams.blockLen = static_cast<uint32_t>(wOutputActual_ * sizeof(T));
     valueParams.srcStride = 0;
-    valueParams.dstStride = static_cast<uint32_t>((tiling_->wOutput - wOutputActual_) * sizeof(T));
+    valueParams.dstStride = static_cast<int64_t>((tiling_->wOutput - wOutputActual_) * sizeof(T));
     valueParams.rsv = 0;
 
     const int64_t highAxisOutputOffset = highAxisIndex_ * tiling_->highAxisInner * outputPlaneSize_;

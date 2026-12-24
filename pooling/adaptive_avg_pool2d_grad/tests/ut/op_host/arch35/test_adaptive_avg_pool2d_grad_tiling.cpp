@@ -394,6 +394,14 @@ TEST_F(AdaptiveAvgPool2dGradTilingTest, small_kernel_positive_branch_matrix)
          ge::FORMAT_NCHW,
          smallInt64Key},
 
+        // Out data count fits int32 but wGrad * wX overflows int32, covers GetTilingKey INT64 branch.
+        {"fp32_small_kernel_int64_w_product",
+         {128, 1, 1, 65536},
+         {128, 1, 1, 4194304},
+         ge::DT_FLOAT,
+         ge::FORMAT_NCHW,
+         smallInt64Key},
+
         // Random non-regular shape, fp32, both H/W need search.
         {"fp32_random_irregular_shape_01",
          {1, 384, 9, 37},
@@ -432,6 +440,30 @@ TEST_F(AdaptiveAvgPool2dGradTilingTest, small_kernel_positive_branch_matrix)
         ExecuteAdaptiveAvgPool2dGradTilingKeyCase(item.yGradShape, item.xShape, item.dtype, item.format,
                                                   item.expectTilingKey);
     }
+}
+
+TEST_F(AdaptiveAvgPool2dGradTilingTest, tiling_key_small_kernel_int64_reverse_boundary)
+{
+    ExecuteAdaptiveAvgPool2dGradTilingKeyCase({128, 1, 1, 32769}, {128, 1, 1, 65534}, ge::DT_FLOAT, ge::FORMAT_NCHW,
+                                              GET_TPL_TILING_KEY(TPL_SMALL_KERNEL, TPL_INT64, 0));
+}
+
+TEST_F(AdaptiveAvgPool2dGradTilingTest, tiling_key_big_kernel_int64_reverse_boundary)
+{
+    ExecuteAdaptiveAvgPool2dGradTilingKeyCase({1, 1, 1, 3}, {1, 1, 1, 715827882}, ge::DT_FLOAT, ge::FORMAT_NCHW,
+                                              GET_TPL_TILING_KEY(TPL_BIG_KERNEL, TPL_INT64, 0));
+}
+
+TEST_F(AdaptiveAvgPool2dGradTilingTest, tiling_key_simt_kernel_int64_reverse_boundary)
+{
+    ExecuteAdaptiveAvgPool2dGradTilingKeyCase({1, 1, 46341, 1}, {1, 1, 46340, 1}, ge::DT_FLOAT, ge::FORMAT_NCHW,
+                                              GET_TPL_TILING_KEY(TPL_SIMT_KERNEL, TPL_INT64, 0));
+}
+
+TEST_F(AdaptiveAvgPool2dGradTilingTest, tiling_key_simt_kernel_int64_grad_shape_size)
+{
+    ExecuteAdaptiveAvgPool2dGradTilingKeyCase({1, 1, 65537, 65537}, {1, 1, 1, 1}, ge::DT_FLOAT, ge::FORMAT_NCHW,
+                                              GET_TPL_TILING_KEY(TPL_SIMT_KERNEL, TPL_INT64, 0));
 }
 
 // ==================== OP_LOGE_FOR Error Branch UT Cases ====================
@@ -520,6 +552,12 @@ TEST_F(AdaptiveAvgPool2dGradTilingTest, tiling_origin_out_dim_mismatch)
 TEST_F(AdaptiveAvgPool2dGradTilingTest, tiling_origin_output_shapesize_mismatch)
 {
     ExecuteErrorTestCase({1, 4, 8, 8}, {1, 4, 16, 16}, {1, 4, 15, 16}, ge::DT_FLOAT, ge::FORMAT_NCHW);
+}
+
+TEST_F(AdaptiveAvgPool2dGradTilingTest, tiling_invalid_grad_value_zero)
+{
+    ExecuteErrorTestCase({1, 4, 0, 8}, {1, 4, 16, 16}, {1, 4, 16, 16}, ge::DT_FLOAT, ge::FORMAT_NCHW);
+    ExecuteErrorTestCase({1, 4, 8, 0}, {1, 4, 16, 16}, {1, 4, 16, 16}, ge::DT_FLOAT, ge::FORMAT_NCHW);
 }
 
 // OP_LOGE_FOR_INVALID_SHAPESIZE: origin NC size != grad NC dim (line 82)

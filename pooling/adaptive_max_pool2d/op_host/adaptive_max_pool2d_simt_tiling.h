@@ -36,8 +36,8 @@ constexpr int64_t MAX_THREAD_NUM = 256;
 struct AdaptiveMaxPool2dInputSIMTInfo {
     array<uint64_t, NCHW_DIMS> inputShape;
     array<uint64_t, NCHW_DIMS> outShape;
-    int64_t kernelHMax;
-    int64_t kernelWMax;
+    int64_t kernelHMax{0};
+    int64_t kernelWMax{0};
 };
 
 class AdaMaxPool2dTilingSIMT : public AdaMaxPool2dBaseTiling {
