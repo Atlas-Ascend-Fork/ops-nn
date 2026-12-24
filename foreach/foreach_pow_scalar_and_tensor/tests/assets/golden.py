@@ -9,17 +9,18 @@
 # INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------
-"""foreach_pow_scalar_and_tensor 三方 Golden — 标量底数张量指数幂。
+"""foreach_pow_scalar_and_tensor Golden — 标量底数张量指数幂。
 
-参考语义（GPU baseline）：torch _foreach_pow.ScalarAndTensor 的 CUDA 快路径把
+参考语义（XPU/三方 baseline）：torch _foreach_pow.ScalarAndTensor 的 XPU 快路径把
 标量底数转到 opmath（bf16/half/fp32 -> float32）后计算，不先舍入到张量窄 dtype。
 
 本算子支持的全部 dtype 均有 torch 原生 pow 实现，统一走 torch._foreach_pow：
-1. golden（二方）路径：
+1. golden（CPU）路径：
    - 通用场景直接调用 torch._foreach_pow(scalar, x_list)；
-   - 仅对需要对齐 GPU 语义的场景做特殊处理：float16 / bfloat16 按 opmath 抬到
-     float32 后调用 _foreach_pow 再单次舍回；int* 直接以标量底数调用
-     _foreach_pow(int(s), tensor_list)，由原生接口处理整型回绕与负数指数；
+   - 仅对需要对齐 XPU/三方语义的场景做特殊处理：float16 / bfloat16 按 opmath 抬到
+     float32 后调用 _foreach_pow 再单次舍回；int* 先将指数转为 int64 后调用标量
+     底数 _foreach_pow(int(s), tensor_list)，保证标量按 int64 语义解析并回绕写回
+     原 dtype；
 2. third_party（三方）路径：直接以输入原 dtype 调用 torch._foreach_pow，
    不做任何精度提升。
 """
@@ -93,7 +94,13 @@ def _pow_native(s, x_list):
             )
             computed = [tensor.to(dtype) for tensor in computed]
         elif dtype in _INT_DTYPES:
-            computed = list(torch._foreach_pow(int(s), tensors))
+            # Cast exponent tensors to int64 so torch's scalar overload sees an
+            # int64 tensor dtype and keeps the full int64 scalar base semantics
+            # (only exact 1/-1/0 are special; other bases give 0 for x < 0).
+            computed = torch._foreach_pow(
+                int(s), [tensor.to(torch.int64) for tensor in tensors]
+            )
+            computed = [tensor.to(dtype) for tensor in computed]
         else:
             computed = list(torch._foreach_pow(float(s), tensors))
         for (index, _), tensor in zip(items, computed):
@@ -179,7 +186,7 @@ class TorchForeachPowScalarAndTensorSpec:
     """E2E 路径 — list[torch.Tensor] -> list[torch.Tensor]。
 
     torch 接口 torch._foreach_pow(self: Scalar, exponent: TensorList)，golden
-    使用 _foreach_pow 并仅对 opmath / 整型回绕等特殊场景对齐 GPU 语义。
+    使用 _foreach_pow 并仅对 opmath / 整型回绕等特殊场景对齐 XPU/三方语义。
     """
 
     def golden(self=None, exponent=None, scalar=None, x=None, **kwargs):
