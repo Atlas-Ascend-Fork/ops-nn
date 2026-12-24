@@ -16,7 +16,7 @@
 
 ## 功能说明
 
-- 算子功能：计算张量列表x除以张量scalar。
+- 算子功能：计算张量列表x除以标量scalar。
 
 - 计算公式：
 
@@ -57,14 +57,14 @@
     <tr>
       <td>scalar</td>
       <td>输入</td>
-      <td>表示除法运算的第二个输入张量，对应公式中的`scalar`。元素个数为1。数据类型与入参`x`的数据类型具有一定对应关系：当`x`的数据类型为FLOAT32、FLOAT16时，数据类型与`x`的数据类型保持一致或者DOUBLE；当`x`的数据类型为BFLOAT16时，数据类型支持FLOAT32、DOUBLE。</td>
-      <td>FLOAT32、FLOAT16</td>
+      <td>表示除法运算的第二个输入标量，对应公式中的`scalar`。V1为aclTensor；V2为aclScalar。数据类型与入参`x`具有一定对应关系：当`x`为FLOAT32、BFLOAT16时支持FLOAT32、DOUBLE，当`x`为FLOAT16时支持FLOAT16、DOUBLE。</td>
+      <td>FLOAT32、FLOAT16、DOUBLE</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>y</td>
       <td>输出</td>
-      <td>表示张量x除以张量scalar的输出张量列表，对应公式中的`y`。数据类型和数据格式与入参`x`的数据类型和数据格式一致，shape size大于等于入参`x`的shape size。该参数中所有Tensor的数据类型保持一致。</td>
+      <td>表示张量x除以标量scalar的输出张量列表，对应公式中的`y`。数据类型和数据格式与入参`x`的数据类型和数据格式一致，shape与入参`x`的shape一致。该参数中所有Tensor的数据类型保持一致。</td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
     </tr>
@@ -74,7 +74,9 @@
 
 ## 约束说明
 
-- 输出不支持非连续Tensor。
+- aclnn接口输出支持非连续Tensor。
+- `x`和`y`的TensorList长度必须相等；当二者均为空TensorList（长度为0）时按no-op处理：第一段接口返回成功，workspaceSize为0，不执行计算。
+- 数据格式：支持ND、NCHW、NHWC、HWCN、NDHWC、NCDHW；公开格式放行，私有格式不支持，第一段接口返回161002。
 
 ## 调用说明
 

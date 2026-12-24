@@ -99,7 +99,7 @@ aclnnStatus aclnnForeachDivScalarV2(
       <td>输入</td>
       <td>表示除法运算的第二个输入标量，对应公式中的`scalar`。</td>
       <td>数据类型与入参`x`的数据类型具有一定对应关系：<ul><li>当`x`的数据类型为FLOAT32、BFLOAT16时，数据类型支持FLOAT32、DOUBLE。</li>
-      <li>当`x`的数据类型为FLOAT16时，数据类型支持FLOAT16、DOUBLE。</li></ul></td>
+      <li>当`x`的数据类型为FLOAT16时，数据类型支持FLOAT16、DOUBLE。</li></ul>当`scalar`为DOUBLE时，内部转为FLOAT32（`x`为FLOAT32、BFLOAT16时）或FLOAT16（`x`为FLOAT16时）后参与计算。</td>
       <td>FLOAT32、FLOAT16、DOUBLE</td>
       <td>-</td>
       <td>-</td>
@@ -109,7 +109,7 @@ aclnnStatus aclnnForeachDivScalarV2(
       <td>out（aclTensorList*）</td>
       <td>输出</td>
       <td>表示张量x除以标量值scalar的输出张量列表，对应公式中的`y`。</td>
-      <td><ul><li>支持空Tensor。</li><li>该参数中所有Tensor的数据类型保持一致。</li><li>数据类型和数据格式与入参`x`的数据类型和数据格式一致，shape size大于等于入参`x`的shape size。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>该参数中所有Tensor的数据类型保持一致。</li><li>数据类型和数据格式与入参`x`的数据类型和数据格式一致，shape与入参`x`对应位置的Tensor完全一致。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>0-8</td>
@@ -163,18 +163,26 @@ aclnnStatus aclnnForeachDivScalarV2(
       <td>传入的x、scalar或out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="5">161002</td>
+      <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="7">161002</td>
       <td>x、scalar和out的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
       <td>x和out的数据类型不一致。</td></tr>
     <tr>
-      <td>x与out的shape不满足约束。</td></tr>
+      <td>x与out中对应位置的Tensor的shape不一致。</td></tr>
     <tr>
       <td>x或out中的Tensor的数据类型不一致。</td></tr>
     <tr>
-      <td>x或out中的Tensor维度超过8维。</td>
+      <td>x或out中的Tensor维度超过8维。</td></tr>
+    <tr>
+      <td>x和out的TensorList长度不一致。</td></tr>
+    <tr>
+      <td>x或out的TensorList中的元素为空指针。</td></tr>
+    <tr>
+      <td>ACLNN_ERR_INNER_TILING_ERROR</td>
+      <td>561002</td>
+      <td>x或out中单个Tensor列表的Tensor数量超过256。</td>
     </tr>
   </tbody></table>
 
@@ -223,6 +231,8 @@ aclnnStatus aclnnForeachDivScalarV2(
 
 ## 约束说明
 
+- `x`和`out`的TensorList长度必须相等；当二者均为空TensorList（长度为0）时按no-op处理：第一段接口返回成功，workspaceSize为0，不执行计算。
+- 数据格式：支持ND、NCHW、NHWC、HWCN、NDHWC、NCDHW；公开格式放行，私有格式不支持，第一段接口返回161002。
 - 确定性计算：
   - aclnnForeachDivScalarV2默认确定性实现。
 

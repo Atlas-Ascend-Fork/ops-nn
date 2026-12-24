@@ -239,3 +239,32 @@ TEST_F(l2_foreach_maximum_scalar_v2_test, accepts_contiguous_output_view_with_of
     uint64_t workspaceSize = 0;
     EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
 }
+
+TEST_F(l2_foreach_maximum_scalar_v2_test, accepts_256_tensor_list)
+{
+    auto scalar_desc = ScalarDesc(1.0);
+    auto x = TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto out = TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto xList = TensorListDesc(256, x);
+    auto outList = TensorListDesc(256, out);
+
+    auto ut = OP_API_UT(aclnnForeachMaximumScalarV2, INPUT(xList, scalar_desc), OUTPUT(outList));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+}
+
+TEST_F(l2_foreach_maximum_scalar_v2_test, rejects_257_tensor_list)
+{
+    auto scalar_desc = ScalarDesc(1.0);
+    auto x = TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto out = TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto xList = TensorListDesc(257, x);
+    auto outList = TensorListDesc(257, out);
+
+    auto ut = OP_API_UT(aclnnForeachMaximumScalarV2, INPUT(xList, scalar_desc), OUTPUT(outList));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+    ExpectError(
+        "EZ0023",
+        {{"param_names", "x, out"}, {"incorrect_nums", "257, 257"}, {"op_name", "aclnnForeachMaximumScalarV2"}});
+}

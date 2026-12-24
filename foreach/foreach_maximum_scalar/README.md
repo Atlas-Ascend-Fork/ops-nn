@@ -50,15 +50,15 @@
     <tr>
       <td>x</td>
       <td>输入</td>
-      <td>表示取最大值运算的输入张量列表，对应公式中的<code>x</code>。该参数中所有Tensor的数据类型保持一致。</td>
+      <td>表示进行取最大值运算的输入张量列表，对应公式中的<code>x</code>。该参数中所有Tensor的数据类型保持一致。</td>
       <td>FLOAT32、FLOAT16、INT32、BFLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>scalar</td>
       <td>输入</td>
-      <td>表示取最大值运算的输入张量，对应公式中的<code>scalar</code>。元素个数为1。数据类型与入参<code>x</code>的数据类型具有一定对应关系：当<code>x</code>的数据类型为FLOAT32、FLOAT16、INT32时，数据类型与<code>x</code>的数据类型保持一致；当<code>x</code>的数据类型为BFLOAT16时，数据类型支持FLOAT32。</td>
-      <td>FLOAT32、FLOAT16、INT32</td>
+      <td>表示取最大值运算的输入标量，对应公式中的<code>scalar</code>。V1为aclTensor，当<code>x</code>为FLOAT32、FLOAT16、INT32时数据类型与<code>x</code>一致，当<code>x</code>为BFLOAT16时支持FLOAT32；V2为aclScalar，当<code>x</code>为FLOAT32、BFLOAT16时支持FLOAT32、DOUBLE，当<code>x</code>为FLOAT16时支持FLOAT16、DOUBLE，当<code>x</code>为INT32时支持INT32、INT64。</td>
+      <td>FLOAT32、FLOAT16、INT32、DOUBLE、INT64</td>
       <td>ND</td>
     </tr>
     <tr>

@@ -90,7 +90,7 @@ aclnnStatus aclnnForeachAddcdivScalarList(
       <td>输入</td>
       <td>表示混合运算中加法的第一个输入张量列表。对应公式中的`x1`。</td>
       <td><ul><li>支持空Tensor。</li><li>该参数中所有Tensor的数据类型保持一致。</li><li>shape与入参`x2`、`x3`的shape一致。</li></ul></td>
-      <td>FLOAT、FLOAT16、BFLOAT16</td>
+      <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>-</td>
       <td>√</td>
@@ -100,7 +100,7 @@ aclnnStatus aclnnForeachAddcdivScalarList(
       <td>输入</td>
       <td>表示混合运算中除法的第一个输入张量列表。对应公式中的`x2`。</td>
       <td><ul><li>支持空Tensor。</li><li>该参数中所有Tensor的数据类型保持一致。</li><li>数据类型、数据格式和shape与入参`x1`一致。</li></ul></td>
-      <td>FLOAT、FLOAT16、BFLOAT16</td>
+      <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>-</td>
       <td>√</td>
@@ -110,7 +110,7 @@ aclnnStatus aclnnForeachAddcdivScalarList(
       <td>输入</td>
       <td>表示混合运算中除法的第二个输入张量列表。对应公式中的`x3`。</td>
      <td><ul><li>支持空Tensor。</li><li>该参数中所有Tensor的数据类型保持一致。</li><li>数据类型、数据格式和shape与入参`x1`一致。</li></ul></td>
-      <td>FLOAT、FLOAT16、BFLOAT16</td>
+      <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>-</td>
       <td>√</td>
@@ -120,7 +120,7 @@ aclnnStatus aclnnForeachAddcdivScalarList(
       <td>输入</td>
       <td>表示混合运算中乘法的第二个输入张量。对应公式中的`scalars`。</td>
       <td><ul><li>不支持空Tensor（`x1`为空TensorList时除外）。</li><li>元素个数与`x1`中Tensor的个数相等。</li><li>数据类型和数据格式与入参`x1`一致。</li></ul></td>
-      <td>FLOAT、FLOAT16、BFLOAT16</td>
+      <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>-</td>
       <td>√</td>
@@ -130,7 +130,7 @@ aclnnStatus aclnnForeachAddcdivScalarList(
       <td>输出</td>
       <td>表示混合运算的输出张量列表。对应公式中的`y`。</td>
       <td><ul><li>支持空Tensor。</li><li>该参数中所有Tensor的数据类型保持一致。</li><li>Tensor个数大于等于入参`x1`的Tensor个数，多出的Tensor不会被写入计算结果。</li><li>数据类型和数据格式与入参`x1`的数据类型和数据格式一致，shape size（元素总数）与`x1`对应位置的Tensor一致。</li></ul></td>
-      <td>FLOAT、FLOAT16、BFLOAT16</td>
+      <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>-</td>
       <td>√</td>
@@ -209,8 +209,8 @@ aclnnStatus aclnnForeachAddcdivScalarList(
       <td>out的Tensor个数小于入参`x1`的Tensor个数。</td>
     </tr>
     <tr>
-      <td>ACLNN_ERR_INNER_NULLPTR</td>
-      <td>561103</td>
+      <td>ACLNN_ERR_INNER_TILING_ERROR</td>
+      <td>561002</td>
       <td>单个Tensor列表中Tensor的数量超过256个。</td>
     </tr>
   </tbody></table>

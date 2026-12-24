@@ -70,14 +70,14 @@
     <tr>
       <td>scalar</td>
       <td>输入</td>
-      <td>表示混合运算中乘法的第二个输入张量，对应公式中的`scalar`。元素个数为1。数据类型支持FLOAT32、FLOAT16，且与入参`x1`的数据类型具有一定对应关系：当`x1`的数据类型为FLOAT32、FLOAT16时，数据类型与`x1`的数据类型保持一致；当`x1`的数据类型为BFLOAT16时，数据类型支持FLOAT32。</td>
-      <td>FLOAT32、FLOAT16</td>
+      <td>表示混合运算中乘法的第二个输入标量，对应公式中的`scalar`。V1为aclTensor；V2为aclScalar。数据类型与入参`x1`具有一定对应关系：V1当`x1`为FLOAT32、FLOAT16时数据类型与`x1`一致，当`x1`为BFLOAT16时支持FLOAT32；V2当`x1`为FLOAT32、BFLOAT16时支持FLOAT32、DOUBLE，当`x1`为FLOAT16时支持FLOAT16、DOUBLE。</td>
+      <td>FLOAT32、FLOAT16、DOUBLE</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>y</td>
       <td>输出</td>
-      <td>表示混合运算的输出张量列表，对应公式中的`y`。数据类型和数据格式与入参`x1`的数据类型和数据格式一致，shape与入参`x1`的shape一致。该参数中所有Tensor的数据类型保持一致。</td>
+      <td>表示混合运算的输出张量列表，对应公式中的`y`。数据类型和数据格式与入参`x1`的数据类型和数据格式一致；V1要求shape与入参`x1`一致，V2要求out的Tensor个数大于等于`x1`的Tensor个数，shape size大于等于入参`x1`的shape size。该参数中所有Tensor的数据类型保持一致。</td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
     </tr>
@@ -87,10 +87,13 @@
 
 ## 约束说明
 
-- 张量列表`x1`、`x2`、`x3`包含的Tensor个数必须相等，且与`y`的元素个数一致，单个Tensor列表中Tensor的数量不超过256个。
-- `x1`、`x2`、`x3`、`y`中每个Tensor的维度数不超过8且形状一致；`scalar`的维度数不超过8且元素个数为1。
+- 张量列表`x1`、`x2`、`x3`包含的Tensor个数必须相等；V1要求`y`的Tensor个数与`x1`一致，V2要求`y`的Tensor个数大于等于`x1`的Tensor个数，单个Tensor列表中Tensor的数量不超过256个。
+- `x1`、`x2`、`x3`、`y`中每个Tensor的维度数不超过8且形状一致；V1中`scalar`的维度数不超过8且元素个数为1。
+- V2的`scalar`为DOUBLE时，内部转为FLOAT32（`x1`为FLOAT32、BFLOAT16时）或FLOAT16（`x1`为FLOAT16时）后参与计算。
+- 数据格式：支持ND、NCHW、NHWC、HWCN、NDHWC、NCDHW；公开格式放行，私有格式不支持，第一段接口返回161002。
+- V2中当out的Tensor的shape size大于`x1`对应Tensor的shape size时，仅写入`x1`对应Tensor元素个数，多出的元素不会被写入计算结果。
 - 图模式（GE/IR）通路支持动态 Shape/Rank 标记：`-1` 表示动态维度、`-2` 表示动态 Rank，Host 推导按标记透传；执行前须完成具体化，各 Tensor 的维度必须为具体非负值（Tiling 对含负维标记的输入返回失败）。
-- 输出非连续Tensor支持情况：aclnnForeachAddcdivScalar（V1）支持非连续输出Tensor（内部自动转连续并写回）；aclnnForeachAddcdivScalarV2与图模式（IR）不支持非连续输出Tensor。
+- 输出非连续Tensor支持情况：aclnnForeachAddcdivScalar（V1）与aclnnForeachAddcdivScalarV2均支持非连续输出Tensor（内部自动转连续并写回）；图模式（IR）不支持非连续输出Tensor。
 
 ## 调用说明
 

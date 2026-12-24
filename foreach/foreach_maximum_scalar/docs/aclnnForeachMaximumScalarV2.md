@@ -23,6 +23,8 @@
 <!-- npu="910" id6 -->
 - <term>Atlas训练系列产品</term>：不支持
 <!-- end id6 -->
+- <term>KirinX90处理器系列产品</term>：支持
+- <term>Kirin9030处理器系列产品</term>：支持
 
 ## 功能说明
 
@@ -88,7 +90,7 @@ aclnnStatus aclnnForeachMaximumScalarV2(
     <tr>
       <td>x（const aclTensorList*）</td>
       <td>输入</td>
-      <td>表示取最大值运算的输入张量列表，对应公式中的<code>x</code>。</td>
+      <td>表示进行取最大值运算的输入张量列表，对应公式中的<code>x</code>。</td>
       <td><ul><li>支持空Tensor。</li><li>该参数中所有Tensor的数据类型保持一致。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16、INT32</td>
       <td>ND</td>
@@ -167,8 +169,8 @@ aclnnStatus aclnnForeachMaximumScalarV2(
         <td>传入的<code>x</code>、<code>scalar</code>、<code>out</code>中存在空指针。</td>
       </tr>
       <tr>
-        <td rowspan="9">ACLNN_ERR_PARAM_INVALID</td>
-        <td rowspan="9">161002</td>
+        <td rowspan="10">ACLNN_ERR_PARAM_INVALID</td>
+        <td rowspan="10">161002</td>
         <td><code>x</code>、<code>scalar</code>或<code>out</code>的数据类型不在支持范围内。</td>
       </tr>
       <tr>
@@ -194,6 +196,9 @@ aclnnStatus aclnnForeachMaximumScalarV2(
       </tr>
       <tr>
         <td><code>scalar</code>的有限值超出<code>x</code>对应数据类型的数值范围。</td>
+      </tr>
+      <tr>
+        <td><code>x</code>或<code>out</code>的TensorList长度超过256。</td>
       </tr>
     </tbody>
   </table>
@@ -246,6 +251,12 @@ aclnnStatus aclnnForeachMaximumScalarV2(
 - 支持非连续输入`x`和非连续输出`out`。
 
 - 输入张量列表`x`中Tensor的数量不超过256。
+
+- 空TensorList（长度为0）按no-op处理：当`x`和`out`均为空TensorList时，第一段接口返回成功，workspaceSize为0，不执行计算。
+
+- 数据格式：支持ND、NCHW、NHWC、HWCN、NDHWC、NCDHW；公开格式放行，私有格式不支持，第一段接口返回161002。
+
+- <term>KirinX90处理器系列产品</term>、<term>Kirin9030处理器系列产品</term>：x和y的数据类型不支持BFLOAT16。
 
 - 确定性计算：
   - aclnnForeachMaximumScalarV2默认确定性实现。

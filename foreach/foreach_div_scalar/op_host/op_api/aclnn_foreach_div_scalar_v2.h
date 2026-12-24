@@ -27,7 +27,7 @@ extern "C" {
  * @param [in]   x
  * 输入Tensor，数据类型支持FLOAT，FLOAT16，BFLOAT16。数据格式支持ND。
  * @param [in]   scalar
- * 输入Scalar，数据类型支持FLOAT。数据格式支持ND。
+ * 输入Scalar，数据类型支持FLOAT32、FLOAT16、DOUBLE。
  * @param [in]   out
  * 输出Tensor，数据类型支持FLOAT，FLOAT16，BFLOAT16。数据格式支持ND。
  * @param [out]  workspaceSize   返回用户需要在npu device侧申请的workspace大小。

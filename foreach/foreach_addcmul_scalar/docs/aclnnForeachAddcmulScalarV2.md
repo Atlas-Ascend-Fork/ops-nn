@@ -203,8 +203,8 @@ aclnnStatus aclnnForeachAddcmulScalarV2(
       <td>传入的x1、x2、x3、scalar或out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="5">161002</td>
+      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="6">161002</td>
       <td>x1、x2、x3、scalar或out的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
@@ -220,9 +220,7 @@ aclnnStatus aclnnForeachAddcmulScalarV2(
       <td>x1、x2、x3或out中的Tensor维度超过8维。</td>
     </tr>
     <tr>
-      <td rowspan="1">ACLNN_ERR_INNER_TILING_ERROR</td>
-      <td rowspan="1">561002</td>
-      <td>x1、x2、x3或out的TensorList中Tensor个数超过256。</td>
+      <td>x1、x2、x3、out的TensorList中Tensor个数超过256。</td>
     </tr>
   </tbody></table>
 
@@ -274,6 +272,8 @@ aclnnStatus aclnnForeachAddcmulScalarV2(
 - 确定性计算：
   - aclnnForeachAddcmulScalarV2默认确定性实现。
 - aclnn接口的x1、x2、x3、out为运行时张量，维度为0-8，不支持负维（-1/-2）。
+- 空TensorList（长度为0）按no-op处理：当x1、x2、x3、out均为空TensorList时，第一段接口返回成功，workspaceSize为0，不执行计算。
+- 数据格式：支持ND、NCHW、NHWC、HWCN、NDHWC、NCDHW；公开格式放行，私有格式不支持，第一段接口返回161002。
 - 张量位的NaN/±Inf/-0.0/subnormal输入未做特殊处理，遵循IEEE 754 浮点语义；有限极值输入下中间量溢出或0×inf可能产生 ±Inf/NaN；计算按 (x2×x3)×scalar + x1 求值，不保证与其他结合顺序逐位一致。
 
 ## 调用示例

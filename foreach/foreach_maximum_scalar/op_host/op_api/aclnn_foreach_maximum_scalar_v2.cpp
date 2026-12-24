@@ -27,6 +27,8 @@
 
 using namespace op;
 
+static constexpr uint64_t MAX_TENSOR_COUNT = 256;
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -141,6 +143,17 @@ static inline bool CheckDtypeValid(const aclTensorList* maximumScalarV2Self, con
 
 static inline bool CheckShapeValid(const aclTensorList* maximumScalarV2Self, const aclTensorList* out)
 {
+    // 单个 TensorList 最多 256 个 Tensor（与同族 aclnnForeachAddScalarV2 一致）
+    if (maximumScalarV2Self->Size() > MAX_TENSOR_COUNT || out->Size() > MAX_TENSOR_COUNT) {
+        const auto counts = std::to_string(maximumScalarV2Self->Size()) + ", " + std::to_string(out->Size());
+        const char* reason = "Each tensor list must have at most 256 tensors";
+        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "%s, but got %s.", reason, counts.c_str());
+        REPORT_PREDEFINED_ERR_MSG(
+            "EZ0023", (std::vector<const char*>{"param_names", "op_name", "incorrect_nums", "reason"}),
+            (std::vector<const char*>{"x, out", "aclnnForeachMaximumScalarV2", counts.c_str(), reason}));
+        return false;
+    }
+
     // tensor 维度检查
     for (uint64_t j = 0; j < maximumScalarV2Self->Size(); j++) {
         OP_CHECK_MAX_DIM((*maximumScalarV2Self)[j], MAX_SUPPORT_DIMS_NUMS, return false);

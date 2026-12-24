@@ -121,7 +121,7 @@ aclnnStatus aclnnForeachAddcdivScalarV2(
       <td>scalar（aclScalar*）</td>
       <td>输入</td>
       <td>表示混合运算中乘法的第二个输入标量。对应公式中的`scalar`。</td>
-      <td>数据类型与入参`x1`的数据类型具有一定对应关系：<ul><li>当`x1`的数据类型为FLOAT32、BFLOAT16时，数据类型支持FLOAT32、DOUBLE。</li><li>当`x1`的数据类型为FLOAT16时，数据类型支持FLOAT16、DOUBLE。</li></ul></td>
+      <td>数据类型与入参`x1`的数据类型具有一定对应关系：<ul><li>当`x1`的数据类型为FLOAT32、BFLOAT16时，数据类型支持FLOAT32、DOUBLE。</li><li>当`x1`的数据类型为FLOAT16时，数据类型支持FLOAT16、DOUBLE。</li></ul>当`scalar`为DOUBLE时，内部转为FLOAT32（`x1`为FLOAT32、BFLOAT16时）或FLOAT16（`x1`为FLOAT16时）后参与计算。</td>
       <td>FLOAT32、FLOAT16、DOUBLE</td>
       <td>-</td>
       <td>-</td>
@@ -185,8 +185,8 @@ aclnnStatus aclnnForeachAddcdivScalarV2(
       <td>传入的x1、x2、x3、scalar、out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="7">161002</td>
+      <td rowspan="9">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="9">161002</td>
       <td>x1、x2、x3、scalar和out的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
@@ -206,6 +206,17 @@ aclnnStatus aclnnForeachAddcdivScalarV2(
     </tr>
     <tr>
       <td>x1、x2、x3、out的数据格式不在支持的范围之内。</td>
+    </tr>
+    <tr>
+      <td>x1、x2、x3的Tensor列表长度不一致；out的Tensor列表长度小于x1的Tensor列表长度。</td>
+    </tr>
+    <tr>
+      <td>x1、x2、x3或out的TensorList中存在空指针Tensor。</td>
+    </tr>
+    <tr>
+      <td>ACLNN_ERR_INNER_TILING_ERROR</td>
+      <td>561002</td>
+      <td>x1、x2、x3或out中单个Tensor列表的Tensor数量超过256。</td>
     </tr>
   </tbody></table>
 
@@ -255,6 +266,8 @@ aclnnStatus aclnnForeachAddcdivScalarV2(
 ## 约束说明
 
 - `x1`、`x2`、`x3`的Tensor列表长度必须一致，`out`的Tensor数量必须大于等于`x1`的Tensor数量，单个Tensor列表中Tensor的数量不超过256个。
+- 数据格式：支持ND、NCHW、NHWC、HWCN、NDHWC、NCDHW；公开格式放行，私有格式不支持，第一段接口返回161002。
+- 当out中单个Tensor的shape size大于`x1`对应Tensor的shape size时，仅写入`x1`对应Tensor的元素个数，多出的元素不会被写入计算结果。
 - 确定性计算：
   - aclnnForeachAddcdivScalarV2默认确定性实现。
 

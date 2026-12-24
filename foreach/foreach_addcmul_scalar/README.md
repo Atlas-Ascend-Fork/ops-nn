@@ -70,8 +70,8 @@
     <tr>
       <td>scalar</td>
       <td>输入</td>
-      <td>表示混合运算中乘法的第一个输入张量，对应公式中的`scalar`。元素个数为1。</td>
-      <td>FLOAT32、FLOAT16、INT32</td>
+      <td>表示混合运算中乘法的第一个输入标量，对应公式中的`scalar`。V1为aclTensor，数据类型支持FLOAT32、FLOAT16、INT32；V2为aclScalar，当`x1`为FLOAT32、BFLOAT16时支持FLOAT32、DOUBLE，当`x1`为FLOAT16时支持FLOAT16、DOUBLE，当`x1`为INT32时支持INT32、INT64。</td>
+      <td>FLOAT32、FLOAT16、INT32、DOUBLE、INT64</td>
       <td>ND</td>
     </tr>
     <tr>
@@ -84,12 +84,11 @@
   </tbody></table>
 
 - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：
-  - 当`x1`的数据类型为FLOAT32、FLOAT16、INT32时，`scalar`数据类型与`x1`的数据类型保持一致。
-  - 当`x1`的数据类型为BFLOAT16时，`scalar`数据类型支持FLOAT32。
+  - V1：当`x1`的数据类型为FLOAT32、FLOAT16、INT32时，`scalar`数据类型与`x1`的数据类型保持一致；当`x1`的数据类型为BFLOAT16时，`scalar`数据类型支持FLOAT32。
+  - V2：当`x1`的数据类型为FLOAT32、BFLOAT16时，`scalar`数据类型支持FLOAT32、DOUBLE；当`x1`的数据类型为FLOAT16时，`scalar`数据类型支持FLOAT16、DOUBLE；当`x1`的数据类型为INT32时，`scalar`数据类型支持INT32、INT64。
 - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：
-  - 当`x1`的数据类型为FLOAT32、INT32时，`scalar`数据类型与`x1`的数据类型保持一致。
-  - 当`x1`的数据类型为BFLOAT16时，`scalar`数据类型支持FLOAT32。
-  - 当`x1`的数据类型为FLOAT16时，`scalar`数据类型支持FLOAT16；若需使用FLOAT32标量，请使用aclnnForeachAddcmulScalarV2。
+  - V1：当`x1`的数据类型为FLOAT32、INT32时，`scalar`数据类型与`x1`的数据类型保持一致；当`x1`的数据类型为BFLOAT16时，`scalar`数据类型支持FLOAT32；当`x1`的数据类型为FLOAT16时，`scalar`数据类型支持FLOAT16。
+  - V2：当`x1`的数据类型为FLOAT32、BFLOAT16时，`scalar`数据类型支持FLOAT32、DOUBLE；当`x1`的数据类型为FLOAT16时，`scalar`数据类型支持FLOAT16、FLOAT32、DOUBLE；当`x1`的数据类型为INT32时，`scalar`数据类型支持INT32、INT64。
 
 - <term>Kirin X90处理器系列产品</term>、<term>Kirin 9030处理器系列产品</term>：不支持BFLOAT16。
 
@@ -97,11 +96,12 @@
 
 - 图模式（Kernel）输出不支持非连续Tensor；aclnn 接口支持非连续输出。
 - aclnn 接口的 x1、x2、x3、out 为运行时张量，维度为 0-8，不支持负维（-1/-2）；图模式声明支持动态 shape/rank。
-- x1、x2、x3、y 列表至少包含 1 个 Tensor。
+- 空TensorList（长度为0）按no-op处理：当x1、x2、x3、y均为空TensorList时，第一段接口返回成功、workspaceSize为0，不执行计算。
+- 数据格式：支持ND、NCHW、NHWC、HWCN、NDHWC、NCDHW；公开格式放行，私有格式不支持，第一段接口返回161002。
 - Kernel（图模式）单成员 Tensor 的维度上限为 8。
 - 张量位的 NaN/±Inf/-0.0/subnormal 输入未做特殊处理，遵循 IEEE 754 浮点语义；有限极值输入下中间量溢出或 0×inf 可能产生 ±Inf/NaN；计算按 (x2×x3)×scalar + x1 求值，不保证与其他结合顺序逐位一致。
-- 空Tensor成员：aclnnForeachAddcmulScalar（V1）的x1、x2、x3、out支持成员空Tensor（元素个数为0）；aclnnForeachAddcmulScalarV2不支持空Tensor。
-- 上述长度、dtype、shape等约束，以及aclnnForeachAddcmulScalarV2的空Tensor约束，在aclnn接口路径下返回ACLNN_ERR_PARAM_INVALID（161002）；图模式（Kernel）与算子直调由tiling统一校验，失败返回tiling错误（对应ACLNN_ERR_INNER_TILING_ERROR语义）。
+- 空Tensor成员：aclnnForeachAddcmulScalar（V1）与aclnnForeachAddcmulScalarV2的x1、x2、x3、out均支持成员空Tensor（元素个数为0）。
+- 上述长度、dtype、shape等约束，在aclnn接口路径下返回ACLNN_ERR_PARAM_INVALID（161002）；图模式（Kernel）与算子直调由tiling统一校验，失败返回tiling错误（对应ACLNN_ERR_INNER_TILING_ERROR语义）。
 
 ## 调用说明
 
