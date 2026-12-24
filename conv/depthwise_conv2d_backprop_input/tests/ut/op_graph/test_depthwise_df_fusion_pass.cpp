@@ -68,6 +68,25 @@ void SetPlatform(const std::string& soc)
     PlatformInfoManager::Instance().SetOptionalCompilationInfo(optionalInfo);
 }
 
+EsTensorHolder CreateTrainingShapeConstant(EsGraphBuilder& builder, const std::vector<int64_t>& values)
+{
+    auto* graph = builder.GetCGraphBuilder()->GetGraph();
+    auto node = CompliantNodeBuilder(graph)
+                    .OpType("Constant")
+                    .Name("input_size_constant")
+                    .IrDefOutputs({{"y", CompliantNodeBuilder::kEsIrOutputRequired, ""}})
+                    .InstanceOutputDataType("y", DT_INT64)
+                    .InstanceOutputShape("y", {static_cast<int64_t>(values.size())})
+                    .InstanceOutputFormat("y", FORMAT_ND)
+                    .Build();
+    TensorDesc desc;
+    EXPECT_EQ(node.GetOutputDesc(0, desc), GRAPH_SUCCESS);
+    const auto* data = reinterpret_cast<const uint8_t*>(values.data());
+    Tensor value(desc, std::vector<uint8_t>(data, data + values.size() * sizeof(int64_t)));
+    EXPECT_EQ(node.SetAttr("value", value), GRAPH_SUCCESS);
+    return EsTensorHolder(builder.GetCGraphBuilder()->GetTensorHolderFromNode(node, 0));
+}
+
 EsTensorHolder CreateDepthwiseConv2DBpInputDNode(EsGraphBuilder& builder, const char* opType,
                                                  const EsTensorHolder& filter, const EsTensorHolder& outBackprop,
                                                  std::vector<int64_t> strides, std::vector<int64_t> pads,
@@ -499,6 +518,49 @@ TEST_F(DepthwiseDfFusionPassTest, unknownRankDedyConstInputSizeFail)
     EXPECT_EQ(pass.Run(graph, ctx), GRAPH_NOT_CHANGED);
     EXPECT_FALSE(CheckNodeExists(graph, "Conv2DBackpropInput"));
     ExpectFirstError("EZ0015", "Parameter out_backprop of DepthwiseDfFusionPass");
+}
+
+// Constant has the same unknown-rank constraint as Const in the training graph.
+TEST_F(DepthwiseDfFusionPassTest, unknownRankDedyConstantInputSizeFail)
+{
+    InitErrMgr();
+    auto builder = EsGraphBuilder("unknownRankDedyConstantInputSizeFail");
+    auto inputSize = CreateTrainingShapeConstant(builder, {2, 32, 32, 32});
+    auto filter = builder.CreateInput(0, "filter", DT_FLOAT16, FORMAT_HWCN, {3, 3, 32, 1});
+    auto outBackprop = builder.CreateInput(1, "out_backprop", DT_FLOAT16, FORMAT_NCHW, {-2});
+    auto y = CreateDepthwiseConv2DBpInputNode(builder, "DepthwiseConv2DBackpropInput", inputSize, filter, outBackprop,
+                                              {1, 1, 2, 2}, {1, 1, 1, 1}, {1, 1, 1, 1}, 32, "NCHW", DT_FLOAT16, {-2},
+                                              FORMAT_NCHW);
+    std::shared_ptr<Graph> graph = builder.BuildAndReset({y});
+    CustomPassContext ctx;
+    ops::DepthwiseDfFusionPass pass({AscendString("DepthwiseConv2DBackpropInput")});
+    EXPECT_EQ(pass.Run(graph, ctx), GRAPH_NOT_CHANGED);
+    EXPECT_FALSE(CheckNodeExists(graph, "Conv2DBackpropInput"));
+    ExpectFirstError("EZ0015", "Parameter out_backprop of DepthwiseDfFusionPass");
+}
+
+TEST_F(DepthwiseDfFusionPassTest, knownRankDedyConstantInputSizeSuccess)
+{
+    auto builder = EsGraphBuilder("knownRankDedyConstantInputSizeSuccess");
+    auto inputSize = CreateTrainingShapeConstant(builder, {2, 32, 32, 32});
+    auto filter = builder.CreateInput(0, "filter", DT_FLOAT16, FORMAT_HWCN, {3, 3, 32, 1});
+    auto outBackprop = builder.CreateInput(1, "out_backprop", DT_FLOAT16, FORMAT_NCHW, {2, 32, 16, 16});
+    auto y = CreateDepthwiseConv2DBpInputNode(builder, "DepthwiseConv2DBackpropInput", inputSize, filter, outBackprop,
+                                              {1, 1, 2, 2}, {1, 1, 1, 1}, {1, 1, 1, 1}, 32, "NCHW", DT_FLOAT16,
+                                              {2, 32, 32, 32}, FORMAT_NCHW);
+    std::shared_ptr<Graph> graph = builder.BuildAndReset({y});
+    CustomPassContext ctx;
+    ops::DepthwiseDfFusionPass pass({AscendString("DepthwiseConv2DBackpropInput")});
+    EXPECT_EQ(pass.Run(graph, ctx), SUCCESS);
+    EXPECT_TRUE(CheckNodeExists(graph, "Conv2DBackpropInput"));
+    for (auto node : graph->GetAllNodes()) {
+        AscendString type;
+        if (node.GetType(type) == GRAPH_SUCCESS && type == "Conv2DBackpropInput") {
+            TensorDesc desc;
+            ASSERT_EQ(node.GetInputDesc(1, desc), GRAPH_SUCCESS);
+            EXPECT_EQ(desc.GetShape().GetDims(), std::vector<int64_t>({3, 3, 1, 32}));
+        }
+    }
 }
 
 // 校验规格：D算子input_size为属性（视为const），out_backprop不支持[-2]，不融合

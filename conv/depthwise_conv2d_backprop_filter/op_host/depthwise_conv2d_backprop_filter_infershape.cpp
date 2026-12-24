@@ -80,18 +80,20 @@ static ge::graphStatus InferShape4DepthwiseConv2DBackpropFilter(gert::InferShape
     auto y_shape = context->GetOutputShape(0);
     OP_CHECK_IF(y_shape == nullptr, CUBE_INNER_ERR_REPORT(context->GetNodeName(), "y shape is null"),
                 return ge::GRAPH_FAILED);
-    y_shape->SetDimNum(kConv2dDimSizeLimit);
+    const auto& filterSizeShape = filter_size_tensor->GetOriginShape();
+    if (!IsStaticShape(filterSizeShape)) {
+        Ops::Base::SetUnknownShape(kConv2dDimSizeLimit, *y_shape);
+        return ge::GRAPH_SUCCESS;
+    }
+    const auto elementCount = filterSizeShape.GetShapeSize();
+    OP_CHECK_IF(
+        elementCount != kConv2dDimSizeLimit,
+        OP_LOGE_FOR_INVALID_SHAPEDIM(context->GetNodeName(), "filter_size", std::to_string(elementCount).c_str(),
+                                     std::to_string(kConv2dDimSizeLimit).c_str()),
+        return ge::GRAPH_FAILED);
 
-    auto is_const_tensor = [](const gert::Tensor* t) -> bool {
-        if (t == nullptr) {
-            return false;
-        }
-        if (t->GetAddr() == nullptr) {
-            return t->GetShapeSize() == 0;
-        }
-        return true;
-    };
-    if (is_const_tensor(filter_size_tensor)) {
+    y_shape->SetDimNum(kConv2dDimSizeLimit);
+    if (IsConstSizeTensor(filter_size_tensor)) {
         const auto dtype = filter_size_tensor->GetDataType();
         if (dtype == ge::DT_INT32) {
             const auto data = filter_size_tensor->GetData<int32_t>();

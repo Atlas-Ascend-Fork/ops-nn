@@ -68,6 +68,25 @@ void SetPlatform(const std::string& soc)
     PlatformInfoManager::Instance().SetOptionalCompilationInfo(optionalInfo);
 }
 
+EsTensorHolder CreateShapeConstant(EsGraphBuilder& builder, const char* type, const std::vector<int64_t>& values)
+{
+    auto* graph = builder.GetCGraphBuilder()->GetGraph();
+    auto node = CompliantNodeBuilder(graph)
+                    .OpType(type)
+                    .Name("filter_size_constant")
+                    .IrDefOutputs({{"y", CompliantNodeBuilder::kEsIrOutputRequired, ""}})
+                    .InstanceOutputDataType("y", DT_INT64)
+                    .InstanceOutputShape("y", {static_cast<int64_t>(values.size())})
+                    .InstanceOutputFormat("y", FORMAT_ND)
+                    .Build();
+    TensorDesc desc;
+    EXPECT_EQ(node.GetOutputDesc(0, desc), GRAPH_SUCCESS);
+    const auto* data = reinterpret_cast<const uint8_t*>(values.data());
+    Tensor value(desc, std::vector<uint8_t>(data, data + values.size() * sizeof(int64_t)));
+    EXPECT_EQ(node.SetAttr("value", value), GRAPH_SUCCESS);
+    return EsTensorHolder(builder.GetCGraphBuilder()->GetTensorHolderFromNode(node, 0));
+}
+
 EsTensorHolder CreateDepthwiseConv2DBpFilterDNode(EsGraphBuilder& builder, const char* opType, const EsTensorHolder& x,
                                                   const EsTensorHolder& outBackprop, std::vector<int64_t> strides,
                                                   std::vector<int64_t> pads, std::vector<int64_t> dilations,
@@ -258,6 +277,46 @@ TEST_F(DepthwiseDwMulFusionPassTest, dynamicNonConstFilterSizeFail)
     ops::DepthwiseDwMulFusionPass pass({AscendString("DepthwiseConv2DBackpropFilter")});
     EXPECT_EQ(pass.Run(graph, ctx), GRAPH_NOT_CHANGED);
     EXPECT_FALSE(CheckNodeExists(graph, "Conv2DBackpropFilter"));
+}
+
+// GE may convert Const to Constant during training-graph preparation.
+TEST_F(DepthwiseDwMulFusionPassTest, dynamicConstAndConstantFilterSizeSuccess)
+{
+    for (const char* type : {"Const", "Constant"}) {
+        SCOPED_TRACE(type);
+        auto builder = EsGraphBuilder("dynamicConstFilterSizeSuccess");
+        auto x = builder.CreateInput(0, "x", DT_FLOAT16, FORMAT_NCHW, {2, 32, 16, 16});
+        auto filterSize = CreateShapeConstant(builder, type, {1, 32, 3, 3});
+        auto outBackprop = builder.CreateInput(1, "out_backprop", DT_FLOAT16, FORMAT_NCHW, {2, 32, 16, 16});
+        auto y = CreateDepthwiseConv2DBpFilterNode(builder, "DepthwiseConv2DBackpropFilter", x, filterSize, outBackprop,
+                                                   {1, 1, 1, 1}, {1, 1, 1, 1}, {1, 1, 1, 1}, 32, "NCHW", DT_FLOAT,
+                                                   {1, 32, 3, 3}, FORMAT_NCHW);
+        std::shared_ptr<Graph> graph = builder.BuildAndReset({y});
+        CustomPassContext ctx;
+        ops::DepthwiseDwMulFusionPass pass({AscendString("DepthwiseConv2DBackpropFilter")});
+        EXPECT_EQ(pass.Run(graph, ctx), SUCCESS);
+        EXPECT_FALSE(CheckNodeExists(graph, "DepthwiseConv2DBackpropFilter"));
+        EXPECT_TRUE(CheckNodeExists(graph, "Conv2DBackpropFilter"));
+        bool checkedInput = false;
+        for (auto node : graph->GetAllNodes()) {
+            AscendString nodeType;
+            if (node.GetType(nodeType) != GRAPH_SUCCESS || nodeType != "Conv2DBackpropFilter") {
+                continue;
+            }
+            TensorDesc desc;
+            ASSERT_EQ(node.GetOutputDesc(0, desc), GRAPH_SUCCESS);
+            EXPECT_EQ(desc.GetShape().GetDims(), std::vector<int64_t>({32, 1, 3, 3}));
+            auto input = node.GetInDataNodesAndPortIndexs(1).first;
+            ASSERT_NE(input, nullptr);
+            AscendString inputType;
+            ASSERT_EQ(input->GetType(inputType), GRAPH_SUCCESS);
+            EXPECT_STREQ(inputType.GetString(), type);
+            Tensor value;
+            EXPECT_EQ(input->GetAttr("value", value), GRAPH_SUCCESS);
+            checkedInput = true;
+        }
+        EXPECT_TRUE(checkedInput);
+    }
 }
 
 // 对齐1.0信息库校验(input1.valueDepend=required)：filter_size非Const输入不融合

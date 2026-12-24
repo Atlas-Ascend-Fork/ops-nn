@@ -74,7 +74,7 @@ bool DepthwiseDfFusionPass::GetResizeDepthwiseFilterShape(std::vector<int64_t>& 
     return true;
 }
 
-// 动态算子的input_size由Const节点输入时视为const
+// 动态算子的 input_size 可由 Const 或训练图中可能出现的 Constant 节点输入。
 bool DepthwiseDfFusionPass::IsInputSizeConst(const GNode& matchedNode) const
 {
     if (!isDynamic) {
@@ -85,7 +85,8 @@ bool DepthwiseDfFusionPass::IsInputSizeConst(const GNode& matchedNode) const
         return false;
     }
     AscendString inputSizeNodeType;
-    return inputSizeNode->GetType(inputSizeNodeType) == GRAPH_SUCCESS && inputSizeNodeType == "Const";
+    return inputSizeNode->GetType(inputSizeNodeType) == GRAPH_SUCCESS &&
+           (inputSizeNodeType == "Const" || inputSizeNodeType == "Constant");
 }
 
 bool DepthwiseDfFusionPass::ValidateFilterShapePositive()
@@ -137,7 +138,7 @@ bool DepthwiseDfFusionPass::ValidateFilterDesc(const GNode& matchedNode)
                 OP_LOGD(GetNodeType().GetString(), "ValidateFilterShapePositive failed"), return false);
     if (isArchAfter35) {
         // input_size是否const仅在动态场景有意义(D算子input_size为属性恒为const)；
-        // TensorDesc不含const信息，需经节点查producer是否Const，故在调用侧求值后传入
+        // TensorDesc不含const信息，需通过 producer 的节点类型判断，故在调用侧求值后传入
         const bool isInputSizeConst = !isDynamic || IsInputSizeConst(matchedNode);
         OP_CHECK_IF(!ValidateArch35Descs(isInputSizeConst),
                     OP_LOGE(GetNodeType().GetString(), "ValidateArch35Descs failed"), return false);

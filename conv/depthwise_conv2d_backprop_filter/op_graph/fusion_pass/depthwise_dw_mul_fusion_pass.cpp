@@ -126,13 +126,14 @@ bool DepthwiseDwMulFusionPass::MeetRequirements(const GNode& matchedNode)
     isArchAfter35 = ConvBackpropFusionUtilsPass::IsArchAfter35();
     OP_CHECK_IF(!GetNodeDesc(matchedNode), OP_LOGE(GetNodeType().GetString(), "GetNodeDesc failed"), return false);
     if (isDynamic) {
-        // input1.valueDepend=required)：动态算子filter_size输入必须为Const节点
+        // input1.valueDepend=required：接受 Const 及训练图中可能出现的 Constant。
         auto filterSizeProducer = matchedNode.GetInDataNodesAndPortIndexs(FILTER_SIZE_INDEX_DYN);
         AscendString producerType;
-        OP_CHECK_IF(
-            filterSizeProducer.first == nullptr || (filterSizeProducer.first->GetType(producerType) == GRAPH_SUCCESS &&
-                                                    std::string(producerType.GetString()) != "Const"),
-            OP_LOGD(GetNodeType().GetString(), "filter_size must be a Const input, skip fusion"), return false);
+        OP_CHECK_IF(filterSizeProducer.first == nullptr ||
+                        filterSizeProducer.first->GetType(producerType) != GRAPH_SUCCESS ||
+                        (producerType != "Const" && producerType != "Constant"),
+                    OP_LOGD(GetNodeType().GetString(), "filter_size must be a Const or Constant input, skip fusion"),
+                    return false);
     }
     OP_CHECK_IF(!ValidateFilterDesc(matchedNode), OP_LOGD(GetNodeType().GetString(), "ValidateFilterDesc failed"),
                 return false);
