@@ -8,13 +8,26 @@
 
 import argparse
 import sys
+from pathlib import Path
 
 import numpy as np
 
 
+def read_float32(path):
+    data = Path(path).read_bytes()
+    if len(data) % np.dtype(np.float32).itemsize:
+        print(f"Invalid float32 data length in {path}: {len(data)} bytes")
+        return None
+    return np.frombuffer(data, dtype=np.float32)
+
+
 def compare(actual_path, golden_path, rtol, atol, name):
-    actual = np.fromfile(actual_path, dtype=np.float32)
-    golden = np.fromfile(golden_path, dtype=np.float32)
+    actual = read_float32(actual_path)
+    if actual is None:
+        return False
+    golden = read_float32(golden_path)
+    if golden is None:
+        return False
     if actual.shape != golden.shape:
         print(f"{name} shape mismatch: actual={actual.shape}, golden={golden.shape}")
         return False

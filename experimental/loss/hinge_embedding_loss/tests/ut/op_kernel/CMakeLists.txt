@@ -15,4 +15,17 @@ if((UT_TEST_ALL OR OP_KERNEL_UT) AND NOT UT_DONE)
     AddOpTestCase(hinge_embedding_loss "ascend910B1"
         "-DDTYPE_INPUT=float -DDTYPE_TARGET=float -DDTYPE_LOSS=float"
         "${hinge_embedding_loss_tiling_files}")
+
+    if(TARGET opkernel_hinge_embedding_loss)
+        set(compare_test "${PROJECT_SOURCE_DIR}/experimental/loss/gaussian_nll_loss/tests/ut/test_loss_compare_data.py")
+        set(compare_stamp "${CMAKE_CURRENT_BINARY_DIR}/hinge_embedding_loss_compare.stamp")
+        add_custom_command(OUTPUT "${compare_stamp}"
+            COMMAND "${ASCEND_PYTHON_EXECUTABLE}" "${compare_test}" LossCompareTest.test_hinge_embedding_loss
+            COMMAND "${CMAKE_COMMAND}" -E touch "${compare_stamp}"
+            DEPENDS "${compare_test}" "${CMAKE_CURRENT_SOURCE_DIR}/hinge_embedding_loss_data/compare_data.py"
+            COMMENT "Checking hinge_embedding_loss comparison script"
+            VERBATIM)
+        add_custom_target(check_hinge_embedding_loss_compare_data DEPENDS "${compare_stamp}")
+        add_dependencies(opkernel_hinge_embedding_loss check_hinge_embedding_loss_compare_data)
+    endif()
 endif()

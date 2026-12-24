@@ -8,8 +8,17 @@
 
 import argparse
 import sys
+from pathlib import Path
 
 import numpy as np
+
+
+def read_float32(path):
+    data = Path(path).read_bytes()
+    if len(data) % np.dtype(np.float32).itemsize:
+        print(f"Invalid float32 data length in {path}: {len(data)} bytes")
+        return None
+    return np.frombuffer(data, dtype=np.float32)
 
 
 def main():
@@ -19,8 +28,12 @@ def main():
     parser.add_argument("--rtol", type=float, required=True)
     parser.add_argument("--atol", type=float, required=True)
     args = parser.parse_args()
-    actual = np.fromfile(args.actual, dtype=np.float32)
-    golden = np.fromfile(args.golden, dtype=np.float32)
+    actual = read_float32(args.actual)
+    if actual is None:
+        return 1
+    golden = read_float32(args.golden)
+    if golden is None:
+        return 1
     if actual.shape != golden.shape or not np.allclose(
         actual, golden, rtol=args.rtol, atol=args.atol
     ):
