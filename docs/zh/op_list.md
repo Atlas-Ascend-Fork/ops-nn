@@ -4479,6 +4479,16 @@
     <td>LRN（Local Response Normalization，局部响应归一化），对4-D NCHW输入按通道窗口执行跨通道（ACROSS_CHANNELS）归一化。</td>
   </tr>
   <tr>
+    <td>norm</td>
+    <td><a href="../../norm/lrn_grad/README.md">lrn_grad</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✗</td>
+    <td>✓</td>
+    <td>AI Core</td>
+    <td>LRNGrad（LRN反向梯度）：对4-D NCHW输入沿通道窗口计算LRN的反向梯度，语义与TensorFlow LRNGrad一致。</td>
+  </tr>
+  <tr>
     <td>optim</td>
     <td><a href="../../optim/advance_step/README.md">advance_step</a></td>
     <td>✓</td>

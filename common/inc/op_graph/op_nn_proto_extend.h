@@ -2480,43 +2480,6 @@ currently supported.
     .OP_END_FACTORY_REG(LayerNormUpdate)
 
     /**
-    * @brief Computes the gradient for Local Response Normalization .
-
-    * @par Inputs:
-    * @li grads: A 4D Tensor of type float16 or float32.
-    * @li x: A 4D Tensor of type float16 or float32.
-    * @li y: A 4D Tensor of type float16 or float32 .
-
-    * @par Attributes:
-    * @li depth_radius: An optional int, specifying the half-width of the
-    * normalization window. Defaults to "5".
-    * @li bias: An optional float32. An offset, usually > 0 to avoid dividing by 0.
-    * Defaults to "1".
-    * @li alpha: An optional float32. A scaling factor, usually positive.
-    * Defaults to "1".
-    * @li beta: An optional float32. An exponent. Defaults to "0.5" .
-
-    * @par Outputs:
-    * z: A Tensor. Has the same type and shape as "grads" .
-
-    * @attention Constraints:
-    * "x" and "y" must have the same shape and type as "grads" .
-
-    * @par Third-party framework compatibility
-    * Compatible with the TensorFlow operator LRNGrad.
-    */
-    REG_OP(LRNGrad)
-    .INPUT(grads, TensorType({DT_FLOAT16, DT_FLOAT}))
-    .INPUT(x, TensorType({DT_FLOAT16, DT_FLOAT}))
-    .INPUT(y, TensorType({DT_FLOAT16, DT_FLOAT}))
-    .OUTPUT(z, TensorType({DT_FLOAT16, DT_FLOAT}))
-    .ATTR(depth_radius, Int, 5)
-    .ATTR(bias, Float, 1.0)
-    .ATTR(alpha, Float, 1.0)
-    .ATTR(beta, Float, 0.5)
-    .OP_END_FACTORY_REG(LRNGrad)
-
-    /**
      * @brief Calculate the loss. Creates a criterion that optimizes a two-class classification
      * logistic loss between input_x and input_y (containing 1 or -1).
 

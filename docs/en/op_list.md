@@ -5801,6 +5801,16 @@ All operator categories and operators provided by the project are as follows:
     <td>LRN (local response normalization): normalizes a 4-D NCHW input across a channel window (ACROSS_CHANNELS).</td>
   </tr>
   <tr>
+    <td>norm</td>
+    <td><a href="../../norm/lrn_grad/README_en.md">lrn_grad</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✗</td>
+    <td>✓</td>
+    <td>AI Core</td>
+    <td>LRNGrad (LRN backward gradient): computes the backward gradient of LRN over the channel window of a 4-D NCHW input, aligned with TensorFlow LRNGrad.</td>
+  </tr>
+  <tr>
     <td>rnn</td>
       <td><a href="../../rnn/single_layer_lstm_grad/README_en.md">single_layer_lstm_grad</a></td>
       <td>✓</td>
