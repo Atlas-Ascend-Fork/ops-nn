@@ -1978,11 +1978,18 @@ static aclnnStatus BasicParamsCheck(const aclTensor* x, const aclTensor* weight,
     return ACLNN_SUCCESS;
 }
 
+static inline bool CreateContiguous(const aclTensor*& contiguousTensor, aclOpExecutor* executor);
+
 static inline bool CreateTransposedView(const aclTensor*& contiguousTensor, aclOpExecutor* executor)
 {
     // 创建一个连续的Tensor，其ViewShape是输入Tensor ViewShape后两维度的转置
-    if (contiguousTensor == nullptr || contiguousTensor->GetViewShape().GetDimNum() == 1) {
+    if (contiguousTensor == nullptr) {
         return true;
+    }
+    // 1维Tensor无转置语义：非连续(如narrow/slice/expand视图)时须连续化拷贝，否则会原样透传给
+    // 按连续排布取址的kernel，导致静默精度错误；已连续时Contiguous原样返回，无额外开销
+    if (contiguousTensor->GetViewShape().GetDimNum() == 1) {
+        return CreateContiguous(contiguousTensor, executor);
     }
     contiguousTensor = executor->CreateView(contiguousTensor, SwapLastTwoDimValue(contiguousTensor->GetViewShape()),
                                             contiguousTensor->GetViewOffset());

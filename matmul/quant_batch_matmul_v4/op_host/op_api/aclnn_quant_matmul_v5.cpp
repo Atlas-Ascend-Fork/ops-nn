@@ -10,6 +10,7 @@
 
 #include <cmath>
 #include <dlfcn.h>
+#include <utility>
 #include "matmul/common/op_host/log_format_util.h"
 #include "matmul/common/op_host/op_api/matmul_util.h"
 #include "matmul/common/op_host/op_api/quant_matmul_util.h"
@@ -1069,7 +1070,8 @@ static aclnnStatus TransposeAndTransDataForInputs(const aclTensor*& x1, const ac
     return ACLNN_SUCCESS;
 }
 
-static inline bool MxScaleContiguousProcess(const aclTensor*& mxScaleTensor, aclOpExecutor* executor)
+static inline bool MxScaleContiguousProcess(const aclTensor*& mxScaleTensor, bool matrixViewTransposed,
+                                            aclOpExecutor* executor)
 {
     if (mxScaleTensor == nullptr || mxScaleTensor->GetViewShape().GetDimNum() < MX_SCALE_MAX_DIM) {
         OP_LOGD("MX scale tensors do not require contiguous conversion.");
@@ -1080,8 +1082,13 @@ static inline bool MxScaleContiguousProcess(const aclTensor*& mxScaleTensor, acl
     int64_t lastDim = mxScaleTensor->GetViewShape().GetDim(dimNum - 1);
     int64_t lastSecondDim = mxScaleTensor->GetViewShape().GetDim(dimNum - PENULTIMATE_DIM);
     int64_t lastThirdDim = mxScaleTensor->GetViewShape().GetDim(dimNum - 3); // 3: 倒数第3维
-    if (mxScaleTensor->GetViewStrides()[dimNum - 3] == lastDim &&            // 3： 倒数第3维
-        mxScaleTensor->GetViewStrides()[dimNum - PENULTIMATE_DIM] == lastDim * lastThirdDim) {
+    const auto& strides = mxScaleTensor->GetViewStrides();
+    const int64_t rowStride = strides[dimNum - MX_SCALE_MAX_DIM];
+    const int64_t colStride = strides[dimNum - PENULTIMATE_DIM];
+    // The two MX values may occupy separate planes or be sliced together with the matrix axes.
+    const bool stridedPair = matrixViewTransposed && strides[dimNum - 1] != 1;
+    if ((rowStride == lastDim || stridedPair) && rowStride > 0 && colStride % rowStride == 0 &&
+        colStride / rowStride == lastThirdDim) {
         int64_t tmpNxD = lastDim * lastSecondDim * lastThirdDim;
         transposeFlag = true;
         // 4：batch维度从倒数第4维起
@@ -1097,10 +1104,21 @@ static inline bool MxScaleContiguousProcess(const aclTensor*& mxScaleTensor, acl
         }
     }
     if (transposeFlag) {
-        op::Shape swapedShape = mxScaleTensor->GetViewShape();
-        swapedShape.SetDim(dimNum - PENULTIMATE_DIM, lastThirdDim);
-        swapedShape.SetDim(dimNum - 3, lastSecondDim); // 3： 倒数第3维
-        mxScaleTensor = executor->CreateView(mxScaleTensor, swapedShape, mxScaleTensor->GetViewOffset());
+        op::Shape swappedShape = mxScaleTensor->GetViewShape();
+        swappedShape.SetDim(dimNum - PENULTIMATE_DIM, lastThirdDim);
+        swappedShape.SetDim(dimNum - MX_SCALE_MAX_DIM, lastSecondDim);
+        auto swappedView = executor->CreateView(mxScaleTensor, swappedShape, mxScaleTensor->GetViewOffset());
+        CHECK_RET(swappedView != nullptr, false);
+        // A shape-only view is sufficient only for adjacent E8M0 values. The copy needs the full storage span.
+        if (strides[dimNum - 1] != 1) {
+            op::Strides swappedStrides = strides;
+            std::swap(swappedStrides[dimNum - MX_SCALE_MAX_DIM], swappedStrides[dimNum - PENULTIMATE_DIM]);
+            swappedView->SetStorageShape(mxScaleTensor->GetStorageShape());
+            swappedView->SetViewStrides(swappedStrides);
+            mxScaleTensor = Ops::NN::ContiguousMxScale(swappedView, executor);
+        } else {
+            mxScaleTensor = swappedView;
+        }
     } else {
         mxScaleTensor = Ops::NN::ContiguousMxScale(mxScaleTensor, executor);
     }
@@ -1170,40 +1188,26 @@ static aclnnStatus PreMatmulCalcProcess(TupleInput& inputTensors, TupleQuant& qu
     }
 
     bool tempTransposeValue = false;
+    const bool originalTransposeX1 = transposeX1;
     OP_CHECK(TensorContiguousProcess(x1, transposeX1, executor),
              OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
                                     "Check TensorContiguousProcess(x1, transposeX1, executor) failed."),
              return ACLNN_ERR_INNER_NULLPTR);
-    if (x1Scale != nullptr) {
-        if (IsMicroScaling(x1Scale, x2Scale) && (IsFp4Input(x1, x2) || IsFp8Input(x1, x2) || isA8W4Float(x1, x2))) {
-            OP_CHECK(MxScaleContiguousProcess(x1Scale, executor),
-                     OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
-                                            "Check MxScaleContiguousProcess(x1Scale, executor) failed."),
-                     return ACLNN_ERR_INNER_NULLPTR);
-        } else if (IsHifp4(x1, x2)) {
-            OP_CHECK(MxScaleContiguousProcess(x1Scale, executor),
-                     OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
-                                            "Check MxScaleContiguousProcess(x1Scale, executor) failed."),
-                     return ACLNN_ERR_INNER_NULLPTR);
-        } else {
-            OP_CHECK(
-                TensorContiguousProcess(x1Scale, tempTransposeValue, executor),
-                OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
-                                       "Check TensorContiguousProcess(x1Scale, tempTransposeValue, executor) failed."),
-                return ACLNN_ERR_INNER_NULLPTR);
-        }
-    }
-    if (IsMicroScaling(x1Scale, x2Scale) && (IsFp4Input(x1, x2) || IsFp8Input(x1, x2) || isA8W4Float(x1, x2))) {
-        OP_CHECK(MxScaleContiguousProcess(x2Scale, executor),
-                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
-                                        "Check MxScaleContiguousProcess(x2Scale, executor) failed."),
+    const bool useMxScale = IsHifp4(x1, x2) || (IsMicroScaling(x1Scale, x2Scale) &&
+                                                (IsFp4Input(x1, x2) || IsFp8Input(x1, x2) || isA8W4Float(x1, x2)));
+    if (useMxScale) {
+        // x1 has already been normalized, whereas WeightNZCaseProcess handles x2 below.
+        OP_CHECK(MxScaleContiguousProcess(x1Scale, originalTransposeX1 != transposeX1, executor),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "Failed to prepare x1Scale."),
                  return ACLNN_ERR_INNER_NULLPTR);
-    } else if (IsHifp4(x1, x2)) {
-        OP_CHECK(MxScaleContiguousProcess(x2Scale, executor),
-                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
-                                        "Check MxScaleContiguousProcess(x2Scale, executor) failed."),
+        OP_CHECK(MxScaleContiguousProcess(x2Scale, IsTransposeLastTwoDims(x2), executor),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "Failed to prepare x2Scale."),
                  return ACLNN_ERR_INNER_NULLPTR);
     } else {
+        OP_CHECK(TensorContiguousProcess(x1Scale, tempTransposeValue, executor),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                                        "Check TensorContiguousProcess(x1Scale, tempTransposeValue, executor) failed."),
+                 return ACLNN_ERR_INNER_NULLPTR);
         OP_CHECK(TensorContiguousProcess(x2Scale, tempTransposeValue, executor),
                  OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
                                         "Check TensorContiguousProcess(x2Scale, tempTransposeValue, executor) failed."),

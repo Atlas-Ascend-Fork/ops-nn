@@ -197,6 +197,12 @@ void GetXWeightInputShape(WeightQuantBatchMatmulInfo& matmulInfo, const gert::St
     matmulInfo.nSize = static_cast<uint64_t>(matmulInfo.transB ? weightFirstDim : weightLastDim);
 }
 
+static const gert::Shape& GetAntiQuantViewShape(const gert::StorageShape* shape)
+{
+    // scale 和 offset 至少一维。部分 tiling 上下文只填充 storage，未设置的 origin 会被当成标量。
+    return shape->GetOriginShape().GetDimNum() == 0 ? shape->GetStorageShape() : shape->GetOriginShape();
+}
+
 void GetInputs(WeightQuantBatchMatmulInfo& matmulInfo, const gert::TilingContext* context)
 {
     size_t idx = 0;
@@ -213,10 +219,8 @@ void GetInputs(WeightQuantBatchMatmulInfo& matmulInfo, const gert::TilingContext
     }
     GetXWeightInputShape(matmulInfo, xShape, weightShape, biasShape);
 
-    if (CheckOptionalInputByShape(antiQuantOffsetShape)) {
-        matmulInfo.hasAntiQuantOffset = true;
-    }
-    size_t antiQuantScaleShapeSize = static_cast<size_t>(antiQuantScaleShape->GetStorageShape().GetShapeSize());
+    matmulInfo.hasAntiQuantOffset = CheckOptionalInputByShape(antiQuantOffsetShape);
+    size_t antiQuantScaleShapeSize = static_cast<size_t>(GetAntiQuantViewShape(antiQuantScaleShape).GetShapeSize());
     if (matmulInfo.antiQuantScaleDtype == ge::DT_FLOAT8_E8M0 || matmulInfo.bDtype == Ops::NN::DT_HIFLOAT4) {
         matmulInfo.antiQuantType = QuantType::MX;
     } else {
@@ -488,8 +492,9 @@ bool CheckInputShape(WeightQuantBatchMatmulInfo* inputParams, const gert::Storag
 
 bool CheckAntiQuantScaleShape(WeightQuantBatchMatmulInfo* inputParams, const gert::StorageShape* antiQuantScaleShape)
 {
-    size_t antiQuantScaleDimNum = antiQuantScaleShape->GetStorageShape().GetDimNum();
-    size_t antiQuantScaleShapeSize = static_cast<size_t>(antiQuantScaleShape->GetStorageShape().GetShapeSize());
+    const auto& scaleShape = GetAntiQuantViewShape(antiQuantScaleShape);
+    size_t antiQuantScaleDimNum = scaleShape.GetDimNum();
+    size_t antiQuantScaleShapeSize = static_cast<size_t>(scaleShape.GetShapeSize());
     OP_TILING_CHECK(antiQuantScaleDimNum > MM_SHAPE_LEN_ND,
                     OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
                         inputParams->opName, "antiquantScale", std::to_string(antiQuantScaleDimNum).c_str(),
@@ -506,10 +511,9 @@ bool CheckAntiQuantScaleShape(WeightQuantBatchMatmulInfo* inputParams, const ger
                 expectShape.AppendDim(static_cast<int64_t>(kNum));
                 expectShape.AppendDim(static_cast<int64_t>(inputParams->nSize));
             }
-            OP_TILING_CHECK(expectShape != antiQuantScaleShape->GetStorageShape(),
+            OP_TILING_CHECK(expectShape != scaleShape,
                             OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
-                                inputParams->opName, "antiquantScale",
-                                Ops::Base::ToString(antiQuantScaleShape->GetStorageShape()).c_str(),
+                                inputParams->opName, "antiquantScale", Ops::Base::ToString(scaleShape).c_str(),
                                 ("the shape of antiquantScale must be " + Ops::Base::ToString(expectShape)).c_str()),
                             return false);
             if (inputParams->antiQuantScaleDtype == ge::DT_FLOAT8_E8M0) {
@@ -539,9 +543,7 @@ bool CheckAntiQuantScaleShape(WeightQuantBatchMatmulInfo* inputParams, const ger
 bool CheckAntiQuantOffsetShape(WeightQuantBatchMatmulInfo* inputParams, const gert::StorageShape* antiQuantScaleShape,
                                const gert::StorageShape* antiQuantOffsetShape)
 {
-    if (CheckOptionalInputByShape(antiQuantOffsetShape)) {
-        inputParams->hasAntiQuantOffset = true;
-    }
+    inputParams->hasAntiQuantOffset = CheckOptionalInputByShape(antiQuantOffsetShape);
     if (inputParams->hasAntiQuantOffset) {
         OP_TILING_CHECK(
             inputParams->bDtype == ge::DT_FLOAT4_E2M1 || inputParams->bDtype == ge::DT_FLOAT8_E4M3FN ||
@@ -551,14 +553,14 @@ bool CheckAntiQuantOffsetShape(WeightQuantBatchMatmulInfo* inputParams, const ge
             return false);
     }
     if (inputParams->hasAntiQuantOffset) {
-        OP_TILING_CHECK(
-            antiQuantScaleShape->GetStorageShape() != antiQuantOffsetShape->GetStorageShape(),
-            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(inputParams->opName, "antiquantScale, antiquantOffset",
-                                                  (Ops::Base::ToString(antiQuantScaleShape->GetStorageShape()) + ", " +
-                                                   Ops::Base::ToString(antiQuantOffsetShape->GetStorageShape()))
-                                                      .c_str(),
-                                                  "the shape of antiquantScale and antiquantOffset must be the same"),
-            return false);
+        const auto& scaleShape = GetAntiQuantViewShape(antiQuantScaleShape);
+        const auto& offsetShape = GetAntiQuantViewShape(antiQuantOffsetShape);
+        OP_TILING_CHECK(scaleShape != offsetShape,
+                        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                            inputParams->opName, "antiquantScale, antiquantOffset",
+                            (Ops::Base::ToString(scaleShape) + ", " + Ops::Base::ToString(offsetShape)).c_str(),
+                            "the shape of antiquantScale and antiquantOffset must be the same"),
+                        return false);
     }
     return true;
 }
@@ -728,7 +730,7 @@ bool CheckShape(gert::TilingContext* context, WeightQuantBatchMatmulInfo* inputP
     // not yet support empty tensor for input
     OP_TILING_CHECK(xShape->GetStorageShape().GetShapeSize() == 0 ||
                         weightShape->GetStorageShape().GetShapeSize() == 0 ||
-                        antiQuantScaleShape->GetStorageShape().GetShapeSize() == 0,
+                        GetAntiQuantViewShape(antiQuantScaleShape).GetShapeSize() == 0,
                     OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(inputParams->opName, "x, weight, antiquantScale", "empty",
                                                           "empty tensor is not supported"),
                     return false);

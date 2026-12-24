@@ -703,6 +703,41 @@ TEST_F(l2_QuantBatchMatmulV5_test_dav3510, expanded_grouped_matrix_and_scale_mat
     }
 }
 
+TEST_F(l2_QuantBatchMatmulV5_test_dav3510, transposed_mx_matrix_accepts_strided_scale_pairs)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    const TensorDesc x1({32, 128}, ACL_FLOAT8_E4M3FN, ACL_FORMAT_ND);
+    const TensorDesc x2({128, 64}, ACL_FLOAT8_E4M3FN, ACL_FORMAT_ND);
+    const TensorDesc transposedX1({32, 128}, ACL_FLOAT8_E4M3FN, ACL_FORMAT_ND, {1, 32}, 0, {128, 32});
+    const TensorDesc transposedX2({128, 64}, ACL_FLOAT8_E4M3FN, ACL_FORMAT_ND, {1, 128}, 0, {64, 128});
+    const TensorDesc x1Scale({32, 2, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND);
+    const TensorDesc x2Scale({2, 64, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND);
+    const TensorDesc out({32, 64}, ACL_FLOAT16, ACL_FORMAT_ND);
+
+    // Match the MX view ST cases. Both scale views start five elements into their storage.
+    constexpr int64_t SCALE_OFFSET = 5;
+    struct Case {
+        const char* name;
+        vector<int64_t> stridesA, stridesB;
+        int64_t storageA, storageB;
+    };
+    const Case cases[] = {
+        {"broadcast", {2, 64, 0}, {2, 4, 0}, 133, 261},
+        {"separate planes", {1, 32, 64}, {1, 2, 128}, 133, 261},
+        {"strided slice", {2, 64, 128}, {2, 4, 256}, 261, 517},
+    };
+    for (const auto& c : cases) {
+        SCOPED_TRACE(c.name);
+        const TensorDesc scaleA({32, 2, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND, c.stridesA, SCALE_OFFSET, {c.storageA});
+        const TensorDesc scaleB({2, 64, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND, c.stridesB, SCALE_OFFSET, {c.storageB});
+        uint64_t workspace = 0;
+        EXPECT_EQ(QueryBroadcastWorkspace(transposedX1, x2, &scaleA, x2Scale, out, MX_GROUP_SIZE, workspace),
+                  ACLNN_SUCCESS);
+        EXPECT_EQ(QueryBroadcastWorkspace(x1, transposedX2, &x1Scale, scaleB, out, MX_GROUP_SIZE, workspace),
+                  ACLNN_SUCCESS);
+    }
+}
+
 TEST_F(l2_QuantBatchMatmulV5_test_dav3510, expanded_mx_only_folds_axes_shared_by_matrix_and_scale)
 {
     op::NpuArchManager archManager(Ops::Base::DAV_3510);

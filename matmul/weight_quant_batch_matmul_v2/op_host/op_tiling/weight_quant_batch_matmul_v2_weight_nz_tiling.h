@@ -135,4 +135,4 @@ private:
 };
 
 } // namespace optiling
-#endif // WEIGHT_QUANT_BATCH_MATMUL_V2_TILING_H
+#endif // WEIGHT_QUANT_BATCH_MATMUL_V2_WEIGHT_NZ_TILING_H

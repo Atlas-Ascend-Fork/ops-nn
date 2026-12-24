@@ -38,7 +38,6 @@ using AscendC::ONE_BLK_SIZE;
 using AscendC::SetFlag;
 using AscendC::TBuf;
 using AscendC::TEventID;
-using AscendC::TPipe;
 using AscendC::VECTOR_REG_WIDTH;
 using AscendC::WaitFlag;
 namespace Reg = AscendC::Reg;
@@ -59,7 +58,7 @@ public:
                                             __gm__ xType* antiQuantOffset, __gm__ float* perTokenScale,
                                             __gm__ float* perChannelScale, __gm__ float* bias,
                                             const bool weightL2Cacheable);
-    __aicore__ inline void Init(TPipe* tPipe);
+    __aicore__ inline void Init();
     __aicore__ inline void InitKCG(uint32_t antiQuantGroupSize, bool hasBias,
                                    const LocalTensor<xType>& ubHighBitTotalBuffer, uint64_t highBitUbOffset);
     __aicore__ inline void WaitVToMTE2();
@@ -207,7 +206,7 @@ BasicBlockLibVectorAntiQuantCompute<xType, wType, antiQuantScaleType, yType, wqm
 template <typename xType, typename wType, typename antiQuantScaleType, typename yType, const WqmmConfig& wqmmConfig,
           const VecAntiQuantConfig& vecConfig>
 __aicore__ inline void
-BasicBlockLibVectorAntiQuantCompute<xType, wType, antiQuantScaleType, yType, wqmmConfig, vecConfig>::Init(TPipe* tPipe)
+BasicBlockLibVectorAntiQuantCompute<xType, wType, antiQuantScaleType, yType, wqmmConfig, vecConfig>::Init()
 {
     if constexpr (wqmmConfig.antiQuantType == QuantType::MX) {
         InitMX();

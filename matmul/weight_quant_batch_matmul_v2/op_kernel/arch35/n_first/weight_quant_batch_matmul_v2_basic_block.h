@@ -89,7 +89,7 @@ __aicore__ inline void WeightQuantMatmulBasicBlock<xType, wType, antiQuantScaleT
     if ASCEND_IS_AIC {
         cubeCompute_.Init(totalSize, weightL1Space, aPreloadSize, matmulTiling, tPipe);
     } else {
-        vectorCompute_.Init(tPipe);
+        vectorCompute_.Init();
     }
 }
 

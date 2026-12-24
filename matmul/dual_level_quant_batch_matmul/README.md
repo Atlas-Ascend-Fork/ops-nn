@@ -4,6 +4,7 @@
 
 | 产品                                                         |  是否支持   |
 | :----------------------------------------------------------- |:-------:|
+| <term>Ascend 960DT系列产品</term>                             |    √    |
 | <term>Ascend 950PR&950DT系列产品</term>                             |    √    |
 | <term>Atlas A3系列产品</term>    |    ×    |
 | <term>Atlas A2系列产品</term> |    ×    |
@@ -83,7 +84,7 @@
   </tr>
   <tr>
     <td>bias</td>
-    <td>输入</td>
+    <td>可选输入</td>
     <td>矩阵乘运算后累加的偏置，对应公式中的bias。</td>
     <td>FLOAT32</td>
     <td>ND</td>

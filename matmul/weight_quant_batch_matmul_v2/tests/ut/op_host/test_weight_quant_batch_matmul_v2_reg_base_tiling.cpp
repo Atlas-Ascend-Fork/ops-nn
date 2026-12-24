@@ -39,6 +39,42 @@ class TestWeightQuantBatchMatmulV2RegBaseTiling
 using namespace ge;
 using namespace optiling;
 
+TEST(WeightQuantBatchMatmulV2ScaleShape, ViewAndStorage)
+{
+    WeightQuantBatchMatmulInfo info{};
+    info.opName = "WeightQuantBatchMatmulV2";
+    info.nSize = 96;
+    gert::StorageShape scale;
+    gert::StorageShape offset;
+    scale.MutableStorageShape() = gert::Shape({96});
+    offset.MutableStorageShape() = gert::Shape({96});
+    ASSERT_TRUE(CheckAntiQuantShape(&info, &scale, &offset));
+    EXPECT_EQ(info.antiQuantType, QuantType::PER_CHANNEL);
+
+    scale.MutableOriginShape() = gert::Shape({1});
+    offset.MutableOriginShape() = gert::Shape({1});
+    offset.MutableStorageShape() = gert::Shape({192});
+    ASSERT_TRUE(CheckAntiQuantShape(&info, &scale, &offset));
+    EXPECT_EQ(info.antiQuantType, QuantType::PER_TENSOR);
+
+    offset.MutableOriginShape() = gert::Shape({96});
+    EXPECT_FALSE(CheckAntiQuantShape(&info, &scale, &offset));
+
+    // 复用同一份 tiling 信息时，缺省 offset 必须清除上一次输入的标志。
+    offset.MutableOriginShape() = gert::Shape({1});
+    ASSERT_TRUE(CheckAntiQuantShape(&info, &scale, &offset));
+    ASSERT_TRUE(info.hasAntiQuantOffset);
+    offset.MutableStorageShape() = gert::Shape({0});
+    offset.MutableOriginShape() = gert::Shape({0});
+    ASSERT_TRUE(CheckAntiQuantShape(&info, &scale, &offset));
+    EXPECT_FALSE(info.hasAntiQuantOffset);
+
+    scale.MutableOriginShape() = gert::Shape({96});
+    ASSERT_TRUE(CheckAntiQuantShape(&info, &scale, nullptr));
+    EXPECT_EQ(info.antiQuantType, QuantType::PER_CHANNEL);
+    EXPECT_FALSE(info.hasAntiQuantOffset);
+}
+
 static void SplitStr2Vec(const string& input, const string& delimiter, vector<string>& output)
 {
     auto delimiterLen = delimiter.size();

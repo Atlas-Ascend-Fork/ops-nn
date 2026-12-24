@@ -185,4 +185,4 @@ __aicore__ inline void WeightQuantBatchMatmulV2WeightNzKernel<xType, wType, bias
 }
 } // namespace WeightQuantBatchMatmulV2
 
-#endif // WEIGHT_QUANT_BATCHMATMUL_V2_WEIGHT_NZ_H
+#endif // WEIGHT_QUANT_BATCHMATMUL_V2_WEIGHT_NZ_PERFORMANCE_H

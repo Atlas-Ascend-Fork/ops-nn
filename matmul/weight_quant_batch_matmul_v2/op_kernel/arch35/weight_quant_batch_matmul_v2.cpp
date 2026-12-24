@@ -198,7 +198,6 @@ __global__ __aicore__ void weight_quant_batch_matmul_v2(GM_ADDR x, GM_ADDR weigh
                SUB_ALGORITHM == WQBMMV2_SUB_ALGO_N_FIRST_BASIC_BLOCK) {
 #if defined(A16) && (defined(WQBMMV2_S4) || (defined(WQBMMV2_S8) && defined(WEIGHT_ND)) || defined(WEIGHT_F8_INPUT) || \
                      defined(MICROSCALING))
-        AscendC::TPipe tPipe;
         InvokeKernel<TEMPLATE_CUSTOM, TRANS_A, TRANS_B, ANTIQUANT_TYPE, HAS_ANTIQUANT_OFFSET, IS_BIAS_FP32,
                      IS_WEIGHT_NZ>(KERNEL_PARAMS);
 #endif
@@ -223,7 +222,7 @@ __global__ __aicore__ void weight_quant_batch_matmul_v2(GM_ADDR x, GM_ADDR weigh
                   API_CONSTEXPR == WQBMMV2_DEFAULT && !TRANS_A && !IS_WEIGHT_NZ && !HAS_BIAS &&
                   QUANT_TYPE == WQBMMV2_QUANT_TYPE_NONE) {
         KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_MIX_AIC_1_1);
-        AscendC::TPipe tPipe;
+        AscendC::InitSocState();
         WeightQuantBatchMatmulV2::InvokeBlazeB8Kernel<TEMPLATE_CUSTOM, TRANS_A, TRANS_B, ANTIQUANT_TYPE,
                                                       HAS_ANTIQUANT_OFFSET, IS_BIAS_FP32, IS_WEIGHT_NZ>(
             x, weight, antiquantScale, antiquantOffset, quantScale, quantOffset, bias, y, workspace, tiling);

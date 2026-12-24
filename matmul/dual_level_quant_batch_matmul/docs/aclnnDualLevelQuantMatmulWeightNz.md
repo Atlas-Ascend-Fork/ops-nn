@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id7 -->
+- <term>Ascend 960DT系列产品</term>：支持
+<!-- end id7 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
@@ -117,11 +120,12 @@ aclnnStatus aclnnDualLevelQuantMatmulWeightNz(
             <li>不支持空Tensor。</li>
             <li>仅支持转置。</li>
             <li>要求使用INT8数据类型传入，一个INT8数据包含2个float4_e2m1数据。</li>
+            <li>逻辑视图为二维，FRACTAL_NZ存储形状为四维。</li>
           </ul>
         </td>
-        <td>FLOAT4_E2M1</td>
+        <td>INT8</td>
         <td>FRACTAL_NZ</td>
-        <td>4</td>
+        <td>2</td>
         <td>-</td>
       </tr>
       <tr>
@@ -306,8 +310,8 @@ aclnnStatus aclnnDualLevelQuantMatmulWeightNz(
         <td>传入的x1、x2、x1Level0Scale、x1Level1Scale、x2Level0Scale、x2Level1Scale或out是空指针。</td>
       </tr>
       <tr>
-        <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
-        <td rowspan="4">161002</td>
+        <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
+        <td rowspan="5">161002</td>
         <td>x1、x2、x1Level0Scale、x1Level1Scale、x2Level0Scale、x2Level1Scale是空Tensor。</td>
       </tr>
       <tr>
@@ -318,6 +322,14 @@ aclnnStatus aclnnDualLevelQuantMatmulWeightNz(
       </tr>
       <tr>
         <td>传入的level0GroupSize或level1GroupSize不满足校验条件。</td>
+      </tr>
+      <tr>
+        <td>传入的transposeX1为true或transposeX2为false。</td>
+      </tr>
+      <tr>
+        <td>ACLNN_ERR_RUNTIME_ERROR</td>
+        <td>361001</td>
+        <td>当前接口不支持该设备架构。</td>
       </tr>
     </tbody></table>
 
@@ -364,6 +376,8 @@ aclnnStatus aclnnDualLevelQuantMatmulWeightNz(
   aclnnStatus：返回状态码，具体参见[aclnn返回码](../../../docs/zh/context/aclnn_return_code.md)。
 
 ## 约束说明
+
+  当transposeX1为false时，x1的K轴长度必须为偶数。
 
   确定性计算：aclnnDualLevelQuantMatmulWeightNz默认确定性实现。
 
