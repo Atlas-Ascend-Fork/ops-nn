@@ -499,3 +499,41 @@ TEST_F(FusedLinearCrossEntropyLossGradTiling, fused_linear_cross_entropy_loss_gr
     TilingTest("FusedLinearCrossEntropyLossGrad", true, input, weight, softmax, target_mask, masked_target, grad_output,
                logits_max, sum_exp_logits, grad_input, grad_weight, ge::DT_FLOAT16, ge::DT_INT32, ge::DT_BOOL, status);
 }
+
+// ===== mem_friendly 边界: BT/V/H 超过 INT32_MAX 时须在 uint32 窄化前拒绝（与 arch35 CheckShapeBounds 对齐）=====
+TEST_F(FusedLinearCrossEntropyLossGradTiling,
+       fused_linear_cross_entropy_loss_grad_mem_friendly_tiling_oversized_dims_failed)
+{
+    const int64_t overInt32Max = static_cast<int64_t>(0x7FFFFFFFULL) + 1; // INT32_MAX + 1
+    struct OversizedDimCase {
+        int64_t bt;
+        int64_t h;
+        int64_t v;
+        const char* tag;
+    };
+    const std::vector<OversizedDimCase> cases = {
+        {overInt32Max, 4096, 19392, "BT=INT32_MAX+1"},
+        {8192, 4096, overInt32Max, "V=INT32_MAX+1"},
+        {8192, overInt32Max, 19392, "H=INT32_MAX+1"},
+        {(1LL << 32) + 8192, 4096, 19392, "BT=2^32+8192"}, // 窄化后为 8192
+        {8192, 4096, (1LL << 32) + 19392, "V=2^32+19392"}, // 窄化后为 19392
+        {8192, (1LL << 32) + 4096, 19392, "H=2^32+4096"},  // 窄化后为 4096
+    };
+    for (const auto& c : cases) {
+        SCOPED_TRACE(c.tag);
+        std::initializer_list<int64_t> grad_output = {c.bt};
+        std::initializer_list<int64_t> input = {c.bt, c.h};
+        std::initializer_list<int64_t> weight = {c.v, c.h};
+        std::initializer_list<int64_t> target_mask = {c.bt};
+        std::initializer_list<int64_t> masked_target = {c.bt};
+        std::initializer_list<int64_t> logits_max = {c.bt};
+        std::initializer_list<int64_t> sum_exp_logits = {c.bt};
+        std::initializer_list<int64_t> softmax = {c.bt, c.v};
+        std::initializer_list<int64_t> grad_input = {c.bt, c.h};
+        std::initializer_list<int64_t> grad_weight = {c.v, c.h};
+
+        TilingTest("FusedLinearCrossEntropyLossGrad", true, input, weight, softmax, target_mask, masked_target,
+                   grad_output, logits_max, sum_exp_logits, grad_input, grad_weight, ge::DT_FLOAT16, ge::DT_INT32,
+                   ge::DT_BOOL, ge::GRAPH_FAILED);
+    }
+}

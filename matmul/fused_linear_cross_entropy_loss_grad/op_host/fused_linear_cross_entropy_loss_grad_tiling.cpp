@@ -25,6 +25,9 @@
 
 namespace optiling {
 
+// 维度上限，与 arch35 CheckShapeBounds 保持一致（TCubeTiling 等 int32 字段的承载上限）
+constexpr uint64_t SHAPE_DIM_MAX = 0x7FFFFFFFULL; // INT32_MAX
+
 static ge::graphStatus HighPerfTilingFunc(gert::TilingContext* context)
 {
     FusedLinearCrossEntropyLossGradHighPerfTilingData tiling;
@@ -369,6 +372,32 @@ static void CalcUBUsage(uint32_t ubByteSize, uint32_t H, uint32_t& mmAccumRowOne
     }
 }
 
+// 与 arch35 CheckShapeBounds 对齐：在 uint32 窄化前拒绝超过 INT32_MAX 的维度，
+// 避免 BT/V/H 截断后按错误尺寸做切分与 workspace 计算
+static bool CheckMemFriendlyShapeBounds(const gert::TilingContext* context, uint64_t btSize, uint64_t vSize,
+                                        uint64_t hSize)
+{
+    if (btSize > SHAPE_DIM_MAX) {
+        Ops::NN::ReportMatmulParamError(
+            context->GetNodeName(),
+            "[FusedLinearCrossEntropyLossGrad] grad.size(0) greater than 2147483647 is not supported now.");
+        return false;
+    }
+    if (vSize > SHAPE_DIM_MAX) {
+        Ops::NN::ReportMatmulParamError(
+            context->GetNodeName(),
+            "[FusedLinearCrossEntropyLossGrad] weight.size(0) greater than 2147483647 is not supported now.");
+        return false;
+    }
+    if (hSize > SHAPE_DIM_MAX) {
+        Ops::NN::ReportMatmulParamError(
+            context->GetNodeName(),
+            "[FusedLinearCrossEntropyLossGrad] weight.size(1) greater than 2147483647 is not supported now.");
+        return false;
+    }
+    return true;
+}
+
 static ge::graphStatus MemFriendlyTilingFunc(gert::TilingContext* context)
 {
     FusedLinearCrossEntropyLossGradMemFriendlyTilingData tiling;
@@ -392,9 +421,15 @@ static ge::graphStatus MemFriendlyTilingFunc(gert::TilingContext* context)
     auto gradShape = context->GetInputShape(INDEX_0)->GetOriginShape();
     auto weightShape = context->GetInputShape(INDEX_2)->GetOriginShape();
     auto inputDtype = context->GetInputTensor(INDEX_1)->GetDataType();
-    uint32_t BT = static_cast<uint32_t>(gradShape[0]);
-    uint32_t V = static_cast<uint32_t>(weightShape[0]);
-    uint32_t H = static_cast<uint32_t>(weightShape[1]);
+    const uint64_t btSize = static_cast<uint64_t>(gradShape[0]);
+    const uint64_t vSize = static_cast<uint64_t>(weightShape[0]);
+    const uint64_t hSize = static_cast<uint64_t>(weightShape[1]);
+    if (!CheckMemFriendlyShapeBounds(context, btSize, vSize, hSize)) {
+        return ge::GRAPH_FAILED;
+    }
+    uint32_t BT = static_cast<uint32_t>(btSize);
+    uint32_t V = static_cast<uint32_t>(vSize);
+    uint32_t H = static_cast<uint32_t>(hSize);
     uint32_t targetMaskSize = static_cast<uint32_t>(
         context->GetInputTensor(INDEX_3)->GetShapeSize()); // target_mask的形式长度
 
