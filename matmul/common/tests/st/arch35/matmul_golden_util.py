@@ -46,7 +46,6 @@ from matmul_dtype_util import (
     prepare_scaled_cube_inputs,
     scale_add,
     hf32_truncate_np,
-    round_hf32_3510,
     e8m0_to_float,
 )
 from matmul_rearrange_util import (
@@ -113,7 +112,6 @@ __all__ = [
     "prepare_scaled_cube_inputs",
     "scale_add",
     "hf32_truncate_np",
-    "round_hf32_3510",
     "e8m0_to_float",
     # rearrange
     "transpose_last_two_dims",

@@ -45,7 +45,7 @@ static bool CheckShapeValid(const aclTensor* self, const aclTensor* mat2, bool t
     int64_t mat2KDim = transposeX2 ? mat2Shape.GetDim(K_DIM_SELF_IDX) : mat2Shape.GetDim(M_DIM_SELF_IDX);
     int64_t selfKDim = selfShape.GetDim(K_DIM_SELF_IDX); // self固定不转置
     if (mat2KDim != selfKDim) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The k-axis of the two inputs is different, self Kdim[%ld], mat2 Kdim[%ld].",
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The k-axis of the two inputs are different, self Kdim[%ld], mat2 Kdim[%ld].",
                 selfKDim, mat2KDim);
         return false;
     }

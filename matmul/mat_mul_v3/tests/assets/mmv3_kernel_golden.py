@@ -32,8 +32,8 @@ def _kernel_compute(
     x1_dtype = x1.dtype
 
     if opImplMode == 64 and x1_dtype == np.float32:
-        x1 = _util.round_hf32_3510(x1)
-        x2 = _util.round_hf32_3510(x2)
+        x1 = _util.hf32_truncate_np(x1)
+        x2 = _util.hf32_truncate_np(x2)
 
     if x1_dtype in (np.float16, _util.np_bfloat16):
         x1 = x1.astype(np.float32)

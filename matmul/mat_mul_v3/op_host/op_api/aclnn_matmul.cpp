@@ -200,7 +200,7 @@ static bool CheckShapeValid(const aclTensor* self, const aclTensor* mat2)
         selfKDim = selfShape.GetDim(dimTensor1 - 1); // the rear dim 1
         mat2KDim = mat2Shape.GetDim(0);              // the front 0
         if (selfKDim != mat2KDim) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The k-axis of the two inputs is different, self is %s, mat2 is %s.",
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The k-axis of the two inputs are different, self is %s, mat2 is %s.",
                     op::ToString(selfShape).GetString(), op::ToString(mat2Shape).GetString());
             return false;
         }
@@ -208,7 +208,7 @@ static bool CheckShapeValid(const aclTensor* self, const aclTensor* mat2)
         selfKDim = selfShape.GetDim(dimTensor1 - 1); // the rear dim 1
         mat2KDim = mat2Shape.GetDim(dimTensor2 - 2); // the rear dim 2
         if (selfKDim != mat2KDim) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The k-axis of the two inputs is different, self is %s, mat2 is %s.",
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The k-axis of the two inputs are different, self is %s, mat2 is %s.",
                     op::ToString(selfShape).GetString(), op::ToString(mat2Shape).GetString());
             return false;
         }
@@ -427,7 +427,7 @@ bool CheckWeightNzShapeValid(const aclTensor* self, const aclTensor* mat2)
     auto selfKDim = selfShape.GetDim(dimTensor1 - 1);
     auto mat2KDim = mat2Shape.GetDim(0);
     if (selfKDim != mat2KDim) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The k-axis of the two inputs is different, self is %s, mat2 is %s.",
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The k-axis of the two inputs are different, self is %s, mat2 is %s.",
                 op::ToString(selfShape).GetString(), op::ToString(mat2Shape).GetString());
         return false;
     }

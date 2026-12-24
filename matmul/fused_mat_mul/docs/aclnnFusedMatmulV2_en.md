@@ -258,8 +258,8 @@ aclnnStatus aclnnFusedMatmulV2(
   <!-- npu="950" id7 -->
   - <term>Ascend 950PR&950DT products</term>:
     - cubeMathType=1: This option is not supported when the input data type is FLOAT32; no processing is performed when the input is of other data types;
-    - cubeMathType=2: This option is not supported when the input data type is BFLOAT16.
-    - cubeMathType=3: When the input data type is FLOAT32, it will be converted to HFLOAT32 for computation. This option is not supported when the input is of other data types.
+    - cubeMathType=2: No processing is performed when the input data type is BFLOAT16.
+    - cubeMathType=3: When the input data type is FLOAT32, it will be converted to HFLOAT32 for computation. No processing is performed when the input is of other data types.
     - cubeMathType=4: The high-precision method is used only when all of the following conditions are met:
       - fusedOpType is "add" or "mul";
       - x1 and x2 must have the same number of dimensions, both 2D or both 3D;

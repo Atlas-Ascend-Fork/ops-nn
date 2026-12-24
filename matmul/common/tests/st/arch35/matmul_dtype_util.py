@@ -223,31 +223,26 @@ def truncate(arr, inter_dtype):
 
 
 def hf32_truncate_np(arr):
-    """Truncate a float32 numpy array to HF32 (19-bit mantissa).
+    """Round a float32 numpy array to HF32 (10 fraction bits).
 
-    Simulates the NPU cube HF32 execution: each fp32 value's mantissa is rounded
-    so that the low 12 bits of the 23-bit mantissa become 0 (round-half-up of
-    the top surviving bit), keeping 11 mantissa bits.
+    Simulates the NPU cube HF32 execution on DAV_3510 (Ascend 950 series):
+    each fp32 value's mantissa keeps 10 fraction bits, ties rounded away from
+    zero, nonfinite values (inf/nan) preserved unchanged. (Name kept for
+    compatibility; supersedes the previous 11-bit truncation and the former
+    round_hf32_3510 alias.)
     """
-    int_view = arr.view(np.uint32)
-    truncated = (((int_view >> 11) + 1) >> 1) << 12
-    return truncated.view(np.float32)
+    bits = arr.view(np.uint32)
+    half_step = np.uint32(1 << 12)
+    low_mask = np.uint32((1 << 13) - 1)
+    rounded = (bits + half_step) & ~low_mask
+    nonfinite = (bits & np.uint32(0x7F800000)) == np.uint32(0x7F800000)
+    return np.where(nonfinite, bits, rounded).view(np.float32)
 
 
 # Route selection and intermediate rounding depend on the original input dtypes.
 STORAGE_DTYPE_TOLERANCE = {
     dtype: {"standard": "isclose"} for dtype in ("float16", "bfloat16", "float32")
 }
-
-
-def round_hf32_3510(values):
-    """Cube HF32 mode 1 keeps 10 fraction bits and rounds ties away from zero."""
-    bits = values.view(np.uint32)
-    half_step = np.uint32(1 << 12)
-    low_mask = np.uint32((1 << 13) - 1)
-    rounded = (bits + half_step) & ~low_mask
-    nonfinite = (bits & np.uint32(0x7F800000)) == np.uint32(0x7F800000)
-    return np.where(nonfinite, bits, rounded).view(np.float32)
 
 
 def prepare_scaled_cube_inputs(a, b, cube_math_type, alpha, beta, is_950):
@@ -260,14 +255,14 @@ def prepare_scaled_cube_inputs(a, b, cube_math_type, alpha, beta, is_950):
         and (alpha != 1 or beta != 1)
     ):
         # The kernel golden receives the rounded operands and uses KEEP_DTYPE.
-        return round_hf32_3510(a), round_hf32_3510(b), 0
+        return hf32_truncate_np(a), hf32_truncate_np(b), 0
     return a, b, cube_math_type
 
 
 def scale_add(a, b, c, alpha, beta, enable_hf32=False):
     """Inputs have their storage dtypes. Round A/B for HF32 and cast Y once."""
     if enable_hf32 and a.dtype == np.float32:
-        a, b = round_hf32_3510(a), round_hf32_3510(b)
+        a, b = hf32_truncate_np(a), hf32_truncate_np(b)
     accumulator = np.matmul(
         a.astype(np.float32, copy=False), b.astype(np.float32, copy=False)
     )

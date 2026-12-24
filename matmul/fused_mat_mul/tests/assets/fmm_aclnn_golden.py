@@ -84,7 +84,7 @@ def torch_fused_matmul_core(
     """Core fused matmul for aclnn goldens.
 
     Precision flow:
-      * cube_math_type in (1,3) + fp32 -> HF32 truncation (11-bit mantissa)
+      * cube_math_type in (1,3) + fp32 -> HF32 truncation (10 fraction bits, round ties away from zero)
       * cube_math_type == 2 + fp32 -> forced downgrade to fp16
       * bf16/fp16 inputs -> upcast to fp32 (mirrors NPU cube fp32 accumulator)
       * matmul + bias (if present)
