@@ -134,14 +134,18 @@ __aicore__ inline void ClearTanhcTail(const SingleLayerLstmCube::RowStripe& stri
 
 } // namespace
 
-/* The entry uses MIX_AIC_1_2; build-time SSBUF and core-ratio options must match. */
+/* Ascend960 (9201/9202) runs MIX 1:1; Ascend950/350 run MIX 1:2. */
 extern "C" __global__ __aicore__ void single_layer_lstm(GM_ADDR x, GM_ADDR w, GM_ADDR b, GM_ADDR init_h, GM_ADDR init_c,
                                                         GM_ADDR seq_length, GM_ADDR bias_hh, GM_ADDR y,
                                                         GM_ADDR output_h, GM_ADDR output_c, GM_ADDR out_i,
                                                         GM_ADDR out_j, GM_ADDR out_f, GM_ADDR out_o, GM_ADDR out_tanhc,
                                                         GM_ADDR workspace, GM_ADDR tiling)
 {
+#if defined(__NPU_ARCH__) && ((__NPU_ARCH__ == 9201) || (__NPU_ARCH__ == 9202))
+    KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_MIX_AIC_1_1);
+#else
     KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_MIX_AIC_1_2);
+#endif
     REGISTER_TILING_DEFAULT(SingleLayerLstmTilingData);
     GET_TILING_DATA_WITH_STRUCT(SingleLayerLstmTilingData, tilingData, tiling);
     AscendC::InitSocState();

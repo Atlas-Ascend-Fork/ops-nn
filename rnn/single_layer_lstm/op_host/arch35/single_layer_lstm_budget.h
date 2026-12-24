@@ -76,7 +76,8 @@ constexpr uint64_t PROJ_VEC_MAX_W_BYTES = 32ULL * 1024 * 1024;
 constexpr uint32_t PROJ_VEC_MIN_KTILE = 8;
 constexpr uint32_t PROJ_VEC_MAX_KTILE = 256;
 
-inline bool PickVecProj(uint32_t mBlk, uint32_t batch, uint32_t inSize, uint32_t hid, uint32_t steps, uint32_t* kTile)
+inline bool PickVecProj(uint32_t mBlk, uint32_t batch, uint32_t inSize, uint32_t hid, uint32_t steps, uint32_t* kTile,
+                        bool split = SingleLayerLstmFwd::SPLIT)
 {
     constexpr uint32_t FSZ = static_cast<uint32_t>(sizeof(float));
     *kTile = 0;
@@ -99,7 +100,9 @@ inline bool PickVecProj(uint32_t mBlk, uint32_t batch, uint32_t inSize, uint32_t
     }
     const uint32_t m = steps * mBlk;
     const uint32_t gw = GATES * hid;
-    const uint32_t cw = SingleLayerLstmCube::CeilAlign(SingleLayerLstmCube::CeilDiv(gw, 2U), 8U);
+    /* MIX 1:1 (Ascend960) has one AIV owning all 4H columns; tracks SingleLayerLstmProj::VecLayout. */
+    const uint32_t cw = split ? SingleLayerLstmCube::CeilAlign(SingleLayerLstmCube::CeilDiv(gw, 2U), 8U) :
+                                SingleLayerLstmCube::CeilAlign(gw, 8U);
     if (!force) {
         const uint64_t work = static_cast<uint64_t>(steps) * batch * inSize * gw;
         if (work > PROJ_VEC_MAX_WORK) {
@@ -141,7 +144,7 @@ inline bool PickVecProj(uint32_t mBlk, uint32_t batch, uint32_t inSize, uint32_t
 }
 
 inline bool PickProjTiling(uint32_t mBlk, uint32_t inSize, uint32_t hid, uint32_t steps, uint32_t inBytes,
-                           uint32_t* tChunk, uint32_t* kChunk, uint32_t* nChunk)
+                           uint32_t* tChunk, uint32_t* kChunk, uint32_t* nChunk, bool split = SingleLayerLstmFwd::SPLIT)
 {
     constexpr uint32_t FSZ = static_cast<uint32_t>(sizeof(float));
     *tChunk = 0;
@@ -191,7 +194,7 @@ inline bool PickProjTiling(uint32_t mBlk, uint32_t inSize, uint32_t hid, uint32_
         }
         const uint32_t m = tc * mBlk;
         const uint32_t mAl = SingleLayerLstmCube::CeilAlign(m, SingleLayerLstmCube::CUBE_BLOCK);
-        const uint32_t rowsMax = SingleLayerLstmFwd::SPLIT ? SingleLayerLstmCube::CeilDiv(m, 2) : m;
+        const uint32_t rowsMax = split ? SingleLayerLstmCube::CeilDiv(m, 2) : m;
         /* A in L1: the whole [m, I] when it fits alongside the B tile and the bias table, so one pass
          * of x serves every gate and column chunk; otherwise one [m, kChunk] block reloaded inside
          * the k loop, which is what makes a large input_size runnable at all -- at I=2056 with 80
@@ -304,12 +307,13 @@ inline bool PickProjTiling(uint32_t mBlk, uint32_t inSize, uint32_t hid, uint32_
  * the narrow dtypes, the UB the widening needs. Phase B is fp32 at every dtype, so the cube-side
  * budget is counted in fp32 bytes throughout; `inBytes` is passed to Layout only so L.ubBytes
  * accounts for the two output staging planes and the W_hh^T widening chunk. */
-inline bool RecurrenceFits(uint32_t batch, uint32_t hid, uint32_t steps, uint32_t mBlk, uint32_t inBytes)
+template <bool Split>
+inline bool RecurrenceFitsImpl(uint32_t batch, uint32_t hid, uint32_t steps, uint32_t mBlk, uint32_t inBytes)
 {
     if (hid == 0 || hid % SingleLayerLstmFwd::C0F != 0 || mBlk == 0 || inBytes == 0 || mBlk > batch) {
         return false;
     }
-    const SingleLayerLstmFwd::Layout L(batch, hid, steps, mBlk, inBytes);
+    const SingleLayerLstmFwd::LayoutT<Split> L(batch, hid, steps, mBlk, inBytes);
     if (L.kChunk == 0 || L.nChunk == 0) {
         return false; // not even one fractal fits L0A or L0B -- the chunk pickers said so
     }
@@ -323,6 +327,13 @@ inline bool RecurrenceFits(uint32_t batch, uint32_t hid, uint32_t steps, uint32_
            L.bChunkElems * sizeof(float) <= SingleLayerLstmCube::CAP_L0B &&
            GATES * L.cElems * sizeof(float) <= SingleLayerLstmCube::CAP_L0C &&
            L.l1Bytes <= SingleLayerLstmCube::CAP_L1 && L.ubBytes <= SingleLayerLstmCube::CAP_UB;
+}
+
+inline bool RecurrenceFits(uint32_t batch, uint32_t hid, uint32_t steps, uint32_t mBlk, uint32_t inBytes,
+                           bool split = SingleLayerLstmFwd::SPLIT)
+{
+    return split ? RecurrenceFitsImpl<true>(batch, hid, steps, mBlk, inBytes) :
+                   RecurrenceFitsImpl<false>(batch, hid, steps, mBlk, inBytes);
 }
 
 /* Batch rows one cluster puts on chip at a time, and the stride the grid walks the batch with.
@@ -342,15 +353,17 @@ inline bool RecurrenceFits(uint32_t batch, uint32_t hid, uint32_t steps, uint32_
  * Halving rather than decrementing: both feasibility tests are monotone in the row count and the
  * search is a dozen calls. Returns 0 when even a single row does not fit, so the caller can re-run
  * the two tests at one row and name which failed. */
-inline uint32_t PickRowChunk(uint32_t batch, uint32_t hid, uint32_t steps, uint32_t inSize, uint32_t inBytes)
+inline uint32_t PickRowChunk(uint32_t batch, uint32_t hid, uint32_t steps, uint32_t inSize, uint32_t inBytes,
+                             bool split = SingleLayerLstmFwd::SPLIT)
 {
-    uint32_t rows = SingleLayerLstmFwd::PickRowsPerBlock(batch, MAX_CLUSTERS);
+    uint32_t rows = split ? SingleLayerLstmFwd::PickRowsPerBlock<true>(batch, MAX_CLUSTERS) :
+                            SingleLayerLstmFwd::PickRowsPerBlock<false>(batch, MAX_CLUSTERS);
     while (rows != 0) {
         uint32_t tc = 0;
         uint32_t kc = 0;
         uint32_t nc = 0;
-        if (RecurrenceFits(batch, hid, steps, rows, inBytes) &&
-            PickProjTiling(rows, inSize, hid, steps, inBytes, &tc, &kc, &nc)) {
+        if (RecurrenceFits(batch, hid, steps, rows, inBytes, split) &&
+            PickProjTiling(rows, inSize, hid, steps, inBytes, &tc, &kc, &nc, split)) {
             return rows;
         }
         if (rows == 1) {

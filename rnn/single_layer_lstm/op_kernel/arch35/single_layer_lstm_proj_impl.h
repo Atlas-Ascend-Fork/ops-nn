@@ -402,11 +402,17 @@ struct VecLayout {
         gw = SingleLayerLstmFwd::GATES * hid;
         m = steps * mBlk;
         kTile = kTileIn;
-        /* Halved on a 32-byte boundary so that both halves stay burst-aligned; the second AIV takes
-         * whatever is left, which may be shorter and may be nothing at all. */
-        const uint32_t half = SingleLayerLstmCube::CeilAlign(SingleLayerLstmCube::CeilDiv(gw, 2U), 8U);
-        cBase = sub * half;
-        cw = (cBase >= gw) ? 0U : ((gw - cBase < half) ? (gw - cBase) : half);
+        if (SingleLayerLstmFwd::SPLIT) {
+            /* Halved on a 32-byte boundary so that both halves stay burst-aligned; the second AIV
+             * takes whatever is left, which may be shorter and may be nothing at all. */
+            const uint32_t half = SingleLayerLstmCube::CeilAlign(SingleLayerLstmCube::CeilDiv(gw, 2U), 8U);
+            cBase = sub * half;
+            cw = (cBase >= gw) ? 0U : ((gw - cBase < half) ? (gw - cBase) : half);
+        } else {
+            /* MIX 1:1: one AIV per AIC, it owns every column. */
+            cBase = 0;
+            cw = (sub == 0) ? gw : 0U;
+        }
 
         SingleLayerLstmCube::Bump ub;
         accOff = ub.TakeT<float>(m * cw);

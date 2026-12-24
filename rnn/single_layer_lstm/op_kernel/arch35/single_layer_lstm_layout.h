@@ -44,8 +44,12 @@ CH_BOTH bool CompensateCubeK(uint32_t k) { return k > CUBE_SUM_K_THRESHOLD; }
 constexpr float NARROW_WEIGHT_SCALE = 2.3283064365386963e-10F; // 2^-32
 constexpr float NARROW_GATE_RESCALE = 4294967296.0F;           // 2^32
 
-/* MIX_AIC_1_2 requires both AIVs to receive their half of each Fixpipe drain. */
+/* MIX_AIC_1_2 (950/350) splits each Fixpipe drain between two AIVs; MIX_AIC_1_1 (960) has one. */
+#if defined(__NPU_ARCH__) && ((__NPU_ARCH__ == 9201) || (__NPU_ARCH__ == 9202))
+constexpr bool SPLIT = false;
+#else
 constexpr bool SPLIT = true;
+#endif
 constexpr uint32_t GATES = 4;
 constexpr uint32_t C0F = SingleLayerLstmCube::C0_BYTES / sizeof(float); // 8 for fp32
 
@@ -178,6 +182,7 @@ CH_BOTH uint32_t PickKChunk(uint32_t hid, uint32_t m)
  * kernel's hidden_size ceiling really was once the cube stopped scaling with H: it held the whole
  * [rowsMax, H] epilogue at once, so B=1024 was capped at H=112 while B=8 reached 2048. `inBytes`
  * enters only through the two narrow staging planes. */
+template <bool Split = SPLIT>
 CH_BOTH uint32_t PickNChunk(uint32_t hid, uint32_t m, uint32_t kChunk, uint32_t inBytes)
 {
     if (hid == 0 || m == 0 || kChunk == 0 || inBytes == 0) {
@@ -191,7 +196,7 @@ CH_BOTH uint32_t PickNChunk(uint32_t hid, uint32_t m, uint32_t kChunk, uint32_t 
     if (n > byL0B) {
         n = byL0B;
     }
-    const uint32_t rowsMax = SPLIT ? SingleLayerLstmCube::CeilDiv(m, 2) : m;
+    const uint32_t rowsMax = Split ? SingleLayerLstmCube::CeilDiv(m, 2) : m;
     const uint32_t perCol = rowsMax * (VEC_PLANES * static_cast<uint32_t>(sizeof(float)) + 1U + 2U * inBytes);
     const uint32_t byUb = (perCol == 0) ? n : ((SingleLayerLstmCube::CAP_UB - VEC_SLACK) / perCol);
     if (n > byUb) {
@@ -217,14 +222,15 @@ CH_BOTH uint32_t PickNChunk(uint32_t hid, uint32_t m, uint32_t kChunk, uint32_t 
  * must build the Layout with `min(mBlk, B - blockBase)`, and it does. `maxBlocks` still caps the
  * cluster count, so rows per cluster grows with B past 16*maxBlocks -- that bound belongs to
  * RecurrenceFits. */
+template <bool Split = SPLIT>
 CH_BOTH uint32_t PickRowsPerBlock(uint32_t b, uint32_t maxBlocks)
 {
     if (b < 2 || maxBlocks == 0) {
         return b;
     }
-    /* At least 2 rows per cluster: the Fixpipe M split hands one to each AIV, and a cluster with a
-     * single row leaves the second subcore idle for the whole sweep. */
-    uint32_t nb = (b / 2 < maxBlocks) ? (b / 2) : maxBlocks;
+    /* MIX 1:2 needs >= 2 rows per cluster (Fixpipe M split); MIX 1:1 (Ascend960) allows 1. */
+    const uint32_t maxByRows = Split ? (b / 2U) : b;
+    uint32_t nb = (maxByRows < maxBlocks) ? maxByRows : maxBlocks;
     if (nb == 0) {
         nb = 1;
     }
@@ -242,7 +248,8 @@ CH_BOTH uint32_t RowsOfBlock(uint32_t b, uint32_t mBlk, uint32_t blockBase)
  * Layout. Both cores construct this from the same scalars, which is how they agree on every address
  * without exchanging any.
  * ------------------------------------------------------------------------------------------- */
-struct Layout {
+template <bool Split>
+struct LayoutT {
     uint32_t b, hid, steps;
     uint32_t mAll;    // FULL batch -- the GM row stride. Distinct from `m` on purpose.
     uint32_t m, k, n; // the per-gate GEMM as ONE CLUSTER sees it: [mBlk, H] x [H, H]
@@ -313,8 +320,8 @@ struct Layout {
      * `mBlk` here is the rows THIS cluster owns, which is PickRowsPerBlock's value everywhere but
      * possibly the last cluster -- see RowsOfBlock. Every extent below is built from it, so a short
      * last block is self-consistent rather than a special case. */
-    CH_BOTH Layout(uint32_t bIn, uint32_t hIn, uint32_t tIn, uint32_t mBlk,
-                   uint32_t inBytesIn = static_cast<uint32_t>(sizeof(float)))
+    CH_BOTH LayoutT(uint32_t bIn, uint32_t hIn, uint32_t tIn, uint32_t mBlk,
+                    uint32_t inBytesIn = static_cast<uint32_t>(sizeof(float)))
         : b(bIn),
           hid(hIn),
           steps(tIn),
@@ -322,7 +329,7 @@ struct Layout {
           m(mBlk),
           k(hIn),
           n(hIn),
-          rowsMax(SPLIT ? SingleLayerLstmCube::CeilDiv(mBlk, 2) : mBlk),
+          rowsMax(Split ? SingleLayerLstmCube::CeilDiv(mBlk, 2) : mBlk),
           plane(0)
     {
         const uint32_t mAligned = SingleLayerLstmCube::CeilAlign(m, SingleLayerLstmCube::CUBE_BLOCK);
@@ -349,7 +356,7 @@ struct Layout {
         }
 
         kChunk = PickKChunk(hid, m);
-        nChunk = PickNChunk(hid, m, kChunk, inBytes);
+        nChunk = PickNChunk<Split>(hid, m, kChunk, inBytes);
 
         /* The streaming layout's two tenants compete for L1 and the order of the decisions matters.
          * The four [kChunk, nChunk] weight pads can be any size; the A tile is [m, H] and the whole K
@@ -475,6 +482,8 @@ struct Layout {
         ubBytes = (recurBytes > stageBytes) ? recurBytes : stageBytes;
     }
 };
+
+using Layout = LayoutT<SPLIT>;
 
 } // namespace SingleLayerLstmFwd
 

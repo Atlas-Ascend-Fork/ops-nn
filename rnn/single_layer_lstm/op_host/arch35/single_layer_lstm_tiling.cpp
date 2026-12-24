@@ -23,6 +23,7 @@
 #include <string>
 #include "op_common/log/log.h"
 #include "op_common/op_host/util/math_util.h"
+#include "op_common/op_host/util/op_const_def.h"
 #include "op_common/op_host/util/platform_util.h"
 #include "tiling/platform/platform_ascendc.h"
 #include "../../op_kernel/arch35/single_layer_lstm_tiling_data.h"
@@ -210,6 +211,17 @@ size_t ResolveSysWorkspace(gert::TilingContext* context)
     return WS_SYS_FALLBACK;
 }
 
+/* MIX 1:1 on Ascend960 (DAV_9201/DAV_9202); MIX 1:2 elsewhere. Mirrors SingleLayerLstmFwd::SPLIT. */
+bool IsSplitAiv(gert::TilingContext* context)
+{
+    if (context->GetPlatformInfo() != nullptr) {
+        auto platform = platform_ascendc::PlatformAscendC(context->GetPlatformInfo());
+        const auto arch = platform.GetCurNpuArch();
+        return !(arch == Ops::Base::DAV_9201 || arch == Ops::Base::DAV_9202);
+    }
+    return true;
+}
+
 } // namespace
 
 static ge::graphStatus SingleLayerLstmTilingFunc(gert::TilingContext* context)
@@ -364,12 +376,13 @@ static ge::graphStatus SingleLayerLstmTilingFunc(gert::TilingContext* context)
      * T-step recurrence once per block. Spreading B over MAX_CLUSTERS alone left 1024 rows per
      * cluster at B=16384 and a 2 MB A tile against 512 KB. Zero means not even one row fits, and the
      * two feasibility tests are then re-run at one row so the refusal names which failed. */
-    uint32_t rowsPerBlock = SingleLayerLstmBudget::PickRowChunk(batch, hidden, timeStep, inputSize, inBytes);
+    const bool split = IsSplitAiv(context);
+    uint32_t rowsPerBlock = SingleLayerLstmBudget::PickRowChunk(batch, hidden, timeStep, inputSize, inBytes, split);
     if (rowsPerBlock == 0) {
         rowsPerBlock = 1;
     }
 
-    if (!SingleLayerLstmBudget::RecurrenceFits(batch, hidden, timeStep, rowsPerBlock, inBytes)) {
+    if (!SingleLayerLstmBudget::RecurrenceFits(batch, hidden, timeStep, rowsPerBlock, inBytes, split)) {
         /* REACHED ONLY AT ONE ROW ON CHIP, because PickRowChunk already tried every larger block
          * and halved its way down to 1. So this IS a hidden_size ceiling now, and a much higher one
          * than the operator used to have: both axes of the recurrence GEMM are tiled and the
@@ -388,7 +401,7 @@ static ge::graphStatus SingleLayerLstmTilingFunc(gert::TilingContext* context)
     uint32_t kChunk = 0;
     uint32_t projNChunk = 0;
     if (!SingleLayerLstmBudget::PickProjTiling(rowsPerBlock, inputSize, hidden, timeStep, inBytes, &tChunk, &kChunk,
-                                               &projNChunk)) {
+                                               &projNChunk, split)) {
         OP_LOGE_WITHOUT_REPORT(context->GetNodeName(),
                                "the input projection does not fit on chip at (T=%u, B=%u, I=%u, H=%u) with "
                                "%u-byte elements",
@@ -419,7 +432,7 @@ static ge::graphStatus SingleLayerLstmTilingFunc(gert::TilingContext* context)
      * every other shape; see SingleLayerLstmBudget::PickVecProj. */
     uint32_t projVecKTile = 0;
     tilingData->projVec = SingleLayerLstmBudget::PickVecProj(rowsPerBlock, batch, inputSize, hidden, timeStep,
-                                                             &projVecKTile) ?
+                                                             &projVecKTile, split) ?
                               1U :
                               0U;
     tilingData->projVecKTile = projVecKTile;
