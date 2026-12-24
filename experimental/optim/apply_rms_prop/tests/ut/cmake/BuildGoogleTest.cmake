@@ -9,9 +9,9 @@
 # ----------------------------------------------------------------------------------------------------------
 #
 # BuildGoogleTest.cmake
-# 
+#
 # Purpose: Build Google Test from source with OLD ABI to match CANN libraries
-# 
+#
 # Reference: ops-math/cmake/third_party/gtest.cmake
 # ----------------------------------------------------------------------------------------------------------
 
@@ -44,7 +44,7 @@ ExternalProject_Add(
     DOWNLOAD_DIR ${CMAKE_BINARY_DIR}/downloads
     SOURCE_DIR ${GTEST_SOURCE_DIR}
     INSTALL_DIR ${GTEST_INSTALL_DIR}
-    
+
     CMAKE_ARGS
         -DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}
         -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}
@@ -56,10 +56,10 @@ ExternalProject_Add(
         -Dgtest_build_tests=OFF
         -Dgtest_build_samples=OFF
         -Dgmock_build_tests=OFF
-    
-    BUILD_COMMAND $(MAKE)
-    INSTALL_COMMAND $(MAKE) install
-    
+
+    BUILD_COMMAND ${CMAKE_COMMAND} --build <BINARY_DIR>
+    INSTALL_COMMAND ${CMAKE_COMMAND} --install <BINARY_DIR>
+
     LOG_DOWNLOAD ON
     LOG_CONFIGURE ON
     LOG_BUILD ON
@@ -106,28 +106,28 @@ add_dependencies(gmock_main third_party_gtest)
 
 # Create interface library for UT (matching ops-math intf_llt_pub_asan_cxx17)
 add_library(intf_llt_pub_asan_cxx17 INTERFACE)
-target_include_directories(intf_llt_pub_asan_cxx17 INTERFACE 
+target_include_directories(intf_llt_pub_asan_cxx17 INTERFACE
     ${GTEST_INCLUDE_DIR}
 )
-target_compile_definitions(intf_llt_pub_asan_cxx17 INTERFACE 
-    _GLIBCXX_USE_CXX11_ABI=0 
+target_compile_definitions(intf_llt_pub_asan_cxx17 INTERFACE
+    _GLIBCXX_USE_CXX11_ABI=0
     CFG_BUILD_DEBUG
 )
-target_compile_options(intf_llt_pub_asan_cxx17 INTERFACE 
-    -g 
-    --coverage 
-    -fprofile-arcs 
-    -ftest-coverage 
-    -w 
-    -std=c++17 
+target_compile_options(intf_llt_pub_asan_cxx17 INTERFACE
+    -g
+    --coverage
+    -fprofile-arcs
+    -ftest-coverage
+    -w
+    -std=c++17
     -fPIC
 )
-target_link_options(intf_llt_pub_asan_cxx17 INTERFACE 
-    -fprofile-arcs 
+target_link_options(intf_llt_pub_asan_cxx17 INTERFACE
+    -fprofile-arcs
     -ftest-coverage
 )
-target_link_libraries(intf_llt_pub_asan_cxx17 INTERFACE 
-    gcov 
+target_link_libraries(intf_llt_pub_asan_cxx17 INTERFACE
+    gcov
     pthread
 )
 
