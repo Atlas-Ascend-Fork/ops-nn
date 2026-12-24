@@ -104,8 +104,13 @@ static inline bool CheckMaxDimension(const aclTensor* weight, const aclTensor* i
     return true;
 }
 
-static bool CheckDimension(const aclTensor* out, const aclTensor* indices)
+static bool CheckDimension(const aclTensor* weight, const aclTensor* out, const aclTensor* indices)
 {
+    const auto weightShape = weight->GetViewShape();
+    if (weightShape.GetDimNum() != static_cast<size_t>(WEIGHT_DIM_NUM)) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "weight dim [%zu] should be 2.", weightShape.GetDimNum());
+        return false;
+    }
     const auto outShape = out->GetViewShape();
     const auto indicesShape = indices->GetViewShape();
     if (outShape.GetDimNum() != indicesShape.GetDimNum() + 1) {
@@ -121,6 +126,25 @@ static bool CheckDimension(const aclTensor* out, const aclTensor* indices)
             return false;
         }
     }
+    // out 的最后一维取自 weight 的列数，不匹配时后续 ViewCopy 会报内部错误
+    const int64_t outLastDim = outShape.GetDim(outShape.GetDimNum() - 1);
+    const int64_t weightLastDim = weightShape.GetDim(WEIGHT_DIM_NUM - 1);
+    if (outLastDim != weightLastDim) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "out last dim [%ld] should equal weight last dim [%ld].", outLastDim,
+                weightLastDim);
+        return false;
+    }
+    return true;
+}
+
+static bool CheckEmptyWeight(const aclTensor* weight, const aclTensor* indices)
+{
+    // weight 首维为 0 时嵌入表没有任何行，非空 indices 无行可取；早期实现会早退返回成功且不写 out
+    if (weight->GetViewShape().GetDim(0) == 0 && indices->GetViewShape().GetShapeSize() > 0) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "weight has 0 rows while indices has [%ld] elements.",
+                indices->GetViewShape().GetShapeSize());
+        return false;
+    }
     return true;
 }
 
@@ -135,8 +159,11 @@ static aclnnStatus CheckParams(const aclTensor* weight, const aclTensor* indices
     // 3. 检查最大维度是否超过8
     CHECK_RET(CheckMaxDimension(weight, indices, out), ACLNN_ERR_PARAM_INVALID);
 
-    // 4. 检查grad和indices的维度匹配关系
-    CHECK_RET(CheckDimension(out, indices), ACLNN_ERR_PARAM_INVALID);
+    // 4. 检查weight、indices和out的维度与形状匹配关系
+    CHECK_RET(CheckDimension(weight, out, indices), ACLNN_ERR_PARAM_INVALID);
+
+    // 5. 检查weight首维为0时indices是否为空
+    CHECK_RET(CheckEmptyWeight(weight, indices), ACLNN_ERR_PARAM_INVALID);
 
     return ACLNN_SUCCESS;
 }

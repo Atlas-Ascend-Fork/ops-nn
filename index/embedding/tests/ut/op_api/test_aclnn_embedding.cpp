@@ -532,3 +532,70 @@ TEST_F(l2_embedding_test, ascend910B2_high_performance_case_33)
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
     EXPECT_EQ(aclRet, ACL_SUCCESS);
 }
+
+// weight维度不为2
+TEST_F(l2_embedding_test, reject_weight_rank_not_two)
+{
+    for (int64_t weightRank : {1, 3}) {
+        SCOPED_TRACE(weightRank);
+        vector<int64_t> weightShape(weightRank, 3);
+        weightShape[0] = 10;
+        auto tensorWeightDesc = TensorDesc(weightShape, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(-1, 1);
+        auto tensorIndicesDesc = TensorDesc({4}, ACL_INT32, ACL_FORMAT_ND)
+                                     .ValueRange(0, 5)
+                                     .Value(vector<int>{1, 2, 3, 4});
+        auto tensorOutDesc = TensorDesc({4, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+
+        auto ut = OP_API_UT(aclnnEmbedding, INPUT(tensorWeightDesc, tensorIndicesDesc), OUTPUT(tensorOutDesc));
+
+        uint64_t workspaceSize = 0;
+        aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+        EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+    }
+}
+
+// out末维与weight列数不一致
+TEST_F(l2_embedding_test, reject_out_last_dim_mismatch)
+{
+    for (int64_t outLastDim : {1, 5}) {
+        SCOPED_TRACE(outLastDim);
+        auto tensorWeightDesc = TensorDesc({10, 8}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(-1, 1);
+        auto tensorIndicesDesc = TensorDesc({3}, ACL_INT32, ACL_FORMAT_ND).ValueRange(0, 5).Value(vector<int>{1, 2, 3});
+        auto tensorOutDesc = TensorDesc({3, outLastDim}, ACL_FLOAT, ACL_FORMAT_ND);
+
+        auto ut = OP_API_UT(aclnnEmbedding, INPUT(tensorWeightDesc, tensorIndicesDesc), OUTPUT(tensorOutDesc));
+
+        uint64_t workspaceSize = 0;
+        aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+        EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+    }
+}
+
+// weight为0行且indices非空
+TEST_F(l2_embedding_test, reject_empty_weight_with_nonempty_indices)
+{
+    auto tensorWeightDesc = TensorDesc({0, 8}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(-1, 1);
+    auto tensorIndicesDesc = TensorDesc({2}, ACL_INT32, ACL_FORMAT_ND).ValueRange(0, 5).Value(vector<int>{0, 0});
+    auto tensorOutDesc = TensorDesc({2, 8}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnEmbedding, INPUT(tensorWeightDesc, tensorIndicesDesc), OUTPUT(tensorOutDesc));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+// weight、indices、out均为合法空输入
+TEST_F(l2_embedding_test, accept_all_empty_inputs)
+{
+    auto tensorWeightDesc = TensorDesc({0, 8}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto tensorIndicesDesc = TensorDesc({0}, ACL_INT32, ACL_FORMAT_ND);
+    auto tensorOutDesc = TensorDesc({0, 8}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnEmbedding, INPUT(tensorWeightDesc, tensorIndicesDesc), OUTPUT(tensorOutDesc));
+
+    uint64_t workspaceSize = 1;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+    EXPECT_EQ(workspaceSize, 0);
+}

@@ -102,7 +102,7 @@ aclnnStatus aclnnEmbedding(
         <td>weight</td>
         <td>输入</td>
         <td>嵌入矩阵。</td>
-        <td>支持空Tensor。weight为空Tensor时，第一段接口返回ACLNN_SUCCESS且workspaceSize为0，不进行计算，不写入out。</td>
+        <td>支持空Tensor。weight为空Tensor时：若weight.shape[0]为0且indices为非空Tensor，返回ACLNN_ERR_PARAM_INVALID；否则第一段接口返回ACLNN_SUCCESS且workspaceSize为0，不进行计算，不写入out。</td>
         <td>BFLOAT16、FLOAT、FLOAT16、INT64、INT32、INT16、INT8、UINT8、BOOL、DOUBLE、COMPLEX64、COMPLEX128</td>
         <td>ND</td>
         <td>2</td>
@@ -122,7 +122,7 @@ aclnnStatus aclnnEmbedding(
         <td>out</td>
         <td>输出</td>
         <td>嵌入矩阵检索后的结果。</td>
-        <td>dtype需要与weight相同。weight或indices为空Tensor时，第一段接口返回ACLNN_SUCCESS且workspaceSize为0，不进行计算，不写入out；此时out仍需通过数据类型校验与维度校验，out最后一维与weight最后一维的一致性由调用方保证（快速返回前不校验），且indices为空Tensor时out为空Tensor。</td>
+        <td>dtype需要与weight相同。out的最后一维需与weight的shape[1]一致，不一致时返回ACLNN_ERR_PARAM_INVALID。indices为空Tensor时，第一段接口返回ACLNN_SUCCESS且workspaceSize为0，不进行计算，不写入out，且out为空Tensor；weight为空Tensor时，若indices非空Tensor且weight.shape[0]为0则返回ACLNN_ERR_PARAM_INVALID，否则第一段接口返回ACLNN_SUCCESS且workspaceSize为0，不进行计算，不写入out。以上快速返回场景下，out仍需通过数据类型校验与维度校验。</td>
         <td>BFLOAT16、FLOAT、FLOAT16、INT64、INT32、INT16、INT8、UINT8、BOOL、DOUBLE、COMPLEX64、COMPLEX128</td>
         <td>ND</td>
         <td>1-8<br>out的维度数 = indices的维度数 + 1，前indices维度数个维度与indices一致，最后一维与weight的最后一维一致。</td>
@@ -178,8 +178,8 @@ aclnnStatus aclnnEmbedding(
       <td>传入的weight、indices、或out是空指针。</td>
       </tr>
       <tr>
-      <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="3">161002</td>
+      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="6">161002</td>
       <td>weight、indices和out的数据类型不在支持的范围之内。</td>
       </tr>
       <tr>
@@ -187,6 +187,15 @@ aclnnStatus aclnnEmbedding(
       </tr>
       <tr>
       <td>输入、输出的最大维度超过8。</td>
+      </tr>
+      <tr>
+      <td>weight的维度不为2。</td>
+      </tr>
+      <tr>
+      <td>out的最后一维大小与weight.shape[1]不一致。</td>
+      </tr>
+      <tr>
+      <td>weight.shape[0]为0且indices非空。</td>
       </tr>
     </tbody>
     </table>
@@ -237,6 +246,8 @@ aclnnStatus aclnnEmbedding(
 
 - `indices`中的每个元素必须满足`0 <= indices[i] < weight.shape[0]`，调用方应在调用接口前保证索引合法。
 - `aclnnEmbeddingGetWorkspaceSize`不校验`indices`的元素取值。传入负值或大于等于`weight.shape[0]`的值时，输出结果不保证正确，并可能触发Device侧执行异常；异步执行异常可能在流同步时上报。
+- `weight`必须为2维张量，`out`的最后一维大小需与`weight.shape[1]`一致，不一致时返回161002。
+- `weight.shape[0]`为0（空嵌入表）时仅允许`indices`为空张量：此时返回成功且无需workspace，不做任何查表；若`indices`非空则返回161002。
 - 确定性计算：
   - aclnnEmbedding默认确定性实现。
 

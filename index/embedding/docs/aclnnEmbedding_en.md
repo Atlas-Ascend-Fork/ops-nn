@@ -101,7 +101,7 @@ aclnnStatus aclnnEmbedding(
         <td>weight</td>
         <td>Input</td>
         <td>Embedding matrix.</td>
-        <td>Supports empty Tensors. When weight is an empty Tensor, the first-phase API returns ACLNN_SUCCESS with workspaceSize being 0, performs no computation, and does not write out.</td>
+        <td>Supports empty Tensors. When weight is an empty Tensor, if weight.shape[0] is 0 and indices is a non-empty Tensor, the API returns ACLNN_ERR_PARAM_INVALID. Otherwise, the first-phase API returns ACLNN_SUCCESS with workspaceSize being 0, performs no computation, and does not write out.</td>
         <td>BFLOAT16, FLOAT, FLOAT16, INT64, INT32, INT16, INT8, UINT8, BOOL, DOUBLE, COMPLEX64, COMPLEX128</td>
         <td>ND</td>
         <td>2</td>
@@ -121,7 +121,7 @@ aclnnStatus aclnnEmbedding(
         <td>out</td>
         <td>Output</td>
         <td>Retrieval result from the embedding matrix.</td>
-        <td>dtype must be the same as that of weight. When weight or indices is an empty Tensor, the first-phase API returns ACLNN_SUCCESS with workspaceSize being 0, performs no computation, and does not write out; out must still pass the data type check and the dimension check. The consistency between the last dimension of out and the last dimension of weight is guaranteed by the caller and is not checked before the fast return. out is an empty Tensor when indices is an empty Tensor.</td>
+        <td>dtype must be the same as that of weight. The last dimension of out must match weight.shape[1]; otherwise, the API returns ACLNN_ERR_PARAM_INVALID. When indices is an empty Tensor, the first-phase API returns ACLNN_SUCCESS with workspaceSize being 0, performs no computation, and does not write out. In this case, out is an empty Tensor. When weight is an empty Tensor, if indices is a non-empty Tensor and weight.shape[0] is 0, ACLNN_ERR_PARAM_INVALID is returned. Otherwise, the first-phase API returns ACLNN_SUCCESS with workspaceSize being 0, performs no computation, and does not write out. In the fast-return cases above, out must still pass the data type check and the dimension check.</td>
         <td>BFLOAT16, FLOAT, FLOAT16, INT64, INT32, INT16, INT8, UINT8, BOOL, DOUBLE, COMPLEX64, COMPLEX128</td>
         <td>ND</td>
         <td>1-8<br>The number of dimensions of out is the number of dimensions of indices plus 1, the first dimensions of out are the same as those of indices, and the last dimension is the same as the last dimension of weight.</td>
@@ -177,8 +177,8 @@ aclnnStatus aclnnEmbedding(
       <td>The weight, indices, or out passed in is a null pointer.</td>
       </tr>
       <tr>
-      <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="3">161002</td>
+      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="6">161002</td>
       <td>The data types of weight, indices, and out are not within the supported range.</td>
       </tr>
       <tr>
@@ -186,6 +186,15 @@ aclnnStatus aclnnEmbedding(
       </tr>
       <tr>
       <td>The maximum dimension of inputs or outputs exceeds 8.</td>
+      </tr>
+      <tr>
+      <td>The number of dimensions of weight is not 2.</td>
+      </tr>
+      <tr>
+      <td>The size of the last dimension of out does not match weight.shape[1].</td>
+      </tr>
+      <tr>
+      <td>weight.shape[0] is 0 and indices is not empty.</td>
       </tr>
     </tbody>
     </table>
@@ -236,6 +245,8 @@ aclnnStatus aclnnEmbedding(
 
 - Each element of `indices` must satisfy `0 <= indices[i] < weight.shape[0]`. The caller must ensure that all indices are valid before calling the API.
 - `aclnnEmbeddingGetWorkspaceSize` does not validate the element values of `indices`. Negative values or values greater than or equal to `weight.shape[0]` may produce incorrect results or cause device execution errors. Asynchronous execution errors may be reported during stream synchronization.
+- `weight` must be a 2-D tensor, and the size of the last dimension of `out` must match `weight.shape[1]`. Otherwise, the API returns 161002.
+- When `weight.shape[0]` is 0 (an empty embedding table), only an empty tensor is allowed for `indices`. The API returns success with no workspace required and performs no lookup. If `indices` is not empty, the API returns 161002.
 - deterministic computation:
   - aclnnEmbedding defaults to a deterministic implementation.
 
