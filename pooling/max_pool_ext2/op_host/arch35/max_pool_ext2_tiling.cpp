@@ -36,6 +36,16 @@ constexpr uint32_t STATIC_UB_ESTIMATE = 0;
 constexpr size_t SHAPE_NHWC_SIZE = 4;
 constexpr size_t INSHAPE_DIM_NUM = 4;
 
+// 向量化可分离路径的 UB 预留与任务规划参数
+constexpr uint32_t VEC_UB_RESERVE = 8 * 1024;        // TPipe/队列开销预留
+constexpr int64_t VEC_MAX_COPY_BLOCKS = 65535;       // DataCopyPad blockCount(uint16) 上限
+constexpr int64_t VEC_NARROW_MIN_BYTES = 32;         // 内维跨度过窄时退回 SIMT
+constexpr int64_t VEC_TASKS_PER_CORE = 16;           // 每核期望任务数（用于 hTile 选择）
+constexpr int64_t VEC_ISSUE_BUDGET_PER_CORE = 20480; // 每核向量 issue 预算（守卫阈值）
+constexpr int64_t VEC_USEFUL_W_MAX = 5;              // 窄内维判定宽度上限
+constexpr int64_t VEC_INPUT_ROW_BUFFERS = 3;         // 输入行 UB 预算：双缓冲 2 行 + acc 1 行
+constexpr int64_t VEC_NCHW_SUB_SECTOR_BYTES = 64;    // NCHW 行拷贝不足 2 个扇区时的 block 建立门限
+
 // 4D shape 维度索引: N=0, H/W/C 随 data_format 变化
 constexpr size_t DIM_N = 0;
 constexpr size_t DIM_H_NHWC = 1;
@@ -208,6 +218,1556 @@ static ge::graphStatus ComputeOutputShapeAndPadding(gert::TilingContext* context
     return ge::GRAPH_SUCCESS;
 }
 
+static int64_t GetDtypeSize(ge::DataType dtype)
+{
+    switch (dtype) {
+        case ge::DT_INT8:
+        case ge::DT_UINT8:
+            return 1;
+        case ge::DT_FLOAT16:
+        case ge::DT_INT16:
+        case ge::DT_UINT16:
+            return 2;
+        case ge::DT_FLOAT:
+        case ge::DT_INT32:
+            return 4;
+        case ge::DT_INT64:
+            return 8;
+        default:
+            return 1;
+    }
+}
+
+// 整窗覆盖几何谓词：每个输出的窗口都恰好覆盖整块 (H,W) 平面，
+// 即 start(oh,ow) <= 0 且 end(oh,ow) >= H/W 对全部输出成立。等价于：
+//   tPad >= (outH-1)*sH 且 kH - tPad >= H，W 方向同理。满足时同一 (n,c) 平面所有输出 = 平面最大值。
+static bool IsWholePlaneWindow(int64_t H, int64_t W, int64_t outH, int64_t outW, int64_t kH, int64_t kW, int64_t sH,
+                               int64_t sW, int64_t tPad, int64_t lPad)
+{
+    if (outH <= 0 || outW <= 0) {
+        return false;
+    }
+    __int128 hMaxStart = static_cast<__int128>(outH - 1) * sH - tPad; // 最大窗口起点（oh=outH-1）
+    __int128 wMaxStart = static_cast<__int128>(outW - 1) * sW - lPad;
+    if (hMaxStart > 0 || wMaxStart > 0) {
+        return false;
+    }
+    __int128 hMinEnd = static_cast<__int128>(kH) - tPad; // 最小窗口终点（oh=0）
+    __int128 wMinEnd = static_cast<__int128>(kW) - lPad;
+    return hMinEnd >= static_cast<__int128>(H) && wMinEnd >= static_cast<__int128>(W);
+}
+
+// 整窗 bulk 归约（vecMode=3）任务规划：每个 (n,c) 平面一个任务（NCHW / NHWC C==1 为连续平面归约；
+// NHWC C>1 每 n 一个任务）。仅按几何/资源切分，不改公开接口与 TilingKey。
+static void PlanVecBulk(MaxPoolExt2TilingData* tiling, int64_t N, int64_t C, int64_t S, bool isNHWC, int64_t coreNum,
+                        int64_t dtypesize, int64_t budget)
+{
+    // Count every allocation in the contiguous-plane reduction, including the optional mask.
+    const __int128 bulkNeed = 32768 + 1024 + 32 + 32768 +
+                              ((dtypesize == 2 || dtypesize == 4) ? 32768 / dtypesize / 8 + 256 : 0);
+    if (bulkNeed > budget) {
+        OP_LOGD("MaxPoolExt2", "[PlanVecBulk] skip: need=%ld > budget=%ld", static_cast<long>(bulkNeed),
+                static_cast<long>(budget));
+        tiling->vecMode = 0;
+        return;
+    }
+    int64_t tasks;
+    if (isNHWC && C > 1) {
+        // NHWC 多通道整窗：微平面（C<32B/行、N 很大）上逐行 32B 补齐的向量归约
+        // 具有较高的 MTE block 建立开销，保留 SIMT 路径。
+        OP_LOGD("MaxPoolExt2", "[PlanVecBulk] skip: nhwc multi-channel C=%ld keeps SIMT", static_cast<long>(C));
+        tiling->vecMode = 0;
+        return;
+    } else {
+        // 连续平面归约：每平面一个 DMA + A 次标量合并；大量微型平面的每平面建立开销
+        // 难以摊薄，保留 SIMT 路径。
+        if (S <= 128 && N * C > 1000000) {
+            OP_LOGD("MaxPoolExt2", "[PlanVecBulk] skip: tiny planes S=%ld planes=%ld keep SIMT", static_cast<long>(S),
+                    static_cast<long>(N * C));
+            tiling->vecMode = 0;
+            return;
+        }
+        tasks = N * C;
+    }
+    if (tasks <= 0) {
+        OP_LOGD("MaxPoolExt2", "[PlanVecBulk] skip: invalid tasks=%ld", static_cast<long>(tasks));
+        tiling->vecMode = 0;
+        return;
+    }
+    OP_LOGD("MaxPoolExt2", "[PlanVecBulk] select: mode=3 tasks=%ld cores=%ld", static_cast<long>(tasks),
+            static_cast<long>((coreNum < tasks) ? coreNum : tasks));
+    tiling->vecMode = 3;
+    tiling->totalTasks = tasks;
+    int64_t cores = (coreNum < tasks) ? coreNum : tasks;
+    if (cores < 1) {
+        cores = 1;
+    }
+    int64_t per = tasks / cores;
+    int64_t tail = tasks - per * cores;
+    tiling->taskBlockFactor = per;
+    tiling->taskTail = tail;
+    tiling->needCoreNum = cores;
+}
+
+// 向量化可分离路径规划：沿连续内维（NHWC 的 C、NCHW 的 W）做合批 DataCopy + 向量 Max。
+// 仅按资源/几何谓词（UB 预算、内维跨度、blockCount 上限）选择；无法切出合法 tile 时
+// 保持 vecMode=0，沿用原 SIMT 切分与 Process，公开语义不变。
+static void PlanVecTiling(MaxPoolExt2TilingData* tiling, int64_t N, int64_t C, int64_t H, int64_t W, int64_t outH,
+                          int64_t outW, int64_t kH, int64_t kW, int64_t sH, int64_t sW, int64_t tPad, int64_t lPad,
+                          bool isNHWC, uint64_t ubSize, int64_t coreNum, int64_t dtypesize)
+{
+    tiling->vecMode = 0;
+    tiling->cTile = 1;
+    tiling->cTiles = 1;
+    tiling->wTile = 1;
+    tiling->wOutTiles = 1;
+    tiling->hTile = 1;
+    tiling->hTiles = 1;
+    tiling->totalTasks = 0;
+    tiling->taskBlockFactor = 0;
+    tiling->taskTail = 0;
+    tiling->inSpan = 1;
+    if (outH <= 0 || outW <= 0 || N <= 0 || C <= 0 || H <= 0 || W <= 0) {
+        OP_LOGD("MaxPoolExt2", "[PlanVecTiling] skip: invalid dims N=%ld C=%ld H=%ld W=%ld outH=%ld outW=%ld",
+                static_cast<long>(N), static_cast<long>(C), static_cast<long>(H), static_cast<long>(W),
+                static_cast<long>(outH), static_cast<long>(outW));
+        return;
+    }
+    int64_t budget = static_cast<int64_t>(ubSize) - static_cast<int64_t>(DCACHE_SIZE) - VEC_UB_RESERVE;
+    if (budget <= 0) {
+        OP_LOGD("MaxPoolExt2", "[PlanVecTiling] skip: budget=%ld <= 0 (ubSize=%lu)", static_cast<long>(budget),
+                static_cast<unsigned long>(ubSize));
+        return;
+    }
+    // Retain the untouched original SIMD-free 1x1 route.
+    if (kH == 1 && kW == 1) {
+        OP_LOGD("MaxPoolExt2", "[PlanVecTiling] skip: k=1x1 keeps original route");
+        return;
+    }
+    int64_t ct = isNHWC ? C : 1;
+    int64_t wt = outW;
+    auto inSpanOf = [&](int64_t wt_) -> __int128 {
+        return static_cast<__int128>(wt_ - 1) * static_cast<__int128>(sW) + static_cast<__int128>(kW);
+    };
+    // 定宽 lane 字节数：NHWC=AlignUp(ct*es,32)；NCHW 内维为标量 W，按 32B 对齐（=32）
+    auto laneBytesOf = [&](int64_t ct_) -> int64_t {
+        if (!isNHWC) {
+            return 32;
+        }
+        const __int128 b = static_cast<__int128>(ct_) * dtypesize;
+        const __int128 aligned = (b + 31) / 32 * 32;
+        return aligned > std::numeric_limits<int64_t>::max() ? std::numeric_limits<int64_t>::max() :
+                                                               static_cast<int64_t>(aligned);
+    };
+    auto fits = [&](int64_t ct_, int64_t wt_) -> bool {
+        __int128 inSpan = inSpanOf(wt_);
+        if (inSpan <= 0) {
+            return false;
+        }
+        if (inSpan > static_cast<__int128>(VEC_MAX_COPY_BLOCKS) || wt_ > VEC_MAX_COPY_BLOCKS) {
+            return false;
+        }
+        const int64_t lb = laneBytesOf(ct_);
+        const __int128 rowBytes = ((inSpan * lb + 512 + 31) / 32) * 32;
+        const __int128 outBytes = ((static_cast<__int128>(wt_) * lb + 31) / 32) * 32;
+        // All physical queue slots, the accumulator, and the Compare tail are accounted for.
+        __int128 need = VEC_INPUT_ROW_BUFFERS * rowBytes + outBytes;
+        if (dtypesize == 2 || dtypesize == 4) {
+            const __int128 rowElems = inSpan * (lb / dtypesize);
+            need += ((rowElems / 8 + 256 + 31) / 32) * 32;
+            need += 192; // Floating zero-tie repair parameters (conservative for all16/32bit types).
+        }
+        if (static_cast<__int128>(ct_) * dtypesize >= (static_cast<__int128>(1) << 21) ||
+            static_cast<__int128>(C - ct_) * dtypesize >= (static_cast<__int128>(1) << 40)) {
+            return false;
+        }
+        return need <= static_cast<__int128>(budget);
+    };
+    int64_t ctFloor = isNHWC ? ((32 + dtypesize - 1) / dtypesize) : 1;
+    if (ctFloor > ct) {
+        ctFloor = ct;
+    }
+    auto maxFittingCt = [&](int64_t wt_) -> int64_t {
+        if (fits(ct, wt_)) {
+            return ct;
+        }
+        if (!fits(ctFloor, wt_)) {
+            return 0;
+        }
+        int64_t lo = ctFloor;
+        int64_t hi = ct;
+        int64_t best = 0;
+        while (lo <= hi) {
+            int64_t mid = lo + (hi - lo) / 2;
+            if (fits(mid, wt_)) {
+                best = mid;
+                lo = mid + 1;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        return best;
+    };
+    // 搬运段数代价（读+写，仅用于两个候选 tile 的相对比较；共同的 N/有效行数因子已提出但仍保留以
+    // 保持量纲一致）：NHWC 且内维恰为 32B 整数倍且不切通道（ct==C）时每行一次大块拷贝 → 每 (task,oh)
+    // 1 个读段、1 个写段；否则每列 1 段 → 读段 ~ 列数、写段 ~ 输出列数。
+    auto blkVolume = [&](int64_t ct_, int64_t wt_) -> __int128 {
+        __int128 cT = (static_cast<__int128>(C) + ct_ - 1) / ct_;
+        __int128 wT = (static_cast<__int128>(outW) + wt_ - 1) / wt_;
+        __int128 isp = inSpanOf(wt_);
+        if (isp > static_cast<__int128>(W)) {
+            isp = static_cast<__int128>(W);
+        }
+        bool dense = isNHWC && (ct_ == C) && (laneBytesOf(ct_) == ct_ * dtypesize);
+        __int128 rowsPerN = static_cast<__int128>(outH) * ((kH < H) ? kH : H);
+        __int128 rd = cT * (dense ? wT : wT * isp) * rowsPerN;
+        __int128 wr = cT * (dense ? wT : static_cast<__int128>(outW)) * static_cast<__int128>(outH);
+        return (rd + wr) * static_cast<__int128>(N);
+    };
+    // 候选 A（沿用既有行为）：先缩 wTile，再缩 cTile。
+    int64_t ctA = ct;
+    int64_t wtA = wt;
+    while (!fits(ctA, wtA)) {
+        if (wtA > 1) {
+            wtA = wtA / 2;
+        } else if (ctA > 1) {
+            ctA = ctA / 2;
+        } else {
+            OP_LOGD("MaxPoolExt2", "[PlanVecTiling] skip: no legal tile fits budget=%ld (ct=%ld wt=%ld isNHWC=%d)",
+                    static_cast<long>(budget), static_cast<long>(ct), static_cast<long>(wt), static_cast<int>(isNHWC));
+            return;
+        }
+    }
+    // 候选 B（行复用）：尽量保住 wTile——一次读入的纵向 kH 行服务该 tile 内全部输出列
+    // （inSpan=(wTile-1)*sW+kW 只读一遍），把 cTile 收到 lane 仍 >=32B 的最小值以适配 UB。
+    // 仅在搬运段数代价至少下降 10%（超出抖动、属实质收益）时采用，避免为 1~2% 的模型噪声改写既有 tile。
+    int64_t ctB = 0;
+    int64_t wtB = 0;
+    for (int64_t w = wt; w >= 1; w = w / 2) {
+        int64_t c = maxFittingCt(w);
+        if (c > 0) {
+            ctB = c;
+            wtB = w;
+            break;
+        }
+        if (w == 1) {
+            break;
+        }
+    }
+    ct = ctA;
+    wt = wtA;
+    // 只在候选 B 真的放大了 wTile（横向复用成立）且搬运段数代价降幅超过 10% 时采用；
+    // cTile 重切需要横向窗口复用收益，以抵消重新分块的搬运开销。
+    if (ctB > 0 && wtB > wtA) {
+        __int128 costA = blkVolume(ctA, wtA);
+        __int128 costB = blkVolume(ctB, wtB);
+        if (costB * 10 <= costA * 9) {
+            ct = ctB;
+            wt = wtB;
+        }
+    }
+    __int128 inSpan128 = inSpanOf(wt);
+    // 内维跨度过窄（<32B）时向量收益不足，退回 SIMT；若几何满足整窗覆盖则改走 bulk 归约
+    if (inSpan128 * ct * dtypesize < VEC_NARROW_MIN_BYTES) {
+        const bool whole = IsWholePlaneWindow(H, W, outH, outW, kH, kW, sH, sW, tPad, lPad);
+        OP_LOGD("MaxPoolExt2", "[PlanVecTiling] narrow inner dim: spanBytes=%ld ct=%ld kH=%ld kW=%ld -> %s",
+                static_cast<long>(inSpan128 * ct * dtypesize), static_cast<long>(ct), static_cast<long>(kH),
+                static_cast<long>(kW), whole ? "bulk reduce" : "SIMT");
+        if (whole) {
+            PlanVecBulk(tiling, N, C, H * W, isNHWC, coreNum, dtypesize, budget);
+        }
+        return;
+    }
+    tiling->vecMode = isNHWC ? 1 : 2;
+    tiling->cTile = ct;
+    tiling->cTiles = (C + ct - 1) / ct;
+    tiling->wTile = wt;
+    tiling->wOutTiles = (outW + wt - 1) / wt;
+    tiling->inSpan = static_cast<int64_t>(inSpan128);
+
+    __int128 tasksNoH = static_cast<__int128>(N) * tiling->cTiles * tiling->wOutTiles;
+    if (tasksNoH <= 0) {
+        OP_LOGD("MaxPoolExt2", "[PlanVecTiling] skip: invalid tasksNoH=%ld", static_cast<long>(tasksNoH));
+        tiling->vecMode = 0;
+        return;
+    }
+    int64_t targetTasks = coreNum * VEC_TASKS_PER_CORE;
+    if (targetTasks < coreNum * 2) {
+        targetTasks = coreNum * 2;
+    }
+    int64_t ht = 1;
+    __int128 fullTasks = tasksNoH * outH;
+    if (fullTasks > static_cast<__int128>(targetTasks)) {
+        int64_t gather = static_cast<int64_t>(targetTasks);
+        int64_t tasksNoH64 = (tasksNoH > static_cast<__int128>(gather)) ? gather : static_cast<int64_t>(tasksNoH);
+        int64_t wantTiles = (gather + tasksNoH64 - 1) / tasksNoH64;
+        int64_t hTilesWant = (wantTiles < outH) ? wantTiles : outH;
+        if (hTilesWant < 1) {
+            hTilesWant = 1;
+        }
+        ht = (outH + hTilesWant - 1) / hTilesWant;
+        if (ht < 1) {
+            ht = 1;
+        }
+        if (ht > outH) {
+            ht = outH;
+        }
+    }
+    tiling->hTile = ht;
+    tiling->hTiles = (outH + ht - 1) / ht;
+    __int128 total = tasksNoH * tiling->hTiles;
+    if (total <= 0 || total > (static_cast<__int128>(1) << 62)) {
+        OP_LOGD("MaxPoolExt2", "[PlanVecTiling] skip: totalTasks out of range (tasksNoH=%ld hTiles=%ld)",
+                static_cast<long>(tasksNoH), static_cast<long>(tiling->hTiles));
+        tiling->vecMode = 0;
+        return;
+    }
+    tiling->totalTasks = static_cast<int64_t>(total);
+    int64_t cores = (coreNum < tiling->totalTasks) ? coreNum : tiling->totalTasks;
+    if (cores < 1) {
+        cores = 1;
+    }
+    // 路由守卫：窄有效内维且每核向量 issue 数超预算时，
+    // 向量路径被逐行 DataCopyPad/Compare/Max 的 issue 与延迟主导，退回原 SIMT Process。
+    // usefulW = 单条向量 op 的有效元素宽度（NHWC=cTile，NCHW=1）；issue 估算纵向 kH 行搬运、
+    // 横向 kW tap（NCHW sW!=1 逐列 tap 或 sW==1 packed shift）以及 NCHW 子扇区行拷贝
+    // （wTile*es<64B）把一行摊成 wTile 个 es-byte block 的 MTE2 建立次数；在最终 tile 上重算。
+    const int64_t usefulW = isNHWC ? ct : 1;
+    __int128 issueCount = static_cast<__int128>(tiling->totalTasks) * ht * kH;
+    if (sW != 1) {
+        issueCount += static_cast<__int128>(tiling->totalTasks) * ht * wt * kW;
+    } else if (!isNHWC) {
+        issueCount += static_cast<__int128>(tiling->totalTasks) * ht * kW;
+    }
+    if (!isNHWC && static_cast<__int128>(wt) * dtypesize < VEC_NCHW_SUB_SECTOR_BYTES) {
+        issueCount += static_cast<__int128>(tiling->totalTasks) * ht * kH * wt;
+    }
+    const __int128 issuePerCore = (issueCount + cores - 1) / cores;
+    if (usefulW <= VEC_USEFUL_W_MAX && issuePerCore > VEC_ISSUE_BUDGET_PER_CORE) {
+        // 整窗覆盖形状改走 bulk 归约（vecMode=3）；否则保持原 SIMT 切分（needCoreNum/blockFactor/blockTail 未覆写）
+        const bool whole = IsWholePlaneWindow(H, W, outH, outW, kH, kW, sH, sW, tPad, lPad);
+        OP_LOGD("MaxPoolExt2",
+                "[PlanVecTiling] issue budget exceeded: usefulW=%ld issuePerCore=%ld > budget=%ld kH=%ld kW=%ld "
+                "sW=%ld -> %s",
+                static_cast<long>(usefulW), static_cast<long>(issuePerCore),
+                static_cast<long>(VEC_ISSUE_BUDGET_PER_CORE), static_cast<long>(kH), static_cast<long>(kW),
+                static_cast<long>(sW), whole ? "bulk reduce" : "SIMT");
+        if (whole) {
+            PlanVecBulk(tiling, N, C, H * W, isNHWC, coreNum, dtypesize, budget);
+        } else {
+            tiling->vecMode = 0;
+        }
+        return;
+    }
+    // 纵向整窗复用（在路由判定之后再启用，保证 SIMT/bulk 路由与既有判定完全一致）：
+    // 每个输出的纵向窗口都覆盖整段输入高度 [0,H)（kH 足以覆盖、且各输出行窗口起点均 <=0，SAME 边界
+    // 一致）时，纵向 Max 与 oh 无关；并行任务已够铺满各核（每核至少 1 个）时令一个任务覆盖全部输出行，
+    // 纵向行只读一遍、横向只算一次，并把同一输出行广播写 outH 次，消除 outH 倍纵向重读。
+    __int128 hMaxStart = static_cast<__int128>(outH - 1) * sH - tPad;
+    bool vertFull = (hMaxStart <= 0) && (static_cast<__int128>(kH) - tPad >= static_cast<__int128>(H));
+    if (vertFull && outH > 1 && ht != outH && tasksNoH >= static_cast<__int128>(coreNum)) {
+        ht = outH;
+        tiling->hTile = ht;
+        tiling->hTiles = (outH + ht - 1) / ht;
+        __int128 vtotal = tasksNoH * tiling->hTiles;
+        if (vtotal > 0 && vtotal <= (static_cast<__int128>(1) << 62)) {
+            tiling->totalTasks = static_cast<int64_t>(vtotal);
+            cores = (coreNum < tiling->totalTasks) ? coreNum : tiling->totalTasks;
+            if (cores < 1) {
+                cores = 1;
+            }
+        } else {
+            ht = 1; // 退化保护：理论上 hTiles == 1 时不会触发
+            tiling->hTile = ht;
+            tiling->hTiles = (outH + ht - 1) / ht;
+            tiling->totalTasks = static_cast<int64_t>(tasksNoH * tiling->hTiles);
+        }
+    }
+    int64_t per = tiling->totalTasks / cores;
+    int64_t tail = tiling->totalTasks - per * cores;
+    tiling->taskBlockFactor = per;
+    tiling->taskTail = tail;
+    tiling->needCoreNum = cores;
+    OP_LOGD("MaxPoolExt2",
+            "[PlanVecTiling] select: mode=%ld cTile=%ld wTile=%ld hTile=%ld cTiles=%ld wOutTiles=%ld hTiles=%ld "
+            "tasks=%ld cores=%ld issuePerCore=%ld",
+            static_cast<long>(tiling->vecMode), static_cast<long>(tiling->cTile), static_cast<long>(tiling->wTile),
+            static_cast<long>(tiling->hTile), static_cast<long>(tiling->cTiles), static_cast<long>(tiling->wOutTiles),
+            static_cast<long>(tiling->hTiles), static_cast<long>(tiling->totalTasks), static_cast<long>(cores),
+            static_cast<long>(issuePerCore));
+}
+
+// The clipped SIMT route distributes expensive, small output sets across real working cores.
+static void PlanBoundedSimt(MaxPoolExt2TilingData* tiling, int64_t coreNum)
+{
+    if (tiling->vecMode != 0 || tiling->totalElements <= 0 || (tiling->kH == 1 && tiling->kW == 1)) {
+        OP_LOGD("MaxPoolExt2", "[PlanBoundedSimt] skip: vecMode=%ld totalElements=%ld k=%ldx%ld",
+                static_cast<long>(tiling->vecMode), static_cast<long>(tiling->totalElements),
+                static_cast<long>(tiling->kH), static_cast<long>(tiling->kW));
+        return;
+    }
+    const __int128 volume128 = static_cast<__int128>(std::min(tiling->hInDim, tiling->kH)) *
+                               std::min(tiling->wInDim, tiling->kW);
+    const int64_t volume = volume128 > std::numeric_limits<int64_t>::max() ?
+                               std::numeric_limits<int64_t>::max() :
+                               std::max(int64_t(1), static_cast<int64_t>(volume128));
+    const int64_t perCoreMin = std::max(int64_t(1), int64_t(1024) / volume);
+    const int64_t total = tiling->totalElements;
+    const int64_t wanted = total / perCoreMin + (total % perCoreMin != 0);
+    const int64_t used = std::max(int64_t(1), std::min(coreNum, wanted));
+    tiling->vecMode = 4;
+    tiling->needCoreNum = used;
+    tiling->simtFactor = total / used;
+    tiling->simtTail = total % used;
+    OP_LOGD("MaxPoolExt2", "[PlanBoundedSimt] select: mode=4 cores=%ld factor=%ld tail=%ld volume=%ld",
+            static_cast<long>(used), static_cast<long>(tiling->simtFactor), static_cast<long>(tiling->simtTail),
+            static_cast<long>(volume));
+}
+
+// Mode 5 owns three dense UB buffers. All old planners remain independent.
+static void PlanResidentPrefixSuffix(MaxPoolExt2TilingData* tiling, bool isNHWC, uint64_t ubSize, int64_t coreNum,
+                                     int64_t elementSize)
+{
+    using Wide = __int128;
+    const int64_t H = tiling->hInDim, W = tiling->wInDim;
+    const int64_t outH = tiling->hOutDim, outW = tiling->wOutDim;
+    const int64_t kH = tiling->kH, kW = tiling->kW;
+    const int64_t sH = tiling->sH, sW = tiling->sW;
+    const Wide max64 = std::numeric_limits<int64_t>::max();
+    // The direct-window work model applies to the bounded-SIMT parent only.
+    // Existing vector paths already reuse input and do not pay that direct cost.
+    const Wide effectiveTaps = static_cast<Wide>(std::min(H, kH)) * std::min(W, kW);
+    if (tiling->vecMode != 4 || effectiveTaps < 64) {
+        OP_LOGD("MaxPoolExt2", "[PlanResident] skip: vecMode=%ld effectiveTaps=%ld", static_cast<long>(tiling->vecMode),
+                static_cast<long>(effectiveTaps));
+        return;
+    }
+    if (H <= 0 || W <= 0 || outH <= 0 || outW <= 0 || coreNum <= 0 || tiling->nDim <= 0 || tiling->cDim <= 0 ||
+        kH <= 0 || kW <= 0 || static_cast<Wide>(kH) * kW < 8 || (sH > kH && outH != 1) || (sW > kW && outW != 1) ||
+        sH <= 0 || sW <= 0 || elementSize <= 0) {
+        OP_LOGD("MaxPoolExt2",
+                "[PlanResident] skip: invalid geometry H=%ld W=%ld outH=%ld outW=%ld k=%ldx%ld s=%ldx%ld es=%ld",
+                static_cast<long>(H), static_cast<long>(W), static_cast<long>(outH), static_cast<long>(outW),
+                static_cast<long>(kH), static_cast<long>(kW), static_cast<long>(sH), static_cast<long>(sW),
+                static_cast<long>(elementSize));
+        return;
+    }
+    const Wide budget = static_cast<Wide>(ubSize) - DCACHE_SIZE - 8192;
+    const Wide planesWide = static_cast<Wide>(tiling->nDim) * (isNHWC ? 1 : tiling->cDim);
+    const int64_t channels = isNHWC ? tiling->cDim : 1;
+    // Bounds apply before every device signed64 coordinate/product and DMA cast.
+    if (budget <= 512 || planesWide > max64 || static_cast<Wide>(outH - 1) * sH + kH > max64 ||
+        static_cast<Wide>(outW - 1) * sW + kW > max64) {
+        OP_LOGD("MaxPoolExt2", "[PlanResident] skip: budget=%ld planes=%ld outH=%ld outW=%ld",
+                static_cast<long>(budget), static_cast<long>(planesWide), static_cast<long>(outH),
+                static_cast<long>(outW));
+        return;
+    }
+    const Wide gmLimit = (static_cast<Wide>(1) << 40) - 1;
+    Wide inputBytes = planesWide, outputBytes = planesWide;
+    for (const int64_t factor : {H, W, channels, elementSize}) {
+        if (inputBytes > gmLimit / factor) {
+            OP_LOGD("MaxPoolExt2", "[PlanResident] skip: input bytes overflow gmLimit at factor=%ld",
+                    static_cast<long>(factor));
+            return;
+        }
+        inputBytes *= factor;
+    }
+    for (const int64_t factor : {outH, outW, channels, elementSize}) {
+        if (outputBytes > gmLimit / factor) {
+            OP_LOGD("MaxPoolExt2", "[PlanResident] skip: output bytes overflow gmLimit at factor=%ld",
+                    static_cast<long>(factor));
+            return;
+        }
+        outputBytes *= factor;
+    }
+    const int64_t planes = static_cast<int64_t>(planesWide);
+    std::set<int64_t> heights{outH}, widths{outW};
+    for (int64_t v = 1; v < outH;) {
+        heights.insert(v);
+        if (v > outH / 2) {
+            break;
+        }
+        v *= 2;
+    }
+    for (int64_t v = 1; v < outW;) {
+        widths.insert(v);
+        if (v > outW / 2) {
+            break;
+        }
+        v *= 2;
+    }
+    Wide bestScore = -1, bestArea = -1;
+    int64_t bestHt = 0, bestWt = 0, bestBatch = 0, bestCapacity = 0, bestTasks = 0;
+    for (const int64_t ht : heights) {
+        for (const int64_t wt : widths) {
+            const int64_t ih = static_cast<int64_t>(
+                std::min(static_cast<Wide>(H), static_cast<Wide>(ht - 1) * sH + kH));
+            const int64_t iw = static_cast<int64_t>(
+                std::min(static_cast<Wide>(W), static_cast<Wide>(wt - 1) * sW + kW));
+            const Wide inElems = static_cast<Wide>(ih) * iw * channels;
+            const Wide horizontalElems = static_cast<Wide>(ih) * wt * channels;
+            const Wide outElems = static_cast<Wide>(ht) * wt * channels;
+            const Wide capacity = std::max(inElems, std::max(horizontalElems, outElems));
+            if (capacity <= 0 || capacity > max64 || ih > 65535 || ht > 65535 ||
+                static_cast<Wide>(iw) * channels * elementSize >= (static_cast<Wide>(1) << 21) ||
+                static_cast<Wide>(wt) * channels * elementSize >= (static_cast<Wide>(1) << 21) ||
+                static_cast<Wide>(W - iw) * channels * elementSize >= (static_cast<Wide>(1) << 40) ||
+                static_cast<Wide>(outW - wt) * channels * elementSize >= (static_cast<Wide>(1) << 40)) {
+                continue;
+            }
+            const bool whole = ht == outH && wt == outW && ih == H && iw == W;
+            const Wide oneBufferBytes = (capacity * elementSize + 31) / 32 * 32;
+            const Wide boundByUb = (budget - 512) / (3 * oneBufferBytes);
+            const Wide boundByParallelism = whole ? std::max(int64_t(1), planes / coreNum) : 1;
+            const Wide boundByDma = whole ? std::min(Wide(65535) / ih, Wide(65535) / ht) : 1;
+            const Wide maxBatchWide = std::min(boundByUb, std::min(boundByParallelism, boundByDma));
+            if (maxBatchWide < 1) {
+                continue;
+            }
+            const int64_t maxBatch = static_cast<int64_t>(maxBatchWide);
+            const Wide hTiles = (static_cast<Wide>(outH) + ht - 1) / ht;
+            const Wide wTiles = (static_cast<Wide>(outW) + wt - 1) / wt;
+            for (int64_t batch = 1; batch <= maxBatch; ++batch) {
+                const Wide cap = capacity * batch;
+                const Wide bufferBytes = (cap * elementSize + 31) / 32 * 32;
+                const Wide tasks = ((planesWide + batch - 1) / batch) * hTiles * wTiles;
+                // Every local VF index/product is bounded by this capacity.
+                if (cap > std::numeric_limits<int32_t>::max() || bufferBytes >= (static_cast<Wide>(1) << 32) ||
+                    3 * bufferBytes + 512 > budget || tasks <= 0 || tasks > max64) {
+                    continue;
+                }
+                const Wide cores = std::min(static_cast<Wide>(coreNum), tasks);
+                const Wide work = batch * (4 * inElems + 4 * horizontalElems + 2 * outElems);
+                const Wide score = ((tasks + cores - 1) / cores) * work;
+                const Wide area = static_cast<Wide>(ht) * wt;
+                if (bestScore < 0 || score < bestScore ||
+                    (score == bestScore && (area > bestArea || (area == bestArea && batch > bestBatch)))) {
+                    bestScore = score;
+                    bestArea = area;
+                    bestHt = ht;
+                    bestWt = wt;
+                    bestBatch = batch;
+                    bestCapacity = static_cast<int64_t>(cap);
+                    bestTasks = static_cast<int64_t>(tasks);
+                }
+            }
+        }
+    }
+    if (bestHt == 0) {
+        OP_LOGD("MaxPoolExt2", "[PlanResident] skip: no feasible tile (budget=%ld planes=%ld)",
+                static_cast<long>(budget), static_cast<long>(planes));
+        return;
+    }
+    const Wide directWork = ((static_cast<Wide>(tiling->totalElements) + coreNum - 1) / coreNum) * effectiveTaps;
+    const Wide residentWaves = (static_cast<Wide>(bestTasks) + std::min(coreNum, bestTasks) - 1) /
+                               std::min(coreNum, bestTasks);
+    // Charge each VF/task handoff and demand conservative direct-work savings.
+    // Estimate work using input geometry and task setup costs.
+    if (4 * (bestScore + residentWaves * 512) > directWork) {
+        OP_LOGD("MaxPoolExt2", "[PlanResident] skip: estimated work not better than SIMT (ht=%ld wt=%ld batch=%ld)",
+                static_cast<long>(bestHt), static_cast<long>(bestWt), static_cast<long>(bestBatch));
+        return;
+    }
+    const int64_t used = std::min(coreNum, bestTasks);
+    tiling->vecMode = 5;
+    tiling->needCoreNum = used;
+    tiling->residentHt = bestHt;
+    tiling->residentWt = bestWt;
+    tiling->residentHTiles = (outH - 1) / bestHt + 1;
+    tiling->residentWTiles = (outW - 1) / bestWt + 1;
+    tiling->residentPlaneBatch = bestBatch;
+    tiling->residentCapElems = bestCapacity;
+    tiling->residentTaskFactor = bestTasks / used;
+    tiling->residentTaskTail = bestTasks % used;
+    OP_LOGD("MaxPoolExt2", "[PlanResident] select: mode=5 ht=%ld wt=%ld batch=%ld cores=%ld tasks=%ld",
+            static_cast<long>(bestHt), static_cast<long>(bestWt), static_cast<long>(bestBatch), static_cast<long>(used),
+            static_cast<long>(bestTasks));
+}
+
+// Stream one proven common clipped H interval, then reuse its W reduction.
+static void PlanCommonHeightStreaming(MaxPoolExt2TilingData* t, bool nhwc, uint64_t ubSize, int64_t coreNum, int64_t es,
+                                      bool integerType)
+{
+    using Wide = __int128;
+    if (t->vecMode == 3 || t->vecMode == 5 || t->totalElements <= 0 || coreNum <= 0 || es <= 0 || t->hInDim <= 0 ||
+        t->wInDim <= 0 || t->hOutDim <= 0 || t->wOutDim <= 0 || static_cast<Wide>(t->kH) * t->kW < 8) {
+        OP_LOGD("MaxPoolExt2", "[PlanCommonStream] skip: vecMode=%ld elements=%ld coreNum=%ld es=%ld k=%ldx%ld",
+                static_cast<long>(t->vecMode), static_cast<long>(t->totalElements), static_cast<long>(coreNum),
+                static_cast<long>(es), static_cast<long>(t->kH), static_cast<long>(t->kW));
+        return;
+    }
+    const Wide H = t->hInDim, W = t->wInDim, oh = t->hOutDim, ow = t->wOutDim;
+    const Wide firstStart = -static_cast<Wide>(t->tPad);
+    const Wide lastStart = (oh - 1) * t->sH - t->tPad;
+    const Wide hBegin = std::max(Wide(0), firstStart);
+    const Wide hEnd = std::min(H, firstStart + t->kH);
+    if (hBegin != std::max(Wide(0), lastStart) || hEnd != std::min(H, lastStart + t->kH) || hBegin >= hEnd ||
+        lastStart + t->kH > std::numeric_limits<int64_t>::max() ||
+        (ow - 1) * t->sW + t->kW > std::numeric_limits<int64_t>::max()) {
+        OP_LOGD("MaxPoolExt2", "[PlanCommonStream] skip: no common clipped H interval (H=%ld kH=%ld outH=%ld)",
+                static_cast<long>(t->hInDim), static_cast<long>(t->kH), static_cast<long>(t->hOutDim));
+        return;
+    }
+    const Wide budget = static_cast<Wide>(ubSize) - DCACHE_SIZE - 8192;
+    const Wide planes = static_cast<Wide>(t->nDim) * (nhwc ? 1 : t->cDim);
+    const int64_t ce = nhwc ? t->cDim : 1;
+    const Wide gmLimit = (static_cast<Wide>(1) << 40) - 1;
+    Wide inputBytes = planes, outputBytes = planes;
+    if (budget <= 512 || planes <= 0 || ce <= 0 || planes > std::numeric_limits<int64_t>::max()) {
+        return;
+    }
+    for (const int64_t f : {t->hInDim, t->wInDim, ce, es}) {
+        if (inputBytes > gmLimit / f) {
+            return;
+        }
+        inputBytes *= f;
+    }
+    for (const int64_t f : {t->hOutDim, t->wOutDim, ce, es}) {
+        if (outputBytes > gmLimit / f) {
+            return;
+        }
+        outputBytes *= f;
+    }
+    const int64_t hLen = static_cast<int64_t>(hEnd - hBegin);
+    std::set<int64_t> channels{ce}, widths{t->wOutDim}, chunks;
+    if (hLen <= 65535) {
+        chunks.insert(hLen);
+    }
+    for (int64_t v = 1; v < ce;) {
+        channels.insert(v);
+        if (v > ce / 2) {
+            break;
+        }
+        v *= 2;
+    }
+    for (int64_t v = 1; v < t->wOutDim;) {
+        widths.insert(v);
+        if (v > t->wOutDim / 2) {
+            break;
+        }
+        v *= 2;
+    }
+    for (int64_t v = 1; v < hLen && v <= 65535;) {
+        chunks.insert(v);
+        if (v > std::min(hLen, int64_t(65535)) / 2) {
+            break;
+        }
+        v *= 2;
+    }
+    Wide bestScore = -1, bestArea = -1;
+    int64_t bestCt = 0, bestWt = 0, bestR = 0, bestB = 0, bestIp = 0, bestOp = 0, bestTasks = 0;
+    const Wide soleWBegin = std::max(Wide(0), -static_cast<Wide>(t->lPad));
+    const Wide soleWEnd = std::min(W, static_cast<Wide>(t->kW) - t->lPad);
+    const bool directCopy = integerType && hLen == 1 && oh == 1 && ow == 1 && soleWEnd - soleWBegin == 1;
+    for (const int64_t ct : channels) {
+        for (const int64_t wt : widths) {
+            const Wide iw = std::min(W, static_cast<Wide>(wt - 1) * t->sW + t->kW);
+            const Wide ip = (iw * ct * es + 31) / 32 * 32;
+            const Wide op = (static_cast<Wide>(wt) * ct * es + 31) / 32 * 32;
+            if (iw <= 0 || ip <= 0 || op <= 0 || ip >= (static_cast<Wide>(1) << 21) ||
+                op >= (static_cast<Wide>(1) << 21) || (ct < ce && iw > 65535) || (ct < ce && wt > 65535) ||
+                (static_cast<Wide>(ce) - ct) * es > gmLimit || (W - iw) * ce * es > gmLimit) {
+                continue;
+            }
+            for (const int64_t rows : chunks) {
+                const Wide oneBatch = 2 * rows * ip + 2 * ip + op;
+                if (oneBatch + 512 > budget) {
+                    continue;
+                }
+                const bool batchLegal = ct == ce && hBegin == 0 && hEnd == H && rows == hLen;
+                Wide maxB = 1;
+                if (batchLegal) {
+                    maxB = std::min((budget - 512) / oneBatch,
+                                    std::min(std::max(Wide(1), planes / coreNum), Wide(65535) / rows));
+                }
+                if (maxB < 1) {
+                    continue;
+                }
+                std::set<int64_t> batches{static_cast<int64_t>(maxB)};
+                for (int64_t b = 1; b < maxB;) {
+                    batches.insert(b);
+                    if (b > maxB / 2) {
+                        break;
+                    }
+                    b *= 2;
+                }
+                for (const int64_t batch : batches) {
+                    const Wide inBuffer = static_cast<Wide>(batch) * rows * ip;
+                    const Wide accBuffer = static_cast<Wide>(batch) * ip;
+                    const Wide outBuffer = static_cast<Wide>(batch) * op;
+                    const Wide maxBuffer = std::max(inBuffer, std::max(accBuffer, outBuffer));
+                    const Wide cTiles = (static_cast<Wide>(ce) + ct - 1) / ct;
+                    const Wide wTiles = (ow + wt - 1) / wt;
+                    const Wide tasks = ((planes + batch - 1) / batch) * cTiles * wTiles;
+                    if (2 * inBuffer + 2 * accBuffer + outBuffer + 512 > budget ||
+                        maxBuffer > std::numeric_limits<uint32_t>::max() ||
+                        maxBuffer / es > std::numeric_limits<int32_t>::max() || tasks <= 0 ||
+                        tasks > std::numeric_limits<int64_t>::max() || static_cast<Wide>(batch) * rows > 65535) {
+                        continue;
+                    }
+                    const Wide used = std::min(static_cast<Wide>(coreNum), tasks);
+                    const Wide work = directCopy ? 512 + static_cast<Wide>(batch) * ct :
+                                                   ((hLen + rows - 1) / rows) * 512 +
+                                                       static_cast<Wide>(batch) * (static_cast<Wide>(hLen) * iw * ct +
+                                                                                   4 * iw * ct + 2 * wt * ct);
+                    const Wide score = ((tasks + used - 1) / used) * work;
+                    const Wide area = static_cast<Wide>(wt) * ct;
+                    if (bestScore < 0 || score < bestScore ||
+                        (score == bestScore &&
+                         (area > bestArea ||
+                          (area == bestArea && (rows > bestR || (rows == bestR && batch > bestB)))))) {
+                        bestScore = score;
+                        bestArea = area;
+                        bestCt = ct;
+                        bestWt = wt;
+                        bestR = rows;
+                        bestB = batch;
+                        bestIp = static_cast<int64_t>(ip);
+                        bestOp = static_cast<int64_t>(op);
+                        bestTasks = static_cast<int64_t>(tasks);
+                    }
+                }
+            }
+        }
+    }
+    if (bestCt == 0) {
+        OP_LOGD("MaxPoolExt2", "[PlanCommonStream] skip: no feasible tile (budget=%ld ce=%ld hLen=%ld)",
+                static_cast<long>(budget), static_cast<long>(ce), static_cast<long>(hLen));
+        return;
+    }
+    // Preserve efficient vector routes unless the streamed payload amortizes
+    // task setup, long-H row handling, or overlapping-W reduction work.
+    // Only modes1/2 own valid vector task counts; mode4 may retain stale fields.
+    const Wide inputW = std::min(W, static_cast<Wide>(bestWt - 1) * t->sW + t->kW);
+    const Wide waves = (static_cast<Wide>(bestTasks) + coreNum - 1) / coreNum;
+    const bool vectorTasks = (t->vecMode == 1 || t->vecMode == 2) && t->totalTasks > 0;
+    const Wide previousWaves = vectorTasks ? (static_cast<Wide>(t->totalTasks) + coreNum - 1) / coreNum : Wide(0);
+    const Wide planePayload = static_cast<Wide>(hLen) * inputW * bestCt;
+    const bool batchedPayload = bestB >= 4 && static_cast<Wide>(bestB) * planePayload >= 512 &&
+                                (planePayload >= 64 || hLen >= 16) && (ow == 1 || oh > 1);
+    const bool longHeight = vectorTasks && hLen >= 32 && waves <= previousWaves &&
+                            (!nhwc || (bestCt == ce && (hLen >= 64 || bestR == hLen)));
+    const bool widthSetupAmortized = !nhwc || (t->kW >= 64 && bestR == hLen &&
+                                               (bestCt == ce || (oh > 1 && 4 * waves <= previousWaves)));
+    const bool overlappingWidth = vectorTasks && ow > 1 && t->kW > t->sW && inputW * bestCt >= 512 &&
+                                  waves <= 2 * previousWaves && widthSetupAmortized;
+    if (!directCopy && !batchedPayload && !longHeight && !overlappingWidth) {
+        OP_LOGD("MaxPoolExt2",
+                "[PlanCommonStream] skip: benefit gate not met (directCopy=%d batched=%d longH=%d overlapW=%d)",
+                static_cast<int>(directCopy), static_cast<int>(batchedPayload), static_cast<int>(longHeight),
+                static_cast<int>(overlappingWidth));
+        return;
+    }
+    const int64_t used = std::min(coreNum, bestTasks);
+    t->vecMode = 6;
+    t->needCoreNum = used;
+    t->commonCt = bestCt;
+    t->commonWt = bestWt;
+    t->commonChunkH = bestR;
+    t->commonBatch = bestB;
+    t->commonInPitch = bestIp;
+    t->commonAccPitch = bestIp;
+    t->commonOutPitch = bestOp;
+    t->commonHBegin = static_cast<int64_t>(hBegin);
+    t->commonHEnd = static_cast<int64_t>(hEnd);
+    t->commonCTiles = (ce - 1) / bestCt + 1;
+    t->commonWTiles = (t->wOutDim - 1) / bestWt + 1;
+    t->commonTasks = bestTasks;
+    t->commonTaskFactor = bestTasks / used;
+    t->commonTaskTail = bestTasks % used;
+    OP_LOGD("MaxPoolExt2", "[PlanCommonStream] select: mode=6 ct=%ld wt=%ld rows=%ld batch=%ld cores=%ld tasks=%ld",
+            static_cast<long>(bestCt), static_cast<long>(bestWt), static_cast<long>(bestR), static_cast<long>(bestB),
+            static_cast<long>(used), static_cast<long>(bestTasks));
+}
+
+// Project an invariant clipped axis, then answer native integer dyadic queries.
+static void PlanProjectedDyadic(MaxPoolExt2TilingData* t, bool nhwc, uint64_t ubSize, int64_t coreNum, int64_t es,
+                                ge::DataType dtype)
+{
+    using Wide = __int128;
+    if (dtype == ge::DT_FLOAT || dtype == ge::DT_FLOAT16 || t->vecMode == 3 || coreNum <= 0 || es <= 0) {
+        OP_LOGD("MaxPoolExt2", "[PlanProjectedDyadic] skip: dtype=%d vecMode=%ld coreNum=%ld es=%ld",
+                static_cast<int>(dtype), static_cast<long>(t->vecMode), static_cast<long>(coreNum),
+                static_cast<long>(es));
+        return;
+    }
+    const Wide H = t->hInDim, W = t->wInDim, oh = t->hOutDim, ow = t->wOutDim, ce = nhwc ? t->cDim : 1;
+    const Wide planes = Wide(t->nDim) * (nhwc ? 1 : t->cDim), budget = Wide(ubSize) - DCACHE_SIZE - 8192;
+    const Wide gmLimit = (Wide(1) << 40) - 1;
+    if (H <= 0 || W <= 0 || oh <= 0 || ow <= 0 || ce <= 0 || planes <= 0 || budget <= 512) {
+        OP_LOGD("MaxPoolExt2",
+                "[PlanProjectedDyadic] skip: invalid dims/budget H=%ld W=%ld oh=%ld ow=%ld ce=%ld planes=%ld "
+                "budget=%ld",
+                static_cast<long>(H), static_cast<long>(W), static_cast<long>(oh), static_cast<long>(ow),
+                static_cast<long>(ce), static_cast<long>(planes), static_cast<long>(budget));
+        return;
+    }
+    for (bool output : {false, true}) {
+        Wide bytes = planes;
+        for (Wide f : {output ? oh : H, output ? ow : W, ce, Wide(es)}) {
+            if (bytes > gmLimit / f) {
+                return;
+            }
+            bytes *= f;
+        }
+    }
+    if ((oh - 1) * t->sH + t->kH > std::numeric_limits<int64_t>::max() ||
+        (ow - 1) * t->sW + t->kW > std::numeric_limits<int64_t>::max()) {
+        return;
+    }
+    auto choices = [](int64_t n) {
+        std::set<int64_t> v{n};
+        for (int64_t x = 1; x < n;) {
+            v.insert(x);
+            if (x > n / 2) {
+                break;
+            }
+            x *= 2;
+        }
+        return v;
+    };
+    auto a32 = [](Wide x) { return (x + 31) / 32 * 32; };
+    auto a256 = [](Wide x) { return (x + 255) / 256 * 256; };
+    Wide best = -1;
+    int64_t bAxis = 0, bTile = 0, bR = 0, bB = 0, bRaw = 0, bStage = 0, bOut = 0, bQ = 0, bScratch = 0, bBegin = 0,
+            bEnd = 0, bTasks = 0, bLevel = 0, bProj = 0;
+    for (int64_t axis : {int64_t(0), int64_t(1)}) {
+        const Wide CL = axis == 0 ? H : W, CO = axis == 0 ? oh : ow, CK = axis == 0 ? t->kH : t->kW;
+        const Wide CS = axis == 0 ? t->sH : t->sW, CP = axis == 0 ? t->tPad : t->lPad;
+        const Wide begin = std::max(Wide(0), -CP), end = std::min(CL, CK - CP), last = (CO - 1) * CS - CP;
+        if (begin >= end || begin != std::max(Wide(0), last) || end != std::min(CL, last + CK)) {
+            continue;
+        }
+        const Wide common = end - begin, L = axis == 0 ? W : H, O = axis == 0 ? ow : oh, K = axis == 0 ? t->kW : t->kH,
+                   S = axis == 0 ? t->sW : t->sH;
+        const Wide slidePad = axis == 0 ? t->lPad : t->tPad, slideLast = (O - 1) * S - slidePad;
+        // The projected axis is already invariant. An invariant sliding interval adds no query information.
+        if (std::max(Wide(0), -slidePad) == std::max(Wide(0), slideLast) &&
+            std::min(L, K - slidePad) == std::min(L, slideLast + K)) {
+            continue;
+        }
+
+        if (common < 2 || common > 64 || O <= 1 || K < 8 || std::min(L, K) < 2) {
+            continue;
+        }
+        for (int64_t tile : choices(static_cast<int64_t>(O))) {
+            const Wide span = std::min(L, Wide(tile - 1) * S + K), rawH = axis == 0 ? common : span,
+                       rawW = axis == 0 ? span : common;
+            for (int64_t r : choices(static_cast<int64_t>(rawH))) {
+                if (axis == 0 && r != rawH) {
+                    continue;
+                }
+                // Project appends each raw chunk with StoreAlign into the dense stage line.
+                // All possible chunk starts must preserve its 32-byte address requirement.
+                if (axis == 1 && Wide(r) < span && (Wide(r) * ce * es) % 32 != 0) {
+                    continue;
+                }
+                const Wide raw = a32(Wide(r) * rawW * ce * es), stage = a32(span * ce * es),
+                           out = a32(Wide(tile) * ce * es);
+                const Wide query = a256(Wide(tile) * ce * (es <= 2 ? 2 : 4)) + 256;
+                const Wide proj = a256((axis == 0 ? span : Wide(r)) * ce * (es <= 2 ? 2 : 4)) + 256;
+                for (int64_t b : choices(static_cast<int64_t>(std::max(Wide(1), planes / coreNum)))) {
+                    const Wide B = b, scratch = std::max(3 * B * query, proj),
+                               maxBuffer = B * std::max(raw, std::max(stage, out));
+                    if (B * (2 * raw + 2 * stage + out) + scratch + 512 > budget || r > 65535 || tile > 65535 ||
+                        rawW * ce * es >= (Wide(1) << 21) || Wide(tile) * ce * es >= (Wide(1) << 21) ||
+                        maxBuffer > std::numeric_limits<uint32_t>::max() ||
+                        scratch > std::numeric_limits<uint32_t>::max() ||
+                        maxBuffer / es > std::numeric_limits<int32_t>::max() ||
+                        (es <= 2 && B * std::max(raw, stage) / es > 65535) || (W - rawW) * ce * es > gmLimit ||
+                        (ow - 1) * ce * es > gmLimit) {
+                        continue;
+                    }
+                    const Wide tasks = ((planes + B - 1) / B) * ((O + tile - 1) / tile);
+                    if (tasks <= 0 || tasks > std::numeric_limits<int64_t>::max()) {
+                        continue;
+                    }
+                    const Wide waves = (tasks + std::min(tasks, Wide(coreNum)) - 1) / std::min(tasks, Wide(coreNum));
+                    int64_t level = 0;
+                    for (Wide d = 2; d <= std::min(K, span); d *= 2) {
+                        ++level;
+                    }
+                    const Wide lanes = es <= 2 ? 128 : (es == 8 ? 32 : 64), chunks = axis == 0 ? 1 : (span + r - 1) / r;
+                    const Wide projection = B * common * ((span * ce + lanes - 1) / lanes);
+                    Wide builds = 0;
+                    for (int64_t j = 1; j <= level; ++j) {
+                        builds += B * (((span - (Wide(1) << j) + 1) * ce + lanes - 1) / lanes);
+                    }
+                    const Wide queries = B * (level + 1) * ((Wide(tile) * ce + lanes - 1) / lanes);
+                    const Wide score = waves * (512 + projection + 3 * builds + 8 * queries + 128 * chunks +
+                                                (B * raw * chunks + 31) / 32 + (B * out * CO + 31) / 32);
+                    if (best < 0 || score < best ||
+                        (score == best &&
+                         (tile > bTile ||
+                          (tile == bTile && (b > bB || (b == bB && (r > bR || (r == bR && axis < bAxis)))))))) {
+                        best = score;
+                        bAxis = axis;
+                        bTile = tile;
+                        bR = r;
+                        bB = b;
+                        bRaw = static_cast<int64_t>(raw);
+                        bStage = static_cast<int64_t>(stage);
+                        bOut = static_cast<int64_t>(out);
+                        bQ = static_cast<int64_t>(query);
+                        bScratch = static_cast<int64_t>(scratch);
+                        bBegin = static_cast<int64_t>(begin);
+                        bEnd = static_cast<int64_t>(end);
+                        bTasks = static_cast<int64_t>(tasks);
+                        bLevel = level;
+                        bProj = static_cast<int64_t>(proj);
+                    }
+                }
+            }
+        }
+    }
+    if (!bTile) {
+        OP_LOGD("MaxPoolExt2", "[PlanProjectedDyadic] skip: no feasible tile (budget=%ld)", static_cast<long>(budget));
+        return;
+    }
+    const int64_t used = std::min(coreNum, bTasks);
+    OP_LOGD("MaxPoolExt2",
+            "[PlanProjectedDyadic] select: mode=7 axis=%ld tile=%ld rows=%ld batch=%ld cores=%ld tasks=%ld",
+            static_cast<long>(bAxis), static_cast<long>(bTile), static_cast<long>(bR), static_cast<long>(bB),
+            static_cast<long>(used), static_cast<long>(bTasks));
+    t->vecMode = 7;
+    t->needCoreNum = used;
+    t->dyAxis = bAxis;
+    t->dyTile = bTile;
+    t->dyTiles = ((bAxis == 0 ? t->wOutDim : t->hOutDim) - 1) / bTile + 1;
+    t->dyRawRows = bR;
+    t->dyBatch = bB;
+    t->dyRawPitch = bRaw;
+    t->dyStagePitch = bStage;
+    t->dyOutPitch = bOut;
+    t->dyQueryPitch = bQ;
+    t->dyScratchBytes = bScratch;
+    t->dyCommonBegin = bBegin;
+    t->dyCommonEnd = bEnd;
+    t->dyTasks = bTasks;
+    t->dyTaskFactor = bTasks / used;
+    t->dyTaskTail = bTasks % used;
+    t->dyMaxLevel = bLevel;
+    t->dyProjectionIndexBytes = bProj;
+}
+
+// Stream a common H interval with native contiguous loads, then query or fold W.
+static void PlanContiguousStreamFold(MaxPoolExt2TilingData* t, bool nhwc, uint64_t ubSize, int64_t coreNum, int64_t es,
+                                     ge::DataType dtype)
+{
+    using Wide = __int128;
+    if (dtype == ge::DT_FLOAT || dtype == ge::DT_FLOAT16 || coreNum <= 0 || es <= 0 ||
+        (t->vecMode != 1 && t->vecMode != 2 && t->vecMode != 4 && t->vecMode != 6)) {
+        OP_LOGD("MaxPoolExt2", "[PlanContigStreamFold] skip: dtype=%d vecMode=%ld coreNum=%ld es=%ld",
+                static_cast<int>(dtype), static_cast<long>(t->vecMode), static_cast<long>(coreNum),
+                static_cast<long>(es));
+        return;
+    }
+    const Wide H = t->hInDim, W = t->wInDim, oh = t->hOutDim, ow = t->wOutDim, ce = nhwc ? t->cDim : 1;
+    const Wide planes = Wide(t->nDim) * (nhwc ? 1 : t->cDim), budget = Wide(ubSize) - DCACHE_SIZE - 8192;
+    const Wide gmLimit = (Wide(1) << 40) - 1;
+    if (H <= 0 || W <= 0 || oh <= 0 || ow <= 0 || ce <= 0 || planes <= 0 || budget <= 512) {
+        OP_LOGD("MaxPoolExt2",
+                "[PlanContigStreamFold] skip: invalid dims/budget H=%ld W=%ld oh=%ld ow=%ld ce=%ld planes=%ld "
+                "budget=%ld",
+                static_cast<long>(H), static_cast<long>(W), static_cast<long>(oh), static_cast<long>(ow),
+                static_cast<long>(ce), static_cast<long>(planes), static_cast<long>(budget));
+        return;
+    }
+    for (bool output : {false, true}) {
+        Wide bytes = planes;
+        for (Wide f : {output ? oh : H, output ? ow : W, ce, Wide(es)}) {
+            if (f <= 0 || bytes > gmLimit / f) {
+                return;
+            }
+            bytes *= f;
+        }
+    }
+    const Wide hLast = (oh - 1) * t->sH - t->tPad, wLast = (ow - 1) * t->sW - t->lPad;
+    if (hLast + t->kH > std::numeric_limits<int64_t>::max() || wLast + t->kW > std::numeric_limits<int64_t>::max()) {
+        return;
+    }
+    const Wide hb = std::max(Wide(0), -Wide(t->tPad)), he = std::min(H, Wide(t->kH) - t->tPad);
+    if (hb >= he || hb != std::max(Wide(0), hLast) || he != std::min(H, hLast + t->kH) || he - hb < 2) {
+        OP_LOGD("MaxPoolExt2", "[PlanContigStreamFold] skip: no common H interval (hb=%ld he=%ld H=%ld kH=%ld)",
+                static_cast<long>(hb), static_cast<long>(he), static_cast<long>(H), static_cast<long>(t->kH));
+        return;
+    }
+    const Wide wb = std::max(Wide(0), -Wide(t->lPad)), we = std::min(W, Wide(t->kW) - t->lPad);
+    const bool commonW = wb == std::max(Wide(0), wLast) && we == std::min(W, wLast + t->kW), fold = ow == 1;
+    if ((!fold && (commonW || t->kW < 8)) || (fold && nhwc && (he - hb < 16 || ce * es > 256))) {
+        OP_LOGD("MaxPoolExt2", "[PlanContigStreamFold] skip: geometry gate (fold=%d commonW=%d kW=%ld hLen=%ld)",
+                static_cast<int>(fold), static_cast<int>(commonW), static_cast<long>(t->kW),
+                static_cast<long>(he - hb));
+        return;
+    }
+    auto choices = [](int64_t n) {
+        std::set<int64_t> v{n};
+        for (int64_t x = 1; x < n;) {
+            v.insert(x);
+            if (x > n / 2) {
+                break;
+            }
+            x *= 2;
+        }
+        return v;
+    };
+    auto a32 = [](Wide x) { return (x + 31) / 32 * 32; };
+    auto a256 = [](Wide x) { return (x + 255) / 256 * 256; };
+    Wide best = -1;
+    int64_t bt = 0, br = 0, bb = 0, brow = 0, braw = 0, bstage = 0, bout = 0, bq = 0, bs = 0, btasks = 0, bl = 0;
+    for (int64_t wt : choices(fold ? 1 : static_cast<int64_t>(ow))) {
+        const Wide iw = fold ? std::max(Wide(0), we - wb) : std::min(W, Wide(wt - 1) * t->sW + t->kW);
+        if (iw <= 0) {
+            continue;
+        }
+        const Wide row = a32(iw * ce * es), stage = row + 256, out = a32(Wide(wt) * ce * es);
+        const Wide qp = fold ? 0 : a256(Wide(wt) * ce * (es <= 2 ? 2 : 4)) + 256;
+        for (int64_t b : choices(static_cast<int64_t>(std::max(Wide(1), planes / coreNum)))) {
+            const Wide B = b, scratch = 3 * B * qp, fixed = B * (512 + 2 * stage + out) + scratch + 512;
+            if (fixed >= budget) {
+                continue;
+            }
+            const Wide maxR = std::min(he - hb, (budget - fixed) / (2 * B * row));
+            if (maxR < 1) {
+                continue;
+            }
+            auto rs = choices(static_cast<int64_t>(he - hb));
+            rs.insert(static_cast<int64_t>(maxR));
+            for (int64_t r : rs) {
+                if (r > maxR) {
+                    continue;
+                }
+                const Wide raw = Wide(r) * row + 256, total = B * (2 * raw + 2 * stage + out) + scratch + 512;
+                const Wide maxBuffer = B * std::max(raw, std::max(stage, out));
+                if (total > budget || r > 65535 || wt > 65535 || iw * ce * es >= (Wide(1) << 21) ||
+                    Wide(wt) * ce * es >= (Wide(1) << 21) || maxBuffer > std::numeric_limits<uint32_t>::max() ||
+                    scratch > std::numeric_limits<uint32_t>::max() ||
+                    maxBuffer / es > std::numeric_limits<int32_t>::max() ||
+                    (!fold && es <= 2 && B * stage / es > 65535) || (W - iw) * ce * es > gmLimit) {
+                    continue;
+                }
+                const Wide tasks = ((planes + B - 1) / B) * ((ow + wt - 1) / wt);
+                if (tasks <= 0 || tasks > std::numeric_limits<int64_t>::max()) {
+                    continue;
+                }
+                const Wide waves = (tasks + std::min(tasks, Wide(coreNum)) - 1) / std::min(tasks, Wide(coreNum));
+                const Wide chunks = (he - hb + r - 1) / r, lanes = 256 / es;
+                const Wide projection = B * (he - hb) * ((iw * ce + lanes - 1) / lanes);
+                Wide builds = 0, queries = 0;
+                int64_t levels = 0;
+                if (fold) {
+                    for (Wide width = iw; width > 1;) {
+                        width = (width + 1) / 2;
+                        builds += B * ((width * ce + lanes - 1) / lanes);
+                        ++levels;
+                    }
+                } else {
+                    for (Wide d = 2; d <= std::min(iw, Wide(t->kW)); d *= 2) {
+                        ++levels;
+                        builds += B * (((iw - d + 1) * ce + lanes - 1) / lanes);
+                    }
+                    const Wide qlanes = es <= 2 ? 128 : (es == 8 ? 32 : 64);
+                    queries = B * (levels + 1) * ((Wide(wt) * ce + qlanes - 1) / qlanes);
+                }
+                const Wide score = waves * (256 + projection + 3 * builds + 8 * queries + 256 * chunks +
+                                            (B * (he - hb) * row + 31) / 32 + (B * out * oh + 31) / 32 +
+                                            (scratch + 31) / 32) +
+                                   (B * (2 * raw + 2 * stage) + 31) / 32;
+                if (best < 0 || score < best ||
+                    (score == best && (wt > bt || (wt == bt && (b > bb || (b == bb && r > br)))))) {
+                    best = score;
+                    bt = wt;
+                    br = r;
+                    bb = b;
+                    brow = static_cast<int64_t>(row);
+                    braw = static_cast<int64_t>(raw);
+                    bstage = static_cast<int64_t>(stage);
+                    bout = static_cast<int64_t>(out);
+                    bq = static_cast<int64_t>(qp);
+                    bs = static_cast<int64_t>(scratch);
+                    btasks = static_cast<int64_t>(tasks);
+                    bl = levels;
+                }
+            }
+        }
+    }
+    if (!bt) {
+        OP_LOGD("MaxPoolExt2", "[PlanContigStreamFold] skip: no feasible tile (budget=%ld fold=%d)",
+                static_cast<long>(budget), static_cast<int>(fold));
+        return;
+    }
+    if (fold && (t->vecMode == 4 || t->vecMode == 6)) {
+        const Wide items = std::max(Wide(0), we - wb) * ce, lanes = 256 / es;
+        // Sparse per-plane native vectors can serialize more H work than parent SIMT batching.
+        // This is a source-work admission proxy, not a latency model.
+        const Wide nativeWork = Wide(bb) * ((items + lanes - 1) / lanes);
+        const Wide simtWarpWork = (Wide(bb) * items + 31) / 32;
+        if (nativeWork > simtWarpWork) {
+            OP_LOGD("MaxPoolExt2",
+                    "[PlanContigStreamFold] skip: fold not cheaper than parent SIMT (native=%ld warp=%ld)",
+                    static_cast<long>(nativeWork), static_cast<long>(simtWarpWork));
+            return;
+        }
+    }
+    const int64_t used = std::min(coreNum, btasks);
+    t->vecMode = 8;
+    t->needCoreNum = used;
+    t->csMode = fold ? 1 : 0;
+    t->csTile = bt;
+    t->csTiles = (t->wOutDim - 1) / bt + 1;
+    t->csRows = br;
+    t->csBatch = bb;
+    t->csRawRowPitch = brow;
+    t->csRawPitch = braw;
+    t->csStagePitch = bstage;
+    t->csOutPitch = bout;
+    t->csQueryPitch = bq;
+    t->csScratchBytes = bs;
+    t->csHBegin = static_cast<int64_t>(hb);
+    t->csHEnd = static_cast<int64_t>(he);
+    t->csTasks = btasks;
+    t->csTaskFactor = btasks / used;
+    t->csTaskTail = btasks % used;
+    t->csMaxLevel = bl;
+    OP_LOGD("MaxPoolExt2",
+            "[PlanContigStreamFold] select: mode=8 fold=%d tile=%ld rows=%ld batch=%ld cores=%ld tasks=%ld",
+            static_cast<int>(fold), static_cast<long>(bt), static_cast<long>(br), static_cast<long>(bb),
+            static_cast<long>(used), static_cast<long>(btasks));
+}
+
+// Preserve the original scan schedule for small floating NCHW planes.
+static void PlanSmallPlaneOriginalSchedule(MaxPoolExt2TilingData* t, bool nhwc, int64_t coreNum, ge::DataType dtype)
+{
+    using Wide = __int128;
+    if (t->vecMode != 2 || nhwc || (dtype != ge::DT_FLOAT && dtype != ge::DT_FLOAT16) || coreNum <= 0) {
+        OP_LOGD("MaxPoolExt2", "[PlanSmallPlane] skip: vecMode=%ld nhwc=%d dtype=%d coreNum=%ld",
+                static_cast<long>(t->vecMode), static_cast<int>(nhwc), static_cast<int>(dtype),
+                static_cast<long>(coreNum));
+        return;
+    }
+    const Wide N = t->nDim, C = t->cDim, H = t->hInDim, W = t->wInDim, oh = t->hOutDim, ow = t->wOutDim;
+    const Wide kh = t->kH, kw = t->kW, tp = t->tPad, lp = t->lPad, cores = coreNum;
+    if (N <= 0 || C <= 0 || H <= 0 || W <= 0 || oh <= 1 || ow <= 1 || kh <= 0 || kw <= 0 || t->sH != 1 || t->sW != 1 ||
+        tp < 0 || lp < 0) {
+        OP_LOGD("MaxPoolExt2", "[PlanSmallPlane] skip: invalid geometry H=%ld W=%ld oh=%ld ow=%ld s=%ldx%ld",
+                static_cast<long>(H), static_cast<long>(W), static_cast<long>(oh), static_cast<long>(ow),
+                static_cast<long>(t->sH), static_cast<long>(t->sW));
+        return;
+    }
+    const Wide es = dtype == ge::DT_FLOAT ? 4 : 2, limit = std::numeric_limits<int64_t>::max();
+    auto product = [limit](std::initializer_list<Wide> factors, Wide& result) {
+        result = 1;
+        for (Wide factor : factors) {
+            if (factor <= 0 || result > limit / factor) {
+                return false;
+            }
+            result *= factor;
+        }
+        return true;
+    };
+    Wide inputElements = 0, outputElements = 0;
+    if (!product({N, C, H, W}, inputElements) || !product({N, C, oh, ow}, outputElements) ||
+        outputElements != Wide(t->totalElements)) {
+        OP_LOGD("MaxPoolExt2", "[PlanSmallPlane] skip: element count overflow/mismatch (totalElements=%ld)",
+                static_cast<long>(t->totalElements));
+        return;
+    }
+    const Wide gmLimit = (Wide(1) << 40) - 1;
+    if (inputElements * es > gmLimit || outputElements * es > gmLimit) {
+        OP_LOGD("MaxPoolExt2", "[PlanSmallPlane] skip: tensor bytes exceed gmLimit");
+        return;
+    }
+    const Wide h0 = -tp, h1 = oh - 1 - tp, w0 = -lp, w1 = ow - 1 - lp;
+    const Wide hb0 = std::max(Wide(0), h0), he0 = std::min(H, h0 + kh);
+    const Wide hb1 = std::max(Wide(0), h1), he1 = std::min(H, h1 + kh);
+    const Wide wb0 = std::max(Wide(0), w0), we0 = std::min(W, w0 + kw);
+    const Wide wb1 = std::max(Wide(0), w1), we1 = std::min(W, w1 + kw);
+    if (hb0 >= he0 || hb1 >= he1 || wb0 >= we0 || wb1 >= we1 || (hb0 == hb1 && he0 == he1) ||
+        (wb0 == wb1 && we0 == we1)) {
+        OP_LOGD("MaxPoolExt2", "[PlanSmallPlane] skip: no common clipped interval");
+        return;
+    }
+    // inputElements already bounds H*W, so these Wide products cannot overflow.
+    if (std::min(H, kh) * std::min(W, kw) > 64 || W * es < 64 || 32 / es < 8 || H * W * es > Wide(DCACHE_SIZE)) {
+        OP_LOGD("MaxPoolExt2", "[PlanSmallPlane] skip: small plane gate (taps=%ld W=%ld es=%ld)",
+                static_cast<long>(std::min(H, kh) * std::min(W, kw)), static_cast<long>(W), static_cast<long>(es));
+        return;
+    }
+    const Wide perCore = std::max((outputElements + cores - 1) / cores, Wide(1024));
+    const Wide need = (outputElements + perCore - 1) / perCore;
+    if (need < 1 || need > cores || need > std::numeric_limits<uint32_t>::max()) {
+        OP_LOGD("MaxPoolExt2", "[PlanSmallPlane] skip: invalid core split need=%ld cores=%ld", static_cast<long>(need),
+                static_cast<long>(cores));
+        return;
+    }
+    const Wide factor = (outputElements + need - 1) / need, tail = outputElements - factor * (need - 1);
+    if (perCore > limit || factor < 1 || factor > limit || tail < 1 || tail > factor || tail > limit) {
+        OP_LOGD("MaxPoolExt2", "[PlanSmallPlane] skip: invalid factor/tail split");
+        return;
+    }
+    t->vecMode = 0;
+    t->needCoreNum = static_cast<int64_t>(need);
+    t->blockFactor = static_cast<int64_t>(factor);
+    t->blockTail = static_cast<int64_t>(tail);
+    OP_LOGD("MaxPoolExt2", "small-plane original schedule mode=%ld cores=%ld factor=%ld tail=%ld", t->vecMode,
+            t->needCoreNum, t->blockFactor, t->blockTail);
+}
+
+// Batch complete small int64 planes; failed checks preserve the complete parent plan.
+static void PlanSmallB64PlaneReduce(MaxPoolExt2TilingData* t, bool nhwc, uint64_t ubSize, int64_t coreNum,
+                                    ge::DataType dtype)
+{
+    using Wide = __int128;
+    if (nhwc || dtype != ge::DT_INT64 || coreNum <= 0) {
+        OP_LOGD("MaxPoolExt2", "[PlanSmallB64] skip: nhwc=%d dtype=%d coreNum=%ld", static_cast<int>(nhwc),
+                static_cast<int>(dtype), static_cast<long>(coreNum));
+        return;
+    }
+    const Wide N = t->nDim, C = t->cDim, H = t->hInDim, W = t->wInDim;
+    const Wide kh = t->kH, kw = t->kW, tp = t->tPad, lp = t->lPad, cores = coreNum;
+    if (N <= 0 || C <= 0 || H <= 0 || W <= 0 || kh <= 0 || kw <= 0 || t->sH <= 0 || t->sW <= 0 || t->hOutDim != 1 ||
+        t->wOutDim != 1) {
+        OP_LOGD("MaxPoolExt2", "[PlanSmallB64] skip: geometry gate H=%ld W=%ld oh=%ld ow=%ld", static_cast<long>(H),
+                static_cast<long>(W), static_cast<long>(t->hOutDim), static_cast<long>(t->wOutDim));
+        return;
+    }
+    if (std::max(Wide(0), -tp) != 0 || std::min(H, kh - tp) != H || std::max(Wide(0), -lp) != 0 ||
+        std::min(W, kw - lp) != W) {
+        OP_LOGD("MaxPoolExt2", "[PlanSmallB64] skip: window does not cover full plane (k=%ldx%ld W=%ld)",
+                static_cast<long>(kh), static_cast<long>(kw), static_cast<long>(W));
+        return;
+    }
+    const Wide limit = std::numeric_limits<int64_t>::max(), gmLimit = (Wide(1) << 40) - 1;
+    auto product = [limit](std::initializer_list<Wide> factors, Wide& result) {
+        result = 1;
+        for (Wide f : factors) {
+            if (f <= 0 || result > limit / f) {
+                return false;
+            }
+            result *= f;
+        }
+        return true;
+    };
+    Wide M = 0, P = 0, inputElements = 0;
+    if (!product({H, W}, M) || M > 128 || (M * 8) % 32 != 0 || !product({N, C}, P) || !product({P, M}, inputElements) ||
+        P != Wide(t->totalElements) || inputElements > gmLimit / 8 || P > gmLimit / 8) {
+        OP_LOGD("MaxPoolExt2", "[PlanSmallB64] skip: plane size gate (M=%ld P=%ld)", static_cast<long>(M),
+                static_cast<long>(P));
+        return;
+    }
+    const Wide budget = Wide(ubSize) - Wide(DCACHE_SIZE) - Wide(VEC_UB_RESERVE);
+    if (budget <= 256) {
+        OP_LOGD("MaxPoolExt2", "[PlanSmallB64] skip: budget=%ld <= 256", static_cast<long>(budget));
+        return;
+    }
+    const Wide B = std::min(Wide(32), std::min((P + cores - 1) / cores, (budget - 256) / (M * 8 + 32)));
+    if (B < 1 || B > 65535) {
+        OP_LOGD("MaxPoolExt2", "[PlanSmallB64] skip: invalid batch B=%ld", static_cast<long>(B));
+        return;
+    }
+    const Wide tasks = (P + B - 1) / B, used = std::min(tasks, cores);
+    const Wide raw = B * M * 8 + 256, out = B * 32;
+    if (used < 1 || used > std::numeric_limits<uint32_t>::max() || tasks > limit || raw + out > budget ||
+        raw > std::numeric_limits<uint32_t>::max() || out > std::numeric_limits<uint32_t>::max() ||
+        raw / 8 > std::numeric_limits<int32_t>::max() || out / 8 > std::numeric_limits<int32_t>::max() ||
+        B * M * 8 >= (Wide(1) << 21) || (tasks - 1) * B >= P || (tasks - 1) * B + B < P) {
+        OP_LOGD("MaxPoolExt2", "[PlanSmallB64] skip: buffer/task limit (B=%ld tasks=%ld raw=%ld out=%ld)",
+                static_cast<long>(B), static_cast<long>(tasks), static_cast<long>(raw), static_cast<long>(out));
+        return;
+    }
+    t->vecMode = 9;
+    t->needCoreNum = static_cast<int64_t>(used);
+    t->sbPlaneElements = static_cast<int64_t>(M);
+    t->sbBatch = static_cast<int64_t>(B);
+    t->sbTasks = static_cast<int64_t>(tasks);
+    t->sbTaskFactor = static_cast<int64_t>(tasks / used);
+    t->sbTaskTail = static_cast<int64_t>(tasks % used);
+    t->sbRawBytes = static_cast<int64_t>(raw);
+    t->sbOutBytes = static_cast<int64_t>(out);
+    OP_LOGD("MaxPoolExt2", "small-b64 plane mode=%ld cores=%ld M=%ld B=%ld tasks=%ld", t->vecMode, t->needCoreNum,
+            t->sbPlaneElements, t->sbBatch, t->sbTasks);
+}
+
+// Native uint8 separable pooling over complete channel spans.
+static void PlanNativeU8TwoAxis(MaxPoolExt2TilingData* t, bool nhwc, uint64_t ubSize, int64_t coreNum,
+                                ge::DataType dtype)
+{
+    using Wide = __int128;
+    if (t->vecMode != 1 || !nhwc || dtype != ge::DT_UINT8 || coreNum <= 0) {
+        OP_LOGD("MaxPoolExt2", "[PlanNativeU8] skip: vecMode=%ld nhwc=%d dtype=%d coreNum=%ld",
+                static_cast<long>(t->vecMode), static_cast<int>(nhwc), static_cast<int>(dtype),
+                static_cast<long>(coreNum));
+        return;
+    }
+    const Wide N = t->nDim, H = t->hInDim, W = t->wInDim, C = t->cDim, oh = t->hOutDim, ow = t->wOutDim;
+    const Wide kh = t->kH, kw = t->kW, tp = t->tPad, lp = t->lPad, limit = std::numeric_limits<int64_t>::max();
+    if (N <= 0 || H <= 0 || W <= 0 || C <= 0 || C > 256 || oh <= 1 || ow <= 1 || kh < 2 || kh > 16 || kw < 2 ||
+        kw > 16 || t->sH != 1 || t->sW != 1 || tp < 0 || lp < 0) {
+        OP_LOGD("MaxPoolExt2", "[PlanNativeU8] skip: geometry gate C=%ld oh=%ld ow=%ld k=%ldx%ld s=%ldx%ld",
+                static_cast<long>(C), static_cast<long>(oh), static_cast<long>(ow), static_cast<long>(kh),
+                static_cast<long>(kw), static_cast<long>(t->sH), static_cast<long>(t->sW));
+        return;
+    }
+    const Wide hb = std::max(Wide(0), -tp), he = std::min(H, kh - tp);
+    const Wide hbLast = std::max(Wide(0), oh - 1 - tp), heLast = std::min(H, oh - 1 - tp + kh);
+    const Wide wb = std::max(Wide(0), -lp), we = std::min(W, kw - lp);
+    const Wide wbLast = std::max(Wide(0), ow - 1 - lp), weLast = std::min(W, ow - 1 - lp + kw);
+    if (hb >= he || hbLast >= heLast || wb >= we || wbLast >= weLast || (hb == hbLast && he == heLast) ||
+        (wb == wbLast && we == weLast)) {
+        OP_LOGD("MaxPoolExt2", "[PlanNativeU8] skip: no two-axis clipped interval (k=%ldx%ld)", static_cast<long>(kh),
+                static_cast<long>(kw));
+        return;
+    }
+    auto product = [limit](std::initializer_list<Wide> factors, Wide& result) {
+        result = 1;
+        for (Wide f : factors) {
+            if (f <= 0 || result > limit / f) {
+                return false;
+            }
+            result *= f;
+        }
+        return true;
+    };
+    Wide input = 0, output = 0;
+    const Wide gmLimit = (Wide(1) << 40) - 1;
+    if (!product({N, H, W, C}, input) || !product({N, oh, ow, C}, output) || output != Wide(t->totalElements) ||
+        input > gmLimit || output > gmLimit) {
+        OP_LOGD("MaxPoolExt2", "[PlanNativeU8] skip: tensor bytes overflow (totalElements=%ld)",
+                static_cast<long>(t->totalElements));
+        return;
+    }
+    const Wide budget = Wide(ubSize) - Wide(DCACHE_SIZE) - Wide(VEC_UB_RESERVE);
+    if (budget <= 0) {
+        OP_LOGD("MaxPoolExt2", "[PlanNativeU8] skip: budget=%ld <= 0", static_cast<long>(budget));
+        return;
+    }
+    auto a32 = [](Wide n) { return (n + 31) / 32 * 32; };
+    auto ceil = [](Wide n, Wide d) { return (n + d - 1) / d; };
+    std::set<int64_t> hs, ws;
+    for (int64_t v : {4, 8, 16, 32, 64}) {
+        hs.insert(static_cast<int64_t>(std::min(Wide(v), oh)));
+    }
+    for (int64_t v : {8, 16, 32, 64, 128, 256, 512, 1024}) {
+        ws.insert(static_cast<int64_t>(std::min(Wide(v), ow)));
+    }
+    ws.insert(t->wOutDim);
+    Wide best = -1;
+    int64_t bh = 0, bw = 0, brp = 0, br = 0, bpre = 0, bmp = 0, bm = 0, bop = 0, bo = 0, bt = 0, bu = 0;
+    for (int64_t ht : hs) {
+        for (int64_t wt : ws) {
+            const Wide Ht = ht, Wt = wt, iw = std::min(W, Wt + kw - 1), rh = std::min(H, Ht + kh - 1);
+            const Wide rawPitch = a32(iw * C), raw = rh * rawPitch + 256, prefix = a32(lp * C);
+            const Wide right = std::max(Wide(0), ow - 1 - lp + kw - W);
+            const Wide midPitch = a32(prefix + iw * C + right * C), mid = Ht * midPitch + 256;
+            const Wide outPitch = a32(Wt * C), out = Ht * outPitch;
+            Wide tasks = 0;
+            if (!product({N, ceil(oh, Ht), ceil(ow, Wt)}, tasks)) {
+                continue;
+            }
+            const Wide used = std::min(tasks, Wide(coreNum));
+            if (used < 1 || used > std::numeric_limits<uint32_t>::max() || 2 * raw + mid + out > budget || rh > 65535 ||
+                Ht > 65535 || iw * C >= (Wide(1) << 21) || Wt * C >= (Wide(1) << 21) || (W - 1) * C > gmLimit ||
+                (ow - 1) * C > gmLimit || std::max(raw, std::max(mid, out)) > std::numeric_limits<int32_t>::max() ||
+                std::max(rawPitch, outPitch) / 32 > 65535 || ceil(raw, 256) > 65535 || ceil(midPitch, 256) > 65535 ||
+                ceil(outPitch, 256) > 65535) {
+                continue;
+            }
+            const Wide hv = ceil(iw * C, 256), wv = ceil(Wt * C, 256);
+            const Wide hl = Ht * kh * hv, wl = Ht * kw * wv;
+            const Wide hz = Ht * (ceil(prefix, 256) + ceil(midPitch - prefix - a32(iw * C), 256)) + 1;
+            const Wide work = 2 * hl + 3 * wl + Ht * hv + hz + Ht * wv + ceil(rh * iw * C + Ht * Wt * C, 32) + 384;
+            const Wide score = ceil(2 * raw, 32) + ceil(tasks, used) * work;
+            if (best < 0 || score < best ||
+                (score == best &&
+                 (Ht * Wt > Wide(bh) * bw || (Ht * Wt == Wide(bh) * bw && (wt > bw || (wt == bw && ht > bh)))))) {
+                best = score;
+                bh = ht;
+                bw = wt;
+                brp = static_cast<int64_t>(rawPitch);
+                br = static_cast<int64_t>(raw);
+                bpre = static_cast<int64_t>(prefix);
+                bmp = static_cast<int64_t>(midPitch);
+                bm = static_cast<int64_t>(mid);
+                bop = static_cast<int64_t>(outPitch);
+                bo = static_cast<int64_t>(out);
+                bt = static_cast<int64_t>(tasks);
+                bu = static_cast<int64_t>(used);
+            }
+        }
+    }
+    if (bh == 0) {
+        OP_LOGD("MaxPoolExt2", "[PlanNativeU8] skip: no feasible tile (budget=%ld)", static_cast<long>(budget));
+        return;
+    }
+    t->vecMode = 10;
+    t->needCoreNum = bu;
+    t->u8Ht = bh;
+    t->u8Wt = bw;
+    t->u8HTiles = static_cast<int64_t>(ceil(oh, Wide(bh)));
+    t->u8WTiles = static_cast<int64_t>(ceil(ow, Wide(bw)));
+    t->u8RawPitch = brp;
+    t->u8RawBytes = br;
+    t->u8MidPrefix = bpre;
+    t->u8MidPitch = bmp;
+    t->u8MidBytes = bm;
+    t->u8OutPitch = bop;
+    t->u8OutBytes = bo;
+    t->u8Tasks = bt;
+    t->u8TaskFactor = bt / bu;
+    t->u8TaskTail = bt % bu;
+    OP_LOGD("MaxPoolExt2", "native-u8 mode=%ld cores=%ld Ht=%ld Wt=%ld tasks=%ld", t->vecMode, t->needCoreNum, t->u8Ht,
+            t->u8Wt, t->u8Tasks);
+}
+
+// Full-width uint16 row reduction with complete planes balanced before batching.
+static void PlanNativeU16CommonWRows(MaxPoolExt2TilingData* t, bool nhwc, uint64_t ubSize, int64_t coreNum,
+                                     ge::DataType dtype)
+{
+    using Wide = __int128;
+    // The native row reducer stores one full uint16_t vector of guard elements after the last batch plane.
+    constexpr int64_t kGuardBytes = 256;
+    if (t->vecMode != 4 || nhwc || dtype != ge::DT_UINT16 || coreNum <= 0) {
+        OP_LOGD("MaxPoolExt2", "[PlanNativeU16] skip: vecMode=%ld nhwc=%d dtype=%d coreNum=%ld",
+                static_cast<long>(t->vecMode), static_cast<int>(nhwc), static_cast<int>(dtype),
+                static_cast<long>(coreNum));
+        return;
+    }
+    const Wide N = t->nDim, C = t->cDim, H = t->hInDim, W = t->wInDim, oh = t->hOutDim, ow = t->wOutDim;
+    const Wide kw = t->kW, lp = t->lPad, limit = std::numeric_limits<int64_t>::max();
+    if (N <= 0 || C <= 0 || H < 2 || H > 65534 || W < 1 || W > 128 || oh != H || ow != W || t->kH != 2 || kw <= 0 ||
+        t->sH != 1 || t->sW != 1 || t->tPad != 0 || lp < 0) {
+        OP_LOGD("MaxPoolExt2", "[PlanNativeU16] skip: geometry gate H=%ld W=%ld kH=%ld oh=%ld", static_cast<long>(H),
+                static_cast<long>(W), static_cast<long>(t->kH), static_cast<long>(oh));
+        return;
+    }
+    const Wide last = ow - 1 - lp;
+    if (std::max(Wide(0), -lp) != 0 || std::min(W, kw - lp) != W || std::max(Wide(0), last) != 0 ||
+        std::min(W, last + kw) != W) {
+        OP_LOGD("MaxPoolExt2", "[PlanNativeU16] skip: common-W coverage gate (W=%ld kW=%ld lPad=%ld)",
+                static_cast<long>(W), static_cast<long>(kw), static_cast<long>(lp));
+        return;
+    }
+    if ((2 * H - 1) * W * ow < 8 * (H * W + oh * ow)) {
+        OP_LOGD("MaxPoolExt2", "[PlanNativeU16] skip: work reuse ratio gate H=%ld W=%ld", static_cast<long>(H),
+                static_cast<long>(W));
+        return;
+    }
+    auto product = [limit](std::initializer_list<Wide> factors, Wide& result) {
+        result = 1;
+        for (Wide f : factors) {
+            if (f <= 0 || result > limit / f) {
+                return false;
+            }
+            result *= f;
+        }
+        return true;
+    };
+    Wide planes = 0, elements = 0;
+    const Wide gmLimit = (Wide(1) << 40) - 1;
+    if (!product({N, C}, planes) || !product({planes, H, W}, elements) || elements != Wide(t->totalElements) ||
+        elements > gmLimit / 2) {
+        OP_LOGD("MaxPoolExt2", "[PlanNativeU16] skip: tensor bytes overflow (totalElements=%ld)",
+                static_cast<long>(t->totalElements));
+        return;
+    }
+    const Wide used = std::min(Wide(coreNum), planes), pitch = (2 * W + 31) / 32 * 32;
+    const Wide budget = Wide(ubSize) - Wide(DCACHE_SIZE) - Wide(VEC_UB_RESERVE);
+    if (used < 1 || used > std::numeric_limits<uint32_t>::max() || budget <= kGuardBytes) {
+        OP_LOGD("MaxPoolExt2", "[PlanNativeU16] skip: budget=%ld used=%ld", static_cast<long>(budget),
+                static_cast<long>(used));
+        return;
+    }
+    const Wide maxOwned = (planes + used - 1) / used;
+    const Wide maxB = std::min(Wide(64), std::min(Wide(65534) / H, (budget - kGuardBytes) / (2 * H * pitch)));
+    if (maxB < 1) {
+        OP_LOGD("MaxPoolExt2", "[PlanNativeU16] skip: batch capacity exhausted (H=%ld budget=%ld)",
+                static_cast<long>(H), static_cast<long>(budget));
+        return;
+    }
+    const Wide chunks = (maxOwned + maxB - 1) / maxB, batch = (maxOwned + chunks - 1) / chunks;
+    // cwRawBytes includes the guard vector written past the last batch plane by ReduceRows.
+    const Wide rows = batch * H, out = rows * pitch, raw = out + kGuardBytes;
+    if (batch < 1 || batch > 64 || rows >= 65535 || 2 * W >= (Wide(1) << 21) || raw + out > budget ||
+        raw > std::numeric_limits<int32_t>::max() || out > std::numeric_limits<int32_t>::max() ||
+        raw / 2 > std::numeric_limits<int32_t>::max() || out / 2 > std::numeric_limits<int32_t>::max()) {
+        OP_LOGD("MaxPoolExt2", "[PlanNativeU16] skip: buffer/task limit (raw=%ld out=%ld)", static_cast<long>(raw),
+                static_cast<long>(out));
+        return;
+    }
+    t->vecMode = 11;
+    t->needCoreNum = static_cast<int64_t>(used);
+    t->cwBatch = static_cast<int64_t>(batch);
+    t->cwRowPitch = static_cast<int64_t>(pitch);
+    t->cwPlaneFactor = static_cast<int64_t>(planes / used);
+    t->cwPlaneTail = static_cast<int64_t>(planes % used);
+    t->cwRawBytes = static_cast<int64_t>(raw);
+    t->cwOutBytes = static_cast<int64_t>(out);
+    OP_LOGD("MaxPoolExt2", "native-u16-rows mode=%ld cores=%ld H=%ld W=%ld B=%ld R=%ld", t->vecMode, t->needCoreNum,
+            t->hInDim, t->wInDim, t->cwBatch, t->cwRowPitch);
+}
+
+// Avoid repeated dyadic setup when a complete plane fits one tile and the second wave is partial.
+static void PlanShortIntegerPlane(MaxPoolExt2TilingData* t, bool nhwc, uint64_t ubSize, int64_t coreNum,
+                                  ge::DataType dtype, bool wasVec1)
+{
+    using Wide = __int128;
+    const Wide cores = coreNum, budget = Wide(ubSize) - DCACHE_SIZE - VEC_UB_RESERVE;
+    if (t->vecMode != 7 || t->dyTiles != 1 || t->sH != 1 || t->sW != 1 || cores <= 0 || t->needCoreNum != cores ||
+        t->dyTaskFactor != 1 || t->dyTaskTail <= 0 || t->dyTaskTail >= cores || t->dyTasks != cores + t->dyTaskTail ||
+        budget <= 512) {
+        OP_LOGD("MaxPoolExt2",
+                "[PlanShortInteger] skip: parent state gate vecMode=%ld dyTiles=%ld s=%ldx%ld cores=%ld budget=%ld",
+                static_cast<long>(t->vecMode), static_cast<long>(t->dyTiles), static_cast<long>(t->sH),
+                static_cast<long>(t->sW), static_cast<long>(cores), static_cast<long>(budget));
+        return;
+    }
+    const Wide N = t->nDim, C = t->cDim, H = t->hInDim, W = t->wInDim, oh = t->hOutDim, ow = t->wOutDim;
+    const Wide kh = t->kH, kw = t->kW, tp = t->tPad;
+    if (N <= 0 || C <= 0 || H <= 0 || W <= 0 || oh <= 0 || ow <= 0 || kh <= 0 || kw <= 0 || t->dyRawRows != H ||
+        t->dyCommonBegin != 0) {
+        OP_LOGD("MaxPoolExt2", "[PlanShortInteger] skip: geometry gate N=%ld C=%ld H=%ld W=%ld oh=%ld ow=%ld",
+                static_cast<long>(N), static_cast<long>(C), static_cast<long>(H), static_cast<long>(W),
+                static_cast<long>(oh), static_cast<long>(ow));
+        return;
+    }
+    if (!nhwc && dtype == ge::DT_INT64 && t->dyAxis == 1 && t->dyTile == oh && t->dyCommonEnd == W && kw == W &&
+        ow == 1 && tp == 0 && t->lPad == 0 && oh + kh - 1 == H) {
+        // Keep the single-plane pitches and let the last task clip its batch to the remaining planes.
+        const Wide planes = N * C, oldBatch = t->dyBatch;
+        if (oldBatch <= 0 || (planes + oldBatch - 1) / oldBatch != t->dyTasks) {
+            return;
+        }
+        const Wide batch = (planes + cores - 1) / cores, tasks = (planes + batch - 1) / batch;
+        const Wide limit = std::min(budget, Wide(std::numeric_limits<int32_t>::max()));
+        if (batch <= oldBatch || batch > 2 * oldBatch || batch > limit || tasks <= 0 || tasks > cores ||
+            tasks > std::numeric_limits<uint32_t>::max() || (tasks - 1) * batch >= planes || tasks * batch < planes ||
+            t->dyRawPitch <= 0 || t->dyStagePitch <= 0 || t->dyOutPitch <= 0 || t->dyQueryPitch <= 0 ||
+            t->dyProjectionIndexBytes <= 0) {
+            return;
+        }
+        const Wide scratch = std::max(Wide(t->dyProjectionIndexBytes), 3 * batch * t->dyQueryPitch);
+        const Wide pitch = 2 * Wide(t->dyRawPitch) + 2 * Wide(t->dyStagePitch) + t->dyOutPitch;
+        if (batch * pitch + scratch + 512 > limit) {
+            return;
+        }
+        t->dyBatch = static_cast<int64_t>(batch);
+        t->dyTasks = static_cast<int64_t>(tasks);
+        t->needCoreNum = static_cast<int64_t>(tasks);
+        t->dyTaskFactor = 1;
+        t->dyTaskTail = 0;
+        t->dyScratchBytes = static_cast<int64_t>(scratch);
+    }
+    // A full-height vector task can broadcast one reduced row across every output row.
+    if (nhwc && dtype == ge::DT_UINT16 && wasVec1 && t->dyAxis == 0 && t->dyTile == ow && t->dyBatch == 1 &&
+        t->dyCommonEnd == H && oh == H && oh > 1 && ow == W && ow > 1 && oh - 1 <= tp && kh - tp >= H && 2 * C < 32 &&
+        t->cTile == C && t->hTile == oh && t->wTile == ow && t->cTiles == 1 && t->hTiles == 1 && t->wOutTiles == 1 &&
+        t->inSpan == W + kw - 1 && t->dyTasks == N && t->totalTasks == N && t->taskBlockFactor == 1 &&
+        t->taskTail == N - cores && H + kw <= budget / (W * 32 * 4)) {
+        t->vecMode = 1;
+    }
+}
+
 static ge::graphStatus Tiling4MaxPoolExt2(gert::TilingContext* context)
 {
     const char* opName_ = "MaxPoolExt2";
@@ -322,8 +1882,38 @@ static ge::graphStatus Tiling4MaxPoolExt2(gert::TilingContext* context)
     tiling->blockFactor = blockFactor;
     tiling->blockTail = blockTail;
 
+    // The original shape, attribute, workspace and legacy field contracts are preserved.
+    auto inputDescForVec = context->GetInputDesc(0);
+    OP_CHECK_NULL_WITH_CONTEXT(context, inputDescForVec);
+    PlanVecTiling(tiling, N, C, H, W, outH, outW, kH, kW, sH, sW, tPad, lPad, isNHWC, ubSize, coreNum,
+                  GetDtypeSize(inputDescForVec->GetDataType()));
+    PlanBoundedSimt(tiling, coreNum);
+
+    PlanResidentPrefixSuffix(tiling, isNHWC, ubSize, coreNum, GetDtypeSize(inputDescForVec->GetDataType()));
+
+    OP_LOGD(context, "[Tiling] after PlanVec/PlanSimt/PlanResident: vecMode=%ld needCoreNum=%ld", tiling->vecMode,
+            tiling->needCoreNum);
+    PlanCommonHeightStreaming(
+        tiling, isNHWC, ubSize, coreNum, GetDtypeSize(inputDescForVec->GetDataType()),
+        inputDescForVec->GetDataType() != ge::DT_FLOAT && inputDescForVec->GetDataType() != ge::DT_FLOAT16);
+
+    const bool wasVec1 = (tiling->vecMode == 1);
+    PlanProjectedDyadic(tiling, isNHWC, ubSize, coreNum, GetDtypeSize(inputDescForVec->GetDataType()),
+                        inputDescForVec->GetDataType());
+    PlanContiguousStreamFold(tiling, isNHWC, ubSize, coreNum, GetDtypeSize(inputDescForVec->GetDataType()),
+                             inputDescForVec->GetDataType());
+    PlanSmallPlaneOriginalSchedule(tiling, isNHWC, coreNum, inputDescForVec->GetDataType());
+    PlanSmallB64PlaneReduce(tiling, isNHWC, ubSize, coreNum, inputDescForVec->GetDataType());
+    PlanNativeU8TwoAxis(tiling, isNHWC, ubSize, coreNum, inputDescForVec->GetDataType());
+    PlanNativeU16CommonWRows(tiling, isNHWC, ubSize, coreNum, inputDescForVec->GetDataType());
+    PlanShortIntegerPlane(tiling, isNHWC, ubSize, coreNum, inputDescForVec->GetDataType(), wasVec1);
+    OP_LOGI(context,
+            "[Tiling] MaxPoolExt2 selected: dtype=%d format=%s N=%ld C=%ld H=%ld W=%ld outH=%ld outW=%ld k=%ldx%ld "
+            "s=%ldx%ld pad=%ld/%ld vecMode=%ld needCoreNum=%ld",
+            static_cast<int>(inputDescForVec->GetDataType()), isNHWC ? "NHWC" : "NCHW", N, C, H, W, outH, outW, kH, kW,
+            sH, sW, tPad, lPad, tiling->vecMode, tiling->needCoreNum);
     // 9. 设置 BlockDim 和 TilingKey
-    context->SetBlockDim(needCoreNum);
+    context->SetBlockDim(tiling->needCoreNum);
     uint64_t tilingKey = isNHWC ? GET_TPL_TILING_KEY(MAX_POOL_EXT2_FORMAT_NHWC) :
                                   GET_TPL_TILING_KEY(MAX_POOL_EXT2_FORMAT_NCHW);
     context->SetTilingKey(tilingKey);

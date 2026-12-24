@@ -123,7 +123,9 @@ def _tf_max_pool_core(x_np, ksize, strides, padding, data_format="NHWC"):
     # 忽略 NaN 语义：先在 numpy 侧把 NaN 掩码成 -inf，使混合窗口（NaN + 有限值/+inf）
     # 的参考结果不依赖 tf CPU 归约中 NaN 落在种子还是左操作数位置。全 -inf 窗口仍由
     # 下面的指示张量修正为 -inf（tf 对全 -inf 窗口返回内部初值 -FLT_MAX）。
-    if x_np.dtype in (np.float16, np.float32) and np.isnan(x_np).any():
+    # TTK mixed comparison promotes float32 inputs to float64 before calling the reference.
+    is_float = np.issubdtype(x_np.dtype, np.floating)
+    if is_float and np.isnan(x_np).any():
         x_np = x_np.copy()
         x_np[np.isnan(x_np)] = -np.inf
 
@@ -177,7 +179,7 @@ def _tf_max_pool_core(x_np, ksize, strides, padding, data_format="NHWC"):
     # 输入中的 NaN 已在上方掩码成 -inf，混合窗口不再依赖 tf 的归约顺序；但 tf 对
     # 窗口内全为 -inf 时仍返回内部归约初值 -FLT_MAX（实现泄漏）。因此仍需按窗口
     # 是否存在有限值或 +inf 定位空窗口，并把这类窗口统一修正为 -inf。
-    if x_np.dtype in (np.float16, np.float32):
+    if is_float:
         x_np_f32 = x_np.astype(np.float32, copy=False)
         has_value_mask = np.isfinite(x_np_f32) | (x_np_f32 == np.inf)
         indicator = tf.constant(has_value_mask.astype(np.float32), dtype=tf.float32)

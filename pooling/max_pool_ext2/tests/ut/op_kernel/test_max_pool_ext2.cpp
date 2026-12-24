@@ -9,11 +9,11 @@
  */
 
 /*!
- * \file test_max_pool_ext2_apt.cpp
+ * \file test_max_pool_ext2.cpp
  * \brief Kernel UT for max_pool_ext2 operator
  */
 
-#include "../../../op_kernel/max_pool_ext2_apt.cpp"
+#include "../../../op_kernel/max_pool_ext2.cpp"
 #include "max_pool_ext2_tiling.h"
 #include <cstdio>
 #include <string>

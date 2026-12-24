@@ -24,7 +24,7 @@ add_all_modules_sources(
 )
 
 add_kernel_sources(
-    KERNEL_SRC max_pool_ext2_apt.cpp
+    KERNEL_SRC max_pool_ext2.cpp
     COMPUTE_UNITS dav_3510
 )
 
