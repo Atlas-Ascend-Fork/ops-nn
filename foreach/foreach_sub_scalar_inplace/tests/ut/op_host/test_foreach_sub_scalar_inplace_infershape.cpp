@@ -87,3 +87,9 @@ TEST_F(ForeachSubScalarInplaceTest, infer_datatype_success)
     ASSERT_NE(context, nullptr);
     ASSERT_EQ(infer_datatype_func(context), ge::GRAPH_SUCCESS);
 }
+
+TEST_F(ForeachSubScalarInplaceTest, proto_construct)
+{
+    ge::op::ForeachSubScalarInplace op;
+    EXPECT_FALSE(op.IsEmpty());
+}

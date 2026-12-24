@@ -141,3 +141,9 @@ TEST_F(ForeachAddcdivListTest, infer_dtype_test_1)
     auto output_dtype_2 = context->GetOutputDataType(2);
     EXPECT_EQ(output_dtype_2, expected_datatype);
 }
+
+TEST_F(ForeachAddcdivListTest, proto_construct)
+{
+    ge::op::ForeachAddcdivList op;
+    EXPECT_FALSE(op.IsEmpty());
+}

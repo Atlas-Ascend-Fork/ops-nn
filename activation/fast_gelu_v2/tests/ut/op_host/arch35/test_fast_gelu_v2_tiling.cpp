@@ -188,3 +188,8 @@ TEST_F(FastGeluV2TilingTest, test_fast_gelu_v2_tiling_unsupported_dtype_reports_
     FastGeluV2TilingTestCase({1, 64, 2, 64}, ge::DT_INT8, ge::GRAPH_FAILED);
     errmsg_test::ExpectSingleErrorCode("EZ0020");
 }
+
+TEST_F(FastGeluV2TilingTest, test_fast_gelu_v2_tiling_zero_rank_scalar_013)
+{
+    FastGeluV2TilingTestCase({}, ge::DT_FLOAT, ge::GRAPH_SUCCESS);
+}

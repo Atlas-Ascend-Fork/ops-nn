@@ -12,6 +12,8 @@
  * \brief
  */
 #include <iostream>
+#include <map>
+#include <string>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -26,6 +28,7 @@
 #include "ut_op_util.h"
 #include "ut_op_common.h"
 #include "platform/platform_infos_def.h"
+#include "../../../op_host/scatter_add_with_sorted_tiling_base.h"
 
 using namespace std;
 using namespace ge;
@@ -2160,4 +2163,462 @@ TEST_F(ScatterAddWithSortedTiling, reports_missing_parse_context_resources)
         EXPECT_EQ(reports.front().error_id, "EZ9999");
         EXPECT_NE(reports.front().error_message.find(message), std::string::npos);
     }
+}
+
+namespace {
+
+struct ScatterRunConfig {
+    vector<gert::StorageShape> inputs;
+    gert::StorageShape output;
+    vector<ge::DataType> dtypes;
+    string reduction = "add";
+    int32_t deterministic = 0;
+    string socVersion = "Ascend950";
+    string npuArch = "3510";
+    uint64_t ubSize = 196608;
+    bool parseCompileInfo = true;
+    int32_t compileCoreNum = 48;
+    bool useNullCompileInfo = false;
+    bool setAttrs = true;
+    bool setTilingData = true;
+    bool nullWorkspace = false;
+};
+
+struct ScatterRunResult {
+    ge::graphStatus status = ge::GRAPH_FAILED;
+};
+
+static ScatterRunResult RunScatterTiling(const ScatterRunConfig& cfg)
+{
+    ScatterRunResult result;
+    const std::string opType = "ScatterAddWithSorted";
+    auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str());
+    if (impl == nullptr || impl->tiling == nullptr) {
+        return result;
+    }
+    auto tilingFunc = impl->tiling;
+    auto tilingParseFunc = impl->tiling_parse;
+
+    std::string compileInfoString = R"({"hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                                                       "Intrinsic_fix_pipe_l0c2out": false,
+                                                       "Intrinsic_data_move_l12ub": true,
+                                                       "Intrinsic_data_move_l0c2ub": true,
+                                                       "Intrinsic_data_move_out2l1_nd2nz": false,
+                                                       "UB_SIZE": )" +
+                                    std::to_string(cfg.ubSize) +
+                                    R"(, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                                                       "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                                                       "CORE_NUM": 48}})";
+    map<string, string> socInfos;
+    map<string, string> aicoreSpec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compileInfoString.c_str(), socInfos, aicoreSpec, intrinsics);
+
+    fe::PlatFormInfos platformInfo;
+    platformInfo.Init();
+    optiling::ScatterAddWithSortedCompileInfo compileInfo;
+    compileInfo.totalCoreNum = cfg.compileCoreNum;
+    compileInfo.ubSizePlatForm = cfg.ubSize;
+    compileInfo.workspaceSize = 0;
+
+    std::map<std::string, std::string> versionInfos;
+    if (!cfg.npuArch.empty()) {
+        versionInfos["NpuArch"] = cfg.npuArch;
+    }
+    if (!cfg.socVersion.empty()) {
+        versionInfos["Short_SoC_version"] = cfg.socVersion;
+    }
+
+    if (cfg.parseCompileInfo && tilingParseFunc != nullptr) {
+        auto kernelHolder = gert::KernelRunContextFaker()
+                                .KernelIONum(2, 1)
+                                .Inputs({compileInfoString.data(), &platformInfo})
+                                .Outputs({&compileInfo})
+                                .Build();
+        auto* parseContext = kernelHolder.GetContext<gert::TilingParseContext>();
+        if (parseContext == nullptr || parseContext->GetPlatformInfo() == nullptr ||
+            !parseContext->GetPlatformInfo()->Init()) {
+            return result;
+        }
+        parseContext->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+        parseContext->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+        parseContext->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+        parseContext->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+        if (!versionInfos.empty()) {
+            parseContext->GetPlatformInfo()->SetPlatformRes("version", versionInfos);
+        }
+        if (tilingParseFunc(kernelHolder.GetContext<gert::KernelContext>()) != ge::GRAPH_SUCCESS) {
+            return result;
+        }
+    }
+
+    constexpr size_t tilingDataCap = 4096;
+    constexpr size_t workspaceCap = 4096;
+    auto param = gert::TilingData::CreateCap(tilingDataCap);
+    auto workspaceHolder = gert::ContinuousVector::Create<size_t>(workspaceCap);
+    auto wsSize = reinterpret_cast<gert::ContinuousVector*>(workspaceHolder.get());
+    if (param == nullptr || wsSize == nullptr) {
+        return result;
+    }
+
+    auto inputs = cfg.inputs;
+    auto output = cfg.output;
+    if (inputs.empty()) {
+        return result;
+    }
+    vector<ge::DataType> dtypes = cfg.dtypes;
+    if (dtypes.empty()) {
+        dtypes.assign(inputs.size(), ge::DT_FLOAT);
+        if (inputs.size() >= 3) {
+            dtypes[2] = ge::DT_INT32;
+        }
+        if (inputs.size() >= 4) {
+            dtypes[3] = ge::DT_INT32;
+        }
+    }
+    if (dtypes.size() < inputs.size()) {
+        return result;
+    }
+
+    vector<void*> inputPtrs;
+    inputPtrs.reserve(inputs.size());
+    for (auto& shape : inputs) {
+        inputPtrs.push_back(&shape);
+    }
+
+    gert::TilingContextFaker faker;
+    faker.SetOpType(opType)
+        .NodeIoNum(inputs.size(), 1)
+        .IrInstanceNum(vector<uint32_t>(inputs.size(), 1))
+        .InputShapes(inputPtrs)
+        .OutputShapes({&output})
+        .CompileInfo(cfg.useNullCompileInfo ? nullptr : static_cast<const void*>(&compileInfo))
+        .PlatformInfo(&platformInfo);
+    if (cfg.deterministic != 0) {
+        faker.DeterministicInfo(cfg.deterministic);
+    }
+    for (size_t i = 0; i < inputs.size(); ++i) {
+        faker.NodeInputTd(static_cast<int32_t>(i), dtypes[i], ge::FORMAT_ND, ge::FORMAT_ND);
+    }
+    faker.NodeOutputTd(0, dtypes[0], ge::FORMAT_ND, ge::FORMAT_ND);
+    if (cfg.setAttrs) {
+        faker.NodeAttrs({{"reduction", Ops::NN::AnyValue::CreateFrom<std::string>(cfg.reduction)}});
+    }
+    if (cfg.setTilingData) {
+        faker.TilingData(param.get());
+    }
+    faker.Workspace(wsSize);
+
+    auto holder = faker.Build();
+    auto* tilingContext = holder.GetContext<gert::TilingContext>();
+    if (tilingContext == nullptr) {
+        return result;
+    }
+    if (auto* contextPlatform = tilingContext->GetPlatformInfo(); contextPlatform != nullptr) {
+        contextPlatform->SetPlatformRes("SoCInfo", socInfos);
+        contextPlatform->SetPlatformRes("AICoreSpec", aicoreSpec);
+        contextPlatform->SetCoreNumByCoreType("AICore");
+        contextPlatform->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+        if (!versionInfos.empty()) {
+            contextPlatform->SetPlatformRes("version", versionInfos);
+        }
+    }
+    if (cfg.nullWorkspace) {
+        auto* kernelContext = holder.GetContext<gert::KernelContext>();
+        if (kernelContext == nullptr) {
+            return result;
+        }
+        auto* rawContext = kernelContext->GetContext();
+        if (rawContext == nullptr || gert::TilingContext::kOutputWorkspace >= rawContext->output_size) {
+            return result;
+        }
+        auto& slot = rawContext->values[rawContext->input_size + gert::TilingContext::kOutputWorkspace];
+        slot = nullptr;
+    }
+    result.status = tilingFunc(tilingContext);
+    return result;
+}
+
+static gert::StorageShape MakeStorageShape(const vector<int64_t>& dims)
+{
+    gert::StorageShape shape;
+    for (int64_t dim : dims) {
+        shape.MutableOriginShape().AppendDim(dim);
+        shape.MutableStorageShape().AppendDim(dim);
+    }
+    return shape;
+}
+
+static vector<gert::StorageShape> MakeShapes(const vector<vector<int64_t>>& dims)
+{
+    vector<gert::StorageShape> shapes;
+    shapes.reserve(dims.size());
+    for (const auto& d : dims) {
+        shapes.push_back(MakeStorageShape(d));
+    }
+    return shapes;
+}
+
+static ScatterRunConfig MakeDefaultConfig(const vector<vector<int64_t>>& dims)
+{
+    ScatterRunConfig cfg;
+    cfg.inputs = MakeShapes(dims);
+    cfg.output = MakeStorageShape(dims[0]);
+    return cfg;
+}
+
+class TestScatterBaseTiling : public optiling::ScatterAddWithSortedBaseTiling {
+public:
+    TestScatterBaseTiling() : optiling::ScatterAddWithSortedBaseTiling(nullptr) {}
+    void SetTilingData() override {}
+    using optiling::ScatterAddWithSortedBaseTiling::DoOpTiling;
+    using optiling::ScatterAddWithSortedBaseTiling::GetTilingKey;
+    using optiling::ScatterAddWithSortedBaseTiling::GetWorkspaceSize;
+    using optiling::ScatterAddWithSortedBaseTiling::IsCapable;
+    using optiling::ScatterAddWithSortedBaseTiling::PostTiling;
+};
+
+} // namespace
+
+TEST_F(ScatterAddWithSortedTiling, simd_dma_arch9201_deterministic_float32)
+{
+    auto cfg = MakeDefaultConfig({{100, 1024}, {768, 1024}, {768}, {768}});
+    cfg.socVersion = "Ascend960DT";
+    cfg.npuArch = "9201";
+    cfg.ubSize = 262144;
+    cfg.deterministic = 1;
+    auto ret = RunScatterTiling(cfg);
+    EXPECT_EQ(ret.status, ge::GRAPH_SUCCESS);
+}
+
+TEST_F(ScatterAddWithSortedTiling, simd_dma_arch9201_cast_indices_float32)
+{
+    auto cfg = MakeDefaultConfig({{600000, 1024}, {768, 1024}, {768}, {768}});
+    cfg.socVersion = "Ascend960DT";
+    cfg.npuArch = "9201";
+    cfg.ubSize = 262144;
+    cfg.deterministic = 1;
+    auto ret = RunScatterTiling(cfg);
+    EXPECT_EQ(ret.status, ge::GRAPH_SUCCESS);
+}
+
+TEST_F(ScatterAddWithSortedTiling, simd_dma_arch9201_cast_pos_float32)
+{
+    auto cfg = MakeDefaultConfig({{1000, 1024}, {600000, 1024}, {600000}, {600000}});
+    cfg.socVersion = "Ascend960DT";
+    cfg.npuArch = "9201";
+    cfg.ubSize = 262144;
+    cfg.deterministic = 1;
+    auto ret = RunScatterTiling(cfg);
+    EXPECT_EQ(ret.status, ge::GRAPH_SUCCESS);
+}
+
+TEST_F(ScatterAddWithSortedTiling, simd_arch9201_not_deterministic_falls_back)
+{
+    auto cfg = MakeDefaultConfig({{100, 1024}, {768, 1024}, {768}, {768}});
+    cfg.socVersion = "Ascend960DT";
+    cfg.npuArch = "9201";
+    cfg.ubSize = 262144;
+    cfg.deterministic = 0;
+    auto ret = RunScatterTiling(cfg);
+    EXPECT_EQ(ret.status, ge::GRAPH_SUCCESS);
+}
+
+TEST_F(ScatterAddWithSortedTiling, simd_arch9201_col_large_dup_falls_back)
+{
+    auto cfg = MakeDefaultConfig({{10, 200000}, {50, 200000}, {50}, {50}});
+    cfg.socVersion = "Ascend960DT";
+    cfg.npuArch = "9201";
+    cfg.deterministic = 1;
+    auto ret = RunScatterTiling(cfg);
+    EXPECT_EQ(ret.status, ge::GRAPH_SUCCESS);
+}
+
+TEST_F(ScatterAddWithSortedTiling, simd_arch9201_row_small_falls_back)
+{
+    auto cfg = MakeDefaultConfig({{1000, 4096}, {10, 4096}, {10}, {10}});
+    cfg.socVersion = "Ascend960DT";
+    cfg.npuArch = "9201";
+    cfg.deterministic = 1;
+    auto ret = RunScatterTiling(cfg);
+    EXPECT_EQ(ret.status, ge::GRAPH_SUCCESS);
+}
+
+TEST_F(ScatterAddWithSortedTiling, simd_deterministic_large_col_arch3510)
+{
+    auto cfg = MakeDefaultConfig({{10, 24096}, {2, 24096}, {2}, {2}});
+    cfg.deterministic = 1;
+    auto ret = RunScatterTiling(cfg);
+    EXPECT_EQ(ret.status, ge::GRAPH_SUCCESS);
+}
+
+TEST_F(ScatterAddWithSortedTiling, simd_small_ub_col_split_arch3510)
+{
+    auto cfg = MakeDefaultConfig({{1000, 1024}, {100, 1024}, {100}, {100}});
+    cfg.ubSize = 32768;
+    auto ret = RunScatterTiling(cfg);
+    EXPECT_EQ(ret.status, ge::GRAPH_SUCCESS);
+}
+
+TEST_F(ScatterAddWithSortedTiling, simt_deterministic_arch3510)
+{
+    auto cfg = MakeDefaultConfig({{100, 16}, {8, 16}, {8}, {8}});
+    cfg.deterministic = 1;
+    auto ret = RunScatterTiling(cfg);
+    EXPECT_EQ(ret.status, ge::GRAPH_SUCCESS);
+}
+
+TEST_F(ScatterAddWithSortedTiling, base_tiling_invalid_var_dtype_regbase)
+{
+    auto cfg = MakeDefaultConfig({{64, 64}, {8, 64}, {8}, {8}});
+    cfg.dtypes = {ge::DT_DOUBLE, ge::DT_DOUBLE, ge::DT_INT32, ge::DT_INT32};
+    auto ret = RunScatterTiling(cfg);
+    EXPECT_EQ(ret.status, ge::GRAPH_FAILED);
+}
+
+TEST_F(ScatterAddWithSortedTiling, base_tiling_invalid_updates_shape_regbase)
+{
+    auto cfg = MakeDefaultConfig({{64, 64}, {8, 32}, {8}, {8}});
+    auto ret = RunScatterTiling(cfg);
+    EXPECT_EQ(ret.status, ge::GRAPH_FAILED);
+}
+
+TEST_F(ScatterAddWithSortedTiling, old_path_invalid_var_dtype)
+{
+    auto cfg = MakeDefaultConfig({{64, 64}, {8, 64}, {8}, {8}});
+    cfg.npuArch.clear();
+    cfg.socVersion.clear();
+    cfg.dtypes = {ge::DT_DOUBLE, ge::DT_DOUBLE, ge::DT_INT32, ge::DT_INT32};
+    auto ret = RunScatterTiling(cfg);
+    EXPECT_EQ(ret.status, ge::GRAPH_FAILED);
+}
+
+TEST_F(ScatterAddWithSortedTiling, old_path_dtype_mismatch)
+{
+    auto cfg = MakeDefaultConfig({{64, 64}, {8, 64}, {8}, {8}});
+    cfg.npuArch.clear();
+    cfg.socVersion.clear();
+    cfg.dtypes = {ge::DT_FLOAT, ge::DT_INT32, ge::DT_INT32, ge::DT_INT32};
+    auto ret = RunScatterTiling(cfg);
+    EXPECT_EQ(ret.status, ge::GRAPH_FAILED);
+}
+
+TEST_F(ScatterAddWithSortedTiling, old_path_index_not_int32)
+{
+    auto cfg = MakeDefaultConfig({{64, 64}, {8, 64}, {8}, {8}});
+    cfg.npuArch.clear();
+    cfg.socVersion.clear();
+    cfg.dtypes = {ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_INT64, ge::DT_INT32};
+    auto ret = RunScatterTiling(cfg);
+    EXPECT_EQ(ret.status, ge::GRAPH_FAILED);
+}
+
+TEST_F(ScatterAddWithSortedTiling, old_path_dim_mismatch)
+{
+    auto cfg = MakeDefaultConfig({{64, 64}, {64}, {8}, {8}});
+    cfg.npuArch.clear();
+    cfg.socVersion.clear();
+    auto ret = RunScatterTiling(cfg);
+    EXPECT_EQ(ret.status, ge::GRAPH_FAILED);
+}
+
+TEST_F(ScatterAddWithSortedTiling, old_path_empty_shapes)
+{
+    auto cfg = MakeDefaultConfig({{0, 64}, {0, 64}, {0}, {0}});
+    cfg.npuArch.clear();
+    cfg.socVersion.clear();
+    auto ret = RunScatterTiling(cfg);
+    EXPECT_EQ(ret.status, ge::GRAPH_FAILED);
+}
+
+TEST_F(ScatterAddWithSortedTiling, old_path_no_pos_small_indices)
+{
+    auto cfg = MakeDefaultConfig({{64, 64}, {8, 64}, {8}});
+    cfg.npuArch.clear();
+    cfg.socVersion.clear();
+    cfg.dtypes = {ge::DT_BF16, ge::DT_BF16, ge::DT_INT32};
+    auto ret = RunScatterTiling(cfg);
+    EXPECT_EQ(ret.status, ge::GRAPH_SUCCESS);
+}
+
+TEST_F(ScatterAddWithSortedTiling, old_path_no_pos_large_indices)
+{
+    auto cfg = MakeDefaultConfig({{64, 64}, {64, 64}, {64}});
+    cfg.npuArch.clear();
+    cfg.socVersion.clear();
+    cfg.dtypes = {ge::DT_BF16, ge::DT_BF16, ge::DT_INT32};
+    auto ret = RunScatterTiling(cfg);
+    EXPECT_EQ(ret.status, ge::GRAPH_SUCCESS);
+}
+
+TEST_F(ScatterAddWithSortedTiling, old_path_pos_not_int32)
+{
+    auto cfg = MakeDefaultConfig({{64, 64}, {8, 64}, {8}, {8}});
+    cfg.npuArch.clear();
+    cfg.socVersion.clear();
+    cfg.dtypes = {ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_INT32, ge::DT_INT64};
+    auto ret = RunScatterTiling(cfg);
+    EXPECT_EQ(ret.status, ge::GRAPH_FAILED);
+}
+
+TEST_F(ScatterAddWithSortedTiling, old_path_compile_info_null)
+{
+    auto cfg = MakeDefaultConfig({{64, 64}, {8, 64}, {8}, {8}});
+    cfg.npuArch.clear();
+    cfg.socVersion.clear();
+    cfg.parseCompileInfo = false;
+    cfg.useNullCompileInfo = true;
+    auto ret = RunScatterTiling(cfg);
+    EXPECT_EQ(ret.status, ge::GRAPH_FAILED);
+}
+
+TEST_F(ScatterAddWithSortedTiling, old_path_core_num_zero)
+{
+    auto cfg = MakeDefaultConfig({{64, 64}, {8, 64}, {8}, {8}});
+    cfg.npuArch.clear();
+    cfg.socVersion.clear();
+    cfg.parseCompileInfo = false;
+    cfg.compileCoreNum = 0;
+    auto ret = RunScatterTiling(cfg);
+    EXPECT_EQ(ret.status, ge::GRAPH_FAILED);
+}
+
+TEST_F(ScatterAddWithSortedTiling, old_path_attrs_null)
+{
+    auto cfg = MakeDefaultConfig({{64, 64}, {8, 64}, {8}, {8}});
+    cfg.npuArch.clear();
+    cfg.socVersion.clear();
+    cfg.setAttrs = false;
+    auto ret = RunScatterTiling(cfg);
+    EXPECT_EQ(ret.status, ge::GRAPH_FAILED);
+}
+
+TEST_F(ScatterAddWithSortedTiling, old_path_raw_tiling_null)
+{
+    auto cfg = MakeDefaultConfig({{64, 64}, {8, 64}, {8}, {8}});
+    cfg.npuArch.clear();
+    cfg.socVersion.clear();
+    cfg.setTilingData = false;
+    auto ret = RunScatterTiling(cfg);
+    EXPECT_EQ(ret.status, ge::GRAPH_FAILED);
+}
+
+TEST_F(ScatterAddWithSortedTiling, old_path_workspace_null)
+{
+    auto cfg = MakeDefaultConfig({{64, 64}, {8, 64}, {8}, {8}});
+    cfg.npuArch.clear();
+    cfg.socVersion.clear();
+    cfg.nullWorkspace = true;
+    auto ret = RunScatterTiling(cfg);
+    EXPECT_EQ(ret.status, ge::GRAPH_FAILED);
+}
+
+TEST_F(ScatterAddWithSortedTiling, base_tiling_virtual_defaults)
+{
+    TestScatterBaseTiling tiling;
+    EXPECT_TRUE(tiling.IsCapable());
+    EXPECT_EQ(tiling.DoOpTiling(), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tiling.GetTilingKey(), 0U);
+    EXPECT_EQ(tiling.GetWorkspaceSize(), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tiling.PostTiling(), ge::GRAPH_SUCCESS);
 }

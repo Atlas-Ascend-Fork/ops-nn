@@ -15,6 +15,7 @@
 #include <iostream>
 #include <string>
 #include <cstdint>
+#include <memory>
 #include "gtest/gtest.h"
 #include "tikicpulib.h"
 #include "data_utils.h"
@@ -26,6 +27,8 @@
 #include "../../../../op_kernel/arch35/fast_gelu_v2.h"
 
 using namespace std;
+
+constexpr size_t KERNEL_WORKSPACE_BYTES = 16 * 1024 * 1024;
 
 template <typename T>
 static void fast_gelu_v2_kernel(GM_ADDR x, GM_ADDR y, GM_ADDR workspace, GM_ADDR tiling)
@@ -59,7 +62,7 @@ TEST_F(fast_gelu_v2_test, test_case_fp32)
 
     uint8_t* x = (uint8_t*)AscendC::GmAlloc(xByteSize);
     uint8_t* y = (uint8_t*)AscendC::GmAlloc(yByteSize);
-    uint8_t* workspace = (uint8_t*)AscendC::GmAlloc(16 * 1024 * 1024);
+    uint8_t* workspace = (uint8_t*)AscendC::GmAlloc(KERNEL_WORKSPACE_BYTES);
     uint8_t* tiling = (uint8_t*)AscendC::GmAlloc(tiling_data_size);
     ASSERT_NE(x, nullptr);
     ASSERT_NE(y, nullptr);
@@ -112,7 +115,7 @@ TEST_F(fast_gelu_v2_test, test_case_fp16)
 
     uint8_t* x = (uint8_t*)AscendC::GmAlloc(xByteSize);
     uint8_t* y = (uint8_t*)AscendC::GmAlloc(yByteSize);
-    uint8_t* workspace = (uint8_t*)AscendC::GmAlloc(16 * 1024 * 1024);
+    uint8_t* workspace = (uint8_t*)AscendC::GmAlloc(KERNEL_WORKSPACE_BYTES);
     uint8_t* tiling = (uint8_t*)AscendC::GmAlloc(tiling_data_size);
     ASSERT_NE(x, nullptr);
     ASSERT_NE(y, nullptr);
@@ -150,4 +153,43 @@ TEST_F(fast_gelu_v2_test, test_case_fp16)
     AscendC::GmFree(y);
     AscendC::GmFree(workspace);
     AscendC::GmFree(tiling);
+}
+
+TEST_F(fast_gelu_v2_test, test_case_idle_core_returns_early)
+{
+    struct GmBufferDeleter {
+        void operator()(uint8_t* ptr) const
+        {
+            if (ptr != nullptr) {
+                AscendC::GmFree(ptr);
+            }
+        }
+    };
+    using GmBuffer = std::unique_ptr<uint8_t, GmBufferDeleter>;
+
+    size_t dataNum = 256;
+    size_t xByteSize = dataNum * sizeof(float);
+    size_t yByteSize = dataNum * sizeof(float);
+    size_t tilingDataSize = sizeof(FastGeluV2TilingData);
+
+    GmBuffer x(static_cast<uint8_t*>(AscendC::GmAlloc(xByteSize)));
+    ASSERT_NE(x.get(), nullptr);
+    GmBuffer y(static_cast<uint8_t*>(AscendC::GmAlloc(yByteSize)));
+    ASSERT_NE(y.get(), nullptr);
+    GmBuffer workspace(static_cast<uint8_t*>(AscendC::GmAlloc(KERNEL_WORKSPACE_BYTES)));
+    ASSERT_NE(workspace.get(), nullptr);
+    GmBuffer tiling(static_cast<uint8_t*>(AscendC::GmAlloc(tilingDataSize)));
+    ASSERT_NE(tiling.get(), nullptr);
+
+    FastGeluV2TilingData* tilingData = reinterpret_cast<FastGeluV2TilingData*>(tiling.get());
+    tilingData->totalNum = 0;
+    tilingData->blockFactor = 0;
+    tilingData->ubFactor = static_cast<int64_t>(dataNum);
+
+    auto kernelFastGeluV2 = [](GM_ADDR x, GM_ADDR y, GM_ADDR workspace, GM_ADDR tiling) {
+        fast_gelu_v2_kernel<float>(x, y, workspace, tiling);
+    };
+    ICPU_SET_TILING_KEY(0);
+    AscendC::SetKernelMode(KernelMode::AIV_MODE);
+    ICPU_RUN_KF(kernelFastGeluV2, 1, x.get(), y.get(), workspace.get(), tiling.get());
 }

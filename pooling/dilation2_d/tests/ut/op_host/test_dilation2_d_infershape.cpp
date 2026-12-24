@@ -399,3 +399,116 @@ TEST_F(Dilation2DInferShapeTest, zero_dim_c_nhwc_same)
     auto y_shape = op.GetOutputDescByName("y").GetShape();
     ExpectShapeEq({1, 3, 4, 0}, y_shape);
 }
+
+namespace {
+gert::Shape MakeShapeVec(const std::vector<int64_t>& dims)
+{
+    gert::Shape shape;
+    for (int64_t dim : dims) {
+        shape.AppendDim(dim);
+    }
+    return shape;
+}
+
+ge::graphStatus RunInferShapeCase(const std::vector<int64_t>& xDims, const std::vector<int64_t>& filterDims,
+                                  const std::vector<int64_t>& strides, const std::vector<int64_t>& rates,
+                                  const std::string& paddingMode, const std::vector<int64_t>& pads, bool ceilMode,
+                                  const std::string& dataFormat)
+{
+    auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("Dilation2D");
+    if (impl == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
+    auto inferShapeFunc = impl->infer_shape;
+    if (inferShapeFunc == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
+    gert::Shape xShape = MakeShapeVec(xDims);
+    gert::Shape filterShape = MakeShapeVec(filterDims);
+    gert::Shape yShape;
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(2, 1)
+                      .IrInstanceNum({1, 1})
+                      .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .InputShapes({&xShape, &filterShape})
+                      .OutputShapes({&yShape})
+                      .Attr("strides", strides)
+                      .Attr("rates", rates)
+                      .Attr("padding_mode", AscendString(paddingMode.c_str()))
+                      .Attr("pads", pads)
+                      .Attr("ceil_mode", ceilMode)
+                      .Attr("data_format", AscendString(dataFormat.c_str()))
+                      .Build();
+    return inferShapeFunc(holder.GetContext<gert::InferShapeContext>());
+}
+} // namespace
+
+TEST_F(Dilation2DInferShapeTest, invalid_data_format_rejected)
+{
+    EXPECT_EQ(
+        RunInferShapeCase({1, 8, 8, 4}, {3, 3, 4}, {1, 1, 1, 1}, {1, 1, 1, 1}, "SAME", {0, 0, 0, 0}, false, "NCHW2"),
+        ge::GRAPH_FAILED);
+}
+
+TEST_F(Dilation2DInferShapeTest, strides_size_invalid_rejected)
+{
+    EXPECT_EQ(RunInferShapeCase({1, 8, 8, 4}, {3, 3, 4}, {1, 1, 1}, {1, 1, 1, 1}, "SAME", {0, 0, 0, 0}, false, "NHWC"),
+              ge::GRAPH_FAILED);
+}
+
+TEST_F(Dilation2DInferShapeTest, rates_size_invalid_rejected)
+{
+    EXPECT_EQ(RunInferShapeCase({1, 8, 8, 4}, {3, 3, 4}, {1, 1, 1, 1}, {1, 1, 1}, "SAME", {0, 0, 0, 0}, false, "NHWC"),
+              ge::GRAPH_FAILED);
+}
+
+TEST_F(Dilation2DInferShapeTest, strides_nc_invalid_rejected)
+{
+    EXPECT_EQ(
+        RunInferShapeCase({1, 8, 8, 4}, {3, 3, 4}, {2, 1, 1, 1}, {1, 1, 1, 1}, "SAME", {0, 0, 0, 0}, false, "NHWC"),
+        ge::GRAPH_FAILED);
+}
+
+TEST_F(Dilation2DInferShapeTest, rates_nc_invalid_rejected)
+{
+    EXPECT_EQ(
+        RunInferShapeCase({1, 8, 8, 4}, {3, 3, 4}, {1, 1, 1, 1}, {2, 1, 1, 1}, "SAME", {0, 0, 0, 0}, false, "NHWC"),
+        ge::GRAPH_FAILED);
+}
+
+TEST_F(Dilation2DInferShapeTest, padding_mode_invalid_rejected)
+{
+    EXPECT_EQ(
+        RunInferShapeCase({1, 8, 8, 4}, {3, 3, 4}, {1, 1, 1, 1}, {1, 1, 1, 1}, "REFLECT", {0, 0, 0, 0}, false, "NHWC"),
+        ge::GRAPH_FAILED);
+}
+
+TEST_F(Dilation2DInferShapeTest, calculated_pads_size_invalid_rejected)
+{
+    EXPECT_EQ(
+        RunInferShapeCase({1, 8, 8, 4}, {3, 3, 4}, {1, 1, 1, 1}, {1, 1, 1, 1}, "CALCULATED", {0, 0, 0}, false, "NHWC"),
+        ge::GRAPH_FAILED);
+}
+
+TEST_F(Dilation2DInferShapeTest, calculated_pads_exceed_filter_rejected)
+{
+    EXPECT_EQ(RunInferShapeCase({1, 8, 8, 4}, {3, 3, 4}, {1, 1, 1, 1}, {1, 1, 1, 1}, "CALCULATED", {3, 0, 0, 0}, false,
+                                "NHWC"),
+              ge::GRAPH_FAILED);
+}
+
+TEST_F(Dilation2DInferShapeTest, calculated_ceil_positive_hnum)
+{
+    EXPECT_EQ(RunInferShapeCase({1, 8, 8, 4}, {3, 3, 4}, {1, 2, 2, 1}, {1, 1, 1, 1}, "CALCULATED", {0, 0, 0, 0}, true,
+                                "NHWC"),
+              ge::GRAPH_SUCCESS);
+}
+
+TEST_F(Dilation2DInferShapeTest, calculated_floor_positive_hnum)
+{
+    EXPECT_EQ(RunInferShapeCase({1, 8, 8, 4}, {3, 3, 4}, {1, 2, 2, 1}, {1, 1, 1, 1}, "CALCULATED", {0, 0, 0, 0}, false,
+                                "NHWC"),
+              ge::GRAPH_SUCCESS);
+}

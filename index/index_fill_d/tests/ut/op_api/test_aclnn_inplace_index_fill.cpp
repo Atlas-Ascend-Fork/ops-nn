@@ -12,6 +12,7 @@
 #include "gtest/gtest.h"
 #include "../../../op_api/aclnn_index_fill.h"
 #include "opdev/platform.h"
+#include "aclnn/acl_meta.h"
 #include "op_api_ut_common/tensor_desc.h"
 #include "op_api_ut_common/scalar_desc.h"
 #include "op_api_ut_common/op_api_ut.h"
@@ -143,4 +144,94 @@ TEST(InplaceIndexFillArchCoverage, Accepts960PrDtypePath)
     auto ut = OP_API_UT(aclnnIndexFill, INPUT(self, 0L, index, value), OUTPUT(out));
     uint64_t workspaceSize = 0;
     EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+}
+
+TEST(InplaceIndexFillValidation, RejectsOutOfRangeDimForIndexFillApis)
+{
+    op::SocVersionManager platform(op::SocVersion::ASCEND910B);
+    auto self = TensorDesc({2, 3, 5}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 1);
+    auto index = TensorDesc({1}, ACL_INT64, ACL_FORMAT_ND).Value(std::vector<int64_t>{0});
+    auto value = ScalarDesc(1.0f);
+    auto out = TensorDesc({2, 3, 5}, ACL_FLOAT, ACL_FORMAT_ND);
+    uint64_t workspaceSize = 0;
+    auto utDim = OP_API_UT(aclnnIndexFill, INPUT(self, 3L, index, value), OUTPUT(out));
+    EXPECT_EQ(utDim.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+    auto utNegDim = OP_API_UT(aclnnIndexFill, INPUT(self, -4L, index, value), OUTPUT(out));
+    EXPECT_EQ(utNegDim.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+    auto utInplaceDim = OP_API_UT(aclnnInplaceIndexFill, INPUT(self, 3L, index, value), OUTPUT());
+    EXPECT_EQ(utInplaceDim.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+    auto utInplaceNegDim = OP_API_UT(aclnnInplaceIndexFill, INPUT(self, -4L, index, value), OUTPUT());
+    EXPECT_EQ(utInplaceNegDim.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST(InplaceIndexFillArchCoverage, Regbase3510DtypeCheckPath)
+{
+    op::NpuArchManager arch(NpuArch::DAV_3510);
+    auto self = TensorDesc({2, 3}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 1);
+    auto index = TensorDesc({1}, ACL_INT64, ACL_FORMAT_ND).Value(std::vector<int64_t>{0});
+    auto value = ScalarDesc(1.0f);
+    auto out = TensorDesc({2, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnIndexFill, INPUT(self, 0L, index, value), OUTPUT(out));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+}
+
+TEST(InplaceIndexFillArchCoverage, UnsupportedSocFallsBackToEmptySupportList)
+{
+    op::SocVersionManager platform(op::SocVersion::ASCEND310P);
+    auto self = TensorDesc({2, 3}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 1);
+    auto index = TensorDesc({1}, ACL_INT64, ACL_FORMAT_ND).Value(std::vector<int64_t>{0});
+    auto value = ScalarDesc(1.0f);
+    auto out = TensorDesc({2, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnIndexFill, INPUT(self, 0L, index, value), OUTPUT(out));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST(InplaceIndexFillArchCoverage, EmptySelfSkipsLaunch)
+{
+    op::SocVersionManager platform(op::SocVersion::ASCEND910B);
+    auto self = TensorDesc({0, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto index = TensorDesc({1}, ACL_INT64, ACL_FORMAT_ND).Value(std::vector<int64_t>{0});
+    auto value = ScalarDesc(1.0f);
+    auto out = TensorDesc({0, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnIndexFill, INPUT(self, 0L, index, value), OUTPUT(out));
+    uint64_t workspaceSize = UINT64_MAX;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+    EXPECT_EQ(workspaceSize, 0U);
+}
+
+TEST(InplaceIndexFillArchCoverage, InplaceRegbaseUsesInplaceL0Path)
+{
+    op::NpuArchManager arch(NpuArch::DAV_3510);
+    auto self = TensorDesc({2, 3}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 1);
+    auto index = TensorDesc({1}, ACL_INT64, ACL_FORMAT_ND).Value(std::vector<int64_t>{0});
+    auto value = ScalarDesc(1.0f);
+    auto ut = OP_API_UT(aclnnInplaceIndexFill, INPUT(self, 1L, index, value), OUTPUT());
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+}
+
+TEST(InplaceIndexFillArchCoverage, Fp4ValueDtypeMismatchRejected)
+{
+    op::NpuArchManager arch(NpuArch::DAV_9201);
+    auto self = TensorDesc({2, 3}, ACL_FLOAT4_E2M1, ACL_FORMAT_ND);
+    auto index = TensorDesc({1}, ACL_INT64, ACL_FORMAT_ND).Value(std::vector<int64_t>{0});
+    auto value = ScalarDesc(1.0f);
+    auto out = TensorDesc({2, 3}, ACL_FLOAT4_E2M1, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnIndexFill, INPUT(self, 0L, index, value), OUTPUT(out));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST(InplaceIndexFillValidation, CommInputNullReturnsError)
+{
+    EXPECT_EQ(aclnnIndexFillGetWorkspaceSize(nullptr, 0, nullptr, nullptr, nullptr, nullptr, nullptr),
+              ACLNN_ERR_PARAM_NULLPTR);
+}
+
+TEST(InplaceIndexFillValidation, SecondPhaseNullExecutorReturnsError)
+{
+    EXPECT_EQ(aclnnIndexFill(nullptr, 0, nullptr, nullptr), ACLNN_ERR_PARAM_NULLPTR);
+    EXPECT_EQ(aclnnInplaceIndexFill(nullptr, 0, nullptr, nullptr), ACLNN_ERR_PARAM_NULLPTR);
 }

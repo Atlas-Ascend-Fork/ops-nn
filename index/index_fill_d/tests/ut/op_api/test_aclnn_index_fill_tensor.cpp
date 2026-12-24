@@ -10,9 +10,11 @@
 
 #include <vector>
 #include <array>
+#include <complex>
 #include "gtest/gtest.h"
 #include "../../../op_api/aclnn_index_fill_tensor.h"
 #include "opdev/platform.h"
+#include "aclnn/acl_meta.h"
 #include "op_api_ut_common/tensor_desc.h"
 #include "op_api_ut_common/scalar_desc.h"
 #include "op_api_ut_common/op_api_ut.h"
@@ -705,4 +707,106 @@ TEST_F(l2_index_fill_tensor_test, test_index_fill_arch_950_regbase)
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
     EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+TEST_F(l2_index_fill_tensor_test, test_index_fill_nz_format_logs_warning)
+{
+    int64_t dim = 1;
+    auto tensorSelf = TensorDesc({2, 3}, ACL_FLOAT, ACL_FORMAT_FRACTAL_NZ).ValueRange(-10, 10);
+    auto index = IntArrayDesc(vector<int64_t>{0, 2});
+    auto fillVal = ScalarDesc(static_cast<float>(1));
+    auto outputTensor = TensorDesc({2, 3}, ACL_FLOAT, ACL_FORMAT_FRACTAL_NZ);
+    auto ut = OP_API_UT(aclnnIndexFillTensor, INPUT(tensorSelf, dim, index, fillVal), OUTPUT(outputTensor));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACL_SUCCESS);
+}
+
+TEST_F(l2_index_fill_tensor_test, test_index_fill_fp4_dtype_mismatch_rejected)
+{
+    op::NpuArchManager arch(NpuArch::DAV_9201);
+    int64_t dim = 0;
+    auto tensorSelf = TensorDesc({2, 3}, ACL_FLOAT4_E2M1, ACL_FORMAT_ND);
+    auto index = IntArrayDesc(vector<int64_t>{0});
+    auto fillVal = ScalarDesc(1.0f);
+    auto outputTensor = TensorDesc({2, 3}, ACL_FLOAT4_E2M1, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnIndexFillTensor, INPUT(tensorSelf, dim, index, fillVal), OUTPUT(outputTensor));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_index_fill_tensor_test, test_index_fill_arch_960pr_dtype_check)
+{
+    op::NpuArchManager arch(NpuArch::DAV_9202);
+    int64_t dim = 1;
+    auto tensorSelf = TensorDesc({2, 3}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(-10, 10);
+    auto index = IntArrayDesc(vector<int64_t>{0, 2});
+    auto fillVal = ScalarDesc(1.0f);
+    auto outputTensor = TensorDesc({2, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnIndexFillTensor, INPUT(tensorSelf, dim, index, fillVal), OUTPUT(outputTensor));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACL_SUCCESS);
+}
+
+TEST_F(l2_index_fill_tensor_test, test_index_fill_arch_950_regbase_dtype_check)
+{
+    op::NpuArchManager arch(NpuArch::DAV_3510);
+    int64_t dim = 1;
+    auto tensorSelf = TensorDesc({2, 3}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(-10, 10);
+    auto index = IntArrayDesc(vector<int64_t>{0, 2});
+    auto fillVal = ScalarDesc(1.0f);
+    auto outputTensor = TensorDesc({2, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnIndexFillTensor, INPUT(tensorSelf, dim, index, fillVal), OUTPUT(outputTensor));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACL_SUCCESS);
+}
+
+TEST_F(l2_index_fill_tensor_test, test_index_fill_arch_310p_default_support_list)
+{
+    op::SocVersionManager platform(op::SocVersion::ASCEND310P);
+    int64_t dim = 1;
+    auto tensorSelf = TensorDesc({2, 3}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(-10, 10);
+    auto index = IntArrayDesc(vector<int64_t>{0, 2});
+    auto fillVal = ScalarDesc(1.0f);
+    auto outputTensor = TensorDesc({2, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnIndexFillTensor, INPUT(tensorSelf, dim, index, fillVal), OUTPUT(outputTensor));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACL_SUCCESS);
+}
+
+TEST_F(l2_index_fill_tensor_test, test_index_fill_arch_960dt_uses_aicore_path)
+{
+    op::NpuArchManager arch(NpuArch::DAV_9201);
+    int64_t dim = 1;
+    auto tensorSelf = TensorDesc({2, 3}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(-10, 10);
+    auto index = IntArrayDesc(vector<int64_t>{0, 2});
+    auto fillVal = ScalarDesc(1.0f);
+    auto outputTensor = TensorDesc({2, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnIndexFillTensor, INPUT(tensorSelf, dim, index, fillVal), OUTPUT(outputTensor));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACL_SUCCESS);
+}
+
+TEST_F(l2_index_fill_tensor_test, test_index_fill_comm_input_null_returns_error)
+{
+    EXPECT_EQ(aclnnIndexFillTensorGetWorkspaceSize(nullptr, 0, nullptr, nullptr, nullptr, nullptr, nullptr),
+              ACLNN_ERR_PARAM_NULLPTR);
+}
+
+TEST_F(l2_index_fill_tensor_test, test_index_fill_second_phase_null_executor_returns_error)
+{
+    EXPECT_EQ(aclnnIndexFillTensor(nullptr, 0, nullptr, nullptr), ACLNN_ERR_PARAM_NULLPTR);
+    EXPECT_EQ(aclnnInplaceIndexFillTensor(nullptr, 0, nullptr, nullptr), ACLNN_ERR_PARAM_NULLPTR);
+}
+
+TEST_F(l2_index_fill_tensor_test, test_index_fill_complex_value_rejected)
+{
+    auto tensorSelf = TensorDesc({2, 3}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(-10, 10);
+    auto index = IntArrayDesc(vector<int64_t>{0});
+    std::complex<float> complexValue(1.0f, 0.0f);
+    aclScalar* fillVal = aclCreateScalar(&complexValue, ACL_COMPLEX64);
+    ASSERT_NE(fillVal, nullptr);
+    auto outputTensor = TensorDesc({2, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnIndexFillTensor, INPUT(tensorSelf, 0, index, fillVal), OUTPUT(outputTensor));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
 }

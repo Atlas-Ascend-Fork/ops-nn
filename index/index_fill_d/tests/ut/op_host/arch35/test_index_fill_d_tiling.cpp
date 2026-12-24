@@ -13,6 +13,8 @@
  * \brief
  */
 #include <iostream>
+#include <map>
+#include <string>
 #include <fstream>
 #include <vector>
 #include <gtest/gtest.h>
@@ -167,4 +169,103 @@ TEST_F(IndexFillDTiling, IndexFillD_tiling_ascendc_bit_width_4)
     string expectTilingData = "524288 524288 7680 2048 2048 69 69 ";
 
     ExecuteTestCase(opsParamInfos, expectTilingData);
+}
+
+TEST_F(IndexFillDTiling, small_shape_uses_whole_input_size)
+{
+    std::string compileInfoString = R"({
+        "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                        "Intrinsic_fix_pipe_l0c2out": false, "Intrinsic_data_move_l12ub": true,
+                        "Intrinsic_data_move_l0c2ub": true, "Intrinsic_data_move_out2l1_nd2nz": false,
+                        "UB_SIZE": 253952, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                        "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                        "CORE_NUM": 64}})";
+    map<string, string> socInfos;
+    map<string, string> aicoreSpec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compileInfoString.c_str(), socInfos, aicoreSpec, intrinsics);
+
+    fe::PlatFormInfos platformInfo;
+    platformInfo.Init();
+    optiling::IndexFillDCompileInfo compileInfo;
+    compileInfo.coreNum = 64;
+    compileInfo.ubSize = 253952;
+
+    auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("IndexFillD");
+    ASSERT_NE(impl, nullptr);
+    auto tilingFunc = impl->tiling;
+    ASSERT_NE(tilingFunc, nullptr);
+    constexpr size_t tilingDataCap = 4096;
+    constexpr size_t workspaceCap = 4096;
+    auto param = gert::TilingData::CreateCap(tilingDataCap);
+    auto workspaceHolder = gert::ContinuousVector::Create<size_t>(workspaceCap);
+    auto wsSize = reinterpret_cast<gert::ContinuousVector*>(workspaceHolder.get());
+    ASSERT_NE(param, nullptr);
+    ASSERT_NE(wsSize, nullptr);
+    gert::StorageShape xShape = {{16, 16}, {16, 16}};
+    gert::StorageShape yShape = xShape;
+    auto holder = gert::TilingContextFaker()
+                      .NodeIoNum(3, 1)
+                      .IrInstanceNum({1, 1, 1})
+                      .InputShapes({&xShape, &xShape, &xShape})
+                      .OutputShapes({&yShape})
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(&platformInfo)
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .TilingData(param.get())
+                      .Workspace(wsSize)
+                      .Build();
+    gert::TilingContext* context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(context, nullptr);
+    auto* infos = context->GetPlatformInfo();
+    ASSERT_NE(infos, nullptr);
+    infos->SetPlatformRes("SoCInfo", socInfos);
+    infos->SetPlatformRes("AICoreSpec", aicoreSpec);
+    infos->SetCoreNumByCoreType("AICore");
+    infos->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    EXPECT_EQ(tilingFunc(context), ge::GRAPH_SUCCESS);
+}
+
+TEST_F(IndexFillDTiling, tiling_parse_populates_compile_info)
+{
+    std::string compileInfoString = R"({
+        "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                        "Intrinsic_fix_pipe_l0c2out": false, "Intrinsic_data_move_l12ub": true,
+                        "Intrinsic_data_move_l0c2ub": true, "Intrinsic_data_move_out2l1_nd2nz": false,
+                        "UB_SIZE": 253952, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                        "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                        "CORE_NUM": 64}})";
+    map<string, string> socInfos;
+    map<string, string> aicoreSpec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compileInfoString.c_str(), socInfos, aicoreSpec, intrinsics);
+
+    fe::PlatFormInfos platformInfo;
+    platformInfo.Init();
+    optiling::IndexFillDCompileInfo compileInfo;
+    compileInfo.coreNum = 0;
+    compileInfo.ubSize = 0;
+
+    auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("IndexFillD");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->tiling_parse, nullptr);
+    auto kernelHolder = gert::KernelRunContextFaker()
+                            .KernelIONum(2, 1)
+                            .Inputs({compileInfoString.data(), &platformInfo})
+                            .Outputs({&compileInfo})
+                            .Build();
+    auto* parseContext = kernelHolder.GetContext<gert::TilingParseContext>();
+    ASSERT_NE(parseContext, nullptr);
+    ASSERT_NE(parseContext->GetPlatformInfo(), nullptr);
+    ASSERT_TRUE(parseContext->GetPlatformInfo()->Init());
+    parseContext->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    parseContext->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    parseContext->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    parseContext->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    EXPECT_EQ(impl->tiling_parse(kernelHolder.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
+    EXPECT_GT(compileInfo.coreNum, 0U);
+    EXPECT_GT(compileInfo.ubSize, 0U);
 }

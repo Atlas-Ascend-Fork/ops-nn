@@ -56,7 +56,8 @@ static void ExecuteDilation2D950TestCase(gert::StorageShape xShape, gert::Storag
                                          gert::StorageShape yShape, ge::DataType dtype, std::vector<int64_t> strides,
                                          std::vector<int64_t> rates, std::string paddingMode, std::string dataFormat,
                                          ge::graphStatus expectedResult, std::vector<int64_t> pads = {0, 0, 0, 0},
-                                         bool ceilMode = false, ge::DataType yDtype = ge::DT_UNDEFINED)
+                                         bool ceilMode = false, ge::DataType yDtype = ge::DT_UNDEFINED,
+                                         ge::DataType filterDtype = ge::DT_UNDEFINED)
 {
     string compile_info_string = R"({
         "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
@@ -118,7 +119,8 @@ static void ExecuteDilation2D950TestCase(gert::StorageShape xShape, gert::Storag
                       .CompileInfo(&compile_info)
                       .PlatformInfo(reinterpret_cast<char*>(&platform_info))
                       .NodeInputTd(0, dtype, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(1, dtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, (filterDtype == ge::DT_UNDEFINED) ? dtype : filterDtype, ge::FORMAT_ND,
+                                   ge::FORMAT_ND)
                       .NodeOutputTd(0, (yDtype == ge::DT_UNDEFINED) ? dtype : yDtype, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeAttrs({{"strides", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>(strides)},
                                   {"rates", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>(rates)},
@@ -366,4 +368,143 @@ TEST_F(Dilation2DTiling950Test, tiling_output_dtype_mismatch_reports_ez0021)
     ExecuteDilation2D950TestCase(xShape, filterShape, yShape, ge::DT_FLOAT16, {1, 1, 1, 1}, {1, 1, 1, 1}, "SAME",
                                  "NHWC", ge::GRAPH_FAILED, {0, 0, 0, 0}, false, ge::DT_FLOAT);
     errmsg_test::ExpectSingleErrorCode("EZ0021");
+}
+
+TEST_F(Dilation2DTiling950Test, tiling_filter_dtype_mismatch_rejected)
+{
+    gert::StorageShape xShape({1, 8, 8, 3}, {1, 8, 8, 3});
+    gert::StorageShape filterShape({3, 3, 3}, {3, 3, 3});
+    gert::StorageShape yShape({1, 8, 8, 3}, {1, 8, 8, 3});
+    ExecuteDilation2D950TestCase(xShape, filterShape, yShape, ge::DT_FLOAT16, {1, 1, 1, 1}, {1, 1, 1, 1}, "SAME",
+                                 "NHWC", ge::GRAPH_FAILED, {0, 0, 0, 0}, false, ge::DT_UNDEFINED, ge::DT_FLOAT);
+}
+
+TEST_F(Dilation2DTiling950Test, tiling_filter_rank_invalid_rejected)
+{
+    gert::StorageShape xShape({1, 8, 8, 3}, {1, 8, 8, 3});
+    gert::StorageShape filterShape({3, 3}, {3, 3});
+    gert::StorageShape yShape({1, 8, 8, 3}, {1, 8, 8, 3});
+    ExecuteDilation2D950TestCase(xShape, filterShape, yShape, ge::DT_FLOAT16, {1, 1, 1, 1}, {1, 1, 1, 1}, "SAME",
+                                 "NHWC", ge::GRAPH_FAILED);
+}
+
+TEST_F(Dilation2DTiling950Test, tiling_zero_dim_uses_zero_tiling)
+{
+    gert::StorageShape xShape({1, 0, 4, 3}, {1, 0, 4, 3});
+    gert::StorageShape filterShape({3, 3, 3}, {3, 3, 3});
+    gert::StorageShape yShape({1, 0, 2, 3}, {1, 0, 2, 3});
+    ExecuteDilation2D950TestCase(xShape, filterShape, yShape, ge::DT_FLOAT16, {1, 1, 1, 1}, {1, 1, 1, 1}, "SAME",
+                                 "NHWC", ge::GRAPH_SUCCESS);
+}
+
+TEST_F(Dilation2DTiling950Test, tiling_dim_exceeds_int32_rejected)
+{
+    constexpr int64_t int32MaxPlusOne = 2147483648LL;
+    gert::StorageShape xShape({1, int32MaxPlusOne, 4, 3}, {1, int32MaxPlusOne, 4, 3});
+    gert::StorageShape filterShape({3, 3, 3}, {3, 3, 3});
+    gert::StorageShape yShape({1, 4, 4, 3}, {1, 4, 4, 3});
+    ExecuteDilation2D950TestCase(xShape, filterShape, yShape, ge::DT_FLOAT16, {1, 1, 1, 1}, {1, 1, 1, 1}, "SAME",
+                                 "NHWC", ge::GRAPH_FAILED);
+}
+
+TEST_F(Dilation2DTiling950Test, tiling_nchw_dim_exceeds_int32_rejected)
+{
+    constexpr int64_t int32MaxPlusOne = 2147483648LL;
+    gert::StorageShape xShape({1, 3, int32MaxPlusOne, 4}, {1, 3, int32MaxPlusOne, 4});
+    gert::StorageShape filterShape({3, 3, 3}, {3, 3, 3});
+    gert::StorageShape yShape({1, 3, 4, 4}, {1, 3, 4, 4});
+    ExecuteDilation2D950TestCase(xShape, filterShape, yShape, ge::DT_FLOAT16, {1, 1, 1, 1}, {1, 1, 1, 1}, "SAME",
+                                 "NCHW", ge::GRAPH_FAILED);
+}
+
+TEST_F(Dilation2DTiling950Test, tiling_filter_dim_invalid_nhwc_rejected)
+{
+    gert::StorageShape xShape({1, 4, 4, 3}, {1, 4, 4, 3});
+    gert::StorageShape filterShape({0, 3, 3}, {0, 3, 3});
+    gert::StorageShape yShape({1, 4, 4, 3}, {1, 4, 4, 3});
+    ExecuteDilation2D950TestCase(xShape, filterShape, yShape, ge::DT_FLOAT16, {1, 1, 1, 1}, {1, 1, 1, 1}, "SAME",
+                                 "NHWC", ge::GRAPH_FAILED);
+}
+
+TEST_F(Dilation2DTiling950Test, tiling_filter_dim_invalid_nchw_rejected)
+{
+    gert::StorageShape xShape({1, 3, 4, 4}, {1, 3, 4, 4});
+    gert::StorageShape filterShape({0, 3, 3}, {0, 3, 3});
+    gert::StorageShape yShape({1, 3, 4, 4}, {1, 3, 4, 4});
+    ExecuteDilation2D950TestCase(xShape, filterShape, yShape, ge::DT_FLOAT16, {1, 1, 1, 1}, {1, 1, 1, 1}, "SAME",
+                                 "NCHW", ge::GRAPH_FAILED);
+}
+
+TEST_F(Dilation2DTiling950Test, tiling_strides_size_invalid_rejected)
+{
+    gert::StorageShape xShape({1, 8, 8, 3}, {1, 8, 8, 3});
+    gert::StorageShape filterShape({3, 3, 3}, {3, 3, 3});
+    gert::StorageShape yShape({1, 8, 8, 3}, {1, 8, 8, 3});
+    ExecuteDilation2D950TestCase(xShape, filterShape, yShape, ge::DT_FLOAT16, {1, 1, 1}, {1, 1, 1, 1}, "SAME", "NHWC",
+                                 ge::GRAPH_FAILED);
+}
+
+TEST_F(Dilation2DTiling950Test, tiling_rates_size_invalid_rejected)
+{
+    gert::StorageShape xShape({1, 8, 8, 3}, {1, 8, 8, 3});
+    gert::StorageShape filterShape({3, 3, 3}, {3, 3, 3});
+    gert::StorageShape yShape({1, 8, 8, 3}, {1, 8, 8, 3});
+    ExecuteDilation2D950TestCase(xShape, filterShape, yShape, ge::DT_FLOAT16, {1, 1, 1, 1}, {1, 1, 1}, "SAME", "NHWC",
+                                 ge::GRAPH_FAILED);
+}
+
+TEST_F(Dilation2DTiling950Test, tiling_calculated_pad_exceeds_filter_rejected)
+{
+    gert::StorageShape xShape({1, 8, 8, 3}, {1, 8, 8, 3});
+    gert::StorageShape filterShape({3, 3, 3}, {3, 3, 3});
+    gert::StorageShape yShape({1, 8, 8, 3}, {1, 8, 8, 3});
+    ExecuteDilation2D950TestCase(xShape, filterShape, yShape, ge::DT_FLOAT16, {1, 1, 1, 1}, {1, 1, 1, 1}, "CALCULATED",
+                                 "NHWC", ge::GRAPH_FAILED, {3, 0, 0, 0});
+}
+
+TEST_F(Dilation2DTiling950Test, tiling_pads_size_invalid_rejected)
+{
+    gert::StorageShape xShape({1, 8, 8, 3}, {1, 8, 8, 3});
+    gert::StorageShape filterShape({3, 3, 3}, {3, 3, 3});
+    gert::StorageShape yShape({1, 8, 8, 3}, {1, 8, 8, 3});
+    ExecuteDilation2D950TestCase(xShape, filterShape, yShape, ge::DT_FLOAT16, {1, 1, 1, 1}, {1, 1, 1, 1}, "CALCULATED",
+                                 "NHWC", ge::GRAPH_FAILED, {0, 0, 0});
+}
+
+TEST_F(Dilation2DTiling950Test, tiling_calculated_ceil_positive_hnum)
+{
+    gert::StorageShape xShape({1, 8, 8, 4}, {1, 8, 8, 4});
+    gert::StorageShape filterShape({3, 3, 4}, {3, 3, 4});
+    gert::StorageShape yShape({1, 4, 4, 4}, {1, 4, 4, 4});
+    ExecuteDilation2D950TestCase(xShape, filterShape, yShape, ge::DT_FLOAT16, {1, 2, 2, 1}, {1, 1, 1, 1}, "CALCULATED",
+                                 "NHWC", ge::GRAPH_SUCCESS, {0, 0, 0, 0}, true);
+}
+
+TEST_F(Dilation2DTiling950Test, tiling_calculated_floor_positive_hnum)
+{
+    gert::StorageShape xShape({1, 8, 8, 4}, {1, 8, 8, 4});
+    gert::StorageShape filterShape({3, 3, 4}, {3, 3, 4});
+    gert::StorageShape yShape({1, 3, 3, 4}, {1, 3, 3, 4});
+    ExecuteDilation2D950TestCase(xShape, filterShape, yShape, ge::DT_FLOAT16, {1, 2, 2, 1}, {1, 1, 1, 1}, "CALCULATED",
+                                 "NHWC", ge::GRAPH_SUCCESS, {0, 0, 0, 0}, false);
+}
+
+TEST_F(Dilation2DTiling950Test, tiling_total_elements_overflow_at_ow)
+{
+    constexpr int64_t int32Max = 2147483647LL;
+    gert::StorageShape xShape({int32Max, int32Max, int32Max, 1}, {int32Max, int32Max, int32Max, 1});
+    gert::StorageShape filterShape({3, 3, 1}, {3, 3, 1});
+    gert::StorageShape yShape({int32Max, int32Max, int32Max, 1}, {int32Max, int32Max, int32Max, 1});
+    ExecuteDilation2D950TestCase(xShape, filterShape, yShape, ge::DT_FLOAT16, {1, 1, 1, 1}, {1, 1, 1, 1}, "SAME",
+                                 "NHWC", ge::GRAPH_FAILED);
+}
+
+TEST_F(Dilation2DTiling950Test, tiling_total_elements_overflow_at_c)
+{
+    constexpr int64_t int32Max = 2147483647LL;
+    gert::StorageShape xShape({1, int32Max, int32Max, int32Max}, {1, int32Max, int32Max, int32Max});
+    gert::StorageShape filterShape({3, 3, int32Max}, {3, 3, int32Max});
+    gert::StorageShape yShape({1, int32Max, int32Max, int32Max}, {1, int32Max, int32Max, int32Max});
+    ExecuteDilation2D950TestCase(xShape, filterShape, yShape, ge::DT_FLOAT16, {1, 1, 1, 1}, {1, 1, 1, 1}, "SAME",
+                                 "NHWC", ge::GRAPH_FAILED);
 }
