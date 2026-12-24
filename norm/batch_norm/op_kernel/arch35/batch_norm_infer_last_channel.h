@@ -56,16 +56,29 @@ public:
         reserveSpace1Gm_.SetGlobalBuffer((__gm__ T2*)reserve_space_1);
         reserveSpace2Gm_.SetGlobalBuffer((__gm__ T2*)reserve_space_2);
 
-        pipe_->InitBuffer(betaQueue_, DOUBLE_BUFFER, tilingData_->tileBlockALen * sizeof(T2));
-        pipe_->InitBuffer(gammaQueue_, DOUBLE_BUFFER, tilingData_->tileBlockALen * sizeof(T2));
-        pipe_->InitBuffer(meanQueue_, DOUBLE_BUFFER, tilingData_->tileBlockALen * sizeof(T2));
-        pipe_->InitBuffer(varQueue_, DOUBLE_BUFFER, tilingData_->tileBlockALen * sizeof(T2));
-        pipe_->InitBuffer(meanOutQueue_, DOUBLE_BUFFER, tilingData_->tileBlockALen * sizeof(T2));
-        pipe_->InitBuffer(varOutQueue_, DOUBLE_BUFFER, tilingData_->tileBlockALen * sizeof(T2));
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
+        // 紧凑行宽（tileBlockALen < VL）时参数向量同样按满宽访问，6 个参数队列与 x/y 一致各预留一个 VL
+        int64_t paramAllocLen = tilingData_->tileBlockALen + (tilingData_->tileBlockALen < VL_FP32 ? VL_FP32 : 0);
+#else
+        int64_t paramAllocLen = tilingData_->tileBlockALen;
+#endif
+        pipe_->InitBuffer(betaQueue_, DOUBLE_BUFFER, paramAllocLen * sizeof(T2));
+        pipe_->InitBuffer(gammaQueue_, DOUBLE_BUFFER, paramAllocLen * sizeof(T2));
+        pipe_->InitBuffer(meanQueue_, DOUBLE_BUFFER, paramAllocLen * sizeof(T2));
+        pipe_->InitBuffer(varQueue_, DOUBLE_BUFFER, paramAllocLen * sizeof(T2));
+        pipe_->InitBuffer(meanOutQueue_, DOUBLE_BUFFER, paramAllocLen * sizeof(T2));
+        pipe_->InitBuffer(varOutQueue_, DOUBLE_BUFFER, paramAllocLen * sizeof(T2));
 
         int64_t xShapeLen = tilingData_->tileBlockBLen * tilingData_->tileBlockALen;
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
+        // 紧凑行宽（tileBlockALen < VL）时 x/y 预留一个 VL 的 padding，供向量按整 VL 满宽访问尾部行
+        int64_t xyAllocLen = xShapeLen + (tilingData_->tileBlockALen < VL_FP32 ? VL_FP32 : 0);
+        pipe_->InitBuffer(xQueue_, DOUBLE_BUFFER, xyAllocLen * sizeof(T1));
+        pipe_->InitBuffer(yQueue_, DOUBLE_BUFFER, xyAllocLen * sizeof(T1));
+#else
         pipe_->InitBuffer(xQueue_, DOUBLE_BUFFER, xShapeLen * sizeof(T1));
         pipe_->InitBuffer(yQueue_, DOUBLE_BUFFER, xShapeLen * sizeof(T1));
+#endif
     }
 
     __aicore__ inline void Process()
@@ -119,10 +132,25 @@ private:
         LocalTensor<T1> xLocal = xQueue_.AllocTensor<T1>();
 
         DataCopyExtParams extParam;
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
+        if (tilingData_->tileBlockALen < VL_FP32 && tilingData_->tileBlockAPaddingNum == 0) {
+            // 紧凑行拷贝：tile 内行连续（aOuter==1、无 padding），整块一次搬运拉满 burst
+            extParam.blockLen = curTileBLen * curTileALen * sizeof(T1);
+            extParam.srcStride = 0;
+            extParam.dstStride = 0;
+            extParam.blockCount = 1;
+        } else {
+            extParam.blockLen = curTileALen * sizeof(T1);
+            extParam.srcStride = (tilingData_->totalALen - curTileALen) * sizeof(T1);
+            extParam.dstStride = ubStrideT;
+            extParam.blockCount = curTileBLen;
+        }
+#else
         extParam.blockLen = curTileALen * sizeof(T1);
         extParam.srcStride = (tilingData_->totalALen - curTileALen) * sizeof(T1);
         extParam.dstStride = ubStrideT;
         extParam.blockCount = curTileBLen;
+#endif
 
         DataCopyPadExtParams<T1> padExtParam;
         padExtParam.isPad = false;
@@ -237,6 +265,12 @@ private:
             RegTensor<float> rstd;
 
             MaskReg pregMaskFp32 = AscendC::Reg::CreateMask<float, AscendC::Reg::MaskPattern::ALL>();
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
+            // 按当前 tile 有效行宽计算 lane mask：紧凑行（C < VL）只覆盖 C 个 lane，
+            // 修复整 VL store 越过行尾把 padding 写进下一行的问题；整行 chunk 与 ALL mask 等价
+            MaskReg pregMaskRow;
+            uint32_t sregRow = curTileALen;
+#endif
 
             uint16_t loopNum = ops::CeilDiv(curTileALen, VL_FP32);
             for (uint16_t i = 0; i < loopNum; i++) {
@@ -253,8 +287,23 @@ private:
                                            offset);
 
                 uint32_t tileBlockALenTmp = static_cast<uint32_t>(tilingData_->tileBlockALen);
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
+                pregMaskRow = UpdateMask<float>(sregRow);
+#endif
                 for (uint16_t j = 0; j < curTileBLen; j++) {
                     uint32_t xOffset = j * tileBlockALenTmp + offset;
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
+                    // load x
+                    LoadTensorForDtypeT<T1>(x, xLocal, pregMaskRow, xOffset);
+
+                    // compute：末步 MulDstAdd 顺序保持 FMA（x = x * rstd + beta）
+                    Sub(x, x, mean, pregMaskRow);
+                    Mul(x, x, gamma, pregMaskRow);
+                    AscendC::Reg::MulDstAdd(x, rstd, beta, pregMaskRow);
+
+                    // store y
+                    StoreTensorForDtypeT<T1>(yLocal, x, pregMaskRow, xOffset);
+#else
                     // load x
                     LoadTensorForDtypeT<T1>(x, xLocal, pregMaskFp32, xOffset);
 
@@ -266,6 +315,7 @@ private:
 
                     // store y
                     StoreTensorForDtypeT<T1>(yLocal, y, pregMaskFp32, xOffset);
+#endif
                 }
             }
         }
@@ -276,10 +326,25 @@ private:
         LocalTensor<T1> y = yQueue_.DeQue<T1>();
 
         DataCopyExtParams extParams;
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
+        if (tilingData_->tileBlockALen < VL_FP32 && tilingData_->tileBlockAPaddingNum == 0) {
+            // 紧凑行拷贝：与 CopyInX 对称，整块一次搬运
+            extParams.blockLen = curTileBLen * curTileALen * sizeof(T1);
+            extParams.srcStride = 0;
+            extParams.dstStride = 0;
+            extParams.blockCount = 1;
+        } else {
+            extParams.blockLen = curTileALen * sizeof(T1);
+            extParams.srcStride = ubStrideT;
+            extParams.dstStride = (tilingData_->totalALen - curTileALen) * sizeof(T1);
+            extParams.blockCount = curTileBLen;
+        }
+#else
         extParams.blockLen = curTileALen * sizeof(T1);
         extParams.srcStride = ubStrideT;
         extParams.dstStride = (tilingData_->totalALen - curTileALen) * sizeof(T1);
         extParams.blockCount = curTileBLen;
+#endif
 
         DataCopyPad(yGm_[yGmOffset], y, extParams);
 

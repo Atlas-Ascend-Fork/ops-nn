@@ -81,26 +81,33 @@ int64_t AlignUpForUt(int64_t value, int64_t align) { return ((value + align - 1)
 static void RunBatchNormInferTilingForTest(gert::StorageShape& xShape, ge::Format format, int64_t channel,
                                            uint64_t expectedTilingKey,
                                            BatchNormInferTilingDataForUt* inferTilingData = nullptr,
-                                           BatchNormInferLastChannelTilingDataForUt* lastChannelTilingData = nullptr)
+                                           BatchNormInferLastChannelTilingDataForUt* lastChannelTilingData = nullptr,
+                                           const string& npuArch = "3510", int64_t ubSize = 245760)
 {
     gert::StorageShape scaleShape = {{channel}, {channel}};
     gert::StorageShape reserveSpace3Shape = {{1}, {1}};
 
+    // GetPlatFormInfos 会用 compile info 的 socVersion 查 g_socToNpuArchMap 重写 NpuArch（见 test_cube_util.cpp），
+    // 960 系列必须写入对应的 Ascend960DT/Ascend960PR，tiling 侧才能取到 DAV_9201/DAV_9202。
+    const char* socName = npuArch == "9201" ? "Ascend960DT" : (npuArch == "9202" ? "Ascend960PR" : "Ascend950");
     string compileInfoString = R"({
         "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
                           "Intrinsic_fix_pipe_l0c2out": false,
                           "Intrinsic_data_move_l12ub": true,
                           "Intrinsic_data_move_l0c2ub": true,
                           "Intrinsic_data_move_out2l1_nd2nz": false,
-                          "UB_SIZE": 245760, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                          "UB_SIZE": )" +
+                               std::to_string(ubSize) + R"(, "L2_SIZE": 33554432, "L1_SIZE": 524288,
                           "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
-                          "CORE_NUM": 64, "socVersion": "Ascend950"}
-                          })";
+                          "CORE_NUM": 64, "socVersion": ")" +
+                               socName + "\"}\n                          }";
     map<string, string> socInfos;
     map<string, string> aicoreSpec;
     map<string, string> intrinsics;
-    map<string, string> socVersion = {{"NpuArch", "3510"}, {"Short_SoC_version", "ASCEND950"}};
+    map<string, string> socVersion = {{"NpuArch", npuArch}, {"Short_SoC_version", socName}};
     GetPlatFormInfos(compileInfoString.c_str(), socInfos, aicoreSpec, intrinsics, socVersion);
+    // 钉住 faker 平台注入：socVersion 查表结果必须与请求架构一致，防止静默回落 3510。
+    ASSERT_EQ(socVersion.at("NpuArch"), npuArch);
 
     fe::PlatFormInfos platformInfo;
     platformInfo.Init();
@@ -685,6 +692,160 @@ TEST_F(BatchNormTilingTest, batch_norm_tiling_infer_nhwc_continuous_a)
 
     gert::StorageShape beyondContinuousAShape = {{256, 16, 16, 513}, {256, 16, 16, 513}};
     RunBatchNormInferTilingForTest(beyondContinuousAShape, ge::FORMAT_NHWC, 513, 900000);
+}
+
+// 960 系列（DAV_9201/DAV_9202）UB 增大到 384KB 后，基础路径 aInner 可能把整个 A 吞进单个 tile，
+// totalTiles==1 退化为单核执行；修复仅对 960 生效：数据量达门限时退回单 VL 切 A 恢复并行度，
+// 950（DAV_3510）同 UB 下保持单 tile 原行为（版本隔离对照）。
+TEST_F(BatchNormTilingTest, batch_norm_tiling_infer_last_channel_960_single_tile_core_split)
+{
+    constexpr int64_t ubSize960 = 393216; // 384KB，960 系列 UB 规格
+    gert::StorageShape rnnShape = {{128, 1, 1, 128}, {128, 1, 1, 128}};
+
+    // 960DT（DAV_9201）：单 tile 回退，aOuter=2 恢复双核
+    BatchNormInferLastChannelTilingDataForUt tilingDt{};
+    RunBatchNormInferTilingForTest(rnnShape, ge::FORMAT_NHWC, 128, 900000, nullptr, &tilingDt, "9201", ubSize960);
+    EXPECT_EQ(tilingDt.totalTiles, 2);
+    EXPECT_EQ(tilingDt.aOuter, 2);
+    EXPECT_EQ(tilingDt.tileBlockALen, 64);
+    EXPECT_EQ(tilingDt.tileBlockATail, 64);
+    EXPECT_EQ(tilingDt.tileBlockAPaddingNum, 0);
+    EXPECT_EQ(tilingDt.usedCoreNums, 2);
+
+    // 960PR（DAV_9202）：与 960DT 行为一致
+    BatchNormInferLastChannelTilingDataForUt tilingPr{};
+    RunBatchNormInferTilingForTest(rnnShape, ge::FORMAT_NHWC, 128, 900000, nullptr, &tilingPr, "9202", ubSize960);
+    EXPECT_EQ(tilingPr.totalTiles, 2);
+    EXPECT_EQ(tilingPr.aOuter, 2);
+    EXPECT_EQ(tilingPr.tileBlockALen, 64);
+    EXPECT_EQ(tilingPr.usedCoreNums, 2);
+
+    // 950（DAV_3510）同 UB：不回退，保持单 tile，验证修改只影响 960
+    BatchNormInferLastChannelTilingDataForUt tilingA5{};
+    RunBatchNormInferTilingForTest(rnnShape, ge::FORMAT_NHWC, 128, 900000, nullptr, &tilingA5, "3510", ubSize960);
+    EXPECT_EQ(tilingA5.totalTiles, 1);
+    EXPECT_EQ(tilingA5.aOuter, 1);
+    EXPECT_EQ(tilingA5.tileBlockALen, 128);
+    EXPECT_EQ(tilingA5.usedCoreNums, 1);
+}
+
+// 单 tile 回退的门限与触发条件：数据量 32KB 边界两侧行为不同；天然多 tile 的用例不受影响。
+TEST_F(BatchNormTilingTest, batch_norm_tiling_infer_last_channel_960_fallback_guard_conditions)
+{
+    constexpr int64_t ubSize960 = 393216;
+
+    // totalBytes = 63*128*4 = 32256 < 32KB：低于门限，不回退
+    gert::StorageShape belowShape = {{63, 1, 1, 128}, {63, 1, 1, 128}};
+    BatchNormInferLastChannelTilingDataForUt tilingBelow{};
+    RunBatchNormInferTilingForTest(belowShape, ge::FORMAT_NHWC, 128, 900000, nullptr, &tilingBelow, "9201", ubSize960);
+    EXPECT_EQ(tilingBelow.totalTiles, 1);
+    EXPECT_EQ(tilingBelow.aOuter, 1);
+    EXPECT_EQ(tilingBelow.tileBlockALen, 128);
+    EXPECT_EQ(tilingBelow.usedCoreNums, 1);
+
+    // totalBytes = 64*128*4 = 32768：门限边界，回退
+    gert::StorageShape boundaryShape = {{64, 1, 1, 128}, {64, 1, 1, 128}};
+    BatchNormInferLastChannelTilingDataForUt tilingBoundary{};
+    RunBatchNormInferTilingForTest(boundaryShape, ge::FORMAT_NHWC, 128, 900000, nullptr, &tilingBoundary, "9201",
+                                   ubSize960);
+    EXPECT_EQ(tilingBoundary.totalTiles, 2);
+    EXPECT_EQ(tilingBoundary.aOuter, 2);
+    EXPECT_EQ(tilingBoundary.tileBlockALen, 64);
+
+    // aFactorMax < aInnerMax 的天然多 tile 用例（aInner=5, aOuter=4）：不触发回退，tiling 不变
+    gert::StorageShape multiTileShape = {{64, 1, 1, 1024}, {64, 1, 1, 1024}};
+    BatchNormInferLastChannelTilingDataForUt tilingMulti{};
+    RunBatchNormInferTilingForTest(multiTileShape, ge::FORMAT_NHWC, 1024, 900000, nullptr, &tilingMulti, "9201",
+                                   ubSize960);
+    EXPECT_EQ(tilingMulti.totalTiles, 4);
+    EXPECT_EQ(tilingMulti.aOuter, 4);
+    EXPECT_EQ(tilingMulti.tileBlockALen, 320);
+    EXPECT_EQ(tilingMulti.tileBlockATail, 64);
+    EXPECT_EQ(tilingMulti.tileBlockAPaddingNum, 256);
+}
+
+// 小 C 紧凑行拷贝（仅 960 fp32）：行宽取真实 C 替代 VL 对齐宽度，32MB 门限（换算为 B0 下界）控制触发；
+// 950 同 shape 保持原 VL 对齐 tiling（版本隔离），C 非 8 倍数与小数据量均不触发。
+TEST_F(BatchNormTilingTest, batch_norm_tiling_infer_last_channel_960_compact_small_c)
+{
+    constexpr int64_t ubSize960 = 393216;
+
+    // 960DT：C=24、totalBytes 约 43.5MB，紧凑切分行宽=24
+    gert::StorageShape compactShape = {{453825, 1, 1, 24}, {453825, 1, 1, 24}};
+    BatchNormInferLastChannelTilingDataForUt tilingDt{};
+    RunBatchNormInferTilingForTest(compactShape, ge::FORMAT_NHWC, 24, 900000, nullptr, &tilingDt, "9201", ubSize960);
+    EXPECT_EQ(tilingDt.tileBlockALen, 24);
+    EXPECT_EQ(tilingDt.tileBlockATail, 24);
+    EXPECT_EQ(tilingDt.tileBlockAPaddingNum, 0);
+    EXPECT_EQ(tilingDt.aOuter, 1);
+    EXPECT_EQ(tilingDt.tileBlockBLen, 887);
+    EXPECT_EQ(tilingDt.tileBlockBTail, 568);
+    EXPECT_EQ(tilingDt.bOuter, 512);
+    EXPECT_EQ(tilingDt.totalTiles, 512);
+    EXPECT_EQ(tilingDt.usedCoreNums, 64);
+
+    // 960PR：与 960DT 行为一致
+    BatchNormInferLastChannelTilingDataForUt tilingPr{};
+    RunBatchNormInferTilingForTest(compactShape, ge::FORMAT_NHWC, 24, 900000, nullptr, &tilingPr, "9202", ubSize960);
+    EXPECT_EQ(tilingPr.tileBlockALen, 24);
+    EXPECT_EQ(tilingPr.totalTiles, 512);
+    EXPECT_EQ(tilingPr.usedCoreNums, 64);
+
+    // 950 同 UB：不紧凑，保持 VL 对齐行宽（版本隔离）
+    BatchNormInferLastChannelTilingDataForUt tilingA5{};
+    RunBatchNormInferTilingForTest(compactShape, ge::FORMAT_NHWC, 24, 900000, nullptr, &tilingA5, "3510", ubSize960);
+    EXPECT_EQ(tilingA5.tileBlockALen, 64);
+    EXPECT_EQ(tilingA5.tileBlockATail, 24);
+    EXPECT_EQ(tilingA5.tileBlockAPaddingNum, 40);
+    EXPECT_EQ(tilingA5.totalTiles, 1192);
+    EXPECT_EQ(tilingA5.usedCoreNums, 63);
+
+    // 32MB 门限精确边界（24*4B 行宽，B0 下界 349526）：下侧不触发
+    gert::StorageShape belowShape = {{349525, 1, 1, 24}, {349525, 1, 1, 24}};
+    BatchNormInferLastChannelTilingDataForUt tilingBelow{};
+    RunBatchNormInferTilingForTest(belowShape, ge::FORMAT_NHWC, 24, 900000, nullptr, &tilingBelow, "9201", ubSize960);
+    EXPECT_EQ(tilingBelow.tileBlockALen, 64);
+    EXPECT_EQ(tilingBelow.tileBlockAPaddingNum, 40);
+    EXPECT_EQ(tilingBelow.totalTiles, 918);
+
+    // 边界上侧触发
+    gert::StorageShape boundaryShape = {{349526, 1, 1, 24}, {349526, 1, 1, 24}};
+    BatchNormInferLastChannelTilingDataForUt tilingBoundary{};
+    RunBatchNormInferTilingForTest(boundaryShape, ge::FORMAT_NHWC, 24, 900000, nullptr, &tilingBoundary, "9201",
+                                   ubSize960);
+    EXPECT_EQ(tilingBoundary.tileBlockALen, 24);
+    EXPECT_EQ(tilingBoundary.tileBlockAPaddingNum, 0);
+    EXPECT_EQ(tilingBoundary.bOuter, 384);
+    EXPECT_EQ(tilingBoundary.totalTiles, 384);
+
+    // 精算预算的 cap 绑定带：均衡值 1000 超过精算上限 996，bInner 收在 cap 且 tile 数按核数对齐
+    gert::StorageShape capBindShape = {{960000, 1, 1, 24}, {960000, 1, 1, 24}};
+    BatchNormInferLastChannelTilingDataForUt tilingCap{};
+    RunBatchNormInferTilingForTest(capBindShape, ge::FORMAT_NHWC, 24, 900000, nullptr, &tilingCap, "9201", ubSize960);
+    EXPECT_EQ(tilingCap.tileBlockALen, 24);
+    EXPECT_EQ(tilingCap.tileBlockBLen, 938);
+    EXPECT_EQ(tilingCap.tileBlockBTail, 426);
+    EXPECT_EQ(tilingCap.bOuter, 1024);
+    EXPECT_EQ(tilingCap.totalTiles, 1024);
+    EXPECT_EQ(tilingCap.usedCoreNums, 64);
+
+    // 小数据量（9.6MB < 32MB）不触发
+    gert::StorageShape smallBytesShape = {{100000, 1, 1, 24}, {100000, 1, 1, 24}};
+    BatchNormInferLastChannelTilingDataForUt tilingSmall{};
+    RunBatchNormInferTilingForTest(smallBytesShape, ge::FORMAT_NHWC, 24, 900000, nullptr, &tilingSmall, "9201",
+                                   ubSize960);
+    EXPECT_EQ(tilingSmall.tileBlockALen, 64);
+    EXPECT_EQ(tilingSmall.totalTiles, 263);
+
+    // C 非 8 倍数（行字节不满足 32B 对齐）不触发
+    gert::StorageShape nonAlignShape = {{453825, 1, 1, 42}, {453825, 1, 1, 42}};
+    BatchNormInferLastChannelTilingDataForUt tilingNonAlign{};
+    RunBatchNormInferTilingForTest(nonAlignShape, ge::FORMAT_NHWC, 42, 900000, nullptr, &tilingNonAlign, "9201",
+                                   ubSize960);
+    EXPECT_EQ(tilingNonAlign.tileBlockALen, 64);
+    EXPECT_EQ(tilingNonAlign.tileBlockATail, 42);
+    EXPECT_EQ(tilingNonAlign.tileBlockAPaddingNum, 22);
+    EXPECT_EQ(tilingNonAlign.totalTiles, 1192);
 }
 
 // ND 且 r0 > 1（x 折算成 r1=dim0, a=dim1, r0=其余）时应由 FullReduce(200000) 承接。

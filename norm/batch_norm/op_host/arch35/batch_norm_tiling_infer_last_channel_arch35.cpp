@@ -29,6 +29,8 @@ constexpr int64_t SMALL_SHAPE_NUM = 6;       // scale, offset, mean, var, outMea
 constexpr int64_t BIG_SHAPE_NUM = 2;         // x, y
 constexpr int64_t MEAN_VAR_OUTPUT_COUNT = 2; // mean, var
 constexpr int64_t SMALL_LAST_CHANNEL_CACHE_BUFFER_NUM = 4;
+constexpr int64_t SINGLE_TILE_SPLIT_MIN_BYTES = 32 * 1024;      // 单 tile 拆核的最小数据量门限
+constexpr int64_t COMPACT_SMALL_A_MIN_BYTES = 32 * 1024 * 1024; // 小 C 紧凑行拷贝的最小数据量门限
 } // namespace
 
 namespace optiling {
@@ -153,33 +155,75 @@ ge::graphStatus BatchNormInferLastChannelTiling::DoOpTiling()
         int64_t paramCacheBytes = SMALL_SHAPE_NUM * FLOAT32_BYTES * paramAlignLen;
         return FillLastChannelTilingForBSplit(paramBytes, paramCacheBytes);
     }
-
     // 切分A、B基本块， （B,A） -- >(Bouter, Aouter, Binner*Ainner*ATileBase)
+    bool isA6Arch = (arch == NpuArch::DAV_9201 || arch == NpuArch::DAV_9202);
+    // 小 C 紧凑行拷贝（仅 A6 fp32）：行宽取真实 C 替代 VL 对齐宽度，块大 burst 高，提升 MTE 带宽效率；
+    // 行字节需满足 32B 对齐（fusedALen*FLOAT32_BYTES 为 blockSize 整数倍）、32MB 门限避免小数据量误入。
+    // 门限换算为 B0 下界做除法比较（C*bytes 已受 <VL 约束），避免 C*B0*bytes 的大 shape 乘法溢出。
+    bool useCompactSmallA = isA6Arch && (xDtype_ == ge::DT_FLOAT) && (fusedALen_ > 0) && (fusedALen_ < aTileBase_) &&
+                            (fusedALen_ * FLOAT32_BYTES % blockSize_ == 0) &&
+                            fusedB0Len_ >= Ops::Base::CeilDiv(COMPACT_SMALL_A_MIN_BYTES, fusedALen_ * bytesPerElement_);
+    // 紧凑路径 UB 精算：参数 SMALL_SHAPE_NUM 个队列 × 双 buffer、行宽之外各预留一个 VL 的满宽访问
+    // padding；x/y 双队列 × 双 buffer 同样各留一个 VL。相比非紧凑口径同时修正了参数项按单 buffer
+    // 计的偏差；预算不可行时整体回退非紧凑口径。
+    int64_t compactBFactorMax = 0;
+    if (useCompactSmallA) {
+        int64_t compactUbBytes = static_cast<int64_t>(aicoreParams_.ubSize) / DOUBLE_BUFFER -
+                                 SMALL_SHAPE_NUM * DOUBLE_BUFFER * FLOAT32_BYTES * (fusedALen_ + aTileBase_) -
+                                 BIG_SHAPE_NUM * DOUBLE_BUFFER * bytesPerElement_ * aTileBase_;
+        if (compactUbBytes > 0) {
+            compactBFactorMax = compactUbBytes / bytesPerElement_ / BIG_SHAPE_NUM / fusedALen_;
+        }
+        useCompactSmallA = compactBFactorMax > 0;
+    }
+    int64_t aRowBase = useCompactSmallA ? fusedALen_ : aTileBase_;
+
     int64_t aInner = 1;
     int64_t ubBufferSize = (aicoreParams_.ubSize / DOUBLE_BUFFER -
-                            SMALL_SHAPE_NUM * FLOAT32_BYTES * aInner * aTileBase_) /
+                            SMALL_SHAPE_NUM * FLOAT32_BYTES * aInner * aRowBase) /
                            bytesPerElement_ / BIG_SHAPE_NUM;
 
     // 先按照B切分，再切A
-    int64_t bFactorMax = ubBufferSize / aTileBase_;
+    int64_t bFactorMax = useCompactSmallA ? compactBFactorMax : ubBufferSize / aRowBase;
     int64_t bInner = fusedB0Len_ <= bFactorMax ? fusedB0Len_ : bFactorMax;
+    if (useCompactSmallA) {
+        // 按核数对齐 tile 数重选 bInner，避免 ceil 取整后仅部分核多带一个 tile 的负载不均。
+        int64_t blockCnt = static_cast<int64_t>(aicoreParams_.blockDim);
+        int64_t maxTilesPerCore = Ops::Base::CeilDiv(Ops::Base::CeilDiv(fusedB0Len_, bInner), blockCnt);
+        int64_t balancedBInner = Ops::Base::CeilDiv(fusedB0Len_, maxTilesPerCore * blockCnt);
+        if (balancedBInner > 0 && balancedBInner <= bInner) {
+            bInner = balancedBInner;
+        }
+    }
     int64_t bOuter = Ops::Base::CeilDiv(fusedB0Len_, bInner);
     int64_t bTail = fusedB0Len_ % bInner;
     int64_t tileBlockBTail = bTail == 0 ? bInner : bTail;
 
-    int64_t aFactorMax = aicoreParams_.ubSize / DOUBLE_BUFFER / aTileBase_ /
+    int64_t aFactorMax = aicoreParams_.ubSize / DOUBLE_BUFFER / aRowBase /
                          (bInner * BIG_SHAPE_NUM * bytesPerElement_ + SMALL_SHAPE_NUM * FLOAT32_BYTES);
-    int64_t aInnerMax = fusedALen_ / aTileBase_;
+    int64_t aInnerMax = fusedALen_ / aRowBase;
     aInner = aInnerMax <= aFactorMax ? aInnerMax : aFactorMax;
 
-    int64_t tileBlockALen = aInner == 0 ? aTileBase_ : aInner * aTileBase_;
+    int64_t tileBlockALen = aInner == 0 ? aRowBase : aInner * aRowBase;
     int64_t aOuter = Ops::Base::CeilDiv(fusedALen_, tileBlockALen);
+    int64_t totalTiles = aOuter * bOuter;
+
+    // 960 系列 UB 增大后，aInner 可能把整个 A 吞进单个 tile，导致只用 1 个核执行；
+    // 此时退回按单 VL 切 A 恢复并行度，其余芯片保持原有 tiling 行为不变。
+    // 字节数乘法置于短路条件末尾：totalTiles==1 时 A/B 长度均受 UB 约束，乘积不会溢出，非 960 平台不执行该乘法。
+    // 紧凑路径下 aInner 恒为 1（行宽即真实 C），不会进入该分支。
+    if (isA6Arch && totalTiles == 1 && aInner > 1 &&
+        fusedALen_ * fusedB0Len_ * bytesPerElement_ >= SINGLE_TILE_SPLIT_MIN_BYTES) {
+        aInner = 1;
+        tileBlockALen = aTileBase_;
+        aOuter = Ops::Base::CeilDiv(fusedALen_, tileBlockALen);
+        totalTiles = aOuter * bOuter;
+    }
     int64_t aTail = fusedALen_ % tileBlockALen;
     int64_t tileBlockATail = aTail == 0 ? tileBlockALen : aTail;
     int64_t tileBlockAPaddingNum = tileBlockALen - tileBlockATail;
 
     // 切核 （Bouter, Binner, Aouter, Ainner*ATileBase） -- > (Bouter*Aouter, Binner, Ainner*ATileBase)
-    int64_t totalTiles = aOuter * bOuter;
     int64_t tilesPerCore = Ops::Base::CeilDiv(totalTiles, (int64_t)aicoreParams_.blockDim);
     usedCoreNums_ = Ops::Base::CeilDiv(totalTiles, tilesPerCore);
 
