@@ -133,8 +133,8 @@ aclnnStatus aclnnSmoothL1LossBackward(
     <tr>
       <td class="tg-0pky">reduction (int64_t)</td>
       <td class="tg-0pky">Input</td>
-      <td class="tg-0pky">Specifies the reduction mode applied to the output; the shape of gradInput does not change with reduction. For mean, each gradient element is divided by the number of elements in gradInput (that is, the number of elements after gradOut, self and target are broadcast); none and sum perform no extra scaling.</td>
-      <td class="tg-0pky">Supports 0(none)|1(mean)|2(sum).<br>'none' means that no reduction is applied<br>'mean' means that each gradient element is divided by the number of elements in gradInput<br>'sum' means that the output is summed</td>
+      <td class="tg-0pky">Specifies the reduction mode applied to the output; the shape of gradInput does not change with reduction. For mean, each gradient element is divided by the number of elements in self (before broadcasting); none and sum perform no extra scaling.</td>
+      <td class="tg-0pky">Supports 0(none)|1(mean)|2(sum).<br>'none' means that no reduction is applied<br>'mean' means that each gradient element is divided by the number of elements in self<br>'sum' means that the output is summed</td>
       <td class="tg-0pky">INT64</td>
       <td class="tg-0pky">-</td>
       <td class="tg-0pky">-</td>

@@ -131,8 +131,8 @@ aclnnStatus aclnnSmoothL1LossBackward(
     <tr>
       <td class="tg-0pky">reduction（int64_t）</td>
       <td class="tg-0pky">输入</td>
-      <td class="tg-0pky">指定要应用到输出的缩减方式；gradInput的shape不随reduction改变，mean时每个梯度元素需除以gradInput的元素数（即gradOut、self、target做broadcast后的元素个数），none和sum不做额外缩放。</td>
-      <td class="tg-0pky">支持0(none)|1(mean)|2(sum)。<br>'none'表示不应用缩减<br>'mean'表示每个梯度元素除以gradInput的元素数<br>'sum'表示输出将被求和</td>
+      <td class="tg-0pky">指定要应用到输出的缩减方式；gradInput的shape不随reduction改变，mean时每个梯度元素需除以self的元素个数（广播前），none和sum不做额外缩放。</td>
+      <td class="tg-0pky">支持0(none)|1(mean)|2(sum)。<br>'none'表示不应用缩减<br>'mean'表示每个梯度元素除以self的元素个数<br>'sum'表示输出将被求和</td>
       <td class="tg-0pky">INT64</td>
       <td class="tg-0pky">-</td>
       <td class="tg-0pky">-</td>

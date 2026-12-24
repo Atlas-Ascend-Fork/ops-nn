@@ -387,8 +387,9 @@ TEST_F(SmoothL1LossGradV2Tiling, smooth_l1_loss_grad_v2_tiling_tiny_sigma_nan_in
     EXPECT_TRUE(std::isnan(scalars[SLG_SCALAR_INVERT_SIGMA_IDX]));
 }
 
-// reduction=mean with a broadcast predict: the scale factor is 1 / (element count of the broadcast output).
-TEST_F(SmoothL1LossGradV2Tiling, smooth_l1_loss_grad_v2_tiling_mean_cof_uses_broadcast_output_numel)
+// reduction=mean with a broadcast predict: the scale factor is 1 / (element count of predict before broadcasting),
+// which follows the direct call semantics of aten::smooth_l1_loss_backward.
+TEST_F(SmoothL1LossGradV2Tiling, smooth_l1_loss_grad_v2_tiling_mean_cof_uses_predict_numel_before_broadcast)
 {
     std::initializer_list<int64_t> predictShape = {1, 4};
     std::initializer_list<int64_t> labelShape = {300, 4};
@@ -400,7 +401,25 @@ TEST_F(SmoothL1LossGradV2Tiling, smooth_l1_loss_grad_v2_tiling_mean_cof_uses_bro
                                    ge::DT_FLOAT, ge::DT_FLOAT, "mean", 1.0f, ge::GRAPH_SUCCESS, tilingKey, &scalars);
     EXPECT_EQ(tilingKey & SLG_DOUT_IS_SCALAR_MASK, 0U);
     ASSERT_EQ(scalars.size(), SLG_SCALAR_NUM);
-    EXPECT_EQ(scalars[SLG_SCALAR_NORM_IDX], 1.0f / 1200.0f);
+    EXPECT_EQ(scalars[SLG_SCALAR_NORM_IDX], 1.0f / 4.0f);
+}
+
+// regression for aclnnSmoothL1LossBackward: predict is (1, 1, 1, 1) and is broadcast to (5885, 9, 8, 8) with
+// reduction=mean, the scale factor is 1 / 1 = 1.0 rather than 1 / 3389760.
+TEST_F(SmoothL1LossGradV2Tiling, smooth_l1_loss_grad_v2_tiling_mean_cof_broadcast_scalar_like_predict)
+{
+    std::initializer_list<int64_t> predictShape = {1, 1, 1, 1};
+    std::initializer_list<int64_t> labelShape = {1, 9, 8, 8};
+    std::initializer_list<int64_t> doutShape = {5885, 9, 8, 8};
+    std::initializer_list<int64_t> outputShape = {5885, 9, 8, 8};
+    uint64_t tilingKey = 0;
+    std::vector<float> scalars;
+    DoSmoothL1LossGradV2StatusCase(predictShape, labelShape, doutShape, outputShape, ge::DT_FLOAT, ge::DT_FLOAT,
+                                   ge::DT_FLOAT, ge::DT_FLOAT, "mean", 3.424532150623806f, ge::GRAPH_SUCCESS, tilingKey,
+                                   &scalars);
+    EXPECT_EQ(tilingKey & SLG_DOUT_IS_SCALAR_MASK, 0U);
+    ASSERT_EQ(scalars.size(), SLG_SCALAR_NUM);
+    EXPECT_EQ(scalars[SLG_SCALAR_NORM_IDX], 1.0f);
 }
 
 // scalar predict/label with reduction=mean: EnsureNotScalar maps the scalar to {1}, dimVal=1.
