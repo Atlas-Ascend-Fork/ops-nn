@@ -33,7 +33,7 @@ static __aicore__ inline void CalcL0cParams(Intf* self, bool tailCinExist)
 {
     bool isNLoop = (self->ctx.lastNIdx_ != self->ctx.curNIdx_);
     // 若cin有尾块，在cin循环开始时对其进行赋值初始化
-    if (tailCinExist && isNLoop && (self->ctx.curNIdx_ % self->ctx.cinHkWkLoop_ == 0)) {
+    if (tailCinExist && isNLoop && (self->ctx.curNIdx_ == 0)) {
         self->ctx.cinRemainLen_ = self->ctx.singleShapeCin_;
     }
 
@@ -101,7 +101,7 @@ static __aicore__ inline void Rearrange2GmDepthwise(Intf* self, const GlobalTens
         self->ctx.lastNIdx_ = self->ctx.curNIdx_;
     }
 
-    uint32_t strideHwk = Ceil((self->ctx.curSingleCoreDk_ * nValue), ALIGN_BYTE) * ALIGN_BYTE;
+    uint32_t strideHwk = Ceil(nValue, ALIGN_BYTE) * ALIGN_BYTE;
     GatherDepthwise(self, nValue, srcSize, strideHwk);
 
     loopParams.loop2Size = 1;
@@ -113,9 +113,9 @@ static __aicore__ inline void Rearrange2GmDepthwise(Intf* self, const GlobalTens
 
     SetLoopModePara(loopParams, DataCopyMVType::UB_TO_OUT);
 
-    ub2GmParams.blockLen = nValue * DST_DTYPE_BYTES;     // len
-    ub2GmParams.blockCount = self->ctx.curSingleCoreDk_; // num
-    ub2GmParams.srcStride = 0;                           // compact mode ignore srcstride
+    ub2GmParams.blockLen = nValue * DST_DTYPE_BYTES; // len
+    ub2GmParams.blockCount = 1;                      // num
+    ub2GmParams.srcStride = 0;                       // compact mode ignore srcstride
     ub2GmParams.dstStride = 0;
 
     DataCopyPad<typename Intf::DstT, PaddingMode::Compact>(output[dstGmOffset], self->ctx.vecOutBuf_[srcSize],
@@ -130,12 +130,11 @@ static __aicore__ inline void NormalGroupDataCopyPadDkEqOne(Intf* self, const Gl
     uint32_t srcSize = self->ctx.baseUseN_ * coutNum;
     uint32_t coutPerGroup = self->ctx.tiling_->cout / self->ctx.tiling_->group;
     uint32_t cinPerGroup = self->ctx.tiling_->cin / self->ctx.tiling_->group;
-    uint32_t baseCin = Ceil(Ceil(self->ctx.baseUseN_, self->ctx.curSingleCoreDk_), self->ctx.hwK_);
+    uint32_t baseCin = Ceil(self->ctx.baseUseN_, self->ctx.hwK_);
     LoopModeParams loopParams;
     loopParams.loop2Size = 1;
     loopParams.loop1Size = self->ctx.baseUseM_ / coutPerGroup;
-    loopParams.loop1SrcStride = (baseCin * self->ctx.curSingleCoreDk_ * self->ctx.hwK_ * coutPerGroup +
-                                 cinPerGroup * self->ctx.hwK_) *
+    loopParams.loop1SrcStride = (baseCin * self->ctx.hwK_ * coutPerGroup + cinPerGroup * self->ctx.hwK_) *
                                 DST_DTYPE_BYTES;
     loopParams.loop1DstStride = self->ctx.hwK_ * DST_DTYPE_BYTES * cinPerGroup * coutPerGroup;
 
@@ -161,28 +160,27 @@ static __aicore__ inline void NormalGroupDataCopyPad(Intf* self, const GlobalTen
     uint32_t coutPerGroup = self->ctx.tiling_->cout / self->ctx.tiling_->group;
     uint32_t cinPerGroup = self->ctx.tiling_->cin / self->ctx.tiling_->group;
     uint32_t srcSize = self->ctx.baseUseN_ * coutNum;
-    uint32_t baseCin = Ceil(Ceil(self->ctx.baseUseN_, self->ctx.curSingleCoreDk_), self->ctx.hwK_);
+    uint32_t baseCin = Ceil(self->ctx.baseUseN_, self->ctx.hwK_);
 
     LoopModeParams loopParams;
     loopParams.loop2Size = self->ctx.baseUseM_ / coutPerGroup;
     loopParams.loop1Size = coutPerGroup;
-    loopParams.loop2SrcStride = (baseCin * self->ctx.curSingleCoreDk_ * srcStride * coutPerGroup +
-                                 cinPerGroup * srcStride) *
+    loopParams.loop2SrcStride = (static_cast<uint64_t>(baseCin) * srcStride * coutPerGroup + cinPerGroup * srcStride) *
                                 DST_DTYPE_BYTES;
     loopParams.loop2DstStride = self->ctx.dhwK_ * DST_DTYPE_BYTES * cinPerGroup * coutPerGroup;
 
-    loopParams.loop1SrcStride = baseCin * self->ctx.curSingleCoreDk_ * srcStride * DST_DTYPE_BYTES;
+    loopParams.loop1SrcStride = static_cast<uint64_t>(baseCin) * srcStride * DST_DTYPE_BYTES;
     loopParams.loop1DstStride = self->ctx.dhwK_ * DST_DTYPE_BYTES * cinPerGroup;
 
     SetLoopModePara(loopParams, DataCopyMVType::UB_TO_OUT);
 
     DataCopyExtParams ub2GmParams;
-    constexpr uint8_t ALIGN_BYTE = 32;                                                    // UB 32Byte对齐
-    ub2GmParams.blockLen = self->ctx.hwK_ * DST_DTYPE_BYTES * self->ctx.curSingleCoreDk_; // len:byte
+    constexpr uint8_t ALIGN_BYTE = 32;                       // UB 32Byte对齐
+    ub2GmParams.blockLen = self->ctx.hwK_ * DST_DTYPE_BYTES; // len:byte
     ub2GmParams.blockCount = cinPerGroup;
-    ub2GmParams.srcStride = (srcStride - self->ctx.hwK_) * DST_DTYPE_BYTES * self->ctx.curSingleCoreDk_ / ALIGN_BYTE;
+    ub2GmParams.srcStride = (srcStride - self->ctx.hwK_) * DST_DTYPE_BYTES / ALIGN_BYTE;
     // GM单位：byte
-    ub2GmParams.dstStride = (self->ctx.tiling_->dk - self->ctx.curSingleCoreDk_) * self->ctx.hwK_ * DST_DTYPE_BYTES;
+    ub2GmParams.dstStride = (self->ctx.tiling_->dk - 1) * self->ctx.hwK_ * DST_DTYPE_BYTES;
     DataCopyPad<typename Intf::DstT>(output[0], self->ctx.vecOutBuf_[srcSize], ub2GmParams);
     ResetLoopModePara(DataCopyMVType::UB_TO_OUT);
 }
@@ -191,7 +189,7 @@ template <class Intf>
 static __aicore__ inline void Rearrange2GmScatter(Intf* self, uint32_t srcStride, uint16_t loopSize,
                                                   uint16_t indexLength, uint32_t coutNum)
 {
-    uint32_t baseCin = Ceil(Ceil(self->ctx.baseUseN_, self->ctx.curSingleCoreDk_), self->ctx.hwK_);
+    uint32_t baseCin = Ceil(self->ctx.baseUseN_, self->ctx.hwK_);
     auto indexBuf = self->ctx.vecBuf_.template GetWithOffset<int32_t>(
         AscendC::VECTOR_REG_WIDTH >> FLOAT_SHIFT_SIZE, AscendC::TOTAL_UB_SIZE - AscendC::VECTOR_REG_WIDTH);
     auto indexPtr = (__ubuf__ uint32_t*)indexBuf[0].GetPhyAddr();
@@ -226,7 +224,7 @@ static __aicore__ inline void Rearrange2GmNormalGroup(Intf* self, const GlobalTe
     uint16_t indexLength = vLoop > BLOCK_CUBE ? BLOCK_CUBE : vLoop;
 
     uint32_t cinPerGroup = self->ctx.tiling_->cin / self->ctx.tiling_->group;
-    uint32_t baseCin = Ceil(Ceil(self->ctx.baseUseN_, self->ctx.curSingleCoreDk_), self->ctx.hwK_);
+    uint32_t baseCin = Ceil(self->ctx.baseUseN_, self->ctx.hwK_);
     auto indexBuf = self->ctx.vecBuf_.template GetWithOffset<int32_t>(
         AscendC::VECTOR_REG_WIDTH >> FLOAT_SHIFT_SIZE, AscendC::TOTAL_UB_SIZE - AscendC::VECTOR_REG_WIDTH);
 

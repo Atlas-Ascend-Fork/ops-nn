@@ -24,17 +24,14 @@ template <class Intf>
 static __aicore__ inline void CalOut2B1ParamsBaseNUndivided(Intf* self, Out2L1ScalarParams& params)
 {
     // 计算L1上cin起始idx, 去掉cin1HkWkCin里的HkWk
-    uint64_t b1SrCin = (self->ctx.curNIdx_ % self->ctx.cinHkWkLoop_) * self->ctx.tiling_->baseN /
-                       (self->ctx.hwK_ * self->ctx.curSingleCoreDk_ * self->ctx.tiling_->n0);
+    uint64_t b1SrCin = self->ctx.curNIdx_ * self->ctx.tiling_->baseN / (self->ctx.hwK_ * self->ctx.tiling_->n0);
     if constexpr (Intf::Config::xType::format == ConvolutionBackprop::CubeFormat::NCDHW) {
-        params.out2B1SrcAddr = static_cast<uint64_t>(b1SrCin) * self->ctx.tiling_->n0 * self->ctx.dhwI_ +
-                               (self->ctx.curNIdx_ / self->ctx.cinHkWkLoop_) * self->ctx.hwI_;
+        params.out2B1SrcAddr = b1SrCin * self->ctx.tiling_->n0 * self->ctx.dhwI_;
     } else {
-        params.out2B1SrcAddr = static_cast<uint64_t>(b1SrCin) * self->ctx.tiling_->n0 +
-                               (self->ctx.curNIdx_ / self->ctx.cinHkWkLoop_) * self->ctx.hwI_ * self->ctx.tiling_->cin;
+        params.out2B1SrcAddr = b1SrCin * self->ctx.tiling_->n0;
     }
 
-    uint64_t bL1N = ShiftCeilM0(self->ctx.baseUseN_ / self->ctx.curSingleCoreDk_, self->ctx.tiling_->n0);
+    uint64_t bL1N = ShiftCeilM0(self->ctx.baseUseN_, self->ctx.tiling_->n0);
     uint32_t bL1cin1CopyLen = Ceil(bL1N, self->ctx.hwK_);
     if (self->ctx.singleShapeCin_ > SINGLE_SHAPE_CIN0) {
         // 当singleShapeCin_小于16时，搬运的bL1cin1CopyLen最大为1，无需多搬
@@ -59,19 +56,14 @@ template <class Intf>
 static __aicore__ inline void CalOut2B1Params(Intf* self, Out2L1ScalarParams& params)
 {
     // 计算L1上cin起始idx, 去掉cin1HkWkCin里的HkWk
-    uint64_t b1SrCin = (self->ctx.curNIdx_ % self->ctx.cinHkWkLoop_) * self->ctx.tiling_->baseN /
-                       (self->ctx.hwK_ * self->ctx.curSingleCoreDk_);
+    uint64_t b1SrCin = self->ctx.curNIdx_ * self->ctx.tiling_->baseN / self->ctx.hwK_;
     if constexpr (Intf::Config::xType::format == ConvolutionBackprop::CubeFormat::NCDHW) {
-        params.out2B1SrcAddr = static_cast<uint64_t>(b1SrCin) * self->ctx.dhwI_ +
-                               (self->ctx.curNIdx_ / self->ctx.cinHkWkLoop_) * self->ctx.curSingleCoreDk_ *
-                                   self->ctx.hwI_;
+        params.out2B1SrcAddr = b1SrCin * self->ctx.dhwI_;
     } else {
-        params.out2B1SrcAddr = static_cast<uint64_t>(b1SrCin) + (self->ctx.curNIdx_ / self->ctx.cinHkWkLoop_) *
-                                                                    self->ctx.curSingleCoreDk_ * self->ctx.hwI_ *
-                                                                    self->ctx.tiling_->cin;
+        params.out2B1SrcAddr = b1SrCin;
     }
 
-    uint64_t bL1N = self->ctx.baseUseN_ / self->ctx.curSingleCoreDk_;
+    uint64_t bL1N = self->ctx.baseUseN_;
     uint32_t bL1cin1CopyLen = Ceil(bL1N, self->ctx.hwK_);
     uint32_t cin1RemainLen = self->ctx.singleShapeCin_ - b1SrCin;
     self->ctx.bL1cin1CopyLen = cin1RemainLen > bL1cin1CopyLen ? bL1cin1CopyLen : cin1RemainLen;
@@ -84,7 +76,7 @@ static __aicore__ inline void LoadToB1Dn2Nz(Intf* self, const uint32_t hiCopyLen
 {
     if (likely(!self->ctx.b1WWindow_)) {
         Dn2NzParams dn2NzParams;
-        dn2NzParams.dnNum = self->ctx.curSingleCoreDk_;
+        dn2NzParams.dnNum = 1;
 
         dn2NzParams.nValue = static_cast<uint64_t>(hiCopyLen) * self->ctx.tiling_->wi;
         dn2NzParams.dValue = self->ctx.bL1cin1CopyLen;
@@ -121,7 +113,7 @@ static __aicore__ inline void LoadToB1Nd2Nz(Intf* self, const uint32_t hiCopyLen
 {
     if (likely(!self->ctx.b1WWindow_)) {
         Nd2NzParams nd2NzParams;
-        nd2NzParams.ndNum = self->ctx.curSingleCoreDk_;
+        nd2NzParams.ndNum = 1;
         nd2NzParams.srcNdMatrixStride = self->ctx.hwI_ * self->ctx.tiling_->cin;
 
         nd2NzParams.nValue = static_cast<uint64_t>(hiCopyLen) * self->ctx.tiling_->wi;

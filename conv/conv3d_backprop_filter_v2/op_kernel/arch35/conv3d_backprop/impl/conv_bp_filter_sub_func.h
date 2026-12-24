@@ -73,6 +73,11 @@ __aicore__ inline void CheckTiling(Intf* self)
                    self->ctx.tiling_->stepKa);
     ascendc_assert((self->ctx.tiling_->stepKb > 0), "stepKb is %d, which should be larger than 0",
                    self->ctx.tiling_->stepKb);
+    // arch35的dk为独立基本块轴，N轴不切dk，kernel依赖host保证singleCoreN == singleCoreCin*hk*wk
+    ascendc_assert(
+        static_cast<uint64_t>(self->ctx.tiling_->singleCoreCin) * self->ctx.tiling_->hk * self->ctx.tiling_->wk ==
+            self->ctx.tiling_->singleCoreN,
+        "singleCoreN is %d, which should be singleCoreCin*hk*wk", self->ctx.tiling_->singleCoreN);
 #endif
 }
 
@@ -95,9 +100,6 @@ __aicore__ inline void InitParamsPart2(Intf* self)
 
 #if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 3510 || __NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
     self->ctx.bL1cin1CopyLen = 0;
-    self->ctx.singleShapeDk_ = 0;
-    self->ctx.curSingleCoreDk_ = 0;
-    self->ctx.cinHkWkLoop_ = 0;
     self->ctx.cinRemainLen_ = 0;
     self->ctx.nLoopCinRemainLen_ = 0;
     self->ctx.head_ = 0;
@@ -302,21 +304,8 @@ __aicore__ inline void InitStepNParams(Intf* self)
     } else {
         uint64_t curNWithoutDk = ShiftCeilM0(self->ctx.singleShapeCin_, self->ctx.tiling_->n0) * self->ctx.tiling_->n0 *
                                  self->ctx.hwK_;
-        self->ctx.nIter_ = Ceil(curNWithoutDk * self->ctx.singleShapeDk_, self->ctx.tiling_->baseN);
+        self->ctx.nIter_ = Ceil(curNWithoutDk, self->ctx.tiling_->baseN);
         self->ctx.tailN_ = curNWithoutDk % self->ctx.tiling_->baseN;
-        bool baseNIncludeDkNoCin1Flag1 = (self->ctx.nIter_ > self->ctx.singleShapeDk_ &&
-                                          self->ctx.nIter_ % self->ctx.singleShapeDk_ != 0);
-        bool baseNIncludeDkNoCin1Flag2 = (self->ctx.nIter_ < self->ctx.singleShapeDk_ &&
-                                          self->ctx.singleShapeDk_ % self->ctx.nIter_ != 0);
-        // 当baseN上不包含cin1但包含全部的dk时，需手动干预，使baseN上先载cin后载dk
-        if (baseNIncludeDkNoCin1Flag1 || baseNIncludeDkNoCin1Flag2) {
-            self->ctx.nIter_ = Ceil(curNWithoutDk, self->ctx.tiling_->baseN) * self->ctx.singleShapeDk_;
-        }
-        // nIter_包含cinhkwk循环和dk循环，d上有padding时不计算
-        self->ctx.cinHkWkLoop_ = Ceil(self->ctx.nIter_, self->ctx.singleShapeDk_);
-        // 当SingleCoreDk_大于nIter_时，表明每次循环时SingleCoreDk_>1，否则SingleCoreDk_=1
-        self->ctx.curSingleCoreDk_ = Ceil(self->ctx.singleShapeDk_, self->ctx.nIter_);
-        self->ctx.tailN_ = self->ctx.tailN_ * self->ctx.curSingleCoreDk_;
     }
     if (self->ctx.tailN_ == 0) {
         self->ctx.tailN_ = self->ctx.tiling_->baseN;

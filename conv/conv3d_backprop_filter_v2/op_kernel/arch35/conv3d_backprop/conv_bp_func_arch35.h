@@ -115,9 +115,8 @@ struct Compute {
     {
         self->ctx.baseUseM_ = (self->ctx.curMIdx_ + 1 == self->ctx.mIter_) ? self->ctx.tailM_ :
                                                                              self->ctx.tiling_->baseM;
-        // 由于N循环可能包含cinhkwk循环和dk循环，因此，self->ctx.baseUseN_的判断条件需改变
-        self->ctx.baseUseN_ = ((self->ctx.curNIdx_ + 1) % self->ctx.cinHkWkLoop_ == 0) ? self->ctx.tailN_ :
-                                                                                         self->ctx.tiling_->baseN;
+        self->ctx.baseUseN_ = (self->ctx.curNIdx_ + 1 == self->ctx.nIter_) ? self->ctx.tailN_ :
+                                                                             self->ctx.tiling_->baseN;
         if constexpr (!Intf::conv3ddwConfig.isSplitKernelHW) {
             ComputeNormal<Intf>(self, out2L1Params);
         } else {
@@ -185,17 +184,15 @@ struct SetSingleShape {
                                                                    self->ctx.tiling_->channelSize) *
                                         self->ctx.tiling_->channelSize;
         } else {
-            // self->ctx.singleShapeCin_包含singleShapeCin和singleShapeDk
-            self->ctx.singleShapeDk_ = Ceil(self->ctx.singleShapeCin_, singleShapeCin);
+            // arch35的dk为独立基本块轴，N轴不切dk，singleShapeCin_即为本块的cin
             self->ctx.singleShapeCin_ = singleShapeCin;
         }
 
         InitStepMParams<Intf>(self);
         self->SetSingleShapeK(singleShapeK);
         InitStepNParams<Intf>(self);
-        // 只依赖 kernel 级常量与本次 single shape 的 curSingleCoreDk_，在此算一次，避免每次 Compute 重复判断
-        self->ctx.b1WWindow_ = self->ctx.isSplitWo_ ||
-                               (self->ctx.tiling_->needWWindow != 0 && self->ctx.curSingleCoreDk_ == 1);
+        // 只依赖 kernel 级常量与 tiling 字段，在此算一次，避免每次 Compute 重复判断
+        self->ctx.b1WWindow_ = self->ctx.isSplitWo_ || (self->ctx.tiling_->needWWindow != 0);
         // 每次iterall之前都需将如下变量初始化赋值一次，否则会出现尾块精度问题
         self->ctx.head_ = 0;
         self->ctx.tail_ = 0;

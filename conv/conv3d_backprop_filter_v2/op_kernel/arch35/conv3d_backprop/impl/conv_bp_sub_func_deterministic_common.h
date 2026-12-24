@@ -32,8 +32,7 @@ static __aicore__ inline void BarrierVector()
 template <class Intf>
 static __aicore__ inline void GetCutShape(Intf* self, DeterMinisticShape& deterShape)
 {
-    uint64_t splitedCin1 = ShiftCeilM0(Ceil(Ceil(self->ctx.baseUseN_, self->ctx.curSingleCoreDk_), self->ctx.hwK_),
-                                       BLOCK_CUBE);
+    uint64_t splitedCin1 = ShiftCeilM0(Ceil(self->ctx.baseUseN_, self->ctx.hwK_), BLOCK_CUBE);
     uint64_t splitedCout1 = ShiftCeilM0(self->ctx.baseUseM_, BLOCK_CUBE);
     // 扩维场景在host侧已经保证的数据不超UBsize，因此不需要对数据做切分
     if constexpr (!Intf::conv3ddwConfig.groupEnlarge) {
@@ -46,7 +45,7 @@ static __aicore__ inline void GetCutShape(Intf* self, DeterMinisticShape& deterS
 #endif
     }
 
-    uint64_t cutNSize = ShiftMulM0(splitedCin1 * self->ctx.curSingleCoreDk_ * self->ctx.hwK_, BLOCK_CUBE);
+    uint64_t cutNSize = ShiftMulM0(splitedCin1 * self->ctx.hwK_, BLOCK_CUBE);
     cutNSize = self->ctx.baseUseN_ < cutNSize ? self->ctx.baseUseN_ : cutNSize;
     uint64_t cutMSize = ShiftMulM0(splitedCout1, BLOCK_CUBE);
     uint64_t splitedMIter = Ceil(self->ctx.baseUseM_, cutMSize);
@@ -73,8 +72,7 @@ template <class Intf>
 static __aicore__ inline void MovOutL0cForDeterministicRefactor(Intf* self, LocalTensor<typename Intf::L0cT>& l0c,
                                                                 const GlobalTensor<typename Intf::DstT>& output)
 {
-    uint64_t splitedCin1 = ShiftCeilM0(Ceil(Ceil(self->ctx.baseUseN_, self->ctx.curSingleCoreDk_), self->ctx.hwK_),
-                                       BLOCK_CUBE);
+    uint64_t splitedCin1 = ShiftCeilM0(Ceil(self->ctx.baseUseN_, self->ctx.hwK_), BLOCK_CUBE);
     uint64_t splitedCout1 = ShiftCeilM0(self->ctx.baseUseM_, BLOCK_CUBE);
     // 扩维场景在host侧已经保证的数据不超UBsize，因此不需要对数据做切分
     if constexpr (!Intf::conv3ddwConfig.groupEnlarge) {
@@ -87,8 +85,7 @@ static __aicore__ inline void MovOutL0cForDeterministicRefactor(Intf* self, Loca
 #endif
     }
 
-    uint64_t cutNSize = ShiftMulM0(static_cast<uint64_t>(splitedCin1) * self->ctx.curSingleCoreDk_ * self->ctx.hwK_,
-                                   BLOCK_CUBE);
+    uint64_t cutNSize = ShiftMulM0(static_cast<uint64_t>(splitedCin1) * self->ctx.hwK_, BLOCK_CUBE);
 
     cutNSize = self->ctx.baseUseN_ < cutNSize ? self->ctx.baseUseN_ : cutNSize;
     uint64_t cutMSize = ShiftMulM0(splitedCout1, BLOCK_CUBE);

@@ -127,9 +127,6 @@ public:
         DEFINE_STUCT_FIELD(uint64_t, alignedL1UseKaPing_);
         DEFINE_STUCT_FIELD(uint64_t, alignedL1UseKaPong_);
         DEFINE_STUCT_FIELD(uint64_t, bL1cin1CopyLen);
-        DEFINE_STUCT_FIELD(uint64_t, singleShapeDk_);
-        DEFINE_STUCT_FIELD(uint64_t, curSingleCoreDk_);
-        DEFINE_STUCT_FIELD(uint64_t, cinHkWkLoop_);
         DEFINE_STUCT_FIELD(uint64_t, cinRemainLen_);
         DEFINE_STUCT_FIELD(uint64_t, nLoopCinRemainLen_);
 

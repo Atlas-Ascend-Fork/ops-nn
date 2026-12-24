@@ -63,10 +63,8 @@ __aicore__ inline void CalcParamsL12L0b(Intf* self)
     }
 
     // posK
-    // 当存在dk循环，且tailN不等于baseN时，如果curNIdx_不对self->ctx.cinHkWkLoop_取余，则会精度不对
-    // 当dk循环第二次，cinhkwk第一次循环，kStartPt应为0
     uint32_t hkwk16 = self->ctx.hwK_ * self->ctx.tiling_->n0;
-    self->ctx.load3d_.kStartPt = ((self->ctx.curNIdx_ % self->ctx.cinHkWkLoop_) * self->ctx.tiling_->baseN) % hkwk16;
+    self->ctx.load3d_.kStartPt = (self->ctx.curNIdx_ * self->ctx.tiling_->baseN) % hkwk16;
     if constexpr (IsSameType<typename Intf::SrcT, float>::value) {
         self->ctx.load3d_.channelSize = Ceil(self->ctx.load3d_.kStartPt + self->ctx.baseUseN_, hkwk16) *
                                         self->ctx.tiling_->n0;
@@ -122,15 +120,12 @@ __aicore__ inline void LoadL12L0bFp32(Intf* self, const LocalTensor<typename Int
     // 由于fp32是通过k_repeat重复载入，先加载c0上数据，再加载c1数据（两者并不连续，中间隔着hkwkc0），两者合并为整体数据
     // 当前计算的kStart是c0连续的情况，c0不连续时，跳过已计算的数据为kStart需除以k_repeat，kStart为src跳过的地址
     uint32_t hkwk16 = self->ctx.hwK_ * self->ctx.tiling_->n0;
-    self->ctx.load3d_.kStartPt = (((self->ctx.curNIdx_ % self->ctx.cinHkWkLoop_) * self->ctx.tiling_->baseN) % hkwk16) /
-                                 DOUBLE;
+    self->ctx.load3d_.kStartPt = ((self->ctx.curNIdx_ * self->ctx.tiling_->baseN) % hkwk16) / DOUBLE;
 
     // 先加载c0上的数据， 使用k_repeat方式来加载c1上的8个数， 从而凑齐16个数
-    uint16_t repeatStride = (self->ctx.tiling_->singleCoreCin <= 8) ?
-                                self->ctx.hwK_ * self->ctx.curSingleCoreDk_ :
-                                self->ctx.hwK_; // 跳hkwk个c0就能读取c1上的数据，src跳过的地址
-    uint8_t repeatTime = DOUBLE;                // repeat 2次
-    uint8_t repeatMode = 1;                     // K方向repeat
+    uint16_t repeatStride = static_cast<uint16_t>(self->ctx.hwK_); // 跳hkwk个c0就能读取c1上的数据，src跳过的地址
+    uint8_t repeatTime = DOUBLE;                                   // repeat 2次
+    uint8_t repeatMode = 1;                                        // K方向repeat
     // 跳c1hkwk16放howo方向的数据，即m_dst_stride
     uint16_t dstStride = static_cast<uint16_t>(ShiftCeilM0(self->ctx.baseUseN_, self->ctx.tiling_->n0));
 #if defined(ASC_DEVKIT_VERSION_NUM) && (ASC_DEVKIT_VERSION_NUM >= 90000000)
