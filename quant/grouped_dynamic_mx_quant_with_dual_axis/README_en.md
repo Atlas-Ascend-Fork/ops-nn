@@ -172,7 +172,7 @@ English | [简体中文](./README.md)
       <td>Optional attribute</td>
       <td>Reserved parameter.</td>
       <td><ul><li>Only 0.0 is supported, with the default value 0.0.</li></ul></td>
-      <td>DOUBLE</td>
+      <td>FLOAT</td>
       <td>-</td>
     </tr>
   </tbody></table>
