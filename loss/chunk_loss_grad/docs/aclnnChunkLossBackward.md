@@ -263,6 +263,7 @@ aclnnStatus aclnnChunkLossBackward(
         <ul>
           <li>不支持空Tensor，须由调用方预分配。</li>
           <li>shape和数据类型与weight一致。</li>
+          <li>gradWeightOut不得与任一输入共用同一个aclTensor对象。</li>
         </ul>
       </td>
       <td>FLOAT16、BFLOAT16</td>
@@ -304,11 +305,13 @@ aclnnStatus aclnnChunkLossBackward(
 <thead><tr><th>返回值</th><th>错误码</th><th>描述</th></tr></thead>
 <tbody>
 <tr><td>ACLNN_ERR_PARAM_NULLPTR</td><td>161001</td><td>任一必选Tensor参数、workspaceSize或executor为空指针。</td></tr>
-<tr><td rowspan="5">ACLNN_ERR_PARAM_INVALID</td><td rowspan="5">161002</td><td>hidden、weight、labels、softmaxMax、softmaxSum、gradOutput、gradWeightOut的数据类型不在支持的范围内。</td></tr>
+<tr><td rowspan="7">ACLNN_ERR_PARAM_INVALID</td><td rowspan="7">161002</td><td>hidden、weight、labels、softmaxMax、softmaxSum、gradOutput、gradWeightOut的数据类型不在支持的范围内。</td></tr>
 <tr><td>hidden、weight、labels、softmaxMax、softmaxSum、gradOutput、gradWeightOut的数据格式不在支持的范围内。</td></tr>
 <tr><td>hidden、weight、labels、softmaxMax、softmaxSum、gradOutput、gradWeightOut的shape不在支持的范围内。</td></tr>
 <tr><td>hidden、weight、gradWeightOut的数据类型不一致。</td></tr>
 <tr><td>alpha非有限、非正、超过FLOAT32最大有限值，或转换为FLOAT32后为0。</td></tr>
+<tr><td>gradWeightOut与任一输入指向同一个aclTensor对象。</td></tr>
+<tr><td>当前运行平台不支持该算子。</td></tr>
 </tbody></table>
 
 ## aclnnChunkLossBackward

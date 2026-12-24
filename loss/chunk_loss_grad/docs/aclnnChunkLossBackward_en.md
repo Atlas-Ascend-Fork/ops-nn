@@ -265,6 +265,7 @@ aclnnStatus aclnnChunkLossBackward(
         <ul>
           <li>Does not support an empty tensor. Must be pre-allocated by the caller.</li>
           <li>The shape and data type are consistent with weight.</li>
+          <li>Use a separate aclTensor object for gradWeightOut. Do not reuse any input aclTensor object.</li>
         </ul>
       </td>
       <td>FLOAT16, BFLOAT16</td>
@@ -305,11 +306,13 @@ aclnnStatus aclnnChunkLossBackward(
 <thead><tr><th>Return Value</th><th>Error Code</th><th>Description</th></tr></thead>
 <tbody>
 <tr><td>ACLNN_ERR_PARAM_NULLPTR</td><td>161001</td><td>Any mandatory tensor parameter, workspaceSize, or executor is a null pointer.</td></tr>
-<tr><td rowspan="5">ACLNN_ERR_PARAM_INVALID</td><td rowspan="5">161002</td><td>The data type of hidden, weight, labels, softmaxMax, softmaxSum, gradOutput, or gradWeightOut is not within the supported range.</td></tr>
+<tr><td rowspan="7">ACLNN_ERR_PARAM_INVALID</td><td rowspan="7">161002</td><td>The data type of hidden, weight, labels, softmaxMax, softmaxSum, gradOutput, or gradWeightOut is not within the supported range.</td></tr>
 <tr><td>The data format of hidden, weight, labels, softmaxMax, softmaxSum, gradOutput, or gradWeightOut is not within the supported range.</td></tr>
 <tr><td>The shape of hidden, weight, labels, softmaxMax, softmaxSum, gradOutput, or gradWeightOut is not within the supported range.</td></tr>
 <tr><td>The data types of hidden, weight, and gradWeightOut are inconsistent.</td></tr>
 <tr><td>alpha is non-finite, non-positive, exceeds the maximum finite value of FLOAT32, or is 0 after conversion to FLOAT32.</td></tr>
+<tr><td>gradWeightOut points to the same aclTensor object as an input tensor.</td></tr>
+<tr><td>The current platform does not support this operator.</td></tr>
 </tbody></table>
 
 

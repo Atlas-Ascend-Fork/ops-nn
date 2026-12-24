@@ -8,7 +8,7 @@
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
 <!-- npu="A3" id2 -->
-- <term>Atlas A3 products</term>: Not supported
+- <term>Atlas A3 products</term>: Supported
 <!-- end id2 -->
 <!-- npu="910b" id3 -->
 - <term>Atlas A2 products</term>: Supported
@@ -380,12 +380,12 @@ aclnnStatus aclnnChunkLoss(
 - Supports non-contiguous input/output tensors: the input is converted to contiguous internally before calculation, and the output is written back to the tensor view provided by the user.
 - Deterministic computation:
 
-  <!-- npu="910b" id7 -->
-  - <term>Atlas A2 products</term>: The kernel defaults to a deterministic reduction implementation (multi-writer AtomicAdd is disabled; loss/dH use private partial + fixed-order sequential reduction). Whether a separate branch supports switching through aclrtSetSysParamOpt is not separately handled.
+  <!-- npu="910b,A3" id7 -->
+  - <term>Atlas A2 products</term> and <term>Atlas A3 products</term>: aclnnChunkLoss is deterministic by default.
   <!-- end id7 -->
-  <!-- npu="950" id9 -->
-  - <term>Ascend 950PR&950DT products</term>: supported. After determinism is enabled (for example, by setting `ACL_OPT_DETERMINISTIC` through `aclrtSetSysParamOpt`), the Host tiling reads the determinism switch, and the kernel uses a reproducible reduction path for `loss`/`dH` (private partial, ordered reduction, or equivalent deterministic accumulation). The execution result is consistent across multiple runs with the same input.
-  <!-- end id9 -->
+  <!-- npu="950" id8 -->
+  - <term>Ascend 950PR&950DT products</term>: aclnnChunkLoss is deterministic by default. The runtime determinism setting does not change the reduction order.
+  <!-- end id8 -->
 
 ## Examples
 

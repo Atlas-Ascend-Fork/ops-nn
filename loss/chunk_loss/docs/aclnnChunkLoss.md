@@ -376,7 +376,14 @@ aclnnStatus aclnnChunkLoss(
 - 不支持语言模型头bias，不支持label smoothing，不输出`weight`的梯度。
 - `labels`中非`ignoreIndex`的取值须落在$[0, V)$；越界行为未定义，由调用方保证。aclnn层不对label取值做逐元素拦截。
 - 支持输入/输出非连续Tensor：输入在内部转为连续后再计算，输出写回用户提供的Tensor视图。
-- 确定性说明：aclnnChunkLoss默认确定性实现。
+- 确定性计算：
+
+  <!-- npu="910b,A3" id7 -->
+  - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：aclnnChunkLoss默认确定性实现。
+  <!-- end id7 -->
+  <!-- npu="950" id8 -->
+  - <term>Ascend 950PR&950DT系列产品</term>：aclnnChunkLoss默认确定性实现，运行时确定性开关不影响归约顺序。
+  <!-- end id8 -->
 
 ## 调用示例
 

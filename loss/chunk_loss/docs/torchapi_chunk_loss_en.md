@@ -74,7 +74,7 @@ Only loss participates in autograd. For an upstream gradient q, the hidden gradi
 
 ## Deterministic/Batch Consistency
 
-Computation is deterministic by default. Changing chunk boundaries can change the order of floating-point additions and introduce rounding differences.
+Computation is deterministic by default for a fixed chunking scheme. Changing chunk boundaries can change the order of floating-point additions and introduce rounding differences.
 
 ## Example
 
