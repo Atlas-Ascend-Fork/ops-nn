@@ -10,8 +10,8 @@
 |  <term>Atlas 200I/500 A2推理产品</term>    |     ×    |
 |  <term>Atlas推理系列产品</term>    |     ×    |
 |  <term>Atlas训练系列产品</term>    |     ×    |
-|  <term>Kirin X90处理器系列产品</term> | √ |
-|  <term>Kirin 9030处理器系列产品</term> | √ |
+|  <term>KirinX90处理器系列产品</term> | √ |
+|  <term>Kirin9030处理器系列产品</term> | √ |
 
 ## 功能说明
 
@@ -70,7 +70,7 @@
     </tr>
   </tbody></table>
 
-- <term>Kirin X90处理器系列产品</term>、<term>Kirin 9030处理器系列产品</term>：x和y的数据类型不支持BFLOAT16。
+- <term>KirinX90处理器系列产品</term>、<term>Kirin9030处理器系列产品</term>：x和y的数据类型不支持BFLOAT16。
 
 ## 约束说明
 
@@ -78,7 +78,7 @@
 - 输出`y`的shape size需大于等于`x`中对应位置Tensor的shape size。
 - 输入`scalars`的ScalarList长度需要与`x`的TensorList长度相等，支持的最大元素个数为256。
 - `scalars` 仅约束元素个数（ScalarList 长度）与 dtype，不限制其 Tensor rank；kernel 按扁平下标读取第 i 个元素。
-- 支持空 TensorList：当 `x`、`y` 的 TensorList 长度均为 0 时，aclnn 接口与 kernel/图模式直调均直接返回成功（no-op）。
+- 支持空TensorList：当`x`、`y`的TensorList长度均为0时，aclnn接口与kernel/图模式直调均直接返回成功（no-op）。
 - 非连续Tensor支持情况：aclnn接口支持非连续的输入`x`和输出`y`（非连续输入先转换为连续Tensor参与计算，非连续输出由连续结果回写）；图模式由算子原型`AutoContiguous`在框架层处理；kernel直调仅支持连续Tensor。
 - 输入`scalars`的DOUBLE数据类型仅在aclnn接口路径支持（内部转换为FLOAT32参与计算）；当`x`为INT32时，`scalars`的INT32数据类型也仅在aclnn接口路径支持（内部转换为INT64参与计算）；图模式（算子IR）下`scalars`仅支持FLOAT32、INT64。
 - 上述长度、dtype、shape 等约束在 aclnn 接口路径下返回 ACLNN_ERR_PARAM_INVALID；图模式、算子直调等非 aclnn 路径下由 tiling 统一校验，失败时返回 tiling 错误（对应 ACLNN_ERR_INNER_TILING_ERROR 语义）。
@@ -88,4 +88,4 @@
 | 调用方式   | 样例代码           | 说明                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn接口  | [test_aclnn_foreach_maximum_scalar_list](examples/test_aclnn_foreach_maximum_scalar_list.cpp) | 通过[aclnnForeachMaximumScalarList](docs/aclnnForeachMaximumScalarList.md)接口方式调用ForeachMaximumScalarList算子。 |
-| 图模式 | -  | 通过[算子IR](op_graph/foreach_maximum_scalar_list_proto.h)构图方式调用ForeachMaximumScalarList算子。         |
+| 图模式 | [test_geir_foreach_maximum_scalar_list](examples/test_geir_foreach_maximum_scalar_list.cpp) | 通过[算子IR](op_graph/foreach_maximum_scalar_list_proto.h)构图方式调用ForeachMaximumScalarList算子。         |

@@ -108,7 +108,7 @@ aclnnStatus aclnnHeaviside(
       <td>out（aclTensor*）</td>
       <td>输出</td>
       <td>输出的张量。</td>
-      <td><ul><li>输出的数据类型与输入保持一致。</li><li>输出shape和输入input和values经过Broadcast后的shape一致。</li></ul></td>
+      <td><ul><li>输出的数据类型与输入保持一致。</li><li>输出shape和输入input和values经过Broadcast后的shape一致。</li><li>支持空Tensor。</li></ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT</td>
       <td>ND</td>
       <td>0-8</td>
@@ -150,7 +150,7 @@ aclnnStatus aclnnHeaviside(
   </colgroup>
   <thead>
     <tr>
-      <th>返回码</th>
+      <th>返回值</th>
       <th>错误码</th>
       <th>描述</th>
     </tr>

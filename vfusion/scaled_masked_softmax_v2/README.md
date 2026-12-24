@@ -1,6 +1,6 @@
 # ScaledMaskedSoftmaxV2
 
-## 支持的产品型号
+## 产品支持情况
 
 |产品             |  是否支持  |
 |:-------------------------|:----------:|
@@ -8,8 +8,8 @@
 |  <term>Ascend 950PR&950DT系列产品</term>  |     √    |
 |  <term>Atlas A3系列产品</term>  |     √    |
 |  <term>Atlas A2系列产品</term>     |     √    |
-|  <term>Kirin X90处理器系列产品</term> | √ |
-|  <term>Kirin 9030处理器系列产品</term> | √ |
+|  <term>KirinX90处理器系列产品</term> | √ |
+|  <term>Kirin9030处理器系列产品</term> | √ |
 
 ## 功能说明
 
@@ -88,7 +88,7 @@
     </tr>
   </tbody></table>
 
-- Kirin X90/Kirin 9030处理器系列产品: 不支持BFLOAT16。
+- KirinX90/Kirin9030处理器系列产品：不支持BFLOAT16。
 
 ## 约束说明
 

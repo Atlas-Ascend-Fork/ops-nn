@@ -10,8 +10,8 @@
 |  <term>Atlas 200I/500 A2推理产品</term>    |     ×    |
 |  <term>Atlas推理系列产品</term>     |     ×    |
 |  <term>Atlas训练系列产品</term>    |     ×    |
-|  <term>kirin X90处理器系列产品</term>    |     √    |
-|  <term>Kirin 9030处理器系列产品</term>    |     √    |
+|  <term>KirinX90处理器系列产品</term>    |     √    |
+|  <term>Kirin9030处理器系列产品</term>    |     √    |
 
 ## 功能说明
 
@@ -70,7 +70,7 @@
     </tr>
   </tbody></table>
 
-- <term>kirin X90处理器系列产品</term>、<term>Kirin 9030处理器系列产品</term>：不支持BFLOAT16。
+- <term>KirinX90处理器系列产品</term>、<term>Kirin9030处理器系列产品</term>：不支持BFLOAT16。
 
 ## 约束说明
 
@@ -87,4 +87,4 @@
 | 调用方式 | 调用样例                                                                   | 说明                                                             |
 |--------------|------------------------------------------------------------------------|----------------------------------------------------------------|
 | aclnn调用 | [test_aclnn_heaviside](./examples/test_aclnn_heaviside.cpp) | 通过[aclnnHeaviside](./docs/aclnnHeaviside.md)接口方式调用Heaviside算子。    |
-| 图模式调用 | -   | 通过[算子IR](./op_graph/heaviside_proto.h)构图方式调用Heaviside算子。 |
+| 图模式调用 | [test_geir_heaviside](./examples/test_geir_heaviside.cpp) | 通过[算子IR](./op_graph/heaviside_proto.h)构图方式调用Heaviside算子。 |

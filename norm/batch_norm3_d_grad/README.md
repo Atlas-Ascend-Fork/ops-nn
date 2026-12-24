@@ -4,12 +4,12 @@
 
 |产品 | 是否支持 |
 |---|---|
-|Ascend 950PR&950DT系列产品|√|
-|Atlas A3系列产品|√|
-|Atlas A2系列产品|√|
-|Atlas 200I/500 A2推理产品|√|
-|Atlas推理系列产品|√|
-|Atlas训练系列产品|√|
+|<term>Ascend 950PR&950DT系列产品</term>|√|
+|<term>Atlas A3系列产品</term>|√|
+|<term>Atlas A2系列产品</term>|√|
+|<term>Atlas 200I/500 A2推理产品</term>|√|
+|<term>Atlas推理系列产品</term>|√|
+|<term>Atlas训练系列产品</term>|√|
 
 ## 功能说明
 
@@ -19,21 +19,21 @@ BatchNorm3DGrad对BatchNorm3D的反向梯度进行计算，输出输入梯度、
 
 ## 参数说明
 
-|参数名|输入/输出|数据类型|格式|说明|
+|参数名|输入/输出/属性|描述|数据类型|数据格式|
 |---|---|---|---|---|
-|y_backprop|输入|FLOAT16、FLOAT32|NCDHW、NCHW、NHWC、NDHWC|反向传播梯度。|
-|x|输入|FLOAT16、FLOAT32|NCDHW、NCHW、NHWC、NDHWC|正向输入。|
-|scale|输入|FLOAT32|ND|通道缩放系数。|
-|reserve_space_1|输入|FLOAT32|ND|正向保存的均值。|
-|reserve_space_2|输入|FLOAT32|ND|正向保存的标准差倒数或等价统计量。|
-|x_backprop|输出|FLOAT16、FLOAT32|NCDHW、NCHW、NHWC、NDHWC|输入梯度。|
-|scale_backprop|输出|FLOAT32|ND|scale梯度。|
-|offset_backprop|输出|FLOAT32|ND|offset梯度。|
-|reserve_space_4|输出|FLOAT32|ND|辅助输出。|
-|reserve_space_5|输出|FLOAT32|ND|辅助输出。|
-|epsilon|属性|FLOAT32|-|默认0.0001。|
-|data_format|属性|STRING|-|默认NCDHW。|
-|is_training|属性|BOOL|-|默认true。|
+|y_backprop|输入|反向传播梯度。|FLOAT16、FLOAT32|NCDHW、NCHW、NHWC、NDHWC|
+|x|输入|正向输入。|FLOAT16、FLOAT32|NCDHW、NCHW、NHWC、NDHWC|
+|scale|输入|通道缩放系数。|FLOAT32|ND|
+|reserve_space_1|输入|正向保存的均值。|FLOAT32|ND|
+|reserve_space_2|输入|正向保存的标准差倒数或等价统计量。|FLOAT32|ND|
+|x_backprop|输出|输入梯度。|FLOAT16、FLOAT32|NCDHW、NCHW、NHWC、NDHWC|
+|scale_backprop|输出|scale梯度。|FLOAT32|ND|
+|offset_backprop|输出|offset梯度。|FLOAT32|ND|
+|reserve_space_4|输出|辅助输出。|FLOAT32|ND|
+|reserve_space_5|输出|辅助输出。|FLOAT32|ND|
+|epsilon|属性|默认0.0001。|FLOAT32|-|
+|data_format|属性|默认NCDHW。|STRING|-|
+|is_training|属性|默认true。|BOOL|-|
 
 ## 约束说明
 

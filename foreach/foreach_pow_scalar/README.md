@@ -10,8 +10,8 @@
 |  <term>Atlas 200I/500 A2推理产品</term>    |     ×    |
 |  <term>Atlas推理系列产品</term>    |     ×    |
 |  <term>Atlas训练系列产品</term>    |     ×    |
-|  <term>Kirin X90处理器系列产品</term> | √ |
-|  <term>Kirin 9030处理器系列产品</term> | √ |
+|  <term>KirinX90处理器系列产品</term> | √ |
+|  <term>Kirin9030处理器系列产品</term> | √ |
 
 ## 功能说明
 
@@ -69,7 +69,7 @@
     </tr>
   </tbody></table>
 
-- <term>Kirin X90处理器系列产品</term>、<term>Kirin 9030处理器系列产品</term>：x和y的数据类型不支持BFLOAT16。
+- <term>KirinX90处理器系列产品</term>、<term>Kirin9030处理器系列产品</term>：x和y的数据类型不支持BFLOAT16。
 
 ## 约束说明
 
@@ -81,4 +81,4 @@
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn API  | [test_aclnn_foreach_pow_scalar](examples/test_aclnn_foreach_pow_scalar.cpp) | 通过[aclnnForeachPowScalar](docs/aclnnForeachPowScalar.md)接口方式调用ForeachPowScalar算子。 |
 | aclnn API  | [test_aclnn_foreach_pow_scalar_v2](examples/test_aclnn_foreach_pow_scalar_v2.cpp) | 通过[aclnnForeachPowScalarV2](docs/aclnnForeachPowScalarV2.md)接口方式调用ForeachPowScalarV2算子。 |
-| GE图模式 | -  | 通过[算子IR](op_graph/foreach_pow_scalar_proto.h)构图方式调用ForeachPowScalar算子。         |
+| GE图模式 | [test_geir_foreach_pow_scalar](examples/test_geir_foreach_pow_scalar.cpp) | 通过[算子IR](op_graph/foreach_pow_scalar_proto.h)构图方式调用ForeachPowScalar算子。         |

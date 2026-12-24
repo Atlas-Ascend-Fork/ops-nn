@@ -32,7 +32,7 @@ $$
 out(x) = \begin{cases} value, & x \le threshold \\ x, & otherwise \end{cases}
 $$
 
-## Prototype
+## Function Prototype
 
 - aclnnThreshold and aclnnInplaceThreshold implement the same function. The differences are as follows. Select the appropriate operator based on your actual scenario.
   - aclnnThreshold: A new output tensor object needs to be created to store the computation result.
@@ -124,7 +124,7 @@ aclnnStatus aclnnInplaceThreshold(
       <tr>
       <td>value (aclScalar*)</td>
       <td>Input</td>
-      <td>Indicates the return value when an element of the input self is less than or equal to the threshold, which is the input value in the formula.</td>
+      <td>Indicates the return value when an element of the input selfRef is less than or equal to the threshold, which is the input value in the formula.</td>
       <td><ul><li>Mandatory, with no default value.</li><li>No restriction on the value range. Any scalar value can be passed in.</li><li>The data type must satisfy the data type deduction rules with self (see <a href="../../../docs/en/context/deduction_relationship.md" target="_blank">deduction relationship</a>).</li></ul></td>
       <td>BFLOAT16, FLOAT16, FLOAT32, INT32, INT8, UINT8, INT16, INT64</td>
       <td>-</td>
@@ -379,7 +379,7 @@ aclnnStatus aclnnInplaceThreshold(
 
 - When the input is of the INT32 type and the value is outside the range [-16777216, 16777216], precision errors may occur.
 
-## Examples
+## Example
 
 The sample code is for reference only. For the compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 

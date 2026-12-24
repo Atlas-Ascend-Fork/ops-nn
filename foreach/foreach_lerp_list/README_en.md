@@ -12,8 +12,8 @@ English | [简体中文](./README.md)
 |  <term>Atlas 200I/500 A2 inference products</term>    |     ×    |
 |  <term>Atlas inference products</term>    |     ×    |
 |  <term>Atlas training products</term>    |     ×    |
-|  <term>Kirin X90 processor series products</term> | √ |
-|  <term>Kirin 9030 processor series products</term> | √ |
+|  <term>KirinX90 processor series products</term> | √ |
+|  <term>Kirin9030 processor series products</term> | √ |
 
 ## Function
 
@@ -78,7 +78,7 @@ English | [简体中文](./README.md)
     </tr>
   </tbody></table>
 
-- <term>Kirin X90 processor series products</term> and <term>Kirin 9030 processor series products</term>: BFLOAT16 is not supported.
+- <term>KirinX90 processor series products</term> and <term>Kirin9030 processor series products</term>: BFLOAT16 is not supported.
 
 ## Constraints
 
@@ -92,4 +92,4 @@ English | [简体中文](./README.md)
 | Invocation method   | Sample code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn interface  | [test_aclnn_foreach_lerp_list](examples/test_aclnn_foreach_lerp_list.cpp) | Invokes the ForeachLerpList operator through the [aclnnForeachLerpList](docs/aclnnForeachLerpList_en.md) interface. |
-| Graph mode | -  | Invokes the ForeachLerpList operator by building a graph through the [operator IR](op_graph/foreach_lerp_list_proto.h).         |
+| Graph mode | [test_geir_foreach_lerp_list](examples/test_geir_foreach_lerp_list.cpp) | Invokes the ForeachLerpList operator by building a graph through the [operator IR](op_graph/foreach_lerp_list_proto.h).         |

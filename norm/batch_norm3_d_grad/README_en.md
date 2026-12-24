@@ -6,12 +6,12 @@ English | [简体中文](./README.md)
 
 |Product | Support |
 |---|---|
-|Ascend 950PR&950DT products|√|
-|Atlas A3 products|√|
-|Atlas A2 products|√|
-|Atlas 200I/500 A2 inference products|√|
-|Atlas inference products|√|
-|Atlas training products|√|
+|<term>Ascend 950PR&950DT products</term>|√|
+|<term>Atlas A3 products</term>|√|
+|<term>Atlas A2 products</term>|√|
+|<term>Atlas 200I/500 A2 inference products</term>|√|
+|<term>Atlas inference products</term>|√|
+|<term>Atlas training products</term>|√|
 
 ## Function
 
@@ -21,21 +21,21 @@ The input supports 4D/5D tensors and the NCDHW/NCHW/NHWC/NDHWC formats.
 
 ## Parameters
 
-|Parameter name|Input/Output|Data type|Format|Description|
+|Parameter name|Input/Output/Attribute|Description|Data type|Data format|
 |---|---|---|---|---|
-|y_backprop|Input|FLOAT16, FLOAT32|NCDHW, NCHW, NHWC, NDHWC|Backpropagation gradient.|
-|x|Input|FLOAT16, FLOAT32|NCDHW, NCHW, NHWC, NDHWC|Forward input.|
-|scale|Input|FLOAT32|ND|Channel scaling coefficient.|
-|reserve_space_1|Input|FLOAT32|ND|Mean saved in the forward pass.|
-|reserve_space_2|Input|FLOAT32|ND|Reciprocal of the standard deviation or an equivalent statistic saved in the forward pass.|
-|x_backprop|Output|FLOAT16, FLOAT32|NCDHW, NCHW, NHWC, NDHWC|Input gradient.|
-|scale_backprop|Output|FLOAT32|ND|Scale gradient.|
-|offset_backprop|Output|FLOAT32|ND|Offset gradient.|
-|reserve_space_4|Output|FLOAT32|ND|Auxiliary output.|
-|reserve_space_5|Output|FLOAT32|ND|Auxiliary output.|
-|epsilon|Attribute|FLOAT32|-|The default value is 0.0001.|
-|data_format|Attribute|STRING|-|The default value is NCDHW.|
-|is_training|Attribute|BOOL|-|The default value is true.|
+|y_backprop|Input|Backpropagation gradient.|FLOAT16, FLOAT32|NCDHW, NCHW, NHWC, NDHWC|
+|x|Input|Forward input.|FLOAT16, FLOAT32|NCDHW, NCHW, NHWC, NDHWC|
+|scale|Input|Channel scaling coefficient.|FLOAT32|ND|
+|reserve_space_1|Input|Mean saved in the forward pass.|FLOAT32|ND|
+|reserve_space_2|Input|Reciprocal of the standard deviation or an equivalent statistic saved in the forward pass.|FLOAT32|ND|
+|x_backprop|Output|Input gradient.|FLOAT16, FLOAT32|NCDHW, NCHW, NHWC, NDHWC|
+|scale_backprop|Output|Scale gradient.|FLOAT32|ND|
+|offset_backprop|Output|Offset gradient.|FLOAT32|ND|
+|reserve_space_4|Output|Auxiliary output.|FLOAT32|ND|
+|reserve_space_5|Output|Auxiliary output.|FLOAT32|ND|
+|epsilon|Attribute|The default value is 0.0001.|FLOAT32|-|
+|data_format|Attribute|The default value is NCDHW.|STRING|-|
+|is_training|Attribute|The default value is true.|BOOL|-|
 
 ## Constraints
 

@@ -13,8 +13,8 @@ English | [简体中文](./README.md)
 | <term>Atlas 200I/500 A2 inference products</term>         | ×    |
 | <term>Atlas inference products</term>             | ×    |
 | <term>Atlas training products</term>             | ×    |
-| <term>Kirin X90 processor series products</term>          | √    |
-| <term>Kirin 9030 processor series products</term>          | √    |
+| <term>KirinX90 processor series products</term>          | √    |
+| <term>Kirin9030 processor series products</term>          | √    |
 
 ## Function
 
@@ -72,7 +72,7 @@ English | [简体中文](./README.md)
     </tr>
   </tbody></table>
 
-- <term>Kirin X90 processor series products</term> and <term>Kirin 9030 processor series products</term>: BFLOAT16 is not supported for the data types of x and y.
+- <term>KirinX90 processor series products</term> and <term>Kirin9030 processor series products</term>: BFLOAT16 is not supported for the data types of x and y.
 
 ## Constraints
 
@@ -84,4 +84,4 @@ English | [简体中文](./README.md)
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn interface  | [test_aclnn_foreach_div_scalar](examples/test_aclnn_foreach_div_scalar.cpp) | Invokes the ForeachDivScalar operator through the [aclnnForeachDivScalar](docs/aclnnForeachDivScalar_en.md) interface. |
 | aclnn interface  | [test_aclnn_foreach_div_scalar_v2](examples/test_aclnn_foreach_div_scalar_v2.cpp) | Invokes the ForeachDivScalar operator through the [aclnnForeachDivScalarV2](docs/aclnnForeachDivScalarV2_en.md) interface. |
-| Graph mode | -  | Invokes the ForeachDivScalar operator by building a graph through the [operator IR](op_graph/foreach_div_scalar_proto.h).         |
+| Graph mode | [test_geir_foreach_div_scalar](examples/test_geir_foreach_div_scalar.cpp) | Invokes the ForeachDivScalar operator by building a graph through the [operator IR](op_graph/foreach_div_scalar_proto.h).         |

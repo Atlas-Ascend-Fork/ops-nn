@@ -27,7 +27,7 @@ $$
 | :--- | :--- | :--- | :--- | :--- |
 | `x` | Input | Tensor to center, with at least one dimension. | FLOAT, FLOAT16 | ND |
 | `y` | Output | Centered tensor with the same shape and data type as `x`. | FLOAT, FLOAT16 | ND |
-| `axes` | Attribute (optional in GE graphs) | List of reduction axes. Each axis must be in `[-rank(x), rank(x))`. Repeated axes count once. GE graphs use the last axis by default when this attribute is omitted. | LIST_INT | - |
+| `axes` | Optional attribute | List of reduction axes. Each axis must be in `[-rank(x), rank(x))`. Repeated axes count once. GE graphs use the last axis by default when this attribute is omitted. | LIST_INT | - |
 
 When `axes=[]` is passed explicitly, the output is zero for each finite input element and NaN for each NaN or infinite input element.
 

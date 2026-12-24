@@ -38,7 +38,7 @@
   {\rm y}_i = x1_i + {\rm weight}_i × (x2_i - x1_i) (i=0,1,...n-1)
   $$
 
-## Prototype
+## Function Prototype
 
 Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). First call the "aclnnForeachLerpListGetWorkspaceSize" API to obtain the workspace size required for computation and the executor that contains the operator computation flow. Then call the "aclnnForeachLerpList" API to execute the computation.
 
@@ -251,7 +251,7 @@ aclnnStatus aclnnForeachLerpList(
 - Deterministic computation:
   - aclnnForeachLerpList defaults to a deterministic implementation.
 
-## Examples
+## Example
 
 The sample code is as follows, for reference only. For the specific compilation and execution process, refer to [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 

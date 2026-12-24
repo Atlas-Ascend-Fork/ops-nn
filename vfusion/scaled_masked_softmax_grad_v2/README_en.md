@@ -2,7 +2,7 @@
 
 English | [简体中文](./README.md)
 
-## Supported Product Models
+## Product Support Status
 
 |Product             |  Support  |
 |:-------------------------|:----------:|

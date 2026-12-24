@@ -39,7 +39,7 @@
   y_i=x_i+scalars_i (i=0,1,...n-1)
   $$
 
-## Prototype
+## Function Prototype
 
 Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). First call "aclnnForeachAddScalarListGetWorkspaceSize" to obtain the workspace size required for computation and the executor that contains the operator computation flow. Then call "aclnnForeachAddScalarList" to execute the computation.
 
@@ -264,7 +264,7 @@ aclnnStatus aclnnForeachAddScalarList(
     The tensorList lengths (the number of contained tensors) of x and out must be consistent.
   <!-- end id11 -->
 
-## Examples
+## Example
 
 The sample code is as follows, for reference only. For the compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 

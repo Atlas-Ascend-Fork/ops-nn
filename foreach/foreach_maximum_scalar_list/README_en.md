@@ -12,8 +12,8 @@ English | [简体中文](./README.md)
 |  <term>Atlas 200I/500 A2 inference products</term>    |     ×    |
 |  <term>Atlas inference products</term>    |     ×    |
 |  <term>Atlas training products</term>    |     ×    |
-|  <term>Kirin X90 processor series products</term> | √ |
-|  <term>Kirin 9030 processor series products</term> | √ |
+|  <term>KirinX90 processor series products</term> | √ |
+|  <term>Kirin9030 processor series products</term> | √ |
 
 ## Function
 
@@ -72,7 +72,7 @@ English | [简体中文](./README.md)
     </tr>
   </tbody></table>
 
-- <term>Kirin X90 processor series products</term> and <term>Kirin 9030 processor series products</term>: the data types of x and y do not support BFLOAT16.
+- <term>KirinX90 processor series products</term> and <term>Kirin9030 processor series products</term>: the data types of x and y do not support BFLOAT16.
 
 ## Constraints
 
@@ -90,4 +90,4 @@ English | [简体中文](./README.md)
 | Invocation method   | Sample code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn interface  | [test_aclnn_foreach_maximum_scalar_list](examples/test_aclnn_foreach_maximum_scalar_list.cpp) | Invokes the ForeachMaximumScalarList operator through the [aclnnForeachMaximumScalarList](docs/aclnnForeachMaximumScalarList_en.md) interface. |
-| Graph mode | -  | Invokes the ForeachMaximumScalarList operator by building a graph through the [operator IR](op_graph/foreach_maximum_scalar_list_proto.h).         |
+| Graph mode | [test_geir_foreach_maximum_scalar_list](examples/test_geir_foreach_maximum_scalar_list.cpp) | Invokes the ForeachMaximumScalarList operator by building a graph through the [operator IR](op_graph/foreach_maximum_scalar_list_proto.h).         |

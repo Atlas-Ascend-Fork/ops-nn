@@ -33,7 +33,7 @@
   Softmax(X_i) ={e^{X_i - max(X, dim=-1)} \over \sum{e^{X_i - max(X, dim=-1)}}}
   $$
 
-## Prototype
+## Function Prototype
 
 Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). You must first call the "aclnnScaledMaskedSoftmaxGetWorkspaceSize" API to obtain the workspace size required for the calculation and the executor that includes the operator calculation process, and then call the "aclnnScaledMaskedSoftmax" API to execute the calculation.
 
@@ -246,7 +246,7 @@ aclnnStatus aclnnScaledMaskedSoftmax(
 - The fourth dimension of x must be within the range of $(0,4096]$.
 - The shape of mask supports the first two dimensions being different from x, but it needs to satisfy the [broadcast relationship](../../../docs/en/context/broadcast_relationship.md).
 
-## Examples
+## Example
 
 The sample code is as follows, for reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 

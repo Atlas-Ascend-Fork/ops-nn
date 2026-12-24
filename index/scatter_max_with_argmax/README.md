@@ -111,7 +111,7 @@
 - 输入x支持1D ~ 8D。
 - `indices` 支持ND，元素总数为M（兼容[M]与[M,1]）。
 - `updates.shape[0]` 必须等于 `indices` 元素总数M。
-- `updates.shape[1:]` 必须等于 `x.shape[1:]`(除第0维外其余维度一致)。
+- `updates.shape[1:]`必须等于`x.shape[1:]`（除第0维外其余维度一致）。
 - 索引必须满足 0 <= indices[i] < x.shape[0]（索引不越界）。
 - 仅支持float32/int32数据类型组合。
 - 确定性保证：相同输入产生相同输出(GT严格大于比较，相等时保留先到索引)。

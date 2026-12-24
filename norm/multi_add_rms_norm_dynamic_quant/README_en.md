@@ -182,6 +182,14 @@ English | [简体中文](./README.md)
 
     The length of the last dimension (reduction axis) of the input parameter `x1` does not support 0.
 
+## Constraints
+
+- `x1` is a TensorList of length 1 to 5. The tensors in the list must have the same shape and data type, and the number of dimensions must not exceed 8.
+- The shape and data type of `x2` must be the same as those of each tensor in the `x1` list.
+- The shape of `gamma` must match the last dimension of `x1`, and its data type must be the same as that of `x1`.
+- The shapes of `smooth_scale1` and `smooth_scale2` must match that of `gamma`. Passing only `smooth_scale2` without `smooth_scale1` is not supported.
+- `epsilon` must be greater than zero. The default value is 1e-6.
+
 ## Invocation Description
 
 | Invocation method   | Sample code           | Description                                         |

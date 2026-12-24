@@ -180,6 +180,14 @@
 
     输入参数`x1`的最后一维（归约轴）长度不支持为0。
 
+## 约束说明
+
+- `x1`为长度为1~5的TensorList，列表内各张量的shape与数据类型需一致，维数不超过8。
+- `x2`的shape与数据类型需与`x1`列表中各张量一致。
+- `gamma`的shape需与`x1`最后一维一致，数据类型与`x1`一致。
+- `smooth_scale1`、`smooth_scale2`的shape需与`gamma`一致；不支持仅传入`smooth_scale2`而未传入`smooth_scale1`。
+- `epsilon`必须大于零，默认值为1e-6。
+
 ## 调用说明
 
 | 调用方式   | 样例代码           | 说明                                         |

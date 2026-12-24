@@ -9,8 +9,8 @@ English | [简体中文](./README.md)
 | <term>Ascend 950PR&950DT products</term> | √ |
 | <term>Atlas A3 products</term> | × |
 | <term>Atlas A2 products</term> | √ |
-| <term>kirin X90 processor series products</term> | √ |
-| <term>kirin 9030 processor series products</term> | √ |
+| <term>KirinX90 processor series products</term> | √ |
+| <term>Kirin9030 processor series products</term> | √ |
 
 ## Function
 
@@ -72,7 +72,7 @@ English | [简体中文](./README.md)
     </tr>
   </tbody></table>
 
-- Kirin X90/kirin 9030 processor series products: BFLOAT16 is not supported.
+- KirinX90/Kirin9030 processor series products: BFLOAT16 is not supported.
 
 ## Constraints
 
