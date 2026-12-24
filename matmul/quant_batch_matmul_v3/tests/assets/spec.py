@@ -26,9 +26,16 @@ Kernel、aclnn、e2e 和 GEIR FixPipe 共享 qbmmv3_kernel_compute。
 """
 
 import ast
+import ctypes
+import hashlib
 import os
+import platform
+import subprocess
 import sys
+import tempfile
 from functools import lru_cache
+from math import prod
+from pathlib import Path
 
 import numpy as np
 import torch
@@ -48,6 +55,9 @@ import matmul_golden_util as _util
 from matmul_quant_util import _extract_group_size_fields
 
 
+_dtype_name = lru_cache(maxsize=64)(_util.dtype_to_str)
+
+
 # Decode byte-sized formats once using the same casts as NumPy's dtype loops.
 _QUANTIZED_BYTES = np.arange(256, dtype=np.uint8)
 _FP32_LUTS = {
@@ -55,6 +65,8 @@ _FP32_LUTS = {
     for dtype in (
         _util.np_fp8_e4m3,
         _util.np_fp8_e5m2,
+        _util.np_fp8_e8m0,
+        _util.np_hif8,
         _util.np_fp4_e2m1,
         _util.np_fp4_e1m2,
     )
@@ -63,38 +75,95 @@ _FP32_LUTS = {
 
 def _operand_to_fp32(operand):
     lut = _FP32_LUTS.get(operand.dtype)
-    if lut is not None:
-        return lut[operand.view(np.uint8)]
-    return operand.astype(np.float32, copy=False)
+    if lut is None:
+        return operand.astype(np.float32, copy=False)
+    codes = operand.view(np.uint8)
+    if operand.flags.c_contiguous and operand.size >= 1 << 15:
+        if operand.size >= 1 << 18:
+            backend = _load_golden_backend()
+            if backend is not None:
+                result = np.empty(operand.shape, dtype=np.float32)
+                backend.qbmm_decode_bytes(
+                    operand.ctypes.data,
+                    lut.ctypes.data,
+                    result.ctypes.data,
+                    operand.size,
+                    _golden_threads(operand.size, 18, 8),
+                )
+                return result
+        return np.take(lut, codes, mode="clip")
+    return lut[codes]
 
 
-def _fast_int_matmul(x1, x2):
+def _decode_e8m0_scale(scale):
+    if scale.dtype.itemsize == 1:
+        return _operand_to_fp32(scale.view(_util.np_fp8_e8m0))
+    return _util.e8m0_to_float(scale)
+
+
+def _sanitize_e8m0_scale(tensor, testcase_name):
+    if tensor is None or "float8_e8m0" not in str(tensor.dtype):
+        return tensor
+    # E8M0 reserves only byte 255 for NaN. Check the backing bytes before
+    # asking the shared sanitizer to regenerate a tensor with invalid values.
+    codes = (
+        tensor.detach().cpu().view(torch.uint8).numpy()
+        if isinstance(tensor, torch.Tensor)
+        else tensor.view(np.uint8)
+    )
+    if np.any(codes == 255):
+        return _util.sanitize_e8m0_scale(tensor, testcase_name)
+    return tensor
+
+
+def _fast_int_matmul(x1, x2, *, fp32_output=False):
     """Use exact floating-point GEMM for INT4/INT8 dot products within range."""
     k = x1.shape[-1]
     # Each product is at most 2**14 in magnitude. All FP32 partial sums
     # are exact up to 2**24, and FP64 is exact throughout the INT32 range.
+    output_type = np.float32 if fp32_output else np.int32
     if k < (1 << 17):
-        dtype = np.float32 if k <= 1024 else np.float64
+        dtype = np.float32
+        if k > 1024:
+            a_max = max(-int(x1.min(initial=0)), int(x1.max(initial=0)))
+            b_max = max(-int(x2.min(initial=0)), int(x2.max(initial=0)))
+            if k * a_max * b_max > 1 << 24:
+                dtype = np.float64
         return (np.asarray(x1, dtype=dtype) @ np.asarray(x2, dtype=dtype)).astype(
-            np.int32
+            output_type, copy=False
         )
 
     # Retain INT32 wraparound when the dot product can overflow.
     a = np.ascontiguousarray(x1, dtype=np.int32)
     b = np.ascontiguousarray(x2, dtype=np.int32)
-    return torch.matmul(torch.from_numpy(a), torch.from_numpy(b)).numpy()
+    return (
+        torch.matmul(torch.from_numpy(a), torch.from_numpy(b))
+        .numpy()
+        .astype(output_type, copy=False)
+    )
 
 
-def _int8_cube_matmul(x1, x2, bias):
+def _int8_cube_matmul(x1, x2, bias, *, fp32_output=False):
     """Accumulate with the Cube's INT32 saturation every 32 K elements."""
-    bias = np.int32(0) if bias is None else bias
     limits = np.iinfo(np.int32)
     k = x1.shape[-1]
     max_dot = k * (1 << 14)
-    if (
-        limits.min + max_dot <= bias.min(initial=0)
-        and bias.max(initial=0) <= limits.max - max_dot
-    ):
+    if bias is None and max_dot <= limits.max:
+        return _fast_int_matmul(x1, x2, fp32_output=fp32_output)
+    bias = np.int32(0) if bias is None else bias
+    bias_min, bias_max = bias.min(initial=0), bias.max(initial=0)
+    if limits.min + max_dot <= bias_min and bias_max <= limits.max - max_dot:
+        fp32_limit = 1 << 24
+        if (
+            fp32_output
+            and bias.dtype == np.int32
+            and -fp32_limit + max_dot <= bias_min
+            and bias_max <= fp32_limit - max_dot
+        ):
+            # Every possible integer dot and biased sum fits in exact FP32.
+            return _fast_int_matmul(x1, x2, fp32_output=True) + np.asarray(
+                bias, dtype=np.float32
+            )
         return _fast_int_matmul(x1, x2) + bias
 
     # When all products have the same sign, intermediate saturation is
@@ -125,9 +194,14 @@ def _float_cube_matmul(x1, x2, bias, k_step=32):
         return x1 @ x2
 
     acc = np.asarray(bias, dtype=np.float32)
-    for start in range(0, x1.shape[-1], k_step):
+    if x1.shape[-1] == 0:
+        return acc
+    partial = x1[..., :k_step] @ x2[..., :k_step, :]
+    acc = acc + partial
+    for start in range(k_step, x1.shape[-1], k_step):
         k_slice = slice(start, start + k_step)
-        acc = acc + x1[..., k_slice] @ x2[..., k_slice, :]
+        np.matmul(x1[..., k_slice], x2[..., k_slice, :], out=partial)
+        acc += partial
     return acc
 
 
@@ -135,10 +209,17 @@ def _fp8_cube_matmul_rtz(x1, x2):
     """Carry the FP32 Cube accumulator across 32-element FP8 groups."""
     m, k = x1.shape
     n = x2.shape[-1]
+    if k == 1:
+        # One FP8 product is already exact in FP32.
+        acc = x1 @ x2
+        acc += np.float32(0)
+        return acc
     acc = np.zeros((m, n), dtype=np.float32)
     if acc.size == 0:
         return acc
 
+    # Widen the shared operand once and the left operand one row chunk at a time.
+    x2 = x2.astype(np.float64, order="K", copy=False)
     k_group = 32
     rows_per_chunk = max(1, _OUTPUT_CHUNK_SIZE // n)
     scratch = np.empty((min(m, rows_per_chunk), n), dtype=np.float64)
@@ -147,12 +228,13 @@ def _fp8_cube_matmul_rtz(x1, x2):
     mantissa_mask = np.uint64(0xFFFFFFFFE0000000)
     for row_start in range(0, m, rows_per_chunk):
         rows = slice(row_start, row_start + rows_per_chunk)
+        a_rows = x1[rows].astype(np.float64, order="K", copy=False)
         acc_rows = acc[rows]
         partial = scratch[: acc_rows.shape[0]]
         partial_bits = partial.view(np.uint64)
         for k_start in range(0, k, k_group):
             group = slice(k_start, k_start + k_group)
-            np.matmul(x1[rows, group], x2[group, :], out=partial, dtype=np.float64)
+            np.matmul(a_rows[:, group], x2[group, :], out=partial)
             partial += acc_rows
             partial_bits &= mantissa_mask
             np.copyto(acc_rows, partial, casting="unsafe")
@@ -185,7 +267,17 @@ def _live_ttk_tiling(caller):
 
 
 def _compute_pertensor_streamk(
-    x1, x2, scale, x1_scale, bias, is_bias_vec, is_int, y_dtype, tiling
+    x1,
+    x2,
+    scale,
+    x1_scale,
+    bias,
+    is_bias_vec,
+    is_int,
+    y_dtype,
+    tiling,
+    *,
+    use_hif8_cube=False,
 ):
     """Mirror the Blaze DP tiles and split-K tiles of a per-tensor kernel."""
     # QuantBatchMatmulV3StreamKBasicAPITilingData: 22 words of data params
@@ -215,6 +307,8 @@ def _compute_pertensor_streamk(
     if not is_int:
         x1, x2 = _operand_to_fp32(x1), _operand_to_fp32(x2)
     cube_matmul = _int8_cube_matmul if is_int else _float_cube_matmul
+    if use_hif8_cube:
+        cube_matmul = _hif8_cube_matmul
 
     if dp_tiles:
         out = compute_tc(
@@ -283,6 +377,7 @@ _CANN_OUTPUT_DTYPES = {
 }
 HIF4_SCALE_DTYPE = "hifloat4_scale"
 HIF4_GROUP_SIZE = 64
+HIF4_WEIGHT_NZ_C0 = 64
 # torch_npu custom dtype values are the ACL dtype values plus 256.
 _TORCH_HIF4 = 298
 _TORCH_HIF4_SCALE = 299
@@ -338,6 +433,23 @@ def full_storage(tensor):
     return _util.to_numpy(storage_view(tensor))[0]
 
 
+def _hif4_weight_c0(dtype):
+    # HIF4 WeightNZ stores 64 values per row, or 32 bytes in a packed carrier.
+    if dtype in (np.uint8, torch.uint8):
+        return HIF4_WEIGHT_NZ_C0 // 2
+    return HIF4_WEIGHT_NZ_C0
+
+
+def _kernel_hif4_weight_nz_to_nd(weight, logical_shape):
+    """Crop an NZ weight using the kernel's origin shape in HIF4 elements."""
+    c0 = _hif4_weight_c0(weight.dtype)
+    if weight.shape[-2:] != (16, c0):
+        raise ValueError(f"HIF4 WeightNZ storage must end in (16, {c0})")
+    if logical_shape is not None and weight.dtype == np.uint8:
+        logical_shape = (*logical_shape[:-1], logical_shape[-1] // 2)
+    return _util.nz_to_nd(weight, logical_shape)
+
+
 def aclnn_mx_nz_to_nd(tensor, *, scale=False, declared_dtype=None, weight_c0=None):
     """Decode WeightNZ or MX ScaleNZ from the backing storage."""
     shape = tuple(tensor.shape)
@@ -350,7 +462,7 @@ def aclnn_mx_nz_to_nd(tensor, *, scale=False, declared_dtype=None, weight_c0=Non
     c0_by_dtype = {
         "float4_e2m1": 64,
         "float4_e1m2": 64,
-        "hifloat4": 32 if tensor.dtype in (np.uint8, torch.uint8) else 64,
+        "hifloat4": _hif4_weight_c0(tensor.dtype),
         "float8_e4m3fn": 32,
         "float8_e5m2": 32,
         "int8": 32,
@@ -457,16 +569,38 @@ def _apply_mx_scale(matrix, scale, k_axis=-1):
         matrix = np.pad(matrix, padding)
 
     if k_axis == -1:
-        factors = np.asarray(scale, dtype=np.float32).reshape(
-            scale.shape[:-2] + (scale.shape[-2] * 2,)
-        )[..., :groups, None]
+        factors = scale.reshape(scale.shape[:-2] + (scale.shape[-2] * 2,))[
+            ..., :groups, None
+        ]
     else:
         # Keep the non-K factors contiguous for K-first operands.
-        factors = np.ascontiguousarray(
-            scale.swapaxes(-1, -2), dtype=np.float32
-        ).reshape(scale.shape[:-3] + (scale.shape[-3] * 2, scale.shape[-2]))[
-            ..., :groups, None, :
-        ]
+        factors = np.ascontiguousarray(scale.swapaxes(-1, -2)).reshape(
+            scale.shape[:-3] + (scale.shape[-3] * 2, scale.shape[-2])
+        )[..., :groups, None, :]
+    if k == padded_k and matrix.size >= 1 << 18 and matrix.flags.c_contiguous:
+        lookup = _FP32_LUTS.get(matrix.dtype)
+        if k_axis == -1:
+            width = 1
+            factor_shape = (*matrix.shape[:-1], groups, 1)
+        else:
+            width = matrix.shape[-1]
+            factor_shape = (*matrix.shape[:-2], groups, 1, width)
+        if lookup is not None and factors.shape == factor_shape:
+            backend = _load_golden_backend()
+            if backend is not None:
+                scaled = np.empty(matrix.shape, dtype=np.float32)
+                factors = np.ascontiguousarray(factors)
+                backend.qbmm_scale_mx_bytes(
+                    matrix.ctypes.data,
+                    lookup.ctypes.data,
+                    factors.ctypes.data,
+                    scaled.ctypes.data,
+                    matrix.size // (32 * width),
+                    width,
+                    _golden_threads(matrix.size, 18, 8),
+                )
+                return scaled
+
     matrix = _operand_to_fp32(matrix)
     axis = matrix.ndim + k_axis
     grouped = matrix.reshape(
@@ -497,8 +631,8 @@ def compute_mx(
         x2 = x2.swapaxes(-1, -2)
         x2_scale = x2_scale.swapaxes(-3, -2)
 
-    x1_scale = np.asarray(x1_scale, dtype=np.float32)
-    x2_scale = np.asarray(x2_scale, dtype=np.float32)
+    x1_scale = _operand_to_fp32(x1_scale)
+    x2_scale = _operand_to_fp32(x2_scale)
     # FP8 finite magnitudes range from 2**-16 to below 2**16. In this scale
     # interval the scaled products stay normal and their sum fits in FP32.
     max_fast_exponent = (96 - x1.shape[-1].bit_length()) // 2
@@ -519,18 +653,37 @@ def _compute_mx_with_combined_exponents(x1, x2, x1_scale, x2_scale, bias):
     b_scale = x2_scale.swapaxes(-1, -2).reshape(x2_scale.shape[:-3] + (-1, b.shape[-1]))
     a_mantissa, a_exp = np.frexp(a_scale)
     b_mantissa, b_exp = np.frexp(b_scale)
-    acc = None if bias is None else np.asarray(bias, dtype=np.float32)
+    seed = None if bias is None else np.asarray(bias, dtype=np.float32)
+    if a.shape[-1] == 0:
+        return seed
+    dot_shape = np.broadcast_shapes(a.shape[:-2], b.shape[:-2]) + (
+        a.shape[-2],
+        b.shape[-1],
+    )
+    result_shape = np.broadcast_shapes(
+        dot_shape,
+        a_scale.shape[:-1] + (1,),
+        b_scale.shape[:-2] + (1, b.shape[-1]),
+        () if seed is None else seed.shape,
+    )
+    partial = np.empty(dot_shape, dtype=np.float32)
+    term = np.empty(result_shape, dtype=np.float64)
+    acc = np.empty(result_shape, dtype=np.float32)
     with np.errstate(over="ignore", under="ignore", invalid="ignore"):
         for group, start in enumerate(range(0, a.shape[-1], 32)):
             k_slice = slice(start, start + 32)
-            partial = a[..., k_slice] @ b[..., k_slice, :]
+            np.matmul(a[..., k_slice], b[..., k_slice, :], out=partial)
             # frexp uses a mantissa of 0.5 for each finite E8M0 factor.
             mantissa = a_mantissa[..., group, None] * b_mantissa[..., group, None, :]
             exponent = a_exp[..., group, None] + b_exp[..., group, None, :]
             # Round the sum after applying the exponent. An overflowing term
             # is still finite in the multiplication when the accumulator is Inf.
-            term = np.ldexp(partial.astype(np.float64) * mantissa, exponent)
-            acc = (term if acc is None else acc + term).astype(np.float32)
+            np.multiply(partial, mantissa, out=term, dtype=np.float64)
+            np.ldexp(term, exponent, out=term)
+            previous = acc if group else seed
+            if previous is not None:
+                np.add(previous, term, out=term)
+            np.copyto(acc, term, casting="unsafe")
     return acc
 
 
@@ -541,8 +694,8 @@ def _compute_x2_pergroup(
     out = None
     for group, start in enumerate(range(0, x1.shape[-1], group_size_k)):
         k_slice = slice(start, start + group_size_k)
-        raw = _fast_int_matmul(x1[..., k_slice], x2[..., k_slice, :])
-        partial = raw.astype(np.float32) * scale[..., group, None, :]
+        raw = _fast_int_matmul(x1[..., k_slice], x2[..., k_slice, :], fp32_output=True)
+        partial = raw * scale[..., group, None, :]
         if saturate_group_fp16:
             # VDEQF16 writes each group to an FP16 slot before the AIV sum.
             partial = _cast_fixpipe_fp16(partial).astype(np.float32)
@@ -599,7 +752,7 @@ def _compute_int4_asymmetric_pergroup(
     for group, start in enumerate(range(0, a.shape[-1], group_k)):
         k_slice = slice(start, start + group_k)
         a_group = a[..., k_slice]
-        dot = _fast_int_matmul(a_group, b[..., k_slice, :]).astype(np.float32)
+        dot = _fast_int_matmul(a_group, b[..., k_slice, :], fp32_output=True)
         a_sum = a_group.sum(axis=-1, keepdims=True, dtype=np.float32)
         correction = a_sum * x2_offset[..., group, None, :]
         out += (dot - correction) * x2_scale[..., group, None, :]
@@ -637,6 +790,11 @@ def _hif4_scale_words(scale, packed):
 
 def _apply_hif4_scale(matrix, words):
     """Decode the Ea/Eb/Ec scale word for each group on the last (K) axis."""
+    batch = matrix.shape[:-2]
+    if words.shape[:-2] != batch:
+        raise ValueError(
+            f"HIF4 scale batch {words.shape[:-2]} must match its operand batch {batch}"
+        )
     k = matrix.shape[-1]
     groups = _util.ceil_div(k, HIF4_GROUP_SIZE)
     ea = words & 0xFF
@@ -667,10 +825,24 @@ def compute_hif4(
         x1 = x1.swapaxes(-1, -2)
     if not transpose_x2:
         x2 = x2.swapaxes(-1, -2)
+    # Apply each scale in its operand's batch shape. Matmul right-aligns and
+    # broadcasts those batch shapes after dequantization.
     a = _apply_hif4_scale(x1, _hif4_scale_words(x1_scale, packed=transpose_x1))
     b = _apply_hif4_scale(
         x2, _hif4_scale_words(x2_scale, packed=not transpose_x2)
     ).swapaxes(-1, -2)
+
+    if bias is not None:
+        n = b.shape[-1]
+        batch = np.broadcast_shapes(a.shape[:-2], b.shape[:-2])
+        # A 1D bias is shared by all output batches. A 3D bias addresses
+        # each batch of a 3D output separately.
+        if bias.shape != (n,) and (len(batch) != 1 or bias.shape != (*batch, 1, n)):
+            raise ValueError(
+                f"Invalid HIF4 bias shape {bias.shape} for batch {batch}, N={n}"
+            )
+        # TTK Promote can pass the original FP32 bias in a float64 array.
+        bias = np.asarray(bias, dtype=np.float32)
     y = _float_cube_matmul(a, b, bias, k_step=HIF4_GROUP_SIZE)
     return _cast_epilogue_output(y, y_dtype)
 
@@ -702,6 +874,775 @@ def _infer_perblock_group_sizes(
     return inferred_sizes
 
 
+def _hif8_aligned_sum(values, fraction_bits):
+    """Truncate each term toward zero at the largest term's exponent."""
+    _, exponent = np.frexp(np.max(np.abs(values), axis=-1, keepdims=True))
+    step = np.ldexp(1.0, exponent - 1 - fraction_bits)
+    return np.trunc(values / step).sum(axis=-1) * step[..., 0]
+
+
+def _hif8_perblock_cube_matmul(x1, x2, out, bias=None):
+    """Model one unscaled dot product on the Ascend950 HiFloat8 Cube."""
+    m, k = x1.shape[-2:]
+    n = x2.shape[-1]
+    batch_shape = out.shape[:-2]
+    x1 = np.broadcast_to(x1, batch_shape + (m, k))
+    x2 = np.broadcast_to(x2, batch_shape + (k, n))
+    if bias is not None:
+        bias = np.broadcast_to(bias, out.shape)
+    lanes = 16
+    k_step = 2 * lanes
+    # Tile the CPU work so the temporary products do not grow with M or N.
+    tile = 128
+    for batch in np.ndindex(batch_shape):
+        for row in range(0, m, tile):
+            rows = slice(row, row + tile)
+            a = x1[batch][rows].astype(np.float64)
+            for col in range(0, n, tile):
+                cols = slice(col, col + tile)
+                b = x2[batch][:, cols].T.astype(np.float64)
+                acc = out[batch][rows, cols]
+                if bias is None:
+                    acc.fill(0)
+                else:
+                    acc[:] = bias[batch][rows, cols]
+                for start in range(0, k, k_step):
+                    # Products in each 16-lane group share an exponent.
+                    first = slice(start, start + lanes)
+                    partial = _hif8_aligned_sum(
+                        a[:, None, first] * b[None, :, first], 18
+                    )
+                    if start + lanes < k:
+                        second = slice(start + lanes, start + k_step)
+                        upper = _hif8_aligned_sum(
+                            a[:, None, second] * b[None, :, second], 18
+                        )
+                        partial = _hif8_aligned_sum(
+                            np.stack((partial, upper), axis=-1), 23
+                        )
+                    # Keep the FP32 accumulator between 32-element K steps.
+                    acc[:] = _hif8_aligned_sum(np.stack((acc, partial), axis=-1), 23)
+
+
+_HIF8_CUBE_SOURCE = r"""
+#include <math.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+#if defined(__AVX512F__)
+#include <immintrin.h>
+#endif
+
+enum { LANES = 16, COLUMNS = 16 };
+
+static inline uint32_t float_bits(float value)
+{
+    uint32_t bits;
+    memcpy(&bits, &value, sizeof(bits));
+    return bits;
+}
+
+static inline float bits_float(uint32_t bits)
+{
+    float value;
+    memcpy(&value, &bits, sizeof(value));
+    return value;
+}
+
+static inline float exponent_step(float peak, int fraction_bits)
+{
+    uint32_t exponent = float_bits(peak) & 0x7f800000;
+    // frexp(0) returns an exponent of zero, so the reference uses 2**-1.
+    exponent = exponent ? exponent : 0x3f000000;
+    return bits_float(exponent - ((uint32_t)fraction_bits << 23));
+}
+
+static inline double aligned_add(double a, double b)
+{
+    double abs_a = fabs(a), abs_b = fabs(b);
+    double peak = abs_a > abs_b ? abs_a : abs_b;
+    uint64_t exponent;
+    memcpy(&exponent, &peak, sizeof(exponent));
+    exponent &= UINT64_C(0x7ff0000000000000);
+    exponent = exponent ? exponent : UINT64_C(0x3fe0000000000000);
+    uint64_t step_bits = exponent - (UINT64_C(23) << 52);
+    uint64_t inverse_bits = UINT64_C(0x7fe0000000000000) - step_bits;
+    double step, inverse;
+    memcpy(&step, &step_bits, sizeof(step));
+    memcpy(&inverse, &inverse_bits, sizeof(inverse));
+    return (trunc(a * inverse) + trunc(b * inverse)) * step;
+}
+
+#if defined(__AVX512F__)
+static inline __m512 dot16_columns(const float *a, const float *b, size_t n)
+{
+    const __m512i absolute = _mm512_set1_epi32(0x7fffffff);
+    __m512 products[LANES];
+    __m512 peak[4] = {0};
+    #pragma GCC unroll 16
+    for (size_t k = 0; k < LANES; ++k) {
+        __m512 product = _mm512_mul_ps(_mm512_set1_ps(a[k]), _mm512_loadu_ps(b + k * n));
+        __m512 magnitude = _mm512_castsi512_ps(_mm512_and_si512(_mm512_castps_si512(product), absolute));
+        products[k] = product;
+        peak[k % 4] = _mm512_max_ps(peak[k % 4], magnitude);
+    }
+
+    __m512 maximum = _mm512_max_ps(_mm512_max_ps(peak[0], peak[1]), _mm512_max_ps(peak[2], peak[3]));
+    __m512i exponent = _mm512_and_si512(_mm512_castps_si512(maximum), _mm512_set1_epi32(0x7f800000));
+    // A zero group stays zero for any normal step.
+    exponent = _mm512_max_epu32(exponent, _mm512_set1_epi32(19 << 23));
+    __m512i step = _mm512_sub_epi32(exponent, _mm512_set1_epi32(18 << 23));
+    __m512 inverse = _mm512_castsi512_ps(_mm512_sub_epi32(_mm512_set1_epi32(0x7f000000), step));
+    __m512i sum[4] = {0};
+    #pragma GCC unroll 16
+    for (size_t k = 0; k < LANES; ++k) {
+        __m512i aligned = _mm512_cvttps_epi32(_mm512_mul_ps(products[k], inverse));
+        sum[k % 4] = _mm512_add_epi32(sum[k % 4], aligned);
+    }
+    __m512i total = _mm512_add_epi32(_mm512_add_epi32(sum[0], sum[1]), _mm512_add_epi32(sum[2], sum[3]));
+    return _mm512_mul_ps(_mm512_cvtepi32_ps(total), _mm512_castsi512_ps(step));
+}
+#endif
+
+#if defined(__AVX512CD__)
+static inline __m512i column_exponents(__m512 values)
+{
+    __m512i bits = _mm512_and_si512(_mm512_castps_si512(values), _mm512_set1_epi32(0x7f800000));
+    return _mm512_srli_epi32(bits, 23);
+}
+
+static inline __m512i accumulator_step(__m512i exponents)
+{
+    exponents = _mm512_max_epi32(exponents, _mm512_set1_epi32(24));
+    return _mm512_slli_epi32(_mm512_sub_epi32(exponents, _mm512_set1_epi32(23)), 23);
+}
+
+static inline __m512i accumulator_units(__m512 values, __m512i step)
+{
+    __m512 inverse = _mm512_castsi512_ps(_mm512_sub_epi32(_mm512_set1_epi32(0x7f000000), step));
+    return _mm512_cvttps_epi32(_mm512_mul_ps(values, inverse));
+}
+
+static inline __m512 accumulate_column_pair(__m512 acc, __m512 lower, __m512 upper)
+{
+    __m512i pair_exp = _mm512_max_epi32(column_exponents(lower), column_exponents(upper));
+    __m512i pair_step = accumulator_step(pair_exp);
+    __m512i pair = _mm512_add_epi32(accumulator_units(lower, pair_step), accumulator_units(upper, pair_step));
+    __m512i magnitude = _mm512_abs_epi32(pair);
+    // Keep the exact 25-bit pair until it shares an exponent with the FP32 accumulator.
+    __m512i exponent = _mm512_sub_epi32(_mm512_add_epi32(pair_exp, _mm512_set1_epi32(8)),
+                                      _mm512_lzcnt_epi32(magnitude));
+    exponent = _mm512_maskz_mov_epi32(_mm512_test_epi32_mask(magnitude, magnitude), exponent);
+    exponent = _mm512_max_epi32(exponent, column_exponents(acc));
+    __m512i shift = _mm512_sub_epi32(exponent, pair_exp);
+    __m512i scaled = _mm512_or_si512(
+        _mm512_srlv_epi32(magnitude, shift),
+        _mm512_sllv_epi32(magnitude, _mm512_sub_epi32(_mm512_setzero_si512(), shift)));
+    __m512i sign = _mm512_srai_epi32(pair, 31);
+    scaled = _mm512_sub_epi32(_mm512_xor_si512(scaled, sign), sign);
+    __m512i step = accumulator_step(exponent);
+    __m512i total = _mm512_add_epi32(accumulator_units(acc, step), scaled);
+    return _mm512_mul_ps(_mm512_cvtepi32_ps(total), _mm512_castsi512_ps(step));
+}
+#endif
+
+static inline void dot16(const float *a, const float *b, size_t n,
+                         size_t lanes, size_t width, float *sum)
+{
+#if defined(__AVX512F__)
+    if (width == COLUMNS && lanes == LANES) {
+        _mm512_storeu_ps(sum, dot16_columns(a, b, n));
+        return;
+    }
+#endif
+    float products[LANES][COLUMNS];
+    float peak[COLUMNS] = {0};
+    for (size_t k = 0; k < lanes; ++k) {
+        #pragma omp simd
+        for (size_t j = 0; j < width; ++j) {
+            float product = a[k] * b[k * n + j];
+            products[k][j] = product;
+            float magnitude = fabsf(product);
+            peak[j] = magnitude > peak[j] ? magnitude : peak[j];
+        }
+    }
+
+    float step[COLUMNS], inverse[COLUMNS];
+    #pragma omp simd
+    for (size_t j = 0; j < width; ++j) {
+        step[j] = exponent_step(peak[j], 18);
+        inverse[j] = bits_float(0x7f000000 - float_bits(step[j]));
+        sum[j] = 0;
+    }
+    // A HiF8 product is exact in FP32. An aligned term has 19 bits, so
+    // all partial sums of the 16 aligned terms are also exact in FP32.
+    for (size_t k = 0; k < lanes; ++k) {
+        #pragma omp simd
+        for (size_t j = 0; j < width; ++j) {
+            sum[j] += truncf(products[k][j] * inverse[j]);
+        }
+    }
+    #pragma omp simd
+    for (size_t j = 0; j < width; ++j) {
+        sum[j] *= step[j];
+    }
+}
+
+static inline void cube_tile(const float *a, const float *b, float *out,
+                             size_t k, size_t n, size_t width, const float *bias)
+{
+    float acc[COLUMNS] = {0};
+    size_t start = 0;
+    if (bias) {
+        memcpy(acc, bias, width * sizeof(float));
+    }
+#if defined(__AVX512CD__)
+    if (width == COLUMNS) {
+        __m512 acc_columns = _mm512_loadu_ps(acc);
+        for (; start + 2 * LANES <= k; start += 2 * LANES) {
+            __m512 lower = dot16_columns(a + start, b + start * n, n);
+            __m512 upper = dot16_columns(a + start + LANES, b + (start + LANES) * n, n);
+            acc_columns = accumulate_column_pair(acc_columns, lower, upper);
+        }
+        _mm512_storeu_ps(acc, acc_columns);
+    }
+#endif
+    for (; start < k; start += 2 * LANES) {
+        size_t remaining = k - start;
+        float lower[COLUMNS], upper[COLUMNS];
+        dot16(a + start, b + start * n, n, remaining < LANES ? remaining : LANES, width, lower);
+        if (remaining > LANES) {
+            size_t lanes = remaining - LANES;
+            dot16(a + start + LANES, b + (start + LANES) * n, n,
+                  lanes < LANES ? lanes : LANES, width, upper);
+            #pragma omp simd
+            for (size_t j = 0; j < width; ++j) {
+                // The pair can require 25 bits before alignment with the accumulator.
+                acc[j] = (float)aligned_add(acc[j], aligned_add(lower[j], upper[j]));
+            }
+        } else {
+            #pragma omp simd
+            for (size_t j = 0; j < width; ++j) {
+                acc[j] = (float)aligned_add(acc[j], lower[j]);
+            }
+        }
+    }
+    memcpy(out, acc, width * sizeof(float));
+}
+
+static inline void cube_tile_with_nonfinite(const float *a, const float *b,
+                                            const uint8_t *b_nonfinite, float *out,
+                                            size_t k, size_t width, const float *bias)
+{
+    unsigned special[COLUMNS] = {0};
+    for (size_t i = 0; i < k; ++i) {
+        if (!b_nonfinite[i] && isfinite(a[i])) {
+            continue;
+        }
+        #pragma omp simd
+        for (size_t j = 0; j < width; ++j) {
+            uint32_t bits = float_bits(a[i] * b[i * COLUMNS + j]);
+            uint32_t magnitude = bits & 0x7fffffff;
+            // Bit 0 denotes +Inf, bit 1 denotes -Inf. NaN sets both bits.
+            special[j] |= magnitude > 0x7f800000 ? 3 :
+                magnitude == 0x7f800000 ? 1 + (bits >> 31) : 0;
+        }
+    }
+    for (size_t j = 0; j < width; ++j) {
+        if (!special[j]) {
+            // The SIMD lanes are independent. Replace the nonfinite lanes below.
+            cube_tile(a, b, out, k, COLUMNS, COLUMNS, bias);
+            break;
+        }
+    }
+    // Exponent alignment leaves infinities unchanged. An invalid product
+    // or a sum of opposing infinities makes the entire K block NaN.
+    for (size_t j = 0; j < width; ++j) {
+        if (special[j]) {
+            out[j] = special[j] == 1 ? INFINITY :
+                special[j] == 2 ? -INFINITY : NAN;
+        }
+    }
+}
+
+static inline float vector_dot16(const void *a, size_t offset, const float *b,
+                                 size_t lanes, const float *lookup)
+{
+#if defined(__AVX512F__)
+    if (lanes == LANES) {
+        __m512 values;
+        if (lookup) {
+            __m128i packed = _mm_loadu_si128((const __m128i *)((const uint8_t *)a + offset));
+            __m128i inf = _mm_cmpeq_epi8(_mm_and_si128(packed, _mm_set1_epi8(0x7f)), _mm_set1_epi8(0x6f));
+            __m128i nan = _mm_cmpeq_epi8(packed, _mm_set1_epi8((char)0x80));
+            if (_mm_movemask_epi8(_mm_or_si128(inf, nan))) {
+                return NAN;
+            }
+            values = _mm512_i32gather_ps(_mm512_cvtepu8_epi32(packed), lookup, sizeof(float));
+        } else {
+            values = _mm512_loadu_ps((const float *)a + offset);
+        }
+        __m512 products = _mm512_mul_ps(values, _mm512_loadu_ps(b));
+        __m512i magnitude = _mm512_and_si512(_mm512_castps_si512(products), _mm512_set1_epi32(0x7fffffff));
+        float step = exponent_step(_mm512_reduce_max_ps(_mm512_castsi512_ps(magnitude)), 18);
+        float inverse = bits_float(0x7f000000 - float_bits(step));
+        __m512i terms = _mm512_cvttps_epi32(_mm512_mul_ps(products, _mm512_set1_ps(inverse)));
+        return (float)_mm512_reduce_add_epi32(terms) * step;
+    }
+#endif
+    float decoded[LANES];
+    const float *a_values;
+    if (lookup) {
+        const uint8_t *codes = (const uint8_t *)a + offset;
+        #pragma omp simd
+        for (size_t i = 0; i < lanes; ++i) {
+            decoded[i] = lookup[codes[i]];
+        }
+        a_values = decoded;
+    } else {
+        a_values = (const float *)a + offset;
+    }
+    float products[LANES], peak = 0;
+    #pragma omp simd reduction(max:peak)
+    for (size_t i = 0; i < lanes; ++i) {
+        float product = a_values[i] * b[i];
+        products[i] = product;
+        float magnitude = fabsf(product);
+        peak = magnitude > peak ? magnitude : peak;
+    }
+    float step = exponent_step(peak, 18);
+    float inverse = bits_float(0x7f000000 - float_bits(step));
+    float sum = 0;
+    #pragma omp simd reduction(+:sum)
+    for (size_t i = 0; i < lanes; ++i) {
+        sum += truncf(products[i] * inverse);
+    }
+    return sum * step;
+}
+
+static inline float cube_vector(const void *a, size_t offset, const float *b,
+                                size_t k, const float *lookup, float acc)
+{
+    for (size_t start = 0; start < k; start += 2 * LANES) {
+        size_t remaining = k - start;
+        double partial = vector_dot16(a, offset + start, b + start,
+                                      remaining < LANES ? remaining : LANES, lookup);
+        if (remaining > LANES) {
+            size_t lanes = remaining - LANES;
+            float upper = vector_dot16(a, offset + start + LANES, b + start + LANES,
+                                       lanes < LANES ? lanes : LANES, lookup);
+            partial = aligned_add(partial, upper);
+        }
+        acc = (float)aligned_add(acc, partial);
+    }
+    return acc;
+}
+
+void qbmm_decode_bytes(const uint8_t *codes, const float *lookup, float *out,
+                       size_t size, int threads)
+{
+    #pragma omp parallel for simd if (threads > 1) num_threads(threads) schedule(static)
+    for (size_t i = 0; i < size; ++i) {
+        out[i] = lookup[codes[i]];
+    }
+}
+
+void qbmm_scale_mx_bytes(const uint8_t *codes, const float *lookup, const float *scale,
+                        float *out, size_t groups, size_t width, int threads)
+{
+    #pragma omp parallel for if (threads > 1) num_threads(threads) schedule(static)
+    for (size_t group = 0; group < groups; ++group) {
+        size_t start = group * 32 * width;
+        const float *factors = scale + group * width;
+        if (width == 1) {
+            #pragma omp simd
+            for (size_t i = 0; i < 32; ++i) {
+                out[start + i] = lookup[codes[start + i]] * factors[0];
+            }
+        } else {
+            for (size_t i = 0; i < 32; ++i) {
+                #pragma omp simd
+                for (size_t j = 0; j < width; ++j) {
+                    size_t index = start + i * width + j;
+                    out[index] = lookup[codes[index]] * factors[j];
+                }
+            }
+        }
+    }
+}
+
+ptrdiff_t qbmm_cast_f32_to_f16(const float *input, uint16_t *output,
+                              size_t size, size_t *boundary)
+{
+#if defined(__AVX512F__)
+    const __m512i absolute = _mm512_set1_epi32(0x7fffffff);
+    const __m512i low = _mm512_set1_epi32(float_bits(65519.75f));
+    const __m512i high = _mm512_set1_epi32(float_bits(65520.25f));
+    const __m512i infinity = _mm512_set1_epi32(0x7f800000);
+    const __m512i fp16_max = _mm512_set1_epi32(float_bits(65504.0f));
+    size_t count = 0;
+    for (size_t i = 0; i < size; i += 16) {
+        size_t width = size - i < 16 ? size - i : 16;
+        __m512 values = _mm512_maskz_loadu_ps((1u << width) - 1, input + i);
+        __m512i bits = _mm512_castps_si512(values);
+        __m512i magnitude = _mm512_and_si512(bits, absolute);
+        if (!boundary) {
+            // A null index buffer selects FixPipe saturation, including infinities.
+            __mmask16 clamp = _mm512_cmpgt_epi32_mask(magnitude, fp16_max) &
+                              _mm512_cmple_epi32_mask(magnitude, infinity);
+            __m512i signed_max = _mm512_or_si512(_mm512_andnot_si512(absolute, bits), fp16_max);
+            values = _mm512_castsi512_ps(_mm512_mask_mov_epi32(bits, clamp, signed_max));
+        }
+        __m256i half = _mm512_cvtps_ph(values, _MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC);
+        if (width == 16) {
+            _mm256_storeu_si256((__m256i *)(output + i), half);
+        } else {
+            uint16_t tail[16];
+            _mm256_storeu_si256((__m256i *)tail, half);
+            memcpy(output + i, tail, width * sizeof(*output));
+        }
+
+        if (boundary) {
+            unsigned near = _mm512_cmpge_epi32_mask(magnitude, low) & _mm512_cmple_epi32_mask(magnitude, high);
+            while (near) {
+                boundary[count++] = i + __builtin_ctz(near);
+                near &= near - 1;
+            }
+        }
+        // NumPy keeps the high NaN payload bits without forcing the quiet bit.
+        unsigned nans = _mm512_cmpgt_epi32_mask(magnitude, infinity);
+        while (nans) {
+            size_t j = i + __builtin_ctz(nans);
+            uint32_t bits = float_bits(input[j]);
+            uint16_t payload = (bits >> 13) & 0x03ff;
+            output[j] = ((bits >> 16) & 0x8000) | 0x7c00 | (payload ? payload : 1);
+            nans &= nans - 1;
+        }
+    }
+    return count;
+#else
+    return -1;
+#endif
+}
+
+int qbmm_hif8_perblock(const void *a, const float *b, const float *scale_a, const float *scale_b,
+                       float *out, const size_t *a_batch, const size_t *b_batch,
+                       const size_t *sa_batch, const size_t *sb_batch, size_t batches,
+                       size_t m, size_t n, size_t k, size_t gm, size_t gn, size_t gk,
+                       const float *lookup, const uint8_t *b_nonfinite, const float *bias, int threads)
+{
+    const size_t rows_per_tile = 32;
+    const size_t row_tiles = (m + rows_per_tile - 1) / rows_per_tile;
+    const size_t col_tiles = (n + COLUMNS - 1) / COLUMNS;
+    const size_t m_groups = (m + gm - 1) / gm;
+    const size_t n_groups = (n + gn - 1) / gn;
+    const size_t k_groups = (k + gk - 1) / gk;
+    int nonfinite = 0;
+    #pragma omp parallel for if (threads > 1) num_threads(threads) schedule(static) reduction(|:nonfinite)
+    for (size_t tile = 0; tile < batches * row_tiles * col_tiles; ++tile) {
+        size_t batch = tile / (row_tiles * col_tiles);
+        size_t col = (tile / row_tiles % col_tiles) * COLUMNS;
+        size_t width = n - col < COLUMNS ? n - col : COLUMNS;
+        size_t row_start = (tile % row_tiles) * rows_per_tile;
+        size_t row_end = row_start + rows_per_tile < m ? row_start + rows_per_tile : m;
+        size_t panel_offset = (b_batch[batch] * col_tiles + col / COLUMNS) * k;
+        const float *b_panel = n == 1 ? b + b_batch[batch] * k :
+            b + panel_offset * COLUMNS;
+        const float *sb_panel = scale_b + sb_batch[batch] * k_groups * n_groups + col / gn;
+        // A bias is supplied only for an unscaled dot with a single K block.
+        const float *tile_bias = bias ? bias + batch * col_tiles * COLUMNS + col : NULL;
+        for (size_t row = row_start; row < row_end; ++row) {
+            size_t a_offset = (a_batch[batch] * m + row) * k;
+            const float *sa = scale_a + (sa_batch[batch] * m_groups + row / gm) * k_groups;
+            float acc[COLUMNS];
+            for (size_t i = 0, start = 0; start < k; ++i, start += gk) {
+                size_t lanes = k - start < gk ? k - start : gk;
+                float raw[COLUMNS];
+                if (n == 1) {
+                    raw[0] = cube_vector(a, a_offset + start, b_panel + start, lanes, lookup,
+                                         tile_bias ? tile_bias[0] : 0);
+                    nonfinite |= lookup && !isfinite(raw[0]);
+                } else if (b_nonfinite) {
+                    cube_tile_with_nonfinite((const float *)a + a_offset + start,
+                                             b_panel + start * COLUMNS,
+                                             b_nonfinite + panel_offset + start, raw, lanes, width, tile_bias);
+                } else {
+                    cube_tile((const float *)a + a_offset + start, b_panel + start * COLUMNS,
+                              raw, lanes, COLUMNS, COLUMNS, tile_bias);
+                }
+                // Column tiles do not cross a scale group. Preserve the two
+                // multiplies and the sequential FP32 sum across K blocks.
+                float scale = sa[i] * sb_panel[i * n_groups];
+                if (i == 0) {
+                    #pragma omp simd
+                    for (size_t j = 0; j < width; ++j) {
+                        acc[j] = raw[j] * scale;
+                    }
+                } else {
+                    #pragma omp simd
+                    for (size_t j = 0; j < width; ++j) {
+                        acc[j] += raw[j] * scale;
+                    }
+                }
+            }
+            memcpy(out + (batch * m + row) * n + col, acc, width * sizeof(float));
+        }
+    }
+    return nonfinite;
+}
+
+void qbmm_accumulate_block(const float *dot, const float *scale, float *out,
+                           size_t batches, size_t m, size_t n, size_t gm, size_t gn,
+                           size_t scale_row_stride, size_t scale_batch_stride,
+                           int add, int threads)
+{
+    #pragma omp parallel for if (threads > 1) num_threads(threads) schedule(static)
+    for (size_t i = 0; i < batches * m; ++i) {
+        const float *scale_row = scale + i / m * scale_batch_stride + i % m / gm * scale_row_stride;
+        const float *dot_row = dot + i * n;
+        float *out_row = out + i * n;
+        for (size_t col = 0, group = 0; col < n; col += gn, ++group) {
+            size_t end = col + gn < n ? col + gn : n;
+            float weight = scale_row[group];
+            if (add) {
+                #pragma omp simd
+                for (size_t j = col; j < end; ++j) {
+                    out_row[j] += dot_row[j] * weight;
+                }
+            } else {
+                #pragma omp simd
+                for (size_t j = col; j < end; ++j) {
+                    out_row[j] = dot_row[j] * weight;
+                }
+            }
+        }
+    }
+}
+"""
+
+
+@lru_cache(maxsize=2)
+def _load_golden_backend(*, build_if_missing=True):
+    """Share the optional CPU implementation between golden workers."""
+    if sys.platform != "linux":
+        return None
+
+    import fcntl
+
+    flags = ["-O3", "-march=native", "-fno-math-errno", "-ffp-contract=off", "-fopenmp"]
+    if platform.machine() == "x86_64":
+        flags.append("-mprefer-vector-width=512")
+
+    def build(library):
+        subprocess.run(
+            [
+                "cc",
+                *flags,
+                "-shared",
+                "-fPIC",
+                "-x",
+                "c",
+                "-",
+                "-lm",
+                "-o",
+                str(library),
+            ],
+            input=_HIF8_CUBE_SOURCE,
+            text=True,
+            check=True,
+            capture_output=True,
+        )
+
+    try:
+        try:
+            # A shared home can serve hosts with different native CPU targets.
+            with open("/proc/cpuinfo", encoding="utf-8") as cpuinfo:
+                cpu = [
+                    line.strip()
+                    for line in cpuinfo.read().split("\n\n", 1)[0].splitlines()
+                    if line.partition(":")[0].strip()
+                    in (
+                        "vendor_id",
+                        "model name",
+                        "flags",
+                        "Features",
+                        "CPU implementer",
+                        "CPU part",
+                    )
+                ]
+            identity = "\0".join((_HIF8_CUBE_SOURCE, platform.machine(), *flags, *cpu))
+            key = hashlib.sha256(identity.encode()).hexdigest()
+            cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+            cache = cache / "qbmm-golden"
+            library = cache / (key + ".so")
+            if not library.is_file():
+                if not build_if_missing:
+                    return None
+                cache.mkdir(mode=0o700, parents=True, exist_ok=True)
+                with (cache / (key + ".lock")).open("ab") as lock:
+                    fcntl.flock(lock, fcntl.LOCK_EX)
+                    if not library.is_file():
+                        with tempfile.TemporaryDirectory(dir=cache) as directory:
+                            target = Path(directory) / "hif8_cube.so"
+                            build(target)
+                            target.replace(library)
+            backend = ctypes.CDLL(str(library))
+        except OSError:
+            if not build_if_missing:
+                return None
+            with tempfile.TemporaryDirectory(prefix="qbmm-hif8-") as directory:
+                library = Path(directory) / "hif8_cube.so"
+                build(library)
+                backend = ctypes.CDLL(str(library))
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    cube = backend.qbmm_hif8_perblock
+    cube.argtypes = (
+        [ctypes.c_void_p] * 9
+        + [ctypes.c_size_t] * 7
+        + [ctypes.c_void_p] * 3
+        + [ctypes.c_int]
+    )
+    cube.restype = ctypes.c_int
+    decode = backend.qbmm_decode_bytes
+    decode.argtypes = [ctypes.c_void_p] * 3 + [ctypes.c_size_t, ctypes.c_int]
+    decode.restype = None
+    scale_mx = backend.qbmm_scale_mx_bytes
+    scale_mx.argtypes = [ctypes.c_void_p] * 4 + [ctypes.c_size_t] * 2 + [ctypes.c_int]
+    scale_mx.restype = None
+    cast_fp16 = backend.qbmm_cast_f32_to_f16
+    cast_fp16.argtypes = [ctypes.c_void_p] * 2 + [ctypes.c_size_t, ctypes.c_void_p]
+    cast_fp16.restype = ctypes.c_ssize_t
+    backend.supports_fp16 = cast_fp16(None, None, 0, None) == 0
+    accumulate = backend.qbmm_accumulate_block
+    accumulate.argtypes = (
+        [ctypes.c_void_p] * 3 + [ctypes.c_size_t] * 7 + [ctypes.c_int] * 2
+    )
+    accumulate.restype = None
+    return backend
+
+
+def _golden_threads(work, shift, maximum):
+    return min(maximum, len(os.sched_getaffinity(0)), max(1, work >> shift))
+
+
+def _hif8_native_perblock(
+    x1, x2, scale_a, scale_b, gm, gn, gk, batch_shape, *, bias=None
+):
+    """Keep the K blocks and their scales in the same CPU tile."""
+    m, k = x1.shape[-2:]
+    b_k, n = x2.shape[-2:]
+    groups = _util.ceil_div(k, gk)
+    if (
+        k != b_k
+        or (n != 1 and gn % 16)
+        or scale_a.shape[-2:] != (_util.ceil_div(m, gm), groups)
+        or scale_b.shape[-2:] != (groups, _util.ceil_div(n, gn))
+    ):
+        return None
+
+    backend = _load_golden_backend()
+    if backend is None:
+        return None
+    a = np.ascontiguousarray(x1)
+    lut = _FP32_LUTS.get(a.dtype)
+    classify_nonfinite = not np.isfinite(x2).all() or (
+        lut is None and not np.isfinite(a).all()
+    )
+    if classify_nonfinite and (
+        n == 1 or np.geterr()["invalid"] in ("raise", "call", "log")
+    ):
+        return None
+    if n == 1:
+        b = np.ascontiguousarray(x2)
+    else:
+        columns = 16
+        full, tail = divmod(n, columns)
+        b = np.empty(x2.shape[:-2] + (full + bool(tail), k, columns), dtype=np.float32)
+        b[..., :full, :, :] = (
+            x2[..., : full * columns]
+            .reshape(x2.shape[:-2] + (k, full, columns))
+            .swapaxes(-3, -2)
+        )
+        if tail:
+            b[..., -1, :, :tail] = x2[..., full * columns :]
+            b[..., -1, :, tail:] = 0
+    # A weight panel is reused by all output rows. Classify its K rows once.
+    b_nonfinite = (
+        np.ascontiguousarray(~np.isfinite(b).all(axis=-1))
+        if classify_nonfinite
+        else None
+    )
+    operands = a, b, np.ascontiguousarray(scale_a), np.ascontiguousarray(scale_b)
+
+    offsets = [
+        np.ascontiguousarray(
+            np.broadcast_to(
+                np.arange(prod(operand.shape[:-2]), dtype=np.uintp).reshape(
+                    operand.shape[:-2]
+                ),
+                batch_shape,
+            )
+        )
+        for operand in (x1, x2, scale_a, scale_b)
+    ]
+    y = np.empty(batch_shape + (m, n), dtype=np.float32)
+    batches = offsets[0].size
+    # One call processes all K groups. Small jobs leave room for other
+    # TTK workers and avoid starting more threads than the tiles can use.
+    work = batches * m * n * k
+    threads = _golden_threads(work, 23, 32 if n >= 256 else 16)
+    nonfinite = backend.qbmm_hif8_perblock(
+        *(operand.ctypes.data for operand in operands),
+        y.ctypes.data,
+        *(offset.ctypes.data for offset in offsets),
+        batches,
+        m,
+        n,
+        k,
+        gm,
+        gn,
+        gk,
+        lut.ctypes.data if lut is not None else None,
+        b_nonfinite.ctypes.data if b_nonfinite is not None else None,
+        bias.ctypes.data if bias is not None else None,
+        threads,
+    )
+    return None if nonfinite else y
+
+
+def _hif8_cube_matmul(x1, x2, bias=None):
+    m, k = x1.shape[-2:]
+    n = x2.shape[-1]
+    batch = np.broadcast_shapes(x1.shape[:-2], x2.shape[:-2])
+    native_bias = None
+    use_native = prod(batch) * m * n * k >= 1 << 20
+    if bias is not None:
+        bias = np.asarray(bias, dtype=np.float32)
+        batch = np.broadcast_shapes(batch + (m, n), bias.shape)[:-2]
+    if use_native and bias is not None:
+        # The native accumulator uses a normal FP32 alignment step.
+        use_native = (bias.ndim <= 1 or bias.shape[-2] == 1) and np.all(
+            np.isfinite(bias) & ((bias == 0) | (np.abs(bias) >= np.float32(2.0**-103)))
+        )
+    if use_native:
+        # Keep the whole dot in one Cube accumulation and apply scales afterward.
+        unit = np.ones((1, 1), dtype=np.float32)
+        group_n = _util.ceil_div(n, 16) * 16
+        if bias is not None:
+            native_bias = np.empty(batch + (group_n,), dtype=np.float32)
+            native_bias[..., :n] = np.broadcast_to(bias, batch + (1, n))[..., 0, :]
+            native_bias[..., n:] = 0
+        out = _hif8_native_perblock(
+            x1, x2, unit, unit, m, group_n, k, batch, bias=native_bias
+        )
+        if out is not None:
+            return out
+    out = np.empty(batch + (m, n), dtype=np.float32)
+    _hif8_perblock_cube_matmul(x1, x2, out, bias)
+    return out
+
+
 def compute_perblock(
     x1,
     x2,
@@ -714,6 +1655,8 @@ def compute_perblock(
     transpose_x2,
     y_dtype,
     bias=None,
+    *,
+    use_hif8_cube=False,
 ):
     """
     B-B (PerBlock) 量化模式计算。
@@ -729,8 +1672,13 @@ def compute_perblock(
     FP8/HIF8 PerBlock 不带 bias，INT8 PerTile 可在累加后加 bias。
     """
     int8_tiles = x1.dtype == x2.dtype == np.int8
+    native_hif8 = use_hif8_cube and x1.dtype == x2.dtype == _util.np_hif8
+    # A single output column streams each left-hand value once. Decode it
+    # inside the dot product so there is no full FP32 copy of the operand.
+    packed_vector = native_hif8 and x2.shape[-2 if transpose_x2 else -1] == 1
     if not int8_tiles:
-        x1 = _operand_to_fp32(x1)
+        if not packed_vector:
+            x1 = _operand_to_fp32(x1)
         x2 = _operand_to_fp32(x2)
     x1_scale_fp32 = np.asarray(x1_scale, dtype=np.float32)
     x2_scale_fp32 = np.asarray(x2_scale, dtype=np.float32)
@@ -747,27 +1695,96 @@ def compute_perblock(
     )
     m, k = x1.shape[-2:]
     n = x2.shape[-1]
-    x1_scale_m = x1_scale_fp32
-    if group_size_m != 1:
-        x1_scale_m = np.repeat(x1_scale_m, group_size_m, axis=-2)
-    x1_scale_m = x1_scale_m[..., :m, :]
-    x2_scale_n = np.repeat(x2_scale_fp32, group_size_n, axis=-1)[..., :n]
+    dot_batch = np.broadcast_shapes(x1.shape[:-2], x2.shape[:-2])
+    if (
+        native_hif8
+        and batch_shape == dot_batch
+        and m * n * k * prod(dot_batch) >= 1 << 20
+    ):
+        y = _hif8_native_perblock(
+            x1,
+            x2,
+            x1_scale_fp32,
+            x2_scale_fp32,
+            group_size_m,
+            group_size_n,
+            group_size_k,
+            batch_shape,
+        )
+        if y is not None:
+            if bias is not None:
+                y = y + np.asarray(bias, dtype=np.float32)
+            return _cast_epilogue_output(y, y_dtype)
+    if packed_vector:
+        x1 = _operand_to_fp32(x1)
+
     group_count = _util.ceil_div(k, group_size_k)
-    y = np.zeros(batch_shape + (m, n), dtype=np.float32)
-    partial = np.empty_like(y) if group_count > 1 else y
+    batches = prod(batch_shape)
+    m_groups = _util.ceil_div(m, group_size_m)
+    n_groups = _util.ceil_div(n, group_size_n)
+    backend = None
+    if (
+        not int8_tiles
+        and not use_hif8_cube
+        and group_count > 0
+        and batches * m * n >= 1 << 18
+        and batch_shape == dot_batch
+        and np.broadcast_shapes(x1_scale_fp32.shape[:-2], x2_scale_fp32.shape[:-2])
+        == batch_shape
+        and x1_scale_fp32.shape[-2:] == (m_groups, group_count)
+        and x2_scale_fp32.shape[-2:] == (group_count, n_groups)
+    ):
+        backend = _load_golden_backend()
+    if backend is not None:
+        # A factor is shared across its entire M/N block.
+        block_scale = np.ascontiguousarray(
+            x1_scale_fp32[..., :, :, None] * x2_scale_fp32[..., None, :, :]
+        )
+        scale_base = block_scale.ctypes.data
+        scale_row_stride = group_count * n_groups
+        scale_batch_stride = m_groups * scale_row_stride
+        threads = _golden_threads(batches * m * n, 16, 8)
+        y = np.empty(batch_shape + (m, n), dtype=np.float32)
+        y_address = y.ctypes.data
+    else:
+        x1_scale_m = x1_scale_fp32
+        if group_size_m != 1:
+            x1_scale_m = np.repeat(x1_scale_m, group_size_m, axis=-2)
+        x1_scale_m = x1_scale_m[..., :m, :]
+        x2_scale_n = np.repeat(x2_scale_fp32, group_size_n, axis=-1)[..., :n]
+        allocate = np.empty if group_count else np.zeros
+        y = allocate(batch_shape + (m, n), dtype=np.float32)
+        partial = np.empty_like(y) if group_count > 1 else y
     # Keep the dot product at its own batch shape. Scales may add batch dimensions.
-    dot_shape = np.broadcast_shapes(x1.shape[:-2], x2.shape[:-2]) + (m, n)
-    dot = None if int8_tiles else np.empty(dot_shape, dtype=np.float32)
+    dot = None if int8_tiles else np.empty(dot_batch + (m, n), dtype=np.float32)
     for k_idx in range(group_count):
         k_start = k_idx * group_size_k
         k_end = min(k_start + group_size_k, k)
         x1_block = x1[..., k_start:k_end]
         x2_block = x2[..., k_start:k_end, :]
         if int8_tiles:
-            dot = _fast_int_matmul(x1_block, x2_block).astype(np.float32)
+            dot = _fast_int_matmul(x1_block, x2_block, fp32_output=True)
+        elif use_hif8_cube:
+            _hif8_perblock_cube_matmul(x1_block, x2_block, dot)
         else:
             np.matmul(x1_block, x2_block, out=dot)
 
+        if backend is not None:
+            backend.qbmm_accumulate_block(
+                dot.ctypes.data,
+                scale_base + k_idx * n_groups * block_scale.itemsize,
+                y_address,
+                batches,
+                m,
+                n,
+                group_size_m,
+                group_size_n,
+                scale_row_stride,
+                scale_batch_stride,
+                bool(k_idx),
+                threads,
+            )
+            continue
         # Reuse the scaled product buffer for the scale and keep both FP32 roundings.
         block_output = partial if k_idx else y
         np.multiply(
@@ -810,24 +1827,58 @@ class _Fp16Golden(np.ndarray):
         return flat
 
 
+def _cast_fp16_native(out, cast):
+    rounded = np.empty(out.shape, dtype=np.float16)
+    scratch = np.empty(min(out.size, _OUTPUT_CHUNK_SIZE), dtype=np.intp)
+    boundary_indices = []
+    src, dst, indices = out.ctypes.data, rounded.ctypes.data, scratch.ctypes.data
+    for start in range(0, out.size, scratch.size):
+        count = cast(
+            src + start * out.itemsize,
+            dst + start * rounded.itemsize,
+            min(scratch.size, out.size - start),
+            indices,
+        )
+        if count:
+            boundary_indices.append(start + scratch[:count])
+    if boundary_indices:
+        rounded = rounded.view(_Fp16Golden)
+        rounded.overflow_boundary_indices = np.concatenate(boundary_indices)
+    return rounded
+
+
 def _cast_epilogue_output(out, y_dtype):
     if y_dtype == "float32":
         return out
+    if (
+        y_dtype == "float16"
+        and out.dtype == np.float32
+        and out.size >= 1 << 17
+        and out.flags.c_contiguous
+    ):
+        backend = _load_golden_backend(build_if_missing=False)
+        if backend is not None and backend.supports_fp16:
+            return _cast_fp16_native(out, backend.qbmm_cast_f32_to_f16)
     with np.errstate(over="ignore"):
         rounded = _util.cast_output_dtype(out, y_dtype)
     if y_dtype == "float16" and out.dtype in (np.float32, np.float64):
-        # Save only positions whose pre-cast magnitudes are inside the window.
+        # Only the largest finite FP16 value and infinity straddle the boundary.
         boundary_indices = []
+        codes = rounded.ravel().view(np.uint16)
         flat = out.ravel()
         for start in range(0, flat.size, _OUTPUT_CHUNK_SIZE):
             end = start + _OUTPUT_CHUNK_SIZE
-            magnitude = np.abs(flat[start:end])
-            indices = np.flatnonzero(
-                (magnitude >= _FP16_OVERFLOW_THRESHOLD - _FP16_OVERFLOW_WINDOW)
-                & (magnitude <= _FP16_OVERFLOW_THRESHOLD + _FP16_OVERFLOW_WINDOW)
-            )
+            magnitudes = codes[start:end] & 0x7FFF
+            candidates = np.flatnonzero((magnitudes == 0x7BFF) | (magnitudes == 0x7C00))
+            if not candidates.size:
+                continue
+            magnitude = np.abs(flat[start + candidates])
+            near_boundary = (
+                magnitude >= _FP16_OVERFLOW_THRESHOLD - _FP16_OVERFLOW_WINDOW
+            ) & (magnitude <= _FP16_OVERFLOW_THRESHOLD + _FP16_OVERFLOW_WINDOW)
+            indices = candidates[near_boundary]
             if indices.size:
-                boundary_indices.append(indices + start)
+                boundary_indices.append(start + indices)
         if boundary_indices:
             rounded = np.ascontiguousarray(rounded).view(_Fp16Golden)
             rounded.overflow_boundary_indices = np.concatenate(boundary_indices)
@@ -835,6 +1886,14 @@ def _cast_epilogue_output(out, y_dtype):
 
 
 def _cast_fixpipe_fp16(out):
+    if out.dtype == np.float32 and out.size >= 1 << 17 and out.flags.c_contiguous:
+        backend = _load_golden_backend(build_if_missing=False)
+        if backend is not None and backend.supports_fp16:
+            rounded = np.empty(out.shape, dtype=np.float16)
+            backend.qbmm_cast_f32_to_f16(
+                out.ctypes.data, rounded.ctypes.data, out.size, None
+            )
+            return rounded
     return np.clip(out, -_FP16_MAX, _FP16_MAX).astype(np.float16)
 
 
@@ -862,9 +1921,17 @@ def compute_tc(
         x2_scale, dtype=np.float32
     )
     if pertoken_scale is not None:
-        out = out * np.asarray(pertoken_scale, dtype=np.float32)
+        pertoken_scale = np.asarray(pertoken_scale, dtype=np.float32)
+        if np.broadcast_shapes(out.shape, pertoken_scale.shape) == out.shape:
+            np.multiply(out, pertoken_scale, out=out)
+        else:
+            out = out * pertoken_scale
     if vector_bias is not None:
-        out = out + np.asarray(vector_bias, dtype=np.float32)
+        vector_bias = np.asarray(vector_bias, dtype=np.float32)
+        if np.broadcast_shapes(out.shape, vector_bias.shape) == out.shape:
+            np.add(out, vector_bias, out=out)
+        else:
+            out = out + vector_bias
     if y_dtype == "float16" and saturate_fp16:
         return _cast_fixpipe_fp16(out)
     return _cast_epilogue_output(out, y_dtype)
@@ -872,7 +1939,7 @@ def compute_tc(
 
 def compute_requant(matmul_out, x2_scale, offset):
     """Round and clamp the scaled Cube output to S9 before adding the offset."""
-    out = _util.f32_2_s9(matmul_out.astype(np.float32) * x2_scale)
+    out = _util.f32_2_s9(matmul_out.astype(np.float32, copy=False) * x2_scale)
     if offset is not None:
         out = out + _util.f32_2_s9(offset)
     return np.clip(out, -128, 127).astype(np.int8)
@@ -919,9 +1986,7 @@ def qbmmv3_kernel_compute(
     """
     # 获取 scale 的原始 dtype（用于判断是否需要 _util.scale_generate）
     scale_dtype = declared_scale_dtype or (
-        kwargs["scale_dtype"]
-        if "scale_dtype" in kwargs
-        else _util.dtype_to_str(scale.dtype)
+        kwargs["scale_dtype"] if "scale_dtype" in kwargs else _dtype_name(scale.dtype)
     )
 
     # 获取输出 dtype
@@ -940,9 +2005,9 @@ def qbmmv3_kernel_compute(
         ]
 
     # 转换 dtype 为字符串
-    x1_dtype = declared_x1_dtype or _util.dtype_to_str(x1.dtype)
-    x2_dtype = _util.dtype_to_str(x2.dtype)
-    bias_dtype = _util.dtype_to_str(bias.dtype) if bias is not None else None
+    x1_dtype = declared_x1_dtype or _dtype_name(x1.dtype)
+    x2_dtype = _dtype_name(x2.dtype)
+    bias_dtype = _dtype_name(bias.dtype) if bias is not None else None
 
     # 准备 scale（MX 模式不转 float32）
     x2_scale = (
@@ -953,7 +2018,7 @@ def qbmmv3_kernel_compute(
     x1_scale = pertoken_scale
     x1_scale_dtype = declared_x1_scale_dtype
     if x1_scale is not None and x1_scale_dtype is None:
-        x1_scale_dtype = _util.dtype_to_str(x1_scale.dtype)
+        x1_scale_dtype = _dtype_name(x1_scale.dtype)
 
     group_sizes = _extract_group_size_fields(group_size)
     if (
@@ -1072,6 +2137,10 @@ def qbmmv3_kernel_compute(
     )
 
     # 根据量化模式分发计算
+    use_hif8_cube = (
+        x1_dtype == x2_dtype == "hifloat8"
+        and kwargs.get("short_soc_version") == "Ascend950"
+    )
     if quant_mode == "G-G":
         y = compute_mx(
             x1,
@@ -1098,6 +2167,7 @@ def qbmmv3_kernel_compute(
             transpose_x2,
             y_dtype,
             bias,
+            use_hif8_cube=use_hif8_cube,
         )
         return [y]
 
@@ -1140,19 +2210,26 @@ def qbmmv3_kernel_compute(
                 uses_int8_cube,
                 y_dtype,
                 kernel_tiling,
+                use_hif8_cube=use_hif8_cube,
             )
         ]
 
     cube_bias = None if is_bias_vec else bias
     if uses_int8_cube:
-        matmul_out = _int8_cube_matmul(x1, x2, cube_bias)
+        matmul_out = _int8_cube_matmul(
+            x1, x2, cube_bias, fp32_output=y_dtype != "int32"
+        )
     elif is_int_matmul:
-        matmul_out = _fast_int_matmul(x1, x2)
+        matmul_out = _fast_int_matmul(
+            x1, x2, fp32_output=y_dtype != "int32" and cube_bias is None
+        )
         if cube_bias is not None:
             matmul_out = matmul_out + cube_bias
     else:
         a, b = _operand_to_fp32(x1), _operand_to_fp32(x2)
-        if (
+        if use_hif8_cube:
+            matmul_out = _hif8_cube_matmul(a, b, cube_bias)
+        elif (
             quant_mode == "K-C"
             and y_dtype == "float16"
             and x1.ndim == x2.ndim == 2
@@ -1210,12 +2287,16 @@ def qbmmv3_kernel_compute(
 
 def _out_shape(out):
     """从 out tensor 获取 output shape（用于 determine_quant_mode 推断 M/N）。"""
-    if out is None:
-        return ()
-    (out_np,) = _util.to_numpy(out)
-    if out_np is not None:
-        return (out_np.shape,)
-    return ()
+    return (tuple(out.shape),) if out is not None else ()
+
+
+def _decode_golden_scale(scale, offset, out_dtype):
+    """Decode the scale and read a packed offset only for requantization."""
+    if scale is None or _dtype_name(scale.dtype) not in ("uint64", "int64"):
+        return scale, offset, None
+    if out_dtype == "int8":
+        offset = _util.u64_to_offset(scale)
+    return _util.u64_to_deq_scale(scale), offset, scale.dtype.name
 
 
 def _kernel_qbmm(
@@ -1235,16 +2316,13 @@ def _kernel_qbmm(
     **kwargs,
 ):
     """调 kernel golden 做核心计算，返回 numpy 结果。"""
-    temp_kwargs = dict(kwargs)
     if out_dtype:
-        temp_kwargs["output_dtypes"] = [out_dtype]
+        kwargs["output_dtypes"] = [out_dtype]
     if scale_np is not None:
-        temp_kwargs["scale_dtype"] = declared_scale_dtype or _util.dtype_to_str(
-            scale_np.dtype
-        )
+        kwargs["scale_dtype"] = declared_scale_dtype or _dtype_name(scale_np.dtype)
     if out_shapes:
-        temp_kwargs["output_shapes"] = out_shapes
-        temp_kwargs["output_ori_shapes"] = out_shapes
+        kwargs["output_shapes"] = out_shapes
+        kwargs["output_ori_shapes"] = out_shapes
     return qbmmv3_kernel_compute(
         x1_np,
         x2_np,
@@ -1256,7 +2334,7 @@ def _kernel_qbmm(
         transpose_x1=transpose_x1,
         transpose_x2=transpose_x2,
         group_size=group_size,
-        **temp_kwargs,
+        **kwargs,
     )[0]
 
 
@@ -1307,7 +2385,7 @@ def _customize_inputs_impl(
     for tensor in [x1, x2, scale, pertoken_scale]:
         if tensor is None:
             continue
-        cleaned = _util.sanitize_e8m0_scale(tensor, testcase_name)
+        cleaned = _sanitize_e8m0_scale(tensor, testcase_name)
         if cleaned is not tensor:
             _util.write_back(tensor, cleaned)
 
@@ -1601,9 +2679,16 @@ class QuantBatchMatmulV3TestSpec:
         input_formats = kwargs.get("input_formats", ())
         input_ori_shapes = kwargs.get("input_ori_shapes", ())
 
-        if len(input_formats) > 1 and input_formats[1] == "FRACTAL_NZ":
+        if is_nz(input_formats, 1):
             ori_shape = input_ori_shapes[1] if len(input_ori_shapes) > 1 else None
-            x2 = _util.nz_to_nd(x2, ori_shape)
+            is_hif4 = (
+                kwargs.get("scale_dtype") == HIF4_SCALE_DTYPE
+                or HIF4_SCALE_DTYPE in kwargs.get("input_dtypes", ())[2:3]
+            )
+            if is_hif4:
+                x2 = _kernel_hif4_weight_nz_to_nd(x2, ori_shape)
+            else:
+                x2 = _util.nz_to_nd(x2, ori_shape)
 
         if (
             len(input_formats) > 2
@@ -1662,18 +2747,19 @@ class QuantBatchMatmulV3TestSpec:
             return x1, x2, scale, offset, bias, pertoken_scale
 
         # 清洗 E8M0 NaN
-        x1 = _util.sanitize_e8m0_scale(x1, testcase_name)
-        x2 = _util.sanitize_e8m0_scale(x2, testcase_name)
-        scale = _util.sanitize_e8m0_scale(scale, testcase_name)
-        pertoken_scale = _util.sanitize_e8m0_scale(pertoken_scale, testcase_name)
+        x1 = _sanitize_e8m0_scale(x1, testcase_name)
+        x2 = _sanitize_e8m0_scale(x2, testcase_name)
+        scale = _sanitize_e8m0_scale(scale, testcase_name)
+        pertoken_scale = _sanitize_e8m0_scale(pertoken_scale, testcase_name)
 
         # UINT64 scale 生成
         if scale.dtype in ("uint64", "int64"):
             deq_scale_shape = scale.shape
             scale_orig_dtype = scale.dtype
-            # 生成随机 scale
+            # The longest HiF8 network dot product is bounded by 32768 * 10**2.
+            scale_limit = 1 / 64
             fp32_deq_scale = np.random.uniform(
-                low=-5, high=5, size=deq_scale_shape
+                low=-scale_limit, high=scale_limit, size=deq_scale_shape
             ).astype(np.float32)
             uint32_deq_scale = _util.scale_generate(fp32_deq_scale).view(np.uint32)
 
@@ -1733,13 +2819,10 @@ class AclnnQuantMatmulV3TestSpec:
             x1, x2, scale, offset, bias
         )
 
-        # 2) UINT64 解码
-        deq_scale, u64_offset = _util.decode_u64_scale(scale_np)
-        # 4) dtype + output shape 推断
-        out_dtype = _util.dtype_to_str(out if out is not None else x1.dtype)
-        out_shapes = _out_shape(out)
-        if u64_offset is not None and out_dtype == "int8":
-            offset_np = u64_offset
+        out_dtype = _dtype_name(out.dtype if out is not None else x1.dtype)
+        deq_scale, offset_np, packed_dtype = _decode_golden_scale(
+            scale_np, offset_np, out_dtype
+        )
 
         # 5) 调 kernel golden
         return _kernel_qbmm(
@@ -1753,10 +2836,8 @@ class AclnnQuantMatmulV3TestSpec:
             transpose_x2=transposeX2,
             group_size=0,
             out_dtype=out_dtype,
-            out_shapes=out_shapes,
-            declared_scale_dtype=scale_np.dtype.name
-            if u64_offset is not None
-            else None,
+            out_shapes=_out_shape(out),
+            declared_scale_dtype=packed_dtype,
             **kwargs,
         )
 
@@ -1797,21 +2878,18 @@ class AclnnQuantMatmulV4TestSpec:
         out=None,
         **kwargs,
     ):
+        is_hif4 = HIF4_SCALE_DTYPE in kwargs.get("tensor_dtypes", ())[2:3]
+        if is_hif4 and is_nz(kwargs.get("tensor_formats", ()), 1):
+            x2 = aclnn_mx_nz_to_nd(x2, declared_dtype="hifloat4")
         x1_np, x2_np, scale_np, offset_np, pertoken_np, bias_np = _util.to_numpy(
             x1, x2, scale, offset, pertokenScaleOptional, bias
         )
-        is_hif4 = HIF4_SCALE_DTYPE in kwargs.get("tensor_dtypes", ())[2:3]
-        if is_hif4 and is_nz(kwargs.get("tensor_formats", ()), 1):
-            x2_np = aclnn_mx_nz_to_nd(x2, declared_dtype="hifloat4")
 
-        deq_scale, u64_offset = _util.decode_u64_scale(scale_np)
-        out_dtype = _util.dtype_to_str(out if out is not None else x1.dtype)
-        out_shapes = _out_shape(out)
-        if u64_offset is not None and out_dtype == "int8":
-            offset_np = u64_offset
-        declared_scale_dtype = HIF4_SCALE_DTYPE if is_hif4 else None
-        if u64_offset is not None:
-            declared_scale_dtype = scale_np.dtype.name
+        out_dtype = _dtype_name(out.dtype if out is not None else x1.dtype)
+        deq_scale, offset_np, packed_dtype = _decode_golden_scale(
+            scale_np, offset_np, out_dtype
+        )
+        declared_scale_dtype = packed_dtype or (HIF4_SCALE_DTYPE if is_hif4 else None)
 
         return _kernel_qbmm(
             x1_np,
@@ -1824,7 +2902,7 @@ class AclnnQuantMatmulV4TestSpec:
             transpose_x2=transposeX2,
             group_size=0,
             out_dtype=out_dtype,
-            out_shapes=out_shapes,
+            out_shapes=_out_shape(out),
             declared_scale_dtype=declared_scale_dtype,
             **kwargs,
         )
@@ -1879,10 +2957,6 @@ class AclnnQuantMatmulWeightNzTestSpec:
         out=None,
         **kwargs,
     ):
-        x1_np, x2_np, x2Scale_np, x2Offset_np, bias_np, x1Scale_np = _util.to_numpy(
-            x1, x2, x2Scale, x2Offset, bias, x1Scale
-        )
-
         # Quantization mode and NZ tile geometry use the types declared
         # before TTK promotes the numerical arrays.
         declared_dtypes = (
@@ -1890,7 +2964,7 @@ class AclnnQuantMatmulWeightNzTestSpec:
             or ()
         )
         x1_dtype, weight_dtype, x1_scale_dtype, scale_dtype = (
-            _util.dtype_to_str(
+            _dtype_name(
                 declared_dtypes[i] if i < len(declared_dtypes) else tensor.dtype
             )
             if tensor is not None
@@ -1907,23 +2981,31 @@ class AclnnQuantMatmulWeightNzTestSpec:
             or weight_dtype in ("int8", "hifloat8", "float8_e4m3fn")
         )
         if is_nz(formats, 1) and decode_weight:
+            # Match ACLNN's implicit transpose using the original view strides.
+            # The NumPy conversion can materialize a contiguous copy.
+            strides = (
+                x2.stride()
+                if isinstance(x2, torch.Tensor)
+                else tuple(stride // x2.itemsize for stride in x2.strides)
+            )
+            if strides[-2:] == (1, x2.shape[-2]):
+                x2 = x2.swapaxes(-1, -2)
+                transposeX2 = not transposeX2
             # A8W4 preprocessing uses a 32-element row for the FP4 weight.
             weight_c0 = 32 if is_a8w4 else None
-            x2_np = aclnn_mx_nz_to_nd(
-                x2, declared_dtype=weight_dtype, weight_c0=weight_c0
-            )
+            x2 = aclnn_mx_nz_to_nd(x2, declared_dtype=weight_dtype, weight_c0=weight_c0)
         if is_mx and is_nz(formats, 3):
-            x2Scale_np = aclnn_mx_nz_to_nd(
-                x2Scale, scale=True, declared_dtype=scale_dtype
-            )
+            x2Scale = aclnn_mx_nz_to_nd(x2Scale, scale=True, declared_dtype=scale_dtype)
             if transposeX2:
-                x2Scale_np = np.swapaxes(x2Scale_np, -3, -2)
+                x2Scale = np.swapaxes(x2Scale, -3, -2)
 
-        deq_scale, u64_offset = _util.decode_u64_scale(x2Scale_np)
-        out_dtype = _util.dtype_to_str(out if out is not None else x1.dtype)
-        out_shapes = _out_shape(out)
-        if u64_offset is not None and out_dtype == "int8":
-            x2Offset_np = u64_offset
+        x1_np, x2_np, x2Scale_np, x2Offset_np, bias_np, x1Scale_np = _util.to_numpy(
+            x1, x2, x2Scale, x2Offset, bias, x1Scale
+        )
+        out_dtype = _dtype_name(out.dtype if out is not None else x1.dtype)
+        deq_scale, x2Offset_np, _ = _decode_golden_scale(
+            x2Scale_np, x2Offset_np, out_dtype
+        )
 
         return _kernel_qbmm(
             x1_np,
@@ -1936,7 +3018,7 @@ class AclnnQuantMatmulWeightNzTestSpec:
             transpose_x2=transposeX2,
             group_size=groupSize,
             out_dtype=out_dtype,
-            out_shapes=out_shapes,
+            out_shapes=_out_shape(out),
             declared_scale_dtype=scale_dtype,
             declared_x1_dtype=x1_dtype,
             declared_x1_scale_dtype=x1_scale_dtype,
@@ -1980,7 +3062,7 @@ class AclnnQuantMatmulWeightNzTestSpec:
             and is_nz(kwargs.get("tensor_formats", ()), 3)
         ):
             storage = storage_view(x2Scale)
-            cleaned = _util.sanitize_e8m0_scale(
+            cleaned = _sanitize_e8m0_scale(
                 storage, kwargs.get("testcase_name", "unknown")
             )
             if cleaned is not storage:
@@ -2054,11 +3136,14 @@ def _decode_fp4_carrier(arr, dtype_code, axis, expect_dim=None, *, force_packed=
         return arr
     ax = axis % arr.ndim
     if force_packed or arr.shape[ax] * 2 == expect_dim:
-        lo = _FP4_LUT[arr & 0x0F]
-        hi = _FP4_LUT[arr >> 4]
-        stacked = np.stack([lo, hi], axis=ax + 1)
         new_shape = arr.shape[:ax] + (arr.shape[ax] * 2,) + arr.shape[ax + 1 :]
-        return stacked.reshape(new_shape)
+        unpacked = np.empty(new_shape, dtype=np.float32)
+        middle = ax + 1
+        lanes = unpacked.reshape(arr.shape[:middle] + (2,) + arr.shape[middle:])
+        axis_prefix = (slice(None),) * middle
+        lanes[axis_prefix + (0,)] = _FP4_LUT[arr & 0x0F]
+        lanes[axis_prefix + (1,)] = _FP4_LUT[arr >> 4]
+        return unpacked
     if expect_dim == arr.shape[ax]:
         return _FP4_LUT[arr & 0x0F]
     raise ValueError(
@@ -2356,10 +3441,10 @@ class TorchNpuQuantMatmulTestSpec:
         # Preserve MX dispatch when E8M0 scale values are decoded to float32.
         declared_scale_dtype = None
         if scale_np is not None and _is_e8m0_dtype_hint(scale_dtype):
-            scale_np = _util.e8m0_to_float(scale_np)
+            scale_np = _decode_e8m0_scale(scale_np)
             declared_scale_dtype = "float8_e8m0"
         if pertoken_np is not None and _is_e8m0_dtype_hint(pertoken_scale_dtype):
-            pertoken_np = _util.e8m0_to_float(pertoken_np)
+            pertoken_np = _decode_e8m0_scale(pertoken_np)
 
         if fp4_packed_lastdim:
             x1_np = _decode_fp4_carrier(x1_np, x1_dtype, -1, force_packed=True)
@@ -2403,11 +3488,10 @@ class TorchNpuQuantMatmulTestSpec:
                 **kwargs,
             )
 
-        deq_scale, u64_offset = _util.decode_u64_scale(scale_np)
-        if u64_offset is not None:
-            declared_scale_dtype = scale_np.dtype.name
-            if out_dtype == "int8":
-                offset_np = u64_offset
+        deq_scale, offset_np, packed_dtype = _decode_golden_scale(
+            scale_np, offset_np, out_dtype
+        )
+        declared_scale_dtype = packed_dtype or declared_scale_dtype
 
         # 从 x1/x2 shape 推断 output shape（用于 determine_quant_mode 的 M/N）
         out_shapes = ((x1_np.shape[-2], x2_np.shape[-1]),) if x1_np.ndim >= 2 else ()
@@ -2422,7 +3506,7 @@ class TorchNpuQuantMatmulTestSpec:
             and scale_np.dtype == np.float32
             and (
                 int8_uses_encoded_scale
-                or _util.dtype_to_str(x1_np.dtype) in PERBLOCK_INPUT_DTYPE
+                or _dtype_name(x1_np.dtype) in PERBLOCK_INPUT_DTYPE
             )
         )
         if out_dtype == "float16" and int8_uses_encoded_scale and encode_float_scale:
@@ -2553,7 +3637,7 @@ class AclnnQuantMatmulV5TestSpec:
         )
         scale_dtype = None
         if x2Scale is not None:
-            scale_dtype = _util.dtype_to_str(
+            scale_dtype = _dtype_name(
                 declared_dtypes[3] if len(declared_dtypes) > 3 else x2Scale.dtype
             )
         if out is not None and 0 in out.shape:
@@ -2583,10 +3667,8 @@ class AclnnQuantMatmulV5TestSpec:
             a = _util.unpack_int32_to_int4(a, -1)
             b = _util.unpack_int32_to_int4(b, -1)
 
-        deq_scale, packed_offset = _util.decode_u64_scale(scale)
-        out_dtype = _util.dtype_to_str(out if out is not None else x1.dtype)
-        if packed_offset is not None and out_dtype == "int8":
-            offset = packed_offset
+        out_dtype = _dtype_name(out.dtype if out is not None else x1.dtype)
+        deq_scale, offset, _ = _decode_golden_scale(scale, offset, out_dtype)
         return _kernel_qbmm(
             a,
             b,
