@@ -13,6 +13,8 @@
  * \brief
  */
 
+#define CONV_TPL_ASWT_DISABLE
+
 #include "../inc/macro.h"
 #if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202) && !defined(KERNELUT)
 #include "../conv2d_v2/conv2d_v2_common_tilingdata.h"
