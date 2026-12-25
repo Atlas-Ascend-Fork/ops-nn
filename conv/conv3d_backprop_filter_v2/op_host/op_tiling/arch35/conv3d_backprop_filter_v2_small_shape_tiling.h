@@ -11,7 +11,8 @@
 /*!
  * \file conv3d_backprop_filter_v2_small_shape_tiling.h
  * \brief 小shape模板tiling：核间不切K、每核单轮搬入/计算/搬出(calRound_=1)、核内无GM累加；
- *        准入 group=1/pad=0/stride=1/dilation=1 且 batch*dout*ho*wo<=SINGLE_BLOCK_ADD_THRESHOLD。
+ *        准入 group=1/H,W向pad<=1(通用切K模板<=3)/H,W向stride<=2/D向pad=0,D向stride=1/dilation=1 且
+ *        batch*dout*ho*wo<=SINGLE_BLOCK_ADD_THRESHOLD。
  */
 #ifndef CONV3D_DW_SMALL_SHAPE_TILING_H
 #define CONV3D_DW_SMALL_SHAPE_TILING_H
@@ -48,6 +49,12 @@ private:
     bool CheckSmallShapeAttrs() const;
 
     bool CheckSmallShapeSize() const;
+
+    bool CheckSmallShapeTiling() const;
+
+    bool SelectSmallShapeTemplate();
+
+    void ApplyKnowledgeBankTiling();
 
     uint64_t CalTotalCnt() const;
 };

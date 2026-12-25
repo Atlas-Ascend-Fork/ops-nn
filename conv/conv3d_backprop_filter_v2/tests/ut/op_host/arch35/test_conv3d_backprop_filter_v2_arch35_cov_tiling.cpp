@@ -2300,7 +2300,8 @@ static Conv3DBpFilterV2CovParam dw_cov_small_shape_cases[] = {
                              28,
                              "2 0 2 224 128 224 128 1 28 28 1 28 28 1 1 1 1 1 1 0 0 0 0 1 1 1 18816 4096 1 28 224 28 "
                              "65537 2097280 8388832 14680192 34603072 33686018 17829904 33554433 0 0 "},
-    Conv3DBpFilterV2CovParam{"ss960_fallback_hpad2",
+    // H/W向pad>1由通用切K模板承接（准入上界3），自然tiling落至TPL_SMALL_SHAPE_STREAMK
+    Conv3DBpFilterV2CovParam{"ss960_fp16_3x3_pad2_hwout_splitk",
                              "float16",
                              {1, 8, 1, 2, 2},
                              {1, 8, 1, 2, 2},
@@ -2327,10 +2328,111 @@ static Conv3DBpFilterV2CovParam dw_cov_small_shape_cases[] = {
                              ge::DT_UNDEFINED,
                              ge::DT_UNDEFINED,
                              ge::DT_FLOAT,
-                             0,
+                             3,
                              4,
                              "1 0 1 8 16 8 16 1 4 4 1 2 2 1 3 3 1 1 1 0 2 2 2 1 1 1 192 256 1 4 144 4 65537 1048592 "
-                             "1048720 1048592 34603072 33686018 17829904 33554433 0 0 "},
+                             "1048720 1048592 34603072 33686018 17829904 33554433 0 0 ",
+                             50331648},
+    // H/W向pad超过准入上界3：拒绝并回退stream_k
+    Conv3DBpFilterV2CovParam{"ss960_fallback_hpad4",
+                             "float16",
+                             {1, 8, 1, 2, 2},
+                             {1, 8, 1, 2, 2},
+                             {16, 8, 1, 3, 3},
+                             {16, 8, 1, 3, 3},
+                             {1, 16, 1, 8, 8},
+                             {1, 16, 1, 8, 8},
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             {1, 1, 1, 1, 1},
+                             {0, 0, 4, 4, 4, 4},
+                             {1, 1, 1, 1, 1},
+                             1,
+                             "NCDHW",
+                             "VALID",
+                             false,
+                             true,
+                             {0, 0, 0, 0, 0},
+                             "9201",
+                             ge::DT_UNDEFINED,
+                             ge::DT_UNDEFINED,
+                             ge::DT_FLOAT,
+                             0,
+                             8,
+                             "1 0 1 8 16 8 16 1 8 8 1 2 2 1 3 3 1 1 1 0 4 4 4 1 1 1 128 256 1 8 144 8 65537 1048592 "
+                             "1048720 1048592 34603072 33686018 17829904 33554433 0 0 ",
+                             50331648},
+    // 3x3且H向pad>=kh：首输出行批次的B侧窗口整行落在padding内（loadRows为0），准入拒绝后回退stream_k，
+    // 不下发TPL_SMALL_SHAPE_STREAMK
+    Conv3DBpFilterV2CovParam{"ss960_fallback_3x3_hpad3",
+                             "float16",
+                             {1, 8, 1, 60, 18},
+                             {1, 8, 1, 60, 18},
+                             {16, 8, 1, 3, 3},
+                             {16, 8, 1, 3, 3},
+                             {1, 16, 1, 64, 16},
+                             {1, 16, 1, 64, 16},
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             {1, 1, 1, 1, 1},
+                             {0, 0, 3, 3, 0, 0},
+                             {1, 1, 1, 1, 1},
+                             1,
+                             "NCDHW",
+                             "VALID",
+                             false,
+                             true,
+                             {0, 0, 0, 0, 0},
+                             "9201",
+                             ge::DT_UNDEFINED,
+                             ge::DT_UNDEFINED,
+                             ge::DT_FLOAT,
+                             0,
+                             64,
+                             "1 0 1 8 16 8 16 1 64 16 1 60 18 1 3 3 1 1 1 0 3 0 0 1 1 1 864 256 1 16 144 16 "
+                             "65537 1048592 1048720 1048592 34603072 33686018 17829904 33554433 0 0 ",
+                             50331648},
+    // H/W向pad>1但自然tiling落至基座小shape模板（基本块数占满核数、不切K）：基座模板仅支持pad<=1，回退stream_k
+    Conv3DBpFilterV2CovParam{"ss960_fallback_base_hpad2",
+                             "bfloat16",
+                             {16, 512, 1, 8, 8},
+                             {16, 512, 1, 8, 8},
+                             {512, 512, 1, 3, 3},
+                             {512, 512, 1, 3, 3},
+                             {16, 512, 1, 10, 10},
+                             {16, 512, 1, 10, 10},
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             {1, 1, 1, 1, 1},
+                             {0, 0, 2, 2, 2, 2},
+                             {1, 1, 1, 1, 1},
+                             1,
+                             "NCDHW",
+                             "VALID",
+                             false,
+                             true,
+                             {0, 0, 0, 0, 0},
+                             "9201",
+                             ge::DT_UNDEFINED,
+                             ge::DT_UNDEFINED,
+                             ge::DT_FLOAT,
+                             0,
+                             64,
+                             "16 0 16 512 512 512 512 1 10 10 1 8 8 1 3 3 1 1 1 0 2 2 2 1 1 1 2048 32768 10 10 144 100 "
+                             "65537 4194560 16777360 1048832 34603072 33685762 34607120 2 0 0 ",
+                             16777216},
     Conv3DBpFilterV2CovParam{"ss960_fallback_strideh3",
                              "float16",
                              {1, 8, 1, 12, 6},
@@ -2673,15 +2775,23 @@ TEST(Conv3DBackpropFilterV2SmallShapeUnitTest, checkSmallShapeAttrsSizeAndCapabl
     EXPECT_FALSE(checkAttrs([](SmallShapeTiling& t) { t.runInfo_.groups = 2; }));
     EXPECT_FALSE(checkAttrs([](SmallShapeTiling& t) { t.runInfo_.pad_f = 1; }));
     EXPECT_FALSE(checkAttrs([](SmallShapeTiling& t) { t.runInfo_.pad_b = 1; }));
-    EXPECT_FALSE(checkAttrs([](SmallShapeTiling& t) { t.runInfo_.pad_u = 2; }));
-    EXPECT_FALSE(checkAttrs([](SmallShapeTiling& t) { t.runInfo_.pad_d = 2; }));
-    EXPECT_FALSE(checkAttrs([](SmallShapeTiling& t) { t.runInfo_.pad_l = 2; }));
-    EXPECT_FALSE(checkAttrs([](SmallShapeTiling& t) { t.runInfo_.pad_r = 2; }));
+    EXPECT_FALSE(checkAttrs([](SmallShapeTiling& t) { t.runInfo_.pad_u = 4; }));
+    EXPECT_FALSE(checkAttrs([](SmallShapeTiling& t) { t.runInfo_.pad_d = 4; }));
+    EXPECT_FALSE(checkAttrs([](SmallShapeTiling& t) { t.runInfo_.pad_l = 4; }));
+    EXPECT_FALSE(checkAttrs([](SmallShapeTiling& t) { t.runInfo_.pad_r = 4; }));
     EXPECT_TRUE(checkAttrs([](SmallShapeTiling& t) {
         t.runInfo_.pad_u = 1;
         t.runInfo_.pad_d = 1;
         t.runInfo_.pad_l = 1;
         t.runInfo_.pad_r = 1;
+    }));
+    // H/W向pad上界3：覆盖7x7/stride2等same-padding场景（same pad=3）
+    EXPECT_TRUE(checkAttrs([](SmallShapeTiling& t) {
+        t.runInfo_.kh = 7;
+        t.runInfo_.pad_u = 3;
+        t.runInfo_.pad_d = 3;
+        t.runInfo_.pad_l = 3;
+        t.runInfo_.pad_r = 3;
     }));
     EXPECT_FALSE(checkAttrs([](SmallShapeTiling& t) { t.runInfo_.stride_d = 2; }));
     EXPECT_FALSE(checkAttrs([](SmallShapeTiling& t) { t.runInfo_.stride_h = 3; }));
@@ -2701,6 +2811,28 @@ TEST(Conv3DBackpropFilterV2SmallShapeUnitTest, checkSmallShapeAttrsSizeAndCapabl
     EXPECT_FALSE(checkAttrs([](SmallShapeTiling& t) {
         t.runInfo_.kh = 1;
         t.runInfo_.pad_d = 1;
+    }));
+    // H向pad>=kh（kh>1）：pad放宽至3后首/末批窗口可整行落在padding内，须拒绝
+    EXPECT_FALSE(checkAttrs([](SmallShapeTiling& t) {
+        t.runInfo_.kh = 2;
+        t.runInfo_.pad_u = 2;
+    }));
+    EXPECT_FALSE(checkAttrs([](SmallShapeTiling& t) {
+        t.runInfo_.kh = 2;
+        t.runInfo_.pad_d = 3;
+    }));
+    EXPECT_FALSE(checkAttrs([](SmallShapeTiling& t) { t.runInfo_.pad_u = 3; }));
+    EXPECT_FALSE(checkAttrs([](SmallShapeTiling& t) { t.runInfo_.pad_d = 3; }));
+    EXPECT_TRUE(checkAttrs([](SmallShapeTiling& t) {
+        t.runInfo_.kh = 2;
+        t.runInfo_.pad_u = 1;
+        t.runInfo_.pad_d = 1;
+    }));
+    // 非对称pad仅约束单侧：pad_u=0/pad_d=3均小于kh=7，应放通
+    EXPECT_TRUE(checkAttrs([](SmallShapeTiling& t) {
+        t.runInfo_.kh = 7;
+        t.runInfo_.pad_u = 0;
+        t.runInfo_.pad_d = 3;
     }));
     EXPECT_TRUE(checkAttrs([](SmallShapeTiling& t) {
         t.runInfo_.batch = 2;

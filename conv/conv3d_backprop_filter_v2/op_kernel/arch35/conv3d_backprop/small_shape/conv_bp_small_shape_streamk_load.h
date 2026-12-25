@@ -12,7 +12,7 @@
  * \file conv_bp_small_shape_streamk_load.h
  * \brief LoadInStreamK模块（通用切K模板专用，小shape模板load.h零改动）：GM→L1双条Dn2Nz（MTE2阶段），
  *        多块驻留批装载，含fp32（b32分形）口径。布局（NCDHW，dnNum恒1——dk折叠进基本块轴、
- *        H/W向pad∈{0,1}/stride∈{1,2}、D向pad=0/stride=1、dilation=1下D向窗口恒有效）：
+ *        H/W向pad∈{0,1,2,3}/stride∈{1,2}、D向pad=0/stride=1、dilation=1下D向窗口恒有效）：
  *   A1(dedy)：源 [驻留批bKLen行×cout段]，相邻howo步长1、相邻cout步长dhwO；
  *             NZ目的 [cout16组][Kpad批行][C0]，Kpad=Ceil(bKLen,16)*16（与通用kal1_批装载同构）
  *   B1(fmap)：源本轮din平面内 [实装hiCopyLen*wi行×ciSlice]，相邻cin步长dhwI；

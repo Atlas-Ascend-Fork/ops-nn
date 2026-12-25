@@ -48,7 +48,7 @@ public:
         config_.dk = dw.dk;
         config_.hk = dw.hk;
         config_.wk = dw.wk;
-        // H/W向卷积步长与pad直传（host准入：H/W向stride∈{1,2}、pad∈{0,1}；D向pad=0/stride=1、
+        // H/W向卷积步长与pad直传（host准入：H/W向stride∈{1,2}、pad∈{0,1,2,3}；D向pad=0/stride=1、
         // dilation恒1——D向dinIdx=oIdx+dkIdx恒有效无须参数）
         config_.strideH = dw.strideH;
         config_.strideW = dw.strideW;

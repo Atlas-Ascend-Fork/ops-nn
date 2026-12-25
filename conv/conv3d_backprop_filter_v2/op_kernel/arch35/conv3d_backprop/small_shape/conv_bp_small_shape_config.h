@@ -11,7 +11,8 @@
 /*!
  * \file conv_bp_small_shape_config.h
  * \brief 小shape模板的公共常量、配置、共享上下文与工具函数。
- *        准入（host侧保证）：group=1、H/W向pad∈{0,1}/stride∈{1,2}（D向pad=0/stride=1）、dilation=1、
+ *        准入（host侧保证）：group=1、H/W向pad∈{0,1}（通用切K模板放宽至{0,1,2,3}）/stride∈{1,2}
+ *        （D向pad=0/stride=1）、dilation=1、
  *        batch*dout*ho*wo<=65536、fp16/bf16、x/dedy/y均为NCDHW、每核单基本块、baseN为hk*wk*16整倍。
  */
 
