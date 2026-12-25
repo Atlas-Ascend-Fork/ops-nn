@@ -298,8 +298,7 @@ public:
         self_ = self;
 
         isOneByOneKernelScenario = self_->ctx.convTilingData->kernelHxkernelW == 1 &&
-                                   !(AscendC::IsSameType<typename Intf::WeightT, hifloat8_t>::value) &&
-                                   !(AscendC::IsSameType<typename Intf::WeightT, fp8_e4m3fn_t>::value);
+                                   self_->ctx.singleCoreCi <= ND2NZ_SRC_DVALUE_MAX;
     }
 
     __aicore__ inline void LoadBL1() { LoadBL1(self_->ctx.kBL1Iter, self_->ctx.nBL1Iter); }
@@ -385,7 +384,7 @@ private:
             intriParams.dValue = kBL1Iter == self_->ctx.maxKBL1Iter ? self_->ctx.kBL1Tail :
                                                                       self_->ctx.convTilingData->kBL1;
             intriParams.srcNdMatrixStride = 0;
-            intriParams.srcDValue = self_->ctx.convTilingData->orgCi / self_->ctx.convTilingData->groups;
+            intriParams.srcDValue = self_->ctx.singleCoreCi;
             intriParams.dstNzC0Stride = self_->ctx.convTilingData->nBL1;
             intriParams.dstNzNStride = 1;
             intriParams.dstNzMatrixStride = 0;

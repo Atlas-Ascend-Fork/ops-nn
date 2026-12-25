@@ -217,8 +217,6 @@ public:
 
         // kd*kh*kw == 1 时权重在 GM 上退化为 [cout, cin] 的 ND 矩阵，BL1 可直接用 Nd2Nz 搬运，无需 Dn2Nz 绕行
         isOneByOneKernelScenario = self_->ctx.convTilingData->kernelHxkernelWxkernelD == 1 &&
-                                   !(AscendC::IsSameType<typename Intf::WeightT, hifloat8_t>::value) &&
-                                   !(AscendC::IsSameType<typename Intf::WeightT, fp8_e4m3fn_t>::value) &&
                                    self_->ctx.singleCoreCi <= ND2NZ_SRC_DVALUE_MAX;
     }
 
