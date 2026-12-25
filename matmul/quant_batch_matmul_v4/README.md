@@ -11,7 +11,7 @@
 | <term>Atlas推理系列产品</term> | × |
 | <term>Atlas训练系列产品</term> | × |
 | <term>KirinX90处理器系列产品</term> | √ |
-| <term>Kirin9030处理器系列产品</term> | × |
+| <term>Kirin9030处理器系列产品</term> | √ |
 
 ## 功能说明
 
@@ -118,7 +118,7 @@
       y = (x1@(x2 * \mathrm{x2\_scale})) * \mathrm{y\_scale}
       $$
 
-  - <term>KirinX90处理器系列产品</term>：
+  - <term>KirinX90处理器系列产品</term>、<term>Kirin9030处理器系列产品</term>：
 
     - x1为INT8，x2为INT4（FRACTAL_Z格式），x1_scale为FLOAT32，x2_scale为UINT64，可选参数bias的数据类型为FLOAT16，y为FLOAT16。按K方向分组缩放并累加，未提供bias时取0：
 
@@ -149,7 +149,9 @@
 
 ## 约束说明
 
-- 不支持空Tensor。
+- 空Tensor支持情况：
+  - <term>Ascend 950PR&950DT系列产品</term>：全量化场景下支持空Tensor，当x1为m=0或x2为n=0的空Tensor时，输出为空Tensor（x2为FRACTAL_NZ格式时仅支持x1为m=0的空Tensor）；伪量化（A8W4）场景及其他空Tensor场景不支持。
+  - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>KirinX90处理器系列产品</term>、<term>Kirin9030处理器系列产品</term>：不支持空Tensor。
 - group_size须与量化模式匹配。M、N、K方向的分组编码方式为`group_size_k | (group_size_n << 16) | (group_size_m << 32)`，G-B和B-B模式分别按`[1, 128, 128]`和`[128, 128, 128]`编码。
 - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：INT8输入与INT4权重的逐通道量化场景group_size为0，分组量化场景为256。
 - <term>Ascend 950PR&950DT系列产品</term>：FLOAT8输入与FLOAT4权重的ND场景group_size为32。
@@ -187,7 +189,7 @@
     | FLOAT8_E4M3FN | FLOAT4_E2M1 | FLOAT8_E8M0 | FLOAT8_E8M0 | 不传入 | 不传入 | 不传入或BFLOAT16、FLOAT16 | BFLOAT16、FLOAT16 |
     | FLOAT8_E4M3FN | FLOAT4_E2M1 | 不传入 | BFLOAT16、FLOAT16 | 不传入 | UINT64 | 不传入 | BFLOAT16、FLOAT16 |
 
-  - <term>KirinX90处理器系列产品</term>：
+  - <term>KirinX90处理器系列产品</term>、<term>Kirin9030处理器系列产品</term>：
 
     | x1 | x2 | x1_scale | x2_scale | x2_offset | y_scale | bias | y_offset | y |
     | --- | --- | --- | --- | --- | --- | --- | --- | --- |

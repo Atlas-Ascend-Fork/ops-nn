@@ -13,7 +13,7 @@ English | [简体中文](./README.md)
 | <term>Atlas inference products</term> | × |
 | <term>Atlas training products</term> | × |
 | <term>Kirin X90 processor products</term> | √ |
-| <term>Kirin 9030 processor products</term> | × |
+| <term>Kirin 9030 processor products</term> | √ |
 
 ## Function
 
@@ -120,7 +120,7 @@ English | [简体中文](./README.md)
       y = (x1@(x2 * \mathrm{x2\_scale})) * \mathrm{y\_scale}
       $$
 
-  - <term>Kirin X90 processor products</term>:
+  - <term>Kirin X90 processor products</term> and <term>Kirin 9030 processor products</term>:
 
     - x1 is INT8, x2 is INT4 in FRACTAL_Z format, x1_scale is FLOAT32, x2_scale is UINT64, optional bias is FLOAT16, and y is FLOAT16. Scale and accumulate by K groups, treating omitted bias as 0:
 
@@ -151,7 +151,9 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
-- Empty tensors are not supported.
+- Empty tensor support:
+  - <term>Ascend 950PR&950DT products</term>: Full quantization supports empty tensors. When x1 is empty with m=0 or x2 is empty with n=0, the output is an empty tensor (when x2 is in FRACTAL_NZ format, only x1 being empty with m=0 is supported). Pseudo-quantization (A8W4) scenarios and other empty-tensor cases are not supported.
+  - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, <term>Kirin X90 processor products</term>, <term>Kirin 9030 processor products</term>: Empty tensors are not supported.
 - group_size must match the quantization mode. Group sizes along the M, N, and K dimensions are encoded as `group_size_k | (group_size_n << 16) | (group_size_m << 32)`. G-B and B-B modes use the encodings of `[1, 128, 128]` and `[128, 128, 128]`, respectively.
 - <term>Atlas A3 products</term> and <term>Atlas A2 products</term>: for INT8 inputs and INT4 weights, group_size is 0 for per-channel quantization and 256 for group quantization.
 - <term>Ascend 950PR&950DT products</term>: for FLOAT8 inputs and FLOAT4 weights in ND format, group_size is 32.
@@ -189,7 +191,7 @@ English | [简体中文](./README.md)
     | FLOAT8_E4M3FN | FLOAT4_E2M1 | FLOAT8_E8M0 | FLOAT8_E8M0 | Omitted | Omitted | Omitted or BFLOAT16, FLOAT16 | BFLOAT16, FLOAT16 |
     | FLOAT8_E4M3FN | FLOAT4_E2M1 | Omitted | BFLOAT16, FLOAT16 | Omitted | UINT64 | Omitted | BFLOAT16, FLOAT16 |
 
-  - <term>Kirin X90 processor products</term>:
+  - <term>Kirin X90 processor products</term> and <term>Kirin 9030 processor products</term>:
 
     | x1 | x2 | x1_scale | x2_scale | x2_offset | y_scale | bias | y_offset | y |
     | --- | --- | --- | --- | --- | --- | --- | --- | --- |
