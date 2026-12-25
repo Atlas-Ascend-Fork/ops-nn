@@ -11,8 +11,6 @@
 # ----------------------------------------------------------------------------
 
 
-import torch
-
 from atk.common.log import Logger
 from atk.configs.dataset_config import InputDataset
 from atk.tasks.api_execute import register
@@ -37,21 +35,34 @@ class FunctionSegsumApi(FunctionApi):
         input_x = input_data.kwargs["input"]
         rstd = input_data.kwargs["rstd"]
         gamma = input_data.kwargs["gamma"]
-        s_dim = input_dy.shape[-1]
         if self.device in ["cpu", "gpu"]:
-            input_x = input_x.float()
-            x_rstd = (input_x * rstd).to(input_dy.dtype)
-            dy_rstd = (input_dy * x_rstd).to(torch.float)
-            output1 = torch.sum(dy_rstd.reshape([-1, s_dim]), dim=0, keepdim=True)
-            output = (
-                (gamma * input_dy).float() * rstd
-                - torch.mean(
-                    (gamma * input_dy).float() * rstd.pow(3) * input_x,
-                    dim=-1,
-                    keepdim=True,
+            # Reference in float32 like tests/assets/golden.py: reduce over the whole gamma
+            # block for multi-dim gamma, keep dgamma in gamma's shape, no mid-way rounding.
+            dyCalc = input_dy.float()
+            xCalc = input_x.float()
+            gammaCalc = gamma.float()
+            rows = 1
+            for dim in rstd.shape:
+                rows *= dim
+            cols = 1
+            for dim in gamma.shape:
+                cols *= dim
+            xRows = xCalc.reshape(rows, cols)
+            gammaRow = gammaCalc.reshape(1, cols)
+            dyRows = dyCalc.reshape(rows, cols)
+            rstdRows = rstd.reshape(rows, 1)
+            dgamma = (dyRows * (xRows * rstdRows)).sum(0)
+            dx = (
+                (
+                    dyRows * gammaRow
+                    - xRows
+                    * rstdRows
+                    * (dyRows * gammaRow * (xRows * rstdRows)).mean(-1, keepdim=True)
                 )
-                * input_x
-            ).to(input_dy.dtype)
+                * rstdRows
+            ).reshape(input_x.shape)
+            output = dx.to(input_dy.dtype)
+            output1 = dgamma.reshape(gamma.shape)
         elif self.device == "npu":
             output, output1 = torch_npu.npu_rms_norm_backward(
                 input_dy, input_x, gamma, rstd
@@ -60,4 +71,4 @@ class FunctionSegsumApi(FunctionApi):
             raise ValueError(
                 f"Unsupported device '{self.device}' for aclnn_rms_norm_grad executor, expected 'cpu', 'gpu' or 'npu'"
             )
-        return output, output1.float().view(-1)
+        return output, output1.float()
