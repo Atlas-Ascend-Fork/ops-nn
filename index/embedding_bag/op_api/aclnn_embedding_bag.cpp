@@ -464,7 +464,7 @@ aclnnStatus aclnnEmbeddingBagGetWorkspaceSize(const aclTensor* weight, const acl
 
     if (!IsA5Platform() && (weight->IsEmpty() || indices->IsEmpty() || offsets->IsEmpty())) {
         // Only A2/A3 initialize the empty bag outputs; retain the legacy path on other architectures.
-        if (indices->IsEmpty() && GetCurrentPlatformInfo().GetCurNpuArch() == NpuArch::DAV_2201) {
+        if (indices->IsEmpty() && GetCurrentPlatformInfo().GetCurNpuArch() == Ops::Base::DAV_2201) {
             if (!FillEmptyBagOutput(output, uniqueExecutor.get()) ||
                 !FillEmptyBagOutput(bagSize, uniqueExecutor.get()) ||
                 !FillEmptyBagOutput(maxIndices, uniqueExecutor.get())) {

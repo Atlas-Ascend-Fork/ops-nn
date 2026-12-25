@@ -13,9 +13,9 @@
  * \brief embedding_dense_grad
  */
 
-#include "./arch35/embedding_dense_grad_base.h"
-#include "./arch35/embedding_dense_grad_full_load.h"
-#include "./arch35/embedding_dense_grad_regbase.h"
+#include "embedding_dense_grad_base.h"
+#include "embedding_dense_grad_full_load.h"
+#include "embedding_dense_grad_regbase.h"
 using namespace AscendC;
 using namespace EmbeddingDenseGrad;
 

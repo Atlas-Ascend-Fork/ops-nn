@@ -9,7 +9,7 @@
  */
 
 /*!
- * \file dequant_bias_apt.cpp
+ * \file dequant_bias.cpp
  * \brief DequantBias 算子 kernel 入口 (arch35 架构, apt 选编)
  *
  * 模板参数:
@@ -18,8 +18,8 @@
  *   DTYPE_BIAS_ID: bias 类型ID (0=fp32, 1=fp16, 2=bf16, 3=int32)
  */
 
-#include "arch35/dequant_bias_tiling_key_arch35.h"
-#include "arch35/dequant_bias_kernel.h"
+#include "dequant_bias_tiling_key_arch35.h"
+#include "dequant_bias_kernel.h"
 
 /* Bias type selector from tiling key parameter */
 template <uint64_t ID>

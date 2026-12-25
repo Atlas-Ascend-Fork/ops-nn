@@ -9,12 +9,12 @@
  */
 
 /*!
- * \file embedding_dense_grad_v2_apt.cpp
+ * \file embedding_dense_grad_v2.cpp
  * \brief embedding_dense_grad_v2 kernel
  */
 
-#include "v35/embedding_dense_grad_v2_struct.h"
-#include "v35/embedding_dense_grad_v2_regbase.h"
+#include "../v35/embedding_dense_grad_v2_struct.h"
+#include "../v35/embedding_dense_grad_v2_regbase.h"
 using namespace AscendC;
 using namespace EmbeddingDenseGradV2;
 

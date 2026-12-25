@@ -9,3 +9,9 @@
 # ----------------------------------------------------------------------------
 
 add_modules_sources(HOSTNAME ${OPHOST_NAME} MODE PRIVATE DIR ${CMAKE_CURRENT_SOURCE_DIR} OPTYPE embedding_bag ACLNNTYPE aclnn_exclude)
+
+add_kernel_sources(
+    KERNEL_SRC embedding_bag_apt.cpp
+    COMPUTE_UNITS dav_3510 dav_9201 dav_9202
+    AUTO_SYNC true
+)

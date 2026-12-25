@@ -28,6 +28,7 @@
 #include <vector>
 #include "base/err_msg.h"
 #include "log/log.h"
+#include "op_common/op_host/util/op_const_def.h"
 
 using namespace op;
 
@@ -81,7 +82,7 @@ static inline bool CheckFormat(const aclTensorList* subScalarV2Self, const aclTe
 static const std::initializer_list<ge::DataType>& GetDtypeSupportList()
 {
     auto subScalarV2Arch = GetCurrentPlatformInfo().GetCurNpuArch();
-    if (subScalarV2Arch == NpuArch::DAV_2201 || Ops::NN::AclnnUtil::IsRegbase(subScalarV2Arch)) {
+    if (subScalarV2Arch == Ops::Base::DAV_2201 || Ops::NN::AclnnUtil::IsRegbase(subScalarV2Arch)) {
         return ASCEND910BC_TENSOR_DTYPE_DTYPE_SUPPORT_LIST;
     } else {
         const std::string reason = "The operator is not implemented on SoC " +

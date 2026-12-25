@@ -25,6 +25,7 @@
 #include "opdev/make_op_executor.h"
 #include "../../foreach_utils/op_host/foreach_null_check_helper.h"
 #include "op_common/log/log.h"
+#include "op_common/op_host/util/op_const_def.h"
 
 using namespace op;
 
@@ -80,7 +81,7 @@ static inline bool CheckFormat(const aclTensorList* subScalarSelf, const aclTens
 static const std::initializer_list<ge::DataType>& GetDtypeSupportList()
 {
     auto subScalarArch = GetCurrentPlatformInfo().GetCurNpuArch();
-    if (subScalarArch == NpuArch::DAV_2201 || Ops::NN::AclnnUtil::IsRegbase(subScalarArch)) {
+    if (subScalarArch == Ops::Base::DAV_2201 || Ops::NN::AclnnUtil::IsRegbase(subScalarArch)) {
         return ASCEND910BC_TENSOR_DTYPE_DTYPE_SUPPORT_LIST;
     } else {
         OP_LOGE(ACLNN_ERR_RUNTIME_ERROR, "support for %s is not implemented",

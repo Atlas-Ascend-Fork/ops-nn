@@ -23,7 +23,7 @@ static constexpr size_t OUTPUT_VAR_INDEX = 0;
 static constexpr size_t OUTPUT_ACCUM_INDEX = 1;
 
 namespace ge {
-IMPLEMT_VERIFIER(InplaceApplyAdagrad, VerifyInplaceApplyAdagrad)
+static graphStatus VerifyInplaceApplyAdagrad(Operator& op)
 {
     const DataType varDtype = op.GetInputDesc(INPUT_VAR_INDEX).GetDataType();
     for (size_t inputIdx = INPUT_VAR_INDEX + 1; inputIdx < INPUT_NUM; ++inputIdx) {
@@ -33,7 +33,8 @@ IMPLEMT_VERIFIER(InplaceApplyAdagrad, VerifyInplaceApplyAdagrad)
     }
     return GRAPH_SUCCESS;
 }
-VERIFY_FUNC_REG(InplaceApplyAdagrad, VerifyInplaceApplyAdagrad);
+static const VerifyFuncRegister vf_register_inplace_apply_adagrad("InplaceApplyAdagrad",
+                                                                  COMMON_INFER_VERIFY_FUNC(VerifyInplaceApplyAdagrad));
 } // namespace ge
 
 namespace ops {
