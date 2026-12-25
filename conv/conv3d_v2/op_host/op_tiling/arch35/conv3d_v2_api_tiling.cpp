@@ -168,7 +168,6 @@ bool Conv3dTiling::CheckInputFormat()
     std::set<std::pair<ConvFormat, ConvFormat>> conv3dSupportFormatSet;
     if (platformInfo.npuArch == Ops::Base::DAV_9201 || platformInfo.npuArch == Ops::Base::DAV_9202) {
         conv3dSupportFormatSet = {{ConvFormat::NCDHW, ConvFormat::NCDHW},
-                                  {ConvFormat::NCDHW, ConvFormat::NDHWC},
                                   {ConvFormat::NDHWC, ConvFormat::DHWCN},
                                   {ConvFormat::NCDHW, ConvFormat::FRACTAL_Z_3D}};
     } else {
@@ -536,7 +535,6 @@ bool Conv3dTiling::CheckFormat()
     std::set<std::pair<ConvFormat, ConvFormat>> conv3dSupportFormatSet;
     if (platformInfo.npuArch == Ops::Base::DAV_9201) {
         conv3dSupportFormatSet = {{ConvFormat::NCDHW, ConvFormat::NCDHW},
-                                  {ConvFormat::NCDHW, ConvFormat::NDHWC},
                                   {ConvFormat::NDHWC, ConvFormat::DHWCN},
                                   {ConvFormat::NCDHW, ConvFormat::FRACTAL_Z_3D}};
     }

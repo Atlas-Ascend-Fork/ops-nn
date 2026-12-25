@@ -324,12 +324,6 @@ ge::graphStatus Conv3dBaseTilingV2::ParseGroupLegal()
         }
     }
 
-    if ((apiInputPlatformInfo_.npuArch == NpuArch::DAV_9201 || apiInputPlatformInfo_.npuArch == NpuArch::DAV_9202) &&
-        descInfo_.weightFormat == ge::FORMAT_NDHWC && oriShapeAttrInfo_.oriGroups != 1) {
-        OP_LOGE_FOR_INVALID_FORMAT(context_->GetNodeType(), "filter", "NDHWC", "NCDHW when groups is greater than 1");
-        return ge::GRAPH_FAILED;
-    }
-
     if (oriShapeAttrInfo_.oriGroups < 1 || static_cast<uint64_t>(oriShapeAttrInfo_.oriGroups) > MAX_GROUP_SHAPE) {
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
             context_->GetNodeType(), "groups", std::to_string(oriShapeAttrInfo_.oriGroups).c_str(),
