@@ -12,6 +12,9 @@
 #include "log/log.h"
 #include "ut_op_common.h"
 #include "infershape_case_executor.h"
+#include "register/op_impl_registry.h"
+#include "base/context_builder/op_infer_shape_context_builder.h"
+#include "kernel_run_context_facker.h"
 
 using namespace ge;
 using namespace gert;
@@ -85,4 +88,61 @@ TEST_F(ScatterNdUpdateInfershape, scatter_nd_update_infershape_unknown_rank)
                            {{
                                -2,
                            }});
+}
+
+TEST_F(ScatterNdUpdateInfershape, scatter_nd_update_inferdatatype)
+{
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl("ScatterNdUpdate"), nullptr);
+    auto inferDtypeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("ScatterNdUpdate")->infer_datatype;
+    ASSERT_NE(inferDtypeFunc, nullptr);
+    ge::DataType varType = ge::DT_FLOAT;
+    ge::DataType indicesType = ge::DT_INT32;
+    ge::DataType updatesType = ge::DT_FLOAT;
+    ge::DataType outputType = ge::DT_UNDEFINED;
+    auto holder = gert::InferDataTypeContextFaker()
+                      .NodeIoNum(3, 1)
+                      .IrInputNum(3)
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .InputDataTypes({&varType, &indicesType, &updatesType})
+                      .OutputDataTypes({&outputType})
+                      .Build();
+    auto context = holder.GetContext<gert::InferDataTypeContext>();
+    ASSERT_NE(context, nullptr);
+    EXPECT_EQ(inferDtypeFunc(context), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(context->GetOutputDataType(0), ge::DT_FLOAT);
+}
+
+TEST_F(ScatterNdUpdateInfershape, scatter_nd_update_infershape_input_shape_unavailable)
+{
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl("ScatterNdUpdate"), nullptr);
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("ScatterNdUpdate")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+    gert::OpInferShapeContextBuilder builder;
+    builder.OpType("ScatterNdUpdate").OpName("scatter_nd_update_input_unavailable");
+    builder.IONum(3, 1);
+    builder.OutputTensorDesc(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND);
+    auto holder = builder.Build();
+    auto* context = holder.GetContext();
+    ASSERT_NE(context, nullptr);
+    ASSERT_EQ(context->GetInputShape(0), nullptr);
+    EXPECT_EQ(inferShapeFunc(context), ge::GRAPH_FAILED);
+}
+
+TEST_F(ScatterNdUpdateInfershape, scatter_nd_update_infershape_output_shape_unavailable)
+{
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl("ScatterNdUpdate"), nullptr);
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("ScatterNdUpdate")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+    gert::Tensor inputTensor;
+    gert::OpInferShapeContextBuilder builder;
+    builder.OpType("ScatterNdUpdate").OpName("scatter_nd_update_output_unavailable");
+    builder.IOInstanceNum(std::vector<uint32_t>{1, 1, 1}, std::vector<uint32_t>{0});
+    builder.InputTensors({&inputTensor, &inputTensor, &inputTensor});
+    auto holder = builder.Build();
+    auto* context = holder.GetContext();
+    ASSERT_NE(context, nullptr);
+    ASSERT_EQ(context->GetOutputShape(0), nullptr);
+    EXPECT_EQ(inferShapeFunc(context), ge::GRAPH_FAILED);
 }

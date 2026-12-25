@@ -265,3 +265,111 @@ TEST_F(SegmentSumTiling, simt_workspace_matches_launched_core_count)
         }
     }
 }
+
+namespace {
+class SegmentSumBaseTilingTest : public optiling::SegmentSumBaseTiling {
+public:
+    using optiling::SegmentSumBaseTiling::SegmentSumBaseTiling;
+    void SetTilingData() override {}
+    ge::graphStatus CallGetShapeAttrsInfo() { return GetShapeAttrsInfo(); }
+    bool CallIsCapable() { return IsCapable(); }
+    ge::graphStatus CallDoOpTiling() { return DoOpTiling(); }
+    ge::graphStatus CallDoLibApiTiling() { return DoLibApiTiling(); }
+    uint64_t CallGetTilingKey() const { return GetTilingKey(); }
+    ge::graphStatus CallGetWorkspaceSize() { return GetWorkspaceSize(); }
+    ge::graphStatus CallPostTiling() { return PostTiling(); }
+    void CallDumpTilingInfo() { DumpTilingInfo(); }
+};
+} // namespace
+
+TEST_F(SegmentSumTiling, base_tiling_defaults_and_empty_input)
+{
+    gert::Shape dataShape({0, 4});
+    gert::Shape segmentIdsShape({0});
+    gert::Shape outputShape({0, 4});
+    std::vector<gert::Shape*> inputShapePtrs = {&dataShape, &segmentIdsShape};
+    std::vector<gert::Shape*> outputShapePtrs = {&outputShape};
+    auto param = gert::TilingData::CreateCap(4096);
+    auto workspaceHolder = gert::ContinuousVector::Create<size_t>(4096);
+    ASSERT_NE(param, nullptr);
+    ASSERT_NE(workspaceHolder, nullptr);
+    auto* wsSize = static_cast<gert::ContinuousVector*>(static_cast<void*>(workspaceHolder.get()));
+    ASSERT_NE(wsSize, nullptr);
+    fe::PlatFormInfos platformInfo;
+    ASSERT_TRUE(platformInfo.Init());
+    optiling::SegmentSumCompileInfo compileInfo{};
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("SegmentSum")
+                      .NodeIoNum(2, 1)
+                      .IrInstanceNum({1})
+                      .InputShapes(inputShapePtrs)
+                      .OutputShapes(outputShapePtrs)
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(&platformInfo)
+                      .DeterministicInfo(0)
+                      .TilingData(param.get())
+                      .Workspace(wsSize)
+                      .Build();
+    auto* tilingContext = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tilingContext, nullptr);
+    SegmentSumBaseTilingTest tiling(tilingContext);
+    EXPECT_EQ(tiling.CallGetShapeAttrsInfo(), ge::GRAPH_SUCCESS);
+    EXPECT_TRUE(tiling.CallIsCapable());
+    EXPECT_EQ(tiling.CallDoOpTiling(), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tiling.CallDoLibApiTiling(), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tiling.CallGetTilingKey(), 0ULL);
+    EXPECT_EQ(tiling.CallGetWorkspaceSize(), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tiling.CallPostTiling(), ge::GRAPH_SUCCESS);
+    tiling.CallDumpTilingInfo();
+}
+
+TEST_F(SegmentSumTiling, simd_atomic_float_split_col)
+{
+    gert::StorageShape dataShape = {{16, 1024}, {16, 1024}};
+    gert::StorageShape segmentIdsShape = {{16}, {16}};
+    gert::StorageShape yShape = {{8, 1024}, {8, 1024}};
+    ExecuteTestCase(dataShape, segmentIdsShape, yShape, ge::DT_FLOAT, ge::DT_INT32, 2000, "", false);
+}
+
+TEST_F(SegmentSumTiling, simd_half_deterministic_mult_core_add)
+{
+    gert::StorageShape dataShape = {{64, 1024}, {64, 1024}};
+    gert::StorageShape segmentIdsShape = {{64}, {64}};
+    gert::StorageShape yShape = {{8, 1024}, {8, 1024}};
+    ExecuteTestCase(dataShape, segmentIdsShape, yShape, ge::DT_FLOAT16, ge::DT_INT32, 2002, "", true);
+}
+
+TEST_F(SegmentSumTiling, simd_non_atomic_int64_mult_core_add)
+{
+    gert::StorageShape dataShape = {{16, 1024}, {16, 1024}};
+    gert::StorageShape segmentIdsShape = {{16}, {16}};
+    gert::StorageShape yShape = {{8, 1024}, {8, 1024}};
+    ExecuteTestCase(dataShape, segmentIdsShape, yShape, ge::DT_INT64, ge::DT_INT32, 2002, "", false);
+}
+
+TEST_F(SegmentSumTiling, simd_large_inner_split_col_exit)
+{
+    gert::StorageShape dataShape = {{64, 1000000}, {64, 1000000}};
+    gert::StorageShape segmentIdsShape = {{64}, {64}};
+    gert::StorageShape yShape = {{8, 1000000}, {8, 1000000}};
+    ExecuteTestCase(dataShape, segmentIdsShape, yShape, ge::DT_FLOAT, ge::DT_INT32, 2000, "", false);
+}
+
+TEST_F(SegmentSumTiling, simd_auto_tiling_row_continue_and_erase)
+{
+    gert::StorageShape dataShape = {{2, 8192}, {2, 8192}};
+    gert::StorageShape segmentIdsShape = {{2}, {2}};
+    gert::StorageShape yShape = {{2, 8192}, {2, 8192}};
+    ExecuteTestCase(dataShape, segmentIdsShape, yShape, ge::DT_FLOAT, ge::DT_INT32, 2000, "", false);
+}
+
+TEST_F(SegmentSumTiling, simd_auto_tiling_col_continue_and_deterministic_float)
+{
+    gert::StorageShape dataShape = {{64, 1024}, {64, 1024}};
+    gert::StorageShape segmentIdsShape = {{64}, {64}};
+    gert::StorageShape yShape = {{8, 1024}, {8, 1024}};
+    ExecuteTestCase(dataShape, segmentIdsShape, yShape, ge::DT_FLOAT, ge::DT_INT32, 2002, "", true);
+}

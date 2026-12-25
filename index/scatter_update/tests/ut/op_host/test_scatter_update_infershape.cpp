@@ -29,8 +29,8 @@ protected:
 TEST_F(ScatterUpdateInferShapeTest, infer_shape_2d_float)
 {
     ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl("ScatterUpdate"), nullptr);
-    auto infer_shape_func = gert::OpImplRegistry::GetInstance().GetOpImpl("ScatterUpdate")->infer_shape;
-    ASSERT_NE(infer_shape_func, nullptr);
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("ScatterUpdate")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
 
     gert::StorageShape var_shape = {{8, 4}, {8, 4}};
     gert::StorageShape indices_shape = {{5}, {5}};
@@ -46,7 +46,7 @@ TEST_F(ScatterUpdateInferShapeTest, infer_shape_2d_float)
                       .OutputShapes({&output_shape})
                       .Build();
     auto context = holder.GetContext<gert::InferShapeContext>();
-    EXPECT_EQ(infer_shape_func(context), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(inferShapeFunc(context), ge::GRAPH_SUCCESS);
     EXPECT_EQ(context->GetOutputShape(0)->GetDimNum(), 2);
     EXPECT_EQ(context->GetOutputShape(0)->GetDim(0), 8);
     EXPECT_EQ(context->GetOutputShape(0)->GetDim(1), 4);
@@ -55,8 +55,8 @@ TEST_F(ScatterUpdateInferShapeTest, infer_shape_2d_float)
 TEST_F(ScatterUpdateInferShapeTest, infer_shape_2d_int32)
 {
     ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl("ScatterUpdate"), nullptr);
-    auto infer_shape_func = gert::OpImplRegistry::GetInstance().GetOpImpl("ScatterUpdate")->infer_shape;
-    ASSERT_NE(infer_shape_func, nullptr);
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("ScatterUpdate")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
 
     gert::StorageShape var_shape = {{10, 6}, {10, 6}};
     gert::StorageShape indices_shape = {{3}, {3}};
@@ -72,7 +72,7 @@ TEST_F(ScatterUpdateInferShapeTest, infer_shape_2d_int32)
                       .OutputShapes({&output_shape})
                       .Build();
     auto context = holder.GetContext<gert::InferShapeContext>();
-    EXPECT_EQ(infer_shape_func(context), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(inferShapeFunc(context), ge::GRAPH_SUCCESS);
     EXPECT_EQ(context->GetOutputShape(0)->GetDimNum(), 2);
     EXPECT_EQ(context->GetOutputShape(0)->GetDim(0), 10);
     EXPECT_EQ(context->GetOutputShape(0)->GetDim(1), 6);
@@ -81,8 +81,8 @@ TEST_F(ScatterUpdateInferShapeTest, infer_shape_2d_int32)
 TEST_F(ScatterUpdateInferShapeTest, infer_shape_1d_float16)
 {
     ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl("ScatterUpdate"), nullptr);
-    auto infer_shape_func = gert::OpImplRegistry::GetInstance().GetOpImpl("ScatterUpdate")->infer_shape;
-    ASSERT_NE(infer_shape_func, nullptr);
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("ScatterUpdate")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
 
     gert::StorageShape var_shape = {{16}, {16}};
     gert::StorageShape indices_shape = {{4}, {4}};
@@ -98,7 +98,7 @@ TEST_F(ScatterUpdateInferShapeTest, infer_shape_1d_float16)
                       .OutputShapes({&output_shape})
                       .Build();
     auto context = holder.GetContext<gert::InferShapeContext>();
-    EXPECT_EQ(infer_shape_func(context), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(inferShapeFunc(context), ge::GRAPH_SUCCESS);
     EXPECT_EQ(context->GetOutputShape(0)->GetDimNum(), 1);
     EXPECT_EQ(context->GetOutputShape(0)->GetDim(0), 16);
 }
@@ -106,8 +106,8 @@ TEST_F(ScatterUpdateInferShapeTest, infer_shape_1d_float16)
 TEST_F(ScatterUpdateInferShapeTest, infer_shape_empty_var)
 {
     ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl("ScatterUpdate"), nullptr);
-    auto infer_shape_func = gert::OpImplRegistry::GetInstance().GetOpImpl("ScatterUpdate")->infer_shape;
-    ASSERT_NE(infer_shape_func, nullptr);
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("ScatterUpdate")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
 
     gert::StorageShape var_shape = {{0, 4}, {0, 4}};
     gert::StorageShape indices_shape = {{0}, {0}};
@@ -123,7 +123,7 @@ TEST_F(ScatterUpdateInferShapeTest, infer_shape_empty_var)
                       .OutputShapes({&output_shape})
                       .Build();
     auto context = holder.GetContext<gert::InferShapeContext>();
-    EXPECT_EQ(infer_shape_func(context), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(inferShapeFunc(context), ge::GRAPH_SUCCESS);
     EXPECT_EQ(context->GetOutputShape(0)->GetDim(0), 0);
     EXPECT_EQ(context->GetOutputShape(0)->GetDim(1), 4);
 }
@@ -252,7 +252,7 @@ TEST_F(ScatterUpdateInferShapeTest, infer_datatype_int64)
 TEST_F(ScatterUpdateInferShapeTest, infer_shape_partial_unknown_dim)
 {
     ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl("ScatterUpdate"), nullptr);
-    auto infer_shape_func = gert::OpImplRegistry::GetInstance().GetOpImpl("ScatterUpdate")->infer_shape;
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("ScatterUpdate")->infer_shape;
 
     gert::StorageShape var_shape = {{-1, 4}, {-1, 4}};
     gert::StorageShape indices_shape = {{5}, {5}};
@@ -268,7 +268,7 @@ TEST_F(ScatterUpdateInferShapeTest, infer_shape_partial_unknown_dim)
                       .OutputShapes({&output_shape})
                       .Build();
     auto context = holder.GetContext<gert::InferShapeContext>();
-    ASSERT_EQ(infer_shape_func(context), ge::GRAPH_SUCCESS);
+    ASSERT_EQ(inferShapeFunc(context), ge::GRAPH_SUCCESS);
     gert::Shape expectedOutputShape = {-1, 4};
     ASSERT_EQ(Ops::Base::ToString(*context->GetOutputShape(0)), Ops::Base::ToString(expectedOutputShape));
 }
@@ -277,7 +277,7 @@ TEST_F(ScatterUpdateInferShapeTest, infer_shape_partial_unknown_dim)
 TEST_F(ScatterUpdateInferShapeTest, infer_shape_all_unknown_dim)
 {
     ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl("ScatterUpdate"), nullptr);
-    auto infer_shape_func = gert::OpImplRegistry::GetInstance().GetOpImpl("ScatterUpdate")->infer_shape;
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("ScatterUpdate")->infer_shape;
 
     gert::StorageShape var_shape = {{-1, -1}, {-1, -1}};
     gert::StorageShape indices_shape = {{5}, {5}};
@@ -293,7 +293,7 @@ TEST_F(ScatterUpdateInferShapeTest, infer_shape_all_unknown_dim)
                       .OutputShapes({&output_shape})
                       .Build();
     auto context = holder.GetContext<gert::InferShapeContext>();
-    ASSERT_EQ(infer_shape_func(context), ge::GRAPH_SUCCESS);
+    ASSERT_EQ(inferShapeFunc(context), ge::GRAPH_SUCCESS);
     gert::Shape expectedOutputShape = {-1, -1};
     ASSERT_EQ(Ops::Base::ToString(*context->GetOutputShape(0)), Ops::Base::ToString(expectedOutputShape));
 }
@@ -302,7 +302,7 @@ TEST_F(ScatterUpdateInferShapeTest, infer_shape_all_unknown_dim)
 TEST_F(ScatterUpdateInferShapeTest, infer_shape_unknown_rank)
 {
     ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl("ScatterUpdate"), nullptr);
-    auto infer_shape_func = gert::OpImplRegistry::GetInstance().GetOpImpl("ScatterUpdate")->infer_shape;
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("ScatterUpdate")->infer_shape;
 
     gert::StorageShape var_shape = {{-2}, {}};
     gert::StorageShape indices_shape = {{-2}, {}};
@@ -318,7 +318,7 @@ TEST_F(ScatterUpdateInferShapeTest, infer_shape_unknown_rank)
                       .OutputShapes({&output_shape})
                       .Build();
     auto context = holder.GetContext<gert::InferShapeContext>();
-    ASSERT_EQ(infer_shape_func(context), ge::GRAPH_SUCCESS);
+    ASSERT_EQ(inferShapeFunc(context), ge::GRAPH_SUCCESS);
     gert::Shape expectedOutputShape = {-2};
     ASSERT_EQ(Ops::Base::ToString(*context->GetOutputShape(0)), Ops::Base::ToString(expectedOutputShape));
 }
@@ -326,7 +326,7 @@ TEST_F(ScatterUpdateInferShapeTest, infer_shape_unknown_rank)
 TEST_F(ScatterUpdateInferShapeTest, infer_shape_output_shape_unavailable)
 {
     ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl("ScatterUpdate"), nullptr);
-    auto infer_shape_func = gert::OpImplRegistry::GetInstance().GetOpImpl("ScatterUpdate")->infer_shape;
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("ScatterUpdate")->infer_shape;
 
     gert::Tensor inputTensor;
     gert::OpInferShapeContextBuilder builder;
@@ -340,9 +340,26 @@ TEST_F(ScatterUpdateInferShapeTest, infer_shape_output_shape_unavailable)
 
     (void)ErrorManager::GetInstance().GetRawErrorMessages();
 
-    EXPECT_EQ(infer_shape_func(context), ge::GRAPH_FAILED);
+    EXPECT_EQ(inferShapeFunc(context), ge::GRAPH_FAILED);
 
     const auto errors = ErrorManager::GetInstance().GetRawErrorMessages();
     ASSERT_EQ(errors.size(), 1U);
     EXPECT_EQ(errors[0].error_id, "EZ1014");
+}
+
+TEST_F(ScatterUpdateInferShapeTest, infer_shape_input_shape_unavailable)
+{
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl("ScatterUpdate"), nullptr);
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("ScatterUpdate")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+
+    gert::OpInferShapeContextBuilder builder;
+    builder.OpType("ScatterUpdate").OpName("scatter_update_infershape_input_unavailable");
+    builder.IONum(3, 1);
+    builder.OutputTensorDesc(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND);
+    auto holder = builder.Build();
+    auto* context = holder.GetContext();
+    ASSERT_NE(context, nullptr);
+    ASSERT_EQ(context->GetInputShape(0), nullptr);
+    EXPECT_EQ(inferShapeFunc(context), ge::GRAPH_FAILED);
 }

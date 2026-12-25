@@ -30,6 +30,10 @@
 #include "platform/platform_infos_def.h"
 #include "../../../../op_host/arch35/scatter_nd_update_tiling_regbase.h"
 
+constexpr uint64_t kDeterministicUbBudgetBytes = 81792U;
+constexpr uint64_t kFloatDtypeBytes = 4U;
+constexpr uint64_t kSortAlignBytes = 8U;
+
 class ScatterNdUpdateArch35TilingTest : public testing::Test {
 protected:
     static void SetUpTestCase() { std::cout << "ScatterNdUpdateArch35TilingTest SetUp" << std::endl; }
@@ -78,7 +82,8 @@ static ScatterTilingResult RunScatterNdUpdateTiling(const std::vector<int64_t>& 
                                                     const std::vector<int64_t>& updatesShape,
                                                     const std::string& npuArch = "", int32_t deterministic = 0,
                                                     uint32_t ubSize = 196608U,
-                                                    ge::DataType updatesDtype = ge::DT_UNDEFINED)
+                                                    ge::DataType updatesDtype = ge::DT_UNDEFINED,
+                                                    bool pcieThrough = false)
 {
     const ge::DataType effectiveUpdatesDtype = (updatesDtype == ge::DT_UNDEFINED) ? varDtype : updatesDtype;
     ScatterTilingResult result;
@@ -157,24 +162,27 @@ static ScatterTilingResult RunScatterNdUpdateTiling(const std::vector<int64_t>& 
     auto workspaceHolder = gert::ContinuousVector::Create<size_t>(4096);
     auto wsSize = reinterpret_cast<gert::ContinuousVector*>(workspaceHolder.get());
 
-    auto holder = gert::TilingContextFaker()
-                      .SetOpType(opType)
-                      .NodeIoNum(3, 1)
-                      .IrInstanceNum({1, 1, 1}, {1})
-                      .InputShapes({&varStorage, &indicesStorage, &updatesStorage})
-                      .InputTensors({&varTensor, &indicesTensor, &updatesTensor})
-                      .OutputShapes({&varStorage})
-                      .CompileInfo(&compileInfo)
-                      .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
-                      .NodeInputTd(0, varDtype, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(1, indicesDtype, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(2, effectiveUpdatesDtype, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(0, varDtype, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({{"use_locking", Ops::NN::AnyValue::CreateFrom<bool>(false)}})
-                      .TilingData(tilingDataHolder.get())
-                      .Workspace(wsSize)
-                      .DeterministicInfo(deterministic)
-                      .Build();
+    gert::TilingContextFaker tilingFaker;
+    tilingFaker.SetOpType(opType)
+        .NodeIoNum(3, 1)
+        .IrInstanceNum({1, 1, 1}, {1})
+        .InputShapes({&varStorage, &indicesStorage, &updatesStorage})
+        .InputTensors({&varTensor, &indicesTensor, &updatesTensor})
+        .OutputShapes({&varStorage})
+        .CompileInfo(&compileInfo)
+        .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+        .NodeInputTd(0, varDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeInputTd(1, indicesDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeInputTd(2, effectiveUpdatesDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeOutputTd(0, varDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeAttrs({{"use_locking", Ops::NN::AnyValue::CreateFrom<bool>(false)}})
+        .TilingData(tilingDataHolder.get())
+        .Workspace(wsSize)
+        .DeterministicInfo(deterministic);
+    if (pcieThrough) {
+        tilingFaker.SetPcieThroughFlag(true);
+    }
+    auto holder = tilingFaker.Build();
     auto tilingContext = holder.GetContext<gert::TilingContext>();
     tilingContext->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
     tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
@@ -186,8 +194,11 @@ static ScatterTilingResult RunScatterNdUpdateTiling(const std::vector<int64_t>& 
     if (result.status != ge::GRAPH_SUCCESS) {
         return result;
     }
-    auto* tilingData = reinterpret_cast<const ScatterNdUpdateRegBaseTilingData*>(
-        tilingContext->GetRawTilingData()->GetData());
+    auto* rawTilingData = tilingContext->GetRawTilingData();
+    if (rawTilingData == nullptr || rawTilingData->GetData() == nullptr || wsSize->GetData() == nullptr) {
+        return result;
+    }
+    const auto* tilingData = static_cast<const ScatterNdUpdateRegBaseTilingData*>(rawTilingData->GetData());
     result.tilingData = *tilingData;
     result.tilingKey = tilingContext->GetTilingKey();
     result.workspaceSize = static_cast<const size_t*>(wsSize->GetData())[0];
@@ -531,4 +542,357 @@ TEST_F(ScatterNdUpdateArch35TilingTest, DeterministicWorkspaceFollowsTilingKey)
         const size_t entries = static_cast<size_t>(c.updateRows / 2 + c.updateRows + 1);
         EXPECT_EQ(deterministic.workspaceSize - nonDeterministic.workspaceSize, entries * c.entryBytes);
     }
+}
+
+// ---------------------------------------------------------------------------
+// 覆盖率补齐：校验分支、非连续 view、SIMT/SIMD/Mask/确定性/ScatterDMA 分支
+// ---------------------------------------------------------------------------
+namespace {
+static ScatterTilingResult RunScatterNdUpdateViewTiling(const std::vector<int64_t>& varOriginShape,
+                                                        const std::vector<int64_t>& varStorageDims,
+                                                        const std::vector<int64_t>& varStrideDims, int64_t varOffset,
+                                                        ge::DataType varDtype, const std::vector<int64_t>& indicesShape,
+                                                        ge::DataType indicesDtype,
+                                                        const std::vector<int64_t>& updatesShape,
+                                                        const std::string& npuArch = "")
+{
+    ScatterTilingResult result;
+    std::string compileInfoString = R"({
+        "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                          "Intrinsic_fix_pipe_l0c2out": false, "Intrinsic_data_move_l12ub": true,
+                          "Intrinsic_data_move_l0c2ub": true, "Intrinsic_data_move_out2l1_nd2nz": false,
+                          "UB_SIZE": 196608, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                          "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072, "CORE_NUM": 40}
+    })";
+    std::map<std::string, std::string> socInfos;
+    std::map<std::string, std::string> aicoreSpec;
+    std::map<std::string, std::string> intrinsics;
+    std::map<std::string, std::string> socVersionInfos = {{"Short_SoC_version", "Ascend960DT"}};
+    if (!npuArch.empty()) {
+        socVersionInfos["NpuArch"] = npuArch;
+    }
+    GetPlatFormInfos(compileInfoString.c_str(), socInfos, aicoreSpec, intrinsics);
+
+    fe::PlatFormInfos platformInfo;
+    if (!platformInfo.Init()) {
+        return result;
+    }
+    optiling::ScatterNdUpdateCompileInfo compileInfo;
+    std::string opType("ScatterNdUpdate");
+    auto* opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str());
+    if (opImpl == nullptr || opImpl->tiling == nullptr || opImpl->tiling_parse == nullptr) {
+        return result;
+    }
+    auto tilingFunc = opImpl->tiling;
+    auto tilingParseFunc = opImpl->tiling_parse;
+    char emptyInput[] = "{}";
+    auto parseHolder = gert::KernelRunContextFaker()
+                           .KernelIONum(3, 1)
+                           .Inputs({static_cast<void*>(emptyInput), static_cast<void*>(&platformInfo)})
+                           .Outputs({&compileInfo})
+                           .Build();
+    auto parseContext = parseHolder.GetContext<gert::TilingParseContext>();
+    if (parseContext == nullptr || parseContext->GetPlatformInfo() == nullptr) {
+        return result;
+    }
+    parseContext->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    parseContext->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    parseContext->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    parseContext->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    parseContext->GetPlatformInfo()->SetPlatformRes("version", socVersionInfos);
+    if (tilingParseFunc(parseHolder.GetContext<gert::KernelContext>()) != ge::GRAPH_SUCCESS) {
+        return result;
+    }
+
+    auto MakeShape = [](const std::vector<int64_t>& origin, const std::vector<int64_t>& storage) {
+        gert::StorageShape shape;
+        for (auto d : origin) {
+            shape.MutableOriginShape().AppendDim(d);
+        }
+        for (auto d : storage) {
+            shape.MutableStorageShape().AppendDim(d);
+        }
+        return shape;
+    };
+    auto MakeSameShape = [](const std::vector<int64_t>& dims) {
+        gert::StorageShape shape;
+        for (auto d : dims) {
+            shape.MutableOriginShape().AppendDim(d);
+            shape.MutableStorageShape().AppendDim(d);
+        }
+        return shape;
+    };
+    gert::StorageShape varShape = MakeShape(varOriginShape, varStorageDims);
+    gert::StorageShape indicesShapeS = MakeSameShape(indicesShape);
+    gert::StorageShape updatesShapeS = MakeSameShape(updatesShape);
+
+    gert::StorageFormat storageFormat(ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType());
+    gert::Stride varStride;
+    for (auto s : varStrideDims) {
+        varStride.AppendStride(s);
+    }
+    gert::Stride emptyStride;
+    gert::TensorV2 varTensor(varShape, storageFormat, gert::TensorPlacement::kOnHost, varDtype, nullptr, nullptr,
+                             varStride, varOffset);
+    gert::TensorV2 indicesTensor(indicesShapeS, storageFormat, gert::TensorPlacement::kOnHost, indicesDtype, nullptr,
+                                 nullptr, emptyStride, 0);
+    gert::TensorV2 updatesTensor(updatesShapeS, storageFormat, gert::TensorPlacement::kOnHost, varDtype, nullptr,
+                                 nullptr, emptyStride, 0);
+    std::vector<gert::TensorV2*> inputTensors = {&varTensor, &indicesTensor, &updatesTensor};
+
+    auto tilingDataHolder = gert::TilingData::CreateCap(4096);
+    auto workspaceHolder = gert::ContinuousVector::Create<size_t>(4096);
+    if (tilingDataHolder == nullptr || workspaceHolder == nullptr) {
+        return result;
+    }
+    auto* wsSize = static_cast<gert::ContinuousVector*>(static_cast<void*>(workspaceHolder.get()));
+    if (wsSize == nullptr) {
+        return result;
+    }
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType(opType)
+                      .NodeIoNum(3, 1)
+                      .IrInstanceNum({1, 1, 1}, {1})
+                      .InputTensors(inputTensors)
+                      .OutputShapes({&varShape})
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(&platformInfo)
+                      .NodeInputTd(0, varDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, indicesDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, varDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, varDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({{"use_locking", Ops::NN::AnyValue::CreateFrom<bool>(false)}})
+                      .TilingData(tilingDataHolder.get())
+                      .Workspace(wsSize)
+                      .DeterministicInfo(0)
+                      .Build();
+    auto tilingContext = holder.GetContext<gert::TilingContext>();
+    if (tilingContext == nullptr || tilingContext->GetPlatformInfo() == nullptr) {
+        return result;
+    }
+    tilingContext->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    tilingContext->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    tilingContext->GetPlatformInfo()->SetPlatformRes("version", socVersionInfos);
+    auto* computeNodeInfo = tilingContext->GetComputeNodeInfo();
+    if (computeNodeInfo == nullptr) {
+        return result;
+    }
+    computeNodeInfo->MutableInputTdInfo(0)->SetDataType(varDtype);
+    computeNodeInfo->MutableInputTdInfo(0)->SetOriginFormat(ge::FORMAT_ND);
+    computeNodeInfo->MutableInputTdInfo(0)->SetStorageFormat(ge::FORMAT_ND);
+    computeNodeInfo->MutableInputTdInfo(1)->SetDataType(indicesDtype);
+    computeNodeInfo->MutableInputTdInfo(1)->SetOriginFormat(ge::FORMAT_ND);
+    computeNodeInfo->MutableInputTdInfo(1)->SetStorageFormat(ge::FORMAT_ND);
+    computeNodeInfo->MutableInputTdInfo(2)->SetDataType(varDtype);
+    computeNodeInfo->MutableInputTdInfo(2)->SetOriginFormat(ge::FORMAT_ND);
+    computeNodeInfo->MutableInputTdInfo(2)->SetStorageFormat(ge::FORMAT_ND);
+
+    result.status = tilingFunc(tilingContext);
+    if (result.status != ge::GRAPH_SUCCESS) {
+        return result;
+    }
+    auto* rawTilingData = tilingContext->GetRawTilingData();
+    if (rawTilingData == nullptr || rawTilingData->GetData() == nullptr || wsSize->GetData() == nullptr) {
+        return result;
+    }
+    const auto* tilingData = static_cast<const ScatterNdUpdateRegBaseTilingData*>(rawTilingData->GetData());
+    result.tilingData = *tilingData;
+    result.tilingKey = tilingContext->GetTilingKey();
+    result.workspaceSize = static_cast<const size_t*>(wsSize->GetData())[0];
+    return result;
+}
+} // namespace
+
+TEST_F(ScatterNdUpdateArch35TilingTest, ScalarVarShapeUsesFallbackShape)
+{
+    auto result = RunScatterNdUpdateTiling({}, ge::DT_FLOAT, {1, 1}, ge::DT_INT32, {1});
+    ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(result.tilingData.rankSize, 1U);
+    EXPECT_EQ(result.tilingData.sliceSize, 1UL);
+}
+
+TEST_F(ScatterNdUpdateArch35TilingTest, IndicesDimLessThanTwoRejected)
+{
+    auto result = RunScatterNdUpdateTiling({4, 8}, ge::DT_FLOAT, {3}, ge::DT_INT32, {3, 8});
+    EXPECT_EQ(result.status, ge::GRAPH_FAILED);
+}
+
+TEST_F(ScatterNdUpdateArch35TilingTest, NonContiguousViewSuccess)
+{
+    auto result = RunScatterNdUpdateViewTiling({4, 8}, {6, 8}, {16, 1}, 0, ge::DT_FLOAT, {3, 1}, ge::DT_INT32, {3, 8},
+                                               "3510");
+    ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(result.tilingData.IsContiguous, 0);
+    EXPECT_EQ(result.tilingData.outputStorageShapeSize, 6UL);
+    EXPECT_EQ(result.tilingData.strideList[0], 16UL);
+    EXPECT_EQ(result.tilingData.strideList[1], 1UL);
+}
+
+TEST_F(ScatterNdUpdateArch35TilingTest, NonContiguousRankTooLargeRejected)
+{
+    auto result = RunScatterNdUpdateViewTiling({4, 8}, {6, 8}, {16, 1}, 0, ge::DT_FLOAT, {2, 5}, ge::DT_INT32, {2, 8},
+                                               "3510");
+    EXPECT_EQ(result.status, ge::GRAPH_FAILED);
+}
+
+TEST_F(ScatterNdUpdateArch35TilingTest, NonContiguousNonIndexAxesRejected)
+{
+    auto result = RunScatterNdUpdateViewTiling({4, 4, 4}, {6, 4, 4}, {64, 8, 2}, 0, ge::DT_FLOAT, {2, 1}, ge::DT_INT32,
+                                               {2, 4, 4}, "3510");
+    EXPECT_EQ(result.status, ge::GRAPH_FAILED);
+}
+
+TEST_F(ScatterNdUpdateArch35TilingTest, ViewWithEmptyStrideFallsBackToContiguous)
+{
+    auto result = RunScatterNdUpdateViewTiling({4, 8}, {8, 8}, {}, 2, ge::DT_FLOAT, {3, 1}, ge::DT_INT32, {3, 8},
+                                               "3510");
+    ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(result.tilingData.IsContiguous, 1);
+    EXPECT_EQ(result.tilingData.strideList[0], 8UL);
+    EXPECT_EQ(result.tilingData.strideList[1], 1UL);
+}
+
+TEST_F(ScatterNdUpdateArch35TilingTest, Hif4On960PrNpuArch9202)
+{
+    auto result = RunScatterNdUpdateTiling({4, 8}, ge::DT_HIFLOAT4, {3, 1}, ge::DT_INT32, {3, 8}, "9202");
+    ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(result.tilingData.afterAxis, 4);
+}
+
+TEST_F(ScatterNdUpdateArch35TilingTest, SimtWithSortTilingCoversSortBranch)
+{
+    auto result = RunScatterNdUpdateTiling({8, 4}, ge::DT_FLOAT, {300, 1}, ge::DT_INT32, {300, 4}, "3510");
+    ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(result.tilingData.isSimtWithSort, 1);
+    EXPECT_EQ(result.tilingData.isSimdNonDeterminstic, 0);
+    EXPECT_GT(result.tilingData.blockNum, 0UL);
+    EXPECT_GT(result.tilingData.blockTilingSize, 0UL);
+}
+
+TEST_F(ScatterNdUpdateArch35TilingTest, NonDeterministicWideRowEnablesSimd)
+{
+    auto result = RunScatterNdUpdateTiling({4, 64}, ge::DT_FLOAT, {3, 1}, ge::DT_INT32, {3, 64}, "3510");
+    ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(result.tilingData.isSimdNonDeterminstic, 1);
+    EXPECT_EQ(result.tilingData.isSimtWithSort, 0);
+}
+
+TEST_F(ScatterNdUpdateArch35TilingTest, SimdNonDeterministicTinyUbTakesSliceUbLargeBranch)
+{
+    auto result = RunScatterNdUpdateTiling({8, 4}, ge::DT_FLOAT, {3, 1}, ge::DT_INT32, {3, 4}, "5162", 0, 32769U);
+    ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+}
+
+TEST_F(ScatterNdUpdateArch35TilingTest, SimdSplitAfterHugeAfterAxisUsesIndicesFactorLeOne)
+{
+    auto result = RunScatterNdUpdateTiling({2, 400000}, ge::DT_INT64, {2, 1}, ge::DT_INT32, {2, 400000}, "3510");
+    ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(result.tilingData.isSplitAfterAxis, 1);
+    EXPECT_GE(result.tilingData.indicesFactor, 1);
+}
+
+TEST_F(ScatterNdUpdateArch35TilingTest, SimdSplitAfterSmallUbTriggersOccupyOverHalfUb)
+{
+    auto result = RunScatterNdUpdateTiling({4, 64}, ge::DT_FLOAT, {3, 1}, ge::DT_INT32, {3, 64}, "5162", 0, 33792U);
+    ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(result.tilingData.isSplitAfterAxis, 1);
+}
+
+TEST_F(ScatterNdUpdateArch35TilingTest, SimdSplitAfterOn5162EnablesScatterDma)
+{
+    auto result = RunScatterNdUpdateTiling({4, 64}, ge::DT_FLOAT, {3, 1}, ge::DT_INT32, {3, 64}, "5162");
+    ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(result.tilingData.isScatterDma, 1);
+    EXPECT_GT(result.tilingData.indicesPreloadSize, 0);
+}
+
+TEST_F(ScatterNdUpdateArch35TilingTest, SimdSplitIndicesWithSmallUbTakesTightBranch)
+{
+    auto result = RunScatterNdUpdateTiling({4, 64}, ge::DT_FLOAT, {100, 1}, ge::DT_INT32, {100, 64}, "3510", 0, 33792U);
+    ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(result.tilingData.isSplitAfterAxis, 0);
+}
+
+TEST_F(ScatterNdUpdateArch35TilingTest, SimdWithSortDecisionOn3510)
+{
+    auto result = RunScatterNdUpdateTiling({8, 32}, ge::DT_FLOAT, {3000, 1}, ge::DT_INT32, {3000, 32}, "3510");
+    ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(result.tilingData.isSimdWithSort, 1);
+}
+
+TEST_F(ScatterNdUpdateArch35TilingTest, MaskTilingNarrowColumns)
+{
+    auto result = RunScatterNdUpdateTiling({100, 32}, ge::DT_FLOAT, {50000, 1}, ge::DT_INT32, {50000, 32}, "5162");
+    ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(result.tilingData.isMask, 1);
+    EXPECT_GT(result.tilingData.indicesFactor, 0);
+}
+
+TEST_F(ScatterNdUpdateArch35TilingTest, MaskTilingWideColumnsSplitOneLine)
+{
+    auto result = RunScatterNdUpdateTiling({100, 2048}, ge::DT_FLOAT, {50000, 1}, ge::DT_INT32, {50000, 2048}, "5162");
+    ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(result.tilingData.isMask, 1);
+    EXPECT_EQ(result.tilingData.isSplitOneLine, 1);
+}
+
+TEST_F(ScatterNdUpdateArch35TilingTest, DeterministicNonSplitColCoversUpdateSplit)
+{
+    auto result = RunScatterNdUpdateTiling({8, 64}, ge::DT_FLOAT, {3, 1}, ge::DT_INT32, {3, 64}, "3510", 1);
+    ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(result.tilingData.isDeterminstic, 1);
+    EXPECT_EQ(result.tilingData.isDeterminSimt, 0);
+    EXPECT_EQ(result.tilingData.afterAxisFactor, 64);
+}
+
+TEST_F(ScatterNdUpdateArch35TilingTest, DeterministicNonSplitColWideAfterAxis)
+{
+    auto result = RunScatterNdUpdateTiling({4, 30000}, ge::DT_FLOAT, {3, 1}, ge::DT_INT32, {3, 30000}, "3510", 1);
+    ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(result.tilingData.isDeterminstic, 1);
+    EXPECT_EQ(result.tilingData.afterAxisFactor,
+              kDeterministicUbBudgetBytes / kFloatDtypeBytes / kSortAlignBytes * kSortAlignBytes);
+}
+
+TEST_F(ScatterNdUpdateArch35TilingTest, DeterministicPcieThroughSplitColSmallCols)
+{
+    auto result = RunScatterNdUpdateTiling({4, 512}, ge::DT_FLOAT, {100, 1}, ge::DT_INT32, {100, 512}, "3510", 1,
+                                           196608U, ge::DT_UNDEFINED, true);
+    ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(result.tilingData.isPcieThrough, 1);
+    EXPECT_EQ(result.tilingData.usedCoreNumForCol, 16);
+}
+
+TEST_F(ScatterNdUpdateArch35TilingTest, DeterministicPcieThroughSplitColHugeCols)
+{
+    auto result = RunScatterNdUpdateTiling({2, 2000000}, ge::DT_FLOAT, {2, 1}, ge::DT_INT32, {2, 2000000}, "3510", 1,
+                                           196608U, ge::DT_UNDEFINED, true);
+    ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(result.tilingData.isPcieThrough, 1);
+    EXPECT_EQ(result.tilingData.usedCoreNumForCol, 40);
+}
+
+TEST_F(ScatterNdUpdateArch35TilingTest, PcieThroughNonDeterministicForcesSimd)
+{
+    auto result = RunScatterNdUpdateTiling({4, 64}, ge::DT_FLOAT, {3, 1}, ge::DT_INT32, {3, 64}, "3510", 0, 196608U,
+                                           ge::DT_UNDEFINED, true);
+    ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(result.tilingData.isPcieThrough, 1);
+    EXPECT_EQ(result.tilingData.isSimdNonDeterminstic, 1);
+}
+
+TEST_F(ScatterNdUpdateArch35TilingTest, OutOfSetTypeInt64WhenOutputExceedsInt32)
+{
+    auto result = RunScatterNdUpdateTiling({100000, 30000}, ge::DT_INT8, {3, 1}, ge::DT_INT32, {3, 30000}, "3510");
+    ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(result.tilingKey, TILING_KEY_ADDR_INT64);
+    EXPECT_EQ(result.tilingData.varInAxis, 100000);
+}
+
+TEST_F(ScatterNdUpdateArch35TilingTest, EmptyTensorSetsBlockDimOne)
+{
+    auto result = RunScatterNdUpdateTiling({8, 4}, ge::DT_FLOAT, {0, 1}, ge::DT_INT32, {0, 4}, "3510");
+    ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
 }

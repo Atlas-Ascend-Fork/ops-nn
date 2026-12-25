@@ -10,10 +10,13 @@
 
 #include <gtest/gtest.h>
 #include <iostream>
+#include <vector>
 #include "log/log.h"
 #include "ut_op_common.h"
+#include "ut_op_util.h"
 #include "infershape_test_util.h"
 #include "platform/platform_info.h"
+#include "../../../op_graph/scatter_min_proto.h"
 
 using namespace ge;
 
@@ -129,4 +132,21 @@ TEST_F(scatter_min, scatter_min_infershape_middim_unknown)
     auto outputDesc = holder.GetContext<gert::InferShapeContext>()->GetOutputShape(0);
     gert::Shape expectedOutputShape = {16, -1, 8};
     ASSERT_EQ(Ops::Base::ToString(*outputDesc), Ops::Base::ToString(expectedOutputShape));
+}
+
+TEST_F(scatter_min, scatter_min_proto_construct_infershape_and_dtype)
+{
+    ge::op::ScatterMin op;
+    op.UpdateInputDesc("var", create_desc({16, 8}, ge::DT_FLOAT));
+    op.UpdateInputDesc("indices", create_desc({4}, ge::DT_INT32));
+    op.UpdateInputDesc("updates", create_desc({4, 8}, ge::DT_FLOAT));
+    op.SetAttr("use_locking", false);
+    Runtime2TestParam param{{"use_locking"}, {}, {}};
+    EXPECT_EQ(InferShapeTest(op, param), ge::GRAPH_SUCCESS);
+    auto outputVar = op.GetOutputDesc(0);
+    std::vector<int64_t> expectedVarShape = {16, 8};
+    EXPECT_EQ(outputVar.GetShape().GetDims(), expectedVarShape);
+    EXPECT_EQ(InferDataTypeTest(op, param), ge::GRAPH_SUCCESS);
+    auto outputVarDtype = op.GetOutputDesc(0);
+    EXPECT_EQ(outputVarDtype.GetDataType(), ge::DT_FLOAT);
 }

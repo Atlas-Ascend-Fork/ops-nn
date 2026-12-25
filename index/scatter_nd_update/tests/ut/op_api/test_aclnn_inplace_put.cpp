@@ -623,3 +623,8 @@ TEST_F(l2_inplace_put_test, ascend910B2_bfloat16_update_and_float_accumulate_con
         EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
     }
 }
+
+TEST_F(l2_inplace_put_test, launch_with_null_executor_returns_error)
+{
+    EXPECT_EQ(aclnnInplacePut(nullptr, 0, nullptr, nullptr), ACLNN_ERR_PARAM_NULLPTR);
+}

@@ -19,6 +19,7 @@
 
 #include "../../../op_api/aclnn_index_copy.h"
 #include "index/index_put_v2/op_api/index_put_v2.h"
+#include "op_host/op_const_def_nn.h"
 
 #include "op_api_ut_common/op_api_ut.h"
 #include "op_api_ut_common/scalar_desc.h"
@@ -288,4 +289,169 @@ TEST_F(l2_index_copy_test, scalar_source_requires_exactly_one_index)
     ASSERT_NE(firstOpReport, reports.end());
     EXPECT_EQ(firstOpReport->error_id, "EZ1001");
     EXPECT_NE(firstOpReport->error_message.find("A scalar source requires one index, but got 2"), std::string::npos);
+}
+
+// 覆盖率补齐：960DT/老SoC dtype 列表、format 校验、hifloat4 连续/非连续/维度校验、
+// 维度越界、标量 index reshape、regbase IndexPutV2 分支及第二段接口/l0op 分支
+TEST_F(l2_index_copy_test, arch960dt_dtype_list_branch)
+{
+    op::NpuArchManager archManager(NpuArch::DAV_9201);
+    auto self = TensorDesc({4, 4}, ACL_INT64, ACL_FORMAT_ND);
+    auto index = TensorDesc({2}, ACL_INT64, ACL_FORMAT_ND).Value(vector<int64_t>{0, 1});
+    auto source = TensorDesc({2, 4}, ACL_INT64, ACL_FORMAT_ND);
+    auto out = TensorDesc({4, 4}, ACL_INT64, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnIndexCopy, INPUT(self, int64_t{0}, index, source), OUTPUT(out));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+}
+
+TEST_F(l2_index_copy_test, old_soc_dtype_list_branch)
+{
+    op::SocVersionManager socManager(op::SocVersion::ASCEND910);
+    auto self = TensorDesc({4, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto index = TensorDesc({2}, ACL_INT64, ACL_FORMAT_ND).Value(vector<int64_t>{0, 1});
+    auto source = TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto out = TensorDesc({4, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnIndexCopy, INPUT(self, int64_t{0}, index, source), OUTPUT(out));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+}
+
+TEST_F(l2_index_copy_test, self_and_out_format_mismatch)
+{
+    auto self = TensorDesc({2, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto index = TensorDesc({2}, ACL_INT64, ACL_FORMAT_ND).Value(vector<int64_t>{0, 1});
+    auto source = TensorDesc({2, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto out = TensorDesc({2, 3}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto ut = OP_API_UT(aclnnIndexCopy, INPUT(self, int64_t{0}, index, source), OUTPUT(out));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_index_copy_test, hifloat4_contiguous_even_last_axis)
+{
+    op::NpuArchManager archManager(NpuArch::DAV_9201);
+    const auto dtype = static_cast<aclDataType>(Ops::NN::DT_HIFLOAT4);
+    auto self = TensorDesc({2, 4}, dtype, ACL_FORMAT_ND);
+    auto index = TensorDesc({2}, ACL_INT64, ACL_FORMAT_ND).Value(vector<int64_t>{0, 1});
+    auto source = TensorDesc({2, 4}, dtype, ACL_FORMAT_ND);
+    auto out = TensorDesc({2, 4}, dtype, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnIndexCopy, INPUT(self, int64_t{0}, index, source), OUTPUT(out));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+}
+
+TEST_F(l2_index_copy_test, hifloat4_nonzero_dim_rejected)
+{
+    op::NpuArchManager archManager(NpuArch::DAV_9201);
+    const auto dtype = static_cast<aclDataType>(Ops::NN::DT_HIFLOAT4);
+    auto self = TensorDesc({2, 4}, dtype, ACL_FORMAT_ND);
+    auto index = TensorDesc({2}, ACL_INT64, ACL_FORMAT_ND).Value(vector<int64_t>{0, 1});
+    auto source = TensorDesc({2, 2}, dtype, ACL_FORMAT_ND);
+    auto out = TensorDesc({2, 4}, dtype, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnIndexCopy, INPUT(self, int64_t{1}, index, source), OUTPUT(out));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_index_copy_test, hifloat4_odd_last_axis_rejected)
+{
+    op::NpuArchManager archManager(NpuArch::DAV_9201);
+    const auto dtype = static_cast<aclDataType>(Ops::NN::DT_HIFLOAT4);
+    auto self = TensorDesc({2, 3}, dtype, ACL_FORMAT_ND);
+    auto index = TensorDesc({2}, ACL_INT64, ACL_FORMAT_ND).Value(vector<int64_t>{0, 1});
+    auto source = TensorDesc({2, 3}, dtype, ACL_FORMAT_ND);
+    auto out = TensorDesc({2, 3}, dtype, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnIndexCopy, INPUT(self, int64_t{0}, index, source), OUTPUT(out));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_index_copy_test, hifloat4_noncontiguous_rejected)
+{
+    op::NpuArchManager archManager(NpuArch::DAV_9201);
+    const auto dtype = static_cast<aclDataType>(Ops::NN::DT_HIFLOAT4);
+    auto self = TensorDesc({2, 4}, dtype, ACL_FORMAT_ND, {8, 1}, 0, {4, 4});
+    auto index = TensorDesc({2}, ACL_INT64, ACL_FORMAT_ND).Value(vector<int64_t>{0, 1});
+    auto source = TensorDesc({2, 4}, dtype, ACL_FORMAT_ND);
+    auto out = TensorDesc({2, 4}, dtype, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnIndexCopy, INPUT(self, int64_t{0}, index, source), OUTPUT(out));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_index_copy_test, hifloat4_scalar_treated_as_contiguous)
+{
+    op::NpuArchManager archManager(NpuArch::DAV_9201);
+    const auto dtype = static_cast<aclDataType>(Ops::NN::DT_HIFLOAT4);
+    auto self = TensorDesc({}, dtype, ACL_FORMAT_ND);
+    auto index = TensorDesc({1}, ACL_INT64, ACL_FORMAT_ND).Value(vector<int64_t>{0});
+    auto source = TensorDesc({}, dtype, ACL_FORMAT_ND);
+    auto out = TensorDesc({}, dtype, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnIndexCopy, INPUT(self, int64_t{0}, index, source), OUTPUT(out));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_index_copy_test, scalar_self_dim_out_of_range)
+{
+    auto self = TensorDesc({}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto index = TensorDesc({1}, ACL_INT64, ACL_FORMAT_ND).Value(vector<int64_t>{0});
+    auto source = TensorDesc({}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto out = TensorDesc({}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnIndexCopy, INPUT(self, int64_t{2}, index, source), OUTPUT(out));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_index_copy_test, non_scalar_self_dim_out_of_range)
+{
+    auto self = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto index = TensorDesc({3}, ACL_INT64, ACL_FORMAT_ND).Value(vector<int64_t>{0, 1, 2});
+    auto source = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto out = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnIndexCopy, INPUT(self, int64_t{2}, index, source), OUTPUT(out));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_index_copy_test, scalar_index_reshaped_to_row_vector)
+{
+    auto self = TensorDesc({3, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto index = TensorDesc({}, ACL_INT64, ACL_FORMAT_ND);
+    auto source = TensorDesc({1, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto out = TensorDesc({3, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnIndexCopy, INPUT(self, int64_t{0}, index, source), OUTPUT(out));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+}
+
+TEST_F(l2_index_copy_test, regbase_index_put_v2_float_branch)
+{
+    op::NpuArchManager archManager(NpuArch::DAV_3510);
+    auto self = TensorDesc({4, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto index = TensorDesc({2}, ACL_INT64, ACL_FORMAT_ND).Value(vector<int64_t>{0, 1});
+    auto source = TensorDesc({4, 2}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto out = TensorDesc({4, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnIndexCopy, INPUT(self, int64_t{1}, index, source), OUTPUT(out));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+}
+
+TEST_F(l2_index_copy_test, regbase_index_put_v2_dtype_conversion_branch)
+{
+    op::NpuArchManager archManager(NpuArch::DAV_3510);
+    auto self = TensorDesc({4, 4}, ACL_DOUBLE, ACL_FORMAT_ND);
+    auto index = TensorDesc({2}, ACL_INT64, ACL_FORMAT_ND).Value(vector<int64_t>{0, 1});
+    auto source = TensorDesc({4, 2}, ACL_DOUBLE, ACL_FORMAT_ND);
+    auto out = TensorDesc({4, 4}, ACL_DOUBLE, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnIndexCopy, INPUT(self, int64_t{1}, index, source), OUTPUT(out));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+}
+
+TEST_F(l2_index_copy_test, launch_wrappers_with_null_executor)
+{
+    EXPECT_EQ(aclnnIndexCopy(nullptr, 0, nullptr, nullptr), ACLNN_ERR_PARAM_NULLPTR);
+    EXPECT_EQ(aclnnInplaceIndexCopy(nullptr, 0, nullptr, nullptr), ACLNN_ERR_PARAM_NULLPTR);
 }

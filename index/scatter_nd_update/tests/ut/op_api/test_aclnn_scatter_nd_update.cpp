@@ -313,3 +313,77 @@ TEST_F(l2_scatter_nd_update_test, rejects_noncontiguous_hifloat4_updates)
     EXPECT_EQ(firstOpReport->error_id, "EZ1001");
     EXPECT_NE(firstOpReport->error_message.find("HiFloat4 varRef and updates must be contiguous"), std::string::npos);
 }
+
+// 覆盖率补齐：老 SoC dtype 列表、超 8 维告警、arch35 非连续（含 size=1 轴）、
+// arch22 内部非连续回退 ViewCopy、第二段接口与 l0op AiCore/AiCPU 分支
+TEST_F(l2_scatter_nd_update_test, old_soc_dtype_list_branch)
+{
+    op::SocVersionManager socManager(op::SocVersion::ASCEND910);
+    const auto varRef = TensorDesc({4, 8}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 1);
+    const auto indices = TensorDesc({2, 1}, ACL_INT64, ACL_FORMAT_ND).ValueRange(0, 4);
+    const auto updates = TensorDesc({2, 8}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 1);
+    auto ut = OP_API_UT(aclnnScatterNdUpdate, INPUT(varRef, indices, updates), OUTPUT());
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+}
+
+TEST_F(l2_scatter_nd_update_test, ascend910_93_dtype_list_branch)
+{
+    op::SocVersionManager socManager(op::SocVersion::ASCEND910_93);
+    const auto varRef = TensorDesc({4, 8}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 1);
+    const auto indices = TensorDesc({2, 1}, ACL_INT64, ACL_FORMAT_ND).ValueRange(0, 4);
+    const auto updates = TensorDesc({2, 8}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 1);
+    auto ut = OP_API_UT(aclnnScatterNdUpdate, INPUT(varRef, indices, updates), OUTPUT());
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+}
+
+TEST_F(l2_scatter_nd_update_test, dim_num_exceeds_eight_logs_warning_and_succeeds)
+{
+    const auto varRef = TensorDesc({1, 1, 1, 1, 1, 1, 1, 1, 2}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 1);
+    const auto indices = TensorDesc({1, 1}, ACL_INT64, ACL_FORMAT_ND).ValueRange(0, 1);
+    const auto updates = TensorDesc({1, 2}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 1);
+    auto ut = OP_API_UT(aclnnScatterNdUpdate, INPUT(varRef, indices, updates), OUTPUT());
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+}
+
+TEST_F(l2_scatter_nd_update_test, arch35_noncontiguous_with_unit_axis)
+{
+    op::NpuArchManager archManager(NpuArch::DAV_3510);
+    // view shape {3,1,4}，stride {8,1,1}：IsAxesContiguous 需要跳过 size=1 的中间轴
+    const auto varRef = TensorDesc({3, 1, 4}, ACL_FLOAT, ACL_FORMAT_ND, {8, 1, 1}, 0, {6, 1, 4}).ValueRange(0, 1);
+    const auto indices = TensorDesc({2, 1}, ACL_INT64, ACL_FORMAT_ND).ValueRange(0, 3);
+    const auto updates = TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 1);
+    auto ut = OP_API_UT(aclnnScatterNdUpdate, INPUT(varRef, indices, updates), OUTPUT());
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+}
+
+TEST_F(l2_scatter_nd_update_test, arch22_inner_noncontiguous_falls_back_to_view_copy)
+{
+    // 内部轴非连续，不满足 arch22 仅 stride[0] 非连续的窄子集，走常规 Contiguous+ViewCopy
+    const auto varRef = TensorDesc({3, 4, 5}, ACL_FLOAT, ACL_FORMAT_ND, {40, 5, 2}, 0, {6, 4, 5}).ValueRange(0, 1);
+    const auto indices = TensorDesc({2, 2}, ACL_INT64, ACL_FORMAT_ND).ValueRange(0, 3);
+    const auto updates = TensorDesc({2, 5}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 1);
+    auto ut = OP_API_UT(aclnnScatterNdUpdate, INPUT(varRef, indices, updates), OUTPUT());
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+}
+
+TEST_F(l2_scatter_nd_update_test, launch_with_null_executor_returns_error)
+{
+    EXPECT_EQ(aclnnScatterNdUpdate(nullptr, 0, nullptr, nullptr), ACLNN_ERR_PARAM_NULLPTR);
+}
+
+TEST_F(l2_scatter_nd_update_test, hifloat4_contiguous_on_960dt_aicore_branch)
+{
+    op::NpuArchManager archManager(NpuArch::DAV_9201);
+    const auto dtype = static_cast<aclDataType>(Ops::NN::DT_HIFLOAT4);
+    const auto varRef = TensorDesc({4, 8}, dtype, ACL_FORMAT_ND);
+    const auto indices = TensorDesc({2, 1}, ACL_INT64, ACL_FORMAT_ND).ValueRange(0, 4);
+    const auto updates = TensorDesc({2, 8}, dtype, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnScatterNdUpdate, INPUT(varRef, indices, updates), OUTPUT());
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+}
