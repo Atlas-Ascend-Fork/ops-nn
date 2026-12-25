@@ -153,8 +153,8 @@
 | [aclnnDynamicBlockQuantV2](../../quant/dynamic_block_quant/docs/aclnnDynamicBlockQuantV2.md)|对输入张量，通过给定的rowBlockSize和colBlockSize将输入划分成多个数据块，以数据块为基本粒度进行量化。在每个块中，先计算出当前块对应的量化参数scaleOut，并根据scaleOut对输入进行量化。输出最终的量化结果，以及每个块的量化参数scaleOut。在目标数据类型为HIFLOAT8时，可以根据dstTypeMax设置目标数据类型的最大值。| 默认确定性实现 | 默认确定性实现 | 默认确定性实现 |
 | [aclnnDynamicQuant](../../quant/dynamic_quant/docs/aclnnDynamicQuant.md) | 对输入张量进行per-token对称动态量化。 | 默认确定性实现 | 默认确定性实现 | 默认确定性实现 |
 | [aclnnDynamicQuantV2](../../quant/dynamic_quant_v2/docs/aclnnDynamicQuantV2.md) | 为输入张量进行per-token对称/非对称动态量化。 | 默认确定性实现 | 默认确定性实现 | 默认确定性实现 |
-| [aclnnDynamicQuantV3](../../quant/dynamic_quant/docs/aclnnDynamicQuantV3.md) | 为输入张量进行动态量化。 | - | 默认确定性实现 | - |
-| [aclnnDynamicQuantV4](../../quant/dynamic_quant/docs/aclnnDynamicQuantV4.md) | 为输入张量进行动态量化。支持设置量化结果范围。 | - | 默认确定性实现  | - |
+| [aclnnDynamicQuantV3](../../quant/dynamic_quant/docs/aclnnDynamicQuantV3.md) | 为输入张量进行动态量化。 | - | 默认确定性实现 | 默认确定性实现 |
+| [aclnnDynamicQuantV4](../../quant/dynamic_quant/docs/aclnnDynamicQuantV4.md) | 为输入张量进行动态量化。支持设置量化结果范围。 | - | 默认确定性实现  | 默认确定性实现 |
 | [aclnnEinsum](../../matmul/batch_mat_mul_v3/docs/aclnnEinsum.md) | 使用爱因斯坦求和约定执行张量计算，形式为“term1, term2 -> output-term”，按照以下等式生成输出张量，其中reduce-sum对出现在输入项(term1, term2)中但未出现在输出项中的所有索引执行求和。 | 默认确定性实现 | 默认确定性实现 | - |
 | [aclnnElu&aclnnInplaceElu](../../activation/elu/docs/aclnnElu&aclnnInplaceElu.md) | 对输入张量self中的每个元素x调用指数线性单元激活函数ELU，并将得到的结果存入输出张量out中。 | 默认确定性实现 | 默认确定性实现 | 默认确定性实现 |
 | [aclnnEluBackward](../../activation/elu_grad_v2/docs/aclnnEluBackward.md) | aclnnElu激活函数的反向计算，输出ELU激活函数正向输入的梯度。 | 默认确定性实现 | 默认确定性实现 | 默认确定性实现 |
@@ -334,7 +334,7 @@
 | [aclnnLogitGrad](../../loss/logit_grad/docs/aclnnLogitGrad.md) | 完成aclnnLogit的反向传播。 | 默认确定性实现 | 默认确定性实现 | - |
 | [aclnnLogSigmoid](../../activation/log_sigmoid/docs/aclnnLogSigmoid.md) | 对输入张量逐元素实现LogSigmoid运算。 | 默认确定性实现 | 默认确定性实现 | 默认确定性实现 |
 | [aclnnLogSigmoidBackward](../../activation/logsigmoid_grad/docs/aclnnLogSigmoidBackward.md) | aclnnLogSigmoid的反向传播，根据上一层传播的梯度与LogSigmoid正向输入计算其梯度输入。 | 默认确定性实现 | 默认确定性实现 | 默认确定性实现 |
-| [aclnnLogSigmoidForward](../../activation/log_sigmoid/docs/aclnnLogSigmoidForward.md) | 对输入张量逐元素实现LogSigmoid运算。 | 默认确定性实现 | 默认确定性实现 | - |
+| [aclnnLogSigmoidForward](../../activation/log_sigmoid/docs/aclnnLogSigmoidForward.md) | 对输入张量逐元素实现LogSigmoid运算。 | 默认确定性实现 | 默认确定性实现 | 默认确定性实现 |
 | [aclnnLogSoftmax](../../activation/log_softmax_v2/docs/aclnnLogSoftmax.md) | 对输入张量计算logsoftmax值。 | 默认确定性实现 | 默认确定性实现 | 默认确定性实现 |
 | [aclnnLogSoftmaxBackward](../../activation/log_softmax_grad/docs/aclnnLogSoftmaxBackward.md) | 完成aclnnLogSoftmax的反向传播。 | 默认确定性实现 | 默认确定性实现 | 默认确定性实现 |
 | [aclnnLSTM](../../rnn/dynamic_rnn/docs/aclnnLSTM.md) | 完成LSTM的计算。 | 默认确定性实现 | 默认确定性实现 | - |

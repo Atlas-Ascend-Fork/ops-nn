@@ -121,7 +121,7 @@
       <td>dst_type_max</td>
       <td>可选属性</td>
       <td>maxType的取值，对应公式中的Amax(DType)。<br>支持取值0.0和6.0-12.0，取值为0.0代表Amax(DType)为量化结果数据类型的最大值；取值为6.0-12.0代表Amax(DType)为传入值。<br>仅支持在FP4_E2M1和scale_alg为2时设置该值。</td>
-      <td>DOUBLE</td>
+      <td>FLOAT</td>
       <td>-</td>
     </tr>
     <tr>

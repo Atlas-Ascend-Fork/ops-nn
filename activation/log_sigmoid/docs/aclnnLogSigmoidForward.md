@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id8 -->
+- <term>Ascend 960DT系列产品</term>：支持
+<!-- end id8 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
@@ -82,10 +85,10 @@ aclnnStatus aclnnLogSigmoidForward(
       <td>self（aclTensor*）</td>
       <td>输入</td>
       <td>待进行LogSigmoidForward计算的入参，公式中的x。</td>
-      <td><ul><li>支持空Tensor。</li><li>self与out的shape一致。</li><li>self与out的数据类型一致。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>self与out的shape一致。</li><li>self与out的数据类型一致。</li><li>超过8维时，接口会展平为一维计算后恢复原shape。</li></ul></td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
       <td>ND</td>
-      <td>1-8</td>
+      <td>-</td>
       <td>√</td>
     </tr>
     <tr>
@@ -95,7 +98,7 @@ aclnnStatus aclnnLogSigmoidForward(
       <td><ul><li>self与out的shape一致。</li><li>self与out的数据类型一致。</li></ul></td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
       <td>ND</td>
-      <td>1-8</td>
+      <td>-</td>
       <td>√</td>
     </tr>
       <tr>

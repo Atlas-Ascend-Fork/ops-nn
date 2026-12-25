@@ -36,24 +36,24 @@
     </tr></thead>
   <tbody>
     <tr>
-      <td>x</td>
-      <td>输入</td>
-      <td>输入一个张量。</td>
-      <td>DT_BF16、FLOAT16、DT_FLOAT</td>
-      <td>ND</td>
-    </tr>
-    <tr>
       <td>dy</td>
       <td>输入</td>
       <td>梯度。</td>
-      <td>DT_BF16、FLOAT16、DT_FLOAT</td>
+      <td>BFLOAT16、FLOAT16、FLOAT32</td>
+      <td>ND</td>
+    </tr>
+    <tr>
+      <td>x</td>
+      <td>输入</td>
+      <td>输入一个张量。</td>
+      <td>BFLOAT16、FLOAT16、FLOAT32</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>z</td>
       <td>输出</td>
       <td>输出一个张量。</td>
-      <td>DT_BF16、FLOAT16、DT_FLOAT</td>
+      <td>BFLOAT16、FLOAT16、FLOAT32</td>
       <td>ND</td>
     </tr>
   </tbody></table>

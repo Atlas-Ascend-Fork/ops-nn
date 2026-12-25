@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id7 -->
+- <term>Ascend 960DT系列产品</term>：支持
+<!-- end id7 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
@@ -178,7 +181,7 @@ aclnnStatus aclnnDynamicQuantV3(
       <td>quantMode（char*）</td>
       <td>输入</td>
       <td>用于指定量化的模式。</td>
-      <td><ul><li>当前支持"pertoken"、"pertensor"和"perchannel"。</li><li>当quantMode取"pertensor"或"perchannel"时，groupIndexOptional必须是nullptr。</li></ul></td>
+      <td><ul><li>当前支持"pertoken"、"pertensor"和"perchannel"。</li><li>当quantMode取"perchannel"时，groupIndexOptional必须是nullptr。</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>

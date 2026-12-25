@@ -215,7 +215,7 @@ aclnnStatus aclnnDynamicQuant(
     </tr>
     <tr>
       <td>ACLNN_ERR_INNER_CREATE_EXECUTOR</td>
-      <td>561001</td>
+      <td>561101</td>
       <td>Failed to create aclOpExecutor internally.</td>
     </tr>
   </tbody></table>

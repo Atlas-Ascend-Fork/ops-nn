@@ -66,7 +66,7 @@ English | [简体中文](./README.md)
     </tr>
     <tr>
       <td>min_scale</td>
-      <td>Input</td>
+      <td>Optional attribute</td>
       <td>Denotes the minimum scale value that takes part in the scale computation, corresponding to min_scale in the formula.</td>
       <td>DOUBLE</td>
       <td>-</td>
@@ -80,28 +80,28 @@ English | [简体中文](./README.md)
     </tr>
     <tr>
       <td>dst_type</td>
-      <td>Input</td>
+      <td>Optional attribute</td>
       <td>Denotes the data type of y after the data conversion.</td>
       <td>INT64</td>
       <td>-</td>
     </tr>
     <tr>
       <td>row_block_size</td>
-      <td>Input</td>
+      <td>Optional attribute</td>
       <td>Denotes the quantization granularity specified on the M axis.</td>
       <td>INT64</td>
       <td>-</td>
     </tr>
     <tr>
       <td>col_block_size</td>
-      <td>Input</td>
+      <td>Optional attribute</td>
       <td>Denotes the quantization granularity specified on the N axis.</td>
       <td>INT64</td>
       <td>-</td>
     </tr>
     <tr>
       <td>group_list_type</td>
-      <td>Input</td>
+      <td>Optional attribute</td>
       <td>Denotes the function type of group_list.</td>
       <td>INT64</td>
       <td>-</td>

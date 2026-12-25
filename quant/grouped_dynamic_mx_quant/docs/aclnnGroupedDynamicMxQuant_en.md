@@ -156,7 +156,7 @@ aclnnStatus aclnnGroupedDynamicMxQuant(
       <td>y (aclTensor*)</td>
       <td>Output</td>
       <td>Indicates the output tensor after quantization. Corresponds to y in the formula.</td>
-      <td><ul><li>Empty tensors are supported.</li><li>The shape dimensions are the same as those of x.</li><li>The supported data types are FLOAT8_E4M3FN and FLOAT8_E5M2, which must correspond to dstType.</li></ul></td>
+      <td><ul><li>Empty tensors are supported (only when x is an empty tensor, in which case the API returns success directly).</li><li>The shape dimensions are the same as those of x.</li><li>The data type must be consistent with dstType.</li></ul></td>
       <td>FLOAT8_E4M3FN, FLOAT8_E5M2</td>
       <td>ND</td>
       <td>2</td>
@@ -166,7 +166,7 @@ aclnnStatus aclnnGroupedDynamicMxQuant(
       <td>mxscale (aclTensor*)</td>
       <td>Output</td>
       <td>Output mxscale composed of mxscale_pre in the formula, that is, the quantization scale corresponding to each group.</td>
-      <td><ul><li>Supports empty tensors.</li><li>If the shape of x is [m,n] and the shape of groupIndex is [g], the shape of mxscale is [(m/(blocksize∗2)+g),n,2].</li></ul></td>
+      <td><ul><li>Empty tensors are supported (only when x is an empty tensor, in which case the API returns success directly).</li><li>If the shape of x is [m,n] and the shape of groupIndex is [g], the shape of mxscale is [(m/(blocksize∗2)+g),n,2].</li></ul></td>
       <td>FLOAT8_E8M0</td>
       <td>ND</td>
       <td>3</td>

@@ -240,7 +240,7 @@ aclnnStatus aclnnGroupedDynamicMxQuantV2(
       <td>y (aclTensor*)</td>
       <td>输出</td>
       <td>表示量化后的输出Tensor。对应公式中的y。</td>
-      <td><ul><li>支持空Tensor。</li><li>shape的维度与x保持一致。</li><li>数据类型支持FLOAT4_E2M1、FLOAT4_E1M2、FLOAT8_E4M3FN、FLOAT8_E5M2，需与dstType对应。</li></ul></td>
+      <td><ul><li>支持空Tensor（仅当x为空Tensor时支持，此时接口直接返回成功）。</li><li>shape的维度与x保持一致。</li><li>数据类型需与dstType一致。</li></ul></td>
       <td>FLOAT4_E2M1、FLOAT4_E1M2、FLOAT8_E4M3FN、FLOAT8_E5M2</td>
       <td>ND</td>
       <td>2</td>
@@ -250,7 +250,7 @@ aclnnStatus aclnnGroupedDynamicMxQuantV2(
       <td>mxscale (aclTensor*)</td>
       <td>输出</td>
       <td>公式中的mxscale_pre组成的输出mxscale，每个分组对应的量化尺度。</td>
-      <td><ul><li>支持空Tensor。</li><li>假设x的shape为 [m,n]，groupIndex的shape为 [g]，则mxscale的shape为 [(m/(blocksize∗2)+g),n,2]。</li></ul></td>
+      <td><ul><li>支持空Tensor（仅当x为空Tensor时支持，此时接口直接返回成功）。</li><li>假设x的shape为 [m,n]，groupIndex的shape为 [g]，则mxscale的shape为 [(m/(blocksize∗2)+g),n,2]。</li></ul></td>
       <td>FLOAT8_E8M0</td>
       <td>ND</td>
       <td>3</td>
@@ -325,7 +325,7 @@ aclnnStatus aclnnGroupedDynamicMxQuantV2(
     <td>mxscale不支持非连续的Tensor。</td>
   </tr>
   <tr>
-    <td rowspan="1">ACLNN_ERR_PARAM_NULLPTR</td>
+    <td rowspan="1">ACLNN_ERR_RUNTIME_ERROR</td>
     <td rowspan="1">361001</td>
     <td>当前平台不在支持的平台范围内。</td>
   </tr>

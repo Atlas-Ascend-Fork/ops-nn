@@ -195,8 +195,9 @@ aclnnStatus aclnnEluBackward(
     </tr>
   </tbody>
   </table>
+
    <!-- npu="910,310p" id7 -->
-   - <term>Atlas inference products</term>, <term>Atlas training products</term>: The supported data types are FLOAT and FLOAT16.
+   - <term>Atlas inference products</term>, <term>Atlas training products</term>: BFLOAT16 is not supported.
    <!-- end id7 -->
 
 - **Return value**

@@ -23,7 +23,7 @@
 - <term>Atlas inference products</term>: Not supported
 <!-- end id5 -->
 <!-- npu="910" id6 -->
-- <term>Atlas training products</term>: Not supported
+- <term>Atlas training products</term>: Supported
 <!-- end id6 -->
 
 ## Function
@@ -151,8 +151,8 @@ aclnnStatus aclnnFastGelu(
       <td>self or out is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="4">161002</td>
+      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="5">161002</td>
       <td>The data type and data format of self and out are inconsistent.</td>
     </tr>
     <tr>
@@ -163,6 +163,9 @@ aclnnStatus aclnnFastGelu(
     </tr>
       <tr>
       <td>The shape of self has more than 8 dimensions.</td>
+    </tr>
+    <tr>
+      <td>The shape and stride of self exceed the storage range (invalid tensor).</td>
     </tr>
    </tbody></table>
 

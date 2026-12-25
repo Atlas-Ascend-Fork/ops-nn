@@ -144,8 +144,9 @@ aclnnStatus aclnnInplaceErfinv(
     </tr>
   </tbody>
   </table>
+
    <!-- npu="910" id7 -->
-   - <term>Atlas训练系列产品</term>：数据类型支持FLOAT、FLOAT16。
+   - <term>Atlas训练系列产品</term>：不支持BFLOAT16、DOUBLE。
    <!-- end id7 -->
 
 - **返回值：**
@@ -175,7 +176,7 @@ aclnnStatus aclnnInplaceErfinv(
     <tr>
       <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
       <td rowspan="3">161002</td>
-      <td>self和out的数据类型或数据格式不在支持的范围之内。</td>
+      <td>self和out的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
       <td>self和out的shape不一致。</td>
@@ -286,8 +287,9 @@ aclnnStatus aclnnInplaceErfinv(
     </tr>
   </tbody>
   </table>
+
    <!-- npu="910" id8 -->
-   - <term>Atlas训练系列产品</term>：数据类型支持FLOAT、FLOAT16。
+   - <term>Atlas训练系列产品</term>：不支持BFLOAT16。
    <!-- end id8 -->
 
 - **返回值：**

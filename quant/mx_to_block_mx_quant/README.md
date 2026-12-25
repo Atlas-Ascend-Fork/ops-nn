@@ -71,8 +71,8 @@ $$
     </tr>
     <tr>
       <td>dst_type</td>
-      <td>属性</td>
-      <td>指定量化后输出y的类型。</td>
+      <td>可选属性</td>
+      <td>指定量化后输出y的类型。取值范围为{35, 36}，分别对应{35: FLOAT8_E5M2, 36: FLOAT8_E4M3FN}；默认值为36（FLOAT8_E4M3FN）。</td>
       <td>INT64</td>
       <td>-</td>
     </tr>
@@ -101,7 +101,7 @@ $$
 
 ## 约束说明
 
-- x只支持2维或3维输入，且-2轴是64的倍数, -1轴是2的倍数,不支持非连续Tensor,不支持空Tensor。
+- x只支持2维或3维输入，且-2轴需为大于0的整数，-1轴是2的倍数，不支持非连续Tensor，不支持空Tensor。
 - 关于x、mxscale、scale1、scale2的shape约束说明如下：
   - rank(mxscale) = rank(x) + 1。
   - mxscale.shape[-2] = (Ceil(x.shape[-1] / 32) + 2 - 1) / 2。

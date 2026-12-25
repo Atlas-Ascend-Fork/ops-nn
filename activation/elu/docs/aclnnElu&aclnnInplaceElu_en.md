@@ -182,8 +182,9 @@ aclnnStatus aclnnInplaceElu(
     </tr>
   </tbody>
   </table>
+
    <!-- npu="910" id7 -->
-   - <term>Atlas training products</term>: The data type supports FLOAT, FLOAT16, and DOUBLE.
+   - <term>Atlas training products</term>: BFLOAT16 is not supported.
    <!-- end id7 -->
 
 - **Return value**
@@ -360,8 +361,9 @@ aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../
     </tr>
   </tbody>
   </table>
+
    <!-- npu="910" id8 -->
-   - <term>Atlas training products</term>: The data type supports FLOAT, FLOAT16, and DOUBLE.
+   - <term>Atlas training products</term>: BFLOAT16 is not supported.
    <!-- end id8 -->
 
 - **Return value**

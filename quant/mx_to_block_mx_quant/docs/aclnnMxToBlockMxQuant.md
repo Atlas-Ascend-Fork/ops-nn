@@ -276,7 +276,7 @@ aclnnStatus aclnnMxToBlockMxQuant(
 
 - 确定性计算：
   - `aclnnMxToBlockMxQuant`默认确定性实现。
-- x只支持2维或3维输入，且-2轴是64的倍数，-1轴是2的倍数，不支持非连续Tensor，不支持空Tensor。
+- x只支持2维或3维输入，且-2轴需为大于0的整数，-1轴是2的倍数，不支持非连续Tensor，不支持空Tensor。
 - 关于x、mxscale、scale1、scale2的shape约束说明如下：
   - rank(mxscale) = rank(x) + 1。
   - mxscale.shape[-2] = (Ceil(x.shape[-1] / 32) + 2 - 1) / 2。

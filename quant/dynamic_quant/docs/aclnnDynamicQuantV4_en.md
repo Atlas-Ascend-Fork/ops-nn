@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id7 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id7 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -180,7 +183,7 @@ aclnnStatus aclnnDynamicQuantV4(
       <td>quantMode (char*) </td>
       <td>Input</td>
       <td>Specifies the quantization mode.</td>
-      <td><ul><li>Currently, "pertoken", "pertensor", and "perchannel" are supported.</li><li>If quantMode is "pertensor" or "perchannel", groupIndexOptional must be nullptr.</li></ul></td>
+      <td><ul><li>Currently, "pertoken", "pertensor", and "perchannel" are supported.</li><li>If quantMode is "perchannel", groupIndexOptional must be nullptr.</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -285,7 +288,7 @@ aclnnStatus aclnnDynamicQuantV4(
     </tr>
     <tr>
       <td>ACLNN_ERR_INNER_CREATE_EXECUTOR</td>
-      <td>561001</td>
+      <td>561101</td>
       <td>Failed to create aclOpExecutor internally.</td>
     </tr>
   </tbody></table>

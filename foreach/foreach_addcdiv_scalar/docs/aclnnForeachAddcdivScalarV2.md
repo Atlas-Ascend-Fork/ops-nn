@@ -196,7 +196,7 @@ aclnnStatus aclnnForeachAddcdivScalarV2(
       <td>x1、x2、x3、out的shape不满足约束（含out的shape size小于x1的shape size）。</td>
     </tr>
     <tr>
-      <td>x1、x2、x3、out中存在空Tensor。</td>
+      <td>x1、x2、x3或out的Tensor列表内含空Tensor指针。</td>
     </tr>
     <tr>
       <td>x1、x2、x3或out中的Tensor的数据类型不一致。</td>

@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id8 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id8 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -84,10 +87,10 @@ aclnnStatus aclnnLogSigmoidForward(
       <td>self (aclTensor*)</td>
       <td>Input</td>
       <td>Input parameter for the LogSigmoidForward computation, corresponding to x in the formula.</td>
-      <td><ul><li>Empty tensors are supported.</li><li>self and out have the same shape.</li><li>self and out have the same data type.</li></ul></td>
+      <td><ul><li>Empty tensors are supported.</li><li>self and out have the same shape.</li><li>self and out have the same data type.</li><li>When the input has more than 8 dimensions, the API flattens it into one dimension for computation and restores the original shape.</li></ul></td>
       <td>FLOAT, FLOAT16, BFLOAT16</td>
       <td>ND</td>
-      <td>1-8</td>
+      <td>-</td>
       <td>√</td>
     </tr>
     <tr>
@@ -97,7 +100,7 @@ aclnnStatus aclnnLogSigmoidForward(
       <td><ul><li>self and out have the same shape.</li><li>self and out have the same data type.</li></ul></td>
       <td>FLOAT, FLOAT16, BFLOAT16</td>
       <td>ND</td>
-      <td>1-8</td>
+      <td>-</td>
       <td>√</td>
     </tr>
       <tr>

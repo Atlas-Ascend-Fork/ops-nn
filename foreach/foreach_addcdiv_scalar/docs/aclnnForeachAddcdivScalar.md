@@ -186,8 +186,8 @@ aclnnStatus aclnnForeachAddcdivScalar(
       <td>传入的x1、x2、x3、scalar、out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="7">161002</td>
+      <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="8">161002</td>
       <td>x1、x2、x3、scalar、out的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
@@ -207,6 +207,9 @@ aclnnStatus aclnnForeachAddcdivScalar(
     </tr>
     <tr>
       <td>x1、x2、x3、scalar、out的数据格式不在支持的范围之内。</td>
+    </tr>
+    <tr>
+      <td>x1、x2、x3或out的Tensor列表内含空Tensor指针。</td>
     </tr>
   </tbody></table>
 

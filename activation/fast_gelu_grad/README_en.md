@@ -38,24 +38,24 @@ English | [简体中文](./README.md)
     </tr></thead>
   <tbody>
     <tr>
-      <td>x</td>
-      <td>Input</td>
-      <td>Inputs a tensor.</td>
-      <td>DT_BF16, FLOAT16, DT_FLOAT</td>
-      <td>ND</td>
-    </tr>
-    <tr>
       <td>dy</td>
       <td>Input</td>
       <td>Gradient.</td>
-      <td>DT_BF16, FLOAT16, DT_FLOAT</td>
+      <td>BFLOAT16, FLOAT16, FLOAT32</td>
+      <td>ND</td>
+    </tr>
+    <tr>
+      <td>x</td>
+      <td>Input</td>
+      <td>Inputs a tensor.</td>
+      <td>BFLOAT16, FLOAT16, FLOAT32</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>z</td>
       <td>Output</td>
       <td>Outputs a tensor.</td>
-      <td>DT_BF16, FLOAT16, DT_FLOAT</td>
+      <td>BFLOAT16, FLOAT16, FLOAT32</td>
       <td>ND</td>
     </tr>
   </tbody></table>

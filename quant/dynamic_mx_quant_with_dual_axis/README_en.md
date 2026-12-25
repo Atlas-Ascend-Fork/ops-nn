@@ -123,7 +123,7 @@ English | [简体中文](./README.md)
       <td>dst_type_max</td>
       <td>Optional Attribute</td>
       <td>Value of maxType, corresponding to Amax(DType) in the formulas.<br>Supported values are 0.0 and 6.0-12.0; 0.0 means that Amax(DType) is the maximum value of the quantization result data type, and 6.0-12.0 means that Amax(DType) is the passed-in value.<br>This value can be set only when FP4_E2M1 is used and scale_alg is 2.</td>
-      <td>DOUBLE</td>
+      <td>FLOAT</td>
       <td>-</td>
     </tr>
     <tr>

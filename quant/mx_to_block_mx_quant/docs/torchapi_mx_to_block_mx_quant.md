@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id7 -->
+- <term>Ascend 960DT系列产品</term>：支持
+<!-- end id7 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
@@ -159,7 +162,7 @@ cann_ops_nn.mx_to_block_mx_quant(x, mxscale, *, dst_type=292, x_type=296)
 
 ## 约束说明
 
-- `x`只支持2维或3维输入，倒数第二维必须是64的倍数。
+- `x`只支持2维或3维输入，倒数第二维需为大于0的整数。
 - 当`x`由`npu_dynamic_mx_quant`生成时，`x_type`必须与该次调用的`dst_type`指定的FLOAT4格式一致。
 - 输入和输出均只支持连续Tensor。
 - 设`K = 2 * x.shape[-1]`，表示打包前每行的FLOAT4元素个数。每32个元素共享一个量化尺度，每两个尺度成对存储。

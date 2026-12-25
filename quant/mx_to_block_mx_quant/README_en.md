@@ -73,8 +73,8 @@ $$
     </tr>
     <tr>
       <td>dst_type</td>
-      <td>Attribute</td>
-      <td>Specifies the type of the output y after quantization.</td>
+      <td>Optional attribute</td>
+      <td>Specifies the type of the output y after quantization. The value range is {35, 36}, corresponding to {35: FLOAT8_E5M2, 36: FLOAT8_E4M3FN}; the default value is 36 (FLOAT8_E4M3FN).</td>
       <td>INT64</td>
       <td>-</td>
     </tr>
@@ -103,7 +103,7 @@ $$
 
 ## Constraints
 
-- x supports only 2D or 3D input, the -2 axis is a multiple of 64, and the -1 axis is a multiple of 2. Non-contiguous tensors are not supported, and empty tensors are not supported.
+- x supports only 2D or 3D input. The -2 axis must be a positive integer, and the -1 axis must be a multiple of 2. Non-contiguous tensors and empty tensors are not supported.
 - The shape constraints of x, mxscale, scale1, and scale2 are as follows:
   - rank(mxscale) = rank(x) + 1.
   - mxscale.shape[-2] = (Ceil(x.shape[-1] / 32) + 2 - 1) / 2.

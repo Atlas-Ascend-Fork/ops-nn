@@ -180,8 +180,9 @@ aclnnStatus aclnnInplaceElu(
     </tr>
   </tbody>
   </table>
+
    <!-- npu="910" id7 -->
-   - <term>Atlas训练系列产品</term>：数据类型支持FLOAT、FLOAT16、DOUBLE。
+   - <term>Atlas训练系列产品</term>：不支持BFLOAT16。
    <!-- end id7 -->
 
 - **返回值：**
@@ -358,8 +359,9 @@ aclnnStatus aclnnInplaceElu(
     </tr>
   </tbody>
   </table>
+
    <!-- npu="910" id8 -->
-   - <term>Atlas训练系列产品</term>：数据类型支持FLOAT、FLOAT16、DOUBLE。
+   - <term>Atlas训练系列产品</term>：不支持BFLOAT16。
    <!-- end id8 -->
 
 - **返回值：**

@@ -72,28 +72,28 @@
     </tr>
     <tr>
       <td>alpha</td>
-      <td>输入</td>
+      <td>可选属性</td>
       <td>表示ELU激活函数的激活系数，公式中的alpha。如果is_result为true，alpha必须大于等于0。数据类型需要是可转换为FLOAT的数据类型。</td>
       <td>FLOAT</td>
       <td>-</td>
     </tr>
     <tr>
       <td>scale</td>
-      <td>输入</td>
+      <td>可选属性</td>
       <td>表示ELU激活函数的缩放系数，公式中的scale。</td>
       <td>FLOAT</td>
       <td>-</td>
     </tr>
     <tr>
       <td>input_scale</td>
-      <td>输入</td>
+      <td>可选属性</td>
       <td>表示ELU激活函数的输入的缩放系数，公式中的inputScale。数据类型需要是可转换为FLOAT的数据类型。</td>
       <td>FLOAT</td>
       <td>-</td>
     </tr>
     <tr>
       <td>is_result</td>
-      <td>输入</td>
+      <td>可选属性</td>
       <td>表示传给ELU反向计算的输入是否是ELU正向的输出。</td>
       <td>BOOL</td>
       <td>-</td>

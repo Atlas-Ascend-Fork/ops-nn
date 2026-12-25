@@ -57,7 +57,7 @@ extern "C" {
  * @param [in] gradOutput：反向传播的梯度值，即上一层的输出梯度，和正向输出的shape一致。
  * npu device侧的aclTensor，数据类型支持FLOAT16、FLOAT32、BFLOAT16类型，
  * 数据格式支持FRACTAL_NZ，NC1HWC0,ND，支持非连续的Tensor。
- * @param [in] self：Gelu的输出值。
+ * @param [in] self：Gelu的正向输入值（即正向公式中的x，而非正向输出y）。
  * npu device侧的aclTensor，数据类型支持FLOAT16、FLOAT32、BFLOAT16类型，
  * 数据格式支持FRACTAL_NZ，NC1HWC0,ND，支持非连续的Tensor。
  * @param [out] gradInput：backward的输出，为输入的梯度值，即对输入进行求导后的结果。

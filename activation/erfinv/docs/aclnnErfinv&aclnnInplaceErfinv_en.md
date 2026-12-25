@@ -146,8 +146,9 @@ aclnnStatus aclnnInplaceErfinv(
     </tr>
   </tbody>
   </table>
+
    <!-- npu="910" id7 -->
-   - <term>Atlas training products</term>: Support the FLOAT and FLOAT16 data types.
+   - <term>Atlas training products</term>: BFLOAT16 and DOUBLE are not supported.
    <!-- end id7 -->
 
 - **Return value**
@@ -177,7 +178,7 @@ aclnnStatus aclnnInplaceErfinv(
     <tr>
       <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
       <td rowspan="3">161002</td>
-      <td>The data type or data format of self and out is out of the supported range.</td>
+      <td>The data types of self and out are not within the supported range.</td>
     </tr>
     <tr>
       <td>The shapes of self and out are inconsistent.</td>
@@ -288,8 +289,9 @@ aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../
     </tr>
   </tbody>
   </table>
+
    <!-- npu="910" id8 -->
-   - <term>Atlas training products</term>: The supported data types are FLOAT and FLOAT16.
+   - <term>Atlas training products</term>: BFLOAT16 is not supported.
    <!-- end id8 -->
 
 - **Return value**

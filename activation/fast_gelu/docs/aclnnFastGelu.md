@@ -89,7 +89,7 @@ aclnnStatus aclnnFastGelu(
       <td>FLOAT16、FLOAT32、BFLOAT16</td>
       <td>ND</td>
       <td>0-8</td>
-      <td>×</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>out（aclTensor*）</td>
@@ -99,7 +99,7 @@ aclnnStatus aclnnFastGelu(
       <td>FLOAT16、FLOAT32、BFLOAT16</td>
       <td>ND</td>
       <td>0-8</td>
-      <td>×</td>
+      <td>√</td>
     </tr>
      <tr>
       <td>workspaceSize（uint64_t*）</td>
@@ -149,8 +149,8 @@ aclnnStatus aclnnFastGelu(
       <td>self或out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="4">161002</td>
+      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="5">161002</td>
       <td>self与out的数据类型、数据格式不一致。</td>
     </tr>
     <tr>
@@ -161,6 +161,9 @@ aclnnStatus aclnnFastGelu(
     </tr>
       <tr>
       <td>self的shape维度大于8维。</td>
+    </tr>
+    <tr>
+      <td>self的shape与stride超出storage范围（非法Tensor）。</td>
     </tr>
    </tbody></table>
 

@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id7 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id7 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -161,7 +164,7 @@ cann_ops_nn.mx_to_block_mx_quant(x, mxscale, *, dst_type=292, x_type=296)
 
 ## Constraints
 
-- `x` must be a 2D or 3D tensor. Its second-to-last dimension must be a multiple of 64.
+- `x` must be a 2D or 3D tensor. Its second-to-last dimension must be a positive integer.
 - When `npu_dynamic_mx_quant` produces `x`, set `x_type` to the same FLOAT4 format as that call's `dst_type`.
 - All input and output tensors must be contiguous.
 - Let `K = 2 * x.shape[-1]` be the number of FLOAT4 values per row before packing. The scales are stored in pairs, with one scale per group of 32 values.

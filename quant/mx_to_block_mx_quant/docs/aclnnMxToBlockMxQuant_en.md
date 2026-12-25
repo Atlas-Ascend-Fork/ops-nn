@@ -278,7 +278,7 @@ aclnnStatus aclnnMxToBlockMxQuant(
 
 - Deterministic computation:
   - `aclnnMxToBlockMxQuant` defaults to a deterministic implementation.
-- x supports only 2D or 3D input. The -2 axis must be a multiple of 64, and the -1 axis must be a multiple of 2. Non-contiguous tensors and empty tensors are not supported.
+- x supports only 2D or 3D input. The -2 axis must be a positive integer, and the -1 axis must be a multiple of 2. Non-contiguous tensors and empty tensors are not supported.
 - The shape constraints of x, mxscale, scale1, and scale2 are described as follows:
   - rank(mxscale) = rank(x) + 1.
   - mxscale.shape[-2] = (Ceil(x.shape[-1] / 32) + 2 - 1) / 2.

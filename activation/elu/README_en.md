@@ -63,7 +63,7 @@ English | [简体中文](./README.md)
     </tr>
       <tr>
       <td>alpha</td>
-      <td>Input</td>
+      <td>Optional attribute</td>
       <td>Represents the activation coefficient of the ELU activation function; it is α in the formula.</td>
       <td>The data type must be a data type that can be converted to FLOAT.</td>
       <td>-</td>
@@ -73,7 +73,7 @@ English | [简体中文](./README.md)
     </tr>
      <tr>
       <td>scale</td>
-      <td>Input</td>
+      <td>Optional attribute</td>
       <td>Represents the scaling coefficient of the ELU activation function; it is scale in the formula.</td>
       <td>The data type must be a data type that can be converted to FLOAT.</td>
       <td>-</td>
@@ -83,7 +83,7 @@ English | [简体中文](./README.md)
     </tr>
      <tr>
       <td>inputScale</td>
-      <td>Input</td>
+      <td>Optional attribute</td>
       <td>Represents the scaling coefficient of the input of the ELU activation function; it is inputScale in the formula.</td>
       <td>The data type must be a data type that can be converted to FLOAT.</td>
       <td>-</td>

@@ -188,8 +188,8 @@ aclnnStatus aclnnForeachAddcdivScalar(
       <td>The passed x1, x2, x3, scalar, or out is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="7">161002</td>
+      <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="8">161002</td>
       <td>The data type of x1, x2, x3, scalar, or out is not in the supported range.</td>
     </tr>
     <tr>
@@ -209,6 +209,9 @@ aclnnStatus aclnnForeachAddcdivScalar(
     </tr>
     <tr>
       <td>The data format of x1, x2, x3, scalar, or out is not in the supported range.</td>
+    </tr>
+    <tr>
+      <td>The tensor list of x1, x2, x3, or out contains a null tensor pointer.</td>
     </tr>
   </tbody></table>
 

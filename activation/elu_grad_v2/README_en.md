@@ -74,28 +74,28 @@ English | [简体中文](./README.md)
     </tr>
     <tr>
       <td>alpha</td>
-      <td>Input</td>
+      <td>Optional attribute</td>
       <td>Activation coefficient of the ELU activation function, alpha in the formula. If is_result is true, alpha must be greater than or equal to 0. The data type must be a data type that can be converted to FLOAT.</td>
       <td>FLOAT</td>
       <td>-</td>
     </tr>
     <tr>
       <td>scale</td>
-      <td>Input</td>
+      <td>Optional attribute</td>
       <td>Scale coefficient of the ELU activation function, scale in the formula.</td>
       <td>FLOAT</td>
       <td>-</td>
     </tr>
     <tr>
       <td>input_scale</td>
-      <td>Input</td>
+      <td>Optional attribute</td>
       <td>Scale coefficient of the input of the ELU activation function, inputScale in the formula. The data type must be a data type that can be converted to FLOAT.</td>
       <td>FLOAT</td>
       <td>-</td>
     </tr>
     <tr>
       <td>is_result</td>
-      <td>Input</td>
+      <td>Optional attribute</td>
       <td>Whether the input passed to the ELU backward computation is the output of the ELU forward computation.</td>
       <td>BOOL</td>
       <td>-</td>

@@ -198,7 +198,7 @@ aclnnStatus aclnnForeachAddcdivScalarV2(
       <td>The shapes of x1, x2, x3, and out do not meet the constraints (including the case where the shape size of out is smaller than the shape size of x1).</td>
     </tr>
     <tr>
-      <td>A null tensor exists in x1, x2, x3, or out.</td>
+      <td>The tensor list of x1, x2, x3, or out contains a null tensor pointer.</td>
     </tr>
     <tr>
       <td>The element data types of the tensors in x1, x2, x3, or out are inconsistent.</td>
