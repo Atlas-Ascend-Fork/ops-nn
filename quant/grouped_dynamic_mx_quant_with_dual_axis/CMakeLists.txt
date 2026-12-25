@@ -21,6 +21,5 @@ add_all_modules_sources(
 add_kernel_sources(
     KERNEL_SRC grouped_dynamic_mx_quant_with_dual_axis.cpp
     COMPUTE_UNITS dav_3510 dav_9201 dav_9202
-    SIMPLIFIED_KEY None
     AUTO_SYNC false
 )
