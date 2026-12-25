@@ -123,6 +123,23 @@ __simd_vf__ inline void AddFp16RowInFp32VF(__ubuf__ half* yAddr, __ubuf__ half* 
     }
 }
 
+__simd_vf__ inline void AddFp16TileToFp32AccVF(__ubuf__ float* accAddr, __ubuf__ half* updAddr, uint32_t count)
+{
+    constexpr uint32_t vfLen = platform::GetVRegSize() / sizeof(float);
+    const uint16_t loopNum = static_cast<uint16_t>((count + vfLen - 1U) / vfLen);
+    uint32_t remain = count;
+    for (uint16_t i = 0; i < loopNum; ++i) {
+        Reg::MaskReg mask = Reg::UpdateMask<float>(remain);
+        const uint32_t offset = static_cast<uint32_t>(i) * vfLen;
+        Reg::RegTensor<float> accReg;
+        Reg::RegTensor<float> updReg;
+        Reg::LoadAlign(accReg, accAddr + offset);
+        ops_vf::LoadOneTensorForDtypeT<half>(updAddr, updReg, mask, offset);
+        Reg::Add(accReg, accReg, updReg, mask);
+        Reg::StoreAlign(accAddr + offset, accReg, mask);
+    }
+}
+
 __aicore__ inline int64_t ResidentAlign32(int64_t bytes)
 {
     const int64_t align = SCATTER_RESIDENT_ALIGN_BYTES;
@@ -251,6 +268,10 @@ public:
         if (totalElements_ <= 0) {
             return;
         }
+        if (tilingData_.colSplitMode != 0) {
+            ProcessColSplit();
+            return;
+        }
         if (tilingData_.residentMode != 0) {
             ProcessResident();
             return;
@@ -308,12 +329,12 @@ private:
     __aicore__ __attribute__((always_inline)) inline void FlushResidentBatchInline(
         __ubuf__ AccType* accBase, __ubuf__ T* stagingBase, __ubuf__ uint32_t* metaBase, uint16_t batchRows,
         uint32_t dataNum, uint32_t pitchElems, uint32_t stagingRowPitchElems, uint16_t chunkLoops, event_t metaReady,
-        event_t metaFree, event_t updReady, event_t updFree)
+        event_t metaFree, event_t mte2ToV, event_t updFree)
     {
         SetFlag<HardEvent::S_V>(metaReady);
         WaitFlag<HardEvent::S_V>(metaReady);
-        SetFlag<HardEvent::MTE2_V>(updReady);
-        WaitFlag<HardEvent::MTE2_V>(updReady);
+        SetFlag<HardEvent::MTE2_V>(mte2ToV);
+        WaitFlag<HardEvent::MTE2_V>(mte2ToV);
         BatchAccumulateVF<AccType, T>(accBase, stagingBase, metaBase, batchRows, dataNum, pitchElems,
                                       stagingRowPitchElems, chunkLoops);
         SetFlag<HardEvent::V_S>(metaFree);
@@ -338,7 +359,7 @@ private:
         int64_t rowIndex, int64_t slot, LocalTensor<T>& stagingLocal, __ubuf__ T* stagingBase,
         __ubuf__ uint32_t* metaBase, __ubuf__ AccType* accBase, int64_t dataNum, uint32_t pitchElems,
         uint32_t stagingRowPitchElems, int64_t batchCap, int64_t& batchRows, int64_t& runSrcRow, int64_t& runBatchRow,
-        int64_t& runLen, uint16_t chunkLoops, event_t metaReady, event_t metaFree, event_t updReady, event_t updFree)
+        int64_t& runLen, uint16_t chunkLoops, event_t metaReady, event_t metaFree, event_t slotMte2ToV, event_t updFree)
     {
         if (batchRows == 0) {
             WaitFlag<HardEvent::V_S>(metaFree);
@@ -361,7 +382,7 @@ private:
             runLen = 0;
             FlushResidentBatchInline(accBase, stagingBase, metaBase, static_cast<uint16_t>(batchRows),
                                      static_cast<uint32_t>(dataNum), pitchElems, stagingRowPitchElems, chunkLoops,
-                                     metaReady, metaFree, updReady, updFree);
+                                     metaReady, metaFree, slotMte2ToV, updFree);
             batchRows = 0;
         }
     }
@@ -450,10 +471,8 @@ private:
         const event_t slotVToS = static_cast<event_t>(pipe_.AllocEventID<HardEvent::V_S>());
         const event_t metaReady = static_cast<event_t>(pipe_.AllocEventID<HardEvent::S_V>());
         const event_t metaFree = static_cast<event_t>(pipe_.AllocEventID<HardEvent::V_S>());
-        const event_t updReady = static_cast<event_t>(pipe_.AllocEventID<HardEvent::MTE2_V>());
         const event_t updFree = static_cast<event_t>(pipe_.AllocEventID<HardEvent::V_MTE2>());
         const event_t wbVToMte3 = static_cast<event_t>(pipe_.AllocEventID<HardEvent::V_MTE3>());
-        const event_t endMte3ToS = static_cast<event_t>(pipe_.AllocEventID<HardEvent::MTE3_S>());
 
         LocalTensor<AccType> accLocal = accBuf_.Get<AccType>();
         LocalTensor<T> stagingLocal = stagingBuf_.Get<T>();
@@ -534,22 +553,22 @@ private:
                     if (s0 >= coreSlotStart_ && s0 < coreSlotEnd_) {
                         AppendResidentRow(rowBase + r, s0, stagingLocal, stagingBase, metaBase, accBase, D, pitchElems,
                                           stagingRowPitchElems, batchCap, batchRows, runSrcRow, runBatchRow, runLen,
-                                          chunkLoops, metaReady, metaFree, updReady, updFree);
+                                          chunkLoops, metaReady, metaFree, slotMte2ToV, updFree);
                     }
                     if (r + 1 < rows && s1 >= coreSlotStart_ && s1 < coreSlotEnd_) {
                         AppendResidentRow(rowBase + r + 1, s1, stagingLocal, stagingBase, metaBase, accBase, D,
                                           pitchElems, stagingRowPitchElems, batchCap, batchRows, runSrcRow, runBatchRow,
-                                          runLen, chunkLoops, metaReady, metaFree, updReady, updFree);
+                                          runLen, chunkLoops, metaReady, metaFree, slotMte2ToV, updFree);
                     }
                     if (r + 2 < rows && s2 >= coreSlotStart_ && s2 < coreSlotEnd_) {
                         AppendResidentRow(rowBase + r + 2, s2, stagingLocal, stagingBase, metaBase, accBase, D,
                                           pitchElems, stagingRowPitchElems, batchCap, batchRows, runSrcRow, runBatchRow,
-                                          runLen, chunkLoops, metaReady, metaFree, updReady, updFree);
+                                          runLen, chunkLoops, metaReady, metaFree, slotMte2ToV, updFree);
                     }
                     if (r + 3 < rows && s3 >= coreSlotStart_ && s3 < coreSlotEnd_) {
                         AppendResidentRow(rowBase + r + 3, s3, stagingLocal, stagingBase, metaBase, accBase, D,
                                           pitchElems, stagingRowPitchElems, batchCap, batchRows, runSrcRow, runBatchRow,
-                                          runLen, chunkLoops, metaReady, metaFree, updReady, updFree);
+                                          runLen, chunkLoops, metaReady, metaFree, slotMte2ToV, updFree);
                     }
                 }
                 if (batchRows > 0) {
@@ -557,7 +576,7 @@ private:
                     runLen = 0;
                     FlushResidentBatchInline(accBase, stagingBase, metaBase, static_cast<uint16_t>(batchRows),
                                              static_cast<uint32_t>(D), pitchElems, stagingRowPitchElems, chunkLoops,
-                                             metaReady, metaFree, updReady, updFree);
+                                             metaReady, metaFree, slotMte2ToV, updFree);
                     batchRows = 0;
                 }
             }
@@ -612,8 +631,6 @@ private:
             }
         }
 
-        SetFlag<HardEvent::MTE3_S>(endMte3ToS);
-        WaitFlag<HardEvent::MTE3_S>(endMte3ToS);
         PipeBarrier<PIPE_ALL>();
         if (totalScatters_ > 0) {
             WaitFlag<HardEvent::V_S>(metaFree);
@@ -627,10 +644,295 @@ private:
         pipe_.ReleaseEventID<HardEvent::V_S>(slotVToS);
         pipe_.ReleaseEventID<HardEvent::S_V>(metaReady);
         pipe_.ReleaseEventID<HardEvent::V_S>(metaFree);
-        pipe_.ReleaseEventID<HardEvent::MTE2_V>(updReady);
         pipe_.ReleaseEventID<HardEvent::V_MTE2>(updFree);
         pipe_.ReleaseEventID<HardEvent::V_MTE3>(wbVToMte3);
-        pipe_.ReleaseEventID<HardEvent::MTE3_S>(endMte3ToS);
+    }
+
+    // ----------------------------------------------------------- col split
+    // Large after-axis / few-slot path: every core owns a contiguous column
+    // range across all slots, so all cores stay busy even when the slot count
+    // is small.  Slots with updates are computed from x with all their update
+    // rows accumulated in UB (fp32 for FLOAT16) before a single rounding
+    // write-back; remaining slots are copied x -> y directly.
+    __aicore__ inline void ProcessColSplit()
+    {
+        const int64_t D = updateDataNum_;
+        if (D <= 0 || totalElements_ <= 0) {
+            return;
+        }
+        const int64_t slots = totalElements_ / D;
+        const int64_t perCols = perCoreElements_;
+        const int64_t blockIdx = static_cast<int64_t>(GetBlockIdx());
+        const int64_t colStart = blockIdx * perCols;
+        if (slots <= 0 || perCols <= 0 || colStart >= D) {
+            return;
+        }
+        int64_t colEnd = colStart + perCols;
+        if (colEnd > D) {
+            colEnd = D;
+        }
+        constexpr int64_t TILE = IsSameType<T, half>::value ? SCATTER_COLSPLIT_TILE_FP16_ELEMS :
+                                                              SCATTER_COLSPLIT_TILE_ELEMS;
+
+        pipe_.InitBuffer(indicesBuf_, SCATTER_COLSPLIT_INDICES_BYTES);
+        pipe_.InitBuffer(offsetBuf_, SCATTER_COLSPLIT_OFFSET_BYTES);
+        pipe_.InitBuffer(headBuf_, SCATTER_COLSPLIT_HEAD_BYTES);
+        pipe_.InitBuffer(nextBuf_, SCATTER_COLSPLIT_NEXT_BYTES);
+        pipe_.InitBuffer(strideBuf_, SIMD_STRIDE_BUF_BYTES);
+        pipe_.InitBuffer(largeBuf_, 2U * static_cast<uint32_t>(TILE) * static_cast<uint32_t>(sizeof(T)));
+        if constexpr (IsSameType<T, half>::value) {
+            pipe_.InitBuffer(accBuf_, static_cast<uint32_t>(TILE) * static_cast<uint32_t>(sizeof(float)));
+            pipe_.InitBuffer(smallBuf_, 2U * static_cast<uint32_t>(TILE) * static_cast<uint32_t>(sizeof(half)));
+        } else {
+            pipe_.InitBuffer(accBuf_, 2U * static_cast<uint32_t>(TILE) * static_cast<uint32_t>(sizeof(AccType)));
+        }
+
+        const event_t idxReady = static_cast<event_t>(pipe_.AllocEventID<HardEvent::MTE2_V>());
+        const event_t strReady = static_cast<event_t>(pipe_.AllocEventID<HardEvent::S_V>());
+        const event_t slotDone = static_cast<event_t>(pipe_.AllocEventID<HardEvent::V_S>());
+        event_t copyFree[2] = {static_cast<event_t>(pipe_.AllocEventID<HardEvent::MTE3_MTE2>()),
+                               static_cast<event_t>(pipe_.AllocEventID<HardEvent::MTE3_MTE2>())};
+        const event_t copyReady = static_cast<event_t>(pipe_.AllocEventID<HardEvent::MTE2_MTE3>());
+        event_t inFree[2] = {static_cast<event_t>(pipe_.AllocEventID<HardEvent::V_MTE2>()),
+                             static_cast<event_t>(pipe_.AllocEventID<HardEvent::V_MTE2>())};
+        event_t inReady[2] = {static_cast<event_t>(pipe_.AllocEventID<HardEvent::MTE2_V>()),
+                              static_cast<event_t>(pipe_.AllocEventID<HardEvent::MTE2_V>())};
+        const event_t xReady = static_cast<event_t>(pipe_.AllocEventID<HardEvent::MTE2_V>());
+        const event_t storeReady = static_cast<event_t>(pipe_.AllocEventID<HardEvent::V_MTE3>());
+        event_t outFree[2];
+        if constexpr (IsSameType<T, half>::value) {
+            outFree[0] = static_cast<event_t>(pipe_.AllocEventID<HardEvent::MTE3_V>());
+            outFree[1] = static_cast<event_t>(pipe_.AllocEventID<HardEvent::MTE3_V>());
+        } else {
+            outFree[0] = static_cast<event_t>(pipe_.AllocEventID<HardEvent::MTE3_MTE2>());
+            outFree[1] = static_cast<event_t>(pipe_.AllocEventID<HardEvent::MTE3_MTE2>());
+        }
+
+        LocalTensor<IDX_T> indicesLocal = indicesBuf_.Get<IDX_T>();
+        LocalTensor<IDX_T> slotLocal = offsetBuf_.Get<IDX_T>();
+        LocalTensor<int32_t> headLocal = headBuf_.Get<int32_t>();
+        LocalTensor<int32_t> nextLocal = nextBuf_.Get<int32_t>();
+        LocalTensor<IDX_T> strideLocal = strideBuf_.Get<IDX_T>();
+        LocalTensor<T> inAll = largeBuf_.Get<T>();
+        LocalTensor<T> inBuf[2] = {inAll[0], inAll[TILE]};
+        LocalTensor<AccType> accAll = accBuf_.Get<AccType>();
+        LocalTensor<AccType> accTile[2];
+        if constexpr (IsSameType<T, half>::value) {
+            accTile[0] = accAll[0];
+            accTile[1] = accAll[0];
+        } else {
+            accTile[0] = accAll[0];
+            accTile[1] = accAll[TILE];
+        }
+        LocalTensor<T> outBuf[2];
+        if constexpr (IsSameType<T, half>::value) {
+            LocalTensor<T> outAll = smallBuf_.Get<T>();
+            outBuf[0] = outAll[0];
+            outBuf[1] = outAll[TILE];
+        }
+
+        __ubuf__ IDX_T* slotPtr = reinterpret_cast<__ubuf__ IDX_T*>(slotLocal.GetPhyAddr());
+        __ubuf__ int32_t* headPtr = reinterpret_cast<__ubuf__ int32_t*>(headLocal.GetPhyAddr());
+        __ubuf__ int32_t* nextPtr = reinterpret_cast<__ubuf__ int32_t*>(nextLocal.GetPhyAddr());
+        for (int64_t s = 0; s < slots; ++s) {
+            headPtr[s] = -1;
+        }
+
+        if (totalScatters_ > 0) {
+            const uint64_t idxBytes = static_cast<uint64_t>(totalScatters_) * static_cast<uint64_t>(kDim_) *
+                                      sizeof(IDX_T);
+            DataCopyExtParams idxParams{1, static_cast<uint32_t>(idxBytes), 0, 0, 0};
+            DataCopyPadExtParams<IDX_T> idxPad{false, 0, 0, 0};
+            DataCopyPad(indicesLocal, indicesGm_[0], idxParams, idxPad);
+            SetFlag<HardEvent::MTE2_V>(idxReady);
+            WaitFlag<HardEvent::MTE2_V>(idxReady);
+            for (int32_t k = 0; k < kDim_; ++k) {
+                strideLocal.SetValue(k, static_cast<IDX_T>(tilingData_.strides[k] / D));
+            }
+            SetFlag<HardEvent::S_V>(strReady);
+            WaitFlag<HardEvent::S_V>(strReady);
+            __ubuf__ IDX_T* idxPtr = reinterpret_cast<__ubuf__ IDX_T*>(indicesLocal.GetPhyAddr());
+            const uint32_t vfLen = static_cast<uint32_t>(platform::GetVRegSize() / sizeof(int32_t));
+            const uint16_t loopCnt = static_cast<uint16_t>((static_cast<uint64_t>(totalScatters_) + vfLen - 1U) /
+                                                           vfLen);
+            ComputeSlotVF<IDX_T, SlotInnerRegType, SlotIndexRegType>(
+                idxPtr, slotPtr, reinterpret_cast<__ubuf__ IDX_T*>(strideLocal.GetPhyAddr()),
+                static_cast<uint32_t>(totalScatters_), vfLen, loopCnt, kDim_);
+            SetFlag<HardEvent::V_S>(slotDone);
+            WaitFlag<HardEvent::V_S>(slotDone);
+            for (int64_t r = totalScatters_ - 1; r >= 0; --r) {
+                const int64_t s = static_cast<int64_t>(slotPtr[r]);
+                if (s < 0 || s >= slots) {
+                    continue;
+                }
+                nextPtr[r] = headPtr[s];
+                headPtr[s] = static_cast<int32_t>(r);
+            }
+        }
+
+        // Phase A: copy x -> y for slots with no update rows.
+        SetFlag<HardEvent::MTE3_MTE2>(copyFree[0]);
+        SetFlag<HardEvent::MTE3_MTE2>(copyFree[1]);
+        int64_t copyIdx = 0;
+        for (int64_t s = 0; s < slots; ++s) {
+            if (headPtr[s] >= 0) {
+                continue;
+            }
+            for (int64_t off = colStart; off < colEnd; off += TILE) {
+                int64_t len = colEnd - off;
+                if (len > TILE) {
+                    len = TILE;
+                }
+                const DataCopyExtParams params{1, static_cast<uint32_t>(len * sizeof(T)), 0, 0, 0};
+                DataCopyPadExtParams<T> pad{false, 0, 0, 0};
+                const int32_t b = static_cast<int32_t>(copyIdx & 1);
+                WaitFlag<HardEvent::MTE3_MTE2>(copyFree[b]);
+                DataCopyPad(inBuf[b], xGm_[s * D + off], params, pad);
+                SetFlag<HardEvent::MTE2_MTE3>(copyReady);
+                WaitFlag<HardEvent::MTE2_MTE3>(copyReady);
+                DataCopyPad(yGm_[s * D + off], inBuf[b], params);
+                SetFlag<HardEvent::MTE3_MTE2>(copyFree[b]);
+                ++copyIdx;
+            }
+        }
+        WaitFlag<HardEvent::MTE3_MTE2>(copyFree[0]);
+        WaitFlag<HardEvent::MTE3_MTE2>(copyFree[1]);
+
+        // Phase B: accumulate all update rows of each target slot per column
+        // tile, then write y once (single rounding for FLOAT16).
+        SetFlag<HardEvent::V_MTE2>(inFree[0]);
+        SetFlag<HardEvent::V_MTE2>(inFree[1]);
+        if constexpr (IsSameType<T, half>::value) {
+            SetFlag<HardEvent::MTE3_V>(outFree[0]);
+            SetFlag<HardEvent::MTE3_V>(outFree[1]);
+        } else {
+            SetFlag<HardEvent::MTE3_MTE2>(outFree[0]);
+            SetFlag<HardEvent::MTE3_MTE2>(outFree[1]);
+        }
+        int64_t outIdx = 0;
+        for (int64_t s = 0; s < slots; ++s) {
+            const int32_t firstRow = headPtr[s];
+            if (firstRow < 0) {
+                continue;
+            }
+            for (int64_t off = colStart; off < colEnd; off += TILE) {
+                int64_t len = colEnd - off;
+                if (len > TILE) {
+                    len = TILE;
+                }
+                const DataCopyExtParams params{1, static_cast<uint32_t>(len * sizeof(T)), 0, 0, 0};
+                DataCopyPadExtParams<T> pad{false, 0, 0, 0};
+                const int32_t ob = static_cast<int32_t>(outIdx & 1);
+                ++outIdx;
+                if constexpr (IsSameType<T, half>::value) {
+                    WaitFlag<HardEvent::MTE3_V>(outFree[ob]);
+                    WaitFlag<HardEvent::V_MTE2>(inFree[0]);
+                    DataCopyPad(inBuf[0], xGm_[s * D + off], params, pad);
+                    SetFlag<HardEvent::MTE2_V>(inReady[0]);
+                    int32_t curRow = firstRow;
+                    int32_t nextRow = nextPtr[firstRow];
+                    WaitFlag<HardEvent::V_MTE2>(inFree[1]);
+                    DataCopyPad(inBuf[1], updatesGm_[curRow * D + off], params, pad);
+                    SetFlag<HardEvent::MTE2_V>(inReady[1]);
+                    WaitFlag<HardEvent::MTE2_V>(inReady[0]);
+                    CastFp16ToFp32VF(reinterpret_cast<__ubuf__ half*>(inBuf[0].GetPhyAddr()),
+                                     reinterpret_cast<__ubuf__ float*>(accTile[0].GetPhyAddr()),
+                                     static_cast<uint32_t>(len));
+                    SetFlag<HardEvent::V_MTE2>(inFree[0]);
+                    int32_t curBuf = 1;
+                    while (true) {
+                        const int32_t nextBuf = 1 - curBuf;
+                        const bool hasNext = (nextRow >= 0);
+                        if (hasNext) {
+                            WaitFlag<HardEvent::V_MTE2>(inFree[nextBuf]);
+                            DataCopyPad(inBuf[nextBuf], updatesGm_[nextRow * D + off], params, pad);
+                            SetFlag<HardEvent::MTE2_V>(inReady[nextBuf]);
+                        }
+                        WaitFlag<HardEvent::MTE2_V>(inReady[curBuf]);
+                        AddFp16TileToFp32AccVF(reinterpret_cast<__ubuf__ float*>(accTile[0].GetPhyAddr()),
+                                               reinterpret_cast<__ubuf__ half*>(inBuf[curBuf].GetPhyAddr()),
+                                               static_cast<uint32_t>(len));
+                        SetFlag<HardEvent::V_MTE2>(inFree[curBuf]);
+                        if (!hasNext) {
+                            break;
+                        }
+                        curBuf = nextBuf;
+                        curRow = nextRow;
+                        nextRow = nextPtr[curRow];
+                    }
+                    CastFp32ToFp16VF(reinterpret_cast<__ubuf__ float*>(accTile[0].GetPhyAddr()),
+                                     reinterpret_cast<__ubuf__ half*>(outBuf[ob].GetPhyAddr()),
+                                     static_cast<uint32_t>(len));
+                    SetFlag<HardEvent::V_MTE3>(storeReady);
+                    WaitFlag<HardEvent::V_MTE3>(storeReady);
+                    DataCopyPad(yGm_[s * D + off], outBuf[ob], params);
+                    SetFlag<HardEvent::MTE3_V>(outFree[ob]);
+                } else {
+                    WaitFlag<HardEvent::MTE3_MTE2>(outFree[ob]);
+                    DataCopyPad(accTile[ob], xGm_[s * D + off], params, pad);
+                    SetFlag<HardEvent::MTE2_V>(xReady);
+                    int32_t nextRow = nextPtr[firstRow];
+                    WaitFlag<HardEvent::V_MTE2>(inFree[0]);
+                    DataCopyPad(inBuf[0], updatesGm_[firstRow * D + off], params, pad);
+                    SetFlag<HardEvent::MTE2_V>(inReady[0]);
+                    WaitFlag<HardEvent::MTE2_V>(xReady);
+                    int32_t curBuf = 0;
+                    while (true) {
+                        const int32_t nextBuf = 1 - curBuf;
+                        const bool hasNext = (nextRow >= 0);
+                        if (hasNext) {
+                            WaitFlag<HardEvent::V_MTE2>(inFree[nextBuf]);
+                            DataCopyPad(inBuf[nextBuf], updatesGm_[nextRow * D + off], params, pad);
+                            SetFlag<HardEvent::MTE2_V>(inReady[nextBuf]);
+                        }
+                        WaitFlag<HardEvent::MTE2_V>(inReady[curBuf]);
+                        AddInPlaceVF<T>(reinterpret_cast<__ubuf__ T*>(accTile[ob].GetPhyAddr()),
+                                        reinterpret_cast<__ubuf__ T*>(inBuf[curBuf].GetPhyAddr()),
+                                        static_cast<uint32_t>(len));
+                        SetFlag<HardEvent::V_MTE2>(inFree[curBuf]);
+                        if (!hasNext) {
+                            break;
+                        }
+                        curBuf = nextBuf;
+                        nextRow = nextPtr[nextRow];
+                    }
+                    SetFlag<HardEvent::V_MTE3>(storeReady);
+                    WaitFlag<HardEvent::V_MTE3>(storeReady);
+                    DataCopyPad(yGm_[s * D + off], accTile[ob], params);
+                    SetFlag<HardEvent::MTE3_MTE2>(outFree[ob]);
+                }
+            }
+        }
+        PipeBarrier<PIPE_ALL>();
+        WaitFlag<HardEvent::V_MTE2>(inFree[0]);
+        WaitFlag<HardEvent::V_MTE2>(inFree[1]);
+        if constexpr (IsSameType<T, half>::value) {
+            WaitFlag<HardEvent::MTE3_V>(outFree[0]);
+            WaitFlag<HardEvent::MTE3_V>(outFree[1]);
+        } else {
+            WaitFlag<HardEvent::MTE3_MTE2>(outFree[0]);
+            WaitFlag<HardEvent::MTE3_MTE2>(outFree[1]);
+        }
+
+        pipe_.ReleaseEventID<HardEvent::MTE2_V>(idxReady);
+        pipe_.ReleaseEventID<HardEvent::S_V>(strReady);
+        pipe_.ReleaseEventID<HardEvent::V_S>(slotDone);
+        pipe_.ReleaseEventID<HardEvent::MTE3_MTE2>(copyFree[0]);
+        pipe_.ReleaseEventID<HardEvent::MTE3_MTE2>(copyFree[1]);
+        pipe_.ReleaseEventID<HardEvent::MTE2_MTE3>(copyReady);
+        pipe_.ReleaseEventID<HardEvent::V_MTE2>(inFree[0]);
+        pipe_.ReleaseEventID<HardEvent::V_MTE2>(inFree[1]);
+        pipe_.ReleaseEventID<HardEvent::MTE2_V>(inReady[0]);
+        pipe_.ReleaseEventID<HardEvent::MTE2_V>(inReady[1]);
+        pipe_.ReleaseEventID<HardEvent::MTE2_V>(xReady);
+        pipe_.ReleaseEventID<HardEvent::V_MTE3>(storeReady);
+        if constexpr (IsSameType<T, half>::value) {
+            pipe_.ReleaseEventID<HardEvent::MTE3_V>(outFree[0]);
+            pipe_.ReleaseEventID<HardEvent::MTE3_V>(outFree[1]);
+        } else {
+            pipe_.ReleaseEventID<HardEvent::MTE3_MTE2>(outFree[0]);
+            pipe_.ReleaseEventID<HardEvent::MTE3_MTE2>(outFree[1]);
+        }
     }
 
     // ---------------------------------------------------------------- direct
@@ -639,23 +941,20 @@ private:
     {
         event_t freeEvt[2] = {static_cast<event_t>(pipe_.AllocEventID<HardEvent::MTE3_MTE2>()),
                               static_cast<event_t>(pipe_.AllocEventID<HardEvent::MTE3_MTE2>())};
-        event_t readyEvt[2] = {static_cast<event_t>(pipe_.AllocEventID<HardEvent::MTE2_MTE3>()),
-                               static_cast<event_t>(pipe_.AllocEventID<HardEvent::MTE2_MTE3>())};
+        const event_t readyEvt = static_cast<event_t>(pipe_.AllocEventID<HardEvent::MTE2_MTE3>());
         const event_t slotMte2ToV = static_cast<event_t>(pipe_.AllocEventID<HardEvent::MTE2_V>());
         const event_t slotVToS = static_cast<event_t>(pipe_.AllocEventID<HardEvent::V_S>());
         const event_t strSToV = static_cast<event_t>(pipe_.AllocEventID<HardEvent::S_V>());
-        const event_t rowMte2ToV = static_cast<event_t>(pipe_.AllocEventID<HardEvent::MTE2_V>());
         const event_t rowVToMte3 = static_cast<event_t>(pipe_.AllocEventID<HardEvent::V_MTE3>());
-        const event_t endMte3ToS = static_cast<event_t>(pipe_.AllocEventID<HardEvent::MTE3_S>());
 
         CopyPhase(freeEvt, readyEvt);
         if (totalScatters_ > 0 && coreSlotStart_ < coreSlotEnd_) {
-            ScatterPhase(freeEvt[0], slotMte2ToV, slotVToS, strSToV, rowMte2ToV, rowVToMte3);
+            ScatterPhase(freeEvt[0], slotMte2ToV, slotVToS, strSToV, rowVToMte3);
         }
-        FinishAndRelease(freeEvt, readyEvt, slotMte2ToV, slotVToS, strSToV, rowMte2ToV, rowVToMte3, endMte3ToS);
+        FinishAndRelease(freeEvt, readyEvt, slotMte2ToV, slotVToS, strSToV, rowVToMte3);
     }
 
-    __aicore__ inline void CopyPhase(event_t freeEvt[2], event_t readyEvt[2])
+    __aicore__ inline void CopyPhase(event_t freeEvt[2], event_t readyEvt)
     {
         if (coreElemEnd_ <= coreElemStart_) {
             return;
@@ -680,8 +979,8 @@ private:
             DataCopyExtParams params{1, bytes, 0, 0, 0};
             WaitFlag<HardEvent::MTE3_MTE2>(freeEvt[buf]);
             DataCopyPad(copyLocal[buf], xGm_[offset], params, padParams);
-            SetFlag<HardEvent::MTE2_MTE3>(readyEvt[buf]);
-            WaitFlag<HardEvent::MTE2_MTE3>(readyEvt[buf]);
+            SetFlag<HardEvent::MTE2_MTE3>(readyEvt);
+            WaitFlag<HardEvent::MTE2_MTE3>(readyEvt);
             DataCopyPad(yGm_[offset], copyLocal[buf], params);
             SetFlag<HardEvent::MTE3_MTE2>(freeEvt[buf]);
         }
@@ -712,7 +1011,7 @@ private:
     }
 
     __aicore__ inline void ScatterPhase(event_t freeE, event_t slotMte2ToV, event_t slotVToS, event_t strSToV,
-                                        event_t rowMte2ToV, event_t rowVToMte3)
+                                        event_t rowVToMte3)
     {
         const int64_t D = updateDataNum_;
         const int32_t K = kDim_;
@@ -752,7 +1051,7 @@ private:
                     if (len > rowTileElems) {
                         len = rowTileElems;
                     }
-                    ProcessSliceDirect(yLocal, updLocal, srcBase + dOff, dstBase + dOff, len, freeE, rowMte2ToV,
+                    ProcessSliceDirect(yLocal, updLocal, srcBase + dOff, dstBase + dOff, len, freeE, slotMte2ToV,
                                        rowVToMte3);
                 }
             }
@@ -767,55 +1066,42 @@ private:
     {
         event_t copyFree[2] = {static_cast<event_t>(pipe_.AllocEventID<HardEvent::MTE3_MTE2>()),
                                static_cast<event_t>(pipe_.AllocEventID<HardEvent::MTE3_MTE2>())};
-        event_t copyReady[2] = {static_cast<event_t>(pipe_.AllocEventID<HardEvent::MTE2_MTE3>()),
-                                static_cast<event_t>(pipe_.AllocEventID<HardEvent::MTE2_MTE3>())};
+        const event_t copyReady = static_cast<event_t>(pipe_.AllocEventID<HardEvent::MTE2_MTE3>());
         event_t rowFree[2] = {static_cast<event_t>(pipe_.AllocEventID<HardEvent::MTE3_MTE2>()),
                               static_cast<event_t>(pipe_.AllocEventID<HardEvent::MTE3_MTE2>())};
-        event_t rowReady[2] = {static_cast<event_t>(pipe_.AllocEventID<HardEvent::MTE2_V>()),
-                               static_cast<event_t>(pipe_.AllocEventID<HardEvent::MTE2_V>())};
-        event_t rowVToMte3[2] = {static_cast<event_t>(pipe_.AllocEventID<HardEvent::V_MTE3>()),
-                                 static_cast<event_t>(pipe_.AllocEventID<HardEvent::V_MTE3>())};
-        const event_t bar = static_cast<event_t>(pipe_.AllocEventID<HardEvent::MTE3_MTE2>());
+        const event_t rowReady = static_cast<event_t>(pipe_.AllocEventID<HardEvent::MTE2_V>());
+        const event_t rowVToMte3 = static_cast<event_t>(pipe_.AllocEventID<HardEvent::V_MTE3>());
         const event_t slotMte2ToV = static_cast<event_t>(pipe_.AllocEventID<HardEvent::MTE2_V>());
         const event_t slotVToS = static_cast<event_t>(pipe_.AllocEventID<HardEvent::V_S>());
         const event_t strSToV = static_cast<event_t>(pipe_.AllocEventID<HardEvent::S_V>());
-        const event_t endMte3ToS = static_cast<event_t>(pipe_.AllocEventID<HardEvent::MTE3_S>());
 
         LocalTensor<half> smallAll = smallBuf_.Get<half>();
         LocalTensor<half> yLocal[2] = {smallAll[0], smallAll[2 * SIMD_FP16_TILE_ELEMS]};
         LocalTensor<half> updLocal[2] = {smallAll[SIMD_FP16_TILE_ELEMS], smallAll[3 * SIMD_FP16_TILE_ELEMS]};
 
+        // CopyFp16Direct consumes its trailing free signals on MTE2, so the
+        // scatter phase cannot read y before all copy stores finish.
         CopyFp16Direct(copyFree, copyReady);
-        // Direct copy stores -> scatter loads ordering.
-        SetFlag<HardEvent::MTE3_MTE2>(bar);
-        WaitFlag<HardEvent::MTE3_MTE2>(bar);
 
         if (totalScatters_ > 0 && coreSlotStart_ < coreSlotEnd_) {
             ScatterPhaseFp16(yLocal, updLocal, rowFree, rowReady, rowVToMte3, slotMte2ToV, slotVToS, strSToV);
         }
 
-        SetFlag<HardEvent::MTE3_S>(endMte3ToS);
-        WaitFlag<HardEvent::MTE3_S>(endMte3ToS);
         PipeBarrier<PIPE_ALL>();
 
         pipe_.ReleaseEventID<HardEvent::MTE3_MTE2>(copyFree[0]);
         pipe_.ReleaseEventID<HardEvent::MTE3_MTE2>(copyFree[1]);
-        pipe_.ReleaseEventID<HardEvent::MTE2_MTE3>(copyReady[0]);
-        pipe_.ReleaseEventID<HardEvent::MTE2_MTE3>(copyReady[1]);
+        pipe_.ReleaseEventID<HardEvent::MTE2_MTE3>(copyReady);
         pipe_.ReleaseEventID<HardEvent::MTE3_MTE2>(rowFree[0]);
         pipe_.ReleaseEventID<HardEvent::MTE3_MTE2>(rowFree[1]);
-        pipe_.ReleaseEventID<HardEvent::MTE2_V>(rowReady[0]);
-        pipe_.ReleaseEventID<HardEvent::MTE2_V>(rowReady[1]);
-        pipe_.ReleaseEventID<HardEvent::V_MTE3>(rowVToMte3[0]);
-        pipe_.ReleaseEventID<HardEvent::V_MTE3>(rowVToMte3[1]);
-        pipe_.ReleaseEventID<HardEvent::MTE3_MTE2>(bar);
+        pipe_.ReleaseEventID<HardEvent::MTE2_V>(rowReady);
+        pipe_.ReleaseEventID<HardEvent::V_MTE3>(rowVToMte3);
         pipe_.ReleaseEventID<HardEvent::MTE2_V>(slotMte2ToV);
         pipe_.ReleaseEventID<HardEvent::V_S>(slotVToS);
         pipe_.ReleaseEventID<HardEvent::S_V>(strSToV);
-        pipe_.ReleaseEventID<HardEvent::MTE3_S>(endMte3ToS);
     }
 
-    __aicore__ inline void CopyFp16Direct(event_t freeEvt[2], event_t readyEvt[2])
+    __aicore__ inline void CopyFp16Direct(event_t freeEvt[2], event_t readyEvt)
     {
         if (coreElemEnd_ <= coreElemStart_) {
             return;
@@ -840,8 +1126,8 @@ private:
             DataCopyExtParams params{1, bytes, 0, 0, 0};
             WaitFlag<HardEvent::MTE3_MTE2>(freeEvt[buf]);
             DataCopyPad(copyLocal[buf], xGm_[offset], params, padParams);
-            SetFlag<HardEvent::MTE2_MTE3>(readyEvt[buf]);
-            WaitFlag<HardEvent::MTE2_MTE3>(readyEvt[buf]);
+            SetFlag<HardEvent::MTE2_MTE3>(readyEvt);
+            WaitFlag<HardEvent::MTE2_MTE3>(readyEvt);
             DataCopyPad(yGm_[offset], copyLocal[buf], params);
             SetFlag<HardEvent::MTE3_MTE2>(freeEvt[buf]);
         }
@@ -850,7 +1136,7 @@ private:
     }
 
     __aicore__ inline void ScatterPhaseFp16(LocalTensor<half> yLocal[2], LocalTensor<half> updLocal[2],
-                                            event_t rowFree[2], event_t rowReady[2], event_t rowVToMte3[2],
+                                            event_t rowFree[2], event_t rowReady, event_t rowVToMte3,
                                             event_t slotMte2ToV, event_t slotVToS, event_t strSToV)
     {
         const int64_t D = updateDataNum_;
@@ -907,7 +1193,7 @@ private:
 
     __aicore__ __attribute__((always_inline)) inline void ProcessFp16Row(
         int64_t srcRow, int64_t slot, LocalTensor<half> yLocal[2], LocalTensor<half> updLocal[2], int64_t D,
-        event_t rowFree[2], event_t rowReady[2], event_t rowVToMte3[2], int64_t& lastSlot, int32_t& lastBuf)
+        event_t rowFree[2], event_t rowReady, event_t rowVToMte3, int64_t& lastSlot, int32_t& lastBuf)
     {
         const int64_t dstBase = slot * D;
         const int64_t srcBase = srcRow * D;
@@ -924,8 +1210,8 @@ private:
             }
             lastBuf = buf;
             lastSlot = slot;
-            ProcessSliceFp16(yLocal[buf], updLocal[buf], srcBase + dOff, dstBase + dOff, len, rowFree[buf],
-                             rowReady[buf], rowVToMte3[buf]);
+            ProcessSliceFp16(yLocal[buf], updLocal[buf], srcBase + dOff, dstBase + dOff, len, rowFree[buf], rowReady,
+                             rowVToMte3);
         }
     }
 
@@ -1000,23 +1286,17 @@ private:
         return rows;
     }
 
-    __aicore__ inline void FinishAndRelease(event_t freeEvt[2], event_t readyEvt[2], event_t slotMte2ToV,
-                                            event_t slotVToS, event_t strSToV, event_t rowMte2ToV, event_t rowVToMte3,
-                                            event_t endMte3ToS)
+    __aicore__ inline void FinishAndRelease(event_t freeEvt[2], event_t readyEvt, event_t slotMte2ToV, event_t slotVToS,
+                                            event_t strSToV, event_t rowVToMte3)
     {
-        SetFlag<HardEvent::MTE3_S>(endMte3ToS);
-        WaitFlag<HardEvent::MTE3_S>(endMte3ToS);
         PipeBarrier<PIPE_ALL>();
         pipe_.ReleaseEventID<HardEvent::MTE3_MTE2>(freeEvt[0]);
         pipe_.ReleaseEventID<HardEvent::MTE3_MTE2>(freeEvt[1]);
-        pipe_.ReleaseEventID<HardEvent::MTE2_MTE3>(readyEvt[0]);
-        pipe_.ReleaseEventID<HardEvent::MTE2_MTE3>(readyEvt[1]);
+        pipe_.ReleaseEventID<HardEvent::MTE2_MTE3>(readyEvt);
         pipe_.ReleaseEventID<HardEvent::MTE2_V>(slotMte2ToV);
         pipe_.ReleaseEventID<HardEvent::V_S>(slotVToS);
         pipe_.ReleaseEventID<HardEvent::S_V>(strSToV);
-        pipe_.ReleaseEventID<HardEvent::MTE2_V>(rowMte2ToV);
         pipe_.ReleaseEventID<HardEvent::V_MTE3>(rowVToMte3);
-        pipe_.ReleaseEventID<HardEvent::MTE3_S>(endMte3ToS);
     }
 
     GlobalTensor<T> xGm_;
@@ -1045,6 +1325,8 @@ private:
     TBuf<TPosition::VECCALC> accBuf_;
     TBuf<TPosition::VECCALC> stagingBuf_;
     TBuf<TPosition::VECCALC> metaBuf_;
+    TBuf<TPosition::VECCALC> headBuf_;
+    TBuf<TPosition::VECCALC> nextBuf_;
 };
 
 } // namespace NsScatterNonAliasingAddSimd

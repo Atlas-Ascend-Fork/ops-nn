@@ -29,6 +29,21 @@ constexpr uint32_t SCATTER_RESIDENT_MARGIN_BYTES = 512U;
 constexpr int64_t SCATTER_RESIDENT_ALIGN_BYTES = 32;
 constexpr int64_t SCATTER_RESIDENT_MAX_BATCH_ROWS = 1024;
 
+// Column-split path budget constants shared by host tiling and kernel.  The
+// path splits the after-axis (updateDataNum) across cores so large-D / few-slot
+// shapes still use every core, and accumulates all updates of a target slot in
+// UB fp32 before a single rounding write-back.
+constexpr uint32_t SCATTER_COLSPLIT_TILE_ELEMS = 4096U;
+constexpr uint32_t SCATTER_COLSPLIT_TILE_FP16_ELEMS = 8192U;
+constexpr uint64_t SCATTER_COLSPLIT_FP16_MIN_UB_BYTES = 192ULL * 1024ULL;
+constexpr uint32_t SCATTER_COLSPLIT_INDICES_BYTES = 16U * 1024U;
+constexpr uint32_t SCATTER_COLSPLIT_OFFSET_BYTES = 32U * 1024U;
+constexpr uint32_t SCATTER_COLSPLIT_HEAD_BYTES = 16U * 1024U;
+constexpr uint32_t SCATTER_COLSPLIT_NEXT_BYTES = 16U * 1024U;
+constexpr int64_t SCATTER_COLSPLIT_MAX_SLOTS = 4096;
+constexpr int64_t SCATTER_COLSPLIT_MAX_ROWS = 4096;
+constexpr int64_t SCATTER_COLSPLIT_MIN_COLS_PER_CORE = 64;
+
 struct ScatterNonAliasingAddTilingData {
     int64_t totalElements;
     int64_t perCoreElements;
@@ -38,7 +53,7 @@ struct ScatterNonAliasingAddTilingData {
     int32_t execMode; // SCATTER_EXEC_SIMD / SCATTER_EXEC_SIMT
     int64_t strides[MAX_STRIDES];
     int32_t residentMode; // 1 when the UB-resident slot accumulator path is eligible
-    int32_t reserved;     // tail padding to match opParaSize (112 bytes)
+    int32_t colSplitMode; // 1 when the column-split path is selected (perCoreElements = per-core columns)
 };
 
 static_assert(sizeof(ScatterNonAliasingAddTilingData) == 112,

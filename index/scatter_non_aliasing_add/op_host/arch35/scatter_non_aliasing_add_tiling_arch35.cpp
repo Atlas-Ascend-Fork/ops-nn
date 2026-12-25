@@ -240,6 +240,72 @@ static ge::graphStatus ComputeScatterTilingParams(gert::TilingContext* context, 
     return ge::GRAPH_SUCCESS;
 }
 
+static int32_t ComputeColSplitMode(gert::TilingContext* context, int32_t execMode, int32_t residentMode,
+                                   int64_t coreNum, uint64_t ubSize, int64_t needCoreNum, int64_t maxIndice,
+                                   int64_t updateDataNum, int64_t totalScatters, int32_t K, int64_t& perCoreCols,
+                                   int64_t& colCoreNum)
+{
+    perCoreCols = 0;
+    colCoreNum = 0;
+    if (execMode != SCATTER_EXEC_SIMD || residentMode != 0) {
+        return 0;
+    }
+    if (maxIndice <= 0 || updateDataNum <= 0 || coreNum <= 0 || K <= 0) {
+        return 0;
+    }
+    if (maxIndice > SCATTER_COLSPLIT_MAX_SLOTS || totalScatters > SCATTER_COLSPLIT_MAX_ROWS) {
+        return 0;
+    }
+    // The slot-partitioned layout already keeps most cores busy; only switch
+    // to column splitting when it clearly frees up idle cores, and require
+    // enough columns per core for efficient DMA unless slot parallelism is
+    // nearly unused.
+    if (needCoreNum * 2 > coreNum) {
+        return 0;
+    }
+    auto xDesc = context->GetInputDesc(0);
+    OP_CHECK_NULL_WITH_CONTEXT(context, xDesc);
+    auto indicesDesc = context->GetInputDesc(1);
+    OP_CHECK_NULL_WITH_CONTEXT(context, indicesDesc);
+    const auto xDtype = xDesc->GetDataType();
+    int64_t elemBytes = 0;
+    if (xDtype == ge::DT_FLOAT16) {
+        elemBytes = 2;
+        if (ubSize < SCATTER_COLSPLIT_FP16_MIN_UB_BYTES) {
+            return 0;
+        }
+    } else if (xDtype == ge::DT_FLOAT || xDtype == ge::DT_INT32) {
+        elemBytes = 4;
+    } else {
+        return 0;
+    }
+    const int64_t idxBytes = (indicesDesc->GetDataType() == ge::DT_INT32) ? 4 : 8;
+    if (static_cast<uint64_t>(totalScatters) * static_cast<uint64_t>(K) * static_cast<uint64_t>(idxBytes) >
+        SCATTER_COLSPLIT_INDICES_BYTES) {
+        return 0;
+    }
+    // The slot-offset VF store is vector-aligned, keep one vector of slack.
+    if (static_cast<uint64_t>(totalScatters) * static_cast<uint64_t>(idxBytes) + 1024U >
+        SCATTER_COLSPLIT_OFFSET_BYTES) {
+        return 0;
+    }
+    const int64_t alignElems = 32 / elemBytes;
+    perCoreCols = Ops::Base::CeilAlign(Ops::Base::CeilDiv(updateDataNum, coreNum), alignElems);
+    const bool nearlyIdleSlots = (needCoreNum * 4 <= coreNum) && (perCoreCols >= SCATTER_COLSPLIT_MIN_COLS_PER_CORE);
+    const bool wideColumns = perCoreCols >= 512;
+    if (!nearlyIdleSlots && !wideColumns) {
+        return 0;
+    }
+    colCoreNum = Ops::Base::CeilDiv(updateDataNum, perCoreCols);
+    if (colCoreNum > coreNum) {
+        colCoreNum = coreNum;
+    }
+    if (colCoreNum <= needCoreNum) {
+        return 0;
+    }
+    return 1;
+}
+
 static ge::graphStatus ScatterNonAliasingAddTilingFunc(gert::TilingContext* context)
 {
     OP_LOGD(context, "Enter TilingScatterNonAliasingAdd");
@@ -260,21 +326,29 @@ static ge::graphStatus ScatterNonAliasingAddTilingFunc(gert::TilingContext* cont
                                    strides, perCoreSlots, needCoreNum, perCoreElements, execMode) != ge::GRAPH_SUCCESS,
         OP_LOGE(context, "ComputeScatterTilingParams failed"), return ge::GRAPH_FAILED);
     const int32_t residentMode = ComputeResidentMode(context, execMode, perCoreSlots, maxIndice, updateDataNum, ubSize);
+    int64_t perCoreCols = 0;
+    int64_t colCoreNum = 0;
+    const int32_t colSplitMode = ComputeColSplitMode(context, execMode, residentMode, coreNum, ubSize, needCoreNum,
+                                                     maxIndice, updateDataNum, totalScatters, K, perCoreCols,
+                                                     colCoreNum);
     auto* tiling = context->GetTilingData<ScatterNonAliasingAddTilingData>();
     OP_CHECK_NULL_WITH_CONTEXT(context, tiling);
     OP_CHECK_IF(
         memset_s(tiling, sizeof(ScatterNonAliasingAddTilingData), 0, sizeof(ScatterNonAliasingAddTilingData)) != EOK,
         OP_LOGE(context, "memset tiling data error"), return ge::GRAPH_FAILED);
     tiling->totalElements = totalElements;
-    tiling->perCoreElements = perCoreElements;
+    tiling->perCoreElements = (colSplitMode != 0) ? perCoreCols : perCoreElements;
     tiling->totalScatters = totalScatters;
     tiling->updateDataNum = updateDataNum;
     tiling->K = K;
     tiling->execMode = execMode;
     tiling->residentMode = residentMode;
-    tiling->reserved = 0;
+    tiling->colSplitMode = colSplitMode;
     for (int32_t k = 0; k < K && k < MAX_STRIDES; k++) {
         tiling->strides[k] = strides[k];
+    }
+    if (colSplitMode != 0) {
+        needCoreNum = colCoreNum;
     }
     context->SetBlockDim(static_cast<uint32_t>(needCoreNum));
     // The SIMD path keeps FLOAT16 accumulation in on-chip UB fp32 slots and
