@@ -1152,3 +1152,13 @@ TEST_F(ScatterElementsV2Tiling, test_scatter_elements_v2_bucket_reject_dense)
     EXPECT_EQ(result.status, ge::GRAPH_SUCCESS);
     EXPECT_EQ(result.bktMode, 0UL);
 }
+
+TEST_F(ScatterElementsV2Tiling, test_scatter_elements_v2_null_contexts_fail)
+{
+    auto opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl("ScatterElementsV2");
+    ASSERT_NE(opImpl, nullptr);
+    ASSERT_NE(opImpl->tiling, nullptr);
+    ASSERT_NE(opImpl->tiling_parse, nullptr);
+    EXPECT_EQ(opImpl->tiling(nullptr), ge::GRAPH_FAILED);
+    EXPECT_EQ(opImpl->tiling_parse(nullptr), ge::GRAPH_FAILED);
+}

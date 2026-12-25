@@ -106,11 +106,11 @@ public:
         LocalTensor<int32_t> cursor = meta[2 * numTiles_];
         LocalTensor<int32_t> fcnt = meta[3 * numTiles_];
 
-        eM2S_ = static_cast<int32_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE2_S));
-        eSM2_ = static_cast<int32_t>(GetTPipePtr()->FetchEventID(HardEvent::S_MTE2));
-        eSM3_ = static_cast<int32_t>(GetTPipePtr()->FetchEventID(HardEvent::S_MTE3));
-        eM3S_ = static_cast<int32_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE3_S));
-        eM3M2_ = static_cast<int32_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE3_MTE2));
+        eM2S_ = static_cast<int32_t>(pipe_->AllocEventID<HardEvent::MTE2_S>());
+        eSM2_ = static_cast<int32_t>(pipe_->AllocEventID<HardEvent::S_MTE2>());
+        eSM3_ = static_cast<int32_t>(pipe_->AllocEventID<HardEvent::S_MTE3>());
+        eM3S_ = static_cast<int32_t>(pipe_->AllocEventID<HardEvent::MTE3_S>());
+        eM3M2_ = static_cast<int32_t>(pipe_->AllocEventID<HardEvent::MTE3_MTE2>());
 
         for (int64_t r = rowStart_; r < rowEnd_; ++r) {
             Histogram(count, r);
@@ -118,6 +118,11 @@ public:
             Place(offset, cursor, fcnt, r);
             ScatterTiles(count, offset, r);
         }
+        pipe_->ReleaseEventID<HardEvent::MTE2_S>(static_cast<TEventID>(eM2S_));
+        pipe_->ReleaseEventID<HardEvent::S_MTE2>(static_cast<TEventID>(eSM2_));
+        pipe_->ReleaseEventID<HardEvent::S_MTE3>(static_cast<TEventID>(eSM3_));
+        pipe_->ReleaseEventID<HardEvent::MTE3_S>(static_cast<TEventID>(eM3S_));
+        pipe_->ReleaseEventID<HardEvent::MTE3_MTE2>(static_cast<TEventID>(eM3M2_));
     }
 
 private:

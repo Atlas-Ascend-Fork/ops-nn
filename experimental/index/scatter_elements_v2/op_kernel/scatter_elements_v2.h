@@ -75,29 +75,6 @@ __aicore__ inline int64_t MeanDivideValue<int64_t>(int64_t value, int32_t diviso
     return FloorDivInt64(value, divisor);
 }
 
-// CPU waits for the vector unit to finish computing.
-__aicore__ inline void PIPE_V_S()
-{
-    event_t eventIDVToS = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::V_S));
-    SetFlag<HardEvent::V_S>(eventIDVToS);
-    WaitFlag<HardEvent::V_S>(eventIDVToS);
-}
-
-// CPU waits for the MTE2 unit to finish moving data.
-__aicore__ inline void PIPE_MTE2_S()
-{
-    event_t eventIDMTE2ToS = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE2_S));
-    SetFlag<HardEvent::MTE2_S>(eventIDMTE2ToS);
-    WaitFlag<HardEvent::MTE2_S>(eventIDMTE2ToS);
-}
-
-// MTE3 waits for the CPU to finish computing.
-__aicore__ inline void PIPE_S_MTE3()
-{
-    event_t eventIDSToMTE3 = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::S_MTE3));
-    SetFlag<HardEvent::S_MTE3>(eventIDSToMTE3);
-    WaitFlag<HardEvent::S_MTE3>(eventIDSToMTE3);
-}
 } // namespace ScatterElementsV2NS
 
 template <typename Tp, Tp v>
@@ -122,20 +99,32 @@ public:
     __aicore__ inline void Init(const ScatterElementsV2TilingData* __restrict tiling_data, TPipe* tmpPipe,
                                 GM_ADDR input, GM_ADDR indices, GM_ADDR updates)
     {
-        ASSERT(GetBlockNum() != 0 && "block dim can not be zero!");
-
+        valid_ = false;
+        if (tiling_data == nullptr || tmpPipe == nullptr || GetBlockNum() == 0 || tiling_data->usedCoreNum == 0) {
+            return;
+        }
         pipe = tmpPipe;
         coreId = GetBlockIdx();
+        if (coreId >= tiling_data->usedCoreNum) {
+            return;
+        }
         LoadTilingData(tiling_data);
+        if (modeFlag != SMALL_MODE && eachNum == 0 && (tiling_data->eachPiece == 0 || inputLoop == 0)) {
+            return;
+        }
         InitGlobalBuffers(input, indices, updates);
 
         if (modeFlag == SMALL_MODE) {
-            InitSmallModeBuffers();
+            if (!InitSmallModeBuffers()) {
+                return;
+            }
         } else {
-            InitScatterModeBuffers(tiling_data);
+            if (!InitScatterModeBuffers(tiling_data)) {
+                return;
+            }
         }
-
         InitLocalTensors();
+        valid_ = true;
     }
 
     __aicore__ inline void CopyInIndex(int indicesIndex)
@@ -242,328 +231,397 @@ public:
     // hot scalar update loop does not carry reduction-mode and hit-count branches.
     __aicore__ inline void ProcessNoneSmall()
     {
+        if (!valid_) {
+            return;
+        }
         for (uint64_t index = 0; index < indicesLoop; ++index) {
-            uint64_t baseIndex = coreId * oneTime + index * indicesEach;
-            uint64_t indicesIndex = baseIndex * indicesOneTime;
-            uint64_t inputIndex = baseIndex * inputOneTime;
-            uint64_t updatesIndex = baseIndex * updatesOneTime;
-            uint64_t currentIndices = indicesEach;
-            if (index == indicesLoop - 1) {
-                currentIndices = indicesLast;
-            }
+            const uint64_t baseIndex = coreId * oneTime + index * indicesEach;
+            const uint64_t currentIndices = (index + 1 == indicesLoop) ? indicesLast : indicesEach;
             inputExtParams = {(uint16_t)1, static_cast<uint32_t>(currentIndices * inputOneTime * sizeof(T)), 0, 0, 0};
             indicesExtParams = {(uint16_t)1, static_cast<uint32_t>(currentIndices * indicesOneTime * sizeof(U)), 0, 0,
                                 0};
             updatesExtParams = {(uint16_t)1, static_cast<uint32_t>(currentIndices * updatesOneTime * sizeof(T)), 0, 0,
                                 0};
-            // There is no previous output DMA to wait for on the first tile.
             if (index != 0) {
-                // inputLocal is reused by both vector zero-fill and MTE2.
-                PipeBarrier<PIPE_ALL>();
+                SyncHardEvent<HardEvent::MTE3_MTE2>();
+                SyncHardEvent<HardEvent::S_MTE2>();
+                if (useZeroBase != 0) {
+                    SyncHardEvent<HardEvent::MTE3_V>();
+                }
             }
-            CopyInIndex(indicesIndex);
-            DataCopyPad(updatesLocal, updatesGm[updatesIndex], updatesExtParams, tPadParams);
+            CopyInIndex(baseIndex * indicesOneTime);
+            DataCopyPad(updatesLocal, updatesGm[baseIndex * updatesOneTime], updatesExtParams, tPadParams);
             if (useZeroBase != 0) {
                 ZeroFill(inputLocal, inputAlign);
             } else {
-                DataCopyPad(inputLocal, inputGm[inputIndex], inputExtParams, tPadParams);
+                DataCopyPad(inputLocal, inputGm[baseIndex * inputOneTime], inputExtParams, tPadParams);
             }
-            ScatterElementsV2NS::PIPE_MTE2_S();
+            SyncHardEvent<HardEvent::MTE2_S>();
             if constexpr (IS_CAST_INT) {
-                PIPE_MTE2_V();
+                SyncHardEvent<HardEvent::MTE2_V>();
                 Cast<int, U>(indices32Local, indicesLocal, RoundMode::CAST_NONE, indicesAlign);
-                ScatterElementsV2NS::PIPE_V_S();
+                SyncHardEvent<HardEvent::V_S>();
             }
             if (useZeroBase != 0) {
-                ScatterElementsV2NS::PIPE_V_S();
+                SyncHardEvent<HardEvent::V_S>();
             }
-            if constexpr (is_same<T, int32_t>::value) {
-                ScatterNoneInt32Rows(static_cast<uint32_t>(currentIndices));
-            } else {
-                for (uint64_t j = 0; j < currentIndices; ++j) {
-                    for (uint64_t k = 0; k < indicesOneTime; ++k) {
-                        auto upIndex = j * updatesOneTime + k;
-                        auto inIndex = j * inputOneTime + indices32Local.GetValue(j * indicesOneTime + k);
-                        inputLocal.SetValue(inIndex, updatesLocal.GetValue(upIndex));
-                    }
-                }
-            }
-            ScatterElementsV2NS::PIPE_S_MTE3();
-            DataCopyPad(inputGm[inputIndex], inputLocal, inputExtParams);
+            ApplyNoneSmallRows(currentIndices);
+            SyncHardEvent<HardEvent::S_MTE3>();
+            DataCopyPad(inputGm[baseIndex * inputOneTime], inputLocal, inputExtParams);
         }
+        SyncHardEvent<HardEvent::MTE3_MTE2>();
         FreeLocalTensors();
     }
 
     __aicore__ inline void ProcessNoneScatter()
     {
+        if (!valid_) {
+            return;
+        }
+        bool hasPendingMte3 = false;
         for (uint64_t index = start; index < start + currentNum; ++index) {
-            uint64_t inputIndex = index * inputOneTime + currentPiece * inputOnePiece;
-            uint64_t indicesIndex = index * indicesOneTime, updatesIndex = index * updatesOneTime;
-
+            const uint64_t inputIndex = index * inputOneTime + currentPiece * inputOnePiece;
+            const uint64_t indicesIndex = index * indicesOneTime;
+            const uint64_t updatesIndex = index * updatesOneTime;
             for (uint64_t i = 0; i < inputLoop; ++i) {
-                PipeBarrier<PIPE_ALL>();
-                uint64_t currentInput = pieceEach;
-                if (i == inputLoop - 1) {
-                    currentInput = pieceLast;
+                if (hasPendingMte3) {
+                    SyncHardEvent<HardEvent::MTE3_MTE2>();
+                    if (useZeroBase != 0) {
+                        SyncHardEvent<HardEvent::MTE3_V>();
+                    }
                 }
+                const uint64_t currentInput = (i + 1 == inputLoop) ? pieceLast : pieceEach;
                 inputExtParams = {(uint16_t)1, static_cast<uint32_t>(currentInput * sizeof(T)), 0, 0, 0};
                 if (useZeroBase != 0) {
                     ZeroFill(inputLocal, inputAlign);
+                    SyncHardEvent<HardEvent::V_S>();
                 } else {
                     DataCopyPad(inputLocal, inputGm[inputIndex + i * pieceEach], inputExtParams, tPadParams);
+                    SyncHardEvent<HardEvent::MTE2_S>();
                 }
-
-                for (uint64_t j = 0; j < indicesLoop; ++j) {
-                    uint64_t currentIndices = indicesEach;
-                    if (j == indicesLoop - 1) {
-                        currentIndices = indicesLast;
-                    }
-                    indicesExtParams = {(uint16_t)1, static_cast<uint32_t>(currentIndices * sizeof(U)), 0, 0, 0};
-                    updatesExtParams = {(uint16_t)1, static_cast<uint32_t>(currentIndices * sizeof(T)), 0, 0, 0};
-                    CopyInIndex(indicesIndex + j * indicesEach);
-                    DataCopyPad(updatesLocal, updatesGm[updatesIndex + j * indicesEach], updatesExtParams, tPadParams);
-                    ScatterElementsV2NS::PIPE_MTE2_S();
-                    PIPE_MTE2_V();
-                    if constexpr (IS_CAST_INT) {
-                        Cast<int, U>(indices32Local, indicesLocal, RoundMode::CAST_NONE, indicesAlign);
-                        PipeBarrier<PIPE_V>();
-                    }
-                    Adds(indices32Local, indices32Local,
-                         static_cast<int>(-i * pieceEach - currentPiece * inputOnePiece),
-                         static_cast<int>(indicesAlign));
-                    PIPE_V_S();
-                    for (uint64_t k = 0; k < currentIndices; ++k) {
-                        auto kIndex = indices32Local.GetValue(k);
-                        if (kIndex < 0 || kIndex >= currentInput) {
-                            continue;
-                        }
-                        inputLocal.SetValue(kIndex, updatesLocal.GetValue(k));
-                    }
-                    // Do not overwrite indices/updates while the scalar loop
-                    // or the index-adjustment vector operation still uses them.
-                    PipeBarrier<PIPE_ALL>();
-                }
-                ScatterElementsV2NS::PIPE_S_MTE3();
+                const int32_t baseOff = static_cast<int32_t>(
+                    -static_cast<int64_t>(i * pieceEach + currentPiece * inputOnePiece));
+                RunNoneScatterChunks(indicesIndex, updatesIndex, currentInput, baseOff);
+                SyncHardEvent<HardEvent::S_MTE3>();
                 DataCopyPad(inputGm[inputIndex + i * pieceEach], inputLocal, inputExtParams);
+                hasPendingMte3 = true;
             }
+        }
+        if (hasPendingMte3) {
+            SyncHardEvent<HardEvent::MTE3_MTE2>();
         }
         FreeLocalTensors();
     }
 
     __aicore__ inline void ProcessNoneStableBucket()
     {
+        if (!valid_ || pieceEach == 0) {
+            return;
+        }
+        bool hasPendingMte3 = false;
         for (uint64_t index = start; index < start + currentNum; ++index) {
-            uint64_t inputIndex = index * inputOneTime + currentPiece * inputOnePiece;
-            uint64_t indicesIndex = index * indicesOneTime;
-            uint64_t updatesIndex = index * updatesOneTime;
+            const uint64_t inputIndex = index * inputOneTime + currentPiece * inputOnePiece;
+            const uint64_t indicesIndex = index * indicesOneTime;
+            const uint64_t updatesIndex = index * updatesOneTime;
             const int64_t pieceBase = static_cast<int64_t>(currentPiece * inputOnePiece);
             for (uint64_t j = 0; j < indicesLoop; ++j) {
-                uint64_t currentIndices = j == indicesLoop - 1 ? indicesLast : indicesEach;
+                const uint64_t currentIndices = (j + 1 == indicesLoop) ? indicesLast : indicesEach;
                 indicesExtParams = {(uint16_t)1, static_cast<uint32_t>(currentIndices * sizeof(U)), 0, 0, 0};
                 updatesExtParams = {(uint16_t)1, static_cast<uint32_t>(currentIndices * sizeof(T)), 0, 0, 0};
-                PipeBarrier<PIPE_ALL>();
+                if (hasPendingMte3) {
+                    SyncHardEvent<HardEvent::MTE3_MTE2>();
+                }
+                SyncHardEvent<HardEvent::S_MTE2>();
                 CopyInIndex(indicesIndex + j * indicesEach);
                 DataCopyPad(updatesLocal, updatesGm[updatesIndex + j * indicesEach], updatesExtParams, tPadParams);
-                ScatterElementsV2NS::PIPE_MTE2_S();
+                SyncHardEvent<HardEvent::MTE2_S>();
                 if constexpr (IS_CAST_INT) {
-                    PIPE_MTE2_V();
+                    SyncHardEvent<HardEvent::MTE2_V>();
                     Cast<int, U>(indices32Local, indicesLocal, RoundMode::CAST_NONE, indicesAlign);
-                    ScatterElementsV2NS::PIPE_V_S();
+                    SyncHardEvent<HardEvent::V_S>();
                 }
-                Duplicate(bucketOffsetsLocal, 0, inputLoop * 2);
-                ScatterElementsV2NS::PIPE_V_S();
-                for (uint64_t k = 0; k < currentIndices; ++k) {
-                    int64_t localIndex = static_cast<int64_t>(indices32Local.GetValue(k)) - pieceBase;
-                    if (localIndex >= 0 && localIndex < static_cast<int64_t>(inputOnePiece)) {
-                        uint64_t tile = static_cast<uint64_t>(localIndex) / pieceEach;
-                        bucketOffsetsLocal.SetValue(tile, bucketOffsetsLocal.GetValue(tile) + 1);
-                    }
-                }
-                int offset = 0;
-                for (uint64_t tile = 0; tile < inputLoop; ++tile) {
-                    int count = bucketOffsetsLocal.GetValue(tile);
-                    bucketOffsetsLocal.SetValue(tile, offset);
-                    bucketOffsetsLocal.SetValue(inputLoop + tile, offset);
-                    offset += count;
-                }
-                for (uint64_t k = 0; k < currentIndices; ++k) {
-                    int64_t localIndex = static_cast<int64_t>(indices32Local.GetValue(k)) - pieceBase;
-                    if (localIndex >= 0 && localIndex < static_cast<int64_t>(inputOnePiece)) {
-                        uint64_t tile = static_cast<uint64_t>(localIndex) / pieceEach;
-                        int position = bucketOffsetsLocal.GetValue(inputLoop + tile);
-                        // Keep the update ordinal, not a byte offset. This avoids an
-                        // unnecessary UB-to-UB gather and is independent of T's width.
-                        bucketPositionsLocal.SetValue(position, static_cast<int>(k));
-                        bucketOffsetsLocal.SetValue(inputLoop + tile, position + 1);
-                    }
-                }
-                for (uint64_t tile = 0; tile < inputLoop; ++tile) {
-                    // Every bucket reuses the same inputLocal allocation.
-                    // Complete its previous writeback before loading/zeroing it.
-                    PipeBarrier<PIPE_ALL>();
-                    int begin = bucketOffsetsLocal.GetValue(tile);
-                    int end = bucketOffsetsLocal.GetValue(inputLoop + tile);
-                    uint64_t currentInput = tile == inputLoop - 1 ? pieceLast : pieceEach;
-                    inputExtParams = {(uint16_t)1, static_cast<uint32_t>(currentInput * sizeof(T)), 0, 0, 0};
-                    // Only the first source chunk starts from zero. Later
-                    // chunks must preserve updates already written to GM.
-                    if (useZeroBase != 0 && j == 0) {
-                        ZeroFill(inputLocal, inputAlign);
-                        ScatterElementsV2NS::PIPE_V_S();
-                    } else {
-                        DataCopyPad(inputLocal, inputGm[inputIndex + tile * pieceEach], inputExtParams, tPadParams);
-                    }
-                    ScatterElementsV2NS::PIPE_MTE2_S();
-                    for (int position = begin; position < end; ++position) {
-                        int updatePosition = bucketPositionsLocal.GetValue(position);
-                        int localIndex = indices32Local.GetValue(updatePosition) - static_cast<int>(pieceBase) -
-                                         static_cast<int>(tile * pieceEach);
-                        inputLocal.SetValue(localIndex, updatesLocal.GetValue(updatePosition));
-                    }
-                    ScatterElementsV2NS::PIPE_S_MTE3();
-                    DataCopyPad(inputGm[inputIndex + tile * pieceEach], inputLocal, inputExtParams);
-                }
+                BuildStableBuckets(currentIndices, pieceBase);
+                ApplyStableBuckets(inputIndex, pieceBase, j == 0, hasPendingMte3);
             }
+        }
+        if (hasPendingMte3) {
+            SyncHardEvent<HardEvent::MTE3_MTE2>();
         }
         FreeLocalTensors();
     }
 
     __aicore__ inline void ProcessSmall()
     {
+        if (!valid_) {
+            return;
+        }
         for (uint64_t index = 0; index < indicesLoop; ++index) {
-            uint64_t baseIndex = coreId * oneTime + index * indicesEach;
-            uint64_t indicesIndex = baseIndex * indicesOneTime;
-            uint64_t inputIndex = baseIndex * inputOneTime;
-            uint64_t updatesIndex = baseIndex * updatesOneTime;
-            uint64_t currentIndices = indicesEach;
-            if (index == indicesLoop - 1) {
-                currentIndices = indicesLast;
-            }
+            const uint64_t baseIndex = coreId * oneTime + index * indicesEach;
+            const uint64_t currentIndices = (index + 1 == indicesLoop) ? indicesLast : indicesEach;
             inputExtParams = {(uint16_t)1, static_cast<uint32_t>(currentIndices * inputOneTime * sizeof(T)), 0, 0, 0};
             indicesExtParams = {(uint16_t)1, static_cast<uint32_t>(currentIndices * indicesOneTime * sizeof(U)), 0, 0,
                                 0};
             updatesExtParams = {(uint16_t)1, static_cast<uint32_t>(currentIndices * updatesOneTime * sizeof(T)), 0, 0,
                                 0};
-            PIPE_MTE3_MTE2();
-            CopyInIndex(indicesIndex);
-            DataCopyPad(updatesLocal, updatesGm[updatesIndex], updatesExtParams, tPadParams);
-            DataCopyPad(inputLocal, inputGm[inputIndex], inputExtParams, tPadParams);
-            CastInputToFloat(inputAlign);
-            CastUpdatesToFloat(updatesAlign);
-            if constexpr (IS_CAST_INT) {
-                PIPE_MTE2_V();
-                Cast<int, U>(indices32Local, indicesLocal, RoundMode::CAST_NONE, indicesAlign);
+            if (index != 0) {
+                SyncHardEvent<HardEvent::MTE3_MTE2>();
+                SyncHardEvent<HardEvent::S_MTE2>();
             }
+            CopyInIndex(baseIndex * indicesOneTime);
+            DataCopyPad(updatesLocal, updatesGm[baseIndex * updatesOneTime], updatesExtParams, tPadParams);
+            DataCopyPad(inputLocal, inputGm[baseIndex * inputOneTime], inputExtParams, tPadParams);
+            PrepareSmallInputs();
             InitHitCount(inputAlign);
-            PipeBarrier<PIPE_ALL>();
             for (uint64_t j = 0; j < currentIndices; ++j) {
                 for (uint64_t k = 0; k < indicesOneTime; ++k) {
-                    auto upIndex = j * updatesOneTime + k;
-                    auto inIndex = j * inputOneTime + indices32Local.GetValue(j * indicesOneTime + k);
-                    ScatterSetValue(upIndex, inIndex);
+                    const int64_t idxVal = static_cast<int64_t>(indices32Local.GetValue(j * indicesOneTime + k));
+                    if (idxVal >= 0 && static_cast<uint64_t>(idxVal) < inputOneTime) {
+                        ScatterSetValue(static_cast<int>(j * updatesOneTime + k),
+                                        static_cast<int>(j * inputOneTime + static_cast<uint64_t>(idxVal)));
+                    }
                 }
             }
-            PipeBarrier<PIPE_ALL>();
             CalcMeanValue(inputAlign);
-            CastFloatToInput(inputAlign);
-            DataCopyPad(inputGm[inputIndex], inputLocal, inputExtParams);
+            FinalizeAndStoreOutput(baseIndex * inputOneTime);
         }
+        SyncHardEvent<HardEvent::MTE3_MTE2>();
         FreeLocalTensors();
     }
 
     __aicore__ inline void ProcessScatter()
     {
+        if (!valid_) {
+            return;
+        }
+        bool hasPendingMte3 = false;
         for (uint64_t index = start; index < start + currentNum; ++index) {
-            uint64_t inputIndex = index * inputOneTime + currentPiece * inputOnePiece;
-            uint64_t indicesIndex = index * indicesOneTime, updatesIndex = index * updatesOneTime;
-
+            const uint64_t inputIndex = index * inputOneTime + currentPiece * inputOnePiece;
+            const uint64_t indicesIndex = index * indicesOneTime;
+            const uint64_t updatesIndex = index * updatesOneTime;
             for (uint64_t i = 0; i < inputLoop; ++i) {
-                PIPE_MTE3_MTE2();
-                uint64_t currentInput = pieceEach;
-                if (i == inputLoop - 1) {
-                    currentInput = pieceLast;
+                if (hasPendingMte3) {
+                    SyncHardEvent<HardEvent::MTE3_MTE2>();
                 }
+                const uint64_t currentInput = (i + 1 == inputLoop) ? pieceLast : pieceEach;
                 inputExtParams = {(uint16_t)1, static_cast<uint32_t>(currentInput * sizeof(T)), 0, 0, 0};
                 DataCopyPad(inputLocal, inputGm[inputIndex + i * pieceEach], inputExtParams, tPadParams);
-
-                CastInputToFloat(inputAlign);
-                InitHitCount(inputAlign);
-
-                for (uint64_t j = 0; j < indicesLoop; ++j) {
-                    uint64_t currentIndices = indicesEach;
-                    if (j == indicesLoop - 1) {
-                        currentIndices = indicesLast;
-                    }
-                    indicesExtParams = {(uint16_t)1, static_cast<uint32_t>(currentIndices * sizeof(U)), 0, 0, 0};
-                    updatesExtParams = {(uint16_t)1, static_cast<uint32_t>(currentIndices * sizeof(T)), 0, 0, 0};
-                    CopyInIndex(indicesIndex + j * indicesEach);
-                    DataCopyPad(updatesLocal, updatesGm[updatesIndex + j * indicesEach], updatesExtParams, tPadParams);
-                    PIPE_MTE2_V();
-                    if constexpr (IS_CAST_INT) {
-                        Cast<int, U>(indices32Local, indicesLocal, RoundMode::CAST_NONE, indicesAlign);
-                        PipeBarrier<PIPE_V>();
-                    }
-                    CastUpdatesToFloat(updatesAlign);
-                    Adds(indices32Local, indices32Local,
-                         static_cast<int>(-i * pieceEach - currentPiece * inputOnePiece),
-                         static_cast<int>(indicesAlign));
-                    PIPE_V_S();
-                    for (uint64_t k = 0; k < currentIndices; ++k) {
-                        auto kIndex = indices32Local.GetValue(k);
-                        if (kIndex < 0 || kIndex >= currentInput) {
-                            continue;
-                        }
-                        ScatterSetValue(k, kIndex);
-                    }
+                if (IsCastFloat()) {
+                    CastInputToFloat(inputAlign);
+                    SyncHardEvent<HardEvent::V_S>();
+                } else {
+                    SyncHardEvent<HardEvent::MTE2_S>();
                 }
-                PipeBarrier<PIPE_ALL>();
+                InitHitCount(inputAlign);
+                const int32_t baseOff = static_cast<int32_t>(
+                    -static_cast<int64_t>(i * pieceEach + currentPiece * inputOnePiece));
+                RunReduceScatterChunks(indicesIndex, updatesIndex, currentInput, baseOff);
                 CalcMeanValue(inputAlign);
-                CastFloatToInput(inputAlign);
-                DataCopyPad(inputGm[inputIndex + i * pieceEach], inputLocal, inputExtParams);
+                FinalizeAndStoreOutput(inputIndex + i * pieceEach);
+                hasPendingMte3 = true;
             }
+        }
+        if (hasPendingMte3) {
+            SyncHardEvent<HardEvent::MTE3_MTE2>();
         }
         FreeLocalTensors();
     }
 
-    __aicore__ inline void PIPE_MTE3_MTE2()
+    template <HardEvent EVENT>
+    __aicore__ inline void SyncHardEvent()
     {
-        int32_t eventIDMTE3ToMTE2 = static_cast<int32_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE3_MTE2));
-        SetFlag<HardEvent::MTE3_MTE2>(eventIDMTE3ToMTE2);
-        WaitFlag<HardEvent::MTE3_MTE2>(eventIDMTE3ToMTE2);
+        const TEventID eventId = pipe->AllocEventID<EVENT>();
+        SetFlag<EVENT>(eventId);
+        WaitFlag<EVENT>(eventId);
+        pipe->ReleaseEventID<EVENT>(eventId);
     }
 
-    __aicore__ inline void PIPE_MTE2_V()
+    __aicore__ inline void ApplyNoneSmallRows(uint64_t currentIndices)
     {
-        int32_t eventIDMTE2ToV = static_cast<int32_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE2_V));
-        SetFlag<HardEvent::MTE2_V>(eventIDMTE2ToV);
-        WaitFlag<HardEvent::MTE2_V>(eventIDMTE2ToV);
+        if constexpr (is_same<T, int32_t>::value) {
+            ScatterNoneInt32Rows(static_cast<uint32_t>(currentIndices));
+        } else {
+            for (uint64_t j = 0; j < currentIndices; ++j) {
+                for (uint64_t k = 0; k < indicesOneTime; ++k) {
+                    const int64_t idxVal = static_cast<int64_t>(indices32Local.GetValue(j * indicesOneTime + k));
+                    if (idxVal >= 0 && static_cast<uint64_t>(idxVal) < inputOneTime) {
+                        inputLocal.SetValue(j * inputOneTime + static_cast<uint64_t>(idxVal),
+                                            updatesLocal.GetValue(j * updatesOneTime + k));
+                    }
+                }
+            }
+        }
     }
 
-    __aicore__ inline void PIPE_V_MTE3()
+    __aicore__ inline void RunNoneScatterChunks(uint64_t indicesIndex, uint64_t updatesIndex, uint64_t currentInput,
+                                                int32_t baseOff)
     {
-        int32_t eventIDVToMTE3 = static_cast<int32_t>(GetTPipePtr()->FetchEventID(HardEvent::V_MTE3));
-        SetFlag<HardEvent::V_MTE3>(eventIDVToMTE3);
-        WaitFlag<HardEvent::V_MTE3>(eventIDVToMTE3);
+        for (uint64_t j = 0; j < indicesLoop; ++j) {
+            if (j != 0) {
+                SyncHardEvent<HardEvent::S_MTE2>();
+                SyncHardEvent<HardEvent::V_MTE2>();
+            }
+            const uint64_t currentIndices = (j + 1 == indicesLoop) ? indicesLast : indicesEach;
+            indicesExtParams = {(uint16_t)1, static_cast<uint32_t>(currentIndices * sizeof(U)), 0, 0, 0};
+            updatesExtParams = {(uint16_t)1, static_cast<uint32_t>(currentIndices * sizeof(T)), 0, 0, 0};
+            CopyInIndex(indicesIndex + j * indicesEach);
+            DataCopyPad(updatesLocal, updatesGm[updatesIndex + j * indicesEach], updatesExtParams, tPadParams);
+            SyncHardEvent<HardEvent::MTE2_S>();
+            SyncHardEvent<HardEvent::MTE2_V>();
+            if constexpr (IS_CAST_INT) {
+                Cast<int, U>(indices32Local, indicesLocal, RoundMode::CAST_NONE, indicesAlign);
+                PipeBarrier<PIPE_V>();
+            }
+            Adds(indices32Local, indices32Local, baseOff, static_cast<int>(indicesAlign));
+            SyncHardEvent<HardEvent::V_S>();
+            for (uint64_t k = 0; k < currentIndices; ++k) {
+                const auto kIndex = indices32Local.GetValue(k);
+                if (kIndex >= 0 && static_cast<uint64_t>(kIndex) < currentInput) {
+                    inputLocal.SetValue(kIndex, updatesLocal.GetValue(k));
+                }
+            }
+        }
     }
 
-    __aicore__ inline void PIPE_V_S()
+    __aicore__ inline void BuildStableBuckets(uint64_t currentIndices, int64_t pieceBase)
     {
-        int32_t eventIDVToS = static_cast<int32_t>(GetTPipePtr()->FetchEventID(HardEvent::V_S));
-        SetFlag<HardEvent::V_S>(eventIDVToS);
-        WaitFlag<HardEvent::V_S>(eventIDVToS);
+        Duplicate(bucketOffsetsLocal, 0, inputLoop * 2);
+        SyncHardEvent<HardEvent::V_S>();
+        for (uint64_t k = 0; k < currentIndices; ++k) {
+            const int64_t localIndex = static_cast<int64_t>(indices32Local.GetValue(k)) - pieceBase;
+            if (localIndex >= 0 && localIndex < static_cast<int64_t>(inputOnePiece)) {
+                const uint64_t tile = static_cast<uint64_t>(localIndex) / pieceEach;
+                bucketOffsetsLocal.SetValue(tile, bucketOffsetsLocal.GetValue(tile) + 1);
+            }
+        }
+        int offset = 0;
+        for (uint64_t tile = 0; tile < inputLoop; ++tile) {
+            const int count = bucketOffsetsLocal.GetValue(tile);
+            bucketOffsetsLocal.SetValue(tile, offset);
+            bucketOffsetsLocal.SetValue(inputLoop + tile, offset);
+            offset += count;
+        }
+        for (uint64_t k = 0; k < currentIndices; ++k) {
+            const int64_t localIndex = static_cast<int64_t>(indices32Local.GetValue(k)) - pieceBase;
+            if (localIndex >= 0 && localIndex < static_cast<int64_t>(inputOnePiece)) {
+                const uint64_t tile = static_cast<uint64_t>(localIndex) / pieceEach;
+                const int position = bucketOffsetsLocal.GetValue(inputLoop + tile);
+                bucketPositionsLocal.SetValue(position, static_cast<int>(k));
+                bucketOffsetsLocal.SetValue(inputLoop + tile, position + 1);
+            }
+        }
+    }
+
+    __aicore__ inline void ApplyStableBuckets(uint64_t inputIndex, int64_t pieceBase, bool isFirstChunk,
+                                              bool& hasPendingMte3)
+    {
+        for (uint64_t tile = 0; tile < inputLoop; ++tile) {
+            if (hasPendingMte3) {
+                SyncHardEvent<HardEvent::MTE3_MTE2>();
+                if (useZeroBase != 0 && isFirstChunk) {
+                    SyncHardEvent<HardEvent::MTE3_V>();
+                }
+            }
+            const int begin = bucketOffsetsLocal.GetValue(tile);
+            const int end = bucketOffsetsLocal.GetValue(inputLoop + tile);
+            const uint64_t currentInput = (tile + 1 == inputLoop) ? pieceLast : pieceEach;
+            inputExtParams = {(uint16_t)1, static_cast<uint32_t>(currentInput * sizeof(T)), 0, 0, 0};
+            if (useZeroBase != 0 && isFirstChunk) {
+                ZeroFill(inputLocal, inputAlign);
+                SyncHardEvent<HardEvent::V_S>();
+            } else {
+                DataCopyPad(inputLocal, inputGm[inputIndex + tile * pieceEach], inputExtParams, tPadParams);
+                SyncHardEvent<HardEvent::MTE2_S>();
+            }
+            for (int position = begin; position < end; ++position) {
+                const int updatePosition = bucketPositionsLocal.GetValue(position);
+                const int localIndex = indices32Local.GetValue(updatePosition) - static_cast<int>(pieceBase) -
+                                       static_cast<int>(tile * pieceEach);
+                if (localIndex >= 0 && static_cast<uint64_t>(localIndex) < currentInput) {
+                    inputLocal.SetValue(localIndex, updatesLocal.GetValue(updatePosition));
+                }
+            }
+            SyncHardEvent<HardEvent::S_MTE3>();
+            DataCopyPad(inputGm[inputIndex + tile * pieceEach], inputLocal, inputExtParams);
+            hasPendingMte3 = true;
+        }
+    }
+
+    __aicore__ inline void PrepareSmallInputs()
+    {
+        const bool needVec = IsCastFloat() || IS_CAST_INT;
+        if (needVec) {
+            SyncHardEvent<HardEvent::MTE2_V>();
+            if constexpr (IsCastFloatType()) {
+                if (IsCastFloat()) {
+                    Cast(inputTemp, inputLocal, RoundMode::CAST_NONE, inputAlign);
+                    Cast(updatesTemp, updatesLocal, RoundMode::CAST_NONE, updatesAlign);
+                }
+            }
+            if constexpr (IS_CAST_INT) {
+                Cast<int, U>(indices32Local, indicesLocal, RoundMode::CAST_NONE, indicesAlign);
+            }
+            SyncHardEvent<HardEvent::V_S>();
+        }
+        SyncHardEvent<HardEvent::MTE2_S>();
+    }
+
+    __aicore__ inline void RunReduceScatterChunks(uint64_t indicesIndex, uint64_t updatesIndex, uint64_t currentInput,
+                                                  int32_t baseOff)
+    {
+        for (uint64_t j = 0; j < indicesLoop; ++j) {
+            if (j != 0) {
+                SyncHardEvent<HardEvent::S_MTE2>();
+                SyncHardEvent<HardEvent::V_MTE2>();
+            }
+            const uint64_t currentIndices = (j + 1 == indicesLoop) ? indicesLast : indicesEach;
+            indicesExtParams = {(uint16_t)1, static_cast<uint32_t>(currentIndices * sizeof(U)), 0, 0, 0};
+            updatesExtParams = {(uint16_t)1, static_cast<uint32_t>(currentIndices * sizeof(T)), 0, 0, 0};
+            CopyInIndex(indicesIndex + j * indicesEach);
+            DataCopyPad(updatesLocal, updatesGm[updatesIndex + j * indicesEach], updatesExtParams, tPadParams);
+            SyncHardEvent<HardEvent::MTE2_V>();
+            if constexpr (IS_CAST_INT) {
+                Cast<int, U>(indices32Local, indicesLocal, RoundMode::CAST_NONE, indicesAlign);
+                PipeBarrier<PIPE_V>();
+            }
+            CastUpdatesToFloat(updatesAlign);
+            Adds(indices32Local, indices32Local, baseOff, static_cast<int>(indicesAlign));
+            SyncHardEvent<HardEvent::V_S>();
+            SyncHardEvent<HardEvent::MTE2_S>();
+            for (uint64_t k = 0; k < currentIndices; ++k) {
+                const auto kIndex = indices32Local.GetValue(k);
+                if (kIndex >= 0 && static_cast<uint64_t>(kIndex) < currentInput) {
+                    ScatterSetValue(static_cast<int>(k), kIndex);
+                }
+            }
+        }
+    }
+
+    __aicore__ inline void FinalizeAndStoreOutput(uint64_t outOffset)
+    {
+        if (IsCastFloat()) {
+            SyncHardEvent<HardEvent::S_V>();
+            CastFloatToInput(inputAlign);
+        } else {
+            SyncHardEvent<HardEvent::S_MTE3>();
+        }
+        DataCopyPad(inputGm[outOffset], inputLocal, inputExtParams);
     }
 
 private:
+    __aicore__ inline void StoreBoundedInt32(__ubuf__ volatile int32_t* dst, int32_t idx, int32_t val, uint32_t limit)
+    {
+        if (idx >= 0 && static_cast<uint32_t>(idx) < limit) {
+            dst[idx] = val;
+        }
+    }
+
     __aicore__ inline void ScatterNoneInt32Rows(uint32_t rowCount)
     {
-        // The three UB allocations do not alias. Hoist their addresses out of
-        // the hot loop and preload independent indices/values in groups of eight.
-        // Ordered volatile stores retain last-update-wins for repeated indices;
-        // this path does not assume that MaxUnpool indices are unique.
         auto* __restrict dst = reinterpret_cast<__ubuf__ volatile int32_t*>(inputLocal.GetPhyAddr());
         auto* __restrict offsets = reinterpret_cast<__ubuf__ int32_t*>(indices32Local.GetPhyAddr());
         auto* __restrict src = reinterpret_cast<__ubuf__ int32_t*>(updatesLocal.GetPhyAddr());
         const uint32_t width = static_cast<uint32_t>(indicesOneTime);
+        const uint32_t limit = static_cast<uint32_t>(inputOneTime);
         constexpr uint32_t UNROLL = 8;
         const uint32_t alignedWidth = width / UNROLL * UNROLL;
         for (uint32_t row = 0; row < rowCount; ++row) {
@@ -585,17 +643,17 @@ private:
                 const int32_t v5 = src[k + 5];
                 const int32_t v6 = src[k + 6];
                 const int32_t v7 = src[k + 7];
-                dst[i0] = v0;
-                dst[i1] = v1;
-                dst[i2] = v2;
-                dst[i3] = v3;
-                dst[i4] = v4;
-                dst[i5] = v5;
-                dst[i6] = v6;
-                dst[i7] = v7;
+                StoreBoundedInt32(dst, i0, v0, limit);
+                StoreBoundedInt32(dst, i1, v1, limit);
+                StoreBoundedInt32(dst, i2, v2, limit);
+                StoreBoundedInt32(dst, i3, v3, limit);
+                StoreBoundedInt32(dst, i4, v4, limit);
+                StoreBoundedInt32(dst, i5, v5, limit);
+                StoreBoundedInt32(dst, i6, v6, limit);
+                StoreBoundedInt32(dst, i7, v7, limit);
             }
             for (; k < width; ++k) {
-                dst[offsets[k]] = src[k];
+                StoreBoundedInt32(dst, offsets[k], src[k], limit);
             }
             dst += inputOneTime;
             offsets += indicesOneTime;
@@ -668,52 +726,60 @@ private:
         }
     }
 
-    __aicore__ inline void InitSmallModeBuffers()
+    __aicore__ inline bool InitSmallModeBuffers()
     {
-        indicesLoop = coreId == (usedCoreNum - 1) ? lastIndicesLoop : indicesLoop;
-        indicesEach = coreId == (usedCoreNum - 1) ? lastIndicesEach : indicesEach;
-        indicesLast = coreId == (usedCoreNum - 1) ? lastIndicesLast : indicesLast;
+        indicesLoop = (coreId == (usedCoreNum - 1)) ? lastIndicesLoop : indicesLoop;
+        indicesEach = (coreId == (usedCoreNum - 1)) ? lastIndicesEach : indicesEach;
+        indicesLast = (coreId == (usedCoreNum - 1)) ? lastIndicesLast : indicesLast;
         inputAlign = (indicesEach * inputOneTime + dataAlign - 1) / dataAlign * dataAlign;
         indicesAlign = (indicesEach * indicesOneTime + dataAlign - 1) / dataAlign * dataAlign;
         updatesAlign = (indicesEach * updatesOneTime + dataAlign - 1) / dataAlign * dataAlign;
+        if (indicesLoop == 0 || inputAlign == 0 || indicesAlign == 0 || updatesAlign == 0) {
+            return false;
+        }
         InitIoBuffers();
-        if (useStableBucket != 0) {
+        if (useStableBucket != 0 && inputLoop > 0) {
             pipe->InitBuffer(calcBucketPositionsBuf, indicesAlign * sizeof(int));
             pipe->InitBuffer(calcBucketOffsetsBuf, inputLoop * 2 * sizeof(int));
             bucketPositionsLocal = calcBucketPositionsBuf.Get<int>();
             bucketOffsetsLocal = calcBucketOffsetsBuf.Get<int>();
         }
         InitCalcBuffers();
+        return true;
     }
 
-    __aicore__ inline void InitScatterModeBuffers(const ScatterElementsV2TilingData* __restrict tiling_data)
+    __aicore__ inline bool InitScatterModeBuffers(const ScatterElementsV2TilingData* __restrict tiling_data)
     {
+        if (inputAlign == 0 || indicesAlign == 0 || updatesAlign == 0) {
+            return false;
+        }
         pieceEach = inputEach;
         pieceLast = inputLast;
         if (eachNum == 0) {
-            uint32_t eachPiece = tiling_data->eachPiece;
+            const uint32_t eachPiece = tiling_data->eachPiece;
             start = coreId / eachPiece;
             currentPiece = coreId % eachPiece;
             currentNum = 1;
             if (currentPiece == eachPiece - 1) {
-                auto tmpOnePiece = inputOneTime - inputOnePiece * (eachPiece - 1);
+                const auto tmpOnePiece = inputOneTime - inputOnePiece * (eachPiece - 1);
                 pieceEach = (tmpOnePiece + inputLoop - 1) / inputLoop;
                 pieceLast = tmpOnePiece - pieceEach * (inputLoop - 1);
             }
         } else {
-            uint32_t extraTaskCore = tiling_data->extraTaskCore;
+            const uint32_t extraTaskCore = tiling_data->extraTaskCore;
             currentPiece = 0;
-            currentNum = coreId < extraTaskCore ? (eachNum + 1) : eachNum;
-            start = coreId * eachNum + (coreId < extraTaskCore ? coreId : extraTaskCore);
+            currentNum = (coreId < extraTaskCore) ? (eachNum + 1) : eachNum;
+            start = coreId * eachNum + ((coreId < extraTaskCore) ? coreId : extraTaskCore);
         }
         InitCalcBuffers();
         InitIoBuffers();
-        if (useStableBucket != 0) {
+        if (useStableBucket != 0 && inputLoop > 0) {
             pipe->InitBuffer(calcBucketPositionsBuf, indicesAlign * sizeof(int));
             pipe->InitBuffer(calcBucketOffsetsBuf, inputLoop * 2 * sizeof(int));
             bucketPositionsLocal = calcBucketPositionsBuf.Get<int>();
             bucketOffsetsLocal = calcBucketOffsetsBuf.Get<int>();
         }
+        return true;
     }
 
     __aicore__ inline void InitLocalTensors()
@@ -734,7 +800,7 @@ private:
     {
         if constexpr (IsCastFloatType()) {
             if (IsCastFloat()) {
-                PIPE_MTE2_V();
+                SyncHardEvent<HardEvent::MTE2_V>();
                 Cast(inputTemp, inputLocal, RoundMode::CAST_NONE, count);
             }
         }
@@ -754,7 +820,7 @@ private:
         if constexpr (IsCastFloatType()) {
             if (IsCastFloat()) {
                 Cast(inputLocal, inputTemp, RoundMode::CAST_RINT, count);
-                PIPE_V_MTE3();
+                SyncHardEvent<HardEvent::V_MTE3>();
             }
         }
     }
@@ -866,5 +932,6 @@ private:
     uint64_t useStableBucket;
     uint64_t useZeroBase;
     uint32_t dataAlign = 32;
+    bool valid_ = false;
 };
 #endif // SCATTER_ELEMENTS_V2_H

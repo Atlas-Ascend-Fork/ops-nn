@@ -1250,8 +1250,11 @@ ge::graphStatus ScatterElementsV2Tiling::RunBucketScatterTiling()
     tilingData.SaveToBuffer(tilingContext->GetRawTilingData()->GetData(),
                             tilingContext->GetRawTilingData()->GetCapacity());
     tilingContext->GetRawTilingData()->SetDataSize(tilingData.GetDataSize());
-    tilingContext->SetTilingKey(tilingKey);
-    tilingContext->SetBlockDim(usedCore);
+    if (tilingContext->SetTilingKey(tilingKey) != ge::GRAPH_SUCCESS ||
+        tilingContext->SetBlockDim(usedCore) != ge::GRAPH_SUCCESS) {
+        OP_LOGE(tilingContext, "SetTilingKey or SetBlockDim failed.");
+        return ge::GRAPH_FAILED;
+    }
 
     // workspace：系统预留 + 每核 GM 桶区（int32 索引 + var dtype 值）。
     // workspaceSize 成员已在 TilingPrepare 中被赋为 GetLibApiWorkSpaceSize()，即系统预留部分；
@@ -1270,6 +1273,10 @@ ge::graphStatus ScatterElementsV2Tiling::RunBucketScatterTiling()
 
 ge::graphStatus TilingScatterElementsV2(gert::TilingContext* context)
 {
+    if (context == nullptr) {
+        OP_LOGE("ScatterElementsV2", "TilingContext is nullptr.");
+        return ge::GRAPH_FAILED;
+    }
     auto compile_info = reinterpret_cast<const ScatterElementsV2CompileInfo*>(context->GetCompileInfo());
     OP_CHECK_NULL_WITH_CONTEXT(context, compile_info);
     if (compile_info->is_regbase) {
@@ -1292,6 +1299,10 @@ ge::graphStatus TilingScatterElementsV2(gert::TilingContext* context)
 
 ge::graphStatus TilingPrepareForScatterElementsV2(gert::TilingParseContext* context)
 {
+    if (context == nullptr) {
+        OP_LOGE("ScatterElementsV2", "TilingParseContext is nullptr.");
+        return ge::GRAPH_FAILED;
+    }
     OP_LOGD(context, "TilingPrepareForScatterElementsV2 start.");
     auto compileInfo = context->GetCompiledInfo<ScatterElementsV2CompileInfo>();
     OP_CHECK_NULL_WITH_CONTEXT(context, compileInfo);
@@ -1299,6 +1310,7 @@ ge::graphStatus TilingPrepareForScatterElementsV2(gert::TilingParseContext* cont
     OP_CHECK_NULL_WITH_CONTEXT(context, platformInfo);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     compileInfo->totalCoreNum = ascendcPlatform.GetCoreNumAiv();
+    OP_CHECK_IF((compileInfo->totalCoreNum <= 0), OP_LOGE(context, "Failed to get core num."), return ge::GRAPH_FAILED);
     compileInfo->workspaceSize = ascendcPlatform.GetLibApiWorkSpaceSize();
     uint64_t ubSizePlatForm;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSizePlatForm);

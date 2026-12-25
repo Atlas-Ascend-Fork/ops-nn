@@ -180,3 +180,86 @@ TEST_F(scatter_elements_v2_test, test_case_bucket_bf16_int32)
     EXPECT_EQ(mismatch, dataSize) << "first mismatch at offset " << mismatch << ", actual raw bf16=" << actualValue
                                   << ", expected raw bf16=" << expectedValue;
 }
+
+TEST_F(scatter_elements_v2_test, test_case_fp32_mean_and_zero_tiling_guard)
+{
+    constexpr size_t cols = 8;
+    constexpr size_t updCols = 4;
+    uint8_t* var = static_cast<uint8_t*>(AscendC::GmAlloc(cols * sizeof(float)));
+    uint8_t* indices = static_cast<uint8_t*>(AscendC::GmAlloc(updCols * sizeof(int32_t)));
+    uint8_t* updates = static_cast<uint8_t*>(AscendC::GmAlloc(updCols * sizeof(float)));
+    uint8_t* output = static_cast<uint8_t*>(AscendC::GmAlloc(cols * sizeof(float)));
+    uint8_t* workspace = static_cast<uint8_t*>(AscendC::GmAlloc(64));
+    uint8_t* tiling = static_cast<uint8_t*>(AscendC::GmAlloc(sizeof(ScatterElementsV2TilingData)));
+    ASSERT_NE(var, nullptr);
+    ASSERT_NE(indices, nullptr);
+    ASSERT_NE(updates, nullptr);
+    ASSERT_NE(output, nullptr);
+    ASSERT_NE(workspace, nullptr);
+    ASSERT_NE(tiling, nullptr);
+
+    auto* varF = reinterpret_cast<float*>(var);
+    auto* idxI = reinterpret_cast<int32_t*>(indices);
+    auto* updF = reinterpret_cast<float*>(updates);
+    for (size_t i = 0; i < cols; ++i) {
+        varF[i] = static_cast<float>(i + 1);
+    }
+    // Index 2 hit twice (self=3, updates 5 & 7 => mean=5.0); index 5 hit once (self=6, update 10 => mean=8.0).
+    idxI[0] = 2;
+    idxI[1] = 5;
+    idxI[2] = 2;
+    idxI[3] = 0;
+    updF[0] = 5.0f;
+    updF[1] = 10.0f;
+    updF[2] = 7.0f;
+    updF[3] = 3.0f;
+
+    std::memset(tiling, 0, sizeof(ScatterElementsV2TilingData));
+    auto* td = reinterpret_cast<ScatterElementsV2TilingData*>(tiling);
+    td->usedCoreNum = 1;
+    td->inputCount = cols;
+    td->indicesCount = updCols;
+    td->updatesCount = updCols;
+    td->inputOneTime = cols;
+    td->indicesOneTime = updCols;
+    td->updatesOneTime = updCols;
+    td->inputLoop = 1;
+    td->indicesLoop = 1;
+    td->inputEach = cols;
+    td->indicesEach = 1;
+    td->inputLast = cols;
+    td->indicesLast = 1;
+    td->lastIndicesLoop = 1;
+    td->lastIndicesEach = 1;
+    td->lastIndicesLast = 1;
+    td->oneTime = 1;
+    td->modeFlag = 1; // SMALL_MODE
+    td->mode = 6;     // SCATTER_MODE_MEAN
+    td->includeSelf = 1;
+
+    ICPU_SET_TILING_KEY(110);
+    AscendC::SetKernelMode(KernelMode::AIV_MODE);
+    ICPU_RUN_KF(scatter_elements_v2, 1, var, indices, updates, output, workspace, tiling);
+
+    // index 0: (varF[0]=1.0 + updF[3]=3.0) / 2 = 2.0; index 1 untouched: 2.0.
+    EXPECT_FLOAT_EQ(varF[0], 2.0f);
+    EXPECT_FLOAT_EQ(varF[1], 2.0f);
+    EXPECT_FLOAT_EQ(varF[2], 5.0f);
+    EXPECT_FLOAT_EQ(varF[5], 8.0f);
+    EXPECT_FLOAT_EQ(varF[7], 8.0f);
+
+    // Zero usedCoreNum guard must no-op without touching sentinel var bytes.
+    std::memset(var, 0x5A, cols * sizeof(float));
+    std::memset(tiling, 0, sizeof(ScatterElementsV2TilingData));
+    ICPU_RUN_KF(scatter_elements_v2, 1, var, indices, updates, output, workspace, tiling);
+    for (size_t i = 0; i < cols * sizeof(float); ++i) {
+        EXPECT_EQ(var[i], 0x5AU);
+    }
+
+    AscendC::GmFree(var);
+    AscendC::GmFree(indices);
+    AscendC::GmFree(updates);
+    AscendC::GmFree(output);
+    AscendC::GmFree(workspace);
+    AscendC::GmFree(tiling);
+}
