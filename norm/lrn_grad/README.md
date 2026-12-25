@@ -4,7 +4,7 @@
 
 |产品             |  是否支持  |
 |:-------------------------|:----------:|
-|  <term>Ascend 960PR系列产品</term>   |     √    |
+|  <term>Ascend 960PR系列产品</term>   |     ×    |
 |  <term>Ascend 960DT系列产品</term>   |     √    |
 |  <term>Ascend 950PR&950DT系列产品</term>   |     √    |
 |  <term>Atlas A3系列产品</term>   |     √    |
@@ -54,28 +54,28 @@ $$
       <td>输入</td>
       <td>上游梯度dL/dy，公式中的g。</td>
       <td>FLOAT16、FLOAT32</td>
-      <td>NCHW、ND</td>
+      <td>NCHW</td>
     </tr>
     <tr>
       <td>x</td>
       <td>输入</td>
       <td>LRN前向输入，D的真值源，公式中的x。</td>
       <td>FLOAT16、FLOAT32</td>
-      <td>NCHW、ND</td>
+      <td>NCHW</td>
     </tr>
     <tr>
       <td>y</td>
       <td>输入</td>
       <td>LRN前向输出，仅参与交叉项，公式中的y。</td>
       <td>FLOAT16、FLOAT32</td>
-      <td>NCHW、ND</td>
+      <td>NCHW</td>
     </tr>
     <tr>
       <td>z</td>
       <td>输出</td>
       <td>反向梯度dL/dx，公式中的z，与grads同形同型。</td>
       <td>FLOAT16、FLOAT32</td>
-      <td>NCHW、ND</td>
+      <td>NCHW</td>
     </tr>
     <tr>
       <td>depth_radius</td>
@@ -106,8 +106,6 @@ $$
       <td>-</td>
     </tr>
   </tbody></table>
-
-  - ND格式张量按(N, C, H, W)序解读。TensorFlow原生`LRNGrad`要求NHWC排布、窗口沿末轴（C）滑动；用`tf.raw_ops.LRNGrad`与本算子对拍时，须先把NCHW输入转置为NHWC再调用。
 
 ## 约束说明
 
@@ -147,7 +145,7 @@ $$
     <tr>
       <td>shape</td>
       <td>4维</td>
-      <td>NCHW布局（或按NCHW序的ND），三输入与输出同形；通道/空间尾块与空batch由tiling自适应切分。</td>
+      <td>NCHW布局，三输入与输出同形；通道/空间尾块与空batch由tiling自适应切分。</td>
     </tr>
     </tbody>
     </table>

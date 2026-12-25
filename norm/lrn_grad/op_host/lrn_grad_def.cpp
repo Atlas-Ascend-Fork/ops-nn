@@ -31,35 +31,30 @@ class LRNGrad : public OpDef {
 public:
     explicit LRNGrad(const char* name) : OpDef(name)
     {
-        // dtype/format are paired one to one: fp16 (NCHW, ND) + fp32 (NCHW, ND).
-        // NCHW: GEIR/ACLNN graph calls (the example specifies FORMAT_NCHW explicitly);
-        // ND: TF adapter (npu_device) graph migration -- TF graphs have no notion of format and always pass ND,
-        //     declaring NCHW only gets rejected by engine selection with "The origin format ND ... is not supported"
-        //     (Failed to select engine, engine_place.cc:154). An ND tensor is interpreted by its shape
-        //     (N,C,H,W), which is semantically equivalent to NCHW (the kernel tiles only by shape).
+        // dtype/format are paired one to one: fp16 (NCHW) + fp32 (NCHW).
         this->Input("grads")
             .ParamType(REQUIRED)
-            .DataType({ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT, ge::DT_FLOAT})
-            .Format({ge::FORMAT_NCHW, ge::FORMAT_ND, ge::FORMAT_NCHW, ge::FORMAT_ND})
-            .UnknownShapeFormat({ge::FORMAT_NCHW, ge::FORMAT_ND, ge::FORMAT_NCHW, ge::FORMAT_ND})
+            .DataType({ge::DT_FLOAT16, ge::DT_FLOAT})
+            .Format({ge::FORMAT_NCHW, ge::FORMAT_NCHW})
+            .UnknownShapeFormat({ge::FORMAT_NCHW, ge::FORMAT_NCHW})
             .AutoContiguous();
         this->Input("x")
             .ParamType(REQUIRED)
-            .DataType({ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT, ge::DT_FLOAT})
-            .Format({ge::FORMAT_NCHW, ge::FORMAT_ND, ge::FORMAT_NCHW, ge::FORMAT_ND})
-            .UnknownShapeFormat({ge::FORMAT_NCHW, ge::FORMAT_ND, ge::FORMAT_NCHW, ge::FORMAT_ND})
+            .DataType({ge::DT_FLOAT16, ge::DT_FLOAT})
+            .Format({ge::FORMAT_NCHW, ge::FORMAT_NCHW})
+            .UnknownShapeFormat({ge::FORMAT_NCHW, ge::FORMAT_NCHW})
             .AutoContiguous();
         this->Input("y")
             .ParamType(REQUIRED)
-            .DataType({ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT, ge::DT_FLOAT})
-            .Format({ge::FORMAT_NCHW, ge::FORMAT_ND, ge::FORMAT_NCHW, ge::FORMAT_ND})
-            .UnknownShapeFormat({ge::FORMAT_NCHW, ge::FORMAT_ND, ge::FORMAT_NCHW, ge::FORMAT_ND})
+            .DataType({ge::DT_FLOAT16, ge::DT_FLOAT})
+            .Format({ge::FORMAT_NCHW, ge::FORMAT_NCHW})
+            .UnknownShapeFormat({ge::FORMAT_NCHW, ge::FORMAT_NCHW})
             .AutoContiguous();
         this->Output("z")
             .ParamType(REQUIRED)
-            .DataType({ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT, ge::DT_FLOAT})
-            .Format({ge::FORMAT_NCHW, ge::FORMAT_ND, ge::FORMAT_NCHW, ge::FORMAT_ND})
-            .UnknownShapeFormat({ge::FORMAT_NCHW, ge::FORMAT_ND, ge::FORMAT_NCHW, ge::FORMAT_ND})
+            .DataType({ge::DT_FLOAT16, ge::DT_FLOAT})
+            .Format({ge::FORMAT_NCHW, ge::FORMAT_NCHW})
+            .UnknownShapeFormat({ge::FORMAT_NCHW, ge::FORMAT_NCHW})
             .AutoContiguous();
 
         this->Attr("depth_radius").AttrType(OPTIONAL).Int(5);
@@ -77,7 +72,11 @@ public:
             // opFile.value must stay consistent with the PyPTO kernel file name (op_kernel/lrn_grad.py)
             // and enable_pypto_kernel(lrn_grad)
             .ExtendCfgInfo("opFile.value", "lrn_grad");
+        // Only ascend950 and ascend960dt are registered: pypto_codegen.py maps just these two socs to a
+        // PyPTO arch (3510 / 9201). ascend350 and ascend960pr have no arch mapping, so their kernels
+        // cannot be built.
         this->AICore().AddConfig("ascend950", aicoreConfig);
+        this->AICore().AddConfig("ascend960dt", aicoreConfig);
     }
 };
 OP_ADD(LRNGrad);

@@ -6,7 +6,7 @@ English | [简体中文](./README.md)
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
-|  <term>Ascend 960PR products</term>   |     √    |
+|  <term>Ascend 960PR products</term>   |     ×    |
 |  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
@@ -56,28 +56,28 @@ where `r` is the attribute `depth_radius` (window radius, window width = 2r+1), 
       <td>Input</td>
       <td>Upstream gradient dL/dy, g in the formula.</td>
       <td>FLOAT16, FLOAT32</td>
-      <td>NCHW, ND</td>
+      <td>NCHW</td>
     </tr>
     <tr>
       <td>x</td>
       <td>Input</td>
       <td>LRN forward input, source of truth for D, x in the formula.</td>
       <td>FLOAT16, FLOAT32</td>
-      <td>NCHW, ND</td>
+      <td>NCHW</td>
     </tr>
     <tr>
       <td>y</td>
       <td>Input</td>
       <td>LRN forward output, participates only in the cross term, y in the formula.</td>
       <td>FLOAT16, FLOAT32</td>
-      <td>NCHW, ND</td>
+      <td>NCHW</td>
     </tr>
     <tr>
       <td>z</td>
       <td>Output</td>
       <td>Backward gradient dL/dx, z in the formula, same shape and dtype as grads.</td>
       <td>FLOAT16, FLOAT32</td>
-      <td>NCHW, ND</td>
+      <td>NCHW</td>
     </tr>
     <tr>
       <td>depth_radius</td>
@@ -108,8 +108,6 @@ where `r` is the attribute `depth_radius` (window radius, window width = 2r+1), 
       <td>-</td>
     </tr>
   </tbody></table>
-
-  - ND-format tensors are interpreted in (N, C, H, W) order. The TensorFlow-native `LRNGrad` requires NHWC layout and slides its window along the last axis (C); to compare against this operator via `tf.raw_ops.LRNGrad`, transpose the NCHW inputs to NHWC before the call.
 
 ## Constraints
 
@@ -149,7 +147,7 @@ where `r` is the attribute `depth_radius` (window radius, window width = 2r+1), 
     <tr>
       <td>shape</td>
       <td>4-D</td>
-      <td>NCHW layout (or ND in NCHW order); the three inputs and the output share one shape; channel/spatial tails and empty batch are handled by adaptive tiling.</td>
+      <td>NCHW layout; the three inputs and the output share one shape; channel/spatial tails and empty batch are handled by adaptive tiling.</td>
     </tr>
     </tbody>
     </table>

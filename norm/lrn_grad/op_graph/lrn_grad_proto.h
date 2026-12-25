@@ -10,7 +10,8 @@
 
 /*!
  * \file lrn_grad_proto.h
- * \brief GEIR prototype of the LRNGrad operator (reuses the canndev REG_OP(LRNGrad) interface, enabled on 950PR)
+ * \brief GEIR prototype of the LRNGrad operator (reuses the canndev REG_OP(LRNGrad) interface, enabled on 950PR and
+ * 960DT)
  *
  * Same name, signature and default values as TensorFlow LRNGrad; the tf_plugin (framework/
  * lrn_grad_tf_plugin.cpp, AutoMappingFn + ImplyType::TVM) passes it through without any conversion.
