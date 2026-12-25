@@ -149,6 +149,8 @@ struct FullLoadProcessor5162 {
         uint32_t l1ResPp = 0;
         uint32_t btPp = 0;
         uint32_t ringPend[DOUBLE_BUFFER_NUM] = {0, 0};
+        // Copy-outs of a channel-wise slot not waited for yet.
+        uint32_t ppbPend[DOUBLE_BUFFER_NUM] = {0, 0};
         // BT keeps the bias of the tile loaded last. It is reloaded only when the bias of the tile differs from it
         // or the bias in L1 has been reloaded for a new group.
         uint32_t biasNOff = 0;
@@ -233,14 +235,20 @@ struct FullLoadProcessor5162 {
                             curN = blockCtx.actualCo - nOff;
                         }
                         initConvFix_.SetKernel(tiling, curN);
+                        uint32_t ppbSlot = btPp & 1;
+                        // The slot is rewritten only after the copy-out that read it has finished.
+                        if ((vecQuant || vecRelu) && ppbPend[ppbSlot] > 0) {
+                            WaitFlag<HardEvent::FIX_MTE1>(ppbSlot ? EVT5162_FIX_MTE1_PPB1 : EVT5162_FIX_MTE1_PPB0);
+                            ppbPend[ppbSlot]--;
+                        }
                         if (vecQuant || vecRelu) {
                             LocalTensor<uint64_t> scaleFbTile;
                             LocalTensor<float> reluFbTile;
                             if (vecQuant) {
-                                scaleFbTile = scaleFb[(btPp & 1) * (nL0AlignScale / sizeof(uint64_t))];
+                                scaleFbTile = scaleFb[ppbSlot * (nL0AlignScale / sizeof(uint64_t))];
                             }
                             if (vecRelu) {
-                                reluFbTile = reluFb[(btPp & 1) * (nL0AlignRelu / sizeof(float))];
+                                reluFbTile = reluFb[ppbSlot * (nL0AlignRelu / sizeof(float))];
                             }
                             initConvFix_.template SetFixPipeConfigForRestore<L0cT>(scaleFbTile, reluFbTile);
                         } else {
@@ -249,13 +257,13 @@ struct FullLoadProcessor5162 {
                         LocalTensor<L0cT> biasBT = wholeBT;
                         bool loadBias = tiling.hasBias && (!biasLoaded || biasNOff != nOff || biasCurN != curN);
                         if (vecQuant) {
-                            LocalTensor<uint64_t> scaleFbDst = scaleFb[(btPp & 1) * (nL0AlignScale / sizeof(uint64_t))];
+                            LocalTensor<uint64_t> scaleFbDst = scaleFb[ppbSlot * (nL0AlignScale / sizeof(uint64_t))];
                             LocalTensor<uint64_t> scaleL1Src = scaleL1[nOff];
                             initConvFix_.template LoadChannelWiseFB<uint64_t>(scaleFbDst, scaleL1Src, curN,
                                                                               PostProcBufBlockMode::PRE_QUANT);
                         }
                         if (vecRelu) {
-                            LocalTensor<float> reluFbDst = reluFb[(btPp & 1) * (nL0AlignRelu / sizeof(float))];
+                            LocalTensor<float> reluFbDst = reluFb[ppbSlot * (nL0AlignRelu / sizeof(float))];
                             LocalTensor<float> reluL1Src = reluL1[nOff];
                             initConvFix_.template LoadChannelWiseFB<float>(reluFbDst, reluL1Src, curN,
                                                                            PostProcBufBlockMode::PRE_RELU);
@@ -360,6 +368,11 @@ struct FullLoadProcessor5162 {
                             chunk.curM, curN, chunk.fpDnNum, chunk.fpDstDnStride, nOff, groupPlan.groupCoutOff);
                         SetFlag<HardEvent::FIX_M>((resHalf & 1) ? EVT5162_FIX_M_RING1 : EVT5162_FIX_M_RING0);
                         ringPend[resHalf & 1]++;
+                        if (vecQuant || vecRelu) {
+                            // Ids dedicated to this direction, which shares its pair with MTE1 -> FIX.
+                            SetFlag<HardEvent::FIX_MTE1>(ppbSlot ? EVT5162_FIX_MTE1_PPB1 : EVT5162_FIX_MTE1_PPB0);
+                            ppbPend[ppbSlot]++;
+                        }
                     }
                 }
             }
@@ -370,6 +383,11 @@ struct FullLoadProcessor5162 {
         }
         if (ringPend[1] > 0) {
             WaitFlag<HardEvent::FIX_M>(EVT5162_FIX_M_RING1);
+        }
+        for (uint32_t slot = 0; slot < DOUBLE_BUFFER_NUM; slot++) {
+            if (ppbPend[slot] > 0) {
+                WaitFlag<HardEvent::FIX_MTE1>(slot ? EVT5162_FIX_MTE1_PPB1 : EVT5162_FIX_MTE1_PPB0);
+            }
         }
     }
 };

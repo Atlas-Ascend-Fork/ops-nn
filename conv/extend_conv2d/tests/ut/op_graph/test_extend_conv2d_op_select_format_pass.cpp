@@ -284,14 +284,14 @@ TEST_F(ExtendConv2DOpSelectFormatTest, null_context_uses_fractal_z)
     EXPECT_EQ(std::string(result.GetString()), BuildJsonString(false));
 }
 
-// The entry of this chip builds the lists directly. The source file is included above, so it can be called here.
+// 该芯片的入口直接构造类型列表，源文件已在上方包含，这里可以直接调用
 TEST_F(ExtendConv2DOpSelectFormatTest, arch5162_clip_value_is_float16)
 {
     ge::AscendString result;
     ASSERT_EQ(ops::ExtendConv2dOpSelectFormatArch5162(result), ge::GRAPH_SUCCESS);
     ASSERT_NE(result.GetString(), nullptr);
     const Json info = Json::parse(result.GetString());
-    // The clip value of a fused Relu6 is fp16 on this chip, whatever the dtype of the output is.
+    // 该芯片上融合 Relu6 的 clip 值为 fp16，与输出的数据类型无关
     for (const std::string& input : {"input6", "input9"}) {
         const auto dtypes = GetField(info, input, "dtype");
         ASSERT_FALSE(dtypes.empty());

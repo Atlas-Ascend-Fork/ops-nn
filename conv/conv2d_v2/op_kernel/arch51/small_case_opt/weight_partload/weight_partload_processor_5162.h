@@ -25,17 +25,6 @@ using small_conv::SetupFmapGmBatchTool;
 using small_conv::SetupGmTool;
 using small_conv::SpatialChunk;
 
-struct WpSliceParams5162 {
-    // kBL1 after the cut to K1BlkCap, a multiple of GK0
-    uint32_t kBL1Eff;
-    uint32_t kBlkCnt;
-    // min(nL0, nBL1)
-    uint32_t nTileStep;
-    uint32_t nBlk;
-    // Elements of one slice in B1
-    uint32_t bl1ElemPerSlice;
-};
-
 template <typename BlockCtx, typename TilingData, typename Scheme>
 struct WeightPartloadProcessor5162 {
     using FmapT = typename BlockCtx::FmapT;
@@ -230,6 +219,8 @@ struct WeightPartloadProcessor5162 {
         uint32_t ringPend[DOUBLE_BUFFER_NUM] = {0, 0};
         constexpr event_t WP_L0C_RING0 = static_cast<event_t>(4);
         constexpr event_t WP_L0C_RING1 = static_cast<event_t>(0);
+        // Copy-outs of a channel-wise slot not waited for yet. Ids dedicated to FIX -> MTE1.
+        uint32_t ppbPend[DOUBLE_BUFFER_NUM] = {0, 0};
         // L0B ring, two slots. FREE and DONE share one id per slot: Wait<FREE(p)>, L0B load, Set<DONE(p)>,
         // Wait<DONE(p)>, ConvFix, Set<FREE(p)>. l0bPend[p] counts the Sets of FREE(p) not consumed yet.
         uint32_t l0bPend[DOUBLE_BUFFER_NUM] = {0, 0};
@@ -331,14 +322,20 @@ struct WeightPartloadProcessor5162 {
                             uint32_t nOff = nBlkStart + nTileOff;
                             uint32_t n1TileCur = static_cast<uint32_t>(AlignB(curN, GN0)) / GN0;
                             initConvFix_.SetKernel(tiling, curN);
+                            uint32_t ppbSlot = btPp & 1;
+                            // The slot is rewritten only after the copy-out that read it has finished.
+                            if ((vecQuant || vecRelu) && ppbPend[ppbSlot] > 0) {
+                                WaitFlag<HardEvent::FIX_MTE1>(ppbSlot ? EVT5162_FIX_MTE1_PPB1 : EVT5162_FIX_MTE1_PPB0);
+                                ppbPend[ppbSlot]--;
+                            }
                             if (vecQuant || vecRelu) {
                                 LocalTensor<uint64_t> scaleFbTile;
                                 LocalTensor<float> reluFbTile;
                                 if (vecQuant) {
-                                    scaleFbTile = scaleFb[(btPp & 1) * (nL0AlignScale / sizeof(uint64_t))];
+                                    scaleFbTile = scaleFb[ppbSlot * (nL0AlignScale / sizeof(uint64_t))];
                                 }
                                 if (vecRelu) {
-                                    reluFbTile = reluFb[(btPp & 1) * (nL0AlignRelu / sizeof(float))];
+                                    reluFbTile = reluFb[ppbSlot * (nL0AlignRelu / sizeof(float))];
                                 }
                                 initConvFix_.template SetFixPipeConfigForRestore<L0cT>(scaleFbTile, reluFbTile);
                             } else {
@@ -348,13 +345,13 @@ struct WeightPartloadProcessor5162 {
                             bool loadBias = tiling.hasBias && (!biasLoaded || biasNOff != nOff || biasCurN != curN);
                             if (vecQuant) {
                                 LocalTensor<uint64_t>
-                                    scaleFbDst = scaleFb[(btPp & 1) * (nL0AlignScale / sizeof(uint64_t))];
+                                    scaleFbDst = scaleFb[ppbSlot * (nL0AlignScale / sizeof(uint64_t))];
                                 LocalTensor<uint64_t> scaleL1Src = scaleL1[nOff];
                                 initConvFix_.template LoadChannelWiseFB<uint64_t>(scaleFbDst, scaleL1Src, curN,
                                                                                   PostProcBufBlockMode::PRE_QUANT);
                             }
                             if (vecRelu) {
-                                LocalTensor<float> reluFbDst = reluFb[(btPp & 1) * (nL0AlignRelu / sizeof(float))];
+                                LocalTensor<float> reluFbDst = reluFb[ppbSlot * (nL0AlignRelu / sizeof(float))];
                                 LocalTensor<float> reluL1Src = reluL1[nOff];
                                 initConvFix_.template LoadChannelWiseFB<float>(reluFbDst, reluL1Src, curN,
                                                                                PostProcBufBlockMode::PRE_RELU);
@@ -545,6 +542,10 @@ struct WeightPartloadProcessor5162 {
                                 chunk.curM, curN, chunk.fpDnNum, chunk.fpDstDnStride, nOff, groupPlan.groupCoutOff);
                             SetFlag<HardEvent::FIX_M>((resHalf & 1) ? WP_L0C_RING1 : WP_L0C_RING0);
                             ringPend[resHalf & 1]++;
+                            if (vecQuant || vecRelu) {
+                                SetFlag<HardEvent::FIX_MTE1>(ppbSlot ? EVT5162_FIX_MTE1_PPB1 : EVT5162_FIX_MTE1_PPB0);
+                                ppbPend[ppbSlot]++;
+                            }
                             // b1Pp is advanced together with the cross-tile prefetch.
                             b1Pp = (b1Pp + kBlkCnt) & 1;
                         }
@@ -558,6 +559,11 @@ struct WeightPartloadProcessor5162 {
         }
         if (ringPend[1] > 0) {
             WaitFlag<HardEvent::FIX_M>(WP_L0C_RING1);
+        }
+        for (uint32_t slot = 0; slot < DOUBLE_BUFFER_NUM; slot++) {
+            if (ppbPend[slot] > 0) {
+                WaitFlag<HardEvent::FIX_MTE1>(slot ? EVT5162_FIX_MTE1_PPB1 : EVT5162_FIX_MTE1_PPB0);
+            }
         }
         if (l0bPend[0] > 0) {
             WaitFlag<HardEvent::M_MTE1>(WP_L0B_RING0);

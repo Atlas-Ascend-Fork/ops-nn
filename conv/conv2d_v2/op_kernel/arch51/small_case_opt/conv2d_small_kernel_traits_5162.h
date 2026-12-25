@@ -45,6 +45,10 @@ constexpr event_t EVT5162_M_FIX = static_cast<event_t>(3);
 constexpr event_t EVT5162_FIX_M_RING0 = static_cast<event_t>(4);
 constexpr event_t EVT5162_FIX_M_RING1 = static_cast<event_t>(6);
 
+// FIX -> MTE1, one id per slot of the channel-wise data. Other ids than the ones of MTE1 -> FIX in this pair.
+constexpr event_t EVT5162_FIX_MTE1_PPB0 = static_cast<event_t>(7);
+constexpr event_t EVT5162_FIX_MTE1_PPB1 = static_cast<event_t>(5);
+
 // MTE1 -> M
 constexpr event_t EVT5162_BL0_DONE = static_cast<event_t>(2);
 // MTE2 -> MTE1

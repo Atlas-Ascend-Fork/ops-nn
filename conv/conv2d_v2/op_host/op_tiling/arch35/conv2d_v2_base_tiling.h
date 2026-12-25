@@ -202,7 +202,7 @@ private:
     uint64_t GetGroupTypeVal();
     uint64_t GetSmallKernelVal();
     uint64_t GetSmallKernelValFor5162(bool al1Fullload, bool bl1Fullload, bool weightFull);
-    bool kSplitOk_5162();
+    bool IsKSplitOk5162(uint64_t kL0);
     bool IsSmallKernelBlocked();
     void ClampMSplitHoL1();
 

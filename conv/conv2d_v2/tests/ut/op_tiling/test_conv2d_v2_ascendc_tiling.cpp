@@ -1623,6 +1623,24 @@ TEST_F(Conv2dv2Tiling, run_conv2d_small_kernel_5162_kl0_whole_l0b_single_buffer)
     EXPECT_EQ(tp.pBufferFlag & l0bDoubleBufferFlag, 0U);
 }
 
+TEST_F(Conv2dv2Tiling, run_conv2d_small_kernel_5162_kl0_multiple_of_k0_and_kernel)
+{
+    // With a 4x8 kernel, k0 and kernelH * kernelW share a factor, and one K step needs the whole L0B. kL0 keeps
+    // the full K direction, a multiple of k0 * kernelH * kernelW and not only of their least common multiple.
+    TilingParam tp;
+    uint64_t key = 0;
+    Conv2DParams params{{1, 16, 11, 23}, {32, 4, 8}, {0, 0, 0, 0}, {1, 1}, {1, 1}, ge::DT_FLOAT16, 0,          0,
+                        false,           1,          "SPECIFIC",   false,  "NCHW", "5162",         "FRACTAL_Z"};
+    params.aicNumOverride = CORE_NUM_5162;
+    Conv2DTestCase(params, &tp, &key);
+    EXPECT_NE(key & TILING_KEY_SMALL_KERNEL_MASK, 0UL);
+    const uint64_t k0 = CUBE_C0_SIZE / DTYPESIZE_2;
+    EXPECT_EQ(tp.kL0, k0 * tp.kernelH * tp.kernelW);
+    // Bit 1 of the buffer flags is the double buffer of L0B.
+    constexpr uint32_t l0bDoubleBufferFlag = 0x2;
+    EXPECT_EQ(tp.pBufferFlag & l0bDoubleBufferFlag, 0U);
+}
+
 TEST_F(Conv2dv2Tiling, run_conv2d_small_kernel_5162_small_a1_keeps_whole_ho)
 {
     // The feature map of the whole core is small enough for the cube to cover the whole height, so the channel tile is

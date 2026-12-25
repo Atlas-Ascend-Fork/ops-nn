@@ -484,34 +484,19 @@ void ConvTilingAlgorithmHWmode::HoWoNL0TilingDecision()
         uint64_t kStep = AlignB(l0Params.kL0, GK0) / GK0;
         uint64_t bl0StepBytes = n1Tile * kStep * GN0 * GK0 * weightDTypeSize;
         if (bl0StepBytes > l0bHalf) {
-            // The L0B load starts in units of k0 and the offset of the A window in units of kernelH * kernelW,
-            // so the cut keeps multiples of both.
+            // K steps in units of k0 * kernelH * kernelW. A unit that does not fit in L0B leaves kL0 unchanged.
             uint64_t khkw = static_cast<uint64_t>(tilingIns_->shapeInfo.orgkH) *
                             static_cast<uint64_t>(tilingIns_->shapeInfo.orgkW);
-            uint64_t kUnit = Lcm(GK0, khkw);
+            uint64_t kUnit = GK0 * khkw;
             uint64_t kUnitBytes = n1Tile * GN0 * kUnit * weightDTypeSize;
             // The largest multiple of the unit that fits in one slot
             uint64_t maxKUnits = l0bHalf / kUnitBytes;
             uint64_t newKL0 = maxKUnits * kUnit;
             if (newKL0 == 0) {
                 // The whole L0B is used as one slot.
-                maxKUnits = tilingIns_->platformInfo.l0BSize / kUnitBytes;
-                newKL0 = maxKUnits * kUnit;
+                newKL0 = (tilingIns_->platformInfo.l0BSize / kUnitBytes) * kUnit;
                 if (newKL0 > 0) {
                     this->dbValue.pbBL0 = SINGLE_BUFFER_NUM;
-                }
-            }
-            if (newKL0 == 0) {
-                // Not one unit fits. Only the alignment to k0 can be kept.
-                uint64_t maxKStep = l0bHalf / (n1Tile * GN0 * GK0 * weightDTypeSize);
-                if (maxKStep > 0) {
-                    newKL0 = maxKStep * GK0;
-                    if (khkw > 1) {
-                        newKL0 = FloorAlign(newKL0, khkw);
-                        if (newKL0 == 0) {
-                            newKL0 = khkw;
-                        }
-                    }
                 }
             }
             if (newKL0 > 0 && newKL0 < l0Params.kL0) {

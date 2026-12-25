@@ -111,12 +111,19 @@ struct A1BandLoader5162 {
 
     LoadFmapWindowBandTool5162<BlockCtx, TilingData> loadBand_;
 
+    // First window row read by the output row hoOff.
+    __aicore__ inline uint32_t BandStart(const TilingData& tiling, const small_conv::FmapRange& w, uint32_t hoOff) const
+    {
+        uint32_t pos = hoOff * static_cast<uint32_t>(tiling.strideH);
+        uint32_t padTop = static_cast<uint32_t>(w.padTop);
+        return pos > padTop ? pos - padTop : 0;
+    }
+
     __aicore__ inline uint32_t BandReadEnd(const TilingData& tiling, const small_conv::FmapRange& w, uint32_t hoOff,
                                            uint32_t curHo) const
     {
         uint32_t dilatedKH = 1 + (static_cast<uint32_t>(tiling.kh) - 1) * static_cast<uint32_t>(tiling.dilationH);
-        uint32_t end = hoOff * static_cast<uint32_t>(tiling.strideH) +
-                       (curHo - 1) * static_cast<uint32_t>(tiling.strideH) + dilatedKH;
+        uint32_t end = BandStart(tiling, w, hoOff) + (curHo - 1) * static_cast<uint32_t>(tiling.strideH) + dilatedKH;
         if (end > static_cast<uint32_t>(w.curHi)) {
             end = static_cast<uint32_t>(w.curHi);
         }
@@ -127,7 +134,7 @@ struct A1BandLoader5162 {
                                      LocalTensor<FmapT>& al1, const small_conv::FmapRange& w, uint32_t hoOff,
                                      uint32_t curHo, uint32_t windowElems, uint32_t curCin) const
     {
-        uint32_t bandStart = hoOff * static_cast<uint32_t>(tiling.strideH);
+        uint32_t bandStart = BandStart(tiling, w, hoOff);
         uint32_t lastRow = BandReadEnd(tiling, w, hoOff, curHo);
         if (lastRow <= bandStart) {
             SetFlag<HardEvent::MTE2_MTE1>(EVT_READY);
@@ -214,12 +221,12 @@ struct InitConvFixParamsTool5162 {
     __aicore__ inline void SetChunkStepPos(uint32_t curHo, uint32_t curWo, uint32_t hOff, uint32_t wOff,
                                            const TilingData& tiling) const
     {
-        ConvFMatrixStepPosBitModeParams p;
-        p.SetHStep(static_cast<uint16_t>((curHo - 1) * tiling.strideH + 1));
-        p.SetWStep(static_cast<uint16_t>((curWo - 1) * tiling.strideW + 1));
-        p.SetHStartPos(static_cast<uint16_t>(hOff * tiling.strideH));
-        p.SetWStartPos(static_cast<uint16_t>(wOff * tiling.strideW));
-        SetConvFMatrixStepPos(p);
+        ConvFMatrixStepPosBitModeParams stepParams;
+        stepParams.SetHStep(static_cast<uint16_t>((curHo - 1) * tiling.strideH + 1));
+        stepParams.SetWStep(static_cast<uint16_t>((curWo - 1) * tiling.strideW + 1));
+        stepParams.SetHStartPos(static_cast<uint16_t>(hOff * tiling.strideH));
+        stepParams.SetWStartPos(static_cast<uint16_t>(wOff * tiling.strideW));
+        SetConvFMatrixStepPos(stepParams);
     }
 
     __aicore__ inline void SetL0CStridePara(uint32_t curHo, uint32_t curWo, bool isTail) const
@@ -326,79 +333,73 @@ struct ComputeTool5162 {
 
     __aicore__ inline ConvFixBitModeParams MakeParams(bool hasBias, bool firstK, bool singleK) const
     {
-        ConvFixBitModeParams p;
+        ConvFixBitModeParams fixParams;
         if (singleK) {
             if (hasBias) {
-                p.SetBiasMatrixInitVal(false);
-                p.SetBiasMatrixBroadcast(true);
+                fixParams.SetBiasMatrixInitVal(false);
+                fixParams.SetBiasMatrixBroadcast(true);
             } else {
-                p.SetBiasMatrixInitVal(true);
-                p.SetBiasMatrixBroadcast(false);
+                fixParams.SetBiasMatrixInitVal(true);
+                fixParams.SetBiasMatrixBroadcast(false);
             }
-            p.SetDependEnable(false);
-            return p;
+            fixParams.SetDependEnable(false);
+            return fixParams;
         }
         if (firstK) {
             if (hasBias) {
-                p.SetBiasMatrixInitVal(false);
-                p.SetBiasMatrixBroadcast(true);
+                fixParams.SetBiasMatrixInitVal(false);
+                fixParams.SetBiasMatrixBroadcast(true);
             } else {
-                p.SetBiasMatrixInitVal(true);
-                p.SetBiasMatrixBroadcast(false);
+                fixParams.SetBiasMatrixInitVal(true);
+                fixParams.SetBiasMatrixBroadcast(false);
             }
-            p.SetDependEnable(false);
+            fixParams.SetDependEnable(false);
         } else {
-            p.SetBiasMatrixInitVal(false);
-            p.SetBiasMatrixBroadcast(false);
-            p.SetDependEnable(true);
+            fixParams.SetBiasMatrixInitVal(false);
+            fixParams.SetBiasMatrixBroadcast(false);
+            fixParams.SetDependEnable(true);
         }
-        return p;
+        return fixParams;
     }
 
     // int8 output must use REQS8: with a DEQF16 mode the result is wrong.
     template <typename OutputT>
-    __aicore__ inline void SetTailPostProc(ConvFixBitModeParams& p, bool vectorQuant, uint8_t reluMode) const
+    __aicore__ inline void SetTailPostProc(ConvFixBitModeParams& fixParams, bool vectorQuant, uint8_t reluMode) const
     {
         if constexpr (AscendC::IsSameType<OutputT, int8_t>::value) {
-            p.SetPreQuantMode(vectorQuant ? pre_quant_t::REQS8_Vector : pre_quant_t::REQS8_Scalar);
+            fixParams.SetPreQuantMode(vectorQuant ? pre_quant_t::REQS8_Vector : pre_quant_t::REQS8_Scalar);
         } else {
-            p.SetPreQuantMode(vectorQuant ? pre_quant_t::DEQF16_Vector : pre_quant_t::DEQF16_Scalar);
+            fixParams.SetPreQuantMode(vectorQuant ? pre_quant_t::DEQF16_Vector : pre_quant_t::DEQF16_Scalar);
         }
-        p.SetPreReluMode(static_cast<ReluMode_t>(reluMode));
-    }
-    // Without quantization or relu
-    __aicore__ inline void SetTailPostProc(ConvFixBitModeParams& p) const
-    {
-        p.SetPreQuantMode(pre_quant_t::DEQF16_Scalar);
-        p.SetPreReluMode(static_cast<ReluMode_t>(0));
+        fixParams.SetPreReluMode(static_cast<ReluMode_t>(reluMode));
     }
 
     __aicore__ inline void ConvFixAccum(LocalTensor<L0cT>& dst, LocalTensor<FmapT>& a, LocalTensor<WeightT>& b,
-                                        LocalTensor<L0cT>& src, ConvFixBitModeParams& p) const
+                                        LocalTensor<L0cT>& src, ConvFixBitModeParams& fixParams) const
     {
-        ConvFix<L0cT, FmapT, WeightT, L0cT>(dst, a, b, src, p);
+        ConvFix<L0cT, FmapT, WeightT, L0cT>(dst, a, b, src, fixParams);
     }
 
     // ConvFixAccum cannot be used here: its overloads start from the bias table or the other half of L0C.
     __aicore__ inline void ConvFixZeroInit(LocalTensor<L0cT>& dst, LocalTensor<FmapT>& a, LocalTensor<WeightT>& b,
-                                           ConvFixBitModeParams& p) const
+                                           ConvFixBitModeParams& fixParams) const
     {
-        ConvFix<L0cT, FmapT, WeightT>(dst, a, b, p);
+        ConvFix<L0cT, FmapT, WeightT>(dst, a, b, fixParams);
     }
 
     __aicore__ inline void ConvFixFinal(LocalTensor<OutputT>& dst, LocalTensor<FmapT>& a, LocalTensor<WeightT>& b,
-                                        LocalTensor<L0cT>& src, ConvFixBitModeParams& p) const
+                                        LocalTensor<L0cT>& src, ConvFixBitModeParams& fixParams) const
     {
-        ConvFix<OutputT, FmapT, WeightT, L0cT>(dst, a, b, src, p);
+        ConvFix<OutputT, FmapT, WeightT, L0cT>(dst, a, b, src, fixParams);
     }
 
     __aicore__ inline void ConvFixSingle(LocalTensor<OutputT>& dst, LocalTensor<FmapT>& a, LocalTensor<WeightT>& b,
-                                         LocalTensor<L0cT>& biasBt, bool hasBias, ConvFixBitModeParams& p) const
+                                         LocalTensor<L0cT>& biasBt, bool hasBias, ConvFixBitModeParams& fixParams) const
     {
         if (hasBias) {
-            ConvFix<OutputT, FmapT, WeightT, L0cT>(dst, a, b, biasBt, p);
+            ConvFix<OutputT, FmapT, WeightT, L0cT>(dst, a, b, biasBt, fixParams);
         } else {
-            ConvFix<OutputT, FmapT, WeightT>(dst, a, b, p);
+            ConvFix<OutputT, FmapT, WeightT>(dst, a, b, fixParams);
         }
     }
 };
