@@ -18,40 +18,59 @@ from atk.tasks.dataset.base_dataset import OpsDataset
 from atk.tasks.backends.lib_interface.acl_wrapper import AclFormat
 from atk.tasks.api_execute.aclnn_base_api import AclnnBaseApi
 
+
 @register("golden_conv_depthwise_2d")
 class ConvDepthwise2dGolden(BaseApi):
     def __init__(self, task_result: TaskResult):
         super(ConvDepthwise2dGolden, self).__init__(task_result)
         OpsDataset.seed_everything()
-        self.change_flag = None
+        self.original = {
+            "fp16": torch.float16,
+            "bf16": torch.bfloat16,
+            "fp32": torch.float32,
+        }[task_result.case_config.inputs[0].dtype]
+        self.is_bm = task_result.is_benchmark_task
 
-    def change_padding(self, padding):
-        if len(padding) == 2:
-            return True
-        return False
-    
+    def check_role(self):
+        if self.is_bm or self.name not in ("same_precision", "high_precision"):
+            raise ValueError(f"Expected independent CPU nodes, got {self.name}")
+
     def __call__(self, input_data: InputDataset, with_output: bool = False):
-        output = None
+        self.check_role()
+        kw = input_data.kwargs
+        dtype = self.original
+        if self.name == "high_precision":
+            dtype = torch.float64 if dtype == torch.float32 else torch.float32
 
-        if self.device == 'cpu':
-            padding = input_data.kwargs['padding']
-            fmap = input_data.kwargs['self'].to(torch.float32)
-            change_padding_flag = self.change_padding(padding)
-            output = eval(self.api_name)(torch.nn.functional.pad(fmap, pad=padding) if change_padding_flag else fmap,
-                                        input_data.kwargs['weight'].to(torch.float32), 
-                                        input_data.kwargs['bias'].to(torch.float32),
-                                        stride = input_data.kwargs['stride'],
-                                        padding = 0 if change_padding_flag else padding,
-                                        dilation = input_data.kwargs['dilation'],
-                                        groups = input_data.kwargs['self'].shape[1]
-                                        )
+        def cast(t):
+            return t.to(device="cpu", dtype=dtype)
 
-        return output.cpu().to(input_data.kwargs['self'].dtype)
+        x, w = cast(kw["self"]), cast(kw["weight"])
+        bias = kw.get("bias")
+        bias = cast(bias) if bias is not None and bias.numel() else None
+        if tuple(w.shape[2:]) != tuple(kw["kernelSize"]):
+            raise ValueError("kernelSize disagrees with weight")
+        # CPU reference uses native torch dtype. cubeMathType controls ACLNN only.
+        with torch.no_grad(), torch.autocast("cpu", enabled=False):
+            y = torch.nn.functional.conv2d(
+                x,
+                w,
+                bias,
+                stride=kw["stride"],
+                padding=kw["padding"],
+                dilation=kw.get("dilation") or 1,
+                groups=x.shape[1],
+            )
+        print(
+            f"[CPU] node=cpu_{self.name} output={y.dtype} shape={tuple(y.shape)}",
+            flush=True,
+        )
+        return y
+
 
 @register("aclnn_conv_depthwise_2d")
 class exec_convDepthwise2d(AclnnBaseApi):
-
-    def get_format(self, input_data:InputDataset, index= None, name=None):
+    def get_format(self, input_data: InputDataset, index=None, name=None):
         return AclFormat.ACL_FORMAT_NCHW
 
     def init_by_input_data(self, input_data):

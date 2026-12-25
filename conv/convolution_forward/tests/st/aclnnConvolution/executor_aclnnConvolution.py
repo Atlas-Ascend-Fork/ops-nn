@@ -9,7 +9,10 @@
 # INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------
-import numpy as np
+# CPU golden without NPU cube-numerics emulation:
+# no hf32 mantissa truncation and no cubeMathType-driven fp16/hf32 input
+# down-conversion. Everything else (dtype promotion, fp64 high-precision path,
+# padding/conv mapping, node guards) is unchanged.
 import torch
 from atk.configs.dataset_config import InputDataset
 from atk.configs.results_config import TaskResult
@@ -21,147 +24,97 @@ from atk.tasks.api_execute.aclnn_base_api import AclnnBaseApi
 from atk.tasks.backends.lib_interface.acl_wrapper import TensorPtr
 
 input_promote_type_dict = {
-    torch.float32: {torch.float32: torch.float32, torch.float16: torch.float32, torch.bfloat16: torch.float32},
-    torch.float16: {torch.float32: torch.float32, torch.float16: torch.float16, torch.bfloat16: torch.float32},
-    torch.bfloat16: {torch.float32: torch.float32, torch.float16: torch.float32, torch.bfloat16: torch.bfloat16}
+    torch.float32: {
+        torch.float32: torch.float32,
+        torch.float16: torch.float32,
+        torch.bfloat16: torch.float32,
+    },
+    torch.float16: {
+        torch.float32: torch.float32,
+        torch.float16: torch.float16,
+        torch.bfloat16: torch.float32,
+    },
+    torch.bfloat16: {
+        torch.float32: torch.float32,
+        torch.float16: torch.float32,
+        torch.bfloat16: torch.bfloat16,
+    },
 }
- 
+
 cube_math_type_dict = {
-    "KEEP_DTYPE" : 0,
-    "ALLOW_FP32_DOWN_PRECISION" : 1,
-    "USE_FP16" : 2,
-    "USE_HF32" : 3
+    "KEEP_DTYPE": 0,
+    "ALLOW_FP32_DOWN_PRECISION": 1,
+    "USE_FP16": 2,
+    "USE_HF32": 3,
 }
+
 
 @register("golden_conv")
 class ConvGolden(BaseApi):
     def __init__(self, task_result: TaskResult):
         super(ConvGolden, self).__init__(task_result)
         OpsDataset.seed_everything()
-        self.change_flag = None
-        self.format_convtype_map = {
-            "NCL" : 1,
-            "NCHW" : 2,
-            "NCDHW" : 3
-        }
-
-    def change_padding(self, padding):
-        if self.conv_type * 2 == len(padding):
-            return True
-        return False
+        self.task = task_result
 
     def init_by_input_data(self, input_data):
-        self.conv_type = self.format_convtype_map[input_data.kwargs["format"]]
-        self.api_name += str(self.conv_type) + "d"
-
-    def fp32_to_hf32_to_fp32(self, input_fp32):
-        # Simulate npu hf32
-        arr_int = input_fp32.view(np.int32)
-        mask = ~0b111111111111
-        arr_int &= mask
-        result = arr_int.view(np.float32)
-        return result
-
-    def cpu_golden_pre_precsion_per_cube_math_type(self, promote_dtype, cube_math_type, inputs, weight, bias):
-        # 不同的cubemathtype，golden需要和npu_off保持一致行为，需要做按照下面进行精度处理
-        # cubeMathType=0：  保持原数据类型进行计算
-        # cubeMathType=1：  FP32转HF32; BF16保持BF16
-        # cubeMathType=2：  BF16类型/FP32类型，输入转成FP16
-        # cubeMathType=3：  BF16保持BF16
-        # print("in cpu_golden_pre_precsion_per_cube_math_type")
-        inputs = inputs.to(torch.float32)
-        weight = weight.to(torch.float32)
-        if bias is not None:
-            bias = bias.to(torch.float32)
-        if cube_math_type == 1:
-            if promote_dtype == torch.float32:
-                inputs = torch.from_numpy(self.fp32_to_hf32_to_fp32(inputs.numpy()))
-                weight = torch.from_numpy(self.fp32_to_hf32_to_fp32(weight.numpy()))
-                if bias is not None:
-                    bias = torch.from_numpy(self.fp32_to_hf32_to_fp32(bias.numpy()))
-            else:
-                pass
-        elif cube_math_type == 2:
-            if promote_dtype in (torch.float32, torch.float16, torch.bfloat16):
-                inputs = inputs.to(torch.float16).to(torch.float32)
-                weight = weight.to(torch.float16).to(torch.float32)
-                if bias is not None:
-                    bias = bias.to(torch.float16).to(torch.float32)
-            else:
-                pass
-        elif cube_math_type == 3:
-            if promote_dtype == torch.float32:
-                inputs = torch.from_numpy(self.fp32_to_hf32_to_fp32(inputs.numpy()))
-                weight = torch.from_numpy(self.fp32_to_hf32_to_fp32(weight.numpy()))
-                if bias is not None:
-                    bias = torch.from_numpy(self.fp32_to_hf32_to_fp32(bias.numpy()))
-            elif promote_dtype == torch.float16:
-                pass
-            else:
-                pass
-        else:
-            pass
-        return inputs, weight, bias
+        self.ndim = {"NCL": 1, "NCHW": 2, "NCDHW": 3}[input_data.kwargs["format"]]
 
     def __call__(self, input_data: InputDataset, with_output: bool = False):
-        output = None
-        bias = input_data.kwargs['bias'] if sum(input_data.kwargs['bias'].shape) != 0 else None
+        if self.device != "cpu":
+            raise ValueError(f"Unsupported reference backend: {self.device}")
+        kw = input_data.kwargs
+        if kw["transposed"]:
+            raise ValueError("This design covers forward convolution only")
+        x, w, b = kw["input"], kw["weight"], kw.get("bias")
+        if b is not None and not b.numel():
+            b = None
+        types = {"fp16": torch.float16, "bf16": torch.bfloat16, "fp32": torch.float32}
+        first, second = self.task.case_config.inputs[:2]
+        original = input_promote_type_dict[types[first.dtype]][types[second.dtype]]
+        if (
+            str(self.name) not in ("same_precision", "high_precision")
+            or self.task.is_benchmark_task
+        ):
+            raise ValueError(
+                f"Expected cpu_same_precision or cpu_high_precision, got {self.name}"
+            )
+        golden = str(self.name) == "high_precision"
+        if golden:
+            dtype = torch.float64 if original == torch.float32 else torch.float32
+        else:
+            # Reference runs directly on the promoted dtype, no NPU emulation.
+            dtype = original
+        x = x.to(device="cpu", dtype=dtype)
+        w = w.to(device="cpu", dtype=dtype)
+        b = None if b is None else b.to(device="cpu", dtype=dtype)
+        pads = tuple(kw["padding"])
+        if len(pads) == 2 * self.ndim:
+            pairs = list(zip(pads[::2], pads[1::2]))
+            x = torch.nn.functional.pad(
+                x, tuple(v for pair in reversed(pairs) for v in pair)
+            )
+            pads = 0
+        conv = (torch.conv1d, torch.conv2d, torch.conv3d)[self.ndim - 1]
+        y = conv(x, w, b, kw["stride"], pads, kw["dilation"], kw["groups"])
+        print(
+            f"[CPU] node=cpu_{self.name} id={self.task.case_config.id} cube={kw['cubeMathType']} "
+            f"golden={golden} compute={x.dtype} output={dtype}",
+            flush=True,
+        )
+        return y.to(dtype)
 
-        padding = input_data.kwargs['padding']
-        fmap = input_data.kwargs['input']
-        change_padding_flag = self.change_padding(padding)
-        new_padding = padding.copy()
-        if change_padding_flag and self.conv_type == 2:
-            new_padding = [padding[2], padding[3], padding[0], padding[1]]
-        elif not change_padding_flag:
-            new_padding = []
-            for i in range(self.conv_type):
-                new_padding.append(padding[self.conv_type - 1 - i])
-                new_padding.append(padding[self.conv_type - 1 - i])
-        fmap_pad = torch.nn.functional.pad(fmap, pad=new_padding)
-        fmap = fmap.to(torch.float32) if self.device == 'cpu' else fmap
-
-        if self.device == 'cpu':
-            if not input_data.kwargs['transposed']:
-                weight = input_data.kwargs['weight']
-                cube_math_type = input_data.kwargs['cubeMathType']
-                promote_dtype = input_promote_type_dict[input_data.kwargs['input'].dtype][input_data.kwargs['weight'].dtype]
-                input_fmap, weight, bias = self.cpu_golden_pre_precsion_per_cube_math_type(promote_dtype, cube_math_type, fmap_pad, weight, bias)
-                output = eval(self.api_name)(input_fmap,
-                                            weight,
-                                            bias,
-                                            stride = input_data.kwargs['stride'],
-                                            padding = 0,
-                                            dilation = input_data.kwargs['dilation'],
-                                            groups = input_data.kwargs['groups']
-                                            )
-                if cube_math_type == 2:
-                    ouptut = output.cpu().to(torch.float16)
-                return output.cpu().to(promote_dtype)
-            else:
-                output = torch.nn.functional.conv_transpose3d(fmap.float(), input_data.kwargs['weight'].float(),
-                                                              bias.float() if bias is not None else None,
-                                                              stride=input_data.kwargs['stride'], padding=padding,
-                                                              dilation=input_data.kwargs['dilation'],
-                                                              groups=input_data.kwargs['groups'],
-                                                              output_padding=input_data.kwargs['outputPadding']) 
-
-
-        return output.cpu().to(input_data.kwargs['input'].dtype)
 
 @register("aclnn_conv")
 class exec_conv(AclnnBaseApi):
-    def get_format(self, input_data:InputDataset, index= None, name=None):
+    def get_format(self, input_data: InputDataset, index=None, name=None):
         self.format_map = {
-            "NCL" : AclFormat.ACL_FORMAT_NCL,
-            "NCHW" : AclFormat.ACL_FORMAT_NCHW,
-            "NCDHW" : AclFormat.ACL_FORMAT_NCDHW
+            "NCL": AclFormat.ACL_FORMAT_NCL,
+            "NCHW": AclFormat.ACL_FORMAT_NCHW,
+            "NCDHW": AclFormat.ACL_FORMAT_NCDHW,
         }
-        # 设置aclnnConvolutionGetWorkspaceSize的tensor格式
         return self.format_map[input_data.kwargs["format"]]
 
     def init_by_input_data(self, input_data):
-        # output未在aclnnConvolutionGetWorkspaceSize接口最后, 需要调整
         input_args, output_packages = super().init_by_input_data(input_data)
         if sum(input_args[2].pytensor.shape) == 0:
             input_args[2] = TensorPtr()

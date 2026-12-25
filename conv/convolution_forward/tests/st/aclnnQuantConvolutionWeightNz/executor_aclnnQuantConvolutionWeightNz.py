@@ -208,6 +208,7 @@ class AclnnConvolutionApi(BaseApi):
             raise ValueError("Expected forward convolution with groups=1 and offsetx=0")
         high = self.name == "high_precision"
         dtype = torch.float64 if high else torch.float32
+        bias_dtype = kw["bias"].dtype
 
         def cast(key):
             return kw[key].to(device="cpu", dtype=dtype)
@@ -224,7 +225,14 @@ class AclnnConvolutionApi(BaseApi):
             scale = cast("scale").reshape(1, -1, 1, 1, 1)
             bias = cast("bias").reshape(1, -1, 1, 1, 1)
             out = acc * scale + bias
-            return out if high else out.to(torch.float16)
+            if high:
+                return out
+            # ACLNN accepts output FLOAT16 only for bias FLOAT/FLOAT16; a BFLOAT16 bias
+            # requires output FLOAT or BFLOAT16, otherwise the device call fails with 161002.
+            out_dtype = (
+                torch.bfloat16 if bias_dtype == torch.bfloat16 else torch.float16
+            )
+            return out.to(out_dtype)
 
     def __call__(self, input_data: InputDataset, with_output: bool = False):
         if self.device != "cpu":
