@@ -107,6 +107,10 @@ bool GroupNormGradCpgHwRecomputeTiling::IsCapable()
     if (commonParams.CPerG > RECOMPUTE_BIG_CPERG) {
         return true;
     }
+    if (commonParams.N * commonParams.G <= 2 && commonParams.CPerG >= static_cast<int64_t>(commonParams.coreNum) &&
+        commonParams.HxW >= 4096 && commonParams.tTypeStr != ge::DT_FLOAT) {
+        return true;
+    }
     if (commonParams.N * commonParams.G <= static_cast<int64_t>(commonParams.coreNum) / 4 &&
         commonParams.CPerG > static_cast<int64_t>(commonParams.coreNum) &&
         (commonParams.CPerG >= RECOMPUTE_BIG_CPG_FACTOR * static_cast<int64_t>(commonParams.coreNum) ||
