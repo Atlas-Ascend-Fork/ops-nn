@@ -25,7 +25,9 @@ class HardswishApi(BaseApi):
         input_self = input_data.kwargs["self"]
 
         output = torch.nn.functional.hardswish(input_self)
-        return output
+        # Use the exact outer branches even if the reference overflows in x * 6.
+        output = torch.where(input_self >= 3, input_self, output)
+        return torch.where(input_self <= -3, 0.0, output)
 
 
 @register("aclnn_function")

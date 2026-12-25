@@ -120,10 +120,9 @@ __aicore__ inline void HardSwish<T>::Compute(int64_t currentNum)
     // Step 4 (ISSUE-001 fix): clamp x to >= -3, so -inf becomes -3.
     //   When x <= -3, clamp result is 0, so max(x,-3)*0 = -3*0 = 0 (not NaN).
     Maxs(xLocal, xLocal, static_cast<T>(-3.0f), currentNum);
-    // Step 5: yLocal = max(x,-3) * clamp(x+3, 0, 6)
+    // Scale the bounded factor first: x * 6 can overflow even when the result is exactly x.
+    Muls(tmpLocal, tmpLocal, static_cast<T>(1.0f / 6.0f), currentNum);
     Mul(yLocal, xLocal, tmpLocal, currentNum);
-    // Step 6: yLocal = yLocal * (1/6)
-    Muls(yLocal, yLocal, static_cast<T>(1.0f / 6.0f), currentNum);
 
     outputQueueY.EnQue<T>(yLocal);
     tmpQueue.FreeTensor(tmpLocal);
@@ -338,8 +337,9 @@ __aicore__ inline void HardSwishBf16::Compute(int64_t currentNum)
     Maxs(tmpLocal, tmpLocal, 0.0f, currentNum);
     // ISSUE-001 fix: clamp x to >= -3 to avoid -inf * 0 = NaN
     Maxs(xFp32Local, xFp32Local, -3.0f, currentNum);
+    // BF16 has the same exponent range as FP32, so x * 6 can still overflow after widening.
+    Muls(tmpLocal, tmpLocal, 1.0f / 6.0f, currentNum);
     Mul(xFp32Local, xFp32Local, tmpLocal, currentNum);
-    Muls(xFp32Local, xFp32Local, 1.0f / 6.0f, currentNum);
 
     // fp32 -> bf16
     Cast(yBf16Local, xFp32Local, RoundMode::CAST_ROUND, currentNum);
