@@ -514,7 +514,7 @@ function(gen_aicpu_kernel_symbol enable_built_in)
       -Wl,-z,now
       -s
       -o ${ARM_SO_OUTPUT}
-    DEPENDS ${AICPU_CUST_OBJ_TARGETS}
+    DEPENDS ${AICPU_CUST_OBJ_TARGETS} ${ALL_OBJECTS}
     COMMENT "Linking aicpu_kernels.so using ARM toolchain"
   )
 

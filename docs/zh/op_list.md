@@ -2804,7 +2804,7 @@
     <td>✓</td>
     <td>✓</td>
     <td>✓</td>
-    <td>AI Core</td>
+    <td>AI Core/AI CPU</td>
     <td>计算连接时序分类损失值。</td>
   </tr>
   <tr>
@@ -2814,7 +2814,7 @@
     <td>✓</td>
     <td>✓</td>
     <td>✓</td>
-    <td>AI Core</td>
+    <td>AI Core/AI CPU</td>
     <td>ctcLoss的反向传播，计算CTC的损失梯度。</td>
   </tr>
   <tr>

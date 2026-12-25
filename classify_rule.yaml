@@ -1854,6 +1854,8 @@ HPTG3@ops-nn:
         - ops/ops-nn/loss/cross_entropy_loss_grad/op_host/cross_entropy_loss_grad_tiling_arch35.h
         - ops/ops-nn/loss/cross_entropy_loss_grad/op_kernel/arch35/
         - ops/ops-nn/loss/cross_entropy_loss_grad/op_kernel/cross_entropy_loss_grad_apt.cpp
+        - ops/ops-nn/loss/ctc_loss_v2/op_kernel_aicpu/
+        - ops/ops-nn/loss/ctc_loss_v2_grad/op_kernel_aicpu/
         - ops/ops-nn/loss/ctc_loss_v2/op_host/arch35/
         - ops/ops-nn/loss/ctc_loss_v2/op_host/config/ascend950/
         - ops/ops-nn/loss/ctc_loss_v2/op_host/ctc_loss_v2_def.cpp

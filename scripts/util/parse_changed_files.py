@@ -255,11 +255,23 @@ if __name__ == "__main__":
         exit(1)
     with open(changed_files_info_file) as or_f:
         changed_files = or_f.readlines()
+    aicpu_ops = set()
     for changed_file in changed_files:
         file_exists = os.path.exists(changed_file.strip())
         changed_file = (
             str(os.path.relpath(changed_file, base_path)).strip().replace(os.sep, "/")
         )
+        parts = changed_file.split("/")
+        if (
+            len(parts) > 2
+            and parts[0] in OP_CATEGORY_LIST
+            and "op_kernel_aicpu" in parts[2:]
+            and parts[1] in parser.all_category_ops.get(parts[0], [])
+            and os.path.isdir(
+                os.path.join(base_path, *parts[:2], "tests", "ut", "op_kernel_aicpu")
+            )
+        ):
+            aicpu_ops.add(parts[1])
         if file_filter(changed_file) is False:
             continue
         if not file_exists:
@@ -312,3 +324,6 @@ if __name__ == "__main__":
                         SOC_VERSION_MAP[soc],
                     )
                 )
+    if aicpu_ops:
+        ops = ";".join(sorted(aicpu_ops))
+        print(f"aicpu_op_kernel_ut:{ops}:{ops}:default")

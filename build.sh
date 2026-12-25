@@ -1546,7 +1546,11 @@ set_ci_mode() {
       echo $result && exit 1
     }
     for line in $result; do
-      if [[ $line == op_* ]]; then
+      # Run AICPU tests once in the host job, which uploads the coverage report.
+      if [[ $line == aicpu_op_kernel_ut:* && ( $OP_HOST_UT == TRUE || $OP_KERNEL_AICPU_UT == TRUE ) ]]; then
+        UT_TARGES+=("${REPOSITORY_NAME}_aicpu_op_kernel_ut")
+        TRIGGER_UTS+=("$line")
+      elif [[ $line == op_* ]]; then
         TRIGGER_UTS+=($line)
       fi
     done
@@ -1580,7 +1584,10 @@ build_ut() {
       if [[ "${UT_TARGES[@]}" =~ "${ut_args[0]}" ]]; then
         enable_cov=TRUE
         echo "Trigger Ut: ${ut_args[0]} for ops: ${ut_args[1]}, for version: ${ut_args[3]}"
-	        if [[ ${ut_args[3]} == "default" ]]; then
+        if [[ ${ut_args[0]} == "aicpu_op_kernel_ut" ]]; then
+          cmake ${CMAKE_ARGS} -DOP_KERNEL_AICPU_UT=TRUE -DOP_HOST_UT=FALSE \
+            -DASCEND_OP_NAME="${ut_args[1]}" -DASCEND_COMPILE_OPS="${ut_args[2]}" .. || return 1
+        elif [[ ${ut_args[3]} == "default" ]]; then
 	          cmake ${CMAKE_ARGS} -DASCEND_OP_NAME=${ut_args[1]} -DASCEND_COMPILE_OPS=${ut_args[2]} ..
 	        else
 	          cmake ${CMAKE_ARGS} -DASCEND_OP_NAME=${ut_args[1]} -DASCEND_COMPILE_OPS=${ut_args[2]} -DASCEND_COMPUTE_UNIT=${ut_args[3]} ..

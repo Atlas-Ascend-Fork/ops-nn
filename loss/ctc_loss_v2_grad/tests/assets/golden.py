@@ -54,6 +54,7 @@ except ImportError:  # pragma: no cover
     ml_dtypes = None
 
 __spec__ = {
+    "CTCLossV2Grad": "CtcLossV2GradGeirSpec",
     "ctc_loss_v2_grad": "CtcLossV2GradTestSpec",
     "aclnnCtcLossBackward": "AclnnCtcLossBackwardTestSpec",
     "torch.ops.aten._ctc_loss_backward": "CtcLossBackwardE2eSpec",
@@ -1026,3 +1027,47 @@ class CtcLossBackwardE2eSpec:
         "bfloat16": {"standard": "stat_rel_err"},
         "float32": {"standard": "stat_rel_err"},
     }
+
+
+class CtcLossV2GradGeirSpec(CtcLossV2GradTestSpec):
+    @staticmethod
+    def customize_inputs(
+        grad_out,
+        log_probs,
+        targets,
+        input_lengths,
+        target_lengths,
+        neg_log_likelihood,
+        log_alpha,
+        *,
+        blank=0,
+        zero_infinity=False,
+        **kwargs,
+    ):
+        classes = log_probs.shape[-1]
+        labels = np.arange(targets.size).reshape(targets.shape) % (classes - 1)
+        targets[:] = labels + (labels >= blank)
+        input_lengths[:] = np.minimum(input_lengths, log_probs.shape[0])
+        target_lengths[:] = np.minimum(
+            target_lengths, np.minimum(input_lengths, targets.shape[1])
+        )
+        loss, alpha = _forward_for_consistency(
+            _np_to_torch(log_probs),
+            _np_to_torch(targets),
+            _int_list(input_lengths),
+            _int_list(target_lengths),
+            blank,
+            zero_infinity,
+        )
+        neg_log_likelihood[:] = loss.numpy()
+        log_alpha.fill(_NEG_INF)
+        log_alpha[..., : alpha.shape[-1]] = alpha.numpy()
+        return (
+            grad_out,
+            log_probs,
+            targets,
+            input_lengths,
+            target_lengths,
+            neg_log_likelihood,
+            log_alpha,
+        )

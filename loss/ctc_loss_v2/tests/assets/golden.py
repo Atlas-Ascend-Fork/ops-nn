@@ -55,7 +55,10 @@ with ``-inf`` as well, so the returned shape matches the declared output shape.
 
 import numpy as np
 
-__spec__ = {"ctc_loss_v2": "CtcLossV2TestSpec"}
+__spec__ = {
+    "CTCLossV2": "CtcLossV2GeirSpec",
+    "ctc_loss_v2": "CtcLossV2TestSpec",
+}
 
 __golden__ = {"kernel": {"ctc_loss_v2": "ctc_loss_v2_golden"}}
 
@@ -188,3 +191,35 @@ class CtcLossV2TestSpec:
     """CTCLossV2 test spec (kernel / GEIR flow, numpy in and out)."""
 
     golden = ctc_loss_v2_golden
+
+
+class CtcLossV2GeirSpec:
+    @staticmethod
+    def customize_inputs(
+        log_probs, targets, input_lengths, target_lengths, *, blank=0, **kwargs
+    ):
+        classes = log_probs.shape[-1]
+        labels = np.arange(targets.size).reshape(targets.shape) % (classes - 1)
+        targets[:] = labels + (labels >= blank)
+        input_lengths[:] = np.minimum(input_lengths, log_probs.shape[0])
+        target_lengths[:] = np.minimum(target_lengths, targets.shape[1])
+        # GE infers the alpha tail from the largest supplied target length.
+        target_lengths[0] = targets.shape[1]
+        return log_probs, targets, input_lengths, target_lengths
+
+    @staticmethod
+    def golden(log_probs, targets, input_lengths, target_lengths, **kwargs):
+        loss, alpha = ctc_loss_v2_golden(
+            log_probs, targets, input_lengths, target_lengths, **kwargs
+        )
+        # Mark only the cells outside the sequence-dependent AICPU write region.
+        for batch, (time, length) in enumerate(zip(input_lengths, target_lengths)):
+            alpha[batch, time:, :] = np.nan
+            alpha[batch, :, 2 * length + 1 :] = np.nan
+        return [loss, alpha]
+
+    @staticmethod
+    def pre_compare(loss, alpha, expected_loss, expected_alpha):
+        expected_alpha = expected_alpha.ravel()
+        defined = ~np.isnan(expected_alpha)
+        return [loss, alpha.ravel()[defined], expected_loss, expected_alpha[defined]]
