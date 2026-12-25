@@ -45,44 +45,88 @@ constexpr uint32_t LIST_INDEX_ONE = 1;
 constexpr uint32_t LIST_INDEX_TWO = 2;
 constexpr uint32_t LIST_INDEX_THREE = 3;
 
+// Compute the offsets in both index tensors for output position i.
+template <typename T2, int IdxDim>
+__simt_callee__ __aicore__ inline void PerfNoconIdx(T2 i, __ubuf__ const SimtParams* simtParamsPtr_, T2& idx1, T2& idx2)
+{
+    T2 indexDim[NOCON_IDX_MAX_DIM_NUM] = {0, 0, 0, 0};
+    T2 offset = i;
+    for (uint32_t j = 0; j < IdxDim; j++) {
+        T2 stride = 1;
+        for (uint32_t k = j + 1; k < IdxDim; k++) {
+            stride *= simtParamsPtr_->indexShape[k];
+        }
+        indexDim[j] = offset / stride;
+        offset = offset - indexDim[j] * stride;
+    }
+    idx1 = 0;
+    idx2 = 0;
+    for (uint32_t j = 0; j < IdxDim; j++) {
+        idx1 += indexDim[j] * simtParamsPtr_->indexedStride[LIST_INDEX_ZERO][j];
+        idx2 += indexDim[j] * simtParamsPtr_->indexedStride[LIST_INDEX_ONE][j];
+    }
+}
+
 template <typename T, typename P, typename T2, int IdxDim>
 __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_DIM_LAUNCH_BOUND) inline void SimtDim2Compute(
     __gm__ T* outputGm_, __gm__ T* inputXGm_, __gm__ P* indexTensor0, __gm__ P* indexTensor1,
     __ubuf__ SimtParams* simtParamsPtr_, uint64_t outputLength)
 {
-    for (T2 i = blockIdx.x * blockDim.x + threadIdx.x; i < outputLength; i = i + gridDim.x * blockDim.x) {
-        T2 indexDim[NOCON_IDX_MAX_DIM_NUM] = {0, 0, 0, 0};
-        T2 offset = i;
-        T2 inputIndex = 0;
-        for (uint32_t j = 0; j < IdxDim; j++) {
-            T2 stride = 1;
-            for (uint32_t k = j + 1; k < IdxDim; k++) {
-                stride *= simtParamsPtr_->indexShape[k];
+    // Load four sets of indices before gathering values. Test the remaining length to avoid wraparound.
+    constexpr uint32_t unrollFactor = 4;
+    const T2 step = static_cast<T2>(gridDim.x * blockDim.x);
+    T2 i = static_cast<T2>(blockIdx.x * blockDim.x + threadIdx.x);
+    for (; i < outputLength && outputLength - i > static_cast<T2>(unrollFactor - 1) * step;
+         i = i + static_cast<T2>(unrollFactor) * step) {
+        T2 idx1[unrollFactor];
+        T2 idx2[unrollFactor];
+        int64_t indexValue1[unrollFactor];
+        int64_t indexValue2[unrollFactor];
+        T2 inputIndex[unrollFactor];
+#pragma unroll
+        for (uint32_t e = 0; e < unrollFactor; ++e) {
+            PerfNoconIdx<T2, IdxDim>(i + static_cast<T2>(e) * step, simtParamsPtr_, idx1[e], idx2[e]);
+        }
+#pragma unroll
+        for (uint32_t e = 0; e < unrollFactor; ++e) {
+            indexValue1[e] = indexTensor0[idx1[e]];
+            indexValue2[e] = indexTensor1[idx2[e]];
+        }
+#pragma unroll
+        for (uint32_t e = 0; e < unrollFactor; ++e) {
+            if (indexValue1[e] < 0) {
+                indexValue1[e] += simtParamsPtr_->xShape[LIST_INDEX_ZERO];
             }
-            indexDim[j] = offset / stride;
-            offset = offset - indexDim[j] * stride;
+            if (indexValue2[e] < 0) {
+                indexValue2[e] += simtParamsPtr_->xShape[LIST_INDEX_ONE];
+            }
+            inputIndex[e] = indexValue1[e] * simtParamsPtr_->xStride[LIST_INDEX_ZERO] +
+                            indexValue2[e] * simtParamsPtr_->xStride[LIST_INDEX_ONE];
         }
-
-        T2 idx1 = 0;
-        T2 idx2 = 0;
-        for (uint32_t j = 0; j < IdxDim; j++) {
-            idx1 += indexDim[j] * simtParamsPtr_->indexedStride[LIST_INDEX_ZERO][j];
+        T value[unrollFactor];
+#pragma unroll
+        for (uint32_t e = 0; e < unrollFactor; ++e) {
+            value[e] = inputXGm_[inputIndex[e]];
         }
+#pragma unroll
+        for (uint32_t e = 0; e < unrollFactor; ++e) {
+            outputGm_[i + static_cast<T2>(e) * step] = value[e];
+        }
+    }
+    for (; i < outputLength; i = i + step) {
+        T2 idx1;
+        T2 idx2;
+        PerfNoconIdx<T2, IdxDim>(i, simtParamsPtr_, idx1, idx2);
         int64_t indexValue1 = indexTensor0[idx1];
+        int64_t indexValue2 = indexTensor1[idx2];
         if (indexValue1 < 0) {
             indexValue1 += simtParamsPtr_->xShape[LIST_INDEX_ZERO];
         }
-
-        for (uint32_t j = 0; j < IdxDim; j++) {
-            idx2 += indexDim[j] * simtParamsPtr_->indexedStride[LIST_INDEX_ONE][j];
-        }
-        int64_t indexValue2 = indexTensor1[idx2];
         if (indexValue2 < 0) {
             indexValue2 += simtParamsPtr_->xShape[LIST_INDEX_ONE];
         }
-
-        inputIndex = indexValue1 * simtParamsPtr_->xStride[LIST_INDEX_ZERO] +
-                     indexValue2 * simtParamsPtr_->xStride[LIST_INDEX_ONE];
+        T2 inputIndex = indexValue1 * simtParamsPtr_->xStride[LIST_INDEX_ZERO] +
+                        indexValue2 * simtParamsPtr_->xStride[LIST_INDEX_ONE];
         outputGm_[i] = inputXGm_[inputIndex];
     }
 }

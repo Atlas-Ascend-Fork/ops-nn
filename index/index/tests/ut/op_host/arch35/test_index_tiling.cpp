@@ -13,6 +13,7 @@
  * \brief
  */
 
+#include <algorithm>
 #include <iostream>
 #include <fstream>
 #include <vector>
@@ -116,6 +117,8 @@ struct OffsetCaseConfig {
     gert::Stride indexStride1;
     bool expectOverlength;
     bool indicesDescValid = false;
+    int64_t mask[2] = {1, 1};
+    uint32_t expectedBlocks = 0;
 };
 
 static void RunOffsetCase(const OffsetCaseConfig& config)
@@ -156,15 +159,18 @@ static void RunOffsetCase(const OffsetCaseConfig& config)
     auto wsSize = reinterpret_cast<gert::ContinuousVector*>(workspaceSizeHolder.get());
     std::map<std::string, std::string> socVersionInfos = {{"Short_SoC_version", "Ascend950"}, {"NpuArch", "3510"}};
 
-    int64_t mask[2] = {1, 1};
     std::vector<std::pair<size_t, std::unique_ptr<uint8_t[]>>> constTensors;
-    SetConstInput(1, DT_INT64, mask, config.indexedSizes.GetStorageShape().GetDim(0), constTensors);
+    const auto maskSize = config.indexedSizes.GetStorageShape().GetDim(0);
+    ASSERT_TRUE(maskSize == 1 || maskSize == 2);
+    int64_t mask[] = {config.mask[0], config.mask[1]};
+    const auto indexCount = std::count_if(mask, mask + maskSize, [](int64_t v) { return v != 0; });
+    SetConstInput(1, DT_INT64, mask, maskSize, constTensors);
 
     gert::TensorV2 xTensor(config.x, {ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()},
                            gert::TensorPlacement::kOnHost, ge::DT_INT32, nullptr, nullptr);
     xTensor.MutableStride() = config.xStride;
     gert::TensorV2 indexedSizesTensor(config.indexedSizes, {ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()},
-                                      gert::TensorPlacement::kOnHost, ge::DT_INT64, nullptr, nullptr);
+                                      gert::TensorPlacement::kOnHost, ge::DT_INT64, mask, nullptr);
     gert::TensorV2 indexedStridesTensor(config.indexedStrides, {ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()},
                                         gert::TensorPlacement::kOnHost, ge::DT_INT64, nullptr, nullptr);
     gert::TensorV2 indicesTensor0(config.index0, {ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()},
@@ -173,13 +179,15 @@ static void RunOffsetCase(const OffsetCaseConfig& config)
     gert::TensorV2 indicesTensor1(config.index1, {ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()},
                                   gert::TensorPlacement::kOnHost, ge::DT_INT32, nullptr, nullptr);
     indicesTensor1.MutableStride() = config.indexStride1;
-    std::vector<gert::TensorV2*> inputTensors = {&xTensor, &indexedSizesTensor, &indexedStridesTensor, &indicesTensor0,
-                                                 &indicesTensor1};
+    std::vector<gert::TensorV2*> inputTensors = {&xTensor, &indexedSizesTensor, &indexedStridesTensor, &indicesTensor0};
+    if (indexCount == 2) {
+        inputTensors.push_back(&indicesTensor1);
+    }
 
     gert::StorageShape y = config.y;
     gert::TilingContextFaker faker;
     faker.SetOpType(opType)
-        .IrInstanceNum({1, 1, 1, 2}, {1})
+        .IrInstanceNum({1, 1, 1, static_cast<size_t>(indexCount)}, {1})
         .InputTensors(inputTensors)
         .OutputShapes({&y})
         .CompileInfo(&compileInfo)
@@ -203,6 +211,48 @@ static void RunOffsetCase(const OffsetCaseConfig& config)
 
     EXPECT_EQ(tilingFunc(tilingContext), ge::GRAPH_SUCCESS);
     EXPECT_EQ(tilingContext->GetTilingKey() & (1ULL << 20), config.expectOverlength ? (1ULL << 20) : 0ULL);
+    if (config.expectedBlocks != 0) {
+        EXPECT_EQ(tilingContext->GetBlockDim(), config.expectedBlocks);
+    }
+}
+
+TEST_F(IndexTiling, Index_AC_tiling_no_continuous_trailing_index_blocks)
+{
+    OffsetCaseConfig config{};
+    config.x = {{8193, 4}, {8193, 4}};
+    config.xStride = {8, 1};
+    config.indexedSizes = {{2}, {2}};
+    config.indexedStrides = {{2}, {2}};
+    config.mask[0] = 0;
+    config.indexStride0 = {1};
+    config.index0 = {{1}, {1}};
+    config.y = {{8193, 1}, {8193, 1}};
+    // A singleton trailing index leaves 1025 chunks of up to eight elements.
+    config.expectedBlocks = 5;
+    RunOffsetCase(config);
+
+    config.index0 = {{2}, {2}};
+    config.y = {{8193, 2}, {8193, 2}};
+    // Two trailing indices require the element loop: ceil(16386 / 512).
+    config.expectedBlocks = 33;
+    RunOffsetCase(config);
+}
+
+TEST_F(IndexTiling, Index_AC_tiling_nocon_broadcast_row_blocks)
+{
+    OffsetCaseConfig config{};
+    config.x = {{4, 4, 2049}, {4, 4, 2049}};
+    config.xStride = {16392, 4098, 2};
+    config.indexedSizes = {{2}, {2}};
+    config.indexedStrides = {{2}, {2}};
+    config.index0 = {{2, 1}, {2, 1}};
+    config.index1 = {{1, 2}, {1, 2}};
+    config.indexStride0 = {2, 1};
+    config.indexStride1 = {2, 1};
+    config.y = {{2, 2, 2049}, {2, 2, 2049}};
+    // Each of the four rows needs 257 chunks, including its own partial chunk.
+    config.expectedBlocks = 5;
+    RunOffsetCase(config);
 }
 
 TEST_F(IndexTiling, Index_AC_tiling_int32_continue_index64)
@@ -1161,18 +1211,18 @@ TEST_F(IndexTiling, Index_AC_tiling_int32_large_index)
     auto workspace_size_holer = gert::ContinuousVector::Create<size_t>(4096);
     auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holer.get());
     gert::StorageShape x = {{4}, {4}};
-    gert::StorageShape indexedSizes = {{2}, {2}};
-    gert::StorageShape indexedStrides = {{4}, {4}};
+    gert::StorageShape indexedSizes = {{1}, {1}};
+    gert::StorageShape indexedStrides = {{1}, {1}};
     gert::StorageShape indices = {{4096}, {4096}};
     gert::StorageShape y = {{4096}, {4096}};
     std::map<std::string, std::string> soc_version_infos = {{"Short_SoC_version", "Ascend950"}, {"NpuArch", "3510"}};
 
-    int64_t mask[2] = {1, 2};
+    int64_t mask[1] = {1};
     std::vector<std::pair<size_t, std::unique_ptr<uint8_t[]>>> const_tensors;
-    SetConstInput(1, DT_INT64, mask, 2, const_tensors);
+    SetConstInput(1, DT_INT64, mask, 1, const_tensors);
     auto holder = gert::TilingContextFaker()
                       .SetOpType(op_type)
-                      .NodeIoNum(5, 1)
+                      .NodeIoNum(4, 1)
                       .IrInstanceNum({1, 1, 1, 1})
                       .InputShapes({&x, &indexedSizes, &indexedStrides, &indices})
                       .OutputShapes({&y})
@@ -1182,7 +1232,6 @@ TEST_F(IndexTiling, Index_AC_tiling_int32_large_index)
                       .NodeInputTd(1, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(2, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(3, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(4, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeAttrs({})
                       .ConstInput(const_tensors)

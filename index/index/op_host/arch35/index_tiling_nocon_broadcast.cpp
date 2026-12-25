@@ -245,15 +245,8 @@ ge::graphStatus IndexNoConBroadcastTiling::DoOpTiling()
 
 uint64_t IndexNoConBroadcastTiling::GetTilingKey() const
 {
-    auto idxDesc = context_->GetInputDesc(paramIndicesIdx_);
-    uint32_t isOverlength = 0;
-    if (idxDesc != nullptr) {
-        isOverlength = inputLength_ > UINT32_MAX || outputLength_ > static_cast<uint64_t>(INT32_MAX) ||
-                       idxDesc->GetDataType() == ge::DT_INT64;
-    } else {
-        isOverlength = inputLength_ > UINT32_MAX || outputLength_ > static_cast<uint64_t>(INT32_MAX);
-    }
-    isOverlength = isOverlength || IsOffsetOverlength(xShape_, xStride_);
+    uint32_t isOverlength = outputLength_ > static_cast<uint64_t>(INT32_MAX) || IsOffsetOverlength(xShape_, xStride_);
+    // Broadcast dimensions have zero stride and do not increase the maximum offset.
     for (uint32_t j = 0; j < static_cast<uint32_t>(tensorNum_) && !isOverlength; ++j) {
         isOverlength = IsOffsetOverlength(indexShapesVec_[j], indexStridesVec_[j]);
     }
@@ -265,7 +258,7 @@ ge::graphStatus IndexNoConBroadcastTiling::PostTiling()
 {
     uint64_t usedThread = tensorNum_ >= static_cast<int64_t>(NOCON_BC_MAX_SUPPORT_DIM_NUM) ? NOCON_BC_LIMIT_THREAD :
                                                                                              NOCON_BC_MAX_THREAD;
-    context_->SetBlockDim(std::min(Ops::Base::CeilDiv(outputLength_, usedThread), coreNum_));
+    context_->SetBlockDim(GetNonContinuousBlockDim(usedThread));
     context_->SetLocalMemorySize(NOCON_BC_DCACHE_SIZE);
     return ge::GRAPH_SUCCESS;
 }

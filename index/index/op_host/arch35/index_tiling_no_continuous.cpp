@@ -13,6 +13,7 @@
  * \brief Non-continuous tiling implementation for Index/IndexPutV2 operators
  */
 
+#include <algorithm>
 #include <string>
 #include <string_view>
 #include "log/log.h"
@@ -22,6 +23,7 @@
 #include "register/op_def_registry.h"
 #include "tiling/tiling_api.h"
 #include "util/math_util.h"
+#include "../../op_kernel/arch35/index_row_config.h"
 #include "../../op_kernel/arch35/index_tiling_key.h"
 #include "index_tiling.h"
 #include "index_tiling_no_continuous.h"
@@ -57,6 +59,9 @@ bool IndexNonContinuousTiling::IsOffsetOverlength(const gert::Shape& shape, cons
     for (size_t i = 0; i < shape.GetDimNum(); ++i) {
         if (shape.GetDim(i) <= 1 || stride[i] == 0) {
             continue;
+        }
+        if (stride[i] < 0) {
+            return true;
         }
         const uint64_t extent = static_cast<uint64_t>(shape.GetDim(i) - 1);
         const uint64_t dimStride = static_cast<uint64_t>(stride[i]);
@@ -510,9 +515,7 @@ uint64_t IndexNonContinuousTiling::GetTilingKey() const
             isOverlength = IsOffsetOverlength(indexShape_, isCoalesced_ ? indexStride1_ : indexstrideList[i]);
         }
     } else { // Index
-        auto idxDtype = context_->GetInputDesc(paramIndicesIdx_)->GetDataType();
-        isOverlength = inputLength_ > UINT32_MAX || outputLength_ > static_cast<uint64_t>(INT32_MAX) ||
-                       idxDtype == ge::DT_INT64 || IsOffsetOverlength(xShape_, xStride_);
+        isOverlength = outputLength_ > static_cast<uint64_t>(INT32_MAX) || IsOffsetOverlength(xShape_, xStride_);
         for (int64_t i = 0; i < tensorNum_ && i < MAX_SUPPORT_DIM_NUM && !isOverlength; ++i) {
             isOverlength = IsOffsetOverlength(indexShape_, isCoalesced_ ? indexStride1_ : indexstrideList[i]);
         }
@@ -522,10 +525,60 @@ uint64_t IndexNonContinuousTiling::GetTilingKey() const
     return GET_TPL_TILING_KEY(xDtype, 0, isPerf, 0, 1, isAccumulate, isOverlength, 0);
 }
 
+uint64_t IndexNonContinuousTiling::GetNonContinuousBlockDim(uint64_t usedThread) const
+{
+    const uint64_t blocks = std::min(Ops::Base::CeilDiv(outputLength_, usedThread), coreNum_);
+    // No row split for writes, full indexing or small outputs. Large grids are already saturated.
+    if (isIndexPut_ || tensorNum_ >= inputDimNum_ || outputLength_ <= NOCON_ELEMENT_LIMIT ||
+        outputLength_ >= blocks * NONCON_THREAD_DIM * NOCON_ROW_CHUNK) {
+        return blocks;
+    }
+
+    // A trailing indexed group follows the last free axis unless groups are separated.
+    gert::Shape mask;
+    if (!Ops::Base::GetConstIntToShape(context_, paramIndexedSizesIdx_, mask)) {
+        return blocks;
+    }
+    int32_t tail = -1;
+    bool prevIndexed = false;
+    uint32_t groups = 0;
+    for (uint32_t i = 0; i < inputDimNum_; ++i) {
+        const bool indexed = i < mask.GetDimNum() && mask[i] != 0;
+        if (!indexed) {
+            tail = i;
+        } else if (!prevIndexed) {
+            ++groups;
+        }
+        prevIndexed = indexed;
+    }
+    if (tail < 0 || xShape_[tail] <= 1 || xStride_[tail] <= 0) {
+        return blocks;
+    }
+    if (prevIndexed && groups == 1) {
+        // Only a singleton index group leaves the preceding axis innermost.
+        uint64_t remaining = outputLength_;
+        for (int32_t i = 0; i <= tail; ++i) {
+            if (xShape_[i] <= 0) {
+                return blocks;
+            }
+            remaining /= xShape_[i];
+        }
+        if (remaining != 1) {
+            return blocks;
+        }
+    }
+    const uint64_t tailLen = xShape_[tail];
+    if (outputLength_ % tailLen != 0) {
+        return blocks;
+    }
+    const uint64_t chunks = (outputLength_ / tailLen) * Ops::Base::CeilDiv(tailLen, uint64_t{NOCON_ROW_CHUNK});
+    return std::min(blocks, Ops::Base::CeilDiv(chunks, uint64_t{NONCON_THREAD_DIM}));
+}
+
 ge::graphStatus IndexNonContinuousTiling::PostTiling()
 {
     uint64_t usedThread = tensorNum_ >= MAX_SUPPORT_DIM_NUM ? LIMIT_THREAD : MAX_THREAD;
-    context_->SetBlockDim(std::min(Ops::Base::CeilDiv(outputLength_, usedThread), coreNum_));
+    context_->SetBlockDim(GetNonContinuousBlockDim(usedThread));
     context_->SetLocalMemorySize(DCACHE_SIZE);
     return ge::GRAPH_SUCCESS;
 }
