@@ -12,6 +12,7 @@
  * \file aclnn_quantized_batch_norm.cpp
  * \brief
  */
+#include <string>
 #include "opdev/common_types.h"
 #include "opdev/data_type_utils.h"
 #include "opdev/format_utils.h"
@@ -106,6 +107,14 @@ static bool CheckDtypeValid(const aclTensor* input, const aclTensor* out)
 {
     OP_CHECK_DTYPE_NOT_SUPPORT(input, DTYPE_SUPPORT_LIST_CURRENT, return false);
     OP_CHECK_DTYPE_NOT_SUPPORT(out, DTYPE_SUPPORT_LIST_CURRENT, return false);
+    if (input->GetDataType() != out->GetDataType()) {
+        OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON("aclnnQuantizedBatchNorm", "input, output",
+                                               (std::string(op::ToString(input->GetDataType()).GetString()) + ", " +
+                                                op::ToString(out->GetDataType()).GetString())
+                                                   .c_str(),
+                                               "The data types of input and output must be the same");
+        return false;
+    }
 
     return true;
 }

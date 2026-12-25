@@ -13,6 +13,9 @@
  * \brief
  */
 
+#include <string>
+#include <utility>
+#include <vector>
 #include "gtest/gtest.h"
 #include "../../../../op_host/op_api/aclnn_quantized_batch_norm.h"
 #include "op_api_ut_common/op_api_ut.h"
@@ -385,6 +388,84 @@ TEST_F(l2QuantizedBatchNormTest, l2_quantized_batch_norm_err_format3)
     float eps = 1e-5;
 
     auto outDesc = TensorDesc({3, 5, 4, 6, 5}, ACL_INT32, ACL_FORMAT_NCHW);
+
+    auto ut = OP_API_UT(aclnnQuantizedBatchNorm,
+                        INPUT(selfDesc, meanDesc, varDesc, inScaleScalarDesc, inZeroPointScalarDesc, outScaleScalarDesc,
+                              outZeroPointScalarDesc, weightDesc, biasDesc, eps),
+                        OUTPUT(outDesc));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2QuantizedBatchNormTest, l2_quantized_batch_norm_err_dtype_mismatch)
+{
+    const std::vector<std::pair<aclDataType, aclDataType>> mismatchedPairs = {
+        {ACL_INT8, ACL_UINT8}, {ACL_UINT8, ACL_INT8},  {ACL_INT8, ACL_INT32},
+        {ACL_INT32, ACL_INT8}, {ACL_UINT8, ACL_INT32}, {ACL_INT32, ACL_UINT8},
+    };
+    auto weightDesc = TensorDesc({5}, ACL_FLOAT, ACL_FORMAT_ND).Value(std::vector<float>{1, 1, 1, 1, 1});
+    auto biasDesc = TensorDesc({5}, ACL_FLOAT, ACL_FORMAT_ND).Value(std::vector<float>{0, 0, 0, 0, 0});
+    auto inScaleScalarDesc = ScalarDesc(3.0f);
+    auto inZeroPointScalarDesc = ScalarDesc(static_cast<int32_t>(2));
+    auto outScaleScalarDesc = ScalarDesc(3.0f);
+    auto outZeroPointScalarDesc = ScalarDesc(static_cast<int32_t>(2));
+    auto meanDesc = TensorDesc({5}, ACL_FLOAT, ACL_FORMAT_ND).Value(std::vector<float>{0, 0, 0, 0, 0});
+    auto varDesc = TensorDesc({5}, ACL_FLOAT, ACL_FORMAT_ND).Value(std::vector<float>{1, 1, 1, 1, 1});
+    float eps = 1e-5f;
+
+    for (const auto& dtypePair : mismatchedPairs) {
+        SCOPED_TRACE("input dtype=" + std::to_string(static_cast<int>(dtypePair.first)) +
+                     ", output dtype=" + std::to_string(static_cast<int>(dtypePair.second)));
+        auto selfDesc = TensorDesc({3, 5, 3, 8}, dtypePair.first, ACL_FORMAT_NCHW).ValueRange(1, 5);
+        auto outDesc = TensorDesc({3, 5, 3, 8}, dtypePair.second, ACL_FORMAT_NCHW);
+        auto ut = OP_API_UT(aclnnQuantizedBatchNorm,
+                            INPUT(selfDesc, meanDesc, varDesc, inScaleScalarDesc, inZeroPointScalarDesc,
+                                  outScaleScalarDesc, outZeroPointScalarDesc, weightDesc, biasDesc, eps),
+                            OUTPUT(outDesc));
+
+        uint64_t workspaceSize = 0;
+        aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+        EXPECT_EQ(getWorkspaceResult, ACLNN_ERR_PARAM_INVALID);
+    }
+}
+
+TEST_F(l2QuantizedBatchNormTest, l2_quantized_batch_norm_err_dtype_mismatch_optional_weight_bias)
+{
+    auto selfDesc = TensorDesc({3, 5, 3, 8}, ACL_INT8, ACL_FORMAT_NCHW).ValueRange(1, 5);
+    auto inScaleScalarDesc = ScalarDesc(3.0f);
+    auto inZeroPointScalarDesc = ScalarDesc(static_cast<int32_t>(2));
+    auto outScaleScalarDesc = ScalarDesc(3.0f);
+    auto outZeroPointScalarDesc = ScalarDesc(static_cast<int32_t>(2));
+    auto meanDesc = TensorDesc({5}, ACL_FLOAT, ACL_FORMAT_ND).Value(std::vector<float>{0, 0, 0, 0, 0});
+    auto varDesc = TensorDesc({5}, ACL_FLOAT, ACL_FORMAT_ND).Value(std::vector<float>{1, 1, 1, 1, 1});
+    float eps = 1e-5f;
+    auto outDesc = TensorDesc({3, 5, 3, 8}, ACL_UINT8, ACL_FORMAT_NCHW);
+
+    auto ut = OP_API_UT(aclnnQuantizedBatchNorm,
+                        INPUT(selfDesc, meanDesc, varDesc, inScaleScalarDesc, inZeroPointScalarDesc, outScaleScalarDesc,
+                              outZeroPointScalarDesc, nullptr, nullptr, eps),
+                        OUTPUT(outDesc));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2QuantizedBatchNormTest, l2_quantized_batch_norm_err_unsupported_output_dtype)
+{
+    auto selfDesc = TensorDesc({3, 5, 3, 8}, ACL_INT8, ACL_FORMAT_NCHW).ValueRange(1, 5);
+    auto weightDesc = TensorDesc({5}, ACL_FLOAT, ACL_FORMAT_ND).Value(std::vector<float>{1, 1, 1, 1, 1});
+    auto biasDesc = TensorDesc({5}, ACL_FLOAT, ACL_FORMAT_ND).Value(std::vector<float>{0, 0, 0, 0, 0});
+    auto inScaleScalarDesc = ScalarDesc(3.0f);
+    auto inZeroPointScalarDesc = ScalarDesc(static_cast<int32_t>(2));
+    auto outScaleScalarDesc = ScalarDesc(3.0f);
+    auto outZeroPointScalarDesc = ScalarDesc(static_cast<int32_t>(2));
+    auto meanDesc = TensorDesc({5}, ACL_FLOAT, ACL_FORMAT_ND).Value(std::vector<float>{0, 0, 0, 0, 0});
+    auto varDesc = TensorDesc({5}, ACL_FLOAT, ACL_FORMAT_ND).Value(std::vector<float>{1, 1, 1, 1, 1});
+    float eps = 1e-5f;
+    auto outDesc = TensorDesc({3, 5, 3, 8}, ACL_FLOAT, ACL_FORMAT_NCHW);
 
     auto ut = OP_API_UT(aclnnQuantizedBatchNorm,
                         INPUT(selfDesc, meanDesc, varDesc, inScaleScalarDesc, inZeroPointScalarDesc, outScaleScalarDesc,
