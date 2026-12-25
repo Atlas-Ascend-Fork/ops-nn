@@ -14,7 +14,11 @@
 #include <iostream>
 #include <vector>
 #include "kernel_run_context_facker.h"
-#include "register/op_impl_registry.h"
+#include "op_impl_registry.h"
+#include "base/context_builder/op_infer_datatype_context_builder.h"
+#include "../../../op_graph/npu_clear_float_status_proto.h"
+#include "graph/infer_format_context.h"
+#include "base/context_builder/op_kernel_run_context_builder.h"
 #include "exe_graph/runtime/storage_shape.h"
 
 class NPUClearFloatStatusInfershape : public testing::Test {
@@ -27,8 +31,9 @@ protected:
 TEST_F(NPUClearFloatStatusInfershape, npu_clear_float_status_infershape_test1)
 {
     std::string opType("NPUClearFloatStatus");
-    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str()), nullptr);
-    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->infer_shape;
+    auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str());
+    ASSERT_NE(impl, nullptr);
+    auto inferShapeFunc = impl->infer_shape;
     ASSERT_NE(inferShapeFunc, nullptr);
 
     gert::StorageShape addrShape = {{8}, {8}};
@@ -44,4 +49,100 @@ TEST_F(NPUClearFloatStatusInfershape, npu_clear_float_status_infershape_test1)
                       .Build();
 
     EXPECT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_SUCCESS);
+}
+
+TEST_F(NPUClearFloatStatusInfershape, invalid_addr_dtype_rejected)
+{
+    auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("NPUClearFloatStatus");
+    ASSERT_NE(impl, nullptr);
+    auto inferShapeFunc = impl->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+    gert::StorageShape addrShape = {{8}, {8}};
+    gert::StorageShape outputShape = {};
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(1, 1)
+                      .IrInstanceNum({1}, {1})
+                      .InputShapes({&addrShape})
+                      .OutputShapes({&outputShape})
+                      .NodeInputTd(0, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .Build();
+    EXPECT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
+}
+
+TEST_F(NPUClearFloatStatusInfershape, ProtoConstruct)
+{
+    ge::op::NPUClearFloatStatus op("npu_clear_float_status_proto");
+    EXPECT_EQ(op.GetOpType(), "NPUClearFloatStatus");
+}
+
+TEST(NPUClearFloatStatusInferDtype, InferDataTypeAlwaysFloat)
+{
+    auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("NPUClearFloatStatus");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->infer_datatype, nullptr);
+    gert::OpInferDataTypeContextBuilder builder;
+    builder.OpName("NPUClearFloatStatus")
+        .OpType("NPUClearFloatStatus")
+        .IOInstanceNum(std::vector<uint32_t>{1}, std::vector<uint32_t>{1});
+    builder.InputTensorDesc(0, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND);
+    builder.OutputTensorDesc(0, ge::FORMAT_ND, ge::FORMAT_ND);
+    auto holder = builder.Build();
+    auto* context = holder.GetContext();
+    ASSERT_NE(context, nullptr);
+    EXPECT_EQ(impl->infer_datatype(context), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(context->GetOutputDataType(0), ge::DT_FLOAT);
+}
+
+class TestInferFormatContext : public gert::InferFormatContext {
+public:
+    explicit TestInferFormatContext(const gert::KernelContext& source) : extraValues_{}
+    {
+        const auto* src = source.GetContext();
+        auto* dst = GetContext();
+        dst->input_size = src->input_size;
+        dst->output_size = src->output_size;
+        dst->compute_node_info = src->compute_node_info;
+        dst->kernel_extend_info = src->kernel_extend_info;
+        dst->output_start = src->output_start;
+        const size_t valueNum = src->input_size + src->output_size;
+        for (size_t i = 0; i < valueNum && i < kMaxValues; ++i) {
+            dst->values[i] = src->values[i];
+        }
+    }
+
+private:
+    static constexpr size_t kMaxValues = 8;
+    ::AsyncAnyValue* extraValues_[kMaxValues];
+};
+static_assert(sizeof(gert::InferFormatContext) == offsetof(TestInferFormatContext, extraValues_),
+              "InferFormatContext extra values must follow the base context");
+
+TEST(NPUClearFloatStatusInferFormat, InferFormatSetsNd)
+{
+    auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("NPUClearFloatStatus");
+    ASSERT_NE(impl, nullptr);
+    const auto* v2 = reinterpret_cast<const gert::OpImplKernelRegistry::OpImplFunctionsV2*>(impl);
+    ASSERT_NE(v2->infer_format_func, nullptr);
+    gert::Tensor inTensor;
+    gert::Tensor outTensor;
+    inTensor.SetOriginFormat(ge::FORMAT_NCHW);
+    inTensor.SetStorageFormat(ge::FORMAT_NCHW);
+    outTensor.SetOriginFormat(ge::FORMAT_NCHW);
+    outTensor.SetStorageFormat(ge::FORMAT_NCHW);
+    auto holder = gert::OpKernelContextBuilder()
+                      .OpType("NPUClearFloatStatus")
+                      .OpName("NPUClearFloatStatus")
+                      .IOInstanceNum({1}, {1})
+                      .InputTensorDesc(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .OutputTensorDesc(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .Inputs({&inTensor})
+                      .Outputs({&outTensor})
+                      .Build();
+    auto* kernelContext = holder.GetContext();
+    ASSERT_NE(kernelContext, nullptr);
+    TestInferFormatContext context(*kernelContext);
+    EXPECT_EQ(v2->infer_format_func(&context), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(outTensor.GetFormat().GetOriginFormat(), ge::FORMAT_ND);
+    EXPECT_EQ(outTensor.GetFormat().GetStorageFormat(), ge::FORMAT_ND);
 }

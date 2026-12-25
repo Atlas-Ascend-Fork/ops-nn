@@ -93,3 +93,28 @@ TEST_F(NPUClearFloatStatusTiling, npu_clear_float_status_tiling_test1)
     ASSERT_NE(tilingContext->GetWorkspaceSizes(1), nullptr);
     EXPECT_EQ(tilingContext->GetWorkspaceSizes(1)[0], 16777216U);
 }
+
+TEST_F(NPUClearFloatStatusTiling, tiling_parse_success)
+{
+    auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("NPUClearFloatStatus");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->tiling_parse, nullptr);
+
+    std::string compileInfoStr = R"({"hardware_info":{"UB_SIZE":262144,"CORE_NUM":64}})";
+    std::vector<char> compileInfoBuffer(compileInfoStr.begin(), compileInfoStr.end());
+    compileInfoBuffer.push_back('\0');
+    fe::PlatFormInfos platformInfo;
+    ASSERT_TRUE(platformInfo.Init());
+    struct NPUClearFloatStatusCompileInfo {
+    } compileInfo;
+
+    auto holder = gert::KernelRunContextFaker()
+                      .KernelIONum(2, 1)
+                      .Inputs({compileInfoBuffer.data(), &platformInfo})
+                      .Outputs({&compileInfo})
+                      .Build();
+    auto* parseContext = holder.GetContext<gert::TilingParseContext>();
+    ASSERT_NE(parseContext, nullptr);
+    ASSERT_NE(parseContext->GetPlatformInfo(), nullptr);
+    EXPECT_EQ(impl->tiling_parse(holder.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
+}
