@@ -29,6 +29,9 @@
 #include <iostream>
 #include <vector>
 #include "infershape_case_executor.h"
+#include "op_impl_registry.h"
+#include "base/context_builder/op_infer_datatype_context_builder.h"
+#include "../../../op_graph/fused_mul_apply_keras_momentum_proto.h"
 
 namespace FmakmInferShapeUT {
 
@@ -153,4 +156,32 @@ TEST_F(FmakmInfershape, BothUnknownRank)
     ExecuteTestCase(para, ge::GRAPH_SUCCESS, {{-2}, {-2}});
 }
 
+TEST_F(FmakmInfershape, ProtoConstruct)
+{
+    ge::op::FusedMulApplyKerasMomentum op("fused_mul_apply_keras_momentum_proto");
+    EXPECT_EQ(op.GetOpType(), "FusedMulApplyKerasMomentum");
+}
+
+TEST(FmakmInferDtype, InferDataTypePreservesVarAndAccumDtype)
+{
+    auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("FusedMulApplyKerasMomentum");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->infer_datatype, nullptr);
+    gert::OpInferDataTypeContextBuilder builder;
+    builder.OpName("FusedMulApplyKerasMomentum")
+        .OpType("FusedMulApplyKerasMomentum")
+        .IOInstanceNum(std::vector<uint32_t>(6, 1), std::vector<uint32_t>(2, 1));
+    for (int i = 0; i < 6; ++i) {
+        builder.InputTensorDesc(i, i == 1 ? ge::DT_FLOAT16 : ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND);
+    }
+    for (int i = 0; i < 2; ++i) {
+        builder.OutputTensorDesc(i, ge::FORMAT_ND, ge::FORMAT_ND);
+    }
+    auto holder = builder.Build();
+    auto* context = holder.GetContext();
+    ASSERT_NE(context, nullptr);
+    EXPECT_EQ(impl->infer_datatype(context), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(context->GetOutputDataType(0), ge::DT_FLOAT);
+    EXPECT_EQ(context->GetOutputDataType(1), ge::DT_FLOAT16);
+}
 } // namespace FmakmInferShapeUT

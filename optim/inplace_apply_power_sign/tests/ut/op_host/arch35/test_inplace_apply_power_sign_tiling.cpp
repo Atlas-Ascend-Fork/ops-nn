@@ -20,6 +20,7 @@
 #include <vector>
 #include <gtest/gtest.h>
 #include "../../../../op_host/arch35/inplace_apply_power_sign_tiling.h"
+#include "../../../../op_kernel/arch35/inplace_apply_power_sign_tiling_data.h"
 #include "log/log.h"
 #include "ut_op_common.h"
 #include "register/op_impl_registry.h"
@@ -41,6 +42,159 @@ protected:
     static void SetUpTestCase() { std::cout << "InplaceApplyPowerSignTiling SetUp" << std::endl; }
 
     static void TearDownTestCase() { std::cout << "InplaceApplyPowerSignTiling TearDown" << std::endl; }
+
+    static void DoTestGeneral(ge::DataType varDtype, ge::Format format, bool useLocking, ge::graphStatus expectStatus,
+                              std::initializer_list<int64_t> varDims, std::initializer_list<int64_t> mDims,
+                              std::initializer_list<int64_t> gradDims, std::initializer_list<int64_t> lrDims = {1},
+                              std::initializer_list<int64_t> logbaseDims = {1},
+                              std::initializer_list<int64_t> signDecayDims = {1},
+                              std::initializer_list<int64_t> betaDims = {1}, uint64_t expectKey = 0)
+    {
+        gert::StorageShape var = {{varDims}, {varDims}};
+        gert::StorageShape m = {{mDims}, {mDims}};
+        gert::StorageShape lr = {{lrDims}, {lrDims}};
+        gert::StorageShape logbase = {{logbaseDims}, {logbaseDims}};
+        gert::StorageShape signDecay = {{signDecayDims}, {signDecayDims}};
+        gert::StorageShape beta = {{betaDims}, {betaDims}};
+        gert::StorageShape grad = {{gradDims}, {gradDims}};
+        gert::StorageShape var_out = {{varDims}, {varDims}};
+        gert::StorageShape m_out = {{varDims}, {varDims}};
+
+        string compile_info_string = R"({
+        "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                          "Intrinsic_fix_pipe_l0c2out": false, "Intrinsic_data_move_l12ub": true,
+                          "Intrinsic_data_move_l0c2ub": true, "Intrinsic_data_move_out2l1_nd2nz": false,
+                          "UB_SIZE": 245760, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                          "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                          "CORE_NUM": 64}
+                          })";
+        map<string, string> soc_infos;
+        map<string, string> aicore_spec;
+        map<string, string> intrinsics;
+        GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+
+        fe::PlatFormInfos platform_info;
+        platform_info.Init();
+
+        optiling::InplaceApplyPowerSignCompileInfo compile_info;
+
+        std::string op_type("InplaceApplyPowerSign");
+        ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str()), nullptr);
+        auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling;
+        auto tiling_parse_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling_parse;
+
+        auto kernel_holder = gert::KernelRunContextFaker()
+                                 .KernelIONum(2, 1)
+                                 .Inputs({const_cast<char*>(compile_info_string.c_str()),
+                                          reinterpret_cast<void*>(&platform_info)})
+                                 .Outputs({&compile_info})
+                                 .Build();
+
+        ASSERT_TRUE(kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->Init());
+        kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+        kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec",
+                                                                                                aicore_spec);
+        kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+        kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes(
+            "AICoreintrinsicDtypeMap", intrinsics);
+
+        ASSERT_EQ(tiling_parse_func(kernel_holder.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
+
+        auto param = gert::TilingData::CreateCap(8192);
+        ASSERT_NE(param, nullptr);
+        auto workspace_size_holder = gert::ContinuousVector::Create<size_t>(32);
+        auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holder.get());
+
+        auto holder = gert::TilingContextFaker()
+                          .NodeIoNum(7, 2)
+                          .IrInstanceNum({1, 1, 1, 1, 1, 1, 1})
+                          .InputShapes({&var, &m, &lr, &logbase, &signDecay, &beta, &grad})
+                          .OutputShapes({&var_out, &m_out})
+                          .CompileInfo(&compile_info)
+                          .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                          .NodeInputTd(0, varDtype, format, format)
+                          .NodeInputTd(1, varDtype, format, format)
+                          .NodeInputTd(2, varDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(3, varDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(4, varDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(5, varDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(6, varDtype, format, format)
+                          .NodeOutputTd(0, varDtype, format, format)
+                          .NodeOutputTd(1, varDtype, format, format)
+                          .NodeAttrs({{"use_locking", Ops::NN::AnyValue::CreateFrom<bool>(useLocking)}})
+                          .TilingData(param.get())
+                          .Workspace(ws_size)
+                          .Build();
+
+        gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
+        ASSERT_NE(tiling_context, nullptr);
+        ASSERT_NE(tiling_context->GetPlatformInfo(), nullptr);
+        holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+        holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+        holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+        holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap",
+                                                                                    intrinsics);
+
+        const auto status = tiling_func(tiling_context);
+        EXPECT_EQ(status, expectStatus);
+        if (status != ge::GRAPH_SUCCESS) {
+            return;
+        }
+        int64_t expectedElements = 1;
+        bool isEmpty = false;
+        for (int64_t dim : varDims) {
+            if (dim == 0) {
+                isEmpty = true;
+            }
+            expectedElements *= dim;
+        }
+        if (isEmpty) {
+            expectedElements = 0;
+        }
+        const int32_t expectedDtypeSize = varDtype == ge::DT_FLOAT ? sizeof(float) : sizeof(uint16_t);
+        auto* tiling = tiling_context->GetTilingData<InplaceApplyPowerSignTilingData>();
+        ASSERT_NE(tiling, nullptr);
+        EXPECT_EQ(tiling->dim0, expectedElements);
+        EXPECT_EQ(tiling->elemNum, expectedElements);
+        EXPECT_EQ(tiling->dtypeSize, expectedDtypeSize);
+        EXPECT_EQ(tiling->scheMode, 0U);
+        EXPECT_EQ(tiling->sharedTmpSize, 0U);
+        EXPECT_EQ(tiling_context->GetTilingKey(), static_cast<uint64_t>(expectKey));
+        auto* workspace = tiling_context->GetWorkspaceSizes(1);
+        ASSERT_NE(workspace, nullptr);
+        EXPECT_EQ(workspace[0], 0U);
+        if (expectedElements == 0) {
+            EXPECT_EQ(tiling->coreNum, 1);
+            EXPECT_EQ(tiling->blockFormer, 1);
+            EXPECT_EQ(tiling->blockNum, 0);
+            EXPECT_EQ(tiling->ubFormer, 0);
+            EXPECT_EQ(tiling->ubLoopOfFormerBlock, 0);
+            EXPECT_EQ(tiling->ubTailOfFormerBlock, 0);
+            EXPECT_EQ(tiling->ubLoopOfTailBlock, 0);
+            EXPECT_EQ(tiling->ubTailOfTailBlock, 0);
+            EXPECT_EQ(tiling_context->GetBlockDim(), 1U);
+        } else {
+            EXPECT_GT(tiling->coreNum, 0);
+            EXPECT_GT(tiling->blockFormer, 0);
+            EXPECT_GT(tiling->blockNum, 0);
+            EXPECT_GT(tiling->ubFormer, 0);
+            EXPECT_LE(tiling->blockFormer, expectedElements);
+            EXPECT_EQ(tiling->blockNum, (expectedElements + tiling->blockFormer - 1) / tiling->blockFormer);
+            EXPECT_EQ(tiling_context->GetBlockDim(), static_cast<uint32_t>(tiling->blockNum));
+            EXPECT_GE(tiling->ubLoopOfFormerBlock, 1);
+            EXPECT_GE(tiling->ubLoopOfTailBlock, 1);
+            EXPECT_GT(tiling->ubTailOfFormerBlock, 0);
+            EXPECT_GT(tiling->ubTailOfTailBlock, 0);
+            EXPECT_LE(tiling->ubTailOfFormerBlock, tiling->ubFormer);
+            EXPECT_LE(tiling->ubTailOfTailBlock, tiling->ubFormer);
+        }
+    }
+
+    static void DoTest(ge::DataType varDtype, ge::Format format, bool useLocking, int64_t expectKey,
+                       std::initializer_list<int64_t> dims)
+    {
+        DoTestGeneral(varDtype, format, useLocking, ge::GRAPH_SUCCESS, dims, dims, dims, {1}, {1}, {1}, {1}, expectKey);
+    }
 };
 
 static string TilingData2Str(const gert::TilingData* tilingDataV)
@@ -53,105 +207,6 @@ static string TilingData2Str(const gert::TilingData* tilingDataV)
     }
 
     return result;
-}
-
-static void DoTestGeneral(ge::DataType varDtype, ge::Format format, bool useLocking, ge::graphStatus expectStatus,
-                          std::initializer_list<int64_t> varDims, std::initializer_list<int64_t> mDims,
-                          std::initializer_list<int64_t> gradDims, std::initializer_list<int64_t> lrDims = {1},
-                          std::initializer_list<int64_t> logbaseDims = {1},
-                          std::initializer_list<int64_t> signDecayDims = {1},
-                          std::initializer_list<int64_t> betaDims = {1})
-{
-    gert::StorageShape var = {{varDims}, {varDims}};
-    gert::StorageShape m = {{mDims}, {mDims}};
-    gert::StorageShape lr = {{lrDims}, {lrDims}};
-    gert::StorageShape logbase = {{logbaseDims}, {logbaseDims}};
-    gert::StorageShape signDecay = {{signDecayDims}, {signDecayDims}};
-    gert::StorageShape beta = {{betaDims}, {betaDims}};
-    gert::StorageShape grad = {{gradDims}, {gradDims}};
-    gert::StorageShape var_out = {{varDims}, {varDims}};
-    gert::StorageShape m_out = {{varDims}, {varDims}};
-
-    string compile_info_string = R"({
-        "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
-                          "Intrinsic_fix_pipe_l0c2out": false, "Intrinsic_data_move_l12ub": true,
-                          "Intrinsic_data_move_l0c2ub": true, "Intrinsic_data_move_out2l1_nd2nz": false,
-                          "UB_SIZE": 245760, "L2_SIZE": 33554432, "L1_SIZE": 524288,
-                          "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
-                          "CORE_NUM": 64}
-                          })";
-    map<string, string> soc_infos;
-    map<string, string> aicore_spec;
-    map<string, string> intrinsics;
-    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
-
-    fe::PlatFormInfos platform_info;
-    platform_info.Init();
-
-    optiling::InplaceApplyPowerSignCompileInfo compile_info;
-
-    std::string op_type("InplaceApplyPowerSign");
-    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str()), nullptr);
-    auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling;
-    auto tiling_parse_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling_parse;
-
-    auto kernel_holder = gert::KernelRunContextFaker()
-                             .KernelIONum(2, 1)
-                             .Inputs({const_cast<char*>(compile_info_string.c_str()),
-                                      reinterpret_cast<void*>(&platform_info)})
-                             .Outputs({&compile_info})
-                             .Build();
-
-    ASSERT_TRUE(kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->Init());
-    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
-    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
-    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
-    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap",
-                                                                                            intrinsics);
-
-    ASSERT_EQ(tiling_parse_func(kernel_holder.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
-
-    auto param = gert::TilingData::CreateCap(8192);
-    ASSERT_NE(param, nullptr);
-    auto workspace_size_holder = gert::ContinuousVector::Create<size_t>(32);
-    auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holder.get());
-
-    auto holder = gert::TilingContextFaker()
-                      .NodeIoNum(7, 2)
-                      .IrInstanceNum({1, 1, 1, 1, 1, 1, 1})
-                      .InputShapes({&var, &m, &lr, &logbase, &signDecay, &beta, &grad})
-                      .OutputShapes({&var_out, &m_out})
-                      .CompileInfo(&compile_info)
-                      .PlatformInfo(reinterpret_cast<char*>(&platform_info))
-                      .NodeInputTd(0, varDtype, format, format)
-                      .NodeInputTd(1, varDtype, format, format)
-                      .NodeInputTd(2, varDtype, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(3, varDtype, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(4, varDtype, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(5, varDtype, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(6, varDtype, format, format)
-                      .NodeOutputTd(0, varDtype, format, format)
-                      .NodeOutputTd(1, varDtype, format, format)
-                      .NodeAttrs({{"use_locking", Ops::NN::AnyValue::CreateFrom<bool>(useLocking)}})
-                      .TilingData(param.get())
-                      .Workspace(ws_size)
-                      .Build();
-
-    gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
-    ASSERT_NE(tiling_context, nullptr);
-    ASSERT_NE(tiling_context->GetPlatformInfo(), nullptr);
-    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
-    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
-    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
-    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
-
-    EXPECT_EQ(tiling_func(tiling_context), expectStatus);
-}
-
-static void DoTest(ge::DataType varDtype, ge::Format format, bool useLocking, int64_t expectKey,
-                   std::initializer_list<int64_t> dims)
-{
-    DoTestGeneral(varDtype, format, useLocking, ge::GRAPH_SUCCESS, dims, dims, dims);
 }
 
 // ======================== Normal dtype cases ========================

@@ -486,3 +486,38 @@ TEST_F(UnsortedSegmentMinTiling, UnsortedSegmentMin_tiling_num_segments_shape_no
     auto result = ExecuteTestCase(param, ge::GRAPH_FAILED);
     EXPECT_EQ(result.status, ge::GRAPH_FAILED);
 }
+
+TEST_F(UnsortedSegmentMinTiling, tiling_parse_success)
+{
+    auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("UnsortedSegmentMin");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->tiling_parse, nullptr);
+    std::string compileInfoString = R"({"hardware_info": {"UB_SIZE": 253952, "CORE_NUM": 64}})";
+    std::map<std::string, std::string> socInfos;
+    std::map<std::string, std::string> aicoreSpec;
+    std::map<std::string, std::string> intrinsics;
+    GetPlatFormInfos(compileInfoString.c_str(), socInfos, aicoreSpec, intrinsics);
+    fe::PlatFormInfos platformInfo;
+    ASSERT_TRUE(platformInfo.Init());
+    UnsortedSegmentCompileInfo compileInfo;
+    compileInfo.coreNum = 0;
+    compileInfo.ubSizePlatForm = 0;
+    compileInfo.maxThread = 0;
+    auto holder = gert::KernelRunContextFaker()
+                      .KernelIONum(2, 1)
+                      .Inputs({const_cast<char*>(compileInfoString.c_str()), reinterpret_cast<void*>(&platformInfo)})
+                      .Outputs({&compileInfo})
+                      .Build();
+    auto* parseContext = holder.GetContext<gert::TilingParseContext>();
+    ASSERT_NE(parseContext, nullptr);
+    parseContext->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    parseContext->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    parseContext->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    parseContext->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    std::map<std::string, std::string> socVersionInfos = {{"Short_SoC_version", "Ascend950"}};
+    parseContext->GetPlatformInfo()->SetPlatformRes("version", socVersionInfos);
+    EXPECT_EQ(impl->tiling_parse(holder.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(compileInfo.coreNum, 64U);
+    EXPECT_GT(compileInfo.ubSizePlatForm, 0U);
+    EXPECT_GT(compileInfo.maxThread, 0U);
+}

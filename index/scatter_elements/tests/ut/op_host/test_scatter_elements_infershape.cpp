@@ -85,3 +85,11 @@ TEST_F(ScatterElementsInfershape, scatter_elements_infershape_dim0_unknown)
     gert::Shape expectedShape = {-1, 32, 48};
     RunScatterElementsInferShape(varShape, expectedShape);
 }
+
+// 4D部分未知shape场景：输出shape透传
+TEST_F(ScatterElementsInfershape, scatter_elements_infershape_4d_partial_unknown)
+{
+    gert::Shape varShape = {2, -1, 8, 4};
+    gert::Shape expectedShape = {2, -1, 8, 4};
+    RunScatterElementsInferShape(varShape, expectedShape);
+}

@@ -16,6 +16,10 @@
 
 #include "tiling_case_executor.h"
 #include "tiling_context_faker.h"
+#include "kernel_run_context_facker.h"
+#include "platform/platform_infos_def.h"
+#include "test_cube_util.h"
+#include "ut_op_util.h"
 #include "index/unsorted_segment_common/op_kernel/arch35/unsorted_segment_max_tiling_key.h"
 
 namespace {
@@ -101,4 +105,36 @@ TEST(UnsortedSegmentMaxTilingTest, simd_dyn_sort_int64_ids)
     int32_t numSegments = 20;
     ExpectTilingKey({{200, 512}, {200, 512}}, {{200}, {200}}, {{20, 512}, {20, 512}}, ge::DT_FLOAT, ge::DT_INT64,
                     numSegments, USS_TEMPLATE_SIMD_DYN_SORT | (USS_CAST_INT64_TO_UINT8 << 3));
+}
+
+TEST(UnsortedSegmentMaxTilingTest, tiling_parse_success)
+{
+    auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("UnsortedSegmentMax");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->tiling_parse, nullptr);
+    std::string compileInfoString = R"({"hardware_info": {"UB_SIZE": 253952, "CORE_NUM": 64}})";
+    std::map<std::string, std::string> socInfos;
+    std::map<std::string, std::string> aicoreSpec;
+    std::map<std::string, std::string> intrinsics;
+    GetPlatFormInfos(compileInfoString.c_str(), socInfos, aicoreSpec, intrinsics);
+    fe::PlatFormInfos platformInfo;
+    ASSERT_TRUE(platformInfo.Init());
+    UnsortedSegmentCompileInfo compileInfo{0, 0, 0};
+    auto holder = gert::KernelRunContextFaker()
+                      .KernelIONum(2, 1)
+                      .Inputs({const_cast<char*>(compileInfoString.c_str()), reinterpret_cast<void*>(&platformInfo)})
+                      .Outputs({&compileInfo})
+                      .Build();
+    auto* parseContext = holder.GetContext<gert::TilingParseContext>();
+    ASSERT_NE(parseContext, nullptr);
+    parseContext->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    parseContext->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    parseContext->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    parseContext->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    std::map<std::string, std::string> socVersionInfos = {{"Short_SoC_version", "Ascend950"}};
+    parseContext->GetPlatformInfo()->SetPlatformRes("version", socVersionInfos);
+    EXPECT_EQ(impl->tiling_parse(holder.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(compileInfo.coreNum, 64U);
+    EXPECT_GT(compileInfo.ubSizePlatForm, 0U);
+    EXPECT_GT(compileInfo.maxThread, 0U);
 }

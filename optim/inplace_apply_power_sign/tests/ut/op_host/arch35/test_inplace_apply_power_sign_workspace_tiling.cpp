@@ -161,6 +161,9 @@ protected:
             std::memcpy(&data, raw->GetData(), sizeof(data));
             EXPECT_EQ(data.elemNum, elements);
             EXPECT_EQ(data.dim0, elements);
+            EXPECT_EQ(data.dtypeSize, static_cast<int32_t>(sizeof(float)));
+            EXPECT_EQ(data.scheMode, 0U);
+            EXPECT_EQ(data.sharedTmpSize, 0U);
             EXPECT_EQ(data.blockNum, elements == 0 ? 0 : 1);
             EXPECT_EQ(context->GetBlockDim(), 1U);
         } else {

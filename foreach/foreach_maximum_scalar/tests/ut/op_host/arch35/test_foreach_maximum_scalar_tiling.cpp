@@ -27,12 +27,6 @@
 
 using namespace ut_util;
 
-class ForeachMaximumScalarTilingTest : public testing::Test {
-protected:
-    static void SetUpTestCase() { std::cout << "ForeachMaximumScalarTilingTest SetUp" << std::endl; }
-    static void TearDownTestCase() { std::cout << "ForeachMaximumScalarTilingTest TearDown" << std::endl; }
-};
-
 // 匿名命名空间隔离：本仓多个 UT 文件定义同名不同布局结构体，全局作用域下其隐式
 // 构造函数为 weak 符号会被链接器串台（ODR），内部链接保证各 TU 用自身定义。
 namespace {
@@ -57,106 +51,122 @@ struct TilingCase {
 };
 } // namespace
 
-static void RunCase(const TilingCase& test, ge::graphStatus expectedStatus, uint64_t expectKey = 0,
-                    const char* expectedError = nullptr, const char* expectedParam = nullptr,
-                    const std::map<std::string, std::string>& expectedArgs = {})
-{
-    fe::PlatFormInfos pf;
-    std::map<std::string, std::string> soc, ai, intr;
-    GetPlatFormInfos(R"({"hardware_info":{"UB_SIZE":253952,"CORE_NUM":64}})", soc, ai, intr);
-    ai["ub_size"] = std::to_string(test.ubSize);
-    soc["ai_core_cnt"] = std::to_string(test.coreCount);
-    pf.Init();
+class ForeachMaximumScalarTilingTest : public testing::Test {
+protected:
+    static void SetUpTestCase() { std::cout << "ForeachMaximumScalarTilingTest SetUp" << std::endl; }
+    static void TearDownTestCase() { std::cout << "ForeachMaximumScalarTilingTest TearDown" << std::endl; }
 
-    struct ForeachMaximumScalarCompileInfo {
-    } ci;
-    auto opType = std::string("ForeachMaximumScalar");
-    auto tilingFn = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->tiling;
-    auto tilingParseFn = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->tiling_parse;
-    ASSERT_NE(tilingFn, nullptr);
-    ASSERT_NE(tilingParseFn, nullptr);
+    static void RunCase(const TilingCase& test, ge::graphStatus expectedStatus, uint64_t expectKey = 0,
+                        const char* expectedError = nullptr, const char* expectedParam = nullptr,
+                        const std::map<std::string, std::string>& expectedArgs = {})
+    {
+        fe::PlatFormInfos pf;
+        std::map<std::string, std::string> soc, ai, intr;
+        GetPlatFormInfos(R"({"hardware_info":{"UB_SIZE":253952,"CORE_NUM":64}})", soc, ai, intr);
+        ai["ub_size"] = std::to_string(test.ubSize);
+        soc["ai_core_cnt"] = std::to_string(test.coreCount);
+        pf.Init();
 
-    std::string ciStr = R"({"device_id":null})";
-    auto kh = gert::KernelRunContextFaker()
-                  .KernelIONum(2, 1)
-                  .Inputs({const_cast<char*>(ciStr.c_str()), reinterpret_cast<void*>(&pf)})
-                  .Outputs({&ci})
-                  .Build();
-    kh.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->Init();
-    kh.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc);
-    kh.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", ai);
-    kh.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
-    kh.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intr);
-    ASSERT_EQ(tilingParseFn(kh.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
+        struct ForeachMaximumScalarCompileInfo {
+        } ci;
+        auto opType = std::string("ForeachMaximumScalar");
+        auto tilingFn = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->tiling;
+        auto tilingParseFn = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->tiling_parse;
+        ASSERT_NE(tilingFn, nullptr);
+        ASSERT_NE(tilingParseFn, nullptr);
 
-    std::vector<void*> inputShapes(test.tensorCount, const_cast<gert::StorageShape*>(&test.xShape));
-    if (test.scalarCount != 0) {
-        inputShapes.push_back(const_cast<gert::StorageShape*>(&test.scalarShape));
-    }
-    std::vector<gert::StorageShape*> outputShapes(test.outputCount, const_cast<gert::StorageShape*>(&test.yShape));
-    auto param = gert::TilingData::CreateCap(4096);
-    auto wsh = gert::ContinuousVector::Create<size_t>(4096);
-    gert::TilingContextFaker faker;
-    faker.NodeIoNum(2, 1)
-        .IrInstanceNum({test.tensorCount, test.scalarCount}, {test.outputCount})
-        .InputShapes(inputShapes)
-        .OutputShapes(outputShapes)
-        .CompileInfo(&ci)
-        .PlatformInfo(reinterpret_cast<char*>(&pf))
-        .NodeInputTd(0, test.inputDt, test.inputOriginFormat, test.inputFormat)
-        .TilingData(param.get())
-        .Workspace(reinterpret_cast<gert::ContinuousVector*>(wsh.get()));
-    if (test.scalarCount != 0) {
-        faker.NodeInputTd(1, test.scalarDt, test.scalarOriginFormat, test.scalarFormat);
-    }
-    for (uint32_t i = 0; i < test.outputCount; ++i) {
-        faker.NodeOutputTd(i, test.outputDt, test.outputOriginFormat, test.outputFormat);
-    }
-    auto th = faker.Build();
-    auto* ctx = th.GetContext<gert::TilingContext>();
-    ctx->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc);
-    ctx->GetPlatformInfo()->SetPlatformRes("AICoreSpec", ai);
-    ctx->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
-    ctx->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intr);
-    auto& errorManager = ErrorManager::GetInstance();
-    errorManager.GenWorkStreamIdDefault();
-    (void)errorManager.GetRawErrorMessages();
-    ASSERT_EQ(tilingFn(ctx), expectedStatus);
-    const auto errors = errorManager.GetRawErrorMessages();
-    if (expectedError != nullptr) {
-        ASSERT_EQ(errors.size(), 1U);
-        EXPECT_EQ(errors[0].error_id, expectedError);
-        if (expectedParam != nullptr) {
-            const char* paramKey = errors[0].args_map.count("param_name") != 0 ? "param_name" : "param_names";
-            ASSERT_NE(errors[0].args_map.count(paramKey), 0U);
-            EXPECT_EQ(errors[0].args_map.at(paramKey), expectedParam);
+        std::string ciStr = R"({"device_id":null})";
+        auto kh = gert::KernelRunContextFaker()
+                      .KernelIONum(2, 1)
+                      .Inputs({const_cast<char*>(ciStr.c_str()), reinterpret_cast<void*>(&pf)})
+                      .Outputs({&ci})
+                      .Build();
+        kh.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->Init();
+        kh.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc);
+        kh.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", ai);
+        kh.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+        kh.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intr);
+        ASSERT_EQ(tilingParseFn(kh.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
+
+        std::vector<void*> inputShapes(test.tensorCount, const_cast<gert::StorageShape*>(&test.xShape));
+        if (test.scalarCount != 0) {
+            inputShapes.push_back(const_cast<gert::StorageShape*>(&test.scalarShape));
         }
-        for (const auto& [key, value] : expectedArgs) {
-            ASSERT_NE(errors[0].args_map.count(key), 0U) << key;
-            EXPECT_EQ(errors[0].args_map.at(key), value) << key;
+        std::vector<gert::StorageShape*> outputShapes(test.outputCount, const_cast<gert::StorageShape*>(&test.yShape));
+        auto param = gert::TilingData::CreateCap(4096);
+        auto wsh = gert::ContinuousVector::Create<size_t>(4096);
+        gert::TilingContextFaker faker;
+        faker.NodeIoNum(2, 1)
+            .IrInstanceNum({test.tensorCount, test.scalarCount}, {test.outputCount})
+            .InputShapes(inputShapes)
+            .OutputShapes(outputShapes)
+            .CompileInfo(&ci)
+            .PlatformInfo(reinterpret_cast<char*>(&pf))
+            .NodeInputTd(0, test.inputDt, test.inputOriginFormat, test.inputFormat)
+            .TilingData(param.get())
+            .Workspace(reinterpret_cast<gert::ContinuousVector*>(wsh.get()));
+        if (test.scalarCount != 0) {
+            faker.NodeInputTd(1, test.scalarDt, test.scalarOriginFormat, test.scalarFormat);
+        }
+        for (uint32_t i = 0; i < test.outputCount; ++i) {
+            faker.NodeOutputTd(i, test.outputDt, test.outputOriginFormat, test.outputFormat);
+        }
+        auto th = faker.Build();
+        auto* ctx = th.GetContext<gert::TilingContext>();
+        ctx->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc);
+        ctx->GetPlatformInfo()->SetPlatformRes("AICoreSpec", ai);
+        ctx->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+        ctx->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intr);
+        auto& errorManager = ErrorManager::GetInstance();
+        errorManager.GenWorkStreamIdDefault();
+        (void)errorManager.GetRawErrorMessages();
+        ASSERT_EQ(tilingFn(ctx), expectedStatus);
+        const auto errors = errorManager.GetRawErrorMessages();
+        if (expectedError != nullptr) {
+            ASSERT_EQ(errors.size(), 1U);
+            EXPECT_EQ(errors[0].error_id, expectedError);
+            if (expectedParam != nullptr) {
+                const char* paramKey = errors[0].args_map.count("param_name") != 0 ? "param_name" : "param_names";
+                ASSERT_NE(errors[0].args_map.count(paramKey), 0U);
+                EXPECT_EQ(errors[0].args_map.at(paramKey), expectedParam);
+            }
+            for (const auto& [key, value] : expectedArgs) {
+                ASSERT_NE(errors[0].args_map.count(key), 0U) << key;
+                EXPECT_EQ(errors[0].args_map.at(key), value) << key;
+            }
+        }
+        if (expectedStatus == ge::GRAPH_SUCCESS) {
+            EXPECT_TRUE(errors.empty());
+            EXPECT_EQ(ctx->GetTilingKey(), expectKey);
+            EXPECT_GT(ctx->GetBlockDim(), 0U);
+            auto* tiling = ctx->GetTilingData<ForeachMaximumScalarTilingData>();
+            ASSERT_NE(tiling, nullptr);
+            EXPECT_EQ(tiling->tensorCount, test.tensorCount);
+            const int64_t tensorElements = test.xShape.GetStorageShape().GetShapeSize();
+            EXPECT_EQ(tiling->totalElements, tensorElements * test.tensorCount);
+            EXPECT_GT(tiling->needCoreNum, 0);
+            EXPECT_EQ(tiling->needCoreNum, static_cast<int32_t>(ctx->GetBlockDim()));
+            EXPECT_LE(static_cast<uint64_t>(tiling->needCoreNum), test.coreCount);
+            for (uint32_t i = 0; i < test.tensorCount; ++i) {
+                EXPECT_EQ(tiling->tensorElements[i], tensorElements);
+            }
+            auto* workspace = ctx->GetWorkspaceSizes(1);
+            ASSERT_NE(workspace, nullptr);
+            EXPECT_GT(workspace[0], 0U);
         }
     }
-    if (expectedStatus == ge::GRAPH_SUCCESS) {
-        EXPECT_TRUE(errors.empty());
-        EXPECT_EQ(ctx->GetTilingKey(), expectKey);
-        EXPECT_GT(ctx->GetBlockDim(), 0U);
-        auto* tiling = ctx->GetTilingData<ForeachMaximumScalarTilingData>();
-        ASSERT_NE(tiling, nullptr);
-        EXPECT_EQ(tiling->tensorCount, test.tensorCount);
-        EXPECT_EQ(tiling->totalElements, test.xShape.GetStorageShape().GetShapeSize() * test.tensorCount);
-    }
-}
 
-static void DoCase(std::initializer_list<int64_t> xShape, ge::DataType inputDt, uint64_t expectKey)
-{
-    TilingCase test;
-    test.xShape = {xShape, xShape};
-    test.yShape = {xShape, xShape};
-    test.inputDt = inputDt;
-    test.outputDt = inputDt;
-    test.scalarDt = inputDt == ge::DT_BF16 ? ge::DT_FLOAT : inputDt;
-    RunCase(test, ge::GRAPH_SUCCESS, expectKey);
-}
+    static void DoCase(std::initializer_list<int64_t> xShape, ge::DataType inputDt, uint64_t expectKey)
+    {
+        TilingCase test;
+        test.xShape = {xShape, xShape};
+        test.yShape = {xShape, xShape};
+        test.inputDt = inputDt;
+        test.outputDt = inputDt;
+        test.scalarDt = inputDt == ge::DT_BF16 ? ge::DT_FLOAT : inputDt;
+        RunCase(test, ge::GRAPH_SUCCESS, expectKey);
+    }
+};
 
 TEST_F(ForeachMaximumScalarTilingTest, foreach_maximum_scalar_float32)
 {

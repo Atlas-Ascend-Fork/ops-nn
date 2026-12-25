@@ -51,7 +51,7 @@ static void InitPlatForm(fe::PlatFormInfos& platFormInfo, map<string, string>& s
 }
 
 static void DoTilingCase(std::initializer_list<int64_t>& inputShape, ge::DataType inputDtype, ge::Format inputFormat,
-                         const string& adamMode)
+                         const string& adamMode, ge::graphStatus expectStatus = ge::GRAPH_SUCCESS)
 {
     fe::PlatFormInfos platFormInfo;
     map<string, string> socInfos;
@@ -111,7 +111,7 @@ static void DoTilingCase(std::initializer_list<int64_t>& inputShape, ge::DataTyp
     tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
     tiling_context->GetPlatformInfo()->SetPlatformRes("version", socVersion);
 
-    EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tiling_func(tiling_context), expectStatus);
 }
 
 TEST_F(TestApplyAdamV2Tiling, tiling_float32_adam)
@@ -199,4 +199,171 @@ TEST_F(TestApplyAdamV2Tiling, validation_reports_specific_error_once)
         ASSERT_EQ(reports.size(), 1U);
         EXPECT_EQ(reports[0].error_id, expectedCodes[scenario]);
     }
+}
+
+TEST_F(TestApplyAdamV2Tiling, tiling_null_context_rejected)
+{
+    auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("ApplyAdamV2");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->tiling, nullptr);
+    EXPECT_EQ(impl->tiling(nullptr), ge::GRAPH_FAILED);
+}
+
+TEST_F(TestApplyAdamV2Tiling, empty_tensor_shape)
+{
+    std::initializer_list<int64_t> inputShape = {0, 4};
+    DoTilingCase(inputShape, ge::DT_FLOAT, ge::FORMAT_ND, "adam");
+}
+
+TEST_F(TestApplyAdamV2Tiling, rank_nine_rejected)
+{
+    std::initializer_list<int64_t> inputShape = {1, 1, 1, 1, 1, 1, 1, 1, 1};
+    DoTilingCase(inputShape, ge::DT_FLOAT, ge::FORMAT_ND, "adam", ge::GRAPH_FAILED);
+}
+
+TEST_F(TestApplyAdamV2Tiling, negative_dimension_rejected)
+{
+    std::initializer_list<int64_t> inputShape = {-1, 4};
+    DoTilingCase(inputShape, ge::DT_FLOAT, ge::FORMAT_ND, "adam", ge::GRAPH_FAILED);
+}
+
+TEST_F(TestApplyAdamV2Tiling, invalid_adam_mode_rejected)
+{
+    std::initializer_list<int64_t> inputShape = {4, 4};
+    DoTilingCase(inputShape, ge::DT_FLOAT, ge::FORMAT_ND, "invalid_mode", ge::GRAPH_FAILED);
+}
+
+TEST_F(TestApplyAdamV2Tiling, invalid_config_core_zero_rejected)
+{
+    gert::StorageShape tensor = {{2, 3}, {2, 3}};
+    gert::StorageShape scalar = {{1}, {1}};
+    std::vector<gert::StorageShape*> inputs(12, &scalar);
+    for (size_t i : {0, 1, 2, 7}) {
+        inputs[i] = &tensor;
+    }
+    uint64_t compileInfo = 0;
+    auto data = gert::TilingData::CreateCap(8192);
+    auto workspace = gert::ContinuousVector::Create<size_t>(1);
+    fe::PlatFormInfos platform;
+    ASSERT_TRUE(platform.Init());
+    gert::TilingContextFaker builder;
+    builder.SetOpType("ApplyAdamV2")
+        .NodeIoNum(12, 3)
+        .IrInstanceNum({1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1})
+        .InputShapes(inputs)
+        .OutputShapes({&tensor, &tensor, &tensor})
+        .CompileInfo(&compileInfo)
+        .PlatformInfo(&platform)
+        .TilingData(data.get())
+        .Workspace(reinterpret_cast<gert::ContinuousVector*>(workspace.get()));
+    for (size_t i = 0; i < inputs.size(); ++i) {
+        builder.NodeInputTd(i, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND);
+    }
+    for (size_t i = 0; i < 3; ++i) {
+        builder.NodeOutputTd(i, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND);
+    }
+    auto holder = builder.Build();
+    auto* context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(context, nullptr);
+    optiling::ApplyAdamV2Tiling tiling(context);
+    tiling.SetCompileInfo(0, 245760, 0);
+    EXPECT_EQ(tiling.RunTiling(), ge::GRAPH_FAILED);
+}
+
+TEST_F(TestApplyAdamV2Tiling, output_shape_mismatch_rejected)
+{
+    gert::StorageShape tensor = {{2, 3}, {2, 3}};
+    gert::StorageShape outShape = {{3, 2}, {3, 2}};
+    gert::StorageShape scalar = {{1}, {1}};
+    std::vector<gert::StorageShape*> inputs(12, &scalar);
+    for (size_t i : {0, 1, 2, 7}) {
+        inputs[i] = &tensor;
+    }
+    uint64_t compileInfo = 0;
+    auto data = gert::TilingData::CreateCap(8192);
+    auto workspace = gert::ContinuousVector::Create<size_t>(1);
+    fe::PlatFormInfos platform;
+    ASSERT_TRUE(platform.Init());
+    gert::TilingContextFaker builder;
+    builder.SetOpType("ApplyAdamV2")
+        .NodeIoNum(12, 3)
+        .IrInstanceNum({1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1})
+        .InputShapes(inputs)
+        .OutputShapes({&outShape, &tensor, &tensor})
+        .CompileInfo(&compileInfo)
+        .PlatformInfo(&platform)
+        .TilingData(data.get())
+        .Workspace(reinterpret_cast<gert::ContinuousVector*>(workspace.get()));
+    for (size_t i = 0; i < inputs.size(); ++i) {
+        builder.NodeInputTd(i, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND);
+    }
+    for (size_t i = 0; i < 3; ++i) {
+        builder.NodeOutputTd(i, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND);
+    }
+    auto holder = builder.Build();
+    auto* context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(context, nullptr);
+    optiling::ApplyAdamV2Tiling tiling(context);
+    tiling.SetCompileInfo(64, 245760, 0);
+    EXPECT_EQ(tiling.RunTiling(), ge::GRAPH_FAILED);
+}
+
+TEST_F(TestApplyAdamV2Tiling, output_dtype_mismatch_rejected)
+{
+    gert::StorageShape tensor = {{2, 3}, {2, 3}};
+    gert::StorageShape scalar = {{1}, {1}};
+    std::vector<gert::StorageShape*> inputs(12, &scalar);
+    for (size_t i : {0, 1, 2, 7}) {
+        inputs[i] = &tensor;
+    }
+    uint64_t compileInfo = 0;
+    auto data = gert::TilingData::CreateCap(8192);
+    auto workspace = gert::ContinuousVector::Create<size_t>(1);
+    fe::PlatFormInfos platform;
+    ASSERT_TRUE(platform.Init());
+    gert::TilingContextFaker builder;
+    builder.SetOpType("ApplyAdamV2")
+        .NodeIoNum(12, 3)
+        .IrInstanceNum({1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1})
+        .InputShapes(inputs)
+        .OutputShapes({&tensor, &tensor, &tensor})
+        .CompileInfo(&compileInfo)
+        .PlatformInfo(&platform)
+        .TilingData(data.get())
+        .Workspace(reinterpret_cast<gert::ContinuousVector*>(workspace.get()));
+    for (size_t i = 0; i < inputs.size(); ++i) {
+        builder.NodeInputTd(i, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND);
+    }
+    builder.NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND);
+    for (size_t i = 1; i < 3; ++i) {
+        builder.NodeOutputTd(i, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND);
+    }
+    auto holder = builder.Build();
+    auto* context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(context, nullptr);
+    optiling::ApplyAdamV2Tiling tiling(context);
+    tiling.SetCompileInfo(64, 245760, 0);
+    EXPECT_EQ(tiling.RunTiling(), ge::GRAPH_FAILED);
+}
+
+TEST_F(TestApplyAdamV2Tiling, tiling_parse_success)
+{
+    auto* opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl("ApplyAdamV2");
+    ASSERT_NE(opImpl, nullptr);
+    ASSERT_NE(opImpl->tiling_parse, nullptr);
+
+    fe::PlatFormInfos platformInfo;
+    ASSERT_TRUE(platformInfo.Init());
+    optiling::ApplyAdamV2CompileInfo compileInfo{};
+    std::string compileInfoString = R"({"hardware_info": {"UB_SIZE": 245760, "CORE_NUM": 64}})";
+    std::vector<char> compileInfoBuffer(compileInfoString.begin(), compileInfoString.end());
+    compileInfoBuffer.push_back('\0');
+    auto holder = gert::KernelRunContextFaker()
+                      .KernelIONum(2, 1)
+                      .Inputs({compileInfoBuffer.data(), &platformInfo})
+                      .Outputs({&compileInfo})
+                      .Build();
+    auto* parseContext = holder.GetContext<gert::TilingParseContext>();
+    ASSERT_NE(parseContext, nullptr);
+    EXPECT_EQ(opImpl->tiling_parse(holder.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
 }

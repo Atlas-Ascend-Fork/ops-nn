@@ -288,3 +288,29 @@ TEST_F(l2_max_unpool3d_test, case_padding_size4)
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
+
+TEST_F(l2_max_unpool3d_test, success_ncdhw_5d)
+{
+    auto selfDesc = TensorDesc({1, 1, 1, 2, 2}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto indicesDesc = TensorDesc({1, 1, 1, 2, 2}, ACL_INT64, ACL_FORMAT_ND).ValueRange(0, 4);
+    auto outputSize = IntArrayDesc(vector<int64_t>{1, 4, 4});
+    auto stride = IntArrayDesc(vector<int64_t>{1, 2, 2});
+    auto padding = IntArrayDesc(vector<int64_t>{0, 0, 0});
+    auto outDesc = TensorDesc({1, 1, 1, 4, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnMaxUnpool3d, INPUT(selfDesc, indicesDesc, outputSize, stride, padding), OUTPUT(outDesc));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACL_SUCCESS);
+}
+
+TEST_F(l2_max_unpool3d_test, success_cdhw_4d)
+{
+    auto selfDesc = TensorDesc({1, 1, 2, 2}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto indicesDesc = TensorDesc({1, 1, 2, 2}, ACL_INT32, ACL_FORMAT_ND).ValueRange(0, 4);
+    auto outputSize = IntArrayDesc(vector<int64_t>{1, 4, 4});
+    auto stride = IntArrayDesc(vector<int64_t>{1, 2, 2});
+    auto padding = IntArrayDesc(vector<int64_t>{0, 0, 0});
+    auto outDesc = TensorDesc({1, 1, 4, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnMaxUnpool3d, INPUT(selfDesc, indicesDesc, outputSize, stride, padding), OUTPUT(outDesc));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACL_SUCCESS);
+}

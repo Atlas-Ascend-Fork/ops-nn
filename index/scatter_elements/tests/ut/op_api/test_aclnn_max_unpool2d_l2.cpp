@@ -206,3 +206,47 @@ TEST_F(l2_max_unpool2d_test, case_complex128)
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
+
+TEST_F(l2_max_unpool2d_test, success_nchw_4d)
+{
+    auto selfDesc = TensorDesc({1, 1, 2, 2}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto indicesDesc = TensorDesc({1, 1, 2, 2}, ACL_INT64, ACL_FORMAT_NCHW).ValueRange(0, 4);
+    auto outputSize = IntArrayDesc(vector<int64_t>{4, 4});
+    auto outDesc = TensorDesc({1, 1, 4, 4}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto ut = OP_API_UT(aclnnMaxUnpool2d, INPUT(selfDesc, indicesDesc, outputSize), OUTPUT(outDesc));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACL_SUCCESS);
+}
+
+TEST_F(l2_max_unpool2d_test, success_chw_3d)
+{
+    auto selfDesc = TensorDesc({1, 2, 2}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto indicesDesc = TensorDesc({1, 2, 2}, ACL_INT32, ACL_FORMAT_ND).ValueRange(0, 4);
+    auto outputSize = IntArrayDesc(vector<int64_t>{4, 4});
+    auto outDesc = TensorDesc({1, 4, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnMaxUnpool2d, INPUT(selfDesc, indicesDesc, outputSize), OUTPUT(outDesc));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACL_SUCCESS);
+}
+
+TEST_F(l2_max_unpool2d_test, rejects_empty_spatial_dimension)
+{
+    auto selfDesc = TensorDesc({1, 1, 0, 2}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto indicesDesc = TensorDesc({1, 1, 0, 2}, ACL_INT64, ACL_FORMAT_NCHW);
+    auto outputSize = IntArrayDesc(vector<int64_t>{4, 4});
+    auto outDesc = TensorDesc({1, 1, 4, 4}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto ut = OP_API_UT(aclnnMaxUnpool2d, INPUT(selfDesc, indicesDesc, outputSize), OUTPUT(outDesc));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_max_unpool2d_test, rejects_too_small_output_size)
+{
+    auto selfDesc = TensorDesc({1, 1, 2, 2}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto indicesDesc = TensorDesc({1, 1, 2, 2}, ACL_INT64, ACL_FORMAT_NCHW);
+    auto outputSize = IntArrayDesc(vector<int64_t>{1, 1});
+    auto outDesc = TensorDesc({1, 1, 1, 1}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto ut = OP_API_UT(aclnnMaxUnpool2d, INPUT(selfDesc, indicesDesc, outputSize), OUTPUT(outDesc));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}

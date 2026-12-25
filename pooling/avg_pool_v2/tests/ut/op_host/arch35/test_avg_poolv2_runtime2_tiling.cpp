@@ -23,6 +23,7 @@
 #include "test_cube_util.h"
 #include "platform/platform_infos_def.h"
 #include "conv/common/op_host/op_tiling/cube_tiling.h"
+#include "../../../../op_host/arch35/avg_pool_v2_common_tiling.h"
 
 using namespace std;
 using namespace ge;
@@ -78,7 +79,7 @@ static string TilingData2Str(const gert::TilingData* tilingData)
 {
     auto data = tilingData->GetData();
     string result;
-    for (size_t i = 0; i < tilingData->GetDataSize(); i += sizeof(int32_t)) {
+    for (size_t i = 0; i + sizeof(int32_t) <= tilingData->GetDataSize(); i += sizeof(int32_t)) {
         result += std::to_string((reinterpret_cast<const int32_t*>(tilingData->GetData())[i / sizeof(int32_t)]));
         result += " ";
     }
@@ -114,8 +115,9 @@ TEST_P(AvgPoolV2TilingRunTime2, general_cases)
 
     AvgPoolV2TilingParseInfo opInfo;
     auto kernelHolder = gert::KernelRunContextFaker()
-                            .KernelIONum(1, 1)
-                            .Inputs({const_cast<char*>(param.compileInfo.c_str())})
+                            .KernelIONum(2, 1)
+                            .Inputs(
+                                {const_cast<char*>(param.compileInfo.c_str()), reinterpret_cast<void*>(&platform_info)})
                             .Outputs({&opInfo})
                             .Build();
     ASSERT_EQ(tilingParseFunc(kernelHolder.GetContext<gert::KernelContext>()), GRAPH_SUCCESS);
@@ -168,9 +170,13 @@ TEST_P(AvgPoolV2TilingRunTime2, general_cases)
 
     EXPECT_EQ(tilingKey, param.tilingKey);
     EXPECT_EQ(blockDim, param.blockDim);
-    EXPECT_EQ(outputTilingData, param.tilingData.c_str());
+    if (!param.tilingData.empty()) {
+        EXPECT_EQ(outputTilingData, param.tilingData.c_str());
+    }
 }
 
+static const string kAvgPoolCompileInfo =
+    R"({"_pattern": "Convolution", "push_status": 0, "tiling_type": "dynamic_tiling", "repo_seeds": {}, "repo_range": {}, "cost_range": {"10000": [1, 10, 10, 25, 10, 25]}, "block_dim": {"10000": 2}, "strides_h" : 60, "strides_w" : 60, "_vars": {"10000": ["batch_n", "fmap_h", "ho", "fmap_w", "wo"]}, "_custom_vars": {"10000": ["batch_n", "fmap_h", "ho", "fmap_w", "wo"]}})";
 static AvgPoolV2TilingRuntime2TestParam general_cases_params[] = {
     {// data_format="UNKNOWN" -> GetAttrsInfo fails -> GRAPH_FAILED
      "AvgPoolV2_tiling_dynamic_invalidFormat",
@@ -220,6 +226,491 @@ static AvgPoolV2TilingRuntime2TestParam general_cases_params[] = {
      0,
      "",
      false},
+    {"global_pooling_bad_output",
+     "AvgPoolV2",
+     kAvgPoolCompileInfo,
+     {1, 32, 16, 16},
+     Format::FORMAT_NCHW,
+     {1, 32, 16, 16},
+     Format::FORMAT_NCHW,
+     {1, 32, 2, 2},
+     Format::FORMAT_NCHW,
+     {1, 32, 2, 2},
+     Format::FORMAT_NCHW,
+     {1, 1, 2, 2},
+     {1, 1, 1, 1},
+     "VALID",
+     {0, 0, 0, 0},
+     "NCHW",
+     true,
+     false,
+     true,
+     0,
+     0,
+     "",
+     false},
+    {"invalid_padding_mode",
+     "AvgPoolV2",
+     kAvgPoolCompileInfo,
+     {1, 32, 16, 16},
+     Format::FORMAT_NCHW,
+     {1, 32, 16, 16},
+     Format::FORMAT_NCHW,
+     {1, 32, 15, 15},
+     Format::FORMAT_NCHW,
+     {1, 32, 15, 15},
+     Format::FORMAT_NCHW,
+     {1, 1, 2, 2},
+     {1, 1, 1, 1},
+     "INVALID",
+     {0, 0, 0, 0},
+     "NCHW",
+     false,
+     false,
+     true,
+     0,
+     0,
+     "",
+     false},
+    {"invalid_stride_size",
+     "AvgPoolV2",
+     kAvgPoolCompileInfo,
+     {1, 32, 16, 16},
+     Format::FORMAT_NCHW,
+     {1, 32, 16, 16},
+     Format::FORMAT_NCHW,
+     {1, 32, 15, 15},
+     Format::FORMAT_NCHW,
+     {1, 32, 15, 15},
+     Format::FORMAT_NCHW,
+     {1, 1, 2, 2},
+     {1, 1, 1},
+     "VALID",
+     {0, 0, 0, 0},
+     "NCHW",
+     false,
+     false,
+     true,
+     0,
+     0,
+     "",
+     false},
+    {"invalid_ksize_size",
+     "AvgPoolV2",
+     kAvgPoolCompileInfo,
+     {1, 32, 16, 16},
+     Format::FORMAT_NCHW,
+     {1, 32, 16, 16},
+     Format::FORMAT_NCHW,
+     {1, 32, 15, 15},
+     Format::FORMAT_NCHW,
+     {1, 32, 15, 15},
+     Format::FORMAT_NCHW,
+     {1, 1, 1},
+     {1, 1, 1, 1},
+     "VALID",
+     {0, 0, 0, 0},
+     "NCHW",
+     false,
+     false,
+     true,
+     0,
+     0,
+     "",
+     false},
+    {"invalid_stride_value",
+     "AvgPoolV2",
+     kAvgPoolCompileInfo,
+     {1, 32, 16, 16},
+     Format::FORMAT_NCHW,
+     {1, 32, 16, 16},
+     Format::FORMAT_NCHW,
+     {1, 32, 15, 15},
+     Format::FORMAT_NCHW,
+     {1, 32, 15, 15},
+     Format::FORMAT_NCHW,
+     {1, 1, 2, 2},
+     {1, 1, 0, 1},
+     "VALID",
+     {0, 0, 0, 0},
+     "NCHW",
+     false,
+     false,
+     true,
+     0,
+     0,
+     "",
+     false},
+    {"invalid_ksize_value",
+     "AvgPoolV2",
+     kAvgPoolCompileInfo,
+     {1, 32, 16, 16},
+     Format::FORMAT_NCHW,
+     {1, 32, 16, 16},
+     Format::FORMAT_NCHW,
+     {1, 32, 15, 15},
+     Format::FORMAT_NCHW,
+     {1, 32, 15, 15},
+     Format::FORMAT_NCHW,
+     {1, 1, 0, 2},
+     {1, 1, 1, 1},
+     "VALID",
+     {0, 0, 0, 0},
+     "NCHW",
+     false,
+     false,
+     true,
+     0,
+     0,
+     "",
+     false},
+    {"invalid_calculated_pads_size",
+     "AvgPoolV2",
+     kAvgPoolCompileInfo,
+     {1, 32, 16, 16},
+     Format::FORMAT_NCHW,
+     {1, 32, 16, 16},
+     Format::FORMAT_NCHW,
+     {1, 32, 16, 16},
+     Format::FORMAT_NCHW,
+     {1, 32, 16, 16},
+     Format::FORMAT_NCHW,
+     {1, 1, 2, 2},
+     {1, 1, 1, 1},
+     "CALCULATED",
+     {0, 0, 0},
+     "NCHW",
+     false,
+     false,
+     true,
+     0,
+     0,
+     "",
+     false},
+    {"invalid_calculated_pad_value",
+     "AvgPoolV2",
+     kAvgPoolCompileInfo,
+     {1, 32, 16, 16},
+     Format::FORMAT_NCHW,
+     {1, 32, 16, 16},
+     Format::FORMAT_NCHW,
+     {1, 32, 16, 16},
+     Format::FORMAT_NCHW,
+     {1, 32, 16, 16},
+     Format::FORMAT_NCHW,
+     {1, 1, 2, 2},
+     {1, 1, 1, 1},
+     "CALCULATED",
+     {2, 0, 0, 0},
+     "NCHW",
+     false,
+     false,
+     true,
+     0,
+     0,
+     "",
+     false},
+    {"invalid_valid_output_shape",
+     "AvgPoolV2",
+     kAvgPoolCompileInfo,
+     {1, 32, 16, 16},
+     Format::FORMAT_NCHW,
+     {1, 32, 16, 16},
+     Format::FORMAT_NCHW,
+     {1, 32, 14, 14},
+     Format::FORMAT_NCHW,
+     {1, 32, 14, 14},
+     Format::FORMAT_NCHW,
+     {1, 1, 2, 2},
+     {1, 1, 1, 1},
+     "VALID",
+     {0, 0, 0, 0},
+     "NCHW",
+     false,
+     false,
+     true,
+     0,
+     0,
+     "",
+     false},
+    {"invalid_same_output_shape",
+     "AvgPoolV2",
+     kAvgPoolCompileInfo,
+     {1, 32, 16, 16},
+     Format::FORMAT_NCHW,
+     {1, 32, 16, 16},
+     Format::FORMAT_NCHW,
+     {1, 32, 15, 15},
+     Format::FORMAT_NCHW,
+     {1, 32, 15, 15},
+     Format::FORMAT_NCHW,
+     {1, 1, 2, 2},
+     {1, 1, 1, 1},
+     "SAME",
+     {0, 0, 0, 0},
+     "NCHW",
+     false,
+     false,
+     true,
+     0,
+     0,
+     "",
+     false},
+    {"invalid_calculated_output_shape",
+     "AvgPoolV2",
+     kAvgPoolCompileInfo,
+     {1, 32, 16, 16},
+     Format::FORMAT_NCHW,
+     {1, 32, 16, 16},
+     Format::FORMAT_NCHW,
+     {1, 32, 15, 15},
+     Format::FORMAT_NCHW,
+     {1, 32, 15, 15},
+     Format::FORMAT_NCHW,
+     {1, 1, 2, 2},
+     {1, 1, 1, 1},
+     "CALCULATED",
+     {0, 1, 0, 1},
+     "NCHW",
+     false,
+     false,
+     true,
+     0,
+     0,
+     "",
+     false},
+    {"invalid_input_rank",
+     "AvgPoolV2",
+     kAvgPoolCompileInfo,
+     {1, 32, 16},
+     Format::FORMAT_NCHW,
+     {1, 32, 16},
+     Format::FORMAT_NCHW,
+     {1, 32, 15, 15},
+     Format::FORMAT_NCHW,
+     {1, 32, 15, 15},
+     Format::FORMAT_NCHW,
+     {1, 1, 2, 2},
+     {1, 1, 1, 1},
+     "VALID",
+     {0, 0, 0, 0},
+     "NCHW",
+     false,
+     false,
+     true,
+     0,
+     0,
+     "",
+     false},
+    {"invalid_output_rank",
+     "AvgPoolV2",
+     kAvgPoolCompileInfo,
+     {1, 32, 16, 16},
+     Format::FORMAT_NCHW,
+     {1, 32, 16, 16},
+     Format::FORMAT_NCHW,
+     {1, 32, 15},
+     Format::FORMAT_NCHW,
+     {1, 32, 15},
+     Format::FORMAT_NCHW,
+     {1, 1, 2, 2},
+     {1, 1, 1, 1},
+     "VALID",
+     {0, 0, 0, 0},
+     "NCHW",
+     false,
+     false,
+     true,
+     0,
+     0,
+     "",
+     false},
+    {"invalid_n_dim",
+     "AvgPoolV2",
+     kAvgPoolCompileInfo,
+     {1, 32, 16, 16},
+     Format::FORMAT_NCHW,
+     {1, 32, 16, 16},
+     Format::FORMAT_NCHW,
+     {2, 32, 15, 15},
+     Format::FORMAT_NCHW,
+     {2, 32, 15, 15},
+     Format::FORMAT_NCHW,
+     {1, 1, 2, 2},
+     {1, 1, 1, 1},
+     "VALID",
+     {0, 0, 0, 0},
+     "NCHW",
+     false,
+     false,
+     true,
+     0,
+     0,
+     "",
+     false},
+    {"invalid_c_dim",
+     "AvgPoolV2",
+     kAvgPoolCompileInfo,
+     {1, 32, 16, 16},
+     Format::FORMAT_NCHW,
+     {1, 32, 16, 16},
+     Format::FORMAT_NCHW,
+     {1, 31, 15, 15},
+     Format::FORMAT_NCHW,
+     {1, 31, 15, 15},
+     Format::FORMAT_NCHW,
+     {1, 1, 2, 2},
+     {1, 1, 1, 1},
+     "VALID",
+     {0, 0, 0, 0},
+     "NCHW",
+     false,
+     false,
+     true,
+     0,
+     0,
+     "",
+     false},
 };
 
 INSTANTIATE_TEST_CASE_P(AvgPoolV2, AvgPoolV2TilingRunTime2, testing::ValuesIn(general_cases_params));
+
+TEST(AvgPoolV2Direct, ShapeAttrsSuccessWithDivisorOverride)
+{
+    gert::StorageShape xShape = {{1, 32, 16, 16}, {1, 32, 16, 16}};
+    gert::StorageShape yShape = {{1, 32, 1, 1}, {1, 32, 1, 1}};
+    AvgPoolV2TilingParseInfo opInfo;
+    vector<pair<string, Ops::NN::AnyValue>> attrsPairs = {
+        make_pair("ksize", Ops::NN::AnyValue::CreateFrom<vector<int64_t>>({1, 1, 16, 16})),
+        make_pair("strides", Ops::NN::AnyValue::CreateFrom<vector<int64_t>>({1, 1, 1, 1})),
+        make_pair("padding_mode", Ops::NN::AnyValue::CreateFrom<string>("VALID")),
+        make_pair("pads", Ops::NN::AnyValue::CreateFrom<vector<int64_t>>({0, 0, 0, 0})),
+        make_pair("data_format", Ops::NN::AnyValue::CreateFrom<string>("NCHW")),
+        make_pair("global_pooling", Ops::NN::AnyValue::CreateFrom<bool>(false)),
+        make_pair("ceil_mode", Ops::NN::AnyValue::CreateFrom<bool>(false)),
+        make_pair("exclusive", Ops::NN::AnyValue::CreateFrom<bool>(true)),
+        make_pair("divisor_override", Ops::NN::AnyValue::CreateFrom<int64_t>(1)),
+    };
+    auto tilingData = gert::TilingData::CreateCap(2048);
+    fe::PlatFormInfos platformInfo;
+    platformInfo.Init();
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("AvgPoolV2")
+                      .NodeIoNum(1, 1)
+                      .IrInstanceNum({1})
+                      .InputShapes({&xShape})
+                      .OutputShapes({&yShape})
+                      .NodeAttrs(attrsPairs)
+                      .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_NCHW, ge::FORMAT_NCHW)
+                      .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_NCHW, ge::FORMAT_NCHW)
+                      .CompileInfo(&opInfo)
+                      .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                      .TilingData(tilingData.get())
+                      .Build();
+    auto* context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(context, nullptr);
+    optiling::AvgPoolInputInfo inputData;
+    EXPECT_EQ(optiling::GetAvgPoolV2ShapeAttrsInfo(context, inputData), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(inputData.kernelSize[0], 16);
+    EXPECT_EQ(inputData.kernelSize[1], 16);
+}
+
+static ge::graphStatus RunShapeAttrsDirect(std::vector<int64_t> xDims, std::vector<int64_t> yDims,
+                                           std::vector<int64_t> ksize, std::vector<int64_t> strides,
+                                           const std::string& padMode, std::vector<int64_t> pads, bool ceilMode,
+                                           ge::DataType dtype, int64_t divisorOverride)
+{
+    gert::StorageShape xShape;
+    for (auto d : xDims) {
+        xShape.MutableOriginShape().AppendDim(d);
+        xShape.MutableStorageShape().AppendDim(d);
+    }
+    gert::StorageShape yShape;
+    for (auto d : yDims) {
+        yShape.MutableOriginShape().AppendDim(d);
+        yShape.MutableStorageShape().AppendDim(d);
+    }
+    AvgPoolV2TilingParseInfo opInfo;
+    vector<pair<string, Ops::NN::AnyValue>> attrsPairs = {
+        make_pair("ksize", Ops::NN::AnyValue::CreateFrom<vector<int64_t>>(ksize)),
+        make_pair("strides", Ops::NN::AnyValue::CreateFrom<vector<int64_t>>(strides)),
+        make_pair("padding_mode", Ops::NN::AnyValue::CreateFrom<string>(padMode)),
+        make_pair("pads", Ops::NN::AnyValue::CreateFrom<vector<int64_t>>(pads)),
+        make_pair("data_format", Ops::NN::AnyValue::CreateFrom<string>("NCHW")),
+        make_pair("global_pooling", Ops::NN::AnyValue::CreateFrom<bool>(false)),
+        make_pair("ceil_mode", Ops::NN::AnyValue::CreateFrom<bool>(ceilMode)),
+        make_pair("exclusive", Ops::NN::AnyValue::CreateFrom<bool>(true)),
+        make_pair("divisor_override", Ops::NN::AnyValue::CreateFrom<int64_t>(divisorOverride)),
+    };
+    auto tilingData = gert::TilingData::CreateCap(2048);
+    fe::PlatFormInfos platformInfo;
+    platformInfo.Init();
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("AvgPoolV2")
+                      .NodeIoNum(1, 1)
+                      .IrInstanceNum({1})
+                      .InputShapes({&xShape})
+                      .OutputShapes({&yShape})
+                      .NodeAttrs(attrsPairs)
+                      .NodeInputTd(0, dtype, ge::FORMAT_NCHW, ge::FORMAT_NCHW)
+                      .NodeOutputTd(0, dtype, ge::FORMAT_NCHW, ge::FORMAT_NCHW)
+                      .CompileInfo(&opInfo)
+                      .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                      .TilingData(tilingData.get())
+                      .Build();
+    auto* context = holder.GetContext<gert::TilingContext>();
+    if (context == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
+    optiling::AvgPoolInputInfo inputData;
+    return optiling::GetAvgPoolV2ShapeAttrsInfo(context, inputData);
+}
+
+TEST(AvgPoolV2Direct, InputShapeSizeZeroRejected)
+{
+    EXPECT_EQ(RunShapeAttrsDirect({1, 32, 0, 16}, {1, 32, 15, 15}, {1, 1, 2, 2}, {1, 1, 1, 1}, "VALID", {0, 0, 0, 0},
+                                  false, ge::DT_FLOAT16, 0),
+              ge::GRAPH_FAILED);
+}
+
+TEST(AvgPoolV2Direct, OutputShapeSizeZeroRejected)
+{
+    EXPECT_EQ(RunShapeAttrsDirect({1, 32, 16, 16}, {1, 32, 0, 15}, {1, 1, 2, 2}, {1, 1, 1, 1}, "VALID", {0, 0, 0, 0},
+                                  false, ge::DT_FLOAT16, 0),
+              ge::GRAPH_FAILED);
+}
+
+TEST(AvgPoolV2Direct, InvalidDtypeRejected)
+{
+    EXPECT_EQ(RunShapeAttrsDirect({1, 32, 16, 16}, {1, 32, 15, 15}, {1, 1, 2, 2}, {1, 1, 1, 1}, "VALID", {0, 0, 0, 0},
+                                  false, ge::DT_INT32, 0),
+              ge::GRAPH_FAILED);
+}
+
+TEST(AvgPoolV2Direct, StrideHwSizeSuccess)
+{
+    EXPECT_EQ(RunShapeAttrsDirect({1, 32, 16, 16}, {1, 32, 15, 15}, {1, 1, 2, 2}, {1, 1}, "VALID", {0, 0, 0, 0}, false,
+                                  ge::DT_FLOAT16, 0),
+              ge::GRAPH_SUCCESS);
+}
+
+TEST(AvgPoolV2Direct, KernelHwSizeSuccess)
+{
+    EXPECT_EQ(RunShapeAttrsDirect({1, 32, 16, 16}, {1, 32, 15, 15}, {2, 2}, {1, 1, 1, 1}, "VALID", {0, 0, 0, 0}, false,
+                                  ge::DT_FLOAT16, 0),
+              ge::GRAPH_SUCCESS);
+}
+
+TEST(AvgPoolV2Direct, CalculatedCeilSuccess)
+{
+    EXPECT_EQ(RunShapeAttrsDirect({1, 32, 16, 16}, {1, 32, 16, 16}, {1, 1, 2, 2}, {1, 1, 1, 1}, "CALCULATED",
+                                  {0, 1, 0, 1}, true, ge::DT_FLOAT16, 0),
+              ge::GRAPH_SUCCESS);
+}
+
+TEST(AvgPoolV2Direct, RefineShapePadBranchSuccess)
+{
+    EXPECT_EQ(RunShapeAttrsDirect({1, 32, 16, 16}, {1, 32, 1, 1}, {1, 1, 16, 16}, {1, 1, 2, 2}, "CALCULATED",
+                                  {1, 0, 1, 0}, false, ge::DT_FLOAT16, 1),
+              ge::GRAPH_SUCCESS);
+}

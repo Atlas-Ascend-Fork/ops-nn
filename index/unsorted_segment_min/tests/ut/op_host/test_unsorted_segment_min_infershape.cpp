@@ -9,6 +9,7 @@
  */
 
 #include <gtest/gtest.h>
+#include "../../../op_graph/unsorted_segment_min_proto.h"
 #include <iostream>
 #include "log/log.h"
 #include "ut_op_common.h"
@@ -335,4 +336,10 @@ TEST_F(UnsortedSegmentMinInfershape, unsorted_segment_min_infershape_test_7)
                       .Build();
 
     ASSERT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
+}
+
+TEST(UnsortedSegmentMinProtoTest, ProtoConstruct)
+{
+    ge::op::UnsortedSegmentMin op("unsorted_segment_min_proto");
+    EXPECT_EQ(op.GetOpType(), "UnsortedSegmentMin");
 }

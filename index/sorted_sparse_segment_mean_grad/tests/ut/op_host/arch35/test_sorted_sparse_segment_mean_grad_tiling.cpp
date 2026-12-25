@@ -14,6 +14,7 @@
  */
 #include <iostream>
 #include <vector>
+#include "securec.h"
 #include "log/log.h"
 #include <gtest/gtest.h>
 #include "experiment/metadef/common/util/error_manager/error_manager.h"
@@ -65,7 +66,8 @@ static void RunTilingTest(gert::StorageShape xShape, gert::StorageShape sortedIn
                           ge::DataType segmentIdsDtype, ge::DataType yDtype, ge::DataType outputDim0Dtype,
                           int32_t outputDim0Value, bool expectSuccess,
                           std::vector<std::pair<size_t, std::unique_ptr<uint8_t[]>>>& constTensors,
-                          uint64_t ubBytes = 253952, uint64_t* tilingKey = nullptr)
+                          uint64_t ubBytes = 253952, uint64_t* tilingKey = nullptr, uint32_t* blockDim = nullptr,
+                          SortedSparseSegmentMeanGradSimtTilingData* tilingData = nullptr)
 {
     string compile_info_string = R"({
             "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
@@ -151,6 +153,17 @@ static void RunTilingTest(gert::StorageShape xShape, gert::StorageShape sortedIn
     }
     if (tilingKey != nullptr) {
         *tilingKey = tiling_context->GetTilingKey();
+    }
+    if (blockDim != nullptr) {
+        *blockDim = tiling_context->GetBlockDim();
+    }
+    if (tilingData != nullptr) {
+        auto* rawTilingData = tiling_context->GetRawTilingData();
+        ASSERT_NE(rawTilingData, nullptr);
+        ASSERT_GE(rawTilingData->GetDataSize(), sizeof(SortedSparseSegmentMeanGradSimtTilingData));
+        ASSERT_EQ(memcpy_s(tilingData, sizeof(SortedSparseSegmentMeanGradSimtTilingData), rawTilingData->GetData(),
+                           sizeof(SortedSparseSegmentMeanGradSimtTilingData)),
+                  EOK);
     }
 }
 
@@ -682,4 +695,50 @@ TEST_F(SortedSparseSegmentMeanGradTiling, sorted_sparse_tiling_workspace_null_fa
 TEST_F(SortedSparseSegmentMeanGradTiling, rejects_zero_platform_core_count)
 {
     RunSortedSparseNullCase(SortedSparseFakerOptions{}, "EZ9999", false, 0);
+}
+
+TEST_F(SortedSparseSegmentMeanGradTiling, inner_core_split_tiling)
+{
+    gert::StorageShape x = {{8, 128}, {8, 128}};
+    gert::StorageShape sortedIndices = {{8}, {8}};
+    gert::StorageShape preLocationIndices = {{8}, {8}};
+    gert::StorageShape segmentIds = {{8}, {8}};
+    gert::StorageShape outputDim0 = {{1}, {1}};
+    gert::StorageShape y = {{1, 128}, {1, 128}};
+    std::vector<std::pair<size_t, std::unique_ptr<uint8_t[]>>> constTensors;
+    uint64_t tilingKey = 0;
+    uint32_t blockDim = 0;
+    SortedSparseSegmentMeanGradSimtTilingData tilingData{};
+    RunTilingTest(x, sortedIndices, preLocationIndices, segmentIds, outputDim0, y, ge::DT_FLOAT, ge::DT_INT32,
+                  ge::DT_INT32, ge::DT_INT32, ge::DT_FLOAT, ge::DT_INT32, 1, true, constTensors, 253952, &tilingKey,
+                  &blockDim, &tilingData);
+    EXPECT_GT(tilingKey, 0U);
+    EXPECT_EQ(blockDim, 64U);
+    EXPECT_EQ(tilingData.innerCore, 64);
+    EXPECT_EQ(tilingData.perCoreInnerSize, 2);
+    EXPECT_EQ(tilingData.resCoreInnerSize, 0);
+}
+
+namespace {
+class TestableSortedSparseBase : public optiling::SortedSparseSegmentMeanGradBaseTiling {
+public:
+    using SortedSparseSegmentMeanGradBaseTiling::DoLibApiTiling;
+    using SortedSparseSegmentMeanGradBaseTiling::DoOpTiling;
+    using SortedSparseSegmentMeanGradBaseTiling::GetTilingKey;
+    using SortedSparseSegmentMeanGradBaseTiling::GetWorkspaceSize;
+    using SortedSparseSegmentMeanGradBaseTiling::IsCapable;
+    using SortedSparseSegmentMeanGradBaseTiling::PostTiling;
+    using SortedSparseSegmentMeanGradBaseTiling::SortedSparseSegmentMeanGradBaseTiling;
+};
+} // namespace
+
+TEST_F(SortedSparseSegmentMeanGradTiling, base_virtual_methods)
+{
+    TestableSortedSparseBase tiling(nullptr);
+    EXPECT_TRUE(tiling.IsCapable());
+    EXPECT_EQ(tiling.DoOpTiling(), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tiling.DoLibApiTiling(), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tiling.GetTilingKey(), 0U);
+    EXPECT_EQ(tiling.GetWorkspaceSize(), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tiling.PostTiling(), ge::GRAPH_SUCCESS);
 }

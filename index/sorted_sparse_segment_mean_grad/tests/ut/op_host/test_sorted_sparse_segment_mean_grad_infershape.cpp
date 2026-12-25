@@ -16,6 +16,7 @@
 #include "ut_op_common.h"
 #include "log/log.h"
 #include "exe_graph/runtime/storage_shape.h"
+#include "kernel_run_context_facker.h"
 
 using namespace ge;
 using namespace op;
@@ -564,3 +565,37 @@ TEST_F(SortedSparseSegmentMeanGradProtoTest, infer_shape_test_indices_unknown_ra
     // The check passes, and SubShape/Concatenate proceed to compute output
     ASSERT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_SUCCESS);
 }
+TEST_F(SortedSparseSegmentMeanGradProtoTest, ProtoConstruct)
+{
+    ge::op::SortedSparseSegmentMeanGrad op("sorted_sparse_segment_mean_grad_proto");
+    EXPECT_EQ(op.GetOpType(), "SortedSparseSegmentMeanGrad");
+}
+
+static void RunNullShapeCase(int inputIdx, bool nullOutput)
+{
+    auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("SortedSparseSegmentMeanGrad");
+    ASSERT_NE(impl, nullptr);
+    auto inferShapeFunc = impl->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+    gert::StorageShape xShape = {{8}, {8}};
+    gert::StorageShape idxShape = {{8}, {8}};
+    gert::StorageShape yShape = {};
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(5, 1)
+                      .IrInstanceNum({1, 1, 1, 1, 1})
+                      .InputShapes({&xShape, &idxShape, &idxShape, &idxShape, &idxShape})
+                      .OutputShapes({&yShape})
+                      .Build();
+    auto* context = holder.GetContext<gert::InferShapeContext>();
+    auto* kernelContext = holder.GetContext<gert::KernelContext>();
+    ASSERT_NE(kernelContext, nullptr);
+    if (nullOutput) {
+        kernelContext->GetOutput(0)->Set(nullptr, nullptr);
+    } else {
+        kernelContext->MutableInput(inputIdx)->Set(nullptr, nullptr);
+    }
+    EXPECT_EQ(inferShapeFunc(context), ge::GRAPH_FAILED);
+}
+
+TEST_F(SortedSparseSegmentMeanGradProtoTest, null_x_shape_rejected) { RunNullShapeCase(0, false); }
+TEST_F(SortedSparseSegmentMeanGradProtoTest, null_output_shape_rejected) { RunNullShapeCase(0, true); }

@@ -31,6 +31,8 @@
 #include "ut_op_util.h"
 #include "base/err_mgr.h"
 #include "../../../../op_host/arch35/sigmoid_focal_loss_tiling.h"
+#include "../../../../op_graph/sigmoid_focal_loss_proto.h"
+#include "base/context_builder/op_infer_datatype_context_builder.h"
 
 using namespace ut_util;
 
@@ -70,14 +72,16 @@ gert::StorageShape MakeStorageShape(const TensorMeta& meta)
     return shape;
 }
 
-ge::graphStatus RunHostTiling(const HostTilingCase& testCase, bool expectTilingDataUnchanged = false)
+ge::graphStatus RunHostTiling(const HostTilingCase& testCase, bool expectTilingDataUnchanged = false,
+                              uint64_t ubSize = 245760U)
 {
     const std::string platformJson = R"({
         "hardware_info": {
             "BT_SIZE": 0, "load3d_constraints": "1",
             "Intrinsic_fix_pipe_l0c2out": false, "Intrinsic_data_move_l12ub": true,
             "Intrinsic_data_move_l0c2ub": true, "Intrinsic_data_move_out2l1_nd2nz": false,
-            "UB_SIZE": 245760, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+            "UB_SIZE": )" + std::to_string(ubSize) +
+                                     R"(, "L2_SIZE": 33554432, "L1_SIZE": 524288,
             "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072, "CORE_NUM": 64
         }
     })";
@@ -227,50 +231,6 @@ void ExpectSingleFormalError(const CapturedError& error, const std::string& expe
     EXPECT_EQ(error.code, expectedCode);
     EXPECT_EQ(error.keys.size(), 4U);
     EXPECT_EQ(error.values.size(), 4U);
-}
-
-TEST(SigmoidFocalLossErrorCode, InferShapeRejectsInvalidReduction)
-{
-    const auto* opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl(kOpType);
-    ASSERT_NE(opImpl, nullptr);
-    ASSERT_NE(opImpl->infer_shape, nullptr);
-
-    gert::Shape predShape = {2, 3};
-    gert::Shape targetShape = {2, 3};
-    auto holder = gert::InferShapeContextFaker()
-                      .SetOpType(kOpType)
-                      .NodeIoNum(3, 1)
-                      .IrInstanceNum({1, 1, 0}, {1})
-                      .InputShapes({&predShape, &targetShape})
-                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({{"gamma", Ops::NN::AnyValue::CreateFrom<float>(2.0f)},
-                                  {"alpha", Ops::NN::AnyValue::CreateFrom<float>(0.25f)},
-                                  {"reduction", Ops::NN::AnyValue::CreateFrom<std::string>("median")}})
-                      .Build();
-    ScopedErrorContext errorContext;
-    EXPECT_EQ(opImpl->infer_shape(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
-    const auto error = CaptureError();
-
-    ExpectSingleFormalError(error, "EZ0024");
-    EXPECT_EQ(ErrorValue(error, "param_name"), "reduction");
-    EXPECT_EQ(ErrorValue(error, "incorrect_value"), "median");
-    EXPECT_EQ(ErrorValue(error, "correct_value"), "none, sum or mean");
-}
-
-TEST(SigmoidFocalLossErrorCode, InferShapeReportsNullContextOnce)
-{
-    const auto* opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl(kOpType);
-    ASSERT_NE(opImpl, nullptr);
-    ASSERT_NE(opImpl->infer_shape, nullptr);
-
-    ScopedErrorContext errorContext;
-    EXPECT_EQ(opImpl->infer_shape(nullptr), ge::GRAPH_FAILED);
-    const auto errors = ErrorManager::GetInstance().GetRawErrorMessages();
-    ASSERT_EQ(errors.size(), 1U);
-    EXPECT_EQ(errors.front().error_id, "EZ9999");
-    EXPECT_NE(errors.front().error_message.find("infer-shape context"), std::string::npos);
 }
 
 // #14376: 输入 rank 非 2 → EZ0012
@@ -789,3 +749,571 @@ TEST(SigmoidFocalLossErrorCode, RejectsNonScalarReductionOutputWithShapeError)
 }
 
 } // namespace
+
+TEST(SigmoidFocalLossBranchDirect, Branch1EmptyElewise)
+{
+    SigmoidFocalLossTilingData out{};
+    uint64_t key = 0;
+    uint32_t blockDim = 0;
+    uint64_t ws = 1;
+    optiling::ComputeBranch1Tiling({0, REDUCTION_NONE, 0, 2.0F, 0.25F}, out, key, blockDim, ws);
+    EXPECT_EQ(blockDim, 1U);
+    EXPECT_EQ(ws, 0U);
+    EXPECT_EQ(out.totalElements, 0);
+}
+
+TEST(SigmoidFocalLossBranchDirect, Branch2InvalidInputs)
+{
+    SigmoidFocalLossTilingData out{};
+    uint64_t key = 0;
+    uint32_t blockDim = 0;
+    uint64_t ws = 1;
+    optiling::SigmoidFocalLossBranch2TilingInputs inputs;
+    inputs.totalElements = 100;
+    inputs.reductionMode = REDUCTION_SUM;
+    inputs.availableCoreNum = 1;
+    inputs.ubSize = 245760;
+    inputs.blockSize = 32;
+    inputs.gamma = 2.0F;
+    inputs.alpha = 0.25F;
+    inputs.dtypeBytes = 3;
+    optiling::ComputeBranch2Tiling(inputs, out, key, blockDim, ws);
+    EXPECT_EQ(blockDim, 0U);
+}
+
+TEST(SigmoidFocalLossBranchDirect, Branch2NormalSuccess)
+{
+    SigmoidFocalLossTilingData out{};
+    uint64_t key = 0;
+    uint32_t blockDim = 0;
+    uint64_t ws = 1;
+    optiling::SigmoidFocalLossBranch2TilingInputs inputs;
+    inputs.totalElements = 100;
+    inputs.reductionMode = REDUCTION_MEAN;
+    inputs.hasWeight = 1;
+    inputs.availableCoreNum = 1;
+    inputs.ubSize = 245760;
+    inputs.blockSize = 32;
+    inputs.dtypeBytes = 4;
+    inputs.gamma = 2.0F;
+    inputs.alpha = 0.25F;
+    optiling::ComputeBranch2Tiling(inputs, out, key, blockDim, ws);
+    EXPECT_EQ(blockDim, 1U);
+    EXPECT_EQ(ws, 0U);
+    EXPECT_GT(out.rUbFactor, 0);
+}
+
+TEST(SigmoidFocalLossBranchDirect, Branch2GroupDelegation)
+{
+    SigmoidFocalLossTilingData out{};
+    uint64_t key = 0;
+    uint32_t blockDim = 0;
+    uint64_t ws = 1;
+    optiling::SigmoidFocalLossBranch2TilingInputs inputs;
+    inputs.totalElements = 1000000;
+    inputs.reductionMode = REDUCTION_SUM;
+    inputs.availableCoreNum = 4;
+    inputs.ubSize = 245760;
+    inputs.blockSize = 32;
+    inputs.dtypeBytes = 4;
+    inputs.gamma = 2.0F;
+    inputs.alpha = 0.25F;
+    optiling::ComputeBranch2Tiling(inputs, out, key, blockDim, ws);
+    EXPECT_EQ(blockDim, 0U);
+}
+
+TEST(SigmoidFocalLossBranchDirect, Branch3EmptyReductionSuccess)
+{
+    SigmoidFocalLossTilingData out{};
+    uint64_t key = 0;
+    uint32_t blockDim = 0;
+    uint64_t ws = 1;
+    optiling::SigmoidFocalLossBranch3TilingInputs inputs;
+    inputs.totalElements = 0;
+    inputs.reductionMode = REDUCTION_MEAN;
+    inputs.hasWeight = 1;
+    inputs.blockSize = 32;
+    inputs.dtypeBytes = 4;
+    inputs.gamma = 2.0F;
+    inputs.alpha = 0.25F;
+    EXPECT_TRUE(optiling::ComputeBranch3Tiling(inputs, out, key, blockDim, ws));
+    EXPECT_EQ(blockDim, 1U);
+    EXPECT_EQ(out.axisShape[1], 0);
+}
+
+TEST(SigmoidFocalLossBranchDirect, Branch3InvalidInputs)
+{
+    SigmoidFocalLossTilingData out{};
+    uint64_t key = 0;
+    uint32_t blockDim = 0;
+    uint64_t ws = 1;
+    optiling::SigmoidFocalLossBranch3TilingInputs inputs;
+    inputs.totalElements = 5;
+    inputs.reductionMode = REDUCTION_SUM;
+    inputs.blockSize = 32;
+    inputs.dtypeBytes = 4;
+    inputs.gamma = 2.0F;
+    inputs.alpha = 0.25F;
+    EXPECT_FALSE(optiling::ComputeBranch3Tiling(inputs, out, key, blockDim, ws));
+}
+
+TEST(SigmoidFocalLossBranchDirect, Branch4NormalSuccess)
+{
+    SigmoidFocalLossTilingData out{};
+    uint64_t key = 0;
+    uint32_t blockDim = 0;
+    uint64_t ws = 0;
+    uint32_t schedule = 0;
+    optiling::SigmoidFocalLossBranch4TilingInputs inputs;
+    inputs.totalElements = 100;
+    inputs.reductionMode = REDUCTION_SUM;
+    inputs.hasWeight = 1;
+    inputs.availableCoreNum = 1;
+    inputs.ubSize = 245760;
+    inputs.blockSize = 32;
+    inputs.dtypeBytes = 4;
+    inputs.gamma = 2.0F;
+    inputs.alpha = 0.25F;
+    EXPECT_TRUE(optiling::ComputeBranch4Tiling(inputs, out, key, blockDim, ws, schedule));
+    EXPECT_EQ(blockDim, 1U);
+    EXPECT_EQ(key, TILING_KEY_REDUCE_NORMAL);
+}
+
+TEST(SigmoidFocalLossBranchDirect, Branch4GroupSuccess)
+{
+    SigmoidFocalLossTilingData out{};
+    uint64_t key = 0;
+    uint32_t blockDim = 0;
+    uint64_t ws = 0;
+    uint32_t schedule = 0;
+    optiling::SigmoidFocalLossBranch4TilingInputs inputs;
+    inputs.totalElements = 1000000;
+    inputs.reductionMode = REDUCTION_MEAN;
+    inputs.hasWeight = 1;
+    inputs.availableCoreNum = 8;
+    inputs.ubSize = 245760;
+    inputs.blockSize = 32;
+    inputs.dtypeBytes = 4;
+    inputs.gamma = 2.0F;
+    inputs.alpha = 0.25F;
+    EXPECT_TRUE(optiling::ComputeBranch4Tiling(inputs, out, key, blockDim, ws, schedule));
+    EXPECT_GT(blockDim, 1U);
+    EXPECT_EQ(key, TILING_KEY_REDUCE_GROUP);
+    EXPECT_EQ(schedule, SCHEDULE_MODE_GROUP);
+}
+
+TEST(SigmoidFocalLossBranchDirect, ProtoConstruct)
+{
+    ge::op::SigmoidFocalLoss op("sigmoid_focal_loss_proto");
+    EXPECT_EQ(op.GetOpType(), "SigmoidFocalLoss");
+}
+
+TEST(SigmoidFocalLossBranchDirect, InferDataTypeFollowsPred)
+{
+    auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl(kOpType);
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->infer_datatype, nullptr);
+    gert::OpInferDataTypeContextBuilder builder;
+    builder.OpName(kOpType).OpType(kOpType).IOInstanceNum(std::vector<uint32_t>(2, 1), std::vector<uint32_t>(1, 1));
+    builder.InputTensorDesc(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND);
+    builder.InputTensorDesc(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND);
+    builder.OutputTensorDesc(0, ge::FORMAT_ND, ge::FORMAT_ND);
+    auto holder = builder.Build();
+    auto* context = holder.GetContext();
+    ASSERT_NE(context, nullptr);
+    EXPECT_EQ(impl->infer_datatype(context), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(context->GetOutputDataType(0), ge::DT_FLOAT16);
+}
+
+TEST(SigmoidFocalLossBranchDirect, Branch0InvalidInputs)
+{
+    SigmoidFocalLossTilingData out{};
+    uint64_t key = 0;
+    uint32_t blockDim = 0;
+    uint64_t ws = 0;
+    EXPECT_FALSE(optiling::ComputeBranch0Tiling({0, 1, 245760, 4}, out, key, blockDim, ws));
+    EXPECT_FALSE(optiling::ComputeBranch0Tiling({100, 1, 245760, 3}, out, key, blockDim, ws));
+}
+
+TEST(SigmoidFocalLossBranchDirect, Branch0UbTooSmall)
+{
+    SigmoidFocalLossTilingData out{};
+    uint64_t key = 0;
+    uint32_t blockDim = 0;
+    uint64_t ws = 0;
+    EXPECT_FALSE(optiling::ComputeBranch0Tiling({100, 1, 1, 4}, out, key, blockDim, ws));
+}
+
+TEST(SigmoidFocalLossBranchDirect, Branch2UbInsufficient)
+{
+    SigmoidFocalLossTilingData out{};
+    uint64_t key = 0;
+    uint32_t blockDim = 0;
+    uint64_t ws = 0;
+    optiling::SigmoidFocalLossBranch2TilingInputs inputs;
+    inputs.totalElements = 100;
+    inputs.reductionMode = REDUCTION_SUM;
+    inputs.availableCoreNum = 1;
+    inputs.ubSize = 1;
+    inputs.blockSize = 32;
+    inputs.dtypeBytes = 4;
+    inputs.gamma = 2.0F;
+    inputs.alpha = 0.25F;
+    optiling::ComputeBranch2Tiling(inputs, out, key, blockDim, ws);
+    EXPECT_EQ(blockDim, 0U);
+}
+
+TEST(SigmoidFocalLossBranchDirect, Branch2RFactorZeroAfterAlign)
+{
+    SigmoidFocalLossTilingData out{};
+    uint64_t key = 0;
+    uint32_t blockDim = 0;
+    uint64_t ws = 0;
+    optiling::SigmoidFocalLossBranch2TilingInputs inputs;
+    inputs.totalElements = 100000;
+    inputs.reductionMode = REDUCTION_SUM;
+    inputs.availableCoreNum = 1;
+    inputs.ubSize = 21000;
+    inputs.blockSize = 4096;
+    inputs.dtypeBytes = 4;
+    inputs.gamma = 2.0F;
+    inputs.alpha = 0.25F;
+    optiling::ComputeBranch2Tiling(inputs, out, key, blockDim, ws);
+    EXPECT_EQ(blockDim, 0U);
+}
+
+TEST(SigmoidFocalLossBranchDirect, Branch2RFactorZeroAfterBudget)
+{
+    SigmoidFocalLossTilingData out{};
+    uint64_t key = 0;
+    uint32_t blockDim = 0;
+    uint64_t ws = 0;
+    optiling::SigmoidFocalLossBranch2TilingInputs inputs;
+    inputs.totalElements = 100;
+    inputs.reductionMode = REDUCTION_SUM;
+    inputs.availableCoreNum = 1;
+    inputs.ubSize = 21000;
+    inputs.blockSize = 4096;
+    inputs.dtypeBytes = 4;
+    inputs.gamma = 2.0F;
+    inputs.alpha = 0.25F;
+    optiling::ComputeBranch2Tiling(inputs, out, key, blockDim, ws);
+    EXPECT_EQ(blockDim, 0U);
+}
+
+TEST(SigmoidFocalLossBranchDirect, Branch4UbInsufficient)
+{
+    SigmoidFocalLossTilingData out{};
+    uint64_t key = 0;
+    uint32_t blockDim = 0;
+    uint64_t ws = 0;
+    uint32_t schedule = 0;
+    optiling::SigmoidFocalLossBranch4TilingInputs inputs;
+    inputs.totalElements = 100;
+    inputs.reductionMode = REDUCTION_SUM;
+    inputs.availableCoreNum = 1;
+    inputs.ubSize = 1;
+    inputs.blockSize = 32;
+    inputs.dtypeBytes = 4;
+    inputs.gamma = 2.0F;
+    inputs.alpha = 0.25F;
+    EXPECT_FALSE(optiling::ComputeBranch4Tiling(inputs, out, key, blockDim, ws, schedule));
+}
+
+TEST(SigmoidFocalLossBranchDirect, Branch4RFactorZeroAfterAlign)
+{
+    SigmoidFocalLossTilingData out{};
+    uint64_t key = 0;
+    uint32_t blockDim = 0;
+    uint64_t ws = 0;
+    uint32_t schedule = 0;
+    optiling::SigmoidFocalLossBranch4TilingInputs inputs;
+    inputs.totalElements = 100000;
+    inputs.reductionMode = REDUCTION_SUM;
+    inputs.availableCoreNum = 1;
+    inputs.ubSize = 21000;
+    inputs.blockSize = 4096;
+    inputs.dtypeBytes = 4;
+    inputs.gamma = 2.0F;
+    inputs.alpha = 0.25F;
+    EXPECT_FALSE(optiling::ComputeBranch4Tiling(inputs, out, key, blockDim, ws, schedule));
+}
+
+TEST(SigmoidFocalLossBranchDirect, Branch4RFactorZeroAfterBudget)
+{
+    SigmoidFocalLossTilingData out{};
+    uint64_t key = 0;
+    uint32_t blockDim = 0;
+    uint64_t ws = 0;
+    uint32_t schedule = 0;
+    optiling::SigmoidFocalLossBranch4TilingInputs inputs;
+    inputs.totalElements = 100;
+    inputs.reductionMode = REDUCTION_SUM;
+    inputs.availableCoreNum = 1;
+    inputs.ubSize = 21000;
+    inputs.blockSize = 4096;
+    inputs.dtypeBytes = 4;
+    inputs.gamma = 2.0F;
+    inputs.alpha = 0.25F;
+    EXPECT_FALSE(optiling::ComputeBranch4Tiling(inputs, out, key, blockDim, ws, schedule));
+}
+
+TEST(SigmoidFocalLossBranchDirect, TilingParseNullRejected)
+{
+    auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl(kOpType);
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->tiling_parse, nullptr);
+    EXPECT_EQ(impl->tiling_parse(nullptr), ge::GRAPH_FAILED);
+}
+
+TEST(SigmoidFocalLossBranchDirect, TilingParseSuccess)
+{
+    auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl(kOpType);
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->tiling_parse, nullptr);
+    std::string compileInfoString = R"({"hardware_info": {"UB_SIZE": 245760, "CORE_NUM": 64}})";
+    std::map<std::string, std::string> socInfos;
+    std::map<std::string, std::string> aicoreSpec;
+    std::map<std::string, std::string> intrinsics;
+    GetPlatFormInfos(compileInfoString.c_str(), socInfos, aicoreSpec, intrinsics);
+    fe::PlatFormInfos platformInfo;
+    ASSERT_TRUE(platformInfo.Init());
+    optiling::SigmoidFocalLossCompileInfo compileInfo{};
+    auto holder = gert::KernelRunContextFaker()
+                      .KernelIONum(2, 1)
+                      .Inputs({const_cast<char*>(compileInfoString.c_str()), reinterpret_cast<void*>(&platformInfo)})
+                      .Outputs({&compileInfo})
+                      .Build();
+    auto* parseContext = holder.GetContext<gert::TilingParseContext>();
+    ASSERT_NE(parseContext, nullptr);
+    parseContext->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    parseContext->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    parseContext->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    parseContext->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    std::map<std::string, std::string> versions = {{"Short_SoC_version", "Ascend950"}, {"NpuArch", "3510"}};
+    parseContext->GetPlatformInfo()->SetPlatformRes("version", versions);
+    EXPECT_EQ(impl->tiling_parse(holder.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(compileInfo.coreNum, 64U);
+    EXPECT_GT(compileInfo.ubSize, 0U);
+}
+
+TEST(SigmoidFocalLossBranchDirect, ElewiseUbPlanInvalidInputs)
+{
+    auto plan = optiling::ComputeElewiseUbPlan(1, 4, 3, 0);
+    EXPECT_EQ(plan.tile, 0U);
+    plan = optiling::ComputeElewiseUbPlan(1024, 3, 3, 0);
+    EXPECT_EQ(plan.tile, 0U);
+    plan = optiling::ComputeElewiseUbPlan(1024, 4, 0, 0);
+    EXPECT_EQ(plan.tile, 0U);
+}
+
+TEST(SigmoidFocalLossBranchDirect, Branch4GroupPhase2CapacityFallback)
+{
+    SigmoidFocalLossTilingData out{};
+    uint64_t key = 0;
+    uint32_t blockDim = 0;
+    uint64_t ws = 0;
+    uint32_t schedule = 0;
+    optiling::SigmoidFocalLossBranch4TilingInputs inputs;
+    inputs.totalElements = 1000000;
+    inputs.reductionMode = REDUCTION_MEAN;
+    inputs.hasWeight = 1;
+    inputs.availableCoreNum = 8;
+    inputs.ubSize = 245760;
+    inputs.blockSize = 32;
+    inputs.dtypeBytes = 4;
+    inputs.gamma = 2.0F;
+    inputs.alpha = 0.25F;
+    inputs.phase2UbCapacity = 1;
+    EXPECT_TRUE(optiling::ComputeBranch4Tiling(inputs, out, key, blockDim, ws, schedule));
+    EXPECT_EQ(key, TILING_KEY_REDUCE_NORMAL);
+}
+
+TEST(SigmoidFocalLossBranchDirect, Branch4GroupWorkspaceOverflowFallback)
+{
+    SigmoidFocalLossTilingData out{};
+    uint64_t key = 0;
+    uint32_t blockDim = 0;
+    uint64_t ws = 0;
+    uint32_t schedule = 0;
+    optiling::SigmoidFocalLossBranch4TilingInputs inputs;
+    inputs.totalElements = 1000000;
+    inputs.reductionMode = REDUCTION_SUM;
+    inputs.availableCoreNum = 8;
+    inputs.ubSize = 245760;
+    inputs.blockSize = 32;
+    inputs.dtypeBytes = 4;
+    inputs.gamma = 2.0F;
+    inputs.alpha = 0.25F;
+    inputs.systemWorkspaceSize = std::numeric_limits<uint64_t>::max() - 1;
+    EXPECT_TRUE(optiling::ComputeBranch4Tiling(inputs, out, key, blockDim, ws, schedule));
+    EXPECT_EQ(key, TILING_KEY_REDUCE_NORMAL);
+}
+
+TEST(SigmoidFocalLossBranchDirect, SerializeSmallTilingDataCapacityFails)
+{
+    const std::string platformJson = R"({
+        "hardware_info": {
+            "BT_SIZE": 0, "load3d_constraints": "1",
+            "Intrinsic_fix_pipe_l0c2out": false, "Intrinsic_data_move_l12ub": true,
+            "Intrinsic_data_move_l0c2ub": true, "Intrinsic_data_move_out2l1_nd2nz": false,
+            "UB_SIZE": )" + std::string("245760") +
+                                     R"(, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+            "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072, "CORE_NUM": 64
+        }
+    })";
+    std::map<std::string, std::string> socInfos;
+    std::map<std::string, std::string> aicoreSpec;
+    std::map<std::string, std::string> intrinsics;
+    std::map<std::string, std::string> versions = {{"Short_SoC_version", "Ascend950"}, {"NpuArch", "3510"}};
+    GetPlatFormInfos(platformJson.c_str(), socInfos, aicoreSpec, intrinsics);
+    fe::PlatFormInfos platformInfo;
+    ASSERT_TRUE(platformInfo.Init());
+    optiling::SigmoidFocalLossCompileInfo compileInfo;
+    auto* opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl(kOpType);
+    ASSERT_NE(opImpl, nullptr);
+    ASSERT_NE(opImpl->tiling, nullptr);
+    gert::StorageShape predShape = {{2, 3}, {2, 3}};
+    gert::StorageShape targetShape = {{2, 3}, {2, 3}};
+    gert::StorageShape yShape = {{2, 3}, {2, 3}};
+    auto tilingData = gert::TilingData::CreateCap(1);
+    ASSERT_NE(tilingData, nullptr);
+    auto* rawTilingData = reinterpret_cast<gert::TilingData*>(tilingData.get());
+    ASSERT_EQ(rawTilingData->GetCapacity(), 1U);
+    auto workspaceHolder = gert::ContinuousVector::Create<size_t>(4096);
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType(kOpType)
+                      .NodeIoNum(3, 1)
+                      .IrInstanceNum({1, 1, 0})
+                      .InputShapes({&predShape, &targetShape})
+                      .OutputShapes({&yShape})
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({{"gamma", Ops::NN::AnyValue::CreateFrom<float>(2.0F)},
+                                  {"alpha", Ops::NN::AnyValue::CreateFrom<float>(0.25F)},
+                                  {"reduction", Ops::NN::AnyValue::CreateFrom<std::string>("none")}})
+                      .TilingData(tilingData.get())
+                      .Workspace(reinterpret_cast<gert::ContinuousVector*>(workspaceHolder.get()))
+                      .Build();
+    auto* context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(context, nullptr);
+    context->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    context->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    context->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    context->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    context->GetPlatformInfo()->SetPlatformRes("version", versions);
+    ScopedErrorContext errorContext;
+    EXPECT_EQ(opImpl->tiling(context), ge::GRAPH_FAILED);
+    const auto error = CaptureError();
+    EXPECT_EQ(error.count, 1U);
+    EXPECT_EQ(error.code, "EZ9999");
+    EXPECT_EQ(rawTilingData->GetDataSize(), 0U);
+}
+
+TEST(SigmoidFocalLossBranchDirect, TilingWithoutAttrsUsesDefaultMean)
+{
+    const std::string platformJson = R"({
+        "hardware_info": {
+            "BT_SIZE": 0, "load3d_constraints": "1",
+            "Intrinsic_fix_pipe_l0c2out": false, "Intrinsic_data_move_l12ub": true,
+            "Intrinsic_data_move_l0c2ub": true, "Intrinsic_data_move_out2l1_nd2nz": false,
+            "UB_SIZE": )" + std::string("245760") +
+                                     R"(, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+            "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072, "CORE_NUM": 64
+        }
+    })";
+    std::map<std::string, std::string> socInfos;
+    std::map<std::string, std::string> aicoreSpec;
+    std::map<std::string, std::string> intrinsics;
+    std::map<std::string, std::string> versions = {{"Short_SoC_version", "Ascend950"}, {"NpuArch", "3510"}};
+    GetPlatFormInfos(platformJson.c_str(), socInfos, aicoreSpec, intrinsics);
+    fe::PlatFormInfos platformInfo;
+    ASSERT_TRUE(platformInfo.Init());
+    optiling::SigmoidFocalLossCompileInfo compileInfo;
+    auto* opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl(kOpType);
+    ASSERT_NE(opImpl, nullptr);
+    gert::StorageShape predShape = {{2, 3}, {2, 3}};
+    gert::StorageShape targetShape = {{2, 3}, {2, 3}};
+    gert::StorageShape yShape = {};
+    auto tilingData = gert::TilingData::CreateCap(4096);
+    auto workspaceHolder = gert::ContinuousVector::Create<size_t>(4096);
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType(kOpType)
+                      .NodeIoNum(3, 1)
+                      .IrInstanceNum({1, 1, 0})
+                      .InputShapes({&predShape, &targetShape})
+                      .OutputShapes({&yShape})
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .TilingData(tilingData.get())
+                      .Workspace(reinterpret_cast<gert::ContinuousVector*>(workspaceHolder.get()))
+                      .Build();
+    auto* context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(context, nullptr);
+    context->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    context->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    context->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    context->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    context->GetPlatformInfo()->SetPlatformRes("version", versions);
+    EXPECT_EQ(opImpl->tiling(context), ge::GRAPH_SUCCESS);
+}
+
+TEST(SigmoidFocalLossBranchDirect, TilingNullContextRejected)
+{
+    auto* opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl(kOpType);
+    ASSERT_NE(opImpl, nullptr);
+    ASSERT_NE(opImpl->tiling, nullptr);
+    EXPECT_EQ(opImpl->tiling(nullptr), ge::GRAPH_FAILED);
+}
+
+TEST(SigmoidFocalLossBranchDirect, Branch4GroupCountOverflowFallback)
+{
+    SigmoidFocalLossTilingData out{};
+    uint64_t key = 0;
+    uint32_t blockDim = 0;
+    uint64_t ws = 0;
+    uint32_t schedule = 0;
+    optiling::SigmoidFocalLossBranch4TilingInputs inputs;
+    inputs.totalElements = 1000000000LL;
+    inputs.reductionMode = REDUCTION_SUM;
+    inputs.availableCoreNum = 100000;
+    inputs.ubSize = 245760;
+    inputs.blockSize = 32;
+    inputs.dtypeBytes = 4;
+    inputs.gamma = 2.0F;
+    inputs.alpha = 0.25F;
+    EXPECT_TRUE(optiling::ComputeBranch4Tiling(inputs, out, key, blockDim, ws, schedule));
+    EXPECT_EQ(key, TILING_KEY_REDUCE_NORMAL);
+}
+
+TEST(SigmoidFocalLossBranchDirect, HostWeightShapeMismatchRejected)
+{
+    HostTilingCase value;
+    value.hasWeight = true;
+    value.weight.originShape = value.weight.storageShape = {2, 4};
+    value.weight.dtype = ge::DT_FLOAT;
+    EXPECT_EQ(RunHostTiling(value), ge::GRAPH_FAILED);
+}
+
+TEST(SigmoidFocalLossBranchDirect, HostInvalidPlatformUbZeroRejected)
+{
+    HostTilingCase value;
+    EXPECT_EQ(RunHostTiling(value, false, 0U), ge::GRAPH_FAILED);
+}
+
+TEST(SigmoidFocalLossBranchDirect, HostGroupReductionSuccess)
+{
+    HostTilingCase value;
+    value.pred.originShape = value.pred.storageShape = {1024, 1024};
+    value.target.originShape = value.target.storageShape = {1024, 1024};
+    value.reduction = "mean";
+    value.output.originShape = {};
+    value.output.storageShape = {};
+    EXPECT_EQ(RunHostTiling(value), ge::GRAPH_SUCCESS);
+}

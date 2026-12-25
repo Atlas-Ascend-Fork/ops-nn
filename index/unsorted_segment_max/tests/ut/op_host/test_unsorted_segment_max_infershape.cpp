@@ -9,6 +9,7 @@
  */
 
 #include <gtest/gtest.h>
+#include "../../../op_graph/unsorted_segment_max_proto.h"
 #include <iostream>
 #include <memory>
 #include <vector>
@@ -206,4 +207,10 @@ TEST_F(UnsortedSegmentMaxInfershapeTest, unsorted_segment_max_infershape_num_seg
                       .Build();
 
     EXPECT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
+}
+
+TEST(UnsortedSegmentMaxProtoTest, ProtoConstruct)
+{
+    ge::op::UnsortedSegmentMax op("unsorted_segment_max_proto");
+    EXPECT_EQ(op.GetOpType(), "UnsortedSegmentMax");
 }

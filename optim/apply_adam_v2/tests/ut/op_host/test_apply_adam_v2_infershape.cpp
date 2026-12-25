@@ -154,3 +154,80 @@ TEST_F(ApplyAdamV2InferShape, infershape_unknown_rank)
     gert::Shape expectedShape = {-2};
     ASSERT_EQ(Ops::Base::ToString(*output), Ops::Base::ToString(expectedShape));
 }
+
+TEST_F(ApplyAdamV2InferShape, ProtoConstruct)
+{
+    ge::op::ApplyAdamV2 op("apply_adam_v2_proto");
+    EXPECT_EQ(op.GetOpType(), "ApplyAdamV2");
+}
+
+TEST_F(ApplyAdamV2InferShape, null_context_rejected)
+{
+    auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("ApplyAdamV2");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->infer_shape, nullptr);
+    EXPECT_EQ(impl->infer_shape(nullptr), ge::GRAPH_FAILED);
+}
+
+TEST_F(ApplyAdamV2InferShape, invalid_scalar_shape_rejected)
+{
+    auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("ApplyAdamV2");
+    ASSERT_NE(impl, nullptr);
+    auto inferShapeFunc = impl->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+    gert::StorageShape tensorShape = {{8, 16}, {8, 16}};
+    gert::StorageShape scalarShape = {{1}, {1}};
+    gert::StorageShape invalidScalar = {{2}, {2}};
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(12, 3)
+                      .IrInstanceNum({1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1})
+                      .InputShapes({&tensorShape, &tensorShape, &tensorShape, &invalidScalar, &scalarShape,
+                                    &scalarShape, &scalarShape, &tensorShape, &scalarShape, &scalarShape, &scalarShape,
+                                    &scalarShape})
+                      .OutputShapes({&tensorShape, &tensorShape, &tensorShape})
+                      .Build();
+    EXPECT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
+}
+
+TEST_F(ApplyAdamV2InferShape, state_shape_mismatch_rejected)
+{
+    auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("ApplyAdamV2");
+    ASSERT_NE(impl, nullptr);
+    auto inferShapeFunc = impl->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+    gert::StorageShape varShape = {{-1, 16}, {-1, 16}};
+    gert::StorageShape mShape = {{8, 16}, {8, 16}};
+    gert::StorageShape vShape = {{4, 16}, {4, 16}};
+    gert::StorageShape scalarShape = {{1}, {1}};
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(12, 3)
+                      .IrInstanceNum({1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1})
+                      .InputShapes({&varShape, &mShape, &vShape, &scalarShape, &scalarShape, &scalarShape, &scalarShape,
+                                    &varShape, &scalarShape, &scalarShape, &scalarShape, &scalarShape})
+                      .OutputShapes({&varShape, &mShape, &vShape})
+                      .Build();
+    EXPECT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
+}
+
+TEST_F(ApplyAdamV2InferShape, output_shape_null_rejected)
+{
+    auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("ApplyAdamV2");
+    ASSERT_NE(impl, nullptr);
+    auto inferShapeFunc = impl->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+    gert::StorageShape tensorShape = {{8, 16}, {8, 16}};
+    gert::StorageShape scalarShape = {{1}, {1}};
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(12, 3)
+                      .IrInstanceNum({1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1})
+                      .InputShapes({&tensorShape, &tensorShape, &tensorShape, &scalarShape, &scalarShape, &scalarShape,
+                                    &scalarShape, &tensorShape, &scalarShape, &scalarShape, &scalarShape, &scalarShape})
+                      .OutputShapes({&tensorShape, &tensorShape, &tensorShape})
+                      .Build();
+    auto* context = holder.GetContext<gert::InferShapeContext>();
+    auto* kernelContext = holder.GetContext<gert::KernelContext>();
+    ASSERT_NE(kernelContext, nullptr);
+    kernelContext->GetOutput(0)->Set(nullptr, nullptr);
+    ASSERT_EQ(context->GetOutputShape(0), nullptr);
+    EXPECT_EQ(inferShapeFunc(context), ge::GRAPH_FAILED);
+}
