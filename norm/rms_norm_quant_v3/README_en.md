@@ -79,28 +79,28 @@ English | [简体中文](./README.md)
     <tr>
       <td>scales1</td>
       <td>Input</td>
-      <td>Denotes the scales tensor used to obtain y1 in the quantization process, corresponding to `scales1` in the formula.</td>
+      <td>Denotes the scales tensor used to obtain y1 in the quantization process, corresponding to `scales1` in the formula. The shape must be a scalar, have all dimensions equal to 1, or match the trailing axes of `x` with the same number of elements as `gamma` (identical to `gamma` or differing only in leading dimensions of size 1).</td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>scales2</td>
       <td>Optional input</td>
-      <td>Denotes the scales tensor used to obtain y2 in the quantization process, corresponding to `scales2` in the formula.</td>
+      <td>Denotes the scales tensor used to obtain y2 in the quantization process, corresponding to `scales2` in the formula. The shape must match that of `scales1`.</td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>zero_points1</td>
       <td>Optional input</td>
-      <td>Denotes the offset tensor used to obtain y1 in the quantization process, corresponding to `zero_points1` in the formula.</td>
+      <td>Denotes the offset tensor used to obtain y1 in the quantization process, corresponding to `zero_points1` in the formula. The shape must match that of `scales1`.</td>
       <td>FLOAT32, FLOAT16, BFLOAT16, INT32, INT8</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>zero_points2</td>
       <td>Optional input</td>
-      <td>Denotes the offset tensor used to obtain y2 in the quantization process, corresponding to `zero_points2` in the formula.</td>
+      <td>Denotes the offset tensor used to obtain y2 in the quantization process, corresponding to `zero_points2` in the formula. The shape must match that of `scales2`.</td>
       <td>FLOAT32, FLOAT16, BFLOAT16, INT32, INT8</td>
       <td>ND</td>
     </tr>

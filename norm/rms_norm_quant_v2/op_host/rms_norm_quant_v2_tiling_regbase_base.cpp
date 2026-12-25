@@ -254,19 +254,13 @@ bool RmsNormQuantV2RegbaseTilingBase::CheckInputShapeValue()
         return false;
     };
 
-    // Check scales1 should be last few dim of x or be 1
-    if (!CheckAllDimsAreOne(scales1Shape) && !CheckShapeBC(xShape, scales1Shape, nodeName, "x", "scales1")) {
-        std::string shapeMsg = ToString(scales1Shape->GetStorageShape()) + " and " +
-                               ToString(xShape->GetStorageShape());
-        std::string reasonMsg = "All axes of input scales1 must be 1, "
-                                "OR the shape of scales1 must be the same as the shape consisting of the last " +
-                                std::to_string(scales1Shape->GetStorageShape().GetDimNum()) + " axes of input x";
-        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context_->GetNodeName(), "scales1 and x", shapeMsg.c_str(),
-                                               reasonMsg.c_str());
-        return false;
+    if (CheckAllDimsAreOne(scales1Shape)) {
+        return true;
     }
-
-    return true;
+    const auto* contextNodeName = context_->GetNodeName();
+    return CheckShapeBC(xShape, scales1Shape, nodeName, "x", "scales1") &&
+           NormCheck::CheckShapeNumel(gammaShape, scales1Shape, contextNodeName != nullptr ? contextNodeName : nodeName,
+                                      "gamma", "scales1");
 }
 
 bool RmsNormQuantV2RegbaseTilingBase::CheckShapeSame(const gert::StorageShape* src1Shape,

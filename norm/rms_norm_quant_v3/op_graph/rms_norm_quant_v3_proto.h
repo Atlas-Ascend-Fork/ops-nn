@@ -41,16 +41,17 @@ namespace ge {
 *            of x.
 * @li scales1: A tensor. Describing the weight of the first quant operation.
 *              Support dtype: float32/float16/bfloat16, support format: ND.
-*              The shape supports at least 1 dimension, and at most 8 dimensions.
+*              The shape must be a scalar, all-1, or match the trailing axes of x with the same number of elements as
+*              gamma (differing from gamma only in leading 1-dims), with at most 8 dimensions.
 * @li scales2: An optional input tensor. Describing the weight of the second quant operation.
 *              Support dtype: float32/float16/bfloat16, support format: ND.
-*              The shape supports at least 1 dimension, and at most 8 dimensions.
+*              The shape must be the same as scales1, with at most 8 dimensions.
 * @li zero_points1: An optional input tensor. Describing the bias of the first quant operation.
 *                   Support dtype: int32/int8/float32/float16/bfloat16, support format: ND.
-*                   The shape supports at least 1 dimension, and at most 8 dimensions.
+*                   The shape must be the same as scales1, with at most 8 dimensions.
 * @li zero_points2: An optional input tensor. Describing the bias of the second quant operation.
 *                   Support dtype: int32/int8/float32/float16/bfloat16, support format: ND.
-*                   The shape supports at least 1 dimension, and at most 8 dimensions.
+*                   The shape must be the same as scales2, with at most 8 dimensions.
 * @li beta: An optional input tensor. Describing the bias of the rmsnorm operation.
 *           Support dtype: float32/float16/bfloat16, support format: ND.
 *           The shape supports 1 to 8 dimensions and must match gamma.

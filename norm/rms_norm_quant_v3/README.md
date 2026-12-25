@@ -77,28 +77,28 @@
     <tr>
       <td>scales1</td>
       <td>输入</td>
-      <td>表示量化过程中得到y1的scales张量，对应公式中的`scales1`。</td>
+      <td>表示量化过程中得到y1的scales张量，对应公式中的`scales1`。shape需为标量、各维度均为1，或与`x`的尾部维度一致且元素总数与`gamma`相同（即与`gamma`同形，或仅相差若干前导维且这些维均为1，双向均可）。</td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>scales2</td>
       <td>可选输入</td>
-      <td>表示量化过程中得到y2的scales张量，对应公式中的`scales2`。</td>
+      <td>表示量化过程中得到y2的scales张量，对应公式中的`scales2`。shape需与`scales1`保持一致。</td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>zero_points1</td>
       <td>可选输入</td>
-      <td>表示量化过程中得到y1的offset张量，对应公式中的`zero_points1`。</td>
+      <td>表示量化过程中得到y1的offset张量，对应公式中的`zero_points1`。shape需与`scales1`保持一致。</td>
       <td>FLOAT32、FLOAT16、BFLOAT16、INT32、INT8</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>zero_points2</td>
       <td>可选输入</td>
-      <td>表示量化过程中得到y2的offset张量，对应公式中的`zero_points2`。</td>
+      <td>表示量化过程中得到y2的offset张量，对应公式中的`zero_points2`。shape需与`scales2`保持一致。</td>
       <td>FLOAT32、FLOAT16、BFLOAT16、INT32、INT8</td>
       <td>ND</td>
     </tr>
