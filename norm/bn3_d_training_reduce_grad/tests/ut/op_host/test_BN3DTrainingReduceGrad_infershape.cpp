@@ -372,3 +372,130 @@ TEST_F(BN3DTrainingReduceGradInfershapeTest, output_shape_unavailable)
     ASSERT_EQ(errors.size(), 1U);
     EXPECT_EQ(errors[0].error_id, "EZ1014");
 }
+
+// ============================================================================
+// Proto — REG_OP 构造与 OperatorFactory creator 注册链覆盖
+// ============================================================================
+TEST_F(BN3DTrainingReduceGradInfershapeTest, proto_factory_create)
+{
+    ASSERT_TRUE(ge::OperatorFactory::IsExistOp("BN3DTrainingReduceGrad"));
+    ge::Operator factoryOp = ge::OperatorFactory::CreateOperator("bn3d_ut_factory", "BN3DTrainingReduceGrad");
+    ASSERT_FALSE(factoryOp.IsEmpty());
+
+    ge::op::BN3DTrainingReduceGrad directOp("bn3d_ut_direct");
+    EXPECT_FALSE(directOp.IsEmpty());
+}
+
+// ============================================================================
+// InferShape — grads 输入 shape 对象不可达（IO 实例为空）：GRAPH_FAILED
+// ============================================================================
+TEST_F(BN3DTrainingReduceGradInfershapeTest, grads_shape_unavailable)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("BN3DTrainingReduceGrad")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+
+    gert::OpInferShapeContextBuilder builder;
+    builder.OpType("BN3DTrainingReduceGrad").OpName("bn3d_grads_shape_unavailable");
+    builder.IONum(7, 1);
+    builder.OutputTensorDesc(0, ge::DT_FLOAT, ge::FORMAT_NCDHW, ge::FORMAT_NCDHW);
+    auto holder = builder.Build();
+    auto* context = holder.GetContext();
+    ASSERT_NE(context, nullptr);
+    ASSERT_EQ(context->GetInputShape(0), nullptr);
+    EXPECT_EQ(inferShapeFunc(context), ge::GRAPH_FAILED);
+}
+
+// ============================================================================
+// InferShape — x / 参数输入 shape 槽位不可达：GRAPH_FAILED
+// ============================================================================
+namespace {
+void RunMissingInputShapeCase(int nullSlot)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("BN3DTrainingReduceGrad")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+
+    gert::StorageShape gradsShape = {{2, 3, 4, 5, 6}, {2, 3, 4, 5, 6}};
+    gert::StorageShape xShape = {{2, 3, 4, 5, 6}, {2, 3, 4, 5, 6}};
+    gert::StorageShape paramShape = {{3}, {3}};
+    gert::StorageShape yShape = {{}, {}};
+
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(7, 1)
+                      .IrInstanceNum({1, 1, 1, 1, 1, 1, 1})
+                      .InputShapes(
+                          {&gradsShape, &xShape, &paramShape, &paramShape, &paramShape, &paramShape, &paramShape})
+                      .OutputShapes({&yShape})
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_NCDHW, ge::FORMAT_NCDHW)
+                      .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_NCDHW, ge::FORMAT_NCDHW)
+                      .Build();
+    auto* kernel = holder.GetContext<gert::KernelContext>();
+    ASSERT_NE(kernel, nullptr);
+    ASSERT_NE(kernel->MutableInput(nullSlot), nullptr);
+    kernel->MutableInput(nullSlot)->Set(nullptr, nullptr);
+
+    auto* context = holder.GetContext<gert::InferShapeContext>();
+    ASSERT_NE(context, nullptr);
+    ASSERT_EQ(context->GetInputShape(nullSlot), nullptr);
+    EXPECT_EQ(inferShapeFunc(context), ge::GRAPH_FAILED);
+}
+} // namespace
+
+TEST_F(BN3DTrainingReduceGradInfershapeTest, x_shape_unavailable) { RunMissingInputShapeCase(1); }
+
+TEST_F(BN3DTrainingReduceGradInfershapeTest, param_shape_unavailable) { RunMissingInputShapeCase(2); }
+
+// ============================================================================
+// InferShape — 参数张量未知秩（UNKNOWN_RANK）：跳过 1D 校验，输出仍推导
+// ============================================================================
+TEST_F(BN3DTrainingReduceGradInfershapeTest, param_unknown_rank_skipped)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("BN3DTrainingReduceGrad")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+
+    gert::StorageShape gradsShape = {{2, 3, 4, 5, 6}, {2, 3, 4, 5, 6}};
+    gert::StorageShape xShape = {{2, 3, 4, 5, 6}, {2, 3, 4, 5, 6}};
+    gert::StorageShape unknownRankParam = {{-2}, {-2}};
+    gert::StorageShape yShape = {{}, {}};
+
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(7, 1)
+                      .IrInstanceNum({1, 1, 1, 1, 1, 1, 1})
+                      .InputShapes({&gradsShape, &xShape, &unknownRankParam, &unknownRankParam, &unknownRankParam,
+                                    &unknownRankParam, &unknownRankParam})
+                      .OutputShapes({&yShape})
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_NCDHW, ge::FORMAT_NCDHW)
+                      .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_NCDHW, ge::FORMAT_NCDHW)
+                      .Build();
+
+    ASSERT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_SUCCESS);
+    auto* outputDesc = holder.GetContext<gert::InferShapeContext>()->GetOutputShape(0);
+    ASSERT_NE(outputDesc, nullptr);
+    EXPECT_EQ(outputDesc->GetDimNum(), 5u);
+    EXPECT_EQ(outputDesc->GetDim(1), 3);
+}
+
+// ============================================================================
+// InferShape — 参数长度维为动态维（-1）：跳过数值比较
+// ============================================================================
+TEST_F(BN3DTrainingReduceGradInfershapeTest, param_unknown_dim_skipped)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("BN3DTrainingReduceGrad")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+
+    gert::StorageShape gradsShape = {{2, 3, 4, 5, 6}, {2, 3, 4, 5, 6}};
+    gert::StorageShape xShape = {{2, 3, 4, 5, 6}, {2, 3, 4, 5, 6}};
+    gert::StorageShape dynamicParam = {{-1}, {-1}};
+    gert::StorageShape yShape = {{}, {}};
+
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(7, 1)
+                      .IrInstanceNum({1, 1, 1, 1, 1, 1, 1})
+                      .InputShapes({&gradsShape, &xShape, &dynamicParam, &dynamicParam, &dynamicParam, &dynamicParam,
+                                    &dynamicParam})
+                      .OutputShapes({&yShape})
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_NCDHW, ge::FORMAT_NCDHW)
+                      .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_NCDHW, ge::FORMAT_NCDHW)
+                      .Build();
+
+    ASSERT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_SUCCESS);
+}

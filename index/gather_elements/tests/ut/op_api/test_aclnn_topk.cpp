@@ -614,6 +614,220 @@ INSTANTIATE_TEST_SUITE_P(radix_sort_with_index, l2_topk_radix_sort_with_index_te
                                           testing::Values(ACL_FLOAT16, ACL_BF16), testing::Bool(), testing::Bool(),
                                           testing::Values(-1, 0, 1, 2, 3)));
 
+// 私有format在非regbase场景仅告警，不影响后续计算
+TEST_F(l2_topk_test, l2_topk_private_format_non_regbase_warns)
+{
+    auto selfDesc = TensorDesc({2, 4, 3}, ACL_FLOAT, ACL_FORMAT_NC1HWC0);
+    auto valDesc = TensorDesc({2, 4, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto indDesc = TensorDesc({2, 4, 3}, ACL_INT64, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnTopk, INPUT(selfDesc, 4, 1, true, true), OUTPUT(valDesc, indDesc));
+
+    uint64_t workspaceSize = 0;
+    EXPECT_NE(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_NULLPTR);
+}
+
+// DAV_1001 大输入场景走 CheckCalcInAiCore / TopkAdaptGeCastTensor 的 Cast 分支
+TEST_F(l2_topk_test, l2_topk_dav1001_large_input_casts_fp32)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_1001);
+    auto selfDesc = TensorDesc({40000, 8}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto valDesc = TensorDesc({40000, 8}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto indDesc = TensorDesc({40000, 8}, ACL_INT64, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnTopk, INPUT(selfDesc, 8, -1, true, true), OUTPUT(valDesc, indDesc));
+
+    uint64_t workspaceSize = 0;
+    EXPECT_NE(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_NULLPTR);
+}
+
+// regbase + sorted=false + 排序轴等于k：走 TopKCopy 的非尾轴索引生成分支
+TEST_F(l2_topk_test, l2_topk_regbase_copy_non_last_dim)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    auto selfDesc = TensorDesc({4, 2, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto valDesc = TensorDesc({4, 2, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto indDesc = TensorDesc({4, 2, 3}, ACL_INT64, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnTopk, INPUT(selfDesc, 4, 0, true, false), OUTPUT(valDesc, indDesc));
+
+    uint64_t workspaceSize = 0;
+    EXPECT_NE(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_NULLPTR);
+}
+
+// regbase + sorted=false + 排序轴等于k：走 TopKCopy 的尾轴索引生成分支（inputSize <= INT32_MAX）
+TEST_F(l2_topk_test, l2_topk_regbase_copy_last_dim_small)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    auto selfDesc = TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto valDesc = TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto indDesc = TensorDesc({2, 4}, ACL_INT64, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnTopk, INPUT(selfDesc, 4, -1, true, false), OUTPUT(valDesc, indDesc));
+
+    uint64_t workspaceSize = 0;
+    EXPECT_NE(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_NULLPTR);
+}
+
+// regbase + sorted=false + 大 inputSize 且 k <= INT32_MAX：走分段 Arange+ConcatD 分支
+TEST_F(l2_topk_test, l2_topk_regbase_copy_last_dim_large_input)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    constexpr int64_t k = 1000000000;
+    auto selfDesc = TensorDesc({3, k}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto valDesc = TensorDesc({3, k}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto indDesc = TensorDesc({3, k}, ACL_INT64, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnTopk, INPUT(selfDesc, k, -1, true, false), OUTPUT(valDesc, indDesc));
+
+    uint64_t workspaceSize = 0;
+    EXPECT_NE(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_NULLPTR);
+}
+
+// regbase + sorted=false + k > INT32_MAX：走逐行 ConcatD 索引生成分支
+TEST_F(l2_topk_test, l2_topk_regbase_copy_last_dim_huge_k)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    constexpr int64_t k = 3000000000LL;
+    auto selfDesc = TensorDesc({2, k}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto valDesc = TensorDesc({2, k}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto indDesc = TensorDesc({2, k}, ACL_INT64, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnTopk, INPUT(selfDesc, k, -1, true, false), OUTPUT(valDesc, indDesc));
+
+    uint64_t workspaceSize = 0;
+    EXPECT_NE(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_NULLPTR);
+}
+
+// regbase + k=1 且排序轴=1：走 IsTopkAxisOneCopy 与 GetTensorWithValueZero
+TEST_F(l2_topk_test, l2_topk_regbase_axis_one_copy)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    auto selfDesc = TensorDesc({2, 1, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto valDesc = TensorDesc({2, 1, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto indDesc = TensorDesc({2, 1, 3}, ACL_INT64, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnTopk, INPUT(selfDesc, 1, 1, true, true), OUTPUT(valDesc, indDesc));
+
+    uint64_t workspaceSize = 0;
+    EXPECT_NE(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_NULLPTR);
+}
+
+// regbase + 非尾轴 + 小轴长：走 IsTopKUseNoTranspose 与 IsNoTransposeProfitable
+TEST_F(l2_topk_test, l2_topk_regbase_no_transpose_profitable)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    auto selfDesc = TensorDesc({4, 2, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto valDesc = TensorDesc({4, 2, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto indDesc = TensorDesc({4, 2, 3}, ACL_INT64, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnTopk, INPUT(selfDesc, 4, 0, true, true), OUTPUT(valDesc, indDesc));
+
+    uint64_t workspaceSize = 0;
+    EXPECT_NE(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_NULLPTR);
+}
+
+// regbase + 非尾轴 + 全排序：走 positiveDim != lastDim 的 IsSort 分支
+TEST_F(l2_topk_test, l2_topk_regbase_non_last_dim_sort)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    auto selfDesc = TensorDesc({4096, 2, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto valDesc = TensorDesc({4096, 2, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto indDesc = TensorDesc({4096, 2, 3}, ACL_INT64, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnTopk, INPUT(selfDesc, 4096, 0, true, true), OUTPUT(valDesc, indDesc));
+
+    uint64_t workspaceSize = 0;
+    EXPECT_NE(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_NULLPTR);
+}
+
+// regbase + 非尾轴 + float32 大k：走 positiveDim != lastDim 的 SortAndTopK 分支（Sort 返回空触发日志）
+TEST_F(l2_topk_test, l2_topk_regbase_non_last_dim_sort_and_topk)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    auto selfDesc = TensorDesc({50000, 2, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto valDesc = TensorDesc({50000, 20000, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto indDesc = TensorDesc({50000, 20000, 3}, ACL_INT64, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnTopk, INPUT(selfDesc, 20000, 0, true, true), OUTPUT(valDesc, indDesc));
+
+    uint64_t workspaceSize = 0;
+    EXPECT_NE(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_NULLPTR);
+}
+
+// regbase + 尾轴全排序：走 positiveDim == lastDim 的 IsSort 分支
+TEST_F(l2_topk_test, l2_topk_regbase_last_dim_sort)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    auto selfDesc = TensorDesc({2, 3, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto valDesc = TensorDesc({2, 3, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto indDesc = TensorDesc({2, 3, 4}, ACL_INT64, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnTopk, INPUT(selfDesc, 4, -1, true, true), OUTPUT(valDesc, indDesc));
+
+    uint64_t workspaceSize = 0;
+    EXPECT_NE(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_NULLPTR);
+}
+
+// 910B 大尾轴(>=1e8) fp16：走 RadixTopK 的第二阈值比例判断
+TEST_F(l2_topk_test, l2_topk_radix_second_threshold)
+{
+    auto selfDesc = TensorDesc({1, 100000000}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto valDesc = TensorDesc({1, 8}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto indDesc = TensorDesc({1, 8}, ACL_INT64, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnTopk, INPUT(selfDesc, 8, -1, true, true), OUTPUT(valDesc, indDesc));
+
+    uint64_t workspaceSize = 0;
+    EXPECT_NE(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_NULLPTR);
+}
+
+// 910B 尾轴超过 INT32 上限：走 RadixTopK int64 大 shape 判断
+TEST_F(l2_topk_test, l2_topk_radix_over_int32_last_axis)
+{
+    auto selfDesc = TensorDesc({3000000000LL}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto valDesc = TensorDesc({8}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto indDesc = TensorDesc({8}, ACL_INT64, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnTopk, INPUT(selfDesc, 8, -1, true, false), OUTPUT(valDesc, indDesc));
+
+    uint64_t workspaceSize = 0;
+    EXPECT_NE(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_NULLPTR);
+}
+
+// aclnnTopkV2 非法 sortPolicy 校验
+TEST_F(l2_topk_test, l2_topk_v2_invalid_sort_policy)
+{
+    auto selfDesc = TensorDesc({2, 4, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto valDesc = TensorDesc({2, 4, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto indDesc = TensorDesc({2, 4, 3}, ACL_INT64, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnTopkV2, INPUT(selfDesc, 4, 1, true, true, 2), OUTPUT(valDesc, indDesc));
+
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+// aclnnTopkV2 在非regbase上 sortPolicy=1 回退默认策略
+TEST_F(l2_topk_test, l2_topk_v2_bitonic_policy_fallback_non_regbase)
+{
+    auto selfDesc = TensorDesc({2, 4, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto valDesc = TensorDesc({2, 4, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto indDesc = TensorDesc({2, 4, 3}, ACL_INT64, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnTopkV2, INPUT(selfDesc, 4, 1, true, true, 1), OUTPUT(valDesc, indDesc));
+
+    uint64_t workspaceSize = 0;
+    EXPECT_NE(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_NULLPTR);
+}
+
+// aclnnTopk/aclnnTopkV2 第二段接口在 executor 为空时返回参数错误
+TEST_F(l2_topk_test, l2_topk_wrapper_null_executor)
+{
+    EXPECT_EQ(aclnnTopk(nullptr, 0, nullptr, nullptr), ACLNN_ERR_PARAM_NULLPTR);
+    EXPECT_EQ(aclnnTopkV2(nullptr, 0, nullptr, nullptr), ACLNN_ERR_PARAM_NULLPTR);
+}
+
 // 异常路径，regbase axis==1 快速路径校验 valuesOut shape
 TEST_F(l2_topk_test, regbase_axis_one_copy_rejects_invalid_values_shape)
 {

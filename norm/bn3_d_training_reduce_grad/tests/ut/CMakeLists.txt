@@ -9,3 +9,4 @@
 # -----------------------------------------------------------------------------
 
 add_subdirectory(op_host)
+add_subdirectory(op_graph)
