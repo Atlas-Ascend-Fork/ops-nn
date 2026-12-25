@@ -97,12 +97,12 @@ bool Conv3dBaseTilingV2::TranslateRepoTiling(tuningtiling::TuningTilingDefPtr& t
         return false;
     }
 
-    TranslateApiTiling(convRepoTiling);
-    TranslateRunInfo(convRepoTiling);
     flagInfo_.mSplitModeFlag = static_cast<bool>(convRepoTiling->mMode);
     flagInfo_.isKernelSplit = (convRepoTiling->khL1 > 0 && convRepoTiling->khL1 < convRepoTiling->kernelH) ||
                               (convRepoTiling->kwL1 > 0 && convRepoTiling->kwL1 < convRepoTiling->kernelW);
     flagInfo_.convGroupType = GetGroupsInfo();
+    TranslateApiTiling(convRepoTiling);
+    TranslateRunInfo(convRepoTiling);
     if (TranslateApiTilingAux(convRepoTiling) == false) {
         return false;
     }
