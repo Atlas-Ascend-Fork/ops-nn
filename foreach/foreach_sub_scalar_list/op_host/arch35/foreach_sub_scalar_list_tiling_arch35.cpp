@@ -26,13 +26,13 @@
 
 namespace optiling {
 
-constexpr uint32_t WS_SYS_SIZE = 0U;
 constexpr int32_t INPUT_IDX_0 = 0;
 constexpr int32_t INPUT_IDX_SCALARS = 1;
 constexpr uint32_t DCACHE_SIZE = 128 * 1024;
 constexpr int64_t MIN_PER_CORE = 1024;
 constexpr int32_t MAX_TENSOR_NUM = 256;
 constexpr int64_t MAX_SUPPORT_DIM_NUMS = 8;
+constexpr int64_t WS_ALIGN = 128;
 
 struct ForeachSubScalarListCompileInfo {};
 
@@ -160,7 +160,8 @@ static ge::graphStatus CheckTensorListAndScalars(gert::TilingContext* context, u
 
 inline const gert::Shape& EnsureNotScalar(const gert::Shape& in_shape) { return in_shape; }
 
-static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t& ubSize, int64_t& coreNum)
+static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t& ubSize, int64_t& coreNum,
+                                       uint64_t& sysWorkspaceSize)
 {
     fe::PlatFormInfos* platformInfoPtr = context->GetPlatformInfo();
     OP_CHECK_NULL_WITH_CONTEXT(context, platformInfoPtr);
@@ -172,10 +173,20 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t& u
     OP_CHECK_IF(ubSize <= DCACHE_SIZE,
                 OP_LOGE(context, "ubSize[%lu] should be greater than DCACHE_SIZE[%u]", ubSize, DCACHE_SIZE),
                 return ge::GRAPH_FAILED);
+    sysWorkspaceSize = ascendcPlatform.GetLibApiWorkSpaceSize();
     return ge::GRAPH_SUCCESS;
 }
 
-static ge::graphStatus HandleEmptyTensorList(gert::TilingContext* context, uint64_t ubSize)
+// User workspace holds the flat-path prefix table relayed to the SIMT VF:
+// [0..tensorCount] = tensorCumOffset (the last entry is the totalElements sentinel).
+// It cannot live in tiling: under dynamic compile the tiling parameter is folded and unbound.
+static int64_t ComputeUserWorkspaceSize(uint64_t tensorNum)
+{
+    int64_t rawSize = (static_cast<int64_t>(tensorNum) + 1) * static_cast<int64_t>(sizeof(int64_t));
+    return ((rawSize + WS_ALIGN - 1) / WS_ALIGN) * WS_ALIGN;
+}
+
+static ge::graphStatus HandleEmptyTensorList(gert::TilingContext* context, uint64_t ubSize, uint64_t sysWorkspaceSize)
 {
     // The empty tensor-list path must keep the non-empty path's constraint: scalars element count == tensorNum (0).
     auto scalarsShapePtr = context->GetRequiredInputShape(INPUT_IDX_SCALARS);
@@ -197,7 +208,7 @@ static ge::graphStatus HandleEmptyTensorList(gert::TilingContext* context, uint6
     context->SetBlockDim(1);
     size_t* currentWorkspace = context->GetWorkspaceSizes(1);
     OP_CHECK_NULL_WITH_CONTEXT(context, currentWorkspace);
-    currentWorkspace[0] = WS_SYS_SIZE;
+    currentWorkspace[0] = static_cast<size_t>(ComputeUserWorkspaceSize(0)) + sysWorkspaceSize;
     context->SetLocalMemorySize(static_cast<uint32_t>(ubSize - DCACHE_SIZE));
     context->SetTilingKey(GET_TPL_TILING_KEY(FOREACH_SUB_SCALAR_LIST_TPL_SCH_MODE_FLOAT));
     return ge::GRAPH_SUCCESS;
@@ -207,7 +218,8 @@ static ge::graphStatus ForeachSubScalarListTilingFunc(gert::TilingContext* conte
 {
     uint64_t ubSize;
     int64_t coreNum;
-    OP_CHECK_IF(GetPlatformInfo(context, ubSize, coreNum) != ge::GRAPH_SUCCESS,
+    uint64_t sysWorkspaceSize = 0;
+    OP_CHECK_IF(GetPlatformInfo(context, ubSize, coreNum, sysWorkspaceSize) != ge::GRAPH_SUCCESS,
                 OP_LOGE(context, "GetPlatformInfo error"), return ge::GRAPH_FAILED);
 
     auto computeNodeInfoPtr = context->GetComputeNodeInfo();
@@ -224,7 +236,7 @@ static ge::graphStatus ForeachSubScalarListTilingFunc(gert::TilingContext* conte
 
     // An empty TensorList is collapsed to a single-core no-op before instance 0 is read.
     if (tensorNum == 0) {
-        return HandleEmptyTensorList(context, ubSize);
+        return HandleEmptyTensorList(context, ubSize, sysWorkspaceSize);
     }
 
     auto inputDesc = context->GetDynamicInputDesc(INPUT_IDX_0, 0);
@@ -257,15 +269,6 @@ static ge::graphStatus ForeachSubScalarListTilingFunc(gert::TilingContext* conte
     }
     tiling->totalElements = totalElements;
 
-    {
-        int64_t cum = 0;
-        for (uint64_t i = 0; i < tensorNum; i++) {
-            tiling->tensorCumOffset[i] = cum;
-            cum += tiling->tensorElements[i];
-        }
-        tiling->tensorCumOffset[tensorNum] = cum;
-    }
-
     if (totalElements == 0) {
         tiling->needCoreNum = 1;
         context->SetBlockDim(1);
@@ -278,7 +281,7 @@ static ge::graphStatus ForeachSubScalarListTilingFunc(gert::TilingContext* conte
 
     size_t* currentWorkspace = context->GetWorkspaceSizes(1);
     OP_CHECK_NULL_WITH_CONTEXT(context, currentWorkspace);
-    currentWorkspace[0] = WS_SYS_SIZE;
+    currentWorkspace[0] = static_cast<size_t>(ComputeUserWorkspaceSize(tensorNum)) + sysWorkspaceSize;
 
     context->SetLocalMemorySize(static_cast<uint32_t>(ubSize - DCACHE_SIZE));
 

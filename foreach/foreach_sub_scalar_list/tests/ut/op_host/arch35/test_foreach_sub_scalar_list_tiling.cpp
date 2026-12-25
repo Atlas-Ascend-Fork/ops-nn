@@ -70,15 +70,11 @@ static void ExpectSingleError(const std::string& expectedErrorId,
     }
 }
 
-// Build expected tiling data for a single tensor with 512 elements: tensorCumOffset[0]=0, [1]=512.
+// Build expected tiling data for a single tensor with 512 elements.
 static std::string MakeSingleTensorExpectedTilingData()
 {
     std::string expectTilingData = "4294967297 512 512 ";
     for (int i = 1; i < 256; i++) {
-        expectTilingData += "0 ";
-    }
-    expectTilingData += "0 512 ";
-    for (int i = 2; i < 257; i++) {
         expectTilingData += "0 ";
     }
     return expectTilingData;
@@ -110,7 +106,7 @@ TEST_F(ForeachSubScalarListTiling, foreach_sub_scalar_list_float32)
     // tiling data as 8-byte values: (needCoreNum,tensorCount)=4294967297, totalElements=512, tensorElements[0]=512
     // struct has 258 int64 values total (2 header + 256 tensorElements)
     std::string expectTilingData = MakeSingleTensorExpectedTilingData();
-    std::vector<size_t> expectWorkspaces = {0};
+    std::vector<size_t> expectWorkspaces = {16777344};
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
 }
 
@@ -132,7 +128,7 @@ TEST_F(ForeachSubScalarListTiling, foreach_sub_scalar_list_int32)
                                               &compileInfo, 80, 262144, 8192);
     uint64_t expectTilingKey = 2;
     std::string expectTilingData = MakeSingleTensorExpectedTilingData();
-    std::vector<size_t> expectWorkspaces = {0};
+    std::vector<size_t> expectWorkspaces = {16777344};
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
 }
 
@@ -154,7 +150,7 @@ TEST_F(ForeachSubScalarListTiling, foreach_sub_scalar_list_float16)
                                               &compileInfo, 80, 262144, 8192);
     uint64_t expectTilingKey = 1;
     std::string expectTilingData = MakeSingleTensorExpectedTilingData();
-    std::vector<size_t> expectWorkspaces = {0};
+    std::vector<size_t> expectWorkspaces = {16777344};
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
 }
 
@@ -176,12 +172,12 @@ TEST_F(ForeachSubScalarListTiling, foreach_sub_scalar_list_bf16)
                                               &compileInfo, 80, 262144, 8192);
     uint64_t expectTilingKey = 3;
     std::string expectTilingData = MakeSingleTensorExpectedTilingData();
-    std::vector<size_t> expectWorkspaces = {0};
+    std::vector<size_t> expectWorkspaces = {16777344};
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
 }
 
-// Test multi-tensor case: 2 tensors with shapes (2,3) and (4,), verifying tensorCumOffset prefix sums.
-TEST_F(ForeachSubScalarListTiling, foreach_sub_scalar_list_multi_tensor_cum_offset)
+// Test multi-tensor case: 2 tensors with shapes (2,3) and (4,), verifying tensorElements and workspace.
+TEST_F(ForeachSubScalarListTiling, foreach_sub_scalar_list_multi_tensor)
 {
     ForeachSubScalarListCompileInfo compileInfo;
     gert::TilingContextPara tilingContextPara("ForeachSubScalarList",
@@ -200,11 +196,7 @@ TEST_F(ForeachSubScalarListTiling, foreach_sub_scalar_list_multi_tensor_cum_offs
     for (int i = 2; i < 256; i++) {
         expectTilingData += "0 ";
     }
-    expectTilingData += "0 6 10 ";
-    for (int i = 3; i < 257; i++) {
-        expectTilingData += "0 ";
-    }
-    std::vector<size_t> expectWorkspaces = {0};
+    std::vector<size_t> expectWorkspaces = {16777344};
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
 }
 
