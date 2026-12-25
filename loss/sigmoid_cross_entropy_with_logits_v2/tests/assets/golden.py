@@ -222,3 +222,32 @@ def aclnn_binary_cross_entropy_with_logits_golden(
             loss = loss.reshape(out.shape)
 
     return [loss]
+
+
+__spec__ = {
+    "sigmoid_cross_entropy_with_logits_v2": "SigmoidCrossEntropyWithLogitsV2TestSpec",
+    "SigmoidCrossEntropyWithLogitsV2": "SigmoidCrossEntropyWithLogitsV2TestSpec",
+    "aclnnBinaryCrossEntropyWithLogits": "AclnnBinaryCrossEntropyWithLogitsTestSpec",
+}
+
+# TTK mix_tolerance uses a dynamic max error cap in addition to these limits.
+# The legacy CSV tolerance columns apply to other comparison methods.
+_TOLERANCE = {
+    dtype: {
+        "standard": "mix_tolerance",
+        "rtol": tol,
+        "atol": tol,
+        "required_matched_ratio": 0.99,
+    }
+    for dtype, tol in (("float16", 2**-10), ("bfloat16", 2**-7), ("float32", 2**-13))
+}
+
+
+class SigmoidCrossEntropyWithLogitsV2TestSpec:
+    golden = staticmethod(sigmoid_cross_entropy_with_logits_v2_golden)
+    tolerance = _TOLERANCE
+
+
+class AclnnBinaryCrossEntropyWithLogitsTestSpec:
+    golden = staticmethod(aclnn_binary_cross_entropy_with_logits_golden)
+    tolerance = _TOLERANCE

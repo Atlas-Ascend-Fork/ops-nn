@@ -24,27 +24,20 @@ from ttk.utilities.dtypes import (
     torch_to_numpy_tensor,
 )
 
-try:
-    from ttk.utilities.dtypes import numpy_bfloat16
-except ImportError:  # local TTK 未导出该符号时从 ml_dtypes 取等价 dtype
-    from ml_dtypes import bfloat16 as numpy_bfloat16
 
-
-__golden__ = {
-    "kernel": {"swiglu_group": "swiglu_group_golden"},
-    "aclnn": {"aclnnSwigluGroup": "aclnn_swiglu_group_golden"},
-}
-
-__input__ = {
-    "kernel": {"swiglu_group": "swiglu_group_input"},
-    "aclnn": {"aclnnSwigluGroup": "aclnn_swiglu_group_input"},
+__spec__ = {
+    "swiglu_group": "SwigluGroupTestSpec",
+    "SwigluGroup": "SwigluGroupTestSpec",
+    "aclnnSwigluGroup": "AclnnSwigluGroupTestSpec",
+    "cann_ops_nn.swiglu_group": "TorchSwigluGroupTestSpec",
+    "torch.ops.cann_ops_nn.swiglu_group": "TorchSwigluGroupTestSpec",
 }
 
 DEFAULT_CLAMP_LIMIT = -1.0
 
 # inf / nan / boundary pool used when the testcase name contains "edge". 65504 = fp16 max,
-# 6.10e-5 = fp16 smallest normal, 5.96e-8 = fp16 smallest denormal. The golden computes
-# SwiGLU in numpy, which propagates inf/nan IEEE-consistently with the kernel.
+# 6.10e-5 = fp16 smallest normal, include both signs of the smallest subnormal for each dtype.
+# The golden computes SwiGLU in numpy, which propagates inf/nan IEEE-consistently with the kernel.
 EDGE_VALUES = np.array(
     [
         np.inf,
@@ -60,7 +53,12 @@ EDGE_VALUES = np.array(
         -65504.0,
         6.10e-5,
         -6.10e-5,
-        5.96e-8,
+        2.0**-24,
+        -(2.0**-24),
+        2.0**-133,
+        -(2.0**-133),
+        2.0**-149,
+        -(2.0**-149),
         1.0e4,
         -1.0e4,
     ],
@@ -142,8 +140,6 @@ def _compute_swiglu(x, weight=None, clamp_limit=None):
 
 def _cast_like(y, x):
     x_np = _to_numpy(x)
-    if x_np.dtype.name == "bfloat16":
-        return y.astype(numpy_bfloat16())
     return y.astype(x_np.dtype, copy=False)
 
 
@@ -213,3 +209,28 @@ def aclnn_swiglu_group_input(
         _fill_edge(x, weightOptional)
     _fill_group_index(x, groupIndexOptional)
     return [x, weightOptional, groupIndexOptional]
+
+
+class SwigluGroupTestSpec:
+    golden = staticmethod(swiglu_group_golden)
+    customize_inputs = staticmethod(swiglu_group_input)
+
+
+class AclnnSwigluGroupTestSpec:
+    golden = staticmethod(aclnn_swiglu_group_golden)
+    customize_inputs = staticmethod(aclnn_swiglu_group_input)
+
+
+class TorchSwigluGroupTestSpec:
+    @staticmethod
+    def golden(
+        x, weight=None, group_index=None, *, clamp_limit=DEFAULT_CLAMP_LIMIT, **kwargs
+    ):
+        y = swiglu_group_golden(x, weight, group_index, clamp_limit)
+        return [numpy_to_torch_tensor(y).to(x.device)]
+
+    @staticmethod
+    def customize_inputs(
+        x, weight=None, group_index=None, *, clamp_limit=DEFAULT_CLAMP_LIMIT, **kwargs
+    ):
+        swiglu_group_input(x, weight, group_index, clamp_limit, **kwargs)

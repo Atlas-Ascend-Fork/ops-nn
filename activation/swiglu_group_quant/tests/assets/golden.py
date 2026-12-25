@@ -19,30 +19,14 @@ from ttk.utilities.dtypes import (
 
 
 __spec__ = {
-    "aclnnSwigluGroupQuantV4": "SwigluGroupQuantTestSpec",
-    "swiglu_group_quant": "SwigluGroupQuantTestSpec",
-}
-
-__golden__ = {
-    "aclnn": {
-        "aclnnSwigluGroupQuant": "aclnn_swiglu_group_quant_golden",
-        "aclnnSwigluGroupQuantV3": "aclnn_swiglu_group_quant_v3_golden",
-        "aclnnSwigluGroupQuantV4": "aclnn_swiglu_group_quant_v4_golden",
-    },
-    "kernel": {
-        "swiglu_group_quant": "swiglu_group_quant_golden",
-    },
-}
-
-__input__ = {
-    "aclnn": {
-        "aclnnSwigluGroupQuant": "aclnn_swiglu_group_quant_input",
-        "aclnnSwigluGroupQuantV3": "aclnn_swiglu_group_quant_v3_input",
-        "aclnnSwigluGroupQuantV4": "aclnn_swiglu_group_quant_v4_input",
-    },
-    "kernel": {
-        "swiglu_group_quant": "swiglu_group_quant_input",
-    },
+    "swiglu_group_quant": "KernelSpec",
+    "SwigluGroupQuant": "KernelSpec",
+    "aclnnSwigluGroupQuant": "AclnnSpec",
+    "aclnnSwigluGroupQuantV2": "AclnnV2Spec",
+    "aclnnSwigluGroupQuantV3": "AclnnV3Spec",
+    "aclnnSwigluGroupQuantV4": "AclnnV4Spec",
+    "cann_ops_nn.swiglu_group_quant": "TorchSpec",
+    "torch.ops.cann_ops_nn.swiglu_group_quant": "TorchSpec",
 }
 
 
@@ -905,6 +889,94 @@ def swiglu_group_quant_input(
     return x, weight, group_index, scale
 
 
+def aclnn_swiglu_group_quant_v2_golden(
+    x,
+    weightOptional,
+    groupIndexOptional,
+    scaleOptional,
+    dstType,
+    quantMode,
+    blockSize,
+    roundScale,
+    clampLimit,
+    dstTypeMax,
+    outputOrigin,
+    alpha,
+    bias,
+    yOut,
+    yScaleOut,
+    yOriginOut,
+    **kwargs,
+):
+    return aclnn_swiglu_group_quant_golden(
+        x,
+        weightOptional,
+        groupIndexOptional,
+        scaleOptional,
+        dstType,
+        quantMode,
+        blockSize,
+        roundScale,
+        clampLimit,
+        dstTypeMax,
+        outputOrigin,
+        yOut,
+        yScaleOut,
+        yOriginOut,
+        alpha=alpha,
+        bias=bias,
+        **kwargs,
+    )
+
+
+def aclnn_swiglu_group_quant_v2_input(
+    x,
+    weightOptional,
+    groupIndexOptional,
+    scaleOptional,
+    dstType,
+    quantMode,
+    blockSize,
+    roundScale,
+    clampLimit,
+    dstTypeMax,
+    outputOrigin,
+    alpha,
+    bias,
+    yOut,
+    yScaleOut,
+    yOriginOut,
+    **kwargs,
+):
+    return aclnn_swiglu_group_quant_input(
+        x,
+        weightOptional,
+        groupIndexOptional,
+        scaleOptional,
+        dstType,
+        quantMode,
+        blockSize,
+        roundScale,
+        clampLimit,
+        dstTypeMax,
+        outputOrigin,
+        yOut,
+        yScaleOut,
+        yOriginOut,
+        **kwargs,
+    )
+
+
+def _e2e_outputs(values, x):
+    """Match the Torch schema, including packed bytes and disabled y_origin."""
+    y, scales, origin = values
+    if y.dtype.name in ("float4_e2m1", "float4_e1m2", "hifloat8"):
+        y = y.view(np.uint8)
+    if origin is None:
+        origin = np.empty(0, dtype=_to_numpy(x).dtype)
+    return tuple(numpy_to_torch_tensor(v) for v in (y, scales, origin))
+
+
 class SwigluGroupQuantTestSpec:
     @staticmethod
     def pre_compare(*tensors):
@@ -918,11 +990,143 @@ class SwigluGroupQuantTestSpec:
             or _to_numpy(tensors[count + 1]).dtype != np.float32
         ):
             return None
-        result = list(tensors)
-        for idx in (1, count + 1):
-            result[idx] = (
-                np.ascontiguousarray(_to_numpy(tensors[idx]))
-                .view(np.uint8)
-                .astype(np.float32)
+        return _compare_hif4_scales(tensors)
+
+
+def _compare_hif4_scales(tensors):
+    count = len(tensors) // 2
+    result = list(tensors)
+    for idx in (1, count + 1):
+        result[idx] = (
+            np.ascontiguousarray(_to_numpy(tensors[idx]))
+            .view(np.uint8)
+            .astype(np.float32)
+        )
+    return result
+
+
+class KernelSpec(SwigluGroupQuantTestSpec):
+    golden = staticmethod(swiglu_group_quant_golden)
+    customize_inputs = staticmethod(swiglu_group_quant_input)
+
+
+class AclnnSpec:
+    golden = staticmethod(aclnn_swiglu_group_quant_golden)
+    customize_inputs = staticmethod(aclnn_swiglu_group_quant_input)
+
+
+class AclnnV2Spec(AclnnSpec):
+    golden = staticmethod(aclnn_swiglu_group_quant_v2_golden)
+    customize_inputs = staticmethod(aclnn_swiglu_group_quant_v2_input)
+
+
+class AclnnV3Spec(AclnnSpec):
+    golden = staticmethod(aclnn_swiglu_group_quant_v3_golden)
+    customize_inputs = staticmethod(aclnn_swiglu_group_quant_v3_input)
+
+
+class AclnnV4Spec(SwigluGroupQuantTestSpec):
+    golden = staticmethod(aclnn_swiglu_group_quant_v4_golden)
+    customize_inputs = staticmethod(aclnn_swiglu_group_quant_v4_input)
+
+
+class TorchSpec:
+    @staticmethod
+    def pre_compare(y, scale, origin, ref_y, ref_scale, ref_origin):
+        """Compare HiFloat8 carriers by numerical rank, keeping strict binary mode."""
+        from ttk.switches import get_global_storage
+
+        # HiFloat4 and HiFloat8 both use byte outputs with FP32 scale carriers.
+        # Packed FP4 uses E8M0 scales. Leave other outputs to TTK unchanged.
+        if (
+            not all(isinstance(v, np.ndarray) for v in (y, ref_y, scale, ref_scale))
+            or y.dtype != np.uint8
+            or ref_y.dtype != np.uint8
+            or scale.dtype != np.float32
+            or ref_scale.dtype != np.float32
+            or y.shape != ref_y.shape
+            or get_global_storage().compare_method in ("bin", "binary", "binary_equal")
+        ):
+            return None
+
+        # HiFloat4 stores one packed scale per 64 values, with a trailing axis.
+        if ref_scale.ndim == ref_y.ndim + 1 and ref_scale.shape[-1] == 1:
+            return _compare_hif4_scales(
+                (y, scale, origin, ref_y, ref_scale, ref_origin)
             )
-        return result
+
+        # TTK resolves uint8 as binary_equal before this hook. Compare the
+        # per-element violation mask to zero, with no allowance for outliers.
+        # HiFloat8 codes are not monotonic. Sort decoded values before measuring
+        # adjacency, and require bitwise equality for NaN and infinities.
+        levels = np.arange(256, dtype=np.uint8).view(resolve_numpy_dtype("hifloat8"))
+        values = levels.astype(np.float32)
+        rank = values.argsort().argsort().astype(np.int16)
+        finite = np.isfinite(values)
+        distance = np.abs(rank[y] - rank[ref_y])
+        violation = np.where(finite[y] & finite[ref_y], distance > 1, y != ref_y)
+        return violation, scale, origin, np.zeros_like(violation), ref_scale, ref_origin
+
+    @staticmethod
+    def golden(
+        x,
+        weight=None,
+        group_index=None,
+        scale=None,
+        *,
+        dst_type=291,
+        quant_mode=0,
+        block_size=0,
+        round_scale=False,
+        clamp_limit=-1.0,
+        dst_type_max=15.0,
+        output_origin=False,
+        alpha=1.0,
+        bias=0.0,
+        group_list_type=1,
+        scale_alg=0,
+        **kwargs,
+    ):
+        values = _swiglu_group_quant_reference(
+            x,
+            weight,
+            group_index,
+            scale,
+            dst_type,
+            quant_mode,
+            round_scale,
+            clamp_limit,
+            dst_type_max,
+            output_origin,
+            group_list_type,
+            alpha=alpha,
+            bias=bias,
+            scale_alg=scale_alg,
+        )
+        if quant_mode == 4:
+            y, scales, origin = values
+            bits = y.view(np.uint8)
+            values = (bits[..., ::2] | (bits[..., 1::2] << 4), scales, origin)
+        return _e2e_outputs(values, x)
+
+    @staticmethod
+    def customize_inputs(
+        x,
+        weight=None,
+        group_index=None,
+        scale=None,
+        *,
+        dst_type=291,
+        quant_mode=0,
+        group_list_type=1,
+        **kwargs,
+    ):
+        swiglu_group_quant_input(
+            x,
+            weight,
+            group_index,
+            scale,
+            dst_type=dst_type,
+            quant_mode=quant_mode,
+            group_list_type=group_list_type,
+        )
