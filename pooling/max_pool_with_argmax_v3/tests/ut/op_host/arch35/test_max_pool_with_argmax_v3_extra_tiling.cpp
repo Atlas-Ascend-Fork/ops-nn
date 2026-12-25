@@ -363,10 +363,9 @@ TEST_F(MaxPoolWithArgmaxV3TilingExtra, MaxPoolWithArgmaxV3Tiling_Simt_Nchw_MaxSt
 }
 
 /*
- * simt: 4维输入 + data_format="CHW", base GetShapeAttrsInfo 按 CHW 分支解析成功,
- * dilation > 1 使前序模板全部失效后落到 simt, simt 仅支持 NCHW/NHWC, 覆盖非法 format 校验分支
+ * base: 4维输入 + data_format="CHW", base 新增格式校验只接受大写 NCHW/NHWC, 直接失败
  */
-TEST_F(MaxPoolWithArgmaxV3TilingExtra, MaxPoolWithArgmaxV3Tiling_Simt_InvalidFormat_Chw)
+TEST_F(MaxPoolWithArgmaxV3TilingExtra, MaxPoolWithArgmaxV3Tiling_Base_InvalidFormat_Chw)
 {
     gert::StorageShape xShape = {{1, 1, 64, 64}, {1, 1, 64, 64}};
     gert::StorageShape yShape = {{1, 1, 32, 32}, {1, 1, 32, 32}};
@@ -384,14 +383,175 @@ TEST_F(MaxPoolWithArgmaxV3TilingExtra, MaxPoolWithArgmaxV3Tiling_Simt_InvalidFor
 }
 
 /*
- * simt: 3维输入(NCHW), base 按 CHW 分支解析成功, dilation > 1 使前序模板全部失效后落到 simt,
- * simt 要求输入必须为 4 维, 覆盖维度校验分支
+ * base: 4维输入 + 小写 data_format="nchw", 格式校验区分大小写, 直接失败
  */
-TEST_F(MaxPoolWithArgmaxV3TilingExtra, MaxPoolWithArgmaxV3Tiling_Simt_InvalidDim_ThreeDims)
+TEST_F(MaxPoolWithArgmaxV3TilingExtra, MaxPoolWithArgmaxV3Tiling_Base_InvalidFormat_LowercaseNchw)
+{
+    gert::StorageShape xShape = {{1, 1, 64, 64}, {1, 1, 64, 64}};
+    gert::StorageShape yShape = {{1, 1, 32, 32}, {1, 1, 32, 32}};
+    gert::StorageShape argmaxShape = {{1, 1, 32, 32}, {1, 1, 32, 32}};
+    std::vector<int64_t> ksize = {2, 2};
+    std::vector<int64_t> strides = {2, 2};
+    std::vector<int64_t> pads = {0, 0};
+    std::vector<int64_t> dilation = {1, 1};
+    ge::DataType dtype = ge::DT_FLOAT16;
+    int64_t index_dtype = 3;
+    bool ceil_mode = false;
+    std::string data_format = "nchw";
+    ExecuteExtraTestCase(xShape, yShape, argmaxShape, ksize, strides, pads, dilation, dtype, index_dtype, ceil_mode,
+                         data_format, true, ge::GRAPH_FAILED, 0);
+}
+
+/*
+ * base: 3维输入 + 小写 data_format="nhwc", 格式校验区分大小写, 直接失败
+ */
+TEST_F(MaxPoolWithArgmaxV3TilingExtra, MaxPoolWithArgmaxV3Tiling_Base_InvalidFormat_ThreeDimsLowercaseNhwc)
+{
+    gert::StorageShape xShape = {{32, 32, 3}, {32, 32, 3}};
+    gert::StorageShape yShape = {{16, 16, 3}, {16, 16, 3}};
+    gert::StorageShape argmaxShape = {{16, 16, 3}, {16, 16, 3}};
+    std::vector<int64_t> ksize = {2, 2};
+    std::vector<int64_t> strides = {2, 2};
+    std::vector<int64_t> pads = {0, 0};
+    std::vector<int64_t> dilation = {1, 1};
+    ge::DataType dtype = ge::DT_FLOAT16;
+    int64_t index_dtype = 3;
+    bool ceil_mode = false;
+    std::string data_format = "nhwc";
+    ExecuteExtraTestCase(xShape, yShape, argmaxShape, ksize, strides, pads, dilation, dtype, index_dtype, ceil_mode,
+                         data_format, true, ge::GRAPH_FAILED, 0);
+}
+
+/*
+ * base: 3维输入 + data_format="ND", 格式校验只接受 NCHW/NHWC, 直接失败
+ */
+TEST_F(MaxPoolWithArgmaxV3TilingExtra, MaxPoolWithArgmaxV3Tiling_Base_InvalidFormat_ThreeDimsNd)
+{
+    gert::StorageShape xShape = {{32, 32, 3}, {32, 32, 3}};
+    gert::StorageShape yShape = {{16, 16, 3}, {16, 16, 3}};
+    gert::StorageShape argmaxShape = {{16, 16, 3}, {16, 16, 3}};
+    std::vector<int64_t> ksize = {2, 2};
+    std::vector<int64_t> strides = {2, 2};
+    std::vector<int64_t> pads = {0, 0};
+    std::vector<int64_t> dilation = {1, 1};
+    ge::DataType dtype = ge::DT_FLOAT16;
+    int64_t index_dtype = 3;
+    bool ceil_mode = false;
+    std::string data_format = "ND";
+    ExecuteExtraTestCase(xShape, yShape, argmaxShape, ksize, strides, pads, dilation, dtype, index_dtype, ceil_mode,
+                         data_format, true, ge::GRAPH_FAILED, 0);
+}
+
+/*
+ * simt: 直接调用 simt 模板校验小写 format 被拒绝（完整流水线中会被 base 提前拦截）
+ */
+TEST_F(MaxPoolWithArgmaxV3TilingExtra, MaxPoolWithArgmaxV3Tiling_Simt_InvalidFormat_Direct_LowercaseNchw)
+{
+    gert::StorageShape xShape = {{1, 1, 64, 64}, {1, 1, 64, 64}};
+    gert::StorageShape yShape = {{1, 1, 32, 32}, {1, 1, 32, 32}};
+    gert::StorageShape argmaxShape = {{1, 1, 32, 32}, {1, 1, 32, 32}};
+    std::vector<int64_t> ksize = {2, 2};
+    std::vector<int64_t> strides = {2, 2};
+    std::vector<int64_t> pads = {0, 0};
+    std::vector<int64_t> dilation = {1, 1};
+    ge::DataType dtype = ge::DT_FLOAT16;
+    int64_t index_dtype = 3;
+    bool ceil_mode = false;
+    std::string data_format = "nchw";
+    ExecuteSimtGetShapeAttrsInfo(xShape, yShape, argmaxShape, ksize, strides, pads, dilation, dtype, index_dtype,
+                                 ceil_mode, data_format, ge::GRAPH_FAILED);
+}
+
+/*
+ * simt: 3维输入(NCHW -> CHW, N=1)，dilation > 1 使前序模板全部失效后落到 simt，
+ * 覆盖 simt 的 3维归一化与 NCHW int32 tiling key(500001)
+ */
+TEST_F(MaxPoolWithArgmaxV3TilingExtra, MaxPoolWithArgmaxV3Tiling_Simt_ThreeDimsChw)
 {
     gert::StorageShape xShape = {{3, 32, 32}, {3, 32, 32}};
     gert::StorageShape yShape = {{3, 16, 16}, {3, 16, 16}};
     gert::StorageShape argmaxShape = {{3, 16, 16}, {3, 16, 16}};
+    std::vector<int64_t> ksize = {1, 1};
+    std::vector<int64_t> strides = {2, 2};
+    std::vector<int64_t> pads = {0, 0};
+    std::vector<int64_t> dilation = {2, 2};
+    ge::DataType dtype = ge::DT_FLOAT16;
+    int64_t index_dtype = 3;
+    bool ceil_mode = false;
+    std::string data_format = "NCHW";
+    ExecuteExtraTestCase(xShape, yShape, argmaxShape, ksize, strides, pads, dilation, dtype, index_dtype, ceil_mode,
+                         data_format, true, ge::GRAPH_SUCCESS, 500001);
+}
+
+/*
+ * simt: 3维输入(NHWC -> HWC, N=1)，dilation > 1 使前序模板全部失效后落到 simt，
+ * 覆盖 simt 的 3维归一化与 NHWC int32 tiling key(500002)
+ */
+TEST_F(MaxPoolWithArgmaxV3TilingExtra, MaxPoolWithArgmaxV3Tiling_Simt_ThreeDimsHwc)
+{
+    gert::StorageShape xShape = {{32, 32, 3}, {32, 32, 3}};
+    gert::StorageShape yShape = {{16, 16, 3}, {16, 16, 3}};
+    gert::StorageShape argmaxShape = {{16, 16, 3}, {16, 16, 3}};
+    std::vector<int64_t> ksize = {1, 1};
+    std::vector<int64_t> strides = {2, 2};
+    std::vector<int64_t> pads = {0, 0};
+    std::vector<int64_t> dilation = {2, 2};
+    ge::DataType dtype = ge::DT_FLOAT16;
+    int64_t index_dtype = 3;
+    bool ceil_mode = false;
+    std::string data_format = "NHWC";
+    ExecuteExtraTestCase(xShape, yShape, argmaxShape, ksize, strides, pads, dilation, dtype, index_dtype, ceil_mode,
+                         data_format, true, ge::GRAPH_SUCCESS, 500002);
+}
+
+/*
+ * simt: 3维输入(NCHW -> CHW) + dtype=9(int64)，输出量未超 int32，tiling key 仍为 500001
+ */
+TEST_F(MaxPoolWithArgmaxV3TilingExtra, MaxPoolWithArgmaxV3Tiling_Simt_ThreeDimsChw_Int64)
+{
+    gert::StorageShape xShape = {{3, 32, 32}, {3, 32, 32}};
+    gert::StorageShape yShape = {{3, 16, 16}, {3, 16, 16}};
+    gert::StorageShape argmaxShape = {{3, 16, 16}, {3, 16, 16}};
+    std::vector<int64_t> ksize = {1, 1};
+    std::vector<int64_t> strides = {2, 2};
+    std::vector<int64_t> pads = {0, 0};
+    std::vector<int64_t> dilation = {2, 2};
+    ge::DataType dtype = ge::DT_FLOAT16;
+    int64_t index_dtype = 9;
+    bool ceil_mode = false;
+    std::string data_format = "NCHW";
+    ExecuteExtraTestCase(xShape, yShape, argmaxShape, ksize, strides, pads, dilation, dtype, index_dtype, ceil_mode,
+                         data_format, true, ge::GRAPH_SUCCESS, 500001);
+}
+
+/*
+ * simt: 3维输入(NHWC -> HWC) + dtype=9(int64)，输出量未超 int32，tiling key 仍为 500002
+ */
+TEST_F(MaxPoolWithArgmaxV3TilingExtra, MaxPoolWithArgmaxV3Tiling_Simt_ThreeDimsHwc_Int64)
+{
+    gert::StorageShape xShape = {{32, 32, 3}, {32, 32, 3}};
+    gert::StorageShape yShape = {{16, 16, 3}, {16, 16, 3}};
+    gert::StorageShape argmaxShape = {{16, 16, 3}, {16, 16, 3}};
+    std::vector<int64_t> ksize = {1, 1};
+    std::vector<int64_t> strides = {2, 2};
+    std::vector<int64_t> pads = {0, 0};
+    std::vector<int64_t> dilation = {2, 2};
+    ge::DataType dtype = ge::DT_FLOAT16;
+    int64_t index_dtype = 9;
+    bool ceil_mode = false;
+    std::string data_format = "NHWC";
+    ExecuteExtraTestCase(xShape, yShape, argmaxShape, ksize, strides, pads, dilation, dtype, index_dtype, ceil_mode,
+                         data_format, true, ge::GRAPH_SUCCESS, 500002);
+}
+
+/*
+ * simt: 3维输入维度校验，仅支持 3 或 4 维，2 维输入失败
+ */
+TEST_F(MaxPoolWithArgmaxV3TilingExtra, MaxPoolWithArgmaxV3Tiling_Simt_InvalidDim_TwoDims)
+{
+    gert::StorageShape xShape = {{32, 32}, {32, 32}};
+    gert::StorageShape yShape = {{16, 16}, {16, 16}};
+    gert::StorageShape argmaxShape = {{16, 16}, {16, 16}};
     std::vector<int64_t> ksize = {2, 2};
     std::vector<int64_t> strides = {2, 2};
     std::vector<int64_t> pads = {0, 0};

@@ -12,7 +12,6 @@
  * \file max_pool_with_argmax_v3_simt_tiling.cpp
  * \brief
  */
-#include <cctype>
 #include <algorithm>
 #include "op_host/tiling_templates_registry.h"
 #include "max_pool_with_argmax_v3_simt_tiling.h"
@@ -28,9 +27,7 @@ ge::graphStatus MaxPoolWithArgmaxV3TilingSIMT::GetShapeAttrsInfo()
     const char* data_format = runtimeAttrs->GetAttrPointer<char>(FORMAT_POS);
     OP_CHECK_NULL_WITH_CONTEXT(context_, data_format);
     inputData.data_format = data_format;
-    std::transform(inputData.data_format.begin(), inputData.data_format.end(), inputData.data_format.begin(),
-                   [](unsigned char c) { return std::tolower(c); });
-    if (!(inputData.data_format == "nchw" || inputData.data_format == "nhwc")) {
+    if (!(inputData.data_format == "NCHW" || inputData.data_format == "NHWC")) {
         OP_LOGE_FOR_INVALID_FORMAT(context_->GetNodeName(), "data_format", data_format, "NCHW or NHWC");
         return ge::GRAPH_FAILED;
     }
@@ -46,22 +43,48 @@ ge::graphStatus MaxPoolWithArgmaxV3TilingSIMT::GetShapeAttrsInfo()
     OP_CHECK_NULL_WITH_CONTEXT(context_, indicesX);
     auto indicesShape = Ops::Base::EnsureNotScalar(indicesX->GetStorageShape());
 
-    if (inputShape.GetDimNum() != NCHW_DIMS) {
-        OP_LOGE_FOR_INVALID_SHAPEDIM(context_->GetNodeName(), "x", std::to_string(inputShape.GetDimNum()).c_str(), "4");
+    const uint32_t dimNum = inputShape.GetDimNum();
+    if (dimNum != NCHW_DIMS && dimNum != CHW_DIMS) {
+        OP_LOGE_FOR_INVALID_SHAPEDIM(context_->GetNodeName(), "x", std::to_string(dimNum).c_str(), "3 or 4");
         return ge::GRAPH_FAILED;
     }
-    if (inputData.data_format == "nhwc") {
-        nDimPos = 0;
-        cDimPos = 3;
-        hDimPos = 1;
-        wDimPos = 2;
+    const bool isNhwc = inputData.data_format == "NHWC";
+    if (dimNum == NCHW_DIMS) {
+        if (isNhwc) {
+            nDimPos = 0;
+            cDimPos = 3;
+            hDimPos = 1;
+            wDimPos = 2;
+        } else {
+            nDimPos = 0;
+            cDimPos = 1;
+            hDimPos = 2;
+            wDimPos = 3;
+        }
+        inputData.inputShape = array<uint64_t, NCHW_DIMS>{
+            uint64_t(inputShape.GetDim(nDimPos)), uint64_t(inputShape.GetDim(cDimPos)),
+            uint64_t(inputShape.GetDim(hDimPos)), uint64_t(inputShape.GetDim(wDimPos))};
+        inputData.outShape = array<uint64_t, NCHW_DIMS>{
+            uint64_t(inputShape.GetDim(nDimPos)), uint64_t(inputShape.GetDim(cDimPos)),
+            uint64_t(outShape.GetDim(hDimPos)), uint64_t(outShape.GetDim(wDimPos))};
+    } else {
+        // 3D 输入与 base 保持一致：NCHW 按 CHW、NHWC 按 HWC 解析，逻辑上补 N=1 归一化为 4D
+        if (isNhwc) {
+            cDimPos = 2;
+            hDimPos = 0;
+            wDimPos = 1;
+        } else {
+            cDimPos = 0;
+            hDimPos = 1;
+            wDimPos = 2;
+        }
+        inputData.inputShape = array<uint64_t, NCHW_DIMS>{1, uint64_t(inputShape.GetDim(cDimPos)),
+                                                          uint64_t(inputShape.GetDim(hDimPos)),
+                                                          uint64_t(inputShape.GetDim(wDimPos))};
+        inputData.outShape = array<uint64_t, NCHW_DIMS>{1, uint64_t(inputShape.GetDim(cDimPos)),
+                                                        uint64_t(outShape.GetDim(hDimPos)),
+                                                        uint64_t(outShape.GetDim(wDimPos))};
     }
-    inputData.inputShape = array<uint64_t, NCHW_DIMS>{
-        uint64_t(inputShape.GetDim(nDimPos)), uint64_t(inputShape.GetDim(cDimPos)),
-        uint64_t(inputShape.GetDim(hDimPos)), uint64_t(inputShape.GetDim(wDimPos))};
-    inputData.outShape = array<uint64_t, NCHW_DIMS>{
-        uint64_t(inputShape.GetDim(nDimPos)), uint64_t(inputShape.GetDim(cDimPos)), uint64_t(outShape.GetDim(hDimPos)),
-        uint64_t(outShape.GetDim(wDimPos))};
     auto inputDesc = context_->GetInputDesc(0);
     OP_CHECK_NULL_WITH_CONTEXT(context_, inputDesc);
     dtype = inputDesc->GetDataType();
@@ -166,9 +189,9 @@ uint64_t MaxPoolWithArgmaxV3TilingSIMT::GetTilingKey() const
                     (maxWstart + effKernelW > maxInt32U) || (height + dilationH > maxInt32U) ||
                     (width + dilationW > maxInt32U);
     }
-    if (inputData.data_format == "nchw") {
+    if (inputData.data_format == "NCHW") {
         return needInt64 ? SIMT_NCHW_TILING_KEY_INT64 : SIMT_NCHW_TILING_KEY_INT32;
-    } else if (inputData.data_format == "nhwc") {
+    } else if (inputData.data_format == "NHWC") {
         return needInt64 ? SIMT_NHWC_TILING_KEY_INT64 : SIMT_NHWC_TILING_KEY_INT32;
     }
     return SIMT_NCHW_TILING_KEY_INT32;

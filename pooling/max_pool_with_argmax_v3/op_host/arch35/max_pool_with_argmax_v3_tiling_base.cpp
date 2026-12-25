@@ -112,6 +112,10 @@ ge::graphStatus MaxPoolWithArgmaxV3BaseTiling::GetShapeAttrsInfo()
     if (inputFormat != nullptr) {
         inputFormatStr = inputFormat;
     }
+    if (!(inputFormatStr == "NCHW" || inputFormatStr == "NHWC")) {
+        OP_LOGE_FOR_INVALID_FORMAT(context_->GetNodeName(), "data_format", inputFormatStr.c_str(), "NCHW or NHWC");
+        return ge::GRAPH_FAILED;
+    }
     if (inputShape.GetDimNum() == CHW_DIMS) {
         if (inputFormatStr == "NCHW") {
             inputFormatStr = "CHW";
