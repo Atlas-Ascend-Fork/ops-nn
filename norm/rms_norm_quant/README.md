@@ -24,7 +24,7 @@
   $$
 
   $$
-  y=round((quant\_in*scale)+offset)
+  y=round((quant\_in/scale)+offset)
   $$
 
 ## 参数说明

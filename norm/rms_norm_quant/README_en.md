@@ -26,7 +26,7 @@ English | [简体中文](./README.md)
   $$
 
   $$
-  y=round((quant\_in*scale)+offset)
+  y=round((quant\_in/scale)+offset)
   $$
 
 ## Parameters
