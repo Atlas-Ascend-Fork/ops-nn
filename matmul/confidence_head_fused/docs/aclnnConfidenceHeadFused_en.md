@@ -61,6 +61,8 @@
 
      $C=\operatorname{FP32}(\mathrm{INT32\_MAX})=2147483648.0$. When clampLowOptional is nullptr, $L=-C$, otherwise $L$ is its FLOAT32 value; when clampHighOptional is nullptr, $H=C$, otherwise $H$ is its FLOAT32 value. Explicitly passing in the agreed value also skips the corresponding truncation.
 
+     If both bounds are active and $L>H$, the clamped value is $H$ unless $u_{b,n}$ is NaN.
+
 ## Prototype
 
 Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). You must first call the "aclnnConfidenceHeadFusedGetWorkspaceSize" API to obtain the workspace size required for computation and the executor that includes the operator computation process, and then call the "aclnnConfidenceHeadFused" API to execute the computation.
@@ -254,6 +256,11 @@ When calling the API, explicitly pass in all parameters; when an optional input 
       <tr>
         <td>The data type of clampLowOptional or clampHighOptional cannot be converted to FLOAT32.</td>
       </tr>
+      <tr>
+        <td>ACLNN_ERR_INNER_NULLPTR</td>
+        <td>561103</td>
+        <td>For non-empty output and K1+K2 greater than 0, L1 usage reaches or exceeds the per-core L1 capacity. See Constraints for the formula and thresholds for a 512 KiB L1.</td>
+      </tr>
   </tbody></table>
 
 ## aclnnConfidenceHeadFused
@@ -302,7 +309,13 @@ When calling the API, explicitly pass in all parameters; when an optional input 
 - Supports valid basic formats and non-contiguous tensors, and does not support FRACTAL_NZ.
 - The data types of hidden, weight, and markovEmbOptional must all be FLOAT16 or all be BFLOAT16; temperatureOptional, biasOptional, and out are FLOAT32. The length of weight is K1+K2, the leading dimension of markovEmbOptional is consistent with hidden, the shape of biasOptional is [N], and the shape of out is consistent with the shape of hidden after removing the last dimension.
 - Each dimension, B*N, and K1+K2 must be within [0,UINT32_MAX]. A two-dimensional input is understood as B=1.
+- For non-empty output and K1+K2 greater than 0, L1 usage must satisfy `2*(align_up(K1,16)+align_up(K2,16))+262144+biasBytes<L1Bytes`. The operator obtains L1Bytes, the per-core L1 capacity in bytes, from the target chip's platform information. biasBytes is 2048 if biasOptional is provided and 0 otherwise.
+  When L1Bytes is 524288 (512 KiB), the sum of K1 and K2, each rounded up to a multiple of 16, must be less than 131072 without biasOptional or 130048 with biasOptional.
+- K1=0 and K2>0 is supported. In this case, hidden is still required. Only markovEmbOptional and weight of length K2 contribute to the matrix-vector product. Post-processing is unchanged.
 - When K1+K2=0, biasOptional, temperatureOptional, optional truncation, and Sigmoid computation are still executed; when B=0 or N=0, the output is empty.
+- When both clamp bounds are disabled, special values of temperatureOptional affect the output as follows:
+  - If the value is NaN, the output is NaN.
+  - If the value is positive or negative infinity, each finite projection value after adding bias produces an output of 0.5.
 - The batch axes of hidden and markovEmbOptional must be aligned one by one with out. If a batch axis of hidden or markovEmbOptional is produced by expand (stride 0 and a length greater than 1), the underlying implementation does not support this broadcast, while the aclnn API converts the input into a contiguous tensor through Contiguous before computation. When the batch count or dimensions are large, this materialization takes extra memory and may cause OOM. Ensure that the data of each batch axis is stored independently.
 - Deterministic computation: aclnnConfidenceHeadFused defaults to supporting deterministic computation.
 

@@ -59,6 +59,8 @@
 
      $C=\operatorname{FP32}(\mathrm{INT32\_MAX})=2147483648.0$。clampLowOptional为nullptr时$L=-C$，否则$L$为其FLOAT32值；clampHighOptional为nullptr时$H=C$，否则$H$为其FLOAT32值。显式传入约定值也会跳过对应的截断。
 
+     当上下限均生效且$L>H$时，若$u_{b,n}$不是NaN，则截断结果为上限$H$。
+
 ## 函数原型
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnConfidenceHeadFusedGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnConfidenceHeadFused”接口执行计算。
@@ -305,8 +307,13 @@ aclnnStatus aclnnConfidenceHeadFused(
 - 支持合法基础格式和非连续Tensor，不支持FRACTAL_NZ。
 - hidden、weight、markovEmbOptional的数据类型须同为FLOAT16或同为BFLOAT16；temperatureOptional、biasOptional和out为FLOAT32。weight的长度为K1+K2，markovEmbOptional的前导维度与hidden一致，biasOptional的shape为[N]，out的shape与hidden去掉最后一维后的shape一致。
 - 各维度、B*N和K1+K2须位于[0,UINT32_MAX]。二维输入按B=1理解。
-- 当B*N和K1+K2均大于0时，L1占用须满足`2*(align_up(K1,16)+align_up(K2,16))+262144+biasBytes<L1Bytes`。align_up(value,16)表示将value向上对齐到16的倍数。L1Bytes为设备每核L1容量（字节）。传入biasOptional时，biasBytes为2048，否则为0。
+- 当B*N和K1+K2均大于0时，L1占用须满足`2*(align_up(K1,16)+align_up(K2,16))+262144+biasBytes<L1Bytes`。align_up(value,16)表示将value向上对齐到16的倍数。L1Bytes为算子从目标芯片的平台信息中获取的每核L1容量（字节）。传入biasOptional时，biasBytes为2048，否则为0。
+  当L1Bytes为524288（512 KiB）时，K1和K2分别向上对齐到16的倍数后，二者之和须小于131072（未传入biasOptional）或130048（传入biasOptional）。
+- 支持K1=0且K2>0。此时hidden仍须传入，矩阵向量乘仅使用markovEmbOptional和长度为K2的weight，后处理不变。
 - K1+K2=0时仍执行biasOptional、temperatureOptional、可选截断和Sigmoid计算；B=0或N=0时输出为空。
+- 未启用上下限截断时，temperatureOptional的特殊取值对输出的影响如下：
+  - 值为NaN时，输出为NaN。
+  - 值为正无穷或负无穷时，若加偏置后的投影值为有限数，则对应的输出为0.5。
 - hidden、markovEmbOptional的batch轴需与out逐一对齐；若hidden或markovEmbOptional的batch轴由expand得到（stride为0且长度大于1），底层实现不支持该广播，aclnn接口内部会通过Contiguous将输入转为连续Tensor后参与计算；当batch数或维度较大时，该物化过程会带来额外的内存占用，可能导致OOM，建议调用方保证各batch轴的数据独立存放。
 - 确定性计算：aclnnConfidenceHeadFused默认支持确定性计算。
 

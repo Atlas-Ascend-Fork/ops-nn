@@ -78,7 +78,7 @@ English | [简体中文](./README.md)
 | weight | Input | Projection weight shared by all rows. The shape is [K1+K2], and the data type is the same as that of hidden. | FLOAT16, BFLOAT16 | ND |
 | markov_emb | Optional input | The shape is [N,K2] or [B,N,K2]. The leading dimensions and data type are the same as those of hidden. When this parameter is absent, K2=0. | FLOAT16, BFLOAT16 | ND |
 | temperature | Optional input | The shape is [1]. When this parameter is absent or the current value is positive or negative zero, the computation uses 1. | FLOAT32 | ND |
-| bias | Optional input | The shape is [N]. The parameter is broadcast across batches. | FLOAT32 | ND |
+| bias | Optional input | Shape: [N]. Broadcasting is supported only across batches, not from [1] to [N] when N>1. | FLOAT32 | ND |
 | clamp_low | Optional attribute | Lower bound of the exponential input. The bound is skipped if omitted or if its FLOAT32 value equals -2147483648.0. | Float | - |
 | clamp_high | Optional attribute | Upper bound of the exponential input. The bound is skipped if omitted or if its FLOAT32 value equals 2147483648.0. | Float | - |
 | out | Output | The shape is [N] or [B,N]. | FLOAT32 | ND |
@@ -88,8 +88,8 @@ English | [简体中文](./README.md)
 - Valid base formats and non-contiguous tensors are supported. FRACTAL_NZ is not supported.
 - hidden, weight, and markov_emb must all be FLOAT16 or all be BFLOAT16. temperature, bias, and out are FLOAT32. The length of weight is $K_1+K_2$; the leading dimensions of markov_emb must match hidden; bias has shape [$N$]; and out has the shape of hidden without its last dimension.
 - Each dimension, $B\times N$, and $K_1+K_2$ must be in $[0,\mathrm{UINT32\_MAX}]$. For a 2D input, $B=1$.
-- When $B\times N>0$ and $K_1+K_2>0$, the L1 usage must satisfy `2*(align_up(K1,16)+align_up(K2,16))+262144+biasBytes<L1Bytes`. The function align_up(value,16) rounds the value up to a multiple of 16. L1Bytes is the device's per-core L1 capacity in bytes. biasBytes is 2048 when bias is provided and 0 otherwise. If the L1 usage reaches or exceeds L1Bytes, aclnnConfidenceHeadFusedGetWorkspaceSize returns 561103 (ACLNN_ERR_INNER_NULLPTR).
 - When $K_1+K_2=0$, bias, temperature, optional clamping, and Sigmoid are still applied. When $B=0$ or $N=0$, the output is empty.
+- When the output is non-empty and $K_1+K_2>0$, L1 usage must be less than the per-core L1 capacity. Otherwise, aclnnConfidenceHeadFusedGetWorkspaceSize returns 561103 (ACLNN_ERR_INNER_NULLPTR). For the L1 usage formula and details on special input values, see [aclnnConfidenceHeadFused](docs/aclnnConfidenceHeadFused_en.md).
 
 ## Invocation Description
 

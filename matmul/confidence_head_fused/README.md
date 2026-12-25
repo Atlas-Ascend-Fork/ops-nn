@@ -76,7 +76,7 @@
 | weight | 输入 | 所有行共用的投影权重，shape为 [K1+K2]，类型与hidden一致。 | FLOAT16、BFLOAT16 | ND |
 | markov_emb | 可选输入 | shape为 [N,K2] 或 [B,N,K2]，前导维度、类型与hidden一致。缺省时K2=0。 | FLOAT16、BFLOAT16 | ND |
 | temperature | 可选输入 | shape为 [1]；缺省或当前值为正负零时按1计算。 | FLOAT32 | ND |
-| bias | 可选输入 | shape为 [N]，在batch间广播。 | FLOAT32 | ND |
+| bias | 可选输入 | shape为 [N]，仅在batch间广播。N>1时不支持将 [1] 广播到 [N]。 | FLOAT32 | ND |
 | clamp_low | 可选属性 | 指数输入下限；未传入或转为FLOAT32后等于-2147483648.0时不做下限截断。 | Float | - |
 | clamp_high | 可选属性 | 指数输入上限；未传入或转为FLOAT32后等于2147483648.0时不做上限截断。 | Float | - |
 | out | 输出 | shape为 [N] 或 [B,N]。 | FLOAT32 | ND |
@@ -87,6 +87,7 @@
 - hidden、weight、markov_emb的数据类型须同为FLOAT16或同为BFLOAT16；temperature、bias和out为FLOAT32。weight的长度为K1+K2，markov_emb的前导维度与hidden一致，bias的shape为[N]，out的shape与hidden去掉最后一维后的shape一致。
 - 各维度、B*N和K1+K2须位于[0,UINT32_MAX]。二维输入按B=1理解。
 - K1+K2=0时仍执行bias、temperature、可选截断和Sigmoid计算；B=0或N=0时输出为空。
+- 输出非空且K1+K2大于0时，L1占用须小于每核L1容量，否则第一段aclnn接口返回561103。容量计算方法及特殊输入的处理规则详见[aclnnConfidenceHeadFused接口说明](docs/aclnnConfidenceHeadFused.md)。
 
 ## 调用说明
 
