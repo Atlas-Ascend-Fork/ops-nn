@@ -3561,6 +3561,157 @@ TEST_F(Conv3DBackpropInputV2TilingRunTime3, dx_prefetch_flags_b1_keep_960)
     });
 }
 
+// KernelSplit SPLIT_HW M 方向 tailSafe 校验：hi 不对齐 strideH 时才存在 sh=1 子 kernel，
+// 末端 M 分块起点落在其网格外会触发 kernel 侧 needComputeFlag_=false 跳过路径（精度缺陷）。
+// 真实场景：dedx_h=31/stride_h=2（hi%strideH!=0），splitWi=CeilDiv(dedx_w=9,stride_w=1)=9，
+// splitHiWi=CeilDiv(31,2)*9=144、subKernelM=(31/2)*9=135。baseM=64：down=45 末块起点 135 越界被拒，
+// up=63 各块起点 0/63/126 < 135 安全被采纳，singleCoreM 收敛到 63。
+TEST_F(Conv3DBackpropInputV2TilingRunTime3, kernel_split_tail_safe_reject_boundary_candidate)
+{
+    const Conv3DBpInputV2TilingTestParam* param950 = nullptr;
+    for (const auto& item : cases_params_950) {
+        if (param950 == nullptr && item.short_soc_version == "3510") {
+            param950 = &item;
+        }
+    }
+    ASSERT_NE(param950, nullptr);
+    TestOneParamCase(*param950, [](gert::TilingContext* context) {
+        Ops::NN::Conv::Conv3DDXV2KernelSplitTiling tiling(context);
+        tiling.kernelSplitMode_ = 1; // KERNEL_SPLIT_HW
+        tiling.kernelSplitPara_.splitHiWi = 144;
+        tiling.kernelSplitPara_.maxSplitKh = 1;
+        tiling.kernelSplitPara_.maxSplitKw = 1;
+        tiling.runInfo_.batch_n = 1;
+        tiling.runInfo_.dedx_d = 1;
+        tiling.runInfo_.real_g = 1;
+        tiling.runInfo_.dedx_h = 31;
+        tiling.runInfo_.stride_h = 2;
+        tiling.runInfo_.dedx_w = 9;
+        tiling.runInfo_.stride_w = 1;
+        tiling.runInfo_.dedy_cout_g = 32;
+        tiling.runInfo_.kernel_d = 1;
+        tiling.runInfo_.kernel_h = 2;
+        tiling.runInfo_.kernel_w = 1;
+        tiling.tilingRunInfo_.nValue = 32;
+        tiling.tilingRunInfo_.m0 = 16;
+        tiling.tilingRunInfo_.n0 = 16;
+        tiling.coreNum_ = 32;
+
+        Ops::NN::Conv::CoreTilingParams coreParams;
+        Ops::NN::Conv::L0TilingParams l0Params;
+        l0Params.baseM = 64;
+        l0Params.baseN = 32;
+        tiling.SetSingleCoreInfo(coreParams, l0Params);
+        EXPECT_EQ(coreParams.singleCoreM, 63U);
+        EXPECT_EQ(l0Params.baseM, 64U);
+    });
+}
+
+// shrunkScM 尾安全校验回归：singleCoreM>baseM 且 L0C 容量不满足时进入 shrunkScM 收缩分支，
+// 覆盖 kernelSplitTailSafe(shrunkScM) 对越界收缩候选的拒绝路径。
+// 真实场景：dedx_h=9/stride_h=2，splitWi=16，splitHiWi=CeilDiv(9,2)*16=80、subKernelM=(9/2)*16=64。
+// baseM=32：down=16 末块起点 64 越界被拒，up=48 安全被采纳（singleCoreM=48>baseM），
+// L0C 容量置 0 强制收缩；shrunkScM=32 的末块起点 64 仍越界被 kernelSplitTailSafe 拒绝，singleCoreM 保持 48。
+TEST_F(Conv3DBackpropInputV2TilingRunTime3, kernel_split_tail_safe_shrunk_scm_rejected)
+{
+    const Conv3DBpInputV2TilingTestParam* param950 = nullptr;
+    for (const auto& item : cases_params_950) {
+        if (param950 == nullptr && item.short_soc_version == "3510") {
+            param950 = &item;
+        }
+    }
+    ASSERT_NE(param950, nullptr);
+    TestOneParamCase(*param950, [](gert::TilingContext* context) {
+        Ops::NN::Conv::Conv3DDXV2KernelSplitTiling tiling(context);
+        tiling.kernelSplitMode_ = 1; // KERNEL_SPLIT_HW
+        tiling.kernelSplitPara_.splitHiWi = 80;
+        tiling.kernelSplitPara_.maxSplitKh = 1;
+        tiling.kernelSplitPara_.maxSplitKw = 1;
+        tiling.kernelSplitPara_.curWi = 16;
+        tiling.kernelSplitPara_.curStrideW = 1;
+        tiling.runInfo_.batch_n = 1;
+        tiling.runInfo_.dedx_d = 1;
+        tiling.runInfo_.real_g = 1;
+        tiling.runInfo_.dedx_h = 9;
+        tiling.runInfo_.stride_h = 2;
+        tiling.runInfo_.dedx_w = 16;
+        tiling.runInfo_.stride_w = 1;
+        tiling.runInfo_.dedy_cout_g = 32;
+        tiling.runInfo_.dedy_w = 16;
+        tiling.runInfo_.kernel_d = 1;
+        tiling.runInfo_.kernel_h = 2;
+        tiling.runInfo_.kernel_w = 1;
+        tiling.tilingRunInfo_.nValue = 32;
+        tiling.tilingRunInfo_.m0 = 16;
+        tiling.tilingRunInfo_.n0 = 16;
+        tiling.tilingRunInfo_.lenHkWkC0 = 16;
+        // 核数取 3 与初始 mCnt=3 相等，使 totalCnt==coreNum_：既不触发 M 细分（totalCnt<coreNum_），
+        // 也不触发 fuse 的 baseM 回缩（totalCnt<=coreNum_/2），保证 baseM=32 不被均分逻辑改写。
+        tiling.coreNum_ = 3;
+        tiling.dtypeByteL0a_ = 2;
+        tiling.dtypeByteL0b_ = 1;
+        tiling.platformInfo_.l0_ab_size = 65536;
+        tiling.platformInfo_.l0_c_size = 0;
+        tiling.platformInfo_.l1_size = 524288;
+        tiling.platformInfo_.ub_size = 245760;
+
+        Ops::NN::Conv::CoreTilingParams coreParams;
+        Ops::NN::Conv::L0TilingParams l0Params;
+        l0Params.baseM = 32;
+        l0Params.baseN = 32;
+        l0Params.baseK = 16;
+        tiling.SetSingleCoreInfo(coreParams, l0Params);
+        EXPECT_EQ(coreParams.singleCoreM, 48U);
+        EXPECT_EQ(l0Params.baseM, 32U);
+    });
+}
+
+// bestUp 向下收缩兜底回归：estBaseM<=splitWi 且 hi 不对齐 strideH 时不存在安全候选，
+// 向上搜索全部被拒后 bestUp 退回 origSingleCoreM（仍越界），触发 bestUp -= splitWi 收缩循环体，
+// 最终收缩到 splitWi 下限（末块起点仍等于 subKernelM，属 kernel 侧缺陷，host 侧仅能尽力规避）。
+// 场景：dedx_h=9/stride_h=2，splitWi=16，splitHiWi=80、subKernelM=64；baseM=24 使
+// estBaseM=FloorAlign(24,16)=16<=splitWi。
+TEST_F(Conv3DBackpropInputV2TilingRunTime3, kernel_split_tail_safe_fallback_shrink_to_lower_bound)
+{
+    const Conv3DBpInputV2TilingTestParam* param950 = nullptr;
+    for (const auto& item : cases_params_950) {
+        if (param950 == nullptr && item.short_soc_version == "3510") {
+            param950 = &item;
+        }
+    }
+    ASSERT_NE(param950, nullptr);
+    TestOneParamCase(*param950, [](gert::TilingContext* context) {
+        Ops::NN::Conv::Conv3DDXV2KernelSplitTiling tiling(context);
+        tiling.kernelSplitMode_ = 1; // KERNEL_SPLIT_HW
+        tiling.kernelSplitPara_.splitHiWi = 80;
+        tiling.kernelSplitPara_.maxSplitKh = 1;
+        tiling.kernelSplitPara_.maxSplitKw = 1;
+        tiling.runInfo_.batch_n = 1;
+        tiling.runInfo_.dedx_d = 1;
+        tiling.runInfo_.real_g = 1;
+        tiling.runInfo_.dedx_h = 9;
+        tiling.runInfo_.stride_h = 2;
+        tiling.runInfo_.dedx_w = 16;
+        tiling.runInfo_.stride_w = 1;
+        tiling.runInfo_.dedy_cout_g = 32;
+        tiling.runInfo_.kernel_d = 1;
+        tiling.runInfo_.kernel_h = 2;
+        tiling.runInfo_.kernel_w = 1;
+        tiling.tilingRunInfo_.nValue = 32;
+        tiling.tilingRunInfo_.m0 = 16;
+        tiling.tilingRunInfo_.n0 = 16;
+        tiling.coreNum_ = 4;
+
+        Ops::NN::Conv::CoreTilingParams coreParams;
+        Ops::NN::Conv::L0TilingParams l0Params;
+        l0Params.baseM = 24;
+        l0Params.baseN = 32;
+        tiling.SetSingleCoreInfo(coreParams, l0Params);
+        EXPECT_EQ(coreParams.singleCoreM, 16U);
+        EXPECT_EQ(l0Params.baseM, 16U);
+    });
+}
+
 TEST_P(Conv3DBackpropInputV2TilingRunTime3, general_cases) { TestOneParamCase(GetParam()); }
 
 INSTANTIATE_TEST_CASE_P(CONV3DDX_cases_params_950, Conv3DBackpropInputV2TilingRunTime3,

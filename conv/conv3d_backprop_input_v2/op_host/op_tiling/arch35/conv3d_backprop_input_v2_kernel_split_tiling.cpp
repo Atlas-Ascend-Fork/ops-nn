@@ -600,6 +600,9 @@ ge::graphStatus Conv3DDXV2KernelSplitTiling::DoLibApiTiling()
     // 设置MN和循环轴的核间切分策略, 允许重写BaseMNK
     CoreTilingParams coreParams;
     SetSingleCoreInfo(coreParams, l0Params);
+    if (kernelSplitTailSafeFailed_) {
+        return ge::GRAPH_FAILED;
+    }
 
     // Lever B: 按"每核 M 行数 = waves*baseM"择优重选 baseM, 改善核利用率/消除尾轮;
     // 只在能找到更优且完全合法的候选时改写 baseM, 否则保持 master 选择(后续链路不变)
@@ -617,6 +620,9 @@ ge::graphStatus Conv3DDXV2KernelSplitTiling::DoLibApiTiling()
         if (IsL1ParamsValid(l1Params, l0Params)) {
             // 重新设置核间切分数据，只允许调小baseMN
             SetSingleCoreInfo(coreParams, l0Params);
+            if (kernelSplitTailSafeFailed_) {
+                return ge::GRAPH_FAILED;
+            }
         } else {
             OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(),
                                    "params exceed max L1 limit size. baseM:%u, baseN:%u, baseK:%u, stepKa:%u, "
@@ -906,7 +912,11 @@ constexpr uint32_t BASE_M_GROW_MUL = 2;   // baseM 候选上界 = master baseM *
 bool Conv3DDXV2KernelSplitTiling::ApplyKernelSplitKParamChain(L0TilingParams& l0Params, L1TilingParams& l1Params,
                                                               CoreTilingParams& coreParams)
 {
+    kernelSplitTailSafeFailed_ = false; // 候选评估复用 tailSafe 失败标志，每次调用前复位
     SetSingleCoreInfo(coreParams, l0Params);
+    if (kernelSplitTailSafeFailed_) {
+        return false;
+    }
     BoostBaseKForKernelSplit(l0Params); // Lever A
     Conv3DDXV2InnerProductTiling::CalStepK(l1Params, l0Params);
     if (!IsL1ParamsValid(l1Params, l0Params)) {
@@ -915,6 +925,9 @@ bool Conv3DDXV2KernelSplitTiling::ApplyKernelSplitKParamChain(L0TilingParams& l0
             return false;
         }
         SetSingleCoreInfo(coreParams, l0Params);
+        if (kernelSplitTailSafeFailed_) {
+            return false;
+        }
     }
     if (tilingRunInfo_.lenHkWkC0 != kernelSplitPara_.subSplitHkWkC0 && l0Params.baseK != tilingRunInfo_.k0) {
         uint32_t cout1A1 = l1Params.stepKa * l0Params.baseK / tilingRunInfo_.lenHkWkC0;
@@ -1297,6 +1310,44 @@ void Conv3DDXV2KernelSplitTiling::SetSingleCoreInfo(CoreTilingParams& coreParams
         if (totalCnt <= static_cast<uint64_t>(coreNum_)) {
             // 未分满核：优先向下对齐 singleCoreM（按 splitWi）以切出更多核参与计算；
             // 若向下对齐后 totalCnt 超过 coreNum_（轮次由 1 增为 2），则改为在合法范围内向上对齐。
+            // kernel侧RecalcBaseUseMForKernelSplit：hi不对齐strideH时，M分块起点(含块内baseM细份起点)
+            // >= (hi/strideH)*splitWi 的分块会走needComputeFlag_=false跳过路径，
+            // 候选singleCoreM须保证所有M分块起点均落入sh=1子kernel网格内
+            // kernel侧RecalcBaseUseMForKernelSplit仅在strideH>=1且hi不对齐strideH时存在sh=0/sh=1子kernel拆分；
+            // strideH==0(如UT直填runInfo未初始化)时无该场景，令subKernelM=splitHiWi直接短路为安全，避免除零。
+            uint64_t subKernelM = (runInfo_.stride_h > 0) ?
+                                      static_cast<uint64_t>(runInfo_.dedx_h) / runInfo_.stride_h * splitWi :
+                                      kernelSplitPara_.splitHiWi;
+            auto kernelSplitTailSafe = [&](uint64_t candScM) -> bool {
+                if (subKernelM >= kernelSplitPara_.splitHiWi) {
+                    return true;
+                }
+                // estBaseM 须与 kernel 侧最终下发的 baseM 一致，避免块内细份步长偏大导致漏扫落在
+                // subKernelM 及以外的起点。candScM < baseM 时最终 baseM = CeilAlign(candScM, m0)；
+                // candScM >= baseM 且 singleCoreM > baseM 时，若 L0 容量不满足，baseM 会按
+                // FloorAlign(baseM, m0) 缩小，故此处取该向下对齐值作为保守下界（与下方 downBaseM
+                // 分支同规则；baseM 已 m0 对齐时结果不变）。
+                uint64_t estBaseM;
+                if (candScM < static_cast<uint64_t>(l0Params.baseM)) {
+                    estBaseM = Ops::Base::CeilAlign(candScM, static_cast<uint64_t>(tilingRunInfo_.m0));
+                } else {
+                    uint64_t downBaseM = Ops::Base::FloorAlign(static_cast<uint64_t>(l0Params.baseM),
+                                                               static_cast<uint64_t>(tilingRunInfo_.m0));
+                    estBaseM = (downBaseM > 0) ? downBaseM : static_cast<uint64_t>(l0Params.baseM);
+                }
+                uint64_t candCnt = Ops::Base::CeilDiv(kernelSplitPara_.splitHiWi, candScM);
+                for (uint64_t blockIdx = 0; blockIdx < candCnt; blockIdx++) {
+                    uint64_t blockStart = blockIdx * candScM;
+                    uint64_t mCoreUse = (blockIdx + 1 == candCnt) ? kernelSplitPara_.splitHiWi - blockStart : candScM;
+                    uint64_t mIter = Ops::Base::CeilDiv(mCoreUse, estBaseM);
+                    for (uint64_t tileIdx = 0; tileIdx < mIter; tileIdx++) {
+                        if (blockStart + tileIdx * estBaseM >= subKernelM) {
+                            return false;
+                        }
+                    }
+                }
+                return true;
+            };
             uint64_t origSingleCoreM = Ops::Base::CeilAlign(kernelSplitPara_.splitHiWi / mCnt,
                                                             static_cast<uint64_t>(splitWi));
             // 向下对齐候选：以未向上对齐的原始商为基准按 splitWi 向下对齐，
@@ -1307,7 +1358,8 @@ void Conv3DDXV2KernelSplitTiling::SetSingleCoreInfo(CoreTilingParams& coreParams
             uint64_t nCntDn = Ops::Base::CeilDiv(tilingRunInfo_.nValue, static_cast<uint64_t>(l0Params.baseN));
             uint64_t mCntDn = Ops::Base::CeilDiv(kernelSplitPara_.splitHiWi, downBySplitWi);
             uint64_t totalCntDn = batchDepthDn * groupCnt * mCntDn * nCntDn;
-            bool downAlignFeasible = (totalCntDn <= static_cast<uint64_t>(coreNum_));
+            bool downAlignFeasible = (totalCntDn <= static_cast<uint64_t>(coreNum_)) &&
+                                     kernelSplitTailSafe(downBySplitWi);
             if (downAlignFeasible) {
                 coreParams.singleCoreM = downBySplitWi;
             } else {
@@ -1320,11 +1372,26 @@ void Conv3DDXV2KernelSplitTiling::SetSingleCoreInfo(CoreTilingParams& coreParams
                      upCandidate += splitWi) {
                     uint64_t mCntUp = Ops::Base::CeilDiv(splitHiWi, upCandidate);
                     uint64_t totalCntUp = batchDepthDn * groupCnt * mCntUp * nCntDn;
-                    if (totalCntUp > static_cast<uint64_t>(coreNum_)) {
+                    if (totalCntUp > static_cast<uint64_t>(coreNum_) || !kernelSplitTailSafe(upCandidate)) {
                         continue;
                     }
                     bestUp = upCandidate;
                     break;
+                }
+                // 兜底：向上搜索未找到安全候选时沿用 origSingleCoreM，但该值本身也可能使末块起点越界，
+                // 故再按 splitWi 向下收缩直至安全或收缩到 splitWi 下限；下限仍不安全时（estBaseM<=splitWi
+                // 且 hi 不对齐 strideH 时不存在安全候选）属 kernel 侧跳过路径缺陷，host 侧无法再规避，
+                // 置位失败标志交由 DoLibApiTiling 返回失败，避免静默下发越界 singleCoreM 产生精度缺陷。
+                while (bestUp > splitWi && !kernelSplitTailSafe(bestUp)) {
+                    bestUp -= splitWi;
+                }
+                if (!kernelSplitTailSafe(bestUp)) {
+                    kernelSplitTailSafeFailed_ = true;
+                    CUBE_INNER_ERR_REPORT(
+                        context_->GetNodeName(),
+                        "KernelSplit tailSafe fallback: no safe singleCoreM (subKernelM=%lu splitHiWi=%lu "
+                        "baseM=%u splitWi=%u singleCoreM=%lu)",
+                        subKernelM, kernelSplitPara_.splitHiWi, l0Params.baseM, splitWi, bestUp);
                 }
                 coreParams.singleCoreM = bestUp;
             }
@@ -1362,8 +1429,10 @@ void Conv3DDXV2KernelSplitTiling::SetSingleCoreInfo(CoreTilingParams& coreParams
                         Ops::Base::CeilAlign(shrunkScM, static_cast<uint64_t>(tilingRunInfo_.m0)));
                     uint64_t mCntCand = Ops::Base::CeilDiv(kernelSplitPara_.splitHiWi, shrunkScM);
                     uint64_t totalCntCand = batchDepthDn * groupCnt * mCntCand * nCntDn;
+                    // shrunkScM 是 singleCoreM 向下收缩一步的候选（更小分块、更多核），同样可能使末块
+                    // 起点落在 sh=1 子 kernel 网格外触发 kernel 侧跳过路径，故复用 kernelSplitTailSafe 校验。
                     if (shrunkScM < coreParams.singleCoreM && candBaseM <= l0Params.baseM &&
-                        totalCntCand <= static_cast<uint64_t>(coreNum_)) {
+                        totalCntCand <= static_cast<uint64_t>(coreNum_) && kernelSplitTailSafe(shrunkScM)) {
                         coreParams.singleCoreM = shrunkScM;
                         l0Params.baseM = candBaseM;
                     } else {

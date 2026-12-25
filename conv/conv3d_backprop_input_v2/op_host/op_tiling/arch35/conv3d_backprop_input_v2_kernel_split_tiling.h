@@ -91,6 +91,8 @@ protected:
     uint32_t kSUseWorkSpace_ = 0;
     uint64_t usrSpaceSizeForKernelSplit_ = 0;
     KernelSplitPara kernelSplitPara_ = {};
+    // tailSafe 兜底确认不存在安全 singleCoreM 时置位，DoLibApiTiling 据此返回失败而非静默下发不安全值
+    bool kernelSplitTailSafeFailed_ = false;
 
     bool GetTilingFromRepo();
     void TranslateTilingRunInfo(std::shared_ptr<tuningtiling::Conv3DBackpropInputTunerTiling> tunerTiling);
