@@ -27,6 +27,43 @@ constexpr static Reg::CastTrait castTrait0 = {Reg::RegLayout::ZERO, Reg::SatMode
                                               RoundMode::UNKNOWN};
 constexpr static Reg::CastTrait castTrait1 = {Reg::RegLayout::ZERO, Reg::SatMode::NO_SAT, Reg::MaskMergeMode::ZEROING,
                                               RoundMode::CAST_RINT};
+
+using FloatReg = Reg::RegTensor<float, Reg::RegTraitNumOne>;
+
+__simd_callee__ inline void ComputeLogSigmoidGrad(FloatReg& result, FloatReg& grad, FloatReg& x, FloatReg& one,
+                                                  Reg::MaskReg mask)
+{
+    FloatReg absX;
+    FloatReg exponent;
+    FloatReg quarter;
+    FloatReg expValue;
+    FloatReg denominator;
+    FloatReg numerator;
+    FloatReg ratio;
+    FloatReg factor;
+    FloatReg square;
+    Reg::MaskReg negative;
+    Reg::MaskReg tail;
+    // For x > 80, 1 + exp(-x) rounds to 1. Apply exp(-x/4) in stages so
+    // the exponential cannot underflow before a large gradient is included.
+    constexpr float tailStart = 80.0f;
+    Reg::Compares<float, CMPMODE::GT>(tail, x, tailStart, mask);
+    Reg::Abs(absX, x, mask);
+    Reg::Muls(exponent, absX, -1.0f, mask);
+    Reg::Muls(quarter, absX, -0.25f, mask);
+    Reg::Select(exponent, quarter, exponent, tail);
+    Reg::Exp(expValue, exponent, mask);
+    // Even 1 + exp(-80/4) rounds to 1 in float.
+    Reg::Adds(denominator, expValue, 1.0f, mask);
+    Reg::Compares<float, CMPMODE::LT>(negative, x, 0.0f, mask);
+    Reg::Select(numerator, one, expValue, negative);
+    Reg::Div(ratio, numerator, denominator, mask);
+    Reg::Mul(result, ratio, grad, mask);
+    Reg::Select(factor, expValue, one, tail);
+    Reg::Mul(square, factor, factor, mask);
+    Reg::Mul(result, result, factor, mask);
+    Reg::Mul(result, result, square, mask);
+}
 #endif
 
 template <class T>
@@ -45,38 +82,21 @@ struct LogSigmoidGradCustom : public Vec::ElemwiseBinaryOP<T, T, T> {
         __ubuf__ T* dstAddr = (__ubuf__ T*)dst.GetPhyAddr();
 
         Reg::RegTensor<float, Reg::RegTraitNumOne> DataOne;
-        Reg::RegTensor<float, Reg::RegTraitNumOne> DataZero;
         Reg::RegTensor<float, Reg::RegTraitNumOne> vregInputGradOut;
         Reg::RegTensor<float, Reg::RegTraitNumOne> vregInputSelf;
-        Reg::RegTensor<float, Reg::RegTraitNumOne> SelfAbs;
-        Reg::RegTensor<float, Reg::RegTraitNumOne> SelfAbsNeg;
-        Reg::RegTensor<float, Reg::RegTraitNumOne> SelfAbsNegExp;
-        Reg::RegTensor<float, Reg::RegTraitNumOne> SelfAbsNegExpAdd;
-        Reg::RegTensor<float, Reg::RegTraitNumOne> vregSelect;
-        Reg::RegTensor<float, Reg::RegTraitNumOne> Answer;
         Reg::RegTensor<float, Reg::RegTraitNumOne> LastAnswer;
-        Reg::MaskReg mask, cmpMask;
+        Reg::MaskReg mask;
 
         if constexpr (std::is_same_v<T, float>) {
             __VEC_SCOPE__
             {
                 Reg::Duplicate(DataOne, (float)1.0);
-                Reg::Duplicate(DataZero, (float)0.0);
                 for (uint16_t loopIdx = 0; loopIdx < loopNum; loopIdx++) {
                     mask = Reg::UpdateMask<float, Reg::RegTraitNumOne>(count);
                     // OpCopyIn
                     Reg::LoadAlign(vregInputGradOut, (__ubuf__ T*)(src0Addr + loopIdx * vlSize));
                     Reg::LoadAlign(vregInputSelf, (__ubuf__ T*)(src1Addr + loopIdx * vlSize));
-                    // compute
-                    Reg::Abs(SelfAbs, vregInputSelf, mask);
-                    Reg::Muls(SelfAbsNeg, SelfAbs, (float)-1.0, mask);
-                    Reg::Exp(SelfAbsNegExp, SelfAbsNeg, mask);
-                    Reg::Adds(SelfAbsNegExpAdd, SelfAbsNegExp, (float)1.0, mask);
-
-                    Reg::Compare<float, CMPMODE::LT>(cmpMask, vregInputSelf, DataZero, mask);
-                    Reg::Select(vregSelect, DataOne, SelfAbsNegExp, cmpMask);
-                    Reg::Div(Answer, vregSelect, SelfAbsNegExpAdd, mask);
-                    Reg::Mul(LastAnswer, Answer, vregInputGradOut, mask);
+                    ComputeLogSigmoidGrad(LastAnswer, vregInputGradOut, vregInputSelf, DataOne, mask);
 
                     // OpCopyOut
                     Reg::StoreAlign((__ubuf__ T*)(dstAddr + loopIdx * vlSize), LastAnswer, mask);
@@ -89,7 +109,6 @@ struct LogSigmoidGradCustom : public Vec::ElemwiseBinaryOP<T, T, T> {
             __VEC_SCOPE__
             {
                 Reg::Duplicate(DataOne, (float)1.0);
-                Reg::Duplicate(DataZero, (float)0.0);
                 for (uint16_t loopIdx = 0; loopIdx < loopNum; loopIdx++) {
                     mask = Reg::UpdateMask<float, Reg::RegTraitNumOne>(count);
                     // OpCopyIn
@@ -99,16 +118,7 @@ struct LogSigmoidGradCustom : public Vec::ElemwiseBinaryOP<T, T, T> {
                                                                       (__ubuf__ T*)(src1Addr + loopIdx * vlSize));
                     Reg::Cast<float, T, castTrait0>(vregInputGradOut, vregInputGradOutT, mask);
                     Reg::Cast<float, T, castTrait0>(vregInputSelf, vregInputSelfT, mask);
-                    // compute
-                    Reg::Abs(SelfAbs, vregInputSelf, mask);
-                    Reg::Muls(SelfAbsNeg, SelfAbs, (float)-1.0, mask);
-                    Reg::Exp(SelfAbsNegExp, SelfAbsNeg, mask);
-                    Reg::Adds(SelfAbsNegExpAdd, SelfAbsNegExp, (float)1.0, mask);
-
-                    Reg::Compare<float, CMPMODE::LT>(cmpMask, vregInputSelf, DataZero, mask);
-                    Reg::Select(vregSelect, DataOne, SelfAbsNegExp, cmpMask);
-                    Reg::Div(Answer, vregSelect, SelfAbsNegExpAdd, mask);
-                    Reg::Mul(LastAnswer, Answer, vregInputGradOut, mask);
+                    ComputeLogSigmoidGrad(LastAnswer, vregInputGradOut, vregInputSelf, DataOne, mask);
 
                     Reg::Cast<T, float, castTrait1>(LastAnswerT, LastAnswer, mask);
                     // OpCopyOut
