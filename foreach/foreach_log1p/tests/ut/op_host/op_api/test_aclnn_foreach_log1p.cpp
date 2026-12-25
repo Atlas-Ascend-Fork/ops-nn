@@ -93,7 +93,7 @@ TEST_F(l2_foreach_log1p_test, foreach_log1p_test_tensor_count_exceeds_limit)
 // Platforms outside the supported soc list have no dtype support list and must be rejected.
 TEST_F(l2_foreach_log1p_test, foreach_log1p_test_unsupported_soc)
 {
-    op::SocVersionManager socVersion(op::SocVersion::RESERVED_VERSION);
+    op::SocVersionManager socVersion(op::SocVersion::ASCEND310);
     auto x = TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0.5, 2.0);
     auto out = TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_ND).Precision(0.001, 0.001);
     auto xList = TensorListDesc({x});

@@ -12,6 +12,7 @@
 #include "foreach_log1p.h"
 #include "../../foreach_utils/op_host/foreach_contiguous_helper.h"
 #include "aclnn_kernels/contiguous.h"
+#include "op_api/aclnn_util_nn.h"
 #include "aclnn_kernels/common/op_error_check.h"
 #include "opdev/op_dfx.h"
 #include "opdev/make_op_executor.h"
@@ -42,14 +43,11 @@ static inline bool CheckNotNull(const aclTensorList* self, const aclTensorList* 
 
 static const std::initializer_list<DataType>& GetDtypeSupportList()
 {
-    switch (GetCurrentPlatformInfo().GetSocVersion()) {
-        case SocVersion::ASCEND910B:
-        case SocVersion::ASCEND910_93:
-        case SocVersion::ASCEND950:
-            return ASCEND910BC_TENSOR_DTYPE_DTYPE_SUPPORT_LIST;
-        default:
-            return EMPTY_LIST;
+    auto curArch = GetCurrentPlatformInfo().GetCurNpuArch();
+    if (curArch == Ops::Base::DAV_2201 || Ops::NN::AclnnUtil::IsRegbase(curArch)) {
+        return ASCEND910BC_TENSOR_DTYPE_DTYPE_SUPPORT_LIST;
     }
+    return EMPTY_LIST;
 }
 
 static inline bool CheckDtypeValid(const aclTensorList* self, const aclTensorList* out)

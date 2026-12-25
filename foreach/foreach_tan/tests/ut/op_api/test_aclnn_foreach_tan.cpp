@@ -75,7 +75,7 @@ TEST_F(l2_foreach_tan_test, ascend910b2_supported_dtypes)
 // soc without a registered support list is rejected
 TEST_F(l2_foreach_tan_test, unsupported_soc_rejected)
 {
-    op::SocVersionManager versionManager(op::SocVersion::RESERVED_VERSION);
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND310);
     auto xList = TensorListDesc({MakeTanTensor(ACL_FLOAT)});
     auto outList = TensorListDesc({MakeTanTensor(ACL_FLOAT)});
     auto ut = OP_API_UT(aclnnForeachTan, INPUT(xList), OUTPUT(outList));
