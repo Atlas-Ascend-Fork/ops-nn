@@ -36,11 +36,26 @@ SCALE_ALG_THD = {
 def rms_golden(x, gamma, beta, epsilon):
     xf = x.cpu().float()
     gf = gamma.cpu().float()
-    rstd = torch.rsqrt(xf.pow(2).mean(dim=-1, keepdim=True) + epsilon)
+    eps_f32 = float(np.float32(epsilon))
+    if xf.shape[-1] == 0:
+        rstd = torch.full(list(xf.shape[:-1]) + [1], float("nan"), dtype=torch.float32)
+        return torch.empty_like(xf, dtype=x.dtype), rstd
+    var = xf.pow(2).mean(dim=-1, keepdim=True)
+    denom = torch.clamp(var + eps_f32, min=0.0)
+    rstd = torch.where(
+        torch.isposinf(denom),
+        torch.zeros_like(denom),
+        torch.where(
+            denom == 0.0,
+            torch.full_like(denom, float("inf")),
+            torch.rsqrt(denom),
+        ),
+    )
     y3 = xf * rstd * gf
     if beta is not None:
         y3 = y3 + beta.cpu().float()
-    return y3, rstd
+    # Match kernel StoreTensorForDtypeTOut<T_X> before HiF4 quantization.
+    return y3.to(x.dtype), rstd
 
 
 def bf16(x):
@@ -66,48 +81,50 @@ def E6M2_REC(x):
 
 
 def BF16_to_E6M2(x):
-    if np.isinf(x) or np.isnan(x):
-        return bfloat16(0.0)
-    if x == 0 or x < 2 ** (-48) or x >= 1.625 * (2**15):
-        return bfloat16(0.0)
-    x = max(x, 2 ** (-48))
-    x = min(x, 2**15 * 1.50)
+    if np.isinf(x) or np.isnan(x) or x >= 1.625 * (2**15):
+        return bfloat16(np.nan)
+    x = max(float(x), 2 ** (-48))
     E = np.floor(np.log2(x))
     return bfloat16(np.round(x * 2.0 ** (-E + 2)) * 2.0 ** (-2 + E))
 
 
 def float_to_e6m2_int(x):
-    if np.isnan(x) or np.isinf(x) or x <= 0:
+    if np.isnan(x) or np.isinf(x) or x >= 1.625 * (2**15):
+        return np.uint8(0xFF)
+    if x <= 0:
         return np.uint8(0)
-    E6 = np.floor(np.log2(x + 2 ** (-1000)))
+    E6 = np.floor(np.log2(float(x)))
     if not np.isfinite(E6):
         return np.uint8(0)
-    M2 = int(np.clip(np.round(x * (2.0 ** (-E6 + 2)) - 4.0), 0, 3))
+    M2 = int(np.clip(np.round(float(x) * (2.0 ** (-E6 + 2)) - 4.0), 0, 3))
     E6_int = int(E6) + 48
-    if E6_int < 0 or E6_int > 63:
+    if E6_int < 0:
         return np.uint8(0)
-    return np.uint8(min(max(E6_int, 0), 63) * 4) | np.uint8(M2)
+    if E6_int > 63:
+        return np.uint8(0xFF)
+    return np.uint8(E6_int * 4) | np.uint8(M2)
 
 
 def _block_quant(ori, thd_eb, thd_ec):
-    """Dequantize one 64-wide block: return (in_grp values, 4 scale bytes)."""
-    tmpG = np.abs(ori).astype(bfloat16)
+    """Quantize one 64-element block: return (in_grp[64], 4 scale bytes)."""
+    block_bf16 = ori.astype(bfloat16)
+    tmpG = np.abs(block_bf16)
     V16 = np.array([np.max(tmpG[k * 4 : k * 4 + 4]) for k in range(16)])
     V8 = np.array([np.max(V16[k * 2 : k * 2 + 2]) for k in range(8)])
     Vmax = np.max(V8).astype(bfloat16)
 
     E6M2 = BF16_to_E6M2(Vmax * CONST_REC)
     E6M2_code = float_to_e6m2_int(E6M2)
-    REC_E6M2 = E6M2_REC(E6M2)
-    REC_bf16 = bfloat16(REC_E6M2) if np.isfinite(bfloat16(REC_E6M2)) else bfloat16(0.0)
+    if E6M2_code == np.uint8(0xFF):
+        REC_bf16 = bfloat16(np.nan)
+    else:
+        REC_bf16 = E6M2_REC(E6M2)
 
     E1_8 = (V8.astype(bfloat16) * REC_bf16) >= thd_eb
-    E1_8x2 = np.zeros(16)
-    for k in range(8):
-        E1_8x2[k * 2 : k * 2 + 2] = E1_8[k]
-    E1_16 = (
-        V16.astype(bfloat16) * REC_bf16 * 2.0 ** (-E1_8x2.astype(np.float64))
-    ) >= thd_ec
+    E1_8x2 = np.repeat(E1_8, 2)
+    coeff8 = np.where(E1_8x2, bfloat16(0.5), bfloat16(1.0))
+    E1_16 = ((V16.astype(bfloat16) * REC_bf16) * coeff8) >= thd_ec
+    coeff4 = np.where(E1_16, bfloat16(0.5), bfloat16(1.0))
 
     scale4 = np.zeros(4, dtype=np.uint8)
     scale4[0] = int(E6M2_code)
@@ -121,40 +138,30 @@ def _block_quant(ori, thd_eb, thd_ec):
     scale4[2] = E1_16_bit[0]
     scale4[3] = E1_16_bit[1]
 
-    DE16 = E1_16 + E1_8x2
-    DE64 = np.zeros(HIF4_BLOCK)
-    for k in range(16):
-        DE64[k * 4 : k * 4 + 4] = DE16[k]
-    b_val = REC_bf16 if np.isfinite(REC_bf16) else bfloat16(0.0)
-    power_term = 2.0 ** (-DE64.astype(np.float64))
-    in_grp = (
-        np.float64(np.asarray(bfloat16(ori), dtype=bfloat16))
-        * np.float64(b_val)
-        * power_term
-    )
-    return np.where(np.isfinite(in_grp), in_grp, 0.0), scale4
+    # Match kernel ComputeTmpScale + ComputeOut BF16 multiply order.
+    tmp_scale_16 = (coeff4 * coeff8) * REC_bf16
+    tmp_scale_64 = np.repeat(tmp_scale_16, 4)
+    in_grp = (block_bf16 * tmp_scale_64).astype(np.float32)
+    return in_grp, scale4
 
 
 def quant_hif4(x_np, thd_eb, thd_ec):
     """Return (quant_y_np (S1P2 as float4_e1m2), scale_uint8 flat of len Mi*Ncnt*4)."""
     Mi, Ni = x_np.shape
-    last = Ni
-    Ncnt = int(np.ceil(last / HIF4_BLOCK))
-    res = np.zeros((Mi, Ni))
+    if Ni % HIF4_BLOCK != 0:
+        raise ValueError(f"Last dimension must be a multiple of {HIF4_BLOCK}, got {Ni}")
+    Ncnt = Ni // HIF4_BLOCK
+    res = np.zeros((Mi, Ni), dtype=np.float32)
     scale_uint8 = np.zeros(Mi * Ncnt * 4, dtype=np.uint8)
     ksi = 0
 
     for i in range(Mi):
         for j in range(Ncnt):
-            ori = x_np[i, j * HIF4_BLOCK : j * HIF4_BLOCK + HIF4_BLOCK]
-            if np.any(~np.isfinite(ori)):
-                scale_uint8[ksi : ksi + 4] = 0
-                ksi += 4
-                continue
+            ori = x_np[i, j * HIF4_BLOCK : (j + 1) * HIF4_BLOCK]
             in_grp, scale4 = _block_quant(ori, thd_eb, thd_ec)
             scale_uint8[ksi : ksi + 4] = scale4
             ksi += 4
-            res[i, j * HIF4_BLOCK : j * HIF4_BLOCK + HIF4_BLOCK] = in_grp
+            res[i, j * HIF4_BLOCK : (j + 1) * HIF4_BLOCK] = in_grp
     res = res.astype(float4_e1m2)
     return res, scale_uint8
 
@@ -309,7 +316,10 @@ def compare_golden(x, gamma, beta, eps, out_rstd, scale_alg, y, scale, rstd):
         print("    rstd      : all-zero placeholder tensor (output_rstd=False)  PASS")
 
     thd_eb, thd_ec = SCALE_ALG_THD[scale_alg]
-    y3_np = y3_g.detach().float().numpy()
+    if y3_g.dtype == torch.bfloat16:
+        y3_np = y3_g.detach().view(torch.int16).numpy().view(bfloat16)
+    else:
+        y3_np = y3_g.detach().numpy()
     last = y3_np.shape[-1]
     y3_2d = y3_np.reshape(-1, last)
     quant_y, scale_flat = quant_hif4(y3_2d, thd_eb, thd_ec)
@@ -319,10 +329,10 @@ def compare_golden(x, gamma, beta, eps, out_rstd, scale_alg, y, scale, rstd):
     s_npu_b = scale.cpu().reshape(-1).view(torch.uint8)
     s_gold_b = torch.from_numpy(scale_g.copy()).reshape(-1).view(torch.uint8)
     n = min(s_npu_b.numel(), s_gold_b.numel())
-    sdiff = (s_npu_b[:n].int() ^ s_gold_b[:n].int()).abs().sum().item()
+    sdiff = int((s_npu_b[:n] != s_gold_b[:n]).sum().item())
     s_match = sdiff == 0
     ok &= s_match
-    rate = 1.0 - sdiff / n
+    rate = 1.0 if n == 0 else 1.0 - sdiff / n
     print(
         f"    scale     : byte_match_rate={rate:.6f}  "
         f"{'PASS(exact)' if s_match else 'FAIL(bytes differ)'}"
@@ -348,12 +358,20 @@ def run_case(c):
     torch.manual_seed(c["seed"])
     if c["const"] is not None:
         x = torch.full(c["shape"], c["const"], dtype=c["dtype"]).npu()
+        gamma = torch.ones(c["shape"][-1], dtype=c["gamma_dtype"]).npu()
+        beta = (
+            torch.zeros(c["shape"][-1], dtype=c["gamma_dtype"]).npu()
+            if c["beta"]
+            else None
+        )
     else:
         x = torch.randn(c["shape"], dtype=c["dtype"]).npu()
-    gamma = torch.ones(c["shape"][-1], dtype=c["gamma_dtype"]).npu()
-    beta = (
-        torch.zeros(c["shape"][-1], dtype=c["gamma_dtype"]).npu() if c["beta"] else None
-    )
+        gamma = (0.5 + torch.randn(c["shape"][-1], dtype=c["gamma_dtype"]) * 0.25).npu()
+        beta = (
+            (torch.randn(c["shape"][-1], dtype=c["gamma_dtype"]) * 0.1).npu()
+            if c["beta"]
+            else None
+        )
     eps = 1e-6
 
     y, scale, rstd = cann_ops_nn.rms_norm_hi_f4_quant(
@@ -389,7 +407,7 @@ def whitebox_threshold_diff():
     s0b = s0.cpu().reshape(-1).view(torch.uint8)
     s1b = s1.cpu().reshape(-1).view(torch.uint8)
     n = min(s0b.numel(), s1b.numel())
-    ndiff = (s0b[:n].int() ^ s1b[:n].int()).abs().sum().item()
+    ndiff = int((s0b[:n] != s1b[:n]).sum().item())
     print(f"    scale byte diff count between salg0 and salg1 = {ndiff}/{n}")
     assert ndiff > 0, "expected differing scale bytes across scale_alg"
     print("    PASS: scale_alg changes Eb/Ec encoding as expected")
