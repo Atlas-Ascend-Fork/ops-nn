@@ -12,13 +12,13 @@
  * \file chamfer_distance_grad.cpp
  */
 
-#if defined(__CCE_AICORE__) && __CCE_AICORE__ == 310
+#if defined(__CCE_AICORE__) && (__CCE_AICORE__ == 310 || __CCE_AICORE__ == 920)
 #include "arch35/chamfer_distance_grad_simt.h"
 #else
 #include "chamfer_distance_grad.h"
 #endif
 
-#if defined(__CCE_AICORE__) && __CCE_AICORE__ == 310
+#if defined(__CCE_AICORE__) && (__CCE_AICORE__ == 310 || __CCE_AICORE__ == 920)
 template <uint32_t schMode>
 __global__ __aicore__ void chamfer_distance_grad(GM_ADDR xyz1, GM_ADDR xyz2, GM_ADDR idx1, GM_ADDR idx2,
                                                  GM_ADDR grad_dist1, GM_ADDR grad_dist2, GM_ADDR grad_xyz1,

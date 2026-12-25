@@ -58,6 +58,8 @@ public:
             .NeedCheckSupportFlag(false)
             .PrecisionReduceFlag(false); // 16 位输入路径升 fp32 中间量计算，不启用框架精度降档派发
         opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_3510, aicoreConfig);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9201, aicoreConfig);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9202, aicoreConfig);
     }
 };
 OP_ADD(SmoothL1LossGrad);

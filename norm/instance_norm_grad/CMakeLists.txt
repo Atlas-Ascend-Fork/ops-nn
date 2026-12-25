@@ -10,8 +10,15 @@
 
 # arch35-only (dav_3510) build wiring, mirroring loss/mse_loss_grad modern convention.
 # 设置算子定义时支持的芯片类型
-set(SUPPORT_COMPUTE_UNIT "dav_3510")
+set(SUPPORT_COMPUTE_UNIT "dav_3510" "dav_9201" "dav_9202")
 # 设置tiling文件目录，即采用op_host目录下哪个文件夹下的tiling文件编译
-set(SUPPORT_TILING_DIR "arch35")
+set(SUPPORT_TILING_DIR "arch35" "arch35" "arch35")
 add_modules_sources(HOSTNAME ${OPHOST_NAME} MODE PRIVATE DIR ${CMAKE_CURRENT_SOURCE_DIR} OPTYPE instance_norm_grad ACLNNTYPE aclnn_exclude
                     COMPUTE_UNIT ${SUPPORT_COMPUTE_UNIT} TILING_DIR ${SUPPORT_TILING_DIR} DISABLE_IN_OPP TRUE DEPENDENCIES norm_common)
+
+add_kernel_sources(
+    KERNEL_SRC instance_norm_grad.cpp
+    COMPUTE_UNITS dav_3510 dav_9201 dav_9202
+    AUTO_SYNC false
+    OPTIONS "--cce-no-dcache-flush"
+)

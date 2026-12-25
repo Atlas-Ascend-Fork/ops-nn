@@ -112,6 +112,8 @@ public:
             .ExtendCfgInfo("opFile.value", "bn3d_training_update_grad")
             .ExtendCfgInfo("opInterface.value", "bn3d_training_update_grad");
         opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_3510, aiCoreConfig);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9201, aiCoreConfig);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9202, aiCoreConfig);
     }
 };
 OP_ADD(BN3DTrainingUpdateGrad);

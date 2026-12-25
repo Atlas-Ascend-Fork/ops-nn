@@ -37,7 +37,7 @@ constexpr float INSTANCE_NORM_GRAD_EPS = 1e-6f;
 
 __aicore__ inline constexpr uint32_t GetVRegSizeBytes()
 {
-#if __CCE_AICORE__ == 310
+#if __CCE_AICORE__ == 310 || __CCE_AICORE__ == 920
     return AscendC::VECTOR_REG_WIDTH;
 #else
     return 256U;
