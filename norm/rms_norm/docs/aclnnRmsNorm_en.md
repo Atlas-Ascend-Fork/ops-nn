@@ -157,11 +157,11 @@ aclnnStatus aclnnRmsNorm(
   </tbody>
   </table>
 
-  <!-- npu="950" id14 -->
-  - <term>Ascend 950PR&950DT products</term>: support negative epsilon. If the mean square value of a normalization group plus epsilon is negative, rstdOut and all yOut elements in that group are NaN; if the sum is greater than or equal to 0, the outputs are computed according to the formula.
+  <!-- npu="950,960" id14 -->
+  - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>: support negative epsilon. If the mean square value of a normalization group plus epsilon is negative, rstdOut and all yOut elements in that group are NaN; if the sum is greater than or equal to 0, the outputs are computed according to the formula.
   <!-- end id14 -->
-  <!-- npu="960,A3,910b,310p" id15 -->
-  - <term>Ascend 960DT products</term>, <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, <term>Atlas inference products</term>: epsilon must be greater than or equal to 0.
+  <!-- npu="A3,910b,310p" id15 -->
+  - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, <term>Atlas inference products</term>: epsilon must be greater than or equal to 0.
   <!-- end id15 -->
 
 - **Return Value**

@@ -350,7 +350,8 @@ static ge::graphStatus Tiling4RmsNorm(gert::TilingContext* context)
                     return ge::GRAPH_FAILED);
     OP_TILING_CHECK(!CheckRstdShape4RmsNorm(context), OP_LOGE(context, "Output rstd shape invalid."),
                     return ge::GRAPH_FAILED);
-    bool isRegbase = Ops::NN::OpTiling::IsRegbaseSocVersion(context);
+    const bool isRegbaseSoc = Ops::NN::OpTiling::IsRegbaseSocVersion(context);
+    bool isRegbase = isRegbaseSoc;
     RMSNormTilingData tiling;
     OP_LOGD(context, " Tiling4RmsNorm");
     auto ptrCompileInfo = reinterpret_cast<const Tiling4RmsNormCompileInfo*>(context->GetCompileInfo());
@@ -384,8 +385,8 @@ static ge::graphStatus Tiling4RmsNorm(gert::TilingContext* context)
     OP_CHECK_NULL_WITH_CONTEXT(context, attrs);
     const float* epsilon = attrs->GetFloat(0);
     OP_CHECK_NULL_WITH_CONTEXT(context, epsilon);
-    // Ascend950 follows RMSNorm arithmetic for negative epsilon, including NaN for a negative radicand.
-    OP_TILING_CHECK(curSocVersion != platform_ascendc::SocVersion::ASCEND950 && *epsilon < 0,
+    // Regbase products follow RMSNorm arithmetic for negative epsilon, including NaN for a negative radicand.
+    OP_TILING_CHECK(!isRegbaseSoc && *epsilon < 0,
                     OPS_REPORT_VECTOR_INNER_ERR(context, "Epsilon less than zero, please check."),
                     return ge::GRAPH_FAILED);
     const int64_t gammaSize = gamma_shape.GetShapeSize();

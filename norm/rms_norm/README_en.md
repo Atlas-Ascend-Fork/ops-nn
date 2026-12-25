@@ -81,8 +81,8 @@ English | [简体中文](./README.md)
   </tbody></table>
 
   - <term>Atlas inference products</term>, <term>Kirin X90 processor series products</term>, and <term>Kirin 9030 processor series products</term>: the data types of all input parameters and output parameters do not support BFLOAT16.
-  - <term>Ascend 950PR&950DT products</term>: support negative epsilon. If the mean square value of a normalization group plus epsilon is negative, rstd and all y elements in that group are NaN; if the sum is greater than or equal to 0, the outputs are computed according to the formula.
-  - <term>Ascend 960DT products</term>, <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, <term>Atlas inference products</term>, <term>Kirin X90 processor series products</term>, and <term>Kirin 9030 processor series products</term>: epsilon must be greater than or equal to 0.
+  - <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term>: support negative epsilon. If the mean square value of a normalization group plus epsilon is negative, rstd and all y elements in that group are NaN; if the sum is greater than or equal to 0, the outputs are computed according to the formula.
+  - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, <term>Atlas inference products</term>, <term>Kirin X90 processor series products</term>, and <term>Kirin 9030 processor series products</term>: epsilon must be greater than or equal to 0.
 
 ## Constraints
 

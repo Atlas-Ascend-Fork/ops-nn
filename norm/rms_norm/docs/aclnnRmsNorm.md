@@ -155,11 +155,11 @@ aclnnStatus aclnnRmsNorm(
   </tbody>
   </table>
 
-  <!-- npu="950" id14 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：支持负数epsilon，当某个归一化分组的均方值与epsilon之和小于0时，该组rstdOut及yOut均为NaN；当该和大于等于0时，按公式计算。
+  <!-- npu="950,960" id14 -->
+  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：支持负数epsilon，当某个归一化分组的均方值与epsilon之和小于0时，该组rstdOut及yOut均为NaN；当该和大于等于0时，按公式计算。
   <!-- end id14 -->
-  <!-- npu="960,A3,910b,310p" id15 -->
-  - <term>Ascend 960DT系列产品</term>、<term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas推理系列产品</term>：epsilon取值需大于等于0。
+  <!-- npu="A3,910b,310p" id15 -->
+  - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas推理系列产品</term>：epsilon取值需大于等于0。
   <!-- end id15 -->
 
 - **返回值**

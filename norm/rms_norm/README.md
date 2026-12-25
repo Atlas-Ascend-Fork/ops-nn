@@ -79,8 +79,8 @@
   </tbody></table>
 
   - <term>Atlas推理系列产品</term>、<term>Kirin X90处理器系列产品</term>、<term>Kirin 9030处理器系列产品</term>：所有输入参数和输出参数的数据类型不支持BFLOAT16。
-  - <term>Ascend 950PR&950DT系列产品</term>：支持负数epsilon，当某个归一化分组的均方值与epsilon之和小于0时，该组rstd及y均为NaN；当该和大于等于0时，按公式计算。
-  - <term>Ascend 960DT系列产品</term>、<term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas推理系列产品</term>、<term>Kirin X90处理器系列产品</term>、<term>Kirin 9030处理器系列产品</term>：epsilon取值需大于等于0。
+  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：支持负数epsilon，当某个归一化分组的均方值与epsilon之和小于0时，该组rstd及y均为NaN；当该和大于等于0时，按公式计算。
+  - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas推理系列产品</term>、<term>Kirin X90处理器系列产品</term>、<term>Kirin 9030处理器系列产品</term>：epsilon取值需大于等于0。
 
 ## 约束说明
 

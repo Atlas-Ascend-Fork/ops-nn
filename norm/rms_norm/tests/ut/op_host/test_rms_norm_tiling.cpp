@@ -2656,23 +2656,30 @@ TEST(RmsNormTemplatesTiling, RstdDimNumOutOfRangeIsRejected)
         EXPECT_EQ(RunShapeTiling({{0}, {0}}, {{0}, {0}}, scalar, dx, dg).status, ge::GRAPH_SUCCESS);
     }
 }
-TEST(RmsNormTemplatesTiling, NegativeEpsilonIsSupportedOnlyOnAscend950)
+TEST(RmsNormTemplatesTiling, NegativeEpsilonFollowsRegbaseScope)
 {
     const gert::StorageShape x = {{8, 128}, {8, 128}};
     const gert::StorageShape gamma = {{128}, {128}};
     const gert::StorageShape rstd = {{8, 1}, {8, 1}};
-    const std::pair<const char*, const char*> platforms[] = {
-        {"Ascend950", "3510"},   {"Ascend910B", "2201"}, {"Ascend910_93", "2201"}, {"Ascend960DT", "9201"},
-        {"Ascend960PR", "9202"}, {"KirinX90", "3003"},   {"Kirin9030", "3113"},
+    struct PlatformCase {
+        const char* soc;
+        const char* arch;
+        bool regbaseSoc;
+    };
+    const PlatformCase platforms[] = {
+        {"Ascend950", "3510", true},   {"Ascend350", "3510", true},     {"Ascend960DT", "9201", true},
+        {"Ascend960PR", "9202", true}, {"mc62", "5102", true},          {"Ascend910_55", "5162", true},
+        {"Ascend910B", "2201", false}, {"Ascend910_93", "2201", false}, {"KirinX90", "3003", false},
+        {"Kirin9030", "3113", false},
     };
     for (const auto& platform : platforms) {
-        SCOPED_TRACE(platform.first);
+        SCOPED_TRACE(platform.soc);
         for (const auto& [dx, dg] : DTYPES) {
             for (float epsilon : {-std::numeric_limits<float>::max(), -1e38f, -0.5f, -1e-6f, -1e-12f, 0.0f, 1e-6f}) {
                 SCOPED_TRACE(epsilon);
-                const auto result = RunShapeTiling(x, gamma, rstd, dx, dg, 0, "RmsNorm", 64, 253952, platform.first,
-                                                   platform.second, epsilon);
-                if (std::string(platform.first) == "Ascend950") {
+                const auto result = RunShapeTiling(x, gamma, rstd, dx, dg, 0, "RmsNorm", 64, 253952, platform.soc,
+                                                   platform.arch, epsilon);
+                if (platform.regbaseSoc) {
                     ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
                     ASSERT_EQ(result.key, optiling::RMSNORM_REGBASE_NORMAL);
                     EXPECT_FLOAT_EQ(Decode<FullLoadPacket>(result).epsilon, epsilon);
@@ -2682,11 +2689,14 @@ TEST(RmsNormTemplatesTiling, NegativeEpsilonIsSupportedOnlyOnAscend950)
             }
         }
     }
-    // GemmaRmsNorm shares the file but retains its existing epsilon contract on Ascend 950.
-    EXPECT_EQ(RunShapeTiling(x, gamma, rstd, ge::DT_FLOAT, ge::DT_FLOAT, 0, "GemmaRmsNorm", 64, 253952, "Ascend950",
-                             "3510", -0.5f)
-                  .status,
-              ge::GRAPH_FAILED);
+    // GemmaRmsNorm shares the file but retains its existing epsilon contract across regbase products.
+    for (const auto& [soc, arch] : {std::pair<const char*, const char*>{"Ascend950", "3510"},
+                                    std::pair<const char*, const char*>{"Ascend960DT", "9201"}}) {
+        EXPECT_EQ(
+            RunShapeTiling(x, gamma, rstd, ge::DT_FLOAT, ge::DT_FLOAT, 0, "GemmaRmsNorm", 64, 253952, soc, arch, -0.5f)
+                .status,
+            ge::GRAPH_FAILED);
+    }
     for (float epsilon : {0.0f, 1e-6f}) {
         EXPECT_EQ(RunShapeTiling(x, gamma, rstd, ge::DT_FLOAT, ge::DT_FLOAT, 0, "RmsNorm", 64, 253952, "Ascend950",
                                  "3510", epsilon)
@@ -2706,8 +2716,8 @@ TEST(RmsNormTemplatesTiling, NegativeEpsilonKeepsTemplatesAndIsPassedToKernel)
                                            optiling::RMSNORM_REGBASE_REDUCE_EMPTY}};
     for (const auto& [dx, dg] : DTYPES) {
         for (size_t i = 0; i < shapes.size(); ++i) {
-            SCOPED_TRACE(::testing::Message()
-                         << " A=" << shapes[i].first << " R=" << shapes[i].second << " dx=" << dx << " gamma=" << dg);
+            SCOPED_TRACE(::testing::Message() << "Ascend950 A=" << shapes[i].first << " R=" << shapes[i].second
+                                              << " dx=" << dx << " gamma=" << dg);
             const int64_t a = shapes[i].first;
             const int64_t r = shapes[i].second;
             auto result = RunShapeTiling({{a, r}, {a, r}}, {{r}, {r}}, {{a, 1}, {a, 1}}, dx, dg, 0, "RmsNorm", 64,
@@ -2720,6 +2730,24 @@ TEST(RmsNormTemplatesTiling, NegativeEpsilonKeepsTemplatesAndIsPassedToKernel)
                 EXPECT_FLOAT_EQ(Decode<SplitARPacket>(result).epsilon, epsilon);
             } else if (result.key == optiling::RMSNORM_REGBASE_TRANSPOSE) {
                 EXPECT_FLOAT_EQ(Decode<TransPacket>(result).epsilon, epsilon);
+            }
+        }
+        const uint64_t cachedKey = (dx == ge::DT_FLOAT16 || dx == ge::DT_BF16) ? optiling::RMSNORM_REGBASE_XFP32_CACHE :
+                                                                                 optiling::RMSNORM_REGBASE_NORMAL;
+        const std::array<std::pair<int64_t, int64_t>, 4> shapes960 = {{{64, 256}, {1, 20000}, {131072, 4}, {7, 0}}};
+        const std::array<uint64_t, 4> keys960 = {{optiling::RMSNORM_REGBASE_NORMAL, optiling::RMSNORM_REGBASE_SPLIT,
+                                                  cachedKey, optiling::RMSNORM_REGBASE_REDUCE_EMPTY}};
+        for (size_t i = 0; i < shapes960.size(); ++i) {
+            SCOPED_TRACE(::testing::Message() << "Ascend960DT A=" << shapes960[i].first << " R=" << shapes960[i].second
+                                              << " dx=" << dx << " gamma=" << dg);
+            const int64_t a = shapes960[i].first;
+            const int64_t r = shapes960[i].second;
+            auto result = RunShapeTiling({{a, r}, {a, r}}, {{r}, {r}}, {{a, 1}, {a, 1}}, dx, dg, 0, "RmsNorm", 64,
+                                         393216, "Ascend960DT", "9201", epsilon);
+            ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+            EXPECT_EQ(result.key, keys960[i]);
+            if (result.key == optiling::RMSNORM_REGBASE_NORMAL || result.key == optiling::RMSNORM_REGBASE_XFP32_CACHE) {
+                EXPECT_FLOAT_EQ(Decode<FullLoadPacket>(result).epsilon, epsilon);
             }
         }
     }

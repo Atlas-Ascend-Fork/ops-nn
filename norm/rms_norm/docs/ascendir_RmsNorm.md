@@ -87,11 +87,11 @@ REG_OP(RmsNorm)
 <!-- npu="310p,x90,9030" id11 -->
 - <term>Atlas推理系列产品</term>、<term>Kirin X90处理器系列产品</term>、<term>Kirin 9030处理器系列产品</term>：`x`、`gamma`和`y`不支持bfloat16。
 <!-- end id11 -->
-<!-- npu="950" id16 -->
-- <term>Ascend 950PR&950DT系列产品</term>：支持负数epsilon，当某个归一化分组的均方值与epsilon之和小于0时，该组rstd及y均为NaN；当该和大于等于0时，按公式计算。
+<!-- npu="950,960" id16 -->
+- <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：支持负数epsilon，当某个归一化分组的均方值与epsilon之和小于0时，该组rstd及y均为NaN；当该和大于等于0时，按公式计算。
 <!-- end id16 -->
-<!-- npu="960,A3,910b,310p,x90,9030" id17 -->
-- <term>Ascend 960DT系列产品</term>、<term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas推理系列产品</term>、<term>Kirin X90处理器系列产品</term>、<term>Kirin 9030处理器系列产品</term>：epsilon取值需大于等于0。
+<!-- npu="A3,910b,310p,x90,9030" id17 -->
+- <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas推理系列产品</term>、<term>Kirin X90处理器系列产品</term>、<term>Kirin 9030处理器系列产品</term>：epsilon取值需大于等于0。
 <!-- end id17 -->
 
 以上约束适用于Ascend IR接口；aclnn接口的参数约束请参见[aclnnRmsNorm](aclnnRmsNorm.md)。
