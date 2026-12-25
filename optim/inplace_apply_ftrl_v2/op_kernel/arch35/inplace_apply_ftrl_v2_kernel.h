@@ -38,39 +38,465 @@ constexpr uint32_t NO_PAD_LEN = 0;
 constexpr float FLOAT_ZERO = 0.0f;
 constexpr float FLOAT_ONE = 1.0f;
 constexpr float FLOAT_HALF = 0.5f;
+constexpr float FLOAT_TWO = 2.0f;
+constexpr float FLOAT_THREE = 3.0f;
 constexpr float FLOAT_NEG_ONE = -1.0f;
-constexpr float RELATIVE_MIN_Q = 1e-4f;
-constexpr float RELATIVE_MIN_Q_P025_SQRT = 1e-4f;
-constexpr float RELATIVE_MAX_Q_P09 = 0.02f;
-constexpr float RELATIVE_MIN_Q_P15 = 2e-4f;
-constexpr float RELATIVE_MAX_Q_P15 = 0.01f;
-constexpr float RELATIVE_POLY_MIN_Q_P15 = 2e-6f;
-constexpr float RELATIVE_POLY_MAX_Q_P15 = 1e-5f;
-constexpr float RELATIVE_POLY_MAX_Q_FP32 = 0.05f;
 constexpr float P3_DIRECT_POWER_MIN_ACCUM = 100.0f;
-constexpr float BINOM_C2_DENOM = 0.5f; // 1/2!, denominator of binomial coefficient C2
-constexpr float BINOM_C3_DENOM = 6.0f; // 3!, denominator of binomial coefficient C3
+constexpr float P3_SMALL_STEP_MAX_Q = 0.0625f;
+constexpr float SMALL_STEP_MAX_Q = 0.125f;
+constexpr float EXPM1_MAX_ARG = 0.25f;
+constexpr float LOG1P_C3 = 1.0f / 3.0f;
+constexpr float LOG1P_C5 = 1.0f / 5.0f;
+constexpr float EXPM1_C3 = 1.0f / 6.0f;
+constexpr float EXPM1_C4 = 1.0f / 24.0f;
+constexpr float EXPM1_C5 = 1.0f / 120.0f;
+constexpr float EXPM1_C6 = 1.0f / 720.0f;
 constexpr float LR_POWER_ZERO = 0.0f;
+constexpr uint16_t MAX_POWER_FRACTION_BITS = 24;
 
 static constexpr PowerConfig kDoubleFloatPowerConfig = {PowerAlgo::DOUBLE_FLOAT_TECH};
 constexpr float LR_POWER_NEG_HALF = -0.5f;
 constexpr float LR_POWER_NEG_ONE = -1.0f;
 constexpr float LR_POWER_NEG_TWO = -2.0f;
 constexpr float LR_POWER_NEG_THREE = -3.0f;
-constexpr float LR_POWER_NEG_POINT_ONE = -0.1f;
-constexpr float LR_POWER_NEG_POINT_TWO_FIVE = -0.25f;
 constexpr float LR_POWER_NEG_POINT_SEVEN_FIVE = -0.75f;
-constexpr float LR_POWER_NEG_POINT_ZERO_ONE = -0.01f;
-constexpr float LR_POWER_NEG_POINT_ZERO_FIVE = -0.05f;
-constexpr float LR_POWER_NEG_POINT_NINE = -0.9f;
 constexpr float LR_POWER_NEG_ONE_POINT_FIVE = -1.5f;
 static constexpr SqrtConfig kSqrt0UlpConfig = {SqrtAlgo::PRECISION_0ULP_FTZ_FALSE};
 static constexpr DivConfig kDiv0UlpConfig = {DivAlgo::PRECISION_0ULP_FTZ_FALSE};
+
+// Vectorized double-float refinement for FP16 lanes exposed to cancellation,
+// L1 soft-threshold sign flips, or FP16 midpoint/overflow rounding boundaries.
+namespace Compensated {
+using Vector = Reg::RegTensor<float>;
+using Mask = Reg::MaskReg;
+using Bits = Reg::RegTensor<int32_t>;
+
+constexpr float FP16_LAST_BINADE_START = 32768.0f;
+constexpr float FP16_OVERFLOW_BOUNDARY = 65520.0f;
+constexpr float FP16_OVERFLOW_GUARD = 64.0f;
+constexpr float FP16_MIN_NORMAL = 0x1p-14f;
+constexpr float REFINE_ERROR_SCALE = 0x1p-18f;
+constexpr float REFINE_CANCEL_RATIO = 64.0f;
+constexpr float SMALL_Q_TAYLOR_MAX = 0x1p-20f;
+constexpr int32_t FP32_LSB = 1;
+constexpr int32_t FP16_ROUND_MASK = 0x1fff;
+constexpr int32_t FP16_MID_LOW = 0x0e00;
+constexpr int32_t FP16_MID_HIGH = 0x1200;
+constexpr int32_t FP16_TIE_LOW = 0x0ffc;
+constexpr int32_t FP16_TIE_HIGH = 0x1004;
+constexpr int32_t INDEX_BLOCK_STRIDE = 1;
+
+struct Pair {
+    Vector high;
+    Vector low;
+};
+
+__simd_callee__ inline void Normalize(Pair& dst, Vector& highVal, Vector& lowVal, Mask& mask)
+{
+    Vector residual;
+    Vector zeroVec;
+    Vector absVal;
+    Mask finiteMask;
+    Reg::Duplicate(zeroVec, FLOAT_ZERO);
+    // Preserve non-finite leading words without Inf - Inf producing NaN.
+    Reg::Abs(absVal, highVal, mask);
+    Reg::CompareScalar<float, CMPMODE::LT>(finiteMask, absVal, __builtin_inff(), mask);
+    Reg::Select(residual, lowVal, zeroVec, finiteMask);
+    Reg::Add(dst.high, highVal, residual, mask);
+    Reg::Sub(absVal, dst.high, highVal, mask);
+    Reg::Sub(dst.low, residual, absVal, mask);
+    Reg::Abs(absVal, dst.high, mask);
+    Reg::CompareScalar<float, CMPMODE::LT>(finiteMask, absVal, __builtin_inff(), mask);
+    Reg::Select(dst.low, dst.low, zeroVec, finiteMask);
+}
+
+__simd_callee__ inline void Sum(Pair& dst, Pair& lhs, Pair& rhs, Mask& mask)
+{
+    Vector sumVal;
+    Vector highBack;
+    Vector roundErr;
+    Vector lowSum;
+    Reg::Add(sumVal, lhs.high, rhs.high, mask);
+    Reg::Sub(highBack, sumVal, lhs.high, mask);
+    Reg::Sub(roundErr, sumVal, highBack, mask);
+    Reg::Sub(roundErr, lhs.high, roundErr, mask);
+    Reg::Sub(highBack, rhs.high, highBack, mask);
+    Reg::Add(roundErr, roundErr, highBack, mask);
+    Reg::Add(lowSum, lhs.low, rhs.low, mask);
+    Reg::Add(roundErr, roundErr, lowSum, mask);
+    Normalize(dst, sumVal, roundErr, mask);
+}
+
+__simd_callee__ inline void Product(Pair& dst, Pair& lhs, Pair& rhs, Mask& mask)
+{
+    Vector prodVal;
+    Vector prodErr;
+    Reg::Mul(prodVal, lhs.high, rhs.high, mask);
+    Reg::Neg(prodErr, prodVal, mask);
+    Reg::MulAddDst(prodErr, lhs.high, rhs.high, mask);
+    Reg::MulAddDst(prodErr, lhs.low, rhs.high, mask);
+    Reg::MulAddDst(prodErr, lhs.high, rhs.low, mask);
+    Normalize(dst, prodVal, prodErr, mask);
+}
+
+__simd_callee__ inline void Quotient(Pair& dst, Pair& num, Pair& den, Mask& mask)
+{
+    Vector quotVal;
+    Vector negQuot;
+    Vector residual;
+    Reg::Div(quotVal, num.high, den.high, mask);
+    Reg::Neg(negQuot, quotVal, mask);
+    Reg::Move(residual, num.high, mask);
+    Reg::MulAddDst(residual, negQuot, den.high, mask);
+    Reg::Add(residual, residual, num.low, mask);
+    Reg::MulAddDst(residual, negQuot, den.low, mask);
+    Reg::Div(residual, residual, den.high, mask);
+    Normalize(dst, quotVal, residual, mask);
+}
+
+__simd_callee__ inline void PositivePower(Pair& result, Pair& input, float exponent, uint16_t depth, Mask& mask)
+{
+    uint16_t intPart = static_cast<uint16_t>(exponent);
+    float fracPart = exponent - static_cast<float>(intPart);
+    Pair baseVal;
+    Reg::Move(baseVal.high, input.high, mask);
+    Reg::Move(baseVal.low, input.low, mask);
+    Vector oneVec;
+    Vector zeroVec;
+    Vector fraction;
+    Vector rootVal;
+    Vector sqrtErr;
+    Vector divisor;
+    Mask positiveMask;
+    Mask bitMask;
+    Reg::Duplicate(oneVec, FLOAT_ONE);
+    Reg::Duplicate(zeroVec, FLOAT_ZERO);
+    Reg::Duplicate(result.high, FLOAT_ONE);
+    Reg::Duplicate(result.low, FLOAT_ZERO);
+    Reg::CompareScalar<float, CMPMODE::GT>(positiveMask, baseVal.high, FLOAT_ZERO, mask);
+    Reg::Select(baseVal.high, baseVal.high, oneVec, positiveMask);
+    Reg::Select(baseVal.low, baseVal.low, zeroVec, positiveMask);
+    for (uint16_t k = 0; k < intPart; ++k) {
+        Product(result, result, baseVal, mask);
+    }
+    Reg::Duplicate(fraction, fracPart);
+    for (uint16_t j = 0; j < depth; ++j) {
+        Reg::Sqrt(rootVal, baseVal.high, mask);
+        Reg::Neg(sqrtErr, rootVal, mask);
+        Reg::MulDstAdd(sqrtErr, rootVal, baseVal.high, mask);
+        Reg::Add(sqrtErr, sqrtErr, baseVal.low, mask);
+        Reg::Muls(divisor, rootVal, FLOAT_TWO, mask);
+        Reg::Div(sqrtErr, sqrtErr, divisor, mask);
+        Normalize(baseVal, rootVal, sqrtErr, mask);
+        Reg::Muls(fraction, fraction, FLOAT_TWO, mask);
+        Reg::CompareScalar<float, CMPMODE::GE>(bitMask, fraction, FLOAT_ONE, mask);
+        Reg::Adds(sqrtErr, fraction, FLOAT_NEG_ONE, mask);
+        Reg::Select(fraction, sqrtErr, fraction, bitMask);
+        Pair prodVal;
+        Product(prodVal, result, baseVal, mask);
+        Reg::Select(result.high, prodVal.high, result.high, bitMask);
+        Reg::Select(result.low, prodVal.low, result.low, bitMask);
+    }
+    Reg::Select(result.high, result.high, zeroVec, positiveMask);
+    Reg::Select(result.low, result.low, zeroVec, positiveMask);
+}
+
+// Round to odd in FP32 to prevent a spurious tie at the final FP16 cast,
+// leaving non-finite values untouched.
+__simd_callee__ inline void RoundToOdd(Vector& dst, Pair& value, Mask& mask)
+{
+    Bits lsbOne;
+    Bits rawBits;
+    Bits lsbBits;
+    Bits adjustedBits;
+    Vector direction;
+    Vector absHigh;
+    Mask evenMask;
+    Mask nonZeroMask;
+    Mask finiteMask;
+    Mask increaseMask;
+    Reg::Duplicate(lsbOne, FP32_LSB);
+    Reg::Move(rawBits, reinterpret_cast<Bits&>(value.high), mask);
+    Reg::And(lsbBits, rawBits, lsbOne, mask);
+    Reg::CompareScalar<int32_t, CMPMODE::EQ>(evenMask, lsbBits, 0, mask);
+    Reg::Abs(absHigh, value.high, mask);
+    Reg::CompareScalar<float, CMPMODE::LT>(finiteMask, absHigh, __builtin_inff(), mask);
+    Reg::MaskAnd(evenMask, evenMask, finiteMask, mask);
+    Reg::Mul(direction, value.high, value.low, mask);
+    Reg::CompareScalar<float, CMPMODE::NE>(nonZeroMask, direction, FLOAT_ZERO, mask);
+    Reg::MaskAnd(evenMask, evenMask, nonZeroMask, mask);
+    Reg::CompareScalar<float, CMPMODE::GT>(increaseMask, direction, FLOAT_ZERO, mask);
+    Reg::Adds(adjustedBits, rawBits, FP32_LSB, mask);
+    Reg::Adds(lsbBits, rawBits, -FP32_LSB, mask);
+    Reg::Select(adjustedBits, adjustedBits, lsbBits, increaseMask);
+    Reg::Select(dst, reinterpret_cast<Vector&>(adjustedBits), value.high, evenMask);
+}
+
+// Compact only FP16 lanes that can flip output due to cancellation, L1
+// threshold proximity, FP16/FP32 overflow boundaries, or FP16 midpoints.
+__simd_vf__ inline void CollectUpdatesVF(__ubuf__ int32_t* indices, __ubuf__ float* linear, __ubuf__ float* varOut,
+                                         __ubuf__ float* scale, float l1Target, float l1Scale, uint16_t repeats)
+{
+    constexpr uint32_t width = GetVecLen() / sizeof(float);
+    Bits laneIdx;
+    Bits tileIdx;
+    Bits packedIdx;
+    Bits roundMask;
+    Bits rawBits;
+    Bits fracRem;
+    Reg::UnalignRegForStore storeReg;
+    Vector absLinear;
+    Vector scaleVal;
+    Vector errBound;
+    Vector workVec;
+    Vector absVar;
+    Mask activeMask = Reg::CreateMask<float>();
+    Mask selectedMask;
+    Mask condMask;
+    Mask highZoneMask;
+    Mask subMask;
+    Reg::ClearSpr<SpecialPurposeReg::AR>();
+    Reg::Arange(laneIdx, 0);
+    Reg::Duplicate(roundMask, FP16_ROUND_MASK);
+    for (uint16_t i = 0; i < repeats; ++i) {
+        uint32_t offset = i * width;
+        Reg::LoadAlign(absLinear, linear + offset);
+        Reg::Abs(absLinear, absLinear, activeMask);
+        Reg::LoadAlign(scaleVal, scale + offset);
+        Reg::Muls(errBound, scaleVal, REFINE_ERROR_SCALE, activeMask);
+
+        // 1) Severe cancellation: S > 64 * |linear|.
+        Reg::Muls(workVec, absLinear, REFINE_CANCEL_RATIO, activeMask);
+        Reg::Compare<float, CMPMODE::GT>(selectedMask, scaleVal, workVec, activeMask);
+
+        // 2) Near FP16 overflow 65520 or FP32 overflow (+Inf).
+        Reg::Adds(workVec, absLinear, -FP16_OVERFLOW_BOUNDARY, activeMask);
+        Reg::Abs(workVec, workVec, activeMask);
+        Reg::CompareScalar<float, CMPMODE::LE>(condMask, workVec, FP16_OVERFLOW_GUARD, activeMask);
+        Reg::MaskOr(selectedMask, selectedMask, condMask, activeMask);
+        Reg::Compare<float, CMPMODE::LE>(condMask, workVec, errBound, activeMask);
+        Reg::MaskOr(selectedMask, selectedMask, condMask, activeMask);
+        Reg::CompareScalar<float, CMPMODE::GE>(condMask, absLinear, __builtin_inff(), activeMask);
+        Reg::MaskOr(selectedMask, selectedMask, condMask, activeMask);
+
+        // 3) Near L1 soft-threshold when l1 > 0 (disabled cleanly when l1 <= 0).
+        Reg::Adds(workVec, absLinear, -l1Target, activeMask);
+        Reg::Abs(workVec, workVec, activeMask);
+        Reg::Muls(absVar, errBound, l1Scale, activeMask);
+        Reg::Compare<float, CMPMODE::LE>(condMask, workVec, absVar, activeMask);
+        Reg::MaskOr(selectedMask, selectedMask, condMask, activeMask);
+
+        // 4) Exact FP16 rounding-tie window (+-4 FP32 ULPs) on finite linear,
+        //    and wider midpoint/subnormal/overflow checks in the high-magnitude zone.
+        Reg::CompareScalar<float, CMPMODE::LT>(condMask, absLinear, FP16_OVERFLOW_BOUNDARY, activeMask);
+        Reg::Move(rawBits, reinterpret_cast<Bits&>(absLinear), activeMask);
+        Reg::And(fracRem, rawBits, roundMask, activeMask);
+        Reg::CompareScalar<int32_t, CMPMODE::GE>(subMask, fracRem, FP16_TIE_LOW, activeMask);
+        Reg::MaskAnd(condMask, condMask, subMask, activeMask);
+        Reg::CompareScalar<int32_t, CMPMODE::LE>(subMask, fracRem, FP16_TIE_HIGH, activeMask);
+        Reg::MaskAnd(condMask, condMask, subMask, activeMask);
+        Reg::MaskOr(selectedMask, selectedMask, condMask, activeMask);
+
+        Reg::Add(workVec, absLinear, errBound, activeMask);
+        Reg::CompareScalar<float, CMPMODE::GE>(highZoneMask, workVec, FP16_LAST_BINADE_START, activeMask);
+        Reg::CompareScalar<float, CMPMODE::GE>(condMask, scaleVal, FP16_OVERFLOW_BOUNDARY, activeMask);
+        Reg::MaskOr(highZoneMask, highZoneMask, condMask, activeMask);
+
+        Reg::CompareScalar<float, CMPMODE::LT>(condMask, absLinear, FP16_OVERFLOW_BOUNDARY, activeMask);
+        Reg::MaskAnd(condMask, condMask, highZoneMask, activeMask);
+        Reg::CompareScalar<int32_t, CMPMODE::GE>(subMask, fracRem, FP16_MID_LOW, activeMask);
+        Reg::MaskAnd(condMask, condMask, subMask, activeMask);
+        Reg::CompareScalar<int32_t, CMPMODE::LE>(subMask, fracRem, FP16_MID_HIGH, activeMask);
+        Reg::MaskAnd(condMask, condMask, subMask, activeMask);
+        Reg::MaskOr(selectedMask, selectedMask, condMask, activeMask);
+
+        Reg::LoadAlign(absVar, varOut + offset);
+        Reg::Abs(absVar, absVar, activeMask);
+        Reg::Move(rawBits, reinterpret_cast<Bits&>(absVar), activeMask);
+        Reg::And(fracRem, rawBits, roundMask, activeMask);
+        // Global +-4 FP32 ULP tie window on varOut protects against 1-ULP
+        // NaN/Inf mismatch when GPU FP16 overflows an intermediate term.
+        Reg::CompareScalar<int32_t, CMPMODE::GE>(condMask, fracRem, FP16_TIE_LOW, activeMask);
+        Reg::CompareScalar<int32_t, CMPMODE::LE>(subMask, fracRem, FP16_TIE_HIGH, activeMask);
+        Reg::MaskAnd(condMask, condMask, subMask, activeMask);
+        Reg::MaskOr(selectedMask, selectedMask, condMask, activeMask);
+
+        Reg::CompareScalar<int32_t, CMPMODE::GE>(condMask, fracRem, FP16_MID_LOW, activeMask);
+        Reg::MaskAnd(condMask, condMask, highZoneMask, activeMask);
+        Reg::CompareScalar<int32_t, CMPMODE::LE>(subMask, fracRem, FP16_MID_HIGH, activeMask);
+        Reg::MaskAnd(condMask, condMask, subMask, activeMask);
+        Reg::MaskOr(selectedMask, selectedMask, condMask, activeMask);
+
+        Reg::CompareScalar<float, CMPMODE::LT>(condMask, absVar, FP16_MIN_NORMAL, activeMask);
+        Reg::MaskAnd(condMask, condMask, highZoneMask, activeMask);
+        Reg::CompareScalar<float, CMPMODE::GT>(subMask, absVar, FLOAT_ZERO, activeMask);
+        Reg::MaskAnd(condMask, condMask, subMask, activeMask);
+        Reg::MaskOr(selectedMask, selectedMask, condMask, activeMask);
+
+        // Protect var near or above FP16 overflow regardless of |linear|.
+        Reg::CompareScalar<float, CMPMODE::GE>(condMask, absVar, FP16_LAST_BINADE_START, activeMask);
+        Reg::MaskOr(selectedMask, selectedMask, condMask, activeMask);
+
+        Reg::Adds(tileIdx, laneIdx, static_cast<int32_t>(offset), activeMask);
+        Reg::Squeeze<int32_t, Reg::GatherMaskMode::STORE_REG>(packedIdx, tileIdx, selectedMask);
+        Reg::StoreUnAlign<int32_t, Reg::PostLiteral::POST_MODE_UPDATE>(indices, packedIdx, storeReg);
+    }
+    Reg::StoreUnAlignPost(indices, storeReg);
+}
+
+__simd_vf__ inline void RefineUpdates(__ubuf__ float* varOut, __ubuf__ float* linearOut, __ubuf__ float* var,
+                                      __ubuf__ float* accum, __ubuf__ float* linear, __ubuf__ float* grad, float lr,
+                                      float l1, float twoL2, float twoShrinkage, float power, uint16_t depth,
+                                      __ubuf__ uint32_t* indices, uint32_t count)
+{
+    constexpr uint32_t width = GetVecLen() / sizeof(float);
+    uint16_t repeats = static_cast<uint16_t>((count + width - 1) / width);
+    float l1Lr = l1 * lr;
+    float twoL2Lr = twoL2 * lr;
+    for (uint16_t i = 0; i < repeats; ++i) {
+        Mask activeMask = Reg::UpdateMask<float>(count);
+        Reg::RegTensor<uint32_t> laneIndex;
+        Reg::LoadAlign<uint32_t, Reg::DataCopyMode::DATA_BLOCK_COPY>(laneIndex, indices + i * width, INDEX_BLOCK_STRIDE,
+                                                                     activeMask);
+        Pair accumPair;
+        Pair gradSqPair;
+        Pair accumNextPair;
+        Pair oldPowPair;
+        Pair newPowPair;
+        Pair deltaPair;
+        Vector gradVal;
+        Vector varVal;
+        Vector linearVal;
+        Vector absVal;
+        Vector zeroVec;
+        Mask finiteInMask;
+        Mask checkMask;
+        Reg::Duplicate(zeroVec, FLOAT_ZERO);
+        Reg::Gather(accumPair.high, accum, laneIndex, activeMask);
+        Reg::Gather(gradVal, grad, laneIndex, activeMask);
+        Reg::Gather(varVal, var, laneIndex, activeMask);
+        Reg::Gather(linearVal, linear, laneIndex, activeMask);
+
+        // Leave negative accumulators or non-finite inputs to the ordinary IEEE path.
+        Reg::CompareScalar<float, CMPMODE::GE>(finiteInMask, accumPair.high, FLOAT_ZERO, activeMask);
+        Reg::CompareScalar<float, CMPMODE::LT>(checkMask, accumPair.high, __builtin_inff(), activeMask);
+        Reg::MaskAnd(finiteInMask, finiteInMask, checkMask, activeMask);
+        Reg::Abs(absVal, gradVal, activeMask);
+        Reg::CompareScalar<float, CMPMODE::LT>(checkMask, absVal, __builtin_inff(), activeMask);
+        Reg::MaskAnd(finiteInMask, finiteInMask, checkMask, activeMask);
+        Reg::Abs(absVal, varVal, activeMask);
+        Reg::CompareScalar<float, CMPMODE::LT>(checkMask, absVal, __builtin_inff(), activeMask);
+        Reg::MaskAnd(finiteInMask, finiteInMask, checkMask, activeMask);
+        Reg::Abs(absVal, linearVal, activeMask);
+        Reg::CompareScalar<float, CMPMODE::LT>(checkMask, absVal, __builtin_inff(), activeMask);
+        Reg::MaskAnd(finiteInMask, finiteInMask, checkMask, activeMask);
+
+        Reg::Select(accumPair.high, accumPair.high, zeroVec, finiteInMask);
+        Reg::Select(gradVal, gradVal, zeroVec, finiteInMask);
+        Reg::Select(varVal, varVal, zeroVec, finiteInMask);
+        Reg::Select(linearVal, linearVal, zeroVec, finiteInMask);
+
+        Reg::Duplicate(accumPair.low, FLOAT_ZERO);
+        Reg::Mul(gradSqPair.high, gradVal, gradVal, activeMask);
+        Reg::Duplicate(gradSqPair.low, FLOAT_ZERO);
+        Sum(accumNextPair, accumPair, gradSqPair, activeMask);
+
+        PositivePower(oldPowPair, accumPair, power, depth, activeMask);
+        PositivePower(newPowPair, accumNextPair, power, depth, activeMask);
+        Pair negOldPair;
+        Reg::Neg(negOldPair.high, oldPowPair.high, activeMask);
+        Reg::Neg(negOldPair.low, oldPowPair.low, activeMask);
+        Sum(deltaPair, newPowPair, negOldPair, activeMask);
+
+        // For tiny steps q = g^2 / a <= 2^-20, double-float (a + g^2) loses low
+        // bits of g^2; evaluate a^p * p * q * (1 + 0.5 * (p - 1) * q) directly.
+        Vector stepRatio;
+        Mask smallStepMask;
+        Reg::CompareScalar<float, CMPMODE::GT>(checkMask, accumPair.high, FLOAT_ZERO, activeMask);
+        Reg::Div(stepRatio, gradSqPair.high, accumPair.high, activeMask);
+        Reg::CompareScalar<float, CMPMODE::LE>(smallStepMask, stepRatio, SMALL_Q_TAYLOR_MAX, activeMask);
+        Reg::MaskAnd(smallStepMask, smallStepMask, checkMask, activeMask);
+        Pair ratioPair;
+        Pair powerPair;
+        Pair corrPair;
+        Pair smallDeltaPair;
+        Quotient(ratioPair, gradSqPair, accumPair, smallStepMask);
+        Reg::Duplicate(powerPair.high, power);
+        Reg::Duplicate(powerPair.low, FLOAT_ZERO);
+        Product(smallDeltaPair, ratioPair, powerPair, smallStepMask);
+        Reg::Muls(corrPair.high, ratioPair.high, FLOAT_HALF * (power - FLOAT_ONE), activeMask);
+        Reg::Adds(corrPair.high, corrPair.high, FLOAT_ONE, activeMask);
+        Reg::Duplicate(corrPair.low, FLOAT_ZERO);
+        Product(smallDeltaPair, smallDeltaPair, corrPair, smallStepMask);
+        Product(smallDeltaPair, oldPowPair, smallDeltaPair, smallStepMask);
+        Reg::Select(deltaPair.high, smallDeltaPair.high, deltaPair.high, smallStepMask);
+        Reg::Select(deltaPair.low, smallDeltaPair.low, deltaPair.low, smallStepMask);
+
+        // Scale linear by lr so both z_scaled and denom_scaled remain finite in
+        // FP32 even for tiny lr (e.g. 2^-24) with p = 3 and large gradients.
+        Pair linearAccPair;
+        Pair termPair;
+        Pair scaledLinearPair;
+        Pair lrPair;
+        Reg::Muls(linearAccPair.high, varVal, twoShrinkage, activeMask);
+        Reg::Duplicate(linearAccPair.low, FLOAT_ZERO);
+        Reg::Move(termPair.high, gradVal, activeMask);
+        Reg::Duplicate(termPair.low, FLOAT_ZERO);
+        Sum(linearAccPair, linearAccPair, termPair, activeMask);
+        Reg::Move(termPair.high, linearVal, activeMask);
+        Sum(linearAccPair, linearAccPair, termPair, activeMask);
+        Reg::Duplicate(lrPair.high, lr);
+        Reg::Duplicate(lrPair.low, FLOAT_ZERO);
+        Product(scaledLinearPair, linearAccPair, lrPair, activeMask);
+        Reg::Neg(termPair.high, varVal, activeMask);
+        Reg::Duplicate(termPair.low, FLOAT_ZERO);
+        Product(deltaPair, deltaPair, termPair, activeMask);
+        Sum(scaledLinearPair, scaledLinearPair, deltaPair, activeMask);
+
+        Quotient(linearAccPair, scaledLinearPair, lrPair, activeMask);
+        Vector outVal;
+        RoundToOdd(outVal, linearAccPair, activeMask);
+        Reg::Scatter(linearOut, outVal, laneIndex, finiteInMask);
+
+        Reg::Duplicate(termPair.high, twoL2Lr);
+        Reg::Duplicate(termPair.low, FLOAT_ZERO);
+        Sum(newPowPair, newPowPair, termPair, activeMask);
+        Mask negativeMask;
+        Mask activeUpdateMask;
+        Mask validDenomMask;
+        Reg::CompareScalar<float, CMPMODE::LT>(negativeMask, scaledLinearPair.high, FLOAT_ZERO, activeMask);
+        Reg::CompareScalar<float, CMPMODE::GT>(validDenomMask, newPowPair.high, FLOAT_ZERO, activeMask);
+        Reg::CompareScalar<float, CMPMODE::LT>(activeUpdateMask, newPowPair.high, __builtin_inff(), activeMask);
+        Reg::MaskAnd(validDenomMask, validDenomMask, activeUpdateMask, activeMask);
+        Reg::MaskAnd(validDenomMask, validDenomMask, finiteInMask, activeMask);
+
+        Reg::Duplicate(termPair.high, l1Lr);
+        Reg::Neg(outVal, termPair.high, activeMask);
+        Reg::Select(termPair.high, outVal, termPair.high, negativeMask);
+        Reg::Duplicate(termPair.low, FLOAT_ZERO);
+        Reg::Neg(scaledLinearPair.high, scaledLinearPair.high, activeMask);
+        Reg::Neg(scaledLinearPair.low, scaledLinearPair.low, activeMask);
+        Sum(scaledLinearPair, scaledLinearPair, termPair, activeMask);
+
+        Reg::Neg(outVal, scaledLinearPair.high, activeMask);
+        Reg::Select(outVal, scaledLinearPair.high, outVal, negativeMask);
+        Reg::CompareScalar<float, CMPMODE::GT>(activeUpdateMask, outVal, FLOAT_ZERO, activeMask);
+        Quotient(scaledLinearPair, scaledLinearPair, newPowPair, validDenomMask);
+        RoundToOdd(outVal, scaledLinearPair, activeMask);
+        Reg::Select(outVal, outVal, zeroVec, activeUpdateMask);
+        Reg::Scatter(varOut, outVal, laneIndex, validDenomMask);
+    }
+}
+} // namespace Compensated
 
 template <typename T>
 class InplaceApplyFtrlV2 {
     static constexpr bool IS_FLOAT = std::is_same<T, float>::value;
     static constexpr bool IS_HALF = std::is_same<T, half>::value;
+    // Half and bfloat16 accumulate in FP32 with >= 12 guard bits and do not
+    // need 0-ULP FP32 divides on the fast path; FP16 sensitive lanes are refined
+    // in double-float below.
+    static constexpr DivConfig UPDATE_DIV = IS_FLOAT ? kDiv0UlpConfig : DEFAULT_DIV_CONFIG;
     static constexpr bool DIRECT_SCALAR = std::is_same<T, float>::value || std::is_same<T, half>::value;
     static constexpr int64_t DMA_BLOCK_ELEM = DMA_ALIGN_BYTES_KERNEL / static_cast<int64_t>(sizeof(T));
 
@@ -91,6 +517,7 @@ private:
     __aicore__ inline void ComputePow(int32_t n);
     __aicore__ inline void ComputeLinearAndQuad(int32_t n);
     __aicore__ inline void ComputeVarOut(int32_t n);
+    __aicore__ inline void Refine(int32_t n, int32_t nDma);
     __aicore__ inline void CastOutputs(int32_t n);
     __aicore__ inline void InitGmBuffers(GM_ADDR var, GM_ADDR accum, GM_ADDR linear, GM_ADDR grad, GM_ADDR varOut,
                                          GM_ADDR accumOut, GM_ADDR linearOut);
@@ -137,8 +564,6 @@ private:
     float l2sScalar_ = 0.0f;
     float lrPowerScalar_ = 0.0f;
     float negLrPower_ = 0.0f;
-    float relativeC2_ = 0.0f;
-    float relativeC3_ = 0.0f;
     float twoL2_ = 0.0f;
     float twoL2s_ = 0.0f;
 
@@ -258,11 +683,10 @@ __aicore__ inline void InplaceApplyFtrlV2<T>::LoadScalars(GM_ADDR lr, GM_ADDR l1
     l2sScalar_ = LoadScalar(l2Shrinkage);
     lrPowerScalar_ = LoadScalar(lrPower);
     negLrPower_ = -lrPowerScalar_;
-    relativeC2_ = negLrPower_ * (negLrPower_ - 1.0f) * BINOM_C2_DENOM;
-    relativeC3_ = negLrPower_ * (negLrPower_ - 1.0f) * (negLrPower_ - 2.0f) / BINOM_C3_DENOM;
     twoL2s_ = 2.0f * l2sScalar_;
     twoL2_ = 2.0f * l2Scalar_;
 }
+
 template <typename T>
 __aicore__ inline void InplaceApplyFtrlV2<T>::Init(GM_ADDR var, GM_ADDR accum, GM_ADDR linear, GM_ADDR grad, GM_ADDR lr,
                                                    GM_ADDR l1, GM_ADDR l2, GM_ADDR l2Shrinkage, GM_ADDR lrPower,
@@ -354,6 +778,11 @@ __aicore__ inline void InplaceApplyFtrlV2<T>::Compute(int64_t nDma, int64_t nCom
 
     ComputeLinearAndQuad(n);
     ComputeVarOut(n);
+    if constexpr (IS_HALF) {
+        if (negLrPower_ > FLOAT_ZERO && negLrPower_ <= FLOAT_THREE && lrScalar_ > FLOAT_ZERO) {
+            Refine(n, static_cast<int32_t>(nDma));
+        }
+    }
     CastOutputs(n);
 }
 
@@ -409,16 +838,15 @@ __aicore__ inline void InplaceApplyFtrlV2<T>::ComputePow(int32_t n)
         Duplicate(tmpB_, FLOAT_ONE, n);
     } else if (lrPowerScalar_ == LR_POWER_NEG_ONE) {
         Adds(powNew_, accumNew_, FLOAT_ZERO, n);
-        Adds(tmpB_, srcAccum_, FLOAT_ZERO, n);
+        Mul(tmpA_, srcGrad_, srcGrad_, n); // Exact power difference for p = 1.
     } else if (lrPowerScalar_ == LR_POWER_NEG_TWO) {
         Mul(powNew_, accumNew_, accumNew_, n);
-        Mul(tmpB_, srcAccum_, srcAccum_, n);
     } else if (lrPowerScalar_ == LR_POWER_NEG_THREE) {
         Mul(tmpA_, accumNew_, accumNew_, n);
         Mul(powNew_, tmpA_, accumNew_, n);
-        Mul(tmpA_, srcAccum_, srcAccum_, n);
-        Mul(tmpB_, tmpA_, srcAccum_, n);
         if constexpr (IS_FLOAT) {
+            Mul(tmpA_, srcAccum_, srcAccum_, n);
+            Mul(tmpB_, tmpA_, srcAccum_, n);
             // Keep the repeated-multiply difference, which matches the GPU
             // scalar-pow rounding better for p=3, while using Power for the
             // denominator where its smaller absolute error matters.
@@ -429,21 +857,18 @@ __aicore__ inline void InplaceApplyFtrlV2<T>::ComputePow(int32_t n)
     } else if (lrPowerScalar_ == LR_POWER_NEG_HALF) {
         Sqrt<float, kSqrt0UlpConfig>(powNew_, accumNew_, n);
         Sqrt<float, kSqrt0UlpConfig>(tmpB_, srcAccum_, n);
-    } else if (lrPowerScalar_ == LR_POWER_NEG_POINT_SEVEN_FIVE) {
-        Sqrt<float, kSqrt0UlpConfig>(tmpA_, accumNew_, n);
-        Mul(tmpA_, accumNew_, tmpA_, n);
-        Sqrt<float, kSqrt0UlpConfig>(powNew_, tmpA_, n);
-        Sqrt<float, kSqrt0UlpConfig>(tmpA_, srcAccum_, n);
-        Mul(tmpA_, srcAccum_, tmpA_, n);
-        Sqrt<float, kSqrt0UlpConfig>(tmpB_, tmpA_, n);
+        // When accum == 0, sqrt(0 + grad^2) = |grad|, avoiding underflow of grad^2 for tiny |grad|.
+        Abs(tmpA_, srcGrad_, n);
+        Compares(mask_, srcAccum_, FLOAT_ZERO, CMPMODE::EQ, n);
+        Select(powNew_, mask_, tmpA_, powNew_, SELMODE::VSEL_TENSOR_TENSOR_MODE, n);
     } else if (lrPowerScalar_ == LR_POWER_NEG_ONE_POINT_FIVE) {
         Sqrt<float, kSqrt0UlpConfig>(tmpA_, accumNew_, n);
         Mul(powNew_, accumNew_, tmpA_, n);
         Sqrt<float, kSqrt0UlpConfig>(tmpA_, srcAccum_, n);
         Mul(tmpB_, srcAccum_, tmpA_, n);
     } else {
-        // Power handles zero bases. Adding an epsilon changes 0^p for p > 0,
-        // especially when lr_power is close to zero, and corrupts linear_new.
+        // Power handles zero bases and avoids intermediate x^1.5 overflow for
+        // p = 0.75 while preserving double-float accuracy.
         Power<float, false, kDoubleFloatPowerConfig>(powNew_, accumNew_, negLrPower_, static_cast<uint32_t>(n));
         Power<float, false, kDoubleFloatPowerConfig>(tmpB_, srcAccum_, negLrPower_, static_cast<uint32_t>(n));
     }
@@ -455,8 +880,8 @@ __aicore__ inline void InplaceApplyFtrlV2<T>::ComputeLinearAndQuad(int32_t n)
     if (IS_FLOAT && lrPowerScalar_ == LR_POWER_NEG_THREE) {
         // ComputePow has already retained the repeated-multiply cube
         // difference in tmpA_ before replacing powNew_ for the denominator.
-        // grad_with_shrinkage has already been materialized in gs_, so the
-        // grad buffer is now available to retain the Power-based difference.
+        // Save grad^2 before reusing srcGrad_ for the Power-based difference.
+        Mul(linearNew_, srcGrad_, srcGrad_, n);
         Sub(srcGrad_, powNew_, tmpB_, n);
         // Average it with the factored cube difference. Their rounding errors
         // are independent and commonly fall on opposite sides of the exact
@@ -475,109 +900,87 @@ __aicore__ inline void InplaceApplyFtrlV2<T>::ComputeLinearAndQuad(int32_t n)
         // GPU path in that regime.
         Compares(mask_, accumNew_, P3_DIRECT_POWER_MIN_ACCUM, CMPMODE::GT, n);
         Select(tmpA_, mask_, srcGrad_, tmpA_, SELMODE::VSEL_TENSOR_TENSOR_MODE, n);
-    } else if (IS_FLOAT && lrPowerScalar_ == LR_POWER_NEG_POINT_ZERO_FIVE) {
-        // Use a relative power difference when the direct subtraction is a
-        // cancellation-prone fraction of the new power.
-        Sub(quad_, powNew_, tmpB_, n);
-        Div<float, kDiv0UlpConfig>(tmpA_, accumNew_, srcAccum_, n);
-        Power<float, false, kDoubleFloatPowerConfig>(tmpA_, tmpA_, negLrPower_, static_cast<uint32_t>(n));
-        Adds(tmpA_, tmpA_, FLOAT_NEG_ONE, n);
-        Mul(tmpA_, tmpA_, tmpB_, n);
-        Compares(mask_, srcAccum_, FLOAT_ZERO, CMPMODE::GT, n);
-        Select(tmpA_, mask_, tmpA_, quad_, SELMODE::VSEL_TENSOR_TENSOR_MODE, n);
-        Abs(linearNew_, quad_, n);
-        Muls(tmpB_, powNew_, FLOAT_HALF, n);
-        Compare(mask_, linearNew_, tmpB_, CMPMODE::LT, n);
-        Select(tmpA_, mask_, tmpA_, quad_, SELMODE::VSEL_TENSOR_TENSOR_MODE, n);
-    } else if (IS_FLOAT &&
-               (lrPowerScalar_ == LR_POWER_NEG_POINT_NINE || lrPowerScalar_ == LR_POWER_NEG_ONE_POINT_FIVE)) {
-        // A direct subtraction of two close, independently rounded powers
-        // loses the significant bits of their difference. In the close-accum
-        // window evaluate old_pow * ((1 + q)^p - 1) with a third-order
-        // binomial polynomial; outside that window retain the direct result.
-        Sub(quad_, powNew_, tmpB_, n);
-        Div<float, kDiv0UlpConfig>(tmpA_, accumNew_, srcAccum_, n);
-        Adds(linearNew_, tmpA_, FLOAT_NEG_ONE, n);
-        Duplicate(srcGrad_, relativeC3_, n);
-        Mul(srcGrad_, srcGrad_, linearNew_, n);
-        Adds(srcGrad_, srcGrad_, relativeC2_, n);
-        Mul(srcGrad_, srcGrad_, linearNew_, n);
-        Adds(srcGrad_, srcGrad_, negLrPower_, n);
-        Mul(srcGrad_, srcGrad_, linearNew_, n);
-        Mul(srcGrad_, srcGrad_, tmpB_, n);
-        Compares(mask_, linearNew_, FLOAT_ZERO, CMPMODE::GE, n);
-        Select(srcGrad_, mask_, srcGrad_, quad_, SELMODE::VSEL_TENSOR_TENSOR_MODE, n);
-        Compares(mask_, linearNew_, RELATIVE_POLY_MAX_Q_FP32, CMPMODE::LE, n);
-        Select(tmpA_, mask_, srcGrad_, quad_, SELMODE::VSEL_TENSOR_TENSOR_MODE, n);
-    } else if ((!IS_FLOAT || lrPowerScalar_ == LR_POWER_NEG_POINT_ONE) &&
-               (lrPowerScalar_ == LR_POWER_NEG_POINT_ONE || lrPowerScalar_ == LR_POWER_NEG_POINT_TWO_FIVE ||
-                lrPowerScalar_ == LR_POWER_NEG_POINT_ZERO_ONE || lrPowerScalar_ == LR_POWER_NEG_POINT_NINE ||
-                lrPowerScalar_ == LR_POWER_NEG_ONE_POINT_FIVE)) {
-        // For close accum values, subtracting two independently rounded Power results
-        // amplifies their ULP errors. Compute old_pow * ((new_accum / accum)^p - 1)
-        // and retain the direct subtraction only for accum == 0.
-        Sub(quad_, powNew_, tmpB_, n);
-        Div<float, kDiv0UlpConfig>(tmpA_, accumNew_, srcAccum_, n);
-        Adds(linearNew_, tmpA_, FLOAT_NEG_ONE, n);
-        if (lrPowerScalar_ == LR_POWER_NEG_POINT_TWO_FIVE) {
-            Adds(srcGrad_, tmpA_, FLOAT_ZERO, n);
-            Power<float, false, kDoubleFloatPowerConfig>(tmpA_, tmpA_, negLrPower_, static_cast<uint32_t>(n));
-            Sqrt<float, kSqrt0UlpConfig>(srcGrad_, srcGrad_, n);
-            Sqrt<float, kSqrt0UlpConfig>(srcGrad_, srcGrad_, n);
-            Compares(mask_, linearNew_, RELATIVE_MIN_Q_P025_SQRT, CMPMODE::GT, n);
-            Select(tmpA_, mask_, srcGrad_, tmpA_, SELMODE::VSEL_TENSOR_TENSOR_MODE, n);
-        } else if (lrPowerScalar_ == LR_POWER_NEG_ONE_POINT_FIVE) {
-            Sqrt<float, kSqrt0UlpConfig>(srcGrad_, tmpA_, n);
-            Mul(tmpA_, tmpA_, srcGrad_, n);
-        } else {
-            Power<float, false, kDoubleFloatPowerConfig>(tmpA_, tmpA_, negLrPower_, static_cast<uint32_t>(n));
-        }
-        Adds(tmpA_, tmpA_, FLOAT_NEG_ONE, n);
-        Mul(tmpA_, tmpA_, tmpB_, n);
-
-        if constexpr (IS_HALF) {
-            if (lrPowerScalar_ == LR_POWER_NEG_ONE_POINT_FIVE) {
-                // In the measured FP16 cancellation window, evaluate
-                // (1 + q)^p - 1 with a third-order binomial polynomial. The
-                // first omitted term is O(q^4); other dtypes retain the
-                // direct/relative Power paths because they regressed in A/B.
-                Duplicate(srcGrad_, relativeC3_, n);
-                Mul(srcGrad_, srcGrad_, linearNew_, n);
-                Adds(srcGrad_, srcGrad_, relativeC2_, n);
-                Mul(srcGrad_, srcGrad_, linearNew_, n);
-                Adds(srcGrad_, srcGrad_, negLrPower_, n);
-                Mul(srcGrad_, srcGrad_, linearNew_, n);
-                Mul(srcGrad_, srcGrad_, tmpB_, n);
-                Compares(mask_, linearNew_, RELATIVE_POLY_MIN_Q_P15, CMPMODE::GE, n);
-                Select(srcGrad_, mask_, srcGrad_, quad_, SELMODE::VSEL_TENSOR_TENSOR_MODE, n);
-                Compares(mask_, linearNew_, RELATIVE_POLY_MAX_Q_P15, CMPMODE::LE, n);
-                Select(tmpA_, mask_, srcGrad_, quad_, SELMODE::VSEL_TENSOR_TENSOR_MODE, n);
-            }
-        }
-
-        Compares(mask_, srcAccum_, FLOAT_ZERO, CMPMODE::GT, n);
-        Select(tmpA_, mask_, tmpA_, quad_, SELMODE::VSEL_TENSOR_TENSOR_MODE, n);
-        if (lrPowerScalar_ == LR_POWER_NEG_POINT_NINE) {
-            Compares(mask_, linearNew_, RELATIVE_MIN_Q, CMPMODE::GT, n);
-            Select(tmpA_, mask_, tmpA_, quad_, SELMODE::VSEL_TENSOR_TENSOR_MODE, n);
-            Compares(mask_, linearNew_, RELATIVE_MAX_Q_P09, CMPMODE::LE, n);
-            Select(tmpA_, mask_, tmpA_, quad_, SELMODE::VSEL_TENSOR_TENSOR_MODE, n);
-        } else if (lrPowerScalar_ == LR_POWER_NEG_ONE_POINT_FIVE) {
-            if constexpr (!IS_HALF) {
-                Compares(mask_, linearNew_, RELATIVE_MIN_Q_P15, CMPMODE::GT, n);
-                Select(tmpA_, mask_, tmpA_, quad_, SELMODE::VSEL_TENSOR_TENSOR_MODE, n);
-                Compares(mask_, linearNew_, RELATIVE_MAX_Q_P15, CMPMODE::LE, n);
-                Select(tmpA_, mask_, tmpA_, quad_, SELMODE::VSEL_TENSOR_TENSOR_MODE, n);
-            }
-        }
-        // The relative form fixes cancellation for close powers, but adds one
-        // extra Power rounding when the two powers are well separated.
-        Abs(linearNew_, quad_, n);
-        Muls(tmpB_, powNew_, FLOAT_HALF, n);
-        Compare(mask_, linearNew_, tmpB_, CMPMODE::LT, n);
-        Select(tmpA_, mask_, tmpA_, quad_, SELMODE::VSEL_TENSOR_TENSOR_MODE, n);
-    } else {
+        // For tiny steps q = grad^2 / accum <= 1/16, accumNew - accum loses
+        // grad^2 in FP32. Use grad^2 * (3a^2 + 3ag^2 + g^4) when powNew is finite.
+        Div(quad_, linearNew_, srcAccum_, n);
+        Compares(mask_, quad_, P3_SMALL_STEP_MAX_Q, CMPMODE::LE, n);
+        Mul(tmpB_, srcAccum_, srcAccum_, n);
+        Muls(tmpB_, tmpB_, FLOAT_THREE, n);
+        Mul(srcGrad_, srcAccum_, linearNew_, n);
+        Muls(srcGrad_, srcGrad_, FLOAT_THREE, n);
+        Add(tmpB_, tmpB_, srcGrad_, n);
+        Mul(srcGrad_, linearNew_, linearNew_, n);
+        Add(tmpB_, tmpB_, srcGrad_, n);
+        Mul(tmpB_, linearNew_, tmpB_, n);
+        Select(srcGrad_, mask_, tmpB_, tmpA_, SELMODE::VSEL_TENSOR_TENSOR_MODE, n);
+        Compares(mask_, powNew_, __builtin_inff(), CMPMODE::LT, n);
+        Select(tmpA_, mask_, srcGrad_, tmpA_, SELMODE::VSEL_TENSOR_TENSOR_MODE, n);
+    } else if (lrPowerScalar_ == LR_POWER_NEG_HALF) {
+        // Rationalize sqrt(accum + grad^2) - sqrt(accum) = grad^2 / (powNew + powOld)
+        // for small steps to avoid both cancellation and polynomial approximation error.
         Sub(tmpA_, powNew_, tmpB_, n);
+        Mul(quad_, srcGrad_, srcGrad_, n);
+        Add(linearNew_, powNew_, tmpB_, n);
+        Div<float, UPDATE_DIV>(tmpB_, quad_, linearNew_, n);
+        Div(quad_, quad_, srcAccum_, n);
+        Compares(mask_, quad_, SMALL_STEP_MAX_Q, CMPMODE::LE, n);
+        Select(tmpA_, mask_, tmpB_, tmpA_, SELMODE::VSEL_TENSOR_TENSOR_MODE, n);
+    } else if (lrPowerScalar_ == LR_POWER_NEG_TWO) {
+        // Factor (accum + grad^2)^2 - accum^2 = grad^2 * (2 * accum + grad^2)
+        // so small grad^2 is not lost when accum + grad^2 rounds back to accum.
+        Mul(quad_, srcGrad_, srcGrad_, n);
+        Add(tmpA_, srcAccum_, srcAccum_, n);
+        Add(tmpA_, tmpA_, quad_, n);
+        Mul(tmpA_, quad_, tmpA_, n);
+    } else if (lrPowerScalar_ == LR_POWER_NEG_THREE) {
+        // Factor (accum + grad^2)^3 - accum^3 = grad^2 * (3*accum^2 + 3*accum*grad^2 + grad^4)
+        // for low-precision paths (IS_FLOAT is handled above).
+        Mul(quad_, srcGrad_, srcGrad_, n);
+        Mul(tmpA_, srcAccum_, srcAccum_, n);
+        Muls(tmpA_, tmpA_, FLOAT_THREE, n);
+        Mul(linearNew_, srcAccum_, quad_, n);
+        Muls(linearNew_, linearNew_, FLOAT_THREE, n);
+        Add(tmpA_, tmpA_, linearNew_, n);
+        Mul(linearNew_, quad_, quad_, n);
+        Add(tmpA_, tmpA_, linearNew_, n);
+        Mul(tmpA_, quad_, tmpA_, n);
+    } else if (lrPowerScalar_ != LR_POWER_NEG_ONE) {
+        Sub(tmpA_, powNew_, tmpB_, n);
+        if (negLrPower_ > FLOAT_ZERO) {
+            // For q = grad^2 / accum <= min(0.125, 0.25 / p), y = p * log1p(q) <= 0.25
+            // so the 6th-order Horner expm1(y) has truncation error < 1.2e-8 << 2^-24
+            // for any p > 0, while avoiding small-step cancellation.
+            float maxQ = EXPM1_MAX_ARG / negLrPower_;
+            if (maxQ > SMALL_STEP_MAX_Q) {
+                maxQ = SMALL_STEP_MAX_Q;
+            }
+            Mul(quad_, srcGrad_, srcGrad_, n);
+            Div(quad_, quad_, srcAccum_, n);
+            Compares(mask_, quad_, maxQ, CMPMODE::LE, n);
+            Adds(linearNew_, quad_, FLOAT_TWO, n);
+            Div(quad_, quad_, linearNew_, n);
+            Mul(linearNew_, quad_, quad_, n);
+            Muls(srcGrad_, linearNew_, LOG1P_C5, n);
+            Adds(srcGrad_, srcGrad_, LOG1P_C3, n);
+            Mul(srcGrad_, srcGrad_, linearNew_, n);
+            Adds(srcGrad_, srcGrad_, FLOAT_ONE, n);
+            Mul(quad_, quad_, srcGrad_, n);
+            Muls(quad_, quad_, FLOAT_TWO * negLrPower_, n);
+            // Horner form of expm1(y), |y| <= EXPM1_MAX_ARG.
+            Muls(linearNew_, quad_, EXPM1_C6, n);
+            Adds(linearNew_, linearNew_, EXPM1_C5, n);
+            Mul(linearNew_, linearNew_, quad_, n);
+            Adds(linearNew_, linearNew_, EXPM1_C4, n);
+            Mul(linearNew_, linearNew_, quad_, n);
+            Adds(linearNew_, linearNew_, EXPM1_C3, n);
+            Mul(linearNew_, linearNew_, quad_, n);
+            Adds(linearNew_, linearNew_, FLOAT_HALF, n);
+            Mul(linearNew_, linearNew_, quad_, n);
+            Adds(linearNew_, linearNew_, FLOAT_ONE, n);
+            Mul(linearNew_, linearNew_, quad_, n);
+            Mul(linearNew_, linearNew_, tmpB_, n);
+            Select(tmpA_, mask_, linearNew_, tmpA_, SELMODE::VSEL_TENSOR_TENSOR_MODE, n);
+        }
     }
 
     // The lr divisor relies on the external hyperparameter value-domain
@@ -585,21 +988,32 @@ __aicore__ inline void InplaceApplyFtrlV2<T>::ComputeLinearAndQuad(int32_t n)
     // and intentionally left unguarded so that inf/NaN propagation matches
     // the TensorFlow reference bit-exactly.
     Duplicate(linearNew_, lrScalar_, n);
-    if (IS_FLOAT && lrPowerScalar_ != LR_POWER_NEG_POINT_SEVEN_FIVE) {
-        // TensorFlow evaluates (new_power - old_power) * var / lr in this
-        // order. Dividing before multiplying is algebraically equivalent but
-        // can move large FP32 results by one ULP and fail the ratio standard.
+    if ((IS_FLOAT && lrPowerScalar_ != LR_POWER_NEG_POINT_SEVEN_FIVE) || (!IS_FLOAT && !IS_HALF)) {
+        // TensorFlow evaluates (new_power - old_power) * var / lr in this order
+        // for FP32 and GPU-promoted BF16. Dividing first can overflow delta / lr
+        // prematurely when lr is tiny or shift large FP32 values by one ULP.
         Mul(quad_, tmpA_, srcVar_, n);
-        Div<float, kDiv0UlpConfig>(quad_, quad_, linearNew_, n);
+        Div<float, UPDATE_DIV>(quad_, quad_, linearNew_, n);
     } else {
-        Div<float, kDiv0UlpConfig>(quad_, tmpA_, linearNew_, n);
+        Div<float, UPDATE_DIV>(quad_, tmpA_, linearNew_, n);
         Mul(quad_, quad_, srcVar_, n);
     }
     Adds(tmpB_, gs_, FLOAT_ZERO, n);
     Sub(tmpB_, tmpB_, quad_, n);
     Add(linearNew_, srcLinear_, tmpB_, n);
+    if constexpr (IS_HALF) {
+        // Record S = max(|gs|, |delta_pow * var / lr|, |srcLinear|, |linearNew|) in gs_
+        // (unused after this point) so Refine can compute a principled FP32 error bound.
+        Abs(gs_, gs_, n);
+        Abs(tmpB_, quad_, n);
+        Max(gs_, gs_, tmpB_, n);
+        Abs(tmpB_, srcLinear_, n);
+        Max(gs_, gs_, tmpB_, n);
+        Abs(tmpB_, linearNew_, n);
+        Max(gs_, gs_, tmpB_, n);
+    }
     Duplicate(tmpB_, lrScalar_, n);
-    Div<float, kDiv0UlpConfig>(quad_, powNew_, tmpB_, n);
+    Div<float, UPDATE_DIV>(quad_, powNew_, tmpB_, n);
     Adds(quad_, quad_, twoL2_, n);
 }
 
@@ -615,12 +1029,46 @@ __aicore__ inline void InplaceApplyFtrlV2<T>::ComputeVarOut(int32_t n)
     Compares(mask_, linearNew_, FLOAT_ZERO, CMPMODE::GE, n);
     Select(powNew_, mask_, tmpA_, tmpB_, SELMODE::VSEL_TENSOR_TENSOR_MODE, n);
 
-    Div<float, kDiv0UlpConfig>(tmpA_, powNew_, quad_, n);
+    Div<float, UPDATE_DIV>(tmpA_, powNew_, quad_, n);
 
     Abs(tmpB_, linearNew_, n);
     Compares(mask_, tmpB_, threshold, CMPMODE::GT, n);
     Duplicate(powNew_, FLOAT_ZERO, n);
     Select(tmpB_, mask_, tmpA_, powNew_, SELMODE::VSEL_TENSOR_TENSOR_MODE, n);
+}
+
+template <typename T>
+__aicore__ inline void InplaceApplyFtrlV2<T>::Refine(int32_t n, int32_t nDma)
+{
+    PipeBarrier<PIPE_V>();
+    float l1Target = (l1Scalar_ > FLOAT_ZERO) ? l1Scalar_ : -FLOAT_ONE;
+    float l1Scale = (l1Scalar_ > FLOAT_ZERO) ? FLOAT_ONE : FLOAT_ZERO;
+    asc_vf_call<Compensated::CollectUpdatesVF>((__ubuf__ int32_t*)tmpA_.GetPhyAddr(),
+                                               (__ubuf__ float*)linearNew_.GetPhyAddr(),
+                                               (__ubuf__ float*)tmpB_.GetPhyAddr(), (__ubuf__ float*)gs_.GetPhyAddr(),
+                                               l1Target, l1Scale, static_cast<uint16_t>(n / CMP_ALIGN_ELEM_FP32));
+    uint32_t count = Reg::GetSpr<SpecialPurposeReg::AR>() / sizeof(int32_t);
+    if (count == 0) {
+        return;
+    }
+    float fracPart = negLrPower_ - static_cast<float>(static_cast<uint16_t>(negLrPower_));
+    uint16_t depth = 0;
+    for (float remFrac = fracPart; remFrac > FLOAT_ZERO && depth < MAX_POWER_FRACTION_BITS; ++depth) {
+        remFrac *= FLOAT_TWO;
+        remFrac = remFrac >= FLOAT_ONE ? remFrac - FLOAT_ONE : remFrac;
+    }
+    // ComputeLinearAndQuad may overwrite srcGrad_ as scratch.
+    if (n > nDma) {
+        Duplicate(srcGrad_, FLOAT_ZERO, n);
+    }
+    Cast(srcGrad_, gradLocal_, RoundMode::CAST_NONE, nDma);
+    PipeBarrier<PIPE_V>();
+    asc_vf_call<Compensated::RefineUpdates>(
+        (__ubuf__ float*)tmpB_.GetPhyAddr(), (__ubuf__ float*)linearNew_.GetPhyAddr(),
+        (__ubuf__ float*)srcVar_.GetPhyAddr(), (__ubuf__ float*)srcAccum_.GetPhyAddr(),
+        (__ubuf__ float*)srcLinear_.GetPhyAddr(), (__ubuf__ float*)srcGrad_.GetPhyAddr(), lrScalar_, l1Scalar_, twoL2_,
+        twoL2s_, negLrPower_, depth, (__ubuf__ uint32_t*)tmpA_.GetPhyAddr(), count);
+    PipeBarrier<PIPE_V>();
 }
 
 template <typename T>
