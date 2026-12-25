@@ -507,8 +507,9 @@ __aicore__ inline void RepeatInterleaveRepeatImpl<X_T, Y_SIZE_T, REPEAT_T, CAST_
         LocalTensor<CAST_T> tmpLocal = tmpBuf_.Get<CAST_T>();
 
         asc_vf_call<SimtSearchStartEnd<REPEAT_T, CAST_T, CAST_T>>(
-            dim3(SEARCH_THREAD_NUM), tilingData_.mergedDims[REPEAT_AXIS], repeatsNum, repeatsStart, repeatsEnd,
-            (__ubuf__ CAST_T*)(tmpLocal.GetPhyAddr()), (__gm__ CAST_T*)(prefixSumGm_.GetPhyAddr()));
+            dim3(SEARCH_THREAD_NUM), tilingData_.mergedDims[REPEAT_AXIS], tilingData_.totalRepeatSum, repeatsNum,
+            repeatsStart, repeatsEnd, (__ubuf__ CAST_T*)(tmpLocal.GetPhyAddr()),
+            (__gm__ CAST_T*)(prefixSumGm_.GetPhyAddr()));
 
         auto sWiatVEventID = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::V_S));
         SetFlag<HardEvent::V_S>(sWiatVEventID);

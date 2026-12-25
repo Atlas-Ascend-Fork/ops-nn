@@ -88,8 +88,8 @@ __aicore__ inline void SplitRepeatSumSimt<T, U, V, AddrType>::Process()
     LocalTensor<AddrType> tmpLocal = tmpBuf_.Get<AddrType>();
 
     asc_vf_call<SimtSearchStartEnd<U, V, AddrType>>(
-        dim3(SEARCH_THREAD_NUM), tilingData_.mergedDims[1], repeatsNum_, repeatsStart_, repeatsEnd_,
-        (__ubuf__ AddrType*)(tmpLocal.GetPhyAddr()), (__gm__ V*)(prefixSumGm_.GetPhyAddr()));
+        dim3(SEARCH_THREAD_NUM), tilingData_.mergedDims[1], tilingData_.totalRepeatSum, repeatsNum_, repeatsStart_,
+        repeatsEnd_, (__ubuf__ AddrType*)(tmpLocal.GetPhyAddr()), (__gm__ V*)(prefixSumGm_.GetPhyAddr()));
 
     auto sWiatVEventID = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::V_S));
     SetFlag<HardEvent::V_S>(sWiatVEventID);

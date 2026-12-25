@@ -182,6 +182,24 @@ static void ExecuteTestCase(const OpsParamInfosRepeatInterleave& opsParamInfos, 
     }
 }
 
+template <typename RepeatType>
+static void ExpectTensorRepeatBoundary(int64_t repeatCount, ge::DataType repeatType)
+{
+    const int64_t outputAxisSize = repeatCount + 1;
+    const OpsParamInfosRepeatInterleave params{ge::DT_INT32,
+                                               repeatType,
+                                               ge::DT_INT32,
+                                               {{repeatCount}, {repeatCount}},
+                                               {{repeatCount}, {repeatCount}},
+                                               {{outputAxisSize}, {outputAxisSize}},
+                                               0};
+    std::vector<RepeatType> repeats(repeatCount, static_cast<RepeatType>(1));
+    repeats[0] = static_cast<RepeatType>(2);
+    std::vector<std::pair<size_t, std::unique_ptr<uint8_t[]>>> constTensors;
+    SetConstInput(1, repeatType, repeats.data(), repeatCount, constTensors);
+    ExecuteTestCase(params, "", constTensors, ge::GRAPH_SUCCESS, 4000U);
+}
+
 struct RepeatInterleaveSimtTilingMirror {
     int64_t cumSumCoreNum;
     int64_t cumSumNormalCoreRepeatsCount;
@@ -308,6 +326,7 @@ static void ExecuteSimtViewTestCase(const std::vector<int64_t>& viewDims, const 
     EXPECT_EQ(tilingContext->GetTilingKey(), expectedKey);
     auto rawTilingData = tilingContext->GetRawTilingData();
     ASSERT_NE(rawTilingData, nullptr);
+
     ASSERT_GE(rawTilingData->GetDataSize(), sizeof(RepeatInterleaveSimtTilingMirror));
     auto tilingData = reinterpret_cast<const RepeatInterleaveSimtTilingMirror*>(rawTilingData->GetData());
 
@@ -391,6 +410,14 @@ TEST_F(RepeatInterleaveTilingAscendC, SimtRoute_PerfBoundary_Gm)
     const int64_t m = 2048;
     SimtMergeExpect expect{1, 0, {1}, {1}, m, m, m, 0, -1};
     ExecuteSimtViewTestCase({m}, {m}, {1}, {m}, {m}, 0, expect, 301U);
+}
+
+TEST_F(RepeatInterleaveTilingAscendC, SimtSplitRepeatSum_PrefixBoundary_AtCumsumThreshold)
+{
+    ExpectTensorRepeatBoundary<int32_t>(4095, ge::DT_INT32); // 16380 B, single-core prefix sum
+    ExpectTensorRepeatBoundary<int32_t>(4096, ge::DT_INT32); // 16384 B, multi-core prefix sum
+    ExpectTensorRepeatBoundary<int64_t>(2047, ge::DT_INT64); // 16376 B, single-core prefix sum
+    ExpectTensorRepeatBoundary<int64_t>(2048, ge::DT_INT64); // 16384 B, multi-core prefix sum
 }
 
 TEST_F(RepeatInterleaveTilingAscendC, SimtRoute_UbCapacity_Ub)
