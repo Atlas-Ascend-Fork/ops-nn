@@ -95,7 +95,7 @@ aclnnStatus aclnnScatterNd(
         <td>Only non-negative indices are supported.<br>The index data in indices must not be out of bounds.<br>Empty tensors are supported: when data is non-empty and indices or updates is an empty tensor, the API returns success and copies data to out completely; when data is an empty tensor, out is an empty tensor and the API returns success with workspaceSize=0.</td>
         <td>INT32, INT64</td>
         <td>ND</td>
-        <td>1-8</td>
+        <td>2-8</td>
         <td>√</td>
       </tr>
       <tr>
@@ -169,10 +169,10 @@ aclnnStatus aclnnScatterNd(
         <td>The data type is not within the supported range.</td>
       </tr>
       <tr>
-        <td>The shape does not meet requirements: 1<=rank(data)<=8, 1<=rank(indices)<=8, rank(updates)=rank(data)+rank(indices)- indices.shape[-1] -1.</td>
+        <td>The shape does not meet requirements: 1<=rank(data)<=8, 2<=rank(indices)<=8, rank(updates)=rank(data)+rank(indices)- indices.shape[-1] -1.</td>
       </tr>
       <tr>
-        <td>The shape does not meet requirements: 1<=rank(indices)<=8, indices.shape[-1] <= rank(data).</td>
+        <td>The shape does not meet requirements: 2<=rank(indices)<=8, 1<=indices.shape[-1]<=rank(data).</td>
       </tr>
       <tr>
         <td>The shape does not meet requirements: 1<=rank(updates)<=8, updates.shape == indices.shape[:-1] + data.shape[indices.shape[-1] :].</td>
@@ -225,6 +225,11 @@ aclnnStatus aclnnScatterNd(
   aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
 ## Constraints
+
+- Input shape restrictions:
+  - data supports up to 8 dimensions, 1<=rank(data)<=8, and out.shape is the same as data.shape.
+  - indices has at least 2 dimensions, that is, 2<=rank(indices)<=8. Let a be the size of the last dimension of indices. a indicates the number of index dimensions and satisfies 1<=a<=rank(data), that is, the number of index dimensions cannot exceed the number of dimensions of data.
+  - The shape of updates equals the shape of indices excluding the last dimension plus the shape of data excluding the first a dimensions. For example: if the shape of data is (4, 5, 6) and the shape of indices is (3, 2), then the shape of updates must be (3, 6).
 
 - Deterministic computation:
 

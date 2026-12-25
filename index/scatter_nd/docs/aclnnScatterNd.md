@@ -95,7 +95,7 @@ aclnnStatus aclnnScatterNd(
         <td>仅支持非负索引。<br>indices中的索引数据不支持越界。<br>支持空Tensor：data非空且indices或updates为空Tensor时，接口返回成功并将data完整拷贝至out；data为空Tensor时out为空Tensor，接口返回成功，workspaceSize=0。</td>
         <td>INT32、INT64</td>
         <td>ND</td>
-        <td>1-8</td>
+        <td>2-8</td>
         <td>√</td>
       </tr>
       <tr>
@@ -169,10 +169,10 @@ aclnnStatus aclnnScatterNd(
         <td>数据类型不在支持的范围之内。</td>
       </tr>
       <tr>
-        <td>shape不满足要求：1<=rank(data)<=8, 1<=rank(indices)<=8, rank(updates)=rank(data)+rank(indices)-indices.shape[-1]-1。</td>
+        <td>shape不满足要求：1<=rank(data)<=8, 2<=rank(indices)<=8, rank(updates)=rank(data)+rank(indices)-indices.shape[-1]-1。</td>
       </tr>
       <tr>
-        <td>shape不满足要求：1<=rank(indices)<=8, indices.shape[-1] <= rank(data)。</td>
+        <td>shape不满足要求：2<=rank(indices)<=8, 1<=indices.shape[-1]<=rank(data)。</td>
       </tr>
       <tr>
         <td>shape不满足要求：1<=rank(updates)<=8, updates.shape == indices.shape[:-1] + data.shape[indices.shape[-1] :]。</td>
@@ -225,6 +225,11 @@ aclnnStatus aclnnScatterNd(
   aclnnStatus：返回状态码，具体参见[aclnn返回码](../../../docs/zh/context/aclnn_return_code.md)。
 
 ## 约束说明
+
+- 输入shape限制：
+  - data支持8维，1<=rank(data)<=8，out.shape与data一致。
+  - indices至少是2维，即2<=rank(indices)<=8。假设indices最后1维的大小是a，a表示索引的维度数，取值范围为1<=a<=rank(data)，即索引维度数不能超过data的维度数。
+  - updates的shape等于indices除最后1维外的shape加上data除前a维外的shape。举例：data的shape是(4, 5, 6)，indices的shape是(3, 2)，则updates的shape必须是(3, 6)。
 
 - 确定性计算：
 

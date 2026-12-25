@@ -26,7 +26,7 @@ When using the aclnn API with valid parameter shapes, non-empty data is still co
 | Parameter name | Input/Output/Attribute | Description | Data type | Data format |
 | --- | --- | --- | --- | --- |
 | data | Input | aclTensor on the Device side, with the data type consistent with updates and out, and the shape satisfying 1<=rank(data)<=8. Supports [non-contiguous tensors](../../docs/en/context/non_contiguous_tensor.md). | FLOAT16, FLOAT, BOOL, BFLOAT16 | ND |
-| indices | Input | aclTensor on the Device side, with the data types supporting INT32 and INT64. indices.shape[-1] <= rank(data), and 1<=rank(indices)<=8. Supports [non-contiguous tensors](../../docs/en/context/non_contiguous_tensor.md). | INT32, INT64 | ND |
+| indices | Input | aclTensor on the Device side, with the data types supporting INT32 and INT64. 1<=indices.shape[-1]<=rank(data), and 2<=rank(indices)<=8. Supports [non-contiguous tensors](../../docs/en/context/non_contiguous_tensor.md). | INT32, INT64 | ND |
 | updates | Input | aclTensor on the Device side, with the data type consistent with data and out. The shape requires rank(updates)=rank(data)+rank(indices)-indices.shape[-1]-1, and satisfies 1<=rank(updates)<=8. Supports [non-contiguous tensors](../../docs/en/context/non_contiguous_tensor.md). | FLOAT16, FLOAT, BOOL, BFLOAT16 | ND |
 | out | Output | aclTensor on the Device side, with the data type consistent with data and out, and the shape consistent with data. Supports [non-contiguous tensors](../../docs/en/context/non_contiguous_tensor.md). | FLOAT16, FLOAT, BOOL, BFLOAT16 | ND |
 
