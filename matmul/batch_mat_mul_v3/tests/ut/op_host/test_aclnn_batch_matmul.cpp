@@ -2416,19 +2416,35 @@ TEST_F(BatchMatmulL0OpDirectTest, Util_CheckTransNonContig_L0NotFit_BalanceLow_F
     EXPECT_FALSE(bmmu::CheckTransNonContiguousShapeSupport(self, mat2, nullptr));
 }
 
-// L500~516：L0 装不下但均衡率达标 -> true
+// L500~516：L0 装不下但均衡率达标，且单缓冲 L0C 仍可容纳 -> true
 TEST_F(BatchMatmulL0OpDirectTest, Util_CheckTransNonContig_L0NotFit_BalanceOk_True)
 {
     CoreNumGuard coreGuard(8);
     auto uniqueExecutor = CREATE_EXECUTOR();
     ASSERT_NE(uniqueExecutor.get(), nullptr);
     auto* executor = uniqueExecutor.get();
-    // m=512,k=128,n=512(fp16): L0a=262144>65536 溢出; L1=(65536+65536)*4=524288 满足; iterBatchL1=1, rate=1.0
+    // m=192,k=64,n=192(fp16): L0c 双缓冲溢出(192*192*4*2=294912>262144)，但单缓冲 L0CNoDB=1>=1;
+    // L0a=L0b=49152<=65536, L1=98304<=524288; iterBatchL1=5, avg=32, max=35, rate=0.914>=0.8
+    auto* self = MakeTensor(executor, {256, 192, 64}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
+    auto* mat2 = MakeTensor(executor, {256, 64, 192}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
+    ASSERT_NE(self, nullptr);
+    ASSERT_NE(mat2, nullptr);
+    EXPECT_TRUE(bmmu::CheckTransNonContiguousShapeSupport(self, mat2, nullptr));
+}
+
+// L500~516：L0 装不下且均衡率达标，但单缓冲 L0C 也容纳不下一批 -> false
+TEST_F(BatchMatmulL0OpDirectTest, Util_CheckTransNonContig_L0CNoDBOverflow_False)
+{
+    CoreNumGuard coreGuard(8);
+    auto uniqueExecutor = CREATE_EXECUTOR();
+    ASSERT_NE(uniqueExecutor.get(), nullptr);
+    auto* executor = uniqueExecutor.get();
+    // m=512,k=128,n=512(fp16): L0a 溢出、L1 满足、均衡率 1.0，但 L0CNoDB=0(<1)
     auto* self = MakeTensor(executor, {256, 512, 128}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
     auto* mat2 = MakeTensor(executor, {256, 128, 512}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
     ASSERT_NE(self, nullptr);
     ASSERT_NE(mat2, nullptr);
-    EXPECT_TRUE(bmmu::CheckTransNonContiguousShapeSupport(self, mat2, nullptr));
+    EXPECT_FALSE(bmmu::CheckTransNonContiguousShapeSupport(self, mat2, nullptr));
 }
 
 // ===================== L546~566 CheckMergeBatchNonContiguousShapeSupport =====================

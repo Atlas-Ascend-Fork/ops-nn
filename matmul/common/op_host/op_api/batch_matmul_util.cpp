@@ -523,6 +523,11 @@ bool CheckTransNonContiguousShapeSupport(const aclTensor* self, const aclTensor*
             OP_LOGI("FormulateBalanceRate lower than 0.8, unable to enter in bmm iterbatch module.");
             return false;
         }
+        uint64_t iterBatchL0CNoDB = FloorDiv(l0cSize, alignMValue * alignNValue * floatSize);
+        if (iterBatchL0CNoDB < 1UL) {
+            OP_LOGI("baseM/baseN should load multi times, skip iterbatch.");
+            return false;
+        }
     }
     return true;
 }
