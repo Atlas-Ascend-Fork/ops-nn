@@ -101,6 +101,8 @@ public:
 
         using LoadData3DParamsV2SrcT = LoadData3DParamsV2<typename Intf::SrcT>;
         DEFINE_STUCT_FIELD(LoadData3DParamsV2SrcT, load3d_);
+        // fp32 L0B装载wrap倒数计数初值（0=不wrap），n-tile级缓存，仅LoadL12L0bFp32路径使用
+        DEFINE_STUCT_FIELD(uint32_t, l0bFp32WrapCntInit_);
         DEFINE_STUCT_FIELD(uint8_t, l0aPingPongFlag_);
         DEFINE_STUCT_FIELD(uint8_t, l0cPingPongFlag_);
         DEFINE_STUCT_FIELD(uint8_t, useL0PingPong_);
