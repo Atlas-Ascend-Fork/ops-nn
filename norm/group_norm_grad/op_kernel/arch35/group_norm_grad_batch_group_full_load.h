@@ -183,10 +183,10 @@ private:
     NlastReduceBufPool baseBufPool;
     NlastReduceBufPool stageBufPool;
     // dy/x tile 搬入队列
-    TQue<QuePosition::VECIN, 2> inQueueDy;
-    TQue<QuePosition::VECIN, 2> inQueueX;
+    TQue<QuePosition::VECIN, DOUBLE_BUFFER> inQueueDy;
+    TQue<QuePosition::VECIN, DOUBLE_BUFFER> inQueueX;
     // dx tile 搬出队列
-    TQue<QuePosition::VECOUT, 2> outQueueDx;
+    TQue<QuePosition::VECOUT, DOUBLE_BUFFER> outQueueDx;
     // 批级搬入：mean/rstd 单行、gamma 块
     TQue<QuePosition::VECIN, DOUBLE_BUFFER> inQueueMean;
     TQue<QuePosition::VECIN, DOUBLE_BUFFER> inQueueRstd;
@@ -195,8 +195,8 @@ private:
     TBuf<TPosition::VECCALC> rstdF32Buf;
     TBuf<TPosition::VECCALC> gammaF32Buf;
     // 批级搬出：dgamma 中间量 / db 块（ws 路径 fp32、N==1 直出用 U）
-    TQue<QuePosition::VECOUT, 2> outQueueDgamma;
-    TQue<QuePosition::VECOUT, 2> outQueueDb;
+    TQue<QuePosition::VECOUT, DOUBLE_BUFFER> outQueueDgamma;
+    TQue<QuePosition::VECOUT, DOUBLE_BUFFER> outQueueDb;
     // ds/db 块（[gFactor,Cpg] fp32，行距 cpgFactorAlign）
     TBuf<TPosition::VECCALC> dsBlockBuf;
     TBuf<TPosition::VECCALC> dbBlockBuf;

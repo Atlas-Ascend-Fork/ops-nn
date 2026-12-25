@@ -526,7 +526,9 @@ __aicore__ inline void UpdateCache(const LocalTensor<float>& dstTensor, const Lo
     uint16_t innerLoopTimes = static_cast<uint16_t>(cacheID);
     uint32_t outerLoopStride = VecLen_;
     uint32_t innerLoopStride = static_cast<uint32_t>(stride);
-    if (innerLoopTimes == 1) {
+    constexpr uint16_t ACCUM_ONE_ROW = 1;
+    constexpr uint16_t ACCUM_TWO_ROWS = 2;
+    if (innerLoopTimes == ACCUM_ONE_ROW) {
         __VEC_SCOPE__
         {
             __ubuf__ float* dst = (__ubuf__ float*)dstTensor.GetPhyAddr();
@@ -545,7 +547,7 @@ __aicore__ inline void UpdateCache(const LocalTensor<float>& dstTensor, const Lo
                 StoreAlign((__ubuf__ float*)cah, aReg, aRow, pMask);
             }
         }
-    } else if (innerLoopTimes == 2) {
+    } else if (innerLoopTimes == ACCUM_TWO_ROWS) {
         __VEC_SCOPE__
         {
             __ubuf__ float* dst = (__ubuf__ float*)dstTensor.GetPhyAddr();
