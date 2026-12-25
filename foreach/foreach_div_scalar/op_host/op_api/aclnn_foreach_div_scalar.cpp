@@ -14,6 +14,7 @@
 #include "op_api/op_api_def_nn.h"
 #include "aclnn_kernels/contiguous.h"
 #include "op_api/aclnn_util_nn.h"
+#include "op_common/op_host/util/op_const_def.h"
 #include "aclnn_kernels/common/op_error_check.h"
 #include "opdev/make_op_executor.h"
 #include "opdev/op_dfx.h"
@@ -98,7 +99,7 @@ static inline bool CheckFormat(const aclTensorList* self, const aclTensorList* o
 static const std::initializer_list<DataType>& GetDtypeSupportList()
 {
     auto socArch = GetCurrentPlatformInfo().GetCurNpuArch();
-    if (socArch == NpuArch::DAV_2201 || Ops::NN::AclnnUtil::IsRegbase(socArch)) {
+    if (socArch == Ops::Base::DAV_2201 || Ops::NN::AclnnUtil::IsRegbase(socArch)) {
         return ASCEND910BC_TENSOR_DTYPE_DTYPE_SUPPORT_LIST;
     } else {
         return EMPTY_LIST;

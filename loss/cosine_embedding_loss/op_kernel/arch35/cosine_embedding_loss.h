@@ -31,7 +31,11 @@
 #include <math.h>
 
 #include "kernel_operator.h"
+// CPU 调试/UT 构建下不引入 SIMT 头：tikicpulib 与 kernel_operator 均会先引入 <cmath>，
+// 与 simt_api 全局数学函数声明冲突（同仓 sleep/advance_step 的 ASCENDC_CPU_DEBUG 约定）。
+#if !defined(ASCENDC_CPU_DEBUG) && !defined(__CCE_KT_TEST__)
 #include "simt_api/asc_simt.h"
+#endif
 #include "kernel_tiling/kernel_tiling.h"
 #include "cosine_embedding_loss_tiling_data.h"
 
@@ -716,6 +720,7 @@ __simd_vf__ inline void FinalizeLossVf(__ubuf__ float* stats, __ubuf__ TargetT* 
 
 // Each thread owns one output, including all features and its compensated sums.
 constexpr uint32_t CEL_BROADCAST_THREADS = 256;
+#if !defined(ASCENDC_CPU_DEBUG) && !defined(__CCE_KT_TEST__)
 __simt_callee__ __aicore__ inline void AddCompensatedTerm(float product, float& sum, float& correction)
 {
     const float delta = product - correction;
@@ -777,6 +782,7 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(CEL_BROADCAST_THREADS) inline void Broadcast
         }
     }
 }
+#endif // !ASCENDC_CPU_DEBUG && !__CCE_KT_TEST__
 
 constexpr uint32_t CEL_SMALL_STATS = 8;
 template <typename X1T, typename X2T, typename TargetT>
@@ -1007,10 +1013,14 @@ public:
                                            td_->x2Num == 1 && td_->x2ReduceStride == 0 && td_->targetNum > 1 &&
                                            td_->targetNum <= MAX_COLUMN_TARGET_VALUES &&
                                            !SmallTargetProducesOnlyZeros();
+#if defined(ASCENDC_CPU_DEBUG) || defined(__CCE_KT_TEST__)
+            const bool useSimt = false; // CPU UT 不编译 SIMT 广播路径，回落到非 SIMT 实现
+#else
             const bool useSimt = compactHalfBroadcast || wideScalarInteger ||
                                  (td_->n >= minSimtRows &&
                                   (irregularInteger || irregularHalf || integerBroadcastPair ||
                                    scalarIntegerBroadcast || compactIntegerBroadcast || compactIntegerLabelStream));
+#endif
             if (UseGenericNone() && useSimt && td_->d >= 2 && td_->n <= INT32_MAX && td_->x1Num <= INT32_MAX &&
                 td_->x2Num <= INT32_MAX && td_->targetNum <= INT32_MAX && columnSpan_ < CEL_STREAM_COLUMNS) {
                 RunBroadcastThreads<false>(scalarBuf_.Get<uint32_t>());
@@ -1186,6 +1196,9 @@ private:
     template <bool Reduce>
     __aicore__ inline void RunBroadcastThreads(const LocalTensor<uint32_t>& layout, int64_t begin, int64_t end)
     {
+#if defined(ASCENDC_CPU_DEBUG) || defined(__CCE_KT_TEST__)
+        return; // CPU UT 不编译 SIMT 广播路径
+#else
         for (uint32_t axis = 0; axis < td_->outputRank; ++axis) {
             layout.SetValue(axis * 4, td_->outputShape[axis]);
             layout.SetValue(axis * 4 + 1, td_->x1OutStrides[axis]);
@@ -1201,6 +1214,7 @@ private:
             td_->outputRank, static_cast<uint32_t>(begin), static_cast<uint32_t>(end), static_cast<uint32_t>(td_->d),
             static_cast<uint32_t>(td_->x1ReduceStride), static_cast<uint32_t>(td_->x2ReduceStride), td_->eps,
             td_->margin);
+#endif
     }
 
     template <bool Reduce>

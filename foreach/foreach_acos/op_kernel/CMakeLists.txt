@@ -15,14 +15,9 @@ add_kernel_sources(
     AUTO_SYNC false
 )
 
-# arch35: ascend950 uses the RegBase SIMD TU, ascend350 keeps the original SIMT TU
+# arch35: RegBase SIMD TU (one TU cannot mix SIMT and the Reg API)
 add_kernel_sources(
     KERNEL_SRC arch35/foreach_acos_arch35.cpp
-    COMPUTE_UNITS ascend950
-    AUTO_SYNC false
-)
-add_kernel_sources(
-    KERNEL_SRC arch35/foreach_acos.cpp
-    COMPUTE_UNITS ascend350
+    COMPUTE_UNITS dav_3510 dav_9201 dav_9202
     AUTO_SYNC false
 )

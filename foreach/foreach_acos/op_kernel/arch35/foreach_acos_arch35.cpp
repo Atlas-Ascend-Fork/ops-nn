@@ -12,11 +12,12 @@
 
 /*!
  * \file foreach_acos_arch35.cpp
- * \brief Ascend950 RegBase kernel entry for foreach_acos (pure SIMD TU).
+ * \brief RegBase kernel entry for foreach_acos (pure SIMD TU).
  *
- * The ascend350 build keeps the original SIMT translation unit (arch35/foreach_acos.cpp).
- * A single translation unit cannot mix SIMT and the Reg/SIMD API, so the two transports
- * live in separate sources selected by COMPUTE_UNITS in op_kernel/CMakeLists.txt.
+ * Serves all RegBase NpuArch (dav_3510/dav_9201/dav_9202); the arch22 / kirin builds keep
+ * the original SIMT translation unit (foreach_acos.cpp).  A single translation unit cannot
+ * mix SIMT and the Reg/SIMD API, so the two transports live in separate sources selected
+ * by COMPUTE_UNITS in op_kernel/CMakeLists.txt.
  */
 
 #include "foreach_acos_regbase.h"

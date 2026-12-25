@@ -125,20 +125,28 @@ TEST_F(ForeachSinhTilingTest, foreach_sinh_bfloat16)
             GET_TPL_TILING_KEY(FOREACH_SINH_SCH_MODE_BF16), 1U);
 }
 
-TEST_F(ForeachSinhTilingTest, foreach_sinh_ascend350_baseline_tiling)
+TEST_F(ForeachSinhTilingTest, foreach_sinh_ascend350_regbase_tiling)
 {
     RunCase({4, 4}, ge::DT_FLOAT16, "Ascend350", 253952U, 64U, ge::GRAPH_SUCCESS,
             GET_TPL_TILING_KEY(FOREACH_SINH_SCH_MODE_FLOAT16), 1U);
 }
 
-TEST_F(ForeachSinhTilingTest, foreach_sinh_ub_equal_dcache_fails)
+TEST_F(ForeachSinhTilingTest, foreach_sinh_ascend350_small_ub_succeeds)
 {
-    RunCase({4, 4}, ge::DT_FLOAT16, "Ascend350", 128U * 1024U, 64U, ge::GRAPH_FAILED, 0U);
+    RunCase({4, 4}, ge::DT_FLOAT16, "Ascend350", 64U * 1024U, 64U, ge::GRAPH_SUCCESS,
+            GET_TPL_TILING_KEY(FOREACH_SINH_SCH_MODE_FLOAT16), 1U);
 }
 
-TEST_F(ForeachSinhTilingTest, foreach_sinh_ub_less_than_dcache_fails)
+TEST_F(ForeachSinhTilingTest, foreach_sinh_ub_equal_dcache_succeeds)
 {
-    RunCase({4, 4}, ge::DT_FLOAT16, "Ascend350", 64U * 1024U, 64U, ge::GRAPH_FAILED, 0U);
+    RunCase({4, 4}, ge::DT_FLOAT16, "Ascend350", 128U * 1024U, 64U, ge::GRAPH_SUCCESS,
+            GET_TPL_TILING_KEY(FOREACH_SINH_SCH_MODE_FLOAT16), 1U);
+}
+
+TEST_F(ForeachSinhTilingTest, foreach_sinh_ub_less_than_dcache_succeeds)
+{
+    RunCase({4, 4}, ge::DT_FLOAT16, "Ascend350", 64U * 1024U, 64U, ge::GRAPH_SUCCESS,
+            GET_TPL_TILING_KEY(FOREACH_SINH_SCH_MODE_FLOAT16), 1U);
 }
 
 TEST_F(ForeachSinhTilingTest, foreach_sinh_ub_just_above_dcache)

@@ -8,8 +8,8 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # -----------------------------------------------------------------------------------------------------------
 
-set(SUPPORT_COMPUTE_UNIT "ascend950" "ascend350")
-set(SUPPORT_TILING_DIR "arch35" "arch35")
+set(SUPPORT_COMPUTE_UNIT "dav_3510" "dav_9201" "dav_9202")
+set(SUPPORT_TILING_DIR "arch35" "arch35" "arch35")
 
 add_modules_sources(HOSTNAME ${OPHOST_NAME} MODE PRIVATE DIR ${CMAKE_CURRENT_SOURCE_DIR}
                     OPTYPE bn_infer ACLNNTYPE aclnn_exclude
@@ -17,9 +17,14 @@ add_modules_sources(HOSTNAME ${OPHOST_NAME} MODE PRIVATE DIR ${CMAKE_CURRENT_SOU
                     DISABLE_IN_OPP TRUE DEPENDENCIES norm_common)
 
 # The dynamic wrapper is generated only for targets that register BNInfer.
+# SUPPORT_COMPUTE_UNIT uses npuArch names, so convert the current build SoC to npuArch before matching.
 set(_bn_infer_supported_target FALSE)
-foreach(_soc IN LISTS ASCEND_COMPUTE_UNIT)
-    if(_soc IN_LIST SUPPORT_COMPUTE_UNIT)
+foreach(_unit IN LISTS ASCEND_COMPUTE_UNIT)
+    get_npu_arch_by_soc_version("${_unit}" _unit_arch)
+    if(NOT _unit_arch)
+        string(TOLOWER "${_unit}" _unit_arch)
+    endif()
+    if("${_unit_arch}" IN_LIST SUPPORT_COMPUTE_UNIT)
         set(_bn_infer_supported_target TRUE)
         break()
     endif()

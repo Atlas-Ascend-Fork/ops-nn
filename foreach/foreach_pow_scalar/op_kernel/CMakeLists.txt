@@ -13,12 +13,8 @@ add_kernel_sources(
     AUTO_SYNC false
 )
 add_kernel_sources(
-    KERNEL_SRC arch35/foreach_pow_scalar.cpp
-    COMPUTE_UNITS ascend350
-    AUTO_SYNC false
-)
-add_kernel_sources(
+    # RegBase SIMD TU (one TU cannot mix SIMT and the Reg API)
     KERNEL_SRC arch35/foreach_pow_scalar_arch35.cpp
-    COMPUTE_UNITS ascend950
+    COMPUTE_UNITS dav_3510 dav_9201 dav_9202
     AUTO_SYNC false
 )

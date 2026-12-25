@@ -12,12 +12,12 @@
 
 /*!
  * \file foreach_pow_scalar_arch35.cpp
- * \brief Ascend950 RegBase kernel entry for foreach_pow_scalar (pure SIMD TU).
+ * \brief RegBase kernel entry for foreach_pow_scalar (pure SIMD TU).
  *
- * The ascend350 / arch22 builds keep the original SIMT translation unit
- * (arch35/foreach_pow_scalar.cpp).  A single translation unit cannot mix SIMT
- * and the Reg/SIMD API, so the two transports live in separate sources that are
- * selected by COMPUTE_UNITS in op_kernel/CMakeLists.txt.
+ * Serves all RegBase NpuArch (dav_3510/dav_9201/dav_9202); the arch22 / kirin builds keep
+ * the original SIMT translation unit (foreach_pow_scalar.cpp).  A single translation unit
+ * cannot mix SIMT and the Reg/SIMD API, so the two transports live in separate sources
+ * that are selected by COMPUTE_UNITS in op_kernel/CMakeLists.txt.
  */
 
 #include "foreach_pow_scalar_regbase.h"

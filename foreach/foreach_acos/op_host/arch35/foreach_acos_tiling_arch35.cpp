@@ -20,6 +20,7 @@
 #include <vector>
 #include <algorithm>
 #include "register/op_def_registry.h"
+#include "op_common/op_host/util/op_const_def.h"
 #include "tiling/tiling_api.h"
 #include "platform/platform_info.h"
 #include "log/log.h"
@@ -180,13 +181,15 @@ static ge::graphStatus ForeachAcosRegbaseTiling(gert::TilingContext* context)
 
 static ge::graphStatus ForeachAcosTilingFunc(gert::TilingContext* context)
 {
-    // Ascend950 routes to the RegBase flat transport (arch35/foreach_acos_arch35.cpp). Every other
-    // SoC keeps the baseline SIMT tiling body below, verbatim (including its empty-list no-op path),
-    // so the shared flat validator must only run on the Ascend950 route.
+    // RegBase (DAV_3510/DAV_9201/DAV_9202) routes to the RegBase flat transport
+    // (arch35/foreach_acos_arch35.cpp). Every other SoC keeps the baseline SIMT tiling body
+    // below, verbatim (including its empty-list no-op path), so the shared flat validator
+    // must only run on the RegBase route.
     auto socPlatformInfo = context->GetPlatformInfo();
     OP_CHECK_NULL_WITH_CONTEXT(context, socPlatformInfo);
     auto socPlatform = platform_ascendc::PlatformAscendC(socPlatformInfo);
-    if (socPlatform.GetSocVersion() == platform_ascendc::SocVersion::ASCEND950) {
+    auto npuArch = socPlatform.GetCurNpuArch();
+    if (npuArch == Ops::Base::DAV_3510 || npuArch == Ops::Base::DAV_9201 || npuArch == Ops::Base::DAV_9202) {
         // Empty-list short-circuit must precede ValidateHomogeneous, which rejects a list of
         // size 0 and would turn the legal aclnn no-op entry into a tiling failure.
         auto computeNodeInfoEarly = context->GetComputeNodeInfo();

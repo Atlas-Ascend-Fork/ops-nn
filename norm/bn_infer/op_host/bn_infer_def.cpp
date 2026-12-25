@@ -10,11 +10,12 @@
 
 /*!
  * \file bn_infer_def.cpp
- * \brief BNInfer op definition for Ascend 950.
+ * \brief BNInfer op definition for RegBase NpuArch (dav_3510/dav_9201/dav_9202).
  */
 #include <vector>
 
 #include "register/op_def_registry.h"
+#include "op_common/op_host/util/op_arch_helper.h"
 
 namespace ops {
 namespace {
@@ -62,8 +63,9 @@ public:
             .NeedCheckSupportFlag(false)
             .PrecisionReduceFlag(true)
             .ExtendCfgInfo("opFile.value", "bn_infer");
-        this->AICore().AddConfig("ascend950", regbaseConfig);
-        this->AICore().AddConfig("ascend350", regbaseConfig);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_3510, regbaseConfig);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9201, regbaseConfig);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9202, regbaseConfig);
     }
 };
 

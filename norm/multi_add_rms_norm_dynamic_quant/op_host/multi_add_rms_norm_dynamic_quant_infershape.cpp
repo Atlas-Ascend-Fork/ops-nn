@@ -112,14 +112,17 @@ static ge::graphStatus InferShape4MultiAddRmsNormDynamicQuant(gert::InferShapeCo
     const gert::Shape* smooth2Shape = context->GetOptionalInputShape(SMOOTH2_IDX);
     bool smooth2Exist = CheckOptionalShapeExisting(smooth2Shape);
 
-    // Ascend950/Ascend350 走独立分支并直接返回; 拿不到 platform 或其它 soc 一律走下方原有逻辑, 行为不变。
+    // RegBase(Ascend950/350/960DT/960PR) 走独立分支并直接返回; 平台 ini 无 Arch_type 字段(soc_info.arch_type=-1),
+    // 故按 short_soc_version 判定; 拿不到 platform 或其它 soc 走下方原有逻辑。
     fe::PlatformInfo platformInfo;
     fe::OptionalInfo optionalInfo;
-    bool isAscend950 = (fe::PlatformInfoManager::Instance().GetPlatformInfoWithOutSocVersion(
-                            platformInfo, optionalInfo) == ge::GRAPH_SUCCESS) &&
-                       (platformInfo.str_info.short_soc_version == "Ascend950" ||
-                        platformInfo.str_info.short_soc_version == "Ascend350");
-    if (isAscend950) {
+    bool isRegbase = (fe::PlatformInfoManager::Instance().GetPlatformInfoWithOutSocVersion(
+                          platformInfo, optionalInfo) == ge::GRAPH_SUCCESS) &&
+                     (platformInfo.str_info.short_soc_version == "Ascend950" ||
+                      platformInfo.str_info.short_soc_version == "Ascend350" ||
+                      platformInfo.str_info.short_soc_version == "Ascend960DT" ||
+                      platformInfo.str_info.short_soc_version == "Ascend960PR");
+    if (isRegbase) {
         // A5 专属: 未知 rank(-2)/未知维(-1) 的 smooth 视为已连接(GEIR 动态 rank 不再误判 onlyScale2);
         // 其余 soc 沿用上方原有口径, 行为不变。
         smooth1Exist = smooth1Exist || ((smooth1Shape != nullptr) && (Ops::Base::IsUnknownRank(*smooth1Shape) ||

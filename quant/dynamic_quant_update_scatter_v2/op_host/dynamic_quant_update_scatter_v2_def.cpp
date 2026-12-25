@@ -13,6 +13,7 @@
  * \brief
  */
 #include "register/op_def_registry.h"
+#include "op_common/op_host/util/op_arch_helper.h"
 
 namespace ops {
 class DynamicQuantUpdateScatterV2 : public OpDef {
@@ -76,8 +77,9 @@ public:
             .PrecisionReduceFlag(true)
             .ExtendCfgInfo("opFile.value", "dynamic_quant_update_scatter_v2")
             .ExtendCfgInfo("opInterface.value", "dynamic_quant_update_scatter_v2");
-        this->AICore().AddConfig("ascend950", aicore_config950);
-        this->AICore().AddConfig("ascend350", aicore_config950);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_3510, aicore_config950);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9201, aicore_config950);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9202, aicore_config950);
     }
 
 private:

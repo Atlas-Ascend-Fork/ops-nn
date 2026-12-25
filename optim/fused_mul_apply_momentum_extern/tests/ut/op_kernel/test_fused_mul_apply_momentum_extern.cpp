@@ -50,14 +50,19 @@ protected:
     static void TearDownTestCase() { cout << "FusedMulApplyMomentumExternKernelTest TearDown" << endl; }
 };
 
-// 单核全量线性切分 tiling（dim0=N，单 UB 块处理全部元素）
+// 单核全量线性切分 tiling（dim0=N，单 UB 块处理全部元素）。
+// ubFormer 须与 host tiling 一致按 256B（64 个 FP32 元素）对齐：kernel 尾块 CopyIn 会按
+// alignLen = CeilDiv(currentNum, 64) * 64 清零 UB，若 ubFormer 未对齐（如 N=300 时直接填 300），
+// alignLen(320 元素=1280B) 会超出 InitBuffer(ubFormer * sizeof(float)) 分配的 1216B 缓冲。
 static void FillTiling(FusedMulApplyMomentumExternTilingData* t, int64_t n)
 {
+    constexpr int64_t UB_ALIGN_ELEMS = 256 / static_cast<int64_t>(sizeof(float));
+    int64_t ubFormer = ((n + UB_ALIGN_ELEMS - 1) / UB_ALIGN_ELEMS) * UB_ALIGN_ELEMS;
     t->dim0 = n;
     t->coreNum = 1;
     t->blockFormer = n;
     t->blockNum = 1;
-    t->ubFormer = n;
+    t->ubFormer = ubFormer;
     t->ubLoopOfFormerBlock = 1;
     t->ubTailOfFormerBlock = n;
     t->ubLoopOfTailBlock = 1;

@@ -21,7 +21,7 @@ using namespace ge;
 namespace optiling {
 constexpr int64_t VL_DOUBLE = 2;
 
-// ASCEND950/DAV_3510: this infer tiling is wired by the ascend950 regbase AddConfig path.
+// RegBase (DAV_3510/DAV_9201/DAV_9202): this infer tiling is wired by the regbase AddConfigByArch path.
 static std::vector<std::array<ge::DataType, INPUT_NUM>> validInferInputDtype = {
     {ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT},
     {ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT}};

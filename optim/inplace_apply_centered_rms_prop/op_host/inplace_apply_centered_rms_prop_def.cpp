@@ -20,11 +20,12 @@
  *
  * in-place alias：输出名与对应输入名相同（var_out↔var, mg_out↔mg, ms_out↔ms, mom_out↔mom）
  *
- * 仅支持 ascend950 (DAV_3510/arch35)
+ * 支持 RegBase 三架构 (DAV_3510/DAV_9201/DAV_9202, arch35)
  * aclnnAPI = 否（不开发 aclnn 接口，ST 测试用 Kernel 直调方式）
  */
 
 #include "register/op_def_registry.h"
+#include "op_common/op_host/util/op_arch_helper.h"
 
 namespace ops {
 class InplaceApplyCenteredRMSProp : public OpDef {
@@ -121,7 +122,7 @@ public:
         // ============ 属性（use_locking: Bool，默认 false，保留与 TF 一致） ============
         this->Attr("use_locking").AttrType(OPTIONAL).Bool(false);
 
-        // ============ AICore 配置（仅 ascend950） ============
+        // ============ AICore 配置（RegBase 三架构） ============
         OpAICoreConfig aiCoreConfig;
         aiCoreConfig.DynamicCompileStaticFlag(true)
             .DynamicFormatFlag(false)
@@ -129,8 +130,9 @@ public:
             .DynamicShapeSupportFlag(true)
             .NeedCheckSupportFlag(false)
             .PrecisionReduceFlag(true);
-        this->AICore().AddConfig("ascend950", aiCoreConfig);
-        this->AICore().AddConfig("ascend350", aiCoreConfig);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_3510, aiCoreConfig);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9201, aiCoreConfig);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9202, aiCoreConfig);
     }
 };
 OP_ADD(InplaceApplyCenteredRMSProp);

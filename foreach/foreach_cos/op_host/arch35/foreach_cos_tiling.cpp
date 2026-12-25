@@ -125,12 +125,14 @@ static ge::graphStatus ForeachCosTilingFunc(gert::TilingContext* context)
         return ge::GRAPH_FAILED;
     }
 
-    // Ascend950 routes to the RegBase flat transport (arch35/foreach_cos_arch35.cpp). Every other SoC
-    // keeps the baseline SIMT tiling body below, verbatim.
+    // RegBase (DAV_3510/DAV_9201/DAV_9202) routes to the RegBase flat transport
+    // (arch35/foreach_cos_arch35.cpp). Every other SoC keeps the baseline SIMT tiling body
+    // below, verbatim.
     auto socPlatformInfo = context->GetPlatformInfo();
     OP_CHECK_NULL_WITH_CONTEXT(context, socPlatformInfo);
     auto socPlatform = platform_ascendc::PlatformAscendC(socPlatformInfo);
-    if (socPlatform.GetSocVersion() == platform_ascendc::SocVersion::ASCEND950) {
+    auto npuArch = socPlatform.GetCurNpuArch();
+    if (npuArch == Ops::Base::DAV_3510 || npuArch == Ops::Base::DAV_9201 || npuArch == Ops::Base::DAV_9202) {
         return ForeachCosRegbaseTiling(context);
     }
 

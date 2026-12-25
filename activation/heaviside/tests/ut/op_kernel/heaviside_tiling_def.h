@@ -18,7 +18,9 @@
 #define DT_BF16 bfloat16_t
 #define DT_FP16 half
 #define DT_FP32 float
+#ifndef DTYPE_INPUT
 #define DTYPE_INPUT DT_FP32
+#endif
 
 #define __CCE_UT_TEST__
 

@@ -15,6 +15,7 @@
  * \brief ApplyCamePart2 OpDef 注册与调度配置（输入输出 dtype 组合、AddConfig 标记）
  */
 #include "register/op_def_registry.h"
+#include "op_common/op_host/util/op_arch_helper.h"
 
 namespace ops {
 class ApplyCamePart2 : public OpDef {
@@ -95,8 +96,9 @@ public:
             .NeedCheckSupportFlag(false)
             .PrecisionReduceFlag(true);
 
-        this->AICore().AddConfig("ascend950", aicore_config);
-        this->AICore().AddConfig("ascend350", aicore_config);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_3510, aicore_config);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9201, aicore_config);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9202, aicore_config);
     }
 };
 
