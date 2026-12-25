@@ -63,7 +63,7 @@ static bool CheckDtypeValid(const aclTensor* x, const aclTensor* segmentIds, con
     return true;
 }
 
-static bool CheckShape(const aclTensor* x, const aclTensor* segmentIds, const aclTensor* out)
+static bool CheckShape(const aclTensor* x, const aclTensor* segmentIds, int64_t numSegments, const aclTensor* out)
 {
     OP_CHECK_MIN_DIM(x, MIN_INPUT_DIM_NUM, return false);
     OP_CHECK_MAX_DIM(x, MAX_INPUT_DIM_NUM, return false);
@@ -72,8 +72,10 @@ static bool CheckShape(const aclTensor* x, const aclTensor* segmentIds, const ac
 
     auto xShape = x->GetViewShape();
     auto idsShape = segmentIds->GetViewShape();
+    auto outShape = out->GetViewShape();
     auto xRank = xShape.GetDimNum();
     auto idsRank = idsShape.GetDimNum();
+    auto outRank = outShape.GetDimNum();
 
     // x的维度个数需 >= segmentIds的维度个数
     if (xRank < idsRank) {
@@ -93,6 +95,27 @@ static bool CheckShape(const aclTensor* x, const aclTensor* segmentIds, const ac
         }
     }
 
+    // out的形状应为 [numSegments] + x.shape[idsRank:]，在空Tensor分支前完成校验
+    const size_t expectedOutRank = static_cast<size_t>(xRank - idsRank + 1);
+    if (outRank != expectedOutRank) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "the rank of out[%zu] should be %zu, but got shape %s.",
+                static_cast<size_t>(outRank), expectedOutRank, op::ToString(outShape).GetString());
+        return false;
+    }
+    if (outShape.GetDim(0) != numSegments) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "the dim 0 of out[%ld] should be equal to numSegments[%ld].",
+                outShape.GetDim(0), numSegments);
+        return false;
+    }
+    for (size_t i = 1; i < outRank; i++) {
+        const size_t xIndex = static_cast<size_t>(idsRank) + i - 1;
+        if (outShape.GetDim(i) != xShape.GetDim(xIndex)) {
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "the dim %zu of out[%ld] does not match the dim %zu of x[%ld].", i,
+                    outShape.GetDim(i), xIndex, xShape.GetDim(xIndex));
+            return false;
+        }
+    }
+
     return true;
 }
 
@@ -105,7 +128,7 @@ static aclnnStatus CheckParams(const aclTensor* x, const aclTensor* segmentIds, 
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "numSegments should be greater than 0, but got %ld.", numSegments);
         return ACLNN_ERR_PARAM_INVALID;
     }
-    CHECK_RET(CheckShape(x, segmentIds, out), ACLNN_ERR_PARAM_INVALID);
+    CHECK_RET(CheckShape(x, segmentIds, numSegments, out), ACLNN_ERR_PARAM_INVALID);
     return ACLNN_SUCCESS;
 }
 

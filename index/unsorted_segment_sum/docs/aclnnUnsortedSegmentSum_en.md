@@ -169,8 +169,8 @@ aclnnStatus aclnnUnsortedSegmentSum(
         <td>The passed x, segmentIds, or out is a null pointer.</td>
       </tr>
       <tr>
-        <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
-        <td rowspan="4">161002</td>
+        <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
+        <td rowspan="5">161002</td>
         <td>x, segmentIds, or out uses an unsupported data type.</td>
       </tr>
       <tr>
@@ -181,6 +181,9 @@ aclnnStatus aclnnUnsortedSegmentSum(
       </tr>
       <tr>
         <td>Based on the number of dimensions of segmentIds, x and segmentIds have inconsistent dimensions.</td>
+      </tr>
+      <tr>
+        <td>The shape of out is inconsistent with `[numSegments] + x.shape[rank(segmentIds):]`.</td>
       </tr>
       <tr>
         <td>ACLNN_ERR_RUNTIME_ERROR</td>
@@ -234,7 +237,7 @@ aclnnStatus aclnnUnsortedSegmentSum(
 ## Constraints
 
 - If a segment ID is less than 0 or greater than or equal to numSegments, the corresponding slice of x is skipped. This slice does not contribute to the sum.
-- The caller must create out with shape `[numSegments] + x.shape[rank(segmentIds):]` and allocate sufficient storage. For example, if x.shape is [2, 4, 16], segmentIds.shape is [2, 4], and numSegments is 6, out.shape must be [6, 16]. The first-phase API does not validate the shape of out. If the shape of out does not match, do not rely on the API to return 161002. Insufficient output storage may cause out-of-bounds writes.
+- The caller must create out with shape `[numSegments] + x.shape[rank(segmentIds):]` and allocate sufficient storage. For example, if x.shape is [2, 4, 16], segmentIds.shape is [2, 4], and numSegments is 6, out.shape must be [6, 16]. If the shape of out does not match the preceding rule, the first-phase API returns 161002. Insufficient output storage may cause out-of-bounds writes.
 - Empty tensors must still satisfy the preceding parameter constraints.
 
   - If out is empty, no computation is required, and the first-phase API returns a workspaceSize of 0.

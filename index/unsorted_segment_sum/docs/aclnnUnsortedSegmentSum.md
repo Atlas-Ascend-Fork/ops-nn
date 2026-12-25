@@ -167,8 +167,8 @@ aclnnStatus aclnnUnsortedSegmentSum(
         <td>传入的x、segmentIds、out是空指针。</td>
       </tr>
       <tr>
-        <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
-        <td rowspan="4">161002</td>
+        <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
+        <td rowspan="5">161002</td>
         <td>x、segmentIds、out传入不支持的数据类型。</td>
       </tr>
       <tr>
@@ -179,6 +179,9 @@ aclnnStatus aclnnUnsortedSegmentSum(
       </tr>
       <tr>
         <td>以segmentIds维度个数为基准，x与segmentIds存在不一致的维度。</td>
+      </tr>
+      <tr>
+        <td>out的shape与`[numSegments] + x.shape[rank(segmentIds):]`不一致。</td>
       </tr>
       <tr>
         <td>ACLNN_ERR_RUNTIME_ERROR</td>
@@ -232,7 +235,7 @@ aclnnStatus aclnnUnsortedSegmentSum(
 ## 约束说明
 
 - 段号小于0或大于等于numSegments时，跳过对应的x切片，该切片不参与求和。
-- 调用方须按`[numSegments] + x.shape[rank(segmentIds):]`创建out并分配足够的存储空间。例如，x.shape为[2, 4, 16]、segmentIds.shape为[2, 4]、numSegments为6时，out.shape应为[6, 16]。第一段接口不校验out的形状，out形状不匹配时不能依赖接口返回161002。输出空间不足可能导致越界写入。
+- 调用方须按`[numSegments] + x.shape[rank(segmentIds):]`创建out并分配足够的存储空间。例如，x.shape为[2, 4, 16]、segmentIds.shape为[2, 4]、numSegments为6时，out.shape应为[6, 16]。out形状与上述规则不一致时，第一段接口返回161002。输出存储空间不足可能导致越界写入。
 - 空Tensor仍须满足上述参数约束。
   - out为空时，无需计算，第一段接口返回的workspaceSize为0。
   - x为空且out非空时，第二段接口将out的所有元素置为0。请按第一段接口实际返回的workspaceSize申请工作空间。
