@@ -221,10 +221,17 @@ TEST_F(LRNGradTilingTest, non_positive_alpha_rejected)
         RunLRNGradCase({1, 8, 2, 2}, {1, 8, 2, 2}, {1, 8, 2, 2}, ge::DT_FLOAT, 2, 1.0F, -1e-4F, 0.75F).succeeded);
 }
 
-TEST_F(LRNGradTilingTest, non_positive_beta_rejected)
+// beta is only required to be finite, consistent with the CANN built-in LRNGrad
+TEST_F(LRNGradTilingTest, non_positive_beta_accepted)
 {
-    EXPECT_FALSE(
-        RunLRNGradCase({1, 8, 2, 2}, {1, 8, 2, 2}, {1, 8, 2, 2}, ge::DT_FLOAT, 2, 1.0F, 1e-4F, 0.0F).succeeded);
+    auto zero = RunLRNGradCase({1, 8, 2, 2}, {1, 8, 2, 2}, {1, 8, 2, 2}, ge::DT_FLOAT, 2, 1.0F, 1e-4F, 0.0F);
+    ASSERT_TRUE(zero.succeeded);
+    EXPECT_FLOAT_EQ(zero.tiling.beta, 0.0F);
+    EXPECT_FLOAT_EQ(zero.tiling.negTwoAb, 0.0F);
+    auto negative = RunLRNGradCase({1, 8, 2, 2}, {1, 8, 2, 2}, {1, 8, 2, 2}, ge::DT_FLOAT, 2, 1.0F, 1e-4F, -0.75F);
+    ASSERT_TRUE(negative.succeeded);
+    EXPECT_FLOAT_EQ(negative.tiling.beta, -0.75F);
+    EXPECT_FLOAT_EQ(negative.tiling.negTwoAb, 1.5e-4F);
 }
 
 TEST_F(LRNGradTilingTest, negative_dims_rejected)
@@ -241,14 +248,24 @@ TEST_F(LRNGradTilingTest, negative_dims_rejected)
     EXPECT_FALSE(unknownDim.succeeded);
 }
 
-TEST_F(LRNGradTilingTest, zero_c_or_hw_rejected)
+// Any zero dim makes the tensor empty: tiling succeeds and the single idle block writes nothing
+TEST_F(LRNGradTilingTest, zero_dim_accepted)
 {
     LRNGradCaseResult zeroC = RunLRNGradCase({2, 0, 4, 5}, {2, 0, 4, 5}, {2, 0, 4, 5}, ge::DT_FLOAT, 1, 1.0F, 1.0F,
                                              0.75F);
-    EXPECT_FALSE(zeroC.succeeded);
+    ASSERT_TRUE(zeroC.succeeded);
+    EXPECT_EQ(zeroC.tiling.channels, 0);
+    EXPECT_EQ(zeroC.info.blockNum, 1);
     LRNGradCaseResult zeroH = RunLRNGradCase({2, 3, 0, 5}, {2, 3, 0, 5}, {2, 3, 0, 5}, ge::DT_FLOAT, 1, 1.0F, 1.0F,
                                              0.75F);
-    EXPECT_FALSE(zeroH.succeeded);
+    ASSERT_TRUE(zeroH.succeeded);
+    EXPECT_EQ(zeroH.tiling.hw, 0);
+    EXPECT_EQ(zeroH.info.blockNum, 1);
+    LRNGradCaseResult zeroW = RunLRNGradCase({2, 3, 4, 0}, {2, 3, 4, 0}, {2, 3, 4, 0}, ge::DT_FLOAT, 1, 1.0F, 1.0F,
+                                             0.75F);
+    ASSERT_TRUE(zeroW.succeeded);
+    EXPECT_EQ(zeroW.tiling.hw, 0);
+    EXPECT_EQ(zeroW.info.blockNum, 1);
 }
 
 TEST_F(LRNGradTilingTest, hw_mul_overflow_rejected)

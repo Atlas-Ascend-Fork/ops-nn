@@ -42,7 +42,7 @@ namespace ge {
  * @li bias: Float, constant term k of the denominator, default 1.0, must be positive. \n
  * @li alpha: Float, scale factor alpha (TF semantics, not divided by the window width), default 1.0,
  *     must be positive. \n
- * @li beta: Float, exponent beta, default 0.5, must be positive. \n
+ * @li beta: Float, exponent beta, default 0.5, must be finite. \n
  *
  * @par Third-party framework compatibility
  * Compatible with the TensorFlow operator LRNGrad.

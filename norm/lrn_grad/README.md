@@ -15,8 +15,7 @@
 
 ## 功能说明
 
-- 算子功能：LRNGrad算子计算LRN（局部响应归一化）的反向梯度，语义与TensorFlow的`LRNGrad`对齐：输入按NCHW布局组织，归一化窗口沿C维滑动，D从输入`x`重算（真值源），`y`仅参与交叉项。
-- kernel实现形态：各注册平台均为**PyPTO DSL**（`op_kernel/lrn_grad.py`），经`enable_pypto_kernel`在configure阶段做codegen，并以pypto opc形式交付。
+- 算子功能：LRNGrad算子计算LRN（局部响应归一化）的反向梯度：输入按NCHW布局组织，归一化窗口沿C维滑动，D从输入`x`重算（真值源），`y`仅参与交叉项。
 - 计算公式：
 
 $$
@@ -111,8 +110,6 @@ $$
 
 - 输入`grads/x/y`与输出`z`须同形同型，且均为4维。
 - fp16输入的中间计算使用fp32，出口窄化回fp16。
-- fp16输出在subnormal区间（|z|<2^-14）的舍入与编码正确：离线编译产物在该区间的输出与正确舍入的参考逐位一致。
-- `beta`取值很大（约≥100）时，`D^(-beta)`对f32的ln/exp舍入高度敏感，fp16输出在±65504饱和边界附近的少量元素可能与TensorFlow结果不一致。
 
   <table style="undefined;table-layout: fixed; width: 909px"><colgroup>
     <col style="width: 125px">
@@ -134,8 +131,8 @@ $$
     </tr>
     <tr>
       <td>bias/alpha/beta</td>
-      <td>有限正数</td>
-      <td>D≥bias&gt;0是ln/exp数值稳定与无除零的前提；NaN、±Inf或非正值由host tiling校验拒绝。交叉项系数2*alpha*beta由host以f64计算后窄化为f32，超出float范围时为±Inf并按IEEE语义传播（与TensorFlow在f32下计算该系数的行为一致）。</td>
+      <td>bias、alpha为有限正数；beta为有限数</td>
+      <td>D≥bias&gt;0是ln/exp数值稳定与无除零的前提；bias、alpha的NaN、±Inf或非正值，以及beta的NaN、±Inf由host tiling校验拒绝。交叉项系数2*alpha*beta由host以f64计算后窄化为f32，超出float范围时为±Inf并按IEEE语义传播。</td>
     </tr>
     <tr>
       <td>dtype</td>
@@ -145,7 +142,7 @@ $$
     <tr>
       <td>shape</td>
       <td>4维</td>
-      <td>NCHW布局，三输入与输出同形；通道/空间尾块与空batch由tiling自适应切分。</td>
+      <td>NCHW布局，三输入与输出同形；任一维为0时输出为空tensor；通道/空间尾块由tiling自适应切分。</td>
     </tr>
     </tbody>
     </table>

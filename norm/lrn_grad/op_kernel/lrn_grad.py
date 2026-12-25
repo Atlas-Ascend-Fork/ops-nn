@@ -566,10 +566,13 @@ def run(grads, x, y, z, depth_radius, bias, alpha, beta, workers=1):
     if depth_radius < 0 or depth_radius > RADIUS_CAPS[-1]:
         raise ValueError(f"depth_radius must be in [0, {RADIUS_CAPS[-1]}]")
     # Same contract as the host tiling: NaN compares false against everything, so the finiteness
-    # check must come first; +/-inf would degenerate D and D**(-beta)
-    for name, value in (("bias", bias), ("alpha", alpha), ("beta", beta)):
+    # check must come first; +/-inf would degenerate D and D**(-beta). bias and alpha must also be
+    # positive; beta is only required to be finite, consistent with the CANN built-in LRNGrad.
+    for name, value in (("bias", bias), ("alpha", alpha)):
         if not math.isfinite(value) or value <= 0.0:
             raise ValueError(f"{name} must be a finite positive value")
+    if not math.isfinite(beta):
+        raise ValueError("beta must be a finite value")
     if workers < 1:
         raise ValueError("workers must be positive")
 

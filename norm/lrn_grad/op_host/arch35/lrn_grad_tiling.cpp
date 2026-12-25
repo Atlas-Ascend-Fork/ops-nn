@@ -153,9 +153,10 @@ static ge::graphStatus LRNGradTilingFunc(gert::TilingContext* context)
                         ("depth_radius should be in range [0, " + std::to_string(MAX_RADIUS) + "]").c_str()),
                     return ge::GRAPH_FAILED);
     // D = bias + alpha*sum(x^2) >= bias > 0 is the precondition for ln/exp numerical stability and for avoiding
-    // division by zero. The attributes must also be finite: NaN compares false against anything so checking <= 0
-    // alone lets it through, and +inf degenerates D and D^(-beta) (D = inf gives a zero gradient, and with
-    // sum(x^2) = 0, 0*inf = NaN).
+    // division by zero, so bias and alpha must be positive. All three attributes must be finite: NaN compares
+    // false against anything so checking <= 0 alone lets it through, and +inf degenerates D and D^(-beta)
+    // (D = inf gives a zero gradient, and with sum(x^2) = 0, 0*inf = NaN). beta is only required to be finite,
+    // consistent with the CANN built-in LRNGrad.
     OP_TILING_CHECK(!std::isfinite(bias) || bias <= 0.0F,
                     OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "bias", std::to_string(bias).c_str(),
                                                           "bias should be a finite positive value (D > 0)"),
@@ -165,9 +166,9 @@ static ge::graphStatus LRNGradTilingFunc(gert::TilingContext* context)
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "alpha", std::to_string(alpha).c_str(),
                                               "alpha should be a finite positive value"),
         return ge::GRAPH_FAILED);
-    OP_TILING_CHECK(!std::isfinite(beta) || beta <= 0.0F,
+    OP_TILING_CHECK(!std::isfinite(beta),
                     OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "beta", std::to_string(beta).c_str(),
-                                                          "beta should be a finite positive value"),
+                                                          "beta should be a finite value"),
                     return ge::GRAPH_FAILED);
 
     auto inputGrads = context->GetInputShape(IDX_GRADS);
@@ -191,10 +192,6 @@ static ge::graphStatus LRNGradTilingFunc(gert::TilingContext* context)
     OP_TILING_CHECK(dimN < 0 || dimC < 0 || dimH < 0 || dimW < 0,
                     OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), INPUT_NAMES[IDX_GRADS], gradsShapeStr,
                                                           "dims must be non-negative, unknown dims are not allowed"),
-                    return ge::GRAPH_FAILED);
-    OP_TILING_CHECK(dimC <= 0 || dimH <= 0 || dimW <= 0,
-                    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), INPUT_NAMES[IDX_GRADS], gradsShapeStr,
-                                                          "C, H and W should be greater than 0"),
                     return ge::GRAPH_FAILED);
     OP_TILING_CHECK(LRNGradIsMulOverflow(dimH, dimW),
                     OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), INPUT_NAMES[IDX_GRADS], gradsShapeStr,
@@ -247,7 +244,7 @@ static ge::graphStatus LRNGradTilingFunc(gert::TilingContext* context)
     OP_CHECK_IF(capIndex >= RADIUS_CAP_COUNT,
                 OP_LOGE(context, "radius = %" PRId64 " exceeds max cap %" PRId64, radius, MAX_RADIUS),
                 return ge::GRAPH_FAILED);
-    // When N is 0 (empty input) totalTasks is 0; at least 1 block idles
+    // When any dim is 0 (empty input) totalTasks is 0; at least 1 block idles
     const uint32_t blockDim = static_cast<uint32_t>(std::min<int64_t>(coreNum, std::max<int64_t>(totalTasks, 1)));
     OP_CHECK_IF(context->SetBlockDim(blockDim) != ge::GRAPH_SUCCESS,
                 OP_LOGE(context, "SetBlockDim failed, blockDim = %u", blockDim), return ge::GRAPH_FAILED);

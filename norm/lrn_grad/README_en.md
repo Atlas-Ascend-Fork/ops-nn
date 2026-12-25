@@ -17,8 +17,7 @@ English | [简体中文](./README.md)
 
 ## Function
 
-- Operator function: the LRNGrad operator computes the backward gradient of LRN (Local Response Normalization), semantically aligned with TensorFlow `LRNGrad`: inputs are organized in NCHW layout, the normalization window slides along the C dimension, D is recomputed from the input `x` (source of truth), and `y` participates only in the cross term.
-- Kernel implementation: all registered platforms use the **PyPTO DSL** (`op_kernel/lrn_grad.py`); codegen runs at configure time via `enable_pypto_kernel`, and the kernel is delivered in pypto opc form.
+- Operator function: the LRNGrad operator computes the backward gradient of LRN (Local Response Normalization): inputs are organized in NCHW layout, the normalization window slides along the C dimension, D is recomputed from the input `x` (source of truth), and `y` participates only in the cross term.
 - Formula:
 
 $$
@@ -113,8 +112,6 @@ where `r` is the attribute `depth_radius` (window radius, window width = 2r+1), 
 
 - Inputs `grads/x/y` and output `z` must share the same shape and dtype, all 4-D.
 - For fp16 input, intermediate computation uses fp32, narrowed back to fp16 at the exit.
-- Rounding and encoding of fp16 outputs in the subnormal range (|z|<2^-14) are correct: on the offline-compiled artifact, outputs in this range are bit-identical to the correctly rounded reference.
-- With a very large `beta` (about ≥100), `D^(-beta)` is highly sensitive to f32 ln/exp rounding, and a few fp16 outputs near the ±65504 saturation boundary may differ from TensorFlow.
 
   <table style="undefined;table-layout: fixed; width: 909px"><colgroup>
     <col style="width: 125px">
@@ -136,8 +133,8 @@ where `r` is the attribute `depth_radius` (window radius, window width = 2r+1), 
     </tr>
     <tr>
       <td>bias/alpha/beta</td>
-      <td>finite positive values</td>
-      <td>D≥bias&gt;0 is the precondition for ln/exp numerical stability and the prevention of division by zero; NaN, ±Inf and non-positive values are rejected by host tiling validation. The cross-term coefficient 2*alpha*beta is computed in f64 on the host and narrowed to f32; when it exceeds the float range it becomes ±Inf and propagates with IEEE semantics (the same behaviour as TensorFlow computing this coefficient in f32).</td>
+      <td>bias and alpha: finite positive values; beta: a finite value</td>
+      <td>D≥bias&gt;0 is the precondition for ln/exp numerical stability and the prevention of division by zero; NaN, ±Inf and non-positive values of bias or alpha, and NaN or ±Inf of beta, are rejected by host tiling validation. The cross-term coefficient 2*alpha*beta is computed in f64 on the host and narrowed to f32; when it exceeds the float range it becomes ±Inf and propagates with IEEE semantics.</td>
     </tr>
     <tr>
       <td>dtype</td>
@@ -147,7 +144,7 @@ where `r` is the attribute `depth_radius` (window radius, window width = 2r+1), 
     <tr>
       <td>shape</td>
       <td>4-D</td>
-      <td>NCHW layout; the three inputs and the output share one shape; channel/spatial tails and empty batch are handled by adaptive tiling.</td>
+      <td>NCHW layout; the three inputs and the output share one shape; an empty tensor (any dim 0) yields an empty output; channel/spatial tails are handled by adaptive tiling.</td>
     </tr>
     </tbody>
     </table>
