@@ -464,6 +464,7 @@ private:
 
         // 7. d_beta_part = add ( dy )
         Add(outputPdBeta, outputPdBeta, inputDy, process_elem);
+        PipeBarrier<PIPE_V>();
     }
 
 public:

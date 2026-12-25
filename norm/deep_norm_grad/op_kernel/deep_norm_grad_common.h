@@ -130,6 +130,12 @@ public:
         SetFlag<HardEvent::V_S>(eventVs);
         WaitFlag<HardEvent::V_S>(eventVs);
         float rstd_value = src_local.GetValue(0);
+        event_t eventSv = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::S_V));
+        SetFlag<HardEvent::S_V>(eventSv);
+        WaitFlag<HardEvent::S_V>(eventSv);
+        event_t eventSMte2 = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::S_MTE2));
+        SetFlag<HardEvent::S_MTE2>(eventSMte2);
+        WaitFlag<HardEvent::S_MTE2>(eventSMte2);
         return rstd_value;
     }
 
@@ -344,6 +350,10 @@ public:
 #if __CCE_AICORE__ == 220
         if (GetBlockIdx() == 0) {
             InitOutput<float>(outputPdGammaGm, dDimNum, 0);
+            event_t eventMte3V = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE3_V));
+            SetFlag<HardEvent::MTE3_V>(eventMte3V);
+            WaitFlag<HardEvent::MTE3_V>(eventMte3V);
+            PipeBarrier<PIPE_V>();
             InitOutput<float>(outputPdBetaGm, dDimNum, 0);
             g_FixedOutputSync[0] = 0;
         }

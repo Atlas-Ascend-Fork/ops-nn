@@ -156,6 +156,9 @@ public:
             PrecisionComputeCutDFirstPart(dyFp32Local, xFp32Local, gxFp32Local, gammaFp32Local, tmpVarPdLocal,
                                           tmpMeanPdLocal, dDimNumUB);
         }
+        event_t eventVs = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::V_S));
+        SetFlag<HardEvent::V_S>(eventVs);
+        WaitFlag<HardEvent::V_S>(eventVs);
     }
 
     __aicore__ inline void ProcessSecondPart(
@@ -457,11 +460,13 @@ private:
 
         // x2_tensor = x_hp - mean_hp
         Adds(inputGx, inputGx, inputMeanNum * (-1.0f), processElem);
+        PipeBarrier<PIPE_V>();
         // x2_rstd_3 = x2_tensor * rstd_hp_3
         Muls(inputX, inputGx, rstdSqrtTmpNum, processElem);
         PipeBarrier<PIPE_V>();
         // x2_rstd_3_pd_xl=x2_rstd_3 * pd_xl
         Mul(inputX, inputX, inputGamma, processElem);
+        PipeBarrier<PIPE_V>();
         // pd_x_first_part = pd_xl * rstd_hp
         Muls(inputGamma, inputGamma, inputRstdNum, processElem); // can't use in d_gx
         PipeBarrier<PIPE_V>();
@@ -643,6 +648,7 @@ private:
 
         // x2_tensor = x_hp - mean_hp
         Adds(inputGx, inputGx, inputMeanNum * (-1.0f), processElem);
+        PipeBarrier<PIPE_V>();
         // x2_rstd_1 = x2_tensor * rstd_hp
         Muls(inputX, inputGx, inputRstdNum, processElem);
         PipeBarrier<PIPE_V>();
