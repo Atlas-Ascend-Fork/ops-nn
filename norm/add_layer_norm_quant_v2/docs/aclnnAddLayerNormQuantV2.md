@@ -402,7 +402,7 @@ aclnnStatus aclnnAddLayerNormQuantV2(
     <tr>
       <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
       <td rowspan="5">161002</td>
-      <td>quantMode的值不是"static"或"dynamic"。</td>
+      <td>quantMode的值不满足约束。</td>
     </tr>
     <tr>
       <td>输入数据类型组合不合法，合法的数据类型组合参见下文约束说明。</td>
