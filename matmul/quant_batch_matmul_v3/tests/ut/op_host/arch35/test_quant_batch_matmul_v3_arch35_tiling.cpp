@@ -17,6 +17,7 @@
 #include "../../../../op_host/op_tiling/arch35/base_block_calculator.h"
 #include "../../../../op_host/op_tiling/arch35/quant_batch_matmul_v3_iterbatch_tiling.h"
 #define private public
+#include "../../../../op_host/op_tiling/arch35/adaptive_sliding_window_cube_basic_api_tiling.h"
 #include "../../../../op_host/op_tiling/arch35/adaptive_sliding_window_mx_basic_api_tiling.h"
 #include "../../../../op_host/op_tiling/arch35/adaptive_sliding_window_perblock_basic_api_tiling.h"
 #undef private
@@ -122,6 +123,24 @@ public:
     using QuantBatchMatmulV3TilingBase::workspaceSize_;
 };
 
+class CubeLoadProbe : public optiling::AdaptiveSlidingWindowCubeBasicAPITiling {
+public:
+    CubeLoadProbe() : AdaptiveSlidingWindowCubeBasicAPITiling(nullptr)
+    {
+        inputParams_.Reset();
+        inputParams_.aDtype = inputParams_.bDtype = ge::DT_INT8;
+        inputParams_.mSize = 128;
+        inputParams_.kSize = 64;
+        inputParams_.nSize = 384;
+        adaptiveWin_.mBlockCnt = 1;
+        adaptiveWin_.nBlockCnt = 2;
+        aicoreParams_.aicNum = 2;
+    }
+    ~CubeLoadProbe() override { inputParams_.Reset(); }
+    using AdaptiveSlidingWindowTiling::adaptiveWin_;
+    using QuantBatchMatmulV3TilingBase::inputParams_;
+};
+
 class IterBatchProbe : public optiling::QuantBatchMatmulV3IterbatchTiling {
 public:
     IterBatchProbe() : QuantBatchMatmulV3IterbatchTiling(nullptr)
@@ -183,6 +202,33 @@ optiling::QuantBatchMatmulInfo MakeNdMixInfo()
     return info;
 }
 } // namespace
+
+TEST(QuantBatchMatmulAswState, RepeatLoadThresholdIncludesPerChannelScale)
+{
+    CubeLoadProbe tiling;
+    // Repeated A contributes exactly 128 / (2 * 128 + 384) = 20% of total bytes.
+    EXPECT_FALSE(tiling.ShouldKeepAFullLoadByRepeatLoadRatio());
+    tiling.inputParams_.nSize = 352;
+    EXPECT_TRUE(tiling.ShouldKeepAFullLoadByRepeatLoadRatio());
+    tiling.inputParams_.isPerChannel = true;
+    tiling.inputParams_.scaleDtype = ge::DT_UINT64;
+    EXPECT_FALSE(tiling.ShouldKeepAFullLoadByRepeatLoadRatio());
+    tiling.adaptiveWin_.nBlockCnt = 1;
+    EXPECT_FALSE(tiling.ShouldKeepAFullLoadByRepeatLoadRatio());
+}
+
+TEST(QuantBatchMatmulAswState, MacEstimateUsesAlignedKAndBatchCount)
+{
+    CubeLoadProbe tiling;
+    tiling.inputParams_.kSize = 256;
+    tiling.inputParams_.batchC = 1;
+    const double singleBatchTime = tiling.EstimateMacTimeUs();
+    EXPECT_GT(singleBatchTime, 0.0);
+    tiling.inputParams_.kSize = 255;
+    EXPECT_DOUBLE_EQ(tiling.EstimateMacTimeUs(), singleBatchTime);
+    tiling.inputParams_.batchC = 3;
+    EXPECT_DOUBLE_EQ(tiling.EstimateMacTimeUs(), 3 * singleBatchTime);
+}
 
 TEST(QuantBatchMatmulAswState, L2CapacityAndWindowReuseDetermineCacheMode)
 {

@@ -32,6 +32,25 @@
 #include "test_quant_batch_matmul_v3_tiling.h"
 #include "platform/platform_infos_def.h"
 #include "ut_string_utils.h"
+#include "../../../op_host/quant_batch_matmul_v3_def.cpp"
+
+TEST(QuantBatchMatmulV3Def, Ascend950InputAndOutputSignaturesMatch)
+{
+    auto def = ops::OpDefFactory::OpDefCreate("QuantBatchMatmulV3");
+    auto& configs = def.AICore().GetAICoreConfigs();
+    auto iter = configs.find(ge::AscendString("ascend950"));
+    ASSERT_NE(iter, configs.end());
+    auto& inputs = iter->second.GetInputs();
+    auto& outputs = iter->second.GetOutputs();
+    ASSERT_EQ(inputs.size(), 6U);
+    ASSERT_EQ(outputs.size(), 1U);
+    const auto signatureCount = outputs[0].GetDataTypes().size();
+    ASSERT_GT(signatureCount, 0U);
+    for (size_t i = 0; i < inputs.size(); ++i) {
+        EXPECT_EQ(inputs[i].GetParamType(), i < 3 ? ops::REQUIRED : ops::OPTIONAL);
+        EXPECT_EQ(inputs[i].GetDataTypes().size(), signatureCount) << inputs[i].GetParamName().GetString();
+    }
+}
 
 using namespace ut_str;
 using namespace std;

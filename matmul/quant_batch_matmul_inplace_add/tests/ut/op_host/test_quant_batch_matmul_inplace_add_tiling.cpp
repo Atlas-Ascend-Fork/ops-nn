@@ -29,6 +29,21 @@
 #include "../../../../common/op_host/math_util_nn.h"
 #include "../../../../quant_batch_matmul_v3/op_host/op_tiling/quant_batch_matmul_v3_compile_info.h"
 #include "../../../../../tests/ut/common/ut_string_utils.h"
+#include "../../../op_host/quant_batch_matmul_inplace_add_def.cpp"
+
+TEST(QuantBatchMatmulInplaceAddDef, InplaceOutputMatchesInput)
+{
+    auto def = ops::OpDefFactory::OpDefCreate("QuantBatchMatmulInplaceAdd");
+    auto& inputs = def.GetInputs();
+    auto& outputs = def.GetOutputs();
+    ASSERT_EQ(inputs.size(), 5U);
+    ASSERT_EQ(outputs.size(), 1U);
+    EXPECT_STREQ(inputs[3].GetParamName().GetString(), "y");
+    EXPECT_STREQ(outputs[0].GetParamName().GetString(), "y");
+    EXPECT_EQ(inputs[3].GetParamType(), ops::REQUIRED);
+    EXPECT_EQ(inputs[4].GetParamType(), ops::OPTIONAL);
+    EXPECT_EQ(inputs[3].GetDataTypes(), outputs[0].GetDataTypes());
+}
 
 using namespace std;
 using namespace ut_str;
@@ -211,7 +226,9 @@ static void TestOneParamCase(const QuantBatchMatmulInplaceAddTilingTestParam& pa
     gert::StorageShape yInputShape;
     gert::StorageShape outputShape({param.m, param.n}, {param.m, param.n});
 
-    if (param.transA) {
+    if (param.caseGroup == "rank_one_x1") {
+        x1Shape.MutableStorageShape() = gert::Shape({param.k});
+    } else if (param.transA) {
         x1Shape.MutableStorageShape() = gert::Shape({param.k, param.m});
     } else {
         x1Shape.MutableStorageShape() = gert::Shape({param.m, param.k});
@@ -336,6 +353,9 @@ static void TestOneParamCase(const QuantBatchMatmulInplaceAddTilingTestParam& pa
     auto tilingParseFunc = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->tiling_parse;
     ASSERT_NE(tilingParseFunc, nullptr);
     ASSERT_EQ(tilingParseFunc(kernelHold.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
+    if (param.caseGroup == "no_bf16_l12bt") {
+        compileInfo.supportL12BtBf16 = false;
+    }
 
     auto tilingFunc = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->tiling;
     ASSERT_NE(tilingFunc, nullptr);

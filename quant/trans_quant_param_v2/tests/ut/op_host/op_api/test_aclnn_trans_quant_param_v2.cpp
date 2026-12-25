@@ -118,7 +118,7 @@ TEST_F(l2_trans_quant_param_v2_test, ascend950_shape_validation_v2_and_v3)
         std::vector<int64_t> offset;
     };
     const std::vector<ShapeCase> invalidCases = {
-        {{2, 8}, {2, 1}}, {{2, 0}, {1}}, {{4294967296LL}, {}}, {{65536, 65536}, {}}, {{1}, {4294967296LL}},
+        {{3}, {2}}, {{2, 8}, {2, 1}}, {{2, 0}, {1}}, {{4294967296LL}, {}}, {{65536, 65536}, {}}, {{1}, {4294967296LL}},
     };
     // Descriptors only: no data allocation or kernel launch for oversized/invalid inputs.
     float dummy = 0.0F;
@@ -149,6 +149,12 @@ TEST_F(l2_trans_quant_param_v2_test, ascend950_shape_validation_v2_and_v3)
             aclnnTransQuantParamV3GetWorkspaceSize(scale.get(), offsetArg, 1, out.get(), &workspaceSize, &executor),
             ACLNN_ERR_PARAM_INVALID);
     }
+}
+
+TEST_F(l2_trans_quant_param_v2_test, RejectsNullExecutorForBothVersions)
+{
+    EXPECT_EQ(aclnnTransQuantParamV2(nullptr, 0, nullptr, nullptr), ACLNN_ERR_PARAM_NULLPTR);
+    EXPECT_EQ(aclnnTransQuantParamV3(nullptr, 0, nullptr, nullptr), ACLNN_ERR_PARAM_NULLPTR);
 }
 
 TEST_F(l2_trans_quant_param_v2_test, ascend950_requires_scale_and_out)

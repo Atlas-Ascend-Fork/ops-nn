@@ -21,6 +21,23 @@
 #include "kernel_run_context_facker.h"
 #include "log/log.h"
 #include "ut_string_utils.h"
+#include "../../../op_host/quant_matmul_activation_quant_def.cpp"
+
+TEST(QuantMatmulActivationQuantDef, MxScaleMatchesOutputSignatures)
+{
+    auto def = ops::OpDefFactory::OpDefCreate("QuantMatmulActivationQuant");
+    auto& outputs = def.GetOutputs();
+    ASSERT_EQ(outputs.size(), 2U);
+    EXPECT_STREQ(outputs[0].GetParamName().GetString(), "y");
+    EXPECT_STREQ(outputs[1].GetParamName().GetString(), "y_scale");
+    EXPECT_EQ(outputs[1].GetParamType(), ops::REQUIRED);
+    const auto& scaleTypes = outputs[1].GetDataTypes();
+    ASSERT_FALSE(scaleTypes.empty());
+    EXPECT_EQ(scaleTypes.size(), outputs[0].GetDataTypes().size());
+    for (auto dtype : scaleTypes) {
+        EXPECT_EQ(dtype, ge::DT_FLOAT8_E8M0);
+    }
+}
 
 using namespace ut_str;
 

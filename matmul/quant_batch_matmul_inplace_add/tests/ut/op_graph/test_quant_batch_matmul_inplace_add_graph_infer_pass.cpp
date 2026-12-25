@@ -17,6 +17,8 @@
 
 #include "base/context_builder/op_infer_datatype_context_builder.h"
 #include "op_impl_registry.h"
+#include "graph/operator_factory.h"
+#include "../../../op_graph/quant_batch_matmul_inplace_add_proto.h"
 
 namespace ops {
 ge::graphStatus InferDataTypeForQuantBatchMatmulInplaceAdd(gert::InferDataTypeContext* context);
@@ -32,6 +34,18 @@ TEST(QuantBatchMatmulInplaceAddGraphInfer, RegistersShapeInference)
     const auto* opImpl = GetOpImpl();
     ASSERT_NE(opImpl, nullptr);
     EXPECT_NE(opImpl->infer_shape, nullptr);
+}
+
+TEST(QuantBatchMatmulInplaceAddGraphInfer, RegistersYAsBothInputAndOutput)
+{
+    auto node = ge::OperatorFactory::CreateOperator("inplace_add", kOpType);
+    ge::TensorDesc desc(ge::Shape({16, 32}), ge::FORMAT_ND, ge::DT_FLOAT);
+    ASSERT_EQ(node.UpdateInputDesc("y", desc), ge::GRAPH_SUCCESS);
+    ASSERT_EQ(node.UpdateOutputDesc("y", desc), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(node.GetOutputsSize(), 1U);
+    EXPECT_EQ(node.GetInputDesc(3U).GetShape().GetDims(), desc.GetShape().GetDims());
+    EXPECT_EQ(node.GetOutputDesc(0U).GetShape().GetDims(), desc.GetShape().GetDims());
+    EXPECT_EQ(node.GetOutputDesc(0U).GetDataType(), ge::DT_FLOAT);
 }
 
 TEST(QuantBatchMatmulInplaceAddGraphInfer, SetsOutputDataTypeToFloat32)
@@ -59,5 +73,22 @@ TEST(QuantBatchMatmulInplaceAddGraphInfer, SetsOutputDataTypeToFloat32)
 TEST(QuantBatchMatmulInplaceAddGraphInfer, RejectsNullContext)
 {
     EXPECT_EQ(ops::InferDataTypeForQuantBatchMatmulInplaceAdd(nullptr), ge::GRAPH_FAILED);
+}
+
+TEST(QuantBatchMatmulInplaceAddGraphInfer, RejectsContextWithNoWritableOutput)
+{
+    gert::OpInferDataTypeContextBuilder builder;
+    builder.OpType(kOpType).OpName("qbmmia_missing_output");
+    builder.IONum(1, 1);
+    builder.InputTensorDesc(0, ge::DT_FLOAT8_E5M2, ge::FORMAT_ND, ge::FORMAT_ND);
+    builder.OutputTensorDesc(0, ge::FORMAT_ND, ge::FORMAT_ND);
+    auto holder = builder.Build();
+    auto* context = holder.GetContext();
+    ASSERT_NE(context, nullptr);
+    auto* rawContext = reinterpret_cast<gert::KernelContext*>(context)->GetContext();
+    const auto outputSize = rawContext->output_size;
+    rawContext->output_size = 0;
+    EXPECT_EQ(ops::InferDataTypeForQuantBatchMatmulInplaceAdd(context), ge::GRAPH_FAILED);
+    rawContext->output_size = outputSize;
 }
 } // namespace

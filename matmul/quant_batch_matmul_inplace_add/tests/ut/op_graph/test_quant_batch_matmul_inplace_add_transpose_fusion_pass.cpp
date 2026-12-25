@@ -19,6 +19,8 @@
 #include "platform/platform_info.h"
 #undef private
 #include "../../../op_graph/fusion_pass/quant_batch_matmul_inplace_add_transpose_fusion_pass.h"
+#include "tests/ut/op_graph/fusion_pass_registration.h"
+#include "version/ge-compiler_version.h"
 
 namespace {
 using namespace ge;
@@ -327,6 +329,18 @@ protected:
         Rejected();
     }
 };
+
+#if GE_COMPILER_VERSION_NUM >= 90100000
+TEST_F(InplaceTransposeTest, RegisteredPassSkipsNullGraph)
+{
+    auto registeredPass = ops::test::CreateRegisteredFusionPass("QuantBatchMatmulInplaceAddTransposeFusionPass");
+    ASSERT_NE(registeredPass, nullptr);
+    GraphPtr nullGraph;
+    CustomPassContext context;
+    EXPECT_EQ(registeredPass->Run(nullGraph, context), GRAPH_NOT_CHANGED);
+    EXPECT_EQ(nullGraph, nullptr);
+}
+#endif
 
 TEST_F(InplaceTransposeTest, LegacyDataTypeAndOutputMatrix)
 {

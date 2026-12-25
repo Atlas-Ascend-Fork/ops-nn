@@ -23,6 +23,7 @@
 #include "exe_graph/runtime/storage_format.h"
 #include "exe_graph/runtime/storage_shape.h"
 #include "base/err_mgr.h"
+#include "register/tilingdata_base.h"
 
 using namespace std;
 
@@ -375,6 +376,16 @@ TEST_F(TestTransQuantParamV2Tiling, err_scale_shape_invalid_ez0009)
     // 平台不支持 l12bt bf16 且 scale 为 (2,8), 不满足 (n,)/(1,n) 约束
     EXPECT_EQ(RunTqp2TilingCase(0, gert::Shape({2, 8}), 4096), ge::GRAPH_FAILED);
     EXPECT_ERROR_CODE("EZ0009");
+}
+
+TEST_F(TestTransQuantParamV2Tiling, RegisteredTilingSizeIsSufficientAndNecessary)
+{
+    auto data = optiling::CTilingDataClassFactory::GetInstance().CreateTilingDataInstance("TransQuantParamV2");
+    ASSERT_NE(data, nullptr);
+    const auto size = data->GetDataSize();
+    ASSERT_GT(size, 0U);
+    EXPECT_EQ(RunTqp2TilingCase(0, gert::Shape({8}), size), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(RunTqp2TilingCase(0, gert::Shape({8}), size - 1), ge::GRAPH_FAILED);
 }
 
 TEST_F(TestTransQuantParamV2Tiling, err_tiling_capacity_ez9999)

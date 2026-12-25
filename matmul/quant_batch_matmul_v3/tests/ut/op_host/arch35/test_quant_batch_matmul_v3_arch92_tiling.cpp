@@ -1925,6 +1925,22 @@ protected:
     std::unique_ptr<QBMMV3StreamKTiling960> tiling;
 };
 
+TEST_F(QuantBatchMatmulV3StreamK960, StreamKKeyUsesBlazeWithoutBatchOnBothArchitectures)
+{
+    using namespace QuantBatchMatmulV3Arch35TilingKey;
+    tiling->inputParams_.transA = false;
+    tiling->inputParams_.transB = true;
+    for (auto arch : {NpuArch::DAV_9201, NpuArch::DAV_9202}) {
+        tiling->compileInfo_.npuArch = arch;
+        EXPECT_EQ(tiling->GetBatchMode(), static_cast<uint64_t>(TPL_WITHOUT_BATCH));
+        EXPECT_EQ(tiling->GetKernelType(), static_cast<uint64_t>(TPL_VEC_EPILOGUE_STREAMK_WITH_MMAPI));
+        EXPECT_EQ(tiling->GetApiLevel(), static_cast<uint64_t>(TPL_API_LEVEL_BLAZE));
+        EXPECT_EQ(tiling->GetTilingKey(), GET_TPL_TILING_KEY(0UL, 1UL, static_cast<uint64_t>(TPL_WITHOUT_BATCH),
+                                                             static_cast<uint64_t>(TPL_VEC_EPILOGUE_STREAMK_WITH_MMAPI),
+                                                             static_cast<uint64_t>(TPL_API_LEVEL_BLAZE)));
+    }
+}
+
 TEST_F(QuantBatchMatmulV3StreamK960, CapabilityRequiresMatchingCoresAndSingleBatch)
 {
     EXPECT_TRUE(tiling->IsCapable());

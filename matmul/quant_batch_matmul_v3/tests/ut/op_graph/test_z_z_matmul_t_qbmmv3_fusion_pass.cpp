@@ -27,6 +27,7 @@
 #undef private
 #include "register/register_custom_pass.h"
 #include "../../../op_graph/fusion_pass/z_z_matmul_t_qbmmv3_fusion_pass.h"
+#include "tests/ut/op_graph/fusion_pass_registration.h"
 #if __has_include("aclnn/aclnn_base.h")
 #include "aclnn/aclnn_base.h"
 #ifndef ACLNN_SUCCESS
@@ -387,6 +388,23 @@ INSTANTIATE_TEST_CASE_P(ZZMatMulTOQBMMV3FusionPass, ZZMatMulTOQBMMV3FusionPassTe
                         TestName);
 
 class ZZMatMulTOQBMMV3FusionPassPatternTest : public testing::Test {};
+
+TEST_F(ZZMatMulTOQBMMV3FusionPassPatternTest, GraphWithoutMatMulIsUnchanged)
+{
+    EsGraphBuilder builder("without_matmul");
+    const auto input = builder.CreateInput(0, "input", DT_INT8, FORMAT_ND, {16, 32});
+    GraphPtr graph = builder.BuildAndReset({input});
+    ASSERT_NE(graph, nullptr);
+    const auto nodeCount = graph->GetAllNodes().size();
+    CustomPassContext context;
+    context.SetPassName(ZZ_MATMUL_T_QBMMV3_FUSION_PASS_NAME);
+    auto pass = ops::test::CreateRegisteredFusionPass("ZZMatMulTOQBMMV3FusionPass");
+    ASSERT_NE(pass, nullptr);
+    EXPECT_EQ(pass->Run(graph, context), GRAPH_NOT_CHANGED);
+    ASSERT_NE(graph, nullptr);
+    EXPECT_EQ(graph->GetAllNodes().size(), nodeCount);
+    EXPECT_EQ(CountNodes(graph, "QuantBatchMatmulV3"), 0);
+}
 
 TEST_F(ZZMatMulTOQBMMV3FusionPassPatternTest, patternTest)
 {

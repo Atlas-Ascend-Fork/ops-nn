@@ -11,9 +11,25 @@
 #include <vector>
 #include "ut_op_common.h"
 #include "infershape_test_util.h"
+#include "graph/operator_factory.h"
 #include "log/log.h"
 #include "../../../op_graph/trans_quant_param_v2_proto.h"
 #include "platform/platform_info.h"
+#include "../../../op_host/trans_quant_param_v2_def.cpp"
+
+TEST(TransQuantParamV2Def, OptionalOffsetAndPackedOutput)
+{
+    auto def = ops::OpDefFactory::OpDefCreate("TransQuantParamV2");
+    auto& inputs = def.GetInputs();
+    auto& outputs = def.GetOutputs();
+    ASSERT_EQ(inputs.size(), 2U);
+    ASSERT_EQ(outputs.size(), 1U);
+    EXPECT_EQ(inputs[0].GetParamType(), ops::REQUIRED);
+    EXPECT_EQ(inputs[1].GetParamType(), ops::OPTIONAL);
+    EXPECT_EQ(inputs[0].GetDataTypes(), std::vector<ge::DataType>{ge::DT_FLOAT});
+    EXPECT_EQ(inputs[1].GetDataTypes(), inputs[0].GetDataTypes());
+    EXPECT_EQ(outputs[0].GetDataTypes(), std::vector<ge::DataType>{ge::DT_UINT64});
+}
 
 class TransQuantParamV2Test : public testing::Test {
 protected:
@@ -45,9 +61,18 @@ private:
     static inline fe::OptionalInfos savedOptions_{};
 };
 
+TEST_F(TransQuantParamV2Test, RejectsNullInferShapeContext)
+{
+    const auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("TransQuantParamV2");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->infer_shape, nullptr);
+    EXPECT_EQ(impl->infer_shape(nullptr), ge::GRAPH_FAILED);
+}
+
 TEST_F(TransQuantParamV2Test, trans_quant_paramV2_test_case_1)
 {
-    ge::op::TransQuantParamV2 op;
+    auto op = ge::OperatorFactory::CreateOperator("trans_quant_param_v2", "TransQuantParamV2");
+    ASSERT_EQ(op.GetOutputsSize(), 1U);
     ge::TensorDesc tensor_scale;
     ge::Shape shape({1});
     tensor_scale.SetDataType(ge::DT_FLOAT);

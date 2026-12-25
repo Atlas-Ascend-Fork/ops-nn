@@ -19,6 +19,8 @@
 
 #include "base/context_builder/op_infer_datatype_context_builder.h"
 #include "op_impl_registry.h"
+#include "graph/operator_factory.h"
+#include "../../../op_graph/quant_batch_matmul_v3_proto.h"
 
 namespace ops {
 bool IsSupportedYDtypeValue(int64_t dtypeValue);
@@ -44,6 +46,23 @@ gert::ContextHolder<gert::InferDataTypeContext> BuildContext(const int64_t* dtyp
         builder.AppendAttr(*dtype);
     }
     return builder.Build();
+}
+
+TEST(QuantBatchMatmulV3GraphInfer, RegisteredDtypeDrivesOutputInference)
+{
+    auto node = ge::OperatorFactory::CreateOperator("qbmmv3", kOpType);
+    ASSERT_EQ(node.GetOutputsSize(), 1U);
+    ge::op::QuantBatchMatmulV3 op("qbmmv3_attrs");
+    EXPECT_FALSE(op.get_attr_transpose_x1());
+    EXPECT_FALSE(op.get_attr_transpose_x2());
+    EXPECT_EQ(op.get_attr_group_size(), 0);
+    op.set_attr_dtype(ge::DT_BF16);
+    const int64_t dtype = op.get_attr_dtype();
+    auto holder = BuildContext(&dtype);
+    auto* context = holder.GetContext();
+    ASSERT_NE(context, nullptr);
+    ASSERT_EQ(ops::InferDataTypeForQuantBatchMatmulV3(context), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(context->GetOutputDataType(0), ge::DT_BF16);
 }
 
 TEST(QuantBatchMatmulV3GraphInfer, RegistersShapeInference)

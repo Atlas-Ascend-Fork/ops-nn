@@ -26,6 +26,8 @@
 #undef private
 #include "register/register_custom_pass.h"
 #include "../../../op_graph/fusion_pass/quant_batch_matmul_v3_transpose_fusion_pass.h"
+#include "tests/ut/op_graph/fusion_pass_registration.h"
+#include "version/ge-compiler_version.h"
 #if __has_include("aclnn/aclnn_base.h")
 #include "aclnn/aclnn_base.h"
 #ifndef ACLNN_SUCCESS
@@ -524,6 +526,23 @@ TEST(QuantBatchMatmulV3TransposeFusionBoundary, BitcastFusionHonorsPlatformCapab
         ExpectTransposeAttrs(expected, quantNode);
     }
 }
+
+#if GE_COMPILER_VERSION_NUM >= 90100000
+TEST(QuantBatchMatmulV3TransposeFusionBoundary, RegisteredPassesSkipInvalidGraph)
+{
+    auto graph = std::make_shared<Graph>();
+    ASSERT_FALSE(graph->IsValid());
+    CustomPassContext context;
+    for (auto name : {"QuantBatchMatmulV3TransposeFusionPass", "QuantBatchMatmulV3TransposeLimitFusionPass"}) {
+        SCOPED_TRACE(name);
+        auto pass = ops::test::CreateRegisteredFusionPass(name);
+        ASSERT_NE(pass, nullptr);
+        EXPECT_EQ(pass->Run(graph, context), GRAPH_NOT_CHANGED);
+        ASSERT_NE(graph, nullptr);
+        EXPECT_FALSE(graph->IsValid());
+    }
+}
+#endif
 
 TEST_P(QuantBatchMatmulV3TransposeFusionPassTest, RunFusionPass)
 {

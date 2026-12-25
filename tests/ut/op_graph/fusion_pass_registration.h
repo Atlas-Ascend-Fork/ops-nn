@@ -11,7 +11,11 @@
 #ifndef OPS_NN_UT_FUSION_PASS_REGISTRATION_H
 #define OPS_NN_UT_FUSION_PASS_REGISTRATION_H
 
+#include <memory>
+#include "ge/fusion/pass/fusion_base_pass.h"
+
 namespace ops::test {
+std::unique_ptr<ge::fusion::FusionBasePass> CreateRegisteredFusionPass(const char* passName);
 void ExpectFusionPassRegisteredBeforeInferShape(const char* passName);
 } // namespace ops::test
 

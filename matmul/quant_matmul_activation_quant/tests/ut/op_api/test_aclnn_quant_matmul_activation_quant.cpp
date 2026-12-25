@@ -186,6 +186,34 @@ static vector<QuantMatmulActivationQuantTestParam> GetParams()
 
 class QuantMatmulActivationQuantAclnnTest : public testing::TestWithParam<QuantMatmulActivationQuantTestParam> {};
 
+TEST(QuantMatmulActivationQuantApiBoundary, RejectsNullExecutorForNdAndNz)
+{
+    EXPECT_EQ(aclnnQuantMatmulActivationQuant(nullptr, 0, nullptr, nullptr), ACLNN_ERR_INNER);
+    EXPECT_EQ(aclnnQuantMatmulActivationQuantV2(nullptr, 0, nullptr, nullptr), ACLNN_ERR_INNER);
+    EXPECT_EQ(aclnnQuantMatmulActivationQuantWeightNz(nullptr, 0, nullptr, nullptr), ACLNN_ERR_INNER);
+    EXPECT_EQ(aclnnQuantMatmulActivationQuantWeightNzV2(nullptr, 0, nullptr, nullptr), ACLNN_ERR_INNER);
+}
+
+TEST(QuantMatmulActivationQuantApiBoundary, RejectsNullMatrixInputs)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    char activationType[] = "gelu_tanh";
+    char quantMode[] = "mx";
+    char roundMode[] = "rint";
+    const auto checkNullInput = [&](const auto& x1, const auto& x2) {
+        const auto inputs = INPUT(x1, x2, TensorDesc({2, 2, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND),
+                                  TensorDesc({2, 64, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND), nullptr, false, false,
+                                  int64_t{0}, activationType, quantMode, roundMode, int64_t{0}, 0.0);
+        const auto outputs = OUTPUT(TensorDesc({2, 64}, ACL_FLOAT8_E4M3FN, ACL_FORMAT_ND),
+                                    TensorDesc({2, 1, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND));
+        uint64_t workspaceSize = 0;
+        auto ut = OP_API_UT(aclnnQuantMatmulActivationQuant, inputs, outputs);
+        EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_NULLPTR);
+    };
+    checkNullInput(nullptr, TensorDesc({128, 64}, ACL_FLOAT8_E4M3FN, ACL_FORMAT_ND));
+    checkNullInput(TensorDesc({2, 128}, ACL_FLOAT8_E4M3FN, ACL_FORMAT_ND), nullptr);
+}
+
 TEST_P(QuantMatmulActivationQuantAclnnTest, CsvTest)
 {
     const auto& param = GetParam();

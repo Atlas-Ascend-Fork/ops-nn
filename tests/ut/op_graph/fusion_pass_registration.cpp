@@ -35,10 +35,14 @@ struct Registration {
 Registration* FindRegistration(const char* name)
 {
     // The registrations arrive during static initialization, before any UT runs.
-    static std::array<Registration, 3> registrations{{
+    static std::array<Registration, 7> registrations{{
         {"MaxPoolFusionPass"},
         {"MaxPoolWithArgmaxV3FusionPass"},
         {"MaxPoolGradWithArgmaxV3FusionPass"},
+        {"QuantBatchMatmulInplaceAddTransposeFusionPass"},
+        {"QuantBatchMatmulV3TransposeFusionPass"},
+        {"QuantBatchMatmulV3TransposeLimitFusionPass"},
+        {"ZZMatMulTOQBMMV3FusionPass"},
     }};
     for (auto& registration : registrations) {
         if (name != nullptr && std::strcmp(name, registration.name) == 0) {
@@ -66,6 +70,15 @@ extern "C" void CapturePassRegistration(PassRegistrar* registrar, FusionPassRegi
 }
 
 namespace ops::test {
+std::unique_ptr<ge::fusion::FusionBasePass> CreateRegisteredFusionPass(const char* passName)
+{
+    const auto* registration = FindRegistration(passName);
+    if (registration == nullptr || registration->count != 1U || registration->create == nullptr) {
+        return nullptr;
+    }
+    return std::unique_ptr<ge::fusion::FusionBasePass>(registration->create());
+}
+
 void ExpectFusionPassRegisteredBeforeInferShape(const char* passName)
 {
 #if GE_COMPILER_VERSION_NUM >= 90000000

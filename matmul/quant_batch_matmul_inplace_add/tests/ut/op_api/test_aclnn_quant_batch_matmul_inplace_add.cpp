@@ -60,6 +60,8 @@ struct QuantBatchMatmulInplaceAddCsvRow {
     vector<int64_t> yInputStrides;
     vector<int64_t> yInputStorageShape;
     int64_t yInputOffset = 0;
+    vector<int64_t> x1ScaleStrides;
+    vector<int64_t> x2ScaleStrides;
 };
 
 using QuantBatchMatmulInplaceAddTestParam = QuantBatchMatmulInplaceAddCsvRow;
@@ -142,7 +144,13 @@ static QuantBatchMatmulInplaceAddCsvLoadResult LoadCsvRows()
             row.yInputStorageShape = ParseInt64Vec(cols[idx++]);
         }
         if (idx < cols.size()) {
-            row.yInputOffset = ParseInt64OrDefault(cols[idx], 0);
+            row.yInputOffset = ParseInt64OrDefault(cols[idx++], 0);
+        }
+        if (idx < cols.size()) {
+            row.x1ScaleStrides = ParseInt64Vec(cols[idx++]);
+        }
+        if (idx < cols.size()) {
+            row.x2ScaleStrides = ParseInt64Vec(cols[idx]);
         }
         result.rows.push_back(row);
     }
@@ -158,17 +166,13 @@ static const QuantBatchMatmulInplaceAddCsvLoadResult& GetCsvLoadResult()
     return result;
 }
 
-static vector<QuantBatchMatmulInplaceAddCsvRow> GetCsvRows() { return GetCsvLoadResult().rows; }
-
-static vector<QuantBatchMatmulInplaceAddTestParam> GetParams()
+static vector<QuantBatchMatmulInplaceAddTestParam> GetParams(const string& socVersion)
 {
     vector<QuantBatchMatmulInplaceAddTestParam> params;
-    const auto rows = GetCsvRows();
-    for (const auto& row : rows) {
-        if (row.socVersion != "Dav3510") {
-            continue;
+    for (const auto& row : GetCsvLoadResult().rows) {
+        if (row.socVersion == socVersion) {
+            params.push_back(row);
         }
-        params.push_back(row);
     }
     return params;
 }
@@ -191,6 +195,9 @@ TEST(QuantBatchMatmulInplaceAddApiCsv, ShouldLoadValidCases)
         ADD_FAILURE() << error;
     }
     EXPECT_FALSE(loadResult.rows.empty());
+    for (const auto& row : loadResult.rows) {
+        EXPECT_TRUE(row.socVersion == "Dav3510" || row.socVersion == "Dav9201") << row.caseName;
+    }
 }
 
 class QuantBatchMatmulInplaceAddApiTest : public testing::TestWithParam<QuantBatchMatmulInplaceAddTestParam> {
@@ -199,18 +206,17 @@ protected:
     static void TearDownTestCase() { cout << "QuantBatchMatmulInplaceAddApiTest TearDown" << endl; }
 };
 
-TEST_P(QuantBatchMatmulInplaceAddApiTest, dav3510_csv_test)
+static void RunCsvCase(const QuantBatchMatmulInplaceAddTestParam& param)
 {
-    const auto& param = GetParam();
-    op::NpuArchManager archManager(Ops::Base::DAV_3510);
-
     TensorDesc x1Desc = TensorDesc(param.x1Shape, param.x1Type, param.x1Format).ValueRange(-1, 1);
     TensorDesc x2Desc = TensorDesc(param.x2Shape, param.x2Type, param.x2Format).ValueRange(-1, 1);
-    TensorDesc x1ScaleDesc = TensorDesc(param.x1ScaleShape, param.x1ScaleType, param.x1ScaleFormat, {},
-                                        param.x1ScaleOffset, param.x1ScaleStorageShape)
+    ASSERT_TRUE(param.x1ScaleStrides.empty() || param.x1ScaleStrides.size() == param.x1ScaleShape.size());
+    ASSERT_TRUE(param.x2ScaleStrides.empty() || param.x2ScaleStrides.size() == param.x2ScaleShape.size());
+    TensorDesc x1ScaleDesc = TensorDesc(param.x1ScaleShape, param.x1ScaleType, param.x1ScaleFormat,
+                                        param.x1ScaleStrides, param.x1ScaleOffset, param.x1ScaleStorageShape)
                                  .ValueRange(-1, 1);
-    TensorDesc x2ScaleDesc = TensorDesc(param.x2ScaleShape, param.x2ScaleType, param.x2ScaleFormat, {},
-                                        param.x2ScaleOffset, param.x2ScaleStorageShape)
+    TensorDesc x2ScaleDesc = TensorDesc(param.x2ScaleShape, param.x2ScaleType, param.x2ScaleFormat,
+                                        param.x2ScaleStrides, param.x2ScaleOffset, param.x2ScaleStorageShape)
                                  .ValueRange(-1, 1);
     ASSERT_TRUE(param.yInputStrides.empty() || param.yInputStrides.size() == param.yInputShape.size());
     TensorDesc yInputDesc = TensorDesc(param.yInputShape, param.yInputType, param.yInputFormat, param.yInputStrides,
@@ -228,8 +234,29 @@ TEST_P(QuantBatchMatmulInplaceAddApiTest, dav3510_csv_test)
     }
 }
 
+TEST_P(QuantBatchMatmulInplaceAddApiTest, dav3510_csv_test)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    RunCsvCase(GetParam());
+}
+
+class QuantBatchMatmulInplaceAddApi9201Test : public QuantBatchMatmulInplaceAddApiTest {};
+
+TEST_P(QuantBatchMatmulInplaceAddApi9201Test, dav9201_csv_test)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_9201);
+    RunCsvCase(GetParam());
+}
+
 INSTANTIATE_TEST_SUITE_P(Dav3510QuantBatchMatmulInplaceAdd, QuantBatchMatmulInplaceAddApiTest,
-                         testing::ValuesIn(GetParams()), SanitizeCaseName);
+                         testing::ValuesIn(GetParams("Dav3510")), SanitizeCaseName);
+INSTANTIATE_TEST_SUITE_P(Dav9201QuantBatchMatmulInplaceAdd, QuantBatchMatmulInplaceAddApi9201Test,
+                         testing::ValuesIn(GetParams("Dav9201")), SanitizeCaseName);
+
+TEST(QuantBatchMatmulInplaceAddApiBoundary, RejectsNullExecutor)
+{
+    EXPECT_EQ(aclnnQuantBatchMatmulInplaceAdd(nullptr, 0, nullptr, nullptr), ACLNN_ERR_INNER);
+}
 
 TEST_F(QuantBatchMatmulInplaceAddApiTest, dav3510_x2_nz_format_invalid)
 {

@@ -18,11 +18,13 @@
 #include <fstream>
 #include <iostream>
 #include <map>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "log/log.h"
+#include "register/op_def_registry.h"
 #include "../../../op_kernel/arch35/quant_matmul_activation_quant_tiling_key.h"
 
 #define protected public
@@ -38,6 +40,7 @@
 #include "matmul/quant_batch_matmul_v3/op_host/op_tiling/arch35/adaptive_sliding_window_mx_basic_api_tiling.h"
 #include "matmul/quant_batch_matmul_v3/op_host/op_tiling/quant_batch_matmul_v3_compile_info.h"
 #include "../../../op_host/op_tiling/quant_matmul_activation_quant_helper.h"
+#include "../../../op_host/op_tiling/quant_matmul_activation_quant_base_block_calculator.h"
 #include "../../../op_host/op_tiling/quant_matmul_activation_mx_quant_tiling.h"
 #include "../../../op_kernel/arch35/quant_matmul_activation_quant_tiling_data.h"
 #include "ut_string_utils.h"
@@ -307,10 +310,11 @@ TEST(QuantMatmulActivationQuantContext, RejectsMissingRawTilingData)
 // These two tests are white-box checks of the tail-search ordering.  They inject an
 // adaptive-window state that cannot be expressed by the public tiling CSV schema;
 // ordinary operator cases remain data-driven by the CSV below.
-static void SetupSwiGluTailSplitHelper(QuantMatmulActivationQuantMxHelper& helper, bool isAFullLoad)
+static void SetupTailSplitHelper(QuantMatmulActivationQuantMxHelper& helper, bool isAFullLoad,
+                                 QMMAQ::ActivationAlg activationType)
 {
     ResetQuantBatchMatmulV3InputParams();
-    helper.activationType_ = QMMAQ::ActivationAlg::SWIGLU;
+    helper.activationType_ = activationType;
     helper.aicoreParams_.aicNum = 32UL;
     helper.inputParams_.mSize = isAFullLoad ? 256UL : 258UL;
     helper.inputParams_.nSize = isAFullLoad ? 4352UL : 256UL;
@@ -338,7 +342,7 @@ static void SetupSwiGluTailSplitHelper(QuantMatmulActivationQuantMxHelper& helpe
 TEST(QuantMatmulActivationQuantTailSplit, SwiGluNonFullLoadSearchesMOnlyBeforeCoreCount)
 {
     QuantMatmulActivationQuantMxHelper helper(nullptr);
-    SetupSwiGluTailSplitHelper(helper, false);
+    SetupTailSplitHelper(helper, false, QMMAQ::ActivationAlg::SWIGLU);
 
     helper.CalcTailRoundBasicBlockSplit();
 
@@ -354,7 +358,7 @@ TEST(QuantMatmulActivationQuantTailSplit, SwiGluNonFullLoadSearchesMOnlyBeforeCo
 TEST(QuantMatmulActivationQuantTailSplit, SwiGluAFullLoadKeepsTailRoundUnsplit)
 {
     QuantMatmulActivationQuantMxHelper helper(nullptr);
-    SetupSwiGluTailSplitHelper(helper, true);
+    SetupTailSplitHelper(helper, true, QMMAQ::ActivationAlg::SWIGLU);
 
     helper.CalcTailRoundBasicBlockSplit();
 
@@ -363,6 +367,116 @@ TEST(QuantMatmulActivationQuantTailSplit, SwiGluAFullLoadKeepsTailRoundUnsplit)
     EXPECT_EQ(helper.adaptiveWin_.nBaseTailSplitCnt, 1UL);
     EXPECT_EQ(helper.adaptiveWin_.nTailMain, 0UL);
     EXPECT_EQ(helper.CalUsedCoreNum(), 32U);
+    ResetQuantBatchMatmulV3InputParams();
+}
+
+TEST(QuantMatmulActivationQuantTailSplit, RebalancesNBlocksOnlyForPhysicalN)
+{
+    QuantMatmulActivationQuantMxHelper helper(nullptr);
+    SetupTailSplitHelper(helper, true, QMMAQ::ActivationAlg::SILU);
+    helper.inputParams_.nSize = 640UL;
+    helper.adaptiveWin_.nBlockCnt = 3UL;
+    helper.adaptiveWin_.nTail = 128UL;
+    helper.adaptiveWin_.totalBlockCnt = 6UL;
+    helper.adaptiveWin_.totalWinCnt = 1UL;
+    helper.adaptiveWin_.tailWinBlockCnt = 6UL;
+
+    // The original 256 + 256 + 128 can be split into 224 + 224 + 192 in one round.
+    uint64_t splitCount = 1UL;
+    uint64_t tailMain = 0UL;
+    helper.GetOuterNAxisTailCnt(splitCount, tailMain);
+    EXPECT_EQ(splitCount, 3UL);
+    EXPECT_EQ(tailMain, 224UL);
+
+    // SwiGLU schedules N/2 and must discard the split computed for the physical N.
+    helper.activationType_ = QMMAQ::ActivationAlg::SWIGLU;
+    helper.GetOuterNAxisTailCnt(splitCount, tailMain);
+    EXPECT_EQ(splitCount, 1UL);
+    EXPECT_EQ(tailMain, 0UL);
+    ResetQuantBatchMatmulV3InputParams();
+}
+
+TEST(QuantMatmulActivationQuantTailSplit, CompleteMRoundsRespectWindowLength)
+{
+    QuantMatmulActivationQuantMxHelper helper(nullptr);
+    SetupTailSplitHelper(helper, true, QMMAQ::ActivationAlg::SILU);
+    auto& window = helper.adaptiveWin_;
+    window.mBlockCnt = helper.aicoreParams_.aicNum;
+    helper.inputParams_.mSize = window.mBlockCnt * window.baseM;
+    window.nTail = 128UL;
+    // Two N blocks divide the four-block window. With three blocks the shorter last round
+    // already runs separately, so redistributing the same tail would save no work.
+    for (uint64_t nBlocks : {2UL, 3UL}) {
+        window.nBlockCnt = nBlocks;
+        window.totalBlockCnt = window.mBlockCnt * nBlocks;
+        window.totalWinCnt = nBlocks;
+        window.tailWinBlockCnt = 0UL;
+        helper.inputParams_.nSize = (nBlocks - 1UL) * window.baseN + window.nTail;
+        uint64_t splitCount = 1UL;
+        uint64_t tailMain = 0UL;
+        helper.GetOuterNAxisTailCnt(splitCount, tailMain);
+        EXPECT_EQ(splitCount, nBlocks == 2UL ? 2UL : 1UL);
+        EXPECT_EQ(tailMain, nBlocks == 2UL ? 192UL : 0UL);
+        EXPECT_EQ(helper.IsAligned32(tailMain), splitCount > 1UL);
+    }
+    ResetQuantBatchMatmulV3InputParams();
+}
+
+TEST(QuantMatmulActivationQuantTailSplit, AFullLoadRespectsFp4NzAlignment)
+{
+    QuantMatmulActivationQuantMxHelper helper(nullptr);
+    SetupTailSplitHelper(helper, true, QMMAQ::ActivationAlg::SILU);
+    helper.inputParams_.aDtype = ge::DT_FLOAT4_E2M1;
+    helper.inputParams_.bDtype = ge::DT_FLOAT4_E2M1;
+    helper.CalcTailBasicBlockAfullLoad();
+    EXPECT_EQ(helper.adaptiveWin_.mTailTile, 1UL);
+    EXPECT_EQ(helper.adaptiveWin_.nTailTile, 8UL);
+
+    // A 32-byte NZ block holds 64 FP4 values.
+    helper.inputParams_.bFormat = ge::FORMAT_FRACTAL_NZ;
+    helper.CalcTailBasicBlockAfullLoad();
+    EXPECT_EQ(helper.adaptiveWin_.nTailTile, 4UL);
+
+    helper.adaptiveWin_.tailWinBlockCnt = 0UL;
+    helper.CalcTailBasicBlockAfullLoad();
+    EXPECT_EQ(helper.adaptiveWin_.nTailTile, 1UL);
+    ResetQuantBatchMatmulV3InputParams();
+}
+
+TEST(QuantMatmulActivationQuantDef, TilingScaleIndexMatchesRegisteredWeightScale)
+{
+    auto def = ops::OpDefFactory::OpDefCreate("QuantMatmulActivationQuant");
+    auto& inputs = def.GetInputs();
+    QuantMatmulActivationQuantMxHelper helper(nullptr);
+    const auto scaleIdx = helper.GetScaleIdx();
+    ASSERT_LT(scaleIdx, inputs.size());
+    EXPECT_STREQ(inputs[scaleIdx].GetParamName().GetString(), "x2_scale");
+    EXPECT_EQ(inputs[scaleIdx].GetParamType(), ops::OPTIONAL);
+}
+
+TEST(QuantMatmulActivationQuantMx, RequiresSameWidthInputsAndBothGroupScales)
+{
+    QuantMatmulActivationQuantMxHelper helper(nullptr);
+    ResetQuantBatchMatmulV3InputParams();
+    auto& params = helper.inputParams_;
+    params.aDtype = ge::DT_FLOAT8_E4M3FN;
+    params.bDtype = ge::DT_FLOAT8_E5M2;
+    params.scaleDtype = ge::DT_FLOAT8_E8M0;
+    params.perTokenScaleDtype = ge::DT_FLOAT8_E8M0;
+    params.isMxPerGroup = true;
+    // E8M0 is reserved for scales.
+    EXPECT_FALSE(helper.IsFp8Dtype(params.scaleDtype));
+    EXPECT_FALSE(helper.IsFp4Dtype(params.scaleDtype));
+    EXPECT_TRUE(helper.IsMxQuant());
+    params.aDtype = ge::DT_FLOAT4_E2M1;
+    EXPECT_FALSE(helper.IsMxQuant());
+    params.bDtype = ge::DT_FLOAT4_E2M1;
+    EXPECT_TRUE(helper.IsMxQuant());
+    params.isMxPerGroup = false;
+    EXPECT_FALSE(helper.IsMxQuant());
+    params.isMxPerGroup = true;
+    params.perTokenScaleDtype = ge::DT_FLOAT;
+    EXPECT_FALSE(helper.IsMxQuant());
     ResetQuantBatchMatmulV3InputParams();
 }
 
@@ -379,6 +493,52 @@ static auto MakeTilingContext(QuantBatchMatmulV3CompileInfo& compileInfo, fe::Pl
         .PlatformInfo(&platformInfo)
         .TilingData(rawTiling)
         .Build();
+}
+
+TEST(QuantMatmulActivationQuantContext, RejectsUnsupportedArchitectureBeforeTiling)
+{
+    auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("QuantMatmulActivationQuant");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->tiling, nullptr);
+    QuantBatchMatmulV3CompileInfo compileInfo{};
+    compileInfo.npuArch = Ops::Base::DAV_9202;
+    fe::PlatFormInfos platformInfo;
+    auto rawData = gert::TilingData::CreateCap(sizeof(QMMAQ::QMMAQTilingData));
+    ASSERT_NE(rawData, nullptr);
+    auto holder = MakeTilingContext(compileInfo, platformInfo, rawData.get());
+    auto* context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(context, nullptr);
+    EXPECT_EQ(impl->tiling(context), ge::GRAPH_FAILED);
+}
+
+TEST(QuantMatmulActivationQuantTilingData, GeluVariantsShareKernelButPreserveActivationMode)
+{
+    using namespace QuantMatmulActivationQuantArch35TilingKey;
+    auto rawData = gert::TilingData::CreateCap(sizeof(QMMAQ::QMMAQTilingData));
+    ASSERT_NE(rawData, nullptr);
+    QuantBatchMatmulV3CompileInfo compileInfo{};
+    fe::PlatFormInfos platformInfo;
+    auto holder = MakeTilingContext(compileInfo, platformInfo, rawData.get());
+    auto* context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(context, nullptr);
+    ResetQuantBatchMatmulV3InputParams();
+    QuantMatmulActivationQuantMXBasicAPITiling tiling(context);
+    tiling.inputParams_.batchA = tiling.inputParams_.batchB = tiling.inputParams_.batchC = 1;
+    for (bool fullLoad : {false, true}) {
+        tiling.isAFullLoad_ = fullLoad;
+        tiling.activationType_ = QMMAQ::ActivationAlg::TANH;
+        tiling.SetQuantParams(tiling.tilingData_);
+        const auto tanhKey = tiling.GetTilingKey();
+        EXPECT_EQ(tiling.tilingData_.activationType, QMMAQ::ActivationAlg::TANH);
+        EXPECT_EQ(tiling.GetFullLoadMode(), fullLoad ? TPL_A_FULLLOAD : TPL_NO_FULLLOAD);
+        tiling.activationType_ = QMMAQ::ActivationAlg::ERF;
+        tiling.SetQuantParams(tiling.tilingData_);
+        EXPECT_EQ(tiling.GetActivationType(), QMMAQ::ActivationAlg::ERF);
+        EXPECT_EQ(tiling.tilingData_.activationType, QMMAQ::ActivationAlg::ERF);
+        EXPECT_EQ(tiling.GetEpilogueType(), TPL_EPILOGUE_GELU);
+        EXPECT_EQ(tiling.GetTilingKey(), tanhKey);
+    }
+    ResetQuantBatchMatmulV3InputParams();
 }
 
 TEST(QuantMatmulActivationQuantTilingData, Dav9201RejectsEachInsufficientL0Buffer)
@@ -444,6 +604,22 @@ TEST(QuantMatmulActivationQuantTilingData, Dav9201RejectsEachInsufficientL0Buffe
     ResetQuantBatchMatmulV3InputParams();
 }
 
+TEST(QuantMatmulActivationQuantBaseBlock, AlignsPackedColumnsAndPairedSwigluBranches)
+{
+    QuantBatchMatmulV3CompileInfo compileInfo{};
+    QuantBatchMatmulInfo input{};
+    input.bDtype = ge::DT_FLOAT4_E2M1;
+    for (bool transpose : {false, true}) {
+        input.transB = transpose;
+        std::unique_ptr<BaseBlockCalculator> calculator = std::make_unique<QuantBaseBlockCalculator>(input,
+                                                                                                     compileInfo);
+        // A 32-byte inner block holds 64 FP4 values. Transposed B aligns N to 32 columns.
+        EXPECT_EQ(calculator->GetBaseNAlignSize(32), transpose ? 32U : 64U);
+        calculator = std::make_unique<QuantBaseBlockCalculator>(input, compileInfo, 1, true);
+        EXPECT_EQ(calculator->GetBaseNAlignSize(32), 128U);
+    }
+}
+
 TEST(QuantMatmulActivationQuantTailSplit, Dav9201ClearsUnsafeNResplit)
 {
     auto rawTiling = gert::TilingData::CreateCap(sizeof(QMMAQ::QMMAQTilingData));
@@ -499,6 +675,7 @@ TEST(QuantMatmulActivationQuantTilingData, ChecksBaseNAndTailAlignmentAcrossArch
     for (const auto arch : {Ops::Base::DAV_3510, Ops::Base::DAV_9201}) {
         SCOPED_TRACE(static_cast<int32_t>(arch));
         tiling.compileInfo_.npuArch = arch;
+        EXPECT_EQ(tiling.IsSingleVectorArch(), arch == Ops::Base::DAV_9201);
         for (const auto& test : cases) {
             tiling.tilingData_.activationType = test.activation;
             tiling.tilingData_.baseN = test.baseN;
