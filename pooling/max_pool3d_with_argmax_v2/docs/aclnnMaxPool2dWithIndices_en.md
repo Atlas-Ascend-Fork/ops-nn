@@ -108,9 +108,9 @@ aclnnStatus aclnnMaxPool2dWithIndices(
     <td>self</td>
     <td>Input</td>
     <td>Tensor to be computed.</td>
-    <td>-</td>
+    <td>4D: NCHW or NHWC (ND is treated as NCHW); 3D: NCL or ND.</td>
     <td>BFLOAT16, FLOAT16, FLOAT32</td>
-    <td>NCHW, NHWC, ND</td>
+    <td>NCHW, NHWC, NCL, ND</td>
     <td>3-4</td>
     <td>√</td>
   </tr>
@@ -170,7 +170,7 @@ aclnnStatus aclnnMaxPool2dWithIndices(
     <td>Output tensor, containing the result after pooling.</td>
     <td>shape is derived using the preceding formula. Data format and data type are the same as those of self</td>
     <td>BFLOAT16, FLOAT16, FLOAT32</td>
-    <td>NCHW, NHWC, ND</td>
+    <td>NCHW, NHWC, NCL, ND</td>
     <td>3-4</td>
     <td>√</td>
   </tr>
@@ -180,7 +180,7 @@ aclnnStatus aclnnMaxPool2dWithIndices(
     <td>Tensor of the index positions of maximum values.</td>
     <td>shape is the same as that of out.</td>
     <td>INT32, INT64</td>
-    <td>NCHW, NHWC, ND</td>
+    <td>NCHW, NHWC, NCL, ND</td>
     <td>3-4</td>
     <td>√</td>
   </tr>
@@ -231,12 +231,12 @@ aclnnStatus aclnnMaxPool2dWithIndices(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>self or out is a null pointer.</td>
+      <td>self, kernelSize, stride, padding, dilation, out, or indices is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="16">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="16">161002</td>
-      <td>The data type of self is not within the supported range.</td>
+      <td rowspan="15">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="15">161002</td>
+      <td>The data types of self and indices are not within the supported range.</td>
     </tr>
     <tr>
       <td>The data format of self is not within the supported range.</td>
@@ -270,9 +270,6 @@ aclnnStatus aclnnMaxPool2dWithIndices(
     </tr>
     <tr>
       <td>An element value in dilation does not meet the requirement.</td>
-    </tr>
-    <tr>
-      <td>An axis in the output shape derived by the formula is 0.</td>
     </tr>
     <tr>
       <td>The shape of out or indices is different from the derived output shape.</td>

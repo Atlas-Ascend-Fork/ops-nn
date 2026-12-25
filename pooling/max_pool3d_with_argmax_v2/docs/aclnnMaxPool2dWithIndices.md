@@ -109,9 +109,9 @@ aclnnStatus aclnnMaxPool2dWithIndices(
     <td>self</td>
     <td>输入</td>
     <td>待计算张量。</td>
-    <td>-</td>
+    <td>4D张量：支持NCHW、NHWC（ND按NCHW处理）；3D张量：支持NCL、ND。</td>
     <td>BFLOAT16、FLOAT16、FLOAT32</td>
-    <td>NCHW、NHWC、ND</td>
+    <td>NCHW、NHWC、NCL、ND</td>
     <td>3-4</td>
     <td>√</td>
   </tr>
@@ -171,7 +171,7 @@ aclnnStatus aclnnMaxPool2dWithIndices(
     <td>输出的Tensor，池化后的结果。</td>
     <td>shape由上述公式推导出。数据格式和数据类型与self保持一致</td>
     <td>BFLOAT16、FLOAT16、FLOAT32</td>
-    <td>NCHW、NHWC、ND</td>
+    <td>NCHW、NHWC、NCL、ND</td>
     <td>3-4</td>
     <td>√</td>
   </tr>
@@ -181,7 +181,7 @@ aclnnStatus aclnnMaxPool2dWithIndices(
     <td>最大值的索引位置组成的Tensor。</td>
     <td>shape与out一致。</td>
     <td>INT32、INT64</td>
-    <td>NCHW、NHWC、ND</td>
+    <td>NCHW、NHWC、NCL、ND</td>
     <td>3-4</td>
     <td>√</td>
   </tr>
@@ -232,12 +232,12 @@ aclnnStatus aclnnMaxPool2dWithIndices(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>传入的self、out是空指针。</td>
+      <td>传入的self、kernelSize、stride、padding、dilation、out、indices是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="16">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="16">161002</td>
-      <td>self的数据类型不在支持的范围内。</td>
+      <td rowspan="15">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="15">161002</td>
+      <td>self、indices的数据类型不在支持的范围内。</td>
     </tr>
     <tr>
       <td>self的数据格式不在支持的范围内。</td>
@@ -271,9 +271,6 @@ aclnnStatus aclnnMaxPool2dWithIndices(
     </tr>
     <tr>
       <td>dilation中的元素数值不满足要求。</td>
-    </tr>
-    <tr>
-      <td>通过公式推导的输出shape中存在某个轴为0。</td>
     </tr>
     <tr>
       <td>out或indices的shape和推导的输出shape不一致。</td>
