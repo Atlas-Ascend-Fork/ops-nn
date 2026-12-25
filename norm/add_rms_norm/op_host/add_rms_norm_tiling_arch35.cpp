@@ -9,7 +9,7 @@
  */
 
 /*!
- * \file add_rms_norm_tiling_arch35.h
+ * \file add_rms_norm_tiling_arch35.cpp
  * \brief
  */
 #ifndef OPS_BUILT_IN_OP_TILING_RUNTIME_ADD_RMS_NORM_ARCH35_H_
