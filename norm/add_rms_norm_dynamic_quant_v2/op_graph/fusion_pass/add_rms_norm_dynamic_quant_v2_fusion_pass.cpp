@@ -32,10 +32,11 @@
 #include <algorithm>
 #include <cstdlib>
 #include <map>
-#include <string>
+#include <set>
 #include <string>
 #include <vector>
 
+#include "arch_utils.h"
 #include "es_nn_ops.h"
 #include "es_math_ops.h"
 #include "platform/platform_info.h"
@@ -52,6 +53,7 @@ namespace ops {
 namespace {
 using UniqueGraphPtr = std::unique_ptr<Graph>;
 constexpr char kPassName[] = "AddRmsNormDynamicQuantV2FusionPass";
+const std::set<std::string> kSupportedNpuArchs = {"3510", "9201", "9202"};
 constexpr char kAddRmsNormType[] = "AddRmsNorm";
 constexpr char kCastType[] = "Cast";
 constexpr char kDynamicQuantType[] = "DynamicQuant";
@@ -108,19 +110,18 @@ static bool IsDtypeSupported(DataType dtype, const std::vector<DataType>& suppor
 
 static bool IsTargetPlatform()
 {
+    if (ops::CheckNpuArch(kPassName, kSupportedNpuArchs)) {
+        return true;
+    }
+
     PlatformInfo platformInfo;
     OptionalInfo optionalInfo;
     OP_LOGE_IF(PlatformInfoManager::Instance().GetPlatformInfoWithOutSocVersion(platformInfo, optionalInfo) != SUCCESS,
                false, kPassName, "Get platform_info failed.");
     const std::string soc = platformInfo.str_info.short_soc_version;
     const bool isPlatform910B = (soc == "Ascend910B");
-    const bool isPlatform950 = (soc == "Ascend950" || soc == "Ascend960DT" || soc == "Ascend960PR");
-    OPS_LOG_D(kPassName, "Platform short soc: %s", soc.c_str());
-    if (!isPlatform910B && !isPlatform950) {
-        OPS_LOG_D(kPassName, "Platform %s is not supported, only Ascend910B and Ascend950.", soc.c_str());
-        return false;
-    }
-    return true;
+    OPS_LOG_D(kPassName, "Legacy platform short soc: %s, supported: %d.", soc.c_str(), isPlatform910B);
+    return isPlatform910B;
 }
 
 static bool InferShape(const UniqueGraphPtr& replaceGraph, const std::vector<SubgraphInput>& subgraphInputs)

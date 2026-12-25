@@ -9,6 +9,8 @@
  */
 #include <gtest/gtest.h>
 #include <iostream>
+#include <map>
+#include <string>
 #include <vector>
 
 #include "platform/platform_infos_def.h"
@@ -29,6 +31,8 @@ using namespace fe;
 using namespace ops;
 
 namespace {
+constexpr char kPlatformKey[] = "AddRmsNormDynamicQuantV2FusionPassTest";
+
 struct AddRmsNormBuildResult {
     es::EsTensorHolder y;
     es::EsTensorHolder rstd;
@@ -92,27 +96,49 @@ DynamicQuantBuildResult BuildDynamicQuantNode(es::EsGraphBuilder& graphBuilder, 
 
 class AddRmsNormDynamicQuantV2FusionPassTest : public testing::Test {
 protected:
-    static void SetUpTestCase()
-    {
-        fe::PlatformInfo platformInfo;
-        fe::OptionalInfo optiCompilationInfo;
-        platformInfo.soc_info.ai_core_cnt = 48;
-        platformInfo.str_info.short_soc_version = "Ascend910B";
-        optiCompilationInfo.soc_version = "Ascend910B";
-        fe::PlatformInfoManager::Instance().platform_info_map_["Ascend910B"] = platformInfo;
-        fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optiCompilationInfo);
-    }
-
     void SetUp() override
     {
-        fe::PlatformInfo platformInfo;
-        fe::OptionalInfo optiCompilationInfo;
-        platformInfo.soc_info.ai_core_cnt = 48;
-        platformInfo.str_info.short_soc_version = "Ascend910B";
-        optiCompilationInfo.soc_version = "Ascend910B";
-        fe::PlatformInfoManager::Instance().platform_info_map_["Ascend910B"] = platformInfo;
-        fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optiCompilationInfo);
+        auto& manager = fe::PlatformInfoManager::Instance();
+        savedLegacyOptions_ = manager.opti_compilation_info_;
+        savedOptions_ = manager.opti_compilation_infos_;
+        SetPlatform("Ascend910B", "2201");
+
+        fe::OptionalInfo legacyOptions;
+        legacyOptions.soc_version = kPlatformKey;
+        manager.SetOptionalCompilationInfo(legacyOptions);
+        fe::OptionalInfos options;
+        ASSERT_TRUE(options.Init());
+        options.SetSocVersion(kPlatformKey);
+        manager.SetOptionalCompilationInfo(options);
     }
+
+    void TearDown() override
+    {
+        auto& manager = fe::PlatformInfoManager::Instance();
+        manager.opti_compilation_info_ = savedLegacyOptions_;
+        manager.opti_compilation_infos_ = savedOptions_;
+        manager.platform_info_map_.erase(kPlatformKey);
+        manager.platform_infos_map_.erase(kPlatformKey);
+    }
+
+    static void SetPlatform(const std::string& shortSoc, const std::string& arch)
+    {
+        auto& manager = fe::PlatformInfoManager::Instance();
+        fe::PlatformInfo platformInfo;
+        platformInfo.soc_info.ai_core_cnt = 48;
+        platformInfo.str_info.short_soc_version = shortSoc;
+        manager.platform_info_map_[kPlatformKey] = platformInfo;
+
+        fe::PlatFormInfos platformInfos;
+        ASSERT_TRUE(platformInfos.Init());
+        if (!arch.empty()) {
+            std::map<std::string, std::string> version{{"NpuArch", arch}};
+            platformInfos.SetPlatformRes("version", version);
+        }
+        manager.platform_infos_map_[kPlatformKey] = platformInfos;
+    }
+
+    static void CheckPlatformFusion(Status expectedStatus);
 
     static void SetInputNodeOutputDesc(es::EsTensorHolder& input, const Shape& shape, DataType dtype)
     {
@@ -275,6 +301,10 @@ protected:
         }
         return true;
     }
+
+private:
+    fe::OptionalInfo savedLegacyOptions_;
+    fe::OptionalInfos savedOptions_;
 };
 
 TEST_F(AddRmsNormDynamicQuantV2FusionPassTest, patternTest)
@@ -419,23 +449,15 @@ TEST_F(AddRmsNormDynamicQuantV2FusionPassTest, fusionFp16Int4SuccessWithInt4)
     EXPECT_EQ(findFused, true);
 }
 
-TEST_F(AddRmsNormDynamicQuantV2FusionPassTest, fusion950Success)
+void AddRmsNormDynamicQuantV2FusionPassTest::CheckPlatformFusion(Status expectedStatus)
 {
-    fe::PlatformInfo platformInfo;
-    fe::OptionalInfo optiCompilationInfo;
-    platformInfo.soc_info.ai_core_cnt = 64;
-    platformInfo.str_info.short_soc_version = "Ascend950";
-    optiCompilationInfo.soc_version = "Ascend950";
-    fe::PlatformInfoManager::Instance().platform_info_map_["Ascend950"] = platformInfo;
-    fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optiCompilationInfo);
-
     std::vector<int64_t> dimsX{1, 64, 256};
     std::vector<int64_t> dimsGamma{256};
     Shape shapeX(dimsX);
     Shape shapeGamma(dimsGamma);
     Shape shapeSmooth(dimsGamma);
 
-    auto graphBuilder = es::EsGraphBuilder("addrmsnorm_dynamic_quant_v2_950_test");
+    auto graphBuilder = es::EsGraphBuilder("addrmsnorm_dynamic_quant_v2_platform_test");
     auto x1 = graphBuilder.CreateInput(0, "x1", DT_FLOAT16, FORMAT_ND, shapeX.GetDims());
     auto x2 = graphBuilder.CreateInput(1, "x2", DT_FLOAT16, FORMAT_ND, shapeX.GetDims());
     auto gamma = graphBuilder.CreateInput(2, "gamma", DT_FLOAT16, FORMAT_ND, shapeGamma.GetDims());
@@ -455,10 +477,12 @@ TEST_F(AddRmsNormDynamicQuantV2FusionPassTest, fusion950Success)
 
     std::shared_ptr<Graph> graph = graphBuilder.BuildAndReset(
         {dynamicQuantOut1.y, castY, addRmsNormOut.y, addRmsNormOut.x, dynamicQuantOut1.scale});
+    ASSERT_NE(graph, nullptr);
     CustomPassContext passContext;
+    passContext.SetPassName("AddRmsNormDynamicQuantV2FusionPass");
     ops::AddRmsNormDynamicQuantV2FusionPass pass;
     Status status = pass.Run(graph, passContext);
-    EXPECT_EQ(status, SUCCESS);
+    EXPECT_EQ(status, expectedStatus);
 
     bool findFused = false;
     for (auto node : graph->GetAllNodes()) {
@@ -468,49 +492,70 @@ TEST_F(AddRmsNormDynamicQuantV2FusionPassTest, fusion950Success)
             findFused = true;
         }
     }
-    EXPECT_EQ(findFused, true);
+    EXPECT_EQ(findFused, expectedStatus == SUCCESS);
+}
+
+TEST_F(AddRmsNormDynamicQuantV2FusionPassTest, fusion950Success)
+{
+    SetPlatform("Ascend950", "3510");
+    CheckPlatformFusion(SUCCESS);
+}
+
+TEST_F(AddRmsNormDynamicQuantV2FusionPassTest, fusion350Success)
+{
+    SetPlatform("Ascend350", "3510");
+    CheckPlatformFusion(SUCCESS);
+}
+
+TEST_F(AddRmsNormDynamicQuantV2FusionPassTest, fusion960DTSuccess)
+{
+    SetPlatform("Ascend960DT", "9201");
+    CheckPlatformFusion(SUCCESS);
+}
+
+TEST_F(AddRmsNormDynamicQuantV2FusionPassTest, fusion960PRSuccess)
+{
+    SetPlatform("Ascend960PR", "9202");
+    CheckPlatformFusion(SUCCESS);
+}
+
+TEST_F(AddRmsNormDynamicQuantV2FusionPassTest, fusionWithNpuArchOnly)
+{
+    SetPlatform("Ascend350", "3510");
+    fe::PlatformInfoManager::Instance().platform_info_map_.erase(kPlatformKey);
+    CheckPlatformFusion(SUCCESS);
+}
+
+TEST_F(AddRmsNormDynamicQuantV2FusionPassTest, fusion910BWithLegacyOnly)
+{
+    fe::PlatformInfoManager::Instance().platform_infos_map_.erase(kPlatformKey);
+    CheckPlatformFusion(SUCCESS);
 }
 
 TEST_F(AddRmsNormDynamicQuantV2FusionPassTest, unsupportedPlatformFail)
 {
-    fe::PlatformInfo platformInfo;
-    fe::OptionalInfo optiCompilationInfo;
-    platformInfo.soc_info.ai_core_cnt = 48;
-    platformInfo.str_info.short_soc_version = "Ascend910_93";
-    optiCompilationInfo.soc_version = "Ascend910_93";
-    fe::PlatformInfoManager::Instance().platform_info_map_["Ascend910_93"] = platformInfo;
-    fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optiCompilationInfo);
+    SetPlatform("Ascend910_93", "2201");
+    CheckPlatformFusion(GRAPH_NOT_CHANGED);
+}
 
-    std::vector<int64_t> dimsX{1, 32, 256};
-    std::vector<int64_t> dimsGamma{256};
-    Shape shapeX(dimsX);
-    Shape shapeGamma(dimsGamma);
-    Shape shapeSmooth(dimsGamma);
+TEST_F(AddRmsNormDynamicQuantV2FusionPassTest, unsupportedNpuArchFail)
+{
+    SetPlatform("Ascend950", "5102");
+    CheckPlatformFusion(GRAPH_NOT_CHANGED);
+}
 
-    auto graphBuilder = es::EsGraphBuilder("addrmsnorm_dynamic_quant_v2_platform_fail");
-    auto x1 = graphBuilder.CreateInput(0, "x1", DT_FLOAT16, FORMAT_ND, shapeX.GetDims());
-    auto x2 = graphBuilder.CreateInput(1, "x2", DT_FLOAT16, FORMAT_ND, shapeX.GetDims());
-    auto gamma = graphBuilder.CreateInput(2, "gamma", DT_FLOAT16, FORMAT_ND, shapeGamma.GetDims());
-    auto smooth1 = graphBuilder.CreateInput(3, "smooth1", DT_FLOAT16, FORMAT_ND, shapeSmooth.GetDims());
-    auto addRmsNormOut = BuildAddRmsNormNode(graphBuilder, x1, x2, gamma);
-    auto castY = es::Cast(addRmsNormOut.y, DT_FLOAT);
-    auto dynamicQuantOut1 = BuildDynamicQuantNode(graphBuilder, addRmsNormOut.y, smooth1,
-                                                  static_cast<int64_t>(DT_INT8));
+TEST_F(AddRmsNormDynamicQuantV2FusionPassTest, missingNpuArchFail)
+{
+    SetPlatform("Ascend950", "");
+    CheckPlatformFusion(GRAPH_NOT_CHANGED);
+}
 
-    SetInputNodeOutputDesc(x1, shapeX, DT_FLOAT16);
-    SetInputNodeOutputDesc(x2, shapeX, DT_FLOAT16);
-    SetInputNodeOutputDesc(gamma, shapeGamma, DT_FLOAT16);
-    SetInputNodeOutputDesc(smooth1, shapeSmooth, DT_FLOAT16);
-    SetAddRmsNormDescs(*addRmsNormOut.y.GetProducer(), shapeX, shapeGamma, DT_FLOAT16);
-    SetCastDescs(*castY.GetProducer(), shapeX, DT_FLOAT16);
-    SetDynamicQuantDescs(*dynamicQuantOut1.y.GetProducer(), shapeX, DT_FLOAT16, true, shapeSmooth, DT_INT8);
-
-    std::shared_ptr<Graph> graph = graphBuilder.BuildAndReset(
-        {dynamicQuantOut1.y, castY, addRmsNormOut.y, addRmsNormOut.x, dynamicQuantOut1.scale});
-    CustomPassContext passContext;
-    ops::AddRmsNormDynamicQuantV2FusionPass pass;
-    Status status = pass.Run(graph, passContext);
-    EXPECT_EQ(status, GRAPH_NOT_CHANGED);
+TEST_F(AddRmsNormDynamicQuantV2FusionPassTest, missingPlatformInfoFail)
+{
+    auto& manager = fe::PlatformInfoManager::Instance();
+    manager.platform_info_map_.erase(kPlatformKey);
+    manager.platform_infos_map_.erase(kPlatformKey);
+    CheckPlatformFusion(GRAPH_NOT_CHANGED);
 }
 
 TEST_F(AddRmsNormDynamicQuantV2FusionPassTest, unsupportedDtypeFail)
