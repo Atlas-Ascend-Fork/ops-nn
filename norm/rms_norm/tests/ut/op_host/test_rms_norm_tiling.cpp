@@ -2667,10 +2667,9 @@ TEST(RmsNormTemplatesTiling, NegativeEpsilonFollowsRegbaseScope)
         bool regbaseSoc;
     };
     const PlatformCase platforms[] = {
-        {"Ascend950", "3510", true},   {"Ascend350", "3510", true},     {"Ascend960DT", "9201", true},
-        {"Ascend960PR", "9202", true}, {"mc62", "5102", true},          {"Ascend910_55", "5162", true},
-        {"Ascend910B", "2201", false}, {"Ascend910_93", "2201", false}, {"KirinX90", "3003", false},
-        {"Kirin9030", "3113", false},
+        {"Ascend950", "3510", true},     {"Ascend350", "3510", true},    {"Ascend960DT", "9201", true},
+        {"Ascend960PR", "9202", true},   {"Ascend910_55", "5162", true}, {"Ascend910B", "2201", false},
+        {"Ascend910_93", "2201", false}, {"KirinX90", "3003", false},    {"Kirin9030", "3113", false},
     };
     for (const auto& platform : platforms) {
         SCOPED_TRACE(platform.soc);

@@ -41,8 +41,8 @@ constexpr int IDX_2 = 2;
 constexpr int64_t MIN_X_DIM_NUM = 1;
 constexpr int64_t MAX_X_DIM_NUM = 7;
 
-static bool CheckNotNull(const aclTensor* x, const aclTensor* gamma, aclTensor* yOut, aclTensor* scaleOut,
-                         bool outputRstd, aclTensor* rstdOut)
+static bool CheckNotNull(const aclTensor* x, const aclTensor* gamma, const aclTensor* yOut, const aclTensor* scaleOut,
+                         bool outputRstd, const aclTensor* rstdOut)
 {
     OP_CHECK_NULL(x, return false);
     OP_CHECK_NULL(gamma, return false);
@@ -96,7 +96,8 @@ static aclnnStatus CheckDtype(const aclTensor* x, const aclTensor* gamma, const 
     return ACLNN_SUCCESS;
 }
 
-static aclnnStatus CheckOutputDtype(aclTensor* yOut, aclTensor* scaleOut, bool outputRstd, aclTensor* rstdOut)
+static aclnnStatus CheckOutputDtype(const aclTensor* yOut, const aclTensor* scaleOut, bool outputRstd,
+                                    const aclTensor* rstdOut)
 {
     if (yOut->GetDataType() != Ops::NN::DT_HIFLOAT4) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "y dtype should be HIFLOAT4, but got %s.",

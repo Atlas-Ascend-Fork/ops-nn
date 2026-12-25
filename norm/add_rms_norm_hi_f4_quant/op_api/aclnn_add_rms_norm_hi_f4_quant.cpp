@@ -42,8 +42,8 @@ constexpr int IDX_3 = 3;
 constexpr int64_t MIN_X_DIM_NUM = 1;
 constexpr int64_t MAX_X_DIM_NUM = 7;
 
-static bool CheckNotNull(const aclTensor* x1, const aclTensor* x2, const aclTensor* gamma, aclTensor* yOut,
-                         aclTensor* xOut, aclTensor* scaleOut, bool outputRstd, aclTensor* rstdOut)
+static bool CheckNotNull(const aclTensor* x1, const aclTensor* x2, const aclTensor* gamma, const aclTensor* yOut,
+                         const aclTensor* xOut, const aclTensor* scaleOut, bool outputRstd, const aclTensor* rstdOut)
 {
     OP_CHECK_NULL(x1, return false);
     OP_CHECK_NULL(x2, return false);
@@ -104,8 +104,8 @@ static aclnnStatus CheckDtype(const aclTensor* x1, const aclTensor* x2, const ac
     return ACLNN_SUCCESS;
 }
 
-static aclnnStatus CheckOutputDtype(const aclTensor* x1, aclTensor* yOut, aclTensor* xOut, aclTensor* scaleOut,
-                                    bool outputRstd, aclTensor* rstdOut)
+static aclnnStatus CheckOutputDtype(const aclTensor* x1, const aclTensor* yOut, const aclTensor* xOut,
+                                    const aclTensor* scaleOut, bool outputRstd, const aclTensor* rstdOut)
 {
     const DataType xDtype = x1->GetDataType();
     if (yOut->GetDataType() != Ops::NN::DT_HIFLOAT4) {
