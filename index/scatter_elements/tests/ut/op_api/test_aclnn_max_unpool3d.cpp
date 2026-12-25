@@ -153,6 +153,23 @@ TEST_F(l2_max_unpool3d_test, case_0_tensor)
     EXPECT_EQ(aclRet, ACL_SUCCESS);
 }
 
+TEST_F(l2_max_unpool3d_test, case_out_ref_non_contiguous)
+{
+    auto self_desc = TensorDesc({1, 1, 2, 2, 2}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto indices_desc = TensorDesc({1, 1, 2, 2, 2}, ACL_INT64, ACL_FORMAT_ND).ValueRange(0, 8);
+    auto output_szie = IntArrayDesc(vector<int64_t>{2, 2, 2});
+    auto stride = IntArrayDesc(vector<int64_t>{1, 1, 1});
+    auto padding = IntArrayDesc(vector<int64_t>{0, 0, 0});
+    auto out_desc = TensorDesc({1, 1, 2, 2, 2}, ACL_FLOAT, ACL_FORMAT_ND, {8, 8, 4, 1, 2}, 0, {1, 1, 2, 2, 2});
+
+    auto ut = OP_API_UT(aclnnMaxUnpool3d, INPUT(self_desc, indices_desc, output_szie, stride, padding),
+                        OUTPUT(out_desc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
 TEST_F(l2_max_unpool3d_test, case_neg1_tensor)
 {
     auto self_desc = TensorDesc({1, -1, 2, 2}, ACL_FLOAT, ACL_FORMAT_ND);

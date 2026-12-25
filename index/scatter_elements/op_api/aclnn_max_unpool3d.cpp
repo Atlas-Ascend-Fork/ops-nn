@@ -22,7 +22,6 @@
 #include "opdev/op_executor.h"
 #include "opdev/op_log.h"
 #include "opdev/shape_utils.h"
-#include "opdev/tensor_view_utils.h"
 #include "aclnn_kernels/common/op_error_check.h"
 #include "op_api/op_api_def_nn.h"
 #include "op_api/level2_base_nn.h"
@@ -54,12 +53,6 @@ static inline bool CheckNotNull(const aclTensor* self, const aclTensor* indices,
     OP_CHECK_NULL(stride, return false);
     OP_CHECK_NULL(padding, return false);
     OP_CHECK_NULL(outRef, return false);
-    return true;
-}
-
-static inline bool CheckOutContiguous(const aclTensor* outRef)
-{
-    OP_CHECK(op::IsContiguous(outRef), OP_LOGE(ACLNN_ERR_PARAM_INVALID, "outRef must be contiguous"), return false);
     return true;
 }
 
@@ -137,22 +130,19 @@ static inline aclnnStatus CheckParams(const aclTensor* self, const aclTensor* in
     // 1. 检查参数是否为空指针
     CHECK_RET(CheckNotNull(self, indices, outputSize, stride, padding, outRef), ACLNN_ERR_PARAM_NULLPTR);
 
-    // 2. 检查out是否连续张量
-    CHECK_RET(CheckOutContiguous(outRef), ACLNN_ERR_PARAM_INVALID);
-
-    // 3. 检查输入的数据类型是否在API支持的数据类型范围之内，需要根据api定义校验
+    // 2. 检查输入的数据类型是否在API支持的数据类型范围之内，需要根据api定义校验
     CHECK_RET(CheckDtypeValid(self, indices, outRef), ACLNN_ERR_PARAM_INVALID);
 
-    // 4. 检查输入的self和indices的shape
+    // 3. 检查输入的self和indices的shape
     CHECK_RET(CheckShape(self, indices), ACLNN_ERR_PARAM_INVALID);
 
-    // 5. 校验输入self的元素值是否小于0
+    // 4. 校验输入self的元素值是否小于0
     CHECK_RET(CheckInputNullTensorMaxUnPool3D(self), ACLNN_ERR_PARAM_INVALID);
 
-    // 6. 检查输入的outputSize, stride, padding的size大小及元素值大小
+    // 5. 检查输入的outputSize, stride, padding的size大小及元素值大小
     CHECK_RET(CheckIntArrayShapeMaxUnPool3D(self, outputSize, stride, padding), ACLNN_ERR_PARAM_INVALID);
 
-    // 7. 校验out的shape是否合法
+    // 6. 校验out的shape是否合法
     CHECK_RET(CheckOutShape(self, outputSize, outRef), ACLNN_ERR_PARAM_INVALID);
     return ACLNN_SUCCESS;
 }
