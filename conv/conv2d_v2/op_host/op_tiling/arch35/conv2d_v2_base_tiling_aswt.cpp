@@ -122,7 +122,7 @@ void Conv2dBaseTiling::SetAWSTTilingdata(vector<tailRegion>& tailRegions, uint64
         tailRegionOrgM[j] = tailRegions[j].oriM;
         tailRegionOrgN[j] = tailRegions[j].oriN;
         tailRegionBatchTailNs[j] = tailRegions[j].tailOriN % minAdaptBaseN;
-        if (tailRegionBatchTailNs[j] == 0)
+        if (tailRegions[j].tailBatch != 0 && tailRegionBatchTailNs[j] == 0)
             tailRegionBatchTailNs[j] = minAdaptBaseN;
     }
 

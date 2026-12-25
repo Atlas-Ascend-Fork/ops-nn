@@ -309,6 +309,10 @@ __aicore__ inline void OptGroupVecInit(Intf* self)
 {
     self->ctx.vecId = GetSubBlockIdx();
 
+    if constexpr (VEC_NUM == SINGLE_VEC_CORE) {
+        self->ctx.pingPongFlag = 0;
+    }
+
     self->ctx.singleCoreCi = self->ctx.convTilingData->singleCoreCi;
     self->ctx.singleCoreCo = self->ctx.convTilingData->singleCoreCo;
     self->ctx.singleGroups = self->ctx.convTilingData->singleCoreGroups;

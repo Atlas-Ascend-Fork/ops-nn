@@ -132,7 +132,8 @@ __aicore__ inline void CalcTailRegionParams(const Ops::NN::Conv2dV2::Conv2DTilin
                          convTilingData.cout - (curN + 1) * convTilingData.adaptBaseN :
                          0;
         if constexpr (regionType < TAIL_REGION2) {
-            if (curCuts >= convTilingData.tailRegionCuts[regionType] - mCuts) {
+            if (curCuts >= convTilingData.tailRegionCuts[regionType] - mCuts &&
+                convTilingData.tailRegionBatchTailNs[regionType] != 0) {
                 uint32_t tailNs = convTilingData.tailRegionBatchTailNs[regionType];
                 uint32_t curNStart = curN * convTilingData.adaptBaseN;
                 curNOffset = convTilingData.cout > curNStart + tailNs ? convTilingData.cout - curNStart - tailNs : 0;
@@ -145,7 +146,8 @@ __aicore__ inline void CalcTailRegionParams(const Ops::NN::Conv2dV2::Conv2DTilin
     params.singleBlockN = curN == nCuts - 1 ? adaptTailBaseN : convTilingData.adaptBaseN;
 
     if constexpr (regionType < TAIL_REGION2) {
-        if (curCuts >= convTilingData.tailRegionCuts[regionType] - mCuts) {
+        if (curCuts >= convTilingData.tailRegionCuts[regionType] - mCuts &&
+            convTilingData.tailRegionBatchTailNs[regionType] != 0) {
             params.singleBlockN = convTilingData.tailRegionBatchTailNs[regionType];
         }
     }

@@ -199,7 +199,9 @@ __aicore__ inline void OptGroupIterInit(Intf* self)
     self->ctx.innerIter = 0;
     self->ctx.outerIter = 0;
     self->ctx.loadUB2L1Iter = 0;
-    self->ctx.pingPongFlag = self->ctx.vecId == 0 ? 0 : self->ctx.bL1LoadTimes % DOUBLE_BUF;
+    if constexpr (VEC_NUM != SINGLE_VEC_CORE) {
+        self->ctx.pingPongFlag = self->ctx.vecId == 0 ? 0 : self->ctx.bL1LoadTimes % DOUBLE_BUF;
+    }
     OptGroupUpdateLoopN<Intf>(self);
     if (!self->iterateMFirstRT) {
         OptGroupUpdateLoopInner<Intf>(self);
