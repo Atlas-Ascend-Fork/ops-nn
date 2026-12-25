@@ -16,7 +16,6 @@
 #define OPS_BUILT_IN_OP_PROTO_INC_LOG_SOFTMAX_V2_OPS_H_
 
 #include "graph/operator_reg.h"
-#include "nn_norm.h"
 namespace ge {
 /**
 *@brief Computes log softmax activations .
