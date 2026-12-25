@@ -18,7 +18,7 @@
     mean_out     = (1 − momentum) · mean + momentum · batch_mean
     var_out      = (1 − momentum) · variance + momentum · stat_var · count/(count−1)
 
-通路：kernel、aclnnSyncBatchNormGatherStats。
+通路：kernel、aclnnSyncBatchNormGatherStats、torch_npu.batch_norm_gather_stats_update（e2e）。
 dtype：FLOAT16 / BF16 / FLOAT，sample_count 为 INT32。
 """
 
@@ -29,9 +29,15 @@ __spec__ = {
     "sync_batch_norm_gather_stats": "GatherStatsKernelSpec",
     "SyncBatchNormGatherStats": "GatherStatsKernelSpec",
     "aclnnSyncBatchNormGatherStats": "AclnnGatherStatsTestSpec",
+    "torch_npu.batch_norm_gather_stats_update": "TorchBatchNormGatherStatsUpdateSpec",
 }
 
-__golden__ = {"kernel": {"sync_batch_norm_gather_stats": "gather_stats_golden"}}
+__golden__ = {
+    "kernel": {"sync_batch_norm_gather_stats": "gather_stats_golden"},
+    "e2e": {
+        "torch_npu.batch_norm_gather_stats_update": "batch_norm_gather_stats_update_e2e_golden"
+    },
+}
 
 _TORCH_DTYPE = {
     "float32": torch.float32,
@@ -94,13 +100,14 @@ def _count_all(sample_count):
     return int(sc.to(torch.int64).sum().item())
 
 
-def _gather_stats(
-    total_sum, total_square_sum, sample_count, mean, variance, momentum, eps
-):
+def _batch_mean_invstd(total_sum, total_square_sum, sample_count, eps):
+    """计算 batchMean 与 batchInvstd（float32 域），与 momentum/running 统计无关。
+
+    返回 (stat_mean, batch_invstd, stat_var, count)，其中 stat_var 与 count 供
+    后续 running 统计的动量更新复用。
+    """
     ts = _as_torch(total_sum).to(torch.float32)
     tss = _as_torch(total_square_sum).to(torch.float32)
-    rm = _as_torch(mean).to(torch.float32)
-    rv = _as_torch(variance).to(torch.float32)
 
     # total_sum / total_square_sum 为各设备的通道部分和（形状 (WS, C) 或 (C,)），先按设备维求和
     if ts.dim() > 1:
@@ -112,6 +119,17 @@ def _gather_stats(
     stat_mean = ts * reci
     stat_var = tss * reci - stat_mean * stat_mean
     batch_invstd = 1.0 / torch.sqrt(stat_var + eps)
+    return stat_mean, batch_invstd, stat_var, cnt_t
+
+
+def _gather_stats(
+    total_sum, total_square_sum, sample_count, mean, variance, momentum, eps
+):
+    rm = _as_torch(mean).to(torch.float32)
+    rv = _as_torch(variance).to(torch.float32)
+    stat_mean, batch_invstd, stat_var, cnt_t = _batch_mean_invstd(
+        total_sum, total_square_sum, sample_count, eps
+    )
     new_mean = rm * (1.0 - momentum) + stat_mean * momentum
     new_var = rv * (1.0 - momentum) + stat_var * (cnt_t / (cnt_t - 1.0) * momentum)
     return [stat_mean, batch_invstd, new_mean, new_var]
@@ -217,6 +235,78 @@ class AclnnGatherStatsTestSpec:
         return [_cast_result(o, out_dtype) for o in outs]
 
     third_party = {"torch": ThirdPartyImpl}
+    tolerance = GatherStatsKernelSpec.tolerance
+
+
+def batch_norm_gather_stats_update_e2e_golden(
+    input, mean, invstd, running_mean, running_var, momentum, eps, counts, **kwargs
+):
+    """torch_npu.batch_norm_gather_stats_update e2e golden，返回
+    (batch_mean, batch_invstd)。
+
+    接口签名（op_plugin/torch_npu）：
+        batch_norm_gather_stats_update(Tensor input, Tensor mean, Tensor invstd,
+            Tensor? running_mean, Tensor? running_var, float momentum,
+            float eps, Tensor counts) -> (Tensor, Tensor)
+    注意：schema 中第 2 / 3 个参数名（mean / invstd）实为各 device 的通道和
+    totalSum 与通道平方和 totalSquareSum；input 仅用于确定通道数。
+    running_mean / running_var / momentum 用于 in-place 回写 running 统计，不在
+    返回的 (Tensor, Tensor) 内，故本 golden 只返回输出的两个 Tensor。
+    返回值只依赖 totalSum / totalSquareSum / counts / eps：
+        batchMean   = Σ totalSum / Σ counts
+        batchInvstd = 1 / sqrt(Σ totalSquareSum / Σ counts − batchMean² + eps)
+    """
+    eps_f = _attr_float({"eps": eps}, "eps", _DEFAULT_EPS)
+    stat_mean, batch_invstd, _, _ = _batch_mean_invstd(mean, invstd, counts, eps_f)
+
+    out_dtype = _resolve_out_dtype(kwargs, None)
+    if out_dtype is None:
+        s = _as_torch(mean)
+        out_dtype = s.dtype if s is not None else torch.float32
+
+    return [
+        _cast_result(stat_mean, out_dtype),
+        _cast_result(batch_invstd, out_dtype),
+    ]
+
+
+class TorchGatherStatsThirdParty:
+    """torch 三方参考（e2e 形态）：参数顺序同 torch_npu.batch_norm_gather_stats_update。"""
+
+    def __init__(self, **kwargs):
+        pass
+
+    def __call__(
+        self,
+        input,
+        mean,
+        invstd,
+        running_mean,
+        running_var,
+        momentum,
+        eps,
+        counts,
+        **kwargs,
+    ):
+        return batch_norm_gather_stats_update_e2e_golden(
+            input,
+            mean,
+            invstd,
+            running_mean,
+            running_var,
+            momentum,
+            eps,
+            counts,
+            **kwargs,
+        )
+
+
+class TorchBatchNormGatherStatsUpdateSpec:
+    """torch_npu.batch_norm_gather_stats_update e2e 流程，返回
+    (batch_mean, batch_invstd)。"""
+
+    golden = staticmethod(batch_norm_gather_stats_update_e2e_golden)
+    third_party = {"torch": TorchGatherStatsThirdParty}
     tolerance = GatherStatsKernelSpec.tolerance
 
 

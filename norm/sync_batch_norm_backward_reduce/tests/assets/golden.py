@@ -16,7 +16,7 @@
     sum_dy_xmu = tmp
     y          = tmp · invstd
 
-通路：kernel、aclnnBatchNormReduceBackward。
+通路：kernel、aclnnBatchNormReduceBackward、torch.batch_norm_backward_reduce（e2e）。
 dtype：FLOAT16 / BF16 / FLOAT。
 """
 
@@ -27,9 +27,15 @@ __spec__ = {
     "sync_batch_norm_backward_reduce": "ReduceKernelSpec",
     "SyncBatchNormBackwardReduce": "ReduceKernelSpec",
     "aclnnBatchNormReduceBackward": "AclnnReduceTestSpec",
+    "torch.batch_norm_backward_reduce": "TorchBatchNormBackwardReduceSpec",
 }
 
-__golden__ = {"kernel": {"sync_batch_norm_backward_reduce": "reduce_golden"}}
+__golden__ = {
+    "kernel": {"sync_batch_norm_backward_reduce": "reduce_golden"},
+    "e2e": {
+        "torch.batch_norm_backward_reduce": "batch_norm_backward_reduce_e2e_golden"
+    },
+}
 
 _TORCH_DTYPE = {
     "float32": torch.float32,
@@ -56,7 +62,7 @@ def _resolve_out_dtype(kwargs, fallback=None):
     declared = kwargs.get("tensor_dtypes")
     if declared:
         name = (
-            _first_dtype_name(declared[-1])
+            _first_dtype_name(declared[0])
             if isinstance(declared, (list, tuple))
             else _first_dtype_name(declared)
         )
@@ -88,6 +94,40 @@ def _cast_result(result, out_dtype):
     if out_dtype is None or result.dtype == out_dtype:
         return result
     return result.to(out_dtype)
+
+
+def _reduce_backward_stats(grad_out, input, mean, invstd):
+    """从原始 grad_out / input 归约出 4 个量（float32 域）。
+
+    顺序：sumDy, sumDyXmu, gradWeight, gradBias。BN 通道维是 dim=1，归约掉
+    除通道外的所有维；1D 输入不归约。
+    """
+    g = _as_torch(grad_out).to(torch.float32)
+    x = _as_torch(input).to(torch.float32)
+    m = _as_torch(mean).to(torch.float32)
+    v = _as_torch(invstd).to(torch.float32)
+
+    dims = tuple(d for d in range(g.dim()) if d != 1) if g.dim() >= 2 else None
+    sum_dy = g.sum(dim=dims)
+    sum_dy_xmu = (g * x).sum(dim=dims) - m * sum_dy
+    return [sum_dy, sum_dy_xmu, sum_dy_xmu * v, sum_dy]
+
+
+def _flag_bool(value):
+    """把 input_g / weight_g / bias_g 布尔标量统一成 bool。"""
+    if value is None:
+        return False
+    if isinstance(value, str):
+        return value.strip().lower() in ("1", "true", "yes")
+    if hasattr(value, "item"):
+        try:
+            value = value.item()
+        except (ValueError, TypeError):
+            pass
+    try:
+        return bool(value)
+    except (ValueError, TypeError):
+        return False
 
 
 class ThirdPartyImpl:
@@ -148,27 +188,93 @@ class AclnnReduceTestSpec:
         """TTK 按 aclnn 接口顺序把全部参数作为位置参数传入，这里逐位解析。"""
         a = list(args)
         gradOut, input, mean, invstd = a[0], a[1], a[2], a[3]
-        g = _as_torch(gradOut).to(torch.float32)
-        x = _as_torch(input).to(torch.float32)
-        m = _as_torch(mean).to(torch.float32)
-        v = _as_torch(invstd).to(torch.float32)
-        # BN 的通道维是 dim=1，归约掉除通道外的所有维
-        # 通道维位置按输入维度决定：4D 为 dim=1；3D 为 dim=1；2D 为 dim=1；1D 不归约
-        if g.dim() >= 2:
-            dims = tuple(d for d in range(g.dim()) if d != 1)
-        else:
-            dims = None
-        sum_dy = g.sum(dim=dims)
-        sum_dx = (g * x).sum(dim=dims)
-        sum_dy_xmu = sum_dx - m * sum_dy
-        out_dtype = _resolve_out_dtype(kwargs, None)
         # aclnn 的 4 个输出张量可能部分为 None（如 biasG=False 时 gradBias 缺省），
-        # 只返回实际存在的输出，数量与 aclnn 声明一致
-        candidates = [sum_dy, sum_dy_xmu, sum_dy_xmu * v, sum_dy]
-        present = [i for i in range(4) if not (8 + i < len(a) and a[8 + i] is None)]
-        return [_cast_result(candidates[i], out_dtype) for i in present]
+        # 按输出槽位对齐返回（缺失位 None），且各输出按自身声明的 dtype 舍入。
+        candidates = _reduce_backward_stats(gradOut, input, mean, invstd)
+        present = {i for i in range(4) if 8 + i < len(a) and a[8 + i] is not None}
+        results = []
+        for i in range(4):
+            if i not in present:
+                results.append(None)
+                continue
+            out_t = a[8 + i]
+            out_dt = (
+                out_t.dtype
+                if isinstance(out_t, torch.Tensor)
+                else _resolve_out_dtype(kwargs, None)
+            )
+            results.append(_cast_result(candidates[i], out_dt))
+        return results
 
     third_party = {"torch": ThirdPartyImpl}
+    tolerance = ReduceKernelSpec.tolerance
+
+
+def batch_norm_backward_reduce_e2e_golden(
+    grad_out, input, mean, invstd, weight, input_g, weight_g, bias_g, **kwargs
+):
+    """torch.batch_norm_backward_reduce e2e golden，返回 4 输出
+    (sum_dy, sum_dy_xmu, grad_weight, grad_bias)。
+
+    接口签名（op_plugin/torch）：
+        batch_norm_backward_reduce(Tensor grad_out, Tensor input, Tensor mean,
+            Tensor invstd, Tensor? weight, bool input_g, bool weight_g,
+            bool bias_g) -> (Tensor, Tensor, Tensor, Tensor)
+    该层从原始 grad_out / input 自行归约（float32 域）：
+        sumDy      = Σ grad_out
+        sumDyXmu   = Σ grad_out·input − mean·Σ grad_out
+        gradWeight = sumDyXmu · invstd
+        gradBias   = sumDy
+    weight 仅做 dtype/format/shape 校验，不参与计算。input_g / weight_g / bias_g
+    控制对应输出是否有效：input_g → sumDy/sumDyXmu，weight_g → gradWeight，
+    bias_g → gradBias；缺省（False）时该输出为未定义（None）。
+    """
+    ig = _flag_bool(input_g)
+    wg = _flag_bool(weight_g)
+    bg = _flag_bool(bias_g)
+    flags = [ig, ig, wg, bg]
+
+    stats = _reduce_backward_stats(grad_out, input, mean, invstd)
+    # 输出 dtype 与 op_plugin 实现对齐：input(self) 与 mean 均为 fp16 时输出 fp16，
+    # 否则输出 fp32。用 CSV 声明的 tensor_dtypes（而非运行时张量 dtype）判断，
+    # 保证 golden 升精度（Promote）时仍得到与设备一致的输出 dtype。
+    declared = kwargs.get("tensor_dtypes")
+    if isinstance(declared, (list, tuple)) and len(declared) > 2:
+        input_dtype = _first_dtype_name(declared[1])
+        mean_dtype = _first_dtype_name(declared[2])
+    else:
+        x = _as_torch(input)
+        m = _as_torch(mean)
+        input_dtype = None if x is None else _first_dtype_name(str(x.dtype))
+        mean_dtype = None if m is None else _first_dtype_name(str(m.dtype))
+    out_dtype = (
+        torch.float16
+        if input_dtype == "float16" and mean_dtype == "float16"
+        else torch.float32
+    )
+
+    return [_cast_result(stats[i], out_dtype) if flags[i] else None for i in range(4)]
+
+
+class TorchReduceThirdParty:
+    """torch 三方参考（e2e 形态）：参数顺序同 torch.batch_norm_backward_reduce。"""
+
+    def __init__(self, **kwargs):
+        pass
+
+    def __call__(
+        self, grad_out, input, mean, invstd, weight, input_g, weight_g, bias_g, **kwargs
+    ):
+        return batch_norm_backward_reduce_e2e_golden(
+            grad_out, input, mean, invstd, weight, input_g, weight_g, bias_g, **kwargs
+        )
+
+
+class TorchBatchNormBackwardReduceSpec:
+    """torch.batch_norm_backward_reduce e2e 流程，4 输出。"""
+
+    golden = staticmethod(batch_norm_backward_reduce_e2e_golden)
+    third_party = {"torch": TorchReduceThirdParty}
     tolerance = ReduceKernelSpec.tolerance
 
 

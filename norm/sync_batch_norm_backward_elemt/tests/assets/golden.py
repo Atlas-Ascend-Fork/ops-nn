@@ -24,7 +24,7 @@ kernel 层直接收均值。float32 域计算，最后按输出 dtype 舍入。
     t7 = invstd * weight
     grad_input = t6 * t7
 
-通路：kernel、aclnnBatchNormElemtBackward。
+通路：kernel、aclnnBatchNormElemtBackward、torch.batch_norm_backward_elemt（e2e）。
 dtype：FLOAT16 / BF16 / FLOAT。
 """
 
@@ -35,9 +35,13 @@ __spec__ = {
     "sync_batch_norm_backward_elemt": "ElemtKernelSpec",
     "SyncBatchNormBackwardElemt": "ElemtKernelSpec",
     "aclnnBatchNormElemtBackward": "AclnnElemtTestSpec",
+    "torch.batch_norm_backward_elemt": "TorchBatchNormBackwardElemtSpec",
 }
 
-__golden__ = {"kernel": {"sync_batch_norm_backward_elemt": "elemt_golden"}}
+__golden__ = {
+    "kernel": {"sync_batch_norm_backward_elemt": "elemt_golden"},
+    "e2e": {"torch.batch_norm_backward_elemt": "batch_norm_backward_elemt_e2e_golden"},
+}
 
 _TORCH_DTYPE = {
     "float32": torch.float32,
@@ -105,7 +109,12 @@ def _elemt(grad_output, save_input, mean, invstd, weight, mean_dy, mean_dy_xmu):
     dyx = _as_torch(mean_dy_xmu)
 
     compute = torch.float32
-    g, x, m, v, w, dy, dyx = (t.to(compute) for t in (g, x, m, v, w, dy, dyx))
+    g, x, m, v, dy, dyx = (t.to(compute) for t in (g, x, m, v, dy, dyx))
+    if w is None:
+        ch = g.shape[1] if g.dim() > 1 else g.shape[0]
+        w = torch.ones(ch, dtype=compute)
+    else:
+        w = w.to(compute)
 
     # 通道维按第 1 维（NCHW）；若输入本身是 (C,) 则视为单通道
     dim = 1 if g.dim() > 1 else 0
@@ -226,6 +235,69 @@ class AclnnElemtTestSpec:
         return [_cast_result(result, out_dtype)]
 
     third_party = {"torch": ThirdPartyImpl}
+    tolerance = ElemtKernelSpec.tolerance
+
+
+def _counter_total(count):
+    """counter（各 device 样本数）元素求和得到总样本数。"""
+    cnt = _as_torch(count)
+    if cnt is None:
+        return torch.tensor(1.0)
+    cnt = cnt.to(torch.float32)
+    return cnt.sum() if cnt.numel() else torch.tensor(1.0)
+
+
+def batch_norm_backward_elemt_e2e_golden(
+    grad_out, input, mean, invstd, weight, sum_dy, sum_dy_xmu, count, **kwargs
+):
+    """torch.batch_norm_backward_elemt e2e golden，单输出 grad_input。
+
+    接口签名（op_plugin/torch）：
+        batch_norm_backward_elemt(Tensor grad_out, Tensor input, Tensor mean,
+            Tensor invstd, Tensor? weight, Tensor sum_dy, Tensor sum_dy_xmu,
+            Tensor count) -> Tensor
+    与 aclnn 层语义一致：sum_dy / sum_dy_xmu 为原始累加量，count 为各 device 的
+    样本数（元素和即总样本数），golden 先除以总样本数得到 mean_dy / mean_dy_xmu，
+    再按 elemnt 公式计算。weight 为可选参数，None 等价全 1。
+    """
+    x = _as_torch(input)
+
+    total = _counter_total(count)
+    dy = _as_torch(sum_dy)
+    dyx = _as_torch(sum_dy_xmu)
+    mean_dy = dy.to(torch.float32) / total
+    mean_dy_xmu = dyx.to(torch.float32) / total
+
+    if weight is None:
+        ch = int(x.shape[1] if x.dim() > 1 else x.shape[0])
+        weight = torch.ones(ch, dtype=torch.float32)
+
+    # grad_input 的 dtype 跟随 grad_out（算子契约），不能复用 _resolve_out_dtype 的
+    # tensor_dtypes[-1] 回退——本算子末位是 count（可为 float16/int32），与输出 dtype 无关。
+    out_dtype = _as_torch(grad_out).dtype
+    result = _elemt(grad_out, input, mean, invstd, weight, mean_dy, mean_dy_xmu)
+    return [_cast_result(result, out_dtype)]
+
+
+class TorchElemtThirdParty:
+    """torch 三方参考（e2e 形态）：参数顺序同 torch.batch_norm_backward_elemt。"""
+
+    def __init__(self, **kwargs):
+        pass
+
+    def __call__(
+        self, grad_out, input, mean, invstd, weight, sum_dy, sum_dy_xmu, count, **kwargs
+    ):
+        return batch_norm_backward_elemt_e2e_golden(
+            grad_out, input, mean, invstd, weight, sum_dy, sum_dy_xmu, count, **kwargs
+        )
+
+
+class TorchBatchNormBackwardElemtSpec:
+    """torch.batch_norm_backward_elemt e2e 流程，单输出 grad_input。"""
+
+    golden = staticmethod(batch_norm_backward_elemt_e2e_golden)
+    third_party = {"torch": TorchElemtThirdParty}
     tolerance = ElemtKernelSpec.tolerance
 
 

@@ -10,12 +10,10 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------
 
-"""GroupNormV2 golden：kernel/GEIR = group_norm_v2（numpy），aclnn = aclnnGroupNorm，
-无 e2e 注册。
+"""GroupNormV2 golden：kernel/GEIR = group_norm_v2（numpy）。
 
 x 通道为 dim[1]（与 data_format 属性取值无关）；gamma/beta 可选（缺省全 1/全 0）；
-支持 x fp16/bf16 + gamma/beta fp32 混合精度。mean/rstd 输出形状：
-kernel/aclnn/e2e 三条路径统一为 (N, group) 二维。"""
+支持 x fp16/bf16 + gamma/beta fp32 混合精度。mean/rstd 输出形状为 (N, group) 二维。"""
 
 import numpy as np
 import torch
@@ -27,7 +25,6 @@ except ImportError:  # pragma: no cover
 
 __spec__ = {
     "group_norm_v2": "GroupNormV2Spec",
-    "aclnnGroupNorm": "AclnnGroupNormSpec",
 }
 
 
@@ -184,86 +181,6 @@ class GroupNormV2Spec:
                 x, gamma, beta, n, c, hw, self.group, self.eps
             )
             return [y.to(y_dtype), mean.to(stat_dtype), rstd.to(stat_dtype)]
-
-    third_party = {"torch": ThirdPartyImpl}
-    tolerance = {
-        "float16": {"standard": "mix_tolerance"},
-        "bfloat16": {"standard": "mix_tolerance"},
-        "float32": {"standard": "mix_tolerance"},
-    }
-
-
-class AclnnGroupNormSpec:
-    """aclnn 流程：torch 入/出；mean/rstd 为 (N, group)。"""
-
-    def golden(
-        selfT,
-        gamma,
-        beta,
-        N,
-        C,
-        HxW,
-        group,
-        eps,
-        out=None,
-        meanOut=None,
-        rstdOut=None,
-        **kwargs,
-    ):
-        """参数跟随 aclnnGroupNormGetWorkspaceSize（不含 workspaceSize 与 executor）。"""
-        if selfT.numel() == 0:
-            dtype = selfT.dtype
-            dtypes = [
-                o.dtype if o is not None else dtype for o in (out, meanOut, rstdOut)
-            ]
-            stat_shape = (int(N), int(group))
-            return [
-                torch.zeros(tuple(selfT.shape), dtype=dtypes[0]),
-                torch.zeros(stat_shape, dtype=dtypes[1]),
-                torch.full(stat_shape, float("nan"), dtype=dtypes[2]),
-            ]
-        raw = [selfT] + [t for t in (gamma, beta) if t is not None]
-        compute = _compute_dtype(*raw)
-        xv = selfT.to(compute).reshape(int(N), int(C), int(HxW))
-        w = gamma.to(compute) if gamma is not None else None
-        b = beta.to(compute) if beta is not None else None
-
-        y, mean, rstd = _aten_group_norm(
-            xv, w, b, int(N), int(C), int(HxW), int(group), float(eps)
-        )
-        y = y.reshape(tuple(selfT.shape))
-
-        outputs = []
-        for result, o in zip((y, mean, rstd), (out, meanOut, rstdOut)):
-            if o is not None:
-                outputs.append(result.to(o.dtype))
-            else:
-                outputs.append(result)
-        return outputs
-
-    class ThirdPartyImpl:
-        """torch 三方标杆：N/C/HxW/group/eps 直传。"""
-
-        def __init__(self, *, N=1, C=1, HxW=1, group=1, eps=1e-5, **kwargs):
-            self.n, self.c, self.hw = int(N), int(C), int(HxW)
-            self.group, self.eps = int(group), float(eps)
-
-        def __call__(self, selfT, gamma=None, beta=None, **kwargs):
-            if selfT.numel() == 0:
-                stat_shape = (self.n, self.group)
-                return [
-                    torch.empty_like(selfT),
-                    torch.zeros(stat_shape, dtype=selfT.dtype, device=selfT.device),
-                    torch.full(
-                        stat_shape, float("nan"), dtype=selfT.dtype, device=selfT.device
-                    ),
-                ]
-            orig_dtype = selfT.dtype
-            selfT, gamma, beta = _unify_for_aten(selfT, gamma, beta)
-            y, mean, rstd = torch.ops.aten.native_group_norm(
-                selfT, gamma, beta, self.n, self.c, self.hw, self.group, self.eps
-            )
-            return [y.to(orig_dtype), mean.to(orig_dtype), rstd.to(orig_dtype)]
 
     third_party = {"torch": ThirdPartyImpl}
     tolerance = {

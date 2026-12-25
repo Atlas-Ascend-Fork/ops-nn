@@ -29,6 +29,7 @@ from en_dtypes import hifloat8
 
 __spec__ = {
     "add_rms_norm_quant_v2": "AddRmsNormQuantV2TestSpec",
+    "AddRmsNormQuantV2": "AddRmsNormQuantV2TestSpec",
     "aclnnAddRmsNormQuantV2": "AclnnAddRmsNormQuantV2TestSpec",
     "torch_npu.npu_add_rms_norm_quant": "TorchAddRmsNormQuantTestSpec",
     "torch.ops.npu.npu_add_rms_norm_quant": "TorchAddRmsNormQuantTestSpec",

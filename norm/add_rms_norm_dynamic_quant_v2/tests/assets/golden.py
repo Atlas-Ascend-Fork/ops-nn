@@ -32,6 +32,7 @@ import numpy as np
 
 __spec__ = {
     "add_rms_norm_dynamic_quant_v2": "NativeV2TestSpec",
+    "AddRmsNormDynamicQuantV2": "NativeV2TestSpec",
     "aclnnAddRmsNormDynamicQuantV2": "AclnnV2TestSpec",
 }
 

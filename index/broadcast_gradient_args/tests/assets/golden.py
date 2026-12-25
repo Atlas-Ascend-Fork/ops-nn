@@ -13,36 +13,25 @@
 import numpy as np
 import zlib
 
-try:
-    import tensorflow as tf
-    from tensorflow.python.ops import array_ops
-
-    tf.compat.v1.disable_eager_execution()
-    _HAS_TF = True
-except Exception:  # 无 TF 时回落到自实现
-    _HAS_TF = False
+import tensorflow as tf
+from tensorflow.python.ops import array_ops
 
 __spec__ = {
     "broadcast_gradient_args": "BroadcastGradientArgsKernelSpec",
     "BroadcastGradientArgs": "BroadcastGradientArgsKernelSpec",
     "aclnnBroadcastGradientArgs": "BroadcastGradientArgsAclnnSpec",
-}
-
-__golden__ = {
-    "kernel": {
-        "broadcast_gradient_args": "broadcast_gradient_args_golden",
-        "BroadcastGradientArgs": "broadcast_gradient_args_golden",
-    },
-    "aclnn": {
-        "aclnnBroadcastGradientArgs": "aclnn_broadcast_gradient_args_golden",
-    },
+    "tf.raw_ops.BroadcastGradientArgs": "BroadcastGradientArgsE2eSpec",
 }
 
 __input__ = {
     "kernel": {
         "broadcast_gradient_args": "broadcast_gradient_args_input",
         "BroadcastGradientArgs": "broadcast_gradient_args_input",
-    }
+    },
+    "e2e": {
+        "tf.raw_ops.BroadcastGradientArgs": "broadcast_gradient_args_e2e_input",
+        "tensorflow.raw_ops.BroadcastGradientArgs": "broadcast_gradient_args_e2e_input",
+    },
 }
 
 
@@ -51,63 +40,34 @@ def _to_numpy(t):
         return t
     try:
         return t.numpy()
-    except AttributeError:
-        return np.asarray(t)
+    except (AttributeError, NotImplementedError):
+        pass
+    # 符号化 TF 张量（图模式）：经 session 求值后返回 numpy
+    try:
+        import tensorflow as _tf
+
+        if isinstance(t, (_tf.Tensor, _tf.Variable)):
+            with _tf.compat.v1.Session() as sess:
+                return sess.run(t)
+    except Exception:
+        pass
+    return np.asarray(t)
 
 
-def _tf_broadcast_gradient_args(x1, x2):
+def _broadcast_gradient_args(x1, x2):
     """
     调用 tensorflow array_ops.broadcast_gradient_args 计算 golden。
     x1/x2 为 numpy.ndarray，返回 (y1, y2) 两个 numpy.ndarray，
     dtype 与输入保持一致。
     """
-    x1_tensor = tf.compat.v1.placeholder(shape=x1.shape, dtype=x1.dtype)
-    x2_tensor = tf.compat.v1.placeholder(shape=x2.shape, dtype=x2.dtype)
-    out = array_ops.broadcast_gradient_args(x1_tensor, x2_tensor)
-
-    with tf.compat.v1.Session() as sess:
+    graph = tf.Graph()
+    with graph.as_default():
+        x1_tensor = tf.compat.v1.placeholder(shape=x1.shape, dtype=x1.dtype)
+        x2_tensor = tf.compat.v1.placeholder(shape=x2.shape, dtype=x2.dtype)
+        out = array_ops.broadcast_gradient_args(x1_tensor, x2_tensor)
+    with tf.compat.v1.Session(graph=graph) as sess:
         res = sess.run(out, feed_dict={x1_tensor: x1, x2_tensor: x2})
     return res[0].astype(x1.dtype), res[1].astype(x2.dtype)
-
-
-def _numpy_broadcast_gradient_args(x1, x2):
-    """TF BCast::grad_{x,y}_reduce_idx 的等价实现（TF 不可用时使用）。
-
-    同 shape 返回空；右侧对齐补 1；双 1 轴进两侧、单侧 1 进该侧、相等不归约，
-    其余（含 0 与 >1 组合）为不兼容 shape。
-    """
-    a = [int(v) for v in np.asarray(x1).reshape(-1)]
-    b = [int(v) for v in np.asarray(x2).reshape(-1)]
-    if a == b:
-        return [], []
-    rank = max(len(a), len(b))
-    pa = [1] * (rank - len(a)) + a
-    pb = [1] * (rank - len(b)) + b
-    y1, y2 = [], []
-    for idx in range(rank):
-        u, v = pa[idx], pb[idx]
-        if u == 1 and v == 1:
-            y1.append(idx)
-            y2.append(idx)
-        elif u == 1:
-            y1.append(idx)
-        elif v == 1:
-            y2.append(idx)
-        elif u != v:
-            raise ValueError(
-                "Incompatible shapes: [{}] vs. [{}]".format(
-                    ",".join(map(str, a)), ",".join(map(str, b))
-                )
-            )
-    return y1, y2
-
-
-def _broadcast_gradient_args(x1, x2):
-    if _HAS_TF:
-        return _tf_broadcast_gradient_args(x1, x2)
-    dtype = np.asarray(x1).dtype
-    y1, y2 = _numpy_broadcast_gradient_args(x1, x2)
-    return np.array(y1, dtype=dtype), np.array(y2, dtype=dtype)
 
 
 class BroadcastGradientArgsKernelSpec:
@@ -133,68 +93,45 @@ class BroadcastGradientArgsAclnnSpec:
     def golden(x1, x2, y1, y2, **kwargs):
         return list(_broadcast_gradient_args(_to_numpy(x1), _to_numpy(x2)))
 
-    def gen_input(input_shapes, input_dtypes, input_ranges, **kwargs):
+    def customize_inputs(x1, x2, y1, y2, **kwargs):
         """
         ACLNN 输入生成：保证 x1/x2 满足广播规则。
-        input_shapes/dtypes/ranges 只包含纯输入张量（不含输出），
-        顺序为 [x1, x2]。
-        """
-        x1_shape, x2_shape = input_shapes[0], input_shapes[1]
-        x1_dtype, x2_dtype = input_dtypes[0], input_dtypes[1]
 
+        TTK 按 C 头文件参数序传入 x1, x2, y1, y2（torch.Tensor 或
+        numpy.ndarray，随输入载体）。返回与纯输入槽位 [x1, x2] 一一对应的
+        新张量序列；y1/y2 为纯输出槽，不在返回值内。
+        """
+        x1_dim = x1.shape[0]
+        x2_dim = x2.shape[0]
         testcase_name = kwargs.get("testcase_name", "")
         x1_tuple, x2_tuple = generate_broadcastable_shapes(
-            x1_shape[0], x2_shape[0], testcase_name
+            x1_dim, x2_dim, testcase_name
         )
-        x1_array = np.array(x1_tuple).astype(x1_dtype)
-        x2_array = np.array(x2_tuple).astype(x2_dtype)
-        return [x1_array, x2_array]
+
+        import torch
+
+        if isinstance(x1, torch.Tensor):
+            return [
+                torch.tensor(list(x1_tuple), dtype=x1.dtype),
+                torch.tensor(list(x2_tuple), dtype=x2.dtype),
+            ]
+        return [
+            np.array(list(x1_tuple), dtype=x1.dtype),
+            np.array(list(x2_tuple), dtype=x2.dtype),
+        ]
 
 
-def broadcast_gradient_args_golden(x1, x2, **kwargs):
-    """
-    Kernel golden for broadcast_gradient_args.
-    All the parameters (names and order) follow @broadcast_gradient_args_def.cpp without outputs.
-    All the input Tensors are numpy.ndarray.
+class BroadcastGradientArgsE2eSpec:
+    """E2E (TF 前端) 流程 — golden 收到框架张量 (torch.Tensor / tf.Tensor)"""
 
-    算子功能：在反向传播过程中，根据两个张量在正向传播时的原始形状，自动识别出它们因广播机制
-    而扩展的维度，并输出需要在哪些维度上对梯度进行归约。
+    tolerance = {
+        "int32": {"standard": "binary_equal"},
+        "int64": {"standard": "binary_equal"},
+    }
 
-    Args:
-        x1: np.ndarray, 原始张量a的shape，1维。
-        x2: np.ndarray, 原始张量b的shape，1维。
-        **kwargs: {input,output}_{dtypes,ori_shapes,formats,ori_formats},
-                  full_soc_version, short_soc_version, testcase_name
-
-    Returns:
-        tuple: (y1, y2)
-            y1: np.ndarray, x1对应的张量shape中需要归约的维度索引。
-            y2: np.ndarray, x2对应的张量shape中需要归约的维度索引。
-    """
-    return _broadcast_gradient_args(x1, x2)
-
-
-def aclnn_broadcast_gradient_args_golden(x1, x2, y1, y2, **kwargs):
-    """
-    Aclnn golden for aclnnBroadcastGradientArgs.
-    All the parameters (name & order) follow
-        function `aclnnBroadcastGradientArgsGetWorkspaceSize` in @aclnn_broadcast_gradient_args.h
-        without `workspaceSize` & `executor`.
-    When all dtypes are natively supported by torch,
-        the Tensors in the parameters are all torch.Tensor.
-    Conversely, when not, the Tensors in the parameters are all numpy.ndarray.
-
-    Args:
-        x1: 输入张量，原始张量a的shape，1维。
-        x2: 输入张量，原始张量b的shape，1维。
-        y1: 输出张量（用于确定 dtype/shape），x1对应的归约维度索引。
-        y2: 输出张量（用于确定 dtype/shape），x2对应的归约维度索引。
-        kwargs: tensor_{dtypes, formats}, scalar_dtypes, short_soc_version, testcase_name
-
-    Returns:
-        tuple: (y1_result, y2_result)
-    """
-    return _broadcast_gradient_args(_to_numpy(x1), _to_numpy(x2))
+    @staticmethod
+    def golden(s0, s1, name=None, **kwargs):
+        return list(_broadcast_gradient_args(_to_numpy(s0), _to_numpy(s1)))
 
 
 def generate_broadcastable_shapes(ndim1: int, ndim2: int, testcase_name: str = ""):
@@ -243,4 +180,21 @@ def broadcast_gradient_args_input(x1, x2, **kwargs):
 
     print("x1: ", x1_array)
     print("x2: ", x2_array)
+    return x1_array, x2_array
+
+
+def broadcast_gradient_args_e2e_input(s0, s1, name=None, **kwargs):
+    """
+    E2E input generator for tf.raw_ops.BroadcastGradientArgs.
+    保证 s0/s1 满足广播规则。与 kernel 通路一致，使用 testcase_name 派生确定性 seed。
+    入参为框架张量（torch.Tensor / tf.Tensor）或 numpy.ndarray，返回同 shape 的可广播值。
+    """
+    x1 = _to_numpy(s0)
+    x2 = _to_numpy(s1)
+    x1_dim = x1.shape[0]
+    x2_dim = x2.shape[0]
+    testcase_name = kwargs.get("testcase_name", "")
+    x1_tuple, x2_tuple = generate_broadcastable_shapes(x1_dim, x2_dim, testcase_name)
+    x1_array = np.array(x1_tuple).astype(x1.dtype)
+    x2_array = np.array(x2_tuple).astype(x2.dtype)
     return x1_array, x2_array
