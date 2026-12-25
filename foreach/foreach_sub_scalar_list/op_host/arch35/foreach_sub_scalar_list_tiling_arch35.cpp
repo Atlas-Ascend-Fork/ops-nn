@@ -257,6 +257,15 @@ static ge::graphStatus ForeachSubScalarListTilingFunc(gert::TilingContext* conte
     }
     tiling->totalElements = totalElements;
 
+    {
+        int64_t cum = 0;
+        for (uint64_t i = 0; i < tensorNum; i++) {
+            tiling->tensorCumOffset[i] = cum;
+            cum += tiling->tensorElements[i];
+        }
+        tiling->tensorCumOffset[tensorNum] = cum;
+    }
+
     if (totalElements == 0) {
         tiling->needCoreNum = 1;
         context->SetBlockDim(1);

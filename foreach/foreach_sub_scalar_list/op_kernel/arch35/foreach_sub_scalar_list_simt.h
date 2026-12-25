@@ -18,6 +18,7 @@
 
 #include "kernel_operator.h"
 #include "kernel_tiling/kernel_tiling.h"
+#include "simt_api/asc_simt.h"
 #include "foreach_sub_scalar_list_tiling_data.h"
 #include "foreach_sub_scalar_list_tiling_key.h"
 
@@ -63,9 +64,8 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM) inline void OpForeachSubScalarLi
     __gm__ T* yData = SimtGetTensorAddr<T>(yList, tensorId);
     __gm__ S* scalarsGm = reinterpret_cast<__gm__ S*>(scalars);
     S scalarVal = scalarsGm[tensorId];
-    uint64_t tid = static_cast<uint64_t>(AscendC::Simt::GetBlockIdx() * AscendC::Simt::GetThreadNum() +
-                                         AscendC::Simt::GetThreadIdx());
-    uint64_t stride = static_cast<uint64_t>(AscendC::Simt::GetThreadNum() * AscendC::Simt::GetBlockNum());
+    uint64_t tid = static_cast<uint64_t>(blockIdx.x * blockDim.x + threadIdx.x);
+    uint64_t stride = static_cast<uint64_t>(blockDim.x * gridDim.x);
     for (uint64_t idx = tid; idx < static_cast<uint64_t>(count); idx += stride) {
         C xVal = static_cast<C>(xData[idx]);
         C sVal = static_cast<C>(scalarVal);
@@ -75,15 +75,65 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM) inline void OpForeachSubScalarLi
 }
 
 template <typename T, typename S>
-__aicore__ inline void Process(GM_ADDR x, GM_ADDR scalars, GM_ADDR y, const ForeachSubScalarListTilingData* tilingGm)
+__simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM) inline void OpForeachSubScalarListFlat(int64_t totalElements,
+                                                                                       GM_ADDR xList, GM_ADDR scalars,
+                                                                                       GM_ADDR yList, GM_ADDR tilingPtr)
 {
-    for (int32_t tensorId = 0; tensorId < tilingGm->tensorCount; tensorId++) {
-        int64_t count = tilingGm->tensorElements[tensorId];
-        if (count <= 0) {
+    using C = typename ComputeType<T>::type;
+    __gm__ const ForeachSubScalarListTilingData* t = reinterpret_cast<__gm__ const ForeachSubScalarListTilingData*>(
+        tilingPtr);
+    __gm__ S* scalarsGm = reinterpret_cast<__gm__ S*>(scalars);
+    int32_t tensorCount = t->tensorCount;
+    uint64_t tid = static_cast<uint64_t>(blockIdx.x * blockDim.x + threadIdx.x);
+    uint64_t stride = static_cast<uint64_t>(blockDim.x * gridDim.x);
+    for (uint64_t idx = tid; idx < static_cast<uint64_t>(totalElements); idx += stride) {
+        int32_t lo = 0;
+        int32_t hi = tensorCount;
+        while (lo < hi) {
+            int32_t mid = (lo + hi) >> 1;
+            if (t->tensorCumOffset[mid] <= static_cast<int64_t>(idx)) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        if (lo <= 0) { // 防御：tensorCumOffset[0]==0 且 idx>=0，正常 lo>=1；越界保护
             continue;
         }
-        AscendC::Simt::VF_CALL<OpForeachSubScalarListSimt<T, S>>(AscendC::Simt::Dim3(THREAD_NUM), tensorId, count, x,
-                                                                 scalars, y);
+        int32_t tensorId = lo - 1;
+        int64_t offset = static_cast<int64_t>(idx) - t->tensorCumOffset[tensorId];
+        __gm__ T* xData = SimtGetTensorAddr<T>(xList, tensorId);
+        __gm__ T* yData = SimtGetTensorAddr<T>(yList, tensorId);
+        C xVal = static_cast<C>(xData[offset]);
+        C sVal = static_cast<C>(scalarsGm[tensorId]);
+        yData[offset] = static_cast<T>(xVal - sVal);
+    }
+}
+
+/**
+ * \brief 小张量/0维(平均每张量元素少)走 flat 单次VF；大张量走原每张量VF(避免每元素查表开销)
+ */
+template <typename T, typename S>
+__aicore__ inline void Process(GM_ADDR x, GM_ADDR scalars, GM_ADDR y, GM_ADDR tilingRaw,
+                               const ForeachSubScalarListTilingData* tilingGm)
+{
+    if (tilingGm->totalElements <= 0) {
+        return;
+    }
+    int32_t tc = tilingGm->tensorCount;
+    int64_t avg = (tc > 0) ? (tilingGm->totalElements / tc) : tilingGm->totalElements;
+    constexpr int64_t FLAT_AVG_THRESHOLD = 16;
+    if (avg <= FLAT_AVG_THRESHOLD) {
+        asc_vf_call<OpForeachSubScalarListFlat<T, S>>(dim3(THREAD_NUM), tilingGm->totalElements, x, scalars, y,
+                                                      tilingRaw);
+    } else {
+        for (int32_t tensorId = 0; tensorId < tc; tensorId++) {
+            int64_t count = tilingGm->tensorElements[tensorId];
+            if (count <= 0) {
+                continue;
+            }
+            asc_vf_call<OpForeachSubScalarListSimt<T, S>>(dim3(THREAD_NUM), tensorId, count, x, scalars, y);
+        }
     }
 }
 

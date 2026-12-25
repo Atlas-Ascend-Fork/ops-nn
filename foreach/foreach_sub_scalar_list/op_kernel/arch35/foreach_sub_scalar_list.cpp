@@ -28,12 +28,12 @@ __global__ __aicore__ void foreach_sub_scalar_list(GM_ADDR x, GM_ADDR scalars, G
     const ForeachSubScalarListTilingData* tilingGm = &tilingData;
 
     if constexpr (schMode == static_cast<uint32_t>(ForeachSubScalarListTilingKey::TILING_KEY_FLOAT)) {
-        NsForeachSubScalarList::Process<float, float>(x, scalars, y, tilingGm);
+        NsForeachSubScalarList::Process<float, float>(x, scalars, y, tiling, tilingGm);
     } else if constexpr (schMode == static_cast<uint32_t>(ForeachSubScalarListTilingKey::TILING_KEY_FLOAT16)) {
-        NsForeachSubScalarList::Process<half, float>(x, scalars, y, tilingGm);
+        NsForeachSubScalarList::Process<half, float>(x, scalars, y, tiling, tilingGm);
     } else if constexpr (schMode == static_cast<uint32_t>(ForeachSubScalarListTilingKey::TILING_KEY_INT32)) {
-        NsForeachSubScalarList::Process<int32_t, int64_t>(x, scalars, y, tilingGm);
+        NsForeachSubScalarList::Process<int32_t, int64_t>(x, scalars, y, tiling, tilingGm);
     } else if constexpr (schMode == static_cast<uint32_t>(ForeachSubScalarListTilingKey::TILING_KEY_BF16)) {
-        NsForeachSubScalarList::Process<bfloat16_t, float>(x, scalars, y, tilingGm);
+        NsForeachSubScalarList::Process<bfloat16_t, float>(x, scalars, y, tiling, tilingGm);
     }
 }
