@@ -264,9 +264,10 @@ static int32_t ComputeColSplitMode(gert::TilingContext* context, int32_t execMod
         return 0;
     }
     auto xDesc = context->GetInputDesc(0);
-    OP_CHECK_NULL_WITH_CONTEXT(context, xDesc);
     auto indicesDesc = context->GetInputDesc(1);
-    OP_CHECK_NULL_WITH_CONTEXT(context, indicesDesc);
+    if (xDesc == nullptr || indicesDesc == nullptr) {
+        return 0;
+    }
     const auto xDtype = xDesc->GetDataType();
     int64_t elemBytes = 0;
     if (xDtype == ge::DT_FLOAT16) {

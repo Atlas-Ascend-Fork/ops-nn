@@ -226,6 +226,7 @@ aclnnStatus aclnnForeachPowScalarV2(
 
 - Deterministic computation:
   - aclnnForeachPowScalarV2 defaults to a deterministic implementation.
+- This operator supports both Ascend 950 and Ascend 350 (they share the same arch35 implementation and have identical support).
 
 ## Example
 

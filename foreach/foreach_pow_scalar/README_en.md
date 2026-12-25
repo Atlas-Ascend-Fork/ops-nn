@@ -76,6 +76,7 @@ English | [简体中文](./README.md)
 ## Constraints
 
 - Non-contiguous tensors are not supported for the output.
+- This operator supports both Ascend 950 and Ascend 350 (they share the same arch35 implementation and have identical support).
 
 ## Invocation Description
 

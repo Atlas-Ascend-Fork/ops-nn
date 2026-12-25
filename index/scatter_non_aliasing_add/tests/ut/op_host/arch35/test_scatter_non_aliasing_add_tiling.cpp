@@ -921,3 +921,66 @@ TEST_F(ScatterNonAliasingAddTilingTest, whitebox_scalar_indices_rank_zero_reject
     auto result = RunScatterNonAliasingAddTiling(x, indices, updates, y, ge::DT_FLOAT, ge::DT_INT32, kUbSize);
     EXPECT_EQ(result.status, ge::GRAPH_FAILED);
 }
+
+TEST_F(ScatterNonAliasingAddTilingTest, whitebox_colsplit_fp16_enabled)
+{
+    constexpr uint64_t kUbSize = 253952;
+    gert::StorageShape x = {{4, 16384}, {4, 16384}};
+    gert::StorageShape indices = {{3, 1}, {3, 1}};
+    gert::StorageShape updates = {{3, 16384}, {3, 16384}};
+    gert::StorageShape y = {{4, 16384}, {4, 16384}};
+    auto result = RunScatterNonAliasingAddTiling(x, indices, updates, y, ge::DT_FLOAT16, ge::DT_INT32, kUbSize);
+    ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(result.tiling.execMode, SCATTER_EXEC_SIMD);
+    EXPECT_EQ(result.tiling.residentMode, 0);
+    EXPECT_EQ(result.tiling.colSplitMode, 1);
+    EXPECT_EQ(result.blockDim, 64U);
+    EXPECT_EQ(result.tiling.perCoreElements, 256);
+}
+
+TEST_F(ScatterNonAliasingAddTilingTest, whitebox_colsplit_fp32_enabled)
+{
+    constexpr uint64_t kUbSize = 253952;
+    gert::StorageShape x = {{4, 16384}, {4, 16384}};
+    gert::StorageShape indices = {{3, 1}, {3, 1}};
+    gert::StorageShape updates = {{3, 16384}, {3, 16384}};
+    gert::StorageShape y = {{4, 16384}, {4, 16384}};
+    auto result = RunScatterNonAliasingAddTiling(x, indices, updates, y, ge::DT_FLOAT, ge::DT_INT64, kUbSize);
+    ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(result.tiling.execMode, SCATTER_EXEC_SIMD);
+    EXPECT_EQ(result.tiling.residentMode, 0);
+    EXPECT_EQ(result.tiling.colSplitMode, 1);
+    EXPECT_EQ(result.blockDim, 64U);
+    EXPECT_EQ(result.tiling.perCoreElements, 256);
+}
+
+TEST_F(ScatterNonAliasingAddTilingTest, whitebox_colsplit_disabled_when_slots_busy)
+{
+    constexpr uint64_t kUbSize = 253952;
+    gert::StorageShape x = {{4096, 1024}, {4096, 1024}};
+    gert::StorageShape indices = {{8, 1}, {8, 1}};
+    gert::StorageShape updates = {{8, 1024}, {8, 1024}};
+    gert::StorageShape y = {{4096, 1024}, {4096, 1024}};
+    auto result = RunScatterNonAliasingAddTiling(x, indices, updates, y, ge::DT_FLOAT16, ge::DT_INT32, kUbSize);
+    ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(result.tiling.execMode, SCATTER_EXEC_SIMD);
+    EXPECT_EQ(result.tiling.colSplitMode, 0);
+    EXPECT_EQ(result.blockDim, 64U);
+    EXPECT_EQ(result.tiling.perCoreElements, 65536);
+}
+
+TEST_F(ScatterNonAliasingAddTilingTest, whitebox_colsplit_disabled_narrow_columns)
+{
+    constexpr uint64_t kUbSize = 253952;
+    gert::StorageShape x = {{21, 42, 62, 79}, {21, 42, 62, 79}};
+    gert::StorageShape indices = {{9, 10, 2}, {9, 10, 2}};
+    gert::StorageShape updates = {{9, 10, 62, 79}, {9, 10, 62, 79}};
+    gert::StorageShape y = {{21, 42, 62, 79}, {21, 42, 62, 79}};
+    auto result = RunScatterNonAliasingAddTiling(x, indices, updates, y, ge::DT_FLOAT, ge::DT_INT64, kUbSize);
+    ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(result.tiling.execMode, SCATTER_EXEC_SIMD);
+    EXPECT_EQ(result.tiling.residentMode, 0);
+    EXPECT_EQ(result.tiling.colSplitMode, 0);
+    EXPECT_EQ(result.blockDim, 28U);
+    EXPECT_EQ(result.tiling.perCoreElements, 156736);
+}
