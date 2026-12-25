@@ -50,7 +50,7 @@ private:
     // Tiling calculation phases
     uint64_t GetTileElemsCap() const;
     uint64_t CalcBaseKFor(uint64_t baseM, uint64_t baseN) const;
-    void CalcBaseMN();
+    ge::graphStatus CalcBaseMN();
     uint64_t CalcTileCostPerK(uint64_t baseM, uint64_t baseN) const; // 单个 tile 折算到每个 K 的代价
     __int128 CalcTileCost(uint64_t baseM, uint64_t baseN) const;     // 单组切分的估算耗时
     void CalcBasicBlock();

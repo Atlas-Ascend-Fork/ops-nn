@@ -279,7 +279,7 @@ uint64_t MatmulEmuSplitWeightTiling::CalcBaseKFor(uint64_t baseM, uint64_t baseN
 }
 
 // baseM/baseN 选择
-void MatmulEmuSplitWeightTiling::CalcBaseMN()
+ge::graphStatus MatmulEmuSplitWeightTiling::CalcBaseMN()
 {
     uint64_t mAlign = ops::CeilAlign(m_, BASIC_BLOCK_SIZE_16);
     uint64_t nAlign = ops::CeilAlign(n_, BASIC_BLOCK_SIZE_16);
@@ -288,7 +288,7 @@ void MatmulEmuSplitWeightTiling::CalcBaseMN()
     if (mAlign < ALIGN_128B_ELEMS_BF16 && nAlign < ALIGN_128B_ELEMS_BF16) {
         baseM_ = mAlign;
         baseN_ = nAlign;
-        return;
+        return ge::GRAPH_SUCCESS;
     }
 
     // N方向均分: tile数由上限值决定, 各tile宽度向上16对齐均分(有效列不足时尾tile收缩),
@@ -315,6 +315,9 @@ void MatmulEmuSplitWeightTiling::CalcBaseMN()
     for (uint64_t baseN : baseNCands) {
         uint64_t baseMMax = std::min(
             {mAlign, HARDCODED_BASE_M, ops::FloorAlign(tileElemsCap / baseN, BASIC_BLOCK_SIZE_16)});
+        if (baseMMax == 0UL) {
+            continue;
+        }
         uint64_t step = transX_ ? ALIGN_128B_ELEMS_BF16 : BASIC_BLOCK_SIZE_16;
         std::vector<uint64_t> baseMCands;
         for (uint64_t baseM = std::min(ALIGN_128B_ELEMS_BF16, baseMMax); baseM <= baseMMax; baseM += step) {
@@ -331,6 +334,10 @@ void MatmulEmuSplitWeightTiling::CalcBaseMN()
             }
         }
     }
+    OP_TILING_CHECK(
+        tileCands.empty(),
+        CUBE_INNER_ERR_REPORT(context_->GetNodeName(), "No valid tile for M(%lu), N(%lu), K(%lu).", m_, n_, k_),
+        return ge::GRAPH_FAILED);
     // 代价相近时取 tile 面积更大的切分: tile 越少, A/B 重复读取越少
     __int128 minCost = tileCands.front().cost;
     for (const TileCand& cand : tileCands) {
@@ -356,6 +363,7 @@ void MatmulEmuSplitWeightTiling::CalcBaseMN()
             CalcBasicBlock();
         }
     }
+    return ge::GRAPH_SUCCESS;
 }
 
 // 单个 tile 折算到每个 K 上的代价: 计算量 + 搬运量 + 长宽比惩罚
@@ -505,8 +513,14 @@ void MatmulEmuSplitWeightTiling::SetTilingData()
 
 ge::graphStatus MatmulEmuSplitWeightTiling::DoOpTiling()
 {
-    CalcBaseMN();
+    if (CalcBaseMN() != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
     CalcBaseK();
+    OP_TILING_CHECK(
+        baseK_ == 0UL,
+        CUBE_INNER_ERR_REPORT(context_->GetNodeName(), "Invalid baseK for baseM(%lu), baseN(%lu).", baseM_, baseN_),
+        return ge::GRAPH_FAILED);
     CalcKL1();
     CalcCoreNum();
     SetTilingData();

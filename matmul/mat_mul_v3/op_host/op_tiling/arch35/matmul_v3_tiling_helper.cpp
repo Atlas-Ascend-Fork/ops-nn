@@ -551,7 +551,14 @@ MatMulV3TilingHelper::BatchedFullLoadPlan MatMulV3TilingHelper::SearchBatchedFul
     const bool streamKInner = isAL1 ? args.isBTrans : !args.isATrans;
     const uint64_t streamL0Size = isAL1 ? compileInfo.l0BSize : compileInfo.l0ASize;
     const uint64_t residentL0Size = isAL1 ? compileInfo.l0ASize : compileInfo.l0BSize;
-    const uint64_t cDtypeSize = isAL1 ? ge::GetSizeByDataType(args.cType) : 0;
+    uint64_t cDtypeSize = 0UL;
+    if (isAL1) {
+        const auto size = ge::GetSizeByDataType(args.cType);
+        if (size <= 0) {
+            return {};
+        }
+        cDtypeSize = static_cast<uint64_t>(size);
+    }
     ResidentScore bestScore;
     BatchedFullLoadPlan bestPlan{};
     const uint64_t alignedStreamDim = ops::CeilAlign(streamDim, BASIC_BLOCK_SIZE_16);
