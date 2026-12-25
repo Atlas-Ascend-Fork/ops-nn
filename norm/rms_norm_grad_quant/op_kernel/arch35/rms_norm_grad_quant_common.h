@@ -33,19 +33,8 @@ using AscendC::Reg::RegTensor;
 using AscendC::Reg::StoreDist;
 using AscendC::Reg::UpdateMask;
 
-namespace RmsNormGradRegbase {
-__aicore__ inline constexpr uint32_t GetVRegSize()
-{
-#if __CCE_AICORE__ == 310 || __CCE_AICORE__ == 920
-    return AscendC::VECTOR_REG_WIDTH;
-#else
-    return 256U;
-#endif
-}
-} // namespace RmsNormGradRegbase
-
 constexpr uint32_t ONCE_VECTOR_SIZE = 256;
-constexpr uint32_t V_LENGTH = RmsNormGradRegbase::GetVRegSize() / sizeof(float);
+constexpr uint32_t V_LENGTH = platform::GetVRegSize() / sizeof(float);
 constexpr uint32_t FLOAT_NUM_BLOCK = 8;
 constexpr uint32_t HALF_NUM_BLOCK = 16;
 constexpr uint32_t HIFP8_NUM_BLOCK = 32;
