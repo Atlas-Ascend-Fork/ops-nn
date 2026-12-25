@@ -107,6 +107,8 @@ public:
             .ExtendCfgInfo("opInterface.value", "inplace_apply_proximal_adagrad")
             .ExtendCfgInfo("opFile.value", "inplace_apply_proximal_adagrad");
         opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_3510, aiCoreConfig);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9201, aiCoreConfig);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9202, aiCoreConfig);
     }
 };
 OP_ADD(InplaceApplyProximalAdagrad);

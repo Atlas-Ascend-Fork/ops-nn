@@ -97,6 +97,8 @@ public:
         // Bind AICore config to the ascend950 compute unit. (Tiling is registered
         // separately via IMPL_OP_OPTILING in op_host/arch35/.)
         opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_3510, aiCoreConfig);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9201, aiCoreConfig);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9202, aiCoreConfig);
     }
 };
 
