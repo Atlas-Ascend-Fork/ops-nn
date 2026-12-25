@@ -13,7 +13,7 @@
 
 /*!
  * \file hard_swish_grad_v2_tiling_arch35.cpp
- * \brief HardSwishGradV2 tiling implementation for arch35 (Ascend950)
+ * \brief HardSwishGradV2 tiling implementation for arch35 (Ascend950/Ascend960)
  *
  * Computes multi-core split (blockFactor) and UB split (ubFactor) parameters.
  * Selects single/double buffer mode based on data volume threshold.

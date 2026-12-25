@@ -12,7 +12,7 @@
 // norm/l2_normalize/op_kernel/l2_normalize.cpp
 // =============================================================================
 //
-// ROLE: Ascend C kernel entry point for L2Normalize (Ascend 950 / arch35 only).
+// ROLE: Ascend C kernel entry point for L2Normalize (Ascend 950 / Ascend 960 / arch35 only).
 //   核函数签名：
 //     template <bool isGroup, bool isEmptyTensor>
 //     __global__ __aicore__ void l2_normalize(GM_ADDR x, GM_ADDR y, GM_ADDR workspace, GM_ADDR tiling);

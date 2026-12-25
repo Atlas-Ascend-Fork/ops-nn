@@ -16,7 +16,7 @@
  *
  * 7 输入 (dy, x: FP16/FP32; variance, mean, res_gamma, res_beta, gamma: FP32), 1 输出 (pd_x: 同 dy dtype)
  * 4 组 dtype+format 组合: fp16+NCHW, fp16+NHWC, fp32+NCHW, fp32+NHWC
- * 仅支持 ascend950/ascend350 (arch35，dav_3510 架构共享内核)
+ * 仅支持 ascend950/ascend350/ascend960 (arch35，dav_3510/dav_9201/dav_9202 架构共享内核)
  */
 
 #include "register/op_def_registry.h"
@@ -80,6 +80,8 @@ public:
             .NeedCheckSupportFlag(false)
             .PrecisionReduceFlag(true);
         opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_3510, aicoreConfig);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9201, aicoreConfig);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9202, aicoreConfig);
     }
 };
 

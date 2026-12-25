@@ -10,7 +10,7 @@
 
 /*!
  * \file group_norm_silu_quant.cpp
- * \brief GroupNormSiluQuant arch35(Ascend950) regbase kernel entry.
+ * \brief GroupNormSiluQuant arch35(Ascend950/Ascend960) regbase kernel entry.
  *        仅 same-type(x/gamma/beta 同 dtype); 无 mix-type。
  */
 

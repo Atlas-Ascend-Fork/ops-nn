@@ -16,7 +16,7 @@
 
 /*!
  * \file inplace_apply_keras_momentum_tiling_arch35.cpp
- * \brief InplaceApplyKerasMomentum Host 侧 Tiling 实现（arch35 / Ascend950）
+ * \brief InplaceApplyKerasMomentum Host 侧 Tiling 实现（arch35 / Ascend950/Ascend960）
  *
  * 三级流水 DUAL-WRITE 设计（与 inplace_apply_adagrad_da 一致）：
  *   - TQue 存原始 dtype T（double buffer），FP16/BF16 用 TBuf 做 FP32 中间计算

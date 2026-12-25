@@ -10,7 +10,7 @@
 
 /*!
  * \file thnn_fused_lstm_cell_grad_arch35.h
- * \brief Ascend950 (arch35 / __NPU_ARCH__ == 3510) fast path for ThnnFusedLstmCellGrad.
+ * \brief Ascend950/Ascend960 (arch35 / __NPU_ARCH__ == 3510/9201/9202) fast path for ThnnFusedLstmCellGrad.
  *
  * Design: an arch35 fast path built on the baseline 27-op FP32 elementwise chain, the
  * high-precision Tanh configuration and the TilingData contract:
@@ -20,7 +20,7 @@
  *   4. FP16 dgates written directly (no FP32 dgates workspace, no separate cast pass).
  *
  * The baseline kernel/header/tiling key-0 path is kept untouched; this header is compiled only for
- * __NPU_ARCH__ == 3510 and is dispatched only through tiling key 1.
+ * __NPU_ARCH__ == 3510/9201/9202 and is dispatched only through tiling key 1.
  */
 
 #ifndef THNN_FUSED_LSTM_CELL_GRAD_ARCH35_H
@@ -47,7 +47,7 @@ constexpr int64_t ARCH35_UB_UNITS = 30;
 constexpr int64_t MAX_COPY_BYTES = 32 * 1024;
 constexpr int64_t ALIGN_FP32 = 8; // 32B / sizeof(float)
 
-#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 3510)
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 3510 || __NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
 #define THNN_FUSED_LSTM_CELL_GRAD_ARCH35_TANH 1
 constexpr TanhConfig ARCH35_TANH_CONFIG = {TanhAlgo::SUBSECTION_COMPENSATION};
 #endif

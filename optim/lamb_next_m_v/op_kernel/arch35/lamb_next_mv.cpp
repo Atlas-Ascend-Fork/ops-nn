@@ -10,7 +10,7 @@
 
 /*!
  * \file lamb_next_mv.cpp
- * \brief LambNextMV arch35 (Ascend950) kernel entry
+ * \brief LambNextMV arch35 (Ascend950/Ascend960) kernel entry
  *
  * 手写 regbase 实现, 不走 ATVOSS: 13 入 4 出在 DAGSch 的 32 buffer 预算上编不过,
  * 且 ATVOSS 的 Vec::Brc 未实现导致 UB 广播档不可用(铺不平尾轴 1->n 与低秩补维)。

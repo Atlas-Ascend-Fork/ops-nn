@@ -12,7 +12,7 @@
 
 /*!
  * \file inplace_apply_keras_momentum.h
- * \brief InplaceApplyKerasMomentum Kernel（arch35 / DAV_3510）
+ * \brief InplaceApplyKerasMomentum Kernel（arch35 / DAV_3510/DAV_9201/DAV_9202）
  *
  * 采用与 inplace_apply_adagrad_da 一致的 inplace 设计模式：
  *   - DUAL-WRITE: CopyOut 同时写输出 GM_ADDR 和输入 GM_ADDR，保证 inplace 语义

@@ -10,7 +10,7 @@
 
 /*!
  * \file lamb_next_m_v.cpp
- * \brief Top-level AscendC kernel entry for LambNextMV (arch35, ascend950/ascend350).
+ * \brief Top-level AscendC kernel entry for LambNextMV (arch35, ascend950/ascend350/ascend960).
  */
 
 #include "arch35/lamb_next_mv.cpp"

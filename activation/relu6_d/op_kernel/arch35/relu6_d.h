@@ -12,7 +12,7 @@
 
 /*!
  * \file relu6_d.h
- * \brief KernelRelu6D 算子 Kernel 类定义（arch35 / DAV_3510，RegBase VF EleWise 1D 直算）
+ * \brief KernelRelu6D 算子 Kernel 类定义（arch35 / DAV_3510/DAV_9201/DAV_9202，RegBase VF EleWise 1D 直算）
  *
  * 计算公式：
  *   y = min(max(x, 0), 6*scale)   （逐元素 clamp；scale ≥ 0 时值域 [0, 6*scale]，scale < 0 时输出恒为 6*scale）

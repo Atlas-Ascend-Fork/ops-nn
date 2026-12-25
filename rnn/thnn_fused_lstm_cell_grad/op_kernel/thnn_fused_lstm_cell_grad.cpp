@@ -14,7 +14,7 @@
  */
 #include "kernel_operator.h"
 #include "thnn_fused_lstm_cell_grad.h"
-#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 3510)
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 3510 || __NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
 #include "thnn_fused_lstm_cell_grad_arch35.h"
 #endif
 using namespace AscendC;
@@ -34,7 +34,7 @@ extern "C" __global__ __aicore__ void thnn_fused_lstm_cell_grad(GM_ADDR dhy, GM_
     GET_TILING_DATA(tiling_data, lstmCellGradTiling);
     const ThnnFusedLstmCellGradTilingData* __restrict tilingData = &tiling_data;
     TPipe pipe;
-#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 3510)
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 3510 || __NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
     if (TILING_KEY_IS(1)) {
         ThnnFusedLstmCellGradArch35::ThnnFusedLstmCellGradArch35<DTYPE_DHY> op;
         op.Init(dhy, dc, cx, cy, storage, dgates, dc_prev, db, &tiling_data, workspace, &pipe);

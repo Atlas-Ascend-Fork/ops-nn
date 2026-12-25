@@ -41,17 +41,17 @@ namespace ge {
  * @li input_size: A required ListInt containing exactly [H, W], both positive.
  *
  * @par Product constraints:
- * @li Ascend 950PR products/950DT: this arch35 implementation uses float32, with x and y both ND or both NCHW,
- * and rois always ND. Both x/y formats use the contiguous 4D shapes above. The GE graph example uses
- * NCHW for x/y to satisfy the existing graph verifier; the original ND computation entry remains supported.
- * This does not imply that the existing verifier accepts ND graphs. R=0 produces zero gradients.
- * Overlapping contributions are accumulated deterministically.
+ * @li Ascend 950PR products/950DT, Ascend 960DT: this arch35 implementation uses float32, with x and y both ND or both
+ * NCHW, and rois always ND. Both x/y formats use the contiguous 4D shapes above. The GE graph example uses NCHW for x/y
+ * to satisfy the existing graph verifier; the original ND computation entry remains supported. This does not imply that
+ * the existing verifier accepts ND graphs. R=0 produces zero gradients. Overlapping contributions are accumulated
+ * deterministically.
  * @li Atlas A2/A3 training/inference products: the existing CANN TBE implementation uses float32 NC1HWC0
  * for x and y (NCHW origin format), and float32 ND for rois. Physical shapes are
  * x=[B*R, ceil(O/16), G, G, 16] and y=[B, ceil(O*G*G/16), H, W, 16]; R must be a positive multiple of 16.
  * This is a separate implementation, not an arch35 kernel supported on A2/A3.
  * @note The public float16 declaration does not imply float16 kernel support. See README for product-specific
- * restrictions and the Ascend950-only GE graph example.
+ * restrictions and the Ascend950/Ascend960DT GE graph example.
  */
 #ifndef OPS_PROTO_DEF_PSROIPOOLINGGRADV2D
 #define OPS_PROTO_DEF_PSROIPOOLINGGRADV2D

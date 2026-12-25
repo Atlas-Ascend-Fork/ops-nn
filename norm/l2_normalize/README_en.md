@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product | Support |
 | :--- | :---: |
+| <term>Ascend 960DT products</term> | √ |
 | <term>Ascend 950PR&950DT products</term> | √ |
 | <term>Atlas A3 products</term> | √ |
 | <term>Atlas A2 products</term> | √ |
@@ -83,16 +84,16 @@ The public GEIR interfaces of all supported products stay consistent: `x` and `y
 
 | Product | Implementation and invocation path | Static shape capability | Dynamic shape capability | Shape/rank and extended scenarios |
 | :--- | :--- | :--- | :--- | :--- |
-| <term>Ascend 950PR&950DT products</term> | Capability is provided by the <term>Ascend 950PR&950DT products</term> implementation of this repository, invoked through GE graph mode. | FLOAT16 and FLOAT32, ND→ND; supports 1-8 dim concrete shapes, with the output having the same shape and dtype as the input. | ND→ND; graph deduction supports unknown dimensions (`-1`) and unknown rank (`{-2}`), which must be resolved to a 1-8 dim concrete shape before execution. | 0-dim scalars are not supported; empty tensors with a dimension of 0 and non-contiguous tensors are supported. |
+| <term>Ascend 950PR&950DT products</term><br><term>Ascend 960DT products</term> | Capability is provided by the <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term> implementations of this repository, invoked through GE graph mode. | FLOAT16 and FLOAT32, ND→ND; supports 1-8 dim concrete shapes, with the output having the same shape and dtype as the input. | ND→ND; graph deduction supports unknown dimensions (`-1`) and unknown rank (`{-2}`), which must be resolved to a 1-8 dim concrete shape before execution. | 0-dim scalars are not supported; empty tensors with a dimension of 0 and non-contiguous tensors are supported. |
 | <term>Atlas A3 products</term><br><term>Atlas A2 products</term><br><term>Atlas 200I/500 A2 inference products</term><br><term>Atlas inference products</term><br><term>Atlas training products</term> | Capability is provided by the existing CANN implementation, invoked through GE graph mode. | FLOAT16 and FLOAT32, ND→ND; supports 1-8 dim concrete shapes, with the output having the same shape and dtype as the input. | ND→ND; the existing CANN registration supports dynamic shapes, and the actual rank at runtime still needs to satisfy the 1-8 dim public contract. | 0-dim scalars are not supported; the existing public contract does not explicitly promise empty tensors, unknown rank, or non-contiguous tensors, and this document does not treat these scenarios as external capabilities of this type of product. |
 
 ## Constraints
 
 - `x` and `y` support only FLOAT16 and FLOAT32 (with identical data types), the data format supports only ND, the number of dimensions is 1-8, `y.shape = x.shape`, and 0-dim scalar inputs are not supported.
 - When `axis` is omitted or an empty list, no reduction happens; in this case, `y = x / sqrt(max(x * x, eps))` is computed element-wise. When the list is not empty, the value range of each element is `[-rank(x), rank(x))`, negative index conversion is supported, and duplicates converted to the same dimension are treated as one reduction axis.
-- On the <term>Ascend 950PR&950DT products</term>, empty tensors (when a dimension is 0, the output is an empty tensor with the same dimensions), dynamic shapes (a dimension is `-1`), unknown dimension counts (the dims of the shape are `{-2}`, with the actual rank deduced during graph compilation), and non-contiguous tensors are supported.
-- On the <term>Ascend 950PR&950DT products</term>, this operator is not an in-place implementation, and the input `x` remains unchanged after execution; the caller must ensure that the underlying memory of `y` and `x` does not overlap.
-- On the <term>Ascend 950PR&950DT products</term>, FLOAT16 inputs are upcast to FLOAT32 for computation inside the operator and then converted back to FLOAT16 for output.
+- On the <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term>, empty tensors (when a dimension is 0, the output is an empty tensor with the same dimensions), dynamic shapes (a dimension is `-1`), unknown dimension counts (the dims of the shape are `{-2}`, with the actual rank deduced during graph compilation), and non-contiguous tensors are supported.
+- On the <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term>, this operator is not an in-place implementation, and the input `x` remains unchanged after execution; the caller must ensure that the underlying memory of `y` and `x` does not overlap.
+- On the <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term>, FLOAT16 inputs are upcast to FLOAT32 for computation inside the operator and then converted back to FLOAT16 for output.
 
 ## Invocation Description
 

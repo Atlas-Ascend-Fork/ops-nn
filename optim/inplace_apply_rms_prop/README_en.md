@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product | Support |
 |:-----------------------------------------|:------:|
+| <term>Ascend 960DT products</term> | √ |
 | <term>Ascend 950PR&950DT products</term> | √ |
 | <term>Atlas A3 products</term> | × |
 | <term>Atlas A2 products</term> | × |
@@ -157,4 +158,4 @@ is the numerical stability constant.
 | :--- | :--- | :--- |
 | GE graph mode | [test_geir_inplace_apply_rms_prop](./examples/test_geir_inplace_apply_rms_prop.cpp) | Builds a GE graph and reads all three updated state tensors. The [operator IR definition](./op_graph/inplace_apply_rms_prop_proto.h) lists its inputs, outputs, and attributes. |
 
-On Ascend 950PR&950DT products, TensorFlow callers can use `ApplyRMSProp` or `ResourceApplyRMSProp` to update `var`, `ms`, and `mom`. No ACLNN, PyTorch, ONNX, or fusion rule interface is available.
+On <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term>, TensorFlow callers can use `ApplyRMSProp` or `ResourceApplyRMSProp` to update `var`, `ms`, and `mom`. No ACLNN, PyTorch, ONNX, or fusion rule interface is available.

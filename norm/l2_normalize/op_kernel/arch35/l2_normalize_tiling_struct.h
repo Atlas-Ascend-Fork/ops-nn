@@ -13,7 +13,7 @@
 // =============================================================================
 //
 // ROLE: Tiling data structures shared between host-side tiling and device-side
-//   kernel for the L2Normalize operator on arch35 (Ascend 950).
+//   kernel for the L2Normalize operator on arch35 (Ascend 950 / Ascend 960).
 //   - L2NormalizeTilingData        base / group 共用（ReduceGenericTilingData 布局）
 //   - L2NormalizeEmptyTilingData   empty 独立（ReduceEmptyTilingData 布局，不复用 Base/Group）
 //   Host 侧填充（l2_normalize_tiling_arch35.cpp）与 kernel 侧读取

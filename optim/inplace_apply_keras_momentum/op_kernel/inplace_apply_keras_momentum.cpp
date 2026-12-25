@@ -16,7 +16,7 @@
 
 /*!
  * \file inplace_apply_keras_momentum.cpp
- * \brief InplaceApplyKerasMomentum kernel entry (arch35 / Ascend950)
+ * \brief InplaceApplyKerasMomentum kernel entry (arch35 / Ascend950/Ascend960)
  *
  * 一芯片一算子一入口：arch35 的唯一 __global__ 入口。
  *

@@ -12,7 +12,7 @@
 // norm/l2_normalize/op_host/arch35/l2_normalize_tiling_arch35.h
 // =============================================================================
 //
-// ROLE: Tiling compile-time info header for arch35 (Ascend 950 series).
+// ROLE: Tiling compile-time info header for arch35 (Ascend 950 / Ascend 960 series).
 //   This header defines the L2NormalizeCompileInfo struct used by the
 //   TilingParse registration. The struct is
 //   intentionally empty: platform parameters (AIV core count, UB size,
@@ -21,7 +21,7 @@
 //   and are not cached across compilations.
 //
 //   The arch35 directory indicates this is for the daVinci arch 3.5 which
-//   corresponds to the Ascend 950 series NPU.
+//   corresponds to the Ascend 950 / Ascend 960 series NPU.
 //
 // CONTENTS:
 //   - L2NormalizeCompileInfo struct — TilingParse carrier (empty)

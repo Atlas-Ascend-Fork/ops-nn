@@ -22,7 +22,7 @@
  * 输出 (3): var / ms / mom（三个显式 inplace 输出端口）
  * 属性 (1): use_locking (bool, default=false, 语义占位)
  *
- * 适配 Ascend950 与 Ascend350 (arch35 / DAV_3510)。
+ * 适配 Ascend950、Ascend350 与 Ascend960 (arch35 / DAV_3510、DAV_9201、DAV_9202)。
  */
 #include "register/op_def_registry.h"
 #include "op_common/op_host/util/op_arch_helper.h"
@@ -58,6 +58,8 @@ void AddAicoreConfig(OpDef& op)
         .NeedCheckSupportFlag(false)
         .PrecisionReduceFlag(true);
     opbase::ArchConfigHelper::AddConfigByArch(op.AICore(), Ops::Base::DAV_3510, config);
+    opbase::ArchConfigHelper::AddConfigByArch(op.AICore(), Ops::Base::DAV_9201, config);
+    opbase::ArchConfigHelper::AddConfigByArch(op.AICore(), Ops::Base::DAV_9202, config);
 }
 } // namespace
 

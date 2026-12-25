@@ -32,9 +32,9 @@ namespace ge {
 
  * @par Attributes:
 * @li transpose: An optional bool. Defaults to false. Only transpose=true (coordinate-major index layout) is
-*     supported on Ascend 950PR&950DT products (arch35); transpose=false is rejected at tiling.
+*     supported on Ascend 950PR&950DT / Ascend 960DT products (arch35); transpose=false is rejected at tiling.
 * @li dtype: An optional attribute specifying the output index data type. Defaults to DT_INT32.
-*     On Ascend 950PR&950DT products (arch35) only int32 is supported. \n
+*     On Ascend 950PR&950DT / Ascend 960DT products (arch35) only int32 is supported. \n
 
 * @par Outputs:
 * @li value: A Tensor. Has the same type as "x". Shape is [row*col] (static max-size);

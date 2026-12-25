@@ -12,7 +12,7 @@
 // norm/l2_normalize/op_host/arch35/l2_normalize_tiling_arch35.cpp
 // =============================================================================
 //
-// ROLE: Host-side common tiling for L2Normalize on arch35 (Ascend 950).
+// ROLE: Host-side common tiling for L2Normalize on arch35 (Ascend 950 / Ascend 960).
 //   主要步骤：
 //     §3.1 GetPlatformInfo      平台参数（coreNum/ubSize/blockSize/cacheLineSize，禁写死）
 //     §3.2 NormalizeAxes        axes 归一化（空列表为 no-reduce → 越界校验 → 负转正 → 升序 → 集合化）

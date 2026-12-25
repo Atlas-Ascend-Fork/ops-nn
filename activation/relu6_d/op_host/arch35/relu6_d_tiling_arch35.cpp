@@ -12,7 +12,7 @@
 
 /*!
  * \file relu6_d_tiling_arch35.cpp
- * \brief Relu6D Host 侧 Tiling 计算（arch35 / DAV_3510）
+ * \brief Relu6D Host 侧 Tiling 计算（arch35 / DAV_3510/DAV_9201/DAV_9202）
  *
  * Tiling 流程：
  *   1. 获取平台信息（ubSize, coreNum；PlatformAscendC，禁止硬编码）

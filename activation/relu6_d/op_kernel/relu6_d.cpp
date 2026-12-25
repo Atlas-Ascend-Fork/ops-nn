@@ -12,7 +12,7 @@
 
 /*!
  * \file relu6_d.cpp
- * \brief Relu6D 算子 Kernel 入口（arch35 / DAV_3510 架构）
+ * \brief Relu6D 算子 Kernel 入口（arch35 / DAV_3510/DAV_9201/DAV_9202 架构）
  *
  * 一芯片一算子一入口：arch35 的唯一 __global__ 入口。核函数参数顺序固定：
  *   输入 x → 输出 y → workspace → tiling（workspaceSize=0）。

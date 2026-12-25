@@ -34,11 +34,17 @@ constexpr AscendC::Reg::DivSpecificMode SCALE_DIV_MODE{AscendC::Reg::MaskMergeMo
 // Retained finite norms in the first pass have sums in [2^-120, 2^124),
 // below the fast-inverse sqrt limit 2^126. Keep their original 0-ULP mode.
 // High/low lanes become retry markers; rescaled passes retain the full-range
-// 1-ULP FTZ_FALSE mode independently of the ordinary-input precision choice.
+// 1-ULP FTZ_FALSE mode independently of the ordinary-input precision choice
+// (hardware sqrt on dav_9202, where the 1-ULP mode only supports half).
 constexpr AscendC::Reg::SqrtSpecificMode NORMAL_SQRT_MODE_0ULP{AscendC::Reg::MaskMergeMode::ZEROING, true,
                                                                AscendC::SqrtAlgo::PRECISION_0ULP_FTZ_FALSE};
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9202)
+constexpr AscendC::Reg::SqrtSpecificMode SCALE_SQRT_MODE{AscendC::Reg::MaskMergeMode::ZEROING, false,
+                                                         AscendC::SqrtAlgo::INTRINSIC};
+#else
 constexpr AscendC::Reg::SqrtSpecificMode SCALE_SQRT_MODE{AscendC::Reg::MaskMergeMode::ZEROING, false,
                                                          AscendC::SqrtAlgo::PRECISION_1ULP_FTZ_FALSE};
+#endif
 
 __simd_vf__ inline void PrepareScaledNormVf(__ubuf__ float* sums, __ubuf__ float* denom, uint32_t count, float eps,
                                             uint16_t repeats)

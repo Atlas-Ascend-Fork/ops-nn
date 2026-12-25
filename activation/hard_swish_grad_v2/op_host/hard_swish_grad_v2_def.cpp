@@ -101,6 +101,8 @@ public:
             .ExtendCfgInfo("opFile.value", "hard_swish_grad_v2");
         this->AICore().AddConfig("mc62", config950);
         opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_3510, config950);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9201, config950);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9202, config950);
     }
 };
 

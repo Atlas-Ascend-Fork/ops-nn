@@ -10,7 +10,7 @@
 
 /*!
  * \file group_norm_silu_quant_tiling_arch35.cpp
- * \brief GroupNormSiluQuant arch35(Ascend950) regbase tiling 实现: dtype/shape 校验、核间(block)与 UB 切分、
+ * \brief GroupNormSiluQuant arch35(Ascend950/Ascend960) regbase tiling 实现: dtype/shape 校验、核间(block)与 UB 切分、
  *        shapeQuantScale 推导与 quantScale UB 预留、TilingKey 选择(r_partial_load/r_full_load/empty)。
  */
 #include "group_norm_silu_quant_tiling_arch35.h"
@@ -1123,7 +1123,7 @@ ge::graphStatus Tiling4GroupNormSiluQuantRegBase(gert::TilingContext* context)
     return ge::GRAPH_SUCCESS;
 }
 
-// arch35 独立 TilingParse: 只在 ascend950 编译(TILING_DIR 路由), 恒 regbase。
+// arch35 独立 TilingParse: 只在 ascend950/ascend960 编译(TILING_DIR 路由), 恒 regbase。
 static ge::graphStatus TilingParse4GroupNormSiluQuantRegBase(gert::TilingParseContext* context)
 {
     auto compileInfo = context->GetCompiledInfo<GroupNormSiluQuantRegbaseCompileInfo>();

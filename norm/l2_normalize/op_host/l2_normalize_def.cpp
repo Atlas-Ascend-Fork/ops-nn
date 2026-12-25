@@ -12,13 +12,13 @@
 // norm/l2_normalize/op_host/l2_normalize_def.cpp
 // =============================================================================
 //
-// ROLE: Operator definition (OpDef) for L2Normalize (Ascend 950 / arch35 only).
+// ROLE: Operator definition (OpDef) for L2Normalize (Ascend 950 / Ascend 960 / arch35 only).
 //   公开原型：
 //   - Input  x : REQUIRED, {DT_FLOAT16, DT_FLOAT}, FORMAT_ND
 //   - Output y : REQUIRED, {DT_FLOAT16, DT_FLOAT}, FORMAT_ND
 //   - Attr   axis : ListInt, 默认 {}
 //   - Attr   eps  : Float,   默认 1e-4f
-//   - AICore config: 仅 ascend950，PrecisionReduceFlag(false)（fp16 内部 fp32 提升）
+//   - AICore config: 仅 ascend950/ascend960，PrecisionReduceFlag(false)（fp16 内部 fp32 提升）
 // =============================================================================
 
 #include "register/op_def_registry.h"
@@ -59,6 +59,8 @@ public:
             .PrecisionReduceFlag(false)
             .ExtendCfgInfo("opFile.value", "l2_normalize");
         opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_3510, aicoreConfig);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9201, aicoreConfig);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9202, aicoreConfig);
     }
 };
 

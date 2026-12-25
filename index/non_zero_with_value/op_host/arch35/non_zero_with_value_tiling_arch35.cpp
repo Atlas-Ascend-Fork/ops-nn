@@ -72,12 +72,12 @@ public:
         OP_CHECK_NULL_WITH_CONTEXT(context_, attrs);
         const bool* transposePtr = attrs->GetAttrPointer<bool>(ATTR_TRANSPOSE_IDX);
         OP_CHECK_NULL_WITH_CONTEXT(context_, transposePtr);
-        // ascend950 仅支持 transpose=true(坐标主序);false 不支持(见 01 §6.2)
+        // ascend950/ascend960 仅支持 transpose=true(坐标主序);false 不支持(见 01 §6.2)
         OP_CHECK_IF(!(*transposePtr),
                     OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
                         (context_ != nullptr && context_->GetNodeName() != nullptr ? context_->GetNodeName() :
                                                                                      "NonZeroWithValue"),
-                        "transpose", "false", "NonZeroWithValue ascend950 only supports transpose=true"),
+                        "transpose", "false", "NonZeroWithValue ascend950/ascend960 only supports transpose=true"),
                     return ge::GRAPH_FAILED);
         return ge::GRAPH_SUCCESS;
     }

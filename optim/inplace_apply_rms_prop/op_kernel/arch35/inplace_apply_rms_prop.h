@@ -312,7 +312,7 @@ __aicore__ inline void InplaceApplyRmsProp<T, BUFFER_MODE>::ComputeReduced(Local
     LocalTensor<float> gF = fp32_grad_buf.Get<float>();
     LocalTensor<float> tmp1 = tmp_buf1.Get<float>();
     LocalTensor<float> tmp2 = tmp_buf2.Get<float>();
-    // arch35 (Ascend950/Ascend350) reduced-precision VCONV operates on aligned lane groups.
+    // arch35 (Ascend950/Ascend350/Ascend960) reduced-precision VCONV operates on aligned lane groups.
     // CopyIn pads each UB tile, so converting the rounded-up count is safe;
     // all arithmetic and output copies remain limited to the real element count.
     constexpr int32_t kFp16CastAlignment = 16;

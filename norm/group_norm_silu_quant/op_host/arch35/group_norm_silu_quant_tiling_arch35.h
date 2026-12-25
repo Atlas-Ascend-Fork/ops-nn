@@ -10,7 +10,7 @@
 
 /*!
  * \file group_norm_silu_quant_tiling_arch35.h
- * \brief GroupNormSiluQuant arch35(Ascend950) regbase tiling data + compile info。
+ * \brief GroupNormSiluQuant arch35(Ascend950/Ascend960) regbase tiling data + compile info。
  *        类型全部 Regbase 前缀, 与 A2(arch22/) 完全按名隔开; 仅 same-type(无 mix-type)。
  */
 #ifndef AIR_CXX_RUNTIME_V2_OP_IMPL_GROUP_NORM_SILU_QUANT_TILING_ARCH35_H_

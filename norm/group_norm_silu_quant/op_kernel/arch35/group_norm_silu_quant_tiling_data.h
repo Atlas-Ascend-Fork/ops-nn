@@ -10,7 +10,7 @@
 
 /*!
  * \file group_norm_silu_quant_tiling_data.h
- * \brief GroupNormSiluQuant arch35(Ascend950) kernel 侧 plain tiling-data 结构。
+ * \brief GroupNormSiluQuant arch35(Ascend950/Ascend960) kernel 侧 plain tiling-data 结构。
  *        字段顺序/类型必须与 host op_host/arch35 的 BEGIN_TILING_DATA_DEF(GroupNormSiluQuantRegbaseTilingData)
  * 完全一致。
  */

@@ -4,6 +4,7 @@
 
 | 产品 | 是否支持 |
 |:-----------------------------------------|:------:|
+| <term>Ascend 960DT系列产品</term> | √ |
 | <term>Ascend 950PR&950DT系列产品</term> | √ |
 | <term>Atlas A3系列产品</term> | × |
 | <term>Atlas A2系列产品</term> | × |
@@ -154,4 +155,4 @@ $$
 | :--- | :--- | :--- |
 | GE图模式 | [GE图模式调用示例](./examples/test_geir_inplace_apply_rms_prop.cpp) | 构建GE图并读取更新后的三个状态张量。输入、输出和属性见[算子IR定义](./op_graph/inplace_apply_rms_prop_proto.h)。 |
 
-在Ascend 950PR&950DT系列产品上，可通过TensorFlow的`ApplyRMSProp`或`ResourceApplyRMSProp`更新`var`、`ms`和`mom`。当前无ACLNN、PyTorch、ONNX或融合规则接口。
+在<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>上，可通过TensorFlow的`ApplyRMSProp`或`ResourceApplyRMSProp`更新`var`、`ms`和`mom`。当前无ACLNN、PyTorch、ONNX或融合规则接口。

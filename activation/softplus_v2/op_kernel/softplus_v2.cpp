@@ -12,7 +12,7 @@
 
 /*!
  * \file softplus_v2.cpp
- * \brief SoftplusV2 kernel entry (arch35/ascend950)
+ * \brief SoftplusV2 kernel entry (arch35/ascend950/ascend960)
  *
  * Template parameter:
  *   - dtypeMode: integer-encoded compute dtype (SOFTPLUS_V2_TPL_DT_FLOAT32/FLOAT16/BFLOAT16)

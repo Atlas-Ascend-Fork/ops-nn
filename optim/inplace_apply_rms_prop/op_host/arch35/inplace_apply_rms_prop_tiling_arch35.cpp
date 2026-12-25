@@ -63,7 +63,7 @@ constexpr int64_t SCALAR_REDUCED_UB_BYTES = 256;
 // stay inside the tile buffers, independently of the platform-reported UB size.
 // The lane count is derived from the platform's vector register width (AICoreSpec
 // vector_reg_width, in bytes -- the same value GetVecLen() returns). The fallback matches
-// the arch35 targets registered by this operator (Ascend950 / Ascend350 both report
+// the arch35 targets registered by this operator (Ascend950 / Ascend350 / Ascend960DT / Ascend960PR all report
 // vector_reg_width=256B, i.e. 64 fp32 lanes).
 constexpr int64_t FALLBACK_VF_LANE_ELEMENTS = 64;
 

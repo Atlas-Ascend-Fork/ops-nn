@@ -12,7 +12,7 @@
 
 /*!
  * \file relu6_d_tiling_arch35.h
- * \brief Relu6D Tiling 头文件（arch35 = Ascend950），供 UT 使用
+ * \brief Relu6D Tiling 头文件（arch35 = Ascend950/Ascend960），供 UT 使用
  */
 
 #ifndef OPS_BUILT_IN_OP_TILING_RELU6_D_TILING_ARCH35_H

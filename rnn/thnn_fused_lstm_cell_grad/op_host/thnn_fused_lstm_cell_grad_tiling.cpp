@@ -18,6 +18,7 @@
 #include "register/tilingdata_base.h"
 #include "op_host/tiling_base.h"
 #include "op_host/tiling_templates_registry.h"
+#include "op_common/op_host/util/op_const_def.h"
 #include "util/math_util.h"
 #include "tiling/tiling_api.h"
 #include "error_util.h"
@@ -305,7 +306,9 @@ ge::graphStatus ThnnFusedLstmCellGradTiling::Init()
     // bias up to H=512; both require batch>=32 so fixed/index overhead is amortized.
     constexpr int64_t ARCH35_UB_UNITS = 30;
     constexpr int64_t ARCH35_MAX_FAST_HIDDEN = 512;
-    bool arch35FastPath = ascendcPlatform.GetSocVersion() == platform_ascendc::SocVersion::ASCEND950 &&
+    const auto npuArch = ascendcPlatform.GetCurNpuArch();
+    bool arch35FastPath = (npuArch == Ops::Base::DAV_3510 || npuArch == Ops::Base::DAV_9201 ||
+                           npuArch == Ops::Base::DAV_9202) &&
                           rnnParams_.hiddenSize <= ARCH35_MAX_FAST_HIDDEN && rnnParams_.batch >= 32 &&
                           (rnnParams_.isBias == 1 || rnnParams_.hiddenSize <= 16) &&
                           ARCH35_UB_UNITS * rnnParams_.hiddenSize * FP32_BYTES <=
