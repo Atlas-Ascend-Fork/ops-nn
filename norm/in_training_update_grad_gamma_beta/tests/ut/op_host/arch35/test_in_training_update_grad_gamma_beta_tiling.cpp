@@ -62,7 +62,8 @@ ge::graphStatus RunTiling(const std::vector<int64_t>& inDims, uint64_t& tilingKe
                           const std::vector<int64_t>& outDims = {}, ge::DataType dt = ge::DT_FLOAT,
                           ge::Format fmt = ge::FORMAT_NCHW, const std::vector<int64_t>& betaDims = {},
                           ge::Format betaFmt = ge::FORMAT_RESERVED, ge::Format originFmt = ge::FORMAT_RESERVED,
-                          INTrainingUpdateGradGammaBetaTilingData* tilingData = nullptr)
+                          INTrainingUpdateGradGammaBetaTilingData* tilingData = nullptr,
+                          const std::string& npuArch = "3510", const std::string& socVersionStr = "Ascend950")
 {
     if (betaFmt == ge::FORMAT_RESERVED) {
         betaFmt = fmt; // 未显式指定 res_beta format 时与 res_gamma 同 format
@@ -84,6 +85,9 @@ ge::graphStatus RunTiling(const std::vector<int64_t>& inDims, uint64_t& tilingKe
     map<string, string> intrinsics;
     map<string, string> version;
     GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics, version);
+    // 显式写入 SoC/NpuArch，支撑 960dt（DAV_9201）/960pr（DAV_9202）等用例。
+    version["NpuArch"] = npuArch;
+    version["Short_SoC_version"] = socVersionStr;
 
     fe::PlatFormInfos platform_info;
     platform_info.Init();
@@ -203,6 +207,35 @@ TEST_F(INTrainingUpdateGradGammaBetaTiling, large_reduction_splits_rows)
     uint64_t key = 0;
     EXPECT_EQ(RunTiling({100000, 8, 1, 1}, key), ge::GRAPH_SUCCESS);
     EXPECT_EQ(key, 1U);
+}
+
+// A6 目标：DAV_9201（Ascend960DT）与 DAV_9202（Ascend960PR）也应命中 split 路径。
+TEST_F(INTrainingUpdateGradGammaBetaTiling, large_reduction_splits_rows_960dt)
+{
+    uint64_t key = 0;
+    EXPECT_EQ(RunTiling({100000, 8, 1, 1}, key, {}, ge::DT_FLOAT, ge::FORMAT_NCHW, {}, ge::FORMAT_RESERVED,
+                        ge::FORMAT_RESERVED, nullptr, "9201", "Ascend960DT"),
+              ge::GRAPH_SUCCESS);
+    EXPECT_EQ(key, 1U);
+}
+
+TEST_F(INTrainingUpdateGradGammaBetaTiling, large_reduction_splits_rows_960pr)
+{
+    uint64_t key = 0;
+    EXPECT_EQ(RunTiling({100000, 8, 1, 1}, key, {}, ge::DT_FLOAT, ge::FORMAT_NCHW, {}, ge::FORMAT_RESERVED,
+                        ge::FORMAT_RESERVED, nullptr, "9202", "Ascend960PR"),
+              ge::GRAPH_SUCCESS);
+    EXPECT_EQ(key, 1U);
+}
+
+// DAV_5102 属 RegBase 但不在 kernel SplitRows 的 __NPU_ARCH__ 白名单内，不应进入 split。
+TEST_F(INTrainingUpdateGradGammaBetaTiling, regbase_arch_outside_split_whitelist)
+{
+    uint64_t key = 1;
+    EXPECT_EQ(RunTiling({100000, 8, 1, 1}, key, {}, ge::DT_FLOAT, ge::FORMAT_NCHW, {}, ge::FORMAT_RESERVED,
+                        ge::FORMAT_RESERVED, nullptr, "5102", "MC62"),
+              ge::GRAPH_SUCCESS);
+    EXPECT_EQ(key, 0U);
 }
 
 TEST_F(INTrainingUpdateGradGammaBetaTiling, excessive_partial_workspace_uses_column_reduction)

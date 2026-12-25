@@ -14,7 +14,7 @@
  */
 
 #include "arch35/in_training_update_grad_gamma_beta_base.h"
-#if !defined(__NPU_ARCH__) || __NPU_ARCH__ == 3510
+#if !defined(__NPU_ARCH__) || __NPU_ARCH__ == 3510 || __NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202
 #include "simt_api/asc_simt.h"
 
 namespace NsINTrainingUpdateGradGammaBeta {
@@ -325,7 +325,7 @@ __global__ __aicore__ void in_training_update_grad_gamma_beta(GM_ADDR resGamma, 
 {
     REGISTER_TILING_DEFAULT(INTrainingUpdateGradGammaBetaTilingData);
     GET_TILING_DATA_WITH_STRUCT(INTrainingUpdateGradGammaBetaTilingData, tilingData, tiling);
-#if !defined(__NPU_ARCH__) || __NPU_ARCH__ == 3510
+#if !defined(__NPU_ARCH__) || __NPU_ARCH__ == 3510 || __NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202
     if constexpr (DTYPE_MODE == 1) {
         KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_MIX_AIV_1_0);
         NsINTrainingUpdateGradGammaBeta::SplitRows(resGamma, resBeta, pdGamma, pdBeta,

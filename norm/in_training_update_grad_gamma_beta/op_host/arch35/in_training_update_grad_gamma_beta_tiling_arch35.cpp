@@ -46,6 +46,9 @@ constexpr uint64_t DATA_COPY_MAX_BYTES = 2097151UL;
 constexpr uint64_t DATA_COPY_MAX_BLOCK_COUNT = 4095UL;
 constexpr uint64_t DATA_COPY_MAX_SRC_STRIDE_BYTES = (1UL << 40U) - 1UL;
 constexpr uint64_t MAX_VECTOR_LOOPS = std::numeric_limits<uint16_t>::max();
+constexpr uint64_t SPLIT_MIN_UB_BYTES = 192ULL * 1024ULL;
+constexpr uint64_t SPLIT_MIN_REDUCE_COUNT = 4096ULL;
+constexpr uint64_t SPLIT_MAX_OUTPUT_ELEMENTS = 2048ULL;
 constexpr const char* OP_TYPE = "INTrainingUpdateGradGammaBeta";
 
 bool SafeMultiply(uint64_t lhs, uint64_t rhs, uint64_t& result)
@@ -350,12 +353,15 @@ ge::graphStatus INTrainingUpdateGradGammaBetaTilingFunc(gert::TilingContext* con
     tilingData.inputScale = inputScale;
     tilingData.outputScale = outputScale;
 
-    bool splitRows = platform.GetSocVersion() == platform_ascendc::SocVersion::ASCEND950 && ubSize >= 192 * 1024 &&
-                     reduceCount >= 4096 && outputElements > 0 && outputElements <= 2048 &&
-                     inputElements <= std::numeric_limits<int32_t>::max();
+    const auto npuArch = platform.GetCurNpuArch();
+    const bool splitSupportedArch = npuArch == Ops::Base::DAV_3510 || npuArch == Ops::Base::DAV_9201 ||
+                                    npuArch == Ops::Base::DAV_9202;
     size_t* workspaceSizes = context->GetWorkspaceSizes(1U);
     OP_CHECK_NULL_WITH_CONTEXT(context, workspaceSizes);
     workspaceSizes[0] = platform.GetLibApiWorkSpaceSize();
+    bool splitRows = splitSupportedArch && ubSize >= SPLIT_MIN_UB_BYTES && reduceCount >= SPLIT_MIN_REDUCE_COUNT &&
+                     outputElements > 0 && outputElements <= SPLIT_MAX_OUTPUT_ELEMENTS &&
+                     inputElements <= static_cast<uint64_t>(std::numeric_limits<int32_t>::max());
     if (splitRows) {
         const uint64_t lanes = CeilDiv(vectorElements, outputElements);
         const uint64_t pitch = CeilDiv(lanes * outputElements, blockElements) * blockElements;
