@@ -56,6 +56,8 @@ public:
             .PrecisionReduceFlag(false)     // 纯 int64 元数据搬运，无浮点通路
             .ExtendCfgInfo("opFile.value", "update_tensor_desc_apt");
         opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_3510, aicoreConfig);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9201, aicoreConfig);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9202, aicoreConfig);
     }
 };
 OP_ADD(UpdateTensorDesc);

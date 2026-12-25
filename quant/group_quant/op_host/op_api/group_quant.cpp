@@ -34,7 +34,10 @@ static const std::initializer_list<op::DataType> AICORE_DTYPE_SUPPORT_LIST = {
 static inline const std::initializer_list<op::DataType>& GetDtypeSupportListBySocVersion()
 {
     const std::map<NpuArch, const std::initializer_list<op::DataType>*> socSupportDtypes = {
-        {Ops::Base::DAV_2201, &AICORE_DTYPE_SUPPORT_LIST}, {Ops::Base::DAV_3510, &AICORE_DTYPE_SUPPORT_LIST}};
+        {Ops::Base::DAV_2201, &AICORE_DTYPE_SUPPORT_LIST},
+        {Ops::Base::DAV_3510, &AICORE_DTYPE_SUPPORT_LIST},
+        {Ops::Base::DAV_9201, &AICORE_DTYPE_SUPPORT_LIST},
+        {Ops::Base::DAV_9202, &AICORE_DTYPE_SUPPORT_LIST}};
     auto curArch = GetCurrentPlatformInfo().GetCurNpuArch();
     auto found = socSupportDtypes.find(curArch);
     if (found != socSupportDtypes.end()) {
