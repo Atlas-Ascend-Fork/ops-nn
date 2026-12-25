@@ -2465,6 +2465,38 @@ TEST_F(BatchMatMulV3TilingRuntime, dav3510_k_zero_output_exceed_int32_failed)
     EXPECT_EQ(tiling.ValidateMatrixBatchInfo(), ge::GRAPH_FAILED);
 }
 
+TEST_F(BatchMatMulV3TilingRuntime, dav3510_k_zero_with_bias_rejected)
+{
+    // K=0 + bias 在 MatMulV3Tiling::ValidateShape 已被拒；这里确认该场景不会被放行到模板选择阶段。
+    gert::StorageShape x1Shape = {{2, 64, 0}, {2, 64, 0}};
+    gert::StorageShape x2Shape = {{2, 0, 64}, {2, 0, 64}};
+    gert::StorageShape biasShape = {{64}, {64}};
+    gert::StorageShape yShape = {{2, 64, 64}, {2, 64, 64}};
+    optiling::MatmulV3CompileInfo compileInfo;
+    compileInfo.npuArch = Ops::Base::DAV_3510;
+    fe::PlatFormInfos platformInfo;
+    platformInfo.Init();
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("BatchMatMulV3")
+                      .NodeIoNum(3, 1)
+                      .IrInstanceNum({1, 1, 1})
+                      .InputShapes({&x1Shape, &x2Shape, &biasShape})
+                      .OutputShapes({&yShape})
+                      .NodeAttrs({{"adj_x1", Ops::NN::AnyValue::CreateFrom<bool>(false)},
+                                  {"adj_x2", Ops::NN::AnyValue::CreateFrom<bool>(false)}})
+                      .NodeInputTd(0, DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(&platformInfo)
+                      .Build();
+    auto context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(context, nullptr);
+    BatchMatMulV3TilingAdvancedForTest tiling(context);
+    EXPECT_EQ(tiling.GetShapeAttrsInfo(), ge::GRAPH_FAILED);
+}
+
 TEST_F(BatchMatMulV3TilingRuntime, bias_cases)
 {
     gert::StorageShape x1_shape = {{10, 10, 32, 32}, {10, 10, 32, 32}};
@@ -3328,6 +3360,14 @@ TEST_F(BatchMatMulV3KEqZeroTilingTest, IsCapable_TotalDataAmountExceedLimit)
     batchInfo_.batchC = 2;
     auto tiling = CreateTiling();
     EXPECT_FALSE(tiling->IsCapablePublic());
+}
+
+TEST_F(BatchMatMulV3KEqZeroTilingTest, IsCapable_NzFormatSupported)
+{
+    // K=0 kernel only clears the output and never reads the inputs, so NZ format is supported here.
+    args_.aFormat = ge::FORMAT_FRACTAL_NZ;
+    auto tiling = CreateTiling();
+    EXPECT_TRUE(tiling->IsCapablePublic());
 }
 
 TEST_F(BatchMatMulV3KEqZeroTilingTest, GetNumBlocks)
