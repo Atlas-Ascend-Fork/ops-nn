@@ -247,7 +247,11 @@ static int32_t ComputeColSplitMode(gert::TilingContext* context, int32_t execMod
 {
     perCoreCols = 0;
     colCoreNum = 0;
-    if (execMode != SCATTER_EXEC_SIMD || residentMode != 0) {
+    // column-split indexes elements in int64, so it also covers the SIMT
+    // fallback taken solely because updateDataNum exceeds the int32 range.
+    const bool simdAllowed = (execMode == SCATTER_EXEC_SIMD) ||
+                             (updateDataNum > static_cast<int64_t>(std::numeric_limits<int32_t>::max()));
+    if (!simdAllowed || residentMode != 0 || ubSize < SIMD_MIN_UB_SIZE) {
         return 0;
     }
     if (maxIndice <= 0 || updateDataNum <= 0 || coreNum <= 0 || K <= 0) {
@@ -350,6 +354,8 @@ static ge::graphStatus ScatterNonAliasingAddTilingFunc(gert::TilingContext* cont
     }
     if (colSplitMode != 0) {
         needCoreNum = colCoreNum;
+        execMode = SCATTER_EXEC_SIMD;
+        tiling->execMode = execMode;
     }
     context->SetBlockDim(static_cast<uint32_t>(needCoreNum));
     // The SIMD path keeps FLOAT16 accumulation in on-chip UB fp32 slots and
