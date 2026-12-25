@@ -47,10 +47,10 @@ English | [简体中文](./README.md)
       <td>x</td>
       <td>Input</td>
       <td>
-      <ul><li>The input tensor for batch normalization, corresponding to `x` in the formula.</li><li>The shape supports 4D and 5D.</li></ul>
+      <ul><li>The input tensor for batch normalization, corresponding to `x` in the formula. Empty tensors are not supported, and each dimension must be greater than 0.</li><li>The number of dimensions is determined by the data format: NCHW and NHWC are 4D, and NCDHW and NDHWC are 5D. The ND format has at least 2 dimensions, with the 2nd dimension (index 1) being the channel dimension C.</li></ul>
       </td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
-      <td>NCHW/NHWC/NCDHW/NDHWC</td>
+      <td>NCHW/NHWC/NCDHW/NDHWC/ND</td>
     </tr>
     <tr>
       <td>weight</td>
@@ -78,7 +78,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>running_var</td>
       <td>Input/Output</td>
-      <td>Training scenario: the variance before and after the momentum update during training. Inference scenario: the variance used during inference, corresponding to `Var(x)` in the formula.</td>
+      <td><ul><li>Training scenario: the variance before and after the momentum update during training. Inference scenario: the variance used during inference, corresponding to `Var(x)` in the formula.</li><li>The data type rule is the same as that of the input running_mean.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
     </tr>
@@ -108,7 +108,7 @@ English | [简体中文](./README.md)
       <td>Output</td>
       <td><ul><li>Represents the output result after batch normalization, corresponding to `y` in the formula.</li><li>The data type, data format, and shape are consistent with those of the input x.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
-      <td>NCHW/NHWC/NCDHW/NDHWC</td>
+      <td>NCHW/NHWC/NCDHW/NDHWC/ND</td>
     </tr>
     <tr>
       <td>running_mean</td>
@@ -141,7 +141,8 @@ English | [简体中文](./README.md)
   </tbody></table>
 
   - <term>Atlas A2 products</term> and <term>Atlas A3 products</term>:
-    - The data formats NHWC and NDHWC are not supported for the input x and the output y.
+    - The data formats NHWC, NDHWC, and ND are not supported for the input x and the output y.
+    - running_mean and running_var must be float32.
     - The output parameter `save_rstd` stores the variance of x.
 
   - <term>Atlas training products</term>:
@@ -155,16 +156,23 @@ English | [简体中文](./README.md)
     - The output parameter `save_rstd` stores the variance of x.
 
   - <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term>:
-
-    The output parameter `save_rstd` stores the reciprocal of the standard deviation of x.
+    - The data format ND is supported for the input x and the output y. x has at least 2 dimensions, with the 2nd dimension (index 1) being the channel dimension C.
+    - The data type of running_mean and running_var is the same as that of x or is float32.
+    - The inference scenario (is_training=false) is supported.
+    - The output parameter `save_rstd` stores the reciprocal of the standard deviation of x.
 
 ## Constraints
 
-For <term>Atlas A2 products</term> and <term>Atlas A3 products</term>, only the training scenario is supported.
+- <term>Atlas A2 products</term> and <term>Atlas A3 products</term>: only the training scenario is supported.
+- <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term>: both the training scenario and the inference scenario (is_training=false) are supported.
+- Data format of the input x: <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term> support NCHW, NHWC, NCDHW, NDHWC, and ND; <term>Atlas A2 products</term> and <term>Atlas A3 products</term> support only NCHW and NCDHW.
+- Data type: bias has the same data type as weight, and running_var has the same data type as running_mean; the data type of weight is the same as that of x or is FLOAT32; save_mean and save_rstd are FLOAT32. The data type of running_mean is the same as that of x or is FLOAT32 on <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term>, and must be FLOAT32 on <term>Atlas A2 products</term> and <term>Atlas A3 products</term>.
+- The operator does not check the values of momentum and epsilon. The caller must ensure that the values are valid.
+- <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term>: at graph compilation, `-1` is allowed to indicate an unknown dimension and `[-2]` to indicate an unknown rank; before execution, they must be concretized into a shape that satisfies the preceding constraints, and unresolved negative dimensions are rejected at the tiling stage.
 
 ## Invocation Description
 
-| Invocation method   | Sample Code           | Description                                         |
-| ---------------- | --------------------------- | --------------------------------------------------- |
-| aclnn API  | [test_aclnn_batch_norm_v3](examples/test_aclnn_batch_norm_v3.cpp) | Invokes the BatchNormV3 operator through the [aclnnBatchNorm](docs/aclnnBatchNorm_en.md) API. |
-| Graph mode | -  | Invokes the BatchNormV3 operator through graph construction using the [operator IR](op_graph/batch_norm_v3_proto.h).         |
+| Invocation Method | Sample Code | Description |
+| :--- | :--- | :--- |
+| aclnn API | [test_aclnn_batch_norm_v3](examples/test_aclnn_batch_norm_v3.cpp) | Invokes the BatchNormV3 operator through the [aclnnBatchNorm](docs/aclnnBatchNorm_en.md) API. |
+| GE graph mode | - | Invokes the BatchNormV3 operator through graph construction using the [operator IR](op_graph/batch_norm_v3_proto.h). |

@@ -45,10 +45,10 @@
       <td>x</td>
       <td>输入</td>
       <td>
-      <ul><li>进行批量归一化的输入张量，对应公式中的`x`。</li><li>shape支持4D、5D。</li></ul>
+      <ul><li>进行批量归一化的输入张量，对应公式中的`x`。不支持空Tensor，每一维必须大于0。</li><li>维度数由数据格式决定：NCHW、NHWC为4维，NCDHW、NDHWC为5维；ND格式至少2维，第2维（下标1）为通道维C。</li></ul>
       </td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
-      <td>NCHW/NHWC/NCDHW/NDHWC</td>
+      <td>NCHW/NHWC/NCDHW/NDHWC/ND</td>
     </tr>
     <tr>
       <td>weight</td>
@@ -76,7 +76,7 @@
     <tr>
       <td>running_var</td>
       <td>输入/输出</td>
-      <td>训练场景：训练期间动量更新前后的方差；推理场景：推理期间使用的方差，对应公式中的`Var(x)`。</td>
+      <td><ul><li>训练场景：训练期间动量更新前后的方差；推理场景：推理期间使用的方差，对应公式中的`Var(x)`。</li><li>数据类型规则与输入running_mean相同。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
     </tr>
@@ -106,7 +106,7 @@
       <td>输出</td>
       <td><ul><li>表示批量归一化后的输出结果，对应公式中的`y`。</li><li>数据类型、数据格式、shape与输入x保持一致。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
-      <td>NCHW/NHWC/NCDHW/NDHWC</td>
+      <td>NCHW/NHWC/NCDHW/NDHWC/ND</td>
     </tr>
     <tr>
       <td>running_mean</td>
@@ -139,7 +139,8 @@
   </tbody></table>
 
   - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：
-    - 输入x和输出y的数据格式不支持NHWC、NDHWC。
+    - 输入x和输出y的数据格式不支持NHWC、NDHWC、ND。
+    - running_mean、running_var必须为float32。
     - 输出参数`save_rstd`保存的是x方差。
 
   - <term>Atlas训练系列产品</term>：
@@ -153,16 +154,23 @@
     - 输出参数`save_rstd`保存的是x方差。
 
   - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：
-
-    输出参数`save_rstd`保存的是x标准差的倒数。
+    - 输入x和输出y的数据格式支持ND，x至少2维，第2维（下标1）为通道维C。
+    - running_mean、running_var的数据类型与x相同或为float32。
+    - 支持推理场景（is_training=false）。
+    - 输出参数`save_rstd`保存的是x标准差的倒数。
 
 ## 约束说明
 
-<term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：仅支持训练场景。
+- <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：仅支持训练场景。
+- <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：支持训练场景与推理场景（is_training=false）。
+- 输入x的数据格式：<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>支持NCHW、NHWC、NCDHW、NDHWC、ND；<term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>仅支持NCHW、NCDHW。
+- 数据类型：bias与weight的数据类型相同，running_var与running_mean的数据类型相同；weight的数据类型与x相同或为FLOAT32；save_mean、save_rstd为FLOAT32。running_mean的数据类型在<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>上与x相同或为FLOAT32，在<term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>上必须为FLOAT32。
+- 算子不校验momentum、epsilon的取值，调用方需自行保证取值合法。
+- <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：图编译期允许用`-1`表示待确定维度、`[-2]`表示待确定秩；执行前必须具体化为满足上述约束的shape，未解析的负维在tiling阶段被拒绝。
 
 ## 调用说明
 
-| 调用方式   | 样例代码           | 说明                                         |
-| ---------------- | --------------------------- | --------------------------------------------------- |
-| aclnn接口  | [test_aclnn_batch_norm_v3](examples/test_aclnn_batch_norm_v3.cpp) | 通过[aclnnBatchNorm](docs/aclnnBatchNorm.md)接口方式调用BatchNormV3算子。 |
-| 图模式 | -  | 通过[算子IR](op_graph/batch_norm_v3_proto.h)构图方式调用BatchNormV3算子。         |
+| 调用方式 | 样例代码 | 说明 |
+| :--- | :--- | :--- |
+| aclnn接口 | [test_aclnn_batch_norm_v3](examples/test_aclnn_batch_norm_v3.cpp) | 通过[aclnnBatchNorm](docs/aclnnBatchNorm.md)接口方式调用BatchNormV3算子。 |
+| GE图模式 | - | 通过[算子IR](op_graph/batch_norm_v3_proto.h)构图方式调用BatchNormV3算子。 |

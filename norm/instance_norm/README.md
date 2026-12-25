@@ -2,8 +2,8 @@
 
 ## 产品支持情况
 
-|产品             |  是否支持  |
-|:-------------------------|:----------:|
+| 产品 | 是否支持 |
+| :--- | :---: |
 |  <term>Ascend 960DT系列产品</term>   |     √    |
 |  <term>Ascend 950PR&950DT系列产品</term>   |     √    |
 |  <term>Atlas A3系列产品</term>   |     ×    |
@@ -42,7 +42,7 @@
     <tr>
       <td>x</td>
       <td>输入</td>
-      <td><ul><li>支持空Tensor，仅支持reduce轴输入为0，不支持N轴和C轴输入为0。</li><li>表示进行InstanceNorm计算的输入数据，对应公式中的`x`。</li><li>实际数据格式由参数data_format决定。</li><li>NCHW/NHWC：shape支持4D。</li><li>NCDHW/NDHWC：shape支持5D。</li><li>ND：shape支持2~8D，其中第2维固定为C轴。</li></ul></td>
+      <td><ul><li>表示进行InstanceNorm计算的输入数据，对应公式中的`x`。</li><li>支持空Tensor，仅支持规约轴输入为0，不支持N轴和C轴输入为0。</li><li>数据布局以输入x的数据格式为准，属性data_format不参与布局判定。</li><li>NCHW/NHWC：shape支持4D。</li><li>NCDHW/NDHWC：shape支持5D。</li><li>ND：shape支持2~8D，其中第2维固定为C轴。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>NCHW/NHWC/NCDHW/NDHWC/ND</td>
     </tr>
@@ -63,7 +63,7 @@
     <tr>
       <td>data_format</td>
       <td>可选属性</td>
-      <td><ul><li>指定输入x的数据格式。</li><li>默认值为NDHWC。</li><li>参数data_format仅支持"NCHW"、"NHWC"、"NCDHW"、"NDHWC"、"ND"。</li></ul></td>
+      <td><ul><li>为框架兼容而保留，取值"NCHW"、"NHWC"、"NCDHW"、"NDHWC"、"ND"，默认值为NDHWC。</li><li>算子不依据该属性判定数据布局，实际布局以输入x的数据格式为准。</li></ul></td>
       <td>STRING</td>
       <td>-</td>
     </tr>
@@ -100,10 +100,20 @@
 
 ## 约束说明
 
-无
+- 支持空Tensor：仅规约轴可以为0，N轴（第1维）和C轴必须大于0。规约轴范围：NCHW、NCDHW、ND格式为第3维至最后一维（ND为2维时没有规约轴）；NHWC、NDHWC格式为第2维至倒数第2维。规约轴为0时输出y为空Tensor，输出mean、variance填充为NaN。
+- 输入x的数据格式仅支持NCHW、NHWC、NCDHW、NDHWC、ND，其它格式在tiling阶段被拒绝。
+- 维度数由输入x的数据格式决定：NCHW、NHWC为4维，NCDHW、NDHWC为5维，ND为2~8维。NCHW、NCDHW、ND格式的第2维（下标1）为通道维C，NHWC、NDHWC格式的最后一维为通道维C。
+- 输出y的维度数、shape、数据格式、数据类型与输入x保持一致。
+- gamma、beta为一维张量，长度等于通道数C，不支持空Tensor。
+- 数据类型：gamma的数据类型与x相同或为FLOAT32；beta与gamma数据类型相同；mean、variance的数据类型与gamma相同。
+- 输出mean、variance的维度数与x相同：第1维等于N，通道维等于C，其余各维为1；不支持空Tensor。
+- 输出mean为规约轴上的均值，输出variance为有偏方差（除以规约轴元素个数，不做无偏修正）。内部计算以FLOAT32进行，输出转换为FLOAT16、BFLOAT16时采用就近偶数舍入，不做饱和处理；算子对次正规数输入的处理不作保证。
+- 算子不校验epsilon的取值，调用方需自行保证取值合法。
+- 数据布局以输入x的数据格式为准，属性data_format不参与布局判定。
+- 图编译期允许用`-1`表示待确定维度、`[-2]`表示待确定秩；执行前必须具体化为满足上述约束的shape，未解析的负维在tiling阶段被拒绝。
 
 ## 调用说明
 
-| 调用方式 | 样例代码                                                                  | 说明                                                           |
-|--------------|------------------------------------------------------------------------|--------------------------------------------------------------|
-| 图模式调用 | [test_geir_instance_norm](./examples/test_geir_instance_norm.cpp) | 通过[算子IR](op_graph/instance_norm_proto.h)构图方式调用InstanceNorm算子。 |
+| 调用方式 | 样例代码 | 说明 |
+| :--- | :--- | :--- |
+| GE图模式 | [test_geir_instance_norm](./examples/test_geir_instance_norm.cpp) | 通过[算子IR](op_graph/instance_norm_proto.h)构图方式调用InstanceNorm算子。 |

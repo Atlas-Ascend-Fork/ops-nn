@@ -327,6 +327,7 @@ aclnnStatus aclnnBatchNorm(
 ## 约束说明
 
 - 本接口接收具体的Tensor shape，输入`input`/输出`output`的维度为2-8维；不支持将`-1`（未知维）、`[-2]`（未知rank）等动态shape/rank标记作为实际维长传入，调用前必须将其具体化。
+- `input`为空Tensor时，接口不做参数校验与计算，直接返回成功；`saveMean`、`saveInvstd`指针非空时分别填充0、NaN，与训练/推理场景无关。
 - 确定性计算：
 
   <!-- npu="A3,910b,910,310p" id10 -->

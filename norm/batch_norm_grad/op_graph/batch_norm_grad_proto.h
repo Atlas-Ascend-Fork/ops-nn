@@ -24,10 +24,10 @@ namespace ge {
 
 *@par Inputs:
 * Six inputs, including:
-*@li y_backprop: A 4D or 5D Tensor of type bfloat16, float16 or float32, with format NCHW, NHWC, NDHWC or NCDHW, for the
-gradient.
-*@li x: A 4D or 5D Tensor of type bfloat16, float16 or float32, with format NCHW, NHWC, NDHWC or NCDHW, the same shape
-with "y_backprop".
+*@li y_backprop: A Tensor of type bfloat16, float16 or float32, with format NCHW, NHWC, NDHWC or NCDHW, for the
+* gradient. NCHW and NHWC require 4D, NCDHW and NDHWC require 5D. The ND format, scalar (0D) input and empty tensors
+* (a dimension not greater than 0) are not supported.
+*@li x: A Tensor of the same shape, format and dtype as "y_backprop".
 *@li scale: A 1D Tensor of type float32, with format ND, shape must be C channel.
 *@li reserve_space_1: A 1D Tensor of type float32, with format ND, shape must be C channel. It is an output of
 BatchNorm.
@@ -35,37 +35,53 @@ BatchNorm.
 "x".
 *@li reserve_space_2: A 1D Tensor of type float32, with format ND, shape must be C channel. It is an output of
 BatchNorm.
+* When in training mode, it represents the saved inverse standard deviation of "x". And in inference mode, it represents
+the running variance of "x".
 *@li reserve_space_3: A 1D optional Tensor of type float32, with format ND. Not used and not involved in calculations.
-When in training mode,
-* it represents the saved inverse standard deviation of "x" And in inference mode, it represents the running variance of
-"x".  \n
+\n
 
 *@par Attributes:
-*@li epsilon: An optional float32. Defaults to "1e-4". A small float number used to add with running variance of "x" in
-inference mode.
-*@li data_format: An optional string. Defaults to "NHWC". Should be same as y_backprop/x/x_backprop's dtype.
+*@li epsilon: An optional float32. Defaults to "1e-4". A small float number used to add with the running variance of
+"x" in inference mode. It is not used in training mode, and its value is not validated.
+*@li data_format: An optional string. Defaults to "NHWC". Retained for framework compatibility; the operator does not
+use this attribute to determine the data layout. The layout is determined by the formats of "y_backprop" and "x".
 *@li is_training: An optional bool. Defaults to "true". Specifies the operation is for training (default) or inference.
-*@li output_mask: An optional ListBool. Defaults to [true, false, false]. Valid only in inference mode, it determines
-whether
-* the outputs "x_backprop", "scale_backprop" and "offset_backprop" contain actual results. \n
+*@li output_mask: An optional ListBool. Defaults to [true, false, false]. Valid only in inference mode, where its
+* length must be 3 (the length is not validated in training mode); it determines whether the outputs "x_backprop",
+* "scale_backprop" and "offset_backprop" contain actual results. In training mode this attribute is ignored. \n
 
 *@par Outputs:
-*@li x_backprop: A 4D or 5D Tensor of type bfloat16, float16 or float32, with format NCHW, NHWC, NDHWC or NCDHW. For the
-offset of "x".
-* the same shape with "x".
-*@li scale_backprop: A Tensor of type float32, with format ND, for the offset of "scale", the same shape format with
-scale.
-*@li offset_backprop: A Tensor of type float32, with format ND, for the offset of "offset", the same shape format with
-scale.
+*@li x_backprop: A Tensor of the same shape, rank, format and dtype as "x", for the gradient of "x".
+*@li scale_backprop: A Tensor of type float32, with format ND, for the gradient of "scale", the same shape as scale.
+*@li offset_backprop: A Tensor of type float32, with format ND, for the gradient of "offset", the same shape as scale.
 *@li reserve_space_4: A Tensor of type float32, with format ND. Unused placeholder to match the output count of
 * the TensorFlow operator FusedBatchNormGradV3. Its shape is a fixed 1-D zero-length shape {0}, and it contains
 * no valid data.
 *@li reserve_space_5: A Tensor of type float32, with format ND. Unused placeholder to match the output count of
 * the TensorFlow operator FusedBatchNormGradV3. Its shape is a fixed 1-D zero-length shape {0}, and it contains
-* no valid data. \n
+ * no valid data. \n
 
-*@attention Constraints:
-* The preceding layer of this operator must be operator BatchNorm . \n
+ *@par Formulas:
+ * Let "dy" denote "y_backprop", "gamma" denote "scale", "m" denote the number of elements per channel, and "SUM_R"
+ * denote the summation over all elements of one channel. \n
+ * Training mode (mean = reserve_space_1, rstd = reserve_space_2):
+ * x_hat = (x - mean) * rstd; scale_backprop = SUM_R(dy * x_hat); offset_backprop = SUM_R(dy);
+ * x_backprop = gamma * rstd * (dy - (x_hat * scale_backprop + offset_backprop) / m). \n
+ * Inference mode (running_mean = reserve_space_1, running_var = reserve_space_2):
+ * rstd = 1 / sqrt(running_var + epsilon); x_backprop = dy * rstd * gamma;
+ * scale_backprop = SUM_R(dy * (x - running_mean) * rstd); offset_backprop = SUM_R(dy). \n
+
+ *@attention Constraints:
+ * The preceding layer of this operator must be operator BatchNorm. \n
+ * "y_backprop", "x" and "x_backprop" must have the same rank and format: 4D for NCHW/NHWC and 5D for NCDHW/NDHWC. \n
+ * Empty tensors are not supported: every dimension of "y_backprop" must be greater than 0. \n
+ * "scale", "reserve_space_1", "reserve_space_2", "scale_backprop" and "offset_backprop" are 1D tensors whose length
+ * equals the number of channels. \n
+ * "y_backprop" and "x" must have the same dtype; "scale", "reserve_space_1", "reserve_space_2" and "reserve_space_3"
+ * must be float32. \n
+ * The inputs are declared as AutoContiguous, so non-contiguous inputs are converted by the framework. \n
+ * At graph compilation, -1 denotes an unknown dimension and [-2] an unknown rank. They must be resolved to concrete
+ * shapes before execution; the tiling rejects any dimension of "y_backprop" that is not greater than 0. \n
 
 *@see BatchNorm
 *@par Third-party framework compatibility

@@ -24,7 +24,10 @@ namespace ge {
 * through normalization of the layers' inputs by re-centering and re-scaling.
 
 * @par Inputs:
-* @li x: A 4D/5D tensor of type float16/bfloat16/float32, with format NCHW/NHWC/NCDHW/NDHWC. describing the feature_map.
+* @li x: A tensor of type float16/bfloat16/float32, describing the feature_map. The rank is determined by the data
+* format: NCHW and NHWC require 4D, NCDHW and NDHWC require 5D, and ND requires at least 2D with the second dim
+* (index 1) as the channel C. The ND format is supported only on part of the products (for example, Ascend 950PR&950DT
+* series products). Empty tensors are not supported: every dimension must be greater than 0.
 * @li weight: A 1D tensor with the shape is same as dim C of input x, supported dtypes are related to input x dtype,
 * the following combinations are supported: [x: float16, weight: float16/float32], [x: bfloat16, weight:
 bfloat16/float32], [x: float32, weight: float32].
@@ -45,11 +48,16 @@ bfloat16/float32], [x: float32, running_mean: float32].
 * scenario is supported. \n
 
 * @par Outputs:
-* @li y: A 4D/5D tensor of the same dtype, shape and format as input x, describing the result.
+* @li y: A tensor of the same rank, dtype, shape and format as input x, describing the result.
 * @li running_mean: A 1D tensor of the same dtype and shape as input running_mean, describing the running mean.
 * @li running_var: A 1D tensor of the same dtype and shape as input running_var, describing the running var.
 * @li save_mean: A 1D tensor of type float32, describing the mean of "x".
-* @li save_rstd: A 1D tensor of type float32, describing the rstd of "x". \n
+* @li save_rstd: A 1D tensor of type float32, describing the rstd of "x".
+*
+* @par Dynamic shape and rank
+* On the products whose operator package registers dynamic shape and rank (for example, Ascend 950PR&950DT series
+* products), -1 denotes an unknown dimension and [-2] an unknown rank at graph compilation. They must be resolved to
+* concrete shapes before execution; the tiling rejects any dimension of "x" that is not greater than 0. \n
 */
 REG_OP(BatchNormV3)
     .INPUT(x, "T1")

@@ -20,14 +20,18 @@
 namespace ge {
 
 /**
- * @brief Performs batch normalization with support for 4D/5D tensors and training/inference modes.
+ * @brief Performs batch normalization with support for training/inference modes.
  *
  * @par Inputs
  * Five inputs, with format constraints as follows:
- * @li x: A 4D or 5D tensor of type float16, bfloat16, or float32.
- *        Supported data formats:
- *        - 4D: NHWC (batch, height, width, channels) or NCHW (batch, channels, height, width).
- *        - 5D: NDHWC (batch, depth, height, width, channels) or NCDHW (batch, channels, depth, height, width).
+ * @li x: A tensor of type float16, bfloat16, or float32. The rank is determined by the data format of "x":
+ *        - NHWC: 4D (batch, height, width, channels).
+ *        - NCHW: at least 2D (batch, channels, ...).
+ *        - NDHWC: 5D (batch, depth, height, width, channels).
+ *        - NCDHW: 5D (batch, channels, depth, height, width).
+ *        - ND: at least 2D.
+ *        For NCHW, NCDHW and ND, the channel is dim 1; for NHWC and NDHWC, the channel is the last dim.
+ *        Empty tensors are not supported: every dimension of "x" must be greater than 0.
  * @li scale: A 1D tensor of type float32, with length equal to the number of channels in "x".
  *        Specifies the scaling factor (gamma) applied after normalization.
  * @li offset: A 1D tensor of type float32, with length equal to the number of channels in "x".
@@ -35,49 +39,62 @@ namespace ge {
  * @li mean: A 1D tensor of type float32, with length equal to the number of channels in "x".
  *        - Inference mode (is_training=false): Must be provided as input, representing the
  *          moving mean computed during training.
- *        - Training mode (is_training=true): Optional input. When provided, will be used to
- *          initialize the moving mean for updates; when None, moving mean starts from zeros.
+ *        - Training mode (is_training=true): Optional input. It is read only when "variance" is also provided and
+ *          exponential_avg_factor is not treated as 1.0f; otherwise it is ignored and "batch_mean" equals the mean
+ *          of the current batch.
  * @li variance: A 1D tensor of type float32, with length equal to the number of channels in "x".
  *        - Inference mode (is_training=false): Must be provided as input, representing the
  *          moving variance computed during training.
- *        - Training mode (is_training=true): Optional input. When provided, will be used to
- *          initialize the moving variance for updates; when None, moving variance starts from ones.
+ *        - Training mode (is_training=true): Optional input. It is read only when "mean" is also provided and
+ *          exponential_avg_factor is not treated as 1.0f; otherwise it is ignored and "batch_variance" equals
+ *          the Bessel-corrected variance of the current batch.
  *
  * @par Attributes
  * @li epsilon: Optional float32. Small value added to variance to avoid division by zero.
  *        Defaults to 0.0001f.
- * @li data_format: Optional string. Specifies the data format of "x".
- *        Allowed values: "NHWC" (4D default), "NCHW" (4D), "NDHWC" (5D), "NCDHW" (5D).
+ * @li data_format: Optional string retained for framework compatibility. Defaults to "NHWC".
+ *        Allowed values: "NHWC", "NCHW", "NDHWC", "NCDHW".
+ *        The operator does not use this attribute to determine the data layout; the layout is determined by the
+ *        data format of "x".
  * @li is_training: Optional bool. Specifies operation mode:
  *        - true: Training mode (computes batch mean/variance and updates moving stats).
  *        - false: Inference mode (uses provided mean/variance for normalization).
  *        Defaults to true.
  * @li exponential_avg_factor: Optional float32. Factor for updating moving averages during training.
- *        Formula: new_mean = (1 - factor) * old_mean + factor * batch_mean.
- *        Defaults to 1.0f.
+ *        Formula: new_mean = (1 - exponential_avg_factor) * old_mean +
+ *        exponential_avg_factor * (mean of the current batch).
+ *        A value within a relative tolerance of 1e-6 of 1.0f is treated as 1.0f, i.e. "mean" and "variance" are
+ *        not used. Defaults to 1.0f.
  *
  * @par Outputs
- * Up to six outputs, with shape and format matching "x" unless specified:
- * @li y: A tensor with the same rank (4D/5D), type, and format as "x", containing normalized values.
- *        (Required output)
+ * Six required outputs, with shape and format matching "x" unless specified:
+ * @li y: A tensor with the same rank, type, and format as "x", containing normalized values.
  * @li batch_mean: A 1D tensor of type float32 (channel dimension).
- *        - Training mode: Mean of the current batch (computed over spatial dimensions).
- *        - Inference mode: Equal to input "mean" (for compatibility).
- *        (Required output)
+ *        - Training mode: Mean of the current batch (computed over the reduction dimensions). When
+ *          exponential_avg_factor is not treated as 1.0f and both "mean" and "variance" are provided, it is
+ *          the updated running mean: exponential_avg_factor * (mean of the current batch) +
+ *          (1 - exponential_avg_factor) * input "mean"; otherwise it equals the mean of the current batch.
+ *        - Inference mode: Equal to input "mean".
  * @li batch_variance: A 1D tensor of type float32 (channel dimension).
- *        - Training mode: Variance of the current batch (computed over spatial dimensions, with Bessel's correction).
- *        - Inference mode: Equal to input "variance" (for compatibility).
- *        (Required output)
- * @li reserve_space_1: Optional 1D tensor of type float32 (channel dimension).
- *        Reserved for gradient computation.
- *        - Training mode: Same as batch_mean.
+ *        - Training mode: Variance of the current batch with Bessel's correction (biased variance * R / (R - 1),
+ *          where R is the number of elements per channel). When exponential_avg_factor is not treated as 1.0f
+ *          and both "mean" and "variance" are provided, the Bessel-corrected variance is further updated as
+ *          exponential_avg_factor * (Bessel-corrected variance of the current batch) +
+ *          (1 - exponential_avg_factor) * input "variance".
+ *        - Inference mode: Equal to input "variance".
+ * @li reserve_space_1: A 1D tensor of type float32 (channel dimension). Reserved for gradient computation.
+ *        - Training mode: Mean of the current batch, not updated by the moving average.
  *        - Inference mode: Same as input "mean".
- * @li reserve_space_2: Optional 1D tensor of type float32 (channel dimension).
- *        Reserved for gradient computation.
- *        - Training mode: saved inv_var (1/sqrt(epsilon + variance), to be reused in the backward gradient computation.
+ * @li reserve_space_2: A 1D tensor of type float32 (channel dimension). Reserved for gradient computation.
+ *        - Training mode: saved inv_var (1/sqrt(epsilon + variance), where "variance" is the biased batch
+ *          variance without Bessel's correction), to be reused in the backward gradient computation.
  *        - Inference mode: Same as input "variance".
  * @li reserve_space_3: A 1D tensor of type float32 with exactly one element.
- *        Exists solely for TensorFlow compatibility and contains no meaningful data.
+ *        Exists solely for TensorFlow compatibility and is never written by the operator.
+ *
+ * @par Dynamic shape and rank
+ * At graph compilation, -1 denotes an unknown dimension and [-2] an unknown rank. They must be resolved to
+ * concrete shapes before execution; the tiling rejects any dimension of "x" that is not greater than 0.
  */
 REG_OP(BatchNorm)
     .INPUT(x, "T1")

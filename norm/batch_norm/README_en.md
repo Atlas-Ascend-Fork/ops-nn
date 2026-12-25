@@ -47,7 +47,7 @@ English | [简体中文](./README.md)
       <td>x</td>
       <td>Input</td>
       <td>
-      <ul><li>The input tensor for batch normalization, corresponding to `x` in the formula.</li><li>The shape has at least 2 dimensions.</li></ul>
+      <ul><li>The input tensor for batch normalization, corresponding to `x` in the formula. Empty tensors are not supported; every dimension must be greater than 0.</li><li>The number of dimensions is determined by the data format: NHWC is 4D, NCDHW and NDHWC are 5D, and NCHW and ND are at least 2D.</li><li>For NCHW, NCDHW, and ND formats, the 2nd dimension (index 1) is the channel dimension C; for NHWC and NDHWC formats, the last dimension is the channel dimension C.</li></ul>
       </td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>NCHW/NHWC/NCDHW/NDHWC/ND</td>
@@ -92,7 +92,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>data_format</td>
       <td>Optional attribute</td>
-      <td><ul><li>Specifies the data format of the input x. Supported values: "NHWC", "NCHW", "NDHWC", and "NCDHW".</li><li>The default value is "NHWC".</li></ul></td>
+      <td><ul><li>Reserved for framework compatibility. Values: "NHWC", "NCHW", "NDHWC", and "NCDHW". The default value is "NHWC".</li><li>The operator does not use this attribute to determine the data layout; the actual layout is determined by the data format of the input x.</li></ul></td>
       <td>STRING</td>
       <td>-</td>
     </tr>
@@ -106,7 +106,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>exponential_avg_factor</td>
       <td>Optional attribute</td>
-      <td><ul><li>The factor used to update the momentum average during training.</li><li>The default value is 1.0f.</li></ul></td>
+      <td><ul><li>The factor used for the momentum update during training.</li><li>A value within a relative tolerance of 1e-6 of 1.0 is treated as 1.0, i.e. the inputs mean and variance are not used for the momentum update.</li><li>The default value is 1.0f.</li></ul></td>
       <td>FLOAT32</td>
       <td>-</td>
     </tr>
@@ -120,28 +120,28 @@ English | [简体中文](./README.md)
     <tr>
       <td>batch_mean</td>
       <td>Output</td>
-      <td><ul><li>Training mode: the mean of the current batch. Inference mode: equal to the input mean.</li><li>A 1D tensor whose shape is consistent with that of the input parameter scale.</li></ul></td>
+      <td><ul><li>Training mode: the mean of the current batch. When exponential_avg_factor is not close to 1.0 (see the attribute description) and both mean and variance are provided, it is the mean after the momentum update: exponential_avg_factor×mean of the current batch + (1−exponential_avg_factor)×input mean. Inference mode: equal to the input mean.</li><li>A 1D tensor whose shape is consistent with that of the input parameter scale.</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>batch_variance</td>
       <td>Output</td>
-      <td><ul><li>Training mode: the variance of the current batch. Inference mode: equal to the input variance.</li><li>A 1D tensor whose shape is consistent with that of the input parameter scale.</li></ul></td>
+      <td><ul><li>Training mode: the variance of the current batch, computed as an unbiased estimate (the biased variance multiplied by R/(R−1), where R is the number of elements per channel). When exponential_avg_factor is not close to 1.0 (see the attribute description) and both mean and variance are provided, it is the variance after the momentum update: exponential_avg_factor×unbiased variance of the current batch + (1−exponential_avg_factor)×input variance. Inference mode: equal to the input variance.</li><li>A 1D tensor whose shape is consistent with that of the input parameter scale.</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>reserve_space_1</td>
       <td>Output</td>
-      <td><ul><li>Reserved for gradient computation. Training mode: equal to the output batch_mean. Inference mode: equal to the input mean.</li><li>A 1D tensor whose shape is consistent with that of the input parameter scale.</li></ul></td>
+      <td><ul><li>Reserved for gradient computation. Training mode: the mean of the current batch (without the momentum update; the same as the output batch_mean when no momentum update is applied). Inference mode: equal to the input mean.</li><li>A 1D tensor whose shape is consistent with that of the input parameter scale.</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>reserve_space_2</td>
       <td>Output</td>
-      <td><ul><li>Reserved for gradient computation. Training mode: stores inv_var: (1/sqrt(epsilon + variance)), used for reuse in the backward gradient computation. Inference mode: equal to the input variance.</li><li>A 1D tensor whose shape is consistent with that of the input parameter scale.</li></ul></td>
+      <td><ul><li>Reserved for gradient computation. Training mode: stores inv_var: (1/sqrt(epsilon + variance)), where variance is the biased variance of the current batch (without the R/(R−1) correction), used for reuse in the backward gradient computation. Inference mode: equal to the input variance.</li><li>A 1D tensor whose shape is consistent with that of the input parameter scale.</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
     </tr>
@@ -156,10 +156,19 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
-None
+- Empty tensors are not supported: every dimension of the input x must be greater than 0.
+- The data format of the input x supports only NCHW, NHWC, NCDHW, NDHWC, and ND; other formats are rejected at the tiling stage.
+- The number of dimensions is determined by the data format of the input x: NHWC is 4D, NCDHW and NDHWC are 5D, and NCHW and ND are at least 2D. For NCHW, NCDHW, and ND formats, the 2nd dimension (index 1) is the channel dimension C; for NHWC and NDHWC formats, the last dimension is the channel dimension C.
+- The number of dimensions, shape, data format, and data type of the output y are consistent with those of the input x.
+- scale, offset, mean, variance, and the outputs batch_mean, batch_variance, reserve_space_1, and reserve_space_2 are 1D tensors whose length equals the number of channels C; reserve_space_3 is a 1D tensor whose length is fixed to 1.
+- Data types: x and y support FLOAT32, FLOAT16, and BFLOAT16; the other inputs and outputs support only FLOAT32.
+- In the inference scenario (is_training=false), mean and variance are required inputs. In the training scenario, they are optional inputs; if only one of them is provided, the other does not take effect, and exponential_avg_factor is treated as 1.0. A value of exponential_avg_factor within a relative tolerance of 1e-6 of 1.0 is also treated as 1.0.
+- The operator does not validate the values of epsilon or exponential_avg_factor. It is recommended that the caller ensure that epsilon is not less than 0 and that exponential_avg_factor is greater than 0 and not greater than 1.
+- The data layout is determined by the data format of the input x; the attribute data_format is not involved in layout determination.
+- At graph compilation, `-1` can be used to indicate an unknown dimension and `[-2]` an unknown rank. Before execution, the shape must be concretized to satisfy the preceding constraints; unresolved negative dimensions are rejected at the tiling stage.
 
 ## Invocation Description
 
-| Invocation method   | Sample Code           | Description                                         |
-| ---------------- | --------------------------- | --------------------------------------------------- |
-| Graph-mode invocation | [test_geir_batch_norm](./examples/test_geir_batch_norm.cpp)   | Invokes the BatchNorm operator through graph construction using the [operator IR](./op_graph/batch_norm_proto.h). |
+| Invocation Method | Sample Code | Description |
+| :--- | :--- | :--- |
+| GE graph mode | [test_geir_batch_norm](./examples/test_geir_batch_norm.cpp) | Invokes the BatchNorm operator through graph construction using the [operator IR](./op_graph/batch_norm_proto.h). |

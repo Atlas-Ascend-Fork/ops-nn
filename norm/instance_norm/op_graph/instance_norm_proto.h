@@ -35,18 +35,32 @@ with format ND, the second dim is fixed as the dim C.
 
 * @par Attributes:
 * Two attributes, including:
-* @li data_format: An optional attribute, the type is string. Defaults to "NDHWC".
-* @li epsilon: An optional attribute, the type is float. Defaults to "1e-6".
-
-* @par Outputs:
-* Three outputs, including:
-* @li y: Empty tensors are supported. The shape, data type and format are the same as the input x.
-* @li mean: Empty tensors are not supported. An ND tensor of the same dtype as input gamma,
-            the number of dim is same as input x,
-            the shape size of the non-reduction axis is same as input x,
-            the reduction axis is 1.
-* @li variance: Empty tensors are not supported. An ND tensor of the same dtype and shape as output mean.
-*/
+ * @li data_format: An optional attribute, the type is string. Defaults to "NDHWC".
+ *        Retained for framework compatibility. The operator does not use this attribute to determine the data
+ *        layout; the layout is determined by the data format of "x".
+ * @li epsilon: An optional attribute, the type is float. Defaults to "1e-6". Its value is not validated.
+ *
+ * @par Outputs:
+ * Three outputs, including:
+ * @li y: Empty tensors are supported. The shape, data type and format are the same as the input x.
+ * @li mean: Empty tensors are not supported. An ND tensor of the same dtype as input gamma,
+             the number of dim is same as input x,
+             the shape size of the non-reduction axis is same as input x,
+             the reduction axis is 1.
+ *        It is the mean over the reduction axes. When the reduction axes have zero length, it is filled with NaN.
+ * @li variance: Empty tensors are not supported. An ND tensor of the same dtype and shape as output mean.
+ *        It is the biased variance over the reduction axes (divided by the number of elements on the reduction
+ *        axes, without Bessel's correction). When the reduction axes have zero length, it is filled with NaN.
+ *
+ * @par Numerical behavior
+ * The computation is performed in float32. Results converted to float16 or bfloat16 use round-to-nearest-even
+ * without saturation. The handling of subnormal inputs is not guaranteed.
+ *
+ * @par Dynamic shape and rank
+ * At graph compilation, -1 denotes an unknown dimension and [-2] an unknown rank. They must be resolved to
+ * concrete shapes before execution; the tiling rejects negative dimensions and requires the N and C dimensions
+ * of "x" to be greater than 0.
+ */
 
 REG_OP(InstanceNorm)
     .INPUT(x, TensorType({DT_BF16, DT_FLOAT16, DT_FLOAT}))
