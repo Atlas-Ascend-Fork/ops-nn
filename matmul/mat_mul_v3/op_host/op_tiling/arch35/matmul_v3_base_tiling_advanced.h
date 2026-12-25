@@ -443,9 +443,9 @@ protected:
         tilingData.l1BufferNum = static_cast<uint8_t>(runInfo_.l1BufferNum);
         tilingData.ubDB = static_cast<uint8_t>(runInfo_.mixInfo.ubDB);
 
-        auto sliceInfo = MatMulV3TilingHelper::GetSliceInfo(context_, runInfo_.baseM, args_.isATrans);
-        tilingData.sliceM = sliceInfo.sliceM;
-        tilingData.srcNdStride = sliceInfo.srcNdStride;
+        auto sliceInfo = MatMulV3TilingHelper::GetSliceInfo(args_, runInfo_.baseM);
+        tilingData.sliceM = sliceInfo.outerSliceASize;
+        tilingData.srcNdStride = sliceInfo.outerSliceABatchStride;
         tilingData.innerBatch = runInfo_.innerBatch;
         tilingData.iterBatchL1 = static_cast<uint32_t>(runInfo_.iterBatchL1);
         tilingData.iterBatchL0 = static_cast<uint32_t>(runInfo_.iterBatchL0);
@@ -540,10 +540,10 @@ protected:
         tilingData.mTailMain = runInfo_.tailInfo.mTailMain;
         tilingData.nTailMain = runInfo_.tailInfo.nTailMain;
         tilingData.l2CacheDisable = SetDisableL2cache(tilingData.mL1, tilingData.kL1, tilingData.kL1, tilingData.nL1);
-        auto sliceInfo = MatMulV3TilingHelper::GetSliceInfo(context_, runInfo_.baseM, args_.isATrans);
-        tilingData.sliceM = sliceInfo.sliceM;
-        tilingData.srcNdStride = sliceInfo.srcNdStride;
-        tilingData.rowStride = sliceInfo.rowStride;
+        auto sliceInfo = MatMulV3TilingHelper::GetSliceInfo(args_, runInfo_.baseM);
+        tilingData.sliceM = sliceInfo.outerSliceASize;
+        tilingData.srcNdStride = sliceInfo.outerSliceABatchStride;
+        tilingData.rowStride = sliceInfo.innerSliceARowStride;
         tilingData.innerBatch = runInfo_.innerBatch;
         tilingData.splitM = runInfo_.splitM;
         tilingData.aswWindowLen = static_cast<uint8_t>(GetAswWindowLen());

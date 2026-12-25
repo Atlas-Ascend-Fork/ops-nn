@@ -35,7 +35,6 @@ protected:
     MatMulV3L0C2Out l0C2Out_{MatMulV3L0C2Out::ON_THE_FLY};
     MatMulV3ApiLevel apiLevel_{MatMulV3ApiLevel::BASIC_LEVEL};
     MatMulV3Model model_{MatMulV3Model::BASIC};
-    bool isSlice_{false};
     bool isSplitK_{false};
 
 private:

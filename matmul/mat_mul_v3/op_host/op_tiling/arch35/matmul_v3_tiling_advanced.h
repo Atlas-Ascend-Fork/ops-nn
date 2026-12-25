@@ -83,7 +83,6 @@ protected:
 protected:
     gert::TilingContext* context_ = nullptr;
     MatMulV3Args args_;
-    bool isSelfSlice_ = false;
     int64_t kBValue_ = 0;
     NpuArch arch_ = Ops::Base::DAV_3510;
 

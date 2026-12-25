@@ -707,6 +707,10 @@ MatMulV3L0C2Out MatMulV3TilingHelper::GetL0C2Out(const MatmulV3CompileInfo& comp
 bool MatMulV3TilingHelper::IsSplitSingleCoreK(const MatmulV3CompileInfo& compileInfo, const MatMulV3Args& args,
                                               bool isTensorApi, uint64_t singleCoreK)
 {
+    // 非连续 slice 的行距不连续，切K模板不支持，统一回落到基础模板
+    if (args.isOuterSliceA || args.isInnerSliceA) {
+        return false;
+    }
     bool isNdFormat = args.aFormat == ge::FORMAT_ND && args.bFormat == ge::FORMAT_ND;
     bool isFp32 = args.aType == ge::DT_FLOAT && args.bType == ge::DT_FLOAT && !args.isHf32;
     uint64_t realSingleCoreK = singleCoreK != 0 ? singleCoreK : args.kValue;
@@ -718,32 +722,6 @@ bool MatMulV3TilingHelper::IsSplitSingleCoreK(const MatmulV3CompileInfo& compile
 }
 
 bool MatMulV3TilingHelper::IsViewStrideOverflow(int64_t stride0) { return stride0 < 0 || stride0 > INT32_MAX; }
-
-// self 视图 stride(0) 超出 int32 时，tiling 侧 srcNdStride/rowStride 会被截断，按非 slice 处理。
-// IsSelfNonContiguous 与 GetSliceInfo 共用，避免两处阈值/取址方式不一致。
-bool MatMulV3TilingHelper::IsSelfViewStrideOverflow(const gert::TilingContext* context)
-{
-    if (context == nullptr) {
-        return false;
-    }
-    auto viewStride = context->GetInputStride(0);
-    if (viewStride == nullptr || viewStride->GetDimNum() == 0) {
-        return false;
-    }
-    return IsViewStrideOverflow(viewStride->GetStride(0));
-}
-
-bool MatMulV3TilingHelper::IsSelfNonContiguous(const gert::TilingContext* context)
-{
-    auto selfShape = context->GetInputShape(0)->GetOriginShape();
-    auto mat2Shape = context->GetInputShape(1)->GetOriginShape();
-    auto selfStorageShape = context->GetInputShape(0)->GetStorageShape();
-    size_t selfDimNum = selfShape.GetDimNum();
-    size_t mat2DimNum = mat2Shape.GetDimNum();
-    // stride(0) 超出 int32 时 tiling 侧会截断 srcNdStride/rowStride，按非 slice 处理
-    return !IsSelfViewStrideOverflow(context) && context->InputIsView(0) && selfStorageShape.GetDimNum() == NUM_ONE &&
-           (selfDimNum == NUM_THREE && mat2DimNum == NUM_TWO);
-}
 
 bool MatMulV3TilingHelper::IsTransposeNonContiguous(const gert::TilingContext* context, uint64_t idx)
 {
@@ -805,27 +783,13 @@ bool MatMulV3TilingHelper::IsContiguousStride(StrideIndexPairs& strideIndexPairs
     return true;
 }
 
-MatMulV3TilingHelper::SliceInfo MatMulV3TilingHelper::GetSliceInfo(const gert::TilingContext* context, uint32_t baseM,
-                                                                   bool isATrans)
+MatMulV3TilingHelper::SliceInfo MatMulV3TilingHelper::GetSliceInfo(const MatMulV3Args& args, uint32_t baseM)
 {
-    auto selfViewShape = context->GetInputShape(0)->GetOriginShape();
-    auto mat2Shape = context->GetInputShape(1)->GetOriginShape();
-    auto selfStorageShape = context->GetInputShape(0)->GetStorageShape();
-    auto selfViewStride = context->GetInputStride(0);
-    const bool strideOverflow = IsSelfViewStrideOverflow(context);
-    if (!strideOverflow && selfViewStride != nullptr && context->InputIsView(0) &&
-        (selfViewShape.GetDimNum() == NUM_THREE || selfViewShape.GetDimNum() == NUM_TWO) &&
-        mat2Shape.GetDimNum() == NUM_TWO && selfStorageShape.GetDimNum() == NUM_ONE) {
-        if (selfViewShape.GetDimNum() == NUM_THREE) {
-            return {static_cast<uint32_t>(selfViewShape[1]), static_cast<uint32_t>(selfViewStride->GetStride(0)),
-                    static_cast<uint32_t>(selfViewStride->GetStride(1))};
-        } else {
-            return {1, static_cast<uint32_t>(selfViewStride->GetStride(0)),
-                    static_cast<uint32_t>(selfViewStride->GetStride(0))};
-        }
+    if (args.isOuterSliceA || args.isInnerSliceA) {
+        return {args.outerSliceASize, args.outerSliceABatchStride, args.innerSliceARowStride};
     }
-    uint32_t rowStride = isATrans ? 1 : static_cast<uint32_t>(selfViewShape.GetDim(selfViewShape.GetDimNum() - 1));
-    return {baseM, 1, rowStride};
+    uint32_t innerSliceARowStride = args.isATrans ? 1U : static_cast<uint32_t>(args.kValue);
+    return {baseM, 1U, innerSliceARowStride};
 }
 
 void MatMulV3TilingHelper::GetRebalanceBlock(const MatmulV3CompileInfo& compileInfo, const MatMulV3Args& args,

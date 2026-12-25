@@ -110,11 +110,11 @@ bool CheckGemmV3Support(const aclTensor* mat1, const aclTensor* mat2, MmOpInfo& 
 bool NeedEnableFp32Output(op::DataType selfDtype, op::DataType mat2Dtype, op::DataType outputDtype, int8_t cubeMathType,
                           const aclTensor* bias = nullptr, bool isFusion = false);
 
-bool IsSliceNonContiguous(const aclTensor* self, const aclTensor* mat2, int8_t cubeMathType);
+bool IsASliceNonContiguous(const aclTensor* self, const aclTensor* mat2, int8_t cubeMathType);
 
 bool IsTransposeNonContiguous(const aclTensor* tensor, bool& isNeedSwapInnerTwoDim);
 
-bool CheckNonContiguousShapeSupport(MmOpInfo& mmOpInfo);
+bool CheckASliceShapeSupport(MmOpInfo& mmOpInfo);
 
 bool CheckGemmV3WithAlphaBeta(const aclTensor* bias, const aclTensor* self, const aclTensor* mat2, int8_t cubeMathType);
 
@@ -140,12 +140,12 @@ aclnnStatus SetMmSupportDType(MmOpInfo& mmOpInfo, int8_t cubeMathType);
 aclnnStatus SetMmSupportFormat(const aclTensor* self, const aclTensor* mat2, MmOpInfo& mmOpInfo);
 
 aclnnStatus CreateMatmulOpInfo(const aclTensor* self, const aclTensor* mat2, const aclTensor* bias,
-                               const aclTensor* out, int8_t cubeMathType, MmOpInfo& mmOpInfo, bool isSelfSlice,
+                               const aclTensor* out, int8_t cubeMathType, MmOpInfo& mmOpInfo, bool isASlice,
                                bool isFusion = false);
 
 aclnnStatus GetMmInfo(MmOpInfo mmOpInfo);
 MmOpInfo GetMatmulOpInfo(const aclTensor* self, const aclTensor* mat2, const aclTensor* bias, const aclTensor* out,
-                         int8_t cubeMathType, bool isSelfSlice = false, bool isFusion = false);
+                         int8_t cubeMathType, bool isASlice = false, bool isFusion = false);
 bool ContiguousAndCast(const aclTensor*& contiguousInput, const aclTensor*& castOut, bool& transposeFlag,
                        op::DataType dtype, aclOpExecutor* executor);
 

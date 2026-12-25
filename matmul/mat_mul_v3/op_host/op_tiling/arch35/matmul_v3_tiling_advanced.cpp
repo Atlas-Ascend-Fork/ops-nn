@@ -16,6 +16,7 @@
 #include "matmul_v3_tiling_advanced.h"
 
 #include "register/op_def_registry.h"
+#include "matmul_v3_tiling_helper.h"
 #include "matmul/common/op_host/math_util_nn.h"
 #include "matmul/common/op_host/op_tiling/debug_tiling.h"
 #include "./matmul_tiling_registry.h"
@@ -386,7 +387,7 @@ ge::graphStatus MatMulV3Tiling::ValidateOpSpecific()
 
     if (isMatMulV3) {
         auto isMatrix = [this](const gert::Shape& oriShape) {
-            if (isSelfSlice_) {
+            if (args_.isOuterSliceA || args_.isInnerSliceA) {
                 return oriShape.GetDimNum() == TWO_BATCH_DIM || oriShape.GetDimNum() == THREE_BATCH_DIM;
             } else {
                 return oriShape.GetDimNum() == TWO_BATCH_DIM;
@@ -540,13 +541,52 @@ ge::graphStatus MatMulV3Tiling::ExtractSliceDims(int64_t (&dims)[TWO_BATCH_DIM])
     }
     size_t selfDimNum = selfShape.GetDimNum();
     if (selfDimNum == THREE_BATCH_DIM) {
-        dims[0] = selfShape[0] * selfShape[1]; // m = batch * sliceM
+        dims[0] = selfShape[0] * selfShape[1]; // m = batch * outerSliceASize
         dims[1] = selfShape[2];                // k = viewShape[2]
     } else {
         dims[0] = selfShape[0]; // m
-        dims[1] = selfShape[1]; // sliceK
+        dims[1] = selfShape[1]; // innerSliceASize
     }
-    isSelfSlice_ = true;
+    // stride(0) 超出 int32 时 tiling 下发的 outerSliceABatchStride/innerSliceARowStride 会截断，直接报错拦截
+    args_.isOuterSliceA = false;
+    args_.isInnerSliceA = false;
+    args_.outerSliceASize = 1U;
+    args_.outerSliceABatchStride = 1U;
+    args_.innerSliceARowStride = 1U;
+    auto selfViewStride = context_->GetInputStride(0);
+    if (selfViewStride == nullptr || selfViewStride->GetDimNum() != selfDimNum) {
+        size_t strideDimNum = selfViewStride == nullptr ? 0UL : selfViewStride->GetDimNum();
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+            args_.opName, "stride", Ops::NN::FormatString("%zu", strideDimNum).c_str(),
+            Ops::NN::FormatString("In %s case, the dim of stride must be %zu", "non-contiguous a-slice", selfDimNum)
+                .c_str());
+        return ge::GRAPH_FAILED;
+    }
+    if (MatMulV3TilingHelper::IsViewStrideOverflow(selfViewStride->GetStride(0))) {
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+            args_.opName, "stride", Ops::NN::FormatString("%ld", selfViewStride->GetStride(0)).c_str(),
+            Ops::NN::FormatString("In %s case, %s of %s must be within [0, %d]", "non-contiguous a-slice", "stride(0)",
+                                  "a", INT32_MAX)
+                .c_str());
+        return ge::GRAPH_FAILED;
+    }
+    int64_t innerDimStride = selfViewStride->GetStride(selfDimNum - ONE_BATCH_DIM);
+    int64_t innerSliceARowStride = selfViewStride->GetStride(selfDimNum - TWO_BATCH_DIM);
+    int64_t innerSliceASize = selfShape[selfDimNum - ONE_BATCH_DIM];
+    // 统一在此记录下发给 kernel 的 slice 信息，tilingData 赋值直接复用
+    args_.outerSliceASize = (selfDimNum == THREE_BATCH_DIM) ? static_cast<uint32_t>(selfShape[1]) : 1U;
+    args_.outerSliceABatchStride = static_cast<uint32_t>(selfViewStride->GetStride(0));
+    args_.innerSliceARowStride = static_cast<uint32_t>(innerSliceARowStride);
+    // 内轴连续且行距不小于内轴 size 才是合法 slice 视图，口径与 BMM innerSliceARowStride 一致
+    if (innerSliceARowStride > 0 && innerDimStride == 1 && innerSliceARowStride >= innerSliceASize) {
+        args_.isInnerSliceA = innerSliceARowStride > innerSliceASize;
+        // 3D M 轴 outer slice：内轴未切且 batch stride 大于 outerSliceASize * innerSliceARowStride
+        args_.isOuterSliceA = (selfDimNum == THREE_BATCH_DIM) && !args_.isInnerSliceA &&
+                              (selfViewStride->GetStride(0) > selfShape[1] * innerSliceARowStride);
+        if (args_.isInnerSliceA) {
+            args_.outerSliceASize = 1U;
+        }
+    }
     return ge::GRAPH_SUCCESS;
 }
 

@@ -84,6 +84,8 @@ static const int64_t BLOCK_BYTE_SIZE = 32;
 static const uint64_t MB = 1024UL * 1024UL;
 static const int64_t MAX_DIM_NUM = 4;
 static const int64_t FP32_SPLIT_K_THRESHOLD = 2048;
+// K轴slice最小访存宽度：K*dtype < 64B时数据量太小，非连续访存流水打不满，不融合
+static const int64_t MIN_SLICE_K_BYTES = 64;
 using StrideIndexPairs = op::FVector<std::pair<int64_t, std::pair<int64_t, int64_t>>, MAX_DIM_NUM>;
 static const std::set<std::vector<int>> transposeNeed = {{2, 0, 1}, {0, 3, 1, 2}};
 static const std::set<std::vector<int>> transposeNoNeed = {{1, 0, 2}, {0, 2, 1, 3}};
@@ -173,19 +175,19 @@ static bool CheckDtypeValid(const aclTensor* self, const aclTensor* mat2, const 
 }
 
 static bool CheckShapeValid(const aclTensor* self, const aclTensor* mat2, bool transposeX2 = false,
-                            bool isSlice = false)
+                            bool isASlice = false)
 {
     op::Shape selfShape = self->GetViewShape();
     auto selfDims = selfShape.GetDimNum();
-    // isSlice场景允许3D(3D slice)或2D(2D slice2D), 非slice场景仅允许2D
-    if (selfDims != DIMS_TWO && !(isSlice && selfDims == DIMS_THREE)) {
+    // isASlice 场景允许 3D(3D slice)或 2D(2D slice2D)，非 ASlice 场景仅允许 2D
+    if (selfDims != DIMS_TWO && !(isASlice && selfDims == DIMS_THREE)) {
         OP_CHECK_WRONG_DIMENSION(self, DIMS_TWO, return false);
     }
     OP_CHECK_WRONG_DIMENSION(mat2, DIMS_TWO, return false);
     op::Shape mat2Shape = mat2->GetViewShape();
     int64_t selfKDim = selfShape.GetDim(K_DIM_SELF_IDX); // self固定不转置
     int64_t mat2KDim = transposeX2 ? mat2Shape.GetDim(K_DIM_SELF_IDX) : mat2Shape.GetDim(M_DIM_SELF_IDX);
-    if (isSlice && selfDims > DIMS_TWO) {
+    if (isASlice && selfDims > DIMS_TWO) {
         selfKDim = selfShape.GetDim(OUTER_AXIS);
     }
     if (mat2KDim != selfKDim) {
@@ -744,65 +746,79 @@ static bool IsContiguousStride(StrideIndexPairs& strideIndexPairs)
     return true;
 }
 
-static bool ValidateSliceParams(const op::Shape& simpleShape, const op::Strides& simpleStrides, int64_t viewOffset,
-                                int64_t storageSize, ge::DataType dtype = ge::DT_FLOAT16)
+static bool ValidateAndCalcASliceSourceShape(const op::Shape& viewShape, const op::Strides& viewStrides,
+                                             int64_t viewOffset, int64_t storageSize, op::FVector<int64_t>& aSrcShape)
 {
-    auto dimNum = static_cast<int64_t>(simpleStrides.size());
-    op::FVector<int64_t> srcShape(dimNum, 1);
+    auto dimNum = static_cast<int64_t>(viewStrides.size());
+    aSrcShape.assign(static_cast<size_t>(dimNum), 1);
     int64_t shapeSize = 1;
     for (int64_t i = dimNum - 2; i >= 0; i--) {
-        if (simpleStrides[i + 1] == 0) {
+        if (viewStrides[i + 1] <= 0) {
             return false;
         }
-        srcShape[i + 1] = simpleStrides[i] / simpleStrides[i + 1];
-        shapeSize *= srcShape[i + 1];
+        aSrcShape[i + 1] = viewStrides[i] / viewStrides[i + 1];
+        shapeSize *= aSrcShape[i + 1];
     }
-    if (storageSize % shapeSize != 0) {
+    if (shapeSize <= 0 || storageSize % shapeSize != 0) {
         return false;
     }
-    srcShape[0] = storageSize / shapeSize;
+    aSrcShape[0] = storageSize / shapeSize;
 
-    op::FVector<int64_t> offset(dimNum, 0);
-    op::FVector<int64_t> size(dimNum, 0);
-    // size即切片后每个维度的值 offset表示跳过的值
     for (int64_t i = 0; i < dimNum; i++) {
-        offset[i] = viewOffset / simpleStrides[i];
-        size[i] = simpleShape[i];
-        viewOffset = viewOffset % simpleStrides[i];
-    }
-    // 1.切片后各个维度大小+offset不超过原始shape各维度
-    for (int64_t i = 0; i < dimNum; i++) {
-        if (srcShape[i] < offset[i] + size[i]) {
+        if (viewStrides[i] <= 0) {
+            return false;
+        }
+        int64_t offset = viewOffset / viewStrides[i];
+        viewOffset %= viewStrides[i];
+        if (aSrcShape[i] < offset + viewShape[i]) {
             return false;
         }
     }
-    // 2.限制只支持倒数第二维切片(3D M轴)或最后一维切片(2D K轴/3D K轴)，且两者不能同时切片
-    bool lastDimSliced = false;
-    for (int64_t i = dimNum - 1; i >= 0; i--) {
-        if (srcShape[i] != simpleShape[i]) {
-            if (i == dimNum - 1) {
-                lastDimSliced = true; // 允许最后一维切片(2D K轴或3D K轴)
-                continue;
-            }
-            if (i != (dimNum - DIMS_TWO) || lastDimSliced) {
-                // M轴切片与K轴切片同时存在时无精度保障，不融合
-                OP_LOGD("Slice M and slice K coexist, skip non-contiguous slice fusion.");
-                return false;
-            }
-        }
+    return true;
+}
+
+// 3D M 轴 outerSliceA：仅第二维（倒数第二维）被切，要求 outerSliceASize 为 16 的因数
+static bool IsOuterSliceA(const op::Shape& viewShape, const op::FVector<int64_t>& aSrcShape)
+{
+    if (viewShape.GetDimNum() != DIMS_THREE) {
+        return false;
     }
-    // 3.当3D M轴切片时倒数第二维维度大小为16的倍数或者因数, 2D K轴和3D K轴切片不限制
-    if (dimNum == DIMS_TWO || simpleShape[dimNum - 1] != srcShape[dimNum - 1]) {
-        int64_t sliceK = simpleShape[dimNum - 1];
-        int64_t kBytes = sliceK * ge::GetSizeByDataType(dtype);
-        if (kBytes < 64) { // K轴slice后，K * dtype < 64 bytes 时不融合，避免非连续访存劣化
-            OP_LOGD("Slice K * dtype = %ld bytes < 64, skip non-contiguous slice fusion.", kBytes);
+    // 仅第二维被切（首维与最后一维未切），因此与 K 轴 innerSliceA 条件互斥
+    if (aSrcShape[0] != viewShape[0] || aSrcShape[2] != viewShape[2] || aSrcShape[1] == viewShape[1]) {
+        return false;
+    }
+    int64_t outerSliceASize = viewShape[1];
+    if (outerSliceASize <= 0 || 16 % outerSliceASize != 0) {
+        OP_LOGD("OuterSliceA size = %ld must be a divisor of 16, skip non-contiguous slice fusion.", outerSliceASize);
+        return false;
+    }
+    return true;
+}
+
+// 2D/3D K 轴 innerSliceA：仅最后一维被切，其余维未切，要求 innerSliceASize * dtype >= 64B
+static bool IsInnerSliceA(const op::Shape& viewShape, const op::FVector<int64_t>& aSrcShape, ge::DataType dtype)
+{
+    const int64_t dimNum = viewShape.GetDimNum();
+    if (dimNum != DIMS_TWO && dimNum != DIMS_THREE) {
+        return false;
+    }
+    if (aSrcShape[dimNum - 1] == viewShape[dimNum - 1]) {
+        return false;
+    }
+    // 仅最后一维被切，前置维度均未切，因此与 M 轴 outerSliceA 条件互斥
+    for (int64_t i = 0; i < dimNum - 1; i++) {
+        if (aSrcShape[i] != viewShape[i]) {
             return false;
         }
-        return true;
     }
-    int64_t sliceM = simpleShape[dimNum - 2];
-    return 16 % sliceM == 0;
+    int64_t innerSliceASize = viewShape[dimNum - 1];
+    int64_t innerSliceABytes = innerSliceASize * ge::GetSizeByDataType(dtype);
+    if (innerSliceABytes < MIN_SLICE_K_BYTES) {
+        OP_LOGD("InnerSliceA size * dtype = %ld bytes < %ld, skip non-contiguous slice fusion.", innerSliceABytes,
+                MIN_SLICE_K_BYTES);
+        return false;
+    }
+    return true;
 }
 
 static const aclTensor* SetTensorToNDFormat(const aclTensor* input)
@@ -876,22 +892,22 @@ bool NeedEnableFp32Output(op::DataType selfDtype, op::DataType mat2Dtype, op::Da
     return isFp32Output || isFusionAddMatmulFp32Output;
 }
 
-// 非连续条件的shape范围限制
-bool CheckNonContiguousShapeSupport(MmOpInfo& mmOpInfo)
+// ASlice（outerSliceA/innerSliceA）非连续条件校验
+bool CheckASliceShapeSupport(MmOpInfo& mmOpInfo)
 {
     // 判断是否不走stream-k
     bool isSkTiling = CheckStreamKSKTiling(mmOpInfo) || CheckStreamKDPSKTiling(mmOpInfo);
     if (isSkTiling) {
-        OP_LOGI("Non-contiguous slice is not supported with SK or DP-SK tiling; fallback to contiguous.");
+        OP_LOGI("ASlice is not supported with SK or DP-SK tiling; fallback to contiguous.");
         return false;
     }
     // 非FP32大K
     if (mmOpInfo.ori_info.mat2_dtype == DataType::DT_FLOAT && !mmOpInfo.enableHf32 &&
         mmOpInfo.shapeInfo.kDim > FP32_SPLIT_K_THRESHOLD) {
-        OP_LOGI("Non-contiguous slice is not supported for FP32 with large K; fallback to contiguous.");
+        OP_LOGI("ASlice is not supported for FP32 with large K; fallback to contiguous.");
         return false;
     }
-    OP_LOGD("Check tensor shape success.");
+    OP_LOGD("Check ASlice tensor shape success.");
     return true;
 }
 
@@ -913,8 +929,8 @@ bool CheckGemmV3WithAlphaBeta(const aclTensor* bias, const aclTensor* self, cons
     return true;
 }
 
-// 3D K轴slice reshape为2D, 复用2D slice通路
-static bool TryReshape3DLastDimSlice(const aclTensor*& self, aclOpExecutor* executor)
+// 3D K 轴 innerSliceA reshape 为 2D，复用 2D slice 通路
+static bool TryReshape3DInnerSliceA(const aclTensor*& self, aclOpExecutor* executor)
 {
     if (self->GetViewShape().GetDimNum() != DIMS_THREE) {
         OP_LOGD("self 2D slice shape no need reshape.");
@@ -922,9 +938,9 @@ static bool TryReshape3DLastDimSlice(const aclTensor*& self, aclOpExecutor* exec
     }
     auto viewShape = self->GetViewShape();
     auto viewStrides = self->GetViewStrides();
-    // 排除3D M轴slice场景
+    // 排除 3D M 轴 outerSliceA 场景
     if (viewStrides[0] != viewShape[1] * viewStrides[1]) {
-        OP_LOGD("3D M-axis slice detected, keep 3D shape [%ld, %ld, %ld].", viewShape[0], viewShape[1], viewShape[2]);
+        OP_LOGD("3D outerSliceA detected, keep 3D shape [%ld, %ld, %ld].", viewShape[0], viewShape[1], viewShape[2]);
         return false;
     }
     int64_t newM = viewShape[0] * viewShape[1];
@@ -932,14 +948,14 @@ static bool TryReshape3DLastDimSlice(const aclTensor*& self, aclOpExecutor* exec
     op::Shape newShape{newM, newK};
     op::Strides newStrides{viewStrides[1], viewStrides[DIMS_TWO]};
     self = executor->CreateView(self, newShape, self->GetStorageShape(), newStrides, self->GetViewOffset());
-    OP_LOGI("3D last-dim slice reshaped to 2D: [%ld, %ld].", newM, newK);
+    OP_LOGI("3D innerSliceA reshaped to 2D: [%ld, %ld].", newM, newK);
     return self != nullptr;
 }
 
 /*
-   判断是否满足左矩阵非连续Slice
+   判断 A 矩阵是否满足非连续 outerSliceA 或 innerSliceA
 */
-bool IsSliceNonContiguous(const aclTensor* self, const aclTensor* mat2, int8_t cubeMathType)
+bool IsASliceNonContiguous(const aclTensor* self, const aclTensor* mat2, int8_t cubeMathType)
 {
     if (!IsUseNonContiguous(self)) {
         return false;
@@ -950,9 +966,10 @@ bool IsSliceNonContiguous(const aclTensor* self, const aclTensor* mat2, int8_t c
         OP_LOGI("Format NZ is not supported for slice.");
         return false;
     }
-    // 高精度模式开启 不支持
-    if (cubeMathType == USE_FP32_ADD) {
-        OP_LOGI("High precision mode (USE_FP32_ADD) is not supported for slice.");
+    // FP32 slice：USE_FP16需将self降精度为FP16（slice分支不做self cast），USE_FP32_ADD会走
+    // FMA/EMU高精度模板（不支持slice），均回退contiguous；FP16/BF16的USE_FP32_ADD可继续走slice
+    if (self->GetDataType() == op::DataType::DT_FLOAT && (cubeMathType == USE_FP16 || cubeMathType == USE_FP32_ADD)) {
+        OP_LOGI("FP32 slice with cubeMathType=%d is not supported, fallback to contiguous.", cubeMathType);
         return false;
     }
     // slice场景下，增加dtype判断，仅支持左右矩阵dtype相同
@@ -972,8 +989,8 @@ bool IsSliceNonContiguous(const aclTensor* self, const aclTensor* mat2, int8_t c
     if (dimNum != static_cast<int64_t>(viewStrides.size()) || storageSize <= 0) {
         return false;
     }
-    // tiling 侧 srcNdStride/rowStride 为 32 位，stride(0) 超出 int32 会被截断导致地址算错；
-    // 超出范围时不走 slice 优化，回退到 contiguous 物化路径。
+    // tiling 侧 outerSliceABatchStride/innerSliceARowStride（下发字段 srcNdStride/rowStride）为 32 位，
+    // stride(0) 超出 int32 会被截断导致地址算错；超出范围时不走 slice 优化，回退到 contiguous 物化路径。
     if (viewStrides[0] < 0 || viewStrides[0] > INT32_MAX) {
         OP_LOGI("view stride[0] = %ld exceeds int32 range, fallback to contiguous.", viewStrides[0]);
         return false;
@@ -998,8 +1015,14 @@ bool IsSliceNonContiguous(const aclTensor* self, const aclTensor* mat2, int8_t c
     if (viewStrides[dimNum - 1] != 1) {
         return false;
     }
-    // Validate slice params
-    return ValidateSliceParams(viewShape, viewStrides, viewOffset, storageSize, self->GetDataType());
+    // Validate slice params: 分别判断 3D M 轴 outerSliceA 与 2D/3D K 轴 innerSliceA，两者条件互斥
+    op::FVector<int64_t> aSrcShape;
+    if (!ValidateAndCalcASliceSourceShape(viewShape, viewStrides, viewOffset, storageSize, aSrcShape)) {
+        return false;
+    }
+    bool isOuterSliceA = IsOuterSliceA(viewShape, aSrcShape);
+    bool isInnerSliceA = IsInnerSliceA(viewShape, aSrcShape, self->GetDataType());
+    return isOuterSliceA || isInnerSliceA;
 }
 
 static inline string PrintIndex(const vector<int> idx)
@@ -1109,10 +1132,10 @@ op::Shape SwapLastTwoDimValue(const op::Shape tensorShape, int64_t last, int64_t
 }
 
 /*
-    isSlice为true时self可能为2维或者3维
+    isASlice 为 true 时 self 可能为 2 维或者 3 维
 */
 MmOpInfo GetMatmulOpInfo(const aclTensor* self, const aclTensor* mat2, const aclTensor* bias, const aclTensor* out,
-                         int8_t cubeMathType, bool isSelfSlice, bool isFusion)
+                         int8_t cubeMathType, bool isASlice, bool isFusion)
 {
     // 获取m、k、n轴的大小
     op::Shape selfShape = self->GetViewShape();
@@ -1120,8 +1143,8 @@ MmOpInfo GetMatmulOpInfo(const aclTensor* self, const aclTensor* mat2, const acl
     int64_t selfDimNum = selfShape.GetDimNum();
     int64_t mDim = selfShape.GetDim(M_DIM_SELF_IDX);
     int64_t kDim = selfShape.GetDim(K_DIM_SELF_IDX);
-    if (isSelfSlice && selfDimNum > DIMS_TWO) {
-        mDim *= selfShape.GetDim(INNER_AXIS); // m = batch * sliceM
+    if (isASlice && selfDimNum > DIMS_TWO) {
+        mDim *= selfShape.GetDim(INNER_AXIS); // m = batch * outerSliceASize
         kDim = selfShape.GetDim(OUTER_AXIS);
     }
 
@@ -1189,7 +1212,7 @@ std::shared_ptr<NpuArchMatMulRuleBase> BuildRule()
 }
 
 aclnnStatus CreateMatmulOpInfo(const aclTensor* self, const aclTensor* mat2, const aclTensor* bias,
-                               const aclTensor* out, int8_t cubeMathType, MmOpInfo& mmOpInfo, bool isSelfSlice = false,
+                               const aclTensor* out, int8_t cubeMathType, MmOpInfo& mmOpInfo, bool isASlice = false,
                                bool isFusion)
 {
     // 获取m、k、n轴的大小
@@ -1198,8 +1221,8 @@ aclnnStatus CreateMatmulOpInfo(const aclTensor* self, const aclTensor* mat2, con
     int64_t selfDimNum = selfShape.GetDimNum();
     int64_t mDim = selfShape.GetDim(M_DIM_SELF_IDX);
     int64_t kDim = selfShape.GetDim(K_DIM_SELF_IDX);
-    if (isSelfSlice && selfDimNum > DIMS_TWO) {
-        mDim *= selfShape.GetDim(INNER_AXIS); // m = batch * sliceM
+    if (isASlice && selfDimNum > DIMS_TWO) {
+        mDim *= selfShape.GetDim(INNER_AXIS); // m = batch * outerSliceASize
         kDim = selfShape.GetDim(OUTER_AXIS);
     }
     int64_t nDim = mat2Shape.GetDim(N_DIM_SELF_IDX);
@@ -1499,8 +1522,8 @@ const aclTensor* MatmulCommonProcess(const aclTensor* self, const aclTensor* mat
   */
 
     // 左输入矩阵非连续
-    bool isSelfSlice = IsSliceNonContiguous(self, mat2, cubeMathType);
-    CHECK_RET(CheckShapeValid(self, mat2, transposeX2, isSelfSlice), nullptr);
+    bool isASlice = IsASliceNonContiguous(self, mat2, cubeMathType);
+    CHECK_RET(CheckShapeValid(self, mat2, transposeX2, isASlice), nullptr);
 
     // 空Tensor处理逻辑
     if (self->IsEmpty() || mat2->IsEmpty()) {
@@ -1511,32 +1534,32 @@ const aclTensor* MatmulCommonProcess(const aclTensor* self, const aclTensor* mat
             op::ToString(mat2->GetStorageShape()).GetString());
 
     // 解析当前规格matmulop支持的dtype、format能力 (3D时mDim=batch*oriM, kDim=最后一维)
-    aclnnStatus result = CreateMatmulOpInfo(self, mat2, bias, out, cubeMathType, mmOpInfo, isSelfSlice, isFusion);
+    aclnnStatus result = CreateMatmulOpInfo(self, mat2, bias, out, cubeMathType, mmOpInfo, isASlice, isFusion);
     CHECK_RET(result == ACLNN_SUCCESS, nullptr);
 
     // weightNZ转置属性刷新
     mmOpInfo.shapeInfo.transposeX2 = mmOpInfo.shapeInfo.transposeX2 || transposeX2;
     bool needFoldBatch = false;
-    bool is3DKSliceFallback = false;
-    // 校验非连续Slice场景shape, 不支持则fallback到contiguous, 3D需fold batch
-    if (isSelfSlice && !CheckNonContiguousShapeSupport(mmOpInfo)) {
-        OP_LOGI("Current shape is not supported for slice.");
+    bool is3DInnerSliceFallback = false;
+    // 校验非连续 ASlice 场景shape, 不支持则fallback到contiguous, 3D需fold batch
+    if (isASlice && !CheckASliceShapeSupport(mmOpInfo)) {
+        OP_LOGI("Current shape is not supported for ASlice.");
         needFoldBatch = (self->GetViewShape().GetDimNum() == DIMS_THREE);
         if (needFoldBatch) {
             auto viewShape = self->GetViewShape();
             auto viewStrides = self->GetViewStrides();
-            // K轴slice: batch和M连续
-            is3DKSliceFallback = (viewStrides[0] == viewShape[1] * viewStrides[1]);
+            // 3D innerSliceA: batch和M连续
+            is3DInnerSliceFallback = (viewStrides[0] == viewShape[1] * viewStrides[1]);
         }
-        isSelfSlice = false;
+        isASlice = false;
     }
-    // 3D K轴slice reshape为2D, 复用2D slice通路 (仅仍走slice路径时执行)
-    if (isSelfSlice) {
-        TryReshape3DLastDimSlice(self, executor);
+    // 3D innerSliceA reshape为2D, 复用2D slice通路 (仅仍走slice路径时执行)
+    if (isASlice) {
+        TryReshape3DInnerSliceA(self, executor);
     }
     // 左输入非连续转连续
     auto selfCastOut = self;
-    if (isSelfSlice) {
+    if (isASlice) {
         // 刷新oriShape
         selfCastOut = executor->CreateView(self, self->GetViewShape(), self->GetStorageShape(), self->GetViewStrides(),
                                            self->GetViewOffset());
@@ -1556,11 +1579,11 @@ const aclTensor* MatmulCommonProcess(const aclTensor* self, const aclTensor* mat
             selfCastOut = l0op::Reshape(selfCastOut, shape, executor);
             CHECK_RET(selfCastOut != nullptr, nullptr);
             // 更新m n k
-            result = CreateMatmulOpInfo(selfCastOut, mat2, bias, out, cubeMathType, mmOpInfo, isSelfSlice, isFusion);
+            result = CreateMatmulOpInfo(selfCastOut, mat2, bias, out, cubeMathType, mmOpInfo, isASlice, isFusion);
             CHECK_RET(result == ACLNN_SUCCESS, nullptr);
         }
-        // 3D K轴slice fallback: 仅元数据修正format, 避免不必要transdata
-        if (is3DKSliceFallback) {
+        // 3D innerSliceA fallback: 仅元数据修正format, 避免不必要transdata
+        if (is3DInnerSliceFallback) {
             selfCastOut = SetTensorToNDFormat(selfCastOut);
         }
         // 非ND转为ND, 已经ND不再处理
@@ -1596,14 +1619,14 @@ const aclTensor* MatmulCommonProcess(const aclTensor* self, const aclTensor* mat
     auto selfReshapeOutput = selfCastOut;
     auto mat2ReshapeOutput = mat2CastOut;
     bool ifKEqual1 = false;
-    if (!isSelfSlice) {
+    if (!isASlice) {
         CHECK_RET(ProcessSpecialCases(selfCastOut, mat2CastOut, mmOpInfo, contiguousBias, selfReshapeOutput,
                                       mat2ReshapeOutput, executor, ifKEqual1) != -1,
                   nullptr);
     }
 
     auto selfTransdataOut = selfReshapeOutput;
-    if (!isSelfSlice) {
+    if (!isASlice) {
         selfTransdataOut = l0op::TransData(selfReshapeOutput, mmOpInfo.support_info.self_format, 0, executor);
         CHECK_RET(selfTransdataOut != nullptr, nullptr);
     }
@@ -1614,7 +1637,7 @@ const aclTensor* MatmulCommonProcess(const aclTensor* self, const aclTensor* mat
     OP_LOGI("Format of mat2 is mat2TransdataOut [%s].", op::ToString(mat2TransdataOut->GetStorageShape()).GetString());
 
     const aclTensor* mmOut = nullptr;
-    if (isSelfSlice) {
+    if (isASlice) {
         mmOut = GetMatMulOp(selfTransdataOut, mat2TransdataOut, contiguousBias, mmOpInfo,
                             mmOpInfo.shapeInfo.transposeX1, mmOpInfo.shapeInfo.transposeX2, 0, mmOpInfo.opImplModeEnum,
                             executor);

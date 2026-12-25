@@ -122,10 +122,9 @@ public:
     static void AdjustAL1TilingCommon(uint64_t bBatchDimAll, const MatmulV3CompileInfo& compileInfo,
                                       const MatMulV3Args& args, MatMulV3RunInfo& runInfo);
     static void ResetFullLoadLoadBalance(MatMulV3RunInfo& runInfo);
-    static bool IsSelfNonContiguous(const gert::TilingContext* context);
-    // stride(0) 超出 int32 时 tiling 侧 srcNdStride/rowStride 会截断，按非 slice 处理
+    // stride(0) 超出 int32 时 tiling 侧 outerSliceABatchStride/innerSliceARowStride
+    // （下发字段 srcNdStride/rowStride）会截断，ExtractSliceDims 需报错拦截
     static bool IsViewStrideOverflow(int64_t stride0);
-    static bool IsSelfViewStrideOverflow(const gert::TilingContext* context);
     static void GetRebalanceBlock(const MatmulV3CompileInfo& compileInfo, const MatMulV3Args& args,
                                   MatMulV3RunInfo& runInfo, const gert::TilingContext* context);
     static double GetHbmBW(int64_t usedCoreNum, const MatmulV3CompileInfo& compileInfo,
@@ -137,11 +136,11 @@ public:
     static bool IsTransposeNonContiguous(const gert::TilingContext* context, uint64_t idx);
     static bool IsContiguousStride(StrideIndexPairs& strideIndexPairs);
     struct SliceInfo {
-        uint32_t sliceM;
-        uint32_t srcNdStride;
-        uint32_t rowStride;
+        uint32_t outerSliceASize;
+        uint32_t outerSliceABatchStride;
+        uint32_t innerSliceARowStride;
     };
-    static SliceInfo GetSliceInfo(const gert::TilingContext* context, uint32_t baseM, bool isATrans);
+    static SliceInfo GetSliceInfo(const MatMulV3Args& args, uint32_t baseM);
 };
 } // namespace matmul_v3_advanced
 } // namespace optiling

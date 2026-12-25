@@ -36,8 +36,8 @@ bool MatMulV3EmuBf16x9Tiling::IsCapable()
     if (!args_.isForceGrpAccForFp32) {
         return false;
     }
-    // 非连续3D切片: scheduler按gmStride=k_硬算偏移会静默出错值, 与FMA/TO_MUL同款拦截
-    if (MatMulV3TilingHelper::IsSelfNonContiguous(context_)) {
+    // 非连续 outerSliceA/innerSliceA: scheduler按gmStride=k_硬算偏移会静默出错值, 与FMA/TO_MUL同款拦截
+    if (args_.isOuterSliceA || args_.isInnerSliceA) {
         return false;
     }
     if (args_.aFormat != ge::FORMAT_ND || args_.bFormat != ge::FORMAT_ND) {

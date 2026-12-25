@@ -38,7 +38,7 @@ bool MatMulV3FmaTiling::IsCapable()
     if (!args_.isForceGrpAccForFp32) {
         return false;
     }
-    if (MatMulV3TilingHelper::IsSelfNonContiguous(context_)) {
+    if (args_.isOuterSliceA || args_.isInnerSliceA) {
         return false;
     }
     if (args_.aFormat != ge::FORMAT_ND || args_.bFormat != ge::FORMAT_ND) {

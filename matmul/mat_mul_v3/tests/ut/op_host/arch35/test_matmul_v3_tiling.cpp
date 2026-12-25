@@ -6228,11 +6228,12 @@ TEST_F(MatMulV3TilingRuntime, splitK_shift_nkm_targetShape)
 
 TEST_F(MatMulV3TilingRuntime, dav3510_slice_non_contiguous_case)
 {
-    gert::StorageShape x1_shape = {{5, 2, 7}, {70}};
+    gert::StorageShape x1_shape = {{5, 2, 7}, {140}};
     gert::StorageShape x2_shape = {{7, 4}, {7, 4}};
 
     gert::TensorV2 x1Tensor(x1_shape, {ge::FORMAT_ND, ge::FORMAT_ND, ExpandDimsType()}, TensorPlacement::kOnHost,
                             ge::DT_FLOAT16, nullptr, nullptr);
+    x1Tensor.MutableStride() = gert::Stride({28, 7, 1});
     gert::TensorV2 x2Tensor(x2_shape, {ge::FORMAT_ND, ge::FORMAT_ND, ExpandDimsType()}, TensorPlacement::kOnHost,
                             ge::DT_FLOAT16, nullptr, nullptr);
 
@@ -6313,7 +6314,7 @@ TEST_F(MatMulV3TilingRuntime, dav3510_slice_non_contiguous_case)
     uint32_t block_dim = tiling_context->GetBlockDim();
     string case_name = "dav3510_slice_non_contiguous_case";
     auto tiling_data_result = TilingData2Str(tiling_context->GetRawTilingData(), case_name, tiling_key);
-    auto golden_tiling_data = GenGoldenTilingData("1 10 4 7 16 16 16 16 16 16 7 1 1 1 1 0 0 33686016 0 2 0 0 0 7 1024",
+    auto golden_tiling_data = GenGoldenTilingData("1 10 4 7 16 16 16 16 16 16 7 1 1 1 1 0 0 33686016 0 2 28 7 0 7 1024",
                                                   case_name, tiling_key);
     cout << "===== dav3510_slice_non_contiguous_case:" << tiling_key << " === \n" << tiling_data_result << std::endl;
     ASSERT_EQ(tiling_key, 20482);
@@ -6518,11 +6519,12 @@ TEST_F(MatMulV3TilingRuntime, dav3510_rowstride_noncontiguous_2d_slice)
 {
     // view shape: [128, 64], storage shape: [128, 66]
     // stride: [66, 1]
-    gert::StorageShape x1_shape = {{128, 64}, {128, 66}};
+    gert::StorageShape x1_shape = {{128, 64}, {8448}};
     gert::StorageShape x2_shape = {{64, 32}, {64, 32}};
 
     gert::TensorV2 x1Tensor(x1_shape, {ge::FORMAT_ND, ge::FORMAT_ND, ExpandDimsType()}, TensorPlacement::kOnHost,
                             ge::DT_FLOAT16, nullptr, nullptr);
+    x1Tensor.MutableStride() = gert::Stride({66, 1});
     gert::TensorV2 x2Tensor(x2_shape, {ge::FORMAT_ND, ge::FORMAT_ND, ExpandDimsType()}, TensorPlacement::kOnHost,
                             ge::DT_FLOAT16, nullptr, nullptr);
 
@@ -6603,11 +6605,109 @@ TEST_F(MatMulV3TilingRuntime, dav3510_rowstride_noncontiguous_2d_slice)
     string case_name = "dav3510_rowstride_noncontiguous_2d_slice";
     auto tiling_data_result = TilingData2Str(tiling_context->GetRawTilingData(), case_name, tiling_key);
     auto golden_tiling_data = GenGoldenTilingData(
-        "8 128 32 64 16 32 64 16 32 64 64 1 1 1 1 0 0 33686016 0 16 1 64 0 64 1024", case_name, tiling_key);
+        "8 128 32 64 16 32 64 16 32 64 64 1 1 1 1 0 0 33686016 0 1 66 66 0 64 1024", case_name, tiling_key);
     cout << "===== " << case_name << ":" << tiling_key << " === \n" << tiling_data_result << std::endl;
     ASSERT_EQ(tiling_key, 2UL);
     ASSERT_EQ(block_dim, 8);
     ASSERT_EQ(tiling_data_result, golden_tiling_data);
+}
+
+// DAV_9201/DAV_9202：非连续 sliceM/sliceK view 走通 tiling 且模型选择正确
+TEST_F(MatMulV3TilingRuntime, a6_slice_view_model)
+{
+    auto runCase = [](const char* arch, bool isSliceK) {
+        gert::StorageShape x1_shape = isSliceK ? gert::StorageShape({16, 32}, {1024}) :
+                                                 gert::StorageShape({2, 4, 32}, {512});
+        gert::StorageShape x2_shape = {{32, 16}, {32, 16}};
+        gert::TensorV2 x1Tensor(x1_shape, {ge::FORMAT_ND, ge::FORMAT_ND, ExpandDimsType()}, TensorPlacement::kOnHost,
+                                ge::DT_FLOAT16, nullptr, nullptr);
+        if (isSliceK) {
+            x1Tensor.MutableStride() = gert::Stride({64, 1});
+        } else {
+            x1Tensor.MutableStride() = gert::Stride({256, 32, 1});
+        }
+        gert::TensorV2 x2Tensor(x2_shape, {ge::FORMAT_ND, ge::FORMAT_ND, ExpandDimsType()}, TensorPlacement::kOnHost,
+                                ge::DT_FLOAT16, nullptr, nullptr);
+        std::vector<gert::StorageShape> output_shapes(
+            1, isSliceK ? gert::StorageShape({16, 16}, {16, 16}) : gert::StorageShape({2, 4, 16}, {2, 4, 16}));
+        std::vector<void*> output_shapes_ref(1);
+        for (size_t i = 0; i < output_shapes.size(); ++i) {
+            output_shapes_ref[i] = &output_shapes[i];
+        }
+        fe::PlatFormInfos platform_info;
+        platform_info.Init();
+        string compile_info_string =
+            R"({"_pattern": "MatMul", "attrs":{"transpose_a":false,"transpose_b":false,"offset_x":0,"opImplMode":0},
+          "binary_attrs":{"bias_flag":false, "nd_flag":true, "split_k_flag":false, "zero_flag":false, "weight_nz": false, "l2_size":134217728},"binary_mode_flag":true,
+          "block_dim":{"CORE_NUM":32, "vector_core_cnt": 64},"corerect_range_flag":null,"dynamic_mode":"dynamic_mkn", "fused_double_operand_num": 0,
+          "hardware_info": {"BT_SIZE": 4096, "load3d_constraints": "unknown", "Intrinsic_fix_pipe_l0c2out": true, "Intrinsic_data_move_l12ub": false, "Intrinsic_data_move_l0c2ub": false, "Intrinsic_data_move_out2l1_nd2nz": true, "UB_SIZE": 235952, "L2_SIZE": 134217728, "L1_SIZE": 524288, "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 262144, "CORE_NUM":32, "vector_core_cnt": 64, "npuArch": "dav3510" },
+          "format_a":"ND","format_b":"ND","repo_range":{},"repo_seeds":{}})";
+        auto archPos = compile_info_string.find("dav3510");
+        compile_info_string.replace(archPos, 7, arch);
+        optiling::MatmulV3CompileInfo compile_info;
+        auto kernel_holder = gert::KernelRunContextFaker()
+                                 .KernelIONum(2, 1)
+                                 .Inputs({const_cast<char*>(compile_info_string.c_str()),
+                                          reinterpret_cast<void*>(&platform_info)})
+                                 .Outputs({&compile_info})
+                                 .Build();
+        map<string, string> soc_infos;
+        map<string, string> aicore_spec;
+        map<string, string> intrinsics;
+        map<string, string> soc_version;
+        GetPlatFormInfosDavAware(compile_info_string, soc_infos, aicore_spec, intrinsics, soc_version);
+        aicore_spec["cube_freq"] = "1800";
+        ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl("MatMulV3"), nullptr);
+        auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl("MatMulV3")->tiling;
+        auto tiling_parse_func = gert::OpImplRegistry::GetInstance().GetOpImpl("MatMulV3")->tiling_parse;
+        ASSERT_TRUE(kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->Init());
+        kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("version", soc_version);
+        kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+        kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec",
+                                                                                                aicore_spec);
+        kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+        kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetCoreNumByCoreType("VectorCore");
+        kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes(
+            "AICoreintrinsicDtypeMap", intrinsics);
+        ASSERT_EQ(tiling_parse_func(kernel_holder.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
+        if (get_map_string(soc_version, "NpuArch") == "3510" || get_map_string(soc_version, "NpuArch") == "9201" ||
+            get_map_string(soc_version, "NpuArch") == "9202") {
+            compile_info.aivNum = std::stoi(soc_infos["vector_core_cnt"]);
+        }
+        auto tiling_data = gert::TilingData::CreateCap(2048);
+        auto workspace_size_holer = gert::ContinuousVector::Create<size_t>(4096);
+        auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holer.get());
+        std::vector<gert::TensorV2*> inputTensors = {&x1Tensor, &x2Tensor};
+        gert::KernelRunContextHolder holder;
+        holder = gert::TilingContextFaker()
+                     .SetOpType("MatMulV3")
+                     .IrInstanceNum({1, 1}, {1})
+                     .InputTensors(inputTensors)
+                     .OutputShapes(output_shapes_ref)
+                     .NodeAttrs({{"adj_x1", Ops::NN::AnyValue::CreateFrom<bool>(false)},
+                                 {"adj_x2", Ops::NN::AnyValue::CreateFrom<bool>(false)},
+                                 {"offset_x", Ops::NN::AnyValue::CreateFrom<int64_t>(0)},
+                                 {"opImplMode", Ops::NN::AnyValue::CreateFrom<int64_t>(0)}})
+                     .NodeOutputTd(0, DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                     .CompileInfo(&compile_info)
+                     .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                     .TilingData(tiling_data.get())
+                     .Workspace(ws_size)
+                     .Build();
+        auto tiling_context = holder.GetContext<gert::TilingContext>();
+        ASSERT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
+        uint64_t tiling_key = tiling_context->GetTilingKey();
+        auto model = optiling::matmul_v3_advanced::MatMulV3TilingKey::GetModel(tiling_key);
+        if (isSliceK) {
+            EXPECT_EQ(model, MatMulV3Model::BASIC);
+        } else {
+            EXPECT_EQ(model, MatMulV3Model::SLICE);
+        }
+    };
+    runCase("dav9201", false);
+    runCase("dav9201", true);
+    runCase("dav9202", false);
+    runCase("dav9202", true);
 }
 
 // =================================================================================================
@@ -6695,7 +6795,7 @@ protected:
     }
 
     // 构造带确定性等级0、合法输入shape的TilingContext，保证IsCapable中
-    // GetDeterministicLevel/aFormat/IsSelfNonContiguous/aivNum等守卫可通过
+    // GetDeterministicLevel/aFormat/isSliceM/isSliceK/aivNum等守卫可通过
     void RebuildContext()
     {
         aShape_ = gert::StorageShape({static_cast<int64_t>(args_.mValue), static_cast<int64_t>(args_.kValue)},
@@ -7118,7 +7218,15 @@ public:
 
     void ExtractDtypePublic() { ExtractDtype(); }
 
-    bool GetIsSelfSlice() const { return isSelfSlice_; }
+    bool GetIsOuterSliceA() const { return args_.isOuterSliceA; }
+
+    bool GetIsInnerSliceA() const { return args_.isInnerSliceA; }
+
+    uint32_t GetOuterSliceASize() const { return args_.outerSliceASize; }
+
+    uint32_t GetOuterSliceABatchStride() const { return args_.outerSliceABatchStride; }
+
+    uint32_t GetInnerSliceARowStride() const { return args_.innerSliceARowStride; }
 
     uint64_t GetMValue() const { return args_.mValue; }
 
@@ -7513,10 +7621,10 @@ TEST_F(MatMulV3TilingAdvancedDirectTest, ExtractSliceDims_TransAForbidden_Fail)
 }
 
 // L498-507：a为非连续slice view且transposeA=false时，2-D origin走L503-504取m/k臂，
-// 置isSelfSlice_=true并成功；后续校验全通过形成对照
+// 识别为sliceK并成功；后续校验全通过形成对照
 TEST_F(MatMulV3TilingAdvancedDirectTest, ExtractSliceDims_TwoDimView_Success)
 {
-    BuildViewContext({5, 7}, {70}, {7, 4}, {5, 4}, false, false);
+    BuildViewContext({5, 7}, {70}, {7, 4}, {5, 4}, false, false, gert::Stride({14, 1}));
     ASSERT_TRUE(context_->InputIsView(0));
     auto tiling = CreateTiling();
     ASSERT_EQ(tiling->InitContextPublic(), ge::GRAPH_SUCCESS);
@@ -7525,7 +7633,11 @@ TEST_F(MatMulV3TilingAdvancedDirectTest, ExtractSliceDims_TwoDimView_Success)
     ASSERT_EQ(tiling->ExtractSliceDims(dims), ge::GRAPH_SUCCESS);
     EXPECT_EQ(dims[0], 5); // m = selfShape[0]
     EXPECT_EQ(dims[1], 7); // sliceK = selfShape[1]
-    EXPECT_TRUE(tiling->GetIsSelfSlice());
+    EXPECT_FALSE(tiling->GetIsOuterSliceA());
+    EXPECT_TRUE(tiling->GetIsInnerSliceA());
+    EXPECT_EQ(tiling->GetOuterSliceASize(), 1U);
+    EXPECT_EQ(tiling->GetOuterSliceABatchStride(), 14U);
+    EXPECT_EQ(tiling->GetInnerSliceARowStride(), 14U);
     ASSERT_EQ(tiling->ExtractMKNPublic(), ge::GRAPH_SUCCESS);
     EXPECT_EQ(tiling->GetMValue(), 5UL);
     EXPECT_EQ(tiling->GetKValue(), 7UL);
@@ -8202,58 +8314,182 @@ TEST_F(MatMulV3TilingAdvancedDirectTest, IsViewStrideOverflow_Int32Boundary)
     EXPECT_TRUE(MatMulV3TilingHelper::IsViewStrideOverflow(-1));
 }
 
-// IsSelfViewStrideOverflow 的前置分支：空context / 无stride信息 / view无stride描述 / stride溢出
-TEST_F(MatMulV3TilingAdvancedDirectTest, IsSelfViewStrideOverflow_ContextBranches)
+// ExtractSliceDims：根据 view stride 独立识别 outerSliceA/innerSliceA；stride(0) 超出 int32 时报错拦截
+TEST_F(MatMulV3TilingAdvancedDirectTest, ExtractSliceDims_SliceFlagsAndStrideOverflow)
 {
-    using optiling::matmul_v3_advanced::MatMulV3TilingHelper;
-    EXPECT_FALSE(MatMulV3TilingHelper::IsSelfViewStrideOverflow(nullptr));
+    // 3D M轴 slice：stride(1)==K，batch stride 大于 sliceM*K
+    BuildViewContext({2, 4, 32}, {1024}, {32, 16}, {2, 4, 16}, false, false, gert::Stride({512, 32, 1}));
+    auto tiling = CreateTiling();
+    ASSERT_EQ(tiling->InitContextPublic(), ge::GRAPH_SUCCESS);
+    ASSERT_EQ(tiling->ExtractTransposePublic(), ge::GRAPH_SUCCESS);
+    int64_t dims[2] = {0, 0};
+    ASSERT_EQ(tiling->ExtractSliceDims(dims), ge::GRAPH_SUCCESS);
+    EXPECT_TRUE(tiling->GetIsOuterSliceA());
+    EXPECT_FALSE(tiling->GetIsInnerSliceA());
+    EXPECT_EQ(tiling->GetOuterSliceASize(), 4U);
+    EXPECT_EQ(tiling->GetOuterSliceABatchStride(), 512U);
+    EXPECT_EQ(tiling->GetInnerSliceARowStride(), 32U);
+    EXPECT_EQ(dims[0], 8);
+    EXPECT_EQ(dims[1], 32);
 
+    // 3D K轴 slice：stride(1) 大于 K
+    BuildViewContext({2, 4, 16}, {256}, {16, 16}, {2, 4, 16}, false, false, gert::Stride({128, 32, 1}));
+    tiling = CreateTiling();
+    ASSERT_EQ(tiling->InitContextPublic(), ge::GRAPH_SUCCESS);
+    ASSERT_EQ(tiling->ExtractTransposePublic(), ge::GRAPH_SUCCESS);
+    ASSERT_EQ(tiling->ExtractSliceDims(dims), ge::GRAPH_SUCCESS);
+    EXPECT_FALSE(tiling->GetIsOuterSliceA());
+    EXPECT_TRUE(tiling->GetIsInnerSliceA());
+    EXPECT_EQ(tiling->GetOuterSliceASize(), 1U);
+    EXPECT_EQ(tiling->GetOuterSliceABatchStride(), 128U);
+    EXPECT_EQ(tiling->GetInnerSliceARowStride(), 32U);
+    EXPECT_EQ(dims[0], 8);
+    EXPECT_EQ(dims[1], 16);
+
+    // stride(0) 超出 int32 时 srcNdStride/rowStride 会截断，必须报错拦截
+    BuildViewContext({2, 4, 32}, {1024}, {32, 16}, {2, 4, 16}, false, false,
+                     gert::Stride({static_cast<int64_t>(INT32_MAX) + 1, 32, 1}));
+    tiling = CreateTiling();
+    ASSERT_EQ(tiling->InitContextPublic(), ge::GRAPH_SUCCESS);
+    ASSERT_EQ(tiling->ExtractTransposePublic(), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tiling->ExtractSliceDims(dims), ge::GRAPH_FAILED);
+    EXPECT_FALSE(tiling->GetIsOuterSliceA());
+    EXPECT_FALSE(tiling->GetIsInnerSliceA());
+
+    // TensorV2 但无有效 stride，必须报错拦截
+    BuildViewContext({2, 4, 32}, {1024}, {32, 16}, {2, 4, 16});
+    tiling = CreateTiling();
+    ASSERT_EQ(tiling->InitContextPublic(), ge::GRAPH_SUCCESS);
+    ASSERT_EQ(tiling->ExtractTransposePublic(), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tiling->ExtractSliceDims(dims), ge::GRAPH_FAILED);
+    EXPECT_FALSE(tiling->GetIsOuterSliceA());
+    EXPECT_FALSE(tiling->GetIsInnerSliceA());
+
+    // 末维 stride != 1：不识别 outerSliceA/innerSliceA
+    BuildViewContext({2, 4, 32}, {1024}, {32, 16}, {2, 4, 16}, false, false, gert::Stride({512, 32, 2}));
+    tiling = CreateTiling();
+    ASSERT_EQ(tiling->InitContextPublic(), ge::GRAPH_SUCCESS);
+    ASSERT_EQ(tiling->ExtractTransposePublic(), ge::GRAPH_SUCCESS);
+    ASSERT_EQ(tiling->ExtractSliceDims(dims), ge::GRAPH_SUCCESS);
+    EXPECT_FALSE(tiling->GetIsOuterSliceA());
+    EXPECT_FALSE(tiling->GetIsInnerSliceA());
+    EXPECT_EQ(dims[0], 8);
+    EXPECT_EQ(dims[1], 32);
+
+    // rowStride == 末维长度（连续 2D view）：不识别 slice
+    BuildViewContext({5, 7}, {35}, {7, 4}, {5, 4}, false, false, gert::Stride({7, 1}));
+    tiling = CreateTiling();
+    ASSERT_EQ(tiling->InitContextPublic(), ge::GRAPH_SUCCESS);
+    ASSERT_EQ(tiling->ExtractTransposePublic(), ge::GRAPH_SUCCESS);
+    ASSERT_EQ(tiling->ExtractSliceDims(dims), ge::GRAPH_SUCCESS);
+    EXPECT_FALSE(tiling->GetIsOuterSliceA());
+    EXPECT_FALSE(tiling->GetIsInnerSliceA());
+    EXPECT_EQ(dims[0], 5);
+    EXPECT_EQ(dims[1], 7);
+
+    // rowStride < 末维长度（非法/重叠 view）：不识别 slice
+    BuildViewContext({5, 8}, {40}, {8, 4}, {5, 4}, false, false, gert::Stride({6, 1}));
+    tiling = CreateTiling();
+    ASSERT_EQ(tiling->InitContextPublic(), ge::GRAPH_SUCCESS);
+    ASSERT_EQ(tiling->ExtractTransposePublic(), ge::GRAPH_SUCCESS);
+    ASSERT_EQ(tiling->ExtractSliceDims(dims), ge::GRAPH_SUCCESS);
+    EXPECT_FALSE(tiling->GetIsOuterSliceA());
+    EXPECT_FALSE(tiling->GetIsInnerSliceA());
+    EXPECT_EQ(dims[0], 5);
+    EXPECT_EQ(dims[1], 8);
+
+    // rowStride 为 0 / 负值：不识别 slice；负 stride(0) 同时触发 int32 越界拦截
+    BuildViewContext({2, 4, 16}, {256}, {16, 16}, {2, 4, 16}, false, false, gert::Stride({128, 0, 1}));
+    tiling = CreateTiling();
+    ASSERT_EQ(tiling->InitContextPublic(), ge::GRAPH_SUCCESS);
+    ASSERT_EQ(tiling->ExtractTransposePublic(), ge::GRAPH_SUCCESS);
+    ASSERT_EQ(tiling->ExtractSliceDims(dims), ge::GRAPH_SUCCESS);
+    EXPECT_FALSE(tiling->GetIsOuterSliceA());
+    EXPECT_FALSE(tiling->GetIsInnerSliceA());
+
+    BuildViewContext({2, 4, 16}, {256}, {16, 16}, {2, 4, 16}, false, false, gert::Stride({128, -1, 1}));
+    tiling = CreateTiling();
+    ASSERT_EQ(tiling->InitContextPublic(), ge::GRAPH_SUCCESS);
+    ASSERT_EQ(tiling->ExtractTransposePublic(), ge::GRAPH_SUCCESS);
+    ASSERT_EQ(tiling->ExtractSliceDims(dims), ge::GRAPH_SUCCESS);
+    EXPECT_FALSE(tiling->GetIsOuterSliceA());
+    EXPECT_FALSE(tiling->GetIsInnerSliceA());
+
+    BuildViewContext({5, 7}, {35}, {7, 4}, {5, 4}, false, false, gert::Stride({0, 1}));
+    tiling = CreateTiling();
+    ASSERT_EQ(tiling->InitContextPublic(), ge::GRAPH_SUCCESS);
+    ASSERT_EQ(tiling->ExtractTransposePublic(), ge::GRAPH_SUCCESS);
+    ASSERT_EQ(tiling->ExtractSliceDims(dims), ge::GRAPH_SUCCESS);
+    EXPECT_FALSE(tiling->GetIsOuterSliceA());
+    EXPECT_FALSE(tiling->GetIsInnerSliceA());
+
+    BuildViewContext({5, 7}, {35}, {7, 4}, {5, 4}, false, false, gert::Stride({-1, 1}));
+    tiling = CreateTiling();
+    ASSERT_EQ(tiling->InitContextPublic(), ge::GRAPH_SUCCESS);
+    ASSERT_EQ(tiling->ExtractTransposePublic(), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tiling->ExtractSliceDims(dims), ge::GRAPH_FAILED);
+    EXPECT_FALSE(tiling->GetIsOuterSliceA());
+    EXPECT_FALSE(tiling->GetIsInnerSliceA());
+}
+
+// ExtractNonContiguousDims：非 view 输入走 ExtractNormalDims，不识别 outerSliceA/innerSliceA
+TEST_F(MatMulV3TilingAdvancedDirectTest, ExtractNonContiguousDims_NonView_NoSliceFlags)
+{
     BuildContext(aShape_, DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND, bShape_, DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND,
                  yShape_, DT_FLOAT16);
-    EXPECT_EQ(context_->GetInputStride(0), nullptr);
-    EXPECT_FALSE(MatMulV3TilingHelper::IsSelfViewStrideOverflow(context_));
-
-    BuildViewContext({2, 4, 32}, {256}, {32, 16}, {2, 4, 16});
-    ASSERT_TRUE(context_->InputIsView(0));
-    ASSERT_NE(context_->GetInputStride(0), nullptr);
-    EXPECT_FALSE(MatMulV3TilingHelper::IsSelfViewStrideOverflow(context_));
-
-    BuildViewContext({2, 4, 32}, {256}, {32, 16}, {2, 4, 16}, false, false,
-                     gert::Stride({static_cast<int64_t>(INT32_MAX) + 1, 32, 1}));
-    EXPECT_TRUE(MatMulV3TilingHelper::IsSelfViewStrideOverflow(context_));
+    auto tiling = CreateTiling();
+    ASSERT_EQ(tiling->InitContextPublic(), ge::GRAPH_SUCCESS);
+    tiling->ExtractFormatPublic();
+    tiling->ExtractDtypePublic();
+    ASSERT_EQ(tiling->ExtractTransposePublic(), ge::GRAPH_SUCCESS);
+    ASSERT_EQ(tiling->ExtractMKNPublic(), ge::GRAPH_SUCCESS);
+    EXPECT_FALSE(tiling->GetIsOuterSliceA());
+    EXPECT_FALSE(tiling->GetIsInnerSliceA());
 }
 
-// IsSelfNonContiguous：stride(0) 在 int32 内判定为 slice；超出 int32 必须回退 contiguous
-TEST_F(MatMulV3TilingAdvancedDirectTest, IsSelfNonContiguous_Stride0OverInt32Rejected)
+// IsSplitSingleCoreK：非连续 sliceM/sliceK 统一拦截单核切K
+TEST_F(MatMulV3TilingAdvancedDirectTest, IsSplitSingleCoreK_SliceRejected)
 {
+    using optiling::matmul_v3_advanced::MatMulV3Args;
     using optiling::matmul_v3_advanced::MatMulV3TilingHelper;
-    // 3D view + 1D storage + 2D mat2：满足非连续 slice 的形状前提
-    BuildViewContext({2, 4, 32}, {1024}, {32, 16}, {2, 4, 16}, false, false, gert::Stride({1024, 32, 1}));
-    ASSERT_TRUE(context_->InputIsView(0));
-    EXPECT_TRUE(MatMulV3TilingHelper::IsSelfNonContiguous(context_));
+    MatMulV3Args args;
+    args.aFormat = ge::FORMAT_ND;
+    args.bFormat = ge::FORMAT_ND;
+    args.aType = ge::DT_FLOAT;
+    args.bType = ge::DT_FLOAT;
+    args.isHf32 = false;
+    args.kValue = 1024UL;
+    compileInfo_.aicNum = 32UL;
+    EXPECT_TRUE(MatMulV3TilingHelper::IsSplitSingleCoreK(compileInfo_, args, true));
 
-    BuildViewContext({2, 4, 32}, {1024}, {32, 16}, {2, 4, 16}, false, false,
-                     gert::Stride({static_cast<int64_t>(INT32_MAX) + 1, 32, 1}));
-    ASSERT_TRUE(context_->InputIsView(0));
-    EXPECT_FALSE(MatMulV3TilingHelper::IsSelfNonContiguous(context_));
+    args.isInnerSliceA = true;
+    EXPECT_FALSE(MatMulV3TilingHelper::IsSplitSingleCoreK(compileInfo_, args, true));
+
+    args.isInnerSliceA = false;
+    args.isOuterSliceA = true;
+    EXPECT_FALSE(MatMulV3TilingHelper::IsSplitSingleCoreK(compileInfo_, args, true));
 }
 
-// GetSliceInfo：stride(0) 超出 int32 时不构造 SliceInfo，回退 {baseM, 1, 末维}
-TEST_F(MatMulV3TilingAdvancedDirectTest, GetSliceInfo_Stride0OverInt32FallsBack)
+// GetSliceInfo：直接复用 ExtractSliceDims 解析结果；非 slice 回退 {baseM, 1, 末维}
+TEST_F(MatMulV3TilingAdvancedDirectTest, GetSliceInfo_UsesParsedSliceInfo)
 {
+    using optiling::matmul_v3_advanced::MatMulV3Args;
     using optiling::matmul_v3_advanced::MatMulV3TilingHelper;
-    BuildViewContext({2, 4, 32}, {1024}, {32, 16}, {2, 4, 16}, false, false, gert::Stride({1024, 32, 1}));
-    auto info = MatMulV3TilingHelper::GetSliceInfo(context_, 16U, false);
-    EXPECT_EQ(info.sliceM, 4U);
-    EXPECT_EQ(info.srcNdStride, 1024U);
-    EXPECT_EQ(info.rowStride, 32U);
+    MatMulV3Args args;
+    args.kValue = 32UL;
+    auto info = MatMulV3TilingHelper::GetSliceInfo(args, 16U);
+    EXPECT_EQ(info.outerSliceASize, 16U);
+    EXPECT_EQ(info.outerSliceABatchStride, 1U);
+    EXPECT_EQ(info.innerSliceARowStride, 32U);
 
-    BuildViewContext({2, 4, 32}, {1024}, {32, 16}, {2, 4, 16}, false, false,
-                     gert::Stride({static_cast<int64_t>(INT32_MAX) + 1, 32, 1}));
-    info = MatMulV3TilingHelper::GetSliceInfo(context_, 16U, false);
-    EXPECT_EQ(info.sliceM, 16U);
-    EXPECT_EQ(info.srcNdStride, 1U);
-    EXPECT_EQ(info.rowStride, 32U);
+    args.isInnerSliceA = true;
+    args.outerSliceASize = 1U;
+    args.outerSliceABatchStride = 64U;
+    args.innerSliceARowStride = 64U;
+    info = MatMulV3TilingHelper::GetSliceInfo(args, 16U);
+    EXPECT_EQ(info.outerSliceASize, 1U);
+    EXPECT_EQ(info.outerSliceABatchStride, 64U);
+    EXPECT_EQ(info.innerSliceARowStride, 64U);
 }
 // 带bias + TT + 转置税：EMU_BF16X9承接
 TEST_F(MatMulV3Fp32RoutingTest, BiasTtTransTax_SelectsEmuBf16x9)

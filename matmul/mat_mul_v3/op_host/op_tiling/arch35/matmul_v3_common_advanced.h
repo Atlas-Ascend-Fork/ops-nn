@@ -132,6 +132,13 @@ struct MatMulV3Args {
     uint64_t batchX3 = 1UL;
     bool hasX3Input = false;
     bool isForceGrpAccForFp32 = false;
+    // 非连续 slice 识别结果：仅 aclnn CreateView 产生的视图进入 tiling 后由 ExtractSliceDims 解析一次
+    bool isOuterSliceA = false; // 3D M 轴外轴 slice
+    bool isInnerSliceA = false; // K 轴内轴 slice（行 stride 大于 K）
+    // 下发给 kernel 的 slice 信息，避免 tilingData 赋值处重复解析 context
+    uint32_t outerSliceASize = 1U;
+    uint32_t outerSliceABatchStride = 1U;
+    uint32_t innerSliceARowStride = 1U;
     MatMulV3BatchInfo* batchInfo = nullptr;
 };
 

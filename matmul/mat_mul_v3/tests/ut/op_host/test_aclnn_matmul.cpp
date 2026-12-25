@@ -1641,11 +1641,11 @@ bool CheckGemmV3WithAlphaBetaCase(op::DataType biasDtype, op::DataType selfDtype
     return matmul_util_whitebox::Ops::NN::CheckGemmV3WithAlphaBeta(bias, self, mat2, cubeMathType);
 }
 
-bool IsSliceCase(const std::initializer_list<int64_t>& storageDims, const std::initializer_list<int64_t>& viewDims,
-                 const op::Strides& strides, op::DataType selfDtype = op::DataType::DT_FLOAT16,
-                 op::DataType mat2Dtype = op::DataType::DT_FLOAT16, op::Format mat2Format = op::Format::FORMAT_ND,
-                 int8_t cubeMathType = kCubeMathKeepDtype, int64_t viewOffset = 0,
-                 op::Format selfFormat = op::Format::FORMAT_ND)
+bool IsASliceCase(const std::initializer_list<int64_t>& storageDims, const std::initializer_list<int64_t>& viewDims,
+                  const op::Strides& strides, op::DataType selfDtype = op::DataType::DT_FLOAT16,
+                  op::DataType mat2Dtype = op::DataType::DT_FLOAT16, op::Format mat2Format = op::Format::FORMAT_ND,
+                  int8_t cubeMathType = kCubeMathKeepDtype, int64_t viewOffset = 0,
+                  op::Format selfFormat = op::Format::FORMAT_ND)
 {
     auto uniqueExecutor = CREATE_EXECUTOR();
     if (uniqueExecutor.get() == nullptr) {
@@ -1665,7 +1665,7 @@ bool IsSliceCase(const std::initializer_list<int64_t>& storageDims, const std::i
         ADD_FAILURE() << "CreateView/AllocTensor failed";
         return false;
     }
-    return matmul_util_whitebox::Ops::NN::IsSliceNonContiguous(self, mat2, cubeMathType);
+    return matmul_util_whitebox::Ops::NN::IsASliceNonContiguous(self, mat2, cubeMathType);
 }
 
 } // namespace
@@ -2256,40 +2256,40 @@ TEST_F(MatmulUtilWhiteboxTest, SetTensorToNDFormat_AlreadyNz)
     EXPECT_EQ(out->GetStorageFormat(), op::Format::FORMAT_FRACTAL_NZ);
 }
 
-TEST_F(MatmulUtilWhiteboxTest, CheckNonContiguousShapeSupport_SkTiling)
+TEST_F(MatmulUtilWhiteboxTest, CheckASliceShapeSupport_SkTiling)
 {
     auto info = MakeNonContigMmOpInfo(256, 256, 8192, 2, false, 16, op::DataType::DT_FLOAT16);
-    EXPECT_FALSE(matmul_util_whitebox::Ops::NN::CheckNonContiguousShapeSupport(info));
+    EXPECT_FALSE(matmul_util_whitebox::Ops::NN::CheckASliceShapeSupport(info));
 }
 
-TEST_F(MatmulUtilWhiteboxTest, CheckNonContiguousShapeSupport_DpskTiling)
+TEST_F(MatmulUtilWhiteboxTest, CheckASliceShapeSupport_DpskTiling)
 {
     auto info = MakeNonContigMmOpInfo(2560, 256, 8192, 2, false, 8, op::DataType::DT_FLOAT16);
-    EXPECT_FALSE(matmul_util_whitebox::Ops::NN::CheckNonContiguousShapeSupport(info));
+    EXPECT_FALSE(matmul_util_whitebox::Ops::NN::CheckASliceShapeSupport(info));
 }
 
-TEST_F(MatmulUtilWhiteboxTest, CheckNonContiguousShapeSupport_Fp32LargeK)
+TEST_F(MatmulUtilWhiteboxTest, CheckASliceShapeSupport_Fp32LargeK)
 {
     auto info = MakeNonContigMmOpInfo(256, 256, 8192, 4, false, 16, op::DataType::DT_FLOAT);
-    EXPECT_FALSE(matmul_util_whitebox::Ops::NN::CheckNonContiguousShapeSupport(info));
+    EXPECT_FALSE(matmul_util_whitebox::Ops::NN::CheckASliceShapeSupport(info));
 }
 
-TEST_F(MatmulUtilWhiteboxTest, CheckNonContiguousShapeSupport_Fp32Hf32)
+TEST_F(MatmulUtilWhiteboxTest, CheckASliceShapeSupport_Fp32Hf32)
 {
     auto info = MakeNonContigMmOpInfo(1536, 256, 8192, 4, true, 8, op::DataType::DT_FLOAT);
-    EXPECT_TRUE(matmul_util_whitebox::Ops::NN::CheckNonContiguousShapeSupport(info));
+    EXPECT_TRUE(matmul_util_whitebox::Ops::NN::CheckASliceShapeSupport(info));
 }
 
-TEST_F(MatmulUtilWhiteboxTest, CheckNonContiguousShapeSupport_Fp32SmallK)
+TEST_F(MatmulUtilWhiteboxTest, CheckASliceShapeSupport_Fp32SmallK)
 {
     auto info = MakeNonContigMmOpInfo(256, 256, 1024, 4, false, 8, op::DataType::DT_FLOAT);
-    EXPECT_TRUE(matmul_util_whitebox::Ops::NN::CheckNonContiguousShapeSupport(info));
+    EXPECT_TRUE(matmul_util_whitebox::Ops::NN::CheckASliceShapeSupport(info));
 }
 
-TEST_F(MatmulUtilWhiteboxTest, CheckNonContiguousShapeSupport_NonFp32)
+TEST_F(MatmulUtilWhiteboxTest, CheckASliceShapeSupport_NonFp32)
 {
     auto info = MakeNonContigMmOpInfo(1536, 256, 8192, 2, false, 8, op::DataType::DT_FLOAT16);
-    EXPECT_TRUE(matmul_util_whitebox::Ops::NN::CheckNonContiguousShapeSupport(info));
+    EXPECT_TRUE(matmul_util_whitebox::Ops::NN::CheckASliceShapeSupport(info));
 }
 
 TEST_F(MatmulUtilWhiteboxTest, CheckGemmV3WithAlphaBeta_NotUseFp32Add)
@@ -2339,64 +2339,78 @@ TEST_F(MatmulUtilWhiteboxTest, CheckGemmV3WithAlphaBeta_MixedBf16)
     EXPECT_FALSE(CheckGemmV3WithAlphaBetaCase(op::DataType::DT_FLOAT16, op::DataType::DT_BF16, op::DataType::DT_BF16));
 }
 
-TEST_F(MatmulUtilWhiteboxTest, IsSliceNonContiguous_EarlyRejects)
+TEST_F(MatmulUtilWhiteboxTest, IsASliceNonContiguous_EarlyRejects)
 {
     {
         NpuArchManager archManager(NpuArch::DAV_2201);
-        EXPECT_FALSE(IsSliceCase({4, 64}, {4, 32}, op::Strides{64, 1}));
+        EXPECT_FALSE(IsASliceCase({4, 64}, {4, 32}, op::Strides{64, 1}));
     }
     {
         NpuArchManager archManager(NpuArch::DAV_3510);
-        EXPECT_FALSE(IsSliceCase({4, 32}, {4, 32}, op::Strides{32, 1}));
-        EXPECT_FALSE(IsSliceCase({4, 64}, {4, 32}, op::Strides{64, 1}, op::DataType::DT_FLOAT16,
-                                 op::DataType::DT_FLOAT16, op::Format::FORMAT_FRACTAL_NZ));
-        EXPECT_FALSE(IsSliceCase({4, 64}, {4, 32}, op::Strides{64, 1}, op::DataType::DT_FLOAT16,
-                                 op::DataType::DT_FLOAT16, op::Format::FORMAT_ND, kCubeMathKeepDtype, 0,
-                                 op::Format::FORMAT_FRACTAL_NZ));
-        EXPECT_FALSE(IsSliceCase({4, 64}, {4, 32}, op::Strides{64, 1}, op::DataType::DT_FLOAT16,
-                                 op::DataType::DT_FLOAT16, op::Format::FORMAT_ND, op::USE_FP32_ADD));
+        EXPECT_FALSE(IsASliceCase({4, 32}, {4, 32}, op::Strides{32, 1}));
+        EXPECT_FALSE(IsASliceCase({4, 64}, {4, 32}, op::Strides{64, 1}, op::DataType::DT_FLOAT16,
+                                  op::DataType::DT_FLOAT16, op::Format::FORMAT_FRACTAL_NZ));
+        EXPECT_FALSE(IsASliceCase({4, 64}, {4, 32}, op::Strides{64, 1}, op::DataType::DT_FLOAT16,
+                                  op::DataType::DT_FLOAT16, op::Format::FORMAT_ND, kCubeMathKeepDtype, 0,
+                                  op::Format::FORMAT_FRACTAL_NZ));
+        EXPECT_FALSE(IsASliceCase({4, 64}, {4, 32}, op::Strides{64, 1}, op::DataType::DT_FLOAT, op::DataType::DT_FLOAT,
+                                  op::Format::FORMAT_ND, op::USE_FP32_ADD));
         EXPECT_FALSE(
-            IsSliceCase({4, 64}, {4, 32}, op::Strides{64, 1}, op::DataType::DT_FLOAT16, op::DataType::DT_FLOAT));
-        EXPECT_FALSE(IsSliceCase({2, 2, 8, 8}, {2, 2, 4, 8}, op::Strides{128, 64, 8, 1}));
+            IsASliceCase({4, 64}, {4, 32}, op::Strides{64, 1}, op::DataType::DT_FLOAT16, op::DataType::DT_FLOAT));
+        EXPECT_FALSE(IsASliceCase({4, 64}, {4, 32}, op::Strides{64, 1}, op::DataType::DT_FLOAT, op::DataType::DT_FLOAT,
+                                  op::Format::FORMAT_ND, op::USE_FP16));
+        EXPECT_FALSE(IsASliceCase({2, 2, 8, 8}, {2, 2, 4, 8}, op::Strides{128, 64, 8, 1}));
     }
 }
 
-TEST_F(MatmulUtilWhiteboxTest, IsSliceNonContiguous_StrideChecks)
+TEST_F(MatmulUtilWhiteboxTest, IsASliceNonContiguous_StrideChecks)
 {
     NpuArchManager archManager(NpuArch::DAV_3510);
-    EXPECT_FALSE(IsSliceCase({4, 64}, {4, 32}, op::Strides{64, 0}));
-    EXPECT_FALSE(IsSliceCase({4, 64}, {4, 1}, op::Strides{64, 1}));
-    EXPECT_FALSE(IsSliceCase({32, 64}, {4, 32}, op::Strides{1, 64}));
-    EXPECT_FALSE(IsSliceCase({32, 64}, {4, 32}, op::Strides{6, 4}));
-    EXPECT_FALSE(IsSliceCase({64, 64}, {4, 16}, op::Strides{8, 1}));
-    EXPECT_FALSE(IsSliceCase({4, 64}, {4, 32}, op::Strides{64, 2}));
+    EXPECT_FALSE(IsASliceCase({4, 64}, {4, 32}, op::Strides{64, 0}));
+    EXPECT_FALSE(IsASliceCase({4, 64}, {4, 1}, op::Strides{64, 1}));
+    EXPECT_FALSE(IsASliceCase({32, 64}, {4, 32}, op::Strides{1, 64}));
+    EXPECT_FALSE(IsASliceCase({32, 64}, {4, 32}, op::Strides{6, 4}));
+    EXPECT_FALSE(IsASliceCase({64, 64}, {4, 16}, op::Strides{8, 1}));
+    EXPECT_FALSE(IsASliceCase({4, 64}, {4, 32}, op::Strides{64, 2}));
 }
 
-TEST_F(MatmulUtilWhiteboxTest, IsSliceNonContiguous_ValidCases)
+TEST_F(MatmulUtilWhiteboxTest, IsASliceNonContiguous_ValidCases)
 {
     NpuArchManager archManager(NpuArch::DAV_3510);
-    EXPECT_TRUE(IsSliceCase({4, 64}, {4, 32}, op::Strides{64, 1}));
-    EXPECT_TRUE(IsSliceCase({2, 4, 64}, {2, 4, 32}, op::Strides{256, 64, 1}));
-    EXPECT_TRUE(IsSliceCase({2, 32, 32}, {2, 16, 32}, op::Strides{1024, 32, 1}));
+    EXPECT_TRUE(IsASliceCase({4, 64}, {4, 32}, op::Strides{64, 1}));
+    EXPECT_TRUE(IsASliceCase({2, 4, 64}, {2, 4, 32}, op::Strides{256, 64, 1}));
+    EXPECT_TRUE(IsASliceCase({2, 32, 32}, {2, 16, 32}, op::Strides{1024, 32, 1}));
+    EXPECT_TRUE(IsASliceCase({4, 64}, {4, 32}, op::Strides{64, 1}, op::DataType::DT_FLOAT16, op::DataType::DT_FLOAT16,
+                             op::Format::FORMAT_ND, op::USE_FP32_ADD));
+    EXPECT_TRUE(IsASliceCase({4, 64}, {4, 32}, op::Strides{64, 1}, op::DataType::DT_BF16, op::DataType::DT_BF16,
+                             op::Format::FORMAT_ND, op::USE_FP32_ADD));
+    EXPECT_TRUE(IsASliceCase({4, 64}, {4, 32}, op::Strides{64, 1}, op::DataType::DT_FLOAT, op::DataType::DT_FLOAT,
+                             op::Format::FORMAT_ND, kCubeMathKeepDtype));
+    EXPECT_TRUE(IsASliceCase({4, 64}, {4, 32}, op::Strides{64, 1}, op::DataType::DT_FLOAT, op::DataType::DT_FLOAT,
+                             op::Format::FORMAT_ND, op::ALLOW_FP32_DOWN_PRECISION));
+    EXPECT_TRUE(IsASliceCase({4, 64}, {4, 32}, op::Strides{64, 1}, op::DataType::DT_FLOAT, op::DataType::DT_FLOAT,
+                             op::Format::FORMAT_ND, op::USE_HF32));
 }
 
-TEST_F(MatmulUtilWhiteboxTest, IsSliceNonContiguous_ValidateRejects)
+TEST_F(MatmulUtilWhiteboxTest, IsASliceNonContiguous_ValidateRejects)
 {
     NpuArchManager archManager(NpuArch::DAV_3510);
-    EXPECT_FALSE(IsSliceCase({2, 32, 32}, {2, 6, 32}, op::Strides{1024, 32, 1}));
-    EXPECT_FALSE(IsSliceCase({4, 64}, {4, 16}, op::Strides{64, 1}));
-    EXPECT_FALSE(IsSliceCase({4, 57}, {4, 32}, op::Strides{64, 1}));
-    EXPECT_FALSE(IsSliceCase({4, 4, 64}, {2, 4, 32}, op::Strides{256, 64, 1}));
-    EXPECT_FALSE(IsSliceCase({3, 64}, {4, 32}, op::Strides{64, 1}));
+    EXPECT_FALSE(IsASliceCase({2, 32, 32}, {2, 6, 32}, op::Strides{1024, 32, 1}));
+    EXPECT_FALSE(IsASliceCase({4, 64}, {4, 16}, op::Strides{64, 1}));
+    EXPECT_FALSE(IsASliceCase({4, 57}, {4, 32}, op::Strides{64, 1}));
+    EXPECT_FALSE(IsASliceCase({4, 4, 64}, {2, 4, 32}, op::Strides{256, 64, 1}));
+    EXPECT_FALSE(IsASliceCase({3, 64}, {4, 32}, op::Strides{64, 1}));
+    // 2D M轴切片（非3D）不支持，避免与K轴切片判定混淆
+    EXPECT_FALSE(IsASliceCase({4, 64}, {2, 64}, op::Strides{64, 1}));
     // 同时切 M 和 K 不允许（combined sliceM+sliceK 无精度保障）
-    EXPECT_FALSE(IsSliceCase({2, 32, 64}, {2, 16, 32}, op::Strides{2048, 64, 1}));
+    EXPECT_FALSE(IsASliceCase({2, 32, 64}, {2, 16, 32}, op::Strides{2048, 64, 1}));
 }
 
 // stride(0) 超出 INT32_MAX：旧逻辑会接受该 slice，新增校验必须拒绝，
 // 否则 tiling 侧 32 位 srcNdStride/rowStride 会截断。
 // 仅修改描述符（不真实分配 2^32 元素），构造「只有 K 轴被切、storageSize 为 stride(0) 整数倍」的等价用例：
 // storage {2^32}、view {2, 33554432, 32}、strides {2^31, 64, 1}
-TEST_F(MatmulUtilWhiteboxTest, IsSliceNonContiguous_Stride0OverInt32Rejected)
+TEST_F(MatmulUtilWhiteboxTest, IsASliceNonContiguous_Stride0OverInt32Rejected)
 {
     NpuArchManager archManager(NpuArch::DAV_3510);
     auto uniqueExecutor = CREATE_EXECUTOR();
@@ -2413,7 +2427,7 @@ TEST_F(MatmulUtilWhiteboxTest, IsSliceNonContiguous_Stride0OverInt32Rejected)
     selfMut->SetStorageShape(op::Shape({4294967296}));
     auto* mat2 = MakeTensor(executor, {8, 8}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
     ASSERT_NE(mat2, nullptr);
-    EXPECT_FALSE(matmul_util_whitebox::Ops::NN::IsSliceNonContiguous(self, mat2, kCubeMathKeepDtype));
+    EXPECT_FALSE(matmul_util_whitebox::Ops::NN::IsASliceNonContiguous(self, mat2, kCubeMathKeepDtype));
 }
 
 TEST_F(MatmulUtilWhiteboxTest, L0_MatMulNdFp162Fp32)

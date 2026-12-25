@@ -32,7 +32,7 @@ bool MatMulV3ToMulTiling::IsCapable()
     if (!args_.isForceGrpAccForFp32) {
         return false;
     }
-    if (MatMulV3TilingHelper::IsSelfNonContiguous(context_)) {
+    if (args_.isOuterSliceA || args_.isInnerSliceA) {
         return false;
     }
     // m=1 || n=1

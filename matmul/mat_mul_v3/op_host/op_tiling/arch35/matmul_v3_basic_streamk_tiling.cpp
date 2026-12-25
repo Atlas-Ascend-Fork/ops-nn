@@ -596,7 +596,7 @@ bool MatMulV3BasicStreamKTiling::IsCapable()
         OP_LOGD(args_.opName, "ND is the only supported format for tensor_a in basic api");
         return false;
     }
-    if (MatMulV3TilingHelper::IsSelfNonContiguous(context_)) {
+    if (args_.isOuterSliceA || args_.isInnerSliceA) {
         OP_LOGD(args_.opName, "NonContiguous self does not support StreamK");
         return false;
     }

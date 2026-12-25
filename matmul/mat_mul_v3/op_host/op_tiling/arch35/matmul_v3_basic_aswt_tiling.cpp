@@ -57,8 +57,8 @@ bool MatMulV3BasicAswtTiling::CheckFullLoadCnt(uint64_t cnt, bool isKAligned) co
 
 bool MatMulV3BasicAswtTiling::CheckAL1FullLoad() const
 {
-    // 非连续slice不支持全载
-    if (isSlice_) {
+    // 3D M 轴 outerSliceA 不支持全载
+    if (args_.isOuterSliceA) {
         return false;
     }
     // FP32切K不支持全载
@@ -101,8 +101,8 @@ bool MatMulV3BasicAswtTiling::CheckAL1FullLoad() const
 
 bool MatMulV3BasicAswtTiling::CheckBL1FullLoad() const
 {
-    // 非连续slice不支持全载
-    if (isSlice_) {
+    // 3D M 轴 outerSliceA 不支持全载
+    if (args_.isOuterSliceA) {
         return false;
     }
     // FP32切K不支持全载
@@ -317,9 +317,8 @@ void MatMulV3BasicAswtTiling::CheckApiLevelAndModel()
 {
     bool isMatmul = strcmp(context_->GetNodeType(), "MatMulV3") == 0;
     apiLevel_ = isMatmul ? MatMulV3ApiLevel::TENSOR_LEVEL : MatMulV3ApiLevel::BASIC_LEVEL;
-    // 非连续3D M轴slice单独设置model=slice, 2D slice走BASIC由kernel运行时判断
-    auto selfDimNum = context_->GetInputShape(0)->GetOriginShape().GetDimNum();
-    if (isSlice_ && selfDimNum == NUM_THREE) {
+    // 3D M 轴 outerSliceA 单独设置 model=slice；K 轴 innerSliceA 走 BASIC 由 kernel 按 rowStride 处理
+    if (args_.isOuterSliceA) {
         model_ = MatMulV3Model::SLICE;
     }
     // DAV_RESV当前只支持基础API
@@ -332,8 +331,7 @@ void MatMulV3BasicAswtTiling::CheckApiLevelAndModel()
 ge::graphStatus MatMulV3BasicAswtTiling::DoOpTiling()
 {
     MatMulV3AswTiling::DoOpTiling();
-    // Slice标记需要在全载和Fixpipe分支选择前统一初始化，避免分支遗漏拦截
-    isSlice_ = MatMulV3TilingHelper::IsSelfNonContiguous(context_);
+    // isSplitK_ 需在全载和Fixpipe分支选择前统一初始化，非连续slice已在helper中拦截
     bool isMatmul = strcmp(context_->GetNodeType(), "MatMulV3") == 0;
     bool isTensorApi = isMatmul && compileInfo_.npuArch != NpuArch::DAV_RESV;
     isSplitK_ = MatMulV3TilingHelper::IsSplitSingleCoreK(compileInfo_, args_, isTensorApi);
@@ -381,7 +379,7 @@ ge::graphStatus MatMulV3BasicAswtTiling::DoOpTiling()
             }
         }
     } else {
-        // 非全载fixpipe优化场景支持非连续sliceM
+        // 非全载 fixpipe 优化场景支持非连续 outerSliceA
         CheckApiLevelAndModel();
     }
     return ge::GRAPH_SUCCESS;
