@@ -698,7 +698,7 @@ private:
                                        const int64_t cacheId, const int64_t stride, const int64_t count)
     {
         uint16_t outerLoopTimes = ops::CeilDiv(static_cast<int64_t>(count * sizeof(float)),
-                                               static_cast<int64_t>(GetVRegSize()));
+                                               static_cast<int64_t>(AscendC::GetVecLen()));
         uint16_t innerLoopTimes = cacheId;
         uint32_t outerLoopStride = VL_FP32;
         uint32_t innerLoopStride = stride;

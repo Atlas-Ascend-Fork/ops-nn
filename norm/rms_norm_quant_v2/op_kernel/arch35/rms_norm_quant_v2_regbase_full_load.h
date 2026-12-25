@@ -63,9 +63,9 @@ private:
     int64_t blockNum{0};
     int64_t oriOverflowMode{0};
     uint32_t blockSize = platform::GetUbBlockSize();
-    uint32_t vectorLen = platform::GetVRegSize();
+    uint32_t vectorLen = AscendC::GetVecLen();
     uint32_t blockSizeB32 = platform::GetUbBlockSize() / sizeof(float);
-    uint32_t vectorLenB32 = platform::GetVRegSize() / sizeof(float);
+    uint32_t vectorLenB32 = AscendC::GetVecLen() / sizeof(float);
 
     // dtypeSize
     uint32_t xDtypeSize{1};

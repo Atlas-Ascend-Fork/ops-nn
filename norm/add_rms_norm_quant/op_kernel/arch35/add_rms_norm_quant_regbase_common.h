@@ -39,7 +39,7 @@ constexpr uint32_t SUM_COUNT = 2;
 // NORMAL/SPLIT finish all consumers of a row before producing the next rstd.
 constexpr uint32_t RSTD_BUFFER_OFFSET = 0;
 
-constexpr int32_t VL_SIZE = GetVRegSize();
+constexpr int32_t VL_SIZE = AscendC::GetVecLen();
 constexpr int32_t V_LENGTH = (VL_SIZE / sizeof(float));
 constexpr uint64_t UB_BLOCK_SIZE = platform::GetUbBlockSize();
 constexpr uint64_t ALIGN_512_FACTOR = 512;

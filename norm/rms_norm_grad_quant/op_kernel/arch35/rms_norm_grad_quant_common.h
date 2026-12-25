@@ -34,7 +34,7 @@ using AscendC::Reg::StoreDist;
 using AscendC::Reg::UpdateMask;
 
 constexpr uint32_t ONCE_VECTOR_SIZE = 256;
-constexpr uint32_t V_LENGTH = platform::GetVRegSize() / sizeof(float);
+constexpr uint32_t V_LENGTH = AscendC::GetVecLen() / sizeof(float);
 constexpr uint32_t FLOAT_NUM_BLOCK = 8;
 constexpr uint32_t HALF_NUM_BLOCK = 16;
 constexpr uint32_t HIFP8_NUM_BLOCK = 32;

@@ -26,7 +26,7 @@ namespace RmsNormGradQuant {
 
 template <typename T>
 class RmsNormGradQuantDgammaBigM {
-    static constexpr uint32_t VECTOR_LENGTH = platform::GetVRegSize();
+    static constexpr uint32_t VECTOR_LENGTH = AscendC::GetVecLen();
     static constexpr uint32_t VL_FP32 = VECTOR_LENGTH / sizeof(float);
     static constexpr int64_t BLOCK_SIZE = platform::GetUbBlockSize();
     static constexpr int64_t TRIPLE_BUFFER = 3;

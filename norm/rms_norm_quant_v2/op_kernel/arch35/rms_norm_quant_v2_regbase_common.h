@@ -38,7 +38,7 @@ using RmsNorm::SetOverflowMode;
 constexpr int64_t ALIGN_512_FACTOR = 512;
 constexpr int64_t BLOCK_SIZE = platform::GetUbBlockSize();
 constexpr int64_t ALIGN_32_FACTOR = BLOCK_SIZE;
-constexpr static uint32_t VL_FP32 = platform::GetVRegSize() / sizeof(float);
+constexpr static uint32_t VL_FP32 = AscendC::GetVecLen() / sizeof(float);
 constexpr static uint32_t BLK_B32 = BLOCK_SIZE / sizeof(float);
 
 constexpr int64_t B32_BLOCK_NUM = BLOCK_SIZE / sizeof(float);
@@ -52,7 +52,7 @@ constexpr int32_t NUM_TWO = 2;
 constexpr int32_t NUM_THREE = 3;
 constexpr int32_t NUM_FOUR = 4;
 
-constexpr int32_t VL_SIZE = GetVRegSize();
+constexpr int32_t VL_SIZE = AscendC::GetVecLen();
 constexpr int32_t V_LENGTH = (VL_SIZE / sizeof(float));
 
 static constexpr uint32_t DOUBLE_BUFFER_NUM = 2;

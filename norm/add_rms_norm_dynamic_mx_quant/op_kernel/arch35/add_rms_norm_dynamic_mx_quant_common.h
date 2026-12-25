@@ -63,7 +63,7 @@ constexpr int64_t DIGIT_ONE = 1;
 constexpr int64_t DIGIT_TWO = 2;
 constexpr int64_t DIGIT_FOUR = 4;
 constexpr int64_t DOUBLE_BUFFER_NUM = 2;
-constexpr static int64_t VECTOR_LENGTH = static_cast<int64_t>(platform::GetVRegSize());
+constexpr static int64_t VECTOR_LENGTH = static_cast<int64_t>(AscendC::GetVecLen());
 // FP4 output of one step is stored in two halves, each packing a B16 vreg worth of 4-bit elements into bytes.
 constexpr int64_t OUT_ELE_NUM_ONE_BLK = VECTOR_LENGTH / static_cast<int64_t>(sizeof(half)) / DIGIT_TWO;
 constexpr int64_t OUT_ALL = VECTOR_LENGTH;
@@ -101,10 +101,10 @@ constexpr int64_t MODE_ROUND = 0;
 constexpr int64_t MODE_FLOOR = 1;
 constexpr int64_t MODE_RINT = 4;
 
-constexpr static uint32_t VL_F32 = platform::GetVRegSize() / sizeof(float);                             // 64
-constexpr static uint32_t VL_B16 = platform::GetVRegSize() / sizeof(half);                              // 128
-constexpr static uint16_t ELEMENT_AFTER_REDUCE = platform::GetVRegSize() / Ops::Base::GetUbBlockSize(); // 8
-constexpr static uint32_t BLOCK_F32_ALIGN_NUM = Ops::Base::GetUbBlockSize() / sizeof(float);            // 8
+constexpr static uint32_t VL_F32 = AscendC::GetVecLen() / sizeof(float);                             // 64
+constexpr static uint32_t VL_B16 = AscendC::GetVecLen() / sizeof(half);                              // 128
+constexpr static uint16_t ELEMENT_AFTER_REDUCE = AscendC::GetVecLen() / Ops::Base::GetUbBlockSize(); // 8
+constexpr static uint32_t BLOCK_F32_ALIGN_NUM = Ops::Base::GetUbBlockSize() / sizeof(float);         // 8
 constexpr static uint32_t UB_BLOCK_SIZE = Ops::Base::GetUbBlockSize();
 
 // Each recompute cache slot is one UB block wide so that slots stay block aligned.

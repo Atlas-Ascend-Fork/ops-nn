@@ -58,7 +58,7 @@ constexpr uint32_t NUM_ONE = 1;
 // reduce_common_regbase.h 中 remainRepeats / masterRepeats 的算法），reduceBuf 定长须同口径
 constexpr uint64_t REDUCE_VREG_PER_REPEAT = 2;
 
-constexpr int32_t VL_SIZE = GetVRegSize();
+constexpr int32_t VL_SIZE = AscendC::GetVecLen();
 constexpr int32_t V_LENGTH = (VL_SIZE / static_cast<int32_t>(sizeof(float)));
 constexpr float DIV_FACTOR_INT8 = (static_cast<float>(1.0) / 127);
 constexpr float DIV_FACTOR_FP8E4M3FN = (static_cast<float>(1.0) / 448);

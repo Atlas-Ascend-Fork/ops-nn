@@ -37,7 +37,7 @@ public:
             return;
         }
         blockSize_ = tiling_->blockSize;
-        vlFp32_ = VECTOR_REG_WIDTH / sizeof(float);
+        vlFp32_ = AscendC::GetVecLen() / sizeof(float);
         colsPerUB_ = vlFp32_;
         cols_ = tiling_->dxTilingData.cols;
         rows_ = tiling_->dxTilingData.rows;
