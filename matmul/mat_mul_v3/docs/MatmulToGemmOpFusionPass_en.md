@@ -10,8 +10,8 @@
 <!-- npu="A3" id2 -->
 - <term>Atlas A3 products</term>: This fusion will perform operator conversion of MatMulV3/MatMulV2/MatMul operators that conform to graph fusion patterns into GemmV2 operators.
 <!-- end id2 -->
-<!-- npu="950" id3 -->
-- <term>Ascend 950PR&950DT products</term>: This fusion will perform operator conversion of MatMulV3/MatMulV2/MatMul operators that conform to graph fusion patterns into GemmV3 operators.
+<!-- npu="960,950" id3 -->
+- <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: This fusion will perform operator conversion of MatMulV3/MatMulV2/MatMul operators that conform to graph fusion patterns into GemmV3 operators.
 <!-- end id3 -->
 
 ![](../../../docs/en/figures/matmul_to_gemm_op_fusion_pass_1.png)
@@ -27,8 +27,8 @@
   <!-- npu="A3" id5 -->
   - <term>Atlas A3 products</term>: Only supports float16 and bfloat16.
   <!-- end id5 -->
-  <!-- npu="950" id6 -->
-  - <term>Ascend 950PR&950DT products</term>: Supports float16, float32, and bfloat16.
+  <!-- npu="960,950" id6 -->
+  - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: Supports float16, float32, and bfloat16.
   <!-- end id6 -->
 - Input shapes of the MatMul node:
   <!-- npu="910b" id7 -->
@@ -50,6 +50,9 @@ Atlas A2 products
 Atlas A3 products
 <!-- end id10 -->
 
-<!-- npu="950" id11 -->
-Ascend 950PR&950DT products
+<!-- npu="960" id11 -->
+Ascend 960DT products
 <!-- end id11 -->
+<!-- npu="950" id12 -->
+Ascend 950PR&950DT products
+<!-- end id12 -->

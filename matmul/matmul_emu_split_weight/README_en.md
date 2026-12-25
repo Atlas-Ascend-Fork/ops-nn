@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product                                                     | Support |
 | :------------------------------------------------------- | :------: |
+| <term>Ascend 960DT products</term>                         |    √     |
 | <term>Ascend 950PR&950DT products</term>                   |    √     |
 | <term>Atlas A3 products</term>|    √     |
 | <term>Atlas A2 products</term> |    √     |
@@ -129,7 +130,7 @@ English | [简体中文](./README.md)
   | aclnn interface  | [test_aclnn_matmul_emu_split_weight](examples/test_aclnn_matmul_emu_split_weight.cpp) | Invokes the MatmulEmuSplitWeight operator through<br>the [aclnnMatmulEmuSplitWeight](docs/aclnnMatmulEmuSplitWeight_en.md)<br>interface. |
   | torch interface  | [matmul_emu_split_weight](torch_extension/matmul_emu_split_weight.py) | Invokes the MatmulEmuSplitWeight operator through<br>the [torchapi](docs/torchapi_matmul_emu_split_weight_en.md)<br>interface. |
 
-- <term>Ascend 950PR&950DT products</term>:
+- <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>:
 
   | Invocation method   | Sample code           | Description                                         |
   | ---------------- | --------------------------- | --------------------------------------------------- |

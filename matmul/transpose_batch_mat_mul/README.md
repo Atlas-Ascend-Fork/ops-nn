@@ -4,6 +4,7 @@
 
 | 产品 | 是否支持 |
 | ---- | :----:|
+|Ascend 960DT系列产品|√|
 |Ascend 950PR&950DT系列产品|√|
 |Atlas A3系列产品|√|
 |Atlas A2系列产品|√|
@@ -15,7 +16,7 @@
 
 ## 功能说明
 
-- 算子功能：完成三维张量x1与x2的矩阵乘及可选bias计算。permX1/permX2指定输入轴位置；permY指定输出为(M,B,N)，Ascend 950PR&950DT系列产品还支持(B,M,N)。scale沿用原FLOAT16输入、INT8输出的量化语义。具体参数组合见[aclnnTransposeBatchMatMul](docs/aclnnTransposeBatchMatMul.md)。
+- 算子功能：完成三维张量x1与x2的矩阵乘及可选bias计算。permX1/permX2指定输入轴位置；permY指定输出为(M,B,N)，Ascend 950PR&950DT系列产品、Ascend 960DT系列产品还支持(B,M,N)。scale沿用原FLOAT16输入、INT8输出的量化语义。具体参数组合见[aclnnTransposeBatchMatMul](docs/aclnnTransposeBatchMatMul.md)。
 
 - 示例：
   - x1的shape是(B, M, K)，x2的shape是(B, K, N)，scale为None，batchSplitFactor等于1时，计算输出out的shape是(M, B, N)。
@@ -115,7 +116,7 @@
 - Kirin X90/Kirin 9030处理器系列产品：不支持BFLOAT16。
 - Atlas A2系列产品：只有输入x2支持FRACTAL_NZ格式。
 - Atlas A3系列产品：只有输入x2支持FRACTAL_NZ格式。
-- Ascend 950PR&950DT系列产品：只有输入x2支持FRACTAL_NZ格式。
+- Ascend 950PR&950DT系列产品、Ascend 960DT系列产品：只有输入x2支持FRACTAL_NZ格式。
 
 ## 约束说明
 
@@ -125,7 +126,7 @@
     - B的取值范围为[1, 65536)，N的取值范围为[1, 65536)。
     - 当x1的输入shape为(B, M, K)时，K <= 65535；当x1的输入shape为(M, B, K)时，B * K <= 65535。
     - 当scale不为空时，batchSplitFactor只能等于1，B与N的乘积小于65536，且仅支持输入为FLOAT16和输出为INT8的类型推导。
-- <term>Ascend 950PR&950DT系列产品</term>：
+- <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：
     - 不支持空tensor。
     - 当scale不为空时，batchSplitFactor只能等于1，且仅支持输入为FLOAT16和输出为INT8的类型推导。
     - 支持可选ND bias，shape为(N,)或(1,N)，各batch和行共享；类型与x1相同或为FLOAT32。

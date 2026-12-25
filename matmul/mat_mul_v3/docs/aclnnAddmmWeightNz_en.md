@@ -4,24 +4,27 @@
 
 ## Applicable Products
 
-<!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT products</term>: Supported
+<!-- npu="960" id1 -->
+- <term>Ascend 960DT products</term>: Supported
 <!-- end id1 -->
-<!-- npu="A3" id2 -->
-- <term>Atlas A3 products</term>: Supported
+<!-- npu="950" id2 -->
+- <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id2 -->
-<!-- npu="910b" id3 -->
-- <term>Atlas A2 products</term>: Supported
+<!-- npu="A3" id3 -->
+- <term>Atlas A3 products</term>: Supported
 <!-- end id3 -->
-<!-- npu="310b" id4 -->
-- <term>Atlas 200I/500 A2 inference products</term>: Not Supported
+<!-- npu="910b" id4 -->
+- <term>Atlas A2 products</term>: Supported
 <!-- end id4 -->
-<!-- npu="310p" id5 -->
-- <term>Atlas inference products</term>: Not Supported
+<!-- npu="310b" id5 -->
+- <term>Atlas 200I/500 A2 inference products</term>: Not Supported
 <!-- end id5 -->
-<!-- npu="910" id6 -->
-- <term>Atlas training products</term>: Not Supported
+<!-- npu="310p" id6 -->
+- <term>Atlas inference products</term>: Not Supported
 <!-- end id6 -->
+<!-- npu="910" id7 -->
+- <term>Atlas training products</term>: Not Supported
+<!-- end id7 -->
 
 ## Function
 
@@ -192,20 +195,20 @@ aclnnStatus aclnnAddmmWeightNz(
     </tr>
   </tbody></table>
 
-  <!-- npu="A3,910b" id7 -->
+  <!-- npu="A3,910b" id8 -->
   - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>:
       - cubeMathType=1 has no effect on FLOAT16 or BFLOAT16 inputs.
       - cubeMathType=2 has no effect when mat1 and mat2 are both BFLOAT16.
       - cubeMathType=3 has no effect when mat1 and mat2 are both FLOAT16 or both BFLOAT16.
       - cubeMathType=4, when self, mat1, and mat2 are all FLOAT16 or all BFLOAT16, the Matrix Multiplication and bias addition process uses the FLOAT32 Intermediate Result for computation. Broadcasting self relative to the Matrix Multiplication result is supported, and the output data type is specified by out.
-  <!-- end id7 -->
-  <!-- npu="950" id8 -->
-  - <term>Ascend 950PR&950DT products</term>:
+  <!-- end id8 -->
+  <!-- npu="960,950" id9 -->
+  - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>:
       - cubeMathType=1 has no effect on FLOAT16 or BFLOAT16 inputs.
       - cubeMathType=2 has no effect when mat1 and mat2 are both BFLOAT16.
       - cubeMathType=3 has no effect when mat1 and mat2 are both FLOAT16 or both BFLOAT16.
       - cubeMathType=4, when the input data type is FLOAT16/BFLOAT16, the addmm process performs computation with higher precision. In this case, broadcasting the input self with the matmul Computation Result matrix is currently not supported.
-  <!-- end id8 -->
+  <!-- end id9 -->
 
 - **Return Value**
 
@@ -241,7 +244,7 @@ aclnnStatus aclnnAddmmWeightNz(
           <td>The shape of out is inconsistent with that of mat1@mat2.</td>
         </tr>
         <tr>
-          <td>cubeMathType is invalid for the current product. On Ascend 950PR&950DT products, values outside [0, 4] are invalid.</td>
+          <td>cubeMathType is invalid for the current product. On Ascend 960DT products and Ascend 950PR&950DT products, values outside [0, 4] are invalid.</td>
         </tr>
         <tr>
           <td>The logical shape of mat2 is not 2D, its storage shape is not 4D, the storage size or view strides do not match the NZ layout, or K or N is 1.</td>
@@ -298,8 +301,8 @@ aclnnStatus aclnnAddmmWeightNz(
 
 - Deterministic computation description: aclnnAddmmWeightNz defaults to a deterministic implementation.
 
-<!-- npu="950" id10 -->
-- <term>Ascend 950PR&950DT products</term>:
+<!-- npu="960,950" id11 -->
+- <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>:
   - When mat1 and mat2 are both of the data type FLOAT16 or both of BFLOAT16, the computation precision is as follows:
     - self is a 1D tensor:
       - When the data type of out is FLOAT32, MatMul accumulates in FLOAT32, and beta×self, alpha×(mat1@mat2), and the intermediate result of adding the two parts are all computed in FLOAT32. The final result is written to out in FLOAT32.
@@ -311,7 +314,7 @@ aclnnStatus aclnnAddmmWeightNz(
       - When the data type of out is FLOAT16 or BFLOAT16 and cubeMathType is not 4, the intermediate results are not converted to FLOAT32.
       - When self is of shape [1, n] and alpha=1, beta=1, self is directly used as the bias input of MatMul, and the addition is performed inside MatMul.
 
-<!-- end id10 -->
+<!-- end id11 -->
 
 - Data type deduction is not supported when one of the two inputs, mat1 and mat2, is BFLOAT16 and the other is FLOAT or FLOAT16.
 - The case where one of the last two axes of mat2 is 1, i.e., k=1 or n=1, is not supported.

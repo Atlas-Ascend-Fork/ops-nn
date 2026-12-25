@@ -2,24 +2,27 @@
 
 ## 产品支持情况
 
-<!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT系列产品</term>：支持
+<!-- npu="960" id1 -->
+- <term>Ascend 960DT系列产品</term>：支持
 <!-- end id1 -->
-<!-- npu="A3" id2 -->
-- <term>Atlas A3系列产品</term>：支持
+<!-- npu="950" id2 -->
+- <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id2 -->
-<!-- npu="910b" id3 -->
-- <term>Atlas A2系列产品</term>：支持
+<!-- npu="A3" id3 -->
+- <term>Atlas A3系列产品</term>：支持
 <!-- end id3 -->
-<!-- npu="310b" id4 -->
-- <term>Atlas 200I/500 A2推理产品</term>：不支持
+<!-- npu="910b" id4 -->
+- <term>Atlas A2系列产品</term>：支持
 <!-- end id4 -->
-<!-- npu="310p" id5 -->
-- <term>Atlas推理系列产品</term>：支持
+<!-- npu="310b" id5 -->
+- <term>Atlas 200I/500 A2推理产品</term>：不支持
 <!-- end id5 -->
-<!-- npu="910" id6 -->
-- <term>Atlas训练系列产品</term>：支持
+<!-- npu="310p" id6 -->
+- <term>Atlas推理系列产品</term>：支持
 <!-- end id6 -->
+<!-- npu="910" id7 -->
+- <term>Atlas训练系列产品</term>：支持
+<!-- end id7 -->
 
 ## 功能说明
 
@@ -68,15 +71,15 @@ REG_OP(BatchMatMulV3)
 | offset_x | 必选属性 | 左矩阵x1的量化偏移。 | 预留参数，当前暂不支持。默认值0。 | Int | - | - |
 | enable_hf32 | 必选属性 | 指示是否以HFLOAT32（高精度浮点32位）模式执行计算。 | 默认值false。 | Bool | - | - |
 
-<!-- npu="950" id7 -->
-- <term>Ascend 950PR&950DT系列产品</term>：仅x2支持FRACTAL_NZ格式；x2为FRACTAL_NZ格式时，x2的逻辑维度不超过6维（NZ存储shape不超过8维），存储shape为(…, ceil(N/C0), ceil(K/16), 16, C0)，其中C0为32字节对应的元素个数，FLOAT16、BFLOAT16为16，FLOAT32为8。
-<!-- end id7 -->
-<!-- npu="A3,910b" id8 -->
-- <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：bias不支持BFLOAT16数据类型。
+<!-- npu="960,950" id8 -->
+- <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：仅x2支持FRACTAL_NZ格式；x2为FRACTAL_NZ格式时，x2的逻辑维度不超过6维（NZ存储shape不超过8维），存储shape为(…, ceil(N/C0), ceil(K/16), 16, C0)，其中C0为32字节对应的元素个数，FLOAT16、BFLOAT16为16，FLOAT32为8。
 <!-- end id8 -->
-<!-- npu="310p" id9 -->
-- <term>Atlas推理系列产品</term>：仅支持FLOAT16数据类型，且x2仅支持FRACTAL_NZ格式。
+<!-- npu="A3,910b" id9 -->
+- <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：bias不支持BFLOAT16数据类型。
 <!-- end id9 -->
+<!-- npu="310p" id10 -->
+- <term>Atlas推理系列产品</term>：仅支持FLOAT16数据类型，且x2仅支持FRACTAL_NZ格式。
+<!-- end id10 -->
 
 ## 约束说明
 

@@ -165,8 +165,10 @@ cann_ops_nn.gemm_syrk(a, c, *, alpha=None, beta=None, transpose_x=False,
 - c必须为方阵且m轴与a一致（transpose_x为True时m为a的最后一维），batch轴与a一致（原地更新不支持广播）。
 - k轴为0或alpha为0时，接口自动路由为逐元素计算C = beta * C，不进入matmul计算路径；该退化路径仅支持fill_mode="full"。
 - fill_mode支持"full"/"up"/"low"；"up"/"low"仅写出目标三角（含对角），未写出三角保持原值不动。
-- 支持DAV_3510（Ascend 950PR/950DT，MIX 1 AIC:2 AIV）与DAV_9201/9202（Ascend 960DT，MIX 1 AIC:1 AIV）；
-  9201/9202的up/low使用单次fixpipe整幅写出，不需要split-M。
+<!-- npu="960,950" id8 -->
+- 支持DAV_3510（Ascend 950PR/950DT，MIX 1 AIC:2 AIV）与DAV_9201（Ascend 960DT系列产品，MIX 1 AIC:1 AIV）；
+  9201的up/low使用单次fixpipe整幅写出，不需要split-M。
+<!-- end id8 -->
 - FLOAT32输入且全局Cube计算精度为USE_FP16时，fill_mode不支持"up"/"low"（整张量FLOAT16降精度回写会破坏未写三角的原值），请使用HF32。
 - 建议输入c为对称矩阵：beta不为0时输出矩阵的对称性依赖输入c对称。
 - 支持非连续Tensor，无需额外做contiguous。

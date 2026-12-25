@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id9 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id9 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -195,8 +198,8 @@ cann_ops_nn.flat_quant(x, kronecker_p1, kronecker_p2, clip_ratio=1.0, dst_dtype=
   - If dtype is torch_npu.float4_e2m1fn_x2, output out is of type uint8, formed by concatenating 2 float4_e2m1fn_x2 values. Unpack the values manually to view them. Output quant_scale is of type uint8. Convert it to float8_e8m0fnu manually to view the actual values.
 - The value range of group_list_type is 0-2. If group_list_type is 0 or 1, the shape of group_list is (G,); if group_list_type is 2, the shape of group_list is (G, 2). G indicates the number of groups and must be less than or equal to 1024.
 - group_list must meet the following conditions:
-  <!-- npu="950" id7 -->
-  - <term>Ascend 950PR&950DT products</term>: group_list supports only None input.
+  <!-- npu="960,950" id7 -->
+  - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: group_list supports only None input.
   <!-- end id7 -->
   <!-- npu="A3,910b" id8 -->
   - x1 is INT8, x2 is INT8, x1Scale is FLOAT32, and x2Scale is FLOAT32.

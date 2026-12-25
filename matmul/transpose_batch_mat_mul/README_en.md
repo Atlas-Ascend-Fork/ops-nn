@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product | Support |
 | ---- | :----:|
+|Ascend 960DT products|√|
 |Ascend 950PR&950DT products|√|
 |Atlas A3 products|√|
 |Atlas A2 products|√|
@@ -17,7 +18,7 @@ English | [简体中文](./README.md)
 
 ## Function
 
-- Operator function: multiplies three-dimensional x1 and x2 with optional bias. permX1/permX2 specify input axis positions; permY selects (M,B,N) or, on Ascend 950PR&950DT products, (B,M,N). scale retains the existing FLOAT16-to-INT8 quantization. See [aclnnTransposeBatchMatMul](docs/aclnnTransposeBatchMatMul_en.md) for supported combinations.
+- Operator function: multiplies three-dimensional x1 and x2 with optional bias. permX1/permX2 specify input axis positions; permY selects (M,B,N) or, on Ascend 950PR&950DT products and Ascend 960DT products, (B,M,N). scale retains the existing FLOAT16-to-INT8 quantization. See [aclnnTransposeBatchMatMul](docs/aclnnTransposeBatchMatMul_en.md) for supported combinations.
 
 - Example:
   - When the shape of x1 is (B, M, K), the shape of x2 is (B, K, N), scale is None, and batchSplitFactor equals 1, the computed output out has the shape (M, B, N).
@@ -117,7 +118,7 @@ English | [简体中文](./README.md)
 - Kirin X90/Kirin 9030 processor series products: BFLOAT16 is not supported.
 - Atlas A2 products: only the input x2 supports the FRACTAL_NZ format.
 - Atlas A3 products: only the input x2 supports the FRACTAL_NZ format.
-- Ascend 950PR&950DT products: only the input x2 supports the FRACTAL_NZ format.
+- Ascend 950PR&950DT products and Ascend 960DT products: only the input x2 supports the FRACTAL_NZ format.
 
 ## Constraints
 
@@ -127,7 +128,7 @@ English | [简体中文](./README.md)
     - The value range of B is [1, 65536), and the value range of N is [1, 65536).
     - When the input shape of x1 is (B, M, K), K <= 65535; when the input shape of x1 is (M, B, K), B * K <= 65535.
     - When scale is not empty, batchSplitFactor can only equal 1, the product of B and N is less than 65536, and only the type deduction of FLOAT16 input and INT8 output is supported.
-- <term>Ascend 950PR&950DT products</term>:
+- <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>:
     - Empty tensors are not supported.
     - When scale is not empty, batchSplitFactor can only equal 1, and only the type deduction of FLOAT16 input and INT8 output is supported.
     - Optional ND bias has shape (N,) or (1,N), is shared across batches and rows, and has the same dtype as x1 or FLOAT32.

@@ -4,6 +4,7 @@
 
 | 产品                                                     | 是否支持 |
 | :------------------------------------------------------- | :------: |
+| <term>Ascend 960DT系列产品</term>                         |    √     |
 | <term>Ascend 950PR&950DT系列产品</term>                   |    √     |
 | <term>Atlas A3系列产品</term>|    √     |
 | <term>Atlas A2系列产品</term> |    √     |
@@ -127,7 +128,7 @@
   | aclnn接口  | [test_aclnn_matmul_emu_split_weight](examples/test_aclnn_matmul_emu_split_weight.cpp) | 通过<br>[aclnnMatmulEmuSplitWeight](docs/aclnnMatmulEmuSplitWeight.md)<br>接口调用MatmulEmuSplitWeight算子。 |
   | torch接口  | [matmul_emu_split_weight](torch_extension/matmul_emu_split_weight.py) | 通过<br>[torchapi](docs/torchapi_matmul_emu_split_weight.md)<br>接口调用MatmulEmuSplitWeight算子。 |
 
-- <term>Ascend 950PR&950DT系列产品</term>：
+- <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：
 
   | 调用方式   | 样例代码           | 说明                                         |
   | ---------------- | --------------------------- | --------------------------------------------------- |

@@ -25,7 +25,7 @@ English | [简体中文](./README.md)
 
   `side` supports only `"left"` (A<sub>sym</sub> on the left; `"right"` is temporarily not supported); `fill_mode` is `"up"` (default)/`"low"` and selects the valid triangle of the symmetric matrix (`a` for `side="left"`, `b` for `side="right"`). When `transpose_b=true`, `b` is stored as `(..., n, m)` and interpreted as `(..., m, n)`.
 
-- Implementation: based on the Blaze `MatmulSymm` assembly (MIX: 1 AIC : 2 AIV on DAV_3510, 1 AIC : 1 AIV on DAV_9201/9202). Work items are `(row panel i, N chunk nc)` tiles; the A side fetches only the stored triangle and reuses L1 data (NZ/ZN dual view), the AIV diagonal prologue builds symmetric diagonal images in workspace, and the epilogue performs the in-place `alpha * acc + beta * C` update.
+- Implementation: based on the Blaze `MatmulSymm` assembly (MIX: 1 AIC : 2 AIV on DAV_3510, 1 AIC : 1 AIV on DAV_9201). Work items are `(row panel i, N chunk nc)` tiles; the A side fetches only the stored triangle and reuses L1 data (NZ/ZN dual view), the AIV diagonal prologue builds symmetric diagonal images in workspace, and the epilogue performs the in-place `alpha * acc + beta * C` update.
 
 ## Parameters
 
@@ -47,7 +47,7 @@ English | [简体中文](./README.md)
 ## Constraints
 
 - <term>Ascend 950PR&950DT products</term>: Supported (DAV_3510, MIX 1:2).
-- <term>Ascend 960DT products</term>: Supported (DAV_9201/9202, MIX 1:1).
+- <term>Ascend 960DT products</term>: Supported (DAV_9201, MIX 1:1).
 - a, b, c, and y must share the same dtype; FLOAT16, BFLOAT16, and FLOAT32 are supported. FLOAT32 uses the HF32 cube mode (fp32 accumulation and output). Only the ND (non-FRACTAL_NZ) format is supported.
 - Supports rank 2-6 with leading batch axes; m, n, and the batch product must be in `[0, INT32_MAX]`, and the batch axes must match across inputs (no broadcasting).
 - `side` supports only `"left"`; `fill_mode` only supports `"up"`/`"low"`; `transpose_a` is ignored and `transpose_b` takes effect.

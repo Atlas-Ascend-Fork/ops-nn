@@ -4,24 +4,27 @@
 
 ## Applicable Products
 
-<!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT products</term>: Supported
+<!-- npu="960" id1 -->
+- <term>Ascend 960DT products</term>: Supported
 <!-- end id1 -->
-<!-- npu="A3" id2 -->
-- <term>Atlas A3 products</term>: Supported
+<!-- npu="950" id2 -->
+- <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id2 -->
-<!-- npu="910b" id3 -->
-- <term>Atlas A2 products</term>: Supported
+<!-- npu="A3" id3 -->
+- <term>Atlas A3 products</term>: Supported
 <!-- end id3 -->
-<!-- npu="310b" id4 -->
-- <term>Atlas 200I/500 A2 inference products</term>: Not Supported
+<!-- npu="910b" id4 -->
+- <term>Atlas A2 products</term>: Supported
 <!-- end id4 -->
-<!-- npu="310p" id5 -->
-- <term>Atlas inference products</term>: Supported
+<!-- npu="310b" id5 -->
+- <term>Atlas 200I/500 A2 inference products</term>: Not Supported
 <!-- end id5 -->
-<!-- npu="910" id6 -->
-- <term>Atlas training products</term>: Supported
+<!-- npu="310p" id6 -->
+- <term>Atlas inference products</term>: Supported
 <!-- end id6 -->
+<!-- npu="910" id7 -->
+- <term>Atlas training products</term>: Supported
+<!-- end id7 -->
 
 ## Function
 
@@ -217,28 +220,28 @@ aclnnStatus aclnnInplaceAddmm(
     </tr>
   </tbody></table>
 
-  <!-- npu="910,310p" id7 -->
+  <!-- npu="910,310p" id8 -->
   - <term>Atlas training products</term>, <term>Atlas inference products</term>:
     - BFLOAT16 data type is not supported.
     - When the input data type is FLOAT32, cubeMathType=0 is not supported.
     - For cubeMathType=1, when the input data type is FLOAT32, it is converted to FLOAT16 for computation. When the input is of other data types, no processing is performed.
     - cubeMathType=3 and 4 are not supported.
-  <!-- end id7 -->
-  <!-- npu="A3,910b" id8 -->
+  <!-- end id8 -->
+  <!-- npu="A3,910b" id9 -->
   - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>:
     - cubeMathType=1: When the input data type is FLOAT32, it is converted to HFLOAT32 for computation. When the input is of other data types, no processing is performed.
     - cubeMathType=2 has no effect when mat1 and mat2 are both BFLOAT16.
     - With cubeMathType=3, FLOAT32 inputs use HFLOAT32 for computation. This option has no effect when mat1 and mat2 are both FLOAT16 or both BFLOAT16.
     - cubeMathType=4: when self, mat1, and mat2 are all FLOAT16 or all BFLOAT16, the matrix multiplication and bias addition process uses FLOAT32 intermediate results for computation, self supports broadcast relative to the matrix multiplication result, and the output data type is specified by out. When the input data type is FLOAT32 and the k axis is greater than 2048, grouped accumulation is used for computation.
-  <!-- end id8 -->
-  <!-- npu="950" id9 -->
-  - <term>Ascend 950PR&950DT products</term>:
+  <!-- end id9 -->
+  <!-- npu="960,950" id10 -->
+  - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>:
     - cubeMathType=1: When the input data type is FLOAT32, it is converted to HFLOAT32 for computation. When the input is of other data types, no processing is performed.
     - cubeMathType=2 has no effect when mat1 and mat2 are both BFLOAT16.
     - With cubeMathType=3, FLOAT32 inputs use HFLOAT32 for computation. This option has no effect when mat1 and mat2 are both FLOAT16 or both BFLOAT16.
     - cubeMathType=4: when the input data type is FLOAT16/BFLOAT16, the addmm process uses higher-precision computation. When the input data type is FLOAT32, vector cores are used for computation to improve the result precision (this may degrade operator performance in some use cases).
 
-  <!-- end id9 -->
+  <!-- end id10 -->
 
 - **Return Value**
 
@@ -274,7 +277,7 @@ aclnnStatus aclnnInplaceAddmm(
         <td>The shape of out is inconsistent with mat1@mat2.</td>
       </tr>
       <tr>
-        <td>cubeMathType is invalid for the current product. On Ascend 950PR&950DT products, values outside [0, 4] are invalid.</td>
+        <td>cubeMathType is invalid for the current product. On Ascend 960DT products and Ascend 950PR&950DT products, values outside [0, 4] are invalid.</td>
       </tr>
     </tbody>
     </table>
@@ -436,28 +439,28 @@ aclnnStatus aclnnInplaceAddmm(
     </tr>
   </tbody></table>
 
-  <!-- npu="910,310p" id10 -->
+  <!-- npu="910,310p" id11 -->
   - <term>Atlas training products</term> and <term>Atlas inference products</term>:
     - BFLOAT16 data type is not supported.
     - When the input data type is FLOAT32, cubeMathType=0 is not supported.
     - For cubeMathType=1, when the input data type is FLOAT32, it is converted to FLOAT16 for computation. When the input is of other data types, no processing is performed.
     - cubeMathType=3 and 4 are not supported.
-  <!-- end id10 -->
-  <!-- npu="A3,910b" id11 -->
+  <!-- end id11 -->
+  <!-- npu="A3,910b" id12 -->
   - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>:
     - cubeMathType=1: When the input data type is FLOAT32, it is converted to HFLOAT32 for computation. When the input is of other data types, no processing is performed.
     - cubeMathType=2 has no effect when mat1 and mat2 are both BFLOAT16.
     - With cubeMathType=3, FLOAT32 inputs use HFLOAT32 for computation. This option has no effect when mat1 and mat2 are both FLOAT16 or both BFLOAT16.
     - cubeMathType=4: When selfRef, mat1, and mat2 are all FLOAT16 or all BFLOAT16, the matrix multiplication and bias addition process uses the FLOAT32 intermediate result for calculation. When the input data type is FLOAT32 and the k axis is greater than 2048, grouped accumulation is used for the computation.
-  <!-- end id11 -->
-  <!-- npu="950" id12 -->
-  - <term>Ascend 950PR&950DT products</term>:
+  <!-- end id12 -->
+  <!-- npu="960,950" id13 -->
+  - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>:
     - cubeMathType=1: When the input data type is FLOAT32, it is converted to HFLOAT32 for computation. When the input is of other data types, no processing is performed.
     - cubeMathType=2 has no effect when mat1 and mat2 are both BFLOAT16.
     - With cubeMathType=3, FLOAT32 inputs use HFLOAT32 for computation. This option has no effect when mat1 and mat2 are both FLOAT16 or both BFLOAT16.
     - For cubeMathType=4 with FLOAT16 or BFLOAT16, see Constraints for intermediate precision. With FLOAT32, vector cores are used for computation to improve the result precision (this may degrade operator performance in some use cases).
 
-  <!-- end id12 -->
+  <!-- end id13 -->
 
 - **Return Value**
 
@@ -493,7 +496,7 @@ aclnnStatus aclnnInplaceAddmm(
           <td>The rank of selfRef is not 2, or its shape differs from that of mat1@mat2.</td>
         </tr>
         <tr>
-          <td>cubeMathType is invalid for the current product. On Ascend 950PR&950DT products, values outside [0, 4] are invalid.</td>
+          <td>cubeMathType is invalid for the current product. On Ascend 960DT products and Ascend 950PR&950DT products, values outside [0, 4] are invalid.</td>
         </tr>
       </tbody>
       </table>
@@ -545,19 +548,19 @@ aclnnStatus aclnnInplaceAddmm(
 
 - Deterministic computation:
 
-  <!-- npu="910,310p" id13 -->
+  <!-- npu="910,310p" id14 -->
   - <term>Atlas training products</term>, <term>Atlas inference products</term>: aclnnAddmm&aclnnInplaceAddmm defaults to a non-deterministic implementation. Deterministic computation can be enabled through aclrtSetSysParamOpt.
-  <!-- end id13 -->
-  <!-- npu="A3,910b" id17 -->
-  - <term>Atlas A2 products</term> and <term>Atlas A3 products</term> support enabling deterministic computation through the process-level aclrtSetSysParamOpt API. When this runtime option has not been configured, its process-level default is `ACL_OPT_DETERMINISTIC=0` (disabled). Before calling the operator, set `ACL_OPT_DETERMINISTIC=1` when deterministic computation is required.
-  <!-- end id17 -->
-  <!-- npu="950" id14 -->
-  - <term>Ascend 950PR&950DT products</term>: aclnnAddmm&aclnnInplaceAddmm default to a deterministic implementation.
-
   <!-- end id14 -->
+  <!-- npu="A3,910b" id18 -->
+  - <term>Atlas A2 products</term> and <term>Atlas A3 products</term> support enabling deterministic computation through the process-level aclrtSetSysParamOpt API. When this runtime option has not been configured, its process-level default is `ACL_OPT_DETERMINISTIC=0` (disabled). Before calling the operator, set `ACL_OPT_DETERMINISTIC=1` when deterministic computation is required.
+  <!-- end id18 -->
+  <!-- npu="960,950" id15 -->
+  - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: aclnnAddmm&aclnnInplaceAddmm default to a deterministic implementation.
 
-<!-- npu="950" id15 -->
-- <term>Ascend 950PR&950DT products</term>:
+  <!-- end id15 -->
+
+<!-- npu="960,950" id16 -->
+- <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>:
   - When mat1 and mat2 are both of the FLOAT16 or BFLOAT16 data type, the following precision rules apply to both APIs. For aclnnInplaceAddmm, only the 2D self rules apply, and both self and out refer to selfRef.
     - If self is a 1D tensor:
       - If out is of the FLOAT32 data type, MatMul uses FLOAT32 accumulation. beta×self, alpha×(mat1@mat2), and the intermediate result of adding the two parts all use FLOAT32. The final result is written to out in FLOAT32.
@@ -572,7 +575,7 @@ aclnnStatus aclnnInplaceAddmm(
   - For aclnnInplaceAddmm, the result is converted to the data type of selfRef on writeback. For example, a FLOAT32 result may lose precision when written to a FLOAT16 selfRef.
   - When MatMulV3 performs the matrix multiplication, M, N, and K must not exceed INT32_MAX (2147483647). Larger dimensions may cause workspace size calculation to fail with 561103.
 
-<!-- end id15 -->
+<!-- end id16 -->
 - Boundary cases for both APIs (self and out refer to selfRef for the in-place API)
   - After parameter validation, if self is empty or M or N is zero, the operation returns without writing to out.
   - Otherwise, if both α and β are zero, the output is all zeros. If K is zero, the output is β × self broadcast to [M, N].
@@ -581,13 +584,13 @@ aclnnStatus aclnnInplaceAddmm(
 
 - Computation consistency description
 
-  <!-- npu="910,310p" id16 -->
+  <!-- npu="910,310p" id17 -->
   - <term>Atlas training products</term>, <term>Atlas inference products</term>:
     - When the strong consistency computation feature is enabled, the computation result is deterministic, and multiple executions produce the same output. In addition, the computation result is independent of the data location.
     - aclnnAddmm&aclnnInplaceAddmm default to a non-deterministic implementation. You can enable consistency by calling aclrtSetSysParamOpt.
     - For example, during Matrix Multiplication, the accumulation order of different basic blocks may vary, which can cause slight differences in the computation results of the same data across different rows. However, when deterministic computation is enabled, the computation results will be identical as long as the inputs are the same, even across different rows.
 
-  <!-- end id16 -->
+  <!-- end id17 -->
 
 ## Example
 

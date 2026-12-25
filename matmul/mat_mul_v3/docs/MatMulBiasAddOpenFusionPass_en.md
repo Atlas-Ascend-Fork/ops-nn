@@ -19,8 +19,13 @@ Fuses the MatMul/MatMulV2/BatchMatMul/BatchMatMulV2 operators with the BiasAdd/A
 
 ## Applicable Products
 
-<!-- npu="950" id1 -->
+<!-- npu="960" id1 -->
+
+Ascend 960DT products
+
+<!-- end id1 -->
+<!-- npu="950" id2 -->
 
 Ascend 950PR&950DT products
 
-<!-- end id1 -->
+<!-- end id2 -->

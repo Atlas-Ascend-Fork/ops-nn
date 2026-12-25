@@ -4,24 +4,27 @@
 
 ## Applicable Products
 
-<!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT products</term>: Supported
+<!-- npu="960" id1 -->
+- <term>Ascend 960DT products</term>: Supported
 <!-- end id1 -->
-<!-- npu="A3" id2 -->
-- <term>Atlas A3 products</term>: Supported
+<!-- npu="950" id2 -->
+- <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id2 -->
-<!-- npu="910b" id3 -->
-- <term>Atlas A2 products</term>: Supported
+<!-- npu="A3" id3 -->
+- <term>Atlas A3 products</term>: Supported
 <!-- end id3 -->
-<!-- npu="310b" id4 -->
-- <term>Atlas 200I/500 A2 inference products</term>: Not Supported
+<!-- npu="910b" id4 -->
+- <term>Atlas A2 products</term>: Supported
 <!-- end id4 -->
-<!-- npu="310p" id5 -->
-- <term>Atlas inference products</term>: Not Supported
+<!-- npu="310b" id5 -->
+- <term>Atlas 200I/500 A2 inference products</term>: Not Supported
 <!-- end id5 -->
-<!-- npu="910" id6 -->
-- <term>Atlas training products</term>: Not Supported
+<!-- npu="310p" id6 -->
+- <term>Atlas inference products</term>: Not Supported
 <!-- end id6 -->
+<!-- npu="910" id7 -->
+- <term>Atlas training products</term>: Not Supported
+<!-- end id7 -->
 
 ## Function
 
@@ -239,20 +242,20 @@ aclnnStatus aclnnBatchMatMulWeightNz(
 - Deterministic computation:
   - aclnnBatchMatMulWeightNz defaults to a deterministic implementation.
 
-<!-- npu="950" id7 -->
-- <term>Ascend 950PR&950DT products</term>:
+<!-- npu="960,950" id8 -->
+- <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>:
   - If self and mat2 are both of data type FLOAT16 or both of data type BFLOAT16, and out is of data type FLOAT32, the multiply-add results are accumulated in FLOAT32, and the final result is written to out in FLOAT32.
 
-<!-- end id7 -->
+<!-- end id8 -->
 - Data type deduction between BFLOAT16 and FLOAT16 inputs is not supported.
 - self only supports 3 dimensions, and mat2 only supports the Ascend private format. Before calling this API, you must complete the conversion of mat2 from ND to the Ascend private format.
 - The case where one of the last two axes of mat2 is 1, i.e., k=1 or n=1, is not supported.
 
 ## Example
 
-<!-- npu="A3,910b" id8 -->
+<!-- npu="A3,910b" id9 -->
 - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>:
-<!-- end id8 -->
+<!-- end id9 -->
 
 The following is the sample code for the use case where the data types of self and mat2 are float16 and mat2 is in Nz format. It is for reference only. For details about compilation and execution, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
@@ -478,8 +481,8 @@ The following is the sample code for the use case where the data types of self a
   }
   ```
 
-<!-- npu="950" id9 -->
-- <term>Ascend 950PR&950DT products</term>:
+<!-- npu="960,950" id10 -->
+- <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>:
   The following sample code is for the use case where the data types of self and mat2 are float16 and mat2 is in NZ format, for reference only. For details about the compilation and execution procedure, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
   ```Cpp
@@ -726,4 +729,4 @@ The following is the sample code for the use case where the data types of self a
   }
   ```
 
-<!-- end id9 -->
+<!-- end id10 -->

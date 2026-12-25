@@ -2,24 +2,27 @@
 
 ## 产品支持情况
 
-<!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT系列产品</term>：支持
+<!-- npu="960" id1 -->
+- <term>Ascend 960DT系列产品</term>：支持
 <!-- end id1 -->
-<!-- npu="A3" id2 -->
-- <term>Atlas A3系列产品</term>：支持
+<!-- npu="950" id2 -->
+- <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id2 -->
-<!-- npu="910b" id3 -->
-- <term>Atlas A2系列产品</term>：支持
+<!-- npu="A3" id3 -->
+- <term>Atlas A3系列产品</term>：支持
 <!-- end id3 -->
-<!-- npu="310b" id4 -->
-- <term>Atlas 200I/500 A2推理产品</term>：不支持
+<!-- npu="910b" id4 -->
+- <term>Atlas A2系列产品</term>：支持
 <!-- end id4 -->
-<!-- npu="310p" id5 -->
-- <term>Atlas推理系列产品</term>：支持
+<!-- npu="310b" id5 -->
+- <term>Atlas 200I/500 A2推理产品</term>：不支持
 <!-- end id5 -->
-<!-- npu="910" id6 -->
-- <term>Atlas训练系列产品</term>：支持
+<!-- npu="310p" id6 -->
+- <term>Atlas推理系列产品</term>：支持
 <!-- end id6 -->
+<!-- npu="910" id7 -->
+- <term>Atlas训练系列产品</term>：支持
+<!-- end id7 -->
 
 ## 功能说明
 
@@ -210,20 +213,20 @@ aclnnStatus aclnnInplaceAddbmm(
     </tr>
   </tbody></table>
 
-  <!-- npu="950,A3,910b" id7 -->
-  - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：
+  <!-- npu="960,950,A3,910b" id8 -->
+  - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>、<term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：
     - cubeMathType=1，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算，当输入为其他数据类型时不做处理。
     - cubeMathType=2，当输入数据类型为FLOAT32时，会转换为FLOAT16计算，当输入为其他数据类型时不做处理。
     - cubeMathType=3，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算，当输入为其他数据类型时不做处理。
-  <!-- end id7 -->
-  <!-- npu="910,310p" id8 -->
+  <!-- end id8 -->
+  <!-- npu="910,310p" id9 -->
   - <term>Atlas训练系列产品</term>、<term>Atlas推理系列产品</term>：
     - 不支持BFLOAT16数据类型。
     - 当输入数据类型为FLOAT32时不支持cubeMathType=0。
     - cubeMathType=1，当输入数据类型为FLOAT32时，会转换为FLOAT16计算，当输入为其他数据类型时不做处理。
     - 不支持cubeMathType=3。
 
-  <!-- end id8 -->
+  <!-- end id9 -->
 
 - **返回值：**
 
@@ -430,20 +433,20 @@ aclnnStatus aclnnInplaceAddbmm(
     </tr>
   </tbody></table>
 
-  <!-- npu="950,A3,910b" id9 -->
-  - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：
+  <!-- npu="960,950,A3,910b" id10 -->
+  - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>、<term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：
     - cubeMathType=1，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算，当输入为其他数据类型时不做处理。
     - cubeMathType=2，当输入数据类型是FLOAT32时，会转换为FLOAT16计算；当输入为其他数据类型时不做处理。
     - cubeMathType=3，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算，当输入为其他数据类型时不做处理。
-  <!-- end id9 -->
-  <!-- npu="910,310p" id10 -->
+  <!-- end id10 -->
+  <!-- npu="910,310p" id11 -->
   - <term>Atlas训练系列产品</term>、<term>Atlas推理系列产品</term>：
     - 不支持BFLOAT16数据类型。
     - 当输入数据类型为FLOAT32时不支持cubeMathType=0。
     - cubeMathType=1，当输入数据类型为FLOAT32时，会转换为FLOAT16计算，当输入为其他数据类型时不做处理。
     - 不支持cubeMathType=3。
 
-  <!-- end id10 -->
+  <!-- end id11 -->
 
 - **返回值：**
 
@@ -543,21 +546,21 @@ aclnnStatus aclnnInplaceAddbmm(
 
 - 确定性说明：
 
-  <!-- npu="910,310p" id11 -->
+  <!-- npu="910,310p" id12 -->
   - <term>Atlas训练系列产品</term>、<term>Atlas推理系列产品</term>：aclnnAddbmm&aclnnInplaceAddbmm默认确定性实现。
-  <!-- end id11 -->
-  <!-- npu="950" id12 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：aclnnAddbmm&aclnnInplaceAddbmm默认确定性实现。
-
   <!-- end id12 -->
+  <!-- npu="960,950" id13 -->
+  - <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：aclnnAddbmm&aclnnInplaceAddbmm默认确定性实现。
 
-<!-- npu="A3,910b" id13 -->
+  <!-- end id13 -->
+
+<!-- npu="A3,910b" id14 -->
 - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：不支持batch1和batch2两输入其中一个输入为BFLOAT16，另一个输入为FLOAT或FLOAT16的数据类型推导。
-<!-- end id13 -->
-<!-- npu="910,310p" id14 -->
+<!-- end id14 -->
+<!-- npu="910,310p" id15 -->
 - <term>Atlas训练系列产品</term>、<term>Atlas推理系列产品</term>：Cube单元不支持FLOAT32计算。当输入为FLOAT32，可通过设置cubeMathType=1（ALLOW_FP32_DOWN_PRECISION）来允许接口内部cast到FLOAT16进行计算。
 
-<!-- end id14 -->
+<!-- end id15 -->
 
 ## 调用示例
 

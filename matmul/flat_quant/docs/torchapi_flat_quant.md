@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id9 -->
+- <term>Ascend 960DT系列产品</term>：支持
+<!-- end id9 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
@@ -193,8 +196,8 @@ cann_ops_nn.flat_quant(x, kronecker_p1, kronecker_p2, clip_ratio=1.0, dst_dtype=
   - 如果dtype为torch_npu.float4_e2m1fn_x2时，输出out类型为UINT8，由2个float4_e2m1fn_x2拼接，查看具体值需自行解包，输出quant_scale类型为UINT8，查看实际值需自行转换成float8_e8m0fnu。
 - group_list_type取值范围为0-2，当group_list_type为0或1时，group_list的shape为(G,)，当group_list_type为2时，group_list的shape为(G, 2)，G表示分组数，G需要小于等于1024。
 - group_list需要满足以下条件：
-  <!-- npu="950" id7 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：group_list仅支持None输入。
+  <!-- npu="960,950" id7 -->
+  - <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：group_list仅支持None输入。
   <!-- end id7 -->
   <!-- npu="A3,910b" id8 -->
   - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：

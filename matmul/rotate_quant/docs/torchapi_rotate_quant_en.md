@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id11 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id11 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -58,7 +61,7 @@ x, rotation, *, alpha=None, dst_dtype=None, axis=-1, round_mode="rint", scale_al
 | x | Tensor | Required | Input tensor to be rotated and quantized. | torch.float16, torch.bfloat16 | (*, N) or (M, N) |
 | rotation | Tensor | Required | Rotation matrix. The data type is the same as x. | torch.float16, torch.bfloat16 | (K, K) or (N/K, K, K) or (E, K, K) or (E, N/K, K, K) |
 | alpha | Tensor | Optional | Clamp coefficient. Controls the clamp range of the rotation result. The default value is None, which means no clamp is performed. | torch.bfloat16 | (1,) |
-| dst_dtype | int | Optional | Specifies the quantization target type. Supports torch.int8, torch.quint4x2, torch_npu.float4_e2m1fn_x2, torch.float8_e5m2, and torch.float8_e4m3fn. The default value is None, which is handled as torch.int8. | - | - |
+| dst_dtype | int | Optional | Specifies the quantization target type. Supports torch.int8, torch.quint4x2, torch_npu.float4_e2m1fn_x2, torch.float8_e5m2, torch.float8_e4m3fn, and HIFLOAT4 (dst_dtype=298). The default value is None, which is handled as torch.int8. | - | - |
 | axis | int | Optional | Quantization axis. Only supports -1 or x.dim()-1. The default value is -1. | - | - |
 | round_mode | str | Optional | Rounding mode of the quantization result. Supports rint, round, and floor. The default value is rint. | - | - |
 | scale_alg | int | Optional | Scale factor computation method. The default value is 0. | - | - |
@@ -71,13 +74,13 @@ x, rotation, *, alpha=None, dst_dtype=None, axis=-1, round_mode="rint", scale_al
 
 | Output | Output Type | Required/Optional | Description | Data Type | Dimension (Shape) |
 | --- | --- | --- | --- | --- | --- |
-| y | Tensor | Required | Output quantization result. In the FP4 scenario, torch.uint8 is used to carry the packed encoding. Each byte stores two FP4 values. To view the actual value, you need to unpack manually. In other scenarios, the data type is determined by dst_dtype. The data format supports ND. | torch.int8, torch.int32, torch.uint8, torch.float8_e5m2, torch.float8_e4m3fn | INT8: (M, N); INT4: (M, N/8); FP4: (*, N/2); FP8: (*, N) |
-| scale | Tensor | Required | Output scale factor. When dst_dtype is an MX type, the data type of scale is torch.float8_e8m0fnu, which corresponds to the underlying ACL FLOAT8_E8M0 type. When dst_dtype is INT8 or INT4, scale is a torch.float32 pertoken scale factor. | torch.float32, torch.float8_e8m0fnu | Pertoken quantization: (M,); MX quantization: (*, ceil(N/64), 2) |
+| y | Tensor | Required | Output quantization result. In the FP4/HIFLOAT4 scenario, torch.uint8 is used to carry the packed encoding. Each byte stores two FP4 values. To view the actual value, you need to unpack manually. In other scenarios, the data type is determined by dst_dtype. The data format supports ND. | torch.int8, torch.int32, torch.uint8, torch.float8_e5m2, torch.float8_e4m3fn | INT8: (M, N); INT4: (M, N/8); FP4/HIFLOAT4: (*, N/2); FP8: (*, N) |
+| scale | Tensor | Required | Output scale factor. When dst_dtype is an MX type, the data type of scale is torch.float8_e8m0fnu, which corresponds to the underlying ACL FLOAT8_E8M0 type. When dst_dtype is INT8 or INT4, scale is a torch.float32 pertoken scale factor. When dst_dtype is HIFLOAT4, scale is of torch.float32 type, corresponding to the underlying ACL HIFLOAT4_SCALE type. | torch.float32, torch.float8_e8m0fnu | Pertoken quantization: (M,); MX quantization: (*, ceil(N/64), 2); HIFLOAT4 quantization: (*, ceil(N/64), 1) |
 
 ## Constraints
 
-<!-- npu="950" id9 -->
-- <term>Ascend 950PR&950DT products</term>:
+<!-- npu="960,950" id9 -->
+- <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>:
   - group_list supports passing in None.
   - When group_list is not None:
     - group_list_type must take a value from [0, 1].
@@ -90,7 +93,7 @@ x, rotation, *, alpha=None, dst_dtype=None, axis=-1, round_mode="rint", scale_al
   - K only supports taking 32, 64, 128, and 256.
   - The length (N) of the last dimension of x must be an integer multiple of K.
   - When dst_dtype is torch_npu.float4_e2m1fn_x2, the length of the last dimension of input x (N) must simultaneously be divisible by 2.
-  - dst_dtype supports torch_npu.float4_e2m1fn_x2, torch.float8_e4m3fn, or torch.float8_e5m2.
+  - dst_dtype supports torch_npu.float4_e2m1fn_x2, torch.float8_e4m3fn, and torch.float8_e5m2.
   - The data types of x and rotation must be the same. They must simultaneously be torch.bfloat16 or torch.float16.
   - The lengths of the last two dimensions of rotation must be the same.
   - The shape of scale is (*, ceil(N/64), 2), with a supported dimension of 2-8. The returned Tensor data type is torch.float8_e8m0fnu, which corresponds to the underlying ACL FLOAT8_E8M0 type.
@@ -125,6 +128,18 @@ x, rotation, *, alpha=None, dst_dtype=None, axis=-1, round_mode="rint", scale_al
   - The value range of K is [16, 1024].
   - The shape of scale only supports one dimension.
 <!-- end id10 -->
+<!-- npu="950,A3,910b" id13 -->
+- <term>Ascend 950PR&950DT products</term>, <term>Atlas A3 products</term>, and <term>Atlas A2 products</term>: HIFLOAT4 (dst_dtype=298) is not supported.
+<!-- end id13 -->
+<!-- npu="960" id12 -->
+- <term>Ascend 960DT products</term>:
+  - When dst_dtype is HIFLOAT4 (dst_dtype=298), K supports only 64, 128, and 256.
+  - When dst_dtype is HIFLOAT4, the shape of scale is (*, ceil(N/64), 1), and the returned Tensor data type is torch.float32, corresponding to the underlying ACL HIFLOAT4_SCALE type.
+  - When dst_dtype is HIFLOAT4, group_list must be in ND format.
+  - When dst_dtype is HIFLOAT4, alpha must be None.
+  - When dst_dtype is HIFLOAT4, round_mode supports only "rint".
+  - When dst_dtype is HIFLOAT4, scale_alg supports only 0.
+<!-- end id12 -->
 
 ## Deterministic Computation
 

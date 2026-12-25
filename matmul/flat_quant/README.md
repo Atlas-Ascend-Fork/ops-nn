@@ -4,6 +4,7 @@
 
 |产品             |  是否支持  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT系列产品</term>   |     √    |
 |  <term>Ascend 950PR&950DT系列产品</term>   |     √    |
 |  <term>Atlas A3系列产品</term>  |     √    |
 |  <term>Atlas A2系列产品</term>     |     √    |
@@ -13,7 +14,7 @@
 
 ## 功能说明
 
-- 算子功能：该融合算子为输入矩阵x一次进行两次小矩阵乘法，即右乘输入矩阵kroneckerP2，左乘输入矩阵kroneckerP1，然后针对矩阵乘的结果进行量化处理。目前支持pertoken和pergroup量化方式，分别对应int4和float4_e2m1量化输出类型。
+- 算子功能：该融合算子为输入矩阵x一次进行两次小矩阵乘法，即右乘输入矩阵kroneckerP2，左乘输入矩阵kroneckerP1，然后针对矩阵乘的结果进行量化处理。目前支持pertoken和pergroup量化方式，分别对应int4和float4_e2m1量化输出类型；Ascend 960DT系列产品额外支持HIFLOAT4量化输出类型。
 
 - 矩阵乘计算公式：
 
@@ -125,7 +126,7 @@
     <tr>
       <td>dst_dtype</td>
       <td>可选属性</td>
-      <td><ul><li>用于控制量化方式，当值为DT_FLOAT4_E2M1时表示为pergroup量化方式，当值为DT_INT32时表示pertoken量化方式。</li><li>默认值为DT_INT4。</li></ul></td>
+      <td><ul><li>用于控制量化方式，当值为DT_FLOAT4_E2M1时表示为pergroup量化方式，当值为DT_INT32时表示pertoken量化方式，当值为DT_HIFLOAT4时表示HIFLOAT4量化方式（仅支持Ascend 960DT系列产品）。</li><li>默认值为DT_INT4。</li></ul></td>
       <td>INT</td>
       <td>-</td>
     </tr>
@@ -146,23 +147,25 @@
     <tr>
       <td>out</td>
       <td>输出</td>
-      <td>输出张量，对应公式中的`out`。数据类型为INT4时，shape与入参`x`一致。数据类型为INT32时，shape为[M,N1,N2/8]。数据类型为FLOAT4_E2M1时，shape为[M,N1*N2]。</td>
-      <td>INT4、INT32、FLOAT4_E2M1</td>
+      <td>输出张量，对应公式中的`out`。数据类型为INT4时，shape与入参`x`一致。数据类型为INT32时，shape为[M,N1,N2/8]。数据类型为FLOAT4_E2M1时，shape为[M,N1*N2]。数据类型为HIFLOAT4时，shape为[M,N1*N2]，仅Ascend 960DT系列产品支持。</td>
+      <td>INT4、INT32、FLOAT4_E2M1、HIFLOAT4</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>quant_scale</td>
       <td>输出</td>
-      <td>输出的量化因子，对应公式中的`quantScale`。当输出类型为FLOAT时，shape为[M]，M与`x`中M维一致。当输出类型为FLOAT8_E8M0时，shape为[M,ceilDiv(N1*N2,64),2]。</td>
-      <td>FLOAT32、FLOAT8_E8M0</td>
+      <td>输出的量化因子，对应公式中的`quantScale`。当输出类型为FLOAT时，shape为[M]，M与`x`中M维一致。当输出类型为FLOAT8_E8M0时，shape为[M,ceilDiv(N1*N2,64),2]。当输出类型为HIFLOAT4_SCALE时，shape为[M,ceilDiv(N1*N2,64),1]，仅Ascend 960DT系列产品支持。</td>
+      <td>FLOAT32、FLOAT8_E8M0、HIFLOAT4_SCALE</td>
       <td>ND</td>
     </tr>
   </tbody></table>
 
 ## 约束说明
 
+- <term>Ascend 960DT系列产品</term>：
+  - 当out的数据类型为HIFLOAT4时，x的第二维和第三维必须为16的整数倍。
 - 参数group_list、group_list_type需要满足如下约束：
-  - <term>Ascend 950PR&950DT系列产品</term>：
+  - <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：
     - group_list仅支持nullptr。
   - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：
     - group_list不为nullptr时：

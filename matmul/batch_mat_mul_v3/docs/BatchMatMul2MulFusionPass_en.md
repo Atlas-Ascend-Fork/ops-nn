@@ -7,7 +7,7 @@
 Some MatMul/MatMulv2/MatMulV3/BatchMatmul/BatchMatMulV2/BatchMatMulV3 operators with k=1 in a network deliver poor performance. This graph fusion converts MatMul/MatMulv2/MatMulV3/BatchMatmul/BatchMatMulV2/BatchMatMulV3 to mul to resolve the performance issue.
 
 >[!NOTE]Note
->Ascend 950PR&950DT products fuse only MatMul/MatMulv2/MatMulV3 nodes, not BatchMatmul/BatchMatMulV2/BatchMatMulV3 nodes.
+>Ascend 950PR&950DT products and Ascend 960DT products fuse only MatMul/MatMulv2/MatMulV3 nodes, not BatchMatmul/BatchMatMulV2/BatchMatMulV3 nodes.
 
 ![](../../../docs/en/figures/batch_matmul_2_mul_fusion_pass_1.png)
 
@@ -32,6 +32,9 @@ Atlas A2 products
 Atlas A3 products
 <!-- end id2 -->
 
-<!-- npu="950" id3 -->
-Ascend 950PR&950DT products
+<!-- npu="960" id3 -->
+Ascend 960DT products
 <!-- end id3 -->
+<!-- npu="950" id4 -->
+Ascend 950PR&950DT products
+<!-- end id4 -->

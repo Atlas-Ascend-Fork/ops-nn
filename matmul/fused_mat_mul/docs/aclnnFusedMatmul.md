@@ -2,24 +2,27 @@
 
 ## 产品支持情况
 
-<!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT系列产品</term>：支持
+<!-- npu="960" id1 -->
+- <term>Ascend 960DT系列产品</term>：支持
 <!-- end id1 -->
-<!-- npu="A3" id2 -->
-- <term>Atlas A3系列产品</term>：支持
+<!-- npu="950" id2 -->
+- <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id2 -->
-<!-- npu="910b" id3 -->
-- <term>Atlas A2系列产品</term>：支持
+<!-- npu="A3" id3 -->
+- <term>Atlas A3系列产品</term>：支持
 <!-- end id3 -->
-<!-- npu="310b" id4 -->
-- <term>Atlas 200I/500 A2推理产品</term>：不支持
+<!-- npu="910b" id4 -->
+- <term>Atlas A2系列产品</term>：支持
 <!-- end id4 -->
-<!-- npu="310p" id5 -->
-- <term>Atlas推理系列产品</term>：不支持
+<!-- npu="310b" id5 -->
+- <term>Atlas 200I/500 A2推理产品</term>：不支持
 <!-- end id5 -->
-<!-- npu="910" id6 -->
-- <term>Atlas训练系列产品</term>：不支持
+<!-- npu="310p" id6 -->
+- <term>Atlas推理系列产品</term>：不支持
 <!-- end id6 -->
+<!-- npu="910" id7 -->
+- <term>Atlas训练系列产品</term>：不支持
+<!-- end id7 -->
 
 ## 功能说明
 
@@ -222,24 +225,27 @@ aclnnStatus aclnnFusedMatmul(
       </tr>
   </tbody></table>
 
-  <!-- npu="950" id7 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：
+  <!-- npu="960,950" id8 -->
+  - <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：
     - cubeMathType=1，当输入数据类型为FLOAT32时不支持该选项。当输入为其他数据类型时不做处理。
     - cubeMathType=2，当输入数据类型为BFLOAT16时不做处理。
     - cubeMathType=3，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算，当输入为其他数据类型时不做处理。
+  <!-- end id8 -->
+  <!-- npu="960,950" id19 -->
+  - <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：
     - cubeMathType=4，仅当以下条件全部满足时使用高精度方式：
       - fusedOpType取值为"add"或"mul"。
       - x1和x2的维度数必须相同，且同时为2维或同时为3维。
       - x1、x2、x3三者的数据类型完全一致，且同为BFLOAT16或同为FLOAT16。
 
-  <!-- end id7 -->
-  <!-- npu="A3,910b" id11 -->
+  <!-- end id19 -->
+  <!-- npu="A3,910b" id12 -->
   - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：
     - cubeMathType=0（KEEP_DTYPE），当输入数据类型为FLOAT32时按真FLOAT32计算。
     - cubeMathType=1，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算，当输入为其他数据类型时不做处理。
     - cubeMathType=3，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算，当输入为其他数据类型时不支持该选项。
 
-  <!-- end id11 -->
+  <!-- end id12 -->
 
 - **返回值：**
 
@@ -300,9 +306,9 @@ aclnnStatus aclnnFusedMatmul(
       </tr>
   </tbody></table>
 
-<!-- npu="950,A3,910b" id16 -->
-- 当传入的fusedOpType属于""、"add"、"mul"、"relu"中的一种，且输入的数据类型为FLOAT32时，<term>Ascend 950PR&950DT系列产品</term>仅支持cubeMathType=3；<term>Atlas A2系列产品</term>和<term>Atlas A3系列产品</term>的支持情况请参见约束说明。
-<!-- end id16 -->
+<!-- npu="960,950,A3,910b" id18 -->
+- 当传入的fusedOpType属于""、"add"、"mul"、"relu"中的一种，且输入的数据类型为FLOAT32时，<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>仅支持cubeMathType=3；<term>Atlas A2系列产品</term>和<term>Atlas A3系列产品</term>的支持情况请参见约束说明。
+<!-- end id18 -->
 
 ## aclnnFusedMatmul
 
@@ -349,33 +355,36 @@ aclnnStatus aclnnFusedMatmul(
 
 - 所有支持bias的融合模式均要求bias的shape为 (N,) 或 (1, N)，其中N为x2 逻辑shape的最后一维。bias的数据类型必须与矩阵输入一致或为FLOAT32；传入bias时，矩阵乘的K轴必须大于0。
 - GELU（gelu_erf、gelu_tanh）和Sigmoid（sigmoid）的计算顺序为先计算矩阵乘并加bias，再逐元素执行激活；未传入bias时不加偏置。
-<!-- npu="950" id13 -->
-- 当fusedOpType取值为"sigmoid"时，仅支持<term>Ascend 950PR&950DT系列产品</term>，x1、x2和y必须为二维，数据类型必须同为FLOAT16或同为BFLOAT16；x1的shape为(M, K)，x2的shape为(K, N)，y的shape为(M, N)，M、N和K均必须大于0，x3必须传入空指针。
-<!-- end id13 -->
-<!-- npu="A3,910b" id12 -->
+<!-- npu="960,950" id15 -->
+- 当fusedOpType取值为"sigmoid"时，仅支持<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>，x1、x2和y必须为二维，数据类型必须同为FLOAT16或同为BFLOAT16；x1的shape为(M, K)，x2的shape为(K, N)，y的shape为(M, N)，M、N和K均必须大于0，x3必须传入空指针。
+<!-- end id15 -->
+<!-- npu="960,950" id16 -->
+- 当fusedOpType取值为"add"、"mul"时，仅支持<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>。
+<!-- end id16 -->
+<!-- npu="A3,910b" id13 -->
 - <term>Atlas A2系列产品</term>和<term>Atlas A3系列产品</term>仅支持fusedOpType为"relu"。输入输出为ND，x1/x2/y的数据类型为FLOAT16、BFLOAT16或FLOAT32。FLOAT32支持cubeMathType=KEEP_DTYPE（真FLOAT32）以及cubeMathType=3（HFLOAT32）。计算公式为y = relu(x1 @ x2 + bias)。二维走MatMulV3，三维到六维且Batch维一致时走BatchMatMulV3。不支持relu共享x2的Batch合轴场景。
-<!-- end id12 -->
+<!-- end id13 -->
 
 - 确定性说明：
 
-  <!-- npu="950" id8 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：aclnnFusedMatmul默认确定性实现。
-  <!-- end id8 -->
-  <!-- npu="A3" id9 -->
-  - <term>Atlas A3系列产品</term>：fusedOpType为relu时默认确定性实现。
+  <!-- npu="960,950" id9 -->
+  - <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：aclnnFusedMatmul默认确定性实现。
   <!-- end id9 -->
-  <!-- npu="910b" id10 -->
-  - <term>Atlas A2系列产品</term>：fusedOpType为relu时默认确定性实现。
+  <!-- npu="A3" id10 -->
+  - <term>Atlas A3系列产品</term>：fusedOpType为relu时默认确定性实现。
   <!-- end id10 -->
+  <!-- npu="910b" id11 -->
+  - <term>Atlas A2系列产品</term>：fusedOpType为relu时默认确定性实现。
+  <!-- end id11 -->
 
-<!-- npu="950,A3,910b" id14 -->
+<!-- npu="960,950,A3,910b" id14 -->
 - 当fusedOpType取值为"gelu_erf"、"gelu_tanh"时，x1、x2的数据类型必须为BFLOAT16、FLOAT16，且x1、x2、y仅支持二维；当fusedOpType为""、"relu"时，x1、x2的数据类型必须为FLOAT32（Atlas A2系列产品和Atlas A3系列产品以外的产品仅支持cubeMathType=3）、BFLOAT16、FLOAT16；当fusedOpType取值为"16cast32"时，x1、x2的数据类型必须为BFLOAT16、FLOAT16，且x1、x2、y支持二维，或Batch轴为1的三维；当fusedOpType为"add"、"mul"时，x1、x2、x3的数据类型必须为FLOAT32（Atlas A2系列产品和Atlas A3系列产品以外的产品仅支持cubeMathType=3）、BFLOAT16、FLOAT16。
 <!-- end id14 -->
 - 当fusedOpType取值为""、"relu"、"add"、"mul"时，在多维场景下不支持Batch轴Broadcast，Batch维度需要一致；以下relu共享x2场景除外。
 - x1、x2、x3的前置Batch轴若由expand得到（某个Batch轴的stride为0且长度大于1，即单Batch数据被expand成多个Batch），底层实现不支持该广播，aclnn接口内部会通过Contiguous将输入转为连续Tensor后参与计算；当Batch数或矩阵维度较大时，该物化过程会带来额外的内存占用，可能导致OOM，建议调用方保证各Batch轴的数据独立存放。
-<!-- npu="950" id15 -->
-- 当fusedOpType取值为"relu"时，支持x1为3-8维、x1不转置且x2的所有Batch轴均为1（包括x2为二维）的场景。此时x1和x2的维度数可以不同，输出shape按MatMul的Batch轴广播规则确定；x1的所有Batch轴与M轴长度的乘积不能超过INT32_MAX。
-<!-- end id15 -->
+<!-- npu="960,950" id17 -->
+- <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：当fusedOpType取值为"relu"时，支持x1为3-8维、x1不转置且x2的所有Batch轴均为1（包括x2为二维）的场景。此时x1和x2的维度数可以不同，输出shape按MatMul的Batch轴广播规则确定；x1的所有Batch轴与M轴长度的乘积不能超过INT32_MAX。
+<!-- end id17 -->
 - 当fusedOpType取值为"add"、"mul"时，在BMM（三维）场景下，x1、x2和y支持三维；x3支持2-3维，二维x3可按矩阵广播用于三维输出，三维x3的Batch轴需要与y一致或为1。
 - 当fusedOpType取值为"16cast32"时，输出y的数据类型必须为FLOAT32。
 - 当x1或x2为空Tensor时，fusedOpType取值为""、"relu"、"gelu_erf"、"gelu_tanh"、"add"、"mul"时支持，取值为"16cast32"、"sigmoid"时不支持。K为0时，bias必须为空指针。

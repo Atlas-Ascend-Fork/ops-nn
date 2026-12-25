@@ -4,24 +4,27 @@
 
 ## Applicable Products
 
-<!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT products</term>: Supported
+<!-- npu="960" id1 -->
+- <term>Ascend 960DT products</term>: Supported
 <!-- end id1 -->
-<!-- npu="A3" id2 -->
-- <term>Atlas A3 products</term>: Supported
+<!-- npu="950" id2 -->
+- <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id2 -->
-<!-- npu="910b" id3 -->
-- <term>Atlas A2 products</term>: Supported
+<!-- npu="A3" id3 -->
+- <term>Atlas A3 products</term>: Supported
 <!-- end id3 -->
-<!-- npu="310b" id4 -->
-- <term>Atlas 200I/500 A2 inference products</term>: Not Supported
+<!-- npu="910b" id4 -->
+- <term>Atlas A2 products</term>: Supported
 <!-- end id4 -->
-<!-- npu="310p" id5 -->
-- <term>Atlas inference products</term>: Supported
+<!-- npu="310b" id5 -->
+- <term>Atlas 200I/500 A2 inference products</term>: Not Supported
 <!-- end id5 -->
-<!-- npu="910" id6 -->
-- <term>Atlas training products</term>: Not Supported
+<!-- npu="310p" id6 -->
+- <term>Atlas inference products</term>: Supported
 <!-- end id6 -->
+<!-- npu="910" id7 -->
+- <term>Atlas training products</term>: Not Supported
+<!-- end id7 -->
 
 ## Function
 
@@ -155,21 +158,21 @@ aclnnStatus aclnnMatmulWeightNz(
       </tr>
     </tbody></table>
 
-  <!-- npu="A3,910b,310p" id7 -->
+  <!-- npu="A3,910b,310p" id8 -->
   - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, <term>Atlas inference products</term>:
     - Before calling this API, you must use the aclnnTransMatmulWeight API to convert the original input Format of mat2 from ND to NZ.
     - When the data type of mat2 is FLOAT32, aclnnTransMatmulWeight does not support the conversion of this data type (the first API returns 161002). In this case, use the aclnnNpuFormatCast API to convert mat2 from ND to NZ.
     - cubeMathType=4: When the input data type is FLOAT32 and the k-axis is greater than 2048, group accumulation is used for computation. When the input is of other data types or the k-axis is less than 2048, no processing is performed.
-  <!-- end id7 -->
-  <!-- npu="950" id8 -->
-  - <term>Ascend 950PR&950DT products</term>:
+  <!-- end id8 -->
+  <!-- npu="960,950" id9 -->
+  - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>:
     - Before calling this API, you must use aclnnNpuFormatCast to convert the original input format of mat2 from ND to NZ.
     - The option cubeMathType = 1: ALLOW_FP32_DOWN_PRECISION is not supported.
     - The option cubeMathType = 3: USE_HF32 is not supported.
     - The option cubeMathType = 4: USE_FP32_ADD is not supported.
     - Not supported: self and mat2 with data type FLOAT32
 
-  <!-- end id8 -->
+  <!-- end id9 -->
 
 - **Return Value**
 
@@ -263,45 +266,45 @@ aclnnStatus aclnnMatmulWeightNz(
 
 - Deterministic computation:
 
-  <!-- npu="950,910,310p" id9 -->
-  - <term>Atlas training products</term>, <term>Atlas inference products</term>, <term>Ascend 950PR&950DT products</term>: aclnnMatmulWeightNz defaults to a deterministic implementation.
+  <!-- npu="960,950,910,310p" id10 -->
+  - <term>Atlas training products</term>, <term>Atlas inference products</term>, <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: aclnnMatmulWeightNz defaults to a deterministic implementation.
 
-  <!-- end id9 -->
+  <!-- end id10 -->
 
-<!-- npu="950" id10 -->
-- <term>Ascend 950PR&950DT products</term>:
+<!-- npu="960,950" id11 -->
+- <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>:
   - When the data types of self and mat2 are both FLOAT16 or both BFLOAT16, and the data type of out is FLOAT32, the multiply-add result is accumulated in FLOAT32, and the final result is written to out in FLOAT32.
   - When the data types of self and mat2 are both FLOAT16, the data type of out is FLOAT32, and cubeMathType is 2 (USE_FP16), the multiply-add result is still accumulated in FLOAT32, but the final result is first rounded to FLOAT16 and then extended to FLOAT32 before being written to out.
 
-<!-- end id10 -->
-<!-- npu="A3,910b" id16 -->
+<!-- end id11 -->
+<!-- npu="A3,910b" id17 -->
 - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>:
   - When the data types of self and mat2 are both FLOAT16 or both BFLOAT16, and the data type of out is FLOAT32, the multiply-add result is accumulated in FLOAT32, and the final result is written to out in FLOAT32.
   - When the data types of self and mat2 are both FLOAT16, the data type of out is FLOAT32, and cubeMathType is 2 (USE_FP16), the multiply-add result is still accumulated in FLOAT32, but the final result is first rounded to FLOAT16 and then extended to FLOAT32 before being written to out. When the data types of self and mat2 are both BFLOAT16, cubeMathType 2 (USE_FP16) does not take effect, and the final result is still written to out in FLOAT32 as described above.
 
-<!-- end id16 -->
+<!-- end id17 -->
 - Computation consistency description
 
-  <!-- npu="910,310p" id11 -->
+  <!-- npu="910,310p" id12 -->
   - <term>Atlas training products</term>, <term>Atlas inference products</term>:
     - When the strong consistency computation feature is enabled, the computation result is deterministic, and multiple executions produce the same output. In addition, the computation result is independent of the data location.
     - aclnnMatmulWeightNz defaults to a non-deterministic implementation and supports enabling deterministic computation via aclrtCtxSetSysParamOpt.
     - For example, during Matrix Multiplication, the accumulation order of different basic blocks may vary, which can cause slight differences in the computation results of the same data across different rows. However, when deterministic computation is enabled, the computation results will be identical as long as the inputs are the same, even across different rows.
 
-  <!-- end id11 -->
+  <!-- end id12 -->
 
 - Data type deduction between BFLOAT16 and FLOAT16 inputs is not supported.
 - self only supports 2 dimensions, and mat2 only supports the Ascend private format. Before calling this API, you must complete the conversion of mat2 from ND to the Ascend private format.
 - The case where one of the last two axes of mat2 is 1, i.e., k=1 or n=1, is not supported.
 
-<!-- npu="310p" id12 -->
+<!-- npu="310p" id13 -->
 - <term>Atlas inference products</term>: aclnnMatmulWeightNz does not support BFLOAT16 as the input data type.
-<!-- end id12 -->
+<!-- end id13 -->
 - Recommended use case: It is recommended to use this API in mte2 bound scenarios, for example, when the M axis is small, matrix A involves repeated data movement, and matrix B does not.
 
 ## Example
 
-<!-- npu="A3,910b" id13 -->
+<!-- npu="A3,910b" id14 -->
 - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>:
   The following is the sample code for the use case where the data types of self and mat2 are float16 and mat2 is in NZ format. It is for reference only. For the compilation and execution procedure, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
@@ -527,8 +530,8 @@ aclnnStatus aclnnMatmulWeightNz(
   }
   ```
 
-<!-- end id13 -->
-<!-- npu="A3,910b" id14 -->
+<!-- end id14 -->
+<!-- npu="A3,910b" id15 -->
 - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>:
   The following sample code is for the linear layer or transposed input weight use case (mathematical semantics: `out = self @ mat2.T`) and is for reference only. In this example, the physical layout of weight is `[N, K]`. After configuring `view_shape=[K, N]`, the corresponding `view_strides`, and `storage_shape=[N, K]` at the same time via `aclCreateTensor`, call `aclnnTransMatmulWeight` and `aclnnMatmulWeightNz`. For details about the compilation and execution, see the [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
@@ -758,9 +761,9 @@ aclnnStatus aclnnMatmulWeightNz(
   }
   ```
 
-<!-- end id14 -->
-<!-- npu="950" id15 -->
-- <term>Ascend 950PR&950DT products</term>:
+<!-- end id15 -->
+<!-- npu="960,950" id16 -->
+- <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>:
   The following is the sample code for the use case where the data types of self and mat2 are bfloat16 and mat2 is in NZ format, for reference only. For details about compilation and execution, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
   ```Cpp
@@ -998,4 +1001,4 @@ aclnnStatus aclnnMatmulWeightNz(
     }
   ```
 
-<!-- end id15 -->
+<!-- end id16 -->

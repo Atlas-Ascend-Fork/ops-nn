@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id7 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id7 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -237,8 +240,8 @@ aclnnStatus aclnnFlatQuantV2(
       <td>out (aclTensor*)</td>
       <td>Output</td>
       <td>Output tensor, corresponding to out in the formula.</td>
-      <td><ul><li>Empty tensors are not supported.</li><li>If the data type is INT32, the last dimension of the shape is 1/8 of the last dimension of input x, and the other dimensions are the same as those of x.</li><li>If the data type is INT4, the shape is the same as that of input x.</li><li>If the data type is FLOAT4_E2M1, the shape is [M,N1*N2].</li></ul></td>
-      <td>INT4, INT32, FLOAT4_E2M1</td>
+      <td><ul><li>Empty tensors are not supported.</li><li>If the data type is INT32, the last dimension of the shape is 1/8 of the last dimension of input x, and the other dimensions are the same as those of x.</li><li>If the data type is INT4, the shape is the same as that of input x.</li><li>If the data type is FLOAT4_E2M1, the shape is [M,N1*N2].</li><li>If the data type is HIFLOAT4, the shape is [M,N1*N2].</li></ul></td>
+      <td>INT4, INT32, FLOAT4_E2M1, HIFLOAT4</td>
       <td>ND</td>
       <td>3 or 2</td>
       <td>√</td>
@@ -247,8 +250,8 @@ aclnnStatus aclnnFlatQuantV2(
       <td>quantScale (aclTensor*)</td>
       <td>Output</td>
       <td>Quantization scale of the output, corresponding to quantScale in the formula.</td>
-      <td><ul><li>Empty tensors are not supported.</li><li>When the quantized output type is INT4 or INT32, the shape is [M]. M is consistent with the M dimension in x, and the data type is FLOAT32.</li><li>When the quantized output type is FLOAT4_E2M1, the shape is [M,ceildiv(N1*N2,64),2], and the data type is FLOAT8_E8M0.</li></ul></td>
-      <td>FLOAT32, FLOAT8_E8M0</td>
+      <td><ul><li>Empty tensors are not supported.</li><li>When the quantized output type is INT4 or INT32, the shape is [M]. M is consistent with the M dimension in x, and the data type is FLOAT32.</li><li>When the quantized output type is FLOAT4_E2M1, the shape is [M,ceildiv(N1*N2,64),2], and the data type is FLOAT8_E8M0.</li><li>When the quantized output type is HIFLOAT4, the shape is [M,ceildiv(N1*N2,64),1], and the data type is HIFLOAT4_SCALE.</li></ul></td>
+      <td>FLOAT32, FLOAT8_E8M0, HIFLOAT4_SCALE</td>
       <td>ND</td>
       <td>1 or 3</td>
       <td>√</td>
@@ -381,6 +384,14 @@ aclnnStatus aclnnFlatQuantV2(
   aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
 ## Constraints
+
+<!-- npu="950" id9 -->
+- <term>Ascend 950PR&950DT products</term>: HIFLOAT4 quantized output is not supported.
+<!-- end id9 -->
+<!-- npu="960" id8 -->
+- <term>Ascend 960DT products</term>:
+  - When the data type of out is HIFLOAT4, the second and third dimensions of x must be multiples of 16.
+<!-- end id8 -->
 
 - Deterministic computation:
   - aclnnFlatQuantV2 defaults to a deterministic implementation.

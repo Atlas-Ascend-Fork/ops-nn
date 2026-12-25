@@ -4,24 +4,27 @@
 
 ## Applicable Products
 
-<!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT products</term>: Supported
+<!-- npu="960" id1 -->
+- <term>Ascend 960DT products</term>: Supported
 <!-- end id1 -->
-<!-- npu="A3" id2 -->
-- <term>Atlas A3 products</term>: Supported
+<!-- npu="950" id2 -->
+- <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id2 -->
-<!-- npu="910b" id3 -->
-- <term>Atlas A2 products</term>: Supported
+<!-- npu="A3" id3 -->
+- <term>Atlas A3 products</term>: Supported
 <!-- end id3 -->
-<!-- npu="310b" id4 -->
-- <term>Atlas 200I/500 A2 inference products</term>: Not supported
+<!-- npu="910b" id4 -->
+- <term>Atlas A2 products</term>: Supported
 <!-- end id4 -->
-<!-- npu="310p" id5 -->
-- <term>Atlas inference products</term>: Supported
+<!-- npu="310b" id5 -->
+- <term>Atlas 200I/500 A2 inference products</term>: Not supported
 <!-- end id5 -->
-<!-- npu="910" id6 -->
-- <term>Atlas training products</term>: Supported
+<!-- npu="310p" id6 -->
+- <term>Atlas inference products</term>: Supported
 <!-- end id6 -->
+<!-- npu="910" id7 -->
+- <term>Atlas training products</term>: Supported
+<!-- end id7 -->
 
 ## Function
 
@@ -148,29 +151,29 @@ aclnnStatus aclnnMm(
     </tr>
   </tbody></table>
 
-  <!-- npu="910,310p" id7 -->
+  <!-- npu="910,310p" id8 -->
   - <term>Atlas training products</term>, <term>Atlas inference products</term>:
     - BFLOAT16 data type is not supported.
     - When the input data type is FLOAT32, cubeMathType=0 is not supported.
     - For cubeMathType=1, when the input data type is FLOAT32, it is converted to FLOAT16 for computation. When the input is of other data types, no processing is performed.
     - cubeMathType=3 is not supported.
     - No processing is performed when cubeMathType is set to 4.
-  <!-- end id7 -->
-  <!-- npu="A3,910b" id8 -->
+  <!-- end id8 -->
+  <!-- npu="A3,910b" id9 -->
   - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>:
     - cubeMathType=1: When the input data type is FLOAT32, it is converted to HFLOAT32 for computation. When the input is of other data types, no processing is performed.
     - cubeMathType=2: This option is not supported when the input data type is BFLOAT16.
     - cubeMathType=3: When the input data type is FLOAT32, it will be converted to HFLOAT32 for computation. This option is not supported when the input is of other data types.
     - cubeMathType=4: When the input data type is FLOAT32 and the k-axis is greater than 2048, group accumulation is used for computation. When the input is of other data types or the k-axis is less than 2048, no processing is performed.
-  <!-- end id8 -->
-  <!-- npu="950" id9 -->
-  - <term>Ascend 950PR&950DT products</term>:
+  <!-- end id9 -->
+  <!-- npu="960,950" id10 -->
+  - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>:
     - cubeMathType=1: When the input data type is FLOAT32, it is converted to HFLOAT32 for computation. When the input is of other data types, no processing is performed.
     - cubeMathType=2: This option is not supported when the input data type is BFLOAT16.
     - cubeMathType=3: When the input data type is FLOAT32, it will be converted to HFLOAT32 for computation. This option is not supported when the input is of other data types.
     - cubeMathType=4. When the input data type is FLOAT32, the vector core is used for computation to improve result precision (this may degrade operator performance in some use cases).
 
-  <!-- end id9 -->
+  <!-- end id10 -->
 
 - **Return value**
 
@@ -269,37 +272,37 @@ aclnnStatus aclnnMm(
 
 - self and out support only ND format.
 
-<!-- npu="950,A3,910b,310p" id13 -->
-- <term>Ascend 950PR&950DT products</term>, <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, and <term>Atlas inference products</term>: mat2 supports ND or NZ format. For NZ input, the data type and cubeMathType must satisfy the constraints for the corresponding product. The storage shape of mat2 must also meet the NZ block alignment requirements of the data type used for computation.
+<!-- npu="960,950,A3,910b,310p" id14 -->
+- <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>, <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, and <term>Atlas inference products</term>: mat2 supports ND or NZ format. For NZ input, the data type and cubeMathType must satisfy the constraints for the corresponding product. The storage shape of mat2 must also meet the NZ block alignment requirements of the data type used for computation.
 - When mat2 uses NZ format, its logical view remains two-dimensional [K, N], matching the logical shapes [M, K] of self and [M, N] of out. Its physical storage format is `ACL_FORMAT_FRACTAL_NZ`, and its storage shape is the four-dimensional NZ block shape for the corresponding data type, including padding required for block alignment. The input data must already have undergone the actual ND-to-NZ layout conversion. Changing only the format label or storage shape does not convert the data layout.
 - For NZ mat2, the standard non-transposed view has logical strides [N, 1]. A transpose view of the full matrix can use logical strides [1, K]. The physical NZ data and storage shape must match the view. For example, a non-transposed FLOAT16 or BFLOAT16 mat2 has storage shape [ceil(N / 16), ceil(K / 16), 16, 16] in [n1, k1, k0, n0] order. A transposed mat2 has storage shape [ceil(K / 16), ceil(N / 16), 16, 16] in [k1, n1, n0, k0] order.
-<!-- end id13 -->
-
-<!-- npu="310p" id14 -->
-- <term>Atlas inference products</term> support FLOAT16 ND × NZ → ND computation when K and N are multiples of 16.
 <!-- end id14 -->
+
+<!-- npu="310p" id15 -->
+- <term>Atlas inference products</term> support FLOAT16 ND × NZ → ND computation when K and N are multiples of 16.
+<!-- end id15 -->
 
 - Deterministic computation:
 
-  <!-- npu="950,910,310p" id10 -->
-  - <term>Atlas training products</term>, <term>Atlas inference products</term>, <term>Ascend 950PR&950DT products</term>: aclnnMm defaults to a deterministic implementation.
+  <!-- npu="960,950,910,310p" id11 -->
+  - <term>Atlas training products</term>, <term>Atlas inference products</term>, <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: aclnnMm defaults to a deterministic implementation.
 
-  <!-- end id10 -->
+  <!-- end id11 -->
 
-<!-- npu="950" id11 -->
-- <term>Ascend 950PR&950DT products</term>:
+<!-- npu="960,950" id12 -->
+- <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>:
   - If the data types of self and mat2 are both FLOAT16 or both BFLOAT16, and the data type of out is FLOAT32, the multiply-accumulate result is accumulated in FLOAT32, and the final result is written to out in FLOAT32.
 
-<!-- end id11 -->
+<!-- end id12 -->
 - Computation consistency description
 
-  <!-- npu="910,310p" id12 -->
+  <!-- npu="910,310p" id13 -->
   - <term>Atlas training products</term>, <term>Atlas inference products</term>:
     - When the strong consistency computation feature is enabled, the computation result is deterministic, and multiple executions produce the same output. In addition, the computation result is independent of the data location.
     - aclnnMm defaults to a non-deterministic implementation and supports enabling deterministic computation via aclrtCtxSetSysParamOpt.
     - For example, during Matrix Multiplication, the accumulation order of different basic blocks may vary, which can cause slight differences in the computation results of the same data across different rows. However, when deterministic computation is enabled, the computation results will be identical as long as the inputs are the same, even across different rows.
 
-  <!-- end id12 -->
+  <!-- end id13 -->
 
 ## Example
 

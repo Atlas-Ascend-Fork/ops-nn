@@ -2,24 +2,27 @@
 
 ## 产品支持情况
 
-<!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT系列产品</term>：支持
+<!-- npu="960" id1 -->
+- <term>Ascend 960DT系列产品</term>：支持
 <!-- end id1 -->
-<!-- npu="A3" id2 -->
-- <term>Atlas A3系列产品</term>：支持
+<!-- npu="950" id2 -->
+- <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id2 -->
-<!-- npu="910b" id3 -->
-- <term>Atlas A2系列产品</term>：支持
+<!-- npu="A3" id3 -->
+- <term>Atlas A3系列产品</term>：支持
 <!-- end id3 -->
-<!-- npu="310b" id4 -->
-- <term>Atlas 200I/500 A2推理产品</term>：不支持
+<!-- npu="910b" id4 -->
+- <term>Atlas A2系列产品</term>：支持
 <!-- end id4 -->
-<!-- npu="310p" id5 -->
-- <term>Atlas推理系列产品</term>：支持
+<!-- npu="310b" id5 -->
+- <term>Atlas 200I/500 A2推理产品</term>：不支持
 <!-- end id5 -->
-<!-- npu="910" id6 -->
-- <term>Atlas训练系列产品</term>：支持
+<!-- npu="310p" id6 -->
+- <term>Atlas推理系列产品</term>：支持
 <!-- end id6 -->
+<!-- npu="910" id7 -->
+- <term>Atlas训练系列产品</term>：支持
+<!-- end id7 -->
 
 ## 功能说明
 
@@ -213,14 +216,14 @@ aclnnStatus aclnnInplaceBaddbmm(
     </tr>
   </tbody></table>
 
-  <!-- npu="910,310p" id7 -->
+  <!-- npu="910,310p" id8 -->
   - <term>Atlas训练系列产品</term>、<term>Atlas推理系列产品</term>：
     - 不支持BFLOAT16数据类型；
     - 当输入数据类型为FLOAT32时不支持cubeMathType=0；
     - cubeMathType=1，当输入数据类型为FLOAT32时，会转换为FLOAT16计算，当输入为其他数据类型时不做处理；
     - 不支持cubeMathType=3、4。
-  <!-- end id7 -->
-  <!-- npu="A3,910b" id8 -->
+  <!-- end id8 -->
+  <!-- npu="A3,910b" id9 -->
   - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：
     - cubeMathType=0，当输入数据类型为FLOAT16或BFLOAT16时，矩阵乘计算会使用FLOAT16 / BFLOAT16输入、FLOAT32输出的方式传递，当输入为其他数据类型时不做处理；
     - cubeMathType=1，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算，当输入为其他数据类型时不做处理；
@@ -228,15 +231,15 @@ aclnnStatus aclnnInplaceBaddbmm(
     - cubeMathType=3，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算，当输入为其他数据类型时不做处理；
     - cubeMathType=4，当self、batch1和batch2均为FLOAT16或均为BFLOAT16时，批量矩阵乘与bias相加过程使用FLOAT32中间结果计算，支持self相对批量矩阵乘结果进行broadcast，输出数据类型由out指定。
 
-  <!-- end id8 -->
-  <!-- npu="950" id9 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：
+  <!-- end id9 -->
+  <!-- npu="960,950" id10 -->
+  - <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：
     - cubeMathType=1，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算，当输入为其他数据类型时不做处理；
     - cubeMathType=2，当输入数据类型是FLOAT32时，会转换为FLOAT16计算；当输入为其他数据类型时不做处理；
     - cubeMathType=3，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算，当输入为其他数据类型时不做处理；
     - cubeMathType=4时不做处理。
 
-  <!-- end id9 -->
+  <!-- end id10 -->
 
 - **返回值：**
 
@@ -444,29 +447,29 @@ aclnnStatus aclnnInplaceBaddbmm(
     </tr>
   </tbody></table>
 
-  <!-- npu="910,310p" id11 -->
+  <!-- npu="910,310p" id12 -->
   - <term>Atlas训练系列产品</term>、<term>Atlas推理系列产品</term>：
     - 不支持BFLOAT16数据类型。
     - 当输入数据类型为FLOAT32时不支持cubeMathType=0。
     - cubeMathType=1，当输入数据类型为FLOAT32时，会转换为FLOAT16计算，当输入为其他数据类型时不做处理。
     - 不支持cubeMathType=3。
     - cubeMathType=4时不做处理。
-  <!-- end id11 -->
-  <!-- npu="A3,910b" id12 -->
+  <!-- end id12 -->
+  <!-- npu="A3,910b" id13 -->
   - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：
     - cubeMathType=1，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算，当输入为其他数据类型时不做处理。
     - cubeMathType=2，当输入数据类型是FLOAT32时，会转换为FLOAT16计算；当输入为其他数据类型时不做处理。
     - cubeMathType=3，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算，当输入为其他数据类型时不做处理。
     - cubeMathType=4，当selfRef、batch1和batch2均为FLOAT16或均为BFLOAT16时，批量矩阵乘与bias相加过程使用FLOAT32中间结果计算。
-  <!-- end id12 -->
-  <!-- npu="950" id13 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：
+  <!-- end id13 -->
+  <!-- npu="960,950" id14 -->
+  - <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：
     - cubeMathType=1，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算，当输入为其他数据类型时不做处理。
     - cubeMathType=2，当输入数据类型是FLOAT32时，会转换为FLOAT16计算；当输入为其他数据类型时不做处理。
     - cubeMathType=3，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算，当输入为其他数据类型时不做处理。
     - cubeMathType=4时不做处理。
 
-  <!-- end id13 -->
+  <!-- end id14 -->
 
 - **返回值：**
 
@@ -568,16 +571,16 @@ aclnnStatus aclnnInplaceBaddbmm(
 - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：aclnnBaddbmm接口在alpha=1、beta=1，且self的shape为(N,)或(B,1,N)（N为batch2最后一维，B为输出batch），或者输出batch为1且self的shape为(1,N)或(1,1,N)时，self会作为BatchMatMulV3的bias输入参与融合计算；cubeMathType=2（USE_FP16）且batch1或batch2为FLOAT或两者dtype不同、输出batch大于1且batch2的batch为1、self与out为同一地址时不融合，回退到通用实现，结果语义不变。
 <!-- end id16 -->
 
-<!-- npu="910,310p" id14 -->
+<!-- npu="910,310p" id15 -->
 - <term>Atlas训练系列产品</term>、<term>Atlas推理系列产品</term>：Cube单元不支持FLOAT32计算。当输入为FLOAT32，可通过设置cubeMathType=1（ALLOW_FP32_DOWN_PRECISION）来允许接口内部cast到FLOAT16进行计算。
-<!-- end id14 -->
-<!-- npu="A3,910b" id15 -->
+<!-- end id15 -->
+<!-- npu="A3,910b" id17 -->
 - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：
   - 支持batch1和batch2分别为BFLOAT16与FLOAT16或FLOAT32的数据类型推导，实际计算数据类型由数据类型推导规则及cubeMathType确定。
   - 升精度计算场景下，目前仅支持输入batch1、batch2的数据类型都为FLOAT16或BFLOAT16，且out数据类型为FLOAT32。
   - aclnnBaddbmm中，self不需要broadcast，且batch1、batch2和out的数据类型均为FLOAT16或均为BFLOAT16时，支持batch1、batch2和out的数据format全为FRACTAL_NZ。aclnnInplaceBaddbmm中，selfRef同时作为self和out，支持selfRef、batch1和batch2的数据类型均为FLOAT16或均为BFLOAT16，且format全为FRACTAL_NZ的组合。NZ数据及物理存储形状须符合各张量的分块布局要求。建议直接使用ND格式输入。
 
-<!-- end id15 -->
+<!-- end id17 -->
 
 ## 调用示例
 

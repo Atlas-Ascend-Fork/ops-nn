@@ -4,24 +4,27 @@
 
 ## Applicable Products
 
-<!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT products</term>: Supported
+<!-- npu="960" id1 -->
+- <term>Ascend 960DT products</term>: Supported
 <!-- end id1 -->
-<!-- npu="A3" id2 -->
-- <term>Atlas A3 products</term>: Supported
+<!-- npu="950" id2 -->
+- <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id2 -->
-<!-- npu="910b" id3 -->
-- <term>Atlas A2 products</term>: Supported
+<!-- npu="A3" id3 -->
+- <term>Atlas A3 products</term>: Supported
 <!-- end id3 -->
-<!-- npu="310b" id4 -->
-- <term>Atlas 200I/500 A2 inference products</term>: Not supported
+<!-- npu="910b" id4 -->
+- <term>Atlas A2 products</term>: Supported
 <!-- end id4 -->
-<!-- npu="310p" id5 -->
-- <term>Atlas inference products</term>: Supported
+<!-- npu="310b" id5 -->
+- <term>Atlas 200I/500 A2 inference products</term>: Not supported
 <!-- end id5 -->
-<!-- npu="910" id6 -->
-- <term>Atlas training products</term>: Supported
+<!-- npu="310p" id6 -->
+- <term>Atlas inference products</term>: Supported
 <!-- end id6 -->
+<!-- npu="910" id7 -->
+- <term>Atlas training products</term>: Supported
+<!-- end id7 -->
 
 ## Function
 
@@ -215,14 +218,14 @@ aclnnStatus aclnnInplaceBaddbmm(
     </tr>
   </tbody></table>
 
-  <!-- npu="910,310p" id7 -->
+  <!-- npu="910,310p" id8 -->
   - <term>Atlas training products</term>, <term>Atlas inference products</term>:
     - BFLOAT16 data type is not supported.
     - When the input data type is FLOAT32, cubeMathType=0 is not supported.
     - For cubeMathType=1, when the input data type is FLOAT32, it is converted to FLOAT16 for computation. When the input is of other data types, no processing is performed.
     - cubeMathType=3 and 4 are not supported.
-  <!-- end id7 -->
-  <!-- npu="A3,910b" id8 -->
+  <!-- end id8 -->
+  <!-- npu="A3,910b" id9 -->
   - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>:
     - cubeMathType=0: When the input data type is FLOAT16 or BFLOAT16, the matrix multiplication uses FLOAT16/BFLOAT16 input and FLOAT32 output for transmission. When the input is of other data types, no processing is performed.
     - cubeMathType=1: When the input data type is FLOAT32, it is converted to HFLOAT32 for computation. When the input is of other data types, no processing is performed.
@@ -230,15 +233,15 @@ aclnnStatus aclnnInplaceBaddbmm(
     - cubeMathType=3: When the input data type is FLOAT32, it will be converted to HFLOAT32 for computation; when the input is of other data types, no processing is performed.
     - cubeMathType=4: When self, batch1, and batch2 are all FLOAT16 or all BFLOAT16, the batched matrix multiplication and bias addition are computed using FLOAT32 intermediate results. Broadcasting self against the batched matrix multiplication result is supported. The output data type is specified by out.
 
-  <!-- end id8 -->
-  <!-- npu="950" id9 -->
-  - <term>Ascend 950PR&950DT products</term>:
+  <!-- end id9 -->
+  <!-- npu="960,950" id10 -->
+  - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>:
     - cubeMathType=1: When the input data type is FLOAT32, it is converted to HFLOAT32 for computation. When the input is of other data types, no processing is performed.
     - cubeMathType=2: when the input data type is FLOAT32, it is converted to FLOAT16 for computation; when the input is of other data types, no processing is performed.
     - cubeMathType=3: When the input data type is FLOAT32, it will be converted to HFLOAT32 for computation; when the input is of other data types, no processing is performed.
     - No processing is performed when cubeMathType is set to 4.
 
-  <!-- end id9 -->
+  <!-- end id10 -->
 
 - **Return value**
 
@@ -446,29 +449,29 @@ aclnnStatus aclnnInplaceBaddbmm(
     </tr>
   </tbody></table>
 
-  <!-- npu="910,310p" id11 -->
+  <!-- npu="910,310p" id12 -->
   - <term>Atlas training products</term>, <term>Atlas inference products</term>:
     - BFLOAT16 data type is not supported.
     - When the input data type is FLOAT32, cubeMathType=0 is not supported.
     - For cubeMathType=1, when the input data type is FLOAT32, it is converted to FLOAT16 for computation. When the input is of other data types, no processing is performed.
     - cubeMathType=3 is not supported.
     - No processing is performed when cubeMathType is set to 4.
-  <!-- end id11 -->
-  <!-- npu="A3,910b" id12 -->
+  <!-- end id12 -->
+  <!-- npu="A3,910b" id13 -->
   - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>:
     - cubeMathType=1: When the input data type is FLOAT32, it is converted to HFLOAT32 for computation. When the input is of other data types, no processing is performed.
     - cubeMathType=2: When the input data type is FLOAT32, it will be converted to FLOAT16 for computation; when the input is of other data types, no processing is performed.
     - cubeMathType=3: When the input data type is FLOAT32, it will be converted to HFLOAT32 for computation; when the input is of other data types, no processing is performed.
     - cubeMathType=4: When selfRef, batch1, and batch2 are all FLOAT16 or all BFLOAT16, the batched matrix multiplication and bias addition process uses FLOAT32 intermediate results for computation.
-  <!-- end id12 -->
-  <!-- npu="950" id13 -->
-  - <term>Ascend 950PR&950DT products</term>:
+  <!-- end id13 -->
+  <!-- npu="960,950" id14 -->
+  - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>:
     - cubeMathType=1: When the input data type is FLOAT32, it is converted to HFLOAT32 for computation. When the input is of other data types, no processing is performed.
     - cubeMathType=2: When the input data type is FLOAT32, it will be converted to FLOAT16 for computation; when the input is of other data types, no processing is performed.
     - cubeMathType=3: When the input data type is FLOAT32, it will be converted to HFLOAT32 for computation; when the input is of other data types, no processing is performed.
     - No processing is performed when cubeMathType is set to 4.
 
-  <!-- end id13 -->
+  <!-- end id14 -->
 
 - **Return value**
 
@@ -570,16 +573,16 @@ aclnnBaddbmm&aclnnInplaceBaddbmm default to a deterministic implementation.
 - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>: For aclnnBaddbmm, when alpha=1 and beta=1, self is used as the bias input of BatchMatMulV3 for fused computation if the shape of self is (N,) or (B,1,N) (N is the last dimension of batch2 and B is the output batch), or if the output batch is 1 and the shape of self is (1,N) or (1,1,N). Fusion is not applied when cubeMathType=2 (USE_FP16) and batch1 or batch2 is FLOAT or their data types differ, when the output batch is greater than 1 and the batch of batch2 is 1, or when self and out share the same address; in these cases the generic implementation is used with unchanged semantics.
 <!-- end id16 -->
 
-<!-- npu="910,310p" id14 -->
+<!-- npu="910,310p" id15 -->
 - <term>Atlas training products</term>, <term>Atlas inference products</term>: The Cube unit does not support FLOAT32 computation. If the input is FLOAT32, set cubeMathType=1 (ALLOW_FP32_DOWN_PRECISION) to allow the API to cast the input to FLOAT16 for internal computation.
-<!-- end id14 -->
-<!-- npu="A3,910b" id15 -->
+<!-- end id15 -->
+<!-- npu="A3,910b" id17 -->
 - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>:
   - Data type deduction is not supported when one of the two inputs batch1 and batch2 is BFLOAT16 and the other is FLOAT or FLOAT16.
   - In the precision promotion use case, currently only the following is supported: the data types of inputs batch1 and batch2 are both FLOAT16 or BFLOAT16, and the data type of out is FLOAT32.
   - In use cases where self does not need to be broadcast, inputs whose data formats of batch1, batch2, and out are all FRACTAL_NZ are supported. The internal implementation converts the NZ format to ND. Directly using inputs in ND format is recommended.
 
-<!-- end id15 -->
+<!-- end id17 -->
 
 ## Examples
 

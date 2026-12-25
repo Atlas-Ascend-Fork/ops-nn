@@ -2,24 +2,27 @@
 
 ## Applicable Products
 
-<!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT products</term>: Supported
+<!-- npu="960" id1 -->
+- <term>Ascend 960DT products</term>: Supported
 <!-- end id1 -->
-<!-- npu="A3" id2 -->
-- <term>Atlas A3 products</term>: Supported
+<!-- npu="950" id2 -->
+- <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id2 -->
-<!-- npu="910b" id3 -->
-- <term>Atlas A2 products</term>: Supported
+<!-- npu="A3" id3 -->
+- <term>Atlas A3 products</term>: Supported
 <!-- end id3 -->
-<!-- npu="310b" id4 -->
-- <term>Atlas 200I/500 A2 inference products</term>: Not supported
+<!-- npu="910b" id4 -->
+- <term>Atlas A2 products</term>: Supported
 <!-- end id4 -->
-<!-- npu="310p" id5 -->
-- <term>Atlas inference products</term>: Not supported
+<!-- npu="310b" id5 -->
+- <term>Atlas 200I/500 A2 inference products</term>: Not supported
 <!-- end id5 -->
-<!-- npu="910" id6 -->
-- <term>Atlas training products</term>: Not supported
+<!-- npu="310p" id6 -->
+- <term>Atlas inference products</term>: Not supported
 <!-- end id6 -->
+<!-- npu="910" id7 -->
+- <term>Atlas training products</term>: Not supported
+<!-- end id7 -->
 
 ## Function
 
@@ -76,12 +79,12 @@ cann_ops_nn.transpose_batch_mat_mul(
 - Empty tensors are not supported.
 - Both eager mode and TorchAir graph mode are supported. In graph mode, the GE Converter converts the call to the `TransposeBatchMatMul` graph operator. The additional permutations apply to eager/Meta; graph conversion retains its existing range.
 
-<!-- npu="950" id7 -->
-- <term>Ascend 950PR&950DT products</term>:
+<!-- npu="960,950" id8 -->
+- <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>:
   - bias is supported and shared across batches and rows. It requires scale=None and batch_split_factor=1.
   - perm_y=[0,1,2] produces (B,M,N) and requires no scale and batch_split_factor=1. Transposed A [0,2,1] and ND KBN/NBK B [1,0,2]/[1,2,0] require this output layout.
   - ND NBK B uses a contiguous (N,B,K) tensor and perm_x2=[1,2,0].
-<!-- end id7 -->
+<!-- end id8 -->
 
 ## Deterministic Computation
 
@@ -104,14 +107,14 @@ Deterministic computation is supported by default.
   print(y.shape, y.dtype)  # torch.Size([64, 16, 128]) torch.float16
   ```
 
-<!-- npu="950" id8 -->
-- <term>Ascend 950PR&950DT products</term>: Pass shared column bias using x1 and x2 from the example above.
+<!-- npu="960,950" id9 -->
+- <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: Pass shared column bias using x1 and x2 from the example above.
 
   ```python
   bias = torch.randn(N, dtype=torch.float32).npu()
   y_with_bias = cann_ops_nn.transpose_batch_mat_mul(x1, x2, bias=bias)
   ```
-<!-- end id8 -->
+<!-- end id9 -->
 
 - Eager mode with scale (FLOAT16 input, INT8 output):
 

@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id7 -->
+- <term>Ascend 960DT系列产品</term>：支持
+<!-- end id7 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
@@ -171,8 +174,8 @@ aclnnStatus aclnnFlatQuant(
       <td>out（aclTensor*）</td>
       <td>输出</td>
       <td>输出张量，对应公式中的`out`。</td>
-      <td><ul><li>不支持空Tensor。</li><li>数据类型为INT32时，shape的尾轴是入参x尾轴的1/8，其余维度和x一致。</li><li>数据类型为INT4时，shape与入参x一致。</li><li>数据类型为FLOAT4_E2M1时，shape为[M,N1*N2]。</li></ul></td>
-      <td>INT4、INT32、FLOAT4_E2M1</td>
+      <td><ul><li>不支持空Tensor。</li><li>数据类型为INT32时，shape的尾轴是入参x尾轴的1/8，其余维度和x一致。</li><li>数据类型为INT4时，shape与入参x一致。</li><li>数据类型为FLOAT4_E2M1时，shape为[M,N1*N2]。</li><li>数据类型为HIFLOAT4时，shape为[M,N1*N2]。</li></ul></td>
+      <td>INT4、INT32、FLOAT4_E2M1、HIFLOAT4</td>
       <td>ND</td>
       <td>3或2</td>
       <td>√</td>
@@ -181,8 +184,8 @@ aclnnStatus aclnnFlatQuant(
       <td>quantScale（aclTensor*）</td>
       <td>输出</td>
       <td>输出的量化因子，对应公式中的`quantScale`。</td>
-      <td><ul><li>不支持空Tensor。</li><li>量化输出类型为INT4或INT32时，shape为[M]，M与x中M维度一致，数据类型为FLOAT32。</li><li>量化输出类型为FLOAT4_E2M1时，shape为[M,ceildiv(N1*N2,64),2]，数据类型为FLOAT8_E8M0。</li></ul></td>
-      <td>FLOAT32、FLOAT8_E8M0</td>
+      <td><ul><li>不支持空Tensor。</li><li>量化输出类型为INT4或INT32时，shape为[M]，M与x中M维度一致，数据类型为FLOAT32。</li><li>量化输出类型为FLOAT4_E2M1时，shape为[M,ceildiv(N1*N2,64),2]，数据类型为FLOAT8_E8M0。</li><li>量化输出类型为HIFLOAT4时，shape为[M,ceildiv(N1*N2,64),1]，数据类型为HIFLOAT4_SCALE。</li></ul></td>
+      <td>FLOAT32、FLOAT8_E8M0、HIFLOAT4_SCALE</td>
       <td>ND</td>
       <td>1或3</td>
       <td>√</td>
@@ -315,6 +318,14 @@ aclnnStatus aclnnFlatQuant(
   aclnnStatus：返回状态码，具体参见[aclnn返回码](../../../docs/zh/context/aclnn_return_code.md)。
 
 ## 约束说明
+
+<!-- npu="950,A3,910b" id9 -->
+- <term>Ascend 950PR&950DT系列产品</term>、<term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：不支持HIFLOAT4量化输出类型。
+<!-- end id9 -->
+<!-- npu="960" id8 -->
+- <term>Ascend 960DT系列产品</term>：
+  - 当out的数据类型为HIFLOAT4时，x的第二维和第三维必须为16的整数倍。
+<!-- end id8 -->
 
 - 确定性计算：
   - aclnnFlatQuant默认确定性实现。

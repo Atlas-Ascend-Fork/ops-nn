@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product                                                     | Support |
 | :------------------------------------------------------- | :------: |
+| Ascend 960DT products                   |    √     |
 | Ascend 950PR&950DT products                   |    √     |
 | Atlas A3 products |    √     |
 | Atlas A2 products |    √     |
@@ -15,7 +16,7 @@ English | [简体中文](./README.md)
 
 ## Function
 
-- Operator function: Applies a rotation transform to tensor x, then performs an optional clamp operation, and finally performs symmetric dynamic quantization (with the target data type int8 or quint4x2) or MX quantization (with the target data type of the FLOAT4 class or FLOAT8 class).
+- Operator function: Applies a rotation transform to tensor x, then performs an optional clamp operation, and finally performs symmetric dynamic quantization (with the target data type int8 or quint4x2) or MX quantization (with the target data type of the FLOAT4 class or FLOAT8 class). HIFLOAT4 quantized output is supported only on Ascend 960DT products.
 - Formula:
   1. Rotation transform
 
@@ -49,7 +50,7 @@ English | [简体中文](./README.md)
         y_{i,j} = \frac{Y_{i,j}}{s_i}
         $$
 
-    - <term>Ascend 950PR&950DT products</term>: MX quantization
+    - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: MX quantization
 
       - Scenario 1, when scaleAlg is 0:
         - Groups the input x along the axis dimension into groups of k = 32 values. A group of k values $\{\{V_i\}_{i=1}^{k}\}$ is dynamically quantized to $\{mxscale1, \{P_i\}_{i=1}^{k}\}$, where k = 32.
@@ -186,15 +187,15 @@ English | [简体中文](./README.md)
     <tr>
       <td>yOut</td>
       <td>Output</td>
-      <td>Output tensor after quantization.</td>
-      <td>INT8, INT4, FLOAT4_E2M1, FLOAT8_E4M3FN, FLOAT8_E5M2</td>
+      <td>Output tensor after quantization. When the data type is HIFLOAT4, only Ascend 960DT products are supported.</td>
+      <td>INT8, INT4, FLOAT4_E2M1, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT4</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>scaleOut</td>
       <td>Output</td>
-      <td>Scale coefficient computed by dynamic quantization.</td>
-      <td>FLOAT32, FLOAT8_E8M0</td>
+      <td>Scale coefficient computed by dynamic quantization. When the data type of yOut is HIFLOAT4, the shape is (*, CeilDiv(N,64), 1) and the data type is HIFLOAT4_SCALE.</td>
+      <td>FLOAT32, FLOAT8_E8M0, HIFLOAT4_SCALE</td>
       <td>ND</td>
     </tr>
     <tr>
@@ -251,12 +252,12 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
-- <term>Ascend 950PR&950DT products</term>:
+- <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>:
   - The shape of x is (*, N) with dimensions in the range [1, 7]; the shape of rotation is (K, K) or (N/K, K, K) with dimensions in the range [2, 3]. In the current version, K supports only 32, 64, 128, and 256.
   - The length (N) of the last dimension of x must be an integer multiple of K.
-  - The output type of yOut is FLOAT4_E2M1, FLOAT8_E4M3FN, or FLOAT8_E5M2, and its shape is the same as x.
+  - The output type of yOut is FLOAT4_E2M1, FLOAT8_E4M3FN, FLOAT8_E5M2, or HIFLOAT4 (HIFLOAT4 is supported only on Ascend 960DT products), and its shape is the same as x.
   - x and rotation must have the same data type.
-  - The shape of scaleOut must be (*, CeilDiv(N,64), 2), and its data type is FLOAT8_E8M0.
+  - The shape of scaleOut must be (*, CeilDiv(N,64), 2), and its data type is FLOAT8_E8M0; when the data type of yOut is HIFLOAT4, the shape is (*, CeilDiv(N,64), 1) and the data type is HIFLOAT4_SCALE.
   - alpha is an optional input. When it is not a null pointer, its shape is (1,), its data type is BFLOAT16, and its valid value range is (0.0, 1.0). No clamp processing is performed if a null pointer is passed in or the value is outside the valid range.
   - Currently, axis supports only -1 or D-1, where D is the number of dimensions of the shape of x.
   - roundMode supports "rint", "round", and "floor". When a null pointer is passed in, the "rint" mode is used. When the data type of yOut is FLOAT8_E4M3FN or FLOAT8_E5M2, roundMode supports only "rint".
@@ -270,6 +271,11 @@ English | [简体中文](./README.md)
     - The values of group_list must satisfy the following conditions; otherwise the correctness of the output cannot be guaranteed:
       - When group_list_type is 0, group_list must be a non-negative, monotonically non-decreasing sequence, representing the cumsum result (cumulative sum) of the size of each group after grouping. The last value must be less than or equal to the first dimension of the tensor in x.
       - When group_list_type is 1, group_list must be a non-negative sequence, representing the size of each group after grouping. The sum of the values must be less than or equal to the first dimension of the tensor in x.
+
+- <term>Ascend 960DT products</term>:
+  - yOut supports HIFLOAT4 output with the same shape as x; in this case, scaleOut has data type HIFLOAT4_SCALE and shape (*, CeilDiv(N,64), 1).
+  - For HIFLOAT4 output, alpha can only be a null pointer, scaleAlg supports only 0, roundMode supports only "rint", and dstTypeMax supports only 0.0.
+  - For HIFLOAT4 output, K of rotation supports only 64, 128, and 256; in grouped scenarios, group_list must be in ND format.
 
 - <term>Atlas A3 products</term> and <term>Atlas A2 products</term>:
   - group_list supports only nullptr.

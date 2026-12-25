@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id11 -->
+- <term>Ascend 960DT系列产品</term>：支持
+<!-- end id11 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
@@ -56,7 +59,7 @@ x, rotation, *, alpha=None, dst_dtype=None, axis=-1, round_mode="rint", scale_al
 | x | Tensor | 必选 | 待旋转量化的输入张量。 | torch.float16、torch.bfloat16 | (*, N)或(M, N) |
 | rotation | Tensor | 必选 | 旋转矩阵，数据类型与x一致。 | torch.float16、torch.bfloat16 | (K, K)或(N/K, K, K)或(E, K, K)或(E, N/K, K, K) |
 | alpha | Tensor | 可选 | 裁剪系数，用于控制旋转结果的clamp范围。默认值None，表示不执行clamp。 | torch.bfloat16 | (1,) |
-| dst_dtype | int | 可选 | 指定量化目标类型。支持torch.int8、torch.quint4x2、torch_npu.float4_e2m1fn_x2、torch.float8_e5m2和torch.float8_e4m3fn。默认值None，按torch.int8处理。 | - | - |
+| dst_dtype | int | 可选 | 指定量化目标类型。支持torch.int8、torch.quint4x2、torch_npu.float4_e2m1fn_x2、torch.float8_e5m2、torch.float8_e4m3fn以及HIFLOAT4（dst_dtype=298）。默认值None，按torch.int8处理。 | - | - |
 | axis | int | 可选 | 量化轴，只支持-1或x.dim()-1。默认值-1。 | - | - |
 | round_mode | str | 可选 | 量化结果的取整方式，支持rint、round、floor。默认值rint。 | - | - |
 | scale_alg | int | 可选 | 缩放因子计算方法。默认值0。 | - | - |
@@ -69,13 +72,13 @@ x, rotation, *, alpha=None, dst_dtype=None, axis=-1, round_mode="rint", scale_al
 
 | 输出名 | 输出类型 | 可选/必选 | 描述 | 数据类型 | 维度(shape) |
 | --- | --- | --- | --- | --- | --- |
-| y | Tensor | 必选 | 输出的量化结果。FP4场景使用torch.uint8承载打包编码，每字节存储两个FP4值，查看实际值需自行解包；其他场景的数据类型根据dst_dtype决定。数据格式支持ND。 | torch.int8、torch.int32、torch.uint8、torch.float8_e5m2、torch.float8_e4m3fn | INT8为(M, N)；INT4为(M, N/8)；FP4为(*, N/2)；FP8为(*, N) |
-| scale | Tensor | 必选 | 输出的缩放因子。当dst_dtype为MX类型时，scale的数据类型为torch.float8_e8m0fnu，对应底层ACL的FLOAT8_E8M0类型；当dst_dtype为INT8或INT4类型时，scale为torch.float32类型的pertoken缩放因子。 | torch.float32、torch.float8_e8m0fnu | pertoken量化时为(M,)；MX量化时为(*, ceil(N/64), 2) |
+| y | Tensor | 必选 | 输出的量化结果。FP4/HIFLOAT4场景使用torch.uint8承载打包编码，每字节存储两个FP4值，查看实际值需自行解包；其他场景的数据类型根据dst_dtype决定。数据格式支持ND。 | torch.int8、torch.int32、torch.uint8、torch.float8_e5m2、torch.float8_e4m3fn | INT8为(M, N)；INT4为(M, N/8)；FP4/HIFLOAT4为(*, N/2)；FP8为(*, N) |
+| scale | Tensor | 必选 | 输出的缩放因子。当dst_dtype为MX类型时，scale的数据类型为torch.float8_e8m0fnu，对应底层ACL的FLOAT8_E8M0类型；当dst_dtype为INT8或INT4类型时，scale为torch.float32类型的pertoken缩放因子；当dst_dtype为HIFLOAT4时，scale为torch.float32类型，对应底层ACL的HIFLOAT4_SCALE类型。 | torch.float32、torch.float8_e8m0fnu | pertoken量化时为(M,)；MX量化时为(*, ceil(N/64), 2)；HIFLOAT4量化时为(*, ceil(N/64), 1) |
 
 ## 约束说明
 
-<!-- npu="950" id9 -->
-- <term>Ascend 950PR&950DT系列产品</term>：
+<!-- npu="960,950" id9 -->
+- <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：
   - group_list支持传入None。
   - group_list不为None时：
     - group_list_type必须从[0, 1]中取值。
@@ -88,7 +91,7 @@ x, rotation, *, alpha=None, dst_dtype=None, axis=-1, round_mode="rint", scale_al
   - K值仅支持取32、64、128、256。
   - x最后一维的长度(N)必须是K的整数倍。
   - 当dst_dtype为torch_npu.float4_e2m1fn_x2时，输入x最后一维的长度(N)必须同时可被2整除。
-  - dst_dtype支持torch_npu.float4_e2m1fn_x2、torch.float8_e4m3fn或torch.float8_e5m2。
+  - dst_dtype支持torch_npu.float4_e2m1fn_x2、torch.float8_e4m3fn、torch.float8_e5m2。
   - x和rotation的数据类型必须相同，必须同时为torch.bfloat16或torch.float16。
   - rotation最后两维的长度必须一致。
   - scale的shape为(*, ceil(N/64), 2)，维度支持2-8，返回的Tensor数据类型为torch.float8_e8m0fnu，对应底层ACL的FLOAT8_E8M0类型。
@@ -123,6 +126,18 @@ x, rotation, *, alpha=None, dst_dtype=None, axis=-1, round_mode="rint", scale_al
   - K的范围为[16, 1024]。
   - scale的shape仅支持1维。
 <!-- end id10 -->
+<!-- npu="950,A3,910b" id13 -->
+- <term>Ascend 950PR&950DT系列产品</term>、<term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：不支持HIFLOAT4（dst_dtype=298）。
+<!-- end id13 -->
+<!-- npu="960" id12 -->
+- <term>Ascend 960DT系列产品</term>：
+  - 当dst_dtype为HIFLOAT4（dst_dtype=298）时，K仅支持64、128、256。
+  - 当dst_dtype为HIFLOAT4时，scale的shape为(*, ceil(N/64), 1)，返回的Tensor数据类型为torch.float32，对应底层ACL的HIFLOAT4_SCALE类型。
+  - 当dst_dtype为HIFLOAT4时，group_list的数据格式必须为ND。
+  - 当dst_dtype为HIFLOAT4时，alpha必须为None。
+  - 当dst_dtype为HIFLOAT4时，round_mode仅支持"rint"。
+  - 当dst_dtype为HIFLOAT4时，scale_alg仅支持0。
+<!-- end id12 -->
 
 ## 确定性计算
 

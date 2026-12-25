@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product | Support |
 | ---- | :----:|
+|Ascend 960DT products|√|
 |Ascend 950PR&950DT products|√|
 |Atlas A3 products|√|
 |Atlas A2 products|√|
@@ -76,7 +77,7 @@ English | [简体中文](./README.md)
 - Atlas inference products: Only the FLOAT16 data format is supported, and input b supports only the FRACTAL_NZ format.
 - Atlas A2 products: The FRACTAL_NZ format is not supported, and bias does not support the BFLOAT16 data format.
 - Atlas A3 products: The FRACTAL_NZ format is not supported, and bias does not support the BFLOAT16 data format.
-- Ascend 950PR&950DT products: Only input b supports the FRACTAL_NZ format. When inputs a/b are fp32/2d/nd and hf32 is not enabled, the fp32 vector high-precision mode is enabled by default. To switch to the fp32 cube high-performance mode, see
+- Ascend 950PR&950DT products and Ascend 960DT products: Only input b supports the FRACTAL_NZ format. When inputs a/b are fp32/2d/nd and hf32 is not enabled, the fp32 vector high-precision mode is enabled by default. To switch to the fp32 cube high-performance mode, see
 [MatmulV3 FP32 Precision Configuration](docs/MatmulV3Fp32Precision_en.md)
 
 - KirinX90/Kirin9030 processor series products: FLOAT16 is supported.

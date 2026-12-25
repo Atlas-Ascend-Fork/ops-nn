@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>  |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
@@ -15,7 +16,7 @@ English | [简体中文](./README.md)
 
 ## Function
 
-- Operator function: this fused operator performs two small matrix multiplications on the input matrix x at one time, that is, it right-multiplies the input matrix by kroneckerP2 and left-multiplies it by kroneckerP1, and then quantizes the matrix multiplication result. Currently, the pertoken and pergroup quantization modes are supported, corresponding to the INT4 and float4_e2m1 quantized output types respectively.
+- Operator function: this fused operator performs two small matrix multiplications on the input matrix x at one time, that is, it right-multiplies the input matrix by kroneckerP2 and left-multiplies it by kroneckerP1, and then quantizes the matrix multiplication result. Currently, the pertoken and pergroup quantization modes are supported, corresponding to the INT4 and float4_e2m1 quantized output types respectively; Ascend 960DT products additionally support the HIFLOAT4 quantization output type.
 
 - Matrix multiplication formula:
 
@@ -127,7 +128,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>dst_dtype</td>
       <td>Optional attribute</td>
-      <td><ul><li>Controls the quantization mode. The value DT_FLOAT4_E2M1 indicates the pergroup quantization mode, and the value DT_INT32 indicates the pertoken quantization mode.</li><li>The default value is DT_INT4.</li></ul></td>
+      <td><ul><li>Controls the quantization mode. The value DT_FLOAT4_E2M1 indicates the pergroup quantization mode, the value DT_INT32 indicates the pertoken quantization mode, and the value DT_HIFLOAT4 indicates the HIFLOAT4 quantization mode (supported only on Ascend 960DT products).</li><li>The default value is DT_INT4.</li></ul></td>
       <td>INT</td>
       <td>-</td>
     </tr>
@@ -148,23 +149,25 @@ English | [简体中文](./README.md)
     <tr>
       <td>out</td>
       <td>Output</td>
-      <td>Output tensor, corresponding to `out` in the formula. When the data type is INT4, the shape is consistent with the input parameter `x`. When the data type is INT32, the shape is [M,N1,N2/8]. When the data type is FLOAT4_E2M1, the shape is [M,N1*N2].</td>
-      <td>INT4, INT32, FLOAT4_E2M1</td>
+      <td>Output tensor, corresponding to `out` in the formula. When the data type is INT4, the shape is consistent with the input parameter `x`. When the data type is INT32, the shape is [M,N1,N2/8]. When the data type is FLOAT4_E2M1, the shape is [M,N1*N2]. When the data type is HIFLOAT4, the shape is [M,N1*N2], supported only on Ascend 960DT products.</td>
+      <td>INT4, INT32, FLOAT4_E2M1, HIFLOAT4</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>quant_scale</td>
       <td>Output</td>
-      <td>Output quantization factor, corresponding to `quantScale` in the formula. When the output type is FLOAT, the shape is [M], where M is consistent with the M dimension in `x`. When the output type is FLOAT8_E8M0, the shape is [M,ceilDiv(N1*N2,64),2].</td>
-      <td>FLOAT32, FLOAT8_E8M0</td>
+      <td>Output quantization factor, corresponding to `quantScale` in the formula. When the output type is FLOAT, the shape is [M], where M is consistent with the M dimension in `x`. When the output type is FLOAT8_E8M0, the shape is [M,ceilDiv(N1*N2,64),2]. When the output type is HIFLOAT4_SCALE, the shape is [M,ceilDiv(N1*N2,64),1], supported only on Ascend 960DT products.</td>
+      <td>FLOAT32, FLOAT8_E8M0, HIFLOAT4_SCALE</td>
       <td>ND</td>
     </tr>
   </tbody></table>
 
 ## Constraints
 
+- <term>Ascend 960DT products</term>:
+  - When the data type of out is HIFLOAT4, the second and third dimensions of x must be multiples of 16.
 - The parameters group_list and group_list_type must satisfy the following constraints:
-  - <term>Ascend 950PR&950DT products</term>:
+  - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>:
     - group_list supports only nullptr.
   - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>:
     - When group_list is not nullptr:

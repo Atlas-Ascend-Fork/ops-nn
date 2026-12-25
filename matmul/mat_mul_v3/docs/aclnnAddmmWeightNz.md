@@ -2,24 +2,27 @@
 
 ## 产品支持情况
 
-<!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT系列产品</term>：支持
+<!-- npu="960" id1 -->
+- <term>Ascend 960DT系列产品</term>：支持
 <!-- end id1 -->
-<!-- npu="A3" id2 -->
-- <term>Atlas A3系列产品</term>：支持
+<!-- npu="950" id2 -->
+- <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id2 -->
-<!-- npu="910b" id3 -->
-- <term>Atlas A2系列产品</term>：支持
+<!-- npu="A3" id3 -->
+- <term>Atlas A3系列产品</term>：支持
 <!-- end id3 -->
-<!-- npu="310b" id4 -->
-- <term>Atlas 200I/500 A2推理产品</term>：不支持
+<!-- npu="910b" id4 -->
+- <term>Atlas A2系列产品</term>：支持
 <!-- end id4 -->
-<!-- npu="310p" id5 -->
-- <term>Atlas推理系列产品</term>：不支持
+<!-- npu="310b" id5 -->
+- <term>Atlas 200I/500 A2推理产品</term>：不支持
 <!-- end id5 -->
-<!-- npu="910" id6 -->
-- <term>Atlas训练系列产品</term>：不支持
+<!-- npu="310p" id6 -->
+- <term>Atlas推理系列产品</term>：不支持
 <!-- end id6 -->
+<!-- npu="910" id7 -->
+- <term>Atlas训练系列产品</term>：不支持
+<!-- end id7 -->
 
 ## 功能说明
 
@@ -190,20 +193,20 @@ aclnnStatus aclnnAddmmWeightNz(
     </tr>
   </tbody></table>
 
-  <!-- npu="A3,910b" id7 -->
+  <!-- npu="A3,910b" id8 -->
   - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：
       - cubeMathType=1对FLOAT16和BFLOAT16输入不生效。
       - cubeMathType=2，当mat1和mat2均为BFLOAT16时，该选项不生效。
       - cubeMathType=3，当mat1和mat2同为FLOAT16或同为BFLOAT16时，该选项不生效。
       - cubeMathType=4，当self、mat1和mat2均为FLOAT16或均为BFLOAT16时，矩阵乘与bias相加过程使用FLOAT32中间结果计算，支持self相对矩阵乘结果进行broadcast，输出数据类型由out指定。
-  <!-- end id7 -->
-  <!-- npu="950" id8 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：
+  <!-- end id8 -->
+  <!-- npu="960,950" id9 -->
+  - <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：
       - cubeMathType=1对FLOAT16和BFLOAT16输入不生效。
       - cubeMathType=2，当mat1和mat2均为BFLOAT16时，该选项不生效。
       - cubeMathType=3，当mat1和mat2同为FLOAT16或同为BFLOAT16时，该选项不生效。
       - cubeMathType=4，当输入数据类型为FLOAT16/BFLOAT16时，addmm过程会升精度计算，该情况下当前不支持输入self与matmul计算结果矩阵做broadcast。
-  <!-- end id8 -->
+  <!-- end id9 -->
 
 - **返回值**
 
@@ -247,8 +250,8 @@ aclnnStatus aclnnAddmmWeightNz(
       </tbody>
       </table>
 
-<!-- npu="950" id11 -->
-- <term>Ascend 950PR&950DT系列产品</term>：cubeMathType不在[0, 4]范围内时，第一段接口返回ACLNN_ERR_PARAM_INVALID。
+<!-- npu="960,950" id11 -->
+- <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：cubeMathType不在[0, 4]范围内时，第一段接口返回ACLNN_ERR_PARAM_INVALID。
 <!-- end id11 -->
 
 ## aclnnAddmmWeightNz
@@ -300,8 +303,8 @@ aclnnStatus aclnnAddmmWeightNz(
 
 - 确定性说明：aclnnAddmmWeightNz默认确定性实现。
 
-<!-- npu="950" id10 -->
-- <term>Ascend 950PR&950DT系列产品</term>：
+<!-- npu="960,950" id12 -->
+- <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：
   - 当mat1和mat2的数据类型同为FLOAT16或同为BFLOAT16时，计算精度如下：
     - self为一维Tensor：
       - out的数据类型为FLOAT32时，MatMul使用FLOAT32累加，beta×self、alpha×(mat1@mat2)以及两部分相加的中间结果均使用FLOAT32，最终结果以FLOAT32写入out。
@@ -313,7 +316,7 @@ aclnnStatus aclnnAddmmWeightNz(
       - out的数据类型为FLOAT16或BFLOAT16且cubeMathType不为4时，中间结果不会转换为FLOAT32。
       - self的shape为[1, n]且alpha=1、beta=1时，self直接作为MatMul的bias输入，加法在MatMul内部完成。
 
-<!-- end id10 -->
+<!-- end id12 -->
 
 - 不支持mat1与mat2两个输入中一个输入为BFLOAT16，另一个输入为FLOAT或者FLOAT16的数据类型推导。
 - 不支持mat2最后两根轴其中一根轴为1，即k=1或者n=1。

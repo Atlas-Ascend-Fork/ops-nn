@@ -34,6 +34,9 @@ Atlas A2 products
 Atlas A3 products
 <!-- end id3 -->
 
-<!-- npu="950" id4 -->
-Ascend 950PR&950DT products
+<!-- npu="960" id4 -->
+Ascend 960DT products
 <!-- end id4 -->
+<!-- npu="950" id5 -->
+Ascend 950PR&950DT products
+<!-- end id5 -->

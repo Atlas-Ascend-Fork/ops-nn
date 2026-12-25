@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product | Support |
 | ---- | :----:|
+|Ascend 960DT products|√|
 |Ascend 950PR&950DT products|√|
 |Atlas A3 products|√|
 |Atlas A2 products|√|
@@ -76,7 +77,7 @@ English | [简体中文](./README.md)
 
 - Atlas A2 products and Atlas A3 products: bias does not support the BFLOAT16 data format.
 - Atlas inference products: only the FLOAT16 data format is supported, and the input mat2 supports only the FRACTAL_NZ format.
-- Ascend 950PR&950DT products: only the input mat2 supports the FRACTAL_NZ format.
+- Ascend 950PR&950DT products and Ascend 960DT products: only the input mat2 supports the FRACTAL_NZ format.
 - Kirin X90/Kirin 9030 processor series products: BFLOAT16 and FLOAT32 are not supported.
 
 ## Constraints

@@ -2,24 +2,27 @@
 
 ## Applicable Products
 
-<!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT products</term>: Supported
+<!-- npu="960" id1 -->
+- <term>Ascend 960DT products</term>: Supported
 <!-- end id1 -->
-<!-- npu="A3" id2 -->
-- <term>Atlas A3 products</term>: Supported
+<!-- npu="950" id2 -->
+- <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id2 -->
-<!-- npu="910b" id3 -->
-- <term>Atlas A2 products</term>: Supported
+<!-- npu="A3" id3 -->
+- <term>Atlas A3 products</term>: Supported
 <!-- end id3 -->
-<!-- npu="310b" id4 -->
-- <term>Atlas 200I/500 A2 inference products</term>: Not supported
+<!-- npu="910b" id4 -->
+- <term>Atlas A2 products</term>: Supported
 <!-- end id4 -->
-<!-- npu="310p" id5 -->
-- <term>Atlas inference products</term>: Supported
+<!-- npu="310b" id5 -->
+- <term>Atlas 200I/500 A2 inference products</term>: Not supported
 <!-- end id5 -->
-<!-- npu="910" id6 -->
-- <term>Atlas training products</term>: Not supported
+<!-- npu="310p" id6 -->
+- <term>Atlas inference products</term>: Supported
 <!-- end id6 -->
+<!-- npu="910" id7 -->
+- <term>Atlas training products</term>: Not supported
+<!-- end id7 -->
 
 ## Function
 
@@ -68,15 +71,15 @@ REG_OP(MatMulV3)
 | offset_x | Mandatory attribute | Quantization offset of the left matrix x1. | Reserved parameter, currently not supported. The default value is 0. | Int | - | - |
 | opImplMode | Mandatory attribute | Operator implementation mode. | The default value is 0x1 (default). Supported values: 0x1 (default, default mode), 0x2 (high_performance, high-performance mode), 0x4 (high_precision, high-precision mode), 0x8 (super_performance, super-high-performance mode), 0x10 (support_of_bound_index), 0x20 (enable_float_32_execution, FLOAT32 execution), 0x40 (enable_hi_float_32_execution, HF32 execution). | Int | - | - |
 
-<!-- npu="950" id7 -->
-- <term>Ascend 950PR&950DT products</term>: only x2 supports the FRACTAL_NZ format.
-<!-- end id7 -->
-<!-- npu="A3,910b" id8 -->
-- <term>Atlas A3 products</term> and <term>Atlas A2 products</term>: the FRACTAL_NZ format is not supported, and bias does not support the BFLOAT16 data type.
+<!-- npu="960,950" id8 -->
+- <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: only x2 supports the FRACTAL_NZ format.
 <!-- end id8 -->
-<!-- npu="310p" id9 -->
-- <term>Atlas inference products</term>: only the FLOAT16 data type is supported, and x2 supports only the FRACTAL_NZ format.
+<!-- npu="A3,910b" id9 -->
+- <term>Atlas A3 products</term> and <term>Atlas A2 products</term>: the FRACTAL_NZ format is not supported, and bias does not support the BFLOAT16 data type.
 <!-- end id9 -->
+<!-- npu="310p" id10 -->
+- <term>Atlas inference products</term>: only the FLOAT16 data type is supported, and x2 supports only the FRACTAL_NZ format.
+<!-- end id10 -->
 
 ## Constraints
 
@@ -84,9 +87,9 @@ REG_OP(MatMulV3)
 - Empty tensors are supported, and bias is not supported in empty tensor scenarios.
 - Contiguous tensors are supported, and [non-contiguous tensors](../../../docs/en/context/non_contiguous_tensor.md) support only the transposition scenario.
 - x1 and x2 must satisfy the data type [deduction relationship](../../../docs/en/context/deduction_relationship.md).
-<!-- npu="A3,910b" id10 -->
+<!-- npu="A3,910b" id11 -->
 - <term>Atlas A2 products</term> and <term>Atlas A3 products</term>: type deduction with the two inputs being BFLOAT16 and FLOAT16, or BFLOAT16 and FLOAT32, is not supported.
-<!-- end id10 -->
+<!-- end id11 -->
 
 ## Invocation Sample
 

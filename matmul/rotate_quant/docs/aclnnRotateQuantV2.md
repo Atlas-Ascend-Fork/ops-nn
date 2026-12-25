@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id12 -->
+- <term>Ascend 960DT系列产品</term>：支持
+<!-- end id12 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
@@ -67,8 +70,8 @@
         $$
 
     <!-- end id7 -->
-    <!-- npu="950" id8 -->
-    - <term>Ascend 950PR&950DT系列产品</term>：MX量化
+    <!-- npu="960,950" id8 -->
+    - <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：MX量化
 
       - 场景1，当scaleAlg为0时：
         - 将输入x在axis维度上按k = 32个数分组，一组k个数 $\{\{V_i\}_{i=1}^{k}\}$ 动态量化为 $\{mxscale1, \{P_i\}_{i=1}^{k}\}$，k = 32。
@@ -319,7 +322,7 @@ aclnnStatus aclnnRotateQuantV2(
       <td>输出</td>
       <td>量化后的输出张量</td>
       <td>输出Tensor需预先分配。yOut的数据类型即为量化输出类型（y_dtype），torch单算子调用时通过参数传入，aclnn调用时无需单独传入y_dtype参数，通过yOut获取dtype即可。</td>
-      <td>FLOAT4_E2M1、FLOAT8_E4M3FN、FLOAT8_E5M2、INT8、INT32</td>
+      <td>FLOAT4_E2M1、FLOAT8_E4M3FN、FLOAT8_E5M2、HIFLOAT4、INT8、INT32</td>
       <td>ND</td>
       <td>1-7</td>
       <td>√</td>
@@ -328,8 +331,8 @@ aclnnStatus aclnnRotateQuantV2(
       <td>scaleOut(aclTensor*)</td>
       <td>输出</td>
       <td>动态量化计算出的缩放系数</td>
-      <td>输出Tensor需预先分配。</td>
-      <td>FLOAT8_E8M0、FLOAT</td>
+      <td>输出Tensor需预先分配。当yOut的数据类型为HIFLOAT4时，shape为(*, CeilDiv(N,64), 1)，数据类型为HIFLOAT4_SCALE。</td>
+      <td>FLOAT8_E8M0、HIFLOAT4_SCALE、FLOAT</td>
       <td>ND</td>
       <td>1-8</td>
       <td>√</td>
@@ -434,8 +437,8 @@ aclnnStatus aclnnRotateQuantV2(
 
 ## 约束说明
 
-<!-- npu="950" id9 -->
-- <term>Ascend 950PR&950DT系列产品</term>：
+<!-- npu="960,950" id9 -->
+- <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：
   - groupList支持传入nullptr。
   - groupList不为nullptr时：
     - groupListType必须从[0, 1]中取值。
@@ -459,6 +462,15 @@ aclnnStatus aclnnRotateQuantV2(
   - dstTypeMax：当scaleAlg = 2时dstTypeMax必须在[6.0, 12.0]范围内，其余场景仅支持0.0。
   - trans目前只支持false。
 <!-- end id9 -->
+<!-- npu="950,A3,910b" id14 -->
+- <term>Ascend 950PR&950DT系列产品</term>、<term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：不支持HIFLOAT4量化输出。
+<!-- end id14 -->
+<!-- npu="960" id13 -->
+- <term>Ascend 960DT系列产品</term>：
+  - 当yOut的数据类型为HIFLOAT4时，shape与x相同；此时scaleOut数据类型为HIFLOAT4_SCALE，shape为(*, CeilDiv(N,64), 1)。
+  - 当yOut的数据类型为HIFLOAT4时，alpha仅支持传入空指针，scaleAlg仅支持0，roundMode仅支持"rint"，dstTypeMax仅支持0.0。
+  - 当yOut的数据类型为HIFLOAT4时，rotation的K仅支持64、128、256；分组场景下groupList的数据格式必须为ND。
+<!-- end id13 -->
 <!-- npu="A3,910b" id10 -->
 - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：
   - groupList仅支持传入nullptr。
@@ -589,7 +601,7 @@ int main()
                        [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
         const bool isInt = soc.rfind("ascend910b", 0) == 0 || soc.rfind("ascend910_93", 0) == 0;
         const bool isMx = soc.rfind("ascend950", 0) == 0 || soc.rfind("ascend350", 0) == 0 ||
-                          soc.rfind("ascend960dt", 0) == 0 || soc.rfind("ascend960pr", 0) == 0;
+                          soc.rfind("ascend960dt", 0) == 0;
         if (!isInt && !isMx) {
             throw std::runtime_error("Unsupported SOC for this example: " + std::string(socName));
         }

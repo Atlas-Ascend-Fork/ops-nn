@@ -4,24 +4,27 @@
 
 ## Applicable Products
 
-<!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT products</term>: Supported
+<!-- npu="960" id1 -->
+- <term>Ascend 960DT products</term>: Supported
 <!-- end id1 -->
-<!-- npu="A3" id2 -->
-- <term>Atlas A3 products</term>: Supported
+<!-- npu="950" id2 -->
+- <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id2 -->
-<!-- npu="910b" id3 -->
-- <term>Atlas A2 products</term>: Supported
+<!-- npu="A3" id3 -->
+- <term>Atlas A3 products</term>: Supported
 <!-- end id3 -->
-<!-- npu="310b" id4 -->
-- <term>Atlas 200I/500 A2 inference products</term>: Not supported
+<!-- npu="910b" id4 -->
+- <term>Atlas A2 products</term>: Supported
 <!-- end id4 -->
-<!-- npu="310p" id5 -->
-- <term>Atlas inference products</term>: Not supported
+<!-- npu="310b" id5 -->
+- <term>Atlas 200I/500 A2 inference products</term>: Not supported
 <!-- end id5 -->
-<!-- npu="910" id6 -->
-- <term>Atlas training products</term>: Not supported
+<!-- npu="310p" id6 -->
+- <term>Atlas inference products</term>: Not supported
 <!-- end id6 -->
+<!-- npu="910" id7 -->
+- <term>Atlas training products</term>: Not supported
+<!-- end id7 -->
 
 ## Function
 
@@ -88,18 +91,23 @@ cann_ops_nn.fused_matmul(
 
 - For all fusion modes that support bias, the shape of bias must be (N,) or (1, N), where N is the last dimension of the logical shape of x2. The data type of bias must be consistent with the matrix input or be FLOAT32. When bias is passed in, the K axis of the matrix multiplication must be greater than 0.
 - For GELU (gelu_erf, gelu_tanh) and Sigmoid (sigmoid), the computation order is to first perform matrix multiplication and add bias, then apply the activation element-wise. When bias is not passed in, no bias is added.
-- When fused_op_type="sigmoid", only Ascend 950PR&950DT products are supported. x, x2, and the output must be 2D. The data type must be torch.float16 for all or torch.bfloat16 for all. The shape of x is (M, K), the shape of x2 is (K, N), and the shape of the output is (M, N). M, N, and K must all be greater than 0. x3 must be None. alpha and beta can only be None or 1.
-<!-- npu="A3,910b" id7 -->
+<!-- npu="960,950" id9 -->
+- When fused_op_type="sigmoid", only Ascend 960DT products and Ascend 950PR&950DT products are supported. x, x2, and the output must be 2D. The data type must be torch.float16 for all or torch.bfloat16 for all. The shape of x is (M, K), the shape of x2 is (K, N), and the shape of the output is (M, N). M, N, and K must all be greater than 0. x3 must be None. alpha and beta can only be None or 1.
+<!-- end id9 -->
+<!-- npu="960,950" id10 -->
+- When fused_op_type="mul", or when fused_op_type="add" and both alpha and beta are None or 1, only <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term> are supported.
+<!-- end id10 -->
+<!-- npu="A3,910b" id8 -->
 - <term>Atlas A2 products</term> and <term>Atlas A3 products</term> only support ND input with fused_op_type="relu". The data type is float16, bfloat16, or float32. For float32, KEEP_DTYPE defaults to true FP32. When torch.npu.matmul.allow_hf32 is enabled, HF32 is used. The formula is y = relu(x @ x2 + bias).
-<!-- end id7 -->
+<!-- end id8 -->
 
 - This API currently supports calls in single-operator mode.
 - x, x2, bias, and x3 must be NPU tensors. None can be passed in for optional tensors.
 - The data types of x and x2 must be consistent, and their shapes must satisfy the matrix multiplication relationship. In multi-dimensional scenarios, the batch dimensions of x and x2 must be consistent. Batch axis broadcast is not supported, except for the following relu shared-x2 scenario.
 - If a leading batch axis of x, x2, or x3 is produced by expand (the axis has stride 0 and a length greater than 1, that is, single-batch data expanded to multiple batches), the underlying implementation does not support this broadcast, while the aclnn API converts the input into a contiguous tensor through Contiguous before computation. When the batch count or matrix dimensions are large, this materialization takes extra memory and may cause OOM. Ensure that the data of each batch axis is stored independently.
-<!-- npu="950" -->
-- When fused_op_type="relu", the scenario where x is 3-8 dimensions, x is not transposed, and all batch axes of x2 are 1 (including x2 being 2D) is supported. In this case, the number of dimensions of x and x2 can be different. The output shape is determined by the batch axis broadcast rule of MatMul. The product of all batch axes of x and the M axis length must not exceed INT32_MAX.
-<!-- end -->
+<!-- npu="960,950" id11 -->
+- <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term>: When fused_op_type="relu", the scenario where x is 3-8 dimensions, x is not transposed, and all batch axes of x2 are 1 (including x2 being 2D) is supported. In this case, the number of dimensions of x and x2 can be different. The output shape is determined by the batch axis broadcast rule of MatMul. The product of all batch axes of x and the M axis length must not exceed INT32_MAX.
+<!-- end id11 -->
 - When x is torch.float16 or torch.bfloat16, the data type of bias must be the same as that of x or torch.float32. When x is torch.float32, bias must be torch.float32.
 - When fused_op_type is "add" or "mul", the data type of x3 must be the same as that of x.
 - When fused_op_type is "add" or "mul", in BMM (3D) use cases, x3 supports 2-3 dimensions. A 2D x3 can be broadcast as a matrix for a 3D output, and the batch axis of a 3D x3 must be the same as that of y or 1.

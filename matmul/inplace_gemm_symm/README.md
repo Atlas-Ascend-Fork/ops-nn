@@ -25,7 +25,7 @@
 
   `side`仅支持`"left"`（A<sub>sym</sub>在左，`"right"`暂不支持）；`fill_mode`为`"up"`（默认）/`"low"`，指定对称矩阵（`side="left"`时为`a`，`side="right"`时为`b`）的有效三角。`transpose_b=true`时`b`以`(..., n, m)`存储并按`(..., m, n)`解读。
 
-- 实现原理：基于Blaze `MatmulSymm`装配（MIX：DAV_3510为1 AIC : 2 AIV，DAV_9201/9202为1 AIC : 1 AIV）。按`(行面板i, N块nc)`调度，A侧仅读取存储三角并复用L1数据（NZ/ZN对偶视图），AIV对角prologue在workspace生成对称对角块，epilogue完成`alpha * acc + beta * C`的原地更新。
+- 实现原理：基于Blaze `MatmulSymm`装配（MIX：DAV_3510为1 AIC : 2 AIV，DAV_9201为1 AIC : 1 AIV）。按`(行面板i, N块nc)`调度，A侧仅读取存储三角并复用L1数据（NZ/ZN对偶视图），AIV对角prologue在workspace生成对称对角块，epilogue完成`alpha * acc + beta * C`的原地更新。
 
 ## 参数说明
 
@@ -47,7 +47,7 @@
 ## 约束说明
 
 - <term>Ascend 950PR&950DT系列产品</term>：支持（DAV_3510，MIX 1:2）。
-- <term>Ascend 960DT系列产品</term>：支持（DAV_9201/9202，MIX 1:1）。
+- <term>Ascend 960DT系列产品</term>：支持（DAV_9201，MIX 1:1）。
 - a、b、c、y数据类型必须一致，支持FLOAT16、BFLOAT16、FLOAT32；FLOAT32使用HF32 cube模式（fp32累加与输出）。格式仅支持ND（非FRACTAL_NZ）。
 - 维度支持2~6维，前导轴为batch；m、n、batch乘积取值范围为`[0, INT32_MAX]`，各输入batch轴必须一致（不支持广播）。
 - `side`仅支持`"left"`（`"right"`暂不支持）；`fill_mode`仅支持`"up"`/`"low"`；`transpose_a`忽略，`transpose_b`生效。

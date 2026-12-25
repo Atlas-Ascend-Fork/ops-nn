@@ -2,24 +2,27 @@
 
 ## 产品支持情况
 
-<!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT系列产品</term>：支持
+<!-- npu="960" id1 -->
+- <term>Ascend 960DT系列产品</term>：支持
 <!-- end id1 -->
-<!-- npu="A3" id2 -->
-- <term>Atlas A3系列产品</term>：支持
+<!-- npu="950" id2 -->
+- <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id2 -->
-<!-- npu="910b" id3 -->
-- <term>Atlas A2系列产品</term>：支持
+<!-- npu="A3" id3 -->
+- <term>Atlas A3系列产品</term>：支持
 <!-- end id3 -->
-<!-- npu="310b" id4 -->
-- <term>Atlas 200I/500 A2推理产品</term>：不支持
+<!-- npu="910b" id4 -->
+- <term>Atlas A2系列产品</term>：支持
 <!-- end id4 -->
-<!-- npu="310p" id5 -->
-- <term>Atlas推理系列产品</term>：支持
+<!-- npu="310b" id5 -->
+- <term>Atlas 200I/500 A2推理产品</term>：不支持
 <!-- end id5 -->
-<!-- npu="910" id6 -->
-- <term>Atlas训练系列产品</term>：支持
+<!-- npu="310p" id6 -->
+- <term>Atlas推理系列产品</term>：支持
 <!-- end id6 -->
+<!-- npu="910" id7 -->
+- <term>Atlas训练系列产品</term>：支持
+<!-- end id7 -->
 
 ## 功能说明
 
@@ -146,29 +149,29 @@ aclnnStatus aclnnMm(
     </tr>
   </tbody></table>
 
-  <!-- npu="910,310p" id7 -->
+  <!-- npu="910,310p" id8 -->
   - <term>Atlas训练系列产品</term>、<term>Atlas推理系列产品</term>：
     - 不支持BFLOAT16数据类型。
     - 当输入数据类型为FLOAT32时不支持cubeMathType=0。
     - cubeMathType=1，当输入数据类型为FLOAT32时，会转换为FLOAT16计算，当输入为其他数据类型时不做处理。
     - 不支持cubeMathType=3。
     - cubeMathType=4时不做处理。
-  <!-- end id7 -->
-  <!-- npu="A3,910b" id8 -->
+  <!-- end id8 -->
+  <!-- npu="A3,910b" id9 -->
   - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：
     - cubeMathType=1，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算，当输入为其他数据类型时不做处理。
     - cubeMathType=2，当输入数据类型为BFLOAT16时不支持该选项。
     - cubeMathType=3，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算，当输入为其他数据类型时不支持该选项。
     - cubeMathType=4，当输入数据类型为FLOAT32且k轴大于2048时，会使用分组累加进行计算，当输入为其他数据类型或k轴小于2048时不做处理。
-  <!-- end id8 -->
-  <!-- npu="950" id9 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：
+  <!-- end id9 -->
+  <!-- npu="960,950" id10 -->
+  - <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：
     - cubeMathType=1，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算，当输入为其他数据类型时不做处理。
     - cubeMathType=2，当输入数据类型为BFLOAT16时不支持该选项。
     - cubeMathType=3，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算，当输入为其他数据类型时不支持该选项。
     - cubeMathType=4，当输入数据类型为FLOAT32时，会使用Vector核进行计算以提升结果精度（该方式在部分场景下可能导致算子性能下降）。
 
-  <!-- end id9 -->
+  <!-- end id10 -->
 
 - **返回值：**
 
@@ -267,37 +270,37 @@ aclnnStatus aclnnMm(
 
 - self和out只支持ND格式。
 
-<!-- npu="950,A3,910b,310p" id13 -->
-- <term>Ascend 950PR&950DT系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>、<term>Atlas推理系列产品</term>：mat2支持ND或NZ格式。使用NZ格式时，数据类型及cubeMathType仍需满足本接口对应产品的约束，mat2的物理存储形状还须满足实际计算数据类型的NZ分块对齐要求。
+<!-- npu="960,950,A3,910b,310p" id14 -->
+- <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>、<term>Atlas推理系列产品</term>：mat2支持ND或NZ格式。使用NZ格式时，数据类型及cubeMathType仍需满足本接口对应产品的约束，mat2的物理存储形状还须满足实际计算数据类型的NZ分块对齐要求。
 - mat2为NZ格式时，其逻辑视图仍为二维[K, N]，与self的逻辑形状[M, K]及out的逻辑形状[M, N]匹配；物理存储格式为`ACL_FORMAT_FRACTAL_NZ`，物理存储形状为对应数据类型的四维NZ分块形状，并包含分块对齐所需的填充。传入的数据必须已完成ND到NZ的实际布局转换，仅修改格式标记或存储形状不能完成转换。
 - 对于NZ格式的mat2，常规非转置视图的逻辑步长为[N, 1]，完整矩阵的转置视图可使用逻辑步长[1, K]。物理NZ数据及存储形状须与视图对应。例如，FLOAT16或BFLOAT16的非转置mat2存储形状为[ceil(N / 16), ceil(K / 16), 16, 16]，维度顺序为[n1, k1, k0, n0]；转置mat2的存储形状为[ceil(K / 16), ceil(N / 16), 16, 16]，维度顺序为[k1, n1, n0, k0]。
-<!-- end id13 -->
-
-<!-- npu="310p" id14 -->
-- <term>Atlas推理系列产品</term>支持FLOAT16的ND × NZ → ND计算，K和N需为16的倍数。
 <!-- end id14 -->
+
+<!-- npu="310p" id15 -->
+- <term>Atlas推理系列产品</term>支持FLOAT16的ND × NZ → ND计算，K和N需为16的倍数。
+<!-- end id15 -->
 
 - 确定性说明：
 
-  <!-- npu="950,910,310p" id10 -->
-  - <term>Atlas训练系列产品</term>、<term>Atlas推理系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：aclnnMm默认确定性实现。
+  <!-- npu="960,950,910,310p" id11 -->
+  - <term>Atlas训练系列产品</term>、<term>Atlas推理系列产品</term>、<term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：aclnnMm默认确定性实现。
 
-  <!-- end id10 -->
+  <!-- end id11 -->
 
-<!-- npu="950" id11 -->
-- <term>Ascend 950PR&950DT系列产品</term>：
+<!-- npu="960,950" id12 -->
+- <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：
   - 当self和mat2的数据类型同为FLOAT16或同为BFLOAT16，且out的数据类型为FLOAT32时，乘加结果使用FLOAT32累加，并将最终结果以FLOAT32写入out。
 
-<!-- end id11 -->
+<!-- end id12 -->
 - 计算一致性说明：
 
-  <!-- npu="910,310p" id12 -->
+  <!-- npu="910,310p" id13 -->
   - <term>Atlas训练系列产品</term>、<term>Atlas推理系列产品</term>：
     - 当开启强一致性计算功能时，计算结果是确定的，多次执行将产生相同的输出。此外，计算结果与数据的位置无关。
     - aclnnMm默认非一致性实现，支持通过aclrtSetSysParamOpt开启一致性。
     - 例如，在进行矩阵乘时，不同基本块的累加顺序可能不同，这可能会导致相同数据在不同行的计算结果出现细微差异。然而，在开启强一致性计算的情况下，即使在不同的行中，只要输入相同，计算结果也将相同。
 
-  <!-- end id12 -->
+  <!-- end id13 -->
 
 ## 调用示例
 

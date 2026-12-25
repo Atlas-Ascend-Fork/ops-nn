@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id12 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id12 -->
 <!-- npu="950" id1 -->
 - Ascend 950PR&950DT products: Supported
 <!-- end id1 -->
@@ -63,8 +66,8 @@
         $$
 
     <!-- end id7 -->
-    <!-- npu="950" id8 -->
-    - <term>Ascend 950PR&950DT products</term>: MX quantization
+    <!-- npu="960,950" id8 -->
+    - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: MX quantization
 
       - Scenario 1, when scaleAlg is 0:
         - Group the input x along the axis dimension into groups of k = 32 numbers. Each group of k numbers  $\{\{V_i\}_{i=1}^{k}\}$ is dynamically quantized to $\{mxscale1, \{P_i\}_{i=1}^{k}\}$, k = 32
@@ -293,7 +296,7 @@ aclnnStatus aclnnRotateQuant(
       <td>Output</td>
       <td>Quantized output tensor.</td>
       <td>The output tensor must be pre-allocated. The data type of yOut is the quantization output type (y_dtype). In torch single-operator calls, y_dtype is passed in as a parameter. In aclnn calls, y_dtype does not need to be passed in separately, and the dtype can be obtained from yOut.</td>
-      <td>FLOAT4_E2M1, FLOAT8_E4M3FN, FLOAT8_E5M2, INT8, INT32</td>
+      <td>FLOAT4_E2M1, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT4, INT8, INT32</td>
       <td>ND</td>
       <td>1-7</td>
       <td>√</td>
@@ -302,8 +305,8 @@ aclnnStatus aclnnRotateQuant(
       <td>scaleOut(aclTensor*)</td>
       <td>Output</td>
       <td>Scale factor computed by dynamic quantization.</td>
-      <td>The output tensor must be pre-allocated.</td>
-      <td>FLOAT8_E8M0, FLOAT</td>
+      <td>The output tensor must be pre-allocated. When the data type of yOut is HIFLOAT4, the shape is (*, CeilDiv(N,64), 1) and the data type is HIFLOAT4_SCALE.</td>
+      <td>FLOAT8_E8M0, HIFLOAT4_SCALE, FLOAT</td>
       <td>ND</td>
       <td>1-8</td>
       <td>√</td>
@@ -407,9 +410,9 @@ aclnnStatus aclnnRotateQuant(
 
 ## Constraints
 
-<!-- npu="950" id9 -->
-- <term>Ascend 950PR&950DT products</term>:
-  - The shape of x is (*, N), with dimensions in the range [1, 7]; the shape of rotation is (K, K) or (N/K, K, K), with dimensions in the range [2, 3]. In the current version, K only supports 32, 64, and 128.
+<!-- npu="960,950" id9 -->
+- <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>:
+  - The shape of x is (*, N), with dimensions in the range [1, 7]; the shape of rotation is (K, K) or (N/K, K, K), with dimensions in the range [2, 3]. In the current version, K supports 32, 64, 128, and 256.
   - The length (N) of the last dimension of x must be an integer multiple of K.
   - The output type of yOut is FLOAT4_E2M1, FLOAT8_E4M3FN, or FLOAT8_E5M2, and the shape is the same as that of x.
   - x and rotation must have the same data type, and both must be BFLOAT16 or FLOAT16.
@@ -424,6 +427,15 @@ aclnnStatus aclnnRotateQuant(
   - trans currently supports only false.
 
 <!-- end id9 -->
+<!-- npu="950,A3,910b" id14 -->
+- <term>Ascend 950PR&950DT products</term>, <term>Atlas A3 products</term>, and <term>Atlas A2 products</term>: HIFLOAT4 quantized output is not supported.
+<!-- end id14 -->
+<!-- npu="960" id13 -->
+- <term>Ascend 960DT products</term>:
+  - When the data type of yOut is HIFLOAT4, the shape is the same as x; in this case, scaleOut has data type HIFLOAT4_SCALE and shape (*, CeilDiv(N,64), 1).
+  - When the data type of yOut is HIFLOAT4, alpha can only be a null pointer, scaleAlg supports only 0, roundMode supports only "rint", and dstTypeMax supports only 0.0.
+  - When the data type of yOut is HIFLOAT4, K of rotation supports only 64, 128, and 256.
+<!-- end id13 -->
 <!-- npu="A3,910b" id10 -->
 - x1 is INT8, x2 is INT8, x1Scale is FLOAT32, and x2Scale is FLOAT32.
   - The shape of x is (M, N), and the shape of rotation is (K, K).
@@ -562,7 +574,7 @@ int main()
                        [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
         const bool isInt = soc.rfind("ascend910b", 0) == 0 || soc.rfind("ascend910_93", 0) == 0;
         const bool isMx = soc.rfind("ascend950", 0) == 0 || soc.rfind("ascend350", 0) == 0 ||
-                          soc.rfind("ascend960dt", 0) == 0 || soc.rfind("ascend960pr", 0) == 0;
+                          soc.rfind("ascend960dt", 0) == 0;
         CHECK_RET(isInt || isMx, LOG_PRINT("Unsupported SOC for this example: %s\n", socName); return 1);
         LOG_PRINT("Current SOC: %s; mode=ordinary, y=%s, scale=%s\n", socName, isMx ? "FLOAT8_E4M3FN" : "INT8",
                   isMx ? "FLOAT8_E8M0" : "FLOAT");

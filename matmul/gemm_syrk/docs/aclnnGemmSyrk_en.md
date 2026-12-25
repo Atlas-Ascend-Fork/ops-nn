@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id12 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id12 -->
 <!-- npu="950" id10 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id10 -->
@@ -26,8 +29,8 @@
 ## Function
 
 - Description: completes the symmetric rank-k update (syrk, see cublas `syrk`), computes α times the product of A and its transpose, then with
-  the product of β and C, and writes the result back to C in-place (outputs the complete symmetric matrix, writing both the upper and lower triangles, not just a single triangle).
-  Supports specifying the computation logic of the Cube unit through `cubeMathType`; FLOAT32 input supports the HF32 (cubeMathType=1/3) or FP16 (cubeMathType=2) computation path.
+  the product of β and C, and writes the result back to C in-place (by default, fillMode="full" writes the complete symmetric matrix; when fillMode="up"/"low", only the target triangle (including the diagonal) is written, and the other side keeps its original values).
+  Supports specifying the computation logic of the Cube unit through `cubeMathType`; FLOAT32 input supports the HF32 (cubeMathType=1/3) or FP16 (cubeMathType=2) computation path, but fillMode "up"/"low" supports only HF32.
 - Formula (transposeX = false, a is (…, m, k), 2-6 dimensions, with batch axes in front):
 
   <div>
@@ -143,7 +146,7 @@ aclnnStatus aclnnGemmSyrk(
       <td>fillMode</td>
       <td>Input</td>
       <td>Output region mode.</td>
-      <td>Optional values are "full" (complete symmetric matrix), "up" (upper triangle), or "low" (lower triangle). Currently only "full" is supported. Passing "up" or "low" returns a parameter error.</td>
+      <td>Optional values are "full" (complete symmetric matrix) / "up" (upper triangle, including the diagonal) / "low" (lower triangle, including the diagonal); when "up"/"low" is used, the unwritten triangle keeps its original values.</td>
       <td>STRING</td>
       <td>-</td>
       <td>-</td>
@@ -156,9 +159,9 @@ aclnnStatus aclnnGemmSyrk(
       <td><ul><li>The supported enumeration values are as follows:
         <ul><li>0: KEEP_DTYPE, computes while maintaining the input data type.</li>
         <li>1: ALLOW_FP32_DOWN_PRECISION, converts FLOAT32 input to HFLOAT32 for computation, and does not process other data types.</li>
-        <li>2: USE_FP16, converts FLOAT32 input to FLOAT16 for computation, and transposes the result back to FLOAT32 output; does not process other data types.</li>
+        <li>2: USE_FP16, converts FLOAT32 input to FLOAT16 for computation, and transposes the result back to FLOAT32 output (not supported when fillMode is "up"/"low"); does not process other data types.</li>
         <li>3: USE_HF32, converts FLOAT32 input to HFLOAT32 for computation, and does not process other data types.</li></ul></li>
-        <li>When a and cRef are FLOAT32, supports value 1/3 (HF32 mode, the accumulator remains consistent with the output as FLOAT32) or value 2 (FP16 computation, the result is transposed back to FLOAT32 output).</li>
+        <li>When a and cRef are FLOAT32, supports value 1/3 (HF32 mode, the accumulator remains consistent with the output as FLOAT32) or value 2 (FP16 computation, the result is transposed back to FLOAT32 output); when fillMode is "up"/"low", only 1/3 are supported.</li>
         <li>When a and cRef are FLOAT16 or BFLOAT16, values 0, 1, 2, and 3 all compute while maintaining the input data type (1, 2, and 3 do not process). The recommended value is 0 to maintain the original precision behavior.</li>
         <li>Passing a value outside [0, 3] returns a parameter error.</li></ul></td>
       <td>INT8</td>
@@ -212,7 +215,7 @@ aclnnStatus aclnnGemmSyrk(
     </tr>
     <tr>
       <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="7">161002</td>
+      <td rowspan="8">161002</td>
       <td>The data type and data format of a and cRef are not within the supported range.</td>
     </tr>
     <tr>
@@ -222,13 +225,16 @@ aclnnStatus aclnnGemmSyrk(
       <td>cRef is not a square matrix, or the m axis does not match a, or the batch axes are inconsistent with a.</td>
     </tr>
     <tr>
-      <td>fillMode is not "full".</td>
+      <td>fillMode is not one of "full"/"up"/"low"; or when k = 0 / alphaOptional is 0, fillMode is not "full".</td>
     </tr>
     <tr>
       <td>cubeMathType is not within the range [0, 3].</td>
     </tr>
     <tr>
       <td>When a and cRef are FLOAT32, cubeMathType is 0 (KEEP_DTYPE).</td>
+    </tr>
+    <tr>
+      <td>When a and cRef are FLOAT32 and fillMode is not "full", cubeMathType is 2 (USE_FP16).</td>
     </tr>
     <tr>
       <td>The current product is not within the supported range.</td>
@@ -285,18 +291,19 @@ aclnnStatus aclnnGemmSyrk(
 
 - Determinism description:
 
-  <!-- npu="950" id11 -->
-  - <term>Ascend 950PR&950DT products</term>: aclnnGemmSyrk defaults to a deterministic implementation (each output tile is accumulated by a single Mmad chain in a fixed order, with no atomic operations or K-split reduction).
+  <!-- npu="960,950" id11 -->
+  - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: aclnnGemmSyrk defaults to a deterministic implementation (each output tile is accumulated by a single Mmad chain in a fixed order, with no atomic operations or K-split reduction).
   <!-- end id11 -->
 
 - The value range of each dimension of m and k and the multi-dimensional batch product is [0, 2147483647].
-- When k is 0 or alpha is 0, the API automatically routes to element-wise computation C = β × C (`l0op::Muls`) and does not enter the matmul computation path. In this case, if β is 0, the output is all zeros (`l0op::ZerosLike`).
+- When k is 0 or alpha is 0, the API automatically routes to element-wise computation C = β × C (`l0op::Muls`) and does not enter the matmul computation path. In this case, if β is 0, the output is all zeros (`l0op::ZerosLike`). This degraded path supports only fillMode="full".
+- When fillMode is "up"/"low", only the target triangle (including the diagonal) is written, and the unwritten triangle keeps its original values; within diagonal tiles, masking is element-wise and boundary elements are handled precisely. In this scenario, the degraded path where k = 0 or alphaOptional is 0 is unavailable.
 - When β is 0, it aligns with cuBLAS semantics: C is not read, and the output is α × (A @ A<sup>T</sup>).
 - When the m axis or the batch axis product is 0, the API directly returns success without launching the kernel.
 - The batch axes of a and cRef must be aligned one by one. If the batch axis of a or cRef is produced by expand (stride 0 and a length greater than 1), the underlying implementation does not support this broadcast, while the aclnn API converts the input into a contiguous tensor through Contiguous before computation. When the batch count or matrix dimensions are large, this materialization takes extra memory and may cause OOM. Ensure that the data of each batch axis is stored independently.
 - It is recommended that the input C be a symmetric matrix: when β ≠ 0, the symmetry of the output matrix depends on the symmetry of the input C.
-- a and cRef support FLOAT16, BFLOAT16, and FLOAT32, and the data types of the two need to be consistent. FLOAT32 input can select the HF32 (cubeMathType=1/3, the accumulator remains consistent with the output as FLOAT32) or FP16 (cubeMathType=2, transposed back to FLOAT32 output after FP16 computation) path.
-- cubeMathType only supports values 0, 1, 2, and 3. Passing other values returns a parameter error. FLOAT32 input does not support value 0. For FLOAT16 and BFLOAT16 input, the recommended value is 0 to maintain the original precision behavior.
+- a and cRef support FLOAT16, BFLOAT16, and FLOAT32, and the data types of the two need to be consistent. FLOAT32 input can select the HF32 (cubeMathType=1/3, the accumulator remains consistent with the output as FLOAT32) or FP16 (cubeMathType=2, transposed back to FLOAT32 output after FP16 computation) path; when the input is FLOAT32 and fillMode is "up"/"low", only HF32 (cubeMathType=1/3) is supported.
+- cubeMathType only supports values 0, 1, 2, and 3. Passing other values returns a parameter error. FLOAT32 input does not support value 0. For FLOAT16 and BFLOAT16 input, the recommended value is 0 to maintain the original precision behavior; when the input is FLOAT32 and fillMode is not "full", value 2 is not supported (FP16 down-precision writeback of the whole tensor would corrupt the unwritten triangle).
 
 ## Examples
 

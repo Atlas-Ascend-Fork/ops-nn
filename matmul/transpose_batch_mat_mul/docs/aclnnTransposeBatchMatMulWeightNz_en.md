@@ -4,24 +4,27 @@
 
 ## Applicable Products
 
-<!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT products</term>: Supported
+<!-- npu="960" id1 -->
+- <term>Ascend 960DT products</term>: Supported
 <!-- end id1 -->
-<!-- npu="A3" id2 -->
-- <term>Atlas A3 products</term>: Supported
+<!-- npu="950" id2 -->
+- <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id2 -->
-<!-- npu="910b" id3 -->
-- <term>Atlas A2 products</term>: Supported
+<!-- npu="A3" id3 -->
+- <term>Atlas A3 products</term>: Supported
 <!-- end id3 -->
-<!-- npu="310b" id4 -->
-- <term>Atlas 200I/500 A2 inference products</term>: Not supported
+<!-- npu="910b" id4 -->
+- <term>Atlas A2 products</term>: Supported
 <!-- end id4 -->
-<!-- npu="310p" id5 -->
-- <term>Atlas inference products</term>: Not supported
+<!-- npu="310b" id5 -->
+- <term>Atlas 200I/500 A2 inference products</term>: Not supported
 <!-- end id5 -->
-<!-- npu="910" id6 -->
-- <term>Atlas training products</term>: Not supported
+<!-- npu="310p" id6 -->
+- <term>Atlas inference products</term>: Not supported
 <!-- end id6 -->
+<!-- npu="910" id7 -->
+- <term>Atlas training products</term>: Not supported
+<!-- end id7 -->
 
 ## Function
 
@@ -390,7 +393,7 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
   - aclnnTransposeBatchMatMulWeightNz defaults to a deterministic implementation.
 - If a batch axis of x1 or x2 is produced by expand (the axis has stride 0 and a length greater than 1, that is, single-batch data expanded to multiple batches), the underlying implementation does not support this broadcast, while the aclnn API converts the input into a contiguous tensor through Contiguous before computation. When the batch count or matrix dimensions are large, this materialization takes extra memory and may cause OOM. Ensure that the data of each batch axis is stored independently.
 
-<!-- npu="A3,910b" id7 -->
+<!-- npu="A3,910b" id8 -->
 - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>:
   - The value range of B is [1, 65536), and the value range of N is [1, 65536).
   - When the input shape of x1 is (B, M, K), K <= 65535; when the input shape of x1 is (M, B, K), if scale is not empty or batchSplitFactor is not equal to 1, both K and B * K must be less than 65536.
@@ -401,9 +404,9 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
   - permX2 only supports input [0, 1, 2].
   - When scale is not empty, the product of B and N must be less than 65536, and only the type deduction with input FLOAT16 and output INT8 is supported.
 
-<!-- end id7 -->
-<!-- npu="950" id8 -->
-- <term>Ascend 950PR&950DT products</term>:
+<!-- end id8 -->
+<!-- npu="960,950" id9 -->
+- <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>:
   - x1 and x2 must have the same batch size B, in the range [1, 4294967295].
   - permX1 supports input [0, 1, 2], [1, 0, 2], and [0, 2, 1].
   - permX2 supports input [0, 1, 2] and [0, 2, 1].
@@ -411,13 +414,13 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
   - When scale is not empty, batchSplitFactor must equal 1, and only type inference with FLOAT16 input and INT8 output is supported.
   - Supports passing in bias with shape (N,) or (1,N), whose data type is the same as x1 or is FLOAT32; bias is shared across batches and rows, and only supports the use case where scale is empty and batchSplitFactor is 1.
   - permX1=[0, 2, 1] requires permY=[0, 1, 2], scale empty, and batchSplitFactor=1; WeightNz does not support KBN B.
-<!-- end id8 -->
+<!-- end id9 -->
 - x1 supports only 3 dimensions, and x2 supports only the Ascend proprietary format. Before calling this API, x2 must be converted from ND to the Ascend proprietary format.
 - The case where either of the last two axes of x2 is 1 is not supported, that is, k=1 or n=1.
 
 ## Examples
 
-<!-- npu="A3,910b" id9 -->
+<!-- npu="A3,910b" id10 -->
 - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>:
   The following is sample code for the use case where the data types of x1 and x2 are float16 and x2 is in NZ format. It is for reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
@@ -679,9 +682,9 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
   }
   ```
 
-<!-- end id9 -->
-<!-- npu="950" id10 -->
-- <term>Ascend 950PR&950DT products</term>:
+<!-- end id10 -->
+<!-- npu="960,950" id11 -->
+- <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>:
   The following is sample code for the use case where the data types of x1 and x2 are float16 and x2 is in NZ format. It is for reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
   ```Cpp
@@ -958,4 +961,4 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
   }
   ```
 
-<!-- end id10 -->
+<!-- end id11 -->

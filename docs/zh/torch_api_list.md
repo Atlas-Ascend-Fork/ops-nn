@@ -46,7 +46,7 @@
 |[grouped_dynamic_mx_quant_with_dual_axis](../../quant/grouped_dynamic_mx_quant_with_dual_axis/docs/torchapi_grouped_dynamic_mx_quant_with_dual_axis.md)|根据`group_index`描述的行分组，对二维输入`x`同时沿最后一维和倒数第二维进行动态MX量化，输出两个方向的FP8量化结果及对应的FLOAT8_E8M0缩放因子。|-|默认确定性实现| 默认确定性实现 |
 |[quant_matmul_activation_quant](../../matmul/quant_matmul_activation_quant/docs/torchapi_quant_matmul_activation_quant.md)| 融合量化矩阵乘、激活及动态MX量化，支持GELU、SwiGLU、SiLU，以及sigmoid后与x3逐元素相乘；weight支持ND和NZ格式。 |-|默认支持确定性计算| - |
 |[flat_quant](../../matmul/flat_quant/docs/torchapi_flat_quant.md)| 为矩阵x依次进行两次克罗内克积小矩阵乘法，然后针对矩阵乘的结果进行量化处理。 |默认支持确定性计算|默认支持确定性计算| 默认确定性实现 |
-|[rotate_quant](../../matmul/rotate_quant/docs/torchapi_rotate_quant.md)| 对输入按最后一维分段进行旋转矩阵乘和量化，Ascend 950 支持按 M 轴分组选择不同的旋转矩阵。 |默认支持确定性计算|默认支持确定性计算| 默认确定性实现 |
+|[rotate_quant](../../matmul/rotate_quant/docs/torchapi_rotate_quant.md)| 对输入按最后一维分段进行旋转矩阵乘和量化，Ascend 950和Ascend 960支持按 M 轴分组选择不同的旋转矩阵。 |默认支持确定性计算|默认支持确定性计算| 默认确定性实现 |
 |[matmul_emu_split_weight](../../matmul/matmul_emu_split_weight/docs/torchapi_matmul_emu_split_weight.md)| 使用双路BF16 GEMM融合模拟FP32精度矩阵乘法。离线将FP32权重拆分为高位BF16与低位残差BF16，推理阶段执行两次BF16 GEMM并做线性组合，激活值全程保持BF16，两路矩阵乘均运行在Cube上。 |默认支持确定性计算|默认支持确定性计算| 默认确定性实现 |
 |[chunk_loss](../../loss/chunk_loss/docs/torchapi_chunk_loss.md)| 融合计算单个分块的语言模型头投影和交叉熵损失。 | 默认确定性实现 | 默认确定性实现 | - |
 |[cross_entropy_sum_exp_and_index_logit](../../loss/cross_entropy_sum_exp_and_index_logit/docs/torchapi_cross_entropy_sum_exp_and_index_logit.md)| 面向vocab并行（Tensor Parallel）场景的CrossEntropy本地计算融合算子。|-| 默认确定性实现 | 默认确定性实现 |
@@ -60,8 +60,8 @@
 |[confidence_head_fused](../../matmul/confidence_head_fused/docs/torchapi_confidence_head_fused.md)|将hidden与可选markov_emb逻辑拼接后做矩阵向量乘，融合逐行bias、温度缩放、可选截断与Sigmoid，输出FP32置信度。|-|默认支持确定性计算| 默认确定性实现 |
 |[transpose_quant_batch_mat_mul](../../matmul/transpose_quant_batch_mat_mul/docs/torchapi_transpose_quant_batch_mat_mul.md)|完成张量x1与x2的量化矩阵乘计算，支持MX（MXFP8/MXFP4）、FP8（K-C、FLOAT8_E5M2/E4M3FN+float32 scale）与HIFP8（HIFLOAT8+uint64 scale）三种量化模式，输出FLOAT16/BFLOAT16结果。|-|默认支持确定性计算| 默认确定性实现 |
 |[transpose_batch_mat_mul](../../matmul/transpose_batch_mat_mul/docs/torchapi_transpose_batch_mat_mul.md)|完成三维张量x1与x2的矩阵乘计算，支持perm转置、batch_split_factor切分以及FLOAT16+scale的INT8量化输出。|默认支持确定性计算|默认支持确定性计算| 默认确定性实现 |
-|[gemm_syrk](../../matmul/gemm_syrk/docs/torchapi_gemm_syrk.md)|对称秩k更新：计算α乘以A与A转置的乘积，再与β和input C的乘积求和，原地更新对称矩阵C。|-|默认支持确定性计算| - |
-|[gemm_symm](../../matmul/gemm_symm/docs/torchapi_gemm_symm.md)|对称矩阵乘：默认is_inplace=True，计算α(sym(A)@B)+βC并原地写回c（side仅支持"left"）；is_inplace=False时计算Y=α(A@B)+βC并写独立输出。|-|默认支持确定性计算|默认支持确定性计算|
+|[gemm_syrk](../../matmul/gemm_syrk/docs/torchapi_gemm_syrk.md)|对称秩k更新：计算α乘以A与A转置的乘积，再与β和input C的乘积求和，原地更新对称矩阵C。|-|默认支持确定性计算| 默认确定性实现 |
+|[gemm_symm](../../matmul/gemm_symm/docs/torchapi_gemm_symm.md)|对称矩阵乘：默认is_inplace=True，计算α(sym(A)@B)+βC并原地写回c（side仅支持"left"）；is_inplace=False时计算Y=α(A@B)+βC并写独立输出。|-|默认支持确定性计算|默认确定性实现|
 |[union_sparse_gen](../../index/union_sparse_gen/docs/torchapi_union_sparse_gen.md)|生成稀疏注意力块并集、并集块数和逐KV位置的查询位掩码。|默认支持确定性计算|默认支持确定性计算| - |
 |[quant_max](../../quant/quant_max_v2/docs/torchapi_quant_max.md)|按分组（可选）求输入绝对值的最大值 amax 并输出量化结果 y；支持静态（传入 scale）与动态（按 amax 现算系数并输出 y_scale）两种量化模式。|-|默认确定性实现| - |
 |[add_rms_norm_hi_f4_quant](../../norm/add_rms_norm_hi_f4_quant/docs/torchapi_add_rms_norm_hi_f4_quant.md)|融合Add、RmsNorm与HiF4三层分层缩放量化，在尾轴上按64个元素分块，输出HIFLOAT4量化结果、加法结果、缩放因子及标准差倒数。|-|-|默认确定性实现|

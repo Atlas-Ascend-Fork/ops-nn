@@ -27,17 +27,17 @@
   的 OP_T 语义），计算 C = α × (A<sup>T</sup> @ A) + β × C。
 
 - 实现原理（基于Blaze框架，MIX协作；DAV_3510为1 AIC : 2 AIV，
-  DAV_9201/9202为1 AIC : 1 AIV）：
+  DAV_9201为1 AIC : 1 AIV）：
   - 单次搬运：利用分形对偶性 NZ(X)(m,k) ≡ ZN(X<sup>T</sup>)(k,m)（字节级相等），
     每个 A 行块每 k-chunk 仅一次 GM→L1 搬运，同一份 L1 镜像同时供给 L0A 与 L0B
     两个 cube 输入，总搬运量为通用矩阵乘组合的一半；
   - 计算减半：仅遍历紧凑上三角槽位（`BlockSchedulerSyrkTriangular`），每槽位单条
     Mmad链产出C[i,j]，nz2nd fixpipe写出 (i,j)、nz2dn fixpipe（硬件转置）写出
-    镜像 (j,i)；DAV_3510上分别由AIV sub0/sub1消费，DAV_9201/9202上由单AIV
+    镜像 (j,i)；DAV_3510上分别由AIV sub0/sub1消费，DAV_9201上由单AIV
     依次消费两个镜像；无GM回读、无软件转置，cube计算量约为通用矩阵乘的一半；
   - fill_mode三角输出：`"up"`（上三角，含对角）只写 (i,j) 目标三角、`"low"`
     （下三角，含对角）交换A/B行块直接累加转置tile后写出；DAV_3510上单幅
-    ND镜像经DUAL_DST_SPLIT_M按行分给两个AIV，DAV_9201/9202上由单AIV
+    ND镜像经DUAL_DST_SPLIT_M按行分给两个AIV，DAV_9201上由单AIV
     整幅消费（单次fixpipe、无需splitM，tiling可按整幅镜像放宽block上限）。
     对角块内按元素粒度掩码（向量处理32B对齐内部 + 标量补算边界区），
     未写出三角保持原值不动，写出流量减半；
@@ -62,7 +62,7 @@
 ## 约束说明
 
 - 支持DAV_3510（Ascend 950PR/Ascend 950DT，`aivNum == aicNum * 2`，MIX 1:2）与
-  DAV_9201/9202（Ascend 960DT，`aivNum == aicNum`，MIX 1:1）平台；核配比约束由
+  DAV_9201（Ascend 960DT系列产品，`aivNum == aicNum`，MIX 1:1）平台；核配比约束由
   tiling侧按运行时架构动态校验。
 - a 与 c 数据类型必须一致（FLOAT16、BFLOAT16 或 FLOAT），格式仅支持 ND；FLOAT 输入以
   HF32（TF32 尾数）或 FP16 精度运行，aclnn 接口可传 `cubeMathType=1/3`（HF32）或 `2`（FP16），
@@ -78,7 +78,7 @@
 - 对称方块 tiling 契约（host 侧已强制）：`baseM == baseN == mL1 == nL1`
   （对称块尺寸，16对齐）、每轴单尾块（不做核间尾块切分）；DAV_3510的 `full`
   使用L0C半槽（`block² × 4B ≤ L0C_SIZE / 2`），`up`/`low` 使用整槽（单镜像）；
-  DAV_9201/9202使用整L0C槽，`full` 的单lane双镜像UB可行性（fp16/bf16上限
+  DAV_9201使用整L0C槽，`full` 的单lane双镜像UB可行性（fp16/bf16上限
   192、fp32上限176）与 `up`/`low` 的单镜像（上限256）为约束。详细推导见
   [BlockMmadSyrk](https://gitcode.com/cann/ops-tensor/blob/master/docs/API/gemm/block/block_mmad_matmul_syrk.md) 文档。
 

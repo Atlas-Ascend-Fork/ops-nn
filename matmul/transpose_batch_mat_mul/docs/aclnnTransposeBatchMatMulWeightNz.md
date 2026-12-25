@@ -2,24 +2,27 @@
 
 ## 产品支持情况
 
-<!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT系列产品</term>：支持
+<!-- npu="960" id1 -->
+- <term>Ascend 960DT系列产品</term>：支持
 <!-- end id1 -->
-<!-- npu="A3" id2 -->
-- <term>Atlas A3系列产品</term>：支持
+<!-- npu="950" id2 -->
+- <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id2 -->
-<!-- npu="910b" id3 -->
-- <term>Atlas A2系列产品</term>：支持
+<!-- npu="A3" id3 -->
+- <term>Atlas A3系列产品</term>：支持
 <!-- end id3 -->
-<!-- npu="310b" id4 -->
-- <term>Atlas 200I/500 A2推理产品</term>：不支持
+<!-- npu="910b" id4 -->
+- <term>Atlas A2系列产品</term>：支持
 <!-- end id4 -->
-<!-- npu="310p" id5 -->
-- <term>Atlas推理系列产品</term>：不支持
+<!-- npu="310b" id5 -->
+- <term>Atlas 200I/500 A2推理产品</term>：不支持
 <!-- end id5 -->
-<!-- npu="910" id6 -->
-- <term>Atlas训练系列产品</term>：不支持
+<!-- npu="310p" id6 -->
+- <term>Atlas推理系列产品</term>：不支持
 <!-- end id6 -->
+<!-- npu="910" id7 -->
+- <term>Atlas训练系列产品</term>：不支持
+<!-- end id7 -->
 
 ## 功能说明
 
@@ -388,7 +391,7 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
   - aclnnTransposeBatchMatMulWeightNz默认确定性实现。
 - x1、x2的batch轴若由expand得到（batch轴的stride为0且长度大于1，即单Batch数据被expand成多个Batch），底层实现不支持该广播，aclnn接口内部会通过Contiguous将输入转为连续Tensor后参与计算；当Batch数或矩阵维度较大时，该物化过程会带来额外的内存占用，可能导致OOM，建议调用方保证各batch轴的数据独立存放。
 
-<!-- npu="A3,910b" id7 -->
+<!-- npu="A3,910b" id8 -->
 - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：
   - B的取值范围为[1, 65536)，N的取值范围为[1, 65536)。
   - 当x1的输入shape为(B, M, K)时，K <= 65535；当x1的输入shape为(M, B, K)时，若scale不为空或batchSplitFactor不等于1，则K和B * K都必须小于65536。
@@ -399,9 +402,9 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
   - permX2仅支持输入[0, 1, 2]。
   - 当scale不为空时，B与N的乘积小于65536，且仅支持输入为FLOAT16和输出为INT8的类型推导。
 
-<!-- end id7 -->
-<!-- npu="950" id8 -->
-- <term>Ascend 950PR&950DT系列产品</term>：
+<!-- end id8 -->
+<!-- npu="960,950" id9 -->
+- <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：
   - x1和x2的批次数B必须相等，且B的取值范围为[1, 4294967295]。
   - permX1支持输入[0, 1, 2]、[1, 0, 2]、[0, 2, 1]。
   - permX2支持输入[0, 1, 2]、[0, 2, 1]。
@@ -409,13 +412,13 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
   - 当scale不为空时，batchSplitFactor只能等于1，且仅支持输入为FLOAT16和输出为INT8的类型推导。
   - 支持传入bias，shape为(N,)或(1,N)，数据类型与x1相同或为FLOAT32；bias在各batch和行间共享，仅支持scale为空且batchSplitFactor为1的场景。
   - permX1=[0, 2, 1]要求permY=[0, 1, 2]、scale为空且batchSplitFactor=1；WeightNz不支持KBN B。
-<!-- end id8 -->
+<!-- end id9 -->
 - x1只支持3维，x2只支持NZ格式，调用此接口之前，必须完成x2从ND到NZ格式的转换。
 - 不支持x2最后两根轴其中一根轴为1，即k = 1或者n = 1。
 
 ## 调用示例
 
-<!-- npu="A3,910b" id9 -->
+<!-- npu="A3,910b" id10 -->
 - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：
   x1和x2数据类型为float16，x2为NZ格式场景下的示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
@@ -677,9 +680,9 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
   }
   ```
 
-<!-- end id9 -->
-<!-- npu="950" id10 -->
-- <term>Ascend 950PR&950DT系列产品</term>：
+<!-- end id10 -->
+<!-- npu="960,950" id11 -->
+- <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：
   x1和x2数据类型为float16，x2为NZ格式场景下的示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
   ```cpp
@@ -956,4 +959,4 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
   }
   ```
 
-<!-- end id10 -->
+<!-- end id11 -->

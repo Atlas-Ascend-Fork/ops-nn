@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id9 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id9 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -261,8 +264,8 @@ aclnnStatus aclnnFlatQuantV3(
       <td>out (aclTensor*)</td>
       <td>Output</td>
       <td>Output tensor, corresponding to out in the corresponding formula.</td>
-      <td><ul><li>Does not support empty Tensor.</li><li>If the data type is INT32, the last dimension of shape is 1/8 of the last dimension of input parameter x, and the other dimensions are the same as those of x.</li><li>If the data type is INT4, the shape is consistent with the input parameter x.</li><li>If the data type is FLOAT4_E2M1, the shape is [M,N1*N2].</li></ul></td>
-      <td>INT4, INT32, FLOAT4_E2M1</td>
+      <td><ul><li>Does not support empty Tensor.</li><li>If the data type is INT32, the last dimension of shape is 1/8 of the last dimension of input parameter x, and the other dimensions are the same as those of x.</li><li>If the data type is INT4, the shape is consistent with the input parameter x.</li><li>If the data type is FLOAT4_E2M1, the shape is [M,N1*N2].</li><li>If the data type is HIFLOAT4, the shape is [M,N1*N2].</li></ul></td>
+      <td>INT4, INT32, FLOAT4_E2M1, HIFLOAT4</td>
       <td>ND</td>
       <td>3 or 2</td>
       <td>√</td>
@@ -271,8 +274,8 @@ aclnnStatus aclnnFlatQuantV3(
       <td>quantScale (aclTensor*)</td>
       <td>Output</td>
       <td>Quantization scale of the output, which is quantScale in the corresponding formula.</td>
-      <td><ul><li>Does not support empty tensors.</li><li>If the quantized output type is INT4 or INT32, the shape is [M], where M is the same as the M dimension in x, and the data type is FLOAT32.</li><li>If the quantized output type is FLOAT4_E2M1, the shape is [M,ceildiv(N1*N2,64),2], and the data type is FLOAT8_E8M0.</li></ul></td>
-      <td>FLOAT32, FLOAT8_E8M0</td>
+      <td><ul><li>Does not support empty tensors.</li><li>If the quantized output type is INT4 or INT32, the shape is [M], where M is the same as the M dimension in x, and the data type is FLOAT32.</li><li>If the quantized output type is FLOAT4_E2M1, the shape is [M,ceildiv(N1*N2,64),2], and the data type is FLOAT8_E8M0.</li><li>If the quantized output type is HIFLOAT4, the shape is [M,ceildiv(N1*N2,64),1], and the data type is HIFLOAT4_SCALE.</li></ul></td>
+      <td>FLOAT32, FLOAT8_E8M0, HIFLOAT4_SCALE</td>
       <td>ND</td>
       <td>1 or 3</td>
       <td>√</td>
@@ -410,8 +413,8 @@ aclnnStatus aclnnFlatQuantV3(
 ## Constraints
 
 - The parameters groupListOptional and groupListType must meet the following constraints:
-  <!-- npu="950" id7 -->
-  - <term>Ascend 950PR&950DT products</term>:
+  <!-- npu="960,950" id7 -->
+  - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>:
     - groupListOptional supports only nullptr.
   <!-- end id7 -->
   <!-- npu="A3,910b" id8 -->
@@ -424,6 +427,13 @@ aclnnStatus aclnnFlatQuantV3(
         - When groupListType is 1, groupListOptional must be a non-negative sequence, indicating the size of each group after grouping. The sum of the values must be less than or equal to the first dimension of the tensor in x.
         - When groupListType is 2, groupListOptional must be a non-negative sequence. The data layout is [[groupIdx0, groupSize0], [groupIdx1, groupSize1]...], where groupSize indicates the size of each group after grouping. The sum of the values in the second column must be less than or equal to the first dimension of the tensor in x.
   <!-- end id8 -->
+<!-- npu="950,A3,910b" id11 -->
+- <term>Ascend 950PR&950DT products</term>, <term>Atlas A3 products</term>, and <term>Atlas A2 products</term>: HIFLOAT4 quantized output is not supported.
+<!-- end id11 -->
+<!-- npu="960" id10 -->
+- <term>Ascend 960DT products</term>:
+  - When the data type of out is HIFLOAT4, the second and third dimensions of x must be multiples of 16.
+<!-- end id10 -->
 - Deterministic computation:
   - aclnnFlatQuantV3 defaults to a deterministic implementation.
 

@@ -2,24 +2,27 @@
 
 ## 产品支持情况
 
-<!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT系列产品</term>：支持
+<!-- npu="960" id1 -->
+- <term>Ascend 960DT系列产品</term>：支持
 <!-- end id1 -->
-<!-- npu="A3" id2 -->
-- <term>Atlas A3系列产品</term>：支持
+<!-- npu="950" id2 -->
+- <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id2 -->
-<!-- npu="910b" id3 -->
-- <term>Atlas A2系列产品</term>：支持
+<!-- npu="A3" id3 -->
+- <term>Atlas A3系列产品</term>：支持
 <!-- end id3 -->
-<!-- npu="310b" id4 -->
-- <term>Atlas 200I/500 A2推理产品</term>：不支持
+<!-- npu="910b" id4 -->
+- <term>Atlas A2系列产品</term>：支持
 <!-- end id4 -->
-<!-- npu="310p" id5 -->
-- <term>Atlas推理系列产品</term>：支持
+<!-- npu="310b" id5 -->
+- <term>Atlas 200I/500 A2推理产品</term>：不支持
 <!-- end id5 -->
-<!-- npu="910" id6 -->
-- <term>Atlas训练系列产品</term>：支持
+<!-- npu="310p" id6 -->
+- <term>Atlas推理系列产品</term>：支持
 <!-- end id6 -->
+<!-- npu="910" id7 -->
+- <term>Atlas训练系列产品</term>：支持
+<!-- end id7 -->
 
 ## 功能说明
 
@@ -215,28 +218,28 @@ aclnnStatus aclnnInplaceAddmm(
     </tr>
   </tbody></table>
 
-  <!-- npu="910,310p" id7 -->
+  <!-- npu="910,310p" id8 -->
   - <term>Atlas训练系列产品</term>、<term>Atlas推理系列产品</term>：
     - 不支持BFLOAT16数据类型。
     - 当输入数据类型为FLOAT32时不支持cubeMathType=0。
     - cubeMathType=1，当输入数据类型为FLOAT32时，会转换为FLOAT16计算，当输入为其他数据类型时不做处理。
     - 不支持cubeMathType=3、4。
-  <!-- end id7 -->
-  <!-- npu="A3,910b" id8 -->
+  <!-- end id8 -->
+  <!-- npu="A3,910b" id9 -->
   - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：
     - cubeMathType=1，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算，当输入为其他数据类型时不做处理。
     - cubeMathType=2，当mat1和mat2均为BFLOAT16时，该选项不生效。
     - cubeMathType=3，当输入数据类型为FLOAT32时，使用HFLOAT32计算。当mat1和mat2同为FLOAT16或同为BFLOAT16时，该选项不生效。
     - cubeMathType=4，当self、mat1和mat2均为FLOAT16或均为BFLOAT16时，矩阵乘与bias相加过程使用FLOAT32中间结果计算，支持self相对矩阵乘结果进行broadcast，输出数据类型由out指定；当输入数据类型为FLOAT32且k轴大于2048时，会使用分组累加进行计算。
-  <!-- end id8 -->
-  <!-- npu="950" id9 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：
+  <!-- end id9 -->
+  <!-- npu="960,950" id10 -->
+  - <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：
     - cubeMathType=1，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算，当输入为其他数据类型时不做处理。
     - cubeMathType=2，当mat1和mat2均为BFLOAT16时，该选项不生效。
     - cubeMathType=3，当输入数据类型为FLOAT32时，使用HFLOAT32计算。当mat1和mat2同为FLOAT16或同为BFLOAT16时，该选项不生效。
     - cubeMathType=4，当输入数据类型为FLOAT16/BFLOAT16时，addmm过程会升精度计算；当输入数据类型为FLOAT32时，会使用vector核进行计算以提升结果精度（该方式在部分场景下可能导致算子性能下降）。
 
-  <!-- end id9 -->
+  <!-- end id10 -->
 
 - **返回值**
 
@@ -277,8 +280,8 @@ aclnnStatus aclnnInplaceAddmm(
     </tbody>
     </table>
 
-<!-- npu="950" id18 -->
-- <term>Ascend 950PR&950DT系列产品</term>：cubeMathType不在[0, 4]范围内时，第一段接口返回ACLNN_ERR_PARAM_INVALID。
+<!-- npu="960,950" id18 -->
+- <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：cubeMathType不在[0, 4]范围内时，第一段接口返回ACLNN_ERR_PARAM_INVALID。
 <!-- end id18 -->
 
 ## aclnnAddmm
@@ -438,28 +441,28 @@ aclnnStatus aclnnInplaceAddmm(
     </tr>
   </tbody></table>
 
-  <!-- npu="910,310p" id10 -->
+  <!-- npu="910,310p" id11 -->
   - <term>Atlas训练系列产品</term>、<term>Atlas推理系列产品</term>：
     - 不支持BFLOAT16数据类型。
     - 当输入数据类型为FLOAT32时不支持cubeMathType=0。
     - cubeMathType=1，当输入数据类型为FLOAT32时，会转换为FLOAT16计算，当输入为其他数据类型时不做处理。
     - 不支持cubeMathType=3、4。
-  <!-- end id10 -->
-  <!-- npu="A3,910b" id11 -->
+  <!-- end id11 -->
+  <!-- npu="A3,910b" id12 -->
   - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：
     - cubeMathType=1，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算，当输入为其他数据类型时不做处理。
     - cubeMathType=2，当mat1和mat2均为BFLOAT16时，该选项不生效。
     - cubeMathType=3，当输入数据类型为FLOAT32时，使用HFLOAT32计算。当mat1和mat2同为FLOAT16或同为BFLOAT16时，该选项不生效。
     - cubeMathType=4，当selfRef、mat1和mat2均为FLOAT16或均为BFLOAT16时，矩阵乘与bias相加过程使用FLOAT32中间结果计算；当输入数据类型为FLOAT32且k轴大于2048时，会使用分组累加进行计算。
-  <!-- end id11 -->
-  <!-- npu="950" id12 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：
+  <!-- end id12 -->
+  <!-- npu="960,950" id13 -->
+  - <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：
     - cubeMathType=1，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算，当输入为其他数据类型时不做处理。
     - cubeMathType=2，当mat1和mat2均为BFLOAT16时，该选项不生效。
     - cubeMathType=3，当输入数据类型为FLOAT32时，使用HFLOAT32计算。当mat1和mat2同为FLOAT16或同为BFLOAT16时，该选项不生效。
     - cubeMathType=4，当输入数据类型为FLOAT16/BFLOAT16时，原地计算的中间精度见约束说明。当输入数据类型为FLOAT32时，会使用vector核进行计算以提升结果精度（该方式在部分场景下可能导致算子性能下降）。
 
-  <!-- end id12 -->
+  <!-- end id13 -->
 
 - **返回值**
 
@@ -500,8 +503,8 @@ aclnnStatus aclnnInplaceAddmm(
       </tbody>
       </table>
 
-<!-- npu="950" id19 -->
-- <term>Ascend 950PR&950DT系列产品</term>：cubeMathType不在[0, 4]范围内时，第一段接口返回ACLNN_ERR_PARAM_INVALID。
+<!-- npu="960,950" id19 -->
+- <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：cubeMathType不在[0, 4]范围内时，第一段接口返回ACLNN_ERR_PARAM_INVALID。
 <!-- end id19 -->
 
 ## aclnnInplaceAddmm
@@ -551,19 +554,19 @@ aclnnStatus aclnnInplaceAddmm(
 
 - 确定性说明：
 
-  <!-- npu="910,310p" id13 -->
+  <!-- npu="910,310p" id14 -->
   - <term>Atlas训练系列产品</term>、<term>Atlas推理系列产品</term>：aclnnAddmm&aclnnInplaceAddmm默认非确定性实现，支持通过aclrtSetSysParamOpt开启确定性。
-  <!-- end id13 -->
-  <!-- npu="A3,910b" id17 -->
-  - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>支持通过进程级aclrtSetSysParamOpt接口开启确定性。未配置该运行时选项时，进程级默认值为`ACL_OPT_DETERMINISTIC=0`，表示关闭。在调用算子前，按确定性计算需求将`ACL_OPT_DETERMINISTIC`设置为1。
-  <!-- end id17 -->
-  <!-- npu="950" id14 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：aclnnAddmm&aclnnInplaceAddmm默认确定性实现。
-
   <!-- end id14 -->
+  <!-- npu="A3,910b" id20 -->
+  - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>支持通过进程级aclrtSetSysParamOpt接口开启确定性。未配置该运行时选项时，进程级默认值为`ACL_OPT_DETERMINISTIC=0`，表示关闭。在调用算子前，按确定性计算需求将`ACL_OPT_DETERMINISTIC`设置为1。
+  <!-- end id20 -->
+  <!-- npu="960,950" id15 -->
+  - <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：aclnnAddmm&aclnnInplaceAddmm默认确定性实现。
 
-<!-- npu="950" id15 -->
-- <term>Ascend 950PR&950DT系列产品</term>：
+  <!-- end id15 -->
+
+<!-- npu="960,950" id16 -->
+- <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：
   - 当mat1和mat2的数据类型同为FLOAT16或同为BFLOAT16时，两个接口的计算精度如下。aclnnInplaceAddmm仅适用二维self的规则，其中self和out均指selfRef。
     - self为一维Tensor：
       - out的数据类型为FLOAT32时，MatMul使用FLOAT32累加，beta×self、alpha×(mat1@mat2)以及两部分相加的中间结果均使用FLOAT32，最终结果以FLOAT32写入out。
@@ -578,7 +581,7 @@ aclnnStatus aclnnInplaceAddmm(
   - aclnnInplaceAddmm将结果转换为selfRef的数据类型后写回。例如，FLOAT32计算结果写入FLOAT16类型的selfRef时可能损失精度。
   - 使用MatMulV3执行矩阵乘时，M、N、K的上限均为INT32_MAX（2147483647）。超限时，获取workspace大小可能失败并返回561103。
 
-<!-- end id15 -->
+<!-- end id16 -->
 - 两个接口的边界值说明（原地接口中的self和out均指selfRef）：
   - 参数校验通过后，若self为空Tensor或M、N中任一为0，则直接返回，不写入out。
   - 其他情况下，若α和β均为0，则输出全0。否则，若K为0，则将β × self广播到[M, N]后写入out。
@@ -587,13 +590,13 @@ aclnnStatus aclnnInplaceAddmm(
 
 - 计算一致性说明
 
-  <!-- npu="910,310p" id16 -->
+  <!-- npu="910,310p" id17 -->
   - <term>Atlas训练系列产品</term>、<term>Atlas推理系列产品</term>：
     - 当开启强一致性计算功能时，计算结果是确定的，多次执行将产生相同的输出。此外，计算结果与数据的位置无关。
     - aclnnAddmm&aclnnInplaceAddmm默认非一致性实现，支持通过aclrtSetSysParamOpt开启一致性。
     - 例如，在进行矩阵乘时，不同基本块的累加顺序可能不同，这可能会导致相同数据在不同行的计算结果出现细微差异。然而，在开启强一致性计算的情况下，即使在不同的行中，只要输入相同，计算结果也将相同。
 
-  <!-- end id16 -->
+  <!-- end id17 -->
 
 ## 调用示例
 

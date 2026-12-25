@@ -55,12 +55,12 @@ When the Transpose (optional), Transpose (optional), BatchMatMul, Transpose, Res
 - <term>Atlas A3 products</term>: When the input data type is FLOAT32 and the transpose node in the input is not empty, there is no alignment requirement, but B\*K<65536 must still be satisfied.
   <!-- end id6 -->
 
-  <!-- npu="950" id7 -->
-- <term>Ascend 950PR&950DT products</term>: The input of x1 is \[B,M,K\] or \[M,B,K\], the input of x2 is \[B,K,N\] or \[B,N,K\], and the attributes of the corresponding TransposeBatchMatMul are perm\_x1=\[0,1,2\]/\[1,0,2\], perm\_x2=\[0,1,2\]/\[0,2,1\].
+  <!-- npu="960,950" id7 -->
+- <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: The input of x1 is \[B,M,K\] or \[M,B,K\], the input of x2 is \[B,K,N\] or \[B,N,K\], and the attributes of the corresponding TransposeBatchMatMul are perm\_x1=\[0,1,2\]/\[1,0,2\], perm\_x2=\[0,1,2\]/\[0,2,1\].
   <!-- end id7 -->
 
-  <!-- npu="950" id8 -->
-- <term>Ascend 950PR&950DT products</term>: No fusion is performed when the input shape can use the matmultomul or iterbatch optimization template.
+  <!-- npu="960,950" id8 -->
+- <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: No fusion is performed when the input shape can use the matmultomul or iterbatch optimization template.
   <!-- end id8 -->
 
 **Pattern 2:**
@@ -95,6 +95,9 @@ Atlas A2 products
 Atlas A3 products
 <!-- end id14 -->
 
-<!-- npu="950" id15 -->
-Ascend 950PR&950DT products
+<!-- npu="960" id15 -->
+Ascend 960DT products
 <!-- end id15 -->
+<!-- npu="950" id16 -->
+Ascend 950PR&950DT products
+<!-- end id16 -->

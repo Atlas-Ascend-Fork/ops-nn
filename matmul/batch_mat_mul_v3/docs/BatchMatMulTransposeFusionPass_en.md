@@ -18,6 +18,9 @@ This fusion absorbs the Transpose operator that swaps only the last two dimensio
 
 ## Applicable Products
 
-<!-- npu="950" id1 -->
-Ascend 950PR&950DT products
+<!-- npu="960" id1 -->
+Ascend 960DT products
 <!-- end id1 -->
+<!-- npu="950" id2 -->
+Ascend 950PR&950DT products
+<!-- end id2 -->

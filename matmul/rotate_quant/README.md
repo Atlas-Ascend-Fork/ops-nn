@@ -4,6 +4,7 @@
 
 | 产品                                                     | 是否支持 |
 | :------------------------------------------------------- | :------: |
+| Ascend 960DT系列产品                   |    √     |
 | Ascend 950PR&950DT系列产品                   |    √     |
 | Atlas A3系列产品 |    √     |
 | Atlas A2系列产品 |    √     |
@@ -13,7 +14,7 @@
 
 ## 功能说明
 
-- 算子功能：对张量x进行旋转变换，然后执行可选的clamp操作，最后执行对称动态量化（目的数据类型为int8或者quint4x2）或者MX量化（目的数据类型为FLOAT4类、FLOAT8类）。
+- 算子功能：对张量x进行旋转变换，然后执行可选的clamp操作，最后执行对称动态量化（目的数据类型为int8或者quint4x2）或者MX量化（目的数据类型为FLOAT4类、FLOAT8类）。HIFLOAT4量化输出仅在Ascend 960DT系列产品上支持。
 - 计算公式：
   1. 旋转变换
 
@@ -47,7 +48,7 @@
         y_{i,j} = \frac{Y_{i,j}}{s_i}
         $$
 
-    - <term>Ascend 950PR&950DT系列产品</term>：MX量化
+    - <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：MX量化
 
       - 场景1，当scaleAlg为0时：
         - 将输入x在axis维度上按k = 32个数分组，一组k个数  $\{\{V_i\}_{i=1}^{k}\}$ 动态量化为 $\{mxscale1, \{P_i\}_{i=1}^{k}\}$, k = 32
@@ -184,15 +185,15 @@
     <tr>
       <td>yOut</td>
       <td>输出</td>
-      <td>量化后的输出张量。</td>
-      <td>INT8、INT4、FLOAT4_E2M1、FLOAT8_E4M3FN、FLOAT8_E5M2</td>
+      <td>量化后的输出张量。数据类型为HIFLOAT4时，仅支持Ascend 960DT系列产品。</td>
+      <td>INT8、INT4、FLOAT4_E2M1、FLOAT8_E4M3FN、FLOAT8_E5M2、HIFLOAT4</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>scaleOut</td>
       <td>输出</td>
-      <td>动态量化计算出的缩放系数。</td>
-      <td>FLOAT32、FLOAT8_E8M0</td>
+      <td>动态量化计算出的缩放系数。yOut的数据类型为HIFLOAT4时，shape为(*, CeilDiv(N,64), 1)且数据类型为HIFLOAT4_SCALE。</td>
+      <td>FLOAT32、FLOAT8_E8M0、HIFLOAT4_SCALE</td>
       <td>ND</td>
     </tr>
     <tr>
@@ -249,12 +250,12 @@
 
 ## 约束说明
 
-- <term>Ascend 950PR&950DT系列产品</term>：
+- <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：
   - x的shape为(*, N)，维度范围[1, 7]；rotation的shape为(K, K)或(N/K, K, K)，维度范围[2, 3], K当前版本仅支持取32，64，128，256。
   - x最后一维的长度(N)必须是K的整数倍。
-  - yOut的输出类型为FLOAT4_E2M1、FLOAT8_E4M3FN或FLOAT8_E5M2，shape与x相同。
+  - yOut的输出类型为FLOAT4_E2M1、FLOAT8_E4M3FN、FLOAT8_E5M2或HIFLOAT4（其中HIFLOAT4仅Ascend 960DT系列产品支持），shape与x相同。
   - x和rotation的数据类型必须相同。
-  - scaleOut的shape必须是(*, CeilDiv(N,64), 2)，数据类型为FLOAT8_E8M0。
+  - scaleOut的shape必须是(*, CeilDiv(N,64), 2)，数据类型为FLOAT8_E8M0；当yOut的数据类型为HIFLOAT4时，shape为(*, CeilDiv(N,64), 1)，数据类型为HIFLOAT4_SCALE。
   - alpha为可选输入，不为空指针时，shape为(1,)，数据类型为BFLOAT16，有效取值范围(0.0, 1.0)。传入空指针或者不在有效取值范围内不做clamp处理。
   - axis目前只支持-1或者D-1，D为x的shape的维数。
   - roundMode支持"rint"、"round"、"floor"，传入空指针时，采用"rint"模式。当yOut的数据类型为FLOAT8_E4M3FN或FLOAT8_E5M2时，roundMode仅支持"rint"。
@@ -268,6 +269,11 @@
     - group_list的数值需要满足以下条件，否则无法保证输出是否符合预期：
       - 当group_list_type为0时，group_list必须为非负单调非递减数列，表示分组后每组大小的cumsum结果（累计和），最后一个值应小于等于x中tensor的第一维。
       - 当group_list_type为1时，group_list必须为非负数列，表示分组后每组大小，数值的总和应小于等于x中tensor的第一维。
+
+- <term>Ascend 960DT系列产品</term>：
+  - yOut支持HIFLOAT4输出，shape与x相同；此时scaleOut数据类型为HIFLOAT4_SCALE，shape为(*, CeilDiv(N,64), 1)。
+  - HIFLOAT4输出时，alpha仅支持传入空指针，scaleAlg仅支持0，roundMode仅支持"rint"，dstTypeMax仅支持0.0。
+  - HIFLOAT4输出时，rotation的K仅支持64、128、256；分组场景下group_list的数据格式必须为ND。
 
 - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：
   - group_list仅支持nullptr。

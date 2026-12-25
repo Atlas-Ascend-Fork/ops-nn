@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id12 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id12 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -69,8 +72,8 @@
         $$
 
     <!-- end id7 -->
-    <!-- npu="950" id8 -->
-    - <term>Ascend 950PR&950DT products</term>: MX quantization
+    <!-- npu="960,950" id8 -->
+    - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: MX quantization
 
       - Scenario 1, when scaleAlg is 0:
         - Group the input x along the axis dimension into groups of k = 32 numbers. Each group of k numbers  $\{\{V_i\}_{i=1}^{k}\}$ is dynamically quantized to $\{mxscale1, \{P_i\}_{i=1}^{k}\}$, k = 32
@@ -321,7 +324,7 @@ aclnnStatus aclnnRotateQuantV2(
       <td>Output</td>
       <td>Quantized output tensor.</td>
       <td>The output tensor must be pre-allocated. The data type of yOut is the quantization output type (y_dtype). For a torch single-operator call, it is passed in through a parameter. For an aclnn call, there is no need to pass in the y_dtype parameter separately; the dtype is obtained through yOut.</td>
-      <td>FLOAT4_E2M1, FLOAT8_E4M3FN, FLOAT8_E5M2, INT8, INT32</td>
+      <td>FLOAT4_E2M1, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT4, INT8, INT32</td>
       <td>ND</td>
       <td>1-7</td>
       <td>√</td>
@@ -330,8 +333,8 @@ aclnnStatus aclnnRotateQuantV2(
       <td>scaleOut (aclTensor*)</td>
       <td>Output</td>
       <td>Scale factor computed by dynamic quantization.</td>
-      <td>The output tensor must be pre-allocated.</td>
-      <td>FLOAT8_E8M0, FLOAT</td>
+      <td>The output tensor must be pre-allocated. When the data type of yOut is HIFLOAT4, the shape is (*, CeilDiv(N,64), 1) and the data type is HIFLOAT4_SCALE.</td>
+      <td>FLOAT8_E8M0, HIFLOAT4_SCALE, FLOAT</td>
       <td>ND</td>
       <td>1-8</td>
       <td>√</td>
@@ -436,8 +439,8 @@ aclnnStatus aclnnRotateQuantV2(
 
 ## Constraints
 
-<!-- npu="950" id9 -->
-- <term>Ascend 950PR&950DT products</term>:
+<!-- npu="960,950" id9 -->
+- <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>:
   - groupList supports passing in nullptr.
   - When groupList is not nullptr:
     - groupListType must take a value from [0, 1].
@@ -461,6 +464,15 @@ aclnnStatus aclnnRotateQuantV2(
   - dstTypeMax: When scaleAlg=2, dstTypeMax must be in the range [6.0, 12.0]. In other use cases, only 0.0 is supported.
   - trans supports only false.
 <!-- end id9 -->
+<!-- npu="950,A3,910b" id14 -->
+- <term>Ascend 950PR&950DT products</term>, <term>Atlas A3 products</term>, and <term>Atlas A2 products</term>: HIFLOAT4 quantized output is not supported.
+<!-- end id14 -->
+<!-- npu="960" id13 -->
+- <term>Ascend 960DT products</term>:
+  - When the data type of yOut is HIFLOAT4, the shape is the same as x; in this case, scaleOut has data type HIFLOAT4_SCALE and shape (*, CeilDiv(N,64), 1).
+  - When the data type of yOut is HIFLOAT4, alpha can only be a null pointer, scaleAlg supports only 0, roundMode supports only "rint", and dstTypeMax supports only 0.0.
+  - When the data type of yOut is HIFLOAT4, K of rotation supports only 64, 128, and 256; in grouped scenarios, groupList must be in ND format.
+<!-- end id13 -->
 <!-- npu="A3,910b" id10 -->
 - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>:
   - groupList only supports passing in nullptr.
@@ -591,7 +603,7 @@ int main()
                        [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
         const bool isInt = soc.rfind("ascend910b", 0) == 0 || soc.rfind("ascend910_93", 0) == 0;
         const bool isMx = soc.rfind("ascend950", 0) == 0 || soc.rfind("ascend350", 0) == 0 ||
-                          soc.rfind("ascend960dt", 0) == 0 || soc.rfind("ascend960pr", 0) == 0;
+                          soc.rfind("ascend960dt", 0) == 0;
         if (!isInt && !isMx) {
             throw std::runtime_error("Unsupported SOC for this example: " + std::string(socName));
         }

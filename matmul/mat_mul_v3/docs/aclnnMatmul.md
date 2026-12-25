@@ -2,35 +2,38 @@
 
 ## 产品支持情况
 
-<!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT系列产品</term>：支持
+<!-- npu="960" id1 -->
+- <term>Ascend 960DT系列产品</term>：支持
 <!-- end id1 -->
-<!-- npu="A3" id2 -->
-- <term>Atlas A3系列产品</term>：支持
+<!-- npu="950" id2 -->
+- <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id2 -->
-<!-- npu="910b" id3 -->
-- <term>Atlas A2系列产品</term>：支持
+<!-- npu="A3" id3 -->
+- <term>Atlas A3系列产品</term>：支持
 <!-- end id3 -->
-<!-- npu="310b" id4 -->
-- <term>Atlas 200I/500 A2推理产品</term>：不支持
+<!-- npu="910b" id4 -->
+- <term>Atlas A2系列产品</term>：支持
 <!-- end id4 -->
-<!-- npu="310p" id5 -->
-- <term>Atlas推理系列产品</term>：支持
+<!-- npu="310b" id5 -->
+- <term>Atlas 200I/500 A2推理产品</term>：不支持
 <!-- end id5 -->
-<!-- npu="910" id6 -->
-- <term>Atlas训练系列产品</term>：支持
+<!-- npu="310p" id6 -->
+- <term>Atlas推理系列产品</term>：支持
 <!-- end id6 -->
+<!-- npu="910" id7 -->
+- <term>Atlas训练系列产品</term>：支持
+<!-- end id7 -->
 
 ## 功能说明
 
 - 接口功能：完成张量self与张量mat2的矩阵乘计算（支持1维到8维作为输入的矩阵乘）。
   相似接口有aclnnMm（支持2维张量作为输入的矩阵乘）和aclnnBatchMatmul（仅支持3维的矩阵乘，其中第1维为Batch）。
-  <!-- npu="A3,910b" id14 -->
+  <!-- npu="A3,910b" id15 -->
   - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：支持1维到8维作为输入的矩阵乘。
-  <!-- end id14 -->
-  <!-- npu="950" id17 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：支持1维到8维作为输入的矩阵乘。
-  <!-- end id17 -->
+  <!-- end id15 -->
+  <!-- npu="960,950" id20 -->
+  - <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：支持1维到8维作为输入的矩阵乘。
+  <!-- end id20 -->
   <!-- npu="910,310p" id18 -->
   - <term>Atlas训练系列产品</term>、<term>Atlas推理系列产品</term>：仅支持1维到6维作为输入的矩阵乘。
   <!-- end id18 -->
@@ -157,30 +160,30 @@ aclnnStatus aclnnMatmul(
     </tr>
   </tbody></table>
 
-  <!-- npu="910,310p" id7 -->
+  <!-- npu="910,310p" id8 -->
   - <term>Atlas训练系列产品</term>、<term>Atlas推理系列产品</term>：
     - 不支持BFLOAT16数据类型。
     - 当输入数据类型为FLOAT32时不支持cubeMathType=0。
     - cubeMathType=1，当输入数据类型为FLOAT32时，会转换为FLOAT16计算，当输入为其他数据类型时不做处理。
     - 不支持cubeMathType=3。
     - cubeMathType=4时不做处理。
-  <!-- end id7 -->
-  <!-- npu="A3,910b" id8 -->
+  <!-- end id8 -->
+  <!-- npu="A3,910b" id9 -->
   - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：
     - cubeMathType=1，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算，当输入为其他数据类型时不做处理。
     - cubeMathType=2，当输入数据类型为BFLOAT16时不支持该选项。
     - cubeMathType=3，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算，当输入为其他数据类型时不支持该选项。
     - cubeMathType=4，当输入数据类型为FLOAT32且k轴大于2048时，会使用分组累加进行计算，当输入为其他数据类型或k轴小于2048时不做处理。
     - 支持1维到8维作为输入的矩阵乘。
-  <!-- end id8 -->
-  <!-- npu="950" id9 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：
+  <!-- end id9 -->
+  <!-- npu="960,950" id10 -->
+  - <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：
     - cubeMathType=1，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算，当输入为其他数据类型时不做处理。
     - cubeMathType=2，当输入数据类型为BFLOAT16时不支持该选项。
     - cubeMathType=3，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算，当输入为其他数据类型时不支持该选项。
     - cubeMathType=4，当输入数据类型为FLOAT32且shape为2D时，会使用Vector核进行计算以提升结果精度（该方式在部分场景下可能导致算子性能下降）。
 
-  <!-- end id9 -->
+  <!-- end id10 -->
 
 - **返回值：**
 
@@ -221,8 +224,8 @@ aclnnStatus aclnnMatmul(
   </tbody>
   </table>
 
-<!-- npu="950" id16 -->
-- <term>Ascend 950PR&950DT系列产品</term>：cubeMathType不在[0, 4]范围内时，第一段接口返回ACLNN_ERR_PARAM_INVALID。
+<!-- npu="960,950" id16 -->
+- <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：cubeMathType不在[0, 4]范围内时，第一段接口返回ACLNN_ERR_PARAM_INVALID。
 <!-- end id16 -->
 
 ## aclnnMatmul
@@ -278,33 +281,33 @@ aclnnStatus aclnnMatmul(
 
 - 确定性说明：
 
-  <!-- npu="910,310p" id10 -->
+  <!-- npu="910,310p" id11 -->
   - <term>Atlas训练系列产品</term>、<term>Atlas推理系列产品</term>：aclnnMatmul默认确定性实现。
-  <!-- end id10 -->
-  <!-- npu="950" id11 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：aclnnMatmul默认确定性实现。
-
   <!-- end id11 -->
-  <!-- npu="A3,910b" id15 -->
+  <!-- npu="960,950" id12 -->
+  - <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：aclnnMatmul默认确定性实现。
+
+  <!-- end id12 -->
+  <!-- npu="A3,910b" id17 -->
   - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：aclnnMatmul默认确定性实现。
-  <!-- end id15 -->
+  <!-- end id17 -->
 
 - 计算一致性说明：
 
-  <!-- npu="910,310p" id12 -->
+  <!-- npu="910,310p" id13 -->
   - <term>Atlas训练系列产品</term>、<term>Atlas推理系列产品</term>：
     - 当开启强一致性计算功能时，计算结果是确定的，多次执行将产生相同的输出。此外，计算结果与数据的位置无关。
     - aclnnMatmul默认非一致性实现，支持通过aclrtSetSysParamOpt开启一致性。
     - 例如，在进行矩阵乘时，不同基本块的累加顺序可能不同，这可能会导致相同数据在不同行的计算结果出现细微差异。然而，在开启强一致性计算的情况下，即使在不同的行中，只要输入相同，计算结果也将相同。
 
-  <!-- end id12 -->
+  <!-- end id13 -->
 
-<!-- npu="A3,910b" id13 -->
+<!-- npu="A3,910b" id14 -->
 - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：支持两个输入分别为BFLOAT16和FLOAT16、BFLOAT16和FLOAT32的数据类型推导，不因类型不同返回错误：
   - cubeMathType为ALLOW_FP32_DOWN_PRECISION或USE_HF32时，先统一为FLOAT32，再按HFLOAT32计算。BFLOAT16和FLOAT16组合仅告警，该选项生效。
   - cubeMathType为KEEP_DTYPE或USE_FP32_ADD时不降精度，按FLOAT32计算。其中KEEP_DTYPE不保持原始的BFLOAT16或FLOAT16。
   - cubeMathType为USE_FP16时，上述两种组合都转换为FLOAT16后计算，仅告警不报错。两个输入均为BFLOAT16时该选项不生效。
-<!-- end id13 -->
+<!-- end id14 -->
 - self和mat2都是1维时，cubeMathType不生效。
 
 - 一维输入的shape推导：

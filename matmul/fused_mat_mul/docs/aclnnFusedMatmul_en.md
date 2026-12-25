@@ -4,24 +4,27 @@
 
 ## Applicable Products
 
-<!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT products</term>: Supported
+<!-- npu="960" id1 -->
+- <term>Ascend 960DT products</term>: Supported
 <!-- end id1 -->
-<!-- npu="A3" id2 -->
-- <term>Atlas A3 products</term>: Supported
+<!-- npu="950" id2 -->
+- <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id2 -->
-<!-- npu="910b" id3 -->
-- <term>Atlas A2 products</term>: Supported
+<!-- npu="A3" id3 -->
+- <term>Atlas A3 products</term>: Supported
 <!-- end id3 -->
-<!-- npu="310b" id4 -->
-- <term>Atlas 200I/500 A2 inference products</term>: Not supported
+<!-- npu="910b" id4 -->
+- <term>Atlas A2 products</term>: Supported
 <!-- end id4 -->
-<!-- npu="310p" id5 -->
-- <term>Atlas inference products</term>: Not supported
+<!-- npu="310b" id5 -->
+- <term>Atlas 200I/500 A2 inference products</term>: Not supported
 <!-- end id5 -->
-<!-- npu="910" id6 -->
-- <term>Atlas training products</term>: Not supported
+<!-- npu="310p" id6 -->
+- <term>Atlas inference products</term>: Not supported
 <!-- end id6 -->
+<!-- npu="910" id7 -->
+- <term>Atlas training products</term>: Not supported
+<!-- end id7 -->
 
 ## Function
 
@@ -224,24 +227,27 @@ aclnnStatus aclnnFusedMatmul(
       </tr>
   </tbody></table>
 
-  <!-- npu="950" id7 -->
-  - <term>Ascend 950PR&950DT products</term>:
+  <!-- npu="960,950" id8 -->
+  - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>:
     - cubeMathType=1: This option is not supported when the input data type is FLOAT32; no processing is performed when the input is of other data types;
     - cubeMathType=2: No processing is performed when the input data type is BFLOAT16.
     - cubeMathType=3: When the input data type is FLOAT32, it will be converted to HFLOAT32 for computation. No processing is performed when the input is of other data types.
+  <!-- end id8 -->
+  <!-- npu="960,950" id14 -->
+  - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>:
     - cubeMathType=4: The high-precision method is used only when all of the following conditions are met:
       - fusedOpType is "add" or "mul";
       - x1 and x2 must have the same number of dimensions, both 2D or both 3D;
       - x1, x2, and x3 must have the same data type, all BFLOAT16 or all FLOAT16.
 
-  <!-- end id7 -->
-  <!-- npu="A3,910b" id11 -->
+  <!-- end id14 -->
+  <!-- npu="A3,910b" id12 -->
   - <term>Atlas A2 products</term> and <term>Atlas A3 products</term>:
     - cubeMathType=0 (KEEP_DTYPE), when the input data type is FLOAT32, computation is performed in true FP32;
     - cubeMathType=1: When the input data type is FLOAT32, it is converted to HFLOAT32 for computation. When the input is of other data types, no processing is performed.
     - cubeMathType=3: When the input data type is FLOAT32, it will be converted to HFLOAT32 for computation. This option is not supported when the input is of other data types.
 
-  <!-- end id11 -->
+  <!-- end id12 -->
 
 - **Return Value**
 
@@ -347,29 +353,34 @@ aclnnStatus aclnnFusedMatmul(
 
 - All fusion modes that support bias require the shape of bias to be (N,) or (1, N), where N is the last dimension of the logical shape of x2. The data type of bias must be consistent with the matrix input or be FLOAT32. When bias is passed in, the K axis of matrix multiplication must be greater than 0.
 - For GELU (gelu_erf, gelu_tanh) and Sigmoid (sigmoid), the computation order is to first perform matrix multiplication and add bias, then perform element-wise activation. When bias is not passed in, no bias is added.
-- When fusedOpType is "sigmoid", only <term>Ascend 950PR&950DT products</term> are supported. x1, x2, and y must be two-dimensional, and the data type must be FLOAT16 for all or BFLOAT16 for all. The shape of x1 is (M, K), the shape of x2 is (K, N), and the shape of y is (M, N). M, N, and K must all be greater than 0. x3 must be a null pointer.
-<!-- npu="A3,910b" id12 -->
-- <term>Atlas A2 products</term> and <term>Atlas A3 products</term> only support fusedOpType "relu". The input and output are ND, and the data type of x1/x2/y is FLOAT16, BFLOAT16, or FLOAT32. FLOAT32 supports cubeMathType=KEEP_DTYPE (true FP32) and cubeMathType=3 (HF32). The formula is y = relu(x1 @ x2 + bias). Two-dimensional uses MatMulV3, and three to six dimensions with consistent batch dimensions use BatchMatMulV3. The relu shared-x2 batch axis merging scenario on <term>Ascend 950PR&950DT products</term> is not supported.
-<!-- end id12 -->
+<!-- npu="960,950" id15 -->
+- When fusedOpType is "sigmoid", only <term>Ascend 960DT products</term> and <term>Ascend 950PR&950DT products</term> are supported. x1, x2, and y must be two-dimensional, and the data type must be FLOAT16 for all or BFLOAT16 for all. The shape of x1 is (M, K), the shape of x2 is (K, N), and the shape of y is (M, N). M, N, and K must all be greater than 0. x3 must be a null pointer.
+<!-- end id15 -->
+<!-- npu="960,950" id16 -->
+- When fusedOpType is "add" or "mul", only <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term> are supported.
+<!-- end id16 -->
+<!-- npu="A3,910b" id13 -->
+- <term>Atlas A2 products</term> and <term>Atlas A3 products</term> only support fusedOpType "relu". The input and output are ND, and the data type of x1/x2/y is FLOAT16, BFLOAT16, or FLOAT32. FLOAT32 supports cubeMathType=KEEP_DTYPE (true FP32) and cubeMathType=3 (HF32). The formula is y = relu(x1 @ x2 + bias). Two-dimensional uses MatMulV3, and three to six dimensions with consistent batch dimensions use BatchMatMulV3. The relu shared-x2 batch axis merging scenario on <term>Atlas A2 products</term> and <term>Atlas A3 products</term> is not supported.
+<!-- end id13 -->
 
 - Determinism description:
 
-  <!-- npu="950" id8 -->
-  - <term>Ascend 950PR&950DT products</term>: aclnnFusedMatmul defaults to a deterministic implementation.
-  <!-- end id8 -->
-  <!-- npu="A3" id9 -->
-  - <term>Atlas A3 products</term>: defaults to a deterministic implementation when fusedOpType is relu.
+  <!-- npu="960,950" id9 -->
+  - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: aclnnFusedMatmul defaults to a deterministic implementation.
   <!-- end id9 -->
-  <!-- npu="910b" id10 -->
-  - <term>Atlas A2 products</term>: defaults to a deterministic implementation when fusedOpType is relu.
+  <!-- npu="A3" id10 -->
+  - <term>Atlas A3 products</term>: defaults to a deterministic implementation when fusedOpType is relu.
   <!-- end id10 -->
+  <!-- npu="910b" id11 -->
+  - <term>Atlas A2 products</term>: defaults to a deterministic implementation when fusedOpType is relu.
+  <!-- end id11 -->
 
 - When fusedOpType is "gelu_erf" or "gelu_tanh", the data types of x1 and x2 must be BFLOAT16 or FLOAT16, and only 2D x1, x2, and y are supported. When fusedOpType is "" or "relu", the data types of x1 and x2 must be FLOAT32 (only cubeMathType 3 is supported), BFLOAT16, or FLOAT16. When fusedOpType is "16cast32", the data types of x1 and x2 must be BFLOAT16 or FLOAT16, and 2D x1, x2, and y, or 3D tensors with a batch axis of 1, are supported. When fusedOpType is "add" or "mul", the data types of x1, x2, and x3 must be FLOAT32 (only cubeMathType 3 is supported), BFLOAT16, or FLOAT16.
 - When fusedOpType is "", "relu", "add", or "mul", batch axis broadcast is not supported in multi-dimensional scenarios, and the batch dimensions need to be consistent. The following relu shared-x2 scenario is an exception.
 - If a leading batch axis of x1, x2, or x3 is produced by expand (the axis has stride 0 and a length greater than 1, that is, single-batch data expanded to multiple batches), the underlying implementation does not support this broadcast, while the aclnn API converts the input into a contiguous tensor through Contiguous before computation. When the batch count or matrix dimensions are large, this materialization takes extra memory and may cause OOM. Ensure that the data of each batch axis is stored independently.
-<!-- npu="950" -->
-- When fusedOpType is "relu", the scenario where x1 is 3-8 dimensional, x1 is not transposed, and all batch axes of x2 are 1 (including x2 being two-dimensional) is supported. In this case, the number of dimensions of x1 and x2 can differ, and the output shape is determined by the MatMul batch axis broadcast rule. The product of all batch axes of x1 and the M axis length must not exceed INT32_MAX.
-<!-- end -->
+<!-- npu="960,950" id17 -->
+- <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term>: When fusedOpType is "relu", the scenario where x1 is 3-8 dimensional, x1 is not transposed, and all batch axes of x2 are 1 (including x2 being two-dimensional) is supported. In this case, the number of dimensions of x1 and x2 can differ, and the output shape is determined by the MatMul batch axis broadcast rule. The product of all batch axes of x1 and the M axis length must not exceed INT32_MAX.
+<!-- end id17 -->
 - When fusedOpType is "add" or "mul", in the BMM (3-dimensional) use case, x1, x2, and y support 3 dimensions. x3 supports 2-3 dimensions. A 2-dimensional x3 can be broadcast as a matrix for a 3-dimensional output. For a 3-dimensional x3, its batch axis must be the same as that of y or be 1.
 - When fusedOpType is "16cast32", the data type of the output y must be FLOAT32.
 - When x1 or x2 is an empty Tensor, fusedOpType values "", "relu", "gelu_erf", "gelu_tanh", "add", and "mul" are supported, while "16cast32" and "sigmoid" are not supported. When K is 0, bias must be a null pointer.

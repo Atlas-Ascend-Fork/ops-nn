@@ -8,8 +8,8 @@
 <!-- npu="A3" id2 -->
 - <term>Atlas A3系列产品</term>：该融合将符合图融合pattern的MatMulV3/MatMulV2/MatMul的算子转换为GemmV2算子。
 <!-- end id2 -->
-<!-- npu="950" id3 -->
-- <term>Ascend 950PR&950DT系列产品</term>：该融合将符合图融合pattern的MatMulV3/MatMulV2/MatMul的算子转换为GemmV3算子。
+<!-- npu="960,950" id3 -->
+- <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：该融合将符合图融合pattern的MatMulV3/MatMulV2/MatMul的算子转换为GemmV3算子。
 <!-- end id3 -->
 
 ![](../../../docs/zh/figures/matmul_to_gemm_op_fusion_pass_1.png)
@@ -25,8 +25,8 @@
   <!-- npu="A3" id5 -->
   - <term>Atlas A3系列产品</term>：仅支持FLOAT16和BFLOAT16。
   <!-- end id5 -->
-  <!-- npu="950" id6 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：支持FLOAT16、FLOAT32和BFLOAT16。
+  <!-- npu="960,950" id6 -->
+  - <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：支持FLOAT16、FLOAT32和BFLOAT16。
   <!-- end id6 -->
 - MatMul节点的输入shape：
   <!-- npu="910b" id7 -->
@@ -48,6 +48,9 @@ Atlas A2系列产品
 Atlas A3系列产品
 <!-- end id10 -->
 
-<!-- npu="950" id11 -->
-Ascend 950PR&950DT系列产品
+<!-- npu="960" id11 -->
+Ascend 960DT系列产品
 <!-- end id11 -->
+<!-- npu="950" id12 -->
+Ascend 950PR&950DT系列产品
+<!-- end id12 -->

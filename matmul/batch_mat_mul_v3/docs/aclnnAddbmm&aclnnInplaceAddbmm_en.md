@@ -4,24 +4,27 @@
 
 ## Applicable Products
 
-<!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT products</term>: Supported
+<!-- npu="960" id1 -->
+- <term>Ascend 960DT products</term>: Supported
 <!-- end id1 -->
-<!-- npu="A3" id2 -->
-- <term>Atlas A3 products</term>: Supported
+<!-- npu="950" id2 -->
+- <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id2 -->
-<!-- npu="910b" id3 -->
-- <term>Atlas A2 products</term>: Supported
+<!-- npu="A3" id3 -->
+- <term>Atlas A3 products</term>: Supported
 <!-- end id3 -->
-<!-- npu="310b" id4 -->
-- <term>Atlas 200I/500 A2 inference products</term>: Not supported
+<!-- npu="910b" id4 -->
+- <term>Atlas A2 products</term>: Supported
 <!-- end id4 -->
-<!-- npu="310p" id5 -->
-- <term>Atlas inference products</term>: Supported
+<!-- npu="310b" id5 -->
+- <term>Atlas 200I/500 A2 inference products</term>: Not supported
 <!-- end id5 -->
-<!-- npu="910" id6 -->
-- <term>Atlas training products</term>: Supported
+<!-- npu="310p" id6 -->
+- <term>Atlas inference products</term>: Supported
 <!-- end id6 -->
+<!-- npu="910" id7 -->
+- <term>Atlas training products</term>: Supported
+<!-- end id7 -->
 
 ## Function
 
@@ -212,20 +215,20 @@ aclnnStatus aclnnInplaceAddbmm(
     </tr>
   </tbody></table>
 
-  <!-- npu="950,A3,910b" id7 -->
-  - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, <term>Ascend 950PR&950DT products</term>:
+  <!-- npu="960,950,A3,910b" id8 -->
+  - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>:
     - cubeMathType=1: When the input data type is FLOAT32, it is converted to HFLOAT32 for computation. When the input is of other data types, no processing is performed.
     - cubeMathType=2: When the input data type is FLOAT32, it is converted to FLOAT16 for computation. When the input is of other data types, no processing is performed.
     - cubeMathType=3: When the input data type is FLOAT32, it will be converted to HFLOAT32 for computation; when the input is of other data types, no processing is performed.
-  <!-- end id7 -->
-  <!-- npu="910,310p" id8 -->
+  <!-- end id8 -->
+  <!-- npu="910,310p" id9 -->
   - <term>Atlas training products</term>, <term>Atlas inference products</term>:
     - BFLOAT16 data type is not supported.
     - When the input data type is FLOAT32, cubeMathType=0 is not supported.
     - For cubeMathType=1, when the input data type is FLOAT32, it is converted to FLOAT16 for computation. When the input is of other data types, no processing is performed.
     - cubeMathType=3 is not supported.
 
-  <!-- end id8 -->
+  <!-- end id9 -->
 
 - **Return value**
 
@@ -432,20 +435,20 @@ aclnnStatus aclnnInplaceAddbmm(
     </tr>
   </tbody></table>
 
-  <!-- npu="950,A3,910b" id9 -->
-  - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, <term>Ascend 950PR&950DT products</term>:
+  <!-- npu="960,950,A3,910b" id10 -->
+  - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>:
     - cubeMathType=1: When the input data type is FLOAT32, it is converted to HFLOAT32 for computation. When the input is of other data types, no processing is performed.
     - cubeMathType=2: When the input data type is FLOAT32, it will be converted to FLOAT16 for computation; when the input is of other data types, no processing is performed.
     - cubeMathType=3: When the input data type is FLOAT32, it will be converted to HFLOAT32 for computation; when the input is of other data types, no processing is performed.
-  <!-- end id9 -->
-  <!-- npu="910,310p" id10 -->
+  <!-- end id10 -->
+  <!-- npu="910,310p" id11 -->
   - <term>Atlas training products</term>, <term>Atlas inference products</term>:
     - BFLOAT16 data type is not supported.
     - When the input data type is FLOAT32, cubeMathType=0 is not supported.
     - For cubeMathType=1, when the input data type is FLOAT32, it is converted to FLOAT16 for computation. When the input is of other data types, no processing is performed.
     - cubeMathType=3 is not supported.
 
-  <!-- end id10 -->
+  <!-- end id11 -->
 
 - **Return value**
 
@@ -545,21 +548,21 @@ aclnnStatus aclnnInplaceAddbmm(
 
 - Deterministic computation description:
 
-  <!-- npu="910,310p" id11 -->
+  <!-- npu="910,310p" id12 -->
   - <term>Atlas training products</term>, <term>Atlas inference products</term>: aclnnAddbmm&aclnnInplaceAddbmm default to a deterministic implementation.
-  <!-- end id11 -->
-  <!-- npu="950" id12 -->
-  - <term>Ascend 950PR&950DT products</term>: aclnnAddbmm&aclnnInplaceAddbmm default to a deterministic implementation.
-
   <!-- end id12 -->
+  <!-- npu="960,950" id13 -->
+  - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: aclnnAddbmm&aclnnInplaceAddbmm default to a deterministic implementation.
 
-<!-- npu="A3,910b" id13 -->
+  <!-- end id13 -->
+
+<!-- npu="A3,910b" id14 -->
 - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>: Do not support data type deduction when one of the batch1 and batch2 inputs is BFLOAT16 and the other is FLOAT or FLOAT16.
-<!-- end id13 -->
-<!-- npu="910,310p" id14 -->
+<!-- end id14 -->
+<!-- npu="910,310p" id15 -->
 - <term>Atlas training products</term>, <term>Atlas inference products</term>: The Cube unit does not support FLOAT32 computation. When the input is FLOAT32, set cubeMathType=1 (ALLOW_FP32_DOWN_PRECISION) to allow the API to internally cast to FLOAT16 for computation.
 
-<!-- end id14 -->
+<!-- end id15 -->
 
 ## Example
 

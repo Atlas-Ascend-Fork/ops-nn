@@ -30,21 +30,21 @@ English | [简体中文](./README.md)
   semantics of cublas syrk), and the operator computes C = α × (A<sup>T</sup> @ A) + β × C.
 
 - Implementation principle (based on the Blaze framework, MIX cooperation; DAV_3510 pairs
-  1 AIC : 2 AIV, DAV_9201/9202 pair 1 AIC : 1 AIV):
+  1 AIC : 2 AIV, DAV_9201 pair 1 AIC : 1 AIV):
   - Single data movement: uses the fractal duality NZ(X)(m,k) ≡ ZN(X<sup>T</sup>)(k,m) (byte-level equality);
     each A row block requires only one GM→L1 movement per k-chunk, and the same L1 copy feeds
     both cube inputs L0A and L0B at the same time, so the total movement volume is half of
     that of a general matrix multiplication combination;
   - Halved computation: only traverses the compact upper triangular slots (`BlockSchedulerSyrkTriangular`); each slot produces
     C[i,j] with a single Mmad chain; the nz2nd fixpipe writes out (i,j) and the nz2dn fixpipe (hardware
-    transpose) writes out the mirrored (j,i); DAV_3510 consumes them on AIV sub0/sub1, while DAV_9201/9202
+    transpose) writes out the mirrored (j,i); DAV_3510 consumes them on AIV sub0/sub1, while DAV_9201
     consume both images on the single AIV. up/low emits one target-triangle image: DAV_3510 splits its rows
-    across the two AIVs (DUAL_DST_SPLIT_M), DAV_9201/9202 consumes the whole image with one fixpipe (no
+    across the two AIVs (DUAL_DST_SPLIT_M), DAV_9201 consumes the whole image with one fixpipe (no
     split-M, relaxed tiling). There is no GM readback and no software transpose,
     and the cube computation volume is about half of that of a general matrix multiplication;
   - fill_mode triangle output: "up" (upper triangle, including the diagonal) writes only the (i,j) target triangle; "low"
     (lower triangle, including the diagonal) swaps the A/B row blocks, accumulates into the transposed tile, and writes it
-    out. DAV_3510 splits the rows of the single ND image across the two AIVs (DUAL_DST_SPLIT_M); DAV_9201/9202 consume the
+    out. DAV_3510 splits the rows of the single ND image across the two AIVs (DUAL_DST_SPLIT_M); DAV_9201 consumes the
     whole image on the single AIV (one fixpipe, no split-M, so tiling can relax the block limit to the whole image).
     Diagonal tiles use element-granular masking; the untouched triangle keeps its original values, halving the write
     traffic;
@@ -68,7 +68,7 @@ English | [简体中文](./README.md)
 ## Constraints
 
 - Supports DAV_3510 (Ascend 950PR/Ascend 950DT, `aivNum == aicNum * 2`, MIX 1:2) and
-  DAV_9201/9202 (Ascend 960DT, `aivNum == aicNum`, MIX 1:1). The pairing constraint is
+  DAV_9201 (Ascend 960DT products, `aivNum == aicNum`, MIX 1:1). The pairing constraint is
   validated by the tiling layer against the runtime arch.
 - The data types of a and c must be the same (FLOAT16, BFLOAT16 or FLOAT), and only the ND format is supported.
   FLOAT inputs can use `cubeMathType=1/3` (HF32) or `2` (FP16), and do not support `0`;
@@ -84,7 +84,7 @@ English | [简体中文](./README.md)
 - Symmetric block tiling contract (already enforced on the host side): `baseM == baseN == mL1 == nL1`
   (symmetric block size, 16-aligned), a single tail block per axis (no inter-core tail block splitting).
   DAV_3510 `full` uses the L0C half slot (`block² × 4B ≤ L0C_SIZE / 2`), while `up`/`low` uses the full slot
-  (single image). DAV_9201/9202 uses the full L0C slot: the single-lane dual-image UB feasibility caps `full`
+  (single image). DAV_9201 uses the full L0C slot: the single-lane dual-image UB feasibility caps `full`
   at 192 (fp16/bf16) / 176 (fp32), and `up`/`low` at 256 (single image). For the detailed derivation, refer to
   the [BlockMmadSyrk](https://gitcode.com/cann/ops-tensor/blob/master/docs/API/gemm/block/block_mmad_matmul_syrk.md) documentation.
 

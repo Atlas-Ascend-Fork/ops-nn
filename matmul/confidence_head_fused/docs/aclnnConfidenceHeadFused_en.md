@@ -4,24 +4,27 @@
 
 ## Applicable Products
 
-<!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT products</term>: Supported
+<!-- npu="960" id1 -->
+- <term>Ascend 960DT products</term>: Supported
 <!-- end id1 -->
-<!-- npu="A3" id2 -->
-- <term>Atlas A3 products</term>: Not supported
+<!-- npu="950" id2 -->
+- <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id2 -->
-<!-- npu="910b" id3 -->
-- <term>Atlas A2 products</term>: Not supported
+<!-- npu="A3" id3 -->
+- <term>Atlas A3 products</term>: Not supported
 <!-- end id3 -->
-<!-- npu="310b" id4 -->
-- <term>Atlas 200I/500 A2 inference products</term>: Not supported
+<!-- npu="910b" id4 -->
+- <term>Atlas A2 products</term>: Not supported
 <!-- end id4 -->
-<!-- npu="310p" id5 -->
-- <term>Atlas inference products</term>: Not supported
+<!-- npu="310b" id5 -->
+- <term>Atlas 200I/500 A2 inference products</term>: Not supported
 <!-- end id5 -->
-<!-- npu="910" id6 -->
-- <term>Atlas training products</term>: Not supported
+<!-- npu="310p" id6 -->
+- <term>Atlas inference products</term>: Not supported
 <!-- end id6 -->
+<!-- npu="910" id7 -->
+- <term>Atlas training products</term>: Not supported
+<!-- end id7 -->
 
 ## Function
 
@@ -323,7 +326,7 @@ When calling the API, explicitly pass in all parameters; when an optional input 
 
 The example uses FP16 three-dimensional features, Markov features, biasOptional[N], and temperatureOptional with value 2; the expected outputs of the two batches are both approximately [0.5621765,0.6791787,0.7772999]. FP16 data is passed in as the actual 16-bit encoding. When switching to BF16, change the encoding of the feature constant 1 to 0x3F80, change the encoding of the weight constant 0.5 to 0x3F00, and change the dtype of the corresponding Tensor to ACL_BF16.
 
-For the complete example, see [test_aclnn_confidence_head_fused.cpp](../examples/arch35/test_aclnn_confidence_head_fused.cpp). For the compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md), and select the target chip through `--soc=ascend950`.
+For the complete example, see [test_aclnn_confidence_head_fused.cpp](../examples/arch35/test_aclnn_confidence_head_fused.cpp). For the compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md), and select the target chip through `--soc=ascend950` or `--soc=ascend960dt`.
 
 ```cpp
 #include <cstdint>

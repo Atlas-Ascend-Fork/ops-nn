@@ -2,24 +2,27 @@
 
 ## 产品支持情况
 
-<!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT系列产品</term>：支持
+<!-- npu="960" id1 -->
+- <term>Ascend 960DT系列产品</term>：支持
 <!-- end id1 -->
-<!-- npu="A3" id2 -->
-- <term>Atlas A3系列产品</term>：支持
+<!-- npu="950" id2 -->
+- <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id2 -->
-<!-- npu="910b" id3 -->
-- <term>Atlas A2系列产品</term>：支持
+<!-- npu="A3" id3 -->
+- <term>Atlas A3系列产品</term>：支持
 <!-- end id3 -->
-<!-- npu="310b" id4 -->
-- <term>Atlas 200I/500 A2推理产品</term>：不支持
+<!-- npu="910b" id4 -->
+- <term>Atlas A2系列产品</term>：支持
 <!-- end id4 -->
-<!-- npu="310p" id5 -->
-- <term>Atlas推理系列产品</term>：不支持
+<!-- npu="310b" id5 -->
+- <term>Atlas 200I/500 A2推理产品</term>：不支持
 <!-- end id5 -->
-<!-- npu="910" id6 -->
-- <term>Atlas训练系列产品</term>：不支持
+<!-- npu="310p" id6 -->
+- <term>Atlas推理系列产品</term>：不支持
 <!-- end id6 -->
+<!-- npu="910" id7 -->
+- <term>Atlas训练系列产品</term>：不支持
+<!-- end id7 -->
 
 ## 功能说明
 
@@ -76,12 +79,12 @@ cann_ops_nn.transpose_batch_mat_mul(
 - 不支持空Tensor。
 - 该接口支持单算子模式和TorchAir图模式调用；图模式下由GE Converter转换为`TransposeBatchMatMul`图算子；新增排列用于eager/Meta，图转换沿用原支持范围。
 
-<!-- npu="950" id7 -->
-- <term>Ascend 950PR&950DT系列产品</term>：
+<!-- npu="960,950" id8 -->
+- <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：
   - 支持传入bias，在各batch和行间共享，仅支持scale=None且batch_split_factor=1。
   - 支持perm_y=[0,1,2]输出(B,M,N)，要求scale为空、batch_split_factor=1；A内轴转置[0,2,1]和ND KBN/NBK B[1,0,2]/[1,2,0]仅支持该输出。
   - ND NBK B使用连续(N,B,K)张量及perm_x2=[1,2,0]。
-<!-- end id7 -->
+<!-- end id8 -->
 
 ## 确定性计算
 
@@ -104,15 +107,15 @@ cann_ops_nn.transpose_batch_mat_mul(
   print(y.shape, y.dtype)  # torch.Size([64, 16, 128]) torch.float16
   ```
 
-<!-- npu="950" id8 -->
-- <term>Ascend 950PR&950DT系列产品</term>：基于上述x1、x2传入共享列bias。
+<!-- npu="960,950" id9 -->
+- <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：基于上述x1、x2传入共享列bias。
 
   ```python
   bias = torch.randn(N, dtype=torch.float32).npu()
   y_with_bias = cann_ops_nn.transpose_batch_mat_mul(x1, x2, bias=bias)
   ```
 
-<!-- end id8 -->
+<!-- end id9 -->
 
 - 单算子模式调用（FLOAT16输入 + scale，输出INT8）：
 

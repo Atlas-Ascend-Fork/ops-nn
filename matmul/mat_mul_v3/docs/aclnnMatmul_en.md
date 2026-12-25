@@ -4,35 +4,38 @@
 
 ## Applicable Products
 
-<!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT products</term>: Supported
+<!-- npu="960" id1 -->
+- <term>Ascend 960DT products</term>: Supported
 <!-- end id1 -->
-<!-- npu="A3" id2 -->
-- <term>Atlas A3 products</term>: Supported
+<!-- npu="950" id2 -->
+- <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id2 -->
-<!-- npu="910b" id3 -->
-- <term>Atlas A2 products</term>: Supported
+<!-- npu="A3" id3 -->
+- <term>Atlas A3 products</term>: Supported
 <!-- end id3 -->
-<!-- npu="310b" id4 -->
-- <term>Atlas 200I/500 A2 inference products</term>: Not supported
+<!-- npu="910b" id4 -->
+- <term>Atlas A2 products</term>: Supported
 <!-- end id4 -->
-<!-- npu="310p" id5 -->
-- <term>Atlas inference products</term>: Supported
+<!-- npu="310b" id5 -->
+- <term>Atlas 200I/500 A2 inference products</term>: Not supported
 <!-- end id5 -->
-<!-- npu="910" id6 -->
-- <term>Atlas training products</term>: Supported
+<!-- npu="310p" id6 -->
+- <term>Atlas inference products</term>: Supported
 <!-- end id6 -->
+<!-- npu="910" id7 -->
+- <term>Atlas training products</term>: Supported
+<!-- end id7 -->
 
 ## Function
 
 - Description: Computes matrix multiplication between tensor self and tensor mat2. (Supports matrix multiplication with 1 to 8 dimensions as input.)
   Similar APIs include aclnnMm (supports 2D tensors as input for matrix multiplication) and aclnnBatchMatmul (supports only 3D matrix multiplication, where the first dimension is the batch).
-  <!-- npu="A3,910b" id14 -->
+  <!-- npu="A3,910b" id15 -->
   - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>: Supports matrix multiplication with 1 to 8 dimensions as input.
-  <!-- end id14 -->
-  <!-- npu="950" id17 -->
-  - <term>Ascend 950PR&950DT products</term>: Supports matrix multiplication with 1 to 8 dimensions as input.
-  <!-- end id17 -->
+  <!-- end id15 -->
+  <!-- npu="960,950" id20 -->
+  - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: Supports matrix multiplication with 1 to 8 dimensions as input.
+  <!-- end id20 -->
   <!-- npu="910,310p" id18 -->
   - <term>Atlas training products</term>, <term>Atlas inference products</term>: Supports only matrix multiplication with 1 to 6 dimensions as input.
   <!-- end id18 -->
@@ -159,30 +162,30 @@ aclnnStatus aclnnMatmul(
     </tr>
   </tbody></table>
 
-  <!-- npu="910,310p" id7 -->
+  <!-- npu="910,310p" id8 -->
   - <term>Atlas training products</term> and <term>Atlas inference products</term>:
     - BFLOAT16 data type is not supported.
     - When the input data type is FLOAT32, cubeMathType=0 is not supported.
     - For cubeMathType=1, when the input data type is FLOAT32, it is converted to FLOAT16 for computation. When the input is of other data types, no processing is performed.
     - cubeMathType=3 is not supported.
     - No processing is performed when cubeMathType is set to 4.
-  <!-- end id7 -->
-  <!-- npu="A3,910b" id8 -->
+  <!-- end id8 -->
+  <!-- npu="A3,910b" id9 -->
   - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>:
     - cubeMathType=1: When the input data type is FLOAT32, it is converted to HFLOAT32 for computation. When the input is of other data types, no processing is performed.
     - cubeMathType=2: This option is not supported when the input data type is BFLOAT16.
     - cubeMathType=3: When the input data type is FLOAT32, it will be converted to HFLOAT32 for computation. This option is not supported when the input is of other data types.
     - cubeMathType=4: When the input data type is FLOAT32 and the k-axis is greater than 2048, group accumulation is used for computation. When the input is of other data types or the k-axis is less than 2048, no processing is performed.
     - Supports matrix multiplication with 1 to 8 dimensions as input.
-  <!-- end id8 -->
-  <!-- npu="950" id9 -->
-  - <term>Ascend 950PR&950DT products</term>:
+  <!-- end id9 -->
+  <!-- npu="960,950" id10 -->
+  - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>:
     - cubeMathType=1: When the input data type is FLOAT32, it is converted to HFLOAT32 for computation. When the input is of other data types, no processing is performed.
     - cubeMathType=2: This option is not supported when the input data type is BFLOAT16.
     - cubeMathType=3: When the input data type is FLOAT32, it will be converted to HFLOAT32 for computation. This option is not supported when the input is of other data types.
     - cubeMathType=4, when the input data type is FLOAT32 and the shape is 2D, vector cores are used for computation to improve result precision (this may degrade operator performance in some use cases).
 
-  <!-- end id9 -->
+  <!-- end id10 -->
 
 - **Return value**
 
@@ -218,7 +221,7 @@ aclnnStatus aclnnMatmul(
       <td>The deduced data type cannot be converted to the type of the specified output out.</td>
     </tr>
     <tr>
-      <td>cubeMathType is invalid for the current product. On Ascend 950PR&950DT products, values outside [0, 4] are invalid.</td>
+      <td>cubeMathType is invalid for the current product. On Ascend 960DT products and Ascend 950PR&950DT products, values outside [0, 4] are invalid.</td>
     </tr>
   </tbody>
   </table>
@@ -276,33 +279,33 @@ aclnnStatus aclnnMatmul(
 
 - Deterministic computation:
 
-  <!-- npu="910,310p" id10 -->
+  <!-- npu="910,310p" id11 -->
   - <term>Atlas training products</term>, <term>Atlas inference products</term>: aclnnMatmul defaults to a deterministic implementation.
-  <!-- end id10 -->
-  <!-- npu="950" id11 -->
-  - <term>Ascend 950PR&950DT products</term>: aclnnMatmul defaults to a deterministic implementation.
-
   <!-- end id11 -->
-  <!-- npu="A3,910b" id15 -->
+  <!-- npu="960,950" id12 -->
+  - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: aclnnMatmul defaults to a deterministic implementation.
+
+  <!-- end id12 -->
+  <!-- npu="A3,910b" id16 -->
   - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>: aclnnMatmul defaults to a deterministic implementation.
-  <!-- end id15 -->
+  <!-- end id16 -->
 
 - Computation consistency description
 
-  <!-- npu="910,310p" id12 -->
+  <!-- npu="910,310p" id13 -->
   - <term>Atlas training products</term>, <term>Atlas inference products</term>:
     - When the strong consistency computation feature is enabled, the computation result is deterministic, and multiple executions produce the same output. In addition, the computation result is independent of the data location.
     - aclnnMatmul defaults to a non-consistent implementation. Consistent computation can be enabled through aclrtCtxSetSysParamOpt.
     - For example, during Matrix Multiplication, the accumulation order of different basic blocks may vary, which can cause slight differences in the computation results of the same data across different rows. However, when deterministic computation is enabled, the computation results will be identical as long as the inputs are the same, even across different rows.
 
-  <!-- end id12 -->
+  <!-- end id13 -->
 
-<!-- npu="A3,910b" id13 -->
+<!-- npu="A3,910b" id14 -->
 - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>: Data type deduction is supported when the two inputs are BFLOAT16 and FLOAT16, and when the two inputs are BFLOAT16 and FLOAT32. Different data types do not cause an error to be returned:
   - When cubeMathType is ALLOW_FP32_DOWN_PRECISION or USE_HF32, the inputs are first unified to FLOAT32 and then computed in HFLOAT32. For the BFLOAT16 and FLOAT16 combination, only a warning is reported and the option takes effect.
   - When cubeMathType is KEEP_DTYPE or USE_FP32_ADD, down-precision is not applied and computation is performed in FLOAT32. KEEP_DTYPE does not keep the original BFLOAT16 or FLOAT16.
   - When cubeMathType is USE_FP16, both combinations above are converted to FLOAT16 for computation. Only a warning is reported, and no error is returned. This option does not take effect when both inputs are BFLOAT16.
-<!-- end id13 -->
+<!-- end id14 -->
 - When both self and mat2 are 1-dimensional, cubeMathType does not take effect.
 
 - Shape deduction for one-dimensional inputs:

@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product | Support |
 | ---- | :----:|
+|Ascend 960DT products|√|
 |Ascend 910_95 AI processor|√|
 |Atlas A3 products|√|
 |Atlas A2 products|√|
