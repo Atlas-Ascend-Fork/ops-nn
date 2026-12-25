@@ -456,7 +456,7 @@ uint64_t Conv3DBackpropInputV2PolyphaseTiling::GetTilingKey() const
 
 Conv3DBackpropInputV2PolyphaseTiling::Conv3DBackpropInputV2PolyphaseTiling(gert::TilingContext* context,
                                                                            optiling::OpTypeV2 opType)
-    : Conv3DDXV2InnerProductTiling(context)
+    : Conv3DBackpropInputV2BaseTiling(context)
 {
     opType_ = opType;
 }

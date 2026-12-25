@@ -34,7 +34,7 @@ bool Conv3DDXV2SmallShapeTiling::IsCapable()
         return false;
     }
 
-    if (Conv3DDXV2InnerProductTiling::GetTilingFromRepo()) {
+    if (Conv3DBackpropInputV2BaseTiling::GetTilingFromRepo()) {
         isGetTilingFromRepo = true;
     }
 
@@ -133,7 +133,7 @@ ge::graphStatus Conv3DDXV2SmallShapeTiling::DoLibApiTiling()
     }
 
     SetTilingCondition(coreParams, l1Params, l0Params);
-    if (!Conv3DDXV2InnerProductTiling::CheckVectorCoreNum()) {
+    if (!Conv3DBackpropInputV2BaseTiling::CheckVectorCoreNum()) {
         CUBE_INNER_ERR_REPORT(context_->GetNodeName(), "check vector coreNum failed.");
         return ge::GRAPH_FAILED;
     }
@@ -283,7 +283,7 @@ void Conv3DDXV2SmallShapeTiling::AdjustSingleCoreAndL0Info(CoreTilingParams& cor
 void Conv3DDXV2SmallShapeTiling::InitBaseMNK(L0TilingParams& l0Params)
 {
     if (!tilingRunInfo_.enableFullLoadTiling) {
-        Conv3DDXV2InnerProductTiling::InitBaseMNK(l0Params);
+        Conv3DBackpropInputV2BaseTiling::InitBaseMNK(l0Params);
         return;
     }
 
@@ -293,7 +293,7 @@ void Conv3DDXV2SmallShapeTiling::InitBaseMNK(L0TilingParams& l0Params)
 void Conv3DDXV2SmallShapeTiling::CalStepK(L1TilingParams& l1Params, const L0TilingParams& l0Params)
 {
     if (!tilingRunInfo_.enableFullLoadTiling) {
-        Conv3DDXV2InnerProductTiling::CalStepK(l1Params, l0Params);
+        Conv3DBackpropInputV2BaseTiling::CalStepK(l1Params, l0Params);
         return;
     }
 
@@ -303,7 +303,7 @@ void Conv3DDXV2SmallShapeTiling::CalStepK(L1TilingParams& l1Params, const L0Tili
 void Conv3DDXV2SmallShapeTiling::SetSingleCoreInfo(CoreTilingParams& coreParams, L0TilingParams& l0Params)
 {
     if (!tilingRunInfo_.enableFullLoadTiling) {
-        Conv3DDXV2InnerProductTiling::SetSingleCoreInfo(coreParams, l0Params);
+        Conv3DBackpropInputV2BaseTiling::SetSingleCoreInfo(coreParams, l0Params);
         return;
     }
 
@@ -313,7 +313,7 @@ void Conv3DDXV2SmallShapeTiling::SetSingleCoreInfo(CoreTilingParams& coreParams,
 void Conv3DDXV2SmallShapeTiling::EqualL1MatchStepMNK(L1TilingParams& l1Params, const L0TilingParams& l0Params)
 {
     if (!tilingRunInfo_.enableFullLoadTiling) {
-        Conv3DDXV2InnerProductTiling::EqualL1MatchStepMNK(l1Params, l0Params);
+        Conv3DBackpropInputV2BaseTiling::EqualL1MatchStepMNK(l1Params, l0Params);
         return;
     }
 
@@ -323,7 +323,7 @@ void Conv3DDXV2SmallShapeTiling::EqualL1MatchStepMNK(L1TilingParams& l1Params, c
 void Conv3DDXV2SmallShapeTiling::LadderMatchStepMNK(L1TilingParams& l1Params, const L0TilingParams& l0Params)
 {
     if (!tilingRunInfo_.enableFullLoadTiling) {
-        Conv3DDXV2InnerProductTiling::LadderMatchStepMNK(l1Params, l0Params);
+        Conv3DBackpropInputV2BaseTiling::LadderMatchStepMNK(l1Params, l0Params);
         return;
     }
 

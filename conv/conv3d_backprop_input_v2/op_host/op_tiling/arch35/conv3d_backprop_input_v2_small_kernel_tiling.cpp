@@ -25,7 +25,6 @@
 #include "conv3d_backprop_input_v2_small_kernel_tiling.h"
 
 namespace {
-constexpr uint8_t ENABLE_SMALL_KERNEL = 4;
 constexpr uint8_t REVERSE_ONLY = 2;
 constexpr uint8_t NO_SPLIT_KERNEL = 0;
 constexpr uint64_t SMALL_KERNEL_COMPUTE_THRESHOLD = 144 * 2048 * 2048;
@@ -57,7 +56,7 @@ bool Conv3DDXV2SmallKernelTiling::IsCapable()
         return false;
     }
 
-    if (Conv3DDXV2InnerProductTiling::GetTilingFromRepo()) {
+    if (Conv3DBackpropInputV2BaseTiling::GetTilingFromRepo()) {
         isGetTilingFromRepo = true;
     }
     return true;
@@ -91,17 +90,17 @@ ge::graphStatus Conv3DDXV2SmallKernelTiling::DoLibApiTiling()
     InitBaseMNK(l0Params);
 
     L1TilingParams l1Params;
-    Conv3DDXV2InnerProductTiling::InitL1Params(l1Params, l0Params);
+    Conv3DBackpropInputV2BaseTiling::InitL1Params(l1Params, l0Params);
 
     CalStepK(l1Params, l0Params);
 
     SetTilingCondition(coreParams, l1Params, l0Params);
-    if (!Conv3DDXV2InnerProductTiling::CheckVectorCoreNum()) {
+    if (!Conv3DBackpropInputV2BaseTiling::CheckVectorCoreNum()) {
         CUBE_INNER_ERR_REPORT(context_->GetNodeName(), "check vector coreNum failed.");
         return ge::GRAPH_FAILED;
     }
-    Conv3DDXV2InnerProductTiling::SetTilingData(coreParams, l1Params, l0Params);
-    Conv3DDXV2InnerProductTiling::PrintTilingSummary();
+    Conv3DBackpropInputV2BaseTiling::SetTilingData(coreParams, l1Params, l0Params);
+    Conv3DBackpropInputV2BaseTiling::PrintTilingSummary();
     return ge::GRAPH_SUCCESS;
 }
 

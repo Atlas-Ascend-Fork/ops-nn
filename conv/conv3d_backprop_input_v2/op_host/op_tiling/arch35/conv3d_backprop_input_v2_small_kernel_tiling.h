@@ -18,16 +18,16 @@
 #include <tiling/tiling_api.h>
 #include <register/tilingdata_base.h>
 #include "op_host/tiling_base.h"
-#include "conv3d_backprop_input_v2_inner_product_tiling.h"
+#include "conv3d_backprop_input_v2_tiling_base.h"
 #include "conv3d_backprop_input_v2_common.h"
 
 namespace Ops {
 namespace NN {
 namespace Conv {
 
-class Conv3DDXV2SmallKernelTiling : public Conv3DDXV2InnerProductTiling {
+class Conv3DDXV2SmallKernelTiling : public Conv3DBackpropInputV2BaseTiling {
 public:
-    explicit Conv3DDXV2SmallKernelTiling(gert::TilingContext* context) : Conv3DDXV2InnerProductTiling(context)
+    explicit Conv3DDXV2SmallKernelTiling(gert::TilingContext* context) : Conv3DBackpropInputV2BaseTiling(context)
     {
         Reset();
     }

@@ -47,7 +47,7 @@ ge::graphStatus Conv3DDXV2KernelSplitTiling::GetShapeAttrsInfo()
         return ge::GRAPH_SUCCESS;
     }
 
-    if (Conv3DDXV2InnerProductTiling::GetPublicShapeAttrsInfo() != ge::GRAPH_SUCCESS) {
+    if (Conv3DBackpropInputV2BaseTiling::GetPublicShapeAttrsInfo() != ge::GRAPH_SUCCESS) {
         return ge::GRAPH_FAILED;
     }
 
@@ -613,7 +613,7 @@ ge::graphStatus Conv3DDXV2KernelSplitTiling::DoLibApiTiling()
     BoostBaseKForKernelSplit(l0Params);
 
     // 更新并设置K方向的L1载入策略
-    Conv3DDXV2InnerProductTiling::CalStepK(l1Params, l0Params);
+    Conv3DBackpropInputV2BaseTiling::CalStepK(l1Params, l0Params);
 
     if (!IsL1ParamsValid(l1Params, l0Params)) {
         LegalProtection(l1Params, l0Params); // L1合法性兜底
@@ -642,7 +642,7 @@ ge::graphStatus Conv3DDXV2KernelSplitTiling::DoLibApiTiling()
         ShrinkBaseKForKernelSplit(l1Params, l0Params, cout1A1, cout1B1);
     }
     UpdateWorkSpaceSize(l0Params);
-    if (!Conv3DDXV2InnerProductTiling::CheckVectorCoreNum()) {
+    if (!Conv3DBackpropInputV2BaseTiling::CheckVectorCoreNum()) {
         CUBE_INNER_ERR_REPORT(context_->GetNodeName(), "check vector coreNum failed.");
         return ge::GRAPH_FAILED;
     }
@@ -729,12 +729,12 @@ void Conv3DDXV2KernelSplitTiling::EqualL1MatchStepMNK(L1TilingParams& l1Params, 
     uint64_t curHiWiSize = static_cast<uint64_t>(dtypeByteL0a_) * hoCal * runInfo_.dedy_w *
                            kernelSplitPara_.curStrideW * tilingRunInfo_.m0;
     bool isNeedShrinkStepKa = !kernelSplitPara_.isKernelSplitOnlyH && runInfo_.kernel_h == 3; // 3 : 子kernel不一致
-    Conv3DDXV2InnerProductTiling::EqualL1MatchStepMNKCore(l1Params, l0Params, curHiWiSize, isNeedShrinkStepKa);
+    Conv3DBackpropInputV2BaseTiling::EqualL1MatchStepMNKCore(l1Params, l0Params, curHiWiSize, isNeedShrinkStepKa);
 }
 
 void Conv3DDXV2KernelSplitTiling::LadderMatchStepMNK(L1TilingParams& l1Params, const L0TilingParams& l0Params)
 {
-    Conv3DDXV2InnerProductTiling::LadderMatchStepMNK(l1Params, l0Params);
+    Conv3DBackpropInputV2BaseTiling::LadderMatchStepMNK(l1Params, l0Params);
 
     if (!kernelSplitPara_.isKernelSplitOnlyH && runInfo_.kernel_h == 3) { // 3 : kernelH为3时, 子kernel不一致
         uint32_t minCoutA1 = l0Params.baseK / tilingRunInfo_.k0;
@@ -749,12 +749,12 @@ void Conv3DDXV2KernelSplitTiling::LadderMatchStepMNK(L1TilingParams& l1Params, c
 
 bool Conv3DDXV2KernelSplitTiling::IsL1ParamsValid(const L1TilingParams& l1Params, const L0TilingParams& l0Params)
 {
-    if (!Conv3DDXV2InnerProductTiling::IsHkWkAligned(l1Params, l0Params)) {
+    if (!Conv3DBackpropInputV2BaseTiling::IsHkWkAligned(l1Params, l0Params)) {
         return false;
     }
 
     uint64_t bL1Size = 0;
-    Conv3DDXV2InnerProductTiling::CalcBL1Size(l1Params, l0Params, bL1Size);
+    Conv3DBackpropInputV2BaseTiling::CalcBL1Size(l1Params, l0Params, bL1Size);
     uint64_t kernelHW = static_cast<uint64_t>(kernelSplitPara_.maxSplitKh) * kernelSplitPara_.maxSplitKw;
     uint64_t coutNum = std::max(l1Params.stepKa * l0Params.baseK / kernelHW, ONE_U64);
     uint64_t a1PixelNum = static_cast<uint64_t>(
@@ -918,7 +918,7 @@ bool Conv3DDXV2KernelSplitTiling::ApplyKernelSplitKParamChain(L0TilingParams& l0
         return false;
     }
     BoostBaseKForKernelSplit(l0Params); // Lever A
-    Conv3DDXV2InnerProductTiling::CalStepK(l1Params, l0Params);
+    Conv3DBackpropInputV2BaseTiling::CalStepK(l1Params, l0Params);
     if (!IsL1ParamsValid(l1Params, l0Params)) {
         LegalProtection(l1Params, l0Params);
         if (!IsL1ParamsValid(l1Params, l0Params)) {
@@ -1229,8 +1229,8 @@ void Conv3DDXV2KernelSplitTiling::SetSingleCoreInfo(CoreTilingParams& coreParams
     uint64_t kSCnt = kernelSplitPara_.isKernelSplitOnlyH ? static_cast<uint64_t>(runInfo_.stride_h) :
                                                            1; // kernel拆分H循环
     if (kernelSplitPara_.isKernelSplitOnlyH) {
-        Conv3DDXV2InnerProductTiling::SetSingleCoreInfoCore(coreParams, l0Params, kernelSplitPara_.splitHiWi, kernelDHW,
-                                                            kSCnt);
+        Conv3DBackpropInputV2BaseTiling::SetSingleCoreInfoCore(coreParams, l0Params, kernelSplitPara_.splitHiWi,
+                                                               kernelDHW, kSCnt);
     } else {
         uint64_t groupCnt = static_cast<uint64_t>(runInfo_.real_g);
         uint64_t batchDepth = static_cast<uint64_t>(runInfo_.batch_n) * runInfo_.dedx_d;

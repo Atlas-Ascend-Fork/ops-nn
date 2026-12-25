@@ -11,7 +11,7 @@
 #ifndef CONV3D_BACKPROP_INPUT_V2_POLYPHASE_TILING_H
 #define CONV3D_BACKPROP_INPUT_V2_POLYPHASE_TILING_H
 
-#include "../conv3d_backprop_input_v2_inner_product_tiling.h"
+#include "../conv3d_backprop_input_v2_tiling_base.h"
 #include "conv/common/op_host/op_tiling/conv_platform_util.h"
 #include <util/math_util.h>
 
@@ -23,7 +23,7 @@ namespace Polyphase {
 struct Plan;
 }
 
-class Conv3DBackpropInputV2PolyphaseTiling : public Conv3DDXV2InnerProductTiling {
+class Conv3DBackpropInputV2PolyphaseTiling : public Conv3DBackpropInputV2BaseTiling {
 public:
     explicit Conv3DBackpropInputV2PolyphaseTiling(
         gert::TilingContext* context, optiling::OpTypeV2 opType = optiling::OpTypeV2::kConv3DBackpropInputV2);

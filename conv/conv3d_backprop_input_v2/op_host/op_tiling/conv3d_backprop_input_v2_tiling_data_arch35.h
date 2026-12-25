@@ -111,7 +111,7 @@ TILING_DATA_FIELD_DEF(uint64_t, kValueSegment);
 //   bit0  使用精简 K 循环(不满足条件时走通用 K 循环)
 //   bit1  允许跨基本块预取下一块的 A1/B1 首窗数据(需 bit0)
 //   bit2  允许相邻基本块复用 L1 中的 B1(需 bit0+bit1)
-// 各位的计算条件见 Conv3DDXV2InnerProductTiling::CalcDxPrefetchFlags。
+// 各位的计算条件见 Conv3DBackpropInputV2BaseTiling::CalcDxPrefetchFlags。
 // 不支持这些优化的芯片(非 9201/9202)恒为 0。
 TILING_DATA_FIELD_DEF(uint8_t, enableDxPrefetch);
 END_TILING_DATA_DEF;

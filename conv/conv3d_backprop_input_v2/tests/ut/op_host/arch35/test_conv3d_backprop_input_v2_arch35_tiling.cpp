@@ -48,6 +48,7 @@ constexpr uint64_t L1_SIZE_FOR_INVALID_TILING = 256;
 constexpr uint64_t L1_SIZE_FOR_KERNEL_SPLIT_L1_FAILURE = 4096;
 constexpr uint64_t K_VALUE_FULL_LOAD_FALLBACK = 64;
 constexpr uint32_t BEST_BASE_MN_FOR_KERNEL_SPLIT = 256;
+constexpr uint64_t L1_SIZE_FOR_LOCAL_W_SHRINK_RECOVER = 40960;
 extern std::string GetTestSuiteName();
 extern std::string GetTestCaseName();
 
@@ -3710,6 +3711,133 @@ TEST_F(Conv3DBackpropInputV2TilingRunTime3, kernel_split_tail_safe_fallback_shri
         EXPECT_EQ(coreParams.singleCoreM, 16U);
         EXPECT_EQ(l0Params.baseM, 16U);
     });
+}
+
+static const Conv3DBpInputV2TilingTestParam INNER_LOCAL_W_ONE_DIM_LARGE_W_PARAM = {"conv3d_dx_inner_local_w_1d_large_w",
+                                                                                   "3510",
+                                                                                   "3510",
+                                                                                   COMPILE_INFO_STR_950,
+                                                                                   "bfloat16",
+                                                                                   {5},
+                                                                                   {16, 16, 1, 1, 3},
+                                                                                   {16, 16, 1, 1, 3},
+                                                                                   {1, 16, 1, 1, 2048},
+                                                                                   {1, 16, 1, 1, 2048},
+                                                                                   {1, 16, 1, 1, 4097},
+                                                                                   {1, 16, 1, 1, 4097},
+                                                                                   ge::FORMAT_ND,
+                                                                                   ge::FORMAT_NCDHW,
+                                                                                   ge::FORMAT_NCDHW,
+                                                                                   ge::FORMAT_NCDHW,
+                                                                                   ge::FORMAT_NCDHW,
+                                                                                   ge::FORMAT_NCDHW,
+                                                                                   ge::FORMAT_NCDHW,
+                                                                                   {1, 1, 1, 1, 2},
+                                                                                   {0, 0, 0, 0, 0, 0},
+                                                                                   {1, 1, 1, 1, 1},
+                                                                                   1,
+                                                                                   "NCDHW",
+                                                                                   false,
+                                                                                   "",
+                                                                                   0,
+                                                                                   true,
+                                                                                   true,
+                                                                                   0,
+                                                                                   0,
+                                                                                   ""};
+
+TEST_F(Conv3DBackpropInputV2TilingRunTime3, inner_local_w_split_full_flow_apply_and_rollback)
+{
+    TestOneParamCase(
+        INNER_LOCAL_W_ONE_DIM_LARGE_W_PARAM,
+        [](gert::TilingContext* context) {
+            Ops::NN::Conv::Conv3DDXV2InnerProductTiling tiling(context);
+            ASSERT_EQ(tiling.GetShapeAttrsInfo(), ge::GRAPH_SUCCESS);
+            ASSERT_EQ(tiling.GetPlatformInfo(), ge::GRAPH_SUCCESS);
+            EXPECT_TRUE(tiling.IsJointLocalWSplitCapable());
+
+            EXPECT_EQ(tiling.DoLibApiTiling(), ge::GRAPH_SUCCESS);
+            EXPECT_TRUE(tiling.enableLocalWSplit_);
+            EXPECT_EQ(tiling.loadB1Condition_, Ops::NN::Conv::ENABLE_LOCAL_W);
+            EXPECT_GT(tiling.localWSplitTileW_, 0U);
+            EXPECT_LT(tiling.localWSplitTileW_, static_cast<uint64_t>(tiling.runInfo_.dedx_w));
+            EXPECT_EQ(tiling.tilingData_.get_singleCoreM(), tiling.localWSplitTileW_);
+
+            tiling.enableLocalWSplit_ = false;
+            tiling.localWSplitTileW_ = 0;
+            tiling.loadB1Condition_ = TPL_GM_TO_L1;
+            EXPECT_FALSE(tiling.TryJointLocalWSplit(0));
+            EXPECT_FALSE(tiling.enableLocalWSplit_);
+            EXPECT_EQ(tiling.localWSplitTileW_, 0U);
+            EXPECT_EQ(tiling.loadB1Condition_, TPL_GM_TO_L1);
+
+            EXPECT_TRUE(tiling.TryJointLocalWSplit(UINT64_MAX));
+            EXPECT_TRUE(tiling.enableLocalWSplit_);
+            EXPECT_EQ(tiling.loadB1Condition_, Ops::NN::Conv::ENABLE_LOCAL_W);
+            EXPECT_GT(tiling.localWSplitTileW_, 0U);
+            EXPECT_EQ(tiling.runInfo_.initOutputFlag, 0);
+            EXPECT_EQ(tiling.tilingData_.get_singleCoreM(), tiling.localWSplitTileW_);
+        },
+        false, true, {}, false, false);
+}
+
+TEST_F(Conv3DBackpropInputV2TilingRunTime3, inner_local_w_recompute_fail_and_recover)
+{
+    TestOneParamCase(
+        INNER_LOCAL_W_ONE_DIM_LARGE_W_PARAM,
+        [](gert::TilingContext* context) {
+            Ops::NN::Conv::Conv3DDXV2InnerProductTiling tiling(context);
+            ASSERT_EQ(tiling.GetShapeAttrsInfo(), ge::GRAPH_SUCCESS);
+            ASSERT_EQ(tiling.GetPlatformInfo(), ge::GRAPH_SUCCESS);
+            EXPECT_EQ(tiling.GetStrategyCriticalWork(0, 16, 16), UINT64_MAX);
+            Ops::NN::Conv::L0TilingParams zeroBaseM;
+            zeroBaseM.baseM = 0;
+            EXPECT_FALSE(tiling.ChooseLocalWTile(zeroBaseM));
+
+            Ops::NN::Conv::L0TilingParams l0Params;
+            Ops::NN::Conv::L1TilingParams l1Params;
+            Ops::NN::Conv::CoreTilingParams coreParams;
+
+            tiling.enableLocalWSplit_ = false;
+            EXPECT_FALSE(tiling.RunLocalWRecompute(l0Params, l1Params, coreParams));
+            EXPECT_NE(tiling.loadB1Condition_, Ops::NN::Conv::ENABLE_LOCAL_W);
+
+            tiling.enableLocalWSplit_ = true;
+            const int32_t coreNum = tiling.coreNum_;
+            tiling.coreNum_ = 0;
+            EXPECT_FALSE(tiling.RunLocalWRecompute(l0Params, l1Params, coreParams));
+            tiling.coreNum_ = coreNum;
+            tiling.enableLocalWSplit_ = false;
+            tiling.localWSplitTileW_ = 0;
+
+            tiling.platformInfo_.l1_size = L1_SIZE_FOR_INVALID_TILING;
+            EXPECT_FALSE(tiling.TryJointLocalWSplit(UINT64_MAX));
+            EXPECT_FALSE(tiling.enableLocalWSplit_);
+            EXPECT_EQ(tiling.localWSplitTileW_, 0U);
+
+            tiling.platformInfo_.l1_size = L1_SIZE_FOR_LOCAL_W_SHRINK_RECOVER;
+            EXPECT_TRUE(tiling.TryJointLocalWSplit(UINT64_MAX));
+            EXPECT_TRUE(tiling.enableLocalWSplit_);
+            EXPECT_EQ(tiling.loadB1Condition_, Ops::NN::Conv::ENABLE_LOCAL_W);
+        },
+        false, true, {}, false, false);
+}
+
+TEST_F(Conv3DBackpropInputV2TilingRunTime3, inner_vector_core_num_check_fail)
+{
+    Conv3DBpInputV2TilingTestParam cvBadParam = INNER_LOCAL_W_ONE_DIM_LARGE_W_PARAM;
+    cvBadParam.compile_info = COMPILE_INFO_STR_950_CV_BAD;
+    cvBadParam.strides = {1, 1, 2, 1, 2};
+    TestOneParamCase(
+        cvBadParam,
+        [](gert::TilingContext* context) {
+            Ops::NN::Conv::Conv3DDXV2InnerProductTiling tiling(context);
+            ASSERT_EQ(tiling.GetShapeAttrsInfo(), ge::GRAPH_SUCCESS);
+            ASSERT_EQ(tiling.GetPlatformInfo(), ge::GRAPH_SUCCESS);
+            EXPECT_EQ(tiling.runInfo_.initOutputFlag, 1);
+            EXPECT_EQ(tiling.DoLibApiTiling(), ge::GRAPH_FAILED);
+        },
+        false, true, {}, false, false);
 }
 
 TEST_P(Conv3DBackpropInputV2TilingRunTime3, general_cases) { TestOneParamCase(GetParam()); }

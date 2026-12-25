@@ -95,7 +95,7 @@ ge::graphStatus Conv3DDXV2KernelSplitFullLoadTiling::DoLibApiTiling()
         }
     }
     Conv3DDXV2KernelSplitTiling::UpdateWorkSpaceSize(l0Params);
-    if (!Conv3DDXV2InnerProductTiling::CheckVectorCoreNum()) {
+    if (!Conv3DBackpropInputV2BaseTiling::CheckVectorCoreNum()) {
         CUBE_INNER_ERR_REPORT(context_->GetNodeName(), "check vector coreNum failed.");
         return ge::GRAPH_FAILED;
     }
@@ -225,7 +225,7 @@ void Conv3DDXV2KernelSplitFullLoadTiling::CalStepK(L1TilingParams& l1Params, con
     l1Params.bl1Pbuffer = DB_OFF;
     l1Params.stepKa = ONE_U32;
     l1Params.stepKb = ONE_U32;
-    Conv3DDXV2InnerProductTiling::LadderMatchStepKWithFullLoad(l1Params, l0Params);
+    Conv3DBackpropInputV2BaseTiling::LadderMatchStepKWithFullLoad(l1Params, l0Params);
 }
 
 REGISTER_TILING_TEMPLATE("Conv3DBackpropInputV2", Conv3DDXV2KernelSplitFullLoadTiling, 97);

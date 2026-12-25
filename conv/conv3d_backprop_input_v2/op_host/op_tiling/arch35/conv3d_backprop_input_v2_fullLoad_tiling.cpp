@@ -35,7 +35,7 @@ bool Conv3DDXV2FullLoadTiling::IsCapable()
         return false;
     }
 
-    if (Conv3DDXV2InnerProductTiling::GetTilingFromRepo()) {
+    if (Conv3DBackpropInputV2BaseTiling::GetTilingFromRepo()) {
         isGetTilingFromRepo = true;
     }
 
@@ -101,7 +101,7 @@ ge::graphStatus Conv3DDXV2FullLoadTiling::DoLibApiTiling()
 
     // 核间默认不切K，只设置MN方向分核
     L1TilingParams l1Params;
-    Conv3DDXV2InnerProductTiling::InitL1Params(l1Params, l0Params);
+    Conv3DBackpropInputV2BaseTiling::InitL1Params(l1Params, l0Params);
 
     // 设置MN和循环轴的核间切分策略
     CoreTilingParams coreParams;
@@ -110,17 +110,17 @@ ge::graphStatus Conv3DDXV2FullLoadTiling::DoLibApiTiling()
     // 更新并设置K方向的L1载入策略
     CalStepK(l1Params, l0Params);
 
-    if (!Conv3DDXV2InnerProductTiling::IsL1ParamsValid(l1Params, l0Params)) {
-        Conv3DDXV2InnerProductTiling::LegalProtection(l1Params, l0Params); // L1合法性兜底, 兜底也不行就报错
-        if (Conv3DDXV2InnerProductTiling::IsL1ParamsValid(l1Params, l0Params)) {
+    if (!Conv3DBackpropInputV2BaseTiling::IsL1ParamsValid(l1Params, l0Params)) {
+        Conv3DBackpropInputV2BaseTiling::LegalProtection(l1Params, l0Params); // L1合法性兜底, 兜底也不行就报错
+        if (Conv3DBackpropInputV2BaseTiling::IsL1ParamsValid(l1Params, l0Params)) {
             SetSingleCoreInfo(coreParams, l0Params); // 重新设置核间切分数据, AdjustBaseMNK可能重新放大基本块
-            Conv3DDXV2InnerProductTiling::LadderMatchStepKWithFullLoad(l1Params, l0Params); // 可能需要更新stepK
-            if (!Conv3DDXV2InnerProductTiling::IsL1ParamsValid(l1Params, l0Params)) {
+            Conv3DBackpropInputV2BaseTiling::LadderMatchStepKWithFullLoad(l1Params, l0Params); // 可能需要更新stepK
+            if (!Conv3DBackpropInputV2BaseTiling::IsL1ParamsValid(l1Params, l0Params)) {
                 // 重设核间切分后基本块可能重新放大超过L1, 需再次兜底
-                Conv3DDXV2InnerProductTiling::LegalProtection(l1Params, l0Params);
+                Conv3DBackpropInputV2BaseTiling::LegalProtection(l1Params, l0Params);
             }
         }
-        if (!Conv3DDXV2InnerProductTiling::IsL1ParamsValid(l1Params, l0Params)) {
+        if (!Conv3DBackpropInputV2BaseTiling::IsL1ParamsValid(l1Params, l0Params)) {
             OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(),
                                    "params exceed max L1 limit size. baseM:%u, baseN:%u, baseK:%u, stepKa:%u, "
                                    "stepKb:%u, al1Pbuffer:%u, bl1Pbuffer:%u, l1Size:%lu bytes",
@@ -132,16 +132,17 @@ ge::graphStatus Conv3DDXV2FullLoadTiling::DoLibApiTiling()
     }
 
     if (IsSocVersion960()) {
-        Conv3DDXV2InnerProductTiling::OptimizeL0CBufferMode(coreParams, l1Params, l0Params); // L0C双缓冲与baseM权衡
-        Conv3DDXV2InnerProductTiling::OptimizeL1BufferMode(coreParams, l1Params, l0Params); // 单迭代轴场景关闭A1双缓冲
+        Conv3DBackpropInputV2BaseTiling::OptimizeL0CBufferMode(coreParams, l1Params, l0Params); // L0C双缓冲与baseM权衡
+        Conv3DBackpropInputV2BaseTiling::OptimizeL1BufferMode(coreParams, l1Params,
+                                                              l0Params); // 单迭代轴场景关闭A1双缓冲
     }
 
-    Conv3DDXV2InnerProductTiling::SetTilingCondition(coreParams, l1Params, l0Params);
-    if (!Conv3DDXV2InnerProductTiling::CheckVectorCoreNum()) {
+    Conv3DBackpropInputV2BaseTiling::SetTilingCondition(coreParams, l1Params, l0Params);
+    if (!Conv3DBackpropInputV2BaseTiling::CheckVectorCoreNum()) {
         CUBE_INNER_ERR_REPORT(context_->GetNodeName(), "check vector coreNum failed.");
         return ge::GRAPH_FAILED;
     }
-    Conv3DDXV2InnerProductTiling::SetTilingData(coreParams, l1Params, l0Params);
+    Conv3DBackpropInputV2BaseTiling::SetTilingData(coreParams, l1Params, l0Params);
     PrintTilingSummary();
     return ge::GRAPH_SUCCESS;
 }
@@ -187,7 +188,7 @@ void Conv3DDXV2FullLoadTiling::InitBaseMNK(L0TilingParams& l0Params)
     l0Params.baseN = bestBaseN;
     l0Params.baseK = bestBaseK;
 
-    Conv3DDXV2InnerProductTiling::AdjustBaseMNK(l0Params, tilingRunInfo_);
+    Conv3DBackpropInputV2BaseTiling::AdjustBaseMNK(l0Params, tilingRunInfo_);
 }
 
 void Conv3DDXV2FullLoadTiling::CalStepK(L1TilingParams& l1Params, const L0TilingParams& l0Params)
@@ -196,7 +197,7 @@ void Conv3DDXV2FullLoadTiling::CalStepK(L1TilingParams& l1Params, const L0Tiling
     l1Params.bl1Pbuffer = DB_OFF;
     l1Params.stepKa = ONE_U32;
     l1Params.stepKb = ONE_U32;
-    Conv3DDXV2InnerProductTiling::LadderMatchStepKWithFullLoad(l1Params, l0Params);
+    Conv3DBackpropInputV2BaseTiling::LadderMatchStepKWithFullLoad(l1Params, l0Params);
 }
 
 uint64_t Conv3DDXV2FullLoadTiling::CalcWorstCoreCost(uint64_t dTaskCnt, uint64_t taskM, uint64_t nCnt,
@@ -280,17 +281,17 @@ void Conv3DDXV2FullLoadTiling::SetSingleCoreInfo(CoreTilingParams& coreParams, L
     if (coreParams.singleCoreM < l0Params.baseM) {
         l0Params.baseM = Ops::Base::CeilAlign(coreParams.singleCoreM, static_cast<uint64_t>(tilingRunInfo_.m0));
     }
-    Conv3DDXV2InnerProductTiling::AdjustBaseMNK(l0Params, tilingRunInfo_);
+    Conv3DBackpropInputV2BaseTiling::AdjustBaseMNK(l0Params, tilingRunInfo_);
 }
 
 void Conv3DDXV2FullLoadTiling::EqualL1MatchStepMNK(L1TilingParams& l1Params, const L0TilingParams& l0Params)
 {
-    Conv3DDXV2InnerProductTiling::LadderMatchStepKWithFullLoad(l1Params, l0Params);
+    Conv3DBackpropInputV2BaseTiling::LadderMatchStepKWithFullLoad(l1Params, l0Params);
 }
 
 void Conv3DDXV2FullLoadTiling::LadderMatchStepMNK(L1TilingParams& l1Params, const L0TilingParams& l0Params)
 {
-    Conv3DDXV2InnerProductTiling::LadderMatchStepKWithFullLoad(l1Params, l0Params);
+    Conv3DBackpropInputV2BaseTiling::LadderMatchStepKWithFullLoad(l1Params, l0Params);
 }
 
 REGISTER_TILING_TEMPLATE("Conv3DBackpropInputV2", Conv3DDXV2FullLoadTiling, 100);
