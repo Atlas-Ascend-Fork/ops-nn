@@ -133,7 +133,7 @@ aclnnStatus aclnnFusedMatmul(
         <td><li>The data type must match that of x2.</li></td>
         <td>FLOAT16, BFLOAT16, FLOAT32</td>
         <td>ND</td>
-        <td>2-6 (when fusedOpType is "" or "relu"); 2-3 (when fusedOpType is "add" or "mul"); 2 (other values)</td>
+        <td>2-8 (when fusedOpType is "" or "relu"; 2-6 on other products); 2-3 (when fusedOpType is "add" or "mul"); 2 (other values)</td>
         <td>√</td>
       </tr>
       <tr>
@@ -143,7 +143,7 @@ aclnnStatus aclnnFusedMatmul(
         <td><li>The data type must match that of x1.</li></td>
         <td>The data type remains consistent with x1</td>
         <td>ND</td>
-        <td>2-6 (when fusedOpType is "" or "relu"); 2-3 (when fusedOpType is "add" or "mul"); 2 (other values)</td>
+        <td>2-8 (when fusedOpType is "" or "relu"; 2-6 on other products); 2-3 (when fusedOpType is "add" or "mul"); 2 (other values)</td>
         <td>√</td>
       </tr>
       <tr>
@@ -173,7 +173,7 @@ aclnnStatus aclnnFusedMatmul(
         <td><li>The data type must be FLOAT32 when fusedOpType is "16cast32". Otherwise, it must match that of x1.</li><li>When both x1 and x2 are nonempty, the last two dimensions of y must be (M, N), where M is the size of the second-to-last dimension of x1 and N is the size of the last dimension of x2.</li></td>
         <td>FLOAT16, BFLOAT16, FLOAT32</td>
         <td>ND</td>
-        <td>2-6 (when fusedOpType is "" or "relu"); 2-3 (when fusedOpType is "add" or "mul"); 2 (other values)</td>
+        <td>2-8 (when fusedOpType is "" or "relu"; 2-6 on other products); 2-3 (when fusedOpType is "add" or "mul"); 2 (other values)</td>
         <td>√</td>
       </tr>
     <tr>
@@ -280,7 +280,7 @@ aclnnStatus aclnnFusedMatmul(
         <td>The data format of x1, x2, or y is not within the supported range.</td>
       </tr>
       <tr>
-        <td>The dimensions of x1, x2, or y do not meet the requirements: 2-6 dimensions are supported when fusedOpType is "" or "relu"; 2-3 dimensions are supported when fusedOpType is "add" or "mul"; two dimensions, or three dimensions with a batch axis of 1, are supported when fusedOpType is "16cast32"; two dimensions are supported for other values.</td>
+        <td>The dimensions of x1, x2, or y do not meet the requirements: 2-8 dimensions are supported when fusedOpType is "" or "relu" (2-6 on other products); 2-3 dimensions are supported when fusedOpType is "add" or "mul"; two dimensions, or three dimensions with a batch axis of 1, are supported when fusedOpType is "16cast32"; two dimensions are supported for other values.</td>
       </tr>
       <tr>
         <td>When fusedOpType is "add" or "mul", the shape of x3 does not meet the requirements: when x3 is two-dimensional, Shape[-2] and Shape[-1] need to remain consistent with Shape[-2] and Shape[-1] of y; when x3 is three-dimensional, Shape[-2] and Shape[-1] need to remain consistent with Shape[-2] and Shape[-1] of y, and the batch axis needs to be consistent with y or be 1.</td>
@@ -368,7 +368,7 @@ aclnnStatus aclnnFusedMatmul(
 - When fusedOpType is "", "relu", "add", or "mul", batch axis broadcast is not supported in multi-dimensional scenarios, and the batch dimensions need to be consistent. The following relu shared-x2 scenario is an exception.
 - If a leading batch axis of x1, x2, or x3 is produced by expand (the axis has stride 0 and a length greater than 1, that is, single-batch data expanded to multiple batches), the underlying implementation does not support this broadcast, while the aclnn API converts the input into a contiguous tensor through Contiguous before computation. When the batch count or matrix dimensions are large, this materialization takes extra memory and may cause OOM. Ensure that the data of each batch axis is stored independently.
 <!-- npu="950" -->
-- When fusedOpType is "relu", the scenario where x1 is 3-6 dimensional, x1 is not transposed, and all batch axes of x2 are 1 (including x2 being two-dimensional) is supported. In this case, the number of dimensions of x1 and x2 can differ, and the output shape is determined by the MatMul batch axis broadcast rule. The product of all batch axes of x1 and the M axis length must not exceed INT32_MAX.
+- When fusedOpType is "relu", the scenario where x1 is 3-8 dimensional, x1 is not transposed, and all batch axes of x2 are 1 (including x2 being two-dimensional) is supported. In this case, the number of dimensions of x1 and x2 can differ, and the output shape is determined by the MatMul batch axis broadcast rule. The product of all batch axes of x1 and the M axis length must not exceed INT32_MAX.
 <!-- end -->
 - When fusedOpType is "add" or "mul", in the BMM (3-dimensional) use case, x1, x2, and y support 3 dimensions. x3 supports 2-3 dimensions. A 2-dimensional x3 can be broadcast as a matrix for a 3-dimensional output. For a 3-dimensional x3, its batch axis must be the same as that of y or be 1.
 - When fusedOpType is "16cast32", the data type of the output y must be FLOAT32.

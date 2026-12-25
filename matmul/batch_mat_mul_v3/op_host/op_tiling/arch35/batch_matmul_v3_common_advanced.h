@@ -27,8 +27,13 @@ constexpr uint64_t ONE_BATCH_SHAPE_DIM = 3;
 constexpr uint64_t TWO_BATCH_SHAPE_DIM = 4;
 constexpr uint64_t THREE_BATCH_SHAPE_DIM = 5;
 constexpr uint64_t FOUR_BATCH_SHAPE_DIM = 6;
+constexpr uint64_t FIVE_BATCH_SHAPE_DIM = 7;
+constexpr uint64_t SIX_BATCH_SHAPE_DIM = 8;
 constexpr uint64_t ND_NZ_DIM_DIFF = 2;
 constexpr uint64_t BATCH_DIM_MAX = 6;
+// 六轴 batch 累乘守卫使用的最大 batch 轴数（来源：8 维输入 = 2 个矩阵轴 + 6 个 batch 轴）
+constexpr uint64_t MAX_BATCH_AXES = 6UL;
+constexpr uint64_t BATCH_DIM_MAX_BMM_V3 = 8;
 constexpr uint64_t NUM_EIGHT = 8UL;
 constexpr uint64_t MAX_BIAS_DIM = 3UL;
 

@@ -22,6 +22,7 @@
 
 constexpr uint64_t TILINGDATA_OFFSET = 512;
 constexpr uint64_t TILINGDATA_SPLIT_NUM = 2;
+constexpr uint32_t ITER_BROADCAST_MAX_BATCH_DIM = 6UL;
 
 enum class L2CacheMode : std::uint32_t {
     L2_CACHE_DEFAULT = 0x00,
@@ -103,10 +104,16 @@ struct BatchMatMulV3TilingData {
     uint32_t innerBatch = 1;  // 非连续transpose场景内轴batch值
     uint32_t iterBatchL1 = 1;
     uint32_t iterBatchL0 = 1;
-    uint32_t broadcastAxisA = 4;
-    uint32_t broadcastAxisB = 4;
+    uint32_t broadcastAxisA = 6;
+    uint32_t broadcastAxisB = 6;
     uint32_t splitSingleCoreKBase = 0; // 单核切K基准值
     uint32_t scaleKL1 = 0;
+    uint32_t aBatchDim4 = 1;
+    uint32_t bBatchDim4 = 1;
+    uint32_t cBatchDim4 = 1;
+    uint32_t aBatchDim5 = 1;
+    uint32_t bBatchDim5 = 1;
+    uint32_t cBatchDim5 = 1;
 };
 #pragma pack(pop)
 
@@ -171,9 +178,15 @@ struct BatchMatMulV3BroadcastBasicTilingData {
     uint32_t cBatchDim1 = 1;
     uint32_t cBatchDim2 = 1;
     uint32_t cBatchDim3 = 1;
+    uint32_t aBatchDim4 = 1;
+    uint32_t bBatchDim4 = 1;
+    uint32_t cBatchDim4 = 1;
+    uint32_t aBatchDim5 = 1;
+    uint32_t bBatchDim5 = 1;
+    uint32_t cBatchDim5 = 1;
     uint32_t biasBatchDimAll = 1;
-    uint32_t broadcastAxisA = 4;
-    uint32_t broadcastAxisB = 4;
+    uint32_t broadcastAxisA = 6;
+    uint32_t broadcastAxisB = 6;
     uint32_t iterBatchL1 = 1;
     uint32_t iterBatchL0 = 1;
 };

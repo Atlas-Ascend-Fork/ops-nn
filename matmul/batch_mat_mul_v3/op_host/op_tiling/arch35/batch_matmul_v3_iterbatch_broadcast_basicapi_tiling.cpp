@@ -16,10 +16,13 @@
 
 namespace optiling {
 namespace batch_matmul_v3_advanced {
-constexpr uint64_t MAX_BATCH_DIM = 4UL;
+constexpr uint64_t MAX_BATCH_DIM = 6UL;
 constexpr uint64_t FIRST_BATCH_IDX = 0UL;
 constexpr uint64_t SECOND_BATCH_IDX = 1UL;
 constexpr uint64_t THIRD_BATCH_IDX = 2UL;
+constexpr uint64_t FOURTH_BATCH_IDX = 3UL;
+constexpr uint64_t FIFTH_BATCH_IDX = 4UL;
+constexpr uint64_t SIXTH_BATCH_IDX = 5UL;
 using namespace strategy;
 MM_REGISTER_TILING_TEMPLATE(BatchMatMulV3, BatchMatMulV3IterBatchBroadcastBasicApiTiling, DAV_3510,
                             ITER_BATCH_BROADCAST_BASICAPI);
@@ -89,7 +92,9 @@ uint64_t BatchMatMulV3IterBatchBroadcastBasicApiTiling::GetABatchDim(int32_t idx
     return (idx == FIRST_BATCH_IDX)  ? batchInfo_->batchA0 :
            (idx == SECOND_BATCH_IDX) ? batchInfo_->batchA1 :
            (idx == THIRD_BATCH_IDX)  ? batchInfo_->batchA2 :
-                                       batchInfo_->batchA3;
+           (idx == FOURTH_BATCH_IDX) ? batchInfo_->batchA3 :
+           (idx == FIFTH_BATCH_IDX)  ? batchInfo_->batchA4 :
+                                       batchInfo_->batchA5;
 }
 
 uint64_t BatchMatMulV3IterBatchBroadcastBasicApiTiling::GetBBatchDim(int32_t idx) const
@@ -97,7 +102,9 @@ uint64_t BatchMatMulV3IterBatchBroadcastBasicApiTiling::GetBBatchDim(int32_t idx
     return (idx == FIRST_BATCH_IDX)  ? batchInfo_->batchB0 :
            (idx == SECOND_BATCH_IDX) ? batchInfo_->batchB1 :
            (idx == THIRD_BATCH_IDX)  ? batchInfo_->batchB2 :
-                                       batchInfo_->batchB3;
+           (idx == FOURTH_BATCH_IDX) ? batchInfo_->batchB3 :
+           (idx == FIFTH_BATCH_IDX)  ? batchInfo_->batchB4 :
+                                       batchInfo_->batchB5;
 }
 
 bool BatchMatMulV3IterBatchBroadcastBasicApiTiling::hasBroadcastAxis()

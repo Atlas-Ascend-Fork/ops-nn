@@ -54,9 +54,12 @@ static const size_t MAX_SUPPORT_MATMUL_DIMS_NUMS_DEFAULT = 6;
 
 static inline size_t GetMaxSupportMatmulDims()
 {
-    // 8D is only for A2/A3 (910B/910C), which share DAV_2201. Other chips keep 6D.
+    // 预留架构（DAV_RESV）保持 6 维，其余架构均支持 8 维
     auto npuArch = op::GetCurrentPlatformInfo().GetCurNpuArch();
-    return (npuArch == NpuArch::DAV_2201) ? MAX_SUPPORT_MATMUL_DIMS_NUMS : MAX_SUPPORT_MATMUL_DIMS_NUMS_DEFAULT;
+    return (npuArch == NpuArch::DAV_2201 || npuArch == NpuArch::DAV_3510 || npuArch == NpuArch::DAV_9201 ||
+            npuArch == NpuArch::DAV_9202) ?
+               MAX_SUPPORT_MATMUL_DIMS_NUMS :
+               MAX_SUPPORT_MATMUL_DIMS_NUMS_DEFAULT;
 }
 
 static const std::initializer_list<op::DataType> DTYPE_SUPPORT_LIST = {DataType::DT_FLOAT, DataType::DT_FLOAT16,

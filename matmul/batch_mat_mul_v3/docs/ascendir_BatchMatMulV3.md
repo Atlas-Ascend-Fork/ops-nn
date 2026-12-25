@@ -23,7 +23,7 @@
 
 ## 功能说明
 
-- 算子功能：完成带batch维度的矩阵乘计算，输入支持2~6维，前若干维为batch维度（支持batch维广播），最后两维做矩阵乘计算，并支持在乘法结果上累加偏置向量（bias）。
+- 算子功能：完成带batch维度的矩阵乘计算，输入支持2~8维（batch最大6维；其他产品支持2~6维），前若干维为batch维度（支持batch维广播），最后两维做矩阵乘计算，并支持在乘法结果上累加偏置向量（bias）。
 - 计算公式：
 
   $$
@@ -33,7 +33,7 @@
   其中：
   - $x1$：左矩阵，最后两维为$(M, K)$；当adj_x1=true时，$x1$传入的最后两维为$(K, M)$，计算时逻辑转置为$(M, K)$。
   - $x2$：右矩阵，最后两维为$(K, N)$；当adj_x2=true时，$x2$传入的最后两维为$(N, K)$，计算时逻辑转置为$(K, N)$。
-  - $bias$：维度为$(N)$、$(1, N)$或$(B, 1, N)$的偏置向量，逐元素累加到乘法结果对应列上。
+  - $bias$：维度为$(N)$、$(1, N)$、$(B, 1, N)$或$(B_1, \ldots, B_n, 1, N)$（$n \le 6$）的偏置向量，逐元素累加到乘法结果对应列上。
   - $y$：输出矩阵，最后两维为$(M, N)$，batch维度为$x1$与$x2$广播后的结果。例如$x1$、$x2$输入维度分别为$(B, M, K)$、$(B, K, N)$时，$y$维度为$(B, M, N)$。B为矩阵乘法的batch数，M为$x1$的行数和$y$的行数，N为$x2$的列数和$y$的列数，K为$x1$的列数和$x2$的行数。
 
 ## Ascend IR定义
@@ -58,18 +58,18 @@ REG_OP(BatchMatMulV3)
 
 | 参数名 | 输入/属性/输出 | 描述 | 使用说明 | 数据类型 | 数据格式 | 维度（shape） |
 | ------ | -------------- | ---- | -------- | -------- | -------- | ------------- |
-| x1 | 必选输入 | 矩阵乘运算的左矩阵，公式中的$x1$。 | adj_x1=false时，最后两维为(M, K)；adj_x1=true时，最后两维为(K, M)，计算时逻辑转置为(M, K)参与计算。 | FLOAT16、BFLOAT16、FLOAT32 | ND、FRACTAL_NZ | 2~6 |
-| x2 | 必选输入 | 矩阵乘运算的右矩阵，公式中的$x2$。 | adj_x2=false时，最后两维为(K, N)；adj_x2=true时，最后两维为(N, K)，计算时逻辑转置为(K, N)参与计算。Reduce维度K需与x1一致。 | FLOAT16、BFLOAT16、FLOAT32 | ND、FRACTAL_NZ | 2~6 |
-| bias | 可选输入 | 矩阵乘运算结果上累加的偏置向量，公式中的$bias$。 | N需与x2的N维一致。 | FLOAT16、BFLOAT16、FLOAT32 | ND | 1~3 |
+| x1 | 必选输入 | 矩阵乘运算的左矩阵，公式中的$x1$。 | adj_x1=false时，最后两维为(M, K)；adj_x1=true时，最后两维为(K, M)，计算时逻辑转置为(M, K)参与计算。 | FLOAT16、BFLOAT16、FLOAT32 | ND、FRACTAL_NZ | 2~8（其他产品为2~6） |
+| x2 | 必选输入 | 矩阵乘运算的右矩阵，公式中的$x2$。 | adj_x2=false时，最后两维为(K, N)；adj_x2=true时，最后两维为(N, K)，计算时逻辑转置为(K, N)参与计算。Reduce维度K需与x1一致。 | FLOAT16、BFLOAT16、FLOAT32 | ND、FRACTAL_NZ | 2~8（其他产品为2~6） |
+| bias | 可选输入 | 矩阵乘运算结果上累加的偏置向量，公式中的$bias$。 | N需与x2的N维一致。 | FLOAT16、BFLOAT16、FLOAT32 | ND | 1~8（batch最大6轴；其他产品为1~6） |
 | offset_w | 可选输入 | 权重量化偏移矩阵。 | 预留参数，当前暂不支持。 | INT8、INT4 | ND | 2 |
-| y | 必选输出 | 矩阵乘运算的计算结果，公式中的$y$。 | batch维度为x1与x2广播后的结果。 | FLOAT16、BFLOAT16、FLOAT32 | ND、FRACTAL_NZ | 2~6 |
+| y | 必选输出 | 矩阵乘运算的计算结果，公式中的$y$。 | batch维度为x1与x2广播后的结果。 | FLOAT16、BFLOAT16、FLOAT32 | ND、FRACTAL_NZ | 2~8（其他产品为2~6） |
 | adj_x1 | 必选属性 | 指示左矩阵x1参与矩阵乘前是否转置。 | 默认值false；取值true时x1最后两维逻辑转置后参与计算。 | Bool | - | - |
 | adj_x2 | 必选属性 | 指示右矩阵x2参与矩阵乘前是否转置。 | 默认值false；取值true时x2最后两维逻辑转置后参与计算。 | Bool | - | - |
 | offset_x | 必选属性 | 左矩阵x1的量化偏移。 | 预留参数，当前暂不支持。默认值0。 | Int | - | - |
 | enable_hf32 | 必选属性 | 指示是否以HFLOAT32（高精度浮点32位）模式执行计算。 | 默认值false。 | Bool | - | - |
 
 <!-- npu="950" id7 -->
-- <term>Ascend 950PR&950DT系列产品</term>：仅x2支持FRACTAL_NZ格式。
+- <term>Ascend 950PR&950DT系列产品</term>：仅x2支持FRACTAL_NZ格式；x2为FRACTAL_NZ格式时，x2的逻辑维度不超过6维（NZ存储shape不超过8维），存储shape为(…, ceil(N/C0), ceil(K/16), 16, C0)，其中C0为32字节对应的元素个数，FLOAT16、BFLOAT16为16，FLOAT32为8。
 <!-- end id7 -->
 <!-- npu="A3,910b" id8 -->
 - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：bias不支持BFLOAT16数据类型。
@@ -84,6 +84,7 @@ REG_OP(BatchMatMulV3)
 - 支持空tensor，空tensor场景下不支持bias。
 - 支持连续tensor，[非连续tensor](../../../docs/zh/context/non_contiguous_tensor.md)仅支持转置场景。
 - x1与x2的batch维度需满足[broadcast关系](../../../docs/zh/context/broadcast_relationship.md)，Reduce维度K需大小相等。
+- bias的(..., 1, N)形式中，batch维度需与输出y的batch维度从最内层起逐轴严格相等（不支持batch维broadcast），M维必须为1；未写出的外层batch轴按1处理。
 
 ## 调用示例
 

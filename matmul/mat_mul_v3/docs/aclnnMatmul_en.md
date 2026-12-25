@@ -30,9 +30,12 @@
   <!-- npu="A3,910b" id14 -->
   - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>: Supports matrix multiplication with 1 to 8 dimensions as input.
   <!-- end id14 -->
-  <!-- npu="950,910,310p" id16 -->
-  - <term>Ascend 950PR&950DT products</term>, <term>Atlas training products</term>, <term>Atlas inference products</term>: Supports only matrix multiplication with 1 to 6 dimensions as input.
-  <!-- end id16 -->
+  <!-- npu="950" id17 -->
+  - <term>Ascend 950PR&950DT products</term>: Supports matrix multiplication with 1 to 8 dimensions as input.
+  <!-- end id17 -->
+  <!-- npu="910,310p" id18 -->
+  - <term>Atlas training products</term>, <term>Atlas inference products</term>: Supports only matrix multiplication with 1 to 6 dimensions as input.
+  <!-- end id18 -->
 - Formula:
 
   $$
@@ -266,6 +269,10 @@ aclnnStatus aclnnMatmul(
   aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
 ## Constraints
+
+<!-- npu="910,310p" id19 -->
+- <term>Atlas training products</term> and <term>Atlas inference products</term> support only 1-6 dimensions.
+<!-- end id19 -->
 
 - Deterministic computation:
 

@@ -20,6 +20,7 @@
 #include "matmul/mat_mul_v3/op_host/op_tiling/matmul_v3_platform_common.h"
 #include "matmul/mat_mul_v3/op_host/op_tiling/arch35/matmul_v3_compile_info_advanced.h"
 #include "./arch35/batch_matmul_v3_tiling_advanced.h"
+#include "./arch35/batch_matmul_v3_common_advanced.h"
 #include "batch_mat_mul_v3_base_tiling.h"
 
 #include "op_host/tiling_templates_registry.h"

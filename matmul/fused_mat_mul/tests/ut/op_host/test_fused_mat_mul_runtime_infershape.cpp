@@ -20,8 +20,11 @@
 #include "gtest/gtest.h"
 #include "kernel_run_context_facker.h"
 #include "infershape_test_util.h"
+#include "platform/platform_info.h"
+#include "../../../../common/tests/ut/npu_arch_mock.h"
 #include "register/op_impl_registry.h"
 #include "log/log.h"
+#include "acl/acl.h"
 
 using namespace std;
 using namespace ge;
@@ -313,4 +316,167 @@ TEST(FusedMatMulInferShape16Cast32, MismatchedKFails)
     auto holder = CreateFusedMatMulHolder(x1, x2, bias, x3, y, ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16,
                                           ge::DT_FLOAT16, false, false, false, "16cast32");
     EXPECT_EQ(impl->infer_shape(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
+}
+
+// ===================== 8-dim FusedMatMul infershape (6 batch axes) =====================
+
+namespace {
+void SetFusedMatMulPlatform(int32_t archType, const std::string& socVersion)
+{
+    fe::PlatformInfo platformInfo;
+    fe::OptionalInfo optiCompilationInfo;
+    platformInfo.soc_info.ai_core_cnt = 32;
+    platformInfo.soc_info.arch_type = archType;
+    platformInfo.str_info.short_soc_version = socVersion;
+    optiCompilationInfo.soc_version = socVersion;
+    fe::PlatformInfoManager::Instance().platform_info_map_[socVersion] = platformInfo;
+    fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optiCompilationInfo);
+    ops::ut::RegisterNpuArchResource(socVersion, archType);
+}
+} // namespace
+
+TEST(FusedMatMulInferShape8D, Relu8DSupportedOnDav3510)
+{
+    SetFusedMatMulPlatform(3510, "Ascend950");
+    gert::StorageShape x1 = {{2, 2, 2, 2, 2, 2, 32, 64}, {2, 2, 2, 2, 2, 2, 32, 64}};
+    gert::StorageShape x2 = {{2, 2, 2, 2, 2, 2, 64, 32}, {2, 2, 2, 2, 2, 2, 64, 32}};
+    gert::StorageShape bias = {{}, {}};
+    gert::StorageShape x3 = {{}, {}};
+    gert::StorageShape y = {{}, {}};
+    auto holder = CreateFusedMatMulHolder(x1, x2, bias, x3, y, ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16,
+                                          ge::DT_FLOAT16, false, false, false, "relu");
+    auto* context = holder.GetContext<gert::InferShapeContext>();
+    ASSERT_EQ(gert::OpImplRegistry::GetInstance().GetOpImpl("FusedMatMul")->infer_shape(context), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(Ops::Base::ToString(*context->GetOutputShape(0)), "[2, 2, 2, 2, 2, 2, 32, 32]");
+}
+
+TEST(FusedMatMulInferShape8D, Relu8DRejectedOn910B)
+{
+    SetFusedMatMulPlatform(2201, "Ascend910B");
+    gert::StorageShape x1 = {{2, 2, 2, 2, 2, 2, 32, 64}, {2, 2, 2, 2, 2, 2, 32, 64}};
+    gert::StorageShape x2 = {{2, 2, 2, 2, 2, 2, 64, 32}, {2, 2, 2, 2, 2, 2, 64, 32}};
+    gert::StorageShape bias = {{}, {}};
+    gert::StorageShape x3 = {{}, {}};
+    gert::StorageShape y = {{}, {}};
+    auto holder = CreateFusedMatMulHolder(x1, x2, bias, x3, y, ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16,
+                                          ge::DT_FLOAT16, false, false, false, "relu");
+    auto* context = holder.GetContext<gert::InferShapeContext>();
+    ASSERT_EQ(gert::OpImplRegistry::GetInstance().GetOpImpl("FusedMatMul")->infer_shape(context), ge::GRAPH_FAILED);
+}
+
+TEST(FusedMatMulInferShape8D, Relu8DRejectedOnDavResv)
+{
+    SetFusedMatMulPlatform(0xFFFF, "Reserved");
+    gert::StorageShape x1 = {{2, 2, 2, 2, 2, 2, 32, 64}, {2, 2, 2, 2, 2, 2, 32, 64}};
+    gert::StorageShape x2 = {{2, 2, 2, 2, 2, 2, 64, 32}, {2, 2, 2, 2, 2, 2, 64, 32}};
+    gert::StorageShape bias = {{}, {}};
+    gert::StorageShape x3 = {{}, {}};
+    gert::StorageShape y = {{}, {}};
+    auto holder = CreateFusedMatMulHolder(x1, x2, bias, x3, y, ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16,
+                                          ge::DT_FLOAT16, false, false, false, "relu");
+    auto* context = holder.GetContext<gert::InferShapeContext>();
+    ASSERT_EQ(gert::OpImplRegistry::GetInstance().GetOpImpl("FusedMatMul")->infer_shape(context), ge::GRAPH_FAILED);
+}
+
+TEST(FusedMatMulInferShape8D, Relu8DSupportedOn960DT)
+{
+    SetFusedMatMulPlatform(9201, "Ascend960DT");
+    gert::StorageShape x1 = {{2, 2, 2, 2, 2, 2, 32, 64}, {2, 2, 2, 2, 2, 2, 32, 64}};
+    gert::StorageShape x2 = {{2, 2, 2, 2, 2, 2, 64, 32}, {2, 2, 2, 2, 2, 2, 64, 32}};
+    gert::StorageShape bias = {{}, {}};
+    gert::StorageShape x3 = {{}, {}};
+    gert::StorageShape y = {{}, {}};
+    auto holder = CreateFusedMatMulHolder(x1, x2, bias, x3, y, ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16,
+                                          ge::DT_FLOAT16, false, false, false, "relu");
+    auto* context = holder.GetContext<gert::InferShapeContext>();
+    ASSERT_EQ(gert::OpImplRegistry::GetInstance().GetOpImpl("FusedMatMul")->infer_shape(context), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(Ops::Base::ToString(*context->GetOutputShape(0)), "[2, 2, 2, 2, 2, 2, 32, 32]");
+}
+
+TEST(FusedMatMulInferShape8D, Relu8DSupportedOn960PR)
+{
+    SetFusedMatMulPlatform(9202, "Ascend960PR");
+    gert::StorageShape x1 = {{2, 2, 2, 2, 2, 2, 32, 64}, {2, 2, 2, 2, 2, 2, 32, 64}};
+    gert::StorageShape x2 = {{2, 2, 2, 2, 2, 2, 64, 32}, {2, 2, 2, 2, 2, 2, 64, 32}};
+    gert::StorageShape bias = {{}, {}};
+    gert::StorageShape x3 = {{}, {}};
+    gert::StorageShape y = {{}, {}};
+    auto holder = CreateFusedMatMulHolder(x1, x2, bias, x3, y, ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16,
+                                          ge::DT_FLOAT16, false, false, false, "relu");
+    auto* context = holder.GetContext<gert::InferShapeContext>();
+    ASSERT_EQ(gert::OpImplRegistry::GetInstance().GetOpImpl("FusedMatMul")->infer_shape(context), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(Ops::Base::ToString(*context->GetOutputShape(0)), "[2, 2, 2, 2, 2, 2, 32, 32]");
+}
+
+TEST(FusedMatMulInferShape8D, Relu8DSupportedBySocNameWhenArchMissing)
+{
+    fe::PlatformInfo platformInfo;
+    fe::OptionalInfo optiCompilationInfo;
+    platformInfo.soc_info.ai_core_cnt = 32;
+    platformInfo.str_info.short_soc_version = "Ascend950PR_958b";
+    optiCompilationInfo.soc_version = "Ascend950PR_958b";
+    fe::PlatformInfoManager::Instance().platform_info_map_["Ascend950PR_958b"] = platformInfo;
+    fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optiCompilationInfo);
+    gert::StorageShape x1 = {{2, 2, 2, 2, 2, 2, 32, 64}, {2, 2, 2, 2, 2, 2, 32, 64}};
+    gert::StorageShape x2 = {{2, 2, 2, 2, 2, 2, 64, 32}, {2, 2, 2, 2, 2, 2, 64, 32}};
+    gert::StorageShape bias = {{}, {}};
+    gert::StorageShape x3 = {{}, {}};
+    gert::StorageShape y = {{}, {}};
+    auto holder = CreateFusedMatMulHolder(x1, x2, bias, x3, y, ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16,
+                                          ge::DT_FLOAT16, false, false, false, "relu");
+    auto* context = holder.GetContext<gert::InferShapeContext>();
+    ASSERT_EQ(gert::OpImplRegistry::GetInstance().GetOpImpl("FusedMatMul")->infer_shape(context), ge::GRAPH_SUCCESS);
+}
+
+static ge::graphStatus Expected8DByRuntimeSocName()
+{
+    const char* socName = aclrtGetSocName();
+    if (socName != nullptr) {
+        const std::string name(socName);
+        if (name.find("950") != std::string::npos || name.find("960") != std::string::npos ||
+            name.find("3510") != std::string::npos) {
+            return ge::GRAPH_SUCCESS;
+        }
+    }
+    return ge::GRAPH_FAILED;
+}
+
+TEST(FusedMatMulInferShape8D, Relu8DPolicyFollowsRuntimeSocNameWhenArchUnknown)
+{
+    fe::PlatformInfo platformInfo;
+    fe::OptionalInfo optiCompilationInfo;
+    platformInfo.soc_info.ai_core_cnt = 32;
+    optiCompilationInfo.soc_version = "UnknownSoc";
+    fe::PlatformInfoManager::Instance().platform_info_map_["UnknownSoc"] = platformInfo;
+    fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optiCompilationInfo);
+    gert::StorageShape x1 = {{2, 2, 2, 2, 2, 2, 32, 64}, {2, 2, 2, 2, 2, 2, 32, 64}};
+    gert::StorageShape x2 = {{2, 2, 2, 2, 2, 2, 64, 32}, {2, 2, 2, 2, 2, 2, 64, 32}};
+    gert::StorageShape bias = {{}, {}};
+    gert::StorageShape x3 = {{}, {}};
+    gert::StorageShape y = {{}, {}};
+    auto holder = CreateFusedMatMulHolder(x1, x2, bias, x3, y, ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16,
+                                          ge::DT_FLOAT16, false, false, false, "relu");
+    auto* context = holder.GetContext<gert::InferShapeContext>();
+    ASSERT_EQ(gert::OpImplRegistry::GetInstance().GetOpImpl("FusedMatMul")->infer_shape(context),
+              Expected8DByRuntimeSocName());
+}
+
+TEST(FusedMatMulInferShape8D, Relu8DPolicyFollowsRuntimeSocNameWhenPlatformInfoEmpty)
+{
+    fe::PlatformInfo platformInfo;
+    fe::OptionalInfo optiCompilationInfo;
+    platformInfo.soc_info.ai_core_cnt = 32;
+    optiCompilationInfo.soc_version = "";
+    fe::PlatformInfoManager::Instance().platform_info_map_[""] = platformInfo;
+    fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optiCompilationInfo);
+    gert::StorageShape x1 = {{2, 2, 2, 2, 2, 2, 32, 64}, {2, 2, 2, 2, 2, 2, 32, 64}};
+    gert::StorageShape x2 = {{2, 2, 2, 2, 2, 2, 64, 32}, {2, 2, 2, 2, 2, 2, 64, 32}};
+    gert::StorageShape bias = {{}, {}};
+    gert::StorageShape x3 = {{}, {}};
+    gert::StorageShape y = {{}, {}};
+    auto holder = CreateFusedMatMulHolder(x1, x2, bias, x3, y, ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16,
+                                          ge::DT_FLOAT16, false, false, false, "relu");
+    auto* context = holder.GetContext<gert::InferShapeContext>();
+    ASSERT_EQ(gert::OpImplRegistry::GetInstance().GetOpImpl("FusedMatMul")->infer_shape(context),
+              Expected8DByRuntimeSocName());
 }

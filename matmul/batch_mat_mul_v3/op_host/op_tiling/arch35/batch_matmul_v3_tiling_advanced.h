@@ -15,6 +15,7 @@
 #pragma once
 
 #include "matmul/mat_mul_v3/op_host/op_tiling/arch35/matmul_v3_tiling_advanced.h"
+#include "batch_matmul_v3_common_advanced.h"
 
 namespace optiling {
 namespace batch_matmul_v3_advanced {

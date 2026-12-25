@@ -97,8 +97,7 @@ bool BatchMatMulV3BasicStreamKTiling::IsCapable()
     if (context_->GetDeterministicLevel() > 1) {
         return false;
     }
-    bool isNotEqualBatch = batchInfo_->batchA0 != batchInfo_->batchB0 || batchInfo_->batchA1 != batchInfo_->batchB1 ||
-                           batchInfo_->batchA2 != batchInfo_->batchB2 || batchInfo_->batchA3 != batchInfo_->batchB3;
+    bool isNotEqualBatch = !batchInfo_->IsEqualBatch();
     if (isNotEqualBatch) {
         return false;
     }

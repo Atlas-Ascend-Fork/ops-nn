@@ -16,6 +16,7 @@
 
 #include <cstdint>
 #include "graph/types.h"
+#include "../../../op_kernel/arch35/mat_mul_tiling_data.h"
 
 namespace optiling {
 namespace matmul_v3_advanced {
@@ -69,8 +70,8 @@ constexpr uint64_t FP32_MIN_BASE_BLOCK = 64UL;
 struct BatchMatMulV3RunInfo {
     uint64_t iterBatch = 0UL;
     uint64_t batchOutNum = 1UL;
-    uint32_t broadcastAxisA = 4UL;
-    uint32_t broadcastAxisB = 4UL;
+    uint32_t broadcastAxisA = ITER_BROADCAST_MAX_BATCH_DIM;
+    uint32_t broadcastAxisB = ITER_BROADCAST_MAX_BATCH_DIM;
 };
 
 struct MatMulV3BatchInfo {
@@ -79,18 +80,30 @@ struct MatMulV3BatchInfo {
     uint64_t batchA1 = 1UL;
     uint64_t batchA2 = 1UL;
     uint64_t batchA3 = 1UL;
+    uint64_t batchA4 = 1UL;
+    uint64_t batchA5 = 1UL;
     uint64_t batchB = 1UL;
     uint64_t batchB0 = 1UL;
     uint64_t batchB1 = 1UL;
     uint64_t batchB2 = 1UL;
     uint64_t batchB3 = 1UL;
+    uint64_t batchB4 = 1UL;
+    uint64_t batchB5 = 1UL;
     uint64_t batchC = 1UL;
     uint64_t batchC0 = 1UL;
     uint64_t batchC1 = 1UL;
     uint64_t batchC2 = 1UL;
     uint64_t batchC3 = 1UL;
+    uint64_t batchC4 = 1UL;
+    uint64_t batchC5 = 1UL;
     uint64_t batchBias = 1UL;
     bool biasWithBatch = false; // bias has batch-axis, should not merge batch into M axis
+
+    bool IsEqualBatch() const
+    {
+        return batchA0 == batchB0 && batchA1 == batchB1 && batchA2 == batchB2 && batchA3 == batchB3 &&
+               batchA4 == batchB4 && batchA5 == batchB5;
+    }
 };
 
 struct MatMulV3Args {

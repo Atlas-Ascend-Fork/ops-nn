@@ -56,7 +56,9 @@ constexpr int32_t kThirdLast = 3;
 constexpr int32_t kFourthLast = 4;
 constexpr int32_t kFifthLast = 5;
 constexpr int32_t kSixthLast = 6;
-constexpr int32_t kMaxBatchDimNum = 4;
+constexpr int32_t kSeventhLast = 7;
+constexpr int32_t kEighthLast = 8;
+constexpr int32_t kMaxBatchDimNum = 6;
 constexpr int32_t kBatchIndex = 0;
 constexpr int32_t kSecondIndex = 1;
 constexpr int32_t kThirdIndex = 2;
@@ -153,11 +155,14 @@ bool CheckShapeEqualToMul(const PlatformInfo& platformInfo, int64_t mDim, int64_
 std::vector<int64_t> GetBatchDim(const std::vector<int64_t>& inputShape)
 {
     int64_t inputShapeSize = static_cast<int64_t>(inputShape.size());
-    int64_t batchA3 = inputShapeSize > kSecondLast ? inputShape[inputShapeSize - kThirdLast] : 1L;
-    int64_t batchA2 = inputShapeSize > kThirdLast ? inputShape[inputShapeSize - kFourthLast] : 1L;
-    int64_t batchA1 = inputShapeSize > kFourthLast ? inputShape[inputShapeSize - kFifthLast] : 1L;
-    int64_t batchA0 = inputShapeSize > kFifthLast ? inputShape[inputShapeSize - kSixthLast] : 1L;
-    return {batchA0, batchA1, batchA2, batchA3};
+    // 最多 6 个 batch 轴（最大 8 维），与 Header 侧 6 轴 batch broadcast 能力对齐
+    int64_t batchA5 = inputShapeSize > kSecondLast ? inputShape[inputShapeSize - kThirdLast] : 1L;
+    int64_t batchA4 = inputShapeSize > kThirdLast ? inputShape[inputShapeSize - kFourthLast] : 1L;
+    int64_t batchA3 = inputShapeSize > kFourthLast ? inputShape[inputShapeSize - kFifthLast] : 1L;
+    int64_t batchA2 = inputShapeSize > kFifthLast ? inputShape[inputShapeSize - kSixthLast] : 1L;
+    int64_t batchA1 = inputShapeSize > kSixthLast ? inputShape[inputShapeSize - kSeventhLast] : 1L;
+    int64_t batchA0 = inputShapeSize > kSeventhLast ? inputShape[inputShapeSize - kEighthLast] : 1L;
+    return {batchA0, batchA1, batchA2, batchA3, batchA4, batchA5};
 }
 
 uint64_t GetBatchDimAll(const std::vector<int64_t>& inputShape)

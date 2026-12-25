@@ -2085,8 +2085,16 @@ bool IsNdToNzOnTheFly(const aclTensor* self, const aclTensor* mat2)
 
 bool IsTransposeLastTwoDims(const aclTensor* tensor)
 {
-    // 当输入tensor的shape小于2或者大于6的时候，返回错误
-    if (tensor->GetViewShape().GetDimNum() < 2 || tensor->GetViewShape().GetDimNum() > 6) {
+    // 2 维起；预留架构（DAV_RESV）保持 6 维，其余架构均支持 8 维
+    auto npuArch = op::GetCurrentPlatformInfo().GetCurNpuArch();
+    // 6 batch axes (8 dims) apply to non-reserved archs only; DAV_RESV keeps 6 dims (4 batch axes)
+    constexpr size_t MAX_MATMUL_DIM_DEFAULT = 6;
+    constexpr size_t MAX_MATMUL_DIM_8D = 8;
+    const size_t maxDims = (npuArch == NpuArch::DAV_2201 || npuArch == NpuArch::DAV_3510 ||
+                            npuArch == NpuArch::DAV_9201 || npuArch == NpuArch::DAV_9202) ?
+                               MAX_MATMUL_DIM_8D :
+                               MAX_MATMUL_DIM_DEFAULT;
+    if (tensor->GetViewShape().GetDimNum() < 2 || tensor->GetViewShape().GetDimNum() > maxDims) {
         return false;
     }
     int64_t dim1 = tensor->GetViewShape().GetDimNum() - 1;

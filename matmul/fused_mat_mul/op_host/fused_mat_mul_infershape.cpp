@@ -17,8 +17,12 @@
 #include "common/op_host/matmul_common_infershape.h"
 #include "matmul/common/op_host/log_format_util.h"
 #include "runtime/infer_shape_context.h"
+#include "platform/platform_info.h"
+#include "op_common/op_host/util/op_const_def.h"
 #include "register/op_impl_registry.h"
+#include "acl/acl.h"
 #include <algorithm>
+#include <cstdlib>
 #include <initializer_list>
 #include <utility>
 using namespace gert;
@@ -28,13 +32,56 @@ const int kMatMulX2Idx = 1;
 const int kMatMulX3Idx = 2;
 const int kMatmulV2MinShapeSize = 2;
 const int kMatmulV2MaxShapeSize = 3;
-const int kMatmulV2ReluMaxShapeSize = 6;
+const int kMatmulV2ReluMaxShapeSize8D = 8;
+const int kMatmulV2ReluMaxShapeSizeDefault = 6;
 const int kFusedMatMulX3Idx = 3;
 const int kInnerPreciseIdx = 4;
 const int kOutputIdx = 0;
 const int DIM_SIZE_TWO = 2;
 const int64_t INNER_PRECISE_HIGH_PRECISION = 0;
 const int64_t INNER_PRECISE_HIGH_PERFORMANCE = 1;
+
+static bool IsFusedMatMulDav3510Series()
+{
+    auto& manager = fe::PlatformInfoManager::Instance();
+    fe::PlatformInfo platformInfo;
+    fe::OptionalInfo optionalInfo;
+    int32_t npuArch = -1;
+    std::string socName;
+    if (manager.GetPlatformInfoWithOutSocVersion(platformInfo, optionalInfo) == 0) {
+        npuArch = platformInfo.soc_info.arch_type;
+        socName = platformInfo.str_info.short_soc_version;
+    }
+    if (npuArch <= 0) {
+        fe::PlatFormInfos platformInfos;
+        fe::OptionalInfos optionalInfos;
+        if (manager.GetPlatformInfos(optionalInfo.soc_version, platformInfos, optionalInfos) == 0) {
+            std::string npuArchStr;
+            if (platformInfos.GetPlatformRes("version", "NpuArch", npuArchStr)) {
+                npuArch = std::atoi(npuArchStr.c_str());
+            }
+            std::string socStr;
+            if (platformInfos.GetPlatformRes("version", "Short_SoC_version", socStr)) {
+                socName = socStr;
+            }
+        }
+    }
+    // 仅 Ascend 950/960（DAV_3510/DAV_9201/DAV_9202）支持 6 个 batch 轴（8 维）；
+    // Atlas A2/A3（DAV_2201）及其他产品保持 6 维。取不到 arch 时按 SoC 名兜底，未知 SoC 同样按 6 维处理。
+    if (npuArch > 0) {
+        return npuArch == static_cast<int32_t>(Ops::Base::DAV_3510) ||
+               npuArch == static_cast<int32_t>(Ops::Base::DAV_9201) ||
+               npuArch == static_cast<int32_t>(Ops::Base::DAV_9202);
+    }
+    if (socName.empty()) {
+        const char* runtimeSocName = aclrtGetSocName();
+        if (runtimeSocName != nullptr) {
+            socName = runtimeSocName;
+        }
+    }
+    return socName.find("950") != std::string::npos || socName.find("3510") != std::string::npos ||
+           socName.find("960") != std::string::npos;
+}
 
 const std::vector<const char*> kAllSupportedOpTypes = {
     "", "16cast32", "add", "mul", "gelu_erf", "gelu_tanh", "relu", "quant", "relu_quant", "scale_add", "sigmoid"};
@@ -145,9 +192,11 @@ ge::graphStatus InferShapeForFusedMatMul(InferShapeContext* context)
     const bool is_empty = strcmp(fused_op_type, "") == 0;
     const bool is_sigmoid = strcmp(fused_op_type, "sigmoid") == 0;
     const bool support_broadcast_batch = IsInSupportedOpTypes(fused_op_type, kBroadcastBatchOpTypes);
-    const int max_dim = is_sigmoid                            ? kMatmulV2MinShapeSize :
-                        (is_empty || support_broadcast_batch) ? kMatmulV2ReluMaxShapeSize :
-                                                                kMatmulV2MaxShapeSize;
+    const int relu_max_dim = IsFusedMatMulDav3510Series() ? kMatmulV2ReluMaxShapeSize8D :
+                                                            kMatmulV2ReluMaxShapeSizeDefault;
+    const int max_dim = is_sigmoid                                       ? kMatmulV2MinShapeSize :
+                        (is_empty || strcmp(fused_op_type, "relu") == 0) ? relu_max_dim :
+                                                                           kMatmulV2MaxShapeSize;
     const int dim_out = support_broadcast_batch ? std::max(dim_a, dim_b) : dim_a;
     OP_CHECK_IF(dim_a < kMatmulV2MinShapeSize || dim_b < kMatmulV2MinShapeSize || dim_a > max_dim || dim_b > max_dim ||
                     (!support_broadcast_batch && dim_a != dim_b),

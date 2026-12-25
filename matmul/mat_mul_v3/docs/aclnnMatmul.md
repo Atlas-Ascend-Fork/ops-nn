@@ -28,9 +28,12 @@
   <!-- npu="A3,910b" id14 -->
   - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：支持1维到8维作为输入的矩阵乘。
   <!-- end id14 -->
-  <!-- npu="950,910,310p" id16 -->
-  - <term>Ascend 950PR&950DT系列产品</term>、<term>Atlas训练系列产品</term>、<term>Atlas推理系列产品</term>：仅支持1维到6维作为输入的矩阵乘。
-  <!-- end id16 -->
+  <!-- npu="950" id17 -->
+  - <term>Ascend 950PR&950DT系列产品</term>：支持1维到8维作为输入的矩阵乘。
+  <!-- end id17 -->
+  <!-- npu="910,310p" id18 -->
+  - <term>Atlas训练系列产品</term>、<term>Atlas推理系列产品</term>：仅支持1维到6维作为输入的矩阵乘。
+  <!-- end id18 -->
 - 计算公式：
 
   $$
@@ -268,6 +271,10 @@ aclnnStatus aclnnMatmul(
   aclnnStatus：返回状态码，具体参见[aclnn返回码](../../../docs/zh/context/aclnn_return_code.md)。
 
 ## 约束说明
+
+<!-- npu="910,310p" id19 -->
+- <term>Atlas训练系列产品</term>、<term>Atlas推理系列产品</term>仅支持1~6维。
+<!-- end id19 -->
 
 - 确定性说明：
 

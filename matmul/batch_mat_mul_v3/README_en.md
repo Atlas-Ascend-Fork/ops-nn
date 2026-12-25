@@ -24,7 +24,7 @@ English | [简体中文](./README.md)
   out = self@mat2 + bias
   $$
 
-  Here, the $self$ and $mat2$ input dimensions support 2 to 6 dimensions, and matrix multiplication is computed on the last two dimensions. For example, when the input dimensions of $self$ and $mat2$ are $(B, M, K)$ and $(B, K, N)$ respectively, the dimension of $out$ is $(B, M, N)$. $bias$ is a vector with the dimension $(B, 1, N)$. Here, B is the batch count of the matrix multiplication, M is the number of rows of the first tensor $self$ and of the output tensor $out$, N is the number of columns of the second tensor $mat2$ and of the output tensor $out$, and K is the number of columns of the first tensor $self$ and the number of rows of the second tensor $mat2$.
+  Here, the $self$ and $mat2$ input dimensions support 2 to 8 dimensions (up to 6 batch dimensions; 2 to 6 on other products), and matrix multiplication is computed on the last two dimensions. For example, when the input dimensions of $self$ and $mat2$ are $(B, M, K)$ and $(B, K, N)$ respectively, the dimension of $out$ is $(B, M, N)$. $bias$ is a bias vector with dimension $(N)$, $(1, N)$, or $(..., 1, N)$, supporting 1 to 8 dimensions (up to 6 batch axes; 1 to 6 on other products); for $(..., 1, N)$, the batch dimensions must be strictly equal to those of $out$ axis by axis from the innermost one, and batch broadcasting is not supported. Here, B is the batch count of the matrix multiplication, M is the number of rows of the first tensor $self$ and of the output tensor $out$, N is the number of columns of the second tensor $mat2$ and of the output tensor $out$, and K is the number of columns of the first tensor $self$ and the number of rows of the second tensor $mat2$.
 
 ## Parameters
 

@@ -48,6 +48,7 @@ const std::initializer_list<op::DataType> DTYPE_SUPPORT_LIST_BUILT_IN = {
 static constexpr size_t DIM_LEN_MIN = 2;
 static constexpr size_t DIM_LEN_MAX = 3;
 static constexpr size_t DIM_LEN_MAX_RELU = 6;
+static constexpr size_t DIM_LEN_MAX_RELU_8D = 8;
 static constexpr float FUSED_MATMUL_DEFAULT_SCALE_VALUE = 1.0F;
 // 空Tensor场景校验y元素数时乘积的种子值
 static constexpr int64_t NUMEL_PRODUCT_SEED = 1;
@@ -385,12 +386,28 @@ static bool CheckNonEmptyOutputShape(const op::Shape& xShape, const op::Shape& x
     return true;
 }
 
+static bool Is8DSupportedArch()
+{
+    const auto& platformInfo = GetCurrentPlatformInfo();
+    const auto arch = platformInfo.GetCurNpuArch();
+    const std::string socLongVersion = platformInfo.GetSocLongVersion();
+    if (arch == NpuArch::DAV_3510 || arch == NpuArch::DAV_9201 || arch == NpuArch::DAV_9202) {
+        return true;
+    }
+    // 取不到 NpuArch 时按 SoC 名兜底，与图模式 InferShape 判定保持一致；未知 SoC 返回 6 维
+    return arch == NpuArch::DAV_RESV &&
+           (socLongVersion.find("950") != std::string::npos || socLongVersion.find("960") != std::string::npos ||
+            socLongVersion.find("3510") != std::string::npos);
+}
+
 static inline bool CheckShape(const aclTensor* x1, const aclTensor* x2, const aclTensor* x3, const char* fusedOpType,
                               const aclTensor* y)
 {
     bool isReluOrEmpty = (strcmp(fusedOpType, "relu") == 0 || strcmp(fusedOpType, "") == 0);
     bool isGelu = (strcmp(fusedOpType, "gelu_erf") == 0 || strcmp(fusedOpType, "gelu_tanh") == 0);
-    size_t dimLenMax = isReluOrEmpty ? DIM_LEN_MAX_RELU : DIM_LEN_MAX;
+    // 仅 Ascend 950/960（DAV_3510/DAV_9201/DAV_9202）放开 8 维，Atlas A2/A3 等产品保持 6 维
+    bool is8DArch = Is8DSupportedArch();
+    size_t dimLenMax = isReluOrEmpty ? (is8DArch ? DIM_LEN_MAX_RELU_8D : DIM_LEN_MAX_RELU) : DIM_LEN_MAX;
     // check x1 dims number
     OP_CHECK_MAX_DIM(x1, dimLenMax, return false);
     OP_CHECK_MIN_DIM(x1, DIM_LEN_MIN, return false);

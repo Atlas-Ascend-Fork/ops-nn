@@ -32,12 +32,18 @@ MM_REGISTER_TILING_TEMPLATE(BatchMatMulV3, BatchMatMulV3AswBasicTiling, DAV_RESV
 
 bool BatchMatMulV3AswBasicTiling::IsCapable()
 {
-    isBroadcast_ = !(batchInfo_->batchA0 == batchInfo_->batchB0 && batchInfo_->batchA1 == batchInfo_->batchB1 &&
-                     batchInfo_->batchA2 == batchInfo_->batchB2 && batchInfo_->batchA3 == batchInfo_->batchB3);
+    isBroadcast_ = !batchInfo_->IsEqualBatch();
     // 广播场景(batch子维不等)和bias带batch维的场景仅能由tensor api的广播模板承接，
     // 基础API模板的kernel不支持广播寻址和逐batch bias
     isBatchBias_ = batchInfo_->batchBias > 1UL;
     if ((isBroadcast_ || isBatchBias_) && compileInfo_.npuArch == NpuArch::DAV_RESV) {
+        return false;
+    }
+    // FP32 广播/逐 batch bias 场景需走切 K，交回兜底 ASW（HIGH_LEVEL）模板承接；
+    // tensor api 广播模板不支持切 K，精度不达标（issue-13241）。
+    bool isFp32 = (args_.aType == ge::DT_FLOAT && args_.bType == ge::DT_FLOAT);
+    bool isNdFormat = (args_.aFormat == ge::FORMAT_ND && args_.bFormat == ge::FORMAT_ND);
+    if ((isBroadcast_ || isBatchBias_) && isFp32 && !args_.isHf32 && isNdFormat) {
         return false;
     }
     return true;

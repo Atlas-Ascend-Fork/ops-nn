@@ -1366,8 +1366,8 @@ static TilingTestParam dav3510_cases_params[] = {
      0,
      32,
      1858UL,
-     "32 1 200 64 16 208 32 16 208 32 1 1 1 1 1 0 0 16777728 0 16 1 64 0 1 1024 10240 1 5 256 8 1 5 1 8 1 5 256 8 1 4 "
-     "2 4 1 "}};
+     "32 1 200 64 16 208 32 16 208 32 1 1 1 1 1 0 0 16777728 0 16 1 64 0 1 1024 10240 1 1 1 5 1 1 1 5 1 1 1 5 256 1 "
+     "256 8 8 8 1 6 4 4 1"}};
 
 INSTANTIATE_TEST_CASE_P(BatchMatMulV3910B, BatchMatMulV3TilingRuntime, testing::ValuesIn(ascend910B_cases_params));
 INSTANTIATE_TEST_CASE_P(BatchMatMulV3Dav3510, BatchMatMulV3TilingRuntime, testing::ValuesIn(dav3510_cases_params));
@@ -1399,9 +1399,9 @@ static TilingTestParam resv_cases_params[] = {
      0,
      32,
      0UL,
-     "32 256 64 128 128 128 256 128 128 256 64 4 4 1 1 0 0 0 0 12288 2048 0 1 1 1 1 2 2 0 0 2 2 1 0 0 0 0 0 0 "
-     "0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 0 0 42 4 0 1 4 4 1 1 1 1 1 1 1 1 1 1 1 4 4 0 1 1 128 64 128 16908842 "
-     "128 1 0 1 1 4 4 1 0 ",
+     "32 256 64 128 128 128 256 128 128 256 64 4 4 1 1 0 0 0 0 12288 2048 0 1 1 1 1 2 2 0 0 2 2 1 0 0 0 0 0 0 0 0 0 0 "
+     "0 0 0 0 0 0 0 1 1 1 1 1 0 0 42 4 0 1 4 4 1 1 1 1 1 1 1 1 1 1 1 1 1 0 1 1 128 64 128 16908842 128 1 0 1 1 6 6 1 0 "
+     "1 1 1 1 4 4 ",
      ge::DT_FLOAT16,
      ge::DT_FLOAT16},
     {"BatchMatMulV3_resv_broadcast_test_02",
@@ -1429,9 +1429,9 @@ static TilingTestParam resv_cases_params[] = {
      0,
      32,
      64UL,
-     "32 256 64 128 128 128 256 128 128 256 64 4 4 1 1 0 0 0 0 12288 2048 0 1 1 1 1 2 2 0 0 2 2 1 0 0 0 0 0 0 "
-     "0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 0 0 42 4 0 1 4 4 1 1 1 1 1 1 1 1 1 1 1 4 4 0 1 1 128 64 128 16908842 "
-     "128 1 0 1 1 4 4 1 0 ",
+     "32 256 64 128 128 128 256 128 128 256 64 4 4 1 1 0 0 0 0 12288 2048 0 1 1 1 1 2 2 0 0 2 2 1 0 0 0 0 0 0 0 0 0 0 "
+     "0 0 0 0 0 0 0 1 1 1 1 1 0 0 42 4 0 1 4 4 1 1 1 1 1 1 1 1 1 1 1 1 1 0 1 1 128 64 128 16908842 128 1 0 1 1 6 6 1 0 "
+     "1 1 1 1 4 4 ",
      ge::DT_FLOAT16,
      ge::DT_FLOAT16},
     {"BatchMatMulV3_resv_broadcast_test_03",
@@ -1459,9 +1459,9 @@ static TilingTestParam resv_cases_params[] = {
      0,
      32,
      16UL,
-     "32 256 64 128 128 128 256 128 128 256 64 4 4 1 1 0 0 0 0 12288 2048 0 1 1 1 1 2 2 0 0 2 2 1 0 0 0 0 0 0 "
-     "0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 0 0 42 4 0 1 4 4 1 1 1 1 1 1 1 1 1 1 1 4 4 0 1 1 128 64 128 16908842 "
-     "128 1 0 1 1 4 4 1 0 ",
+     "32 256 64 128 128 128 256 128 128 256 64 4 4 1 1 0 0 0 0 12288 2048 0 1 1 1 1 2 2 0 0 2 2 1 0 0 0 0 0 0 0 0 0 0 "
+     "0 0 0 0 0 0 0 1 1 1 1 1 0 0 42 4 0 1 4 4 1 1 1 1 1 1 1 1 1 1 1 1 1 0 1 1 128 64 128 16908842 128 1 0 1 1 6 6 1 0 "
+     "1 1 1 1 4 4 ",
      ge::DT_FLOAT16,
      ge::DT_FLOAT16}};
 
@@ -1832,8 +1832,174 @@ static TilingTestParam ascend960dt_cases_params[] = {
      0,
      64,
      1858UL,
-     "64 1 200 64 16 208 32 16 208 32 1 1 1 1 1 0 0 16777728 0 16 1 64 0 1 2048 10240 1 5 256 8 1 5 1 8 1 5 256 8 1 4 "
-     "2 4 1 "},
+     "64 1 200 64 16 208 32 16 208 32 1 1 1 1 1 0 0 16777728 0 16 1 64 0 1 2048 10240 1 1 1 5 1 1 1 5 1 1 1 5 256 1 "
+     "256 8 8 8 1 6 4 4 1"},
+    {"BatchMatMulV3_960dt_test_ext_batch_8d",
+     "BatchMatMulV3",
+     R"({"_pattern": "MatMul", "attrs":{"transpose_a":false,"transpose_b":false, "offset_x":0, "enable_hf32":1},
+      "binary_attrs":{"bias_flag":false, "nd_flag":true, "split_k_flag":false, "zero_flag":false, "weight_nz": false, "l2_size":134217728},"binary_mode_flag":true,
+      "block_dim":{"CORE_NUM":64, "vector_core_cnt": 64},"corerect_range_flag":null,"dynamic_mode":"dynamic_mkn", "fused_double_operand_num": 0,
+      "hardware_info": {"BT_SIZE": 4096, "load3d_constraints": "unknown", "Intrinsic_fix_pipe_l0c2out": true, "Intrinsic_data_move_l12ub": false, "Intrinsic_data_move_l0c2ub": false, "Intrinsic_data_move_l12bt": true, "Intrinsic_data_move_out2l1_nd2nz": true, "UB_SIZE": 393216, "L2_SIZE": 134217728, "L1_SIZE": 524288, "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 262144, "CORE_NUM": 64, "vector_core_cnt": 64, "socVersion": "Ascend960DT" },
+      "format_a":"ND","format_b":"ND","repo_range":{},"repo_seeds":{}})",
+     ge::FORMAT_ND,
+     ge::FORMAT_ND,
+     ge::FORMAT_ND,
+     ge::FORMAT_ND,
+     ge::FORMAT_ND,
+     ge::FORMAT_ND,
+     false,
+     false,
+     0,
+     true,
+     {2, 2, 2, 2, 2, 2, 32, 64},
+     {2, 2, 2, 2, 2, 2, 64, 32},
+     {2, 2, 2, 2, 2, 2, 32, 32},
+     false,
+     0,
+     0,
+     64,
+     2UL,
+     "64 32 32 64 32 32 64 32 32 64 64 1 1 1 1 0 0 33686529 0 32 1 64 0 1 2048 64 1 0 ",
+     DT_FLOAT16,
+     DT_FLOAT16},
+    {"BatchMatMulV3_dav3510_test_ext_batch_8d",
+     "BatchMatMulV3",
+     R"({"_pattern": "MatMul", "attrs":{"transpose_a":false,"transpose_b":false, "offset_x":0, "enable_hf32":1},
+      "binary_attrs":{"bias_flag":false, "nd_flag":true, "split_k_flag":false, "zero_flag":false, "weight_nz": false, "l2_size":134217728},"binary_mode_flag":true,
+      "block_dim":{"CORE_NUM":32, "vector_core_cnt": 64},"corerect_range_flag":null,"dynamic_mode":"dynamic_mkn", "fused_double_operand_num": 0,
+      "hardware_info": {"BT_SIZE": 4096, "load3d_constraints": "unknown", "Intrinsic_fix_pipe_l0c2out": true, "Intrinsic_data_move_l12ub": false, "Intrinsic_data_move_l0c2ub": false, "Intrinsic_data_move_l12bt": true, "Intrinsic_data_move_out2l1_nd2nz": true, "UB_SIZE": 253952, "L2_SIZE": 134217728, "L1_SIZE": 524288, "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 262144, "CORE_NUM": 32, "vector_core_cnt": 64, "npuArch": "dav3510" },
+      "format_a":"ND","format_b":"ND","repo_range":{},"repo_seeds":{}})",
+     ge::FORMAT_ND,
+     ge::FORMAT_ND,
+     ge::FORMAT_ND,
+     ge::FORMAT_ND,
+     ge::FORMAT_ND,
+     ge::FORMAT_ND,
+     false,
+     false,
+     0,
+     true,
+     {2, 2, 2, 2, 2, 2, 32, 64},
+     {2, 2, 2, 2, 2, 2, 64, 32},
+     {2, 2, 2, 2, 2, 2, 32, 32},
+     false,
+     0,
+     0,
+     32,
+     258UL,
+     "32 32 64 64 2 2 1 32 32 64 0 1 0 0 0 0 1 ",
+     DT_FLOAT16,
+     DT_FLOAT16},
+    {"BatchMatMulV3_dav3510_test_ext_batch_8d_broadcast",
+     "BatchMatMulV3",
+     R"({"_pattern": "MatMul", "attrs":{"transpose_a":false,"transpose_b":false, "offset_x":0, "enable_hf32":1},
+      "binary_attrs":{"bias_flag":false, "nd_flag":true, "split_k_flag":false, "zero_flag":false, "weight_nz": false, "l2_size":134217728},"binary_mode_flag":true,
+      "block_dim":{"CORE_NUM":32, "vector_core_cnt": 64},"corerect_range_flag":null,"dynamic_mode":"dynamic_mkn", "fused_double_operand_num": 0,
+      "hardware_info": {"BT_SIZE": 4096, "load3d_constraints": "unknown", "Intrinsic_fix_pipe_l0c2out": true, "Intrinsic_data_move_l12ub": false, "Intrinsic_data_move_l0c2ub": false, "Intrinsic_data_move_l12bt": true, "Intrinsic_data_move_out2l1_nd2nz": true, "UB_SIZE": 253952, "L2_SIZE": 134217728, "L1_SIZE": 524288, "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 262144, "CORE_NUM": 32, "vector_core_cnt": 64, "npuArch": "dav3510" },
+      "format_a":"ND","format_b":"ND","repo_range":{},"repo_seeds":{}})",
+     ge::FORMAT_ND,
+     ge::FORMAT_ND,
+     ge::FORMAT_ND,
+     ge::FORMAT_ND,
+     ge::FORMAT_ND,
+     ge::FORMAT_ND,
+     false,
+     false,
+     0,
+     true,
+     {1, 2, 1, 2, 1, 2, 32, 64},
+     {2, 1, 2, 1, 2, 1, 64, 32},
+     {2, 2, 2, 2, 2, 2, 32, 32},
+     false,
+     0,
+     0,
+     32,
+     1282UL,
+     "16 32 32 64 16 32 64 16 32 64 64 1 1 1 1 0 0 33686529 0 16 1 64 0 1 1024 64 1 2 1 2 2 1 2 1 2 2 2 2 1 2 2 2 1 2 "
+     "1 6 6 1 1"},
+    {"BatchMatMulV3_dav3510_test_ext_batch_8d_mat2b1",
+     "BatchMatMulV3",
+     R"({"_pattern": "MatMul", "attrs":{"transpose_a":false,"transpose_b":false, "offset_x":0, "enable_hf32":1},
+      "binary_attrs":{"bias_flag":false, "nd_flag":true, "split_k_flag":false, "zero_flag":false, "weight_nz": false, "l2_size":134217728},"binary_mode_flag":true,
+      "block_dim":{"CORE_NUM":32, "vector_core_cnt": 64},"corerect_range_flag":null,"dynamic_mode":"dynamic_mkn", "fused_double_operand_num": 0,
+      "hardware_info": {"BT_SIZE": 4096, "load3d_constraints": "unknown", "Intrinsic_fix_pipe_l0c2out": true, "Intrinsic_data_move_l12ub": false, "Intrinsic_data_move_l0c2ub": false, "Intrinsic_data_move_l12bt": true, "Intrinsic_data_move_out2l1_nd2nz": true, "UB_SIZE": 253952, "L2_SIZE": 134217728, "L1_SIZE": 524288, "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 262144, "CORE_NUM": 32, "vector_core_cnt": 64, "npuArch": "dav3510" },
+      "format_a":"ND","format_b":"ND","repo_range":{},"repo_seeds":{}})",
+     ge::FORMAT_ND,
+     ge::FORMAT_ND,
+     ge::FORMAT_ND,
+     ge::FORMAT_ND,
+     ge::FORMAT_ND,
+     ge::FORMAT_ND,
+     false,
+     false,
+     0,
+     true,
+     {2, 2, 2, 2, 2, 2, 32, 64},
+     {1, 1, 1, 1, 1, 1, 64, 32},
+     {2, 2, 2, 2, 2, 2, 32, 32},
+     false,
+     0,
+     0,
+     32,
+     2UL,
+     "32 2048 32 64 64 32 64 64 32 64 64 1 1 1 1 0 0 33686529 0 64 1 64 0 1 1024 1 1 0 ",
+     DT_FLOAT16,
+     DT_FLOAT16},
+    {"BatchMatMulV3_dav3510_test_ext_batch_8d_trans_b",
+     "BatchMatMulV3",
+     R"({"_pattern": "MatMul", "attrs":{"transpose_a":false,"transpose_b":false, "offset_x":0, "enable_hf32":1},
+      "binary_attrs":{"bias_flag":false, "nd_flag":true, "split_k_flag":false, "zero_flag":false, "weight_nz": false, "l2_size":134217728},"binary_mode_flag":true,
+      "block_dim":{"CORE_NUM":32, "vector_core_cnt": 64},"corerect_range_flag":null,"dynamic_mode":"dynamic_mkn", "fused_double_operand_num": 0,
+      "hardware_info": {"BT_SIZE": 4096, "load3d_constraints": "unknown", "Intrinsic_fix_pipe_l0c2out": true, "Intrinsic_data_move_l12ub": false, "Intrinsic_data_move_l0c2ub": false, "Intrinsic_data_move_l12bt": true, "Intrinsic_data_move_out2l1_nd2nz": true, "UB_SIZE": 253952, "L2_SIZE": 134217728, "L1_SIZE": 524288, "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 262144, "CORE_NUM": 32, "vector_core_cnt": 64, "npuArch": "dav3510" },
+      "format_a":"ND","format_b":"ND","repo_range":{},"repo_seeds":{}})",
+     ge::FORMAT_ND,
+     ge::FORMAT_ND,
+     ge::FORMAT_ND,
+     ge::FORMAT_ND,
+     ge::FORMAT_ND,
+     ge::FORMAT_ND,
+     false,
+     true,
+     0,
+     true,
+     {2, 2, 2, 2, 2, 2, 32, 64},
+     {2, 2, 2, 2, 2, 2, 32, 64},
+     {2, 2, 2, 2, 2, 2, 32, 32},
+     false,
+     0,
+     0,
+     32,
+     322UL,
+     "32 32 64 64 2 2 1 32 32 64 0 1 0 0 0 0 1 ",
+     DT_FLOAT16,
+     DT_FLOAT16},
+    {"BatchMatMulV3_dav3510_test_ext_batch_8d_fp32",
+     "BatchMatMulV3",
+     R"({"_pattern": "MatMul", "attrs":{"transpose_a":false,"transpose_b":false, "offset_x":0, "enable_hf32":1},
+      "binary_attrs":{"bias_flag":false, "nd_flag":true, "split_k_flag":false, "zero_flag":false, "weight_nz": false, "l2_size":134217728},"binary_mode_flag":true,
+      "block_dim":{"CORE_NUM":32, "vector_core_cnt": 64},"corerect_range_flag":null,"dynamic_mode":"dynamic_mkn", "fused_double_operand_num": 0,
+      "hardware_info": {"BT_SIZE": 4096, "load3d_constraints": "unknown", "Intrinsic_fix_pipe_l0c2out": true, "Intrinsic_data_move_l12ub": false, "Intrinsic_data_move_l0c2ub": false, "Intrinsic_data_move_l12bt": true, "Intrinsic_data_move_out2l1_nd2nz": true, "UB_SIZE": 253952, "L2_SIZE": 134217728, "L1_SIZE": 524288, "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 262144, "CORE_NUM": 32, "vector_core_cnt": 64, "npuArch": "dav3510" },
+      "format_a":"ND","format_b":"ND","repo_range":{},"repo_seeds":{}})",
+     ge::FORMAT_ND,
+     ge::FORMAT_ND,
+     ge::FORMAT_ND,
+     ge::FORMAT_ND,
+     ge::FORMAT_ND,
+     ge::FORMAT_ND,
+     false,
+     false,
+     0,
+     true,
+     {2, 2, 2, 2, 2, 2, 32, 64},
+     {2, 2, 2, 2, 2, 2, 64, 32},
+     {2, 2, 2, 2, 2, 2, 32, 32},
+     false,
+     0,
+     0,
+     32,
+     258UL,
+     "32 32 64 64 2 2 1 32 32 64 0 1 0 0 0 0 1 "},
+
 };
 INSTANTIATE_TEST_CASE_P(BatchMatMulV3Ascend960dt, BatchMatMulV3TilingRuntime,
                         testing::ValuesIn(ascend960dt_cases_params));
@@ -2202,8 +2368,8 @@ static TilingTestParam ascend960pr_cases_params[] = {
      0,
      64,
      1858UL,
-     "64 1 200 64 16 208 32 16 208 32 1 1 1 1 1 0 0 16777728 0 16 1 64 0 1 2048 10240 1 5 256 8 1 5 1 8 1 5 256 8 1 4 "
-     "2 4 1 "},
+     "64 1 200 64 16 208 32 16 208 32 1 1 1 1 1 0 0 16777728 0 16 1 64 0 1 2048 10240 1 1 1 5 1 1 1 5 1 1 1 5 256 1 "
+     "256 8 8 8 1 6 4 4 1"},
 };
 INSTANTIATE_TEST_CASE_P(BatchMatMulV3Ascend960pr, BatchMatMulV3TilingRuntime,
                         testing::ValuesIn(ascend960pr_cases_params));
@@ -2328,6 +2494,86 @@ TEST_F(BatchMatMulV3TilingRuntime, dav3510_batch_product_exceed_int32_failed)
                             ge::DT_FLOAT16, nullptr, nullptr);
 
     std::vector<gert::StorageShape> output_shapes(1, {{65536, 32768, 16, 16}, {65536, 32768, 16, 16}});
+    std::vector<void*> output_shapes_ref(1);
+    for (size_t i = 0; i < output_shapes.size(); ++i) {
+        output_shapes_ref[i] = &output_shapes[i];
+    }
+
+    fe::PlatFormInfos platform_info;
+
+    platform_info.Init();
+    string compile_info_string = R"({"_pattern": "MatMul", "attrs":{"transpose_a":false,"transpose_b":false},
+      "binary_attrs":{"bias_flag":false, "nd_flag":true, "split_k_flag":false, "zero_flag":false, "weight_nz": false, "l2_size":33554432},"binary_mode_flag":true,
+      "block_dim":{"CORE_NUM":32, "vector_core_cnt": 64},"corerect_range_flag":null,"dynamic_mode":"dynamic_mkn", "fused_double_operand_num": 0,
+      "hardware_info": {"BT_SIZE": 4096, "load3d_constraints": "unknown", "Intrinsic_fix_pipe_l0c2out": true, "Intrinsic_data_move_l12ub": false, "Intrinsic_data_move_l0c2ub": false, "Intrinsic_data_move_l12bt": true, "Intrinsic_data_move_out2l1_nd2nz": true, "UB_SIZE": 253952, "L2_SIZE": 134217728, "L1_SIZE": 524288, "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 262144, "CORE_NUM": 32, "vector_core_cnt": 64, "npuArch": "dav3510" },
+      "format_a":"ND","format_b":"ND","repo_range":{},"repo_seeds":{}})";
+    optiling::MatmulV3CompileInfo compile_info;
+    auto kernel_holder = gert::KernelRunContextFaker()
+                             .KernelIONum(2, 1)
+                             .Inputs({const_cast<char*>(compile_info_string.c_str()),
+                                      reinterpret_cast<void*>(&platform_info)})
+                             .Outputs({&compile_info})
+                             .Build();
+
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    map<string, string> soc_version;
+    GetPlatFormInfosDavAware(compile_info_string, soc_infos, aicore_spec, intrinsics, soc_version);
+    aicore_spec["cube_freq"] = "1650";
+
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl("BatchMatMulV3"), nullptr);
+    auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl("BatchMatMulV3")->tiling;
+    auto tiling_parse_func = gert::OpImplRegistry::GetInstance().GetOpImpl("BatchMatMulV3")->tiling_parse;
+    ASSERT_TRUE(kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->Init());
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("version", soc_version);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetCoreNumByCoreType("VectorCore");
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap",
+                                                                                            intrinsics);
+    ASSERT_EQ(tiling_parse_func(kernel_holder.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
+    if (get_map_string(soc_version, "NpuArch") == "3510") {
+        compile_info.aivNum = std::stoi(soc_infos["vector_core_cnt"]);
+    }
+
+    auto tiling_data = gert::TilingData::CreateCap(2048);
+    auto workspace_size_holer = gert::ContinuousVector::Create<size_t>(4096);
+    auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holer.get());
+
+    std::vector<gert::TensorV2*> inputTensors = {&x1Tensor, &x2Tensor};
+    gert::KernelRunContextHolder holder;
+    holder = gert::TilingContextFaker()
+                 .SetOpType("BatchMatMulV3")
+                 .IrInstanceNum({1, 1}, {1})
+                 .OutputShapes(output_shapes_ref)
+                 .NodeAttrs({{"adj_x1", Ops::NN::AnyValue::CreateFrom<bool>(false)},
+                             {"adj_x2", Ops::NN::AnyValue::CreateFrom<bool>(false)}})
+                 .InputTensors(inputTensors)
+                 .NodeOutputTd(0, DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                 .CompileInfo(&compile_info)
+                 .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                 .TilingData(tiling_data.get())
+                 .Workspace(ws_size)
+                 .Build();
+
+    auto tiling_context = holder.GetContext<gert::TilingContext>();
+    ASSERT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
+}
+
+TEST_F(BatchMatMulV3TilingRuntime, dav3510_batch_product_overflow_failed)
+{
+    gert::StorageShape x1_shape = {{17179869185, 1073741824, 16, 16}, {17179869185, 1073741824, 16, 16}};
+    gert::StorageShape x2_shape = {{17179869185, 1073741824, 16, 16}, {17179869185, 1073741824, 16, 16}};
+
+    gert::TensorV2 x1Tensor(x1_shape, {ge::FORMAT_ND, ge::FORMAT_ND, ExpandDimsType()}, TensorPlacement::kOnHost,
+                            ge::DT_FLOAT16, nullptr, nullptr);
+    gert::TensorV2 x2Tensor(x2_shape, {ge::FORMAT_ND, ge::FORMAT_ND, ExpandDimsType()}, TensorPlacement::kOnHost,
+                            ge::DT_FLOAT16, nullptr, nullptr);
+
+    std::vector<gert::StorageShape> output_shapes(
+        1, {{17179869185, 1073741824, 16, 16}, {17179869185, 1073741824, 16, 16}});
     std::vector<void*> output_shapes_ref(1);
     for (size_t i = 0; i < output_shapes.size(); ++i) {
         output_shapes_ref[i] = &output_shapes[i];
@@ -3138,6 +3384,8 @@ public:
     uint64_t GetRunInfoIterBatch() const { return runInfo_.bmmRunInfo.iterBatch; }
 
     uint64_t GetRunInfoBatchOutNum() const { return runInfo_.bmmRunInfo.batchOutNum; }
+
+    bool IsCapablePublic() { return IsCapable(); }
 };
 
 class BatchMatMulV3IterBatchTilingTest : public testing::Test {
@@ -3692,3 +3940,32 @@ TEST(BatchMatMulV3MergeBatchTest, MergeMExceedInt32StopsMerge)
 }
 
 } // namespace
+
+TEST_F(BatchMatMulV3IterBatchTilingTest, IsCapable_EqualBatch_True)
+{
+    SetShape(64, 64, 64);
+    batchInfo_.batchA = 128UL;
+    batchInfo_.batchB = 128UL;
+    batchInfo_.batchC = 128UL;
+    batchInfo_.batchA0 = 128UL;
+    batchInfo_.batchB0 = 128UL;
+    auto tiling = CreateTiling();
+    EXPECT_TRUE(tiling->IsCapablePublic());
+}
+
+TEST_F(BatchMatMulV3IterBatchTilingTest, IsCapable_NotEqualBatch_False)
+{
+    SetShape(64, 64, 64);
+    batchInfo_.batchA0 = 128UL;
+    batchInfo_.batchB0 = 64UL;
+    auto tiling = CreateTiling();
+    EXPECT_FALSE(tiling->IsCapablePublic());
+}
+
+TEST_F(BatchMatMulV3IterBatchTilingTest, IsCapable_BatchBias_False)
+{
+    SetShape(64, 64, 64);
+    batchInfo_.batchBias = 2UL;
+    auto tiling = CreateTiling();
+    EXPECT_FALSE(tiling->IsCapablePublic());
+}

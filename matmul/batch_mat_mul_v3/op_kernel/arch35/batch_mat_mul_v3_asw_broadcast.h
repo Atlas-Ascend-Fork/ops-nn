@@ -78,7 +78,9 @@ __aicore__ inline void BatchMatMulBroadcastKernel(GM_ADDR aGM, GM_ADDR bGM, GM_A
          tilingData.matMulTilingData.innerBatch, tilingData.matMulTilingData.aswWindowLen},
         {tilingData.aBatchDim0, tilingData.bBatchDim0, tilingData.aBatchDim1, tilingData.bBatchDim1,
          tilingData.cBatchDim1, tilingData.aBatchDim2, tilingData.bBatchDim2, tilingData.cBatchDim2,
-         tilingData.aBatchDim3, tilingData.bBatchDim3, tilingData.cBatchDim3, tilingData.biasBatchDimAll}};
+         tilingData.aBatchDim3, tilingData.bBatchDim3, tilingData.cBatchDim3, tilingData.biasBatchDimAll,
+         tilingData.aBatchDim4, tilingData.bBatchDim4, tilingData.cBatchDim4, tilingData.aBatchDim5,
+         tilingData.bBatchDim5, tilingData.cBatchDim5}};
     MatmulKernel mm;
     mm(params);
 }

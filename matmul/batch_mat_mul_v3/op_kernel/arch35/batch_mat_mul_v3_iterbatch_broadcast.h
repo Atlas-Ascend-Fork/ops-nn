@@ -64,7 +64,13 @@ __aicore__ inline void BatchMatMulIterBatchBroadcastKernel(GM_ADDR aGM, GM_ADDR 
                                  tilingData.cBatchDim1,
                                  tilingData.cBatchDim2,
                                  tilingData.cBatchDim3,
-                                 tilingData.matMulTilingData.mmadParam};
+                                 tilingData.matMulTilingData.mmadParam,
+                                 tilingData.aBatchDim4,
+                                 tilingData.bBatchDim4,
+                                 tilingData.cBatchDim4,
+                                 tilingData.aBatchDim5,
+                                 tilingData.bBatchDim5,
+                                 tilingData.cBatchDim5};
 
     Params params = {
         {tilingData.matMulTilingData.m, tilingData.matMulTilingData.n, tilingData.matMulTilingData.k,

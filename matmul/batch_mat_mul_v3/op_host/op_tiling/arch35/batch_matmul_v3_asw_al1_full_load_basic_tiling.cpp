@@ -43,10 +43,8 @@ bool BatchMatMulV3AswAL1FullLoadBasicTiling::TryBatchedResident()
         return false;
     }
     // 逐轴匹配 batch 形状，保证 A、B 能按 batch 序号一一配对。
-    const bool sameBatchShape = batchInfo_->batchA0 == batchInfo_->batchB0 &&
-                                batchInfo_->batchA1 == batchInfo_->batchB1 &&
-                                batchInfo_->batchA2 == batchInfo_->batchB2 &&
-                                batchInfo_->batchA3 == batchInfo_->batchB3;
+    // 6 batch 轴（a0..a5/b0..b5）逐轴比较，避免广播场景被 4 轴旧判定放过
+    const bool sameBatchShape = batchInfo_->IsEqualBatch();
     if (!sameBatchShape) {
         return false;
     }

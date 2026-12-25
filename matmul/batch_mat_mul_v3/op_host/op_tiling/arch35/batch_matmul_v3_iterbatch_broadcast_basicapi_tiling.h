@@ -47,8 +47,8 @@ private:
     uint64_t iterBatchL0C_{0};
     uint64_t iterBatchL1_{0};
     bool l0CanLoadBatch_{false};
-    uint64_t broadcastAxisA_{4}; // max batch dim 4
-    uint64_t broadcastAxisB_{4}; // max batch dim 4
+    uint64_t broadcastAxisA_{6};
+    uint64_t broadcastAxisB_{6};
     uint64_t sizeAOneBatch_{0};
     uint64_t sizeBOneBatch_{0};
     uint64_t sizeCOneBatch_{0};

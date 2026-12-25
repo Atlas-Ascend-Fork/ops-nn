@@ -470,3 +470,18 @@ TEST_F(BatchMatMul2MulFusionPassTest, bmmToMul4DimSuccess)
     EXPECT_EQ(CountNodes(graph, "Reshape"), 0);
     EXPECT_EQ(CountNodes(graph, "Mul"), 1);
 }
+
+// ===================== 8-dim BatchMatMul on dav_3510 (6 batch axes) =====================
+
+TEST_F(BatchMatMul2MulFusionPassTest, bmmToMul8DimDav3510)
+{
+    SetPlatformInfoDav3510();
+    auto graph = BuildMatMulLikeGraph("bmmToMul8DimDav3510", "BatchMatMul", {2, 2, 2, 2, 2, 2, 1, 1},
+                                      {2, 2, 2, 2, 2, 2, 1, 1}, {2, 2, 2, 2, 2, 2, 1, 1}, DT_FLOAT, false, false);
+    CustomPassContext passContext;
+    passContext.SetPassName(kPassName);
+    BatchMatMul2MulFusionPass pass;
+    Status status = pass.Run(graph, passContext);
+    EXPECT_EQ(status, GRAPH_NOT_CHANGED);
+    EXPECT_EQ(CountNodes(graph, "Mul"), 0);
+}

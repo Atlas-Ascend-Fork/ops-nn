@@ -42,14 +42,20 @@ struct BmmAswBlockArgs {
     uint64_t batchA2 = 1;
     uint64_t batchA3 = 1;
     uint64_t batchA4 = 1;
+    uint64_t batchA5 = 1;
+    uint64_t batchA6 = 1;
     uint64_t batchB1 = 1;
     uint64_t batchB2 = 1;
     uint64_t batchB3 = 1;
     uint64_t batchB4 = 1;
+    uint64_t batchB5 = 1;
+    uint64_t batchB6 = 1;
     uint64_t batchC1 = 1;
     uint64_t batchC2 = 1;
     uint64_t batchC3 = 1;
     uint64_t batchC4 = 1;
+    uint64_t batchC5 = 1;
+    uint64_t batchC6 = 1;
     uint64_t aBatchDimAll = 1;
     uint64_t bBatchDimAll = 1;
     uint64_t cBatchDimAll = 1;
@@ -114,19 +120,26 @@ __aicore__ inline void BatchMatMulAswBlock::Init(const void* tilingData)
     params_.batchA2 = batchMatmulTilingData_->aBatchDim1;
     params_.batchA3 = batchMatmulTilingData_->aBatchDim2;
     params_.batchA4 = batchMatmulTilingData_->aBatchDim3;
+    params_.batchA5 = batchMatmulTilingData_->aBatchDim4 == 0 ? 1 : batchMatmulTilingData_->aBatchDim4;
+    params_.batchA6 = batchMatmulTilingData_->aBatchDim5 == 0 ? 1 : batchMatmulTilingData_->aBatchDim5;
     params_.batchB1 = batchMatmulTilingData_->bBatchDim0;
     params_.batchB2 = batchMatmulTilingData_->bBatchDim1;
     params_.batchB3 = batchMatmulTilingData_->bBatchDim2;
     params_.batchB4 = batchMatmulTilingData_->bBatchDim3;
+    params_.batchB5 = batchMatmulTilingData_->bBatchDim4 == 0 ? 1 : batchMatmulTilingData_->bBatchDim4;
+    params_.batchB6 = batchMatmulTilingData_->bBatchDim5 == 0 ? 1 : batchMatmulTilingData_->bBatchDim5;
     params_.batchC1 = batchMatmulTilingData_->cBatchDim0;
     params_.batchC2 = batchMatmulTilingData_->cBatchDim1;
     params_.batchC3 = batchMatmulTilingData_->cBatchDim2;
     params_.batchC4 = batchMatmulTilingData_->cBatchDim3;
+    params_.batchC5 = batchMatmulTilingData_->cBatchDim4 == 0 ? 1 : batchMatmulTilingData_->cBatchDim4;
+    params_.batchC6 = batchMatmulTilingData_->cBatchDim5 == 0 ? 1 : batchMatmulTilingData_->cBatchDim5;
     params_.aBatchDimAll = batchMatmulTilingData_->aBatchDimAll;
     params_.bBatchDimAll = batchMatmulTilingData_->bBatchDimAll;
     params_.cBatchDimAll = batchMatmulTilingData_->cBatchDimAll;
 
-    params_.batchCnt = params_.batchC1 * params_.batchC2 * params_.batchC3 * params_.batchC4;
+    params_.batchCnt = params_.batchC1 * params_.batchC2 * params_.batchC3 * params_.batchC4 * params_.batchC5 *
+                       params_.batchC6;
 
     params_.blockBaseM = static_cast<uint64_t>(batchMatmulTilingData_->matMulTilingData.tCubeTiling.baseM);
     params_.blockBaseN = static_cast<uint64_t>(batchMatmulTilingData_->matMulTilingData.tCubeTiling.baseN);
@@ -199,32 +212,47 @@ __aicore__ inline void BatchMatMulAswBlock::UpdateBlockParams(uint64_t roundIdx)
 template <class A_TYPE, class B_TYPE, class C_TYPE, class BIAS_TYPE>
 __aicore__ inline void BatchMatMulAswBlock::CalcGMOffset()
 {
-    uint64_t batchC1Index = params_.index /
-                            (params_.batchC2 * params_.batchC3 * params_.batchC4 * params_.mCnt * params_.nCnt);
-    uint64_t batchC2Index = params_.index %
-                            (params_.batchC2 * params_.batchC3 * params_.batchC4 * params_.mCnt * params_.nCnt) /
-                            (params_.batchC3 * params_.batchC4 * params_.mCnt * params_.nCnt);
-    uint64_t batchC3Index = params_.index % (params_.batchC3 * params_.batchC4 * params_.mCnt * params_.nCnt) /
-                            (params_.batchC4 * params_.mCnt * params_.nCnt);
-    uint64_t batchC4Index = params_.index % (params_.batchC4 * params_.mCnt * params_.nCnt) /
-                            (params_.mCnt * params_.nCnt);
-    uint64_t batchCIndex = params_.index / (params_.mCnt * params_.nCnt);
+    const uint64_t matCnt = params_.mCnt * params_.nCnt;
+    const uint64_t batchIdx = params_.index / matCnt;
+    const uint64_t batchCStride5 = params_.batchC6;
+    const uint64_t batchCStride4 = batchCStride5 * params_.batchC5;
+    const uint64_t batchCStride3 = batchCStride4 * params_.batchC4;
+    const uint64_t batchCStride2 = batchCStride3 * params_.batchC3;
+    const uint64_t batchCStride1 = batchCStride2 * params_.batchC2;
+    uint64_t batchC1Index = (batchIdx / batchCStride1) % params_.batchC1;
+    uint64_t batchC2Index = (batchIdx / batchCStride2) % params_.batchC2;
+    uint64_t batchC3Index = (batchIdx / batchCStride3) % params_.batchC3;
+    uint64_t batchC4Index = (batchIdx / batchCStride4) % params_.batchC4;
+    uint64_t batchC5Index = (batchIdx / batchCStride5) % params_.batchC5;
+    uint64_t batchC6Index = batchIdx % params_.batchC6;
     uint64_t batchA1Index = batchC1Index % params_.batchA1;
     uint64_t batchA2Index = batchC2Index % params_.batchA2;
     uint64_t batchA3Index = batchC3Index % params_.batchA3;
     uint64_t batchA4Index = batchC4Index % params_.batchA4;
-    uint64_t batchAIndex = batchA1Index * (params_.batchA2 * params_.batchA3 * params_.batchA4) +
-                           batchA2Index * (params_.batchA3 * params_.batchA4) + batchA3Index * params_.batchA4 +
-                           batchA4Index;
+    uint64_t batchA5Index = batchC5Index % params_.batchA5;
+    uint64_t batchA6Index = batchC6Index % params_.batchA6;
+    uint64_t batchAStride5 = params_.batchA6;
+    uint64_t batchAStride4 = batchAStride5 * params_.batchA5;
+    uint64_t batchAStride3 = batchAStride4 * params_.batchA4;
+    uint64_t batchAStride2 = batchAStride3 * params_.batchA3;
+    uint64_t batchAStride1 = batchAStride2 * params_.batchA2;
+    uint64_t batchAIndex = batchA1Index * batchAStride1 + batchA2Index * batchAStride2 + batchA3Index * batchAStride3 +
+                           batchA4Index * batchAStride4 + batchA5Index * batchAStride5 + batchA6Index;
     params_.offsetABatch_ = batchAIndex * batchMatmulTilingData_->matMulTilingData.tCubeTiling.M *
                             static_cast<uint64_t>(batchMatmulTilingData_->matMulTilingData.tCubeTiling.Ka);
     uint64_t batchB1Index = batchC1Index % params_.batchB1;
     uint64_t batchB2Index = batchC2Index % params_.batchB2;
     uint64_t batchB3Index = batchC3Index % params_.batchB3;
     uint64_t batchB4Index = batchC4Index % params_.batchB4;
-    uint64_t batchBIndex = batchB1Index * (params_.batchB2 * params_.batchB3 * params_.batchB4) +
-                           batchB2Index * (params_.batchB3 * params_.batchB4) + batchB3Index * params_.batchB4 +
-                           batchB4Index;
+    uint64_t batchB5Index = batchC5Index % params_.batchB5;
+    uint64_t batchB6Index = batchC6Index % params_.batchB6;
+    uint64_t batchBStride5 = params_.batchB6;
+    uint64_t batchBStride4 = batchBStride5 * params_.batchB5;
+    uint64_t batchBStride3 = batchBStride4 * params_.batchB4;
+    uint64_t batchBStride2 = batchBStride3 * params_.batchB3;
+    uint64_t batchBStride1 = batchBStride2 * params_.batchB2;
+    uint64_t batchBIndex = batchB1Index * batchBStride1 + batchB2Index * batchBStride2 + batchB3Index * batchBStride3 +
+                           batchB4Index * batchBStride4 + batchB5Index * batchBStride5 + batchB6Index;
     params_.offsetBBatch_ = batchBIndex * batchMatmulTilingData_->matMulTilingData.tCubeTiling.N *
                             static_cast<uint64_t>(batchMatmulTilingData_->matMulTilingData.tCubeTiling.Kb);
 
@@ -242,12 +270,12 @@ __aicore__ inline void BatchMatMulAswBlock::CalcGMOffset()
     } else {
         offset_.offsetB = params_.offsetBBatch_ + params_.nCntIndex * params_.blockBaseN;
     }
-    offset_.offsetC = batchCIndex * static_cast<uint64_t>(batchMatmulTilingData_->matMulTilingData.tCubeTiling.M) *
+    offset_.offsetC = batchIdx * static_cast<uint64_t>(batchMatmulTilingData_->matMulTilingData.tCubeTiling.M) *
                           batchMatmulTilingData_->matMulTilingData.tCubeTiling.N +
                       (params_.nCntIndex * params_.blockBaseN) +
                       (params_.mCntIndex * params_.blockBaseM) * batchMatmulTilingData_->matMulTilingData.tCubeTiling.N;
     if (batchMatmulTilingData_->matMulTilingData.tCubeTiling.isBias) {
-        offset_.offsetBias = (batchCIndex % batchMatmulTilingData_->biasBatchDimAll) *
+        offset_.offsetBias = (batchIdx % batchMatmulTilingData_->biasBatchDimAll) *
                                  static_cast<uint64_t>(batchMatmulTilingData_->matMulTilingData.tCubeTiling.N) +
                              params_.nCntIndex * params_.blockBaseN;
     }

@@ -68,8 +68,8 @@ cann_ops_nn.fused_matmul(
 
 | 参数名 | 参数类型 | 可选/必选 | 描述 | 数据类型 | 维度(shape) |
 | --- | --- | --- | --- | --- | --- |
-| x | Tensor | 必选 | 矩阵乘的第一个输入矩阵，最后两维为(M,K)。 | torch.float16、torch.bfloat16、torch.float32 | fused_op_type为""、"relu"时支持2-6维；为"add"、"mul"时支持2-3维；其他取值支持2维 |
-| x2 | Tensor | 必选 | 矩阵乘的第二个输入矩阵，最后两维为(K,N)，数据类型与x一致，K轴长度与x一致。 | 与x一致 | fused_op_type为""、"relu"时支持2-6维；为"add"、"mul"时支持2-3维；其他取值支持2维 |
+| x | Tensor | 必选 | 矩阵乘的第一个输入矩阵，最后两维为(M,K)。 | torch.float16、torch.bfloat16、torch.float32 | fused_op_type为""、"relu"时支持2-8维（其他产品为2-6维）；为"add"、"mul"时支持2-3维；其他取值支持2维 |
+| x2 | Tensor | 必选 | 矩阵乘的第二个输入矩阵，最后两维为(K,N)，数据类型与x一致，K轴长度与x一致。 | 与x一致 | fused_op_type为""、"relu"时支持2-8维（其他产品为2-6维）；为"add"、"mul"时支持2-3维；其他取值支持2维 |
 | bias | Tensor | 可选 | 矩阵乘的偏置。仅当fused_op_type为""、"16cast32"、"relu"、"add"、"mul"、"gelu_erf"、"gelu_tanh"或"sigmoid"时生效。 | torch.float16、torch.bfloat16、torch.float32 | (N,)或(1,N)，N为x2逻辑shape的最后一维 |
 | x3 | Tensor | 可选 | 融合运算的输入矩阵。fused_op_type为"add"或"mul"时必须传入，其他场景必须为None。 | 与x一致 | 2-3维 |
 | alpha | float | 可选 | 矩阵乘结果的缩放系数。传入None时取值为1.0。传入值可为0或负数，接口内部将其转换为FLOAT32。 | - | - |
@@ -98,7 +98,7 @@ cann_ops_nn.fused_matmul(
 - x和x2的数据类型必须一致，shape必须满足矩阵乘关系；多维场景下x和x2的Batch维度必须一致，不支持Batch轴广播，以下relu共享x2场景除外。
 - x、x2、x3的前置batch轴若由expand得到（某个batch轴的stride为0且长度大于1，即单batch数据被expand成多个batch），底层实现不支持该广播，aclnn接口内部会通过Contiguous将输入转为连续Tensor后参与计算；当batch数或矩阵维度较大时，该物化过程会带来额外的内存占用，可能导致OOM，建议调用方保证各batch轴的数据独立存放。
 <!-- npu="950" id9 -->
-- 当fused_op_type="relu"时，支持x为3-6维、x不转置且x2的所有batch轴均为1（包括x2为二维）的场景。此时x和x2的维度数可以不同，输出shape按MatMul的batch轴广播规则确定；x的所有batch轴与M轴长度的乘积不能超过INT32_MAX。
+- 当fused_op_type="relu"时，支持x为3-8维、x不转置且x2的所有batch轴均为1（包括x2为二维）的场景。此时x和x2的维度数可以不同，输出shape按MatMul的batch轴广播规则确定；x的所有batch轴与M轴长度的乘积不能超过INT32_MAX。
 <!-- end id9 -->
 - 当x为torch.float16或torch.bfloat16时，bias的数据类型必须与x一致或为torch.float32；当x为torch.float32时，bias必须为torch.float32。
 - 当fused_op_type为"add"或"mul"时，x3的数据类型必须与x一致。

@@ -131,7 +131,7 @@ aclnnStatus aclnnFusedMatmul(
         <td><li>数据类型必须与x2一致。</li></td>
         <td>FLOAT16、BFLOAT16、FLOAT32</td>
         <td>ND</td>
-        <td>2-6（fusedOpType为""、"relu"时）；2-3（fusedOpType为"add"、"mul"时）；2（其他取值）</td>
+        <td>2-8（fusedOpType为""、"relu"时，其他产品支持2-6维）；2-3（fusedOpType为"add"、"mul"时）；2（其他取值）</td>
         <td>√</td>
       </tr>
       <tr>
@@ -141,7 +141,7 @@ aclnnStatus aclnnFusedMatmul(
         <td><li>数据类型必须与x1一致。</li></td>
         <td>数据类型与x1保持一致</td>
         <td>ND</td>
-        <td>2-6（fusedOpType为""、"relu"时）；2-3（fusedOpType为"add"、"mul"时）；2（其他取值）</td>
+        <td>2-8（fusedOpType为""、"relu"时，其他产品支持2-6维）；2-3（fusedOpType为"add"、"mul"时）；2（其他取值）</td>
         <td>√</td>
       </tr>
       <tr>
@@ -171,7 +171,7 @@ aclnnStatus aclnnFusedMatmul(
         <td><li>fusedOpType为"16cast32"时，数据类型必须为FLOAT32，否则必须与x1一致。</li><li>当x1和x2均非空时，y的最后两维必须为(M, N)，其中M为x1的倒数第二维长度，N为x2的最后一维长度。</li></td>
         <td>FLOAT16、BFLOAT16、FLOAT32</td>
         <td>ND</td>
-        <td>2-6（fusedOpType为""、"relu"时）；2-3（fusedOpType为"add"、"mul"时）；2（其他取值）</td>
+        <td>2-8（fusedOpType为""、"relu"时，其他产品支持2-6维）；2-3（fusedOpType为"add"、"mul"时）；2（其他取值）</td>
         <td>√</td>
       </tr>
     <tr>
@@ -278,7 +278,7 @@ aclnnStatus aclnnFusedMatmul(
         <td>x1、x2或y的数据格式不在支持的范围内。</td>
       </tr>
       <tr>
-        <td>x1、x2或y的维度不满足要求：fusedOpType为""、"relu"时支持2-6维；fusedOpType为"add"、"mul"时支持2-3维；fusedOpType为"16cast32"时支持二维，或Batch轴为1的三维；其他取值支持二维。</td>
+        <td>x1、x2或y的维度不满足要求：fusedOpType为""、"relu"时支持2-8维（其他产品为2-6维）；fusedOpType为"add"、"mul"时支持2-3维；fusedOpType为"16cast32"时支持二维，或Batch轴为1的三维；其他取值支持二维。</td>
       </tr>
       <tr>
         <td>fusedOpType为"add"、"mul"时，x3的shape不满足要求：x3为二维时，shape[-2]、shape[-1]需要与y的shape[-2]、shape[-1]保持一致；x3为三维时，shape[-2]、shape[-1]需要与y的shape[-2]、shape[-1]保持一致，且Batch轴需要与y一致或为1。</td>
@@ -374,7 +374,7 @@ aclnnStatus aclnnFusedMatmul(
 - 当fusedOpType取值为""、"relu"、"add"、"mul"时，在多维场景下不支持Batch轴Broadcast，Batch维度需要一致；以下relu共享x2场景除外。
 - x1、x2、x3的前置Batch轴若由expand得到（某个Batch轴的stride为0且长度大于1，即单Batch数据被expand成多个Batch），底层实现不支持该广播，aclnn接口内部会通过Contiguous将输入转为连续Tensor后参与计算；当Batch数或矩阵维度较大时，该物化过程会带来额外的内存占用，可能导致OOM，建议调用方保证各Batch轴的数据独立存放。
 <!-- npu="950" id15 -->
-- 当fusedOpType取值为"relu"时，支持x1为3-6维、x1不转置且x2的所有Batch轴均为1（包括x2为二维）的场景。此时x1和x2的维度数可以不同，输出shape按MatMul的Batch轴广播规则确定；x1的所有Batch轴与M轴长度的乘积不能超过INT32_MAX。
+- 当fusedOpType取值为"relu"时，支持x1为3-8维、x1不转置且x2的所有Batch轴均为1（包括x2为二维）的场景。此时x1和x2的维度数可以不同，输出shape按MatMul的Batch轴广播规则确定；x1的所有Batch轴与M轴长度的乘积不能超过INT32_MAX。
 <!-- end id15 -->
 - 当fusedOpType取值为"add"、"mul"时，在BMM（三维）场景下，x1、x2和y支持三维；x3支持2-3维，二维x3可按矩阵广播用于三维输出，三维x3的Batch轴需要与y一致或为1。
 - 当fusedOpType取值为"16cast32"时，输出y的数据类型必须为FLOAT32。
