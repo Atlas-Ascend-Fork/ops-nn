@@ -21,7 +21,7 @@ public:
     uint32_t Compute(CpuKernelContext& ctx) override;
 
 private:
-    KernelStatus GetInputAndCheck(CpuKernelContext& ctx);
+    KernelStatus GetInputAndCheck(CpuKernelContext& ctx, size_t& seqDim, size_t& batchDim);
 
     std::vector<void*> ioAddrs_;
     std::vector<int64_t> xShape_;

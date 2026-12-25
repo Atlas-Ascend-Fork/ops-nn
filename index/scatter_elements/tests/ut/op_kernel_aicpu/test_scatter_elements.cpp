@@ -124,3 +124,27 @@ TEST_F(TEST_SCATTER_ELEMENTS_UT, FAILED_OUT_OF_BOUND_INDEX)
     CREATE_NODEDEF(shapes, data_types, datas, 1, "none");
     RUN_KERNEL(node_def, HOST, KERNEL_STATUS_PARAM_INVALID);
 }
+
+TEST_F(TEST_SCATTER_ELEMENTS_UT, EmptyUpdateCopiesData)
+{
+    constexpr int64_t count = 17;
+    float input[count] = {};
+    float output[count] = {};
+    for (int64_t i = 0; i < count; ++i) {
+        input[i] = static_cast<float>(i);
+    }
+    int32_t unused_index = 0;
+    float unused_update = 0.0F;
+    auto node = CpuKernelUtils::CreateNodeDef();
+    NodeDefBuilder(node.get(), "ScatterElements", "ScatterElements")
+        .Input({"data", DT_FLOAT, {1, count}, input})
+        .Input({"indices", DT_INT32, {1, 0}, &unused_index})
+        .Input({"updates", DT_FLOAT, {1, 0}, &unused_update})
+        .Attr("axis", int64_t{1})
+        .Attr("reduction", std::string("none"))
+        .Output({"y", DT_FLOAT, {1, count}, output});
+    RUN_KERNEL(node, HOST, KERNEL_STATUS_OK);
+    for (int64_t i = 0; i < count; ++i) {
+        EXPECT_EQ(output[i], input[i]);
+    }
+}

@@ -29,6 +29,8 @@ constexpr int64_t kInputH = 1;
 constexpr int64_t kInputC0 = 16;
 constexpr int64_t kDimSize = 4;
 constexpr int64_t kPadSize = 2;
+constexpr int64_t kWidthDimNchw = 3;
+constexpr int64_t kWidthDimNhwc = 2;
 
 struct AvgPool1DAvgMatrixParam {
     int64_t wInInput = 1;
@@ -68,14 +70,14 @@ static int64_t CalculateWoutput(const int64_t w_in_input, const int64_t pad_l, c
     return res;
 }
 
-static uint32_t GetInputWidth(const Format inputFormat, const std::vector<int64_t>& dims, int64_t& wInInput)
+static uint32_t GetInputWidth(const Format inputFormat, const TensorShape& shape, int64_t& wInInput)
 {
     if ((inputFormat == FORMAT_NCHW) || (inputFormat == FORMAT_NC1HWC0)) {
-        wInInput = dims[3];
+        wInInput = shape.GetDimSize(kWidthDimNchw);
         return KERNEL_STATUS_OK;
     }
     if (inputFormat == FORMAT_NHWC) {
-        wInInput = dims[2];
+        wInInput = shape.GetDimSize(kWidthDimNhwc);
         return KERNEL_STATUS_OK;
     }
     KERNEL_LOG_ERROR("Format is not in [FORMAT_NHWC or FORMAT_NCHW or FORMAT_NC1HWC0], current input format is [%d].",
@@ -83,11 +85,11 @@ static uint32_t GetInputWidth(const Format inputFormat, const std::vector<int64_
     return KERNEL_STATUS_PARAM_INVALID;
 }
 
-static uint32_t InitAvgPool1DAvgMatrixParam(CpuKernelContext& ctx, AvgPool1DAvgMatrixParam& param)
+__attribute__((always_inline)) inline uint32_t InitAvgPool1DAvgMatrixParam(CpuKernelContext& ctx,
+                                                                           AvgPool1DAvgMatrixParam& param)
 {
     auto input_shape = ctx.Input(0)->GetTensorShape();
     auto input_format = input_shape->GetFormat();
-    std::vector<int64_t> dims = input_shape->GetDimSizes();
     AttrValue* k_size_ptr = ctx.GetAttr("ksize");
     AttrValue* strides_ptr = ctx.GetAttr("strides");
     AttrValue* ceil_mode_ptr = ctx.GetAttr("ceil_mode");
@@ -98,7 +100,7 @@ static uint32_t InitAvgPool1DAvgMatrixParam(CpuKernelContext& ctx, AvgPool1DAvgM
     param.strides = strides_ptr->GetInt();
     KERNEL_CHECK_FALSE((param.strides != 0), KERNEL_STATUS_PARAM_INVALID, "%s strides [%ld] must not be equal to zero.",
                        kAvgPool1DAvgMatrix, param.strides);
-    uint32_t ret = GetInputWidth(input_format, dims, param.wInInput);
+    uint32_t ret = GetInputWidth(input_format, *input_shape, param.wInInput);
     KERNEL_CHECK_FALSE((ret == KERNEL_STATUS_OK), ret, "Get input width failed.");
 
     std::vector<int64_t> pads = pads_ptr->GetListInt();
@@ -162,9 +164,9 @@ uint32_t AvgPool1DAvgMatrixCpuKernel::CheckParam(CpuKernelContext& ctx)
     KERNEL_CHECK_NULLPTR(output_data_temp, KERNEL_STATUS_PARAM_INVALID, "[%s] get output data failed.",
                          kAvgPool1DAvgMatrix);
     auto input_shape = input_tensor->GetTensorShape();
-    std::vector<int64_t> dims = input_shape->GetDimSizes();
-    KERNEL_CHECK_FALSE((dims.size() >= kDimSize), KERNEL_STATUS_PARAM_INVALID, "%s dims size [%zu] must >= 4.",
-                       kAvgPool1DAvgMatrix, dims.size());
+    const int32_t rank = input_shape->GetDims();
+    KERNEL_CHECK_FALSE((rank >= static_cast<int32_t>(kDimSize)), KERNEL_STATUS_PARAM_INVALID,
+                       "%s dims size [%d] must >= 4.", kAvgPool1DAvgMatrix, rank);
     AttrValue* k_size_ptr = ctx.GetAttr("ksize");
     KERNEL_CHECK_NULLPTR(k_size_ptr, KERNEL_STATUS_PARAM_INVALID, "[%s] get attr ksize fail.", kAvgPool1DAvgMatrix);
     AttrValue* strides_ptr = ctx.GetAttr("strides");

@@ -39,6 +39,44 @@ const int32_t kSplitSize = 64 * 1024;
 } // namespace
 
 namespace aicpu {
+namespace {
+__attribute__((always_inline)) inline int64_t ShapeProduct(const TensorShape& shape, int64_t begin, int64_t end)
+{
+    int64_t product = 1;
+    for (int64_t dim = begin; dim < end; ++dim) {
+        product *= shape.GetDimSize(dim);
+    }
+    return product;
+}
+__attribute__((always_inline)) inline bool HasEmptyAxis(const std::vector<int64_t>& dims, int64_t depth)
+{
+    for (int64_t axis = 0; axis < depth; ++axis) {
+        if (dims[axis] == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+template <typename T>
+__attribute__((always_inline)) inline uint32_t CopyOutput(const CpuKernelContext& ctx, const T* input, T* output,
+                                                          int64_t count)
+{
+    if (count == 0 || input == output) {
+        return KERNEL_STATUS_OK;
+    }
+    const uint64_t bytes = static_cast<uint64_t>(count) * sizeof(T);
+    const uint64_t input_bytes = ctx.Input(0)->GetDataSize();
+    const uint64_t output_bytes = ctx.Output(0)->GetDataSize();
+    KERNEL_CHECK_FALSE(bytes <= input_bytes && bytes <= output_bytes, KERNEL_STATUS_PARAM_INVALID,
+                       "Input and output buffers contain %lu and %lu bytes, but copying requires at least %lu bytes.",
+                       input_bytes, output_bytes, bytes);
+    const auto ret = memcpy_s(output, bytes, input, bytes);
+    KERNEL_CHECK_FALSE(ret == EOK, KERNEL_STATUS_INNER_ERROR,
+                       "Failed to copy reference data to output, memcpy_s returned %d.", ret);
+    return KERNEL_STATUS_OK;
+}
+} // namespace
+
 uint32_t ScatterNdMinCpuKernel::Compute(CpuKernelContext& ctx)
 {
     KERNEL_HANDLE_ERROR(NormalCheck(ctx, kScatterNdMinInputNum, kScatterNdMinOutputNum),
@@ -49,6 +87,13 @@ uint32_t ScatterNdMinCpuKernel::Compute(CpuKernelContext& ctx)
     auto data_type_indices = input_indices->GetDataType();
     KERNEL_CHECK_FALSE((data_type_indices == DT_INT32 || data_type_indices == DT_INT64), KERNEL_STATUS_PARAM_INVALID,
                        "Input[1] data type[%s] is unsupported", DTypeStr(data_type_indices).c_str());
+    return DispatchCompute(ctx, data_type, data_type_indices);
+}
+
+__attribute__((always_inline)) inline uint32_t ScatterNdMinCpuKernel::DispatchCompute(CpuKernelContext& ctx,
+                                                                                      DataType data_type,
+                                                                                      DataType data_type_indices)
+{
     switch (data_type) {
         DO_SCATTER_ND_MIN_COMPUTE_CASE(DT_DOUBLE, double, data_type_indices, ctx);
         DO_SCATTER_ND_MIN_COMPUTE_CASE(DT_FLOAT, float, data_type_indices, ctx);
@@ -74,7 +119,7 @@ uint32_t ScatterNdMinCpuKernel::Compute(CpuKernelContext& ctx)
 }
 
 template <typename T>
-uint32_t ScatterNdMinCpuKernel::InitScatterNdMinOutput(const CpuKernelContext& ctx)
+uint32_t ScatterNdMinCpuKernel::InitOutput(const CpuKernelContext& ctx)
 {
     auto src_ref = PtrToPtr<void, T>(ctx.Input(0)->GetData());
     auto dst_ref = PtrToPtr<void, T>(ctx.Output(0)->GetData());
@@ -115,28 +160,25 @@ uint32_t ScatterNdMinCpuKernel::InitScatterNdMinOutput(const CpuKernelContext& c
             return copy_status;
         }
     } else {
-        for (int64_t data_idx = 0; data_idx < output_num; data_idx++) {
-            dst_ref[data_idx] = src_ref[data_idx];
-        }
+        return CopyOutput(ctx, src_ref, dst_ref, output_num);
     }
     return KERNEL_STATUS_OK;
 }
 
 template <typename TI>
-uint32_t ScatterNdMinCpuKernel::CheckScatterNdMinShapeAndData(const CpuKernelContext& ctx)
+uint32_t ScatterNdMinCpuKernel::CheckScatterNdMinShapeAndData(const CpuKernelContext& ctx) const
 {
     auto x_shape = ctx.Input(0)->GetTensorShape();
     auto y_shape = ctx.Output(0)->GetTensorShape();
     auto indices_data = PtrToPtr<void, TI>(ctx.Input(1)->GetData());
     size_t x_rank = static_cast<size_t>(x_shape->GetDims());
-    std::vector<int64_t> x_dims = x_shape->GetDimSizes();
-    std::vector<int64_t> y_dims = y_shape->GetDimSizes();
     int64_t indices_num = ctx.Input(1)->NumElements();
 
     for (size_t dim_idx = 0; dim_idx < x_rank; dim_idx++) {
-        if (x_dims[dim_idx] != y_dims[dim_idx]) {
-            KERNEL_LOG_ERROR("Dimension %zu must match: input %ld, output %ld.", dim_idx, x_dims[dim_idx],
-                             y_dims[dim_idx]);
+        const int64_t input_dim = x_shape->GetDimSize(dim_idx);
+        const int64_t output_dim = y_shape->GetDimSize(dim_idx);
+        if (input_dim != output_dim) {
+            KERNEL_LOG_ERROR("Dimension %zu must match: input %ld, output %ld.", dim_idx, input_dim, output_dim);
             return KERNEL_STATUS_PARAM_INVALID;
         }
     }
@@ -160,26 +202,24 @@ uint32_t ScatterNdMinCpuKernel::DoScatterNdMinCompute(CpuKernelContext& ctx)
     auto indices_shape = ctx.Input(1)->GetTensorShape();
     auto updates_shape = ctx.Input(2)->GetTensorShape();
 
-    KERNEL_CHECK_FALSE((CheckScatterNdMinShapeAndData<TI>(ctx) == KERNEL_STATUS_OK), KERNEL_STATUS_PARAM_INVALID,
-                       "CheckShapeAndData failed.");
+    KERNEL_HANDLE_ERROR(CheckScatterNdMinShapeAndData<TI>(ctx), "CheckShapeAndData failed.");
     KERNEL_CHECK_FALSE((indices_shape->GetDims() >= 1), KERNEL_STATUS_PARAM_INVALID,
                        "Indices rank must be at least 1, got %d.", indices_shape->GetDims());
 
     int64_t ref_element_num = ctx.Input(0)->NumElements();
-    std::vector<int64_t> indices_dims = indices_shape->GetDimSizes();
     std::vector<int64_t> ref_dims = ref_shape->GetDimSizes();
     const int64_t indices_outer_rank = indices_shape->GetDims() - 1;
     const int64_t updates_rank = updates_shape->GetDims();
-    int64_t index_depth = static_cast<int64_t>(indices_dims.back());
+    int64_t index_depth = indices_shape->GetDimSize(indices_outer_rank);
 
-    int64_t unit_num = 1;
-    for (int64_t outer_idx = 0; outer_idx < indices_outer_rank; ++outer_idx) {
-        unit_num *= indices_shape->GetDimSize(outer_idx);
+    const int64_t unit_num = ShapeProduct(*indices_shape, 0, indices_outer_rank);
+    const int64_t update_unit_size = ShapeProduct(*updates_shape, indices_outer_rank, updates_rank);
+    if (HasEmptyAxis(ref_dims, index_depth)) {
+        KERNEL_CHECK_FALSE((unit_num == 0), KERNEL_STATUS_PARAM_INVALID,
+                           "Expected 0 index tuples for a zero-sized reference axis, got %ld.", unit_num);
+        return KERNEL_STATUS_OK;
     }
-    int64_t update_unit_size = 1;
-    for (int dim_pos = indices_outer_rank; dim_pos < updates_rank; ++dim_pos) {
-        update_unit_size *= updates_shape->GetDimSize(dim_pos);
-    }
+
     int64_t stride_count = ref_element_num;
     std::vector<int64_t> ref_strides(index_depth, 0);
     for (int64_t depth_idx = 0; depth_idx < index_depth; ++depth_idx) {
@@ -204,8 +244,7 @@ uint32_t ScatterNdMinCpuKernel::DoScatterNdMinCompute(CpuKernelContext& ctx)
             }
         }
     }
-    KERNEL_CHECK_FALSE((InitScatterNdMinOutput<T>(ctx) == KERNEL_STATUS_OK), KERNEL_STATUS_PARAM_INVALID,
-                       "InitOutput failed.");
+    KERNEL_CHECK_FALSE((InitOutput<T>(ctx) == KERNEL_STATUS_OK), KERNEL_STATUS_PARAM_INVALID, "InitOutput failed.");
     return KERNEL_STATUS_OK;
 }
 

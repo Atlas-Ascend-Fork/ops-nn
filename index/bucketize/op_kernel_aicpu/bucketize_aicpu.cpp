@@ -12,7 +12,12 @@
 #include "aicpu/nn_aicpu_register.h"
 
 #include <algorithm>
+#include <type_traits>
 #include <vector>
+
+#if defined(__aarch64__)
+#include <arm_neon.h>
+#endif
 
 #include "cpu_kernel_utils.h"
 #include "utils/eigen_tensor.h"
@@ -32,12 +37,30 @@ constexpr int64_t kParallelDataNumSameShape = 8 * 1024;
 constexpr int64_t kSmallBoundariesThreshold = 128;
 constexpr uint32_t kReservedCores = 2U;
 const char* const kBucketize = "Bucketize";
+constexpr int64_t kFloatLanes = 4;
 
 // Branchless linear scan: compiles to vcltq_f32 + vsubq_s32 (NEON) on aarch64,
 // processing 4 float compares per cycle without any branches.
 template <typename T2>
 inline T2 LowerBoundLinear(const float* bnd, int64_t m, float x)
 {
+#if defined(__aarch64__)
+    if (std::is_same<T2, int32_t>::value) {
+        const int64_t vector_end = m - (m % kFloatLanes);
+        const float32x4_t value = vdupq_n_f32(x);
+        const uint32x4_t one = vdupq_n_u32(1U);
+        int64_t count = 0;
+        int64_t i = 0;
+        for (; i < vector_end; i += kFloatLanes) {
+            const uint32x4_t matches = vandq_u32(vcltq_f32(vld1q_f32(bnd + i), value), one);
+            count += static_cast<int64_t>(vaddvq_u32(matches));
+        }
+        for (; i < m; ++i) {
+            count += static_cast<int64_t>(bnd[i] < x);
+        }
+        return static_cast<T2>(count);
+    }
+#endif
     T2 cnt = 0;
     for (int64_t i = 0; i < m; ++i) {
         cnt += static_cast<T2>(bnd[i] < x);
@@ -48,6 +71,23 @@ inline T2 LowerBoundLinear(const float* bnd, int64_t m, float x)
 template <typename T2>
 inline T2 UpperBoundLinear(const float* bnd, int64_t m, float x)
 {
+#if defined(__aarch64__)
+    if (std::is_same<T2, int32_t>::value) {
+        const int64_t vector_end = m - (m % kFloatLanes);
+        const float32x4_t value = vdupq_n_f32(x);
+        const uint32x4_t one = vdupq_n_u32(1U);
+        int64_t count = 0;
+        int64_t i = 0;
+        for (; i < vector_end; i += kFloatLanes) {
+            const uint32x4_t matches = vandq_u32(vcleq_f32(vld1q_f32(bnd + i), value), one);
+            count += static_cast<int64_t>(vaddvq_u32(matches));
+        }
+        for (; i < m; ++i) {
+            count += static_cast<int64_t>(bnd[i] <= x);
+        }
+        return static_cast<T2>(count);
+    }
+#endif
     T2 cnt = 0;
     for (int64_t i = 0; i < m; ++i) {
         cnt += static_cast<T2>(bnd[i] <= x);

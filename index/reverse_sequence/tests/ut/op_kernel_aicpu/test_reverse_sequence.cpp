@@ -19,6 +19,7 @@
 #undef private
 #undef protected
 #include "Eigen/Core"
+#include "../../../op_kernel_aicpu/reverse_sequence_aicpu.h"
 
 using namespace std;
 using namespace aicpu;
@@ -198,4 +199,34 @@ TEST_F(TEST_ReverseSequence_UTest, ReverseSequence_BatchDimOutOfRange)
     vector<void*> datas = {(void*)x, (void*)seq_lengths, (void*)output_y};
     CREATE_NODEDEF(shapes, data_types, datas, 0, 2);
     RUN_KERNEL(node_def, HOST, KERNEL_STATUS_PARAM_INVALID);
+}
+
+TEST_F(TEST_ReverseSequence_UTest, ReusedKernelReadsCurrentInputs)
+{
+    constexpr int64_t dim = 2;
+    constexpr int64_t count = dim * dim;
+    float first[count] = {1.0F, 2.0F, 3.0F, 4.0F};
+    float second[count] = {5.0F, 6.0F, 7.0F, 8.0F};
+    float first_out[count] = {};
+    float second_out[count] = {};
+    int32_t lengths[dim] = {2, 1};
+    ReverseSequenceMsCpuKernel kernel;
+    auto run = [&](float* data, float* output) {
+        auto node = CpuKernelUtils::CreateNodeDef();
+        NodeDefBuilder(node.get(), "ReverseSequence", "ReverseSequence")
+            .Input({"x", DT_FLOAT, {dim, dim}, data})
+            .Input({"seq_lengths", DT_INT32, {dim}, lengths})
+            .Attr("seq_dim", int64_t{1})
+            .Attr("batch_dim", int64_t{0})
+            .Output({"y", DT_FLOAT, {dim, dim}, output});
+        CpuKernelContext ctx(DEVICE);
+        EXPECT_EQ(ctx.Init(node.get()), KERNEL_STATUS_OK);
+        EXPECT_EQ(kernel.Compute(ctx), KERNEL_STATUS_OK);
+    };
+    run(first, first_out);
+    run(second, second_out);
+    float first_expected[count] = {2.0F, 1.0F, 3.0F, 4.0F};
+    float second_expected[count] = {6.0F, 5.0F, 7.0F, 8.0F};
+    EXPECT_TRUE(CompareResult(first_out, first_expected, count));
+    EXPECT_TRUE(CompareResult(second_out, second_expected, count));
 }

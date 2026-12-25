@@ -161,3 +161,66 @@ TEST_F(TEST_SCATTER_ND_MIN_UT, FAILED_OUT_OF_BOUNDS_INDEX)
     auto node_def = CreateScatterNdMinNodeDef(shapes, data_types, datas);
     RUN_KERNEL(node_def, HOST, KERNEL_STATUS_PARAM_INVALID);
 }
+
+TEST_F(TEST_SCATTER_ND_MIN_UT, EmptyIndexedAxisWithoutUpdates)
+{
+    bool input = false;
+    int32_t index = 0;
+    bool update = true;
+    bool output = true;
+    auto node_def = CreateScatterNdMinNodeDef({{0}, {0, 1}, {0}, {0}}, {DT_BOOL, DT_INT32, DT_BOOL, DT_BOOL},
+                                              {&input, &index, &update, &output});
+    RUN_KERNEL(node_def, HOST, KERNEL_STATUS_OK);
+    EXPECT_TRUE(output);
+}
+
+TEST_F(TEST_SCATTER_ND_MIN_UT, EmptyIndexedAxisWithUpdate)
+{
+    bool input = false;
+    int32_t index = 0;
+    bool update = true;
+    bool output = false;
+    auto node_def = CreateScatterNdMinNodeDef({{0}, {1, 1}, {1}, {0}}, {DT_BOOL, DT_INT32, DT_BOOL, DT_BOOL},
+                                              {&input, &index, &update, &output});
+    RUN_KERNEL(node_def, HOST, KERNEL_STATUS_PARAM_INVALID);
+}
+
+TEST_F(TEST_SCATTER_ND_MIN_UT, EmptyAxisInMultidimensionalReference)
+{
+    constexpr int64_t kPrefixWidth = 2;
+    constexpr int64_t kSliceWidth = 3;
+    constexpr int64_t kIndexDepth = 3;
+    const std::vector<std::vector<int64_t>> reference_shapes = {{kPrefixWidth, 0, kSliceWidth},
+                                                                {kPrefixWidth, kSliceWidth, 0}};
+    for (const auto& reference_shape : reference_shapes) {
+        for (const int64_t tuple_count : {int64_t{0}, int64_t{1}}) {
+            bool input = false;
+            int32_t indices[kIndexDepth] = {0};
+            bool update = true;
+            bool output = true;
+            auto node_def = CreateScatterNdMinNodeDef(
+                {reference_shape, {tuple_count, kIndexDepth}, {tuple_count}, reference_shape},
+                {DT_BOOL, DT_INT32, DT_BOOL, DT_BOOL}, {&input, indices, &update, &output});
+            const auto expected_status = tuple_count == 0 ? KERNEL_STATUS_OK : KERNEL_STATUS_PARAM_INVALID;
+            RUN_KERNEL(node_def, HOST, expected_status);
+            EXPECT_FALSE(input);
+            EXPECT_TRUE(output);
+        }
+    }
+}
+
+TEST_F(TEST_SCATTER_ND_MIN_UT, OutputAliasesReference)
+{
+    constexpr int64_t kReferenceCount = 2;
+    constexpr int32_t kUpdatedIndex = 1;
+    constexpr int64_t kUpdateValue = 0;
+    int64_t reference[kReferenceCount] = {1, 1};
+    int32_t index = kUpdatedIndex;
+    int64_t update = kUpdateValue;
+    auto node_def = CreateScatterNdMinNodeDef({{kReferenceCount}, {1, 1}, {1}, {kReferenceCount}},
+                                              {DT_INT64, DT_INT32, DT_INT64, DT_INT64},
+                                              {reference, &index, &update, reference});
+    RUN_KERNEL(node_def, HOST, KERNEL_STATUS_OK);
+    EXPECT_EQ(reference[0], 1);
+    EXPECT_EQ(reference[kUpdatedIndex], kUpdateValue);
+}

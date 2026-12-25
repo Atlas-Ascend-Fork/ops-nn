@@ -103,18 +103,32 @@ uint32_t InitScatterElementsInfo(const CpuKernelContext& ctx, ScatterElementsCom
     auto* indices_tensor = ctx.Input(1);
     auto* updates_tensor = ctx.Input(kUpdatesInputIndex);
     auto* axis = ctx.GetAttr("axis");
-    auto* reduction = ctx.GetAttr("reduction");
+    const bool empty_updates = updates_tensor->GetDataSize() == 0;
     info.total_value_num = data_tensor->NumElements();
     info.axis_value = axis == nullptr ? 0 : axis->GetInt();
-    info.reduction_flag = GetReductionFlag(reduction == nullptr ? "none" : reduction->GetString());
-    info.value_dim_num_x1 = data_tensor->GetTensorShape()->GetDims();
-    info.value_dim_num_x2 = indices_tensor->GetTensorShape()->GetDims();
-    info.value_dim_num_x3 = updates_tensor->GetTensorShape()->GetDims();
-    info.value_dim_x1 = GetTensorDims(data_tensor->GetTensorShape(), info.value_dim_num_x1);
-    info.value_dim_x2 = GetTensorDims(indices_tensor->GetTensorShape(), info.value_dim_num_x2);
-    info.value_dim_x3 = GetTensorDims(updates_tensor->GetTensorShape(), info.value_dim_num_x3);
-    info.update_value_num = indices_tensor->NumElements();
-    info.update_src_num = updates_tensor->NumElements();
+    {
+        auto shape = data_tensor->GetTensorShape();
+        info.value_dim_num_x1 = shape->GetDims();
+        if (empty_updates) {
+            info.value_dim_num_x1 = std::max<int64_t>(1, info.value_dim_num_x1);
+        } else {
+            auto* reduction = ctx.GetAttr("reduction");
+            info.reduction_flag = GetReductionFlag(reduction == nullptr ? "none" : reduction->GetString());
+            info.value_dim_x1 = GetTensorDims(shape, info.value_dim_num_x1);
+            info.update_value_num = indices_tensor->NumElements();
+            info.update_src_num = updates_tensor->NumElements();
+        }
+    }
+    {
+        auto shape = indices_tensor->GetTensorShape();
+        info.value_dim_num_x2 = shape->GetDims();
+        info.value_dim_x2 = GetTensorDims(shape, info.value_dim_num_x2);
+    }
+    {
+        auto shape = updates_tensor->GetTensorShape();
+        info.value_dim_num_x3 = shape->GetDims();
+        info.value_dim_x3 = GetTensorDims(shape, info.value_dim_num_x3);
+    }
     KERNEL_CHECK_FALSE(info.value_dim_x2 <= info.value_dim_x3, KERNEL_STATUS_PARAM_INVALID,
                        "Indices shape [%s] exceeds updates shape [%s].", VectorToString(info.value_dim_x2).c_str(),
                        VectorToString(info.value_dim_x3).c_str());
@@ -182,16 +196,30 @@ uint32_t CalcScatterIndices(const ScatterElementsComputeInfo& info, int64_t flat
     return KERNEL_STATUS_OK;
 }
 
+__attribute__((always_inline)) inline void CalcScatterIndex(const ScatterElementsComputeInfo& info, int64_t flat_index,
+                                                            int64_t indices_value, int64_t& index_value)
+{
+    int64_t remain_index = flat_index;
+    int64_t counter = 0;
+    index_value = 0;
+    for (int64_t j = info.data_dim_size; j >= 0; --j) {
+        index_value += ((counter == info.axis_value ? indices_value : remain_index / info.index_dim_vec[j])) *
+                       info.data_dim_vec[j];
+        remain_index %= info.index_dim_vec[j];
+        ++counter;
+    }
+    index_value += counter == info.axis_value ? indices_value : remain_index;
+}
+
 template <typename T, typename TI>
 uint32_t ScatterSameNum(const ScatterElementsComputeInfo& info, const TI* indices_data, const T* updates, T* output)
 {
     for (int64_t i = 0; i < info.update_value_num; ++i) {
         int64_t indices_value = 0;
         int64_t index_value = 0;
-        int64_t src_index = 0;
         auto ret = NormalizeIndicesValue(info, indices_data[i], indices_value);
         KERNEL_CHECK_FALSE(ret == KERNEL_STATUS_OK, ret, "NormalizeIndicesValue failed");
-        CalcScatterIndices(info, i, indices_value, index_value, src_index);
+        CalcScatterIndex(info, i, indices_value, index_value);
         KERNEL_CHECK_FALSE(index_value < info.total_value_num, KERNEL_STATUS_PARAM_INVALID,
                            "Update index %ld greater than %ld which is overflow", index_value, info.total_value_num);
         ApplyReduction(updates, output, index_value, i, info.reduction_flag);
@@ -241,6 +269,12 @@ uint32_t ScatterElementsCpuKernel::UpdateOutput(const CpuKernelContext& ctx, int
     auto* input_data = PtrToPtr<void, T>(ctx.Input(0)->GetData());
     auto* output_data = PtrToPtr<void, T>(ctx.Output(0)->GetData());
     if (total_value_num == 0) {
+        return KERNEL_STATUS_OK;
+    }
+    if (total_value_num < static_cast<int64_t>(kSplitSize) / static_cast<int64_t>(sizeof(T))) {
+        for (int64_t i = 0; i < total_value_num; ++i) {
+            output_data[i] = input_data[i];
+        }
         return KERNEL_STATUS_OK;
     }
 
@@ -324,7 +358,22 @@ uint32_t ScatterElementsCpuKernel::DoCompute(const CpuKernelContext& ctx) const
     KERNEL_CHECK_FALSE(ret == KERNEL_STATUS_OK, ret, "InitScatterElementsInfo failed");
     if (ctx.Input(kUpdatesInputIndex)->GetDataSize() == 0) {
         KERNEL_LOG_INFO("[%s] input of updates is empty tensor.", ctx.GetOpType().c_str());
-        return UpdateOutput<T>(ctx, info.total_value_num);
+        const auto* data = PtrToPtr<void, const T>(ctx.Input(0)->GetData());
+        auto* output = PtrToPtr<void, T>(ctx.Output(0)->GetData());
+        const uint64_t elements = static_cast<uint64_t>(info.total_value_num);
+        KERNEL_CHECK_FALSE(
+            elements <= ctx.Input(0)->GetDataSize() / sizeof(T) && elements <= ctx.Output(0)->GetDataSize() / sizeof(T),
+            KERNEL_STATUS_PARAM_INVALID, "Input or output buffer is smaller than the copy range.");
+        if (elements == 0 || data == output) {
+            return KERNEL_STATUS_OK;
+        }
+        const uint64_t copy_bytes = elements * sizeof(T);
+        if (copy_bytes > SECUREC_MEM_MAX_LEN) {
+            return UpdateOutput<T>(ctx, info.total_value_num);
+        }
+        KERNEL_CHECK_FALSE(memcpy_s(output, copy_bytes, data, copy_bytes) == EOK, KERNEL_STATUS_INNER_ERROR,
+                           "Copy input data to output failed.");
+        return KERNEL_STATUS_OK;
     }
     ret = BuildScatterElementsInfo(info);
     KERNEL_CHECK_FALSE(ret == KERNEL_STATUS_OK, ret, "BuildScatterElementsInfo failed");

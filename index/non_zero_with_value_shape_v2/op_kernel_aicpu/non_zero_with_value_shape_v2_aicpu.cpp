@@ -21,6 +21,7 @@ namespace {
 const char* const kNonZeroWithValueShapeV2 = "NonZeroWithValueShapeV2";
 const uint32_t kOutputNum = 2;
 const uint32_t kIndexFirstDim = 2;
+constexpr size_t kIndexShapeRank = 2;
 } // namespace
 
 namespace aicpu {
@@ -43,19 +44,16 @@ uint32_t NonZeroWithValueShapeV2CpuKernel::Compute(CpuKernelContext& ctx)
                         kNonZeroWithValueShapeV2);
     KERNEL_HANDLE_ERROR(GetInputTypeAndCheck(ctx), "[%s] Check input type failed.", kNonZeroWithValueShapeV2)
     Tensor* count = ctx.Input(kThirdInputIndex);
-    KERNEL_CHECK_FALSE((count->NumElements() >= 1), KERNEL_STATUS_PARAM_INVALID,
+    KERNEL_CHECK_FALSE((count->GetDataSize() >= sizeof(int32_t)), KERNEL_STATUS_PARAM_INVALID,
                        "[%s] input count must contain at least one element.", kNonZeroWithValueShapeV2);
     int32_t count_num = static_cast<int32_t*>(count->GetData())[0];
 
-    Tensor* out_value = ctx.Output(kFirstOutputIndex);
-    auto out_value_shape = out_value->GetTensorShape();
-    std::vector<int64_t> out_value_shape_values = {count_num};
-    out_value_shape->SetDimSizes(out_value_shape_values);
-
-    Tensor* out_index = ctx.Output(kSecondOutputIndex);
-    auto out_index_shape = out_index->GetTensorShape();
-    std::vector<int64_t> out_index_shape_values = {kIndexFirstDim, count_num};
-    out_index_shape->SetDimSizes(out_index_shape_values);
+    std::vector<int64_t> shape_values;
+    shape_values.reserve(kIndexShapeRank);
+    shape_values.push_back(count_num);
+    ctx.Output(kFirstOutputIndex)->GetTensorShape()->SetDimSizes(shape_values);
+    shape_values.insert(shape_values.begin(), kIndexFirstDim);
+    ctx.Output(kSecondOutputIndex)->GetTensorShape()->SetDimSizes(shape_values);
 
     return KERNEL_STATUS_OK;
 }

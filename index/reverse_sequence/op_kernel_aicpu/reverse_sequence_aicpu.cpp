@@ -24,19 +24,14 @@ const int64_t kEven = 2;
 namespace aicpu {
 template <typename Tlen>
 static KernelStatus CalcSeqParam(int64_t& seqStep, int64_t& batchSize, int64_t& totalSize, const Tlen* seq,
-                                 CpuKernelContext& ctx)
+                                 const std::vector<int64_t>& shape, size_t seqDim, size_t batchDim)
 {
-    size_t seqDim = static_cast<size_t>(ctx.GetAttr("seq_dim")->GetInt());
-    size_t batchDim = static_cast<size_t>(ctx.GetAttr("batch_dim")->GetInt());
-    std::vector<int64_t> shape = ctx.Input(0)->GetTensorShape()->GetDimSizes();
-    std::vector<int64_t> seqLengthsShape = ctx.Input(1)->GetTensorShape()->GetDimSizes();
-
     KERNEL_CHECK_FALSE((shape[seqDim] != 0), static_cast<uint32_t>(KERNEL_STATUS_PARAM_INVALID),
                        "The shape[%zu] of input[0] cannot be 0.", seqDim);
     KERNEL_CHECK_FALSE((shape[batchDim] != 0), static_cast<uint32_t>(KERNEL_STATUS_PARAM_INVALID),
                        "The shape[%zu] of input[0] cannot be 0.", batchDim);
 
-    for (int64_t d = 0; d < static_cast<int64_t>(seqLengthsShape[0]); d++) {
+    for (int64_t d = 0; d < shape[batchDim]; d++) {
         if (seq[d] < 0) {
             KERNEL_LOG_ERROR("Invalid seq_lengths value[%ld]: [%ld], expected range [0, %ld].", d,
                              static_cast<int64_t>(seq[d]), shape[seqDim]);
@@ -67,23 +62,21 @@ static KernelStatus CalcSeqParam(int64_t& seqStep, int64_t& batchSize, int64_t& 
 }
 
 template <typename T, typename Tlen>
-KernelStatus CalReverseSequence(const std::vector<void*>& ioAddrs, std::vector<int64_t>& shape, CpuKernelContext& ctx)
+KernelStatus CalReverseSequence(const std::vector<void*>& ioAddrs, std::vector<int64_t>& shape, CpuKernelContext& ctx,
+                                size_t seqDim, size_t batchDim)
 {
     int64_t seqStep = 1;
     int64_t batchSize = 1;
     int64_t totalSize = 1;
     Tlen* seq = static_cast<Tlen*>(ioAddrs[1]);
-    KERNEL_CHECK_ERROR(CalcSeqParam(seqStep, batchSize, totalSize, seq, ctx));
-    int64_t runLen = seqStep;
+    KERNEL_CHECK_ERROR(CalcSeqParam(seqStep, batchSize, totalSize, seq, shape, seqDim, batchDim));
 
     T* input = static_cast<T*>(ioAddrs[0]);
     T* output = static_cast<T*>(ioAddrs[kOutputIndex]);
-    size_t seqDim = static_cast<size_t>(ctx.GetAttr("seq_dim")->GetInt());
-    size_t batchDim = static_cast<size_t>(ctx.GetAttr("batch_dim")->GetInt());
-    int64_t n = totalSize / (runLen * shape[seqDim]);
-    bool parallelIn = runLen > n;
+    int64_t n = totalSize / (seqStep * shape[seqDim]);
+    bool parallelIn = seqStep > n;
     const int64_t kMaxCoreNum = std::max(static_cast<uint32_t>(1), aicpu::CpuKernelUtils::GetCPUNum(ctx) - kResvCpuNum);
-    auto reverseSequenceFunc = [&shape, seqDim, output, seqStep, input](int64_t offset, int64_t reverseNum) {
+    auto reverseSequence = [&shape, seqDim, output, seqStep, input](int64_t offset, int64_t reverseNum) {
         for (int64_t i = 0; i < shape[seqDim]; ++i) {
             if (i < reverseNum / kEven) {
                 output[i * seqStep + offset] = input[((reverseNum - i) - 1) * seqStep + offset];
@@ -94,22 +87,21 @@ KernelStatus CalReverseSequence(const std::vector<void*>& ioAddrs, std::vector<i
             }
         }
     };
-    auto shard = [runLen, &shape, seqDim, seq, batchSize, batchDim, &reverseSequenceFunc, parallelIn, &ctx,
-                  kMaxCoreNum](const int64_t start, const int64_t end) {
+    auto shard = [seqStep, &shape, seqDim, seq, batchSize, batchDim, &reverseSequence, parallelIn, &ctx, kMaxCoreNum](
+                     const int64_t start, const int64_t end) {
         for (int64_t j = start; j < end; ++j) {
-            int64_t begin = runLen * shape[seqDim] * j;
-            auto shardIn = [begin, seq, batchSize, &shape, batchDim, &reverseSequenceFunc](int64_t startIn,
-                                                                                           int64_t endIn) {
+            int64_t begin = seqStep * shape[seqDim] * j;
+            auto shardIn = [begin, seq, batchSize, &shape, batchDim, &reverseSequence](int64_t startIn, int64_t endIn) {
                 for (int64_t r = startIn; r < endIn; ++r) {
                     int64_t offset = r + begin;
                     int64_t reverseNum = static_cast<int64_t>(seq[offset / batchSize % shape[batchDim]]);
-                    reverseSequenceFunc(offset, reverseNum);
+                    reverseSequence(offset, reverseNum);
                 }
             };
             if (parallelIn) {
-                (void)CpuKernelUtils::ParallelFor(ctx, runLen, runLen / kMaxCoreNum, shardIn);
+                (void)CpuKernelUtils::ParallelFor(ctx, seqStep, seqStep / kMaxCoreNum, shardIn);
             } else {
-                shardIn(0, runLen);
+                shardIn(0, seqStep);
             }
         }
     };
@@ -125,26 +117,28 @@ KernelStatus CalReverseSequence(const std::vector<void*>& ioAddrs, std::vector<i
     return KERNEL_STATUS_OK;
 }
 
-KernelStatus ReverseSequenceMsCpuKernel::GetInputAndCheck(CpuKernelContext& ctx)
+KernelStatus ReverseSequenceMsCpuKernel::GetInputAndCheck(CpuKernelContext& ctx, size_t& seqDim, size_t& batchDim)
 {
-    KERNEL_CHECK_NULLPTR(ctx.GetAttr("seq_dim"), KERNEL_STATUS_PARAM_INVALID, "Get attr:[seq_dim] failed.");
-    size_t seqDim = static_cast<size_t>(ctx.GetAttr("seq_dim")->GetInt());
+    const auto* seqAttr = ctx.GetAttr("seq_dim");
+    KERNEL_CHECK_NULLPTR(seqAttr, KERNEL_STATUS_PARAM_INVALID, "Get attr:[seq_dim] failed.");
+    seqDim = static_cast<size_t>(seqAttr->GetInt());
 
-    KERNEL_CHECK_NULLPTR(ctx.GetAttr("batch_dim"), KERNEL_STATUS_PARAM_INVALID, "Get attr:[batch_dim] failed.");
-    size_t batchDim = static_cast<size_t>(ctx.GetAttr("batch_dim")->GetInt());
+    const auto* batchAttr = ctx.GetAttr("batch_dim");
+    KERNEL_CHECK_NULLPTR(batchAttr, KERNEL_STATUS_PARAM_INVALID, "Get attr:[batch_dim] failed.");
+    batchDim = static_cast<size_t>(batchAttr->GetInt());
 
     // input_0: x
     Tensor* xTensor = ctx.Input(0);
     KERNEL_CHECK_NULLPTR(xTensor, KERNEL_STATUS_PARAM_INVALID, "Get input:[0] failed")
     xDtype_ = static_cast<DataType>(xTensor->GetDataType());
     std::shared_ptr<TensorShape> x_shape = xTensor->GetTensorShape();
-    xShape_ = xTensor->GetTensorShape()->GetDimSizes();
+    xShape_ = x_shape->GetDimSizes();
 
     // input_1: seq_lengths
     Tensor* seqLengthsTensor = ctx.Input(1);
     KERNEL_CHECK_NULLPTR(seqLengthsTensor, KERNEL_STATUS_PARAM_INVALID, "Get input:[1] failed")
     seqLengthsDtype_ = static_cast<DataType>(seqLengthsTensor->GetDataType());
-    std::vector<int64_t> seqLengthsShape = ctx.Input(1)->GetTensorShape()->GetDimSizes();
+    std::vector<int64_t> seqLengthsShape = seqLengthsTensor->GetTensorShape()->GetDimSizes();
     if (seqLengthsDtype_ != DT_INT32 && seqLengthsDtype_ != DT_INT64) {
         KERNEL_LOG_ERROR("Invalid type of seq_lengths: [%s], expected DT_INT32 or DT_INT64.",
                          DTypeStr(seqLengthsDtype_).c_str());
@@ -168,9 +162,7 @@ KernelStatus ReverseSequenceMsCpuKernel::GetInputAndCheck(CpuKernelContext& ctx)
 
     Tensor* outputTensor = ctx.Output(0);
     KERNEL_CHECK_NULLPTR(outputTensor, KERNEL_STATUS_PARAM_INVALID, "Get output:[0] failed")
-    ioAddrs_.push_back(xTensor->GetData());
-    ioAddrs_.push_back(seqLengthsTensor->GetData());
-    ioAddrs_.push_back(outputTensor->GetData());
+    ioAddrs_.assign({xTensor->GetData(), seqLengthsTensor->GetData(), outputTensor->GetData()});
 
     KERNEL_LOG_INFO("Parse done, seqDim: [%zu], batchDim: %zu, x_dtype: [%d]", seqDim, batchDim,
                     static_cast<int32_t>(xDtype_));
@@ -180,13 +172,15 @@ KernelStatus ReverseSequenceMsCpuKernel::GetInputAndCheck(CpuKernelContext& ctx)
 
 uint32_t ReverseSequenceMsCpuKernel::Compute(CpuKernelContext& ctx)
 {
-    KernelStatus res = GetInputAndCheck(ctx);
+    size_t seqDim = 0;
+    size_t batchDim = 0;
+    KernelStatus res = GetInputAndCheck(ctx, seqDim, batchDim);
     if (res != KERNEL_STATUS_OK) {
         return static_cast<uint32_t>(res);
     }
 
-    std::map<DataType,
-             std::map<DataType, std::function<uint32_t(std::vector<void*>&, std::vector<int64_t>&, CpuKernelContext&)>>>
+    std::map<DataType, std::map<DataType, std::function<uint32_t(std::vector<void*>&, std::vector<int64_t>&,
+                                                                 CpuKernelContext&, size_t, size_t)>>>
         calls;
 
     calls[DT_FLOAT16][DT_INT32] = CalReverseSequence<Eigen::half, int32_t>;
@@ -215,7 +209,7 @@ uint32_t ReverseSequenceMsCpuKernel::Compute(CpuKernelContext& ctx)
     calls[DT_UINT64][DT_INT64] = CalReverseSequence<uint64_t, int64_t>;
     calls[DT_BOOL][DT_INT64] = CalReverseSequence<bool, int64_t>;
 
-    return calls[xDtype_][seqLengthsDtype_](ioAddrs_, xShape_, ctx);
+    return calls[xDtype_][seqLengthsDtype_](ioAddrs_, xShape_, ctx, seqDim, batchDim);
 }
 
 OPS_NN_REGISTER_CPU_KERNELV2(kReverseSequence, ReverseSequenceMsCpuKernel);

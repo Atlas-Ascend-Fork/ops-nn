@@ -28,12 +28,13 @@ public:
     uint32_t Compute(CpuKernelContext& ctx) override;
 
 private:
+    uint32_t DispatchCompute(CpuKernelContext& ctx, DataType data_type, DataType data_type_indices);
     template <typename T, typename TI>
     uint32_t DoScatterNdMinCompute(CpuKernelContext& ctx);
     template <typename TI>
-    uint32_t CheckScatterNdMinShapeAndData(const CpuKernelContext& ctx);
+    uint32_t CheckScatterNdMinShapeAndData(const CpuKernelContext& ctx) const;
     template <typename T>
-    uint32_t InitScatterNdMinOutput(const CpuKernelContext& ctx);
+    uint32_t InitOutput(const CpuKernelContext& ctx);
 };
 } // namespace aicpu
 
