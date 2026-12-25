@@ -17,6 +17,9 @@
 
 #include "tiling_case_executor.h"
 #include "tiling_context_faker.h"
+#include "kernel_run_context_facker.h"
+#include "platform/platform_infos_def.h"
+#include "test_cube_util.h"
 #include "../../../../op_host/arch35/in_training_update_v2_tiling_arch35.h"
 #include "../../../../op_kernel/arch35/in_training_update_v2_tiling_data.h"
 
@@ -24,6 +27,13 @@ namespace {
 constexpr uint64_t CORE_NUM = 64U;
 constexpr uint64_t UB_SIZE = 245760U;
 constexpr uint64_t TILING_DATA_CAPACITY = 4096U;
+constexpr uint64_t UB_SIZE_RESERVE_MIN = 13000U;
+constexpr int64_t BATCH_DIM = 2;
+constexpr int64_t CHANNEL_DIM = 3;
+constexpr int64_t HEIGHT_DIM = 4;
+constexpr int64_t WIDTH_DIM = 5;
+constexpr int64_t SINGLETON_DIM = 1;
+constexpr int64_t INVALID_STAT_SPATIAL_DIM = 2;
 constexpr int64_t CHANNEL_TILE = 512;
 constexpr int64_t DMA_MAX_BLOCK_COUNT = 4095;
 constexpr int64_t DMA_MAX_BLOCK_LENGTH_BYTES = (1LL << 21) - 1;
@@ -74,6 +84,12 @@ gert::StorageShape MakeShape(const std::vector<int64_t>& dims)
         shape.MutableStorageShape().AppendDim(dim);
     }
     return shape;
+}
+
+std::string MakeCompileInfoString()
+{
+    return R"({"hardware_info": {"UB_SIZE": )" + std::to_string(UB_SIZE) + R"(, "CORE_NUM": )" +
+           std::to_string(CORE_NUM) + R"(}})";
 }
 
 std::vector<int64_t> DefaultStatDims(const CaseConfig& config)
@@ -172,7 +188,7 @@ TEST(INTrainingUpdateV2Tiling, NchwFullPairsUseIndependentAffineBroadcastStrides
 {
     CaseConfig config;
     config.hasGamma = config.hasBeta = config.hasMean = config.hasVariance = true;
-    config.gammaDims = {1, 3, 1, 1};
+    config.gammaDims = {SINGLETON_DIM, CHANNEL_DIM, SINGLETON_DIM, SINGLETON_DIM};
     config.betaDims = {2, 3, 1, 1};
     TilingInfo info;
     ASSERT_TRUE(RunCase(config, info));
@@ -597,7 +613,7 @@ TEST(INTrainingUpdateV2Tiling, AcceptsCrossFormatAffineOnNhwcInput)
     config.xDims = {2, 4, 4, 3};
     config.hasGamma = config.hasBeta = true;
     config.affineOrigin = ge::FORMAT_NCHW;
-    config.gammaDims = {1, 3, 1, 1};
+    config.gammaDims = {SINGLETON_DIM, CHANNEL_DIM, SINGLETON_DIM, SINGLETON_DIM};
     config.betaDims = {2, 3, 1, 1};
     TilingInfo info;
     ASSERT_TRUE(RunCase(config, info));
@@ -645,3 +661,289 @@ TEST(INTrainingUpdateV2Tiling, AcceptsOneDimensionalAffineAndRejectsInvalid1DAff
 }
 
 } // namespace
+
+TEST(INTrainingUpdateV2Tiling, TilingNullContextRejected)
+{
+    auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("INTrainingUpdateV2");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->tiling, nullptr);
+    EXPECT_EQ(impl->tiling(nullptr), ge::GRAPH_FAILED);
+}
+
+TEST(INTrainingUpdateV2Tiling, TilingParseNullRejected)
+{
+    auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("INTrainingUpdateV2");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->tiling_parse, nullptr);
+    EXPECT_EQ(impl->tiling_parse(nullptr), ge::GRAPH_FAILED);
+}
+
+TEST(INTrainingUpdateV2Tiling, TilingParseSuccess)
+{
+    auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("INTrainingUpdateV2");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->tiling_parse, nullptr);
+    std::string compileInfoString = MakeCompileInfoString();
+    std::vector<char> compileInfoBuffer(compileInfoString.begin(), compileInfoString.end());
+    compileInfoBuffer.push_back('\0');
+    std::map<std::string, std::string> socInfos;
+    std::map<std::string, std::string> aicoreSpec;
+    std::map<std::string, std::string> intrinsics;
+    GetPlatFormInfos(compileInfoString.c_str(), socInfos, aicoreSpec, intrinsics);
+    fe::PlatFormInfos platformInfo;
+    ASSERT_TRUE(platformInfo.Init());
+    optiling::INTrainingUpdateV2CompileInfo compileInfo{0, 0};
+    auto holder = gert::KernelRunContextFaker()
+                      .KernelIONum(2, 1)
+                      .Inputs({compileInfoBuffer.data(), &platformInfo})
+                      .Outputs({&compileInfo})
+                      .Build();
+    auto* parseContext = holder.GetContext<gert::TilingParseContext>();
+    ASSERT_NE(parseContext, nullptr);
+    ASSERT_NE(parseContext->GetPlatformInfo(), nullptr);
+    parseContext->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    parseContext->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    parseContext->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    parseContext->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    std::map<std::string, std::string> versions = {{"Short_SoC_version", "Ascend950"}};
+    parseContext->GetPlatformInfo()->SetPlatformRes("version", versions);
+    EXPECT_EQ(impl->tiling_parse(holder.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(compileInfo.coreNum, static_cast<int64_t>(CORE_NUM));
+    EXPECT_GT(compileInfo.ubSize, 0);
+}
+
+TEST(INTrainingUpdateV2Tiling, CoreNumZeroRejected)
+{
+    CaseConfig config;
+    config.coreNum = 0;
+    TilingInfo info;
+    EXPECT_FALSE(RunCase(config, info));
+}
+
+TEST(INTrainingUpdateV2Tiling, UbSizeBelowReserveRejected)
+{
+    CaseConfig config;
+    config.ubSize = UB_SIZE_RESERVE_MIN;
+    TilingInfo info;
+    EXPECT_FALSE(RunCase(config, info));
+}
+
+TEST(INTrainingUpdateV2Tiling, InvalidAffineFormatRejected)
+{
+    CaseConfig config;
+    config.hasGamma = true;
+    config.affineOrigin = ge::FORMAT_ND;
+    config.gammaDims = {SINGLETON_DIM, CHANNEL_DIM, SINGLETON_DIM, SINGLETON_DIM};
+    TilingInfo info;
+    EXPECT_FALSE(RunCase(config, info));
+}
+
+TEST(INTrainingUpdateV2Tiling, InvalidStatSpatialDimsRejected)
+{
+    CaseConfig config;
+    config.sumDims = {BATCH_DIM, CHANNEL_DIM, INVALID_STAT_SPATIAL_DIM, SINGLETON_DIM};
+    TilingInfo info;
+    EXPECT_FALSE(RunCase(config, info));
+}
+
+namespace {
+enum CustomContextMutation {
+    NULL_X_SHAPE = 0,
+    NULL_Y_SHAPE = 1,
+    NULL_STAT_OUTPUT_SHAPE = 2,
+    OPTIONAL_SHAPE_MISMATCH = 3,
+    INVALID_STAT_OUTPUT_DTYPE = 4,
+};
+
+bool ClearKernelInput(gert::KernelContext* kernelContext, uint32_t inputIndex)
+{
+    if (kernelContext == nullptr) {
+        return false;
+    }
+    auto* input = kernelContext->MutableInput(inputIndex);
+    if (input == nullptr) {
+        return false;
+    }
+    input->Set(nullptr, nullptr);
+    return true;
+}
+
+ge::graphStatus RunCustomInvalidContext(CustomContextMutation mutation)
+{
+    auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("INTrainingUpdateV2");
+    if (impl == nullptr || impl->tiling == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
+    gert::StorageShape xShape = MakeShape({BATCH_DIM, CHANNEL_DIM, HEIGHT_DIM, WIDTH_DIM});
+    gert::StorageShape statShape = MakeShape({BATCH_DIM, CHANNEL_DIM, SINGLETON_DIM, SINGLETON_DIM});
+    gert::StorageShape affineShape = MakeShape({SINGLETON_DIM, CHANNEL_DIM, SINGLETON_DIM, SINGLETON_DIM});
+    gert::StorageShape yShape = MakeShape({BATCH_DIM, CHANNEL_DIM, HEIGHT_DIM, WIDTH_DIM});
+    optiling::INTrainingUpdateV2CompileInfo compileInfo{static_cast<int64_t>(CORE_NUM), static_cast<int64_t>(UB_SIZE)};
+    auto tilingData = gert::TilingData::CreateCap(TILING_DATA_CAPACITY);
+    if (tilingData == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
+    gert::ContinuousVector workspaceVector;
+    workspaceVector.Init(1);
+    std::string compileInfoString = MakeCompileInfoString();
+    std::map<std::string, std::string> socInfos;
+    std::map<std::string, std::string> aicoreSpec;
+    std::map<std::string, std::string> intrinsics;
+    GetPlatFormInfos(compileInfoString.c_str(), socInfos, aicoreSpec, intrinsics);
+    fe::PlatFormInfos platformInfo;
+    if (!platformInfo.Init()) {
+        return ge::GRAPH_FAILED;
+    }
+    auto outputDtype = mutation == INVALID_STAT_OUTPUT_DTYPE ? ge::DT_FLOAT16 : ge::DT_FLOAT;
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("INTrainingUpdateV2")
+                      .NodeIoNum(7, 3)
+                      .IrInstanceNum({1, 1, 1, 1, 1, 1, 1})
+                      .InputShapes(
+                          {&xShape, &statShape, &statShape, &affineShape, &affineShape, &statShape, &statShape})
+                      .OutputShapes({&yShape, &statShape, &statShape})
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(&platformInfo)
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_NCHW, ge::FORMAT_NCHW)
+                      .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_NCHW, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_FLOAT, ge::FORMAT_NCHW, ge::FORMAT_ND)
+                      .NodeInputTd(3, ge::DT_FLOAT, ge::FORMAT_NCHW, ge::FORMAT_ND)
+                      .NodeInputTd(4, ge::DT_FLOAT, ge::FORMAT_NCHW, ge::FORMAT_ND)
+                      .NodeInputTd(5, ge::DT_FLOAT, ge::FORMAT_NCHW, ge::FORMAT_ND)
+                      .NodeInputTd(6, ge::DT_FLOAT, ge::FORMAT_NCHW, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_NCHW, ge::FORMAT_NCHW)
+                      .NodeOutputTd(1, outputDtype, ge::FORMAT_NCHW, ge::FORMAT_ND)
+                      .NodeOutputTd(2, ge::DT_FLOAT, ge::FORMAT_NCHW, ge::FORMAT_ND)
+                      .NodeAttrs({{"momentum", Ops::NN::AnyValue::CreateFrom<float>(0.25F)},
+                                  {"epsilon", Ops::NN::AnyValue::CreateFrom<float>(1.0e-4F)}})
+                      .TilingData(tilingData.get())
+                      .Workspace(&workspaceVector)
+                      .Build();
+    auto* context = holder.GetContext<gert::TilingContext>();
+    if (context == nullptr || context->GetPlatformInfo() == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
+    context->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    context->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    context->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    context->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    std::map<std::string, std::string> versions = {{"Short_SoC_version", "Ascend950"}};
+    context->GetPlatformInfo()->SetPlatformRes("version", versions);
+    auto* kernelContext = holder.GetContext<gert::KernelContext>();
+    if (mutation == NULL_X_SHAPE) {
+        if (!ClearKernelInput(kernelContext, 0)) {
+            return ge::GRAPH_FAILED;
+        }
+    } else if (mutation == NULL_Y_SHAPE) {
+        if (!ClearKernelInput(kernelContext, 7)) {
+            return ge::GRAPH_FAILED;
+        }
+    } else if (mutation == NULL_STAT_OUTPUT_SHAPE) {
+        if (!ClearKernelInput(kernelContext, 8)) {
+            return ge::GRAPH_FAILED;
+        }
+    } else if (mutation == OPTIONAL_SHAPE_MISMATCH) {
+        if (!ClearKernelInput(kernelContext, 3)) {
+            return ge::GRAPH_FAILED;
+        }
+    }
+    return impl->tiling(context);
+}
+} // namespace
+
+TEST(INTrainingUpdateV2Tiling, NullXShapeRejected)
+{
+    EXPECT_EQ(RunCustomInvalidContext(NULL_X_SHAPE), ge::GRAPH_FAILED);
+}
+TEST(INTrainingUpdateV2Tiling, NullYShapeRejected)
+{
+    EXPECT_EQ(RunCustomInvalidContext(NULL_Y_SHAPE), ge::GRAPH_FAILED);
+}
+TEST(INTrainingUpdateV2Tiling, NullStatOutputShapeRejected)
+{
+    EXPECT_EQ(RunCustomInvalidContext(NULL_STAT_OUTPUT_SHAPE), ge::GRAPH_FAILED);
+}
+TEST(INTrainingUpdateV2Tiling, OptionalShapeMismatchRejected)
+{
+    EXPECT_EQ(RunCustomInvalidContext(OPTIONAL_SHAPE_MISMATCH), ge::GRAPH_FAILED);
+}
+TEST(INTrainingUpdateV2Tiling, InvalidStatOutputDtypeRejected)
+{
+    EXPECT_EQ(RunCustomInvalidContext(INVALID_STAT_OUTPUT_DTYPE), ge::GRAPH_FAILED);
+}
+TEST(INTrainingUpdateV2Tiling, WorkspaceNullRejected)
+{
+    auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("INTrainingUpdateV2");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->tiling, nullptr);
+    gert::StorageShape xShape = MakeShape({BATCH_DIM, CHANNEL_DIM, HEIGHT_DIM, WIDTH_DIM});
+    gert::StorageShape statShape = MakeShape({BATCH_DIM, CHANNEL_DIM, SINGLETON_DIM, SINGLETON_DIM});
+    gert::StorageShape affineShape = MakeShape({SINGLETON_DIM, CHANNEL_DIM, SINGLETON_DIM, SINGLETON_DIM});
+    gert::StorageShape yShape = MakeShape({BATCH_DIM, CHANNEL_DIM, HEIGHT_DIM, WIDTH_DIM});
+    optiling::INTrainingUpdateV2CompileInfo compileInfo{static_cast<int64_t>(CORE_NUM), static_cast<int64_t>(UB_SIZE)};
+    auto tilingData = gert::TilingData::CreateCap(TILING_DATA_CAPACITY);
+    ASSERT_NE(tilingData, nullptr);
+    std::string compileInfoString = MakeCompileInfoString();
+    std::map<std::string, std::string> socInfos;
+    std::map<std::string, std::string> aicoreSpec;
+    std::map<std::string, std::string> intrinsics;
+    GetPlatFormInfos(compileInfoString.c_str(), socInfos, aicoreSpec, intrinsics);
+    fe::PlatFormInfos platformInfo;
+    ASSERT_TRUE(platformInfo.Init());
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("INTrainingUpdateV2")
+                      .NodeIoNum(7, 3)
+                      .IrInstanceNum({1, 1, 1, 1, 1, 1, 1})
+                      .InputShapes(
+                          {&xShape, &statShape, &statShape, &affineShape, &affineShape, &statShape, &statShape})
+                      .OutputShapes({&yShape, &statShape, &statShape})
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(&platformInfo)
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_NCHW, ge::FORMAT_NCHW)
+                      .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_NCHW, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_FLOAT, ge::FORMAT_NCHW, ge::FORMAT_ND)
+                      .NodeInputTd(3, ge::DT_FLOAT, ge::FORMAT_NCHW, ge::FORMAT_ND)
+                      .NodeInputTd(4, ge::DT_FLOAT, ge::FORMAT_NCHW, ge::FORMAT_ND)
+                      .NodeInputTd(5, ge::DT_FLOAT, ge::FORMAT_NCHW, ge::FORMAT_ND)
+                      .NodeInputTd(6, ge::DT_FLOAT, ge::FORMAT_NCHW, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_NCHW, ge::FORMAT_NCHW)
+                      .NodeOutputTd(1, ge::DT_FLOAT, ge::FORMAT_NCHW, ge::FORMAT_ND)
+                      .NodeOutputTd(2, ge::DT_FLOAT, ge::FORMAT_NCHW, ge::FORMAT_ND)
+                      .NodeAttrs({{"momentum", Ops::NN::AnyValue::CreateFrom<float>(0.25F)},
+                                  {"epsilon", Ops::NN::AnyValue::CreateFrom<float>(1.0e-4F)}})
+                      .TilingData(tilingData.get())
+                      .Workspace(nullptr)
+                      .Build();
+    auto* context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(context, nullptr);
+    ASSERT_NE(context->GetPlatformInfo(), nullptr);
+    context->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    context->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    context->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    context->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    std::map<std::string, std::string> versions = {{"Short_SoC_version", "Ascend950"}};
+    context->GetPlatformInfo()->SetPlatformRes("version", versions);
+    EXPECT_EQ(impl->tiling(context), ge::GRAPH_FAILED);
+}
+
+TEST(INTrainingUpdateV2Tiling, TilingParseMissingCompileInfoRejected)
+{
+    auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("INTrainingUpdateV2");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->tiling_parse, nullptr);
+    std::string compileInfoString = MakeCompileInfoString();
+    std::vector<char> compileInfoBuffer(compileInfoString.begin(), compileInfoString.end());
+    compileInfoBuffer.push_back('\0');
+    fe::PlatFormInfos platformInfo;
+    ASSERT_TRUE(platformInfo.Init());
+    auto holder = gert::KernelRunContextFaker()
+                      .KernelIONum(2, 1)
+                      .Inputs({compileInfoBuffer.data(), &platformInfo})
+                      .Outputs({nullptr})
+                      .Build();
+    auto* parseContext = holder.GetContext<gert::TilingParseContext>();
+    ASSERT_NE(parseContext, nullptr);
+    auto* kernelContext = holder.GetContext<gert::KernelContext>();
+    ASSERT_NE(kernelContext, nullptr);
+    EXPECT_EQ(impl->tiling_parse(kernelContext), ge::GRAPH_FAILED);
+}

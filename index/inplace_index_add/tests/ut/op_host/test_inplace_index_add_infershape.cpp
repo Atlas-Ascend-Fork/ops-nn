@@ -81,3 +81,32 @@ TEST_F(inplace_index_add, inplace_index_add_infershape_unknown_rank)
     ASSERT_EQ(Ops::Base::ToString(*holder.GetContext<gert::InferShapeContext>()->GetOutputShape(0)),
               Ops::Base::ToString(expectedOutputShape));
 }
+
+TEST_F(inplace_index_add, inplace_index_add_infershape_datatype)
+{
+    auto opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl("InplaceIndexAdd");
+    ASSERT_NE(opImpl, nullptr);
+    auto inferDtypeFunc = opImpl->infer_datatype;
+    ASSERT_NE(inferDtypeFunc, nullptr);
+
+    ge::DataType varDtype = ge::DT_FLOAT;
+    ge::DataType indicesDtype = ge::DT_INT32;
+    ge::DataType updatesDtype = ge::DT_FLOAT;
+    ge::DataType outputDtype = ge::DT_FLOAT;
+
+    auto contextHolder = gert::InferDataTypeContextFaker()
+                             .NodeIoNum(4, 1)
+                             .IrInstanceNum({1, 1, 1, 1})
+                             .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                             .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                             .NodeInputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                             .NodeInputTd(3, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                             .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                             .InputDataTypes({&varDtype, &indicesDtype, &updatesDtype, &varDtype})
+                             .OutputDataTypes({&outputDtype})
+                             .Build();
+    auto context = contextHolder.GetContext<gert::InferDataTypeContext>();
+    ASSERT_NE(context, nullptr);
+    EXPECT_EQ(inferDtypeFunc(context), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(context->GetOutputDataType(0), ge::DT_FLOAT);
+}

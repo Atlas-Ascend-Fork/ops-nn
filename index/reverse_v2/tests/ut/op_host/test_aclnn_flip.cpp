@@ -16,6 +16,7 @@
 #include "op_api_ut_common/tensor_desc.h"
 #include "op_api_ut_common/scalar_desc.h"
 #include "op_api_ut_common/op_api_ut.h"
+#include "opdev/platform.h"
 
 using namespace std;
 
@@ -471,4 +472,54 @@ TEST_F(l2_flip_test, abnormal_10)
 
     // SAMPLE: precision simulate
     //  ut.TestPrecision();
+}
+
+// 正常场景：Regbase平台支持BF16数据类型
+TEST_F(l2_flip_test, normal_regbase_bf16)
+{
+    op::SocVersionManager platform(op::SocVersion::ASCEND950);
+    auto tensor1Desc = TensorDesc({3, 5}, ACL_BF16, ACL_FORMAT_ND).ValueRange(-2, 2);
+    auto outTensorDesc = TensorDesc({3, 5}, ACL_BF16, ACL_FORMAT_ND);
+    auto dim = IntArrayDesc(vector<int64_t>{0, 1});
+
+    auto ut = OP_API_UT(aclnnFlip, INPUT(tensor1Desc, dim), OUTPUT(outTensorDesc));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_SUCCESS);
+}
+
+// 正常场景：Ascend910平台使用默认dtype支持列表
+TEST_F(l2_flip_test, normal_ascend910_dtype_list)
+{
+    op::SocVersionManager platform(op::SocVersion::ASCEND910);
+    auto tensor1Desc = TensorDesc({3, 5}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(-2, 2);
+    auto outTensorDesc = TensorDesc({3, 5}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto dim = IntArrayDesc(vector<int64_t>{0, 1});
+
+    auto ut = OP_API_UT(aclnnFlip, INPUT(tensor1Desc, dim), OUTPUT(outTensorDesc));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_SUCCESS);
+}
+
+// 正常场景：aicore不支持的dtype走aicpu路径
+TEST_F(l2_flip_test, normal_aicpu_path_double)
+{
+    auto tensor1Desc = TensorDesc({3, 5}, ACL_DOUBLE, ACL_FORMAT_ND).ValueRange(-2, 2);
+    auto outTensorDesc = TensorDesc({3, 5}, ACL_DOUBLE, ACL_FORMAT_ND);
+    auto dim = IntArrayDesc(vector<int64_t>{0, 1});
+
+    auto ut = OP_API_UT(aclnnFlip, INPUT(tensor1Desc, dim), OUTPUT(outTensorDesc));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_SUCCESS);
+}
+
+// 第二阶段接口：executor为空返回参数错误
+TEST_F(l2_flip_test, second_phase_null_executor)
+{
+    EXPECT_EQ(aclnnFlip(nullptr, 0, nullptr, nullptr), ACLNN_ERR_PARAM_NULLPTR);
 }

@@ -95,3 +95,17 @@ TEST(INTrainingUpdateV2InferShape, RejectsNonFourDimensionalSum)
 }
 
 } // namespace
+
+TEST(INTrainingUpdateV2InferShape, NullContextRejected)
+{
+    auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("INTrainingUpdateV2");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->infer_shape, nullptr);
+    EXPECT_EQ(impl->infer_shape(nullptr), ge::GRAPH_FAILED);
+}
+
+TEST(INTrainingUpdateV2InferShape, ProtoConstruct)
+{
+    ge::op::INTrainingUpdateV2 op("in_training_update_v2_proto");
+    EXPECT_EQ(op.GetOpType(), "INTrainingUpdateV2");
+}
