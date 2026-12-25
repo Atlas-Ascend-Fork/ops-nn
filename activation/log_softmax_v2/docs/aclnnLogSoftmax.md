@@ -97,7 +97,7 @@ aclnnStatus aclnnLogSoftmax(
       <td>dim（int64_t）</td>
       <td>输入</td>
       <td>需要做LogSoftmax的轴。</td>
-      <td>取值范围[-dim_num, dim_num-1]（dim_num为self的shape维度）。</td>
+      <td>取值范围[-dim_num, dim_num-1]（dim_num为self的shape维度）。0维输入会被视作1维处理，此时dim取值范围为[-1, 0]。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -107,7 +107,7 @@ aclnnStatus aclnnLogSoftmax(
       <td>out（aclTensor*）</td>
       <td>输出</td>
       <td>计算的出参。</td>
-      <td><ul><li>数据类型是self可转换的数据类型。</li><li>输出shape应该与输入shape一致。</li></ul></td>
+      <td><ul><li>数据类型是self可转换的数据类型。</li><li>self与out数据类型不同时，按out的数据类型进行计算。</li><li>输出shape应该与输入shape一致。</li></ul></td>
       <td>FLOAT16、FLOAT32、DOUBLE、BFLOAT16</td>
       <td>ND</td>
       <td>0-8</td>

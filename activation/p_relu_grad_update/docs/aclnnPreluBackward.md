@@ -199,8 +199,8 @@ aclnnStatus aclnnPreluBackward(
       <td>传入的gradOutput、self、weight、gradInput、gradWeight是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="6">161002</td>
+      <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="7">161002</td>
       <td>gradOutput、self、weight、gradInput、gradWeight的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
@@ -213,7 +213,10 @@ aclnnStatus aclnnPreluBackward(
       <td>self维度大于1时，weight的元素个数不等于self的通道数；self维度不大于1时，weight的元素个数不等于1。</td>
     </tr>
     <tr>
-      <td>weight的元素个数为1时，gradWeight的shape与weight不相同。</td>
+      <td>gradWeight的shape与weight不一致。</td>
+    </tr>
+    <tr>
+      <td>gradInput的shape与self不一致。</td>
     </tr>
     <tr>
       <td>gradOutput和self的shape不满足Broadcast关系，或Broadcast后的shape与self的shape不一致。</td>
@@ -267,6 +270,7 @@ aclnnStatus aclnnPreluBackward(
 
 - 确定性计算：
   - aclnnPreluBackward默认确定性实现。
+- 支持空Tensor，gradOutput、self或weight任一为空时，第一段接口直接返回（workspaceSize为0），gradInput不写出；gradWeight非空时输出补零。
 
 ## 调用示例
 

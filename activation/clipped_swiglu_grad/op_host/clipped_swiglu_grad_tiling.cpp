@@ -13,6 +13,7 @@
  * \brief
  */
 #include "clipped_swiglu_grad_tiling.h"
+#include <cmath>
 #include "../op_kernel/clipped_swiglu_grad_tiling_key.h"
 #include <string>
 #include <vector>
@@ -208,9 +209,20 @@ ge::graphStatus ClippedSwigluGradTiling::ParseAndCheckAttrs()
     auto* attrInterleaved = attrs->GetAttrPointer<bool>(INTERLEAVED_INDEX);
     bool interleaved = attrInterleaved == nullptr ? true : *attrInterleaved;
     isInterleaved_ = interleaved ? 1 : 0;
-    OP_CHECK_IF((limit_ <= 0.0f),
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "limit", std::to_string(limit_),
-                                                      ("limit must be > 0, but got " + std::to_string(limit_) + ".")),
+    OP_CHECK_IF(!std::isfinite(alpha_),
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                    context_->GetNodeName(), "alpha", std::to_string(alpha_),
+                    ("alpha must be a finite value, but got " + std::to_string(alpha_) + ".")),
+                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        !std::isfinite(bias_),
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "bias", std::to_string(bias_),
+                                              ("bias must be a finite value, but got " + std::to_string(bias_) + ".")),
+        return ge::GRAPH_FAILED);
+    OP_CHECK_IF((!std::isfinite(limit_) || limit_ <= 0.0f),
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                    context_->GetNodeName(), "limit", std::to_string(limit_),
+                    ("limit must be a positive finite value, but got " + std::to_string(limit_) + ".")),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }

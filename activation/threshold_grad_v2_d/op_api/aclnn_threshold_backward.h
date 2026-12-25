@@ -39,14 +39,14 @@ extern "C" {
  * ```
  *
  * @param [in] gradOutput: npu
- * device侧的aclTensor，数据类型支持FLOAT、FLOAT16、BFLOAT16、INT32、INT8、UINT8，shape需要与self一致。
- * 支持非连续的Tensor，数据格式支持ND，且数据格式需要与self一致。
+ * device侧的aclTensor，数据类型支持FLOAT、FLOAT16、BFLOAT16、INT32、INT8、UINT8，shape需要与self满足broadcast关系。
+ * 支持非连续的Tensor，数据格式支持ND。
  * @param [in] self: npu device侧的aclTensor，数据类型支持FLOAT、FLOAT16、BFLOAT16、INT32、INT8、UINT8。
  * 支持非连续的Tensor，数据格式支持ND。
- * @param [in] threshold: host侧的aclScalar，数据类型需要可转换成self与other推导后的数据类型。
+ * @param [in] threshold: host侧的aclScalar，公式中的threshold。
  * @param [in] out: npu
- * device侧的aclTensor，数据类型支持FLOAT、FLOAT16、BFLOAT16、INT32、INT8、UINT8，shape需要与self一致。
- * 支持非连续的Tensor，数据格式支持ND，且数据格式需要与self一致。
+ * device侧的aclTensor，数据类型支持FLOAT、FLOAT16、BFLOAT16、INT32、INT8、UINT8，shape为self与gradOutput经过broadcast后的shape。
+ * 支持非连续的Tensor，数据格式支持ND。
  * @param [out] workspaceSize: 返回用户需要在npu device侧申请的workspace大小。
  * @param [out] executor: 返回op执行器，包含算子计算流程。
  * @return aclnnStatus: 返回状态码。

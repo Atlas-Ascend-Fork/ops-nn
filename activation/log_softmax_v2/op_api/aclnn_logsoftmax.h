@@ -22,11 +22,11 @@ extern "C" {
  * @domain aclnn_ops_infer
  * @param [in] self: npu
  * npu device侧的aclTensor，数据类型支持DOUBLE, FLOAT16, FLOAT32, BFLOAT16
- * 支持非连续的Tensor，数据格式支持ND、NCHW、NHWC、HWCN、NDHWC、NCDHW。
+ * 支持非连续的Tensor，数据格式支持ND。
  * @param [in] dim: 需要做logsoftmax的维度，数据类型INT64
  * @param [in] out: npu
  * npu device侧的aclTensor，数据类型支持DOUBLE, FLOAT16, FLOAT32, BFLOAT16，
- * 数据格式支持ND、NCHW、NHWC、HWCN、NDHWC、NCDHW，且数据格式需要与self一致。
+ * 数据格式支持ND。
  * @param [out] workspaceSize: 返回用户需要在npu device侧申请的workspace大小。
  * @param [out] executor: 返回op执行器，包含算子计算流程。
  * @return aclnnStatus: 返回状态码。

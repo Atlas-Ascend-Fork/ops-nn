@@ -99,7 +99,7 @@ aclnnStatus aclnnThresholdBackward(
       <td>self（aclTensor*）</td>
       <td>输入</td>
       <td>公式中的self。</td>
-      <td>数据类型与gradOutput的数据类型满足数据类型推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md" target="_blank">互推导关系</a>）。</td>
+      <td>数据类型需要与gradOutput和out一致。</td>
       <td>FLOAT、BFLOAT16、FLOAT16、INT32、INT8、UINT8、INT64</td>
       <td>ND</td>
       <td>0-8</td>
@@ -109,11 +109,11 @@ aclnnStatus aclnnThresholdBackward(
       <td>threshold（aclScalar*）</td>
       <td>输入</td>
       <td>公式中的threshold。</td>
-      <td><ul><li>支持空Tensor。</li><li>dtype需要与gradOutput保持一致。</li><li>shape需要与gradOutput满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast关系</a>。</li></ul></td>
-      <td>FLOAT、BFLOAT16、FLOAT16、INT32、INT8、UINT8、INT64</td>
-      <td>ND</td>
-      <td>0-8</td>
-      <td>√</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
     </tr>
 
     <tr>
@@ -178,11 +178,11 @@ aclnnStatus aclnnThresholdBackward(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>传入的gradOutput或self是空指针。</td>
+      <td>传入的gradOutput、self、threshold或out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="3">161002</td>
+      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="5">161002</td>
       <td>gradOutput或self的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
@@ -190,6 +190,12 @@ aclnnStatus aclnnThresholdBackward(
     </tr>
     <tr>
       <td>gradOutput、out与self数据类型不一致。</td>
+    </tr>
+    <tr>
+      <td>self与gradOutput的shape不满足broadcast关系。</td>
+    </tr>
+    <tr>
+      <td>out的shape与self和gradOutput经过broadcast后的shape不一致。</td>
     </tr>
   </tbody></table>
 

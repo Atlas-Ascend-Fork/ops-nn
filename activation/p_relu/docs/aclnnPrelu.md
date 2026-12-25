@@ -104,7 +104,7 @@ aclnnStatus aclnnPrelu(
       <td>out（aclTensor*）</td>
       <td>输出</td>
       <td>计算的出参。</td>
-      <td>shape需要与self一致。</td>
+      <td><ul><li>shape需要与self一致。</li><li>数据类型可与self不同，计算结果按out的数据类型转换后输出。</li></ul></td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>0-8</td>
@@ -162,12 +162,18 @@ aclnnStatus aclnnPrelu(
       <td>传入的self、weight和out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="2">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="2">161002</td>
+      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="4">161002</td>
       <td>self、weight和out的数据类型不在支持的范围内。</td>
     </tr>
     <tr>
-      <td>self和out的shape和数据格式不相同。</td>
+      <td>self和out的shape不相同。</td>
+    </tr>
+    <tr>
+      <td>weight的元素个数不等于self的通道数且不为1。</td>
+    </tr>
+    <tr>
+      <td>self、weight或out的维度超过8。</td>
     </tr>
   </tbody></table>
 

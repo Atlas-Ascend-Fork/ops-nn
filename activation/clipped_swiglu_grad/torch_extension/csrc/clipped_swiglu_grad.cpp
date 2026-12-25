@@ -9,6 +9,8 @@
  */
 
 #include <torch/extension.h>
+#include <cmath>
+#include <limits>
 #include "aclnn_common.h"
 
 namespace cann_ops_nn {
@@ -103,7 +105,12 @@ at::Tensor clipped_swiglu_grad(const at::Tensor& grad_y, const at::Tensor& x,
     CheckGradShape(grad_y, x, dim);
     CheckOptionalGroupIndex(group_index);
 
-    TORCH_CHECK(limit > 0, "limit must be positive, but got ", limit);
+    TORCH_CHECK(std::isfinite(limit) && limit > 0 && limit <= std::numeric_limits<float>::max(),
+                "limit must be a positive finite value within float range, but got ", limit);
+    TORCH_CHECK(std::isfinite(alpha) && std::fabs(alpha) <= std::numeric_limits<float>::max(),
+                "alpha must be a finite value within float range, but got ", alpha);
+    TORCH_CHECK(std::isfinite(bias) && std::fabs(bias) <= std::numeric_limits<float>::max(),
+                "bias must be a finite value within float range, but got ", bias);
     TORCH_CHECK(clamp_mode == 0, "clampMode only supports 0, but got ", clamp_mode);
 
     at::Tensor grad_x = at::empty(x.sizes(), x.options());

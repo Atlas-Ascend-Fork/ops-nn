@@ -833,6 +833,8 @@ activation-c@ops-nn:
   llt:
     ut_filter:
         - ops/ops-nn/norm/group_norm_swish/op_host/group_norm_swish_def.cpp
+        - ops/ops-nn/activation/clipped_swiglu_grad/op_host/clipped_swiglu_grad_tiling.cpp
+        - ops/ops-nn/activation/clipped_swiglu_grad/torch_extension/
 
 foreach-c@ops-nn:
   src:

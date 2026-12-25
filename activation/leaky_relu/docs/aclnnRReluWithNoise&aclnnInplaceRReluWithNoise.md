@@ -144,8 +144,8 @@ aclnnStatus aclnnInplaceRReluWithNoise(
       <td>lower（aclScalar*）</td>
       <td>输入</td>
       <td>均匀分布U中的lower。</td>
-      <td>数据类型需要与self、out满足数据类型推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md" target="_blank">互推导关系</a>）。</td>
-      <td>BFLOAT16、FLOAT16、FLOAT</td>
+      <td>数据类型支持FLOAT、FLOAT16、BFLOAT16、DOUBLE。</td>
+      <td>FLOAT、FLOAT16、BFLOAT16、DOUBLE</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -154,8 +154,8 @@ aclnnStatus aclnnInplaceRReluWithNoise(
       <td>upper（aclScalar*）</td>
       <td>输入</td>
       <td>均匀分布U中的upper。</td>
-      <td>数据类型需要与self、out满足数据类型推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md" target="_blank">互推导关系</a>）。</td>
-      <td>BFLOAT16、FLOAT16、FLOAT</td>
+      <td>数据类型支持FLOAT、FLOAT16、BFLOAT16、DOUBLE。</td>
+      <td>FLOAT、FLOAT16、BFLOAT16、DOUBLE</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -248,7 +248,7 @@ aclnnStatus aclnnInplaceRReluWithNoise(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>传入的self、noise或out是空指针。</td>
+      <td>传入的self、noise、lower、upper或out是空指针。</td>
     </tr>
     <tr>
       <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
@@ -256,7 +256,7 @@ aclnnStatus aclnnInplaceRReluWithNoise(
       <td>self或noise的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
-      <td>self的Size大于noise的Size。</td>
+      <td>training=true时，self的Size大于noise的Size。</td>
     </tr>
     <tr>
       <td>self、noise、out的数据类型、数据格式不一致。</td>
@@ -342,7 +342,7 @@ aclnnStatus aclnnInplaceRReluWithNoise(
       <td>self</td>
       <td>输入|输出</td>
       <td>公式中的self与out，计算结果写回self的内存。</td>
-      <td>shape支持的维度不超过25。</td>
+      <td><ul><li>shape支持的维度不超过25。</li><li>支持空Tensor。</li></ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT</td>
       <td>ND</td>
       <td>0-25</td>
@@ -352,7 +352,7 @@ aclnnStatus aclnnInplaceRReluWithNoise(
       <td>noise</td>
       <td>输入</td>
       <td>公式中的noise_i。</td>
-      <td><ul><li>Size需要不小于self（shape建议与self一致）。</li><li>数据类型需要和self的数据类型保持一致。</li><li>数据格式需要和self的数据格式保持一致。</li><li>shape支持的维度不超过25。</li></ul></td>
+      <td><ul><li>Size需要不小于self（shape建议与self一致）。</li><li>数据类型需要和self的数据类型保持一致。</li><li>数据格式需要和self的数据格式保持一致。</li><li>shape支持的维度不超过25。</li><li>支持空Tensor。</li></ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT</td>
       <td>ND</td>
       <td>0-25</td>
@@ -362,8 +362,8 @@ aclnnStatus aclnnInplaceRReluWithNoise(
       <td>lower</td>
       <td>输入</td>
       <td>均匀分布U中的lower。</td>
-      <td>数据类型需要与self一致。</td>
-      <td>BFLOAT16、FLOAT16、FLOAT</td>
+      <td>数据类型支持FLOAT、FLOAT16、BFLOAT16、DOUBLE。</td>
+      <td>FLOAT、FLOAT16、BFLOAT16、DOUBLE</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -372,8 +372,8 @@ aclnnStatus aclnnInplaceRReluWithNoise(
       <td>upper</td>
       <td>输入</td>
       <td>均匀分布U中的upper。</td>
-      <td>数据类型需要与self一致。</td>
-      <td>BFLOAT16、FLOAT16、FLOAT</td>
+      <td>数据类型支持FLOAT、FLOAT16、BFLOAT16、DOUBLE。</td>
+      <td>FLOAT、FLOAT16、BFLOAT16、DOUBLE</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -457,7 +457,7 @@ aclnnStatus aclnnInplaceRReluWithNoise(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>传入的self或noise是空指针。</td>
+      <td>传入的self、noise、lower或upper是空指针。</td>
     </tr>
     <tr>
       <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
@@ -465,7 +465,7 @@ aclnnStatus aclnnInplaceRReluWithNoise(
       <td>self或noise的数据类型不在支持的范围之内。</td>
     </tr>
        <tr>
-      <td>self的Size大于noise的Size。</td>
+      <td>training=true时，self的Size大于noise的Size。</td>
     </tr>
        <tr>
       <td>self、noise的数据类型、数据格式不一致。</td>
@@ -687,7 +687,7 @@ int main() {
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
 
   // step5. 获取输出的值，将device侧内存上的结果拷贝至host侧，需要根据具体API的接口定义修改
-  ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]), outDeviceAddr,
+  ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]), selfDeviceAddr,
                     size * sizeof(resultData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from device to host failed. ERROR: %d\n", ret); return ret);
   for (int64_t i = 0; i < size; i++) {
