@@ -56,10 +56,85 @@ constexpr int32_t IDX_NUM_20 = 20;
 constexpr int32_t IDX_NUM_21 = 21;
 constexpr int32_t IDX_NUM_22 = 22;
 constexpr int32_t IDX_NUM_23 = 23;
+constexpr uint32_t DIM8_COORD_COUNT = IDX_NUM_8;
+constexpr uint32_t DIM8_DECODE_COUNT = IDX_NUM_7;
 constexpr int32_t OFFSET_NUM_16 = 16;
 constexpr int32_t OFFSET_NUM_32 = 32;
 constexpr int32_t OFFSET_NUM_128 = 128;
 constexpr int64_t INT32_MAX_NUM = 2147483647;
+
+__simd_vf__ inline void TransOutputDim8Vf(__ubuf__ uint32_t* srcPtr, __ubuf__ uint32_t* dstPtr,
+                                          __ubuf__ uint32_t* multipDimPtr, uint32_t vectorLen, uint16_t fullGroups)
+{
+    AscendC::Reg::MaskReg activeMask = AscendC::Reg::CreateMask<uint32_t, AscendC::Reg::MaskPattern::ALL>();
+    AscendC::Reg::RegTensor<uint32_t> sourceReg;
+    AscendC::Reg::RegTensor<uint32_t> remainderReg;
+    AscendC::Reg::RegTensor<uint32_t> dividendReg;
+    AscendC::Reg::RegTensor<uint32_t> magicReg;
+    AscendC::Reg::RegTensor<uint32_t> productReg;
+    AscendC::Reg::RegTensor<uint32_t> shapeReg;
+    AscendC::Reg::RegTensor<uint32_t> coordinateReg[DIM8_DECODE_COUNT];
+    AscendC::Reg::RegTensor<uint32_t> interleaveFirst0Reg;
+    AscendC::Reg::RegTensor<uint32_t> interleaveFirst1Reg;
+    AscendC::Reg::RegTensor<uint32_t> interleaveSecond0Reg;
+    AscendC::Reg::RegTensor<uint32_t> interleaveSecond1Reg;
+    AscendC::Reg::RegTensor<uint32_t> interleaveThird0Reg;
+    AscendC::Reg::RegTensor<uint32_t> interleaveThird1Reg;
+    AscendC::Reg::RegTensor<uint32_t> interleaveFourth0Reg;
+    AscendC::Reg::RegTensor<uint32_t> interleaveFourth1Reg;
+    AscendC::Reg::RegTensor<uint32_t> discardReg;
+
+    for (uint16_t groupIdx = 0; groupIdx < fullGroups; groupIdx++) {
+        AscendC::Reg::LoadAlign(sourceReg, srcPtr + static_cast<uint64_t>(groupIdx) * vectorLen);
+        Duplicate(magicReg, multipDimPtr[IDX_NUM_16]);
+        Mull(dividendReg, coordinateReg[IDX_NUM_0], sourceReg, magicReg, activeMask);
+        Add(dividendReg, sourceReg, coordinateReg[IDX_NUM_0], activeMask);
+        ShiftRights(coordinateReg[IDX_NUM_0], dividendReg, static_cast<int16_t>(multipDimPtr[IDX_NUM_8]), activeMask);
+        Duplicate(shapeReg, multipDimPtr[IDX_NUM_0]);
+        Mul(productReg, coordinateReg[IDX_NUM_0], shapeReg, activeMask);
+        Sub(remainderReg, sourceReg, productReg, activeMask);
+
+#pragma unroll
+        for (uint16_t dimIdx = IDX_NUM_1; dimIdx < DIM8_DECODE_COUNT; dimIdx++) {
+            Duplicate(magicReg, multipDimPtr[dimIdx + IDX_NUM_16]);
+            Mull(dividendReg, coordinateReg[dimIdx], remainderReg, magicReg, activeMask);
+            Add(dividendReg, remainderReg, coordinateReg[dimIdx], activeMask);
+            ShiftRights(coordinateReg[dimIdx], dividendReg, static_cast<int16_t>(multipDimPtr[dimIdx + IDX_NUM_8]),
+                        activeMask);
+            Duplicate(shapeReg, multipDimPtr[dimIdx]);
+            Mul(productReg, coordinateReg[dimIdx], shapeReg, activeMask);
+            Sub(remainderReg, remainderReg, productReg, activeMask);
+        }
+
+        AscendC::Reg::Interleave(interleaveFirst0Reg, discardReg, coordinateReg[IDX_NUM_0], coordinateReg[IDX_NUM_4]);
+        AscendC::Reg::Interleave(interleaveFirst1Reg, discardReg, coordinateReg[IDX_NUM_1], coordinateReg[IDX_NUM_5]);
+        AscendC::Reg::Interleave(interleaveSecond0Reg, discardReg, coordinateReg[IDX_NUM_2], coordinateReg[IDX_NUM_6]);
+        AscendC::Reg::Interleave(interleaveSecond1Reg, discardReg, coordinateReg[IDX_NUM_3], remainderReg);
+        AscendC::Reg::Interleave(interleaveThird0Reg, interleaveThird1Reg, interleaveFirst0Reg, interleaveSecond0Reg);
+        AscendC::Reg::Interleave(interleaveFourth0Reg, interleaveFourth1Reg, interleaveFirst1Reg, interleaveSecond1Reg);
+        AscendC::Reg::Interleave(discardReg, interleaveFirst0Reg, interleaveThird0Reg, interleaveFourth0Reg);
+
+        uint64_t outputRowOffset = static_cast<uint64_t>(groupIdx) * vectorLen * DIM8_COORD_COUNT;
+        AscendC::Reg::StoreAlign(dstPtr + outputRowOffset, discardReg, activeMask);
+        AscendC::Reg::StoreAlign(dstPtr + outputRowOffset + vectorLen, interleaveFirst0Reg, activeMask);
+        AscendC::Reg::Interleave(discardReg, interleaveFirst0Reg, interleaveThird1Reg, interleaveFourth1Reg);
+        AscendC::Reg::StoreAlign(dstPtr + outputRowOffset + vectorLen * IDX_NUM_2, discardReg, activeMask);
+        AscendC::Reg::StoreAlign(dstPtr + outputRowOffset + vectorLen * IDX_NUM_3, interleaveFirst0Reg, activeMask);
+
+        AscendC::Reg::Interleave(discardReg, interleaveFirst0Reg, coordinateReg[IDX_NUM_0], coordinateReg[IDX_NUM_4]);
+        AscendC::Reg::Interleave(discardReg, interleaveFirst1Reg, coordinateReg[IDX_NUM_1], coordinateReg[IDX_NUM_5]);
+        AscendC::Reg::Interleave(discardReg, interleaveSecond0Reg, coordinateReg[IDX_NUM_2], coordinateReg[IDX_NUM_6]);
+        AscendC::Reg::Interleave(discardReg, interleaveSecond1Reg, coordinateReg[IDX_NUM_3], remainderReg);
+        AscendC::Reg::Interleave(interleaveThird0Reg, interleaveThird1Reg, interleaveFirst0Reg, interleaveSecond0Reg);
+        AscendC::Reg::Interleave(interleaveFourth0Reg, interleaveFourth1Reg, interleaveFirst1Reg, interleaveSecond1Reg);
+        AscendC::Reg::Interleave(discardReg, interleaveFirst0Reg, interleaveThird0Reg, interleaveFourth0Reg);
+        AscendC::Reg::StoreAlign(dstPtr + outputRowOffset + vectorLen * IDX_NUM_4, discardReg, activeMask);
+        AscendC::Reg::StoreAlign(dstPtr + outputRowOffset + vectorLen * IDX_NUM_5, interleaveFirst0Reg, activeMask);
+        AscendC::Reg::Interleave(discardReg, interleaveFirst0Reg, interleaveThird1Reg, interleaveFourth1Reg);
+        AscendC::Reg::StoreAlign(dstPtr + outputRowOffset + vectorLen * IDX_NUM_6, discardReg, activeMask);
+        AscendC::Reg::StoreAlign(dstPtr + outputRowOffset + vectorLen * IDX_NUM_7, interleaveFirst0Reg, activeMask);
+    }
+}
 
 template <typename T1, typename T2>
 class NonZeroBigMask {
@@ -112,6 +187,8 @@ private:
     __aicore__ inline void TransOutputDim2(__ubuf__ uint32_t* srcPtr, __ubuf__ uint32_t* dstPtr);
     __aicore__ inline void TransOutputDim4(__ubuf__ uint32_t* srcPtr, __ubuf__ uint32_t* dstPtr);
     __aicore__ inline void TransOutput(__ubuf__ uint32_t* srcPtr, __ubuf__ uint32_t* dstPtr);
+    __aicore__ inline void TransOutputGeneral(__ubuf__ uint32_t* srcPtr, __ubuf__ uint32_t* dstPtr, uint32_t rows);
+    __aicore__ inline void TransOutputDim8(__ubuf__ uint32_t* srcPtr, __ubuf__ uint32_t* dstPtr, uint16_t fullGroups);
     __aicore__ inline void CopyOutWithTrans();
     __aicore__ inline void ComputeOutput(LocalTensor<int32_t>& yUb);
     __aicore__ inline void CopyOut();
@@ -233,6 +310,10 @@ __aicore__ inline void NonZeroBigMask<T1, T2>::ProcessBase(CLS_NAME* objPtr)
         GetAllNumAndOffsetB64();
     } else {
         GetAllNumAndOffset();
+    }
+    if (allNum_ == 0) {
+        ProcessOutputShape();
+        return;
     }
     ProcessPerFactor<CLS_NAME, ComputeOutputPtr>(objPtr);
     ProcessOutputShape();
@@ -633,6 +714,11 @@ __aicore__ inline void NonZeroBigMask<T1, T2>::ComputeAndCopyOut(int32_t num, in
     }
     inQueX_.FreeTensor(xUbCalc);
 
+    if (arNum_ == 0) {
+        outQueY_.FreeTensor(yUb);
+        return;
+    }
+
     if (shapeDim_ == 1) {
         CopyOutDim1(yUb);
         arOffset_ += arNum_;
@@ -817,9 +903,38 @@ __aicore__ inline void NonZeroBigMask<T1, T2>::TransOutputDim4(__ubuf__ uint32_t
 template <typename T1, typename T2>
 __aicore__ inline void NonZeroBigMask<T1, T2>::TransOutput(__ubuf__ uint32_t* srcPtr, __ubuf__ uint32_t* dstPtr)
 {
-    uint16_t repeatTimes = CeilDivision(arNum_, repeatElmB32_);
+    if (shapeDim_ == DIM8_COORD_COUNT) {
+        uint16_t fullGroups = static_cast<uint16_t>(arNum_ / repeatElmB32_);
+        uint32_t tailRows = static_cast<uint32_t>(arNum_ % repeatElmB32_);
+        if (fullGroups > 0) {
+            TransOutputDim8(srcPtr, dstPtr, fullGroups);
+        }
+        if (tailRows > 0) {
+            uint64_t srcOffset = static_cast<uint64_t>(fullGroups) * repeatElmB32_;
+            uint64_t dstOffset = srcOffset * DIM8_COORD_COUNT;
+            TransOutputGeneral(srcPtr + srcOffset, dstPtr + dstOffset, tailRows);
+        }
+        return;
+    }
+    TransOutputGeneral(srcPtr, dstPtr, static_cast<uint32_t>(arNum_));
+}
+
+template <typename T1, typename T2>
+__aicore__ inline void NonZeroBigMask<T1, T2>::TransOutputDim8(__ubuf__ uint32_t* srcPtr, __ubuf__ uint32_t* dstPtr,
+                                                               uint16_t fullGroups)
+{
+    LocalTensor<uint32_t> multipDim = multipDimUb.Get<uint32_t>();
+    const uint32_t vectorLen = repeatElmB32_;
+    asc_vf_call<TransOutputDim8Vf>(srcPtr, dstPtr, (__ubuf__ uint32_t*)multipDim.GetPhyAddr(), vectorLen, fullGroups);
+}
+
+template <typename T1, typename T2>
+__aicore__ inline void NonZeroBigMask<T1, T2>::TransOutputGeneral(__ubuf__ uint32_t* srcPtr, __ubuf__ uint32_t* dstPtr,
+                                                                  uint32_t rows)
+{
+    uint16_t repeatTimes = CeilDivision(rows, repeatElmB32_);
     uint16_t loopShape = shapeDim_ - 2;
-    uint32_t sreg = (uint32_t)arNum_;
+    uint32_t sreg = rows;
     uint32_t repeatElmB32 = repeatElmB32_;
     LocalTensor<uint32_t> multipDim = multipDimUb.Get<uint32_t>();
     __VEC_SCOPE__
