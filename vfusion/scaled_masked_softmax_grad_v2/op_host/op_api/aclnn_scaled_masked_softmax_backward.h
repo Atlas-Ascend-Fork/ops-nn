@@ -30,7 +30,7 @@ extern "C" {
  * @param [in] mask: npu device侧的aclTensor，用于对计算结果进行掩码，数据类型支持Bool。
  * 支持非连续的Tensor，数据格式支持ND。
  * @param [in] scale: host侧的double类型，数据缩放的大小。
- * @param [in] fixedTriuMask: host侧的Bool类型，是否需要核内生成mask。
+ * @param [in] fixTriuMask: host侧的Bool类型，是否需要核内生成mask。
  * @param [out] out: npu device侧的aclTensor，数据类型支持FLOAT32，FLOAT16，BFLOAT16，
  * 数据类型，数据格式，tensor shape需要与self保持一致。
  * @param [out] workspaceSize: 返回用户需要在npu device侧申请的workspace大小。
