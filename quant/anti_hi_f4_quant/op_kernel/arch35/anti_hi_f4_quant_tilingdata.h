@@ -61,5 +61,7 @@ struct AntiHiF4QuantTailTilingData {
     int64_t outLoopTail{0};    // 尾核尾块的 CopyOut 循环次数
 
     int64_t dstType{27}; // 目标输出类型: DT_BF16=27, DT_FLOAT16=1
+    // 与 AntiHiF4QuantNotTailTilingData 保持相同大小（152B），避免 OOM/DFX 元数据偏移错位
+    int64_t reserved[3]{0, 0, 0};
 };
 #endif // OPS_NN_ANTI_HI_F4_QUANT_TILINGDATA_H

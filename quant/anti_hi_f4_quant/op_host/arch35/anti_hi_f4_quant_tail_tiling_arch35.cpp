@@ -150,7 +150,7 @@ ge::graphStatus AntiHiF4QuantTailTiling::DoTiling()
 
     size_t* workspaces = context_->GetWorkspaceSizes(1);
     OP_CHECK_NULL_WITH_CONTEXT(context_, workspaces);
-    workspaces[0] = 0;
+    workspaces[0] = tilingParams_.workspaceSize;
 
     return ge::GRAPH_SUCCESS;
 }
