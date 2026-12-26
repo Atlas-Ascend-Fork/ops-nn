@@ -1236,84 +1236,104 @@ static void ExpectConvAddState(const std::shared_ptr<Graph>& graph, const ConvAd
 
 struct GlobalPlatformState {
     std::map<std::string, PlatformInfo> platformInfoMap;
+    std::map<std::string, PlatFormInfos> platformInfosMap;
     OptionalInfo optionalInfo;
+    OptionalInfos optionalInfos;
 };
 
-GlobalPlatformState& GetSavedPlatformState()
+GlobalPlatformState CaptureGlobalPlatformState()
 {
-    static GlobalPlatformState savedState = [] {
-        GlobalPlatformState state;
-        state.platformInfoMap = PlatformInfoManager::Instance().platform_info_map_;
-        state.optionalInfo = PlatformInfoManager::Instance().opti_compilation_info_;
-        return state;
-    }();
-    return savedState;
+    GlobalPlatformState state;
+    state.platformInfoMap = PlatformInfoManager::Instance().platform_info_map_;
+    state.platformInfosMap = PlatformInfoManager::Instance().platform_infos_map_;
+    state.optionalInfo = PlatformInfoManager::Instance().opti_compilation_info_;
+    state.optionalInfos = PlatformInfoManager::Instance().opti_compilation_infos_;
+    return state;
 }
 
-void SaveGlobalPlatformState() { (void)GetSavedPlatformState(); }
-
-void RestoreGlobalPlatformState()
+void RestoreGlobalPlatformState(const GlobalPlatformState& savedState)
 {
-    const GlobalPlatformState& savedState = GetSavedPlatformState();
     PlatformInfoManager::Instance().platform_info_map_ = savedState.platformInfoMap;
+    PlatformInfoManager::Instance().platform_infos_map_ = savedState.platformInfosMap;
     OptionalInfo optionalInfo = savedState.optionalInfo;
     PlatformInfoManager::Instance().SetOptionalCompilationInfo(optionalInfo);
+    OptionalInfos optionalInfos = savedState.optionalInfos;
+    PlatformInfoManager::Instance().SetOptionalCompilationInfo(optionalInfos);
+}
+
+class ScopedPlatformStateGuard {
+public:
+    ScopedPlatformStateGuard() : savedState_(CaptureGlobalPlatformState()) {}
+    ~ScopedPlatformStateGuard() { RestoreGlobalPlatformState(savedState_); }
+    ScopedPlatformStateGuard(const ScopedPlatformStateGuard&) = delete;
+    ScopedPlatformStateGuard& operator=(const ScopedPlatformStateGuard&) = delete;
+
+private:
+    GlobalPlatformState savedState_;
+};
+
+std::string ArchToString(NpuArch arch) { return std::to_string(static_cast<int32_t>(arch)); }
+
+std::string TargetArchSocName(NpuArch arch) { return "TargetArch" + ArchToString(arch); }
+
+void SetMockNpuArch(const std::string& shortSoc, NpuArch arch)
+{
+    PlatFormInfos platFormInfos;
+    ASSERT_TRUE(platFormInfos.Init());
+    std::map<std::string, std::string> versionRes = {{"NpuArch", ArchToString(arch)}};
+    platFormInfos.SetPlatformRes("version", versionRes);
+    PlatformInfoManager::Instance().platform_infos_map_[shortSoc] = platFormInfos;
+    OptionalInfos optionalInfos;
+    ASSERT_TRUE(optionalInfos.Init());
+    optionalInfos.SetSocVersion(shortSoc);
+    PlatformInfoManager::Instance().SetOptionalCompilationInfo(optionalInfos);
+}
+
+void SetUpMockPlatform(const std::string& shortSoc, NpuArch arch, int32_t aiCoreCnt, bool withFixPipe)
+{
+    PlatformInfo platformInfo;
+    OptionalInfo optiInfo;
+    platformInfo.soc_info.ai_core_cnt = aiCoreCnt;
+    platformInfo.soc_info.arch_type = static_cast<int32_t>(arch);
+    platformInfo.str_info.short_soc_version = shortSoc;
+    if (withFixPipe) {
+        platformInfo.ai_core_intrinsic_dtype_map["Intrinsic_fix_pipe_l0c2out"] = {"float16"};
+    }
+    optiInfo.soc_version = shortSoc;
+    PlatformInfoManager::Instance().platform_info_map_[shortSoc] = platformInfo;
+    PlatformInfoManager::Instance().SetOptionalCompilationInfo(optiInfo);
+    SetMockNpuArch(shortSoc, arch);
 }
 
 } // namespace
 
 class AABiasaddConvFusionTest : public testing::Test {
 protected:
+    ScopedPlatformStateGuard platformStateGuard_;
+
     static void SetUpTestCase() { std::cout << "AABiasaddConvFusionTest SetUp" << std::endl; }
 
     static void TearDownTestCase() { std::cout << "AABiasaddConvFusionTest TearDown" << std::endl; }
 
-    void SetUp() override { SaveGlobalPlatformState(); }
-
-    void SetUpFixpipePlatform(const std::string& shortSoc = "Ascend910B")
+    void SetUpFixpipePlatform(const std::string& shortSoc = "Ascend910B", NpuArch arch = Ops::Base::DAV_2201)
     {
-        PlatformInfo platformInfo;
-        OptionalInfo optiInfo;
-        platformInfo.soc_info.ai_core_cnt = 64;
-        platformInfo.str_info.short_soc_version = shortSoc;
-        platformInfo.ai_core_intrinsic_dtype_map["Intrinsic_fix_pipe_l0c2out"] = {"float16"};
-        optiInfo.soc_version = shortSoc;
-        PlatformInfoManager::Instance().platform_info_map_[shortSoc] = platformInfo;
-        PlatformInfoManager::Instance().SetOptionalCompilationInfo(optiInfo);
+        SetUpMockPlatform(shortSoc, arch, 64, true);
     }
 
-    void SetUpNonFixpipePlatform()
-    {
-        PlatformInfo platformInfo;
-        OptionalInfo optiInfo;
-        platformInfo.soc_info.ai_core_cnt = 32;
-        platformInfo.str_info.short_soc_version = "Ascend910A";
-        optiInfo.soc_version = "Ascend910A";
-        PlatformInfoManager::Instance().platform_info_map_["Ascend910A"] = platformInfo;
-        PlatformInfoManager::Instance().SetOptionalCompilationInfo(optiInfo);
-    }
+    void SetUpNonFixpipePlatform() { SetUpMockPlatform("Ascend910A", Ops::Base::DAV_2201, 32, false); }
 
-    void SetUpAscend950Platform()
-    {
-        PlatformInfo platformInfo;
-        OptionalInfo optiInfo;
-        platformInfo.soc_info.ai_core_cnt = 32;
-        platformInfo.soc_info.arch_type = 3510;
-        platformInfo.str_info.short_soc_version = "Ascend950";
-        platformInfo.ai_core_intrinsic_dtype_map["Intrinsic_fix_pipe_l0c2out"] = {"float16"};
-        optiInfo.soc_version = "Ascend950";
-        PlatformInfoManager::Instance().platform_info_map_["Ascend950"] = platformInfo;
-        PlatformInfoManager::Instance().SetOptionalCompilationInfo(optiInfo);
-    }
+    void SetUpTargetArchPlatform(NpuArch arch) { SetUpFixpipePlatform(TargetArchSocName(arch), arch); }
 
     void ClearPlatform()
     {
         PlatformInfoManager::Instance().platform_info_map_.clear();
+        PlatformInfoManager::Instance().platform_infos_map_.clear();
         OptionalInfo emptyOptionalInfo;
         PlatformInfoManager::Instance().SetOptionalCompilationInfo(emptyOptionalInfo);
+        OptionalInfos emptyOptionalInfos;
+        emptyOptionalInfos.Init();
+        PlatformInfoManager::Instance().SetOptionalCompilationInfo(emptyOptionalInfos);
     }
-
-    void TearDown() override { RestoreGlobalPlatformState(); }
 
     void RunPass(std::shared_ptr<Graph>& graph, Status expectedStatus)
     {
@@ -2485,9 +2505,9 @@ TEST_F(AABiasaddConvFusionTest, p0Conv2dAddNchwConst1dFuses)
     ClearPlatform();
 }
 
-TEST_F(AABiasaddConvFusionTest, p0Add1dChannelAxisAscend950Matrix)
+TEST_F(AABiasaddConvFusionTest, p0Add1dChannelAxisArch3510Matrix)
 {
-    SetUpAscend950Platform();
+    SetUpTargetArchPlatform(Ops::Base::DAV_3510);
     struct AxisCase {
         std::string convType;
         std::vector<int64_t> outputDims;
@@ -2513,16 +2533,62 @@ TEST_F(AABiasaddConvFusionTest, p0Add1dChannelAxisAscend950Matrix)
     ClearPlatform();
 }
 
-TEST_F(AABiasaddConvFusionTest, p0AddReversedNchwConst1dAscend950MustNotFuse)
+TEST_F(AABiasaddConvFusionTest, p0AddNchwConst1dArch9201MustNotFuse)
 {
-    SetUpAscend950Platform();
+    SetUpTargetArchPlatform(Ops::Base::DAV_9201);
+    auto graph = BuildP0DirectConstConvAddGraph({"Conv2D", "Add", {64}, {1, 64, 64, 64}, FORMAT_NCHW, "NCHW"});
+    ASSERT_NE(graph, nullptr);
+    RunPass(graph, GRAPH_NOT_CHANGED);
+    EXPECT_EQ(CountNodes(graph, "Add"), 1);
+    EXPECT_EQ(CountNodes(graph, "Conv2D"), 1);
+    ClearPlatform();
+}
+
+TEST_F(AABiasaddConvFusionTest, p0AddNchwConst1dArch9202MustNotFuse)
+{
+    SetUpTargetArchPlatform(Ops::Base::DAV_9202);
+    auto graph = BuildP0DirectConstConvAddGraph({"Conv2D", "Add", {64}, {1, 64, 64, 64}, FORMAT_NCHW, "NCHW"});
+    ASSERT_NE(graph, nullptr);
+    RunPass(graph, GRAPH_NOT_CHANGED);
+    EXPECT_EQ(CountNodes(graph, "Add"), 1);
+    EXPECT_EQ(CountNodes(graph, "Conv2D"), 1);
+    ClearPlatform();
+}
+
+TEST_F(AABiasaddConvFusionTest, p0AddNchwConst1dArchUnavailableMustNotFuse)
+{
+    SetUpTargetArchPlatform(Ops::Base::DAV_3510);
+    PlatFormInfos platformInfosWithoutArch;
+    ASSERT_TRUE(platformInfosWithoutArch.Init());
+    const std::string targetSoc = TargetArchSocName(Ops::Base::DAV_3510);
+    PlatformInfoManager::Instance().platform_infos_map_[targetSoc] = platformInfosWithoutArch;
+    auto graph = BuildP0DirectConstConvAddGraph({"Conv2D", "Add", {64}, {1, 64, 64, 64}, FORMAT_NCHW, "NCHW"});
+    ASSERT_NE(graph, nullptr);
+    RunPass(graph, GRAPH_NOT_CHANGED);
+    EXPECT_EQ(CountNodes(graph, "Add"), 1);
+    EXPECT_EQ(CountNodes(graph, "Conv2D"), 1);
+
+    ClearPlatform();
+    SetUpTargetArchPlatform(Ops::Base::DAV_3510);
+    PlatformInfoManager::Instance().platform_infos_map_.erase(targetSoc);
+    graph = BuildP0DirectConstConvAddGraph({"Conv2D", "Add", {64}, {1, 64, 64, 64}, FORMAT_NCHW, "NCHW"});
+    ASSERT_NE(graph, nullptr);
+    RunPass(graph, GRAPH_NOT_CHANGED);
+    EXPECT_EQ(CountNodes(graph, "Add"), 1);
+    EXPECT_EQ(CountNodes(graph, "Conv2D"), 1);
+    ClearPlatform();
+}
+
+TEST_F(AABiasaddConvFusionTest, p0AddReversedNchwConst1dArch3510MustNotFuse)
+{
+    SetUpTargetArchPlatform(Ops::Base::DAV_3510);
 
     std::vector<int64_t> dimsX{1, 64, 64, 64};
     std::vector<int64_t> dimsFilter{64, 64, 1, 1};
     std::vector<int64_t> dimsBias{64};
     std::vector<int64_t> dimsOut{1, 64, 64, 64};
 
-    auto graphBuilder = es::EsGraphBuilder("p0_add_reversed_nchw_const1d_ascend950");
+    auto graphBuilder = es::EsGraphBuilder("p0_add_reversed_nchw_const1d_target_arch");
     auto x = graphBuilder.CreateInput(0, "x", DT_FLOAT, FORMAT_NCHW, dimsX);
     auto filter = BuildConstNodeWithValue(graphBuilder, "filter", dimsFilter, FORMAT_NCHW, DT_FLOAT);
     auto bias = BuildConstNodeWithValue(graphBuilder, "bias_const", dimsBias, FORMAT_ND, DT_FLOAT);
@@ -2539,9 +2605,9 @@ TEST_F(AABiasaddConvFusionTest, p0AddReversedNchwConst1dAscend950MustNotFuse)
     ClearPlatform();
 }
 
-TEST_F(AABiasaddConvFusionTest, p0AddPlaceholder1dAxisAscend950)
+TEST_F(AABiasaddConvFusionTest, p0AddPlaceholder1dAxisArch3510)
 {
-    SetUpAscend950Platform();
+    SetUpTargetArchPlatform(Ops::Base::DAV_3510);
     auto nhwcGraph = BuildP0DirectDataConvAddGraph("Conv2D", "Add", {64});
     ASSERT_NE(nhwcGraph, nullptr);
     RunPass(nhwcGraph, SUCCESS);
@@ -2556,10 +2622,14 @@ TEST_F(AABiasaddConvFusionTest, p0AddPlaceholder1dAxisAscend950)
     ClearPlatform();
 }
 
-TEST_F(AABiasaddConvFusionTest, p0AddNchwConst1dNonAscend950Fuses)
+TEST_F(AABiasaddConvFusionTest, p0AddNchwConst1dNonTargetArchFuses)
 {
-    for (const auto& shortSoc : std::vector<std::string>{"Ascend910B", "Ascend350"}) {
-        SetUpFixpipePlatform(shortSoc);
+    const std::vector<std::pair<std::string, NpuArch>> socArchs = {
+        {"Ascend910B", Ops::Base::DAV_2201},
+        {"Ascend5162", Ops::Base::DAV_5162},
+    };
+    for (const auto& socArch : socArchs) {
+        SetUpFixpipePlatform(socArch.first, socArch.second);
         auto graph = BuildP0DirectConstConvAddGraph({"Conv2D", "Add", {64}, {1, 64, 64, 64}, FORMAT_NCHW, "NCHW"});
         ASSERT_NE(graph, nullptr);
         RunPass(graph, SUCCESS);
@@ -2569,15 +2639,47 @@ TEST_F(AABiasaddConvFusionTest, p0AddNchwConst1dNonAscend950Fuses)
     }
 }
 
-TEST_F(AABiasaddConvFusionTest, p0BiasAddNchwConst1dAscend950Fuses)
+TEST_F(AABiasaddConvFusionTest, p0BiasAddNchwConst1dArch3510Fuses)
 {
-    SetUpAscend950Platform();
+    SetUpTargetArchPlatform(Ops::Base::DAV_3510);
     auto graph = BuildP0DirectConstConvAddGraph({"Conv2D", "BiasAdd", {64}, {1, 64, 4, 4}, FORMAT_NCHW, "NCHW"});
     ASSERT_NE(graph, nullptr);
     RunPass(graph, SUCCESS);
     EXPECT_EQ(CountNodes(graph, "BiasAdd"), 0);
     EXPECT_EQ(CountNodes(graph, "Conv2D"), 1);
     ClearPlatform();
+}
+
+TEST_F(AABiasaddConvFusionTest, platformStateGuardRestoresDifferentInitialPlatforms)
+{
+    SetUpFixpipePlatform("GuardArchA", Ops::Base::DAV_2201);
+    {
+        ScopedPlatformStateGuard guard;
+        SetUpFixpipePlatform("GuardArchB", Ops::Base::DAV_3510);
+        EXPECT_EQ(PlatformInfoManager::Instance().platform_infos_map_.count("GuardArchB"), 1U);
+    }
+    std::string arch;
+    EXPECT_EQ(PlatformInfoManager::Instance().platform_infos_map_.count("GuardArchA"), 1U);
+    EXPECT_EQ(PlatformInfoManager::Instance().platform_infos_map_.count("GuardArchB"), 0U);
+    ASSERT_TRUE(
+        PlatformInfoManager::Instance().platform_infos_map_["GuardArchA"].GetPlatformRes("version", "NpuArch", arch));
+    EXPECT_EQ(arch, ArchToString(Ops::Base::DAV_2201));
+    EXPECT_EQ(PlatformInfoManager::Instance().platform_info_map_.count("GuardArchA"), 1U);
+    EXPECT_EQ(PlatformInfoManager::Instance().platform_info_map_.count("GuardArchB"), 0U);
+
+    SetUpFixpipePlatform("GuardArchC", Ops::Base::DAV_5162);
+    {
+        ScopedPlatformStateGuard guard;
+        SetUpFixpipePlatform("GuardArchD", Ops::Base::DAV_9201);
+        EXPECT_EQ(PlatformInfoManager::Instance().platform_infos_map_.count("GuardArchD"), 1U);
+    }
+    EXPECT_EQ(PlatformInfoManager::Instance().platform_infos_map_.count("GuardArchC"), 1U);
+    EXPECT_EQ(PlatformInfoManager::Instance().platform_infos_map_.count("GuardArchD"), 0U);
+    ASSERT_TRUE(
+        PlatformInfoManager::Instance().platform_infos_map_["GuardArchC"].GetPlatformRes("version", "NpuArch", arch));
+    EXPECT_EQ(arch, ArchToString(Ops::Base::DAV_5162));
+    EXPECT_EQ(PlatformInfoManager::Instance().platform_info_map_.count("GuardArchC"), 1U);
+    EXPECT_EQ(PlatformInfoManager::Instance().platform_info_map_.count("GuardArchD"), 0U);
 }
 
 TEST_F(AABiasaddConvFusionTest, p0Conv2dAddConst5dFuses)
@@ -5050,43 +5152,36 @@ static void VerifyAcceptanceRDualSources(const AcceptanceGraphCase& graphCase, c
 
 class BiasaddConvFusionAcceptanceTest : public testing::Test {
 protected:
+    ScopedPlatformStateGuard platformStateGuard_;
+
     void SetUp() override
     {
-        SaveGlobalPlatformState();
         PlatformInfoManager::Instance().platform_info_map_.clear();
+        PlatformInfoManager::Instance().platform_infos_map_.clear();
         OptionalInfo emptyOptionalInfo;
         PlatformInfoManager::Instance().SetOptionalCompilationInfo(emptyOptionalInfo);
-        PlatformInfo platformInfo;
-        OptionalInfo optionalInfo;
-        platformInfo.soc_info.ai_core_cnt = 64;
-        platformInfo.str_info.short_soc_version = "Ascend910B";
-        platformInfo.ai_core_intrinsic_dtype_map["Intrinsic_fix_pipe_l0c2out"] = {"float16"};
-        optionalInfo.soc_version = "Ascend910B";
-        PlatformInfoManager::Instance().platform_info_map_["Ascend910B"] = platformInfo;
-        PlatformInfoManager::Instance().SetOptionalCompilationInfo(optionalInfo);
+        OptionalInfos emptyOptionalInfos;
+        emptyOptionalInfos.Init();
+        PlatformInfoManager::Instance().SetOptionalCompilationInfo(emptyOptionalInfos);
+        SetUpMockPlatform("Ascend910B", Ops::Base::DAV_2201, 64, true);
     }
-
-    void TearDown() override { RestoreGlobalPlatformState(); }
 };
 
 class BiasaddConvFusionAcceptanceNonFixpipeTest : public testing::Test {
 protected:
+    ScopedPlatformStateGuard platformStateGuard_;
+
     void SetUp() override
     {
-        SaveGlobalPlatformState();
         PlatformInfoManager::Instance().platform_info_map_.clear();
+        PlatformInfoManager::Instance().platform_infos_map_.clear();
         OptionalInfo emptyOptionalInfo;
         PlatformInfoManager::Instance().SetOptionalCompilationInfo(emptyOptionalInfo);
-        PlatformInfo platformInfo;
-        OptionalInfo optionalInfo;
-        platformInfo.soc_info.ai_core_cnt = 32;
-        platformInfo.str_info.short_soc_version = "Ascend910A";
-        optionalInfo.soc_version = "Ascend910A";
-        PlatformInfoManager::Instance().platform_info_map_["Ascend910A"] = platformInfo;
-        PlatformInfoManager::Instance().SetOptionalCompilationInfo(optionalInfo);
+        OptionalInfos emptyOptionalInfos;
+        emptyOptionalInfos.Init();
+        PlatformInfoManager::Instance().SetOptionalCompilationInfo(emptyOptionalInfos);
+        SetUpMockPlatform("Ascend910A", Ops::Base::DAV_2201, 32, false);
     }
-
-    void TearDown() override { RestoreGlobalPlatformState(); }
 };
 
 TEST_F(BiasaddConvFusionAcceptanceNonFixpipeTest, acceptanceLegacyConstBiasNonFixpipeFuses)

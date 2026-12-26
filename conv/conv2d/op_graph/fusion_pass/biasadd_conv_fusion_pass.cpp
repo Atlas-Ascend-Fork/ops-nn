@@ -36,6 +36,20 @@ using namespace fusion;
 
 namespace {
 
+// Archs covered by the 1D Add channel-axis guard: 3510 (950/350 family), 9201/9202 (960DT/PR).
+const std::set<std::string> ADD_1D_CHANNEL_AXIS_ARCHS = {"3510", "9201", "9202"};
+
+// Fail closed when NpuArch is unavailable; CheckNpuArch treats query failure as unsupported arch.
+bool IsAdd1DGuardArch()
+{
+    std::string arch;
+    if (!ConvFusionUtilsPass::GetCurNpuArch(arch)) {
+        OP_LOGD(FUSION_NAME, "NpuArch is unavailable, conservatively apply the Add 1D channel-axis guard.");
+        return true;
+    }
+    return ADD_1D_CHANNEL_AXIS_ARCHS.count(arch) != 0U;
+}
+
 // Syncs the origin dtype when the public API is available; old GE has no origin dtype field.
 void SyncOriginDataType(TensorDesc& desc)
 {
@@ -73,8 +87,7 @@ bool IsConstCandidate(const GNode& consumer, int32_t inputIndex)
     return consumer.GetInputConstData(inputIndex, probe) == GRAPH_SUCCESS;
 }
 
-// Ascend950-only guard: a 1D Add bias must align with the conv output channel axis. The channel
-// axis is the last axis only for NHWC/NDHWC, so NCHW/HWCN/NCDHW keep their legacy behavior.
+// 1D Add bias must align with the channel axis, which is last only for NHWC/NDHWC.
 bool IsAddChannelAxisLast(const TensorDesc& convOutputDesc, const AscendString& convType)
 {
     const auto format = convOutputDesc.GetOriginFormat();
@@ -85,11 +98,6 @@ bool IsAddChannelAxisLast(const TensorDesc& convOutputDesc, const AscendString& 
         return format == FORMAT_NDHWC;
     }
     return false;
-}
-
-bool IsAscend950Platform(const PlatformInfo& platformInfo)
-{
-    return platformInfo.str_info.short_soc_version.rfind("Ascend950", 0) == 0;
 }
 
 // Conv2D/DepthwiseConv2D/Conv3D require the bias channel dim to match Cout
@@ -138,7 +146,7 @@ bool NormalizeConstShape(const TensorDesc& convOutputDesc, const TensorDesc& bia
             return false;
         }
         if (restrictAdd1D && !IsAddChannelAxisLast(convOutputDesc, convType)) {
-            OP_LOGD(FUSION_NAME, "Add 1D bias is not aligned to the last channel axis on Ascend950, no fusion.");
+            OP_LOGD(FUSION_NAME, "Add 1D bias is not aligned to the last channel axis, no fusion.");
             return false;
         }
         normalizedShape = dims;
@@ -213,8 +221,7 @@ bool CheckPlaceholderBias(const GNode& conv, const GNode& addNode, const AscendS
                               static_cast<long>(dims[0]), static_cast<long>(expectedCout)),
                       return false);
     if (restrictAdd1D && !IsAddChannelAxisLast(convOutputDesc, convType)) {
-        OP_LOGD(FUSION_NAME,
-                "Add placeholder 1D bias is not aligned to the last channel axis on Ascend950, no fusion.");
+        OP_LOGD(FUSION_NAME, "Add placeholder 1D bias is not aligned to the last channel axis, no fusion.");
         return false;
     }
     OP_LOGD(FUSION_NAME, "Platform supports direct Conv and Placeholder bias fusion.");
@@ -303,7 +310,7 @@ bool GetReplacementBiasShape(const GNode& conv, const GNode& biasConsumer, int32
                       OP_LOGD(FUSION_NAME, "Get Const bias data failed."), return false);
 
     int64_t expectedCout = UNKNOWN_DIM_SENTINEL;
-    // The match phase already applied the Ascend950 Add 1D axis restriction.
+    // Match phase already applied the 1D channel-axis restriction.
     NormalizeConstShape(convOutputDesc, tensor.GetTensorDesc(), convType, false, normalizedShape, expectedCout);
     return true;
 }
@@ -518,7 +525,7 @@ bool AABiasaddConvFusion::MeetRequirements(const GNode& convNode)
                       OP_LOGD(FUSION_NAME, "Conv already has bias, no fusion."), return false);
     PlatformInfo platformInfo;
     FUSION_PASS_CHECK_NOLOG(!QueryPlatform(platformInfo), return false);
-    const bool restrictAdd1D = isAddNode && IsAscend950Platform(platformInfo);
+    const bool restrictAdd1D = isAddNode && IsAdd1DGuardArch();
     if (isReshapeMode) {
         return CheckReshapeBias(convNode, *reshapeNode);
     }

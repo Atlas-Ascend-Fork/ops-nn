@@ -38,7 +38,15 @@
 - 卷积算子的输入数据边个数必须大于等于1。
 - 当卷积算子已经有Bias的时候，不支持融合。
 - 不支持bias shape为未知（动态shape）的场景。bias shape支持1D（维度值等于卷积输出通道数C）或4D（至少4个维度值为1）的reshape场景。
-- Ascend950上，普通`Add`（Const/Placeholder/Reversed）融合时，1D bias仅当卷积输出的channel轴为最后一维（NHWC/NDHWC）时支持；NCHW/HWCN/NCDHW下1D bias会广播到最后一维，不支持融合。R模式（Conv3D+Add+Reshape）本次不处理；其他型号保持原有规则。
+<!-- npu="950,960" id7 -->
+- 当`Add`的bias直接来自Const或Data节点（不经过Reshape）时，1D bias仅当卷积输出的通道轴为最后一维（NHWC/NDHWC）时支持融合；NCHW/HWCN/NCDHW下1D bias会广播到最后一维，不支持融合。该约束适用于如下产品型号：
+  <!-- npu="950" id8 -->
+  - Ascend 950PR&950DT系列产品
+  <!-- end id8 -->
+  <!-- npu="960" id9 -->
+  - Ascend 960DT系列产品
+  <!-- end id9 -->
+<!-- end id7 -->
 
 ## 支持的型号
 
