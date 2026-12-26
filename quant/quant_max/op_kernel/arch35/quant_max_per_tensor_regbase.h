@@ -194,7 +194,8 @@ __aicore__ inline void QuantMaxPerTensorRegbase<T, U, RoundMode>::Compute(int64_
             }
 
             AscendC::Reg::Abs<float>(vregFloatAbsT, vregFloatX, mask);
-            AscendC::Reg::Max<float>(vregTileMaxFp32, vregTileMaxFp32, vregFloatAbsT, mask);
+            AscendC::Reg::Max<float, AscendC::Reg::MaskMergeMode::MERGING>(vregTileMaxFp32, vregTileMaxFp32,
+                                                                           vregFloatAbsT, mask);
             AscendC::Reg::Mul(vregFloatY, vregFloatX, vregS, mask);
 
             if constexpr (IsSameType<U, hifloat8_t>::value) {
