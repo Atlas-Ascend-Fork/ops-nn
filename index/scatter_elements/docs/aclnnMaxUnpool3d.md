@@ -42,7 +42,7 @@
     outRef[N][C][indices[N][C][i]] = self[N][C][i]
     $$
 
-    其中outRef、indices和self是最后两轴合为一轴，经过reshape得到的，i∈[0,D*H*W)。
+  以上两个公式均将 `self`、`indices` 和 `outRef` 各自的最后三轴（D、H、W）合并为一轴。`i` 遍历 `self` 的空间位置，取值范围为 $[0, D \times H \times W)$。`indices` 的值指向 `outRef` 展平后的空间位置，`outRef` 的空间维度由 `outputSize` 指定。
 
 ## 函数原型
 
@@ -451,7 +451,7 @@ int main() {
     LOG_PRINT("out[%ld] is: %f\n", i, outData[i]);
   }
 
-  // 6. 释放aclTensor和aclScalar，需要根据具体API的接口定义修改
+  // 6. 释放aclTensor和aclIntArray
   aclDestroyTensor(self);
   aclDestroyTensor(out);
   aclDestroyTensor(indices);

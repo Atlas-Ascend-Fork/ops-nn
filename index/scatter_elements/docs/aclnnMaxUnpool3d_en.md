@@ -44,7 +44,7 @@
     outRef[N][C][indices[N][C][i]] = self[N][C][i]
     $$
 
-    Here, outRef, indices, and self are obtained by merging the last two axes into one axis through reshape, where i ∈ [0, D*H*W).
+  Both formulas treat the last three axes (D, H, and W) of `self`, `indices`, and `outRef` as a single axis. The index $i \in [0, D \times H \times W)$ runs over the spatial positions of `self`. The values in `indices` specify positions in the flattened output, whose spatial dimensions are given by `outputSize`.
 
 ## Function Prototype
 
@@ -450,7 +450,7 @@ int main() {
     LOG_PRINT("out[%ld] is: %f\n", i, outData[i]);
   }
 
-  // 6. Release the aclTensor and aclScalar. Modify it based on the specific API definition.
+  // 6. Destroy the aclTensor and aclIntArray objects.
   aclDestroyTensor(self);
   aclDestroyTensor(out);
   aclDestroyTensor(indices);

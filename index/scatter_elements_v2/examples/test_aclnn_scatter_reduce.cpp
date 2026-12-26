@@ -149,6 +149,7 @@ int RunReduceCase(const ReduceCase& reduceCase, aclrtStream stream, bool inplace
     CHECK_RET(ret == ACL_SUCCESS, DestroyTensorAndBuffer(self, selfDeviceAddr);
               DestroyTensorAndBuffer(index, indexDeviceAddr); DestroyTensorAndBuffer(src, srcDeviceAddr); return ret);
 
+    // 调用第一段接口获取 workspace 大小和执行器。
     uint64_t workspaceSize = 0;
     aclOpExecutor* executor = nullptr;
     if (inplace) {
@@ -172,6 +173,7 @@ int RunReduceCase(const ReduceCase& reduceCase, aclrtStream stream, bool inplace
                   DestroyTensorAndBuffer(src, srcDeviceAddr); DestroyTensorAndBuffer(out, outDeviceAddr); return ret);
     }
 
+    // 调用第二段接口，在 stream 上执行计算。
     if (inplace) {
         ret = aclnnInplaceScatterReduce(workspaceAddr, workspaceSize, executor, stream);
     } else {

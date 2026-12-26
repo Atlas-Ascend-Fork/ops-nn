@@ -423,7 +423,7 @@ int main() {
     LOG_PRINT("result[%ld] is: %f\n", i, resultData[i]);
   }
 
-  // 6. Release aclTensor and aclScalar. Modify based on the specific API definition.
+  // 6. Destroy the aclTensor objects.
   aclDestroyTensor(self);
   aclDestroyTensor(index);
   aclDestroyTensor(src);

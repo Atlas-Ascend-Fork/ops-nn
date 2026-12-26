@@ -629,7 +629,7 @@ int main() {
     LOG_PRINT("result[%ld] is: %f\n", i, resultData[i]);
   }
 
-  // 6. Destroy aclTensor and aclScalar. Modify based on the interface definition of the specific API.
+  // 6. Destroy the aclTensor objects.
   aclDestroyTensor(self);
   aclDestroyTensor(index);
   aclDestroyTensor(src);
@@ -776,7 +776,7 @@ int main() {
     LOG_PRINT("result[%ld] is: %f\n", i, resultData[i]);
   }
 
-  // 6. Release the aclTensor and aclScalar. Change it based on the specific API definition.
+  // 6. Destroy the aclTensor objects.
   aclDestroyTensor(selfRef);
   aclDestroyTensor(index);
   aclDestroyTensor(src);

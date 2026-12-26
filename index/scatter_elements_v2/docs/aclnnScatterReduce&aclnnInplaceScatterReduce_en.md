@@ -611,6 +611,7 @@ int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& 
 }
 
 int RunScatterReduce(aclrtStream stream, bool inplace) {
+  // Start with the values in self. In each row, add each src value to the column specified by index.
   std::vector<int64_t> shape = {2, 3};
   std::vector<float> selfHost = {1, 2, 3, 4, 5, 6};
   std::vector<int64_t> indexHost = {0, 2, 1, 1, 0, 2};
@@ -619,6 +620,7 @@ int RunScatterReduce(aclrtStream stream, bool inplace) {
   void *selfDev = nullptr, *indexDev = nullptr, *srcDev = nullptr, *outDev = nullptr, *workspace = nullptr;
   aclTensor *self = nullptr, *index = nullptr, *src = nullptr, *out = nullptr;
 
+  // Create the input tensors and copy their data to the device.
   CHECK_RET(CreateAclTensor(selfHost, shape, &selfDev, ACL_FLOAT, &self) == ACL_SUCCESS, return -1);
   CHECK_RET(CreateAclTensor(indexHost, shape, &indexDev, ACL_INT64, &index) == ACL_SUCCESS, return -1);
   CHECK_RET(CreateAclTensor(srcHost, shape, &srcDev, ACL_FLOAT, &src) == ACL_SUCCESS, return -1);
@@ -626,9 +628,10 @@ int RunScatterReduce(aclrtStream stream, bool inplace) {
   uint64_t workspaceSize = 0;
   aclOpExecutor* executor = nullptr;
   int64_t dim = 1;
-  int64_t reduce = 1;   // add
+  int64_t reduce = 1;
   bool includeSelf = true;
 
+  // The first phase returns the workspace size and executor. Only the out-of-place call requires out.
   int ret = ACL_SUCCESS;
   if (inplace) {
     aclTensor* selfRef = self;
@@ -642,11 +645,13 @@ int RunScatterReduce(aclrtStream stream, bool inplace) {
   }
   CHECK_RET(ret == ACL_SUCCESS, return ret);
 
+  // Allocate workspace if required.
   if (workspaceSize > 0) {
     ret = aclrtMalloc(&workspace, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
   }
 
+  // Run the second phase on the stream.
   if (inplace) {
     ret = aclnnInplaceScatterReduce(workspace, workspaceSize, executor, stream);
   } else {
@@ -654,6 +659,7 @@ int RunScatterReduce(aclrtStream stream, bool inplace) {
   }
   CHECK_RET(ret == ACL_SUCCESS, return ret);
 
+  // Wait for completion, then read the result from self for an in-place call or out otherwise.
   ret = aclrtSynchronizeStream(stream);
   CHECK_RET(ret == ACL_SUCCESS, return ret);
 
@@ -665,6 +671,7 @@ int RunScatterReduce(aclrtStream stream, bool inplace) {
   LOG_PRINT("%s %s\n", inplace ? "aclnnInplaceScatterReduce" : "aclnnScatterReduce",
             result == expected ? "passed" : "failed");
 
+  // Destroy the tensors and free device memory and workspace.
   aclDestroyTensor(self);
   aclDestroyTensor(index);
   aclDestroyTensor(src);
@@ -687,6 +694,7 @@ int main() {
   auto ret = Init(deviceId, &stream);
   CHECK_RET(ret == ACL_SUCCESS, return ret);
 
+  // Check both out-of-place and in-place calls with the same inputs.
   ret = RunScatterReduce(stream, false);
   if (ret == ACL_SUCCESS) {
     ret = RunScatterReduce(stream, true);

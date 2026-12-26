@@ -405,7 +405,7 @@ int main() {
     LOG_PRINT("out[%ld] is: %f\n", i, outData[i]);
   }
 
-  // 6. Release the aclTensor and aclScalar. Modify it according to the specific API definition.
+  // 6. Destroy the aclTensor and aclIntArray objects.
   aclDestroyTensor(self);
   aclDestroyTensor(out);
   aclDestroyTensor(indices);

@@ -609,6 +609,7 @@ int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& 
 }
 
 int RunScatterReduce(aclrtStream stream, bool inplace) {
+  // 以 self 为初始值，逐行累加 src 中的元素，index 指定目标列。
   std::vector<int64_t> shape = {2, 3};
   std::vector<float> selfHost = {1, 2, 3, 4, 5, 6};
   std::vector<int64_t> indexHost = {0, 2, 1, 1, 0, 2};
@@ -617,6 +618,7 @@ int RunScatterReduce(aclrtStream stream, bool inplace) {
   void *selfDev = nullptr, *indexDev = nullptr, *srcDev = nullptr, *outDev = nullptr, *workspace = nullptr;
   aclTensor *self = nullptr, *index = nullptr, *src = nullptr, *out = nullptr;
 
+  // 创建输入张量并将数据复制到 Device。
   CHECK_RET(CreateAclTensor(selfHost, shape, &selfDev, ACL_FLOAT, &self) == ACL_SUCCESS, return -1);
   CHECK_RET(CreateAclTensor(indexHost, shape, &indexDev, ACL_INT64, &index) == ACL_SUCCESS, return -1);
   CHECK_RET(CreateAclTensor(srcHost, shape, &srcDev, ACL_FLOAT, &src) == ACL_SUCCESS, return -1);
@@ -624,9 +626,10 @@ int RunScatterReduce(aclrtStream stream, bool inplace) {
   uint64_t workspaceSize = 0;
   aclOpExecutor* executor = nullptr;
   int64_t dim = 1;
-  int64_t reduce = 1;   // add
+  int64_t reduce = 1;
   bool includeSelf = true;
 
+  // 调用第一段接口获取 workspace 大小和执行器。仅非原地调用需要创建输出张量 out。
   int ret = ACL_SUCCESS;
   if (inplace) {
     aclTensor* selfRef = self;
@@ -640,11 +643,13 @@ int RunScatterReduce(aclrtStream stream, bool inplace) {
   }
   CHECK_RET(ret == ACL_SUCCESS, return ret);
 
+  // 按需分配 workspace。
   if (workspaceSize > 0) {
     ret = aclrtMalloc(&workspace, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
   }
 
+  // 调用第二段接口，在 stream 上执行计算。
   if (inplace) {
     ret = aclnnInplaceScatterReduce(workspace, workspaceSize, executor, stream);
   } else {
@@ -652,6 +657,7 @@ int RunScatterReduce(aclrtStream stream, bool inplace) {
   }
   CHECK_RET(ret == ACL_SUCCESS, return ret);
 
+  // 等待计算完成。原地调用从 self 读取结果，非原地调用从 out 读取结果。
   ret = aclrtSynchronizeStream(stream);
   CHECK_RET(ret == ACL_SUCCESS, return ret);
 
@@ -663,6 +669,7 @@ int RunScatterReduce(aclrtStream stream, bool inplace) {
   LOG_PRINT("%s %s\n", inplace ? "aclnnInplaceScatterReduce" : "aclnnScatterReduce",
             result == expected ? "passed" : "failed");
 
+  // 释放张量、Device 内存和 workspace。
   aclDestroyTensor(self);
   aclDestroyTensor(index);
   aclDestroyTensor(src);
@@ -685,6 +692,7 @@ int main() {
   auto ret = Init(deviceId, &stream);
   CHECK_RET(ret == ACL_SUCCESS, return ret);
 
+  // 使用相同的输入分别验证非原地和原地调用。
   ret = RunScatterReduce(stream, false);
   if (ret == ACL_SUCCESS) {
     ret = RunScatterReduce(stream, true);
