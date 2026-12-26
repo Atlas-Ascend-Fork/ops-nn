@@ -32,6 +32,7 @@ static constexpr uint32_t SORT_STAT_PADDING = 64;
 static constexpr uint32_t OUTPUT_THRESHOLD = 12000;
 static constexpr uint32_t RATIO_THRESHOLD_DEFAULT = 256;
 static constexpr uint32_t RATIO_THRESHOLD_DV121 = 224; // DAV_9201/DAV_9202(DV121) 上的调优阈值
+static constexpr uint64_t UINT16_GATHER_MAX_ELEMS = 1UL << 16;
 
 static const std::set<ge::DataType> setAtomicNotSupport = {ge::DT_UINT32, ge::DT_INT64, ge::DT_UINT64};
 
@@ -98,6 +99,8 @@ void UnsortedSegmentSumSimdDynSortTiling::DoBlockTiling()
 uint64_t UnsortedSegmentSumSimdDynSortTiling::CalBestBaseSize(uint64_t baseXoStart, uint64_t baseXoEnd)
 {
     uint64_t idsSortBufCnt = 2;
+    bool isArch92 = IsArch92Platform();
+    uint64_t xQueBufNum = isArch92 ? 2UL : BUFFER_NUM;
     uint64_t baseXoMid;
     uint64_t tmpTotalSize = 0;
     baseXoEnd = baseXoEnd + 1UL;
@@ -105,10 +108,11 @@ uint64_t UnsortedSegmentSumSimdDynSortTiling::CalBestBaseSize(uint64_t baseXoSta
         baseXoMid = (baseXoStart + baseXoEnd) / DOUBLE;
         if (indicesCastMode_ == 0) {
             uint64_t sortNeedTmpSize = static_cast<uint64_t>(GetSortTmpSize(idType_, baseXoMid, false));
+            uint64_t resBufRows = isArch92 ? std::min(baseXoMid, outputOuterDim_ + 1UL) : baseXoMid;
             tmpTotalSize = Ops::Base::CeilAlign(baseXoMid * sortBaseA_ * valueTypeBytes_, ubBlockSize_) *
-                               BUFFER_NUM +                                                               // xQue
-                           Ops::Base::CeilAlign(baseXoMid * idTypeBytes_, ubBlockSize_) * BUFFER_NUM +    // idQue
-                           Ops::Base::CeilAlign(baseXoMid * sortBaseA_ * valueTypeBytes_, ubBlockSize_) + // resBuf
+                               xQueBufNum +                                                                // xQue
+                           Ops::Base::CeilAlign(baseXoMid * idTypeBytes_, ubBlockSize_) * BUFFER_NUM +     // idQue
+                           Ops::Base::CeilAlign(resBufRows * sortBaseA_ * valueTypeBytes_, ubBlockSize_) + // resBuf
                            Ops::Base::CeilAlign(baseXoMid * idTypeBytes_, ubBlockSize_) + // sortedkeyBuf
                            Ops::Base::CeilAlign(baseXoMid * sizeof(uint32_t), ubBlockSize_) *
                                idsSortBufCnt + // sortedIdxBuf
@@ -117,13 +121,14 @@ uint64_t UnsortedSegmentSumSimdDynSortTiling::CalBestBaseSize(uint64_t baseXoSta
                            Ops::Base::CeilAlign(sortNeedTmpSize, ubBlockSize_); // sort shared buf size
         } else {
             uint64_t sortNeedTmpSize = static_cast<uint64_t>(GetSortTmpSize(indicesCastDtype_, baseXoMid, false));
+            uint64_t resBufRows = isArch92 ? std::min(baseXoMid, outputOuterDim_ + 1UL) : baseXoMid;
             tmpTotalSize = Ops::Base::CeilAlign(baseXoMid * sortBaseA_ * valueTypeBytes_, ubBlockSize_) *
-                               BUFFER_NUM + // xQue
+                               xQueBufNum + // xQue
                            Ops::Base::CeilAlign(baseXoMid * idTypeBytes_, ubBlockSize_) *
                                BUFFER_NUM +                                                        // Cast前的indices
                            Ops::Base::CeilAlign(baseXoMid * indicesCastDtypeSize_, ubBlockSize_) + // Cast后的indices
                            Ops::Base::CeilAlign(baseXoMid * indicesCastDtypeSize_, ubBlockSize_) + // indices sorted
-                           Ops::Base::CeilAlign(baseXoMid * sortBaseA_ * valueTypeBytes_,
+                           Ops::Base::CeilAlign(resBufRows * sortBaseA_ * valueTypeBytes_,
                                                 ubBlockSize_) + // 存放相加后的临时变量
                            Ops::Base::CeilAlign(baseXoMid * sizeof(uint32_t), ubBlockSize_) *
                                idsSortBufCnt + // sortedIdxBuf  排序后原始的索引
@@ -185,9 +190,19 @@ ge::graphStatus UnsortedSegmentSumSimdDynSortTiling::DoOpTiling()
                          Ops::Base::CeilAlign(sortBaseS_ * sizeof(uint32_t), ubBlockSize_) * idsSortBufCnt -
                          Ops::Base::CeilAlign(sortNeedTmpSize, ubBlockSize_) - SORT_STAT_PADDING - SORT_STAT_PADDING;
         }
-        sortBaseA_ = (remainSize - BUFFER_NUM * ubBlockSize_ - ubBlockSize_) / (BUFFER_NUM + 1) /
-                     (sortBaseS_ * valueTypeBytes_);
+        bool isArch92 = IsArch92Platform();
+        uint64_t xQueBufNum = isArch92 ? 2UL : BUFFER_NUM;
+        uint64_t resBufRows = isArch92 ? std::min(sortBaseS_, outputOuterDim_ + 1UL) : sortBaseS_;
+        sortBaseA_ = (remainSize - (xQueBufNum + 1) * ubBlockSize_) /
+                     ((xQueBufNum * sortBaseS_ + resBufRows) * valueTypeBytes_);
         sortBaseA_ = Ops::Base::FloorAlign(sortBaseA_, ubBlockSize_ / valueTypeBytes_);
+    }
+
+    // Arch92 half/bfloat16 gather uses uint16 indices. Limit one sorted tile to the representable index
+    // range instead of allowing a larger UB tile to wrap the gather offset at UINT16_MAX.
+    if (IsArch92Platform() && (dataType_ == ge::DT_FLOAT16 || dataType_ == ge::DT_BF16) && sortBaseA_ > 0) {
+        const uint64_t maxSortRows = std::max(UINT16_GATHER_MAX_ELEMS / sortBaseA_, 1UL);
+        sortBaseS_ = std::min(sortBaseS_, maxSortRows);
     }
     sortSharedBufSize_ = GetSortTmpSize(indicesCastDtype_, sortBaseS_, false);
     SetTilingData();

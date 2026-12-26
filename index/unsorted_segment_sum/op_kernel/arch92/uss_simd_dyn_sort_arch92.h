@@ -24,7 +24,8 @@
 
 namespace UnsortedSegmentSum {
 using namespace AscendC;
-constexpr uint32_t DYN_SORT_DB_BUF = 1;
+constexpr uint32_t X_QUE_BUF = 2;
+constexpr uint32_t IDS_QUE_BUF = 1;
 constexpr uint32_t SORT_PADDING = 64;
 constexpr uint32_t HELP_FRE = 2;
 
@@ -38,13 +39,15 @@ public:
         : td_(tiling), pipe_(pipe){};
     __aicore__ inline void Init(GM_ADDR x, GM_ADDR segmentIds, GM_ADDR output);
     __aicore__ inline void ProcessIndices(uint64_t blockOffsetIdx, uint64_t sLoop, uint32_t rows, int64_t& arNum);
-    template <typename VGatherIndexDType>
+    __aicore__ inline void ScaleSortedIdx(uint32_t rows, uint32_t stride);
+    template <typename VGatherIndexDType, bool preScaled>
     __aicore__ inline void ComputeXSum(uint32_t cols, uint32_t colsAlign, int64_t arNum);
     __aicore__ inline void CopyResToGm(uint32_t cols, uint32_t colsAlign, uint64_t ubOffset, int64_t& arNum);
+    __aicore__ inline void IssueXCopyIn(uint64_t offset, uint64_t rows, uint64_t cols);
     template <typename VGatherIndexDType>
     __aicore__ inline void Compute();
     __aicore__ inline void Process();
-    template <typename VGatherIndexDType, typename VGatherIndexDTypeInt>
+    template <bool preScaled, typename VGatherIndexDType, typename VGatherIndexDTypeInt>
     __aicore__ inline void ProcessPerXGroup(__local_mem__ X_T* xLocalAddr, __local_mem__ X_T* resBufAddr,
                                             MicroAPI::MaskReg& maskRegUpdate,
                                             MicroAPI::RegTensor<VGatherIndexDTypeInt>& serReg,
@@ -54,8 +57,8 @@ private:
     AscendC::GlobalTensor<X_T> xGm_;
     AscendC::GlobalTensor<X_T> yGm_;
     AscendC::GlobalTensor<IDS_T> idsGm_;
-    TQue<QuePosition::VECIN, DYN_SORT_DB_BUF> xQue_;
-    TQue<QuePosition::VECIN, DYN_SORT_DB_BUF> idsQue_;
+    TQue<QuePosition::VECIN, X_QUE_BUF> xQue_;
+    TQue<QuePosition::VECIN, IDS_QUE_BUF> idsQue_;
     TQue<QuePosition::VECOUT, 1> outQueueRes_;
     TBuf<QuePosition::VECCALC> noDupBuf_;
     TBuf<QuePosition::VECCALC> sortedIdxBuf_;
@@ -79,8 +82,9 @@ __aicore__ inline void USSKernelSimdDynSort<X_T, IDS_T, CAST_T, castType>::Init(
     idsGm_.SetGlobalBuffer((__gm__ IDS_T*)(segmentIds));
     yGm_.SetGlobalBuffer((__gm__ X_T*)(output));
 
-    pipe_->InitBuffer(xQue_, DYN_SORT_DB_BUF, td_->sortBaseS * td_->sortBaseA * sizeof(X_T));
-    pipe_->InitBuffer(outQueueRes_, 1, td_->sortBaseS * td_->sortBaseA * sizeof(X_T));
+    uint64_t resBufRows = (td_->outputOuterDim + 1UL < td_->sortBaseS) ? (td_->outputOuterDim + 1UL) : td_->sortBaseS;
+    pipe_->InitBuffer(xQue_, X_QUE_BUF, td_->sortBaseS * td_->sortBaseA * sizeof(X_T));
+    pipe_->InitBuffer(outQueueRes_, 1, resBufRows * td_->sortBaseA * sizeof(X_T));
 
     uint64_t idsAlignB32 = Ops::Base::CeilAlign(static_cast<uint64_t>(td_->sortBaseS * sizeof(uint32_t)),
                                                 ONE_BLOCK_SIZE);
@@ -88,7 +92,7 @@ __aicore__ inline void USSKernelSimdDynSort<X_T, IDS_T, CAST_T, castType>::Init(
     uint64_t idsAlignCast = Ops::Base::CeilAlign(static_cast<uint64_t>(td_->sortBaseS * sizeof(CAST_T)),
                                                  ONE_BLOCK_SIZE);
 
-    pipe_->InitBuffer(idsQue_, DYN_SORT_DB_BUF, idsAlign);
+    pipe_->InitBuffer(idsQue_, IDS_QUE_BUF, idsAlign);
     pipe_->InitBuffer(noDupBuf_, idsAlignB32 + SORT_PADDING);
     pipe_->InitBuffer(sortedIdxBuf_, idsAlignB32);
     pipe_->InitBuffer(sharedTmpBuf_,
@@ -139,7 +143,28 @@ __aicore__ inline void USSKernelSimdDynSort<X_T, IDS_T, CAST_T, castType>::Proce
 }
 
 template <typename X_T, typename IDS_T, typename CAST_T, uint32_t castType>
-template <typename VGatherIndexDType, typename VGatherIndexDTypeInt>
+__aicore__ inline void USSKernelSimdDynSort<X_T, IDS_T, CAST_T, castType>::ScaleSortedIdx(uint32_t rows,
+                                                                                          uint32_t stride)
+{
+    LocalTensor<uint32_t> sortedIdxLocal = sortedIdxBuf_.Get<uint32_t>();
+    __local_mem__ uint32_t* addr = (__local_mem__ uint32_t*)sortedIdxLocal.GetPhyAddr();
+    uint16_t loopCnt = static_cast<uint16_t>(
+        Ops::Base::CeilDiv(static_cast<uint64_t>(rows), static_cast<uint64_t>(VF_B32)));
+    uint32_t counter = rows;
+    __VEC_SCOPE__
+    {
+        for (uint16_t i = 0; i < loopCnt; ++i) {
+            MicroAPI::MaskReg mask = MicroAPI::UpdateMask<uint32_t>(counter);
+            MicroAPI::RegTensor<uint32_t> idxReg;
+            MicroAPI::DataCopy(idxReg, addr + i * VF_B32);
+            MicroAPI::Muls(idxReg, idxReg, stride, mask);
+            MicroAPI::DataCopy(addr + i * VF_B32, idxReg, mask);
+        }
+    }
+}
+
+template <typename X_T, typename IDS_T, typename CAST_T, uint32_t castType>
+template <bool preScaled, typename VGatherIndexDType, typename VGatherIndexDTypeInt>
 __aicore__ inline void USSKernelSimdDynSort<X_T, IDS_T, CAST_T, castType>::ProcessPerXGroup(
     __local_mem__ X_T* xLocalAddr, __local_mem__ X_T* resBufAddr, MicroAPI::MaskReg& maskRegUpdate,
     MicroAPI::RegTensor<VGatherIndexDTypeInt>& serReg, MicroAPI::AddrReg& addrReg, xAddParams& params)
@@ -182,8 +207,12 @@ __aicore__ inline void USSKernelSimdDynSort<X_T, IDS_T, CAST_T, castType>::Proce
         for (uint16_t pIdx = 0; pIdx < params.segCount; ++pIdx) {
             MicroAPI::DataCopy<uint32_t, MicroAPI::LoadDist::DIST_BRC_B32>(
                 (MicroAPI::RegTensor<uint32_t>&)initIdsReg, params.sortedIdxAddr + (params.outGmIndex + pIdx));
-            MicroAPI::Muls(idsReg, initIdsReg, params.xPerRowNum, maskRegUpdate);
-            MicroAPI::Add(idsReg, (MicroAPI::RegTensor<VGatherIndexDType>&)serReg, idsReg, maskRegUpdate);
+            if constexpr (preScaled) {
+                MicroAPI::Add(idsReg, (MicroAPI::RegTensor<VGatherIndexDType>&)serReg, initIdsReg, maskRegUpdate);
+            } else {
+                MicroAPI::Muls(idsReg, initIdsReg, params.xPerRowNum, maskRegUpdate);
+                MicroAPI::Add(idsReg, (MicroAPI::RegTensor<VGatherIndexDType>&)serReg, idsReg, maskRegUpdate);
+            }
             MicroAPI::DataCopyGather(gatherOut, xLocalAddr, idsReg, maskRegUpdate);
             MicroAPI::Add(outReg, outReg, gatherOut, maskRegUpdate);
         }
@@ -193,7 +222,7 @@ __aicore__ inline void USSKernelSimdDynSort<X_T, IDS_T, CAST_T, castType>::Proce
 }
 
 template <typename X_T, typename IDS_T, typename CAST_T, uint32_t castType>
-template <typename VGatherIndexDType>
+template <typename VGatherIndexDType, bool preScaled>
 __aicore__ inline void USSKernelSimdDynSort<X_T, IDS_T, CAST_T, castType>::ComputeXSum(uint32_t cols,
                                                                                        uint32_t colsAlign,
                                                                                        int64_t arNum)
@@ -210,7 +239,7 @@ __aicore__ inline void USSKernelSimdDynSort<X_T, IDS_T, CAST_T, castType>::Compu
     uint32_t loopPerRow = (cols + vfLengthX_ - 1) / vfLengthX_;
 
     xAddParams params;
-    params.xPerRowNum = colsAlign;
+    params.xPerRowNum = (cols == td_->innerDim) ? cols : colsAlign;
     params.outGmIndex = 0;
     params.sortedIdxAddr = (__ubuf__ uint32_t*)sortedIdxLocal.GetPhyAddr();
     using VGatherIndexDTypeInt = std::conditional_t<std::is_same_v<VGatherIndexDType, uint16_t>, int16_t, int32_t>;
@@ -231,8 +260,8 @@ __aicore__ inline void USSKernelSimdDynSort<X_T, IDS_T, CAST_T, castType>::Compu
                 MicroAPI::MaskReg maskRegUpdate = MicroAPI::UpdateMask<VGatherIndexDType>(colCount);
                 auto addrReg = MicroAPI::CreateAddrReg<X_T>(j, static_cast<uint16_t>(vfLengthX_));
                 MicroAPI::Adds(serReg, serRegBase, (VGatherIndexDTypeInt)(vfLengthX_ * j), maskRegUpdate);
-                ProcessPerXGroup<VGatherIndexDType, VGatherIndexDTypeInt>(xLocalAddr, resBufAddr, maskRegUpdate, serReg,
-                                                                          addrReg, params);
+                ProcessPerXGroup<preScaled, VGatherIndexDType, VGatherIndexDTypeInt>(
+                    xLocalAddr, resBufAddr, maskRegUpdate, serReg, addrReg, params);
             }
             params.outGmIndex = params.outGmIndex + params.segCount;
         }
@@ -269,6 +298,19 @@ __aicore__ inline void USSKernelSimdDynSort<X_T, IDS_T, CAST_T, castType>::CopyR
 }
 
 template <typename X_T, typename IDS_T, typename CAST_T, uint32_t castType>
+__aicore__ inline void USSKernelSimdDynSort<X_T, IDS_T, CAST_T, castType>::IssueXCopyIn(uint64_t offset, uint64_t rows,
+                                                                                        uint64_t cols)
+{
+    LocalTensor<X_T> xLocal = xQue_.AllocTensor<X_T>();
+    if (cols == td_->innerDim) {
+        CopyIn(xLocal, xGm_, offset, 1, rows * cols, 0);
+    } else {
+        CopyIn(xLocal, xGm_, offset, rows, cols, td_->innerDim - cols);
+    }
+    xQue_.EnQue<X_T>(xLocal);
+}
+
+template <typename X_T, typename IDS_T, typename CAST_T, uint32_t castType>
 template <typename VGatherIndexDType>
 __aicore__ inline void USSKernelSimdDynSort<X_T, IDS_T, CAST_T, castType>::Compute()
 {
@@ -282,25 +324,53 @@ __aicore__ inline void USSKernelSimdDynSort<X_T, IDS_T, CAST_T, castType>::Compu
 
     uint64_t aLoopNum = Ops::Base::CeilDiv(curCoreCols, td_->sortBaseA);
     uint64_t sLoopNum = Ops::Base::CeilDiv(curCoreRows, td_->sortBaseS);
+    uint64_t totalTiles = sLoopNum * aLoopNum;
+    if (totalTiles == 0) {
+        return;
+    }
 
+    {
+        uint64_t rows0 = (sLoopNum == 1) ? curCoreRows : td_->sortBaseS;
+        uint64_t cols0 = (aLoopNum == 1) ? curCoreCols : td_->sortBaseA;
+        IssueXCopyIn(blockOffsetX, rows0, cols0);
+    }
+    uint64_t tileIdx = 0;
+    constexpr bool isU16GatherIdx = IsSameType<VGatherIndexDType, uint16_t>::value;
     for (uint64_t sLoop = 0; sLoop < sLoopNum; sLoop++) {
         uint32_t rows = (sLoop == sLoopNum - 1) ? (curCoreRows - sLoop * td_->sortBaseS) : td_->sortBaseS;
         int64_t arNum = 0;
         ProcessIndices(blockOffsetIdx, sLoop, rows, arNum);
+        bool preScaled = (aLoopNum == 1) && !isU16GatherIdx;
+        if (preScaled) {
+            uint32_t cols0 = curCoreCols;
+            uint32_t colsAlign0 = Ops::Base::CeilAlign(static_cast<uint64_t>(cols0 * sizeof(X_T)), ONE_BLOCK_SIZE) /
+                                  sizeof(X_T);
+            uint32_t stride = (cols0 == td_->innerDim) ? cols0 : colsAlign0;
+            ScaleSortedIdx(rows, stride);
+        }
 
         for (uint64_t aLoop = 0; aLoop < aLoopNum; aLoop++) {
+            if (tileIdx + 1 < totalTiles) {
+                uint64_t nextIdx = tileIdx + 1;
+                uint64_t nextS = nextIdx / aLoopNum;
+                uint64_t nextA = nextIdx % aLoopNum;
+                uint64_t nextRows = (nextS == sLoopNum - 1) ? (curCoreRows - nextS * td_->sortBaseS) : td_->sortBaseS;
+                uint64_t nextCols = (nextA == aLoopNum - 1) ? (curCoreCols - nextA * td_->sortBaseA) : td_->sortBaseA;
+                uint64_t nextOffset = blockOffsetX + nextS * td_->sortBaseS * td_->innerDim + nextA * td_->sortBaseA;
+                IssueXCopyIn(nextOffset, nextRows, nextCols);
+            }
             uint32_t cols = (aLoop == aLoopNum - 1) ? (curCoreCols - aLoop * td_->sortBaseA) : td_->sortBaseA;
             uint32_t colsAlign = Ops::Base::CeilAlign(static_cast<uint64_t>(cols * sizeof(X_T)), ONE_BLOCK_SIZE) /
                                  sizeof(X_T);
 
-            LocalTensor<X_T> xLocal = xQue_.AllocTensor<X_T>();
-            uint64_t offset = blockOffsetX + sLoop * td_->sortBaseS * td_->innerDim + aLoop * td_->sortBaseA;
-            CopyIn(xLocal, xGm_, offset, rows, cols, td_->innerDim - cols);
-            xQue_.EnQue<X_T>(xLocal);
-
-            ComputeXSum<VGatherIndexDType>(cols, colsAlign, arNum);
+            if (preScaled) {
+                ComputeXSum<VGatherIndexDType, true>(cols, colsAlign, arNum);
+            } else {
+                ComputeXSum<VGatherIndexDType, false>(cols, colsAlign, arNum);
+            }
             uint64_t ubOffset = aIdx * td_->normBlockA + aLoop * td_->sortBaseA;
             CopyResToGm(cols, colsAlign, ubOffset, arNum);
+            tileIdx++;
         }
     }
 }
