@@ -98,7 +98,7 @@ aclnnStatus aclnnSiluBackward(
       <td>gradOutput（aclTensor*）</td>
       <td>输入</td>
       <td>表示输入梯度。公式中的gradOutput。</td>
-      <td><ul><li>支持空Tensor。</li><li>gradOutput、self与gradInput的数据类型一致，shape满足Broadcast关系（shape相同时视为满足Broadcast的特例）。</li><li>gradOutput、self与gradInput的shape一致且满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast关系</a>。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>gradOutput、self与gradInput的数据类型一致，shape需要一致。</li></ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT</td>
       <td>ND</td>
       <td>1-8</td>
@@ -108,7 +108,7 @@ aclnnStatus aclnnSiluBackward(
       <td>self（aclTensor*）</td>
       <td>输入</td>
       <td>表示输入数据。公式中的x，且对应正向的输入参数。</td>
-      <td><ul><li>支持空Tensor。</li><li>gradOutput、self与gradInput的数据类型一致，shape满足Broadcast关系（shape相同时视为满足Broadcast的特例）。</li><li>gradOutput、self与gradInput的shape一致且满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast关系</a>。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>gradOutput、self与gradInput的数据类型一致，shape需要一致。</li></ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT</td>
       <td>ND</td>
       <td>1-8</td>
@@ -118,7 +118,7 @@ aclnnStatus aclnnSiluBackward(
       <td>gradInput（aclTensor*）</td>
       <td>输出</td>
       <td>表示对输入数据self求的梯度。公式中的gradInput。</td>
-      <td><ul><li>gradOutput、self与gradInput的数据类型一致，shape满足Broadcast关系（shape相同时视为满足Broadcast的特例）。</li><li>gradOutput、self与gradInput的shape一致且满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast关系</a>。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>gradOutput、self与gradInput的数据类型一致，shape需要一致。</li></ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT</td>
       <td>ND</td>
       <td>1-8</td>
@@ -150,6 +150,9 @@ aclnnStatus aclnnSiluBackward(
    <!-- npu="910" id7 -->
    - <term>Atlas训练系列产品</term>：数据类型支持FLOAT16、FLOAT。
    <!-- end id7 -->
+   <!-- npu="950" id9 -->
+   - <term>Ascend 950PR&950DT系列产品</term>：gradOutput、self与gradInput的shape满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast关系</a>，gradInput的shape为broadcast后的shape。
+   <!-- end id9 -->
 
 - **返回值：**
 
@@ -176,8 +179,8 @@ aclnnStatus aclnnSiluBackward(
       <td>传入的gradOutput、self或gradInput是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="3">161002</td>
+      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="4">161002</td>
       <td>gradOutput、self或gradInput的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
@@ -185,6 +188,9 @@ aclnnStatus aclnnSiluBackward(
     </tr>
     <tr>
       <td>gradOutput、self或gradInput的shape不同或不满足Broadcast关系。</td>
+    </tr>
+    <tr>
+      <td>gradOutput、self或gradInput的维度超过8。</td>
     </tr>
   </tbody></table>
 
@@ -235,6 +241,7 @@ aclnnStatus aclnnSiluBackward(
 
 - 确定性计算：
   - aclnnSiluBackward默认确定性实现。
+- 支持空Tensor（元素个数为0），此时第一段接口返回workspaceSize为0，执行段不写出gradInput。
 
 ## 调用示例
 

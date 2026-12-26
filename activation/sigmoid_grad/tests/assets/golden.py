@@ -52,5 +52,6 @@ def aclnn_sigmoid_backward_golden(gradOutput, output, gradInput=None, **kwargs):
     if orig_dtype in (torch.float16, torch.bfloat16):
         gradOutput = gradOutput.to(torch.float32)
         output = output.to(torch.float32)
-    result = gradOutput * output * (1 - output)
-    return [result.to(orig_dtype)]
+    result = gradOutput * torch.conj(output * (1 - output))
+    target_dtype = gradInput.dtype if gradInput is not None else orig_dtype
+    return [result.to(target_dtype)]

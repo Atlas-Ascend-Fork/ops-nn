@@ -22,11 +22,11 @@ extern "C" {
  * @domain aclnn_ops_train
  *
  * 算子功能： 对输入Tensor完成sigmoid backward操作
- * @param [in] gradOutput: npu device侧的aclTensor, 数据类型支持FLOAT、FLOAT16、DOUBLE、COMPLEX64、COMPLEX128,
- * shape为非空， 数据格式支持ND, 支持非连续的Tensor。
- * @param [in] output: npu device侧的aclTensor, 数据类型支持FLOAT、FLOAT16、DOUBLE、COMPLEX64、COMPLEX128,
+ * @param [in] gradOutput: npu device侧的aclTensor, 数据类型支持FLOAT、FLOAT16、BFLOAT16、DOUBLE、COMPLEX64、COMPLEX128,
+ * 数据格式支持ND, 支持非连续的Tensor。
+ * @param [in] output: npu device侧的aclTensor, 数据类型支持FLOAT、FLOAT16、BFLOAT16、DOUBLE、COMPLEX64、COMPLEX128,
  * shape与gradOutput保持相同，数据格式支持ND, 支持非连续的Tensor。
- * @param [in] gradInput: npu device侧的aclTensor, 数据类型支持FLOAT、FLOAT16、DOUBLE、COMPLEX64、COMPLEX128，
+ * @param [in] gradInput: npu device侧的aclTensor, 数据类型支持FLOAT、FLOAT16、BFLOAT16、DOUBLE、COMPLEX64、COMPLEX128，
  * shape与gradOutput保持相同，数据格式支持ND, 支持非连续的Tensor。
  * @param [out] workspaceSize: 返回用户需要在npu device侧申请的workspace大小。
  * @param [out] executor: 返回op执行器，包含算子计算流程。

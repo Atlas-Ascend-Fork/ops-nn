@@ -236,6 +236,7 @@ aclnnStatus aclnnSeluBackward(
 
 - 确定性计算：
   - aclnnSeluBackward默认确定性实现。
+- 支持空Tensor（元素个数为0），此时第一段接口返回workspaceSize为0，执行段不写出gradInput。
 
 ## 调用示例
 
