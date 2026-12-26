@@ -44,6 +44,9 @@ constexpr uint32_t LEVEL_BUFFER_CNT = 3;
 constexpr uint32_t MULTI_FACTOR_2 = 2;
 constexpr uint32_t SMOOTH_SCALE1_BIN_OFFSET = 1;
 constexpr uint32_t NDDMA_BETTER_STAGE = 512;
+// Kernel 侧 RmsNorm::ONCE_VECTOR_SIZE 为 level1/2/3 缓冲的 fp32 元素数（固定 256）。
+// 5162 上 GetVRegSize() 返回 32，直接用它估算会低估 3 个 level 缓冲的 UB 占用。
+constexpr uint32_t ONCE_VECTOR_SIZE_REGBASE = 256;
 
 ge::graphStatus AddRmsNormCastRegbaseTiling::CheckDtypeVaild(ge::DataType& srcDtype,
                                                              std::vector<ge::DataType>& supportDtypeList,
@@ -339,7 +342,7 @@ uint64_t AddRmsNormCastRegbaseTiling::CalUBTotalSize(uint64_t baseM, uint64_t ba
     // 每个 level 缓冲的 fp32 元素数取 kernel 侧 RmsNorm::ONCE_VECTOR_SIZE(=256 @ 950)，
     // 与 LevelMergeRstd 的 count 参数及 level1/2/3Buf_ 分配保持严格一致；该数值与 GetVRegSize()(=256B) 相同，
     // 故用平台接口直接表达，而非按 vreg 个数推算。
-    uint64_t onceVectorSize = Ops::Base::GetVRegSize(context_);
+    uint64_t onceVectorSize = ONCE_VECTOR_SIZE_REGBASE;
 
     uint64_t totalSize;
 
@@ -370,6 +373,12 @@ ge::graphStatus AddRmsNormCastRegbaseTiling::SetTilingParams()
 {
     OP_LOGD(nodeName.c_str(), "Enter AddRmsNormCastRegbaseTiling SetTilingParams.");
     uint64_t tmpUBSize;
+    // ReduceSumRstd(Multi) 的末级归约只做一次 VL 向量 LoadAlign，要求
+    // meanTile=powerSplit/(4*VL^2) <= VL，即 powerSplit <= 4*VL^3；
+    // 且算法要求 count <= 2*powerSplit，因此使用 powerSplit 的路径要求 count <= 8*VL^3。
+    const uint64_t foldFactorMax = static_cast<uint64_t>(MULTI_FACTOR_2) * MULTI_FACTOR_2 * tilingParams.vecLength *
+                                   tilingParams.vecLength * tilingParams.vecLength;
+    const uint64_t baseNReduceAlignNoCut = Ops::Base::CeilAlign(tilingParams.numN, tilingParams.xReduceAlignNum);
     // Full Load with High-Performance Sum
     // binary add 阈值由 VL 派生：VL_FP32 * VL_FP32 * 2 * 2 (= 16384 @ 950)
     uint64_t fullLoadRMax = tilingParams.vecLength * tilingParams.vecLength * NUM_TWO * NUM_TWO;
@@ -406,6 +415,7 @@ ge::graphStatus AddRmsNormCastRegbaseTiling::SetTilingParams()
 
     // 1. No cut (guard against uint64 UB-budget wraparound when mPerCore or numN is huge)
     if (tilingParams.mPerCore <= tilingParams.maxUbSize && tilingParams.numN <= tilingParams.maxUbSize &&
+        baseNReduceAlignNoCut <= 2 * foldFactorMax &&
         (tilingParams.mPerCore == 0 || tilingParams.numN <= tilingParams.maxUbSize / tilingParams.mPerCore)) {
         tmpUBSize = CalUBTotalSize(tilingParams.mPerCore, tilingParams.numN);
         if (tmpUBSize < tilingParams.maxUbSize) {
@@ -418,7 +428,7 @@ ge::graphStatus AddRmsNormCastRegbaseTiling::SetTilingParams()
     }
 
     // 2. Cut m
-    if (tilingParams.numN <= tilingParams.maxUbSize) {
+    if (tilingParams.numN <= tilingParams.maxUbSize && baseNReduceAlignNoCut <= 2 * foldFactorMax) {
         tmpUBSize = CalUBTotalSize(1, tilingParams.numN);
         if (tmpUBSize <= tilingParams.maxUbSize) {
             tilingParams.baseN = tilingParams.numN;
@@ -452,7 +462,7 @@ ge::graphStatus AddRmsNormCastRegbaseTiling::SetTilingParams()
     if (tmpUBSize <= tilingParams.maxUbSize) {
         uint64_t tmpPower = tilingParams.xReduceAlignNum;
         // Each split must fit the row: powerLoop starts at one in the split kernel.
-        while (tmpPower <= tilingParams.numN / MULTI_FACTOR_2 &&
+        while (tmpPower <= tilingParams.numN / MULTI_FACTOR_2 && tmpPower * MULTI_FACTOR_2 <= foldFactorMax &&
                CalUBTotalSize(1, tmpPower * MULTI_FACTOR_2, TILING_TYPE_SPILT) <= tilingParams.maxUbSize) {
             tmpPower *= MULTI_FACTOR_2;
         }
@@ -463,7 +473,7 @@ ge::graphStatus AddRmsNormCastRegbaseTiling::SetTilingParams()
         }
         // Each split contributes one value after folding the tail into the main blocks.
         // The kernel has three levels, each with ONCE_VECTOR_SIZE fp32 slots.
-        const uint64_t levelSize = Ops::Base::GetVRegSize(context_);
+        const uint64_t levelSize = ONCE_VECTOR_SIZE_REGBASE;
         const uint64_t maxReduceLoops = levelSize * levelSize * levelSize;
         const gert::Shape gammaShape = context_->GetInputShape(GAMMA_INDEX)->GetStorageShape();
         OP_CHECK_IF(tmpLoop > maxReduceLoops,
@@ -509,6 +519,11 @@ ge::graphStatus AddRmsNormCastRegbaseTiling::DoOpTiling()
     if (TILING_TYPE_NORMAL == tilingParams.tilingType || TILING_TYPE_MAGIC_AND_WONDERFUL == tilingParams.tilingType) {
         uint64_t tmpPower = std::floor(std::log(tilingParams.baseNReduceAlign) / std::log(LOG_2));
         tilingParams.powerSplit = std::pow(LOG_2, tmpPower);
+        const uint64_t foldFactorMax = static_cast<uint64_t>(MULTI_FACTOR_2) * MULTI_FACTOR_2 * tilingParams.vecLength *
+                                       tilingParams.vecLength * tilingParams.vecLength;
+        if (tilingParams.powerSplit > foldFactorMax) {
+            tilingParams.powerSplit = foldFactorMax;
+        }
     }
 
     SetTilingData();

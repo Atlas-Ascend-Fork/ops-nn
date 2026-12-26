@@ -32,8 +32,8 @@ namespace ops {
 namespace {
 constexpr const char* kPassName = "RmsNormFusionPass";
 constexpr size_t kMaxRank = 8;
-// A5, MC62 (1952), and A6 DT/PR, using the shared compilation-target check.
-const std::set<std::string> kSupportedNpuArchs = {"3510", "5102", "9201", "9202"};
+// A5, MC62 (1952), A6 DT/PR, and 5162A, using the shared compilation-target check.
+const std::set<std::string> kSupportedNpuArchs = {"3510", "5102", "9201", "9202", "5162"};
 using Edge = std::pair<ge::GNodePtr, int32_t>;
 using Dims = std::vector<int64_t>;
 using ge::fusion::NodeIo;

@@ -152,7 +152,7 @@ public:
                         xLocal, xReduceTmpLocal, xTmpLocal, static_cast<uint16_t>(curUbFactor),
                         static_cast<uint32_t>(numColAlign), static_cast<uint32_t>(numCol),
                         static_cast<uint32_t>(colFlodFactor), static_cast<uint32_t>(blockSizeB32),
-                        static_cast<uint32_t>(numColAlign));
+                        static_cast<uint32_t>(numCol));
                 }
             }
             // NEED_MAX=true clamps var at -99.99 so large negative (mean(x^2) + epsilon <= -1/FLT_MIN)

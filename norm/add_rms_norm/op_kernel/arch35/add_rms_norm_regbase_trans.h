@@ -95,12 +95,17 @@ public:
         __ubuf__ T* gammaInUb = (__ubuf__ T*)gammaLocal.GetPhyAddr();
         __ubuf__ float* gammaFp32InUb = (__ubuf__ float*)gammaFp32.GetPhyAddr();
         uint32_t gammaMaskCount = static_cast<uint32_t>(numCol);
+        uint16_t gammaChunks = static_cast<uint16_t>((numCol + VL_FP32 - 1) / VL_FP32);
         __VEC_SCOPE__
         {
             RegTensor<float> gammaReg;
-            MaskReg gammaMask = UpdateMask<float>(gammaMaskCount);
-            LoadRegForDtype<T>(gammaInUb, gammaReg, gammaMask, 0);
-            StoreAlign<float, StoreDist::DIST_NORM_B32>(gammaFp32InUb, gammaReg, gammaMask);
+            MaskReg gammaMask;
+            for (uint16_t g = 0; g < gammaChunks; ++g) {
+                gammaMask = UpdateMask<float>(gammaMaskCount);
+                uint32_t gammaOff = static_cast<uint32_t>(g) * VL_FP32;
+                LoadRegForDtype<T>(gammaInUb, gammaReg, gammaMask, gammaOff);
+                StoreAlign<float, StoreDist::DIST_NORM_B32>(gammaFp32InUb + gammaOff, gammaReg, gammaMask);
+            }
         }
 
         // 首 tile 预取，后续迭代复用双缓冲队列。

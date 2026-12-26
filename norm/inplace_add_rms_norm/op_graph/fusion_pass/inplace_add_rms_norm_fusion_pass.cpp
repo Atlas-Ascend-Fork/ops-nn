@@ -29,7 +29,7 @@ namespace ops {
 namespace {
 const std::string kPassName = "InplaceAddRmsNormFusionPass";
 constexpr int32_t kMinGeCompilerVersion = 90000000;
-const std::set<std::string> kSupportedNpuArchs = {"3510", "5102", "9201", "9202"};
+const std::set<std::string> kSupportedNpuArchs = {"3510", "5102", "9201", "9202", "5162"};
 
 constexpr float kDefaultEpsilon = 1e-6f;
 constexpr size_t kInputCount = 3U;
