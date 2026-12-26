@@ -420,7 +420,7 @@ __aicore__ inline void ApplyTopKTopPOpt<inputT, calT, outputT>::ComputeSoftmaxSu
                 SafeCopyIn(sfLocalFp32, mGmSortedValue_[gmIdx], partialTileDataNum);
                 MTE2ToVSync();
             }
-            Duplicate(sfLocalFp32, -1.0e30f, localOffset);
+            Duplicate(sfLocalFp32.ReinterpretCast<int32_t>(), FLOAT32_NEG_INF, localOffset);
             PipeBarrier<PIPE_V>();
         }
 
@@ -474,7 +474,7 @@ __aicore__ inline void ApplyTopKTopPOpt<inputT, calT, outputT>::WriteSoftmaxToGm
 
         if (tileStart < kthStartIdx) {
             uint32_t localOffset = kthStartIdx - tileStart;
-            Duplicate(sfLocalFp32, -1.0e30f, localOffset);
+            Duplicate(sfLocalFp32.ReinterpretCast<int32_t>(), FLOAT32_NEG_INF, localOffset);
             PipeBarrier<PIPE_V>();
         }
 
