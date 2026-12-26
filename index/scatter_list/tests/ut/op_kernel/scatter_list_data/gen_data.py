@@ -1,16 +1,17 @@
 #!/usr/bin/python3
 # coding: utf-8
 # Copyright (c) 2026 Huawei Technologies Co., Ltd.
-# This program is free software, you can redistribute it and/or modify it under the terms and conditions of 
+# This program is free software, you can redistribute it and/or modify it under the terms and conditions of
 # CANN Open Software License Agreement Version 2.0 (the "License").
 # Please refer to the License for details. You may not use this file except in compliance with the License.
-# THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED, 
+# THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
 # INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
 # See LICENSE in the root of the software repository for the full text of the License.
 
 import sys
 import os
 import numpy as np
+
 
 def gen_data_and_golden(B, N, S1, S2, D):
     var_list = []
@@ -26,12 +27,15 @@ def gen_data_and_golden(B, N, S1, S2, D):
     mask.tofile("./mask.bin")
 
     for i in range(int(B)):
-        if (mask[i] != 0):
+        if mask[i] != 0:
             for j in range(int(N)):
                 for k in range(int(S2)):
-                    for l in range(int(D)):
-                        var_list[i][j][indice[i]+k][l] = updates[i][j][k][l]
+                    for last_dim in range(int(D)):
+                        var_list[i][j][indice[i] + k][last_dim] = updates[i][j][k][
+                            last_dim
+                        ]
         var_list[i].tofile(f"./golden_{i}.bin")
+
 
 if __name__ == "__main__":
     if len(sys.argv) != 6:

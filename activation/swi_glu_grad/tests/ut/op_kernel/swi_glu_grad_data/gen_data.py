@@ -2,10 +2,10 @@
 # -*- coding: utf-8 -*-
 # ----------------------------------------------------------------------------
 # Copyright (c) 2025 Huawei Technologies Co., Ltd.
-# This program is free software, you can redistribute it and/or modify it under the terms and conditions of 
+# This program is free software, you can redistribute it and/or modify it under the terms and conditions of
 # CANN Open Software License Agreement Version 2.0 (the "License").
 # Please refer to the License for details. You may not use this file except in compliance with the License.
-# THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED, 
+# THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
 # INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------
@@ -16,15 +16,16 @@ import torch
 
 
 def swish(x):
-    return x*torch.sigmoid(x)
+    return x * torch.sigmoid(x)
+
 
 def swish_grad(x):
-    return torch.sigmoid(x) + x*(1-torch.sigmoid(x))*torch.sigmoid(x)
+    return torch.sigmoid(x) + x * (1 - torch.sigmoid(x)) * torch.sigmoid(x)
 
-def gen_golden_data_simple(n, l, dtype):
 
-    data_y_grad = np.random.uniform(-2, 2, [int(n), int(l / 2)]).astype(dtype)
-    data_x = np.random.uniform(-2, 2, [int(n), int(l)]).astype(dtype)
+def gen_golden_data_simple(n, length, dtype):
+    data_y_grad = np.random.uniform(-2, 2, [int(n), int(length / 2)]).astype(dtype)
+    data_x = np.random.uniform(-2, 2, [int(n), int(length)]).astype(dtype)
 
     tensor_y_grad = torch.from_numpy(data_y_grad)
     tensor_x = torch.from_numpy(data_x)
@@ -38,7 +39,7 @@ def gen_golden_data_simple(n, l, dtype):
     y1 = b * tensor_y_grad * swish_grad(a)
     y2 = tensor_y_grad * swish(a)
 
-    y = torch.cat((y1,y2), dim = -1)
+    y = torch.cat((y1, y2), dim=-1)
     y.to(torch.float16)
 
     res = y.numpy()
