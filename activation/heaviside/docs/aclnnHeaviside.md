@@ -20,6 +20,8 @@
 <!-- npu="910" id6 -->
 - <term>Atlas训练系列产品</term>：不支持
 <!-- end id6 -->
+- <term>KirinX90处理器系列产品</term>：支持
+- <term>Kirin9030处理器系列产品</term>：支持
 
 ## 功能说明
 
@@ -228,6 +230,7 @@ aclnnStatus aclnnHeaviside(
 
 ## 约束说明
 
+- <term>KirinX90处理器系列产品</term>、<term>Kirin9030处理器系列产品</term>：不支持BFLOAT16。
 - 确定性计算：
   - aclnnHeaviside默认确定性实现。
 

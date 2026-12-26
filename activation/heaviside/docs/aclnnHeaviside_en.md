@@ -22,6 +22,8 @@
 <!-- npu="910" id6 -->
 - <term>Atlas training products</term>: Not supported
 <!-- end id6 -->
+- <term>KirinX90 processor series products</term>: Supported
+- <term>Kirin9030 processor series products</term>: Supported
 
 ## Function
 
@@ -227,6 +229,7 @@ aclnnStatus aclnnHeaviside(
 
 ## Constraints
 
+- <term>KirinX90 processor series products</term> and <term>Kirin9030 processor series products</term>: BFLOAT16 is not supported.
 - Deterministic computation:
   - aclnnHeaviside defaults to a deterministic implementation.
 
