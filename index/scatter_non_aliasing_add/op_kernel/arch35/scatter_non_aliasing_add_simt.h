@@ -102,11 +102,25 @@ __simt_vf__ __aicore__ __launch_bounds__(THREADS<IDX_T>) inline void OpScatterAd
 }
 
 constexpr uint32_t ATOMIC_THREADS = 512;
+constexpr uint32_t ATOMIC_CACHE_SIZE = 4096;
+constexpr uint32_t ATOMIC_CACHE_MASK = ATOMIC_CACHE_SIZE - 1;
+
+__simt_callee__ inline uint32_t AtomicCacheHash(uint32_t key)
+{
+    uint32_t hash = key;
+    hash ^= hash >> 16;
+    hash *= 0x7feb352dU;
+    hash ^= hash >> 15;
+    hash *= 0x846ca68bU;
+    hash ^= hash >> 16;
+    return hash;
+}
 
 template <typename T, typename IndexT>
 __simt_vf__ __aicore__ __launch_bounds__(ATOMIC_THREADS) inline void OpScatterAtomicSimtKernel(
-    int32_t K, int64_t totalElements, int64_t totalScatters, int64_t perCoreRows, __ubuf__ int64_t* stridesUb,
-    __gm__ IndexT* indices, __gm__ T* updates, __gm__ T* y)
+    int32_t K, int64_t totalSlots, int64_t updateDataNum, int64_t totalScatters, int64_t perCoreRows, uint32_t useCache,
+    __ubuf__ int64_t* stridesUb, __ubuf__ int32_t* cacheKeys, __ubuf__ uint32_t* cacheVals, __gm__ IndexT* indices,
+    __gm__ T* updates, __gm__ T* y)
 {
     int64_t start = static_cast<int64_t>(blockIdx.x) * perCoreRows;
     if (start >= totalScatters) {
@@ -116,14 +130,75 @@ __simt_vf__ __aicore__ __launch_bounds__(ATOMIC_THREADS) inline void OpScatterAt
     if (end > totalScatters) {
         end = totalScatters;
     }
+    if (useCache != 0) {
+        for (uint32_t p = static_cast<uint32_t>(threadIdx.x); p < ATOMIC_CACHE_SIZE;
+             p += static_cast<uint32_t>(blockDim.x)) {
+            cacheKeys[p] = -1;
+            cacheVals[p] = 0U;
+        }
+        asc_syncthreads();
+    }
     for (int64_t r = start + static_cast<int64_t>(threadIdx.x); r < end; r += static_cast<int64_t>(blockDim.x)) {
         int64_t slot = 0;
         const int64_t base = r * static_cast<int64_t>(K);
         for (int32_t k = 0; k < K; ++k) {
             slot += static_cast<int64_t>(indices[base + k]) * stridesUb[k];
         }
-        if (slot >= 0 && slot < totalElements) {
-            asc_atomic_add(y + slot, updates[r]);
+        if (slot >= 0 && slot < totalSlots) {
+            const int64_t dstBase = slot * updateDataNum;
+            const int64_t srcBase = r * updateDataNum;
+            for (int64_t d = 0; d < updateDataNum; ++d) {
+                const int64_t key = dstBase + d;
+                const T updateVal = updates[srcBase + d];
+                bool cached = false;
+                if (useCache != 0) {
+                    const int32_t key32 = static_cast<int32_t>(key);
+                    uint32_t idx = AtomicCacheHash(static_cast<uint32_t>(key32)) & ATOMIC_CACHE_MASK;
+                    for (uint32_t probe = 0; probe < 8U; ++probe) {
+                        const int32_t old = asc_atomic_cas(cacheKeys + idx, -1, key32);
+                        if (old == -1 || old == key32) {
+                            if constexpr (IsSameType<T, int32_t>::value) {
+                                asc_atomic_add(reinterpret_cast<__ubuf__ int32_t*>(cacheVals) + idx, updateVal);
+                            } else {
+                                asc_atomic_add(reinterpret_cast<__ubuf__ float*>(cacheVals) + idx,
+                                               static_cast<float>(updateVal));
+                            }
+                            cached = true;
+                            break;
+                        }
+                        idx = (idx + 1U) & ATOMIC_CACHE_MASK;
+                    }
+                }
+                if (!cached) {
+                    asc_atomic_add(y + key, updateVal);
+                }
+            }
+        }
+    }
+    if (useCache != 0) {
+        asc_syncthreads();
+        for (uint32_t p = static_cast<uint32_t>(threadIdx.x); p < ATOMIC_CACHE_SIZE;
+             p += static_cast<uint32_t>(blockDim.x)) {
+            const int32_t key = cacheKeys[p];
+            if (key < 0) {
+                continue;
+            }
+            if constexpr (IsSameType<T, int32_t>::value) {
+                const int32_t val = reinterpret_cast<__ubuf__ int32_t*>(cacheVals)[p];
+                if (val != 0) {
+                    asc_atomic_add(reinterpret_cast<__gm__ int32_t*>(y) + key, val);
+                }
+            } else if constexpr (IsSameType<T, half>::value) {
+                const float val = reinterpret_cast<__ubuf__ float*>(cacheVals)[p];
+                if (val != 0.0F) {
+                    asc_atomic_add(reinterpret_cast<__gm__ half*>(y) + key, static_cast<half>(val));
+                }
+            } else {
+                const float val = reinterpret_cast<__ubuf__ float*>(cacheVals)[p];
+                if (val != 0.0F) {
+                    asc_atomic_add(y + key, val);
+                }
+            }
         }
     }
 }
@@ -180,10 +255,15 @@ __aicore__ inline void ProcessAtomic(GM_ADDR x, GM_ADDR indices, GM_ADDR updates
 {
     LocalMemAllocator<AscendC::Hardware::UB> ubAlloc;
     constexpr uint32_t STRIDES_UB_WORDS = MAX_STRIDES * sizeof(int64_t) / sizeof(uint32_t);
+    constexpr uint32_t CACHE_WORDS = 2U * ATOMIC_CACHE_SIZE;
     auto stridesRaw = ubAlloc.Alloc<uint32_t>(STRIDES_UB_WORDS);
+    auto cacheRaw = ubAlloc.Alloc<uint32_t>(CACHE_WORDS);
     __ubuf__ int64_t* stridesUb = (__ubuf__ int64_t*)stridesRaw.GetPhyAddr();
+    __ubuf__ int32_t* cacheKeys = (__ubuf__ int32_t*)cacheRaw.GetPhyAddr();
+    __ubuf__ uint32_t* cacheVals = (__ubuf__ uint32_t*)cacheRaw[ATOMIC_CACHE_SIZE].GetPhyAddr();
+    const int64_t updateDataNum = tilingData.updateDataNum;
     for (int32_t k = 0; k < MAX_STRIDES; k++) {
-        stridesUb[k] = tilingData.strides[k];
+        stridesUb[k] = tilingData.strides[k] / updateDataNum;
     }
     DataSyncBarrier<MemDsbT::UB>();
     __gm__ T* xGm = (__gm__ T*)x;
@@ -203,9 +283,11 @@ __aicore__ inline void ProcessAtomic(GM_ADDR x, GM_ADDR indices, GM_ADDR updates
     AscendC::SyncAll();
     const int64_t blockNum = static_cast<int64_t>(GetBlockNum());
     const int64_t perCoreRows = (tilingData.totalScatters + blockNum - 1) / blockNum;
-    asc_vf_call<OpScatterAtomicSimtKernel<T, IndexT>>(dim3(ATOMIC_THREADS), tilingData.K, tilingData.totalElements,
-                                                      tilingData.totalScatters, perCoreRows, stridesUb, indicesGm,
-                                                      updatesGm, yGm);
+    const int64_t totalSlots = tilingData.totalElements / updateDataNum;
+    const uint32_t useCache = tilingData.totalElements <= static_cast<int64_t>(INT32_MAX) ? 1U : 0U;
+    asc_vf_call<OpScatterAtomicSimtKernel<T, IndexT>>(dim3(ATOMIC_THREADS), tilingData.K, totalSlots, updateDataNum,
+                                                      tilingData.totalScatters, perCoreRows, useCache, stridesUb,
+                                                      cacheKeys, cacheVals, indicesGm, updatesGm, yGm);
 }
 
 template <typename T, typename IndexT>

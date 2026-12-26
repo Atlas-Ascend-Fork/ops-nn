@@ -338,8 +338,9 @@ static ge::graphStatus ScatterNonAliasingAddTilingFunc(gert::TilingContext* cont
                                                      colCoreNum);
     int32_t simtAtomicMode = 0;
     const int64_t int32Max = static_cast<int64_t>(std::numeric_limits<int32_t>::max());
-    if (colSplitMode == 0 && updateDataNum == 1 && totalScatters >= SCATTER_ATOMIC_MIN_SCATTERS &&
-        totalScatters <= int32Max && K > 0 && totalScatters <= int32Max / static_cast<int64_t>(K) &&
+    if (colSplitMode == 0 && updateDataNum >= 1 && updateDataNum <= SCATTER_ATOMIC_MAX_AFTER_AXIS &&
+        totalScatters >= SCATTER_ATOMIC_MIN_SCATTERS && totalScatters <= int32Max && K > 0 &&
+        totalScatters <= int32Max / static_cast<int64_t>(K) && totalScatters <= int32Max / updateDataNum &&
         ubSize > DCACHE_SIZE) {
         auto xDesc = context->GetInputDesc(0);
         if (xDesc != nullptr) {

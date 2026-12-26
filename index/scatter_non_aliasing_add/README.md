@@ -90,7 +90,7 @@ $$
 
 - 主路径采用SIMD实现（DMA数据搬运 + 向量寄存器计算，`op_kernel/arch35/scatter_non_aliasing_add_simd.h`）：按目标slot区间将工作分配给各核，每核独占目标区间内元素、无跨核竞争，按indices原始行序完成散射累加。FLOAT16在片上UB的fp32槽位中累加，回写时一次性舍入为fp16，SIMD路径不使用GM workspace；FLOAT/INT32直接在输出上累加。
 - 保留SIMT实现作为托底路径（`op_kernel/arch35/scatter_non_aliasing_add_simt.h`）：当需要64位偏移（总元素数、每核元素数、散射条数N、每行更新元素数，或N×K、N×每行更新元素数超出INT32范围）或平台UB容量小于160KB时，tiling自动切换为SIMT执行。
-- 当afterAxis=1（每行仅1个元素）且散射行数N≥65536时，采用SIMT原子累加路径（x→y拷贝 + SyncAll + 按update行分核的asc_atomic_add），避免海量小行逐行DMA与同步开销。
+- 当afterAxis≤64且散射行数N≥65536时，采用SIMT原子累加路径（x→y拷贝 + SyncAll + 按update行分核的asc_atomic_add），避免海量小行逐行DMA与同步开销。
 
 ## 调用说明
 

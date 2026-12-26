@@ -16,8 +16,9 @@ constexpr int32_t MAX_STRIDES = 8;
 // Kernel execution mode stored in ScatterNonAliasingAddTilingData::execMode.
 constexpr int32_t SCATTER_EXEC_SIMD = 0;        // primary SIMD (DMA + vector) path
 constexpr int32_t SCATTER_EXEC_SIMT = 1;        // fallback SIMT path
-constexpr int32_t SCATTER_EXEC_SIMT_ATOMIC = 2; // SIMT atomic-update path for afterAxis==1 */
+constexpr int32_t SCATTER_EXEC_SIMT_ATOMIC = 2; // SIMT atomic-update path for small afterAxis
 constexpr int64_t SCATTER_ATOMIC_MIN_SCATTERS = 65536;
+constexpr int64_t SCATTER_ATOMIC_MAX_AFTER_AXIS = 64;
 
 // UB-resident accumulator path budget constants shared by host tiling and kernel.
 constexpr uint32_t SCATTER_RESIDENT_STAGING_BYTES = 48U * 1024U;
