@@ -34,6 +34,8 @@ __input__ = {
 
 def _fix_global_logits_max_numpy(logits, gmax):
     """numpy in-place: gmax[i] = max(gmax[i], max_j(logits[i,j]))"""
+    if logits.size == 0 or gmax.size == 0:
+        return gmax
     per_row_max = logits.max(axis=-1, keepdims=False)
     np.maximum(gmax, per_row_max, out=gmax)
     return gmax
@@ -43,8 +45,27 @@ def _fix_global_logits_max_torch(logits, gmax):
     """torch in-place: gmax[i] = max(gmax[i], max_j(logits[i,j]))"""
     import torch
 
+    if logits.numel() == 0 or gmax.numel() == 0:
+        return gmax
     local_max = torch.max(logits, dim=-1, keepdim=False).values
-    torch.max(gmax, local_max, out=gmax)
+    bcast_dims = [
+        i for i, (s, n) in enumerate(zip(gmax.stride(), gmax.shape)) if s == 0 and n > 1
+    ]
+    if bcast_dims:
+        reduced = local_max
+        for d in bcast_dims:
+            reduced = torch.max(reduced, dim=d, keepdim=True).values
+        idx = tuple(
+            slice(0, 1) if i in bcast_dims else slice(None) for i in range(gmax.ndim)
+        )
+        target_slice = gmax[idx]
+        torch.max(target_slice, reduced, out=target_slice)
+        return gmax
+    try:
+        torch.max(gmax, local_max, out=gmax)
+    except RuntimeError:
+        max_val = torch.maximum(gmax.max(), local_max.max())
+        gmax.fill_(max_val.item())
     return gmax
 
 
@@ -78,26 +99,9 @@ def aclnn_cross_entropy_sum_exp_and_index_logit_inputs(
     targetMaskOut,
     **kwargs,
 ):
-    """ACLNN 模式 input 插件。
-
-    参数顺序与 aclnnCrossEntropySumExpAndIndexLogitGetWorkspaceSize 一致
-    （不含 workspaceSize/executor）。
-    注意：aclnn 模式的 _call_custom_input 不消费返回值，必须 in-place 修改传入的
-    torch.Tensor 才能生效。
-    """
+    """ACLNN 模式 input 插件：就地修正 globalLogitsMax，返回 None 表示原地修改。"""
     _fix_global_logits_max_torch(vocabParallelLogits, globalLogitsMax)
-    return (
-        vocabParallelLogits,
-        target,
-        globalLogitsMax,
-        vocabStartIndex,
-        vocabEndIndex,
-        predictedLogitsOut,
-        sumExpLogitsOut,
-        expLogitsOut,
-        targetOffsetOut,
-        targetMaskOut,
-    )
+    return None
 
 
 def e2e_cross_entropy_sum_exp_and_index_logit_inputs(
@@ -108,17 +112,6 @@ def e2e_cross_entropy_sum_exp_and_index_logit_inputs(
     vocab_end_index,
     **kwargs,
 ):
-    """E2E 模式 input 插件。
-
-    参数顺序与 torch.ops.cann_ops_nn.cross_entropy_sum_exp_and_index_logit 一致。
-    注意：e2e 模式的 input 插件不消费返回值，必须 in-place 修改传入的
-    torch.Tensor 才能生效。
-    """
+    """E2E 模式 input 插件：就地修正 global_logits_max，返回 None 表示原地修改。"""
     _fix_global_logits_max_torch(vocab_parallel_logits, global_logits_max)
-    return (
-        vocab_parallel_logits,
-        target,
-        global_logits_max,
-        vocab_start_index,
-        vocab_end_index,
-    )
+    return None

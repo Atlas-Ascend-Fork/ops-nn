@@ -34,6 +34,8 @@ __input__ = {
 
 def _fix_global_logits_max_numpy(logits, gmax):
     """numpy in-place: gmax[i] = max(gmax[i], max_j(logits[i,j]))"""
+    if logits.size == 0 or gmax.size == 0:
+        return gmax
     per_row_max = logits.max(axis=-1, keepdims=False)
     np.maximum(gmax, per_row_max, out=gmax)
     return gmax
@@ -43,8 +45,27 @@ def _fix_global_logits_max_torch(logits, gmax):
     """torch in-place: gmax[i] = max(gmax[i], max_j(logits[i,j]))"""
     import torch
 
+    if logits.numel() == 0 or gmax.numel() == 0:
+        return gmax
     local_max = torch.max(logits, dim=-1, keepdim=False).values
-    torch.max(gmax, local_max, out=gmax)
+    bcast_dims = [
+        i for i, (s, n) in enumerate(zip(gmax.stride(), gmax.shape)) if s == 0 and n > 1
+    ]
+    if bcast_dims:
+        reduced = local_max
+        for d in bcast_dims:
+            reduced = torch.max(reduced, dim=d, keepdim=True).values
+        idx = tuple(
+            slice(0, 1) if i in bcast_dims else slice(None) for i in range(gmax.ndim)
+        )
+        target_slice = gmax[idx]
+        torch.max(target_slice, reduced, out=target_slice)
+        return gmax
+    try:
+        torch.max(gmax, local_max, out=gmax)
+    except RuntimeError:
+        max_val = torch.maximum(gmax.max(), local_max.max())
+        gmax.fill_(max_val.item())
     return gmax
 
 
@@ -73,13 +94,9 @@ def aclnn_inplace_cross_entropy_sum_exp_and_index_logit_inputs(
     targetMaskOut,
     **kwargs,
 ):
-    """aclnn 输入插件：就地修正 global_logits_max。
-
-    TTK 会消费返回值并按"输入张量槽"（纯输出槽除外）回写，因此返回修正后的
-    输入元组（与 dump/golden 共享同一 storage）。
-    """
+    """aclnn 输入插件：就地修正 globalLogitsMax，返回 None 表示原地修改。"""
     _fix_global_logits_max_torch(vocabParallelLogits, globalLogitsMax)
-    return (vocabParallelLogits, target, globalLogitsMax)
+    return None
 
 
 def e2e_inplace_cross_entropy_sum_exp_and_index_logit_inputs(
@@ -90,11 +107,6 @@ def e2e_inplace_cross_entropy_sum_exp_and_index_logit_inputs(
     vocab_end_index,
     **kwargs,
 ):
+    """E2E 模式 input 插件：就地修正 global_logits_max，返回 None 表示原地修改。"""
     _fix_global_logits_max_torch(vocab_parallel_logits, global_logits_max)
-    return (
-        vocab_parallel_logits,
-        target,
-        global_logits_max,
-        vocab_start_index,
-        vocab_end_index,
-    )
+    return None
