@@ -23,19 +23,18 @@
   - $qMin = narrow\_range ? 1 : 0$
   - $qMax = 2^{num\_bits} - 1$
   - $scale = (max - min) / (qMax - qMin)$
-  - $invScale = (qMax - qMin) / (max - min)$（独立除法计算，不复用 $1/scale$）
   - $nudgedZeroPoint = round(qMin - min / scale)$，裁剪至 $[qMin, qMax]$
   - $nudgedMin = (qMin - nudgedZeroPoint) \times scale$
   - $nudgedMax = (qMax - nudgedZeroPoint) \times scale$
 
-  **前向计算（kernel端）：**
+  **前向计算（kernel端，浮点运算顺序与 TensorFlow 参考实现一致，其中除法为正确舍入的除法）：**
 
   $$
   clamped = clamp(x, nudgedMin, nudgedMax)
   $$
 
   $$
-  y = floor(clamped \times invScale + 0.5) \times scale
+  y = floor((clamped - nudgedMin) / scale - (nudgedZeroPoint - qMin) + 0.5) \times scale
   $$
 
   - 当 $min == max$ 时，输出全零（退化处理）。

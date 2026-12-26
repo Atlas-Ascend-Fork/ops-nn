@@ -29,7 +29,16 @@
  *     - Loop over column tiles: CopyInX → Compute(clamp→round→dequant) → CopyOutY
  *
  *   Compute (register-level intrinsics, CAST_FLOOR for round-half-up):
- *     y = floor(clamp(x, nmin, nmax) * invScale + 0.5) * scale
+ *     y = floor((clamp(x, nmin, nmax) - nmin) / scale - quantZero + 0.5) * scale
+ *
+ * The float operations above and their order follow the TensorFlow reference
+ * (FakeQuantWithMinMaxVarsFunctor) exactly, so that the kernel is bit-wise
+ * consistent with it. In particular the quotient has to be a correctly
+ * rounded IEEE 754 division: multiplying by 255/(max-min) instead (or using
+ * the default 1-ulp Div) shifts elements that sit on a rounding boundary by
+ * one quantization step. The quotient is evaluated with the Markstein
+ * sequence (r = RN(1/scale), q0 = RN(s*r), e = s - q0*scale and q = q0 + e*r,
+ * both fused), which is correctly rounded and much cheaper than the 0-ulp Div.
  *
  * Quantization params are loaded from GM scalar inputs (NOT from TilingData).
  * Nudge computation happens on-device from raw min/max scalar tensors.
@@ -103,6 +112,9 @@ private:
     float invScale_ = 0.0f;
     float nmin_ = 0.0f;
     float nmax_ = 0.0f;
+    float quantZero_ = 0.0f;
+    float rcpScale_ = 0.0f;
+    float negScale_ = 0.0f;
     bool allZeros_ = false;
 
     // Attrs needed for nudge computation
@@ -217,7 +229,8 @@ __aicore__ inline void FakeQuantWithMinMaxVars<BUFFER_MODE>::Compute(int64_t cur
         __VEC_SCOPE__
         {
             AscendC::Reg::RegTensor<float> vregX, vregY;
-            AscendC::Reg::RegTensor<float> vregNmin, vregNmax, vregScale, vregInvScale, vregHalf;
+            AscendC::Reg::RegTensor<float> vregNmin, vregNmax, vregScale, vregRcpScale, vregNegScale;
+            AscendC::Reg::RegTensor<float> vregHalfShift, vregQ, vregE;
             AscendC::Reg::RegTensor<int32_t> vregI32;
             AscendC::Reg::MaskReg vmaskCmp;
             AscendC::Reg::MaskReg mask = AscendC::Reg::CreateMask<float>();
@@ -225,8 +238,9 @@ __aicore__ inline void FakeQuantWithMinMaxVars<BUFFER_MODE>::Compute(int64_t cur
             AscendC::Reg::Duplicate<float>(vregNmin, nmin_);
             AscendC::Reg::Duplicate<float>(vregNmax, nmax_);
             AscendC::Reg::Duplicate<float>(vregScale, scale_);
-            AscendC::Reg::Duplicate<float>(vregInvScale, invScale_);
-            AscendC::Reg::Duplicate<float>(vregHalf, 0.5f);
+            AscendC::Reg::Duplicate<float>(vregRcpScale, rcpScale_);
+            AscendC::Reg::Duplicate<float>(vregNegScale, negScale_);
+            AscendC::Reg::Duplicate<float>(vregHalfShift, 0.5f - quantZero_);
 
             uint32_t count = static_cast<uint32_t>(currentNum);
             uint16_t vfLoopNum = (count + VL - 1) / VL;
@@ -241,9 +255,16 @@ __aicore__ inline void FakeQuantWithMinMaxVars<BUFFER_MODE>::Compute(int64_t cur
                 AscendC::Reg::Compare<float, AscendC::CMPMODE::LE>(vmaskCmp, vregX, vregNmax, mask);
                 AscendC::Reg::Select<float>(vregX, vregX, vregNmax, vmaskCmp);
 
-                // y = floor(clamp(x, nmin, nmax) * invScale + 0.5) * scale
-                AscendC::Reg::Mul(vregX, vregX, vregInvScale, mask);
-                AscendC::Reg::Add<float, AscendC::Reg::MaskMergeMode::ZEROING>(vregX, vregX, vregHalf, mask);
+                // y = floor((clamp(x, nmin, nmax) - nmin) / scale - quantZero + 0.5) * scale
+                // s / scale is a correctly rounded division (see the file comment): vregQ = q0,
+                // vregE = e, then vregQ = q.
+                AscendC::Reg::Sub<float, AscendC::Reg::MaskMergeMode::ZEROING>(vregE, vregX, vregNmin, mask);
+                AscendC::Reg::Mul(vregQ, vregE, vregRcpScale, mask);
+                AscendC::Reg::MulAddDst<float, AscendC::Reg::MaskMergeMode::ZEROING>(vregE, vregQ, vregNegScale, mask);
+                AscendC::Reg::MulAddDst<float, AscendC::Reg::MaskMergeMode::ZEROING>(vregQ, vregE, vregRcpScale, mask);
+                // t1 - quantZero is exact (quantZero is an integer), so the reference rounds
+                // t1 - quantZero + 0.5 once: the same as adding the exact constant 0.5 - quantZero.
+                AscendC::Reg::Add<float, AscendC::Reg::MaskMergeMode::ZEROING>(vregX, vregQ, vregHalfShift, mask);
                 AscendC::Reg::Cast<int32_t, float, CAST_TRAIT_FP32_TO_INT32_FLOOR>(vregI32, vregX, mask);
                 AscendC::Reg::Cast<float, int32_t, CAST_TRAIT_INT32_TO_FP32>(vregY, vregI32, mask);
                 AscendC::Reg::Mul(vregY, vregY, vregScale, mask);
@@ -295,6 +316,11 @@ __aicore__ inline void FakeQuantWithMinMaxVars<BUFFER_MODE>::Process()
         invScale_ = invNudgeScale;
         nmin_ = (static_cast<float>(quantMin) - nzp) * nudgeScale;
         nmax_ = (static_cast<float>(quantMax) - nzp) * nudgeScale;
+        // Same expression as the reference: floor(-nmin * invScale + 0.5). The value is never
+        // negative, so truncation is floor.
+        quantZero_ = static_cast<float>(static_cast<int32_t>(-nmin_ * invScale_ + 0.5f));
+        rcpScale_ = 1.0f / nudgeScale;
+        negScale_ = -nudgeScale;
     }
 
     inQueueScale.FreeTensor(minLocal);

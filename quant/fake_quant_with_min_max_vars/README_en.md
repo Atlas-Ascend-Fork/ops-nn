@@ -25,19 +25,18 @@ English | [简体中文](./README.md)
   - $qMin = narrow\_range ? 1 : 0$
   - $qMax = 2^{num\_bits} - 1$
   - $scale = (max - min) / (qMax - qMin)$
-  - $invScale = (qMax - qMin) / (max - min)$ (computed by an independent division, not reusing $1/scale$)
   - $nudgedZeroPoint = round(qMin - min / scale)$, clamped to $[qMin, qMax]$
   - $nudgedMin = (qMin - nudgedZeroPoint) \times scale$
   - $nudgedMax = (qMax - nudgedZeroPoint) \times scale$
 
-  **Forward computation (kernel side):**
+  **Forward computation (kernel side; the floating-point operation order follows the TensorFlow reference implementation and the division is correctly rounded):**
 
   $$
   clamped = clamp(x, nudgedMin, nudgedMax)
   $$
 
   $$
-  y = floor(clamped \times invScale + 0.5) \times scale
+  y = floor((clamped - nudgedMin) / scale - (nudgedZeroPoint - qMin) + 0.5) \times scale
   $$
 
   - When $min == max$, the output is all zeros (degenerate processing).

@@ -27,7 +27,9 @@
     round-half-away-from-zero；负数 0.5 边界处 1 量化级别偏移。故 golden 用 torch 小算子
     拼接，与 kernel 计算链逐行对齐：
     * Nudge zp: round-half-away（与 TF 一致，DESIGN §6 表「Nudge zero point」）
-    * 元素级量化: round-half-up = floor(x+0.5)（对齐 kernel CAST_FLOOR，DESIGN §7）
+    * 元素级量化: 先做正确舍入除法 (clamped - nudgedMin) / scale，再 round-half-up =
+      floor(q - quantZero + 0.5)，quantZero = nudgedZeroPoint - qMin；浮点运算顺序与
+      kernel 及 TF 参考实现一致
     * 退化: min==max → 输出全零（DESIGN §7.4）
   - dtype 仅 float32（spec.yaml supported_combinations）。
   - 精度标准: cross_check L1（mare≤5 / mere≤1.5 / rmse≤1.5）。
@@ -84,10 +86,12 @@ def _nudge(min_v, max_v, num_bits, narrow_range):
 
 
 def _forward(x, min_v, max_v, num_bits, narrow_range):
-    """前向：Nudge → clamp → round-half-up 量化 → 乘 scale 反量化.
+    """前向：Nudge → clamp → 正确舍入除法 → round-half-up 量化 → 乘 scale 反量化.
 
     退化（DESIGN §7.4）：min==max → 输出全零。
-    元素级量化用 round-half-up = floor(x+0.5)（对齐 kernel CAST_FLOOR，DESIGN §6/§7）。
+    逐元素浮点运算顺序与 kernel 及 TF 参考实现（FakeQuantWithMinMaxVarsFunctor）一致：
+    先除以 scale（正确舍入的除法），再减 quantZero（等于 nudgedZeroPoint - qMin）、
+    加 0.5 后 floor（round-half-up）。
     """
     import torch
 
@@ -98,8 +102,10 @@ def _forward(x, min_v, max_v, num_bits, narrow_range):
         return torch.zeros_like(x)
     nudged_min, nudged_max, scale, inv_scale = nudge
     clamped = torch.clamp(x, nudged_min, nudged_max)
-    # round-half-up: floor(x + 0.5)
-    y = torch.floor(clamped * inv_scale + 0.5) * scale
+    # quant_zero 等于 nudgedZeroPoint - q_min
+    quant_zero = math.floor(-nudged_min * float(inv_scale) + 0.5)
+    # 正确舍入除法后再 round-half-up: floor(x + 0.5)
+    y = torch.floor((clamped - nudged_min) / scale - quant_zero + 0.5) * scale
     return y
 
 
