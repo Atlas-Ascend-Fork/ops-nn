@@ -88,7 +88,7 @@ ge::Status MatmulV2QuantProcessFusionPass::Run(ge::GraphPtr& graph, ge::CustomPa
         return ge::GRAPH_NOT_CHANGED;
     }
     bool changed = false;
-    for (auto cube : graph->GetAllNodes()) {
+    for (auto cube : graph->GetDirectNode()) {
         auto cubeNode = std::make_shared<ge::GNode>(cube);
         if (!HasType(cubeNode, kOpTypeMatMulV2)) {
             continue;
