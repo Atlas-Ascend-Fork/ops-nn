@@ -174,7 +174,7 @@ __aicore__ inline int64_t IndexSimd<INDICES_T>::GetSelfIndex(uint64_t (&shapeI)[
                 INDICES_T index = GetIndexForI(j, shapeI[i]);
                 index = index < 0 ? index + tilingData_->mergeInputShape[tilingData_->indicesToInput[j]] : index;
                 indexToInputDim[tilingData_->indicesToInput[j]] = index;
-                if (index < 0 || index > tilingData_->mergeInputShape[tilingData_->indicesToInput[j]]) {
+                if (index < 0 || index >= tilingData_->mergeInputShape[tilingData_->indicesToInput[j]]) {
                     isIndicesValid_ = false;
                 }
             }
