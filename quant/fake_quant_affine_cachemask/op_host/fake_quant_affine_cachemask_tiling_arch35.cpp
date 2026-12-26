@@ -45,12 +45,14 @@ using Ops::Base::FloorDiv;
 // ---------- 常量 ----------
 constexpr uint32_t WS_SYS_SIZE = 0U;
 constexpr size_t WORKSPACE_NUM = 1;
-constexpr int64_t RESERVED_UB = 4096; // 给 stack / event / SPR / 中间小 buf
-constexpr int64_t BUFF_NUM = 2;       // 双缓冲
-constexpr int64_t CACHE_LINE = 128;   // arch35
-constexpr int64_t BLOCK_SIZE = 32;    // DMA 最小对齐单元
-constexpr int64_t VL_BYTES = 256;     // VECTOR_REG_WIDTH (arch3510)
-constexpr int64_t PC_NDDMA_THR = 32;  // dim1 < 32B 时 PC → PC_NDDMA
+constexpr int64_t RESERVED_UB = 4096;        // legacy 路径预留（stack / event / SPR / 中间小 buf）
+constexpr int64_t PACKED_RESERVED_UB = 8192; // packed 路径预留（含 InitOutput 突发上限与 API 临时 buffer）
+constexpr int64_t PACKED_EXTRA_SLACK = 2048; // packed 预算保守余量
+constexpr int64_t BUFF_NUM = 2;              // 双缓冲
+constexpr int64_t CACHE_LINE = 128;          // arch35
+constexpr int64_t BLOCK_SIZE = 32;           // DMA 最小对齐单元
+constexpr int64_t VL_BYTES = 256;            // VECTOR_REG_WIDTH (arch3510)
+constexpr int64_t PC_NDDMA_THR = 32;         // dim1 < 32B 时 PC → PC_NDDMA
 
 constexpr int64_t MODE_PT = 0;
 constexpr int64_t MODE_PC = 1;
@@ -68,6 +70,63 @@ constexpr int64_t BYTES_X(int64_t xBytes) { return (xBytes + xBytes + 1) * BUFF_
 constexpr int64_t BYTES_INTERMEDIATE = 4 * 6 + 2; // 6 fp32 中间 buf + halfMask(2B/elem)
 constexpr int64_t BYTES_SCALE_ZP_FP32 = 4 + 4;    // PC/PH 行无关 scale + zp
 constexpr int64_t VL_ELEMS = VL_BYTES / 4;        // VF 整寄存器加载对齐粒度（fp32 元素数）
+
+static inline int64_t AlignBytesVL(int64_t bytes) { return ((bytes + VL_BYTES - 1) / VL_BYTES) * VL_BYTES; }
+
+static inline int64_t AlignElemsVL(int64_t elems) { return ((elems + VL_ELEMS - 1) / VL_ELEMS) * VL_ELEMS; }
+
+// PH packed 实际 UB 占用（与 ph.h packed InitBuffer 逐项对齐）
+static inline int64_t PhPackedTileBytes(int64_t rawElems, int64_t xBytes)
+{
+    int64_t elems = AlignElemsVL(rawElems);
+    int64_t xb = AlignBytesVL(elems * xBytes);
+    int64_t mb = AlignBytesVL(elems);
+    int64_t fb = AlignBytesVL(elems * 4);
+    int64_t hb = AlignBytesVL(elems * 2);
+    return 4 * xb + 2 * mb + 3 * fb + hb;
+}
+
+static inline int64_t PhPackedSegBytes(int64_t bn, int64_t xBytes, int64_t zpBytes)
+{
+    int64_t segAlloc = CeilAlign(bn + 2 * VL_ELEMS, VL_ELEMS);
+    int64_t segN = AlignBytesVL(segAlloc * 4);
+    int64_t scaleRaw = AlignBytesVL(CeilAlign(segAlloc, 32 / xBytes) * xBytes);
+    int64_t zpRaw = AlignBytesVL(CeilAlign(segAlloc, 32 / zpBytes) * zpBytes);
+    return 2 * segN + scaleRaw + zpRaw;
+}
+
+static inline int64_t PhPackedTotalBytes(int64_t rawElems, int64_t bn, int64_t xBytes, int64_t zpBytes)
+{
+    return PACKED_RESERVED_UB + PACKED_EXTRA_SLACK + PhPackedTileBytes(rawElems, xBytes) +
+           PhPackedSegBytes(bn, xBytes, zpBytes);
+}
+
+// PC packed 实际 UB 占用（与 pc.h packed InitBuffer 逐项对齐）
+static inline int64_t PcPackedSegBytes(int64_t dim1, int64_t xBytes, int64_t zpBytes)
+{
+    int64_t blAligned = AlignElemsVL(dim1);
+    int64_t scaleRaw = AlignBytesVL(blAligned * xBytes);
+    int64_t zpRaw = AlignBytesVL(blAligned * zpBytes);
+    int64_t fp32B = AlignBytesVL(blAligned * 4);
+    return scaleRaw + zpRaw + 4 * fp32B;
+}
+
+static inline int64_t PcPackedPatBytes(int64_t dim1) { return 4 * dim1 * VL_ELEMS * 4; }
+
+static inline int64_t PcPackedTileBytes(int64_t rawElems, int64_t xBytes)
+{
+    int64_t elems = AlignElemsVL(rawElems);
+    int64_t xb = AlignBytesVL(elems * xBytes);
+    int64_t mb = AlignBytesVL(elems);
+    int64_t fb = AlignBytesVL(elems * 4);
+    int64_t hb = AlignBytesVL(elems * 2);
+    return 4 * xb + 2 * mb + 2 * fb + hb;
+}
+
+static inline int64_t PcPackedFixedBytes(int64_t dim1, int64_t xBytes, int64_t zpBytes)
+{
+    return PACKED_RESERVED_UB + PACKED_EXTRA_SLACK + PcPackedSegBytes(dim1, xBytes, zpBytes) + PcPackedPatBytes(dim1);
+}
 
 // ---------- shape utilities ----------
 static const gert::Shape g_vec_1_shape = {1};
@@ -341,6 +400,8 @@ struct TilingResult {
     int64_t ubAxis = 0;
     int64_t baseN = 1;
     int64_t baseLen = 0;
+    int64_t packedMode = 0;
+    int64_t tileSlices = 1;
 };
 
 // 公用：按 dataCount 与字节模型求 maxBase
@@ -359,17 +420,19 @@ static int64_t CalcMaxBaseLen(int64_t ubSize, int64_t xBytes, bool perChannelLik
     return maxBase;
 }
 
-// 公用：给定 base（行宽），计算还能放多少行
-static int64_t CalcMaxN(int64_t ubSize, int64_t base, int64_t xBytes)
+// 公用：PC 多行批处理按 UB 实际占用求可容纳行数（行宽对齐到 VL）
+// 每行：队列 x/y/mask 双缓冲（BYTES_X）+ m1/m2 fp32 + halfMask(2B)
+// 固定：段级 scale/zp（raw + fp32）+ 段级 scDiv/boost（tmp/qFp32）
+static int64_t CalcPCMaxN(int64_t ubSize, int64_t base, int64_t xBytes, int64_t zpBytes)
 {
-    int64_t bytesPerNRow = base * BYTES_X(xBytes);      // 行相关 × baseN
-    int64_t bytesScaleSeg = base * BYTES_SCALE_ZP_FP32; // 行无关常驻
-    int64_t bytesIntermed = base * BYTES_INTERMEDIATE;  // 中间 buf（按 baseLen）
-    int64_t fixed = RESERVED_UB + bytesScaleSeg + bytesIntermed;
+    int64_t lenAligned = CeilAlign(base, VL_ELEMS);
+    int64_t fixed = RESERVED_UB + 4 * CeilAlign(lenAligned * 4, int64_t(256)) +
+                    CeilAlign(lenAligned * xBytes, int64_t(256)) + CeilAlign(lenAligned * zpBytes, int64_t(256)) + 2048;
+    int64_t perRow = CeilAlign(lenAligned * (BYTES_X(xBytes) + 10), int64_t(256));
     int64_t available = ubSize - fixed;
     if (available <= 0)
         return 1;
-    int64_t maxN = available / bytesPerNRow;
+    int64_t maxN = available / perRow;
     if (maxN < 1)
         maxN = 1;
     return maxN;
@@ -425,7 +488,8 @@ static TilingResult CalcPTTiling(int64_t dim1, int64_t coreNum, int64_t ubSize, 
 // ---------- PC Tiling ----------
 //   blockAxis ∈ {0, 1}（二路竞争）；ubAxis ∈ {0, 1}；baseN ∈ {1, maxN}
 //   blockAxis=0 切合轴（行）；blockAxis=1 切尾轴（列，按 cacheLine 块）
-static TilingResult CalcPCTiling(int64_t dim0, int64_t dim1, int64_t coreNum, int64_t ubSize, int64_t xBytes)
+static TilingResult CalcPCTiling(int64_t dim0, int64_t dim1, int64_t coreNum, int64_t ubSize, int64_t xBytes,
+                                 int64_t zpBytes)
 {
     TilingResult r;
     r.mode = MODE_PC;
@@ -458,6 +522,35 @@ static TilingResult CalcPCTiling(int64_t dim0, int64_t dim1, int64_t coreNum, in
         r.blockTailFactor = r.blockFactor;
     r.blockUnion = 1;
 
+    // packed 路径：blockAxis==0 且 dim1 小（<=MAX）时单 burst 多行扁平向量化
+    if (r.blockAxis == 0 && dim1 > 0 && dim1 <= FQAC_PC_PACKED_MAX_D1) {
+        int64_t maxCap = FQAC_PC_PACKED_TILE_ELEM_CAP / dim1;
+        int64_t maxN = std::min(r.blockFactor, maxCap);
+        if (maxN >= 1) {
+            int64_t fixed = PcPackedFixedBytes(dim1, xBytes, zpBytes);
+            int64_t lo = 1;
+            int64_t hi = maxN;
+            int64_t best = 0;
+            while (lo <= hi) {
+                int64_t mid = lo + (hi - lo) / 2;
+                if (fixed + PcPackedTileBytes(mid * dim1, xBytes) <= ubSize) {
+                    best = mid;
+                    lo = mid + 1;
+                } else {
+                    hi = mid - 1;
+                }
+            }
+            if (best >= 1) {
+                r.ubAxis = 0;
+                r.baseN = best;
+                r.baseLen = dim1;
+                r.packedMode = 2;
+                r.tileSlices = 1;
+                return r;
+            }
+        }
+    }
+
     // UB 二选一（baseLen 对齐到 VL，保证 VF 整寄存器加载不越界）
     int64_t tileAlign = TileAlignElems(cacheLineElems);
     int64_t maxBase = FloorAlign(CalcMaxBaseLen(ubSize, xBytes, /*perChannelLike=*/true), tileAlign);
@@ -468,7 +561,7 @@ static TilingResult CalcPCTiling(int64_t dim0, int64_t dim1, int64_t coreNum, in
 
     if (blockBase <= maxBase / 2 && blockBase > 0) {
         // 多行模式
-        int64_t maxN = CalcMaxN(ubSize, blockBase, xBytes);
+        int64_t maxN = CalcPCMaxN(ubSize, blockBase, xBytes, zpBytes);
         int64_t blockInner = (r.blockAxis == 0) ? r.blockFactor : dim0;
         r.ubAxis = 0;
         r.baseN = std::min(maxN, blockInner);
@@ -489,11 +582,13 @@ static TilingResult CalcPCTiling(int64_t dim0, int64_t dim1, int64_t coreNum, in
 // ---------- PC → PC_NDDMA 降级 ----------
 //   触发：dim1 < 32B (即 dim1 * xBytes < BLOCK_SIZE) && blockAxis==0
 //   降级行为：mode 改 PC_NDDMA；UB 不做 cacheLine 对齐
-static void DemoteToPCNddma(TilingResult* r, int64_t dim1, int64_t xBytes, int64_t ubSize)
+static void DemoteToPCNddma(TilingResult* r, int64_t dim1, int64_t xBytes, int64_t ubSize, int64_t zpBytes)
 {
     if (!(r->blockAxis == 0 && dim1 * xBytes < PC_NDDMA_THR))
         return;
     r->mode = MODE_PC_NDDMA;
+    if (r->packedMode == 2)
+        return;
     // UB 不对齐 cacheLine（NDDMA 自带跨距），但仍对齐 VL 保证 VF 加载安全
     int64_t vlElems = VL_ELEMS;
     int64_t maxBase = FloorAlign(CalcMaxBaseLen(ubSize, xBytes, /*perChannelLike=*/true), vlElems);
@@ -503,7 +598,7 @@ static void DemoteToPCNddma(TilingResult* r, int64_t dim1, int64_t xBytes, int64
     if (blockBase <= 0)
         blockBase = 1;
     if (blockBase <= maxBase / 2) {
-        int64_t maxN = CalcMaxN(ubSize, blockBase, xBytes);
+        int64_t maxN = CalcPCMaxN(ubSize, blockBase, xBytes, zpBytes);
         int64_t blockInner = r->blockFactor;
         r->ubAxis = 0;
         r->baseN = std::min(maxN, blockInner);
@@ -592,6 +687,88 @@ static inline int64_t PhSegOverheadBytes(int64_t bn, int64_t xBytes, int64_t zpB
 static void CalcPHUbTiling(TilingResult* r, int64_t dim1, int64_t dim2, int64_t ubSize, int64_t xBytes, int64_t zpBytes,
                            int64_t cacheLineElems)
 {
+    // packed 路径：dim2<=MAX 且不切 dim2（blockAxis 0/1）时，按 packed tile 预算选
+    // P1 多 slice 合并（blockAxis0 且整条 dim1 能进 tile）或 P0 单 slice 多行段。
+    if (r->blockAxis != 2 && dim2 > 0 && dim2 <= FQAC_PH_PACKED_MAX_D2 && dim1 > 0) {
+        if (r->blockAxis == 0) {
+            int64_t sliceElems = dim1 * dim2;
+            if (sliceElems > 0 && sliceElems <= FQAC_PH_PACKED_TILE_ELEM_CAP) {
+                int64_t maxM = std::min(FQAC_PH_PACKED_TILE_ELEM_CAP / sliceElems, r->blockFactor);
+                if (maxM >= 1) {
+                    int64_t lo = 1;
+                    int64_t hi = maxM;
+                    int64_t best = 0;
+                    while (lo <= hi) {
+                        int64_t mid = lo + (hi - lo) / 2;
+                        if (PhPackedTotalBytes(mid * sliceElems, dim1, xBytes, zpBytes) <= ubSize) {
+                            best = mid;
+                            lo = mid + 1;
+                        } else {
+                            hi = mid - 1;
+                        }
+                    }
+                    if (best >= 1) {
+                        r->ubAxis = 0;
+                        r->baseN = dim1;
+                        r->baseLen = dim2;
+                        r->packedMode = 1;
+                        r->tileSlices = best;
+                        return;
+                    }
+                }
+            }
+            // 退化：dim1*dim2 超 tile cap 或整条 dim1 预算不足，按 dim1 段切 baseN（单 slice）
+            int64_t maxBn = std::min(dim1, FQAC_PH_PACKED_TILE_ELEM_CAP / dim2);
+            if (maxBn >= 1) {
+                int64_t lo = 1;
+                int64_t hi = maxBn;
+                int64_t best = 0;
+                while (lo <= hi) {
+                    int64_t mid = lo + (hi - lo) / 2;
+                    if (PhPackedTotalBytes(mid * dim2, mid, xBytes, zpBytes) <= ubSize) {
+                        best = mid;
+                        lo = mid + 1;
+                    } else {
+                        hi = mid - 1;
+                    }
+                }
+                if (best >= 1) {
+                    r->ubAxis = (best == dim1) ? 0 : 1;
+                    r->baseN = best;
+                    r->baseLen = dim2;
+                    r->packedMode = 1;
+                    r->tileSlices = 1;
+                    return;
+                }
+            }
+        } else {
+            // blockAxis==1：切 dim1 段，单 slice
+            int64_t maxBn = std::min(r->blockFactor, FQAC_PH_PACKED_TILE_ELEM_CAP / dim2);
+            if (maxBn >= 1) {
+                int64_t lo = 1;
+                int64_t hi = maxBn;
+                int64_t best = 0;
+                while (lo <= hi) {
+                    int64_t mid = lo + (hi - lo) / 2;
+                    if (PhPackedTotalBytes(mid * dim2, mid, xBytes, zpBytes) <= ubSize) {
+                        best = mid;
+                        lo = mid + 1;
+                    } else {
+                        hi = mid - 1;
+                    }
+                }
+                if (best >= 1) {
+                    r->ubAxis = 1;
+                    r->baseN = best;
+                    r->baseLen = dim2;
+                    r->packedMode = 1;
+                    r->tileSlices = 1;
+                    return;
+                }
+            }
+        }
+    }
+
     int64_t shape2 = CeilAlign(dim2, cacheLineElems);
     if (shape2 <= 0)
         shape2 = 1;
@@ -669,10 +846,6 @@ static void CalcPHUbTiling(TilingResult* r, int64_t dim1, int64_t dim2, int64_t 
         r->baseN = 1;
     if (r->baseLen <= 0)
         r->baseLen = tileAlign;
-
-    if ((dim2 * xBytes) % BLOCK_SIZE != 0) {
-        r->baseN = 1;
-    }
 }
 
 static TilingResult CalcPHTiling(int64_t dim0, int64_t dim1, int64_t dim2, int64_t coreNum, int64_t ubSize,
@@ -715,6 +888,8 @@ static void WriteTilingData(FakeQuantAffineCachemaskTilingDataArch35* td, const 
     td->axis = axisNorm;
     td->quantMin = quantMin;
     td->quantMax = quantMax;
+    td->packedMode = r.packedMode;
+    td->tileSlices = r.tileSlices;
 }
 
 static void LogTilingData(gert::TilingContext* context, const FakeQuantAffineCachemaskTilingDataArch35* tiling)
@@ -722,10 +897,11 @@ static void LogTilingData(gert::TilingContext* context, const FakeQuantAffineCac
     OP_LOGI(context->GetNodeName(),
             "FakeQuantAffineCachemask TilingData: numCore=%ld mode=%ld dim0=%ld dim1=%ld dim2=%ld blockAxis=%ld "
             "blockUnion=%ld blockFactor=%ld blockTailFactor=%ld ubAxis=%ld baseN=%ld baseLen=%ld "
-            "hasZeroPoint=%ld axis=%ld quantMin=%ld quantMax=%ld",
+            "hasZeroPoint=%ld axis=%ld quantMin=%ld quantMax=%ld packedMode=%ld tileSlices=%ld",
             tiling->numCore, tiling->mode, tiling->dim0, tiling->dim1, tiling->dim2, tiling->blockAxis,
             tiling->blockUnion, tiling->blockFactor, tiling->blockTailFactor, tiling->ubAxis, tiling->baseN,
-            tiling->baseLen, tiling->hasZeroPoint, tiling->axis, tiling->quantMin, tiling->quantMax);
+            tiling->baseLen, tiling->hasZeroPoint, tiling->axis, tiling->quantMin, tiling->quantMax, tiling->packedMode,
+            tiling->tileSlices);
 }
 
 // ---------- Workspace ----------
@@ -746,8 +922,8 @@ static bool DispatchTiling(int64_t mode, int64_t dim0, int64_t dim1, int64_t dim
             *res = CalcPTTiling(dim1, coreNum, ubSize, xBytes);
             return true;
         case MODE_PC:
-            *res = CalcPCTiling(dim0, dim1, coreNum, ubSize, xBytes);
-            DemoteToPCNddma(res, dim1, xBytes, ubSize);
+            *res = CalcPCTiling(dim0, dim1, coreNum, ubSize, xBytes, zpBytes);
+            DemoteToPCNddma(res, dim1, xBytes, ubSize, zpBytes);
             return true;
         case MODE_PH:
             *res = CalcPHTiling(dim0, dim1, dim2, coreNum, ubSize, xBytes, zpBytes);

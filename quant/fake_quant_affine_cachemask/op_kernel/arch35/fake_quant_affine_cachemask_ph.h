@@ -36,6 +36,8 @@ private:
     __aicore__ inline void CopyOutMaskMulti(int64_t gmMOff, int64_t nRow, int64_t segLen);
 
     __aicore__ inline void FillScaleZpNSeg(int64_t gmSOff, int64_t segN);
+    __aicore__ inline void BuildPackedScaleZp(int64_t segN, int64_t repeat);
+    __aicore__ inline void ComputePacked(int64_t totalElems);
     __aicore__ inline void ComputeMulti(int64_t nRow, int64_t segLen, int64_t scaleBaseOff, int64_t zpBaseOff);
 
 private:
@@ -51,6 +53,8 @@ private:
 
     TBuf<TPosition::VECCALC> m1Fp32Buf_;
     TBuf<TPosition::VECCALC> halfMaskBuf_;
+    TBuf<TPosition::VECCALC> packScaleBuf_;
+    TBuf<TPosition::VECCALC> packZpBuf_;
 
     GlobalTensor<T> inputGMX_;
     GlobalTensor<T> inputGMScale_;
@@ -86,6 +90,12 @@ private:
     // fp32/half 中间 buffer 的分配字节数（清零用）
     int64_t tileBytesFp32_ = 0;
     int64_t tileBytesHalf_ = 0;
+    // packed 路径（dim2<=MAX）：tile 元素数（VL 对齐）、mask 队列字节数
+    int64_t packedMode_ = 0;
+    int64_t tileSlices_ = 1;
+    int64_t tileElems_ = 0;
+    int64_t tileBytesMask_ = 0;
+    bool packed_ = false;
 };
 
 template <typename T, typename ZpT, int HAS_ZP>
@@ -104,6 +114,9 @@ __aicore__ inline void FakeQuantAffineCachemaskPH<T, ZpT, HAS_ZP>::Init(
     dim2_ = td->dim2;
     quantMin_ = td->quantMin;
     quantMax_ = td->quantMax;
+    packedMode_ = td->packedMode;
+    tileSlices_ = (td->tileSlices > 0) ? td->tileSlices : 1;
+    packed_ = (packedMode_ == 1) && (blockAxis_ != 2) && (dim2_ > 0) && (dim2_ <= FQAC_PH_PACKED_MAX_D2);
 
     blockIdx_ = AscendC::GetBlockIdx();
     // 每个 "union" 都有自己的 tail：blockAxis=0 时 blockUnion=1，全局最后一个核 tail；
@@ -150,15 +163,29 @@ __aicore__ inline void FakeQuantAffineCachemaskPH<T, ZpT, HAS_ZP>::Init(
 
     int64_t bn = (baseN_ < 1) ? 1 : baseN_;
     int64_t bl = (baseLen_ < 1) ? 1 : baseLen_;
-    // 对齐到 VL_FP32：VF 无 mask 整寄存器按 256B 加载，tile 须容纳尾段 VL
-    int64_t blAligned = ((bl + VL_FP32 - 1) / VL_FP32) * VL_FP32;
-    int64_t tileElem = bn * blAligned;
-    int64_t tileBytesT = AlignBytesToVL(tileElem * static_cast<int64_t>(sizeof(T)));
+    int64_t tileElem = 0;
+    int64_t tileBytesT = 0;
+    if (packed_) {
+        int64_t rawElems = tileSlices_ * bn * dim2_;
+        if (rawElems <= 0)
+            rawElems = 1;
+        tileElems_ = ((rawElems + VL_FP32 - 1) / VL_FP32) * VL_FP32;
+        tileElem = tileElems_;
+        tileBytesT = AlignBytesToVL(tileElems_ * static_cast<int64_t>(sizeof(T)));
+        tileBytesMask_ = AlignBytesToVL(tileElems_);
+    } else {
+        // 对齐到 VL_FP32：VF 无 mask 整寄存器按 256B 加载，tile 须容纳尾段 VL
+        int64_t blAligned = ((bl + VL_FP32 - 1) / VL_FP32) * VL_FP32;
+        tileElem = bn * blAligned;
+        tileBytesT = AlignBytesToVL(tileElem * static_cast<int64_t>(sizeof(T)));
+        tileElems_ = tileElem;
+        tileBytesMask_ = tileElem;
+    }
     tileAllocElems_ = tileBytesT / static_cast<int64_t>(sizeof(T));
 
     pipe_.InitBuffer(inQueueX_, BUFFER_NUM, tileBytesT);
     pipe_.InitBuffer(outQueueY_, BUFFER_NUM, tileBytesT);
-    pipe_.InitBuffer(outQueueMask_, BUFFER_NUM, tileElem);
+    pipe_.InitBuffer(outQueueMask_, BUFFER_NUM, tileBytesMask_);
 
     // scale/zp 分段加载（按 baseN 维段）：段容量 = CeilAlign(bn + VL, VL)，
     // 每段加载 [gmSOff, gmSOff+segN) 的 32B 对齐 superset；
@@ -190,6 +217,10 @@ __aicore__ inline void FakeQuantAffineCachemaskPH<T, ZpT, HAS_ZP>::Init(
     tileBytesHalf_ = tileBytesHalf;
     pipe_.InitBuffer(m1Fp32Buf_, tileBytesFp32);
     pipe_.InitBuffer(halfMaskBuf_, tileBytesHalf);
+    if (packed_) {
+        pipe_.InitBuffer(packScaleBuf_, tileBytesFp32);
+        pipe_.InitBuffer(packZpBuf_, tileBytesFp32);
+    }
 }
 
 template <typename T, typename ZpT, int HAS_ZP>
@@ -205,11 +236,17 @@ __aicore__ inline void FakeQuantAffineCachemaskPH<T, ZpT, HAS_ZP>::CopyInXMulti(
     AscendC::TEventID evZero = pipe_.template FetchEventID<AscendC::HardEvent::V_MTE2>();
     AscendC::SetFlag<AscendC::HardEvent::V_MTE2>(evZero);
     AscendC::WaitFlag<AscendC::HardEvent::V_MTE2>(evZero);
-    uint32_t blockLenBytes = static_cast<uint32_t>(segLen * sizeof(T));
-    int64_t srcStrideBytes = (dim2_ - segLen) * static_cast<int64_t>(sizeof(T));
-    AscendC::DataCopyExtParams params{static_cast<uint16_t>(nRow), blockLenBytes, srcStrideBytes, 0, 0};
     AscendC::DataCopyPadExtParams<T> pad{false, 0, 0, 0};
-    AscendC::DataCopyPad(xLocal, inputGMX_[gmXOff], params, pad);
+    if (packed_) {
+        // 行连续（segLen==1）：合并为单 burst，UB 侧 packed 落位
+        AscendC::DataCopyExtParams params{1, static_cast<uint32_t>(nRow * segLen * sizeof(T)), 0, 0, 0};
+        AscendC::DataCopyPad(xLocal, inputGMX_[gmXOff], params, pad);
+    } else {
+        uint32_t blockLenBytes = static_cast<uint32_t>(segLen * sizeof(T));
+        int64_t srcStrideBytes = (dim2_ - segLen) * static_cast<int64_t>(sizeof(T));
+        AscendC::DataCopyExtParams params{static_cast<uint16_t>(nRow), blockLenBytes, srcStrideBytes, 0, 0};
+        AscendC::DataCopyPad(xLocal, inputGMX_[gmXOff], params, pad);
+    }
     inQueueX_.EnQue(xLocal);
 }
 
@@ -218,10 +255,15 @@ __aicore__ inline void FakeQuantAffineCachemaskPH<T, ZpT, HAS_ZP>::CopyOutYMulti
                                                                                  int64_t segLen)
 {
     AscendC::LocalTensor<T> yLocal = outQueueY_.template DeQue<T>();
-    uint32_t blockLenBytes = static_cast<uint32_t>(segLen * sizeof(T));
-    int64_t dstStrideBytes = (dim2_ - segLen) * static_cast<int64_t>(sizeof(T));
-    AscendC::DataCopyExtParams params{static_cast<uint16_t>(nRow), blockLenBytes, 0, dstStrideBytes, 0};
-    AscendC::DataCopyPad(outputGMY_[gmYOff], yLocal, params);
+    if (packed_) {
+        AscendC::DataCopyExtParams params{1, static_cast<uint32_t>(nRow * segLen * sizeof(T)), 0, 0, 0};
+        AscendC::DataCopyPad(outputGMY_[gmYOff], yLocal, params);
+    } else {
+        uint32_t blockLenBytes = static_cast<uint32_t>(segLen * sizeof(T));
+        int64_t dstStrideBytes = (dim2_ - segLen) * static_cast<int64_t>(sizeof(T));
+        AscendC::DataCopyExtParams params{static_cast<uint16_t>(nRow), blockLenBytes, 0, dstStrideBytes, 0};
+        AscendC::DataCopyPad(outputGMY_[gmYOff], yLocal, params);
+    }
     outQueueY_.FreeTensor(yLocal);
 }
 
@@ -230,14 +272,13 @@ __aicore__ inline void FakeQuantAffineCachemaskPH<T, ZpT, HAS_ZP>::CopyOutMaskMu
                                                                                     int64_t segLen)
 {
     AscendC::LocalTensor<uint8_t> mLocal = outQueueMask_.template DeQue<uint8_t>();
-    uint32_t blockLenBytes = static_cast<uint32_t>(segLen * sizeof(uint8_t));
-    int64_t dstStrideBytes = (dim2_ - segLen) * static_cast<int64_t>(sizeof(uint8_t));
-    // mask 是 uint8（1B/elem），segLen 较小时单 burst < 32B 会触发 DMA 对齐异常；
-    // 若 dstStride==0（dim2==segLen 整行覆盖），合并 nRow 行为单 burst 安全写出。
-    if (dstStrideBytes == 0) {
-        AscendC::DataCopyExtParams paramsOne{1, static_cast<uint32_t>(nRow * segLen * sizeof(uint8_t)), 0, 0, 0};
-        AscendC::DataCopyPad(outputGMMask_[gmMOff], mLocal, paramsOne);
+    if (packed_) {
+        AscendC::DataCopyExtParams params{1, static_cast<uint32_t>(nRow * segLen * sizeof(uint8_t)), 0, 0, 0};
+        AscendC::DataCopyPad(outputGMMask_[gmMOff], mLocal, params);
     } else {
+        uint32_t blockLenBytes = static_cast<uint32_t>(segLen * sizeof(uint8_t));
+        int64_t dstStrideBytes = (dim2_ - segLen) * static_cast<int64_t>(sizeof(uint8_t));
+        // Normal 模式 2D 搬运：UB 行距自动按 32B 对齐，与 ComputeMulti 的 mask 行距一致
         AscendC::DataCopyExtParams params{static_cast<uint16_t>(nRow), blockLenBytes, 0, dstStrideBytes, 0};
         AscendC::DataCopyPad(outputGMMask_[gmMOff], mLocal, params);
     }
@@ -333,6 +374,128 @@ __aicore__ inline void FakeQuantAffineCachemaskPH<T, ZpT, HAS_ZP>::FillScaleZpNS
 }
 
 template <typename T, typename ZpT, int HAS_ZP>
+__aicore__ inline void FakeQuantAffineCachemaskPH<T, ZpT, HAS_ZP>::BuildPackedScaleZp(int64_t segN, int64_t repeat)
+{
+    AscendC::LocalTensor<float> packS = packScaleBuf_.template Get<float>();
+    AscendC::LocalTensor<float> packZ = packZpBuf_.template Get<float>();
+    AscendC::Duplicate<float>(packS, 0.0f, static_cast<int32_t>(tileElems_));
+    AscendC::Duplicate<float>(packZ, 0.0f, static_cast<int32_t>(tileElems_));
+    AscendC::TEventID evVS = pipe_.template FetchEventID<AscendC::HardEvent::V_S>();
+    AscendC::SetFlag<AscendC::HardEvent::V_S>(evVS);
+    AscendC::WaitFlag<AscendC::HardEvent::V_S>(evVS);
+
+    AscendC::LocalTensor<float> sFp32 = scaleNFp32Buf_.template Get<float>();
+    AscendC::LocalTensor<float> zFp32 = zpNFp32Buf_.template Get<float>();
+    int64_t single = segN * dim2_;
+    for (int64_t rep = 0; rep < repeat; ++rep) {
+        int64_t repBase = rep * single;
+        for (int64_t r = 0; r < segN; ++r) {
+            float sv = sFp32.GetValue(static_cast<uint32_t>(scaleFp32Offset_ + r));
+            float zv = 0.0f;
+            if constexpr (HAS_ZP == 1) {
+                zv = zFp32.GetValue(static_cast<uint32_t>(zpFp32Offset_ + r));
+            }
+            int64_t rowBase = repBase + r * dim2_;
+            for (int64_t k = 0; k < dim2_; ++k) {
+                packS.SetValue(static_cast<uint32_t>(rowBase + k), sv);
+                if constexpr (HAS_ZP == 1) {
+                    packZ.SetValue(static_cast<uint32_t>(rowBase + k), zv);
+                }
+            }
+        }
+    }
+    AscendC::TEventID evSV = pipe_.template FetchEventID<AscendC::HardEvent::S_V>();
+    AscendC::SetFlag<AscendC::HardEvent::S_V>(evSV);
+    AscendC::WaitFlag<AscendC::HardEvent::S_V>(evSV);
+}
+
+template <typename T, typename ZpT, int HAS_ZP>
+__aicore__ inline void FakeQuantAffineCachemaskPH<T, ZpT, HAS_ZP>::ComputePacked(int64_t totalElems)
+{
+    AscendC::LocalTensor<T> xLocal = inQueueX_.template DeQue<T>();
+    AscendC::LocalTensor<T> yLocal = outQueueY_.template AllocTensor<T>();
+    AscendC::LocalTensor<uint8_t> mLocal = outQueueMask_.template AllocTensor<uint8_t>();
+
+    AscendC::LocalTensor<float> packS = packScaleBuf_.template Get<float>();
+    AscendC::LocalTensor<float> packZ = packZpBuf_.template Get<float>();
+    AscendC::LocalTensor<float> m1Buf = m1Fp32Buf_.template Get<float>();
+    AscendC::LocalTensor<half> hBuf = halfMaskBuf_.template Get<half>();
+
+    {
+        int64_t m1Elems = tileBytesFp32_ / static_cast<int64_t>(sizeof(float));
+        int64_t hElems = tileBytesHalf_ / static_cast<int64_t>(sizeof(half));
+        AscendC::Duplicate<float>(m1Buf, 0.0f, static_cast<int32_t>(m1Elems));
+        AscendC::Duplicate<half>(hBuf, static_cast<half>(0), static_cast<int32_t>(hElems));
+    }
+
+    const float qMinF = static_cast<float>(quantMin_);
+    const float qMaxF = static_cast<float>(quantMax_);
+    const float qMinMinus1F = static_cast<float>(quantMin_ - 1);
+    const float qMaxPlus1F = static_cast<float>(quantMax_ + 1);
+    constexpr bool ONE_STEP_ZP = (HAS_ZP == 1 && !std::is_same<ZpT, int32_t>::value);
+
+    __VEC_SCOPE__
+    {
+        Reg::MaskReg mask;
+        Reg::RegTensor<T> vregX;
+        Reg::RegTensor<float> vregTmp;
+        Reg::RegTensor<float> vregSc;
+        Reg::RegTensor<float> vregScDiv;
+        Reg::RegTensor<float> vregBoost;
+        Reg::RegTensor<float> vregZp;
+        Reg::RegTensor<float> vregQ;
+        Reg::RegTensor<float> vregM1;
+        Reg::RegTensor<float> vregM2;
+        Reg::RegTensor<int32_t> vregInt32;
+
+        __ubuf__ T* xPtr = (__ubuf__ T*)xLocal.GetPhyAddr();
+        __ubuf__ float* sPtr = (__ubuf__ float*)packS.GetPhyAddr();
+        __ubuf__ float* zPtr = (__ubuf__ float*)packZ.GetPhyAddr();
+        __ubuf__ float* m1Ptr = (__ubuf__ float*)m1Buf.GetPhyAddr();
+        __ubuf__ T* yPtr = (__ubuf__ T*)yLocal.GetPhyAddr();
+
+        uint32_t sreg = static_cast<uint32_t>(totalElems);
+        uint16_t vfLoopNum = static_cast<uint16_t>((totalElems + VL_FP32 - 1) / VL_FP32);
+        for (uint16_t i = 0; i < vfLoopNum; ++i) {
+            mask = Reg::UpdateMask<uint32_t>(sreg);
+            if constexpr (std::is_same<T, float>::value) {
+                Reg::DataCopy<float, Reg::LoadDist::DIST_NORM>(vregTmp, xPtr + i * VL_FP32);
+            } else {
+                Reg::DataCopy<T, Reg::LoadDist::DIST_UNPACK_B16>(vregX, xPtr + i * VL_FP32);
+                Reg::Cast<float, T, layoutZMrgZ>(vregTmp, vregX, mask);
+            }
+            Reg::DataCopy<float, Reg::LoadDist::DIST_NORM>(vregSc, sPtr + i * VL_FP32);
+            if constexpr (HAS_ZP == 1) {
+                Reg::DataCopy<float, Reg::LoadDist::DIST_NORM>(vregZp, zPtr + i * VL_FP32);
+            }
+            if constexpr (std::is_same<T, float>::value) {
+                if constexpr (ONE_STEP_ZP) {
+                    PrepareDivOperands(vregTmp, vregScDiv, vregSc, mask);
+                } else {
+                    PrepareDivScale(vregScDiv, vregBoost, vregSc, mask);
+                    Reg::Mul<float>(vregTmp, vregTmp, vregBoost, mask);
+                }
+                Reg::Div<float, &DIV_0ULP_MODE>(vregTmp, vregTmp, vregScDiv, mask);
+            } else {
+                Reg::Div<float, &DIV_0ULP_MODE>(vregTmp, vregTmp, vregSc, mask);
+            }
+            if constexpr (HAS_ZP == 1 && !std::is_same<ZpT, int32_t>::value) {
+                Reg::Add<float>(vregTmp, vregTmp, vregZp, mask);
+            }
+            ComputeQuantMaskBody<T, ZpT, HAS_ZP>(vregTmp, vregSc, vregZp, vregQ, vregM1, vregM2, vregInt32, mask, i,
+                                                 m1Ptr, yPtr, qMinF, qMaxF, qMinMinus1F, qMaxPlus1F);
+        }
+    }
+
+    AscendC::Cast<half, float>(hBuf, m1Buf, AscendC::RoundMode::CAST_NONE, static_cast<int32_t>(totalElems));
+    AscendC::Cast<uint8_t, half>(mLocal, hBuf, AscendC::RoundMode::CAST_NONE, static_cast<int32_t>(totalElems));
+
+    outQueueMask_.template EnQue<uint8_t>(mLocal);
+    outQueueY_.template EnQue<T>(yLocal);
+    inQueueX_.FreeTensor(xLocal);
+}
+
+template <typename T, typename ZpT, int HAS_ZP>
 __aicore__ inline void FakeQuantAffineCachemaskPH<T, ZpT, HAS_ZP>::ComputeMulti(int64_t nRow, int64_t segLen,
                                                                                 int64_t scaleBaseOff, int64_t zpBaseOff)
 {
@@ -359,120 +522,127 @@ __aicore__ inline void FakeQuantAffineCachemaskPH<T, ZpT, HAS_ZP>::ComputeMulti(
     const float qMinMinus1F = static_cast<float>(quantMin_ - 1);
     const float qMaxPlus1F = static_cast<float>(quantMax_ + 1);
 
-    // 每行独立处理：VF 内直接对 sFp32Compact[j] / zFp32Compact[j] 用 DIST_BRC_B32
-    // 标量广播，无需中转 Adds（Adds count=1 在非 32B 对齐源上会触发 VEC_ERROR）。
-    for (uint16_t j = 0; j < static_cast<uint16_t>(nRow); ++j) {
-        int64_t rowOffElems = static_cast<int64_t>(j) * segLen;
+    // 2D DataCopyPad（Normal 模式）在 UB 侧按 32B 对齐行距落位：x/y 与 m1/mask 行距
+    const int64_t rowStrideT = UbRowStrideElems<T>(segLen);
+    const int64_t rowStrideM = UbRowStrideElems<uint8_t>(segLen);
+    constexpr bool ONE_STEP_ZP = (HAS_ZP == 1 && !std::is_same<ZpT, int32_t>::value);
 
-        __VEC_SCOPE__
-        {
-            Reg::MaskReg mask;
-            Reg::RegTensor<T> vregX;
-            Reg::RegTensor<float> vregTmp;
-            Reg::RegTensor<float> vregSc;
-            Reg::RegTensor<float> vregScDiv;
-            Reg::RegTensor<float> vregBoost;
-            Reg::RegTensor<float> vregZp;
-            Reg::RegTensor<float> vregQ;
-            Reg::RegTensor<float> vregM1;
-            Reg::RegTensor<float> vregM2;
-            Reg::RegTensor<int32_t> vregInt32;
+    int64_t totalElem = nRow * rowStrideM;
+    {
+        // 每行独立处理：VF 内直接对 sFp32Compact[j] / zFp32Compact[j] 用 DIST_BRC_B32
+        // 标量广播，无需中转 Adds（Adds count=1 在非 32B 对齐源上会触发 VEC_ERROR）。
+        for (uint16_t j = 0; j < static_cast<uint16_t>(nRow); ++j) {
+            int64_t rowOffT = static_cast<int64_t>(j) * rowStrideT;
+            int64_t rowOffM = static_cast<int64_t>(j) * rowStrideM;
 
-            __ubuf__ T* xPtr = (__ubuf__ T*)xLocal.GetPhyAddr();
-            __ubuf__ float* sPtr = (__ubuf__ float*)sFp32Compact.GetPhyAddr();
-            __ubuf__ float* zPtr = (__ubuf__ float*)zFp32Compact.GetPhyAddr();
-            __ubuf__ float* m1Ptr = (__ubuf__ float*)m1Buf.GetPhyAddr();
-            __ubuf__ T* yPtr = (__ubuf__ T*)yLocal.GetPhyAddr();
+            __VEC_SCOPE__
+            {
+                Reg::MaskReg mask;
+                Reg::RegTensor<T> vregX;
+                Reg::RegTensor<float> vregTmp;
+                Reg::RegTensor<float> vregSc;
+                Reg::RegTensor<float> vregScDiv;
+                Reg::RegTensor<float> vregBoost;
+                Reg::RegTensor<float> vregZp;
+                Reg::RegTensor<float> vregQ;
+                Reg::RegTensor<float> vregM1;
+                Reg::RegTensor<float> vregM2;
+                Reg::RegTensor<int32_t> vregInt32;
 
-            // 行 j 的 scale/zp 在 sPtr[scaleBaseOff + j]/zPtr[zpBaseOff + j]，
-            // scaleBaseOff 由 Process 根据 (gmSBaseOff_ + nBase) % dim1_ 传入
-            Reg::DataCopy<float, Reg::LoadDist::DIST_BRC_B32>(vregSc, sPtr + scaleBaseOff + j);
-            if constexpr (HAS_ZP == 1) {
-                Reg::DataCopy<float, Reg::LoadDist::DIST_BRC_B32>(vregZp, zPtr + zpBaseOff + j);
-            }
-            constexpr bool ONE_STEP_ZP = (HAS_ZP == 1 && !std::is_same<ZpT, int32_t>::value);
-            if constexpr (std::is_same<T, float>::value && !ONE_STEP_ZP) {
-                uint32_t sregAll = static_cast<uint32_t>(VL_FP32);
-                Reg::MaskReg maskAll = Reg::UpdateMask<uint32_t>(sregAll);
-                PrepareDivScale(vregScDiv, vregBoost, vregSc, maskAll);
-            }
-            // 显式清零 vregM1/M2 整个 VL（含 mask 之外 lanes），防止跨 j 复用同物理寄存器
-            // 时残留值通过 cross-reg Adds(dst, src1, scalar, mask) 透传到 dst 的 mask=False
-            // lanes，再被后续 Mins/Maxs/Mul 算成 1.0 写出（PH multi-row mask 偶/奇行差异根因）
-            Reg::Duplicate<float>(vregM1, 0.0f);
-            Reg::Duplicate<float>(vregM2, 0.0f);
+                __ubuf__ T* xPtr = (__ubuf__ T*)xLocal.GetPhyAddr();
+                __ubuf__ float* sPtr = (__ubuf__ float*)sFp32Compact.GetPhyAddr();
+                __ubuf__ float* zPtr = (__ubuf__ float*)zFp32Compact.GetPhyAddr();
+                __ubuf__ float* m1Ptr = (__ubuf__ float*)m1Buf.GetPhyAddr();
+                __ubuf__ T* yPtr = (__ubuf__ T*)yLocal.GetPhyAddr();
 
-            uint32_t sreg = static_cast<uint32_t>(segLen);
-            uint16_t vfLoopNum = static_cast<uint16_t>((segLen + VL_FP32 - 1) / VL_FP32);
-
-            for (uint16_t i = 0; i < vfLoopNum; ++i) {
-                mask = Reg::UpdateMask<uint32_t>(sreg);
-
-                if constexpr (std::is_same<T, float>::value) {
-                    Reg::DataCopy<float, Reg::LoadDist::DIST_NORM>(vregTmp, xPtr + rowOffElems + i * VL_FP32);
-                } else {
-                    Reg::DataCopy<T, Reg::LoadDist::DIST_UNPACK_B16>(vregX, xPtr + rowOffElems + i * VL_FP32);
-                    Reg::Cast<float, T, layoutZMrgZ>(vregTmp, vregX, mask);
-                }
-                // 真除法口径（与 PT/README/参考一致；原倒数乘法在 0.5 边界会与除法差 1 个量化级）
-                // 取整次序按 zp dtype 分支（对齐 ATen 实测与文档）：int32 zp 两步式（rint 后加），
-                // 浮点 zp 一步式（rint 前加进 vregTmp）
-                if constexpr (std::is_same<T, float>::value) {
-                    if constexpr (ONE_STEP_ZP) {
-                        PrepareDivOperands(vregTmp, vregScDiv, vregSc, mask);
-                    } else {
-                        Reg::Mul<float>(vregTmp, vregTmp, vregBoost, mask);
-                    }
-                    Reg::Div<float>(vregTmp, vregTmp, vregScDiv, mask);
-                } else {
-                    Reg::Div<float>(vregTmp, vregTmp, vregSc, mask);
-                }
-                if constexpr (HAS_ZP == 1 && !std::is_same<ZpT, int32_t>::value) {
-                    Reg::Add<float>(vregTmp, vregTmp, vregZp, mask);
-                }
-                // 特殊值契约（与 PT/PC 的 ComputeQuantMaskBody 同口径）：NaN/±Inf 在
-                // Cast 前替换为 ±FLT_MAX 哨兵（NaN/−Inf→quant_min、+Inf→quant_max，
-                // mask=False）。PH 为独立内联计算链，不经过 body，须显式调用
-                ForceNonFiniteToSentinel(vregTmp, mask);
-                Reg::Cast<int32_t, float, layoutZSatSMrgZRndR>(vregInt32, vregTmp, mask);
-                Reg::Cast<float, int32_t, layoutZMrgZRndR>(vregQ, vregInt32, mask);
-                if constexpr (HAS_ZP == 1 && std::is_same<ZpT, int32_t>::value) {
-                    Reg::Add<float>(vregQ, vregQ, vregZp, mask);
-                }
-
-                // 用 in-place 形式（dst == src1）避免 cross-register Adds 在某些 lane
-                // 留下未写状态：先把 vregQ 复制到 vregM1，再 in-place 算
-                Reg::Adds<float, float>(vregM1, vregQ, 0.0f, mask); // vregM1 = vregQ
-                Reg::Adds<float, float>(vregM1, vregM1, -qMinMinus1F, mask);
-                Reg::Mins<float, float>(vregM1, vregM1, 1.0f, mask);
-                Reg::Maxs<float, float>(vregM1, vregM1, 0.0f, mask);
-                Reg::Muls<float, float>(vregM2, vregQ, -1.0f, mask); // vregM2 = -vregQ
-                Reg::Adds<float, float>(vregM2, vregM2, qMaxPlus1F, mask);
-                Reg::Mins<float, float>(vregM2, vregM2, 1.0f, mask);
-                Reg::Maxs<float, float>(vregM2, vregM2, 0.0f, mask);
-                Reg::Mul<float>(vregM1, vregM1, vregM2, mask);
-                Reg::DataCopy<float, Reg::StoreDist::DIST_NORM_B32>(m1Ptr + rowOffElems + i * VL_FP32, vregM1, mask);
-
-                Reg::Maxs<float, float>(vregTmp, vregQ, qMinF, mask);
-                Reg::Mins<float, float>(vregTmp, vregTmp, qMaxF, mask);
+                // 行 j 的 scale/zp 在 sPtr[scaleBaseOff + j]/zPtr[zpBaseOff + j]，
+                // scaleBaseOff 由 Process 根据 (gmSBaseOff_ + nBase) % dim1_ 传入
+                Reg::DataCopy<float, Reg::LoadDist::DIST_BRC_B32>(vregSc, sPtr + scaleBaseOff + j);
                 if constexpr (HAS_ZP == 1) {
-                    Reg::Sub<float>(vregTmp, vregTmp, vregZp, mask);
+                    Reg::DataCopy<float, Reg::LoadDist::DIST_BRC_B32>(vregZp, zPtr + zpBaseOff + j);
                 }
-                Reg::Mul<float>(vregTmp, vregTmp, vregSc, mask);
-
-                if constexpr (std::is_same<T, float>::value) {
-                    Reg::DataCopy<float, Reg::StoreDist::DIST_NORM_B32>(yPtr + rowOffElems + i * VL_FP32, vregTmp,
-                                                                        mask);
-                } else {
-                    Reg::RegTensor<T> vregY;
-                    Reg::Cast<T, float, layoutZSatSMrgZRndR>(vregY, vregTmp, mask);
-                    Reg::DataCopy<T, Reg::StoreDist::DIST_PACK_B32>(yPtr + rowOffElems + i * VL_FP32, vregY, mask);
+                if constexpr (std::is_same<T, float>::value && !ONE_STEP_ZP) {
+                    uint32_t sregAll = static_cast<uint32_t>(VL_FP32);
+                    Reg::MaskReg maskAll = Reg::UpdateMask<uint32_t>(sregAll);
+                    PrepareDivScale(vregScDiv, vregBoost, vregSc, maskAll);
                 }
-            }
-        } // __VEC_SCOPE__
-    } // for j
+                // 显式清零 vregM1/M2 整个 VL（含 mask 之外 lanes），防止跨 j 复用同物理寄存器
+                // 时残留值通过 cross-reg Adds(dst, src1, scalar, mask) 透传到 dst 的 mask=False
+                // lanes，再被后续 Mins/Maxs/Mul 算成 1.0 写出（PH multi-row mask 偶/奇行差异根因）
+                Reg::Duplicate<float>(vregM1, 0.0f);
+                Reg::Duplicate<float>(vregM2, 0.0f);
 
-    int64_t totalElem = nRow * segLen;
+                uint32_t sreg = static_cast<uint32_t>(segLen);
+                uint16_t vfLoopNum = static_cast<uint16_t>((segLen + VL_FP32 - 1) / VL_FP32);
+
+                for (uint16_t i = 0; i < vfLoopNum; ++i) {
+                    mask = Reg::UpdateMask<uint32_t>(sreg);
+
+                    if constexpr (std::is_same<T, float>::value) {
+                        Reg::DataCopy<float, Reg::LoadDist::DIST_NORM>(vregTmp, xPtr + rowOffT + i * VL_FP32);
+                    } else {
+                        Reg::DataCopy<T, Reg::LoadDist::DIST_UNPACK_B16>(vregX, xPtr + rowOffT + i * VL_FP32);
+                        Reg::Cast<float, T, layoutZMrgZ>(vregTmp, vregX, mask);
+                    }
+                    // 真除法口径（与 PT/README/参考一致；原倒数乘法在 0.5 边界会与除法差 1 个量化级）
+                    // 取整次序按 zp dtype 分支（对齐 ATen 实测与文档）：int32 zp 两步式（rint 后加），
+                    // 浮点 zp 一步式（rint 前加进 vregTmp）
+                    if constexpr (std::is_same<T, float>::value) {
+                        if constexpr (ONE_STEP_ZP) {
+                            PrepareDivOperands(vregTmp, vregScDiv, vregSc, mask);
+                        } else {
+                            Reg::Mul<float>(vregTmp, vregTmp, vregBoost, mask);
+                        }
+                        Reg::Div<float, &DIV_0ULP_MODE>(vregTmp, vregTmp, vregScDiv, mask);
+                    } else {
+                        Reg::Div<float, &DIV_0ULP_MODE>(vregTmp, vregTmp, vregSc, mask);
+                    }
+                    if constexpr (HAS_ZP == 1 && !std::is_same<ZpT, int32_t>::value) {
+                        Reg::Add<float>(vregTmp, vregTmp, vregZp, mask);
+                    }
+                    // 特殊值契约（与 PT/PC 的 ComputeQuantMaskBody 同口径）：NaN/±Inf 在
+                    // Cast 前替换为 ±FLT_MAX 哨兵（NaN/−Inf→quant_min、+Inf→quant_max，
+                    // mask=False）。PH 为独立内联计算链，不经过 body，须显式调用
+                    ForceNonFiniteToSentinel(vregTmp, mask);
+                    Reg::Cast<int32_t, float, layoutZSatSMrgZRndR>(vregInt32, vregTmp, mask);
+                    Reg::Cast<float, int32_t, layoutZMrgZRndR>(vregQ, vregInt32, mask);
+                    if constexpr (HAS_ZP == 1 && std::is_same<ZpT, int32_t>::value) {
+                        Reg::Add<float>(vregQ, vregQ, vregZp, mask);
+                    }
+
+                    // 用 in-place 形式（dst == src1）避免 cross-register Adds 在某些 lane
+                    // 留下未写状态：先把 vregQ 复制到 vregM1，再 in-place 算
+                    Reg::Adds<float, float>(vregM1, vregQ, 0.0f, mask); // vregM1 = vregQ
+                    Reg::Adds<float, float>(vregM1, vregM1, -qMinMinus1F, mask);
+                    Reg::Mins<float, float>(vregM1, vregM1, 1.0f, mask);
+                    Reg::Maxs<float, float>(vregM1, vregM1, 0.0f, mask);
+                    Reg::Muls<float, float>(vregM2, vregQ, -1.0f, mask); // vregM2 = -vregQ
+                    Reg::Adds<float, float>(vregM2, vregM2, qMaxPlus1F, mask);
+                    Reg::Mins<float, float>(vregM2, vregM2, 1.0f, mask);
+                    Reg::Maxs<float, float>(vregM2, vregM2, 0.0f, mask);
+                    Reg::Mul<float>(vregM1, vregM1, vregM2, mask);
+                    Reg::DataCopy<float, Reg::StoreDist::DIST_NORM_B32>(m1Ptr + rowOffM + i * VL_FP32, vregM1, mask);
+
+                    Reg::Maxs<float, float>(vregTmp, vregQ, qMinF, mask);
+                    Reg::Mins<float, float>(vregTmp, vregTmp, qMaxF, mask);
+                    if constexpr (HAS_ZP == 1) {
+                        Reg::Sub<float>(vregTmp, vregTmp, vregZp, mask);
+                    }
+                    Reg::Mul<float>(vregTmp, vregTmp, vregSc, mask);
+
+                    if constexpr (std::is_same<T, float>::value) {
+                        Reg::DataCopy<float, Reg::StoreDist::DIST_NORM_B32>(yPtr + rowOffT + i * VL_FP32, vregTmp,
+                                                                            mask);
+                    } else {
+                        Reg::RegTensor<T> vregY;
+                        Reg::Cast<T, float, layoutZSatSMrgZRndR>(vregY, vregTmp, mask);
+                        Reg::DataCopy<T, Reg::StoreDist::DIST_PACK_B32>(yPtr + rowOffT + i * VL_FP32, vregY, mask);
+                    }
+                }
+            } // __VEC_SCOPE__
+        } // for j
+    }
+
     AscendC::Cast<half, float>(hBuf, m1Buf, AscendC::RoundMode::CAST_NONE, static_cast<int32_t>(totalElem));
     AscendC::Cast<uint8_t, half>(mLocal, hBuf, AscendC::RoundMode::CAST_NONE, static_cast<int32_t>(totalElem));
 
@@ -496,22 +666,53 @@ __aicore__ inline void FakeQuantAffineCachemaskPH<T, ZpT, HAS_ZP>::Process()
     int64_t nLoop = (blockN_ + bn - 1) / bn;
     int64_t lLoop = (blockLen_ + base - 1) / base;
 
-    for (int64_t s = 0; s < blockS_; ++s) {
-        int64_t sliceXBase = gmXBaseOff_ + s * dim1_ * dim2_;
+    // scale/zp 只随通道段（nb）变化，与 slice（s）无关：段加载提到 s 循环外，
+    // 同一段在所有 slice 上复用。
+    for (int64_t nb = 0; nb < nLoop; ++nb) {
+        int64_t nBase = nb * bn;
+        int64_t segN = (nb == nLoop - 1) ? (blockN_ - nBase) : bn;
+        int64_t gmSOff = gmSBaseOff_ + nBase;
+        if (dim1_ > 0)
+            gmSOff = gmSOff % dim1_;
 
-        for (int64_t nb = 0; nb < nLoop; ++nb) {
-            int64_t nBase = nb * bn;
-            int64_t segN = (nb == nLoop - 1) ? (blockN_ - nBase) : bn;
-            int64_t gmSOff = gmSBaseOff_ + nBase;
-            if (dim1_ > 0)
-                gmSOff = gmSOff % dim1_;
+        FillScaleZpNSeg(gmSOff, segN);
 
-            FillScaleZpNSeg(gmSOff, segN);
+        if (packed_) {
+            bool multi = (blockAxis_ == 0) && (nLoop == 1) && (tileSlices_ > 1) && (baseN_ == dim1_);
+            int64_t repeat = multi ? tileSlices_ : 1;
+            BuildPackedScaleZp(segN, repeat);
+            int64_t packedLen = dim2_;
+            if (multi) {
+                for (int64_t s0 = 0; s0 < blockS_; s0 += tileSlices_) {
+                    int64_t nSl = blockS_ - s0;
+                    if (nSl > tileSlices_)
+                        nSl = tileSlices_;
+                    int64_t nRow = nSl * dim1_;
+                    int64_t gmXOff = gmXBaseOff_ + s0 * dim1_ * dim2_;
+                    CopyInXMulti(gmXOff, nRow, packedLen);
+                    ComputePacked(nRow * packedLen);
+                    CopyOutYMulti(gmXOff, nRow, packedLen);
+                    CopyOutMaskMulti(gmXOff, nRow, packedLen);
+                }
+            } else {
+                for (int64_t s = 0; s < blockS_; ++s) {
+                    int64_t gmXOff = gmXBaseOff_ + s * dim1_ * dim2_ + nBase * dim2_;
+                    CopyInXMulti(gmXOff, segN, packedLen);
+                    ComputePacked(segN * packedLen);
+                    CopyOutYMulti(gmXOff, segN, packedLen);
+                    CopyOutMaskMulti(gmXOff, segN, packedLen);
+                }
+            }
+            continue;
+        }
 
-            // 每行 j 的 scale 在段 fp32 buf 中的偏移 = scaleFp32Offset_ + j
-            // （FillScaleZpNSeg 分段加载后 sFp32[scaleFp32Offset_+j] 即通道 gmSOff+j）
-            int64_t scaleBaseOff = scaleFp32Offset_;
-            int64_t zpBaseOff = (HAS_ZP == 1) ? zpFp32Offset_ : 0;
+        // 每行 j 的 scale 在段 fp32 buf 中的偏移 = scaleFp32Offset_ + j
+        // （FillScaleZpNSeg 分段加载后 sFp32[scaleFp32Offset_+j] 即通道 gmSOff+j）
+        int64_t scaleBaseOff = scaleFp32Offset_;
+        int64_t zpBaseOff = (HAS_ZP == 1) ? zpFp32Offset_ : 0;
+
+        for (int64_t s = 0; s < blockS_; ++s) {
+            int64_t sliceXBase = gmXBaseOff_ + s * dim1_ * dim2_;
 
             for (int64_t li = 0; li < lLoop; ++li) {
                 int64_t segLen = (li == lLoop - 1) ? (blockLen_ - li * base) : base;

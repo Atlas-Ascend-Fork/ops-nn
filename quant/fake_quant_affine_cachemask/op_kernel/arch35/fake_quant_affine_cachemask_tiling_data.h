@@ -10,12 +10,18 @@
 
 /*!
  * \file fake_quant_affine_cachemask_tiling_data.h
- * \brief TilingData 结构体（PT / PC / PC_NDDMA / PH 共享 15 字段，套用 static-quant reference）
+ * \brief TilingData 结构体（PT / PC / PC_NDDMA / PH 共享 17 字段，套用 static-quant reference）
  */
 #ifndef FAKE_QUANT_AFFINE_CACHEMASK_TILING_DATA_H
 #define FAKE_QUANT_AFFINE_CACHEMASK_TILING_DATA_H
 
 #include <cstdint>
+
+// packed 路径共享阈值（host / kernel 同源）
+constexpr int64_t FQAC_PH_PACKED_MAX_D2 = 64;
+constexpr int64_t FQAC_PH_PACKED_TILE_ELEM_CAP = 4096;
+constexpr int64_t FQAC_PC_PACKED_MAX_D1 = 32;
+constexpr int64_t FQAC_PC_PACKED_TILE_ELEM_CAP = 4096;
 
 struct FakeQuantAffineCachemaskTilingDataArch35 {
     // === 总览 ===
@@ -43,6 +49,10 @@ struct FakeQuantAffineCachemaskTilingDataArch35 {
     int64_t axis = 0;         // 用户原始 axis（归一化后）
     int64_t quantMin = -128;
     int64_t quantMax = 127;
+
+    // === 性能 packed 路径 ===
+    int64_t packedMode = 0; // 0=legacy, 1=PH packed, 2=PC packed
+    int64_t tileSlices = 1; // PH packed 每 tile 合并 slice 数（单 slice=1）
 };
 
 #endif // FAKE_QUANT_AFFINE_CACHEMASK_TILING_DATA_H

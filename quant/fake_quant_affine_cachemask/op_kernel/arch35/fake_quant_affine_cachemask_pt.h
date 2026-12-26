@@ -301,9 +301,9 @@ __aicore__ inline void FakeQuantAffineCachemaskPT<T, ZpT, HAS_ZP>::Compute(int64
                 } else {
                     Reg::Mul<float>(vregTmp, vregTmp, vregBoost, mask);
                 }
-                Reg::Div<float>(vregTmp, vregTmp, vregScDiv, mask);
+                Reg::Div<float, &DIV_0ULP_MODE>(vregTmp, vregTmp, vregScDiv, mask);
             } else {
-                Reg::Div<float>(vregTmp, vregTmp, vregSc, mask);
+                Reg::Div<float, &DIV_0ULP_MODE>(vregTmp, vregTmp, vregSc, mask);
             }
             if constexpr (HAS_ZP == 1 && !std::is_same<ZpT, int32_t>::value) {
                 Reg::Add<float>(vregTmp, vregTmp, vregZp, mask);

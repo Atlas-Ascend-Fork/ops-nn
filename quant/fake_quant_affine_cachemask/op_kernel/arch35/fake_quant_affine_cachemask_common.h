@@ -39,6 +39,11 @@ constexpr int64_t MODE_PC = 1;
 constexpr int64_t MODE_PC_NDDMA = 2;
 constexpr int64_t MODE_PH = 3;
 
+// 量化除法使用 0-ULP 精度（IEEE 754 correctly rounded，含 subnormal）：默认 INTRINSIC
+// 直通除法在半整数 tie 处有 1-ULP 误差，经 CAST_RINT 放大为 1 个量化级翻转。
+constexpr Reg::DivSpecificMode DIV_0ULP_MODE = {Reg::MaskMergeMode::ZEROING, false,
+                                                AscendC::DivAlgo::PRECISION_0ULP_FTZ_FALSE};
+
 // FP32 Reg::Div 对 subnormal 操作数做 FTZ（除法器把 subnormal 输入当 0）：
 // scale 或 x 为 subnormal 时双边乘 2^23 归一化（子正规域仅跨 23 个 bit 阶），
 // 反量化仍用原始 scale。subnormal scale 处真实商远超量化域，x 放大溢出到 inf
@@ -58,6 +63,14 @@ constexpr int64_t VL_BYTES_K = 256;
 static __aicore__ inline int64_t AlignBytesToVL(int64_t bytes)
 {
     return ((bytes + VL_BYTES_K - 1) / VL_BYTES_K) * VL_BYTES_K;
+}
+
+// 2D DataCopyPad（Normal 模式）在 UB 侧按 32B 对齐行距落位：返回行距元素数
+template <typename ElemT>
+static __aicore__ inline int64_t UbRowStrideElems(int64_t segLen)
+{
+    int64_t bytes = segLen * static_cast<int64_t>(sizeof(ElemT));
+    return ((bytes + 31) / 32 * 32) / static_cast<int64_t>(sizeof(ElemT));
 }
 
 // AscendC 提供的 CastTrait 常量（在 AscendC::namespace，定义于 dav_c310 vconv impl）
