@@ -28,7 +28,7 @@
 
 ## Function
 
-- Description: Computes the mean squared error between each element of input x and target y. reduction specifies the reduction to apply to the output. The supported values are 'none', 'mean', and 'sum'. 'none' indicates no reduction is applied, 'mean' indicates the output will be reduced along axis 0 to compute the mean, and 'sum' indicates the output will be reduced along axis 0 to compute the sum.
+- Description: Computes the mean squared error between each element of input x and target y. reduction specifies the reduction to apply to the output. The supported values are 'none', 'mean', and 'sum'. 'none' indicates no reduction is applied, 'mean' indicates that the output is the mean of all elements, and 'sum' indicates that the output is the sum of all elements.
 
 - Formula:
 
@@ -44,8 +44,8 @@
   $$
   \ell(x, y) =
   \begin{cases}
-      \operatorname{mean}(L, \text{dim}=0), &  \text{if reduction} = \text{'mean';}\\
-      \operatorname{sum}(L, \text{dim}=0),  &  \text{if reduction} = \text{'sum'.}
+      \operatorname{mean}(L), &  \text{if reduction} = \text{'mean';}\\
+      \operatorname{sum}(L),  &  \text{if reduction} = \text{'sum'.}
   \end{cases}
   $$
 
@@ -101,7 +101,7 @@ aclnnStatus aclnnMseLossOut(
       <td class="tg-0pky">self (aclTensor*)</td>
       <td class="tg-0pky">Input</td>
       <td class="tg-0pky">Input x in the formula.</td>
-      <td class="tg-0pky">Zero-dimensional scalar inputs are supported.<br>The shape must meet the <a href="../../../docs/en/context/broadcast_relationship.md" target="_blank">broadcast relationship</a> with target.<br>The data type must meet the data type deduction rule with the data type of target (see also <a href="../../../docs/en/context/conversion_relationship.md" target="_blank">conversion relationship</a>).</td>
+      <td class="tg-0pky">Empty tensors are supported. For empty inputs, the output is written according to the reduction semantics: mean fills with NaN, sum fills with 0, and none writes no element. For details, see Constraints.<br>Zero-dimensional scalar inputs are supported.<br>The shape must meet the <a href="../../../docs/en/context/broadcast_relationship.md" target="_blank">broadcast relationship</a> with target.<br>The data type must meet the data type deduction rule with the data type of target (see also <a href="../../../docs/en/context/deduction_relationship.md" target="_blank">deduction relationship</a>).</td>
       <td class="tg-0pky">FLOAT, FLOAT16, BFLOAT16</td>
       <td class="tg-0pky">ND</td>
       <td class="tg-0pky">0-8</td>
@@ -111,7 +111,7 @@ aclnnStatus aclnnMseLossOut(
       <td class="tg-0pky">target (aclTensor*)</td>
       <td class="tg-0pky">Input</td>
       <td class="tg-0pky">Input y in the formula.</td>
-      <td class="tg-0pky">Zero-dimensional scalar inputs are supported.<br>shape must satisfy the <a href="../../../docs/en/context/broadcast_relationship.md" target="_blank">broadcast relationship</a> with self.<br>The data type must follow the data type deduction rules with self (see also <a href="../../../docs/en/context/conversion_relationship.md" target="_blank">conversion relationship</a>).</td>
+      <td class="tg-0pky">Empty tensors are supported. For empty inputs, the output is written according to the reduction semantics: mean fills with NaN, sum fills with 0, and none writes no element. For details, see Constraints.<br>Zero-dimensional scalar inputs are supported.<br>shape must satisfy the <a href="../../../docs/en/context/broadcast_relationship.md" target="_blank">broadcast relationship</a> with self.<br>The data type must follow the data type deduction rules with self (see also <a href="../../../docs/en/context/deduction_relationship.md" target="_blank">deduction relationship</a>).</td>
       <td class="tg-0pky">FLOAT, FLOAT16, BFLOAT16</td>
       <td class="tg-0pky">ND</td>
       <td class="tg-0pky">0-8</td>
@@ -121,17 +121,17 @@ aclnnStatus aclnnMseLossOut(
       <td class="tg-0pky">reduction (int64_t)</td>
       <td class="tg-0pky">Input</td>
       <td class="tg-0pky">Specifies the reduction to apply to the output, corresponding to the parameter reduction in the formula.</td>
-      <td class="tg-0pky">Supports 0(none)|1(mean)|2(sum).<br>'none' indicates no reduction is applied<br>'mean' indicates the output will be reduced along axis 0 to compute the mean (that is, the sum along axis 0 divided by the number of elements along axis 0)<br>'sum' indicates the output will be reduced along axis 0 to compute the sum</td>
+      <td class="tg-0pky">Supports 0(none)|1(mean)|2(sum).<br>'none' indicates no reduction is applied<br>'mean' indicates that the output is the mean of all elements<br>'sum' indicates that the output is the sum of all elements</td>
       <td class="tg-0pky">INT64</td>
       <td class="tg-0pky">-</td>
       <td class="tg-0pky">-</td>
-      <td class="tg-0pky">√</td>
+      <td class="tg-0pky">-</td>
     </tr>
     <tr>
       <td class="tg-0pky">out (aclTensor*)</td>
       <td class="tg-0pky">Output</td>
       <td class="tg-0pky">Output ℓ(x,y) in the formula.</td>
-      <td class="tg-0pky">The data type must be a data type to which self and target can be converted after deduction (see <a href="../../../docs/en/context/conversion_relationship.md" target="_blank">conversion relationship</a>).<br>When reduction is 0, the shape of out must be the same as the shape of self and target after <a href="../../../docs/en/context/broadcast_relationship.md" target="_blank">broadcast</a>; when reduction is not 0, the shape of out must be the same as that of the tensor obtained by broadcasting self and target and then reducing along axis 0. When the broadcast result is 0-dimensional (both self and target are scalars), out is a 0-dimensional scalar for reduction 0, 1, or 2.</td>
+      <td class="tg-0pky">The data type must be a data type to which self and target can be converted after deduction (see <a href="../../../docs/en/context/conversion_relationship.md" target="_blank">conversion relationship</a>).<br>When reduction is 0, the shape of out must be the same as the shape of self and target after <a href="../../../docs/en/context/broadcast_relationship.md" target="_blank">broadcast</a>, and an empty tensor is supported; when reduction is 1 or 2, out is a 0-dimensional scalar.</td>
       <td class="tg-0pky">FLOAT, FLOAT16, BFLOAT16</td>
       <td class="tg-0pky">-</td>
       <td class="tg-0pky">0-8</td>
@@ -200,7 +200,7 @@ aclnnStatus aclnnMseLossOut(
         <td class="tg-0pky">When the value of reduction is 0, the shape of self and target after <a href="../../../docs/en/context/broadcast_relationship.md" target="_blank">broadcast</a> does not match the shape of out.</td>
       </tr>
       <tr>
-        <td class="tg-0pky">When the value of reduction is 1 or 2, the dimension of out is greater than 0.</td>
+        <td class="tg-0pky">When the value of reduction is 1 or 2, out is not a 0-dimensional scalar (its dimension is greater than 0).</td>
       </tr>
     </tbody>
     </table>
@@ -332,7 +332,7 @@ int main() {
   // 2. Construct the input and output. Customize the construction according to the API.
   std::vector<int64_t> selfShape = {2, 2};
   std::vector<int64_t> targetShape = {2, 2};
-  std::vector<int64_t> outShape = {2};
+  std::vector<int64_t> outShape = {};
   void* selfDeviceAddr = nullptr;
   void* targetDeviceAddr = nullptr;
   void* outDeviceAddr = nullptr;
@@ -341,7 +341,7 @@ int main() {
   aclTensor* out = nullptr;
   std::vector<float> selfHostData = {0, 1, 2, 3};
   std::vector<float> targetHostData = {1, 1, 1, 1};
-  std::vector<float> outHostData(2, 0);
+  std::vector<float> outHostData(1, 0);
   // Create the self aclTensor.
   ret = CreateAclTensor(selfHostData, selfShape, &selfDeviceAddr, aclDataType::ACL_FLOAT, &self);
   CHECK_RET(ret == ACL_SUCCESS, return ret);

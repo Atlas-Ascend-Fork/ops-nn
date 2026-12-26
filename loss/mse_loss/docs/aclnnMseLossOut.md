@@ -26,7 +26,7 @@
 
 ## 功能说明
 
-- 接口功能：计算输入x和目标y中每个元素之间的均方误差。reduction指定要应用到输出的缩减，支持'none'、'mean'、'sum'。'none'表示不应用缩减，'mean'表示输出将被reduce 0轴求均值，'sum'表示输出将被reduce 0轴求和。
+- 接口功能：计算输入x和目标y中每个元素之间的均方误差。reduction指定要应用到输出的缩减，支持'none'、'mean'、'sum'。'none'表示不应用缩减，'mean'表示输出为所有元素的均值，'sum'表示输出为所有元素的和。
 
 - 计算公式：
 
@@ -40,14 +40,14 @@
   其中$x$是self，$y$是target，$L$为逐元素平方误差张量，其shape为self与target做broadcast后的结果。如果`reduction`不是`none`，那么：
 
   $$
-  \ell(x, y)_i =
+  \ell(x, y) =
   \begin{cases}
-      \operatorname{mean}(L, \text{dim}=0), &  \text{if reduction} = \text{'mean';}\\
-      \operatorname{sum}(L, \text{dim}=0),  &  \text{if reduction} = \text{'sum'.}
+      \operatorname{mean}(L), &  \text{if reduction} = \text{'mean';}\\
+      \operatorname{sum}(L),  &  \text{if reduction} = \text{'sum'.}
   \end{cases}
   $$
 
-  即先按`reduction`为`none`计算逐元素平方误差，再沿第0轴求均值或求和；out的shape为self与target做broadcast关系后去掉第0轴的shape。
+  即先按`reduction`为`none`计算逐元素平方误差，再对所有元素求均值或求和；当`reduction`为`mean`或`sum`时，out为0维标量。
 
 ## 函数原型
 
@@ -101,7 +101,7 @@ aclnnStatus aclnnMseLossOut(
       <td class="tg-0pky">self（aclTensor*）</td>
       <td class="tg-0pky">输入</td>
       <td class="tg-0pky">公式中的输入x。</td>
-      <td class="tg-0pky">支持空Tensor，空输入时接口返回成功但不执行计算。<br>支持0维标量输入；shape需要与target满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast关系</a>。<br>数据类型与target的数据类型满足数据类型推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md" target="_blank">互推导关系</a>）。</td>
+      <td class="tg-0pky">支持空Tensor；空输入时按reduction的输出语义写回：mean填充NaN、sum填充0、none不写入元素，详见约束说明。<br>支持0维标量输入；shape需要与target满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast关系</a>。<br>数据类型与target的数据类型满足数据类型推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md" target="_blank">互推导关系</a>）。</td>
       <td class="tg-0pky">FLOAT、FLOAT16、BFLOAT16</td>
       <td class="tg-0pky">ND</td>
       <td class="tg-0pky">0-8</td>
@@ -111,7 +111,7 @@ aclnnStatus aclnnMseLossOut(
       <td class="tg-0pky">target（aclTensor*）</td>
       <td class="tg-0pky">输入</td>
       <td class="tg-0pky">公式中的输入y。</td>
-      <td class="tg-0pky">支持空Tensor，空输入时接口返回成功但不执行计算。<br>支持0维标量输入；shape需要与self满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast关系</a>。<br>数据类型与self满足数据类型推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md" target="_blank">互推导关系</a>）。</td>
+      <td class="tg-0pky">支持空Tensor；空输入时按reduction的输出语义写回：mean填充NaN、sum填充0、none不写入元素，详见约束说明。<br>支持0维标量输入；shape需要与self满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast关系</a>。<br>数据类型与self满足数据类型推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md" target="_blank">互推导关系</a>）。</td>
       <td class="tg-0pky">FLOAT、FLOAT16、BFLOAT16</td>
       <td class="tg-0pky">ND</td>
       <td class="tg-0pky">0-8</td>
@@ -121,7 +121,7 @@ aclnnStatus aclnnMseLossOut(
       <td class="tg-0pky">reduction（int64_t）</td>
       <td class="tg-0pky">输入</td>
       <td class="tg-0pky">指定要应用到输出的缩减，公式中的参数reduction。</td>
-      <td class="tg-0pky">支持0(none)|1(mean)|2(sum)。<br>'none'表示不应用缩减<br>'mean'表示输出将被reduce 0轴求均值（即沿第0轴求和后除以第0轴的元素数）<br>'sum'表示输出将被reduce 0轴求和</td>
+      <td class="tg-0pky">支持0(none)|1(mean)|2(sum)。<br>'none'表示不应用缩减<br>'mean'表示输出为所有元素的均值<br>'sum'表示输出为所有元素的和</td>
       <td class="tg-0pky">INT64</td>
       <td class="tg-0pky">-</td>
       <td class="tg-0pky">-</td>
@@ -131,7 +131,7 @@ aclnnStatus aclnnMseLossOut(
       <td class="tg-0pky">out（aclTensor*）</td>
       <td class="tg-0pky">输出</td>
       <td class="tg-0pky">公式中的输出ℓ(x,y)。</td>
-      <td class="tg-0pky">数据类型需要是self与target推导之后可转换的数据类型（参见<a href="../../../docs/zh/context/conversion_relationship.md" target="_blank">互转换关系</a>）。<br>当reduction的值为0时，out的shape与self和target<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast关系</a>后的shape一致；当reduction的值为1或2时，out的shape与self、target做broadcast关系后，再reduce 0轴得到的tensor的shape一致（去掉第0轴后的shape，当输入为1维时out为0维标量）。当broadcast后的shape为0维（self与target均为0维标量）时，reduction为0、1或2，out均为0维标量。</td>
+      <td class="tg-0pky">数据类型需要是self与target推导之后可转换的数据类型（参见<a href="../../../docs/zh/context/conversion_relationship.md" target="_blank">互转换关系</a>）。<br>当reduction的值为0时，out的shape与self和target<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast关系</a>后的shape一致，支持空Tensor；当reduction的值为1或2时，out为0维标量。</td>
       <td class="tg-0pky">FLOAT、FLOAT16、BFLOAT16</td>
       <td class="tg-0pky">-</td>
       <td class="tg-0pky">0-8</td>
@@ -204,7 +204,7 @@ aclnnStatus aclnnMseLossOut(
         <td class="tg-0pky">当reduction的值为0时，self和target做<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast关系</a>后的shape与out的shape不一致。</td>
       </tr>
       <tr>
-        <td class="tg-0pky">当reduction的值为1或2时，self和target做<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast关系</a>后的shape去除第0轴，与out的shape不一致。</td>
+        <td class="tg-0pky">当reduction的值为1或2时，out不是0维标量（维度大于0）。</td>
       </tr>
     </tbody>
     </table>
@@ -336,7 +336,7 @@ int main() {
   // 2. 构造输入与输出，需要根据API的接口自定义构造
   std::vector<int64_t> selfShape = {2, 2};
   std::vector<int64_t> targetShape = {2, 2};
-  std::vector<int64_t> outShape = {2};
+  std::vector<int64_t> outShape = {};
   void* selfDeviceAddr = nullptr;
   void* targetDeviceAddr = nullptr;
   void* outDeviceAddr = nullptr;
@@ -345,7 +345,7 @@ int main() {
   aclTensor* out = nullptr;
   std::vector<float> selfHostData = {0, 1, 2, 3};
   std::vector<float> targetHostData = {1, 1, 1, 1};
-  std::vector<float> outHostData(2, 0);
+  std::vector<float> outHostData(1, 0);
   // 创建self aclTensor
   ret = CreateAclTensor(selfHostData, selfShape, &selfDeviceAddr, aclDataType::ACL_FLOAT, &self);
   CHECK_RET(ret == ACL_SUCCESS, return ret);
