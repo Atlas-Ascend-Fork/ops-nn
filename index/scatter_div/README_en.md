@@ -1,12 +1,11 @@
 # ScatterDiv
 
-English | [简体中文](./README.md)
-
 
 ## Applicable Products
 
 | Product                                                         | Support |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT products</term>                          |    √  |
 | <term>Ascend 950PR&950DT products</term>                          |    √  |
 | <term>Atlas A3 products</term>    |    ×    |
 | <term>Atlas A2 products</term>     |    ×     |
@@ -14,7 +13,7 @@ English | [简体中文](./README.md)
 | <term>Atlas inference products</term>                             |    ×     |
 | <term>Atlas training products</term>                              |    ×   |
 
-## Function
+## Description
 
 - Operator function: implements the functionality compatible with tf.compat.v1.scatter_div. The operator divides the values in the tensor updates into the slices of the tensor var by the specified index tensor indices, slice by slice. If more than one updates value applies to the same slice of var, these values are divided successively on that slice. The update is performed in place, and the output reuses the input var. The rule is as follows:
 
@@ -86,4 +85,4 @@ English | [简体中文](./README.md)
 
 | Invocation method   | Sample code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
-| aclnn interface | [test_aclnn_scatter_div](examples/arch35/test_aclnn_scatter_div.cpp) | Calls the ScatterDiv operator through the [aclnnScatterDiv](docs/aclnnScatterDiv_en.md) interface. |
+| aclnn API | [test_aclnn_scatter_div](examples/arch35/test_aclnn_scatter_div.cpp) | Calls the ScatterDiv operator through the [aclnnScatterDiv](docs/aclnnScatterDiv_en.md) API. |

@@ -1,11 +1,10 @@
 # InplaceApplyMomentum
 
-English | [简体中文](./README.md)
-
 ## Applicable Products
 
 | Product | Support |
 | :----------------------------------------- | :------:|
+| <term>Ascend 960DT products</term> | √ |
 | <term>Ascend 950PR&950DT products</term> | √ |
 | <term>Atlas A3 products</term>| × |
 | <term>Atlas A2 products</term> | × |
@@ -13,9 +12,9 @@ English | [简体中文](./README.md)
 | <term>Atlas inference products</term> | × |
 | <term>Atlas training products</term> | × |
 
-> Note: InplaceApplyMomentum currently has the AICore information library configured only for the <term>Ascend 950PR&950DT products</term>. Other products are not adapted yet.
+> Note: InplaceApplyMomentum currently has the AICore information library configured only for the <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term>. Other products are not adapted yet.
 
-## Function
+## Description
 
 - Operator function: updates the variable "var" according to the momentum scheme. If use_nesterov=True is set, Nesterov momentum is used.
 

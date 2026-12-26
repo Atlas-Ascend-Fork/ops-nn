@@ -1,21 +1,20 @@
 # ForeachMinimumScalarList
 
-English | [简体中文](./README.md)
-
 ## Applicable Products
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
 |  <term>Atlas 200I/500 A2 inference products</term>    |     ×    |
 |  <term>Atlas inference products</term>    |     ×    |
 |  <term>Atlas training products</term>    |     ×    |
-|  <term>Kirin X90 processor series products</term> | √ |
-|  <term>Kirin 9030 processor series products</term> | √ |
+|  <term>Kirin X90 processor products</term> | √ |
+|  <term>Kirin 9030 processor products</term> | √ |
 
-## Function
+## Description
 
 - Operator function: performs element-wise comparison between the tensor list x and the scalar list scalars, and computes the minimum value corresponding to each element.
 
@@ -72,7 +71,7 @@ English | [简体中文](./README.md)
     </tr>
   </tbody></table>
 
-- <term>Kirin X90 processor series products</term> and <term>Kirin 9030 processor series products</term>: the data types of x and y do not support BFLOAT16.
+- <term>Kirin X90 processor products</term> and <term>Kirin 9030 processor products</term>: the data types of x and y do not support BFLOAT16.
 
 ## Constraints
 
@@ -83,5 +82,5 @@ English | [简体中文](./README.md)
 
 | Invocation method   | Sample code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
-| aclnn interface  | [test_aclnn_foreach_minimum_scalar_list](examples/test_aclnn_foreach_minimum_scalar_list.cpp) | Invokes the ForeachMinimumScalarList operator through the [aclnnForeachMinimumScalarList](docs/aclnnForeachMinimumScalarList_en.md) interface. |
+| aclnn API  | [test_aclnn_foreach_minimum_scalar_list](examples/test_aclnn_foreach_minimum_scalar_list.cpp) | Invokes the ForeachMinimumScalarList operator through the [aclnnForeachMinimumScalarList](docs/aclnnForeachMinimumScalarList_en.md) API. |
 | Graph mode | -  | Invokes the ForeachMinimumScalarList operator through the [operator IR](op_graph/foreach_minimum_scalar_list_proto.h) graph construction method.         |

@@ -1,11 +1,10 @@
 # ChamferDistance
 
-English | [简体中文](./README.md)
-
 ## Applicable Products
 
 | Product                                                         | Support |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT products</term>                       |    √     |
 | <term>Ascend 950PR&950DT products</term>                       |    √     |
 | <term>Atlas A3 products</term>    |    √     |
 | <term>Atlas A2 products</term>     |    √     |
@@ -13,7 +12,7 @@ English | [简体中文](./README.md)
 | <term>Atlas inference products</term>                              |    ×     |
 | <term>Atlas training products</term>                              |    ×     |
 
-## Function
+## Description
 
 - Operator function: Computes the Chamfer Distance between two sets of 2D points. For each point in the first set, the operator finds the closest point in the second set and outputs the closest distance and the index of the closest point. It then symmetrically performs the same operation for the second set. The distance is the squared Euclidean distance, and no square root is taken.
 
@@ -55,7 +54,7 @@ English | [简体中文](./README.md)
 - The shape and data type of xyz2 must be the same as those of xyz1, that is, the two point sets have the same number of batches and the same number of points.
 - The data types of dist1 and dist2 are the same as that of xyz1. The data types of idx1 and idx2 are fixed to INT32.
 - The shape of the outputs is determined by the first and second dimensions of xyz1, that is, $(B, N)$.
-- BFLOAT16 is supported only by <term>Ascend 950PR&950DT products</term>. The data types supported by other products are FLOAT16 and FLOAT.
+- BFLOAT16 is supported only by <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term>. The data types supported by other products are FLOAT16 and FLOAT.
 - When $B$ or $N$ of xyz1 is 0 (both point sets are empty at the same time), dist1, dist2, idx1, and idx2 output the corresponding empty tensors, and the operator returns normally.
 - When coordinate values contain inf or nan, they participate in comparison and propagation according to IEEE rules, and no interception is performed.
 

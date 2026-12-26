@@ -4,6 +4,7 @@
 
 | 产品 | 是否支持 |
 | :----------------------------------------- | :------: |
+| <term>Ascend 960DT系列产品</term> | √ |
 | <term>Ascend 950PR&950DT系列产品</term> | √ |
 | <term>Atlas A3系列产品</term> | √ |
 | <term>Atlas A2系列产品</term> | √ |
@@ -41,7 +42,7 @@
 
 - NCHW、NHWC输入的逻辑shape为4维，空间维为H、W；NCDHW、NDHWC输入为5维，空间维为D、H、W。
 - 动态shape推导中的`-1`表示未知维度，`[-2]`表示未知rank；它们是编译期标记，执行前需解析为满足对应产品约束的实际shape。
-- <term>Ascend 950PR&950DT系列产品</term>：
+- <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：
   - 静态shape支持NCHW、NCDHW、ND、NHWC和NDHWC输入，两个输出均为ND；支持上述格式的动态shape及ND动态rank。动态shape下，NHWC、NDHWC输入保留对应格式，NCHW、NCDHW、ND输入使用ND存储。
   - NCHW输入为`[N,C,H,W]`，输出为`[N,C,1,1]`；NCDHW输入为`[N,C,D,H,W]`，输出为`[N,C,1,1,1]`。
   - NHWC输入为`[N,H,W,C]`，输出为`[N,1,1,C]`；NDHWC输入为`[N,D,H,W,C]`，输出为`[N,1,1,1,C]`。

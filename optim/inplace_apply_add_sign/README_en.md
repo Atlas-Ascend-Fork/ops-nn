@@ -1,11 +1,10 @@
 # InplaceApplyAddSign
 
-English | [简体中文](./README.md)
-
 ## Applicable Products
 
 | Product | Support |
 | :--- | :---: |
+| <term>Ascend 960DT products</term> | √ |
 | <term>Ascend 950PR&950DT products</term> | √ |
 | <term>Atlas A3 products</term> | × |
 | <term>Atlas A2 products</term> | × |
@@ -13,7 +12,7 @@ English | [简体中文](./README.md)
 | <term>Atlas inference products</term> | × |
 | <term>Atlas training products</term> | × |
 
-## Function
+## Description
 
 InplaceApplyAddSign is an equivalent implementation of TensorFlow `ResourceApplyAddSign` on Ascend and belongs to the training optimizer operator family. The operator updates the trainable variable var and the first momentum m in place using the AddSign algorithm. In each training step, the operator computes an adaptive step size based on sign consistency with the current gradient grad, updates var and m, and writes the updated values back in place. The operator applies to training scenarios that use the AddSign optimizer, such as CV, NLP, recommendation systems, and generative models.
 

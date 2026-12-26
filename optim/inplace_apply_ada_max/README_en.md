@@ -1,11 +1,10 @@
 # InplaceApplyAdaMax
 
-English | [简体中文](./README.md)
-
 ## Applicable Products
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>  |     ×    |
 |  <term>Atlas A2 products</term>     |     ×    |
@@ -13,7 +12,7 @@ English | [简体中文](./README.md)
 |  <term>Atlas inference products</term>    |     ×    |
 |  <term>Atlas training products</term>    |     ×    |
 
-## Function
+## Description
 
 - **Operator function**: performs a single-step parameter update of the AdaMax optimizer. AdaMax is a variant of the Adam optimizer. It uses the infinity norm $L_{\infty}$ instead of the second-moment estimate, and updates the weight `var`, the first moment `m`, and the infinity norm `v`. The output port names `var`/`m`/`v` are the same as the input names (GE inplace aliases); the framework aliases the output memory to the input memory, implementing in-place updates.
 

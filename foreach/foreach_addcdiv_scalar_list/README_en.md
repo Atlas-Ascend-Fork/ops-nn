@@ -1,21 +1,20 @@
 # ForeachAddcdivScalarList
 
-English | [简体中文](./README.md)
-
 ## Applicable Products
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
 |  <term>Atlas 200I/500 A2 inference products</term>    |     ×    |
 |  <term>Atlas inference products</term>    |     ×    |
 |  <term>Atlas training products</term>    |     ×    |
-|  <term>Kirin X90 processor series products</term> | √ |
-|  <term>Kirin 9030 processor series products</term> | √ |
+|  <term>Kirin X90 processor products</term> | √ |
+|  <term>Kirin 9030 processor products</term> | √ |
 
-## Function
+## Description
 
 - Operator function: performs element-wise addition, multiplication, and division on multiple tensors, where $x2_{i}$ and $x3_{i}$ are divided element-wise, the result is multiplied by $scalars_{i}$, and then the product is added to $x1_{i}$.
 - Formula:
@@ -85,7 +84,7 @@ English | [简体中文](./README.md)
     </tr>
   </tbody></table>
 
-- <term>Kirin X90 processor series products</term> and <term>Kirin 9030 processor series products</term>: BFLOAT16 is not supported.
+- <term>Kirin X90 processor products</term> and <term>Kirin 9030 processor products</term>: BFLOAT16 is not supported.
 
 ## Constraints
 
@@ -95,5 +94,5 @@ English | [简体中文](./README.md)
 
 | Invocation method   | Sample code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
-| aclnn interface  | [test_aclnn_foreach_addcdiv_scalar_list](examples/test_aclnn_foreach_addcdiv_scalar_list.cpp) | Invokes the ForeachAddcdivScalarList operator through the [aclnnForeachAddcdivScalarList](docs/aclnnForeachAddcdivScalarList_en.md) interface. |
+| aclnn API  | [test_aclnn_foreach_addcdiv_scalar_list](examples/test_aclnn_foreach_addcdiv_scalar_list.cpp) | Invokes the ForeachAddcdivScalarList operator through the [aclnnForeachAddcdivScalarList](docs/aclnnForeachAddcdivScalarList_en.md) API. |
 | Graph mode | -  | Invokes the ForeachAddcdivScalarList operator by building a graph through the [operator IR](op_graph/foreach_addcdiv_scalar_list_proto.h).         |

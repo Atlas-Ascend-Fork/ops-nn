@@ -1,21 +1,20 @@
 # ForeachErf
 
-English | [简体中文](./README.md)
-
 ## Applicable Products
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
 |  <term>Atlas 200I/500 A2 inference products</term>    |     ×    |
 |  <term>Atlas inference products</term>    |     ×    |
 |  <term>Atlas training products</term>    |     ×    |
-|  <term>Kirin X90 processor series products</term> | √ |
-|  <term>Kirin 9030 processor series products</term> | √ |
+|  <term>Kirin X90 processor products</term> | √ |
+|  <term>Kirin 9030 processor products</term> | √ |
 
-## Function
+## Description
 
 - Operator function: computes the error function (also called the Gaussian error function, error function or Gaussian error function) element-wise.
 - Formula:
@@ -63,7 +62,7 @@ English | [简体中文](./README.md)
     </tr>
   </tbody></table>
 
-- For <term>Kirin X90 processor series products</term> and <term>Kirin 9030 processor series products</term>, BFLOAT16 is not supported.
+- For <term>Kirin X90 processor products</term> and <term>Kirin 9030 processor products</term>, BFLOAT16 is not supported.
 
 ## Constraints
 

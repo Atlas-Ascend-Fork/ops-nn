@@ -1,11 +1,10 @@
 # SmoothL1LossGrad
 
-English | [简体中文](./README.md)
-
 ## Applicable Products
 
 | Product | Support |
 | :-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>  |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
@@ -13,7 +12,7 @@ English | [简体中文](./README.md)
 |  <term>Atlas inference products</term>     |     √    |
 |  <term>Atlas training products</term>    |     √    |
 
-## Function
+## Description
 
 - Operator function: Computes the backward propagation gradient of SmoothL1Loss. reduction='none', and only the element-wise gradient is output; mean/sum reduction is performed by the forward SmoothL1Loss.
 - Formula:

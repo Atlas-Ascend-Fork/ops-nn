@@ -1,11 +1,10 @@
 # BN3DTrainingUpdateGrad
 
-English | [简体中文](./README.md)
-
 ## Applicable Products
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
@@ -13,7 +12,7 @@ English | [简体中文](./README.md)
 |  <term>Atlas inference products</term>    |     √    |
 |  <term>Atlas training products</term>    |     √    |
 
-## Function
+## Description
 
 - Operator function: BN3DTrainingUpdateGrad is the per-channel parameter gradient reduction operator of the training backpropagation of 3D Batch Normalization (BN3D, which normalizes 5D tensors by channel). The operator reduces the gradient grads of the loss on the BN forward output y together with the forward input x, combined with the per-channel statistics batch_mean and batch_variance, along the batch and spatial dimensions (N, D, H, W), and obtains the gradient diff_scale of the loss on the scaling parameter gamma and the gradient diff_offset on the bias parameter beta. The channel axis is determined by the data format of grads (dim 1 for NCDHW/NCHW, and the last axis for NHWC). It is commonly used in the parameter gradient collection step of the BN3D training backward chain.
 

@@ -1,11 +1,10 @@
 # Relu6Grad
 
-English | [简体中文](./README.md)
-
 ## Applicable Products
 
 | Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
@@ -13,7 +12,7 @@ English | [简体中文](./README.md)
 |  <term>Atlas inference products</term>     |     ×    |
 |  <term>Atlas training products</term>    |     ×    |
 
-## Function
+## Description
 
 - Operator function: The backward of the activation function Relu6 computes the backpropagation gradient of the corresponding Relu6 operation. For positions where the forward input falls in the open interval `(0, 6)`, the upstream gradient is passed through; other positions (including the endpoints `features = 0` and `features = 6`) output 0. For non-finite DOUBLE gradients, see Constraints.
 
@@ -45,7 +44,7 @@ English | [简体中文](./README.md)
 - The data types of gradients, features, and backprops must be consistent. Mixed data types are not supported.
 - For DOUBLE, gradients and features must have the same shape, and the output has that shape. If features is outside the open interval `(0, 6)` or is NaN, a corresponding gradient of NaN or positive or negative infinity produces NaN.
 - Dynamic shapes and dynamic ranks are supported.
-- <term>Ascend 950PR&950DT products</term>:
+- <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term>:
   - Input shape constraints: For FLOAT16, FLOAT, and BFLOAT16, gradients and features support two-way broadcasting, and the rank of each does not exceed 8. rank-0 (scalar) inputs are supported and treated as single elements. Empty tensors that satisfy the broadcast relationship are supported.
   - Output shape constraints: The output is the broadcast shape of the two inputs; the number of output elements of an empty tensor is 0.
   - When the operator is called through TensorFlow, the shape of features must be exactly the same as that of gradients.
@@ -59,7 +58,7 @@ English | [简体中文](./README.md)
 | Layer | File | Description |
 | --- | --- | --- |
 | Graph prototype | `op_graph/relu6_grad_proto.h` | `REG_OP(Relu6Grad)`, two inputs and one output |
-| Operator definition | `op_host/relu6_grad_def.cpp` | `OpDef::AddConfig("ascend950", ...)` |
+| Operator definition | `op_host/relu6_grad_def.cpp` | `opbase::ArchConfigHelper::AddConfigByArch(...)` |
 | InferShape | `op_host/relu6_grad_infershape.cpp` | Reuses `Ops::Base::InferShape4Broadcast` |
 | Graph-mode InferDataType | `op_graph/relu6_grad_graph_infer.cpp` | Checks that the dtypes of the two inputs are consistent and infers the output dtype |
 | Tiling | `op_host/arch35/relu6_grad_tiling_arch35.{h,cpp}` | Calls `Ops::Base::BroadcastBaseTiling<OpDag>` in branches by dtype |

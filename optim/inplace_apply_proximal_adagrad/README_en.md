@@ -1,11 +1,10 @@
 # InplaceApplyProximalAdagrad
 
-English | [简体中文](./README.md)
-
 ## Applicable Products
 
 | Product                                                         | Support |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT products</term>                       |    √     |
 | <term>Ascend 950PR&950DT products</term>                       |    √     |
 | <term>Atlas A3 products</term>    |    ×     |
 | <term>Atlas A2 products</term>     |    ×     |
@@ -13,7 +12,7 @@ English | [简体中文](./README.md)
 | <term>Atlas inference products</term>                              |    ×     |
 | <term>Atlas training products</term>                              |    ×     |
 
-## Function
+## Description
 
 - Operator function: InplaceApplyProximalAdagrad is an optimizer operator that combines the Adagrad adaptive learning rate with the FOBOS (Forward-Backward Splitting) Proximal algorithm, and its functionality is aligned with `tf.raw_ops.ApplyProximalAdagrad`. It adaptively adjusts the learning rate based on the gradient square accumulator, and updates the model parameters in place through soft thresholding (L1 regularization) and scaling (L2 regularization).
 - Formula:

@@ -4,6 +4,7 @@
 
 | 产品 | 是否支持 |
 | :----------------------------------------- | :------:|
+| <term>Ascend 960DT系列产品</term> | √ |
 | <term>Ascend 950PR&950DT系列产品</term> | √ |
 | <term>Atlas A3系列产品</term>| × |
 | <term>Atlas A2系列产品</term> | × |
@@ -11,7 +12,7 @@
 | <term>Atlas推理系列产品</term> | × |
 | <term>Atlas训练系列产品</term> | × |
 
-> 说明：InplaceApplyMomentum当前仅在<term>Ascend 950PR&950DT系列产品</term>配置AICore信息库，其余产品暂未适配。
+> 说明：InplaceApplyMomentum当前仅在<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>配置AICore信息库，其余产品暂未适配。
 
 ## 功能说明
 

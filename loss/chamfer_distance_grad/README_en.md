@@ -1,11 +1,10 @@
 # ChamferDistanceGrad
 
-English | [简体中文](./README.md)
-
 ## Applicable Products
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>  |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
@@ -13,7 +12,7 @@ English | [简体中文](./README.md)
 |  <term>Atlas inference products</term>     |     ×    |
 |  <term>Atlas training products</term>    |     ×    |
 
-## Function
+## Description
 
 - Description: Backward operator of ChamferDistance. It computes the gradients of the inputs based on the contribution of the forward inputs to the output and the initial gradients.
 - Formula:
@@ -135,10 +134,10 @@ English | [简体中文](./README.md)
 
 The shapes of xyz1 and xyz2 are (B, N, 2), and the shapes of grad_dist1, grad_dist2, idx1, and idx2 are (B, N). B and N in the shapes of all inputs must be consistent.
 
-When it is invoked together with the forward `ChamferDistance`, the shapes of the forward `xyz1` and `xyz2` are `(2,B,N)`, while this backward interface requires `(B,N,2)`. Before invoking the backward interface, transpose the two forward inputs in the axis order `(1,2,0)` respectively and then pass them in.
+When it is invoked together with the forward `ChamferDistance`, the shapes of the forward `xyz1` and `xyz2` are `(2,B,N)`, while this backward API requires `(B,N,2)`. Before invoking the backward API, transpose the two forward inputs in the axis order `(1,2,0)` respectively and then pass them in.
 
 ## Invocation Description
 
 | Invocation method | Invocation sample                                                                   | Description                                                             |
 |--------------|------------------------------------------------------------------------|----------------------------------------------------------------|
-| aclnn invocation | [test_aclnn_chamfer_distance_backward](./examples/test_aclnn_chamfer_distance_grad.cpp) | Invokes the ChamferDistanceGrad operator through the [aclnnChamferDistanceBackward](./docs/aclnnChamferDistanceBackward_en.md) interface.    |
+| aclnn invocation | [test_aclnn_chamfer_distance_backward](./examples/test_aclnn_chamfer_distance_grad.cpp) | Invokes the ChamferDistanceGrad operator through the [aclnnChamferDistanceBackward](./docs/aclnnChamferDistanceBackward_en.md) API.    |

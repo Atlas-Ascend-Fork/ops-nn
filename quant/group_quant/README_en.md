@@ -1,21 +1,20 @@
 # GroupQuant
 
-English | [简体中文](./README.md)
-
 ## Applicable Products
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
 |  <term>Atlas 200I/500 A2 inference products</term>    |     ×    |
 |  <term>Atlas inference products</term>    |     ×    |
 |  <term>Atlas training products</term>    |     ×    |
-|  <term>kirin X90 processor series products</term> | √ |
-|  <term>kirin 9030 processor series products</term> | √ |
+|  <term>Kirin X90 processor products</term> | √ |
+|  <term>Kirin 9030 processor products</term> | √ |
 
-## Function
+## Description
 
 - Operator function: Performs the grouped quantization operation on the input x.
 - Formula:
@@ -86,7 +85,7 @@ English | [简体中文](./README.md)
     </tr>
   </tbody></table>
 
-- Kirin X90/kirin 9030 processor series products: BFLOAT16 is not supported.
+- Kirin X90/Kirin 9030 processor products: BFLOAT16 is not supported.
 
 ## Constraints
 

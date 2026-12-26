@@ -1,11 +1,10 @@
 # Celu
 
-English | [简体中文](./README.md)
-
 ## Applicable Products
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
@@ -13,7 +12,7 @@ English | [简体中文](./README.md)
 |  <term>Atlas inference products</term>     |     √    |
 |  <term>Atlas training products</term>    |     √    |
 
-## Function
+## Description
 
 - **Operator function**: Celu (Continuously Differentiable Exponential Linear Unit) is a continuously differentiable activation function that scales positive inputs linearly by a coefficient and returns an exponentially decaying curve for negative inputs. It is compatible with the Celu operator of ONNX.
 - **Formula**:

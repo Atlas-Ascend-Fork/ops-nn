@@ -1,11 +1,10 @@
 # SparseApplyProximalAdagrad
 
-English | [简体中文](./README.md)
-
 ## Applicable Products
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+| <term>Ascend 960DT products</term>                     |     √    |
 | <term>Ascend 950PR&950DT products</term>                     |     √    |
 | <term>Atlas A3 products</term>   |    √     |
 | <term>Atlas A2 products</term>    |    √     |
@@ -13,7 +12,7 @@ English | [简体中文](./README.md)
 | <term>Atlas inference products</term>                               |    ×     |
 | <term>Atlas training products</term>                               |    ×     |
 
-## Function
+## Description
 
 - **Operator function**: Performs the ProximalAdagrad optimization algorithm update on sparse parameters. The algorithm combines Adagrad (adaptive learning rate) and the FOBOS proximal update (L1 soft threshold + L2 weight decay), and is dedicated to the training update of sparse parameters (such as large-scale Embedding tables). Only the rows specified by `indices` are updated, and the remaining rows stay unchanged.
 

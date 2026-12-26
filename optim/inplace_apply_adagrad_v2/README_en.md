@@ -1,11 +1,10 @@
 # InplaceApplyAdagradV2
 
-English | [简体中文](./README.md)
-
 ## Applicable Products
 
 | Product | Support |
 |:---|:---:|
+| <term>Ascend 960DT products</term> | √ |
 | <term>Ascend 950PR&950DT products</term> | √ |
 | <term>Atlas A3 products</term> | × |
 | <term>Atlas A2 products</term> | × |
@@ -13,7 +12,7 @@ English | [简体中文](./README.md)
 | <term>Atlas inference products</term> | × |
 | <term>Atlas training products</term> | × |
 
-## Function
+## Description
 
 - **Operator function**: Perform a single-step parameter update of the Adagrad V2 optimizer. The operator adaptively adjusts the learning rate of each parameter by accumulating the sum of squares of historical gradients. Compared with V1, V2 adds the epsilon parameter in the denominator for numerical stability protection. The operator has inplace semantics: the var and accum outputs share device memory with the inputs.
 

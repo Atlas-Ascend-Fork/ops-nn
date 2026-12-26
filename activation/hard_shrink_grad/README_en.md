@@ -1,11 +1,10 @@
 # HardShrinkGrad
 
-English | [简体中文](./README.md)
-
 ## Applicable Products
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
@@ -13,7 +12,7 @@ English | [简体中文](./README.md)
 |  <term>Atlas inference products</term>     |     ×    |
 |  <term>Atlas training products</term>    |     √    |
 
-## Function
+## Description
 
 - Operator function: backward operator of [HardShrink](../hard_shrink/README_en.md), which computes the backward propagation gradient gradInput.
 
@@ -88,5 +87,5 @@ English | [简体中文](./README.md)
 
 | Invocation method   | Sample code                                                                         | Description                                                                                 |
 | ---------------- |------------------------------------------------------------------------------|------------------------------------------------------------------------------------|
-| aclnn interface  | [test_aclnn_hard_shrink_backward.cpp](examples/test_aclnn_hard_shrink_backward.cpp) | Invokes the HardShrinkGrad operator through the [aclnnHardshrinkBackward](docs/aclnnHardshrinkBackward_en.md) interface. |
+| aclnn API  | [test_aclnn_hard_shrink_backward.cpp](examples/test_aclnn_hard_shrink_backward.cpp) | Invokes the HardShrinkGrad operator through the [aclnnHardshrinkBackward](docs/aclnnHardshrinkBackward_en.md) API. |
 | GE graph mode | - | Invokes the HardShrinkGrad operator by constructing a graph with the [operator IR](./op_graph/hard_shrink_grad_proto.h). |

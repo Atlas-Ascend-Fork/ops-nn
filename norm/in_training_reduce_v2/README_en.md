@@ -1,11 +1,10 @@
 # INTrainingReduceV2
 
-English | [简体中文](./README.md)
-
 ## Applicable Products
 
 | Product | Support |
 | :----------------------------------------- | :------: |
+| <term>Ascend 960DT products</term> | √ |
 | <term>Ascend 950PR&950DT products</term> | √ |
 | <term>Atlas A3 products</term> | √ |
 | <term>Atlas A2 products</term> | √ |
@@ -13,7 +12,7 @@ English | [简体中文](./README.md)
 | <term>Atlas inference products</term> | √ |
 | <term>Atlas training products</term> | √ |
 
-## Function
+## Description
 
 - Operator function: serves as the reduction stage of the Instance Normalization training forward pass.
   It computes the element sum `sum` and the square sum `square_sum` over the spatial dimensions for each instance channel respectively, and keeps the reduction dimensions.
@@ -42,7 +41,7 @@ English | [简体中文](./README.md)
 ## Constraints
 
 - The logical shape of NCHW/NHWC inputs is 4D, and the spatial dimensions are H and W. NCDHW/NDHWC inputs are 5D, and the spatial dimensions are D, H, and W.
-- <term>Ascend 950PR&950DT products</term>:
+- <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term>:
   - For static shapes, `x` is NCHW, NCDHW, ND, NHWC, or NDHWC, and the two outputs are ND. Dynamic shapes of these formats and ND dynamic rank are supported. NHWC/NDHWC inputs keep the corresponding formats, NCHW/NCDHW/ND inputs use ND storage, and both outputs are ND.
   - The NCHW input is `[N,C,H,W]` and the output is `[N,C,1,1]`; the NCDHW input is `[N,C,D,H,W]` and the output is `[N,C,1,1,1]`.
   - The NHWC input is `[N,H,W,C]` and the output is `[N,1,1,C]`; the NDHWC input is `[N,D,H,W,C]` and the output is `[N,1,1,1,C]`.
@@ -57,7 +56,7 @@ English | [简体中文](./README.md)
 
 ## Invocation Description
 
-This operator does not provide an aclnn single-operator interface. It is invoked in the graph mode of the graph engine (Graph Engine, GE).
+This operator does not provide an aclnn single-operator API. It is invoked in the graph mode of the graph engine (Graph Engine, GE).
 
 | Invocation method | Invocation sample | Description |
 | --- | --- | --- |

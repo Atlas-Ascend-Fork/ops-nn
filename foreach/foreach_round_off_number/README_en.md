@@ -1,21 +1,20 @@
 # ForeachRoundOffNumber
 
-English | [简体中文](./README.md)
-
 ## Applicable Products
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
 |  <term>Atlas 200I/500 A2 inference products</term>    |     ×    |
 |  <term>Atlas inference products</term>    |     ×    |
 |  <term>Atlas training products</term>    |     ×    |
-|  <term>Kirin X90 processor series products</term> | √ |
-|  <term>Kirin 9030 processor series products</term> | √ |
+|  <term>Kirin X90 processor products</term> | √ |
+|  <term>Kirin 9030 processor products</term> | √ |
 
-## Function
+## Description
 
 - Operator function: Performs the rounding operation with the specified precision on each tensor in the input tensor list; the rounding method can be specified through roundMode.
 - Formula:
@@ -70,7 +69,7 @@ English | [简体中文](./README.md)
     </tr>
   </tbody></table>
 
-- <term>Kirin X90 processor series products</term> and <term>Kirin 9030 processor series products</term>: BFLOAT16 and INT16 are not supported.
+- <term>Kirin X90 processor products</term> and <term>Kirin 9030 processor products</term>: BFLOAT16 and INT16 are not supported.
 - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>、<term>Kirin X90处理器系列产品</term>、<term>Kirin 9030处理器系列产品</term>：roundMode参数仅支持取值1、2、3、4、5、7；若传入其他值，系统将忽略舍入逻辑，返回原始结果。
 
 ## Constraints
@@ -83,6 +82,6 @@ English | [简体中文](./README.md)
 
 | Invocation method   | Sample code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
-| aclnn invocation  | [test_aclnn_foreach_round_off_number](examples/test_aclnn_foreach_round_off_number.cpp) | Invokes the ForeachRoundOffNumber operator through the [aclnnForeachRoundOffNumber](docs/aclnnForeachRoundOffNumber_en.md) interface. |
-| aclnn invocation  | [test_aclnn_foreach_round_off_number_v2](examples/test_aclnn_foreach_round_off_number_v2.cpp) | Invokes the ForeachRoundOffNumberV2 operator through the [aclnnForeachRoundOffNumberV2](docs/aclnnForeachRoundOffNumberV2_en.md) interface. |
+| aclnn invocation  | [test_aclnn_foreach_round_off_number](examples/test_aclnn_foreach_round_off_number.cpp) | Invokes the ForeachRoundOffNumber operator through the [aclnnForeachRoundOffNumber](docs/aclnnForeachRoundOffNumber_en.md) API. |
+| aclnn invocation  | [test_aclnn_foreach_round_off_number_v2](examples/test_aclnn_foreach_round_off_number_v2.cpp) | Invokes the ForeachRoundOffNumberV2 operator through the [aclnnForeachRoundOffNumberV2](docs/aclnnForeachRoundOffNumberV2_en.md) API. |
 | Graph-mode invocation | - | Builds the graph and invokes the ForeachRoundOffNumber operator through the [operator IR](op_graph/foreach_round_off_number_proto.h).         |

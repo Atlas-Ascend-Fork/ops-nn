@@ -1,21 +1,20 @@
 # ForeachMulListInplace
 
-English | [简体中文](./README.md)
-
 ## Applicable Products
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
 |  <term>Atlas 200I/500 A2 inference products</term>    |     ×    |
 |  <term>Atlas inference products</term>    |     ×    |
 |  <term>Atlas training products</term>    |     ×    |
-|  <term>Kirin X90 processor series products</term> | × |
-|  <term>Kirin 9030 processor series products</term> | × |
+|  <term>Kirin X90 processor products</term> | × |
+|  <term>Kirin 9030 processor products</term> | × |
 
-## Function
+## Description
 
 - Operator function: Performs element-wise multiplication on two tensor lists and writes the result in place back to the first list.
 - Formula:
@@ -73,4 +72,4 @@ English | [简体中文](./README.md)
 
 | Invocation method | Sample code | Description |
 | --- | --- | --- |
-| aclnn invocation | [test_aclnn_foreach_mul_list_inplace](examples/arch35/test_aclnn_foreach_mul_list_inplace.cpp) | Calls the ForeachMulListInplace operator through the [aclnnForeachMulListInplace](docs/aclnnForeachMulListInplace_en.md) interface. |
+| aclnn invocation | [test_aclnn_foreach_mul_list_inplace](examples/arch35/test_aclnn_foreach_mul_list_inplace.cpp) | Calls the ForeachMulListInplace operator through the [aclnnForeachMulListInplace](docs/aclnnForeachMulListInplace_en.md) API. |

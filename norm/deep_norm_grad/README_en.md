@@ -1,11 +1,10 @@
 # DeepNormGrad
 
-English | [简体中文](./README.md)
-
 ## Applicable Products
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
@@ -13,7 +12,7 @@ English | [简体中文](./README.md)
 |  <term>Atlas inference products</term>    |     √    |
 |  <term>Atlas training products</term>    |     ×    |
 
-## Function
+## Description
 
 - Description: Backward propagation of [DeepNorm](../deep_norm/README_en.md). It completes the gradient computation of tensor x, tensor gx, and tensor gamma, and the summation computation of tensor dy.
 
@@ -167,5 +166,5 @@ English | [简体中文](./README.md)
 
 | Invocation method   | Sample code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
-| aclnn interface  | [test_aclnn_deep_norm_grad](examples/test_aclnn_deep_norm_grad.cpp) | Invokes the DeepNormGrad operator through the [aclnnDeepNormGrad](docs/aclnnDeepNormGrad_en.md) interface. |
+| aclnn API  | [test_aclnn_deep_norm_grad](examples/test_aclnn_deep_norm_grad.cpp) | Invokes the DeepNormGrad operator through the [aclnnDeepNormGrad](docs/aclnnDeepNormGrad_en.md) API. |
 | Graph mode | -  | Invokes the DeepNormGrad operator by building a graph through the [operator IR](op_graph/deep_norm_grad_proto.h).         |

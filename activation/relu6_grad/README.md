@@ -4,6 +4,7 @@
 
 | 产品 | 是否支持 |
 | :--- | :---: |
+| <term>Ascend 960DT系列产品</term> | √ |
 | <term>Ascend 950PR&950DT系列产品</term> | √ |
 | <term>Atlas A3系列产品</term> | √ |
 | <term>Atlas A2系列产品</term> | √ |
@@ -44,7 +45,7 @@
 - gradients、features、backprops的数据类型须保持一致，不支持混合数据类型。
 - DOUBLE类型要求gradients与features的shape相同，输出shape与输入一致。当features未落在开区间`(0, 6)`内时，若对应的gradients为NaN或正负Inf，输出为NaN。
 - 支持动态shape与动态rank。
-- <term>Ascend 950PR&950DT系列产品</term>：
+- <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：
   - 输入shape约束：对于FLOAT16、FLOAT和BFLOAT16，gradients与features支持双向广播，各自rank不超过8，支持rank-0（标量）输入，标量按单元素处理；支持满足广播关系的空Tensor。
   - 输出shape约束：输出为两个输入广播后的shape；空Tensor的输出元素数为0。
   - 通过TensorFlow调用时，features的shape须与gradients完全相同。
@@ -58,7 +59,7 @@
 | 层 | 文件 | 说明 |
 | --- | --- | --- |
 | 计算图原型 | `op_graph/relu6_grad_proto.h` | `REG_OP(Relu6Grad)`，二输入一输出 |
-| 算子定义 | `op_host/relu6_grad_def.cpp` | `OpDef::AddConfig("ascend950", ...)` |
+| 算子定义 | `op_host/relu6_grad_def.cpp` | `opbase::ArchConfigHelper::AddConfigByArch(...)` |
 | InferShape | `op_host/relu6_grad_infershape.cpp` | 复用`Ops::Base::InferShape4Broadcast` |
 | 图模式InferDataType | `op_graph/relu6_grad_graph_infer.cpp` | 校验两个输入dtype一致并推导输出dtype |
 | Tiling | `op_host/arch35/relu6_grad_tiling_arch35.{h,cpp}` | 按dtype分支调用`Ops::Base::BroadcastBaseTiling<OpDag>` |

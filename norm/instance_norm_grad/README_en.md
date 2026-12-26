@@ -1,11 +1,10 @@
 # InstanceNormGrad
 
-English | [简体中文](./README.md)
-
 ## Applicable Products
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
@@ -13,7 +12,7 @@ English | [简体中文](./README.md)
 |  <term>Atlas inference products</term>    |     √    |
 |  <term>Atlas training products</term>    |     √    |
 
-## Function
+## Description
 
 - Operator function: Backpropagation of Instance Normalization. Given the upstream gradient `dy` and the forward `x`, `variance`, `mean`, and `gamma`, the operator computes `pd_x`, `pd_gamma`, and `pd_beta`. `pd_x` is reduced over the spatial dimensions `(D, H, W)` for each `(N, C)` pair; `pd_gamma` and `pd_beta` are further reduced over `N` in addition to the spatial dimensions, keeping only the `C` dimension.
 - Formula (`variance` is the original variance, `ε` is the compile-time constant `1e-6`, `rstd = (variance + ε)^(-1/2)`, `m = D*H*W`, `R = {D,H,W}`, and `x_hat = (x - mean) * rstd`):

@@ -1,21 +1,20 @@
 # FatreluMul
 
-English | [简体中文](./README.md)
-
 ## Applicable Products
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
 |  <term>Atlas 200I/500 A2 inference products</term>    |     ×    |
 |  <term>Atlas inference products</term>     |     √    |
 |  <term>Atlas training products</term>    |     √    |
-|  <term>Kirin X90 processor series products</term>    |     √    |
-|  <term>Kirin 9030 processor series products</term>    |     √    |
+|  <term>Kirin X90 processor products</term>    |     √    |
+|  <term>Kirin 9030 processor products</term>    |     √    |
 
-## Function
+## Description
 
 - Description:
 
@@ -92,7 +91,7 @@ English | [简体中文](./README.md)
     </tr>
   </tbody></table>
 
-- <term>Kirin X90 processor series products</term> and <term>Kirin 9030 processor series products</term>: BFLOAT16 is not supported.
+- <term>Kirin X90 processor products</term> and <term>Kirin 9030 processor products</term>: BFLOAT16 is not supported.
 
 ## Constraints
 
@@ -102,5 +101,5 @@ In typical scenarios, the tail axis is a multiple of 16. When the tail axis is n
 
 | Invocation method | Invocation sample                                                                   | Description                                                             |
 |--------------|------------------------------------------------------------------------|----------------------------------------------------------------|
-| aclnn invocation | [test_aclnn_fatrelu_mul](./examples/arch35/test_aclnn_fatrelu_mul.cpp) | Invokes the FatreluMul operator through the [aclnnFatreluMul](./docs/aclnnFatreluMul_en.md) interface.    |
+| aclnn invocation | [test_aclnn_fatrelu_mul](./examples/arch35/test_aclnn_fatrelu_mul.cpp) | Invokes the FatreluMul operator through the [aclnnFatreluMul](./docs/aclnnFatreluMul_en.md) API.    |
 | Graph-mode invocation | -   | Builds the graph and invokes the FatreluMul operator through the [operator IR](./op_graph/fatrelu_mul_proto.h). |

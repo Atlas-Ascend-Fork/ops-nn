@@ -1,11 +1,10 @@
 # UpdateTensorDesc
 
-English | [简体中文](./README.md)
-
 ## Applicable Products
 
 | Product                                                         | Support |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT products</term>                     |     √    |
 | <term>Ascend 950PR&950DT products</term>                     |     √    |
 | <term>Atlas A3 products</term>   |    √     |
 | <term>Atlas A2 products</term>    |    √     |
@@ -13,7 +12,7 @@ English | [简体中文](./README.md)
 | <term>Atlas inference products</term>                               |    ×     |
 | <term>Atlas training products</term>                               |    ×     |
 
-## Function
+## Description
 
 * Operator function: updates the description information (tensor_desc) of the output tensor. The operator receives a placeholder input `x` (the kernel does not read its data) and performs an RMW (read-modify-write) on output `y` according to the mandatory attribute `shape`: it writes the target number of dimensions and the size of each dimension into fixed slots of the 128×int64 description buffer corresponding to `y`, and the other slots keep their original values. It is commonly used to update the output TensorDesc in dynamic shape scenarios.
 

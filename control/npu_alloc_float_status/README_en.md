@@ -1,11 +1,10 @@
 # NPUAllocFloatStatus
 
-English | [简体中文](./README.md)
-
 ## Applicable Products
 
 | Product                                                         | Support |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT products</term>                     |     √    |
 | <term>Ascend 950PR&950DT products</term>                     |     √    |
 | <term>Atlas A3 products</term>   |    √     |
 | <term>Atlas A2 products</term>    |    √     |
@@ -13,7 +12,7 @@ English | [简体中文](./README.md)
 | <term>Atlas inference products</term>                               |    √     |
 | <term>Atlas training products</term>                               |    √     |
 
-## Function
+## Description
 
 * Operator function: Allocates a tensor of 8 float32 zero values, which is used for NPU overflow status detection. This operator has no input, and the output is an all-zero float32 tensor with the fixed shape (8,). It is commonly used in the loss scaling overflow status allocation scenario in mixed-precision training.
 
