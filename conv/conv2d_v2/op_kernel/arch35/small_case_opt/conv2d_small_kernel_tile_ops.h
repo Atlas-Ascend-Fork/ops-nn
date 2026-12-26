@@ -42,10 +42,12 @@ struct Load3DCtx {
 // Full dual-output offset chain (mirrors ops-nn SetupL1Layout / SetupL1SplitLayout).
 // bl1ElemCount is the per-buffer size; bl1BufCount > 1 (weight-partload BL1 ping-pong)
 // scales l1.bl1ElemCount to the total.
+// biasPartLoad / fixpPartLoad: the bias / fixpipe-param L1 segments hold one N tile, reloaded per tile.
 template <typename BlockCtx, typename TilingData>
 struct ComputeL1LayoutTool {
     __aicore__ inline L1Layout operator()(const TilingData& tiling, uint32_t al1BufCount, uint32_t al1ElemPerBuf,
-                                          uint32_t bl1ElemCount, uint32_t bl1BufCount = 1) const
+                                          uint32_t bl1ElemCount, uint32_t bl1BufCount = 1, bool biasPartLoad = false,
+                                          bool fixpPartLoad = false) const
     {
         L1Layout l1;
         uint32_t al1BufBytes = al1ElemPerBuf * sizeof(typename BlockCtx::FmapT);
@@ -54,11 +56,13 @@ struct ComputeL1LayoutTool {
         l1.bl1ElemCount = bl1BufCount * bl1ElemCount;
         l1.bl1OffBytes = al1BufCount * al1BufBytes;
 
+        uint32_t biasCount = biasPartLoad ? ChannelWiseTileCount(tiling) : static_cast<uint32_t>(tiling.singleCoreCo);
+        uint32_t fixpCount = fixpPartLoad ? ChannelWiseTileCount(tiling) : static_cast<uint32_t>(tiling.singleCoreCo);
         uint32_t afterBl1 = l1.bl1OffBytes + l1.bl1ElemCount * sizeof(typename BlockCtx::WeightT);
         l1.biasL1OffBytes = static_cast<uint32_t>(AlignB(afterBl1, ADDR_ALIGN_SIZE));
-        uint32_t biasBytes = ChannelWiseSegBytes<typename BlockCtx::BiasT>(tiling.singleCoreCo);
-        uint32_t scaleBytes = ChannelWiseSegBytes<uint64_t>(tiling.singleCoreCo);
-        uint32_t reluWeightBytes = ChannelWiseSegBytes<float>(tiling.singleCoreCo);
+        uint32_t biasBytes = ChannelWiseSegBytes<typename BlockCtx::BiasT>(biasCount);
+        uint32_t scaleBytes = ChannelWiseSegBytes<uint64_t>(fixpCount);
+        uint32_t reluWeightBytes = ChannelWiseSegBytes<float>(fixpCount);
         uint32_t afterBias = tiling.hasBias ? l1.biasL1OffBytes + biasBytes : afterBl1;
         l1.scale0L1OffBytes = static_cast<uint32_t>(AlignB(afterBias, ADDR_ALIGN_SIZE));
         uint32_t afterScale0 = tiling.quantMode0 == static_cast<uint8_t>(QuantModeType::VECTOR_QUANT) ?
@@ -334,38 +338,56 @@ struct LoadWeightBlockTool {
 };
 
 // ------------------------------------------------------- bias/scale L1 load
+// Channel-wise GM -> L1 load: full (operator()) or tile reload (LoadBias / LoadFixp) at the segment start.
 template <typename BlockCtx, typename TilingData>
 struct LoadBiasScaleL1Tool {
+    using BiasT = typename BlockCtx::BiasT;
+
+    // Bias lane; raises EVT_BIAS_DONE (MTE2_MTE1) for the BT copy.
+    __aicore__ inline void LoadBias(const TilingData& tiling, const GlobalTensor<BiasT>& biasGm, const L1Layout& l1,
+                                    uint32_t nOff, uint32_t loadNum) const
+    {
+        if (tiling.hasBias && loadNum > 0) {
+            LocalTensor<BiasT> biasL1(TPosition::A1, l1.biasL1OffBytes, loadNum);
+            LoadChannelWiseL1FullLoad<BiasT>(biasL1, biasGm[nOff], loadNum);
+            SetFlag<HardEvent::MTE2_MTE1>(EVT_BIAS_DONE);
+        }
+    }
+
+    // Fixpipe-param lane: vector-quant scale and vector-relu weight of both outputs.
+    __aicore__ inline void LoadFixp(const TilingData& tiling, const GlobalTensor<uint64_t>& scale0Gm,
+                                    const GlobalTensor<uint64_t>& scale1Gm, const GlobalTensor<float>& reluWeight0Gm,
+                                    const GlobalTensor<float>& reluWeight1Gm, const L1Layout& l1, uint32_t nOff,
+                                    uint32_t loadNum) const
+    {
+        if (tiling.quantMode0 == static_cast<uint8_t>(QuantModeType::VECTOR_QUANT)) {
+            LocalTensor<uint64_t> scale0L1(TPosition::A1, l1.scale0L1OffBytes, loadNum);
+            LoadChannelWiseL1FullLoad<uint64_t>(scale0L1, scale0Gm[nOff], loadNum);
+        }
+        if (tiling.reluMode0 == static_cast<uint8_t>(ReluMode::VECTOR_RELU)) {
+            LocalTensor<float> reluWeight0L1(TPosition::A1, l1.reluWeight0L1OffBytes, loadNum);
+            LoadChannelWiseL1FullLoad<float>(reluWeight0L1, reluWeight0Gm[nOff], loadNum);
+        }
+        if (tiling.dualOutput) {
+            if (tiling.quantMode1 == static_cast<uint8_t>(QuantModeType::VECTOR_QUANT)) {
+                LocalTensor<uint64_t> scale1L1(TPosition::A1, l1.scale1L1OffBytes, loadNum);
+                LoadChannelWiseL1FullLoad<uint64_t>(scale1L1, scale1Gm[nOff], loadNum);
+            }
+            if (tiling.reluMode1 == static_cast<uint8_t>(ReluMode::VECTOR_RELU)) {
+                LocalTensor<float> reluWeight1L1(TPosition::A1, l1.reluWeight1L1OffBytes, loadNum);
+                LoadChannelWiseL1FullLoad<float>(reluWeight1L1, reluWeight1Gm[nOff], loadNum);
+            }
+        }
+    }
+
     __aicore__ inline void operator()(const BlockCtx& blockCtx, const TilingData& tiling,
                                       const GlobalTensor<typename BlockCtx::BiasT>& biasGm,
                                       const GlobalTensor<uint64_t>& scale0Gm, const GlobalTensor<uint64_t>& scale1Gm,
                                       const GlobalTensor<float>& reluWeight0Gm,
                                       const GlobalTensor<float>& reluWeight1Gm, const L1Layout& l1) const
     {
-        using BiasT = typename BlockCtx::BiasT;
-        if (tiling.hasBias && blockCtx.actualCo > 0) {
-            LocalTensor<BiasT> biasL1(TPosition::A1, l1.biasL1OffBytes, tiling.singleCoreCo);
-            LoadChannelWiseL1FullLoad<BiasT>(biasL1, biasGm[0], blockCtx.actualCo);
-            SetFlag<HardEvent::MTE2_MTE1>(EVT_BIAS_DONE);
-        }
-        if (tiling.quantMode0 == static_cast<uint8_t>(QuantModeType::VECTOR_QUANT)) {
-            LocalTensor<uint64_t> scale0L1(TPosition::A1, l1.scale0L1OffBytes, tiling.singleCoreCo);
-            LoadChannelWiseL1FullLoad<uint64_t>(scale0L1, scale0Gm[0], blockCtx.actualCo);
-        }
-        if (tiling.reluMode0 == static_cast<uint8_t>(ReluMode::VECTOR_RELU)) {
-            LocalTensor<float> reluWeight0L1(TPosition::A1, l1.reluWeight0L1OffBytes, tiling.singleCoreCo);
-            LoadChannelWiseL1FullLoad<float>(reluWeight0L1, reluWeight0Gm[0], blockCtx.actualCo);
-        }
-        if (tiling.dualOutput) {
-            if (tiling.quantMode1 == static_cast<uint8_t>(QuantModeType::VECTOR_QUANT)) {
-                LocalTensor<uint64_t> scale1L1(TPosition::A1, l1.scale1L1OffBytes, tiling.singleCoreCo);
-                LoadChannelWiseL1FullLoad<uint64_t>(scale1L1, scale1Gm[0], blockCtx.actualCo);
-            }
-            if (tiling.reluMode1 == static_cast<uint8_t>(ReluMode::VECTOR_RELU)) {
-                LocalTensor<float> reluWeight1L1(TPosition::A1, l1.reluWeight1L1OffBytes, tiling.singleCoreCo);
-                LoadChannelWiseL1FullLoad<float>(reluWeight1L1, reluWeight1Gm[0], blockCtx.actualCo);
-            }
-        }
+        LoadBias(tiling, biasGm, l1, 0, blockCtx.actualCo);
+        LoadFixp(tiling, scale0Gm, scale1Gm, reluWeight0Gm, reluWeight1Gm, l1, 0, blockCtx.actualCo);
     }
 };
 
@@ -373,7 +395,9 @@ template <typename BlockCtx, typename TilingData>
 struct LoadBiasToBTTool {
     using L0cT = typename BlockCtx::L0cT;
     using BiasT = typename BlockCtx::BiasT;
-    __aicore__ inline void operator()(const TilingData& tiling, const L1Layout& l1, uint32_t nOff, uint32_t curN) const
+    // biasL1Idx: the tile's N offset for a full-load bias segment, 0 for a tile-reloaded one.
+    __aicore__ inline void operator()(const TilingData& tiling, const L1Layout& l1, uint32_t biasL1Idx,
+                                      uint32_t curN) const
     {
         constexpr uint32_t BT_ALIGN = 64;
         // N tiles reuse BT address zero; finish the preceding MMAD before
@@ -391,7 +415,7 @@ struct LoadBiasToBTTool {
             cp.fixShiftVal = FIX_SHIFT_VAL_LEN_A16W16 - tiling.fixedShiftValue;
         }
 #endif
-        DataCopy(biasBT, biasL1src[nOff], cp);
+        DataCopy(biasBT, biasL1src[biasL1Idx], cp);
     }
 };
 
@@ -664,14 +688,15 @@ struct CopyOutTool {
         return QuantMode_t::F322F16;
     }
 
+    // fixpPartLoad: fixpipe params were tile-reloaded, so this tile's params sit at L1 index 0.
     template <typename OutputT, uint64_t FixpipeIdx>
     __aicore__ inline void DoCopyOut(const BlockCtx& blockCtx, const TilingData& tiling, GM_ADDR yAddr,
                                      LocalTensor<typename BlockCtx::L0cT>& cl0, const L1Layout& l1, uint32_t outOffset,
                                      uint32_t curM, uint32_t curMAlign, uint32_t actualCo, uint32_t fpDnNum,
                                      uint32_t fpDstDnStride, uint32_t nOff, uint32_t groupCoutOff,
                                      const GlobalTensor<uint64_t>& scale0Gm, const GlobalTensor<uint64_t>& scale1Gm,
-                                     const GlobalTensor<float>& reluWeight0Gm,
-                                     const GlobalTensor<float>& reluWeight1Gm) const
+                                     const GlobalTensor<float>& reluWeight0Gm, const GlobalTensor<float>& reluWeight1Gm,
+                                     bool fixpPartLoad = false) const
     {
         using L0cT = typename BlockCtx::L0cT;
         constexpr bool IsOutput0 = (FixpipeIdx == 0);
@@ -679,6 +704,8 @@ struct CopyOutTool {
         uint8_t quantMode = IsOutput0 ? tiling.quantMode0 : tiling.quantMode1;
         uint32_t scaleL1OffBytes = IsOutput0 ? l1.scale0L1OffBytes : l1.scale1L1OffBytes;
         uint32_t reluWeightL1OffBytes = IsOutput0 ? l1.reluWeight0L1OffBytes : l1.reluWeight1L1OffBytes;
+        uint32_t fixpL1Idx = fixpPartLoad ? 0 : nOff;
+        uint32_t fixpSegLen = fixpPartLoad ? ChannelWiseTileCount(tiling) : static_cast<uint32_t>(tiling.singleCoreCo);
         // Unit-flag protocol: only the LAST fixpipe of a unit may flip; with
         // dual output that is the output-1 fixpipe (legacy behaviour).
         uint32_t unitFlag;
@@ -739,16 +766,16 @@ struct CopyOutTool {
             float m2 = IsOutput0 ? reluWeight0Gm.GetValue(0) : reluWeight1Gm.GetValue(0);
             fixpipeParams.reluScalar = reinterpret_cast<uint64_t&>(m2);
         } else if (reluMode == static_cast<uint8_t>(ReluMode::VECTOR_RELU)) {
-            LocalTensor<float> reluWeightL1(TPosition::A1, reluWeightL1OffBytes, tiling.singleCoreCo);
-            fixpipeParams.vectorRelu = reluWeightL1[nOff].GetPhyAddr();
+            LocalTensor<float> reluWeightL1(TPosition::A1, reluWeightL1OffBytes, fixpSegLen);
+            fixpipeParams.vectorRelu = reluWeightL1[fixpL1Idx].GetPhyAddr();
         }
 #endif
         if (quantMode == static_cast<uint8_t>(QuantModeType::VECTOR_QUANT)) {
-            LocalTensor<uint64_t> scaleL1(TPosition::A1, scaleL1OffBytes, tiling.singleCoreCo);
+            LocalTensor<uint64_t> scaleL1(TPosition::A1, scaleL1OffBytes, fixpSegLen);
             if constexpr (Layout == CO2Layout::ROW_MAJOR) {
-                Fixpipe<OutputT, L0cT, CFG_ROW_MAJOR>(outputGm[outOff], cl0, scaleL1[nOff], fixpipeParams);
+                Fixpipe<OutputT, L0cT, CFG_ROW_MAJOR>(outputGm[outOff], cl0, scaleL1[fixpL1Idx], fixpipeParams);
             } else {
-                Fixpipe<OutputT, L0cT, CFG_COLUMN_MAJOR>(outputGm[outOff], cl0, scaleL1[nOff], fixpipeParams);
+                Fixpipe<OutputT, L0cT, CFG_COLUMN_MAJOR>(outputGm[outOff], cl0, scaleL1[fixpL1Idx], fixpipeParams);
             }
         } else if (quantMode == static_cast<uint8_t>(QuantModeType::SCALAR_QUANT)) {
             fixpipeParams.deqScalar = IsOutput0 ? scale0Gm.GetValue(0) : scale1Gm.GetValue(0);

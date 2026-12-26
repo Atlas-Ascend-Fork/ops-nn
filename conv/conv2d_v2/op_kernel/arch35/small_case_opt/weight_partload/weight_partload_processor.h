@@ -14,6 +14,7 @@
  * mirrors the GetSmallKernelVal gate. FmapLoadMode: FULL = block window resident; SPLIT
  * = kAL1-sized chunks; FULL_TO_SPLIT = the CinSplit ladder. Weight ping-pong iff
  * pBufferFlag bit4, L0A/L0B per bit0/bit1. K runs = weight K block n FM chunk.
+ * Channel-wise params: group-resident when full-loaded, else one N tile reloaded per (chunk, N tile).
  */
 #ifndef WEIGHT_PARTLOAD_PROCESSOR_H
 #define WEIGHT_PARTLOAD_PROCESSOR_H
@@ -32,6 +33,7 @@ enum class FmapLoadMode : uint8_t {
 
 // Event ids (per (src,dst) pipe pair): 0/1 M_MTE1 L0 ping-pong (0 = both-closed protocol);
 // 1/2 FM buffers; 3/4 weight buffers; 5 bias L1 done / BT sync; 7 bias group token.
+// EVT_GROUP_BIAS_DONE / EVT_GROUP_SCALE_DONE: bias / fixpipe-param L1 release tokens, per group or per N tile.
 constexpr event_t EVT_WP_W0 = static_cast<event_t>(3);
 constexpr event_t EVT_WP_W1 = static_cast<event_t>(4);
 // MTE1_MTE2 id 0 free: the old cross-group drain gate was removed with the preload.
@@ -152,6 +154,32 @@ struct WeightPartloadProcessor {
         return ((static_cast<uint32_t>(tiling.pBufferFlag) >> WP_L1_PB_BL1_BIT) & 1) != 0 ? DOUBLE_BUFFER_NUM : 1;
     }
 
+    // biasFullLoadFlag == 0: the bias L1 segment holds one N tile and is reloaded per tile.
+    static __aicore__ inline bool BiasPartLoad(const TilingData& tiling)
+    {
+        return tiling.hasBias != 0 && tiling.biasFullLoadFlag == 0;
+    }
+
+    static __aicore__ inline bool HasFixpParams(const TilingData& tiling)
+    {
+        bool out0 = tiling.quantMode0 == static_cast<uint8_t>(QuantModeType::VECTOR_QUANT) ||
+                    tiling.reluMode0 == static_cast<uint8_t>(ReluMode::VECTOR_RELU);
+        bool out1 = tiling.dualOutput != 0 && (tiling.quantMode1 == static_cast<uint8_t>(QuantModeType::VECTOR_QUANT) ||
+                                               tiling.reluMode1 == static_cast<uint8_t>(ReluMode::VECTOR_RELU));
+        return out0 || out1;
+    }
+
+    static __aicore__ inline bool FixpPartLoad(const TilingData& tiling)
+    {
+        return HasFixpParams(tiling) && tiling.fixpParamsFullLoadFlag == 0;
+    }
+
+    // Element index of a tile's bias inside the L1 bias segment.
+    static __aicore__ inline uint32_t BiasL1Idx(const TilingData& tiling, uint32_t nOff)
+    {
+        return BiasPartLoad(tiling) ? 0 : nOff;
+    }
+
     static __aicore__ inline uint32_t KBlkCnt(uint32_t kTotal, uint32_t kBL1Eff)
     {
         return static_cast<uint32_t>(CeilDiv(kTotal, kBL1Eff));
@@ -173,10 +201,7 @@ struct WeightPartloadProcessor {
         return span;
     }
 
-    static __aicore__ inline uint32_t NTileStep(const TilingData& tiling)
-    {
-        return tiling.nL0 < tiling.nBL1 ? static_cast<uint32_t>(tiling.nL0) : static_cast<uint32_t>(tiling.nBL1);
-    }
+    static __aicore__ inline uint32_t NTileStep(const TilingData& tiling) { return NTileStepOf(tiling); }
 
     static __aicore__ inline uint32_t Bl1ElemPerBuf(const TilingData& tiling, uint32_t k1Blk)
     {
@@ -207,7 +232,8 @@ struct WeightPartloadProcessor {
     {
         uint32_t k1Blk = static_cast<uint32_t>(tiling.kBL1) / GK0;
         L1Layout full = l1Layout_(tiling, FmBufCnt(tiling), Al1ElemPerBuf(blockCtx, tiling),
-                                  Bl1ElemPerBuf(tiling, k1Blk), WtBufCnt(tiling));
+                                  Bl1ElemPerBuf(tiling, k1Blk), WtBufCnt(tiling), BiasPartLoad(tiling),
+                                  FixpPartLoad(tiling));
         if (full.endBytes <= TOTAL_L1_SIZE) {
             return k1Blk;
         }
@@ -227,7 +253,8 @@ struct WeightPartloadProcessor {
     __aicore__ inline L1Layout MakeL1(const BlockCtx& blockCtx, const TilingData& tiling) const
     {
         return l1Layout_(tiling, FmBufCnt(tiling), Al1ElemPerBuf(blockCtx, tiling),
-                         Bl1ElemPerBuf(tiling, K1BlkCap(blockCtx, tiling)), WtBufCnt(tiling));
+                         Bl1ElemPerBuf(tiling, K1BlkCap(blockCtx, tiling)), WtBufCnt(tiling), BiasPartLoad(tiling),
+                         FixpPartLoad(tiling));
     }
 
     static __aicore__ inline event_t FmEv(uint32_t buf) { return buf == 0 ? EVT_FMAP_BUF0 : EVT_FMAP_BUF1; }
@@ -329,6 +356,9 @@ private:
         SetFlag<HardEvent::MTE1_MTE2>(EVT_GROUP_BIAS_DONE);
         // FIX_MTE2 token: the Fixpipe, not MTE1, reads these L1 buffers; empty queue, fires now.
         SetFlag<HardEvent::FIX_MTE2>(EVT_GROUP_SCALE_DONE);
+        // Part-loaded lanes skip the group level: ProcessTiles runs the release tokens per (chunk, N tile).
+        const bool biasPart = BiasPartLoad(tiling);
+        const bool fixpPart = FixpPartLoad(tiling);
         for (uint32_t groupIter = 0; groupIter < scheme_.GroupIters(blockCtx); groupIter++) {
             GroupPlan groupPlan = scheme_.GroupAt(blockCtx, tiling, groupIter);
             if (!groupPlan.valid) {
@@ -364,10 +394,12 @@ private:
                                   btUsed, biasL1Waited, biasScaleLoaded);
                 }
             }
-            if (tiling.hasBias) {
+            if (tiling.hasBias && !biasPart) {
                 SetFlag<HardEvent::MTE1_MTE2>(EVT_GROUP_BIAS_DONE);
             }
-            SetFlag<HardEvent::FIX_MTE2>(EVT_GROUP_SCALE_DONE);
+            if (!fixpPart) {
+                SetFlag<HardEvent::FIX_MTE2>(EVT_GROUP_SCALE_DONE);
+            }
         }
         WaitFlag<HardEvent::MTE1_MTE2>(EVT_GROUP_BIAS_DONE);
         WaitFlag<HardEvent::FIX_MTE2>(EVT_GROUP_SCALE_DONE);
@@ -443,6 +475,8 @@ private:
         uint32_t nBlk = static_cast<uint32_t>(tiling.nBL1);
         uint32_t nTileStep = NTileStep(tiling);
         uint32_t nBlkCnt = static_cast<uint32_t>(CeilDiv(blockCtx.actualCo, nBlk));
+        const bool biasPart = BiasPartLoad(tiling);
+        const bool fixpPart = FixpPartLoad(tiling);
 
         for (uint32_t nBlkIdx = 0; nBlkIdx < nBlkCnt; nBlkIdx++) {
             uint32_t nBlkStart = nBlkIdx * nBlk;
@@ -458,6 +492,13 @@ private:
                 uint32_t nOff = nBlkStart + nTileOff;
                 uint32_t n1Tile = static_cast<uint32_t>(AlignB(curN, GN0)) / GN0;
                 bool lastTile = (nBlkIdx + 1 == nBlkCnt) && (nTileOff + nTileStep >= curNBlk);
+
+                // Previous tile's BT copy (MTE1) released the segment; the BT copy below waits on EVT_BIAS_DONE.
+                if (biasPart) {
+                    WaitFlag<HardEvent::MTE1_MTE2>(EVT_GROUP_BIAS_DONE);
+                    loadBiasScale_.LoadBias(tiling, gm.biasGm, l1, nOff, curN);
+                    biasL1Waited = false;
+                }
 
                 LocalTensor<L0cT> cl0(TPosition::CO1, 0, BlockCtx::L0C_ELEMS);
                 MmadParams mmadParams;
@@ -482,14 +523,20 @@ private:
                     }
                     if (!biasScaleLoaded) {
                         // Armed before the next weight-block prefetch so the MTE2_FIX pair does not cover it.
-                        if (tiling.hasBias) {
-                            WaitFlag<HardEvent::MTE1_MTE2>(EVT_GROUP_BIAS_DONE);
+                        // Group-resident lanes only; part-loaded lanes reload per (chunk, N tile) below.
+                        if (!biasPart) {
+                            if (tiling.hasBias) {
+                                WaitFlag<HardEvent::MTE1_MTE2>(EVT_GROUP_BIAS_DONE);
+                            }
+                            loadBiasScale_.LoadBias(tiling, gm.biasGm, l1, 0, blockCtx.actualCo);
                         }
-                        WaitFlag<HardEvent::FIX_MTE2>(EVT_GROUP_SCALE_DONE);
-                        loadBiasScale_(blockCtx, tiling, gm.biasGm, gm.scale0Gm, gm.scale1Gm, gm.reluWeight0Gm,
-                                       gm.reluWeight1Gm, l1);
-                        SetFlag<HardEvent::MTE2_FIX>(static_cast<event_t>(0));
-                        WaitFlag<HardEvent::MTE2_FIX>(static_cast<event_t>(0));
+                        if (!fixpPart) {
+                            WaitFlag<HardEvent::FIX_MTE2>(EVT_GROUP_SCALE_DONE);
+                            loadBiasScale_.LoadFixp(tiling, gm.scale0Gm, gm.scale1Gm, gm.reluWeight0Gm,
+                                                    gm.reluWeight1Gm, l1, 0, blockCtx.actualCo);
+                            SetFlag<HardEvent::MTE2_FIX>(static_cast<event_t>(0));
+                            WaitFlag<HardEvent::MTE2_FIX>(static_cast<event_t>(0));
+                        }
                         biasScaleLoaded = true;
                     }
                     if (wtBufCnt == DOUBLE_BUFFER_NUM && kBlk + 1 < kBlkCnt && wLoaded[(kBlk + 1) & 1] != kBlk + 1) {
@@ -629,15 +676,31 @@ private:
                     }
                 }
 
+                // Fixpipe params: released by the previous tile's Fixpipe; reloaded after the walk, then MTE2 -> FIX.
+                if (fixpPart) {
+                    WaitFlag<HardEvent::FIX_MTE2>(EVT_GROUP_SCALE_DONE);
+                    loadBiasScale_.LoadFixp(tiling, gm.scale0Gm, gm.scale1Gm, gm.reluWeight0Gm, gm.reluWeight1Gm, l1,
+                                            nOff, curN);
+                    SetFlag<HardEvent::MTE2_FIX>(static_cast<event_t>(0));
+                    WaitFlag<HardEvent::MTE2_FIX>(static_cast<event_t>(0));
+                }
+
                 copyOut_.template DoCopyOut<OutputT, 0>(blockCtx, tiling, gm.y, cl0, l1, chunk.outOff, chunk.fpMSize,
                                                         chunk.curMAlign, curN, chunk.fpDnNum, chunk.fpDstDnStride, nOff,
                                                         gm.groupCoutOff, gm.scale0Gm, gm.scale1Gm, gm.reluWeight0Gm,
-                                                        gm.reluWeight1Gm);
+                                                        gm.reluWeight1Gm, fixpPart);
                 if (tiling.dualOutput) {
                     copyOut_.template DoCopyOut<Output1T, 1>(blockCtx, tiling, gm.y1, cl0, l1, chunk.outOff,
                                                              chunk.fpMSize, chunk.curMAlign, curN, chunk.fpDnNum,
                                                              chunk.fpDstDnStride, nOff, gm.groupCoutOff, gm.scale0Gm,
-                                                             gm.scale1Gm, gm.reluWeight0Gm, gm.reluWeight1Gm);
+                                                             gm.scale1Gm, gm.reluWeight0Gm, gm.reluWeight1Gm, fixpPart);
+                }
+                // Release the part-loaded segments once this tile's consumers are issued.
+                if (fixpPart) {
+                    SetFlag<HardEvent::FIX_MTE2>(EVT_GROUP_SCALE_DONE);
+                }
+                if (biasPart) {
+                    SetFlag<HardEvent::MTE1_MTE2>(EVT_GROUP_BIAS_DONE);
                 }
             }
         }
@@ -706,7 +769,7 @@ private:
                         SetFlag<HardEvent::M_MTE1>(EVT_WP_BT_SYNC);
                         WaitFlag<HardEvent::M_MTE1>(EVT_WP_BT_SYNC);
                     }
-                    loadBiasToBt_(tiling, l1, nOff, curN);
+                    loadBiasToBt_(tiling, l1, BiasL1Idx(tiling, nOff), curN);
                     btUsed = true;
                 }
             }

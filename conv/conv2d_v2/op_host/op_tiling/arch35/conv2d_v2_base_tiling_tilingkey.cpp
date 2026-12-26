@@ -277,12 +277,6 @@ uint64_t Conv2dBaseTiling::GetSmallKernelVal()
     // Highest priority: weight partially loaded in L1 goes to the dedicated weight-partload
     // kernel (decided before the legacy keys; constraints mirror the kernel template).
     uint64_t kL0 = tilingData_.get_kL0();
-    bool vectorFixpParam = tilingData_.get_quantMode0() == static_cast<uint8_t>(QuantMode::VECTOR_QUANT) ||
-                           tilingData_.get_reluMode0() == static_cast<uint8_t>(ReluMode::VECTORRELU) ||
-                           tilingData_.get_quantMode1() == static_cast<uint8_t>(QuantMode::VECTOR_QUANT) ||
-                           tilingData_.get_reluMode1() == static_cast<uint8_t>(ReluMode::VECTORRELU);
-    bool fixpParamOk = !vectorFixpParam || tilingData_.get_fixpParamsFullLoadFlag() != 0;
-    bool biasParamOk = !flagInfo_.hasBias || tilingData_.get_biasFullLoadFlag() != 0;
     bool kSplitOk = kL0 != 0 && tilingData_.get_kAL1() >= kL0 && tilingData_.get_kBL1() >= kL0 &&
                     tilingData_.get_kAL1() % kL0 == 0 && tilingData_.get_kBL1() % kL0 == 0;
     bool fmapCopyOk = tilingData_.get_khUb() == 0 || tilingData_.get_kwUb() == 0;
@@ -292,8 +286,16 @@ uint64_t Conv2dBaseTiling::GetSmallKernelVal()
     // ORI group is not supported on 3510 (all group convs arrive as OPT fweights).
     bool groupPartloadOk = flagInfo_.convGroupType == ConvGroupType::NORMAL_CONV ||
                            (flagInfo_.mSplitModeFlag && flagInfo_.convGroupType == ConvGroupType::OPT_GROUP_CONV);
+    bool vectorFixpParam = tilingData_.get_quantMode0() == static_cast<uint8_t>(QuantMode::VECTOR_QUANT) ||
+                           tilingData_.get_reluMode0() == static_cast<uint8_t>(ReluMode::VECTORRELU) ||
+                           tilingData_.get_quantMode1() == static_cast<uint8_t>(QuantMode::VECTOR_QUANT) ||
+                           tilingData_.get_reluMode1() == static_cast<uint8_t>(ReluMode::VECTORRELU);
+    bool fixpParamOk = !vectorFixpParam || tilingData_.get_fixpParamsFullLoadFlag() != 0;
+    bool biasParamOk = !flagInfo_.hasBias || tilingData_.get_biasFullLoadFlag() != 0;
+    // The fold (innerBatch > 1) processor has no per-tile reload, so it keeps the full-load gate.
+    bool channelWiseParamOk = tilingData_.get_innerBatch() == 1 || (fixpParamOk && biasParamOk);
     bool weightPartloadOk = !weightFull && groupPartloadOk && IsWeightNZFormat(descInfo_.weightFormat) && dtypePairOk &&
-                            kSplitOk && fixpParamOk && biasParamOk && fmapCopyOk;
+                            kSplitOk && fmapCopyOk && channelWiseParamOk;
     if (weightPartloadOk) {
         return CONV_SMALL_KERNEL_WEIGHT_PARTLOAD;
     }

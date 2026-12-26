@@ -120,6 +120,23 @@ __aicore__ inline uint32_t ChannelWiseSegBytes(uint64_t n)
     return static_cast<uint32_t>(AlignB(n, BLOCK_L0_N)) * sizeof(ChannelWiseT);
 }
 
+// N walk step shared by the N-tile loop and the channel-wise segment sizing: min(nL0, nBL1).
+template <typename TilingData>
+__aicore__ inline uint32_t NTileStepOf(const TilingData& tiling)
+{
+    return static_cast<uint32_t>(tiling.nL0) < static_cast<uint32_t>(tiling.nBL1) ? static_cast<uint32_t>(tiling.nL0) :
+                                                                                    static_cast<uint32_t>(tiling.nBL1);
+}
+
+// Channel count of a part-loaded channel-wise L1 segment: one N tile (NTileStepOf), capped by singleCoreCo.
+template <typename TilingData>
+__aicore__ inline uint32_t ChannelWiseTileCount(const TilingData& tiling)
+{
+    uint32_t nStep = NTileStepOf(tiling);
+    uint32_t singleCoreCo = static_cast<uint32_t>(tiling.singleCoreCo);
+    return nStep < singleCoreCo ? nStep : singleCoreCo;
+}
+
 // Channel-wise bias/scale/relu-weight L1 full-load with right padding.
 template <typename ChannelWiseT>
 __aicore__ inline void LoadChannelWiseL1FullLoad(const LocalTensor<ChannelWiseT>& tensorL1,

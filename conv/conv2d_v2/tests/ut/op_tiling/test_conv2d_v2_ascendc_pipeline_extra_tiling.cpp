@@ -531,6 +531,7 @@ TEST_F(TestConv2dPipelineExtra, depthwise_separable_success)
 // through the full tiling pipeline, so drive them directly here.
 // ============================================================================
 #include "../../../op_host/op_tiling/arch35/conv2d_v2_base_tiling.h"
+// Do not include conv_tilingkey.h here: its macros shadow the optiling::conv_ops_tiling constants below.
 
 namespace {
 using namespace optiling::conv_ops_tiling;
@@ -611,6 +612,16 @@ void InitPreloadBl1Scene(optiling::conv_ops_tiling::Conv2dBaseTiling& sut, uint3
     sut.tilingData_.set_nBL1(nBL1);
     sut.tilingData_.set_singleCoreCo(singleCoreCo);
 }
+
+// NZ weight not L1-full (kBL1 < full K), K/N tiling kL0-compatible.
+void EnableWeightPartloadState(optiling::conv_ops_tiling::Conv2dBaseTiling& sut)
+{
+    sut.descInfo_.weightFormat = ge::FORMAT_FRACTAL_Z;
+    sut.tilingData_.set_kL0(16);
+    sut.tilingData_.set_kAL1(144);
+    sut.tilingData_.set_kBL1(48);
+    sut.tilingData_.set_nBL1(16);
+}
 } // namespace
 
 class Conv2dTilingKeyExtra : public testing::Test {
@@ -683,6 +694,49 @@ TEST_F(Conv2dTilingKeyExtra, set_tiling_key_nz_weight)
     ASSERT_EQ(sut_->SetTilingKey(), ge::GRAPH_SUCCESS);
     EXPECT_EQ(sut_->GetNoPad(), 1u); // CONV_NO_PAD
     EXPECT_NE(sut_->tilingKey_, 0u);
+}
+
+TEST_F(Conv2dTilingKeyExtra, weight_partload_bias_part_load_non_fold)
+{
+    EnableWeightPartloadState(*sut_);
+    sut_->tilingData_.set_innerBatch(1);
+    sut_->tilingData_.set_biasFullLoadFlag(0);
+    sut_->tilingData_.set_fixpParamsFullLoadFlag(1);
+    EXPECT_EQ(sut_->GetSmallKernelVal(), 3u); // CONV_SMALL_KERNEL_WEIGHT_PARTLOAD
+}
+
+TEST_F(Conv2dTilingKeyExtra, weight_partload_vector_fixp_part_load_non_fold)
+{
+    EnableWeightPartloadState(*sut_);
+    sut_->tilingData_.set_innerBatch(1);
+    sut_->tilingData_.set_biasFullLoadFlag(1);
+    sut_->tilingData_.set_fixpParamsFullLoadFlag(0);
+    sut_->tilingData_.set_quantMode0(static_cast<uint8_t>(optiling::conv_ops_tiling::QuantMode::VECTOR_QUANT));
+    EXPECT_EQ(sut_->GetSmallKernelVal(), 3u); // CONV_SMALL_KERNEL_WEIGHT_PARTLOAD
+}
+
+TEST_F(Conv2dTilingKeyExtra, weight_partload_bias_part_load_fold_falls_back)
+{
+    EnableWeightPartloadState(*sut_);
+    sut_->flagInfo_.mSplitModeFlag = true; // required to pass IsSmallKernelBlocked for fold
+    sut_->flagInfo_.convGroupType = ConvGroupType::NORMAL_CONV;
+    sut_->tilingData_.set_innerBatch(2);
+    sut_->tilingData_.set_singleCoreBatch(2);
+    sut_->tilingData_.set_biasFullLoadFlag(0);
+    sut_->tilingData_.set_fixpParamsFullLoadFlag(1);
+    EXPECT_EQ(sut_->GetSmallKernelVal(), 0u); // CONV_NOT_SMALL_KERNEL
+}
+
+TEST_F(Conv2dTilingKeyExtra, weight_partload_bias_full_fold_ok)
+{
+    EnableWeightPartloadState(*sut_);
+    sut_->flagInfo_.mSplitModeFlag = true;
+    sut_->flagInfo_.convGroupType = ConvGroupType::NORMAL_CONV;
+    sut_->tilingData_.set_innerBatch(2);
+    sut_->tilingData_.set_singleCoreBatch(2);
+    sut_->tilingData_.set_biasFullLoadFlag(1);
+    sut_->tilingData_.set_fixpParamsFullLoadFlag(1);
+    EXPECT_EQ(sut_->GetSmallKernelVal(), 3u); // CONV_SMALL_KERNEL_WEIGHT_PARTLOAD
 }
 
 TEST_F(Conv2dTilingKeyExtra, reset_tiling_key_para_9201_group)
