@@ -106,15 +106,15 @@ int main()
     aclTensor* gradWeightTensor = nullptr;
 
     int64_t gradYSize = GetShapeSize(gradYShape);
-    std::vector<float> gradYHostData(gradYSize, 1.0f);
+    std::vector<aclFloat16> gradYHostData(gradYSize, aclFloatToFloat16(1.0f));
     for (int64_t i = 0; i < gradYSize; i++) {
-        gradYHostData[i] = static_cast<float>(i % 10) * 0.1f;
+        gradYHostData[i] = aclFloatToFloat16(static_cast<float>(i % 10) * 0.1f);
     }
 
     int64_t xSize = GetShapeSize(xShape);
-    std::vector<float> xHostData(xSize, 1.0f);
+    std::vector<aclFloat16> xHostData(xSize, aclFloatToFloat16(1.0f));
     for (int64_t i = 0; i < xSize; i++) {
-        xHostData[i] = static_cast<float>((i % 20) - 10) * 0.5f;
+        xHostData[i] = aclFloatToFloat16(static_cast<float>((i % 20) - 10) * 0.5f);
     }
 
     int64_t weightSize = GetShapeSize(weightShape);
@@ -124,9 +124,9 @@ int main()
     }
 
     int64_t yOriginSize = GetShapeSize(yOriginShape);
-    std::vector<float> yOriginHostData(yOriginSize, 1.0f);
+    std::vector<aclFloat16> yOriginHostData(yOriginSize, aclFloatToFloat16(1.0f));
     for (int64_t i = 0; i < yOriginSize; i++) {
-        yOriginHostData[i] = static_cast<float>((i % 8) + 1) * 0.3f;
+        yOriginHostData[i] = aclFloatToFloat16(static_cast<float>((i % 8) + 1) * 0.3f);
     }
 
     int64_t groupIndexSize = GetShapeSize(groupIndexShape);
@@ -152,7 +152,8 @@ int main()
                           &groupIndexTensor);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
 
-    ret = CreateAclTensorWithValue<float>(gradXShape, &gradXDeviceAddr, aclDataType::ACL_FLOAT16, &gradXTensor, 0.0f);
+    ret = CreateAclTensorWithValue<aclFloat16>(gradXShape, &gradXDeviceAddr, aclDataType::ACL_FLOAT16, &gradXTensor,
+                                               aclFloatToFloat16(0.0f));
     CHECK_RET(ret == ACL_SUCCESS, return ret);
 
     ret = CreateAclTensorWithValue<float>(gradWeightShape, &gradWeightDeviceAddr, aclDataType::ACL_FLOAT,
@@ -183,15 +184,15 @@ int main()
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
 
     auto gradXResultSize = GetShapeSize(gradXShape);
-    std::vector<float> gradXResultData(gradXResultSize, 0);
-    ret = aclrtMemcpy(gradXResultData.data(), gradXResultData.size() * sizeof(float), gradXDeviceAddr,
-                      gradXResultSize * sizeof(float), ACL_MEMCPY_DEVICE_TO_HOST);
+    std::vector<aclFloat16> gradXResultData(gradXResultSize, 0);
+    ret = aclrtMemcpy(gradXResultData.data(), gradXResultData.size() * sizeof(aclFloat16), gradXDeviceAddr,
+                      gradXResultSize * sizeof(aclFloat16), ACL_MEMCPY_DEVICE_TO_HOST);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy gradX result from device to host failed. ERROR: %d\n", ret);
               return ret);
 
     LOG_PRINT("gradX output (first 10 elements):\n");
     for (int64_t i = 0; i < 10 && i < gradXResultSize; i++) {
-        LOG_PRINT("gradX[%ld] = %f\n", i, gradXResultData[i]);
+        LOG_PRINT("gradX[%ld] = %f\n", i, aclFloat16ToFloat(gradXResultData[i]));
     }
 
     auto gradWeightResultSize = GetShapeSize(gradWeightShape);
