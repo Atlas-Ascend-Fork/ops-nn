@@ -30,6 +30,7 @@ FP64 truth for Promote. ACLNN and Torch NPU training comparisons with
 half-precision inputs reflect the rounding of the device outputs, including
 parameter gradients written in the weight dtype before conversion to the API
 output dtype.
+ACLNN 推理仅在 NPU Enable 模式下按各低精度输出缓冲区的类型舍入，FP32 输出保留 FP64 真值。
 Third-party outputs use normal interface dtypes and stay on their input CPU/CUDA
 device. NPU native backward is deliberately not used as an oracle for itself.
 """
@@ -234,6 +235,7 @@ def _aclnn_reference(
     device="cpu",
     compute_dtype=torch.float64,
     data_format="NCHW",
+    golden_kwargs=None,
 ):
     initial = (grad_input, grad_weight, grad_bias)
     x, dy = _as_tensor(input, device), _as_tensor(grad_out, device)
@@ -266,6 +268,10 @@ def _aclnn_reference(
         device=device,
         compute_dtype=compute_dtype,
     )
+    if golden_kwargs is not None:
+        values = _round_npu_outputs(
+            values, x, weight, training, mask, golden_kwargs, inference_buffers=initial
+        )
     return tuple(
         value if enabled else _clone(initial[i], device)
         for i, (value, enabled) in enumerate(zip(values, mask))
@@ -326,9 +332,11 @@ def _check_truth_device(kwargs):
         )
 
 
-def _round_training_outputs(values, input, weight, training, output_mask, kwargs):
+def _round_npu_outputs(
+    values, input, weight, training, output_mask, kwargs, *, inference_buffers=None
+):
     mode = str(kwargs.get("golden_mode", "Enable")).lower()
-    if not training or mode != "enable":
+    if mode != "enable" or (not training and inference_buffers is None):
         return values
     backend = kwargs.get("backend")
     # ACLNN supplies the SoC metadata in place of the backend name.
@@ -344,15 +352,20 @@ def _round_training_outputs(values, input, weight, training, output_mask, kwargs
     # ACLNN Promote supplies wider inputs even when it omits the mode keyword.
     if x.dtype not in half_dtypes or x.numel() == 0:
         return values
-    weight_dtype = _as_tensor(weight).dtype if weight is not None else None
-    param_dtype = weight_dtype if weight_dtype in half_dtypes else None
+    if training:
+        weight_dtype = _as_tensor(weight).dtype if weight is not None else None
+        dtypes = (x.dtype, weight_dtype, weight_dtype)
+    else:
+        # 推理时参数梯度在 FP32 中累加，最终写回类型由各输出缓冲区决定。
+        dtypes = tuple(
+            _torch_dtype(buf.dtype) if buf is not None else None
+            for buf in inference_buffers
+        )
     return tuple(
         value.to(dtype).to(value.dtype)
-        if enabled and value is not None and dtype is not None
+        if enabled and value is not None and dtype in half_dtypes
         else value
-        for value, enabled, dtype in zip(
-            values, _mask(output_mask), (x.dtype, param_dtype, param_dtype)
-        )
+        for value, enabled, dtype in zip(values, _mask(output_mask), dtypes)
     )
 
 
@@ -591,9 +604,7 @@ class AclnnBatchNormBackwardTestSpec:
             grad_weight,
             grad_bias,
             data_format=_format(kwargs, "aclnn"),
-        )
-        values = _round_training_outputs(
-            values, input, weight, training, output_mask, kwargs
+            golden_kwargs=kwargs,
         )
         return (
             tuple(_as_numpy(v) for v in values)
@@ -646,9 +657,7 @@ class TorchBatchNormBackwardTestSpec:
             eps,
             output_mask,
         )
-        values = _round_training_outputs(
-            values, input, weight, train, output_mask, kwargs
-        )
+        values = _round_npu_outputs(values, input, weight, train, output_mask, kwargs)
         return (
             tuple(_as_numpy(v) for v in values)
             if kwargs.get("use_numpy", False)
