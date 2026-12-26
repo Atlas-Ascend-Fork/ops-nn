@@ -28,8 +28,14 @@
 #include "opdev/tensor_view_utils.h"
 #include "opdev/platform.h"
 #include "op_api/aclnn_util_nn.h"
+#include "op_common/log/log.h"
 
 using namespace op;
+
+namespace {
+constexpr const char* OP_NAME = "aclnnBroadcastGradientArgs";
+} // namespace
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -55,19 +61,21 @@ inline static bool CheckDtypeValid(const aclTensor* x1, const aclTensor* x2, con
     OP_CHECK_DTYPE_NOT_SUPPORT(x2, DTYPE_SUPPORT_LIST, return false);
     // x1 和 x2 的 dtype 必须一致
     if (x1->GetDataType() != x2->GetDataType()) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "x1 and x2 must have same data type, but x1 is %s, x2 is %s.",
-                ToString(x1->GetDataType()).GetString(), ToString(x2->GetDataType()).GetString());
+        std::string dtypeMsg = std::string(ToString(x1->GetDataType()).GetString()) + " and " +
+                               std::string(ToString(x2->GetDataType()).GetString());
+        OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(OP_NAME, "x1 and x2", dtypeMsg.c_str(),
+                                               "x1 and x2 must have same data type");
         return false;
     }
     // y1/y2 的 dtype 必须与 x1/x2 一致
     if (y1->GetDataType() != x1->GetDataType()) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "y1 dtype must be same as x1, but x1 is %s, y1 is %s.",
-                ToString(x1->GetDataType()).GetString(), ToString(y1->GetDataType()).GetString());
+        std::string dtypeMsg = std::string(ToString(y1->GetDataType()).GetString());
+        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(OP_NAME, "y1", dtypeMsg.c_str(), "y1 dtype must be same as x1");
         return false;
     }
     if (y2->GetDataType() != x2->GetDataType()) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "y2 dtype must be same as x2, but x2 is %s, y2 is %s.",
-                ToString(x2->GetDataType()).GetString(), ToString(y2->GetDataType()).GetString());
+        std::string dtypeMsg = std::string(ToString(y2->GetDataType()).GetString());
+        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(OP_NAME, "y2", dtypeMsg.c_str(), "y2 dtype must be same as x2");
         return false;
     }
     return true;
@@ -77,8 +85,8 @@ inline static bool CheckDtypeValid(const aclTensor* x1, const aclTensor* x2, con
 inline static bool CheckContiguous(const aclTensor* y1, const aclTensor* y2)
 {
     if (!op::IsContiguous(y1) || !op::IsContiguous(y2)) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                "y1 and y2 must be contiguous tensors; non-contiguous output is not supported.");
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(
+            OP_NAME, "y1 and y2", "y1 and y2 must be contiguous tensors; non-contiguous output is not supported.");
         return false;
     }
     return true;
@@ -88,19 +96,23 @@ inline static bool CheckContiguous(const aclTensor* y1, const aclTensor* y2)
 inline static bool CheckShape(const aclTensor* x1, const aclTensor* x2, const aclTensor* y1, const aclTensor* y2)
 {
     if (x1->GetViewShape().GetDimNum() != 1) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "x1 must be 1D tensor, but got %zuD.", x1->GetViewShape().GetDimNum());
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(OP_NAME, "x1", std::to_string(x1->GetViewShape().GetDimNum()).c_str(),
+                                                 "x1 must be 1D tensor");
         return false;
     }
     if (x2->GetViewShape().GetDimNum() != 1) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "x2 must be 1D tensor, but got %zuD.", x2->GetViewShape().GetDimNum());
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(OP_NAME, "x2", std::to_string(x2->GetViewShape().GetDimNum()).c_str(),
+                                                 "x2 must be 1D tensor");
         return false;
     }
     if (y1->GetViewShape().GetDimNum() != 1) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "y1 must be 1D tensor, but got %zuD.", y1->GetViewShape().GetDimNum());
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(OP_NAME, "y1", std::to_string(y1->GetViewShape().GetDimNum()).c_str(),
+                                                 "y1 must be 1D tensor");
         return false;
     }
     if (y2->GetViewShape().GetDimNum() != 1) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "y2 must be 1D tensor, but got %zuD.", y2->GetViewShape().GetDimNum());
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(OP_NAME, "y2", std::to_string(y2->GetViewShape().GetDimNum()).c_str(),
+                                                 "y2 must be 1D tensor");
         return false;
     }
     int64_t x1Len = x1->GetViewShape().GetDim(0);
@@ -109,13 +121,13 @@ inline static bool CheckShape(const aclTensor* x1, const aclTensor* x2, const ac
     int64_t y1Len = y1->GetViewShape().GetDim(0);
     int64_t y2Len = y2->GetViewShape().GetDim(0);
     if (y1Len < maxInputLen) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "y1 size must be >= max(x1_len, x2_len), but y1 is %ld, x1 is %ld, x2 is %ld.",
-                y1Len, x1Len, x2Len);
+        OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(OP_NAME, "y1", std::to_string(y1Len).c_str(),
+                                                  "y1 size must be >= max(x1_len, x2_len)");
         return false;
     }
     if (y2Len < maxInputLen) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "y2 size must be >= max(x1_len, x2_len), but y2 is %ld, x1 is %ld, x2 is %ld.",
-                y2Len, x1Len, x2Len);
+        OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(OP_NAME, "y2", std::to_string(y2Len).c_str(),
+                                                  "y2 size must be >= max(x1_len, x2_len)");
         return false;
     }
     return true;

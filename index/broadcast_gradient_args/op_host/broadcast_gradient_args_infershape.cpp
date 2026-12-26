@@ -235,21 +235,8 @@ ge::graphStatus InferShapeRange4BroadcastGradientArgs(gert::InferShapeRangeConte
     return ge::GRAPH_SUCCESS;
 }
 
-ge::graphStatus InferDataType4BroadcastGradientArgs(gert::InferDataTypeContext* context)
-{
-    if (context == nullptr) {
-        return ge::GRAPH_FAILED;
-    }
-    auto y1_dtype = context->GetInputDataType(BROADCASTGRADIENTARGS_IN_IDX_X1);
-    auto y2_dtype = context->GetInputDataType(BROADCASTGRADIENTARGS_IN_IDX_X2);
-    context->SetOutputDataType(BROADCASTGRADIENTARGS_OUT_IDX_Y1, y1_dtype);
-    context->SetOutputDataType(BROADCASTGRADIENTARGS_OUT_IDX_Y2, y2_dtype);
-    return ge::GRAPH_SUCCESS;
-}
-
 IMPL_OP_INFERSHAPE(BroadcastGradientArgs)
     .InferShape(InferShape4BroadcastGradientArgs)
-    .InferDataType(InferDataType4BroadcastGradientArgs)
     .InferShapeRange(InferShapeRange4BroadcastGradientArgs)
     .OutputShapeDependOnCompute({BROADCASTGRADIENTARGS_OUT_IDX_Y1, BROADCASTGRADIENTARGS_OUT_IDX_Y2});
 } // namespace ops

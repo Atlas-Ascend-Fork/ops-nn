@@ -94,8 +94,16 @@ public:
         int64_t maxRank = x1Len > x2Len ? x1Len : x2Len;
         int64_t dtypeBytes = (x1Dtype == ge::DT_INT64) ? SIZE_INT64 : SIZE_INT32;
         int64_t blockSize = Ops::Base::GetUbBlockSize(context_);
-        int64_t ubFactor = (ubSize_ - UB_RESERVED_BYTE - FLAG_NODE_NUM * blockSize) / (IN_OUT_NODE_NUM * dtypeBytes);
+        int64_t minUbSize = UB_RESERVED_BYTE + FLAG_NODE_NUM * blockSize;
+        OP_CHECK_IF(ubSize_ <= minUbSize,
+                    OP_LOGE(context_->GetNodeName(), "ubSize %ld is too small; it must be greater than %ld.", ubSize_,
+                            minUbSize),
+                    return ge::GRAPH_FAILED);
+        int64_t ubFactor = (ubSize_ - minUbSize) / (IN_OUT_NODE_NUM * dtypeBytes);
         int64_t ubMaxRank = Ops::Base::FloorAlign(ubFactor, 2 * (blockSize / SIZE_INT32));
+        OP_CHECK_IF(ubMaxRank <= 0,
+                    OP_LOGE(context_->GetNodeName(), "ubMaxRank must be greater than 0, but got %ld.", ubMaxRank),
+                    return ge::GRAPH_FAILED);
         tiling_data_.set_x1Len(x1Len);
         tiling_data_.set_x2Len(x2Len);
         tiling_data_.set_maxRank(maxRank);

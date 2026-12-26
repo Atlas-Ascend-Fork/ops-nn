@@ -1507,4 +1507,102 @@ TEST_P(BroadcastGradientArgsTilingErrors, ReportsSpecificInputErrorOnce)
     EXPECT_EQ(errors[0].error_id, expected[scenario]);
 }
 INSTANTIATE_TEST_SUITE_P(DtypeRankAndLength, BroadcastGradientArgsTilingErrors, testing::Values(0, 1, 2, 3));
+
+static void RunTilingSmallUbCase(ge::DataType dtype, int64_t len, int64_t ubSize, ge::graphStatus expectStatus,
+                                 const std::string& expectTilingData = "")
+{
+    gert::StorageShape x1Shape = {{len}, {len}};
+    gert::StorageShape x2Shape = {{len}, {len}};
+    gert::StorageShape y1Shape = {{len}, {len}};
+    gert::StorageShape y2Shape = {{len}, {len}};
+    std::string compile_info_string =
+        R"({"hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                          "Intrinsic_fix_pipe_l0c2out": false,
+                          "Intrinsic_data_move_l12ub": true,
+                          "Intrinsic_data_move_l0c2ub": true,
+                          "Intrinsic_data_move_out2l1_nd2nz": false,
+                          "UB_SIZE": )" +
+        std::to_string(ubSize) +
+        R"(, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                          "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                          "CORE_NUM": 64, "socVersion": "Ascend950"}
+                          })";
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    map<string, string> soc_version;
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics, soc_version);
+
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    optiling::BroadcastGradientArgsCompileInfo compile_info;
+    std::string op_type("BroadcastGradientArgs");
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str()), nullptr);
+    auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling;
+    auto tiling_parse_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling_parse;
+
+    auto kernel_holder = gert::KernelRunContextFaker()
+                             .KernelIONum(2, 1)
+                             .Inputs({const_cast<char*>(compile_info_string.c_str()),
+                                      reinterpret_cast<void*>(&platform_info)})
+                             .Outputs({&compile_info})
+                             .Build();
+    ASSERT_TRUE(kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->Init());
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("version", soc_version);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap",
+                                                                                            intrinsics);
+    ASSERT_EQ(tiling_parse_func(kernel_holder.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
+
+    auto param = gert::TilingData::CreateCap(4096);
+    ASSERT_NE(param, nullptr);
+    auto workspace_size_holer = gert::ContinuousVector::Create<size_t>(4096);
+    auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holer.get());
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("BroadcastGradientArgs")
+                      .NodeIoNum(2, 2)
+                      .IrInstanceNum({1, 1})
+                      .InputShapes({&x1Shape, &x2Shape})
+                      .OutputShapes({&y1Shape, &y2Shape})
+                      .CompileInfo(&compile_info)
+                      .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                      .NodeInputTd(0, dtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, dtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, dtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(1, dtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .TilingData(param.get())
+                      .Workspace(ws_size)
+                      .Build();
+    gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tiling_context->GetPlatformInfo(), nullptr);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    tiling_context->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    EXPECT_EQ(tiling_func(tiling_context), expectStatus);
+    if (expectStatus == ge::GRAPH_SUCCESS) {
+        EXPECT_EQ(tiling_context->GetTilingKey(), 0U);
+        auto tilingData = tiling_context->GetRawTilingData();
+        ASSERT_NE(tilingData, nullptr);
+        EXPECT_EQ(to_string<int32_t>(tilingData->GetData(), tilingData->GetDataSize()), expectTilingData);
+    }
+}
+
+TEST_F(BroadcastGradientArgsTilingTest, BroadcastGradientArgsTiling_small_ub_rejected)
+{
+    RunTilingSmallUbCase(ge::DT_INT32, 8, 1152, ge::GRAPH_FAILED);
+    RunTilingSmallUbCase(ge::DT_INT64, 8, 1152, ge::GRAPH_FAILED);
+    RunTilingSmallUbCase(ge::DT_INT32, 8, 1168, ge::GRAPH_FAILED);
+    RunTilingSmallUbCase(ge::DT_INT64, 8, 1168, ge::GRAPH_FAILED);
+    RunTilingSmallUbCase(ge::DT_INT32, 8, 1400, ge::GRAPH_FAILED);
+    RunTilingSmallUbCase(ge::DT_INT64, 8, 1656, ge::GRAPH_FAILED);
+}
+
+TEST_F(BroadcastGradientArgsTilingTest, BroadcastGradientArgsTiling_small_ub_accepted)
+{
+    RunTilingSmallUbCase(ge::DT_INT32, 8, 1408, ge::GRAPH_SUCCESS, "8 0 8 0 8 0 16 0 ");
+    RunTilingSmallUbCase(ge::DT_INT64, 8, 1664, ge::GRAPH_SUCCESS, "8 0 8 0 8 0 16 0 ");
+}
 } // namespace

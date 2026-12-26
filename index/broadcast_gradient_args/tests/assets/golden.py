@@ -14,7 +14,6 @@ import numpy as np
 import zlib
 
 import tensorflow as tf
-from tensorflow.python.ops import array_ops
 
 __spec__ = {
     "broadcast_gradient_args": "BroadcastGradientArgsKernelSpec",
@@ -56,7 +55,7 @@ def _to_numpy(t):
 
 def _broadcast_gradient_args(x1, x2):
     """
-    调用 tensorflow array_ops.broadcast_gradient_args 计算 golden。
+    调用 tensorflow tf.raw_ops.BroadcastGradientArgs 计算 golden。
     x1/x2 为 numpy.ndarray，返回 (y1, y2) 两个 numpy.ndarray，
     dtype 与输入保持一致。
     """
@@ -64,7 +63,7 @@ def _broadcast_gradient_args(x1, x2):
     with graph.as_default():
         x1_tensor = tf.compat.v1.placeholder(shape=x1.shape, dtype=x1.dtype)
         x2_tensor = tf.compat.v1.placeholder(shape=x2.shape, dtype=x2.dtype)
-        out = array_ops.broadcast_gradient_args(x1_tensor, x2_tensor)
+        out = tf.raw_ops.BroadcastGradientArgs(s0=x1_tensor, s1=x2_tensor)
     with tf.compat.v1.Session(graph=graph) as sess:
         res = sess.run(out, feed_dict={x1_tensor: x1, x2_tensor: x2})
     return res[0].astype(x1.dtype), res[1].astype(x2.dtype)
@@ -72,6 +71,8 @@ def _broadcast_gradient_args(x1, x2):
 
 class BroadcastGradientArgsKernelSpec:
     """Kernel / GEIR 流程 — golden 收到 numpy.ndarray"""
+
+    third_party = {"tf": "tf.raw_ops.BroadcastGradientArgs"}
 
     tolerance = {
         "int32": {"standard": "binary_equal"},
@@ -84,6 +85,8 @@ class BroadcastGradientArgsKernelSpec:
 
 class BroadcastGradientArgsAclnnSpec:
     """ACLNN 流程 — golden 收到 torch.Tensor（已在设备上）"""
+
+    third_party = {"tf": "tf.raw_ops.BroadcastGradientArgs"}
 
     tolerance = {
         "int32": {"standard": "binary_equal"},
@@ -123,6 +126,8 @@ class BroadcastGradientArgsAclnnSpec:
 
 class BroadcastGradientArgsE2eSpec:
     """E2E (TF 前端) 流程 — golden 收到框架张量 (torch.Tensor / tf.Tensor)"""
+
+    third_party = {"tf": "tf.raw_ops.BroadcastGradientArgs"}
 
     tolerance = {
         "int32": {"standard": "binary_equal"},

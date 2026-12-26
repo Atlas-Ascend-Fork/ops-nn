@@ -390,31 +390,6 @@ TEST_F(BroadcastGradientArgsOpUT, rt2_shaperange_preserves_unknown_rank)
     EXPECT_EQ(y2Max, UNKNOWN_DIM);
 }
 
-TEST_F(BroadcastGradientArgsOpUT, rt2_dtype_test)
-{
-    auto data_type_func = gert::OpImplRegistry::GetInstance().GetOpImpl("BroadcastGradientArgs")->infer_datatype;
-
-    if (data_type_func != nullptr) {
-        ge::DataType input_ref = ge::DT_INT32;
-        ge::DataType output_ref = ge::DT_INT64;
-        auto context_holder = gert::InferDataTypeContextFaker()
-                                  .NodeIoNum(2, 2)
-                                  .IrInstanceNum({1, 1})
-                                  .NodeInputTd(0, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
-                                  .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
-                                  .NodeOutputTd(0, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
-                                  .NodeOutputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
-                                  .InputDataTypes({&input_ref, &input_ref})
-                                  .OutputDataTypes({&output_ref, &output_ref})
-                                  .Build();
-        auto context = context_holder.GetContext<gert::InferDataTypeContext>();
-        EXPECT_EQ(data_type_func(context), ge::GRAPH_SUCCESS);
-        ASSERT_NE(context, nullptr);
-        EXPECT_EQ(context->GetOutputDataType(0), ge::DT_INT32);
-        EXPECT_EQ(context->GetOutputDataType(1), ge::DT_INT32);
-    }
-}
-
 // TEST_F(BroadcastGradientArgsOpUT, BroadcastGradientArgs_int32_normal) {
 //   // input info
 //   auto x1_shape = std::vector<int64_t>({8});
