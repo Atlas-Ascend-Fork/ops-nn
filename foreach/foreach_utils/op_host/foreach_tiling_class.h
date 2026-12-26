@@ -785,11 +785,13 @@ private:
                 tensorStartList[coreIndex] = static_cast<uint16_t>(i + 1);
                 tensorStartOffsetList[coreIndex] = 0;
                 cursorPosition = 0;
+            } else {
+                break;
             }
         }
         /* The temporary count variable is not 0, which means that the last tensor is truncated,
             and you need to manually set the offset of the last core. */
-        if (dataCount) {
+        if (dataCount && static_cast<int64_t>(coreIndex) < needCoreNum) {
             tensorEndList[coreIndex] = static_cast<uint16_t>(totalTensorCount - 1);
             tensorEndOffsetList[coreIndex] = tensorDataCountList[totalTensorCount - 1] - 1;
         }
