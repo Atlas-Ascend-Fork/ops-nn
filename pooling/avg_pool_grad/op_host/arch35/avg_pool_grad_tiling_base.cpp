@@ -69,8 +69,13 @@ static ge::graphStatus GetPadInfo(gert::TilingContext* context, AvgPoolV2GradInp
     return ge::GRAPH_SUCCESS;
 }
 
+static inline int64_t GetSpatialDimIn4List(const ge::Format inputFormat, const int64_t nchwDim, const int64_t nhwcDim)
+{
+    return inputFormat == ge::Format::FORMAT_NHWC ? nhwcDim : nchwDim;
+}
+
 static ge::graphStatus GetStrideInfo(gert::TilingContext* context, const gert::RuntimeAttrs* runtimeAttrs,
-                                     AvgPoolV2GradInputInfo& inputData, const AvgPoolV2GradCommon& commInfo)
+                                     AvgPoolV2GradInputInfo& inputData)
 {
     auto stride = runtimeAttrs->GetListInt(STRIDE_POS);
     OPS_CHECK_NULL_WITH_CONTEXT(context, stride);
@@ -89,8 +94,12 @@ static ge::graphStatus GetStrideInfo(gert::TilingContext* context, const gert::R
         hStride = stride->GetData()[AVG_POOL_GRAD_DIM_ZERO];
         wStride = stride->GetData()[AVG_POOL_GRAD_DIM_ONE];
     } else if (strideDim == NCHW_DIMS) {
-        hStride = stride->GetData()[commInfo.hDim];
-        wStride = stride->GetData()[commInfo.wDim];
+        // 4-element ksize/strides keep the 4D layout [N,C,H,W] / [N,H,W,C] even for 3D input,
+        // matching infershape's non-spatial dim checks; do not index by rank-dependent hDim/wDim.
+        hStride = stride->GetData()[GetSpatialDimIn4List(inputData.inputFormat, AVG_POOL_GRAD_DIM_TWO,
+                                                         AVG_POOL_GRAD_DIM_ONE)];
+        wStride = stride->GetData()[GetSpatialDimIn4List(inputData.inputFormat, AVG_POOL_GRAD_DIM_THREE,
+                                                         AVG_POOL_GRAD_DIM_TWO)];
     }
     inputData.stride = {hStride, wStride};
     OP_TILING_CHECK(hStride <= 0 || wStride <= 0,
@@ -103,7 +112,7 @@ static ge::graphStatus GetStrideInfo(gert::TilingContext* context, const gert::R
 }
 
 static ge::graphStatus GetKernelKsizeInfo(gert::TilingContext* context, const gert::RuntimeAttrs* runtimeAttrs,
-                                          AvgPoolV2GradInputInfo& inputData, const AvgPoolV2GradCommon& commInfo)
+                                          AvgPoolV2GradInputInfo& inputData)
 {
     auto kernelSize = runtimeAttrs->GetListInt(KERNEL_POS);
     OPS_CHECK_NULL_WITH_CONTEXT(context, kernelSize);
@@ -121,8 +130,11 @@ static ge::graphStatus GetKernelKsizeInfo(gert::TilingContext* context, const ge
         hKernelSize = kernelSize->GetData()[AVG_POOL_GRAD_DIM_ZERO];
         wKernelSize = kernelSize->GetData()[AVG_POOL_GRAD_DIM_ONE];
     } else if (kSizeDim == NCHW_DIMS) {
-        hKernelSize = kernelSize->GetData()[commInfo.hDim];
-        wKernelSize = kernelSize->GetData()[commInfo.wDim];
+        // 4-element ksize keeps the 4D layout [N,C,H,W] / [N,H,W,C] even for 3D input.
+        hKernelSize = kernelSize->GetData()[GetSpatialDimIn4List(inputData.inputFormat, AVG_POOL_GRAD_DIM_TWO,
+                                                                 AVG_POOL_GRAD_DIM_ONE)];
+        wKernelSize = kernelSize->GetData()[GetSpatialDimIn4List(inputData.inputFormat, AVG_POOL_GRAD_DIM_THREE,
+                                                                 AVG_POOL_GRAD_DIM_TWO)];
     }
     inputData.kernelSize = {hKernelSize, wKernelSize};
 
@@ -394,12 +406,12 @@ ge::graphStatus GetAvgPoolGradShapeAttrsInfo(gert::TilingContext* context, AvgPo
         return res;
     }
 
-    res = GetKernelKsizeInfo(context, runtimeAttrs, inputData, commInfo);
+    res = GetKernelKsizeInfo(context, runtimeAttrs, inputData);
     if (res != ge::GRAPH_SUCCESS) {
         return res;
     }
 
-    res = GetStrideInfo(context, runtimeAttrs, inputData, commInfo);
+    res = GetStrideInfo(context, runtimeAttrs, inputData);
     if (res != ge::GRAPH_SUCCESS) {
         return res;
     }

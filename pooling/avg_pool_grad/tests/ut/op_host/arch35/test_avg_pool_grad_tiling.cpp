@@ -453,3 +453,75 @@ TEST_F(AvgPoolGradTiling, fail_grad_shape_mismatch_same)
     ExecuteTestCase(xShape, yShape, gradShape, ksize, strides, padding, data_format, dtype, dtypeIdx, 0, shape_data,
                     ge::GRAPH_FAILED);
 }
+
+TEST_F(AvgPoolGradTiling, AvgPoolGradTiling_Test_4d_len4_nchw)
+{
+    gert::StorageShape xShape = {{4}, {4}};
+    gert::StorageShape gradShape = {{1, 1, 1, 1}, {1, 1, 1, 1}};
+    gert::StorageShape yShape = {{1, 1, 3, 3}, {1, 1, 3, 3}};
+    std::vector<int64_t> ksize = {1, 1, 3, 3};
+    std::vector<int64_t> strides = {1, 1, 1, 1};
+    std::string padding = "VALID";
+    ge::DataType dtype = ge::DT_FLOAT;
+    ge::DataType dtypeIdx = ge::DT_INT32;
+    std::string data_format = "NCHW";
+    uint64_t except_tilingkey = 258;
+    int shape_data[4] = {1, 1, 3, 3};
+
+    ExecuteTestCase(xShape, yShape, gradShape, ksize, strides, padding, data_format, dtype, dtypeIdx, except_tilingkey,
+                    shape_data);
+}
+
+TEST_F(AvgPoolGradTiling, AvgPoolGradTiling_Test_4d_len4_nhwc)
+{
+    gert::StorageShape xShape = {{4}, {4}};
+    gert::StorageShape gradShape = {{1, 1, 1, 1}, {1, 1, 1, 1}};
+    gert::StorageShape yShape = {{1, 3, 3, 1}, {1, 3, 3, 1}};
+    std::vector<int64_t> ksize = {1, 3, 3, 1};
+    std::vector<int64_t> strides = {1, 1, 1, 1};
+    std::string padding = "VALID";
+    ge::DataType dtype = ge::DT_FLOAT;
+    ge::DataType dtypeIdx = ge::DT_INT32;
+    std::string data_format = "NHWC";
+    uint64_t except_tilingkey = 274;
+    int shape_data[4] = {1, 3, 3, 1};
+
+    ExecuteTestCase(xShape, yShape, gradShape, ksize, strides, padding, data_format, dtype, dtypeIdx, except_tilingkey,
+                    shape_data);
+}
+
+TEST_F(AvgPoolGradTiling, AvgPoolGradTiling_Test_3d_len4_nchw)
+{
+    gert::StorageShape xShape = {{3}, {3}};
+    gert::StorageShape gradShape = {{1, 1, 1}, {1, 1, 1}};
+    gert::StorageShape yShape = {{1, 3, 3}, {1, 3, 3}};
+    std::vector<int64_t> ksize = {1, 1, 3, 3};
+    std::vector<int64_t> strides = {1, 1, 1, 1};
+    std::string padding = "VALID";
+    ge::DataType dtype = ge::DT_FLOAT;
+    ge::DataType dtypeIdx = ge::DT_INT32;
+    std::string data_format = "NCHW";
+    uint64_t except_tilingkey = 258;
+    int shape_data[3] = {1, 3, 3};
+
+    ExecuteTestCase(xShape, yShape, gradShape, ksize, strides, padding, data_format, dtype, dtypeIdx, except_tilingkey,
+                    shape_data, ge::GRAPH_SUCCESS, 3);
+}
+
+TEST_F(AvgPoolGradTiling, AvgPoolGradTiling_Test_3d_len4_nhwc)
+{
+    gert::StorageShape xShape = {{3}, {3}};
+    gert::StorageShape gradShape = {{1, 1, 1}, {1, 1, 1}};
+    gert::StorageShape yShape = {{3, 3, 1}, {3, 3, 1}};
+    std::vector<int64_t> ksize = {1, 3, 3, 1};
+    std::vector<int64_t> strides = {1, 1, 1, 1};
+    std::string padding = "VALID";
+    ge::DataType dtype = ge::DT_FLOAT;
+    ge::DataType dtypeIdx = ge::DT_INT32;
+    std::string data_format = "NHWC";
+    uint64_t except_tilingkey = 274;
+    int shape_data[3] = {3, 3, 1};
+
+    ExecuteTestCase(xShape, yShape, gradShape, ksize, strides, padding, data_format, dtype, dtypeIdx, except_tilingkey,
+                    shape_data, ge::GRAPH_SUCCESS, 3);
+}

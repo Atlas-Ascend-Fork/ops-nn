@@ -56,7 +56,7 @@ static void ExecuteTestCase(gert::StorageShape xShape, gert::StorageShape yShape
                             std::vector<int64_t> pads, std::string data_format, bool global_pooling, bool ceil_mode,
                             bool exclusive, int64_t divisor_override, ge::DataType dtype, ge::DataType dtypeIdx,
                             uint64_t except_tilingkey, int32_t* shape_data, int64_t except_ndim = -1,
-                            ge::graphStatus expected_status = ge::GRAPH_SUCCESS)
+                            ge::graphStatus expected_status = ge::GRAPH_SUCCESS, int32_t shape_data_size = 4)
 {
     string compile_info_string = R"({
          "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
@@ -85,7 +85,7 @@ static void ExecuteTestCase(gert::StorageShape xShape, gert::StorageShape yShape
     auto tiling_parse_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling_parse;
 
     std::vector<std::pair<size_t, std::unique_ptr<uint8_t[]>>> const_tensors;
-    SetConstInput(0, DT_INT32, shape_data, 4, const_tensors);
+    SetConstInput(0, DT_INT32, shape_data, shape_data_size, const_tensors);
 
     // tilingParseFunc simulate
     auto kernel_holder = gert::KernelRunContextFaker()
@@ -779,4 +779,98 @@ TEST_F(AvgPoolV2GradTiling, AvgPoolV2GradTiling_Test_large_nc_int32)
 
     ExecuteTestCase(xShape, yShape, gradShape, ksize, strides, padding_mode, pads, data_format, global_pooling,
                     ceil_mode, exclusive, divisor_override, dtype, dtypeIdx, except_tilingkey, shape_data, except_ndim);
+}
+
+TEST_F(AvgPoolV2GradTiling, AvgPoolV2GradTiling_Test_4d_len4_nchw)
+{
+    gert::StorageShape xShape = {{4}, {4}};
+    gert::StorageShape gradShape = {{1, 2, 4, 4}, {1, 2, 4, 4}};
+    gert::StorageShape yShape = {{1, 2, 8, 8}, {1, 2, 8, 8}};
+    std::vector<int64_t> ksize = {1, 1, 2, 2};
+    std::vector<int64_t> strides = {1, 1, 2, 2};
+    std::string padding_mode = "VALID";
+    std::vector<int64_t> pads = {0, 0, 0, 0};
+    ge::DataType dtype = ge::DT_FLOAT;
+    ge::DataType dtypeIdx = ge::DT_INT32;
+    std::string data_format = "NCHW";
+    bool global_pooling = false;
+    bool ceil_mode = false;
+    bool exclusive = true;
+    int32_t divisor_override = 0;
+    uint64_t except_tilingkey = 258;
+    int shape_data[4] = {1, 2, 8, 8};
+
+    ExecuteTestCase(xShape, yShape, gradShape, ksize, strides, padding_mode, pads, data_format, global_pooling,
+                    ceil_mode, exclusive, divisor_override, dtype, dtypeIdx, except_tilingkey, shape_data);
+}
+
+TEST_F(AvgPoolV2GradTiling, AvgPoolV2GradTiling_Test_4d_len4_nhwc)
+{
+    gert::StorageShape xShape = {{4}, {4}};
+    gert::StorageShape gradShape = {{1, 4, 4, 2}, {1, 4, 4, 2}};
+    gert::StorageShape yShape = {{1, 8, 8, 2}, {1, 8, 8, 2}};
+    std::vector<int64_t> ksize = {1, 2, 2, 1};
+    std::vector<int64_t> strides = {1, 2, 2, 1};
+    std::string padding_mode = "VALID";
+    std::vector<int64_t> pads = {0, 0, 0, 0};
+    ge::DataType dtype = ge::DT_FLOAT;
+    ge::DataType dtypeIdx = ge::DT_INT32;
+    std::string data_format = "NHWC";
+    bool global_pooling = false;
+    bool ceil_mode = false;
+    bool exclusive = true;
+    int32_t divisor_override = 0;
+    uint64_t except_tilingkey = 1297;
+    int shape_data[4] = {1, 8, 8, 2};
+
+    ExecuteTestCase(xShape, yShape, gradShape, ksize, strides, padding_mode, pads, data_format, global_pooling,
+                    ceil_mode, exclusive, divisor_override, dtype, dtypeIdx, except_tilingkey, shape_data);
+}
+
+TEST_F(AvgPoolV2GradTiling, AvgPoolV2GradTiling_Test_3d_len4_nchw)
+{
+    gert::StorageShape xShape = {{3}, {3}};
+    gert::StorageShape gradShape = {{2, 4, 4}, {2, 4, 4}};
+    gert::StorageShape yShape = {{2, 8, 8}, {2, 8, 8}};
+    std::vector<int64_t> ksize = {1, 1, 2, 2};
+    std::vector<int64_t> strides = {1, 1, 2, 2};
+    std::string padding_mode = "VALID";
+    std::vector<int64_t> pads = {0, 0, 0, 0};
+    ge::DataType dtype = ge::DT_FLOAT;
+    ge::DataType dtypeIdx = ge::DT_INT32;
+    std::string data_format = "NCHW";
+    bool global_pooling = false;
+    bool ceil_mode = false;
+    bool exclusive = true;
+    int32_t divisor_override = 0;
+    uint64_t except_tilingkey = 258;
+    int shape_data[3] = {2, 8, 8};
+
+    ExecuteTestCase(xShape, yShape, gradShape, ksize, strides, padding_mode, pads, data_format, global_pooling,
+                    ceil_mode, exclusive, divisor_override, dtype, dtypeIdx, except_tilingkey, shape_data, -1,
+                    ge::GRAPH_SUCCESS, 3);
+}
+
+TEST_F(AvgPoolV2GradTiling, AvgPoolV2GradTiling_Test_3d_len4_nhwc)
+{
+    gert::StorageShape xShape = {{3}, {3}};
+    gert::StorageShape gradShape = {{4, 4, 2}, {4, 4, 2}};
+    gert::StorageShape yShape = {{8, 8, 2}, {8, 8, 2}};
+    std::vector<int64_t> ksize = {1, 2, 2, 1};
+    std::vector<int64_t> strides = {1, 2, 2, 1};
+    std::string padding_mode = "VALID";
+    std::vector<int64_t> pads = {0, 0, 0, 0};
+    ge::DataType dtype = ge::DT_FLOAT;
+    ge::DataType dtypeIdx = ge::DT_INT32;
+    std::string data_format = "NHWC";
+    bool global_pooling = false;
+    bool ceil_mode = false;
+    bool exclusive = true;
+    int32_t divisor_override = 0;
+    uint64_t except_tilingkey = 1297;
+    int shape_data[3] = {8, 8, 2};
+
+    ExecuteTestCase(xShape, yShape, gradShape, ksize, strides, padding_mode, pads, data_format, global_pooling,
+                    ceil_mode, exclusive, divisor_override, dtype, dtypeIdx, except_tilingkey, shape_data, -1,
+                    ge::GRAPH_SUCCESS, 3);
 }
