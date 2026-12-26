@@ -19,10 +19,10 @@ English | [简体中文](./README.md)
 - Formula:
 
   $$
-  out = \sum_{i=0}^{batch}(x1_i @ x2_i) * x1Scale * x2Scale
+  out = \sum_{i=0}^{batch-1} ((x1_i @ x2_i) * x1Scale_i * x2Scale)
   $$
 
-  Here, $x1$, $x2$, and $out$ are matrices with dimensions $(batch, M, K)$, $(batch, K, N)$, and $(M, N)$ respectively. $x1Scale$ is a two-dimensional scaling tensor with the shape $(batch, M)$, providing a scaling value for each row of each batch; $x2Scale$ is a one-dimensional scaling vector with the shape $(N,)$.
+  Here, $x1$, $x2$, and $out$ are matrices with dimensions $(batch, M, K)$, $(batch, K, N)$, and $(M, N)$ respectively. $x1Scale$ is a two-dimensional scaling tensor with the shape $(batch, M)$, providing a scaling value for each row of each batch; $x2Scale$ is a one-dimensional scaling vector with the shape $(N,)$. The formula is a pseudo-algebraic expression: $x1Scale_i$ is broadcast to $(M, 1)$ and $x2Scale$ is broadcast to $(1, N)$, and then element-wise multiplied with the $(M, N)$ matrix multiplication result.
 
 ## Parameters
 

@@ -17,10 +17,10 @@
 - 计算公式：
 
   $$
-  out = \sum_{i=0}^{batch}(x1_i @ x2_i) * x1Scale * x2Scale
+  out = \sum_{i=0}^{batch-1} ((x1_i @ x2_i) * x1Scale_i * x2Scale)
   $$
 
-  其中 $x1$, $x2$, $out$ 分别是维度为 $(batch, M, K)$, $(batch, K, N)$ 和 $(M, N)$ 的矩阵。$x1Scale$ 是形状为 $(batch, M)$ 的二维缩放张量，为每个批次的每一行提供缩放值；$x2Scale$ 是形状为 $(N,)$ 的一维缩放向量。
+  其中 $x1$, $x2$, $out$ 分别是维度为 $(batch, M, K)$, $(batch, K, N)$ 和 $(M, N)$ 的矩阵。$x1Scale$ 是形状为 $(batch, M)$ 的二维缩放张量，为每个批次的每一行提供缩放值；$x2Scale$ 是形状为 $(N,)$ 的一维缩放向量。公式为伪代数表达，$x1Scale_i$ 会广播为 $(M, 1)$，$x2Scale$ 会广播为 $(1, N)$，再与 $(M, N)$ 的矩阵乘结果逐元素相乘。
 
 ## 参数说明
 

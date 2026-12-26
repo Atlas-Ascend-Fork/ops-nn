@@ -30,7 +30,7 @@
 - Formula:
 
 $$
-out = \sum_{i=0}^{batch}(x1_i @ x2_i) * x1Scale * x2Scale
+out = \sum_{i=0}^{batch-1}\left((x1_i @ x2_i) * x1Scale_i * x2Scale\right)
 $$
 
 ## Prototype
