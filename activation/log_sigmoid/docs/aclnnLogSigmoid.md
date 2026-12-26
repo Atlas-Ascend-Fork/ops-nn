@@ -84,7 +84,7 @@ aclnnStatus aclnnLogSigmoid(
       <td>self（aclTensor*）</td>
       <td>输入</td>
       <td>待进行LogSigmoid计算的入参，公式中的x。</td>
-      <td><ul><li>支持空Tensor。</li><li>self与out的shape一致。</li><li>self与out的数据类型一致。</li><li>超过8维时，接口会展平为一维计算后恢复原shape。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>支持0维标量（shape为[]），按单元素计算。</li><li>self与out的shape一致。</li><li>self与out的数据类型一致。</li><li>超过8维时，接口会展平为一维计算后恢复原shape。</li></ul></td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>-</td>
@@ -149,7 +149,7 @@ aclnnStatus aclnnLogSigmoid(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>传入的self、out是空指针。</td>
+      <td>传入的self、out、workspaceSize或executor是空指针。</td>
     </tr>
     <tr>
       <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
@@ -212,6 +212,7 @@ aclnnStatus aclnnLogSigmoid(
 - 确定性计算：
   - aclnnLogSigmoid默认确定性实现。
 - 支持空Tensor（元素个数为0），此时第一段接口返回workspaceSize为0，执行段不写出out。
+- 支持0维标量（shape为[]）输入，按单元素计算。
 
 ## 调用示例
 

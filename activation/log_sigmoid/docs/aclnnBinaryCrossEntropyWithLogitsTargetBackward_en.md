@@ -5,7 +5,7 @@
 ## Applicable Products
 
 <!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT products</term>: Not supported
+- <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
 <!-- npu="A3" id2 -->
 - <term>Atlas A3 products</term>: Supported
@@ -26,6 +26,25 @@
 ## Function
 
 Computes logits from input self, and performs backward propagation of [BCELoss](../../../loss/sigmoid_cross_entropy_with_logits_v2/docs/aclnnBinaryCrossEntropyWithLogits_en.md) with respect to target using the obtained values and the label value target.
+
+- Formula:
+
+  Let $x$, $y$, and $g$ denote `self`, `target`, and `gradOutput`, respectively; let $w$ and $p$ denote `weightOptional` and `posWeightOptional` (the corresponding weight is 1 when the optional input is a null pointer); let $\sigma(x)=\frac{1}{1+e^{-x}}$; and let $N$ be the number of elements in `self` (`numel(self)`, same as `target`). For each element $i$ after broadcast alignment:
+
+  $$
+  d_i = g_i \cdot w_i \cdot (\ln(1-\sigma(x_i)) - p_i \cdot \ln\sigma(x_i))
+  $$
+
+  $$
+  gradTarget_i =
+  \begin{cases}
+  d_i, & \text{if } reduction = 0 \text{ (none)} \\
+  \frac{1}{N} \cdot d_i, & \text{if } reduction = 1 \text{ (mean)} \\
+  d_i, & \text{if } reduction = 2 \text{ (sum)}
+  \end{cases}
+  $$
+
+  `reduction` does not change the output shape, and `sum` is identical to `none` (no aggregation).
 
 ## Function Prototype
 
@@ -84,7 +103,7 @@ aclnnStatus aclnnBinaryCrossEntropyWithLogitsTargetBackward(
       <td class="tg-0pky">Gradient value from the previous step of backward propagation.</td>
       <td class="tg-0pky">The shape must be able to be <a href="../../../docs/en/context/broadcast_relationship.md" target="_blank">broadcast</a> to the shape of self.</td>
       <td class="tg-0pky">FLOAT16, FLOAT, BFLOAT16</td>
-      <td class="tg-0pky">ND</td>
+      <td class="tg-0pky">ND, NC1HWC0, FRACTAL_Z</td>
       <td class="tg-0pky">1-8</td>
       <td class="tg-0pky">√</td>
     </tr>
@@ -94,7 +113,7 @@ aclnnStatus aclnnBinaryCrossEntropyWithLogitsTargetBackward(
       <td class="tg-0pky">Computation result of the preceding layer in forward propagation.</td>
       <td class="tg-0pky">-</td>
       <td class="tg-0pky">FLOAT16, FLOAT, BFLOAT16</td>
-      <td class="tg-0pky">ND</td>
+      <td class="tg-0pky">ND, NC1HWC0, FRACTAL_Z</td>
       <td class="tg-0pky">1-8</td>
       <td class="tg-0pky">√</td>
     </tr>
@@ -104,27 +123,27 @@ aclnnStatus aclnnBinaryCrossEntropyWithLogitsTargetBackward(
       <td class="tg-0pky">Label value.</td>
       <td class="tg-0pky">The shape must be the same as the shape of self.</td>
       <td class="tg-0pky">FLOAT16, FLOAT, BFLOAT16</td>
-      <td class="tg-0pky">ND</td>
+      <td class="tg-0pky">Consistent with self</td>
       <td class="tg-0pky">Same as self</td>
       <td class="tg-0pky">√</td>
     </tr>
     <tr>
       <td class="tg-0pky">weightOptional (aclTensor*)</td>
-      <td class="tg-0pky">Input</td>
+      <td class="tg-0pky">Optional input</td>
       <td class="tg-0pky">Weight of binary cross entropy.</td>
       <td class="tg-0pky">The shape must be <a href="../../../docs/en/context/broadcast_relationship.md" target="_blank">broadcast</a> to the shape of self. If weightOptional is empty, a tensor filled with ones is created based on the shape of self.</td>
       <td class="tg-0pky">FLOAT16, FLOAT, BFLOAT16</td>
-      <td class="tg-0pky">ND</td>
+      <td class="tg-0pky">ND, NC1HWC0, FRACTAL_Z</td>
       <td class="tg-0pky">1-8</td>
       <td class="tg-0pky">√</td>
     </tr>
     <tr>
       <td class="tg-0pky">posWeightOptional (aclTensor*)</td>
-      <td class="tg-0pky">Input</td>
+      <td class="tg-0pky">Optional input</td>
       <td class="tg-0pky">Weight of the positive class.</td>
       <td class="tg-0pky">The shape can be <a href="../../../docs/en/context/broadcast_relationship.md" target="_blank">broadcast</a> to the shape of self. When posWeightOptional is empty, an all-1 tensor is created with the shape of self.</td>
       <td class="tg-0pky">FLOAT16, FLOAT, BFLOAT16</td>
-      <td class="tg-0pky">ND</td>
+      <td class="tg-0pky">ND, NC1HWC0, FRACTAL_Z</td>
       <td class="tg-0pky">1-8</td>
       <td class="tg-0pky">√</td>
     </tr>
@@ -132,7 +151,7 @@ aclnnStatus aclnnBinaryCrossEntropyWithLogitsTargetBackward(
       <td class="tg-0pky">reduction (int64_t)</td>
       <td class="tg-0pky">Input</td>
       <td class="tg-0pky">Specifies the reduce operation applied to the backward gradient computation result of binary cross entropy.</td>
-      <td class="tg-0pky">Only 0, 1, and 2 are supported. 0 indicates no operation; 1 indicates the mean of the result; 2 indicates the sum of the result.</td>
+      <td class="tg-0pky">Only 0, 1, and 2 are supported. 0 indicates no operation; 1 indicates dividing the result by N (N is the total number of elements in self); 2 indicates sum reduction of the forward loss (this API outputs element-wise gradients without aggregation, yielding the same result as 0).</td>
       <td class="tg-0pky">INT64</td>
       <td class="tg-0pky">-</td>
       <td class="tg-0pky">-</td>
@@ -194,15 +213,18 @@ aclnnStatus aclnnBinaryCrossEntropyWithLogitsTargetBackward(
       <td class="tg-0pky">gradOutput, self, target, or gradTarget is a null pointer.</td>
     </tr>
     <tr>
-      <td class="tg-0pky" rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
-      <td class="tg-0pky" rowspan="8">161002</td>
-      <td class="tg-0pky">The data types or data formats of gradOutput, self, target, and gradTarget are not in the supported range.</td>
+      <td class="tg-0pky" rowspan="10">ACLNN_ERR_PARAM_INVALID</td>
+      <td class="tg-0pky" rowspan="10">161002</td>
+      <td class="tg-0pky">The data types of gradOutput, self, target, and gradTarget are not in the supported range.</td>
     </tr>
     <tr>
-      <td class="tg-0pky">If weightOptional and posWeightOptional are not null pointers, their data types or data formats are not in the supported range.</td>
+      <td class="tg-0pky">If weightOptional and posWeightOptional are not null pointers, their data types are not in the supported range.</td>
     </tr>
     <tr>
       <td class="tg-0pky">The dtype of gradTarget is inconsistent with that of target.</td>
+    </tr>
+    <tr>
+      <td class="tg-0pky">The data formats of self, target, and gradTarget are inconsistent.</td>
     </tr>
     <tr>
       <td class="tg-0pky">The shapes of self, target, and gradTarget are inconsistent.</td>
@@ -218,6 +240,9 @@ aclnnStatus aclnnBinaryCrossEntropyWithLogitsTargetBackward(
     </tr>
     <tr>
       <td class="tg-0lax">The dimensions of gradOutput, self, target, and gradTarget are greater than 8.</td>
+    </tr>
+    <tr>
+      <td class="tg-0lax">The data types of gradOutput, self, target, weightOptional, and posWeightOptional cannot be promoted, or the promoted data type cannot be converted to the data type of gradTarget.</td>
     </tr>
   </tbody></table>
 
@@ -268,6 +293,9 @@ aclnnStatus aclnnBinaryCrossEntropyWithLogitsTargetBackward(
 
 - deterministic computation:
   - aclnnBinaryCrossEntropyWithLogitsTargetBackward defaults to a deterministic implementation.
+- Data types: Mixed data types are supported. The data types of `gradOutput`, `self`, `target`, `weightOptional`, and `posWeightOptional` can be different. Before computation, they are unified according to the `PromoteType` rule; if the promoted data type is FLOAT16 or BFLOAT16, the intermediate computation is performed in FLOAT, and the result is finally converted to the data type of `gradTarget`. The data type of `gradTarget` must be the same as that of `target`.
+- Data formats: The data formats of `self`, `target`, and `gradTarget` must be consistent, and ND, NC1HWC0, FRACTAL_Z, and other formats are supported. The data formats of `gradOutput`, `weightOptional`, and `posWeightOptional` are not validated.
+- Empty tensor behavior: Empty tensors (zero elements) are supported. When `self` is an empty tensor and parameter validation passes, the first-phase API returns `ACLNN_SUCCESS` with `workspaceSize` set to 0; the second-phase API does not perform computation or write `gradTarget`. In the empty tensor case, null pointer, dimension, supported data type, format consistency, shape relationship, and reduction validations are still performed.
 
 ## Example
 

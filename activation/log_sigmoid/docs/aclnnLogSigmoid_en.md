@@ -86,7 +86,7 @@ aclnnStatus aclnnLogSigmoid(
       <td>self (aclTensor*)</td>
       <td>input</td>
       <td>Input tensor for the LogSigmoid computation, x in the formula.</td>
-      <td><ul><li>Empty tensors are supported.</li><li>The shapes of self and out must be the same.</li><li>The data types of self and out must be the same.</li><li>When the input has more than 8 dimensions, the API flattens it into one dimension for computation and restores the original shape.</li></ul></td>
+      <td><ul><li>Empty tensors are supported.</li><li>0-dimensional scalar inputs (shape []) are supported and computed as a single element.</li><li>The shapes of self and out must be the same.</li><li>The data types of self and out must be the same.</li><li>When the input has more than 8 dimensions, the API flattens it into one dimension for computation and restores the original shape.</li></ul></td>
       <td>FLOAT, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>-</td>
@@ -151,7 +151,7 @@ aclnnStatus aclnnLogSigmoid(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>The input self or out is a null pointer.</td>
+      <td>self, out, workspaceSize, or executor is a null pointer.</td>
     </tr>
     <tr>
       <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
@@ -213,6 +213,7 @@ aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../
 
 - Deterministic computation:
   - aclnnLogSigmoid defaults to a deterministic implementation.
+- 0-dimensional scalar inputs (shape []) are supported and computed as a single element.
 
 ## Example
 

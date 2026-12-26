@@ -3,7 +3,7 @@
 ## 产品支持情况
 
 <!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT系列产品</term>：不支持
+- <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
 <!-- npu="A3" id2 -->
 - <term>Atlas A3系列产品</term>：支持
@@ -24,6 +24,25 @@
 ## 功能说明
 
 将输入self执行logits计算，将得到的值与标签值target一起进行[BCELoss](../../../loss/sigmoid_cross_entropy_with_logits_v2/docs/aclnnBinaryCrossEntropyWithLogits.md)关于target的反向传播计算。
+
+- 计算公式：
+
+  记 $x$、$y$、$g$ 分别为 `self`、`target`、`gradOutput`。$w$、$p$ 分别为 `weightOptional`、`posWeightOptional`（为空指针时对应权重取1）。$\sigma(x)=\frac{1}{1+e^{-x}}$，$N$ 为 `self` 的元素总数（`numel(self)`，与 `target` 一致）。对广播对齐后的每个元素 $i$：
+
+  $$
+  d_i = g_i \cdot w_i \cdot (\ln(1-\sigma(x_i)) - p_i \cdot \ln\sigma(x_i))
+  $$
+
+  $$
+  gradTarget_i =
+  \begin{cases}
+  d_i, & \text{if } reduction = 0 \text{ (none)} \\
+  \frac{1}{N} \cdot d_i, & \text{if } reduction = 1 \text{ (mean)} \\
+  d_i, & \text{if } reduction = 2 \text{ (sum)}
+  \end{cases}
+  $$
+
+  其中 `reduction` 不改变输出shape，`sum` 与 `none` 一致（不做聚合）。
 
 ## 函数原型
 
@@ -82,7 +101,7 @@ aclnnStatus aclnnBinaryCrossEntropyWithLogitsTargetBackward(
       <td class="tg-0pky">网络反向传播前一步的梯度值。</td>
       <td class="tg-0pky">shape可以<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast</a>到self的shape</td>
       <td class="tg-0pky">FLOAT16、FLOAT、BFLOAT16</td>
-      <td class="tg-0pky">ND</td>
+      <td class="tg-0pky">ND、NC1HWC0、FRACTAL_Z</td>
       <td class="tg-0pky">0-8</td>
       <td class="tg-0pky">√</td>
     </tr>
@@ -92,7 +111,7 @@ aclnnStatus aclnnBinaryCrossEntropyWithLogitsTargetBackward(
       <td class="tg-0pky">网络正向前一层的计算结果。</td>
       <td class="tg-0pky">-</td>
       <td class="tg-0pky">FLOAT16、FLOAT、BFLOAT16</td>
-      <td class="tg-0pky">ND</td>
+      <td class="tg-0pky">ND、NC1HWC0、FRACTAL_Z</td>
       <td class="tg-0pky">0-8</td>
       <td class="tg-0pky">√</td>
     </tr>
@@ -102,27 +121,27 @@ aclnnStatus aclnnBinaryCrossEntropyWithLogitsTargetBackward(
       <td class="tg-0pky">label标签值。</td>
       <td class="tg-0pky">shape必须与self的shape一致。</td>
       <td class="tg-0pky">FLOAT16、FLOAT、BFLOAT16</td>
-      <td class="tg-0pky">ND</td>
+      <td class="tg-0pky">与self保持一致</td>
       <td class="tg-0pky">与self保持一致</td>
       <td class="tg-0pky">√</td>
     </tr>
     <tr>
       <td class="tg-0pky">weightOptional（aclTensor*）</td>
-      <td class="tg-0pky">输入</td>
+      <td class="tg-0pky">可选输入</td>
       <td class="tg-0pky">二元交叉熵权重。</td>
       <td class="tg-0pky">shape可以<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast</a>到self的shape，当weightOptional为空时，将以self的shape创建一个全1的Tensor。</td>
       <td class="tg-0pky">FLOAT16、FLOAT、BFLOAT16</td>
-      <td class="tg-0pky">ND</td>
+      <td class="tg-0pky">ND、NC1HWC0、FRACTAL_Z</td>
       <td class="tg-0pky">0-8</td>
       <td class="tg-0pky">√</td>
     </tr>
     <tr>
       <td class="tg-0pky">posWeightOptional（aclTensor*）</td>
-      <td class="tg-0pky">输入</td>
+      <td class="tg-0pky">可选输入</td>
       <td class="tg-0pky">正类的权重。</td>
       <td class="tg-0pky">shape可以<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast</a>到self的shape，当posWeightOptional为空时，将以self的shape创建一个全1的Tensor。</td>
       <td class="tg-0pky">FLOAT16、FLOAT、BFLOAT16</td>
-      <td class="tg-0pky">ND</td>
+      <td class="tg-0pky">ND、NC1HWC0、FRACTAL_Z</td>
       <td class="tg-0pky">0-8</td>
       <td class="tg-0pky">√</td>
     </tr>
@@ -130,7 +149,7 @@ aclnnStatus aclnnBinaryCrossEntropyWithLogitsTargetBackward(
       <td class="tg-0pky">reduction（int64_t）</td>
       <td class="tg-0pky">输入</td>
       <td class="tg-0pky">表示对二元交叉熵反向求梯度计算结果做的reduce操作。</td>
-      <td class="tg-0pky">仅支持0,1,2三个值，0表示不做任何操作；1表示对结果取平均值；2表示对结果求和。</td>
+      <td class="tg-0pky">仅支持0,1,2三个值，0表示不做任何操作；1表示将结果除以N（N为self的元素总数）；2表示前向loss求和归约（本接口输出逐元素梯度，不聚合，结果与0一致）。</td>
       <td class="tg-0pky">INT64</td>
       <td class="tg-0pky">-</td>
       <td class="tg-0pky">-</td>
@@ -192,15 +211,18 @@ aclnnStatus aclnnBinaryCrossEntropyWithLogitsTargetBackward(
       <td class="tg-0pky">传入的gradOutput、self、target、gradTarget为空指针。</td>
     </tr>
     <tr>
-      <td class="tg-0pky" rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
-      <td class="tg-0pky" rowspan="8">161002</td>
-      <td class="tg-0pky">gradOutput、self、target、gradTarget的数据类型和数据格式不在支持的范围内。</td>
+      <td class="tg-0pky" rowspan="10">ACLNN_ERR_PARAM_INVALID</td>
+      <td class="tg-0pky" rowspan="10">161002</td>
+      <td class="tg-0pky">gradOutput、self、target、gradTarget的数据类型不在支持的范围内。</td>
     </tr>
     <tr>
-      <td class="tg-0pky">当weightOptional和posWeightOptional不为空指针，其数据类型和数据格式不在支持的范围内。</td>
+      <td class="tg-0pky">当weightOptional和posWeightOptional不为空指针，其数据类型不在支持的范围内。</td>
     </tr>
     <tr>
       <td class="tg-0pky">gradTarget的dtype与target不一致。</td>
+    </tr>
+    <tr>
+      <td class="tg-0pky">self、target、gradTarget的数据格式不一致。</td>
     </tr>
     <tr>
       <td class="tg-0pky">self、target、gradTarget的shape不一致。</td>
@@ -216,6 +238,9 @@ aclnnStatus aclnnBinaryCrossEntropyWithLogitsTargetBackward(
     </tr>
     <tr>
       <td class="tg-0lax">gradOutput、self、target、gradTarget维度大于8。</td>
+    </tr>
+    <tr>
+      <td class="tg-0lax">gradOutput、self、target、weightOptional、posWeightOptional之间的数据类型无法完成推导，或推导结果无法转换为gradTarget的数据类型。</td>
     </tr>
   </tbody></table>
 
@@ -266,6 +291,9 @@ aclnnStatus aclnnBinaryCrossEntropyWithLogitsTargetBackward(
 
 - 确定性计算：
   - aclnnBinaryCrossEntropyWithLogitsTargetBackward默认确定性实现。
+- 数据类型：支持混合数据类型，`gradOutput`、`self`、`target`、`weightOptional`、`posWeightOptional`的数据类型可以不同；计算前按`PromoteType`规则推导统一的数据类型，推导结果为FLOAT16或BFLOAT16时中间计算转换为FLOAT，计算结果最后转换为`gradTarget`的数据类型。`gradTarget`的数据类型必须与`target`一致。
+- 数据格式：`self`、`target`、`gradTarget`的数据格式必须一致，支持ND、NC1HWC0、FRACTAL_Z等格式；`gradOutput`、`weightOptional`、`posWeightOptional`的数据格式不做校验。
+- 空Tensor行为：支持空Tensor（元素个数为0）。当`self`为空Tensor且参数校验通过时，第一段接口返回`ACLNN_SUCCESS`，`workspaceSize`置为0；第二段接口不执行计算，不写出`gradTarget`。空Tensor场景下空指针、维度、数据类型支持范围、格式一致性、shape关系和reduction校验仍会执行。
 
 ## 调用示例
 
