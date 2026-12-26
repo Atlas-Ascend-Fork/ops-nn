@@ -168,6 +168,13 @@ ge::graphStatus Conv3DDXV2InnerProductTiling::DoLibApiTiling()
     // 设置MN和循环轴的核间切分策略，只允许调小baseMN
     CoreTilingParams coreParams;
     SetSingleCoreInfo(coreParams, l0Params);
+    // 切 Hk/Wk 模式下 baseK 与 Hk/Wk 的切分粒度相关, 不在此处重算
+    if (IsSocVersion960() && tilingRunInfo_.tilingHkWkMode == NO_TILING_HWK) {
+        // 核间切分调小 baseM/baseN 后 L0A/L0B 的容量约束放宽, 按调整后的基本块重新计算 baseK 且只增大,
+        // 减少 K 轴迭代次数
+        l0Params.baseK = std::max(l0Params.baseK,
+                                  CalculateOptimalBaseK(l0Params.baseM, l0Params.baseN, l0Params, tilingRunInfo_));
+    }
 
     // 更新并设置K方向的L1载入策略
     CalStepK(l1Params, l0Params);

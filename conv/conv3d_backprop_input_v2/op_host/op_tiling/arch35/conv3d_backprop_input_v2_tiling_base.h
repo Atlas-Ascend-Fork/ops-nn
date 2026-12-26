@@ -89,6 +89,23 @@ constexpr uint32_t MAX_K_VALUE_SPLIT_K = 32768;
 // 暂定切HkWk准入为8192
 constexpr uint32_t MAX_K_VALUE_TILING_KERNEL = 8192;
 constexpr uint32_t MAX_K_VALUE_FP32_DN = 2048;
+// 基本块搜索与 kernel 拆分模式选择的代价模型使用的参数
+constexpr uint64_t MTE2_ENGINE_BYTES_PER_CYCLE = 256;     // 每核 MTE2 带宽上限(字节/周期)
+constexpr uint64_t L1_STRIDED_WRITE_BYTES_PER_CYCLE = 32; // C0 块跨步写入 L1 时的吞吐上限(字节/周期)
+constexpr uint64_t UB_TO_L1_BYTES_PER_CYCLE = 128;        // UB 到 L1 连续写入时的吞吐上限(字节/周期)
+constexpr uint64_t L0_LOAD_BYTES_PER_CYCLE_DEFAULT = 256; // L1 到 L0A/L0B 装载吞吐上限的默认值(字节/周期)
+constexpr uint64_t K_ITER_MIN_CYCLES = 300; // 每个 K 分步时长的下限(周期): 分步内的指令下发与同步所需时间,
+                                            // 矩阵乘短于它时分步时长由它决定
+constexpr uint64_t K_ITER_ISSUE_CYCLES = 30; // 每条矩阵乘指令的下发开销(周期), 分步数越多累计越多
+// 输出由向量核重排的耗时参数: 不经过 workspace 时结果从 UB 写回, 经过 workspace 时先从 workspace 读回
+constexpr uint64_t KS_REARRANGE_FIXED_CYCLES = 1200; // 不经过 workspace 时每次重排的固定开销(周期)
+constexpr uint64_t KS_REARRANGE_WRITE_BYTES_PER_CYCLE = 58; // 不经过 workspace 时 UB 到内存的有效速率(字节/周期)
+constexpr uint64_t KSW_REARRANGE_FIXED_CYCLES = 3400; // 经过 workspace 时每次重排的固定开销(周期)
+constexpr uint64_t KSW_READ_BYTES_PER_CYCLE = 45;     // workspace 到 UB 的有效速率(字节/周期)
+constexpr uint64_t KSW_WRITE_BYTES_PER_CYCLE = 28;    // 经过 workspace 时 UB 到内存的有效速率(字节/周期)
+
+// 按 HW 拆分时, H、W 单个方向最多划分的子核组数: 核不小于步长时为两组, 核小于步长时只有一组
+constexpr uint32_t MAX_SUB_KERNEL_GROUPS_PER_AXIS = 2;
 
 // tilingRunInfo_.tilingHkWkMode 取值
 constexpr uint8_t NO_TILING_HWK = 0;
@@ -200,10 +217,15 @@ protected:
     // ============================== 八、装载条件与前置转置判定 ==============================
     virtual void SetTilingCondition(const CoreTilingParams& coreParams, const L1TilingParams& l1Params,
                                     const L0TilingParams& l0Params);
-    bool PredictB2TransposePath() const;
 
     // ============================== 九、L0 基本块(baseM/baseN/baseK)策略 ==============================
     virtual void InitBaseMNK(L0TilingParams& l0Params);
+    // 重新检查 L0 约束得到初始基本块, 并在满足启用条件时执行基本块搜索; 调用方负责准备搜索依赖的运行参数
+    void AdjustBaseMNAndSearch(L0TilingParams& l0Params, uint32_t& baseM, uint32_t& baseN, uint32_t& baseK);
+    // 计算按 HW 拆分时单个任务的输出经 workspace 重排时 AIV 读回的字节数, 不经 workspace 时为 0
+    uint64_t CalcKernelSplitWorkspaceReadBytes(uint32_t baseM, uint32_t baseN) const;
+    uint32_t CalculateOptimalBaseK(uint32_t baseM, uint32_t baseN, const L0TilingParams& l0Params,
+                                   const TilingRunInfo& tilingRunInfo);
     void InitLocalWBaseMNK(L0TilingParams& l0Params);
     virtual void AdjustBaseMNK(L0TilingParams& l0Params, const TilingRunInfo tilingRunInfo);
     void CloseL0PingPong(L0TilingParams& l0Params);
@@ -304,8 +326,6 @@ private:
     void AdjustBaseKForSplitK(L0TilingParams& l0Params, const TilingRunInfo tilingRunInfo);
     uint32_t CalculateMaxBaseM(uint32_t baseN, const L0TilingParams& l0Params);
     bool IsHugeMTinyNBaseMExpand(const L0TilingParams& l0Params) const;
-    uint32_t CalculateOptimalBaseK(uint32_t baseM, uint32_t baseN, const L0TilingParams& l0Params,
-                                   const TilingRunInfo& tilingRunInfo);
 
     // ---------- SearchOptimalBaseMN 子函数 ----------
     struct CandidateScheme {
@@ -323,13 +343,34 @@ private:
         uint64_t dedxW;
         uint64_t splitWi;
         bool preferLargeM;
-        // B2 走转置逆序路径(B 装载按 fractal 计价), 搜索入口按 case 常量预判
-        bool b2TransposePath = false;
-        // KERNEL_SPLIT_HW 时 hwI 为切分虚拟视图, iterScale 将任务数换算为真实 M 轴任务数
-        uint64_t iterScale = 1;
+        // HBM 整芯片带宽(字节/周期)、每核 L2 带宽(字节/周期)、L2 容量
+        double hbmTotalBytesPerCycle = 0;
+        double l2BytesPerCyclePerCore = 0;
+        uint64_t l2Size = 0;
+        // L1 到 L0A、L0B 的装载吞吐上限(字节/周期), 两侧并行装载
+        double l0aLoadBytesPerCycle = 0;
+        double l0bLoadBytesPerCycle = 0;
+        // 一个任务沿 N 方向的全部 K 长度: 不拆分与按 H 拆分为 kValue, 按 HW 拆分为各子核权重 tap 之和
+        uint64_t kTotal = 0;
+        // 按 HW 拆分时 H、W 两个方向各自的子核尺寸, 每个方向的组数不超过 MAX_SUB_KERNEL_GROUPS_PER_AXIS, 其余模式为 0
+        uint64_t splitHk[MAX_SUB_KERNEL_GROUPS_PER_AXIS] = {0, 0};
+        uint64_t splitWk[MAX_SUB_KERNEL_GROUPS_PER_AXIS] = {0, 0};
     };
 
     void SearchOptimalBaseMN(uint32_t& baseM, uint32_t& baseN, const L0TilingParams& l0Params);
+    // 从平台信息读取 HBM/L2 带宽与 L2 容量, 写入搜索上下文
+    void InitSearchMemBandwidth(SearchMNContext& ctx) const;
+    // 计算候选方案每核的 MTE2 周期: 每类字节的有效速率取通路上各环节上限与来源带宽的最小值
+    uint64_t CalcSearchMte2Cycles(const CandidateScheme& cand, const SearchMNContext& ctx, uint64_t aTaskBytes,
+                                  uint64_t bTaskBytes) const;
+    // 计算单个任务 (schemeM, schemeN) 从 GM 装入 L1 的 A、B 字节数
+    void CalcSearchTaskBytes(const SearchMNContext& ctx, uint32_t schemeM, uint32_t schemeN, uint64_t& aTaskBytes,
+                             uint64_t& bTaskBytes) const;
+    // 计算按 HW 拆分时单个任务的 K 轴计算长度与 K 分步数: 各子核的 K 分别按 baseK 向上取整后求和
+    uint64_t CalcSearchTaskKAxis(const SearchMNContext& ctx, uint32_t baseK, uint64_t& subKIterCnt) const;
+    // 按 baseM、baseN 在 L0 容量上限内取存在合法 L1 装载方案的最大 baseK, 都不合法时返回 0
+    uint32_t CalcMaxBaseKWithValidL1(const L0TilingParams& l0Params, uint32_t baseM, uint32_t baseN,
+                                     uint32_t capacityBaseK);
 
     // 计算给定 (baseM, baseN) 下的总迭代次数，KernelSplit HW 模式下 singleCoreM 按 splitWi 对齐
     uint64_t CalcSearchTotalIter(const SearchMNContext& ctx, uint32_t tryM, uint32_t tryN) const;

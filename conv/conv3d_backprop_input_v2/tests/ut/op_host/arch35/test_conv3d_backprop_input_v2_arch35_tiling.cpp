@@ -358,6 +358,19 @@ const string COMPILE_INFO_STR_960 = R"({"_pattern": "Conv3d_backprop_input_v2", 
                           "cube_core_cnt": 64, "vector_core_cnt": 64, "core_type_list": "CubeCore,VectorCore"}
                           })";
 
+// 960 的 UB 容量为 384KB, 输出重排是否经过 workspace 由 UB 容量决定, 相关用例使用该容量
+const string COMPILE_INFO_STR_960_UB384 = R"({"_pattern": "Conv3d_backprop_input_v2", "tiling_type": "binary",
+                          "hardware_info": {"BT_SIZE": 4096, "load3d_constraints": "0",
+                          "Intrinsic_fix_pipe_l0c2out": true, "Intrinsic_data_move_l12ub": true,
+                          "intrinsic_fix_pipe_l0c2out_f322bf16": true,
+                          "Intrinsic_data_move_l0c2ub": true, "Intrinsic_data_move_out2l1_nd2nz": true,
+                          "Intrinsic_fix_pipe_pre_conv_cast": true,
+                          "Intrinsic_data_move_l12bt": true,
+                          "UB_SIZE": 393216, "L2_SIZE": 134217728, "L1_SIZE": 524288,
+                          "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 262144, "CORE_NUM": 64,
+                          "cube_core_cnt": 64, "vector_core_cnt": 64, "core_type_list": "CubeCore,VectorCore"}
+                          })";
+
 // CV核配比不满足1:2的compile info，CheckVectorCoreNum应返回不支持需要V核的tiling路径
 const string COMPILE_INFO_STR_950_CV_BAD = R"({"_pattern": "Conv3d_backprop_input_v2", "tiling_type": "binary",
                           "hardware_info": {"BT_SIZE": 4096, "load3d_constraints": "0",
@@ -2706,7 +2719,7 @@ Conv3DBpInputV2TilingTestParam cases_params_950[] = {
      64,
      1,
      "64 2 2 2 1 1 1 16 4 4 1 0 0 1 0 1 0 320 25 56 25 56 4 4 1 1 28 1 1 60 1 1 5 1 1 1 1 2 0 0 "
-     "0 0 0 4 5 1 1 1 56 32 1 64 240 32 2 2 1 1 60 0 0 0 0 0 0 0 0 0 "},
+     "0 0 0 4 5 1 1 1 56 32 1 64 256 32 2 2 1 1 60 0 0 0 0 0 0 0 0 0 "},
     {"conv3d_dx_a6_fp32_dtype_guard_9202",
      "9202",
      "9202",
@@ -2739,7 +2752,7 @@ Conv3DBpInputV2TilingTestParam cases_params_950[] = {
      64,
      2,
      "64 2 2 2 1 1 1 8 3 3 1 0 0 1 0 1 0 100 25 56 25 56 7 7 1 1 28 1 1 60 1 1 5 1 1 1 1 2 0 0 "
-     "0 0 0 4 5 1 1 1 56 32 1 64 120 32 3 3 1 1 64 0 0 0 0 0 0 0 0 0 "},
+     "0 0 0 4 5 1 1 1 56 32 1 64 128 32 3 3 1 1 64 0 0 0 0 0 0 0 0 0 "},
     {"conv3d_dx_a6_hkwk_capped_wk",
      "9201",
      "9201",
@@ -2907,10 +2920,144 @@ Conv3DBpInputV2TilingTestParam cases_params_950[] = {
      0,
      true,
      true,
+     48,
+     258,
+     "48 2 2 2 2 2 1 8 3 3 1 0 1 1 0 0 0 2 1024 2048 1024 2048 256 256 1 18 18 1 36 36 1 1 1 1 1 2 2 2 0 0 0 0 1 0 1 "
+     "1 1 1 2048 128 1 112 64 128 3 3 1 1 108 0 0 0 0 0 0 0 1 0 "},
+    {"conv3d_dx_a6_kernel_split_hw_workspace_over_direct",
+     "9201",
+     "9201",
+     COMPILE_INFO_STR_960_UB384,
+     "float16",
+     {5},
+     {320, 320, 1, 3, 3},
+     {320, 1, 3, 3, 320},
+     {4, 320, 1, 56, 72},
+     {4, 320, 1, 56, 72},
+     {4, 320, 1, 112, 144},
+     {4, 320, 1, 112, 144},
+     ge::FORMAT_ND,
+     ge::FORMAT_NCDHW,
+     ge::FORMAT_NDHWC,
+     ge::FORMAT_NCDHW,
+     ge::FORMAT_NCDHW,
+     ge::FORMAT_NCDHW,
+     ge::FORMAT_NCDHW,
+     {1, 1, 1, 2, 2},
+     {0, 0, 1, 1, 1, 1},
+     {1, 1, 1, 1, 1},
+     1,
+     "NCDHW",
+     false,
+     "",
+     0,
+     true,
+     true,
      64,
      258,
-     "64 2 2 2 2 2 1 8 3 3 1 0 1 1 0 0 0 2 1024 2048 1024 2048 256 256 1 18 18 1 36 36 1 1 1 1 1 2 2 2 0 0 0 0 1 0 1 "
-     "1 1 1 2048 64 1 176 40 64 6 6 1 1 162 0 0 0 0 0 0 0 1 0 "},
+     "64 2 2 1 2 2 1 16 4 4 1 0 0 1 0 0 0 4 320 320 320 320 20 20 1 56 72 1 112 144 1 3 3 1 1 1 2 2 0 1 1 1 2 1 2 1 1 "
+     "1 320 80 1 512 32 80 12 12 1 1 1008 0 0 0 0 0 0 0 1 0 "},
+    {"conv3d_dx_a6_kernel_split_hw_fewer_k_steps",
+     "9201",
+     "9201",
+     COMPILE_INFO_STR_960_UB384,
+     "float16",
+     {5},
+     {320, 320, 1, 3, 3},
+     {320, 1, 3, 3, 320},
+     {4, 320, 1, 60, 68},
+     {4, 320, 1, 60, 68},
+     {4, 320, 1, 120, 136},
+     {4, 320, 1, 120, 136},
+     ge::FORMAT_ND,
+     ge::FORMAT_NCDHW,
+     ge::FORMAT_NDHWC,
+     ge::FORMAT_NCDHW,
+     ge::FORMAT_NCDHW,
+     ge::FORMAT_NCDHW,
+     ge::FORMAT_NCDHW,
+     {1, 1, 1, 2, 2},
+     {0, 0, 1, 1, 1, 1},
+     {1, 1, 1, 1, 1},
+     1,
+     "NCDHW",
+     false,
+     "",
+     0,
+     true,
+     true,
+     64,
+     258,
+     "64 2 2 1 2 2 1 16 4 4 1 0 0 1 0 0 0 4 320 320 320 320 20 20 1 60 68 1 120 136 1 3 3 1 1 1 2 2 0 1 1 1 2 1 2 1 1 "
+     "1 320 160 1 272 48 160 8 8 1 1 272 0 0 0 0 0 0 0 1 0 "},
+    {"conv3d_dx_a6_kernel_split_h_hw_block_need_workspace",
+     "9201",
+     "9201",
+     COMPILE_INFO_STR_960,
+     "float32",
+     {5},
+     {48, 48, 2, 2, 2},
+     {48, 48, 2, 2, 2},
+     {4, 48, 48, 48, 48},
+     {4, 48, 48, 48, 48},
+     {4, 48, 96, 96, 96},
+     {4, 48, 96, 96, 96},
+     ge::FORMAT_ND,
+     ge::FORMAT_NCDHW,
+     ge::FORMAT_NCDHW,
+     ge::FORMAT_NCDHW,
+     ge::FORMAT_NCDHW,
+     ge::FORMAT_NCDHW,
+     ge::FORMAT_NCDHW,
+     {1, 1, 2, 2, 2},
+     {0, 0, 0, 0, 0, 0},
+     {1, 1, 1, 1, 1},
+     1,
+     "NCDHW",
+     true,
+     "",
+     0,
+     true,
+     true,
+     64,
+     514,
+     "64 2 2 1 2 2 1 8 3 3 1 1 0 1 1 0 0 4 48 48 48 48 6 6 48 48 48 96 96 96 2 2 2 1 1 2 2 2 0 0 0 1 1 1 1 1 1 1 48 48 "
+     "1 960 8 48 6 6 2 1 960 "
+     "0 0 0 0 0 0 0 0 0 "},
+    {"conv3d_dx_a6_kernel_split_h_hw_block_need_workspace_batch8",
+     "9201",
+     "9201",
+     COMPILE_INFO_STR_960,
+     "float32",
+     {5},
+     {48, 48, 2, 2, 2},
+     {48, 48, 2, 2, 2},
+     {8, 48, 48, 48, 48},
+     {8, 48, 48, 48, 48},
+     {8, 48, 96, 96, 96},
+     {8, 48, 96, 96, 96},
+     ge::FORMAT_ND,
+     ge::FORMAT_NCDHW,
+     ge::FORMAT_NCDHW,
+     ge::FORMAT_NCDHW,
+     ge::FORMAT_NCDHW,
+     ge::FORMAT_NCDHW,
+     ge::FORMAT_NCDHW,
+     {1, 1, 2, 2, 2},
+     {0, 0, 0, 0, 0, 0},
+     {1, 1, 1, 1, 1},
+     1,
+     "NCDHW",
+     true,
+     "",
+     0,
+     true,
+     true,
+     64,
+     514,
+     "64 2 2 1 2 2 1 8 3 3 1 1 0 1 1 0 0 8 48 48 48 48 6 6 48 48 48 96 96 96 2 2 2 1 1 2 2 2 0 0 0 1 1 1 1 1 1 1 48 48 "
+     "1 960 8 48 6 6 2 1 960 "
+     "0 0 0 0 0 0 0 0 0 "},
 };
 
 static void ThreadFunc(const Conv3DBpInputV2TilingTestParam* params, size_t testcase_num, size_t thread_idx,
@@ -3487,7 +3634,10 @@ TEST_F(Conv3DBackpropInputV2TilingRunTime3, full_load_even_split_vs_cost_search_
     TestOneParamCase(*param960, [&initRunInfo](gert::TilingContext* context) {
         Ops::NN::Conv::Conv3DDXV2FullLoadTiling tiling(context);
         Ops::NN::Conv::CoreTilingParams coreParams;
-        Ops::NN::Conv::L0TilingParams l0Params;
+        Ops::NN::Conv::L0TilingParams l0Params{};
+        l0Params.al0Pbuffer = Ops::NN::Conv::DB_ON;
+        l0Params.bl0Pbuffer = Ops::NN::Conv::DB_ON;
+        l0Params.cl0Pbuffer = Ops::NN::Conv::DB_OFF;
         l0Params.baseM = 256;
         l0Params.baseN = 256;
 
@@ -3885,3 +4035,66 @@ TEST_F(Conv3DBackpropInputV2TilingRunTime3, tf_padding_same_scan_when_misaligned
     TestOneParamCase(tfSameMisalignedParam, {}, false, false, {}, true);
 }
 } // namespace
+
+// 960 不切 Hk/Wk 时, baseK 的 L1 合法性按调用方传入的基本块校验(l0Params 中是调整或搜索之前的基本块):
+// 返回的 baseK 对传入的基本块存在合法的阶梯装载方案, 再大一档即不合法; 基本块变大后 A1、B1 的占用增加,
+// 合法的 baseK 不超过小块的结果
+TEST_F(Conv3DBackpropInputV2TilingRunTime3, base_k_l1_valid_uses_passed_base_block_960)
+{
+    uint32_t shrinkCases = 0;
+    for (const auto& item : cases_params_950) {
+        if (item.short_soc_version != "9201") {
+            continue;
+        }
+        TestOneParamCase(
+            item,
+            [&shrinkCases](gert::TilingContext* context) {
+                Ops::NN::Conv::Conv3DDXV2InnerProductTiling tiling(context);
+                ASSERT_EQ(tiling.GetShapeAttrsInfo(), ge::GRAPH_SUCCESS);
+                ASSERT_EQ(tiling.GetPlatformInfo(), ge::GRAPH_SUCCESS);
+                if (!tiling.IsSocVersion960() || tiling.tilingRunInfo_.lenHkWkC0 <= tiling.tilingRunInfo_.k0) {
+                    return;
+                }
+                tiling.tilingRunInfo_.tilingHkWkMode = Ops::NN::Conv::NO_TILING_HWK;
+                const uint32_t k0 = tiling.tilingRunInfo_.k0;
+                constexpr uint32_t capacityBaseK = 4096;
+                Ops::NN::Conv::L0TilingParams l0Params;
+                l0Params.baseM = 16;
+                l0Params.baseN = 16;
+                auto maxValidBaseK = [&](uint32_t baseM, uint32_t baseN) -> uint32_t {
+                    return tiling.CalcMaxBaseKWithValidL1(l0Params, baseM, baseN, capacityBaseK);
+                };
+                auto hasValidL1 = [&](uint32_t baseM, uint32_t baseN, uint32_t baseK) -> bool {
+                    Ops::NN::Conv::L0TilingParams l0Try = l0Params;
+                    l0Try.baseM = baseM;
+                    l0Try.baseN = baseN;
+                    l0Try.baseK = baseK;
+                    Ops::NN::Conv::L1TilingParams ladderParams = {Ops::NN::Conv::DB_ON, Ops::NN::Conv::DB_ON, 1, 1, 1};
+                    tiling.LadderMatchStepMNK(ladderParams, l0Try);
+                    return tiling.IsL1ParamsValid(ladderParams, l0Try);
+                };
+                const uint32_t smallBlockBaseK = maxValidBaseK(16, 16);
+                const uint32_t largeBlockBaseK = maxValidBaseK(512, 128);
+                if (smallBlockBaseK == 0 || largeBlockBaseK == 0) {
+                    return;
+                }
+                // 返回的 baseK 对传入的基本块合法, 再大一档(不超过上限)即不合法
+                EXPECT_TRUE(hasValidL1(16, 16, smallBlockBaseK));
+                EXPECT_TRUE(hasValidL1(512, 128, largeBlockBaseK));
+                if (smallBlockBaseK + k0 <= capacityBaseK) {
+                    EXPECT_FALSE(hasValidL1(16, 16, smallBlockBaseK + k0));
+                }
+                if (largeBlockBaseK + k0 <= capacityBaseK) {
+                    EXPECT_FALSE(hasValidL1(512, 128, largeBlockBaseK + k0));
+                }
+                // 基本块变大后合法的 baseK 不超过小块的结果; L1 容量起约束时严格变小
+                EXPECT_LE(largeBlockBaseK, smallBlockBaseK);
+                if (largeBlockBaseK < smallBlockBaseK) {
+                    ++shrinkCases;
+                }
+            },
+            false, true, {}, false, false);
+    }
+    // 至少有一个形状下基本块变大使合法的 baseK 变小
+    EXPECT_GT(shrinkCases, 0U);
+}

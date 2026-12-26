@@ -85,6 +85,8 @@ protected:
     bool TryKernelSplitHW(uint32_t bestBaseMN);
     bool TryKernelSplitH(uint32_t bestBaseMN, bool relaxSmallShapeGate = false);
     void UpdateWorkSpaceSize(L0TilingParams& l0Params);
+    // 960 族 KERNEL_SPLIT_HW: 任务数恰为核数的整数倍时, 把每核的多个 M 块合并成一个任务
+    void MergeKernelSplitTasksForSingleWave(CoreTilingParams& coreParams) const;
 
     // for kernel split param
     uint32_t kSCoutFullLoad_ = 0;
@@ -109,6 +111,8 @@ private:
     bool IsBaseShapeFitKernelSplitH(const uint32_t bestBaseMN);
     bool CheckKernelSplitHEnable(const uint32_t bestBaseMN, const bool relaxSmallShapeGate);
     bool IsPreferKernelSplitHOverHW();
+    // 按 HW 拆分执行一次基本块搜索, 得到后续流程实际会下发的 baseM/baseN(搜索依赖的字段临时填入, 结束后恢复)
+    void CalcKernelSplitHWSchemeBySearch(uint32_t& baseM, uint32_t& baseN);
 
     void ShrinkCoutA1B1(L1TilingParams& l1Params, L0TilingParams& l0Params, const uint64_t minAl1Size,
                         const uint64_t minBl1Size);

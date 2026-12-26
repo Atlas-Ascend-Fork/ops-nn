@@ -15,15 +15,23 @@
 
 #include "conv3d_backprop_input_v2_tiling_base.h"
 #include <algorithm>
+#include <cmath>
+#include <cstdlib>
 #include <string>
 #include <log/log.h>
 #include <util/math_util.h>
 #include <graph/utils/type_utils.h>
 #include "conv/common/op_host/op_tiling/conv_platform_util.h"
+#include <platform/platform_infos_def.h>
 #include "op_common/op_host/util/platform_util.h"
 
 namespace {
 
+// 平台信息缺少核数或带宽参数时的默认值, 取 960 族 64 核的规格: 每核每周期 HBM 65 字节、L2 122 字节
+// (1.8GHz 下为 7.5TB/s、14TB/s)
+constexpr double DEFAULT_AI_CORE_CNT = 64;
+constexpr double DEFAULT_DDR_BYTES_PER_CYCLE = 65;
+constexpr double DEFAULT_L2_BYTES_PER_CYCLE = 122;
 constexpr uint64_t VEC_TRANS_CIN_FULL_CORE_NUM = 10;
 constexpr uint64_t VEC_TRANS_METRIC_THRESHOLD = 131072;
 constexpr uint64_t VEC_TRANS_BASEK_8_MAX_BASEN = 320;
@@ -163,6 +171,26 @@ void Conv3DBackpropInputV2BaseTiling::EqualL1MatchStepMNKCore(L1TilingParams& l1
     stepKa = std::min(stepKa, UINT16_MAX / l0Params.baseK);
     uint32_t stepKb = std::max(ONE_U64, Ops::Base::CeilDiv(static_cast<uint64_t>(cout1B1) * tilingRunInfo_.lenHkWkC0,
                                                            static_cast<uint64_t>(l0Params.baseK)));
+    // 960 族不拆分且不切 Hk/Wk 时, 每次装载需覆盖完整的核分组: stepK 向上取整到对齐粒度
+    // (核分组长度除以其与 baseK 的最大公约数); 单次装载已覆盖全部 K 时不需对齐。
+    // 向上取整在 stepK × baseK 的 16 位上限之后执行, 取整后的乘积可能略超该上限; kernel 侧 stepK 为 64 位, 该上限
+    // 在此不是硬约束
+    if (kernelSplitMode_ == 0 && IsSocVersion960() && tilingRunInfo_.tilingHkWkMode == NO_TILING_HWK &&
+        tilingRunInfo_.lenHkWkC0 > 0) {
+        const uint64_t granularity = tilingRunInfo_.lenHkWkC0 /
+                                     std::gcd(static_cast<uint64_t>(l0Params.baseK), tilingRunInfo_.lenHkWkC0);
+        if (granularity > 1) {
+            auto alignStepK = [&](uint32_t stepK) -> uint32_t {
+                if (static_cast<uint64_t>(stepK) * l0Params.baseK >= tilingRunInfo_.kValue) {
+                    return stepK;
+                }
+                return static_cast<uint32_t>(Ops::Base::CeilDiv(static_cast<uint64_t>(stepK), granularity) *
+                                             granularity);
+            };
+            stepKa = alignStepK(stepKa);
+            stepKb = alignStepK(stepKb);
+        }
+    }
     if (stepKa > stepKb) {
         stepKa = Ops::Base::FloorAlign(stepKa, stepKb);
     } else {
@@ -237,6 +265,16 @@ void Conv3DBackpropInputV2BaseTiling::CalStepK(L1TilingParams& l1Params, const L
     l1Params.al1Pbuffer = DB_ON;
     l1Params.bl1Pbuffer = DB_ON;
 
+    // 960 族只用 stepKa 与 stepKb 相等的方案: 两者不等时 A1、B1 的装载窗口不同, 随着 K 迭代推进两个缓冲
+    // 在 L1 中的相对位置发生变化, L1 到 L0 的装载会被阻塞
+    if (IsSocVersion960()) {
+        L1TilingParams ladderParams = {l1Params.al1Pbuffer, l1Params.bl1Pbuffer, 1, 1, l1Params.iterateOrder};
+        LadderMatchStepMNK(ladderParams, l0Params);
+        l1Params.stepKa = ladderParams.stepKa;
+        l1Params.stepKb = ladderParams.stepKb;
+        return;
+    }
+
     L1TilingParams params1 = {l1Params.al1Pbuffer, l1Params.bl1Pbuffer, 1, 1, l1Params.iterateOrder};
     EqualL1MatchStepMNK(params1, l0Params);
 
@@ -244,48 +282,8 @@ void Conv3DBackpropInputV2BaseTiling::CalStepK(L1TilingParams& l1Params, const L
     LadderMatchStepMNK(params2, l0Params);
 
     // 优选基本块个数多的，载入一次尽可能多算
-    // 当 L1A/L1B 均开乒乓且 EqualL1 方案 stepKa/stepKb 严重不对称时, A1/B1 流水失衡会导致性能下降,
-    // 此时改选 Ladder 方案(stepKa==stepKb, 天然平衡); 单 buffer 无乒乓流水, 保留原逻辑
-    constexpr uint32_t stepKRatioLimit = 3;
-    bool isDoubleBuffer = (params1.al1Pbuffer == DB_ON) && (params1.bl1Pbuffer == DB_ON);
-    bool isParams1Balanced = !isDoubleBuffer || std::max(params1.stepKa, params1.stepKb) <=
-                                                    stepKRatioLimit * std::min(params1.stepKa, params1.stepKb);
-    bool preferParams1;
-    if (IsSocVersion960() && !isParams1Balanced) {
-        // 960 族 B 主导(memory bound)场景的流量加权决策: 4:1 均衡门超限且 B 流量占比高(>75%)时,
-        // 不再无条件选 Ladder, 而按 MTE2 传输成本择优 ——
-        //   B 矩阵(weight)按 M 任务数重复装载: B_traffic ∝ mValue × baseN/baseM
-        //   A 矩阵(dedy)  按 N 任务数重复装载: A_traffic ∝ nValue × baseM/baseN
-        //   cost = B_traffic × ceil(KTaskCnt/stepKb) + A_traffic × ceil(KTaskCnt/stepKa)
-        // B 强主导时 A 大块驻留方案(stepKa 覆盖长 K, A 传输次数少)是 MTE2 最优, 不应被均衡门拒绝;
-        // A 主导(compute bound)时均衡方案的流水收益大于传输差异, 维持原 4:1 均衡门
-        const uint64_t bTraffic = tilingRunInfo_.mValue * l0Params.baseN / l0Params.baseM;
-        const uint64_t aTraffic = tilingRunInfo_.nValue * l0Params.baseM / l0Params.baseN;
-        constexpr uint64_t bDominantRatio = 3;
-        const bool isBDominant = bTraffic > bDominantRatio * aTraffic;
-        if (isBDominant) {
-            const uint64_t kTaskCnt = Ops::Base::CeilDiv(tilingRunInfo_.kValue, static_cast<uint64_t>(l0Params.baseK));
-            auto reloadCost = [&kTaskCnt, &bTraffic, &aTraffic](const L1TilingParams& candidateParams) -> uint64_t {
-                uint64_t aReload = (candidateParams.stepKa == 0) ?
-                                       kTaskCnt :
-                                       Ops::Base::CeilDiv(kTaskCnt, static_cast<uint64_t>(candidateParams.stepKa));
-                uint64_t bReload = (candidateParams.stepKb == 0) ?
-                                       kTaskCnt :
-                                       Ops::Base::CeilDiv(kTaskCnt, static_cast<uint64_t>(candidateParams.stepKb));
-                return bTraffic * bReload + aTraffic * aReload;
-            };
-            const uint64_t cost1 = reloadCost(params1);
-            const uint64_t cost2 = reloadCost(params2);
-            preferParams1 = IsL1ParamsValid(params1, l0Params) &&
-                            (cost1 < cost2 ||
-                             (cost1 == cost2 && params1.stepKa + params1.stepKb > params2.stepKa + params2.stepKb));
-        } else {
-            preferParams1 = false;
-        }
-    } else {
-        preferParams1 = IsL1ParamsValid(params1, l0Params) && (!IsSocVersion960() || isParams1Balanced) &&
-                        (params1.stepKa + params1.stepKb > params2.stepKa + params2.stepKb);
-    }
+    bool preferParams1 = IsL1ParamsValid(params1, l0Params) &&
+                         (params1.stepKa + params1.stepKb > params2.stepKa + params2.stepKb);
     if (preferParams1) {
         l1Params.stepKa = params1.stepKa;
         l1Params.stepKb = params1.stepKb;
@@ -548,38 +546,6 @@ void Conv3DBackpropInputV2BaseTiling::SetTilingCondition(const CoreTilingParams&
     tilingRunInfo_.enableVecTransFlag = CheckVecTransEnable(coreParams, l1Params, l0Params);
     loadB1Condition_ = GetLoadB1Condition();
     loadB2Condition_ = GetLoadB2Condition(l1Params, l0Params);
-}
-
-// 预判 B2 是否走转置逆序路径：与 GetLoadB2Condition 的 case 常量分支一致，供搜索装载代价估算。
-// enableVecTransFlag 由 SetTilingCondition 在搜索之后才最终确定，此处取搜索时点的当前值；
-// NDHWC 分支的 baseN 条件按搜索下界(64)近似。
-bool Conv3DBackpropInputV2BaseTiling::PredictB2TransposePath() const
-{
-    if (IsSocVersionFuse(context_) &&
-        static_cast<ge::Format>(ge::GetPrimaryFormat(runInfo_.filterFormat)) == ge::FORMAT_FRACTAL_Z) {
-        return false;
-    }
-    if (tilingRunInfo_.enableC04Flag) {
-        return false;
-    }
-    if (runInfo_.filterFormat == ge::FORMAT_DHWCN) {
-        return false;
-    }
-    if (groupConvMode_ == TILING_GROUP_MODE_ENLARGE || tilingRunInfo_.enableVecTransFlag ||
-        static_cast<int32_t>(dtypeByteL0b_) == ge::GetSizeByDataType(ge::DT_FLOAT) ||
-        static_cast<int32_t>(dtypeByteL0b_) == ge::GetSizeByDataType(ge::DT_HIFLOAT8)) {
-        return false;
-    }
-    const uint64_t kernelHW = static_cast<uint64_t>(runInfo_.kernel_h) * runInfo_.kernel_w;
-    const uint64_t kernelDHW = static_cast<uint64_t>(runInfo_.kernel_d) * kernelHW;
-    if (kernelDHW == ONE_U64 && tilingRunInfo_.tilingHkWkMode == NO_TILING_HWK &&
-        groupConvMode_ == TILING_GROUP_MODE_ORIGIN) {
-        return false; // kernel 为 1, 仅转置不逆序
-    }
-    if (runInfo_.filterFormat == ge::FORMAT_NDHWC) {
-        return kernelHW > BASIC_BLOCK_SIZE_64; // baseN>=64 搜索下界, kernelHW<=64 时恒走仅逆序
-    }
-    return kernelDHW * runInfo_.dedx_cin * dtypeByteL0b_ > BYTE_64; // NCDHW 小 kernel 走仅逆序
 }
 
 uint32_t Conv3DBackpropInputV2BaseTiling::GetLoadB1Condition()
@@ -856,7 +822,7 @@ void Conv3DBackpropInputV2BaseTiling::InitBaseMNK(L0TilingParams& l0Params)
             hwi >= BASIC_BLOCK_SIZE_512 &&
             (alignedWiAl1 * mCnt < tilingRunInfo_.mValue || alignedWiAl1 >= BASIC_BLOCK_SIZE_512)) {
             l0Params.baseM = BASIC_BLOCK_SIZE_256;
-            OP_LOGD(opName_, "Special adjust: totalCnt=%lu, baseM=%u, alignedWiAl1=%u", totalCnt, l0Params.baseM,
+            OP_LOGD(opName_, "Special adjust: totalCnt=%lu, baseM=%u, alignedWiAl1=%lu", totalCnt, l0Params.baseM,
                     alignedWiAl1);
         }
     }
@@ -877,6 +843,15 @@ void Conv3DBackpropInputV2BaseTiling::InitLocalWBaseMNK(L0TilingParams& l0Params
     l0Params.baseK = tilingRunInfo_.k0;
     AdjustBaseMNK(l0Params, tilingRunInfo_);
     UpdateL0CBufferMode(l0Params);
+}
+
+void Conv3DBackpropInputV2BaseTiling::AdjustBaseMNAndSearch(L0TilingParams& l0Params, uint32_t& baseM, uint32_t& baseN,
+                                                            uint32_t& baseK)
+{
+    AdjustBaseMNCommon(l0Params, tilingRunInfo_, baseM, baseN, baseK);
+    if (tilingRunInfo_.tilingHkWkMode == NO_TILING_HWK && !enableLocalWSplit_ && !tilingRunInfo_.enableC04Flag) {
+        SearchOptimalBaseMN(baseM, baseN, l0Params);
+    }
 }
 
 void Conv3DBackpropInputV2BaseTiling::AdjustBaseMNK(L0TilingParams& l0Params, const TilingRunInfo tilingRunInfo)
@@ -1075,6 +1050,7 @@ uint32_t Conv3DBackpropInputV2BaseTiling::CalculateOptimalBaseK(uint32_t baseM, 
     uint32_t l0abMaxNum = platformInfo_.l0_ab_size / l0Params.al0Pbuffer / dtypeByteL0a_;
     uint32_t maxBaseK = std::max(l0abMaxNum / std::max(baseM, baseN) / tilingRunInfo_.k0, ONE_U32) * tilingRunInfo_.k0;
     maxBaseK = std::min(static_cast<uint64_t>(maxBaseK), tilingRunInfo.kValue);
+    const uint32_t capacityBaseK = maxBaseK;
 
     uint32_t baseK = maxBaseK < l0Params.baseK ? maxBaseK : l0Params.baseK;
 
@@ -1096,8 +1072,36 @@ uint32_t Conv3DBackpropInputV2BaseTiling::CalculateOptimalBaseK(uint32_t baseM, 
         }
         maxBaseK = std::max(maxBaseK - tilingRunInfo_.k0, static_cast<uint32_t>(tilingRunInfo_.k0));
     }
+    // 960 族不切 Hk/Wk 时 baseK 不必自身与核分组长度成倍数: 在 L0 容量上限内取能找到合法 L1 装载方案的最大值,
+    // 核分组的对齐由 stepK 满足(见 EqualL1MatchStepMNKCore)
+    if (IsSocVersion960() && tilingRunInfo.tilingHkWkMode == NO_TILING_HWK) {
+        return std::max(baseK, CalcMaxBaseKWithValidL1(l0Params, baseM, baseN, capacityBaseK));
+    }
 
     return baseK;
+}
+
+// 按 baseM、baseN 从 capacityBaseK 起按 k0 递减, 返回第一个存在合法 L1 装载方案的 baseK; 都不合法时返回 0。
+// 装载方案取 CalStepK 选定的阶梯装载方案(960 族恒选该方案), 合法性判断与后续流程一致
+// (stepK 满足核分组对齐且 A1/B1 放得进 L1)。基本块由参数传入: 调用方在调整或搜索基本块之后才把结果写回 l0Params
+uint32_t Conv3DBackpropInputV2BaseTiling::CalcMaxBaseKWithValidL1(const L0TilingParams& l0Params, uint32_t baseM,
+                                                                  uint32_t baseN, uint32_t capacityBaseK)
+{
+    // L1 装载的匹配与合法性判断都以核分组长度为除数, 长度为 0 时无法匹配, 保持传入的 baseK
+    if (tilingRunInfo_.lenHkWkC0 == 0ULL) {
+        return 0;
+    }
+    L0TilingParams l0Try = l0Params;
+    l0Try.baseM = baseM;
+    l0Try.baseN = baseN;
+    for (l0Try.baseK = capacityBaseK; l0Try.baseK > tilingRunInfo_.k0; l0Try.baseK -= tilingRunInfo_.k0) {
+        L1TilingParams ladderParams = {DB_ON, DB_ON, 1, 1, 1};
+        LadderMatchStepMNK(ladderParams, l0Try);
+        if (IsL1ParamsValid(ladderParams, l0Try)) {
+            return l0Try.baseK;
+        }
+    }
+    return 0;
 }
 
 void Conv3DBackpropInputV2BaseTiling::CloseL0PingPong(L0TilingParams& l0Params)
@@ -1231,6 +1235,219 @@ void Conv3DBackpropInputV2BaseTiling::OptimizeL1BufferMode(const CoreTilingParam
     }
 }
 
+// InitSearchMemBandwidth: 从平台信息读取基本块搜索所需的带宽与 L2 容量, 填入搜索上下文 ctx。
+// 平台信息中未配置核数、HBM/L2 带宽时使用默认值; 未配置 L1 到 L0 的装载速率时使用默认值;
+// 未配置 L2 容量时取 0, 装载代价按全部从 HBM 读取估算
+void Conv3DBackpropInputV2BaseTiling::InitSearchMemBandwidth(SearchMNContext& ctx) const
+{
+    std::string aiCoreCntStr;
+    std::string ddrRateStr;
+    std::string l2RateStr;
+    auto* platformInfo = context_->GetPlatformInfo();
+    if (platformInfo != nullptr) {
+        (void)platformInfo->GetPlatformRes("SoCInfo", "ai_core_cnt", aiCoreCntStr);
+        (void)platformInfo->GetPlatformRes("AICoreMemoryRates", "ddr_rate", ddrRateStr);
+        (void)platformInfo->GetPlatformRes("AICoreMemoryRates", "l2_rate", l2RateStr);
+    }
+    auto toDouble = [](const std::string& str) -> double {
+        char* end = nullptr;
+        const double value = std::strtod(str.c_str(), &end);
+        return (end != nullptr && *end == '\0' && end != str.c_str()) ? value : 0.0;
+    };
+    // 平台信息中缺少核数或带宽时使用默认值, 默认值取 960 族 64 核的规格:
+    // 每核每周期 HBM 65 字节、L2 122 字节(1.8GHz 下为 7.5TB/s、14TB/s)
+    const double aiCoreCnt = toDouble(aiCoreCntStr);
+    const double ddrRate = toDouble(ddrRateStr);
+    const double l2Rate = toDouble(l2RateStr);
+    if (aiCoreCnt <= 0.0 || ddrRate <= 0.0 || l2Rate <= 0.0) {
+        OP_LOGD(opName_, "search bandwidth rates are missing in platform info, default values are used");
+    }
+    ctx.hbmTotalBytesPerCycle = (aiCoreCnt > 0.0 ? aiCoreCnt : DEFAULT_AI_CORE_CNT) *
+                                (ddrRate > 0.0 ? ddrRate : DEFAULT_DDR_BYTES_PER_CYCLE);
+    ctx.l2BytesPerCyclePerCore = l2Rate > 0.0 ? l2Rate : DEFAULT_L2_BYTES_PER_CYCLE;
+    // L2 容量从平台信息读取(与卷积算子解析阶段的读取方式相同)
+    uint64_t l2Size = 0;
+    if (platformInfo != nullptr) {
+        platformInfo->GetLocalMemSize(fe::LocalMemType::L2, l2Size);
+    }
+    ctx.l2Size = l2Size;
+    std::string l0aRateStr;
+    std::string l0bRateStr;
+    if (platformInfo != nullptr) {
+        (void)platformInfo->GetPlatformRes("AICoreMemoryRates", "l1_to_l0_a_rate", l0aRateStr);
+        (void)platformInfo->GetPlatformRes("AICoreMemoryRates", "l1_to_l0_b_rate", l0bRateStr);
+    }
+    ctx.l0aLoadBytesPerCycle = toDouble(l0aRateStr);
+    ctx.l0bLoadBytesPerCycle = toDouble(l0bRateStr);
+    if (ctx.l0aLoadBytesPerCycle <= 0.0 || ctx.l0bLoadBytesPerCycle <= 0.0) {
+        OP_LOGD(opName_, "l1_to_l0 rates are missing in platform info, default value is used");
+        ctx.l0aLoadBytesPerCycle = L0_LOAD_BYTES_PER_CYCLE_DEFAULT;
+        ctx.l0bLoadBytesPerCycle = L0_LOAD_BYTES_PER_CYCLE_DEFAULT;
+    }
+}
+
+// 计算单个任务 (schemeM, schemeN) 从 GM 装入 L1 的 A、B 字节数
+void Conv3DBackpropInputV2BaseTiling::CalcSearchTaskBytes(const SearchMNContext& ctx, uint32_t schemeM,
+                                                          uint32_t schemeN, uint64_t& aTaskBytes,
+                                                          uint64_t& bTaskBytes) const
+{
+    if (kernelSplitMode_ == KERNEL_SPLIT_HW) {
+        // kernel 按 W 内层、H 外层逐个子核处理一个任务, 每个子核的每个 K 分步各自从 GM 搬运一块 A:
+        // 行数为该子核 H 方向覆盖的 dedy 行数(每核行数按每行的位置数向下对齐, 与 CalcSearchTotalIter 一致;
+        // 子核高大于 1 时多出对应的滑窗重叠行), 列数为 dedy 一整行, 通道数为本次分步的 K 折合的通道数;
+        // 对全部 K 分步求和后通道数即为全部 cout
+        const uint64_t rowsVirtual = std::max(static_cast<uint64_t>(schemeM) / ctx.splitWi, ONE_U64);
+        // 核不小于步长时 H 方向分为两组子核, 否则只有一组(splitHk[1] 为回退值, 不对应真实的子核)
+        const uint64_t subKernelNumH = runInfo_.kernel_h > runInfo_.stride_h ?
+                                           static_cast<uint64_t>(MAX_SUB_KERNEL_GROUPS_PER_AXIS) :
+                                           1U;
+        uint64_t subKernelRows = 0;
+        for (uint64_t hIdx = 0; hIdx < subKernelNumH; ++hIdx) {
+            subKernelRows += rowsVirtual + (ctx.splitHk[hIdx] - 1) * runInfo_.dilation_h;
+        }
+        const uint64_t coutAlign = static_cast<uint64_t>(runInfo_.dedy_cout1_g) * tilingRunInfo_.k0;
+        aTaskBytes = runInfo_.stride_w * subKernelRows * runInfo_.dedy_w * coutAlign * dtypeByteL0a_;
+    } else {
+        // A 为 M 分块切片: 按 dedy 整行向上取整, 每个分步装入部分通道, 全部分步合计为全部 cout
+        aTaskBytes = Ops::Base::CeilDiv(static_cast<uint64_t>(schemeM), static_cast<uint64_t>(runInfo_.dedy_w)) *
+                     runInfo_.dedy_w * runInfo_.dedy_cout_g * dtypeByteL0a_;
+    }
+    // B 为 N 分块的全部 K
+    bTaskBytes = static_cast<uint64_t>(schemeN) * ctx.kTotal * dtypeByteL0b_;
+}
+
+// 计算按 HW 拆分时单个任务的 K 轴计算长度与 K 分步数: K 轴长度为各子核的 K 之和,
+// 分步数为各子核的 K 按 baseK 向上取整后求和
+uint64_t Conv3DBackpropInputV2BaseTiling::CalcSearchTaskKAxis(const SearchMNContext& ctx, uint32_t baseK,
+                                                              uint64_t& subKIterCnt) const
+{
+    const uint64_t coutAlign = static_cast<uint64_t>(runInfo_.dedy_cout1_g) * tilingRunInfo_.k0;
+    // 核不小于步长时 H、W 方向各分为两组子核, 否则该方向只有一组(splitHk[1]、splitWk[1] 为回退值)
+    const uint64_t subKernelNumH = runInfo_.kernel_h > runInfo_.stride_h ?
+                                       static_cast<uint64_t>(MAX_SUB_KERNEL_GROUPS_PER_AXIS) :
+                                       1U;
+    const uint64_t subKernelNumW = runInfo_.kernel_w > runInfo_.stride_w ?
+                                       static_cast<uint64_t>(MAX_SUB_KERNEL_GROUPS_PER_AXIS) :
+                                       1U;
+    uint64_t kAxis = 0;
+    subKIterCnt = 0;
+    for (uint64_t hIdx = 0; hIdx < subKernelNumH; ++hIdx) {
+        for (uint64_t wIdx = 0; wIdx < subKernelNumW; ++wIdx) {
+            const uint64_t subK = coutAlign * ctx.splitHk[hIdx] * ctx.splitWk[wIdx];
+            subKIterCnt += Ops::Base::CeilDiv(subK, static_cast<uint64_t>(baseK));
+            kAxis += subK;
+        }
+    }
+    return kAxis;
+}
+
+// 计算按 HW 拆分时单个任务的输出经 workspace 重排时 AIV 读回的字节数, 不经 workspace 时为 0
+uint64_t Conv3DBackpropInputV2BaseTiling::CalcKernelSplitWorkspaceReadBytes(uint32_t baseM, uint32_t baseN) const
+{
+    // 输出重排需要 UB 同时容纳 4 块"行数 × 对齐后的宽度 × baseN"的数据; 放不下, 或 dx 宽度不是 16 的倍数时,
+    // 改为经 workspace 分块重排(判断条件与 UpdateWorkSpaceSize 一致), AIV 需把中间结果从 workspace 读回
+    constexpr uint64_t rearrangeBlocks = 4;
+    // dx 宽度未按步长对齐时, 每个重排行按步长向上对齐
+    const bool isWiUnaligned = runInfo_.dedx_w % runInfo_.stride_w != 0;
+    const uint64_t curWi = static_cast<uint64_t>(runInfo_.dedx_w) + (isWiUnaligned ? 1 : 0);
+    const uint64_t dtypeRatio = dtypeByteL0c_ == 1 ? TWO_U32 : 1;
+    const uint64_t evenWi = Ops::Base::CeilDiv(curWi, static_cast<uint64_t>(runInfo_.stride_w));
+    const uint64_t alignWi = Ops::Base::CeilAlign(evenWi, BLOCK_CUBE * dtypeRatio);
+    uint64_t hi = Ops::Base::CeilDiv(static_cast<uint64_t>(baseM), evenWi);
+    if (isWiUnaligned) {
+        ++hi;
+    }
+    const uint64_t readBytes = hi * alignWi * dtypeByteL0c_ * dtypeRatio * baseN * rearrangeBlocks;
+    if (readBytes > platformInfo_.ub_size || curWi % BLOCK_CUBE != 0) {
+        return readBytes;
+    }
+    return 0;
+}
+
+// 计算候选方案每核的 MTE2 周期。每类字节的有效速率取其通路上各环节的上限与来源带宽的最小值,
+// 周期为字节数除以有效速率; 首读的来源为 HBM, 重读的来源为 L2
+uint64_t Conv3DBackpropInputV2BaseTiling::CalcSearchMte2Cycles(const CandidateScheme& cand, const SearchMNContext& ctx,
+                                                               uint64_t aTaskBytes, uint64_t bTaskBytes) const
+{
+    if (ctx.hbmTotalBytesPerCycle <= 0 || ctx.l2BytesPerCyclePerCore <= 0 || cand.schemeTotalIter == 0) {
+        return 0;
+    }
+    const uint64_t layers = ctx.batchDepth * ctx.groupCnt;
+    const uint64_t mTiles = Ops::Base::CeilDiv(ctx.hwI, static_cast<uint64_t>(cand.schemeM));
+    const uint64_t nTiles = Ops::Base::CeilDiv(ctx.nVal, static_cast<uint64_t>(cand.schemeN));
+    // B 每组一份, 组内被各层与各 M 分块共用, 每组首读一次; A 对每个 (batch, group, din, M 分块) 首读一次
+    uint64_t bHbmTiles = ctx.groupCnt * nTiles;
+    uint64_t aHbmTiles = layers * mTiles;
+    uint64_t aL2Tiles = cand.schemeTotalIter > aHbmTiles ? cand.schemeTotalIter - aHbmTiles : 0;
+    uint64_t bL2Tiles = cand.schemeTotalIter > bHbmTiles ? cand.schemeTotalIter - bHbmTiles : 0;
+    // 与 kernel 的任务遍历顺序一致: 深度方向大于 1、(按 HW 拆分时 H 方向子核数大于 1, 否则核高大于 1)
+    // 或 M 分块数多于 N 分块数时 N 在最内层, 否则 M 在最内层
+    const bool nInnerLoop = kernelSplitMode_ == KERNEL_SPLIT_HW ?
+                                (runInfo_.kernel_d > 1 || runInfo_.kernel_h / runInfo_.stride_h > 1 ||
+                                 mTiles > nTiles) :
+                                !(runInfo_.kernel_d <= 1 && runInfo_.kernel_h <= 1 && mTiles <= nTiles);
+    if (nInnerLoop) {
+        // N 在最内层时每处理完一个 M 分块会读遍该组的 B, 要求该组的 B 切片常驻 L2
+        if (ctx.nVal * ctx.kTotal * dtypeByteL0b_ > ctx.l2Size) {
+            bHbmTiles = cand.schemeTotalIter;
+            bL2Tiles = 0;
+        }
+    } else if (mTiles * aTaskBytes > ctx.l2Size) {
+        // M 在最内层时每处理完一个 N 分块会读遍该层的 A, 要求该层的 A 分块常驻 L2
+        aHbmTiles = cand.schemeTotalIter;
+        aL2Tiles = 0;
+    }
+    const double engineRate = static_cast<double>(MTE2_ENGINE_BYTES_PER_CYCLE);
+    // HBM 带宽按参与计算的核数均分
+    const double hbmRate = ctx.hbmTotalBytesPerCycle /
+                           static_cast<double>(std::min<uint64_t>(coreNum_, cand.schemeTotalIter));
+    const double l2Rate = ctx.l2BytesPerCyclePerCore;
+    const double aCycles = static_cast<double>(aHbmTiles) * aTaskBytes / std::min(engineRate, hbmRate) +
+                           static_cast<double>(aL2Tiles) * aTaskBytes / std::min(engineRate, l2Rate);
+
+    // 搜索不在 C04 模式下进行。group 扩维时 B 由 AIV 从 GM 搬到 UB、再从 UB 连续写入 L1;
+    // 其余情况 B 由 MTE2 直接写入 L1
+    const bool isBUbStaged = groupConvMode_ == TILING_GROUP_MODE_ENLARGE;
+    const double bLastStageRate = static_cast<double>(isBUbStaged ? UB_TO_L1_BYTES_PER_CYCLE :
+                                                                    MTE2_ENGINE_BYTES_PER_CYCLE);
+    // B 未经 UB 中转时, L1 写入分两种: 相邻 C0 块在目标地址中连续时每个源行整段写入, 受来源带宽约束;
+    // 否则每个源行被拆成多个 32 字节块跨步写入 L1, 由 L1 跨步写入吞吐决定(与 kernel 的 LoadGmDataToB1
+    // 分发一致)。整段写入的路径: 权重为 fractal 格式, 输入为 FRACTAL_Z 格式且未开前置转置, 开启前置转置,
+    // 卷积核为 1x1x1, 或权重为 NDHWC 且处于 kernel 拆分模式 / B2 为只逆序模式(fp32/hf32、group 扩维,
+    // 或 baseN 不小于卷积核平面大小)
+    const bool isNdFilter = static_cast<ge::Format>(ge::GetPrimaryFormat(runInfo_.filterFormat)) == ge::FORMAT_NDHWC;
+    const uint64_t kernelHW = static_cast<uint64_t>(runInfo_.kernel_h) * runInfo_.kernel_w;
+    const bool isB2ReverseOnly = groupConvMode_ == TILING_GROUP_MODE_ENLARGE || tilingRunInfo_.enableVecTransFlag ||
+                                 static_cast<int32_t>(dtypeByteL0b_) == ge::GetSizeByDataType(ge::DT_FLOAT) ||
+                                 static_cast<int32_t>(dtypeByteL0b_) == ge::GetSizeByDataType(ge::DT_HIFLOAT8) ||
+                                 (isNdFilter && cand.schemeN >= kernelHW);
+    const bool isBContiguous = !isBUbStaged &&
+                               (IsLoadB1FractalZ() ||
+                                (!tilingRunInfo_.enableVecTransFlag &&
+                                 static_cast<ge::Format>(ge::GetPrimaryFormat(runInfo_.outBackpropFormat)) ==
+                                     ge::FORMAT_FRACTAL_Z) ||
+                                tilingRunInfo_.enableVecTransFlag ||
+                                static_cast<uint64_t>(runInfo_.kernel_d) * kernelHW == 1 ||
+                                (isNdFilter && (kernelSplitMode_ != 0 || isB2ReverseOnly)));
+    double bCycles = 0.0;
+    if (!isBUbStaged && !isBContiguous) {
+        bCycles = static_cast<double>(cand.schemeTotalIter) * bTaskBytes /
+                  static_cast<double>(L1_STRIDED_WRITE_BYTES_PER_CYCLE);
+    } else {
+        bCycles = static_cast<double>(bHbmTiles) * bTaskBytes / std::min({engineRate, hbmRate, bLastStageRate}) +
+                  static_cast<double>(bL2Tiles) * bTaskBytes / std::min({engineRate, l2Rate, bLastStageRate});
+    }
+    // B 不经 UB 中转时与 A 同由 AIC 的 MTE2 串行搬运, 周期相加; 经 UB 中转时由 AIV 搬运, 与 A 并行, 取较大者
+    const double totalCycles = isBUbStaged ? std::max(aCycles, bCycles) : aCycles + bCycles;
+    // 按负载最多的核计算: 任务数不是核数的整数倍时各核任务数不等, 平均值会低估任务多的核
+    const uint64_t tasksPerCore = Ops::Base::CeilDiv(cand.schemeTotalIter, static_cast<uint64_t>(coreNum_));
+    const double cyclesPerTask = totalCycles / static_cast<double>(cand.schemeTotalIter);
+    const double perCoreCycles = std::ceil(cyclesPerTask * static_cast<double>(tasksPerCore));
+    // 结果为非负的有限值; 超出 uint64 表示范围时取可表示的最大值
+    const double maxCycles = static_cast<double>(std::numeric_limits<int64_t>::max());
+    return static_cast<uint64_t>(std::clamp(perCoreCycles, 0.0, maxCycles));
+}
+
 /*
  * SearchOptimalBaseMN —— 搜索最优的 (baseM, baseN) 组合
  *
@@ -1259,14 +1476,27 @@ void Conv3DBackpropInputV2BaseTiling::SearchOptimalBaseMN(uint32_t& baseM, uint3
     ctx.splitWi = (kernelSplitMode_ == KERNEL_SPLIT_HW) ?
                       static_cast<uint64_t>(Ops::Base::CeilDiv(runInfo_.dedx_w, runInfo_.stride_w)) :
                       0;
-    ctx.b2TransposePath = PredictB2TransposePath();
+    InitSearchMemBandwidth(ctx);
+    ctx.kTotal = tilingRunInfo_.kValue;
     if (kernelSplitMode_ == KERNEL_SPLIT_HW) {
-        // KERNEL_SPLIT_HW: hwI 为切分后的虚拟视图, 与 kernel 实际按真实 M 轴切任务相差
-        // stride_h*stride_w 倍; iterScale 用于按真实任务数评估轮次和均衡
+        // KERNEL_SPLIT_HW: hwI 为按步长折算后的虚拟 M 轴
         uint64_t splitHiWi = static_cast<uint64_t>(Ops::Base::CeilDiv(runInfo_.dedx_h, runInfo_.stride_h)) *
                              Ops::Base::CeilDiv(runInfo_.dedx_w, runInfo_.stride_w);
         ctx.hwI = splitHiWi;
-        ctx.iterScale = static_cast<uint64_t>(runInfo_.stride_h) * runInfo_.stride_w;
+        // 子核尺寸与 kernel 侧一致: 每个方向按步长分成两组, 第二组不足一个步长时取第一组的尺寸
+        const uint64_t hkUp = Ops::Base::CeilDiv(static_cast<uint64_t>(runInfo_.kernel_h),
+                                                 static_cast<uint64_t>(runInfo_.stride_h));
+        const uint64_t wkUp = Ops::Base::CeilDiv(static_cast<uint64_t>(runInfo_.kernel_w),
+                                                 static_cast<uint64_t>(runInfo_.stride_w));
+        const uint64_t hkDown = static_cast<uint64_t>(runInfo_.kernel_h) - hkUp;
+        const uint64_t wkDown = static_cast<uint64_t>(runInfo_.kernel_w) - wkUp;
+        ctx.splitHk[0] = hkUp;
+        ctx.splitHk[1] = hkDown == 0 ? hkUp : hkDown;
+        ctx.splitWk[0] = wkUp;
+        ctx.splitWk[1] = wkDown == 0 ? wkUp : wkDown;
+        // 一个任务沿 N 方向的全部 K: 各子核的权重 tap 之和乘以 cout, 即卷积核的 tap 总数乘以 cout
+        const uint64_t coutAlign = static_cast<uint64_t>(runInfo_.dedy_cout1_g) * tilingRunInfo_.k0;
+        ctx.kTotal = static_cast<uint64_t>(runInfo_.kernel_h) * runInfo_.kernel_w * coutAlign;
     } else if (kernelSplitMode_ == KERNEL_SPLIT_H) {
         // KERNEL_SPLIT_H: hwI 为 H 切分后的虚拟视图(仅按 stride_h 切, W 不切)
         ctx.hwI = static_cast<uint64_t>(Ops::Base::CeilDiv(runInfo_.dedx_h, runInfo_.stride_h)) * runInfo_.dedx_w;
@@ -1296,19 +1526,8 @@ void Conv3DBackpropInputV2BaseTiling::SearchOptimalBaseMN(uint32_t& baseM, uint3
         maxTasksPerCore = initTasksPerCore;
     }
     CandidateScheme best = DoSearchWithBlockLimit(ctx, baseM, baseN, BIG_BLOCK_SIZE_LIMIT, l0Params, maxTasksPerCore);
-    // KERNEL_SPLIT_HW 真实任务数已完美分核时的 B 流量否决：虚拟视图的轮次判断不可靠，
-    // 不能仅凭真实任务完美就放弃搜索(搜索可能在均衡/块大小上仍有真实收益)；
-    // 但搜索结果使 baseN/baseM 增大(B 矩阵重复装载流量上升)时，真实任务已完美分核的场景
-    // 不存在流量换均衡的空间，回退初始方案
-    bool vetoKernelSplitSearch = false;
-    if (kernelSplitMode_ == KERNEL_SPLIT_HW && best.schemeM != 0 && best.schemeN != 0) {
-        uint64_t initRealIter = initTotalIter * ctx.iterScale;
-        bool realPerfect = (initRealIter > 0 && initRealIter % static_cast<uint64_t>(coreNum_) == 0);
-        bool bTrafficWorse = static_cast<uint64_t>(best.schemeN) * baseM > static_cast<uint64_t>(best.schemeM) * baseN;
-        vetoKernelSplitSearch = realPerfect && bTrafficWorse;
-    }
     // 搜索失败(两者任一为 0)时保留搜索前的 baseM/baseN,避免下发非法 tiling
-    if (!vetoKernelSplitSearch && best.schemeM != 0 && best.schemeN != 0) {
+    if (best.schemeM != 0 && best.schemeN != 0) {
         baseM = best.schemeM;
         baseN = best.schemeN;
     }
@@ -1418,82 +1637,140 @@ bool Conv3DBackpropInputV2BaseTiling::IsBetterSearchScheme(const CandidateScheme
     // K 轴任务数 = ceilDiv(kValue, baseK)
     uint64_t candKTaskCnt = Ops::Base::CeilDiv(tilingRunInfo_.kValue, static_cast<uint64_t>(candBaseK));
     uint64_t bestKTaskCnt = Ops::Base::CeilDiv(tilingRunInfo_.kValue, static_cast<uint64_t>(bestBaseK));
+    // 每个任务的 K 分步数: 整块 K 按 baseK 向上取整
+    uint64_t candSubKIterCnt = candKTaskCnt;
+    uint64_t bestSubKIterCnt = bestKTaskCnt;
     // workload = tasksPerCore × blockCompute × kAxisCompute, kAxisCompute = min(kTaskCnt×baseK, kValue)
     uint64_t candKAxisCompute = std::min(candKTaskCnt * candBaseK, tilingRunInfo_.kValue);
     uint64_t bestKAxisCompute = std::min(bestKTaskCnt * bestBaseK, tilingRunInfo_.kValue);
+    if (kernelSplitMode_ == KERNEL_SPLIT_HW) {
+        candKAxisCompute = CalcSearchTaskKAxis(ctx, candBaseK, candSubKIterCnt);
+        bestKAxisCompute = CalcSearchTaskKAxis(ctx, bestBaseK, bestSubKIterCnt);
+    }
     uint64_t candWorkload = candTasksPerCore * cand.schemeM * cand.schemeN * candKAxisCompute;
     uint64_t bestWorkload = bestTasksPerCore * best.schemeM * best.schemeN * bestKAxisCompute;
-    // 引擎代价融合(NO_SPLIT): 计算量与 MTE2 装载量折算为引擎周期后取较大者比较
-    // (两者重叠流水, 时长由较慢一侧决定)。
-    //   A 装载量 = 任务数 × A1 原生切片(hoSpan×dedy_w×cout×dtypeA, 原生直搬无 im2col), 按规格带宽计价;
-    //   B 装载量: B2 转置逆序路径的 DN2NZ 格式转换按 fractal 节拍流水, 每 fractal(n0×baseK 单元)
-    //     固定周期, 转换吞吐随 baseK 增大而提高; 转换吞吐不足时跟不上 cube 消费, 该代价需进判据;
-    //     其他路径按字节/规格带宽计价;
-    //   装载总量按核数摊到每核。
-    // DN2NZ 转换节拍为芯片微架构属性, 各代不同; 搜索仅在 IsSocVersion960() 的
-    // AdjustBaseMNK 门控下调用, 本判据的作用域即由此限定, 其余芯片不受影响。
-    // 非 NO_SPLIT(KERNEL_SPLIT 为虚拟视图语义, 字节口径不同)退化为原有 workload 比较。
+    // 代价模型在常规模式与按 HW 拆分时生效: 代价为计算时间与 MTE2 装载时间折算为周期后的较大者
+    // (两者重叠流水, 时长由较慢一侧决定), 装载周期的计算见 CalcSearchMte2Cycles;
+    // 按 HW 拆分时向量核重排输出的时间也参与取较大者。
+    // 装载速率的上限为芯片微架构属性, 各代不同; 搜索仅在 IsSocVersion960() 的
+    // AdjustBaseMNK 门控下调用, 代价模型的作用范围即由此限定, 其余芯片不受影响。
+    // 按 HW 拆分时任务数按虚拟 M 轴统计, 计算量与装载字节按各子核累加(见 CalcSearchTaskBytes);
+    // 按 H 拆分的每核 M 轴与装载口径不同, 退化为 workload 比较。
     uint64_t candCost = candWorkload;
     uint64_t bestCost = bestWorkload;
-    if (kernelSplitMode_ == 0) {
-        constexpr uint64_t mte2BytesPerCycle = 64; // MTE2 每周期搬运字节数(规格)
-        // DN2NZ 格式转换每 fractal 固定周期(与字节量无关)
-        constexpr uint64_t transposeCyclesPerFractal = 57;
+    uint64_t candBTaskBytesForRule = 0;
+    uint64_t bestBTaskBytesForRule = 0;
+    const bool costModelActive = kernelSplitMode_ == 0 || kernelSplitMode_ == KERNEL_SPLIT_HW;
+    if (costModelActive) {
         const uint64_t cubeMacsPerCycle = BLOCK_CUBE * BLOCK_CUBE * BLOCK_CUBE * 2 / dtypeByteL0b_;
-        const uint64_t candACycles = Ops::Base::CeilDiv(static_cast<uint64_t>(cand.schemeM),
-                                                        static_cast<uint64_t>(runInfo_.dedy_w)) *
-                                     runInfo_.dedy_w * runInfo_.dedy_cout_g * dtypeByteL0a_ / mte2BytesPerCycle;
-        const uint64_t bestACycles = Ops::Base::CeilDiv(static_cast<uint64_t>(best.schemeM),
-                                                        static_cast<uint64_t>(runInfo_.dedy_w)) *
-                                     runInfo_.dedy_w * runInfo_.dedy_cout_g * dtypeByteL0a_ / mte2BytesPerCycle;
-        uint64_t candBCycles = static_cast<uint64_t>(cand.schemeN) * tilingRunInfo_.kValue * dtypeByteL0b_ /
-                               mte2BytesPerCycle;
-        uint64_t bestBCycles = static_cast<uint64_t>(best.schemeN) * tilingRunInfo_.kValue * dtypeByteL0b_ /
-                               mte2BytesPerCycle;
-        if (ctx.b2TransposePath) {
-            // B1 单片 K 跨度需为 lenHkWkC0 的倍数(hkwk 对齐, 全量装载除外), 最小跨度 = lcm(baseK, lenHkWkC0);
-            // B1 超出 L1 时, CalStepK 之后的 L1 合法性兜底会缩减 baseK, 此处按缩减后的
-            // 有效 baseK 计价, 避免奖励 L1 放不下的深 baseK 方案
-            auto effectiveBaseK = [this](uint32_t baseK, uint32_t schemeN) -> uint64_t {
-                uint64_t kEff = baseK;
-                while (kEff > tilingRunInfo_.k0) {
-                    uint64_t kSlice = kEff;
-                    while (kSlice % tilingRunInfo_.lenHkWkC0 != 0 && kSlice < tilingRunInfo_.kValue) {
-                        kSlice += kEff;
-                    }
-                    if (kSlice >= tilingRunInfo_.kValue ||
-                        static_cast<uint64_t>(schemeN) * kSlice * dtypeByteL0b_ * 2 <= platformInfo_.l1_size) {
-                        break; // 2: B1 双缓冲
-                    }
-                    kEff -= tilingRunInfo_.k0;
-                }
-                return kEff;
+        uint64_t candATaskBytes = 0;
+        uint64_t candBTaskBytes = 0;
+        uint64_t bestATaskBytes = 0;
+        uint64_t bestBTaskBytes = 0;
+        CalcSearchTaskBytes(ctx, cand.schemeM, cand.schemeN, candATaskBytes, candBTaskBytes);
+        CalcSearchTaskBytes(ctx, best.schemeM, best.schemeN, bestATaskBytes, bestBTaskBytes);
+        candBTaskBytesForRule = candBTaskBytes;
+        bestBTaskBytesForRule = bestBTaskBytes;
+        const uint64_t candMte2Cycles = CalcSearchMte2Cycles(cand, ctx, candATaskBytes, candBTaskBytes);
+        const uint64_t bestMte2Cycles = CalcSearchMte2Cycles(best, ctx, bestATaskBytes, bestBTaskBytes);
+        // 每个 K 分步的时长取三者的最大值: 矩阵乘时长、L0 搬运时长、分步时长下限。L0 双缓冲下本分步的 L0 搬运与
+        // 上一分步的矩阵乘并行, L0A 与 L0B 两侧并行装载, 搬运时长取两侧的较大者; 分步时长下限用于避免选到
+        // 矩阵乘过短的分步, 防止矩阵乘断流
+        // 按负载最多的核估算, 该核上的每个任务都按整块的耗时计算: 尾块任务的矩阵乘、装载、标量准备和同步的耗时
+        // 与整块接近, 不按尾块的行数、列数折算
+        auto cubeCycles = [&](const CandidateScheme& scheme, uint64_t tasksPerCore, uint64_t subKIterCnt,
+                              uint32_t baseK) -> uint64_t {
+            const uint64_t alignedM = ctx.splitWi > 0 ?
+                                          std::max(static_cast<uint64_t>(scheme.schemeM) / ctx.splitWi, ONE_U64) *
+                                              ctx.splitWi :
+                                          static_cast<uint64_t>(scheme.schemeM);
+            const double blockM = static_cast<double>(alignedM);
+            const double blockN = static_cast<double>(scheme.schemeN);
+            const double l0LoadCycles = std::max(blockM * baseK * dtypeByteL0a_ / ctx.l0aLoadBytesPerCycle,
+                                                 blockN * baseK * dtypeByteL0b_ / ctx.l0bLoadBytesPerCycle);
+            const double stepCycles = std::max({blockM * blockN * baseK / cubeMacsPerCycle + K_ITER_ISSUE_CYCLES,
+                                                l0LoadCycles, static_cast<double>(K_ITER_MIN_CYCLES)});
+            return static_cast<uint64_t>(std::ceil(tasksPerCore * subKIterCnt * stepCycles));
+        };
+        const uint64_t candCubeCycles = cubeCycles(cand, candTasksPerCore, candSubKIterCnt, candBaseK);
+        const uint64_t bestCubeCycles = cubeCycles(best, bestTasksPerCore, bestSubKIterCnt, bestBaseK);
+        candCost = std::max(candCubeCycles, candMte2Cycles);
+        bestCost = std::max(bestCubeCycles, bestMte2Cycles);
+        if (kernelSplitMode_ == KERNEL_SPLIT_HW && ctx.kTotal > 0) {
+            // 按 HW 拆分时每个任务的输出由向量核重排后写出, 与计算核的装载和计算并行, 每核耗时取三者的较大者。
+            // 每次重排的耗时为固定开销与按有效速率搬运的字节数之和, 与 IsPreferKernelSplitHOverHW 的计算方式一致:
+            // 不经过 workspace 时结果从 UB 写回; 经过 workspace 时先从 workspace 读回, 且各子核的结果交错写出,
+            // 写回粒度更细, 有效速率更低。
+            // 不经过 workspace 时每次重排的字节数按一块输出在各个子核之间均分计算
+            const uint64_t subKernelNum = Ops::Base::CeilDiv(static_cast<uint64_t>(runInfo_.kernel_h),
+                                                             static_cast<uint64_t>(runInfo_.stride_h)) *
+                                          Ops::Base::CeilDiv(static_cast<uint64_t>(runInfo_.kernel_w),
+                                                             static_cast<uint64_t>(runInfo_.stride_w));
+            const uint64_t realPositions = static_cast<uint64_t>(runInfo_.stride_h) * runInfo_.stride_w;
+            auto vectorCycles = [&](const CandidateScheme& scheme, uint64_t tasksPerCore) -> uint64_t {
+                const uint64_t workSpaceReadBytes = CalcKernelSplitWorkspaceReadBytes(scheme.schemeM, scheme.schemeN);
+                const bool useWorkSpace = workSpaceReadBytes > 0;
+                const uint64_t directRearrangeBytes = static_cast<uint64_t>(scheme.schemeM) * scheme.schemeN *
+                                                      dtypeByteL0c_ * realPositions;
+                const double unitBytes = static_cast<double>(useWorkSpace ? workSpaceReadBytes : directRearrangeBytes) /
+                                         static_cast<double>(subKernelNum);
+                const double rearrangeCycles = useWorkSpace ?
+                                                   KSW_REARRANGE_FIXED_CYCLES + unitBytes / KSW_READ_BYTES_PER_CYCLE +
+                                                       unitBytes / KSW_WRITE_BYTES_PER_CYCLE :
+                                                   KS_REARRANGE_FIXED_CYCLES +
+                                                       unitBytes / KS_REARRANGE_WRITE_BYTES_PER_CYCLE;
+                return static_cast<uint64_t>(std::ceil(tasksPerCore * subKernelNum * rearrangeCycles));
             };
-            candBCycles = static_cast<uint64_t>(cand.schemeN) / tilingRunInfo_.n0 *
-                          Ops::Base::CeilDiv(tilingRunInfo_.kValue, effectiveBaseK(candBaseK, cand.schemeN)) *
-                          transposeCyclesPerFractal;
-            bestBCycles = static_cast<uint64_t>(best.schemeN) / tilingRunInfo_.n0 *
-                          Ops::Base::CeilDiv(tilingRunInfo_.kValue, effectiveBaseK(bestBaseK, best.schemeN)) *
-                          transposeCyclesPerFractal;
+            candCost = std::max(candCost, vectorCycles(cand, candTasksPerCore));
+            bestCost = std::max(bestCost, vectorCycles(best, bestTasksPerCore));
         }
-        const uint64_t candMte2Cycles = cand.schemeTotalIter * (candACycles + candBCycles) / coreNum_;
-        const uint64_t bestMte2Cycles = best.schemeTotalIter * (bestACycles + bestBCycles) / coreNum_;
-        // 时长由计算与搬运的较大者决定(两者重叠流水), 取 max
-        candCost = std::max(candWorkload / cubeMacsPerCycle, candMte2Cycles);
-        bestCost = std::max(bestWorkload / cubeMacsPerCycle, bestMte2Cycles);
     }
     bool isFp32NoHf32 = static_cast<int32_t>(dtypeByteL0a_) == ge::GetSizeByDataType(ge::DT_FLOAT) &&
                         !runInfo_.hf32_flag;
+    // 代价比较(代价模型生效且两者代价不等时): 代价相近(相差不超过 2%)时优先空闲核位数少的方案, 因为代价的
+    // 估算精度有限, 相近时任务分配更均衡的方案更可靠; 其余情况代价小者更优
+    auto isBetterByCost = [&]() -> bool {
+        if (!costModelActive) {
+            return candCost < bestCost;
+        }
+        // 两个方案每个核的计算量与 B 搬运量都相同、只是任务的划分粒度不同时, 每核任务数少的方案更优:
+        // 每个任务的装载与标量准备开销随任务数累加, 与带宽参数无关
+        if (candTasksPerCore != bestTasksPerCore &&
+            candTasksPerCore * cand.schemeM * cand.schemeN == bestTasksPerCore * best.schemeM * best.schemeN &&
+            candTasksPerCore * candBTaskBytesForRule == bestTasksPerCore * bestBTaskBytesForRule) {
+            return candTasksPerCore < bestTasksPerCore;
+        }
+        constexpr uint64_t nearCostDenom = 50;
+        const uint64_t costDiff = candCost > bestCost ? candCost - bestCost : bestCost - candCost;
+        if (costDiff * nearCostDenom > bestCost) {
+            return candCost < bestCost;
+        }
+        const uint64_t candWaste = candTasksPerCore * coreNum_ - cand.schemeTotalIter;
+        const uint64_t bestWaste = bestTasksPerCore * coreNum_ - best.schemeTotalIter;
+        if (candWaste != bestWaste) {
+            return candWaste < bestWaste;
+        }
+        return candCost < bestCost;
+    };
 
-    // (1) 轮次相同：waste → 极小块过滤 → workload → KTaskCnt → baseM
+    // (1) 轮次相同：代价(代价模型生效时) → waste → 极小块过滤 → workload → KTaskCnt → baseM
     if (candTasksPerCore == bestTasksPerCore) {
+        // 代价模型已计入每核任务数与装载量, 空闲核位数与整除对齐只在代价相同时参与比较
+        if (candCost != bestCost) {
+            return isBetterByCost();
+        }
         if (candWaste != bestWaste) {
             return candWaste < bestWaste;
         }
         // 优选 baseM 整除 hwI 且 baseN 整除 nVal 的方案（无尾部碎片）
-        bool candAligned = (ctx.hwI % static_cast<uint64_t>(cand.schemeM) == 0) &&
+        // 按 HW 拆分时每核行数先按 splitWi 向下对齐再切任务(与 CalcSearchTotalIter 一致), 整除判断用对齐后的行数
+        auto rowsPerCore = [&ctx](uint32_t schemeM) -> uint64_t {
+            return ctx.splitWi > 0 ? std::max(static_cast<uint64_t>(schemeM) / ctx.splitWi, ONE_U64) * ctx.splitWi :
+                                     static_cast<uint64_t>(schemeM);
+        };
+        bool candAligned = (ctx.hwI % rowsPerCore(cand.schemeM) == 0) &&
                            (ctx.nVal % static_cast<uint64_t>(cand.schemeN) == 0);
-        bool bestAligned = (ctx.hwI % static_cast<uint64_t>(best.schemeM) == 0) &&
+        bool bestAligned = (ctx.hwI % rowsPerCore(best.schemeM) == 0) &&
                            (ctx.nVal % static_cast<uint64_t>(best.schemeN) == 0);
         if (candAligned != bestAligned) {
             return candAligned;
@@ -1508,9 +1785,6 @@ bool Conv3DBackpropInputV2BaseTiling::IsBetterSearchScheme(const CandidateScheme
         bool bestTiny = (bestBlockVol <= tinyThreshold);
         if (candTiny != bestTiny && candBaseK != bestBaseK && !isFp32NoHf32) {
             return !candTiny;
-        }
-        if (candCost != bestCost) {
-            return candCost < bestCost;
         }
         if (candKTaskCnt != bestKTaskCnt) {
             if (candKTaskCnt * candTasksPerCore < bestKTaskCnt * bestTasksPerCore) {
@@ -1538,10 +1812,10 @@ bool Conv3DBackpropInputV2BaseTiling::IsBetterSearchScheme(const CandidateScheme
         return false;
     }
 
-    // (2) 轮次不同：workload → waste → KTaskCnt → 轮次
+    // (2) 轮次不同：代价(相近时优先空闲核位数少者) → waste → KTaskCnt → 轮次
     // waste(空闲核槽数)优先于 KTaskCnt: 多轮方案若尾轮利用率更差, 不应仅凭 K 迭代次数少而胜出
     if (candCost != bestCost) {
-        return candCost < bestCost;
+        return isBetterByCost();
     }
     if (candWaste != bestWaste) {
         return candWaste < bestWaste;
