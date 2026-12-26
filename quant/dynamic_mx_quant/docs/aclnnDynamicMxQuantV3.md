@@ -251,7 +251,7 @@ aclnnStatus aclnnDynamicMxQuantV3(
       <td>dstTypeMax（double）</td>
       <td>输入</td>
       <td>表示maxType的取值，对应公式中的Amax(DType)。</td>
-      <td><ul><li>支持取值0.0和6.0-12.0，取值为0.0代表Amax(DType)为量化结果数据类型的最大值；取值为6.0-12.0代表Amax(DType)为传入值。非0值仅支持FLOAT4_E2M1且blocksize=32的场景；当scaleAlg=3时，dstTypeMax必须为0.0。</li></ul></td>
+      <td><ul><li>支持取值0.0和6.0-12.0，取值为0.0代表Amax(DType)为量化结果数据类型的最大值；取值为6.0-12.0代表Amax(DType)为传入值。非0值仅支持FLOAT4_E2M1且blocksize=32的场景。dstTypeMax仅在scaleAlg=2时生效；当scaleAlg为0、1或3时，dstTypeMax必须为0.0。</li></ul></td>
       <td>DOUBLE</td>
       <td>ND</td>
       <td>-</td>

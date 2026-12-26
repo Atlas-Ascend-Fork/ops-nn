@@ -81,7 +81,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>dst_type_max</td>
       <td>Optional attribute</td>
-      <td>Upper bound used for scale calculation. Defaults to 0.0. Supports 0.0 or a value in [6.0, 12.0]; must be 0.0 when scale_alg=3.</td>
+      <td>Upper bound used for scale calculation. Defaults to 0.0. Supports 0.0 or a value in [6.0, 12.0]. dst_type_max takes effect only when scale_alg=2. When scale_alg is 0, 1, or 3, dst_type_max must be 0.0.</td>
       <td>FLOAT</td>
       <td>ND</td>
     </tr>

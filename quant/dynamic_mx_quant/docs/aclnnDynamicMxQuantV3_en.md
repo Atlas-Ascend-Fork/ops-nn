@@ -253,7 +253,7 @@ aclnnStatus aclnnDynamicMxQuantV3(
       <td>dstTypeMax (double)</td>
       <td>Input</td>
       <td>Indicates the value of maxType, corresponding to Amax(DType) in the formula.</td>
-      <td><ul><li>Supports 0.0 and 6.0-12.0. The value 0.0 indicates that Amax(DType) is the maximum value of the quantized output data type; the value 6.0-12.0 indicates that Amax(DType) is the passed-in value. A nonzero value can be specified only for FLOAT4_E2M1 with blocksize=32. When scaleAlg=3, dstTypeMax must be 0.0.</li></ul></td>
+      <td><ul><li>Supports 0.0 and 6.0-12.0. The value 0.0 indicates that Amax(DType) is the maximum value of the quantized output data type; the value 6.0-12.0 indicates that Amax(DType) is the passed-in value. A nonzero value can be specified only for FLOAT4_E2M1 with blocksize=32. dstTypeMax takes effect only when scaleAlg=2. When scaleAlg is 0, 1, or 3, dstTypeMax must be 0.0.</li></ul></td>
       <td>DOUBLE</td>
       <td>ND</td>
       <td>-</td>

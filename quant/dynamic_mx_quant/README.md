@@ -79,7 +79,7 @@
     <tr>
       <td>dst_type_max</td>
       <td>可选属性</td>
-      <td>量化计算时使用的目标类型上限，默认值为0.0。支持0.0或6.0～12.0；scale_alg=3时必须为0.0。</td>
+      <td>量化计算时使用的目标类型上限，默认值为0.0。支持0.0或6.0～12.0。dst_type_max仅在scale_alg=2时生效；当scale_alg为0、1或3时，dst_type_max必须为0.0。</td>
       <td>FLOAT</td>
       <td>ND</td>
     </tr>
