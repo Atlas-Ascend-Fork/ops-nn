@@ -30,27 +30,82 @@ __aicore__ inline void LoadChannelWiseL1Tools<Intf, ChannelWiseT>::LoadChannelWi
     uint64_t gmStartAddr, uint64_t blockCount)
 {
     uint64_t byteNum = sizeof(ChannelWiseT);
-    InitConstValueParams<ChannelWiseT> initParams;
-    DataCopyParams dataCopyParams;
-    uint16_t initDataNum = AlignB(loadNum, BLOCK_L0_N) * byteNum / C0_SIZE;
+    const uint64_t coutOptValue = static_cast<uint64_t>(self_->ctx.convTilingData->coutOpt);
+    uint64_t blocks = 1;
     if constexpr (Intf::groupOptPreloadFlag) {
-        initParams = InitConstValueParams<ChannelWiseT>(
-            1, static_cast<uint16_t>(initDataNum * self_->ctx.singleGroupOpt), 0, 0);
-        dataCopyParams = DataCopyParams(self_->ctx.singleGroupOpt, loadNum * byteNum,
-                                        (self_->ctx.convTilingData->coutOpt - loadNum) * byteNum, 0);
+        blocks = static_cast<uint64_t>(self_->ctx.singleGroupOpt);
     } else if (blockCount > 1) {
-        initParams = InitConstValueParams<ChannelWiseT>(1, static_cast<uint16_t>(initDataNum * blockCount), 0, 0);
-        dataCopyParams = DataCopyParams(blockCount, loadNum * byteNum,
-                                        (self_->ctx.convTilingData->coutOpt - loadNum) * byteNum, 0);
-    } else {
-        initParams = InitConstValueParams<ChannelWiseT>(1, static_cast<uint16_t>(initDataNum), 0, 0);
-        dataCopyParams = DataCopyParams(1, loadNum * byteNum, 0, 0);
+        blocks = blockCount;
     }
-    InitConstValue<ChannelWiseT>(tensorL1, initParams);
+    blocks = (blocks > 0) ? blocks : 1;
+
+    // For non-extend group kernels a block spans coutOpt channels (loadNum is L0-aligned and may be larger).
+    // Multi-block loads (quant_conv2d) satisfy singleCoreCo <= coutOpt, so this only shrinks single-block loads.
+    uint64_t spanNum = loadNum;
+    if constexpr (Intf::groupOptFlag && !Intf::groupOptPreloadFlag && !Intf::isExtendConv2d) {
+        if (coutOptValue > 0 && coutOptValue < spanNum) {
+            spanNum = coutOptValue;
+        }
+    }
+
+    const uint64_t blockSpan = (coutOptValue >= spanNum) ? ((blocks - 1) * coutOptValue + spanNum) : spanNum;
+    uint64_t coLeft = blockSpan;
+    const uint64_t realCout = static_cast<uint64_t>(self_->ctx.realCoutThisCore);
+    // The GM base shifts by groupOptIter * coutOpt per batch, so measure the remaining span for the current batch.
+    const uint64_t baseOffset = static_cast<uint64_t>(self_->ctx.groupOptIter) * coutOptValue + gmStartAddr;
+    if (realCout != 0) {
+        if (realCout <= baseOffset) {
+            coLeft = 0;
+        } else if (realCout - baseOffset < blockSpan) {
+            coLeft = realCout - baseOffset;
+        }
+    }
+
+    uint16_t initDataNum = AlignB(loadNum, BLOCK_L0_N) * byteNum / C0_SIZE;
+    InitConstValue<ChannelWiseT>(
+        tensorL1, InitConstValueParams<ChannelWiseT>(1, static_cast<uint16_t>(initDataNum * blocks), 0, 0));
     PipeBarrier<PIPE_MTE2>();
-    uint8_t rightPadding = (uint8_t)(AlignB(loadNum * byteNum, PADDING_ALIGN_SIZE) / byteNum - loadNum);
+    uint8_t rightPadding = (uint8_t)(AlignB(spanNum * byteNum, PADDING_ALIGN_SIZE) / byteNum - spanNum);
     DataCopyPadParams padParams(true, 0, rightPadding, 0);
-    DataCopyPad<ChannelWiseT>(tensorL1, tensorGm[gmStartAddr], dataCopyParams, padParams);
+
+    if (coLeft == blockSpan) {
+        if (blocks > 1) {
+            DataCopyParams dataCopyParams(static_cast<uint16_t>(blocks), spanNum * byteNum,
+                                          (coutOptValue - spanNum) * byteNum, 0);
+            DataCopyPad<ChannelWiseT>(tensorL1, tensorGm[gmStartAddr], dataCopyParams, padParams);
+        } else {
+            DataCopyParams dataCopyParams(1, spanNum * byteNum, 0, 0);
+            DataCopyPad<ChannelWiseT>(tensorL1, tensorGm[gmStartAddr], dataCopyParams, padParams);
+        }
+        return;
+    }
+
+    if (spanNum >= coutOptValue) {
+        if (coLeft == 0) {
+            return;
+        }
+        uint8_t coLeftPadding = (uint8_t)(AlignB(coLeft * byteNum, PADDING_ALIGN_SIZE) / byteNum - coLeft);
+        DataCopyPadParams coLeftPadParams(true, 0, coLeftPadding, 0);
+        DataCopyParams dataCopyParams(1, coLeft * byteNum, 0, 0);
+        DataCopyPad<ChannelWiseT>(tensorL1, tensorGm[gmStartAddr], dataCopyParams, coLeftPadParams);
+        return;
+    }
+
+    const uint64_t fullBlocks = coLeft / coutOptValue;
+    const uint64_t tailNum = coLeft - fullBlocks * coutOptValue;
+    if (fullBlocks > 0) {
+        DataCopyParams dataCopyParams(static_cast<uint16_t>(fullBlocks), spanNum * byteNum,
+                                      (coutOptValue - spanNum) * byteNum, 0);
+        DataCopyPad<ChannelWiseT>(tensorL1, tensorGm[gmStartAddr], dataCopyParams, padParams);
+    }
+    if (tailNum > 0) {
+        const uint64_t tailLen = (spanNum < tailNum) ? spanNum : tailNum;
+        uint8_t tailPadding = (uint8_t)(AlignB(tailLen * byteNum, PADDING_ALIGN_SIZE) / byteNum - tailLen);
+        DataCopyPadParams tailPadParams(true, 0, tailPadding, 0);
+        DataCopyParams dataCopyParams(1, tailLen * byteNum, 0, 0);
+        DataCopyPad<ChannelWiseT>(tensorL1[fullBlocks * spanNum], tensorGm[gmStartAddr + fullBlocks * coutOptValue],
+                                  dataCopyParams, tailPadParams);
+    }
 }
 
 template <class Intf, typename ChannelWiseT>

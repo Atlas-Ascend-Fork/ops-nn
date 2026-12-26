@@ -279,6 +279,17 @@ __aicore__ __forceinline__ void ConvGroupCommon<CONV, CONV_TILING>::UpdateRealCo
     if (unlikely(convOps->isGroupDimTail)) {
         convOps->singleGroups = enlargeTail == 0 ? convTilingData->enlarge : enlargeTail;
     }
+
+    // Real output channels of this core: full blocks plus the tail batch, minus nIdxStart.
+    const uint64_t coutOptValue = static_cast<uint64_t>(convTilingData->coutOpt);
+    uint64_t lastGroupOptCout = coutOptValue;
+    if (unlikely(convOps->isGroupDimTail && enlargeTail != 0)) {
+        lastGroupOptCout = static_cast<uint64_t>(enlargeTail) * static_cast<uint64_t>(convOps->coPerGroup);
+    }
+    const uint64_t groupOptBatchNum = static_cast<uint64_t>(convOps->singleGroupOpt);
+    const uint64_t totalCout = (groupOptBatchNum > 0) ? ((groupOptBatchNum - 1) * coutOptValue + lastGroupOptCout) : 0;
+    const uint64_t nIdxStart = static_cast<uint64_t>(convOps->nIdxStart);
+    convOps->conv.ctx.realCoutThisCore = (totalCout > nIdxStart) ? (totalCout - nIdxStart) : 0;
 }
 
 template <class CONV, class CONV_TILING>
@@ -434,6 +445,7 @@ __aicore__ __forceinline__ void ConvGroupCommon<CONV, CONV_TILING>::ConvKernelIm
     // 本核实际迭代的groupOpt组数（组维尾核经CalcDimData逐核截断，小于singleCoreGroupOpt），
     // ConvPreProcess 据此截断 scale 多块装载的块数，避免尾核越过 scale 张量尾部读 GM
     convOps->conv.ctx.groupOptIterTotal = convOps->singleGroupOpt;
+    convOps->conv.ctx.groupIdxStartCtx = convOps->groupIdxStart;
     for (uint64_t groupOptIter = 0; groupOptIter < convOps->singleGroupOpt; ++groupOptIter) {
         if (unlikely(convOps->isGroupDimTail && enlargeTail != 0 && groupOptIter == convOps->singleGroupOpt - 1)) {
             if (unlikely(convOps->singleCoOpt == 0)) {
@@ -483,6 +495,7 @@ __aicore__ __forceinline__ void ConvGroupCommon<CONV, CONV_TILING>::ConvKernelIm
     }
 
     convOps->conv.SetIterIndex(groupOptIter);
+    convOps->conv.ctx.groupIdxStartCtx = convOps->groupIdxStart;
 
     convOps->conv.SetFmap(convOps->fmapGm);
     convOps->conv.SetWeight(convOps->filterGm);

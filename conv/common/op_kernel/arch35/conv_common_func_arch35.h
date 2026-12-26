@@ -309,11 +309,28 @@ struct ConvPreProcess {
                             }
 #endif
                         } else if constexpr (Intf::isConv3D) {
-                            // conv3D 的组推进走 DealFixpiepParams 的 GM 逐组重指（SetScale），
-                            // fixpipe 经 GetScaleL1Addr 恒从 L1 头部索引，每组重装载当前组单块即可，
-                            // 无需多块（多块会越过本核组段读 GM 且消费不到）
-                            self->ctx.loadScaleL1Ins.LoadChannelWiseL1FullLoad(self->ctx.scaleL1, self->ctx.scalegm,
-                                                                               scaleLoadNum, 0, 1);
+                            // 3D 的 scale GM 基址按组推进 coutOpt（DealFixpiepParams 中 SetScale），
+                            // 只装载当前组跨度，避免越过 scale 张量尾部
+                            uint64_t curGroupLoadNum = scaleLoadNum;
+                            const uint64_t blockCout = static_cast<uint64_t>(self->ctx.convTilingData->coutOpt);
+                            if (blockCout > 0 && blockCout < curGroupLoadNum) {
+                                curGroupLoadNum = blockCout;
+                            }
+                            uint64_t remainCout = static_cast<uint64_t>(self->ctx.convTilingData->orgCo);
+                            if constexpr (Intf::groupOptFlag) {
+                                // realCoutThisCore 已扣除 groupIdxStart 与 nIdxStart，余量与本组 GM 基址同口径
+                                const uint64_t realCout = static_cast<uint64_t>(self->ctx.realCoutThisCore);
+                                const uint64_t groupCoutStart = static_cast<uint64_t>(self->ctx.groupOptIter) *
+                                                                blockCout;
+                                remainCout = (realCout > groupCoutStart) ? (realCout - groupCoutStart) : 0;
+                            }
+                            if (curGroupLoadNum > remainCout) {
+                                curGroupLoadNum = remainCout;
+                            }
+                            if (curGroupLoadNum > 0) {
+                                self->ctx.loadScaleL1Ins.LoadChannelWiseL1FullLoad(self->ctx.scaleL1, self->ctx.scalegm,
+                                                                                   curGroupLoadNum, 0, 1);
+                            }
                         } else {
                             // quant_conv2d 的 GetScaleL1Addr 以 groupOptIter×singleCoreCo 偏移索引 L1
                             // 驻留数据（与本分支同处 fixpParamsFullLoadFlag 门控内），
@@ -689,6 +706,13 @@ __aicore__ inline void InitBuffer(Intf* self)
                                              AlignB(self->ctx.singleCoreCo * Intf::sizeOfReluWeight,
                                                     BLOCK_L0_N * Intf::sizeOfReluWeight) :
                                              self->ctx.convTilingData->nL0 * Intf::sizeOfReluWeight;
+            if constexpr (Intf::groupOptPreloadFlag) {
+                // 预载路径按 singleGroupOpt 块写入 reluWeight L1，按本核全部组通道分配
+                if (self->ctx.convTilingData->fixpParamsFullLoadFlag) {
+                    reluWeight0L1Size = AlignB(self->ctx.convTilingData->orgCo * Intf::sizeOfReluWeight,
+                                               BLOCK_L0_N * Intf::sizeOfReluWeight);
+                }
+            }
             if (self->ctx.convTilingData->reluMode0 == static_cast<uint8_t>(ReluMode::VECTOR_RELU)) {
                 reluWeightL1SpaceSize += reluWeight0L1Size;
 #if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 5162)

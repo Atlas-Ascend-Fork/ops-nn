@@ -145,6 +145,7 @@ public:
         intriParams.srcDValue = self_->ctx.convTilingData->orgHixWi;
         intriParams.dstNzC0Stride = this->hiLoadL1 * this->wiLoadL1;
         intriParams.dstNzNStride = 1;
+        ClampFmapDn2NzChannelTail(self_, intriParams, kAL1Iter, groupOptIter);
     }
 
     __aicore__ inline void SetDn2NzIntriParamsC04(Dn2NzParams& intriParams)
@@ -237,6 +238,10 @@ public:
             DataCopy<typename Intf::FmapT, true>(self_->ctx.al1, self_->ctx.agm[aL1GmOffset], intriParams);
         } else {
             SetDn2NzIntriParams(intriParams, kAL1Iter, groupOptIter);
+            if (intriParams.dValue == 0) {
+                // Beyond orgCi: the paired weight channels are zero-padded, skip the copy.
+                return;
+            }
             DataCopy<typename Intf::FmapT>(self_->ctx.al1, self_->ctx.agm[aL1GmOffset], intriParams);
         }
     }
@@ -262,6 +267,11 @@ public:
             DataCopy<typename Intf::FmapT, true>(self_->ctx.al1, self_->ctx.agm[aL1GmOffset], intriParams);
         } else {
             SetNd2NzIntriParams(intriParams, kAL1Iter);
+            ClampFmapNd2NzChannelTail(self_, intriParams, kAL1Iter, groupOptIter);
+            if (intriParams.dValue == 0) {
+                // Beyond orgCi: the paired weight channels are zero-padded, skip the copy.
+                return;
+            }
             DataCopy<typename Intf::FmapT>(self_->ctx.al1, self_->ctx.agm[aL1GmOffset], intriParams);
         }
     }
@@ -406,6 +416,10 @@ public:
             } else {
                 Dn2NzParams intriParams;
                 SetDn2NzIntriParams(intriParams, kAL1Iter, groupOptIter);
+                if (intriParams.dValue == 0) {
+                    // Beyond orgCi: the paired weight channels are zero-padded, skip the copy.
+                    return;
+                }
                 DataCopy<typename Intf::FmapT>(self_->ctx.al1, self_->ctx.agm[aL1GmOffset], intriParams);
             }
         } else {
@@ -423,6 +437,11 @@ public:
             } else {
                 Nd2NzParams intriParams;
                 SetNd2NzIntriParams(intriParams, kAL1Iter);
+                ClampFmapNd2NzChannelTail(self_, intriParams, kAL1Iter, groupOptIter);
+                if (intriParams.dValue == 0) {
+                    // Beyond orgCi: the paired weight channels are zero-padded, skip the copy.
+                    return;
+                }
                 DataCopy<typename Intf::FmapT>(self_->ctx.al1, self_->ctx.agm[aL1GmOffset], intriParams);
             }
         }
@@ -545,6 +564,7 @@ private:
         intriParams.srcDValue = self_->ctx.convTilingData->orgHixWi;
         intriParams.dstNzC0Stride = aL1Mi;
         intriParams.dstNzNStride = 1;
+        ClampFmapDn2NzChannelTail(self_, intriParams, kAL1Iter, groupOptIter);
     }
 
     __aicore__ inline void SetDn2NzIntriParamsC04(Dn2NzParams& intriParams, uint64_t dnNum, uint64_t nValue)

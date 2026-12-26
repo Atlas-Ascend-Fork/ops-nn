@@ -24,6 +24,62 @@ using namespace AscendC;
 using namespace conv;
 
 template <class Intf>
+__aicore__ inline void ClampFmapNd2NzChannelTail(Intf* self, Nd2NzParams& intriParams, uint64_t kAL1Iter,
+                                                 uint64_t groupOptIter)
+{
+    if constexpr (Intf::groupOptFlag) {
+        const uint64_t orgCiValue = static_cast<uint64_t>(self->ctx.convTilingData->orgCi);
+        // Preload may prefetch the next block; non-preload advances the fmap base by SetFmap.
+        uint64_t blockIdxForCh = static_cast<uint64_t>(self->ctx.groupOptIter);
+        if constexpr (Intf::groupOptPreloadFlag) {
+            blockIdxForCh = static_cast<uint64_t>(groupOptIter);
+        }
+        uint64_t chOffset = (static_cast<uint64_t>(self->ctx.groupIdxStartCtx) + blockIdxForCh) *
+                            static_cast<uint64_t>(self->ctx.convTilingData->cinOpt);
+        if constexpr (!Intf::isKL1NL0FullLoad) {
+            chOffset += static_cast<uint64_t>(kAL1Iter) * static_cast<uint64_t>(self->ctx.convTilingData->cinAInCore);
+        }
+        if (orgCiValue > chOffset) {
+            const uint64_t remainCh = orgCiValue - chOffset;
+            if (static_cast<uint64_t>(intriParams.dValue) > remainCh) {
+                intriParams.dValue = static_cast<decltype(intriParams.dValue)>(remainCh);
+            }
+        } else {
+            intriParams.dValue = 0;
+        }
+    }
+}
+
+template <class Intf>
+__aicore__ inline void ClampFmapDn2NzChannelTail(Intf* self, Dn2NzParams& intriParams, uint64_t kAL1Iter,
+                                                 uint64_t groupOptIter)
+{
+    if constexpr (Intf::groupOptFlag) {
+        const uint64_t orgCiValue = static_cast<uint64_t>(self->ctx.convTilingData->orgCi);
+        // Preload may prefetch the next block; non-preload advances the fmap base by SetFmap.
+        uint64_t blockIdxForCh = static_cast<uint64_t>(self->ctx.groupOptIter);
+        if constexpr (Intf::groupOptPreloadFlag) {
+            blockIdxForCh = static_cast<uint64_t>(groupOptIter);
+        }
+        // Same channel offset as aL1GmOffset in NCHW LoadAl1Data: groupIdxStartCtx * cinOpt + block * singleCoreCi.
+        uint64_t chOffset = static_cast<uint64_t>(self->ctx.groupIdxStartCtx) *
+                                static_cast<uint64_t>(self->ctx.convTilingData->cinOpt) +
+                            blockIdxForCh * static_cast<uint64_t>(self->ctx.convTilingData->singleCoreCi);
+        if constexpr (!Intf::isKL1NL0FullLoad) {
+            chOffset += static_cast<uint64_t>(kAL1Iter) * static_cast<uint64_t>(self->ctx.convTilingData->cinAInCore);
+        }
+        if (orgCiValue > chOffset) {
+            const uint64_t remainCh = orgCiValue - chOffset;
+            if (static_cast<uint64_t>(intriParams.dValue) > remainCh) {
+                intriParams.dValue = static_cast<decltype(intriParams.dValue)>(remainCh);
+            }
+        } else {
+            intriParams.dValue = 0;
+        }
+    }
+}
+
+template <class Intf>
 class LoadAL1ToolsBase {
 public:
     __aicore__ inline LoadAL1ToolsBase() {}
@@ -135,6 +191,7 @@ public:
         if (self_->disContinuousRT) {
             LoadAL1InputHWNC(kAL1Iter, mAL1Iter, batchIter);
         } else if constexpr (Intf::formatFmap == ConvFormat::NCHW) {
+            // Inner-batch path is non-preload: the block base is advanced by SetFmap, so no block offset is added here.
             uint64_t aL1GmOffset = 0;
             if constexpr (!Intf::isKL1NL0FullLoad) {
                 aL1GmOffset += kAL1Iter * self_->ctx.convTilingData->cinOffsetBlockInGM;
@@ -148,7 +205,11 @@ public:
                 SetDn2NzIntriParamsC04(intriParams);
                 DataCopy<typename Intf::FmapT, true>(self_->ctx.al1, self_->ctx.agm[aL1GmOffset], intriParams);
             } else {
-                SetDn2NzIntriParams(intriParams, kAL1Iter);
+                SetDn2NzIntriParams(intriParams, kAL1Iter, groupOptIter);
+                if (intriParams.dValue == 0) {
+                    // Beyond orgCi: the paired weight channels are zero-padded, skip the copy.
+                    return;
+                }
                 DataCopy<typename Intf::FmapT>(self_->ctx.al1, self_->ctx.agm[aL1GmOffset], intriParams);
             }
         } else if constexpr (Intf::formatFmap == ConvFormat::NHWC) {
@@ -166,6 +227,11 @@ public:
                 DataCopy<typename Intf::FmapT, true>(self_->ctx.al1, self_->ctx.agm[aL1GmOffset], intriParams);
             } else {
                 SetNd2NzIntriParams(intriParams, kAL1Iter);
+                ClampFmapNd2NzChannelTail(self_, intriParams, kAL1Iter, groupOptIter);
+                if (intriParams.dValue == 0) {
+                    // Beyond orgCi: the paired weight channels are zero-padded, skip the copy.
+                    return;
+                }
                 DataCopy<typename Intf::FmapT>(self_->ctx.al1, self_->ctx.agm[aL1GmOffset], intriParams);
             }
         }
@@ -193,7 +259,7 @@ private:
         intriParams.dstNzMatrixStride = AlignB(C04_CIN_SIZE * self_->ctx.convTilingData->orgHixWi, Intf::k0FmapTail);
     }
 
-    __aicore__ inline void SetDn2NzIntriParams(Dn2NzParams& intriParams, uint64_t kAL1Iter)
+    __aicore__ inline void SetDn2NzIntriParams(Dn2NzParams& intriParams, uint64_t kAL1Iter, uint64_t groupOptIter)
     {
         uint32_t al1Ci;
         if constexpr (Intf::isKL1NL0FullLoad) {
@@ -216,6 +282,7 @@ private:
             intriParams.dstNzC0Stride = realHixWi;
             intriParams.dstNzMatrixStride = AlignB(al1Ci, Intf::k0FmapTail) * realHixWi;
         }
+        ClampFmapDn2NzChannelTail(self_, intriParams, kAL1Iter, groupOptIter);
     }
 
     __aicore__ inline void SetNd2NzIntriParamsC04(Nd2NzParams& intriParams)
