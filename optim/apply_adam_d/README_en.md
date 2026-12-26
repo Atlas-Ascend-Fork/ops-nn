@@ -14,11 +14,13 @@ English | [简体中文](./README.md)
 |  <term>Atlas inference products</term>     |     √    |
 |  <term>Atlas training products</term>    |     √    |
 
+> **EXPERIMENTAL** applies to ApplyAdamD only on Ascend 950PR&950DT and Ascend 960DT products. On these products, use [InplaceApplyAdam](../inplace_apply_adam/README_en.md) instead.
+
 ## Function
 
 - Operator function: Updates the variable "var" according to the Adam algorithm. This operator has the same computation logic as ApplyAdam, but additionally outputs the updated m and v.
 
-- Operator status: The operator IR definition ([apply_adam_d_proto.h](./op_graph/apply_adam_d_proto.h)) marks this operator as deprecated, inheriting the TensorFlow (TF) semantics that recommend ApplyAdam instead; in Ascend GE graph mode this operator is delivered as the separate-output variant generated from ApplyAdam by the fusion rule.
+- In Ascend GE graph mode, a fusion rule converts ApplyAdam to ApplyAdamD to provide separate outputs.
 
 - Formula:
 

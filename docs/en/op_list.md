@@ -4662,6 +4662,16 @@ All operator categories and operators provided by the project are as follows:
   </tr>
   <tr>
     <td>optim</td>
+    <td><a href="../../optim/inplace_apply_adam/README_en.md">inplace_apply_adam</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✗</td>
+    <td>✓</td>
+    <td>AI Core</td>
+    <td>InplaceApplyAdam updates the parameter var and the first and second moment estimates m and v in place using the Adam algorithm.</td>
+  </tr>
+  <tr>
+    <td>optim</td>
     <td><a href="../../optim/apply_adam_w_v2/README_en.md">apply_adam_w_v2</a></td>
     <td>✓</td>
     <td>✓</td>

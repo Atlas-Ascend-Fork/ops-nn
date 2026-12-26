@@ -12,6 +12,8 @@
 |  <term>Atlas推理系列产品</term>     |     √    |
 |  <term>Atlas训练系列产品</term>    |     √    |
 
+> 仅在Ascend 950PR&950DT系列产品和Ascend 960DT系列产品上，ApplyAdagradD标记为**EXPERIMENTAL**（实验性）。在这些产品上，建议使用[InplaceApplyAdagrad](../inplace_apply_adagrad/README.md)。
+
 ## 功能说明
 
 - 算子功能：ApplyAdagradD 实现自适应梯度算法的核心更新操作，主要用于在优化器中更新模型参数。

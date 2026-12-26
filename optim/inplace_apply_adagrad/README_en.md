@@ -2,49 +2,42 @@
 
 English | [简体中文](./README.md)
 
-<!-- codespell:ignore accum adagrad -->
-
 ## Applicable Products
 
-|Product             |  Support  |
-|:-------------------------|:----------:|
-|  <term>Ascend 960DT products</term>   |     √    |
-|  <term>Ascend 950PR&950DT products</term>   |     √    |
-|  <term>Atlas A3 products</term>  |     ×    |
-|  <term>Atlas A2 products</term>     |     ×    |
-|  <term>Atlas 200I/500 A2 inference products</term>    |     ×    |
-|  <term>Atlas inference products</term>     |     ×    |
-|  <term>Atlas training products</term>    |     ×    |
-
-> This operator registers the `ascend950`, `ascend350`, and `ascend960dt` compute units. No implementation is provided for other products.
+| Product | Support |
+| :--- | :---: |
+| <term>Ascend 960DT products</term> | √ |
+| <term>Ascend 960PR products</term> | √ |
+| <term>Ascend 950PR&950DT products</term> | √ |
+| <term>Atlas A3 products</term> | × |
+| <term>Atlas A2 products</term> | × |
+| <term>Atlas 200I/500 A2 inference products</term> | × |
+| <term>Atlas inference products</term> | × |
+| <term>Atlas training products</term> | × |
 
 ## Function
 
-- Operator function: Performs a single-step Adagrad optimizer update. The operator updates the model parameter `var` and the accumulated squared gradient `accum` with an adaptive learning rate. The `var` and `accum` outputs share device memory with their same-named inputs, implementing in-place updates. The computation semantics align with the CANNDEV `ApplyAdagradD` interface.
+- Operator function: InplaceApplyAdagrad implements the core update operation of the adaptive gradient (Adagrad) algorithm, mainly used to update model parameters in place in optimizers. accum/var are executed with inplace semantics: the outputs share Device memory with the corresponding inputs, and the inputs are overwritten with the updated values after the invocation.
 
-- Formula:
-  $$
-  \begin{aligned}
-  accum_{new} &=
-  \begin{cases}
-  accum + grad^2, & \text{update\_slots} = true \\
-  accum, & \text{update\_slots} = false
-  \end{cases} \\
-  var_{new} &= var - lr \times \frac{grad}{\sqrt{accum_{new}}}
-  \end{aligned}
-  $$
+- Operator status: The operator IR definition ([inplace_apply_adagrad_proto.h](./op_graph/inplace_apply_adagrad_proto.h)) is adapted from the `ApplyAdagradD` interface, with only the operator name changed to `InplaceApplyAdagrad`; the computation semantics remain consistent with `ApplyAdagradD`.
 
-  where `lr` is the learning rate and `update_slots` controls whether `accum` is updated.
+Formula:
+
+$$
+\begin{aligned}
+accum &+= grad \times grad \quad (\text{if update\_slots=true})\\
+var &= var - lr \times grad \times (1 / \sqrt{accum})
+\end{aligned}
+$$
 
 ## Parameters
 
-<table style="table-layout: fixed; width: 1430px">
-  <colgroup>
-    <col style="width: 140px">
-    <col style="width: 160px">
-    <col style="width: 420px">
-    <col style="width: 260px">
-    <col style="width: 120px">
+<table style="undefined;table-layout: fixed; width: 910px"><colgroup>
+  <col style="width: 170px">
+  <col style="width: 170px">
+  <col style="width: 200px">
+  <col style="width: 200px">
+  <col style="width: 170px">
   </colgroup>
   <thead>
     <tr>
@@ -53,93 +46,97 @@ English | [简体中文](./README.md)
       <th>Description</th>
       <th>Data type</th>
       <th>Data format</th>
-    </tr>
-  </thead>
+    </tr></thead>
   <tbody>
     <tr>
       <td>var</td>
-      <td>Input / Output (in-place)</td>
-      <td>The parameter tensor to be updated, expected to come from a Variable. Corresponds to var in the formula. The var output shares device memory with the var input.</td>
+      <td>Input</td>
+      <td>The variable tensor.</td>
       <td>FLOAT, FLOAT16, BFLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>accum</td>
-      <td>Input / Output (in-place)</td>
-      <td>The accumulated squared gradient, expected to come from a Variable. Corresponds to accum in the formula. Its shape/dtype must match var. The accum output shares device memory with the accum input.</td>
+      <td>Input</td>
+      <td>The variable tensor. It has the same type as "var".</td>
       <td>FLOAT, FLOAT16, BFLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>lr</td>
       <td>Input</td>
-      <td>The learning rate. Corresponds to lr in the formula. Supports a rank-0 scalar or a single-element tensor with shape {1}; its dtype must match var.</td>
+      <td>Learning-rate scalar. It has the same type as "var".</td>
       <td>FLOAT, FLOAT16, BFLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>grad</td>
       <td>Input</td>
-      <td>The current gradient tensor. Corresponds to grad in the formula. Its shape/dtype must match var.</td>
+      <td>The gradient tensor. It has the same type and shape as "var".</td>
+      <td>FLOAT, FLOAT16, BFLOAT16</td>
+      <td>ND</td>
+    </tr>
+    <tr>
+      <td>var</td>
+      <td>Output</td>
+      <td>The updated var tensor. See Constraints for output semantics.</td>
+      <td>FLOAT, FLOAT16, BFLOAT16</td>
+      <td>ND</td>
+    </tr>
+    <tr>
+      <td>accum</td>
+      <td>Output</td>
+      <td>The updated accum tensor. See Constraints for output semantics.</td>
       <td>FLOAT, FLOAT16, BFLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>update_slots</td>
       <td>Attribute</td>
-      <td>Specifies whether to update accum; the default value is true. When set to false, accum remains unchanged and the accum output equals the accum input.</td>
-      <td>BOOL</td>
+      <td>Boolean, defaults to true. If true, the accum tensor is updated; otherwise the accum output equals the accum input.</td>
+      <td>Bool</td>
       <td>-</td>
     </tr>
     <tr>
       <td>use_locking</td>
       <td>Attribute</td>
-      <td>Specifies whether to lock during the update; the default value is false. The current implementation does not introduce additional lock semantics.</td>
-      <td>BOOL</td>
+      <td>Boolean, defaults to false. If true, the update of the var and accum tensors is protected by a lock; otherwise the behavior is undefined but may exhibit less contention.</td>
+      <td>Bool</td>
       <td>-</td>
     </tr>
-    <tr>
-      <td>var (output)</td>
-      <td>Output</td>
-      <td>The updated var tensor, sharing device memory with the var input (in-place).</td>
-      <td>FLOAT, FLOAT16, BFLOAT16</td>
-      <td>ND</td>
-    </tr>
-    <tr>
-      <td>accum (output)</td>
-      <td>Output</td>
-      <td>The updated accum tensor, sharing device memory with the accum input (in-place).</td>
-      <td>FLOAT, FLOAT16, BFLOAT16</td>
-      <td>ND</td>
-    </tr>
-  </tbody>
-</table>
+  </tbody></table>
 
 ## Constraints
 
-- The input tensors `var`, `accum`, and `grad` must have the same shape, dtype, and format. The `var` and `accum` outputs have the same shape/dtype as their inputs.
-- `lr` must be a rank-0 scalar or a single-element tensor with shape `{1}`.
-- Empty tensors are supported.
-- FP16/BF16 inputs are computed in the FP32 domain and written back in the destination dtype.
-- `use_locking` is provided only for compatibility and does not change the computation result.
-
-## Error Behavior Description
-
-The operator has no independent named error codes. For invalid inputs, it always returns ge::GRAPH_FAILED and outputs logs with OP_LOGE (the log characteristics of each scenario are shown in the following table). The error codes received by the caller at the framework layer are generated by the GE wrapper and vary with the framework version, and are not part of the contract of this operator.
-
-| Violation scenario | Rejection stage | Log characteristics |
-|---|---|---|
-| A required input/output is missing | GE graph construction parameter check; empty-check fallback in Host InferShape | required input/output shape must not be null |
-| The shape of accum/grad is inconsistent with var | Host InferShape / Tiling | accum/grad ... should be the same as var |
-| lr is neither a rank-0 scalar nor `{1}` | Host InferShape / Tiling | lr ... should be rank-0 scalar or shape {1} / lr must be a scalar |
-| dtype out of domain or inconsistent with var | Host InferDataType / Tiling | var ... should be float16, bfloat16 or float32 / Their dtypes should be the same |
-| format is not ND | Tiling | input/output ... should be ND |
-
-Note: for dynamic shape graphs (including the `-1` unknown dimension flag), the shape relationships are not determined during graph construction, and are validated by tiling using the actual bound shapes.
+- **Shape constraints**: The input tensors var, accum, and grad must have exactly the same shape and data type; the input tensor lr must be a scalar, that is, a tensor with exactly one element (for example, shape [] or [1]).
+- **Rank constraints**: Rank-0 scalars and multidimensional tensors, including rank 9, are supported. If a dimension of `var` is zero, both outputs are empty and retain the input shape.
+- **Dynamic shape/rank**: The operator declares support for dynamic shapes (unknown dimensions denoted by -1) and dynamic rank (denoted by -2, where the shape is derived from the input var); shapes must be concretized before graph execution.
+- **Format constraints**: All tensors are in ND format; inputs must be contiguous storage tensors, and non-contiguous inputs must be made contiguous by the caller first.
+- **In-place update semantics**: During GE graph execution the outputs var/accum reuse the device memory of the corresponding inputs (in-place update), and the original input values are not preserved after the call; accum is updated if and only if update_slots=true — when update_slots=false the accum output equals the accum input — and var is always computed based on the updated accum.
+- **Numeric behavior**: FLOAT16/BFLOAT16 inputs are accumulated and divided internally in FLOAT32 and then written back in the original type (rounded to nearest even); NaN/Inf inputs propagate per IEEE semantics; when accum=0 and grad≠0 the result is ±Inf, and when accum=0 and grad=0 the result is NaN.
+- **Rejection scenarios**: When lr is not a scalar, tensor dtypes are inconsistent, or the var dtype is outside FLOAT16/BFLOAT16/FLOAT32, the operator rejects the call with an error at the Tiling/compilation stage.
 
 ## Invocation Description
 
 | Invocation method | Sample code | Description |
-|:------------------|:------------|:------------|
-| Graph mode | [test_geir_inplace_apply_adagrad.cpp](examples/test_geir_inplace_apply_adagrad.cpp) | Calls the InplaceApplyAdagrad operator by building a graph through the [operator IR](op_graph/inplace_apply_adagrad_proto.h). |
-| TensorFlow graph mode | [inplace_apply_adagrad_tf_plugin.cpp](framework/inplace_apply_adagrad_tf_plugin.cpp) | Maps TensorFlow `ApplyAdagrad` / `ResourceApplyAdagrad` to InplaceApplyAdagrad on Ascend950; falls back to the built-in ApplyAdagrad on other products. |
+| --- | --- | --- |
+| GE graph mode | [test_geir_inplace_apply_adagrad.cpp](examples/test_geir_inplace_apply_adagrad.cpp) | Calls the InplaceApplyAdagrad operator by building the graph through the [operator IR](op_graph/inplace_apply_adagrad_proto.h). |
+
+Sample run command (requires an installed CANN development environment):
+
+```bash
+bash build.sh --run_example inplace_apply_adagrad graph --soc=ascend950
+```
+
+The sample uses fixed input shapes and all-one input data for functional demonstration (var/accum/grad shape {2, 3}, lr scalar, dtype bfloat16 by default and modifiable in the sample source code). It does not include precision validation and only verifies that the graph construction and graph execution path works; for precision validation please use the ST cases under `tests/st`.
+
+## Applicable Scenarios
+
+- InplaceApplyAdagrad is suitable for sparse-gradient scenarios, especially in natural language processing and recommendation systems.
+- The Adagrad optimizer maintains an independent learning rate for each parameter, which is suitable for sparse data.
+- Because the accumulated squared gradient keeps growing, the learning rate decreases monotonically; therefore it is not suitable for long-term training scenarios.
+
+## Precision and Performance
+
+- **Precision**: The operator supports the FLOAT16, BFLOAT16, and FLOAT32 data types. For FLOAT16/BFLOAT16, internal computation uses FLOAT32 for accumulation and division to preserve precision, and the result is converted back to the original type at the end.
+- **Performance**: The operator is implemented on the AscendC ElementwiseSch scheduling framework with automatic tiling and vectorized computation, fully utilizing NPU compute capability. Actual performance depends on tensor size, data type, and hardware platform.

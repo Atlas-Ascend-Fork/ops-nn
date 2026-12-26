@@ -12,11 +12,13 @@
 |  <term>Atlas推理系列产品</term>     |     √    |
 |  <term>Atlas训练系列产品</term>    |     √    |
 
+> 仅在Ascend 950PR&950DT系列产品和Ascend 960DT系列产品上，ApplyAdamD标记为**EXPERIMENTAL**（实验性）。在这些产品上，建议使用[InplaceApplyAdam](../inplace_apply_adam/README.md)。
+
 ## 功能说明
 
 - 算子功能：根据Adam算法更新变量"var"。此算子与ApplyAdam计算逻辑相同，但额外输出更新后的m和v。
 
-- 算子状态：算子IR定义（[apply_adam_d_proto.h](./op_graph/apply_adam_d_proto.h)）沿袭TensorFlow（TF）语义标注本算子已废弃、建议使用ApplyAdam替代；昇腾GE图模式下本算子作为ApplyAdam经融合规则转换生成的独立输出变体交付。
+- 在昇腾GE图模式下，融合规则将ApplyAdam转换为具有独立输出的ApplyAdamD。
 
 - 计算公式：
 

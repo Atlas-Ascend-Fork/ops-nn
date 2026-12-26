@@ -47,6 +47,10 @@ namespace ge {
  *
  *@par Third-party framework compatibility
  *Compatible with the TensorFlow operator ApplyAdagrad.
+ *
+ * @par Restrictions:
+ * Warning: THIS FUNCTION IS EXPERIMENTAL only on Ascend 950PR&950DT and Ascend 960DT products.
+ * Please use InplaceApplyAdagrad instead on these products.
  */
 REG_OP(ApplyAdagradD)
     .INPUT(var, TensorType::NumberType())

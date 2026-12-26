@@ -1,49 +1,41 @@
 # InplaceApplyAdagrad
 
-<!-- codespell:ignore accum adagrad -->
-
 ## 产品支持情况
 
 |产品             |  是否支持  |
 |:-------------------------|:----------:|
 |  <term>Ascend 960DT系列产品</term>   |     √    |
+|  <term>Ascend 960PR系列产品</term>   |     √    |
 |  <term>Ascend 950PR&950DT系列产品</term>   |     √    |
 |  <term>Atlas A3系列产品</term>  |     ×    |
-|  <term>Atlas A2 训练系列产品/Atlas A2 推理系列产品</term>     |     ×    |
+|  <term>Atlas A2系列产品</term>     |     ×    |
 |  <term>Atlas 200I/500 A2推理产品</term>    |     ×    |
 |  <term>Atlas推理系列产品</term>     |     ×    |
-|  <term>Atlas训练系列产品</term>     |     ×    |
-
-> 当前算子注册 `ascend950`、`ascend350`、`ascend960dt` 三个计算单元；其余产品不提供实现。
+|  <term>Atlas训练系列产品</term>    |     ×    |
 
 ## 功能说明
 
-- **算子功能**：执行Adagrad优化器的单步参数更新。根据当前梯度自适应调整每个参数的学习率，更新模型参数 `var` 与梯度平方累积量 `accum`。输出 `var`、`accum` 分别与同名输入共享Device内存，实现原地更新（inplace语义）。对标CANNDEV中 `ApplyAdagradD` 接口的计算语义。
+- 算子功能：InplaceApplyAdagrad实现自适应梯度算法的核心更新操作，主要用于在优化器中原地更新模型参数。accum/var以inplace语义执行，输出与对应输入共享Device内存，调用后输入被覆盖更新。
 
-- **计算公式**：
+- 算子状态：算子IR定义（[inplace_apply_adagrad_proto.h](./op_graph/inplace_apply_adagrad_proto.h)）基于`ApplyAdagradD`接口适配而来，仅修改算子名称为`InplaceApplyAdagrad`，计算语义与`ApplyAdagradD`保持一致。
 
-  $$
-  \begin{aligned}
-  accum_{new} &=
-  \begin{cases}
-  accum + grad^2, & \text{update\_slots} = true \\
-  accum, & \text{update\_slots} = false
-  \end{cases} \\
-  var_{new} &= var - lr \times \frac{grad}{\sqrt{accum_{new}}}
-  \end{aligned}
-  $$
+计算公式：
 
-  其中 `lr` 为学习率，`update_slots` 用于控制是否更新 `accum`。
+$$
+\begin{aligned}
+accum &+= grad \times grad \quad (\text{if update\_slots=true})\\
+var &= var - lr \times grad \times (1 / \sqrt{accum})
+\end{aligned}
+$$
 
 ## 参数说明
 
-<table style="table-layout: fixed; width: 1430px">
-  <colgroup>
-    <col style="width: 140px">
-    <col style="width: 160px">
-    <col style="width: 420px">
-    <col style="width: 260px">
-    <col style="width: 120px">
+<table style="undefined;table-layout: fixed; width: 910px"><colgroup>
+  <col style="width: 170px">
+  <col style="width: 170px">
+  <col style="width: 200px">
+  <col style="width: 200px">
+  <col style="width: 170px">
   </colgroup>
   <thead>
     <tr>
@@ -52,94 +44,97 @@
       <th>描述</th>
       <th>数据类型</th>
       <th>数据格式</th>
-    </tr>
-  </thead>
+    </tr></thead>
   <tbody>
     <tr>
       <td>var</td>
-      <td>输入 / 输出（inplace）</td>
-      <td>待更新的参数张量，应来自Variable。对应公式中的var。输出var与输入var共享Device内存。</td>
+      <td>输入</td>
+      <td>可变张量。</td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>accum</td>
-      <td>输入 / 输出（inplace）</td>
-      <td>梯度平方累积量，应来自Variable。对应公式中的accum。shape/dtype必须与var一致；输出accum与输入accum共享Device内存。</td>
+      <td>输入</td>
+      <td>可变张量。与"var"具有相同类型。</td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>lr</td>
       <td>输入</td>
-      <td>学习率。对应公式中的lr。支持rank-0标量或shape为 {1} 的单元素Tensor，dtype与var一致。</td>
+      <td>学习率标量。与"var"具有相同类型。</td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>grad</td>
       <td>输入</td>
-      <td>当前梯度Tensor。对应公式中的grad。shape/dtype必须与var一致。</td>
+      <td>梯度张量。与"var"具有相同类型。</td>
+      <td>FLOAT、FLOAT16、BFLOAT16</td>
+      <td>ND</td>
+    </tr>
+    <tr>
+      <td>var</td>
+      <td>输出</td>
+      <td>更新后的var张量。输出语义见"约束说明"。</td>
+      <td>FLOAT、FLOAT16、BFLOAT16</td>
+      <td>ND</td>
+    </tr>
+    <tr>
+      <td>accum</td>
+      <td>输出</td>
+      <td>更新后的accum张量。输出语义见"约束说明"。</td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>update_slots</td>
       <td>属性</td>
-      <td>是否更新accum，默认true。为false时accum保持不变，输出accum等于输入accum。</td>
-      <td>BOOL</td>
+      <td>布尔值，默认为true。如果为true，则更新accum张量；否则accum输出等于accum输入。</td>
+      <td>Bool</td>
       <td>-</td>
     </tr>
     <tr>
       <td>use_locking</td>
       <td>属性</td>
-      <td>是否在更新时加锁，默认false。当前实现不引入额外锁语义。</td>
-      <td>BOOL</td>
+      <td>布尔值，默认为false。如果为true，则使用锁保护var和accum张量的更新；否则行为未定义，但可能减少竞争。</td>
+      <td>Bool</td>
       <td>-</td>
     </tr>
-    <tr>
-      <td>var（输出）</td>
-      <td>输出</td>
-      <td>更新后的var Tensor，与输入var共享Device内存（inplace）。</td>
-      <td>FLOAT、FLOAT16、BFLOAT16</td>
-      <td>ND</td>
-    </tr>
-    <tr>
-      <td>accum（输出）</td>
-      <td>输出</td>
-      <td>更新后的accum Tensor，与输入accum共享Device内存（inplace）。</td>
-      <td>FLOAT、FLOAT16、BFLOAT16</td>
-      <td>ND</td>
-    </tr>
-  </tbody>
-</table>
+  </tbody></table>
 
 ## 约束说明
 
-- 输入张量 `var`、`accum`、`grad` 必须具有相同的shape、dtype和format；输出 `var`、`accum` 的shape/dtype与输入一致。
-- `lr` 必须为rank-0标量或shape为 `{1}` 的单元素Tensor。
-- 支持空Tensor。
-- FP16/BF16输入在FP32计算域完成运算后按目标dtype写回。
-- `use_locking` 仅作为兼容属性接入，不改变计算结果。
-- TensorFlow `ApplyAdagrad` / `ResourceApplyAdagrad` 在 Ascend950 映射到本算子，映射由 `framework/inplace_apply_adagrad_tf_plugin.cpp` 提供；其他产品回退到内置 `ApplyAdagrad`。
-- 本算子不提供aclnn对外接口；调用方式为GE图模式和TensorFlow映射。
-
-## 错误行为说明
-
-算子无独立命名错误码；对无效输入一律返回ge::GRAPH_FAILED并以OP_LOGE输出日志（各场景日志特征见下表）。调用方在框架层接到的错误码由GE包装产生、随框架版本而变，不属于本算子契约。
-
-| 违约场景 | 拒绝阶段 | 日志特征 |
-|---|---|---|
-| 必选输入/输出缺失 | GE图构造参数检查；Host InferShape判空兜底 | required input/output shape must not be null |
-| accum/grad shape与var不一致 | Host InferShape / Tiling | accum/grad ... should be the same as var |
-| lr非rank-0标量或`{1}` | Host InferShape / Tiling | lr ... should be rank-0 scalar or shape {1} / lr must be a scalar |
-| dtype域外或与var不一致 | Host InferDataType / Tiling | var ... should be float16, bfloat16 or float32 / Their dtypes should be the same |
-| format非ND | Tiling | input/output ... should be ND |
-
-注：动态Shape图（含 `-1` 未知维标记）在图构造期不做shape关系判定，由Tiling以绑定后的实际shape校验。
+- **形状约束**：输入张量var、accum和grad必须具有完全相同的形状和数据类型；输入张量lr必须为标量，即元素数为1的张量（如shape为[]或[1]）。
+- **Rank约束**：支持标量（Rank为0）和多维张量（如Rank为9的张量）。含零长度维的输入保持原形状，两个输出均为空张量。
+- **动态Shape/Rank**：算子声明支持动态Shape（未知维以-1表示）与动态Rank（以-2表示，此时shape按输入var推导），图执行前形状须已具体化。
+- **格式约束**：全部张量均为ND格式；输入必须为连续存储张量，非连续输入需要调用方先行连续化。
+- **原地更新语义**：GE图执行时输出var/accum与对应输入复用Device内存（in-place更新），输入原值在调用后不保留；accum被更新当且仅当update_slots=true，update_slots=false时accum输出等于accum输入，var始终基于更新后的accum计算。
+- **数值行为**：FLOAT16/BFLOAT16输入在内部以FLOAT32累加与除法计算后按原类型回写（舍入到最近偶数）；NaN/Inf输入按IEEE语义传播；accum=0且grad≠0时结果为±Inf，accum=0且grad=0时结果为NaN。
+- **异常拒绝场景**：lr非标量、各张量dtype不一致或var dtype不在FLOAT16/BFLOAT16/FLOAT32范围内时，算子在Tiling/编译阶段拒绝并报错。
 
 ## 调用说明
 
-| 调用方式 | 调用样例 | 说明 |
-|:---------|:---------|:-----|
-| GE图模式 | [test_geir_inplace_apply_adagrad.cpp](examples/test_geir_inplace_apply_adagrad.cpp) | 通过 [算子IR](op_graph/inplace_apply_adagrad_proto.h) 构图方式调用InplaceApplyAdagrad算子。 |
+| 调用方式   | 样例代码           | 说明                                         |
+| ---------------- | --------------------------- | --------------------------------------------------- |
+| GE图模式 | [test_geir_inplace_apply_adagrad.cpp](examples/test_geir_inplace_apply_adagrad.cpp)  | 通过[算子IR](op_graph/inplace_apply_adagrad_proto.h)构图方式调用InplaceApplyAdagrad算子。         |
+
+样例运行方式（需已安装CANN开发环境）：
+
+```bash
+bash build.sh --run_example inplace_apply_adagrad graph --soc=ascend950
+```
+
+样例使用固定的输入形状与全1输入数据进行功能演示（var/accum/grad形状为{2, 3}，lr为标量，dtype默认bfloat16，可在样例源码中修改），不含精度验证，仅验证构图与图执行链路是否连通；精度验证请使用`tests/st`下的ST用例。
+
+## 适用场景
+
+- InplaceApplyAdagrad适用于稀疏梯度场景，特别是在自然语言处理和推荐系统中。
+- Adagrad优化器会为每个参数维护独立的学习率，适合处理稀疏数据。
+- 由于累积平方梯度持续增长，学习率会单调递减，因此不适合长时间训练的场景。
+
+## 精度与性能
+
+- **精度**：算子支持FLOAT16、BFLOAT16和FLOAT32数据类型。在使用FLOAT16/BFLOAT16时，内部计算使用FLOAT32进行累加和除法运算以保持精度，最后再转换回原始类型输出。
+- **性能**：算子基于AscendC ElementwiseSch调度框架实现，支持自动tiling和向量化计算，可充分利用NPU算力。实际性能取决于张量大小、数据类型和硬件平台。

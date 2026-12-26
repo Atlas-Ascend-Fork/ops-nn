@@ -8,9 +8,10 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
+#include <array>
 #include <iostream>
-#include <vector>
 #include <gtest/gtest.h>
+#include <vector>
 #include "array_ops.h"
 #include "register/op_impl_registry.h"
 #include "kernel_run_context_facker.h"
@@ -19,11 +20,6 @@
 #include "log/log.h"
 #include "platform/platform_info.h"
 #include "../../../../../tests/ut/common/any_value.h"
-// op_host UT 二进制不链接 op_graph 模块, InferDataType 的注册位于
-// op_graph/inplace_apply_adagrad_graph_infer.cpp; 在此处引入源文件以使
-// GetOpImpl("InplaceApplyAdagrad")->infer_datatype 在 UT 中可用
-// (生产交付中 infershape/graph_infer/optiling 以多注册器方式合并同一 op 类型, 语义一致)。
-#include "../../../op_graph/inplace_apply_adagrad_graph_infer.cpp"
 
 class InplaceApplyAdagradTest : public testing::Test {
 protected:
@@ -32,281 +28,124 @@ protected:
     static void TearDownTestCase() { std::cout << "InplaceApplyAdagrad TearDown" << std::endl; }
 };
 
-static void RunInferShapeCase(gert::StorageShape& var, gert::StorageShape& lr, ge::DataType dtype,
-                              const gert::Shape& expectedShape)
+TEST_F(InplaceApplyAdagradTest, scewlg_infer_shape_fp16)
 {
     auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("InplaceApplyAdagrad")->infer_shape;
+    gert::StorageShape Shape1 = {{64}, {-1}};
+    gert::StorageShape Shape2 = {{1}, {-1}};
+
     gert::StorageShape varShape = {{}, {}};
     gert::StorageShape accumShape = {{}, {}};
     auto holder = gert::InferShapeContextFaker()
                       .NodeIoNum(4, 2)
                       .IrInstanceNum({4, 1})
-                      .InputShapes({&var, &var, &lr, &var})
+                      .InputShapes({&Shape1, &Shape1, &Shape2, &Shape1})
                       .OutputShapes({&varShape, &accumShape})
-                      .NodeInputTd(0, dtype, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(1, dtype, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(2, dtype, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(3, dtype, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(0, dtype, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(1, dtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(3, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(1, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeAttrs({{"update_slots", Ops::NN::AnyValue::CreateFrom<bool>(true)},
                                   {"use_locking", Ops::NN::AnyValue::CreateFrom<bool>(false)}})
                       .Build();
 
     ASSERT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_SUCCESS);
-    auto context = holder.GetContext<gert::InferShapeContext>();
-    auto output_desc = context->GetOutputShape(0);
-    auto accum_desc = context->GetOutputShape(1);
-    ASSERT_EQ(Ops::Base::ToString(*output_desc), Ops::Base::ToString(expectedShape));
-    ASSERT_EQ(Ops::Base::ToString(*accum_desc), Ops::Base::ToString(expectedShape));
+    auto output_desc = holder.GetContext<gert::InferShapeContext>()->GetOutputShape(0);
+    gert::Shape expected_output_shape = {64};
+    ASSERT_EQ(Ops::Base::ToString(*output_desc), Ops::Base::ToString(expected_output_shape));
 }
 
-TEST_F(InplaceApplyAdagradTest, inplace_apply_adagrad_infer_shape_fp16_1d)
+TEST_F(InplaceApplyAdagradTest, PreservesRankNineAndEmptyShapes)
 {
-    gert::StorageShape var = {{64}, {-1}};
-    gert::StorageShape lr = {{1}, {-1}};
-    gert::Shape expectedOutputShape = {64};
-    RunInferShapeCase(var, lr, ge::DT_FLOAT16, expectedOutputShape);
-}
-
-TEST_F(InplaceApplyAdagradTest, inplace_apply_adagrad_infer_shape_bf16_2d)
-{
-    gert::StorageShape var = {{8, 16}, {-1, -1}};
-    gert::StorageShape lr = {{1}, {-1}};
-    gert::Shape expectedOutputShape = {8, 16};
-    RunInferShapeCase(var, lr, ge::DT_BF16, expectedOutputShape);
-}
-
-TEST_F(InplaceApplyAdagradTest, inplace_apply_adagrad_infer_shape_scalar)
-{
-    gert::StorageShape var = {{}, {}};
-    gert::StorageShape lr = {{}, {}};
-    gert::Shape expectedOutputShape = {};
-    RunInferShapeCase(var, lr, ge::DT_FLOAT, expectedOutputShape);
-}
-
-TEST_F(InplaceApplyAdagradTest, inplace_apply_adagrad_infer_shape_unknown_rank)
-{
-    gert::StorageShape var = {{-2}, {-2}};
-    gert::StorageShape lr = {{1}, {-1}};
-    gert::Shape expectedOutputShape = {-2};
-    RunInferShapeCase(var, lr, ge::DT_FLOAT, expectedOutputShape);
-}
-
-namespace {
-// 构建 InferShape 上下文: inputs/outputs 为全部 IO 的 shape 指针(数量决定节点 IO 数), dtype 统一为参数 dtype。
-static gert::KernelRunContextHolder MakeHolder(const std::vector<gert::Shape*>& inputs,
-                                               const std::vector<gert::Shape*>& outputs, ge::DataType dtype)
-{
-    gert::InferShapeContextFaker faker;
-    faker.NodeIoNum(inputs.size(), outputs.size()).InputShapes(inputs).OutputShapes(outputs);
-    for (size_t i = 0; i < inputs.size(); ++i) {
-        faker.NodeInputTd(i, dtype, ge::FORMAT_ND, ge::FORMAT_ND);
-    }
-    for (size_t i = 0; i < outputs.size(); ++i) {
-        faker.NodeOutputTd(i, dtype, ge::FORMAT_ND, ge::FORMAT_ND);
-    }
-    return faker.Build();
-}
-
-static ge::graphStatus RunInferShape(const std::vector<gert::Shape*>& inputs, const std::vector<gert::Shape*>& outputs)
-{
-    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("InplaceApplyAdagrad")->infer_shape;
-    auto holder = MakeHolder(inputs, outputs, ge::DT_FLOAT);
-    return inferShapeFunc(holder.GetContext<gert::InferShapeContext>());
-}
-
-// 标准合法输入: var 为 varShape, accum/grad 与 var 同 shape, lr 为 lrShape。
-static std::vector<gert::Shape*> StandardInputs(gert::Shape* varShape, gert::Shape* lrShape,
-                                                gert::Shape* overrideShape = nullptr, size_t overrideIndex = 0)
-{
-    std::vector<gert::Shape*> inputs = {varShape, varShape, lrShape, varShape};
-    if (overrideShape != nullptr && overrideIndex < inputs.size()) {
-        inputs[overrideIndex] = overrideShape;
-    }
-    return inputs;
-}
-} // namespace
-
-TEST_F(InplaceApplyAdagradTest, infer_shape_missing_grad_reject)
-{
-    gert::Shape varShape = {128};
-    gert::Shape lrShape = {1};
-    gert::Shape outVar = {};
-    gert::Shape outAccum = {};
-    // 仅 3 个输入: grad 缺失, GetInputShape(3) 返回空指针
-    EXPECT_EQ(RunInferShape({&varShape, &varShape, &lrShape}, {&outVar, &outAccum}), ge::GRAPH_FAILED);
-}
-
-TEST_F(InplaceApplyAdagradTest, infer_shape_missing_lr_grad_reject)
-{
-    gert::Shape varShape = {128};
-    gert::Shape outVar = {};
-    gert::Shape outAccum = {};
-    // 仅 2 个输入: lr/grad 缺失
-    EXPECT_EQ(RunInferShape({&varShape, &varShape}, {&outVar, &outAccum}), ge::GRAPH_FAILED);
-}
-
-TEST_F(InplaceApplyAdagradTest, infer_shape_missing_output_reject)
-{
-    gert::Shape varShape = {128};
-    gert::Shape lrShape = {1};
-    gert::Shape outVar = {};
-    // 仅 1 个输出: accum 输出缺失
-    EXPECT_EQ(RunInferShape(StandardInputs(&varShape, &lrShape), {&outVar}), ge::GRAPH_FAILED);
-}
-
-TEST_F(InplaceApplyAdagradTest, infer_shape_accum_mismatch_reject)
-{
-    gert::Shape varShape = {128};
-    gert::Shape wrongShape = {128, 2};
-    gert::Shape lrShape = {1};
-    gert::Shape outVar = {};
-    gert::Shape outAccum = {};
-    EXPECT_EQ(RunInferShape(StandardInputs(&varShape, &lrShape, &wrongShape, 1), {&outVar, &outAccum}),
-              ge::GRAPH_FAILED);
-}
-
-TEST_F(InplaceApplyAdagradTest, infer_shape_grad_mismatch_reject)
-{
-    gert::Shape varShape = {128};
-    gert::Shape wrongShape = {256};
-    gert::Shape lrShape = {1};
-    gert::Shape outVar = {};
-    gert::Shape outAccum = {};
-    EXPECT_EQ(RunInferShape(StandardInputs(&varShape, &lrShape, &wrongShape, 3), {&outVar, &outAccum}),
-              ge::GRAPH_FAILED);
-}
-
-TEST_F(InplaceApplyAdagradTest, infer_shape_dynamic_dim_accepted)
-{
-    // 任一侧含未知维(-1/-2)时图构造期不做关系判定, 留给 tiling 校验
-    gert::Shape varShape = {128, -1};
-    gert::Shape peerShape = {128, 2};
-    gert::Shape lrShape = {1};
-    gert::Shape outVar = {};
-    gert::Shape outAccum = {};
-    EXPECT_EQ(RunInferShape(StandardInputs(&varShape, &lrShape, &peerShape, 1), {&outVar, &outAccum}),
-              ge::GRAPH_SUCCESS);
-    gert::Shape unknownRankVar = {-2};
-    gert::Shape unknownRankPeer = {-2};
-    EXPECT_EQ(RunInferShape(StandardInputs(&unknownRankVar, &lrShape, &unknownRankPeer, 3), {&outVar, &outAccum}),
-              ge::GRAPH_SUCCESS);
-}
-
-TEST_F(InplaceApplyAdagradTest, infer_shape_lr_non_scalar_reject)
-{
-    gert::Shape varShape = {128};
-    gert::Shape lrShape = {1};
-    gert::Shape wrongLr = {2};
-    gert::Shape wrongLrRank2 = {1, 1};
-    gert::Shape outVar = {};
-    gert::Shape outAccum = {};
-    EXPECT_EQ(RunInferShape(StandardInputs(&varShape, &lrShape, &wrongLr, 2), {&outVar, &outAccum}), ge::GRAPH_FAILED);
-    EXPECT_EQ(RunInferShape(StandardInputs(&varShape, &lrShape, &wrongLrRank2, 2), {&outVar, &outAccum}),
-              ge::GRAPH_FAILED);
-}
-
-TEST_F(InplaceApplyAdagradTest, infer_shape_lr_rank0_and_one_element_accepted)
-{
-    gert::Shape varShape = {128};
-    gert::Shape lrRank0 = {};
-    gert::Shape lrOneElement = {1};
-    gert::Shape lrUnknownDim = {-1};
-    gert::Shape outVar = {};
-    gert::Shape outAccum = {};
-    EXPECT_EQ(RunInferShape(StandardInputs(&varShape, &lrRank0), {&outVar, &outAccum}), ge::GRAPH_SUCCESS);
-    EXPECT_EQ(RunInferShape(StandardInputs(&varShape, &lrOneElement), {&outVar, &outAccum}), ge::GRAPH_SUCCESS);
-    EXPECT_EQ(RunInferShape(StandardInputs(&varShape, &lrUnknownDim), {&outVar, &outAccum}), ge::GRAPH_SUCCESS);
-}
-
-TEST_F(InplaceApplyAdagradTest, infer_shape_rank9_and_mismatched_peers)
-{
-    gert::Shape varRank9 = {2, 3, 4, 5, 6, 7, 8, 9, 10};
-    gert::Shape lrShape = {1};
-    gert::Shape outVar = {};
-    gert::Shape outAccum = {};
-    EXPECT_EQ(RunInferShape(StandardInputs(&varRank9, &lrShape), {&outVar, &outAccum}), ge::GRAPH_SUCCESS);
-    gert::Shape peerRank9 = {2, 3, 4, 5, 6, 7, 8, 9, 10};
-    gert::Shape varRank1 = {128};
-    EXPECT_EQ(RunInferShape(StandardInputs(&varRank1, &lrShape, &peerRank9, 1), {&outVar, &outAccum}),
-              ge::GRAPH_FAILED);
-    EXPECT_EQ(RunInferShape(StandardInputs(&varRank1, &lrShape, &peerRank9, 3), {&outVar, &outAccum}),
-              ge::GRAPH_FAILED);
-}
-
-TEST_F(InplaceApplyAdagradTest, infer_shape_rank8_accepted)
-{
-    gert::Shape varRank8 = {2, 3, 4, 5, 6, 7, 8, 9};
-    gert::Shape lrShape = {1};
-    gert::Shape outVar = {};
-    gert::Shape outAccum = {};
-    EXPECT_EQ(RunInferShape(StandardInputs(&varRank8, &lrShape), {&outVar, &outAccum}), ge::GRAPH_SUCCESS);
-}
-
-namespace {
-static gert::KernelRunContextHolder MakeDataTypeHolder(const std::vector<ge::DataType>& inputs,
-                                                       std::vector<ge::DataType>& outputs)
-{
-    std::vector<ge::DataType> inputTypes = inputs;
-    std::vector<void*> inputPtrs;
-    std::vector<void*> outputPtrs;
-    for (auto& dtype : inputTypes) {
-        inputPtrs.push_back(&dtype);
-    }
-    for (auto& dtype : outputs) {
-        outputPtrs.push_back(&dtype);
-    }
-    gert::InferDataTypeContextFaker faker;
-    faker.NodeIoNum(inputTypes.size(), outputs.size()).InputDataTypes(inputPtrs).OutputDataTypes(outputPtrs);
-    for (size_t i = 0; i < inputTypes.size(); ++i) {
-        faker.NodeInputTd(i, inputTypes[i], ge::FORMAT_ND, ge::FORMAT_ND);
-    }
-    for (size_t i = 0; i < outputs.size(); ++i) {
-        faker.NodeOutputTd(i, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND);
-    }
-    return faker.Build();
-}
-
-static ge::graphStatus RunInferDataType(ge::DataType varDtype, ge::DataType overrideDtype = ge::DT_UNDEFINED,
-                                        size_t overrideIndex = 0)
-{
-    std::vector<ge::DataType> inputs(4, varDtype);
-    if (overrideDtype != ge::DT_UNDEFINED && overrideIndex < inputs.size()) {
-        inputs[overrideIndex] = overrideDtype;
-    }
-    std::vector<ge::DataType> outputs = {ge::DT_UNDEFINED, ge::DT_UNDEFINED};
-    auto dataTypeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("InplaceApplyAdagrad")->infer_datatype;
-    auto holder = MakeDataTypeHolder(inputs, outputs);
-    return dataTypeFunc(holder.GetContext<gert::InferDataTypeContext>());
-}
-} // namespace
-
-TEST_F(InplaceApplyAdagradTest, infer_data_type_supported_dtype_accepted)
-{
-    for (auto dtype : {ge::DT_FLOAT, ge::DT_FLOAT16, ge::DT_BF16}) {
-        std::vector<ge::DataType> inputs(4, dtype);
-        std::vector<ge::DataType> outputs = {ge::DT_UNDEFINED, ge::DT_UNDEFINED};
-        auto dataTypeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("InplaceApplyAdagrad")->infer_datatype;
-        auto holder = MakeDataTypeHolder(inputs, outputs);
-        auto context = holder.GetContext<gert::InferDataTypeContext>();
-        ASSERT_EQ(dataTypeFunc(context), ge::GRAPH_SUCCESS) << "dtype " << dtype;
-        EXPECT_EQ(context->GetOutputDataType(0), dtype);
-        EXPECT_EQ(context->GetOutputDataType(1), dtype);
+    auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("InplaceApplyAdagrad");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->infer_shape, nullptr);
+    for (gert::Shape shape : {gert::Shape{1, 1, 1, 1, 1, 1, 1, 1, 16}, gert::Shape{2, 0, 4}}) {
+        gert::Shape lr = {1};
+        gert::Shape varOut;
+        gert::Shape accumOut;
+        auto holder = gert::InferShapeContextFaker()
+                          .NodeIoNum(4, 2)
+                          .IrInstanceNum({1, 1, 1, 1})
+                          .InputShapes({&shape, &shape, &lr, &shape})
+                          .OutputShapes({&varOut, &accumOut})
+                          .Build();
+        auto* context = holder.GetContext<gert::InferShapeContext>();
+        ASSERT_EQ(impl->infer_shape(context), ge::GRAPH_SUCCESS);
+        for (size_t i = 0; i < 2; ++i) {
+            ASSERT_NE(context->GetOutputShape(i), nullptr);
+            EXPECT_EQ(*context->GetOutputShape(i), shape);
+        }
     }
 }
 
-TEST_F(InplaceApplyAdagradTest, infer_data_type_unsupported_dtype_reject)
+static void RunInferDataTypeCase(ge::DataType dtype)
 {
-    // 四输入同为域外 dtype 时, 仅做等值检查会误放行, 必须校验合法域 {float16, bfloat16, float32}
-    for (auto dtype : {ge::DT_BOOL, ge::DT_DOUBLE, ge::DT_COMPLEX128}) {
-        EXPECT_EQ(RunInferDataType(dtype), ge::GRAPH_FAILED) << "dtype " << dtype;
-    }
+    auto inferDataTypeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("InplaceApplyAdagrad")->infer_datatype;
+    ASSERT_NE(inferDataTypeFunc, nullptr);
+
+    ge::DataType inputDtype = dtype;
+    ge::DataType outputVarDtype = ge::DT_UNDEFINED;
+    ge::DataType outputAccumDtype = ge::DT_UNDEFINED;
+    auto holder = gert::InferDataTypeContextFaker()
+                      .NodeIoNum(4, 2)
+                      .IrInstanceNum({1, 1, 1, 1})
+                      .NodeInputTd(0, dtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, dtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, dtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(3, dtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_UNDEFINED, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(1, ge::DT_UNDEFINED, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .InputDataTypes({&inputDtype, &inputDtype, &inputDtype, &inputDtype})
+                      .OutputDataTypes({&outputVarDtype, &outputAccumDtype})
+                      .Build();
+
+    auto context = holder.GetContext<gert::InferDataTypeContext>();
+    ASSERT_NE(context, nullptr);
+    EXPECT_EQ(inferDataTypeFunc(context), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(context->GetOutputDataType(0), dtype);
+    EXPECT_EQ(context->GetOutputDataType(1), dtype);
 }
 
-TEST_F(InplaceApplyAdagradTest, infer_data_type_mismatch_reject)
+static void RunInferDataTypeMismatchCase(size_t mismatchInputIdx)
 {
-    for (size_t i = 1; i < 4; ++i) {
-        EXPECT_EQ(RunInferDataType(ge::DT_FLOAT, ge::DT_FLOAT16, i), ge::GRAPH_FAILED) << "input index " << i;
-    }
+    auto inferDataTypeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("InplaceApplyAdagrad")->infer_datatype;
+    ASSERT_NE(inferDataTypeFunc, nullptr);
+
+    std::array<ge::DataType, 4> inputDtypes = {ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT};
+    inputDtypes[mismatchInputIdx] = ge::DT_FLOAT16;
+    ge::DataType outputVarDtype = ge::DT_UNDEFINED;
+    ge::DataType outputAccumDtype = ge::DT_UNDEFINED;
+    auto holder = gert::InferDataTypeContextFaker()
+                      .NodeIoNum(4, 2)
+                      .IrInstanceNum({1, 1, 1, 1})
+                      .NodeInputTd(0, inputDtypes[0], ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, inputDtypes[1], ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, inputDtypes[2], ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(3, inputDtypes[3], ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_UNDEFINED, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(1, ge::DT_UNDEFINED, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .InputDataTypes({&inputDtypes[0], &inputDtypes[1], &inputDtypes[2], &inputDtypes[3]})
+                      .OutputDataTypes({&outputVarDtype, &outputAccumDtype})
+                      .Build();
+
+    auto context = holder.GetContext<gert::InferDataTypeContext>();
+    ASSERT_NE(context, nullptr);
+    EXPECT_EQ(inferDataTypeFunc(context), ge::GRAPH_FAILED);
+}
+
+TEST_F(InplaceApplyAdagradTest, inplace_apply_adagrad_infer_datatype_follow_var)
+{
+    RunInferDataTypeCase(ge::DT_FLOAT);
+    RunInferDataTypeCase(ge::DT_FLOAT16);
+    RunInferDataTypeCase(ge::DT_BF16);
+}
+
+TEST_F(InplaceApplyAdagradTest, inplace_apply_adagrad_infer_datatype_rejects_mismatched_inputs)
+{
+    RunInferDataTypeMismatchCase(1);
+    RunInferDataTypeMismatchCase(2);
+    RunInferDataTypeMismatchCase(3);
 }

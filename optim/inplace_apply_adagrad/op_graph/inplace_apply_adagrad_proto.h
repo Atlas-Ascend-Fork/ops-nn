@@ -10,13 +10,12 @@
 
 /*!
  * \file inplace_apply_adagrad_proto.h
- * \brief InplaceApplyAdagrad op prototype.
+ * \brief
  */
-#ifndef OPS_NN_INPLACE_APPLY_ADAGRAD_PROTO_H
-#define OPS_NN_INPLACE_APPLY_ADAGRAD_PROTO_H
+#ifndef OPS_BUILT_IN_OP_PROTO_INC_INPLACE_APPLY_ADAGRAD_H_
+#define OPS_BUILT_IN_OP_PROTO_INC_INPLACE_APPLY_ADAGRAD_H_
 
 #include "graph/operator_reg.h"
-
 namespace ge {
 /**
  *@brief Updates "var" according to the adagrad scheme.
@@ -39,7 +38,8 @@ namespace ge {
  *     otherwise, the accum output equals the accum input.
  *@li use_locking: An optional bool. Defaults to "false".
  *     If "true", updating of the "var" and "accum" tensors is protected
- *     by a lock; otherwise the behavior is undefined, but may exhibit less contention.
+ *     by a lock; otherwise the behavior is undefined, but may exhibit less
+ *     contention.
  *
  *@par Outputs:
  *@li var: A mutable tensor. Has the same type and shape as input "var".
@@ -48,8 +48,6 @@ namespace ge {
  *@par Third-party framework compatibility
  *Compatible with the TensorFlow operator ApplyAdagrad.
  */
-#ifndef OPS_PROTO_DEF_INPLACEAPPLYADAGRAD
-#define OPS_PROTO_DEF_INPLACEAPPLYADAGRAD
 REG_OP(InplaceApplyAdagrad)
     .INPUT(var, TensorType::NumberType())
     .INPUT(accum, TensorType::NumberType())
@@ -60,6 +58,5 @@ REG_OP(InplaceApplyAdagrad)
     .ATTR(update_slots, Bool, true)
     .ATTR(use_locking, Bool, false)
     .OP_END_FACTORY_REG(InplaceApplyAdagrad)
-#endif // OPS_PROTO_DEF_INPLACEAPPLYADAGRAD
 } // namespace ge
-#endif // OPS_NN_INPLACE_APPLY_ADAGRAD_PROTO_H
+#endif // OPS_BUILT_IN_OP_PROTO_INC_INPLACE_APPLY_ADAGRAD_H_

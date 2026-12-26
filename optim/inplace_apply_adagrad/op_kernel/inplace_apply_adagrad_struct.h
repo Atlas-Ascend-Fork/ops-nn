@@ -8,17 +8,13 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
-#ifndef OPS_NN_INPLACE_APPLY_ADAGRAD_STRUCT_H
-#define OPS_NN_INPLACE_APPLY_ADAGRAD_STRUCT_H
-
-#include <cstdint>
-
+#ifndef OPS_NN_DEV_INPLACE_APPLY_ADAGRAD_STRUCT_H
+#define OPS_NN_DEV_INPLACE_APPLY_ADAGRAD_STRUCT_H
+#include "atvoss/elewise/elewise_base_struct.h"
+using namespace Ops::Base;
 namespace InplaceApplyAdagradTilingData {
 struct InplaceApplyAdagradTilingDataStruct {
-    int64_t totalElements = 0;
-    int64_t blockFactor = 0;
-    int64_t ubFactor = 0;
-    int64_t ioBufferBytes = 0;
+    EleBaseTilingData baseTiling;
 };
 } // namespace InplaceApplyAdagradTilingData
-#endif // OPS_NN_INPLACE_APPLY_ADAGRAD_STRUCT_H
+#endif // OPS_NN_DEV_INPLACE_APPLY_ADAGRAD_STRUCT_H

@@ -14,6 +14,8 @@ English | [简体中文](./README.md)
 | <term>Atlas inference products</term> | √ |
 | <term>Atlas training products</term> | √ |
 
+> **EXPERIMENTAL** applies to ApplyAdagradD only on Ascend 950PR&950DT and Ascend 960DT products. On these products, use [InplaceApplyAdagrad](../inplace_apply_adagrad/README_en.md) instead.
+
 ## Function
 
 - Operator function: ApplyAdagradD implements the core update operation of the adaptive gradient (Adagrad) algorithm, mainly used to update model parameters in optimizers.

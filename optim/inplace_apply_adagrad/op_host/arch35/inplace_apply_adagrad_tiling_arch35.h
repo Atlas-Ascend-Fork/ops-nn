@@ -10,10 +10,10 @@
 
 /*!
  * \file inplace_apply_adagrad_tiling_arch35.h
- * \brief InplaceApplyAdagrad arch35 tiling declaration.
+ * \brief
  */
-#ifndef OPS_NN_INPLACE_APPLY_ADAGRAD_TILING_ARCH35_H
-#define OPS_NN_INPLACE_APPLY_ADAGRAD_TILING_ARCH35_H
+#ifndef OPS_BUILD_IN_OP_TILING_RUNTIME_INPLACE_APPLY_ADAGRAD_TILING_H
+#define OPS_BUILD_IN_OP_TILING_RUNTIME_INPLACE_APPLY_ADAGRAD_TILING_H
 
 #include "op_host/tiling_base.h"
 #include "../../op_kernel/inplace_apply_adagrad_struct.h"
@@ -36,19 +36,15 @@ protected:
     bool CheckIsScalar(int32_t inputIdx);
     ge::graphStatus CheckShape();
     ge::graphStatus CheckDtype();
-    ge::graphStatus ComputeTiling();
-    ge::graphStatus InitTilingData();
-    ge::graphStatus ComputeBlockTiling(int64_t coreNum);
-    ge::graphStatus ComputeUbTiling(uint64_t ubSize);
+    ge::graphStatus DoUpdateSlotsTiling();
+    ge::graphStatus DoNonUpdateSlotsTiling();
 
 private:
     ge::DataType varDtype_ = ge::DT_FLOAT;
     InplaceApplyAdagradTilingDataStruct* tiling_ = nullptr;
     gert::TilingContext* tilingContext_;
+    uint64_t schMode = 0;
     uint64_t updateSlots = 0;
-    uint64_t dType = 0;
-    int64_t totalElements_ = 0;
-    int64_t blockNum_ = 1;
 };
 } // namespace optiling
-#endif // OPS_NN_INPLACE_APPLY_ADAGRAD_TILING_ARCH35_H
+#endif // OPS_BUILD_IN_OP_TILING_RUNTIME_INPLACE_APPLY_ADAGRAD_TILING_H

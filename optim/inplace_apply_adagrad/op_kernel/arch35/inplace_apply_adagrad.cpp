@@ -8,34 +8,40 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
-/*!
+/* !
  * \file inplace_apply_adagrad.cpp
- * \brief InplaceApplyAdagrad arch35 kernel entry.
+ * \brief inplace_apply_adagrad
  */
+#include "kernel_operator.h"
 #include "inplace_apply_adagrad_tiling_key.h"
-#include "inplace_apply_adagrad.h"
+#include "inplace_apply_adagrad_dag.h"
+#include "../inplace_apply_adagrad_struct.h"
+#include "atvoss/elewise/elewise_sch.h"
+#include "atvoss/util/dfx.h"
 
 using namespace AscendC;
 using namespace InplaceApplyAdagradTilingData;
 
-template <uint64_t schMode, uint64_t updateSlots, uint64_t dType>
+template <uint64_t schMode, uint64_t updateSlots>
 __global__ __aicore__ void inplace_apply_adagrad(GM_ADDR var, GM_ADDR accum, GM_ADDR lr, GM_ADDR grad, GM_ADDR var_out,
                                                  GM_ADDR accum_out, GM_ADDR workspace, GM_ADDR tiling)
 {
     REGISTER_TILING_DEFAULT(InplaceApplyAdagradTilingDataStruct);
     GET_TILING_DATA_WITH_STRUCT(InplaceApplyAdagradTilingDataStruct, tilingData, tiling);
     KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_AIV_ONLY);
-    if constexpr (dType == INPLACE_APPLY_ADAGRAD_TPL_FP16) {
-        NsInplaceApplyAdagrad::InplaceApplyAdagradKernel<half, (updateSlots > 0)> op;
-        op.Init(var, accum, lr, grad, var_out, accum_out, &tilingData);
-        op.Process();
-    } else if constexpr (dType == INPLACE_APPLY_ADAGRAD_TPL_BF16) {
-        NsInplaceApplyAdagrad::InplaceApplyAdagradKernel<bfloat16_t, (updateSlots > 0)> op;
-        op.Init(var, accum, lr, grad, var_out, accum_out, &tilingData);
-        op.Process();
+    if (tilingData.baseTiling.dim0 == 0) {
+        return;
+    }
+    TPipe pipe;
+    if constexpr (static_cast<int>(updateSlots) > 0) {
+        ElementwiseSch<schMode, InplaceApplyAdagradOp::InplaceApplyAdagradUpdateSlots<DTYPE_VAR>::OpDag> sch(
+            &(tilingData.baseTiling), &pipe);
+        sch.Init(var, accum, lr, grad, var_out, accum_out);
+        sch.Process();
     } else {
-        NsInplaceApplyAdagrad::InplaceApplyAdagradKernel<float, (updateSlots > 0)> op;
-        op.Init(var, accum, lr, grad, var_out, accum_out, &tilingData);
-        op.Process();
+        ElementwiseSch<schMode, InplaceApplyAdagradOp::InplaceApplyAdagrad<DTYPE_VAR>::OpDag> sch(
+            &(tilingData.baseTiling), &pipe);
+        sch.Init(var, accum, lr, grad, var_out);
+        sch.Process();
     }
 }

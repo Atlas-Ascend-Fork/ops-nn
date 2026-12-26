@@ -13,13 +13,16 @@
  * \brief
  */
 #include "register/register.h"
+#include "framework/plugin_util.h" /* ShouldUseInplaceOpMapping */
 
 namespace domi {
 // ApplyAdam and ResourceApplyAdam map directly from the TensorFlow ops of the same
 // names; auto operator mapping suffices for both variants.
-REGISTER_CUSTOM_OP("ApplyAdam")
-    .FrameworkType(TENSORFLOW)
-    .OriginOpType({"ApplyAdam", "ResourceApplyAdam"})
-    .ParseParamsByOperatorFn(AutoMappingByOpFn)
-    .ImplyType(ImplyType::TVM);
+static bool gUseInplaceOpMapping = ShouldUseInplaceOpMapping();
+
+static OpReceiver registerApplyOp = OpRegistrationData(gUseInplaceOpMapping ? "InplaceApplyAdam" : "ApplyAdam")
+                                        .FrameworkType(TENSORFLOW)
+                                        .OriginOpType(std::vector<ge::AscendString>{"ApplyAdam", "ResourceApplyAdam"})
+                                        .ParseParamsByOperatorFn(AutoMappingByOpFn)
+                                        .ImplyType(ImplyType::TVM);
 } // namespace domi

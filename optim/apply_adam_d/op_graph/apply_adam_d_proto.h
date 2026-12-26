@@ -60,7 +60,8 @@ namespace ge {
 *Compatible with the TensorFlow operator ApplyAdam.
 *
 * @par Restrictions:
-* Warning: THIS FUNCTION IS DEPRECATED. Please use ApplyAdam instead.
+* Warning: THIS FUNCTION IS EXPERIMENTAL only on Ascend 950PR&950DT and Ascend 960DT products.
+* Please use InplaceApplyAdam instead on these products.
 */
 REG_OP(ApplyAdamD)
     .INPUT(var, TensorType::NumberType())
