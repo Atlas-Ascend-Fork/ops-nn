@@ -56,6 +56,10 @@ protected:
 
     static void TearDownTestCase() {}
 
+    // Each case selects its own soc; drop it once the case ends so the soc gate cases (910B, MC62,
+    // fuse) do not leak their platform state into later suites sharing PlatformInfoManager.
+    void TearDown() override { SocConfig::Dav3510().Apply(); }
+
     void TestTotalPass(const std::string& passName, GraphPtr& graph, Status expectRes)
     {
         CustomPassContext passContext;
@@ -738,6 +742,522 @@ TEST_F(Conv2dToConv2dV2FusionPassTest, conv2d_to_conv2dv2_groups_derive_multi_co
     }
     EXPECT_EQ(groups4Cnt, 1);
     EXPECT_EQ(groups2Cnt, 1);
+}
+
+// 5162-only fixture: SetSocDav5162 switches the global soc, so erase the 5162 entry and restore
+// the default 3510 platform state after each case to avoid polluting other cases that share
+// PlatformInfoManager.
+class Conv2dToConv2dV2FusionPass5162Test : public Conv2dToConv2dV2FusionPassTest {
+protected:
+    void TearDown() override
+    {
+        PlatformInfoManager::Instance().platform_info_map_.erase("Ascend5162");
+        Conv2dToConv2dV2FusionPassTest::TearDown();
+    }
+};
+
+// ==========================================================================================
+// AdjustLayout gaps: attr rewrite of the pre transpose fold, both transposes in one graph, the
+// guards that keep a transpose, the NHWC->NCHW direction, consumer relink and output desc.
+// ==========================================================================================
+TEST_F(Conv2dToConv2dV2FusionPassTest, conv2d_to_conv2dv2_adjust_layout_gaps)
+{
+    struct Point {
+        const char* pointName;
+        std::function<GraphPtr()> build;
+        std::function<void(GraphPtr&)> verify;
+    } const points[] = {
+        {"pre_transpose_nhwc_to_nchw_attrs",
+         [this]() {
+             Conv2DConfig convCfg = MakeConvCfg(DT_FLOAT16, DT_FLOAT16);
+             convCfg.SetAttr("strides", std::vector<int64_t>{1, 2, 3, 4});
+             convCfg.SetAttr("dilations", std::vector<int64_t>{1, 5, 6, 7});
+             convCfg.SetAttr("pads", std::vector<int64_t>{1, 2, 3, 4});
+             return TestGraph("g")
+                 .SetSocFuse()
+                 .AddTranspose(TransposeNodeConfig::NhwcToNchw("PreTranspose", DT_FLOAT16, {1, 244, 244, 16}))
+                 .AddConv2D(convCfg, false, true)
+                 .Connect("PreTranspose", 0, "Conv2D", 0)
+                 .SetOutput("Conv2D")
+                 .Build();
+         },
+         [this](GraphPtr& graph) {
+             GNode fused = GetFirstConv2dV2Node(graph);
+             TensorDesc fmapDesc;
+             TensorDesc outDesc;
+             ASSERT_EQ(fused.GetInputDesc(0, fmapDesc), GRAPH_SUCCESS);
+             ASSERT_EQ(fused.GetOutputDesc(0, outDesc), GRAPH_SUCCESS);
+             EXPECT_EQ(fmapDesc.GetFormat(), FORMAT_NHWC);
+             EXPECT_EQ(fmapDesc.GetDataType(), DT_FLOAT16);
+             EXPECT_EQ(fmapDesc.GetShape().GetDims(), (std::vector<int64_t>{1, 244, 244, 16}));
+             EXPECT_EQ(outDesc.GetFormat(), FORMAT_NCHW);
+             std::vector<int64_t> strides;
+             std::vector<int64_t> dilations;
+             std::vector<int64_t> pads;
+             ASSERT_EQ(fused.GetAttr(AscendString("strides"), strides), GRAPH_SUCCESS);
+             ASSERT_EQ(fused.GetAttr(AscendString("dilations"), dilations), GRAPH_SUCCESS);
+             ASSERT_EQ(fused.GetAttr(AscendString("pads"), pads), GRAPH_SUCCESS);
+             EXPECT_EQ(strides, (std::vector<int64_t>{1, 3, 4, 2}));
+             EXPECT_EQ(dilations, (std::vector<int64_t>{1, 6, 7, 5}));
+             EXPECT_EQ(pads, (std::vector<int64_t>{1, 2, 3, 4}));
+         }},
+        {"pre_transpose_nchw_to_nhwc_dilations_and_pads",
+         [this]() {
+             Conv2DConfig convCfg = MakeConvCfg(DT_FLOAT16, DT_FLOAT16);
+             convCfg.SetAttr("strides", std::vector<int64_t>{1, 2, 3, 4});
+             convCfg.SetAttr("dilations", std::vector<int64_t>{1, 5, 6, 7});
+             convCfg.SetAttr("pads", std::vector<int64_t>{1, 2, 3, 4});
+             return TestGraph("g")
+                 .SetSocFuse()
+                 .AddTranspose(TransposeNodeConfig::NchwToNhwc("PreTranspose", DT_FLOAT16, {1, 16, 244, 244}))
+                 .AddConv2D(convCfg, false, true)
+                 .Connect("PreTranspose", 0, "Conv2D", 0)
+                 .SetOutput("Conv2D")
+                 .Build();
+         },
+         [this](GraphPtr& graph) {
+             GNode fused = GetFirstConv2dV2Node(graph);
+             TensorDesc fmapDesc;
+             ASSERT_EQ(fused.GetInputDesc(0, fmapDesc), GRAPH_SUCCESS);
+             EXPECT_EQ(fmapDesc.GetFormat(), FORMAT_NCHW);
+             EXPECT_EQ(fmapDesc.GetShape().GetDims(), (std::vector<int64_t>{1, 16, 244, 244}));
+             std::vector<int64_t> strides;
+             std::vector<int64_t> dilations;
+             std::vector<int64_t> pads;
+             ASSERT_EQ(fused.GetAttr(AscendString("strides"), strides), GRAPH_SUCCESS);
+             ASSERT_EQ(fused.GetAttr(AscendString("dilations"), dilations), GRAPH_SUCCESS);
+             ASSERT_EQ(fused.GetAttr(AscendString("pads"), pads), GRAPH_SUCCESS);
+             EXPECT_EQ(strides, (std::vector<int64_t>{1, 4, 2, 3}));
+             EXPECT_EQ(dilations, (std::vector<int64_t>{1, 7, 5, 6}));
+             EXPECT_EQ(pads, (std::vector<int64_t>{1, 2, 3, 4}));
+         }},
+        {"pre_and_post_transpose",
+         [this]() {
+             Conv2DConfig convCfg = MakeConvCfg(DT_FLOAT16, DT_FLOAT16);
+             convCfg.SetAttr("strides", std::vector<int64_t>{1, 2, 3, 4});
+             return TestGraph("g")
+                 .SetSocFuse()
+                 .AddTranspose(TransposeNodeConfig::NhwcToNchw("PreTranspose", DT_FLOAT16, {1, 244, 244, 16}))
+                 .AddConv2D(convCfg, false, true)
+                 .AddTranspose(TransposeNodeConfig::NchwToNhwc("PostTranspose"), false)
+                 .Connect("PreTranspose", 0, "Conv2D", 0)
+                 .Connect("Conv2D", 0, "PostTranspose", 0)
+                 .SetOutput("PostTranspose")
+                 .Build();
+         },
+         [this](GraphPtr& graph) {
+             EXPECT_FALSE(GraphChecker::HasNode(graph, "Transpose"));
+             GNode fused = GetFirstConv2dV2Node(graph);
+             TensorDesc fmapDesc;
+             TensorDesc outDesc;
+             ASSERT_EQ(fused.GetInputDesc(0, fmapDesc), GRAPH_SUCCESS);
+             ASSERT_EQ(fused.GetOutputDesc(0, outDesc), GRAPH_SUCCESS);
+             EXPECT_EQ(fmapDesc.GetFormat(), FORMAT_NHWC);
+             EXPECT_EQ(outDesc.GetFormat(), FORMAT_NHWC);
+             EXPECT_EQ(outDesc.GetShape().GetDims(), (std::vector<int64_t>{1, 244, 244, 3}));
+             std::vector<int64_t> strides;
+             ASSERT_EQ(fused.GetAttr(AscendString("strides"), strides), GRAPH_SUCCESS);
+             EXPECT_EQ(strides, (std::vector<int64_t>{1, 3, 4, 2}));
+         }},
+        {"pre_transpose_multi_consumer_kept",
+         [this]() {
+             Conv2DConfig convCfg = MakeConvCfg(DT_FLOAT16, DT_FLOAT16);
+             convCfg.SetAttr("strides", std::vector<int64_t>{1, 2, 3, 4});
+             return TestGraph("g")
+                 .SetSocFuse()
+                 .AddTranspose(TransposeNodeConfig::NhwcToNchw("PreTranspose", DT_FLOAT16, {1, 244, 244, 16}))
+                 .AddConv2D(convCfg, false, true)
+                 .AddRelu(ReluConfig::Basic("TapRelu", DT_FLOAT16, FORMAT_NCHW, {1, 16, 244, 244}))
+                 .Connect("PreTranspose", 0, "Conv2D", 0)
+                 .Connect("PreTranspose", 0, "TapRelu", 0)
+                 .SetOutput("Conv2D")
+                 .SetOutput("TapRelu")
+                 .Build();
+         },
+         [this](GraphPtr& graph) {
+             EXPECT_TRUE(GraphChecker::HasNode(graph, "Transpose"));
+             GNode fused = GetFirstConv2dV2Node(graph);
+             TensorDesc fmapDesc;
+             ASSERT_EQ(fused.GetInputDesc(0, fmapDesc), GRAPH_SUCCESS);
+             EXPECT_EQ(fmapDesc.GetFormat(), FORMAT_NCHW);
+             std::vector<int64_t> strides;
+             ASSERT_EQ(fused.GetAttr(AscendString("strides"), strides), GRAPH_SUCCESS);
+             EXPECT_EQ(strides, (std::vector<int64_t>{1, 2, 3, 4}));
+             std::string producerType;
+             ASSERT_TRUE(GraphChecker::GetInputProducerType(fused, 0, producerType));
+             EXPECT_EQ(producerType, "Transpose");
+         }},
+        {"pre_transpose_int8_kept",
+         [this]() {
+             Conv2DConfig convCfg = MakeConvCfg(DT_INT8, DT_INT32);
+             convCfg.SetAttr("strides", std::vector<int64_t>{1, 2, 3, 4});
+             return TestGraph("g")
+                 .SetSocFuse()
+                 .AddTranspose(TransposeNodeConfig::NhwcToNchw("PreTranspose", DT_INT8, {1, 244, 244, 16}))
+                 .AddConv2D(convCfg, false, true)
+                 .Connect("PreTranspose", 0, "Conv2D", 0)
+                 .SetOutput("Conv2D")
+                 .Build();
+         },
+         [this](GraphPtr& graph) {
+             EXPECT_TRUE(GraphChecker::HasNode(graph, "Transpose"));
+             GNode fused = GetFirstConv2dV2Node(graph);
+             TensorDesc fmapDesc;
+             ASSERT_EQ(fused.GetInputDesc(0, fmapDesc), GRAPH_SUCCESS);
+             EXPECT_EQ(fmapDesc.GetFormat(), FORMAT_NCHW);
+             EXPECT_EQ(fmapDesc.GetDataType(), DT_INT8);
+             std::vector<int64_t> strides;
+             ASSERT_EQ(fused.GetAttr(AscendString("strides"), strides), GRAPH_SUCCESS);
+             EXPECT_EQ(strides, (std::vector<int64_t>{1, 2, 3, 4}));
+         }},
+        {"post_transpose_nhwc_to_nchw_removed",
+         [this]() {
+             return TestGraph("g")
+                 .SetSocFuse()
+                 .AddConv2D(Conv2DConfig::Basic("Conv2D", DT_FLOAT16, DT_FLOAT16, FORMAT_NHWC, {1, 244, 244, 16},
+                                                {3, 3, 16, 3}, {1, 244, 244, 3}))
+                 .AddTranspose(TransposeNodeConfig::NhwcToNchw("PostTranspose", DT_FLOAT16, {1, 244, 244, 3}), false)
+                 .Connect("Conv2D", 0, "PostTranspose", 0)
+                 .SetOutput("PostTranspose")
+                 .Build();
+         },
+         [this](GraphPtr& graph) {
+             EXPECT_FALSE(GraphChecker::HasNode(graph, "Transpose"));
+             GNode fused = GetFirstConv2dV2Node(graph);
+             TensorDesc fmapDesc;
+             TensorDesc outDesc;
+             ASSERT_EQ(fused.GetInputDesc(0, fmapDesc), GRAPH_SUCCESS);
+             ASSERT_EQ(fused.GetOutputDesc(0, outDesc), GRAPH_SUCCESS);
+             EXPECT_EQ(fmapDesc.GetFormat(), FORMAT_NHWC);
+             EXPECT_EQ(outDesc.GetFormat(), FORMAT_NCHW);
+             EXPECT_EQ(outDesc.GetShape().GetDims(), (std::vector<int64_t>{1, 3, 244, 244}));
+         }},
+        {"post_transpose_multi_consumer_kept_on_fuse_soc",
+         [this]() {
+             return TestGraph("g")
+                 .SetSocFuse()
+                 .AddConv2D(MakeConvCfg(DT_FLOAT16, DT_FLOAT16))
+                 .AddTranspose(TransposeNodeConfig::NchwToNhwc("PostTranspose"), false)
+                 .AddRelu(ReluConfig::Basic("Relu", DT_FLOAT16, FORMAT_NCHW))
+                 .Connect("Conv2D", 0, "PostTranspose", 0)
+                 .Connect("Conv2D", 0, "Relu", 0)
+                 .SetOutput("PostTranspose")
+                 .SetOutput("Relu")
+                 .Build();
+         },
+         [this](GraphPtr& graph) {
+             EXPECT_TRUE(GraphChecker::HasNode(graph, "Transpose"));
+             EXPECT_TRUE(GraphChecker::HasNode(graph, "Relu"));
+             GNode fused = GetFirstConv2dV2Node(graph);
+             TensorDesc outDesc;
+             ASSERT_EQ(fused.GetOutputDesc(0, outDesc), GRAPH_SUCCESS);
+             EXPECT_EQ(outDesc.GetFormat(), FORMAT_NCHW);
+         }},
+        {"post_transpose_int32_dtype_kept",
+         [this]() {
+             return TestGraph("g")
+                 .SetSocFuse()
+                 .AddConv2D(MakeConvCfg(DT_INT8, DT_INT32))
+                 .AddTranspose(TransposeNodeConfig::NchwToNhwc("PostTranspose", DT_INT32), false)
+                 .Connect("Conv2D", 0, "PostTranspose", 0)
+                 .SetOutput("PostTranspose")
+                 .Build();
+         },
+         [this](GraphPtr& graph) {
+             EXPECT_TRUE(GraphChecker::HasNode(graph, "Transpose"));
+             GNode fused = GetFirstConv2dV2Node(graph);
+             TensorDesc outDesc;
+             ASSERT_EQ(fused.GetOutputDesc(0, outDesc), GRAPH_SUCCESS);
+             EXPECT_EQ(outDesc.GetFormat(), FORMAT_NCHW);
+             EXPECT_EQ(outDesc.GetDataType(), DT_INT32);
+         }},
+        {"post_transpose_format_mismatch_kept",
+         [this]() {
+             TransposeNodeConfig transposeCfg;
+             transposeCfg.SetName("PostTranspose")
+                 .AddInput(DT_FLOAT16, FORMAT_NCHW, {1, 3, 244, 244}, "PostTranspose_x")
+                 .AddOutput(DT_FLOAT16, FORMAT_NCHW, {1, 3, 244, 244}, "PostTranspose_y");
+             return TestGraph("g")
+                 .SetSocFuse()
+                 .AddConv2D(MakeConvCfg(DT_FLOAT16, DT_FLOAT16))
+                 .AddNode(transposeCfg)
+                 .Connect("Conv2D", 0, "PostTranspose", 0)
+                 .SetOutput("PostTranspose")
+                 .Build();
+         },
+         [this](GraphPtr& graph) {
+             EXPECT_TRUE(GraphChecker::HasNode(graph, "Transpose"));
+             GNode fused = GetFirstConv2dV2Node(graph);
+             TensorDesc outDesc;
+             ASSERT_EQ(fused.GetOutputDesc(0, outDesc), GRAPH_SUCCESS);
+             EXPECT_EQ(outDesc.GetFormat(), FORMAT_NCHW);
+             EXPECT_EQ(outDesc.GetDataType(), DT_FLOAT16);
+         }},
+        {"post_transpose_relinks_consumers",
+         [this]() {
+             return TestGraph("g")
+                 .SetSocFuse()
+                 .AddConv2D(MakeConvCfg(DT_FLOAT16, DT_FLOAT16))
+                 .AddTranspose(TransposeNodeConfig::NchwToNhwc("PostTranspose"), false)
+                 .AddRelu(ReluConfig::Basic("Relu", DT_FLOAT16, FORMAT_NHWC, {1, 244, 244, 3}))
+                 .Connect("Conv2D", 0, "PostTranspose", 0)
+                 .Connect("PostTranspose", 0, "Relu", 0)
+                 .SetOutput("PostTranspose")
+                 .SetOutput("Relu")
+                 .Build();
+         },
+         [this](GraphPtr& graph) {
+             EXPECT_FALSE(GraphChecker::HasNode(graph, "Transpose"));
+             GNode relu;
+             GNode fused = GetFirstConv2dV2Node(graph);
+             ASSERT_TRUE(GraphChecker::FindFirstNodeByOpType(graph, "Relu", relu));
+             std::string producerType;
+             ASSERT_TRUE(GraphChecker::GetInputProducerType(relu, 0, producerType));
+             EXPECT_EQ(producerType, "Conv2DV2");
+             int32_t consumerCnt = 0;
+             for (const auto& consumer : fused.GetOutDataNodesAndPortIndexs(0)) {
+                 ASSERT_NE(consumer.first, nullptr);
+                 AscendString type;
+                 ASSERT_EQ(consumer.first->GetType(type), GRAPH_SUCCESS);
+                 EXPECT_TRUE(type == AscendString("Relu") || type == AscendString("NetOutput"));
+                 consumerCnt++;
+             }
+             EXPECT_EQ(consumerCnt, 2);
+         }},
+        {"post_transpose_output_desc_follows_transpose",
+         [this]() {
+             // Conv2DConfig::Basic leaves data_format at the framework default "NHWC" (its "NCHW"
+             // literal binds to the bool SetAttr overload), so the NCHW conv is spelled out here.
+             Conv2DConfig convCfg = MakeConvCfg(DT_FLOAT16, DT_FLOAT16);
+             convCfg.SetAttr("data_format", std::string("NCHW"));
+             return TestGraph("g")
+                 .SetSocFuse()
+                 .AddConv2D(convCfg)
+                 .AddTranspose(TransposeNodeConfig::NchwToNhwc("PostTranspose"), false)
+                 .Connect("Conv2D", 0, "PostTranspose", 0)
+                 .SetOutput("PostTranspose")
+                 .Build();
+         },
+         [this](GraphPtr& graph) {
+             GNode fused = GetFirstConv2dV2Node(graph);
+             TensorDesc fmapDesc;
+             TensorDesc outDesc;
+             ASSERT_EQ(fused.GetInputDesc(0, fmapDesc), GRAPH_SUCCESS);
+             ASSERT_EQ(fused.GetOutputDesc(0, outDesc), GRAPH_SUCCESS);
+             EXPECT_EQ(fmapDesc.GetFormat(), FORMAT_NCHW);
+             EXPECT_EQ(outDesc.GetFormat(), FORMAT_NHWC);
+             EXPECT_EQ(outDesc.GetOriginFormat(), FORMAT_NHWC);
+             EXPECT_EQ(outDesc.GetDataType(), DT_FLOAT16);
+             EXPECT_EQ(outDesc.GetShape().GetDims(), (std::vector<int64_t>{1, 244, 244, 3}));
+             // The fold only takes over the Transpose output desc. data_format is migrated from the
+             // Conv2D as is and is not rewritten to NHWC: it stays NCHW, which equals the IR
+             // default, so the es builder omits the attr (absent means NCHW).
+             AscendString dataFormat;
+             if (fused.GetAttr(AscendString("data_format"), dataFormat) == GRAPH_SUCCESS) {
+                 EXPECT_STREQ(dataFormat.GetString(), "NCHW");
+             }
+         }},
+    };
+
+    for (const auto& p : points) {
+        SCOPED_TRACE(p.pointName);
+        auto graph = p.build();
+        TestTotalPass(std::string("adjust_layout_gap_") + p.pointName, graph, SUCCESS);
+        p.verify(graph);
+    }
+}
+
+// The 5162 arch fuses Conv2D into Conv2DV2 but never folds a transpose.
+TEST_F(Conv2dToConv2dV2FusionPass5162Test, conv2d_to_conv2dv2_adjust_layout_skip_on_5162)
+{
+    struct Point {
+        const char* pointName;
+        std::function<GraphPtr()> build;
+        std::vector<int64_t> expectedStrides;
+    } const points[] = {
+        {"post_transpose_kept",
+         [this]() {
+             return TestGraph("g")
+                 .SetSocDav5162()
+                 .AddConv2D(MakeConvCfg(DT_FLOAT16, DT_FLOAT16))
+                 .AddTranspose(TransposeNodeConfig::NchwToNhwc("PostTranspose"), false)
+                 .Connect("Conv2D", 0, "PostTranspose", 0)
+                 .SetOutput("PostTranspose")
+                 .Build();
+         },
+         {1, 1, 1, 1}},
+        {"pre_transpose_kept",
+         [this]() {
+             Conv2DConfig convCfg = MakeConvCfg(DT_FLOAT16, DT_FLOAT16);
+             convCfg.SetAttr("strides", std::vector<int64_t>{1, 2, 3, 4});
+             return TestGraph("g")
+                 .SetSocDav5162()
+                 .AddTranspose(TransposeNodeConfig::NhwcToNchw("PreTranspose", DT_FLOAT16, {1, 244, 244, 16}))
+                 .AddConv2D(convCfg, false, true)
+                 .Connect("PreTranspose", 0, "Conv2D", 0)
+                 .SetOutput("Conv2D")
+                 .Build();
+         },
+         {1, 2, 3, 4}},
+    };
+
+    for (const auto& p : points) {
+        SCOPED_TRACE(p.pointName);
+        auto graph = p.build();
+        TestTotalPass(std::string("adjust_layout_5162_") + p.pointName, graph, SUCCESS);
+        EXPECT_TRUE(GraphChecker::HasNode(graph, "Transpose"));
+        GNode fused = GetFirstConv2dV2Node(graph);
+        TensorDesc fmapDesc;
+        ASSERT_EQ(fused.GetInputDesc(0, fmapDesc), GRAPH_SUCCESS);
+        EXPECT_EQ(fmapDesc.GetFormat(), FORMAT_NCHW);
+        std::vector<int64_t> strides;
+        ASSERT_EQ(fused.GetAttr(AscendString("strides"), strides), GRAPH_SUCCESS);
+        EXPECT_EQ(strides, p.expectedStrides);
+    }
+}
+
+// ==========================================================================================
+// Attr migration gaps: data_format equal to the IR default is omitted on the Conv2DV2, pad_mode
+// follows padding/auto_pad and the user stream label is copied from the Conv2D.
+// ==========================================================================================
+TEST_F(Conv2dToConv2dV2FusionPassTest, conv2d_to_conv2dv2_attr_migration_gaps)
+{
+    struct Point {
+        const char* pointName;
+        std::function<GraphPtr()> build;
+        std::function<void(GNode&)> verify;
+    } const points[] = {
+        {"data_format_nchw_omitted",
+         [this]() {
+             Conv2DConfig convCfg = MakeConvCfg(DT_FLOAT16, DT_FLOAT16);
+             convCfg.SetAttr("data_format", std::string("NCHW"));
+             return BuildSingleConvGraph("attr_data_format_nchw", false, convCfg);
+         },
+         [](GNode& fused) {
+             // NCHW equals the IR default of data_format, so the es builder omits the attr instead
+             // of writing the default value: the attr being absent is the expected outcome.
+             AscendString dataFormat;
+             EXPECT_NE(fused.GetAttr(AscendString("data_format"), dataFormat), GRAPH_SUCCESS);
+         }},
+        {"pad_mode_from_padding_same",
+         [this]() {
+             Conv2DConfig convCfg = MakeConvCfg(DT_FLOAT16, DT_FLOAT16);
+             convCfg.SetAttr("padding", std::string("SAME"));
+             return BuildSingleConvGraph("attr_pad_mode_padding_same", false, convCfg);
+         },
+         [](GNode& fused) {
+             AscendString padMode;
+             ASSERT_EQ(fused.GetAttr(AscendString("pad_mode"), padMode), GRAPH_SUCCESS);
+             EXPECT_STREQ(padMode.GetString(), "SAME");
+         }},
+        {"pad_mode_padding_notset_is_specific_omitted",
+         [this]() {
+             Conv2DConfig convCfg = MakeConvCfg(DT_FLOAT16, DT_FLOAT16);
+             convCfg.SetAttr("padding", std::string("NOTSET"));
+             return BuildSingleConvGraph("attr_pad_mode_padding_notset", false, convCfg);
+         },
+         [](GNode& fused) {
+             // padding NOTSET maps to pad_mode SPECIFIC, which equals the IR default: the es builder
+             // omits the attr instead of writing the default value, so it must be absent.
+             AscendString padMode;
+             EXPECT_NE(fused.GetAttr(AscendString("pad_mode"), padMode), GRAPH_SUCCESS);
+         }},
+        {"pad_mode_from_auto_pad_valid",
+         [this]() {
+             Conv2DConfig convCfg = MakeConvCfg(DT_FLOAT16, DT_FLOAT16);
+             convCfg.SetAttr("auto_pad", std::string("VALID"));
+             return BuildSingleConvGraph("attr_pad_mode_auto_pad_valid", false, convCfg);
+         },
+         [](GNode& fused) {
+             AscendString padMode;
+             ASSERT_EQ(fused.GetAttr(AscendString("pad_mode"), padMode), GRAPH_SUCCESS);
+             EXPECT_STREQ(padMode.GetString(), "VALID");
+         }},
+        {"user_stream_label_copied",
+         [this]() {
+             Conv2DConfig convCfg = MakeConvCfg(DT_FLOAT16, DT_FLOAT16);
+             convCfg.SetAttr("_user_stream_label", std::string("stream_a"));
+             return BuildSingleConvGraph("attr_user_stream_label_copied", false, convCfg);
+         },
+         [](GNode& fused) {
+             AscendString streamLabel;
+             ASSERT_EQ(fused.GetAttr(AscendString("_user_stream_label"), streamLabel), GRAPH_SUCCESS);
+             EXPECT_STREQ(streamLabel.GetString(), "stream_a");
+         }},
+    };
+
+    for (const auto& p : points) {
+        SCOPED_TRACE(p.pointName);
+        auto graph = p.build();
+        TestTotalPass(std::string("attr_gap_") + p.pointName, graph, SUCCESS);
+        GNode fused = GetFirstConv2dV2Node(graph);
+        p.verify(fused);
+    }
+}
+
+// Known gap kept as a repro (disabled until the pass copies it): CopyConvOtherAttrs reads
+// _user_stream_priority as a string, so an int64 priority set on the Conv2D is not carried over
+// to the Conv2DV2. Expected behaviour: the priority is copied unchanged.
+TEST_F(Conv2dToConv2dV2FusionPassTest, DISABLED_conv2d_to_conv2dv2_user_stream_priority_copied)
+{
+    Conv2DConfig convCfg = MakeConvCfg(DT_FLOAT16, DT_FLOAT16);
+    convCfg.SetAttr("_user_stream_priority", int64_t(3));
+    auto graph = BuildSingleConvGraph("attr_user_stream_priority_copied", false, convCfg);
+
+    TestTotalPass("attr_user_stream_priority_copied", graph, SUCCESS);
+
+    GNode fused = GetFirstConv2dV2Node(graph);
+    int64_t streamPriority = 0;
+    ASSERT_EQ(fused.GetAttr(AscendString("_user_stream_priority"), streamPriority), GRAPH_SUCCESS);
+    EXPECT_EQ(streamPriority, int64_t{3});
+}
+
+// Known gap kept as a repro (disabled until the pass guards it): a Conv2D carrying offset_w has
+// four inputs, the boundary keeps all of them while the replacement only has fmap/filter, so
+// Replace fails and Run returns FAILED. Expected behaviour: such a Conv2D is skipped.
+TEST_F(Conv2dToConv2dV2FusionPassTest, DISABLED_conv2d_to_conv2dv2_offset_w_input_skipped)
+{
+    TestGraph builder("offset_w_input_skipped");
+    Conv2DConfig convCfg;
+    convCfg.SetName("Conv2D")
+        .AddInput(DT_INT8, FORMAT_NCHW, {1, 16, 244, 244}, "Conv2D_x")
+        .AddInput(DT_INT8, FORMAT_NCHW, {3, 16, 3, 3}, "Conv2D_filter")
+        .AddInput(DT_INT32, FORMAT_ND, {3}, "Conv2D_bias")
+        .AddInput(DT_INT8, FORMAT_ND, {3}, "Conv2D_offset_w")
+        .AddOutput(DT_INT32, FORMAT_NCHW, {1, 3, 244, 244}, "y");
+    auto graph = builder.SetSocDav3510().AddNode(convCfg, {0, 1, 2, 3}).SetOutput("Conv2D").Build();
+
+    CustomPassContext passContext;
+    Conv2dToConv2dV2FusionPass pass;
+    EXPECT_EQ(pass.Run(graph, passContext), CONV_NOT_CHANGED);
+    EXPECT_EQ(GraphChecker::CountNodes(graph, "Conv2D"), 1);
+    EXPECT_FALSE(GraphChecker::HasNode(graph, "Conv2DV2"));
+}
+
+// MeetRequirements: the cube_vector_combine=fuse flag lets an arch outside the support list
+// through, the split soc of the same arch is rejected.
+TEST_F(Conv2dToConv2dV2FusionPassTest, conv2d_to_conv2dv2_meet_requirements_fuse_bypass)
+{
+    struct Point {
+        const char* pointName;
+        SocConfig socConfig;
+        Status expectRes;
+    } const points[] = {
+        {"ascend910b_fuse", SocConfig("Ascend910B", "Ascend910B1", "fuse", static_cast<int32_t>(Ops::Base::DAV_2201)),
+         SUCCESS},
+        {"ascend910b_split", SocConfig("Ascend910B", "Ascend910B1", "split", static_cast<int32_t>(Ops::Base::DAV_2201)),
+         CONV_NOT_CHANGED},
+    };
+
+    for (const auto& p : points) {
+        SCOPED_TRACE(p.pointName);
+        TestGraph builder(std::string("soc_gate_") + p.pointName);
+        auto graph = builder.SetSoc(p.socConfig)
+                         .AddConv2D(MakeConvCfg(DT_FLOAT16, DT_FLOAT16))
+                         .SetOutput("Conv2D")
+                         .Build();
+        TestTotalPass(std::string("soc_gate_") + p.pointName, graph, p.expectRes);
+    }
 }
 
 #endif

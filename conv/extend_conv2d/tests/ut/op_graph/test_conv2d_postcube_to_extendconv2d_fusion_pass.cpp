@@ -919,6 +919,623 @@ TEST_F(Conv2DPostCubeToExtendConv2DFusionPassTest, conv2d_postcube_adjust_layout
 }
 
 // ==========================================================================================
+// Fuse soc: Conv2D + Relu + Transpose(NCHW->NHWC). Relu folds into the ExtendConv2D
+// enable_relu0, the post Transpose is removed and the ExtendConv2D output takes the Transpose
+// output desc (NHWC) while the fmap input and data_format stay NCHW. On the split soc the
+// Conv2D + Relu branch is cut and nothing is fused.
+// ==========================================================================================
+TEST_F(Conv2DPostCubeToExtendConv2DFusionPassTest, conv2d_relu_transpose_fuse_soc_to_extendconv2d)
+{
+    struct Point {
+        const char* pointName;
+        SocConfig socConfig;
+        Status expectRes;
+    } const points[] = {
+        {"fuse_soc", SocConfig::FuseSoc(), SUCCESS},
+        {"split_soc", SocConfig::Dav3510(), CONV_NOT_CHANGED},
+    };
+
+    for (const auto& p : points) {
+        SCOPED_TRACE(p.pointName);
+        TestGraph builder(std::string("conv2d_relu_transpose_") + p.pointName);
+        Conv2DConfig convCfg = Conv2DConfig::Basic("Conv2D", DT_FLOAT16, DT_FLOAT16, FORMAT_NCHW);
+        convCfg.SetAttr("data_format", std::string("NCHW"));
+        auto graph = builder.SetSoc(p.socConfig)
+                         .AddConv2D(convCfg)
+                         .AddRelu(ReluConfig::Basic("Relu", DT_FLOAT16, FORMAT_NCHW))
+                         .AddTranspose(TransposeNodeConfig::NchwToNhwc("PostTranspose"), false)
+                         .Connect("Conv2D", 0, "Relu", 0)
+                         .Connect("Relu", 0, "PostTranspose", 0)
+                         .SetOutput("PostTranspose")
+                         .Build();
+        builder.UpdateNodeInputDesc("Conv2D", 1, DT_FLOAT16, FORMAT_FRACTAL_Z);
+
+        TestTotalPass(std::string("conv2d_relu_transpose_") + p.pointName, graph, p.expectRes);
+
+        GNode fused;
+        const bool fusedByReplace = GraphChecker::FindFirstNodeByOpType(graph, "ExtendConv2D", fused);
+        EXPECT_EQ(fusedByReplace, p.expectRes == SUCCESS);
+        if (!fusedByReplace) {
+            EXPECT_TRUE(GraphChecker::HasNode(graph, "Conv2D"));
+            EXPECT_TRUE(GraphChecker::HasNode(graph, "Relu"));
+            EXPECT_TRUE(GraphChecker::HasNode(graph, "Transpose"));
+            continue;
+        }
+
+        EXPECT_FALSE(GraphChecker::HasNode(graph, "Conv2D"));
+        EXPECT_FALSE(GraphChecker::HasNode(graph, "Relu"));
+        EXPECT_FALSE(GraphChecker::HasNode(graph, "Transpose"));
+        EXPECT_FALSE(GraphChecker::HasNode(graph, "FixPipe"));
+
+        TensorDesc outDesc;
+        ASSERT_EQ(fused.GetOutputDesc(OUTPUT_INDEX, outDesc), GRAPH_SUCCESS);
+        EXPECT_EQ(outDesc.GetFormat(), FORMAT_NHWC);
+        EXPECT_EQ(outDesc.GetOriginFormat(), FORMAT_NHWC);
+        EXPECT_EQ(outDesc.GetDataType(), DT_FLOAT16);
+        EXPECT_EQ(outDesc.GetShape().GetDims(), (std::vector<int64_t>{1, 244, 244, 3}));
+
+        TensorDesc fmapDesc;
+        ASSERT_EQ(fused.GetInputDesc(INPUT_FMAP_INDEX, fmapDesc), GRAPH_SUCCESS);
+        EXPECT_EQ(fmapDesc.GetFormat(), FORMAT_NCHW);
+        AscendString dataFormat;
+        if (fused.GetAttr(AscendString("data_format"), dataFormat) == GRAPH_SUCCESS) {
+            EXPECT_STREQ(dataFormat.GetString(), "NCHW");
+        }
+
+        bool enableRelu0 = false;
+        ASSERT_EQ(fused.GetAttr(AscendString("enable_relu0"), enableRelu0), GRAPH_SUCCESS);
+        EXPECT_TRUE(enableRelu0);
+        bool dualOutput = true;
+        if (fused.GetAttr(AscendString("dual_output"), dualOutput) == GRAPH_SUCCESS) {
+            EXPECT_FALSE(dualOutput);
+        }
+
+        GNode netOutput;
+        ASSERT_TRUE(GraphChecker::FindFirstNodeByOpType(graph, "NetOutput", netOutput));
+        std::string producerType;
+        ASSERT_TRUE(GraphChecker::GetInputProducerType(netOutput, 0, producerType));
+        EXPECT_EQ(producerType, "ExtendConv2D");
+    }
+}
+
+// ==========================================================================================
+// Pre transpose (AdjustConvInputLayout) on the fuse soc: a Transpose(NHWC->NCHW) feeding the
+// Conv2D is folded into the ExtendConv2D input desc and strides are rewritten from the logical
+// NCHW order to the physical NHWC order. The Transpose is kept when it has several consumers or
+// its dtype is neither fp16 nor fp32.
+// ==========================================================================================
+TEST_F(Conv2DPostCubeToExtendConv2DFusionPassTest, conv2d_postcube_pre_transpose_adjust_layout)
+{
+    struct Point {
+        const char* pointName;
+        std::function<GraphPtr(TestGraph&)> build;
+        bool transposeRemoved;
+    } const points[] = {
+        {"pre_transpose_nhwc_to_nchw",
+         [](TestGraph& builder) {
+             Conv2DConfig convCfg = Conv2DConfig::Basic("Conv2D", DT_FLOAT16, DT_FLOAT16, FORMAT_NCHW);
+             convCfg.SetAttr("strides", std::vector<int64_t>{1, 2, 3, 4});
+             auto graph = builder.SetSocFuse()
+                              .AddTranspose(
+                                  TransposeNodeConfig::NhwcToNchw("PreTranspose", DT_FLOAT16, {1, 244, 244, 16}))
+                              .AddConv2D(convCfg, false, true)
+                              .AddRelu(ReluConfig::Basic("Relu", DT_FLOAT16, FORMAT_NCHW))
+                              .Connect("PreTranspose", 0, "Conv2D", 0)
+                              .Connect("Conv2D", 0, "Relu", 0)
+                              .SetOutput("Relu")
+                              .Build();
+             builder.UpdateNodeInputDesc("Conv2D", 1, DT_FLOAT16, FORMAT_FRACTAL_Z);
+             return graph;
+         },
+         true},
+        {"pre_and_post_transpose",
+         [](TestGraph& builder) {
+             Conv2DConfig convCfg = Conv2DConfig::Basic("Conv2D", DT_FLOAT16, DT_FLOAT16, FORMAT_NCHW);
+             convCfg.SetAttr("strides", std::vector<int64_t>{1, 2, 3, 4});
+             auto graph = builder.SetSocFuse()
+                              .AddTranspose(
+                                  TransposeNodeConfig::NhwcToNchw("PreTranspose", DT_FLOAT16, {1, 244, 244, 16}))
+                              .AddConv2D(convCfg, false, true)
+                              .AddRelu(ReluConfig::Basic("Relu", DT_FLOAT16, FORMAT_NCHW))
+                              .AddTranspose(TransposeNodeConfig::NchwToNhwc("PostTranspose"), false)
+                              .Connect("PreTranspose", 0, "Conv2D", 0)
+                              .Connect("Conv2D", 0, "Relu", 0)
+                              .Connect("Relu", 0, "PostTranspose", 0)
+                              .SetOutput("PostTranspose")
+                              .Build();
+             builder.UpdateNodeInputDesc("Conv2D", 1, DT_FLOAT16, FORMAT_FRACTAL_Z);
+             return graph;
+         },
+         true},
+        {"pre_transpose_multi_consumer_kept",
+         [](TestGraph& builder) {
+             Conv2DConfig convCfg = Conv2DConfig::Basic("Conv2D", DT_FLOAT16, DT_FLOAT16, FORMAT_NCHW);
+             convCfg.SetAttr("strides", std::vector<int64_t>{1, 2, 3, 4});
+             auto graph = builder.SetSocFuse()
+                              .AddTranspose(
+                                  TransposeNodeConfig::NhwcToNchw("PreTranspose", DT_FLOAT16, {1, 244, 244, 16}))
+                              .AddConv2D(convCfg, false, true)
+                              .AddRelu(ReluConfig::Basic("Relu", DT_FLOAT16, FORMAT_NCHW))
+                              .AddRelu(ReluConfig::Basic("TapRelu", DT_FLOAT16, FORMAT_NCHW, {1, 16, 244, 244}))
+                              .Connect("PreTranspose", 0, "Conv2D", 0)
+                              .Connect("PreTranspose", 0, "TapRelu", 0)
+                              .Connect("Conv2D", 0, "Relu", 0)
+                              .SetOutput("Relu")
+                              .SetOutput("TapRelu")
+                              .Build();
+             builder.UpdateNodeInputDesc("Conv2D", 1, DT_FLOAT16, FORMAT_FRACTAL_Z);
+             return graph;
+         },
+         false},
+        {"pre_transpose_int8_kept",
+         [](TestGraph& builder) {
+             Conv2DConfig convCfg = Conv2DConfig::Basic("Conv2D", DT_INT8, DT_INT32, FORMAT_NCHW);
+             convCfg.SetAttr("strides", std::vector<int64_t>{1, 2, 3, 4});
+             auto graph = builder.SetSocFuse()
+                              .AddTranspose(TransposeNodeConfig::NhwcToNchw("PreTranspose", DT_INT8, {1, 244, 244, 16}))
+                              .AddConv2D(convCfg, false, true)
+                              .AddAscendDequant(AscendDequantConfig::Basic("AscendDequant", DT_FLOAT16, FORMAT_NCHW))
+                              .Connect("PreTranspose", 0, "Conv2D", 0)
+                              .Connect("Conv2D", 0, "AscendDequant", 0)
+                              .SetOutput("AscendDequant")
+                              .Build();
+             builder.UpdateNodeInputDesc("Conv2D", 1, DT_INT8, FORMAT_FRACTAL_Z);
+             return graph;
+         },
+         false},
+    };
+
+    for (const auto& p : points) {
+        SCOPED_TRACE(p.pointName);
+        TestGraph builder(std::string("pre_transpose_") + p.pointName);
+        auto graph = p.build(builder);
+        TestTotalPass(std::string("pre_transpose_") + p.pointName, graph, SUCCESS);
+
+        GNode fused;
+        ASSERT_TRUE(GraphChecker::FindFirstNodeByOpType(graph, "ExtendConv2D", fused));
+        EXPECT_EQ(GraphChecker::HasNode(graph, "Transpose"), !p.transposeRemoved);
+        TensorDesc fmapDesc;
+        ASSERT_EQ(fused.GetInputDesc(INPUT_FMAP_INDEX, fmapDesc), GRAPH_SUCCESS);
+        std::vector<int64_t> strides;
+        ASSERT_EQ(fused.GetAttr(AscendString("strides"), strides), GRAPH_SUCCESS);
+        if (!p.transposeRemoved) {
+            EXPECT_EQ(fmapDesc.GetFormat(), FORMAT_NCHW);
+            EXPECT_EQ(strides, (std::vector<int64_t>{1, 2, 3, 4}));
+            continue;
+        }
+        EXPECT_EQ(fmapDesc.GetFormat(), FORMAT_NHWC);
+        EXPECT_EQ(fmapDesc.GetShape().GetDims(), (std::vector<int64_t>{1, 244, 244, 16}));
+        EXPECT_EQ(strides, (std::vector<int64_t>{1, 3, 4, 2}));
+        TensorDesc outDesc;
+        ASSERT_EQ(fused.GetOutputDesc(OUTPUT_INDEX, outDesc), GRAPH_SUCCESS);
+        const bool hasPostTranspose = p.pointName == std::string("pre_and_post_transpose");
+        EXPECT_EQ(outDesc.GetFormat(), hasPostTranspose ? FORMAT_NHWC : FORMAT_NCHW);
+    }
+}
+
+// Pre transpose fold keeps pads and data_format in the logical NCHW order and rewrites strides
+// and dilations to the physical NHWC order; data_format equal to the IR default is omitted.
+TEST_F(Conv2DPostCubeToExtendConv2DFusionPassTest, conv2d_postcube_pre_transpose_attrs)
+{
+    Conv2DConfig convCfg = Conv2DConfig::Basic("Conv2D", DT_FLOAT16, DT_FLOAT16, FORMAT_NCHW);
+    convCfg.SetAttr("data_format", std::string("NCHW"));
+    convCfg.SetAttr("strides", std::vector<int64_t>{1, 2, 3, 4});
+    convCfg.SetAttr("dilations", std::vector<int64_t>{1, 5, 6, 7});
+    convCfg.SetAttr("pads", std::vector<int64_t>{1, 2, 3, 4});
+    TestGraph builder("pre_transpose_attrs");
+    auto graph = builder.SetSocFuse()
+                     .AddTranspose(TransposeNodeConfig::NhwcToNchw("PreTranspose", DT_FLOAT16, {1, 244, 244, 16}))
+                     .AddConv2D(convCfg, false, true)
+                     .AddRelu(ReluConfig::Basic("Relu", DT_FLOAT16, FORMAT_NCHW))
+                     .Connect("PreTranspose", 0, "Conv2D", 0)
+                     .Connect("Conv2D", 0, "Relu", 0)
+                     .SetOutput("Relu")
+                     .Build();
+    builder.UpdateNodeInputDesc("Conv2D", 1, DT_FLOAT16, FORMAT_FRACTAL_Z);
+
+    TestTotalPass("pre_transpose_attrs", graph, SUCCESS);
+
+    GNode fused;
+    ASSERT_TRUE(GraphChecker::FindFirstNodeByOpType(graph, "ExtendConv2D", fused));
+    EXPECT_FALSE(GraphChecker::HasNode(graph, "Transpose"));
+    TensorDesc fmapDesc;
+    ASSERT_EQ(fused.GetInputDesc(INPUT_FMAP_INDEX, fmapDesc), GRAPH_SUCCESS);
+    EXPECT_EQ(fmapDesc.GetDataType(), DT_FLOAT16);
+    EXPECT_EQ(fmapDesc.GetFormat(), FORMAT_NHWC);
+    EXPECT_EQ(fmapDesc.GetShape().GetDims(), (std::vector<int64_t>{1, 244, 244, 16}));
+
+    std::vector<int64_t> strides;
+    std::vector<int64_t> dilations;
+    std::vector<int64_t> pads;
+    ASSERT_EQ(fused.GetAttr(AscendString("strides"), strides), GRAPH_SUCCESS);
+    ASSERT_EQ(fused.GetAttr(AscendString("dilations"), dilations), GRAPH_SUCCESS);
+    ASSERT_EQ(fused.GetAttr(AscendString("pads"), pads), GRAPH_SUCCESS);
+    EXPECT_EQ(strides, (std::vector<int64_t>{1, 3, 4, 2}));
+    EXPECT_EQ(dilations, (std::vector<int64_t>{1, 6, 7, 5}));
+    EXPECT_EQ(pads, (std::vector<int64_t>{1, 2, 3, 4}));
+    AscendString dataFormat;
+    if (fused.GetAttr(AscendString("data_format"), dataFormat) == GRAPH_SUCCESS) {
+        EXPECT_STREQ(dataFormat.GetString(), "NCHW");
+    }
+}
+
+// ==========================================================================================
+// Post Transpose is kept on the fuse soc when the ExtendConv2D output dtype is not fp16/fp32,
+// when the Transpose is not an NCHW<->NHWC permutation or when the fused output has several
+// consumers; the NHWC->NCHW direction is folded the same way as NCHW->NHWC.
+// ==========================================================================================
+TEST_F(Conv2DPostCubeToExtendConv2DFusionPassTest, conv2d_postcube_post_transpose_kept_or_nhwc_to_nchw)
+{
+    struct Point {
+        const char* pointName;
+        std::function<GraphPtr()> build;
+        bool transposeRemoved;
+        Format outputFormat;
+        DataType outputDtype;
+    } const points[] = {
+        {"int8_output_dtype_kept",
+         []() {
+             TestGraph builder("post_transpose_int8_kept");
+             auto graph = builder.SetSocFuse()
+                              .AddConv2D(Conv2DConfig::Basic("Conv2D", DT_INT8, DT_INT32, FORMAT_NCHW))
+                              .AddAscendRequant(AscendRequantConfig::Basic("AscendRequant", FORMAT_NCHW))
+                              .AddTranspose(TransposeNodeConfig::NchwToNhwc("PostTranspose", DT_INT8), false)
+                              .Connect("Conv2D", 0, "AscendRequant", 0)
+                              .Connect("AscendRequant", 0, "PostTranspose", 0)
+                              .SetOutput("PostTranspose")
+                              .Build();
+             builder.UpdateNodeInputDesc("Conv2D", 1, DT_INT8, FORMAT_FRACTAL_Z);
+             return graph;
+         },
+         false, FORMAT_NCHW, DT_INT8},
+        {"format_mismatch_kept",
+         []() {
+             TestGraph builder("post_transpose_format_mismatch");
+             TransposeNodeConfig transposeCfg;
+             transposeCfg.SetName("PostTranspose")
+                 .AddInput(DT_FLOAT16, FORMAT_NCHW, {1, 3, 244, 244}, "PostTranspose_x")
+                 .AddOutput(DT_FLOAT16, FORMAT_NCHW, {1, 3, 244, 244}, "PostTranspose_y");
+             auto graph = builder.SetSocFuse()
+                              .AddConv2D(Conv2DConfig::Basic("Conv2D", DT_INT8, DT_INT32, FORMAT_NCHW))
+                              .AddAscendDequant(AscendDequantConfig::Basic("AscendDequant", DT_FLOAT16, FORMAT_NCHW))
+                              .AddNode(transposeCfg)
+                              .Connect("Conv2D", 0, "AscendDequant", 0)
+                              .Connect("AscendDequant", 0, "PostTranspose", 0)
+                              .SetOutput("PostTranspose")
+                              .Build();
+             builder.UpdateNodeInputDesc("Conv2D", 1, DT_INT8, FORMAT_FRACTAL_Z);
+             return graph;
+         },
+         false, FORMAT_NCHW, DT_FLOAT16},
+        {"two_output_consumers_skip_transpose",
+         []() {
+             TestGraph builder("post_transpose_two_consumers");
+             auto graph = builder.SetSocFuse()
+                              .AddConv2D(Conv2DConfig::Basic("Conv2D", DT_INT8, DT_INT32, FORMAT_NCHW))
+                              .AddAscendDequant(AscendDequantConfig::Basic("AscendDequant", DT_FLOAT16, FORMAT_NCHW))
+                              .AddTranspose(TransposeNodeConfig::NchwToNhwc("PostTranspose"), false)
+                              .AddRelu(ReluConfig::Basic("Relu", DT_FLOAT16, FORMAT_NCHW))
+                              .Connect("Conv2D", 0, "AscendDequant", 0)
+                              .Connect("AscendDequant", 0, "PostTranspose", 0)
+                              .Connect("AscendDequant", 0, "Relu", 0)
+                              .SetOutput("PostTranspose")
+                              .SetOutput("Relu")
+                              .Build();
+             builder.UpdateNodeInputDesc("Conv2D", 1, DT_INT8, FORMAT_FRACTAL_Z);
+             return graph;
+         },
+         false, FORMAT_NCHW, DT_FLOAT16},
+        {"nhwc_to_nchw_removed",
+         []() {
+             TestGraph builder("post_transpose_nhwc_to_nchw");
+             auto graph = builder.SetSocFuse()
+                              .AddConv2D(Conv2DConfig::Basic("Conv2D", DT_INT8, DT_INT32, FORMAT_NHWC))
+                              .AddAscendDequant(AscendDequantConfig::Basic("AscendDequant", DT_FLOAT16, FORMAT_NHWC))
+                              .AddTranspose(
+                                  TransposeNodeConfig::NhwcToNchw("PostTranspose", DT_FLOAT16, {1, 3, 244, 244}), false)
+                              .Connect("Conv2D", 0, "AscendDequant", 0)
+                              .Connect("AscendDequant", 0, "PostTranspose", 0)
+                              .SetOutput("PostTranspose")
+                              .Build();
+             builder.UpdateNodeInputDesc("Conv2D", 1, DT_INT8, FORMAT_FRACTAL_Z);
+             return graph;
+         },
+         true, FORMAT_NCHW, DT_FLOAT16},
+    };
+
+    for (const auto& p : points) {
+        SCOPED_TRACE(p.pointName);
+        auto graph = p.build();
+        TestTotalPass(std::string("post_transpose_") + p.pointName, graph, SUCCESS);
+
+        GNode fused;
+        ASSERT_TRUE(GraphChecker::FindFirstNodeByOpType(graph, "ExtendConv2D", fused));
+        EXPECT_EQ(GraphChecker::HasNode(graph, "Transpose"), !p.transposeRemoved);
+        TensorDesc outDesc;
+        ASSERT_EQ(fused.GetOutputDesc(OUTPUT_INDEX, outDesc), GRAPH_SUCCESS);
+        EXPECT_EQ(outDesc.GetFormat(), p.outputFormat);
+        EXPECT_EQ(outDesc.GetDataType(), p.outputDtype);
+    }
+}
+
+// The removed post Transpose may feed real consumers: they are re-wired to the ExtendConv2D
+// output together with the graph output.
+TEST_F(Conv2DPostCubeToExtendConv2DFusionPassTest, conv2d_postcube_post_transpose_relinks_consumers)
+{
+    TestGraph builder("post_transpose_relink");
+    auto graph = builder.SetSocFuse()
+                     .AddConv2D(Conv2DConfig::Basic("Conv2D", DT_INT8, DT_INT32, FORMAT_NCHW))
+                     .AddAscendDequant(AscendDequantConfig::Basic("AscendDequant", DT_FLOAT16, FORMAT_NCHW))
+                     .AddTranspose(TransposeNodeConfig::NchwToNhwc("PostTranspose"), false)
+                     .AddRelu(ReluConfig::Basic("Relu", DT_FLOAT16, FORMAT_NHWC, {1, 244, 244, 3}))
+                     .Connect("Conv2D", 0, "AscendDequant", 0)
+                     .Connect("AscendDequant", 0, "PostTranspose", 0)
+                     .Connect("PostTranspose", 0, "Relu", 0)
+                     .SetOutput("PostTranspose")
+                     .SetOutput("Relu")
+                     .Build();
+    builder.UpdateNodeInputDesc("Conv2D", 1, DT_INT8, FORMAT_FRACTAL_Z);
+
+    TestTotalPass("post_transpose_relink", graph, SUCCESS);
+
+    GNode fused;
+    GNode relu;
+    ASSERT_TRUE(GraphChecker::FindFirstNodeByOpType(graph, "ExtendConv2D", fused));
+    ASSERT_TRUE(GraphChecker::FindFirstNodeByOpType(graph, "Relu", relu));
+    EXPECT_FALSE(GraphChecker::HasNode(graph, "Transpose"));
+    std::string producerType;
+    ASSERT_TRUE(GraphChecker::GetInputProducerType(relu, 0, producerType));
+    EXPECT_EQ(producerType, "ExtendConv2D");
+    int32_t consumerCnt = 0;
+    for (const auto& consumer : fused.GetOutDataNodesAndPortIndexs(OUTPUT_INDEX)) {
+        ASSERT_NE(consumer.first, nullptr);
+        AscendString type;
+        ASSERT_EQ(consumer.first->GetType(type), GRAPH_SUCCESS);
+        EXPECT_TRUE(type == AscendString("Relu") || type == AscendString("NetOutput"));
+        consumerCnt++;
+    }
+    EXPECT_EQ(consumerCnt, 2);
+}
+
+// Several Conv2D nodes in one graph: the ones followed by a post cube op are fused, the one
+// whose output only feeds a Transpose stays and the pass still reports a change.
+TEST_F(Conv2DPostCubeToExtendConv2DFusionPassTest, conv2d_postcube_multi_conv_partial_fusion)
+{
+    TestGraph builder("multi_conv_partial_fusion");
+    auto graph = builder.SetSocFuse()
+                     .AddConv2D(Conv2DConfig::Basic("Conv2DA", DT_INT8, DT_INT32, FORMAT_NCHW))
+                     .AddAscendDequant(AscendDequantConfig::Basic("AscendDequantA", DT_FLOAT16, FORMAT_NCHW))
+                     .AddConv2D(Conv2DConfig::Basic("Conv2DB", DT_INT8, DT_INT32, FORMAT_NCHW))
+                     .AddTranspose(TransposeNodeConfig::NchwToNhwc("PostTransposeB", DT_INT32), false)
+                     .AddConv2D(Conv2DConfig::Basic("Conv2DC", DT_FLOAT16, DT_FLOAT16, FORMAT_NCHW))
+                     .AddRelu(ReluConfig::Basic("ReluC", DT_FLOAT16, FORMAT_NCHW))
+                     .Connect("Conv2DA", 0, "AscendDequantA", 0)
+                     .Connect("Conv2DB", 0, "PostTransposeB", 0)
+                     .Connect("Conv2DC", 0, "ReluC", 0)
+                     .SetOutput("AscendDequantA")
+                     .SetOutput("PostTransposeB")
+                     .SetOutput("ReluC")
+                     .Build();
+    builder.UpdateNodeInputDesc("Conv2DA", 1, DT_INT8, FORMAT_FRACTAL_Z);
+    builder.UpdateNodeInputDesc("Conv2DB", 1, DT_INT8, FORMAT_FRACTAL_Z);
+    builder.UpdateNodeInputDesc("Conv2DC", 1, DT_FLOAT16, FORMAT_FRACTAL_Z);
+
+    TestTotalPass("multi_conv_partial_fusion", graph, SUCCESS);
+
+    EXPECT_EQ(GraphChecker::CountNodes(graph, "ExtendConv2D"), 2);
+    EXPECT_EQ(GraphChecker::CountNodes(graph, "Conv2D"), 1);
+    EXPECT_FALSE(GraphChecker::HasNode(graph, "Relu"));
+    EXPECT_FALSE(GraphChecker::HasNode(graph, "AscendDequant"));
+    EXPECT_TRUE(GraphChecker::HasNode(graph, "Transpose"));
+    GNode keptConv;
+    ASSERT_TRUE(GraphChecker::FindFirstNodeByOpType(graph, "Conv2D", keptConv));
+    std::string keptName;
+    ASSERT_TRUE(GraphChecker::GetNodeName(keptConv, keptName));
+    EXPECT_EQ(keptName, "Conv2DB");
+    std::string producerType;
+    ASSERT_TRUE(GraphChecker::GetInputProducerType(keptConv, INPUT_FMAP_INDEX, producerType));
+    EXPECT_EQ(producerType, "Data");
+}
+
+// MeetRequirements soc gate: an arch outside the support list is rejected on the split soc while
+// the cube_vector_combine=fuse flag lets it through; the 3510 split soc is a supported arch.
+TEST_F(Conv2DPostCubeToExtendConv2DFusionPassTest, conv2d_postcube_meet_requirements_soc_gate)
+{
+    struct Point {
+        const char* pointName;
+        SocConfig socConfig;
+        Status expectRes;
+    } const points[] = {
+        {"ascend910b_split", SocConfig("Ascend910B", "Ascend910B1", "split", static_cast<int32_t>(Ops::Base::DAV_2201)),
+         CONV_NOT_CHANGED},
+        {"ascend910b_fuse", SocConfig("Ascend910B", "Ascend910B1", "fuse", static_cast<int32_t>(Ops::Base::DAV_2201)),
+         SUCCESS},
+        {"ascend950_split", SocConfig::Dav3510(), SUCCESS},
+    };
+
+    for (const auto& p : points) {
+        SCOPED_TRACE(p.pointName);
+        TestGraph builder(std::string("soc_gate_") + p.pointName);
+        auto graph = builder.SetSoc(p.socConfig)
+                         .AddConv2D(Conv2DConfig::Basic("Conv2D", DT_INT8, DT_INT32, FORMAT_NCHW))
+                         .AddAscendDequant(AscendDequantConfig::Basic("AscendDequant", DT_FLOAT16, FORMAT_NCHW))
+                         .Connect("Conv2D", 0, "AscendDequant", 0)
+                         .SetOutput("AscendDequant")
+                         .Build();
+        builder.UpdateNodeInputDesc("Conv2D", 1, DT_INT8, FORMAT_FRACTAL_Z);
+        TestTotalPass(std::string("soc_gate_") + p.pointName, graph, p.expectRes);
+    }
+}
+
+// ==========================================================================================
+// Activation branches combined with a post Transpose: LeakyRelu keeps its relu_weight0 input,
+// Relu after Dequant is folded together with the Transpose, Relu after AscendQuant leaves an
+// int8 output whose Transpose cannot be folded, fp32 Dequant output passes the Transpose check.
+// ==========================================================================================
+TEST_F(Conv2DPostCubeToExtendConv2DFusionPassTest, conv2d_postcube_activation_with_post_transpose)
+{
+    struct Point {
+        const char* pointName;
+        std::function<GraphPtr()> build;
+        bool transposeRemoved;
+        bool expectRelu0;
+        bool expectReluWeight;
+    } const points[] = {
+        {"leakyrelu_transpose",
+         []() {
+             TestGraph builder("activation_transpose_leakyrelu");
+             auto graph = builder.SetSocFuse()
+                              .AddConv2D(Conv2DConfig::Basic("Conv2D", DT_FLOAT16, DT_FLOAT16, FORMAT_NCHW))
+                              .AddLeakyRelu(LeakyReluConfig::Basic("LeakyRelu", DT_FLOAT16, FORMAT_NCHW))
+                              .AddTranspose(TransposeNodeConfig::NchwToNhwc("PostTranspose"), false)
+                              .Connect("Conv2D", 0, "LeakyRelu", 0)
+                              .Connect("LeakyRelu", 0, "PostTranspose", 0)
+                              .SetOutput("PostTranspose")
+                              .Build();
+             builder.UpdateNodeInputDesc("Conv2D", 1, DT_FLOAT16, FORMAT_FRACTAL_Z);
+             return graph;
+         },
+         true, true, true},
+        {"dequant_relu_transpose",
+         []() {
+             TestGraph builder("activation_transpose_dequant_relu");
+             auto graph = builder.SetSocFuse()
+                              .AddConv2D(Conv2DConfig::Basic("Conv2D", DT_INT8, DT_INT32, FORMAT_NCHW))
+                              .AddAscendDequant(AscendDequantConfig::Basic("AscendDequant", DT_FLOAT16, FORMAT_NCHW))
+                              .AddRelu(ReluConfig::Basic("Relu", DT_FLOAT16, FORMAT_NCHW))
+                              .AddTranspose(TransposeNodeConfig::NchwToNhwc("PostTranspose"), false)
+                              .Connect("Conv2D", 0, "AscendDequant", 0)
+                              .Connect("AscendDequant", 0, "Relu", 0)
+                              .Connect("Relu", 0, "PostTranspose", 0)
+                              .SetOutput("PostTranspose")
+                              .Build();
+             builder.UpdateNodeInputDesc("Conv2D", 1, DT_INT8, FORMAT_FRACTAL_Z);
+             return graph;
+         },
+         true, true, false},
+        {"quant_relu_transpose_int8_kept",
+         []() {
+             TestGraph builder("activation_transpose_quant_relu");
+             auto graph = builder.SetSocFuse()
+                              .AddConv2D(Conv2DConfig::Basic("Conv2D", DT_FLOAT16, DT_FLOAT16, FORMAT_NCHW))
+                              .AddAscendQuant(AscendQuantConfig::Basic("AscendQuant", DT_FLOAT16))
+                              .AddRelu(ReluConfig::Basic("Relu", DT_INT8, FORMAT_NCHW))
+                              .AddTranspose(TransposeNodeConfig::NchwToNhwc("PostTranspose", DT_INT8), false)
+                              .Connect("Conv2D", 0, "AscendQuant", 0)
+                              .Connect("AscendQuant", 0, "Relu", 0)
+                              .Connect("Relu", 0, "PostTranspose", 0)
+                              .SetOutput("PostTranspose")
+                              .Build();
+             builder.UpdateNodeInputDesc("Conv2D", 1, DT_FLOAT16, FORMAT_FRACTAL_Z);
+             return graph;
+         },
+         false, true, false},
+        {"dequant_fp32_transpose",
+         []() {
+             TestGraph builder("activation_transpose_dequant_fp32");
+             auto graph = builder.SetSocFuse()
+                              .AddConv2D(Conv2DConfig::Basic("Conv2D", DT_INT8, DT_INT32, FORMAT_NCHW))
+                              .AddAscendDequant(AscendDequantConfig::Basic("AscendDequant", DT_FLOAT, FORMAT_NCHW))
+                              .AddTranspose(TransposeNodeConfig::NchwToNhwc("PostTranspose", DT_FLOAT), false)
+                              .Connect("Conv2D", 0, "AscendDequant", 0)
+                              .Connect("AscendDequant", 0, "PostTranspose", 0)
+                              .SetOutput("PostTranspose")
+                              .Build();
+             builder.UpdateNodeInputDesc("Conv2D", 1, DT_INT8, FORMAT_FRACTAL_Z);
+             return graph;
+         },
+         true, false, false},
+    };
+
+    for (const auto& p : points) {
+        SCOPED_TRACE(p.pointName);
+        auto graph = p.build();
+        TestTotalPass(std::string("activation_transpose_") + p.pointName, graph, SUCCESS);
+
+        GNode fused;
+        ASSERT_TRUE(GraphChecker::FindFirstNodeByOpType(graph, "ExtendConv2D", fused));
+        EXPECT_FALSE(GraphChecker::HasNode(graph, "Relu"));
+        EXPECT_FALSE(GraphChecker::HasNode(graph, "LeakyRelu"));
+        EXPECT_EQ(GraphChecker::HasNode(graph, "Transpose"), !p.transposeRemoved);
+        bool enableRelu0 = false;
+        if (fused.GetAttr(AscendString("enable_relu0"), enableRelu0) == GRAPH_SUCCESS) {
+            EXPECT_EQ(enableRelu0, p.expectRelu0);
+        } else {
+            EXPECT_FALSE(p.expectRelu0);
+        }
+        auto reluWeight = fused.GetInDataNodesAndPortIndexs(
+            Conv2DPostCubeToExtendConv2DFusion::EXTENDCONV2D_RELU_WEIGHT_0_INDEX);
+        EXPECT_EQ(reluWeight.first != nullptr, p.expectReluWeight);
+        TensorDesc outDesc;
+        ASSERT_EQ(fused.GetOutputDesc(OUTPUT_INDEX, outDesc), GRAPH_SUCCESS);
+        EXPECT_EQ(outDesc.GetFormat(), p.transposeRemoved ? FORMAT_NHWC : FORMAT_NCHW);
+    }
+}
+
+// A16W8 weight rearrangement and the post Transpose fold both apply to the same fused node.
+TEST_F(Conv2DPostCubeToExtendConv2DFusionPassTest, conv2d_postcube_a16w8_with_post_transpose)
+{
+    TestGraph builder("a16w8_post_transpose");
+    Conv2DConfig convCfg = Conv2DConfig::Basic("Conv2D", DT_FLOAT16, DT_INT32, FORMAT_NCHW);
+    convCfg.inputs[1].SetDtype(DT_INT8);
+    convCfg.inputs[1].tensorDesc.SetDataType(DT_INT8);
+    auto graph = builder.SetSocFuse()
+                     .AddConv2D(convCfg)
+                     .AddAscendDequant(AscendDequantConfig::Basic("AscendDequant", DT_FLOAT16, FORMAT_NCHW))
+                     .AddTranspose(TransposeNodeConfig::NchwToNhwc("PostTranspose"), false)
+                     .Connect("Conv2D", 0, "AscendDequant", 0)
+                     .Connect("AscendDequant", 0, "PostTranspose", 0)
+                     .SetOutput("PostTranspose")
+                     .Build();
+    builder.UpdateNodeInputDesc("Conv2D", 1, DT_INT8, FORMAT_FRACTAL_Z);
+
+    TestTotalPass("a16w8_post_transpose", graph, SUCCESS);
+
+    GNode fused;
+    ASSERT_TRUE(GraphChecker::FindFirstNodeByOpType(graph, "ExtendConv2D", fused));
+    EXPECT_FALSE(GraphChecker::HasNode(graph, "Transpose"));
+    EXPECT_TRUE(GraphChecker::HasNode(graph, "ReFormat"));
+    EXPECT_TRUE(GraphChecker::HasNode(graph, "RearrangeA16W8WeightFzOp"));
+    std::string filterProducerType;
+    ASSERT_TRUE(GraphChecker::GetInputProducerType(fused, INPUT_FILTER_INDEX, filterProducerType));
+    EXPECT_EQ(filterProducerType, "RearrangeA16W8WeightFzOp");
+    TensorDesc outDesc;
+    ASSERT_EQ(fused.GetOutputDesc(OUTPUT_INDEX, outDesc), GRAPH_SUCCESS);
+    EXPECT_EQ(outDesc.GetFormat(), FORMAT_NHWC);
+}
+
+// Known gap kept as a repro (disabled until the pass guards it): a Conv2D carrying offset_w has
+// four inputs, the boundary keeps all of them while the replacement only has fmap/filter, so
+// Replace fails, Run returns FAILED and the FixPipe inserted by PreImpl stays in the graph.
+// Expected behaviour: such a Conv2D is skipped and the graph is left untouched.
+TEST_F(Conv2DPostCubeToExtendConv2DFusionPassTest, DISABLED_conv2d_postcube_offset_w_input_skipped)
+{
+    TestGraph builder("offset_w_input_skipped");
+    Conv2DConfig convCfg;
+    convCfg.SetName("Conv2D")
+        .AddInput(DT_INT8, FORMAT_NCHW, {1, 16, 244, 244}, "Conv2D_x")
+        .AddInput(DT_INT8, FORMAT_NCHW, {3, 16, 3, 3}, "Conv2D_filter")
+        .AddInput(DT_INT32, FORMAT_ND, {3}, "Conv2D_bias")
+        .AddInput(DT_INT8, FORMAT_ND, {3}, "Conv2D_offset_w")
+        .AddOutput(DT_INT32, FORMAT_NCHW, {1, 3, 244, 244}, "y");
+    auto graph = builder.SetSocFuse()
+                     .AddNode(convCfg, {0, 1, 2, 3})
+                     .AddAscendDequant(AscendDequantConfig::Basic("AscendDequant", DT_FLOAT16, FORMAT_NCHW))
+                     .Connect("Conv2D", 0, "AscendDequant", 0)
+                     .SetOutput("AscendDequant")
+                     .Build();
+    builder.UpdateNodeInputDesc("Conv2D", 1, DT_INT8, FORMAT_FRACTAL_Z);
+
+    CustomPassContext passContext;
+    Conv2DPostCubeToExtendConv2DFusionPass pass;
+    EXPECT_EQ(pass.Run(graph, passContext), CONV_NOT_CHANGED);
+    EXPECT_EQ(GraphChecker::CountNodes(graph, "Conv2D"), 1);
+    EXPECT_TRUE(GraphChecker::HasNode(graph, "AscendDequant"));
+    EXPECT_FALSE(GraphChecker::HasNode(graph, "FixPipe"));
+    EXPECT_FALSE(GraphChecker::HasNode(graph, "ExtendConv2D"));
+}
+
+// ==========================================================================================
 // ==========================================================================================
 TEST_F(Conv2DPostCubeToExtendConv2DFusionPassTest, conv2d_postcube_a16w8_weight_rearrange)
 {
