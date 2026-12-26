@@ -22,7 +22,9 @@ __global__ __aicore__ void scatter_non_aliasing_add(GM_ADDR x, GM_ADDR indices, 
     AscendC::TPipe pipe;
 
     if constexpr (schMode == SCATTER_IDX_INT32) {
-        if (tilingData.execMode == SCATTER_EXEC_SIMT) {
+        if (tilingData.execMode == SCATTER_EXEC_SIMT_ATOMIC) {
+            NsScatterNonAliasingAdd::ProcessAtomic<DTYPE_X, int32_t>(x, indices, updates, y, tilingData);
+        } else if (tilingData.execMode == SCATTER_EXEC_SIMT) {
             NsScatterNonAliasingAdd::Process<DTYPE_X, int32_t>(x, indices, updates, y, workspace, tilingData);
         } else {
             NsScatterNonAliasingAddSimd::ScatterNonAliasingAddSimd<DTYPE_X, int32_t> op(tilingData, pipe);
@@ -31,7 +33,9 @@ __global__ __aicore__ void scatter_non_aliasing_add(GM_ADDR x, GM_ADDR indices, 
         }
     }
     if constexpr (schMode == SCATTER_IDX_INT64) {
-        if (tilingData.execMode == SCATTER_EXEC_SIMT) {
+        if (tilingData.execMode == SCATTER_EXEC_SIMT_ATOMIC) {
+            NsScatterNonAliasingAdd::ProcessAtomic<DTYPE_X, int64_t>(x, indices, updates, y, tilingData);
+        } else if (tilingData.execMode == SCATTER_EXEC_SIMT) {
             NsScatterNonAliasingAdd::Process<DTYPE_X, int64_t>(x, indices, updates, y, workspace, tilingData);
         } else {
             NsScatterNonAliasingAddSimd::ScatterNonAliasingAddSimd<DTYPE_X, int64_t> op(tilingData, pipe);

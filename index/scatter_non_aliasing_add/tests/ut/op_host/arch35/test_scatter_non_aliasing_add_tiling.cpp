@@ -1018,3 +1018,21 @@ TEST_F(ScatterNonAliasingAddTilingTest, whitebox_colsplit_int32_huge_after_axis_
     EXPECT_EQ(result.tiling.updateDataNum, kD);
     EXPECT_EQ(result.tiling.perCoreElements, 33554432);
 }
+
+TEST_F(ScatterNonAliasingAddTilingTest, whitebox_simt_atomic_after_axis_one_large_rows)
+{
+    constexpr uint64_t kUbSize = 253952;
+    constexpr uint64_t kDcache = 128U * 1024U;
+    gert::StorageShape x = {{1024}, {1024}};
+    gert::StorageShape indices = {{70000, 1}, {70000, 1}};
+    gert::StorageShape updates = {{70000}, {70000}};
+    gert::StorageShape y = {{1024}, {1024}};
+    auto result = RunScatterNonAliasingAddTiling(x, indices, updates, y, ge::DT_FLOAT16, ge::DT_INT32, kUbSize);
+    ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(result.tiling.execMode, SCATTER_EXEC_SIMT_ATOMIC);
+    EXPECT_EQ(result.tiling.residentMode, 0);
+    EXPECT_EQ(result.tiling.colSplitMode, 0);
+    EXPECT_EQ(result.blockDim, 64U);
+    EXPECT_EQ(result.tiling.perCoreElements, 16);
+    EXPECT_EQ(result.localMemorySize, kUbSize - kDcache);
+}

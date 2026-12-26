@@ -330,19 +330,40 @@ static ge::graphStatus ScatterNonAliasingAddTilingFunc(gert::TilingContext* cont
         ComputeScatterTilingParams(context, coreNum, ubSize, totalElements, totalScatters, updateDataNum, K, maxIndice,
                                    strides, perCoreSlots, needCoreNum, perCoreElements, execMode) != ge::GRAPH_SUCCESS,
         OP_LOGE(context, "ComputeScatterTilingParams failed"), return ge::GRAPH_FAILED);
-    const int32_t residentMode = ComputeResidentMode(context, execMode, perCoreSlots, maxIndice, updateDataNum, ubSize);
+    int32_t residentMode = ComputeResidentMode(context, execMode, perCoreSlots, maxIndice, updateDataNum, ubSize);
     int64_t perCoreCols = 0;
     int64_t colCoreNum = 0;
     const int32_t colSplitMode = ComputeColSplitMode(context, execMode, residentMode, coreNum, ubSize, needCoreNum,
                                                      maxIndice, updateDataNum, totalScatters, K, perCoreCols,
                                                      colCoreNum);
+    int32_t simtAtomicMode = 0;
+    const int64_t int32Max = static_cast<int64_t>(std::numeric_limits<int32_t>::max());
+    if (colSplitMode == 0 && updateDataNum == 1 && totalScatters >= SCATTER_ATOMIC_MIN_SCATTERS &&
+        totalScatters <= int32Max && K > 0 && totalScatters <= int32Max / static_cast<int64_t>(K) &&
+        ubSize > DCACHE_SIZE) {
+        auto xDesc = context->GetInputDesc(0);
+        if (xDesc != nullptr) {
+            const auto xDtype = xDesc->GetDataType();
+            if (xDtype == ge::DT_FLOAT16 || xDtype == ge::DT_FLOAT || xDtype == ge::DT_INT32) {
+                simtAtomicMode = 1;
+            }
+        }
+    }
+    if (simtAtomicMode != 0) {
+        execMode = SCATTER_EXEC_SIMT_ATOMIC;
+        residentMode = 0;
+    }
     auto* tiling = context->GetTilingData<ScatterNonAliasingAddTilingData>();
     OP_CHECK_NULL_WITH_CONTEXT(context, tiling);
     OP_CHECK_IF(
         memset_s(tiling, sizeof(ScatterNonAliasingAddTilingData), 0, sizeof(ScatterNonAliasingAddTilingData)) != EOK,
         OP_LOGE(context, "memset tiling data error"), return ge::GRAPH_FAILED);
+    int64_t tilingPerCoreElements = (colSplitMode != 0) ? perCoreCols : perCoreElements;
+    if (simtAtomicMode != 0) {
+        tilingPerCoreElements = Ops::Base::CeilDiv(totalElements, coreNum);
+    }
     tiling->totalElements = totalElements;
-    tiling->perCoreElements = (colSplitMode != 0) ? perCoreCols : perCoreElements;
+    tiling->perCoreElements = tilingPerCoreElements;
     tiling->totalScatters = totalScatters;
     tiling->updateDataNum = updateDataNum;
     tiling->K = K;
@@ -357,6 +378,9 @@ static ge::graphStatus ScatterNonAliasingAddTilingFunc(gert::TilingContext* cont
         execMode = SCATTER_EXEC_SIMD;
         tiling->execMode = execMode;
     }
+    if (simtAtomicMode != 0) {
+        needCoreNum = coreNum;
+    }
     context->SetBlockDim(static_cast<uint32_t>(needCoreNum));
     // The SIMD path keeps FLOAT16 accumulation in on-chip UB fp32 slots and
     // casts to fp16 once on write-back, so it needs no GM workspace.
@@ -364,7 +388,7 @@ static ge::graphStatus ScatterNonAliasingAddTilingFunc(gert::TilingContext* cont
     OP_CHECK_NULL_WITH_CONTEXT(context, ws);
     ws[0] = 0;
     uint64_t localMemorySize = 0;
-    if (execMode == SCATTER_EXEC_SIMT) {
+    if (execMode == SCATTER_EXEC_SIMT || execMode == SCATTER_EXEC_SIMT_ATOMIC) {
         OP_CHECK_IF(ubSize <= DCACHE_SIZE,
                     OP_LOGE(context, "ubSize %lu is not enough for SIMT dcache %lu", ubSize, DCACHE_SIZE),
                     return ge::GRAPH_FAILED);

@@ -83,7 +83,7 @@ $$
 - The dtype of updates must be the same as x.
 - The shape of updates must be indices.shape[:-1] + x.shape[K:]. When the result is a scalar, updates can be a scalar with shape () or a single-element tensor with shape (1,).
 - Empty tensors are supported: when x contains a zero dimension (x has zero elements), output y is an empty tensor with the same shape; when any dimension in indices.shape[:-1] is 0 (the number of scatter rows N is 0), output y is a full copy of x.
-- Repeated indices are accumulated multiple times in the original order of indices, and the result is deterministic.
+- Repeated indices are accumulated multiple times in the order of indices; when afterAxis=1 and the number of scatter rows N is large, the SIMT atomic-add path is used and the floating-point accumulation order may vary; other paths are deterministic.
 - Each index value in indices must satisfy 0 ≤ index < x.shape[dim]. Negative indices and out-of-bounds indices are not supported. The operator does not validate index validity. You must ensure that the indices are valid; otherwise, the result is undefined.
 - Static shape, dynamic shape, and dynamic rank are supported: at graph compile time, -1 indicates an unknown dimension and -2 indicates an unknown rank. Output y inherits the shape and rank of x; at run time, dimensions are resolved to concrete values and then validated against the constraints above.
 - When the dtype, format, rank, K, or shape constraints above are not satisfied, the operator returns a failure during graph construction, compilation, or tiling and does not execute the kernel. The specific error code depends on the stage at which the rejection occurs.
@@ -92,6 +92,7 @@ $$
 
 - The primary path uses SIMD (DMA data movement + vector register computation, `op_kernel/arch35/scatter_non_aliasing_add_simd.h`): target slots are partitioned across cores, each core exclusively owns its target range without cross-core contention, and scatter accumulation follows the original row order of indices. FLOAT16 accumulates in on-chip UB fp32 slots and is rounded to fp16 once on write-back; the SIMD path does not use a GM workspace. FLOAT/INT32 accumulate directly on the output.
 - The SIMT implementation is kept as the fallback path (`op_kernel/arch35/scatter_non_aliasing_add_simt.h`): tiling automatically switches to SIMT when 64-bit offsets are required (total elements, per-core elements, scatter rows N, update elements per row, or the products N×K and N×update elements per row exceed the INT32 range) or when the platform UB size is less than 160 KB.
+- When afterAxis=1 (one element per row) and the number of scatter rows N>=65536, the SIMT atomic-add path is used (x->y copy + SyncAll + asc_atomic_add partitioned by update rows), avoiding per-row DMA and synchronization overhead for large numbers of small rows.
 
 ## Invocation Description
 

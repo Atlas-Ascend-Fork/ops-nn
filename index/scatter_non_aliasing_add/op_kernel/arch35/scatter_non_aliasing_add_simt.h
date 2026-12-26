@@ -19,6 +19,8 @@
 #include "kernel_operator.h"
 #include "kernel_tiling/kernel_tiling.h"
 #include "simt_api/common_functions.h"
+#include "simt_api/device_atomic_functions.h"
+#include "simt_api/asc_fp16.h"
 #include "scatter_non_aliasing_add_tiling_data.h"
 #include "scatter_non_aliasing_add_tiling_key.h"
 
@@ -99,6 +101,33 @@ __simt_vf__ __aicore__ __launch_bounds__(THREADS<IDX_T>) inline void OpScatterAd
     }
 }
 
+constexpr uint32_t ATOMIC_THREADS = 512;
+
+template <typename T, typename IndexT>
+__simt_vf__ __aicore__ __launch_bounds__(ATOMIC_THREADS) inline void OpScatterAtomicSimtKernel(
+    int32_t K, int64_t totalElements, int64_t totalScatters, int64_t perCoreRows, __ubuf__ int64_t* stridesUb,
+    __gm__ IndexT* indices, __gm__ T* updates, __gm__ T* y)
+{
+    int64_t start = static_cast<int64_t>(blockIdx.x) * perCoreRows;
+    if (start >= totalScatters) {
+        return;
+    }
+    int64_t end = start + perCoreRows;
+    if (end > totalScatters) {
+        end = totalScatters;
+    }
+    for (int64_t r = start + static_cast<int64_t>(threadIdx.x); r < end; r += static_cast<int64_t>(blockDim.x)) {
+        int64_t slot = 0;
+        const int64_t base = r * static_cast<int64_t>(K);
+        for (int32_t k = 0; k < K; ++k) {
+            slot += static_cast<int64_t>(indices[base + k]) * stridesUb[k];
+        }
+        if (slot >= 0 && slot < totalElements) {
+            asc_atomic_add(y + slot, updates[r]);
+        }
+    }
+}
+
 __aicore__ static inline bool UseInt32Index(const ScatterNonAliasingAddTilingData& tilingData)
 {
     if (tilingData.totalElements > static_cast<int64_t>(INT32_MAX) ||
@@ -143,6 +172,40 @@ __aicore__ inline void ScatterDispatch(const ScatterNonAliasingAddTilingData& ti
             dim3(THREADS<int64_t>), tilingData.K, tilingData.totalElements, tilingData.totalScatters,
             tilingData.updateDataNum, tilingData.perCoreElements, stridesUb, indicesGm, updatesGm, yGm);
     }
+}
+
+template <typename T, typename IndexT>
+__aicore__ inline void ProcessAtomic(GM_ADDR x, GM_ADDR indices, GM_ADDR updates, GM_ADDR y,
+                                     const ScatterNonAliasingAddTilingData& tilingData)
+{
+    LocalMemAllocator<AscendC::Hardware::UB> ubAlloc;
+    constexpr uint32_t STRIDES_UB_WORDS = MAX_STRIDES * sizeof(int64_t) / sizeof(uint32_t);
+    auto stridesRaw = ubAlloc.Alloc<uint32_t>(STRIDES_UB_WORDS);
+    __ubuf__ int64_t* stridesUb = (__ubuf__ int64_t*)stridesRaw.GetPhyAddr();
+    for (int32_t k = 0; k < MAX_STRIDES; k++) {
+        stridesUb[k] = tilingData.strides[k];
+    }
+    DataSyncBarrier<MemDsbT::UB>();
+    __gm__ T* xGm = (__gm__ T*)x;
+    __gm__ IndexT* indicesGm = (__gm__ IndexT*)indices;
+    __gm__ T* updatesGm = (__gm__ T*)updates;
+    __gm__ T* yGm = (__gm__ T*)y;
+    if (UseInt32Index(tilingData)) {
+        asc_vf_call<OpScatterCopySimtKernel<T, int32_t>>(dim3(THREADS<int32_t>), tilingData.totalElements,
+                                                         tilingData.perCoreElements, xGm, yGm);
+    } else {
+        asc_vf_call<OpScatterCopySimtKernel<T, int64_t>>(dim3(THREADS<int64_t>), tilingData.totalElements,
+                                                         tilingData.perCoreElements, xGm, yGm);
+    }
+    GlobalTensor<T> yFlushGm;
+    yFlushGm.SetGlobalBuffer(yGm);
+    DataCacheCleanAndInvalid<T, CacheLine::ENTIRE_DATA_CACHE, DcciDst::CACHELINE_OUT>(yFlushGm);
+    AscendC::SyncAll();
+    const int64_t blockNum = static_cast<int64_t>(GetBlockNum());
+    const int64_t perCoreRows = (tilingData.totalScatters + blockNum - 1) / blockNum;
+    asc_vf_call<OpScatterAtomicSimtKernel<T, IndexT>>(dim3(ATOMIC_THREADS), tilingData.K, tilingData.totalElements,
+                                                      tilingData.totalScatters, perCoreRows, stridesUb, indicesGm,
+                                                      updatesGm, yGm);
 }
 
 template <typename T, typename IndexT>

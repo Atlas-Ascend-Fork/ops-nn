@@ -81,7 +81,7 @@ $$
 - updates与x的dtype必须相同。
 - updates的形状必须等于`indices.shape[:-1] + x.shape[K:]`；当该结果为标量时，updates可为标量形状`()`或形状为`(1,)`的单元素tensor。
 - 支持空tensor：当x包含0维（x元素数为0）时，输出y为同shape的空tensor；当`indices.shape[:-1]`中存在0（散射条数N=0）时，输出y为x的完整拷贝。
-- 重复索引按indices原始顺序多次累加，结果确定性。
+- 重复索引按indices原始顺序多次累加；当afterAxis=1且散射行数N较大时启用SIMT原子累加路径，浮点累加顺序可能变化，其余路径结果确定性。
 - indices中每个索引值必须满足0 ≤ index < x.shape[dim]，不支持负索引和越界索引。算子不对索引做合法性校验，调用方需保证索引合法，否则结果未定义。
 - 支持静态shape、动态shape和动态Rank：图编译期以-1表示未知维度、-2表示未知rank，输出y继承x的shape与rank；执行期解析为具体维度后再按上述约束校验。
 - 不满足上述dtype、format、rank、K及shape约束时，算子在构图、编译或tiling阶段返回失败，不进入kernel执行；具体错误码取决于拒绝发生的阶段。
@@ -90,6 +90,7 @@ $$
 
 - 主路径采用SIMD实现（DMA数据搬运 + 向量寄存器计算，`op_kernel/arch35/scatter_non_aliasing_add_simd.h`）：按目标slot区间将工作分配给各核，每核独占目标区间内元素、无跨核竞争，按indices原始行序完成散射累加。FLOAT16在片上UB的fp32槽位中累加，回写时一次性舍入为fp16，SIMD路径不使用GM workspace；FLOAT/INT32直接在输出上累加。
 - 保留SIMT实现作为托底路径（`op_kernel/arch35/scatter_non_aliasing_add_simt.h`）：当需要64位偏移（总元素数、每核元素数、散射条数N、每行更新元素数，或N×K、N×每行更新元素数超出INT32范围）或平台UB容量小于160KB时，tiling自动切换为SIMT执行。
+- 当afterAxis=1（每行仅1个元素）且散射行数N≥65536时，采用SIMT原子累加路径（x→y拷贝 + SyncAll + 按update行分核的asc_atomic_add），避免海量小行逐行DMA与同步开销。
 
 ## 调用说明
 
