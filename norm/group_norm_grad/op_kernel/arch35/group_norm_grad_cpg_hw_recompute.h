@@ -115,7 +115,8 @@ private:
     // 单个NGCpg数据块处理
     __aicore__ inline void CpgHwRecomputeStage3ComputeBlock(int64_t nIdx, int64_t cpgOffset, int64_t curCpg,
                                                             float rstdScalar, float c2, float c3,
-                                                            const LocalTensor<float>& rstdMulGamma);
+                                                            const LocalTensor<float>& rstdMulGamma, int64_t hwBegin,
+                                                            int64_t hwEnd);
     // ==================== HW=1高速分支：stage3 flat dx（[Cpg,1]元素连续） ====================
     __aicore__ inline void CpgHwRecomputeStage3ComputeBlockHw1(int64_t nIdx, int64_t cpgOffset, int64_t curCpg,
                                                                float rstdScalar, float c2, float c3,
@@ -193,6 +194,9 @@ private:
     int64_t stage3HwTail = 0;           // HW尾块大小
     int64_t stage3NGCpgLoopCurCore = 0; // 本核NGCpg块数
     int64_t ngcpgCurCoreFirstIdx = 0;   // 本核 cpg 方向起点块索引
+    int64_t stage3HwLoopCnt = 0;
+    int64_t stage3WorkStart = 0;
+    int64_t stage3WorkEnd = 0;
     // stage4
     GroupNormGradNlastReduceCommon<U> nlastReduce_;
     // GM：全局输入输出
@@ -343,8 +347,8 @@ __aicore__ inline void GroupNormGradCpgHwRecompute<T, U>::Process()
 
     // stage3：计算 dx
     if (dxIsRequire) {
-        if (curBlockIdx_ < static_cast<int32_t>(stage3UsedCoreNum)) {
-            CpgHwRecomputeStage3Init();
+        CpgHwRecomputeStage3Init();
+        if (stage3WorkStart < stage3WorkEnd) {
             // HW=1 高速分支
             if (HxW == 1) {
                 CpgHwRecomputeStage3Process<true>();
@@ -1178,6 +1182,15 @@ __aicore__ inline void GroupNormGradCpgHwRecompute<T, U>::CpgHwRecomputeStage3In
                                           static_cast<int64_t>(ngcpgPerCore);
     ngcpgCurCoreFirstIdx = static_cast<int64_t>(curBlockIdx_) * ngcpgPerCore;
 
+    stage3HwLoopCnt = stage3HwBasicBlockCnt + ((stage3HwTail != 0) ? 1 : 0);
+    int64_t workItems = ngcpgBlocks * stage3HwLoopCnt;
+    int64_t workPerBlock = CeilDiv(workItems, static_cast<int64_t>(GetBlockNum()));
+    stage3WorkStart = static_cast<int64_t>(curBlockIdx_) * workPerBlock;
+    stage3WorkEnd = (stage3WorkStart + workPerBlock < workItems) ? stage3WorkStart + workPerBlock : workItems;
+    if (stage3WorkStart > workItems) {
+        stage3WorkStart = workItems;
+    }
+
     // ===== buffer 分配 =====
     stageBufPool.Reset();
     pipe_->InitBufPool(stageBufPool, ubSize, baseBufPool);
@@ -1208,8 +1221,11 @@ template <bool HW1>
 __aicore__ inline void GroupNormGradCpgHwRecompute<T, U>::CpgHwRecomputeStage3Process()
 {
     LocalTensor<float> rstdMulGamma = rstdMulGammaBuf.Get<float>();
-    for (int64_t ngcpgLoopIdx = 0; ngcpgLoopIdx < stage3NGCpgLoopCurCore; ngcpgLoopIdx++) {
-        int64_t ngcpgBlockIdx = ngcpgCurCoreFirstIdx + ngcpgLoopIdx;
+    int64_t bBegin = stage3WorkStart / stage3HwLoopCnt;
+    int64_t bEnd = CeilDiv(stage3WorkEnd, stage3HwLoopCnt);
+    for (int64_t ngcpgBlockIdx = bBegin; ngcpgBlockIdx < bEnd; ngcpgBlockIdx++) {
+        int64_t hwBegin = (ngcpgBlockIdx == bBegin) ? stage3WorkStart - bBegin * stage3HwLoopCnt : 0;
+        int64_t hwEnd = (ngcpgBlockIdx == bEnd - 1) ? stage3WorkEnd - ngcpgBlockIdx * stage3HwLoopCnt : stage3HwLoopCnt;
         int64_t ngIdx = ngcpgBlockIdx / stage3CpgLoopCnt;
         int64_t cpgIdx = ngcpgBlockIdx % stage3CpgLoopCnt;
         // Cpg尾块定位
@@ -1224,7 +1240,7 @@ __aicore__ inline void GroupNormGradCpgHwRecompute<T, U>::CpgHwRecomputeStage3Pr
         if constexpr (HW1) {
             CpgHwRecomputeStage3ComputeBlockHw1(nIdx, cpgOffset, curCpg, rstdScalar, c2, c3, rstdMulGamma);
         } else {
-            CpgHwRecomputeStage3ComputeBlock(nIdx, cpgOffset, curCpg, rstdScalar, c2, c3, rstdMulGamma);
+            CpgHwRecomputeStage3ComputeBlock(nIdx, cpgOffset, curCpg, rstdScalar, c2, c3, rstdMulGamma, hwBegin, hwEnd);
         }
     }
 }
@@ -1233,7 +1249,7 @@ __aicore__ inline void GroupNormGradCpgHwRecompute<T, U>::CpgHwRecomputeStage3Pr
 template <typename T, typename U>
 __aicore__ inline void GroupNormGradCpgHwRecompute<T, U>::CpgHwRecomputeStage3ComputeBlock(
     int64_t nIdx, int64_t cpgOffset, int64_t curCpg, float rstdScalar, float c2, float c3,
-    const LocalTensor<float>& rstdMulGamma)
+    const LocalTensor<float>& rstdMulGamma, int64_t hwBegin, int64_t hwEnd)
 {
     // gamma 搬入，算 rstd*gamma 行
     LocalTensor<U> gammaU = inQueueGamma3.AllocTensor<U>();
@@ -1243,9 +1259,8 @@ __aicore__ inline void GroupNormGradCpgHwRecompute<T, U>::CpgHwRecomputeStage3Co
     Stage3ComputeRstdMulGammaRow(rstdMulGamma, gammaU, rstdScalar, curCpg);
     inQueueGamma3.FreeTensor(gammaU);
     // HW方向分块内循环
-    int64_t hwLoopCnt = stage3HwBasicBlockCnt + ((stage3HwTail != 0) ? 1 : 0);
     int64_t gmRowBase = (nIdx * C + cpgOffset) * HxW;
-    for (int64_t hwLoopIdx = 0; hwLoopIdx < hwLoopCnt; hwLoopIdx++) {
+    for (int64_t hwLoopIdx = hwBegin; hwLoopIdx < hwEnd; hwLoopIdx++) {
         int64_t curHw = (hwLoopIdx < stage3HwBasicBlockCnt) ? stage3HwFactor : stage3HwTail;
         int64_t blockOffset = gmRowBase + hwLoopIdx * stage3HwFactor;
         // 搬入 dy/x 数据块
