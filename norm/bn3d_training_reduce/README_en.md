@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
@@ -75,7 +76,7 @@ English | [简体中文](./README.md)
 - Empty tensor: when the channel axis size is 0, the output is empty, and other axes are allowed to be 0. When the channel axis is not 0, the N axis and each spatial reduction axis must have a size greater than 0.
 - Dynamic shape and dynamic rank are supported: during graph compilation, `-1` indicates an unknown dimension and `[-2]` indicates an unknown rank; during execution, revalidation is performed with the concrete shape, and a concrete shape must not contain negative dimensions. When the rank is unknown, the output shape is [-1] for the original formats NCDHW and NDHWC, and the output shape is [1,1,-1,1,1,-1] for the NDC1HWC0 inference branch. This inference rule does not expand the set of original formats supported by each product.
 - When the input contains NaN or Inf, the values are propagated to the two outputs of the corresponding channel according to IEEE 754 semantics. When the squaring or accumulation of finite values overflows FLOAT32, the output Inf is allowed.
-- <term>Ascend 950PR&950DT products</term>:
+- <term>Ascend 960DT products</term> and <term>Ascend 950PR&950DT products</term>:
   - Input data types: FLOAT16, FLOAT32, and BFLOAT16 are supported.
   - Input formats and shapes: NCDHW has 2 to 5 dimensions, with the shape [N, C, ...]; NDHWC has 5 dimensions, with the shape [N, D, H, W, C].
   - Output formats and shapes: both channel vector outputs use the NCDHW format, with the shape [C].

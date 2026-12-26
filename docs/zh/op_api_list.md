@@ -218,9 +218,9 @@
 | [aclnnForeachMaximumScalarList](../../foreach/foreach_maximum_scalar_list/docs/aclnnForeachMaximumScalarList.md) | 对张量列表x和标量列表scalars执行逐元素比较，计算每个元素对应的最大值。 | 默认确定性实现 | 默认确定性实现 | 默认确定性实现 |
 | [aclnnForeachMaximumScalarV2](../../foreach/foreach_maximum_scalar/docs/aclnnForeachMaximumScalarV2.md) | 对张量列表和标量值scalar执行逐元素比较，计算每个元素对应的最大值。 | 默认确定性实现 | 默认确定性实现 | 默认确定性实现 |
 | [aclnnForeachMinimumList](../../foreach/foreach_minimum_list/docs/aclnnForeachMinimumList.md) | 对张量列表x1和张量列表x2执行逐元素比较，计算每个元素对应的最小值。 | 默认确定性实现 | 默认确定性实现 | 默认确定性实现 |
-| [aclnnForeachMinimumScalar](../../foreach/foreach_minimum_scalar/docs/aclnnForeachMinimumScalar.md) | 对张量列表x和张量scalar执行逐元素比较，计算每个元素对应的最小值。 | 默认确定性实现 | 默认确定性实现 | - |
+| [aclnnForeachMinimumScalar](../../foreach/foreach_minimum_scalar/docs/aclnnForeachMinimumScalar.md) | 对张量列表x和张量scalar执行逐元素比较，计算每个元素对应的最小值。 | 默认确定性实现 | 默认确定性实现 | 默认确定性实现 |
 | [aclnnForeachMinimumScalarList](../../foreach/foreach_minimum_scalar_list/docs/aclnnForeachMinimumScalarList.md) | 对张量列表x和标量列表scalars执行逐元素比较，计算每个元素对应的最小值。 | 默认确定性实现 | 默认确定性实现 | 默认确定性实现 |
-| [aclnnForeachMinimumScalarV2](../../foreach/foreach_minimum_scalar/docs/aclnnForeachMinimumScalarV2.md) | 对张量列表x和标量值scalar执行逐元素比较，计算每个元素对应的最小值。 | 默认确定性实现 | 默认确定性实现 | - |
+| [aclnnForeachMinimumScalarV2](../../foreach/foreach_minimum_scalar/docs/aclnnForeachMinimumScalarV2.md) | 对张量列表x和标量值scalar执行逐元素比较，计算每个元素对应的最小值。 | 默认确定性实现 | 默认确定性实现 | 默认确定性实现 |
 | [aclnnForeachMulList](../../foreach/foreach_mul_list/docs/aclnnForeachMulList.md) | 对两个输入张量列表执行逐元素相乘。 | 默认确定性实现 | 默认确定性实现 | 默认确定性实现 |
 | [aclnnForeachMulListInplace](../../foreach/foreach_mul_list_inplace/docs/aclnnForeachMulListInplace.md) | 对两个张量列表逐元素相乘，结果原地写回第一个列表。 | - | 默认确定性实现 | 默认确定性实现 |
 | [aclnnForeachMulScalar](../../foreach/foreach_mul_scalar/docs/aclnnForeachMulScalar.md) | 对输入张量列表的每个张量与张量scalar执行相乘运算。 | 默认确定性实现 | 默认确定性实现 | 默认确定性实现 |

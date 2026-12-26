@@ -74,6 +74,8 @@ public:
             // opInterface.value=bn3d_training_reduce，与 op_kernel 入口保持一致。
             .ExtendCfgInfo("opInterface.value", "bn3d_training_reduce");
         opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_3510, aicoreConfig);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9201, aicoreConfig);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9202, aicoreConfig);
     }
 };
 

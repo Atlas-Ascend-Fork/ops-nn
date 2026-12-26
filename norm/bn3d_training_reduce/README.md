@@ -4,6 +4,7 @@
 
 |产品             |  是否支持  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT系列产品</term>   |     √    |
 |  <term>Ascend 950PR&950DT系列产品</term>   |     √    |
 |  <term>Atlas A3系列产品</term>   |     √    |
 |  <term>Atlas A2系列产品</term>     |     √    |
@@ -73,7 +74,7 @@
 - 空Tensor：通道轴大小为0时输出为空，其他轴允许为0；通道轴不为0时，N轴和各空间规约轴大小必须大于0。
 - 支持动态shape与动态rank：图编译期用`-1`表示未知维度、`[-2]`表示未知rank，执行期以具体shape重新校验，具体shape不允许含负值维度。rank未知时，原始格式为NCDHW、NDHWC的输出shape为[-1]；NDC1HWC0推理分支的输出shape为[1,1,-1,1,1,-1]，此推理规则不扩大各产品支持的原始格式集合。
 - 输入含NaN、Inf时，按IEEE 754语义传播到对应通道的两个输出；有限值平方或累加溢出FLOAT32时，允许输出Inf。
-- <term>Ascend 950PR&950DT系列产品</term>：
+- <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：
   - 输入数据类型：支持FLOAT16、FLOAT32、BFLOAT16。
   - 输入格式和shape：NCDHW为2～5维，shape为[N, C, ...]；NDHWC为5维，shape为[N, D, H, W, C]。
   - 输出格式和shape：两个通道向量输出均使用NCDHW格式，shape为[C]。

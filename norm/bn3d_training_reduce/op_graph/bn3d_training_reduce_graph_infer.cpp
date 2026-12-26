@@ -34,7 +34,7 @@ bool IsDenseChannelPlatform()
     fe::OptionalInfos options;
     std::string arch;
     return fe::PlatformInfoManager::Instance().GetPlatformInfoWithOutSocVersion(infos, options) == ge::GRAPH_SUCCESS &&
-           infos.GetPlatformRes("version", "NpuArch", arch) && arch == "3510";
+           infos.GetPlatformRes("version", "NpuArch", arch) && (arch == "3510" || arch == "9201" || arch == "9202");
 }
 } // namespace
 
