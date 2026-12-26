@@ -28,6 +28,7 @@ constexpr int32_t UNROLL_NUM = 2;
 
 constexpr int32_t NUM_ONE = 1;
 constexpr int32_t NUM_TWO = 2;
+constexpr int32_t NUM_FOUR = 4;
 
 using RmsNorm::DataCopyCustom;
 using RmsNorm::DataCopyImpl;
@@ -108,18 +109,32 @@ private:
         LocalTensor<T> xLocal2 = inQueueX2.DeQue<T>();
         LocalTensor<T> xOutLocal = outQueueX.AllocTensor<T>();
         LocalTensor<float> xFp32Local = xFp32Buff.Get<float>();
+        LocalTensor<float> xReduceLocal = xReduceBuff.Get<float>();
 
-        CalculateXAdd(xLocal1, xLocal2, xOutLocal, xFp32Local, curRows, numColAlign);
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 5162)
+        if (numColAlign > static_cast<uint64_t>(VL_FP32) * VL_FP32 * NUM_FOUR) {
+            // 5162 大 C 域：x1+x2 与平方和直累融合为单遍
+            CalculateXAddSquareSumLargeC(xLocal1, xLocal2, xOutLocal, xFp32Local, xReduceLocal, curRows,
+                                         static_cast<uint32_t>(numCol), static_cast<uint32_t>(numColAlign));
+        } else
+#endif
+        {
+            CalculateXAdd(xLocal1, xLocal2, xOutLocal, xFp32Local, curRows, numColAlign);
+        }
         inQueueX1.FreeTensor(xLocal1);
         inQueueX2.FreeTensor(xLocal2);
         outQueueX.EnQue<T>(xOutLocal);
         CopyOutX(rowLoopOffset, curRows, numColAlign);
 
         LocalTensor<float> rstdLocal = outQueueRstd.AllocTensor<float>();
-        LocalTensor<float> xReduceLocal = xReduceBuff.Get<float>();
-        NormCommon::NormCommonRegbase::CalculateSquareReduceSum<float>(
-            xFp32Local, xReduceLocal, binaryAddBuf, static_cast<uint16_t>(curRows), numColAlign, numCol,
-            static_cast<uint32_t>(binAddQuotient), static_cast<uint32_t>(BLK_B32));
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 5162)
+        if (numColAlign <= static_cast<uint64_t>(VL_FP32) * VL_FP32 * NUM_FOUR)
+#endif
+        {
+            NormCommon::NormCommonRegbase::CalculateSquareReduceSum<float>(
+                xFp32Local, xReduceLocal, binaryAddBuf, static_cast<uint16_t>(curRows), numColAlign, numCol,
+                static_cast<uint32_t>(binAddQuotient), static_cast<uint32_t>(BLK_B32));
+        }
         NormCommon::ComputeRstdNewtonRaphson<true, true>(xReduceLocal, rstdLocal, curRows, epsilon, avgFactor, VL_FP32);
         outQueueRstd.EnQue<float>(rstdLocal);
 
@@ -160,6 +175,94 @@ private:
                 Add(xSum, x1, x2, pregLoop);
                 StoreRegForDtype<T>(xOutInUb, xSum, pregLoop, offset);
                 StoreAlign<float, StoreDist::DIST_NORM_B32>(xFp32Tmp + offset, xSum, pregLoop);
+            }
+        }
+    }
+
+    // 5162 大 C 域（numColAlign > 4*VL²）：x1+x2 与平方和直累融合为单遍，
+    // VL 分段 + 双 fp32 累加器断 Add 依赖；尾块无效 lane 显式清零；每行写 1 标量到 xReduce。
+    __aicore__ inline void CalculateXAddSquareSumLargeC(LocalTensor<T>& xLocal1, LocalTensor<T>& xLocal2,
+                                                        LocalTensor<T>& xOutLocal, LocalTensor<float>& xFp32Local,
+                                                        LocalTensor<float>& xReduceLocal, uint32_t curRows,
+                                                        uint32_t colNum, uint32_t colNumAlign)
+    {
+        __ubuf__ T* x1InUb = (__ubuf__ T*)xLocal1.GetPhyAddr();
+        __ubuf__ T* x2InUb = (__ubuf__ T*)xLocal2.GetPhyAddr();
+        __ubuf__ T* xOutInUb = (__ubuf__ T*)xOutLocal.GetPhyAddr();
+        __ubuf__ float* xFp32Tmp = (__ubuf__ float*)xFp32Local.GetPhyAddr();
+        __ubuf__ float* dstAddr = (__ubuf__ float*)xReduceLocal.GetPhyAddr();
+        uint16_t mainLoops = static_cast<uint16_t>(colNum / VL_FP32);
+        uint16_t pairLoops = static_cast<uint16_t>(mainLoops / NUM_TWO);
+        uint32_t tailNum = colNum - static_cast<uint32_t>(mainLoops) * VL_FP32;
+        uint32_t tailOffset = static_cast<uint32_t>(mainLoops) * VL_FP32;
+        uint16_t curAloops = static_cast<uint16_t>(curRows);
+
+        __VEC_SCOPE__
+        {
+            RegTensor<float> x1Reg;
+            RegTensor<float> x2Reg;
+            RegTensor<float> xReg0;
+            RegTensor<float> xReg1;
+            RegTensor<float> acc0;
+            RegTensor<float> acc1;
+            RegTensor<float> sumReg;
+            MaskReg pregFull = CreateMask<float, MaskPattern::ALL>();
+            MaskReg pregOne = CreateMask<float, MaskPattern::VL1>();
+            MaskReg pregTail = pregFull;
+            if (tailNum > 0) {
+                uint32_t tailSreg = tailNum;
+                pregTail = UpdateMask<float>(tailSreg);
+            }
+            for (uint16_t i = 0; i < curAloops; i++) {
+                uint32_t rowBase = static_cast<uint32_t>(i) * colNumAlign;
+                Duplicate(acc0, 0.0f, pregFull);
+                Duplicate(acc1, 0.0f, pregFull);
+                for (uint16_t p = 0; p < pairLoops; p++) {
+                    uint32_t j = static_cast<uint32_t>(p) * NUM_TWO;
+                    uint32_t off0 = rowBase + j * VL_FP32;
+                    uint32_t off1 = rowBase + (j + 1) * VL_FP32;
+                    LoadRegForDtype<T>(x1InUb, x1Reg, pregFull, off0);
+                    LoadRegForDtype<T>(x2InUb, x2Reg, pregFull, off0);
+                    Add(xReg0, x1Reg, x2Reg, pregFull);
+                    StoreRegForDtype<T>(xOutInUb, xReg0, pregFull, off0);
+                    StoreAlign<float, StoreDist::DIST_NORM_B32>(xFp32Tmp + off0, xReg0, pregFull);
+                    Mul(xReg0, xReg0, xReg0, pregFull);
+                    Add(acc0, acc0, xReg0, pregFull);
+
+                    LoadRegForDtype<T>(x1InUb, x1Reg, pregFull, off1);
+                    LoadRegForDtype<T>(x2InUb, x2Reg, pregFull, off1);
+                    Add(xReg1, x1Reg, x2Reg, pregFull);
+                    StoreRegForDtype<T>(xOutInUb, xReg1, pregFull, off1);
+                    StoreAlign<float, StoreDist::DIST_NORM_B32>(xFp32Tmp + off1, xReg1, pregFull);
+                    Mul(xReg1, xReg1, xReg1, pregFull);
+                    Add(acc1, acc1, xReg1, pregFull);
+                }
+                if ((mainLoops % NUM_TWO) != 0) {
+                    uint32_t oddOff = rowBase + static_cast<uint32_t>(mainLoops - 1) * VL_FP32;
+                    LoadRegForDtype<T>(x1InUb, x1Reg, pregFull, oddOff);
+                    LoadRegForDtype<T>(x2InUb, x2Reg, pregFull, oddOff);
+                    Add(xReg0, x1Reg, x2Reg, pregFull);
+                    StoreRegForDtype<T>(xOutInUb, xReg0, pregFull, oddOff);
+                    StoreAlign<float, StoreDist::DIST_NORM_B32>(xFp32Tmp + oddOff, xReg0, pregFull);
+                    Mul(xReg0, xReg0, xReg0, pregFull);
+                    Add(acc0, acc0, xReg0, pregFull);
+                }
+                if (tailNum > 0) {
+                    uint32_t tailOff = rowBase + tailOffset;
+                    LoadRegForDtype<T>(x1InUb, x1Reg, pregTail, tailOff);
+                    LoadRegForDtype<T>(x2InUb, x2Reg, pregTail, tailOff);
+                    Add(xReg1, x1Reg, x2Reg, pregTail);
+                    StoreRegForDtype<T>(xOutInUb, xReg1, pregTail, tailOff);
+                    StoreAlign<float, StoreDist::DIST_NORM_B32>(xFp32Tmp + tailOff, xReg1, pregTail);
+                    Mul(xReg1, xReg1, xReg1, pregTail);
+                    // 尾块无效 lane 显式清零，避免污染累加
+                    ShiftLefts((RegTensor<uint32_t>&)xReg1, (RegTensor<uint32_t>&)xReg1, static_cast<int16_t>(0),
+                               pregTail);
+                    Add(acc1, acc1, xReg1, pregFull);
+                }
+                Add(acc0, acc0, acc1, pregFull);
+                ReduceSum(sumReg, acc0, pregFull);
+                DataCopy<float, StoreDist::DIST_FIRST_ELEMENT_B32>(dstAddr + i, sumReg, pregOne);
             }
         }
     }

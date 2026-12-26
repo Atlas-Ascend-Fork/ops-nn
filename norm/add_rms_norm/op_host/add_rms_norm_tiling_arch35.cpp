@@ -647,6 +647,9 @@ ge::graphStatus TilingAddRmsNormRegbase(gert::TilingContext* context)
                 .c_str()),
         return ge::GRAPH_FAILED);
     uint64_t binaryAddElementMaxLen = vlfp32 * vlfp32 * NUM_2 * NUM_2;
+    auto* platformInfo = context->GetPlatformInfo();
+    const bool isArch5162 = platformInfo != nullptr &&
+                            platform_ascendc::PlatformAscendC(platformInfo).GetCurNpuArch() == Ops::Base::DAV_5162;
 
     // 空张量(reduce empty)优先: 归一化维 R==0 且外维 A>0, 只有 rstd 输出需兜底
     if (numCol == 0 && numRow > 0) {
@@ -695,8 +698,11 @@ ge::graphStatus TilingAddRmsNormRegbase(gert::TilingContext* context)
     numColAlign = CeilDiv(numCol, static_cast<uint64_t>(dataPerBlock)) * dataPerBlock;
 
     uint64_t binAddQuotient = 0;
+    // Ascend5162A：full-load 门限由 4×VL² 放宽为 UB 行驻留预算（>4×VL² 由 kernel 直累路径承接）；
+    // 其余架构维持原门限零变化。门限取 gamma 行驻留上界，避免超大 R 的字节数乘法溢出。
+    const uint64_t fullLoadGate = isArch5162 ? ubSize / curElementByte : binaryAddElementMaxLen;
     // 只在 R 可全载时计算整行 UB 用量；大 R 直接留给分块模板，避免字节数乘法溢出。
-    if (numColAlign <= binaryAddElementMaxLen) {
+    if (numColAlign <= fullLoadGate) {
         binAddQuotient = GetBinAddQuotient(numColAlign);
         uint64_t binAddBufferOneline = Ops::Base::CeilAlign(CeilDiv(binAddQuotient, vlfp32), ubfp32);
         uint64_t gammaBytes = numColAlign * curElementByte;
