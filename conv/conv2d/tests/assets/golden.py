@@ -24,6 +24,15 @@ __spec__ = {
     "conv2d_quant_process_fuse": "Conv2dQuantProcessFuseSpec",
     "conv2d_to_conv2dv2_fuse": "Conv2dToV2FuseSpec",
     "conv2d_fixpipe_to_extendconv2d_fuse": "Conv2DFixPipeToExtendFuseSpec",
+    "pad_conv2d_fuse": "PadConv2dFuseSpec",
+    "aabiasadd_conv_fuse": "AaBiasaddConvFuseSpec",
+    "aabiasadd_conv_add_rev_fuse": "AaBiasaddConvFuseSpec",
+    "aabiasadd_depthwise_biasadd_fuse": "AaDepthwiseAddFuseSpec",
+    "aabiasadd_conv3d_add_fuse": "AaConv3dAddFuseSpec",
+    "aabiasadd_conv3d_reshape_add_fuse": "AaConv3dReshapeAddFuseSpec",
+    "aconv2d_mul_fuse": "AConv2dMulFuseSpec",
+    "aconv3d_mul_fuse": "AConv3dMulFuseSpec",
+    "padv3_conv2d_fuse": "PadConv2dFuseSpec",
 }
 
 
@@ -114,6 +123,210 @@ def _to_torch_filter(filt, kwargs, filt_idx=1):
     if fmt == "HWCN":
         filt = np.transpose(filt, (3, 2, 0, 1))
     return filt
+
+
+def _prep(arr):
+    a = np.asarray(arr)
+    if a.dtype in (np.float32, np.float64):
+        return _simulate_hf32(a.astype(np.float32))
+    return a.astype(np.float32)
+
+
+def _conv2d(x, w, bias, attrs, filter_fmt=None):
+    import torch
+    import torch.nn.functional as F
+
+    if filter_fmt and str(filter_fmt).upper() == "HWCN":
+        w = np.transpose(np.asarray(w), (3, 2, 0, 1))
+
+    fmt = str(attrs.get("data_format", "NCHW")).upper()
+    strides = list(attrs.get("strides", [1, 1, 1, 1]))
+    pads = list(attrs.get("pads", [0, 0, 0, 0]))
+    dil = list(attrs.get("dilations", [1, 1, 1, 1]))
+    groups = int(attrs.get("groups", 1))
+
+    x = _prep(x)
+    w = _prep(w)
+    if fmt == "NHWC":
+        x = np.transpose(x, (0, 3, 1, 2))
+        sh, sw, dh, dw = strides[1], strides[2], dil[1], dil[2]
+    else:
+        sh, sw, dh, dw = strides[2], strides[3], dil[2], dil[3]
+
+    t_x = torch.from_numpy(np.ascontiguousarray(x)).float()
+    t_w = torch.from_numpy(np.ascontiguousarray(w)).float()
+    t_b = None
+    if bias is not None:
+        t_b = (
+            torch.from_numpy(np.ascontiguousarray(np.asarray(bias).astype("float32")))
+            .float()
+            .reshape(-1)
+        )
+    if any(pads):
+        t_x = F.pad(t_x, (pads[2], pads[3], pads[0], pads[1]))
+    y = F.conv2d(
+        t_x, t_w, bias=t_b, stride=(sh, sw), padding=0, dilation=(dh, dw), groups=groups
+    )
+    if fmt == "NHWC":
+        return np.transpose(y.numpy(), (0, 2, 3, 1))
+    return y.numpy()
+
+
+def _depthwise2d(x, w, bias, attrs, filter_fmt=None):
+    import torch
+    import torch.nn.functional as F
+
+    fmt = str(attrs.get("data_format", "NHWC")).upper()
+    strides = list(attrs.get("strides", [1, 1, 1, 1]))
+    pads = list(attrs.get("pads", [0, 0, 0, 0]))
+    dil = list(attrs.get("dilations", [1, 1, 1, 1]))
+
+    x = _prep(x)
+    w = _prep(w)
+    if filter_fmt is None:
+        filter_fmt = "HWCN" if fmt == "NHWC" else "NCHW"
+    filter_fmt = str(filter_fmt).upper()
+    if filter_fmt == "HWCN":
+        kh, kw, c, m = w.shape
+        t_w = (
+            torch.from_numpy(np.ascontiguousarray(w))
+            .float()
+            .permute(2, 3, 0, 1)
+            .reshape(-1, 1, kh, kw)
+        )
+        groups = c
+    else:
+        cin_expected = x.shape[3] if fmt == "NHWC" else x.shape[1]
+        if w.ndim == 4 and w.shape[1] == 1 and w.shape[0] == cin_expected:
+            c = int(w.shape[0])
+            t_w = (
+                torch.from_numpy(np.ascontiguousarray(w))
+                .float()
+                .reshape(c, 1, w.shape[2], w.shape[3])
+            )
+            groups = c
+        elif w.ndim == 4 and w.shape[0] == 1 and w.shape[1] == cin_expected:
+            c = int(w.shape[1])
+            t_w = torch.from_numpy(
+                np.ascontiguousarray(np.transpose(w, (1, 0, 2, 3)))
+            ).float()
+            groups = c
+        else:
+            mult, cin, kh, kw = w.shape
+            t_w = torch.from_numpy(
+                np.ascontiguousarray(
+                    np.transpose(w, (1, 0, 2, 3)).reshape(cin * mult, 1, kh, kw)
+                )
+            ).float()
+            groups = int(cin)
+    if fmt == "NHWC":
+        x = np.transpose(x, (0, 3, 1, 2))
+        sh, sw, dh, dw = strides[1], strides[2], dil[1], dil[2]
+    else:
+        sh, sw, dh, dw = strides[2], strides[3], dil[2], dil[3]
+
+    t_x = torch.from_numpy(np.ascontiguousarray(x)).float()
+    t_b = None
+    if bias is not None:
+        t_b = (
+            torch.from_numpy(np.ascontiguousarray(np.asarray(bias).astype("float32")))
+            .float()
+            .reshape(-1)
+        )
+    if any(pads):
+        t_x = F.pad(t_x, (pads[2], pads[3], pads[0], pads[1]))
+    y = F.conv2d(
+        t_x, t_w, bias=t_b, stride=(sh, sw), padding=0, dilation=(dh, dw), groups=groups
+    )
+    if fmt == "NHWC":
+        return np.transpose(y.numpy(), (0, 2, 3, 1))
+    return y.numpy()
+
+
+def _conv3d(x, w, bias, attrs, filter_fmt=None):
+    import torch
+    import torch.nn.functional as F
+
+    if filter_fmt and str(filter_fmt).upper() == "DHWCN":
+        w = np.transpose(np.asarray(w), (4, 3, 0, 1, 2))
+
+    fmt = str(attrs.get("data_format", "NCDHW")).upper()
+    strides = list(attrs.get("strides", [1, 1, 1, 1, 1]))
+    pads = list(attrs.get("pads", [0, 0, 0, 0, 0, 0]))
+    dil = list(attrs.get("dilations", [1, 1, 1, 1, 1]))
+    groups = int(attrs.get("groups", 1))
+
+    x = _prep(x)
+    w = _prep(w)
+    if fmt == "NDHWC":
+        x = np.transpose(x, (0, 4, 1, 2, 3))
+        sd, sh, sw, dd, dh, dw = (
+            strides[1],
+            strides[2],
+            strides[3],
+            dil[1],
+            dil[2],
+            dil[3],
+        )
+    else:
+        sd, sh, sw, dd, dh, dw = (
+            strides[2],
+            strides[3],
+            strides[4],
+            dil[2],
+            dil[3],
+            dil[4],
+        )
+
+    t_x = torch.from_numpy(np.ascontiguousarray(x)).float()
+    t_w = torch.from_numpy(np.ascontiguousarray(w)).float()
+    t_b = None
+    if bias is not None:
+        t_b = (
+            torch.from_numpy(np.ascontiguousarray(np.asarray(bias).astype("float32")))
+            .float()
+            .reshape(-1)
+        )
+    if any(pads):
+        t_x = F.pad(t_x, (pads[4], pads[5], pads[2], pads[3], pads[0], pads[1]))
+    y = F.conv3d(
+        t_x,
+        t_w,
+        bias=t_b,
+        stride=(sd, sh, sw),
+        padding=0,
+        dilation=(dd, dh, dw),
+        groups=groups,
+    )
+    if fmt == "NDHWC":
+        return np.transpose(y.numpy(), (0, 2, 3, 4, 1))
+    return y.numpy()
+
+
+def _add_bias(y, bias, fmt):
+    b = _f32(bias).reshape(-1)
+    if fmt == "NHWC":
+        return y + b.reshape(1, 1, 1, -1)
+    if fmt == "NDHWC":
+        return y + b.reshape(1, 1, 1, 1, -1)
+    if y.ndim == 5:
+        return y + b.reshape(1, -1, 1, 1, 1)
+    return y + b.reshape(1, -1, 1, 1)
+
+
+def _mul_scale(y, scale, fmt):
+    s = _f32(scale).reshape(-1)
+    if fmt == "NHWC":
+        return y * s.reshape(1, 1, 1, -1)
+    if fmt == "NDHWC":
+        return y * s.reshape(1, 1, 1, 1, -1)
+    if y.ndim == 5:
+        return y * s.reshape(1, -1, 1, 1, 1)
+    return y * s.reshape(1, -1, 1, 1)
+
+
+def _f32(arr):
+    return np.asarray(arr, dtype=np.float32)
 
 
 class Conv2dQuantProcessFuseSpec:
@@ -236,3 +449,119 @@ class Conv2DFixPipeToExtendFuseSpec:
             # 融合后 ExtendConv2D 仅保留 fp16 输出（int32 中间量不可作图输出）
             return [y.astype(_out_dtype(kwargs, 0))]
         return [out32, y.astype(_out_dtype(kwargs, 1))]
+
+
+class AaBiasaddConvFuseSpec:
+    tolerance = {"float32": {"standard": "close"}}
+
+    def golden(*args, **kwargs):
+        conv_attrs = _node_attrs(kwargs, 0)
+        fmts = kwargs.get("input_ori_formats") or ()
+        filter_fmt = str(fmts[1]).upper() if len(fmts) > 1 else "NCHW"
+        y = _conv2d(args[0], args[1], None, conv_attrs, filter_fmt)
+        y = _add_bias(y, args[2], str(conv_attrs.get("data_format", "NCHW")).upper())
+        return [y.astype(_out_dtype(kwargs))]
+
+
+class AaDepthwiseAddFuseSpec:
+    tolerance = {"float32": {"standard": "close"}}
+
+    def golden(*args, **kwargs):
+        conv_attrs = _node_attrs(kwargs, 0)
+        fmts = kwargs.get("input_ori_formats") or ()
+        filter_fmt = str(fmts[1]).upper() if len(fmts) > 1 else None
+        y = _depthwise2d(args[0], args[1], None, conv_attrs, filter_fmt)
+        y = _add_bias(y, args[2], str(conv_attrs.get("data_format", "NHWC")).upper())
+        return [y.astype(_out_dtype(kwargs))]
+
+
+class AConv2dMulFuseSpec:
+    tolerance = {"float32": {"standard": "close"}}
+
+    def golden(*args, **kwargs):
+        conv_attrs = _node_attrs(kwargs, 0)
+        fmts = kwargs.get("input_ori_formats") or ()
+        filter_fmt = str(fmts[1]).upper() if len(fmts) > 1 else "NCHW"
+        y = _conv2d(args[0], args[1], None, conv_attrs, filter_fmt)
+        y = _mul_scale(y, args[2], str(conv_attrs.get("data_format", "NCHW")).upper())
+        return [y.astype(_out_dtype(kwargs))]
+
+
+class AConv3dMulFuseSpec:
+    tolerance = {"float32": {"standard": "close"}}
+
+    def golden(*args, **kwargs):
+        conv_attrs = _node_attrs(kwargs, 0)
+        fmts = kwargs.get("input_ori_formats") or ()
+        filter_fmt = str(fmts[1]).upper() if len(fmts) > 1 else "NCDHW"
+        y = _conv3d(args[0], args[1], None, conv_attrs, filter_fmt)
+        y = _mul_scale(y, args[2], str(conv_attrs.get("data_format", "NCDHW")).upper())
+        return [y.astype(_out_dtype(kwargs))]
+
+
+class AaConv3dAddFuseSpec:
+    tolerance = {"float32": {"standard": "close"}}
+
+    def golden(*args, **kwargs):
+        conv_attrs = _node_attrs(kwargs, 0)
+        fmts = kwargs.get("input_ori_formats") or ()
+        filter_fmt = str(fmts[1]).upper() if len(fmts) > 1 else "NCDHW"
+        y = _conv3d(args[0], args[1], None, conv_attrs, filter_fmt)
+        y = _add_bias(y, args[2], str(conv_attrs.get("data_format", "NCDHW")).upper())
+        return [y.astype(_out_dtype(kwargs))]
+
+
+class AaConv3dReshapeAddFuseSpec:
+    tolerance = {"float32": {"standard": "close"}}
+
+    def golden(*args, **kwargs):
+        conv_attrs = _node_attrs(kwargs, 0)
+        fmts = kwargs.get("input_ori_formats") or ()
+        filter_fmt = str(fmts[1]).upper() if len(fmts) > 1 else "NCDHW"
+        y = _conv3d(args[0], args[1], None, conv_attrs, filter_fmt)
+        shape = tuple(int(v) for v in np.asarray(args[3]).reshape(-1))
+        bias = _f32(args[2]).reshape(shape)
+        return [(y + bias).astype(_out_dtype(kwargs))]
+
+
+class PadConv2dFuseSpec:
+    tolerance = {"float32": {"standard": "close"}}
+
+    def golden(*args, **kwargs):
+        x = np.asarray(args[0])
+        paddings = np.asarray(args[1]).reshape(-1, 2)
+        rest = list(args[2:])
+        cval = 0.0
+        has_cval = False
+        if rest:
+            a0 = rest[0]
+            if a0 is None:
+                rest = rest[1:]
+            else:
+                arr0 = np.asarray(a0)
+                if arr0.size == 1 and arr0.ndim <= 1:
+                    cval = float(arr0.reshape(-1)[0])
+                    has_cval = True
+                    rest = rest[1:]
+        w = rest[0] if rest else None
+        bias = rest[1] if len(rest) > 1 else None
+
+        conv_attrs = _node_attrs(kwargs, 1)
+        fmt = str(conv_attrs.get("data_format", "NCHW")).upper()
+        if fmt == "NHWC":
+            pt, pb = int(paddings[1][0]), int(paddings[1][1])
+            pl, pr = int(paddings[2][0]), int(paddings[2][1])
+        else:
+            pt, pb = int(paddings[2][0]), int(paddings[2][1])
+            pl, pr = int(paddings[3][0]), int(paddings[3][1])
+
+        x = _prep(x)
+        if fmt == "NHWC":
+            x = np.pad(x, ((0, 0), (pt, pb), (pl, pr), (0, 0)), constant_values=cval)
+        else:
+            x = np.pad(x, ((0, 0), (0, 0), (pt, pb), (pl, pr)), constant_values=cval)
+        fmts = kwargs.get("input_ori_formats") or ()
+        filter_pos = 2 + (1 if has_cval else 0)
+        filter_fmt = str(fmts[filter_pos]).upper() if len(fmts) > filter_pos else "NCHW"
+        y = _conv2d(x, w, bias, conv_attrs, filter_fmt)
+        return [y.astype(_out_dtype(kwargs))]
