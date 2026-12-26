@@ -89,7 +89,7 @@ struct SmallTraits {
 #if defined(__DAV_35_FAMILY__)
     using L0cT = int32_t;
 #else
-    using L0cT = float;
+    using L0cT = typename conv::GetDstType<FmapT_>::Type;
 #endif
     static constexpr uint32_t GK0 = static_cast<uint32_t>(C0_SIZE) / sizeof(WeightT_);
     static constexpr uint32_t GK0Fmap = static_cast<uint32_t>(C0_SIZE) / sizeof(FmapT_);

@@ -29,6 +29,10 @@ using Conv2DTilingData = Ops::NN::Conv2dV2::Conv2DTilingData;
 #include "../conv2d_v2/arch35/small_case_opt/cin_split/cin_split_pipeline.h"
 #include "../conv2d_v2/arch35/small_case_opt/fm_partload/fm_partload_pipeline.h"
 #include "../conv2d_v2/arch35/small_case_opt/weight_partload/weight_partload_pipeline.h"
+#elif defined(FORMAT_FILTER) && FORMAT_FILTER == FORMAT_NCHW
+// Small-kernel fully-loaded pipeline for the NCHW-weight key (SmallKernel=1),
+// used by the A6 aclnn flow where quant_conv2d maps to ExtendConv2D.
+#include "../conv2d_v2/arch35/small_case_opt/full_load/full_load_pipeline.h"
 #endif
 #if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 5162)
 #include "../conv2d_v2/arch51/conv2d_v2_instr_impl_arch51.h"
@@ -246,23 +250,40 @@ __global__ __aicore__ void extend_conv2d(GM_ADDR x, GM_ADDR filter, GM_ADDR bias
 #endif
     } else
 #endif
-    {
-        if constexpr (GroupType == CONV_GROUP_TYPE_NORMAL_CONV) {
-            Conv2dBase<fmapType, weightType, outputType, biasType, scaleType,
-                       Conv2DV1Param<FmapTiling, WeightTiling, L1PingPong, L0PingPong, OutputOrder, GroupType,
-                                     EnableSmallChannel, WeightUbTrans, FmapCopyMode, InnerBatch, BatchOne, NoPad,
-                                     SmallWeight, IsExtendConv2D::TRUE, output1Type, 0, ConvToL1, clipValue0Type>>
-                baseConv2d;
-            baseConv2d.RunConv2dKernel(x, filter, bias, y0, tilingData, &extendParams, user);
-        } else {
-            GroupConv2d<fmapType, weightType, outputType, biasType, scaleType,
-                        Conv2DV1Param<FmapTiling, WeightTiling, L1PingPong, L0PingPong, OutputOrder, GroupType,
-                                      EnableSmallChannel, WeightUbTrans, FmapCopyMode, InnerBatch, BatchOne, NoPad,
-                                      SmallWeight, IsExtendConv2D::TRUE, output1Type, 0, ConvToL1, clipValue0Type>>
-                groupConv2d;
-            groupConv2d.RunConv2dKernel(x, filter, bias, y0, tilingData, &extendParams);
+#if defined(FORMAT_FILTER) && FORMAT_FILTER == FORMAT_NCHW
+        // NCHW-weight small-kernel fully-loaded pipeline (SmallKernel=1): fmap and
+        // weight are both L1-resident, M-mode. Used by the A6 aclnn flow where
+        // quant_conv2d maps to ExtendConv2D; the scale (VDEQ) reaches the pipeline
+        // via ExtendParams (SetupGmTool reads ep->scale0).
+        if constexpr (SmallKernel == CONV_SMALL_KERNEL) {
+            constexpr bool isNHWCin = (fmapFormat == ConvFormat::NHWC);
+            constexpr bool isNHWCout = (outputFormat == ConvFormat::NHWC);
+            constexpr bool isHw = (OutputOrder == static_cast<int8_t>(ConvOutputOrder::HW_MODE));
+            constexpr bool oneBatch = (BatchOne == CONV_ONE_BATCH);
+            constexpr bool l0bFullLoad = (SmallWeight == CONV_WEIGHT_SMALLER_THAN_BL0);
+            small_conv::FullLoadPipeline<DTYPE_X, DTYPE_FILTER, biasType::T, DTYPE_Y0, output1Type, isNHWCin, isNHWCout,
+                                         weightFormat, isHw, InnerBatch, Conv2DTilingData, l0bFullLoad>
+                op;
+            op(tilingData, x, filter, bias, y0, &extendParams);
+        } else
+#endif
+        {
+            if constexpr (GroupType == CONV_GROUP_TYPE_NORMAL_CONV) {
+                Conv2dBase<fmapType, weightType, outputType, biasType, scaleType,
+                           Conv2DV1Param<FmapTiling, WeightTiling, L1PingPong, L0PingPong, OutputOrder, GroupType,
+                                         EnableSmallChannel, WeightUbTrans, FmapCopyMode, InnerBatch, BatchOne, NoPad,
+                                         SmallWeight, IsExtendConv2D::TRUE, output1Type, 0, ConvToL1, clipValue0Type>>
+                    baseConv2d;
+                baseConv2d.RunConv2dKernel(x, filter, bias, y0, tilingData, &extendParams, user);
+            } else {
+                GroupConv2d<fmapType, weightType, outputType, biasType, scaleType,
+                            Conv2DV1Param<FmapTiling, WeightTiling, L1PingPong, L0PingPong, OutputOrder, GroupType,
+                                          EnableSmallChannel, WeightUbTrans, FmapCopyMode, InnerBatch, BatchOne, NoPad,
+                                          SmallWeight, IsExtendConv2D::TRUE, output1Type, 0, ConvToL1, clipValue0Type>>
+                    groupConv2d;
+                groupConv2d.RunConv2dKernel(x, filter, bias, y0, tilingData, &extendParams);
+            }
         }
-    }
 
 #endif
 }

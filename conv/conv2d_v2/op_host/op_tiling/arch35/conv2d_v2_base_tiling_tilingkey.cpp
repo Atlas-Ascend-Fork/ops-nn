@@ -326,9 +326,24 @@ uint64_t Conv2dBaseTiling::GetSmallKernelVal()
     // Kernel side only implements NCHW weight for the non-NZ small-kernel path,
     // so fmap format must be NCHW to keep tiling/kernel consistent.
     // no support get_singleCoreBatch > 1 smallkernel tiling key
-    bool dtypeOk = (descInfo_.fMapDtype == ge::DataType::DT_FLOAT16 || descInfo_.fMapDtype == ge::DataType::DT_BF16 ||
-                    descInfo_.fMapDtype == ge::DataType::DT_FLOAT);
-    if (flagInfo_.mSplitModeFlag && descInfo_.fMapFormat == ge::FORMAT_NCHW && paramInfo_.nodeType == "Conv2DV2" &&
+    // On 920-arch the aclnn flow maps quant_conv2d to ExtendConv2D; admit the
+    // NCHW INT8*INT8 -> FP16 combo into the fully-loaded small-kernel template
+    // (fp16 inputs are already covered by the generic branch above).
+    bool opTypeOk = paramInfo_.nodeType == "Conv2DV2" || paramInfo_.nodeType == "ExtendConv2D";
+    // ExtendConv2D low-precision combos: INT8*INT8 -> FP16; HIF8/FP8E4M3 ->
+    // FP16/BF16/FP32 or the matching low-precision output. NCHW low-precision
+    // small kernel is gated to 920-arch for now.
+    bool lowPrecisionOutOk = descInfo_.outDtype == ge::DataType::DT_FLOAT16 ||
+                             descInfo_.outDtype == ge::DataType::DT_BF16 ||
+                             descInfo_.outDtype == ge::DataType::DT_FLOAT || descInfo_.outDtype == descInfo_.fMapDtype;
+    bool extendDtypeOk = flagInfo_.extendConvFlag && IsDAV920Arch(opInfo_->npuArch) && lowPrecisionOutOk &&
+                         ((descInfo_.fMapDtype == ge::DataType::DT_INT8 &&
+                           descInfo_.outDtype == ge::DataType::DT_FLOAT16) ||
+                          descInfo_.fMapDtype == ge::DataType::DT_HIFLOAT8 ||
+                          descInfo_.fMapDtype == ge::DataType::DT_FLOAT8_E4M3FN);
+    bool dtypeOk = descInfo_.fMapDtype == ge::DataType::DT_FLOAT16 || descInfo_.fMapDtype == ge::DataType::DT_BF16 ||
+                   descInfo_.fMapDtype == ge::DataType::DT_FLOAT || extendDtypeOk;
+    if (flagInfo_.mSplitModeFlag && descInfo_.fMapFormat == ge::FORMAT_NCHW && opTypeOk &&
         flagInfo_.convGroupType == ConvGroupType::NORMAL_CONV && dtypeOk &&
         descInfo_.fMapDtype == descInfo_.weightDtype && tilingData_.get_singleCoreBatch() == 1 &&
         tilingData_.get_nL0() == tilingData_.get_nBL1()) {

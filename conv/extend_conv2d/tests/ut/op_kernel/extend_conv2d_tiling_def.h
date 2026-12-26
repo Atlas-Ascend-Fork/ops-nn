@@ -20,6 +20,13 @@
 #include "kernel_operator.h"
 #include "kernel_tiling/kernel_tiling.h"
 
+// conv_common_func_arch35.h (pulled in via conv2d_v2.h) uses float16_t; the
+// device build gets it from the ccec environment, the CPU-UT build needs it
+// here (same workaround as conv2d_v2_tiling_def.h).
+#if defined(ASCENDC_CPU_DEBUG)
+typedef half float16_t;
+#endif
+
 #define __forceinline__
 #define FORMAT_X FORMAT_NCHW
 #define FORMAT_FILTER FORMAT_NCHW

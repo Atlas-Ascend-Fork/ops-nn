@@ -30,6 +30,7 @@
 #include "test_cube_util.h"
 #include "../../../../common/op_host/op_tiling/arch35/conv_base_utils.h"
 #include "../../../../common/op_host/op_tiling/arch35/conv_base.h"
+#include "../../../../conv2d_v2/op_host/op_tiling/arch35/conv2d_v2_base_tiling.h"
 
 using namespace std;
 using namespace ge;
@@ -929,7 +930,8 @@ void ExtendConv2DTestCase(vector<int64_t> fmShape, vector<int64_t> weightShape, 
                           bool isHasReluWeight1 = false, bool isHasClipValue0 = false, bool isHasClipValue1 = false,
                           bool enableRelu0 = false, bool enableRelu1 = false, bool dualOutput = false,
                           bool enableHf32Mode = false, uint32_t groups = 1, string padMode = "SPECIFIC",
-                          uint8_t errorCaseStatus = 0, string format = "NCHW", string round_mode = "rint")
+                          uint8_t errorCaseStatus = 0, string format = "NCHW", string round_mode = "rint",
+                          string npuArch = "3510", uint64_t* outKey = nullptr)
 {
     bool hasBias = isHasBias == 1;
     bool hasScale = isHasScale0 == 1;
@@ -1036,7 +1038,7 @@ void ExtendConv2DTestCase(vector<int64_t> fmShape, vector<int64_t> weightShape, 
     map<string, string> aicore_spec;
     map<string, string> intrinsics;
     GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
-    map<string, string> soc_version_infos = {{"NpuArch", "3510"}};
+    map<string, string> soc_version_infos = {{"NpuArch", npuArch}};
     aicore_spec.insert({"fb0_size", "4096"});
     fe::PlatFormInfos platform_info;
     platform_info.Init();
@@ -1159,6 +1161,9 @@ void ExtendConv2DTestCase(vector<int64_t> fmShape, vector<int64_t> weightShape, 
     auto buf = (TilingParam*)tiling_context->GetRawTilingData()->GetData();
     TilingParam tilingParam = *buf;
     uint64_t tilingKey = tiling_context->GetTilingKey();
+    if (outKey != nullptr) {
+        *outKey = tilingKey;
+    }
     EXPECT_LE(tilingParam.batchDim * tilingParam.hoDim * tilingParam.nDim * tilingParam.groupDim, AICORE_NUM);
     EXPECT_GE(tilingParam.batchDim, 1);
     EXPECT_GE(tilingParam.hoDim, 1);
@@ -1798,4 +1803,51 @@ TEST_F(ExtendConv2dTiling, run_ExtendConv2D_case_a16w8_multibatch_weight_partloa
     // kBL1 == ci (weight K full) or drive biasFullLoadFlag to 0, so the gate
     // legitimately falls back to the base kernel.
     RunA16W8WeightPartloadCase({64, 512, 7, 7, 4096, 3, 3, 1, 1, 1, 1, 1, 1, true}, "a16w8_mb_k_split_small_spatial");
+}
+
+// On 920-arch the aclnn flow maps quant_conv2d to ExtendConv2D: the NCHW
+// low-precision combos with fully-loaded A1/B1 in M mode must hit the
+// fully-loaded small-kernel template (tiling key bit21-22 == CONV_SMALL_KERNEL).
+TEST_F(ExtendConv2dTiling, run_ExtendConv2D_int8_small_kernel_fully_loaded_920)
+{
+    optiling::conv_ops_tiling::Conv2dTilingCache::GetInstance().SetSocVersion(
+        NpuArch::DAV_RESV, optiling::conv_ops_tiling::ConvTilingParseInfo());
+    uint64_t key = 0;
+    ExtendConv2DTestCase({1, 64, 8, 8}, {64, 3, 3}, {1, 1, 1, 1}, {1, 1}, {1, 1}, ge::DT_INT8, ge::DT_FLOAT16,
+                         ge::DT_FLOAT16,      // inDataType, out0DataType, out1DataType
+                         true, true, false,   // isHasBias, isHasScale0, isHasScale1
+                         false, false,        // isHasReluWeight0, isHasReluWeight1
+                         false, false,        // isHasClipValue0, isHasClipValue1
+                         false, false, false, // enableRelu0, enableRelu1, dualOutput
+                         false, 1,            // enableHf32Mode, groups
+                         "SPECIFIC", 0, "NCHW", "rint", "9201", &key);
+    EXPECT_EQ(key & (0x3UL << 21), 1UL << 21)
+        << "ExtendConv2D INT8 with fully-loaded A1/B1 on 920-arch is expected to hit the small-kernel template, key: "
+        << key;
+}
+
+TEST_F(ExtendConv2dTiling, run_ExtendConv2D_hif8_small_kernel_fully_loaded_920)
+{
+    optiling::conv_ops_tiling::Conv2dTilingCache::GetInstance().SetSocVersion(
+        NpuArch::DAV_RESV, optiling::conv_ops_tiling::ConvTilingParseInfo());
+    uint64_t key = 0;
+    ExtendConv2DTestCase({1, 64, 8, 8}, {64, 3, 3}, {1, 1, 1, 1}, {1, 1}, {1, 1}, ge::DT_HIFLOAT8, ge::DT_FLOAT16,
+                         ge::DT_FLOAT16, true, true, false, false, false, false, false, false, false, false, false, 1,
+                         "SPECIFIC", 0, "NCHW", "rint", "9201", &key);
+    EXPECT_EQ(key & (0x3UL << 21), 1UL << 21)
+        << "ExtendConv2D HIF8 with fully-loaded A1/B1 on 920-arch is expected to hit the small-kernel template, key: "
+        << key;
+}
+
+TEST_F(ExtendConv2dTiling, run_ExtendConv2D_fp8_small_kernel_fully_loaded_920)
+{
+    optiling::conv_ops_tiling::Conv2dTilingCache::GetInstance().SetSocVersion(
+        NpuArch::DAV_RESV, optiling::conv_ops_tiling::ConvTilingParseInfo());
+    uint64_t key = 0;
+    ExtendConv2DTestCase({1, 64, 8, 8}, {64, 3, 3}, {1, 1, 1, 1}, {1, 1}, {1, 1}, ge::DT_FLOAT8_E4M3FN,
+                         ge::DT_FLOAT8_E4M3FN, ge::DT_FLOAT8_E4M3FN, true, true, false, false, false, false, false,
+                         false, false, false, false, 1, "SPECIFIC", 0, "NCHW", "rint", "9201", &key);
+    EXPECT_EQ(key & (0x3UL << 21), 1UL << 21)
+        << "ExtendConv2D FP8 with fully-loaded A1/B1 on 920-arch is expected to hit the small-kernel template, key: "
+        << key;
 }

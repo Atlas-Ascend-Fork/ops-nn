@@ -631,8 +631,31 @@ struct CopyOutTool {
     }
 
     template <typename OutputT, uint64_t FixpipeIdx>
-    __aicore__ inline QuantMode_t GetQuantPreFp32() const
+    __aicore__ inline QuantMode_t GetQuantPreFp32(const TilingData& tiling) const
     {
+        using FmapT = typename BlockCtx::FmapT;
+        // hif8/fp8 inputs: the fixpipe pre-quant (PRE) variants carry the
+        // fp32->output conversion plus the vector/scalar quant scale hook, so
+        // every output type needs the PRE form (mirrors base conv
+        // GetQuantPreHif8Fp8).
+        if constexpr (AscendC::IsSameType<FmapT, hifloat8_t>::value ||
+                      AscendC::IsSameType<FmapT, fp8_e4m3fn_t>::value) {
+            bool isVectorQuant = (FixpipeIdx == 0) ?
+                                     (tiling.quantMode0 == static_cast<uint8_t>(QuantModeType::VECTOR_QUANT)) :
+                                     (tiling.quantMode1 == static_cast<uint8_t>(QuantModeType::VECTOR_QUANT));
+            if constexpr (AscendC::IsSameType<OutputT, float>::value) {
+                return isVectorQuant ? QuantMode_t::VQF322F32_PRE : QuantMode_t::QF322F32_PRE;
+            } else if constexpr (AscendC::IsSameType<OutputT, half>::value) {
+                return isVectorQuant ? QuantMode_t::VQF322F16_PRE : QuantMode_t::QF322F16_PRE;
+            } else if constexpr (AscendC::IsSameType<OutputT, bfloat16_t>::value) {
+                return isVectorQuant ? QuantMode_t::VQF322BF16_PRE : QuantMode_t::QF322BF16_PRE;
+            } else if constexpr (AscendC::IsSameType<OutputT, hifloat8_t>::value) {
+                return isVectorQuant ? QuantMode_t::VQF322HIF8_PRE : QuantMode_t::QF322HIF8_PRE;
+            } else if constexpr (AscendC::IsSameType<OutputT, fp8_e4m3fn_t>::value) {
+                return isVectorQuant ? QuantMode_t::VQF322FP8_PRE : QuantMode_t::QF322FP8_PRE;
+            }
+            return QuantMode_t::F322F16;
+        }
         if constexpr (AscendC::IsSameType<OutputT, float>::value) {
             return QuantMode_t::NoQuant;
         } else if constexpr (AscendC::IsSameType<OutputT, bfloat16_t>::value) {
@@ -682,7 +705,7 @@ struct CopyOutTool {
         fixpipeParams.srcStride = curMAlign;
         fixpipeParams.reluEn = reluMode != 0;
         if constexpr (AscendC::IsSameType<L0cT, float>::value) {
-            fixpipeParams.quantPre = GetQuantPreFp32<OutputT, FixpipeIdx>();
+            fixpipeParams.quantPre = GetQuantPreFp32<OutputT, FixpipeIdx>(tiling);
         } else {
             fixpipeParams.quantPre = GetQuantPreInt32<OutputT, FixpipeIdx>(tiling);
         }
@@ -719,7 +742,7 @@ struct CopyOutTool {
             LocalTensor<float> reluWeightL1(TPosition::A1, reluWeightL1OffBytes, tiling.singleCoreCo);
             fixpipeParams.vectorRelu = reluWeightL1[nOff].GetPhyAddr();
         }
-
+#endif
         if (quantMode == static_cast<uint8_t>(QuantModeType::VECTOR_QUANT)) {
             LocalTensor<uint64_t> scaleL1(TPosition::A1, scaleL1OffBytes, tiling.singleCoreCo);
             if constexpr (Layout == CO2Layout::ROW_MAJOR) {
@@ -729,13 +752,16 @@ struct CopyOutTool {
             }
         } else if (quantMode == static_cast<uint8_t>(QuantModeType::SCALAR_QUANT)) {
             fixpipeParams.deqScalar = IsOutput0 ? scale0Gm.GetValue(0) : scale1Gm.GetValue(0);
+#if defined(__DAV_35_FAMILY__)
             if constexpr (AscendC::IsSameType<typename BlockCtx::WeightT, half>::value) {
                 if constexpr (Layout == CO2Layout::ROW_MAJOR) {
                     Fixpipe<OutputT, L0cT, CFG_ROW_MAJOR_FIXED_POINT>(outputGm[outOff], cl0, fixpipeParams);
                 } else {
                     Fixpipe<OutputT, L0cT, CFG_COLUMN_MAJOR_FIXED_POINT>(outputGm[outOff], cl0, fixpipeParams);
                 }
-            } else {
+            } else
+#endif
+            {
                 if constexpr (Layout == CO2Layout::ROW_MAJOR) {
                     Fixpipe<OutputT, L0cT, CFG_ROW_MAJOR>(outputGm[outOff], cl0, fixpipeParams);
                 } else {
@@ -744,20 +770,20 @@ struct CopyOutTool {
             }
         } else {
             fixpipeParams.deqScalar = FLOAT_ONE_FIXED_POINT;
+#if defined(__DAV_35_FAMILY__)
             if constexpr (Layout == CO2Layout::ROW_MAJOR) {
                 Fixpipe<OutputT, L0cT, CFG_ROW_MAJOR_FIXED_POINT>(outputGm[outOff], cl0, fixpipeParams);
             } else {
                 Fixpipe<OutputT, L0cT, CFG_COLUMN_MAJOR_FIXED_POINT>(outputGm[outOff], cl0, fixpipeParams);
             }
-        }
 #else
-        fixpipeParams.deqScalar = FLOAT_ONE_FIXED_POINT;
-        if constexpr (Layout == CO2Layout::ROW_MAJOR) {
-            Fixpipe<OutputT, L0cT, CFG_ROW_MAJOR>(outputGm[outOff], cl0, fixpipeParams);
-        } else {
-            Fixpipe<OutputT, L0cT, CFG_COLUMN_MAJOR>(outputGm[outOff], cl0, fixpipeParams);
-        }
+            if constexpr (Layout == CO2Layout::ROW_MAJOR) {
+                Fixpipe<OutputT, L0cT, CFG_ROW_MAJOR>(outputGm[outOff], cl0, fixpipeParams);
+            } else {
+                Fixpipe<OutputT, L0cT, CFG_COLUMN_MAJOR>(outputGm[outOff], cl0, fixpipeParams);
+            }
 #endif
+        }
     }
 };
 

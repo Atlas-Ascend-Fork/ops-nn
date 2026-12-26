@@ -124,7 +124,7 @@ struct CopyOutInnerBatchTool : CopyOutTool<BlockCtx, TilingData> {
         fixpipeParams.srcStride = curMAlign;
         fixpipeParams.reluEn = reluMode != 0;
         if constexpr (AscendC::IsSameType<L0cT, float>::value) {
-            fixpipeParams.quantPre = this->template GetQuantPreFp32<OutputT, FixpipeIdx>();
+            fixpipeParams.quantPre = this->template GetQuantPreFp32<OutputT, FixpipeIdx>(tiling);
         } else {
             fixpipeParams.quantPre = this->template GetQuantPreInt32<OutputT, FixpipeIdx>(tiling);
         }
