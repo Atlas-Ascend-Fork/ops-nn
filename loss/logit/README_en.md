@@ -72,8 +72,8 @@ English | [简体中文](./README.md)
     <tr>
       <td>out</td>
       <td>Output</td>
-      <td>y in the formula.</td>
-      <td>BFLOAT16, FLOAT16, FLOAT, INT16, INT8, UINT8</td>
+      <td>Output y in the formula. When input is INT16, INT8, or UINT8, out is FLOAT; in other cases, out has the same data type as input.</td>
+      <td>BFLOAT16, FLOAT16, FLOAT</td>
       <td>ND</td>
     </tr>
   </tbody></table>

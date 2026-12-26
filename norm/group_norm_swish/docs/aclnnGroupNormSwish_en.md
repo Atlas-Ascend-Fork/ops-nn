@@ -22,6 +22,8 @@
 <!-- npu="910" id6 -->
 - <term>Atlas training products</term>: Not supported
 <!-- end id6 -->
+- <term>KirinX90 processor series products</term>: Supported
+- <term>Kirin9030 processor series products</term>: Supported
 
 ## Function
 
@@ -337,6 +339,7 @@ aclnnStatus aclnnGroupNormSwish(
 
 - Data Format
   - Use the ND format as specified in the parameter table. This API does not guarantee to return an error for all non-ND format input parameters. A successful return does not mean that the format is supported.
+- <term>KirinX90 processor series products</term> and <term>Kirin9030 processor series products</term>: the data types of all inputs and outputs do not support BFLOAT16.
 - Deterministic computation
   - aclnnGroupNormSwish defaults to a deterministic implementation.
 

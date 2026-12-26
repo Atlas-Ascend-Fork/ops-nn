@@ -23,6 +23,8 @@
 <!-- npu="910" id6 -->
 - <term>Atlas训练系列产品</term>：不支持
 <!-- end id6 -->
+- <term>KirinX90处理器系列产品</term>：支持
+- <term>Kirin9030处理器系列产品</term>：支持
 
 ## 功能说明
 
@@ -338,6 +340,7 @@ aclnnStatus aclnnGroupNormSwish(
 
 - 数据格式
   - 请按参数表使用ND格式。本接口不承诺对所有非ND格式入参返回错误，返回成功不代表该格式受支持。
+- <term>KirinX90处理器系列产品</term>、<term>Kirin9030处理器系列产品</term>：所有输入、输出的数据类型不支持BFLOAT16。
 - 确定性计算
   - aclnnGroupNormSwish默认确定性实现。
 
