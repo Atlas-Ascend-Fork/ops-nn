@@ -300,7 +300,7 @@ aclnnStatus aclnnQuantMaxV2(
       </tr>
       <tr>
         <td rowspan="12">ACLNN_ERR_PARAM_INVALID</td>
-        <td>161002</td>
+        <td rowspan="12">161002</td>
         <td>The data type of <code>x</code> or <code>amaxOut</code> is not in the supported range.</td>
       </tr>
       <tr>
