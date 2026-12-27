@@ -272,14 +272,17 @@ static const auto _inst_tqp2 = []() {
 // 错误码用例公共入口: 沿用原用例的 faker 搭建, 支持覆盖 round_mode、scale 原始形状与 tiling 容量
 static ge::graphStatus RunTqp2TilingCase(int64_t roundMode, const gert::Shape& scaleOriShape, size_t tilingCap,
                                          const gert::Shape& offsetOriShape = gert::Shape({8}), bool hasOffset = true,
-                                         bool supportGrouped = false, uint32_t* scaleLength = nullptr)
+                                         bool supportGrouped = false, uint32_t* scaleLength = nullptr,
+                                         uint32_t* blockDim = nullptr, uint32_t vectorCoreCnt = 48U,
+                                         uint32_t cubeCoreCnt = 24U)
 {
     gert::StorageShape scaleShape;
     gert::StorageShape offsetShape;
     gert::StorageShape outputShape;
     scaleShape.MutableStorageShape() = scaleOriShape;
     offsetShape.MutableStorageShape() = offsetOriShape;
-    outputShape.MutableStorageShape() = scaleOriShape;
+    const bool useOffsetOut = hasOffset && (offsetOriShape.GetShapeSize() > scaleOriShape.GetShapeSize());
+    outputShape.MutableStorageShape() = useOffsetOut ? offsetOriShape : scaleOriShape;
     scaleShape.MutableOriginShape() = scaleOriShape;
     offsetShape.MutableOriginShape() = offsetShape.MutableStorageShape();
     outputShape.MutableOriginShape() = outputShape.MutableStorageShape();
@@ -287,14 +290,14 @@ static ge::graphStatus RunTqp2TilingCase(int64_t roundMode, const gert::Shape& s
     map<string, string> socInfos;
     map<string, string> aicoreSpec;
     map<string, string> intrinsics;
-    string compileInfoStr = R"({
-        "hardware_info": {"BT_SIZE": 1024, "load3d_constraints": "0",
-                          "Intrinsic_fix_pipe_l0c2out": true, "Intrinsic_data_move_l12ub": true,
-                          "Intrinsic_data_move_l0c2ub": true, "Intrinsic_data_move_out2l1_nd2nz": false,
-                          "UB_SIZE": 196352, "L2_SIZE": 33554432, "L1_SIZE": 524032,
-                          "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072, "CORE_NUM": 24,
-                          "cube_core_cnt": 24, "vector_core_cnt": 48, "core_type_list": "CubeCore,VectorCore"}
-                          })";
+    string compileInfoStr = std::string(R"({"hardware_info": {"BT_SIZE": 1024, "load3d_constraints": "0", )") +
+                            R"("Intrinsic_fix_pipe_l0c2out": true, "Intrinsic_data_move_l12ub": true, )" +
+                            R"("Intrinsic_data_move_l0c2ub": true, "Intrinsic_data_move_out2l1_nd2nz": false, )" +
+                            R"("UB_SIZE": 196352, "L2_SIZE": 33554432, "L1_SIZE": 524032, )" +
+                            R"("L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072, "CORE_NUM": )" +
+                            std::to_string(cubeCoreCnt) + R"(, "cube_core_cnt": )" + std::to_string(cubeCoreCnt) +
+                            R"(, "vector_core_cnt": )" + std::to_string(vectorCoreCnt) +
+                            R"(, "core_type_list": "CubeCore,VectorCore"}})";
     GetPlatFormInfos(compileInfoStr.c_str(), socInfos, aicoreSpec, intrinsics);
 
     fe::PlatFormInfos platformInfo;
@@ -338,6 +341,9 @@ static ge::graphStatus RunTqp2TilingCase(int64_t roundMode, const gert::Shape& s
     const auto status = opImpl->tiling(tilingContext);
     if (status == ge::GRAPH_SUCCESS && scaleLength != nullptr) {
         *scaleLength = *reinterpret_cast<const uint32_t*>(tilingContext->GetRawTilingData()->GetData());
+    }
+    if (status == ge::GRAPH_SUCCESS && blockDim != nullptr) {
+        *blockDim = tilingContext->GetBlockDim();
     }
     return status;
 }
@@ -409,4 +415,45 @@ TEST_F(TestTransQuantParamV2Tiling, element_count_boundaries)
         EXPECT_EQ(RunTqp2TilingCase(0, shape, 4096, {}, false, true), ge::GRAPH_FAILED);
     }
     EXPECT_EQ(RunTqp2TilingCase(0, gert::Shape({1}), 4096, gert::Shape({4294967296LL}), true, true), ge::GRAPH_FAILED);
+}
+
+TEST_F(TestTransQuantParamV2Tiling, multicore_block_dim_scaling)
+{
+    uint32_t blockDim = 0;
+    EXPECT_EQ(RunTqp2TilingCase(0, gert::Shape({8}), 4096, gert::Shape({8}), true, false, nullptr, &blockDim),
+              ge::GRAPH_SUCCESS);
+    EXPECT_EQ(blockDim, 1U);
+    EXPECT_EQ(RunTqp2TilingCase(0, gert::Shape({255}), 4096, gert::Shape({255}), true, false, nullptr, &blockDim),
+              ge::GRAPH_SUCCESS);
+    EXPECT_EQ(blockDim, 1U);
+    EXPECT_EQ(RunTqp2TilingCase(0, gert::Shape({256}), 4096, gert::Shape({256}), true, false, nullptr, &blockDim),
+              ge::GRAPH_SUCCESS);
+    EXPECT_EQ(blockDim, 1U);
+    EXPECT_EQ(RunTqp2TilingCase(0, gert::Shape({511}), 4096, gert::Shape({511}), true, false, nullptr, &blockDim),
+              ge::GRAPH_SUCCESS);
+    EXPECT_EQ(blockDim, 1U);
+    EXPECT_EQ(RunTqp2TilingCase(0, gert::Shape({512}), 4096, gert::Shape({512}), true, false, nullptr, &blockDim),
+              ge::GRAPH_SUCCESS);
+    EXPECT_EQ(blockDim, 2U);
+    EXPECT_EQ(RunTqp2TilingCase(0, gert::Shape({8193}), 4096, gert::Shape({8193}), true, false, nullptr, &blockDim),
+              ge::GRAPH_SUCCESS);
+    EXPECT_EQ(blockDim, 32U);
+    EXPECT_EQ(RunTqp2TilingCase(0, gert::Shape({1}), 4096, gert::Shape({1, 8193}), true, false, nullptr, &blockDim),
+              ge::GRAPH_SUCCESS);
+    EXPECT_EQ(blockDim, 32U);
+    EXPECT_EQ(RunTqp2TilingCase(0, gert::Shape({8193}), 4096, gert::Shape({8}), false, false, nullptr, &blockDim),
+              ge::GRAPH_SUCCESS);
+    EXPECT_EQ(blockDim, 32U);
+    EXPECT_EQ(RunTqp2TilingCase(0, gert::Shape({65536}), 4096, gert::Shape({65536}), true, false, nullptr, &blockDim),
+              ge::GRAPH_SUCCESS);
+    EXPECT_EQ(blockDim, 48U);
+    // Fallback to AIC core count when AIV count is 0, and to 1 when both are 0.
+    EXPECT_EQ(
+        RunTqp2TilingCase(0, gert::Shape({65536}), 4096, gert::Shape({65536}), true, false, nullptr, &blockDim, 0, 8),
+        ge::GRAPH_SUCCESS);
+    EXPECT_EQ(blockDim, 8U);
+    EXPECT_EQ(
+        RunTqp2TilingCase(0, gert::Shape({65536}), 4096, gert::Shape({65536}), true, false, nullptr, &blockDim, 0, 0),
+        ge::GRAPH_SUCCESS);
+    EXPECT_EQ(blockDim, 1U);
 }

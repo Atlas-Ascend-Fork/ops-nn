@@ -12,6 +12,7 @@
  * \file trans_quant_param_v2_tiling.cpp
  * \brief
  */
+#include <algorithm>
 #include "trans_quant_param_v2_tiling.h"
 #include "trans_quant_param_v2_shape_utils.h"
 
@@ -113,7 +114,15 @@ static ge::graphStatus TilingFunc(gert::TilingContext* context)
                                        "GetWorkspaceSizes returned null; check the TilingContext construction"),
                 return ge::GRAPH_FAILED);
     workspace[0] = ascendcPlatform.GetLibApiWorkSpaceSize();
-    context->SetBlockDim(1);
+    constexpr uint32_t MIN_ELEMS_PER_CORE = 256U;
+    uint32_t totalLength = std::max(scaleLength, offsetLength);
+    uint32_t coreNum = ascendcPlatform.GetCoreNumAiv();
+    if (coreNum == 0U) {
+        coreNum = ascendcPlatform.GetCoreNumAic();
+    }
+    uint32_t maxCores = std::max(1U, totalLength / MIN_ELEMS_PER_CORE);
+    uint32_t blockDim = (coreNum > 0U) ? std::min(coreNum, maxCores) : 1U;
+    context->SetBlockDim(blockDim);
     context->GetRawTilingData()->SetDataSize(tiling.GetDataSize());
     return ge::GRAPH_SUCCESS;
 }

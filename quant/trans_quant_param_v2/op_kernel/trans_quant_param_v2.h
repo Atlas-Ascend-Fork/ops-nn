@@ -24,8 +24,11 @@ constexpr uint64_t DEQ_SCALE_MUL = 0xFFFFE000;
 constexpr uint64_t QUANT_SCALE = 0x1ULL << 46;
 constexpr uint64_t QUANT_MASK_0 = 0x1FFULL;
 constexpr int32_t UB_ALIGN_SIZE = 32;
+constexpr uint32_t VEC_REPEAT_BYTES = 256U;
 constexpr int32_t OFFSET_DEVIATION = 37;
-constexpr int32_t SPLIT_SIZE = 65536;
+constexpr uint32_t BLOCK_ALIGN_ELEMS = 8U;
+constexpr uint32_t CHUNK_ELEMS = 4096U;
+constexpr uint32_t RES_BUFFER_NUM = 2U;
 constexpr int32_t MAX_INT9 = 255;
 constexpr int32_t MIN_INT9 = -256;
 constexpr int32_t FP19_SIGN_SHIFT = 18;
@@ -46,7 +49,7 @@ __aicore__ inline constexpr bool IsDataCopyPadSupport()
 }
 
 template <bool forAtomicAdd = false, typename T>
-__aicore__ inline void SafeDataCopy(const AscendC::GlobalTensor<T>& dstGlobal, const AscendC::LocalTensor<T>& srcLocal,
+__aicore__ inline void SafeDataCopy(AscendC::GlobalTensor<T> dstGlobal, const AscendC::LocalTensor<T>& srcLocal,
                                     const int64_t& calCount, bool recoverUbTailFormat = false)
 {
     constexpr int typeSize = sizeof(T);                                // 元素字节数
@@ -62,13 +65,18 @@ __aicore__ inline void SafeDataCopy(const AscendC::GlobalTensor<T>& dstGlobal, c
         } else { // 如果既不支持DataCopyPad也不对齐则地址回退拷贝
             const int numAlignedBlocks = calCount / numElemsPerBlock * numElemsPerBlock; // 对齐部分
             if (calCount * typeSize < AscendC::ONE_BLK_SIZE) {
-                DataCopy(dstGlobal, srcLocal, numElemsPerBlock);
-                return; // 此处依然有内存踩踏
+                for (int64_t idx = 0; idx < calCount; ++idx) {
+                    dstGlobal.SetValue(idx, srcLocal.GetValue(idx));
+                }
+                AscendC::PipeBarrier<PIPE_ALL>();
+                AscendC::DataCacheCleanAndInvalid<T, AscendC::CacheLine::ENTIRE_DATA_CACHE>(dstGlobal);
+                return;
             }
             DataCopy(dstGlobal, srcLocal, numAlignedBlocks);
-            event_t eventID = static_cast<event_t>(GetTPipePtr()->FetchEventID(AscendC::HardEvent::MTE3_S));
-            AscendC::SetFlag<AscendC::HardEvent::MTE3_S>(eventID);
-            AscendC::WaitFlag<AscendC::HardEvent::MTE3_S>(eventID);
+            event_t mte3ToSId = static_cast<event_t>(GetTPipePtr()->AllocEventID<AscendC::HardEvent::MTE3_S>());
+            AscendC::SetFlag<AscendC::HardEvent::MTE3_S>(mte3ToSId);
+            AscendC::WaitFlag<AscendC::HardEvent::MTE3_S>(mte3ToSId);
+            GetTPipePtr()->ReleaseEventID<AscendC::HardEvent::MTE3_S>(mte3ToSId);
             const int rollbackEleCount = calCount - numAlignedBlocks;          // 计算需要回退处理byte数
             const size_t rollbackDstIdx = numAlignedBlocks - numElemsPerBlock; // 操作回退的block元素索引
             const size_t rollbackSrcIdx = rollbackDstIdx + rollbackEleCount;   // 回退来源元素索引
@@ -85,16 +93,22 @@ __aicore__ inline void SafeDataCopy(const AscendC::GlobalTensor<T>& dstGlobal, c
                 for (int i = setZeroEleCount; i < numElemsPerBlock; ++i) { // 将整个非对齐的尾块复制填充到前一个block中
                     srcLocal.SetValue((rollbackDstIdx + i), srcLocal.GetValue(rollbackSrcIdx + i)); // 重造local buf
                 }
-                DataCopy(dstGlobal[calCount - numElemsPerBlock], srcLocal[rollbackDstIdx], numElemsPerBlock);
-                return; // AtomicAdd模式下 暂不支持recoverUbTailFormat，待后续扩展支持
             }
+            event_t sToMte3Id = static_cast<event_t>(GetTPipePtr()->AllocEventID<AscendC::HardEvent::S_MTE3>());
+            AscendC::SetFlag<AscendC::HardEvent::S_MTE3>(sToMte3Id);
+            AscendC::WaitFlag<AscendC::HardEvent::S_MTE3>(sToMte3Id);
+            GetTPipePtr()->ReleaseEventID<AscendC::HardEvent::S_MTE3>(sToMte3Id);
             DataCopy(dstGlobal[calCount - numElemsPerBlock], srcLocal[rollbackDstIdx], numElemsPerBlock);
-            if (recoverUbTailFormat) { // 还原回滚现场
-                event_t eventID = static_cast<event_t>(GetTPipePtr()->FetchEventID(AscendC::HardEvent::MTE3_MTE2));
-                AscendC::SetFlag<AscendC::HardEvent::MTE3_MTE2>(eventID);
-                AscendC::WaitFlag<AscendC::HardEvent::MTE3_MTE2>(eventID);
-                DataCopy(srcLocal[rollbackDstIdx], dstGlobal[rollbackDstIdx],
-                         numElemsPerBlock); // 还原用于回退的block内容
+            if constexpr (!forAtomicAdd) {
+                if (recoverUbTailFormat) { // 还原回滚现场
+                    event_t mte3ToMte2Id = static_cast<event_t>(
+                        GetTPipePtr()->AllocEventID<AscendC::HardEvent::MTE3_MTE2>());
+                    AscendC::SetFlag<AscendC::HardEvent::MTE3_MTE2>(mte3ToMte2Id);
+                    AscendC::WaitFlag<AscendC::HardEvent::MTE3_MTE2>(mte3ToMte2Id);
+                    GetTPipePtr()->ReleaseEventID<AscendC::HardEvent::MTE3_MTE2>(mte3ToMte2Id);
+                    DataCopy(srcLocal[rollbackDstIdx], dstGlobal[rollbackDstIdx],
+                             numElemsPerBlock); // 还原用于回退的block内容
+                }
             }
         }
     }
@@ -113,9 +127,9 @@ public:
         offsetLength_ = tilingData->offsetLength;
         roundMode_ = tilingData->roundMode;
         // init global buffer
-        scaleGm_.SetGlobalBuffer((__gm__ float*)scale);
+        scaleU32Gm_.SetGlobalBuffer((__gm__ uint32_t*)scale);
         offsetGm_.SetGlobalBuffer((__gm__ float*)offset);
-        yGm_.SetGlobalBuffer((__gm__ uint64_t*)y);
+        yGm_.SetGlobalBuffer((__gm__ uint32_t*)y);
         pipe_ = tPipe;
     }
 
@@ -126,66 +140,291 @@ public:
         if ASCEND_IS_AIC {
             return;
         }
-        if (GetBlockIdx() > 0) {
+        uint32_t totalLength = Max<uint32_t>(scaleLength_, offsetLength_);
+        if (totalLength == 0U) {
             return;
         }
-        CalOffsetValueShapeOne();
-        PipeBarrier<PIPE_ALL>();
-        CalScaleValueShapeOne();
-        PipeBarrier<PIPE_ALL>();
-        uint32_t eachLength = SPLIT_SIZE / sizeof(uint64_t);
-        uint32_t loops = Max<uint32_t>(scaleLength_, offsetLength_) / eachLength;
-        uint32_t tailLength = Max<uint32_t>(scaleLength_, offsetLength_) - loops * eachLength;
+        uint32_t blockIdx = static_cast<uint32_t>(GetBlockIdx());
+        uint32_t blockNum = static_cast<uint32_t>(GetBlockNum());
+        if (blockNum == 0U || blockIdx >= blockNum) {
+            return;
+        }
+        uint32_t coreStart = 0U;
+        uint32_t coreLength = totalLength;
+        if (blockNum > 1U) {
+            uint32_t totalBlocks = totalLength / BLOCK_ALIGN_ELEMS;
+            if (totalBlocks < blockNum) {
+                if (blockIdx > 0U) {
+                    return;
+                }
+            } else {
+                uint32_t baseBlocks = totalBlocks / blockNum;
+                uint32_t remBlocks = totalBlocks % blockNum;
+                coreStart = (blockIdx * baseBlocks + Min<uint32_t>(blockIdx, remBlocks)) * BLOCK_ALIGN_ELEMS;
+                uint32_t coreBlocks = baseBlocks + (blockIdx < remBlocks ? 1U : 0U);
+                coreLength = (blockIdx == blockNum - 1U) ? (totalLength - coreStart) : (coreBlocks * BLOCK_ALIGN_ELEMS);
+            }
+        }
+
+        uint32_t eachLength = Min<uint32_t>(CHUNK_ELEMS, coreLength);
         uint32_t alignedLength = Align<uint32_t>(eachLength * sizeof(float), UB_ALIGN_SIZE) / sizeof(float);
-        pipe_->InitBuffer(offsetUb_,
-                          2 * alignedLength * sizeof(float)); // need 2 times space for float and int32_t tensor
-        pipe_->InitBuffer(resUb_, SPLIT_SIZE);
-        LocalTensor<uint64_t> resTensor = resUb_.Get<uint64_t>(eachLength);
-        DataCopyParams ub2GmParams{1, SPLIT_SIZE / UB_ALIGN_SIZE, 0, 0};
-        for (uint32_t loopidx = 0; loopidx < loops; ++loopidx) {
-            for (uint32_t idx = 0; idx < eachLength; ++idx) {
-                CalQuantPreScale(eachLength * loopidx + idx, idx, resTensor);
-                if (offsetLength_ == 1) {
-                    resTensor.SetValue(idx, resTensor.GetValue(idx) | offetInt9Bit_);
+        uint32_t offsetAlignedLength = Align<uint32_t>(eachLength * sizeof(float), VEC_REPEAT_BYTES) / sizeof(float);
+        uint32_t resStrideBytes = Align<uint32_t>(eachLength * sizeof(uint64_t), UB_ALIGN_SIZE);
+        uint32_t resSlotElems = resStrideBytes / sizeof(uint64_t);
+        pipe_->InitBuffer(resUb_, RES_BUFFER_NUM * resStrideBytes);
+        if (scaleLength_ > 1U) {
+            pipe_->InitBuffer(scaleUb_, alignedLength * sizeof(uint32_t));
+        }
+        if (offsetLength_ > 1U) {
+            pipe_->InitBuffer(offsetUb_, 2U * offsetAlignedLength * sizeof(float));
+        } else if (offsetLength_ == 1U) {
+            pipe_->InitBuffer(offsetUb_, 2U * BLOCK_ALIGN_ELEMS * sizeof(float));
+        }
+
+        CalOffsetValueShapeOne();
+        CalScaleValueShapeOne();
+
+        LocalTensor<uint32_t> scaleU32;
+        if (scaleLength_ > 1U) {
+            scaleU32 = scaleUb_.Get<uint32_t>(alignedLength);
+        }
+        LocalTensor<float> offsetFp32;
+        LocalTensor<int32_t> offsetInt32;
+        if (offsetLength_ > 1U) {
+            offsetFp32 = offsetUb_.GetWithOffset<float>(offsetAlignedLength, 0U);
+            offsetInt32 = offsetUb_.GetWithOffset<int32_t>(offsetAlignedLength, offsetAlignedLength * sizeof(float));
+            Duplicate(offsetFp32, 0.0f, offsetAlignedLength);
+            event_t evInitVToMte2 = static_cast<event_t>(pipe_->AllocEventID<HardEvent::V_MTE2>());
+            SetFlag<HardEvent::V_MTE2>(evInitVToMte2);
+            WaitFlag<HardEvent::V_MTE2>(evInitVToMte2);
+            pipe_->ReleaseEventID<HardEvent::V_MTE2>(evInitVToMte2);
+#if !(defined(__CCE_AICORE__) && (__CCE_AICORE__ > 200))
+            event_t evInitVToS = static_cast<event_t>(pipe_->AllocEventID<HardEvent::V_S>());
+            SetFlag<HardEvent::V_S>(evInitVToS);
+            WaitFlag<HardEvent::V_S>(evInitVToS);
+            pipe_->ReleaseEventID<HardEvent::V_S>(evInitVToS);
+#endif
+        }
+
+        event_t evResSToMte3[RES_BUFFER_NUM] = {
+            static_cast<event_t>(pipe_->AllocEventID<HardEvent::S_MTE3>()),
+            static_cast<event_t>(pipe_->AllocEventID<HardEvent::S_MTE3>()),
+        };
+        event_t evResMte3ToS[RES_BUFFER_NUM] = {
+            static_cast<event_t>(pipe_->AllocEventID<HardEvent::MTE3_S>()),
+            static_cast<event_t>(pipe_->AllocEventID<HardEvent::MTE3_S>()),
+        };
+        event_t evScaleMte2ToS{};
+        if (scaleLength_ > 1U) {
+            evScaleMte2ToS = static_cast<event_t>(pipe_->AllocEventID<HardEvent::MTE2_S>());
+        }
+        event_t evOffMte2ToV{};
+        event_t evOffVToS{};
+#if !(defined(__CCE_AICORE__) && (__CCE_AICORE__ > 200))
+        event_t evOffMte2ToS{};
+        event_t evOffSToV{};
+#endif
+        if (offsetLength_ > 1U) {
+            evOffMte2ToV = static_cast<event_t>(pipe_->AllocEventID<HardEvent::MTE2_V>());
+            evOffVToS = static_cast<event_t>(pipe_->AllocEventID<HardEvent::V_S>());
+#if !(defined(__CCE_AICORE__) && (__CCE_AICORE__ > 200))
+            evOffMte2ToS = static_cast<event_t>(pipe_->AllocEventID<HardEvent::MTE2_S>());
+            evOffSToV = static_cast<event_t>(pipe_->AllocEventID<HardEvent::S_V>());
+#endif
+        }
+        event_t evInSToMte2{};
+        if (scaleLength_ > 1U || offsetLength_ > 1U) {
+            evInSToMte2 = static_cast<event_t>(pipe_->AllocEventID<HardEvent::S_MTE2>());
+        }
+
+        bool slotUsed[RES_BUFFER_NUM] = {false, false};
+        uint32_t chunkIdx = 0U;
+        uint32_t processed = 0U;
+        while (processed < coreLength) {
+            uint32_t rem = coreLength - processed;
+            uint32_t chunkLen = Min<uint32_t>(eachLength, rem);
+            if (rem > eachLength && (rem - eachLength) < (UB_ALIGN_SIZE / sizeof(uint64_t))) {
+                chunkLen = eachLength - BLOCK_ALIGN_ELEMS;
+            }
+            uint32_t gmOffset = coreStart + processed;
+            uint32_t slot = chunkIdx & 1U;
+            LocalTensor<uint64_t> resTensor = resUb_.GetWithOffset<uint64_t>(resSlotElems, slot * resStrideBytes);
+            LocalTensor<uint32_t> resU32 = resUb_.GetWithOffset<uint32_t>(resSlotElems * 2U, slot * resStrideBytes);
+
+            bool scaleDmaIssued = false;
+            if (scaleLength_ > 1U) {
+#if defined(__CCE_AICORE__) && (__CCE_AICORE__ > 200)
+                DataCopyParams scaleParams;
+                SetCopyParams(scaleParams);
+                scaleParams.blockLen = static_cast<uint16_t>(chunkLen * sizeof(uint32_t));
+                DataCopyLocal(scaleU32, scaleU32Gm_[gmOffset], scaleParams);
+                SetFlag<HardEvent::MTE2_S>(evScaleMte2ToS);
+                scaleDmaIssued = true;
+#else
+                uint32_t alignedScale = (chunkLen / BLOCK_ALIGN_ELEMS) * BLOCK_ALIGN_ELEMS;
+                if (alignedScale > 0U) {
+                    DataCopyParams scaleParams;
+                    SetCopyParams(scaleParams);
+                    scaleParams.blockLen = static_cast<uint16_t>((alignedScale * sizeof(uint32_t)) / UB_ALIGN_SIZE);
+                    DataCopy(scaleU32, scaleU32Gm_[gmOffset], scaleParams);
+                    SetFlag<HardEvent::MTE2_S>(evScaleMte2ToS);
+                    scaleDmaIssued = true;
+                }
+#endif
+            }
+            if (offsetLength_ > 1U) {
+#if defined(__CCE_AICORE__) && (__CCE_AICORE__ > 200)
+                DataCopyParams offsetParams;
+                SetCopyParams(offsetParams);
+                offsetParams.blockLen = static_cast<uint16_t>(chunkLen * sizeof(float));
+                DataCopyLocal(offsetFp32, offsetGm_[gmOffset], offsetParams);
+                SetFlag<HardEvent::MTE2_V>(evOffMte2ToV);
+                WaitFlag<HardEvent::MTE2_V>(evOffMte2ToV);
+#else
+                uint32_t alignedOff = (chunkLen / BLOCK_ALIGN_ELEMS) * BLOCK_ALIGN_ELEMS;
+                if (alignedOff > 0U) {
+                    DataCopyParams offsetParams;
+                    SetCopyParams(offsetParams);
+                    offsetParams.blockLen = static_cast<uint16_t>((alignedOff * sizeof(float)) / UB_ALIGN_SIZE);
+                    DataCopy(offsetFp32, offsetGm_[gmOffset], offsetParams);
+                    if (alignedOff < chunkLen) {
+                        SetFlag<HardEvent::MTE2_S>(evOffMte2ToS);
+                        WaitFlag<HardEvent::MTE2_S>(evOffMte2ToS);
+                    } else {
+                        SetFlag<HardEvent::MTE2_V>(evOffMte2ToV);
+                        WaitFlag<HardEvent::MTE2_V>(evOffMte2ToV);
+                    }
+                }
+                if (alignedOff < chunkLen) {
+                    for (uint32_t j = alignedOff; j < chunkLen; ++j) {
+                        offsetFp32.SetValue(j, offsetGm_.GetValue(gmOffset + j));
+                    }
+                    SetFlag<HardEvent::S_V>(evOffSToV);
+                    WaitFlag<HardEvent::S_V>(evOffSToV);
+                }
+#endif
+                uint32_t offsetVecLen = Align<uint32_t>(chunkLen * sizeof(float), VEC_REPEAT_BYTES) / sizeof(float);
+                Cast(offsetInt32, offsetFp32, RoundMode::CAST_RINT, offsetVecLen);
+                PipeBarrier<PIPE_V>();
+                Maxs(offsetInt32, offsetInt32, MIN_INT9, offsetVecLen);
+                PipeBarrier<PIPE_V>();
+                Mins(offsetInt32, offsetInt32, MAX_INT9, offsetVecLen);
+                SetFlag<HardEvent::V_S>(evOffVToS);
+                WaitFlag<HardEvent::V_S>(evOffVToS);
+            }
+            if (scaleLength_ > 1U) {
+                if (scaleDmaIssued) {
+                    WaitFlag<HardEvent::MTE2_S>(evScaleMte2ToS);
+                }
+#if !(defined(__CCE_AICORE__) && (__CCE_AICORE__ > 200))
+                uint32_t alignedScale = (chunkLen / BLOCK_ALIGN_ELEMS) * BLOCK_ALIGN_ELEMS;
+                for (uint32_t j = alignedScale; j < chunkLen; ++j) {
+                    scaleU32.SetValue(j, scaleU32Gm_.GetValue(gmOffset + j));
+                }
+#endif
+            }
+            if (slotUsed[slot]) {
+                WaitFlag<HardEvent::MTE3_S>(evResMte3ToS[slot]);
+                slotUsed[slot] = false;
+            }
+
+            if (scaleLength_ == 1U) {
+                if (offsetLength_ > 1U) {
+                    for (uint32_t idx = 0; idx < chunkLen; ++idx) {
+                        int32_t offsetVal = offsetInt32.GetValue(idx);
+                        uint64_t int9bits = (static_cast<uint64_t>(offsetVal) & QUANT_MASK_0) << OFFSET_DEVIATION;
+                        resTensor.SetValue(idx, scalequantPre_ | int9bits);
+                    }
+                } else {
+                    uint64_t constVal = scalequantPre_ | ((offsetLength_ == 1U) ? offetInt9Bit_ : 0ULL);
+                    for (uint32_t idx = 0; idx < chunkLen; ++idx) {
+                        resTensor.SetValue(idx, constVal);
+                    }
+                }
+            } else {
+                if (offsetLength_ > 1U) {
+                    for (uint32_t idx = 0; idx < chunkLen; ++idx) {
+                        uint64_t quantPre = CalQuantPreScaleValue(scaleU32.GetValue(idx));
+                        int32_t offsetVal = offsetInt32.GetValue(idx);
+                        uint64_t int9bits = (static_cast<uint64_t>(offsetVal) & QUANT_MASK_0) << OFFSET_DEVIATION;
+                        resTensor.SetValue(idx, quantPre | int9bits);
+                    }
+                } else {
+                    uint64_t constOff = (offsetLength_ == 1U) ? offetInt9Bit_ : 0ULL;
+                    for (uint32_t idx = 0; idx < chunkLen; ++idx) {
+                        uint64_t quantPre = CalQuantPreScaleValue(scaleU32.GetValue(idx));
+                        resTensor.SetValue(idx, quantPre | constOff);
+                    }
                 }
             }
-            if (offsetLength_ > 1) {
-                CalOffset(eachLength, eachLength * loopidx, resTensor);
+
+            if (processed + chunkLen < coreLength) {
+                if (scaleLength_ > 1U || offsetLength_ > 1U) {
+                    SetFlag<HardEvent::S_MTE2>(evInSToMte2);
+                    WaitFlag<HardEvent::S_MTE2>(evInSToMte2);
+                }
             }
-            SetFlag<HardEvent::V_MTE3>(EVENT_ID0);
-            WaitFlag<HardEvent::V_MTE3>(EVENT_ID0);
-            DataCopy(yGm_[eachLength * loopidx], resTensor, ub2GmParams);
-            SetFlag<HardEvent::MTE3_S>(EVENT_ID0);
-            WaitFlag<HardEvent::MTE3_S>(EVENT_ID0);
+
+            const bool alignedOut = ((chunkLen * sizeof(uint64_t)) % UB_ALIGN_SIZE) == 0U;
+            if (!alignedOut) {
+                uint32_t prevSlot = slot ^ 1U;
+                if (slotUsed[prevSlot]) {
+                    WaitFlag<HardEvent::MTE3_S>(evResMte3ToS[prevSlot]);
+                    slotUsed[prevSlot] = false;
+                }
+            }
+
+            SetFlag<HardEvent::S_MTE3>(evResSToMte3[slot]);
+            WaitFlag<HardEvent::S_MTE3>(evResSToMte3[slot]);
+            DataCopyParams ub2GmParams;
+            SetCopyParams(ub2GmParams);
+            uint64_t yU32Offset = static_cast<uint64_t>(gmOffset) * 2ULL;
+            if (alignedOut) {
+                ub2GmParams.blockLen = static_cast<uint16_t>((chunkLen * sizeof(uint64_t)) / UB_ALIGN_SIZE);
+                DataCopy(yGm_[yU32Offset], resU32, ub2GmParams);
+            } else {
+                ub2GmParams.blockLen = static_cast<uint16_t>(chunkLen * sizeof(uint64_t));
+                DataCopyGlobal(yGm_[yU32Offset], resU32, ub2GmParams);
+            }
+            SetFlag<HardEvent::MTE3_S>(evResMte3ToS[slot]);
+            slotUsed[slot] = true;
+
+            processed += chunkLen;
+            ++chunkIdx;
         }
-        PipeBarrier<PIPE_ALL>();
-        for (uint32_t idx = 0; idx < tailLength; ++idx) {
-            CalQuantPreScale(eachLength * loops + idx, idx, resTensor);
-            if (offsetLength_ == 1) {
-                resTensor.SetValue(idx, resTensor.GetValue(idx) | offetInt9Bit_);
+        for (uint32_t s = 0U; s < RES_BUFFER_NUM; ++s) {
+            if (slotUsed[s]) {
+                WaitFlag<HardEvent::MTE3_S>(evResMte3ToS[s]);
             }
         }
-        PipeBarrier<PIPE_ALL>();
-        if (tailLength != 0) {
-            if (offsetLength_ > 1) {
-                CalOffset(tailLength, eachLength * loops, resTensor);
-            }
-            DataCopyParams ub2GmParams1;
-            SetCopyParams(ub2GmParams1);
-            ub2GmParams1.blockLen = tailLength * sizeof(uint64_t);
-            SetFlag<HardEvent::V_MTE3>(EVENT_ID0);
-            WaitFlag<HardEvent::V_MTE3>(EVENT_ID0);
-            DataCopyGlobal(yGm_[eachLength * loops], resTensor, ub2GmParams1);
+        if (scaleLength_ > 1U || offsetLength_ > 1U) {
+            pipe_->ReleaseEventID<HardEvent::S_MTE2>(evInSToMte2);
+        }
+        if (offsetLength_ > 1U) {
+            pipe_->ReleaseEventID<HardEvent::MTE2_V>(evOffMte2ToV);
+            pipe_->ReleaseEventID<HardEvent::V_S>(evOffVToS);
+#if !(defined(__CCE_AICORE__) && (__CCE_AICORE__ > 200))
+            pipe_->ReleaseEventID<HardEvent::MTE2_S>(evOffMte2ToS);
+            pipe_->ReleaseEventID<HardEvent::S_V>(evOffSToV);
+#endif
+        }
+        if (scaleLength_ > 1U) {
+            pipe_->ReleaseEventID<HardEvent::MTE2_S>(evScaleMte2ToS);
+        }
+        for (uint32_t s = 0U; s < RES_BUFFER_NUM; ++s) {
+            pipe_->ReleaseEventID<HardEvent::S_MTE3>(evResSToMte3[s]);
+            pipe_->ReleaseEventID<HardEvent::MTE3_S>(evResMte3ToS[s]);
         }
     }
 
 protected:
     TPipe* pipe_;
-    GlobalTensor<float> scaleGm_;
+    GlobalTensor<uint32_t> scaleU32Gm_;
     GlobalTensor<float> offsetGm_;
-    GlobalTensor<uint64_t> yGm_;
+    GlobalTensor<uint32_t> yGm_;
 
     TBuf<> resUb_;
+    TBuf<> scaleUb_;
     TBuf<> offsetUb_;
 
     uint32_t scaleLength_;
@@ -208,7 +447,7 @@ protected:
     }
 
     template <typename T>
-    __aicore__ inline void DataCopyGlobal(const GlobalTensor<T>& dst, const LocalTensor<T>& src, DataCopyParams& params)
+    __aicore__ inline void DataCopyGlobal(GlobalTensor<T> dst, const LocalTensor<T>& src, DataCopyParams& params)
     {
 #if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 3510)
         DataCopyPad(dst, src, params);
@@ -220,40 +459,42 @@ protected:
 #endif
     }
 
-    __aicore__ inline void CalQuantPreScale(uint32_t gmIdx, uint32_t idx, LocalTensor<uint64_t> resTensor)
-    {
-        if (scaleLength_ == 1) {
-            resTensor.SetValue(idx, scalequantPre_);
-            return;
-        }
-        float scaleOri = scaleGm_.GetValue(gmIdx);
-        uint32_t uint32Scale = *(reinterpret_cast<uint32_t*>(&scaleOri));
-        uint64_t quantPre = CalQuantPreScaleValue(uint32Scale);
-        resTensor.SetValue(idx, quantPre);
-    }
-
     __aicore__ inline void CalOffsetValueShapeOne()
     {
         if (offsetLength_ != 1) {
             return;
         }
         uint32_t alignedLength = Align<uint32_t>(1 * sizeof(float), UB_ALIGN_SIZE) / sizeof(float);
-        pipe_->InitBuffer(offsetUb_, 2 * alignedLength * sizeof(float)); // 需要2倍空间给 float和int32_t tensor
-        LocalTensor<float> offsetFp32_ = offsetUb_.Get<float>(alignedLength);
-        LocalTensor<int32_t> offsetInt32_ = offsetUb_.Get<int32_t>(alignedLength);
+        LocalTensor<float> offsetFp32_ = offsetUb_.GetWithOffset<float>(alignedLength, 0U);
+        LocalTensor<int32_t> offsetInt32_ = offsetUb_.GetWithOffset<int32_t>(alignedLength,
+                                                                             alignedLength * sizeof(float));
+#if defined(__CCE_AICORE__) && (__CCE_AICORE__ > 200)
         DataCopyParams gm2UbParams;
         gm2UbParams.blockLen = 1 * sizeof(float);
         SetCopyParams(gm2UbParams);
         DataCopyLocal(offsetFp32_, offsetGm_, gm2UbParams);
-        SetFlag<HardEvent::MTE2_V>(EVENT_ID0);
-        WaitFlag<HardEvent::MTE2_V>(EVENT_ID0);
+        event_t evMte2ToV = static_cast<event_t>(pipe_->AllocEventID<HardEvent::MTE2_V>());
+        SetFlag<HardEvent::MTE2_V>(evMte2ToV);
+        WaitFlag<HardEvent::MTE2_V>(evMte2ToV);
+        pipe_->ReleaseEventID<HardEvent::MTE2_V>(evMte2ToV);
+#else
+        offsetFp32_.SetValue(0, offsetGm_.GetValue(0));
+        event_t evSToV = static_cast<event_t>(pipe_->AllocEventID<HardEvent::S_V>());
+        SetFlag<HardEvent::S_V>(evSToV);
+        WaitFlag<HardEvent::S_V>(evSToV);
+        pipe_->ReleaseEventID<HardEvent::S_V>(evSToV);
+#endif
         Cast(offsetInt32_, offsetFp32_, RoundMode::CAST_RINT, 1); // round to nearest, tie to even
-        PipeBarrier<PIPE_V>();
-        Maxs(offsetInt32_, offsetInt32_, MIN_INT9, 1);
-        PipeBarrier<PIPE_V>();
-        Mins(offsetInt32_, offsetInt32_, MAX_INT9, 1);
-        PipeBarrier<PIPE_ALL>();
-        int offsetVal = offsetInt32_.GetValue(0);
+        event_t evVToS = static_cast<event_t>(pipe_->AllocEventID<HardEvent::V_S>());
+        SetFlag<HardEvent::V_S>(evVToS);
+        WaitFlag<HardEvent::V_S>(evVToS);
+        pipe_->ReleaseEventID<HardEvent::V_S>(evVToS);
+        int32_t offsetVal = offsetInt32_.GetValue(0);
+        if (offsetVal < MIN_INT9) {
+            offsetVal = MIN_INT9;
+        } else if (offsetVal > MAX_INT9) {
+            offsetVal = MAX_INT9;
+        }
         offetInt9Bit_ = (static_cast<uint64_t>(offsetVal) & QUANT_MASK_0) << OFFSET_DEVIATION;
     }
 
@@ -262,8 +503,7 @@ protected:
         if (scaleLength_ != 1) {
             return;
         }
-        float scaleOri = scaleGm_.GetValue(0);
-        uint32_t uint32Scale = *(reinterpret_cast<uint32_t*>(&scaleOri));
+        uint32_t uint32Scale = scaleU32Gm_.GetValue(0);
         scalequantPre_ = CalQuantPreScaleValue(uint32Scale);
     }
 
@@ -303,39 +543,7 @@ protected:
         return quantPre;
     }
 
-    __aicore__ inline void SetOffsetValue(LocalTensor<uint64_t> resTensor, LocalTensor<int32_t> offsetInt32,
-                                          LocalTensor<float> offsetFp32, uint32_t length)
-    {
-        SetFlag<HardEvent::MTE2_V>(EVENT_ID0);
-        WaitFlag<HardEvent::MTE2_V>(EVENT_ID0);
-        Cast(offsetInt32, offsetFp32, RoundMode::CAST_RINT, length); // round to nearest, tie to even
-        PipeBarrier<PIPE_V>();
-        Maxs(offsetInt32, offsetInt32, MIN_INT9, length);
-        PipeBarrier<PIPE_V>();
-        Mins(offsetInt32, offsetInt32, MAX_INT9, length);
-        PipeBarrier<PIPE_ALL>();
-        for (uint32_t idx = 0; idx < length; ++idx) {
-            int offsetVal = offsetInt32.GetValue(idx);
-            uint64_t int9bits = (static_cast<uint64_t>(offsetVal) & QUANT_MASK_0) << OFFSET_DEVIATION;
-            resTensor.SetValue(idx, resTensor.GetValue(idx) | int9bits);
-        }
-    }
-
-    __aicore__ inline void CalOffset(uint32_t length, uint32_t gmOffset, LocalTensor<uint64_t> resTensor)
-    {
-        uint32_t alignedLength = Align<uint32_t>(length * sizeof(float), UB_ALIGN_SIZE) / sizeof(float);
-        LocalTensor<float> offsetFp32_ = offsetUb_.Get<float>(alignedLength);
-        LocalTensor<int32_t> offsetInt32_ = offsetUb_.Get<int32_t>(alignedLength);
-        DataCopyParams gm2UbParams;
-        gm2UbParams.blockLen = length * sizeof(float);
-        SetCopyParams(gm2UbParams);
-        PipeBarrier<PIPE_ALL>();
-        DataCopyLocal(offsetFp32_, offsetGm_[gmOffset], gm2UbParams);
-        PipeBarrier<PIPE_ALL>();
-        SetOffsetValue(resTensor, offsetInt32_, offsetFp32_, length);
-    }
-
-    __aicore__ inline void SetCopyParams(DataCopyParams params)
+    __aicore__ inline void SetCopyParams(DataCopyParams& params)
     {
         params.blockCount = 1;
         params.srcStride = 0;
