@@ -16,12 +16,12 @@
 struct FakeQuantAffineCachemaskTilingData {
     int64_t quantMin = 0;
     int64_t quantMax = 0;
-    uint32_t loopNum = 0;
+    uint64_t loopNum = 0;
     uint32_t remainNum = 0;
-    uint32_t calcLength = 0;
-    uint32_t headNum = 0;
+    uint64_t calcLength = 0;
+    uint64_t headNum = 0;
     uint32_t dataPerRepeat = 0;
-    uint32_t totalLengthAligned = 0;
+    uint64_t totalLengthAligned = 0;
     uint32_t tileLength = 0;
 };
 

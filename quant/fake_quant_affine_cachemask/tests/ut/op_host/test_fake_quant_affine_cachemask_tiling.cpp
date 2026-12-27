@@ -12,6 +12,10 @@
  * \file test_fake_quant_affine_cachemask_tiling.cpp
  * \brief
  */
+#include <algorithm>
+#include <cstddef>
+#include <cstring>
+#include <initializer_list>
 #include <iostream>
 #include <map>
 #include <string>
@@ -158,6 +162,28 @@ void ExpectFormalCodeWithRetainedAggregate(const std::string& code, const char* 
                            << dump << "]";
     EXPECT_EQ(otherFormal, 0) << caseName << " must not report other formal codes, captured: [" << dump << "]";
 }
+
+// Aligned mirror matching CANN BEGIN_TILING_DATA_DEF serialization (offset % sizeof(field) == 0).
+struct FakeQuantTilingMirror {
+    int64_t quantMin;
+    int64_t quantMax;
+    uint64_t loopNum;
+    uint32_t remainNum;
+    uint64_t calcLength;
+    uint64_t headNum;
+    uint32_t dataPerRepeat;
+    uint64_t totalLengthAligned;
+    uint32_t tileLength;
+};
+static_assert(offsetof(FakeQuantTilingMirror, quantMin) == 0, "quantMin offset mismatch");
+static_assert(offsetof(FakeQuantTilingMirror, quantMax) == 8, "quantMax offset mismatch");
+static_assert(offsetof(FakeQuantTilingMirror, loopNum) == 16, "loopNum offset mismatch");
+static_assert(offsetof(FakeQuantTilingMirror, remainNum) == 24, "remainNum offset mismatch");
+static_assert(offsetof(FakeQuantTilingMirror, calcLength) == 32, "calcLength offset mismatch");
+static_assert(offsetof(FakeQuantTilingMirror, headNum) == 40, "headNum offset mismatch");
+static_assert(offsetof(FakeQuantTilingMirror, dataPerRepeat) == 48, "dataPerRepeat offset mismatch");
+static_assert(offsetof(FakeQuantTilingMirror, totalLengthAligned) == 56, "totalLengthAligned offset mismatch");
+static_assert(offsetof(FakeQuantTilingMirror, tileLength) == 64, "tileLength offset mismatch");
 
 } // namespace
 
@@ -454,4 +480,127 @@ TEST_F(FakeQuantAffineCachemaskTiling, non_regbase_axis_not_zero_ez0037)
     gert::StorageShape maskShape = {{2, 3}, {2, 3}};
     EXPECT_EQ(RunNonRegbaseTilingCase(xShape, scaleShape, zpShape, yShape, maskShape, 1, 0, 255), ge::GRAPH_FAILED);
     ExpectFormalCodeWithRetainedAggregate("EZ0037", "non_regbase_axis_not_zero");
+}
+
+TEST_F(FakeQuantAffineCachemaskTiling, test_fake_quant_affine_cachemask_sub_channel_multicore)
+{
+    auto opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl(kNonRegbaseOpType);
+    ASSERT_NE(opImpl, nullptr);
+    ASSERT_NE(opImpl->tiling, nullptr);
+
+    auto runCase = [&](std::initializer_list<int64_t> xDims, std::initializer_list<int64_t> scaleDims,
+                       std::initializer_list<int64_t> zpDims, ge::DataType dtype, ge::graphStatus expectStatus,
+                       uint32_t expectBlockDim, uint64_t expectTilingKey, uint64_t expectHeadNum,
+                       uint64_t expectCalcLength, uint64_t expectLoopNum, uint32_t expectRemainNum,
+                       uint32_t expectTileLength) {
+        string compileInfoStr = R"({"hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                                                      "Intrinsic_fix_pipe_l0c2out": false,
+                                                      "Intrinsic_data_move_l12ub": true,
+                                                      "Intrinsic_data_move_l0c2ub": true,
+                                                      "Intrinsic_data_move_out2l1_nd2nz": false,
+                                                      "UB_SIZE": 196608, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                                                      "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                                                      "CORE_NUM": 40}})";
+        map<string, string> socInfos;
+        map<string, string> aicoreSpec;
+        map<string, string> intrinsics;
+        GetPlatFormInfos(compileInfoStr.c_str(), socInfos, aicoreSpec, intrinsics);
+
+        fe::PlatFormInfos platformInfo;
+        platformInfo.Init();
+        optiling::FakeQuantAffineCachemaskCompileInfo compileInfo;
+        compileInfo.totalCoreNum = 40;
+        compileInfo.ubSizePlatForm = 196608;
+
+        auto param = gert::TilingData::CreateCap(4096);
+        ASSERT_NE(param, nullptr);
+        auto wsHolder = gert::ContinuousVector::Create<size_t>(4096);
+        auto wsSize = reinterpret_cast<gert::ContinuousVector*>(wsHolder.get());
+        ASSERT_NE(wsSize, nullptr);
+
+        gert::StorageShape xShape(xDims, xDims);
+        gert::StorageShape scaleShape(scaleDims, scaleDims);
+        gert::StorageShape zpShape(zpDims, zpDims);
+        gert::StorageShape yShape(xDims, xDims);
+        gert::StorageShape maskShape(xDims, xDims);
+
+        auto holder = gert::TilingContextFaker()
+                          .SetOpType(kNonRegbaseOpType)
+                          .NodeIoNum(3, 2)
+                          .IrInstanceNum({1, 1, 1})
+                          .InputShapes({&xShape, &scaleShape, &zpShape})
+                          .OutputShapes({&yShape, &maskShape})
+                          .CompileInfo(&compileInfo)
+                          .NodeAttrs({{"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(0)},
+                                      {"quant_min", Ops::NN::AnyValue::CreateFrom<int64_t>(-128)},
+                                      {"quant_max", Ops::NN::AnyValue::CreateFrom<int64_t>(127)}})
+                          .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                          .NodeInputTd(0, dtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(1, dtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(2, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(0, dtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(1, ge::DT_BOOL, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .TilingData(param.get())
+                          .Workspace(wsSize)
+                          .Build();
+
+        gert::TilingContext* ctx = holder.GetContext<gert::TilingContext>();
+        ASSERT_NE(ctx, nullptr);
+        ctx->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+        ctx->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+        ctx->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+        ctx->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+
+        ASSERT_EQ(opImpl->tiling(ctx), expectStatus);
+        if (expectStatus != ge::GRAPH_SUCCESS) {
+            return;
+        }
+        EXPECT_EQ(ctx->GetBlockDim(), expectBlockDim);
+        EXPECT_EQ(ctx->GetTilingKey(), expectTilingKey);
+
+        const auto* rawTd = ctx->GetRawTilingData();
+        ASSERT_NE(rawTd, nullptr);
+        const size_t minSerializedBytes = offsetof(FakeQuantTilingMirror, tileLength) + sizeof(uint32_t);
+        ASSERT_GE(rawTd->GetDataSize(), minSerializedBytes);
+        FakeQuantTilingMirror td{};
+        std::memcpy(&td, rawTd->GetData(), std::min(sizeof(td), rawTd->GetDataSize()));
+        EXPECT_EQ(td.headNum, expectHeadNum);
+        EXPECT_EQ(td.calcLength, expectCalcLength);
+        EXPECT_EQ(td.loopNum, expectLoopNum);
+        EXPECT_EQ(td.remainNum, expectRemainNum);
+        EXPECT_EQ(td.tileLength, expectTileLength);
+    };
+
+    // Per-tensor FP32 (headNum=1): splits across all 40 cores for both aligned and unaligned calcLength.
+    runCase({1, 16384}, {1}, {1}, ge::DT_FLOAT, ge::GRAPH_SUCCESS, 40U, 1ULL, 1ULL, 16384ULL, 1ULL, 0U, 5184U);
+    runCase({1, 4099}, {1}, {1}, ge::DT_FLOAT, ge::GRAPH_SUCCESS, 40U, 1ULL, 1ULL, 4099ULL, 1ULL, 0U, 5184U);
+    // Small-channel FP16 (headNum=3): 32-aligned calcLength splits across 3 * 13 = 39 cores, tileLength=7168.
+    runCase({3, 2048}, {3}, {3}, ge::DT_FLOAT16, ge::GRAPH_SUCCESS, 39U, 2ULL, 3ULL, 2048ULL, 1ULL, 0U, 7168U);
+    // Non-32-aligned multi-channel input disables intra-channel sub-core splitting (3 cores, whole-channel
+    // fallback using exact-length disjoint DataCopyPad writes).
+    runCase({3, 2051}, {3}, {3}, ge::DT_FLOAT16, ge::GRAPH_SUCCESS, 3U, 2ULL, 3ULL, 2051ULL, 1ULL, 0U, 7168U);
+    // Tiny per-tensor (< MIN_SUB_CORE_SPLIT_LEN=64): stays single-core.
+    runCase({1, 32}, {1}, {1}, ge::DT_FLOAT, ge::GRAPH_SUCCESS, 1U, 1ULL, 1ULL, 32ULL, 1ULL, 0U, 5184U);
+    // Large-channel (headNum >= coreNumPlatform): standard per-channel distribution.
+    runCase({64, 4096}, {64}, {64}, ge::DT_FLOAT, ge::GRAPH_SUCCESS, 40U, 1ULL, 64ULL, 4096ULL, 1ULL, 24U, 5184U);
+    // Direct graph per-tensor invocation with singleton scale/zero_point folds to headNum=1 (prevents OOB
+    // parameter reads and unlocks full 40-core sub-channel parallelism).
+    runCase({3, 2048}, {1}, {1}, ge::DT_FLOAT, ge::GRAPH_SUCCESS, 40U, 1ULL, 1ULL, 6144ULL, 1ULL, 0U, 5184U);
+    runCase({3, 2048}, {}, {}, ge::DT_FLOAT16, ge::GRAPH_SUCCESS, 40U, 2ULL, 1ULL, 6144ULL, 1ULL, 0U, 7168U);
+    // Mixed or mismatched scale/zero_point sizes must be rejected with formal EZ0015 instead of reading OOB.
+    {
+        fake_quant_ut::ScopedErrorContext scoped;
+        runCase({3, 2048}, {1}, {3}, ge::DT_FLOAT, ge::GRAPH_FAILED, 0U, 0ULL, 0ULL, 0ULL, 0ULL, 0U, 0U);
+        ExpectFormalCodeWithRetainedAggregate("EZ0015", "mixed_scale1_zp3");
+    }
+    {
+        fake_quant_ut::ScopedErrorContext scoped;
+        runCase({3, 2048}, {3}, {1}, ge::DT_FLOAT, ge::GRAPH_FAILED, 0U, 0ULL, 0ULL, 0ULL, 0ULL, 0U, 0U);
+        ExpectFormalCodeWithRetainedAggregate("EZ0015", "mixed_scale3_zp1");
+    }
+    {
+        fake_quant_ut::ScopedErrorContext scoped;
+        runCase({3, 2048}, {5}, {5}, ge::DT_FLOAT, ge::GRAPH_FAILED, 0U, 0ULL, 0ULL, 0ULL, 0ULL, 0U, 0U);
+        ExpectFormalCodeWithRetainedAggregate("EZ0015", "mismatched_scale5_zp5");
+    }
 }
