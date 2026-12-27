@@ -42,6 +42,7 @@ if __name__ == "__main__":
     for changed_file in changed_files:
         file_exists = os.path.exists(changed_file.strip())
         changed_file = str(os.path.relpath(changed_file, base_path)).strip()
+        changed_file = changed_file.replace(os.sep, "/")
         if file_filter(changed_file) is False:
             continue
         resolved = resolve_changed_op(changed_file.split("/"), set(OP_CATEGORY_LIST))
