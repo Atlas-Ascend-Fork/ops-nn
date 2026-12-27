@@ -24,13 +24,9 @@ using namespace RmsNorm;
 template <typename T>
 class KernelFusedAddRmsNorm {
 public:
-    __aicore__ inline KernelFusedAddRmsNorm(TPipe* pipe)
-    {
-        Ppipe = pipe;
-    }
-    __aicore__ inline void Init(
-        GM_ADDR x1, GM_ADDR x2, GM_ADDR gamma, GM_ADDR y, GM_ADDR rstd, GM_ADDR x,
-        const FusedAddRMSNormTilingData* tiling)
+    __aicore__ inline KernelFusedAddRmsNorm(TPipe* pipe) { Ppipe = pipe; }
+    __aicore__ inline void Init(GM_ADDR x1, GM_ADDR x2, GM_ADDR gamma, GM_ADDR y, GM_ADDR rstd, GM_ADDR x,
+                                const FusedAddRMSNormTilingData* tiling)
     {
         FUSED_ADD_RMS_NORM_INIT_ROW_COMMON(tiling, x1, x2, gamma, y, rstd, x);
         this->scale = tiling->scale;
@@ -50,6 +46,9 @@ public:
 
     __aicore__ inline void Process()
     {
+        if (rowWork == 0 || rowFactor == 0 || numCol == 0) {
+            return;
+        }
         CopyInGamma();
         LocalTensor<T> gammaLocal = inQueueGamma.DeQue<T>();
 
@@ -67,7 +66,9 @@ public:
     {
         LocalTensor<float> rstdLocal = outQueueRstd.AllocTensor<float>();
         for (uint32_t i_i = 0; i_i < calc_row_num; i_i++) {
-            uint32_t gm_bias = (i_o * rowFactor + i_i) * numCol;
+            int64_t gm_bias = (static_cast<int64_t>(i_o) * static_cast<int64_t>(rowFactor) +
+                               static_cast<int64_t>(i_i)) *
+                              static_cast<int64_t>(numCol);
             CopyIn(gm_bias);
             Compute(i_i, gammaLocal, rstdLocal);
             CopyOutY(gm_bias);
@@ -77,7 +78,7 @@ public:
     }
 
 private:
-    __aicore__ inline void CopyIn(uint32_t gm_bias)
+    __aicore__ inline void CopyIn(int64_t gm_bias)
     {
         LocalTensor<T> x1Local_in = inQueueX.AllocTensor<T>();
         LocalTensor<T> x2Local = sqxBuf.Get<T>();
@@ -158,8 +159,8 @@ private:
         outQueueY.EnQue<float>(yLocal);
     }
 
-    __aicore__ inline void Compute(
-        uint32_t inner_progress, LocalTensor<bfloat16_t> gammaLocal, LocalTensor<float> rstdLocal)
+    __aicore__ inline void Compute(uint32_t inner_progress, LocalTensor<bfloat16_t> gammaLocal,
+                                   LocalTensor<float> rstdLocal)
     {
         LocalTensor<float> x_fp32 = xFp32Buf.Get<float>();
         LocalTensor<float> sqx = sqxBuf.Get<float>();
@@ -178,9 +179,10 @@ private:
         Cast(yLocal, x_fp32, RoundMode::CAST_RINT, numCol);
         PipeBarrier<PIPE_V>();
 
-        event_t event_v_mte = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::V_MTE2));
+        TEventID event_v_mte = GetTPipePtr()->AllocEventID<HardEvent::V_MTE2>();
         SetFlag<HardEvent::V_MTE2>(event_v_mte);
         WaitFlag<HardEvent::V_MTE2>(event_v_mte);
+        GetTPipePtr()->ReleaseEventID<HardEvent::V_MTE2>(event_v_mte);
 
         outQueueY.EnQue<bfloat16_t>(yLocal);
     }
@@ -195,9 +197,10 @@ private:
         LocalTensor<half> yLocal = outQueueY.AllocTensor<half>();
         Cast(yLocal, x_fp32, RoundMode::CAST_NONE, numCol);
 
-        event_t event_v_mte = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::V_MTE2));
+        TEventID event_v_mte = GetTPipePtr()->AllocEventID<HardEvent::V_MTE2>();
         SetFlag<HardEvent::V_MTE2>(event_v_mte);
         WaitFlag<HardEvent::V_MTE2>(event_v_mte);
+        GetTPipePtr()->ReleaseEventID<HardEvent::V_MTE2>(event_v_mte);
 
         PipeBarrier<PIPE_V>();
         Mul(yLocal, gammaLocal, yLocal, numCol);
@@ -205,9 +208,8 @@ private:
         outQueueY.EnQue<half>(yLocal);
     }
 
-    __aicore__ inline void ComputeTypedRstd(
-        uint32_t inner_progress, LocalTensor<float> xLocal, LocalTensor<float> sqx, LocalTensor<float> reduceLocal,
-        LocalTensor<float> rstdLocal)
+    __aicore__ inline void ComputeTypedRstd(uint32_t inner_progress, LocalTensor<float> xLocal, LocalTensor<float> sqx,
+                                            LocalTensor<float> reduceLocal, LocalTensor<float> rstdLocal)
     {
         BuildRstd(sqx, xLocal, reduceLocal, avgFactor, epsilon, numCol);
         float rstdValue = ReadLocalFloat(sqx);
@@ -217,7 +219,7 @@ private:
         PipeBarrier<PIPE_V>();
     }
 
-    __aicore__ inline void CopyOutY(uint32_t progress)
+    __aicore__ inline void CopyOutY(int64_t progress)
     {
         LocalTensor<T> yLocal = outQueueY.DeQue<T>();
         DataCopyCustom<T>(yGm[progress], yLocal, numCol);
@@ -228,7 +230,8 @@ private:
     {
         LocalTensor<float> rstdLocal = outQueueRstd.DeQue<float>();
 #if __CCE_AICORE__ == 220 || (defined(__NPU_ARCH__) && __NPU_ARCH__ == 3003)
-        DataCopyCustom<float>(rstdGm[outer_progress * rowFactor], rstdLocal, num);
+        DataCopyCustom<float>(rstdGm[static_cast<int64_t>(outer_progress) * static_cast<int64_t>(rowFactor)], rstdLocal,
+                              num);
 #endif
         outQueueRstd.FreeTensor(rstdLocal);
     }
@@ -237,4 +240,4 @@ private:
     FUSED_ADD_RMS_NORM_COMMON_MEMBERS;
     float scale;
 };
-#endif  // FUSED_ADD_RMS_NORM_H_
+#endif // FUSED_ADD_RMS_NORM_H_

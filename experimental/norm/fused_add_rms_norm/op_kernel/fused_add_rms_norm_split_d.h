@@ -24,13 +24,9 @@ using namespace RmsNorm;
 template <typename T>
 class KernelFusedAddRmsNormSplitD {
 public:
-    __aicore__ inline KernelFusedAddRmsNormSplitD(TPipe* pipe)
-    {
-        Ppipe = pipe;
-    }
-    __aicore__ inline void Init(
-        GM_ADDR x1, GM_ADDR x2, GM_ADDR gamma, GM_ADDR y, GM_ADDR rstd, GM_ADDR x,
-        const FusedAddRMSNormTilingData* tiling)
+    __aicore__ inline KernelFusedAddRmsNormSplitD(TPipe* pipe) { Ppipe = pipe; }
+    __aicore__ inline void Init(GM_ADDR x1, GM_ADDR x2, GM_ADDR gamma, GM_ADDR y, GM_ADDR rstd, GM_ADDR x,
+                                const FusedAddRMSNormTilingData* tiling)
     {
         FUSED_ADD_RMS_NORM_INIT_ROW_COMMON(tiling, x1, x2, gamma, y, rstd, x);
 
@@ -51,6 +47,9 @@ public:
 
     __aicore__ inline void Process()
     {
+        if (rowWork == 0 || rowFactor == 0 || numCol == 0 || ubFactor == 0) {
+            return;
+        }
         uint32_t i_o_max = RmsNorm::CeilDiv(rowWork, rowFactor);
         uint32_t row_tail = rowWork - (i_o_max - 1) * rowFactor;
         uint32_t j_max = RmsNorm::CeilDiv(numCol, ubFactor);
@@ -89,8 +88,10 @@ private:
         LocalTensor<T> x1x2_in = inQueueX.AllocTensor<T>();
         LocalTensor<T> x1_in = x1x2_in[0];
         LocalTensor<T> x2_in = x1x2_in[ubFactor];
-        DataCopyCustom<T>(x1_in, x1Gm[i_idx * numCol + j_idx * ubFactor], num);
-        DataCopyCustom<T>(x2_in, x2Gm[i_idx * numCol + j_idx * ubFactor], num);
+        int64_t gmOffset = static_cast<int64_t>(i_idx) * static_cast<int64_t>(numCol) +
+                           static_cast<int64_t>(j_idx) * static_cast<int64_t>(ubFactor);
+        DataCopyCustom<T>(x1_in, x1Gm[gmOffset], num);
+        DataCopyCustom<T>(x2_in, x2Gm[gmOffset], num);
         inQueueX.EnQue(x1x2_in);
         LocalTensor<T> x1x2Local = inQueueX.DeQue<T>();
 
@@ -132,13 +133,12 @@ private:
         // copy out to workspace && x_out
         outQueueY.EnQue(xLocal);
         auto x_out = outQueueY.DeQue<T>();
-        DataCopyCustom<T>(xGm[i_idx * numCol + j_idx * ubFactor], x_out, num);
+        DataCopyCustom<T>(xGm[gmOffset], x_out, num);
         outQueueY.FreeTensor(x_out);
     }
 
-    __aicore__ inline void ComputeFormer(
-        uint32_t i_o_idx, uint32_t calc_row_num, uint32_t j_idx, LocalTensor<float>& rstdLocal,
-        LocalTensor<float>& sumLocal, uint32_t num)
+    __aicore__ inline void ComputeFormer(uint32_t i_o_idx, uint32_t calc_row_num, uint32_t j_idx,
+                                         LocalTensor<float>& rstdLocal, LocalTensor<float>& sumLocal, uint32_t num)
     {
         for (uint32_t i_i = 0; i_i < calc_row_num; i_i++) {
             CopyInAndAdd(i_o_idx * rowFactor + i_i, j_idx, num);
@@ -182,8 +182,8 @@ private:
         PipeBarrier<PIPE_V>();
     }
 
-    __aicore__ inline void ComputeLatter(
-        uint32_t i_o_idx, uint32_t calc_row_num, uint32_t j_idx, LocalTensor<float>& rstdLocal, uint32_t num)
+    __aicore__ inline void ComputeLatter(uint32_t i_o_idx, uint32_t calc_row_num, uint32_t j_idx,
+                                         LocalTensor<float>& rstdLocal, uint32_t num)
     {
         CopyInGamma(j_idx, num);
         LocalTensor<T> gammaLocal = inQueueGamma.DeQue<T>();
@@ -205,7 +205,10 @@ private:
     __aicore__ inline void CopyInX(uint32_t i_idx, uint32_t j_idx, uint32_t num)
     {
         LocalTensor<T> xLocal = inQueueX.AllocTensor<T>();
-        DataCopyCustom<T>(xLocal, xGm[i_idx * numCol + j_idx * ubFactor], num);
+        DataCopyCustom<T>(xLocal,
+                          xGm[static_cast<int64_t>(i_idx) * static_cast<int64_t>(numCol) +
+                              static_cast<int64_t>(j_idx) * static_cast<int64_t>(ubFactor)],
+                          num);
         inQueueX.EnQue<T>(xLocal);
         if constexpr (is_same<T, half>::value || is_same<T, bfloat16_t>::value) {
             LocalTensor<float> x_fp32 = xFp32Buf.Get<float>();
@@ -216,8 +219,8 @@ private:
         }
     }
 
-    __aicore__ inline void ComputeY(
-        uint32_t i_i_idx, LocalTensor<half>& gammaLocal, LocalTensor<float>& rstdLocal, uint32_t num)
+    __aicore__ inline void ComputeY(uint32_t i_i_idx, LocalTensor<half>& gammaLocal, LocalTensor<float>& rstdLocal,
+                                    uint32_t num)
     {
         LocalTensor<float> x_fp32 = xFp32Buf.Get<float>();
         float rstdValue = ReadLocalFloat(rstdLocal, i_i_idx);
@@ -232,8 +235,8 @@ private:
         outQueueY.EnQue<half>(yLocal);
     }
 
-    __aicore__ inline void ComputeY(
-        uint32_t i_i_idx, LocalTensor<float>& gammaLocal, LocalTensor<float>& rstdLocal, uint32_t num)
+    __aicore__ inline void ComputeY(uint32_t i_i_idx, LocalTensor<float>& gammaLocal, LocalTensor<float>& rstdLocal,
+                                    uint32_t num)
     {
         LocalTensor<float> xLocal = inQueueX.DeQue<float>();
         float rstdValue = ReadLocalFloat(rstdLocal, i_i_idx);
@@ -246,8 +249,8 @@ private:
         outQueueY.EnQue<float>(yLocal);
     }
 
-    __aicore__ inline void ComputeY(
-        uint32_t i_i_idx, LocalTensor<bfloat16_t>& gammaLocal, LocalTensor<float>& rstdLocal, uint32_t num)
+    __aicore__ inline void ComputeY(uint32_t i_i_idx, LocalTensor<bfloat16_t>& gammaLocal,
+                                    LocalTensor<float>& rstdLocal, uint32_t num)
     {
         LocalTensor<float> x_fp32 = xFp32Buf.Get<float>();
         LocalTensor<float> sqx = sqxBuf.Get<float>();
@@ -272,7 +275,9 @@ private:
     __aicore__ inline void CopyOutY(uint32_t i_idx, uint32_t j_idx, uint32_t num)
     {
         LocalTensor<T> yLocal = outQueueY.DeQue<T>();
-        DataCopyCustom<T>(yGm[i_idx * numCol + j_idx * ubFactor], yLocal, num);
+        DataCopyCustom<T>(yGm[static_cast<int64_t>(i_idx) * static_cast<int64_t>(numCol) +
+                              static_cast<int64_t>(j_idx) * static_cast<int64_t>(ubFactor)],
+                          yLocal, num);
         outQueueY.FreeTensor(yLocal);
     }
 
@@ -290,4 +295,4 @@ private:
     TBuf<TPosition::VECCALC> sumBuf;
     int tempbufNum;
 };
-#endif  // _FUSED_ADD_RMS_NORM_SPLIT_D_H_
+#endif // _FUSED_ADD_RMS_NORM_SPLIT_D_H_

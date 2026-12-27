@@ -883,3 +883,62 @@ TEST_F(test_fused_add_rms_norm, test_case_32)
     AscendC::GmFree(tiling);
     free(path_);
 }
+
+TEST_F(test_fused_add_rms_norm, test_case_idle_tail_core_no_underflow)
+{
+    size_t inputByteSize = 2 * 256 * sizeof(float);
+    size_t gammaByteSize = 256 * sizeof(float);
+    size_t outputByteSize = 2 * 256 * sizeof(float);
+    size_t rstdByteSize = 2 * sizeof(float);
+    size_t tiling_data_size = sizeof(FusedAddRMSNormTilingData);
+
+    uint8_t* x1 = (uint8_t*)AscendC::GmAlloc(inputByteSize);
+    uint8_t* x2 = (uint8_t*)AscendC::GmAlloc(inputByteSize);
+    uint8_t* gamma = (uint8_t*)AscendC::GmAlloc(gammaByteSize);
+    uint8_t* y = (uint8_t*)AscendC::GmAlloc(outputByteSize);
+    uint8_t* rstd = (uint8_t*)AscendC::GmAlloc(rstdByteSize);
+    uint8_t* x = (uint8_t*)AscendC::GmAlloc(outputByteSize);
+    uint8_t* workspace = (uint8_t*)AscendC::GmAlloc(16 * 4);
+    uint8_t* tiling = (uint8_t*)AscendC::GmAlloc(tiling_data_size);
+
+    FusedAddRMSNormTilingData* td = reinterpret_cast<FusedAddRMSNormTilingData*>(tiling);
+    memset(td, 0, sizeof(FusedAddRMSNormTilingData));
+    td->num_row = 2;
+    td->num_col = 256;
+    td->block_factor = 1;
+    td->row_factor = 64;
+    td->ub_factor = 10240;
+    td->epsilon = 0.01f;
+    td->avg_factor = 1.0f / 256.0f;
+
+    AscendC::SetKernelMode(KernelMode::AIV_MODE);
+    ICPU_SET_TILING_KEY(0);
+    ICPU_RUN_KF(fused_add_rms_norm, 4, x1, x2, gamma, y, rstd, x, workspace, (uint8_t*)(td));
+
+    td->ub_factor = 128;
+    ICPU_SET_TILING_KEY(1);
+    ICPU_RUN_KF(fused_add_rms_norm, 4, x1, x2, gamma, y, rstd, x, workspace, (uint8_t*)(td));
+
+    td->row_factor = 1;
+    td->ub_factor = 2048;
+    td->num_col_align = 256;
+    td->last_block_factor = 0;
+    td->row_loop = 1;
+    td->last_block_row_loop = 0;
+    td->row_tail = 1;
+    td->last_block_row_tail = 0;
+    ICPU_SET_TILING_KEY(2);
+    ICPU_RUN_KF(fused_add_rms_norm, 2, x1, x2, gamma, y, rstd, x, workspace, (uint8_t*)(td));
+
+    ICPU_SET_TILING_KEY(4);
+    ICPU_RUN_KF(fused_add_rms_norm, 2, x1, x2, gamma, y, rstd, x, workspace, (uint8_t*)(td));
+
+    AscendC::GmFree(x1);
+    AscendC::GmFree(x2);
+    AscendC::GmFree(gamma);
+    AscendC::GmFree(y);
+    AscendC::GmFree(rstd);
+    AscendC::GmFree(x);
+    AscendC::GmFree(workspace);
+    AscendC::GmFree(tiling);
+}
