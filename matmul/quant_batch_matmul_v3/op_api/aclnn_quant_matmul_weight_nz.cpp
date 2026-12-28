@@ -379,6 +379,9 @@ aclnnStatus aclnnQuantMatmulWeightNzGetWorkspaceSize(const aclTensor* x1, const 
                                                          {"out", out}})) {
         return ACLNN_ERR_PARAM_INVALID;
     }
+    if (!Ops::NN::CheckQuantMatmulTilingLimits(x1, x2, x1Scale, transposeX1, transposeX2, __func__)) {
+        return ACLNN_ERR_PARAM_INVALID;
+    }
     if (!checkNotSupportParam(std::tie(x1, x2, x2Scale), x1Scale, yScale, x1Offset, x2Offset, yOffset, groupSize)) {
         return ACLNN_ERR_PARAM_INVALID;
     }

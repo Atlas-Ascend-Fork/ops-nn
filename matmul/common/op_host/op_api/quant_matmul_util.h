@@ -306,9 +306,12 @@ inline bool CheckQuantMatmulMatrixSize(const aclTensor* tensor, const char* name
         const int64_t dim = shape.GetDim(i);
         if (dim <= 0 || dim > INT32_MAX) {
             const bool isBatchDim = i + MATRIX_DIM_COUNT < rank;
-            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(apiName, name, op::ToString(shape).GetString(),
-                                                  FormatString("%s dimension %zu must be in [1, %d], but got %" PRId64,
-                                                               isBatchDim ? "batch" : "matrix", i, INT32_MAX, dim));
+            // The API allows zero for M and N. Empty tensors bypass this check.
+            const int32_t minDim = i == mnAxis ? 0 : 1;
+            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                apiName, name, op::ToString(shape).GetString(),
+                FormatString("%s dimension %zu must be in [%d, %d], but got %" PRId64, isBatchDim ? "batch" : "matrix",
+                             i, minDim, INT32_MAX, dim));
             return false;
         }
         if (elements > INT64_MAX / dim) {
@@ -342,7 +345,7 @@ inline bool CheckQuantMatmulMatrixSize(const aclTensor* tensor, const char* name
 
 } // namespace detail
 
-// V3/V4/V5 only. Check the original descriptors after view validation and before batch collapse or INT4 unpacking.
+// Check the original descriptors after view validation and before NZ conversion, batch collapse or INT4 unpacking.
 inline bool CheckQuantMatmulTilingLimits(const aclTensor* x1, const aclTensor* x2, const aclTensor* x1Scale,
                                          bool transposeX1, bool transposeX2, const char* apiName)
 {

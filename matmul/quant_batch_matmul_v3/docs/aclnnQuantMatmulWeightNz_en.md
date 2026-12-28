@@ -542,6 +542,11 @@ aclnnStatus aclnnQuantMatmulWeightNz(
 
 - This API does not support WeightNZ if either of the last two dimensions of the original ND tensor is 1.
 
+- For A8W8 and A4W4 full quantization, when both x1 and x2 are nonempty, the first-stage API checks the following limits on logical shapes and returns `ACLNN_ERR_PARAM_INVALID` (161002) if any limit is exceeded.
+  - Each logical dimension of x1 and x2, including batch dimensions and m, n, and k, must not exceed $2^{31}-1$.
+  - The product of all batch dimensions after broadcasting must not exceed $2^{32}-1$.
+  - The logical element count of each of x1, x2, and out must not exceed $2^{63}-1$.
+
 - Constraints for T-C and T-T quantization:
   <a id="t-c-quantization--t-t-quantization"></a>
   - The input and output support the following data type combinations:

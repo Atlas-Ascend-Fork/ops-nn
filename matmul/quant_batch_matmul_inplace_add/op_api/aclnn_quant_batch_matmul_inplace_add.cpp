@@ -17,6 +17,7 @@
 #include "quant_batch_matmul_inplace_add_util.h"
 #include "matmul/common/op_host/op_api/matmul_util.h"
 #include "matmul/common/op_host/op_api/quant_matmul_util.h"
+#include <cstdint>
 #include <dlfcn.h>
 #include "securec.h"
 #include "opdev/common_types.h"
@@ -214,20 +215,22 @@ static inline bool IsMx4Input(const aclTensor* x1, const aclTensor* x2)
 
 static bool CheckMKN(int64_t m, int64_t k, int64_t n)
 {
-    if (m < 0) {
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON("aclnnQuantBatchMatmulInplaceAddGetWorkspaceSize", "x1 M",
-                                              std::to_string(m).c_str(), "the M dimension of x1 must be non-negative");
+    if (m < 0 || m > UINT32_MAX) {
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+            "aclnnQuantBatchMatmulInplaceAddGetWorkspaceSize", "x1 M", std::to_string(m).c_str(),
+            FormatString("the M dimension of x1 must be in [0, %u]", UINT32_MAX).c_str());
         return false;
     }
-    if (k <= 0) {
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON("aclnnQuantBatchMatmulInplaceAddGetWorkspaceSize", "K",
-                                              std::to_string(k).c_str(),
-                                              "the K dimension of x1 and x2 must be positive");
+    if (k <= 0 || k > UINT32_MAX) {
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+            "aclnnQuantBatchMatmulInplaceAddGetWorkspaceSize", "K", std::to_string(k).c_str(),
+            FormatString("the K dimension of x1 and x2 must be in [1, %u]", UINT32_MAX).c_str());
         return false;
     }
-    if (n < 0) {
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON("aclnnQuantBatchMatmulInplaceAddGetWorkspaceSize", "x2 N",
-                                              std::to_string(n).c_str(), "the N dimension of x2 must be non-negative");
+    if (n < 0 || n > UINT32_MAX) {
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+            "aclnnQuantBatchMatmulInplaceAddGetWorkspaceSize", "x2 N", std::to_string(n).c_str(),
+            FormatString("the N dimension of x2 must be in [0, %u]", UINT32_MAX).c_str());
         return false;
     }
     return true;
@@ -240,8 +243,7 @@ static bool CheckMKN4HIF4(const aclTensor* x1, const aclTensor* x2, int64_t k)
     auto x1InnerAxis = x1->GetViewShape().GetDim(x1DimNum - 1);
     auto x2DimNum = x2->GetViewShape().GetDimNum();
     auto x2InnerAxis = x2->GetViewShape().GetDim(x2DimNum - 1);
-    if (x1InnerAxis > 0 && x2InnerAxis > 0 &&
-        ((static_cast<uint64_t>(x1InnerAxis) & 1UL) != 0UL || (static_cast<uint64_t>(x2InnerAxis) & 1UL) != 0UL)) {
+    if (x1InnerAxis % 2 != 0 || x2InnerAxis % 2 != 0) {
         OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
             "aclnnQuantBatchMatmulInplaceAddGetWorkspaceSize", "x1 inner, x2 inner",
             FormatString("%ld, %ld", x1InnerAxis, x2InnerAxis).c_str(),

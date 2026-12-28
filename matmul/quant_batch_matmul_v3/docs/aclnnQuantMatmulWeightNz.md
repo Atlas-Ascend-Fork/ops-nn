@@ -542,6 +542,11 @@ aclnnStatus aclnnQuantMatmulWeightNz(
 
 - 当原始ND的后两维中存在某一维度为1时，无法使用weightNz特性，本接口不支持此种场景。
 
+- A8W8和A4W4全量化场景下，当x1和x2均为非空Tensor时，第一段接口按逻辑shape检查以下上限，超限时返回`ACLNN_ERR_PARAM_INVALID`（161002）。
+  - x1和x2的各逻辑维度（包括batch维度和m、n、k）均不超过 $2^{31}-1$。
+  - 广播后所有batch维度的乘积不超过 $2^{32}-1$。
+  - x1、x2和out各自的逻辑元素总数不超过 $2^{63}-1$。
+
 - T-C、T-T量化场景约束：
   <a id="T-C量化-T-T量化"></a>
   - 输入和输出支持以下数据类型组合：

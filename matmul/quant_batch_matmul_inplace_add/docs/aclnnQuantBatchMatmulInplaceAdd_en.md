@@ -236,7 +236,7 @@ aclnnStatus aclnnQuantBatchMatmulInplaceAdd(
       <tr>
         <td>ACLNN_ERR_PARAM_INVALID</td>
         <td>161002</td>
-        <td><ul><li>The data types or formats of x1, x2, x1ScaleOptional, x2Scale, or yRef, or the value of groupSize, are outside the supported ranges.</li><li>The shapes of x1, x2, x1ScaleOptional, x2Scale, or yRef fail validation.</li><li>yRef is non-contiguous.</li><li>The K dimension of x1 or x2 is 0.</li><li>When x1 and x2 are FLOAT4_E2M1, M or N is odd; or, when M, N, and K are all positive, M × K ≤ 2 or N × K ≤ 2.</li><li>groupSize fails validation, or groupSize is 0 and cannot be inferred from the shape relationships between x1/x2 and x1ScaleOptional/x2Scale.</li></ul></td>
+        <td><ul><li>The data types or formats of x1, x2, x1ScaleOptional, x2Scale, or yRef, or the value of groupSize, are outside the supported ranges.</li><li>The shapes of x1, x2, x1ScaleOptional, x2Scale, or yRef fail validation.</li><li>yRef is non-contiguous.</li><li>The K dimension of x1 or x2 is 0.</li><li>M, N, or K exceeds 4294967295.</li><li>When x1 and x2 are FLOAT4_E2M1, M or N is odd; or, when M, N, and K are all positive, M × K ≤ 2 or N × K ≤ 2.</li><li>groupSize fails validation, or groupSize is 0 and cannot be inferred from the shape relationships between x1/x2 and x1ScaleOptional/x2Scale.</li></ul></td>
       </tr>
       <tr>
         <td>ACLNN_ERR_INNER_CREATE_EXECUTOR</td>
@@ -300,7 +300,8 @@ aclnnStatus aclnnQuantBatchMatmulInplaceAdd(
 ## Constraints
 
 - Determinism: aclnnQuantBatchMatmulInplaceAdd defaults to a deterministic implementation.
-- Only transposeX1=true and transposeX2=false are currently supported. M and N must be nonnegative integers, and K must be a positive integer.
+- Only transposeX1=true and transposeX2=false are currently supported.
+- M and N must each be in $[0, 2^{32}-1]$, and K must be in $[1, 2^{32}-1]$.
 - Constraints on groupSize:
   - groupSize is decomposed into groupSizeM, groupSizeN, and groupSizeK using the following formulas. If one or more components are 0, they are inferred from the shapes of x1, x2, x1ScaleOptional, and x2Scale before computation. For example, groupSizeM=0 requests inference of the group size along M: groupSizeM = m / scaleM, where m must be divisible by scaleM. Here, m is the M dimension of x1, and scaleM is the M dimension of x1ScaleOptional.
 
