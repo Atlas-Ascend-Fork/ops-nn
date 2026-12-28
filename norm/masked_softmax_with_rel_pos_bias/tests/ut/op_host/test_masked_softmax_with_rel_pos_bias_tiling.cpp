@@ -10,6 +10,7 @@
 
 #include <iostream>
 #include <fstream>
+#include <utility>
 #include <vector>
 #include <string>
 #include "array_ops.h"
@@ -43,7 +44,8 @@ using namespace ut_util;
 using namespace optiling;
 
 void testTiling(gert::StorageShape& x_shape, gert::StorageShape& atten_mask_shape, gert::StorageShape& bias_shape,
-                gert::StorageShape& y_shape, float scaleValue, bool hasAtten, uint32_t key)
+                gert::StorageShape& y_shape, float scaleValue, bool hasAtten, uint32_t key,
+                bool includeOptionalAttrs = true)
 {
     map<string, string> socInfos;
     map<string, string> aicoreSpec;
@@ -75,6 +77,11 @@ void testTiling(gert::StorageShape& x_shape, gert::StorageShape& atten_mask_shap
     ASSERT_NE(param, nullptr);
 
     ge::DataType testDataType[] = {ge::DT_FLOAT, ge::DT_FLOAT16, ge::DT_BF16};
+    std::vector<std::pair<std::string, Ops::NN::AnyValue>> attrs;
+    if (includeOptionalAttrs) {
+        attrs = {{"scale_value", Ops::NN::AnyValue::CreateFrom<float>(scaleValue)},
+                 {"inner_precision_mode", Ops::NN::AnyValue::CreateFrom<int64_t>(0)}};
+    }
     for (uint32_t i = 0; i < sizeof(testDataType) / sizeof(ge::DataType); i++) {
         gert::KernelRunContextHolder holder;
         if (hasAtten) {
@@ -89,10 +96,7 @@ void testTiling(gert::StorageShape& x_shape, gert::StorageShape& atten_mask_shap
                          .NodeInputTd(1, testDataType[i], ge::FORMAT_ND, ge::FORMAT_ND)
                          .NodeInputTd(2, testDataType[i], ge::FORMAT_ND, ge::FORMAT_ND)
                          .NodeOutputTd(0, testDataType[i], ge::FORMAT_ND, ge::FORMAT_ND)
-                         .NodeAttrs({
-                             {"scale_value", Ops::NN::AnyValue::CreateFrom<float>(scaleValue)},
-                             {"inner_precision_mode", Ops::NN::AnyValue::CreateFrom<int64_t>(0)},
-                         })
+                         .NodeAttrs(attrs)
                          .TilingData(param.get())
                          .Workspace(ws_size)
                          .SetOpType(op_type)
@@ -109,10 +113,7 @@ void testTiling(gert::StorageShape& x_shape, gert::StorageShape& atten_mask_shap
                          .NodeInputTd(1, testDataType[i], ge::FORMAT_ND, ge::FORMAT_ND)
                          .NodeInputTd(2, testDataType[i], ge::FORMAT_ND, ge::FORMAT_ND)
                          .NodeOutputTd(0, testDataType[i], ge::FORMAT_ND, ge::FORMAT_ND)
-                         .NodeAttrs({
-                             {"scale_value", Ops::NN::AnyValue::CreateFrom<float>(scaleValue)},
-                             {"inner_precision_mode", Ops::NN::AnyValue::CreateFrom<int64_t>(0)},
-                         })
+                         .NodeAttrs(attrs)
                          .TilingData(param.get())
                          .Workspace(ws_size)
                          .SetOpType(op_type)
@@ -121,6 +122,10 @@ void testTiling(gert::StorageShape& x_shape, gert::StorageShape& atten_mask_shap
 
         gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
         ASSERT_NE(tiling_context->GetPlatformInfo(), nullptr);
+        ASSERT_NE(tiling_context->GetAttrs(), nullptr);
+        if (!includeOptionalAttrs) {
+            ASSERT_EQ(tiling_context->GetAttrs()->GetAttrNum(), 0U);
+        }
         map<string, string> socversions = {{"Short_SoC_version", "Ascend910B"}, {"NpuArch", "2201"}};
         tiling_context->GetPlatformInfo()->SetPlatformRes("version", socversions); // label:"version" res:socversions
         holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
@@ -297,6 +302,21 @@ TEST_F(MaskedSoftmaxWithRelPosBiasTiling, B_tiling_50)
     testTiling(x_shape, atten_mask_shape, bias_shape, y_shape, 1.0, true, 5002);
     testTiling(x_shape, atten_mask_shape, bias_shape, y_shape, 2.0, false, 5003);
     testTiling(x_shape, atten_mask_shape, bias_shape, y_shape, 1.0, false, 5004);
+}
+
+TEST_F(MaskedSoftmaxWithRelPosBiasTiling, missing_optional_attrs_use_opdef_defaults)
+{
+    int32_t B = 48;
+    int32_t W = 1;
+    int32_t N = 1;
+    int32_t S1 = 16;
+    int32_t S2 = 16;
+    gert::StorageShape x_shape = {{B, W, N, S1, S2}, {B, W, N, S1, S2}};
+    gert::StorageShape atten_mask_shape = {{W, S1, S2}, {W, S1, S2}};
+    gert::StorageShape bias_shape = {{N, S1, S2}, {N, S1, S2}};
+    gert::StorageShape y_shape = {{B, W, N, S1, S2}, {B, W, N, S1, S2}};
+    testTiling(x_shape, atten_mask_shape, bias_shape, y_shape, 1.0, true, 5002, false);
+    testTiling(x_shape, atten_mask_shape, bias_shape, y_shape, 1.0, false, 5004, false);
 }
 
 TEST_F(MaskedSoftmaxWithRelPosBiasTiling, B_tiling_51)

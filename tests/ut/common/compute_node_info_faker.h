@@ -76,6 +76,13 @@ public:
         return *this;
     }
 
+    // 追加 float 属性, 顺序即属性 index；独立命名避免与 bool/int64 重载产生隐式转换二义性
+    ComputeNodeInfoFaker& AppendFloatAttr(const float attr)
+    {
+        builder_.AppendAttr(attr);
+        return *this;
+    }
+
     // 追加 int64 属性, 顺序即属性 index
     ComputeNodeInfoFaker& AppendAttr(const int64_t attr)
     {

@@ -9,6 +9,7 @@
  */
 
 #include "op_fallback.h"
+#include "../op_host/masked_softmax_with_rel_pos_bias_attr_defaults.h"
 
 #include <string>
 #include <vector>
@@ -77,24 +78,30 @@ static graphStatus MaskedSoftmaxWithRelPosBiasHostExecuteFunc(OpExecuteContext* 
                 return GRAPH_FAILED);
 
     const float* scaleValue = attrs->GetAttrPointer<float>(SCALE_VALUE_ATTR_INDEX);
-    OP_CHECK_IF(scaleValue == nullptr,
-                ReportTilingStageError("MaskedSoftmaxWithRelPosBias",
-                                       "fallback: attr scale_value is missing in the fallback execute context; check "
-                                       "the op definition and the graph construction"),
-                return GRAPH_FAILED);
+    float resolvedScaleValue = masked_softmax_with_rel_pos_bias::kDefaultScaleValue;
+    if (scaleValue == nullptr) {
+        OP_LOGD("aclnnfallback masked_softmax_with_rel_pos_bias",
+                "fallback: attr scale_value is unset; use op-def default %f.",
+                masked_softmax_with_rel_pos_bias::kDefaultScaleValue);
+    } else {
+        resolvedScaleValue = *scaleValue;
+    }
 
     const int64_t* innerPrecisionMode = attrs->GetAttrPointer<int64_t>(INNER_PRECISION_MODE_ATTR_INDEX);
-    OP_CHECK_IF(innerPrecisionMode == nullptr,
-                ReportTilingStageError("MaskedSoftmaxWithRelPosBias",
-                                       "fallback: attr inner_precision_mode is missing in the fallback execute "
-                                       "context; check the op definition and the graph construction"),
-                return GRAPH_FAILED);
+    int64_t resolvedInnerPrecisionMode = masked_softmax_with_rel_pos_bias::kDefaultInnerPrecisionMode;
+    if (innerPrecisionMode == nullptr) {
+        OP_LOGD("aclnnfallback masked_softmax_with_rel_pos_bias",
+                "fallback: attr inner_precision_mode is unset; use op-def default %ld.",
+                static_cast<long>(masked_softmax_with_rel_pos_bias::kDefaultInnerPrecisionMode));
+    } else {
+        resolvedInnerPrecisionMode = *innerPrecisionMode;
+    }
 
     // 属性在 OpDef 中是 Float(float32)/Int(int64)，按属性实际类型读取；
     // 而 aclnn 入口形参是 double/int64，调用前需把 float32 提升为 double，
     // 否则跨 DSO 传参会把 float 位型当作 double（1.0f 约为 5.26e-315）。
-    const double scaleValueArg = static_cast<double>(*scaleValue);
-    const int64_t innerPrecisionModeArg = *innerPrecisionMode;
+    const double scaleValueArg = static_cast<double>(resolvedScaleValue);
+    const int64_t innerPrecisionModeArg = resolvedInnerPrecisionMode;
 
     auto apiRet = CANN_OPS_OPB_SYN_EXEC_ACLNN(hostApiCtx, aclnnMaskedSoftmaxWithRelPosBias, x, attenMask,
                                               relativePosBias, scaleValueArg, innerPrecisionModeArg, y);

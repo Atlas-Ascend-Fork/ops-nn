@@ -34,6 +34,7 @@
 #include "graph/utils/type_utils.h"
 #include "tiling/tiling_api.h"
 #include "masked_softmax_with_rel_pos_bias_tiling.h"
+#include "masked_softmax_with_rel_pos_bias_attr_defaults.h"
 
 namespace optiling {
 // Tiling 阶段框架契约类失败(平台信息对象为空)统一上报 EZ1008(对齐 rms_norm_quant_v3 既有做法), 不再生成 EZ9999 内部码
@@ -135,6 +136,8 @@ static constexpr int32_t ONES2_FLOAT16 = 110;
 static constexpr int32_t ONES2_BF16 = 120;
 
 static constexpr int32_t DOUBLE_NUM = 2;
+static constexpr float DEFAULT_SCALE_VALUE = masked_softmax_with_rel_pos_bias::kDefaultScaleValue;
+static constexpr int64_t DEFAULT_INNER_PRECISION_MODE = masked_softmax_with_rel_pos_bias::kDefaultInnerPrecisionMode;
 
 using Ops::NN::Optiling::TilingBaseClass;
 
@@ -598,27 +601,39 @@ ge::graphStatus MaskedSoftmaxWithRelPosBiasBaseTiling::GetShapeAttrsInfo()
     auto attrs = context_->GetAttrs();
     OP_CHECK_NULL_WITH_CONTEXT(context_, attrs);
     const float* scaleValueAttr = attrs->GetAttrPointer<float>(0);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, scaleValueAttr);
-    OP_LOGD(context_, "scaleValue %f.", *scaleValueAttr);
+    float resolvedScaleValue = DEFAULT_SCALE_VALUE;
+    if (scaleValueAttr == nullptr) {
+        OP_LOGD(context_->GetNodeName(), "scale_value attr is unset; use op-def default %f.", DEFAULT_SCALE_VALUE);
+    } else {
+        resolvedScaleValue = *scaleValueAttr;
+    }
+    OP_LOGD(context_, "scaleValue %f.", resolvedScaleValue);
     // 属性值域校验：scale_value 仅支持有限值，NaN/Inf 会污染 softmax 结果
-    if (!std::isfinite(*scaleValueAttr)) {
+    if (!std::isfinite(resolvedScaleValue)) {
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "scale_value",
-                                              std::to_string(*scaleValueAttr).c_str(),
+                                              std::to_string(resolvedScaleValue).c_str(),
                                               "scale_value must be a finite float; NaN and Inf are rejected");
         return ge::GRAPH_FAILED;
     }
-    if (std::fabs(*scaleValueAttr - 1) > FLT_EPSILON) {
+    if (std::fabs(resolvedScaleValue - DEFAULT_SCALE_VALUE) > FLT_EPSILON) {
         existMuls = true;
-        scaleValue = *scaleValueAttr;
+        scaleValue = resolvedScaleValue;
     } else {
         existMuls = false;
+        scaleValue = DEFAULT_SCALE_VALUE;
     }
     // 属性值域校验：inner_precision_mode 为保留字段，当前仅支持 0
     const int64_t* innerPrecisionModeAttr = attrs->GetAttrPointer<int64_t>(1);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, innerPrecisionModeAttr);
-    if (*innerPrecisionModeAttr != 0) {
+    int64_t resolvedInnerPrecisionMode = DEFAULT_INNER_PRECISION_MODE;
+    if (innerPrecisionModeAttr == nullptr) {
+        OP_LOGD(context_->GetNodeName(), "inner_precision_mode attr is unset; use op-def default %ld.",
+                static_cast<long>(DEFAULT_INNER_PRECISION_MODE));
+    } else {
+        resolvedInnerPrecisionMode = *innerPrecisionModeAttr;
+    }
+    if (resolvedInnerPrecisionMode != DEFAULT_INNER_PRECISION_MODE) {
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
-            context_->GetNodeName(), "inner_precision_mode", std::to_string(*innerPrecisionModeAttr).c_str(),
+            context_->GetNodeName(), "inner_precision_mode", std::to_string(resolvedInnerPrecisionMode).c_str(),
             "inner_precision_mode only supports 0 now; other values are reserved for future use");
         return ge::GRAPH_FAILED;
     }
