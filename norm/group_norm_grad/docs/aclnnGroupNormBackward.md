@@ -320,16 +320,16 @@ aclnnStatus aclnnGroupNormBackward(
       <td>当outputMask[2]为true，传入的gradBetaOut是空指针时。</td>
     </tr>
     <tr>
-      <td rowspan="13">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="13">161002</td>
+      <td rowspan="14">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="14">161002</td>
       <td>gradOut数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
       <td>input、mean、rstd、gamma、gradInput、gradGammaOut、gradBetaOut的数据类型不满足参数说明的约束。</td>
     </tr>
-      <tr>
-        <td>gradOut、input、mean、rstd、gamma、gradInput、gradGammaOut或gradBetaOut的数据格式不在支持的范围之内。</td>
-      </tr>
+    <tr>
+      <td>gradOut、input、mean、rstd、gamma、gradInput、gradGammaOut或gradBetaOut的数据格式不在支持的范围之内。</td>
+    </tr>
     <tr>
       <td>outputMask的长度不为3。</td>
     </tr>
@@ -349,7 +349,7 @@ aclnnStatus aclnnGroupNormBackward(
       <td>C不能被group整除。</td>
     </tr>
     <tr>
-      <td>input的元素个数不等于N*C*HxW。</td>
+      <td>input或者gradOut的元素个数不等于N*C*HxW。</td>
     </tr>
     <tr>
       <td>mean的元素个数不等于N*group。</td>
@@ -359,6 +359,9 @@ aclnnStatus aclnnGroupNormBackward(
     </tr>
     <tr>
       <td>gamma不为空指针且gamma的元素数量不为C。</td>
+    </tr>
+    <tr>
+      <td>gradOut的shape维度超过8维。</td>
     </tr>
   </tbody></table>
 
@@ -409,12 +412,7 @@ aclnnStatus aclnnGroupNormBackward(
 
 - 确定性计算：
 
-  <!-- npu="A3,910b,910" id10 -->
-  - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas训练系列产品</term>：aclnnGroupNormBackward默认非确定性实现，支持通过aclrtSetSysParamOpt开启确定性。
-  <!-- end id10 -->
-  <!-- npu="950,960" id11 -->
-  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：aclnnGroupNormBackward默认确定性实现。
-  <!-- end id11 -->
+  aclnnGroupNormBackward默认确定性实现。
 
 ## 调用示例
 

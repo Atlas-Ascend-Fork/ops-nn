@@ -22,18 +22,20 @@
   $$
 
   $$
-  d\beta = \sum_{i=1}^n dy
+  dbeta = \sum_{i=1}^n dy
   $$
 
   $$
-  d\gamma = \sum_{i=1}^n (dy \cdot \hat{x})
+  dgamma = \sum_{i=1}^n (dy \cdot \hat{x})
   $$
 
   $$
-  dx = rstd \cdot \gamma \begin{bmatrix}
-  dy - \frac{1}{N}  (d\beta + \hat{x} \cdot d\gamma)
+  dx = rstd \cdot gamma \begin{bmatrix}
+  dy - \frac{1}{(C/group) \cdot HxW} (dbeta + \hat{x} \cdot dgamma)
   \end{bmatrix}
   $$
+
+  其中：`HxW`表示输入`dy`在除N、C维度外的空间大小。
 
 ## 参数说明
 
@@ -84,7 +86,7 @@
     <tr>
       <td>gamma</td>
       <td>输入</td>
-      <td>表示每个channel的缩放系数，对应公式中的`γ`，数据类型与`mean`相同。必须是1D。`gamma`的值需要与`x`的C轴值一致。</td>
+      <td>表示每个channel的缩放系数，对应公式中的`gamma`，数据类型与`mean`相同。必须是1D。`gamma`的值需要与`x`的C轴值一致。</td>
       <td>FLOAT16、FLOAT32、BFLOAT16</td>
       <td>ND</td>
     </tr>
@@ -133,14 +135,14 @@
     <tr>
       <td>dgamma</td>
       <td>输出</td>
-      <td>计算输出的梯度，用于更新缩放参数的梯度，对应公式中的`dγ`。数据类型与`mean`相同，shape与`gamma`相同。</td>
+      <td>计算输出的梯度，用于更新缩放参数的梯度，对应公式中的`dgamma`。数据类型与`mean`相同，shape与`gamma`相同。</td>
       <td>FLOAT16、FLOAT32、BFLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>dbeta</td>
       <td>输出</td>
-      <td>计算输出的梯度，用于更新偏置参数的梯度，对应公式中的`dβ`。数据类型与`mean`相同，shape与`gamma`相同。</td>
+      <td>计算输出的梯度，用于更新偏置参数的梯度，对应公式中的`dbeta`。数据类型与`mean`相同，shape与`gamma`相同。</td>
       <td>FLOAT16、FLOAT32、BFLOAT16</td>
       <td>ND</td>
     </tr>

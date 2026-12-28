@@ -317,12 +317,15 @@ aclnnStatus aclnnGroupNormBackward(
       <td>outputMask[2] is true but the passed-in gradBetaOut is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="12">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="12">161002</td>
+      <td rowspan="14">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="14">161002</td>
       <td>The data type of gradOut is not in the supported range.</td>
     </tr>
     <tr>
-      <td>The data types of input, mean, gamma, rstd, and gradOut do not comply with the constraints in Parameters.</td>
+      <td>The data types of input, mean, rstd, gamma, gradInput, gradGammaOut, and gradBetaOut do not comply with the constraints in Parameters.</td>
+    </tr>
+    <tr>
+      <td>The data format of gradOut, input, mean, rstd, gamma, gradInput, gradGammaOut, or gradBetaOut is not supported.</td>
     </tr>
     <tr>
       <td>The length of outputMask is not 3.</td>
@@ -343,7 +346,7 @@ aclnnStatus aclnnGroupNormBackward(
       <td>C is not divisible by group, or C/group is greater than 8000.</td>
     </tr>
     <tr>
-      <td>The number of elements in input is not equal to N*C*HxW.</td>
+      <td>The number of elements in input or gradOut is not equal to N*C*HxW.</td>
     </tr>
     <tr>
       <td>The number of elements in mean is not equal to N*group.</td>
@@ -353,6 +356,9 @@ aclnnStatus aclnnGroupNormBackward(
     </tr>
     <tr>
       <td>gamma is not a null pointer and the number of elements in gamma is not C.</td>
+    </tr>
+    <tr>
+      <td>The shape of gradOut has more than eight dimensions.</td>
     </tr>
   </tbody></table>
 
@@ -403,12 +409,7 @@ aclnnStatus aclnnGroupNormBackward(
 
 - Deterministic computation:
 
-  <!-- npu="A3,910b,910" id10 -->
-  - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, <term>Atlas training products</term>: aclnnGroupNormBackward defaults to a non-deterministic implementation. Deterministic computation can be enabled through aclrtCtxSetSysParamOpt.
-  <!-- end id10 -->
-  <!-- npu="950" id11 -->
-  - <term>Ascend 950PR&950DT products</term>: aclnnGroupNormBackward defaults to a deterministic implementation.
-  <!-- end id11 -->
+  aclnnGroupNormBackward defaults to a deterministic implementation.
 
 ## Example
 

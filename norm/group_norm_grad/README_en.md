@@ -24,18 +24,20 @@ English | [简体中文](./README.md)
   $$
 
   $$
-  d\beta = \sum_{i=1}^n dy
+  dbeta = \sum_{i=1}^n dy
   $$
 
   $$
-  d\gamma = \sum_{i=1}^n (dy \cdot \hat{x})
+  dgamma = \sum_{i=1}^n (dy \cdot \hat{x})
   $$
 
   $$
-  dx = rstd \cdot \gamma \begin{bmatrix}
-  dy - \frac{1}{N}  (d\beta + \hat{x} \cdot d\gamma)
+  dx = rstd \cdot gamma \begin{bmatrix}
+  dy - \frac{1}{(C/group) \cdot HxW} (dbeta + \hat{x} \cdot dgamma)
   \end{bmatrix}
   $$
+
+  Here, `HxW` indicates the spatial size of the input `dy` in dimensions except N and C.
 
 ## Parameters
 
@@ -86,7 +88,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>gamma</td>
       <td>Input</td>
-      <td>Represents the scaling coefficient of each channel, corresponding to `γ` in the formulas; the data type is the same as that of `mean`. Must be 1D. The value of `gamma` must be consistent with the C axis value of `x`.</td>
+      <td>Represents the scaling coefficient of each channel, corresponding to `gamma` in the formulas; the data type is the same as that of `mean`. Must be 1D. The value of `gamma` must be consistent with the C axis value of `x`.</td>
       <td>FLOAT16, FLOAT32, BFLOAT16</td>
       <td>ND</td>
     </tr>
@@ -135,14 +137,14 @@ English | [简体中文](./README.md)
     <tr>
       <td>dgamma</td>
       <td>Output</td>
-      <td>Gradient of the computation output, used to update the gradient of the scaling parameter, corresponding to `dγ` in the formulas. The data type is the same as that of `mean`, and the shape is the same as that of `gamma`.</td>
+      <td>Gradient of the computation output, used to update the gradient of the scaling parameter, corresponding to `dgamma` in the formulas. The data type is the same as that of `mean`, and the shape is the same as that of `gamma`.</td>
       <td>FLOAT16, FLOAT32, BFLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>dbeta</td>
       <td>Output</td>
-      <td>Gradient of the computation output, used to update the gradient of the bias parameter, corresponding to `dβ` in the formulas. The data type is the same as that of `mean`, and the shape is the same as that of `gamma`.</td>
+      <td>Gradient of the computation output, used to update the gradient of the bias parameter, corresponding to `dbeta` in the formulas. The data type is the same as that of `mean`, and the shape is the same as that of `gamma`.</td>
       <td>FLOAT16, FLOAT32, BFLOAT16</td>
       <td>ND</td>
     </tr>

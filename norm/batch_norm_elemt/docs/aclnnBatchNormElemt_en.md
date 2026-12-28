@@ -235,9 +235,12 @@ aclnnStatus aclnnBatchNormElemt(
       <td>The passed required pointer-type input parameter is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="9">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="9">161002</td>
-      <td>The data type and data format of input and output are not within the supported range.</td>
+      <td rowspan="10">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="10">161002</td>
+      <td>The data types of input, output, weight, bias, mean, and invstd are not within the supported range.</td>
+    </tr>
+    <tr>
+      <td>The data format of the input and output data is not within the supported range.</td>
     </tr>
     <tr>
       <td>The shape of the input and output data is not within the supported range.</td>
