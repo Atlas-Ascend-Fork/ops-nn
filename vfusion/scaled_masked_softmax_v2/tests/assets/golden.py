@@ -29,11 +29,41 @@ tensor_dtypes, short_soc_version, ...). `fixedTriuMask=True` is rejected with
 a ValueError, mirroring the op host check (ACLNN_ERR_PARAM_INVALID, 161002).
 """
 
+import numpy as np
 import torch
 
 __spec__ = {
     "aclnnScaledMaskedSoftmax": "AclnnScaledMaskedSoftmaxTestSpec",
+    "scaled_masked_softmax_v2": "GeirScaledMaskedSoftmaxV2TestSpec",
 }
+
+
+def _to_torch(array):
+    if str(array.dtype) == "bfloat16":
+        return torch.from_numpy(array.view(np.int16)).view(torch.bfloat16)
+    return torch.from_numpy(array)
+
+
+def _from_torch(tensor):
+    if tensor.dtype == torch.bfloat16:
+        from ml_dtypes import bfloat16
+
+        return tensor.view(torch.int16).numpy().view(bfloat16)
+    return tensor.numpy()
+
+
+def _scaled_masked_softmax(x, mask, scale):
+    if x.dtype == torch.float16:
+        scaled = x * scale
+        fill = torch.finfo(torch.float16).min
+    else:
+        scaled = x.to(torch.float32) * scale
+        fill = torch.finfo(torch.float32).min
+    masked = scaled.masked_fill(mask, fill)
+    out = torch.softmax(masked.to(torch.float32), dim=-1)
+    if out.dtype != x.dtype:
+        out = out.to(x.dtype)
+    return out
 
 
 class AclnnScaledMaskedSoftmaxTestSpec:
@@ -55,3 +85,22 @@ class AclnnScaledMaskedSoftmaxTestSpec:
         if out.dtype != x.dtype:
             out = out.to(x.dtype)
         return [out]
+
+
+class _GeirScaledMaskedSoftmaxGolden:
+    def __init__(self, x, mask, scale=None, fixed_triu_mask=False, **kwargs):
+        if bool(fixed_triu_mask):
+            raise ValueError(
+                "ScaledMaskedSoftmaxV2 only supports fixed_triu_mask=False; "
+                "no golden reference exists"
+            )
+        self.scale = 1.0 if scale is None else float(scale)
+        self.x = _to_torch(x)
+        self.mask = _to_torch(mask)
+
+    def __call__(self, **kwargs):
+        return [_from_torch(_scaled_masked_softmax(self.x, self.mask, self.scale))]
+
+
+class GeirScaledMaskedSoftmaxV2TestSpec:
+    golden = _GeirScaledMaskedSoftmaxGolden
