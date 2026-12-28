@@ -90,5 +90,4 @@ $$
 | Invocation method | Sample code | Description |
 | :--- | :--- | :--- |
 | aclnn API | [test_aclnn_softplus](./examples/test_aclnn_softplus.cpp) | Invokes the SoftplusV2 operator through the aclnnSoftplusGetWorkspaceSize and aclnnSoftplus interfaces. For the interface description, see [aclnnSoftplus](./docs/aclnnSoftplus_en.md). |
-| GE graph mode | - | Invokes the SoftplusV2 operator by constructing the graph through REG_OP(SoftplusV2) in the [operator IR definition](./op_graph/softplus_v2_proto.h). |
-| Graph mode | [test_geir_softplus_v2](./examples/test_geir_softplus_v2.cpp) | Invoke the SoftplusV2 operator by constructing a graph through the [operator IR](./op_graph/softplus_v2_proto.h). |
+| GE graph mode | [test_geir_softplus_v2](./examples/test_geir_softplus_v2.cpp) | Invokes the SoftplusV2 operator by constructing the graph through REG_OP(SoftplusV2) in the [operator IR definition](./op_graph/softplus_v2_proto.h). |
