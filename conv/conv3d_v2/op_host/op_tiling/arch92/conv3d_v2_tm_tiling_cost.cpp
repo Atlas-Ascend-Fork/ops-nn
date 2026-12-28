@@ -10,6 +10,7 @@
 
 #include "conv3d_v2_tm_tiling_cost.h"
 #include <algorithm>
+#include <iterator>
 
 namespace optiling {
 namespace conv_ops_tiling {
@@ -81,7 +82,7 @@ Loss InstructionLoss(const PlanParams& params, const TileConfig& tile, const Der
     const bool shortRow = inputSpan > 0 && inputSpan * params.elem < minCopyBytes;
     const bool splitRow = shortRow && (params.din * params.hin * params.win * params.elem) % phaseBytes != 0;
     const bool irregular = inputSpan >= detail::BLOCK && inputSpan <= MAX_IRREGULAR_ELEMENTS &&
-                           (inputSpan & (inputSpan - 1)) != 0;
+                           (static_cast<uint64_t>(inputSpan) & static_cast<uint64_t>(inputSpan - 1)) != 0;
     const bool badFmap = (derived.firstFmapBytes > 0 && derived.firstFmapBytes < minCopyBytes) || splitRow || irregular;
     const bool avoidWeight = derived.firstWeightBytes < minCopyBytes ||
                              (tile.nBl1 <= MAX_SHORT_WEIGHT_N && tile.nBl1 * params.elem % phaseBytes != 0);
@@ -95,7 +96,7 @@ Loss InstructionLoss(const PlanParams& params, const TileConfig& tile, const Der
 
 double Serialization(const std::array<double, BUFFER_COUNT>& costs, const TileConfig& tile)
 {
-    const std::array<int64_t, BUFFER_COUNT> db{tile.A1Db(), tile.B1Db(), tile.Al0Db(), tile.Bl0Db(), tile.Cl0Db()};
+    const std::array<bool, BUFFER_COUNT> db{tile.A1Db(), tile.B1Db(), tile.Al0Db(), tile.Bl0Db(), tile.Cl0Db()};
     double sum = 0.0;
     double correction = 0.0;
     for (std::size_t i = 0; i < costs.size(); ++i) {
@@ -146,24 +147,25 @@ CandidateTerms MakeCandidateTerms(const PlanParams& params, const TileConfig& ti
     const double cube = derived.mmadMacs / cubeRate;
     const double store = derived.fixpipeBytes / storeRate;
     // max_element keeps the Python tie order: MTE2, MTE1, Cube, Fixpipe, AIV.
-    const std::array<double, cost_model::PIPELINE_COUNT> times{loadA + loadB + bias, derived.mte1Bytes / rates.l1, cube,
-                                                               store, aivTime};
+    const std::array<double, static_cast<std::size_t>(cost_model::PipelineIndex::PIPELINE_COUNT)> times{
+        loadA + loadB + bias, derived.mte1Bytes / rates.l1, cube, store, aivTime};
     const auto bound = std::max_element(times.begin(), times.end());
+    const auto boundIndex = static_cast<cost_model::PipelineIndex>(std::distance(times.begin(), bound));
     CandidateTerms terms{};
     terms.base = cost_model::START_US + *bound + cost_model::END_US;
-    if (bound != times.begin() + cost_model::MTE2_INDEX) {
+    if (boundIndex != cost_model::PipelineIndex::MTE2_INDEX) {
         terms.base += (derived.firstFmapBytes + derived.firstWeightBytes + derived.firstBiasBytes) / loadRate;
     }
-    terms.addMte1 = bound != times.begin() + cost_model::MTE1_INDEX;
+    terms.addMte1 = boundIndex != cost_model::PipelineIndex::MTE1_INDEX;
     terms.l1Rate = rates.l1;
     terms.tileBytesPerK = (AlignUp(m0, detail::BLOCK) + AlignUp(n0, detail::BLOCK)) * params.elem;
     terms.firstBiasBytes = derived.firstBiasBtBytes;
-    if (bound != times.begin() + cost_model::CUBE_INDEX) {
+    if (boundIndex != cost_model::PipelineIndex::CUBE_INDEX) {
         const auto m1 = AlignUp(std::min(tile.mAl1, derived.singleCoreM), detail::BLOCK);
         const auto n1 = AlignUp(std::min(tile.nBl1, derived.singleCoreN), detail::BLOCK);
         terms.cubeResidual = m1 * n1 * std::min({derived.kTot, tile.kAl1, tile.kBl1}) / cubeRate;
     }
-    terms.fixResidual = bound == times.begin() + cost_model::FIXPIPE_INDEX ? 0.0 : outputBytes / storeRate;
+    terms.fixResidual = boundIndex == cost_model::PipelineIndex::FIXPIPE_INDEX ? 0.0 : outputBytes / storeRate;
     terms.penalties = {std::min(loadA, l0A), std::min(loadB, l0B), std::min(l0A, cube), std::min(l0B, cube),
                        std::min(cube, store)};
     terms.avoid = loss.avoid;

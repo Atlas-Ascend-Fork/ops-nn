@@ -30,8 +30,8 @@ constexpr double MIN_TIE_US = 1.0;
 constexpr double ISSUE_SCALE = 1e9;
 constexpr int64_t MAX_PADDING_BLOCKS = 4;
 
-enum SplitIndex { WORK, BATCH_DIM, DEPTH_DIM, M_DIM, N_DIM, ALIGNED_M, ALIGNED_N, SPLIT_SIZE };
-using Split = std::array<int64_t, SPLIT_SIZE>;
+enum class SplitIndex : int64_t { WORK, BATCH_DIM, DEPTH_DIM, M_DIM, N_DIM, ALIGNED_M, ALIGNED_N, SPLIT_SIZE };
+using Split = std::array<int64_t, static_cast<std::size_t>(SplitIndex::SPLIT_SIZE)>;
 using Axis = std::pair<int64_t, int64_t>;
 
 struct KPair {

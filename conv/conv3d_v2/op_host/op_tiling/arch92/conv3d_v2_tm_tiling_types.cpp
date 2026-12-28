@@ -28,15 +28,15 @@ bool TileConfig::IsSingleSidedL0() const { return l0Pingpong == DB_A || l0Pingpo
 // ReduceOneK requires M-first for A buffering and N-first for B buffering.
 int64_t TileConfig::SingleSidedOrder() const { return l0Pingpong == DB_A ? 0 : 1; }
 
-int64_t TileConfig::A1Db() const { return (l1Pingpong & DB_A) != 0; }
+bool TileConfig::A1Db() const { return (l1Pingpong & DB_A) != 0; }
 
-int64_t TileConfig::B1Db() const { return (l1Pingpong & DB_B) != 0; }
+bool TileConfig::B1Db() const { return (l1Pingpong & DB_B) != 0; }
 
-int64_t TileConfig::Al0Db() const { return (l0Pingpong & DB_A) != 0; }
+bool TileConfig::Al0Db() const { return (l0Pingpong & DB_A) != 0; }
 
-int64_t TileConfig::Bl0Db() const { return (l0Pingpong & DB_B) != 0; }
+bool TileConfig::Bl0Db() const { return (l0Pingpong & DB_B) != 0; }
 
-int64_t TileConfig::Cl0Db() const { return l0cPingpong; }
+bool TileConfig::Cl0Db() const { return l0cPingpong != 0; }
 
 uint32_t TileConfig::GetBufferFlag() const
 {

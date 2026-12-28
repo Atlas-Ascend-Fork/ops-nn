@@ -52,7 +52,8 @@ bool IsShapeInRange(const PlanParams& params)
     const long double mTotal = static_cast<long double>(params.hout) * params.wout;
     const long double kTotal = static_cast<long double>(PlanParams::KERNEL_VOLUME) * AlignUp(params.cin, params.K0());
     const long double macs = (mTotal + BLOCK) * (static_cast<long double>(params.cout) + BLOCK) * kTotal *
-                             params.batch * params.dout * (params.elem / conv_tiling::FP16_DTYPE_SIZE);
+                             params.batch * params.dout *
+                             (static_cast<long double>(params.elem) / conv_tiling::FP16_DTYPE_SIZE);
     const long double input = static_cast<long double>(params.elem) * params.batch * params.cin * params.din *
                               params.hin * params.win;
     return mTotal + MAX_M_L0 <= UINT32_MAX && params.cout <= UINT32_MAX - MAX_N_L0 &&

@@ -14,6 +14,7 @@
 #include <cstdint>
 #include "../conv3d_common_utils.h"
 #include "conv/common/op_host/op_tiling/arch35/conv_api_tiling_util.h"
+#include "conv/common/op_host/op_tiling/arch35/conv_template_utils.h"
 
 namespace optiling {
 namespace conv_ops_tiling {
@@ -52,7 +53,7 @@ struct PlanParams {
     int64_t padHead;
     int64_t padTop;
     int64_t biasSize;
-    int64_t biasFull;
+    bool biasFull;
     int64_t cores;
     int64_t ubSize;
     int64_t l1Size;
@@ -89,11 +90,11 @@ struct TileConfig {
 
     bool IsSingleSidedL0() const;
     int64_t SingleSidedOrder() const;
-    int64_t A1Db() const;
-    int64_t B1Db() const;
-    int64_t Al0Db() const;
-    int64_t Bl0Db() const;
-    int64_t Cl0Db() const;
+    bool A1Db() const;
+    bool B1Db() const;
+    bool Al0Db() const;
+    bool Bl0Db() const;
+    bool Cl0Db() const;
     uint32_t GetBufferFlag() const;
 };
 

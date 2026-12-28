@@ -25,7 +25,7 @@ struct CandidateScore {
 
 constexpr int BUFFER_COUNT = 5; // AL1, BL1, AL0, BL0 and CL0.
 namespace cost_model {
-enum PipelineIndex { MTE2_INDEX, MTE1_INDEX, CUBE_INDEX, FIXPIPE_INDEX, AIV_INDEX, PIPELINE_COUNT };
+enum class PipelineIndex : int64_t { MTE2_INDEX, MTE1_INDEX, CUBE_INDEX, FIXPIPE_INDEX, AIV_INDEX, PIPELINE_COUNT };
 // Ascend960DT theoretical profile. Rates are MAC/us or bytes/us per core.
 constexpr double GHZ = 1.8;
 constexpr double NS_PER_US = 1000.0;

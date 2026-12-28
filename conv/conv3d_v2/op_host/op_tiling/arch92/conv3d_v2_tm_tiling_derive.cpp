@@ -20,7 +20,7 @@ namespace detail {
 const MStats& MCache::Get(const PlanParams& params, const TileConfig& tile, const DerivedInfo& derived,
                           int64_t singleCoreM)
 {
-    MStats& cachedStats = stats[derived.kAl1Full];
+    MStats& cachedStats = stats[derived.kAl1Full ? 1 : 0];
     if (cachedStats.first.size != 0) {
         return cachedStats;
     }
@@ -29,7 +29,7 @@ const MStats& MCache::Get(const PlanParams& params, const TileConfig& tile, cons
     // with equal row offset have identical profiles; reuse consecutive ones.
     const bool repeat = singleCoreM % params.wout == 0 && params.padTop == 0 &&
                         params.hout + detail::HALO_ROWS == params.hin;
-    const auto add = [&](const MProfile& mProfile, int64_t start, MStats& out) {
+    const auto add = [&singleCoreM](const MProfile& mProfile, int64_t start, MStats& out) {
         if (start == 0) {
             out.first = mProfile;
         } else if (mProfile.size < singleCoreM) {
@@ -61,7 +61,7 @@ RowHits RowStride::Hits(int64_t start, int64_t width, int64_t count) const
 {
     // The spatial stride is bounded by UINT32_MAX before entering search.
     const auto offset = static_cast<uint32_t>(start) % static_cast<uint32_t>(width);
-    if (offset % static_cast<uint32_t>(gcd) != 0) {
+    if (gcd == 0 || period == 0 || offset % gcd != 0) {
         return {count + 1, 1};
     }
     const uint64_t rhs = (width - offset) / gcd;
@@ -69,7 +69,7 @@ RowHits RowStride::Hits(int64_t start, int64_t width, int64_t count) const
     return {residue == 0 ? period : residue, period};
 }
 
-int64_t RowHits::Prefix(int64_t count) const { return count < first ? 0 : 1 + (count - first) / period; }
+int64_t RowHits::Prefix(int64_t count) const { return count < first || period == 0 ? 0 : 1 + (count - first) / period; }
 int64_t Overlap(int64_t begin, int64_t end, int64_t lo, int64_t hi)
 {
     return std::max<int64_t>(0, std::min(end, hi) - std::max(begin, lo));
@@ -114,7 +114,7 @@ MProfile ProfileM(const PlanParams& params, const TileConfig& tile, int64_t star
         if (begin >= 0 && end <= params.hin) {
             mProfile.rows = end - begin + FILTER_HEIGHT * count - hits.Prefix(count);
         } else {
-            const auto before = [&](int64_t row) {
+            const auto before = [&params, start, count, &tile](int64_t row) {
                 const int64_t pos = std::clamp<int64_t>(row, 0, params.hout) * params.wout;
                 return pos <= start ? int64_t{0} : std::min(count, (pos - start - 1) / tile.mAl1);
             };
@@ -209,14 +209,14 @@ void Traffic(const PlanParams& params, const TileConfig& tile, int64_t singleCor
     }
     // Keep Python's D-then-M traversal order for exact score ties.
     for (const auto* core : {&first, &peak, &tail}) {
-        if (!core->depth) {
+        if (core->depth == 0) {
             continue;
         }
         Accumulate(params, tile, *core, mStats.first, nProfile, derived);
-        if (mStats.peak.size) {
+        if (mStats.peak.size != 0) {
             Accumulate(params, tile, *core, mStats.peak, nProfile, derived);
         }
-        if (mStats.tail.size) {
+        if (mStats.tail.size != 0) {
             Accumulate(params, tile, *core, mStats.tail, nProfile, derived);
         }
     }
@@ -264,9 +264,10 @@ bool IsRegisteredTile(const PlanParams& params, const TileConfig& tile, const De
 
 void Update(const PlanParams& params, const TileConfig& tile, DerivedInfo& derived)
 {
-    derived.l1Need = derived.biasL1Bytes + derived.aL1Bytes * (1 + tile.A1Db()) + derived.bL1Bytes * (1 + tile.B1Db());
-    derived.l0aBytes = derived.mStepAlign * tile.kL0 * params.elem * (1 + tile.Al0Db());
-    derived.l0bBytes = derived.nStepAlign * tile.kL0 * params.elem * (1 + tile.Bl0Db());
+    derived.l1Need = derived.biasL1Bytes + derived.aL1Bytes * (1 + static_cast<int64_t>(tile.A1Db())) +
+                     derived.bL1Bytes * (1 + static_cast<int64_t>(tile.B1Db()));
+    derived.l0aBytes = derived.mStepAlign * tile.kL0 * params.elem * (1 + static_cast<int64_t>(tile.Al0Db()));
+    derived.l0bBytes = derived.nStepAlign * tile.kL0 * params.elem * (1 + static_cast<int64_t>(tile.Bl0Db()));
     derived.l0cBytes = derived.mStepAlign * derived.nStepAlign * detail::L0C_ELEM_BYTES * (1 + tile.l0cPingpong);
     const bool reuseA = derived.kAl1Full && derived.kTot == tile.kL0 && derived.iterateMnOrder == 1 && !tile.Al0Db();
     const bool reuseB = derived.kBl1Full && derived.kTot == tile.kL0 && derived.iterateMnOrder == 0 && !tile.Bl0Db();
@@ -351,7 +352,7 @@ bool IsValidTile(const PlanParams& params, const TileConfig& tile, const Derived
     if (tile.mDim <= 0 || tile.nDim <= 0 || tile.mL0 <= 0 || tile.nL0 <= 0 || params.cin <= 0) {
         return false;
     }
-    if (tile.kL0 <= 0 || tile.kL0 % k0 || tile.kAl1 % l1Unit || tile.kBl1 % l1Unit) {
+    if (tile.kL0 <= 0 || tile.kL0 % k0 != 0 || tile.kAl1 % l1Unit != 0 || tile.kBl1 % l1Unit != 0) {
         return false;
     }
     if (tile.IsSingleSidedL0() &&
@@ -359,8 +360,8 @@ bool IsValidTile(const PlanParams& params, const TileConfig& tile, const Derived
         return false;
     }
     if (derived.l1Need > params.l1Size || derived.l0aBytes > params.l0aSize || derived.l0bBytes > params.l0bSize ||
-        derived.l0cBytes > params.l0cSize || tile.nBl1 % tile.nL0 || tile.mAl1 % tile.mL0 || tile.kAl1 % tile.kL0 ||
-        tile.kBl1 % tile.kL0 || derived.bUbKStep <= 0 || derived.bUbNStep <= 0) {
+        derived.l0cBytes > params.l0cSize || tile.nBl1 % tile.nL0 != 0 || tile.mAl1 % tile.mL0 != 0 ||
+        tile.kAl1 % tile.kL0 != 0 || tile.kBl1 % tile.kL0 != 0 || derived.bUbKStep <= 0 || derived.bUbNStep <= 0) {
         return false;
     }
     const int64_t transCi = AlignUp(params.cin, std::max(k0, detail::TRANS_ALIGN));
@@ -368,7 +369,7 @@ bool IsValidTile(const PlanParams& params, const TileConfig& tile, const Derived
     const int64_t ci = derived.bUbKStep / dk;
     const int64_t row = AlignUp(detail::FILTER_HW * params.elem, detail::ROW_BYTES);
     const int64_t ub = detail::DOUBLE_BUFFER * derived.bUbNStep * ci * dk * row;
-    return (!params.ubSize || ub <= params.ubSize) && detail::IsRegisteredTile(params, tile, derived);
+    return (params.ubSize == 0 || ub <= params.ubSize) && detail::IsRegisteredTile(params, tile, derived);
 }
 
 } // namespace w5hd_mmode_9201

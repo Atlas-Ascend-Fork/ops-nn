@@ -136,8 +136,8 @@ std::vector<KPair> KGrid(const PlanParams& params)
 
 int64_t KLimit(const PlanParams& params, const TileConfig& tile)
 {
-    const auto capA = params.l0aSize / (tile.mL0 * params.elem * (1 + tile.Al0Db()));
-    const auto capB = params.l0bSize / (tile.nL0 * params.elem * (1 + tile.Bl0Db()));
+    const auto capA = params.l0aSize / (tile.mL0 * params.elem * (1 + static_cast<int64_t>(tile.Al0Db())));
+    const auto capB = params.l0bSize / (tile.nL0 * params.elem * (1 + static_cast<int64_t>(tile.Bl0Db())));
     return static_cast<int64_t>(conv_tiling::FloorAlign(std::min({capA, capB, tile.kAl1, tile.kBl1}), params.K0()));
 }
 
@@ -166,7 +166,7 @@ void CandidateFrontier::Offer(const TileConfig& tile, const CandidateScore& scor
             frontier.erase(frontier.upper_bound(limit_), frontier.end());
         }
     }
-    auto& frontier = front_[score.avoid];
+    auto& frontier = front_[score.avoid ? 1 : 0];
     const double issue = std::nearbyint(score.scalar * ISSUE_SCALE);
     auto pos = frontier.upper_bound(score.time);
     if (pos != frontier.begin() && std::prev(pos)->second.first <= issue) {
@@ -214,8 +214,9 @@ int CollectL1Modes(const PlanParams& params, const DerivedInfo& derived, int64_t
     int count = 0;
     for (BufferMode l1 : {DB_BOTH, DB_B, DB_A, DB_NONE}) {
         tile.l1Pingpong = l1;
-        if (singleL1 + tile.A1Db() * derived.aL1Bytes + tile.B1Db() * derived.bL1Bytes <= params.l1Size &&
-            detail::IsRegisteredTile(params, tile, derived)) {
+        const int64_t dbBytes = static_cast<int64_t>(tile.A1Db()) * derived.aL1Bytes +
+                                static_cast<int64_t>(tile.B1Db()) * derived.bL1Bytes;
+        if (singleL1 + dbBytes <= params.l1Size && detail::IsRegisteredTile(params, tile, derived)) {
             // A superset of enabled buffers has no larger penalty and is
             // visited first. The two single-sided choices remain incomparable.
             if (l1 != DB_NONE || count == 0) {
@@ -376,7 +377,8 @@ void SearchK(const PlanParams& params, TileConfig tile, int64_t rows, bool parti
         const bool both = pair.kSliceAl1 == full && pair.kSliceBl1 == full;
         for (int order = 0; order <= static_cast<int>(both); ++order) {
             tile.iterateMnOrder = both ? order : static_cast<int>(pair.kSliceAl1 == full);
-            const int group = FULL_A_STRIDE * (pair.kSliceAl1 == full) + (pair.kSliceBl1 == full) + order;
+            const int group = FULL_A_STRIDE * static_cast<int>(pair.kSliceAl1 == full) +
+                              static_cast<int>(pair.kSliceBl1 == full) + order;
             auto& derived = cache[group];
             if (!ready[group]) {
                 derived = DeriveCore(params, tile, profiles);
@@ -403,7 +405,7 @@ int64_t MinDepth(const PlanParams& params, int64_t singleCoreDepth)
     if (tail == 0) {
         return singleCoreDepth;
     }
-    const auto planes = [&](int64_t z, int64_t length) {
+    const auto planes = [&params](int64_t z, int64_t length) {
         int64_t valid = 0;
         for (int64_t k = 0; k < detail::FILTER_DEPTH; ++k) {
             valid += detail::Overlap(z, z + length, params.padHead - k, params.din + params.padHead - k);
@@ -470,29 +472,30 @@ bool Search(const PlanParams& params, TileConfig& result)
     const auto grid = search::KGrid(params);
     for (const auto& split : search::Splits(params)) {
         TileConfig tile{};
-        tile.batchDim = split[search::BATCH_DIM];
-        tile.doDim = split[search::DEPTH_DIM];
-        tile.mDim = split[search::M_DIM];
-        tile.nDim = split[search::N_DIM];
+        tile.batchDim = split[static_cast<std::size_t>(search::SplitIndex::BATCH_DIM)];
+        tile.doDim = split[static_cast<std::size_t>(search::SplitIndex::DEPTH_DIM)];
+        tile.mDim = split[static_cast<std::size_t>(search::SplitIndex::M_DIM)];
+        tile.nDim = split[static_cast<std::size_t>(search::SplitIndex::N_DIM)];
         const auto singleCoreM = CeilDiv(AlignUp(params.hout * params.wout, detail::BLOCK), tile.mDim);
         // M and Do can be represented by a tail core. Using full extents here would
         // incorrectly eliminate candidates for shapes with uneven partitions.
         const auto singleCoreDepth = CeilDiv(params.dout, tile.doDim);
         const auto minM = AlignUp((params.hout * params.wout - 1) % singleCoreM + 1, detail::BLOCK);
         const auto minD = search::MinDepth(params, singleCoreDepth);
-        const auto work = CeilDiv(params.batch, tile.batchDim) * minD * minM * split[search::ALIGNED_N];
+        const auto alignedM = split[static_cast<std::size_t>(search::SplitIndex::ALIGNED_M)];
+        const auto alignedN = split[static_cast<std::size_t>(search::SplitIndex::ALIGNED_N)];
+        const auto work = CeilDiv(params.batch, tile.batchDim) * minD * minM * alignedN;
         const auto floor = cost_model::START_US + work * params.TotalK() / cost_model::CubeRate(params) +
                            cost_model::END_US;
         if (floor > decision.Limit() + PRUNE_EPSILON_US) {
             continue;
         }
-        const auto fullWork = CeilDiv(params.batch, tile.batchDim) * minD * split[search::ALIGNED_M] *
-                              split[search::ALIGNED_N];
+        const auto fullWork = CeilDiv(params.batch, tile.batchDim) * minD * alignedM * alignedN;
         const auto fullFloor = cost_model::START_US + fullWork * params.TotalK() / cost_model::CubeRate(params) +
                                cost_model::END_US;
-        const auto nTiles = search::AxisTileConfigs(split[search::ALIGNED_N], detail::MAX_N_L0);
-        const search::SplitSearch context{params, grid, nTiles, singleCoreM, split[search::ALIGNED_N], decision};
-        for (const auto& mTile : search::AxisTileConfigs(split[search::ALIGNED_M], detail::MAX_M_L0)) {
+        const auto nTiles = search::AxisTileConfigs(alignedN, detail::MAX_N_L0);
+        const search::SplitSearch context{params, grid, nTiles, singleCoreM, alignedN, decision};
+        for (const auto& mTile : search::AxisTileConfigs(alignedM, detail::MAX_M_L0)) {
             detail::MCache profiles{};
             std::tie(tile.mAl1, tile.mL0) = mTile;
             if (fullFloor > decision.Limit() + PRUNE_EPSILON_US &&
