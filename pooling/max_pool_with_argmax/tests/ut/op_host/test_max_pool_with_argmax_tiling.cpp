@@ -552,3 +552,37 @@ TEST_F(MaxPoolWithArgmaxTiling, fail_y_shape_mismatch_same)
     ExecuteTestCase(xStorageShape, yStorageShape, argmaxStorageShape, ksize, strides, pads, dtype, index_dtype,
                     includeBatchInIndex, data_format, nan_prop, 0, "", ge::GRAPH_FAILED);
 }
+
+TEST_F(MaxPoolWithArgmaxTiling, fail_invalid_targmax_5)
+{
+    gert::StorageShape xStorageShape = {{1, 3, 3, 2}, {1, 3, 3, 2}};
+    gert::StorageShape yStorageShape = {{1, 1, 1, 2}, {1, 1, 1, 2}};
+    gert::StorageShape argmaxStorageShape = {{1, 1, 1, 2}, {1, 1, 1, 2}};
+    std::vector<int64_t> ksize = {1, 2, 2, 1};
+    std::vector<int64_t> strides = {1, 2, 2, 1};
+    std::string pads = "VALID";
+    ge::DataType dtype = ge::DT_FLOAT;
+    int64_t index_dtype = 5;
+    bool includeBatchInIndex = false;
+    std::string data_format = "NHWC";
+    bool nan_prop = false;
+    ExecuteTestCase(xStorageShape, yStorageShape, argmaxStorageShape, ksize, strides, pads, dtype, index_dtype,
+                    includeBatchInIndex, data_format, nan_prop, 0, "", ge::GRAPH_FAILED);
+}
+
+TEST_F(MaxPoolWithArgmaxTiling, fail_invalid_targmax_0)
+{
+    gert::StorageShape xStorageShape = {{1, 3, 3, 2}, {1, 3, 3, 2}};
+    gert::StorageShape yStorageShape = {{1, 1, 1, 2}, {1, 1, 1, 2}};
+    gert::StorageShape argmaxStorageShape = {{1, 1, 1, 2}, {1, 1, 1, 2}};
+    std::vector<int64_t> ksize = {1, 2, 2, 1};
+    std::vector<int64_t> strides = {1, 2, 2, 1};
+    std::string pads = "VALID";
+    ge::DataType dtype = ge::DT_FLOAT;
+    int64_t index_dtype = 0;
+    bool includeBatchInIndex = false;
+    std::string data_format = "NHWC";
+    bool nan_prop = false;
+    ExecuteTestCase(xStorageShape, yStorageShape, argmaxStorageShape, ksize, strides, pads, dtype, index_dtype,
+                    includeBatchInIndex, data_format, nan_prop, 0, "", ge::GRAPH_FAILED);
+}

@@ -299,17 +299,12 @@ ge::graphStatus MaxPoolWithArgmaxBaseTiling::GetShapeAttrsInfo()
     if (indexDtypePtr != nullptr) {
         indexDtype = *indexDtypePtr;
     }
-    switch (indexDtype) {
-        case MP_MAX_2D_TYPE_INT32:
-            inputData.indexDtype = ge::DataType::DT_INT32;
-            break;
-        case MP_MAX_2D_TYPE_INT64:
-            inputData.indexDtype = ge::DataType::DT_INT64;
-            break;
-        default:
-            inputData.indexDtype = ge::DataType::DT_INT64;
-            break;
+    if (indexDtype != MP_MAX_2D_TYPE_INT32 && indexDtype != MP_MAX_2D_TYPE_INT64) {
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "Targmax", std::to_string(indexDtype).c_str(),
+                                              "Targmax only supports 3(int32) or 9(int64)");
+        return ge::GRAPH_FAILED;
     }
+    inputData.indexDtype = (indexDtype == MP_MAX_2D_TYPE_INT32) ? ge::DataType::DT_INT32 : ge::DataType::DT_INT64;
 
     const bool* includeBatchInIndex = runtimeAttrs->GetAttrPointer<bool>(INCLUDE_BATCH_IN_INDEX_POS);
     OP_CHECK_IF(includeBatchInIndex == nullptr,

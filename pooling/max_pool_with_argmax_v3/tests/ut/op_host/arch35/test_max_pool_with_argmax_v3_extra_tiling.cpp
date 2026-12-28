@@ -823,10 +823,9 @@ TEST_F(MaxPoolWithArgmaxV3TilingExtra, MaxPoolWithArgmaxV3Tiling_Base_PadsExceed
 }
 
 /*
- * base: 索引 dtype 属性取非法值(非 3/9), 覆盖 switch default 分支(按 INT32 处理),
- * tiling 正常成功并由 gather 模板处理
+ * base: 索引 dtype 属性取非法值(非 3/9), 不再静默回退, tiling 校验失败
  */
-TEST_F(MaxPoolWithArgmaxV3TilingExtra, MaxPoolWithArgmaxV3Tiling_Base_IndexDtypeDefault)
+TEST_F(MaxPoolWithArgmaxV3TilingExtra, MaxPoolWithArgmaxV3Tiling_Base_InvalidIndexDtype)
 {
     gert::StorageShape xShape = {{2, 2, 34, 34}, {2, 2, 34, 34}};
     gert::StorageShape yShape = {{2, 2, 17, 17}, {2, 2, 17, 17}};
@@ -840,7 +839,24 @@ TEST_F(MaxPoolWithArgmaxV3TilingExtra, MaxPoolWithArgmaxV3Tiling_Base_IndexDtype
     bool ceil_mode = false;
     std::string data_format = "NCHW";
     ExecuteExtraTestCase(xShape, yShape, argmaxShape, ksize, strides, pads, dilation, dtype, index_dtype, ceil_mode,
-                         data_format, true, ge::GRAPH_SUCCESS, 300001);
+                         data_format, true, ge::GRAPH_FAILED, 0);
+}
+
+TEST_F(MaxPoolWithArgmaxV3TilingExtra, MaxPoolWithArgmaxV3Tiling_Base_InvalidIndexDtypeZero)
+{
+    gert::StorageShape xShape = {{2, 2, 34, 34}, {2, 2, 34, 34}};
+    gert::StorageShape yShape = {{2, 2, 17, 17}, {2, 2, 17, 17}};
+    gert::StorageShape argmaxShape = {{2, 2, 17, 17}, {2, 2, 17, 17}};
+    std::vector<int64_t> ksize = {2, 2};
+    std::vector<int64_t> strides = {2, 2};
+    std::vector<int64_t> pads = {0, 0};
+    std::vector<int64_t> dilation = {1, 1};
+    ge::DataType dtype = ge::DT_FLOAT16;
+    int64_t index_dtype = 0;
+    bool ceil_mode = false;
+    std::string data_format = "NCHW";
+    ExecuteExtraTestCase(xShape, yShape, argmaxShape, ksize, strides, pads, dilation, dtype, index_dtype, ceil_mode,
+                         data_format, true, ge::GRAPH_FAILED, 0);
 }
 
 /*
@@ -1021,4 +1037,24 @@ TEST_F(MaxPoolWithArgmaxV3TilingExtra, MaxPoolWithArgmaxV3Tiling_Gather_IsMeetUB
     EXPECT_EQ(gatherTiling.DoTiling(), ge::GRAPH_SUCCESS);
     EXPECT_EQ(tiling_context->GetTilingKey(), 300001ULL);
     EXPECT_TRUE(gatherTiling.IsMeetUBSize());
+}
+
+/*
+ * simt: 直接调用 simt GetShapeAttrsInfo 验证 dtype 非法值被拒绝
+ */
+TEST_F(MaxPoolWithArgmaxV3TilingExtra, MaxPoolWithArgmaxV3Tiling_Simt_InvalidIndexDtype_Direct)
+{
+    gert::StorageShape xShape = {{1, 1, 64, 64}, {1, 1, 64, 64}};
+    gert::StorageShape yShape = {{1, 1, 32, 32}, {1, 1, 32, 32}};
+    gert::StorageShape argmaxShape = {{1, 1, 32, 32}, {1, 1, 32, 32}};
+    std::vector<int64_t> ksize = {2, 2};
+    std::vector<int64_t> strides = {2, 2};
+    std::vector<int64_t> pads = {0, 0};
+    std::vector<int64_t> dilation = {2, 2};
+    ge::DataType dtype = ge::DT_FLOAT16;
+    int64_t index_dtype = 5;
+    bool ceil_mode = false;
+    std::string data_format = "NCHW";
+    ExecuteSimtGetShapeAttrsInfo(xShape, yShape, argmaxShape, ksize, strides, pads, dilation, dtype, index_dtype,
+                                 ceil_mode, data_format, ge::GRAPH_FAILED);
 }

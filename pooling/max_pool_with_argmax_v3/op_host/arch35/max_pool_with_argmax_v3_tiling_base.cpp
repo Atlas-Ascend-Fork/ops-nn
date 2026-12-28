@@ -231,22 +231,17 @@ ge::graphStatus MaxPoolWithArgmaxV3BaseTiling::GetShapeAttrsInfo()
         inputData.ceilMode = *ceilModePtr;
     }
 
-    int indexDtype = 3;
+    int indexDtype = MP_MAX_2D_TYPE_INT32;
     const int* indexDtypePtr = runtimeAttrs->GetAttrPointer<int>(DTYPE_POS);
     if (indexDtypePtr != nullptr) {
         indexDtype = *indexDtypePtr;
     }
-    switch (indexDtype) {
-        case MP_MAX_2D_TYPE_INT32:
-            inputData.indexDtype = ge::DataType::DT_INT32;
-            break;
-        case MP_MAX_2D_TYPE_INT64:
-            inputData.indexDtype = ge::DataType::DT_INT64;
-            break;
-        default:
-            inputData.indexDtype = ge::DataType::DT_INT32;
-            break;
+    if (indexDtype != MP_MAX_2D_TYPE_INT32 && indexDtype != MP_MAX_2D_TYPE_INT64) {
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "dtype", std::to_string(indexDtype).c_str(),
+                                              "dtype only supports 3(int32) or 9(int64)");
+        return ge::GRAPH_FAILED;
     }
+    inputData.indexDtype = (indexDtype == MP_MAX_2D_TYPE_INT32) ? ge::DataType::DT_INT32 : ge::DataType::DT_INT64;
     // argmax 为输入平面内下标 H*W-1；int32 输出在上界超 INT32_MAX 时会静默截断。
     const int64_t planeSize = static_cast<int64_t>(inputData.inputShape[H_DIM]) *
                               static_cast<int64_t>(inputData.inputShape[W_DIM]);

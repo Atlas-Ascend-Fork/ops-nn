@@ -21,6 +21,9 @@ using namespace ge;
 
 namespace optiling {
 
+static constexpr int64_t MP_MAX_2D_TYPE_INT32 = 3;
+static constexpr int64_t MP_MAX_2D_TYPE_INT64 = 9;
+
 ge::graphStatus MaxPoolWithArgmaxV3TilingSIMT::GetShapeAttrsInfo()
 {
     auto runtimeAttrs = context_->GetAttrs();
@@ -121,7 +124,16 @@ ge::graphStatus MaxPoolWithArgmaxV3TilingSIMT::GetShapeAttrsInfo()
     }
     // argmax 为输入平面内下标 H*W-1；int32 输出在上界超 INT32_MAX 时会静默截断。
     const int* indexDtypePtr = runtimeAttrs->GetAttrPointer<int>(DTYPE_POS);
-    const bool useInt32Argmax = (indexDtypePtr == nullptr) || (*indexDtypePtr == 3);
+    int indexDtype = MP_MAX_2D_TYPE_INT32;
+    if (indexDtypePtr != nullptr) {
+        indexDtype = *indexDtypePtr;
+    }
+    if (indexDtype != MP_MAX_2D_TYPE_INT32 && indexDtype != MP_MAX_2D_TYPE_INT64) {
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "dtype", std::to_string(indexDtype).c_str(),
+                                              "dtype only supports 3(int32) or 9(int64)");
+        return ge::GRAPH_FAILED;
+    }
+    const bool useInt32Argmax = (indexDtype == MP_MAX_2D_TYPE_INT32);
     const int64_t planeSize = static_cast<int64_t>(inputData.inputShape[H_DIM_]) *
                               static_cast<int64_t>(inputData.inputShape[W_DIM_]);
     const int64_t argmaxBound = planeSize - 1;
