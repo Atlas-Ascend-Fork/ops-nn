@@ -999,6 +999,26 @@
   </tr>
   <tr>
     <td>conv</td>
+    <td><a href="../../conv/active_rotated_filter/README.md">active_rotated_filter</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>×</td>
+    <td>✓</td>
+    <td>AI CPU</td>
+    <td>根据旋转索引表重排卷积核元素，生成各旋转方向的卷积核。</td>
+  </tr>
+  <tr>
+    <td>conv</td>
+    <td><a href="../../conv/active_rotated_filter_grad/README.md">active_rotated_filter_grad</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>×</td>
+    <td>✓</td>
+    <td>AI CPU</td>
+    <td>按旋转索引表将各方向的梯度累加到原卷积核的对应位置。</td>
+  </tr>
+  <tr>
+    <td>conv</td>
     <td><a href="../../conv/conv3d_backprop_filter_v2/README.md">conv3d_backprop_filter_v2</a></td>
     <td>✓</td>
     <td>✓</td>

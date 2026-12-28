@@ -981,6 +981,26 @@ All operator categories and operators provided by the project are as follows:
   </tr>
   <tr>
     <td>conv</td>
+    <td><a href="../../conv/active_rotated_filter/README_en.md">active_rotated_filter</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>×</td>
+    <td>✓</td>
+    <td>AI CPU</td>
+    <td>Reorders filter elements using an index table to produce a filter for each rotation.</td>
+  </tr>
+  <tr>
+    <td>conv</td>
+    <td><a href="../../conv/active_rotated_filter_grad/README_en.md">active_rotated_filter_grad</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>×</td>
+    <td>✓</td>
+    <td>AI CPU</td>
+    <td>Accumulates gradients from all rotations at the original filter positions.</td>
+  </tr>
+  <tr>
+    <td>conv</td>
     <td><a href="../../conv/conv3d_backprop_filter_v2/README_en.md">conv3d_backprop_filter_v2</a></td>
     <td>✓</td>
     <td>✓</td>
