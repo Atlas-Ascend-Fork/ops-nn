@@ -1468,3 +1468,41 @@ TEST_F(AscendAntiQuantV2Tiling, ascend_anti_quant_v2_missing_optional_attrs_stil
     c.includeAttrs = false;
     EXPECT_EQ(RunAntiQuantTiling(c), ge::GRAPH_FAILED);
 }
+
+TEST_F(AscendAntiQuantV2Tiling, ascend_anti_quant_v2_error_scale_md_axis_m2_mismatch)
+{
+    AntiQuantCase c;
+    c.xShape = {{2, 4, 8}, {2, 4, 8}};
+    c.scaleShape = {{1, 2, 1}, {1, 2, 1}};
+    c.offsetShape = {{1, 2, 1}, {1, 2, 1}};
+    c.yShape = {{2, 4, 8}, {2, 4, 8}};
+    (void)ErrorManager::GetInstance().GetRawErrorMessages();
+    EXPECT_EQ(RunAntiQuantTiling(c), ge::GRAPH_FAILED);
+    ExpectSingleError("EZ0010",
+                      {"scale, x", "the non-1 dimension size of scale must be equal to the -1 or -2 dim of x"});
+}
+
+TEST_F(AscendAntiQuantV2Tiling, ascend_anti_quant_v2_error_scale_md_axis_m1_mismatch)
+{
+    AntiQuantCase c;
+    c.xShape = {{2, 4, 8}, {2, 4, 8}};
+    c.scaleShape = {{1, 1, 2}, {1, 1, 2}};
+    c.offsetShape = {{1, 1, 2}, {1, 1, 2}};
+    c.yShape = {{2, 4, 8}, {2, 4, 8}};
+    (void)ErrorManager::GetInstance().GetRawErrorMessages();
+    EXPECT_EQ(RunAntiQuantTiling(c), ge::GRAPH_FAILED);
+    ExpectSingleError("EZ0010",
+                      {"scale, x", "the non-1 dimension size of scale must be equal to the -1 or -2 dim of x"});
+}
+
+TEST_F(AscendAntiQuantV2Tiling, ascend_anti_quant_v2_error_scale_md_axis_m3)
+{
+    AntiQuantCase c;
+    c.xShape = {{2, 4, 8}, {2, 4, 8}};
+    c.scaleShape = {{2, 1, 1}, {2, 1, 1}};
+    c.offsetShape = {{2, 1, 1}, {2, 1, 1}};
+    c.yShape = {{2, 4, 8}, {2, 4, 8}};
+    (void)ErrorManager::GetInstance().GetRawErrorMessages();
+    EXPECT_EQ(RunAntiQuantTiling(c), ge::GRAPH_FAILED);
+    ExpectSingleError("EZ0010", {"scale, x", "the non-1 dimension of scale can only be the -1 or -2 axis"});
+}

@@ -221,6 +221,87 @@ static bool CheckXAndScaleDim(const aclTensor* x, const aclTensor* scale)
     return true;
 }
 
+static bool CheckScaleShape(const aclTensor* x, const aclTensor* scale)
+{
+    if (x->IsEmpty()) {
+        return true;
+    }
+    auto xShape = x->GetViewShape();
+    auto scaleShape = scale->GetViewShape();
+    if (scale->IsEmpty()) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "when x is not empty, scale cannot be an empty tensor. x shape:%s, scale shape:%s",
+                op::ToString(xShape).GetString(), op::ToString(scaleShape).GetString());
+        return false;
+    }
+
+    size_t xDimNum = static_cast<size_t>(xShape.GetDimNum());
+    size_t scaleDimNum = static_cast<size_t>(scaleShape.GetDimNum());
+    // x is scalar (only int32 is allowed here), which is unpacked to shape {8}
+    if (xDimNum == 0) {
+        if (scaleDimNum != 1 || (scaleShape.GetDim(0) != 1 && scaleShape.GetDim(0) != INT4_NUMS_IN_INT32)) {
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "when x is scalar, scale must be [1] or [8]. x shape:%s, scale shape:%s",
+                    op::ToString(xShape).GetString(), op::ToString(scaleShape).GetString());
+            return false;
+        }
+        return true;
+    }
+
+    if (scaleDimNum != xDimNum && scaleDimNum != 1) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "the dim num of scale must be the same as x or 1. x shape:%s, scale shape:%s",
+                op::ToString(xShape).GetString(), op::ToString(scaleShape).GetString());
+        return false;
+    }
+
+    int64_t xLastDim = xShape.GetDim(xDimNum - 1);
+    if (x->GetDataType() == op::DataType::DT_INT32) {
+        xLastDim *= INT4_NUMS_IN_INT32;
+    }
+    int64_t xSecondLastDim = (xDimNum > 1) ? xShape.GetDim(xDimNum - 2) : 1;
+
+    if (scaleDimNum == 1) {
+        int64_t scaleSize = scaleShape.GetDim(0);
+        if (scaleSize != 1 && scaleSize != xLastDim && (xDimNum <= 1 || scaleSize != xSecondLastDim)) {
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                    "when scale is 1-D, its size must be 1, x[-1] or x[-2]. x shape:%s, scale shape:%s",
+                    op::ToString(xShape).GetString(), op::ToString(scaleShape).GetString());
+            return false;
+        }
+        return true;
+    }
+
+    int64_t nonOneAxis = -1;
+    for (size_t i = 0; i < scaleDimNum; ++i) {
+        if (scaleShape.GetDim(i) != 1) {
+            if (nonOneAxis != -1) {
+                OP_LOGE(ACLNN_ERR_PARAM_INVALID, "scale can have at most one dimension that is not 1. scale shape:%s",
+                        op::ToString(scaleShape).GetString());
+                return false;
+            }
+            nonOneAxis = static_cast<int64_t>(i);
+        }
+    }
+    if (nonOneAxis == -1) {
+        return true;
+    }
+    size_t axisFromLast = scaleDimNum - 1 - static_cast<size_t>(nonOneAxis);
+    if (axisFromLast > 1) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "the non-1 dimension of scale can only be the -1 or -2 axis. scale shape:%s",
+                op::ToString(scaleShape).GetString());
+        return false;
+    }
+    int64_t expectedDim = (axisFromLast == 0) ? xLastDim : xSecondLastDim;
+    if (scaleShape.GetDim(nonOneAxis) != expectedDim) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "the non-1 dimension size(%ld) of scale must be equal to x[-1] or x[-2](%ld). x shape:%s, "
+                "scale shape:%s",
+                scaleShape.GetDim(nonOneAxis), expectedDim, op::ToString(xShape).GetString(),
+                op::ToString(scaleShape).GetString());
+        return false;
+    }
+    return true;
+}
+
 static bool CheckShapeForInt32(const aclTensor* x, const aclTensor* y)
 {
     OP_LOGD("CheckShapeForInt32 begin");
@@ -324,6 +405,7 @@ static bool CheckShape(const aclTensor* x, const aclTensor* y, const aclTensor* 
             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "when the dtype of x is not int32, x cannot be a scalar.");
             return false;
         }
+        CHECK_RET(CheckScaleShape(x, scale), false);
         CHECK_RET(CheckXAndScaleDim(x, scale), false);
     }
 

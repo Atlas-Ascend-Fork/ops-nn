@@ -116,7 +116,7 @@ aclnnStatus aclnnAscendAntiQuant(
       <td>scale（aclTensor*）</td>
       <td>输入</td>
       <td>反量化中的scale值。对应公式中的scale。</td>
-      <td><ul><li>支持空Tensor；</li><li>scale的维度数必须与x相同，或者是1维；</li><li>如果x是1维，scale的形状必须是[1]或与x相同；</li><li>如果scale是1维，其大小必须是1、x[-1]或x[-2]；</li><li>如果scale是多维，最多只能有一个非1的维度，且这个非1的维度只能是-1或-2轴；</li><li>当输入x为INT32类型且反量化轴为尾轴时，scale的尾轴需要等于x尾轴大小的8倍；</li><li>当x的类型为HIFLOAT8、FLOAT8_E4M3FN、FLOAT8_E5M2时，scale只支持FLOAT32。</li></ul></td>
+      <td><ul><li>仅当x为空Tensor时支持空Tensor；x非空时scale不能为空Tensor（scale为空Tensor时返回161002）；</li><li>scale的维度数必须与x相同，或者是1维；</li><li>如果x是1维，scale的形状必须是[1]或与x相同；</li><li>如果scale是1维，其大小必须是1、x[-1]或x[-2]；</li><li>如果scale是多维，最多只能有一个非1的维度，且这个非1的维度只能是-1或-2轴，该非1维度的大小必须等于x[-1]或x[-2]轴的大小；</li><li>当输入x为INT32类型且反量化轴为尾轴时，scale的尾轴需要等于x尾轴大小的8倍；</li><li>当x的类型为HIFLOAT8、FLOAT8_E4M3FN、FLOAT8_E5M2时，scale只支持FLOAT32。</li></ul></td>
       <td>FLOAT32、BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
@@ -224,8 +224,8 @@ aclnnStatus aclnnAscendAntiQuant(
       <td>传入的x、scale、y是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="5">161002</td>
+      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="6">161002</td>
       <td>x、scale、offset、y的数据类型或数据格式不在支持的范围之内。</td>
     </tr>
     <tr>
@@ -239,6 +239,9 @@ aclnnStatus aclnnAscendAntiQuant(
     </tr>
     <tr>
       <td>x的数据类型为INT32时，y的反量化轴不是x的反量化轴大小的8倍，或者x与y的其他轴大小不一致。</td>
+    </tr>
+    <tr>
+      <td>scale、offset的形状不满足约束，如维度数既不为1也不与x相同、非1轴位置或大小与x[-1]/x[-2]不匹配、存在多个非1轴，或x非空时scale为空Tensor。</td>
     </tr>
   </tbody></table>
 

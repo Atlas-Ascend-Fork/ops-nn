@@ -1117,3 +1117,147 @@ TEST_F(l2_ascend_anti_quant_test, ascend950PR_int4_x_not_contiguous)
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
+
+TEST_F(l2_ascend_anti_quant_test, ascend950PR_md_scale_axis_m2_mismatch)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    auto tensor_1_desc = TensorDesc({2, 4, 8}, ACL_INT8, ACL_FORMAT_ND).ValueRange(-2, 2);
+    auto tensor_scale = TensorDesc({1, 2, 1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto out_tensor_desc = TensorDesc({2, 4, 8}, ACL_FLOAT16, ACL_FORMAT_ND);
+    int dstType = ACL_FLOAT16;
+    bool sqrtMode = false;
+
+    auto ut = OP_API_UT(aclnnAscendAntiQuant,
+                        INPUT(tensor_1_desc, tensor_scale, (aclTensor*)nullptr, dstType, sqrtMode),
+                        OUTPUT(out_tensor_desc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_ascend_anti_quant_test, ascend950PR_md_scale_axis_m1_mismatch)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    auto tensor_1_desc = TensorDesc({2, 4, 8}, ACL_INT8, ACL_FORMAT_ND).ValueRange(-2, 2);
+    auto tensor_scale = TensorDesc({1, 1, 2}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto out_tensor_desc = TensorDesc({2, 4, 8}, ACL_FLOAT16, ACL_FORMAT_ND);
+    int dstType = ACL_FLOAT16;
+    bool sqrtMode = false;
+
+    auto ut = OP_API_UT(aclnnAscendAntiQuant,
+                        INPUT(tensor_1_desc, tensor_scale, (aclTensor*)nullptr, dstType, sqrtMode),
+                        OUTPUT(out_tensor_desc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_ascend_anti_quant_test, ascend950PR_1d_scale_size_mismatch)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    auto tensor_1_desc = TensorDesc({2, 4, 8}, ACL_INT8, ACL_FORMAT_ND).ValueRange(-2, 2);
+    auto tensor_scale = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto out_tensor_desc = TensorDesc({2, 4, 8}, ACL_FLOAT16, ACL_FORMAT_ND);
+    int dstType = ACL_FLOAT16;
+    bool sqrtMode = false;
+
+    auto ut = OP_API_UT(aclnnAscendAntiQuant,
+                        INPUT(tensor_1_desc, tensor_scale, (aclTensor*)nullptr, dstType, sqrtMode),
+                        OUTPUT(out_tensor_desc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_ascend_anti_quant_test, ascend950PR_md_scale_axis_m3)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    auto tensor_1_desc = TensorDesc({2, 4, 8}, ACL_INT8, ACL_FORMAT_ND).ValueRange(-2, 2);
+    auto tensor_scale = TensorDesc({2, 1, 1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto out_tensor_desc = TensorDesc({2, 4, 8}, ACL_FLOAT16, ACL_FORMAT_ND);
+    int dstType = ACL_FLOAT16;
+    bool sqrtMode = false;
+
+    auto ut = OP_API_UT(aclnnAscendAntiQuant,
+                        INPUT(tensor_1_desc, tensor_scale, (aclTensor*)nullptr, dstType, sqrtMode),
+                        OUTPUT(out_tensor_desc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_ascend_anti_quant_test, ascend950PR_md_scale_two_non1)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    auto tensor_1_desc = TensorDesc({2, 4, 8}, ACL_INT8, ACL_FORMAT_ND).ValueRange(-2, 2);
+    auto tensor_scale = TensorDesc({2, 2, 1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto out_tensor_desc = TensorDesc({2, 4, 8}, ACL_FLOAT16, ACL_FORMAT_ND);
+    int dstType = ACL_FLOAT16;
+    bool sqrtMode = false;
+
+    auto ut = OP_API_UT(aclnnAscendAntiQuant,
+                        INPUT(tensor_1_desc, tensor_scale, (aclTensor*)nullptr, dstType, sqrtMode),
+                        OUTPUT(out_tensor_desc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_ascend_anti_quant_test, ascend950PR_empty_scale_with_nonempty_x)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    auto tensor_1_desc = TensorDesc({2, 4, 8}, ACL_INT8, ACL_FORMAT_ND).ValueRange(-2, 2);
+    auto tensor_scale = TensorDesc({0}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto out_tensor_desc = TensorDesc({2, 4, 8}, ACL_FLOAT16, ACL_FORMAT_ND);
+    int dstType = ACL_FLOAT16;
+    bool sqrtMode = false;
+
+    auto ut = OP_API_UT(aclnnAscendAntiQuant,
+                        INPUT(tensor_1_desc, tensor_scale, (aclTensor*)nullptr, dstType, sqrtMode),
+                        OUTPUT(out_tensor_desc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_ascend_anti_quant_test, ascend950PR_md_scale_per_head)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    auto tensor_1_desc = TensorDesc({2, 4, 8}, ACL_INT8, ACL_FORMAT_ND).ValueRange(-2, 2);
+    auto tensor_scale = TensorDesc({1, 4, 1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto out_tensor_desc = TensorDesc({2, 4, 8}, ACL_FLOAT16, ACL_FORMAT_ND);
+    int dstType = ACL_FLOAT16;
+    bool sqrtMode = false;
+
+    auto ut = OP_API_UT(aclnnAscendAntiQuant,
+                        INPUT(tensor_1_desc, tensor_scale, (aclTensor*)nullptr, dstType, sqrtMode),
+                        OUTPUT(out_tensor_desc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_SUCCESS);
+}
+
+TEST_F(l2_ascend_anti_quant_test, ascend950PR_md_scale_per_channel)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    auto tensor_1_desc = TensorDesc({2, 4, 8}, ACL_INT8, ACL_FORMAT_ND).ValueRange(-2, 2);
+    auto tensor_scale = TensorDesc({1, 1, 8}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto out_tensor_desc = TensorDesc({2, 4, 8}, ACL_FLOAT16, ACL_FORMAT_ND);
+    int dstType = ACL_FLOAT16;
+    bool sqrtMode = false;
+
+    auto ut = OP_API_UT(aclnnAscendAntiQuant,
+                        INPUT(tensor_1_desc, tensor_scale, (aclTensor*)nullptr, dstType, sqrtMode),
+                        OUTPUT(out_tensor_desc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_SUCCESS);
+}

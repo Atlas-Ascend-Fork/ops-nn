@@ -109,7 +109,7 @@ aclnnStatus aclnnAscendAntiQuant(
       <td>Input</td>
       <td>Denotes the input to be anti-quantized. It corresponds to x in the formula.</td>
       <td><ul><li>Supports empty tensors;</li><li>When the data type is INT32, each element is used as 8 INT4 values;</li><li>When the data type is INT4, the last dimension of shape must be an even number.</li></ul></td>
-      <td>INT4, INT8, INT32, HIFLOAT8, FLOAT8_E4M3, FLOAT8_E5M2</td>
+      <td>INT4, INT8, INT32, HIFLOAT8, FLOAT8_E4M3FN, FLOAT8_E5M2</td>
       <td>ND</td>
       <td>0-8</td>
       <td>√</td>
@@ -118,7 +118,7 @@ aclnnStatus aclnnAscendAntiQuant(
       <td>scale (aclTensor*)</td>
       <td>Input</td>
       <td>Denotes the scale value in anti-quantization. It corresponds to scale in the formula.</td>
-      <td><ul><li>Supports empty tensors;</li><li>The number of dimensions of scale must be the same as that of x, or be 1;</li><li>If x is 1-dimensional, the shape of scale must be [1] or the same as x;</li><li>If scale is 1-dimensional, its size must be 1, x[-1], or x[-2];</li><li>If scale is multi-dimensional, at most one dimension can be non-1, and the non-1 dimension can only be axis -1 or -2;</li><li>When the input x is of the INT32 type and the dequantization axis is the last axis, the last dimension of scale must be 8 times that of x;</li><li>When x is of type HIFLOAT8, FLOAT8_E4M3, or FLOAT8_E5M2, scale supports only FLOAT32.</li></ul></td>
+      <td><ul><li>Supports empty tensors only when x is an empty tensor; when x is not empty, scale cannot be an empty tensor (an empty scale returns 161002);</li><li>The number of dimensions of scale must be the same as that of x, or be 1;</li><li>If x is 1-dimensional, the shape of scale must be [1] or the same as x;</li><li>If scale is 1-dimensional, its size must be 1, x[-1], or x[-2];</li><li>If scale is multi-dimensional, at most one dimension can be non-1, and the non-1 dimension can only be axis -1 or -2; the size of the non-1 dimension must be equal to the size of axis x[-1] or x[-2];</li><li>When the input x is of the INT32 type and the dequantization axis is the last axis, the last dimension of scale must be 8 times that of x;</li><li>When x is of type HIFLOAT8, FLOAT8_E4M3FN, or FLOAT8_E5M2, scale supports only FLOAT32.</li></ul></td>
       <td>FLOAT32, BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
@@ -148,7 +148,7 @@ aclnnStatus aclnnAscendAntiQuant(
       <td>sqrtMode (bool)</td>
       <td>Input</td>
       <td>Specifies how scale participates in the computation. Corresponds to sqrtMode in the formula.</td>
-      <td>When the data type of x is HIFLOAT8, FLOAT8_E4M3, or FLOAT8_E5M2, sqrtMode is false.</td>
+      <td>When the data type of x is HIFLOAT8, FLOAT8_E4M3FN, or FLOAT8_E5M2, sqrtMode is false.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -226,8 +226,8 @@ aclnnStatus aclnnAscendAntiQuant(
       <td>The input x, scale, or y is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="5">161002</td>
+      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="6">161002</td>
       <td>The data type or data format of x, scale, offset, or y is not within the supported range.</td>
     </tr>
     <tr>
@@ -241,6 +241,9 @@ aclnnStatus aclnnAscendAntiQuant(
     </tr>
     <tr>
       <td>If the data type of x is INT32, the dequantization axis of y is not 8 times the size of the dequantization axis of x, or the sizes of the other axes of x and y are inconsistent.</td>
+    </tr>
+    <tr>
+      <td>The shape of scale or offset does not meet the constraint, for example, the number of dimensions is neither 1 nor the same as x, the position or size of the non-1 axis does not match x[-1] or x[-2], there is more than one non-1 axis, or scale is an empty tensor while x is not empty.</td>
     </tr>
   </tbody></table>
 

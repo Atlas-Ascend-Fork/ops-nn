@@ -159,12 +159,36 @@ ge::graphStatus AscendAntiQuantV2Regbase::CheckInputValid(const gert::Shape& inp
             return ge::GRAPH_FAILED;
         }
         if (input2DimNum > static_cast<size_t>(1)) {
-            size_t input2Axis = (input2.GetDim(input2DimNum - SECOND_LAST_DIM_OFFSET) != 1 ?
-                                     input2DimNum - SECOND_LAST_DIM_OFFSET :
-                                     input2DimNum - 1);
-            auto input2Size = input2.GetShapeSize();
-            if (input2Size != input2.GetDim(input2Axis)) {
-                OP_LOGE(context_->GetNodeName(), "the %s can have at most one dimension that is not 1.", param.c_str());
+            int64_t nonOneAxis = -1;
+            for (size_t i = 0; i < input2DimNum; ++i) {
+                if (input2.GetDim(i) != 1) {
+                    if (nonOneAxis != -1) {
+                        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                            context_->GetNodeName(), (param + ", x").c_str(),
+                            (Ops::Base::ToString(input2) + ", " + Ops::Base::ToString(input1)).c_str(),
+                            ("the " + param + " can have at most one dimension that is not 1").c_str());
+                        return ge::GRAPH_FAILED;
+                    }
+                    nonOneAxis = static_cast<int64_t>(i);
+                }
+            }
+            if (nonOneAxis == -1) {
+                return ge::GRAPH_SUCCESS;
+            }
+            size_t axisFromLast = input2DimNum - 1 - static_cast<size_t>(nonOneAxis);
+            if (axisFromLast > 1) {
+                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                    context_->GetNodeName(), (param + ", x").c_str(),
+                    (Ops::Base::ToString(input2) + ", " + Ops::Base::ToString(input1)).c_str(),
+                    ("the non-1 dimension of " + param + " can only be the -1 or -2 axis").c_str());
+                return ge::GRAPH_FAILED;
+            }
+            int64_t expectedDim = input1.GetDim(input1DimNum - 1 - axisFromLast);
+            if (input2.GetDim(nonOneAxis) != expectedDim) {
+                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                    context_->GetNodeName(), (param + ", x").c_str(),
+                    (Ops::Base::ToString(input2) + ", " + Ops::Base::ToString(input1)).c_str(),
+                    ("the non-1 dimension size of " + param + " must be equal to the -1 or -2 dim of x").c_str());
                 return ge::GRAPH_FAILED;
             }
         }
