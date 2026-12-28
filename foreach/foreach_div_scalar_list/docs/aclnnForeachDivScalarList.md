@@ -93,7 +93,7 @@ aclnnStatus aclnnForeachDivScalarList(
       <td>表示进行除法运算的第一个输入张量列表，对应公式中的`x`。</td>
       <td><ul><li>支持空Tensor。</li><li>TensorList支持包含的Tensor个数为1-256。</li><li>该参数中所有Tensor的数据类型保持一致。</li></ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT32</td>
-      <td>ND</td>
+      <td>ND、NCHW、NHWC、HWCN、NDHWC、NCDHW</td>
       <td>0-8</td>
       <td>√</td>
     </tr>
@@ -102,7 +102,7 @@ aclnnStatus aclnnForeachDivScalarList(
       <td>输入</td>
       <td>表示进行除法运算的第二个输入标量列表，对应公式中的`scalars`。</td>
       <td>元素个数与`x`中Tensor的个数相等。</td>
-      <td>FLOAT32</td>
+      <td>FLOAT32、DOUBLE</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -113,7 +113,7 @@ aclnnStatus aclnnForeachDivScalarList(
       <td>表示进行除法运算的输出张量列表，对应公式中的`y`。</td>
       <td><ul><li>支持空Tensor。</li><li>`out`的TensorList长度需要与`x`的TensorList长度相等。</li><li>该参数中所有Tensor的数据类型保持一致。</li><li>数据类型和数据格式与入参`x`的数据类型和数据格式一致，shape size（元素个数）大于等于入参`x`的shape size（元素个数）；单成员多出的元素不会被写入计算结果。</li></ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT32</td>
-      <td>ND</td>
+      <td>ND、NCHW、NHWC、HWCN、NDHWC、NCDHW</td>
       <td>0-8</td>
       <td>√</td>
     </tr>
@@ -245,8 +245,8 @@ aclnnStatus aclnnForeachDivScalarList(
 - 确定性计算：
   - aclnnForeachDivScalarList默认确定性实现。
 - aclnn接口的x、out为运行时张量，维度为0-8；scalars元素个数与x的Tensor个数相等；不支持负维（-1/-2）。
-- 空TensorList（长度为0）按no-op处理。
-- scalars为FLOAT32，元素取值无额外限制，除0 时遵循IEEE浮点语义。
+- 空TensorList（长度为0）返回ACLNN_ERR_PARAM_INVALID（161002）。
+- scalars的数据类型支持FLOAT32、DOUBLE，元素取值无额外限制，除0 时遵循IEEE浮点语义。
 - 浮点次正规数按设备默认浮点语义处理（FTZ，按0 处理）；结果可能与高精度参考的有限值不同。
 - 单成员元素数/字节数无公开上限，请确保不超过Device可分配范围。
 

@@ -56,7 +56,7 @@
     <tr>
       <td>y</td>
       <td>输出</td>
-      <td>表示按元素以e为底做对数函数运算的输出张量列表，对应公式中的`y`。数据类型和数据格式与入参`x`的数据类型和数据格式一致，shape size大于等于入参`x`的shape size。该参数中所有Tensor的数据类型保持一致。</td>
+      <td>表示按元素以e为底做对数函数运算的输出张量列表，对应公式中的`y`。数据类型和数据格式与入参`x`的数据类型和数据格式一致，shape与入参`x`的shape一致。该参数中所有Tensor的数据类型保持一致。</td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND、NCHW、NHWC、HWCN、NDHWC、NCDHW</td>
     </tr>

@@ -185,8 +185,8 @@ aclnnStatus aclnnForeachAddcmulList(
       <td>传入的x1、x2、x3、scalars或out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="9">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="9">161002</td>
+      <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="8">161002</td>
       <td>x1、x2、x3、scalars和out的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
@@ -209,9 +209,6 @@ aclnnStatus aclnnForeachAddcmulList(
     </tr>
     <tr>
       <td>x2、x3或out的shape size与x1不相等。</td>
-    </tr>
-    <tr>
-      <td>x2、x3或out的元素数小于x1。</td>
     </tr>
     <tr>
       <td rowspan="2">ACLNN_ERR_INNER_TILING_ERROR</td>

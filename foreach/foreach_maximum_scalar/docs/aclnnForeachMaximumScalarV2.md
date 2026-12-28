@@ -23,8 +23,6 @@
 <!-- npu="910" id6 -->
 - <term>Atlas训练系列产品</term>：不支持
 <!-- end id6 -->
-- <term>KirinX90处理器系列产品</term>：支持
-- <term>Kirin9030处理器系列产品</term>：支持
 
 ## 功能说明
 
@@ -255,8 +253,6 @@ aclnnStatus aclnnForeachMaximumScalarV2(
 - 空TensorList（长度为0）按no-op处理：当`x`和`out`均为空TensorList时，第一段接口返回成功，workspaceSize为0，不执行计算。
 
 - 数据格式：支持ND、NCHW、NHWC、HWCN、NDHWC、NCDHW；公开格式放行，私有格式不支持，第一段接口返回161002。
-
-- <term>KirinX90处理器系列产品</term>、<term>Kirin9030处理器系列产品</term>：x和y的数据类型不支持BFLOAT16。
 
 - 确定性计算：
   - aclnnForeachMaximumScalarV2默认确定性实现。

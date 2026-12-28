@@ -174,6 +174,11 @@ aclnnStatus aclnnForeachAsin(
     <tr>
       <td>x或out的Tensor列表中存在空指针的Tensor。</td>
     </tr>
+    <tr>
+      <td>ACLNN_ERR_INNER_TILING_ERROR</td>
+      <td>561002</td>
+      <td>x或out中单个Tensor列表的Tensor数量超过256。</td>
+    </tr>
   </tbody></table>
 
 ## aclnnForeachAsin

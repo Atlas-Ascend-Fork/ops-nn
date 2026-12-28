@@ -83,7 +83,7 @@
 
 ## 约束说明
 
-- 输出不支持非连续Tensor。
+- 非连续Tensor输出由框架自动转换为连续Tensor后执行。
 - aclnn 接口的 x1、x2、out 为运行时张量，维度为 0-8，不支持负维（-1/-2）；图模式声明支持动态 shape/rank。
 - 空TensorList（长度为0）：aclnn接口按no-op返回成功；图模式（Kernel）与算子直调按无效输入处理（totalTensorCount≤0由tiling校验拒绝，返回tiling错误，对应ACLNN_ERR_INNER_TILING_ERROR语义）。
 - 数据格式支持ND、NCHW、NHWC、HWCN、NDHWC、NCDHW；私有格式不支持。

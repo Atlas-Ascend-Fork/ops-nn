@@ -90,7 +90,7 @@ aclnnStatus aclnnForeachLog10(
       <td>表示按元素以10为底做对数函数运算的输入张量列表，对应公式中的`x`。</td>
       <td><ul><li>支持空Tensor。</li><li>该参数中所有Tensor的数据类型保持一致。</li></ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT32</td>
-      <td>ND</td>
+      <td>ND、NCHW、NHWC、HWCN、NDHWC、NCDHW</td>
       <td>0-8</td>
       <td>√</td>
     </tr>
@@ -98,9 +98,9 @@ aclnnStatus aclnnForeachLog10(
       <td>out（aclTensorList*）</td>
       <td>输出</td>
       <td>表示按元素以10为底做对数函数运算的输出张量列表，对应公式中的`y`。</td>
-      <td><ul><li>支持空Tensor。</li><li>该参数中所有Tensor的数据类型保持一致。</li><li>数据类型和数据格式与入参`x`的数据类型和数据格式一致，shape size大于等于入参`x`的shape size。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>该参数中所有Tensor的数据类型保持一致。</li><li>数据类型和数据格式与入参`x`的数据类型和数据格式一致，shape与入参`x`的shape一致。</li></ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT32</td>
-      <td>ND</td>
+      <td>ND、NCHW、NHWC、HWCN、NDHWC、NCDHW</td>
       <td>0-8</td>
       <td>√</td>
     </tr>
@@ -152,8 +152,8 @@ aclnnStatus aclnnForeachLog10(
       <td>传入的x或out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="6">161002</td>
+      <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="7">161002</td>
       <td>x或out的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
@@ -170,6 +170,9 @@ aclnnStatus aclnnForeachLog10(
     </tr>
     <tr>
       <td>x或out中的Tensor维度超过8维。</td>
+    </tr>
+    <tr>
+      <td>x和out的TensorList长度不一致。</td>
     </tr>
   </tbody></table>
 
@@ -218,7 +221,7 @@ aclnnStatus aclnnForeachLog10(
 
 ## 约束说明
 
-- `x`、`out`的Tensor列表长度必须一致，单个Tensor列表中Tensor的数量不超过256个；不支持成员数为0的空TensorList。
+- `x`、`out`的Tensor列表长度必须一致，单个Tensor列表中Tensor的数量不超过256个；空TensorList（长度为0）按no-op处理。
 - 确定性计算：
   - aclnnForeachLog10默认确定性实现。
 

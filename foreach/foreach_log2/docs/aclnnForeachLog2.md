@@ -232,7 +232,7 @@ aclnnStatus aclnnForeachLog2(
 
 ## 约束说明
 
-- 张量列表中Tensor的个数n需满足1≤n≤256。
+- 张量列表中Tensor的个数n需满足0≤n≤256；n为0（空列表）时接口直接返回成功，不执行计算。
 - 确定性计算：
   - aclnnForeachLog2默认确定性实现。
 

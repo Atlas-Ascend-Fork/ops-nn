@@ -67,7 +67,9 @@
 
 ## 约束说明
 
-- 输出不支持非连续Tensor。
+- `x`与`y`的TensorList中单个列表的Tensor数量不超过256。
+
+- 非连续Tensor输出由框架自动转换为连续Tensor后执行。
 
 ## 调用说明
 

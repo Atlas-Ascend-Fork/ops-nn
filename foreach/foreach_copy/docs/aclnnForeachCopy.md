@@ -99,7 +99,7 @@ aclnnStatus aclnnForeachCopy(
       <td>out（aclTensorList*）</td>
       <td>输出</td>
       <td>表示进行内容复制的输出张量列表，对应公式中的`y`。</td>
-      <td><ul><li>支持空Tensor。</li><li>该参数中所有Tensor的数据类型保持一致。</li><li>数据格式与入参`x`的数据格式一致，shape size大于等于入参`x`的shape size。</li><li>数据类型与入参`x`的数据类型存在一定的对应关系：<ul><li>当入参`x`的数据类型为FLOAT32时，输出的数据类型支持FLOAT32、FLOAT16或者BFLOAT16。</li><li>当入参`x`的数据类型为FLOAT16时，输出的数据类型支持FLOAT32。</li><li>当入参`x`的数据类型为BFLOAT16时，输出的数据类型支持FLOAT32、BFLOAT16。</li><li>当入参`x`的数据类型不为FLOAT32、FLOAT16、BFLOAT16时，输出的数据类型与入参`x`的数据类型保持一致。</li></ul></li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>该参数中所有Tensor的数据类型保持一致。</li><li>数据格式与入参`x`的数据格式一致，shape size大于等于入参`x`的shape size。</li><li>数据类型与入参`x`的数据类型存在一定的对应关系：<ul><li>当入参`x`的数据类型为FLOAT32时，输出的数据类型支持FLOAT32、FLOAT16或者BFLOAT16。</li><li>当入参`x`的数据类型为FLOAT16时，输出的数据类型支持FLOAT16、FLOAT32。</li><li>当入参`x`的数据类型为BFLOAT16时，输出的数据类型支持FLOAT32、BFLOAT16。</li><li>当入参`x`的数据类型不为FLOAT32、FLOAT16、BFLOAT16时，输出的数据类型与入参`x`的数据类型保持一致。</li></ul></li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16、INT8、UINT8、INT16、UINT16、INT32、UINT32、UINT64、INT64、DOUBLE、BOOL</td>
       <td>ND</td>
       <td>0-8</td>
@@ -153,16 +153,14 @@ aclnnStatus aclnnForeachCopy(
       <td>传入的x或out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="2">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="2">161002</td>
+      <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="8">161002</td>
       <td>x或out的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
       <td>x和out的数据类型不满足参数说明中的对应关系。</td>
     </tr>
     <tr>
-      <td rowspan="3">ACLNN_ERR_INNER_TILING_ERROR</td>
-      <td rowspan="3">561002</td>
       <td>x与out的shape不满足约束。</td>
     </tr>
     <tr>
@@ -170,6 +168,20 @@ aclnnStatus aclnnForeachCopy(
     </tr>
     <tr>
       <td>x或out中的Tensor维度超过8维。</td>
+    </tr>
+    <tr>
+      <td>x和out的TensorList长度不一致。</td>
+    </tr>
+    <tr>
+      <td>x或out的TensorList中存在空指针Tensor。</td>
+    </tr>
+    <tr>
+      <td>x或out使用了私有数据格式。</td>
+    </tr>
+    <tr>
+      <td>ACLNN_ERR_INNER_TILING_ERROR</td>
+      <td>561002</td>
+      <td>x或out中单个Tensor列表的Tensor数量超过256。</td>
     </tr>
   </tbody></table>
 
@@ -218,6 +230,7 @@ aclnnStatus aclnnForeachCopy(
 
 ## 约束说明
 
+- 单个TensorList中Tensor的数量不超过256。
 - 确定性计算：
   - aclnnForeachCopy默认确定性实现。
 - 不支持x与out为同一存储且重叠的场景，该场景下无法保证精度正确。

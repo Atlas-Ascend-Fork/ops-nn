@@ -165,8 +165,8 @@ aclnnStatus aclnnForeachMaximumScalar(
         <td>传入的<code>x</code>、<code>scalar</code>、<code>out</code>中存在空指针。</td>
       </tr>
       <tr>
-        <td rowspan="9">ACLNN_ERR_PARAM_INVALID</td>
-        <td rowspan="9">161002</td>
+        <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
+        <td rowspan="8">161002</td>
         <td><code>x</code>、<code>scalar</code>或<code>out</code>的数据类型不在支持范围内。</td>
       </tr>
       <tr>
@@ -183,9 +183,6 @@ aclnnStatus aclnnForeachMaximumScalar(
       </tr>
       <tr>
         <td><code>x</code>或<code>out</code>中的Tensor指针为空。</td>
-      </tr>
-      <tr>
-        <td><code>x</code>或<code>out</code>中的Tensor元素个数超出可表示范围。</td>
       </tr>
       <tr>
         <td><code>x</code>或<code>out</code>中的Tensor使用了私有格式。</td>

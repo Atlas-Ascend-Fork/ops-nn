@@ -152,8 +152,8 @@ aclnnStatus aclnnForeachLog(
       <td>传入的x或out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="6">161002</td>
+      <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="8">161002</td>
       <td>x或out的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
@@ -170,6 +170,12 @@ aclnnStatus aclnnForeachLog(
     </tr>
     <tr>
       <td>x或out的数据格式不在支持列表内。</td>
+    </tr>
+    <tr>
+      <td>x和out的TensorList长度不一致。</td>
+    </tr>
+    <tr>
+      <td>x或out的TensorList中存在空指针Tensor。</td>
     </tr>
   </tbody></table>
 

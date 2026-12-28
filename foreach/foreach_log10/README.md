@@ -51,14 +51,14 @@
       <td>输入</td>
       <td>表示按元素以10为底做对数函数运算的输入张量列表，对应公式中的`x`。该参数中所有Tensor的数据类型保持一致。</td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
-      <td>ND</td>
+      <td>ND、NCHW、NHWC、HWCN、NDHWC、NCDHW</td>
     </tr>
     <tr>
       <td>y</td>
       <td>输出</td>
-      <td>表示按元素以10为底做对数函数运算的输出张量列表，对应公式中的`y`。数据类型和数据格式与入参`x`的数据类型和数据格式一致，shape size大于等于入参`x`的shape size。该参数中所有Tensor的数据类型保持一致。</td>
+      <td>表示按元素以10为底做对数函数运算的输出张量列表，对应公式中的`y`。数据类型和数据格式与入参`x`的数据类型和数据格式一致，shape与入参`x`的shape一致。该参数中所有Tensor的数据类型保持一致。</td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
-      <td>ND</td>
+      <td>ND、NCHW、NHWC、HWCN、NDHWC、NCDHW</td>
     </tr>
   </tbody></table>
 
@@ -66,7 +66,7 @@
 
 ## 约束说明
 
-- 张量列表`x`与输出列表`out`包含的Tensor个数必须相等，单个Tensor列表中Tensor的数量不超过256个；不支持成员数为0的空TensorList。
+- 张量列表`x`与输出列表`out`包含的Tensor个数必须相等，单个Tensor列表中Tensor的数量不超过256个；空TensorList（长度为0）按no-op处理。
 - `x`、`out`中每个Tensor的维度数不超过8。
 - 图模式（GE/IR）通路支持动态 Shape/Rank 标记：`-1` 表示动态维度、`-2` 表示动态 Rank，Host 推导按标记透传；执行前须完成具体化，各 Tensor 的维度必须为具体非负值（Tiling 对含负维标记的输入返回失败）。
 - 输出不支持非连续Tensor。

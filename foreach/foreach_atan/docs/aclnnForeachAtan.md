@@ -229,6 +229,8 @@ aclnnStatus aclnnForeachAtan(
 
 ## 约束说明
 
+- x或out中单个Tensor列表的Tensor数量不超过256。
+- x或out中每个Tensor的维度为0-8。
 - 确定性计算：
   - aclnnForeachAtan默认确定性实现。
 

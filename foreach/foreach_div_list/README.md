@@ -75,7 +75,7 @@
 ## 约束说明
 
 - 张量列表`x1`、`x2`包含的Tensor个数必须相等，且与`y`的元素个数一致，单个Tensor列表中Tensor的数量不超过256个。
-- `x1`、`x2`、`y`中每个Tensor的维度数不超过8且形状一致。
+- `x1`、`x2`中每个Tensor的维度数不超过8且形状一致；`out`中对应Tensor的shape size大于等于`x1`的shape size。
 - `-1`（动态维度）与`-2`（动态Rank）标记由Host推导阶段按框架约定处理；内核侧Tiling要求shape已具体化（元素数非负）。
 - 输出非连续Tensor支持情况：aclnnForeachDivList支持非连续输出Tensor（内部自动转连续并写回）；图模式（IR）不支持非连续输出Tensor。
 
