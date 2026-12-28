@@ -85,10 +85,11 @@ __simt_vf__ __aicore__ __launch_bounds__(SG_SCATTER_THREADS) inline void OpSpars
             int32_t myJ = SCATTER_SENT_ROW;
             if (t < len) {
                 myJ = static_cast<int32_t>(base + t);
-                const int32_t row = static_cast<int32_t>(indices[base + t]);
-                // 越界行按哨兵处理（跳过），防止累加区越界写；与 gather 路径的忽略语义一致
-                if (row >= 0 && static_cast<int64_t>(row) < outputDim0) {
-                    myRow = row;
+                // 越界行按哨兵处理（跳过），与 gather 路径的忽略语义一致；
+                // 校验用未截断的 IndexT 原值：int64 索引截断后可能落入合法区间写错行
+                const IndexT rawRow = indices[base + t];
+                if (rawRow >= 0 && static_cast<int64_t>(rawRow) < outputDim0) {
+                    myRow = static_cast<int32_t>(rawRow);
                 }
             }
             rowUb[t] = myRow;

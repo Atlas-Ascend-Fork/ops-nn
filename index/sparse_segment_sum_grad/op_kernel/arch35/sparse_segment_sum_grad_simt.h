@@ -122,10 +122,11 @@ __simt_vf__ __aicore__ __launch_bounds__(GRAD_BLOCK_THREADS) inline void OpSpars
             int32_t myJ = SCATTER_SENT_ROW;
             if (t < len) {
                 myJ = static_cast<int32_t>(base + t);
-                const int32_t row = static_cast<int32_t>(indices[base + t]);
-                // 越界行按哨兵处理（跳过），防止累加区越界写；与 gather 路径的忽略语义一致
-                if (row >= 0 && static_cast<int64_t>(row) < outputDim0) {
-                    myRow = row;
+                // 越界行按哨兵处理（跳过），与 gather 路径的忽略语义一致；
+                // 校验用未截断的 IndexT 原值：int64 索引截断后可能落入合法区间写错行
+                const IndexT rawRow = indices[base + t];
+                if (rawRow >= 0 && static_cast<int64_t>(rawRow) < outputDim0) {
+                    myRow = static_cast<int32_t>(rawRow);
                 }
             }
             rowUb[t] = myRow;
@@ -185,8 +186,8 @@ __simt_vf__ __aicore__ __launch_bounds__(GRAD_BLOCK_THREADS) inline void OpSpars
                 for (int64_t u = 0; u < static_cast<int64_t>(SCATTER_VEC_INNER); u++) {
                     if (u < innerSize) {
                         // 段内 16 路寄存器累加 + 末尾 4 层树折叠（无分支主循环，每 16 个值一次
-                        // 跳出判断，分支数比逐对配对更少；误差对长链近似树质量 O(ε·(L/16+4))，
-                        // 重贡献行 rmse 比值由段内序主导的用例实测可修复；warp 内无路径分歧）
+                        // 跳出判断，分支数比逐对配对更少；误差对长链近似树质量 O(ε·(L/16+4))；
+                        // warp 内无路径分歧）
                         float a0 = 0.0f;
                         float a1 = 0.0f;
                         float a2 = 0.0f;
