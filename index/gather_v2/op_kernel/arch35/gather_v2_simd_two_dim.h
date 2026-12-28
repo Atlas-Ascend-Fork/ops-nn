@@ -164,6 +164,7 @@ __aicore__ inline void Gatherv2SimdTwoDim<INDICES_T>::NoSplitColProcess(int64_t 
         int32_t backOffset0 = 0;
         int32_t backOffset1 = 0;
         int32_t backOffset2 = 0;
+        bool mte2Pending = false;
         for (int64_t j = 0; j < rows; j++) {
             int64_t yIdx = yStart + i * onceMaxRows + j;
 
@@ -175,15 +176,19 @@ __aicore__ inline void Gatherv2SimdTwoDim<INDICES_T>::NoSplitColProcess(int64_t 
             int64_t offset = xIndex * tilingData_->dtypeSize;
             if (likely(index >= 0 && index < tilingData_->gatherDimSize)) {
                 if (unlikely(xIndex == preIdx0 || xIndex == preIdx1 || xIndex == preIdx2)) {
-                    event_t eventIdMTE2toV = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE2_V));
-                    SetFlag<HardEvent::MTE2_V>(eventIdMTE2toV);
-                    WaitFlag<HardEvent::MTE2_V>(eventIdMTE2toV);
+                    if (mte2Pending) {
+                        event_t eventIdMTE2toV = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE2_V));
+                        SetFlag<HardEvent::MTE2_V>(eventIdMTE2toV);
+                        WaitFlag<HardEvent::MTE2_V>(eventIdMTE2toV);
+                        mte2Pending = false;
+                    }
                     int32_t backStep = (xIndex == preIdx0) ? backOffset0 :
                                        (xIndex == preIdx1) ? backOffset1 :
                                                              backOffset2;
                     Copy(xLocal[j * colsAlign], xLocal[backStep], curInnerSize_ * tilingData_->dtypeSize);
                 } else {
                     CopyIn(xLocal[j * colsAlign], xGm_, offset, 1, curInnerSize_ * tilingData_->dtypeSize);
+                    mte2Pending = true;
                     preIdx2 = preIdx1;
                     preIdx1 = preIdx0;
                     preIdx0 = xIndex;

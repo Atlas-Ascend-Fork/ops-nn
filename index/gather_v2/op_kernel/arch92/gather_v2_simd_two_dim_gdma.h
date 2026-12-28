@@ -64,10 +64,12 @@ private:
     TBuf<QuePosition::VECCALC> indexBuf_;
     TBuf<QuePosition::VECCALC> indexUbBuf_;
     TBuf<QuePosition::VECCALC> indicesCastBuf_;
+    TBuf<QuePosition::VECCALC> oobFlagBuf_;
     const GatherV2TilingDataSimdTwoDimDma* tilingData_;
 
     int64_t indicesOffsetBase_ = 0;
     int64_t curIndexSize_ = 0;
+    bool batchHasOob_ = false;
 
     int32_t indicesCoreIdx_ = 0;
     int32_t innerCoreIdx_ = 0;
@@ -98,6 +100,7 @@ __aicore__ inline void SimdTwoDimGatherDMA<INDICES_T, isCastIndices, NIS>::Init(
         pipe_->InitBuffer(indicesCastBuf_, (tilingData_->indicesUbFactor * sizeof(int64_t) + UB_AGLIN_VALUE - 1) /
                                                UB_AGLIN_VALUE * UB_AGLIN_VALUE);
     }
+    pipe_->InitBuffer(oobFlagBuf_, UB_AGLIN_VALUE);
 }
 
 template <typename INDICES_T, bool isCastIndices, bool NIS>
@@ -120,7 +123,46 @@ __aicore__ inline void SimdTwoDimGatherDMA<INDICES_T, isCastIndices, NIS>::CopyI
     DataCopyPad(xLocal, xGm[offset], dataCoptExtParams, dataCopyPadExtParams);
 }
 
-template <typename INDICES_T, bool isCastIndices, bool NIS>
+template <typename INDICES_T, bool NIS>
+__simd_vf__ inline void CheckOobVF(__ubuf__ INDICES_T* indicesAddr, __ubuf__ INDICES_T* flagAddr, uint32_t vfLen,
+                                   uint16_t loopCnt, uint32_t size, int64_t gatherDims, INDICES_T zero)
+{
+    Reg::RegTensor<INDICES_T> indicesReg;
+    Reg::RegTensor<INDICES_T> invalidIndicesReg;
+    Reg::RegTensor<INDICES_T> tmpReg;
+    Reg::RegTensor<INDICES_T> oobAccReg;
+    Reg::RegTensor<INDICES_T> oneReg;
+    Reg::MaskReg maskReg;
+    Reg::MaskReg negMask;
+    Reg::MaskReg cmpMask;
+    Reg::MaskReg oobMask;
+
+    Reg::Duplicate(invalidIndicesReg, static_cast<INDICES_T>(-1));
+    Reg::Duplicate(oobAccReg, static_cast<INDICES_T>(0));
+    Reg::Duplicate(oneReg, static_cast<INDICES_T>(1));
+    for (uint16_t i = 0; i < loopCnt; i++) {
+        maskReg = Reg::UpdateMask<INDICES_T>(size);
+        Reg::LoadAlign<INDICES_T, Reg::LoadDist::DIST_NORM>(indicesReg, indicesAddr + i * vfLen);
+        if constexpr (NIS) {
+            Reg::Compares<INDICES_T, CMPMODE::LT>(negMask, indicesReg, zero, maskReg);
+            Reg::Adds(tmpReg, indicesReg, static_cast<INDICES_T>(gatherDims), negMask);
+            Reg::Move<INDICES_T, AscendC::Reg::MaskMergeMode::MERGING>(indicesReg, tmpReg, negMask);
+        }
+        Reg::Compares<INDICES_T, CMPMODE::LT>(cmpMask, indicesReg, gatherDims, maskReg);
+        Reg::Select(indicesReg, indicesReg, invalidIndicesReg, cmpMask);
+        Reg::Compares<INDICES_T, CMPMODE::LT>(oobMask, indicesReg, zero, maskReg);
+        Reg::And(oobMask, oobMask, maskReg, maskReg);
+        Reg::Select(oobAccReg, oneReg, oobAccReg, oobMask);
+    }
+    uint32_t flagSize = vfLen;
+    Reg::MaskReg flagMask = Reg::UpdateMask<INDICES_T>(flagSize);
+    Reg::Reduce<Reg::ReduceType::MAX, INDICES_T>(oobAccReg, oobAccReg, flagMask);
+    uint32_t one = 1;
+    Reg::MaskReg storeMask = Reg::UpdateMask<INDICES_T>(one);
+    Reg::StoreAlign(flagAddr, oobAccReg, storeMask);
+}
+
+template <typename INDICES_T, bool isCastIndices, bool NIS, bool NEED_OOB_CHECK>
 __simd_vf__ inline void GenIndicesVF(__ubuf__ INDICES_T* indicesAddr, __ubuf__ int64_t* indicesCastAddr, uint32_t vfLen,
                                      uint16_t loopCnt, uint32_t size, uint32_t sizeTwo, int64_t gatherDims,
                                      int64_t totalColByte, INDICES_T zero)
@@ -135,7 +177,9 @@ __simd_vf__ inline void GenIndicesVF(__ubuf__ INDICES_T* indicesAddr, __ubuf__ i
     Reg::MaskReg negMask;
     Reg::MaskReg cmpMask;
 
-    Reg::Duplicate(invalidIndicesReg, static_cast<INDICES_T>(-1));
+    if constexpr (NEED_OOB_CHECK) {
+        Reg::Duplicate(invalidIndicesReg, static_cast<INDICES_T>(-1));
+    }
     for (uint16_t i = 0; i < loopCnt; i++) {
         maskReg = Reg::UpdateMask<INDICES_T>(size);
         Reg::LoadAlign<INDICES_T, Reg::LoadDist::DIST_NORM>(indicesReg, indicesAddr + i * vfLen);
@@ -144,8 +188,10 @@ __simd_vf__ inline void GenIndicesVF(__ubuf__ INDICES_T* indicesAddr, __ubuf__ i
             Reg::Adds(tmpReg, indicesReg, static_cast<INDICES_T>(gatherDims), negMask); // 补偿负索引场景
             Reg::Move<INDICES_T, AscendC::Reg::MaskMergeMode::MERGING>(indicesReg, tmpReg, negMask);
         }
-        Reg::Compares<INDICES_T, CMPMODE::LT>(cmpMask, indicesReg, gatherDims, maskReg);
-        Reg::Select(indicesReg, indicesReg, invalidIndicesReg, cmpMask);
+        if constexpr (NEED_OOB_CHECK) {
+            Reg::Compares<INDICES_T, CMPMODE::LT>(cmpMask, indicesReg, gatherDims, maskReg);
+            Reg::Select(indicesReg, indicesReg, invalidIndicesReg, cmpMask);
+        }
         if constexpr (isCastIndices && IsSameType<INDICES_T, int32_t>::value) {
             maskRegTwo = Reg::UpdateMask<int64_t, Reg::RegTraitNumTwo>(sizeTwo);
             Reg::Cast<int64_t, int32_t, castTraitB32B64>(indicesCastReg, indicesReg, maskRegTwo);
@@ -170,9 +216,24 @@ __aicore__ inline void SimdTwoDimGatherDMA<INDICES_T, isCastIndices, NIS>::GenIn
         LocalTensor<INDICES_T> tmpLocal = indexBuf_.Get<INDICES_T>();
         CopyIn(tmpLocal, indicesGm_, indicesOffsetBase_, 1, copyLen);
 
-        event_t eventIdMTE2toV = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE2_V));
+        event_t eventIdMTE2toV = static_cast<event_t>(GetTPipePtr()->AllocEventID<HardEvent::MTE2_V>());
         SetFlag<HardEvent::MTE2_V>(eventIdMTE2toV);
         WaitFlag<HardEvent::MTE2_V>(eventIdMTE2toV);
+        GetTPipePtr()->ReleaseEventID<HardEvent::MTE2_V>(eventIdMTE2toV);
+
+        LocalTensor<INDICES_T> flagLocal = oobFlagBuf_.Get<INDICES_T>();
+        __ubuf__ INDICES_T* checkAddr = (__ubuf__ INDICES_T*)tmpLocal.GetPhyAddr();
+        __ubuf__ INDICES_T* flagAddr = (__ubuf__ INDICES_T*)flagLocal.GetPhyAddr();
+        uint32_t checkVfLen = AscendC::VECTOR_REG_WIDTH / sizeof(INDICES_T);
+        uint16_t checkLoopCnt = (copyLen + checkVfLen - 1) / checkVfLen;
+        uint32_t checkSize = copyLen;
+        CheckOobVF<INDICES_T, NIS>(checkAddr, flagAddr, checkVfLen, checkLoopCnt, checkSize, tilingData_->gatherDimSize,
+                                   static_cast<INDICES_T>(0));
+        event_t eventIdVtoS = static_cast<event_t>(GetTPipePtr()->AllocEventID<HardEvent::V_S>());
+        SetFlag<HardEvent::V_S>(eventIdVtoS);
+        WaitFlag<HardEvent::V_S>(eventIdVtoS);
+        GetTPipePtr()->ReleaseEventID<HardEvent::V_S>(eventIdVtoS);
+        batchHasOob_ = (flagLocal.GetValue(0) != 0);
     }
     LocalTensor<INDICES_T> indexLocal = indexBuf_.Get<INDICES_T>();
     LocalTensor<INDICES_T> indexOffsetLocal = indexUbBuf_.Get<INDICES_T>();
@@ -192,8 +253,13 @@ __aicore__ inline void SimdTwoDimGatherDMA<INDICES_T, isCastIndices, NIS>::GenIn
     int64_t totalColByte = tilingData_->innerByte;
     INDICES_T zero = 0;
 
-    GenIndicesVF<INDICES_T, isCastIndices, NIS>(indicesAddr, indicesCastAddr, vfLen, loopCnt, size, sizeTwo, gatherDims,
-                                                totalColByte, zero);
+    if (batchHasOob_) {
+        GenIndicesVF<INDICES_T, isCastIndices, NIS, true>(indicesAddr, indicesCastAddr, vfLen, loopCnt, size, sizeTwo,
+                                                          gatherDims, totalColByte, zero);
+    } else {
+        GenIndicesVF<INDICES_T, isCastIndices, NIS, false>(indicesAddr, indicesCastAddr, vfLen, loopCnt, size, sizeTwo,
+                                                           gatherDims, totalColByte, zero);
+    }
 }
 
 template <typename INDICES_T, bool isCastIndices, bool NIS>
@@ -217,9 +283,10 @@ __aicore__ inline void SimdTwoDimGatherDMA<INDICES_T, isCastIndices, NIS>::Gathe
     GatherDataCopy(dstLocal, xGm_, offsetLocal, gatherDataCopyParams, gatherPadParams);
     inQueue_.EnQue<int8_t>(dstLocal);
 
-    event_t eventIdMTE2_V = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE2_V));
+    event_t eventIdMTE2_V = static_cast<event_t>(GetTPipePtr()->AllocEventID<HardEvent::MTE2_V>());
     SetFlag<HardEvent::MTE2_V>(eventIdMTE2_V);
     WaitFlag<HardEvent::MTE2_V>(eventIdMTE2_V);
+    GetTPipePtr()->ReleaseEventID<HardEvent::MTE2_V>(eventIdMTE2_V);
 }
 
 template <typename INDICES_T, bool isCastIndices, bool NIS>
@@ -263,11 +330,18 @@ __aicore__ inline void SimdTwoDimGatherDMA<INDICES_T, isCastIndices, NIS>::Proce
         uint32_t colsAlign = (cols + UB_AGLIN_VALUE - 1) / UB_AGLIN_VALUE * UB_AGLIN_VALUE;
         int64_t xLocalSize = colsAlign * rows;
         LocalTensor<int8_t> xLocal = inQueue_.AllocTensor<int8_t>();
-        Duplicate<int8_t>(xLocal, 0, xLocalSize);
+        if (batchHasOob_) {
+            event_t eventIdMTE3toV = static_cast<event_t>(GetTPipePtr()->AllocEventID<HardEvent::MTE3_V>());
+            SetFlag<HardEvent::MTE3_V>(eventIdMTE3toV);
+            WaitFlag<HardEvent::MTE3_V>(eventIdMTE3toV);
+            GetTPipePtr()->ReleaseEventID<HardEvent::MTE3_V>(eventIdMTE3toV);
+            Duplicate<int8_t>(xLocal, 0, xLocalSize);
+        }
 
-        event_t eventIdV_MTE2 = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::V_MTE2));
+        event_t eventIdV_MTE2 = static_cast<event_t>(GetTPipePtr()->AllocEventID<HardEvent::V_MTE2>());
         SetFlag<HardEvent::V_MTE2>(eventIdV_MTE2);
         WaitFlag<HardEvent::V_MTE2>(eventIdV_MTE2);
+        GetTPipePtr()->ReleaseEventID<HardEvent::V_MTE2>(eventIdV_MTE2);
 
         if constexpr (isCastIndices) {
             LocalTensor<int64_t> indicesCastLocal = indicesCastBuf_.Get<int64_t>();
@@ -277,10 +351,6 @@ __aicore__ inline void SimdTwoDimGatherDMA<INDICES_T, isCastIndices, NIS>::Proce
             GatherDMA<INDICES_T>(indexOffsetLocal, xLocal, static_cast<uint16_t>(rows), cols, colsAlign);
         }
         int64_t yGmOffset = globalRowOffset * tilingData_->innerByte;
-
-        event_t eventIdMTE2_MTE3 = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE2_MTE3));
-        SetFlag<HardEvent::MTE2_MTE3>(eventIdMTE2_MTE3);
-        WaitFlag<HardEvent::MTE2_MTE3>(eventIdMTE2_MTE3);
 
         CopyOut(yGmOffset, rows, cols, tilingData_->innerByte - cols);
     }

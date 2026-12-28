@@ -570,9 +570,10 @@ ge::graphStatus Gatherv2TilingBase::SimdTwoDimDmaTiling()
 
     int64_t indicesUbFactor;
     if (isCastIndices_ == 0) { // 在列长确定时，计算UB最多容纳多少行
-        indicesUbFactor = (ubSize_ - ubBlockSize - INDICES_SIZE) / (BUFFER_NUM * colUbFactor + indicesDtypeSize_);
-    } else {
         indicesUbFactor = (ubSize_ - NUM_TWO * ubBlockSize - INDICES_SIZE) /
+                          (BUFFER_NUM * colUbFactor + indicesDtypeSize_);
+    } else {
+        indicesUbFactor = (ubSize_ - NUM_THREE * ubBlockSize - INDICES_SIZE) /
                           (BUFFER_NUM * colUbFactor + indicesDtypeSize_ + sizeof(int64_t)); // 考虑offsetLocal空间
     }
 
@@ -748,7 +749,7 @@ bool Gatherv2TilingBase::IsSimdTwoDimDma()
     int64_t innerByte = innerSize_ * improveDtypeSize_;
 
     // 尾轴小于4K走GatherDMA模板
-    if (innerByte >= DMA_LIMIT_INNER_SIZE) {
+    if (innerByte > DMA_LIMIT_INNER_SIZE) {
         return false;
     }
 
@@ -776,14 +777,15 @@ bool Gatherv2TilingBase::IsSimdTwoDimDma()
     int64_t minIndicesUbFactor = (indicesDtype_ == ge::DataType::DT_INT32) ? ubBlockSize / sizeof(int32_t) :
                                                                              ubBlockSize / sizeof(int64_t);
     int64_t castSize = isCastIndices_ == 1 ? ubBlockSize / sizeof(int32_t) * sizeof(int64_t) : 0;
-    int64_t needUbSize = minIndicesUbFactor * innerByteAlign * BUFFER_NUM + INDICES_SIZE + ubBlockSize + castSize;
+    int64_t needUbSize = minIndicesUbFactor * innerByteAlign * BUFFER_NUM + INDICES_SIZE + NUM_TWO * ubBlockSize +
+                         castSize;
 
     bool isTwoDim = batchSize_ == 1 && outerSize_ == 1;
     bool isSimdDma = (innerSize_ * improveDtypeSize_ >= SIMD_DMA_THRES ||
                       (improveDtypeSize_ == INPUT_DTYPE_B8 && innerSize_ * improveDtypeSize_ >= SIMD_B8_THRES) ||
                       (improveDtypeSize_ == INPUT_DTYPE_B16 && innerSize_ * improveDtypeSize_ >= SIMD_B16_THRES) ||
                       (improveDtypeSize_ == INPUT_DTYPE_B32 && innerSize_ * improveDtypeSize_ >= SIMD_B32_THRES)) &&
-                     (gatherSize_ / gatherDimSize_ <= 1) && ubSize_ >= needUbSize;
+                     (gatherSize_ / aivNum_ / gatherDimSize_ <= 1) && ubSize_ >= needUbSize;
     return isTwoDim && isSimdDma;
 }
 
