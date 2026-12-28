@@ -27,6 +27,8 @@ TILING_DATA_FIELD_DEF(uint32_t, usedCoreNum);
 END_TILING_DATA_DEF;
 
 REGISTER_TILING_DATA_CLASS(NpuScatterAddBwd, NpuScatterAddBwdTilingData)
+
+struct NpuScatterAddBwdCompileInfo {};
 } // namespace optiling
 
 #endif // OPS_BUILT_IN_OP_TILING_RUNTIME_NPU_SCATTER_ADD_BWD_H

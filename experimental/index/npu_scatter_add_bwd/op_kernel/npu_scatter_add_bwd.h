@@ -22,6 +22,16 @@ using namespace AscendC;
 
 namespace NpuScatterAddBwdKernel {
 
+constexpr uint32_t REDUCE_REPEAT_FLOATS = 64U;
+constexpr uint32_t UB_ALIGN_BYTES = 32U;
+
+__aicore__ inline uint32_t CalcReduceWorkBytes(uint32_t alignHiddenState)
+{
+    const uint32_t repeats = (alignHiddenState + REDUCE_REPEAT_FLOATS - 1U) / REDUCE_REPEAT_FLOATS;
+    const uint32_t rawBytes = repeats * static_cast<uint32_t>(sizeof(float));
+    return ((rawBytes + UB_ALIGN_BYTES - 1U) / UB_ALIGN_BYTES) * UB_ALIGN_BYTES;
+}
+
 template <typename DataType>
 class NpuScatterAddBwd {
 public:
@@ -29,14 +39,20 @@ public:
                                 GM_ADDR indices, GM_ADDR xGrad, GM_ADDR sGrad, GM_ADDR workspace)
         : tiling_(tiling)
     {
-        // Init
+        (void)workspace;
         rowsPerCore_ = tiling.rowsPerCore;
         totalRows_ = tiling.totalRows;
         hiddenState_ = tiling.hiddenState;
         alignHiddenState_ = tiling.alignHiddenState;
         useCoreNum_ = tiling.usedCoreNum;
 
-        // init global tensor
+        if (rowsPerCore_ == 0U || totalRows_ == 0U || hiddenState_ == 0U || alignHiddenState_ < hiddenState_ ||
+            useCoreNum_ == 0U) {
+            return;
+        }
+        valid_ = true;
+        workBufBytes_ = CalcReduceWorkBytes(alignHiddenState_);
+
         yGradGm_.SetGlobalBuffer((__gm__ DataType*)(yGrad));
         xGm_.SetGlobalBuffer((__gm__ DataType*)(x));
         sGm_.SetGlobalBuffer((__gm__ DataType*)(s));
@@ -44,7 +60,59 @@ public:
         xGradGm_.SetGlobalBuffer((__gm__ DataType*)xGrad);
         sGradGm_.SetGlobalBuffer((__gm__ DataType*)(sGrad));
 
-        // init ub
+        InitBuffers();
+    }
+
+    __aicore__ void ProcessTask(uint64_t startRow, uint64_t endRow)
+    {
+        if (startRow >= endRow) {
+            return;
+        }
+
+        const TEventID mte3ToMte2 = pipe_.AllocEventID<HardEvent::MTE3_MTE2>();
+        bool hasPendingMte3 = false;
+        for (uint64_t row = startRow; row < endRow; ++row) {
+            if (hasPendingMte3) {
+                WaitFlag<HardEvent::MTE3_MTE2>(mte3ToMte2);
+                hasPendingMte3 = false;
+            }
+            if (ProcessSingleRow(row)) {
+                if (row + 1ULL < endRow) {
+                    SetFlag<HardEvent::MTE3_MTE2>(mte3ToMte2);
+                    hasPendingMte3 = true;
+                }
+            }
+        }
+        pipe_.ReleaseEventID<HardEvent::MTE3_MTE2>(mte3ToMte2);
+    }
+
+    __aicore__ void Process()
+    {
+        if (!valid_) {
+            return;
+        }
+        if ASCEND_IS_AIV {
+            const uint64_t startRow = static_cast<uint64_t>(GetBlockIdx()) * static_cast<uint64_t>(rowsPerCore_);
+            uint64_t endRow = startRow + static_cast<uint64_t>(rowsPerCore_);
+            if (endRow > static_cast<uint64_t>(totalRows_)) {
+                endRow = static_cast<uint64_t>(totalRows_);
+            }
+            ProcessTask(startRow, endRow);
+        }
+    }
+
+private:
+    template <HardEvent EVENT>
+    __aicore__ inline void SyncHardEvent()
+    {
+        const TEventID eventId = pipe_.AllocEventID<EVENT>();
+        SetFlag<EVENT>(eventId);
+        WaitFlag<EVENT>(eventId);
+        pipe_.ReleaseEventID<EVENT>(eventId);
+    }
+
+    __aicore__ inline void InitBuffers()
+    {
         pipe_.InitBuffer(yGradBuf_, sizeof(DataType) * alignHiddenState_);
         pipe_.InitBuffer(xBuf_, sizeof(DataType) * alignHiddenState_);
         pipe_.InitBuffer(yGradFp32Buf_, sizeof(float) * alignHiddenState_);
@@ -53,108 +121,75 @@ public:
         pipe_.InitBuffer(sGradFp32Buf_, sizeof(float) * alignHiddenState_);
         pipe_.InitBuffer(xGradBuf_, sizeof(DataType) * alignHiddenState_);
         pipe_.InitBuffer(sGradBuf_, sizeof(DataType) * alignHiddenState_);
-        pipe_.InitBuffer(workBuf_, 32);
+        pipe_.InitBuffer(workBuf_, workBufBytes_);
     }
 
-    __aicore__ void ProcessTask(int startRow, int endRow)
+    __aicore__ inline float ReadScaleValue(uint64_t sIdx)
     {
-        // process [startRow, endRow)
-        if (startRow >= endRow) {
-            return;
+        if constexpr (std::is_same<DataType, bfloat16_t>::value) {
+            return ToFloat(sGm_[sIdx].GetValue(0));
         }
-
-        for (int i = startRow; i < endRow; ++i) {
-            if (i > startRow) {
-                WaitFlag<HardEvent::MTE3_MTE2>(eventIdMte3ToMte2);
-            }
-
-            const auto xIdx = i;
-            const auto sIdx = xIdx;
-            const auto yIdx = indicesGm_.GetValue(i);
-
-            // copy y_grad & x to ub
-            yGradLocal_ = yGradBuf_.Get<DataType>(alignHiddenState_);
-            DataCopyPad(yGradLocal_, yGradGm_[yIdx * hiddenState_],
-                        {static_cast<uint16_t>(1), static_cast<uint32_t>(hiddenState_ * sizeof(DataType)), 0, 0, 0},
-                        {false, 0, 0, 0});
-            xLocal_ = xBuf_.Get<DataType>(alignHiddenState_);
-            DataCopyPad(xLocal_, xGm_[xIdx * hiddenState_],
-                        {static_cast<uint16_t>(1), static_cast<uint32_t>(hiddenState_ * sizeof(DataType)), 0, 0, 0},
-                        {false, 0, 0, 0});
-
-            float sFp32 = 0.;
-            if constexpr (std::is_same<DataType, bfloat16_t>::value) {
-                sFp32 = ToFloat(sGm_[sIdx].GetValue(0));
-            } else {
-                sFp32 = static_cast<float>(sGm_[sIdx].GetValue(0));
-            }
-
-            WaitFlag<HardEvent::MTE2_V>(eventIdMte2ToV);
-            SetFlag<HardEvent::MTE2_V>(eventIdMte2ToV);
-
-            yGradFp32Local_ = yGradFp32Buf_.Get<float>(alignHiddenState_);
-            xFp32Local_ = xFp32Buf_.Get<float>(alignHiddenState_);
-            Cast(yGradFp32Local_, yGradLocal_, RoundMode::CAST_NONE, alignHiddenState_);
-            Cast(xFp32Local_, xLocal_, RoundMode::CAST_NONE, alignHiddenState_);
-            PipeBarrier<PIPE_V>();
-
-            // compute s_grad_fp32 = sum(x * y_grad)
-            Mul(xFp32Local_, xFp32Local_, yGradFp32Local_, alignHiddenState_);
-            PipeBarrier<PIPE_V>();
-
-            sGradFp32Local_ = sGradFp32Buf_.Get<float>(alignHiddenState_);
-            workLocal_ = workBuf_.Get<float>(1);
-            ReduceSum(sGradFp32Local_, xFp32Local_, workLocal_, hiddenState_);
-            PipeBarrier<PIPE_V>();
-
-            // compute x_grad_fp32 = y_grad * s
-            xGradFp32Local_ = xGradFp32Buf_.Get<float>(alignHiddenState_);
-            Muls(xGradFp32Local_, yGradFp32Local_, sFp32, hiddenState_);
-            PipeBarrier<PIPE_V>();
-
-            // cast
-            xGradLocal_ = xGradBuf_.Get<DataType>(alignHiddenState_);
-            sGradLocal_ = xGradFp32Buf_.Get<DataType>(alignHiddenState_);
-            Cast(xGradLocal_, xGradFp32Local_, RoundMode::CAST_RINT, alignHiddenState_);
-            Cast(sGradLocal_, sGradFp32Local_, RoundMode::CAST_RINT, 1);
-            PipeBarrier<PIPE_V>();
-
-            SetFlag<HardEvent::V_MTE3>(eventIdVToMte3);
-            WaitFlag<HardEvent::V_MTE3>(eventIdVToMte3);
-
-            // write to gm
-            DataCopyPad(xGradGm_[xIdx * hiddenState_], xGradLocal_,
-                        {static_cast<uint16_t>(1),                               // blockCount
-                         static_cast<uint32_t>(hiddenState_ * sizeof(DataType)), // blockLen
-                         static_cast<uint32_t>((alignHiddenState_ - hiddenState_) * sizeof(DataType) / 32), // srcStride
-                         0,                                                                                 // dstStride
-                         0});
-            DataCopyPad(sGradGm_[sIdx], sGradLocal_,
-                        {static_cast<uint16_t>(1), static_cast<uint32_t>(1 * sizeof(DataType)), 0, 0, 0});
-
-            if (i < endRow - 1) {
-                SetFlag<HardEvent::MTE3_MTE2>(eventIdMte3ToMte2);
-            }
-        }
+        return static_cast<float>(sGm_[sIdx].GetValue(0));
     }
 
-    __aicore__ void Process()
+    __aicore__ inline bool ProcessSingleRow(uint64_t row)
     {
-        if ASCEND_IS_AIV {
-            int startRow = GetBlockIdx() * rowsPerCore_;
-            auto endRow = startRow + rowsPerCore_;
-            if (endRow > totalRows_) {
-                endRow = totalRows_;
-            }
-            ProcessTask(startRow, endRow);
+        const int64_t yIdxRaw = static_cast<int64_t>(indicesGm_.GetValue(row));
+        if (yIdxRaw < 0) {
+            return false;
         }
+        const uint64_t yOffset = static_cast<uint64_t>(yIdxRaw) * static_cast<uint64_t>(hiddenState_);
+        const uint64_t xOffset = row * static_cast<uint64_t>(hiddenState_);
+        const uint32_t rowBytes = static_cast<uint32_t>(hiddenState_ * sizeof(DataType));
+
+        yGradLocal_ = yGradBuf_.Get<DataType>(alignHiddenState_);
+        DataCopyPad(yGradLocal_, yGradGm_[yOffset], {static_cast<uint16_t>(1), rowBytes, 0, 0, 0}, {false, 0, 0, 0});
+        xLocal_ = xBuf_.Get<DataType>(alignHiddenState_);
+        DataCopyPad(xLocal_, xGm_[xOffset], {static_cast<uint16_t>(1), rowBytes, 0, 0, 0}, {false, 0, 0, 0});
+
+        const float sFp32 = ReadScaleValue(row);
+        SyncHardEvent<HardEvent::MTE2_V>();
+
+        ComputeRowGrads(sFp32);
+        SyncHardEvent<HardEvent::V_MTE3>();
+
+        DataCopyPad(xGradGm_[xOffset], xGradLocal_, {static_cast<uint16_t>(1), rowBytes, 0, 0, 0});
+        DataCopyPad(sGradGm_[row], sGradLocal_,
+                    {static_cast<uint16_t>(1), static_cast<uint32_t>(sizeof(DataType)), 0, 0, 0});
+        return true;
+    }
+
+    __aicore__ inline void ComputeRowGrads(float sFp32)
+    {
+        yGradFp32Local_ = yGradFp32Buf_.Get<float>(alignHiddenState_);
+        xFp32Local_ = xFp32Buf_.Get<float>(alignHiddenState_);
+        Cast(yGradFp32Local_, yGradLocal_, RoundMode::CAST_NONE, alignHiddenState_);
+        Cast(xFp32Local_, xLocal_, RoundMode::CAST_NONE, alignHiddenState_);
+        PipeBarrier<PIPE_V>();
+
+        Mul(xFp32Local_, xFp32Local_, yGradFp32Local_, alignHiddenState_);
+        PipeBarrier<PIPE_V>();
+
+        sGradFp32Local_ = sGradFp32Buf_.Get<float>(alignHiddenState_);
+        workLocal_ = workBuf_.Get<float>(workBufBytes_ / static_cast<uint32_t>(sizeof(float)));
+        ReduceSum(sGradFp32Local_, xFp32Local_, workLocal_, hiddenState_);
+        PipeBarrier<PIPE_V>();
+
+        xGradFp32Local_ = xGradFp32Buf_.Get<float>(alignHiddenState_);
+        Muls(xGradFp32Local_, yGradFp32Local_, sFp32, hiddenState_);
+        PipeBarrier<PIPE_V>();
+
+        xGradLocal_ = xGradBuf_.Get<DataType>(alignHiddenState_);
+        sGradLocal_ = sGradBuf_.Get<DataType>(alignHiddenState_);
+        Cast(xGradLocal_, xGradFp32Local_, RoundMode::CAST_RINT, alignHiddenState_);
+        Cast(sGradLocal_, sGradFp32Local_, RoundMode::CAST_RINT, 1);
+        PipeBarrier<PIPE_V>();
     }
 
 private:
     TPipe pipe_;
     const NpuScatterAddBwdTilingData& tiling_;
 
-    // gm tensor
     GlobalTensor<DataType> yGradGm_;
     GlobalTensor<DataType> xGm_;
     GlobalTensor<DataType> sGm_;
@@ -162,10 +197,9 @@ private:
     GlobalTensor<DataType> xGradGm_;
     GlobalTensor<DataType> sGradGm_;
 
-    // ub tensor
     TBuf<> yGradBuf_;
     TBuf<> xBuf_;
-    TBuf<> yGradFp32Buf_; // bf16/fp16 cast to fp32 buffer
+    TBuf<> yGradFp32Buf_;
     TBuf<> xFp32Buf_;
     TBuf<> xGradFp32Buf_;
     TBuf<> sGradFp32Buf_;
@@ -173,7 +207,6 @@ private:
     TBuf<> sGradBuf_;
     TBuf<> workBuf_;
 
-    // local tensor
     LocalTensor<DataType> yGradLocal_;
     LocalTensor<DataType> xLocal_;
     LocalTensor<float> yGradFp32Local_;
@@ -184,19 +217,13 @@ private:
     LocalTensor<DataType> sGradLocal_;
     LocalTensor<float> workLocal_;
 
-    uint32_t rowsPerCore_;
-    uint32_t totalRows_;
-    uint32_t hiddenState_;
-    uint32_t alignHiddenState_;
-    uint32_t useCoreNum_;
-
-    // sync events
-    event_t eventIdMte2ToS = static_cast<event_t>(GetTPipePtr()->FetchEventID<HardEvent::MTE2_S>());
-    event_t eventIdMte2ToV = static_cast<event_t>(GetTPipePtr()->FetchEventID<HardEvent::MTE2_V>());
-    event_t eventIdVToMte3 = static_cast<event_t>(GetTPipePtr()->FetchEventID<HardEvent::V_MTE3>());
-    event_t eventIdMte3ToMte2 = static_cast<event_t>(GetTPipePtr()->FetchEventID<HardEvent::MTE3_MTE2>());
-    event_t eventIdSToMte3 = static_cast<event_t>(GetTPipePtr()->FetchEventID<HardEvent::S_MTE3>());
-    event_t eventIdMte3ToS = static_cast<event_t>(GetTPipePtr()->FetchEventID<HardEvent::MTE3_S>());
+    uint32_t rowsPerCore_ = 0U;
+    uint32_t totalRows_ = 0U;
+    uint32_t hiddenState_ = 0U;
+    uint32_t alignHiddenState_ = 0U;
+    uint32_t useCoreNum_ = 0U;
+    uint32_t workBufBytes_ = UB_ALIGN_BYTES;
+    bool valid_ = false;
 };
 
 } // namespace NpuScatterAddBwdKernel

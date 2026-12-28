@@ -242,3 +242,45 @@ TEST_F(npu_scatter_add_bwd_test, npu_scatter_add_bwd_kernel_test_bf16_unaligned)
     NpuScatterAddBwdTestParams params = {.N = 8, .D = 4, .H = 30, .isBf16 = true};
     RunTest(params, 0, 4);
 }
+
+TEST_F(npu_scatter_add_bwd_test, npu_scatter_add_bwd_kernel_wide_hidden_and_zero_guard)
+{
+    // H=576 > 512 exercises dynamic ReduceSum workBuf sizing (>32B) and multi-row core loops.
+    NpuScatterAddBwdTestParams wideFp16 = {.N = 2, .D = 2, .H = 576, .isBf16 = false};
+    RunTest(wideFp16, 1, 1);
+
+    NpuScatterAddBwdTestParams wideBf16 = {.N = 2, .D = 2, .H = 576, .isBf16 = true};
+    RunTest(wideBf16, 0, 1);
+
+    // Zero alignHiddenState guard: must no-op without touching pre-filled output sentinel bytes.
+    const size_t kSysWs = 16 * 1024 * 1024 + 4096;
+    uint8_t* workspace = static_cast<uint8_t*>(AscendC::GmAlloc(kSysWs));
+    uint8_t* tiling = static_cast<uint8_t*>(AscendC::GmAlloc(sizeof(NpuScatterAddBwdTilingData)));
+    uint8_t* buf = static_cast<uint8_t*>(AscendC::GmAlloc(64));
+    uint8_t* xGradOut = static_cast<uint8_t*>(AscendC::GmAlloc(64));
+    uint8_t* sGradOut = static_cast<uint8_t*>(AscendC::GmAlloc(64));
+    ASSERT_NE(workspace, nullptr);
+    ASSERT_NE(tiling, nullptr);
+    ASSERT_NE(buf, nullptr);
+    ASSERT_NE(xGradOut, nullptr);
+    ASSERT_NE(sGradOut, nullptr);
+    std::memset(buf, 0, 64);
+    std::memset(xGradOut, 0xA5, 64);
+    std::memset(sGradOut, 0xA5, 64);
+    std::memset(tiling, 0, sizeof(NpuScatterAddBwdTilingData));
+
+    ICPU_SET_TILING_KEY(1);
+    AscendC::SetKernelMode(KernelMode::AIV_MODE);
+    ICPU_RUN_KF(npu_scatter_add_bwd, 1, buf, buf, buf, buf, xGradOut, sGradOut, workspace, tiling);
+
+    for (size_t i = 0; i < 64; ++i) {
+        EXPECT_EQ(xGradOut[i], 0xA5U);
+        EXPECT_EQ(sGradOut[i], 0xA5U);
+    }
+
+    AscendC::GmFree(sGradOut);
+    AscendC::GmFree(xGradOut);
+    AscendC::GmFree(buf);
+    AscendC::GmFree(tiling);
+    AscendC::GmFree(workspace);
+}
