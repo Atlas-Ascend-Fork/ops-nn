@@ -128,7 +128,7 @@ inline static bool CheckShapeValid(FusedLinearOnlineMaxSumInputTensor& inputTens
 
     if (inputShape.GetDim(DIM_NUM_ONE) != weightShape.GetDim(DIM_NUM_ONE)) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "weight.size(1) should be equal to input.size(1), but got weight %s, input %s",
-                op::ToString(inputShape).GetString(), op::ToString(weightShape).GetString());
+                op::ToString(weightShape).GetString(), op::ToString(inputShape).GetString());
         return false;
     }
 

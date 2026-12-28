@@ -74,6 +74,17 @@ TEST_F(l2_fused_linear_online_max_sum_test, l2_fused_linear_online_max_sum_test_
     FusedLinearOnlineMaxSumCommonTest(shapes, dtypes, 0, V, ACL_SUCCESS);
 }
 
+TEST_F(l2_fused_linear_online_max_sum_test, l2_fused_linear_online_max_sum_test_weight_size0_invalid)
+{
+    int64_t BT = 8192;
+    int64_t H = 4096;
+    int64_t V = 0;
+    vector<vector<int64_t>> shapes = {{BT, H}, {V, H}, {BT}, {BT}, {BT}, {BT}, {(BT + 7) / 8}, {BT}, {BT, V}};
+    vector<aclDataType> dtypes = {ACL_FLOAT16, ACL_FLOAT16, ACL_INT32, ACL_FLOAT,  ACL_FLOAT,
+                                  ACL_FLOAT,   ACL_UINT8,   ACL_INT32, ACL_FLOAT16};
+    FusedLinearOnlineMaxSumCommonTest(shapes, dtypes, 0, V, ACLNN_ERR_PARAM_INVALID);
+}
+
 TEST_F(l2_fused_linear_online_max_sum_test, l2_fused_linear_online_max_sum_test_float16_success)
 {
     int64_t BT = 8192;

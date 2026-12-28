@@ -352,15 +352,15 @@ void FusedLinearOnlineMaxSumTiling::PrintTilingData()
     OP_LOGD(opName_, "m:  %lu.", tilingData_.get_m());
     OP_LOGD(opName_, "k:  %lu.", tilingData_.get_k());
     OP_LOGD(opName_, "n:  %lu.", tilingData_.get_n());
-    OP_LOGD(opName_, "bufSize:  %lu.", tilingData_.get_bufSize());
-    OP_LOGD(opName_, "cubeCoreNum:  %lu.", tilingData_.get_cubeCoreNum());
-    OP_LOGD(opName_, "vecCoreNum:  %lu.", tilingData_.get_vecCoreNum());
-    OP_LOGD(opName_, "batchTaksPerVecCore:  %lu.", tilingData_.get_batchTaksPerVecCore());
-    OP_LOGD(opName_, "batchTaksTailVecCore:  %lu.", tilingData_.get_batchTaksTailVecCore());
-    OP_LOGD(opName_, "targetTasksPerLoop:  %lu.", tilingData_.get_targetTasksPerLoop());
+    OP_LOGD(opName_, "bufSize:  %lu bytes.", tilingData_.get_bufSize());
+    OP_LOGD(opName_, "cubeCoreNum:  %lu cores.", tilingData_.get_cubeCoreNum());
+    OP_LOGD(opName_, "vecCoreNum:  %lu cores.", tilingData_.get_vecCoreNum());
+    OP_LOGD(opName_, "batchTaksPerVecCore:  %lu tasks.", tilingData_.get_batchTaksPerVecCore());
+    OP_LOGD(opName_, "batchTaksTailVecCore:  %lu tasks.", tilingData_.get_batchTaksTailVecCore());
+    OP_LOGD(opName_, "targetTasksPerLoop:  %lu tasks.", tilingData_.get_targetTasksPerLoop());
     OP_LOGD(opName_, "vocabStartIndex:  %f.", tilingData_.get_vocabStartIndex());
     OP_LOGD(opName_, "vocabEndIndex:  %f.", tilingData_.get_vocabEndIndex());
-    OP_LOGD(opName_, "initWorkspaceLength:  %lu.", tilingData_.get_initWorkspaceLength());
+    OP_LOGD(opName_, "initWorkspaceLength:  %lu elements.", tilingData_.get_initWorkspaceLength());
     OP_LOGD(opName_, "matmulInputEmptyFlag:  %lu.", tilingData_.get_matmulInputEmptyFlag());
 }
 

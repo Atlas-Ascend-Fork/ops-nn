@@ -203,6 +203,12 @@ protected:
         SetFlag<HardEvent::MTE3_MTE2>(eventIdMte3ToMte2);
         WaitFlag<HardEvent::MTE3_MTE2>(eventIdMte3ToMte2);
     }
+    __aicore__ inline void PIPE_MTE3_V()
+    {
+        event_t eventIdMte3ToV = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE3_V));
+        SetFlag<HardEvent::MTE3_V>(eventIdMte3ToV);
+        WaitFlag<HardEvent::MTE3_V>(eventIdMte3ToV);
+    }
 
 protected:
     TPipe* pipe_;
@@ -392,7 +398,7 @@ __aicore__ inline void FusedLinearOnlineMaxSumOp<inputT, targetT, mmT, mmOutFlag
         DataCopyPad(gmSumExpLogitsLocal_[mOffset], nTensor, copyB32Params);
         DataCopyPad(gmPredictedLogitsLocal_[mOffset], zeroTensor, copyB32Params);
         if constexpr (mmOutFlag) {
-            MatmulInputEmptyMmOut(mLoopNum, mOffset);
+            MatmulInputEmptyMmOut(initWorkspaceLength_, mOffset);
         }
     }
 
@@ -406,6 +412,8 @@ __aicore__ inline void FusedLinearOnlineMaxSumOp<inputT, targetT, mmT, mmOutFlag
             MatmulInputEmptyMmOut(mLoopNumTail, mOffset);
         }
     }
+    PIPE_MTE3_V();
+    PIPE_MTE3_MTE2();
 }
 
 template <typename inputT, typename targetT, typename mmT, uint64_t mmOutFlag>
@@ -712,6 +720,11 @@ __aicore__ inline void FusedLinearOnlineMaxSumOp<inputT, targetT, mmT, mmOutFlag
 
     uint64_t targetLoop = curVecTasks_ / targetTasksPerLoop_;
     uint64_t targetTailTasks = curVecTasks_ % targetTasksPerLoop_;
+    bool lastLoopAsTail = blockIdx_ == endBlockIdx && targetTailTasks == 0 && targetLoop > 0;
+    if (lastLoopAsTail) {
+        targetLoop--;
+        targetTailTasks = targetTasksPerLoop_;
+    }
     Duplicate(zeroTensor, float(0), DATA_PER_BLOCK_B32);
     uint64_t copyCount = targetTasksPerLoop_ * DATA_PER_UINT8;
     for (uint64_t loopTarget = 0; loopTarget < targetLoop; loopTarget++) {
@@ -1170,6 +1183,7 @@ __aicore__ inline void FusedLinearOnlineMaxSumOp<inputT, targetT, mmT, mmOutFlag
     PIPE_V_MTE3();
     DataCopyPad(gmOnlineSum_[wsOffset + mnConfig.mIdx * mnConfig.baseM + loopStart], sumTensor,
                 {1, static_cast<uint32_t>(sizeof(float) * loopNum), 0, 0, 0});
+    PIPE_MTE3_MTE2();
 }
 
 template <typename inputT, typename targetT, typename mmT, uint64_t mmOutFlag>
