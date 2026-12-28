@@ -297,7 +297,8 @@ TEST_F(FixpipePreQuantPass5162Test, GroupedConvMultiBranchNotChangedOn5162)
     int64_t groups = groupedConvGroups;
     (void)cube.SetAttr(ge::AscendString("groups"), groups);
     // the multiple output ability as FixPipeAbilityProcessPass writes it on this platform
-    (void)cube.SetAttr(kAbilityAttrName, kAbilityMultipleOutput);
+    int64_t abilityMultipleOutput = kAbilityMultipleOutput;
+    (void)cube.SetAttr(kAbilityAttrName, abilityMultipleOutput);
     GNode& dequant = builder.AddNode("dequant", "AscendDequant", {{"x", true}, {"deq_scale", true}});
     bool sqrtMode = false;
     (void)dequant.SetAttr(ge::AscendString("sqrt_mode"), sqrtMode);

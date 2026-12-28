@@ -221,7 +221,8 @@ TEST_F(FixpipeReluQuantPass5162Test, GroupedConvMultiOutputNotChangedOn5162)
     int64_t groups = groupedConvGroups;
     (void)cube.SetAttr(ge::AscendString("groups"), groups);
     // the multiple output ability as FixPipeAbilityProcessPass writes it on this platform
-    (void)cube.SetAttr(kAbilityAttrName, kAbilityMultipleOutput);
+    int64_t abilityMultipleOutput = kAbilityMultipleOutput;
+    (void)cube.SetAttr(kAbilityAttrName, abilityMultipleOutput);
     builder.AddNode("relu", "Relu", {{"x", true}});
     GNode& quant = builder.AddNode("quant", "AscendQuant", {{"x", true}});
     bool sqrtMode = false;
