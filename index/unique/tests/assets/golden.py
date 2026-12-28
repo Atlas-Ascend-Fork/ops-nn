@@ -124,6 +124,8 @@ __spec__ = {
     "aclnnUnique": "UniqueAclnnSpec",
     "aclnnUnique2": "Unique2AclnnSpec",
     "torch.unique": "UniqueTorchEagerSpec",
+    "Unique": "UniqueGeirSpec",
+    "UniqueWithCounts": "UniqueWithCountsGeirSpec",
 }
 
 
@@ -311,28 +313,40 @@ class Unique2AclnnCompetitor:
         ]
 
 
+def _unique_input_pattern(testcase_name):
+    """Deterministic regression pattern selected by testcase_name keywords."""
+    if "order_pattern" in testcase_name:
+        return [3, 1, 3, 2, 1, -1]
+    if "signed_zero" in testcase_name:
+        return [-0.0, 0.0, -2.0, 1.0, 1.0]
+    if "nan_inf" in testcase_name:
+        return [np.nan, 2.0, np.inf, -np.inf, np.nan, -0.0, 0.0]
+    if "large_integer" in testcase_name:
+        return [2**60 + 1, 2**60, 2**60 + 1, 2**60 - 1]
+    return None
+
+
+def _customize_unique_inputs(input, *args, **kwargs):
+    """Deterministic regression inputs selected by testcase_name keywords.
+
+    Shared by the eager and ACLNN specs: patterns tile the generated input,
+    overwriting random values in place. TTK passes the first input tensor
+    view here, so copy_ writes through to the shared storage.
+    """
+    pattern = _unique_input_pattern(kwargs.get("testcase_name", ""))
+    if pattern is not None:
+        values = torch.tensor(pattern, dtype=input.dtype)
+        repeats = (input.numel() + values.numel() - 1) // values.numel()
+        input.copy_(values.repeat(repeats)[: input.numel()].reshape(input.shape))
+
+
 class UniqueTorchEagerSpec:
     """Global torch.unique through torch_npu/ACLNN, without graph compilation."""
 
     tolerance = UniquePrecisionSpec.tolerance
     third_party = {"torch": UniqueTorchCompetitor}
 
-    @staticmethod
-    def customize_inputs(input, *args, **kwargs):
-        name = kwargs.get("testcase_name", "")
-        pattern = None
-        if "order_pattern" in name:
-            pattern = [3, 1, 3, 2, 1, -1]
-        elif "signed_zero" in name:
-            pattern = [-0.0, 0.0, -2.0, 1.0, 1.0]
-        elif "nan_inf" in name:
-            pattern = [np.nan, 2.0, np.inf, -np.inf, np.nan, -0.0, 0.0]
-        elif "large_integer" in name:
-            pattern = [2**60 + 1, 2**60, 2**60 + 1, 2**60 - 1]
-        if pattern is not None:
-            values = torch.tensor(pattern, dtype=input.dtype)
-            repeats = (input.numel() + values.numel() - 1) // values.numel()
-            input.copy_(values.repeat(repeats)[: input.numel()].reshape(input.shape))
+    customize_inputs = staticmethod(_customize_unique_inputs)
 
     @staticmethod
     def golden(
@@ -424,8 +438,86 @@ def aclnn_unique2_golden(
 class UniqueAclnnSpec(UniquePrecisionSpec):
     golden = staticmethod(aclnn_unique_golden)
     third_party = {"torch": UniqueAclnnCompetitor}
+    customize_inputs = staticmethod(_customize_unique_inputs)
 
 
 class Unique2AclnnSpec(UniquePrecisionSpec):
     golden = staticmethod(aclnn_unique2_golden)
     third_party = {"torch": Unique2AclnnCompetitor}
+
+
+def _geir_dtype(output_dtypes, index, default):
+    """Pick an output dtype from TTK's GEIR ``output_dtypes`` list."""
+    if index < len(output_dtypes) and output_dtypes[index]:
+        return str(output_dtypes[index]).removeprefix("torch.")
+    return default
+
+
+def _geir_unique_golden(value, output_dtypes, return_counts):
+    """Reference the graph-level Unique operators.
+
+    GE ``Unique``/``UniqueWithCounts`` flatten the input and have no ``sorted``
+    attribute, so the reference always returns ``y`` in ascending order.
+    ``idx`` takes the dtype of the ``out_idx`` attribute and keeps the input
+    shape. Outputs are returned at their exact length: GEIR compares the valid
+    prefix, unlike the capacity-shaped ACLNN output buffers.
+    """
+    shape = getattr(value, "shape", None)
+    if not isinstance(value, torch.Tensor):
+        value = np.ascontiguousarray(value)
+        # TTK hands bfloat16 over as ml_dtypes.bfloat16, which torch.from_numpy
+        # rejects; reinterpret the identical 16-bit layout as uint16 instead.
+        if value.dtype.name == "bfloat16":
+            value = torch.from_numpy(value.view(np.uint16)).view(torch.bfloat16)
+        else:
+            value = torch.from_numpy(value)
+    result = _reference_unique(value, True, True, return_counts)
+    index_dtype = _geir_dtype(output_dtypes, 1, "int64")
+    inverse = result[1].reshape(shape) if shape is not None else result[1]
+    outputs = [result[0], inverse.to(getattr(torch, index_dtype))]
+    if return_counts:
+        outputs.append(
+            result[-1].to(getattr(torch, _geir_dtype(output_dtypes, 2, "int64")))
+        )
+    return outputs
+
+
+def geir_unique_golden(*args, **kwargs):
+    """Reference GE ``Unique``: ``y`` and the input-shaped ``idx``."""
+    output_dtypes = list(kwargs.get("output_dtypes", ()))
+    return _geir_unique_golden(args[0], output_dtypes, False)
+
+
+def geir_unique_with_counts_golden(*args, **kwargs):
+    """Reference GE ``UniqueWithCounts``: ``y``, ``idx`` and ``count``."""
+    output_dtypes = list(kwargs.get("output_dtypes", ()))
+    return _geir_unique_golden(args[0], output_dtypes, True)
+
+
+def _customize_geir_unique_inputs(*inputs, **kwargs):
+    """GEIR counterpart of ``_customize_unique_inputs``.
+
+    The GEIR input plugin receives numpy arrays and TTK takes its return
+    value as the new inputs, so the arrays must be returned rather than
+    edited in place without a result.
+    """
+    arrays = list(inputs)
+    pattern = _unique_input_pattern(kwargs.get("testcase_name", ""))
+    if pattern is not None and arrays:
+        value = np.asarray(arrays[0])
+        values = np.asarray(pattern, dtype=value.dtype)
+        # np.tile repeats the whole pattern; ndarray.repeat would duplicate
+        # each element in place instead, unlike torch.Tensor.repeat.
+        arrays[0] = np.tile(values, (value.size + values.size - 1) // values.size)[
+            : value.size
+        ].reshape(value.shape)
+    return arrays
+
+
+class UniqueGeirSpec(UniquePrecisionSpec):
+    golden = staticmethod(geir_unique_golden)
+
+
+class UniqueWithCountsGeirSpec(UniquePrecisionSpec):
+    golden = staticmethod(geir_unique_with_counts_golden)
+    customize_inputs = staticmethod(_customize_geir_unique_inputs)

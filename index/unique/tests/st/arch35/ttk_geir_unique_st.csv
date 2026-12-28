@@ -1,0 +1,19 @@
+testcase_name,op_name,input_shapes,input_dtypes,input_formats,output_shapes,output_dtypes,output_formats,attributes,input_data_ranges,precision_tolerances,dyn_input_shapes,remark
+unique_geir_i8,Unique,"((97,),)","('int8',)","('ND',)","((2,), (97,),)","('int8', 'int32',)","('ND', 'ND',)",{'out_idx':'DT_INT32'},"((0, 1),)","((0, 0),)",,白名单dtype int8
+unique_geir_u8,Unique,"((97,),)","('uint8',)","('ND',)","((2,), (97,),)","('uint8', 'int32',)","('ND', 'ND',)",{'out_idx':'DT_INT32'},"((0, 1),)","((0, 0),)",,白名单dtype uint8
+unique_geir_i16,Unique,"((97,),)","('int16',)","('ND',)","((2,), (97,),)","('int16', 'int64',)","('ND', 'ND',)",{'out_idx':'DT_INT64'},"((0, 1),)","((0, 0),)",,白名单dtype int16 out_idx=int64
+unique_geir_u16,Unique,"((97,),)","('uint16',)","('ND',)","((2,), (97,),)","('uint16', 'int64',)","('ND', 'ND',)",{'out_idx':'DT_INT64'},"((0, 1),)","((0, 0),)",,白名单dtype uint16
+unique_geir_i32,Unique,"((97,),)","('int32',)","('ND',)","((2,), (97,),)","('int32', 'int32',)","('ND', 'ND',)",{'out_idx':'DT_INT32'},"((0, 1),)","((0, 0),)",,白名单dtype int32
+unique_geir_u32,Unique,"((97,),)","('uint32',)","('ND',)","((2,), (97,),)","('uint32', 'int64',)","('ND', 'ND',)",{'out_idx':'DT_INT64'},"((0, 1),)","((0, 0),)",,白名单dtype uint32
+unique_geir_i64,Unique,"((97,),)","('int64',)","('ND',)","((2,), (97,),)","('int64', 'int64',)","('ND', 'ND',)",{'out_idx':'DT_INT64'},"((0, 1),)","((0, 0),)",,白名单dtype int64
+unique_geir_u64,Unique,"((97,),)","('uint64',)","('ND',)","((2,), (97,),)","('uint64', 'int32',)","('ND', 'ND',)",{'out_idx':'DT_INT32'},"((0, 1),)","((0, 0),)",,白名单dtype uint64
+unique_geir_fp16,Unique,"((97,),)","('float16',)","('ND',)","((1,), (97,),)","('float16', 'int32',)","('ND', 'ND',)",{'out_idx':'DT_INT32'},"((0.5, 0.5),)","((0.001, 0.001),)",,白名单dtype fp16 定值K=1
+unique_geir_bf16,Unique,"((97,),)","('bfloat16',)","('ND',)","((1,), (97,),)","('bfloat16', 'int64',)","('ND', 'ND',)",{'out_idx':'DT_INT64'},"((1.5, 1.5),)","((0.01, 0.01),)",,白名单dtype bf16 定值K=1
+unique_geir_fp32,Unique,"((97,),)","('float32',)","('ND',)","((1,), (97,),)","('float32', 'int32',)","('ND', 'ND',)",{'out_idx':'DT_INT32'},"((0.5, 0.5),)","((0.001, 0.001),)",,白名单dtype fp32 定值K=1
+unique_geir_scalar1,Unique,"((1,),)","('int32',)","('ND',)","((1,), (1,),)","('int32', 'int64',)","('ND', 'ND',)",{'out_idx':'DT_INT64'},"((3, 3),)","((0, 0),)",,单元素
+unique_geir_multicore_65536,Unique,"((65536,),)","('int32',)","('ND',)","((2,), (65536,),)","('int32', 'int64',)","('ND', 'ND',)",{'out_idx':'DT_INT64'},"((0, 1),)","((0, 0),)",,多核radix 65536
+unique_geir_multicore_65537,Unique,"((65537,),)","('uint16',)","('ND',)","((2,), (65537,),)","('uint16', 'int32',)","('ND', 'ND',)",{'out_idx':'DT_INT32'},"((0, 1),)","((0, 0),)",,多核radix 65537非对齐
+unique_geir_dyn1_i32,Unique,"((1025,),)","('int32',)","('ND',)","((2,), (1025,),)","('int32', 'int64',)","('ND', 'ND',)",{'out_idx':'DT_INT64'},"((0, 1),)","((0, 0),)","((-1,),)",-1已知rank动态
+unique_geir_dynrank1_i32,Unique,"((97,),)","('int32',)","('ND',)","((2,), (97,),)","('int32', 'int64',)","('ND', 'ND',)",{'out_idx':'DT_INT64'},"((0, 1),)","((0, 0),)","((-2,),)",-2未知秩 运行时1维
+uwc_geir_i32,UniqueWithCounts,"((1025,),)","('int32',)","('ND',)","((2,), (1025,), (2,),)","('int32', 'int64', 'int64',)","('ND', 'ND', 'ND',)",{'out_idx':'DT_INT64'},"((0, 1),)","((0, 0),)",,UniqueWithCounts 3输出
+uwc_geir_u8,UniqueWithCounts,"((97,),)","('uint8',)","('ND',)","((2,), (97,), (2,),)","('uint8', 'int32', 'int32',)","('ND', 'ND', 'ND',)",{'out_idx':'DT_INT32'},"((0, 1),)","((0, 0),)",,UniqueWithCounts out_idx=int32
