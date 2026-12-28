@@ -131,7 +131,7 @@ aclnnStatus aclnnBroadcastGradientArgs(
     </tr></thead>
   <tbody>
     <tr>
-      <td>x1</td>
+      <td>x1（aclTensor*）</td>
       <td>输入</td>
       <td>表示原始张量a的shape。</td>
       <td>必须为1维。<br>数据类型需与x2一致。</td>
@@ -141,7 +141,7 @@ aclnnStatus aclnnBroadcastGradientArgs(
       <td>√</td>
     </tr>
     <tr>
-      <td>x2</td>
+      <td>x2（aclTensor*）</td>
       <td>输入</td>
       <td>表示原始张量b的shape。</td>
       <td>必须为1维。<br>数据类型需与x1一致。</td>
@@ -151,7 +151,7 @@ aclnnStatus aclnnBroadcastGradientArgs(
       <td>√</td>
     </tr>
     <tr>
-      <td>y1</td>
+      <td>y1（aclTensor*）</td>
       <td>输出</td>
       <td>表示x1对应的张量shape中需要归约的维度索引。</td>
       <td>数据类型需与x1一致。<br>输出size需按max(x1长度, x2长度)申请，实际输出可能小于此值，执行完成后通过aclGetViewShape获取实际shape。</td>
@@ -161,7 +161,7 @@ aclnnStatus aclnnBroadcastGradientArgs(
       <td>×</td>
     </tr>
     <tr>
-      <td>y2</td>
+      <td>y2（aclTensor*）</td>
       <td>输出</td>
       <td>表示x2对应的张量shape中需要归约的维度索引。</td>
       <td>数据类型需与x1一致。<br>输出size需按max(x1长度, x2长度)申请，实际输出可能小于此值，执行完成后通过aclGetViewShape获取实际shape。</td>
