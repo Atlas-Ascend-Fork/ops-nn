@@ -165,7 +165,9 @@ public:
             dgammaOutQue_.FreeTensor(dgammaOut);
 
             CopyOutDx(x, offset, a);
-            SetFlag<HardEvent::MTE3_MTE2>(MTE3_MTE2_EVENT + bufferIdx);
+            if (i + BUFFER_NUM < aDimLoopNum_) {
+                SetFlag<HardEvent::MTE3_MTE2>(MTE3_MTE2_EVENT + bufferIdx);
+            }
         }
     }
 
