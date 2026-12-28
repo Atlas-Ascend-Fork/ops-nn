@@ -115,7 +115,7 @@ aclnnStatus aclnnLogSoftmaxBackward(
       <td>Output</td>
       <td>The function output is the gradient of the input, that is, the result of differentiating the input.</td>
       <td><ul><li>The shape must be the same as those of gradOutput and output.</li><li>FLOAT16, FLOAT32, and BFLOAT16 do not require additional memory. Other data types are supported through the automatic cast capability, but additional memory is allocated.</li></ul></td>
-      <td>FLOAT16, FLOAT32, BFLOAT16</td>
+      <td>FLOAT16, FLOAT32, BFLOAT16, DOUBLE, INT8, UINT8, INT16, UINT16, INT32, UINT32, INT64, UINT64, BOOL, COMPLEX64, COMPLEX128</td>
       <td>ND</td>
       <td>1-8</td>
       <td>√</td>

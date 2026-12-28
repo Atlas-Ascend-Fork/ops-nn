@@ -116,7 +116,7 @@ aclnnStatus aclnnSoftmaxBackward(
       <td>Output</td>
       <td>The output of the function is the gradient value of the input.</td>
       <td><ul><li>The result of computing the gradient for the input. Multiple data types are supported without extra memory space. Other data types (FP64, COMPLEX64, etc.) are supported through the automatic cast capability, but require extra memory space.</li><li>The shape must be the same as that of gradOutput.</li></ul></td>
-      <td>FLOAT16, FLOAT32, BFLOAT16</td>
+      <td>FLOAT16, FLOAT32, BFLOAT16, DOUBLE, INT8, UINT8, INT16, UINT16, INT32, UINT32, INT64, UINT64, BOOL, COMPLEX64, COMPLEX128</td>
       <td>ND</td>
       <td>0-8</td>
       <td>√</td>

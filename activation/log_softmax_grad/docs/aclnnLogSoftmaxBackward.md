@@ -116,7 +116,7 @@ aclnnStatus aclnnLogSoftmaxBackward(
       <td>输出</td>
       <td>函数的输出是输入的梯度值，即对输入进行求导后的结果。</td>
       <td><ul><li>shape需要与gradOutput、output一致。</li><li>FLOAT16、FLOAT32、BFLOAT16不需要额外申请空间，其他数据类型通过自动cast能力支持，但会额外申请空间。</li></ul></td>
-      <td>FLOAT16、FLOAT32、BFLOAT16</td>
+      <td>FLOAT16、FLOAT32、BFLOAT16、DOUBLE、INT8、UINT8、INT16、UINT16、INT32、UINT32、INT64、UINT64、BOOL、COMPLEX64、COMPLEX128</td>
       <td>ND</td>
       <td>0-8</td>
       <td>√</td>
