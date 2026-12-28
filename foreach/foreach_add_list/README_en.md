@@ -83,6 +83,7 @@ English | [简体中文](./README.md)
 ## Constraints
 
 - The output does not support non-contiguous tensors.
+- The maximum number of tensors supported by input parameters `x1`, `x2`, and output `out` is 256 each.
 
 ## Invocation Description
 

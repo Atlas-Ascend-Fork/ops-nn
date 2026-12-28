@@ -229,9 +229,7 @@ aclnnStatus aclnnForeachPowList(
 
 ## Constraints
 
-<!-- npu="950" id7 -->
-- <term>Ascend 950PR&950DT products</term>: A single call supports 1 to 256 groups of tensors. If more than 256 groups are involved, call in batches.
-<!-- end id7 -->
+- A single call supports 1 to 256 groups of tensors. If more than 256 groups are involved, call in batches.
 - Deterministic computation:
   - aclnnForeachPowList defaults to a deterministic implementation.
 

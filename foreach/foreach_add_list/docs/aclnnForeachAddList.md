@@ -243,6 +243,7 @@ aclnnStatus aclnnForeachAddList(
 
 ## 约束说明
 
+- 入参`x1`、`x2`和出参`out`支持包含的最大Tensor个数均为256。
 - 确定性计算：
   - aclnnForeachAddList默认确定性实现。
 

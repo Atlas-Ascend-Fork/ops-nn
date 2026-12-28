@@ -113,7 +113,7 @@ aclnnStatus aclnnForeachPowScalarList(
       <td>out (aclTensorList*)</td>
       <td>Output</td>
       <td>Indicates the output result of the power operation, corresponding to `y` in the formula.</td>
-      <td><ul><li>Empty tensors are supported.</li><li>The data type of all tensors in this parameter must be consistent.</li><li>The data type and data format are consistent with the data type and data format of the input parameter `x`. The shape size is greater than or equal to the shape size of the input parameter `x`.</li><li>The number of tensors is greater than or equal to the number of tensors in the input parameter `x`. The extra tensors will not be written into the computation result.</li></ul></td>
+      <td><ul><li>Empty tensors are supported.</li><li>The data type of all tensors in this parameter must be consistent.</li><li>The data type and data format are consistent with the data type and data format of the input parameter `x`. The shape size is greater than or equal to the shape size of the input parameter `x`.</li><li>The required number of tensors differs by product: <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term> require the number of tensors to equal that of the input parameter `x`; <term>Atlas A2 products</term> and <term>Atlas A3 products</term> require a number greater than or equal to that of the input parameter `x`, and the extra tensors are not written into the computation result.</li></ul></td>
       <td>FLOAT32, FLOAT16, INT32, BFLOAT16</td>
       <td>ND</td>
       <td>0-8</td>
@@ -171,14 +171,14 @@ aclnnStatus aclnnForeachPowScalarList(
       <td rowspan="4">161002</td>
       <td>The data type of x, scalars, or out is not within the supported range.</td>
     </tr>
-    <tr><td>The number of tensors in out is less than the number of tensors in the input parameter `x`.</td></tr>
+    <tr><td>The number of tensors in out is less than that in the input parameter `x`.</td></tr>
     <tr><td>The number of elements in scalars is inconsistent with the number of tensors in `x`.</td></tr>
     <tr>
       <td>The data type of x and out is inconsistent.</td>
     </tr>
     <tr>
-      <td rowspan="4">ACLNN_ERR_INNER_TILING_ERROR</td>
-      <td rowspan="4">561002</td>
+      <td rowspan="5">ACLNN_ERR_INNER_TILING_ERROR</td>
+      <td rowspan="5">561002</td>
       <td>The shape of x and out does not satisfy the constraint.</td>
     </tr>
     <tr>
@@ -189,6 +189,9 @@ aclnnStatus aclnnForeachPowScalarList(
     </tr>
     <tr>
       <td>The number of elements in scalars is not equal to the number of tensors in x.</td>
+    </tr>
+    <tr>
+      <td>On Ascend 950PR&950DT products and Ascend 960DT products, the number of tensors in out is greater than that of the input parameter `x`.</td>
     </tr>
   </tbody></table>
 
@@ -237,7 +240,7 @@ aclnnStatus aclnnForeachPowScalarList(
 
 ## Constraints
 
-- The number of tensors in `out` is greater than or equal to the number of tensors in the input parameter `x`. The extra tensors will not be written into the computation result.
+- The required number of tensors in `out` differs by product: <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term> require the number of tensors to equal that of the input parameter `x`; <term>Atlas A2 products</term> and <term>Atlas A3 products</term> require a number greater than or equal to that of the input parameter `x`, and the extra tensors are not written into the computation result.
 - Deterministic computation:
   - aclnnForeachPowScalarList defaults to a deterministic implementation.
 

@@ -111,7 +111,7 @@ aclnnStatus aclnnForeachPowScalarList(
       <td>out（aclTensorList*）</td>
       <td>输出</td>
       <td>表示进行n次方运算的输出结果，对应公式中的`y`。</td>
-      <td><ul><li>支持空Tensor。</li><li>该参数中所有Tensor的数据类型保持一致。</li><li>数据类型和数据格式与入参`x`的数据类型和数据格式一致，shape size大于等于入参`x`的shape size。</li><li>Tensor个数大于等于入参`x`的Tensor个数，多出的Tensor不会被写入计算结果。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>该参数中所有Tensor的数据类型保持一致。</li><li>数据类型和数据格式与入参`x`的数据类型和数据格式一致，shape size大于等于入参`x`的shape size。</li><li>Tensor个数要求因产品而异：<term>Ascend 950PR&950DT系列产品</term>与<term>Ascend 960DT系列产品</term>要求等于入参`x`的Tensor个数；<term>Atlas A2系列产品</term>与<term>Atlas A3系列产品</term>要求大于等于入参`x`的Tensor个数，多出的Tensor不会被写入计算结果。</li></ul></td>
       <td>FLOAT32、FLOAT16、INT32、BFLOAT16</td>
       <td>ND</td>
       <td>0-8</td>
@@ -184,10 +184,11 @@ aclnnStatus aclnnForeachPowScalarList(
       <td>x或out使用了私有数据格式。</td>
     </tr>
     <tr>
-      <td rowspan="1">ACLNN_ERR_INNER_TILING_ERROR</td>
-      <td rowspan="1">561002</td>
+      <td rowspan="2">ACLNN_ERR_INNER_TILING_ERROR</td>
+      <td rowspan="2">561002</td>
       <td>x或out中的Tensor维度超过8维。</td>
     </tr>
+    <tr><td>在Ascend 950PR&950DT系列、Ascend 960DT系列产品上，out的Tensor个数大于入参`x`的Tensor个数。</td></tr>
   </tbody></table>
 
 ## aclnnForeachPowScalarList
@@ -235,7 +236,7 @@ aclnnStatus aclnnForeachPowScalarList(
 
 ## 约束说明
 
-- `out`的Tensor个数大于等于入参`x`的Tensor个数，多出的Tensor不会被写入计算结果。
+- `out`的Tensor个数要求因产品而异：<term>Ascend 950PR&950DT系列产品</term>与<term>Ascend 960DT系列产品</term>要求等于入参`x`的Tensor个数；<term>Atlas A2系列产品</term>与<term>Atlas A3系列产品</term>要求大于等于入参`x`的Tensor个数，多出的Tensor不会被写入计算结果。
 - 确定性计算：
   - aclnnForeachPowScalarList默认确定性实现。
 

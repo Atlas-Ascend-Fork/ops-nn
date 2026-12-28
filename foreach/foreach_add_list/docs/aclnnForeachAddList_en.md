@@ -242,6 +242,7 @@ aclnnStatus aclnnForeachAddList(
 
 ## Constraints
 
+- The maximum number of tensors supported by input parameters `x1`, `x2`, and output `out` is 256 each.
 - Deterministic computation:
   - aclnnForeachAddList defaults to a deterministic implementation.
 

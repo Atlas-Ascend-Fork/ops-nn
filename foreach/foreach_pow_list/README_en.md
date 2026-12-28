@@ -77,6 +77,7 @@ English | [简体中文](./README.md)
 ## Constraints
 
 - The output does not support non-contiguous tensors.
+- A single call of the aclnn API or GE graph mode supports 1 to 256 groups of tensors. If more than 256 groups are involved, call in batches.
 
 ## Invocation Description
 
