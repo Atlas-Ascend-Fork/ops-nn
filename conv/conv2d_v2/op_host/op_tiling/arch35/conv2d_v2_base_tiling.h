@@ -170,6 +170,14 @@ private:
     void GetAttrsInfo();
     void GetDescInfo();
     bool EnableOptGroup();
+    bool EnableOptGroupNonDav920(uint64_t k0, uint64_t n0) const;
+    bool EnableOptGroupDav920(uint64_t k0, uint64_t n0) const;
+    bool CalcOptVselrEnabled(uint64_t k0, uint64_t coutOptAlign, uint64_t khkw, uint64_t weightSize) const;
+    bool CalcSimplifiedVselrEnabled(uint64_t k0S, uint64_t elemsPerRegS, uint64_t khkw, uint64_t coOptAlignS,
+                                    uint64_t fmapSize) const;
+    bool CalcSimplifiedCompactEnabled(uint64_t k0S, uint64_t elemsPerRegS, uint64_t khkw, uint64_t coOptAlignS,
+                                      uint64_t fmapSize, uint64_t totalWeightElems) const;
+    bool IsDav920SimplifiedUbOk() const;
     void GetGroupsInfo();
     void PrintTilingInfo() const;
     void PrintOpTilingData();

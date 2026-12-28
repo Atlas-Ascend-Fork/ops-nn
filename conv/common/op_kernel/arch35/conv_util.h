@@ -168,9 +168,13 @@ const static uint8_t NDDMA_LOOP2_INDEX = 2;
 const static uint8_t NDDMA_LOOP3_INDEX = 3;
 const static uint8_t CV_ENHANCE_MODE = 4;
 const static uint32_t VSELR_KERNEL_SIZE = 3;
+const static uint32_t VSELR_KERNEL_HW_SIZE = 9;
 const static uint32_t VSCATTER_OFFSET = 17;
 const static uint32_t VSELR_COUT_OPT_SIZE = 511;
+const static uint64_t UINT16_MAX_VALUE = 0xFFFFULL;
 const static uint16_t VSELR_CI0_DIV_NUM = 2;
+const static uint16_t VSELR_CI0_LOOP_TIMES = 2;
+const static uint16_t VSELR_CI_PER_REG = 8;
 
 // weight5HD
 constexpr static uint16_t WEIGHT_5HD_SYNC_MODE = 2;

@@ -199,6 +199,15 @@ constexpr uint64_t VSELR_COUT_OPT_SIZE = 511;
 constexpr uint32_t MKN_M_IDX = 0;
 constexpr uint32_t MKN_K_IDX = 1;
 constexpr uint32_t MKN_N_IDX = 2;
+constexpr uint32_t DEPTHWISE_OPT_GROUP_ENLARGE_LIMIT = 16;
+constexpr uint32_t DEPTHWISE_AL1_PINGPONG_MIN_GROUPS = 16;
+constexpr uint64_t DOUBLE_BUFFER_NUMS = 2;
+constexpr uint64_t REG_SIZE_BYTES = 256;
+constexpr uint64_t VSELR_CI0_DIV_NUM = 2;
+constexpr uint64_t UINT16_MAX_VALUE = 0xFFFFULL;
+constexpr uint64_t DEPTHWISE_COMPACT_MIN_REGS = 8;
+constexpr uint64_t DEPTHWISE_COMPACT_MAX_REGS = 32;
+constexpr uint64_t DEPTHWISE_N0 = 16;
 
 constexpr int32_t OFFSET_X_MAX_VALUE = 127;
 constexpr int32_t OFFSET_X_MIN_VALUE = -128;

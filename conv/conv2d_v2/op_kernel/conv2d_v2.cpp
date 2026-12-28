@@ -303,6 +303,36 @@ __global__ __aicore__ void conv2dv2(GM_ADDR x, GM_ADDR filter, GM_ADDR bias, GM_
                 depthwiseConv2d;
             depthwiseConv2d.Init(x, filter, bias, y, &tilingData);
             depthwiseConv2d.Process();
+        } else if constexpr (conv::VEC_NUM == conv::SINGLE_VEC_CORE && GroupType == CONV_GROUP_TYPE_OPT_GROUP_CONV &&
+                             OutputOrder == CONV_OUTPUT_ORDER_M_MODE && fmapFormat == ConvFormat::NCHW &&
+                             weightFormat == ConvFormat::NCHW &&
+                             (sizeof(DTYPE_X) == sizeof(half) || sizeof(DTYPE_X) == sizeof(float))) {
+            constexpr uint32_t k0 = static_cast<uint32_t>(conv::C0_SIZE) / static_cast<uint32_t>(sizeof(DTYPE_X));
+            uint64_t weightKSize = static_cast<uint64_t>(((tilingData.cinOpt + k0 - 1) / k0) * k0) *
+                                   tilingData.kernelHxkernelW;
+            bool l1FullLoad = weightKSize == tilingData.kBL1 && weightKSize == tilingData.kAL1 &&
+                              tilingData.singleCoreCo <= tilingData.nBL1;
+            bool preferDepthwise = l1FullLoad && tilingData.groups > 1 &&
+                                   ((tilingData.groups == tilingData.cin &&
+                                     (tilingData.groups == tilingData.cout || sizeof(DTYPE_X) == sizeof(float))) ||
+                                    (tilingData.kernelH == tilingData.kernelW &&
+                                     tilingData.kernelHxkernelW > conv::VSELR_KERNEL_HW_SIZE));
+            if (preferDepthwise) {
+                DepthwiseConv2dSimplifiedKernel<
+                    Conv2DV1Param<FmapTiling, WeightTiling, L1PingPong, L0PingPong, OutputOrder, GroupType,
+                                  EnableSmallChannel, WeightUbTrans, FmapCopyMode, InnerBatch>,
+                    DTYPE_X, fmapFormat>
+                    depthwiseConv2d;
+                depthwiseConv2d.Init(x, filter, bias, y, &tilingData);
+                depthwiseConv2d.Process();
+            } else {
+                GroupConv2d<fmapType, weightType, outputType, biasType, scaleType,
+                            Conv2DV1Param<FmapTiling, WeightTiling, L1PingPong, L0PingPong, OutputOrder, GroupType,
+                                          EnableSmallChannel, WeightUbTrans, FmapCopyMode, InnerBatch, BatchOne, NoPad,
+                                          SmallWeight, IsExtendConv2D::FALSE, half, 0, ConvToL1>>
+                    groupConv2d;
+                groupConv2d.RunConv2dKernel(x, filter, bias, y, tilingData);
+            }
         } else {
             GroupConv2d<fmapType, weightType, outputType, biasType, scaleType,
                         Conv2DV1Param<FmapTiling, WeightTiling, L1PingPong, L0PingPong, OutputOrder, GroupType,

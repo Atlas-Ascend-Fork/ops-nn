@@ -342,9 +342,31 @@ __aicore__ inline void OptGroupVecInit(Intf* self)
         self->ctx.singleCoreDo = self->ctx.convTilingData->singleCoreDo;
     } else if constexpr (VEC_NUM == SINGLE_VEC_CORE && !Intf::isQuantScene && Intf::formatOutput == ConvFormat::NCHW &&
                          Intf::formatWeight == ConvFormat::NCHW) {
-        if (self->ctx.convTilingData->kernelH == VSELR_KERNEL_SIZE &&
-            self->ctx.convTilingData->kernelW == VSELR_KERNEL_SIZE && self->ctx.coOptAlign <= VSELR_COUT_OPT_SIZE) {
-            self->ctx.vselrFlag = true;
+        uint32_t khkw = self->ctx.convTilingData->kernelHxkernelW;
+        constexpr bool supportedWeight = sizeof(typename Intf::WeightT) == sizeof(half) ||
+                                         sizeof(typename Intf::WeightT) == sizeof(float);
+        if (supportedWeight && khkw != 0 && self->ctx.coOptAlign <= VSELR_COUT_OPT_SIZE) {
+            constexpr uint64_t elemsPerReg = REG_SIZE / Intf::sizeOfWeight;
+            uint64_t khkwNums = elemsPerReg / khkw;
+            uint64_t ciPerRegForVselr = 0;
+            if (khkwNums >= Intf::k0) {
+                ciPerRegForVselr = Intf::k0;
+            } else {
+                for (uint16_t idx = Intf::k0 / VSELR_CI0_DIV_NUM; idx > 0; idx = idx / VSELR_CI0_DIV_NUM) {
+                    if (khkwNums >= idx) {
+                        ciPerRegForVselr = idx;
+                        break;
+                    }
+                }
+            }
+            if (ciPerRegForVselr != 0 && ciPerRegForVselr * khkw * VSELR_CI0_DIV_NUM >= elemsPerReg) {
+                uint64_t scatterStride = static_cast<uint64_t>(Intf::k0) * (self->ctx.coOptAlign + VSCATTER_OFFSET);
+                uint64_t maxScatterIdx = (static_cast<uint64_t>(khkw) - 1) * scatterStride + (ciPerRegForVselr - 1);
+                bool indexFits = sizeof(typename Intf::WeightT) == sizeof(float) || maxScatterIdx <= UINT16_MAX_VALUE;
+                if (indexFits) {
+                    self->ctx.vselrFlag = true;
+                }
+            }
         }
     }
 

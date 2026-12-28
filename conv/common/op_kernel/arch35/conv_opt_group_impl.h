@@ -348,12 +348,20 @@ __aicore__ inline bool OptGroupPreloadVecImpl(Intf* self)
         WaitFlag<HardEvent::V_MTE3>(eventId);
 
         OptGroupIterInit<Intf>(self);
+        if constexpr (VEC_NUM == SINGLE_VEC_CORE) {
+            self->ctx.pingPongFlag = self->ctx.groupOptIter % DOUBLE_BUF;
+        }
         if (!(self->ctx.groupOptIter == 0 || self->ctx.groupOptIter == 1)) {
             CrossCoreWaitFlag<CV_ENHANCE_MODE, PIPE_MTE3>(CV_SYNC_ID_MTE1_MTE3);
         }
 
         self->ctx.optGroupLoadUB2L1Tools.LoadUB2L1();
-        CrossCoreSetFlag<CV_ENHANCE_MODE, PIPE_MTE3>(CV_SYNC_ID_MTE3_MTE1);
+        if constexpr (VEC_NUM == SINGLE_VEC_CORE) {
+            CrossCoreSetFlag<CV_ENHANCE_MODE, PIPE_MTE3>((self->ctx.groupOptIter % DOUBLE_BUF) * VEC_ID_BUFFER_OFFSET +
+                                                         CV_SYNC_ID_MTE3_MTE1);
+        } else {
+            CrossCoreSetFlag<CV_ENHANCE_MODE, PIPE_MTE3>(CV_SYNC_ID_MTE3_MTE1);
+        }
 
         self->ctx.groupOptIter++;
     }

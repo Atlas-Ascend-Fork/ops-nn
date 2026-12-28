@@ -27,16 +27,33 @@ uint64_t Conv2dBaseTiling::GetGroupTypeVal()
         return static_cast<uint64_t>(flagInfo_.convGroupType);
     }
 
+    bool dtypeOk = (descInfo_.fMapDtype == ge::DataType::DT_FLOAT16 || descInfo_.fMapDtype == ge::DataType::DT_BF16 ||
+                    descInfo_.fMapDtype == ge::DataType::DT_FLOAT);
+    bool largeKernelBeneficial = shapeInfo_.kh == shapeInfo_.kw &&
+                                 shapeInfo_.kh * shapeInfo_.kw > VSELR_KERNEL_SIZE * VSELR_KERNEL_SIZE;
+    bool simplifiedBeneficial = shapeInfo_.co == attrInfo_.groups || descInfo_.fMapDtype == ge::DataType::DT_FLOAT ||
+                                largeKernelBeneficial;
+    bool isDav920 = IsDAV920Arch(opInfo_->npuArch);
+    bool simplifiedFormatOk = descInfo_.fMapFormat == ge::FORMAT_NCHW && descInfo_.weightFormat == ge::FORMAT_NCHW;
+
     if (shapeInfo_.ci != attrInfo_.groups) {
-        return CONV_GROUP_TYPE_OPT_GROUP_CONV;
+        bool allowLargeKernelGroup = isDav920 && largeKernelBeneficial && simplifiedFormatOk;
+        if (!allowLargeKernelGroup) {
+            return CONV_GROUP_TYPE_OPT_GROUP_CONV;
+        }
     }
 
     // Condition group 1: L1 full-load flag
-    uint64_t weightKSize = ConvCeilDiv(optGroupInfo_.enlarge, convOpsConstParams_.k0) * shapeInfo_.kh * shapeInfo_.kw *
+    uint64_t weightKSize = ConvCeilDiv(optGroupInfo_.cinOpt, convOpsConstParams_.k0) * shapeInfo_.kh * shapeInfo_.kw *
                            convOpsConstParams_.k0;
     bool kL1FullLoadFlag = weightKSize == tilingData_.get_kBL1() && weightKSize == tilingData_.get_kAL1();
     bool nBL1FullloadFlag = tilingData_.get_singleCoreCo() <= tilingData_.get_nBL1();
     bool l1FullLoad = kL1FullLoadFlag && nBL1FullloadFlag;
+
+    if (isDav920 && dtypeOk && flagInfo_.mSplitModeFlag && simplifiedFormatOk && simplifiedBeneficial && l1FullLoad &&
+        !(shapeInfo_.kh == VSELR_KERNEL_SIZE && shapeInfo_.kw == VSELR_KERNEL_SIZE)) {
+        return CONV_GROUP_TYPE_OPT_SIMPLIFIED_GROUP_CONV;
+    }
 
     // Condition group 2: op type & tiling mode
     bool opTypeOk = paramInfo_.nodeType == "Conv2DV2";
@@ -45,16 +62,12 @@ uint64_t Conv2dBaseTiling::GetGroupTypeVal()
     // Condition group 3: format & dtype
     bool formatOk = (descInfo_.fMapFormat == ge::FORMAT_NCHW && !IsWeightNZFormat(descInfo_.weightFormat)) ||
                     (descInfo_.fMapFormat == ge::FORMAT_NHWC && descInfo_.weightFormat == ge::FORMAT_HWCN);
-    bool dtypeOk = (descInfo_.fMapDtype == ge::DataType::DT_FLOAT16 || descInfo_.fMapDtype == ge::DataType::DT_BF16 ||
-                    descInfo_.fMapDtype == ge::DataType::DT_FLOAT);
 
     // Condition group 4: single-core split
     bool singleCoreOk = numBlocksRes.nDim == 1;
 
-    // Condition group 5: arch (9201/9202 do not support simplified group conv)
-    bool archOk = opInfo_->npuArch != NpuArch::DAV_9201 && opInfo_->npuArch != NpuArch::DAV_9202;
-
-    if (opTypeOk && tilingModeOk && l1FullLoad && formatOk && dtypeOk && singleCoreOk && archOk) {
+    if (opTypeOk && tilingModeOk && l1FullLoad && formatOk && dtypeOk && singleCoreOk &&
+        (!isDav920 || (simplifiedBeneficial && simplifiedFormatOk))) {
         return CONV_GROUP_TYPE_OPT_SIMPLIFIED_GROUP_CONV;
     }
 
@@ -601,6 +614,30 @@ uint64_t Conv2dBaseTiling::GetFmpTilingValForHWSplit(bool kAL1FullloadFlag)
 uint64_t Conv2dBaseTiling::GetL1PingPongVal()
 {
     uint64_t l1PingPong = static_cast<uint64_t>(tilingData_.get_pBufferFlag() & L1A_L1B_PB_FLAG_MASK) >> L1_PB_OFFSET;
+    if (IsDAV920Arch(opInfo_->npuArch)) {
+        const uint64_t al1Bytes = tilingData_.get_aL1SpaceSize();
+        const uint64_t k0 = convOpsConstParams_.k0;
+        const uint64_t n0 = convOpsConstParams_.n0;
+        const uint64_t cinOpt = optGroupInfo_.cinOpt != 0 ? optGroupInfo_.cinOpt : shapeInfo_.ci;
+        const uint64_t coutOpt = optGroupInfo_.coutOpt != 0 ? optGroupInfo_.coutOpt : shapeInfo_.co;
+        const uint64_t bl1Bytes = ConvAlignB(cinOpt, k0) * shapeInfo_.kh * shapeInfo_.kw * ConvAlignB(coutOpt, n0) *
+                                  dtypeSizeTab.at(descInfo_.weightDtype);
+        uint64_t biasBytes = 0;
+        if (tilingData_.get_hasBias()) {
+            biasBytes = ConvAlignB(
+                static_cast<uint64_t>(tilingData_.get_singleCoreCo()) * dtypeSizeTab.at(descInfo_.biasDtype), C0_SIZE);
+        }
+        const uint64_t pingPongL1Bytes = DOUBLE_BUFFER_NUMS * al1Bytes + bl1Bytes + biasBytes;
+        bool largePureDepthwise = descInfo_.fMapFormat == ge::FORMAT_NCHW &&
+                                  descInfo_.weightFormat == ge::FORMAT_NCHW &&
+                                  tilingKeyPara_.groupType == CONV_GROUP_TYPE_OPT_SIMPLIFIED_GROUP_CONV &&
+                                  shapeInfo_.ci == attrInfo_.groups && shapeInfo_.co == attrInfo_.groups &&
+                                  attrInfo_.groups > DEPTHWISE_OPT_GROUP_ENLARGE_LIMIT &&
+                                  pingPongL1Bytes <= static_cast<uint64_t>(opInfo_->l1Size);
+        if (largePureDepthwise) {
+            return L1_PB_ALL_OPEN;
+        }
+    }
     // in group conv: only care about bl1 pingpong
     if (flagInfo_.convGroupType != ConvGroupType::NORMAL_CONV) {
         if (l1PingPong == L1_PB_BL1_OPEN || l1PingPong == L1_PB_ALL_OPEN) {
@@ -646,9 +683,7 @@ uint64_t Conv2dBaseTiling::GetFmapCopyMode()
 
 void Conv2dBaseTiling::ReSetTilingKeyPara()
 {
-    auto npuArch = apiInputPlatformInfo.npuArch;
-    if ((npuArch == NpuArch::DAV_9201 || npuArch == NpuArch::DAV_9202) &&
-        flagInfo_.convGroupType != ConvGroupType::NORMAL_CONV) {
+    if (IsDAV920Arch(apiInputPlatformInfo.npuArch) && flagInfo_.convGroupType != ConvGroupType::NORMAL_CONV) {
         return;
     }
 
@@ -731,10 +766,7 @@ ge::graphStatus Conv2dBaseTiling::SetTilingKey()
     tilingKeyPara_.weightUbTrans = GetWeightUbTrans();
     tilingKeyPara_.fmapCppyMode = GetFmapCopyMode();
     tilingKeyPara_.innerBatch = GetEnableInnerBatch();
-    tilingKeyPara_.isAswt = (opInfo_->npuArch == NpuArch::DAV_9201 || opInfo_->npuArch == NpuArch::DAV_9202) &&
-                                    flagInfo_.isASWT ?
-                                CONV_ASWT_ENABLE :
-                                CONV_ASWT_DISABLE;
+    tilingKeyPara_.isAswt = IsDAV920Arch(opInfo_->npuArch) && flagInfo_.isASWT ? CONV_ASWT_ENABLE : CONV_ASWT_DISABLE;
     if (IsWeightNZFormat(descInfo_.weightFormat) && !IsArch5162(opInfo_->npuArch)) {
         tilingKeyPara_.batchOne = static_cast<uint64_t>(tilingData_.get_singleCoreBatch() == 1);
         tilingKeyPara_.noPad = GetNoPad();

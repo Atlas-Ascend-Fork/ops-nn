@@ -122,6 +122,90 @@ private:
     LocalTensor<typename Intf::WeightT> ndTensor;
 };
 
+template <typename SrcT, typename DstT, typename VselrIndexT, typename IndexT>
+__simd_callee__ inline void EmitBlockDiagChunk(__local_mem__ SrcT*& srcRow, MicroAPI::UnalignReg& ureg,
+                                               MicroAPI::RegTensor<SrcT>& srcReg, MicroAPI::RegTensor<DstT>& dstReg,
+                                               MicroAPI::RegTensor<VselrIndexT>& vselrIndexReg,
+                                               MicroAPI::RegTensor<IndexT>& scatterIndexReg, MicroAPI::MaskReg& maskReg,
+                                               __local_mem__ DstT* dstBase, uint32_t dstOffset, uint32_t chunkElems)
+{
+    MicroAPI::DataCopyUnAlign(srcReg, ureg, srcRow, chunkElems);
+    MicroAPI::GatherImpl(dstReg, srcReg, vselrIndexReg);
+    MicroAPI::DataCopyScatter<DstT, IndexT>(dstBase + dstOffset, dstReg, scatterIndexReg, maskReg);
+}
+
+template <typename SrcT, typename DstT, typename VselrIndexT, typename IndexT>
+struct BlockDiagVselrVfParams {
+    uint32_t groupsPerOpt;
+    uint32_t rowsPerGroup;
+    uint32_t ciPerGroup;
+    uint32_t ciPerReg;
+    uint32_t ci0LoopTimes;
+    uint32_t ciPerRegShift;
+    uint32_t ci0Shift;
+    uint32_t ci0Mask;
+    uint32_t srcRowStride;
+    uint32_t dstNStride;
+    uint32_t dstCi1Stride;
+    uint32_t chunkElems;
+    __local_mem__ SrcT* srcAddr;
+    __local_mem__ DstT* dstAddr;
+    __local_mem__ VselrIndexT* vselrIndexAddr;
+    __local_mem__ IndexT* scatterIndexAddr;
+};
+
+template <typename SrcT, typename DstT, typename VselrIndexT, typename IndexT>
+__simd_vf__ inline void TransBlockDiagVselrVf(const BlockDiagVselrVfParams<SrcT, DstT, VselrIndexT, IndexT> params)
+{
+    uint32_t maskL = params.chunkElems;
+    MicroAPI::RegTensor<SrcT> srcReg;
+    MicroAPI::RegTensor<DstT> dstReg;
+    MicroAPI::RegTensor<VselrIndexT> vselrIndexReg;
+    MicroAPI::RegTensor<IndexT> scatterIndexReg;
+    MicroAPI::MaskReg maskReg = MicroAPI::UpdateMask<DstT>(maskL);
+    MicroAPI::UnalignReg ureg;
+
+    MicroAPI::DataCopy<VselrIndexT>(vselrIndexReg, params.vselrIndexAddr);
+    MicroAPI::DataCopy<IndexT>(scatterIndexReg, params.scatterIndexAddr);
+
+    const uint16_t groupsPerOpt = static_cast<uint16_t>(params.groupsPerOpt);
+    const uint16_t rowsPerGroup = static_cast<uint16_t>(params.rowsPerGroup);
+    uint32_t ciAcc = 0;
+    for (uint16_t g = 0; g < groupsPerOpt; ++g) {
+        uint32_t startChunk = ciAcc >> params.ciPerRegShift;
+        uint32_t endChunk = (ciAcc + params.ciPerGroup + params.ciPerReg - 1) >> params.ciPerRegShift;
+        uint32_t startCi1 = startChunk >> params.ci0Shift;
+        uint32_t endCi1 = (endChunk - 1) >> params.ci0Shift;
+        uint16_t ci1Count = static_cast<uint16_t>(endCi1 - startCi1 + 1);
+
+        __local_mem__ SrcT* srcGroup = params.srcAddr +
+                                       static_cast<uint32_t>(g) * params.rowsPerGroup * params.srcRowStride +
+                                       startChunk * params.chunkElems;
+        __local_mem__ DstT* dstGroup = params.dstAddr +
+                                       static_cast<uint32_t>(g) * params.rowsPerGroup * params.dstNStride +
+                                       startCi1 * params.dstCi1Stride;
+        for (uint16_t r = 0; r < rowsPerGroup; ++r) {
+            __local_mem__ SrcT* srcRow = srcGroup + static_cast<uint32_t>(r) * params.srcRowStride;
+            MicroAPI::DataCopyUnAlignPre(ureg, srcRow);
+            __local_mem__ DstT* dstBlock = dstGroup + static_cast<uint32_t>(r) * params.dstNStride;
+            for (uint16_t c1 = 0; c1 < ci1Count; ++c1) {
+                uint32_t ci1Index = startCi1 + c1;
+                uint32_t c0Begin = (c1 == 0) ? (startChunk & params.ci0Mask) : 0;
+                uint32_t c0Last = (ci1Index == endCi1) ? ((endChunk - 1) & params.ci0Mask) : (params.ci0LoopTimes - 1);
+                uint16_t c0Count = static_cast<uint16_t>(c0Last - c0Begin + 1);
+                __local_mem__ DstT* dstChunk = dstBlock + c0Begin * params.ciPerReg;
+                for (uint16_t c0 = 0; c0 < c0Count; ++c0) {
+                    EmitBlockDiagChunk(srcRow, ureg, srcReg, dstReg, vselrIndexReg, scatterIndexReg, maskReg, dstChunk,
+                                       0, params.chunkElems);
+                    dstChunk += params.ciPerReg;
+                }
+                dstBlock += params.dstCi1Stride;
+            }
+        }
+        ciAcc += params.ciPerGroup;
+    }
+}
+
 template <class Intf>
 class OptGroupTransND2NZTools {
 public:
@@ -154,6 +238,14 @@ public:
         if (unlikely(self_->ctx.groupOptIter == self_->ctx.vecId)) {
             if (self_->ctx.vselrFlag) {
                 SetIndexVselr();
+                if constexpr (IsBlockDiagVselrSupported()) {
+                    if (CanUseBlockDiagVselr()) {
+                        uint32_t nzOffsetSize = VSCATTER_OFFSET * Intf::k0 *
+                                                self_->ctx.convTilingData->kernelHxkernelW * self_->ctx.ci1Opt;
+                        uint32_t nzElems = self_->ctx.ubBufSize + nzOffsetSize;
+                        Duplicate<typename Intf::WeightT>(self_->ctx.nzTensor, 0, nzElems);
+                    }
+                }
             } else {
                 SetIndex();
             }
@@ -164,7 +256,15 @@ public:
             TransNCDHW2NZ();
         } else if constexpr (Intf::formatOutput == ConvFormat::NCHW) {
             if (self_->ctx.vselrFlag) {
-                TransNCHW2NZVselr();
+                if constexpr (IsBlockDiagVselrSupported()) {
+                    if (CanUseBlockDiagVselr()) {
+                        TransNCHW2NZVselrBlockDiag();
+                    } else {
+                        TransNCHW2NZVselr();
+                    }
+                } else {
+                    TransNCHW2NZVselr();
+                }
             } else {
                 TransNCHW2NZ();
             }
@@ -218,6 +318,39 @@ private:
                     break;
                 }
             }
+        }
+    }
+
+    static constexpr bool IsBlockDiagVselrSupported()
+    {
+        return VEC_NUM == SINGLE_VEC_CORE &&
+               (sizeof(typename Intf::WeightT) == sizeof(half) || sizeof(typename Intf::WeightT) == sizeof(float));
+    }
+
+    __aicore__ inline bool CanUseBlockDiagVselr()
+    {
+        if constexpr (!IsBlockDiagVselrSupported()) {
+            return false;
+        } else {
+            const auto* t = self_->ctx.convTilingData;
+            const uint32_t khkw = t->kernelHxkernelW;
+            if (t->kernelHxkernelWxkernelD != khkw || self_->ctx.enlarge <= 1 || self_->ctx.ciPerGroup == 0 ||
+                self_->ctx.coPerGroup == 0) {
+                return false;
+            }
+            if (ciPerReg == 0 || ci0LoopTimes == 0 || ci1LoopTimes == 0 || (ciPerReg & (ciPerReg - 1)) != 0 ||
+                (ci0LoopTimes & (ci0LoopTimes - 1)) != 0 || self_->ctx.ci1Opt != ci1LoopTimes) {
+                return false;
+            }
+            const uint32_t packElems = static_cast<uint64_t>(ciPerReg) * khkw;
+            if (packElems > REG_SIZE / sizeof(typename Intf::WeightT)) {
+                return false;
+            }
+            uint32_t neededChunks = CeilDiv(self_->ctx.ciOpt, ciPerReg);
+            if (neededChunks > static_cast<uint32_t>(ci1LoopTimes) * ci0LoopTimes) {
+                return false;
+            }
+            return true;
         }
     }
 
@@ -300,6 +433,102 @@ private:
                 }
             }
         }
+    }
+
+    __aicore__ inline void TransBlockDiagVselrVfFast()
+    {
+        constexpr uint32_t kChunkElems = VSELR_CI_PER_REG * VSELR_KERNEL_HW_SIZE;
+        constexpr uint32_t kRegShift = 3;
+        const uint16_t groupsPerOpt = static_cast<uint16_t>(self_->ctx.enlarge);
+        const uint16_t rowsPerGroup = static_cast<uint16_t>(self_->ctx.coPerGroup);
+        const uint32_t ciPerGroup = self_->ctx.ciPerGroup;
+        const uint32_t srcRowStride = self_->ctx.kUbSize;
+        const uint32_t dstNStride = Intf::k0;
+        const uint32_t dstCi1Stride = Intf::k0 * VSELR_KERNEL_HW_SIZE * (self_->ctx.coOptAlign + VSCATTER_OFFSET);
+        constexpr uint32_t kDstCi0Stride = VSELR_CI_PER_REG;
+        uint32_t maskL = kChunkElems;
+
+        __VEC_SCOPE__
+        {
+            MicroAPI::RegTensor<SrcT> srcReg;
+            MicroAPI::RegTensor<DstT> dstReg;
+            MicroAPI::RegTensor<VselrIndexT> vselrIndexReg;
+            MicroAPI::RegTensor<IndexT> scatterIndexReg;
+            MicroAPI::MaskReg maskReg = MicroAPI::UpdateMask<DstT>(maskL);
+            MicroAPI::UnalignReg ureg;
+
+            __local_mem__ SrcT* srcAddr = (__local_mem__ SrcT*)ndTensor.GetPhyAddr();
+            __local_mem__ DstT* dstAddr = (__local_mem__ DstT*)self_->ctx.nzTensor.GetPhyAddr();
+            __local_mem__ VselrIndexT* vselrIndexAddr = (__local_mem__ VselrIndexT*)indexTensorVselr.GetPhyAddr();
+            __local_mem__ IndexT* scatterIndexAddr = (__local_mem__ IndexT*)indexTensorVscatter.GetPhyAddr();
+
+            MicroAPI::DataCopy<VselrIndexT>(vselrIndexReg, vselrIndexAddr);
+            MicroAPI::DataCopy<IndexT>(scatterIndexReg, scatterIndexAddr);
+
+            uint32_t ciAcc = 0;
+            for (uint16_t g = 0; g < groupsPerOpt; ++g) {
+                uint32_t startChunk = ciAcc >> kRegShift;
+                uint32_t endChunk = (ciAcc + ciPerGroup + VSELR_CI_PER_REG - 1) >> kRegShift;
+                uint32_t startCi1 = startChunk >> 1;
+                uint32_t endCi1 = (endChunk + 1) >> 1;
+                uint16_t ci1Count = static_cast<uint16_t>(endCi1 - startCi1);
+
+                __local_mem__ SrcT* srcGroup = srcAddr + static_cast<uint32_t>(g) * rowsPerGroup * srcRowStride +
+                                               startCi1 * VSELR_CI0_LOOP_TIMES * kChunkElems;
+                __local_mem__ DstT* dstGroup = dstAddr + static_cast<uint32_t>(g) * rowsPerGroup * dstNStride +
+                                               startCi1 * dstCi1Stride;
+                for (uint16_t r = 0; r < rowsPerGroup; ++r) {
+                    __local_mem__ SrcT* srcRow = srcGroup + static_cast<uint32_t>(r) * srcRowStride;
+                    MicroAPI::DataCopyUnAlignPre(ureg, srcRow);
+                    __local_mem__ DstT* dstCi1Ptr = dstGroup + static_cast<uint32_t>(r) * dstNStride;
+                    for (uint16_t c1 = 0; c1 < ci1Count; ++c1) {
+                        EmitBlockDiagChunk(srcRow, ureg, srcReg, dstReg, vselrIndexReg, scatterIndexReg, maskReg,
+                                           dstCi1Ptr, 0, kChunkElems);
+                        EmitBlockDiagChunk(srcRow, ureg, srcReg, dstReg, vselrIndexReg, scatterIndexReg, maskReg,
+                                           dstCi1Ptr, kDstCi0Stride, kChunkElems);
+                        dstCi1Ptr += dstCi1Stride;
+                    }
+                }
+                ciAcc += ciPerGroup;
+            }
+        }
+    }
+
+    __aicore__ inline void TransNCHW2NZVselrBlockDiag()
+    {
+        const auto* t = self_->ctx.convTilingData;
+        const uint32_t khkw = t->kernelHxkernelW;
+        if (khkw == VSELR_KERNEL_HW_SIZE && ciPerReg == VSELR_CI_PER_REG && ci0LoopTimes == VSELR_CI0_LOOP_TIMES) {
+            TransBlockDiagVselrVfFast();
+            return;
+        }
+        uint32_t ciPerRegShift = 0;
+        for (uint32_t v = ciPerReg; v > 1; v >>= 1) {
+            ++ciPerRegShift;
+        }
+        uint32_t ci0Shift = 0;
+        for (uint32_t v = ci0LoopTimes; v > 1; v >>= 1) {
+            ++ci0Shift;
+        }
+
+        BlockDiagVselrVfParams<SrcT, DstT, VselrIndexT, IndexT> params;
+        params.groupsPerOpt = self_->ctx.enlarge;
+        params.rowsPerGroup = self_->ctx.coPerGroup;
+        params.ciPerGroup = self_->ctx.ciPerGroup;
+        params.ciPerReg = ciPerReg;
+        params.ci0LoopTimes = ci0LoopTimes;
+        params.ciPerRegShift = ciPerRegShift;
+        params.ci0Shift = ci0Shift;
+        params.ci0Mask = static_cast<uint32_t>(ci0LoopTimes) - 1;
+        params.srcRowStride = self_->ctx.kUbSize;
+        params.dstNStride = Intf::k0;
+        params.dstCi1Stride = Intf::k0 * khkw * (self_->ctx.coOptAlign + VSCATTER_OFFSET);
+        params.chunkElems = ciPerReg * khkw;
+        params.srcAddr = (__local_mem__ SrcT*)ndTensor.GetPhyAddr();
+        params.dstAddr = (__local_mem__ DstT*)self_->ctx.nzTensor.GetPhyAddr();
+        params.vselrIndexAddr = (__local_mem__ VselrIndexT*)indexTensorVselr.GetPhyAddr();
+        params.scatterIndexAddr = (__local_mem__ IndexT*)indexTensorVscatter.GetPhyAddr();
+        TransBlockDiagVselrVf<SrcT, DstT, VselrIndexT, IndexT>(params);
     }
 
     __aicore__ inline void TransNCHW2NZ()
