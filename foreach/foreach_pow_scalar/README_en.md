@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
@@ -76,7 +77,6 @@ English | [简体中文](./README.md)
 ## Constraints
 
 - Non-contiguous tensors are not supported for the output.
-- This operator supports both Ascend 950 and Ascend 350 (they share the same arch35 implementation and have identical support).
 
 ## Invocation Description
 

@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id10 -->
+- <term>Ascend 960DT系列产品</term>：支持
+<!-- end id10 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
@@ -227,7 +230,6 @@ aclnnStatus aclnnForeachPowScalarV2(
 
 - 确定性计算：
   - aclnnForeachPowScalarV2默认确定性实现。
-- 本算子同时支持Ascend 950与Ascend 350（两者共用arch35实现，支持情况相同）。
 
 ## 调用示例
 

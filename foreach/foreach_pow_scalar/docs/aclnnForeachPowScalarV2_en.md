@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id10 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id10 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -226,7 +229,6 @@ aclnnStatus aclnnForeachPowScalarV2(
 
 - Deterministic computation:
   - aclnnForeachPowScalarV2 defaults to a deterministic implementation.
-- This operator supports both Ascend 950 and Ascend 350 (they share the same arch35 implementation and have identical support).
 
 ## Example
 
