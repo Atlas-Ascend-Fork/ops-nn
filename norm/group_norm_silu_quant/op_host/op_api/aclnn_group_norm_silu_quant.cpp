@@ -259,7 +259,7 @@ aclnnStatus aclnnGroupNormSiluQuantGetWorkspaceSize(const aclTensor* self, const
         // rstdOut在输入空Tensor情况下，输出NAN
         ret = FillScalar(rstdOut, NAN, uniqueExecutor.get());
         CHECK_RET(ret == ACLNN_SUCCESS, ret);
-        *workspaceSize = 0;
+        *workspaceSize = uniqueExecutor->GetWorkspaceSize();
         uniqueExecutor.ReleaseTo(executor);
         return ACLNN_SUCCESS;
     }

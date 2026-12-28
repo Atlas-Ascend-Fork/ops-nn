@@ -117,19 +117,16 @@ public:
         pipe.InitBuffer(outQue, 2, TILE_CAP * sizeof(int8_t));
         pipe.InitBuffer(xfBuf, (TILE_CAP + VL_FP32) * sizeof(float)); // x(fp32); 归约后原地做 normalize
         pipe.InitBuffer(sqBuf, (TILE_CAP + VL_FP32) * sizeof(float)); // x^2 / sigmoid 暂存 / int16 量化中转(复用)
-        pipe.InitBuffer(aExpBuf,
-                        TILE_CAP * sizeof(float)); // 广播后的 A(=rstd*gamma) / quantScale / fp16 量化中转(复用)
-        pipe.InitBuffer(bExpBuf, TILE_CAP * sizeof(float)); // 广播后的 Bb(=beta-mean*A)
-        pipe.InitBuffer(brcbBuf, B * 8 * sizeof(float));    // Brcb 输出([B][8] 块)
+        pipe.InitBuffer(meanExpBuf, TILE_CAP * sizeof(float));        // 广播后的 mean
+        pipe.InitBuffer(rstdExpBuf, TILE_CAP * sizeof(float));        // 广播后的 rstd
+        pipe.InitBuffer(gammaExpBuf, TILE_CAP * sizeof(float));       // 广播后的 gamma
+        pipe.InitBuffer(betaExpBuf, TILE_CAP * sizeof(float));        // 广播后的 beta
+        pipe.InitBuffer(brcbBuf, B * 8 * sizeof(float));              // Brcb 输出([B][8] 块)
         // per-group 标量(B 宽 fp32); 归约 dst 多留 VL_FP32 余量
         pipe.InitBuffer(sumBuf, (B + VL_FP32) * sizeof(float));
         pipe.InitBuffer(sqSumBuf, (B + VL_FP32) * sizeof(float));
         pipe.InitBuffer(meanBuf, B * sizeof(float));
         pipe.InitBuffer(rstdBuf, B * sizeof(float));
-        pipe.InitBuffer(aBuf, B * sizeof(float));
-        pipe.InitBuffer(bBuf, B * sizeof(float));
-        pipe.InitBuffer(tmpBuf, B * sizeof(float));
-        pipe.InitBuffer(oneBuf, B * sizeof(float));
         pipe.InitBuffer(gammaBuf, B * sizeof(float));
         pipe.InitBuffer(betaBuf, B * sizeof(float));
         pipe.InitBuffer(qsRawBuf, B * sizeof(float));
@@ -150,10 +147,6 @@ public:
         evM3V = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE3_V));
         evV2M2 = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::V_MTE2));
         evM2V2 = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE2_V));
-
-        LocalTensor<float> one = oneBuf.Get<float>();
-        Duplicate(one, 1.0f, static_cast<int32_t>(GROUPS_PER_TILE));
-        PipeBarrier<PIPE_V>();
 
         int64_t count = (blockIdx == realCoreNum - 1) ? numLastCore : numPerCore;
         int64_t gStart = blockIdx * numPerCore;
@@ -181,7 +174,6 @@ private:
         ComputeMeanRstdTile(curB, n);
         float quantScaleScalar = 1.0f;
         LoadAffineParams(curB, cBase, quantScaleScalar);
-        FoldAffineTile(curB);
         NormalizeSiluQuantStoreTile(gTile, curB, n, quantScaleScalar);
         // ---- 写 mean/rstd(本 tile curB 个, 输出 shape [N,numGroups] flat, 偏移 gTile) ----
         LocalTensor<float> meanT = meanBuf.Get<float>();
@@ -288,48 +280,30 @@ private:
         }
     }
 
-    // 折叠仿射系数(B 宽): pre = x*A + Bb, A=rstd*gamma, Bb=beta - mean*A。
-    __aicore__ inline void FoldAffineTile(int64_t curB)
-    {
-        const int32_t cb = static_cast<int32_t>(curB);
-        LocalTensor<float> rstdT = rstdBuf.Get<float>();
-        LocalTensor<float> gammaT = gammaBuf.Get<float>();
-        LocalTensor<float> betaT = betaBuf.Get<float>();
-        LocalTensor<float> meanT = meanBuf.Get<float>();
-        LocalTensor<float> tmp = tmpBuf.Get<float>();
-        LocalTensor<float> aVec = aBuf.Get<float>();
-        LocalTensor<float> bVec = bBuf.Get<float>();
-        if (hasGamma) {
-            Mul(aVec, rstdT, gammaT, cb);
-        } else {
-            Adds(aVec, rstdT, 0.0f, cb); // A = rstd
-        }
-        PipeBarrier<PIPE_V>();
-        Mul(tmp, meanT, aVec, cb); // mean*A
-        PipeBarrier<PIPE_V>();
-        if (hasBeta) {
-            Sub(bVec, betaT, tmp, cb); // Bb = beta - mean*A
-        } else {
-            Muls(bVec, tmp, -1.0f, cb); // Bb = -mean*A
-        }
-        PipeBarrier<PIPE_V>();
-    }
-
-    // 广播 A/Bb 一次性向量化 normalize; silu; 量化 y/quantScale -> clamp 到 [-128,127]。
+    // 广播 mean/rstd/gamma/beta/quantScale 后一次性向量化 normalize+silu+quant -> clamp 到 [-128,127]。
     // 归一化+silu+量化+落盘: 走公共 C 层入口(向量版, regbase VF), 不再用 Level-2 API 自写 ——
-    // silu 与量化收尾因此与其它 key 完全一致。A/B 已由 FoldAffineTile 折好(A=rstd*gamma、
-    // B=beta-mean*rstd*gamma), quantScale 按 per-channel/per-tensor 广播到逐元素。
+    // silu 与量化收尾因此与其它 key 完全一致；归一化按 (x - mean) * rstd * gamma + beta 分步计算。
     __aicore__ inline void NormalizeSiluQuantStoreTile(int64_t gTile, int64_t curB, int32_t n, float quantScaleScalar)
     {
         LocalTensor<float> xf = xfBuf.Get<float>();
         LocalTensor<float> qsRaw = qsRawBuf.Get<float>();
-        LocalTensor<float> aVec = aBuf.Get<float>();
-        LocalTensor<float> bVec = bBuf.Get<float>();
-        LocalTensor<float> aExp = aExpBuf.Get<float>();
-        LocalTensor<float> bExp = bExpBuf.Get<float>();
+        LocalTensor<float> meanVec = meanBuf.Get<float>();
+        LocalTensor<float> rstdVec = rstdBuf.Get<float>();
+        LocalTensor<float> gammaVec = gammaBuf.Get<float>();
+        LocalTensor<float> betaVec = betaBuf.Get<float>();
+        LocalTensor<float> meanExp = meanExpBuf.Get<float>();
+        LocalTensor<float> rstdExp = rstdExpBuf.Get<float>();
+        LocalTensor<float> gammaExp = gammaExpBuf.Get<float>();
+        LocalTensor<float> betaExp = betaExpBuf.Get<float>();
         LocalTensor<float> qsExp = sqBuf.Get<float>(); // 归约阶段已用完, 此处复用为 quantScale 广播缓冲
-        BroadcastGroups(aExp, aVec, curB);
-        BroadcastGroups(bExp, bVec, curB);
+        BroadcastGroups(meanExp, meanVec, curB);
+        BroadcastGroups(rstdExp, rstdVec, curB);
+        if (hasGamma) {
+            BroadcastGroups(gammaExp, gammaVec, curB);
+        }
+        if (hasBeta) {
+            BroadcastGroups(betaExp, betaVec, curB);
+        }
         if (perChannelScale) {
             BroadcastGroups(qsExp, qsRaw, curB);
         } else {
@@ -337,9 +311,31 @@ private:
         }
         PipeBarrier<PIPE_V>();
         LocalTensor<int8_t> yo = outQue.AllocTensor<int8_t>();
-        VFNormalizeSiluQuantVec((__local_mem__ float*)xf.GetPhyAddr(), (__local_mem__ int8_t*)yo.GetPhyAddr(),
-                                (__local_mem__ float*)aExp.GetPhyAddr(), (__local_mem__ float*)bExp.GetPhyAddr(),
-                                (__local_mem__ float*)qsExp.GetPhyAddr(), static_cast<uint32_t>(n), activateSilu);
+        if (hasGamma && hasBeta) {
+            VFNormalizeSiluQuantVec<true, true>(
+                (__local_mem__ float*)xf.GetPhyAddr(), (__local_mem__ int8_t*)yo.GetPhyAddr(),
+                (__local_mem__ float*)meanExp.GetPhyAddr(), (__local_mem__ float*)rstdExp.GetPhyAddr(),
+                (__local_mem__ float*)gammaExp.GetPhyAddr(), (__local_mem__ float*)betaExp.GetPhyAddr(),
+                (__local_mem__ float*)qsExp.GetPhyAddr(), static_cast<uint32_t>(n), activateSilu);
+        } else if (hasGamma) {
+            VFNormalizeSiluQuantVec<true, false>(
+                (__local_mem__ float*)xf.GetPhyAddr(), (__local_mem__ int8_t*)yo.GetPhyAddr(),
+                (__local_mem__ float*)meanExp.GetPhyAddr(), (__local_mem__ float*)rstdExp.GetPhyAddr(),
+                (__local_mem__ float*)gammaExp.GetPhyAddr(), (__local_mem__ float*)betaExp.GetPhyAddr(),
+                (__local_mem__ float*)qsExp.GetPhyAddr(), static_cast<uint32_t>(n), activateSilu);
+        } else if (hasBeta) {
+            VFNormalizeSiluQuantVec<false, true>(
+                (__local_mem__ float*)xf.GetPhyAddr(), (__local_mem__ int8_t*)yo.GetPhyAddr(),
+                (__local_mem__ float*)meanExp.GetPhyAddr(), (__local_mem__ float*)rstdExp.GetPhyAddr(),
+                (__local_mem__ float*)gammaExp.GetPhyAddr(), (__local_mem__ float*)betaExp.GetPhyAddr(),
+                (__local_mem__ float*)qsExp.GetPhyAddr(), static_cast<uint32_t>(n), activateSilu);
+        } else {
+            VFNormalizeSiluQuantVec<false, false>(
+                (__local_mem__ float*)xf.GetPhyAddr(), (__local_mem__ int8_t*)yo.GetPhyAddr(),
+                (__local_mem__ float*)meanExp.GetPhyAddr(), (__local_mem__ float*)rstdExp.GetPhyAddr(),
+                (__local_mem__ float*)gammaExp.GetPhyAddr(), (__local_mem__ float*)betaExp.GetPhyAddr(),
+                (__local_mem__ float*)qsExp.GetPhyAddr(), static_cast<uint32_t>(n), activateSilu);
+        }
         outQue.EnQue(yo);
         yo = outQue.DeQue<int8_t>();
         // 逐组连续落盘: UB 组行按 padElems 对齐, GM 上 hwNum 连续; padElems!=hwNum 时逐行拷贝
@@ -402,17 +398,15 @@ private:
     TQue<TPosition::VECOUT, 2> outQue;
     TBuf<> xfBuf;
     TBuf<> sqBuf;
-    TBuf<> aExpBuf;
-    TBuf<> bExpBuf;
+    TBuf<> meanExpBuf;
+    TBuf<> rstdExpBuf;
+    TBuf<> gammaExpBuf;
+    TBuf<> betaExpBuf;
     TBuf<> brcbBuf;
     TBuf<> sumBuf;
     TBuf<> sqSumBuf;
     TBuf<> meanBuf;
     TBuf<> rstdBuf;
-    TBuf<> aBuf;
-    TBuf<> bBuf;
-    TBuf<> tmpBuf;
-    TBuf<> oneBuf;
     TBuf<> gammaBuf;
     TBuf<> betaBuf;
     TBuf<> qsRawBuf;

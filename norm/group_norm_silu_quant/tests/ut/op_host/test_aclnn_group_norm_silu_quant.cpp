@@ -115,3 +115,47 @@ TEST_F(l2_group_norm_silu_quant_test, ascend910B2_case_bfloat16_pertensor)
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
     EXPECT_EQ(aclRet, ACL_SUCCESS);
 }
+
+TEST_F(l2_group_norm_silu_quant_test, ascend910B2_case_empty_noncontig_mean_out)
+{
+    auto self_desc = TensorDesc({2, 4, 0, 2}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto gamma_desc = TensorDesc({4}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto beta_desc = TensorDesc({4}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto quantScale_desc = TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_ND);
+    const int64_t group = 2;
+    const double eps = 0.00001;
+    const bool activateSilu = true;
+    auto out_desc = TensorDesc({2, 4, 0, 2}, ACL_INT8, ACL_FORMAT_ND);
+    auto mean_out_desc = TensorDesc({2, 2}, ACL_FLOAT16, ACL_FORMAT_ND, {4, 2}, 1, {2, 4});
+    auto rstd_out_desc = TensorDesc({2, 2}, ACL_FLOAT16, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnGroupNormSiluQuant,
+                        INPUT(self_desc, gamma_desc, beta_desc, quantScale_desc, group, eps, activateSilu),
+                        OUTPUT(out_desc, mean_out_desc, rstd_out_desc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+TEST_F(l2_group_norm_silu_quant_test, ascend910B2_case_empty_noncontig_rstd_out)
+{
+    auto self_desc = TensorDesc({2, 4, 0, 2}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto gamma_desc = TensorDesc({4}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto beta_desc = TensorDesc({4}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto quantScale_desc = TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_ND);
+    const int64_t group = 2;
+    const double eps = 0.00001;
+    const bool activateSilu = true;
+    auto out_desc = TensorDesc({2, 4, 0, 2}, ACL_INT8, ACL_FORMAT_ND);
+    auto mean_out_desc = TensorDesc({2, 2}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto rstd_out_desc = TensorDesc({2, 2}, ACL_FLOAT16, ACL_FORMAT_ND, {4, 2}, 1, {2, 4});
+
+    auto ut = OP_API_UT(aclnnGroupNormSiluQuant,
+                        INPUT(self_desc, gamma_desc, beta_desc, quantScale_desc, group, eps, activateSilu),
+                        OUTPUT(out_desc, mean_out_desc, rstd_out_desc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}

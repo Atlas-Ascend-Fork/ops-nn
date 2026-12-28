@@ -1104,6 +1104,16 @@ __aicore__ inline void VFInnerNormalizeAndSwish(RegTensor<float>& x, RegTensor<f
     Exp(y, y, preg);
     Adds(y, y, float(1.0), preg);
     Div(y, x, y, preg);
+    // 小 |x| 时 silu(x) == x/2（fp32 下 exp(-x) 舍入为 1），用乘法避免默认 Div 将次正规商冲零。
+    RegTensor<float> absX;
+    RegTensor<float> smallX;
+    RegTensor<float> smallThreshold;
+    MaskReg smallMask;
+    Abs(absX, x, preg);
+    Duplicate(smallThreshold, 1e-37f, preg);
+    Compare<float, CMPMODE::LT>(smallMask, absX, smallThreshold, preg);
+    Muls(smallX, x, 0.5f, preg);
+    Select(y, smallX, y, smallMask);
 }
 
 /* 公共 C 层入口: 以【标量】mean/rstd/gamma/beta/quantScale 对 UB 内 n 个元素做
@@ -1161,13 +1171,14 @@ __aicore__ inline void VFNormalizeSiluQuantScalar(__local_mem__ T* xLocal, __loc
     }
 }
 
-/* 公共 C 层入口(向量版): A/B/quantScale 为【已广播到逐元素】的 UB 向量, 对 n 个元素做
-     y = silu(x * A + B) / quantScale -> int8
+/* 公共 C 层入口(向量版): mean/rstd/gamma/beta/quantScale 为【已广播到逐元素】的 UB 向量,
+    对 n 个元素按 (x - mean) * rstd * gamma + beta 分步计算 silu/quant -> int8。
    1150 跨组向量化(一次多组, 统计量是逐组广播后的向量)用此入口; 与标量版共用同一条
-   VFInnerNormalizeAndSwish + StoreQuantData 链, 故 silu 与量化收尾与其它 key 完全一致。
-   归一化已折进 A = rstd*gamma、B = beta - mean*rstd*gamma, 故传 mean=0、gamma=1。 */
+   VFInnerNormalizeAndSwish + StoreQuantData 链, 故 silu 与量化收尾与其它 key 完全一致。 */
+template <bool hasGamma, bool hasBeta>
 __aicore__ inline void VFNormalizeSiluQuantVec(__local_mem__ float* xLocal, __local_mem__ int8_t* yLocal,
-                                               __local_mem__ float* aLocal, __local_mem__ float* bLocal,
+                                               __local_mem__ float* meanLocal, __local_mem__ float* rstdLocal,
+                                               __local_mem__ float* gammaLocal, __local_mem__ float* betaLocal,
                                                __local_mem__ float* qsLocal, uint32_t n, bool activateSilu)
 {
     uint16_t loopCount = static_cast<uint16_t>(CeilDiv(n, static_cast<uint32_t>(VL_FP32)));
@@ -1175,25 +1186,28 @@ __aicore__ inline void VFNormalizeSiluQuantVec(__local_mem__ float* xLocal, __lo
     {
         RegTensor<float> xReg;
         RegTensor<float> yReg;
-        RegTensor<float> zeroReg;
-        RegTensor<float> oneReg;
-        RegTensor<float> aReg;
-        RegTensor<float> bReg;
+        RegTensor<float> meanReg;
+        RegTensor<float> rstdReg;
+        RegTensor<float> gammaReg;
+        RegTensor<float> betaReg;
         RegTensor<float> qsReg;
-        MaskReg pregAll = CreateMask<float, AscendC::Reg::MaskPattern::ALL>();
-        Duplicate(zeroReg, ZERO, pregAll);
-        Duplicate(oneReg, static_cast<float>(1.0), pregAll);
         uint32_t sregN = n;
         for (uint16_t i = 0; i < loopCount; i++) {
             MaskReg pregLoop = UpdateMask<float>(sregN);
             DataCopy(xReg, xLocal + i * VL_FP32);
-            DataCopy(aReg, aLocal + i * VL_FP32);
-            DataCopy(bReg, bLocal + i * VL_FP32);
+            DataCopy(meanReg, meanLocal + i * VL_FP32);
+            DataCopy(rstdReg, rstdLocal + i * VL_FP32);
+            if constexpr (hasGamma) {
+                DataCopy(gammaReg, gammaLocal + i * VL_FP32);
+            }
+            if constexpr (hasBeta) {
+                DataCopy(betaReg, betaLocal + i * VL_FP32);
+            }
             DataCopy(qsReg, qsLocal + i * VL_FP32);
             if (activateSilu) {
-                VFInnerNormalizeAndSwish<true, true>(xReg, zeroReg, aReg, oneReg, bReg, yReg, pregLoop);
+                VFInnerNormalizeAndSwish<hasGamma, hasBeta>(xReg, meanReg, rstdReg, gammaReg, betaReg, yReg, pregLoop);
             } else {
-                VFInnerNormalize<true, true>(xReg, zeroReg, aReg, oneReg, bReg, yReg, pregLoop);
+                VFInnerNormalize<hasGamma, hasBeta>(xReg, meanReg, rstdReg, gammaReg, betaReg, yReg, pregLoop);
             }
             StoreQuantData(yLocal, yReg, qsReg, pregLoop, i * VL_FP32);
         }
@@ -1314,8 +1328,8 @@ __aicore__ inline void VFInnerNormalizeAndSwishQuantUnAlign(__local_mem__ T1* xL
                         VFInnerNormalize<hasGamma, hasBeta>(xEven, mean, rstd, gamma, beta, yEven, pregMain);
                         VFInnerNormalize<hasGamma, hasBeta>(xOdd, mean, rstd, gamma, beta, yOdd, pregMain);
                     }
-                    Div(yEven, yEven, quantScale, pregMain);
-                    Div(yOdd, yOdd, quantScale, pregMain);
+                    QuantDivSafe(yEven, yEven, quantScale, pregMain);
+                    QuantDivSafe(yOdd, yOdd, quantScale, pregMain);
                     ClampQuantToInt8Range(yEven, pregMain);
                     ClampQuantToInt8Range(yOdd, pregMain);
                     Cast<half, float, castTraitFp322Fp16>(yhEven, yEven, pregMain);
@@ -1340,8 +1354,8 @@ __aicore__ inline void VFInnerNormalizeAndSwishQuantUnAlign(__local_mem__ T1* xL
                         VFInnerNormalize<hasGamma, hasBeta>(xEven, mean, rstd, gamma, beta, yEven, pregLoop);
                         VFInnerNormalize<hasGamma, hasBeta>(xOdd, mean, rstd, gamma, beta, yOdd, pregLoop);
                     }
-                    Div(yEven, yEven, quantScale, pregLoop);
-                    Div(yOdd, yOdd, quantScale, pregLoop);
+                    QuantDivSafe(yEven, yEven, quantScale, pregLoop);
+                    QuantDivSafe(yOdd, yOdd, quantScale, pregLoop);
                     ClampQuantToInt8Range(yEven, pregLoop);
                     ClampQuantToInt8Range(yOdd, pregLoop);
                     Cast<half, float, castTraitFp322Fp16>(yhEven, yEven, pregLoop);
@@ -1363,7 +1377,7 @@ __aicore__ inline void VFInnerNormalizeAndSwishQuantUnAlign(__local_mem__ T1* xL
                     } else {
                         VFInnerNormalize<hasGamma, hasBeta>(x, mean, rstd, gamma, beta, y, pregMain);
                     }
-                    Div(y, y, quantScale, pregMain);
+                    QuantDivSafe(y, y, quantScale, pregMain);
                     ClampQuantToInt8Range(y, pregMain);
                     Cast<half, float, castTraitFp322Fp16>(yh, y, pregMain);
                     Cast<int8_t, half, castTraitFp162Int8>(yi8, yh, pregMain);
@@ -1378,7 +1392,7 @@ __aicore__ inline void VFInnerNormalizeAndSwishQuantUnAlign(__local_mem__ T1* xL
                     } else {
                         VFInnerNormalize<hasGamma, hasBeta>(x, mean, rstd, gamma, beta, y, pregLoop);
                     }
-                    Div(y, y, quantScale, pregLoop);
+                    QuantDivSafe(y, y, quantScale, pregLoop);
                     ClampQuantToInt8Range(y, pregLoop);
                     Cast<half, float, castTraitFp322Fp16>(yh, y, pregLoop);
                     Cast<int8_t, half, castTraitFp162Int8>(yi8, yh, pregLoop);
