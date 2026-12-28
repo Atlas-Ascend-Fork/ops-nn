@@ -14,11 +14,20 @@
 constexpr int32_t MAX_STRIDES = 8;
 
 // Kernel execution mode stored in ScatterNonAliasingAddTilingData::execMode.
-constexpr int32_t SCATTER_EXEC_SIMD = 0;        // primary SIMD (DMA + vector) path
-constexpr int32_t SCATTER_EXEC_SIMT = 1;        // fallback SIMT path
-constexpr int32_t SCATTER_EXEC_SIMT_ATOMIC = 2; // SIMT atomic-update path for small afterAxis
+constexpr int32_t SCATTER_EXEC_SIMD = 0;             // primary SIMD (DMA + vector) path
+constexpr int32_t SCATTER_EXEC_SIMT = 1;             // fallback SIMT path
+constexpr int32_t SCATTER_EXEC_SIMT_ATOMIC = 2;      // SIMT atomic-update path for small afterAxis
+constexpr int32_t SCATTER_EXEC_SIMT_ATOMIC_FP32 = 3; // same with fp32 workspace accumulation for FLOAT16
 constexpr int64_t SCATTER_ATOMIC_MIN_SCATTERS = 65536;
 constexpr int64_t SCATTER_ATOMIC_MAX_AFTER_AXIS = 64;
+constexpr int64_t SCATTER_ATOMIC_FP32_MAX_ELEMS = 268435456; // 256M elements -> 1GiB fp32 workspace
+constexpr uint32_t SCATTER_ATOMIC_CACHE_SIZE = 4096U;
+constexpr uint32_t SCATTER_FP32_WS_CACHE_BYTES = 2U * SCATTER_ATOMIC_CACHE_SIZE * sizeof(uint32_t);
+constexpr uint32_t SCATTER_FP32_WS_STRIDE_BYTES = 64U;
+constexpr uint32_t SCATTER_FP32_WS_UB_MARGIN_BYTES = 1024U;
+constexpr uint32_t SCATTER_FP32_WS_TILE_ALIGN_ELEMS = 16U;
+constexpr uint32_t SCATTER_FP32_WS_TILE_MAX_ELEMS = 8192U;
+constexpr uint32_t SCATTER_FP32_WS_TILE_MIN_ELEMS = 256U;
 
 // UB-resident accumulator path budget constants shared by host tiling and kernel.
 constexpr uint32_t SCATTER_RESIDENT_STAGING_BYTES = 48U * 1024U;
@@ -53,13 +62,14 @@ struct ScatterNonAliasingAddTilingData {
     int64_t totalScatters;
     int64_t updateDataNum;
     int32_t K;
-    int32_t execMode; // SCATTER_EXEC_SIMD / SCATTER_EXEC_SIMT / SCATTER_EXEC_SIMT_ATOMIC
+    int32_t execMode; // SCATTER_EXEC_SIMD / SCATTER_EXEC_SIMT / SCATTER_EXEC_SIMT_ATOMIC(_FP32)
     int64_t strides[MAX_STRIDES];
-    int32_t residentMode; // 1 when the UB-resident slot accumulator path is eligible
-    int32_t colSplitMode; // 1 when the column-split path is selected (perCoreElements = per-core columns)
+    int32_t residentMode;    // 1 when the UB-resident slot accumulator path is eligible
+    int32_t colSplitMode;    // 1 when the column-split path is selected (perCoreElements = per-core columns)
+    int32_t atomicTileElems; // UB tile elements for fp32 workspace init/finalize (0 when mode not used)
 };
 
-static_assert(sizeof(ScatterNonAliasingAddTilingData) == 112,
+static_assert(sizeof(ScatterNonAliasingAddTilingData) == 120,
               "ScatterNonAliasingAddTilingData size must stay 112 bytes");
 
 #endif

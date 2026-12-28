@@ -311,6 +311,29 @@ static int32_t ComputeColSplitMode(gert::TilingContext* context, int32_t execMod
     return 1;
 }
 
+static uint32_t ComputeAtomicFp32TileElems(uint64_t ubSize)
+{
+    if (ubSize <= DCACHE_SIZE) {
+        return 0U;
+    }
+    const uint64_t localUb = ubSize - DCACHE_SIZE;
+    const uint64_t fixedBytes = static_cast<uint64_t>(SCATTER_FP32_WS_CACHE_BYTES) +
+                                static_cast<uint64_t>(SCATTER_FP32_WS_STRIDE_BYTES) +
+                                static_cast<uint64_t>(SCATTER_FP32_WS_UB_MARGIN_BYTES);
+    if (localUb <= fixedBytes) {
+        return 0U;
+    }
+    uint64_t tileElems = (localUb - fixedBytes) / (sizeof(float) + 2U);
+    tileElems -= tileElems % SCATTER_FP32_WS_TILE_ALIGN_ELEMS;
+    if (tileElems > SCATTER_FP32_WS_TILE_MAX_ELEMS) {
+        tileElems = SCATTER_FP32_WS_TILE_MAX_ELEMS;
+    }
+    if (tileElems < SCATTER_FP32_WS_TILE_MIN_ELEMS) {
+        return 0U;
+    }
+    return static_cast<uint32_t>(tileElems);
+}
+
 static ge::graphStatus ScatterNonAliasingAddTilingFunc(gert::TilingContext* context)
 {
     OP_LOGD(context, "Enter TilingScatterNonAliasingAdd");
@@ -337,6 +360,8 @@ static ge::graphStatus ScatterNonAliasingAddTilingFunc(gert::TilingContext* cont
                                                      maxIndice, updateDataNum, totalScatters, K, perCoreCols,
                                                      colCoreNum);
     int32_t simtAtomicMode = 0;
+    int32_t simtAtomicFp32Mode = 0;
+    int32_t atomicTileElems = 0;
     const int64_t int32Max = static_cast<int64_t>(std::numeric_limits<int32_t>::max());
     if (colSplitMode == 0 && updateDataNum >= 1 && updateDataNum <= SCATTER_ATOMIC_MAX_AFTER_AXIS &&
         totalScatters >= SCATTER_ATOMIC_MIN_SCATTERS && totalScatters <= int32Max && K > 0 &&
@@ -347,11 +372,17 @@ static ge::graphStatus ScatterNonAliasingAddTilingFunc(gert::TilingContext* cont
             const auto xDtype = xDesc->GetDataType();
             if (xDtype == ge::DT_FLOAT16 || xDtype == ge::DT_FLOAT || xDtype == ge::DT_INT32) {
                 simtAtomicMode = 1;
+                if (xDtype == ge::DT_FLOAT16 && totalElements <= SCATTER_ATOMIC_FP32_MAX_ELEMS) {
+                    atomicTileElems = static_cast<int32_t>(ComputeAtomicFp32TileElems(ubSize));
+                    if (atomicTileElems > 0) {
+                        simtAtomicFp32Mode = 1;
+                    }
+                }
             }
         }
     }
     if (simtAtomicMode != 0) {
-        execMode = SCATTER_EXEC_SIMT_ATOMIC;
+        execMode = (simtAtomicFp32Mode != 0) ? SCATTER_EXEC_SIMT_ATOMIC_FP32 : SCATTER_EXEC_SIMT_ATOMIC;
         residentMode = 0;
     }
     auto* tiling = context->GetTilingData<ScatterNonAliasingAddTilingData>();
@@ -371,6 +402,7 @@ static ge::graphStatus ScatterNonAliasingAddTilingFunc(gert::TilingContext* cont
     tiling->execMode = execMode;
     tiling->residentMode = residentMode;
     tiling->colSplitMode = colSplitMode;
+    tiling->atomicTileElems = atomicTileElems;
     for (int32_t k = 0; k < K && k < MAX_STRIDES; k++) {
         tiling->strides[k] = strides[k];
     }
@@ -388,8 +420,13 @@ static ge::graphStatus ScatterNonAliasingAddTilingFunc(gert::TilingContext* cont
     size_t* ws = context->GetWorkspaceSizes(1);
     OP_CHECK_NULL_WITH_CONTEXT(context, ws);
     ws[0] = 0;
+    if (execMode == SCATTER_EXEC_SIMT_ATOMIC_FP32) {
+        ws[0] = static_cast<size_t>(ascendcPlatform.GetLibApiWorkSpaceSize()) +
+                static_cast<size_t>(totalElements) * sizeof(float);
+    }
     uint64_t localMemorySize = 0;
-    if (execMode == SCATTER_EXEC_SIMT || execMode == SCATTER_EXEC_SIMT_ATOMIC) {
+    if (execMode == SCATTER_EXEC_SIMT || execMode == SCATTER_EXEC_SIMT_ATOMIC ||
+        execMode == SCATTER_EXEC_SIMT_ATOMIC_FP32) {
         OP_CHECK_IF(ubSize <= DCACHE_SIZE,
                     OP_LOGE(context, "ubSize %lu is not enough for SIMT dcache %lu", ubSize, DCACHE_SIZE),
                     return ge::GRAPH_FAILED);

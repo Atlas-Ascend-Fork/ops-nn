@@ -102,7 +102,7 @@ __simt_vf__ __aicore__ __launch_bounds__(THREADS<IDX_T>) inline void OpScatterAd
 }
 
 constexpr uint32_t ATOMIC_THREADS = 512;
-constexpr uint32_t ATOMIC_CACHE_SIZE = 4096;
+constexpr uint32_t ATOMIC_CACHE_SIZE = SCATTER_ATOMIC_CACHE_SIZE;
 constexpr uint32_t ATOMIC_CACHE_MASK = ATOMIC_CACHE_SIZE - 1;
 
 __simt_callee__ inline uint32_t AtomicCacheHash(uint32_t key)
@@ -203,6 +203,76 @@ __simt_vf__ __aicore__ __launch_bounds__(ATOMIC_THREADS) inline void OpScatterAt
     }
 }
 
+template <typename T, typename IndexT>
+__simt_vf__ __aicore__ __launch_bounds__(ATOMIC_THREADS) inline void OpScatterAtomicFp32WsSimtKernel(
+    int32_t K, int64_t totalSlots, int64_t updateDataNum, int64_t totalScatters, int64_t perCoreRows, uint32_t useCache,
+    __ubuf__ int64_t* stridesUb, __ubuf__ int32_t* cacheKeys, __ubuf__ uint32_t* cacheVals, __gm__ IndexT* indices,
+    __gm__ T* updates, __gm__ float* ws)
+{
+    int64_t start = static_cast<int64_t>(blockIdx.x) * perCoreRows;
+    if (start >= totalScatters) {
+        return;
+    }
+    int64_t end = start + perCoreRows;
+    if (end > totalScatters) {
+        end = totalScatters;
+    }
+    if (useCache != 0) {
+        for (uint32_t p = static_cast<uint32_t>(threadIdx.x); p < ATOMIC_CACHE_SIZE;
+             p += static_cast<uint32_t>(blockDim.x)) {
+            cacheKeys[p] = -1;
+            cacheVals[p] = 0U;
+        }
+        asc_syncthreads();
+    }
+    for (int64_t r = start + static_cast<int64_t>(threadIdx.x); r < end; r += static_cast<int64_t>(blockDim.x)) {
+        int64_t slot = 0;
+        const int64_t base = r * static_cast<int64_t>(K);
+        for (int32_t k = 0; k < K; ++k) {
+            slot += static_cast<int64_t>(indices[base + k]) * stridesUb[k];
+        }
+        if (slot >= 0 && slot < totalSlots) {
+            const int64_t dstBase = slot * updateDataNum;
+            const int64_t srcBase = r * updateDataNum;
+            for (int64_t d = 0; d < updateDataNum; ++d) {
+                const int64_t key = dstBase + d;
+                const float updateVal = static_cast<float>(updates[srcBase + d]);
+                bool cached = false;
+                if (useCache != 0) {
+                    const int32_t key32 = static_cast<int32_t>(key);
+                    uint32_t idx = AtomicCacheHash(static_cast<uint32_t>(key32)) & ATOMIC_CACHE_MASK;
+                    for (uint32_t probe = 0; probe < 8U; ++probe) {
+                        const int32_t old = asc_atomic_cas(cacheKeys + idx, -1, key32);
+                        if (old == -1 || old == key32) {
+                            asc_atomic_add(reinterpret_cast<__ubuf__ float*>(cacheVals) + idx, updateVal);
+                            cached = true;
+                            break;
+                        }
+                        idx = (idx + 1U) & ATOMIC_CACHE_MASK;
+                    }
+                }
+                if (!cached) {
+                    asc_atomic_add(ws + key, updateVal);
+                }
+            }
+        }
+    }
+    if (useCache != 0) {
+        asc_syncthreads();
+        for (uint32_t p = static_cast<uint32_t>(threadIdx.x); p < ATOMIC_CACHE_SIZE;
+             p += static_cast<uint32_t>(blockDim.x)) {
+            const int32_t key = cacheKeys[p];
+            if (key < 0) {
+                continue;
+            }
+            const float val = reinterpret_cast<__ubuf__ float*>(cacheVals)[p];
+            if (val != 0.0F) {
+                asc_atomic_add(ws + key, val);
+            }
+        }
+    }
+}
+
 __aicore__ static inline bool UseInt32Index(const ScatterNonAliasingAddTilingData& tilingData)
 {
     if (tilingData.totalElements > static_cast<int64_t>(INT32_MAX) ||
@@ -288,6 +358,112 @@ __aicore__ inline void ProcessAtomic(GM_ADDR x, GM_ADDR indices, GM_ADDR updates
     asc_vf_call<OpScatterAtomicSimtKernel<T, IndexT>>(dim3(ATOMIC_THREADS), tilingData.K, totalSlots, updateDataNum,
                                                       tilingData.totalScatters, perCoreRows, useCache, stridesUb,
                                                       cacheKeys, cacheVals, indicesGm, updatesGm, yGm);
+}
+
+template <typename T, typename IndexT>
+__aicore__ inline void ProcessAtomicFp32(GM_ADDR x, GM_ADDR indices, GM_ADDR updates, GM_ADDR y, GM_ADDR workspace,
+                                         const ScatterNonAliasingAddTilingData& tilingData, TPipe& pipe)
+{
+    if constexpr (!IsSameType<T, half>::value) {
+        ProcessAtomic<T, IndexT>(x, indices, updates, y, tilingData);
+        return;
+    }
+    const uint32_t tileElems = static_cast<uint32_t>(tilingData.atomicTileElems);
+    if (tileElems == 0) {
+        ProcessAtomic<T, IndexT>(x, indices, updates, y, tilingData);
+        return;
+    }
+    TBuf<TPosition::VECCALC> stridesTbuf;
+    TBuf<TPosition::VECCALC> cacheTbuf;
+    TBuf<TPosition::VECCALC> halfTbuf;
+    TBuf<TPosition::VECCALC> floatTbuf;
+    pipe.InitBuffer(stridesTbuf, MAX_STRIDES * sizeof(int64_t));
+    pipe.InitBuffer(cacheTbuf, 2U * ATOMIC_CACHE_SIZE * sizeof(uint32_t));
+    pipe.InitBuffer(halfTbuf, tileElems * sizeof(T));
+    pipe.InitBuffer(floatTbuf, tileElems * sizeof(float));
+    LocalTensor<int64_t> stridesLocal = stridesTbuf.Get<int64_t>();
+    LocalTensor<uint32_t> cacheLocal = cacheTbuf.Get<uint32_t>();
+    LocalTensor<T> halfLocal = halfTbuf.Get<T>();
+    LocalTensor<float> floatLocal = floatTbuf.Get<float>();
+    __ubuf__ int64_t* stridesUb = (__ubuf__ int64_t*)stridesLocal.GetPhyAddr();
+    __ubuf__ int32_t* cacheKeys = (__ubuf__ int32_t*)cacheLocal.GetPhyAddr();
+    __ubuf__ uint32_t* cacheVals = (__ubuf__ uint32_t*)cacheLocal[ATOMIC_CACHE_SIZE].GetPhyAddr();
+    const int64_t updateDataNum = tilingData.updateDataNum;
+    for (int32_t k = 0; k < MAX_STRIDES; k++) {
+        stridesUb[k] = tilingData.strides[k] / updateDataNum;
+    }
+    DataSyncBarrier<MemDsbT::UB>();
+
+    const int64_t totalElements = tilingData.totalElements;
+    const int64_t coreStart = static_cast<int64_t>(GetBlockIdx()) * tilingData.perCoreElements;
+    int64_t coreEnd = coreStart + tilingData.perCoreElements;
+    if (coreEnd > totalElements) {
+        coreEnd = totalElements;
+    }
+    GlobalTensor<T> xGlobal;
+    GlobalTensor<float> wsGlobal;
+    GlobalTensor<T> yGlobal;
+    xGlobal.SetGlobalBuffer((__gm__ T*)x);
+    wsGlobal.SetGlobalBuffer((__gm__ float*)workspace);
+    yGlobal.SetGlobalBuffer((__gm__ T*)y);
+    DataCopyPadExtParams<T> halfPadParams{false, 0, 0, 0};
+    DataCopyPadExtParams<float> floatPadParams{false, 0, 0, 0};
+    event_t evMte2ToV = static_cast<event_t>(pipe.FetchEventID(HardEvent::MTE2_V));
+    event_t evVToMte2 = static_cast<event_t>(pipe.FetchEventID(HardEvent::V_MTE2));
+    event_t evVToMte3 = static_cast<event_t>(pipe.FetchEventID(HardEvent::V_MTE3));
+    event_t evMte3ToV = static_cast<event_t>(pipe.FetchEventID(HardEvent::MTE3_V));
+
+    for (int64_t offset = coreStart; offset < coreEnd; offset += static_cast<int64_t>(tileElems)) {
+        const int64_t remain = coreEnd - offset;
+        const uint32_t len = static_cast<uint32_t>(
+            remain < static_cast<int64_t>(tileElems) ? remain : static_cast<int64_t>(tileElems));
+        DataCopyExtParams inHalfParams{1, static_cast<uint32_t>(len * sizeof(T)), 0, 0, 0};
+        DataCopyPad(halfLocal, xGlobal[offset], inHalfParams, halfPadParams);
+        SetFlag<HardEvent::MTE2_V>(evMte2ToV);
+        WaitFlag<HardEvent::MTE2_V>(evMte2ToV);
+        Cast(floatLocal, halfLocal, RoundMode::CAST_NONE, len);
+        SetFlag<HardEvent::V_MTE2>(evVToMte2);
+        WaitFlag<HardEvent::V_MTE2>(evVToMte2);
+        SetFlag<HardEvent::V_MTE3>(evVToMte3);
+        WaitFlag<HardEvent::V_MTE3>(evVToMte3);
+        DataCopyExtParams outFloatParams{1, static_cast<uint32_t>(len * sizeof(float)), 0, 0, 0};
+        DataCopyPad(wsGlobal[offset], floatLocal, outFloatParams);
+        SetFlag<HardEvent::MTE3_V>(evMte3ToV);
+        WaitFlag<HardEvent::MTE3_V>(evMte3ToV);
+    }
+    AscendC::SyncAll();
+
+    __gm__ IndexT* indicesGm = (__gm__ IndexT*)indices;
+    __gm__ T* updatesGm = (__gm__ T*)updates;
+    __gm__ float* wsGm = (__gm__ float*)workspace;
+    const int64_t blockNum = static_cast<int64_t>(GetBlockNum());
+    const int64_t perCoreRows = (tilingData.totalScatters + blockNum - 1) / blockNum;
+    const int64_t totalSlots = totalElements / updateDataNum;
+    const uint32_t useCache = totalElements <= static_cast<int64_t>(INT32_MAX) ? 1U : 0U;
+    asc_vf_call<OpScatterAtomicFp32WsSimtKernel<T, IndexT>>(
+        dim3(ATOMIC_THREADS), tilingData.K, totalSlots, updateDataNum, tilingData.totalScatters, perCoreRows, useCache,
+        stridesUb, cacheKeys, cacheVals, indicesGm, updatesGm, wsGm);
+    PipeBarrier<PIPE_ALL>();
+    AscendC::SyncAll();
+
+    for (int64_t offset = coreStart; offset < coreEnd; offset += static_cast<int64_t>(tileElems)) {
+        const int64_t remain = coreEnd - offset;
+        const uint32_t len = static_cast<uint32_t>(
+            remain < static_cast<int64_t>(tileElems) ? remain : static_cast<int64_t>(tileElems));
+        DataCopyExtParams inFloatParams{1, static_cast<uint32_t>(len * sizeof(float)), 0, 0, 0};
+        DataCopyPad(floatLocal, wsGlobal[offset], inFloatParams, floatPadParams);
+        SetFlag<HardEvent::MTE2_V>(evMte2ToV);
+        WaitFlag<HardEvent::MTE2_V>(evMte2ToV);
+        Cast(halfLocal, floatLocal, RoundMode::CAST_NONE, len);
+        SetFlag<HardEvent::V_MTE2>(evVToMte2);
+        WaitFlag<HardEvent::V_MTE2>(evVToMte2);
+        SetFlag<HardEvent::V_MTE3>(evVToMte3);
+        WaitFlag<HardEvent::V_MTE3>(evVToMte3);
+        DataCopyExtParams outHalfParams{1, static_cast<uint32_t>(len * sizeof(T)), 0, 0, 0};
+        DataCopyPad(yGlobal[offset], halfLocal, outHalfParams);
+        SetFlag<HardEvent::MTE3_V>(evMte3ToV);
+        WaitFlag<HardEvent::MTE3_V>(evMte3ToV);
+    }
 }
 
 template <typename T, typename IndexT>

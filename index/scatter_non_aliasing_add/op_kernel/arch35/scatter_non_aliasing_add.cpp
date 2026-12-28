@@ -22,7 +22,18 @@ __global__ __aicore__ void scatter_non_aliasing_add(GM_ADDR x, GM_ADDR indices, 
     AscendC::TPipe pipe;
 
     if constexpr (schMode == SCATTER_IDX_INT32) {
-        if (tilingData.execMode == SCATTER_EXEC_SIMT_ATOMIC) {
+        if (tilingData.execMode == SCATTER_EXEC_SIMT_ATOMIC_FP32) {
+            if (workspace == nullptr) {
+                return;
+            }
+            AscendC::SetSysWorkspace(workspace);
+            GM_ADDR userWs = AscendC::GetUserWorkspace(workspace);
+            if (userWs == nullptr) {
+                return;
+            }
+            NsScatterNonAliasingAdd::ProcessAtomicFp32<DTYPE_X, int32_t>(x, indices, updates, y, userWs, tilingData,
+                                                                         pipe);
+        } else if (tilingData.execMode == SCATTER_EXEC_SIMT_ATOMIC) {
             NsScatterNonAliasingAdd::ProcessAtomic<DTYPE_X, int32_t>(x, indices, updates, y, tilingData);
         } else if (tilingData.execMode == SCATTER_EXEC_SIMT) {
             NsScatterNonAliasingAdd::Process<DTYPE_X, int32_t>(x, indices, updates, y, workspace, tilingData);
@@ -33,7 +44,18 @@ __global__ __aicore__ void scatter_non_aliasing_add(GM_ADDR x, GM_ADDR indices, 
         }
     }
     if constexpr (schMode == SCATTER_IDX_INT64) {
-        if (tilingData.execMode == SCATTER_EXEC_SIMT_ATOMIC) {
+        if (tilingData.execMode == SCATTER_EXEC_SIMT_ATOMIC_FP32) {
+            if (workspace == nullptr) {
+                return;
+            }
+            AscendC::SetSysWorkspace(workspace);
+            GM_ADDR userWs = AscendC::GetUserWorkspace(workspace);
+            if (userWs == nullptr) {
+                return;
+            }
+            NsScatterNonAliasingAdd::ProcessAtomicFp32<DTYPE_X, int64_t>(x, indices, updates, y, userWs, tilingData,
+                                                                         pipe);
+        } else if (tilingData.execMode == SCATTER_EXEC_SIMT_ATOMIC) {
             NsScatterNonAliasingAdd::ProcessAtomic<DTYPE_X, int64_t>(x, indices, updates, y, tilingData);
         } else if (tilingData.execMode == SCATTER_EXEC_SIMT) {
             NsScatterNonAliasingAdd::Process<DTYPE_X, int64_t>(x, indices, updates, y, workspace, tilingData);

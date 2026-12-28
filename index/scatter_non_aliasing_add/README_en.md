@@ -92,7 +92,7 @@ $$
 
 - The primary path uses SIMD (DMA data movement + vector register computation, `op_kernel/arch35/scatter_non_aliasing_add_simd.h`): target slots are partitioned across cores, each core exclusively owns its target range without cross-core contention, and scatter accumulation follows the original row order of indices. FLOAT16 accumulates in on-chip UB fp32 slots and is rounded to fp16 once on write-back; the SIMD path does not use a GM workspace. FLOAT/INT32 accumulate directly on the output.
 - The SIMT implementation is kept as the fallback path (`op_kernel/arch35/scatter_non_aliasing_add_simt.h`): tiling automatically switches to SIMT when 64-bit offsets are required (total elements, per-core elements, scatter rows N, update elements per row, or the products N×K and N×update elements per row exceed the INT32 range) or when the platform UB size is less than 160 KB.
-- When afterAxis<=64 and the number of scatter rows N>=65536, the SIMT atomic-add path is used (x->y copy + SyncAll + asc_atomic_add partitioned by update rows), avoiding per-row DMA and synchronization overhead for large numbers of small rows.
+- When afterAxis<=64 and the number of scatter rows N>=65536, the SIMT atomic-add path is used (asc_atomic_add partitioned by update rows), avoiding per-row DMA and synchronization overhead for large numbers of small rows: FLOAT/INT32 accumulate atomically directly on the output; FLOAT16 accumulates atomically on a GM fp32 workspace (extra workspace required, enabled when total elements <= 256M) and rounds to fp16 once at the end, avoiding NaN/Inf from intermediate fp16 overflow.
 
 ## Invocation Description
 
