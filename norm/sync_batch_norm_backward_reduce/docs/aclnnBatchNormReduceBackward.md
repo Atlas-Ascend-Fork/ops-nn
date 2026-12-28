@@ -146,9 +146,9 @@ aclnnStatus aclnnBatchNormReduceBackward(
     </tr>
     <tr>
       <td>weight（aclTensor*）</td>
-      <td>输入</td>
+      <td>可选输入</td>
       <td>表示权重Tensor，对应公式中的`γ`。</td>
-      <td><ul><li>shape长度与入参`input`中channel轴的长度相等。</li></ul></td>
+      <td>支持传入nullptr。<ul><li>传入nullptr时，按长度为input的channel轴大小全为1的Tensor处理。</li><li>非空时，weight必须为一维Tensor，长度与input的channel轴大小一致。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>1</td>
@@ -323,6 +323,12 @@ aclnnStatus aclnnBatchNormReduceBackward(
       <td>当biasG为true时，gradBias的size与input的channel轴不一致。</td>
     </tr>
   </tbody></table>
+
+  <!-- npu="950" id14 -->
+  > 说明：
+  >
+  > <term>Ascend 950PR&950DT系列产品</term>：gradOut和input的shape不一致，报错的返回码和错误码分别为：ACLNN_ERR_PARAM_INVALID和161002。
+  <!-- end id14 -->
 
 ## aclnnBatchNormReduceBackward
 

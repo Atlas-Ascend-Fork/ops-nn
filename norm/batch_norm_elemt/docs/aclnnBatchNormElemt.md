@@ -233,9 +233,12 @@ aclnnStatus aclnnBatchNormElemt(
       <td>传入的必选指针类型入参是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="9">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="9">161002</td>
-      <td>input，output数据类型和数据格式不在支持的范围之内。</td>
+      <td rowspan="10">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="10">161002</td>
+      <td>input、output、weight、bias、mean、invstd数据类型不在支持的范围之内。</td>
+    </tr>
+    <tr>
+      <td>input和output数据格式不在支持的范围内。</td>
     </tr>
     <tr>
       <td>input和output数据的shape不在支持的范围内。</td>

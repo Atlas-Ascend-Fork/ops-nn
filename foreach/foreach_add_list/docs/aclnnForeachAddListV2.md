@@ -189,8 +189,8 @@ aclnnStatus aclnnForeachAddListV2(
       <td>传入的x1、x2、alpha或out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="5">161002</td>
+      <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="8">161002</td>
       <td>x1、x2、alpha和out的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
@@ -204,6 +204,15 @@ aclnnStatus aclnnForeachAddListV2(
     </tr>
     <tr>
       <td>x1、x2或out中的Tensor维度超过8维。</td>
+    </tr>
+    <tr>
+      <td>x1、x2、out三个TensorList的长度（元素个数）不一致。</td>
+    </tr>
+    <tr>
+      <td>x1、x2或out列表中存在为nullptr的Tensor元素。</td>
+    </tr>
+    <tr>
+      <td>x1、x2或out使用了私有数据格式。</td>
     </tr>
   </tbody></table>
 

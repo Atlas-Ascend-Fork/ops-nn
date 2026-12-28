@@ -67,7 +67,7 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
-- The number of tensors in the input parameters `x1` and `x2` must be the same, and the number of tensors contained in a single tensor list must not exceed 256.
+- The number of tensors in the input parameters `x1` and `x2` must be the same, and the number of tensors contained in each tensor list must be in the range [1, 256].
 
 ## Invocation Description
 

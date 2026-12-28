@@ -378,17 +378,20 @@ aclnnStatus aclnnDeformableConv2d(
 
 ## 约束说明
 
+- 参数x、weight、offset中任一参数为空Tensor时，首段接口校验返回0，out保持调用方原值。
+
 - 采样点越界规则：
   - 当采样点在H方向越界（posH ≤ -1或posH ≥ inH）或在W方向越界（posW ≤ -1或posW ≥ inW）时，该采样点的输入值按0参与双线性插值计算。
 
 - 确定性计算：
   - aclnnDeformableConv2d默认确定性实现。
-- 数据格式约束，不同系列产品的数据格式支持情况如下所示：
-  <!-- npu="A3,910b" id7 -->
-  - x、weight、offset、out、deformOutOptional：Atlas A2系列产品、Atlas A3系列产品支持的数据格式为ND、NCHW。
-  <!-- end id7 -->
+
+- 数据格式约束：
+  <!-- npu="A3,910b" id10 -->
+  - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：参数x、weight、offset、out、deformOutOptional的数据格式支持ND、NCHW。
+  <!-- end id10 -->
   <!-- npu="950" id8 -->
-  - x、weight、offset、out、deformOutOptional：Ascend 950PR&950DT系列产品支持的数据格式为NCHW。
+  - <term>Ascend 950PR&950DT系列产品</term>：参数x、weight、offset、out、deformOutOptional的数据格式仅支持NCHW。
   <!-- end id8 -->
 
 ## 调用示例

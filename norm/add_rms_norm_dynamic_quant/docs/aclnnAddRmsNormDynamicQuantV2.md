@@ -328,18 +328,29 @@ aclnnStatus aclnnAddRmsNormDynamicQuantV2(
       <td>y1Out和y2Out都为有效输出时，两者的数据类型不同。</td>
     </tr>
     <tr>
-      <td>y1Out或y2Out的数据类型为DT_INT32时，y1Out或y2Out的尾轴不为x1尾轴的1/8。</td>
+      <td>y1Out或y2Out的数据类型为INT32时，y1Out或y2Out的最后一维不为x1最后一维的1/8。</td>
     </tr>
     <tr>
-      <td>y1Out或y2Out的数据类型不为DT_INT32时，y1Out或y2Out的shape和x1的shape不一致。</td>
+      <td>对有效的输出scale1Out或scale2Out进行shape校验时，其shape元素数与x1除最后一维后各维的乘积不一致。</td>
+    </tr>
+    <tr>
+      <td rowspan="3">ACLNN_ERR_INNER_TILING_ERROR</td>
+      <td rowspan="3">561002</td>
+      <td>输入或输出的维度数不在2到8的范围之内。</td>
+    </tr>
+    <tr>
+      <td>输入或输出的shape不满足约束条件。</td>
+    </tr>
+    <tr>
+      <td>对有效的非INT32输出y1Out或y2Out进行shape校验时，其shape与x1的shape不一致。</td>
     </tr>
     <tr>
       <td rowspan="3">ACLNN_ERR_INNER_NULLPTR</td>
       <td rowspan="3">561103</td>
-      <td>y1Out或y2Out的数据类型为DT_INT32时，除尾轴满足与x1尾轴的1/8关系外，其他维度与x1不一致。</td>
+      <td>y1Out或y2Out的数据类型为INT32时，除最后一维满足与x1最后一维的1/8关系外，其他维度与x1不一致。</td>
     </tr>
     <tr>
-      <td>输入或输出的shape不满足约束条件</td>
+      <td>y2Out为无效输出时，其占位shape不为[1]。</td>
     </tr>
     <tr>
       <td>epsilon的取值不满足约束。</td>
@@ -407,6 +418,9 @@ aclnnStatus aclnnAddRmsNormDynamicQuantV2(
   - 当outputMask[1]为True时，y2Out和scale2Out为有效输出；当outputMask[1]为False时，y2Out和scale2Out为无效输出。
   - 当outputMask为空时，y1Out和scale1Out始终为有效输出。
   - 当outputMask为空时，y2Out和scale2Out在smoothScale1Optional和smoothScale2Optional均有效时为有效输出，否则为无效输出。
+  <!-- npu="A3,910b" id9 -->
+  - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：当`x1`、`x2`或`gamma`为空tensor时，接口整体早退不执行计算：`y1Out`、`y2Out`、`xOut`、`scale1Out`、`scale2Out`为无效输出，输出为空或不写入，调用方不应读取其值。
+  <!-- end id9 -->
 
 - **各产品型号支持数据类型说明**
 

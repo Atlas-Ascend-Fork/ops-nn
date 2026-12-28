@@ -75,7 +75,7 @@
 
 ## 调用说明
 
-| 调用方式   | 样例代码           | 说明                                         |
-| ---------------- | --------------------------- | --------------------------------------------------- |
+| 调用方式   | 样例代码           | 说明                                        |
+| ---------------- | --------------------------- | -------------------------------------------------- |
 | aclnn API  | [test_aclnn_foreach_asin](examples/test_aclnn_foreach_asin.cpp) | 通过[aclnnForeachAsin](docs/aclnnForeachAsin.md)接口方式调用ForeachAsin算子。 |
 | GE图模式 | -  | 通过[算子IR](op_graph/foreach_asin_proto.h)构图方式调用ForeachAsin算子。         |

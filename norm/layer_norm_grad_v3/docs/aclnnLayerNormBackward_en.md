@@ -373,10 +373,6 @@ aclnnStatus aclnnLayerNormBackward(
 
   gradOut, input, mean, rstd, weightOptional (when non-null), biasOptional (when non-null), gradInputOut (when non-null), gradWeightOut (when non-null), gradBiasOut (when non-null): the shape supports 1 to 8 dimensions.
 
-- Empty tensor support:
-
-  input supports empty tensors.
-
 - Deterministic computation:
 
   aclnnLayerNormBackward defaults to a deterministic implementation.

@@ -177,8 +177,8 @@ aclnnStatus aclnnForeachAddScalarList(
       <td>The element count of scalars is inconsistent with the number of tensors in `x`.</td>
     </tr>
     <tr>
-      <td rowspan="3">ACLNN_ERR_INNER_TILING_ERROR</td>
-      <td rowspan="3">561002</td>
+      <td rowspan="4">ACLNN_ERR_INNER_TILING_ERROR</td>
+      <td rowspan="4">561002</td>
       <td>The shapes of x and out do not satisfy the constraints.</td>
     </tr>
     <tr>

@@ -162,28 +162,30 @@ aclnnStatus aclnnForeachPowScalarList(
       <td>传入的x、scalars、out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="4">161002</td>
+      <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="7">161002</td>
       <td>x、scalars、out的数据类型不在支持的范围之内。</td>
     </tr>
-    <tr><td>out的Tensor个数小于入参`x`的Tensor个数。</td></tr>
-    <tr><td>scalars的元素个数与`x`中Tensor的个数不一致。</td></tr>
+    <tr>
+      <td>out的Tensor个数小于入参`x`的Tensor个数。</td></tr>
+    <tr>
+      <td>scalars的元素个数与`x`中Tensor的个数不一致。</td></tr>
     <tr>
       <td>x和out的数据类型不一致。</td>
     </tr>
     <tr>
-      <td rowspan="4">ACLNN_ERR_INNER_TILING_ERROR</td>
-      <td rowspan="4">561002</td>
       <td>x与out的shape不满足约束。</td>
     </tr>
     <tr>
       <td>x或out中的Tensor的数据类型不一致。</td>
     </tr>
     <tr>
-      <td>x或out中的Tensor维度超过8维。</td>
+      <td>x或out使用了私有数据格式。</td>
     </tr>
     <tr>
-      <td>scalars中元素的个数与x中Tensor的个数不相等。</td>
+      <td rowspan="1">ACLNN_ERR_INNER_TILING_ERROR</td>
+      <td rowspan="1">561002</td>
+      <td>x或out中的Tensor维度超过8维。</td>
     </tr>
   </tbody></table>
 

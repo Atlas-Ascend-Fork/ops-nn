@@ -404,7 +404,7 @@ aclnnStatus aclnnAddLayerNormQuantV2(
     <tr>
       <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
       <td rowspan="5">161002</td>
-      <td>The value of quantMode is not "static" or "dynamic".</td>
+      <td>The value of quantMode does not meet the constraints.</td>
     </tr>
     <tr>
       <td>The input data type combination is invalid. For valid data type combinations, see the constraints and description below.</td>
