@@ -30,7 +30,6 @@ __aicore__ inline void QbmmMixTensorApiKernel(GM_ADDR aGM, GM_ADDR bGM, GM_ADDR 
     using BiasType = BIAS_TYPE;
     using X2ScaleType = SCALE_TYPE;
     using OutType = C_TYPE;
-    using L0CType = typename AscendC::GetMmDstType<AType>::Type;
 
     using ProblemShape = asc::te::shape<int64_t, int64_t, int64_t, int64_t>;
     using BlockScheduler = Blaze::Gemm::Block::BlockSchedulerQuantBatchMatmulV3<ProblemShape, FULL_LOAD_MODE, aLayout,
@@ -39,6 +38,7 @@ __aicore__ inline void QbmmMixTensorApiKernel(GM_ADDR aGM, GM_ADDR bGM, GM_ADDR 
     using BlockMmad = Blaze::Gemm::Block::BlockMmad<Blaze::Gemm::MatmulWithScaleMix<FULL_LOAD_MODE>, AType, aLayout,
                                                     AscendC::Std::tuple<BType, X2ScaleType>, bLayout, OutType, cLayout,
                                                     BiasType, cLayout>;
+    using L0CType = typename BlockMmad::L0CType;
 
     using BlockEpilogue = Blaze::Epilogue::Block::BlockEpilogueDequant<OutType, BiasType, X2ScaleType, float, L0CType>;
     using MatmulKernel = Blaze::Gemm::Kernel::GemmUniversal<ProblemShape, BlockMmad, BlockEpilogue, BlockScheduler>;
@@ -119,7 +119,6 @@ __aicore__ inline void QbmmMixWithoutBatchTensorApiKernel(GM_ADDR aGM, GM_ADDR b
     using BiasType = BIAS_TYPE;
     using X2ScaleType = SCALE_TYPE;
     using OutType = C_TYPE;
-    using L0CType = typename AscendC::GetMmDstType<AType>::Type;
 
     using ProblemShape = asc::te::shape<int64_t, int64_t, int64_t, int64_t>;
     using BlockScheduler = Blaze::Gemm::Block::BlockSchedulerQuantBatchMatmulV3<ProblemShape, FULL_LOAD_MODE, aLayout,
@@ -129,6 +128,7 @@ __aicore__ inline void QbmmMixWithoutBatchTensorApiKernel(GM_ADDR aGM, GM_ADDR b
     using BlockMmad = Blaze::Gemm::Block::BlockMmad<DispatchPolicy, AType, aLayout,
                                                     AscendC::Std::tuple<BType, X2ScaleType>, bLayout, OutType, cLayout,
                                                     BiasType, cLayout>;
+    using L0CType = typename BlockMmad::L0CType;
     using BlockEpilogue = Blaze::Epilogue::Block::BlockEpilogueDequant<OutType, BiasType, X2ScaleType, float, L0CType>;
     using MatmulKernel = Blaze::Gemm::Kernel::GemmUniversal<ProblemShape, BlockMmad, BlockEpilogue, BlockScheduler>;
     using Params = typename MatmulKernel::Params;
