@@ -581,7 +581,7 @@ int main()
     std::vector<float> weightHostData = {1, 1};
     std::vector<float> rMeanHostData = {0, 0};
     std::vector<float> rVarHostData = {1, 1};
-    std::vector<float> sMeanHostData = {0, 0};
+    std::vector<float> sMeanHostData = {1.5f, 5.5f};
     std::vector<float> sVarHostData = {1, 1};
     std::vector<float> gradInHostData(8, 0);
     std::vector<float> gradWeightHostData(2, 0);
@@ -648,11 +648,12 @@ int main()
     ret = aclrtSynchronizeStream(stream);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
 
-    // 5. Check all three outputs against the supplied mean=0 and invstd=1.
-    // Per channel: dbias=sum(dy), dweight=sum(dy*x), dx=dy-(dbias+x*dweight)/4.
-    const bool dxOk = CheckOutput(gradInDeviceAddr, {-1.5f, -4.0f, -6.5f, -9.0f, -127.5f, -158.0f, -188.5f, -219.0f},
-                                  "dx");
-    const bool weightOk = CheckOutput(gradWeightDeviceAddr, {14.0f, 126.0f}, "dweight");
+    // 5. Check all three outputs against the supplied channel means and invstd=1.
+    // Per channel: dbias=sum(dy), dweight=sum(dy*(x-saveMean)),
+    // dx=(4*dy-dbias-(x-saveMean)*dweight)/4.
+    const bool dxOk = CheckOutput(gradInDeviceAddr,
+                                  {0.375f, 0.125f, -0.125f, -0.375f, 0.375f, 0.125f, -0.125f, -0.375f}, "dx");
+    const bool weightOk = CheckOutput(gradWeightDeviceAddr, {5.0f, 5.0f}, "dweight");
     const bool biasOk = CheckOutput(gradBiasDeviceAddr, {6.0f, 22.0f}, "dbias");
 
     // 6. 释放aclTensor和aclScalar，需要根据具体API的接口定义修改
