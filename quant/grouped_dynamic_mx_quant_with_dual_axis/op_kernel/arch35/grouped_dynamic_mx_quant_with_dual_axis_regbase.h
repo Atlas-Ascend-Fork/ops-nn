@@ -147,6 +147,8 @@ private:
     __aicore__ inline void CopyOutScale2(int64_t groupId, int64_t groupStart, int64_t groupEnd, int64_t rowBlockIdx,
                                          int64_t colStart, int64_t calcCol);
 
+    __aicore__ inline void CopyOutEmptyScale2(int64_t groupId, int64_t groupStart);
+
     __aicore__ inline void CopyOutY1(int64_t rowStart, int64_t rowEnd, int64_t colStart, int64_t colEnd);
 
     __aicore__ inline void CopyOutY2(int64_t rowStart, int64_t rowEnd, int64_t colStart, int64_t colEnd);
@@ -257,6 +259,12 @@ __aicore__ inline void GroupedDynamicMxQuantWithDualAxisBase<XType, YType, round
         int64_t groupEnd = groupIndexGm_.GetValue(groupId);
         int64_t groupRows = groupEnd - groupStart;
         if (groupRows <= 0) {
+            // Every group owns one reserved y2_scale row, including empty groups.
+            // Let one core initialize the complete row so the output never depends
+            // on allocator contents from a previous invocation.
+            if (blockIdx_ == (groupId % usedCoreNum_)) {
+                CopyOutEmptyScale2(groupId, groupStart);
+            }
             continue;
         }
 
@@ -284,6 +292,18 @@ __aicore__ inline void GroupedDynamicMxQuantWithDualAxisBase<XType, YType, round
 {
     CopyIn(rowStart, rowEnd, colStart, colEnd);
     LocalTensor<XType> xLocal = inQueue_.template DeQue<XType>();
+    int64_t calcRow = rowEnd - rowStart;
+    int64_t calcCol = colEnd - colStart;
+    if (calcRow < rowBlockSize_ || calcCol < colBlockSize_) {
+        // Zero padded tail rows and the full-width vector-load slack past the last
+        // valid row after MTE2->V synchronization so vector loads never race with
+        // DataCopyPad or read uninitialized UB tail elements.
+        int64_t validElements = calcRow * calcCol;
+        int64_t requiredElements = (rowBlockSize_ - 1) * calcCol + colBlockSize_;
+        int64_t paddedElementCount = requiredElements - validElements;
+        Duplicate<XType>(xLocal[validElements], 0, static_cast<int32_t>(paddedElementCount));
+        PipeBarrier<PIPE_V>();
+    }
     int64_t regRowEnd = rowStart + rowBlockSize_;
     ComputeDualAxisMxMaxAndY1(rowStart, regRowEnd, colStart, colEnd, xLocal);
     ComputeY2(rowStart, regRowEnd, colStart, colEnd, xLocal);
@@ -301,11 +321,6 @@ __aicore__ inline void GroupedDynamicMxQuantWithDualAxisBase<XType, YType, round
     int64_t calcRow = rowEnd - rowStart;
     int64_t calcCol = colEnd - colStart;
     LocalTensor<XType> xLocal = inQueue_.template AllocTensor<XType>();
-    if (calcRow < rowBlockSize_) {
-        int64_t paddingStart = calcRow * calcCol;
-        int64_t paddedElementCount = (rowBlockSize_ - calcRow) * calcCol;
-        Duplicate<XType>(xLocal[paddingStart], 0, static_cast<int32_t>(paddedElementCount));
-    }
 
     DataCopyExtParams copyParams = {0, 0, 0, 0, 0};
     DataCopyPadExtParams<XType> padParams = {false, 0, 0, 0};
@@ -345,6 +360,31 @@ GroupedDynamicMxQuantWithDualAxisBase<XType, YType, roundMode, scaleAlg>::Comput
 }
 
 template <typename XType, typename YType, AscendC::RoundMode roundMode, uint64_t scaleAlg>
+__aicore__ inline void GroupedDynamicMxQuantWithDualAxisBase<XType, YType, roundMode, scaleAlg>::CopyOutEmptyScale2(
+    int64_t groupId, int64_t groupStart)
+{
+    LocalTensor<uint8_t> scale2Local = y2ScaleOutQueue_.template AllocTensor<uint8_t>();
+    int64_t zeroCols = Min(colBlockSize_, n_);
+    Duplicate<uint8_t>(scale2Local, static_cast<uint8_t>(0), static_cast<int32_t>(zeroCols * SCALE2_ROW_SLOT_COUNT));
+    y2ScaleOutQueue_.template EnQue(scale2Local);
+    scale2Local = y2ScaleOutQueue_.template DeQue<uint8_t>();
+
+    DataCopyExtParams copyParams = {0, 0, 0, 0, 0};
+    copyParams.blockCount = 1;
+    copyParams.srcStride = 0;
+    copyParams.dstStride = 0;
+
+    int64_t scale2Row = groupStart / DOUBLE_MX_BLOCK_SIZE + groupId;
+    for (int64_t colStart = 0; colStart < n_; colStart += colBlockSize_) {
+        int64_t calcCol = Min(colStart + colBlockSize_, n_) - colStart;
+        copyParams.blockLen = static_cast<uint32_t>(calcCol * SCALE2_ROW_SLOT_COUNT * sizeof(uint8_t));
+        int64_t scale2Offset = (scale2Row * n_ + colStart) * SCALE2_ROW_SLOT_COUNT;
+        DataCopyPad(y2ScaleGm_[scale2Offset], scale2Local, copyParams);
+    }
+    y2ScaleOutQueue_.FreeTensor(scale2Local);
+}
+
+template <typename XType, typename YType, AscendC::RoundMode roundMode, uint64_t scaleAlg>
 __aicore__ inline void GroupedDynamicMxQuantWithDualAxisBase<XType, YType, roundMode, scaleAlg>::ComputeY2(
     int64_t rowStart, int64_t rowEnd, int64_t colStart, int64_t colEnd, LocalTensor<XType>& xLocal)
 {
@@ -361,6 +401,13 @@ __aicore__ inline void GroupedDynamicMxQuantWithDualAxisBase<XType, YType, round
     uint16_t calcRows = static_cast<uint16_t>(calcRow);
     uint16_t calcCols = static_cast<uint16_t>(calcCol);
     ComputeScale2ByReg(calcCols, scale2MaxExpAddr, scale2Addr);
+    if (calcCol < colBlockSize_) {
+        int64_t validScale2Count = SCALE2_ROW_SLOT_COUNT * calcCol;
+        int64_t tailPadCount = static_cast<int64_t>(REG_VF_LEN_B16 - REG_VF_LEN_FP32);
+        Duplicate<uint16_t>(scale2MaxExpLocal[validScale2Count], static_cast<uint16_t>(0),
+                            static_cast<int32_t>(tailPadCount));
+        PipeBarrier<PIPE_V>();
+    }
     auto scale2ReciprocalAddr = scale2MaxExpAddr;
     ComputeY2DataByReg(calcRows, calcCols, xAddr, scale2ReciprocalAddr, y2Addr);
 
