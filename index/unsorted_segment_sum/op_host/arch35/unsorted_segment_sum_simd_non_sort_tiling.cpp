@@ -29,14 +29,24 @@ static constexpr uint64_t SIMD_RESERVED_SIZE = 8192;
 static constexpr uint64_t UB_MIN_FACTOR = 2048;
 static constexpr uint64_t OFFSET_TYPESIZE = 8;              // int64_t offset for ScatterDataCopy
 static constexpr uint64_t SCATTER_OFFSET_NUM_LIMIT = 65535; // uint16_t offsetNum upper bound
+static constexpr uint64_t ARCH92_SCATTER_MIN_INNER_BYTES = 32;
+static constexpr uint64_t ARCH92_SCATTER_MIN_OUTPUT_SEGMENTS = 800;
 
 static const std::set<ge::DataType> setAtomicNotSupport = {ge::DT_UINT32, ge::DT_INT64, ge::DT_UINT64};
 
 bool UnsortedSegmentSumSimdNonSortTiling::IsCapable()
 {
-    if (innerDim_ * valueTypeBytes_ >= LAST_DIM_SIMD_COND &&
-        setAtomicNotSupport.find(dataType_) == setAtomicNotSupport.end()) {
-        return true;
+    if (setAtomicNotSupport.find(dataType_) == setAtomicNotSupport.end()) {
+        if (innerDim_ * valueTypeBytes_ >= LAST_DIM_SIMD_COND) {
+            return true;
+        }
+        // Empirical arch92 ScatterDataCopy applicability bounds: small inner bytes make fixed copy/offset/atomic
+        // overhead dominate, and too few output segments increase scatter atomic contention. These are not
+        // general hardware API constants.
+        if (IsArch92Platform() && innerDim_ * valueTypeBytes_ >= ARCH92_SCATTER_MIN_INNER_BYTES &&
+            outputOuterDim_ >= ARCH92_SCATTER_MIN_OUTPUT_SEGMENTS) {
+            return true;
+        }
     }
     return false;
 }
