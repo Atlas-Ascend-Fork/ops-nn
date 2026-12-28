@@ -276,7 +276,7 @@ aclnnStatus aclnnEmbeddingDenseBackward(
 <!-- npu="A3,910b" id9 -->
 - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>:
   - When the parameter shape exceeds the following limits, the output cannot guarantee high precision. If deterministic computation is enabled, high performance also cannot be guaranteed.
-    - After grad is coalesced into a two-dimensional shape, the first dimension exceeds INT32_MAX (2147483647).
+    - After grad is coalesced into a two-dimensional shape, the first dimension exceeds INT32_MAX (2147483647). In this case the API may still return success, but the result is not guaranteed to be correct, so do not rely on the error code for protection. Callers should reject such input up front, or, when scaleGradByFreq is false, split grad along the first dimension into segments no larger than INT32_MAX, invoke the API for each segment, and add the segment outputs (when scaleGradByFreq is true each segment is scaled by its local word frequency, so summing the segment outputs is incorrect; keep the unscaled sums and apply the global frequency scaling once)
     - numWeights exceeds INT32_MAX (2147483647).
   - When the dimension of indices after concatenation exceeds INT32_INF (2139095040), high performance cannot be guaranteed.
 

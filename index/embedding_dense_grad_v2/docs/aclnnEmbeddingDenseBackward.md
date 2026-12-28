@@ -277,7 +277,7 @@ aclnnStatus aclnnEmbeddingDenseBackward(
 <!-- npu="A3,910b" id9 -->
 - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：
   - 在参数shape超过以下限制时，输出无法保证高精度，若开启了确定性计算，也无法保证高性能
-    - grad合轴成二维shape后，第一个维度超过INT32_MAX(2147483647)
+    - grad合轴成二维shape后，第一个维度超过INT32_MAX(2147483647)。此时接口可能仍返回成功，但结果不保证正确，不能依赖错误码做防护。建议调用方在入口处拒绝该输入；或在scaleGradByFreq为false时按首维切分为多段（每段不超过INT32_MAX）分别调用后累加各段输出（scaleGradByFreq为true时各段按局部词频缩放，直接累加结果错误，需保留未缩放的累加和后再按全局词频统一缩放）
     - numWeights超过INT32_MAX(2147483647)
   - indices合轴后维度超过INT32_INF(2139095040)时，无法保证高性能
 
