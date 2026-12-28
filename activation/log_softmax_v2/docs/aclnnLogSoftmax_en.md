@@ -164,14 +164,20 @@ aclnnStatus aclnnLogSoftmax(
       <td>self or out is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="3">161002</td>
+      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="5">161002</td>
     </tr>
     <tr>
       <td>dim is not within the dimension range of self.</td>
     </tr>
     <tr>
       <td>The dtype of self or out is not a supported data type.</td>
+    </tr>
+    <tr>
+      <td>The data type of self or out cannot be converted to the target type.</td>
+    </tr>
+    <tr>
+      <td>The shapes of self and out are inconsistent.</td>
     </tr>
   </tbody></table>
 
@@ -225,7 +231,7 @@ aclnnStatus aclnnLogSoftmax(
 
 <!-- npu="950" id8 -->
 - Batch consistency:
-  - <term>Ascend 950PR&950DT products</term>: Batch consistency is disabled by default and can be enabled by calling aclrtSetSysParamOpt(ACL_OPT_DETERMINISTIC, 3). After batch consistency is enabled, the computation results on non-reduction axes are independent of the batch size and position; reduction axes do not support batch consistency. Enabling batch consistency may degrade performance.
+  - <term>Ascend 950PR&950DT products</term>: Batch consistency is disabled by default and can be enabled by calling aclrtCtxSetSysParamOpt(ACL_OPT_DETERMINISTIC, 3). After batch consistency is enabled, the computation results on non-reduction axes are independent of the batch size and position; reduction axes do not support batch consistency. Enabling batch consistency may degrade performance.
 <!-- end id8 -->
 
 ## Example

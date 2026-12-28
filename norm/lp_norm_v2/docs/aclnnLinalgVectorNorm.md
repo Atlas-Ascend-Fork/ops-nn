@@ -271,7 +271,7 @@ aclnnStatus aclnnLinalgVectorNorm(
 
 <!-- npu="950,960" id9 -->
 - Batch一致性说明：
-  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：默认非Batch一致性实现，支持通过aclrtSetSysParamOpt(ACL_OPT_DETERMINISTIC, 3)开启Batch一致性。开启后，非归约轴的计算结果与所在批次大小、位置无关；归约轴不支持Batch一致性。开启Batch一致性后，性能可能存在劣化。
+  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：默认非Batch一致性实现，支持通过aclrtCtxSetSysParamOpt(ACL_OPT_DETERMINISTIC, 3)开启Batch一致性。开启后，非归约轴的计算结果与所在批次大小、位置无关；归约轴不支持Batch一致性。开启Batch一致性后，性能可能存在劣化。
 <!-- end id9 -->
 
 - 参数`self`、`dtype`、`out`支持的数据类型组合：

@@ -290,7 +290,7 @@ aclnnStatus aclnnNorm(
 
 <!-- npu="950,960" id9 -->
 - Batch consistency:
-  - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: Defaults to a non-Batch-consistency implementation. Batch consistency can be enabled through aclrtSetSysParamOpt(ACL_OPT_DETERMINISTIC, 3). After it is enabled, the computation results of non-reduction axes are independent of the batch size and position; reduction axes do not support Batch consistency. Enabling Batch consistency may degrade performance.
+  - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: Defaults to a non-Batch-consistency implementation. Batch consistency can be enabled through aclrtCtxSetSysParamOpt(ACL_OPT_DETERMINISTIC, 3). After it is enabled, the computation results of non-reduction axes are independent of the batch size and position; reduction axes do not support Batch consistency. Enabling Batch consistency may degrade performance.
 <!-- end id9 -->
 
 ## Example

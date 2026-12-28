@@ -165,18 +165,21 @@ aclnnStatus aclnnLogSoftmax(
       <td>传入的self、out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="4">161002</td>
+      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="5">161002</td>
       <td>dim值不在self维度范围内。</td>
     </tr>
         <tr>
       <td>self和out的dtype不是支持的数据类型。</td>
     </tr>
       <tr>
-        <td>self或out的shape超过8维。</td>
+        <td>self或out的数据类型无法转换为目标类型。</td>
       </tr>
       <tr>
-        <td>self或out的数据格式不在支持的范围之内。</td>
+        <td>self与out的shape不一致。</td>
+      </tr>
+      <tr>
+        <td>self或out的shape超过8维。</td>
       </tr>
   </tbody></table>
 
@@ -230,7 +233,7 @@ aclnnStatus aclnnLogSoftmax(
 
 <!-- npu="950,960" id8 -->
 - Batch一致性说明：
-  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：默认非Batch一致性实现，支持通过aclrtSetSysParamOpt(ACL_OPT_DETERMINISTIC, 3)开启Batch一致性。开启后，非归约轴的计算结果与所在批次大小、位置无关；归约轴不支持Batch一致性。开启Batch一致性后，性能可能存在劣化。
+  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：默认非Batch一致性实现，支持通过aclrtCtxSetSysParamOpt(ACL_OPT_DETERMINISTIC, 3)开启Batch一致性。开启后，非归约轴的计算结果与所在批次大小、位置无关；归约轴不支持Batch一致性。开启Batch一致性后，性能可能存在劣化。
 <!-- end id8 -->
 
 ## 调用示例

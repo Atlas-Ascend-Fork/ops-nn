@@ -186,7 +186,7 @@ aclnnStatus aclnnLogSoftmaxBackward(
       <td>output不是支持的数据类型。</td>
     </tr>
       <tr>
-        <td>gradOutput、output或out的数据格式不在支持的范围之内。</td>
+        <td>gradOutput与output的数据类型不一致。</td>
       </tr>
         <tr>
           <td>gradOutput或output的shape超过8维。</td>
