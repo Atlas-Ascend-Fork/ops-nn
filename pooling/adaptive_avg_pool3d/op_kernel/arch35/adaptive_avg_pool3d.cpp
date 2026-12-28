@@ -9,17 +9,17 @@
  */
 
 /*!
- * \file adaptive_avg_pool3d_apt.cpp
+ * \file adaptive_avg_pool3d.cpp
  * \brief
  */
 
 #include "kernel_operator.h"
 #include "kernel_tiling/kernel_tiling.h"
-#include "../adaptive_pool3d_common/arch35/adaptive_avg_pool3d_big_kernel.h"
-#include "../adaptive_pool3d_common/arch35/adaptive_avg_pool3d_simt.h"
-#include "../adaptive_pool3d_common/arch35/adaptive_avg_pool3d_parall_pool.h"
-#include "../adaptive_pool3d_common/arch35/adaptive_avg_pool3d_gather_trans.h"
-#include "../adaptive_pool3d_common/arch35/adaptive_pool3d_tiling_struct.h"
+#include "../../adaptive_pool3d_common/arch35/adaptive_avg_pool3d_big_kernel.h"
+#include "../../adaptive_pool3d_common/arch35/adaptive_avg_pool3d_simt.h"
+#include "../../adaptive_pool3d_common/arch35/adaptive_avg_pool3d_parall_pool.h"
+#include "../../adaptive_pool3d_common/arch35/adaptive_avg_pool3d_gather_trans.h"
+#include "../../adaptive_pool3d_common/arch35/adaptive_pool3d_tiling_struct.h"
 
 template <uint64_t TEMPLATE_MODE, uint64_t DYTPE_MODE, uint64_t MULTI_MODE, uint64_t FORMAT_MODE>
 __global__ __aicore__ void adaptive_avg_pool3d(GM_ADDR x, GM_ADDR y, GM_ADDR workspace, GM_ADDR tiling)

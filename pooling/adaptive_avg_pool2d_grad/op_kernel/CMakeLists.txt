@@ -9,7 +9,7 @@
  # ----------------------------------------------------------------------------
  add_kernel_sources(
  	     KERNEL_SRC arch35/adaptive_avg_pool2d_grad.cpp
- 	     COMPUTE_UNITS DAV_3510 DAV_9201 DAV_9202
+ 	     COMPUTE_UNITS dav_3510 dav_9201 dav_9202
  	     SIMPLIFIED_KEY 0
  	     AUTO_SYNC false
  	)

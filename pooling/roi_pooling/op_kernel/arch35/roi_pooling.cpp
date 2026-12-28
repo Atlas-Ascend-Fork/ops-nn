@@ -9,10 +9,10 @@
  */
 
 /*!
- * \file roi_pooling_apt.cpp
+ * \file roi_pooling.cpp
  * \brief kernel entry for roi_pooling
  */
-#include "arch35/roi_pooling_simt.h"
+#include "roi_pooling_simt.h"
 
 template <uint32_t schMode>
 __global__ __aicore__ void roi_pooling(GM_ADDR x, GM_ADDR rois, GM_ADDR roi_actual_num, GM_ADDR y, GM_ADDR workspace,

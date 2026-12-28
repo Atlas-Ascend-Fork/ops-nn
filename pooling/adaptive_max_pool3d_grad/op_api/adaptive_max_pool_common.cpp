@@ -26,6 +26,7 @@
 #include "opdev/framework_op.h"
 #include "pooling/pool_3d_common/op_api/pool_3d_util.h"
 #include "adaptive_max_pool_common.h"
+#include "op_common/op_host/util/op_const_def.h"
 using namespace op;
 
 namespace AdaptiveMaxPoolCommon {
@@ -62,7 +63,7 @@ const std::initializer_list<op::DataType> GetDtypeSupportListBySocVersion()
         return GRAD_DTYPE_SUPPORT_LIST;
     }
     // ASCEND910_93/ASCEND910B 均对应 DAV_2201
-    if (npuArch == NpuArch::DAV_2201) {
+    if (npuArch == Ops::Base::DAV_2201) {
         return GRAD_DTYPE_SUPPORT_LIST;
     }
     return NULL_DTYPE_SUPPORT_LIST;

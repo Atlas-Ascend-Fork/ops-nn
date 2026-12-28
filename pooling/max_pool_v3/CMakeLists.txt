@@ -8,7 +8,20 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------
 # 设置算子定义时支持的芯片类型
-set(SUPPORT_COMPUTE_UNIT "DAV_3510" "mc62" "DAV_9201" "DAV_9202" "ascend5162")
+set(SUPPORT_COMPUTE_UNIT "dav_3510" "mc62" "dav_9201" "dav_9202" "ascend5162")
 # 设置每种芯片类型对应的tiling文件目录，即采用op_host目录下哪个文件夹下的tiling文件编译
 set(SUPPORT_TILING_DIR "arch35" "arch35" "arch35" "arch35" "arch35")
 add_modules_sources(HOSTNAME ${OPHOST_NAME} MODE PRIVATE DIR ${CMAKE_CURRENT_SOURCE_DIR} COMPUTE_UNIT ${SUPPORT_COMPUTE_UNIT} TILING_DIR ${SUPPORT_TILING_DIR} OPTYPE max_pool_v3 ACLNNTYPE aclnn_exclude DISABLE_IN_OPP TRUE DEPENDENCIES max_pool3d_with_argmax_v2 pool_utils)
+
+add_kernel_sources(
+    KERNEL_SRC arch35/max_pool_v3.cpp
+    COMPUTE_UNITS dav_3510 mc62 dav_9201 dav_9202
+    AUTO_SYNC false
+    OPTIONS "--cce-no-dcache-flush"
+)
+
+add_kernel_sources(
+    KERNEL_SRC arch35/max_pool_v3.cpp
+    COMPUTE_UNITS ascend5162
+    AUTO_SYNC false
+)

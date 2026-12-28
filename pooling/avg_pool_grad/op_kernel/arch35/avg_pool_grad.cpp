@@ -12,11 +12,11 @@
  * \file avg_pool_v2_grad.cpp
  * \brief
  */
-#include "../avg_pool_v2_grad/arch35/avg_pool_v2_grad_simt.h"
-#include "../avg_pool_v2_grad/arch35/avg_pool_v2_grad_nhwc_kernel.h"
-#include "../avg_pool_v2_grad/arch35/avg_pool_v2_grad_nchw_kernel.h"
-#include "../avg_pool_v2_grad/arch35/avg_pool_v2_grad_tiling_data.h"
-#include "../avg_pool_v2_grad/arch35/avg_pool_v2_grad_tiling_key.h"
+#include "../../avg_pool_v2_grad/arch35/avg_pool_v2_grad_simt.h"
+#include "../../avg_pool_v2_grad/arch35/avg_pool_v2_grad_nhwc_kernel.h"
+#include "../../avg_pool_v2_grad/arch35/avg_pool_v2_grad_nchw_kernel.h"
+#include "../../avg_pool_v2_grad/arch35/avg_pool_v2_grad_tiling_data.h"
+#include "../../avg_pool_v2_grad/arch35/avg_pool_v2_grad_tiling_key.h"
 using namespace AscendC;
 using namespace AvgPoolV2Grad;
 using namespace AvgPoolV2GradNHWCNameSpace;

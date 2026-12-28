@@ -9,3 +9,9 @@
 # ----------------------------------------------------------------------------
 
 add_modules_sources(HOSTNAME ${OPHOST_NAME} MODE PRIVATE DIR ${CMAKE_CURRENT_SOURCE_DIR} OPTYPE adaptive_max_pool3d_grad ACLNNTYPE aclnn_exclude DEPENDENCIES max_pool3d_grad_with_argmax max_pool_grad_with_argmax_v3 pool_3d_common pool_utils)
+
+add_kernel_sources(
+    KERNEL_SRC adaptive_max_pool3d_grad.cpp
+    COMPUTE_UNITS dav_3510 dav_9201 dav_9202
+    AUTO_SYNC false
+)

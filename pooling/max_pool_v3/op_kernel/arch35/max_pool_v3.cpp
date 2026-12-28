@@ -14,14 +14,14 @@
 
 #include <cstdint>
 #include "kernel_operator.h"
-#include "arch35/max_pool_v3_big_kernel.h"
-#include "arch35/max_pool_v3_small_kernel.h"
-#include "arch35/max_pool_v3_small_kernel_pad.h"
-#include "arch35/max_pool_v3_nhwc_big_kernel.h"
-#include "arch35/max_pool_v3_nhwc_small_kernel.h"
-#include "arch35/max_pool_v3_nhwc_small_kernel_pad.h"
+#include "max_pool_v3_big_kernel.h"
+#include "max_pool_v3_small_kernel.h"
+#include "max_pool_v3_small_kernel_pad.h"
+#include "max_pool_v3_nhwc_big_kernel.h"
+#include "max_pool_v3_nhwc_small_kernel.h"
+#include "max_pool_v3_nhwc_small_kernel_pad.h"
 #if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 5162)
-#include "arch51/max_pool_v3_small_kernel_dma.h"
+#include "../arch51/max_pool_v3_small_kernel_dma.h"
 #endif
 
 #define BIG_KERNEL_FORMAT_NCHW 311110
