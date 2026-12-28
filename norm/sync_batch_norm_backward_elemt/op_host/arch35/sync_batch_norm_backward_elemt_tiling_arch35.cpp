@@ -163,7 +163,7 @@ ge::graphStatus SyncBatchNormBackwardElemtTiling::RunTiling()
     OP_CHECK_NULL_WITH_CONTEXT(tilingContext, tiling);
     ge::graphStatus res = ge::GRAPH_FAILED;
     if (this->outputDtype == ge::DT_FLOAT16) {
-        if (this->meanDtype == DT_FLOAT) {
+        if (this->meanDtype == ge::DT_FLOAT) {
             res = elewiseBaseTiling.DoTiling<SyncBatchNormBackwardElemtDag<half, float>::OpDag>(tiling->baseTiling);
         } else {
             res = elewiseBaseTiling.DoTiling<SyncBatchNormBackwardElemtDag<half, half>::OpDag>(tiling->baseTiling);

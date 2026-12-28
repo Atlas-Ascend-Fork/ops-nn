@@ -88,9 +88,9 @@ static graphStatus InferDataType4AddRmsNormCast(gert::InferDataTypeContext* cont
         return ge::GRAPH_FAILED;
     }
     OP_LOGD(context, "Begin to do InferDataType4AddRmsNormCast");
-    context->SetOutputDataType(IDX_0, DT_FLOAT);
+    context->SetOutputDataType(IDX_0, ge::DT_FLOAT);
     context->SetOutputDataType(IDX_1, context->GetInputDataType(IDX_0));
-    context->SetOutputDataType(IDX_2, DT_FLOAT);
+    context->SetOutputDataType(IDX_2, ge::DT_FLOAT);
     context->SetOutputDataType(IDX_3, context->GetInputDataType(IDX_0));
     OP_LOGD(context, "End to do InferDataType4AddRmsNormCast");
     return GRAPH_SUCCESS;

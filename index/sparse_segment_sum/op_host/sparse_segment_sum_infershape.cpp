@@ -253,7 +253,7 @@ static ge::graphStatus InferShapeForSparseSegmentSum(gert::InferShapeContext* co
         const int64_t segment_ShapeSize = segment_ids_shape->GetShapeSize();
         const gert::Tensor* segment_ids_tensor = context->GetInputTensor(kInputIndex2);
         OPS_CHECK_NULL_WITH_CONTEXT(context, segment_ids_tensor);
-        if (segment_ids_tensor->GetDataType() == DT_INT32) {
+        if (segment_ids_tensor->GetDataType() == ge::DT_INT32) {
             auto max_segment_id = (segment_ids_tensor->GetData<int32_t>())[segment_ShapeSize - 1];
             dims_0_shape.SetDim(kOutputIndex0, (max_segment_id + 1));
         } else {

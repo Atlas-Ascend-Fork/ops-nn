@@ -179,11 +179,11 @@ static graphStatus InferDataType4AddLayerNormQuant(gert::InferDataTypeContext* c
 {
     OP_LOGD(context, "Begin to do InferDataType4AddLayerNormQuant");
 
-    context->SetOutputDataType(Y1_IDX, DT_INT8);
-    context->SetOutputDataType(Y2_IDX, DT_INT8);
+    context->SetOutputDataType(Y1_IDX, ge::DT_INT8);
+    context->SetOutputDataType(Y2_IDX, ge::DT_INT8);
     context->SetOutputDataType(X_IDX, context->GetInputDataType(X1_IDX));
-    context->SetOutputDataType(OUT_SCALE1_IDX, DT_FLOAT);
-    context->SetOutputDataType(OUT_SCALE2_IDX, DT_FLOAT);
+    context->SetOutputDataType(OUT_SCALE1_IDX, ge::DT_FLOAT);
+    context->SetOutputDataType(OUT_SCALE2_IDX, ge::DT_FLOAT);
 
     OP_LOGD(context, "End to do InferDataType4AddLayerNormQuant");
     return GRAPH_SUCCESS;

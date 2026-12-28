@@ -39,8 +39,8 @@ using namespace Ops::Base;
 
 namespace ops {
 
-static const std::initializer_list<ge::DataType> OUT_TYPE_LIST = {DT_FLOAT4_E2M1, DT_FLOAT4_E1M2, DT_FLOAT8_E4M3FN,
-                                                                  DT_FLOAT8_E5M2};
+static const std::initializer_list<ge::DataType> OUT_TYPE_LIST = {ge::DT_FLOAT4_E2M1, ge::DT_FLOAT4_E1M2,
+                                                                  ge::DT_FLOAT8_E4M3FN, ge::DT_FLOAT8_E5M2};
 
 static ge::graphStatus InferShape4AddRmsNormDynamicMxQuant(gert::InferShapeContext* context)
 {

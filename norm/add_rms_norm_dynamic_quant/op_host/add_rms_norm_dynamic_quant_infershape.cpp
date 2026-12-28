@@ -39,8 +39,8 @@ using namespace ge;
 using namespace Ops::Base;
 
 namespace ops {
-static const std::initializer_list<ge::DataType> OUT_TYPE_LIST = {DT_INT8, DT_HIFLOAT8, DT_FLOAT8_E5M2,
-                                                                  DT_FLOAT8_E4M3FN, DT_INT4};
+static const std::initializer_list<ge::DataType> OUT_TYPE_LIST = {ge::DT_INT8, ge::DT_HIFLOAT8, ge::DT_FLOAT8_E5M2,
+                                                                  ge::DT_FLOAT8_E4M3FN, ge::DT_INT4};
 static bool InferReduceShape(const gert::Shape* xShape, const gert::Shape* gammaShape, gert::Shape* reduceShape)
 {
     size_t gammaDimNum = gammaShape->GetDimNum();
@@ -223,8 +223,8 @@ static graphStatus InferDataType4AddRmsNormDynamicQuant(gert::InferDataTypeConte
     context->SetOutputDataType(Y1_IDX, yDtype);
     context->SetOutputDataType(Y2_IDX, yDtype);
     context->SetOutputDataType(X_IDX, context->GetInputDataType(X1_IDX));
-    context->SetOutputDataType(OUT_SCALE1_IDX, DT_FLOAT);
-    context->SetOutputDataType(OUT_SCALE2_IDX, DT_FLOAT);
+    context->SetOutputDataType(OUT_SCALE1_IDX, ge::DT_FLOAT);
+    context->SetOutputDataType(OUT_SCALE2_IDX, ge::DT_FLOAT);
     OP_LOGD(context, "End to do InferDataType4AddRmsNormDynamicQuant");
     return GRAPH_SUCCESS;
 }

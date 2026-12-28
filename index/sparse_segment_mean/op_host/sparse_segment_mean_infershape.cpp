@@ -322,7 +322,7 @@ static ge::graphStatus InferShapeForSparseSegmentMean(gert::InferShapeContext* c
     if (canGetSegmentIds) {
         const int64_t segmentShapeSize = segmentIdsShape->GetShapeSize();
         OPS_CHECK_NULL_WITH_CONTEXT(context, segmentIdsTensor);
-        if (segmentIdsTensor->GetDataType() == DT_INT32) {
+        if (segmentIdsTensor->GetDataType() == ge::DT_INT32) {
             auto maxSegmentId = (segmentIdsTensor->GetData<int32_t>())[segmentShapeSize - 1];
             dim0Shape.SetDim(kOutputIndex0, maxSegmentId + 1);
         } else {

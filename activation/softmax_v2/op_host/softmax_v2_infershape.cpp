@@ -45,10 +45,10 @@ static graphStatus InferDtype4SoftmaxV2(gert::InferDataTypeContext* context)
     bool need_half_to_float = false;
     if (attrs->GetAttrNum() == IR_ATTR_NUM_TWO) {
         const bool* half_to_float = attrs->GetAttrPointer<bool>(1);
-        need_half_to_float = half_to_float != nullptr && *half_to_float && input_dtype == DT_FLOAT16;
+        need_half_to_float = half_to_float != nullptr && *half_to_float && input_dtype == ge::DT_FLOAT16;
     }
 
-    DataType output_dtype = need_half_to_float ? DT_FLOAT : input_dtype;
+    DataType output_dtype = need_half_to_float ? ge::DT_FLOAT : input_dtype;
     context->SetOutputDataType(0, output_dtype);
 
     OP_LOGD(context->GetNodeName(), "set output dtype: %s", ToString(output_dtype).c_str());

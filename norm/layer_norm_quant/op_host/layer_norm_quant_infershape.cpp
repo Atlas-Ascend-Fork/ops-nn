@@ -91,8 +91,8 @@ static graphStatus InferShape4LayerNormQuant(gert::InferShapeContext* context)
 static graphStatus InferDataType4LayerNormQuant(gert::InferDataTypeContext* context)
 {
     OP_LOGD(context, "Begin to do InferDataType4LayerNormQuant");
-    context->SetOutputDataType(OUTPUT_RESULT_IDX, DT_INT8);
-    context->SetOutputDataType(OUTPUT_SCALE_OUT_IDX, DT_FLOAT);
+    context->SetOutputDataType(OUTPUT_RESULT_IDX, ge::DT_INT8);
+    context->SetOutputDataType(OUTPUT_SCALE_OUT_IDX, ge::DT_FLOAT);
     OP_LOGD(context, "End to do InferDataType4LayerNormQuant");
     return GRAPH_SUCCESS;
 }

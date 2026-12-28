@@ -123,3 +123,42 @@ TEST_F(AddLayerNormQuant, AddLayerNormQuant_infershape_case_unknown_rank)
         EXPECT_EQ(context->GetOutputShape(4)->GetDim(0), -2);
     }
 }
+
+TEST_F(AddLayerNormQuant, AddLayerNormQuant_inferdatatype_case)
+{
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl("AddLayerNormQuant"), nullptr);
+    auto data_type_func = gert::OpImplRegistry::GetInstance().GetOpImpl("AddLayerNormQuant")->infer_datatype;
+
+    if (data_type_func != nullptr) {
+        ge::DataType input_ref = ge::DT_FLOAT16;
+        ge::DataType out_ref = ge::DT_MAX;
+        auto holder = gert::InferDataTypeContextFaker()
+                          .IrInputNum(7)
+                          .NodeIoNum(7, 5)
+                          .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(1, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(3, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(4, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(5, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(6, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(0, ge::DT_MAX, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(1, ge::DT_MAX, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(2, ge::DT_MAX, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(3, ge::DT_MAX, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(4, ge::DT_MAX, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .InputDataTypes(
+                              {&input_ref, &input_ref, &input_ref, &input_ref, &input_ref, &input_ref, &input_ref})
+                          .OutputDataTypes({&out_ref, &out_ref, &out_ref, &out_ref, &out_ref})
+                          .Build();
+
+        auto context = holder.GetContext<gert::InferDataTypeContext>();
+        EXPECT_EQ(data_type_func(context), ge::GRAPH_SUCCESS);
+
+        EXPECT_EQ(context->GetOutputDataType(0), ge::DT_INT8);
+        EXPECT_EQ(context->GetOutputDataType(1), ge::DT_INT8);
+        EXPECT_EQ(context->GetOutputDataType(2), ge::DT_FLOAT16);
+        EXPECT_EQ(context->GetOutputDataType(3), ge::DT_FLOAT);
+        EXPECT_EQ(context->GetOutputDataType(4), ge::DT_FLOAT);
+    }
+}

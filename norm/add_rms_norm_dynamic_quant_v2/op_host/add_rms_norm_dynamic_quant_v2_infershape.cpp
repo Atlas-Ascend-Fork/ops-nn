@@ -252,17 +252,17 @@ static graphStatus InferDataType4AddRmsNormDynamicQuantV2(gert::InferDataTypeCon
     if (dstDtype != nullptr) {
         outDtype = static_cast<ge::DataType>(*dstDtype);
     }
-    OP_CHECK_IF(outDtype != DT_INT8 && outDtype != DT_INT4 && outDtype != DT_HIFLOAT8 && outDtype != DT_FLOAT8_E5M2 &&
-                    outDtype != DT_FLOAT8_E4M3FN,
+    OP_CHECK_IF(outDtype != ge::DT_INT8 && outDtype != ge::DT_INT4 && outDtype != ge::DT_HIFLOAT8 &&
+                    outDtype != ge::DT_FLOAT8_E5M2 && outDtype != ge::DT_FLOAT8_E4M3FN,
                 OP_LOGE(context, "dst_type must be INT8, INT4, HIFLOAT8, FLOAT8_E5M2 or FLOAT8_E4M3FN."),
                 return GRAPH_FAILED);
     context->SetOutputDataType(Y1_IDX, outDtype);
     context->SetOutputDataType(Y2_IDX, outDtype);
-    context->SetOutputDataType(Y3_IDX, DT_FLOAT);
+    context->SetOutputDataType(Y3_IDX, ge::DT_FLOAT);
     context->SetOutputDataType(Y4_IDX, context->GetInputDataType(X1_IDX));
     context->SetOutputDataType(X_IDX, context->GetInputDataType(X1_IDX));
-    context->SetOutputDataType(OUT_SCALE1_IDX, DT_FLOAT);
-    context->SetOutputDataType(OUT_SCALE2_IDX, DT_FLOAT);
+    context->SetOutputDataType(OUT_SCALE1_IDX, ge::DT_FLOAT);
+    context->SetOutputDataType(OUT_SCALE2_IDX, ge::DT_FLOAT);
     OP_LOGD(context->GetNodeName(), "End to do InferDataType4AddRmsNormDynamicQuantV2");
     return GRAPH_SUCCESS;
 }

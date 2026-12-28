@@ -115,7 +115,7 @@ static graphStatus InferDtype4RmsNormDynamicQuant(gert::InferDataTypeContext* co
         }
     }
     context->SetOutputDataType(Y_IDX, yDtype);
-    context->SetOutputDataType(OUT_SCALE_IDX, DT_FLOAT);
+    context->SetOutputDataType(OUT_SCALE_IDX, ge::DT_FLOAT);
     OP_LOGD(context, "End to do InferDataType4RmsNormDynamicQuant");
     return GRAPH_SUCCESS;
 }

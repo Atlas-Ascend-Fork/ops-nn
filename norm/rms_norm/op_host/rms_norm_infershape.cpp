@@ -70,7 +70,7 @@ static graphStatus InferDataType4RmsNorm(gert::InferDataTypeContext* context)
 {
     OP_LOGD(context, "Begin to do InferDataType4RmsNorm");
     context->SetOutputDataType(0, context->GetInputDataType(0));
-    context->SetOutputDataType(1, DT_FLOAT);
+    context->SetOutputDataType(1, ge::DT_FLOAT);
     OP_LOGD(context, "End to do InferDataType4RmsNorm");
     return GRAPH_SUCCESS;
 }

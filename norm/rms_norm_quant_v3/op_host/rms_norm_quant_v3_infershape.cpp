@@ -31,8 +31,8 @@ using namespace ge;
 using namespace Ops::Base;
 
 namespace ops {
-static const std::initializer_list<ge::DataType> OUT_TYPE_LIST = {DT_INT8, DT_INT4, DT_HIFLOAT8, DT_FLOAT8_E5M2,
-                                                                  DT_FLOAT8_E4M3FN};
+static const std::initializer_list<ge::DataType> OUT_TYPE_LIST = {ge::DT_INT8, ge::DT_INT4, ge::DT_HIFLOAT8,
+                                                                  ge::DT_FLOAT8_E5M2, ge::DT_FLOAT8_E4M3FN};
 
 static bool HasSecondQuantParam(const gert::InferShapeContext* context)
 {

@@ -53,15 +53,15 @@ ge::graphStatus SigmoidTiling::GetPlatformInfo()
 
 uint64_t SigmoidTiling::GetOpKey(ge::DataType xDtype, ge::DataType yDtype) const
 {
-    bool opKey1Flag = xDtype == DT_FLOAT16 && yDtype == DT_FLOAT16;
+    bool opKey1Flag = xDtype == ge::DT_FLOAT16 && yDtype == ge::DT_FLOAT16;
     if (opKey1Flag) {
         return OP_KEY_1;
     }
-    bool opKey2Flag = xDtype == DT_BF16 && yDtype == DT_BF16;
+    bool opKey2Flag = xDtype == ge::DT_BF16 && yDtype == ge::DT_BF16;
     if (opKey2Flag) {
         return OP_KEY_2;
     }
-    bool opKey3Flag = xDtype == DT_FLOAT && yDtype == DT_FLOAT;
+    bool opKey3Flag = xDtype == ge::DT_FLOAT && yDtype == ge::DT_FLOAT;
     if (opKey3Flag) {
         return OP_KEY_3;
     }
