@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id9 -->
+- <term>Ascend 960DT系列产品</term>：支持
+<!-- end id9 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
@@ -224,8 +227,8 @@ aclnnStatus aclnnTfScatterAdd(
   - indices.shape[-1] <= varRef.shape.rank且updates.shape = indices.shape[:-1] + varRef.shape[indices.shape[-1]:]
 - 确定性计算：
 
-  <!-- npu="950" id7 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：默认非确定性，支持通过`aclrtSetSysParamOpt`开启确定性。
+  <!-- npu="950,960" id7 -->
+  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：默认非确定性，支持通过`aclrtSetSysParamOpt`开启确定性。
   <!-- end id7 -->
   <!-- npu="A3,910b" id8 -->
   - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：默认确定性。

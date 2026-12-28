@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id15 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id15 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -38,8 +41,8 @@
     <!-- npu="A3,910b,910" id12 -->
     - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, and <term>Atlas training products</term>: Pass the saved variance as `saveInvstd`. The operator computes $\mathrm{rstd}=1/\sqrt{\mathrm{saveInvstd}+\mathrm{eps}}$.
     <!-- end id12 -->
-    <!-- npu="950" id13 -->
-    - <term>Ascend 950PR&950DT products</term>: `saveInvstd` is the reciprocal standard deviation saved by the forward pass and is used directly as `rstd`.
+    <!-- npu="950,960" id13 -->
+    - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>: `saveInvstd` is the reciprocal standard deviation saved by the forward pass and is used directly as `rstd`.
     <!-- end id13 -->
 
     $$
@@ -299,8 +302,8 @@ aclnnStatus aclnnBatchNormBackward(
     - The `saveInvstd` parameter represents the variance of input.
   <!-- end id8 -->
 
-  <!-- npu="950" id9 -->
-  - <term>Ascend 950PR&950DT products</term>:
+  <!-- npu="950,960" id9 -->
+  - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>:
     - When gradOut is FLOAT32, weight, runningMean, runningVar, saveMean, and saveInvstd must be FLOAT32.
     - When gradOut is FLOAT16, weight, runningMean, runningVar, saveMean, and saveInvstd must be FLOAT16 or FLOAT32.
     - When gradOut is BFLOAT16, weight, runningMean, runningVar, saveMean, and saveInvstd must be BFLOAT16 or FLOAT32.
@@ -381,8 +384,8 @@ aclnnStatus aclnnBatchNormBackward(
     </tr>
   </tbody></table>
 
-  <!-- npu="950" id14 -->
-  - <term>Ascend 950PR&950DT products</term>: When gradOut and input both contain elements, outputMask must have length 3. Otherwise, the API returns ACLNN_ERR_PARAM_INVALID (161002).
+  <!-- npu="950,960" id14 -->
+  - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>: When gradOut and input both contain elements, outputMask must have length 3. Otherwise, the API returns ACLNN_ERR_PARAM_INVALID (161002).
   <!-- end id14 -->
 
 ## aclnnBatchNormBackward
@@ -438,8 +441,8 @@ aclnnStatus aclnnBatchNormBackward(
   <!-- npu="A3,910b,910" id10 -->
   - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, <term>Atlas training products</term>: aclnnBatchNormBackward defaults to a non-deterministic implementation. Deterministic computation can be enabled through aclrtCtxSetSysParamOpt.
   <!-- end id10 -->
-  <!-- npu="950" id11 -->
-  - <term>Ascend 950PR&950DT products</term>: aclnnBatchNormBackward defaults to a deterministic implementation.
+  <!-- npu="950,960" id11 -->
+  - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>: aclnnBatchNormBackward defaults to a deterministic implementation.
   <!-- end id11 -->
 
 ## Example

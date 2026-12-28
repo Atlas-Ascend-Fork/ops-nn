@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id12 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id12 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -269,8 +272,8 @@ aclnnStatus aclnnGroupNormBackward(
     The data types of the `mean` and `gradOut` parameters are the same.
   <!-- end id8 -->
 
-  <!-- npu="950" id9 -->
-  - <term>Ascend 950PR&950DT products</term>:
+  <!-- npu="950,960" id9 -->
+  - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>:
 
     The supported data type correspondence between `mean` and `gradOut` is as follows:
 

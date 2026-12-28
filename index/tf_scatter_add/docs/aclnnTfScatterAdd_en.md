@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id9 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id9 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -226,8 +229,8 @@ aclnnStatus aclnnTfScatterAdd(
   - indices.shape[-1] <= varRef.shape.rank and updates.shape = indices.shape[:-1] + varRef.shape[indices.shape[-1]:]
 - Deterministic computation:
 
-  <!-- npu="950" id7 -->
-  - <term>Ascend 950PR&950DT products</term>: defaults to a non-deterministic implementation. Deterministic computation can be enabled through `aclrtSetSysParamOpt`.
+  <!-- npu="950,960" id7 -->
+  - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>: defaults to a non-deterministic implementation. Deterministic computation can be enabled through `aclrtSetSysParamOpt`.
   <!-- end id7 -->
   <!-- npu="A3,910b" id8 -->
   - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>: default to a deterministic implementation.
