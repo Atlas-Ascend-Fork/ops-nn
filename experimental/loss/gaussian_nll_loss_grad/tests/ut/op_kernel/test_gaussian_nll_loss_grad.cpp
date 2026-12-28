@@ -475,3 +475,32 @@ TEST(GaussianNllLossGradKernel, HalfAndBFloat16BroadcastVarMultiCore)
     RunCase<HalfTraits>(c);
     RunCase<BFloat16Traits>(c);
 }
+
+TEST(GaussianNllLossGradKernel, FloatTargetBroadcastMultiChunkStagingReuse)
+{
+    KernelCase c;
+    constexpr size_t outer = 8;
+    constexpr uint32_t axis = 3;
+    constexpr uint32_t inner = 2;
+    constexpr size_t count = outer * axis * inner;
+    c.gradOutput.resize(count);
+    c.input.resize(count);
+    c.var.resize(count);
+    c.target.resize(outer * inner);
+    for (size_t i = 0; i < count; ++i) {
+        c.gradOutput[i] = 0.5f + static_cast<float>(i % 5) * 0.25f;
+        c.input[i] = static_cast<float>(static_cast<int>(i % 13) - 6) * 0.2f;
+        c.var[i] = 0.4f + static_cast<float>(i % 7) * 0.15f;
+    }
+    for (size_t i = 0; i < c.target.size(); ++i) {
+        c.target[i] = static_cast<float>(static_cast<int>(i % 9) - 4) * 0.1f;
+    }
+    c.targetMode = 1;
+    c.targetAxisSize = axis;
+    c.targetInnerStride = inner;
+    c.varMode = 0;
+    c.reduction = 0;
+    c.blocks = 2;
+    c.tile = 16;
+    RunCase<FloatTraits>(c);
+}

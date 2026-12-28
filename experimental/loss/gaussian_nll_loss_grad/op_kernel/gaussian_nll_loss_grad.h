@@ -28,6 +28,9 @@ public:
     __aicore__ inline void Init(GM_ADDR gradOutput, GM_ADDR input, GM_ADDR target, GM_ADDR var, GM_ADDR gradInput,
                                 GM_ADDR gradVar, const GaussianNllLossGradTilingData* tiling, TPipe& pipe)
     {
+        if (tiling == nullptr || tiling->tileDataNum == 0) {
+            return;
+        }
         tiling_ = tiling;
         pipe_ = &pipe;
         const uint32_t core = GetBlockIdx();
@@ -52,8 +55,26 @@ public:
         gradInputGm_.SetGlobalBuffer((__gm__ T*)gradInput, tiling->totalDataNum);
         gradVarGm_.SetGlobalBuffer((__gm__ T*)gradVar, tiling->varDataNum);
 
-        const uint32_t rawBytes = Align32(tiling->tileDataNum * sizeof(T)) + 32U;
-        const uint32_t floatBytes = Align32(tiling->tileDataNum * sizeof(float));
+        InitLocalBuffers(tiling->tileDataNum);
+        valid_ = true;
+    }
+
+    __aicore__ inline void Process()
+    {
+        if (!valid_) {
+            return;
+        }
+        ProcessGradInput();
+        if (tiling_->varBroadcastMode != VAR_SAME) {
+            ProcessBroadcastGradVar();
+        }
+    }
+
+private:
+    __aicore__ inline void InitLocalBuffers(uint32_t tileDataNum)
+    {
+        const uint32_t rawBytes = Align32(tileDataNum * sizeof(T)) + 32U;
+        const uint32_t floatBytes = Align32(tileDataNum * sizeof(float));
         pipe_->InitBuffer(rawGradOutputBuf_, rawBytes);
         pipe_->InitBuffer(rawInputBuf_, rawBytes);
         pipe_->InitBuffer(rawTargetBuf_, rawBytes);
@@ -67,15 +88,14 @@ public:
         pipe_->InitBuffer(floatTmpBuf_, floatBytes);
     }
 
-    __aicore__ inline void Process()
+    template <HardEvent Ev>
+    __aicore__ inline void SyncEvent()
     {
-        ProcessGradInput();
-        if (tiling_->varBroadcastMode != VAR_SAME) {
-            ProcessBroadcastGradVar();
-        }
+        const TEventID ev = pipe_->AllocEventID<Ev>();
+        SetFlag<Ev>(ev);
+        WaitFlag<Ev>(ev);
+        pipe_->ReleaseEventID<Ev>(ev);
     }
-
-private:
     __aicore__ inline uint32_t Align32(uint32_t bytes) const { return (bytes + 31U) / 32U * 32U; }
 
     __aicore__ inline uint32_t MinU32(uint32_t lhs, uint32_t rhs) const { return lhs < rhs ? lhs : rhs; }
@@ -121,6 +141,9 @@ private:
         }
         const uint32_t inner = tiling_->targetInnerStride;
         const uint32_t axis = tiling_->targetBroadcastAxisSize;
+        if (inner == 0 || axis == 0) {
+            return;
+        }
         LocalTensor<T> staging = rawOutputBuf_.Get<T>();
         uint32_t copied = 0;
         while (copied < count) {
@@ -130,10 +153,11 @@ private:
             const uint32_t outer = logical / (inner * axis);
             const uint32_t targetIndex = outer * inner + positionInInner;
             CopyIn(staging, targetGm_[targetIndex], chunk);
-            PipeBarrier<PIPE_ALL>();
+            SyncEvent<HardEvent::MTE2_S>();
             for (uint32_t i = 0; i < chunk; ++i) {
                 dst.SetValue(copied + i, staging.GetValue(i));
             }
+            SyncEvent<HardEvent::S_MTE2>();
             copied += chunk;
         }
     }
@@ -142,6 +166,9 @@ private:
     {
         if (tiling_->varBroadcastMode == VAR_SAME) {
             CopyIn(dst, varGm_[logicalBegin], count);
+            return;
+        }
+        if (tiling_->varReduceSize == 0) {
             return;
         }
         uint32_t copied = 0;
@@ -177,13 +204,17 @@ private:
         LoadTarget(rawTarget, logicalBegin, count);
         LoadVar(rawVar, logicalBegin, count);
         LoadGradOutput(rawGradOutput, logicalBegin, count);
-        PipeBarrier<PIPE_ALL>();
+        PipeBarrier<PIPE_V>();
+        SyncEvent<HardEvent::MTE2_V>();
+        SyncEvent<HardEvent::S_V>();
 
         ToFloat(floatGradOutputBuf_.Get<float>(), rawGradOutput, count);
         ToFloat(floatInputBuf_.Get<float>(), rawInput, count);
         ToFloat(floatTargetBuf_.Get<float>(), rawTarget, count);
         ToFloat(floatVarBuf_.Get<float>(), rawVar, count);
         PipeBarrier<PIPE_V>();
+        SyncEvent<HardEvent::V_MTE2>();
+        SyncEvent<HardEvent::V_S>();
         if (tiling_->reduction == REDUCTION_MEAN) {
             Muls(floatGradOutputBuf_.Get<float>(), floatGradOutputBuf_.Get<float>(), tiling_->meanScale, count);
             PipeBarrier<PIPE_V>();
@@ -238,9 +269,10 @@ private:
     {
         LocalTensor<T> rawOutput = rawOutputBuf_.Get<T>();
         FromFloat(rawOutput, floatOutputBuf_.Get<float>(), count);
-        PipeBarrier<PIPE_ALL>();
+        SyncEvent<HardEvent::V_MTE3>();
         CopyOut(dst, rawOutput, count);
-        PipeBarrier<PIPE_MTE3>();
+        SyncEvent<HardEvent::MTE3_V>();
+        SyncEvent<HardEvent::MTE3_MTE2>();
     }
 
     __aicore__ inline void ProcessGradInput()
@@ -263,16 +295,20 @@ private:
         LocalTensor<float> output = floatOutputBuf_.Get<float>();
         LocalTensor<float> tmp = floatTmpBuf_.Get<float>();
         ReduceSum<float>(output, output, tmp, count);
-        PipeBarrier<PIPE_ALL>();
-        return output.GetValue(0);
+        PipeBarrier<PIPE_V>();
+        SyncEvent<HardEvent::V_S>();
+        const float value = output.GetValue(0);
+        SyncEvent<HardEvent::S_V>();
+        return value;
     }
 
     __aicore__ inline void WriteScalar(GlobalTensor<T> dst, float value)
     {
         LocalTensor<float> output = floatOutputBuf_.Get<float>();
         output.SetValue(0, value);
-        PipeBarrier<PIPE_ALL>();
+        SyncEvent<HardEvent::S_V>();
         WriteVector(dst, 1);
+        SyncEvent<HardEvent::V_S>();
     }
 
     __aicore__ inline void ProcessBroadcastGradVar()
@@ -322,6 +358,7 @@ private:
     uint32_t coreDataNum_ = 0;
     uint32_t tileNum_ = 0;
     uint32_t tailDataNum_ = 0;
+    bool valid_ = false;
 };
 } // namespace NsGaussianNllLossGrad
 

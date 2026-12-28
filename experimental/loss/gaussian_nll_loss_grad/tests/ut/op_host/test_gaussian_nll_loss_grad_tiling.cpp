@@ -7,6 +7,7 @@
  * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
  * See LICENSE in the root of the software repository for the full text of the License.
  */
+#include <limits>
 #include <gtest/gtest.h>
 #include "tiling_case_executor.h"
 #include "tiling_context_faker.h"
@@ -179,6 +180,15 @@ TEST(GaussianNllLossGradTiling, RejectsInvalidContracts)
     Case badEps{{1}, {2, 3}, {2, 3}, {2, 3}, {2, 3}, {2, 3}};
     badEps.eps = 0.0f;
     cases.push_back(badEps);
+    Case posInfEps = badEps;
+    posInfEps.eps = std::numeric_limits<float>::infinity();
+    cases.push_back(posInfEps);
+    Case negInfEps = badEps;
+    negInfEps.eps = -std::numeric_limits<float>::infinity();
+    cases.push_back(negInfEps);
+    Case nanEps = badEps;
+    nanEps.eps = std::numeric_limits<float>::quiet_NaN();
+    cases.push_back(nanEps);
     Case badReduction = badEps;
     badReduction.eps = 1e-6f;
     badReduction.reduction = "batchmean";

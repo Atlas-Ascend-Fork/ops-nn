@@ -8,6 +8,7 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <limits>
 
@@ -173,14 +174,17 @@ static ge::graphStatus ValidateDtypes(gert::TilingContext* context)
     }
     return ge::GRAPH_SUCCESS;
 }
-} // namespace
+struct GaussianNllLossGradCompileInfo {};
 
-static ge::graphStatus GaussianNllLossGradTiling(gert::TilingContext* context)
+struct ShapeSummary {
+    uint64_t total = 0;
+    uint64_t targetDataNum = 0;
+    uint64_t varDataNum = 0;
+    BroadcastInfo broadcast;
+};
+
+static ge::graphStatus ValidateShapesAndBroadcast(gert::TilingContext* context, ShapeSummary& summary)
 {
-    OP_CHECK_IF(context == nullptr, OP_LOGE("GaussianNllLossGrad", "context is null"), return ge::GRAPH_FAILED);
-    OP_CHECK_IF(ValidateDtypes(context) != ge::GRAPH_SUCCESS, OP_LOGE(context, "dtype validation failed"),
-                return ge::GRAPH_FAILED);
-
     const auto* gradOutputShapeInfo = context->GetInputShape(0);
     const auto* inputShapeInfo = context->GetInputShape(1);
     const auto* targetShapeInfo = context->GetInputShape(2);
@@ -198,21 +202,35 @@ static ge::graphStatus GaussianNllLossGradTiling(gert::TilingContext* context)
     const auto& inputShape = inputShapeInfo->GetStorageShape();
     const auto& targetShape = targetShapeInfo->GetStorageShape();
     const auto& varShape = varShapeInfo->GetStorageShape();
-    const auto& gradInputShape = gradInputShapeInfo->GetStorageShape();
-    const auto& gradVarShape = gradVarShapeInfo->GetStorageShape();
     OP_CHECK_IF(!HasKnownNonNegativeDims(gradOutputShape) || !HasKnownNonNegativeDims(inputShape) ||
                     !HasKnownNonNegativeDims(targetShape) || !HasKnownNonNegativeDims(varShape),
                 OP_LOGE(context, "tiling requires known non-negative dimensions"), return ge::GRAPH_FAILED);
-    OP_CHECK_IF(!SameShape(inputShape, gradInputShape) || !SameShape(varShape, gradVarShape),
+    OP_CHECK_IF(!SameShape(inputShape, gradInputShapeInfo->GetStorageShape()) ||
+                    !SameShape(varShape, gradVarShapeInfo->GetStorageShape()),
                 OP_LOGE(context, "output shapes must be input shape and var shape"), return ge::GRAPH_FAILED);
-
-    BroadcastInfo broadcast;
-    OP_CHECK_IF(!ClassifyTarget(inputShape, targetShape, broadcast),
+    OP_CHECK_IF(!ClassifyTarget(inputShape, targetShape, summary.broadcast),
                 OP_LOGE(context, "target must match input or broadcast in exactly one size-1 dimension"),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF(!ClassifyVar(inputShape, varShape, broadcast),
+    OP_CHECK_IF(!ClassifyVar(inputShape, varShape, summary.broadcast),
                 OP_LOGE(context, "var shape is not a supported broadcast form"), return ge::GRAPH_FAILED);
 
+    const int64_t totalSigned = inputShape.GetShapeSize();
+    const int64_t targetSigned = targetShape.GetShapeSize();
+    const int64_t varSigned = varShape.GetShapeSize();
+    OP_CHECK_IF(totalSigned < 0 || targetSigned < 0 || varSigned < 0,
+                OP_LOGE(context, "shape size must be non-negative"), return ge::GRAPH_FAILED);
+    summary.total = static_cast<uint64_t>(totalSigned);
+    summary.targetDataNum = static_cast<uint64_t>(targetSigned);
+    summary.varDataNum = static_cast<uint64_t>(varSigned);
+    OP_CHECK_IF(!FitsU32(summary.total) || !FitsU32(summary.targetDataNum) || !FitsU32(summary.varDataNum) ||
+                    !FitsU32(summary.broadcast.targetAxisSize) || !FitsU32(summary.broadcast.targetInnerStride) ||
+                    !FitsU32(summary.broadcast.varReduceSize),
+                OP_LOGE(context, "logical shape exceeds uint32 tiling range"), return ge::GRAPH_FAILED);
+    return ge::GRAPH_SUCCESS;
+}
+
+static ge::graphStatus ParseAttrsAndReduction(gert::TilingContext* context, float& epsVal, uint32_t& reduction)
+{
     const auto* attrs = context->GetAttrs();
     OP_CHECK_NULL_WITH_CONTEXT(context, attrs);
     const bool* full = attrs->GetBool(0);
@@ -222,9 +240,12 @@ static ge::graphStatus GaussianNllLossGradTiling(gert::TilingContext* context)
     OP_CHECK_NULL_WITH_CONTEXT(context, eps);
     OP_CHECK_NULL_WITH_CONTEXT(context, reductionText);
     (void)full;
-    OP_CHECK_IF(!(*eps > 0.0f), OP_LOGE(context, "eps must be greater than zero"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(!std::isfinite(*eps) || !(*eps > 0.0f), OP_LOGE(context, "eps must be finite and greater than zero"),
+                return ge::GRAPH_FAILED);
+    epsVal = *eps;
 
-    uint32_t reduction = REDUCTION_MEAN;
+    const auto& gradOutputShape = context->GetInputShape(0)->GetStorageShape();
+    const auto& inputShape = context->GetInputShape(1)->GetStorageShape();
     if (std::strcmp(reductionText, "none") == 0) {
         reduction = REDUCTION_NONE;
         OP_CHECK_IF(!SameShape(gradOutputShape, inputShape),
@@ -234,25 +255,73 @@ static ge::graphStatus GaussianNllLossGradTiling(gert::TilingContext* context)
         OP_CHECK_IF(!IsScalarShape(gradOutputShape), OP_LOGE(context, "sum reduction requires scalar gradOutput"),
                     return ge::GRAPH_FAILED);
     } else if (std::strcmp(reductionText, "mean") == 0) {
+        reduction = REDUCTION_MEAN;
         OP_CHECK_IF(!IsScalarShape(gradOutputShape), OP_LOGE(context, "mean reduction requires scalar gradOutput"),
                     return ge::GRAPH_FAILED);
     } else {
         OP_LOGE(context, "invalid reduction %s", reductionText);
         return ge::GRAPH_FAILED;
     }
+    return ge::GRAPH_SUCCESS;
+}
+struct TileSplit {
+    uint64_t usedCores = 1;
+    uint64_t tile = 0;
+    uint64_t small = 0;
+    uint64_t big = 0;
+    uint64_t smallTiles = 0;
+    uint64_t bigTiles = 0;
+    uint64_t smallTail = 0;
+    uint64_t bigTail = 0;
+    uint64_t tailCores = 0;
+};
 
-    const int64_t totalSigned = inputShape.GetShapeSize();
-    const int64_t targetSigned = targetShape.GetShapeSize();
-    const int64_t varSigned = varShape.GetShapeSize();
-    OP_CHECK_IF(totalSigned < 0 || targetSigned < 0 || varSigned < 0,
-                OP_LOGE(context, "shape size must be non-negative"), return ge::GRAPH_FAILED);
-    const uint64_t total = static_cast<uint64_t>(totalSigned);
-    const uint64_t targetDataNum = static_cast<uint64_t>(targetSigned);
-    const uint64_t varDataNum = static_cast<uint64_t>(varSigned);
-    OP_CHECK_IF(!FitsU32(total) || !FitsU32(targetDataNum) || !FitsU32(varDataNum) ||
-                    !FitsU32(broadcast.targetAxisSize) || !FitsU32(broadcast.targetInnerStride) ||
-                    !FitsU32(broadcast.varReduceSize),
-                OP_LOGE(context, "logical shape exceeds uint32 tiling range"), return ge::GRAPH_FAILED);
+static ge::graphStatus WriteTilingAndWorkspace(gert::TilingContext* context, const ShapeSummary& summary,
+                                               const TileSplit& split, float epsVal, uint32_t reduction)
+{
+    auto* data = context->GetTilingData<GaussianNllLossGradTilingData>();
+    OP_CHECK_NULL_WITH_CONTEXT(context, data);
+    data->smallCoreDataNum = static_cast<uint32_t>(split.small);
+    data->bigCoreDataNum = static_cast<uint32_t>(split.big);
+    data->finalBigTileNum = static_cast<uint32_t>(split.bigTiles);
+    data->finalSmallTileNum = static_cast<uint32_t>(split.smallTiles);
+    data->tileDataNum = static_cast<uint32_t>(split.tile);
+    data->smallTailDataNum = static_cast<uint32_t>(split.smallTail);
+    data->bigTailDataNum = static_cast<uint32_t>(split.bigTail);
+    data->tailBlockNum = static_cast<uint32_t>(split.tailCores);
+    data->totalDataNum = static_cast<uint32_t>(summary.total);
+    data->targetDataNum = static_cast<uint32_t>(summary.targetDataNum);
+    data->varDataNum = static_cast<uint32_t>(summary.varDataNum);
+    data->targetBroadcastAxisSize = static_cast<uint32_t>(summary.broadcast.targetAxisSize);
+    data->targetInnerStride = static_cast<uint32_t>(summary.broadcast.targetInnerStride);
+    data->targetBroadcastMode = summary.broadcast.targetMode;
+    data->varBroadcastMode = summary.broadcast.varMode;
+    data->varReduceSize = static_cast<uint32_t>(summary.broadcast.varReduceSize);
+    data->reduction = reduction;
+    data->eps = epsVal;
+    data->meanScale = summary.total == 0 ? 0.0f : 1.0f / static_cast<float>(summary.total);
+    context->SetBlockDim(static_cast<uint32_t>(split.usedCores));
+    context->SetTilingKey(0);
+    size_t* workspace = context->GetWorkspaceSizes(1);
+    OP_CHECK_NULL_WITH_CONTEXT(context, workspace);
+    workspace[0] = 0;
+    return ge::GRAPH_SUCCESS;
+}
+} // namespace
+
+static ge::graphStatus GaussianNllLossGradTiling(gert::TilingContext* context)
+{
+    OP_CHECK_IF(context == nullptr, OP_LOGE("GaussianNllLossGrad", "context is null"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ValidateDtypes(context) != ge::GRAPH_SUCCESS, OP_LOGE(context, "dtype validation failed"),
+                return ge::GRAPH_FAILED);
+
+    ShapeSummary summary;
+    OP_CHECK_IF(ValidateShapesAndBroadcast(context, summary) != ge::GRAPH_SUCCESS,
+                OP_LOGE(context, "shape and broadcast validation failed"), return ge::GRAPH_FAILED);
+    float epsVal = 0.0f;
+    uint32_t reduction = REDUCTION_MEAN;
+    OP_CHECK_IF(ParseAttrsAndReduction(context, epsVal, reduction) != ge::GRAPH_SUCCESS,
+                OP_LOGE(context, "attribute validation failed"), return ge::GRAPH_FAILED);
 
     fe::PlatFormInfos* platformInfo = context->GetPlatformInfo();
     OP_CHECK_NULL_WITH_CONTEXT(context, platformInfo);
@@ -263,49 +332,32 @@ static ge::graphStatus GaussianNllLossGradTiling(gert::TilingContext* context)
     const uint64_t minimumUbBytes = UB_FIXED_BYTES + UB_BYTES_PER_LOGICAL_ELEMENT * ALIGN_ELEMS;
     OP_CHECK_IF(availableCores == 0 || ubBytes < minimumUbBytes,
                 OP_LOGE(context, "insufficient platform core or UB information"), return ge::GRAPH_FAILED);
-    uint64_t tile = (ubBytes - UB_FIXED_BYTES) / UB_BYTES_PER_LOGICAL_ELEMENT;
-    tile = std::min(tile / ALIGN_ELEMS * ALIGN_ELEMS, MAX_TILE_ELEMS);
-    OP_CHECK_IF(tile == 0 || !FitsU32(tile), OP_LOGE(context, "invalid tile size"), return ge::GRAPH_FAILED);
 
-    const uint64_t usedCores = total == 0 ? 1 : std::min(total, availableCores);
-    const uint64_t small = total / usedCores;
-    const uint64_t tailCores = total % usedCores;
-    const uint64_t big = small + (tailCores > 0 ? 1 : 0);
-    const uint64_t smallTiles = small == 0 ? 0 : CeilDiv(small, tile);
-    const uint64_t bigTiles = big == 0 ? 0 : CeilDiv(big, tile);
-    const uint64_t smallTail = small == 0 ? 0 : small - (smallTiles - 1) * tile;
-    const uint64_t bigTail = big == 0 ? 0 : big - (bigTiles - 1) * tile;
-    OP_CHECK_IF(tailCores * big + (usedCores - tailCores) * small != total,
+    TileSplit split;
+    split.tile = std::min(((ubBytes - UB_FIXED_BYTES) / UB_BYTES_PER_LOGICAL_ELEMENT) / ALIGN_ELEMS * ALIGN_ELEMS,
+                          MAX_TILE_ELEMS);
+    OP_CHECK_IF(split.tile == 0 || !FitsU32(split.tile), OP_LOGE(context, "invalid tile size"),
+                return ge::GRAPH_FAILED);
+    const uint64_t total = summary.total;
+    split.usedCores = total == 0 ? 1 : std::min(total, availableCores);
+    split.small = total / split.usedCores;
+    split.tailCores = total % split.usedCores;
+    split.big = split.small + (split.tailCores > 0 ? 1 : 0);
+    split.smallTiles = split.small == 0 ? 0 : CeilDiv(split.small, split.tile);
+    split.bigTiles = split.big == 0 ? 0 : CeilDiv(split.big, split.tile);
+    split.smallTail = split.small == 0 ? 0 : split.small - (split.smallTiles - 1) * split.tile;
+    split.bigTail = split.big == 0 ? 0 : split.big - (split.bigTiles - 1) * split.tile;
+    OP_CHECK_IF(split.tailCores * split.big + (split.usedCores - split.tailCores) * split.small != total,
                 OP_LOGE(context, "logical element conservation failed"), return ge::GRAPH_FAILED);
+    return WriteTilingAndWorkspace(context, summary, split, epsVal, reduction);
+}
 
-    auto* data = context->GetTilingData<GaussianNllLossGradTilingData>();
-    OP_CHECK_NULL_WITH_CONTEXT(context, data);
-    data->smallCoreDataNum = static_cast<uint32_t>(small);
-    data->bigCoreDataNum = static_cast<uint32_t>(big);
-    data->finalBigTileNum = static_cast<uint32_t>(bigTiles);
-    data->finalSmallTileNum = static_cast<uint32_t>(smallTiles);
-    data->tileDataNum = static_cast<uint32_t>(tile);
-    data->smallTailDataNum = static_cast<uint32_t>(smallTail);
-    data->bigTailDataNum = static_cast<uint32_t>(bigTail);
-    data->tailBlockNum = static_cast<uint32_t>(tailCores);
-    data->totalDataNum = static_cast<uint32_t>(total);
-    data->targetDataNum = static_cast<uint32_t>(targetDataNum);
-    data->varDataNum = static_cast<uint32_t>(varDataNum);
-    data->targetBroadcastAxisSize = static_cast<uint32_t>(broadcast.targetAxisSize);
-    data->targetInnerStride = static_cast<uint32_t>(broadcast.targetInnerStride);
-    data->targetBroadcastMode = broadcast.targetMode;
-    data->varBroadcastMode = broadcast.varMode;
-    data->varReduceSize = static_cast<uint32_t>(broadcast.varReduceSize);
-    data->reduction = reduction;
-    data->eps = *eps;
-    data->meanScale = total == 0 ? 0.0f : 1.0f / static_cast<float>(total);
-    context->SetBlockDim(static_cast<uint32_t>(usedCores));
-    context->SetTilingKey(0);
-    size_t* workspace = context->GetWorkspaceSizes(1);
-    OP_CHECK_NULL_WITH_CONTEXT(context, workspace);
-    workspace[0] = 0;
+static ge::graphStatus TilingParseForGaussianNllLossGrad([[maybe_unused]] gert::TilingParseContext* context)
+{
     return ge::GRAPH_SUCCESS;
 }
 
-IMPL_OP_OPTILING(GaussianNllLossGrad).Tiling(GaussianNllLossGradTiling);
+IMPL_OP_OPTILING(GaussianNllLossGrad)
+    .Tiling(GaussianNllLossGradTiling)
+    .TilingParse<GaussianNllLossGradCompileInfo>(TilingParseForGaussianNllLossGrad);
 } // namespace optiling
