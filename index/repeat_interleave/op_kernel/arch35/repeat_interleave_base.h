@@ -29,8 +29,8 @@ constexpr uint32_t THREAD_NUM_LAUNCH_BOUND_REPEAT = 2048;
 
 template <typename U, typename V, typename AddrType>
 __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND_SEARCH) inline void SimtSearchStartEnd(
-    AddrType totalRepeats, AddrType repeatsNum, AddrType repeatsStart, AddrType repeatsEnd, __ubuf__ AddrType* tmpLocal,
-    __gm__ V* prefixSumGm)
+    AddrType totalRepeats, AddrType totalRepeatSum, AddrType repeatsNum, AddrType repeatsStart, AddrType repeatsEnd,
+    __ubuf__ AddrType* tmpLocal, __gm__ V* prefixSumGm)
 {
     AddrType repeatsPos = 0;
     if (threadIdx.x == 0) {
@@ -52,7 +52,8 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND_SEARCH) inline void 
     }
     if (threadIdx.x == 0) {
         tmpLocal[0] = left - 1;
-        tmpLocal[1] = min(static_cast<AddrType>(prefixSumGm[left] - repeatsPos), repeatsNum);
+        const AddrType endPrefix = left == totalRepeats ? totalRepeatSum : static_cast<AddrType>(prefixSumGm[left]);
+        tmpLocal[1] = min(static_cast<AddrType>(endPrefix - repeatsPos), repeatsNum);
     } else {
         tmpLocal[2] = left - 1;
         tmpLocal[3] = min(static_cast<AddrType>(repeatsPos + 1 - prefixSumGm[left - 1]), repeatsNum);
