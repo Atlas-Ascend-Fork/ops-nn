@@ -4,6 +4,7 @@
 
 | 产品                                                         | 是否支持 |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT系列产品</term>                       |    √     |
 | <term>Ascend 950PR&950DT系列产品</term>                       |    √     |
 | <term>Atlas A3系列产品</term>    |    √     |
 | <term>Atlas A2系列产品</term>     |    √     |
@@ -58,7 +59,7 @@
     <tr>
       <td>pred</td>
       <td>输入</td>
-      <td>前级softmax输出的概率，公式中的p。取值落在(0, 1)开区间，各维长度须大于0（不支持空Tensor），最后一维为类别维、其余维为样本维。<term>Ascend 950PR&950DT系列产品</term>：支持rank≥1；其余产品：仅支持(batch_size, num_classes)二维。</td>
+      <td>前级softmax输出的概率，公式中的p。取值落在(0, 1)开区间，各维长度须大于0（不支持空Tensor），最后一维为类别维、其余维为样本维，支持rank≥1。</td>
       <td>FLOAT16、FLOAT</td>
       <td>ND</td>
     </tr>
@@ -108,7 +109,7 @@
 
 ## 约束说明
 
-无。
+- <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：输入`pred`支持rank≥1；其余产品的`pred`仅支持(batch_size, num_classes)二维。
 
 ## 调用说明
 

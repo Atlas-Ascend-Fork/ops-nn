@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product | Support |
 | :--- | :------: |
+| <term>Ascend 960DT products</term> | √ |
 | <term>Ascend 950PR&950DT products</term> | √ |
 | <term>Atlas A3 products</term> | × |
 | <term>Atlas A2 products</term> | × |
@@ -13,11 +14,11 @@ English | [简体中文](./README.md)
 | <term>Atlas inference products</term> | × |
 | <term>Atlas training products</term> | × |
 
-Only the 950 series is supported. The OpDef configuration value is `ascend950`. The internal operator executes a single-layer, unidirectional LSTM; multi-layer, layout conversion, and physical dimension padding are orchestrated by the common `aclnnLSTM`.
+Only the 950 and 960 series are supported. OpDef is registered by NpuArch as `DAV_3510`/`DAV_9201`/`DAV_9202`. The internal operator executes a single-layer, unidirectional LSTM; multi-layer, layout conversion, and physical dimension padding are orchestrated by the common `aclnnLSTM`.
 
-The common 950-series path accepts FP32, FP16, and BF16, supports time-first / batch-first, optional bias, multiple layers, and train / eval, and requires unidirectional mode, dropout=0, and non-packed input. Unsupported combinations return an error.
+The common 950/960-series path accepts FP32, FP16, and BF16, supports time-first / batch-first, optional bias, multiple layers, and train / eval, and requires unidirectional mode, dropout=0, and non-packed input. Unsupported combinations return an error.
 
-The following text uses 950 series, A3 series, and A2 series as abbreviations for the preceding Ascend 950PR&950DT products, Atlas A3 products, and Atlas A2 products respectively.
+The following text uses 950 series, 960 series, A3 series, and A2 series as abbreviations for the preceding Ascend 950PR&950DT products, Ascend 960DT products, Atlas A3 products, and Atlas A2 products respectively.
 
 ## Function
 
@@ -208,4 +209,4 @@ The common API passes the two raw biases separately, and the kernel adds them in
 
 | Invocation method | Interface document | Description |
 | --- | --- | --- |
-| aclnn interface | [aclnnLSTM](../dynamic_rnn/docs/aclnnLSTM_en.md) | The 950-series non-packed input path calls SingleLayerLstm through the adapter layer; for common parameters, shapes, and restrictions, the interface document prevails. |
+| aclnn interface | [aclnnLSTM](../dynamic_rnn/docs/aclnnLSTM_en.md) | The 950/960-series non-packed input path calls SingleLayerLstm through the adapter layer; for common parameters, shapes, and restrictions, the interface document prevails. |

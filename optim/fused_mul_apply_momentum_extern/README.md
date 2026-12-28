@@ -4,6 +4,7 @@
 
 |产品             |  是否支持  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT系列产品</term>   |     √    |
 |  <term>Ascend 950PR&950DT系列产品</term>   |     √    |
 |  <term>Atlas A3系列产品</term>  |     √    |
 |  <term>Atlas A2系列产品</term>     |     √    |
@@ -158,7 +159,7 @@
 
 - `var`、`accum`、`x1`、`var_copy`四张量shape必须严格一致（逐元素运算，张量间无broadcast），支持rank 0~8（含rank-0，按1元素处理）。
 - `lr`、`momentum`、`x2`为shape={1}的标量，广播参与逐元素运算，不支持空Tensor。
-- 仅支持Ascend 950PR&950DT系列产品（DAV_3510 / arch35，RegBase路线）。
+- <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>采用DAV_3510 / DAV_9201 / DAV_9202（arch35，RegBase路线）实现，其余产品由TBE实现。
 
 ## 调用说明
 

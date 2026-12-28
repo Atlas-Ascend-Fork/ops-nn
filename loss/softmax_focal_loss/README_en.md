@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product                                                         | Support |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT products</term>                       |    √     |
 | <term>Ascend 950PR&950DT products</term>                       |    √     |
 | <term>Atlas A3 products</term>    |    √     |
 | <term>Atlas A2 products</term>     |    √     |
@@ -60,7 +61,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>pred</td>
       <td>Input</td>
-      <td>Probability output by the preceding softmax, corresponding to p in the formula. The values fall in the open interval (0, 1), the length of each dimension must be greater than 0 (empty tensors are not supported), the last dimension is the class dimension, and the other dimensions are sample dimensions. <term>Ascend 950PR&950DT products</term>: rank≥1 is supported; other products: only the 2D (batch_size, num_classes) is supported.</td>
+      <td>Probability output by the preceding softmax, corresponding to p in the formula. The values fall in the open interval (0, 1), the length of each dimension must be greater than 0 (empty tensors are not supported), the last dimension is the class dimension, the other dimensions are sample dimensions, and rank≥1 is supported.</td>
       <td>FLOAT16, FLOAT</td>
       <td>ND</td>
     </tr>
@@ -110,7 +111,7 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
-None.
+- <term>Ascend 960DT products</term> and <term>Ascend 950PR&950DT products</term>: the input `pred` supports rank≥1; for other products, `pred` supports only the 2D (batch_size, num_classes) shape.
 
 ## Invocation Description
 

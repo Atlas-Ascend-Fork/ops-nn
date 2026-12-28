@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product | Support |
 | :----------------------------------------- | :------:|
+| <term>Ascend 960DT products</term> | √ |
 | <term>Ascend 950PR&950DT products</term> | √ |
 | <term>Atlas A3 products</term>| × |
 | <term>Atlas A2 products</term> | × |
@@ -153,7 +154,7 @@ English | [简体中文](./README.md)
 - lr, rho, momentum, and epsilon must be scalars or 1D tensors containing only one element.
 - The data types of all inputs and outputs must be the same. FLOAT and FLOAT16 are supported.
 - var, mg, ms, and mom are all updated in place, and the outputs share storage with the corresponding inputs.
-- <term>Ascend 950PR&950DT products</term>:
+- <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>:
   - var, mg, ms, mom, grad, and their corresponding outputs support only the ND format, and the rank does not exceed 8.
   - Empty tensors are supported.
   - A FLOAT16 input is computed internally with FLOAT precision, and the result is converted to FLOAT16 for output.

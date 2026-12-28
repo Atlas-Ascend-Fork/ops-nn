@@ -7,6 +7,7 @@ English | [简体中文](./README.md)
 
 | Product | Support |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>  |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
@@ -161,7 +162,7 @@ English | [简体中文](./README.md)
 
 - The shapes of the four tensors `var`, `accum`, `x1`, and `var_copy` must be strictly consistent (elementwise computation, with no broadcast between tensors), and support rank 0~8 (including rank-0, treated as 1 element).
 - `lr`, `momentum`, and `x2` are scalars with shape={1}, participate in the elementwise computation by broadcast, and do not support empty tensors.
-- Only the Ascend 950PR&950DT products are supported (DAV_3510 / arch35, RegBase route).
+- <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term> are implemented on DAV_3510 / DAV_9201 / DAV_9202 (arch35, RegBase route); other products are implemented by TBE.
 
 ## Invocation Description
 

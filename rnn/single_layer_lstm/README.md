@@ -4,6 +4,7 @@
 
 | 产品 | 是否支持 |
 | :--- | :------: |
+| <term>Ascend 960DT系列产品</term> | √ |
 | <term>Ascend 950PR&950DT系列产品</term> | √ |
 | <term>Atlas A3系列产品</term> | × |
 | <term>Atlas A2系列产品</term> | × |
@@ -11,11 +12,11 @@
 | <term>Atlas推理系列产品</term> | × |
 | <term>Atlas训练系列产品</term> | × |
 
-仅支持950系列，OpDef配置值为`ascend950`。内部算子执行单层、单方向LSTM；多层、布局转换和物理维度补齐由公共`aclnnLSTM`编排。
+仅支持950系列和960系列，OpDef按NpuArch注册为`DAV_3510`/`DAV_9201`/`DAV_9202`。内部算子执行单层、单方向LSTM；多层、布局转换和物理维度补齐由公共`aclnnLSTM`编排。
 
-公共950系列路径接受FP32、FP16、BF16，支持time-first / batch-first、可选bias、多层和train / eval；要求单向、dropout=0、非packed输入。不支持的组合会返回错误。
+公共950系列和960系列路径接受FP32、FP16、BF16，支持time-first / batch-first、可选bias、多层和train / eval；要求单向、dropout=0、非packed输入。不支持的组合会返回错误。
 
-下文将上述Ascend 950PR&950DT系列产品、Atlas A3系列产品和Atlas A2系列产品分别简称为950系列、A3系列和A2系列。
+下文将上述Ascend 950PR&950DT系列产品、Ascend 960DT系列产品、Atlas A3系列产品和Atlas A2系列产品分别简称为950系列、960系列、A3系列和A2系列。
 
 ## 功能说明
 
@@ -206,4 +207,4 @@ kernel依次完成输入投影、全时间轴递推、输出散布。片上布�
 
 | 调用方式 | 接口文档 | 说明 |
 | --- | --- | --- |
-| aclnn接口 | [aclnnLSTM](../dynamic_rnn/docs/aclnnLSTM.md) | 950系列非packed输入路径通过适配层调用SingleLayerLstm；公共参数、形状和限制以接口文档为准。 |
+| aclnn接口 | [aclnnLSTM](../dynamic_rnn/docs/aclnnLSTM.md) | 950系列和960系列非packed输入路径通过适配层调用SingleLayerLstm；公共参数、形状和限制以接口文档为准。 |
