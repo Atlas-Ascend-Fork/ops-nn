@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product                                                     | Support |
 | :------------------------------------------------------- | :------: |
+| <term>Ascend 960DT products</term>                   |    √     |
 | <term>Ascend 950PR&950DT products</term>                   |    √     |
 | <term>Atlas A3 products</term> |    √     |
 | <term>Atlas A2 products</term> |    √     |
@@ -98,6 +99,12 @@ English | [简体中文](./README.md)
 
 - The data formats in the parameter table are the union of the formats supported by each product and shape mode; for the specific support scope, refer to the product descriptions in this section.
 - The data types of scale, offset, mean, and variance must be FLOAT, and all of them are one-dimensional tensors with the shape [C], where C is the channel count of x.
+- <term>Ascend 960DT products</term>:
+  - x and y support the ND, NCHW, NCDHW, NHWC, and NDHWC formats, and do not support the NC1HWC0 format.
+  - scale, offset, mean, and variance support only the ND format.
+  - In the ND format, the rank of x is not less than 2 and the channel dimension is dimension 1; in the NCHW and NCDHW formats, the channel dimension is the C dimension; in the NHWC and NDHWC formats, the channel dimension is the last dimension.
+  - In the NCHW and NHWC formats, x must be 4-dimensional; in the NCDHW and NDHWC formats, x must be 5-dimensional.
+  - Empty tensors are not supported, and all dimension sizes of x must be greater than 0.
 - <term>Ascend 950PR&950DT products</term>:
   - x and y support the ND, NCHW, NCDHW, NHWC, and NDHWC formats, and do not support the NC1HWC0 format.
   - scale, offset, mean, and variance support only the ND format.

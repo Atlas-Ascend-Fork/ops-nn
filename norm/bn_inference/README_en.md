@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product | Support |
 | :--- | :---: |
+| <term>Ascend 960DT products</term> | √ |
 | <term>Ascend 950PR&950DT products</term> | √ |
 | <term>Atlas A3 products</term> | √ |
 | <term>Atlas A2 products</term> | √ |
@@ -59,7 +60,7 @@ English | [简体中文](./README.md)
 
   For the valid combinations of optional inputs and the default values, refer to [Constraints](#constraints).
 
-Under full batch normalization semantics on <term>Ascend 950PR&950DT products</term>, when only `scale` or only `offset` is present,
+Under full batch normalization semantics on <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term>, when only `scale` or only `offset` is present,
 the value of `momentum` does not participate in the calculation:
 
 $$
@@ -73,7 +74,7 @@ $$
 \end{aligned}
 $$
 
-On <term>Ascend 950PR&950DT products</term>, when `mode=0`, `mean` and `variance` represent the pre-folded coefficients `alpha` and `beta` respectively:
+On <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term>, when `mode=0`, `mean` and `variance` represent the pre-folded coefficients `alpha` and `beta` respectively:
 
 $$
 base_i = (x_i+mean_c) \times variance_c
@@ -97,6 +98,29 @@ $$
 ## Constraints
 
 - The data types and data formats in the parameter table are the union of the capabilities of all supported products. When you call the operator, you must use the valid combinations for the corresponding product listed below. You cannot combine data types and data formats arbitrarily.
+- <term>Ascend 960DT products</term>:
+  - Data type combinations: The following items represent the data types of `x`, `mean` and `variance`, `momentum`, `scale` and `offset`, and `y` in order, for 11 combinations in total:
+    - `(FLOAT, FLOAT, FLOAT, FLOAT, FLOAT)`.
+    - `(FLOAT16, FLOAT, FLOAT, FLOAT16, FLOAT16)`.
+    - `(BFLOAT16, FLOAT, FLOAT, BFLOAT16, BFLOAT16)`.
+    - `(FLOAT16, FLOAT16, FLOAT16, FLOAT16, FLOAT16)`.
+    - `(FLOAT16, FLOAT16, FLOAT, FLOAT16, FLOAT16)`.
+    - `(BFLOAT16, BFLOAT16, BFLOAT16, BFLOAT16, BFLOAT16)`.
+    - `(BFLOAT16, BFLOAT16, FLOAT, BFLOAT16, BFLOAT16)`.
+    - `(FLOAT16, FLOAT, FLOAT, FLOAT, FLOAT16)`.
+    - `(BFLOAT16, FLOAT, FLOAT, FLOAT, BFLOAT16)`.
+    - `(BFLOAT16, FLOAT16, FLOAT16, FLOAT16, BFLOAT16)`.
+    - `(FLOAT, FLOAT16, FLOAT16, FLOAT16, FLOAT)`.
+  - When `scale` or `offset` is missing, the data type of the missing tensor is not required. When both are present, you must use the data types of the same combination listed above.
+  - Static shape and dynamic shape formats of `x` and `y`: `x` supports NCHW, NHWC, NCDHW, NDHWC, and ND; `y` uses the same format as `x` or ND (when either `x` or `y` has ND storage format, `y` must have the same origin format as `x` or ND).
+  - Input shape constraints: NCHW supports 2D or 4D, NHWC is 4D, NCDHW and NDHWC are 5D, and ND is 4D or 5D (2D is also supported when the origin format is NCHW). For NCHW and NCDHW, the channel axis is axis 1. For NHWC and NDHWC, the channel axis is the last axis. For ND, the channel axis is determined by the original format (origin format). When the original format is ND, the channel axis is axis 1.
+  - Per-channel parameter constraints: The static and dynamic shape formats of `mean`, `variance`, `momentum`, `scale`, and `offset` support public data formats (ND, NCHW, NHWC, NCDHW, NDHWC, HWCN, CHWN, DHWCN, and NCL), and reject private formats. The shapes of `mean`, `variance`, and the present `scale` and `offset` are [C]. The shape of `momentum` is [], [1], or [C].
+  - Calculation mode: `mode=0` uses the pre-folded semantics, and `momentum` and `epsilon` do not participate in the calculation. Any non-zero integer uses the full batch normalization semantics.
+  - Optional input combinations: Full batch normalization supports both missing, only `scale`, only `offset`, and both present. A missing `scale` is treated as 1 and a missing `offset` is treated as 0. The pre-folded semantics supports both missing, only `scale`, and both present, and does not support only `offset`. The pre-folded results are `base`, `base*scale`, and `base*scale+offset` in order.
+  - `use_global_stats`: Both `true` and `false` can be used. The value does not change the calculation result.
+  - Empty tensor: Any dimension of `x` can be 0, and the output is an empty tensor with the same shape. All inputs must still satisfy the parameter constraints. When C=0, the shape of each per-channel parameter must be [0].
+  - Scale limits: Shapes and element counts are processed as 64-bit values. The actually allocatable size is limited by the available memory of the runtime environment.
+  - During cross-product migration, if a full batch normalization call explicitly sets `mode=0`, you must change `mode` to a non-zero value on this product.
 - <term>Ascend 950PR&950DT products</term>:
   - Data type combinations: The following items represent the data types of `x`, `mean` and `variance`, `momentum`, `scale` and `offset`, and `y` in order, for 11 combinations in total:
     - `(FLOAT, FLOAT, FLOAT, FLOAT, FLOAT)`.
@@ -139,7 +163,7 @@ $$
 
 This operator does not provide an aclnn single-operator interface and only supports GE graph-mode invocation.
 
-The sample shows the data formats and optional input combinations supported by <term>Ascend 950PR&950DT products</term>.
+The sample shows the data formats and optional input combinations supported by <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term>.
 
 | Invocation method | Invocation sample | Description |
 | :--- | :--- | :--- |

@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
@@ -178,7 +179,7 @@ English | [简体中文](./README.md)
     </tr>
   </tbody></table>
 
-  - <term>Ascend 950PR&950DT products</term>:
+  - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>:
 
     The length of the last dimension (reduction axis) of the input parameter `x1` does not support 0.
 

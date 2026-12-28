@@ -4,6 +4,7 @@
 
 | 产品 | 是否支持 |
 | :--- | :---: |
+| <term>Ascend 960DT系列产品</term> | √ |
 | <term>Ascend 950PR&950DT系列产品</term> | √ |
 | <term>Atlas A3系列产品</term> | √ |
 | <term>Atlas A2系列产品</term> | √ |
@@ -31,9 +32,9 @@ $$
 
 ## 约束说明
 
-- 在CANN 9.3.0中，<term>Ascend 950PR&950DT系列产品</term>在线编译（JIT）最多接受8维输入。9维及以上输入请使用预编译算子。对于26维及以上输入，还需在建图时指定完整的输入形状。
+- 在CANN 9.3.0中，<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>在线编译（JIT）最多接受8维输入。9维及以上输入请使用预编译算子。对于26维及以上输入，还需在建图时指定完整的输入形状。
 - 执行26维及以上输入的静态图时，请先调用`CompileGraph`，再向`RunGraphWithStreamAsync`传入空的输出向量，让GE分配并返回完整形状的输出张量。同步接口`ge::Session::RunGraph`返回的张量描述只能保留前25个维度的长度。
-- <term>Ascend 950PR&950DT系列产品</term>支持空张量和动态图。执行时，输入张量的各维度必须已确定。在CANN 9.3.0中，若输入的秩到执行时才确定，则实际秩必须小于25。
+- <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>支持空张量和动态图。执行时，输入张量的各维度必须已确定。在CANN 9.3.0中，若输入的秩到执行时才确定，则实际秩必须小于25。
 
 ## 调用说明
 
