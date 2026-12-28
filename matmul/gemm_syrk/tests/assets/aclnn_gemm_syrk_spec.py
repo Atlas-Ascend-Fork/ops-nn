@@ -15,6 +15,8 @@ aclnnGemmSyrkGetWorkspaceSize(a, cRef, alphaOptional, betaOptional, transposeX, 
     C = alpha * (A @ A^T) + beta * C (transposeX=false, a is (m, k)),
     C = alpha * (A^T @ A) + beta * C (transposeX=true, a is the transposed (k, m) storage),
     in-place on cRef (a and cRef share one device buffer).
+    cubeMathType in (1, 3) rounds the fp32 A operand to HF32; cubeMathType 2
+    computes with the fp32 A operand truncated to fp16.
 
 TTK aclnn calling convention (AclnnParamPlan.build_args):
     - customize_inputs / golden receive parameters POSITIONALLY in C header
@@ -27,13 +29,37 @@ TTK aclnn calling convention (AclnnParamPlan.build_args):
 
 The input c must be symmetric per the syrk contract (the JI region of the
 result is written as the transposed mirror of the IJ region), so the input is
-symmetrized in-place before the launch. The golden is computed in float32
-(matching the kernel's fp32 accumulator) and cast back to the input dtype.
+symmetrized in-place before the launch. The golden computes in float32 for
+fp16/bf16 inputs and float64 for fp32 inputs, then casts back to the input dtype.
 """
+
+import os
+import sys
 
 import torch
 
+sys.path.insert(
+    0, os.path.join(os.path.dirname(__file__), "../../../common/tests/st/arch35")
+)
+import matmul_golden_util as _util
+
 __spec__ = {"aclnnGemmSyrk": "AclnnGemmSyrkTestSpec"}
+
+_CUBE_MATH_FP32_DOWN = 1
+_CUBE_MATH_USE_FP16 = 2
+_CUBE_MATH_USE_HF32 = 3
+
+
+def _apply_cube_type(a, cube_math_type):
+    """USE_FP16: fp32 input is truncated to fp16 before the syrk."""
+    if a.dtype != torch.float32:
+        return a
+    if cube_math_type == _CUBE_MATH_USE_FP16:
+        return a.to(torch.float16)
+    if cube_math_type in (_CUBE_MATH_FP32_DOWN, _CUBE_MATH_USE_HF32):
+        a_np = _util.round_hf32_3510(a.contiguous().numpy())
+        return torch.from_numpy(a_np)
+    return a
 
 
 def _to_torch(x):
@@ -102,8 +128,20 @@ class AclnnGemmSyrkTestSpec:
             if len(args) > 5 and args[5] is not None
             else kwargs.get("fillMode", kwargs.get("fill_mode", "full"))
         )
-        a_t = a.float()
-        c_t = c.float()
+        cube_math_type = (
+            int(args[6])
+            if len(args) > 6 and args[6] is not None
+            else int(kwargs.get("cubeMathType", kwargs.get("cube_math_type", 0)))
+        )
+        out_dtype = a.dtype
+        a = _apply_cube_type(a, cube_math_type)
+        compute_dtype = (
+            torch.float32
+            if a.dtype in (torch.float16, torch.bfloat16)
+            else torch.float64
+        )
+        a_t = a.to(compute_dtype)
+        c_t = c.to(compute_dtype)
         if alpha == 0:
             # aclnn degenerate path (k == 0 or alpha == 0): A @ A^T is the zero
             # matrix, so A must not be read; out = beta * C (zeros when beta == 0).
@@ -123,4 +161,4 @@ class AclnnGemmSyrkTestSpec:
                 out = torch.triu(out, diagonal=0) + torch.tril(c_t, diagonal=-1)
             else:
                 out = torch.tril(out, diagonal=0) + torch.triu(c_t, diagonal=1)
-        return [out.to(a.dtype)]
+        return [out.to(out_dtype)]

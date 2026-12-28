@@ -159,9 +159,9 @@ aclnnStatus aclnnGemmSyrk(
       <td><ul><li>The supported enumeration values are as follows:
         <ul><li>0: KEEP_DTYPE, computes while maintaining the input data type.</li>
         <li>1: ALLOW_FP32_DOWN_PRECISION, converts FLOAT32 input to HFLOAT32 for computation, and does not process other data types.</li>
-        <li>2: USE_FP16, converts FLOAT32 input to FLOAT16 for computation, and transposes the result back to FLOAT32 output (not supported when fillMode is "up"/"low"); does not process other data types.</li>
+        <li>2: USE_FP16, converts FLOAT32 input to FLOAT16 for computation, and converts the result back to FLOAT32 output (not supported when fillMode is "up"/"low"); does not process other data types.</li>
         <li>3: USE_HF32, converts FLOAT32 input to HFLOAT32 for computation, and does not process other data types.</li></ul></li>
-        <li>When a and cRef are FLOAT32, supports value 1/3 (HF32 mode, the accumulator remains consistent with the output as FLOAT32) or value 2 (FP16 computation, the result is transposed back to FLOAT32 output); when fillMode is "up"/"low", only 1/3 are supported.</li>
+        <li>When a and cRef are FLOAT32, supports value 1/3 (HF32 mode, the accumulator remains consistent with the output as FLOAT32) or value 2 (FP16 computation, the result is converted back to FLOAT32 output); when fillMode is "up"/"low", only 1/3 is supported.</li>
         <li>When a and cRef are FLOAT16 or BFLOAT16, values 0, 1, 2, and 3 all compute while maintaining the input data type (1, 2, and 3 do not process). The recommended value is 0 to maintain the original precision behavior.</li>
         <li>Passing a value outside [0, 3] returns a parameter error.</li></ul></td>
       <td>INT8</td>
@@ -214,7 +214,7 @@ aclnnStatus aclnnGemmSyrk(
       <td>The passed-in a or cRef is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
       <td rowspan="8">161002</td>
       <td>The data type and data format of a and cRef are not within the supported range.</td>
     </tr>
@@ -302,7 +302,7 @@ aclnnStatus aclnnGemmSyrk(
 - When the m axis or the batch axis product is 0, the API directly returns success without launching the kernel.
 - The batch axes of a and cRef must be aligned one by one. If the batch axis of a or cRef is produced by expand (stride 0 and a length greater than 1), the underlying implementation does not support this broadcast, while the aclnn API converts the input into a contiguous tensor through Contiguous before computation. When the batch count or matrix dimensions are large, this materialization takes extra memory and may cause OOM. Ensure that the data of each batch axis is stored independently.
 - It is recommended that the input C be a symmetric matrix: when β ≠ 0, the symmetry of the output matrix depends on the symmetry of the input C.
-- a and cRef support FLOAT16, BFLOAT16, and FLOAT32, and the data types of the two need to be consistent. FLOAT32 input can select the HF32 (cubeMathType=1/3, the accumulator remains consistent with the output as FLOAT32) or FP16 (cubeMathType=2, transposed back to FLOAT32 output after FP16 computation) path; when the input is FLOAT32 and fillMode is "up"/"low", only HF32 (cubeMathType=1/3) is supported.
+- a and cRef support FLOAT16, BFLOAT16, and FLOAT32, and the data types of the two need to be consistent. FLOAT32 input can select the HF32 (cubeMathType=1/3, the accumulator remains consistent with the output as FLOAT32) or FP16 (cubeMathType=2, converted back to FLOAT32 output after FP16 computation) path; when the input is FLOAT32 and fillMode is "up"/"low", only HF32 (cubeMathType=1/3) is supported.
 - cubeMathType only supports values 0, 1, 2, and 3. Passing other values returns a parameter error. FLOAT32 input does not support value 0. For FLOAT16 and BFLOAT16 input, the recommended value is 0 to maintain the original precision behavior; when the input is FLOAT32 and fillMode is not "full", value 2 is not supported (FP16 down-precision writeback of the whole tensor would corrupt the unwritten triangle).
 
 ## Examples

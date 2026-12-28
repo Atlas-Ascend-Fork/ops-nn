@@ -117,7 +117,10 @@ ge::graphStatus GemmSyrkTiling::ValidateInputsNotNull()
     // GetInputDesc/GetInputShape/GetOutputDesc return nullptr when the index is
     // invalid or the compute node info is missing; dereferencing them below
     // would crash the tiling process.
-    OPS_CHECK_NULL_WITH_CONTEXT(context_, context_);
+    if (context_ == nullptr) {
+        CUBE_INNER_ERR_REPORT(SYRK_OP_NAME, "context is null");
+        return ge::GRAPH_FAILED;
+    }
     OPS_CHECK_NULL_WITH_CONTEXT(context_, context_->GetInputDesc(INDEX_A));
     OPS_CHECK_NULL_WITH_CONTEXT(context_, context_->GetInputDesc(INDEX_C));
     OPS_CHECK_NULL_WITH_CONTEXT(context_, context_->GetInputShape(INDEX_A));
@@ -415,6 +418,10 @@ void GemmSyrkTiling::SetTilingData(const BatchMatMulV3BasicTilingData& bmmTiling
 
 ge::graphStatus GemmSyrkTiling::DoTiling()
 {
+    if (context_ == nullptr) {
+        CUBE_INNER_ERR_REPORT(SYRK_OP_NAME, "context is null");
+        return ge::GRAPH_FAILED;
+    }
     // Orchestrator: extract/validate the syrk inputs, map them onto the
     // matmul arg model, dispatch through the tiling strategy to the basic
     // tiling (IsCapable + the ASW basic computation + syrk clamps run

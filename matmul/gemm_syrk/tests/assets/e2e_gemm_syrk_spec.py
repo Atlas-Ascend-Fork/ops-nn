@@ -29,19 +29,20 @@ TTK e2e calling convention (ParamPlan.build_args):
 
 The input c must be symmetric per the syrk contract (the JI region of the
 result is written as the transposed mirror of the IJ region), so the input is
-symmetrized in-place before the launch. The golden is computed in float32
-(matching the kernel's fp32 accumulator) and cast back to the input dtype.
+symmetrized in-place before the launch. The golden delegates to the aclnn
+golden, which computes in float32 for fp16/bf16 inputs and float64 for fp32
+inputs, then casts back to the input dtype.
 """
+
+import os
+import sys
 
 import torch
 
+sys.path.insert(0, os.path.dirname(__file__))
+import aclnn_gemm_syrk_spec as _aclnn
+
 __spec__ = {"torch.ops.cann_ops_nn.gemm_syrk": "E2eGemmSyrkTestSpec"}
-
-
-def _matmul_syrk(a_t, transpose_x):
-    if transpose_x:
-        return torch.matmul(a_t.transpose(-1, -2), a_t)
-    return torch.matmul(a_t, a_t.transpose(-1, -2))
 
 
 class E2eGemmSyrkTestSpec:
@@ -68,25 +69,9 @@ class E2eGemmSyrkTestSpec:
     def golden(
         a, c, alpha=1.0, beta=1.0, transpose_x=False, fill_mode="full", **kwargs
     ):
-        a_t = a.float()
-        c_t = c.float()
-        if alpha == 0:
-            # aclnn degenerate path (k == 0 or alpha == 0): A @ A^T is the zero
-            # matrix, so A must not be read; out = beta * C (zeros when beta == 0).
-            out = beta * c_t if beta != 0 else torch.zeros_like(c_t)
-        else:
-            aat = alpha * _matmul_syrk(a_t, transpose_x)
-            if beta != 0:
-                out = aat + beta * c_t
-            else:
-                # cuBLAS contract: beta == 0 -> C is not read, NaN/Inf in C must
-                # not propagate; out = alpha * (A @ A^T).
-                out = aat
-        if fill_mode == "up" or fill_mode == "low":
-            # Only the named triangle (incl. the diagonal) is written; the
-            # mirrored triangle keeps the original c contents untouched.
-            if fill_mode == "up":
-                out = torch.triu(out, diagonal=0) + torch.tril(c_t, diagonal=-1)
-            else:
-                out = torch.tril(out, diagonal=0) + torch.triu(c_t, diagonal=1)
-        return [out.to(a.dtype)]
+        cube_math_type = int(
+            kwargs.get("cubeMathType", kwargs.get("cube_math_type", 0))
+        )
+        return _aclnn.AclnnGemmSyrkTestSpec.golden(
+            a, c, alpha, beta, transpose_x, fill_mode, cube_math_type
+        )

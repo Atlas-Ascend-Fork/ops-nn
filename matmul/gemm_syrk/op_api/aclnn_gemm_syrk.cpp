@@ -11,6 +11,7 @@
 #include "aclnn_gemm_syrk.h"
 
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 
 #include "opdev/make_op_executor.h"
@@ -178,9 +179,32 @@ static aclnnStatus CheckShape(const GemmSyrkParams& params)
                 m);
         return ACLNN_ERR_PARAM_INVALID;
     }
-    if (m < 0) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "the m-axis of a must be non-negative, got %ld.", m);
+    // The tiling data and kernel narrow m, n (== m for the square C), k and the
+    // flattened batch product into int32/uint32 fields, so each of them must be
+    // non-negative and stay within INT32_MAX individually (not the product).
+    constexpr uint64_t INT32_MAX_LIMIT = static_cast<uint64_t>(INT32_MAX);
+    const int64_t k = params.transposeX ? aShape.GetDim(aDimNum - static_cast<int64_t>(MIN_DIM_NUM)) :
+                                          aShape.GetDim(aDimNum - 1);
+    if (m < 0 || k < 0 || static_cast<uint64_t>(m) > INT32_MAX_LIMIT || static_cast<uint64_t>(k) > INT32_MAX_LIMIT) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "the m (and n) and k axes of a must be within [0, INT32_MAX], got m %ld, k %ld.", m, k);
         return ACLNN_ERR_PARAM_INVALID;
+    }
+    uint64_t batchProduct = 1UL;
+    for (int64_t i = 0; i + static_cast<int64_t>(MIN_DIM_NUM) < aDimNum; ++i) {
+        const int64_t batchDim = aShape.GetDim(i);
+        if (batchDim < 0) {
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "the batch-axis of a must be non-negative, got a[%ld]=%ld.", i, batchDim);
+            return ACLNN_ERR_PARAM_INVALID;
+        }
+        const uint64_t dimU = static_cast<uint64_t>(batchDim);
+        if (dimU != 0UL && batchProduct > INT32_MAX_LIMIT / dimU) {
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                    "the product of the batch axes must be within [0, INT32_MAX], got batch product %llu.",
+                    static_cast<unsigned long long>(batchProduct));
+            return ACLNN_ERR_PARAM_INVALID;
+        }
+        batchProduct *= dimU;
     }
     return ACLNN_SUCCESS;
 }

@@ -213,7 +213,7 @@ aclnnStatus aclnnGemmSyrk(
     </tr>
     <tr>
       <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="7">161002</td>
+      <td rowspan="8">161002</td>
       <td>a和cRef的数据类型和数据格式不在支持的范围之内。</td>
     </tr>
     <tr>

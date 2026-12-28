@@ -18,10 +18,10 @@ GemmSyrk: C = alpha * (A @ A^T) + beta * C   (transpose_x = False, a is (m, k))
 
 The kernel pathway feeds the golden numpy arrays (bfloat16 arrives as
 ml_dtypes.bfloat16, which torch.from_numpy cannot ingest — bridge through the
-bit-identical uint16 view). The golden computes in float32 (matching the fp32
-accumulator of the kernel) and casts back to the input dtype. Attributes
+bit-identical uint16 view). The golden computes in float32 for fp16/bf16 inputs
+and in float64 for fp32 inputs, then casts back to the input dtype. Attributes
 (alpha, beta, transpose_x, fill_mode) arrive as keyword arguments; op_impl_mode=64
-emulates the HF32 cube path by truncating the fp32 A operand before the matmul.
+emulates the HF32 cube path by rounding the fp32 A operand before the matmul.
 """
 
 import os
@@ -71,10 +71,13 @@ def gemm_syrk_golden(
     **kwargs,
 ):
     a_np = numpy.asarray(a)
+    compute_dtype = (
+        torch.float32 if a_np.dtype in (numpy.float16, ml_bfloat16) else torch.float64
+    )
     if op_impl_mode == 64 and a_np.dtype == numpy.float32:
-        a_np = _util.hf32_truncate_np(a_np)
-    a_t = _np_to_torch(a_np).float()
-    c_t = _np_to_torch(c).float()
+        a_np = _util.round_hf32_3510(a_np)
+    a_t = _np_to_torch(a_np).to(compute_dtype)
+    c_t = _np_to_torch(c).to(compute_dtype)
     aat = alpha * _matmul_syrk(a_t, transpose_x)
     if beta != 0:
         out = aat + beta * c_t

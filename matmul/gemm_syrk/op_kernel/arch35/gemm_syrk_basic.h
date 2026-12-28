@@ -91,7 +91,7 @@ __aicore__ inline void GemmSyrkBlazeKernel(GM_ADDR aGm, GM_ADDR cInGm, GM_ADDR c
 
     KernelParams params = {{tilingData.m, tilingData.n, tilingData.k, tilingData.batch},
                            {aGm, workspaceGm, tilingData.k, block, tilingData.kL1, tilingData.baseK, SYRK_L1_STAGES},
-                           {cInGm, cGm, tilingData.alpha, tilingData.beta},
+                           {cInGm, cGm, tilingData.alpha, tilingData.beta, {}, false, block, block},
                            {block, static_cast<uint8_t>(tilingData.isHf32)}};
 
     params.epilogueParams.problemShape = params.problemShape;

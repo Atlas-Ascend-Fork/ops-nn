@@ -24,7 +24,7 @@ namespace ge {
  * producing the complete symmetric matrix in-place on "c". \n
  * @par Inputs:
  * Two inputs, including:
- * @li a: A matrix tensor. Must be one of the following types: float16, bfloat16.
+ * @li a: A matrix tensor. Must be one of the following types: float16, bfloat16, float32.
  * The format supports ND. The shape is (m, k) or (..., m, k) with 2 to 6 dims,
  * where the leading "..." axes are batch axes. \n
  * - When transpose_x is false, "a" is the row-major (..., m, k) storage and the m axis
@@ -60,16 +60,16 @@ namespace ge {
  * @par Outputs:
  * One output, including:
  * c: The in-place symmetric matrix result, identical to the input "c" tensor.
- * Must be one of the following types: float16, bfloat16. The format supports ND.
+ * Must be one of the following types: float16, bfloat16, float32. The format supports ND.
  * The shape is (m, m) or (..., m, m). \n
  * Special execution paths: when k is 0, "a @ a^T" is a zero matrix and the op degrades
  * to the element-wise "C = beta * C"; when m or the product of the batch axes is 0,
  * the op returns directly without launching the kernel.
  */
 REG_OP(GemmSyrk)
-    .INPUT(a, TensorType({DT_FLOAT16, DT_BF16}))
-    .INPUT(c, TensorType({DT_FLOAT16, DT_BF16}))
-    .OUTPUT(c, TensorType({DT_FLOAT16, DT_BF16}))
+    .INPUT(a, TensorType({DT_FLOAT16, DT_BF16, DT_FLOAT}))
+    .INPUT(c, TensorType({DT_FLOAT16, DT_BF16, DT_FLOAT}))
+    .OUTPUT(c, TensorType({DT_FLOAT16, DT_BF16, DT_FLOAT}))
     .ATTR(alpha, Float, 1.0)
     .ATTR(beta, Float, 1.0)
     .ATTR(transpose_x, Bool, false)

@@ -80,10 +80,24 @@ aclTensor* CreateAclTensorND(const at::Tensor& tensor)
                            storageDims.size(), const_cast<void*>(tensor.storage().data()));
 }
 
+// aclnnGemmSyrk 契约仅支持 ND；CreateAclTensorND 会按逻辑 shape/stride 重新声明为
+// ACL_FORMAT_ND，因此必须先校验张量的真实 NPU 格式，拒绝 FRACTAL_NZ 等非基格式，
+// 避免把非 ND 存储误按 ND 解读（同时保证原地 c 直接复用原 storage，不做副本转换）。
+void CheckBaseFormat(const at::Tensor& tensor, const char* name)
+{
+    const auto format = static_cast<aclFormat>(at_npu::native::get_npu_format(tensor));
+    const bool isBaseFormat = format == ACL_FORMAT_ND || format == ACL_FORMAT_NCHW || format == ACL_FORMAT_NHWC ||
+                              format == ACL_FORMAT_NCL || format == ACL_FORMAT_NCDHW;
+    TORCH_CHECK(isBaseFormat, "gemm_syrk: ", name, " must be in a base format (ND/NCHW/NHWC/NCL/NCDHW), got format ",
+                static_cast<int64_t>(format), " (FRACTAL_NZ and other non-base formats are not supported).");
+}
+
 void CheckGemmSyrkInputs(const at::Tensor& a, const at::Tensor& c, bool transposeX)
 {
     TORCH_CHECK(a.device().type() == at::kPrivateUse1, "gemm_syrk: a must be on NPU device, got ", a.device());
     TORCH_CHECK(c.device().type() == at::kPrivateUse1, "gemm_syrk: c must be on NPU device, got ", c.device());
+    CheckBaseFormat(a, "a");
+    CheckBaseFormat(c, "c");
     TORCH_CHECK(a.scalar_type() == at::kHalf || a.scalar_type() == at::kBFloat16 || a.scalar_type() == at::kFloat,
                 "gemm_syrk: a dtype must be float16, bfloat16 or float32 (HF32), got ", a.scalar_type());
     TORCH_CHECK(a.scalar_type() == c.scalar_type(),
@@ -104,7 +118,8 @@ void CheckGemmSyrkInputs(const at::Tensor& a, const at::Tensor& c, bool transpos
                     "a.size(", i, ")=", a.size(i), ", c.size(", i, ")=", c.size(i));
     }
     // 非连续输入无需强制 contiguous: CreateAclTensorND 已透传 strides/storageOffset,
-    // aclnn 层经 l0op::Contiguous 统一处理(已连续时为 no-op)。
+    // aclnn 层经 l0op::Contiguous 统一处理(已连续时为 no-op)。非基格式已在上面拒绝，
+    // 原地输出 c 始终绑定原始 storage，不会出现只写转换副本而漏写原 c 的路径。
 }
 
 } // namespace
