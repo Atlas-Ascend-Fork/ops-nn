@@ -29,6 +29,7 @@ constexpr int64_t RESERVE_SIZE = 128;
 constexpr int64_t AFTER_SPLIT_THRESHOLD = 128;
 constexpr int64_t AFTER_HANDLE_THRESHOLD = 1024;
 constexpr int64_t INDICES_MIN_BLOCK_SIZE = 8192;
+constexpr int64_t INDICES_MIN_BLOCK_SIZE_AFTER = 128;
 constexpr int64_t GM_ALIGN = 512;
 
 constexpr int64_t ASCENDC_TOOLS_WORKSPACE = 16L * 1024L * 1024L;
@@ -165,7 +166,7 @@ void InplaceIndexAddSimdTiling::DoOpTilingSplitAfter()
     tailCoreAfterAxisCount_ = afterAxis_ - eachCoreAfterAxisCount_ * (usedCoreNumBefore_ - 1);
     auto transTypeSize = ge::GetSizeByDataType(ge::DT_INT32);
     if (eachCoreAfterAxisCount_ * (varTypeSize_ + transTypeSize) > (halfUbSize - INDICES_MIN_BLOCK_SIZE)) {
-        int64_t indicesUbSize = std::min(INDICES_MIN_BLOCK_SIZE, indicesAxis_ * indicesTypeSize_);
+        int64_t indicesUbSize = std::min(INDICES_MIN_BLOCK_SIZE_AFTER, indicesAxis_ * indicesTypeSize_);
         ubIndexFactor_ = Ops::Base::CeilAlign(indicesUbSize, ALIGN_SIZE) / indicesTypeSize_;
         afterAxisFactor_ = (halfUbSize - ubIndexFactor_ * indicesTypeSize_) /
                            (ubIndexFactor_ * (varTypeSize_ + transTypeSize));
