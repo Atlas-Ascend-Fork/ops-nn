@@ -31,7 +31,7 @@ def y_shape(red, ndim, n):
     return f"({n},)" if (red == "none" and ndim == 2) else "(1,)"
 
 
-def row(name, dt, red, ndim, n, c):
+def row(name, dt, red, ndim, n, c, x_range="(-2, 2)"):
     tol = DTYPES[dt]
     if ndim == 2:
         xs = f"({n}, {c})"
@@ -43,7 +43,7 @@ def row(name, dt, red, ndim, n, c):
     osh = f'"({y_shape(red, ndim, n)},{xs})"'
     odt = f"\"('{dt}','int32')\""
     attr = f"\"{{'reduction': '{red}'}}\""
-    rng = f'"((-2, 2),(-1, {c}))"'
+    rng = f'"({x_range},(-1, {c}))"'
     ptol = f'"(({tol[0]}, {tol[1]}),(0, 0))"'
     return f"{name},multilabel_margin_loss,{ish},{idt},{fmt},{osh},{odt},{fmt},{attr},{rng},{ptol},0"
 
@@ -151,6 +151,31 @@ for dt, red, ndim, n, c in SCALE:
     lines.append(
         row(f"mll_sc_{idx:04d}_{dt[:3]}_{red}_{ndim}d_n{n}c{c}", dt, red, ndim, n, c)
     )
+
+# --- 大值域回归 6 例：覆盖 arch35 StageCorePartial 未除 C 原始和单核累计越过 FLT_MAX 的溢出 ---
+# x 取 ±4e34 / ±2e34：单行原始和与最终 mean/sum 真值均 < FLT_MAX，但单核原始和 > FLT_MAX；
+# 32~80 核设备均会触发，none 为逐行 /C 对照（不使用核内累加器）。float16 指数范围不够，不纳入。
+# sum 用例的 x 幅值需兼容两种 target 分布：input.py 排列前缀与 (-1, C) 均匀随机；±2e34 下真值分别约
+# 1.4e38 / 2.3e38（均 < FLT_MAX），64 核单核原始和分别约 1.7x / 2.7x FLT_MAX。
+LARGE_VALUE = [
+    ("mean", 2, 8192, 64, "(-4e34, 4e34)"),
+    ("sum", 2, 512, 256, "(-2e34, 2e34)"),
+    ("none", 2, 8192, 64, "(-4e34, 4e34)"),
+]
+for red, ndim, n, c, xr in LARGE_VALUE:
+    for dt in ("float32", "bfloat16"):
+        idx += 1
+        lines.append(
+            row(
+                f"mll_lv_{idx:04d}_{dt[:3]}_{red}_{ndim}d_n{n}c{c}",
+                dt,
+                red,
+                ndim,
+                n,
+                c,
+                xr,
+            )
+        )
 
 with open("mll_generalization.csv", "w") as f:
     f.write("\n".join(lines) + "\n")

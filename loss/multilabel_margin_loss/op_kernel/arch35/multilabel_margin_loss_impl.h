@@ -124,10 +124,22 @@ private:
         //     y = p - comp             先补上轮丢的
         //     t = coreSum + y          这一步会丢零头
         //     comp = (t - coreSum) - y 实际加进去的 减 本来要加的 = 这次丢的零头
+        // 动态缩放: 未除 C 的行原始和在单核内累计越过 FLT_MAX 会锁死 +inf 且无法恢复(最终真值本身有限)。
+        // 行和或累加器达到 2^100 时把累加器、补偿量与后续各行同乘 2^-64, 写回时先施加除数再乘回 2^64;
+        // 2 的幂乘法不产生舍入, 未触发缩放时结果逐位不变。缩放后累加器上界 2^64 * 2^32 = 2^96 < FLT_MAX。
+        constexpr float coreRawGuard = 0x1p100f;
+        constexpr float coreDownScale = 0x1p-64f;
         float coreSum = 0.0f;
         float comp = 0.0f;
+        float coreScale = 1.0f;
         for (uint32_t r = 0; r < this->myRows; r++) {
-            float y = this->ProcessRowSum(this->myStartRow + r) - comp;
+            float rowSum = this->ProcessRowSum(this->myStartRow + r);
+            if (coreScale == 1.0f && (AbsGe(rowSum, coreRawGuard) || AbsGe(coreSum, coreRawGuard))) {
+                coreSum = coreSum * coreDownScale;
+                comp = comp * coreDownScale;
+                coreScale = coreDownScale;
+            }
+            float y = rowSum * coreScale - comp;
             float t = coreSum + y;
             comp = (t - coreSum) - y;
             if (__isinf(t) || __isnan(t)) { // t 非有限: 补偿项 inf-inf=NaN 会污染后续行, 清零
@@ -154,11 +166,13 @@ private:
         // 跳到 1.0, 除 C 之后粒度是 1.0/C, 形成系统性精度地板, 补偿量在该 binade 内无法表示。
         // 各核先除可把累加器量级降回原量级, 粒度随之回到 0.125。
         // 且只引入 usedCoreNum(<=64) 次除法舍入, 不是逐行 36 万次。
-        one.SetValue(0, ApplyReductionDivisor(coreOut));
+        one.SetValue(0, ApplyReductionDivisor(coreOut) / coreScale);
         PipeBarrier<HardEvent::S_MTE3>();
         DataCopyExtParams cpWs{1, static_cast<uint32_t>(this->wsCoreStride * sizeof(float)), 0, 0, 0};
         DataCopyPad(this->workspaceGm[this->programId * this->wsCoreStride], one, cpWs);
     }
+    // |v| >= threshold; NaN 恒为 false, 不触发缩放, 保持 NaN 传播。
+    __aicore__ inline bool AbsGe(float v, float threshold) { return (v >= threshold) || (v <= -threshold); }
     __aicore__ inline void FinalizeReduced()
     {
         uint32_t wsElems = this->usedCoreNum * this->wsCoreStride;
