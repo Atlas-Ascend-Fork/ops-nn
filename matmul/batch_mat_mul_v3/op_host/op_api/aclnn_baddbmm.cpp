@@ -429,13 +429,11 @@ static bool CheckBaddbmmBiasFusionSupport(const aclTensor* self, const aclTensor
         OP_LOGD("baddbmm bias fusion: cubeMathType=USE_FP16 with FLOAT/mixed dtype, fall back.");
         return false;
     }
-    // fp32 + 逐 batch bias 会落到 asw_basic 广播 kernel（不做切 K），
-    // fp32 累加朝零截断误差 ∝ K²，K 大时放大明显，回退既有路径。
-    const bool isFp32 = batch1->GetDataType() == op::DataType::DT_FLOAT &&
-                        batch2->GetDataType() == op::DataType::DT_FLOAT;
+    // (B,1,N) 逐 batch bias 会落到 asw_basic 广播 kernel（不做切 K），fp32 累加朝零截断误差 ∝ K²，
+    // 且该形态融合收益不明确，统一回退既有路径。
     const bool isPerBatchBias = self->GetViewShape().GetDimNum() == FMM_BMM_DIM && self->GetViewShape().GetDim(0) > 1;
-    if (isFp32 && isPerBatchBias) {
-        OP_LOGD("baddbmm bias fusion: fp32 with per-batch bias, fall back.");
+    if (isPerBatchBias) {
+        OP_LOGD("baddbmm bias fusion: per-batch bias (B,1,N), fall back.");
         return false;
     }
     const bool isBiasShapeMatch = CheckBaddbmmBiasShape(self, outBatch, n);
