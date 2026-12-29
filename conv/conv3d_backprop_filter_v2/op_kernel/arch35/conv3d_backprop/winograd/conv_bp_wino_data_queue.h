@@ -160,16 +160,7 @@ public:
     __aicore__ inline void WaitSlot()
     {
         if (freeSlots_ == 0) {
-            if constexpr (C2V) {
-                // 整个队列是按模式2实现的，但是模式2跑仿真时有bug,会产生多余的set
-                // 先用模式4模拟模式2
-#pragma unroll
-                for (uint8_t i = 0; i < AivNumInBlock(); i++) {
-                    AscendC::CrossCoreWaitFlag<SYNC_MODE_4, SRC_PIPE>(POP_FLAG + MODE_4_AIV_FLAG_STRIDE * i);
-                }
-            } else {
-                AscendC::CrossCoreWaitFlag<SYNC_MODE_4, SRC_PIPE>(POP_FLAG);
-            }
+            WaitPopFlag();
         }
     }
 
@@ -215,14 +206,51 @@ public:
 
     __aicore__ inline void End()
     {
+        DrainFreeSlots();
         // 如果CrossCoreSetFlag是最后的指令可能因为一执行完核就退出导致没能成功set,整个核结束前加个全量等待
         AscendC::PipeBarrier<PIPE_ALL>();
+    }
+
+    // 消除残留信号
+    __aicore__ inline void DrainFreeSlots()
+    {
+        if constexpr (C2V) {
+            if ASCEND_IS_AIC {
+                DrainFreeSlotsImpl();
+            }
+        } else {
+            if ASCEND_IS_AIV {
+                DrainFreeSlotsImpl();
+            }
+        }
     }
 
 protected:
     using QueT = CVSyncQue;
 
 private:
+    __aicore__ inline void DrainFreeSlotsImpl()
+    {
+        while (freeSlots_ < FREE_SLOTS) {
+            WaitPopFlag();
+            freeSlots_++;
+        }
+    }
+
+    __aicore__ inline void WaitPopFlag()
+    {
+        if constexpr (C2V) {
+            // 整个队列是按模式2实现的，但是模式2跑仿真时有bug,会产生多余的set
+            // 先用模式4模拟模式2
+#pragma unroll
+            for (uint8_t i = 0; i < AivNumInBlock(); i++) {
+                AscendC::CrossCoreWaitFlag<SYNC_MODE_4, SRC_PIPE>(POP_FLAG + MODE_4_AIV_FLAG_STRIDE * i);
+            }
+        } else {
+            AscendC::CrossCoreWaitFlag<SYNC_MODE_4, SRC_PIPE>(POP_FLAG);
+        }
+    }
+
     uint8_t freeSlots_ = FREE_SLOTS;
 };
 

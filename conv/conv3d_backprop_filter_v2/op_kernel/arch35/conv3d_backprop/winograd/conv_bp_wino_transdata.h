@@ -107,6 +107,8 @@ public:
             pipe->ReleaseEventID<HardEvent::MTE2_MTE1>(mte22mte1_[0]);
             pipe->ReleaseEventID<HardEvent::MTE2_MTE1>(mte22mte1_[1]);
 
+            syncQue_.DrainFreeSlots();
+
             // 后续所有mte2操作等aiv搬运结束后在进行
             CrossCoreWaitFlag<4, PIPE_MTE2>(CROSS_CORE_AIV2AIC_SEND_TRANS_END_FLAG);
         }
