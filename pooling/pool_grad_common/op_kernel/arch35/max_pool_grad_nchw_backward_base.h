@@ -126,9 +126,9 @@ __aicore__ inline void MaxPoolGradNCHWBackwardBase<T1, IS_CHECK_RANGE>::CopyInGr
     loopModeParamsT1.loop2SrcStride = 0;
     loopModeParamsT1.loop2DstStride = 0;
     SetLoopModePara(loopModeParamsT1, DataCopyMVType::OUT_TO_UB);
-    DataCopyExtParams copyOutParamT1 = {static_cast<uint16_t>(hArgmaxActual_),
-                                        static_cast<uint32_t>(wArgmaxActual_ * sizeof(T1)),
-                                        static_cast<uint32_t>((wArgmax_ - wArgmaxActual_) * sizeof(T1)), 0, 0};
+    DataCopyExtParams copyOutParamT1 = {
+        static_cast<uint16_t>(hArgmaxActual_), static_cast<uint32_t>(wArgmaxActual_ * sizeof(T1)),
+        static_cast<decltype(copyOutParamT1.srcStride)>((wArgmax_ - wArgmaxActual_) * sizeof(T1)), 0, 0};
     DataCopyPad(gradLocal, gradGm_[argmaxGmOffset], copyOutParamT1, paramsT1);
     ResetLoopModePara(DataCopyMVType::OUT_TO_UB);
     gradQue_.EnQue(gradLocal);
@@ -152,9 +152,9 @@ __aicore__ inline void MaxPoolGradNCHWBackwardBase<T1, IS_CHECK_RANGE>::CopyOut(
     loopModeParamsT1.loop2SrcStride = 0;
     loopModeParamsT1.loop2DstStride = 0;
     SetLoopModePara(loopModeParamsT1, DataCopyMVType::UB_TO_OUT);
-    DataCopyExtParams copyOutParamT1 = {static_cast<uint16_t>(hOutputActual_),
-                                        static_cast<uint32_t>(wOutputActual_ * sizeof(T1)), 0,
-                                        static_cast<uint32_t>((wOutput_ - wOutputActual_) * sizeof(T1)), 0};
+    DataCopyExtParams copyOutParamT1 = {
+        static_cast<uint16_t>(hOutputActual_), static_cast<uint32_t>(wOutputActual_ * sizeof(T1)), 0,
+        static_cast<decltype(copyOutParamT1.dstStride)>((wOutput_ - wOutputActual_) * sizeof(T1)), 0};
     DataCopyPad(yGm_[outputGmOffset], yLocal, copyOutParamT1);
     ResetLoopModePara(DataCopyMVType::UB_TO_OUT);
     outputQue_.FreeTensor(yLocal);

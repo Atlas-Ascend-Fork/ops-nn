@@ -10,7 +10,7 @@ English | [简体中文](./README.md)
 | <term>Ascend 950PR&950DT products</term>                     |     √    |
 | <term>Atlas A3 products</term>   |    √     |
 | <term>Atlas A2 products</term>    |    √     |
-| <term>Atlas 200I/500 A2 inference products</term>                      |    x     |
+| <term>Atlas 200I/500 A2 inference products</term>                      |     ×     |
 | <term>Atlas inference products</term>                               |    √     |
 | <term>Atlas training products</term>                               |    √     |
 
@@ -104,11 +104,11 @@ English | [简体中文](./README.md)
 |out_grad|Output|Input gradient, a 4D tensor. Its shape and dtype are the same as those of orig_input.|FLOAT16, FLOAT, BFLOAT16, INT32, INT64, UINT8, INT16, INT8, UINT16|ND|
 |ksize|Attribute|Pooling window size, a list of length 4. The N and C dimensions must be 1, and the value range of the H/W dimensions is [1, 255]. It is ignored when global_pooling is true.|INT64|-|
 |strides|Attribute|Pooling stride, a list of length 4. The N and C dimensions must be 1, and the value range of the H/W dimensions is [1, 63].|INT64|-|
-|padding_mode|Attribute|Padding mode. Supports "CALCULATED", "SAME", and "VALID", with the default value "CALCULATED".|STRING|-|
-|pads|Attribute|Padding size, a list of length 4 in the order [pad_top, pad_bottom, pad_left, pad_right]. It takes effect only when padding_mode is "CALCULATED". The value range of pad_top/pad_bottom is [0, ksize[H]), and the value range of pad_left/pad_right is [0, ksize[W]). The default value is [0, 0, 0, 0].|INT64|-|
-|data_format|Attribute|Logical data format. Supports "NCHW" and "NHWC", with the default value "NCHW". It determines the index positions of the H, W, and C dimensions. Both input and output are in 4D ND format, and no 5HD format conversion is performed.|STRING|-|
-|global_pooling|Attribute|Whether to perform global pooling, with the default value false. When it is true, ksize and pads are ignored, the pooling window covers the entire H/W dimensions, and the output H/W dimensions are 1.|BOOL|-|
-|ceil_mode|Attribute|Whether to use the ceil mode to compute output sizes, with the default value false. It takes effect only when padding_mode is "CALCULATED".|BOOL|-|
+|padding_mode|Optional attribute|Padding mode. Supports "CALCULATED", "SAME", and "VALID", with the default value "CALCULATED".|STRING|-|
+|pads|Optional attribute|Padding size, a list of length 4 in the order [pad_top, pad_bottom, pad_left, pad_right]. It takes effect only when padding_mode is "CALCULATED". The value range of pad_top/pad_bottom is [0, ksize[H]), and the value range of pad_left/pad_right is [0, ksize[W]). The default value is [0, 0, 0, 0].|INT64|-|
+|data_format|Optional attribute|Logical data format. Supports "NCHW" and "NHWC", with the default value "NCHW". It determines the index positions of the H, W, and C dimensions. Both input and output are in 4D ND format, and no 5HD format conversion is performed.|STRING|-|
+|global_pooling|Optional attribute|Whether to perform global pooling, with the default value false. When it is true, ksize and pads are ignored, the pooling window covers the entire H/W dimensions, and the output H/W dimensions are 1.|BOOL|-|
+|ceil_mode|Optional attribute|Whether to use the ceil mode to compute output sizes, with the default value false. It takes effect only when padding_mode is "CALCULATED".|BOOL|-|
 
 ## Constraints
 
@@ -140,8 +140,8 @@ English | [简体中文](./README.md)
 
 - **padding_mode constraints:**
   - Only "CALCULATED", "SAME", and "VALID" are supported. An error is reported for other values.
-  - The pads attribute takes effect only when padding_mode is "CALCULATED". The length of pads must be 4, in the order [pad_top, pad_bottom, pad_left, pad_right], and each value must be greater than or equal to 0.
-  - Each pads value must be smaller than the ksize of the corresponding spatial axis. That is, pad_top and pad_bottom are smaller than ksize[H], and pad_left and pad_right are smaller than ksize[W]. An error is reported if a value is out of range. This constraint is consistent with forward MaxPoolV3. When global_pooling is true, pads is ignored and this check is not performed.
+  - The pads attribute takes effect only when padding_mode is "CALCULATED". It is validated only when padding_mode is "CALCULATED" and global_pooling is false: the length of pads must be 4, in the order [pad_top, pad_bottom, pad_left, pad_right], and each value must be greater than or equal to 0.
+  - Each pads value must be smaller than the ksize of the corresponding spatial axis. That is, pad_top and pad_bottom are smaller than ksize[H], and pad_left and pad_right are smaller than ksize[W]. An error is reported if a value is out of range. When global_pooling is true, pads is ignored and this check is not performed.
   - ceil_mode takes effect only when padding_mode is "CALCULATED". In SAME and VALID modes, ceil_mode is ignored.
 
 - **global_pooling constraints:**

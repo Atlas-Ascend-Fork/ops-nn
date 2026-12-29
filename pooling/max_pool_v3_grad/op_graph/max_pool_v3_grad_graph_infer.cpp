@@ -61,7 +61,8 @@ ge::graphStatus InferDataTypeMaxPoolV3Grad(gert::InferDataTypeContext* context)
             context->GetNodeName(), "orig_input, orig_output, grad",
             Ops::Base::ToString(origInputDtype) + ", " + Ops::Base::ToString(origOutputDtype) + ", " +
                 Ops::Base::ToString(gradDtype),
-            "orig_input, orig_output and grad only support DT_FLOAT16, DT_FLOAT and DT_BF16");
+            "orig_input, orig_output and grad only support DT_FLOAT, DT_FLOAT16, DT_BF16, DT_INT8, DT_INT16, "
+            "DT_INT32, DT_INT64, DT_UINT8 and DT_UINT16");
         return ge::GRAPH_FAILED;
     }
 

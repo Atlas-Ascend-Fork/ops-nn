@@ -96,7 +96,8 @@ public:
 
 static inline bool CheckGradShape(const MaxPoolGradWithArgmaxInputInfoCommon& inputData, const std::string padModeStr)
 {
-    int64_t tmpHGrad, tmpWGrad;
+    int64_t tmpHGrad = 0;
+    int64_t tmpWGrad = 0;
     if (padModeStr == "VALID") {
         tmpHGrad = (inputData.hX - inputData.hKernel + inputData.hStride) / inputData.hStride;
         tmpWGrad = (inputData.wX - inputData.wKernel + inputData.wStride) / inputData.wStride;

@@ -37,15 +37,20 @@ namespace ge {
  *out_grad: A 4D Tensor of NCHW or NHWC format. Must be one of the following types: float16, float32, bfloat16,
  * int8, int16, int32, int64, uint8, uint16.
  *@par Attributes:
- * @li ksize: A required list of int64. The kernel size of max pool.
- * @li strides: A required list of int64. The stride of max pool.
+ * @li ksize: A required list of int64 with 4 elements. The kernel size of max pool. The N and C values
+ * must be 1, and the H/W values must be in [1, 255]. Ignored when global_pooling is true.
+ * @li strides: A required list of int64 with 4 elements. The stride of max pool. The N and C values
+ * must be 1, and the H/W values must be in [1, 63].
  * @li padding_mode: An optional string. The padding mode, either "CALCULATED", "SAME" or "VALID". Defaults to
- "CALCULATED".
+ * "CALCULATED".
  * @li pads: An optional list of int64. The padding values [pad_top, pad_bottom, pad_left, pad_right], effective only
- under "CALCULATED" mode. Defaults to {0, 0, 0, 0}.
+ * under "CALCULATED" mode. Each value must be non-negative and smaller than the ksize of the
+ * corresponding spatial axis. Ignored when global_pooling is true. Defaults to {0, 0, 0, 0}.
  * @li data_format: An optional string. The logical data format, either "NCHW" or "NHWC". Defaults to "NCHW".
- * @li global_pooling: An optional bool. Whether to use global pooling. Defaults to false.
- * @li ceil_mode: An optional bool. Whether to use ceil mode to compute output size. Defaults to false.
+ * @li global_pooling: An optional bool. Whether to use global pooling. When it is true, ksize and pads
+ * are ignored, and the pooling window covers the whole H/W dimensions. Defaults to false.
+ * @li ceil_mode: An optional bool. Whether to use ceil mode to compute output size. Effective only
+ * under "CALCULATED" mode. Defaults to false.
  *@par Third-party framework compatibility
  *Compatible with the TensorFlow operator MaxPoolGrad.
  */

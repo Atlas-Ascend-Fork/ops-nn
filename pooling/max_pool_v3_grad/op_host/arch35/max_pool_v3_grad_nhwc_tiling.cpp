@@ -25,6 +25,10 @@ static constexpr int64_t BATCH_LIMIT = 256;
 static constexpr int64_t MAX_INPUT_ELEMENTS = std::numeric_limits<uint16_t>::max();
 static constexpr int64_t UB_RESERVED_SIZE = 5120;
 static constexpr int64_t CACHE_LINE_SIZE = 128;
+// TPipe rounds every UB buffer length up to the UB block size before allocating it.
+static constexpr int64_t UB_ALIGN_SIZE = 32;
+
+static int64_t AlignUb(int64_t bytes) { return Ops::Base::CeilAlign(bytes, UB_ALIGN_SIZE); }
 
 void MaxPoolV3GradNHWCTilingImpl::InitializationVars(gert::TilingContext* context, int64_t ubSize, int64_t coreNum)
 {
@@ -357,20 +361,28 @@ void MaxPoolV3GradNHWCTilingImpl::DoBufferCalculate()
     splitData_.argmaxBufferSize = splitData_.nOutputInner * splitData_.cOutputInner * hInputInner * wInputInner *
                                   baseData_.indexBytes;
 
+    // The budget is compared on the aligned lengths: TPipe rounds every buffer up to UB_ALIGN_SIZE, so a tile
+    // that just fits on the raw sizes would otherwise allocate up to 64 B beyond the UB limit.
+    const int64_t argmaxAligned = AlignUb(splitData_.argmaxBufferSize);
+    const int64_t gradAligned = AlignUb(splitData_.gradBufferSize);
+    const int64_t outputAligned = AlignUb(splitData_.outputBufferSize);
+
     if (splitData_.isBigKernel == 1) {
         // Large kernels stream window data and retain the running maximum in the merge buffer.
         const int64_t kv = inputData_->hKernel * inputData_->wKernel;
-        const int64_t mergeSize = cAligned * baseData_.inputBytes;
+        const int64_t mergeSize = AlignUb(cAligned * baseData_.inputBytes);
         const int64_t fullWindowBytes = kv * cAligned * baseData_.inputBytes;
         const int64_t minInput = cAligned * baseData_.inputBytes;
+        // Keep the streaming buffer a multiple of the alignment so that aligning it never grows it.
         const int64_t forwardInputAvailableBytes = std::max<int64_t>(
-            0, (baseData_.availableUb - splitData_.argmaxBufferSize - mergeSize) / DOUBLE_BUFFER);
+            0,
+            Ops::Base::FloorAlign((baseData_.availableUb - argmaxAligned - mergeSize) / DOUBLE_BUFFER, UB_ALIGN_SIZE));
         const int64_t maxLoadBytes = std::max<int64_t>(minInput, forwardInputAvailableBytes);
         splitData_.inputBufferSize = std::min(fullWindowBytes, maxLoadBytes);
-        const int64_t forwardSize = splitData_.inputBufferSize * DOUBLE_BUFFER + mergeSize;
-        const int64_t backwardSize = splitData_.gradBufferSize + splitData_.outputBufferSize;
+        const int64_t forwardSize = AlignUb(splitData_.inputBufferSize) * DOUBLE_BUFFER + mergeSize;
+        const int64_t backwardSize = gradAligned + outputAligned;
         const int64_t sharedSize = (forwardSize > backwardSize) ? forwardSize : backwardSize;
-        splitData_.totalBufferSize = splitData_.argmaxBufferSize + sharedSize;
+        splitData_.totalBufferSize = argmaxAligned + sharedSize;
         return;
     }
 
@@ -379,11 +391,12 @@ void MaxPoolV3GradNHWCTilingImpl::DoBufferCalculate()
     int64_t wInExpect = splitData_.wOutputInner + (inputData_->wKernel - KERNEL_OFFSET) * DOUBLE_BUFFER;
     splitData_.inputBufferSize = splitData_.nOutputInner * hInExpect * wInExpect * cAligned * baseData_.inputBytes;
 
-    int64_t calcSize = baseData_.isPad ? splitData_.inputBufferSize : 0;
-    int64_t forwardSize = splitData_.inputBufferSize * DOUBLE_BUFFER + calcSize;
-    int64_t backwardSize = splitData_.gradBufferSize * DOUBLE_BUFFER + splitData_.outputBufferSize * DOUBLE_BUFFER;
+    const int64_t inputAligned = AlignUb(splitData_.inputBufferSize);
+    int64_t calcSize = baseData_.isPad ? inputAligned : 0;
+    int64_t forwardSize = inputAligned * DOUBLE_BUFFER + calcSize;
+    int64_t backwardSize = gradAligned * DOUBLE_BUFFER + outputAligned * DOUBLE_BUFFER;
     int64_t sharedSize = (forwardSize > backwardSize) ? forwardSize : backwardSize;
-    splitData_.totalBufferSize = splitData_.argmaxBufferSize + sharedSize;
+    splitData_.totalBufferSize = argmaxAligned + sharedSize;
 }
 
 bool MaxPoolV3GradNHWCTilingImpl::IsMeetUBSize()

@@ -6,13 +6,13 @@ English | [简体中文](./README.md)
 
 | Product | Support |
 | ---- | :----:|
-|Ascend 960DT products|√|
-|Ascend 950PR&950DT products|√|
-|Atlas A3 products|×|
-|Atlas A2 products|×|
-|Atlas 200I/500 A2 inference products|×|
-|Atlas inference products|×|
-|Atlas training products|×|
+|<term>Ascend 960DT products</term>|√|
+|<term>Ascend 950PR&950DT products</term>|√|
+|<term>Atlas A3 products</term>|×|
+|<term>Atlas A2 products</term>|×|
+|<term>Atlas 200I/500 A2 inference products</term>|×|
+|<term>Atlas inference products</term>|×|
+|<term>Atlas training products</term>|×|
 
 ## Function
 
@@ -20,7 +20,7 @@ Operator function: Performs backpropagation after the forward max pooling, backf
 
 **Formula for deriving the forward output shape**
 
-The output shape of the forward MaxPool3D (that is, the shape of `orig_y` and `grads`) is jointly determined by the input shape, ksize, strides, pads, and the padding mode. Taking the NCDHW format as an example, the shape of the input `orig_x` is $(N, C, D_{in}, H_{in}, W_{in})$, and the forward output shape is $(N, C, D_{out}, H_{out}, W_{out})$. The formulas for computing the dimensions are as follows (ceil_mode defaults to False, rounding down):
+The output shape of the forward MaxPool3D (that is, the shape of `orig_y` and `grads`) is jointly determined by the input shape, ksize, strides, pads, and the padding mode. Taking the NCDHW format as an example, the shape of the input `orig_x` is $(N, C, D_{in}, H_{in}, W_{in})$, and the forward output shape is $(N, C, D_{out}, H_{out}, W_{out})$. The formulas for computing the dimensions are as follows (rounding down):
 
 **CALCULATED mode:**
 
@@ -107,7 +107,7 @@ $$
     <tr>
       <td>orig_y</td>
       <td>Input</td>
-      <td>Index positions of the maximum elements in the forward input. The data format must be the same as that of `orig_x`, and the shape must be the same as that of `grads`.</td>
+      <td>Output of the forward MaxPool3D, that is, the maximum value of each window. The data format must be the same as that of `orig_x`, and the shape must be the same as that of `grads`.</td>
       <td>FLOAT, FLOAT16, BFLOAT16</td>
       <td>NCDHW, NDHWC</td>
     </tr>
@@ -149,9 +149,9 @@ $$
     <tr>
       <td>data_format</td>
       <td>Optional attribute</td>
-      <td>Supported data formats.</td>
+      <td>Data format. NCDHW and NDHWC are supported, and the default value is NDHWC.</td>
       <td>-</td>
-      <td>NCDHW and NDHWC are supported</td>
+      <td>-</td>
     </tr>
     <tr>
       <td>y</td>
@@ -164,9 +164,10 @@ $$
 
 ## Constraints
 
-- **ksize**: The array length must be 5, and the values corresponding to the N and C dimensions must be 1, that is, `(1, 1, k_d, k_h, k_w)`.
-- **strides**: The array length must be 5, and the values corresponding to the N and C dimensions must be 1, that is, `(1, 1, s_d, s_h, s_w)`.
+- **ksize**: The array length must be 5, and the values corresponding to the N and C dimensions must be 1, that is, `(1, 1, k_d, k_h, k_w)` in NCDHW format and `(1, k_d, k_h, k_w, 1)` in NDHWC format. Each value must be a positive integer.
+- **strides**: The array length must be 5, and the values corresponding to the N and C dimensions must be 1, that is, `(1, 1, s_d, s_h, s_w)` in NCDHW format and `(1, s_d, s_h, s_w, 1)` in NDHWC format. Each value must be a positive integer.
 - **pads**: It takes effect only when `padding="CALCULATED"`. The array length must be 6, in the format of `[d_front, d_back, h_front, h_back, w_front, w_back]`, and each value must be >= 0. The front pads (pads[0], pads[2], and pads[4]) must satisfy <= the corresponding dimension kernel_size / 2.
+- **orig_x**, **orig_y** and **grads**: They are 5D tensors and must use the same data type. Only FLOAT16, FLOAT and BFLOAT16 are supported.
 - The shapes of **orig_y** and **grads** must be the same and must match the output shape of the forward MaxPool3D.
 - The shape of **y** must be the same as the shape of `orig_x`.
 

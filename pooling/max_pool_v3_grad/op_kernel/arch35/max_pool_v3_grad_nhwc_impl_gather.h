@@ -14,6 +14,7 @@
 #include "max_pool_v3_grad_nhwc_small_kernel.h"
 #include "pool_utils/arch35/index/max_pool_with_argmax_index.h"
 #include "pool_utils/arch35/compute/max_pool_negative_value.h"
+#include "../../pool_3d_common/arch35/pool_3d_common.h"
 
 namespace MaxPoolV3GradNHWCNameSpace {
 
@@ -43,10 +44,10 @@ __aicore__ inline void MaxPoolV3GradNHWCSmallKernel<T, INDEX_T, IS_CHECK_RANGE>:
     pipe.InitBuffer(Base::argmaxBuff_, tilingData_.base.argmaxBufferSize);
     pipe.InitBuffer(Base::helpBuf_, HELP_BUFFER);
 
-    int64_t calcSize = Base::isPad_ ? tilingData_.base.inputBufferSize : 0;
-    int64_t forwardSize = tilingData_.base.inputBufferSize * BUFFER_NUM + calcSize;
-    int64_t backwardSize = tilingData_.base.gradBufferSize * BUFFER_NUM +
-                           tilingData_.base.outputBufferSize * BUFFER_NUM;
+    int64_t inputAligned = Base::AlignUbBytes(tilingData_.base.inputBufferSize);
+    int64_t forwardSize = inputAligned * BUFFER_NUM + (Base::isPad_ ? inputAligned : 0);
+    int64_t backwardSize = Base::AlignUbBytes(tilingData_.base.gradBufferSize) * BUFFER_NUM +
+                           Base::AlignUbBytes(tilingData_.base.outputBufferSize) * BUFFER_NUM;
     totalStageBufferSize_ = (forwardSize > backwardSize) ? forwardSize : backwardSize;
 
     pipe.InitBufPool(forwardBufPool_, static_cast<uint32_t>(totalStageBufferSize_));
@@ -675,8 +676,6 @@ __aicore__ inline void MaxPoolV3GradNHWCSmallKernel<T, INDEX_T, IS_CHECK_RANGE>:
 
     uint32_t colStride = static_cast<uint32_t>(cAligned_);
     uint32_t rowStride = static_cast<uint32_t>(wInputActualPad_ * cAligned_);
-    uint16_t hKernel = static_cast<uint16_t>(tilingData_.base.hKernel);
-    uint16_t wKernel = static_cast<uint16_t>(tilingData_.base.wKernel);
 
     int32_t wOutputPlane = static_cast<int32_t>(tilingData_.base.wOutput);
 
@@ -692,19 +691,37 @@ __aicore__ inline void MaxPoolV3GradNHWCSmallKernel<T, INDEX_T, IS_CHECK_RANGE>:
                 int32_t curInW = static_cast<int32_t>((wArgmaxActualStart_ + w) * tilingData_.base.wStride -
                                                       tilingData_.base.padW);
 
-                const int32_t firstValidH = curInH < 0 ? 0 : curInH;
-                const int32_t firstValidW = curInW < 0 ? 0 : curInW;
-                const int32_t initialIndex = firstValidH * wOutputPlane + firstValidW;
+                int64_t curKH = 0;
+                int64_t curKHWithPad = 0;
+                int64_t originH = 0;
+                Pool3D::CalcKernelSizeCore(
+                    Pool3D::ParamsForDim{tilingData_.base.hOutput, hArgmaxActualStart_ + h, tilingData_.base.hKernel,
+                                         tilingData_.base.hStride, 1, tilingData_.base.padH, tilingData_.base.padHBack},
+                    curKH, curKHWithPad, originH);
+                int64_t curKW = 0;
+                int64_t curKWWithPad = 0;
+                int64_t originW = 0;
+                Pool3D::CalcKernelSizeCore(
+                    Pool3D::ParamsForDim{tilingData_.base.wOutput, wArgmaxActualStart_ + w, tilingData_.base.wKernel,
+                                         tilingData_.base.wStride, 1, tilingData_.base.padW, tilingData_.base.padWBack},
+                    curKW, curKWWithPad, originW);
+
+                const int32_t hBegin = static_cast<int32_t>(originH - curInH);
+                const int32_t wBegin = static_cast<int32_t>(originW - curInW);
+                const int32_t initialIndex = static_cast<int32_t>(originH * wOutputPlane + originW);
 
                 int64_t srcOffset = n * inputPlaneElems +
                                     h * tilingData_.base.hStride *
                                         (static_cast<int64_t>(wInputActualPad_) * cAligned_) +
-                                    w * tilingData_.base.wStride * cAligned_;
+                                    w * tilingData_.base.wStride * cAligned_ +
+                                    static_cast<int64_t>(hBegin) * rowStride + static_cast<int64_t>(wBegin) * colStride;
                 int64_t argmaxOffset = static_cast<int64_t>(n) * argmaxBatchElems + h * argmaxRowElems +
                                        static_cast<int64_t>(w) * channelCount;
 
-                ProcessBigCPosition(argmaxAddr + argmaxOffset, xAddr + srcOffset, cLoop, tailNum, vl, hKernel, wKernel,
-                                    rowStride, colStride, curInH, curInW, initialIndex, wOutputPlane);
+                ProcessBigCPosition(argmaxAddr + argmaxOffset, xAddr + srcOffset, cLoop, tailNum, vl,
+                                    static_cast<uint16_t>(curKH), static_cast<uint16_t>(curKW), rowStride, colStride,
+                                    static_cast<int32_t>(originH), static_cast<int32_t>(originW), initialIndex,
+                                    wOutputPlane);
             }
         }
     }

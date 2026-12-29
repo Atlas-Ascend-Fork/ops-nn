@@ -332,7 +332,8 @@ def max_pool3d_grad_golden(
     padding_mode = padding
     data_format = data_format
     ceil_mode = False
-    pads = [0]
+    if pads is None:
+        pads = [0]
     dilation = [1]
     input_dtype = inputx.dtype
 
@@ -444,6 +445,9 @@ def max_pool3d_grad_golden(
             grad_input, grad, grad_out, ksize, strides, padding_mode, pads, data_format
         )
     else:
+        if input_dtype.name in ("float16", "bfloat16", "float32"):
+            inputx = inputx.astype(np.float64)
+            grad_out = grad_out.astype(np.float64)
         grad_input = max_pool_3d_grad(inputx, grad_out, ksize, strides, pads)
         if data_format == "NDHWC":
             grad_input = np.transpose(grad_input, (0, 2, 3, 4, 1))

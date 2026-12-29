@@ -4,7 +4,7 @@
 
 ## Fusion Pattern
 
-<!-- npu="950" id1 -->
+<!-- npu="950,960" id1 -->
 The MaxPoolGrad operator in the network has no corresponding operator binary implementation on supported products. This fusion rule replaces the eligible MaxPoolGrad operators in the graph with MaxPoolV3Grad operators as a whole. The inputs and outputs remain in one-to-one correspondence, and attributes are rewritten with equivalent semantics. The attribute conversion rules used by MaxPoolGradFusionPass are the same as those used by MaxPoolFusionPass when converting MaxPool to MaxPoolV3. See the figure below.
 
 ![](../../../docs/en/figures/max_pool_grad_fusion_pass_1.png)
@@ -24,8 +24,8 @@ The attribute correspondence before and after fusion is as follows. Attributes m
 
 | **MaxPoolV3Grad After Fusion** | **Value Source** | **Required/Optional** | **Description** |
 | --- | --- | --- | --- |
-| ksize | ksize attribute of MaxPoolGrad | Required | Both the attribute name and attribute value are passed through as-is from MaxPoolGrad to MaxPoolV3Grad. The number of elements must be 4. |
-| strides | strides attribute of MaxPoolGrad | Required | Both the attribute name and attribute value are passed through as-is from MaxPoolGrad to MaxPoolV3Grad. The number of elements must be 4. |
+| ksize | ksize attribute of MaxPoolGrad | Required | Both the attribute name and attribute value are passed through as-is from MaxPoolGrad to MaxPoolV3Grad. The number of elements must be 4, and the H/W dimensions must be in the range [1, 255]. Fusion is not performed for values outside this range. |
+| strides | strides attribute of MaxPoolGrad | Required | Both the attribute name and attribute value are passed through as-is from MaxPoolGrad to MaxPoolV3Grad. The number of elements must be 4, and the H/W dimensions must be in the range [1, 63]. Fusion is not performed for values outside this range. |
 | padding_mode | padding attribute of MaxPoolGrad | Required | Converted from the padding attribute of MaxPoolGrad: the attribute name is changed to padding_mode, and the attribute value remains unchanged. Only SAME and VALID are supported for padding. Fusion is not performed for other values. |
 | pads | Fixed value `{0, 0, 0, 0}` | - | This attribute is absent in MaxPoolGrad and is added during fusion. It takes no effect when padding_mode is SAME or VALID. |
 | data_format | data_format attribute of MaxPoolGrad | Required | Both the attribute name and attribute value are passed through as-is from MaxPoolGrad to MaxPoolV3Grad. Only NCHW and NHWC are supported. |
@@ -38,13 +38,13 @@ The attribute correspondence before and after fusion is as follows. Attributes m
 
 ## Constraints
 
-- Fusion is performed in the stage after InferShape. The matched source operator type is MaxPoolGrad, and the target operator type after replacement is MaxPoolV3Grad.
-- The data types supported by the full pipeline are FLOAT16, FLOAT32, and BFLOAT16.
+- Fusion is performed in the stage before InferShape (kBeforeInferShape). The matched source operator type is MaxPoolGrad, and the target operator type after replacement is MaxPoolV3Grad.
+- The data types accepted by the fusion pass are the same as those of the MaxPoolV3Grad operator: FLOAT16, FLOAT32, BFLOAT16, INT8, INT16, INT32, INT64, UINT8, and UINT16.
 - The matched graph structure is a single MaxPoolGrad node with three inputs (x1, x2, grad) and one output (y). The pattern does not match if the number of inputs or outputs does not meet the requirement.
 - This fusion rule is enabled by default and currently cannot be disabled.
 
 ## Applicable Products
 
-<!-- npu="950" id2 -->
-Ascend 950PR&950DT products
+<!-- npu="950,960" id2 -->
+Ascend 950PR&950DT products, Ascend 960DT products
 <!-- end id2 -->

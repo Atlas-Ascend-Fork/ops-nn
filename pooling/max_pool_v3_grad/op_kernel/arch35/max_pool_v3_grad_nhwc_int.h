@@ -136,18 +136,18 @@ __simd_callee__ inline void FastDivInt32(Reg::RegTensor<int32_t>& res, Reg::RegT
     res = (Reg::RegTensor<int32_t>&)tmp;
 }
 
-// Argmax stores flattened spatial indices; cIncReg supplies the channel index.
+// Argmax stores flattened spatial indices of the full input plane; cIncReg supplies the channel index.
 // Decode using the full input width, then form offsets in tile layout [N][H][W][cAligned].
-// The caller subtracts the tile origin through baseOffset.
+// The tile origin is subtracted before any multiplication, so the products for lanes inside the tile are
+// bounded by the tile size rather than by the absolute input extent.
 template <const uint32_t IS_MUL_C = 0>
 __simd_callee__ inline void IndexConvNhwcFastDiv(Reg::RegTensor<int32_t>& argmaxReg, Reg::RegTensor<uint32_t>& hTmpReg,
                                                  Reg::RegTensor<uint32_t>& wTmpReg, Reg::RegTensor<uint32_t>& magicWReg,
                                                  int16_t shiftW, int32_t wOutputActual, int32_t wInput,
-                                                 int32_t baseOffset, int32_t cOutputAligned,
-                                                 Reg::RegTensor<int32_t>& cIncReg)
+                                                 int32_t curHIndex, int32_t curWIndex, int32_t nOutputOffset,
+                                                 int32_t cOutputAligned, Reg::RegTensor<int32_t>& cIncReg)
 {
     Reg::MaskReg allMask = Reg::CreateMask<uint32_t, Reg::MaskPattern::ALL>();
-    Reg::RegTensor<uint32_t> remU32;
 
     // h = argmax / wInput
     PoolUtils::Compute::FastDivImpl(hTmpReg, (Reg::RegTensor<uint32_t>&)argmaxReg, magicWReg, shiftW, allMask);
@@ -155,13 +155,19 @@ __simd_callee__ inline void IndexConvNhwcFastDiv(Reg::RegTensor<int32_t>& argmax
     Reg::Muls(wTmpReg, hTmpReg, uint32_t(wInput), allMask);
     Reg::Sub(wTmpReg, (Reg::RegTensor<uint32_t>&)argmaxReg, wTmpReg, allMask);
 
-    // Output offset: w * cStride + h * wOutputActual * cStride + cInc + baseOffset.
-    Reg::Muls(argmaxReg, (Reg::RegTensor<int32_t>&)wTmpReg, int32_t(cOutputAligned), allMask);
+    // Tile-relative row/column; lanes outside the tile are dropped by the caller's range mask.
+    Reg::RegTensor<int32_t> hIndexReg;
+    Reg::RegTensor<int32_t> wIndexReg;
+    Reg::Adds(hIndexReg, (Reg::RegTensor<int32_t>&)hTmpReg, int32_t(-curHIndex), allMask);
+    Reg::Adds(wIndexReg, (Reg::RegTensor<int32_t>&)wTmpReg, int32_t(-curWIndex), allMask);
+
+    // Output offset: nOutputOffset + relH * wOutputActual * cStride + relW * cStride + cInc.
+    Reg::Muls(argmaxReg, wIndexReg, int32_t(cOutputAligned), allMask);
     Reg::RegTensor<int32_t> hwTmpIndexReg;
-    Reg::Muls(hwTmpIndexReg, (Reg::RegTensor<int32_t>&)hTmpReg, int32_t(wOutputActual * cOutputAligned), allMask);
+    Reg::Muls(hwTmpIndexReg, hIndexReg, int32_t(wOutputActual * cOutputAligned), allMask);
     Reg::Add(argmaxReg, argmaxReg, hwTmpIndexReg, allMask);
     Reg::Add(argmaxReg, argmaxReg, cIncReg, allMask);
-    Reg::Adds(argmaxReg, argmaxReg, baseOffset, allMask);
+    Reg::Adds(argmaxReg, argmaxReg, nOutputOffset, allMask);
 
     if constexpr (IS_MUL_C == 1) {
         // DoMulNCNhwcFastDiv resolves channel remainders before this call.
@@ -188,9 +194,10 @@ template <typename T, typename INDEX_T, const uint32_t IS_CHECK_RANGE>
 __simd_callee__ inline void DoSingleNCNhwcFastDiv(
     __local_mem__ T* yAddr, __local_mem__ T* gradAddr, __local_mem__ INDEX_T* argmaxAddr,
     Reg::RegTensor<int32_t>& parallelRegIndex, Reg::RegTensor<int32_t>& parallelRegGrad, uint32_t argmaxMaskCount,
-    Reg::RegTensor<uint32_t>& magicWReg, int16_t shiftW, int32_t wOutputActual, int32_t wInput, int32_t baseOffset,
-    int32_t cOutputAligned, Reg::RegTensor<int32_t>& cIncReg, Reg::RegTensor<int32_t>& hLowerReg,
-    Reg::RegTensor<int32_t>& wLowerReg, Reg::RegTensor<int32_t>& hUpperReg, Reg::RegTensor<int32_t>& wUpperReg)
+    Reg::RegTensor<uint32_t>& magicWReg, int16_t shiftW, int32_t wOutputActual, int32_t wInput, int32_t curHIndex,
+    int32_t curWIndex, int32_t nOutputOffset, int32_t cOutputAligned, Reg::RegTensor<int32_t>& cIncReg,
+    Reg::RegTensor<int32_t>& hLowerReg, Reg::RegTensor<int32_t>& wLowerReg, Reg::RegTensor<int32_t>& hUpperReg,
+    Reg::RegTensor<int32_t>& wUpperReg)
 {
     static_assert(std::is_same<INDEX_T, int32_t>::value, "NHWC SIMD argmax is int32");
     Reg::RegTensor<T> gradient;
@@ -202,8 +209,8 @@ __simd_callee__ inline void DoSingleNCNhwcFastDiv(
     Reg::MaskReg valueMask = IndexMaskToValueMask<T>(indexMask);
     Reg::DataCopyGather(selected, argmaxAddr, (Reg::RegTensor<uint32_t>&)parallelRegIndex, indexMask);
     IntegerGatherScatter<T, false>(gradient, gradAddr, (Reg::RegTensor<uint32_t>&)parallelRegGrad, valueMask);
-    IndexConvNhwcFastDiv<0>(selected, hIndex, wIndex, magicWReg, shiftW, wOutputActual, wInput, baseOffset,
-                            cOutputAligned, cIncReg);
+    IndexConvNhwcFastDiv<0>(selected, hIndex, wIndex, magicWReg, shiftW, wOutputActual, wInput, curHIndex, curWIndex,
+                            nOutputOffset, cOutputAligned, cIncReg);
     if constexpr (IS_CHECK_RANGE != 0) {
         FilterMask2D(indexMask, hIndex, wIndex, hLowerReg, wLowerReg, hUpperReg, wUpperReg);
         valueMask = IndexMaskToValueMask<T>(indexMask);
@@ -218,10 +225,10 @@ template <typename T, typename INDEX_T, const uint32_t IS_CHECK_RANGE>
 __simd_callee__ inline void DoMulNCNhwcFastDiv(
     __local_mem__ T* yAddr, __local_mem__ T* gradAddr, __local_mem__ INDEX_T* argmaxAddr,
     Reg::RegTensor<int32_t>& parallelRegIndex, Reg::RegTensor<int32_t>& parallelRegGrad, uint32_t argmaxMaskCount,
-    Reg::RegTensor<uint32_t>& magicWReg, int16_t shiftW, int32_t wOutputActual, int32_t wInput, int32_t baseOffset,
-    int32_t cOutputAligned, int32_t cOutputActual, const DivMagic& divC, Reg::RegTensor<int32_t>& cIncReg,
-    Reg::RegTensor<int32_t>& hLowerReg, Reg::RegTensor<int32_t>& wLowerReg, Reg::RegTensor<int32_t>& hUpperReg,
-    Reg::RegTensor<int32_t>& wUpperReg)
+    Reg::RegTensor<uint32_t>& magicWReg, int16_t shiftW, int32_t wOutputActual, int32_t wInput, int32_t curHIndex,
+    int32_t curWIndex, int32_t nOutputOffset, int32_t cOutputAligned, int32_t cOutputActual, const DivMagic& divC,
+    Reg::RegTensor<int32_t>& cIncReg, Reg::RegTensor<int32_t>& hLowerReg, Reg::RegTensor<int32_t>& wLowerReg,
+    Reg::RegTensor<int32_t>& hUpperReg, Reg::RegTensor<int32_t>& wUpperReg)
 {
     Reg::RegTensor<int32_t> channelGroup;
     Reg::RegTensor<int32_t> channelOffset;
@@ -231,9 +238,10 @@ __simd_callee__ inline void DoMulNCNhwcFastDiv(
     Reg::Sub(channelOffset, cIncReg, channelOffset, allMask);
     // Windows in the same vector are separated by ceil(kernel / stride),
     // so each active (window, channel) lane scatters to a distinct element.
-    DoSingleNCNhwcFastDiv<T, INDEX_T, IS_CHECK_RANGE>(
-        yAddr, gradAddr, argmaxAddr, parallelRegIndex, parallelRegGrad, argmaxMaskCount, magicWReg, shiftW,
-        wOutputActual, wInput, baseOffset, cOutputAligned, channelOffset, hLowerReg, wLowerReg, hUpperReg, wUpperReg);
+    DoSingleNCNhwcFastDiv<T, INDEX_T, IS_CHECK_RANGE>(yAddr, gradAddr, argmaxAddr, parallelRegIndex, parallelRegGrad,
+                                                      argmaxMaskCount, magicWReg, shiftW, wOutputActual, wInput,
+                                                      curHIndex, curWIndex, nOutputOffset, cOutputAligned,
+                                                      channelOffset, hLowerReg, wLowerReg, hUpperReg, wUpperReg);
 }
 
 } // namespace MaxPoolV3GradNHWCIntNameSpace

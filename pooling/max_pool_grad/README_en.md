@@ -7,17 +7,17 @@ English | [简体中文](./README.md)
 
 | Product | Support |
 | ---- | :----:|
-|Ascend 960DT products|√|
-|Ascend 950PR&950DT products|√|
-|Atlas A3 products|×|
-|Atlas A2 products|×|
-|Atlas 200I/500 A2 inference products|×|
-|Atlas inference products|×|
-|Atlas training products|×|
+|<term>Ascend 960DT products</term>|√|
+|<term>Ascend 950PR&950DT products</term>|√|
+|<term>Atlas A3 products</term>|×|
+|<term>Atlas A2 products</term>|×|
+|<term>Atlas 200I/500 A2 inference products</term>|×|
+|<term>Atlas inference products</term>|×|
+|<term>Atlas training products</term>|×|
 
 ## Function
 
-Operator function: backpropagation of forward max pooling (MaxPool). The operator compares the forward input `x1` with the forward output `x2` to locate the coordinates of the maximum value in each pooling window, backfills the gradient in `grad` to that coordinate, and accumulates gradients at the same coordinate. The operator is compatible with the TensorFlow MaxPoolGrad operator.
+Operator function: backpropagation of forward max pooling (MaxPool). The gradient in `grad` is backfilled to the position of the maximum value in each pooling window, and gradients at the same position are accumulated.
 
 **Forward output shape derivation formula**
 

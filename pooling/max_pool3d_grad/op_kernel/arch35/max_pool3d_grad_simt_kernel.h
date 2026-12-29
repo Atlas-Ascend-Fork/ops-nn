@@ -235,10 +235,10 @@ __simt_callee__ __aicore__ inline static OFFSET_T PEnd(int64_t size, int64_t pad
                                                        OFFSET_T magicStride, OFFSET_T shiftStride)
 {
     using DIV_T = typename std::conditional<std::is_same<OFFSET_T, int32_t>::value, uint32_t, uint64_t>::type;
-    OFFSET_T pEnd = size + pad;
+    DIV_T pEnd = static_cast<DIV_T>(size + pad);
     pEnd = Simt::UintDiv<DIV_T>(pEnd, magicStride, shiftStride);
     pEnd += 1;
-    return (pEnd > poolSize) ? static_cast<OFFSET_T>(poolSize) : pEnd;
+    return (pEnd > static_cast<DIV_T>(poolSize)) ? static_cast<OFFSET_T>(poolSize) : static_cast<OFFSET_T>(pEnd);
 }
 
 template <typename VALUE_T, typename INDICES_T, typename OFFSET_T>
@@ -427,7 +427,7 @@ __aicore__ inline void MaxPool3DGradSimtKernel<VALUE_T, INDICES_T, Format_T, use
                 totalSize, inputData, tilingData_, outputData, indicesData, m_[DIM_0], shift_[DIM_0], m_[DIM_1],
                 shift_[DIM_1], m_[DIM_2], shift_[DIM_2]);
         } else {
-            LaunchMaxPool3DNcdhw<VALUE_T, INDICES_T, int32_t, uint32_t, int64_t>(
+            LaunchMaxPool3DNcdhw<VALUE_T, INDICES_T, int64_t, uint32_t, int64_t>(
                 totalSize, inputData, tilingData_, outputData, indicesData, m_[DIM_0], shift_[DIM_0], m_[DIM_1],
                 shift_[DIM_1], m_[DIM_2], shift_[DIM_2]);
         }
@@ -443,7 +443,7 @@ __aicore__ inline void MaxPool3DGradSimtKernel<VALUE_T, INDICES_T, Format_T, use
                 totalSize, inputData, tilingData_, outputData, indicesData, m_[DIM_0], shift_[DIM_0], m_[DIM_1],
                 shift_[DIM_1], m_[DIM_2], shift_[DIM_2], m_[DIM_3], shift_[DIM_3]);
         } else {
-            LaunchMaxPool3DNdhwc<VALUE_T, INDICES_T, int32_t, uint32_t, int64_t>(
+            LaunchMaxPool3DNdhwc<VALUE_T, INDICES_T, int64_t, uint32_t, int64_t>(
                 totalSize, inputData, tilingData_, outputData, indicesData, m_[DIM_0], shift_[DIM_0], m_[DIM_1],
                 shift_[DIM_1], m_[DIM_2], shift_[DIM_2], m_[DIM_3], shift_[DIM_3]);
         }

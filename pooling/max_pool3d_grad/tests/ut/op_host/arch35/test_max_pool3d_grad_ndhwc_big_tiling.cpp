@@ -477,8 +477,8 @@ TEST_F(MaxPool3DGradNdhwcBigTiling, big_kernel_hw_split_wide_h_w_fp16)
     gert::StorageShape dxShape = {{1, 6, 24, 24, 32}, {1, 6, 24, 24, 32}};
     auto attrs = MakeAttrs({1, 6, 6, 6, 1}, {1, 1, 1, 1, 1}, "CALCULATED", {0, 0, 0, 0, 0, 0});
     RunBigTilingCase(xShape, yShape, dxShape, attrs, {1, 6, 6, 6, 1}, {1, 1, 1, 1, 1}, ge::DT_FLOAT16,
-                     GET_TPL_TILING_KEY(TPL_INT32, 0, 1, 1, 0), true, 133632, 144, 32, 32, 13824, 66816, 3072, 6, 1, 24,
-                     1, 1, 24);
+                     GET_TPL_TILING_KEY(TPL_INT32, 0, 1, 1, 0), true, 78336, 288, 32, 32, 13824, 39168, 1536, 6, 1, 24,
+                     1, 2, 12);
 }
 
 // (1,16,16,16,32) pooled=(11,11,11)：升级循环 → (d=16, h=8, w=1)；dI=1 hI=2 wI=16
@@ -665,4 +665,148 @@ TEST_F(MaxPool3DGradNdhwcBigTiling, big_kernel_input_halved_split_engaged_fp32)
     RunBigTilingCase(xShape, yShape, dxShape, attrs, {1, 8, 8, 8, 1}, {1, 2, 2, 2, 1}, ge::DT_FLOAT,
                      GET_TPL_TILING_KEY(TPL_INT32, 0, 1, 1, 0), true, 32768, 81, 64, 64, 79232, 32768, 2304, 9, 1, 9, 1,
                      1, 9);
+}
+
+static void RunTilingWithUb(gert::StorageShape& xShape, gert::StorageShape& yShape, gert::StorageShape& dxShape,
+                            std::vector<std::pair<std::string, Ops::NN::AnyValue>>& attrList, ge::DataType dataType,
+                            int64_t ubSize, bool expectBig, uint64_t expectTilingKey)
+{
+    map<string, string> socInfos;
+    map<string, string> aicoreSpec;
+    map<string, string> intrinsics;
+    string
+        compileInfoStr = string(
+                             "{\n    \"hardware_info\": {\"BT_SIZE\": 0, \"load3d_constraints\": \"1\",\n"
+                             "    \"Intrinsic_fix_pipe_l0c2out\": false, \"Intrinsic_data_move_l12ub\": true,\n"
+                             "    \"Intrinsic_data_move_l0c2ub\": true, \"Intrinsic_data_move_out2l1_nd2nz\": false,\n"
+                             "    \"UB_SIZE\": ") +
+                         to_string(ubSize) +
+                         ", \"L2_SIZE\": 33554432, \"L1_SIZE\": 524288,\n"
+                         "    \"L0A_SIZE\": 65536, \"L0B_SIZE\": 65536, \"L0C_SIZE\": 131072,\n"
+                         "    \"CORE_NUM\": 64}}";
+    GetPlatFormInfos(compileInfoStr.c_str(), socInfos, aicoreSpec, intrinsics);
+    fe::PlatFormInfos platformInfo;
+    platformInfo.Init();
+    optiling::Tiling4Pool3DGradCompileInfo compileInfo;
+    auto kernelHolder = gert::KernelRunContextFaker()
+                            .KernelIONum(2, 1)
+                            .Inputs({const_cast<char*>(compileInfoStr.c_str()), reinterpret_cast<void*>(&platformInfo)})
+                            .Outputs({&compileInfo})
+                            .Build();
+    ASSERT_EQ(gert::OpImplRegistry::GetInstance()
+                  .GetOpImpl("MaxPool3DGrad")
+                  ->tiling_parse(kernelHolder.GetContext<gert::KernelContext>()),
+              ge::GRAPH_SUCCESS);
+
+    auto param = gert::TilingData::CreateCap(4096);
+    auto wsHolder = gert::ContinuousVector::Create<size_t>(4);
+    auto wsSize = reinterpret_cast<gert::ContinuousVector*>(wsHolder.get());
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("MaxPool3DGrad")
+                      .NodeIoNum(3, 1)
+                      .IrInstanceNum({1, 1, 1})
+                      .InputShapes({&xShape, &yShape, &yShape})
+                      .OutputShapes({&dxShape})
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                      .NodeInputTd(0, dataType, ge::FORMAT_NDHWC, ge::FORMAT_NDHWC)
+                      .NodeInputTd(1, dataType, ge::FORMAT_NDHWC, ge::FORMAT_NDHWC)
+                      .NodeInputTd(2, dataType, ge::FORMAT_NDHWC, ge::FORMAT_NDHWC)
+                      .NodeOutputTd(0, dataType, ge::FORMAT_NDHWC, ge::FORMAT_NDHWC)
+                      .NodeAttrs(attrList)
+                      .TilingData(param.get())
+                      .Workspace(wsSize)
+                      .Build();
+    gert::TilingContext* tilingContext = holder.GetContext<gert::TilingContext>();
+    tilingContext->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    tilingContext->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    std::map<std::string, std::string> versionInfos = {{"Short_SoC_version", "Ascend950"}, {"NpuArch", "3510"}};
+    tilingContext->GetPlatformInfo()->SetPlatformRes("version", versionInfos);
+
+    EXPECT_EQ(gert::OpImplRegistry::GetInstance().GetOpImpl("MaxPool3DGrad")->tiling(tilingContext), ge::GRAPH_SUCCESS);
+    ASSERT_GT(tilingContext->GetBlockDim(), 0);
+    if (expectTilingKey != 0) {
+        EXPECT_EQ(tilingContext->GetTilingKey(), expectTilingKey);
+    }
+    const auto* tilingData = tilingContext->GetTilingData<Pool3DGradNDHWCTilingData>();
+    ASSERT_NE(tilingData, nullptr);
+    if (!expectBig) {
+        return;
+    }
+    ASSERT_EQ(tilingData->isBigKernel, 1);
+    const int64_t bytes = (dataType == ge::DT_FLOAT) ? 4 : 2;
+    const int64_t blockElems = 32 / bytes;
+    const int64_t cAligned = (tilingData->cOutputInner + blockElems - 1) / blockElems * blockElems;
+    const int64_t forwardSize = tilingData->base.inputBufferSize * 2 + cAligned * bytes;
+    const int64_t backwardSize = tilingData->base.gradBufferSize + tilingData->base.outputBufferSize;
+    const int64_t totalBufferSize = tilingData->base.argmaxBufferSize + std::max(forwardSize, backwardSize);
+    EXPECT_LE(totalBufferSize, ubSize - 5120);
+}
+
+TEST_F(MaxPool3DGradNdhwcBigTiling, big_kernel_w_exit_recheck_ub_s3_950_platform_fp16)
+{
+    gert::StorageShape xShape = {{1, 8, 8, 4096, 64}, {1, 8, 8, 4096, 64}};
+    gert::StorageShape yShape = {{1, 1, 1, 1023, 64}, {1, 1, 1, 1023, 64}};
+    gert::StorageShape dxShape = {{1, 8, 8, 4096, 64}, {1, 8, 8, 4096, 64}};
+    auto attrs = MakeAttrs({1, 8, 8, 8, 1}, {1, 1, 1, 4, 1}, "VALID", {0, 0, 0, 0, 0, 0});
+    RunTilingWithUb(xShape, yShape, dxShape, attrs, ge::DT_FLOAT16, 253952, true, 0);
+}
+
+TEST_F(MaxPool3DGradNdhwcBigTiling, big_kernel_zero_margin_s1_950_platform_fp32)
+{
+    gert::StorageShape xShape = {{1, 8, 8, 200, 64}, {1, 8, 8, 200, 64}};
+    gert::StorageShape yShape = {{1, 1, 1, 97, 64}, {1, 1, 1, 97, 64}};
+    gert::StorageShape dxShape = {{1, 8, 8, 200, 64}, {1, 8, 8, 200, 64}};
+    auto attrs = MakeAttrs({1, 8, 8, 8, 1}, {1, 2, 2, 2, 1}, "VALID", {0, 0, 0, 0, 0, 0});
+    RunTilingWithUb(xShape, yShape, dxShape, attrs, ge::DT_FLOAT, 253952, true, 0);
+}
+
+TEST_F(MaxPool3DGradNdhwcBigTiling, big_kernel_w_exit_recheck_ub_s2_950_platform_fp16)
+{
+    gert::StorageShape xShape = {{1, 16, 16, 4096, 64}, {1, 16, 16, 4096, 64}};
+    gert::StorageShape yShape = {{1, 2, 2, 4096, 64}, {1, 2, 2, 4096, 64}};
+    gert::StorageShape dxShape = {{1, 16, 16, 4096, 64}, {1, 16, 16, 4096, 64}};
+    auto attrs = MakeAttrs({1, 15, 15, 1, 1}, {1, 1, 1, 1, 1}, "VALID", {0, 0, 0, 0, 0, 0});
+    RunTilingWithUb(xShape, yShape, dxShape, attrs, ge::DT_FLOAT16, 253952, true, 0);
+}
+
+TEST_F(MaxPool3DGradNdhwcBigTiling, big_kernel_w_exit_recheck_ub_s2_ut_platform_fp16)
+{
+    gert::StorageShape xShape = {{1, 16, 16, 4096, 64}, {1, 16, 16, 4096, 64}};
+    gert::StorageShape yShape = {{1, 2, 2, 4096, 64}, {1, 2, 2, 4096, 64}};
+    gert::StorageShape dxShape = {{1, 16, 16, 4096, 64}, {1, 16, 16, 4096, 64}};
+    auto attrs = MakeAttrs({1, 15, 15, 1, 1}, {1, 1, 1, 1, 1}, "VALID", {0, 0, 0, 0, 0, 0});
+    RunTilingWithUb(xShape, yShape, dxShape, attrs, ge::DT_FLOAT16, 196608, true, 0);
+}
+
+TEST_F(MaxPool3DGradNdhwcBigTiling, w_kernel_exceed_block_count_limit_stays_on_big_kernel)
+{
+    gert::StorageShape xShape = {{1, 1, 1, 8192, 64}, {1, 1, 1, 8192, 64}};
+    gert::StorageShape yShape = {{1, 1, 1, 1, 64}, {1, 1, 1, 1, 64}};
+    gert::StorageShape dxShape = {{1, 1, 1, 8192, 64}, {1, 1, 1, 8192, 64}};
+    auto attrs = MakeAttrs({1, 1, 1, 8192, 1}, {1, 1, 1, 8192, 1}, "VALID", {0, 0, 0, 0, 0, 0});
+    RunTilingWithUb(xShape, yShape, dxShape, attrs, ge::DT_FLOAT16, 253952, true,
+                    GET_TPL_TILING_KEY(TPL_INT32, 0, 1, 1, 0));
+}
+
+TEST_F(MaxPool3DGradNdhwcBigTiling, int32_index_overflow_falls_to_simt)
+{
+    gert::StorageShape xShape = {{1, 268435456, 2, 2, 1}, {1, 268435456, 2, 2, 1}};
+    gert::StorageShape yShape = {{1, 134217728, 1, 1, 1}, {1, 134217728, 1, 1, 1}};
+    gert::StorageShape dxShape = {{1, 268435456, 2, 2, 1}, {1, 268435456, 2, 2, 1}};
+    auto attrs = MakeAttrs({1, 2, 2, 2, 1}, {1, 2, 2, 2, 1}, "VALID", {0, 0, 0, 0, 0, 0});
+    RunTilingWithUb(xShape, yShape, dxShape, attrs, ge::DT_FLOAT16, 253952, false,
+                    GET_TPL_TILING_KEY(TPL_INT32, 1, 1, 0, 0));
+}
+
+TEST_F(MaxPool3DGradNdhwcBigTiling, grads_exceed_int32_falls_to_simt_int64)
+{
+    gert::StorageShape xShape = {{1, 1048576, 45, 45, 1}, {1, 1048576, 45, 45, 1}};
+    gert::StorageShape yShape = {{1, 1048576, 46, 46, 1}, {1, 1048576, 46, 46, 1}};
+    gert::StorageShape dxShape = {{1, 1048576, 45, 45, 1}, {1, 1048576, 45, 45, 1}};
+    auto attrs = MakeAttrs({1, 1, 2, 2, 1}, {1, 1, 1, 1, 1}, "CALCULATED", {0, 0, 1, 1, 1, 1});
+    RunTilingWithUb(xShape, yShape, dxShape, attrs, ge::DT_FLOAT16, 253952, false,
+                    GET_TPL_TILING_KEY(TPL_INT64, 1, 1, 0, 1));
 }

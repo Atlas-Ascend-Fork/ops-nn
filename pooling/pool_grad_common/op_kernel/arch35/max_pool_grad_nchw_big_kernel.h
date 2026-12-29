@@ -32,6 +32,7 @@ using PoolBigKernelUtils::StoreOneElement;
 
 constexpr int32_t BK_BUFFER_NUM = 2;
 constexpr int32_t MERGE_BUF_ALIGN = 32;
+constexpr int64_t MAX_COPY_ROWS = 4095;
 
 template <typename T1, const uint32_t IS_CHECK_RANGE>
 class MaxPoolGradNCHWBigKernel
@@ -149,7 +150,7 @@ protected:
                     }
 
                     const int64_t bufferOffset = highIdx * tileHW + hIdx * Base::wArgmaxActual_ + wIdx;
-                    if (curkH * curkW <= maxCount_) {
+                    if (curkH <= MAX_COPY_ROWS && curkH * curkW <= maxCount_) {
                         NoSplitKernelProcess(curkH, curkW, curInOffset, curOriginIndex, bufferOffset);
                     } else {
                         SplitKernelProcess(curkH, curkW, curInOffset, curOriginIndex, bufferOffset);
@@ -267,7 +268,8 @@ protected:
         }
 
         if (curkW <= maxCount_) {
-            const int64_t hFactor = maxCount_ / ((curkW > 0) ? curkW : 1);
+            const int64_t ubRows = maxCount_ / ((curkW > 0) ? curkW : 1);
+            const int64_t hFactor = (ubRows < MAX_COPY_ROWS) ? ubRows : MAX_COPY_ROWS;
             const int64_t hLoops = (curkH + hFactor - 1) / hFactor;
             const int64_t hTail = curkH - (hLoops - 1) * hFactor;
 

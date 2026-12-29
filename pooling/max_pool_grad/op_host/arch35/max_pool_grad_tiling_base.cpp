@@ -39,7 +39,6 @@ constexpr size_t DATA_FORMAT_ATTR_INDEX = 3U;
 constexpr uint32_t Y_INDEX = 0;
 constexpr uint64_t NUM_TWO = 2;
 constexpr size_t HW_DIM_NUM = 3;
-constexpr uint32_t MAX_BLOCK_COUNT = 4095;
 
 constexpr size_t NC_DIM_NUM = 2;
 constexpr size_t NCHW_DIM_NUM = 4;
@@ -247,7 +246,7 @@ ge::graphStatus MaxPoolGradTilingBase::CheckAttrShape()
     const char* padMode = attrs->GetAttrPointer<char>(PADDING_ATTR_INDEX);
     OPS_CHECK_NULL_WITH_CONTEXT(context_, padMode);
     std::string padModeStr = padMode;
-    OP_TILING_CHECK(IsInvalidPaddingModeWithCalculated(padModeStr),
+    OP_TILING_CHECK(IsInvalidPaddingMode(padModeStr),
                     OP_LOGE_FOR_INVALID_VALUE(context_->GetNodeName(), "padding", padModeStr.c_str(), "VALID or SAME"),
                     return ge::GRAPH_FAILED);
 
@@ -332,15 +331,23 @@ ge::graphStatus MaxPoolGradTilingBase::SetAttrParams()
     // padding 在前置 CheckAttrShape 中已判空（本函数仅经 GetShapeAttrsInfo 串行调用），此处可直接构造
     const char* padMode = attrs->GetAttrPointer<char>(PADDING_ATTR_INDEX);
     std::string padModeStr = padMode;
+    // SAME pad 计算依赖 grad 形状已校验（(hGrad-1)*stride < hX），须先校验 grad 形状再算 pad
+    OP_TILING_CHECK(
+        !CheckGradShape(inputData, padModeStr),
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+            context_->GetNodeName(), "grad",
+            ("hGrad=" + std::to_string(inputData.hGrad) + ", wGrad=" + std::to_string(inputData.wGrad)).c_str(),
+            "grad shape is invalid for the given pooling parameters"),
+        return ge::GRAPH_FAILED);
     if (padModeStr == "VALID") {
         inputData.hPad = 0;
         inputData.wPad = 0;
     } else if (padModeStr == "SAME") {
         int64_t hPadNeed = std::max(int64_t{0},
-                                    (inputData.hGrad - 1) * inputData.hStride + inputData.hKernel - inputData.hX);
+                                    (inputData.hGrad - 1) * inputData.hStride - inputData.hX + inputData.hKernel);
         inputData.hPad = hPadNeed / DIGIT_TWO;
         int64_t wPadNeed = std::max(int64_t{0},
-                                    (inputData.wGrad - 1) * inputData.wStride + inputData.wKernel - inputData.wX);
+                                    (inputData.wGrad - 1) * inputData.wStride - inputData.wX + inputData.wKernel);
         inputData.wPad = wPadNeed / DIGIT_TWO;
     }
 
@@ -373,19 +380,6 @@ ge::graphStatus MaxPoolGradTilingBase::CheckInputValid()
                      std::to_string(dilationH) + ", wDilation=" + std::to_string(dilationW) + ")")
                         .c_str()),
                 return ge::GRAPH_FAILED);
-    // Check outerDim invaild
-    // attrs 与 padding 在前置 CheckAttrShape 中已判空（本函数仅经 GetShapeAttrsInfo 串行调用），此处可直接构造
-    auto attrs = context_->GetAttrs();
-    const char* padMode = attrs->GetAttrPointer<char>(PADDING_ATTR_INDEX);
-    std::string padModeStr = padMode;
-
-    OP_TILING_CHECK(
-        !CheckGradShape(inputData, padModeStr),
-        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
-            context_->GetNodeName(), "grad",
-            ("hGrad=" + std::to_string(inputData.hGrad) + ", wGrad=" + std::to_string(inputData.wGrad)).c_str(),
-            "grad shape is invalid for the given pooling parameters"),
-        return ge::GRAPH_FAILED);
 
     return ge::GRAPH_SUCCESS;
 }

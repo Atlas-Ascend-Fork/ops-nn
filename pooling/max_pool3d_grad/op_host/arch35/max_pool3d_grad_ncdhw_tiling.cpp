@@ -96,7 +96,14 @@ bool MaxPool3DGradNCDHWTilingHelper::IsMeetUBSize()
     DoBufferCalculate();
     Pool3DGradNCDHWSplitInfo& splitData = GetSplitData();
     Pool3DGradNCDHWBaseInfo& baseData = GetBaseData();
-    if (baseData.inputBytes == FLOAT16_SIZE) {
+    const int64_t wAligned = Ops::Base::CeilAlign(std::min(inputData->wX, splitData.wOutputInner),
+                                                  baseData.maxDataNumInOneBlock);
+    const int64_t hwAligned = splitData.hOutputInner * wAligned;
+    const int64_t indexSpan = inputData->hX * wAligned + inputData->wX + inputData->dX * hwAligned;
+    if (wAligned == 0 || indexSpan > INT32_MAX) {
+        return false;
+    }
+    if (baseData.inputBytes <= FLOAT16_SIZE) {
         return splitData.totalBufferSize <= baseData.availableUb &&
                splitData.gradBufferSize <= MAX_INPUT_ELEMENTS * baseData.inputBytes;
     }
@@ -139,16 +146,13 @@ bool MaxPool3DGradNCDHWTiling::IsCapable()
         ksizeCheck = kv < KSIZE_THRESHOLD;
     }
 
-    // ub is not enough
     base->GetSplitData().highAxisInner = 1;
     base->GetSplitData().dOutputInner = 1;
     base->GetSplitData().hOutputInner = 1;
     base->GetSplitData().wOutputInner = std::min(inputData.wX, base->GetBaseData().proDataNumInOneBeatT2);
-    base->DoBufferCalculate();
 
-    OP_LOGI("IsCapable", "kv=%ld, isBigKernel:%ld, totalBufferSize:%ld, availableUb:%ld", kv, base->isBigKernel,
-            base->GetSplitData().totalBufferSize, base->GetBaseData().availableUb);
-    return ksizeCheck && base->GetSplitData().totalBufferSize <= base->GetBaseData().availableUb;
+    OP_LOGI("IsCapable", "kv=%ld, isBigKernel:%ld", kv, base->isBigKernel);
+    return ksizeCheck && base->IsMeetUBSize();
 }
 
 uint64_t MaxPool3DGradNCDHWTiling::GetTilingKey() const

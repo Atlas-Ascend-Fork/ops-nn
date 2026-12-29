@@ -4,13 +4,13 @@
 
 | 产品 | 是否支持 |
 | ---- | :----:|
-|Ascend 960DT系列产品|√|
-|Ascend 950PR&950DT系列产品|√|
-|Atlas A3系列产品|×|
-|Atlas A2系列产品|×|
-|Atlas 200I/500 A2推理产品|×|
-|Atlas推理系列产品|×|
-|Atlas训练系列产品|×|
+|<term>Ascend 960DT系列产品</term>|√|
+|<term>Ascend 950PR&950DT系列产品</term>|√|
+|<term>Atlas A3系列产品</term>|×|
+|<term>Atlas A2系列产品</term>|×|
+|<term>Atlas 200I/500 A2推理产品</term>|×|
+|<term>Atlas推理系列产品</term>|×|
+|<term>Atlas训练系列产品</term>|×|
 
 ## 功能说明
 
@@ -18,7 +18,7 @@
 
 **正向输出Shape推导公式**
 
-正向MaxPool3D的输出Shape（即`orig_y`和`grads`的Shape）由输入Shape、ksize、strides、pads和padding模式共同决定。以NCDHW格式为例，输入`orig_x`的Shape为 $(N, C, D_{in}, H_{in}, W_{in})$，正向输出Shape为 $(N, C, D_{out}, H_{out}, W_{out})$，各维度计算公式如下（ceil_mode默认为False，向下取整）：
+正向MaxPool3D的输出Shape（即`orig_y`和`grads`的Shape）由输入Shape、ksize、strides、pads和padding模式共同决定。以NCDHW格式为例，输入`orig_x`的Shape为 $(N, C, D_{in}, H_{in}, W_{in})$，正向输出Shape为 $(N, C, D_{out}, H_{out}, W_{out})$，各维度计算公式如下（向下取整）：
 
 **CALCULATED模式：**
 
@@ -105,7 +105,7 @@ $$
     <tr>
       <td>orig_y</td>
       <td>输入</td>
-      <td>表示正向输入中最大元素的索引位置。数据格式需要与`orig_x`一致，shape需要与`grads`一致。</td>
+      <td>表示正向MaxPool3D的输出，即每个窗口的最大值。数据格式需要与`orig_x`一致，shape需要与`grads`一致。</td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
       <td>NCDHW，NDHWC</td>
     </tr>
@@ -147,9 +147,9 @@ $$
     <tr>
       <td>data_format</td>
       <td>可选属性</td>
-      <td>表示支持的数据格式。</td>
+      <td>表示数据格式，支持NCDHW和NDHWC，默认值为NDHWC。</td>
       <td>-</td>
-      <td>支持NCDHW，NDHWC</td>
+      <td>-</td>
     </tr>
     <tr>
       <td>y</td>
@@ -162,9 +162,10 @@ $$
 
 ## 约束说明
 
-- **ksize**：数组长度必须为5，且N和C维度对应的值必须为1，即 `(1, 1, k_d, k_h, k_w)`。
-- **strides**：数组长度必须为5，且N和C维度对应的值必须为1，即 `(1, 1, s_d, s_h, s_w)`。
-- **pads**：仅在 `padding="CALCULATED"` 时生效，数组长度必须为6，格式为 `[d_front, d_back, h_front, h_back, w_front, w_back]`，各值 >= 0；前侧pad（pads[0]、pads[2]、pads[4]）需满足 <= 对应维度 kernel_size / 2。
+- **ksize**：数组长度必须为5，且N和C维度对应的值必须为1，NCDHW格式下即 `(1, 1, k_d, k_h, k_w)`，NDHWC格式下即 `(1, k_d, k_h, k_w, 1)`，各元素必须为正整数。
+- **strides**：数组长度必须为5，且N和C维度对应的值必须为1，NCDHW格式下即 `(1, 1, s_d, s_h, s_w)`，NDHWC格式下即 `(1, s_d, s_h, s_w, 1)`，各元素必须为正整数。
+- **pads**：仅在 `padding="CALCULATED"` 时生效，数组长度必须为6，格式为 `[d_front, d_back, h_front, h_back, w_front, w_back]`；各值>=0；前侧pad（pads[0]、pads[2]、pads[4]）需满足<=对应维度kernel_size/2。
+- **orig_x**、**orig_y**、**grads**：均为5维Tensor，三者的数据类型必须一致，仅支持FLOAT16、FLOAT、BFLOAT16。
 - **orig_y** 和 **grads** 的Shape必须一致，且与正向MaxPool3D的输出Shape匹配。
 - **y** 的Shape必须与 `orig_x` 的Shape一致。
 

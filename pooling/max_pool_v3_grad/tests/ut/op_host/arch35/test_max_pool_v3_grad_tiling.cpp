@@ -13,6 +13,7 @@
  * \brief Tiling UT for max_pool_v3_grad operator (nn TilingContextFaker pattern).
  */
 
+#include <algorithm>
 #include <iostream>
 #include <vector>
 #include <gtest/gtest.h>
@@ -58,6 +59,8 @@ struct TilingTestCase {
     uint64_t expectTilingKey = 768;
     // 大于 0 时覆盖 UT 平台信息中的 AIV 核数，使切分路径可确定。
     int64_t overrideCoreNum = 0;
+    // 大于 0 时覆盖 UT 平台信息中的 UB 大小（950PR 实机用户可用 UB 为 253952 B）。
+    int64_t overrideUbSize = 0;
     bool checkNchwTiling = false;
     int64_t expectIsPad = -1;
     bool expectWholeSpatialTile = false;
@@ -74,7 +77,11 @@ struct TilingTestCase {
     int64_t expectPadWBack = -1;
     // 修复回归: 各 tile 缓冲占用上限(可用 UB 内), -1 表示不校验
     int64_t expectBufferSizeLE = -1;
+    // 修复回归: 按 TPipe 32 B 对齐口径复算的 UB 峰值上限, -1 表示不校验
+    int64_t expectAlignedUbBudgetLE = -1;
 };
+
+static int64_t AlignUp32(int64_t bytes) { return (bytes + 31) / 32 * 32; }
 
 static gert::StorageShape MakeStorageShape(const std::vector<int64_t>& dims)
 {
@@ -196,6 +203,12 @@ static void DoTilingTest(ge::DataType dt, const TilingTestCase& tc)
                                  ", \"vector_core_cnt\": " + std::to_string(tc.overrideCoreNum) +
                                  ", \"cube_core_cnt\": " + std::to_string(tc.overrideCoreNum);
         compile_info_string.replace(pos, coreKey.size(), coreValue);
+    }
+    if (tc.overrideUbSize > 0) {
+        const string ubKey = "\"UB_SIZE\": 262144";
+        auto pos = compile_info_string.find(ubKey);
+        ASSERT_NE(pos, string::npos);
+        compile_info_string.replace(pos, ubKey.size(), "\"UB_SIZE\": " + std::to_string(tc.overrideUbSize));
     }
     map<string, string> soc_infos;
     map<string, string> aicore_spec;
@@ -334,6 +347,28 @@ static void DoTilingTest(ge::DataType dt, const TilingTestCase& tc)
         EXPECT_LE(td->base.inputBufferSize, tc.expectBufferSizeLE);
         EXPECT_LE(td->base.gradBufferSize, tc.expectBufferSizeLE);
         EXPECT_LE(td->base.outputBufferSize, tc.expectBufferSizeLE);
+    }
+    if (tc.expectAlignedUbBudgetLE >= 0) {
+        // TPipe 对每个 buffer len 向上补齐 32 B 后再分配, 峰值 = argmax + helpBuf(5120) + max(前向, 反向)
+        const int64_t inputBytes = ge::GetSizeByDataType(dt);
+        const int64_t blockElements = std::max<int64_t>(32 / inputBytes, 8);
+        const int64_t alignedC = (td->cOutputInner + blockElements - 1) / blockElements * blockElements;
+        const int64_t argmaxAligned = AlignUp32(td->base.argmaxBufferSize);
+        const int64_t gradAligned = AlignUp32(td->base.gradBufferSize);
+        const int64_t outputAligned = AlignUp32(td->base.outputBufferSize);
+        const int64_t inputAligned = AlignUp32(td->base.inputBufferSize);
+        int64_t forwardSize = 0;
+        int64_t backwardSize = 0;
+        if (td->isBigKernel == 1) {
+            forwardSize = inputAligned * 2 + AlignUp32(alignedC * inputBytes);
+            backwardSize = gradAligned + outputAligned;
+        } else {
+            const bool isPad = td->base.padH != 0 || td->base.padW != 0 || td->base.padHBack != 0 ||
+                               td->base.padWBack != 0;
+            forwardSize = inputAligned * 2 + (isPad ? inputAligned : 0);
+            backwardSize = gradAligned * 2 + outputAligned * 2;
+        }
+        EXPECT_LE(argmaxAligned + 5120 + std::max(forwardSize, backwardSize), tc.expectAlignedUbBudgetLE);
     }
 }
 
@@ -961,6 +996,24 @@ TEST_F(MaxPoolV3GradTilingTest, max_pool_v3_grad_tiling_nhwc_cx_stride_overflow_
     DoTilingTest(ge::DT_FLOAT, tc);
 }
 
+TEST_F(MaxPoolV3GradTilingTest, max_pool_v3_grad_tiling_nchw_simt_pad_overflow_selects_int64)
+{
+    // hX + padH > INT32_MAX（SAME k=3 s=1，hX=INT32_MAX）：SIMT 必须选择 int64 模板，避免 PEnd 的 int32 回绕。
+    TilingTestCase tc;
+    tc.origInput = {1, 1, 2147483647, 1};
+    tc.origOutput = {1, 1, 2147483647, 1};
+    tc.grad = {1, 1, 2147483647, 1};
+    tc.outGrad = {1, 1, 2147483647, 1};
+    tc.ksize = {1, 1, 3, 1};
+    tc.strides = {1, 1, 1, 1};
+    tc.paddingMode = "SAME";
+    tc.pads = {0, 0, 0, 0};
+    tc.dataFormat = "NCHW";
+    tc.expectTilingKey = 2;
+    tc.checkSimtTiling = true;
+    DoTilingTest(ge::DT_FLOAT, tc);
+}
+
 TEST_F(MaxPoolV3GradTilingTest, max_pool_v3_grad_tiling_fail_ksize_length2)
 {
     TilingTestCase tc;
@@ -1361,4 +1414,46 @@ TEST_F(MaxPoolV3GradTilingTest, nhwc_is_capable_rejects_unsupported_dtype)
     tiling.nhwcInputData_.inputFormat = ge::FORMAT_NHWC;
     tiling.nhwcInputData_.inputDtype = ge::DT_DOUBLE;
     EXPECT_FALSE(tiling.IsCapable());
+}
+
+// ==================== 缺陷修复回归(质量检查 F-1, 实机插桩描述符复现 UB 超 248 KiB) ====================
+
+TEST_F(MaxPoolV3GradTilingTest, max_pool_v3_grad_tiling_nhwc_big_kernel_ub_aligned_budget_fp32)
+{
+    // 修复回归: tiling 原按未对齐尺寸比较 UB 预算, TPipe 对每个 buffer len 补齐 32 B 后实际分配超出
+    // 248 KiB 上限 32~64 B (fp32 NHWC (1,100,100,3) k=64 s=32 触顶场景)。修复后按对齐尺寸记账,
+    // 950PR 实机 UB (253952 B) 下对齐后的分配不超过可用 UB。
+    TilingTestCase tc;
+    tc.origInput = {1, 100, 100, 3};
+    tc.origOutput = {1, 2, 2, 3};
+    tc.grad = {1, 2, 2, 3};
+    tc.outGrad = {1, 100, 100, 3};
+    tc.ksize = {1, 64, 64, 1};
+    tc.strides = {1, 32, 32, 1};
+    tc.paddingMode = "VALID";
+    tc.dataFormat = "NHWC";
+    tc.overrideUbSize = 253952;
+    tc.expectTilingKey = 787;
+    tc.expectIsBigKernel = 1;
+    tc.expectAlignedUbBudgetLE = 253952;
+    DoTilingTest(ge::DT_FLOAT, tc);
+}
+
+TEST_F(MaxPoolV3GradTilingTest, max_pool_v3_grad_tiling_nhwc_big_kernel_ub_aligned_budget_int8)
+{
+    // 同上, int8 通道 (merge 缓冲 32 B, 触顶时整体落在 [248 KiB, 248 KiB + 32 B) 越界)
+    TilingTestCase tc;
+    tc.origInput = {1, 100, 100, 3};
+    tc.origOutput = {1, 2, 2, 3};
+    tc.grad = {1, 2, 2, 3};
+    tc.outGrad = {1, 100, 100, 3};
+    tc.ksize = {1, 64, 64, 1};
+    tc.strides = {1, 32, 32, 1};
+    tc.paddingMode = "VALID";
+    tc.dataFormat = "NHWC";
+    tc.overrideUbSize = 253952;
+    tc.expectTilingKey = 787;
+    tc.expectIsBigKernel = 1;
+    tc.expectAlignedUbBudgetLE = 253952;
+    DoTilingTest(ge::DT_INT8, tc);
 }

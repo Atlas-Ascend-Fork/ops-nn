@@ -51,7 +51,8 @@ void MaxPoolGradNCHWTilingHelper::DoBufferCalculate()
         splitData.outputBufferSize = splitData.highAxisInner * outputPlaneSizeHW * FLOAT32_SIZE;
 
         int64_t tmpTotalBufferSize = splitData.inputBufferSize + splitData.outputBufferSize + splitData.gradBufferSize;
-        splitData.totalBufferSize = tmpTotalBufferSize * DOUBLE_BUFFER + splitData.argmaxBufferSize;
+        splitData.totalBufferSize = tmpTotalBufferSize * DOUBLE_BUFFER + splitData.argmaxBufferSize +
+                                    MaxPoolGradNCHWBackwardBaseNameSpace::HELP_BUFFER;
         if (baseData.isPad == 1) {
             splitData.totalBufferSize += splitData.inputBufferSize;
         }
@@ -77,7 +78,8 @@ void MaxPoolGradNCHWTilingHelper::DoBufferCalculate()
         const int64_t fullKernelCount = inputData->hKernel * inputData->wKernel;
         const int64_t fullKernelBytes = fullKernelCount * baseData.inputBytes;
         const int64_t forwardInputAvailableBytes = std::max<int64_t>(
-            0, baseData.availableUb - splitData.argmaxBufferSize - BIG_MERGE_BUF_ALIGN);
+            0, baseData.availableUb - splitData.argmaxBufferSize - MaxPoolGradNCHWBackwardBaseNameSpace::HELP_BUFFER -
+                   BIG_MERGE_BUF_ALIGN);
         const int64_t maxLoadCount = std::max<int64_t>(1, forwardInputAvailableBytes / baseData.inputBytes);
 
         if (fullKernelBytes <= forwardInputAvailableBytes) {
@@ -85,12 +87,15 @@ void MaxPoolGradNCHWTilingHelper::DoBufferCalculate()
         } else {
             splitData.inputBufferSize = maxLoadCount * baseData.inputBytes;
         }
+        const int64_t computeVl = std::max<int64_t>(1, baseData.vRegSize / FLOAT32_SIZE);
+        splitData.inputBufferSize = Ops::Base::CeilAlign(splitData.inputBufferSize / baseData.inputBytes, computeVl) *
+                                    baseData.inputBytes;
 
         const int64_t forwardStageBufferSize = splitData.inputBufferSize * BIG_DOUBLE_BUFFER + BIG_MERGE_BUF_ALIGN;
         const int64_t backwardStageBufferSize = splitData.gradBufferSize * BIG_DOUBLE_BUFFER +
                                                 splitData.outputBufferSize * BIG_DOUBLE_BUFFER;
 
-        splitData.totalBufferSize = splitData.argmaxBufferSize +
+        splitData.totalBufferSize = splitData.argmaxBufferSize + MaxPoolGradNCHWBackwardBaseNameSpace::HELP_BUFFER +
                                     std::max<int64_t>(forwardStageBufferSize, backwardStageBufferSize);
     }
 }

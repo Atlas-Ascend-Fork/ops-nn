@@ -823,9 +823,10 @@ __simd_callee__ inline void MaxPool3DGradNDHWCSmallKernel<T, INDEX_T, IS_CHECK_R
                 Reg::Compare<T, CMPMODE::NE>(neMask, vd0, vd0, p0);
                 Reg::MaskOr(gtMask, gtMask, neMask, p0);
 
-                int32_t kernelIndex = (curInD + static_cast<int32_t>(dIdx * dDilation)) * hInput * wInput +
-                                      (curInH + static_cast<int32_t>(hIdx * hDilation)) * wInput +
-                                      (curInW + static_cast<int32_t>(wIdx * wDilation));
+                int64_t kernelIndex = (static_cast<int64_t>(curInD) + static_cast<int64_t>(dIdx) * dDilation) * hInput *
+                                          wInput +
+                                      (static_cast<int64_t>(curInH) + static_cast<int64_t>(hIdx) * hDilation) * wInput +
+                                      (static_cast<int64_t>(curInW) + static_cast<int64_t>(wIdx) * wDilation);
                 Reg::Duplicate(candReg, static_cast<INDEX_T>(kernelIndex));
 
                 if constexpr (sizeof(INDEX_T) / sizeof(T) == 1) {

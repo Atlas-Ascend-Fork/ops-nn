@@ -52,6 +52,8 @@ const int64_t kCaptureOrigOutput = 1L;
 const int64_t kCaptureGrad = 2L;
 const int64_t kCapturePool = 3L;
 const size_t kShapeAttrSize = 4U;
+const int64_t kMaxFusedKsize = 255L;
+const int64_t kMaxFusedStride = 63L;
 
 inline static bool IsSupportedPlatform()
 {
@@ -185,6 +187,13 @@ bool MaxPoolGradFusionPass::MeetRequirements(const std::unique_ptr<MatchResult>&
     }
     const std::string dataFormatString = dataFormat.GetString();
     if (dataFormatString != "NCHW" && dataFormatString != "NHWC") {
+        return false;
+    }
+    // MaxPoolV3Grad的推导仅接受ksize H/W∈[1, 255]、strides H/W∈[1, 63]，超限时不改写，保留原生MaxPoolGrad
+    const size_t heightIndex = dataFormatString == "NCHW" ? 2U : 1U;
+    const size_t widthIndex = heightIndex + 1U;
+    if (ksize[heightIndex] > kMaxFusedKsize || ksize[widthIndex] > kMaxFusedKsize ||
+        strides[heightIndex] > kMaxFusedStride || strides[widthIndex] > kMaxFusedStride) {
         return false;
     }
     return true;

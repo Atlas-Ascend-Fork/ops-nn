@@ -4,17 +4,17 @@
 
 | 产品 | 是否支持 |
 | ---- | :----:|
-|Ascend 960DT系列产品|√|
-|Ascend 950PR&950DT系列产品|√|
-|Atlas A3系列产品|×|
-|Atlas A2系列产品|×|
-|Atlas 200I/500 A2推理产品|×|
-|Atlas推理系列产品|×|
-|Atlas训练系列产品|×|
+|<term>Ascend 960DT系列产品</term>|√|
+|<term>Ascend 950PR&950DT系列产品</term>|√|
+|<term>Atlas A3系列产品</term>|×|
+|<term>Atlas A2系列产品</term>|×|
+|<term>Atlas 200I/500 A2推理产品</term>|×|
+|<term>Atlas推理系列产品</term>|×|
+|<term>Atlas训练系列产品</term>|×|
 
 ## 功能说明
 
-算子功能：正向最大池化（MaxPool）的反向传播。通过比较正向输入`x1`和正向输出`x2`定位每个池化窗口内最大值所在的坐标，将`grad`中的梯度回填到该坐标处，相同坐标处梯度累加。兼容TensorFlow的MaxPoolGrad算子。
+算子功能：正向最大池化（MaxPool）的反向传播。将`grad`中的梯度按池化窗口内最大值的位置回填到输入，相同位置处的梯度累加。
 
 **正向输出Shape推导公式**
 

@@ -22,8 +22,8 @@
 
 | **融合后MaxPoolV3Grad属性** | **取值来源** | **必选/可选** | **说明** |
 | --- | --- | --- | --- |
-| ksize | MaxPoolGrad的ksize属性 | 必选 | 属性名和属性值均由MaxPoolGrad原样透传至MaxPoolV3Grad，元素个数必须为4。 |
-| strides | MaxPoolGrad的strides属性 | 必选 | 属性名和属性值均由MaxPoolGrad原样透传至MaxPoolV3Grad，元素个数必须为4。 |
+| ksize | MaxPoolGrad的ksize属性 | 必选 | 属性名和属性值均由MaxPoolGrad原样透传至MaxPoolV3Grad，元素个数必须为4，H/W维取值范围为[1, 255]，超出范围不融合。 |
+| strides | MaxPoolGrad的strides属性 | 必选 | 属性名和属性值均由MaxPoolGrad原样透传至MaxPoolV3Grad，元素个数必须为4，H/W维取值范围为[1, 63]，超出范围不融合。 |
 | padding_mode | MaxPoolGrad的padding属性 | 必选 | 由MaxPoolGrad的padding属性转换得到：属性名改为padding_mode，属性值保持不变。padding仅支持SAME和VALID，其他取值不融合。 |
 | pads | 固定值`{0, 0, 0, 0}` | - | MaxPoolGrad无该属性，融合时新增；padding_mode为SAME或VALID时，pads不生效。 |
 | data_format | MaxPoolGrad的data_format属性 | 必选 | 属性名和属性值均由MaxPoolGrad原样透传至MaxPoolV3Grad，仅支持NCHW和NHWC。 |
@@ -36,8 +36,8 @@
 
 ## 使用约束
 
-- 融合在InferShape之后的阶段执行，匹配的源算子类型为MaxPoolGrad，替换后的目标算子类型为MaxPoolV3Grad。
-- 完整链路支持的数据类型为FLOAT16、FLOAT32、BFLOAT16。
+- 融合在InferShape之前的阶段（kBeforeInferShape）执行，匹配的源算子类型为MaxPoolGrad，替换后的目标算子类型为MaxPoolV3Grad。
+- 融合pass接受的数据类型与MaxPoolV3Grad算子一致：FLOAT16、FLOAT32、BFLOAT16、INT8、INT16、INT32、INT64、UINT8、UINT16。
 - 匹配的图结构为单个MaxPoolGrad节点，具有x1、x2、grad三个输入和y一个输出，输入输出个数不满足时不匹配。
 - 该融合规则默认开启，当前不支持关闭。
 

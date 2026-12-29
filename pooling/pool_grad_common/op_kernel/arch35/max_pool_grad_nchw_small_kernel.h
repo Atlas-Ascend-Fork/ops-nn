@@ -146,7 +146,7 @@ __aicore__ inline void PoolGradNCHWSmallKernel<TYPE_ORIG_X, IS_CHECK_RANGE>::Ini
     pipe_.InitBuffer(argmaxBuff_, Base::argmaxBufferSize_);
     pipe_.InitBuffer(Base::outputQue_, BUFFER_NUM, Base::outputBufferSize_);
     pipe_.InitBuffer(Base::gradQue_, BUFFER_NUM, Base::gradBufferSize_);
-    pipe_.InitBuffer(Base::helpBuf_, HELP_BUFFER);
+    pipe_.InitBuffer(Base::helpBuf_, MaxPoolGradNCHWBackwardBaseNameSpace::HELP_BUFFER);
 }
 
 template <typename TYPE_ORIG_X, const uint32_t IS_CHECK_RANGE>
@@ -666,15 +666,13 @@ __aicore__ inline void PoolGradNCHWSmallKernel<TYPE_ORIG_X, IS_CHECK_RANGE>::Dup
 template <typename TYPE_ORIG_X, const uint32_t IS_CHECK_RANGE>
 __aicore__ inline void PoolGradNCHWSmallKernel<TYPE_ORIG_X, IS_CHECK_RANGE>::IdentityCopyGradToOutput()
 {
+    // identity：out_grad 与 grad 同形。grad 先经 VECIN 队列完成 MTE2 同步，再由 Vector 写入
+    // output 队列，保证 MTE3 不会读到未完成的 GM->UB 数据。
     LocalTensor<TYPE_ORIG_X> gradLocal = Base::gradQue_.template DeQue<TYPE_ORIG_X>();
-    LocalTensor<computeType> yLocal = Base::outputQue_.template AllocTensor<computeType>();
-    uint32_t calCount = Base::outputBufferSize_ / sizeof(computeType);
+    LocalTensor<TYPE_ORIG_X> yLocal = Base::outputQue_.template AllocTensor<TYPE_ORIG_X>();
+    uint32_t calCount = static_cast<uint32_t>(Base::highAxisActual_ * Base::hOutputActual_ * Base::wOutputAligned_);
 
-    if constexpr (std::is_same<TYPE_ORIG_X, computeType>::value) {
-        DataCopy(yLocal, gradLocal, calCount);
-    } else {
-        Cast(yLocal, gradLocal, RoundMode::CAST_RINT, calCount);
-    }
+    AscendC::Copy(yLocal, gradLocal, calCount);
 
     Base::outputQue_.EnQue(yLocal);
     Base::gradQue_.FreeTensor(gradLocal);

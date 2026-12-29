@@ -89,7 +89,7 @@ struct ShapeCombo {
                                                                      placeholder##intputIndex##_real_shape.size(),   \
                                                                      -1) :                                           \
                                                                  placeholder##intputIndex##_real_shape;              \
-    auto placeholder##intputIndex = op::Data("placeholder" #intputIndex).set_attr_index(0);                          \
+    auto placeholder##intputIndex = op::Data("placeholder" #intputIndex).set_attr_index((intputIndex) - 1);          \
     TensorDesc placeholder##intputIndex##_desc_graph = TensorDesc(ge::Shape(placeholder##intputIndex##_graph_shape), \
                                                                   FORMAT_ND, intputDtype);                           \
     placeholder##intputIndex##_desc_graph.SetPlacement(ge::kPlacementHost);                                          \

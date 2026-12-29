@@ -34,23 +34,25 @@ namespace ge {
 * Must set the format, supported format list ["NCDHW", "NDHWC"]. \n
 
 * @par Attributes:
-* @li ksize: A list that has length 5. The ksize of the H and W dimensions should be greater than 0.
-* A required list of int8, int16, int32, or int64 values,
-* specifying the size of the window for each dimension (D/H/W) of the input tensor.
+* @li ksize: A required list of int64 values that has length 5, specifying the size of the window for
+* each dimension (D/H/W) of the input tensor. The ksize of the D, H and W dimensions should be greater than 0.
 * The ksize of the N and C dimensions should be 1. e.g. For "data_format" is "NCDHW", ksize[0] = 1 and ksize[1] = 1.
 * For "data_format" is "NDHWC", ksize[0] = 1 and ksize[4] = 1.  \n
-* @li strides: A list that has length 5. The stride of the N and C dimensions should be 1.
-* A required list of int8, int16, int32, or int64 values,
-* specifying the strides of the sliding window for each dimension (D/H/W) of the input tensor.
+* @li strides: A required list of int64 values that has length 5, specifying the strides of the sliding
+* window for each dimension (D/H/W) of the input tensor. The stride of the D, H and W dimensions should be greater
+* than 0.
 * The stride of the N and C dimensions should be 1.  \n
 * @li padding: A string specifying the padding algorithm for the input feature map. Defaults to "SAME", it support SAME,
 VALID and CALCULATED.
-* when padding_mode is "SAME": pads 0 to ensure output shape equal to ceil(input shape / stride) ,
-* (output shape equal to input shape when stride=1). \n
+* when padding_mode is "SAME": pads is ignored, and the output shape equals ceil(input shape / stride)
+* (output shape equal to input shape when stride=1). Padded positions are filled with -inf, so they are never
+* selected as the window maximum. \n
 * when padding_mode is "VALID": no padding. The kernel slides only over valid regions, resulting in smaller output . \n
-* @li pads: A list of 6 ints. Supports only padding along the D,
-* H and W dimensions in sequence of head, tail, top, bottom, left and right.
-* to use.
+* when padding_mode is "CALCULATED": pads is used. The output shape is computed from the input shape, ksize,
+* strides and pads; see the README for the formula. \n
+* @li pads: A required list of 6 int64 values, effective only when padding is "CALCULATED". It specifies the
+* padding along the D, H and W dimensions in sequence of head, tail, top, bottom, left and right, that is
+* [d_front, d_back, h_front, h_back, w_front, w_back]. Each value should be non-negative.
 * @li data_format: An optional string, supported values: ["NCDHW", "NDHWC"],With the default format "NDHWC". \n
 
 * @par Outputs:

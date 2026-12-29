@@ -92,7 +92,7 @@ struct ShapeCombo {
                                                                      placeholder##intputIndex##_real_shape.size(),   \
                                                                      -1) :                                           \
                                                                  placeholder##intputIndex##_real_shape;              \
-    auto placeholder##intputIndex = op::Data("placeholder" #intputIndex).set_attr_index(0);                          \
+    auto placeholder##intputIndex = op::Data("placeholder" #intputIndex).set_attr_index((intputIndex) - 1);          \
     TensorDesc placeholder##intputIndex##_desc_graph = TensorDesc(ge::Shape(placeholder##intputIndex##_graph_shape), \
                                                                   FORMAT_ND, intputDtype);                           \
     placeholder##intputIndex##_desc_graph.SetPlacement(ge::kPlacementHost);                                          \
@@ -175,10 +175,15 @@ int32_t GenOnesData(vector<int64_t> shapes, Tensor& input_tensor, TensorDesc& in
     }
     uint32_t data_len = size * GetDataTypeSize(data_type);
     int32_t* pData = new (std::nothrow) int32_t[data_len];
+    if (pData == nullptr) {
+        return FAILED;
+    }
     for (size_t i = 0; i < size; ++i) {
         *(pData + i) = value;
     }
-    input_tensor = Tensor(input_tensor_desc, reinterpret_cast<uint8_t*>(pData), data_len);
+    input_tensor = Tensor(input_tensor_desc);
+    input_tensor.SetData(reinterpret_cast<uint8_t*>(pData), data_len,
+                         [](uint8_t* data) { delete[] reinterpret_cast<int32_t*>(data); });
     return SUCCESS;
 }
 

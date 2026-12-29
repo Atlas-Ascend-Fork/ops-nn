@@ -9,9 +9,12 @@
 # INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------
+import ast
+
 import numpy as np
 
 __golden__ = {"kernel": {"max_pool3d_grad": "max_pool3d_grad_golden"}}
+__spec__ = {"max_pool3d_grad": "MaxPool3DGradKernelSpec"}
 
 
 # __input__ = {"kernel": {"max_pool3d_grad": "customize_inputs"}}
@@ -121,9 +124,9 @@ def max_pool3d_grad_golden(
     """
     input_dtype = orig_x.dtype
     # ml_dtypes.bfloat16 直接 astype 即完成数值转换; 禁用 view(int16) 位模式口径
-    x = orig_x.astype(np.float32)
-    y = orig_y.astype(np.float32)
-    g = grads.astype(np.float32)
+    x = orig_x.astype(np.float64)
+    y = orig_y.astype(np.float64)
+    g = grads.astype(np.float64)
     x_shape = x.shape
     y_shape = y.shape
     if data_format == "NDHWC":
@@ -168,7 +171,7 @@ def max_pool3d_grad_golden(
         else:
             padding_tuple = (0, 0, 0, 0, 0, 0)
     pad_front, pad_back, pad_top, pad_bottom, pad_left, pad_right = padding_tuple
-    grad_output = np.zeros((n, c, d, h, w), dtype=np.float32)
+    grad_output = np.zeros((n, c, d, h, w), dtype=np.float64)
     flat_grads = g.reshape(n, c, -1)
     for nn in range(n):
         for cc in range(c):
@@ -222,3 +225,154 @@ def max_pool3d_grad_golden(
         return result.astype(np.float16, copy=False)
     else:
         return result.astype(input_dtype, copy=False)
+
+
+def _parse(value):
+    return ast.literal_eval(value) if isinstance(value, str) else value
+
+
+def _tensor(value):
+    import tensorflow as tf
+
+    try:
+        return tf.convert_to_tensor(value)
+    except (TypeError, ValueError, tf.errors.OpError):
+        dtype = getattr(value, "dtype", None)
+        if str(getattr(dtype, "name", dtype)).lower() == "bfloat16" and hasattr(
+            value, "tolist"
+        ):
+            return tf.convert_to_tensor(value.tolist(), dtype=tf.bfloat16)
+        raise
+
+
+def _max_pool3d_grad_tf(
+    orig_x, orig_y, grads, ksize, strides, padding, pads, data_format
+):
+    """
+    TensorFlow MaxPool3DGrad used as the cross_check third party while the golden
+    is the NumPy reference. The TensorFlow CPU kernel only supports NDHWC/float32,
+    so the computation is carried out in that layout and dtype.
+    """
+    import tensorflow as tf
+
+    orig_x_t = _tensor(orig_x)
+    orig_y_t = _tensor(orig_y)
+    grads_t = _tensor(grads)
+    input_dtype = orig_x_t.dtype
+    if 0 in orig_x_t.shape.as_list() or 0 in grads_t.shape.as_list():
+        return tf.zeros_like(orig_x_t)
+
+    x, y, g = orig_x_t, orig_y_t, grads_t
+    if input_dtype != tf.float32:
+        x = tf.cast(x, tf.float32)
+        y = tf.cast(y, tf.float32)
+        g = tf.cast(g, tf.float32)
+    depth, height, width = (
+        x.shape.as_list()[1:4] if data_format == "NDHWC" else x.shape.as_list()[2:5]
+    )
+    if data_format == "NCDHW":
+        x = tf.transpose(x, [0, 2, 3, 4, 1])
+        y = tf.transpose(y, [0, 2, 3, 4, 1])
+        g = tf.transpose(g, [0, 2, 3, 4, 1])
+    if len(ksize) == 5:
+        spatial = (1, 2, 3) if data_format == "NDHWC" else (2, 3, 4)
+        kernel = [ksize[axis] for axis in spatial]
+        stride = [strides[axis] for axis in spatial]
+    else:
+        kernel, stride = list(ksize[:3]), list(strides[:3])
+    ksize_tf, strides_tf = [1, *kernel, 1], [1, *stride, 1]
+
+    pad_front = pad_back = pad_top = pad_bottom = pad_left = pad_right = 0
+    if padding == "CALCULATED":
+        if pads is not None and len(pads) == 6:
+            pad_front, pad_back, pad_top, pad_bottom, pad_left, pad_right = pads
+        elif pads is not None and len(pads) == 3:
+            pad_front = pad_back = pads[0]
+            pad_top = pad_bottom = pads[1]
+            pad_left = pad_right = pads[2]
+        # TensorFlow has no explicit padding: pad the input and run VALID pooling.
+        x = tf.pad(
+            x,
+            [
+                [0, 0],
+                [pad_front, pad_back],
+                [pad_top, pad_bottom],
+                [pad_left, pad_right],
+                [0, 0],
+            ],
+            constant_values=float("-inf"),
+        )
+        x_shape = x.shape.as_list()
+        y_shape = y.shape.as_list()
+        extra = [
+            max(
+                (x_shape[axis] - ksize_tf[axis]) // strides_tf[axis]
+                + 1
+                - y_shape[axis],
+                0,
+            )
+            for axis in (1, 2, 3)
+        ]
+        # Windows that fit in the padded input but have no gradient get a zero gradient.
+        y = tf.pad(y, [[0, 0], [0, extra[0]], [0, extra[1]], [0, extra[2]], [0, 0]])
+        g = tf.pad(g, [[0, 0], [0, extra[0]], [0, extra[1]], [0, extra[2]], [0, 0]])
+        padding = "VALID"
+
+    result = tf.raw_ops.MaxPool3DGrad(
+        orig_input=x,
+        orig_output=y,
+        grad=g,
+        ksize=ksize_tf,
+        strides=strides_tf,
+        padding=padding,
+    )
+    result = result[
+        :,
+        pad_front : pad_front + depth,
+        pad_top : pad_top + height,
+        pad_left : pad_left + width,
+        :,
+    ]
+    if data_format == "NCDHW":
+        result = tf.transpose(result, [0, 4, 1, 2, 3])
+    return tf.cast(result, input_dtype)
+
+
+class MaxPool3DGradKernelSpec:
+    @staticmethod
+    def golden(orig_x, orig_y, grads, **kwargs):
+        return [max_pool3d_grad_golden(orig_x, orig_y, grads, **kwargs)]
+
+    class ThirdPartyImpl:
+        def __call__(
+            self,
+            orig_x,
+            orig_y,
+            grads,
+            *,
+            ksize,
+            strides,
+            padding="SAME",
+            pads=None,
+            data_format="NDHWC",
+            **kwargs,
+        ):
+            return [
+                _max_pool3d_grad_tf(
+                    orig_x,
+                    orig_y,
+                    grads,
+                    _parse(ksize),
+                    _parse(strides),
+                    padding,
+                    _parse(pads),
+                    data_format,
+                )
+            ]
+
+    third_party = {"tf": ThirdPartyImpl}
+    tolerance = {
+        "float16": {"standard": "cross_check", "level": "L1"},
+        "float32": {"standard": "cross_check", "level": "L1"},
+        "bfloat16": {"standard": "cross_check", "level": "L1"},
+    }

@@ -25,6 +25,8 @@
 
 namespace MaxPool3DGradNDHWCNameSpace {
 
+constexpr int64_t MAX_COPY_ROWS = 4095;
+
 // ==================== 大 kernel 模板类 ====================
 
 template <typename T, typename INDEX_T, const uint32_t IS_CHECK_RANGE>
@@ -109,7 +111,9 @@ __aicore__ inline void MaxPool3DGradNDHWCBigKernel<T, INDEX_T, IS_CHECK_RANGE>::
     pipe_.InitBuffer(Base::helpBuf_, HELP_BUFFER);
 
     maxCount_ = tilingData_.base.inputBufferSize / static_cast<int64_t>(sizeof(T));
-    int64_t mergeBufSize = cAligned_ * static_cast<int64_t>(sizeof(T));
+    const int64_t blockElems = static_cast<int64_t>(platform::GetUbBlockSize() / sizeof(T));
+    int64_t mergeBufSize = (tilingData_.cOutputInner + blockElems - 1) / blockElems * blockElems *
+                           static_cast<int64_t>(sizeof(T));
     int64_t forwardSize = tilingData_.base.inputBufferSize * BUFFER_NUM + mergeBufSize;
     int64_t backwardSize = tilingData_.base.gradBufferSize + tilingData_.base.outputBufferSize;
     totalStageBufferSize_ = (forwardSize > backwardSize) ? forwardSize : backwardSize;
@@ -118,7 +122,7 @@ __aicore__ inline void MaxPool3DGradNDHWCBigKernel<T, INDEX_T, IS_CHECK_RANGE>::
     pipe_.InitBufPool(backwardBufPool_, static_cast<uint32_t>(totalStageBufferSize_), forwardBufPool_);
 
     forwardBufPool_.InitBuffer(inputQue_, BUFFER_NUM, static_cast<uint32_t>(tilingData_.base.inputBufferSize));
-    forwardBufPool_.InitBuffer(maxValBuf_, static_cast<uint32_t>(cAligned_ * sizeof(T)));
+    forwardBufPool_.InitBuffer(maxValBuf_, static_cast<uint32_t>(mergeBufSize));
     backwardBufPool_.InitBuffer(Base::outputQue_, 1, static_cast<uint32_t>(tilingData_.base.outputBufferSize));
     backwardBufPool_.InitBuffer(Base::gradQue_, 1, static_cast<uint32_t>(tilingData_.base.gradBufferSize));
 }
@@ -176,7 +180,7 @@ __aicore__ inline void MaxPool3DGradNDHWCBigKernel<T, INDEX_T, IS_CHECK_RANGE>::
                     const int64_t argmaxOffset = ((nIdx * dArgmaxActual_ + dIdx) * hArgmaxActual_ + hIdx) *
                                                      wArgmaxActual_ * cOutputActual_ +
                                                  wIdx * cOutputActual_;
-                    if (curKD * curKH * curKW * cAligned_ <= maxCount_) {
+                    if (curKW <= MAX_COPY_ROWS && curKD * curKH * curKW * cAligned_ <= maxCount_) {
                         NoSplitKernelProcess(curKD, curKH, curKW, curInOffset, curOriginIndex, argmaxOffset);
                     } else {
                         SplitKernelProcess(curKD, curKH, curKW, curInOffset, curOriginIndex, argmaxOffset);
@@ -302,7 +306,7 @@ __aicore__ inline void MaxPool3DGradNDHWCBigKernel<T, INDEX_T, IS_CHECK_RANGE>::
         return;
     }
 
-    if (curKW * cAligned_ <= maxCount_) {
+    if (curKW <= MAX_COPY_ROWS && curKW * cAligned_ <= maxCount_) {
         const int64_t hFactor = maxCount_ / (curKW * cAligned_);
         for (int64_t d = 0; d < curKD; d++) {
             for (int64_t hStart = 0; hStart < curKH; hStart += hFactor) {
@@ -318,7 +322,8 @@ __aicore__ inline void MaxPool3DGradNDHWCBigKernel<T, INDEX_T, IS_CHECK_RANGE>::
             }
         }
     } else {
-        const int64_t wFactor = maxCount_ / cAligned_;
+        const int64_t ubRows = maxCount_ / cAligned_;
+        const int64_t wFactor = (ubRows < MAX_COPY_ROWS) ? ubRows : MAX_COPY_ROWS;
         for (int64_t d = 0; d < curKD; d++) {
             for (int64_t h = 0; h < curKH; h++) {
                 const int64_t rowAdvance = (d * tilingData_.base.hOutput + h) * tilingData_.base.wOutput;

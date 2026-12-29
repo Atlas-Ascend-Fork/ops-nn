@@ -24,25 +24,36 @@ namespace ge {
 /**
 * @brief Computes gradients of the maxpooling function .
 
-* @par Inputs:
-* @li x1: Original forward input tensor. Support type: TensorType::RealNumberType(), Support Format:[NCHW, NHWC].
-* @li x2: Original forward output tensor. Has the same type and format as input "x1".
-* @li grad: Has the same type and format as input "x1". \n
+ * @par Inputs:
+ * @li x1: Original forward input tensor. Support type: TensorType::RealNumberType(), Support Format:[NCHW, NHWC]. \n
+ * 4D tensor, (N, H, W, C) in NHWC or (N, C, H, W) in NCHW.
+ * @li x2: Original forward output tensor. Has the same type and format as input "x1". \n
+ * 4D tensor with the same shape as "grad" (the output shape of the forward MaxPool).
+ * @li grad: Gradient of the forward output. Has the same type and format as input "x1". \n
+ * 4D tensor whose N and C dimensions are the same as those of "x1".
 
-* @par Attributes:
-* @li ksize: A required tuple or list of int values, specifying the size of the window for
-* each dimension of the input tensor.
-* @li strides: A required tuple or list of int values, specifying the stride of the sliding
-* window for each dimension of the input tensor.
-* @li padding: A required string, specifying the type of padding algorithm
-* to use.
-* @li data_format: An optional string, Specify the data format of the input and
-* output data. With the default format "NHWC" . \n
+ * @par Attributes:
+ * @li ksize: A required tuple or list of int values, specifying the size of the window for
+ * each dimension of the input tensor. The list length must be 4, the values of the N and C
+ * dimensions must be 1, and each value must be a positive integer.
+ * @li strides: A required tuple or list of int values, specifying the stride of the sliding
+ * window for each dimension of the input tensor. The list length must be 4, the values of the N
+ * and C dimensions must be 1, and each value must be a positive integer.
+ * @li padding: A required string, specifying the type of padding algorithm
+ * to use. Only SAME and VALID are supported.
+ * @li data_format: An optional string, Specify the data format of the input and
+ * output data. With the default format "NHWC" . Only NHWC and NCHW are supported. \n
 
-* @par Outputs:
-* y: A mutable tensor. Has the same shape, type and format as "x1" . \n
+ * @par Outputs:
+ * y: A mutable tensor. Has the same shape, type and format as "x1" . \n
 
-* @par Third-party framework compatibility
+ * @attention Constraints:
+ * @li x1, x2 and grad are 4D tensors of the same data type.
+ * @li x2 and grad have the same shape, which matches the output shape of the forward MaxPool.
+ * @li grad and x1 have the same N and C dimension sizes.
+ * @li y has the same shape as x1.
+
+ * @par Third-party framework compatibility
 * Compatible with the TensorFlow operator MaxPoolGrad.
 */
 #ifndef OPS_PROTO_DEF_MAXPOOLGRAD

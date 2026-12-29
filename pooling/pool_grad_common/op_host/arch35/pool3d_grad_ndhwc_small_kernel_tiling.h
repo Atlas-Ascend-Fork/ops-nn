@@ -109,6 +109,7 @@ protected:
     bool TrySplitAlignC();
     void SplitUnalignDHWC();
     void DynamicAdjustmentDHW();
+    void ShrinkDhwToMeetUb();
     virtual bool IsMeetUBSize() = 0;
     bool IsMeetTargetCoreNum() const;
     // 单轴贪心搜索: 逐步缩减 inner 增大 outer, normalCoreProcessNum 跳升时回退(负载不均加剧)

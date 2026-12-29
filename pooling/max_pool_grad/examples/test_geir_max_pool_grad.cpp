@@ -21,13 +21,13 @@
  *            data_format(String, optional, default "NHWC")
  *
  * dtype 矩阵 : FP32, FP16, BF16
- * shape 场景: 4D NHWC 池化算子，输入 shape 存在依赖:
- *   - x2/grad shape = (N,Ho,Wo,C)，由 x1 + ksize/strides/padding 推导
+ * shape 场景: 4D 池化算子（NHWC 与 NCHW），输入 shape 存在依赖:
+ *   - x2/grad shape = 正向池化输出 shape，由 x1 + ksize/strides/padding 推导
  *   - y shape = x1 shape
- *   固定属性 ksize=[1,2,2,1], strides=[1,2,2,1], data_format="NHWC":
+ *   固定属性 ksize/strides: NHWC 为 [1,2,2,1]，NCHW 为 [1,1,2,2]:
  *     SAME:  Ho = ceil(H/2), Wo = ceil(W/2)
  *     VALID: Ho = (H-2+2)/2, Wo = (W-2+2)/2
- *   跳过 scalar/1d/8d/empty 场景: 4D 池化算子要求输入为 4D (NHWC)，这些场景不适用。
+ *   跳过 scalar/1d/8d/empty 场景: 4D 池化算子要求输入为 4D，这些场景不适用。
  */
 
 #include <cstddef>
@@ -74,12 +74,15 @@ struct CaseResult {
     std::string err_msg;
 };
 
-// shape 组合: 4D NHWC，x2/grad 与 y 由 x1 + 池化参数推导
+// shape 组合: 4D（NHWC 为 (N, H, W, C)，NCHW 为 (N, C, H, W)），x2/grad 与 y 由 x1 + 池化参数推导
 struct ShapeCombo {
-    std::vector<int64_t> x1Shape;   // (N, H, W, C)
-    std::vector<int64_t> x2Shape;   // (N, Ho, Wo, C)
+    std::vector<int64_t> x1Shape;
+    std::vector<int64_t> x2Shape;   // 正向池化输出 shape
     std::vector<int64_t> gradShape; // = x2Shape
     std::vector<int64_t> yShape;    // = x1Shape
+    std::vector<int64_t> ksize;     // NHWC: (1, k_h, k_w, 1), NCHW: (1, 1, k_h, k_w)
+    std::vector<int64_t> strides;   // NHWC: (1, s_h, s_w, 1), NCHW: (1, 1, s_h, s_w)
+    std::string dataFormat;         // "NHWC" or "NCHW"
     std::string padding;            // "SAME" or "VALID"
     std::string name;
 };
@@ -91,7 +94,7 @@ struct ShapeCombo {
                                                                      placeholder##intputIndex##_real_shape.size(),   \
                                                                      -1) :                                           \
                                                                  placeholder##intputIndex##_real_shape;              \
-    auto placeholder##intputIndex = op::Data("placeholder" #intputIndex).set_attr_index(0);                          \
+    auto placeholder##intputIndex = op::Data("placeholder" #intputIndex).set_attr_index((intputIndex) - 1);          \
     TensorDesc placeholder##intputIndex##_desc_graph = TensorDesc(ge::Shape(placeholder##intputIndex##_graph_shape), \
                                                                   FORMAT_ND, intputDtype);                           \
     placeholder##intputIndex##_desc_graph.SetPlacement(ge::kPlacementHost);                                          \
@@ -174,10 +177,15 @@ int32_t GenOnesData(vector<int64_t> shapes, Tensor& input_tensor, TensorDesc& in
     }
     uint32_t data_len = size * GetDataTypeSize(data_type);
     int32_t* pData = new (std::nothrow) int32_t[data_len];
+    if (pData == nullptr) {
+        return FAILED;
+    }
     for (size_t i = 0; i < size; ++i) {
         *(pData + i) = value;
     }
-    input_tensor = Tensor(input_tensor_desc, reinterpret_cast<uint8_t*>(pData), data_len);
+    input_tensor = Tensor(input_tensor_desc);
+    input_tensor.SetData(reinterpret_cast<uint8_t*>(pData), data_len,
+                         [](uint8_t* data) { delete[] reinterpret_cast<int32_t*>(data); });
     return SUCCESS;
 }
 
@@ -187,21 +195,21 @@ int CreateOppInGraph(RunMode mode, DataType inDtype, const ShapeCombo& combo, st
     Status ret = SUCCESS;
     // 自定义代码：添加单算子定义到图中
     auto add1 = op::MaxPoolGrad("add1");
-    // 3 输入: x1 (N,H,W,C), x2 (N,Ho,Wo,C), grad (N,Ho,Wo,C)
+    // 3 输入: x1, x2 (正向池化输出), grad (= x2 shape)，布局由 data_format 决定
     ADD_INPUT_MODE(1, x1, inDtype, combo.x1Shape, mode);
     ADD_INPUT_MODE(2, x2, inDtype, combo.x2Shape, mode);
     ADD_INPUT_MODE(3, grad, inDtype, combo.gradShape, mode);
 
-    // 1 输出: y (N,H,W,C) = x1 shape
+    // 1 输出: y = x1 shape
     ADD_OUTPUT_MODE(1, y, inDtype, combo.yShape, mode);
 
     // ====== 属性设置 ======
     // 强类型接口 set_attr_{name}(value): ListInt
-    add1.set_attr_ksize({1, 2, 2, 1});   // ListInt, required, NHWC: (1, k_h, k_w, 1)
-    add1.set_attr_strides({1, 2, 2, 1}); // ListInt, required, NHWC: (1, s_h, s_w, 1)
+    add1.set_attr_ksize(combo.ksize);     // ListInt, required, NHWC: (1, k_h, k_w, 1), NCHW: (1, 1, k_h, k_w)
+    add1.set_attr_strides(combo.strides); // ListInt, required, NHWC: (1, s_h, s_w, 1), NCHW: (1, 1, s_h, s_w)
     // 弱类型接口 SetAttr(name, const char*): String —— 必须传 const char*, 禁止传 std::string
-    add1.SetAttr("padding", combo.padding.c_str()); // String, required: "SAME" or "VALID"
-    add1.SetAttr("data_format", "NHWC");            // String, optional, default "NHWC"
+    add1.SetAttr("padding", combo.padding.c_str());        // String, required: "SAME" or "VALID"
+    add1.SetAttr("data_format", combo.dataFormat.c_str()); // String, optional, default "NHWC"
     // ==================================================
 
     outputs.push_back(add1);
@@ -316,18 +324,62 @@ int main(int argc, char* argv[])
         {DT_BF16, "BF16"},
     };
 
-    // shape 场景矩阵（4D NHWC, 池化算子）
-    // 固定 ksize=[1,2,2,1], strides=[1,2,2,1], data_format="NHWC"
+    // shape 场景矩阵（4D 池化算子，NHWC 与 NCHW）
+    // 固定 ksize/strides: NHWC 为 [1,2,2,1]，NCHW 为 [1,1,2,2]
     //   SAME:  Ho = ceil(H/2), Wo = ceil(W/2)
     //   VALID: Ho = (H-2+2)/2, Wo = (W-2+2)/2
-    // 跳过 scalar/1d/8d/empty: 4D 池化算子要求输入为 4D (N,H,W,C)，这些场景不适用
+    // 跳过 scalar/1d/8d/empty: 4D 池化算子要求输入为 4D，这些场景不适用
     std::vector<ShapeCombo> shape_list = {
-        // same_regular: (1,4,4,1) -> Ho=ceil(4/2)=2, Wo=2
-        {{1, 4, 4, 1}, {1, 2, 2, 1}, {1, 2, 2, 1}, {1, 4, 4, 1}, "SAME", "same_regular"},
-        // valid_batch: (2,8,8,2) -> Ho=(8-2+2)/2=4, Wo=4
-        {{2, 8, 8, 2}, {2, 4, 4, 2}, {2, 4, 4, 2}, {2, 8, 8, 2}, "VALID", "valid_batch"},
-        // same_small: (1,2,2,1) -> Ho=ceil(2/2)=1, Wo=1
-        {{1, 2, 2, 1}, {1, 1, 1, 1}, {1, 1, 1, 1}, {1, 2, 2, 1}, "SAME", "same_small"},
+        // same_regular: NHWC (1,4,4,1) -> Ho=ceil(4/2)=2, Wo=2
+        {{1, 4, 4, 1},
+         {1, 2, 2, 1},
+         {1, 2, 2, 1},
+         {1, 4, 4, 1},
+         {1, 2, 2, 1},
+         {1, 2, 2, 1},
+         "NHWC",
+         "SAME",
+         "same_regular"},
+        // valid_batch: NHWC (2,8,8,2) -> Ho=(8-2+2)/2=4, Wo=4
+        {{2, 8, 8, 2},
+         {2, 4, 4, 2},
+         {2, 4, 4, 2},
+         {2, 8, 8, 2},
+         {1, 2, 2, 1},
+         {1, 2, 2, 1},
+         "NHWC",
+         "VALID",
+         "valid_batch"},
+        // same_small: NHWC (1,2,2,1) -> Ho=ceil(2/2)=1, Wo=1
+        {{1, 2, 2, 1},
+         {1, 1, 1, 1},
+         {1, 1, 1, 1},
+         {1, 2, 2, 1},
+         {1, 2, 2, 1},
+         {1, 2, 2, 1},
+         "NHWC",
+         "SAME",
+         "same_small"},
+        // nchw_same: NCHW (1,1,4,4) -> Ho=ceil(4/2)=2, Wo=2
+        {{1, 1, 4, 4},
+         {1, 1, 2, 2},
+         {1, 1, 2, 2},
+         {1, 1, 4, 4},
+         {1, 1, 2, 2},
+         {1, 1, 2, 2},
+         "NCHW",
+         "SAME",
+         "nchw_same"},
+        // nchw_valid: NCHW (2,2,8,8) -> Ho=(8-2+2)/2=4, Wo=4
+        {{2, 2, 8, 8},
+         {2, 2, 4, 4},
+         {2, 2, 4, 4},
+         {2, 2, 8, 8},
+         {1, 1, 2, 2},
+         {1, 1, 2, 2},
+         "NCHW",
+         "VALID",
+         "nchw_valid"},
     };
 
     // 单 session 复用

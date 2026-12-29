@@ -39,6 +39,8 @@ ge::graphStatus MaxPoolV3GradSimtTiling::DoOpTiling()
     const int64_t gridStride = static_cast<int64_t>(needCoreNum) * SIMT_THREAD_DIM;
     const int64_t maxUint32LoopCount = MAX_UINT32 + 1 - gridStride;
     needInt64Indices_ = inputHW_ > MAX_INT32 || inputData.hGrad > MAX_INT32 || inputData.wGrad > MAX_INT32 ||
+                        inputData.hPad > MAX_INT32 - inputData.hX || inputData.wPad > MAX_INT32 - inputData.wX ||
+                        inputData.hStride > MAX_INT32 || inputData.wStride > MAX_INT32 ||
                         totalInputElements_ > maxUint32LoopCount || totalOutputElements_ > maxUint32LoopCount;
 
     auto tilingData = context_->GetTilingData<MaxPoolGradWithArgmaxSimtTilingCommonData>();

@@ -542,6 +542,20 @@ TEST_F(MaxPool3DGradTiling, max_pool3d_grad_tiling_015d_simt_ksize_int64)
     EXPECT_EQ(td->kSizeW, 2147483648LL);
 }
 
+TEST_F(MaxPool3DGradTiling, max_pool3d_grad_tiling_015e_ncdhw_int32_index_overflow_fallback_simt)
+{
+    Mp3dgCase c;
+    c.xShape = {1, 1, 268435456, 2, 2};
+    c.origYShape = {1, 1, 134217728, 1, 1};
+    c.gradsShape = {1, 1, 134217728, 1, 1};
+    c.yShape = {1, 1, 268435456, 2, 2};
+    c.ksize = {1, 1, 2, 2, 2};
+    c.strides = {1, 1, 2, 2, 2};
+    auto* ctx = RunTilingFunc(c, ge::GRAPH_SUCCESS);
+    ASSERT_NE(ctx, nullptr);
+    EXPECT_EQ(ctx->GetTilingKey(), TILING_KEY_SIMT_NCDHW_INT32);
+}
+
 // ============================ Base 校验错误分支(经 TilingRegistry 分发) ============================
 
 // data_format 非法

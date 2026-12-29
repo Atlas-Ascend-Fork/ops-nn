@@ -29,6 +29,8 @@ using PoolBigKernelUtils::LoadOneTensor;
 using PoolBigKernelUtils::ReduceMaxWithIndex;
 using PoolBigKernelUtils::StoreOneElement;
 
+constexpr int64_t MAX_COPY_ROWS = 4095;
+
 template <typename TYPE_ORIG_X, typename TYPE_ARGMAX, typename T3, const uint32_t IS_CHECK_RANGE>
 __aicore__ inline void Pool3DGradSmallKernel<TYPE_ORIG_X, TYPE_ARGMAX, T3, IS_CHECK_RANGE>::ForwardBigKernel()
 {
@@ -60,7 +62,7 @@ __aicore__ inline void Pool3DGradSmallKernel<TYPE_ORIG_X, TYPE_ARGMAX, T3, IS_CH
                     const int64_t alignElems = static_cast<int64_t>(BLOCK_SIZE) /
                                                static_cast<int64_t>(sizeof(TYPE_ORIG_X));
                     const int64_t hwAligned = ops::CeilAlign(curkH * curkW, alignElems);
-                    if (curkD * hwAligned <= maxCount_) {
+                    if (curkH <= MAX_COPY_ROWS && curkD * hwAligned <= maxCount_) {
                         NoSplitKernelProcess(curkD, curkH, curkW, curInOffset, curOriginIndex, bufferOffset);
                     } else {
                         SplitKernelProcess(curkD, curkH, curkW, curInOffset, curOriginIndex, bufferOffset);
@@ -201,7 +203,8 @@ __aicore__ inline void Pool3DGradSmallKernel<TYPE_ORIG_X, TYPE_ARGMAX, T3, IS_CH
     }
 
     if (curkW <= maxCount_) {
-        const int64_t hFactor = maxCount_ / ((curkW > 0) ? curkW : 1);
+        const int64_t ubRows = maxCount_ / ((curkW > 0) ? curkW : 1);
+        const int64_t hFactor = (ubRows < MAX_COPY_ROWS) ? ubRows : MAX_COPY_ROWS;
         const int64_t dhLoops = curkD * ((curkH + hFactor - 1) / hFactor);
         int64_t inputOffset = curInOffset;
         int64_t kernelOffset = curOriginIndex;

@@ -509,3 +509,28 @@ TEST_F(MaxPool3DGradNdhwcTiling, ndhwc_c_stride_overflow_fallback_simt)
     EXPECT_NE(r.tilingKey, GET_TPL_TILING_KEY(TPL_INT32, 0, 1, 0, 0));
     EXPECT_GT(r.tilingKey, 0U);
 }
+
+// pad 小核且 C 超过单拍宽度：Unalign 切分后走 cX > proDataNumInOneBeat 分支并复查 UB
+TEST_F(MaxPool3DGradNdhwcTiling, ndhwc_pad_large_c_unalign_meets_ub)
+{
+    gert::StorageShape xShape = {{1, 8, 8, 8, 128}, {1, 8, 8, 8, 128}};
+    gert::StorageShape yShape = {{1, 5, 5, 5, 128}, {1, 5, 5, 5, 128}};
+    NdhwcTilingResult r;
+    RunNdhwcTiling(xShape, yShape, yShape, ge::DT_FLOAT, {1, 2, 2, 2, 1}, {1, 2, 2, 2, 1}, "CALCULATED",
+                   {1, 1, 1, 1, 1, 1}, r);
+    ASSERT_EQ(r.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(r.td.isBigKernel, 0);
+}
+
+// k=s=1 且 D 轴极大：indexSpan 超出 int32/cAligned 上限，ShrinkDhwToMeetUb 收缩 C 轴后满足 UB
+TEST_F(MaxPool3DGradNdhwcTiling, ndhwc_index_span_shrinks_c_to_meet_ub)
+{
+    const int64_t dSize = 134217727;
+    gert::StorageShape xShape = {{1, dSize, 1, 1, 16}, {1, dSize, 1, 1, 16}};
+    NdhwcTilingResult r;
+    RunNdhwcTiling(xShape, xShape, xShape, ge::DT_FLOAT, {1, 1, 1, 1, 1}, {1, 1, 1, 1, 1}, "VALID", {0, 0, 0, 0, 0, 0},
+                   r);
+    ASSERT_EQ(r.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(r.td.isBigKernel, 0);
+    EXPECT_EQ(r.td.cOutputInner, 8);
+}

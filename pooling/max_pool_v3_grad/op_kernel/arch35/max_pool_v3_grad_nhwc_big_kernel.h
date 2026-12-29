@@ -103,8 +103,10 @@ __aicore__ inline void MaxPoolV3GradNHWCBigKernel<T, INDEX_T, IS_CHECK_RANGE>::I
     const int64_t blockElems = platform::GetUbBlockSize() / sizeof(T);
     const int64_t cAlignedMax = (tilingData.cOutputInner + blockElems - 1) / blockElems * blockElems;
     int64_t mergeBufSize = cAlignedMax * static_cast<int64_t>(sizeof(T));
-    int64_t forwardSize = tilingData_.base.inputBufferSize * BUFFER_NUM + mergeBufSize;
-    int64_t backwardSize = tilingData_.base.gradBufferSize + tilingData_.base.outputBufferSize;
+    int64_t forwardSize = Base::AlignUbBytes(tilingData_.base.inputBufferSize) * BUFFER_NUM +
+                          Base::AlignUbBytes(mergeBufSize);
+    int64_t backwardSize = Base::AlignUbBytes(tilingData_.base.gradBufferSize) +
+                           Base::AlignUbBytes(tilingData_.base.outputBufferSize);
     totalStageBufferSize_ = (forwardSize > backwardSize) ? forwardSize : backwardSize;
 
     pipe.InitBufPool(forwardBufPool_, static_cast<uint32_t>(totalStageBufferSize_));

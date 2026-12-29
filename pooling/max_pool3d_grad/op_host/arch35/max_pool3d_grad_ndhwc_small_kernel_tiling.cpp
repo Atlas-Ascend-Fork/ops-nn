@@ -74,7 +74,13 @@ void MaxPool3DGradNDHWCTilingImpl::DoBufferCalculate()
 bool MaxPool3DGradNDHWCTilingImpl::IsMeetUBSize()
 {
     DoBufferCalculate();
-    if (baseData.inputBytes == FLOAT16_SIZE) {
+    const int64_t cAligned = Ops::Base::CeilAlign(splitData.cOutputInner, baseData.maxDataNumInOneBlock);
+    const int64_t indexSpan = inputData->dX * splitData.hOutputInner * splitData.wOutputInner +
+                              inputData->hX * splitData.wOutputInner + inputData->wX;
+    if (cAligned <= 0 || indexSpan > INT32_MAX / cAligned) {
+        return false;
+    }
+    if (baseData.inputBytes <= FLOAT16_SIZE) {
         return splitData.totalBufferSize <= baseData.availableUb &&
                splitData.inputBufferSize <= MAX_INPUT_ELEMENTS * baseData.inputBytes &&
                splitData.gradBufferSize <= MAX_INPUT_ELEMENTS * baseData.inputBytes;
@@ -156,6 +162,10 @@ bool MaxPool3DGradNDHWCSmallKernelTiling::IsCapable()
         OP_LOGI("IsCapable", "inputDataCount:%ld exceeds int32, fast div not supported", inputDataCount);
         return false;
     }
+    if (inputData.gradShapeSize > INT32_MAX) {
+        OP_LOGI("IsCapable", "gradShapeSize:%ld exceeds int32, fast div not supported", inputData.gradShapeSize);
+        return false;
+    }
     // kernel 内 DataCopyPad 的 srcStride/dstStride 为 uint32，按 C 全宽计算的字节跨度需在 32 位内，超限回退 SIMT。
     const int64_t inputBytes = ge::GetSizeByDataType(inputData.inputDtype);
     if (!IsByteStrideWithinUint32(inputData.cX, inputBytes)) {
@@ -181,13 +191,10 @@ bool MaxPool3DGradNDHWCSmallKernelTiling::IsCapable()
     split.nOutputInner = 1;
     split.dOutputInner = 1;
     split.hOutputInner = 1;
-    split.wOutputInner = (split.isBigKernel == 1) ?
-                             1 :
-                             std::min(inputData.wX, ndhwcBase->GetBaseData().proDataNumInOneBeat);
-    split.cOutputInner = std::min(inputData.cX, ndhwcBase->GetBaseData().proDataNumInOneBeat);
+    split.wOutputInner = 1;
+    split.cOutputInner = 1;
 
-    ndhwcBase->DoBufferCalculate();
-    return split.totalBufferSize <= ndhwcBase->GetBaseData().availableUb;
+    return ndhwcBase->IsMeetUBSize();
 }
 
 uint64_t MaxPool3DGradNDHWCSmallKernelTiling::GetTilingKey() const

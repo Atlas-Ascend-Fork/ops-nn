@@ -108,7 +108,7 @@ def _pool_params(input_nhwc, output_nhwc, params, data_format):
 def _select_index(window, floating):
     batch, window_h, window_w, channels = window.shape
     index = np.full((batch, channels), -1, dtype=np.int64)
-    value_dtype = np.float32 if floating else window.dtype
+    value_dtype = np.float64 if floating else window.dtype
     max_value = np.zeros((batch, channels), dtype=value_dtype)
     spatial_index = 0
     for h_index in range(window_h):
@@ -123,7 +123,7 @@ def _select_index(window, floating):
     return index
 
 
-def _tf_max_pool_grad(orig_input, orig_output, grad, pool_params, reverse_order=False):
+def _tf_max_pool_grad(orig_input, orig_output, grad, pool_params):
     kernel_h, kernel_w, stride_h, stride_w, pad_top, pad_left, output_h, output_w = (
         pool_params
     )
@@ -135,7 +135,7 @@ def _tf_max_pool_grad(orig_input, orig_output, grad, pool_params, reverse_order=
     grad_data = grad.numpy()
     floating = orig_input.dtype.is_floating
     if floating:
-        accumulator_dtype = np.float32
+        accumulator_dtype = np.float64
     elif orig_input.dtype.name.startswith("uint"):
         accumulator_dtype = np.uint64
     else:
@@ -145,17 +145,13 @@ def _tf_max_pool_grad(orig_input, orig_output, grad, pool_params, reverse_order=
     batch_index = np.arange(batch)[:, np.newaxis]
     channel_index = np.arange(channels)[np.newaxis, :]
 
-    # 反向遍历只改变重叠窗口的累加顺序，用于构造与 golden 不完全相同的三方结果。
-    # 每个窗口内部的 argmax 仍是 first-wins，窗口选择逻辑与正向完全一致。
-    h_range = range(output_h - 1, -1, -1) if reverse_order else range(output_h)
-    w_range = range(output_w - 1, -1, -1) if reverse_order else range(output_w)
-    for output_h_index in h_range:
+    for output_h_index in range(output_h):
         raw_h_start = output_h_index * stride_h - pad_top
         h_start = max(raw_h_start, 0)
         h_end = min(raw_h_start + kernel_h, input_h)
         if h_start >= h_end:
             continue
-        for output_w_index in w_range:
+        for output_w_index in range(output_w):
             raw_w_start = output_w_index * stride_w - pad_left
             w_start = max(raw_w_start, 0)
             w_end = min(raw_w_start + kernel_w, input_w)
@@ -174,7 +170,7 @@ def _tf_max_pool_grad(orig_input, orig_output, grad, pool_params, reverse_order=
     return tf.convert_to_tensor(result, dtype=orig_input.dtype)
 
 
-def _golden(orig_input, orig_output, grad, params, reverse_order=False):
+def _golden(orig_input, orig_output, grad, params):
     input_tensor, output_tensor, grad_tensor = (
         _tensor(orig_input),
         _tensor(orig_output),
@@ -193,12 +189,118 @@ def _golden(orig_input, orig_output, grad, params, reverse_order=False):
         return tf.zeros_like(input_tensor).numpy()
 
     pool_params = _pool_params(input_nhwc, output_nhwc, params, data_format)
-    result = _tf_max_pool_grad(
-        input_nhwc, output_nhwc, grad_nhwc, pool_params, reverse_order
-    )
+    result = _tf_max_pool_grad(input_nhwc, output_nhwc, grad_nhwc, pool_params)
     if data_format == "NCHW":
         result = tf.transpose(result, [0, 3, 1, 2])
     return tf.cast(result, input_tensor.dtype).numpy()
+
+
+def _max_pool_grad_tf(
+    input_nhwc, output_nhwc, grad_nhwc, ksize, strides, padding, pads
+):
+    """
+    TensorFlow MaxPoolGrad on NHWC tensors. TensorFlow has no explicit padding, so it
+    is emulated by padding the input, running VALID pooling and cropping the result.
+    """
+    input_h, input_w = input_nhwc.shape.as_list()[1:3]
+    output_h, output_w = output_nhwc.shape.as_list()[1:3]
+    pad_top, pad_bottom, pad_left, pad_right = pads
+    if padding == "VALID":
+        # ceil_mode may leave the last window outside the padded input.
+        pad_bottom = max(
+            (output_h - 1) * strides[1] + ksize[1] - input_h - pad_top, pad_bottom
+        )
+        pad_right = max(
+            (output_w - 1) * strides[2] + ksize[2] - input_w - pad_left, pad_right
+        )
+    if not (pad_top or pad_bottom or pad_left or pad_right):
+        return tf.raw_ops.MaxPoolGrad(
+            orig_input=input_nhwc,
+            orig_output=output_nhwc,
+            grad=grad_nhwc,
+            ksize=ksize,
+            strides=strides,
+            padding=padding,
+        )
+
+    input_dtype = input_nhwc.dtype
+    if input_dtype.is_integer and input_dtype != tf.int64:
+        # The padding value has to stay below every real element, which needs a wider type.
+        input_nhwc = tf.cast(input_nhwc, tf.int64)
+        output_nhwc = tf.cast(output_nhwc, tf.int64)
+        grad_nhwc = tf.cast(grad_nhwc, tf.int64)
+    input_nhwc = tf.pad(
+        input_nhwc,
+        [[0, 0], [pad_top, pad_bottom], [pad_left, pad_right], [0, 0]],
+        constant_values=input_nhwc.dtype.min,
+    )
+    # Windows that fit in the padded input but have no gradient get a zero gradient.
+    extra_h = (input_h + pad_top + pad_bottom - ksize[1]) // strides[1] + 1 - output_h
+    extra_w = (input_w + pad_left + pad_right - ksize[2]) // strides[2] + 1 - output_w
+    output_nhwc = tf.pad(output_nhwc, [[0, 0], [0, extra_h], [0, extra_w], [0, 0]])
+    grad_nhwc = tf.pad(grad_nhwc, [[0, 0], [0, extra_h], [0, extra_w], [0, 0]])
+    result = tf.raw_ops.MaxPoolGrad(
+        orig_input=input_nhwc,
+        orig_output=output_nhwc,
+        grad=grad_nhwc,
+        ksize=ksize,
+        strides=strides,
+        padding="VALID",
+    )
+    result = tf.slice(result, [0, pad_top, pad_left, 0], [-1, input_h, input_w, -1])
+    return tf.cast(result, input_dtype)
+
+
+def _third_party(orig_input, orig_output, grad, params):
+    input_tensor, output_tensor, grad_tensor = (
+        _tensor(orig_input),
+        _tensor(orig_output),
+        _tensor(grad),
+    )
+    if 0 in input_tensor.shape.as_list():
+        return tf.zeros_like(input_tensor)
+    input_dtype = input_tensor.dtype
+    if input_dtype.is_floating and input_dtype != tf.float32:
+        # MaxPoolGrad accumulates in the input dtype; float32 keeps the sums close to the golden.
+        input_tensor = tf.cast(input_tensor, tf.float32)
+        output_tensor = tf.cast(output_tensor, tf.float32)
+        grad_tensor = tf.cast(grad_tensor, tf.float32)
+    data_format = str(_attr(params, "data_format", "NCHW")).upper()
+    if data_format == "NCHW":
+        input_nhwc, output_nhwc, grad_nhwc = (
+            tf.transpose(input_tensor, [0, 2, 3, 1]),
+            tf.transpose(output_tensor, [0, 2, 3, 1]),
+            tf.transpose(grad_tensor, [0, 2, 3, 1]),
+        )
+    else:
+        input_nhwc, output_nhwc, grad_nhwc = input_tensor, output_tensor, grad_tensor
+
+    input_h, input_w = input_nhwc.shape.as_list()[1:3]
+    if _as_bool(_attr(params, "global_pooling", False)):
+        kernel_h, kernel_w, stride_h, stride_w = input_h, input_w, 1, 1
+        padding, pads = "VALID", (0, 0, 0, 0)
+    else:
+        kernel_h, kernel_w = _spatial(_attr(params, "ksize"), data_format)
+        stride_h, stride_w = _spatial(_attr(params, "strides"), data_format)
+        mode = str(_attr(params, "padding_mode", "CALCULATED")).upper()
+        padding = "SAME" if mode == "SAME" else "VALID"
+        pads = (
+            _pads(_attr(params, "pads", [0, 0, 0, 0]))
+            if mode == "CALCULATED"
+            else (0, 0, 0, 0)
+        )
+    result = _max_pool_grad_tf(
+        input_nhwc,
+        output_nhwc,
+        grad_nhwc,
+        [1, kernel_h, kernel_w, 1],
+        [1, stride_h, stride_w, 1],
+        padding,
+        pads,
+    )
+    if data_format == "NCHW":
+        result = tf.transpose(result, [0, 3, 1, 2])
+    return tf.cast(result, input_dtype)
 
 
 class MaxPoolV3GradKernelSpec:
@@ -211,15 +313,7 @@ class MaxPoolV3GradKernelSpec:
             self.params = kwargs
 
         def __call__(self, orig_input, orig_output, grad, **kwargs):
-            return [
-                _golden(
-                    orig_input,
-                    orig_output,
-                    grad,
-                    self.params,
-                    reverse_order=True,
-                )
-            ]
+            return [_third_party(orig_input, orig_output, grad, self.params)]
 
     third_party = {"tf": ThirdPartyImpl}
     tolerance = {

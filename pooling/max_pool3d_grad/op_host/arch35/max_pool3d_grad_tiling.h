@@ -73,8 +73,6 @@ public:
     ~MaxPool3DGradNCDHWTilingHelper() override = default;
     void DoBufferCalculate() override;
     int64_t isBigKernel = 0;
-
-protected:
     bool IsMeetUBSize() override;
 
 private:
@@ -106,8 +104,6 @@ public:
     ~MaxPool3DGradNDHWCTilingImpl() override = default;
     void DoBufferCalculate() override;
     void SetTilingData(gert::TilingContext* context) override;
-
-protected:
     bool IsMeetUBSize() override;
 
 private:

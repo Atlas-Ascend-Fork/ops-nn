@@ -244,6 +244,20 @@ void Pool3DGradNDHWCSmallKernelCommonTiling::DynamicAdjustmentDHW()
     splitData.wOutputInner = Ops::Base::CeilDiv(inputData->wX, splitData.wOutputOuter);
 }
 
+void Pool3DGradNDHWCSmallKernelCommonTiling::ShrinkDhwToMeetUb()
+{
+    while (!IsMeetUBSize()) {
+        if (splitData.dOutputInner == 1 && splitData.hOutputInner == 1 && splitData.wOutputInner == 1) {
+            if (splitData.cOutputInner > 1) {
+                splitData.cOutputInner = std::max<int64_t>(1, splitData.cOutputInner / 2);
+                continue;
+            }
+            return;
+        }
+        DynamicAdjustmentDHW();
+    }
+}
+
 void Pool3DGradNDHWCSmallKernelCommonTiling::SplitUnalignDHWC()
 {
     splitData.nOutputInner = 1;
@@ -276,9 +290,11 @@ void Pool3DGradNDHWCSmallKernelCommonTiling::SplitUnalignDHWC()
 
     if (inputData->cX <= baseData.proDataNumInOneBeat) {
         splitData.cOutputInner = inputData->cX;
+        ShrinkDhwToMeetUb();
         return;
     } else if (IsMeetUBSize()) {
         splitData.cOutputInner = baseData.proDataNumInOneBeat;
+        ShrinkDhwToMeetUb();
         return;
     } else {
         int64_t left = 1;
@@ -295,6 +311,7 @@ void Pool3DGradNDHWCSmallKernelCommonTiling::SplitUnalignDHWC()
             }
         }
         splitData.cOutputInner = bestSplit * baseData.proDataNumInOneBeat;
+        ShrinkDhwToMeetUb();
     }
 }
 

@@ -36,7 +36,9 @@ bool NeedInt64Indices(const MaxPoolGradWithArgmaxInputInfoCommon& inputData, int
                                        coreNum * MAX_THREAD_NUM;
     const int64_t planeSize = inputData.hX * inputData.wX;
     return planeSize > MAX_INT32 || inputData.hGrad > MAX_INT32 || inputData.wGrad > MAX_INT32 ||
-           inputDataCount > maxUint32LoopCount || outputDataCount > maxUint32LoopCount;
+           inputData.hPad > MAX_INT32 - inputData.hX || inputData.wPad > MAX_INT32 - inputData.wX ||
+           inputData.hStride > MAX_INT32 || inputData.wStride > MAX_INT32 || inputDataCount > maxUint32LoopCount ||
+           outputDataCount > maxUint32LoopCount;
 }
 } // namespace
 
