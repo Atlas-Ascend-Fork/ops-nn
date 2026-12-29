@@ -15,7 +15,10 @@ import ast
 import numpy as np
 
 __golden__ = {"kernel": {"max_pool_grad": "max_pool_grad_golden"}}
-__spec__ = {"max_pool_grad": "MaxPoolGradKernelSpec"}
+__spec__ = {
+    "max_pool_grad": "MaxPoolGradKernelSpec",
+    "tf.raw_ops.MaxPoolGrad": "TfMaxPoolGradSpec",
+}
 
 _CHUNK_ELEMS = 1 << 25  # window elements materialised at once by _max_pool_grad_numpy
 _SCAN_ELEMS = 1 << 24  # input elements scanned per step by _has_special_values
@@ -177,9 +180,6 @@ def _max_pool_grad_tf(x1, x2, grad, ksize, strides, padding, data_format, dtype)
     """
     import tensorflow as tf
 
-    tf.compat.v1.disable_eager_execution()
-    from tensorflow.python.ops import gen_nn_ops
-
     input_data, input_orig_y_data, grad_data = x1, x2, grad
     if data_format == "NCHW":
         input_data = np.transpose(x1, (0, 2, 3, 1))
@@ -189,33 +189,17 @@ def _max_pool_grad_tf(x1, x2, grad, ksize, strides, padding, data_format, dtype)
         strides = [strides[0], strides[2], strides[3], strides[1]]
 
     compute_dtype = "float16" if dtype == "float16" else "float32"
-    input = tf.compat.v1.placeholder(shape=input_data.shape, dtype=compute_dtype)
-    input_orig_y = tf.compat.v1.placeholder(
-        shape=input_orig_y_data.shape, dtype=compute_dtype
-    )
-    grad = tf.compat.v1.placeholder(shape=grad_data.shape, dtype=compute_dtype)
-
-    maxpoolgrad_res = gen_nn_ops.max_pool_grad(
-        input,
-        input_orig_y,
-        grad,
-        ksize,
-        strides,
-        padding,
+    res = tf.raw_ops.MaxPoolGrad(
+        orig_input=tf.convert_to_tensor(np.asarray(input_data, dtype=compute_dtype)),
+        orig_output=tf.convert_to_tensor(
+            np.asarray(input_orig_y_data, dtype=compute_dtype)
+        ),
+        grad=tf.convert_to_tensor(np.asarray(grad_data, dtype=compute_dtype)),
+        ksize=ksize,
+        strides=strides,
+        padding=padding,
         data_format="NHWC",
-        name="maxpoolgrad",
-    )
-    init_op = tf.compat.v1.global_variables_initializer()
-    with tf.compat.v1.Session() as sess:
-        sess.run(init_op)
-        res = sess.run(
-            maxpoolgrad_res,
-            feed_dict={
-                input: input_data,
-                input_orig_y: input_orig_y_data,
-                grad: grad_data,
-            },
-        )
+    ).numpy()
     if data_format == "NCHW":
         res = np.transpose(res, (0, 3, 1, 2))
     return res
@@ -292,6 +276,87 @@ class MaxPoolGradKernelSpec:
             if data_format != "NCHW":
                 res = nhwc_2_nc1hwc0(res, dtype)
             return [res.astype(x1.dtype, copy=False)]
+
+    third_party = {"tf": ThirdPartyImpl}
+    tolerance = {
+        "float16": {"standard": "cross_check", "level": "L1"},
+        "float32": {"standard": "cross_check", "level": "L1"},
+        "bfloat16": {"standard": "cross_check", "level": "L1"},
+    }
+
+
+class TfMaxPoolGradSpec:
+    @staticmethod
+    def golden(
+        orig_input,
+        orig_output,
+        grad,
+        ksize,
+        strides,
+        padding,
+        data_format="NHWC",
+        **kwargs,
+    ):
+        del orig_output, kwargs
+        x = (
+            orig_input.numpy()
+            if hasattr(orig_input, "numpy")
+            else np.asarray(orig_input)
+        )
+        g = grad.numpy() if hasattr(grad, "numpy") else np.asarray(grad)
+        dtype = x.dtype
+        compute_dtype = np.float16 if dtype == np.float16 else np.float32
+        x_work = np.asarray(x, compute_dtype)
+        g_work = np.asarray(g, compute_dtype)
+        ksize = _parse(ksize)
+        strides = _parse(strides)
+        if data_format == "NCHW":
+            x_work = np.transpose(x_work, (0, 2, 3, 1))
+            g_work = np.transpose(g_work, (0, 2, 3, 1))
+            kh, kw, sh, sw = ksize[2], ksize[3], strides[2], strides[3]
+        else:
+            kh, kw, sh, sw = ksize[1], ksize[2], strides[1], strides[2]
+        res = _max_pool_grad_numpy(x_work, g_work, kh, kw, sh, sw, padding)
+        if data_format == "NCHW":
+            res = np.transpose(res, (0, 3, 1, 2))
+        return [res.astype(dtype, copy=False)]
+
+    class ThirdPartyImpl:
+        def __call__(
+            self,
+            orig_input,
+            orig_output,
+            grad,
+            *,
+            ksize,
+            strides,
+            padding,
+            data_format="NHWC",
+            **kwargs,
+        ):
+            del kwargs
+            x = (
+                orig_input.numpy()
+                if hasattr(orig_input, "numpy")
+                else np.asarray(orig_input)
+            )
+            y = (
+                orig_output.numpy()
+                if hasattr(orig_output, "numpy")
+                else np.asarray(orig_output)
+            )
+            g = grad.numpy() if hasattr(grad, "numpy") else np.asarray(grad)
+            res = _max_pool_grad_tf(
+                x,
+                y,
+                g,
+                _parse(ksize),
+                _parse(strides),
+                padding,
+                data_format,
+                x.dtype.name,
+            )
+            return [res.astype(x.dtype, copy=False)]
 
     third_party = {"tf": ThirdPartyImpl}
     tolerance = {

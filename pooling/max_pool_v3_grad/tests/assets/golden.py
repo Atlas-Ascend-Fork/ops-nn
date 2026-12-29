@@ -20,6 +20,7 @@ import tensorflow as tf
 
 
 _MISSING = object()
+_CHUNK_ELEMS = 1 << 24
 
 
 def _parse(value):
@@ -105,22 +106,112 @@ def _pool_params(input_nhwc, output_nhwc, params, data_format):
     return kernel_h, kernel_w, stride_h, stride_w, pad_top, pad_left, output_h, output_w
 
 
-def _select_index(window, floating):
-    batch, window_h, window_w, channels = window.shape
-    index = np.full((batch, channels), -1, dtype=np.int64)
-    value_dtype = np.float64 if floating else window.dtype
-    max_value = np.zeros((batch, channels), dtype=value_dtype)
-    spatial_index = 0
-    for h_index in range(window_h):
-        for w_index in range(window_w):
-            value = np.asarray(window[:, h_index, w_index, :], dtype=value_dtype)
-            update = (index < 0) | (value > max_value)
+def _max_pool_v3_grad_numpy(
+    input_data,
+    grad_data,
+    kernel_h,
+    kernel_w,
+    stride_h,
+    stride_w,
+    pad_top,
+    pad_left,
+    output_h,
+    output_w,
+    floating,
+    accumulator_dtype,
+):
+    batch, input_h, input_w, channels = input_data.shape
+    result = np.zeros(input_data.shape, dtype=accumulator_dtype)
+    if (
+        0 in (batch, input_h, input_w, channels, output_h, output_w)
+        or kernel_h <= 0
+        or kernel_w <= 0
+        or stride_h <= 0
+        or stride_w <= 0
+    ):
+        return result
+
+    if floating:
+        work_dtype = np.float64 if input_data.dtype == np.float64 else np.float32
+        x = input_data.astype(work_dtype, copy=False)
+    else:
+        work_dtype = input_data.dtype
+        x = input_data
+    g = np.asarray(grad_data, dtype=accumulator_dtype)
+
+    pad_bottom = max(0, (output_h - 1) * stride_h + kernel_h - (input_h + pad_top))
+    pad_right = max(0, (output_w - 1) * stride_w + kernel_w - (input_w + pad_left))
+    pad_value = -np.inf if floating else work_dtype.type(0)
+    xp = np.pad(
+        x,
+        ((0, 0), (pad_top, pad_bottom), (pad_left, pad_right), (0, 0)),
+        constant_values=pad_value,
+    )
+    validp = np.zeros((batch, xp.shape[1], xp.shape[2]), dtype=bool)
+    validp[:, pad_top : pad_top + input_h, pad_left : pad_left + input_w] = True
+
+    win = kernel_h * kernel_w
+    n_per = max(1, _CHUNK_ELEMS // max(1, output_w * channels * win))
+    for n0 in range(0, batch, n_per):
+        n1 = min(batch, n0 + n_per)
+        nb = n1 - n0
+        rows_per = max(1, _CHUNK_ELEMS // max(1, nb * output_w * channels * win))
+        batch_idx = np.arange(n0, n1)[:, None, None, None]
+        chan_idx = np.arange(channels)[None, None, None, :]
+        a = 0
+        while a < output_h:
+            b = min(output_h, a + rows_per)
+            rb = b - a
+            row_span = (rb - 1) * stride_h + 1
+            col_span = (output_w - 1) * stride_w + 1
+            block = np.empty((nb, rb, output_w, channels, win), dtype=work_dtype)
+            ok = np.empty((nb, rb, output_w, win), dtype=bool)
+            for index in range(win):
+                i, j = divmod(index, kernel_w)
+                h_start = a * stride_h + i
+                w_start = j
+                block[..., index] = xp[
+                    n0:n1,
+                    h_start : h_start + row_span : stride_h,
+                    w_start : w_start + col_span : stride_w,
+                    :,
+                ]
+                ok[..., index] = validp[
+                    n0:n1,
+                    h_start : h_start + row_span : stride_h,
+                    w_start : w_start + col_span : stride_w,
+                ]
+            ok_b = ok[..., None, :]
             if floating:
-                update |= np.isnan(value)
-            np.copyto(max_value, value, where=update)
-            index[update] = spatial_index
-            spatial_index += 1
-    return index
+                isnan = np.isnan(block)
+                block_cmp = block.copy()
+                block_cmp[isnan] = -np.inf
+                max_val = block_cmp.max(axis=-1)
+            else:
+                isnan = None
+                sentinel = np.iinfo(work_dtype).min
+                block_cmp = block
+                max_val = np.where(ok_b, block, sentinel).max(axis=-1)
+            first_match = ok_b & (block_cmp == max_val[..., None])
+            if floating:
+                first_match &= ~isnan
+            pick = first_match.argmax(axis=-1).astype(np.int64)
+            if floating:
+                nan_any = isnan.any(axis=-1)
+                last_nan = win - 1 - np.argmax(isnan[..., ::-1], axis=-1)
+                pick = np.where(nan_any, last_nan, pick)
+            win_valid = ok.any(axis=-1)
+
+            oh_idx = np.arange(a, b)[None, :, None, None]
+            ow_idx = np.arange(output_w)[None, None, :, None]
+            h_in = oh_idx * stride_h - pad_top + pick // kernel_w
+            w_in = ow_idx * stride_w - pad_left + pick % kernel_w
+            flat = ((batch_idx * input_h + h_in) * input_w + w_in) * channels + chan_idx
+            valid = np.broadcast_to(win_valid[..., None], pick.shape)
+            grad_chunk = g[n0:n1, a:b, :, :]
+            np.add.at(result.reshape(-1), flat[valid], grad_chunk[valid])
+            a = b
+    return result
 
 
 def _tf_max_pool_grad(orig_input, orig_output, grad, pool_params):
@@ -131,8 +222,6 @@ def _tf_max_pool_grad(orig_input, orig_output, grad, pool_params):
     if 0 in (batch, input_h, input_w, channels, output_h, output_w):
         return tf.zeros_like(orig_input)
 
-    input_data = orig_input.numpy()
-    grad_data = grad.numpy()
     floating = orig_input.dtype.is_floating
     if floating:
         accumulator_dtype = np.float64
@@ -140,33 +229,20 @@ def _tf_max_pool_grad(orig_input, orig_output, grad, pool_params):
         accumulator_dtype = np.uint64
     else:
         accumulator_dtype = np.int64
-    result = np.zeros(input_data.shape, dtype=accumulator_dtype)
-    grad_data = np.asarray(grad_data, dtype=accumulator_dtype)
-    batch_index = np.arange(batch)[:, np.newaxis]
-    channel_index = np.arange(channels)[np.newaxis, :]
-
-    for output_h_index in range(output_h):
-        raw_h_start = output_h_index * stride_h - pad_top
-        h_start = max(raw_h_start, 0)
-        h_end = min(raw_h_start + kernel_h, input_h)
-        if h_start >= h_end:
-            continue
-        for output_w_index in range(output_w):
-            raw_w_start = output_w_index * stride_w - pad_left
-            w_start = max(raw_w_start, 0)
-            w_end = min(raw_w_start + kernel_w, input_w)
-            if w_start >= w_end:
-                continue
-
-            window = input_data[:, h_start:h_end, w_start:w_end, :]
-            index = _select_index(window, floating)
-            selected_h = h_start + index // (w_end - w_start)
-            selected_w = w_start + index % (w_end - w_start)
-            np.add.at(
-                result,
-                (batch_index, selected_h, selected_w, channel_index),
-                grad_data[:, output_h_index, output_w_index, :],
-            )
+    result = _max_pool_v3_grad_numpy(
+        orig_input.numpy(),
+        grad.numpy(),
+        kernel_h,
+        kernel_w,
+        stride_h,
+        stride_w,
+        pad_top,
+        pad_left,
+        output_h,
+        output_w,
+        floating,
+        accumulator_dtype,
+    )
     return tf.convert_to_tensor(result, dtype=orig_input.dtype)
 
 

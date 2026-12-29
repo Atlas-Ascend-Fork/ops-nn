@@ -14,7 +14,12 @@ import ast
 import numpy as np
 
 __golden__ = {"kernel": {"max_pool3d_grad": "max_pool3d_grad_golden"}}
-__spec__ = {"max_pool3d_grad": "MaxPool3DGradKernelSpec"}
+__spec__ = {
+    "max_pool3d_grad": "MaxPool3DGradKernelSpec",
+    "tf.raw_ops.MaxPool3DGrad": "TfMaxPool3DGradSpec",
+}
+
+_CHUNK_ELEMS = 1 << 23
 
 
 # __input__ = {"kernel": {"max_pool3d_grad": "customize_inputs"}}
@@ -123,18 +128,11 @@ def max_pool3d_grad_golden(
         Output tensor
     """
     input_dtype = orig_x.dtype
-    # ml_dtypes.bfloat16 直接 astype 即完成数值转换; 禁用 view(int16) 位模式口径
-    x = orig_x.astype(np.float64)
-    y = orig_y.astype(np.float64)
-    g = grads.astype(np.float64)
-    x_shape = x.shape
-    y_shape = y.shape
+    x_shape = orig_x.shape
+    y_shape = orig_y.shape
     if data_format == "NDHWC":
         n, d, h, w, c = x_shape
         yn, yd, yh, yw, yc = y_shape
-        x = np.transpose(x, (0, 4, 1, 2, 3))
-        y = np.transpose(y, (0, 4, 1, 2, 3))
-        g = np.transpose(g, (0, 4, 1, 2, 3))
     elif data_format == "NCDHW":
         n, c, d, h, w = x_shape
         yn, yc, yd, yh, yw = y_shape
@@ -171,50 +169,31 @@ def max_pool3d_grad_golden(
         else:
             padding_tuple = (0, 0, 0, 0, 0, 0)
     pad_front, pad_back, pad_top, pad_bottom, pad_left, pad_right = padding_tuple
-    grad_output = np.zeros((n, c, d, h, w), dtype=np.float64)
-    flat_grads = g.reshape(n, c, -1)
-    for nn in range(n):
-        for cc in range(c):
-            for pd in range(yd):
-                for ph in range(yh):
-                    for pw in range(yw):
-                        d_start = pd * sd - pad_front
-                        h_start = ph * sh - pad_top
-                        w_start = pw * sw - pad_left
-                        max_val = -np.inf
-                        max_d_in, max_h_in, max_w_in = -1, -1, -1
-                        for dd in range(kd):
-                            for dh in range(kh):
-                                for dw in range(kw):
-                                    d_in = d_start + dd
-                                    h_in = h_start + dh
-                                    w_in = w_start + dw
-                                    if (
-                                        0 <= d_in < d
-                                        and 0 <= h_in < h
-                                        and 0 <= w_in < w
-                                    ):
-                                        val = x[nn, cc, d_in, h_in, w_in]
-                                        # 首个界内元素无条件成为初值 argmax（对齐 kernel 的 origin 初值:
-                                        # 全 -inf 窗口 argmax=首元素, grad 照常散射）; NaN 与 kernel 的
-                                        # NE 接替语义一致（NaN 赢得 max）
-                                        if (
-                                            max_d_in < 0
-                                            or val > max_val
-                                            or np.isnan(val)
-                                        ):
-                                            max_val = val
-                                            max_d_in, max_h_in, max_w_in = (
-                                                d_in,
-                                                h_in,
-                                                w_in,
-                                            )
-                        if max_d_in >= 0:
-                            grad_val = flat_grads[nn, cc, pd * yh * yw + ph * yw + pw]
-                            # 重叠窗口可散射到同一 argmax 位置, 必须累加（对齐 torch aten 语义）
-                            grad_output[nn, cc, max_d_in, max_h_in, max_w_in] += (
-                                grad_val
-                            )
+    x_work_dtype = np.float64 if orig_x.dtype == np.float64 else np.float32
+    x = orig_x.astype(x_work_dtype)
+    g = grads.astype(np.float64)
+    if data_format == "NDHWC":
+        x = np.transpose(x, (0, 4, 1, 2, 3))
+        g = np.transpose(g, (0, 4, 1, 2, 3))
+    grad_output = _max_pool3d_grad_numpy(
+        x,
+        g,
+        kd,
+        kh,
+        kw,
+        sd,
+        sh,
+        sw,
+        pad_front,
+        pad_back,
+        pad_top,
+        pad_bottom,
+        pad_left,
+        pad_right,
+        yd,
+        yh,
+        yw,
+    )
     if data_format == "NDHWC":
         grad_output = np.transpose(grad_output, (0, 2, 3, 4, 1))
     result = grad_output
@@ -225,6 +204,112 @@ def max_pool3d_grad_golden(
         return result.astype(np.float16, copy=False)
     else:
         return result.astype(input_dtype, copy=False)
+
+
+def _max_pool3d_grad_numpy(
+    x,
+    g,
+    kd,
+    kh,
+    kw,
+    sd,
+    sh,
+    sw,
+    pad_front,
+    pad_back,
+    pad_top,
+    pad_bottom,
+    pad_left,
+    pad_right,
+    yd,
+    yh,
+    yw,
+):
+    n, c, d, h, w = x.shape
+    result = np.zeros((n, c, d, h, w), dtype=np.float64)
+    if 0 in (n, c, d, h, w, yd, yh, yw):
+        return result
+    win = kd * kh * kw
+    if win <= 0 or sd <= 0 or sh <= 0 or sw <= 0:
+        return result
+
+    back_d = max(pad_back, (yd - 1) * sd + kd - d - pad_front, 0)
+    back_h = max(pad_bottom, (yh - 1) * sh + kh - h - pad_top, 0)
+    back_w = max(pad_right, (yw - 1) * sw + kw - w - pad_left, 0)
+    xp = np.full(
+        (n, c, d + pad_front + back_d, h + pad_top + back_h, w + pad_left + back_w),
+        -np.inf,
+        dtype=x.dtype,
+    )
+    xp[
+        :,
+        :,
+        pad_front : pad_front + d,
+        pad_top : pad_top + h,
+        pad_left : pad_left + w,
+    ] = x
+
+    output_plane = yd * yh * yw
+    total_slots = c * output_plane
+    chunk_slots = max(1, _CHUNK_ELEMS // win)
+    flat_result = result.reshape(-1)
+    for nn in range(n):
+        xp_n = xp[nn]
+        g_flat = g[nn].reshape(-1)
+        for q0 in range(0, total_slots, chunk_slots):
+            q1 = min(total_slots, q0 + chunk_slots)
+            q = np.arange(q0, q1, dtype=np.int64)
+            c_idx = q // output_plane
+            spatial = q % output_plane
+            pd = spatial // (yh * yw)
+            rem = spatial % (yh * yw)
+            ph = rem // yw
+            pw = rem % yw
+            block = np.empty((q.size, win), dtype=x.dtype)
+            ok = np.empty((q.size, win), dtype=bool)
+            d_offsets = np.empty(win, dtype=np.int64)
+            h_offsets = np.empty(win, dtype=np.int64)
+            w_offsets = np.empty(win, dtype=np.int64)
+            for index in range(win):
+                dd, remainder = divmod(index, kh * kw)
+                dh, dw = divmod(remainder, kw)
+                dp = pd * sd + dd
+                hp = ph * sh + dh
+                wp = pw * sw + dw
+                block[:, index] = xp_n[c_idx, dp, hp, wp]
+                d_in = dp - pad_front
+                h_in = hp - pad_top
+                w_in = wp - pad_left
+                ok[:, index] = (
+                    (d_in >= 0)
+                    & (d_in < d)
+                    & (h_in >= 0)
+                    & (h_in < h)
+                    & (w_in >= 0)
+                    & (w_in < w)
+                )
+                d_offsets[index] = dd
+                h_offsets[index] = dh
+                w_offsets[index] = dw
+
+            isnan = np.isnan(block)
+            block_cmp = block.copy()
+            block_cmp[isnan] = -np.inf
+            max_val = block_cmp.max(axis=-1)
+            first_match = ok & ~isnan & (block_cmp == max_val[:, None])
+            pick = first_match.argmax(axis=-1).astype(np.int64)
+            nan_any = isnan.any(axis=-1)
+            last_nan = win - 1 - np.argmax(isnan[:, ::-1], axis=-1)
+            pick = np.where(nan_any, last_nan, pick)
+
+            d_in = pd * sd - pad_front + d_offsets[pick]
+            h_in = ph * sh - pad_top + h_offsets[pick]
+            w_in = pw * sw - pad_left + w_offsets[pick]
+            flat = (((nn * c + c_idx) * d + d_in) * h + h_in) * w + w_in
+            win_valid = ok.any(axis=-1)
+            grad_chunk = g_flat[q]
+            np.add.at(flat_result, flat[win_valid], grad_chunk[win_valid])
+    return result
 
 
 def _parse(value):
@@ -366,6 +451,77 @@ class MaxPool3DGradKernelSpec:
                     _parse(strides),
                     padding,
                     _parse(pads),
+                    data_format,
+                )
+            ]
+
+    third_party = {"tf": ThirdPartyImpl}
+    tolerance = {
+        "float16": {"standard": "cross_check", "level": "L1"},
+        "float32": {"standard": "cross_check", "level": "L1"},
+        "bfloat16": {"standard": "cross_check", "level": "L1"},
+    }
+
+
+class TfMaxPool3DGradSpec:
+    @staticmethod
+    def golden(
+        orig_input,
+        orig_output,
+        grad,
+        ksize,
+        strides,
+        padding="SAME",
+        data_format="NDHWC",
+        **kwargs,
+    ):
+        del kwargs
+        x = (
+            orig_input.numpy()
+            if hasattr(orig_input, "numpy")
+            else np.asarray(orig_input)
+        )
+        y = (
+            orig_output.numpy()
+            if hasattr(orig_output, "numpy")
+            else np.asarray(orig_output)
+        )
+        g = grad.numpy() if hasattr(grad, "numpy") else np.asarray(grad)
+        return [
+            max_pool3d_grad_golden(
+                x,
+                y,
+                g,
+                ksize=_parse(ksize),
+                strides=_parse(strides),
+                padding=padding,
+                data_format=data_format,
+            )
+        ]
+
+    class ThirdPartyImpl:
+        def __call__(
+            self,
+            orig_input,
+            orig_output,
+            grad,
+            *,
+            ksize,
+            strides,
+            padding="SAME",
+            data_format="NDHWC",
+            **kwargs,
+        ):
+            del kwargs
+            return [
+                _max_pool3d_grad_tf(
+                    orig_input,
+                    orig_output,
+                    grad,
+                    _parse(ksize),
+                    _parse(strides),
+                    padding,
+                    None,
                     data_format,
                 )
             ]
