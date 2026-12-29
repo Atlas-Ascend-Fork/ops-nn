@@ -30,7 +30,9 @@
 
 - Description: Performs backward computation of target for the result of the [aclnnKlDiv](https://gitcode.com/cann/ops-math/blob/master/math/kl_div_v2/docs/aclnnKlDiv.md) API.
 
-- Formula:
+- Formula
+
+First compute the gradient of target before reduction scaling. Broadcast the tensors for the elementwise computation.
 
 $$
 gradTarget =
@@ -39,6 +41,20 @@ gradOutput * (log(target) - self + 1), ~~~~~~~~~~~~~~~~~~~~~~~~~logTarget=False 
 gradOutput * exp(target) * (target - self +1), ~~~~~~~~~~logTarget=True
 \end{cases}
 $$
+
+Then scale the gradient according to reduction. Let $N$ be the number of elements in the broadcast result of self and target, and $B$ be the size of dimension 0 of self ($B=1$ for a scalar self).
+
+$$
+gradTargetScaled =
+\begin{cases}
+gradTarget, & reduction=0\ (none) \\
+\dfrac{gradTarget}{N}, & reduction=1\ (mean) \\
+gradTarget, & reduction=2\ (sum) \\
+\dfrac{gradTarget}{B}, & reduction=3\ (batchmean)
+\end{cases}
+$$
+
+If target is broadcast, sum the scaled gradient over the broadcast dimensions so that the output shape matches the original shape of target. See Constraints for the behavior when self is empty.
 
 ## Function Prototype
 
@@ -97,7 +113,7 @@ aclnnStatus aclnnKlDivTargetBackward(
       <td class="tg-0pky">The shape must satisfy the <a href="../../../docs/en/context/broadcast_relationship.md" target="_blank">broadcast</a> relationship with self.</td>
       <td class="tg-0pky">FLOAT, FLOAT16, BFLOAT16</td>
       <td class="tg-0pky">ND</td>
-      <td class="tg-0pky">1-8</td>
+      <td class="tg-0pky">0-8</td>
       <td class="tg-0pky">√</td>
     </tr>
     <tr>
@@ -107,7 +123,7 @@ aclnnStatus aclnnKlDivTargetBackward(
       <td class="tg-0pky">-</td>
       <td class="tg-0pky">FLOAT, FLOAT16, BFLOAT16</td>
       <td class="tg-0pky">ND</td>
-      <td class="tg-0pky">1-8</td>
+      <td class="tg-0pky">0-8</td>
       <td class="tg-0pky">√</td>
     </tr>
     <tr>
@@ -117,14 +133,14 @@ aclnnStatus aclnnKlDivTargetBackward(
       <td class="tg-0pky">The shape must satisfy the <a href="../../../docs/en/context/broadcast_relationship.md" target="_blank">broadcast</a> relationship with self.</td>
       <td class="tg-0pky">FLOAT, FLOAT16, BFLOAT16</td>
       <td class="tg-0pky">ND</td>
-      <td class="tg-0pky">1-8</td>
+      <td class="tg-0pky">0-8</td>
       <td class="tg-0pky">√</td>
     </tr>
     <tr>
       <td class="tg-0pky">reduction (int64_t)</td>
       <td class="tg-0pky">Input</td>
       <td class="tg-0pky">Specifies the reduction to be applied to the output.</td>
-      <td class="tg-0pky">Supports 0(none)|1(mean)|2(sum)|3(batchmean).<br>'none' indicates that no reduction is applied.<br>'mean' indicates the output's sum is divided by the number of elements in the output.<br>'sum' indicates the output will be summed.<br>'batchmean' indicates the output's sum is divided by the number of batches.</td>
+      <td class="tg-0pky">Supports 0(none)|1(mean)|2(sum)|3(batchmean).<br>'none' indicates that no reduction is applied.<br>'mean' scales the gradient by the reciprocal of the number of elements in the broadcast result of self and target.<br>'sum' applies no additional gradient scaling.<br>'batchmean' scales the gradient by the reciprocal of the size of dimension 0 of self, using 1 for a scalar self.</td>
       <td class="tg-0pky">INT64</td>
       <td class="tg-0pky">-</td>
       <td class="tg-0pky">-</td>
@@ -133,7 +149,7 @@ aclnnStatus aclnnKlDivTargetBackward(
     <tr>
       <td class="tg-0pky">logTarget (bool)</td>
       <td class="tg-0pky">Input</td>
-      <td class="tg-0pky">Whether to convert target to log space.</td>
+      <td class="tg-0pky">Specifies whether target is passed in logarithmic form.</td>
       <td class="tg-0pky">-</td>
       <td class="tg-0pky">BOOL</td>
       <td class="tg-0pky">-</td>
@@ -147,7 +163,7 @@ aclnnStatus aclnnKlDivTargetBackward(
       <td class="tg-0pky">-</td>
       <td class="tg-0pky">Same as target</td>
       <td class="tg-0pky">ND</td>
-      <td class="tg-0pky">1-8</td>
+      <td class="tg-0pky">0-8</td>
       <td class="tg-0pky">√</td>
     </tr>
     <tr>

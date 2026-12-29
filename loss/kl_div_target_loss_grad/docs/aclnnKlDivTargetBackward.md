@@ -28,7 +28,9 @@
 
 - 算子功能：进行[aclnnKlDiv](https://gitcode.com/cann/ops-math/blob/master/math/kl_div_v2/docs/aclnnKlDiv.md) API的结果的target反向计算。
 
-- 计算公式：
+- 计算公式
+
+先计算未应用reduction缩放的target梯度，参与逐元素计算的张量按广播规则扩展。
 
 $$
 gradTarget =
@@ -37,6 +39,20 @@ gradOutput * (log(target) - self + 1), ~~~~~~~~~~~~~~~~~~~~~~~~~logTarget=False 
 gradOutput * exp(target) * (target - self +1), ~~~~~~~~~~logTarget=True
 \end{cases}
 $$
+
+再根据reduction对梯度进行缩放。设$N$为self和target广播后结果的元素总数，$B$为self第0维的大小（self为0维标量时，$B=1$），则
+
+$$
+gradTargetScaled =
+\begin{cases}
+gradTarget, & reduction=0\ (none) \\
+\dfrac{gradTarget}{N}, & reduction=1\ (mean) \\
+gradTarget, & reduction=2\ (sum) \\
+\dfrac{gradTarget}{B}, & reduction=3\ (batchmean)
+\end{cases}
+$$
+
+若target发生广播，需将缩放后的梯度沿广播维度求和，使输出shape与原始target一致。self为空Tensor时的行为见约束说明。
 
 ## 函数原型
 
@@ -94,8 +110,8 @@ aclnnStatus aclnnKlDivTargetBackward(
       <td class="tg-0pky">梯度反向输入。</td>
       <td class="tg-0pky">shape需要与self满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast</a>关系。</td>
       <td class="tg-0pky">FLOAT、FLOAT16、BFLOAT16</td>
-      <td class="tg-0pky">ND</td>
-      <td class="tg-0pky">1-8</td>
+      <td class="tg-0pky">ND、NCHW、NHWC、HWCN、NDHWC、NCDHW、NCL</td>
+      <td class="tg-0pky">0-8</td>
       <td class="tg-0pky">√</td>
     </tr>
     <tr>
@@ -104,8 +120,8 @@ aclnnStatus aclnnKlDivTargetBackward(
       <td class="tg-0pky">输入张量。</td>
       <td class="tg-0pky">-</td>
       <td class="tg-0pky">FLOAT、FLOAT16、BFLOAT16</td>
-      <td class="tg-0pky">ND</td>
-      <td class="tg-0pky">1-8</td>
+      <td class="tg-0pky">ND、NCHW、NHWC、HWCN、NDHWC、NCDHW、NCL</td>
+      <td class="tg-0pky">0-8</td>
       <td class="tg-0pky">√</td>
     </tr>
     <tr>
@@ -114,15 +130,15 @@ aclnnStatus aclnnKlDivTargetBackward(
       <td class="tg-0pky">真实的标签。</td>
       <td class="tg-0pky">shape需要与self满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast</a>关系。</td>
       <td class="tg-0pky">FLOAT、FLOAT16、BFLOAT16</td>
-      <td class="tg-0pky">ND</td>
-      <td class="tg-0pky">1-8</td>
+      <td class="tg-0pky">ND、NCHW、NHWC、HWCN、NDHWC、NCDHW、NCL</td>
+      <td class="tg-0pky">0-8</td>
       <td class="tg-0pky">√</td>
     </tr>
     <tr>
       <td class="tg-0pky">reduction（int64_t）</td>
       <td class="tg-0pky">输入</td>
       <td class="tg-0pky">指定要应用到输出的缩减。</td>
-      <td class="tg-0pky">支持0(none)|1(mean)|2(sum)|3(batchmean)。<br>'none'表示不应用缩减。<br>'mean'表示输出的总和将除以输出中的元素数。<br>'sum'表示输出将被求和。<br>'batchmean'表示输出的总和将除以Batch的个数。</td>
+      <td class="tg-0pky">支持0(none)|1(mean)|2(sum)|3(batchmean)。<br>'none'表示不应用缩减。<br>'mean'表示按self和target广播后结果的元素总数缩放梯度。<br>'sum'表示不额外缩放梯度。<br>'batchmean'表示按self第0维的大小缩放梯度；self为0维标量时按1处理。</td>
       <td class="tg-0pky">INT64</td>
       <td class="tg-0pky">-</td>
       <td class="tg-0pky">-</td>
@@ -131,7 +147,7 @@ aclnnStatus aclnnKlDivTargetBackward(
     <tr>
       <td class="tg-0pky">logTarget（bool）</td>
       <td class="tg-0pky">输入</td>
-      <td class="tg-0pky">是否对target进行log空间转换。</td>
+      <td class="tg-0pky">指定target是否以对数形式传入。</td>
       <td class="tg-0pky">-</td>
       <td class="tg-0pky">BOOL</td>
       <td class="tg-0pky">-</td>
@@ -144,8 +160,8 @@ aclnnStatus aclnnKlDivTargetBackward(
       <td class="tg-0pky">输出的梯度，即target的梯度。</td>
       <td class="tg-0pky">-</td>
       <td class="tg-0pky">与target保持一致</td>
-      <td class="tg-0pky">ND</td>
-      <td class="tg-0pky">1-8</td>
+      <td class="tg-0pky">ND、NCHW、NHWC、HWCN、NDHWC、NCDHW、NCL</td>
+      <td class="tg-0pky">0-8</td>
       <td class="tg-0pky">√</td>
     </tr>
     <tr>
@@ -266,6 +282,7 @@ aclnnStatus aclnnKlDivTargetBackward(
 
 - 确定性计算：
     - aclnnKlDivTargetBackward默认确定性实现。
+- self为空Tensor（元素数为0）时，gradTarget的元素填充为0。
 
 ## 调用示例
 
