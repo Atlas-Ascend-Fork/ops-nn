@@ -112,7 +112,8 @@ class AclnnQuantMatmulV4(BaseApi):
     def init_by_input_data(self, input_data: InputDataset):
         self.x1 = input_data.kwargs["x1"].clone()
         self.x2 = input_data.kwargs["x2"].clone()
-        self.scale = input_data.kwargs["Scale"].clone()
+        scale_slice_step = input_data.kwargs.get("scaleSliceStep", 1)
+        self.scale = input_data.kwargs["Scale"][::scale_slice_step].clone()
 
         if input_data.kwargs["transposeX1"]:
             self.x1 = self.x1.transpose(-2, -1)
@@ -140,6 +141,11 @@ class AclnnQuantMatmulV4(BaseApi):
 
 @register("execute_aclnn_quant_matmul_v4")
 class PyAclnnQuantMatmulV4(AclnnBaseApi):
+    def get_storage_shape(self, input_data: InputDataset, index=None, name=None):
+        if name == "Scale" and input_data.kwargs.get("scaleSliceStep", 1) != 1:
+            return list(input_data.kwargs["Scale"].shape)
+        return super().get_storage_shape(input_data, index=index, name=name)
+
     def init_by_input_data(self, input_data: InputDataset):
         input_args = []  # 算子的入参列表
         output_packages = []  # 算子的出参数据包列表
@@ -162,6 +168,11 @@ class PyAclnnQuantMatmulV4(AclnnBaseApi):
             input_args.extend(data)
 
         for name, kwarg in input_data.kwargs.items():
+            if name == "scaleSliceStep":
+                continue
+            if name == "Scale" and input_data.kwargs.get("scaleSliceStep", 1) != 1:
+                # Slice the device tensor so ATK passes the view's stride to aclCreateTensor.
+                kwarg = kwarg.npu()[:: input_data.kwargs["scaleSliceStep"]]
             data = self.backend.convert_input_data(kwarg, name=name)
             input_args.extend(data)
 

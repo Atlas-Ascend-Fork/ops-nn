@@ -18,6 +18,7 @@ from atk.tasks.api_execute.base_api import BaseApi
 from atk.tasks.api_execute.aclnn_base_api import AclnnBaseApi
 import ctypes
 
+
 @register("executor_batch_matmul")
 class batchMatmulApi(BaseApi):
     def __init__(self, task_result: TaskResult):
@@ -27,8 +28,11 @@ class batchMatmulApi(BaseApi):
         # 标杆计算
         mat_self = input_data.kwargs["self"]
         mat2 = input_data.kwargs["mat2"]
+        if input_data.kwargs.get("transposeMat2", False):
+            mat2 = mat2.transpose(-2, -1)
         output = torch.bmm(mat_self, mat2)
         return output
+
 
 @register("executor_aclnn_batch_matmul")
 class aclnnBatchMatmulApi(AclnnBaseApi):
@@ -36,6 +40,9 @@ class aclnnBatchMatmulApi(AclnnBaseApi):
         super(aclnnBatchMatmulApi, self).__init__(task_result, backend)
 
     def init_by_input_data(self, input_data: InputDataset):
+        transpose_mat2 = input_data.kwargs.pop("transposeMat2", False)
+        if transpose_mat2:
+            input_data.kwargs["mat2"] = input_data.kwargs["mat2"].transpose(-2, -1)
         input_args, output_packages = super().init_by_input_data(input_data)
         # 输出在输入前
         output_packages[:] = [input_args[2]]

@@ -534,7 +534,7 @@ TEST_F(l2_addmm_test, addmm_alpha_zero_beta_zero_success)
     EXPECT_EQ(aclRet, ACLNN_SUCCESS);
 }
 
-TEST_F(l2_addmm_test, addmm_self_nz_format_invalid)
+TEST_F(l2_addmm_test, addmm_self_nz_format_invalid_issue_939)
 {
     auto self = TensorDesc({16, 16}, ACL_FLOAT, ACL_FORMAT_FRACTAL_NZ);
     auto mat1 = TensorDesc({16, 16}, ACL_FLOAT, ACL_FORMAT_ND);
