@@ -228,8 +228,7 @@ static bool CheckDimValid(const aclTensor* weight, const aclTensor* weightInt4Pa
     return true;
 }
 
-static bool CheckStorageShapeValid(const aclTensor* weightInt4Pack, int64_t weightInt4PackDimFirst,
-                                   int64_t weightInt4PackDimLast, bool* c032Flag)
+static bool CheckStorageDimNumValid(const aclTensor* weightInt4Pack)
 {
     size_t weightInt4PackViewDimNum = weightInt4Pack->GetViewShape().GetDimNum();
     size_t weightInt4PackDimNum = weightInt4Pack->GetStorageShape().GetDimNum();
@@ -249,22 +248,15 @@ static bool CheckStorageShapeValid(const aclTensor* weightInt4Pack, int64_t weig
                 weightInt4Pack->GetStorageShape().GetDim(0), weightInt4Pack->GetViewShape().GetDim(0));
         return false;
     }
-    int64_t storageDim0 = weightInt4Pack->GetStorageShape().GetDim(weightInt4PackDimNum - INT4_NZ_DIM_ID4);
-    int64_t storageDim1 = weightInt4Pack->GetStorageShape().GetDim(weightInt4PackDimNum - INT4_NZ_DIM_ID3);
-    int64_t storageDim2 = weightInt4Pack->GetStorageShape().GetDim(weightInt4PackDimNum - INT4_NZ_DIM_ID2);
-    int64_t storageDim3 = weightInt4Pack->GetStorageShape().GetDim(weightInt4PackDimNum - INT4_NZ_DIM_ID1);
-    if (storageDim3 <= 0) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                "weightInt4Pack's last storage dim should be greater than 0, but actual is [%ld]", storageDim3);
-        return false;
-    }
-    int64_t expDim1 = 0;
-    CHECK_RET(CeilDiv(weightInt4PackDimFirst, CUBE_BLOCK_SIZE, expDim1), false);
-    NpuArch npuArch = GetCurrentPlatformInfo().GetCurNpuArch();
-    DataType weightInt4PackDtype = weightInt4Pack->GetDataType();
+    return true;
+}
+
+static bool ResolveNzBlockSize(DataType weightInt4PackDtype, int64_t storageDim3, bool* c032Flag, int64_t& lastDimSize)
+{
+    const bool isDav3510 = GetCurrentPlatformInfo().GetCurNpuArch() == Ops::Base::DAV_3510;
     if (weightInt4PackDtype == DataType::DT_INT4) {
-        int64_t lastDimSize = INT4_NUM_IN_32B;
-        if (npuArch == Ops::Base::DAV_3510) {
+        lastDimSize = INT4_NUM_IN_32B;
+        if (isDav3510) {
             if (storageDim3 != C0_16 && storageDim3 != C0_32) {
                 OP_LOGE(ACLNN_ERR_PARAM_INVALID,
                         "when weightInt4Pack's datatype is int4 and platform is DAV_3510, "
@@ -277,52 +269,53 @@ static bool CheckStorageShapeValid(const aclTensor* weightInt4Pack, int64_t weig
                 *c032Flag = lastDimSize == C0_32;
             }
         }
-        int64_t expDim0 = 0;
-        CHECK_RET(CeilDiv(weightInt4PackDimLast, lastDimSize, expDim0), false);
-        if ((storageDim0 != expDim0) || (storageDim1 != expDim1) || (storageDim2 != CUBE_BLOCK_SIZE) ||
-            (storageDim3 != lastDimSize)) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                    "when weightInt4Pack's datatype is int4 and format is FORMAT_FRACTAL_NZ, "
-                    "weightInt4Pack's storage shape should be [%ld,%ld,%ld,%ld], "
-                    "but actual is [%s]",
-                    expDim0, expDim1, CUBE_BLOCK_SIZE, lastDimSize,
-                    op::ToString(weightInt4Pack->GetStorageShape()).GetString());
-            return false;
-        }
     } else if (weightInt4PackDtype == DataType::DT_FLOAT4_E2M1) {
-        int64_t lastDimSize = npuArch == Ops::Base::DAV_3510 ? C0_16 : INT4_NUM_IN_32B;
-        int64_t expDim0 = 0;
-        CHECK_RET(CeilDiv(weightInt4PackDimLast, lastDimSize, expDim0), false);
-        if ((storageDim0 != expDim0) || (storageDim1 != expDim1) || (storageDim2 != CUBE_BLOCK_SIZE) ||
-            (storageDim3 != lastDimSize)) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                    "when weightInt4Pack's datatype is float4_e2m1 and format is FORMAT_FRACTAL_NZ, "
-                    "weightInt4Pack's storage shape should be [%ld,%ld,%ld,%ld], "
-                    "but actual is [%s]",
-                    expDim0, expDim1, CUBE_BLOCK_SIZE, lastDimSize,
-                    op::ToString(weightInt4Pack->GetStorageShape()).GetString());
-            return false;
-        }
+        lastDimSize = isDav3510 ? C0_16 : INT4_NUM_IN_32B;
     } else if (weightInt4PackDtype == DataType::DT_INT32 || weightInt4PackDtype == DataType::DT_FLOAT) {
-        int64_t lastDimSize = npuArch == Ops::Base::DAV_3510 ? C0_16 / INT4_NUM_IN_INT32 : INT4_NUM_IN_INT32;
-        int64_t expDim0 = 0;
-        CHECK_RET(CeilDiv(weightInt4PackDimLast, lastDimSize, expDim0), false);
-        if ((storageDim0 != expDim0) || (storageDim1 != expDim1) || (storageDim2 != CUBE_BLOCK_SIZE) ||
-            (storageDim3 != lastDimSize)) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                    "when weightInt4Pack's datatype is int32 or float and format is FORMAT_FRACTAL_NZ, "
-                    "weightInt4Pack's storage shape should be [%ld,%ld,%ld,%ld], "
-                    "but actual is [%s]",
-                    expDim0, expDim1, CUBE_BLOCK_SIZE, lastDimSize,
-                    op::ToString(weightInt4Pack->GetStorageShape()).GetString());
-            return false;
-        }
+        lastDimSize = isDav3510 ? C0_16 / INT4_NUM_IN_INT32 : INT4_NUM_IN_INT32;
     } else {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "unsupported weightInt4Pack datatype [%s] for FORMAT_FRACTAL_NZ",
                 op::ToString(weightInt4PackDtype).GetString());
         return false;
     }
+    return true;
+}
 
+static bool CheckStorageShapeValid(const aclTensor* weightInt4Pack, int64_t weightInt4PackDimFirst,
+                                   int64_t weightInt4PackDimLast, bool* c032Flag)
+{
+    if (!CheckStorageDimNumValid(weightInt4Pack)) {
+        return false;
+    }
+    size_t weightInt4PackDimNum = weightInt4Pack->GetStorageShape().GetDimNum();
+    int64_t storageDim0 = weightInt4Pack->GetStorageShape().GetDim(weightInt4PackDimNum - INT4_NZ_DIM_ID4);
+    int64_t storageDim1 = weightInt4Pack->GetStorageShape().GetDim(weightInt4PackDimNum - INT4_NZ_DIM_ID3);
+    int64_t storageDim2 = weightInt4Pack->GetStorageShape().GetDim(weightInt4PackDimNum - INT4_NZ_DIM_ID2);
+    int64_t storageDim3 = weightInt4Pack->GetStorageShape().GetDim(weightInt4PackDimNum - INT4_NZ_DIM_ID1);
+    if (storageDim3 <= 0) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "weightInt4Pack's last storage dim should be greater than 0, but actual is [%ld]", storageDim3);
+        return false;
+    }
+    int64_t expDim1 = 0;
+    CHECK_RET(CeilDiv(weightInt4PackDimFirst, CUBE_BLOCK_SIZE, expDim1), false);
+    int64_t lastDimSize = 0;
+    DataType weightInt4PackDtype = weightInt4Pack->GetDataType();
+    CHECK_RET(ResolveNzBlockSize(weightInt4PackDtype, storageDim3, c032Flag, lastDimSize), false);
+    int64_t expDim0 = 0;
+    CHECK_RET(CeilDiv(weightInt4PackDimLast, lastDimSize, expDim0), false);
+    if (storageDim0 != expDim0 || storageDim1 != expDim1 || storageDim2 != CUBE_BLOCK_SIZE ||
+        storageDim3 != lastDimSize) {
+        const char* weightInt4PackDtypeName = weightInt4PackDtype == DataType::DT_INT4        ? "int4" :
+                                              weightInt4PackDtype == DataType::DT_FLOAT4_E2M1 ? "float4_e2m1" :
+                                                                                                "int32 or float";
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "when weightInt4Pack's datatype is %s and format is FORMAT_FRACTAL_NZ, "
+                "weightInt4Pack's storage shape should be [%ld,%ld,%ld,%ld], but actual is [%s]",
+                weightInt4PackDtypeName, expDim0, expDim1, CUBE_BLOCK_SIZE, lastDimSize,
+                op::ToString(weightInt4Pack->GetStorageShape()).GetString());
+        return false;
+    }
     return true;
 }
 

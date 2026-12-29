@@ -387,19 +387,8 @@ bool CheckWeightDesc(FusionCtx& ctx)
     return true;
 }
 
-bool CheckShapesAndAttrs(FusionCtx& ctx)
+bool CheckXShapeAndWeightDims(FusionCtx& ctx)
 {
-    ge::AscendString mmType;
-    if (ctx.nodeMatmul->GetType(mmType) != ge::GRAPH_SUCCESS) {
-        return false;
-    }
-    const bool isBatch = IsBatchMatMulType(mmType);
-    (void)ctx.nodeMatmul->GetAttr(ge::AscendString(isBatch ? "adj_x1" : "transpose_x1"), ctx.transposeX);
-    (void)ctx.nodeMatmul->GetAttr(ge::AscendString(isBatch ? "adj_x2" : "transpose_x2"), ctx.transposeWeight);
-    if (!MatchXInput(ctx) || !MatchAntiQuant(ctx)) {
-        return false;
-    }
-
     const auto xDims = ctx.xDesc.GetOriginShape().GetDims();
     if (xDims.size() < kMinXDimNum || xDims.size() > kMaxXDimNum ||
         (ctx.xDesc.GetFormat() != ge::FORMAT_ND && ctx.xDesc.GetFormat() != ge::FORMAT_NCHW)) {
@@ -419,7 +408,11 @@ bool CheckShapesAndAttrs(FusionCtx& ctx)
         return false;
     }
     ctx.nDim = ctx.transposeWeight ? antiWeightDims[0] : antiWeightDims[1];
+    return true;
+}
 
+bool CheckAntiQuantParams(FusionCtx& ctx)
+{
     ge::TensorDesc antiOutDesc;
     ge::TensorDesc mmWeightDesc;
     if (ctx.nodeAntiQuant->GetOutputDesc(0, antiOutDesc) != ge::GRAPH_SUCCESS ||
@@ -458,10 +451,11 @@ bool CheckShapesAndAttrs(FusionCtx& ctx)
             return false;
         }
     }
-    if (!CheckWeightDesc(ctx)) {
-        return false;
-    }
+    return true;
+}
 
+bool MatchBiasAndOutput(FusionCtx& ctx)
+{
     auto biasPeer = ctx.nodeMatmul->GetInDataNodesAndPortIndexs(kMmBiasPort).first;
     ctx.hasExternalBias = biasPeer != nullptr;
     if (ctx.hasExternalBias) {
@@ -498,6 +492,19 @@ bool CheckShapesAndAttrs(FusionCtx& ctx)
     }
     const auto outDims = ctx.outDesc.GetOriginShape().GetDims();
     return !outDims.empty() && outDims.back() == ctx.nDim;
+}
+
+bool CheckShapesAndAttrs(FusionCtx& ctx)
+{
+    ge::AscendString mmType;
+    if (ctx.nodeMatmul->GetType(mmType) != ge::GRAPH_SUCCESS) {
+        return false;
+    }
+    const bool isBatch = IsBatchMatMulType(mmType);
+    (void)ctx.nodeMatmul->GetAttr(ge::AscendString(isBatch ? "adj_x1" : "transpose_x1"), ctx.transposeX);
+    (void)ctx.nodeMatmul->GetAttr(ge::AscendString(isBatch ? "adj_x2" : "transpose_x2"), ctx.transposeWeight);
+    return MatchXInput(ctx) && MatchAntiQuant(ctx) && CheckXShapeAndWeightDims(ctx) && CheckAntiQuantParams(ctx) &&
+           CheckWeightDesc(ctx) && MatchBiasAndOutput(ctx);
 }
 
 bool ReadFp16Const(const ge::GNodePtr& node, const std::vector<int64_t>& expectedDims, std::vector<uint16_t>& result)

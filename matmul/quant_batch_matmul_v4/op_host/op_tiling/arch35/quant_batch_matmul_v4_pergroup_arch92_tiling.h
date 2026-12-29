@@ -90,5 +90,8 @@ private:
     uint64_t GetFp8Fp4BaseK() const;
     bool IsGroupSizeSupported(uint64_t groupSize, const std::vector<uint64_t>& groupSizeSupportList) const;
     ge::graphStatus AnalyzeContext();
+    bool IsCapableS8S4() const;
+    bool IsCapableFp8Fp4() const;
+    bool IsCapableShape() const;
 };
 } // namespace optiling

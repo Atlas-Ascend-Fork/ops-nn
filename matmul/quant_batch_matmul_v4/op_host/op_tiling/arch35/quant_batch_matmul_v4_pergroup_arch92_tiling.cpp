@@ -69,65 +69,72 @@ bool QuantBatchMatmulV4PerGroupTiling::IsCapable()
 
     OP_TILING_CHECK(!isS8S4_ && !isFp8Fp4_, OP_LOGI(inputParams_.opName, "Unsupported scenario: S8S4 or Fp8Fp4"),
                     return false);
+    return (!isS8S4_ || IsCapableS8S4()) && (!isFp8Fp4_ || IsCapableFp8Fp4()) && IsCapableShape();
+}
 
-    if (isS8S4_) {
-        OP_TILING_CHECK(inputParams_.x1ScaleDtype != ge::DT_FLOAT,
-                        OP_LOGI(inputParams_.opName, "Input dtype of x1Scale should be float32, actual dtype is %s",
-                                ge::TypeUtils::DataTypeToSerialString(inputParams_.x1ScaleDtype).c_str()),
-                        return false);
+bool QuantBatchMatmulV4PerGroupTiling::IsCapableS8S4() const
+{
+    OP_TILING_CHECK(inputParams_.x1ScaleDtype != ge::DT_FLOAT,
+                    OP_LOGI(inputParams_.opName, "Input dtype of x1Scale should be float32, actual dtype is %s",
+                            ge::TypeUtils::DataTypeToSerialString(inputParams_.x1ScaleDtype).c_str()),
+                    return false);
 
-        OP_TILING_CHECK(
-            inputParams_.x2ScaleDtype != ge::DT_UINT64 && inputParams_.x2ScaleDtype != ge::DT_FLOAT,
-            OP_LOGI(inputParams_.opName,
-                    "In the scenario where the dtype of input A is int8 and the dtype of weight is int4, the dtype of "
-                    "x2Scale should be uint64 or float32, but the actual type is %s.",
-                    ge::TypeUtils::DataTypeToSerialString(inputParams_.x2ScaleDtype).c_str()),
-            return false);
+    OP_TILING_CHECK(
+        inputParams_.x2ScaleDtype != ge::DT_UINT64 && inputParams_.x2ScaleDtype != ge::DT_FLOAT,
+        OP_LOGI(inputParams_.opName,
+                "In the scenario where the dtype of input A is int8 and the dtype of weight is int4, the dtype of "
+                "x2Scale should be uint64 or float32, but the actual type is %s.",
+                ge::TypeUtils::DataTypeToSerialString(inputParams_.x2ScaleDtype).c_str()),
+        return false);
 
-        OP_TILING_CHECK(inputParams_.cDtype != ge::DT_FLOAT16 && inputParams_.cDtype != ge::DT_BF16,
-                        OP_LOGI(inputParams_.opName,
-                                "For INT8 x1 and INT4 weights, the output must be FLOAT16 or BFLOAT16, but got %s.",
-                                ge::TypeUtils::DataTypeToSerialString(inputParams_.cDtype).c_str()),
-                        return false);
+    OP_TILING_CHECK(inputParams_.cDtype != ge::DT_FLOAT16 && inputParams_.cDtype != ge::DT_BF16,
+                    OP_LOGI(inputParams_.opName,
+                            "For INT8 x1 and INT4 weights, the output must be FLOAT16 or BFLOAT16, but got %s.",
+                            ge::TypeUtils::DataTypeToSerialString(inputParams_.cDtype).c_str()),
+                    return false);
 
-        OP_TILING_CHECK(!IsGroupSizeSupported(inputParams_.groupSize, S8S4_GROUP_SIZE_SUPPORT_LIST),
-                        OP_LOGI(inputParams_.opName, "A8W4 requires groupSize to be 64 or 128, but got %lu.",
-                                inputParams_.groupSize),
-                        return false);
+    OP_TILING_CHECK(
+        !IsGroupSizeSupported(inputParams_.groupSize, S8S4_GROUP_SIZE_SUPPORT_LIST),
+        OP_LOGI(inputParams_.opName, "A8W4 requires groupSize to be 64 or 128, but got %lu.", inputParams_.groupSize),
+        return false);
 
-        OP_TILING_CHECK(inputParams_.x1ScaleShapeOuter != inputParams_.mSize,
-                        OP_LOGI(inputParams_.opName, "The outer dimension of x1Scale must equal M (%zu), but got %zu.",
-                                inputParams_.mSize, inputParams_.x1ScaleShapeOuter),
-                        return false);
+    OP_TILING_CHECK(inputParams_.x1ScaleShapeOuter != inputParams_.mSize,
+                    OP_LOGI(inputParams_.opName, "The outer dimension of x1Scale must equal M (%zu), but got %zu.",
+                            inputParams_.mSize, inputParams_.x1ScaleShapeOuter),
+                    return false);
 
-        OP_TILING_CHECK(inputParams_.x1ScaleShapeInner != 1,
-                        OP_LOGI(inputParams_.opName, "The inner dimension of x1Scale must be 1, but got %zu.",
-                                inputParams_.x1ScaleShapeInner),
-                        return false);
-    }
+    OP_TILING_CHECK(inputParams_.x1ScaleShapeInner != 1,
+                    OP_LOGI(inputParams_.opName, "The inner dimension of x1Scale must be 1, but got %zu.",
+                            inputParams_.x1ScaleShapeInner),
+                    return false);
+    return true;
+}
 
-    if (isFp8Fp4_) {
-        OP_TILING_CHECK(
-            inputParams_.x2ScaleDtype != ge::DT_BF16,
-            OP_LOGI(
-                inputParams_.opName,
+bool QuantBatchMatmulV4PerGroupTiling::IsCapableFp8Fp4() const
+{
+    OP_TILING_CHECK(
+        inputParams_.x2ScaleDtype != ge::DT_BF16,
+        OP_LOGI(inputParams_.opName,
                 "In the scenario where the dtype of input A is float8 and the dtype of weight is float4, the dtype of "
                 "x2Scale should be bfloat16, but the actual type is %s.",
                 ge::TypeUtils::DataTypeToSerialString(inputParams_.x2ScaleDtype).c_str()),
-            return false);
+        return false);
 
-        OP_TILING_CHECK(
-            inputParams_.cDtype != ge::DT_BF16,
-            OP_LOGI(inputParams_.opName, "For FLOAT8 x1 and FLOAT4 weights, the output must be BFLOAT16, but got %s.",
-                    ge::TypeUtils::DataTypeToSerialString(inputParams_.cDtype).c_str()),
-            return false);
+    OP_TILING_CHECK(
+        inputParams_.cDtype != ge::DT_BF16,
+        OP_LOGI(inputParams_.opName, "For FLOAT8 x1 and FLOAT4 weights, the output must be BFLOAT16, but got %s.",
+                ge::TypeUtils::DataTypeToSerialString(inputParams_.cDtype).c_str()),
+        return false);
 
-        OP_TILING_CHECK(
-            inputParams_.groupSize != FP8FP4_GROUP_SIZE_32,
-            OP_LOGI(inputParams_.opName, "FP8/FP4 requires groupSize to be 32, but got %lu.", inputParams_.groupSize),
-            return false);
-    }
+    OP_TILING_CHECK(
+        inputParams_.groupSize != FP8FP4_GROUP_SIZE_32,
+        OP_LOGI(inputParams_.opName, "FP8/FP4 requires groupSize to be 32, but got %lu.", inputParams_.groupSize),
+        return false);
+    return true;
+}
 
+bool QuantBatchMatmulV4PerGroupTiling::IsCapableShape() const
+{
     OP_TILING_CHECK(inputParams_.kSize % inputParams_.groupSize != 0,
                     OP_LOGI(inputParams_.opName, "kSize should be divisible by groupSizeK %zu, but kSize is %zu",
                             inputParams_.groupSize, inputParams_.kSize),

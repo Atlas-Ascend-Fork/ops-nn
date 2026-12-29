@@ -59,6 +59,10 @@ struct Config {
     bool quantInvalidParamShape = false;
     int64_t mSize = M;
     int64_t groups = GROUPS;
+    DataType xDtype = DT_FLOAT16;
+    DataType mmWeightDtype = DT_FLOAT16;
+    DataType outDtype = DT_FLOAT16;
+    bool xRankInvalid = false;
 };
 
 TensorDesc MakeDesc(const std::vector<int64_t>& storageDims, const std::vector<int64_t>& originDims, DataType dtype,
@@ -285,8 +289,10 @@ std::shared_ptr<Graph> BuildTestGraph(const Config& config)
 {
     es::EsGraphBuilder builder("anti_quant_v2_test");
     auto* rawGraph = builder.GetCGraphBuilder()->GetGraph();
-    const std::vector<int64_t> xDims = config.transposeX ? std::vector<int64_t>{K, config.mSize} :
-                                                           std::vector<int64_t>{config.mSize, K};
+    const std::vector<int64_t> xDims = config.xRankInvalid ?
+                                           std::vector<int64_t>{K} :
+                                           (config.transposeX ? std::vector<int64_t>{K, config.mSize} :
+                                                                std::vector<int64_t>{config.mSize, K});
     const std::vector<int64_t> weightOrigin = config.transposeWeight ? std::vector<int64_t>{N, K} :
                                                                        std::vector<int64_t>{K, N};
     const std::vector<int64_t> weightStorage = config.weightFormat == FORMAT_ND ?
@@ -294,8 +300,8 @@ std::shared_ptr<Graph> BuildTestGraph(const Config& config)
                                                    (config.transposeWeight ?
                                                         std::vector<int64_t>{CeilDiv16(K), CeilDiv16(N), 16, 16} :
                                                         std::vector<int64_t>{CeilDiv16(N), CeilDiv16(K), 16, 16});
-    auto x = builder.CreateInput(0, "x", DT_FLOAT16, FORMAT_ND, xDims);
-    x.GetProducer()->UpdateOutputDesc(0, MakeNd(xDims, DT_FLOAT16));
+    auto x = builder.CreateInput(0, "x", config.xDtype, FORMAT_ND, xDims);
+    EXPECT_EQ(x.GetProducer()->UpdateOutputDesc(0, MakeNd(xDims, config.xDtype)), GRAPH_SUCCESS);
 
     es::EsTensorHolder weight(nullptr);
     if (config.constWeight) {
@@ -309,11 +315,18 @@ std::shared_ptr<Graph> BuildTestGraph(const Config& config)
         weight.GetProducer()->UpdateOutputDesc(0, MakeDesc(weightStorage, weightOrigin, DT_INT4, config.weightFormat));
     }
 
-    std::vector<float> scaleValues(static_cast<size_t>(config.groups * N), 0.5F);
-    std::vector<uint16_t> halfValues(static_cast<size_t>(config.groups * N), fp16_t(0.5F).val);
-    auto scale = config.scaleDtype == DT_FLOAT ? builder.CreateConst(scaleValues, {config.groups, N}) :
-                                                 builder.CreateConst(halfValues, {config.groups, N}, DT_FLOAT16);
-    scale.GetProducer()->UpdateOutputDesc(0, MakeNd({config.groups, N}, config.scaleDtype));
+    const size_t scaleCount = static_cast<size_t>(config.groups * N);
+    const std::vector<int64_t> scaleDims{config.groups, N};
+    std::vector<uint16_t> halfValues(scaleCount, fp16_t(0.5F).val);
+    es::EsTensorHolder scale(nullptr);
+    if (config.scaleDtype == DT_INT8) {
+        scale = builder.CreateConst(std::vector<int8_t>(scaleCount, 1), scaleDims, DT_INT8);
+    } else if (config.scaleDtype == DT_FLOAT16) {
+        scale = builder.CreateConst(halfValues, scaleDims, DT_FLOAT16);
+    } else {
+        scale = builder.CreateConst(std::vector<float>(scaleCount, 0.5F), scaleDims);
+    }
+    EXPECT_EQ(scale.GetProducer()->UpdateOutputDesc(0, MakeNd(scaleDims, config.scaleDtype)), GRAPH_SUCCESS);
     es::EsTensorHolder offset(nullptr);
     if (config.withOffset) {
         offset = builder.CreateConst(halfValues, {config.groups, N}, DT_FLOAT16);
@@ -329,7 +342,7 @@ std::shared_ptr<Graph> BuildTestGraph(const Config& config)
         es::AddEdgeAndUpdatePeerDesc(*rawGraph, *offset.GetProducer(), 0, anti, 2);
     }
     anti.UpdateInputDesc(0, MakeDesc(weightStorage, weightOrigin, DT_INT4, config.weightFormat));
-    anti.UpdateInputDesc(1, MakeNd({config.groups, N}, config.scaleDtype));
+    EXPECT_EQ(anti.UpdateInputDesc(1, MakeNd({config.groups, N}, config.scaleDtype)), GRAPH_SUCCESS);
     if (config.withOffset) {
         anti.UpdateInputDesc(2, MakeNd({config.groups, N}, DT_FLOAT16));
     }
@@ -344,13 +357,13 @@ std::shared_ptr<Graph> BuildTestGraph(const Config& config)
         es::AddEdgeAndUpdatePeerDesc(*rawGraph, *x.GetProducer(), 0, transpose, 0);
         es::AddEdgeAndUpdatePeerDesc(*rawGraph, *perm.GetProducer(), 0, transpose, 1);
         es::AddEdgeAndUpdatePeerDesc(*rawGraph, transpose, 0, mm, 0);
-        transpose.UpdateInputDesc(0, MakeNd(xDims, DT_FLOAT16));
+        EXPECT_EQ(transpose.UpdateInputDesc(0, MakeNd(xDims, config.xDtype)), GRAPH_SUCCESS);
         transpose.UpdateInputDesc(1, MakeNd({2}, permDtype));
-        transpose.UpdateOutputDesc(0, MakeNd({config.mSize, K}, DT_FLOAT16));
-        mm.UpdateInputDesc(0, MakeNd({config.mSize, K}, DT_FLOAT16));
+        EXPECT_EQ(transpose.UpdateOutputDesc(0, MakeNd({config.mSize, K}, config.xDtype)), GRAPH_SUCCESS);
+        EXPECT_EQ(mm.UpdateInputDesc(0, MakeNd({config.mSize, K}, config.xDtype)), GRAPH_SUCCESS);
     } else {
         es::AddEdgeAndUpdatePeerDesc(*rawGraph, *x.GetProducer(), 0, mm, 0);
-        mm.UpdateInputDesc(0, MakeNd(xDims, DT_FLOAT16));
+        EXPECT_EQ(mm.UpdateInputDesc(0, MakeNd(xDims, config.xDtype)), GRAPH_SUCCESS);
     }
 
     const std::vector<int64_t> mmWeightDims = config.explicitWeightTranspose ? std::vector<int64_t>{K, N} :
@@ -364,8 +377,8 @@ std::shared_ptr<Graph> BuildTestGraph(const Config& config)
     } else {
         es::AddEdgeAndUpdatePeerDesc(*rawGraph, anti, 0, mm, 1);
     }
-    mm.UpdateInputDesc(1, MakeNd(mmWeightDims, DT_FLOAT16));
-    mm.UpdateOutputDesc(0, MakeNd({config.mSize, N}, DT_FLOAT16));
+    EXPECT_EQ(mm.UpdateInputDesc(1, MakeNd(mmWeightDims, config.mmWeightDtype)), GRAPH_SUCCESS);
+    EXPECT_EQ(mm.UpdateOutputDesc(0, MakeNd({config.mSize, N}, config.outDtype)), GRAPH_SUCCESS);
 
     if (config.withExternalBias) {
         auto bias = builder.CreateInput(config.constWeight ? 1 : 2, "bias", DT_FLOAT16, FORMAT_ND, {N});
@@ -697,6 +710,78 @@ TEST_F(MatmulToWeightQuantBatchMatmulFusionTest, UnsupportedSocWithS8S4DoesNotFu
     ASSERT_EQ(pass.Run(graph, context), GRAPH_NOT_CHANGED);
     EXPECT_TRUE(HasNode(graph, "AscendAntiQuantV2"));
     EXPECT_TRUE(HasNode(graph, "MatMulV2"));
+    EXPECT_FALSE(HasNode(graph, "WeightQuantBatchMatmulV2"));
+}
+
+TEST_F(MatmulToWeightQuantBatchMatmulFusionTest, AntiQuantWithExtraConsumerDoesNotFuse)
+{
+    auto graph = BuildTestGraph(Config{});
+    ASSERT_NE(graph, nullptr);
+    auto anti = FindNode(graph, "AscendAntiQuantV2");
+    auto matmul = FindNode(graph, "MatMulV2");
+    TensorDesc antiOut;
+    ASSERT_EQ(anti.GetOutputDesc(0, antiOut), GRAPH_SUCCESS);
+    auto extraConsumer = es::CompliantNodeBuilder(graph.get())
+                             .OpType("Identity")
+                             .Name("extra_consumer")
+                             .IrDefInputs({{"x", es::CompliantNodeBuilder::kEsIrInputRequired, ""}})
+                             .IrDefOutputs({{"y", es::CompliantNodeBuilder::kEsIrOutputRequired, ""}})
+                             .Build();
+    ASSERT_EQ(es::AddEdgeAndUpdatePeerDesc(*graph, anti, 0, extraConsumer, 0), GRAPH_SUCCESS);
+    ASSERT_EQ(extraConsumer.UpdateOutputDesc(0, antiOut), GRAPH_SUCCESS);
+    ASSERT_EQ(graph->SetOutputs({{matmul, 0}, {extraConsumer, 0}}), GRAPH_SUCCESS);
+    ASSERT_EQ(anti.GetOutDataNodesAndPortIndexs(0).size(), 2U);
+    EXPECT_EQ(pass.Run(graph, context), GRAPH_NOT_CHANGED);
+    EXPECT_FALSE(HasNode(graph, "WeightQuantBatchMatmulV2"));
+}
+
+TEST_F(MatmulToWeightQuantBatchMatmulFusionTest, XDimNumInvalidDoesNotFuse)
+{
+    Config config;
+    config.xRankInvalid = true;
+    auto graph = BuildTestGraph(config);
+    EXPECT_EQ(pass.Run(graph, context), GRAPH_NOT_CHANGED);
+    EXPECT_FALSE(HasNode(graph, "WeightQuantBatchMatmulV2"));
+}
+
+TEST_F(MatmulToWeightQuantBatchMatmulFusionTest, XDtypeNotFp16DoesNotFuse)
+{
+    Config config;
+    config.xDtype = DT_BF16;
+    auto graph = BuildTestGraph(config);
+    EXPECT_EQ(pass.Run(graph, context), GRAPH_NOT_CHANGED);
+    EXPECT_FALSE(HasNode(graph, "WeightQuantBatchMatmulV2"));
+}
+
+TEST_F(MatmulToWeightQuantBatchMatmulFusionTest, MmWeightDtypeMismatchDoesNotFuse)
+{
+    Config config;
+    config.mmWeightDtype = DT_BF16;
+    auto graph = BuildTestGraph(config);
+    EXPECT_EQ(pass.Run(graph, context), GRAPH_NOT_CHANGED);
+    EXPECT_FALSE(HasNode(graph, "WeightQuantBatchMatmulV2"));
+}
+
+TEST_F(MatmulToWeightQuantBatchMatmulFusionTest, ScaleDtypeInvalidDoesNotFuse)
+{
+    Config config;
+    config.scaleDtype = DT_INT8;
+    auto graph = BuildTestGraph(config);
+    ASSERT_NE(graph, nullptr);
+    auto anti = FindNode(graph, "AscendAntiQuantV2");
+    auto scale = GetInputConst(anti, 1);
+    ASSERT_EQ(scale.GetTensorDesc().GetDataType(), DT_INT8);
+    ASSERT_EQ(scale.GetSize(), static_cast<size_t>(config.groups * N) * sizeof(int8_t));
+    EXPECT_EQ(pass.Run(graph, context), GRAPH_NOT_CHANGED);
+    EXPECT_FALSE(HasNode(graph, "WeightQuantBatchMatmulV2"));
+}
+
+TEST_F(MatmulToWeightQuantBatchMatmulFusionTest, OutputDtypeNotFp16DoesNotFuse)
+{
+    Config config;
+    config.outDtype = DT_BF16;
+    auto graph = BuildTestGraph(config);
+    EXPECT_EQ(pass.Run(graph, context), GRAPH_NOT_CHANGED);
     EXPECT_FALSE(HasNode(graph, "WeightQuantBatchMatmulV2"));
 }
 

@@ -175,26 +175,26 @@ void WeightQuantBatchMatmulV2TilingASW::ResetBaseTiling()
     runInfo_.cubeBoundEdge = 0.0;
 }
 
-ge::graphStatus WeightQuantBatchMatmulV2TilingASW::CalRebalanceBlock()
+bool WeightQuantBatchMatmulV2TilingASW::CalRebalanceBoundParams(RebalanceSearchBounds& searchBounds)
 {
     // 获取规格，计算相关性能指标
     fe::PlatFormInfos* platformInfo = context_->GetPlatformInfo();
-    OP_TILING_CHECK(platformInfo == nullptr, OP_LOGE(opName_, "platformInfo is null"), return ge::GRAPH_FAILED);
+    OP_TILING_CHECK(platformInfo == nullptr, OP_LOGE(opName_, "platformInfo is null"), return false);
     double hbmBW = GetHbmBW(platformInfo);
     double l2BW = GetL2BW(platformInfo);
     double singleCoreComputePower = GetCoreFreq(platformInfo) * NUM_EIGHT;
     uint64_t aDtypeSize = static_cast<uint64_t>(ge::GetSizeByDataType(matmulInfoPtr_->aDtype));
-    uint64_t mSize = matmulInfoPtr_->mSize;
-    uint64_t nSize = matmulInfoPtr_->nSize;
+    const uint64_t mSize = matmulInfoPtr_->mSize;
+    const uint64_t nSize = matmulInfoPtr_->nSize;
     uint64_t kSize = matmulInfoPtr_->kSize;
     // balanceRateEdge用于判断是否取得最优解，进行减枝, 默认0.9
     double cubeMemRatio = (static_cast<double>(mSize) + nSize) / (static_cast<double>(mSize) * nSize);
     double computePower = singleCoreComputePower * compileInfoPtr_->aicNum;
 
     // 切K场景，输出常驻L0C，要求输出size小于L0C（usedCoreNum恒等于aicNum，全核工作）
-    uint64_t baseMNBufferLimit = compileInfoPtr_->l0cSize;
+    searchBounds.baseMNBufferLimit = compileInfoPtr_->l0cSize;
 
-    uint64_t batchNum = matmulInfoPtr_->batchY;
+    const uint64_t batchNum = matmulInfoPtr_->batchY;
     // 输入footprint统一按aDtype估算（高估weight侧占用，仅影响bound启发式）
     double inputSize = static_cast<double>(batchNum) *
                        static_cast<double>(GetSizeWithDataType(mSize * kSize, matmulInfoPtr_->aDtype) +
@@ -205,40 +205,51 @@ ge::graphStatus WeightQuantBatchMatmulV2TilingASW::CalRebalanceBlock()
                              (1 + l2BW / hbmBW) / kSize;
     uint64_t baseMBest = std::min(ops::CeilAlign(mSize, static_cast<uint64_t>(CUBE_BLOCK)),
                                   static_cast<uint64_t>(BASIC_BLOCK_SIZE_256));
-    uint64_t baseNBest = std::max(
-        static_cast<uint64_t>(CUBE_BLOCK),
-        std::min(ops::CeilAlign(nSize, static_cast<uint64_t>(CUBE_BLOCK)),
-                 ops::FloorAlign(baseMNBufferLimit / DATA_SIZE_L0C / baseMBest, static_cast<uint64_t>(CUBE_BLOCK))));
+    uint64_t baseNBest = std::max(static_cast<uint64_t>(CUBE_BLOCK),
+                                  std::min(ops::CeilAlign(nSize, static_cast<uint64_t>(CUBE_BLOCK)),
+                                           ops::FloorAlign(searchBounds.baseMNBufferLimit / DATA_SIZE_L0C / baseMBest,
+                                                           static_cast<uint64_t>(CUBE_BLOCK))));
     double cubeBoundParamBest = (1.0 / baseMBest) + (1.0 / baseNBest);
     bool isMemoryBound = cubeBoundParamBest > runInfo_.cubeBoundEdge;
     uint64_t innerAlignUnit = isMemoryBound ? BASIC_BLOCK_SIZE_128 : BASIC_BLOCK_SIZE_64;
 
     // fixpipe bound场景下，要求baseN是256B对齐，发挥搬出带宽
     double fixpBoundEdge = (static_cast<double>(mSize) * nSize * hbmBW) / ((mSize + nSize) * l2BW);
-    uint64_t baseMAlignUnit = matmulInfoPtr_->transA ? innerAlignUnit / aDtypeSize : CUBE_BLOCK;
-    uint64_t baseNAlignUnit = (static_cast<double>(kSize) < fixpBoundEdge) ?
-                                  GetShapeWithDataType(BASIC_BLOCK_K_256_BYTE, matmulInfoPtr_->bDtype) :
-                                  (matmulInfoPtr_->transB ?
-                                       CUBE_BLOCK :
-                                       GetShapeWithDataType(innerAlignUnit, matmulInfoPtr_->bDtype));
+    searchBounds.baseMAlignUnit = matmulInfoPtr_->transA ? innerAlignUnit / aDtypeSize : CUBE_BLOCK;
+    searchBounds.baseNAlignUnit = (static_cast<double>(kSize) < fixpBoundEdge) ?
+                                      GetShapeWithDataType(BASIC_BLOCK_K_256_BYTE, matmulInfoPtr_->bDtype) :
+                                      (matmulInfoPtr_->transB ?
+                                           CUBE_BLOCK :
+                                           GetShapeWithDataType(innerAlignUnit, matmulInfoPtr_->bDtype));
 
     // 计算候选解集的上界
-    uint64_t maxBaseM = GetMaxBaseWithLimit(baseMNBufferLimit, baseMAlignUnit, false, isMemoryBound);
-    uint64_t maxBaseN = GetMaxBaseWithLimit(baseMNBufferLimit, baseNAlignUnit, true, isMemoryBound);
+    searchBounds.maxBaseM = GetMaxBaseWithLimit(searchBounds.baseMNBufferLimit, searchBounds.baseMAlignUnit, false,
+                                                isMemoryBound);
+    searchBounds.maxBaseN = GetMaxBaseWithLimit(searchBounds.baseMNBufferLimit, searchBounds.baseNAlignUnit, true,
+                                                isMemoryBound);
+    return true;
+}
 
+uint64_t WeightQuantBatchMatmulV2TilingASW::RebalanceSearchBounds::MaxBaseNForM(uint64_t baseM) const
+{
+    const uint64_t baseNBufferLimit = baseMNBufferLimit / DATA_SIZE_L0C / baseM;
+    return std::min(maxBaseN, ops::FloorAlign(baseNBufferLimit, baseNAlignUnit));
+}
+
+void WeightQuantBatchMatmulV2TilingASW::SearchRebalanceBaseBlock(const RebalanceSearchBounds& searchBounds)
+{
     runInfo_.baseM = std::max(static_cast<uint64_t>(CUBE_BLOCK),
-                              std::min(maxBaseM, static_cast<uint64_t>(BASIC_BLOCK_SIZE_256)));
-    runInfo_.baseN = std::max(
-        static_cast<uint64_t>(CUBE_BLOCK),
-        std::min(maxBaseN, ops::FloorAlign(baseMNBufferLimit / DATA_SIZE_L0C / runInfo_.baseM, baseNAlignUnit)));
+                              std::min(searchBounds.maxBaseM, static_cast<uint64_t>(BASIC_BLOCK_SIZE_256)));
+    runInfo_.baseN = std::max(static_cast<uint64_t>(CUBE_BLOCK), searchBounds.MaxBaseNForM(runInfo_.baseM));
     runInfo_.cubeBoundParam = (1.0 / runInfo_.baseM) + (1.0 / runInfo_.baseN);
     runInfo_.cubeBoundEdge = runInfo_.cubeBoundEdge * CUBE_BOUND_RATIO;
     double balanceRate = GetBalanceRateWithTail(runInfo_.baseM, runInfo_.baseN);
 
-    for (uint64_t curBaseM = maxBaseM; curBaseM >= 1 && curBaseM <= maxBaseM; curBaseM -= baseMAlignUnit) {
-        uint64_t curMaxBaseN = std::min(maxBaseN,
-                                        ops::FloorAlign(baseMNBufferLimit / DATA_SIZE_L0C / curBaseM, baseNAlignUnit));
-        for (uint64_t curBaseN = curMaxBaseN; curBaseN >= 1 && curBaseN <= curMaxBaseN; curBaseN -= baseNAlignUnit) {
+    for (uint64_t curBaseM = searchBounds.maxBaseM; curBaseM >= 1 && curBaseM <= searchBounds.maxBaseM;
+         curBaseM -= searchBounds.baseMAlignUnit) {
+        const uint64_t curMaxBaseN = searchBounds.MaxBaseNForM(curBaseM);
+        for (uint64_t curBaseN = curMaxBaseN; curBaseN >= 1 && curBaseN <= curMaxBaseN;
+             curBaseN -= searchBounds.baseNAlignUnit) {
             double curCubeBoundParam = (1.0 / curBaseM) + (1.0 / curBaseN);
             double curBalanceRate = GetBalanceRateWithTail(curBaseM, curBaseN);
             // 当前最优解满足负载均衡阈值时，本轮解集无法在计算访存拿到收益时过滤本轮解集
@@ -265,6 +276,18 @@ ge::graphStatus WeightQuantBatchMatmulV2TilingASW::CalRebalanceBlock()
             }
         }
     }
+}
+
+ge::graphStatus WeightQuantBatchMatmulV2TilingASW::CalRebalanceBlock()
+{
+    RebalanceSearchBounds searchBounds;
+    if (!CalRebalanceBoundParams(searchBounds)) {
+        return ge::GRAPH_FAILED;
+    }
+    SearchRebalanceBaseBlock(searchBounds);
+    const uint64_t mSize = matmulInfoPtr_->mSize;
+    const uint64_t nSize = matmulInfoPtr_->nSize;
+    const uint64_t batchNum = matmulInfoPtr_->batchY;
     runInfo_.baseM = std::min(ops::CeilAlign(mSize, static_cast<uint64_t>(CUBE_BLOCK)), runInfo_.baseM);
     runInfo_.baseN = std::min(ops::CeilAlign(nSize, static_cast<uint64_t>(CUBE_BLOCK)), runInfo_.baseN);
     CalBaseK();

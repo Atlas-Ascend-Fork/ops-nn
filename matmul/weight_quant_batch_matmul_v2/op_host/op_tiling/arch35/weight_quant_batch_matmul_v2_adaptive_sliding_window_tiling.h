@@ -113,6 +113,19 @@ protected:
     ASWRunInfo runInfo_;
 
 private:
+    struct RebalanceSearchBounds {
+        uint64_t baseMNBufferLimit = 0;
+        uint64_t baseMAlignUnit = 0;
+        uint64_t baseNAlignUnit = 0;
+        uint64_t maxBaseM = 0;
+        uint64_t maxBaseN = 0;
+
+        uint64_t MaxBaseNForM(uint64_t baseM) const;
+    };
+
+    bool CalRebalanceBoundParams(RebalanceSearchBounds& searchBounds);
+    void SearchRebalanceBaseBlock(const RebalanceSearchBounds& searchBounds);
+
     OptimizationAlgorithmSubCategory algorithmSubCategory_ = OptimizationAlgorithmSubCategory::ASW;
     Mte2Configuration mte2Config_ = Mte2Configuration::MTE2_INNER_SIZE_512_BUF_NUM_2;
 

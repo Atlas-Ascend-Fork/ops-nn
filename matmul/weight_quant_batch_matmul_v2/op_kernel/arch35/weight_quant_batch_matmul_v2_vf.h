@@ -338,98 +338,98 @@ __aicore__ inline void AntiquantW8PerGroupNK(ParamsW8NK<XType>& param)
     }
 }
 
-template <typename XType, typename WType, bool hasAntiquantOffset>
-__aicore__ inline void AntiquantPerGroupKN(ParamsKN<XType>& param)
+template <typename WType>
+__aicore__ inline void LoadGroupWeight(Reg::RegTensor<typename RegTensorActualT<WType>::T>& weightIn,
+                                       __local_mem__ int8_t* weightInAddr, Reg::AddrReg& addRegWeight)
 {
+    if constexpr (AscendC::IsSameType<WType, int8_t>::value) {
+        Reg::DataCopy<typename RegTensorActualT<WType>::T, Reg::LoadDist::DIST_UNPACK_B8>(
+            weightIn, (__local_mem__ typename RegTensorActualT<WType>::T*)(weightInAddr), addRegWeight);
+    } else {
+        Reg::DataCopy<typename RegTensorActualT<WType>::T, Reg::LoadDist::DIST_UNPACK4_B8>(
+            weightIn, (__local_mem__ typename RegTensorActualT<WType>::T*)(weightInAddr), addRegWeight);
+    }
+}
+
+template <typename XType, typename WType, bool hasAntiquantOffset>
+__aicore__ inline void DequantGroupWeight(Reg::RegTensor<XType>& weightOut,
+                                          Reg::RegTensor<typename RegTensorActualT<WType>::T>& weightIn,
+                                          Reg::RegTensor<XType>& offset, Reg::RegTensor<XType>& scale,
+                                          Reg::MaskReg& maskWeight)
+{
+    using Packed = typename RegTensorActualT<WType>::T;
+    if constexpr (AscendC::IsSameType<WType, int8_t>::value) {
+        if constexpr (AscendC::IsSameType<XType, half>::value) {
+            Reg::Cast<XType, Packed, castTraitNorm>(weightOut, weightIn, maskWeight);
+        } else {
+            Reg::RegTensor<half> weightF16;
+            Reg::Cast<half, Packed, castTraitNorm>(weightF16, weightIn, maskWeight);
+            Reg::Cast<XType, half, castTraitF162Bf16>(weightOut, weightF16, maskWeight);
+        }
+    } else {
+        Reg::Cast<XType, Packed, castTraitNorm>(weightOut, weightIn, maskWeight);
+    }
+    if constexpr (hasAntiquantOffset) {
+        Reg::Add(weightOut, weightOut, offset, maskWeight);
+    }
+    Reg::Mul(weightOut, weightOut, scale, maskWeight);
+}
+
+template <typename XType, typename WType>
+struct GroupDequantRegisters {
     Reg::RegTensor<XType> offset;
     Reg::RegTensor<XType> scale;
     Reg::RegTensor<typename RegTensorActualT<WType>::T> weightIn;
     Reg::RegTensor<XType> weightOut;
-    Reg::MaskReg maskWeight = Reg::CreateMask<XType, Reg::MaskPattern::ALL>();
+    Reg::MaskReg maskWeight;
+};
+
+template <typename XType, typename WType, bool hasAntiquantOffset, bool tail>
+__aicore__ inline void DequantKnGroup(ParamsKN<XType>& param, uint16_t nIdx, uint16_t groupIdx,
+                                      GroupDequantRegisters<XType, WType>& regs)
+{
+    using Packed = typename RegTensorActualT<WType>::T;
+    Reg::AddrReg addRegScale;
+    if constexpr (tail) {
+        addRegScale = Reg::CreateAddrReg<XType>(nIdx, param.vfElemB16);
+    } else {
+        addRegScale = Reg::CreateAddrReg<XType>(nIdx, param.vfElemB16, groupIdx, param.nBubXTypeAlign);
+    }
+    if constexpr (hasAntiquantOffset) {
+        Reg::DataCopy<XType, Reg::LoadDist::DIST_NORM>(regs.offset, tail ? param.offsetTailAddr : param.offsetBaseAddr,
+                                                       addRegScale);
+    }
+    Reg::DataCopy<XType, Reg::LoadDist::DIST_NORM>(regs.scale, tail ? param.scaleTailAddr : param.scaleBaseAddr,
+                                                   addRegScale);
+    const uint16_t groupKSize = static_cast<uint16_t>(tail ? param.groupTail : param.groupSize);
+    for (uint16_t kIdx = 0; kIdx < groupKSize; ++kIdx) {
+        if constexpr (tail) {
+            Reg::AddrReg addRegWeight = Reg::CreateAddrReg<Packed>(nIdx, param.wNStride, kIdx, param.wKStride);
+            LoadGroupWeight<WType>(regs.weightIn, param.weightInGroupTailAddr, addRegWeight);
+        } else {
+            Reg::AddrReg addRegWeight = Reg::CreateAddrReg<Packed>(nIdx, param.wNStride, groupIdx, param.wGroupStride,
+                                                                   kIdx, param.wKStride);
+            LoadGroupWeight<WType>(regs.weightIn, param.weightInBaseAddr, addRegWeight);
+        }
+        DequantGroupWeight<XType, WType, hasAntiquantOffset>(regs.weightOut, regs.weightIn, regs.offset, regs.scale,
+                                                             regs.maskWeight);
+        Reg::DataCopy<XType, Reg::DataCopyMode::DATA_BLOCK_COPY, Reg::PostLiteral::POST_MODE_UPDATE>(
+            param.weightOutBaseAddr, regs.weightOut, param.dataBlockStride, param.repeatStride, regs.maskWeight);
+    }
+}
+
+template <typename XType, typename WType, bool hasAntiquantOffset>
+__aicore__ inline void AntiquantPerGroupKN(ParamsKN<XType>& param)
+{
+    GroupDequantRegisters<XType, WType> regs;
+    regs.maskWeight = Reg::CreateMask<XType, Reg::MaskPattern::ALL>();
     uint32_t maskWeightValue = param.nBubXTypeAlign;
-
     for (uint16_t nIdx = 0; nIdx < static_cast<uint16_t>(param.nLoop); ++nIdx) {
-        maskWeight = Reg::UpdateMask<XType>(maskWeightValue);
-        for (uint16_t gIdx = 0; gIdx < static_cast<uint16_t>(param.groupNum); ++gIdx) {
-            Reg::AddrReg addRegScale = Reg::CreateAddrReg<XType>(nIdx, param.vfElemB16, gIdx, param.nBubXTypeAlign);
-            if constexpr (hasAntiquantOffset) {
-                Reg::DataCopy<XType, Reg::LoadDist::DIST_NORM>(offset, param.offsetBaseAddr, addRegScale);
-            }
-            Reg::DataCopy<XType, Reg::LoadDist::DIST_NORM>(scale, param.scaleBaseAddr, addRegScale);
-
-            for (uint16_t kIdx = 0; kIdx < static_cast<uint16_t>(param.groupSize); ++kIdx) {
-                if constexpr (AscendC::IsSameType<WType, int8_t>::value) {
-                    Reg::AddrReg addRegWeight = Reg::CreateAddrReg<typename RegTensorActualT<WType>::T>(
-                        nIdx, param.wNStride, gIdx, param.wGroupStride, kIdx, param.wKStride);
-                    Reg::DataCopy<typename RegTensorActualT<WType>::T, Reg::LoadDist::DIST_UNPACK_B8>(
-                        weightIn, (__local_mem__ typename RegTensorActualT<WType>::T*)(param.weightInBaseAddr),
-                        addRegWeight);
-                    if constexpr (AscendC::IsSameType<XType, half>::value) {
-                        Reg::Cast<XType, typename RegTensorActualT<WType>::T, castTraitNorm>(weightOut, weightIn,
-                                                                                             maskWeight);
-                    } else {
-                        Reg::RegTensor<half> weightF16;
-                        Reg::Cast<half, typename RegTensorActualT<WType>::T, castTraitNorm>(weightF16, weightIn,
-                                                                                            maskWeight);
-                        Reg::Cast<XType, half, castTraitF162Bf16>(weightOut, weightF16, maskWeight);
-                    }
-                } else {
-                    Reg::AddrReg addRegWeight = Reg::CreateAddrReg<typename RegTensorActualT<WType>::T>(
-                        nIdx, param.wNStride, gIdx, param.wGroupStride, kIdx, param.wKStride);
-                    Reg::DataCopy<typename RegTensorActualT<WType>::T, Reg::LoadDist::DIST_UNPACK4_B8>(
-                        weightIn, (__local_mem__ typename RegTensorActualT<WType>::T*)(param.weightInBaseAddr),
-                        addRegWeight);
-                    Reg::Cast<XType, typename RegTensorActualT<WType>::T, castTraitNorm>(weightOut, weightIn,
-                                                                                         maskWeight);
-                }
-
-                if constexpr (hasAntiquantOffset) {
-                    Reg::Add(weightOut, weightOut, offset, maskWeight);
-                }
-                Reg::Mul(weightOut, weightOut, scale, maskWeight);
-                Reg::DataCopy<XType, Reg::DataCopyMode::DATA_BLOCK_COPY, Reg::PostLiteral::POST_MODE_UPDATE>(
-                    param.weightOutBaseAddr, weightOut, param.dataBlockStride, param.repeatStride, maskWeight);
-            }
+        regs.maskWeight = Reg::UpdateMask<XType>(maskWeightValue);
+        for (uint16_t groupIdx = 0; groupIdx < static_cast<uint16_t>(param.groupNum); ++groupIdx) {
+            DequantKnGroup<XType, WType, hasAntiquantOffset, false>(param, nIdx, groupIdx, regs);
         }
-
-        // 处理groupTail部分
-        Reg::AddrReg addRegScaleTail = Reg::CreateAddrReg<XType>(nIdx, param.vfElemB16);
-        if constexpr (hasAntiquantOffset) {
-            Reg::DataCopy<XType, Reg::LoadDist::DIST_NORM>(offset, param.offsetTailAddr, addRegScaleTail);
-        }
-        Reg::DataCopy<XType, Reg::LoadDist::DIST_NORM>(scale, param.scaleTailAddr, addRegScaleTail);
-
-        for (uint16_t kIdx = 0; kIdx < static_cast<uint16_t>(param.groupTail); ++kIdx) {
-            if constexpr (AscendC::IsSameType<WType, int8_t>::value) {
-                Reg::AddrReg addRegWeightTail = Reg::CreateAddrReg<typename RegTensorActualT<WType>::T>(
-                    nIdx, param.wNStride, kIdx, param.wKStride);
-                Reg::DataCopy<typename RegTensorActualT<WType>::T, Reg::LoadDist::DIST_UNPACK_B8>(
-                    weightIn, (__local_mem__ typename RegTensorActualT<WType>::T*)(param.weightInGroupTailAddr),
-                    addRegWeightTail);
-                if constexpr (AscendC::IsSameType<XType, half>::value) {
-                    Reg::Cast<XType, typename RegTensorActualT<WType>::T, castTraitNorm>(weightOut, weightIn,
-                                                                                         maskWeight);
-                } else {
-                    Reg::RegTensor<half> weightF16Tail;
-                    Reg::Cast<half, typename RegTensorActualT<WType>::T, castTraitNorm>(weightF16Tail, weightIn,
-                                                                                        maskWeight);
-                    Reg::Cast<XType, half, castTraitF162Bf16>(weightOut, weightF16Tail, maskWeight);
-                }
-            } else {
-                Reg::AddrReg addRegWeightTail = Reg::CreateAddrReg<typename RegTensorActualT<WType>::T>(
-                    nIdx, param.wNStride, kIdx, param.wKStride);
-                Reg::DataCopy<typename RegTensorActualT<WType>::T, Reg::LoadDist::DIST_UNPACK4_B8>(
-                    weightIn, (__local_mem__ typename RegTensorActualT<WType>::T*)(param.weightInGroupTailAddr),
-                    addRegWeightTail);
-                Reg::Cast<XType, typename RegTensorActualT<WType>::T, castTraitNorm>(weightOut, weightIn, maskWeight);
-            }
-            if constexpr (hasAntiquantOffset) {
-                Reg::Add(weightOut, weightOut, offset, maskWeight);
-            }
-            Reg::Mul(weightOut, weightOut, scale, maskWeight);
-            Reg::DataCopy<XType, Reg::DataCopyMode::DATA_BLOCK_COPY, Reg::PostLiteral::POST_MODE_UPDATE>(
-                param.weightOutBaseAddr, weightOut, param.dataBlockStride, param.repeatStride, maskWeight);
-        }
+        DequantKnGroup<XType, WType, hasAntiquantOffset, true>(param, nIdx, 0, regs);
         param.weightOutBaseAddr += param.weightOutStride;
     }
 }
@@ -744,98 +744,56 @@ __aicore__ inline void AntiquantW4Pergroup256NK(ParamsGroupSize128And256<XType, 
     }
 }
 
+// 主组沿用循环索引的 uint16_t，尾组沿用 mainGroupNum 的 uint64_t。
+template <typename XType, typename WType, bool hasAntiquantOffset, bool tailInGroup, bool lastGroup,
+          typename GroupIndex>
+__aicore__ inline void DequantGt128Group(ParamsGroupSizeGt128<XType, WType>& p, uint16_t nBubIdx, GroupIndex groupIdx,
+                                         GroupDequantRegisters<XType, WType>& regs, Reg::MaskReg& maskTail)
+{
+    using Packed = typename RegTensorActualT<WType>::T;
+    if constexpr (hasAntiquantOffset) {
+        Reg::DataCopy<XType, Reg::LoadDist::DIST_BRC_B16>(regs.offset,
+                                                          p.offsetBaseAddr + nBubIdx * p.groupNumBub + groupIdx);
+    }
+    Reg::DataCopy<XType, Reg::LoadDist::DIST_BRC_B16>(regs.scale, p.scaleBaseAddr + nBubIdx * p.groupNumBub + groupIdx);
+
+    auto& weightOutAddr = lastGroup ? p.weightOutBaseAddr1 : p.weightOutBaseAddr0;
+    const uint32_t numVLInGroup = lastGroup ? p.numVLInRemainGroup : p.numVLInGroup;
+    for (uint16_t vlIdx = 0; vlIdx < static_cast<uint16_t>(numVLInGroup); ++vlIdx) {
+        Reg::DataCopy<Packed, Reg::LoadDist::DIST_UNPACK4_B8>(
+            regs.weightIn, (__local_mem__ Packed*)(p.weightInBaseAddr + nBubIdx * p.innerExtend +
+                                                   groupIdx * p.groupSizeInByte + vlIdx * p.vlB4SizeInByte));
+        DequantGroupWeight<XType, WType, hasAntiquantOffset>(regs.weightOut, regs.weightIn, regs.offset, regs.scale,
+                                                             regs.maskWeight);
+        Reg::DataCopy<XType, Reg::DataCopyMode::DATA_BLOCK_COPY, Reg::PostLiteral::POST_MODE_UPDATE>(
+            weightOutAddr, regs.weightOut, p.dataBlockStride, p.repeatStride0, regs.maskWeight);
+    }
+    if constexpr (tailInGroup) {
+        Reg::DataCopy<Packed, Reg::LoadDist::DIST_UNPACK4_B8>(
+            regs.weightIn, (__local_mem__ Packed*)(p.weightInBaseAddr + nBubIdx * p.innerExtend +
+                                                   groupIdx * p.groupSizeInByte + numVLInGroup * p.vlB4SizeInByte));
+        DequantGroupWeight<XType, WType, hasAntiquantOffset>(regs.weightOut, regs.weightIn, regs.offset, regs.scale,
+                                                             maskTail);
+        Reg::DataCopy<XType, Reg::DataCopyMode::DATA_BLOCK_COPY, Reg::PostLiteral::POST_MODE_UPDATE>(
+            weightOutAddr, regs.weightOut, p.dataBlockStride, lastGroup ? 0 : p.repeatStride1, maskTail);
+    }
+}
+
 template <typename XType, typename WType, bool hasAntiquantOffset, bool tailInMainGroup, bool tailInTailGroup>
 __aicore__ inline void AntiquantW4PergroupGt128NKCase1(ParamsGroupSizeGt128<XType, WType>& p)
 {
-    static constexpr Reg::CastTrait castTrait = {Reg::RegLayout::ZERO, Reg::SatMode::UNKNOWN,
-                                                 Reg::MaskMergeMode::ZEROING, AscendC::RoundMode::UNKNOWN};
-
-    Reg::RegTensor<XType> offset;
-    Reg::RegTensor<XType> scale;
-    Reg::RegTensor<typename RegTensorActualT<WType>::T> weightB4;
-    Reg::RegTensor<XType> weightB16;
-    Reg::MaskReg maskAll = Reg::CreateMask<XType, Reg::MaskPattern::ALL>();
+    GroupDequantRegisters<XType, WType> regs;
+    regs.maskWeight = Reg::CreateMask<XType, Reg::MaskPattern::ALL>();
     Reg::MaskReg maskGrpMod128 = Reg::UpdateMask<XType>(p.resGrpMod128);
     Reg::MaskReg maskRemainGrpMod128 = Reg::UpdateMask<XType>(p.resRemainGrpMod128);
-
     for (uint16_t nBubIdx = 0; nBubIdx < static_cast<uint16_t>(p.bubNLen); ++nBubIdx) {
         for (uint16_t groupIdx = 0; groupIdx < static_cast<uint16_t>(p.mainGroupNum); ++groupIdx) {
-            if constexpr (hasAntiquantOffset) {
-                Reg::DataCopy<XType, Reg::LoadDist::DIST_BRC_B16>(
-                    offset, p.offsetBaseAddr + nBubIdx * p.groupNumBub + groupIdx);
-            }
-            Reg::DataCopy<XType, Reg::LoadDist::DIST_BRC_B16>(scale,
-                                                              p.scaleBaseAddr + nBubIdx * p.groupNumBub + groupIdx);
-            // 处理一个 group_size 中 128 对齐部分
-            for (uint16_t vlIdx = 0; vlIdx < static_cast<uint16_t>(p.numVLInGroup); ++vlIdx) {
-                Reg::DataCopy<typename RegTensorActualT<WType>::T, Reg::LoadDist::DIST_UNPACK4_B8>(
-                    weightB4,
-                    (__local_mem__ typename RegTensorActualT<WType>::T*)(p.weightInBaseAddr + nBubIdx * p.innerExtend +
-                                                                         groupIdx * p.groupSizeInByte +
-                                                                         vlIdx * p.vlB4SizeInByte));
-                Reg::Cast<XType, typename RegTensorActualT<WType>::T, castTrait>(weightB16, weightB4, maskAll);
-                if constexpr (hasAntiquantOffset) {
-                    Reg::Add(weightB16, weightB16, offset, maskAll);
-                }
-                Reg::Mul(weightB16, weightB16, scale, maskAll);
-                Reg::DataCopy<XType, Reg::DataCopyMode::DATA_BLOCK_COPY, Reg::PostLiteral::POST_MODE_UPDATE>(
-                    p.weightOutBaseAddr0, weightB16, p.dataBlockStride, p.repeatStride0, maskAll);
-            }
-            // 处理一个 group_size 相对于 128 的尾块
-            if constexpr (tailInMainGroup) {
-                Reg::DataCopy<typename RegTensorActualT<WType>::T, Reg::LoadDist::DIST_UNPACK4_B8>(
-                    weightB4,
-                    (__local_mem__ typename RegTensorActualT<WType>::T*)(p.weightInBaseAddr + nBubIdx * p.innerExtend +
-                                                                         groupIdx * p.groupSizeInByte +
-                                                                         p.numVLInGroup * p.vlB4SizeInByte));
-                Reg::Cast<XType, typename RegTensorActualT<WType>::T, castTrait>(weightB16, weightB4, maskGrpMod128);
-                if constexpr (hasAntiquantOffset) {
-                    Reg::Add(weightB16, weightB16, offset, maskGrpMod128);
-                }
-                Reg::Mul(weightB16, weightB16, scale, maskGrpMod128);
-                Reg::DataCopy<XType, Reg::DataCopyMode::DATA_BLOCK_COPY, Reg::PostLiteral::POST_MODE_UPDATE>(
-                    p.weightOutBaseAddr0, weightB16, p.dataBlockStride, p.repeatStride1, maskGrpMod128);
-            }
+            DequantGt128Group<XType, WType, hasAntiquantOffset, tailInMainGroup, false>(p, nBubIdx, groupIdx, regs,
+                                                                                        maskGrpMod128);
         }
-        // 处理 bubKLen 相对于 group_size 的尾块
         for (uint16_t tailGroup = 0; tailGroup < static_cast<uint16_t>(p.tailGroupInBubKLen); ++tailGroup) {
-            if constexpr (hasAntiquantOffset) {
-                Reg::DataCopy<XType, Reg::LoadDist::DIST_BRC_B16>(
-                    offset, p.offsetBaseAddr + nBubIdx * p.groupNumBub + p.mainGroupNum);
-            }
-            Reg::DataCopy<XType, Reg::LoadDist::DIST_BRC_B16>(
-                scale, p.scaleBaseAddr + nBubIdx * p.groupNumBub + p.mainGroupNum);
-            // 处理 bubKLen 相对于 group_size 的尾块中 128 对齐部分
-            for (uint16_t vlIdx = 0; vlIdx < static_cast<uint16_t>(p.numVLInRemainGroup); ++vlIdx) {
-                Reg::DataCopy<typename RegTensorActualT<WType>::T, Reg::LoadDist::DIST_UNPACK4_B8>(
-                    weightB4,
-                    (__local_mem__ typename RegTensorActualT<WType>::T*)(p.weightInBaseAddr + nBubIdx * p.innerExtend +
-                                                                         p.mainGroupNum * p.groupSizeInByte +
-                                                                         vlIdx * p.vlB4SizeInByte));
-                Reg::Cast<XType, typename RegTensorActualT<WType>::T, castTrait>(weightB16, weightB4, maskAll);
-                if constexpr (hasAntiquantOffset) {
-                    Reg::Add(weightB16, weightB16, offset, maskAll);
-                }
-                Reg::Mul(weightB16, weightB16, scale, maskAll);
-                Reg::DataCopy<XType, Reg::DataCopyMode::DATA_BLOCK_COPY, Reg::PostLiteral::POST_MODE_UPDATE>(
-                    p.weightOutBaseAddr1, weightB16, p.dataBlockStride, p.repeatStride0, maskAll);
-            }
-            // 处理一个不完整的 group 相对于 128 的尾块
-            if constexpr (tailInTailGroup) {
-                Reg::DataCopy<typename RegTensorActualT<WType>::T, Reg::LoadDist::DIST_UNPACK4_B8>(
-                    weightB4,
-                    (__local_mem__ typename RegTensorActualT<WType>::T*)(p.weightInBaseAddr + nBubIdx * p.innerExtend +
-                                                                         p.mainGroupNum * p.groupSizeInByte +
-                                                                         p.numVLInRemainGroup * p.vlB4SizeInByte));
-                Reg::Cast<XType, typename RegTensorActualT<WType>::T, castTrait>(weightB16, weightB4,
-                                                                                 maskRemainGrpMod128);
-                if constexpr (hasAntiquantOffset) {
-                    Reg::Add(weightB16, weightB16, offset, maskRemainGrpMod128);
-                }
-                Reg::Mul(weightB16, weightB16, scale, maskRemainGrpMod128);
-                Reg::DataCopy<XType, Reg::DataCopyMode::DATA_BLOCK_COPY, Reg::PostLiteral::POST_MODE_UPDATE>(
-                    p.weightOutBaseAddr1, weightB16, p.dataBlockStride, 0, maskRemainGrpMod128);
-            }
+            DequantGt128Group<XType, WType, hasAntiquantOffset, tailInTailGroup, true>(p, nBubIdx, p.mainGroupNum, regs,
+                                                                                       maskRemainGrpMod128);
         }
         // 校正从 reg 到 ub 的搬出地址，递增 C0 (32 Byte) 大小的地址
         p.weightOutBaseAddr0 = p.oriWeightOutBaseAddr0 + 16 * (nBubIdx + 1);
@@ -895,102 +853,103 @@ __aicore__ inline void AntiquantW4PergroupGt128NKCase2(ParamsGroupSizeGt128<XTyp
     }
 }
 
+// 奇偶组共用权重寄存器和 Cast 全掩码，分别使用各自的偏移、缩放和写回掩码。
+template <typename XType, typename WType, bool hasAntiquantOffset>
+struct Group32Pair {
+    using Packed = typename RegTensorActualT<WType>::T;
+    const ParamsGroupSize32OddNK<XType>& groupParams;
+    uint16_t groupIdx;
+    uint16_t nIdx;
+    Reg::RegTensor<Packed>& weightB4;
+    Reg::RegTensor<XType>& weightB16;
+    Reg::MaskReg& maskAll;
+
+    template <bool even>
+    __aicore__ inline void LoadScale(Reg::RegTensor<XType>& offset, Reg::RegTensor<XType>& scale,
+                                     Reg::AddrReg& addRegScale) const
+    {
+        if constexpr (hasAntiquantOffset) {
+            Reg::DataCopy<XType, Reg::LoadDist::DIST_BRC_B16>(
+                offset, even ? groupParams.offsetEvenAddr : groupParams.offsetOddAddr, addRegScale);
+        }
+        Reg::DataCopy<XType, Reg::LoadDist::DIST_BRC_B16>(
+            scale, even ? groupParams.scaleEvenAddr : groupParams.scaleOddAddr, addRegScale);
+    }
+
+    __aicore__ inline void DequantAndStore(__local_mem__ XType*& weightOutAddr, Reg::RegTensor<XType>& offset,
+                                           Reg::RegTensor<XType>& scale, Reg::MaskReg& maskWeight) const
+    {
+        // 转换覆盖整个寄存器，反量化和写回只处理当前组的有效元素。
+        Reg::Cast<XType, Packed, castTraitNorm>(weightB16, weightB4, maskAll);
+        if constexpr (hasAntiquantOffset) {
+            Reg::Add(weightB16, weightB16, offset, maskWeight);
+        }
+        Reg::Mul(weightB16, weightB16, scale, maskWeight);
+        Reg::DataCopy<XType, Reg::DataCopyMode::DATA_BLOCK_COPY, Reg::PostLiteral::POST_MODE_UPDATE>(
+            weightOutAddr, weightB16, groupParams.dataBlockStride, groupParams.repeatStride, maskWeight);
+    }
+
+    template <bool even, bool useVag = true>
+    __aicore__ inline void DequantGroup32NK(__local_mem__ XType*& weightOutAddr, Reg::RegTensor<XType>& offset,
+                                            Reg::RegTensor<XType>& scale, Reg::MaskReg& maskWeight) const
+    {
+        const uint16_t groupVLNum = static_cast<uint16_t>(even ? groupParams.evenGroupVLNum :
+                                                                 groupParams.oddGroupVLNum);
+        uint32_t maskWeightValue = even ? groupParams.maskWeightEven : groupParams.maskWeightOdd;
+        auto weightInAddr = even ? groupParams.weightInEvenAddr : groupParams.weightInOddAddr;
+        for (uint16_t vlIdx = 0; vlIdx < groupVLNum; ++vlIdx) {
+            if constexpr (useVag) {
+                Reg::AddrReg addRegWeight = Reg::CreateAddrReg<Packed>(groupIdx, groupParams.weightGroupPairStride,
+                                                                       nIdx, groupParams.weightNStride, vlIdx,
+                                                                       groupParams.weightVLStride);
+                LoadGroupWeight<WType>(weightB4, weightInAddr, addRegWeight);
+            } else {
+                Reg::DataCopy<Packed, Reg::LoadDist::DIST_UNPACK4_B8>(
+                    weightB4, (__local_mem__ Packed*)(weightInAddr + groupIdx * groupParams.weightGroupPairStride +
+                                                      nIdx * groupParams.weightNStride));
+            }
+            maskWeight = Reg::UpdateMask<XType>(maskWeightValue);
+            DequantAndStore(weightOutAddr, offset, scale, maskWeight);
+        }
+    }
+};
+
 template <typename XType, typename WType, bool hasAntiquantOffset, bool reusePrevGroup, bool crossBorder, bool useVag>
 __aicore__ inline void AntiquantW4Pergroup32OddNK(ParamsGroupSize32OddNK<XType>& p)
 {
-    static constexpr Reg::CastTrait castTrait = {Reg::RegLayout::ZERO, Reg::SatMode::UNKNOWN,
-                                                 Reg::MaskMergeMode::ZEROING, AscendC::RoundMode::UNKNOWN};
+    using Packed = typename RegTensorActualT<WType>::T;
     Reg::RegTensor<XType> offsetOdd;
     Reg::RegTensor<XType> scaleOdd;
     Reg::RegTensor<XType> offsetEven;
     Reg::RegTensor<XType> scaleEven;
-    Reg::RegTensor<typename RegTensorActualT<WType>::T> weightB4;
+    Reg::RegTensor<Packed> weightB4;
     Reg::RegTensor<XType> weightB16;
     Reg::MaskReg maskAll = Reg::CreateMask<XType, Reg::MaskPattern::ALL>();
     Reg::MaskReg maskWeightBorder = Reg::CreateMask<XType, Reg::MaskPattern::Q>();
     // 生成跨group计算时的mask，低32位为0，高96位为1
     Reg::MaskNot(maskWeightBorder, maskWeightBorder, maskAll);
-
-    uint32_t maskWeightOddValue;
-    uint32_t maskWeightEvenValue;
     Reg::MaskReg maskWeightOdd;
     Reg::MaskReg maskWeightEven;
 
     for (uint16_t groupIdx = 0; groupIdx < static_cast<uint16_t>(p.groupPairNum); ++groupIdx) {
         for (uint16_t nIdx = 0; nIdx < static_cast<uint16_t>(p.bubNLen); ++nIdx) {
-            // odd group part
             Reg::AddrReg addRegScale = Reg::CreateAddrReg<XType>(groupIdx, p.scaleGroupPairStride, nIdx,
                                                                  p.scaleNStride);
-            Reg::AddrReg addRegWeightBorder = Reg::CreateAddrReg<typename RegTensorActualT<WType>::T>(
-                groupIdx, p.weightGroupPairStride, nIdx, p.weightNStride);
-            if constexpr (hasAntiquantOffset) {
-                Reg::DataCopy<XType, Reg::LoadDist::DIST_BRC_B16>(offsetOdd, p.offsetOddAddr, addRegScale);
-            }
-            Reg::DataCopy<XType, Reg::LoadDist::DIST_BRC_B16>(scaleOdd, p.scaleOddAddr, addRegScale);
-            maskWeightOddValue = p.maskWeightOdd;
-
-            for (uint16_t oddIdx = 0; oddIdx < static_cast<uint16_t>(p.oddGroupVLNum); ++oddIdx) {
-                Reg::AddrReg addRegWeight = Reg::CreateAddrReg<typename RegTensorActualT<WType>::T>(
-                    groupIdx, p.weightGroupPairStride, nIdx, p.weightNStride, oddIdx, p.weightVLStride);
-                Reg::DataCopy<typename RegTensorActualT<WType>::T, Reg::LoadDist::DIST_UNPACK4_B8>(
-                    weightB4, (__local_mem__ typename RegTensorActualT<WType>::T*)(p.weightInOddAddr), addRegWeight);
-                maskWeightOdd = Reg::UpdateMask<XType>(maskWeightOddValue);
-                Reg::Cast<XType, typename RegTensorActualT<WType>::T, castTrait>(weightB16, weightB4, maskAll);
-                if constexpr (hasAntiquantOffset) {
-                    Reg::Add(weightB16, weightB16, offsetOdd, maskWeightOdd);
-                }
-                Reg::Mul(weightB16, weightB16, scaleOdd, maskWeightOdd);
-                Reg::DataCopy<XType, Reg::DataCopyMode::DATA_BLOCK_COPY, Reg::PostLiteral::POST_MODE_UPDATE>(
-                    p.weightOutOddAddr, weightB16, p.dataBlockStride, p.repeatStride, maskWeightOdd);
-            }
+            Reg::AddrReg addRegWeightBorder = Reg::CreateAddrReg<Packed>(groupIdx, p.weightGroupPairStride, nIdx,
+                                                                         p.weightNStride);
+            const Group32Pair<XType, WType, hasAntiquantOffset> pair{p, groupIdx, nIdx, weightB4, weightB16, maskAll};
+            pair.template LoadScale<false>(offsetOdd, scaleOdd, addRegScale);
+            pair.template DequantGroup32NK<false>(p.weightOutOddAddr, offsetOdd, scaleOdd, maskWeightOdd);
             p.weightOutOddAddr -= p.offsetNWeightOutOdd;
 
-            // cross border part
             if constexpr (crossBorder) {
-                if constexpr (hasAntiquantOffset) {
-                    Reg::DataCopy<XType, Reg::LoadDist::DIST_BRC_B16>(offsetEven, p.offsetEvenAddr, addRegScale);
-                }
-                Reg::DataCopy<XType, Reg::LoadDist::DIST_BRC_B16>(scaleEven, p.scaleEvenAddr, addRegScale);
-
+                pair.template LoadScale<true>(offsetEven, scaleEven, addRegScale);
                 if constexpr (!reusePrevGroup) {
-                    Reg::DataCopy<typename RegTensorActualT<WType>::T, Reg::LoadDist::DIST_UNPACK4_B8>(
-                        weightB4, (__local_mem__ typename RegTensorActualT<WType>::T*)(p.weightInBorderAddr),
-                        addRegWeightBorder);
+                    LoadGroupWeight<WType>(weightB4, p.weightInBorderAddr, addRegWeightBorder);
                 }
-                Reg::Cast<XType, typename RegTensorActualT<WType>::T, castTrait>(weightB16, weightB4, maskAll);
-                if constexpr (hasAntiquantOffset) {
-                    Reg::Add(weightB16, weightB16, offsetEven, maskWeightBorder);
-                }
-                Reg::Mul(weightB16, weightB16, scaleEven, maskWeightBorder);
-                Reg::DataCopy<XType, Reg::DataCopyMode::DATA_BLOCK_COPY, Reg::PostLiteral::POST_MODE_UPDATE>(
-                    p.weightOutBorderAddr, weightB16, p.dataBlockStride, p.repeatStride, maskWeightBorder);
-
-                // even group part
-                maskWeightEvenValue = p.maskWeightEven;
-                for (uint16_t evenIdx = 0; evenIdx < static_cast<uint16_t>(p.evenGroupVLNum); ++evenIdx) {
-                    if constexpr (useVag) {
-                        Reg::AddrReg addRegWeight = Reg::CreateAddrReg<typename RegTensorActualT<WType>::T>(
-                            groupIdx, p.weightGroupPairStride, nIdx, p.weightNStride, evenIdx, p.weightVLStride);
-                        Reg::DataCopy<typename RegTensorActualT<WType>::T, Reg::LoadDist::DIST_UNPACK4_B8>(
-                            weightB4, (__local_mem__ typename RegTensorActualT<WType>::T*)(p.weightInEvenAddr),
-                            addRegWeight);
-                    } else {
-                        Reg::DataCopy<typename RegTensorActualT<WType>::T, Reg::LoadDist::DIST_UNPACK4_B8>(
-                            weightB4,
-                            (__local_mem__ typename RegTensorActualT<WType>::T*)(p.weightInEvenAddr +
-                                                                                 groupIdx * p.weightGroupPairStride +
-                                                                                 nIdx * p.weightNStride));
-                    }
-
-                    maskWeightEven = Reg::UpdateMask<XType>(maskWeightEvenValue);
-                    Reg::Cast<XType, typename RegTensorActualT<WType>::T, castTrait>(weightB16, weightB4, maskAll);
-                    if constexpr (hasAntiquantOffset) {
-                        Reg::Add(weightB16, weightB16, offsetEven, maskWeightEven);
-                    }
-                    Reg::Mul(weightB16, weightB16, scaleEven, maskWeightEven);
-                    Reg::DataCopy<XType, Reg::DataCopyMode::DATA_BLOCK_COPY, Reg::PostLiteral::POST_MODE_UPDATE>(
-                        p.weightOutEvenAddr, weightB16, p.dataBlockStride, p.repeatStride, maskWeightEven);
-                }
+                pair.DequantAndStore(p.weightOutBorderAddr, offsetEven, scaleEven, maskWeightBorder);
+                pair.template DequantGroup32NK<true, useVag>(p.weightOutEvenAddr, offsetEven, scaleEven,
+                                                             maskWeightEven);
                 p.weightOutBorderAddr -= p.offsetNWeightOutBorder;
                 p.weightOutEvenAddr -= p.offsetNWeightOutEven;
             }

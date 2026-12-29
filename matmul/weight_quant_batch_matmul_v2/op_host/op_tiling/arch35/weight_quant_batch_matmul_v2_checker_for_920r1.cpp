@@ -102,64 +102,35 @@ bool CheckBiasDtype(gert::TilingContext* context, WeightQuantBatchMatmulInfo inp
     return true;
 }
 
-/*
-The function is check the dtype limit:
-    1. Input x dtype should be fp16/bf16, weight should be int8/int4
-    2. Output dtype should be same with x dtype without quant
-    3. antiquant scale dtype should be uint64 when weight's dtype is int8
-    4. antiquant scale dtype should be same with x when weight's dtype is int4
-    4. ouput dtype should be same with x dtype
-*/
-bool WeightQuantBatchMatmulV2CheckerFor920R1::CheckDtype()
+bool WeightQuantBatchMatmulV2CheckerFor920R1::CheckAntiquantScaleDtype()
 {
-    OP_TILING_CHECK(inputParams_.aDtype != ge::DT_FLOAT16 && inputParams_.aDtype != ge::DT_BF16,
-                    OP_LOGE_FOR_INVALID_DTYPE(inputParams_.opName, "x",
-                                              ge::TypeUtils::DataTypeToSerialString(inputParams_.aDtype).c_str(),
-                                              "FLOAT16 or BF16"),
-                    return false);
-
-    OP_TILING_CHECK(inputParams_.bDtype != ge::DT_FLOAT8_E4M3FN && inputParams_.bDtype != ge::DT_INT8 &&
-                        inputParams_.bDtype != ge::DT_INT4 && inputParams_.bDtype != ge::DT_FLOAT4_E2M1 &&
-                        inputParams_.bDtype != Ops::NN::DT_HIFLOAT4 && inputParams_.bDtype != ge::DT_HIFLOAT8,
-                    OP_LOGE_FOR_INVALID_DTYPE(inputParams_.opName, "weight",
-                                              ge::TypeUtils::DataTypeToSerialString(inputParams_.bDtype).c_str(),
-                                              "INT8, FLOAT8_E4M3FN, HIFLOAT8, INT4, FLOAT4_E2M1 or HIFLOAT4"),
-                    return false);
-
-    if (inputParams_.antiQuantType == QuantType::PER_GROUP) {
-        OP_TILING_CHECK(
-            inputParams_.antiQuantScaleDtype != inputParams_.aDtype,
-            OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
-                inputParams_.opName, "antiquantScale",
-                ge::TypeUtils::DataTypeToSerialString(inputParams_.antiQuantScaleDtype).c_str(),
-                "When the quantization mode is per-group, the dtype of antiquantScale must equal the dtype of x"),
-            return false);
-    } else if (inputParams_.antiQuantType == QuantType::PER_CHANNEL ||
-               inputParams_.antiQuantType == QuantType::PER_TENSOR) {
-        // 这里FLOAT8_E4M3FN是支持antiquantScale是UINT64的，避免误伤
-        bool w8Nd = inputParams_.bFormat == ge::Format::FORMAT_ND &&
-                    (inputParams_.bDtype == ge::DT_INT8 || inputParams_.bDtype == ge::DT_HIFLOAT8 ||
-                     (inputParams_.bDtype == ge::DT_FLOAT8_E4M3FN &&
-                      inputParams_.antiQuantScaleDtype != ge::DT_UINT64));
-        bool w4Nz = inputParams_.bFormat == ge::Format::FORMAT_FRACTAL_NZ && inputParams_.bDtype == ge::DT_INT4 &&
-                    !inputParams_.transB;
-        if (w4Nz || w8Nd) {
-            OP_TILING_CHECK(
-                inputParams_.antiQuantScaleDtype != inputParams_.aDtype,
-                OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
-                    inputParams_.opName, "antiquantScale",
-                    ge::TypeUtils::DataTypeToSerialString(inputParams_.antiQuantScaleDtype).c_str(),
-                    "When the dtype of weight is INT8, HIFLOAT8 or FLOAT8_E4M3FN with ND format, or INT4 with "
-                    "non-transposed NZ format, the dtype of antiquantScale must equal the dtype of x"),
-                return false);
-        } else {
-            OP_TILING_CHECK(
-                inputParams_.antiQuantScaleDtype != ge::DT_UINT64,
-                OP_LOGE_FOR_INVALID_DTYPE(
-                    inputParams_.opName, "antiquantScale",
-                    ge::TypeUtils::DataTypeToSerialString(inputParams_.antiQuantScaleDtype).c_str(), "UINT64"),
-                return false);
-        }
+    const bool perGroup = inputParams_.antiQuantType == QuantType::PER_GROUP;
+    const bool perChannelOrTensor = inputParams_.antiQuantType == QuantType::PER_CHANNEL ||
+                                    inputParams_.antiQuantType == QuantType::PER_TENSOR;
+    // FLOAT8_E4M3FN also accepts UINT64 scales in per-channel and per-tensor modes.
+    const bool w8Nd = inputParams_.bFormat == ge::Format::FORMAT_ND &&
+                      (inputParams_.bDtype == ge::DT_INT8 || inputParams_.bDtype == ge::DT_HIFLOAT8 ||
+                       (inputParams_.bDtype == ge::DT_FLOAT8_E4M3FN &&
+                        inputParams_.antiQuantScaleDtype != ge::DT_UINT64));
+    const bool w4Nz = inputParams_.bFormat == ge::Format::FORMAT_FRACTAL_NZ && inputParams_.bDtype == ge::DT_INT4 &&
+                      !inputParams_.transB;
+    if (perGroup || (perChannelOrTensor && (w4Nz || w8Nd))) {
+        const char* reason =
+            perGroup ?
+                "When the quantization mode is per-group, the dtype of antiquantScale must equal the dtype of x" :
+                "When the dtype of weight is INT8, HIFLOAT8 or FLOAT8_E4M3FN with ND format, or INT4 with "
+                "non-transposed NZ format, the dtype of antiquantScale must equal the dtype of x";
+        OP_TILING_CHECK(inputParams_.antiQuantScaleDtype != inputParams_.aDtype,
+                        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
+                            inputParams_.opName, "antiquantScale",
+                            ge::TypeUtils::DataTypeToSerialString(inputParams_.antiQuantScaleDtype).c_str(), reason),
+                        return false);
+    } else if (perChannelOrTensor) {
+        OP_TILING_CHECK(inputParams_.antiQuantScaleDtype != ge::DT_UINT64,
+                        OP_LOGE_FOR_INVALID_DTYPE(
+                            inputParams_.opName, "antiquantScale",
+                            ge::TypeUtils::DataTypeToSerialString(inputParams_.antiQuantScaleDtype).c_str(), "UINT64"),
+                        return false);
     } else if (isA16HiF4_) {
         OP_TILING_CHECK(
             inputParams_.antiQuantScaleDtype != Ops::NN::DT_HIFLOAT4_SCALE,
@@ -178,6 +149,27 @@ bool WeightQuantBatchMatmulV2CheckerFor920R1::CheckDtype()
                 "When the quantization mode is MX FP4, the dtype of weight must be FLOAT4_E2M1 and the dtype of "
                 "antiquantScale must be FLOAT8_E8M0"),
             return false);
+    }
+    return true;
+}
+
+bool WeightQuantBatchMatmulV2CheckerFor920R1::CheckDtype()
+{
+    OP_TILING_CHECK(inputParams_.aDtype != ge::DT_FLOAT16 && inputParams_.aDtype != ge::DT_BF16,
+                    OP_LOGE_FOR_INVALID_DTYPE(inputParams_.opName, "x",
+                                              ge::TypeUtils::DataTypeToSerialString(inputParams_.aDtype).c_str(),
+                                              "FLOAT16 or BF16"),
+                    return false);
+
+    OP_TILING_CHECK(inputParams_.bDtype != ge::DT_FLOAT8_E4M3FN && inputParams_.bDtype != ge::DT_INT8 &&
+                        inputParams_.bDtype != ge::DT_INT4 && inputParams_.bDtype != ge::DT_FLOAT4_E2M1 &&
+                        inputParams_.bDtype != Ops::NN::DT_HIFLOAT4 && inputParams_.bDtype != ge::DT_HIFLOAT8,
+                    OP_LOGE_FOR_INVALID_DTYPE(inputParams_.opName, "weight",
+                                              ge::TypeUtils::DataTypeToSerialString(inputParams_.bDtype).c_str(),
+                                              "INT8, FLOAT8_E4M3FN, HIFLOAT8, INT4, FLOAT4_E2M1 or HIFLOAT4"),
+                    return false);
+    if (!CheckAntiquantScaleDtype()) {
+        return false;
     }
     auto antiQuantOffsetDesc = context_->GetOptionalInputDesc(ANTIQUANT_OFFSET_INDEX);
     if (antiQuantOffsetDesc != nullptr) {
@@ -683,7 +675,21 @@ bool WeightQuantBatchMatmulV2CheckerFor920R1::CheckAntiQuantShape(const gert::St
     return CheckAntiQuantScaleAndOffsetShape(expectShape, antiQuantScaleShape, antiQuantOffsetShape);
 }
 
-bool WeightQuantBatchMatmulV2CheckerFor920R1::CheckShapeAdvanced()
+bool WeightQuantBatchMatmulV2CheckerFor920R1::CheckKNAlignment(uint64_t alignment, const char* reason,
+                                                               bool checkK) const
+{
+    OP_TILING_CHECK(inputParams_.nSize % alignment != 0 || (checkK && inputParams_.kSize % alignment != 0),
+                    OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+                        inputParams_.opName, "x, weight",
+                        Ops::NN::FormatString("%llu, %llu", static_cast<unsigned long long>(inputParams_.kSize),
+                                              static_cast<unsigned long long>(inputParams_.nSize))
+                            .c_str(),
+                        reason),
+                    return false);
+    return true;
+}
+
+bool WeightQuantBatchMatmulV2CheckerFor920R1::CheckAlignmentAndGroupSize()
 {
     // INT4 NZ C016 非转置分组量化沿 N 打包，每字节两个值，K 可为奇数。
     const bool isInt4C016PerG = isA16W4C016PerG_ && inputParams_.bDtype == ge::DT_INT4 &&
@@ -691,26 +697,14 @@ bool WeightQuantBatchMatmulV2CheckerFor920R1::CheckShapeAdvanced()
     if ((inputParams_.bDtype == ge::DT_INT4 && (inputParams_.antiQuantType == QuantType::PER_CHANNEL ||
                                                 inputParams_.antiQuantType == QuantType::PER_TENSOR)) ||
         isA16W4C016PerG_) {
-        OP_TILING_CHECK(inputParams_.nSize % 2 != 0 || (!isInt4C016PerG && inputParams_.kSize % 2 != 0),
-                        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
-                            inputParams_.opName, "x, weight",
-                            Ops::NN::FormatString("%llu, %llu", static_cast<unsigned long long>(inputParams_.kSize),
-                                                  static_cast<unsigned long long>(inputParams_.nSize))
-                                .c_str(),
-                            isInt4C016PerG ? "the N dimension must be divisible by 2" :
-                                             "the K and N dimensions must be divisible by 2"),
-                        return false);
-    } else if (inputParams_.bDtype == ge::DT_FLOAT4_E2M1) {
-        OP_TILING_CHECK(
-            // 64对齐
-            !isA16MxFp4_ && (inputParams_.nSize % 64 != 0 || inputParams_.kSize % 64 != 0),
-            OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
-                inputParams_.opName, "x, weight",
-                Ops::NN::FormatString("%llu, %llu", static_cast<unsigned long long>(inputParams_.kSize),
-                                      static_cast<unsigned long long>(inputParams_.nSize))
-                    .c_str(),
-                "the K and N dimensions must be divisible by 64"),
-            return false);
+        const char* reason = isInt4C016PerG ? "the N dimension must be divisible by 2" :
+                                              "the K and N dimensions must be divisible by 2";
+        if (!CheckKNAlignment(2, reason, !isInt4C016PerG)) {
+            return false;
+        }
+    } else if (inputParams_.bDtype == ge::DT_FLOAT4_E2M1 && !isA16MxFp4_ &&
+               !CheckKNAlignment(64, "the K and N dimensions must be divisible by 64")) {
+        return false;
     }
 
     // INT4 和 INT8 NZ C016 分组量化仅需满足下方通用的 groupSize 校验。
@@ -726,45 +720,34 @@ bool WeightQuantBatchMatmulV2CheckerFor920R1::CheckShapeAdvanced()
         (inputParams_.bDtype == ge::DT_FLOAT8_E4M3FN &&
          (inputParams_.bFormat != ge::FORMAT_ND || inputParams_.groupSize != 0 ||
           inputParams_.antiQuantScaleDtype != inputParams_.aDtype))) {
-        OP_TILING_CHECK(
-            // 32 对齐
-            inputParams_.nSize % 32 != 0 || inputParams_.kSize % 32 != 0,
-            OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
-                inputParams_.opName, "x, weight",
-                Ops::NN::FormatString("%llu, %llu", static_cast<unsigned long long>(inputParams_.kSize),
-                                      static_cast<unsigned long long>(inputParams_.nSize))
-                    .c_str(),
-                "the K and N dimensions must be divisible by 32"),
-            return false);
+        return CheckKNAlignment(32, "the K and N dimensions must be divisible by 32");
     }
+    return true;
+}
 
+bool WeightQuantBatchMatmulV2CheckerFor920R1::CheckShapeAdvanced()
+{
+    if (!CheckAlignmentAndGroupSize()) {
+        return false;
+    }
     bool w4NzNoTrans = inputParams_.bFormat == ge::Format::FORMAT_FRACTAL_NZ && inputParams_.bDtype == ge::DT_INT4 &&
                        !inputParams_.transB;
-    if ((inputParams_.bFormat == ge::Format::FORMAT_ND &&
-         (inputParams_.bDtype == ge::DT_INT4 || inputParams_.bDtype == ge::DT_FLOAT8_E4M3FN ||
-          inputParams_.bDtype == ge::DT_INT8 || inputParams_.bDtype == ge::DT_HIFLOAT8) &&
-         (inputParams_.antiQuantType == QuantType::PER_CHANNEL ||
-          inputParams_.antiQuantType == QuantType::PER_TENSOR)) ||
-        isA16W4C016PerG_ || (inputParams_.bDtype == ge::DT_INT8 && isNZC016_) || w4NzNoTrans) {
-        // A16W4/A16Fp8 PerChannel/PerTensor ND 和 A16W4/A16W8 PerGroup NZ C016 支持 n、k 大于 65535
-        OP_TILING_CHECK(inputParams_.kSize > MAX_INT32 || inputParams_.nSize > MAX_INT32,
-                        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
-                            inputParams_.opName, "x, weight",
-                            Ops::NN::FormatString("%llu, %llu", static_cast<unsigned long long>(inputParams_.kSize),
-                                                  static_cast<unsigned long long>(inputParams_.nSize))
-                                .c_str(),
-                            "the K and N dimensions must each be at most 2147483647"),
-                        return false);
-    } else {
-        OP_TILING_CHECK(inputParams_.kSize > MAX_SHAPE_DIM || inputParams_.nSize > MAX_SHAPE_DIM,
-                        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
-                            inputParams_.opName, "x, weight",
-                            Ops::NN::FormatString("%llu, %llu", static_cast<unsigned long long>(inputParams_.kSize),
-                                                  static_cast<unsigned long long>(inputParams_.nSize))
-                                .c_str(),
-                            "the K and N dimensions must each be at most 65535"),
-                        return false);
-    }
+    const bool supportsLargeKN = (inputParams_.bFormat == ge::Format::FORMAT_ND &&
+                                  (inputParams_.bDtype == ge::DT_INT4 || inputParams_.bDtype == ge::DT_FLOAT8_E4M3FN ||
+                                   inputParams_.bDtype == ge::DT_INT8 || inputParams_.bDtype == ge::DT_HIFLOAT8) &&
+                                  (inputParams_.antiQuantType == QuantType::PER_CHANNEL ||
+                                   inputParams_.antiQuantType == QuantType::PER_TENSOR)) ||
+                                 isA16W4C016PerG_ || (inputParams_.bDtype == ge::DT_INT8 && isNZC016_) || w4NzNoTrans;
+    const uint64_t knLimit = supportsLargeKN ? MAX_INT32 : MAX_SHAPE_DIM;
+    OP_TILING_CHECK(inputParams_.kSize > knLimit || inputParams_.nSize > knLimit,
+                    OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+                        inputParams_.opName, "x, weight",
+                        Ops::NN::FormatString("%llu, %llu", static_cast<unsigned long long>(inputParams_.kSize),
+                                              static_cast<unsigned long long>(inputParams_.nSize))
+                            .c_str(),
+                        supportsLargeKN ? "the K and N dimensions must each be at most 2147483647" :
+                                          "the K and N dimensions must each be at most 65535"),
+                    return false);
     uint64_t batchMax = inputParams_.transA ? MAX_SHAPE_DIM : MAX_INT32;
     OP_TILING_CHECK(
         inputParams_.mSize > batchMax,

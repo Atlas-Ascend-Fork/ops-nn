@@ -1148,44 +1148,54 @@ static inline bool CheckA8W4FloatQuantType(const aclTensor* x1, const aclTensor*
     return true;
 }
 
-static aclnnStatus PreMatmulCalcProcess(TupleInput& inputTensors, TupleQuant& quantTensors, TupleAttr& boolsTrans,
-                                        const aclTensor* out, bool& isA8W4, aclOpExecutor* executor)
+static bool CollapseBroadcastBatchIfNeeded(const aclTensor*& inputTensor, const aclTensor* otherInputTensor,
+                                           const aclTensor*& inputScale, const aclTensor* out, aclOpExecutor* executor)
+{
+    Ops::NN::QuantMatmulBatchShapes shapes;
+    if (!Ops::NN::NeedCollapseQuantMatmulBroadcastBatch(inputTensor, otherInputTensor, inputScale, out, shapes)) {
+        return true;
+    }
+    return Ops::NN::CollapseQuantMatmulBroadcastBatch(inputTensor, inputScale, shapes, executor);
+}
+
+static bool MakeInputScalesContiguous(const TupleInput& inputTensors, TupleQuant& quantTensors, bool x1ViewTransposed,
+                                      bool& tempTransposeValue, aclOpExecutor* executor)
 {
     auto& x1 = std::get<INDEX_X1_IN_INPUT_TUPLE>(inputTensors);
     auto& x2 = std::get<INDEX_X2_IN_INPUT_TUPLE>(inputTensors);
     auto& x1Scale = std::get<INDEX_X1_SCALE_IN_QUANT_TUPLE>(quantTensors);
     auto& x2Scale = std::get<INDEX_X2_SCALE_IN_QUANT_TUPLE>(quantTensors);
+    const bool useMxScale = IsHifp4(x1, x2) || (IsMicroScaling(x1Scale, x2Scale) &&
+                                                (IsFp4Input(x1, x2) || IsFp8Input(x1, x2) || isA8W4Float(x1, x2)));
+    if (useMxScale) {
+        // x1 has already been normalized, whereas WeightNZCaseProcess handles x2 below.
+        OP_CHECK(MxScaleContiguousProcess(x1Scale, x1ViewTransposed, executor),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "Failed to prepare x1Scale."), return false);
+        OP_CHECK(MxScaleContiguousProcess(x2Scale, IsTransposeLastTwoDims(x2), executor),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "Failed to prepare x2Scale."), return false);
+    } else {
+        OP_CHECK(TensorContiguousProcess(x1Scale, tempTransposeValue, executor),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                                        "Check TensorContiguousProcess(x1Scale, tempTransposeValue, executor) failed."),
+                 return false);
+        OP_CHECK(TensorContiguousProcess(x2Scale, tempTransposeValue, executor),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                                        "Check TensorContiguousProcess(x2Scale, tempTransposeValue, executor) failed."),
+                 return false);
+    }
+    return true;
+}
+
+static aclnnStatus CheckAndNormalizeMatmulInputLayouts(TupleInput& inputTensors, TupleQuant& quantTensors,
+                                                       TupleAttr& boolsTrans, aclOpExecutor* executor)
+{
+    auto& x1 = std::get<INDEX_X1_IN_INPUT_TUPLE>(inputTensors);
+    auto& x2 = std::get<INDEX_X2_IN_INPUT_TUPLE>(inputTensors);
     auto& x2Offset = std::get<INDEX_X2_OFFSET_IN_QUANT_TUPLE>(quantTensors);
     auto& yScale = std::get<INDEX_Y_SCALE_IN_QUANT_TUPLE>(quantTensors);
     auto& bias = std::get<INDEX_BIAS_IN_QUANT_TUPLE>(quantTensors);
-    int64_t groupSize = std::get<INDEX_GROUP_SIZE_IN_QUANT_TUPLE>(quantTensors);
     bool& transposeX1 = std::get<INDEX_X1_IN_INPUT_TUPLE>(boolsTrans);
     bool& transposeX2 = std::get<INDEX_X2_IN_INPUT_TUPLE>(boolsTrans);
-
-    OP_CHECK(executor != nullptr,
-             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_CREATE_EXECUTOR, "Check executor != nullptr failed."),
-             return ACLNN_ERR_INNER_CREATE_EXECUTOR);
-    auto existenceRet = CheckInputExistence(inputTensors, quantTensors, out, isA8W4);
-    OP_CHECK(existenceRet == ACLNN_SUCCESS,
-             OP_LOGE_WITHOUT_REPORT(existenceRet, "Check existenceRet == ACLNN_SUCCESS failed."), return existenceRet);
-
-    Ops::NN::QuantMatmulBatchShapes shapes;
-    if (Ops::NN::NeedCollapseQuantMatmulBroadcastBatch(x1, x2, x1Scale, out, shapes)) {
-        OP_CHECK(Ops::NN::CollapseQuantMatmulBroadcastBatch(x1, x1Scale, shapes, executor),
-                 OP_LOGE_WITHOUT_REPORT(
-                     ACLNN_ERR_INNER_NULLPTR,
-                     "Check Ops::NN::CollapseQuantMatmulBroadcastBatch(x1, x1Scale, shapes, executor) failed in %s.",
-                     __func__),
-                 return ACLNN_ERR_INNER_NULLPTR);
-    }
-    if (Ops::NN::NeedCollapseQuantMatmulBroadcastBatch(x2, x1, x2Scale, out, shapes)) {
-        OP_CHECK(Ops::NN::CollapseQuantMatmulBroadcastBatch(x2, x2Scale, shapes, executor),
-                 OP_LOGE_WITHOUT_REPORT(
-                     ACLNN_ERR_INNER_NULLPTR,
-                     "Check Ops::NN::CollapseQuantMatmulBroadcastBatch(x2, x2Scale, shapes, executor) failed in %s.",
-                     __func__),
-                 return ACLNN_ERR_INNER_NULLPTR);
-    }
 
     bool tempTransposeValue = false;
     const bool originalTransposeX1 = transposeX1;
@@ -1193,25 +1203,9 @@ static aclnnStatus PreMatmulCalcProcess(TupleInput& inputTensors, TupleQuant& qu
              OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
                                     "Check TensorContiguousProcess(x1, transposeX1, executor) failed."),
              return ACLNN_ERR_INNER_NULLPTR);
-    const bool useMxScale = IsHifp4(x1, x2) || (IsMicroScaling(x1Scale, x2Scale) &&
-                                                (IsFp4Input(x1, x2) || IsFp8Input(x1, x2) || isA8W4Float(x1, x2)));
-    if (useMxScale) {
-        // x1 has already been normalized, whereas WeightNZCaseProcess handles x2 below.
-        OP_CHECK(MxScaleContiguousProcess(x1Scale, originalTransposeX1 != transposeX1, executor),
-                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "Failed to prepare x1Scale."),
-                 return ACLNN_ERR_INNER_NULLPTR);
-        OP_CHECK(MxScaleContiguousProcess(x2Scale, IsTransposeLastTwoDims(x2), executor),
-                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "Failed to prepare x2Scale."),
-                 return ACLNN_ERR_INNER_NULLPTR);
-    } else {
-        OP_CHECK(TensorContiguousProcess(x1Scale, tempTransposeValue, executor),
-                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
-                                        "Check TensorContiguousProcess(x1Scale, tempTransposeValue, executor) failed."),
-                 return ACLNN_ERR_INNER_NULLPTR);
-        OP_CHECK(TensorContiguousProcess(x2Scale, tempTransposeValue, executor),
-                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
-                                        "Check TensorContiguousProcess(x2Scale, tempTransposeValue, executor) failed."),
-                 return ACLNN_ERR_INNER_NULLPTR);
+    if (!MakeInputScalesContiguous(inputTensors, quantTensors, originalTransposeX1 != transposeX1, tempTransposeValue,
+                                   executor)) {
+        return ACLNN_ERR_INNER_NULLPTR;
     }
     OP_CHECK(TensorContiguousProcess(bias, tempTransposeValue, executor),
              OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
@@ -1229,6 +1223,17 @@ static aclnnStatus PreMatmulCalcProcess(TupleInput& inputTensors, TupleQuant& qu
     }
     auto ret = WeightNZCaseProcess(x2, transposeX2, executor);
     OP_CHECK(ret == ACLNN_SUCCESS, OP_LOGE_WITHOUT_REPORT(ret, "Check ret == ACLNN_SUCCESS failed."), return ret);
+    return ACLNN_SUCCESS;
+}
+
+static aclnnStatus CheckMatmulInputDimsAndAttrs(TupleInput& inputTensors, TupleQuant& quantTensors,
+                                                const TupleAttr& boolsTrans, const aclTensor* out, bool isA8W4)
+{
+    auto& x1 = std::get<INDEX_X1_IN_INPUT_TUPLE>(inputTensors);
+    auto& x2 = std::get<INDEX_X2_IN_INPUT_TUPLE>(inputTensors);
+    auto& x1Scale = std::get<INDEX_X1_SCALE_IN_QUANT_TUPLE>(quantTensors);
+    auto& x2Scale = std::get<INDEX_X2_SCALE_IN_QUANT_TUPLE>(quantTensors);
+    int64_t groupSize = std::get<INDEX_GROUP_SIZE_IN_QUANT_TUPLE>(quantTensors);
     if (isA8W4) {
         bool isA8W4INT = isA8W4Int(x1, x2);
         OP_CHECK(CheckA8W4FloatQuantType(x1, x2, x1Scale, x2Scale),
@@ -1249,6 +1254,45 @@ static aclnnStatus PreMatmulCalcProcess(TupleInput& inputTensors, TupleQuant& qu
                  OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
                                         "Check CheckDimRange(inputTensors, quantTensors, out) failed."),
                  return ACLNN_ERR_PARAM_INVALID);
+    }
+    return ACLNN_SUCCESS;
+}
+
+static aclnnStatus PreMatmulCalcProcess(TupleInput& inputTensors, TupleQuant& quantTensors, TupleAttr& boolsTrans,
+                                        const aclTensor* out, bool& isA8W4, aclOpExecutor* executor)
+{
+    auto& x1 = std::get<INDEX_X1_IN_INPUT_TUPLE>(inputTensors);
+    auto& x2 = std::get<INDEX_X2_IN_INPUT_TUPLE>(inputTensors);
+    auto& x1Scale = std::get<INDEX_X1_SCALE_IN_QUANT_TUPLE>(quantTensors);
+    auto& x2Scale = std::get<INDEX_X2_SCALE_IN_QUANT_TUPLE>(quantTensors);
+    OP_CHECK(executor != nullptr,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_CREATE_EXECUTOR, "Check executor != nullptr failed."),
+             return ACLNN_ERR_INNER_CREATE_EXECUTOR);
+    auto existenceRet = CheckInputExistence(inputTensors, quantTensors, out, isA8W4);
+    OP_CHECK(existenceRet == ACLNN_SUCCESS,
+             OP_LOGE_WITHOUT_REPORT(existenceRet, "Check existenceRet == ACLNN_SUCCESS failed."), return existenceRet);
+
+    OP_CHECK(
+        CollapseBroadcastBatchIfNeeded(x1, x2, x1Scale, out, executor),
+        OP_LOGE_WITHOUT_REPORT(
+            ACLNN_ERR_INNER_NULLPTR,
+            "Check Ops::NN::CollapseQuantMatmulBroadcastBatch(x1, x1Scale, shapes, executor) failed in %s.", __func__),
+        return ACLNN_ERR_INNER_NULLPTR);
+    // The second check must see the folded x1 shape.
+    OP_CHECK(
+        CollapseBroadcastBatchIfNeeded(x2, x1, x2Scale, out, executor),
+        OP_LOGE_WITHOUT_REPORT(
+            ACLNN_ERR_INNER_NULLPTR,
+            "Check Ops::NN::CollapseQuantMatmulBroadcastBatch(x2, x2Scale, shapes, executor) failed in %s.", __func__),
+        return ACLNN_ERR_INNER_NULLPTR);
+
+    auto ret = CheckAndNormalizeMatmulInputLayouts(inputTensors, quantTensors, boolsTrans, executor);
+    if (ret != ACLNN_SUCCESS) {
+        return ret;
+    }
+    ret = CheckMatmulInputDimsAndAttrs(inputTensors, quantTensors, boolsTrans, out, isA8W4);
+    if (ret != ACLNN_SUCCESS) {
+        return ret;
     }
     ret = A4W4CaseProcess(x1, x2, executor);
     OP_CHECK(ret == ACLNN_SUCCESS, OP_LOGE_WITHOUT_REPORT(ret, "Check ret == ACLNN_SUCCESS failed."), return ret);

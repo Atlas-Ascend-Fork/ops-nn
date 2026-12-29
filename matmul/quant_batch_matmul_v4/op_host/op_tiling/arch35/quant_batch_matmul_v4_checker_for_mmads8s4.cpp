@@ -213,12 +213,24 @@ bool QuantBatchMatmulV4Checker4MmadS8S4::CheckDtypesInRange() const
                                               ge::TypeUtils::DataTypeToSerialString(inputParams_.cDtype).c_str(),
                                               "The dtype of y must be INT8 or FLOAT16"),
         return false);
-    // x1Offset不存在
-    OP_TILING_CHECK((context_->GetOptionalInputDesc(X1_OFFSET_INDEX_V4) != nullptr &&
-                     context_->GetOptionalInputShape(X1_OFFSET_INDEX_V4) != nullptr),
-                    OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(inputParams_.opName, "x1Offset", "not null",
-                                                          "the value of x1Offset must be null"),
-                    return false);
+    return CheckOptionalQuantInputs() && CheckX2TableDtypes();
+}
+
+bool QuantBatchMatmulV4Checker4MmadS8S4::CheckInputAbsent(size_t index, const char* name) const
+{
+    OP_TILING_CHECK(
+        context_->GetOptionalInputDesc(index) != nullptr && context_->GetOptionalInputShape(index) != nullptr,
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(inputParams_.opName, name, "not null",
+                                              Ops::NN::FormatString("the value of %s must be null", name).c_str()),
+        return false);
+    return true;
+}
+
+bool QuantBatchMatmulV4Checker4MmadS8S4::CheckOptionalQuantInputs() const
+{
+    if (!CheckInputAbsent(X1_OFFSET_INDEX_V4, "x1Offset")) {
+        return false;
+    }
     // x2Offset可取FLOAT
     auto offsetDesc = context_->GetOptionalInputDesc(GetOffsetIdx());
     OP_TILING_CHECK(
@@ -228,12 +240,9 @@ bool QuantBatchMatmulV4Checker4MmadS8S4::CheckDtypesInRange() const
                                               ge::TypeUtils::DataTypeToSerialString(offsetDesc->GetDataType()).c_str(),
                                               "The dtype of x2Offset must be FLOAT"),
         return false);
-    // yOffset不存在
-    OP_TILING_CHECK((context_->GetOptionalInputDesc(Y_OFFSET_INDEX_V4) != nullptr &&
-                     context_->GetOptionalInputShape(Y_OFFSET_INDEX_V4) != nullptr),
-                    OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(inputParams_.opName, "yOffset", "not null",
-                                                          "the value of yOffset must be null"),
-                    return false);
+    if (!CheckInputAbsent(Y_OFFSET_INDEX_V4, "yOffset")) {
+        return false;
+    }
     // x2Scale可取UINT64, INT64
     OP_TILING_CHECK(
         context_->GetOptionalInputDesc(GetScaleIdx()) != nullptr &&
@@ -251,18 +260,11 @@ bool QuantBatchMatmulV4Checker4MmadS8S4::CheckDtypesInRange() const
                                               ge::TypeUtils::DataTypeToSerialString(inputParams_.biasDtype).c_str(),
                                               "The dtype of bias must be INT32"),
         return false);
-    // x1Scale不存在
-    OP_TILING_CHECK((context_->GetOptionalInputDesc(GetPertokenIdx()) != nullptr &&
-                     context_->GetOptionalInputShape(GetPertokenIdx()) != nullptr),
-                    OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(inputParams_.opName, "x1Scale", "not null",
-                                                          "the value of x1Scale must be null"),
-                    return false);
-    // yScale不存在
-    OP_TILING_CHECK((context_->GetOptionalInputDesc(Y_SCALE_INDEX_V4) != nullptr &&
-                     context_->GetOptionalInputShape(Y_SCALE_INDEX_V4) != nullptr),
-                    OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(inputParams_.opName, "yScale", "not null",
-                                                          "the value of yScale must be null"),
-                    return false);
+    return CheckInputAbsent(GetPertokenIdx(), "x1Scale") && CheckInputAbsent(Y_SCALE_INDEX_V4, "yScale");
+}
+
+bool QuantBatchMatmulV4Checker4MmadS8S4::CheckX2TableDtypes() const
+{
     if (inputParams_.isLut) {
         // LUT场景，x2 UINT1/INT2对应x2Table INT4, x2 INT4对应x2Table INT8
         OP_TILING_CHECK((inputParams_.bDtype == ge::DT_INT2 || inputParams_.bDtype == ge::DT_UINT1) &&

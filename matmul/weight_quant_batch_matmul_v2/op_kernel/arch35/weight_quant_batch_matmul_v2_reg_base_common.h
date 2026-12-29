@@ -425,6 +425,12 @@ public:
     __local_mem__ xType* weightOutUbAddr1_;
 
 protected:
+    __aicore__ inline void InitQuadBl1Layout();
+    __aicore__ inline void InitContiguousL1Layout();
+
+    __aicore__ inline void ComputeNzGroups(int32_t bubKLen, uint16_t nbub1, uint16_t nbubAlign, uint16_t mainGroupNum,
+                                           uint16_t mainInnerNum);
+
     static constexpr uint64_t FLAG_ID_MAX = 16;
     static constexpr uint64_t L1_BUFFER_SIZE = 512 * 1024;
     static constexpr uint64_t L1_BUFFER_HALF_SIZE = 256 * 1024;
@@ -582,6 +588,97 @@ WeightQuantBatchMatmulV2RegBaseCommonKernel<xType, wType, biasType, yType, aTran
 
 TEMPLATE_CLASS_PARAMS
 __aicore__ inline void WeightQuantBatchMatmulV2RegBaseCommonKernel<
+    xType, wType, biasType, yType, aTrans, bTrans, hasAntiQuantOffset, antiQuantType, weightNz>::InitQuadBl1Layout()
+{
+    // L1 布局如下：
+    // 1) AL1 使能 4 buffer 时
+    //    L1 (0~256KB):   BL1_P0 | BL1_P2 | AL1_P1 | AL1_P3 | BIAS_P1
+    //    L1 (257~512KB): BL1_P1 | BL1_P3 | AL1_P0 | AL1_P2 | BIAS_P0
+    // 2) AL1 使能 2 buffer 时
+    //    L1 (0~256KB):   BL1_P0 | BL1_P2 | AL1_P1 | BIAS_P1
+    //    L1 (257~512KB): BL1_P1 | BL1_P3 | AL1_P0 | BIAS_P0
+    // 3) AL1 使能 1 buffer 时
+    //    L1 (0~512KB):   BL1_P0 | BL1_P2 | AL1_P0 | BL1_P1 | BL1_P3 | BIAS_P0 | BIAS_P1
+    int32_t bL1DataSizeTotal = DOUBLE_BUFFER * bL1DataSize_ * sizeof(xType);
+    if (al1pingpong_ == QUADRUPLE_BUFFER) {
+        bL1LocalBuf0_ = LocalTensor<xType>(TPosition::TSCM, 0, bL1DataSize_);
+        bL1LocalBuf2_ = LocalTensor<xType>(TPosition::TSCM, bL1DataSize_ * sizeof(xType), bL1DataSize_);
+        aL1LocalBuf0_ = LocalTensor<xType>(TPosition::TSCM, L1_BUFFER_HALF_SIZE + bL1DataSizeTotal, aL1DataSize_);
+        aL1LocalBuf2_ = LocalTensor<xType>(
+            TPosition::TSCM, L1_BUFFER_HALF_SIZE + bL1DataSizeTotal + aL1DataSize_ * sizeof(xType), aL1DataSize_);
+        aL1LocalBuf1_ = LocalTensor<xType>(TPosition::TSCM, bL1DataSizeTotal, aL1DataSize_);
+        aL1LocalBuf3_ = LocalTensor<xType>(TPosition::TSCM, bL1DataSizeTotal + aL1DataSize_ * sizeof(xType),
+                                           aL1DataSize_);
+
+        bL1LocalBuf1_ = LocalTensor<xType>(TPosition::TSCM, L1_BUFFER_HALF_SIZE, bL1DataSize_);
+        bL1LocalBuf3_ = LocalTensor<xType>(TPosition::TSCM, L1_BUFFER_HALF_SIZE + bL1DataSize_ * sizeof(xType),
+                                           bL1DataSize_);
+        InitBiasL1Buffer(L1_BUFFER_HALF_SIZE + bL1DataSizeTotal + DOUBLE_BUFFER * aL1DataSize_ * sizeof(xType),
+                         bL1DataSizeTotal + DOUBLE_BUFFER * aL1DataSize_ * sizeof(xType));
+    } else if (al1pingpong_ == 2) {
+        bL1LocalBuf0_ = LocalTensor<xType>(TPosition::TSCM, 0, bL1DataSize_);
+        bL1LocalBuf2_ = LocalTensor<xType>(TPosition::TSCM, bL1DataSize_ * sizeof(xType), bL1DataSize_);
+        aL1LocalBuf0_ = LocalTensor<xType>(TPosition::TSCM, L1_BUFFER_HALF_SIZE + bL1DataSizeTotal, aL1DataSize_);
+        aL1LocalBuf1_ = LocalTensor<xType>(TPosition::TSCM, bL1DataSizeTotal, aL1DataSize_);
+
+        bL1LocalBuf1_ = LocalTensor<xType>(TPosition::TSCM, L1_BUFFER_HALF_SIZE, bL1DataSize_);
+        bL1LocalBuf3_ = LocalTensor<xType>(TPosition::TSCM, L1_BUFFER_HALF_SIZE + bL1DataSize_ * sizeof(xType),
+                                           bL1DataSize_);
+        InitBiasL1Buffer(L1_BUFFER_HALF_SIZE + bL1DataSizeTotal + aL1DataSize_ * sizeof(xType),
+                         bL1DataSizeTotal + aL1DataSize_ * sizeof(xType));
+    } else { // al1pingpong_ == 1
+        bL1LocalBuf0_ = LocalTensor<xType>(TPosition::TSCM, 0, bL1DataSize_);
+        bL1LocalBuf2_ = LocalTensor<xType>(TPosition::TSCM, bL1DataSize_ * sizeof(xType), bL1DataSize_);
+        aL1LocalBuf0_ = LocalTensor<xType>(TPosition::TSCM, bL1DataSizeTotal, aL1DataSize_);
+        bL1LocalBuf1_ = LocalTensor<xType>(
+            TPosition::TSCM, Max(L1_BUFFER_HALF_SIZE, bL1DataSizeTotal + aL1DataSize_ * sizeof(xType)), bL1DataSize_);
+        bL1LocalBuf3_ = LocalTensor<xType>(
+            TPosition::TSCM,
+            Max(L1_BUFFER_HALF_SIZE, bL1DataSizeTotal + aL1DataSize_ * sizeof(xType)) + bL1DataSize_ * sizeof(xType),
+            bL1DataSize_);
+        InitBiasL1Buffer(Max(L1_BUFFER_HALF_SIZE, bL1DataSizeTotal + aL1DataSize_ * sizeof(xType)) + bL1DataSizeTotal,
+                         Max(L1_BUFFER_HALF_SIZE, bL1DataSizeTotal + aL1DataSize_ * sizeof(xType)) + bL1DataSizeTotal +
+                             biasL1DataSize_ * sizeof(biasType));
+    }
+}
+
+TEMPLATE_CLASS_PARAMS
+__aicore__ inline void
+WeightQuantBatchMatmulV2RegBaseCommonKernel<xType, wType, biasType, yType, aTrans, bTrans, hasAntiQuantOffset,
+                                            antiQuantType, weightNz>::InitContiguousL1Layout()
+{
+    // BL1 为 single buffer 或 double buffer (未考虑 L1 bank 冲突)
+    bL1LocalBuf0_ = LocalTensor<xType>(TPosition::TSCM, 0, bL1DataSize_);
+    if (bl1pingpong_ != 1) {
+        bL1LocalBuf1_ = LocalTensor<xType>(TPosition::TSCM, bL1DataSize_ * sizeof(xType), bL1DataSize_);
+    }
+
+    aL1LocalBuf0_ = LocalTensor<xType>(TPosition::TSCM, bl1pingpong_ * bL1DataSize_ * sizeof(xType), aL1DataSize_);
+    if constexpr (L1_4BUFFER) {
+        if (al1pingpong_ == 4) {
+            aL1LocalBuf1_ = LocalTensor<xType>(
+                TPosition::TSCM, (aL1DataSize_ + bl1pingpong_ * bL1DataSize_) * sizeof(xType), aL1DataSize_);
+            aL1LocalBuf2_ = LocalTensor<xType>(
+                TPosition::TSCM, (aL1DataSize_ * 2 + bl1pingpong_ * bL1DataSize_) * sizeof(xType), aL1DataSize_);
+            aL1LocalBuf3_ = LocalTensor<xType>(
+                TPosition::TSCM, (aL1DataSize_ * 3 + bl1pingpong_ * bL1DataSize_) * sizeof(xType), aL1DataSize_);
+        } else if (al1pingpong_ == 2) {
+            aL1LocalBuf1_ = LocalTensor<xType>(
+                TPosition::TSCM, (aL1DataSize_ + bl1pingpong_ * bL1DataSize_) * sizeof(xType), aL1DataSize_);
+        }
+    } else {
+        if (al1pingpong_ != 1) {
+            aL1LocalBuf1_ = LocalTensor<xType>(
+                TPosition::TSCM, (aL1DataSize_ + bl1pingpong_ * bL1DataSize_) * sizeof(xType), aL1DataSize_);
+        }
+    }
+    InitBiasL1Buffer((al1pingpong_ * aL1DataSize_ + bl1pingpong_ * bL1DataSize_) * sizeof(xType),
+                     (al1pingpong_ * aL1DataSize_ + bl1pingpong_ * bL1DataSize_) * sizeof(xType) +
+                         biasL1DataSize_ * sizeof(biasType));
+}
+
+TEMPLATE_CLASS_PARAMS
+__aicore__ inline void WeightQuantBatchMatmulV2RegBaseCommonKernel<
     xType, wType, biasType, yType, aTrans, bTrans, hasAntiQuantOffset, antiQuantType, weightNz>::InitL1Buffer()
 {
     // 申请 L1 Buffer 以及 B 矩阵在 UB 上的输入与输出 buffer 空间
@@ -594,109 +691,14 @@ __aicore__ inline void WeightQuantBatchMatmulV2RegBaseCommonKernel<
         return;
     }
 
-    // A16W4
-    //   BL1Pingpong 1 2 4
-    //   AL1Pingpong 1 2 4
     if constexpr (L1_4BUFFER) {
         if (bl1pingpong_ == QUADRUPLE_BUFFER) {
-            // L1 布局如下：
-            // 1) AL1 使能 4 buffer 时
-            //    L1 (0~256KB):   BL1_P0 | BL1_P2 | AL1_P1 | AL1_P3 | BIAS_P1
-            //    L1 (257~512KB): BL1_P1 | BL1_P3 | AL1_P0 | AL1_P2 | BIAS_P0
-            // 2) AL1 使能 2 buffer 时
-            //    L1 (0~256KB):   BL1_P0 | BL1_P2 | AL1_P1 | BIAS_P1
-            //    L1 (257~512KB): BL1_P1 | BL1_P3 | AL1_P0 | BIAS_P0
-            // 3) AL1 使能 1 buffer 时
-            //    L1 (0~512KB):   BL1_P0 | BL1_P2 | AL1_P0 | BL1_P1 | BL1_P3 | BIAS_P0 | BIAS_P1
-            int32_t bL1DataSizeTotal = DOUBLE_BUFFER * bL1DataSize_ * sizeof(xType);
-            if (al1pingpong_ == QUADRUPLE_BUFFER) {
-                bL1LocalBuf0_ = LocalTensor<xType>(TPosition::TSCM, 0, bL1DataSize_);
-                bL1LocalBuf2_ = LocalTensor<xType>(TPosition::TSCM, bL1DataSize_ * sizeof(xType), bL1DataSize_);
-                aL1LocalBuf0_ = LocalTensor<xType>(TPosition::TSCM, L1_BUFFER_HALF_SIZE + bL1DataSizeTotal,
-                                                   aL1DataSize_);
-                aL1LocalBuf2_ = LocalTensor<xType>(
-                    TPosition::TSCM, L1_BUFFER_HALF_SIZE + bL1DataSizeTotal + aL1DataSize_ * sizeof(xType),
-                    aL1DataSize_);
-                aL1LocalBuf1_ = LocalTensor<xType>(TPosition::TSCM, bL1DataSizeTotal, aL1DataSize_);
-                aL1LocalBuf3_ = LocalTensor<xType>(TPosition::TSCM, bL1DataSizeTotal + aL1DataSize_ * sizeof(xType),
-                                                   aL1DataSize_);
-
-                bL1LocalBuf1_ = LocalTensor<xType>(TPosition::TSCM, L1_BUFFER_HALF_SIZE, bL1DataSize_);
-                bL1LocalBuf3_ = LocalTensor<xType>(TPosition::TSCM, L1_BUFFER_HALF_SIZE + bL1DataSize_ * sizeof(xType),
-                                                   bL1DataSize_);
-                InitBiasL1Buffer(L1_BUFFER_HALF_SIZE + bL1DataSizeTotal + DOUBLE_BUFFER * aL1DataSize_ * sizeof(xType),
-                                 bL1DataSizeTotal + DOUBLE_BUFFER * aL1DataSize_ * sizeof(xType));
-            } else if (al1pingpong_ == 2) {
-                bL1LocalBuf0_ = LocalTensor<xType>(TPosition::TSCM, 0, bL1DataSize_);
-                bL1LocalBuf2_ = LocalTensor<xType>(TPosition::TSCM, bL1DataSize_ * sizeof(xType), bL1DataSize_);
-                aL1LocalBuf0_ = LocalTensor<xType>(TPosition::TSCM, L1_BUFFER_HALF_SIZE + bL1DataSizeTotal,
-                                                   aL1DataSize_);
-                aL1LocalBuf1_ = LocalTensor<xType>(TPosition::TSCM, bL1DataSizeTotal, aL1DataSize_);
-
-                bL1LocalBuf1_ = LocalTensor<xType>(TPosition::TSCM, L1_BUFFER_HALF_SIZE, bL1DataSize_);
-                bL1LocalBuf3_ = LocalTensor<xType>(TPosition::TSCM, L1_BUFFER_HALF_SIZE + bL1DataSize_ * sizeof(xType),
-                                                   bL1DataSize_);
-                InitBiasL1Buffer(L1_BUFFER_HALF_SIZE + bL1DataSizeTotal + aL1DataSize_ * sizeof(xType),
-                                 bL1DataSizeTotal + aL1DataSize_ * sizeof(xType));
-            } else { // al1pingpong_ == 1
-                bL1LocalBuf0_ = LocalTensor<xType>(TPosition::TSCM, 0, bL1DataSize_);
-                bL1LocalBuf2_ = LocalTensor<xType>(TPosition::TSCM, bL1DataSize_ * sizeof(xType), bL1DataSize_);
-                aL1LocalBuf0_ = LocalTensor<xType>(TPosition::TSCM, bL1DataSizeTotal, aL1DataSize_);
-                bL1LocalBuf1_ = LocalTensor<xType>(
-                    TPosition::TSCM, Max(L1_BUFFER_HALF_SIZE, bL1DataSizeTotal + aL1DataSize_ * sizeof(xType)),
-                    bL1DataSize_);
-                bL1LocalBuf3_ = LocalTensor<xType>(
-                    TPosition::TSCM,
-                    Max(L1_BUFFER_HALF_SIZE, bL1DataSizeTotal + aL1DataSize_ * sizeof(xType)) +
-                        bL1DataSize_ * sizeof(xType),
-                    bL1DataSize_);
-                InitBiasL1Buffer(
-                    Max(L1_BUFFER_HALF_SIZE, bL1DataSizeTotal + aL1DataSize_ * sizeof(xType)) + bL1DataSizeTotal,
-                    Max(L1_BUFFER_HALF_SIZE, bL1DataSizeTotal + aL1DataSize_ * sizeof(xType)) + bL1DataSizeTotal +
-                        biasL1DataSize_ * sizeof(biasType));
-            }
+            InitQuadBl1Layout();
         } else {
-            // BL1 为 single buffer 或 double buffer (未考虑 L1 bank 冲突)
-            bL1LocalBuf0_ = LocalTensor<xType>(TPosition::TSCM, 0, bL1DataSize_);
-            if (bl1pingpong_ != 1) {
-                bL1LocalBuf1_ = LocalTensor<xType>(TPosition::TSCM, bL1DataSize_ * sizeof(xType), bL1DataSize_);
-            }
-
-            aL1LocalBuf0_ = LocalTensor<xType>(TPosition::TSCM, bl1pingpong_ * bL1DataSize_ * sizeof(xType),
-                                               aL1DataSize_);
-            if (al1pingpong_ == 4) {
-                aL1LocalBuf1_ = LocalTensor<xType>(
-                    TPosition::TSCM, (aL1DataSize_ + bl1pingpong_ * bL1DataSize_) * sizeof(xType), aL1DataSize_);
-                aL1LocalBuf2_ = LocalTensor<xType>(
-                    TPosition::TSCM, (aL1DataSize_ * 2 + bl1pingpong_ * bL1DataSize_) * sizeof(xType), aL1DataSize_);
-                aL1LocalBuf3_ = LocalTensor<xType>(
-                    TPosition::TSCM, (aL1DataSize_ * 3 + bl1pingpong_ * bL1DataSize_) * sizeof(xType), aL1DataSize_);
-            } else if (al1pingpong_ == 2) {
-                aL1LocalBuf1_ = LocalTensor<xType>(
-                    TPosition::TSCM, (aL1DataSize_ + bl1pingpong_ * bL1DataSize_) * sizeof(xType), aL1DataSize_);
-            }
-            InitBiasL1Buffer((al1pingpong_ * aL1DataSize_ + bl1pingpong_ * bL1DataSize_) * sizeof(xType),
-                             (al1pingpong_ * aL1DataSize_ + bl1pingpong_ * bL1DataSize_) * sizeof(xType) +
-                                 biasL1DataSize_ * sizeof(biasType));
+            InitContiguousL1Layout();
         }
     } else {
-        // A16W8
-        //   BL1Pingpong 1 2
-        //   AL1Pingpong 1 2
-        // BL1 为 single buffer 或 double buffer (未考虑 L1 bank 冲突)
-        bL1LocalBuf0_ = LocalTensor<xType>(TPosition::TSCM, 0, bL1DataSize_);
-        if (bl1pingpong_ != 1) {
-            bL1LocalBuf1_ = LocalTensor<xType>(TPosition::TSCM, bL1DataSize_ * sizeof(xType), bL1DataSize_);
-        }
-
-        aL1LocalBuf0_ = LocalTensor<xType>(TPosition::TSCM, bl1pingpong_ * bL1DataSize_ * sizeof(xType), aL1DataSize_);
-        if (al1pingpong_ != 1) {
-            aL1LocalBuf1_ = LocalTensor<xType>(
-                TPosition::TSCM, (aL1DataSize_ + bl1pingpong_ * bL1DataSize_) * sizeof(xType), aL1DataSize_);
-        }
-        InitBiasL1Buffer((al1pingpong_ * aL1DataSize_ + bl1pingpong_ * bL1DataSize_) * sizeof(xType),
-                         (al1pingpong_ * aL1DataSize_ + bl1pingpong_ * bL1DataSize_) * sizeof(xType) +
-                             biasL1DataSize_ * sizeof(biasType));
+        InitContiguousL1Layout();
     }
     mmObj_.SetSubBlockIdx(0);
     mmObj_.Init(&tiling_->matmulTiling, pipe_);
@@ -936,6 +938,158 @@ __aicore__ inline void WeightQuantBatchMatmulV2RegBaseCommonKernel<
     }
 }
 
+template <typename xType, typename wType, bool hasAntiQuantOffset>
+__aicore__ inline void DequantNzWeight(RegTensor<xType>& wNzF16,
+                                       RegTensor<typename RegTensorActualT<wType>::T>& wNz4Bit,
+                                       RegTensor<xType>& offset, RegTensor<xType>& scale, MaskReg& preg)
+{
+    if constexpr (IsSameType<wType, fp4x2_e2m1_t>::value) {
+        if constexpr (!IsSameType<xType, half>::value) {
+            Reg::Cast<xType, wType, CAST_FP4_TO_BF16_TRAIT>(wNzF16, wNz4Bit, preg);
+        } else {
+            RegTensor<bfloat16_t> weightBF16Vreg0;
+            Reg::Cast<bfloat16_t, wType, CAST_FP4_TO_BF16_TRAIT>(weightBF16Vreg0, wNz4Bit, preg);
+            Reg::Cast<xType, bfloat16_t, CAST_BF16_TO_FP16_TRAIT>(wNzF16, weightBF16Vreg0, preg);
+        }
+    } else {
+        Reg::Cast<xType, int4x2_t, CAST_S4_TO_F16_TRAIT>(wNzF16, wNz4Bit, preg);
+    }
+    if constexpr (hasAntiQuantOffset) {
+        Reg::Add(wNzF16, wNzF16, offset, preg);
+    }
+    Reg::Mul(wNzF16, wNzF16, scale, preg);
+}
+
+// Packed input strides are in bytes, output and scale strides are in elements.
+struct NzWeightStrides {
+    uint32_t innerSrcExtend;
+    uint32_t innerDstExtend;
+    uint32_t groupSrcExtend;
+    uint32_t groupDstExtend;
+    uint32_t n1SrcExtend;
+    uint32_t n1DstExtend;
+    uint16_t scaleGroupStride;
+};
+
+template <typename xType>
+struct NzGroupAddresses {
+    __local_mem__ int8_t* weightInUbBaseAddr;
+    __local_mem__ xType* weightOutUbBaseAddr;
+    __local_mem__ xType* scaleBaseAddr;
+    __local_mem__ xType* offsetBaseAddr;
+};
+
+enum class NzGroupMode { ALIGNED, MAIN_WITH_TAIL, TAIL };
+
+template <typename xType, typename wType, bool hasAntiQuantOffset, NzGroupMode mode>
+__aicore__ inline void DequantNzGroup(const NzGroupAddresses<xType>& groupAddrs, const NzWeightStrides& weightStrides,
+                                      uint16_t n1Idx, uint16_t groupIdx, uint16_t innerCount)
+{
+    using Packed = typename RegTensorActualT<wType>::T;
+    RegTensor<xType> wNzF16;
+    RegTensor<xType> scale;
+    RegTensor<xType> offset;
+    RegTensor<Packed> wNz4Bit;
+    MaskReg preg = Reg::CreateMask<uint8_t, Reg::MaskPattern::ALL>();
+    if constexpr (mode == NzGroupMode::TAIL) {
+        Reg::DataCopy<xType, Reg::LoadDist::DIST_BLK>(scale, groupAddrs.scaleBaseAddr + n1Idx * BLOCK_CUBE);
+        if constexpr (hasAntiQuantOffset) {
+            Reg::DataCopy<xType, Reg::LoadDist::DIST_BLK>(offset, groupAddrs.offsetBaseAddr + n1Idx * BLOCK_CUBE);
+        }
+    } else {
+        Reg::AddrReg aregScale = Reg::CreateAddrReg<xType>(n1Idx, BLOCK_CUBE, groupIdx, weightStrides.scaleGroupStride);
+        Reg::DataCopy<xType, Reg::LoadDist::DIST_BLK>(scale, groupAddrs.scaleBaseAddr, aregScale);
+        if constexpr (hasAntiQuantOffset) {
+            Reg::DataCopy<xType, Reg::LoadDist::DIST_BLK>(offset, groupAddrs.offsetBaseAddr, aregScale);
+        }
+    }
+    for (uint16_t innerIdx = 0; innerIdx < innerCount; ++innerIdx) {
+        if constexpr (mode == NzGroupMode::ALIGNED) {
+            Reg::AddrReg aregWeightIn = Reg::CreateAddrReg<Packed>(n1Idx, weightStrides.n1SrcExtend, groupIdx,
+                                                                   weightStrides.groupSrcExtend, innerIdx,
+                                                                   weightStrides.innerSrcExtend);
+            Reg::AddrReg aregWeightOut = Reg::CreateAddrReg<xType>(n1Idx, weightStrides.n1DstExtend, groupIdx,
+                                                                   weightStrides.groupDstExtend, innerIdx,
+                                                                   weightStrides.innerDstExtend);
+            Reg::DataCopy<Packed, Reg::LoadDist::DIST_UNPACK4_B8>(
+                wNz4Bit, (__local_mem__ Packed*)groupAddrs.weightInUbBaseAddr, aregWeightIn);
+            DequantNzWeight<xType, wType, hasAntiQuantOffset>(wNzF16, wNz4Bit, offset, scale, preg);
+            Reg::DataCopy<xType, Reg::StoreDist::DIST_NORM_B16>(groupAddrs.weightOutUbBaseAddr, wNzF16, aregWeightOut,
+                                                                preg);
+        } else {
+            auto weightInOffset = n1Idx * weightStrides.n1SrcExtend + groupIdx * weightStrides.groupSrcExtend +
+                                  innerIdx * weightStrides.innerSrcExtend;
+            auto weightOutOffset = n1Idx * weightStrides.n1DstExtend + groupIdx * weightStrides.groupDstExtend +
+                                   innerIdx * weightStrides.innerDstExtend;
+            Reg::DataCopy<Packed, Reg::LoadDist::DIST_UNPACK4_B8>(
+                wNz4Bit, (__local_mem__ Packed*)(groupAddrs.weightInUbBaseAddr + weightInOffset));
+            DequantNzWeight<xType, wType, hasAntiQuantOffset>(wNzF16, wNz4Bit, offset, scale, preg);
+            Reg::DataCopy<xType, Reg::StoreDist::DIST_NORM_B16>(groupAddrs.weightOutUbBaseAddr + weightOutOffset,
+                                                                wNzF16, preg);
+        }
+    }
+}
+
+TEMPLATE_CLASS_PARAMS
+__aicore__ inline void
+WeightQuantBatchMatmulV2RegBaseCommonKernel<xType, wType, biasType, yType, aTrans, bTrans, hasAntiQuantOffset,
+                                            antiQuantType, weightNz>::ComputeNzGroups(int32_t bubKLen, uint16_t nbub1,
+                                                                                      uint16_t nbubAlign,
+                                                                                      uint16_t mainGroupNum,
+                                                                                      uint16_t mainInnerNum)
+{
+    // extend以byte为单位
+    constexpr uint32_t innerSrcExtend = VECTOR_REG_WIDTH >> 2; // 单次处理后 src 偏移为 128 个数（64B），偏移1/4
+    // 单次处理后 dst 偏移为 128 * buffer数量，当buffer数量为4时，偏移1024B
+    uint32_t innerDstExtend = VEC_MAX_ELEM_B16 * bubpingpong_;
+    const NzGroupAddresses<xType> groupAddrs{weightInUbBaseAddr_, weightOutUbAddr_, scaleBaseAddr1_, offsetBaseAddr1_};
+    int64_t mainGroupSize = mainGroupNum * tiling_->groupSize;
+    if (unlikely(bubKLen > mainGroupSize)) {
+        uint16_t tailInnerNum = CeilAlign(bubKLen - mainGroupSize, BLOCK_CUBE) * BLOCK_CUBE / VEC_MAX_ELEM_B16;
+        uint32_t groupSrcExtend = mainInnerNum * innerSrcExtend;
+        uint32_t n1SrcInc = CeilAlign(bubKLen, BLOCK_CUBE) * BLOCK_CUBE_INT4;
+        uint32_t groupDstExtend = mainInnerNum * innerDstExtend;
+        uint32_t n1DstInc = CeilAlign((CeilAlign(bubKLen, BLOCK_CUBE) * BLOCK_CUBE) * sizeof(xType), VECTOR_REG_WIDTH) /
+                            sizeof(xType) * bubpingpong_;
+        const NzWeightStrides weightStrides{innerSrcExtend, innerDstExtend, groupSrcExtend, groupDstExtend,
+                                            n1SrcInc,       n1DstInc,       nbubAlign};
+        NzGroupAddresses<xType> tailGroupAddrs;
+        tailGroupAddrs.scaleBaseAddr = scaleBaseAddr1_ + mainGroupNum * nbubAlign;
+        tailGroupAddrs.offsetBaseAddr = offsetBaseAddr1_ + mainGroupNum * nbubAlign;
+        tailGroupAddrs.weightInUbBaseAddr = weightInUbBaseAddr_ + mainGroupSize * BLOCK_CUBE_INT4;
+        tailGroupAddrs.weightOutUbBaseAddr = weightOutUbAddr_ +
+                                             CeilAlign(mainGroupSize * BLOCK_CUBE * sizeof(xType), VECTOR_REG_WIDTH) /
+                                                 sizeof(xType) * bubpingpong_;
+        __VEC_SCOPE__
+        {
+            for (uint16_t n1Idx = 0; n1Idx < nbub1; ++n1Idx) {
+                for (uint16_t groupIdx = 0; groupIdx < mainGroupNum; ++groupIdx) {
+                    DequantNzGroup<xType, wType, hasAntiQuantOffset, NzGroupMode::MAIN_WITH_TAIL>(
+                        groupAddrs, weightStrides, n1Idx, groupIdx, mainInnerNum);
+                }
+                DequantNzGroup<xType, wType, hasAntiQuantOffset, NzGroupMode::TAIL>(tailGroupAddrs, weightStrides,
+                                                                                    n1Idx, 0, tailInnerNum);
+            }
+        }
+    } else {
+        uint32_t groupSrcExtend = mainInnerNum * innerSrcExtend;
+        uint32_t n1SrcInc = mainGroupNum * groupSrcExtend;
+        uint32_t groupDstExtend = mainInnerNum * innerDstExtend;
+        uint32_t n1DstInc = mainGroupNum * groupDstExtend;
+        const NzWeightStrides weightStrides{innerSrcExtend, innerDstExtend, groupSrcExtend, groupDstExtend,
+                                            n1SrcInc,       n1DstInc,       nbubAlign};
+        __VEC_SCOPE__
+        {
+            for (uint16_t n1Idx = 0; n1Idx < nbub1; ++n1Idx) {
+                for (uint16_t groupIdx = 0; groupIdx < mainGroupNum; ++groupIdx) {
+                    DequantNzGroup<xType, wType, hasAntiQuantOffset, NzGroupMode::ALIGNED>(
+                        groupAddrs, weightStrides, n1Idx, groupIdx, mainInnerNum);
+                }
+            }
+        }
+    }
+}
+
 TEMPLATE_CLASS_PARAMS
 __aicore__ inline void WeightQuantBatchMatmulV2RegBaseCommonKernel<
     xType, wType, biasType, yType, aTrans, bTrans, hasAntiQuantOffset, antiQuantType,
@@ -947,7 +1101,7 @@ __aicore__ inline void WeightQuantBatchMatmulV2RegBaseCommonKernel<
     uint16_t nbubAlign = CeilAlign(bubNLen, BLOCK_CUBE);
     uint16_t nbub1 = CeilDiv(bubNLen, BLOCK_CUBE);
     uint16_t mainGroupNum = bubKLen / tiling_->groupSize; // 一个 kBubSize 中 group 的个数
-    uint16_t mainInnerNum; // 对于 kBubSize 的一个 group 中, 需要处理 innerNum 次 128 个数（对应 256B）, 目前只支持常数
+    uint16_t mainInnerNum = 0; // 每个主组的迭代次数，单次处理 128 个元素（256B），各主组迭代次数须相同
     int32_t overlap_part = tiling_->groupSize - (bubKOffset - FloorAlign(bubKOffset, tiling_->groupSize));
     if ((bubKOffset % tiling_->groupSize == 0 && bubKLen % tiling_->groupSize == 0) ||
         bubKOffset + bubKLen >= tiling_->kSize) {
@@ -964,176 +1118,7 @@ __aicore__ inline void WeightQuantBatchMatmulV2RegBaseCommonKernel<
         });
 #endif
     }
-
-    // extend以byte为单位
-    constexpr uint32_t innerSrcExtend = VECTOR_REG_WIDTH >> 2; // 单次处理后 src 偏移为 128 个数（64B），偏移1/4
-    // 单次处理后 dst 偏移为 128 * buffer数量，当buffer数量为4时，偏移1024B
-    uint32_t innerDstExtend = VEC_MAX_ELEM_B16 * bubpingpong_;
-
-    // 向VF中传入局部变量
-    __local_mem__ xType* scaleBaseAddr = scaleBaseAddr1_;
-    __local_mem__ xType* offsetBaseAddr = offsetBaseAddr1_;
-    __local_mem__ int8_t* weightInUbBaseAddr = weightInUbBaseAddr_;
-    __local_mem__ xType* weightOutUbBaseAddr = weightOutUbAddr_;
-
-    int64_t mainGroupSize = mainGroupNum * tiling_->groupSize;
-    if (unlikely(bubKLen > mainGroupSize)) {
-        uint16_t tailInnerNum = CeilAlign(bubKLen - mainGroupSize, BLOCK_CUBE) * BLOCK_CUBE / VEC_MAX_ELEM_B16;
-        uint32_t mainGroupNumSrcExtend = mainInnerNum * innerSrcExtend;
-        uint32_t tailGroupNumSrcExtend = tailInnerNum * innerSrcExtend;
-        uint32_t n1SrcExtend = CeilAlign(bubKLen, BLOCK_CUBE) * BLOCK_CUBE_INT4;
-        uint32_t mainGroupNumDstExtend = mainInnerNum * innerDstExtend;
-        uint32_t tailGroupNumDstExtend = tailInnerNum * innerDstExtend;
-        uint32_t n1DstExtend = CeilAlign((CeilAlign(bubKLen, BLOCK_CUBE) * BLOCK_CUBE) * sizeof(xType),
-                                         VECTOR_REG_WIDTH) /
-                               sizeof(xType) * bubpingpong_;
-        __local_mem__ xType* tailScaleBaseAddr = scaleBaseAddr1_ + mainGroupNum * nbubAlign;
-        __local_mem__ xType* tailOffsetBaseAddr = offsetBaseAddr1_ + mainGroupNum * nbubAlign;
-        __local_mem__ int8_t* tailWeightInUbBaseAddr = weightInUbBaseAddr_ + mainGroupSize * BLOCK_CUBE_INT4;
-        __local_mem__ xType* tailWeightOutUbBaseAddr = weightOutUbAddr_ +
-                                                       CeilAlign(mainGroupSize * BLOCK_CUBE * sizeof(xType),
-                                                                 VECTOR_REG_WIDTH) /
-                                                           sizeof(xType) * bubpingpong_;
-        __VEC_SCOPE__
-        {
-            Reg::RegTensor<xType> wNzF16Part0, scale, offset;
-            Reg::RegTensor<typename RegTensorActualT<wType>::T> wNz4BitPart0;
-            MaskReg preg = Reg::CreateMask<uint8_t, Reg::MaskPattern::ALL>();
-            // 对一个 kBubSize 中 group 的个数迭代
-            for (uint16_t n1Idx = 0; n1Idx < (uint16_t)nbub1; ++n1Idx) { // 对 nBub1 迭代
-                // 对一个 kBubSize 中 group 的个数迭代
-                for (uint16_t groupIdx = 0; groupIdx < (uint16_t)mainGroupNum; ++groupIdx) {
-                    Reg::AddrReg aregScale = Reg::CreateAddrReg<xType>(n1Idx, BLOCK_CUBE, groupIdx, nbubAlign);
-                    // 每次处理 128 个数, scale broadcast 为 128 个数 (256B)
-                    Reg::DataCopy<xType, Reg::LoadDist::DIST_BLK>(scale, scaleBaseAddr, aregScale);
-
-                    if constexpr (hasAntiQuantOffset) {
-                        Reg::DataCopy<xType, Reg::LoadDist::DIST_BLK>(offset, offsetBaseAddr, aregScale);
-                    }
-                    for (uint16_t innerIdx = 0; innerIdx < (uint16_t)mainInnerNum; ++innerIdx) { // 按 128 个数迭代
-                        // UNPK4_B8 表示按照如下形式载入：
-                        // Vn 1 2 3 4 5 6 7 8 9 a b c d e f g
-                        // Vd 1 2 0 0 0 0 0 0 3 4 0 0 0 0 0 0
-                        Reg::DataCopy<typename RegTensorActualT<wType>::T, Reg::LoadDist::DIST_UNPACK4_B8>(
-                            wNz4BitPart0,
-                            (__local_mem__ typename RegTensorActualT<wType>::T*)(weightInUbBaseAddr +
-                                                                                 n1Idx * n1SrcExtend +
-                                                                                 groupIdx * mainGroupNumSrcExtend +
-                                                                                 innerIdx * innerSrcExtend));
-                        if constexpr (IsSameType<wType, fp4x2_e2m1_t>::value) {
-                            if constexpr (!IsSameType<xType, half>::value) {
-                                Reg::Cast<xType, wType, CAST_FP4_TO_BF16_TRAIT>(wNzF16Part0, wNz4BitPart0, preg);
-                            } else {
-                                // FP4-->FP16指令不支持，需要转换为BF16再转换为FP16
-                                RegTensor<bfloat16_t> weightBF16Vreg0;
-                                Reg::Cast<bfloat16_t, wType, CAST_FP4_TO_BF16_TRAIT>(weightBF16Vreg0, wNz4BitPart0,
-                                                                                     preg);
-                                Reg::Cast<xType, bfloat16_t, CAST_BF16_TO_FP16_TRAIT>(wNzF16Part0, weightBF16Vreg0,
-                                                                                      preg);
-                            }
-                        } else {
-                            Reg::Cast<xType, int4x2_t, CAST_S4_TO_F16_TRAIT>(wNzF16Part0, wNz4BitPart0, preg);
-                        }
-                        if constexpr (hasAntiQuantOffset) {
-                            Reg::Add(wNzF16Part0, wNzF16Part0, offset, preg);
-                        }
-                        Reg::Mul(wNzF16Part0, wNzF16Part0, scale, preg);
-                        Reg::DataCopy<xType, Reg::StoreDist::DIST_NORM_B16>(weightOutUbBaseAddr + n1Idx * n1DstExtend +
-                                                                                groupIdx * mainGroupNumDstExtend +
-                                                                                innerIdx * innerDstExtend,
-                                                                            wNzF16Part0, preg);
-                    }
-                }
-                // 每次处理 128 个数, scale broadcast 为 128 个数 (256B)
-                Reg::DataCopy<xType, Reg::LoadDist::DIST_BLK>(scale, tailScaleBaseAddr + n1Idx * BLOCK_CUBE);
-                if constexpr (hasAntiQuantOffset) {
-                    Reg::DataCopy<xType, Reg::LoadDist::DIST_BLK>(offset, tailOffsetBaseAddr + n1Idx * BLOCK_CUBE);
-                }
-                for (uint16_t innerIdx = 0; innerIdx < (uint16_t)tailInnerNum; ++innerIdx) { // 按 128 个数迭代
-                    // UNPK4_B8 表示按照如下形式载入：
-                    // Vn 1 2 3 4 5 6 7 8 9 a b c d e f g
-                    // Vd 1 2 0 0 0 0 0 0 3 4 0 0 0 0 0 0
-                    Reg::DataCopy<typename RegTensorActualT<wType>::T, Reg::LoadDist::DIST_UNPACK4_B8>(
-                        wNz4BitPart0, (__local_mem__ typename RegTensorActualT<wType>::T*)(tailWeightInUbBaseAddr +
-                                                                                           n1Idx * n1SrcExtend +
-                                                                                           innerIdx * innerSrcExtend));
-                    if constexpr (IsSameType<wType, fp4x2_e2m1_t>::value) {
-                        if constexpr (!IsSameType<xType, half>::value) {
-                            Reg::Cast<xType, wType, CAST_FP4_TO_BF16_TRAIT>(wNzF16Part0, wNz4BitPart0, preg);
-                        } else {
-                            RegTensor<bfloat16_t> weightBF16Vreg0;
-                            Reg::Cast<bfloat16_t, wType, CAST_FP4_TO_BF16_TRAIT>(weightBF16Vreg0, wNz4BitPart0, preg);
-                            Reg::Cast<xType, bfloat16_t, CAST_BF16_TO_FP16_TRAIT>(wNzF16Part0, weightBF16Vreg0, preg);
-                        }
-                    } else {
-                        Reg::Cast<xType, int4x2_t, CAST_S4_TO_F16_TRAIT>(wNzF16Part0, wNz4BitPart0, preg);
-                    }
-                    if constexpr (hasAntiQuantOffset) {
-                        Reg::Add(wNzF16Part0, wNzF16Part0, offset, preg);
-                    }
-                    Reg::Mul(wNzF16Part0, wNzF16Part0, scale, preg);
-                    Reg::DataCopy<xType, Reg::StoreDist::DIST_NORM_B16>(
-                        tailWeightOutUbBaseAddr + n1Idx * n1DstExtend + innerIdx * innerDstExtend, wNzF16Part0, preg);
-                }
-            }
-        }
-    } else {
-        uint32_t groupNumSrcExtend = mainInnerNum * innerSrcExtend;
-        uint32_t n1SrcExtend = mainGroupNum * groupNumSrcExtend;
-        uint32_t groupNumDstExtend = mainInnerNum * innerDstExtend;
-        uint32_t n1DstExtend = mainGroupNum * groupNumDstExtend;
-        __VEC_SCOPE__
-        {
-            // (n1, k1, k0, n0)
-            // nbub1, gn * mainInnerNum / 2, 16, 16
-            RegTensor<xType> wNzF16;
-            RegTensor<xType> scale;
-            RegTensor<xType> offset;
-            MaskReg preg = Reg::CreateMask<uint8_t, Reg::MaskPattern::ALL>();
-            // 对一个 kBubSize 中 group 的个数迭代
-            for (uint16_t n1Idx = 0; n1Idx < (uint16_t)nbub1; ++n1Idx) { // 对 nBub1 迭代
-                // 对一个 kBubSize 中 group 的个数迭代
-                for (uint16_t groupIdx = 0; groupIdx < (uint16_t)mainGroupNum; ++groupIdx) {
-                    Reg::AddrReg aregScale = Reg::CreateAddrReg<xType>(n1Idx, BLOCK_CUBE, groupIdx, nbubAlign);
-                    // 每次处理 128 个数, scale broadcast 为 128 个数 (256B)
-                    Reg::DataCopy<xType, Reg::LoadDist::DIST_BLK>(scale, scaleBaseAddr, aregScale);
-                    if constexpr (hasAntiQuantOffset) {
-                        Reg::DataCopy<xType, Reg::LoadDist::DIST_BLK>(offset, offsetBaseAddr, aregScale);
-                    }
-                    for (uint16_t innerIdx = 0; innerIdx < (uint16_t)mainInnerNum; ++innerIdx) { // 按 128 个数迭代
-                        // UNPK4_B8 表示按照如下形式载入：
-                        // Vn 1 2 3 4 5 6 7 8 9 a b c d e f g
-                        // Vd 1 2 0 0 0 0 0 0 3 4 0 0 0 0 0 0
-                        Reg::AddrReg aregWeightIn = Reg::CreateAddrReg<typename RegTensorActualT<wType>::T>(
-                            n1Idx, n1SrcExtend, groupIdx, groupNumSrcExtend, innerIdx, innerSrcExtend);
-                        Reg::AddrReg aregWeightOut = Reg::CreateAddrReg<xType>(
-                            n1Idx, n1DstExtend, groupIdx, groupNumDstExtend, innerIdx, innerDstExtend);
-                        RegTensor<typename RegTensorActualT<wType>::T> wNz4Bit;
-                        Reg::DataCopy<typename RegTensorActualT<wType>::T, Reg::LoadDist::DIST_UNPACK4_B8>(
-                            wNz4Bit, (__local_mem__ typename RegTensorActualT<wType>::T*)(weightInUbBaseAddr),
-                            aregWeightIn);
-                        if constexpr (IsSameType<wType, fp4x2_e2m1_t>::value) {
-                            if constexpr (!IsSameType<xType, half>::value) {
-                                Reg::Cast<xType, wType, CAST_FP4_TO_BF16_TRAIT>(wNzF16, wNz4Bit, preg);
-                            } else {
-                                RegTensor<bfloat16_t> weightBF16Vreg0;
-                                Reg::Cast<bfloat16_t, wType, CAST_FP4_TO_BF16_TRAIT>(weightBF16Vreg0, wNz4Bit, preg);
-                                Reg::Cast<xType, bfloat16_t, CAST_BF16_TO_FP16_TRAIT>(wNzF16, weightBF16Vreg0, preg);
-                            }
-                        } else {
-                            Reg::Cast<xType, int4x2_t, CAST_S4_TO_F16_TRAIT>(wNzF16, wNz4Bit, preg);
-                        }
-                        if constexpr (hasAntiQuantOffset) {
-                            Reg::Add(wNzF16, wNzF16, offset, preg);
-                        }
-                        Reg::Mul(wNzF16, wNzF16, scale, preg);
-                        Reg::DataCopy<xType, Reg::StoreDist::DIST_NORM_B16>(weightOutUbBaseAddr, wNzF16, aregWeightOut,
-                                                                            preg);
-                    }
-                }
-            }
-        }
-    }
+    ComputeNzGroups(bubKLen, nbub1, nbubAlign, mainGroupNum, mainInnerNum);
 }
 
 TEMPLATE_CLASS_PARAMS

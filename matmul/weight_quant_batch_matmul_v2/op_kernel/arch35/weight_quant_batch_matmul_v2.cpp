@@ -86,19 +86,19 @@ constexpr MatmulConfig MM_CFG_MULTI_BATCH_NO_BATCH_OUT = GetMMConfig<configMode>
                                     tiling);                                                                       \
         AscendC::TPipe tPipe;                                                                                      \
         templateClass<DTYPE_X, DTYPE_WEIGHT, DtypeBias, DTYPE_Y, __VA_ARGS__> op;                                  \
-        op.Init(x, weight, antiquantScale, antiquantOffset, quantScale, quantOffset, bias, y, workspace,           \
-                &tilingDataIn, &tPipe);                                                                            \
+        op.Init(tensors.x, tensors.weight, tensors.antiquantScale, tensors.antiquantOffset, tensors.quantScale,    \
+                tensors.quantOffset, tensors.bias, tensors.y, workspace, &tilingDataIn, &tPipe);                   \
         op.Process();                                                                                              \
     } while (0)
 
-#define INVOKE_WEIGHT_QUANT_BMM_OP_IMPL(templateClass, ...)                                              \
-    do {                                                                                                 \
-        GET_TILING_DATA_WITH_STRUCT(WeightQuantBatchMatmulV2TilingData, tilingDataIn, tiling);           \
-        AscendC::TPipe tPipe;                                                                            \
-        templateClass<DTYPE_X, DTYPE_WEIGHT, DTYPE_BIAS, DTYPE_Y, __VA_ARGS__> op;                       \
-        op.Init(x, weight, antiquantScale, antiquantOffset, quantScale, quantOffset, bias, y, workspace, \
-                &tilingDataIn, &tPipe);                                                                  \
-        op.Process();                                                                                    \
+#define INVOKE_WEIGHT_QUANT_BMM_OP_IMPL(templateClass, ...)                                                     \
+    do {                                                                                                        \
+        GET_TILING_DATA_WITH_STRUCT(WeightQuantBatchMatmulV2TilingData, tilingDataIn, tiling);                  \
+        AscendC::TPipe tPipe;                                                                                   \
+        templateClass<DTYPE_X, DTYPE_WEIGHT, DTYPE_BIAS, DTYPE_Y, __VA_ARGS__> op;                              \
+        op.Init(tensors.x, tensors.weight, tensors.antiquantScale, tensors.antiquantOffset, tensors.quantScale, \
+                tensors.quantOffset, tensors.bias, tensors.y, workspace, &tilingDataIn, &tPipe);                \
+        op.Process();                                                                                           \
     } while (0)
 #endif
 
@@ -109,20 +109,20 @@ constexpr MatmulConfig MM_CFG_MULTI_BATCH_NO_BATCH_OUT = GetMMConfig<configMode>
         GET_TILING_DATA_WITH_STRUCT(wqbmmv2_tiling::WeightQuantBatchMatmulV2ASWCustomTilingDataParams, tilingDataIn, \
                                     tiling);                                                                         \
         templateClass<DTYPE_X, DTYPE_WEIGHT, DTYPE_BIAS, DTYPE_Y, __VA_ARGS__> op;                                   \
-        op.Init(x, weight, antiquantScale, antiquantOffset, quantScale, quantOffset, bias, y, workspace,             \
-                &tilingDataIn);                                                                                      \
+        op.Init(tensors.x, tensors.weight, tensors.antiquantScale, tensors.antiquantOffset, tensors.quantScale,      \
+                tensors.quantOffset, tensors.bias, tensors.y, workspace, &tilingDataIn);                             \
         op.Process();                                                                                                \
     } while (0)
 
-#define INVOKE_WEIGHT_QUANT_BMM_ITERBATCH_IMPL(templateClass, ...)                                             \
-    do {                                                                                                       \
-        GET_TILING_DATA_WITH_STRUCT(wqbmmv2_tiling::WeightQuantBatchMatmulV2ASWTilingDataParams, tilingDataIn, \
-                                    tiling);                                                                   \
-        AscendC::TPipe tPipe;                                                                                  \
-        templateClass<DTYPE_X, DTYPE_WEIGHT, DTYPE_BIAS, DTYPE_Y, __VA_ARGS__> op;                             \
-        op.Init(x, weight, antiquantScale, antiquantOffset, quantScale, quantOffset, bias, y, workspace,       \
-                &tilingDataIn, &tPipe);                                                                        \
-        op.Process();                                                                                          \
+#define INVOKE_WEIGHT_QUANT_BMM_ITERBATCH_IMPL(templateClass, ...)                                              \
+    do {                                                                                                        \
+        GET_TILING_DATA_WITH_STRUCT(wqbmmv2_tiling::WeightQuantBatchMatmulV2ASWTilingDataParams, tilingDataIn,  \
+                                    tiling);                                                                    \
+        AscendC::TPipe tPipe;                                                                                   \
+        templateClass<DTYPE_X, DTYPE_WEIGHT, DTYPE_BIAS, DTYPE_Y, __VA_ARGS__> op;                              \
+        op.Init(tensors.x, tensors.weight, tensors.antiquantScale, tensors.antiquantOffset, tensors.quantScale, \
+                tensors.quantOffset, tensors.bias, tensors.y, workspace, &tilingDataIn, &tPipe);                \
+        op.Process();                                                                                           \
     } while (0)
 
 // ASW-VC kernel（SUB_ALGO_ASW_VC，A16W4 pergroup：vector 反量化 + cube matmul）
@@ -138,54 +138,54 @@ constexpr MatmulConfig MM_CFG_MULTI_BATCH_NO_BATCH_OUT = GetMMConfig<configMode>
 #endif
 
 #if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
-#define INVOKE_WEIGHT_QUANT_BMM_OP_ASW_IMPL_9201(templateClass, ...)                                                 \
-    do {                                                                                                             \
-        AscendC::TPipe tPipe;                                                                                        \
-        GET_TILING_DATA_WITH_STRUCT(wqbmmv2_tiling::WeightQuantBatchMatmulV2ASWTilingData, tilingDataIn, tiling);    \
-        using DtypeBias = AscendC::Std::conditional_t<IS_BIAS_FP32, float, DTYPE_X>;                                 \
-        templateClass<DTYPE_X, DTYPE_WEIGHT, DtypeBias, DTYPE_Y, __VA_ARGS__> op;                                    \
-        op.Init(x, weight, antiquantScale, antiquantOffset, quantScale, quantOffset, bias, y, userWS, &tilingDataIn, \
-                &tPipe);                                                                                             \
-        op.Process();                                                                                                \
+#define INVOKE_WEIGHT_QUANT_BMM_OP_ASW_IMPL_9201(templateClass, ...)                                              \
+    do {                                                                                                          \
+        AscendC::TPipe tPipe;                                                                                     \
+        GET_TILING_DATA_WITH_STRUCT(wqbmmv2_tiling::WeightQuantBatchMatmulV2ASWTilingData, tilingDataIn, tiling); \
+        using DtypeBias = AscendC::Std::conditional_t<IS_BIAS_FP32, float, DTYPE_X>;                              \
+        templateClass<DTYPE_X, DTYPE_WEIGHT, DtypeBias, DTYPE_Y, __VA_ARGS__> op;                                 \
+        op.Init(tensors.x, tensors.weight, tensors.antiquantScale, tensors.antiquantOffset, tensors.quantScale,   \
+                tensors.quantOffset, tensors.bias, tensors.y, userWS, &tilingDataIn, &tPipe);                     \
+        op.Process();                                                                                             \
     } while (0)
-#define INVOKE_WEIGHT_QUANT_BMM_OP_ASW_IMPL_9201_NO_TPIPE(templateClass, ...)                                         \
-    do {                                                                                                              \
-        GET_TILING_DATA_WITH_STRUCT(wqbmmv2_tiling::WeightQuantBatchMatmulV2ASWTilingData, tilingDataIn, tiling);     \
-        using DtypeBias = AscendC::Std::conditional_t<IS_BIAS_FP32, float, DTYPE_X>;                                  \
-        templateClass<DTYPE_X, DTYPE_WEIGHT, DtypeBias, DTYPE_Y, __VA_ARGS__> op;                                     \
-        op.Init(x, weight, antiquantScale, antiquantOffset, quantScale, quantOffset, bias, y, userWS, &tilingDataIn); \
-        op.Process();                                                                                                 \
+#define INVOKE_WEIGHT_QUANT_BMM_OP_ASW_IMPL_9201_NO_TPIPE(templateClass, ...)                                     \
+    do {                                                                                                          \
+        GET_TILING_DATA_WITH_STRUCT(wqbmmv2_tiling::WeightQuantBatchMatmulV2ASWTilingData, tilingDataIn, tiling); \
+        using DtypeBias = AscendC::Std::conditional_t<IS_BIAS_FP32, float, DTYPE_X>;                              \
+        templateClass<DTYPE_X, DTYPE_WEIGHT, DtypeBias, DTYPE_Y, __VA_ARGS__> op;                                 \
+        op.Init(tensors.x, tensors.weight, tensors.antiquantScale, tensors.antiquantOffset, tensors.quantScale,   \
+                tensors.quantOffset, tensors.bias, tensors.y, userWS, &tilingDataIn);                             \
+        op.Process();                                                                                             \
     } while (0)
 
-#define INVOKE_WEIGHT_QUANT_BMM_OP_ASW_IMPL_9201_GENERAL(templateClass, ...)                                          \
-    do {                                                                                                              \
-        GET_TILING_DATA_WITH_STRUCT(wqbmmv2_tiling::WeightQuantBatchMatmulV2ASWTilingData, tilingDataIn, tiling);     \
-        using DtypeBias = AscendC::Std::conditional_t<IS_BIAS_FP32, float, DTYPE_X>;                                  \
-        templateClass<DTYPE_X, DTYPE_WEIGHT, DTYPE_X, DtypeBias, DTYPE_Y, __VA_ARGS__> op;                            \
-        op.Init(x, weight, antiquantScale, antiquantOffset, quantScale, quantOffset, bias, y, userWS, &tilingDataIn); \
-        op.Process();                                                                                                 \
+#define INVOKE_WEIGHT_QUANT_BMM_OP_ASW_IMPL_9201_GENERAL(templateClass, ...)                                      \
+    do {                                                                                                          \
+        GET_TILING_DATA_WITH_STRUCT(wqbmmv2_tiling::WeightQuantBatchMatmulV2ASWTilingData, tilingDataIn, tiling); \
+        using DtypeBias = AscendC::Std::conditional_t<IS_BIAS_FP32, float, DTYPE_X>;                              \
+        templateClass<DTYPE_X, DTYPE_WEIGHT, DTYPE_X, DtypeBias, DTYPE_Y, __VA_ARGS__> op;                        \
+        op.Init(tensors.x, tensors.weight, tensors.antiquantScale, tensors.antiquantOffset, tensors.quantScale,   \
+                tensors.quantOffset, tensors.bias, tensors.y, userWS, &tilingDataIn);                             \
+        op.Process();                                                                                             \
     } while (0)
 
 #endif
 
-template <int SOC_VERSION_TYPE, int SUB_SOC_VERSION_TYPE, int ANTIQUANT_SCENARIO, int ALGORITHM, int SUB_ALGORITHM,
-          int TEMPLATE_CUSTOM, int API_CONSTEXPR, bool TRANS_A, bool TRANS_B, int ANTIQUANT_TYPE, int QUANT_TYPE,
-          bool HAS_ANTIQUANT_OFFSET, bool HAS_BIAS, bool IS_BIAS_FP32, bool IS_WEIGHT_NZ>
-__global__ __aicore__ void weight_quant_batch_matmul_v2(GM_ADDR x, GM_ADDR weight, GM_ADDR antiquantScale,
-                                                        GM_ADDR antiquantOffset, GM_ADDR quantScale,
-                                                        GM_ADDR quantOffset, GM_ADDR bias, GM_ADDR y, GM_ADDR workspace,
-                                                        GM_ADDR tiling)
-{
-#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
-    GM_ADDR userWS = GetUserWorkspace(workspace);
-    if (userWS == nullptr) {
-        return;
-    }
-#endif
+struct WeightQuantTensors {
+    GM_ADDR x;
+    GM_ADDR weight;
+    GM_ADDR antiquantScale;
+    GM_ADDR antiquantOffset;
+    GM_ADDR quantScale;
+    GM_ADDR quantOffset;
+    GM_ADDR bias;
+    GM_ADDR y;
+};
 
 #if !__FIXED_POINT_ONLY_CUBE_TO_L0C__ && !(defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202))
-    KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_MIX_AIC_1_2);
-    REGISTER_TILING_DEFAULT(wqbmmv2_tiling::WeightQuantBatchMatmulV2ASTilingDataParams);
+template <int SUB_ALGORITHM, int TEMPLATE_CUSTOM, bool TRANS_A, bool TRANS_B, int ANTIQUANT_TYPE, int QUANT_TYPE,
+          bool HAS_ANTIQUANT_OFFSET, bool IS_BIAS_FP32, bool IS_WEIGHT_NZ>
+__aicore__ inline void InvokeNonASWKernel(const WeightQuantTensors& tensors, GM_ADDR workspace, GM_ADDR tiling)
+{
     using DtypeBias = AscendC::Std::conditional_t<IS_BIAS_FP32, float, DTYPE_X>;
     static constexpr QuantType antiquantType = static_cast<QuantType>(ANTIQUANT_TYPE);
     static constexpr QuantType quantType = static_cast<QuantType>(QUANT_TYPE);
@@ -199,7 +199,8 @@ __global__ __aicore__ void weight_quant_batch_matmul_v2(GM_ADDR x, GM_ADDR weigh
 #if defined(A16) && (defined(WQBMMV2_S4) || (defined(WQBMMV2_S8) && defined(WEIGHT_ND)) || defined(WEIGHT_F8_INPUT) || \
                      defined(MICROSCALING))
         InvokeKernel<TEMPLATE_CUSTOM, TRANS_A, TRANS_B, ANTIQUANT_TYPE, HAS_ANTIQUANT_OFFSET, IS_BIAS_FP32,
-                     IS_WEIGHT_NZ>(KERNEL_PARAMS);
+                     IS_WEIGHT_NZ>(tensors.x, tensors.weight, tensors.antiquantScale, tensors.antiquantOffset,
+                                   tensors.quantScale, tensors.quantOffset, tensors.bias, tensors.y, workspace, tiling);
 #endif
     } else if (SUB_ALGORITHM == WQBMMV2_SUB_ALGO_CUSTOM_BACKWARD_COMPATIBLE) {
 #if defined(A16) && defined(WQBMMV2_S8) && !defined(WEIGHT_ND)
@@ -207,8 +208,20 @@ __global__ __aicore__ void weight_quant_batch_matmul_v2(GM_ADDR x, GM_ADDR weigh
                                         HAS_ANTIQUANT_OFFSET, quantType);
 #endif
     }
+}
 #elif defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
-    REGISTER_TILING_DEFAULT(wqbmmv2_tiling::WeightQuantBatchMatmulV2ASWTilingData);
+template <int TEMPLATE_CUSTOM, bool TRANS_B, int ANTIQUANT_TYPE, bool HAS_ANTIQUANT_OFFSET, bool HAS_BIAS,
+          bool IS_BIAS_FP32, WeightQuantBatchMatmulV2::QuantType AntiquantType,
+          WeightQuantBatchMatmulV2::QuantType quantType>
+__aicore__ inline void InvokeASW920xByWeightFormat(const WeightQuantTensors& tensors, GM_ADDR userWS, GM_ADDR tiling);
+
+// 按内核选择顺序声明任务类型，供预编译器解析。
+template <int SOC_VERSION_TYPE, int SUB_SOC_VERSION_TYPE, int ANTIQUANT_SCENARIO, int ALGORITHM, int SUB_ALGORITHM,
+          int TEMPLATE_CUSTOM, int API_CONSTEXPR, bool TRANS_A, bool TRANS_B, int ANTIQUANT_TYPE, int QUANT_TYPE,
+          bool HAS_ANTIQUANT_OFFSET, bool HAS_BIAS, bool IS_BIAS_FP32, bool IS_WEIGHT_NZ>
+__aicore__ inline void InvokeASW920xKernel(const WeightQuantTensors& tensors, GM_ADDR workspace, GM_ADDR userWS,
+                                           GM_ADDR tiling)
+{
 #if defined(WQBMMV2_DAV920X_A16B8)
     if constexpr (SOC_VERSION_TYPE == WQBMMV2_SOC_DAV9201 && SUB_SOC_VERSION_TYPE == WQBMMV2_DEFAULT &&
                   ANTIQUANT_SCENARIO == WQBMMV2_DEFAULT && ALGORITHM == WQBMMV2_ALGO_VECTOR_ANTIQUANT &&
@@ -225,7 +238,8 @@ __global__ __aicore__ void weight_quant_batch_matmul_v2(GM_ADDR x, GM_ADDR weigh
         AscendC::InitSocState();
         WeightQuantBatchMatmulV2::InvokeBlazeB8Kernel<TEMPLATE_CUSTOM, TRANS_A, TRANS_B, ANTIQUANT_TYPE,
                                                       HAS_ANTIQUANT_OFFSET, IS_BIAS_FP32, IS_WEIGHT_NZ>(
-            x, weight, antiquantScale, antiquantOffset, quantScale, quantOffset, bias, y, workspace, tiling);
+            tensors.x, tensors.weight, tensors.antiquantScale, tensors.antiquantOffset, tensors.quantScale,
+            tensors.quantOffset, tensors.bias, tensors.y, workspace, tiling);
     } else
 #endif
     {
@@ -241,252 +255,136 @@ __global__ __aicore__ void weight_quant_batch_matmul_v2(GM_ADDR x, GM_ADDR weigh
         WeightQuantBatchMatmulV2ASWMxKernel<DTYPE_X, DTYPE_WEIGHT, DtypeBias, DTYPE_ANTIQUANT_SCALE, DTYPE_Y,
                                             QuantType::MX>
             op;
-        op.Init(x, weight, antiquantScale, antiquantOffset, quantScale, quantOffset, bias, y, userWS, &tilingDataIn);
+        op.Init(tensors.x, tensors.weight, tensors.antiquantScale, tensors.antiquantOffset, tensors.quantScale,
+                tensors.quantOffset, tensors.bias, tensors.y, userWS, &tilingDataIn);
         op.Process();
 #endif
 
-#if defined(FORMAT_WEIGHT) && (FORMAT_WEIGHT == FORMAT_FRACTAL_NZ)
-        if constexpr (!TRANS_B) {
-            KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_MIX_AIC_1_1);
-            INVOKE_WEIGHT_QUANT_BMM_OP_ASW_IMPL_9201_GENERAL(WeightQuantBatchMatmulV2ASWGeneralKernel, TRANS_B,
-                                                             AntiquantType, HAS_ANTIQUANT_OFFSET, quantType,
-                                                             CubeFormat::NZ, HAS_BIAS);
-        } else if constexpr (ANTIQUANT_TYPE == WQBMMV2_ANTIQUANT_TYPE_PER_GROUP) {
-            KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_MIX_AIC_1_1);
-            if constexpr (TEMPLATE_CUSTOM == WQBMMV2_TEMPLATE_L1_QUARTER_BUFFER) {
-                INVOKE_WEIGHT_QUANT_BMM_OP_ASW_IMPL_9201(WeightQuantBatchMatmulV2ASWMixKernel, TRANS_B, AntiquantType,
-                                                         HAS_ANTIQUANT_OFFSET, quantType, HAS_BIAS, true, false);
-            } else if constexpr (TEMPLATE_CUSTOM == WQBMMV2_TEMPLATE_UB_QUARTER_BUFFER) {
-                INVOKE_WEIGHT_QUANT_BMM_OP_ASW_IMPL_9201(WeightQuantBatchMatmulV2ASWMixKernel, TRANS_B, AntiquantType,
-                                                         HAS_ANTIQUANT_OFFSET, quantType, HAS_BIAS, false, true);
-            } else {
-                INVOKE_WEIGHT_QUANT_BMM_OP_ASW_IMPL_9201(WeightQuantBatchMatmulV2ASWMixKernel, TRANS_B, AntiquantType,
-                                                         HAS_ANTIQUANT_OFFSET, quantType, HAS_BIAS, false, false);
-            }
+        InvokeASW920xByWeightFormat<TEMPLATE_CUSTOM, TRANS_B, ANTIQUANT_TYPE, HAS_ANTIQUANT_OFFSET, HAS_BIAS,
+                                    IS_BIAS_FP32, AntiquantType, quantType>(tensors, userWS, tiling);
+    }
+}
 
-        } else if constexpr (ANTIQUANT_TYPE == WQBMMV2_ANTIQUANT_TYPE_PER_CHANNEL) {
-            if constexpr (HAS_BIAS) {
-                KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_MIX_AIC_1_1);
-            } else {
-                KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_AIC_ONLY);
-            }
-            INVOKE_WEIGHT_QUANT_BMM_OP_ASW_IMPL_9201_NO_TPIPE(WeightQuantBatchMatmulV2ASWKernel, TRANS_B, AntiquantType,
-                                                              HAS_ANTIQUANT_OFFSET, quantType, CubeFormat::NZ,
-                                                              HAS_BIAS);
+template <int TEMPLATE_CUSTOM, bool TRANS_B, int ANTIQUANT_TYPE, bool HAS_ANTIQUANT_OFFSET, bool HAS_BIAS,
+          bool IS_BIAS_FP32, WeightQuantBatchMatmulV2::QuantType AntiquantType,
+          WeightQuantBatchMatmulV2::QuantType quantType>
+__aicore__ inline void InvokeASW920xByWeightFormat(const WeightQuantTensors& tensors, GM_ADDR userWS, GM_ADDR tiling)
+{
+#if defined(FORMAT_WEIGHT) && (FORMAT_WEIGHT == FORMAT_FRACTAL_NZ)
+    if constexpr (!TRANS_B) {
+        KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_MIX_AIC_1_1);
+        INVOKE_WEIGHT_QUANT_BMM_OP_ASW_IMPL_9201_GENERAL(WeightQuantBatchMatmulV2ASWGeneralKernel, TRANS_B,
+                                                         AntiquantType, HAS_ANTIQUANT_OFFSET, quantType, CubeFormat::NZ,
+                                                         HAS_BIAS);
+    } else if constexpr (ANTIQUANT_TYPE == WQBMMV2_ANTIQUANT_TYPE_PER_GROUP) {
+        KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_MIX_AIC_1_1);
+        if constexpr (TEMPLATE_CUSTOM == WQBMMV2_TEMPLATE_L1_QUARTER_BUFFER) {
+            INVOKE_WEIGHT_QUANT_BMM_OP_ASW_IMPL_9201(WeightQuantBatchMatmulV2ASWMixKernel, TRANS_B, AntiquantType,
+                                                     HAS_ANTIQUANT_OFFSET, quantType, HAS_BIAS, true, false);
+        } else if constexpr (TEMPLATE_CUSTOM == WQBMMV2_TEMPLATE_UB_QUARTER_BUFFER) {
+            INVOKE_WEIGHT_QUANT_BMM_OP_ASW_IMPL_9201(WeightQuantBatchMatmulV2ASWMixKernel, TRANS_B, AntiquantType,
+                                                     HAS_ANTIQUANT_OFFSET, quantType, HAS_BIAS, false, true);
+        } else {
+            INVOKE_WEIGHT_QUANT_BMM_OP_ASW_IMPL_9201(WeightQuantBatchMatmulV2ASWMixKernel, TRANS_B, AntiquantType,
+                                                     HAS_ANTIQUANT_OFFSET, quantType, HAS_BIAS, false, false);
         }
+    } else if constexpr (ANTIQUANT_TYPE == WQBMMV2_ANTIQUANT_TYPE_PER_CHANNEL) {
+        if constexpr (HAS_BIAS) {
+            KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_MIX_AIC_1_1);
+        } else {
+            KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_AIC_ONLY);
+        }
+        INVOKE_WEIGHT_QUANT_BMM_OP_ASW_IMPL_9201_NO_TPIPE(WeightQuantBatchMatmulV2ASWKernel, TRANS_B, AntiquantType,
+                                                          HAS_ANTIQUANT_OFFSET, quantType, CubeFormat::NZ, HAS_BIAS);
+    }
 #else
 #if defined(WQBMMV2_S8) || defined(WQBMMV2_HIFP8)
-        INVOKE_WEIGHT_QUANT_BMM_OP_ASW_IMPL_9201_GENERAL(WeightQuantBatchMatmulV2ASWGeneralKernel, TRANS_B,
-                                                         AntiquantType, HAS_ANTIQUANT_OFFSET, quantType, CubeFormat::ND,
-                                                         HAS_BIAS);
+    INVOKE_WEIGHT_QUANT_BMM_OP_ASW_IMPL_9201_GENERAL(WeightQuantBatchMatmulV2ASWGeneralKernel, TRANS_B, AntiquantType,
+                                                     HAS_ANTIQUANT_OFFSET, quantType, CubeFormat::ND, HAS_BIAS);
 #else
-        if constexpr (ANTIQUANT_TYPE == WQBMMV2_ANTIQUANT_TYPE_PER_CHANNEL ||
-                      ANTIQUANT_TYPE == WQBMMV2_ANTIQUANT_TYPE_PER_TENSOR) {
-            if constexpr (HAS_BIAS) {
-                KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_MIX_AIC_1_1);
-                INVOKE_WEIGHT_QUANT_BMM_OP_ASW_IMPL_9201_NO_TPIPE(WeightQuantBatchMatmulV2ASWKernel, TRANS_B,
-                                                                  AntiquantType, HAS_ANTIQUANT_OFFSET, quantType,
-                                                                  CubeFormat::ND, HAS_BIAS);
-            } else {
-                KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_AIC_ONLY);
-                INVOKE_WEIGHT_QUANT_BMM_OP_ASW_IMPL_9201_NO_TPIPE(WeightQuantBatchMatmulV2ASWKernel, TRANS_B,
-                                                                  AntiquantType, HAS_ANTIQUANT_OFFSET, quantType,
-                                                                  CubeFormat::ND, HAS_BIAS);
-            }
+    if constexpr (ANTIQUANT_TYPE == WQBMMV2_ANTIQUANT_TYPE_PER_CHANNEL ||
+                  ANTIQUANT_TYPE == WQBMMV2_ANTIQUANT_TYPE_PER_TENSOR) {
+        if constexpr (HAS_BIAS) {
+            KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_MIX_AIC_1_1);
+            INVOKE_WEIGHT_QUANT_BMM_OP_ASW_IMPL_9201_NO_TPIPE(WeightQuantBatchMatmulV2ASWKernel, TRANS_B, AntiquantType,
+                                                              HAS_ANTIQUANT_OFFSET, quantType, CubeFormat::ND,
+                                                              HAS_BIAS);
+        } else {
+            KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_AIC_ONLY);
+            INVOKE_WEIGHT_QUANT_BMM_OP_ASW_IMPL_9201_NO_TPIPE(WeightQuantBatchMatmulV2ASWKernel, TRANS_B, AntiquantType,
+                                                              HAS_ANTIQUANT_OFFSET, quantType, CubeFormat::ND,
+                                                              HAS_BIAS);
         }
-#endif
-#endif
     }
+#endif
+#endif
+}
 #else
 #ifndef DTYPE_BIAS
 #define DTYPE_BIAS DTYPE_X
 #endif
+#if (defined(FORMAT_WEIGHT) && (FORMAT_WEIGHT != FORMAT_FRACTAL_NZ))
+template <int SUB_ALGORITHM, bool TRANS_A, bool TRANS_B, int ANTIQUANT_TYPE, bool ENABLE_ASW>
+__aicore__ inline void InvokeBatchKernel(const WeightQuantTensors& tensors, GM_ADDR workspace, GM_ADDR tiling)
+{
+    if constexpr (ANTIQUANT_TYPE == WQBMMV2_ANTIQUANT_TYPE_PER_TENSOR ||
+                  ANTIQUANT_TYPE == WQBMMV2_ANTIQUANT_TYPE_PER_CHANNEL) {
+        constexpr auto antiquantType = ANTIQUANT_TYPE == WQBMMV2_ANTIQUANT_TYPE_PER_TENSOR ? QuantType::PER_TENSOR :
+                                                                                             QuantType::PER_CHANNEL;
+        if constexpr (SUB_ALGORITHM == WQBMMV2_SUB_ALGO_ASW && ENABLE_ASW) {
+            INVOKE_WEIGHT_QUANT_BMM_OP_ASW_IMPL(WeightQuantBatchMatmulV2ASWKernel, TRANS_A, TRANS_B, antiquantType,
+                                                false, QuantType::PER_TENSOR);
+        } else if constexpr (SUB_ALGORITHM == WQBMMV2_SUB_ALGO_ITERATE_BATCH) {
+            INVOKE_WEIGHT_QUANT_BMM_ITERBATCH_IMPL(WeightQuantBatchMatmulV2IterBatchKernel, TRANS_A, TRANS_B,
+                                                   antiquantType, false, QuantType::PER_TENSOR, MM_CFG_MULTI_BATCH);
+        } else if constexpr (SUB_ALGORITHM == WQBMMV2_SUB_ALGO_ITERATE_BATCH_NO_BATCH_OUT) {
+            INVOKE_WEIGHT_QUANT_BMM_ITERBATCH_IMPL(WeightQuantBatchMatmulV2IterBatchKernel, TRANS_A, TRANS_B,
+                                                   antiquantType, false, QuantType::PER_TENSOR,
+                                                   MM_CFG_MULTI_BATCH_NO_BATCH_OUT);
+        }
+    }
+}
+#endif
+#endif
+
+template <int SOC_VERSION_TYPE, int SUB_SOC_VERSION_TYPE, int ANTIQUANT_SCENARIO, int ALGORITHM, int SUB_ALGORITHM,
+          int TEMPLATE_CUSTOM, int API_CONSTEXPR, bool TRANS_A, bool TRANS_B, int ANTIQUANT_TYPE, int QUANT_TYPE,
+          bool HAS_ANTIQUANT_OFFSET, bool HAS_BIAS, bool IS_BIAS_FP32, bool IS_WEIGHT_NZ>
+__global__ __aicore__ void weight_quant_batch_matmul_v2(GM_ADDR x, GM_ADDR weight, GM_ADDR antiquantScale,
+                                                        GM_ADDR antiquantOffset, GM_ADDR quantScale,
+                                                        GM_ADDR quantOffset, GM_ADDR bias, GM_ADDR y, GM_ADDR workspace,
+                                                        GM_ADDR tiling)
+{
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
+    GM_ADDR userWS = GetUserWorkspace(workspace);
+    if (userWS == nullptr) {
+        return;
+    }
+#endif
+    [[maybe_unused]] const WeightQuantTensors tensors{x,          weight,      antiquantScale, antiquantOffset,
+                                                      quantScale, quantOffset, bias,           y};
+
+#if !__FIXED_POINT_ONLY_CUBE_TO_L0C__ && !(defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202))
+    KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_MIX_AIC_1_2);
+    REGISTER_TILING_DEFAULT(wqbmmv2_tiling::WeightQuantBatchMatmulV2ASTilingDataParams);
+    InvokeNonASWKernel<SUB_ALGORITHM, TEMPLATE_CUSTOM, TRANS_A, TRANS_B, ANTIQUANT_TYPE, QUANT_TYPE,
+                       HAS_ANTIQUANT_OFFSET, IS_BIAS_FP32, IS_WEIGHT_NZ>(tensors, workspace, tiling);
+#elif defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
+    REGISTER_TILING_DEFAULT(wqbmmv2_tiling::WeightQuantBatchMatmulV2ASWTilingData);
+    InvokeASW920xKernel<SOC_VERSION_TYPE, SUB_SOC_VERSION_TYPE, ANTIQUANT_SCENARIO, ALGORITHM, SUB_ALGORITHM,
+                        TEMPLATE_CUSTOM, API_CONSTEXPR, TRANS_A, TRANS_B, ANTIQUANT_TYPE, QUANT_TYPE,
+                        HAS_ANTIQUANT_OFFSET, HAS_BIAS, IS_BIAS_FP32, IS_WEIGHT_NZ>(tensors, workspace, userWS, tiling);
+#else
     REGISTER_TILING_DEFAULT(wqbmmv2_tiling::WeightQuantBatchMatmulV2ASWTilingDataParams);
 #if (defined(FORMAT_WEIGHT) && (FORMAT_WEIGHT != FORMAT_FRACTAL_NZ))
-    if constexpr (SOC_VERSION_TYPE == WQBMMV2_SOC_SUPPORT_MMAD_S8S4 && SUB_SOC_VERSION_TYPE == WQBMMV2_DEFAULT &&
-                  ANTIQUANT_SCENARIO == WQBMMV2_DEFAULT && ALGORITHM == WQBMMV2_ALGO_FIXPIPE_ANTIQUANT &&
-                  SUB_ALGORITHM == WQBMMV2_SUB_ALGO_ASW &&
-                  TEMPLATE_CUSTOM == WQBMMV2_TEMPLATE_MTE2_INNER_SIZE_512_BUF_NUM_2 &&
-                  API_CONSTEXPR == WQBMMV2_DEFAULT && TRANS_A == false && TRANS_B == false &&
-                  ANTIQUANT_TYPE == WQBMMV2_ANTIQUANT_TYPE_PER_TENSOR && QUANT_TYPE == WQBMMV2_QUANT_TYPE_PER_TENSOR &&
-                  HAS_ANTIQUANT_OFFSET == false && HAS_BIAS == false && IS_BIAS_FP32 == false &&
-                  IS_WEIGHT_NZ == false) {
-        INVOKE_WEIGHT_QUANT_BMM_OP_ASW_IMPL(WeightQuantBatchMatmulV2ASWKernel, false, false, QuantType::PER_TENSOR,
-                                            false, QuantType::PER_TENSOR);
-    } else if constexpr (SOC_VERSION_TYPE == WQBMMV2_SOC_SUPPORT_MMAD_S8S4 && SUB_SOC_VERSION_TYPE == WQBMMV2_DEFAULT &&
-                         ANTIQUANT_SCENARIO == WQBMMV2_DEFAULT && ALGORITHM == WQBMMV2_ALGO_FIXPIPE_ANTIQUANT &&
-                         SUB_ALGORITHM == WQBMMV2_SUB_ALGO_ASW &&
-                         TEMPLATE_CUSTOM == WQBMMV2_TEMPLATE_MTE2_INNER_SIZE_512_BUF_NUM_2 &&
-                         API_CONSTEXPR == WQBMMV2_DEFAULT && TRANS_A == false && TRANS_B == false &&
-                         ANTIQUANT_TYPE == WQBMMV2_ANTIQUANT_TYPE_PER_CHANNEL &&
-                         QUANT_TYPE == WQBMMV2_QUANT_TYPE_PER_TENSOR && HAS_ANTIQUANT_OFFSET == false &&
-                         HAS_BIAS == false && IS_BIAS_FP32 == false && IS_WEIGHT_NZ == false) {
-        INVOKE_WEIGHT_QUANT_BMM_OP_ASW_IMPL(WeightQuantBatchMatmulV2ASWKernel, false, false, QuantType::PER_CHANNEL,
-                                            false, QuantType::PER_TENSOR);
-    } else if constexpr (SOC_VERSION_TYPE == WQBMMV2_SOC_SUPPORT_MMAD_S8S4 && SUB_SOC_VERSION_TYPE == WQBMMV2_DEFAULT &&
-                         ANTIQUANT_SCENARIO == WQBMMV2_DEFAULT && ALGORITHM == WQBMMV2_ALGO_FIXPIPE_ANTIQUANT &&
-                         SUB_ALGORITHM == WQBMMV2_SUB_ALGO_ASW &&
-                         TEMPLATE_CUSTOM == WQBMMV2_TEMPLATE_MTE2_INNER_SIZE_512_BUF_NUM_2 &&
-                         API_CONSTEXPR == WQBMMV2_DEFAULT && TRANS_A == true && TRANS_B == true &&
-                         ANTIQUANT_TYPE == WQBMMV2_ANTIQUANT_TYPE_PER_TENSOR &&
-                         QUANT_TYPE == WQBMMV2_QUANT_TYPE_PER_TENSOR && HAS_ANTIQUANT_OFFSET == false &&
-                         HAS_BIAS == true && IS_BIAS_FP32 == false && IS_WEIGHT_NZ == false) {
-        INVOKE_WEIGHT_QUANT_BMM_OP_ASW_IMPL(WeightQuantBatchMatmulV2ASWKernel, true, true, QuantType::PER_TENSOR, false,
-                                            QuantType::PER_TENSOR);
-    } else if constexpr (SOC_VERSION_TYPE == WQBMMV2_SOC_SUPPORT_MMAD_S8S4 && SUB_SOC_VERSION_TYPE == WQBMMV2_DEFAULT &&
-                         ANTIQUANT_SCENARIO == WQBMMV2_DEFAULT && ALGORITHM == WQBMMV2_ALGO_FIXPIPE_ANTIQUANT &&
-                         SUB_ALGORITHM == WQBMMV2_SUB_ALGO_ASW &&
-                         TEMPLATE_CUSTOM == WQBMMV2_TEMPLATE_MTE2_INNER_SIZE_512_BUF_NUM_2 &&
-                         API_CONSTEXPR == WQBMMV2_DEFAULT && TRANS_A == true && TRANS_B == true &&
-                         ANTIQUANT_TYPE == WQBMMV2_ANTIQUANT_TYPE_PER_TENSOR &&
-                         QUANT_TYPE == WQBMMV2_QUANT_TYPE_PER_TENSOR && HAS_ANTIQUANT_OFFSET == false &&
-                         HAS_BIAS == false && IS_BIAS_FP32 == false && IS_WEIGHT_NZ == false) {
-        INVOKE_WEIGHT_QUANT_BMM_OP_ASW_IMPL(WeightQuantBatchMatmulV2ASWKernel, true, true, QuantType::PER_TENSOR, false,
-                                            QuantType::PER_TENSOR);
-    } else if constexpr (SOC_VERSION_TYPE == WQBMMV2_SOC_SUPPORT_MMAD_S8S4 && SUB_SOC_VERSION_TYPE == WQBMMV2_DEFAULT &&
-                         ANTIQUANT_SCENARIO == WQBMMV2_DEFAULT && ALGORITHM == WQBMMV2_ALGO_FIXPIPE_ANTIQUANT &&
-                         SUB_ALGORITHM == WQBMMV2_SUB_ALGO_ASW &&
-                         TEMPLATE_CUSTOM == WQBMMV2_TEMPLATE_MTE2_INNER_SIZE_512_BUF_NUM_2 &&
-                         API_CONSTEXPR == WQBMMV2_DEFAULT && TRANS_A == true && TRANS_B == true &&
-                         ANTIQUANT_TYPE == WQBMMV2_ANTIQUANT_TYPE_PER_CHANNEL &&
-                         QUANT_TYPE == WQBMMV2_QUANT_TYPE_PER_TENSOR && HAS_ANTIQUANT_OFFSET == false &&
-                         HAS_BIAS == true && IS_BIAS_FP32 == false && IS_WEIGHT_NZ == false) {
-        INVOKE_WEIGHT_QUANT_BMM_OP_ASW_IMPL(WeightQuantBatchMatmulV2ASWKernel, true, true, QuantType::PER_CHANNEL,
-                                            false, QuantType::PER_TENSOR);
-    } else if constexpr (SOC_VERSION_TYPE == WQBMMV2_SOC_SUPPORT_MMAD_S8S4 && SUB_SOC_VERSION_TYPE == WQBMMV2_DEFAULT &&
-                         ANTIQUANT_SCENARIO == WQBMMV2_DEFAULT && ALGORITHM == WQBMMV2_ALGO_FIXPIPE_ANTIQUANT &&
-                         SUB_ALGORITHM == WQBMMV2_SUB_ALGO_ASW &&
-                         TEMPLATE_CUSTOM == WQBMMV2_TEMPLATE_MTE2_INNER_SIZE_512_BUF_NUM_2 &&
-                         API_CONSTEXPR == WQBMMV2_DEFAULT && TRANS_A == true && TRANS_B == true &&
-                         ANTIQUANT_TYPE == WQBMMV2_ANTIQUANT_TYPE_PER_CHANNEL &&
-                         QUANT_TYPE == WQBMMV2_QUANT_TYPE_PER_TENSOR && HAS_ANTIQUANT_OFFSET == false &&
-                         HAS_BIAS == false && IS_BIAS_FP32 == false && IS_WEIGHT_NZ == false) {
-        INVOKE_WEIGHT_QUANT_BMM_OP_ASW_IMPL(WeightQuantBatchMatmulV2ASWKernel, true, true, QuantType::PER_CHANNEL,
-                                            false, QuantType::PER_TENSOR);
-    } else if constexpr (SOC_VERSION_TYPE == WQBMMV2_SOC_SUPPORT_MMAD_S8S4 && SUB_SOC_VERSION_TYPE == WQBMMV2_DEFAULT &&
-                         ANTIQUANT_SCENARIO == WQBMMV2_DEFAULT && ALGORITHM == WQBMMV2_ALGO_FIXPIPE_ANTIQUANT &&
-                         SUB_ALGORITHM == WQBMMV2_SUB_ALGO_ASW &&
-                         TEMPLATE_CUSTOM == WQBMMV2_TEMPLATE_MTE2_INNER_SIZE_512_BUF_NUM_2 &&
-                         API_CONSTEXPR == WQBMMV2_DEFAULT && TRANS_A == false && TRANS_B == false &&
-                         ANTIQUANT_TYPE == WQBMMV2_ANTIQUANT_TYPE_PER_TENSOR &&
-                         QUANT_TYPE == WQBMMV2_QUANT_TYPE_PER_TENSOR && HAS_ANTIQUANT_OFFSET == false &&
-                         HAS_BIAS == true && IS_BIAS_FP32 == false && IS_WEIGHT_NZ == false) {
-        INVOKE_WEIGHT_QUANT_BMM_OP_ASW_IMPL(WeightQuantBatchMatmulV2ASWKernel, false, false, QuantType::PER_TENSOR,
-                                            false, QuantType::PER_TENSOR);
-    } else if constexpr (SOC_VERSION_TYPE == WQBMMV2_SOC_SUPPORT_MMAD_S8S4 && SUB_SOC_VERSION_TYPE == WQBMMV2_DEFAULT &&
-                         ANTIQUANT_SCENARIO == WQBMMV2_DEFAULT && ALGORITHM == WQBMMV2_ALGO_FIXPIPE_ANTIQUANT &&
-                         SUB_ALGORITHM == WQBMMV2_SUB_ALGO_ASW &&
-                         TEMPLATE_CUSTOM == WQBMMV2_TEMPLATE_MTE2_INNER_SIZE_512_BUF_NUM_2 &&
-                         API_CONSTEXPR == WQBMMV2_DEFAULT && TRANS_A == false && TRANS_B == true &&
-                         ANTIQUANT_TYPE == WQBMMV2_ANTIQUANT_TYPE_PER_TENSOR &&
-                         QUANT_TYPE == WQBMMV2_QUANT_TYPE_PER_TENSOR && HAS_ANTIQUANT_OFFSET == false &&
-                         HAS_BIAS == true && IS_BIAS_FP32 == false && IS_WEIGHT_NZ == false) {
-        INVOKE_WEIGHT_QUANT_BMM_OP_ASW_IMPL(WeightQuantBatchMatmulV2ASWKernel, false, true, QuantType::PER_TENSOR,
-                                            false, QuantType::PER_TENSOR);
-    } else if constexpr (SOC_VERSION_TYPE == WQBMMV2_SOC_SUPPORT_MMAD_S8S4 && SUB_SOC_VERSION_TYPE == WQBMMV2_DEFAULT &&
-                         ANTIQUANT_SCENARIO == WQBMMV2_DEFAULT && ALGORITHM == WQBMMV2_ALGO_FIXPIPE_ANTIQUANT &&
-                         SUB_ALGORITHM == WQBMMV2_SUB_ALGO_ASW &&
-                         TEMPLATE_CUSTOM == WQBMMV2_TEMPLATE_MTE2_INNER_SIZE_512_BUF_NUM_2 &&
-                         API_CONSTEXPR == WQBMMV2_DEFAULT && TRANS_A == true && TRANS_B == false &&
-                         ANTIQUANT_TYPE == WQBMMV2_ANTIQUANT_TYPE_PER_TENSOR &&
-                         QUANT_TYPE == WQBMMV2_QUANT_TYPE_PER_TENSOR && HAS_ANTIQUANT_OFFSET == false &&
-                         HAS_BIAS == true && IS_BIAS_FP32 == false && IS_WEIGHT_NZ == false) {
-        INVOKE_WEIGHT_QUANT_BMM_OP_ASW_IMPL(WeightQuantBatchMatmulV2ASWKernel, true, false, QuantType::PER_TENSOR,
-                                            false, QuantType::PER_TENSOR);
-    } else if constexpr (SOC_VERSION_TYPE == WQBMMV2_SOC_SUPPORT_MMAD_S8S4 && SUB_SOC_VERSION_TYPE == WQBMMV2_DEFAULT &&
-                         ANTIQUANT_SCENARIO == WQBMMV2_DEFAULT && ALGORITHM == WQBMMV2_ALGO_FIXPIPE_ANTIQUANT &&
-                         SUB_ALGORITHM == WQBMMV2_SUB_ALGO_ASW &&
-                         TEMPLATE_CUSTOM == WQBMMV2_TEMPLATE_MTE2_INNER_SIZE_512_BUF_NUM_2 &&
-                         API_CONSTEXPR == WQBMMV2_DEFAULT && TRANS_A == false && TRANS_B == true &&
-                         ANTIQUANT_TYPE == WQBMMV2_ANTIQUANT_TYPE_PER_TENSOR &&
-                         QUANT_TYPE == WQBMMV2_QUANT_TYPE_PER_TENSOR && HAS_ANTIQUANT_OFFSET == false &&
-                         HAS_BIAS == false && IS_BIAS_FP32 == false && IS_WEIGHT_NZ == false) {
-        INVOKE_WEIGHT_QUANT_BMM_OP_ASW_IMPL(WeightQuantBatchMatmulV2ASWKernel, false, true, QuantType::PER_TENSOR,
-                                            false, QuantType::PER_TENSOR);
-    } else if constexpr (SOC_VERSION_TYPE == WQBMMV2_SOC_SUPPORT_MMAD_S8S4 && SUB_SOC_VERSION_TYPE == WQBMMV2_DEFAULT &&
-                         ANTIQUANT_SCENARIO == WQBMMV2_DEFAULT && ALGORITHM == WQBMMV2_ALGO_FIXPIPE_ANTIQUANT &&
-                         SUB_ALGORITHM == WQBMMV2_SUB_ALGO_ASW &&
-                         TEMPLATE_CUSTOM == WQBMMV2_TEMPLATE_MTE2_INNER_SIZE_512_BUF_NUM_2 &&
-                         API_CONSTEXPR == WQBMMV2_DEFAULT && TRANS_A == true && TRANS_B == false &&
-                         ANTIQUANT_TYPE == WQBMMV2_ANTIQUANT_TYPE_PER_TENSOR &&
-                         QUANT_TYPE == WQBMMV2_QUANT_TYPE_PER_TENSOR && HAS_ANTIQUANT_OFFSET == false &&
-                         HAS_BIAS == false && IS_BIAS_FP32 == false && IS_WEIGHT_NZ == false) {
-        INVOKE_WEIGHT_QUANT_BMM_OP_ASW_IMPL(WeightQuantBatchMatmulV2ASWKernel, true, false, QuantType::PER_TENSOR,
-                                            false, QuantType::PER_TENSOR);
-    } else if constexpr (SOC_VERSION_TYPE == WQBMMV2_SOC_SUPPORT_MMAD_S8S4 && SUB_SOC_VERSION_TYPE == WQBMMV2_DEFAULT &&
-                         ANTIQUANT_SCENARIO == WQBMMV2_DEFAULT && ALGORITHM == WQBMMV2_ALGO_FIXPIPE_ANTIQUANT &&
-                         SUB_ALGORITHM == WQBMMV2_SUB_ALGO_ASW &&
-                         TEMPLATE_CUSTOM == WQBMMV2_TEMPLATE_MTE2_INNER_SIZE_512_BUF_NUM_2 &&
-                         API_CONSTEXPR == WQBMMV2_DEFAULT && TRANS_A == false && TRANS_B == false &&
-                         ANTIQUANT_TYPE == WQBMMV2_ANTIQUANT_TYPE_PER_CHANNEL &&
-                         QUANT_TYPE == WQBMMV2_QUANT_TYPE_PER_TENSOR && HAS_ANTIQUANT_OFFSET == false &&
-                         HAS_BIAS == true && IS_BIAS_FP32 == false && IS_WEIGHT_NZ == false) {
-        INVOKE_WEIGHT_QUANT_BMM_OP_ASW_IMPL(WeightQuantBatchMatmulV2ASWKernel, false, false, QuantType::PER_CHANNEL,
-                                            false, QuantType::PER_TENSOR);
-    } else if constexpr (SOC_VERSION_TYPE == WQBMMV2_SOC_SUPPORT_MMAD_S8S4 && SUB_SOC_VERSION_TYPE == WQBMMV2_DEFAULT &&
-                         ANTIQUANT_SCENARIO == WQBMMV2_DEFAULT && ALGORITHM == WQBMMV2_ALGO_FIXPIPE_ANTIQUANT &&
-                         SUB_ALGORITHM == WQBMMV2_SUB_ALGO_ASW &&
-                         TEMPLATE_CUSTOM == WQBMMV2_TEMPLATE_MTE2_INNER_SIZE_512_BUF_NUM_2 &&
-                         API_CONSTEXPR == WQBMMV2_DEFAULT && TRANS_A == false && TRANS_B == true &&
-                         ANTIQUANT_TYPE == WQBMMV2_ANTIQUANT_TYPE_PER_CHANNEL &&
-                         QUANT_TYPE == WQBMMV2_QUANT_TYPE_PER_TENSOR && HAS_ANTIQUANT_OFFSET == false &&
-                         HAS_BIAS == true && IS_BIAS_FP32 == false && IS_WEIGHT_NZ == false) {
-        INVOKE_WEIGHT_QUANT_BMM_OP_ASW_IMPL(WeightQuantBatchMatmulV2ASWKernel, false, true, QuantType::PER_CHANNEL,
-                                            false, QuantType::PER_TENSOR);
-    } else if constexpr (SOC_VERSION_TYPE == WQBMMV2_SOC_SUPPORT_MMAD_S8S4 && SUB_SOC_VERSION_TYPE == WQBMMV2_DEFAULT &&
-                         ANTIQUANT_SCENARIO == WQBMMV2_DEFAULT && ALGORITHM == WQBMMV2_ALGO_FIXPIPE_ANTIQUANT &&
-                         SUB_ALGORITHM == WQBMMV2_SUB_ALGO_ASW &&
-                         TEMPLATE_CUSTOM == WQBMMV2_TEMPLATE_MTE2_INNER_SIZE_512_BUF_NUM_2 &&
-                         API_CONSTEXPR == WQBMMV2_DEFAULT && TRANS_A == true && TRANS_B == false &&
-                         ANTIQUANT_TYPE == WQBMMV2_ANTIQUANT_TYPE_PER_CHANNEL &&
-                         QUANT_TYPE == WQBMMV2_QUANT_TYPE_PER_TENSOR && HAS_ANTIQUANT_OFFSET == false &&
-                         HAS_BIAS == true && IS_BIAS_FP32 == false && IS_WEIGHT_NZ == false) {
-        INVOKE_WEIGHT_QUANT_BMM_OP_ASW_IMPL(WeightQuantBatchMatmulV2ASWKernel, true, false, QuantType::PER_CHANNEL,
-                                            false, QuantType::PER_TENSOR);
-    } else if constexpr (SOC_VERSION_TYPE == WQBMMV2_SOC_SUPPORT_MMAD_S8S4 && SUB_SOC_VERSION_TYPE == WQBMMV2_DEFAULT &&
-                         ANTIQUANT_SCENARIO == WQBMMV2_DEFAULT && ALGORITHM == WQBMMV2_ALGO_FIXPIPE_ANTIQUANT &&
-                         SUB_ALGORITHM == WQBMMV2_SUB_ALGO_ASW &&
-                         TEMPLATE_CUSTOM == WQBMMV2_TEMPLATE_MTE2_INNER_SIZE_512_BUF_NUM_2 &&
-                         API_CONSTEXPR == WQBMMV2_DEFAULT && TRANS_A == false && TRANS_B == true &&
-                         ANTIQUANT_TYPE == WQBMMV2_ANTIQUANT_TYPE_PER_CHANNEL &&
-                         QUANT_TYPE == WQBMMV2_QUANT_TYPE_PER_TENSOR && HAS_ANTIQUANT_OFFSET == false &&
-                         HAS_BIAS == false && IS_BIAS_FP32 == false && IS_WEIGHT_NZ == false) {
-        INVOKE_WEIGHT_QUANT_BMM_OP_ASW_IMPL(WeightQuantBatchMatmulV2ASWKernel, false, true, QuantType::PER_CHANNEL,
-                                            false, QuantType::PER_TENSOR);
-    } else if constexpr (SOC_VERSION_TYPE == WQBMMV2_SOC_SUPPORT_MMAD_S8S4 && SUB_SOC_VERSION_TYPE == WQBMMV2_DEFAULT &&
-                         ANTIQUANT_SCENARIO == WQBMMV2_DEFAULT && ALGORITHM == WQBMMV2_ALGO_FIXPIPE_ANTIQUANT &&
-                         SUB_ALGORITHM == WQBMMV2_SUB_ALGO_ASW &&
-                         TEMPLATE_CUSTOM == WQBMMV2_TEMPLATE_MTE2_INNER_SIZE_512_BUF_NUM_2 &&
-                         API_CONSTEXPR == WQBMMV2_DEFAULT && TRANS_A == true && TRANS_B == false &&
-                         ANTIQUANT_TYPE == WQBMMV2_ANTIQUANT_TYPE_PER_CHANNEL &&
-                         QUANT_TYPE == WQBMMV2_QUANT_TYPE_PER_TENSOR && HAS_ANTIQUANT_OFFSET == false &&
-                         HAS_BIAS == false && IS_BIAS_FP32 == false && IS_WEIGHT_NZ == false) {
-        INVOKE_WEIGHT_QUANT_BMM_OP_ASW_IMPL(WeightQuantBatchMatmulV2ASWKernel, true, false, QuantType::PER_CHANNEL,
-                                            false, QuantType::PER_TENSOR);
-    } else if constexpr (SOC_VERSION_TYPE == WQBMMV2_SOC_SUPPORT_MMAD_S8S4 &&
-                         SUB_ALGORITHM == WQBMMV2_SUB_ALGO_ITERATE_BATCH &&
-                         ANTIQUANT_TYPE == WQBMMV2_ANTIQUANT_TYPE_PER_TENSOR) {
-        INVOKE_WEIGHT_QUANT_BMM_ITERBATCH_IMPL(WeightQuantBatchMatmulV2IterBatchKernel, static_cast<bool>(TRANS_A),
-                                               static_cast<bool>(TRANS_B), QuantType::PER_TENSOR, false,
-                                               QuantType::PER_TENSOR, MM_CFG_MULTI_BATCH);
-    } else if constexpr (SOC_VERSION_TYPE == WQBMMV2_SOC_SUPPORT_MMAD_S8S4 &&
-                         SUB_ALGORITHM == WQBMMV2_SUB_ALGO_ITERATE_BATCH &&
-                         ANTIQUANT_TYPE == WQBMMV2_ANTIQUANT_TYPE_PER_CHANNEL) {
-        INVOKE_WEIGHT_QUANT_BMM_ITERBATCH_IMPL(WeightQuantBatchMatmulV2IterBatchKernel, static_cast<bool>(TRANS_A),
-                                               static_cast<bool>(TRANS_B), QuantType::PER_CHANNEL, false,
-                                               QuantType::PER_TENSOR, MM_CFG_MULTI_BATCH);
-    } else if constexpr (SOC_VERSION_TYPE == WQBMMV2_SOC_SUPPORT_MMAD_S8S4 &&
-                         SUB_ALGORITHM == WQBMMV2_SUB_ALGO_ITERATE_BATCH_NO_BATCH_OUT &&
-                         ANTIQUANT_TYPE == WQBMMV2_ANTIQUANT_TYPE_PER_TENSOR) {
-        INVOKE_WEIGHT_QUANT_BMM_ITERBATCH_IMPL(WeightQuantBatchMatmulV2IterBatchKernel, static_cast<bool>(TRANS_A),
-                                               static_cast<bool>(TRANS_B), QuantType::PER_TENSOR, false,
-                                               QuantType::PER_TENSOR, MM_CFG_MULTI_BATCH_NO_BATCH_OUT);
-    } else if constexpr (SOC_VERSION_TYPE == WQBMMV2_SOC_SUPPORT_MMAD_S8S4 &&
-                         SUB_ALGORITHM == WQBMMV2_SUB_ALGO_ITERATE_BATCH_NO_BATCH_OUT &&
-                         ANTIQUANT_TYPE == WQBMMV2_ANTIQUANT_TYPE_PER_CHANNEL) {
-        INVOKE_WEIGHT_QUANT_BMM_ITERBATCH_IMPL(WeightQuantBatchMatmulV2IterBatchKernel, static_cast<bool>(TRANS_A),
-                                               static_cast<bool>(TRANS_B), QuantType::PER_CHANNEL, false,
-                                               QuantType::PER_TENSOR, MM_CFG_MULTI_BATCH_NO_BATCH_OUT);
+    if constexpr (SOC_VERSION_TYPE == WQBMMV2_SOC_SUPPORT_MMAD_S8S4) {
+        // ASW 支持有无 bias 和四种转置组合，IterateBatch 单独判断 tiling key。
+        constexpr bool enableAsw = SUB_SOC_VERSION_TYPE == WQBMMV2_DEFAULT && ANTIQUANT_SCENARIO == WQBMMV2_DEFAULT &&
+                                   ALGORITHM == WQBMMV2_ALGO_FIXPIPE_ANTIQUANT && API_CONSTEXPR == WQBMMV2_DEFAULT &&
+                                   TEMPLATE_CUSTOM == WQBMMV2_TEMPLATE_MTE2_INNER_SIZE_512_BUF_NUM_2 &&
+                                   QUANT_TYPE == WQBMMV2_QUANT_TYPE_PER_TENSOR && !HAS_ANTIQUANT_OFFSET &&
+                                   !IS_BIAS_FP32 && !IS_WEIGHT_NZ;
+        InvokeBatchKernel<SUB_ALGORITHM, TRANS_A, TRANS_B, ANTIQUANT_TYPE, enableAsw>(tensors, workspace, tiling);
     }
 #endif
 #if defined(A16) && defined(WQBMMV2_S4) && defined(FORMAT_WEIGHT) && (FORMAT_WEIGHT == FORMAT_FRACTAL_NZ)

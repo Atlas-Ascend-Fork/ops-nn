@@ -32,6 +32,7 @@ private:
     bool isNZC016_ = false;
     ge::graphStatus CheckContext();
     bool CheckDtype();
+    bool CheckAntiquantScaleDtype();
     bool CheckAttr();
     bool CheckShape();
     bool CheckInputShape(const gert::StorageShape* xShape, const gert::StorageShape* weightShape);
@@ -49,6 +50,8 @@ private:
                                            const gert::StorageShape* antiQuantScaleShape,
                                            const gert::StorageShape* antiQuantOffsetShape);
     bool CheckShapeAdvanced();
+    bool CheckKNAlignment(uint64_t alignment, const char* reason, bool checkK = true) const;
+    bool CheckAlignmentAndGroupSize();
     gert::TilingContext* context_ = nullptr;
     WeightQuantBatchMatmulInfo inputParams_;
 };

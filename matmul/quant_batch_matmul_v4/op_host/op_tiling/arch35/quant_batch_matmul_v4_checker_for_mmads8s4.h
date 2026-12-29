@@ -58,5 +58,8 @@ private:
     bool CheckX2PerGroupDtypes() const;
     // v3 keeps FP16-only pergroup output; v4 additionally allows INT8 (requant via y_scale).
     bool CheckX2PerGroupOutputDtype() const override;
+    bool CheckInputAbsent(size_t index, const char* name) const;
+    bool CheckOptionalQuantInputs() const;
+    bool CheckX2TableDtypes() const;
 };
 } // namespace optiling
