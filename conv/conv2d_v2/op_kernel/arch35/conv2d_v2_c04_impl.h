@@ -177,6 +177,19 @@ public:
             self->ctx.singleCoreM = self->ctx.convTilingData->singleCoreHo;
             self->ctx.mAL1 = self->ctx.convTilingData->hoL1;
             self->ctx.mL0 = self->ctx.convTilingData->hoL0;
+            if constexpr (Intf::c04Flag && !Intf::isInnerBatchFlag) {
+                const uint64_t orgWo = self->ctx.convTilingData->orgWo;
+                if (orgWo != 0) {
+                    const uint64_t rowAlignedAL1 = (self->ctx.mAL1 / orgWo) * orgWo;
+                    const uint64_t rowAlignedML0 = (self->ctx.mL0 / orgWo) * orgWo;
+                    if (rowAlignedAL1 != 0) {
+                        self->ctx.mAL1 = rowAlignedAL1;
+                    }
+                    if (rowAlignedML0 != 0) {
+                        self->ctx.mL0 = rowAlignedML0;
+                    }
+                }
+            }
         } else {
             self->ctx.singleCoreHo = self->ctx.convTilingData->singleCoreHo;
             self->ctx.singleCoreWo = self->ctx.convTilingData->singleCoreWo;

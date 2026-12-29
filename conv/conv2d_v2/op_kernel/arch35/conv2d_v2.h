@@ -306,12 +306,34 @@ __aicore__ inline bool Conv2dBase<FMAP_TYPE, WEIGHT_TYPE, OUTPUT_TYPE, BIAS_TYPE
     }
 
     if constexpr (isMMode) {
-        DimDataToFill mToFill(singleCoreM, mIdxStart, isMDimTail);
-        uint64_t totalM = convTilingData->hout * convTilingData->wout;
-        isRealDim = convCommon.CalcDimData(blockPerMDim, convTilingData->mDim, convCommon.AlignB(totalM, M0), totalM,
-                                           mToFill);
-        if (unlikely(!isRealDim)) {
-            return false;
+        if constexpr (CONV_CFG::enableSmallChannel == static_cast<int8_t>(ConvEnableSmallChannel::OPEN) &&
+                      CONV_CFG::innerBatch == static_cast<int8_t>(ConvInnerBatch::SINGLE_BATCH)) {
+            // C04 Load3D needs M windows aligned to complete output rows. Keep the
+            // block count from tiling but distribute whole output rows to blocks.
+            const uint32_t mDim = convTilingData->mDim;
+            const uint64_t totalRows = convTilingData->hout;
+            const uint64_t totalCols = convTilingData->wout;
+            if (unlikely(mDim == 0 || blockPerMDim == 0 || totalRows == 0)) {
+                return false;
+            }
+            const uint64_t rowsPerBlock = conv::CeilDiv(totalRows, static_cast<uint64_t>(mDim));
+            const uint64_t mBlockIdx = (convCommon.blockIdx / blockPerMDim) % mDim;
+            const uint64_t rowStart = mBlockIdx * rowsPerBlock;
+            if (unlikely(rowStart >= totalRows)) {
+                return false;
+            }
+            const uint64_t rows = (rowStart + rowsPerBlock <= totalRows) ? rowsPerBlock : (totalRows - rowStart);
+            singleCoreM = rows * totalCols;
+            mIdxStart = rowStart * totalCols;
+            isMDimTail = true;
+        } else {
+            DimDataToFill mToFill(singleCoreM, mIdxStart, isMDimTail);
+            uint64_t totalM = convTilingData->hout * convTilingData->wout;
+            isRealDim = convCommon.CalcDimData(blockPerMDim, convTilingData->mDim, convCommon.AlignB(totalM, M0),
+                                               totalM, mToFill);
+            if (unlikely(!isRealDim)) {
+                return false;
+            }
         }
     } else {
         DimDataToFill hoToFill(singleCoreHo, hoIdxStart, isHoDimTail);

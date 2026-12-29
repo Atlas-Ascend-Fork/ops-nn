@@ -129,9 +129,19 @@ __aicore__ inline uint64_t CalcCurrentNL0(Intf* self)
 template <class Intf>
 __aicore__ inline uint64_t CalcCurrentML0MMode(Intf* self)
 {
-    bool isML0Tail = self->ctx.mAL1Iter == self->ctx.maxMAL1Iter && self->ctx.mL0Iter == self->ctx.maxML0Iter;
-    uint64_t currentML0 = isML0Tail ? self->ctx.mAL0Tail : self->ctx.mL0;
-    self->ctx.currentML0Align = isML0Tail ? AlignB(currentML0, BLOCK_L0_M) : currentML0;
+    uint64_t currentML0 = self->ctx.mL0;
+    if constexpr (Intf::c04Flag && !Intf::isInnerBatchFlag) {
+        const uint64_t currentAL1M = self->ctx.mAL1Iter == self->ctx.maxMAL1Iter ? self->ctx.mAL1Tail : self->ctx.mAL1;
+        if (self->ctx.mL0Iter == self->ctx.maxML0Iter) {
+            currentML0 = currentAL1M % self->ctx.mL0;
+            currentML0 = currentML0 == 0 ? self->ctx.mL0 : currentML0;
+        }
+        self->ctx.currentML0Align = AlignB(currentML0, BLOCK_L0_M);
+    } else {
+        const bool isML0Tail = self->ctx.mAL1Iter == self->ctx.maxMAL1Iter && self->ctx.mL0Iter == self->ctx.maxML0Iter;
+        currentML0 = isML0Tail ? self->ctx.mAL0Tail : self->ctx.mL0;
+        self->ctx.currentML0Align = isML0Tail ? AlignB(currentML0, BLOCK_L0_M) : currentML0;
+    }
 
     return currentML0;
 }
@@ -551,8 +561,8 @@ __aicore__ inline void FreeL1Tensor(Intf* self)
         if constexpr (Intf::groupOptPreloadFlag) {
             self->ctx.queueAL1.FreeTensor(self->ctx.al1);
         } else if constexpr (Intf::isMPreLoad) {
-            if ((self->ctx.mL0Iter + 1) % CeilDiv(self->ctx.convTilingData->hoL1, self->ctx.convTilingData->hoL0) ==
-                0) {
+            // Use the actual row-aligned M split counts for the current AL1 tile.
+            if (self->ctx.mL0Iter + 1 >= self->ctx.l12l0LoopM) {
                 self->ctx.queueAL1.FreeTensor(self->ctx.al1);
             }
         } else {

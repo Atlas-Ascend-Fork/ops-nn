@@ -517,13 +517,7 @@ __aicore__ void Iterate<Intf, ImplType>::ReduceKPreloadWithWeightFullloadL0(Intf
     // Currently, MMode is supported. HWMode MFirst will be supported in the future.
     if (self->ctx.loadAL1Flag) {
         if constexpr (Intf::outputOrder == static_cast<int8_t>(ConvOutputOrder::M_MODE)) {
-            if constexpr (Intf::isNoPad) {
-                self->ctx.loadAl1Ins.SetLoad3dFMatrixNoPad(self->ctx.convTilingData->orgWi);
-            } else {
-                self->ctx.loadAl1Ins.SetLoad3dFMatrix(self->ctx.convTilingData->padLeft,
-                                                      self->ctx.convTilingData->padRight,
-                                                      self->ctx.convTilingData->orgWi);
-            }
+            self->ctx.loadAl1Ins.SetLoad3dFMatrixForMPreload();
         }
         // If the current m direction iterator is not the last one, load the next fmap block to be processed.
         if (self->ctx.mAL1Iter < self->ctx.maxMAL1Iter) {

@@ -309,7 +309,8 @@ public:
         UpdatePadIdxAL1(woAL1Iter, hoAL1Iter);
         UpdateHiWiAL1();
         if constexpr (!Intf::groupOptPreloadFlag) {
-            this->SetLoad3dFMatrix(this->padLeftL1, this->padRightL1, this->wiLoadL1);
+            // HW mode uses the MAX_PAD_R sentinel for the bottom padding.
+            this->SetLoad3dFMatrix(this->padLeftL1, this->padRightL1, this->wiLoadL1, MAX_PAD_R);
             // In non-groupOptPreload scenarios, groupOptIter has been adapted on the operator side
             groupOptIter = 0;
         }
@@ -373,9 +374,13 @@ public:
             if constexpr (!Intf::isMPreLoad && !Intf::groupOptPreloadFlag) {
                 if constexpr (Intf::isNoPad) {
                     this->SetLoad3dFMatrixNoPad(self_->ctx.convTilingData->orgWi);
-                } else {
+                } else if constexpr (Intf::c04Flag && !Intf::isInnerBatchFlag) {
                     this->SetLoad3dFMatrix(self_->ctx.convTilingData->padLeft, self_->ctx.convTilingData->padRight,
-                                           self_->ctx.convTilingData->orgWi);
+                                           self_->ctx.convTilingData->orgWi, this->padBottomL1);
+                } else {
+                    // Keep the virtual bottom-padding window for non-C04 M mode, as upstream did.
+                    this->SetLoad3dFMatrix(self_->ctx.convTilingData->padLeft, self_->ctx.convTilingData->padRight,
+                                           self_->ctx.convTilingData->orgWi, MAX_PAD_R);
                 }
             }
 
@@ -446,6 +451,22 @@ public:
             }
         }
     }
+
+    __aicore__ inline void SetLoad3dFMatrixForMPreload()
+    {
+        if constexpr (Intf::isNoPad) {
+            this->SetLoad3dFMatrixNoPad(self_->ctx.convTilingData->orgWi);
+        } else if constexpr (Intf::c04Flag && !Intf::isInnerBatchFlag) {
+            this->SetLoad3dFMatrix(self_->ctx.convTilingData->padLeft, self_->ctx.convTilingData->padRight,
+                                   self_->ctx.convTilingData->orgWi, static_cast<uint64_t>(this->padBottomL1));
+        } else {
+            // Keep the virtual bottom-padding window for non-C04 M mode, as upstream did.
+            this->SetLoad3dFMatrix(self_->ctx.convTilingData->padLeft, self_->ctx.convTilingData->padRight,
+                                   self_->ctx.convTilingData->orgWi, MAX_PAD_R);
+        }
+    }
+
+    __aicore__ inline void SetLoad3dFMatrixForOptPreload() { SetLoad3dFMatrixForMPreload(); }
 
     __aicore__ inline void LoadAL1InputHWNC(uint64_t kAL1Iter, uint64_t mAL1Iter, uint64_t batchIter)
     {

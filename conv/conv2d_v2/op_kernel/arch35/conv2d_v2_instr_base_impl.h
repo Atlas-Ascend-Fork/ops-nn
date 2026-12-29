@@ -108,7 +108,8 @@ public:
         }
     }
 
-    __aicore__ inline void SetLoad3dFMatrix(uint64_t padLeftL1, uint64_t padRightL1, uint64_t wiLoadL1)
+    __aicore__ inline void SetLoad3dFMatrix(uint64_t padLeftL1, uint64_t padRightL1, uint64_t wiLoadL1,
+                                            uint64_t padBottomL1)
     {
         uint8_t padList[PAD_SIZE] = {MAX_PAD_R, MAX_PAD_R, MAX_PAD_R, MAX_PAD_R};
         if (unlikely(allPadFlag)) {
@@ -117,6 +118,7 @@ public:
             padList[PAD_IDX_L] = padLeftL1;
             padList[PAD_IDX_R] = padRightL1;
             padList[PAD_IDX_T] = padTopL1;
+            padList[PAD_IDX_B] = padBottomL1;
             Load3DSetFMatrixCal(hiLoadL1, wiLoadL1, padList);
         }
         Load3DSetPaddingCal(self_->ctx.convTilingData->offsetx);
@@ -129,14 +131,36 @@ public:
         Load3DSetPaddingCal(self_->ctx.convTilingData->offsetx);
     }
 
+    // Set an FMatrix window without changing the loadAl1Ins state used by
+    // LoadAL1. This is required by the C04 M-mode per-L0-chunk window.
+    __aicore__ inline void SetLoad3dFMatrixExplicit(int64_t hiLoad, int64_t padTop, int64_t padBottom,
+                                                    uint64_t padLeftL1, uint64_t padRightL1, uint64_t wiLoadL1,
+                                                    bool allPad)
+    {
+        uint8_t padList[PAD_SIZE] = {MAX_PAD_R, MAX_PAD_R, MAX_PAD_R, MAX_PAD_R};
+        if (allPad) {
+            Load3DSetFMatrixCal(MIN_HI_WI, MIN_HI_WI, padList);
+        } else {
+            padList[PAD_IDX_L] = padLeftL1;
+            padList[PAD_IDX_R] = padRightL1;
+            padList[PAD_IDX_T] = padTop;
+            padList[PAD_IDX_B] = padBottom;
+            Load3DSetFMatrixCal(hiLoad, wiLoadL1, padList);
+        }
+        Load3DSetPaddingCal(self_->ctx.convTilingData->offsetx);
+    }
+
+    __aicore__ inline void SetLoad3dFMatrixExplicitNoPad(int64_t hiLoad, uint64_t wiLoadL1)
+    {
+        uint8_t padList[PAD_SIZE] = {0};
+        Load3DSetFMatrixCal(hiLoad, wiLoadL1, padList);
+        Load3DSetPaddingCal(self_->ctx.convTilingData->offsetx);
+    }
+
+    // M-mode overrides this in LoadAL1ToolsMMode to pass the actual bottom padding in C04 M mode.
     __aicore__ inline void SetLoad3dFMatrixForOptPreload()
     {
-        if constexpr (Intf::outputOrder == static_cast<int8_t>(ConvOutputOrder::M_MODE)) {
-            SetLoad3dFMatrix(self_->ctx.convTilingData->padLeft, self_->ctx.convTilingData->padRight,
-                             self_->ctx.convTilingData->orgWi);
-        } else {
-            SetLoad3dFMatrix(padLeftL1, padRightL1, wiLoadL1);
-        }
+        SetLoad3dFMatrix(padLeftL1, padRightL1, wiLoadL1, MAX_PAD_R);
     }
 
 public:

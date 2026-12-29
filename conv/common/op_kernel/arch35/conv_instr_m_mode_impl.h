@@ -128,6 +128,11 @@ public:
         if ASCEND_IS_AIV {
             return;
         }
+        if constexpr (Intf::c04Flag && !Intf::isInnerBatchFlag) {
+            // LoadAL1 may have reset the FMatrix to the full hoL1 window after
+            // SetFirst; re-apply the per-L0-chunk window right before each load.
+            SetLoad3dFMatrixForL0Chunk();
+        }
         xm_.bf.currentKL0 = currentKL0 & MASK_16;
         xm_.bf.posK = posK & MASK_16;
         param_.SetConfig0(xm_.n);
@@ -159,15 +164,142 @@ public:
                 dstOffset += dstBatchStride;
             }
         } else {
+            if constexpr (Intf::c04Flag && !Intf::isInnerBatchFlag) {
+                if (useChunkWindow_) {
+                    LoadData<TPosition::A2, TPosition::A1, typename Intf::FmapT>(al0, self_->ctx.al1[al1ChunkOffset_],
+                                                                                 param_);
+                    return;
+                }
+            }
             LoadData<TPosition::A2, TPosition::A1, typename Intf::FmapT>(al0, self_->ctx.al1, param_);
         }
     };
 
 private:
+    // C04 M-mode with hoL1 > hoL0: the FMatrix window loaded by LoadAL1 covers
+    // several L0 M chunks. Load3D is issued with mExtension=currentML0, so the
+    // FMatrix window must be narrowed to the current L0 chunk (otherwise the
+    // partial-M access reads past A1, issue #13011). The source offset selects
+    // the chunk's first row inside the already-loaded A1 window.
+    __aicore__ inline void SetFullWindowFMatrix(uint64_t hiLoad, uint64_t padTop, uint64_t padBottom, uint64_t padLeft,
+                                                uint64_t padRight, uint64_t wiLoad, bool allPad)
+    {
+        if constexpr (Intf::isNoPad) {
+            self_->ctx.loadAl1Ins.SetLoad3dFMatrixExplicitNoPad(static_cast<int64_t>(hiLoad), wiLoad);
+        } else {
+            self_->ctx.loadAl1Ins.SetLoad3dFMatrixExplicit(static_cast<int64_t>(hiLoad), static_cast<int64_t>(padTop),
+                                                           static_cast<int64_t>(padBottom), padLeft, padRight, wiLoad,
+                                                           allPad);
+        }
+    }
+
+    __aicore__ inline void SetLoad3dFMatrixForL0Chunk()
+    {
+        useChunkWindow_ = false;
+        al1ChunkOffset_ = 0;
+
+        const uint64_t orgWo = self_->ctx.convTilingData->orgWo;
+        const uint64_t orgHi = self_->ctx.convTilingData->orgHi;
+        const uint64_t orgWi = self_->ctx.convTilingData->orgWi;
+        const uint64_t strideH = self_->ctx.convTilingData->strideH;
+        const uint64_t padTop = self_->ctx.convTilingData->padTop;
+        const uint64_t padLeft = self_->ctx.convTilingData->padLeft;
+        const uint64_t padRight = self_->ctx.convTilingData->padRight;
+
+        const uint64_t blockStartM = self_->ctx.mStartPos + self_->ctx.mAL1Iter * self_->ctx.mAL1;
+        const uint64_t currentAL1M = self_->ctx.mAL1Iter == self_->ctx.maxMAL1Iter ? self_->ctx.mAL1Tail :
+                                                                                     self_->ctx.mAL1;
+        if (unlikely(currentAL1M == 0)) {
+            return;
+        }
+        const uint64_t blockHoStart = blockStartM / orgWo;
+        const uint64_t blockHoEnd = CeilDiv(blockStartM + currentAL1M, orgWo);
+        uint64_t fullHiLoad = ((blockHoEnd - blockHoStart) - 1) * strideH + self_->ctx.dilatedKernelH;
+        uint64_t fullPadTop = 0;
+        uint64_t fullPadBottom = 0;
+        bool fullAllPad = false;
+        if constexpr (!Intf::isNoPad) {
+            const uint64_t fullHiStartWithPad = blockHoStart * strideH;
+            const uint64_t fullHiEndWithPad = fullHiStartWithPad + fullHiLoad;
+            if (fullHiEndWithPad <= padTop || fullHiStartWithPad >= orgHi + padTop) {
+                fullAllPad = true;
+            } else {
+                if (fullHiStartWithPad < padTop) {
+                    fullPadTop = padTop - fullHiStartWithPad;
+                    fullHiLoad -= fullPadTop;
+                }
+                if (fullHiEndWithPad > orgHi + padTop) {
+                    fullPadBottom = fullHiEndWithPad - (orgHi + padTop);
+                    fullHiLoad -= fullPadBottom;
+                }
+            }
+        }
+
+        if (unlikely(self_->ctx.mAL1 <= self_->ctx.mL0 || fullAllPad)) {
+            SetFullWindowFMatrix(fullHiLoad, fullPadTop, fullPadBottom, padLeft, padRight, orgWi, fullAllPad);
+            return;
+        }
+
+        const uint64_t chunkStartM = blockStartM + self_->ctx.mL0Iter * self_->ctx.mL0;
+        const uint64_t chunkLen = currentML0_;
+        if (unlikely(chunkLen == 0)) {
+            SetFullWindowFMatrix(fullHiLoad, fullPadTop, fullPadBottom, padLeft, padRight, orgWi, fullAllPad);
+            return;
+        }
+        const uint64_t hoStart = chunkStartM / orgWo;
+        const uint64_t hoEnd = CeilDiv(chunkStartM + chunkLen, orgWo);
+        if (unlikely(hoEnd <= hoStart)) {
+            SetFullWindowFMatrix(fullHiLoad, fullPadTop, fullPadBottom, padLeft, padRight, orgWi, fullAllPad);
+            return;
+        }
+
+        uint64_t hiLoad = ((hoEnd - hoStart) - 1) * strideH + self_->ctx.dilatedKernelH;
+        const uint64_t hiStartWithPad = hoStart * strideH;
+        const uint64_t hiEndWithPad = hiStartWithPad + hiLoad;
+        if (hiEndWithPad <= padTop || hiStartWithPad >= orgHi + padTop) {
+            SetFullWindowFMatrix(fullHiLoad, fullPadTop, fullPadBottom, padLeft, padRight, orgWi, fullAllPad);
+            return;
+        }
+
+        int64_t blockHiIdx = static_cast<int64_t>(blockHoStart * strideH) - static_cast<int64_t>(padTop);
+        if (blockHiIdx < 0) {
+            blockHiIdx = 0;
+        }
+        int64_t chunkHiIdx = static_cast<int64_t>(hiStartWithPad) - static_cast<int64_t>(padTop);
+        int64_t chunkPadTop = 0;
+        int64_t chunkPadBottom = 0;
+        if (chunkHiIdx < 0) {
+            chunkHiIdx = 0;
+            chunkPadTop = static_cast<int64_t>(padTop - hiStartWithPad);
+            hiLoad -= static_cast<uint64_t>(chunkPadTop);
+        }
+        if (hiEndWithPad > orgHi + padTop) {
+            chunkPadBottom = static_cast<int64_t>(hiEndWithPad - (orgHi + padTop));
+            hiLoad -= static_cast<uint64_t>(chunkPadBottom);
+        }
+        if (unlikely(hiLoad == 0 || chunkHiIdx < blockHiIdx)) {
+            SetFullWindowFMatrix(fullHiLoad, fullPadTop, fullPadBottom, padLeft, padRight, orgWi, fullAllPad);
+            return;
+        }
+
+        const uint64_t rowOffset = static_cast<uint64_t>(chunkHiIdx - blockHiIdx);
+        al1ChunkOffset_ = rowOffset * orgWi * C04_CIN_SIZE;
+        if constexpr (Intf::isNoPad) {
+            self_->ctx.loadAl1Ins.SetLoad3dFMatrixExplicitNoPad(static_cast<int64_t>(hiLoad), orgWi);
+        } else {
+            self_->ctx.loadAl1Ins.SetLoad3dFMatrixExplicit(static_cast<int64_t>(hiLoad), chunkPadTop, chunkPadBottom,
+                                                           padLeft, padRight, orgWi, false);
+        }
+        xm_.bf.mStartPt_ = chunkStartM % orgWo;
+        useChunkWindow_ = true;
+    }
+
     Intf* self_ = nullptr;
     uint64_t currentML0_ = 0;
     uint64_t currentML0Align_ = 0;
     uint64_t alignCinATailInCore_ = 0;
+    uint64_t al1ChunkOffset_ = 0;
+    bool useChunkWindow_ = false;
     uint16_t channelSize_ = 0;
     uint64_t c04KStepTail = 0;
     uint64_t realHixWi = 0;
