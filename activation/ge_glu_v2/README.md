@@ -62,7 +62,7 @@
       <td>可选属性</td>
       <td>设定的slice轴，需要对self对应的轴进行对半切，同时dim对应的self的轴必须是双数。</td>
       <td>INT64</td>
-      <td>ND</td>
+      <td>-</td>
     </tr>
     <tr>
       <td>approximate</td>
@@ -81,7 +81,7 @@
     <tr>
       <td>out</td>
       <td>输出</td>
-      <td>公式中的dx。</td>
+      <td>公式中的out。</td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
       <td>ND</td>
     </tr>

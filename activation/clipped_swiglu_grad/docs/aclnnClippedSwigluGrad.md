@@ -225,7 +225,7 @@ aclnnStatus aclnnClippedSwigluGrad(
     </tr>
     <tr>
       <td>groupIndexOptional（aclTensor*）</td>
-      <td>输入</td>
+      <td>可选输入</td>
       <td>公式中的输入groupIndex，表示分组的情况。</td>
       <td>支持空指针。不为空指针时，维度要求为1维，且元素需大于等于0。第i个元素代表第i组需要处理x的batch数量，元素之和应小于等于合轴前dim维之前各维度的乘积。不支持空Tensor，输入不支持包含±inf或nan。</td>
       <td>INT64</td>

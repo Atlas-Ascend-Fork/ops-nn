@@ -64,7 +64,7 @@ English | [简体中文](./README.md)
       <td>Optional attribute</td>
       <td>The set slice axis. The corresponding axis of self needs to be split in half, and the axis of self corresponding to dim must be an even number.</td>
       <td>INT64</td>
-      <td>ND</td>
+      <td>-</td>
     </tr>
     <tr>
       <td>approximate</td>
@@ -83,7 +83,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>out</td>
       <td>Output</td>
-      <td>dx in the formula.</td>
+      <td>out in the formula.</td>
       <td>FLOAT, FLOAT16, BFLOAT16</td>
       <td>ND</td>
     </tr>

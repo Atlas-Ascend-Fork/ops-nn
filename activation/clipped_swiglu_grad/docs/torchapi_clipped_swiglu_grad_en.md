@@ -68,7 +68,7 @@ cann_ops_nn.clipped_swiglu_grad(
 | --- | --- | --- | --- | --- | --- |
 | `grad_y` | Tensor | Required | Gradient of the forward output `y`, with the `dim` dimension being half of `x`. | `torch.float16`, `torch.bfloat16`, `torch.float32` | Same as `x`, but the `dim` dimension is half of the corresponding dimension of `x` |
 | `x` | Tensor | Required | Forward input, used to recompute the forward intermediate quantities. | `torch.float16`, `torch.bfloat16`, `torch.float32` | 1 to 8 dimensions, with an even size in the `dim` dimension |
-| `group_index` | Tensor | Optional | Group index. The `i`-th element indicates the number of batches processed by the `i`-th group. | `torch.int64` | 1 dimension, with no more than 8192 elements |
+| `group_index` | Tensor | Optional | Group index. The `i`-th element indicates the number of batches processed by the `i`-th group. | `torch.int64` | 1 dimension |
 | `dim` | int | Optional | Index of the dimension for axis merging and splitting. Value range: `[-x.dim(), x.dim()-1]`. Default: `-1`. | - | - |
 | `alpha` | float | Optional | SwiGLU activation coefficient. Default: `1.702`. | - | - |
 | `limit` | float | Optional | Clipping threshold. The value must be greater than 0. Default: `7.0`. | - | - |

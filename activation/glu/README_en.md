@@ -46,21 +46,14 @@ English | [简体中文](./README.md)
     <tr>
       <td>x</td>
       <td>Input</td>
-      <td>Inputs a tensor.</td>
-      <td>DT_BF16, FLOAT16, DT_FLOAT</td>
-      <td>ND</td>
-    </tr>
-    <tr>
-      <td>self</td>
-      <td>Input</td>
       <td>Input parameter for the GLU computation. The input tensor is evenly split along the specified dimension dim into the two tensors a and b in the formula.</td>
       <td>DOUBLE, FLOAT, FLOAT16, BFLOAT16</td>
       <td>ND</td>
     </tr>
       <tr>
       <td>dim</td>
-      <td>Input</td>
-      <td>Denotes the dimension along which the input self is split.</td>
+      <td>Attribute</td>
+      <td>Denotes the dimension along which the input x is split.</td>
       <td>INT64</td>
       <td>-</td>
     </tr>

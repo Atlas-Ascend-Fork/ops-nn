@@ -15,7 +15,7 @@
 #include "log/log.h"
 #include "array_ops.h"
 #include "../../../op_host/clipped_swiglu_grad_tiling.h"
-#include "kernel_run_context_faker.h"
+#include "kernel_run_context_facker.h"
 #include "test_cube_util.h"
 #include "exe_graph/runtime/storage_format.h"
 #include "exe_graph/runtime/storage_shape.h"
@@ -37,7 +37,7 @@ protected:
 
 TEST_F(ClippedSwigluGradTiling, test_ClippedSwigluGrad_fp16_half_ungrouped)
 {
-    gert::StorageShape grad_y_shape = {{5760}, {5760}};
+    gert::StorageShape grad_y_shape = {{2880}, {2880}};
     gert::StorageShape input_shape = {{5760}, {5760}};
     gert::StorageShape out_shape = {{5760}, {5760}};
 

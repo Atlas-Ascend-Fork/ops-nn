@@ -99,7 +99,7 @@ aclnnStatus aclnnGeGlu(
       <td>输入</td>
       <td>可选入参。</td>
       <td><ul><li>设定的slice轴，需要对self对应的轴进行对半分割。</li><li>dim对应的self的轴必须是偶数。</li></ul></td>
-      <td>INT</td>
+      <td>INT64</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -109,7 +109,7 @@ aclnnStatus aclnnGeGlu(
       <td>输入</td>
       <td>可选入参。</td>
       <td>GeGlu计算使用的激活函数索引，0表示使用none，1表示使用tanh。</td>
-      <td>INT</td>
+      <td>INT64</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -253,6 +253,7 @@ aclnnStatus aclnnGeGlu(
 
 - 确定性计算：
   - aclnnGeGlu默认确定性实现。
+- 支持空Tensor（元素个数为0），此时第一段接口返回workspaceSize为0，执行段不写出。
 
 ## 调用示例
 

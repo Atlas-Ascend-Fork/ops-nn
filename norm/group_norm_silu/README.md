@@ -84,7 +84,7 @@
       <td>group</td>
       <td>属性</td>
       <td>self的第2维度分为group组。</td>
-      <td>INT32、INT64</td>
+      <td>INT64</td>
       <td>-</td>
     </tr>
     <tr>

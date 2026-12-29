@@ -198,7 +198,7 @@ ge::graphStatus ClippedSwigluGradTiling::ParseAndCheckAttrs()
                                                          "operator registration and context construction."}));
         return ge::GRAPH_FAILED;
     };
-    auto* attrDim = attrs->GetAttrPointer<int>(DIM_INDEX);
+    auto* attrDim = attrs->GetAttrPointer<int64_t>(DIM_INDEX);
     cutDim_ = attrDim == nullptr ? -1 : *attrDim;
     auto* attrAlpha = attrs->GetAttrPointer<float>(ALPHA_INDEX);
     alpha_ = attrAlpha == nullptr ? DEFAULT_ALPHA : *attrAlpha;

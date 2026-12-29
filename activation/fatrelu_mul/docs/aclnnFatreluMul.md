@@ -198,8 +198,8 @@ aclnnStatus aclnnFatreluMul(
       <td>out的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
-      <td rowspan="4">ACLNN_ERR_INNER_TILING_ERROR</td>
-      <td rowspan="4">561002</td>
+      <td rowspan="5">ACLNN_ERR_INNER_TILING_ERROR</td>
+      <td rowspan="5">561002</td>
       <td>x的维度（rank）小于2。</td>
     </tr>
     <tr>
@@ -210,6 +210,9 @@ aclnnStatus aclnnFatreluMul(
     </tr>
     <tr>
       <td>out的shape与x的shape不匹配（前导维度不一致或最后一维不为x最后一维的二分之一）。</td>
+    </tr>
+    <tr>
+      <td>x最后一维的长度为0。</td>
     </tr>
   </tbody></table>
 

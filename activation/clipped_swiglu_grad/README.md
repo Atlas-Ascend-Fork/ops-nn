@@ -48,7 +48,7 @@
 |---|---|---|---|---|
 |grad_y|输入|正向输出y的梯度。维度在dim轴上为x的一半，其他维度与x一致。|FLOAT、FLOAT16、BFLOAT16|ND|
 |x|输入|正向输入x。|FLOAT、FLOAT16、BFLOAT16|ND|
-|group_index|可选输入|分组索引。1维，元素个数不超过8192。|INT64|-|
+|group_index|可选输入|分组索引。1维。|INT64|-|
 |dim|可选属性|合轴以及切分的维度序号。取值范围[-x.dim(), x.dim()-1]。默认-1。|INT64|-|
 |alpha|可选属性|SwiGLU激活系数。默认1.702。|FLOAT|-|
 |limit|可选属性|截断门限值。必须大于0。默认7.0。|FLOAT|-|

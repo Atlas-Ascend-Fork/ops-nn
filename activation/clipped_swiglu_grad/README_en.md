@@ -50,7 +50,7 @@ English | [简体中文](./README.md)
 |---|---|---|---|---|
 |grad_y|Input|Gradient of the forward output y. Its dimension on the dim axis is half of that of x, and the other dimensions are consistent with those of x.|FLOAT, FLOAT16, BFLOAT16|ND|
 |x|Input|Forward input x.|FLOAT, FLOAT16, BFLOAT16|ND|
-|group_index|Optional input|Grouping index. 1D, with no more than 8192 elements.|INT64|-|
+|group_index|Optional input|Grouping index. 1D.|INT64|-|
 |dim|Optional attribute|Index of the dimension for axis merging and splitting. Value range: [-x.dim(), x.dim()-1]. Default: -1.|INT64|-|
 |alpha|Optional attribute|SwiGLU activation coefficient. Default: 1.702.|FLOAT|-|
 |limit|Optional attribute|Clip threshold value. It must be greater than 0. Default: 7.0.|FLOAT|-|

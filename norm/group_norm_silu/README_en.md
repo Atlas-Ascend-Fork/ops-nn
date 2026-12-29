@@ -86,7 +86,7 @@ English | [简体中文](./README.md)
       <td>group</td>
       <td>Attribute</td>
       <td>The second dimension of self is divided into group groups.</td>
-      <td>INT32, INT64</td>
+      <td>INT64</td>
       <td>-</td>
     </tr>
     <tr>

@@ -44,21 +44,14 @@
     <tr>
       <td>x</td>
       <td>输入</td>
-      <td>输入一个张量。</td>
-      <td>DT_BF16、FLOAT16、DT_FLOAT</td>
-      <td>ND</td>
-    </tr>
-    <tr>
-      <td>self</td>
-      <td>输入</td>
       <td>待进行GLU计算的入参，将该输入张量沿着指定的维度dim平均分成公式中的两个张量a,b。</td>
       <td>DOUBLE、FLOAT、FLOAT16、BFLOAT16</td>
       <td>ND</td>
     </tr>
       <tr>
       <td>dim</td>
-      <td>输入</td>
-      <td>表示要拆分输入self的维度。</td>
+      <td>属性</td>
+      <td>表示要拆分输入x的维度。</td>
       <td>INT64</td>
       <td>-</td>
     </tr>
