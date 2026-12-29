@@ -16,7 +16,7 @@
 #include "conv3d_backprop_input_v2_tiling_base.h"
 #include <algorithm>
 #include <cmath>
-#include <cstdlib>
+#include <sstream>
 #include <string>
 #include <log/log.h>
 #include <util/math_util.h>
@@ -180,7 +180,7 @@ void Conv3DBackpropInputV2BaseTiling::EqualL1MatchStepMNKCore(L1TilingParams& l1
         const uint64_t granularity = tilingRunInfo_.lenHkWkC0 /
                                      std::gcd(static_cast<uint64_t>(l0Params.baseK), tilingRunInfo_.lenHkWkC0);
         if (granularity > 1) {
-            auto alignStepK = [&](uint32_t stepK) -> uint32_t {
+            auto alignStepK = [this, &l0Params, &granularity](uint32_t stepK) -> uint32_t {
                 if (static_cast<uint64_t>(stepK) * l0Params.baseK >= tilingRunInfo_.kValue) {
                     return stepK;
                 }
@@ -1249,10 +1249,12 @@ void Conv3DBackpropInputV2BaseTiling::InitSearchMemBandwidth(SearchMNContext& ct
         (void)platformInfo->GetPlatformRes("AICoreMemoryRates", "ddr_rate", ddrRateStr);
         (void)platformInfo->GetPlatformRes("AICoreMemoryRates", "l2_rate", l2RateStr);
     }
+    // 整个字符串都要被解析为数值, 否则视为无效
     auto toDouble = [](const std::string& str) -> double {
-        char* end = nullptr;
-        const double value = std::strtod(str.c_str(), &end);
-        return (end != nullptr && *end == '\0' && end != str.c_str()) ? value : 0.0;
+        std::istringstream stream(str);
+        double value = 0.0;
+        stream >> value;
+        return stream.eof() && !stream.fail() ? value : 0.0;
     };
     // 平台信息中缺少核数或带宽时使用默认值, 默认值取 960 族 64 核的规格:
     // 每核每周期 HBM 65 字节、L2 122 字节(1.8GHz 下为 7.5TB/s、14TB/s)
@@ -1678,8 +1680,8 @@ bool Conv3DBackpropInputV2BaseTiling::IsBetterSearchScheme(const CandidateScheme
         // 矩阵乘过短的分步, 防止矩阵乘断流
         // 按负载最多的核估算, 该核上的每个任务都按整块的耗时计算: 尾块任务的矩阵乘、装载、标量准备和同步的耗时
         // 与整块接近, 不按尾块的行数、列数折算
-        auto cubeCycles = [&](const CandidateScheme& scheme, uint64_t tasksPerCore, uint64_t subKIterCnt,
-                              uint32_t baseK) -> uint64_t {
+        auto cubeCycles = [this, &ctx, &cubeMacsPerCycle](const CandidateScheme& scheme, uint64_t tasksPerCore,
+                                                          uint64_t subKIterCnt, uint32_t baseK) -> uint64_t {
             const uint64_t alignedM = ctx.splitWi > 0 ?
                                           std::max(static_cast<uint64_t>(scheme.schemeM) / ctx.splitWi, ONE_U64) *
                                               ctx.splitWi :
@@ -1707,7 +1709,8 @@ bool Conv3DBackpropInputV2BaseTiling::IsBetterSearchScheme(const CandidateScheme
                                           Ops::Base::CeilDiv(static_cast<uint64_t>(runInfo_.kernel_w),
                                                              static_cast<uint64_t>(runInfo_.stride_w));
             const uint64_t realPositions = static_cast<uint64_t>(runInfo_.stride_h) * runInfo_.stride_w;
-            auto vectorCycles = [&](const CandidateScheme& scheme, uint64_t tasksPerCore) -> uint64_t {
+            auto vectorCycles = [this, &realPositions, &subKernelNum](const CandidateScheme& scheme,
+                                                                      uint64_t tasksPerCore) -> uint64_t {
                 const uint64_t workSpaceReadBytes = CalcKernelSplitWorkspaceReadBytes(scheme.schemeM, scheme.schemeN);
                 const bool useWorkSpace = workSpaceReadBytes > 0;
                 const uint64_t directRearrangeBytes = static_cast<uint64_t>(scheme.schemeM) * scheme.schemeN *
@@ -1729,7 +1732,8 @@ bool Conv3DBackpropInputV2BaseTiling::IsBetterSearchScheme(const CandidateScheme
                         !runInfo_.hf32_flag;
     // 代价比较(代价模型生效且两者代价不等时): 代价相近(相差不超过 2%)时优先空闲核位数少的方案, 因为代价的
     // 估算精度有限, 相近时任务分配更均衡的方案更可靠; 其余情况代价小者更优
-    auto isBetterByCost = [&]() -> bool {
+    auto isBetterByCost = [this, &costModelActive, &candTasksPerCore, &bestTasksPerCore, &cand, &best,
+                           &candBTaskBytesForRule, &bestBTaskBytesForRule, &candCost, &bestCost]() -> bool {
         if (!costModelActive) {
             return candCost < bestCost;
         }
@@ -1768,10 +1772,13 @@ bool Conv3DBackpropInputV2BaseTiling::IsBetterSearchScheme(const CandidateScheme
             return ctx.splitWi > 0 ? std::max(static_cast<uint64_t>(schemeM) / ctx.splitWi, ONE_U64) * ctx.splitWi :
                                      static_cast<uint64_t>(schemeM);
         };
-        bool candAligned = (ctx.hwI % rowsPerCore(cand.schemeM) == 0) &&
-                           (ctx.nVal % static_cast<uint64_t>(cand.schemeN) == 0);
-        bool bestAligned = (ctx.hwI % rowsPerCore(best.schemeM) == 0) &&
-                           (ctx.nVal % static_cast<uint64_t>(best.schemeN) == 0);
+        // 候选方案的 baseM、baseN 在搜索范围内不为 0, 取余前仍先判断, 避免除零
+        const uint64_t candRows = rowsPerCore(cand.schemeM);
+        const uint64_t bestRows = rowsPerCore(best.schemeM);
+        const bool candAligned = candRows != 0 && cand.schemeN != 0 && ctx.hwI % candRows == 0 &&
+                                 ctx.nVal % static_cast<uint64_t>(cand.schemeN) == 0;
+        const bool bestAligned = bestRows != 0 && best.schemeN != 0 && ctx.hwI % bestRows == 0 &&
+                                 ctx.nVal % static_cast<uint64_t>(best.schemeN) == 0;
         if (candAligned != bestAligned) {
             return candAligned;
         }

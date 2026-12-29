@@ -452,7 +452,9 @@ bool Conv3DDXV2KernelSplitTiling::IsPreferKernelSplitHOverHW()
 
     // 一种模式在给定 baseM 下的每核耗时; subKernelNum 为每块的子核(相位)数, tapsPerSub 为每个子核的
     // 核位置数, realPositions 为每块覆盖的输出位置数
-    auto cyclesOfScheme = [&](bool isOnlyH, uint64_t baseM, uint64_t baseN) -> double {
+    auto cyclesOfScheme = [this, &dedxH, &dedxW, &strideH, &strideW, &splitWi, &kernelW, &kernelD, &nValue, &layers,
+                           &l0ElementNum, &coutAligned, &cubeMacsPerCycle, &l1ToL0Rate, &bytesA, &bytesB, &bytesOut,
+                           &aLoadRate, &bL1WriteRate](bool isOnlyH, uint64_t baseM, uint64_t baseN) -> double {
         const uint64_t virtualM = isOnlyH ? Ops::Base::CeilDiv(dedxH, strideH) * dedxW :
                                             Ops::Base::CeilDiv(dedxH, strideH) * splitWi;
         // 只按 H 拆时相位属于任务编号(块数中已按相位数统计), 每个任务只处理一个相位、每个虚拟行一个输出位置
@@ -490,7 +492,7 @@ bool Conv3DDXV2KernelSplitTiling::IsPreferKernelSplitHOverHW()
 
         return std::max(cubeCoreCycles, vectorCoreCycles);
     };
-    auto coreCyclesH = [&]() -> double {
+    auto coreCyclesH = [&cyclesOfScheme, &defaultBaseM, &defaultBaseN, &nValue, &dedxH, &strideH, &dedxW]() -> double {
         const uint64_t virtualM = Ops::Base::CeilDiv(dedxH, strideH) * dedxW;
         double bestCycles = 0;
         for (uint64_t i = 0; i < baseMCandidateNum; ++i) {
