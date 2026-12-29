@@ -36,6 +36,18 @@ private:
     ge::graphStatus PostTiling() override;
 };
 
+// Registered after the NHWC vector template: only used when its UB capacity check fails.
+class MaxPoolGradWithArgmaxV3NhwcSimtTiling : public MaxPoolGradWithArgmaxV3SimtTiling {
+public:
+    explicit MaxPoolGradWithArgmaxV3NhwcSimtTiling(gert::TilingContext* context)
+        : MaxPoolGradWithArgmaxV3SimtTiling(context)
+    {}
+
+private:
+    uint64_t GetTilingKey() const override;
+    bool IsCapable() override;
+};
+
 } // namespace optiling
 
 #endif

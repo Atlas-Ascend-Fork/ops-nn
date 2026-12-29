@@ -17,6 +17,10 @@
 
 namespace optiling {
 
+namespace {
+constexpr uint64_t DCACHE_SIZE = 128 * 1024;
+}
+
 void MaxPoolGradWithArgmaxSIMTTilingCommon::SetTilingData(gert::TilingContext* context)
 {
     MaxPoolGradWithArgmaxNHWCNameSpace::MaxPoolGradWithArgmaxSimtTilingCommonData* tilingData = context->GetTilingData<
@@ -43,6 +47,10 @@ ge::graphStatus MaxPoolGradWithArgmaxSIMTTilingCommon::PostTiling(gert::TilingCo
                                                                   MaxPoolGradWithArgmaxHardwareInfo hwinfo)
 {
     context_->SetBlockDim(hwinfo.coreNum);
+    OP_TILING_CHECK(hwinfo.ubSize <= DCACHE_SIZE,
+                    OP_LOGE(context_, "UB size is too small for SIMT local memory: %lu", hwinfo.ubSize),
+                    return ge::GRAPH_FAILED);
+    context_->SetLocalMemorySize(static_cast<uint32_t>(hwinfo.ubSize - DCACHE_SIZE));
     OP_LOGD("MaxPoolGradWithArgmax", "MaxPoolGradWithArgmaxSIMTTilingCommon::PostTiling");
     return ge::GRAPH_SUCCESS;
 }

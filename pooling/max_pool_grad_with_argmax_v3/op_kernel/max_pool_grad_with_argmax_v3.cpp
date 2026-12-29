@@ -25,6 +25,7 @@
 #include "./arch35/max_pool_grad_with_argmax_v3_nchw_scalar.h"
 #include "./arch35/max_pool_grad_with_argmax_v3_ksize_one.h"
 #include "./arch35/max_pool_grad_with_argmax_v3_simt.h"
+#include "./arch35/max_pool_grad_with_argmax_v3_nhwc_simt.h"
 
 #define NO_CHECK_RANGE_TILING_KEY_NCHW 100
 #define CHECK_RANGE_TILING_KEY_NCHW 101
@@ -35,6 +36,8 @@
 #define KSIZE_ONE_TILING_KEY 800
 #define SIMT_NCHW_INT32_TILING_KEY 900
 #define SIMT_NCHW_INT64_TILING_KEY 901
+#define SIMT_NHWC_INT32_TILING_KEY 910
+#define SIMT_NHWC_INT64_TILING_KEY 911
 
 #define NO_CHECK_RANGE_TILING_KEY_NHWC_MERGE_HWC 500
 #define CHECK_RANGE_TILING_KEY_NHWC_MERGE_HWC 501
@@ -106,6 +109,18 @@ extern "C" __global__ __aicore__ void max_pool_grad_with_argmax_v3(GM_ADDR x, GM
         REGISTER_TILING_FOR_TILINGKEY("TILING_KEY_VAR == 901", MaxPoolGradWithArgmaxSimtTilingCommonData);
         GET_TILING_DATA_WITH_STRUCT(MaxPoolGradWithArgmaxSimtTilingCommonData, tilingDataIn, tiling);
         MaxPoolGradWithArgmaxV3Simt<DTYPE_X, DTYPE_ARGMAX, NCHW, int64_t, uint64_t> op(&pipeBase, &tilingDataIn);
+        op.Init(x, grad, argmax, y);
+        op.Process();
+    } else if (TILING_KEY_IS(SIMT_NHWC_INT32_TILING_KEY)) {
+        REGISTER_TILING_FOR_TILINGKEY("TILING_KEY_VAR == 910", MaxPoolGradWithArgmaxSimtTilingCommonData);
+        GET_TILING_DATA_WITH_STRUCT(MaxPoolGradWithArgmaxSimtTilingCommonData, tilingDataIn, tiling);
+        MaxPoolGradWithArgmaxV3NhwcSimt<DTYPE_X, DTYPE_ARGMAX, int32_t, uint32_t> op(&pipeBase, &tilingDataIn);
+        op.Init(x, grad, argmax, y);
+        op.Process();
+    } else if (TILING_KEY_IS(SIMT_NHWC_INT64_TILING_KEY)) {
+        REGISTER_TILING_FOR_TILINGKEY("TILING_KEY_VAR == 911", MaxPoolGradWithArgmaxSimtTilingCommonData);
+        GET_TILING_DATA_WITH_STRUCT(MaxPoolGradWithArgmaxSimtTilingCommonData, tilingDataIn, tiling);
+        MaxPoolGradWithArgmaxV3NhwcSimt<DTYPE_X, DTYPE_ARGMAX, int64_t, uint64_t> op(&pipeBase, &tilingDataIn);
         op.Init(x, grad, argmax, y);
         op.Process();
     } else if (TILING_KEY_IS(NO_CHECK_RANGE_TILING_KEY_NHWC_MERGE_HWC)) {

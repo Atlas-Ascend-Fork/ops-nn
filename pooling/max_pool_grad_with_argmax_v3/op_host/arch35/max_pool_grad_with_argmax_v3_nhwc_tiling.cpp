@@ -29,7 +29,7 @@ bool MaxPoolGradWithArgmaxV3NHWCTiling::IsCapable()
     }
 
     NHWCBase->InitializationVars(context_, &hardwareData);
-    return true;
+    return NHWCBase->CheckUBSize();
 }
 
 uint64_t MaxPoolGradWithArgmaxV3NHWCTiling::GetTilingKey() const

@@ -35,8 +35,10 @@ void MaxPoolGradNCHWTilingCommon::InitializationVars(gert::TilingContext* contex
         baseData.isPad = 1;
     }
 
-    if (((inputData->wGrad - 1) * inputData->wStride + inputData->wKernel) > inputData->wX ||
-        ((inputData->hGrad - 1) * inputData->hStride + inputData->hKernel) > inputData->hX) {
+    const int64_t hKernelSpan = (inputData->hKernel - 1) * inputData->hDilation + 1;
+    const int64_t wKernelSpan = (inputData->wKernel - 1) * inputData->wDilation + 1;
+    if (((inputData->wGrad - 1) * inputData->wStride + wKernelSpan) > inputData->wX ||
+        ((inputData->hGrad - 1) * inputData->hStride + hKernelSpan) > inputData->hX) {
         baseData.isPad = 1;
     }
 
@@ -60,9 +62,11 @@ bool MaxPoolGradNCHWTilingCommon::CheckUBSize()
 
 void MaxPoolGradNCHWTilingCommon::DoBufferCalculate()
 {
-    // The calculation only involves inner.
-    int64_t hInputInner = Ops::Base::CeilDiv(splitData.hOutputInner + inputData->hKernel - 1, inputData->hStride);
-    int64_t wInputInner = Ops::Base::CeilDiv(splitData.wOutputInner + inputData->wKernel - 1, inputData->wStride);
+    // Match the dilated window range loaded by kernel PStart/PEnd.
+    const int64_t hKernelSpan = (inputData->hKernel - 1) * inputData->hDilation + 1;
+    const int64_t wKernelSpan = (inputData->wKernel - 1) * inputData->wDilation + 1;
+    int64_t hInputInner = Ops::Base::CeilDiv(splitData.hOutputInner + hKernelSpan - 1, inputData->hStride);
+    int64_t wInputInner = Ops::Base::CeilDiv(splitData.wOutputInner + wKernelSpan - 1, inputData->wStride);
     int64_t wInputInnerAligned = Ops::Base::CeilAlign(wInputInner, baseData.maxDataNumInOneBlock);
     int64_t wOutputInnerAligned = Ops::Base::CeilAlign(splitData.wOutputInner, baseData.maxDataNumInOneBlock);
 

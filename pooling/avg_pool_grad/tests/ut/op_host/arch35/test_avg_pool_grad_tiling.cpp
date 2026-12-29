@@ -525,3 +525,73 @@ TEST_F(AvgPoolGradTiling, AvgPoolGradTiling_Test_3d_len4_nhwc)
     ExecuteTestCase(xShape, yShape, gradShape, ksize, strides, padding, data_format, dtype, dtypeIdx, except_tilingkey,
                     shape_data, ge::GRAPH_SUCCESS, 3);
 }
+
+// The shared SIMT kernel must use int64 indices when the pooling area exceeds int32,
+// even when the physical input and gradient tensors are small.
+TEST_F(AvgPoolGradTiling, kernel_area_int32_boundary)
+{
+    for (const auto& format : {std::string("NCHW"), std::string("NHWC")}) {
+        for (int64_t kernel : {46340, 46341, 50000}) {
+            SCOPED_TRACE(format + "/" + std::to_string(kernel));
+            bool nchw = format == "NCHW";
+            gert::StorageShape shapeInput = {{4}, {4}};
+            gert::StorageShape output = nchw ? gert::StorageShape{{1, 1, 3, 5}, {1, 1, 3, 5}} :
+                                               gert::StorageShape{{1, 3, 5, 1}, {1, 3, 5, 1}};
+            gert::StorageShape grad = {{1, 1, 1, 1}, {1, 1, 1, 1}};
+            int32_t shapeData[4] = {1, nchw ? 1 : 3, nchw ? 3 : 5, nchw ? 5 : 1};
+            uint64_t key = (nchw ? 2 : 18) + (kernel == 46340 ? 256 : 0);
+            ExecuteTestCase(shapeInput, output, grad, {kernel, kernel}, {kernel, kernel}, "SAME", format, ge::DT_FLOAT,
+                            ge::DT_INT32, key, shapeData);
+        }
+    }
+}
+
+TEST_F(AvgPoolGradTiling, empty_output_skips_spatial_grad_check)
+{
+    for (const auto& format : {std::string("NCHW"), std::string("NHWC")}) {
+        for (const auto& padding : {std::string("SAME"), std::string("VALID")}) {
+            for (int axis = 0; axis < 4; ++axis) {
+                SCOPED_TRACE(format + "/" + padding + "/" + std::to_string(axis));
+                bool nchw = format == "NCHW";
+                int32_t shapeData[4] = {1, nchw ? 3 : 8, 8, nchw ? 8 : 3};
+                shapeData[axis] = 0;
+                gert::Shape outShape;
+                gert::Shape gradShape;
+                for (int i = 0; i < 4; ++i) {
+                    outShape.AppendDim(shapeData[i]);
+                    // Empty tensors need not have the nonempty spatial pooling shape.
+                    gradShape.AppendDim(i == 0 || i == (nchw ? 1 : 3) ? shapeData[i] : 0);
+                }
+                gert::StorageShape shapeInput = {{4}, {4}};
+                gert::StorageShape output;
+                output.MutableOriginShape() = output.MutableStorageShape() = outShape;
+                gert::StorageShape grad;
+                grad.MutableOriginShape() = grad.MutableStorageShape() = gradShape;
+                ExecuteTestCase(shapeInput, output, grad, {3, 3}, {1, 1}, padding, format, ge::DT_FLOAT, ge::DT_INT32,
+                                nchw ? 258 : 274, shapeData);
+            }
+        }
+    }
+}
+
+TEST_F(AvgPoolGradTiling, output_elements_int32_boundary)
+{
+    for (const auto& format : {std::string("NCHW"), std::string("NHWC")}) {
+        for (int32_t width : {1073741823, 1073741824}) {
+            SCOPED_TRACE(format + "/" + std::to_string(width));
+            bool nchw = format == "NCHW";
+            int32_t shapeData[4] = {2, 1, nchw ? 1 : width, nchw ? width : 1};
+            gert::Shape outShape;
+            for (int32_t dim : shapeData) {
+                outShape.AppendDim(dim);
+            }
+            gert::StorageShape shapeInput = {{4}, {4}};
+            gert::StorageShape grad = {{2, 1, 1, 1}, {2, 1, 1, 1}};
+            uint64_t key = (nchw ? 2 : 18) + (width == 1073741823 ? 256 : 0);
+            gert::StorageShape output;
+            output.MutableOriginShape() = output.MutableStorageShape() = outShape;
+            ExecuteTestCase(shapeInput, output, grad, {1, width}, {1, width}, "VALID", format, ge::DT_FLOAT,
+                            ge::DT_INT32, key, shapeData);
+        }
+    }
+}

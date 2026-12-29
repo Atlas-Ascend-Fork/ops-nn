@@ -52,7 +52,9 @@ static inline bool IsGreaterThanInt32Max(const AvgPoolV2GradInputInfo& inputData
 {
     int64_t totalSize = inputData.batches * inputData.channels * inputData.inputShape[H_DIM] *
                         inputData.inputShape[W_DIM];
-    return totalSize > static_cast<int64_t>(INT32_MAX);
+    int64_t gradSize = inputData.batches * inputData.channels * inputData.gradShape[H_DIM] * inputData.gradShape[W_DIM];
+    bool largeKernelArea = inputData.kernelSize[H_DIM] > static_cast<int64_t>(INT32_MAX) / inputData.kernelSize[W_DIM];
+    return totalSize > static_cast<int64_t>(INT32_MAX) || gradSize > static_cast<int64_t>(INT32_MAX) || largeKernelArea;
 }
 
 static ge::graphStatus GetPadInfo(gert::TilingContext* context, AvgPoolV2GradInputInfo& inputData,
@@ -421,9 +423,13 @@ ge::graphStatus GetAvgPoolGradShapeAttrsInfo(gert::TilingContext* context, AvgPo
         return res;
     }
 
-    res = CheckGradShape(context, inputData, commInfo);
-    if (res != ge::GRAPH_SUCCESS) {
-        return res;
+    bool emptyOutput = inputData.batches == 0 || inputData.channels == 0 || inputData.outShape[H_DIM] == 0 ||
+                       inputData.outShape[W_DIM] == 0;
+    if (!emptyOutput) {
+        res = CheckGradShape(context, inputData, commInfo);
+        if (res != ge::GRAPH_SUCCESS) {
+            return res;
+        }
     }
 
     if (IsGreaterThanInt32Max(inputData)) {

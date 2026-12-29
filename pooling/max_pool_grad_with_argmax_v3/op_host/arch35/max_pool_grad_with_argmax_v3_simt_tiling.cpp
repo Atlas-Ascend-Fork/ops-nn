@@ -13,6 +13,7 @@
  * \brief
  */
 
+#include <initializer_list>
 #include "max_pool_grad_with_argmax_v3_simt_tiling.h"
 #include "platform/platform_info.h"
 #include "op_host/tiling_templates_registry.h"
@@ -31,6 +32,10 @@ static constexpr int64_t CACHE_LINE_SIZE = 128;
 static constexpr int64_t MIN_DATA_SIZE = 1024;
 static constexpr int64_t LOCAL_MEMORY_SIZE = 16384;
 static constexpr int64_t SIMT_OUT_THRESHOLD = 256;
+
+// NHWC SIMT fallback tiling keys.
+static constexpr uint64_t SIMT_NHWC_INT32_TILING_KEY = 910;
+static constexpr uint64_t SIMT_NHWC_INT64_TILING_KEY = 911;
 
 bool MaxPoolGradWithArgmaxV3SimtTiling::IsCapable()
 {
@@ -60,5 +65,42 @@ ge::graphStatus MaxPoolGradWithArgmaxV3SimtTiling::DoOpTiling() { return SimtBas
 
 ge::graphStatus MaxPoolGradWithArgmaxV3SimtTiling::PostTiling() { return SimtBase->PostTiling(context_, hardwareData); }
 
+namespace {
+bool FitsInt32Product(std::initializer_list<int64_t> dimensions)
+{
+    int64_t product = 1;
+    for (int64_t dim : dimensions) {
+        if (dim < 0 || dim > INT32_MAX || (dim != 0 && product > INT32_MAX / dim)) {
+            return false;
+        }
+        product *= dim;
+    }
+    return true;
+}
+
+bool FitsNhwcSimtInt32(const MaxPoolGradWithArgmaxInputInfoCommon& inputData)
+{
+    const bool shapesFit = FitsInt32Product({inputData.nX, inputData.hX, inputData.wX, inputData.cX}) &&
+                           FitsInt32Product({inputData.nGrad, inputData.hGrad, inputData.wGrad, inputData.cGrad});
+
+    const bool stridesFit = inputData.hStride <= INT32_MAX && inputData.wStride <= INT32_MAX;
+    const bool paddingFits = inputData.hPad <= INT32_MAX && inputData.wPad <= INT32_MAX &&
+                             inputData.hX <= INT32_MAX - inputData.hPad && inputData.wX <= INT32_MAX - inputData.wPad;
+    const bool dilationFits = inputData.hDilation <= INT32_MAX && inputData.wDilation <= INT32_MAX &&
+                              inputData.hKernel - 1 <= (INT32_MAX - 1) / inputData.hDilation &&
+                              inputData.wKernel - 1 <= (INT32_MAX - 1) / inputData.wDilation;
+    return shapesFit && stridesFit && paddingFits && dilationFits;
+}
+} // namespace
+
+// NHWC uses a separate SIMT fallback because the regular NHWC template may not fit in UB.
+bool MaxPoolGradWithArgmaxV3NhwcSimtTiling::IsCapable() { return inputData.inputFormat == ge::Format::FORMAT_NHWC; }
+
+uint64_t MaxPoolGradWithArgmaxV3NhwcSimtTiling::GetTilingKey() const
+{
+    return FitsNhwcSimtInt32(inputData) ? SIMT_NHWC_INT32_TILING_KEY : SIMT_NHWC_INT64_TILING_KEY;
+}
+
 REGISTER_OPS_TILING_TEMPLATE(MaxPoolGradWithArgmaxV3, MaxPoolGradWithArgmaxV3SimtTiling, 1);
+REGISTER_OPS_TILING_TEMPLATE(MaxPoolGradWithArgmaxV3, MaxPoolGradWithArgmaxV3NhwcSimtTiling, 11);
 } // namespace optiling

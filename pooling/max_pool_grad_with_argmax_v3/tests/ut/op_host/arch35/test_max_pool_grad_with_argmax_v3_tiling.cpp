@@ -8,6 +8,8 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
+#include <algorithm>
+#include <cstring>
 #include <iostream>
 #include <fstream>
 #include <vector>
@@ -18,11 +20,17 @@
 #include "exe_graph/runtime/storage_shape.h"
 #include "platform/platform_infos_def.h"
 #include "ut_op_util.h"
+#include "securec.h"
 #include "../../../../op_host/arch35/max_pool_grad_with_argmax_v3_tiling_base.h"
 
 using namespace ut_util;
 using namespace std;
 using namespace ge;
+
+namespace {
+constexpr int64_t DEFAULT_UB_SIZE = 245760;
+constexpr size_t UB_SIZE_DIGITS = 6;
+} // namespace
 
 class MaxPoolGradWithArgmaxV3Tiling : public testing::Test {
 protected:
@@ -31,11 +39,62 @@ protected:
     static void TearDownTestCase() { std::cout << "MaxPoolGradWithArgmaxV3Tiling TearDown" << std::endl; }
 };
 
+// Enumerate forward windows intersecting a backward-output tile, independently of host sizing.
+static int64_t MaxRequiredPooledSpan(int64_t outputSize, int64_t outputInner, int64_t pooledSize, int64_t kernel,
+                                     int64_t stride, int64_t pad, int64_t dilation)
+{
+    int64_t maxSpan = 0;
+    for (int64_t begin = 0; begin < outputSize; begin += outputInner) {
+        const int64_t end = std::min(begin + outputInner, outputSize);
+        int64_t first = pooledSize;
+        int64_t last = -1;
+        for (int64_t pooled = 0; pooled < pooledSize; ++pooled) {
+            const int64_t windowBegin = pooled * stride - pad;
+            const int64_t windowEnd = windowBegin + (kernel - 1) * dilation;
+            if (windowBegin < end && windowEnd >= begin) {
+                first = std::min(first, pooled);
+                last = pooled;
+            }
+        }
+        maxSpan = std::max(maxSpan, last - first + 1);
+    }
+    return maxSpan;
+}
+
+static void CheckNchwBufferCapacity(gert::TilingContext* context, ge::DataType dtype, ge::DataType indexDtype,
+                                    int64_t expectedIsPad)
+{
+    using TilingData = MaxPoolGradWithArgmaxNHWCNameSpace::MaxPoolGradWithArgmaxNCHWTilingCommonData;
+    const auto* raw = context->GetRawTilingData();
+    ASSERT_NE(raw, nullptr);
+    ASSERT_GE(raw->GetDataSize(), sizeof(TilingData));
+    TilingData data;
+    ASSERT_EQ(memcpy_s(&data, sizeof(data), raw->GetData(), sizeof(data)), EOK);
+    ASSERT_GT(data.hOutputInner, 0);
+    ASSERT_GT(data.wOutputInner, 0);
+    const int64_t gradBytes = dtype == ge::DT_FLOAT ? 4 : 2;
+    const int64_t indexBytes = indexDtype == ge::DT_INT64 ? 8 : 4;
+    const int64_t alignElements = std::max(32 / gradBytes, 32 / indexBytes);
+    const int64_t rows = MaxRequiredPooledSpan(data.hOutput, data.hOutputInner, data.hArgmax, data.hKernel,
+                                               data.hStride, data.padH, data.dilationH);
+    const int64_t cols = MaxRequiredPooledSpan(data.wOutput, data.wOutputInner, data.wArgmax, data.wKernel,
+                                               data.wStride, data.padW, data.dilationW);
+    const int64_t alignedCols = (cols + alignElements - 1) / alignElements * alignElements;
+    const int64_t requiredElements = data.highAxisInner * rows * alignedCols;
+    EXPECT_GE(data.gradBufferSize, requiredElements * gradBytes);
+    EXPECT_GE(data.argmaxBufferSize, requiredElements * indexBytes);
+    if (expectedIsPad >= 0) {
+        EXPECT_EQ(data.isPad, expectedIsPad);
+    }
+}
+
 static void ExecuteTestCase(gert::StorageShape xShape, gert::StorageShape yShape, gert::StorageShape gradShape,
                             gert::StorageShape argmaxShape, std::vector<int64_t> ksize, std::vector<int64_t> strides,
                             std::vector<int64_t> pads, std::vector<int64_t> dilation, ge::DataType dtype,
                             int64_t index_dtype, ge::DataType index_dtype_enum, bool ceil_mode, std::string data_format,
-                            uint64_t except_tilingkey, std::string expect)
+                            uint64_t except_tilingkey, std::string expect, bool verifyNchwBuffers = false,
+                            int64_t expectedIsPad = -1, int64_t ubSize = DEFAULT_UB_SIZE,
+                            ge::graphStatus expectedStatus = ge::GRAPH_SUCCESS)
 {
     string compile_info_string = R"({
          "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
@@ -47,6 +106,9 @@ static void ExecuteTestCase(gert::StorageShape xShape, gert::StorageShape yShape
                            "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
                            "CORE_NUM": 64}
                            })";
+    auto ubPos = compile_info_string.find(std::to_string(DEFAULT_UB_SIZE));
+    ASSERT_NE(ubPos, std::string::npos);
+    compile_info_string.replace(ubPos, UB_SIZE_DIGITS, std::to_string(ubSize));
     map<string, string> soc_infos;
     map<string, string> aicore_spec;
     map<string, string> intrinsics;
@@ -117,9 +179,15 @@ static void ExecuteTestCase(gert::StorageShape xShape, gert::StorageShape yShape
     holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
 
     // workspaces nullptr return failed
-    EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tiling_func(tiling_context), expectedStatus);
+    if (expectedStatus != ge::GRAPH_SUCCESS) {
+        return;
+    }
     auto tiling_key = tiling_context->GetTilingKey();
     ASSERT_EQ(tiling_key, except_tilingkey);
+    if (verifyNchwBuffers) {
+        CheckNchwBufferCapacity(tiling_context, dtype, index_dtype_enum, expectedIsPad);
+    }
     //    auto tilingData = tiling_context->GetRawTilingData();
     //    ASSERT_NE(tilingData, nullptr);
     //    auto tiling_data_result = to_string<int64_t>(tilingData->GetData(), tilingData->GetDataSize());
@@ -876,4 +944,109 @@ TEST_F(MaxPoolGradWithArgmaxV3Tiling, tiling_grad_shape_mismatch_expected)
     std::string data_format = "NCHW";
     ExecuteErrorTestCase(xShape, yShape, gradShape, argmaxShape, ksize, strides, pads, dilation, dtype, index_dtype,
                          dtype_index, ceil_mode, data_format);
+}
+
+static void ExecuteNchwDilationRegression(int64_t height, int64_t width, int64_t stride, int64_t pad, int64_t dilationH,
+                                          int64_t dilationW, bool ceilMode = false)
+{
+    const int64_t rounding = ceilMode ? stride - 1 : 0;
+    const int64_t gradH = (height + 2 * pad - (2 * dilationH + 1) + rounding) / stride + 1;
+    const int64_t gradW = (width + 2 * pad - (2 * dilationW + 1) + rounding) / stride + 1;
+    gert::StorageShape xShape = {{1, 3, height, width}, {1, 3, height, width}};
+    gert::StorageShape gradShape = {{1, 3, gradH, gradW}, {1, 3, gradH, gradW}};
+    for (auto dtype : {ge::DT_FLOAT, ge::DT_FLOAT16, ge::DT_BF16}) {
+        for (auto indexDtype : {ge::DT_INT32, ge::DT_INT64}) {
+            SCOPED_TRACE(testing::Message() << "dtype=" << dtype << ", index=" << indexDtype);
+            ExecuteTestCase(xShape, xShape, gradShape, gradShape, {3, 3}, {stride, stride}, {pad, pad},
+                            {dilationH, dilationW}, dtype, indexDtype == ge::DT_INT32 ? 3 : 9, indexDtype, ceilMode,
+                            "NCHW", 101, "", true, ceilMode ? 1 : -1);
+        }
+    }
+}
+
+TEST_F(MaxPoolGradWithArgmaxV3Tiling, NchwDilationOneBufferCapacity)
+{
+    ExecuteNchwDilationRegression(33, 35, 1, 1, 1, 1);
+}
+
+TEST_F(MaxPoolGradWithArgmaxV3Tiling, NchwDilationTwoBufferCapacity)
+{
+    ExecuteNchwDilationRegression(33, 35, 1, 1, 2, 2);
+}
+
+TEST_F(MaxPoolGradWithArgmaxV3Tiling, NchwDilationThreeBufferCapacity)
+{
+    ExecuteNchwDilationRegression(39, 65, 2, 0, 3, 3);
+}
+
+TEST_F(MaxPoolGradWithArgmaxV3Tiling, NchwAsymmetricDilationBufferCapacity)
+{
+    ExecuteNchwDilationRegression(39, 65, 2, 0, 1, 3);
+    ExecuteNchwDilationRegression(39, 65, 2, 0, 3, 1);
+}
+
+TEST_F(MaxPoolGradWithArgmaxV3Tiling, NchwDilatedCeilTailRequiresPadding)
+{
+    // The final dilated window exceeds the input even though the undilated window fits.
+    ExecuteNchwDilationRegression(40, 64, 3, 0, 2, 2, true);
+}
+
+static void ExecuteNhwcFallbackCase(int64_t n, int64_t h, int64_t w, int64_t c, int64_t kernel, ge::DataType dtype,
+                                    ge::DataType indexDtype, uint64_t expectedKey, int64_t ubSize = 253952,
+                                    ge::graphStatus expectedStatus = ge::GRAPH_SUCCESS)
+{
+    const int64_t gradH = h - kernel + 1;
+    const int64_t gradW = w - kernel + 1;
+    gert::StorageShape x = {{n, h, w, c}, {n, h, w, c}};
+    gert::StorageShape grad = {{n, gradH, gradW, c}, {n, gradH, gradW, c}};
+    ExecuteTestCase(x, x, grad, grad, {kernel, kernel}, {1, 1}, {0, 0}, {1, 1}, dtype,
+                    indexDtype == ge::DT_INT32 ? 3 : 9, indexDtype, false, "NHWC", expectedKey, "", false, -1, ubSize,
+                    expectedStatus);
+}
+
+TEST_F(MaxPoolGradWithArgmaxV3Tiling, NhwcUbOverflowUsesSimt)
+{
+    for (auto dtype : {ge::DT_FLOAT16, ge::DT_BF16}) {
+        ExecuteNhwcFallbackCase(1, 64, 64, 1, 33, dtype, ge::DT_INT64, 910);
+    }
+    ExecuteNhwcFallbackCase(1, 49, 49, 1, 46, ge::DT_FLOAT, ge::DT_INT32, 910);
+}
+
+TEST_F(MaxPoolGradWithArgmaxV3Tiling, NhwcUbBoundaryPreservesVectorRoute)
+{
+    ExecuteNhwcFallbackCase(1, 49, 49, 1, 44, ge::DT_FLOAT, ge::DT_INT32, 501);
+    // Routing follows the platform UB budget, not the chip's nominal capacity.
+    ExecuteNhwcFallbackCase(1, 49, 49, 1, 45, ge::DT_FLOAT, ge::DT_INT32, 910);
+    ExecuteNhwcFallbackCase(1, 49, 49, 1, 45, ge::DT_FLOAT, ge::DT_INT32, 501, 262144);
+    ExecuteNhwcFallbackCase(1, 64, 64, 1, 28, ge::DT_FLOAT16, ge::DT_INT64, 601);
+    ExecuteNhwcFallbackCase(1, 64, 64, 1, 29, ge::DT_FLOAT16, ge::DT_INT64, 910);
+}
+
+TEST_F(MaxPoolGradWithArgmaxV3Tiling, NhwcFallbackHandlesBatchAndChannels)
+{
+    ExecuteNhwcFallbackCase(2, 49, 51, 3, 46, ge::DT_FLOAT, ge::DT_INT32, 910);
+    ExecuteNhwcFallbackCase(1, 49, 51, 129, 46, ge::DT_FLOAT, ge::DT_INT64, 910);
+}
+
+TEST_F(MaxPoolGradWithArgmaxV3Tiling, NhwcFallbackUses64BitGlobalOffsets)
+{
+    // Per-channel spatial indices still fit int32; the batch offset does not.
+    ExecuteNhwcFallbackCase(1000000, 49, 49, 1, 46, ge::DT_FLOAT, ge::DT_INT32, 911);
+    ExecuteNhwcFallbackCase(1, 65536, 65536, 1, 46, ge::DT_FLOAT, ge::DT_INT64, 911);
+}
+
+TEST_F(MaxPoolGradWithArgmaxV3Tiling, NhwcFallbackUses64BitWindowArithmetic)
+{
+    gert::StorageShape x = {{2, 3, 5, 3}, {2, 3, 5, 3}};
+    gert::StorageShape gradH = {{2, 4, 5, 3}, {2, 4, 5, 3}};
+    gert::StorageShape gradW = {{2, 3, 6, 3}, {2, 3, 6, 3}};
+    ExecuteTestCase(x, x, gradH, gradH, {2147483648LL, 1}, {1, 1}, {1073741824LL, 0}, {1, 1}, ge::DT_FLOAT, 3,
+                    ge::DT_INT32, false, "NHWC", 911, "", false, -1, 262144);
+    ExecuteTestCase(x, x, gradW, gradW, {1, 2147483648LL}, {1, 1}, {0, 1073741824LL}, {1, 1}, ge::DT_FLOAT, 3,
+                    ge::DT_INT32, false, "NHWC", 911, "", false, -1, 262144);
+}
+
+TEST_F(MaxPoolGradWithArgmaxV3Tiling, NhwcSimtRejectsTooSmallUb)
+{
+    ExecuteNhwcFallbackCase(1, 64, 64, 1, 33, ge::DT_FLOAT, ge::DT_INT64, 910, 128 * 1024, ge::GRAPH_FAILED);
 }
