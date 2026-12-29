@@ -714,3 +714,56 @@ TEST_F(TestApplyAdamWV2RegbaseTiling, neg_amsgrad_without_mgn)
                                             {1, 1, 1, 1, 1, 1}, true),
               ge::GRAPH_FAILED);
 }
+
+// grad shape 与 var 不一致时, arch35 tiling 应返回 GRAPH_FAILED
+TEST_F(TestApplyAdamWV2RegbaseTiling, neg_grad_shape_mismatch)
+{
+    std::initializer_list<int64_t> inputShape = {2048, 16384};
+    std::initializer_list<int64_t> gradShapeList = {2048, 8192};
+    gert::StorageShape varShape = {inputShape, inputShape};
+    gert::StorageShape mShape = {inputShape, inputShape};
+    gert::StorageShape vShape = {inputShape, inputShape};
+    gert::StorageShape gradShape = {gradShapeList, gradShapeList};
+    gert::StorageShape stepShape = {{1}, {1}};
+    gert::StorageShape mgnShape = {inputShape, inputShape};
+    EXPECT_EQ(RunApplyAdamWV2RegbaseNegCase(
+                  {&varShape, &mShape, &vShape, &gradShape, &stepShape, &mgnShape},
+                  {ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_INT64, ge::DT_FLOAT},
+                  {1, 1, 1, 1, 1, 1}, true),
+              ge::GRAPH_FAILED);
+}
+
+// m shape 与 var 不一致时, arch35 tiling 应返回 GRAPH_FAILED
+TEST_F(TestApplyAdamWV2RegbaseTiling, neg_m_shape_mismatch)
+{
+    std::initializer_list<int64_t> inputShape = {2048, 16384};
+    std::initializer_list<int64_t> mShapeList = {2048, 8192};
+    gert::StorageShape varShape = {inputShape, inputShape};
+    gert::StorageShape mShape = {mShapeList, mShapeList};
+    gert::StorageShape vShape = {inputShape, inputShape};
+    gert::StorageShape gradShape = {inputShape, inputShape};
+    gert::StorageShape stepShape = {{1}, {1}};
+    gert::StorageShape mgnShape = {inputShape, inputShape};
+    EXPECT_EQ(RunApplyAdamWV2RegbaseNegCase(
+                  {&varShape, &mShape, &vShape, &gradShape, &stepShape, &mgnShape},
+                  {ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_INT64, ge::DT_FLOAT},
+                  {1, 1, 1, 1, 1, 1}, true),
+              ge::GRAPH_FAILED);
+}
+
+// step 非单元素时, arch35 tiling 应返回 GRAPH_FAILED
+TEST_F(TestApplyAdamWV2RegbaseTiling, neg_step_not_scalar)
+{
+    std::initializer_list<int64_t> inputShape = {2048, 16384};
+    gert::StorageShape varShape = {inputShape, inputShape};
+    gert::StorageShape mShape = {inputShape, inputShape};
+    gert::StorageShape vShape = {inputShape, inputShape};
+    gert::StorageShape gradShape = {inputShape, inputShape};
+    gert::StorageShape stepShape = {{2}, {2}};
+    gert::StorageShape mgnShape = {inputShape, inputShape};
+    EXPECT_EQ(RunApplyAdamWV2RegbaseNegCase(
+                  {&varShape, &mShape, &vShape, &gradShape, &stepShape, &mgnShape},
+                  {ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_INT64, ge::DT_FLOAT},
+                  {1, 1, 1, 1, 1, 1}, true),
+              ge::GRAPH_FAILED);
+}

@@ -26,7 +26,6 @@ static ge::graphStatus InferShape4ApplyAdamWV2(gert::InferShapeContext* context)
     const gert::Shape* vShape = context->GetInputShape(2);
     const gert::Shape* gradShape = context->GetInputShape(3);
     const gert::Shape* stepShape = context->GetInputShape(4);
-    const gert::Shape* mgnShape = context->GetOptionalInputShape(5);
     OP_CHECK_IF(varShape == nullptr, OP_LOGE_WITH_INVALID_INPUT("ApplyAdamWV2", "input var"), return ge::GRAPH_FAILED);
     OP_CHECK_IF(mShape == nullptr, OP_LOGE_WITH_INVALID_INPUT("ApplyAdamWV2", "input m"), return ge::GRAPH_FAILED);
     OP_CHECK_IF(vShape == nullptr, OP_LOGE_WITH_INVALID_INPUT("ApplyAdamWV2", "input v"), return ge::GRAPH_FAILED);
@@ -34,22 +33,9 @@ static ge::graphStatus InferShape4ApplyAdamWV2(gert::InferShapeContext* context)
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(stepShape == nullptr, OP_LOGE_WITH_INVALID_INPUT("ApplyAdamWV2", "input step"),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF(*mShape != *varShape || *vShape != *varShape || *gradShape != *varShape,
-                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON("ApplyAdamWV2", "var, m, v, grad",
-                                                       Ops::Base::ToString({varShape, mShape, vShape, gradShape}),
-                                                       "The shapes of m, v, grad must be the same as the shape of var"),
-                return ge::GRAPH_FAILED);
-    OP_CHECK_IF(stepShape->GetShapeSize() != 1,
-                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON("ApplyAdamWV2", "step", Ops::Base::ToString(*stepShape),
-                                                      "Step should be a scalar(0D) or have shape size 1"),
-                return ge::GRAPH_FAILED);
-    if (mgnShape != nullptr && *mgnShape != *varShape) {
-        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON("ApplyAdamWV2", "var, max_grad_norm",
-                                               Ops::Base::ToString({varShape, mgnShape}),
-                                               "The shape of max_grad_norm must be the same as the shape of var");
-        return ge::GRAPH_FAILED;
-    }
-    // 本算子为原地写回（无独立输出声明），InferShape 仅做输入合法性校验，不推导输出
+    // 本算子为原地写回（无独立输出声明），InferShape 仅校验必选输入存在性，不推导输出。
+    // shape 合法性（var/m/v/grad/max_grad_norm 同形、step 单元素）在 tiling 阶段基于具体 shape 校验，
+    // 推形阶段不拒绝动态 shape（-1）与动态 rank（-2）的输入。
     OP_LOGD(context, "End to do InferShape4ApplyAdamWV2");
     return GRAPH_SUCCESS;
 }

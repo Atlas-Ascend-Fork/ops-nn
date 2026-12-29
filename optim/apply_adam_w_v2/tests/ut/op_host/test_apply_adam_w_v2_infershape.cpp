@@ -46,79 +46,69 @@ TEST_F(ApplyAdamWV2, ApplyAdamWV2_infershape_case_0)
     ASSERT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_SUCCESS);
 }
 
-// SEQ23: grad shape 与 var 不一致时应返回 GRAPH_FAILED
-TEST_F(ApplyAdamWV2, infershape_reject_grad_shape_mismatch)
+// 推形阶段仅校验必选输入存在性，shape 合法性交由 tiling 阶段基于具体 shape 校验
+static ge::graphStatus RunInferShape(const std::array<gert::StorageShape*, 6>& shapes)
 {
-    auto opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl("ApplyAdamWV2");
-    ASSERT_NE(opImpl, nullptr);
-    ASSERT_NE(opImpl->infer_shape, nullptr);
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("ApplyAdamWV2")->infer_shape;
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(6, 4)
+                      .IrInstanceNum({1, 1, 1, 1, 1, 1})
+                      .InputShapes({shapes[0], shapes[1], shapes[2], shapes[3], shapes[4], shapes[5]})
+                      .OutputShapes({shapes[0], shapes[1], shapes[2], shapes[5]})
+                      .Build();
+    return inferShapeFunc(holder.GetContext<gert::InferShapeContext>());
+}
+
+// var 首维为动态维（-1）、其余输入为具体 shape 时，推形阶段不应返回 GRAPH_FAILED
+TEST_F(ApplyAdamWV2, infershape_pass_dynamic_shape)
+{
+    gert::StorageShape varShape = {{-1, 256}, {-1, 256}};
+    gert::StorageShape mShape = {{48, 256}, {48, 256}};
+    gert::StorageShape vShape = {{48, 256}, {48, 256}};
+    gert::StorageShape gradShape = {{48, 256}, {48, 256}};
+    gert::StorageShape stepShape = {{1}, {1}};
+    gert::StorageShape mgnShape = {{-1, 256}, {-1, 256}};
+    EXPECT_EQ(RunInferShape({&varShape, &mShape, &vShape, &gradShape, &stepShape, &mgnShape}), ge::GRAPH_SUCCESS);
+}
+
+// 输入为动态 rank（-2）时，推形阶段不应返回 GRAPH_FAILED
+TEST_F(ApplyAdamWV2, infershape_pass_dynamic_rank)
+{
+    gert::StorageShape varShape = {{-2}, {-2}};
+    gert::StorageShape mShape = {{-2}, {-2}};
+    gert::StorageShape vShape = {{48, 256}, {48, 256}};
+    gert::StorageShape gradShape = {{-2}, {-2}};
+    gert::StorageShape stepShape = {{1}, {1}};
+    gert::StorageShape mgnShape = {{-2}, {-2}};
+    EXPECT_EQ(RunInferShape({&varShape, &mShape, &vShape, &gradShape, &stepShape, &mgnShape}), ge::GRAPH_SUCCESS);
+}
+
+// step 长度未知（-1）或为动态 rank（-2）时，推形阶段不应返回 GRAPH_FAILED
+TEST_F(ApplyAdamWV2, infershape_pass_dynamic_step)
+{
+    gert::StorageShape varShape = {{96, 256}, {96, 256}};
+    gert::StorageShape mShape = {{96, 256}, {96, 256}};
+    gert::StorageShape vShape = {{96, 256}, {96, 256}};
+    gert::StorageShape gradShape = {{96, 256}, {96, 256}};
+    gert::StorageShape mgnShape = {{96, 256}, {96, 256}};
+    gert::StorageShape stepShapeUnknownDim = {{-1}, {-1}};
+    EXPECT_EQ(RunInferShape({&varShape, &mShape, &vShape, &gradShape, &stepShapeUnknownDim, &mgnShape}),
+              ge::GRAPH_SUCCESS);
+    gert::StorageShape stepShapeUnknownRank = {{-2}, {-2}};
+    EXPECT_EQ(RunInferShape({&varShape, &mShape, &vShape, &gradShape, &stepShapeUnknownRank, &mgnShape}),
+              ge::GRAPH_SUCCESS);
+}
+
+// m/v/grad/max_grad_norm 与 var 不同形、step 非单元素时，推形阶段放行，由 tiling 阶段拒绝
+TEST_F(ApplyAdamWV2, infershape_pass_shape_mismatch_deferred_to_tiling)
+{
     gert::StorageShape varShape = {{96, 256}, {96, 256}};
     gert::StorageShape mShape = {{96, 256}, {96, 256}};
     gert::StorageShape vShape = {{96, 256}, {96, 256}};
     gert::StorageShape gradShape = {{97, 256}, {97, 256}};
-    gert::StorageShape stepShape = {{1}, {1}};
-    gert::StorageShape mgnShape = {{96, 256}, {96, 256}};
-
-    auto holder = gert::InferShapeContextFaker()
-                      .NodeIoNum(6, 4)
-                      .IrInstanceNum({1, 1, 1, 1, 1, 1})
-                      .InputShapes({&varShape, &mShape, &vShape, &gradShape, &stepShape, &mgnShape})
-                      .OutputShapes({&varShape, &mShape, &vShape, &mgnShape})
-                      .Build();
-    gert::InferShapeContext* context = holder.GetContext<gert::InferShapeContext>();
-    ASSERT_NE(context, nullptr);
-
-    EXPECT_EQ(opImpl->infer_shape(context), ge::GRAPH_FAILED);
-}
-
-// SEQ23: step 非单元素时应返回 GRAPH_FAILED
-TEST_F(ApplyAdamWV2, infershape_reject_step_not_scalar)
-{
-    auto opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl("ApplyAdamWV2");
-    ASSERT_NE(opImpl, nullptr);
-    ASSERT_NE(opImpl->infer_shape, nullptr);
-    gert::StorageShape varShape = {{96, 256}, {96, 256}};
-    gert::StorageShape mShape = {{96, 256}, {96, 256}};
-    gert::StorageShape vShape = {{96, 256}, {96, 256}};
-    gert::StorageShape gradShape = {{96, 256}, {96, 256}};
     gert::StorageShape stepShape = {{2}, {2}};
-    gert::StorageShape mgnShape = {{96, 256}, {96, 256}};
-
-    auto holder = gert::InferShapeContextFaker()
-                      .NodeIoNum(6, 4)
-                      .IrInstanceNum({1, 1, 1, 1, 1, 1})
-                      .InputShapes({&varShape, &mShape, &vShape, &gradShape, &stepShape, &mgnShape})
-                      .OutputShapes({&varShape, &mShape, &vShape, &mgnShape})
-                      .Build();
-    gert::InferShapeContext* context = holder.GetContext<gert::InferShapeContext>();
-    ASSERT_NE(context, nullptr);
-
-    EXPECT_EQ(opImpl->infer_shape(context), ge::GRAPH_FAILED);
-}
-
-// SEQ23: max_grad_norm(实例化时) shape 与 var 不一致时应返回 GRAPH_FAILED
-TEST_F(ApplyAdamWV2, infershape_reject_mgn_shape_mismatch)
-{
-    auto opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl("ApplyAdamWV2");
-    ASSERT_NE(opImpl, nullptr);
-    ASSERT_NE(opImpl->infer_shape, nullptr);
-    gert::StorageShape varShape = {{96, 256}, {96, 256}};
-    gert::StorageShape mShape = {{96, 256}, {96, 256}};
-    gert::StorageShape vShape = {{96, 256}, {96, 256}};
-    gert::StorageShape gradShape = {{96, 256}, {96, 256}};
-    gert::StorageShape stepShape = {{1}, {1}};
     gert::StorageShape mgnShape = {{97, 256}, {97, 256}};
-
-    auto holder = gert::InferShapeContextFaker()
-                      .NodeIoNum(6, 4)
-                      .IrInstanceNum({1, 1, 1, 1, 1, 1})
-                      .InputShapes({&varShape, &mShape, &vShape, &gradShape, &stepShape, &mgnShape})
-                      .OutputShapes({&varShape, &mShape, &vShape, &mgnShape})
-                      .Build();
-    gert::InferShapeContext* context = holder.GetContext<gert::InferShapeContext>();
-    ASSERT_NE(context, nullptr);
-
-    EXPECT_EQ(opImpl->infer_shape(context), ge::GRAPH_FAILED);
+    EXPECT_EQ(RunInferShape({&varShape, &mShape, &vShape, &gradShape, &stepShape, &mgnShape}), ge::GRAPH_SUCCESS);
 }
 
 // SEQ23: 必选输入 shape 为空（GetInputShape 返回空指针）时应返回 GRAPH_FAILED
@@ -133,7 +123,7 @@ TEST_F(ApplyAdamWV2, infershape_reject_null_input_shape)
     gert::StorageShape stepShape = {{1}, {1}};
     gert::StorageShape mgnShape = {{96, 256}, {96, 256}};
 
-    // 输入1(m) 不提供 shape：faker 对 nullptr 槽位不创建 tensor，GetInputShape(1) 返回空指针
+    // 输入1(m) 缺失：faker 会为 InputShapes 的 nullptr 槽位补默认 shape，需在 Build 后清空实际输入槽位
     auto holder = gert::InferShapeContextFaker()
                       .NodeIoNum(6, 4)
                       .IrInstanceNum({1, 1, 1, 1, 1, 1})
@@ -142,6 +132,10 @@ TEST_F(ApplyAdamWV2, infershape_reject_null_input_shape)
                       .Build();
     gert::InferShapeContext* context = holder.GetContext<gert::InferShapeContext>();
     ASSERT_NE(context, nullptr);
+    auto kernelContext = holder.GetContext<gert::KernelContext>();
+    ASSERT_NE(kernelContext->MutableInput(1), nullptr);
+    kernelContext->MutableInput(1)->Set(nullptr, nullptr);
+    ASSERT_EQ(context->GetInputShape(1), nullptr);
 
     EXPECT_EQ(opImpl->infer_shape(context), ge::GRAPH_FAILED);
 }
