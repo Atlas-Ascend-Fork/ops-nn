@@ -28,36 +28,6 @@ The quantized values of the first path are **byte-by-byte identical** to those o
 
 ### Formula
 
-The Clipped-SwiGLU activation can be written uniformly as:
-
-$$
-A'[t,h] =
-\begin{cases}
-\min(A[t,h], L), & L > 0 \\
-A[t,h], & L = -1
-\end{cases}
-$$
-
-$$
-B'[t,h] =
-\begin{cases}
-\min(\max(B[t,h], -L), L), & L > 0 \\
-B[t,h], & L = -1
-\end{cases}
-$$
-
-$$
-F[t, h] = A'[t,h] \times \sigma\!\left(\alpha \times A'[t,h]\right)
-\times \left(B'[t,h] + \beta\right)
-$$
-
-where:
-
-- $A = x[:, :H]$ and $B = x[:, H:]$, with $H = D/2$
-- $L$ is `clampLimit`; only `-1.0` (Clamp disabled) or a finite positive number is supported
-- $\alpha$ is `alpha`, and $\beta$ is `bias`
-- $\sigma(z) = \dfrac{1}{1 + e^{-z}}$ is the Sigmoid function
-
 **Basic computation process**
 
 ```txt
@@ -86,7 +56,7 @@ $$
 <details>
 <summary><strong>Step 2: Clamp processing (optional)</strong></summary>
 
-When `clampLimit > 0`:
+$L$ is `clampLimit` and must be a finite positive number or `-1.0`. When $L > 0$:
 
 $$
 A'[t, h] = \min(A[t, h], L)
@@ -109,7 +79,9 @@ $$
 F[t, h] = A'[t, h] \cdot \sigma\!\left(\alpha \cdot A'[t, h]\right) \cdot \left(B'[t, h] + \beta\right)
 $$
 
-When $\alpha = 1.0$, $\beta = 0.0$, and `clampLimit = -1.0` (Clamp disabled), the computation degenerates to standard SwiGLU. The activation is computed in FP32 precision, and the final result is rounded to the input dtype (denoted as $R_T(\cdot)$):
+Here $\alpha$ is `alpha`, $\beta$ is `bias`, and $\sigma(z) = \dfrac{1}{1 + e^{-z}}$ is the sigmoid function.
+When $\alpha = 1.0$, $\beta = 0.0$, and `clampLimit = -1.0` (Clamp disabled), this is standard SwiGLU.
+The activation is computed in FLOAT32 and then rounded to the input data type (denoted as $R_T(\cdot)$):
 
 $$
 \text{yOrigin} = R_T(F)
@@ -128,7 +100,7 @@ $$
 u[t, h] = R_T\!\left(R_T(F[t, h]) \cdot w[t]\right)
 $$
 
-When `weight` is absent, $u = R_T(F)$. $u$ is the quantization input shared by the two quantization branches and is materialized in `x.dtype` (FP16/BF16).
+When `weight` is absent, $u = R_T(F)$. Both quantization branches use $u$, whose data type matches `x` (FLOAT16 or BFLOAT16).
 
 </details>
 
@@ -142,9 +114,9 @@ $$
 s^{raw} = \frac{amax}{Amax(DType)}
 $$
 
-where $Amax(DType)$: $448.0$ for FP8_E4M3FN, and $57344.0$ for FP8_E5M2.
+The value of $Amax(DType)$ is $448.0$ for FLOAT8_E4M3FN and $57344.0$ for FLOAT8_E5M2.
 
-For a finite and nonzero $s^{raw}$, interpret it according to the FP32 bit pattern. Let $E_b$ denote the **8 bit biased exponent field** of FP32 (biased exponent),
+For a finite and nonzero $s^{raw}$, interpret it as a FLOAT32 bit pattern. Let $E_b$ denote the **8-bit biased exponent field** of FLOAT32,
 and let $m \in [0,1)$ denote the fractional part corresponding to the mantissa field. cuBLAS rounds the exponent up:
 
 $$
@@ -162,7 +134,7 @@ $$
 mxScale = E_b^{*}, \qquad s = 2^{E_b^{*}-127}
 $$
 
-Data within a block is quantized as $d = Q8(u / s)$; FP32→FP8 uses **RINT (round to nearest)**.
+Data within a block is quantized as $d = Q8(u / s)$. Conversion from FLOAT32 to the target FP8 format uses **RINT (round to nearest)**.
 If $amax = 0$ within a block (all-zero block), then `mxScale = 0`; unused scale padding/reserved positions are not part of valid results, and callers should not rely on their values.
 
 <details>
@@ -331,7 +303,7 @@ empty groups, the tail with an odd number of 32-row blocks, and other unused res
 - `weight` is allowed only when `group_index` is provided, and the number of elements must equal `T`; passing `weight` in the non-group scenario will be rejected.
 - `group_index` is the cumulative group-end index, and element values are validated during **device-side** execution: invalid values (negative values, decreasing values, out-of-bounds values, or a last element not equal to `T`)
   trigger a device execution exception, and an asynchronous invocation may report the failure only at a subsequent stream synchronization; after a failure, all outputs are unusable.
-  The `GetWorkspaceSize` phase validates only the dtype, number of dimensions, and number of elements, and does not guarantee that element values are valid.
+  The `GetWorkspaceSize` phase checks only the data type, number of dimensions, and number of elements. Element values are checked on the device.
 - `clamp_limit = -1.0` disables Clamp; otherwise, the value must be a finite positive number; `alpha` must be a finite positive number, and `bias` must be finite.
 - Forward only; autograd is not supported.
 - Deterministic computation is supported by default.

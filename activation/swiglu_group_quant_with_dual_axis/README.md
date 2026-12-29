@@ -27,36 +27,6 @@
 
 ### 计算公式
 
-Clipped-SwiGLU激活可统一写为：
-
-$$
-A'[t,h] =
-\begin{cases}
-\min(A[t,h], L), & L > 0 \\
-A[t,h], & L = -1
-\end{cases}
-$$
-
-$$
-B'[t,h] =
-\begin{cases}
-\min(\max(B[t,h], -L), L), & L > 0 \\
-B[t,h], & L = -1
-\end{cases}
-$$
-
-$$
-F[t, h] = A'[t,h] \times \sigma\!\left(\alpha \times A'[t,h]\right)
-\times \left(B'[t,h] + \beta\right)
-$$
-
-其中：
-
-- $A = x[:, :H]$、$B = x[:, H:]$，$H = D/2$
-- $L$ 为`clampLimit`，仅支持`-1.0`（关闭Clamp）或有限正数
-- $\alpha$ 为`alpha`，$\beta$ 为`bias`
-- $\sigma(z) = \dfrac{1}{1 + e^{-z}}$ 为Sigmoid
-
 **基础计算流程**
 
 ```txt
@@ -85,7 +55,7 @@ $$
 <details>
 <summary><strong>步骤二：Clamp处理（可选）</strong></summary>
 
-当`clampLimit > 0`时：
+$L$ 表示 `clampLimit`，取值为有限正数或 `-1.0`。当 $L > 0$ 时：
 
 $$
 A'[t, h] = \min(A[t, h], L)
@@ -108,8 +78,9 @@ $$
 F[t, h] = A'[t, h] \cdot \sigma\!\left(\alpha \cdot A'[t, h]\right) \cdot \left(B'[t, h] + \beta\right)
 $$
 
-当 $\alpha = 1.0$、$\beta = 0.0$ 且`clampLimit = -1.0`（关闭Clamp）时，计算退化为标准SwiGLU。激活在FP32精度下计算，
-最终结果舍入到输入dtype（记为 $R_T(\cdot)$）：
+其中 $\alpha$ 对应 `alpha`，$\beta$ 对应 `bias`，$\sigma(z) = \dfrac{1}{1 + e^{-z}}$ 为 Sigmoid 函数。
+当 $\alpha = 1.0$、$\beta = 0.0$ 且 `clampLimit = -1.0`（关闭 Clamp）时，计算退化为标准 SwiGLU。
+激活使用 FLOAT32 精度计算，再将结果舍入到输入的数据类型（记为 $R_T(\cdot)$）：
 
 $$
 \text{yOrigin} = R_T(F)
@@ -128,7 +99,7 @@ $$
 u[t, h] = R_T\!\left(R_T(F[t, h]) \cdot w[t]\right)
 $$
 
-`weight`缺省时 $u = R_T(F)$。$u$ 即两个量化分支共用的量化输入，在`x.dtype`（FP16/BF16）下物化。
+`weight` 缺省时 $u = R_T(F)$。两个量化分支共用 $u$，其数据类型与 `x` 相同，为 FLOAT16 或 BFLOAT16。
 
 </details>
 
@@ -142,9 +113,9 @@ $$
 s^{raw} = \frac{amax}{Amax(DType)}
 $$
 
-其中 $Amax(DType)$：FP8_E4M3FN为 $448.0$，FP8_E5M2为 $57344.0$。
+其中 FLOAT8_E4M3FN 对应的 $Amax(DType)$ 为 $448.0$，FLOAT8_E5M2 对应的值为 $57344.0$。
 
-对于有限非零的 $s^{raw}$，将其按FP32位模式解释。记 $E_b$ 为FP32的**8 bit偏置指数域**（biased exponent），
+对于有限非零的 $s^{raw}$，将其按 FLOAT32 位模式解释。记 $E_b$ 为 FLOAT32 的 **8 位偏置指数域**（biased exponent），
 $m \in [0,1)$ 为尾数域对应的小数部分。cuBLAS对指数执行向上取整：
 
 $$
@@ -162,7 +133,7 @@ $$
 mxScale = E_b^{*}, \qquad s = 2^{E_b^{*}-127}
 $$
 
-块内数据按 $d = Q8(u / s)$ 量化，FP32→FP8采用**RINT（就近舍入）**。
+块内数据按 $d = Q8(u / s)$ 量化，从 FLOAT32 转换到目标 FP8 格式时采用 **RINT（就近舍入）**。
 若块内 $amax = 0$（全零块），则`mxScale = 0`；未使用的scale padding/预留位置不属于有效结果，调用方不应依赖其值。
 
 <details>
@@ -331,7 +302,7 @@ $$
 - `weight`仅在提供`group_index`时允许，元素数必须等于`T`；non-group场景传`weight`将被拒绝。
 - `group_index`为累积组端索引，元素值在**设备侧**执行时校验：非法值（负值、递减、越界、末元素不等于`T`）
   会触发设备执行异常，异步调用可能在后续流同步时才报告失败；失败后所有输出均不可使用。
-  `GetWorkspaceSize`阶段只校验dtype、维数与元素个数，不保证元素值合法。
+  `GetWorkspaceSize` 阶段只校验数据类型、维数与元素个数，不保证元素值合法。
 - `clamp_limit = -1.0`关闭Clamp，否则必须为有限正数；`alpha`必须为有限正数，`bias`必须有限。
 - 仅前向，不支持autograd。
 - 默认支持确定性计算。
