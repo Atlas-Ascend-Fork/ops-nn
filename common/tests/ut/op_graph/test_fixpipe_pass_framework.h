@@ -262,8 +262,9 @@ protected:
 
     // multiOutput: the Intrinsic_fix_pipe_support_multiple_output platform res value
     // preUnitsEnabled: false removes the pre_conv/pre_act units so the pre quant ReadConfig fails
-    // npuArch: value of the NpuArch platform resource, e.g. "5162"; empty leaves the resource unset
-    static void ApplyPlatform(bool multiOutput, bool preUnitsEnabled, const std::string& npuArch = "")
+    // npuArch: NpuArch platform resource, e.g. "5162"; clipReluEnabled: adds clip_relu to pre_act for Relu6
+    static void ApplyPlatform(bool multiOutput, bool preUnitsEnabled, const std::string& npuArch = "",
+                              bool clipReluEnabled = false)
     {
         fe::PlatformInfo platformInfo;
         platformInfo.soc_info.ai_core_cnt = 64;
@@ -298,6 +299,10 @@ protected:
             fixpipeDtypeMap["Intrinsic_fix_pipe_pre_act_func_list"] = {"normal_relu", "scalar_relu"};
             fixpipeDtypeMap["Intrinsic_fix_pipe_pre_act_normal_relu"] = {"f32"};
             fixpipeDtypeMap["Intrinsic_fix_pipe_pre_act_scalar_relu"] = {"f16"};
+            if (clipReluEnabled) {
+                fixpipeDtypeMap["Intrinsic_fix_pipe_pre_act_func_list"].push_back("clip_relu");
+                fixpipeDtypeMap["Intrinsic_fix_pipe_pre_act_clip_relu"] = {"f16"};
+            }
         }
         platformInfos.SetFixPipeDtypeMap(fixpipeDtypeMap);
         std::map<std::string, std::string> versionRes = {{"AIC_version", "AIC-C-310"}};

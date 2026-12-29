@@ -72,7 +72,16 @@ protected:
     {
         auto xInput = builder.CreateInput("x", DT_INT8, FORMAT_NCHW, {1, 16, 16, 16});
         auto filterInput = builder.CreateInput("filter", DT_INT8, FORMAT_NCHW, {16, 32, 3, 3});
-        auto scaleInput = builder.CreateInput("deq_scale", DT_UINT64, FORMAT_ND, {1});
+        // The pass reads the dequant scale from a const node; the value is 1.0 for both scales.
+        GNode& scaleConst = builder.AddNode("deq_scale", "Const", {});
+        builder.SetOutDesc("deq_scale", kOutPort, DT_UINT64, FORMAT_ND, {1});
+        uint64_t scaleValue = 0x3F8000003F800000ULL;
+        Tensor scaleTensor;
+        (void)scaleTensor.SetData(reinterpret_cast<uint8_t*>(&scaleValue), sizeof(scaleValue));
+        (void)scaleTensor.SetShapeDimNum(1);
+        (void)scaleTensor.SetShapeDim(0, 1);
+        (void)scaleTensor.SetDataType(DT_UINT64);
+        (void)scaleConst.SetAttr(ge::AscendString("value"), scaleTensor);
         builder.AddNode("cube", "Conv2D", {{"x", true}, {"filter", true}, {"bias", false}, {"offset_w", false}});
         GNode& dequant = builder.AddNode("dequant", "AscendDequant", {{"x", true}, {"deq_scale", true}});
         bool sqrtMode = false;
@@ -91,7 +100,7 @@ protected:
 
         builder.ConnectInput(xInput, "cube", kCubeFmapPort);
         builder.ConnectInput(filterInput, "cube", kCubeFilterPort);
-        builder.ConnectInput(scaleInput, "dequant", kDequantScalePort);
+        builder.Connect("deq_scale", kOutPort, "dequant", kDequantScalePort);
         builder.Connect("cube", kOutPort, "dequant", kDequantXPort);
         builder.Connect("dequant", kOutPort, "relu6", kReluXPort);
         builder.Connect("relu6", kOutPort, "quant", kQuantXPort);
@@ -117,7 +126,7 @@ protected:
     void SetUp() override
     {
         FixpipePreQuantPassTest::SetUp();
-        ApplyPlatform(true, true, "5162");
+        ApplyPlatform(true, true, "5162", true);
     }
     void TearDown() override { ApplyPlatform(true, true); }
 };
