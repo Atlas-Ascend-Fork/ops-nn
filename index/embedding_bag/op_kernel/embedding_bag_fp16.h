@@ -148,6 +148,7 @@ private:
         auto totalNumber = (offsetNum_ - 1) * numEmbeddings_;
         auto moveNum = CeilDiv(totalNumber, allocatedSpaceSize_);
         Duplicate<float>(yDataLocal, 0, allocatedSpaceSize_);
+        SyncVtoM3();
         for (auto idx = 0; idx < moveNum; idx++) {
             auto length = allocatedSpaceSize_;
             auto zeroOffset = moveOffset + idx * allocatedSpaceSize_;
@@ -263,12 +264,16 @@ private:
 #if __CCE_AICORE__ < 220
         auto numPerBlock = BLOCK_BYTES / sizeof(C);
         auto alignLength = realLength / numPerBlock * numPerBlock;
+        // PIPE_V 对 tensor 的写入需先对 PIPE_MTE3 可见，再发起对齐块搬运
+        SyncVtoM3();
         if (alignLength != 0) {
             DataCopy(gm[copyOffset], tensor, alignLength);
         }
         uint64_t mask0 = (1ul << numPerBlock) - (1ul << (realLength - alignLength));
         uint64_t mask[2] = {mask0, 0};
         Duplicate<C>(tensor[alignLength], 0, mask, 1, 1, 1);
+        // 尾通道由PIPE_V清零，后续DataCopy在PIPE_MTE3读取同一缓冲区，需显式V->MTE3同步
+        SyncVtoM3();
         if (sizeof(C) == 2) {
             if (alignLength != realLength) {
                 SetAtomicAdd<C>();
