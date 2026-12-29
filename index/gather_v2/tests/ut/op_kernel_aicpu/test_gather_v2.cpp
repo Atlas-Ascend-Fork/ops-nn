@@ -47,7 +47,7 @@ uint32_t RunGatherV2Kernel(const vector<vector<int64_t>>& shapes, const vector<D
                            int64_t batch_dims = 0, uint32_t expect_status = KERNEL_STATUS_OK)
 {
     auto calc_size = [](const vector<int64_t>& shape) -> uint64_t {
-        return shape.empty() ? 0 : accumulate(shape.begin(), shape.end(), 1LL, multiplies<int64_t>());
+        return shape.empty() ? 1 : accumulate(shape.begin(), shape.end(), 1LL, multiplies<int64_t>());
     };
 
     const uint64_t input_x_size = calc_size(shapes[0]);
@@ -89,6 +89,94 @@ TEST_F(TEST_GATHER_V2_UT, DATA_TYPE_DT_COMPLEX128_INT64_SUCC)
     int64_t input_axis[1] = {1};
     complex<double> expect_output[6] = {{1, 11}, {3, 13}, {6, 16}, {8, 18}, {11, 21}, {13, 23}};
     RunGatherV2Kernel(shapes, data_types, input_x, input_indices, input_axis, expect_output);
+}
+
+TEST_F(TEST_GATHER_V2_UT, SCALAR_X_COMPLEX128_AXIS_ZERO_SUCC)
+{
+    vector<DataType> data_types = {DT_COMPLEX128, DT_INT64, DT_INT64, DT_COMPLEX128};
+    vector<vector<int64_t>> shapes = {{}, {1}, {1}, {}};
+    complex<double> input_x[1] = {{7, 17}};
+    int64_t input_indices[1] = {0};
+    int64_t input_axis[1] = {0};
+    complex<double> expect_output[1] = {{7, 17}};
+    EXPECT_EQ(RunGatherV2Kernel(shapes, data_types, input_x, input_indices, input_axis, expect_output),
+              KERNEL_STATUS_OK);
+}
+
+TEST_F(TEST_GATHER_V2_UT, SCALAR_X_DOUBLE_NEGATIVE_AXIS_AND_INDEX_SUCC)
+{
+    vector<DataType> data_types = {DT_DOUBLE, DT_INT32, DT_INT32, DT_DOUBLE};
+    vector<vector<int64_t>> shapes = {{}, {1}, {1}, {}};
+    double input_x[1] = {5};
+    int32_t input_indices[1] = {-1};
+    int32_t input_axis[1] = {-1};
+    double expect_output[1] = {5};
+    EXPECT_EQ(RunGatherV2Kernel(shapes, data_types, input_x, input_indices, input_axis, expect_output),
+              KERNEL_STATUS_OK);
+}
+
+TEST_F(TEST_GATHER_V2_UT, FAILED_SCALAR_X_INDICES_SIZE_NOT_ONE)
+{
+    vector<DataType> data_types = {DT_COMPLEX128, DT_INT64, DT_INT64, DT_COMPLEX128};
+    vector<vector<int64_t>> shapes = {{}, {2}, {1}, {2}};
+    complex<double> input_x[1] = {{7, 17}};
+    int64_t input_indices[2] = {0, 0};
+    int64_t input_axis[1] = {0};
+    complex<double> expect_output[2] = {{0, 0}, {0, 0}};
+    EXPECT_EQ(RunGatherV2Kernel(shapes, data_types, input_x, input_indices, input_axis, expect_output, 0,
+                                KERNEL_STATUS_PARAM_INVALID),
+              KERNEL_STATUS_PARAM_INVALID);
+}
+
+TEST_F(TEST_GATHER_V2_UT, FAILED_SCALAR_X_AXIS_OUT_OF_RANGE)
+{
+    vector<DataType> data_types = {DT_DOUBLE, DT_INT64, DT_INT64, DT_DOUBLE};
+    vector<vector<int64_t>> shapes = {{}, {1}, {1}, {}};
+    double input_x[1] = {5};
+    int64_t input_indices[1] = {0};
+    int64_t input_axis[1] = {1};
+    double expect_output[1] = {0};
+    EXPECT_EQ(RunGatherV2Kernel(shapes, data_types, input_x, input_indices, input_axis, expect_output, 0,
+                                KERNEL_STATUS_PARAM_INVALID),
+              KERNEL_STATUS_PARAM_INVALID);
+}
+
+TEST_F(TEST_GATHER_V2_UT, SCALAR_X_EMPTY_INDICES_SUCC)
+{
+    vector<DataType> data_types = {DT_DOUBLE, DT_INT64, DT_INT64, DT_DOUBLE};
+    vector<vector<int64_t>> shapes = {{}, {0}, {1}, {}};
+    double input_x[1] = {5};
+    int64_t input_indices[1] = {0};
+    int64_t input_axis[1] = {0};
+    double expect_output[1] = {0};
+    EXPECT_EQ(RunGatherV2Kernel(shapes, data_types, input_x, input_indices, input_axis, expect_output),
+              KERNEL_STATUS_OK);
+}
+
+TEST_F(TEST_GATHER_V2_UT, FAILED_SCALAR_X_BATCH_DIMS_NOT_ZERO)
+{
+    vector<DataType> data_types = {DT_DOUBLE, DT_INT64, DT_INT64, DT_DOUBLE};
+    vector<vector<int64_t>> shapes = {{}, {1}, {1}, {}};
+    double input_x[1] = {5};
+    int64_t input_indices[1] = {0};
+    int64_t input_axis[1] = {0};
+    double expect_output[1] = {0};
+    EXPECT_EQ(RunGatherV2Kernel(shapes, data_types, input_x, input_indices, input_axis, expect_output, 1,
+                                KERNEL_STATUS_PARAM_INVALID),
+              KERNEL_STATUS_PARAM_INVALID);
+}
+
+TEST_F(TEST_GATHER_V2_UT, FAILED_SCALAR_X_BATCH_DIMS_NOT_ZERO_EMPTY_INDICES)
+{
+    vector<DataType> data_types = {DT_DOUBLE, DT_INT64, DT_INT64, DT_DOUBLE};
+    vector<vector<int64_t>> shapes = {{}, {0}, {1}, {}};
+    double input_x[1] = {5};
+    int64_t input_indices[1] = {0};
+    int64_t input_axis[1] = {0};
+    double expect_output[1] = {0};
+    EXPECT_EQ(RunGatherV2Kernel(shapes, data_types, input_x, input_indices, input_axis, expect_output, 1,
+                                KERNEL_STATUS_PARAM_INVALID),
+              KERNEL_STATUS_PARAM_INVALID);
 }
 
 TEST_F(TEST_GATHER_V2_UT, DATA_TYPE_DT_DOUBLE_INT32_BATCH_DIMS_SUCC)

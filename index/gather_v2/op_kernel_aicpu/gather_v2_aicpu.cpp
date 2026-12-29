@@ -62,11 +62,14 @@ uint32_t InitGatherV2Info(const CpuKernelContext& ctx, GatherV2ComputeInfo& info
     }
 
     info.axis = GetAxisValue(ctx);
-    if (info.axis < 0) {
-        info.axis += params->GetTensorShape()->GetDims();
+    const auto params_dims = params->GetTensorShape()->GetDims();
+    if (params_dims == 0) {
+        info.axis = 0;
+    } else if (info.axis < 0) {
+        info.axis += params_dims;
     }
     info.batch_dims = ctx.GetAttr("batch_dims")->GetInt();
-    info.gather_dim_size = params->GetTensorShape()->GetDimSize(static_cast<int32_t>(info.axis));
+    info.gather_dim_size = params_dims == 0 ? 1 : params->GetTensorShape()->GetDimSize(static_cast<int32_t>(info.axis));
     for (int64_t i = 0; i < info.batch_dims; ++i) {
         info.batch_size *= params->GetTensorShape()->GetDimSize(static_cast<int32_t>(i));
     }
@@ -159,12 +162,21 @@ uint32_t GatherV2CpuKernel::GetInputAndCheck(const CpuKernelContext& ctx)
 {
     auto axis = GetAxisValue(ctx);
     auto params_dims = ctx.Input(0)->GetTensorShape()->GetDims();
+    const bool is_scalar = params_dims == 0;
+    if (is_scalar) {
+        KERNEL_CHECK_FALSE(ctx.Input(1)->NumElements() <= 1, KERNEL_STATUS_PARAM_INVALID,
+                           "The shape size of indices should be 1 when x is scalar, but is [%ld].",
+                           ctx.Input(1)->NumElements());
+        params_dims = 1;
+    }
     int64_t min_params_dim = axis < 0 ? -axis : axis + 1;
     KERNEL_CHECK_FALSE(params_dims >= min_params_dim, KERNEL_STATUS_PARAM_INVALID,
                        "Shape must be at least rank [%ld] but is rank [%d]", min_params_dim, params_dims);
 
     auto* batch_dims_ptr = ctx.GetAttr("batch_dims");
     KERNEL_CHECK_NULLPTR(batch_dims_ptr, KERNEL_STATUS_PARAM_INVALID, "Get batch_dims failed");
+    KERNEL_CHECK_FALSE(!is_scalar || batch_dims_ptr->GetInt() == 0, KERNEL_STATUS_PARAM_INVALID,
+                       "batch_dims must be 0 when x is scalar, but is [%ld].", batch_dims_ptr->GetInt());
     KERNEL_CHECK_FALSE(batch_dims_ptr->GetInt() >= 0, KERNEL_STATUS_PARAM_INVALID,
                        "batch_dims must be at least 0 but is [%ld]", batch_dims_ptr->GetInt());
     return KERNEL_STATUS_OK;
