@@ -10,10 +10,10 @@
 """
 build_opp_kernel_static.py
 """
+
 import concurrent.futures
 import glob
 import multiprocessing
-import sys
 import os
 import re
 import platform
@@ -25,7 +25,7 @@ import logging as log
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict
 
 
 class Const:
@@ -35,11 +35,10 @@ class Const:
 
 def shell_exec(cmd, shell=False):
     try:
-        ps = subprocess.Popen(cmd, shell)
-        ps.communicate(timeout=180)
-    except BaseException as e:
+        subprocess.run(cmd, shell=shell, timeout=180, check=True)
+    except Exception as e:
         log.error(f"shell_exec error: {e}")
-        sys.exit(1)
+        raise
 
 
 def shell_checkout_key_func(symbol_file, key_str):
@@ -65,7 +64,7 @@ def shell_checkout_key_func_v2(symbol_file, key_str):
 
 def to_upper_camel_case(x) -> str:
     """转大驼峰法命名"""
-    s = re.sub('_([a-zA-Z])', lambda m: (m.group(1).upper()), x.lower())
+    s = re.sub("_([a-zA-Z])", lambda m: m.group(1).upper(), x.lower())
     return s[0].upper() + s[1:]
 
 
@@ -73,7 +72,9 @@ def generate_symbol(args):
     library_file = args.library_file
     symbol_file = args.symbol_file
     if not os.path.exists(library_file):
-        raise FileExistsError(f"generate_symbol input library error, file <{library_file}> not exists.")
+        raise FileExistsError(
+            f"generate_symbol input library error, file <{library_file}> not exists."
+        )
     process = subprocess.Popen(("readelf", "-Ws", library_file), stdout=subprocess.PIPE)
     output = process.communicate(timeout=180)[0].decode("utf-8")
     with open(symbol_file, "w") as fd:
@@ -81,16 +82,34 @@ def generate_symbol(args):
 
 
 def parser_generate_symbol(subparsers):
-    generate_symbol_parser = subparsers.add_parser(name='GenerateSymbol', help='Generate Symbol file of input library')
-    generate_symbol_parser.add_argument('-l', '--library_file', type=str, required=False, dest="library_file",
-                                        default="", help="Input the library file")
-    generate_symbol_parser.add_argument('-s', '--symbol_file', type=str, required=False, dest="symbol_file", default="",
-                                        help="The symbol file for output")
+    generate_symbol_parser = subparsers.add_parser(
+        name="GenerateSymbol", help="Generate Symbol file of input library"
+    )
+    generate_symbol_parser.add_argument(
+        "-l",
+        "--library_file",
+        type=str,
+        required=False,
+        dest="library_file",
+        default="",
+        help="Input the library file",
+    )
+    generate_symbol_parser.add_argument(
+        "-s",
+        "--symbol_file",
+        type=str,
+        required=False,
+        dest="symbol_file",
+        default="",
+        help="The symbol file for output",
+    )
     generate_symbol_parser.set_defaults(func=generate_symbol)
 
 
 class CompileOpStaticLib:
-    def __init__(self, ops_compile_files: Dict, out_path: str, dist_index: int, arch: str):
+    def __init__(
+        self, ops_compile_files: Dict, out_path: str, dist_index: int, arch: str
+    ):
         self.ops_compile_files = ops_compile_files
         self.out_path = out_path
         self.part_index = dist_index
@@ -98,36 +117,60 @@ class CompileOpStaticLib:
         if self.cpu_arch not in [Const.x86, Const.arm]:
             raise Exception(f"CompileOpStaticLib Error, input arch<{arch}> error...")
 
-
     def compile_link_single(self, file_path, file_o):
         (dir_path, file_name) = os.path.split(file_path)
         if self.cpu_arch == Const.x86:
-            shell_exec(["bash", "-c", f"cd {dir_path} && "
-                                      f"objcopy --input-target binary --output-target elf64-x86-64 "
-                                      f"--binary-architecture i386 "
-                                      f"{file_name} {file_o}"], shell=False)
+            shell_exec(
+                [
+                    "bash",
+                    "-c",
+                    f"cd {dir_path} && "
+                    f"objcopy --input-target binary --output-target elf64-x86-64 "
+                    f"--binary-architecture i386 "
+                    f"{file_name} {file_o}",
+                ],
+                shell=False,
+            )
         elif self.cpu_arch == Const.arm and platform.machine() != Const.x86:
-            shell_exec(["bash", "-c", f"cd {dir_path} && "
-                                      f"objcopy --input-target binary "
-                                      f"--output-target elf64-littleaarch64 --binary-architecture aarch64 "
-                                      f"{file_name} {file_o}"], shell=False)
+            shell_exec(
+                [
+                    "bash",
+                    "-c",
+                    f"cd {dir_path} && "
+                    f"objcopy --input-target binary "
+                    f"--output-target elf64-littleaarch64 --binary-architecture aarch64 "
+                    f"{file_name} {file_o}",
+                ],
+                shell=False,
+            )
         elif self.cpu_arch == Const.arm:
-            shell_exec(["bash", "-c", f"cd {dir_path} && "
-                                      f"aarch64-linux-gnu-objcopy --input-target binary "
-                                      f"--output-target elf64-littleaarch64 --binary-architecture aarch64 "
-                                      f"{file_name} {file_o}"], shell=False)
-
+            shell_exec(
+                [
+                    "bash",
+                    "-c",
+                    f"cd {dir_path} && "
+                    f"aarch64-linux-gnu-objcopy --input-target binary "
+                    f"--output-target elf64-littleaarch64 --binary-architecture aarch64 "
+                    f"{file_name} {file_o}",
+                ],
+                shell=False,
+            )
 
     def compile_link_o(self, out_path, file_path, is_need_path=True):
-        file_pre = os.path.basename(file_path).replace('.', '_').replace('-', '_')
+        file_pre = os.path.basename(file_path).replace(".", "_").replace("-", "_")
         path_o_prefix = os.path.join(out_path, f"data_{file_pre}_{self.cpu_arch}.o")
         # 向json文件中写入"filePath"参数
         if is_need_path and file_path.name.endswith(".json"):
-            with open(file_path, 'r', encoding='UTF-8') as json_fd:
+            with open(file_path, "r", encoding="UTF-8") as json_fd:
                 json_dict = json.load(json_fd)
-                json_dict["filePath"] = str(file_path).split("/bin/")[-1].split("/kernel/")[-1].replace("/ops_nn", "")
+                json_dict["filePath"] = (
+                    str(file_path)
+                    .split("/bin/")[-1]
+                    .split("/kernel/")[-1]
+                    .replace("/ops_nn", "")
+                )
                 file_path = os.path.join(out_path, os.path.basename(file_path))
-                with open(file_path, 'w', encoding='UTF-8') as new_json_fd:
+                with open(file_path, "w", encoding="UTF-8") as new_json_fd:
                     new_json_fd.write(json.dumps(json_dict, indent=4))
         file_path = os.path.realpath(file_path)
         self.compile_link_single(file_path, path_o_prefix)
@@ -141,12 +184,27 @@ class CompileOpStaticLib:
         (dir_path, ops_name) = os.path.split(out_path)
         file_part_o = f"{ops_name}_{self.cpu_arch}_part{self.part_index}.o"  # eg: floor_mod_aarch64_1.a
         path_part_o = os.path.join(dir_path, file_part_o)
-        if self.cpu_arch == Const.x86 or (self.cpu_arch == Const.arm and platform.machine() != Const.x86):
-            shell_exec(["bash", "-c", f"cd {out_path} && "
-                                      f"ld -r {path_data_o} -o {path_part_o}"], shell=False)
+        if self.cpu_arch == Const.x86 or (
+            self.cpu_arch == Const.arm and platform.machine() != Const.x86
+        ):
+            shell_exec(
+                [
+                    "bash",
+                    "-c",
+                    f"cd {out_path} && ld -r {path_data_o} -o {path_part_o}",
+                ],
+                shell=False,
+            )
         if self.cpu_arch == Const.arm and platform.machine() == Const.x86:
-            shell_exec(["bash", "-c", f"cd {out_path} && "
-                                      f"aarch64-linux-gnu-ld -r {path_data_o} -o {path_part_o}"], shell=False)
+            shell_exec(
+                [
+                    "bash",
+                    "-c",
+                    f"cd {out_path} && "
+                    f"aarch64-linux-gnu-ld -r {path_data_o} -o {path_part_o}",
+                ],
+                shell=False,
+            )
         return
 
     def exec_compile(self):
@@ -154,6 +212,7 @@ class CompileOpStaticLib:
         编译算子静态库
         :return:
         """
+
         def get_parallel_num() -> int:
             """
             获取多线程最大并发数量
@@ -171,16 +230,32 @@ class CompileOpStaticLib:
             op_out_path = os.path.join(self.out_path, op)
             if not os.path.exists(op_out_path):
                 os.makedirs(op_out_path, exist_ok=True)
+            futures = []
             with concurrent.futures.ThreadPoolExecutor(max_workers=job_num) as executor:
                 for file in compile_files:
-                    executor.submit(self.compile_link_o, op_out_path, file.resolve())
+                    futures.append(
+                        executor.submit(
+                            self.compile_link_o, op_out_path, file.resolve()
+                        )
+                    )
                 for file in json_files:
-                    executor.submit(self.compile_link_o, op_out_path, file.resolve(), False)
+                    futures.append(
+                        executor.submit(
+                            self.compile_link_o, op_out_path, file.resolve(), False
+                        )
+                    )
                 for file in runtime_kb_files:
-                    executor.submit(self.compile_link_o, op_out_path, file.resolve(), False)
+                    futures.append(
+                        executor.submit(
+                            self.compile_link_o, op_out_path, file.resolve(), False
+                        )
+                    )
+            for future in futures:
+                future.result()
 
             with concurrent.futures.ThreadPoolExecutor(max_workers=job_num) as executor:
-                executor.submit(self.compile_ops_part_o, op_out_path)
+                part_future = executor.submit(self.compile_ops_part_o, op_out_path)
+            part_future.result()
         return 0
 
 
@@ -191,34 +266,71 @@ def compile_static_library(args):
     if cpu_aarch not in [Const.x86, Const.arm]:
         raise Exception(f"Input cpu_aarch<{cpu_aarch}> Error, Please input parase.")
 
-    ops_compile_files = GenOpResourceIni(args.soc_version, args.build_dir, args.jit).analyze_ops_files()
+    ops_compile_files = GenOpResourceIni(
+        args.soc_version, args.build_dir, args.jit
+    ).analyze_ops_files()
 
-    csl = CompileOpStaticLib(ops_compile_files,
-                            os.path.join(args.build_dir, f"bin_tmp/{args.soc_version}"), index_num, cpu_aarch)
+    csl = CompileOpStaticLib(
+        ops_compile_files,
+        os.path.join(args.build_dir, f"bin_tmp/{args.soc_version}"),
+        index_num,
+        cpu_aarch,
+    )
     ret = csl.exec_compile()
     return ret
 
 
 def parser_compile_static_library(subparsers):
-    """ 配置静态编译参数及执行信息 """
-    compile_lib_parser = subparsers.add_parser(name='StaticCompile',
-                                    help='Compile static libraries(.a) on distributed server')
-    compile_lib_parser.add_argument('-s', '--soc_version', type=str, required=True, dest="soc_version",
-                                    help="Operator Name, eg: ascend910b, ascend310p")
-    compile_lib_parser.add_argument('-b', '--build_dir', type=str, required=True, dest="build_dir",
-                                    help="Input build dir for this project")
-    compile_lib_parser.add_argument('-j', '--jit', action='store_true', dest="jit",
-                                    help="Compile static libraries(.a) with cann package")
-    compile_lib_parser.add_argument('-n', '--index_num', type=int, required=True, dest="index_num",
-                                    help="Please input distributed compilation idx")
-    compile_lib_parser.add_argument('-a', '--cpu_aarch', type=str, required=True, dest="cpu_aarch",
-                                    help="Please input cpu aarch, eg:x86_64,aarch64")
+    """配置静态编译参数及执行信息"""
+    compile_lib_parser = subparsers.add_parser(
+        name="StaticCompile", help="Compile static libraries(.a) on distributed server"
+    )
+    compile_lib_parser.add_argument(
+        "-s",
+        "--soc_version",
+        type=str,
+        required=True,
+        dest="soc_version",
+        help="Operator Name, eg: ascend910b, ascend310p",
+    )
+    compile_lib_parser.add_argument(
+        "-b",
+        "--build_dir",
+        type=str,
+        required=True,
+        dest="build_dir",
+        help="Input build dir for this project",
+    )
+    compile_lib_parser.add_argument(
+        "-j",
+        "--jit",
+        action="store_true",
+        dest="jit",
+        help="Compile static libraries(.a) with cann package",
+    )
+    compile_lib_parser.add_argument(
+        "-n",
+        "--index_num",
+        type=int,
+        required=True,
+        dest="index_num",
+        help="Please input distributed compilation idx",
+    )
+    compile_lib_parser.add_argument(
+        "-a",
+        "--cpu_aarch",
+        type=str,
+        required=True,
+        dest="cpu_aarch",
+        help="Please input cpu aarch, eg:x86_64,aarch64",
+    )
     compile_lib_parser.set_defaults(func=compile_static_library)
 
 
 @dataclass
 class OpResource:
     """算子资源"""
+
     # tiling 注册函数
     tiling_register: str = field(default=None)
     extend_register: list = field(default_factory=list)
@@ -240,12 +352,14 @@ class GenOpResourceIni:
     def __init__(self, soc_version: str, build_dir: str, build_with_package: bool):
         self._soc_version = soc_version
         self._build_dir = Path(build_dir)
-        opp_path = os.environ.get('ASCEND_OPP_PATH')
+        opp_path = os.environ.get("ASCEND_OPP_PATH")
         if build_with_package and opp_path:
             opp_path = Path(opp_path)
             self._binary_path = opp_path / "built-in/op_impl/ai_core/tbe/kernel"
             self._tuning_basic_path = opp_path / "built-in/data/op"
-            ops_info = opp_path / "built-in/op_impl/ai_core/tbe/config" / self._soc_version
+            ops_info = (
+                opp_path / "built-in/op_impl/ai_core/tbe/config" / self._soc_version
+            )
             ops_info = list(ops_info.glob(f"aic-{self._soc_version}-ops-info-nn.json"))
             self._ops_info = ops_info[0] if len(ops_info) != 0 else None
         else:
@@ -254,10 +368,11 @@ class GenOpResourceIni:
             ops_info = self._build_dir / "tbe/op_info_cfg/ai_core" / self._soc_version
             ops_info = list(ops_info.glob(f"aic-{self._soc_version}-ops-info*.json"))
             self._ops_info = ops_info[0] if len(ops_info) != 0 else None
-        self._op_resource_path = self._build_dir / "autogen" / self._soc_version / "aclnnop_resource"
+        self._op_resource_path = (
+            self._build_dir / "autogen" / self._soc_version / "aclnnop_resource"
+        )
         self._op_res: Dict[str, OpResource] = defaultdict(OpResource)
         self._l0op_list = []
-
 
     TILING_REG_DECL_FMT = """
 namespace {namespace} {{
@@ -370,22 +485,24 @@ namespace l0op {{
 
 """
 
-
     @staticmethod
-    def _extract_op_symbol_pair(symbol_file: str, search_key: str, prefix: str, suffix: str):
+    def _extract_op_symbol_pair(
+        symbol_file: str, search_key: str, prefix: str, suffix: str
+    ):
         symbol_ret = shell_checkout_key_func(symbol_file, search_key)
         for symbol in symbol_ret.splitlines():
             symbol_name = symbol.split("::")[-1]
             if not (symbol_name.startswith(prefix) and symbol_name.endswith(suffix)):
-                log.warning(f"symbol not satisfied with the format:{prefix}<op_type>{suffix}, skip")
+                log.warning(
+                    f"symbol not satisfied with the format:{prefix}<op_type>{suffix}, skip"
+                )
                 continue
             op_type = symbol_name
             if prefix:
-                op_type = op_type[len(prefix):]
+                op_type = op_type[len(prefix) :]
             if suffix:
-                op_type = op_type[:-len(suffix)]
+                op_type = op_type[: -len(suffix)]
             yield op_type, symbol
-    
 
     @staticmethod
     def _extract_op_symbol_pair_v2(symbol_file: str, search_key: str, prefix: str):
@@ -397,10 +514,9 @@ namespace l0op {{
                 continue
             op_type = symbol_name
             if prefix:
-                op_type = op_type[len(prefix):]
+                op_type = op_type[len(prefix) :]
             op_type = op_type.split("_")[0]
             yield op_type, symbol
-    
 
     @staticmethod
     def _extract_register_symbol(register_symbol: str):
@@ -414,7 +530,6 @@ namespace l0op {{
         func_name = symbol_data[-1]
         reference_code = f"&{register_symbol}"
         return namespace, func_name, reference_code
-    
 
     @staticmethod
     def _gen_binary_res_code(files):
@@ -426,9 +541,10 @@ namespace l0op {{
 extern const uint8_t _binary_{binary_name}_start[];
 extern const uint8_t _binary_{binary_name}_end[];
 """
-            reference_code += f"{{_binary_{binary_name}_start, _binary_{binary_name}_end}},\n"
+            reference_code += (
+                f"{{_binary_{binary_name}_start, _binary_{binary_name}_end}},\n"
+            )
         return declaration, reference_code
-
 
     def gen_ops_ini_files(self):
         self.analyze_ops_files()
@@ -444,7 +560,6 @@ extern const uint8_t _binary_{binary_name}_end[];
                 continue
             ini_content = self.generate_op_resouce_ini(op_type)
             self._save_op_resource(op_type, ini_content)
-    
 
     def generate_op_resouce_ini(self, op_type: str) -> str:
         value_dict = {
@@ -465,7 +580,6 @@ const OP_BINARY_RES& {op_type}KernelResource() {{
 """
         return self.OP_RESOURCE_CPP_FMT.format_map(value_dict)
 
-
     def analyze_ops_files(self):
         if not self._ops_info:
             return self._op_res
@@ -473,14 +587,18 @@ const OP_BINARY_RES& {op_type}KernelResource() {{
             ops_info_json = json.load(autogen_fd)
 
         for ops in ops_info_json:
-            o_lists = list(Path(self._binary_path).rglob(f"{self._soc_version}/**/{ops}_*"))
+            o_lists = list(
+                Path(self._binary_path).rglob(f"{self._soc_version}/**/{ops}_*")
+            )
             if len(o_lists) == 0:
                 continue
-            if 'opFile' in ops_info_json[ops]:
+            if "opFile" in ops_info_json[ops]:
                 json_file = f"{ops_info_json[ops]['opFile']['value']}.json"
             else:
                 json_file = f"{os.path.basename(os.path.dirname(o_lists[0]))}.json"
-            json_path = self._binary_path / "config" / self._soc_version / "ops_nn" / json_file
+            json_path = (
+                self._binary_path / "config" / self._soc_version / "ops_nn" / json_file
+            )
             if not os.path.exists(json_path):
                 json_path = self._binary_path / "config" / self._soc_version / json_file
                 if not os.path.exists(json_path):
@@ -489,35 +607,39 @@ const OP_BINARY_RES& {op_type}KernelResource() {{
             self._op_res[ops].kernel_files.extend(sorted(o_lists))
         if not self._tuning_basic_path.exists():
             return self._op_res
-        for kb_json in list(Path(self._tuning_basic_path).rglob(f"*_AiCore_*_runtime_kb.json")):
+        for kb_json in list(
+            Path(self._tuning_basic_path).rglob("*_AiCore_*_runtime_kb.json")
+        ):
             ops = kb_json.name.split("_AiCore_")[-1].split("_runtime_kb")[0]
             self._op_res[ops].runtime_kb_files.append(kb_json)
             self._op_res[ops].runtime_kb_files.sort(key=lambda p: p.name)
         return self._op_res
-    
 
     def _analyze_ops_l0op(self):
         opapi_symbol = self._build_dir / "opapi_nn.txt"
         if not os.path.exists(opapi_symbol):
             return
         # infershape
-        conv_3d_cache = ['optiling::cachetiling::g_CacheTilingFactorykConv3D', 
-                        'optiling::cachetiling::g_CacheTilingFactorykConv3DBackpropFilter', 
-                        'optiling::cachetiling::g_CacheTilingFactorykConv3DBackpropFilterV2', 
-                        'optiling::cachetiling::g_CacheTilingFactorykConv3DBackpropInput']
-        conv_2d_cache = ['optiling::cachetiling::g_CacheTilingFactorykConv2DBackpropFilter', 
-                        'optiling::cachetiling::g_CacheTilingFactorykConv2DBackpropInput']
+        conv_3d_cache = [
+            "optiling::cachetiling::g_CacheTilingFactorykConv3D",
+            "optiling::cachetiling::g_CacheTilingFactorykConv3DBackpropFilter",
+            "optiling::cachetiling::g_CacheTilingFactorykConv3DBackpropFilterV2",
+            "optiling::cachetiling::g_CacheTilingFactorykConv3DBackpropInput",
+        ]
+        conv_2d_cache = [
+            "optiling::cachetiling::g_CacheTilingFactorykConv2DBackpropFilter",
+            "optiling::cachetiling::g_CacheTilingFactorykConv2DBackpropInput",
+        ]
         for op_type, _ in self._extract_op_symbol_pair(
-                opapi_symbol, "_kernelName_Be_Defined_Multi_Times__", "", ""
-            ):
+            opapi_symbol, "_kernelName_Be_Defined_Multi_Times__", "", ""
+        ):
             op_type = op_type.split("_kernelName_")[0]
-            if 'Conv3D' in op_type:
+            if "Conv3D" in op_type:
                 self._op_res[op_type].extend_register.extend(conv_3d_cache)
-            elif 'Conv2D' in op_type:
+            elif "Conv2D" in op_type:
                 self._op_res[op_type].extend_register.extend(conv_2d_cache)
             self._l0op_list.append(op_type)
         self._l0op_list.sort()
-    
 
     def _save_op_resource(self, op_type, res_content):
         res_cpp_file = self._op_resource_path / f"{op_type}_op_resource.cpp"
@@ -529,7 +651,6 @@ const OP_BINARY_RES& {op_type}KernelResource() {{
         with os.fdopen(os.open(res_cpp_file, flags, modes), "w") as fd:
             fd.write(res_content)
 
-
     def _analyze_symbols(self):
         ophost_symbol = self._build_dir / "ophost_nn.txt"
         if not os.path.exists(ophost_symbol):
@@ -539,18 +660,24 @@ const OP_BINARY_RES& {op_type}KernelResource() {{
             return
         # infershape
         for op_type, symbol in self._extract_op_symbol_pair(
-                ophost_symbol, "op_impl_register_infershape_", "op_impl_register_infershape_", ""
-            ):
+            ophost_symbol,
+            "op_impl_register_infershape_",
+            "op_impl_register_infershape_",
+            "",
+        ):
             self._op_res[op_type].infer_shape_register = symbol
         # tiling
         for op_type, symbol in self._extract_op_symbol_pair(
-                ophost_symbol, "op_impl_register_optiling_", "op_impl_register_optiling_", ""
-            ):
+            ophost_symbol,
+            "op_impl_register_optiling_",
+            "op_impl_register_optiling_",
+            "",
+        ):
             self._op_res[op_type].tiling_register = symbol
         last_op = None
         for op_type, symbol in self._extract_op_symbol_pair_v2(
-                ophost_lib, "op_impl_register_template_", "op_impl_register_template_"
-            ):
+            ophost_lib, "op_impl_register_template_", "op_impl_register_template_"
+        ):
             if symbol.startswith("op_impl_register_template_"):
                 last_op = op_type
             elif op_type in self._op_res:
@@ -559,19 +686,20 @@ const OP_BINARY_RES& {op_type}KernelResource() {{
                 self._op_res[last_op].extend_register.append(symbol)
         # 知识库
         for op_type, symbol in self._extract_op_symbol_pair(
-                ophost_symbol, "BankKeyRegistryInterf", "g_", "BankKeyRegistryInterf"
-            ):
+            ophost_symbol, "BankKeyRegistryInterf", "g_", "BankKeyRegistryInterf"
+        ):
             self._op_res[op_type].tuning_bank_key_register = symbol
-        for op_type, symbol in self._extract_op_symbol_pair(ophost_symbol, "BankParseInterf", "g_", "BankParseInterf"):
+        for op_type, symbol in self._extract_op_symbol_pair(
+            ophost_symbol, "BankParseInterf", "g_", "BankParseInterf"
+        ):
             self._op_res[op_type].tuning_bank_parse_register = symbol
         for op_type, symbol in self._extract_op_symbol_pair(
-                ophost_symbol, "g_tuning_tiling_", "g_tuning_tiling_", "Helper"
-            ):
+            ophost_symbol, "g_tuning_tiling_", "g_tuning_tiling_", "Helper"
+        ):
             self._op_res[op_type].tuning_tiling_helper = symbol
 
-
     def _gen_register_resouce_code(self, op_type: str):
-        """ 注册函数 """
+        """注册函数"""
         # Tiling
         namespace, func_name, reference_code = self._extract_register_symbol(
             self._op_res[op_type].tiling_register
@@ -582,29 +710,45 @@ const OP_BINARY_RES& {op_type}KernelResource() {{
             "func_name": func_name,
             "reference_code": reference_code,
         }
-        tiling_declaration = self.TILING_REG_DECL_FMT.format_map(symbol_map) if func_name else ""
-        tiling_reg_func = self.TILING_REG_RES_FUNC_FMT.format_map(symbol_map) if func_name else ""
+        tiling_declaration = (
+            self.TILING_REG_DECL_FMT.format_map(symbol_map) if func_name else ""
+        )
+        tiling_reg_func = (
+            self.TILING_REG_RES_FUNC_FMT.format_map(symbol_map) if func_name else ""
+        )
 
         reference_code_list = []
         extend_declaration = ""
         for symbol in list(dict.fromkeys(self._op_res[op_type].extend_register)):
             namespace, func_name, reference_code = self._extract_register_symbol(symbol)
             if func_name:
-                extend_declaration += self.EXTEND_REG_DECL_FMT.format(namespace=namespace, func_name=func_name)
+                extend_declaration += self.EXTEND_REG_DECL_FMT.format(
+                    namespace=namespace, func_name=func_name
+                )
                 reference_code_list.append(reference_code)
         reference_code = ", ".join(reference_code_list)
-        extend_reg_func = self.EXTLEND_REG_RES_FUNC_FMT.format(op_type=op_type, reference_code=reference_code)
+        extend_reg_func = self.EXTLEND_REG_RES_FUNC_FMT.format(
+            op_type=op_type, reference_code=reference_code
+        )
 
         # InferShape
-        namespace, func_name, reference_code = self._extract_register_symbol(self._op_res[op_type].infer_shape_register)
+        namespace, func_name, reference_code = self._extract_register_symbol(
+            self._op_res[op_type].infer_shape_register
+        )
         symbol_map = {
             "op_type": op_type,
             "namespace": namespace,
             "func_name": func_name,
             "reference_code": reference_code,
         }
-        infer_shape_declaration = self.INFER_SHAPE_REG_DECL_FMT.format_map(symbol_map) if func_name else ""
-        infer_shape_reg_func = self.INFER_SHAPE_REG_RES_FUNC_FMT.format_map(symbol_map) if func_name else ""
+        infer_shape_declaration = (
+            self.INFER_SHAPE_REG_DECL_FMT.format_map(symbol_map) if func_name else ""
+        )
+        infer_shape_reg_func = (
+            self.INFER_SHAPE_REG_RES_FUNC_FMT.format_map(symbol_map)
+            if func_name
+            else ""
+        )
 
         return {
             "tiling_declaration": tiling_declaration,
@@ -612,67 +756,97 @@ const OP_BINARY_RES& {op_type}KernelResource() {{
             "tiling_reg_func": tiling_reg_func,
             "infer_shape_reg_func": infer_shape_reg_func,
             "extend_reg_func": extend_reg_func,
-            "extend_declaration": extend_declaration
+            "extend_declaration": extend_declaration,
         }
 
     def _gen_tuning_register_resouce_code(self, op_type: str):
-        """ 知识库注册函数 """
+        """知识库注册函数"""
         # Tuning
         namespace, func_name, tuning_bank_key_ref_code = self._extract_register_symbol(
             self._op_res[op_type].tuning_bank_key_register
         )
-        tuning_bank_key_declaration = self.TUNING_REG_DECL_FMT.format(
-            namespace=namespace,
-            class_type="OpBankKeyFuncRegistryV2",
-            func_name=func_name,
-        ) if func_name else ""
-        namespace, func_name, tuning_bank_parse_ref_code = self._extract_register_symbol(
-            self._op_res[op_type].tuning_bank_parse_register
+        tuning_bank_key_declaration = (
+            self.TUNING_REG_DECL_FMT.format(
+                namespace=namespace,
+                class_type="OpBankKeyFuncRegistryV2",
+                func_name=func_name,
+            )
+            if func_name
+            else ""
         )
-        tuning_bank_parse_declaration = self.TUNING_REG_DECL_FMT.format(
-            namespace=namespace,
-            class_type="OpBankKeyFuncRegistryV2",
-            func_name=func_name,
-        ) if func_name else ""
+        namespace, func_name, tuning_bank_parse_ref_code = (
+            self._extract_register_symbol(
+                self._op_res[op_type].tuning_bank_parse_register
+            )
+        )
+        tuning_bank_parse_declaration = (
+            self.TUNING_REG_DECL_FMT.format(
+                namespace=namespace,
+                class_type="OpBankKeyFuncRegistryV2",
+                func_name=func_name,
+            )
+            if func_name
+            else ""
+        )
         namespace, func_name, tuning_helper_ref_code = self._extract_register_symbol(
             self._op_res[op_type].tuning_tiling_helper
         )
-        tuning_helper_declaration = self.TUNING_REG_DECL_FMT.format(
-            namespace=namespace,
-            class_type=f"{op_type}ClassHelper",
-            func_name=func_name,
-        ) if func_name else ""
-        tuning_reg_func = self.TUNING_REG_RES_FUNC_FMT.format(
-            op_type=op_type,
-            tuning_bank_key=tuning_bank_key_ref_code,
-            tuning_bank_parse=tuning_bank_parse_ref_code,
-            tuning_helper=tuning_helper_ref_code,
-        ) if func_name else ""
+        tuning_helper_declaration = (
+            self.TUNING_REG_DECL_FMT.format(
+                namespace=namespace,
+                class_type=f"{op_type}ClassHelper",
+                func_name=func_name,
+            )
+            if func_name
+            else ""
+        )
+        tuning_reg_func = (
+            self.TUNING_REG_RES_FUNC_FMT.format(
+                op_type=op_type,
+                tuning_bank_key=tuning_bank_key_ref_code,
+                tuning_bank_parse=tuning_bank_parse_ref_code,
+                tuning_helper=tuning_helper_ref_code,
+            )
+            if func_name
+            else ""
+        )
         return {
             "tuning_bank_key_declaration": tuning_bank_key_declaration,
             "tuning_bank_parse_declaration": tuning_bank_parse_declaration,
             "tuning_helper_declaration": tuning_helper_declaration,
             "tuning_reg_func": tuning_reg_func,
         }
-    
+
     def _gen_binary_resource_code(self, op_type: str) -> str:
         """二进制"""
         # kernel
         binary_config_declaration, binary_config_ref_code = self._gen_binary_res_code(
             self._op_res[op_type].binary_config_files
         )
-        kernel_files_declaration, kernel_files_ref_code = self._gen_binary_res_code(self._op_res[op_type].kernel_files)
-        kernel_resource = self.KERNEL_BINARY_RES_FUNC_FMT.format(
-            op_type=op_type,
-            binary_config_ref_code=binary_config_ref_code,
-            kernel_files_ref_code=kernel_files_ref_code,
-        ) if kernel_files_ref_code else ""
+        kernel_files_declaration, kernel_files_ref_code = self._gen_binary_res_code(
+            self._op_res[op_type].kernel_files
+        )
+        kernel_resource = (
+            self.KERNEL_BINARY_RES_FUNC_FMT.format(
+                op_type=op_type,
+                binary_config_ref_code=binary_config_ref_code,
+                kernel_files_ref_code=kernel_files_ref_code,
+            )
+            if kernel_files_ref_code
+            else ""
+        )
         # 知识库
-        tuning_kb_declaration, tuning_kb_ref_code = self._gen_binary_res_code(self._op_res[op_type].runtime_kb_files)
-        tuning_kb_resource = self.TUNING_KB_BINARY_RES_FUNC_FMT.format(
-            op_type=op_type,
-            reference_code=tuning_kb_ref_code,
-        ) if tuning_kb_ref_code else ""
+        tuning_kb_declaration, tuning_kb_ref_code = self._gen_binary_res_code(
+            self._op_res[op_type].runtime_kb_files
+        )
+        tuning_kb_resource = (
+            self.TUNING_KB_BINARY_RES_FUNC_FMT.format(
+                op_type=op_type,
+                reference_code=tuning_kb_ref_code,
+            )
+            if tuning_kb_ref_code
+            else ""
+        )
         return {
             "binary_config_declaration": binary_config_declaration,
             "kernel_files_declaration": kernel_files_declaration,
@@ -692,21 +866,40 @@ def generate_op_resource_h_file(args):
 
 
 def parser_generate_op_resource_h_file(subparsers):
-    gen_resource_ini_parser = subparsers.add_parser(name='GenStaticOpResourceIni',
-                                                    help='Generate xxx_op_resource.h on consolidation server')
-    gen_resource_ini_parser.add_argument('-s', '--soc_version', type=str, required=True, dest="soc_version",
-                                         help="Operator Name, eg: ascend910b, ascend310p")
-    gen_resource_ini_parser.add_argument('-b', '--build_dir', type=str, required=True, dest="build_dir",
-                                         help="Input build dir for this project")
-    gen_resource_ini_parser.add_argument('-j', '--jit', action='store_true', dest="jit",
-                                        help="Generate xxx_op_resource.h  with cann package")
+    gen_resource_ini_parser = subparsers.add_parser(
+        name="GenStaticOpResourceIni",
+        help="Generate xxx_op_resource.h on consolidation server",
+    )
+    gen_resource_ini_parser.add_argument(
+        "-s",
+        "--soc_version",
+        type=str,
+        required=True,
+        dest="soc_version",
+        help="Operator Name, eg: ascend910b, ascend310p",
+    )
+    gen_resource_ini_parser.add_argument(
+        "-b",
+        "--build_dir",
+        type=str,
+        required=True,
+        dest="build_dir",
+        help="Input build dir for this project",
+    )
+    gen_resource_ini_parser.add_argument(
+        "-j",
+        "--jit",
+        action="store_true",
+        dest="jit",
+        help="Generate xxx_op_resource.h  with cann package",
+    )
     gen_resource_ini_parser.set_defaults(func=generate_op_resource_h_file)
 
 
 def execute_argus_parse_func():
     parser = argparse.ArgumentParser()
 
-    subparsers = parser.add_subparsers(help='Subparsers Commands')
+    subparsers = parser.add_subparsers(help="Subparsers Commands")
 
     """ 配置静态编译参数及执行信息 """
     parser_compile_static_library(subparsers)
