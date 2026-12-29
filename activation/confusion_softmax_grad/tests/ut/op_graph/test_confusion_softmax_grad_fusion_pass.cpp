@@ -8,6 +8,7 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 #include <iostream>
+#include <string>
 #include <vector>
 #include <gtest/gtest.h>
 #include "platform/platform_infos_def.h"
@@ -181,6 +182,9 @@ void SetPlatform(const string& soc, int32_t npu_arch = 3510)
 
 class ConfusionSoftmaxGradFusionPassTest : public testing::Test {
 protected:
+    const std::string passName_ = "ZConfusionSoftmaxGradFusionPass." +
+                                  std::string(testing::UnitTest::GetInstance()->current_test_info()->name());
+
     static void SetUpTestCase() { SetPlatform("Ascend950"); }
     void SetUp() override { SetPlatform("Ascend950"); }
 
@@ -253,6 +257,7 @@ TEST_F(ConfusionSoftmaxGradFusionPassTest, fp32_axis_neg1_keepdims_true_success)
     auto built = BuildConfusionSoftmaxGradGraph(DT_FLOAT, dims, dims, -1, true, false);
     built.graph->DumpToFile(Graph::DumpFormat::kOnnx, "dump_graph_for_confusion_softmax_grad_test1");
     CustomPassContext ctx;
+    ctx.SetPassName(passName_.c_str());
     ZConfusionSoftmaxGradFusionPass pass;
     EXPECT_EQ(pass.Run(built.graph, ctx), SUCCESS);
     built.graph->DumpToFile(Graph::DumpFormat::kOnnx, "dump_afterpass_graph_for_confusion_softmax_grad_test1");
@@ -265,6 +270,7 @@ TEST_F(ConfusionSoftmaxGradFusionPassTest, fp32_int32_axes_last_dim_success)
     vector<int64_t> dims{1, 8, 900, 3};
     auto built = BuildConfusionSoftmaxGradGraph(DT_FLOAT, dims, dims, 3, true, true);
     CustomPassContext ctx;
+    ctx.SetPassName(passName_.c_str());
     ZConfusionSoftmaxGradFusionPass pass;
     EXPECT_EQ(pass.Run(built.graph, ctx), SUCCESS);
     ExpectFused(built.graph, DT_FLOAT, dims);
@@ -276,6 +282,7 @@ TEST_F(ConfusionSoftmaxGradFusionPassTest, fp16_success)
     vector<int64_t> dims{1, 8, 900, 3};
     auto built = BuildConfusionSoftmaxGradGraph(DT_FLOAT16, dims, dims, 3, true, false);
     CustomPassContext ctx;
+    ctx.SetPassName(passName_.c_str());
     ZConfusionSoftmaxGradFusionPass pass;
     EXPECT_EQ(pass.Run(built.graph, ctx), SUCCESS);
     ExpectFused(built.graph, DT_FLOAT16, dims);
@@ -287,6 +294,7 @@ TEST_F(ConfusionSoftmaxGradFusionPassTest, bf16_success)
     vector<int64_t> dims{1, 8, 900, 3};
     auto built = BuildConfusionSoftmaxGradGraph(DT_BF16, dims, dims, 3, true, false);
     CustomPassContext ctx;
+    ctx.SetPassName(passName_.c_str());
     ZConfusionSoftmaxGradFusionPass pass;
     EXPECT_EQ(pass.Run(built.graph, ctx), SUCCESS);
     ExpectFused(built.graph, DT_BF16, dims);
@@ -298,6 +306,7 @@ TEST_F(ConfusionSoftmaxGradFusionPassTest, dynamic_shape_grad_not_changed)
     vector<int64_t> dims{-1, 8, 900, 3};
     auto built = BuildConfusionSoftmaxGradGraph(DT_FLOAT, dims, dims, 3, true, false);
     CustomPassContext ctx;
+    ctx.SetPassName(passName_.c_str());
     ZConfusionSoftmaxGradFusionPass pass;
     EXPECT_EQ(pass.Run(built.graph, ctx), GRAPH_NOT_CHANGED);
     ExpectNotFused(built.graph);
@@ -310,6 +319,7 @@ TEST_F(ConfusionSoftmaxGradFusionPassTest, dynamic_shape_x_not_changed)
     vector<int64_t> xDims{-1, 8, 900, 3};
     auto built = BuildConfusionSoftmaxGradGraph(DT_FLOAT, gradDims, xDims, 3, true, false);
     CustomPassContext ctx;
+    ctx.SetPassName(passName_.c_str());
     ZConfusionSoftmaxGradFusionPass pass;
     EXPECT_EQ(pass.Run(built.graph, ctx), GRAPH_NOT_CHANGED);
     ExpectNotFused(built.graph);
@@ -321,6 +331,7 @@ TEST_F(ConfusionSoftmaxGradFusionPassTest, last_dim_more_than_30000_not_changed)
     vector<int64_t> dims{1, 8, 900, 40000};
     auto built = BuildConfusionSoftmaxGradGraph(DT_FLOAT, dims, dims, 3, true, false);
     CustomPassContext ctx;
+    ctx.SetPassName(passName_.c_str());
     ZConfusionSoftmaxGradFusionPass pass;
     EXPECT_EQ(pass.Run(built.graph, ctx), GRAPH_NOT_CHANGED);
     ExpectNotFused(built.graph);
@@ -332,6 +343,7 @@ TEST_F(ConfusionSoftmaxGradFusionPassTest, keep_dims_false_not_changed)
     vector<int64_t> dims{900, 900};
     auto built = BuildConfusionSoftmaxGradGraph(DT_FLOAT, dims, dims, 1, false, false);
     CustomPassContext ctx;
+    ctx.SetPassName(passName_.c_str());
     ZConfusionSoftmaxGradFusionPass pass;
     EXPECT_EQ(pass.Run(built.graph, ctx), GRAPH_NOT_CHANGED);
     ExpectNotFused(built.graph);
@@ -343,6 +355,7 @@ TEST_F(ConfusionSoftmaxGradFusionPassTest, axis_not_last_dim_not_changed)
     vector<int64_t> dims{900, 900};
     auto built = BuildConfusionSoftmaxGradGraph(DT_FLOAT, dims, dims, 0, true, false);
     CustomPassContext ctx;
+    ctx.SetPassName(passName_.c_str());
     ZConfusionSoftmaxGradFusionPass pass;
     EXPECT_EQ(pass.Run(built.graph, ctx), GRAPH_NOT_CHANGED);
     ExpectNotFused(built.graph);
@@ -354,6 +367,7 @@ TEST_F(ConfusionSoftmaxGradFusionPassTest, int32_dtype_not_changed)
     vector<int64_t> dims{900, 900};
     auto built = BuildConfusionSoftmaxGradGraph(DT_INT32, dims, dims, 1, true, false);
     CustomPassContext ctx;
+    ctx.SetPassName(passName_.c_str());
     ZConfusionSoftmaxGradFusionPass pass;
     EXPECT_EQ(pass.Run(built.graph, ctx), GRAPH_NOT_CHANGED);
     ExpectNotFused(built.graph);
@@ -366,6 +380,7 @@ TEST_F(ConfusionSoftmaxGradFusionPassTest, input_shape_not_equal_not_changed)
     vector<int64_t> xDims{1, 8, 900, 4};
     auto built = BuildConfusionSoftmaxGradGraph(DT_FLOAT, gradDims, xDims, 3, true, false);
     CustomPassContext ctx;
+    ctx.SetPassName(passName_.c_str());
     ZConfusionSoftmaxGradFusionPass pass;
     EXPECT_EQ(pass.Run(built.graph, ctx), GRAPH_NOT_CHANGED);
     ExpectNotFused(built.graph);
@@ -378,6 +393,7 @@ TEST_F(ConfusionSoftmaxGradFusionPassTest, unsupported_platform_not_changed)
     vector<int64_t> dims{1, 8, 900, 3};
     auto built = BuildConfusionSoftmaxGradGraph(DT_FLOAT16, dims, dims, 3, true, false);
     CustomPassContext ctx;
+    ctx.SetPassName(passName_.c_str());
     ZConfusionSoftmaxGradFusionPass pass;
     EXPECT_EQ(pass.Run(built.graph, ctx), GRAPH_NOT_CHANGED);
     ExpectNotFused(built.graph);
@@ -390,6 +406,7 @@ TEST_F(ConfusionSoftmaxGradFusionPassTest, npu_arch_5102_not_changed)
     vector<int64_t> dims{1, 8, 900, 3};
     auto built = BuildConfusionSoftmaxGradGraph(DT_FLOAT16, dims, dims, 3, true, false);
     CustomPassContext ctx;
+    ctx.SetPassName(passName_.c_str());
     ZConfusionSoftmaxGradFusionPass pass;
     EXPECT_EQ(pass.Run(built.graph, ctx), GRAPH_NOT_CHANGED);
     ExpectNotFused(built.graph);
@@ -402,6 +419,7 @@ TEST_F(ConfusionSoftmaxGradFusionPassTest, npu_arch_9201_success)
     vector<int64_t> dims{1, 8, 900, 3};
     auto built = BuildConfusionSoftmaxGradGraph(DT_FLOAT16, dims, dims, 3, true, false);
     CustomPassContext ctx;
+    ctx.SetPassName(passName_.c_str());
     ZConfusionSoftmaxGradFusionPass pass;
     EXPECT_EQ(pass.Run(built.graph, ctx), SUCCESS);
     ExpectFused(built.graph, DT_FLOAT16, dims);
@@ -413,6 +431,7 @@ TEST_F(ConfusionSoftmaxGradFusionPassTest, npu_arch_9202_success)
     vector<int64_t> dims{1, 8, 900, 3};
     auto built = BuildConfusionSoftmaxGradGraph(DT_FLOAT16, dims, dims, 3, true, false);
     CustomPassContext ctx;
+    ctx.SetPassName(passName_.c_str());
     ZConfusionSoftmaxGradFusionPass pass;
     EXPECT_EQ(pass.Run(built.graph, ctx), SUCCESS);
     ExpectFused(built.graph, DT_FLOAT16, dims);
@@ -425,6 +444,7 @@ TEST_F(ConfusionSoftmaxGradFusionPassTest, soc_ascend350_success)
     vector<int64_t> dims{1, 8, 900, 3};
     auto built = BuildConfusionSoftmaxGradGraph(DT_FLOAT16, dims, dims, 3, true, false);
     CustomPassContext ctx;
+    ctx.SetPassName(passName_.c_str());
     ZConfusionSoftmaxGradFusionPass pass;
     EXPECT_EQ(pass.Run(built.graph, ctx), SUCCESS);
     ExpectFused(built.graph, DT_FLOAT16, dims);
@@ -457,6 +477,7 @@ TEST_F(ConfusionSoftmaxGradFusionPassTest, sub_input0_not_shared_not_changed)
 
     shared_ptr<Graph> graph = builder.BuildAndReset({sub});
     CustomPassContext ctx;
+    ctx.SetPassName(passName_.c_str());
     ZConfusionSoftmaxGradFusionPass pass;
     EXPECT_EQ(pass.Run(graph, ctx), GRAPH_NOT_CHANGED);
     ExpectNotFused(graph);
@@ -466,6 +487,7 @@ TEST_F(ConfusionSoftmaxGradFusionPassTest, unknown_rank_not_changed)
 {
     auto built = BuildConfusionSoftmaxGradGraph(DT_FLOAT, {-2}, {-2}, 0, true, false);
     CustomPassContext ctx;
+    ctx.SetPassName(passName_.c_str());
     ZConfusionSoftmaxGradFusionPass pass;
     EXPECT_EQ(pass.Run(built.graph, ctx), GRAPH_NOT_CHANGED);
     ExpectNotFused(built.graph);
@@ -486,6 +508,7 @@ TEST_F(ConfusionSoftmaxGradFusionPassTest, unknown_mul_output_not_changed)
             }
         }
         CustomPassContext ctx;
+        ctx.SetPassName(passName_.c_str());
         ZConfusionSoftmaxGradFusionPass pass;
         EXPECT_EQ(pass.Run(built.graph, ctx), GRAPH_NOT_CHANGED);
         ExpectNotFused(built.graph);
@@ -497,6 +520,7 @@ TEST_F(ConfusionSoftmaxGradFusionPassTest, shared_axes_preserves_external_consum
     for (bool int32_axes : {false, true}) {
         auto built = BuildConfusionSoftmaxGradGraph(DT_FLOAT, {2, 3}, {2, 3}, -1, true, int32_axes, true);
         CustomPassContext ctx;
+        ctx.SetPassName(passName_.c_str());
         ZConfusionSoftmaxGradFusionPass pass;
         ASSERT_EQ(pass.Run(built.graph, ctx), SUCCESS);
         int fused_count = 0;
@@ -550,6 +574,7 @@ TEST_F(ConfusionSoftmaxGradFusionPassTest, runtime_axes_not_changed)
 {
     auto built = BuildConfusionSoftmaxGradGraph(DT_FLOAT, {2, 3}, {2, 3}, -1, true, false, false, true);
     CustomPassContext ctx;
+    ctx.SetPassName(passName_.c_str());
     ZConfusionSoftmaxGradFusionPass pass;
     EXPECT_EQ(pass.Run(built.graph, ctx), GRAPH_NOT_CHANGED);
     ExpectNotFused(built.graph);

@@ -8,6 +8,7 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 #include <iostream>
+#include <string>
 #include <vector>
 #include <gtest/gtest.h>
 #include "ut_op_util.h"
@@ -34,6 +35,9 @@ using namespace ops;
 
 class ASoftmaxFusionPassTest : public testing::Test {
 protected:
+    const std::string passName_ = "ASoftmaxFusionPass." +
+                                  std::string(testing::UnitTest::GetInstance()->current_test_info()->name());
+
     static void SetPlatform(const std::string& npuArch, const std::string& soc)
     {
         PlatFormInfos platform_infos;
@@ -137,6 +141,7 @@ TEST_F(ASoftmaxFusionPassTest, asoftmax_fusion_float_success)
 {
     auto graph = BuildSoftmaxV2Graph(DT_FLOAT, {2, 3, 4}, 1, 1);
     CustomPassContext pass_context;
+    pass_context.SetPassName(passName_.c_str());
     ops::ASoftmaxFusionPass pass;
     Status status = pass.Run(graph, pass_context);
     EXPECT_EQ(status, SUCCESS);
@@ -147,6 +152,7 @@ TEST_F(ASoftmaxFusionPassTest, asoftmax_fusion_float16_success)
 {
     auto graph = BuildSoftmaxV2Graph(DT_FLOAT16, {2, 3, 4, 5}, 1, 1);
     CustomPassContext pass_context;
+    pass_context.SetPassName(passName_.c_str());
     ops::ASoftmaxFusionPass pass;
     Status status = pass.Run(graph, pass_context);
     EXPECT_EQ(status, SUCCESS);
@@ -157,6 +163,7 @@ TEST_F(ASoftmaxFusionPassTest, asoftmax_fusion_last_axis_skip)
 {
     auto graph = BuildSoftmaxV2Graph(DT_FLOAT, {2, 3, 4}, 2, 1);
     CustomPassContext pass_context;
+    pass_context.SetPassName(passName_.c_str());
     ops::ASoftmaxFusionPass pass;
     Status status = pass.Run(graph, pass_context);
     EXPECT_EQ(status, GRAPH_NOT_CHANGED);
@@ -167,6 +174,7 @@ TEST_F(ASoftmaxFusionPassTest, asoftmax_fusion_missing_need_fusion_skip)
 {
     auto graph = BuildSoftmaxV2Graph(DT_FLOAT, {2, 3, 4}, 1, 0, false);
     CustomPassContext pass_context;
+    pass_context.SetPassName(passName_.c_str());
     ops::ASoftmaxFusionPass pass;
     Status status = pass.Run(graph, pass_context);
     EXPECT_EQ(status, GRAPH_NOT_CHANGED);
@@ -177,6 +185,7 @@ TEST_F(ASoftmaxFusionPassTest, asoftmax_fusion_2d_skip)
 {
     auto graph = BuildSoftmaxV2Graph(DT_FLOAT, {2, 3}, 0, 1);
     CustomPassContext pass_context;
+    pass_context.SetPassName(passName_.c_str());
     ops::ASoftmaxFusionPass pass;
     Status status = pass.Run(graph, pass_context);
     EXPECT_EQ(status, GRAPH_NOT_CHANGED);
@@ -187,6 +196,7 @@ TEST_F(ASoftmaxFusionPassTest, asoftmax_fusion_negative_axis_success)
 {
     auto graph = BuildSoftmaxV2Graph(DT_FLOAT, {2, 3, 4, 5}, -2, 1);
     CustomPassContext pass_context;
+    pass_context.SetPassName(passName_.c_str());
     ops::ASoftmaxFusionPass pass;
     Status status = pass.Run(graph, pass_context);
     EXPECT_EQ(status, SUCCESS);
@@ -197,6 +207,7 @@ TEST_F(ASoftmaxFusionPassTest, asoftmax_fusion_zero_need_fusion_skip)
 {
     auto graph = BuildSoftmaxV2Graph(DT_FLOAT, {2, 3, 4}, 1, 0);
     CustomPassContext ctx;
+    ctx.SetPassName(passName_.c_str());
     ASoftmaxFusionPass pass;
     EXPECT_EQ(pass.Run(graph, ctx), GRAPH_NOT_CHANGED);
     EXPECT_FALSE(HasReshapeNode(graph));
@@ -208,6 +219,7 @@ TEST_F(ASoftmaxFusionPassTest, asoftmax_fusion_npu_arch_9201_success)
     SetPlatform("9201", "Ascend960PR");
     auto graph = BuildSoftmaxV2Graph(DT_FLOAT, {2, 3, 4}, 1, 1);
     CustomPassContext ctx;
+    ctx.SetPassName(passName_.c_str());
     ASoftmaxFusionPass pass;
     EXPECT_EQ(pass.Run(graph, ctx), SUCCESS);
     EXPECT_TRUE(HasReshapeNode(graph));
@@ -218,6 +230,7 @@ TEST_F(ASoftmaxFusionPassTest, asoftmax_fusion_npu_arch_9202_success)
     SetPlatform("9202", "Ascend960DT");
     auto graph = BuildSoftmaxV2Graph(DT_FLOAT, {2, 3, 4}, 1, 1);
     CustomPassContext ctx;
+    ctx.SetPassName(passName_.c_str());
     ASoftmaxFusionPass pass;
     EXPECT_EQ(pass.Run(graph, ctx), SUCCESS);
     EXPECT_TRUE(HasReshapeNode(graph));
@@ -229,6 +242,7 @@ TEST_F(ASoftmaxFusionPassTest, asoftmax_fusion_soc_ascend350_success)
     SetPlatform("3510", "Ascend350");
     auto graph = BuildSoftmaxV2Graph(DT_FLOAT, {2, 3, 4}, 1, 1);
     CustomPassContext ctx;
+    ctx.SetPassName(passName_.c_str());
     ASoftmaxFusionPass pass;
     EXPECT_EQ(pass.Run(graph, ctx), SUCCESS);
     EXPECT_TRUE(HasReshapeNode(graph));
@@ -240,6 +254,7 @@ TEST_F(ASoftmaxFusionPassTest, asoftmax_fusion_soc_mc62_success)
     SetPlatform("5102", "MC62");
     auto graph = BuildSoftmaxV2Graph(DT_FLOAT, {2, 3, 4}, 1, 1);
     CustomPassContext ctx;
+    ctx.SetPassName(passName_.c_str());
     ASoftmaxFusionPass pass;
     EXPECT_EQ(pass.Run(graph, ctx), SUCCESS);
     EXPECT_TRUE(HasReshapeNode(graph));
@@ -251,6 +266,7 @@ TEST_F(ASoftmaxFusionPassTest, asoftmax_fusion_unsupported_platform_skip)
     SetPlatform("910", "Ascend910B");
     auto graph = BuildSoftmaxV2Graph(DT_FLOAT, {2, 3, 4}, 1, 1);
     CustomPassContext ctx;
+    ctx.SetPassName(passName_.c_str());
     ASoftmaxFusionPass pass;
     EXPECT_EQ(pass.Run(graph, ctx), GRAPH_NOT_CHANGED);
     EXPECT_FALSE(HasReshapeNode(graph));

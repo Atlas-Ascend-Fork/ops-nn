@@ -387,6 +387,8 @@ bool GetFusedEpsilon(const GraphPtr& graph, const std::string& op_type, float& e
 Status RunPass(GraphPtr& graph)
 {
     CustomPassContext pass_context;
+    const std::string testName = testing::UnitTest::GetInstance()->current_test_info()->name();
+    pass_context.SetPassName(("LayerNormONNXFusionPass." + testName).c_str());
     LayerNormONNXFusionPass pass;
     return pass.Run(graph, pass_context);
 }

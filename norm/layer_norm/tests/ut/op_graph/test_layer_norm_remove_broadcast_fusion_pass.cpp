@@ -115,6 +115,8 @@ protected:
     static Status RunPass(std::shared_ptr<Graph>& graph)
     {
         CustomPassContext pass_context;
+        const std::string testName = testing::UnitTest::GetInstance()->current_test_info()->name();
+        pass_context.SetPassName(("LayerNormRemoveBroadcastFusionPass." + testName).c_str());
         LayerNormRemoveBroadcastFusionPass pass;
         return pass.Run(graph, pass_context);
     }
