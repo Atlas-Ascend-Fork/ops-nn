@@ -1,0 +1,21 @@
+testcase_name,op_name,input_shapes,input_dtypes,input_formats,output_shapes,output_dtypes,output_formats,attributes,input_data_ranges,precision_tolerances,absolute_precision,is_enabled,remark
+gm_k_01_fp32_2d_none,gelu_mul,"((16, 64),)","('float32',)","('ND',)","((16, 32),)","('float32',)","('ND',)",{'approximate': 'none'},"((-3.0,3.0),)","((0.0001,0.0001),)",1e-05,True,fp32 2D none
+gm_k_02_fp16_2d_tanh,gelu_mul,"((16, 64),)","('float16',)","('ND',)","((16, 32),)","('float16',)","('ND',)",{'approximate': 'tanh'},"((-3.0,3.0),)","((0.002,0.002),)",0.002,True,fp16 2D tanh
+gm_k_03_bf16_2d_none,gelu_mul,"((8, 32),)","('bfloat16',)","('ND',)","((8, 16),)","('bfloat16',)","('ND',)",{'approximate': 'none'},"((-3.0,3.0),)","((0.01,0.01),)",0.01,True,bf16 2D none
+gm_k_04_fp32_min_last2,gelu_mul,"((1, 2),)","('float32',)","('ND',)","((1, 1),)","('float32',)","('ND',)",{'approximate': 'tanh'},"((-3.0,3.0),)","((0.0001,0.0001),)",1e-05,True,min even last dim=2
+gm_k_05_fp16_unaligned_last6,gelu_mul,"((7, 6),)","('float16',)","('ND',)","((7, 3),)","('float16',)","('ND',)",{'approximate': 'none'},"((-3.0,3.0),)","((0.002,0.002),)",0.002,True,unaligned rows=7 last=6
+gm_k_06_bf16_3d_tanh,gelu_mul,"((2, 5, 18),)","('bfloat16',)","('ND',)","((2, 5, 9),)","('bfloat16',)","('ND',)",{'approximate': 'tanh'},"((-3.0,3.0),)","((0.01,0.01),)",0.01,True,3D unaligned last=18
+gm_k_07_fp32_4d_none,gelu_mul,"((2, 3, 4, 34),)","('float32',)","('ND',)","((2, 3, 4, 17),)","('float32',)","('ND',)",{'approximate': 'none'},"((-3.0,3.0),)","((0.0001,0.0001),)",1e-05,True,4D unaligned last=34
+gm_k_08_fp16_5d_tanh,gelu_mul,"((2, 2, 3, 4, 16),)","('float16',)","('ND',)","((2, 2, 3, 4, 8),)","('float16',)","('ND',)",{'approximate': 'tanh'},"((-3.0,3.0),)","((0.002,0.002),)",0.002,True,5D fp16
+gm_k_09_bf16_6d_none,gelu_mul,"((2, 2, 2, 2, 3, 8),)","('bfloat16',)","('ND',)","((2, 2, 2, 2, 3, 4),)","('bfloat16',)","('ND',)",{'approximate': 'none'},"((-3.0,3.0),)","((0.01,0.01),)",0.01,True,6D bf16
+gm_k_10_fp32_max_last1024,gelu_mul,"((8, 1024),)","('float32',)","('ND',)","((8, 512),)","('float32',)","('ND',)",{'approximate': 'none'},"((-3.0,3.0),)","((0.0001,0.0001),)",1e-05,True,max last dim=1024 fp32
+gm_k_11_fp16_max_last1024_tanh,gelu_mul,"((16, 1024),)","('float16',)","('ND',)","((16, 512),)","('float16',)","('ND',)",{'approximate': 'tanh'},"((-3.0,3.0),)","((0.002,0.002),)",0.002,True,max last dim=1024 fp16 tanh
+gm_k_12_bf16_mc_rows,gelu_mul,"((1024, 128),)","('bfloat16',)","('ND',)","((1024, 64),)","('bfloat16',)","('ND',)",{'approximate': 'none'},"((-3.0,3.0),)","((0.01,0.01),)",0.01,True,multi-core 1024 rows
+gm_k_13_fp32_mc_medium,gelu_mul,"((512, 512),)","('float32',)","('ND',)","((512, 256),)","('float32',)","('ND',)",{'approximate': 'tanh'},"((-3.0,3.0),)","((0.0001,0.0001),)",1e-05,True,multi-core 512x512
+gm_k_14_fp32_zero,gelu_mul,"((8, 16),)","('float32',)","('ND',)","((8, 8),)","('float32',)","('ND',)",{'approximate': 'none'},"((0.0,0.0),)","((0.0001,0.0001),)",1e-05,True,all-zero -> 0
+gm_k_15_fp16_neg,gelu_mul,"((8, 16),)","('float16',)","('ND',)","((8, 8),)","('float16',)","('ND',)",{'approximate': 'tanh'},"((-4.0,-0.2),)","((0.002,0.002),)",0.002,True,negative inputs
+gm_k_16_bf16_pos_large,gelu_mul,"((8, 32),)","('bfloat16',)","('ND',)","((8, 16),)","('bfloat16',)","('ND',)",{'approximate': 'none'},"((2.0,6.0),)","((0.01,0.01),)",0.01,True,positive gelu saturation
+gm_k_17_fp16_min_last2,gelu_mul,"((1, 2),)","('float16',)","('ND',)","((1, 1),)","('float16',)","('ND',)",{'approximate': 'none'},"((-3.0,3.0),)","((0.002,0.002),)",0.002,True,fp16 min even last=2
+gm_k_18_bf16_min_last2,gelu_mul,"((1, 2),)","('bfloat16',)","('ND',)","((1, 1),)","('bfloat16',)","('ND',)",{'approximate': 'tanh'},"((-3.0,3.0),)","((0.01,0.01),)",0.01,True,bf16 min even last=2
+gm_k_19_bf16_max_last1024,gelu_mul,"((8, 1024),)","('bfloat16',)","('ND',)","((8, 512),)","('bfloat16',)","('ND',)",{'approximate': 'tanh'},"((-3.0,3.0),)","((0.01,0.01),)",0.01,True,bf16 max last=1024
+gm_k_20_fp32_3d_unaligned,gelu_mul,"((3, 7, 14),)","('float32',)","('ND',)","((3, 7, 7),)","('float32',)","('ND',)",{'approximate': 'none'},"((-3.0,3.0),)","((0.0001,0.0001),)",1e-05,True,fp32 3D unaligned

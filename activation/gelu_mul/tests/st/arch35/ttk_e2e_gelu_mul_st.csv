@@ -1,0 +1,21 @@
+testcase_name,api_name,tensor_view_shapes,tensor_dtypes,tensor_formats,attributes,input_data_ranges,precision_tolerances,absolute_precision,tensor_storage_shapes,tensor_view_offsets,tensor_view_strides,remark
+gm_e2e_01_fp16_2d_none,torch_npu.npu_gelu_mul,"((16, 64),)","('float16',)",,{'approximate': 'none'},"((-2,2),)","((0.002,0.002),)",0.002,,,,fp16 2D none
+gm_e2e_02_bf16_2d_tanh,torch_npu.npu_gelu_mul,"((8, 32),)","('bfloat16',)",,{'approximate': 'tanh'},"((-2,2),)","((0.01,0.01),)",0.01,,,,bf16 2D tanh
+gm_e2e_03_fp32_3d_none,torch_npu.npu_gelu_mul,"((3, 5, 10),)","('float32',)",,{'approximate': 'none'},"((-2,2),)","((0.0001,0.0001),)",1e-05,,,,fp32 3D unaligned none
+gm_e2e_04_fp32_min_last2,torch_npu.npu_gelu_mul,"((1, 2),)","('float32',)",,{'approximate': 'tanh'},"((-2,2),)","((0.0001,0.0001),)",1e-05,,,,fp32 min even last=2
+gm_e2e_05_fp16_2d_tanh,torch_npu.npu_gelu_mul,"((16, 64),)","('float16',)",,{'approximate': 'tanh'},"((-2,2),)","((0.002,0.002),)",0.002,,,,fp16 2D tanh
+gm_e2e_06_bf16_2d_none,torch_npu.npu_gelu_mul,"((16, 64),)","('bfloat16',)",,{'approximate': 'none'},"((-2,2),)","((0.01,0.01),)",0.01,,,,bf16 2D none
+gm_e2e_07_fp32_2d_tanh,torch_npu.npu_gelu_mul,"((16, 64),)","('float32',)",,{'approximate': 'tanh'},"((-2,2),)","((0.0001,0.0001),)",1e-05,,,,fp32 2D tanh
+gm_e2e_08_fp16_row1_none,torch_npu.npu_gelu_mul,"((1, 64),)","('float16',)",,{'approximate': 'none'},"((-2,2),)","((0.002,0.002),)",0.002,,,,fp16 2D row=1 none
+gm_e2e_09_bf16_row1_tanh,torch_npu.npu_gelu_mul,"((1, 34),)","('bfloat16',)",,{'approximate': 'tanh'},"((-2,2),)","((0.01,0.01),)",0.01,,,,bf16 2D row=1 unaligned 34
+gm_e2e_10_fp32_2x2_none,torch_npu.npu_gelu_mul,"((2, 2),)","('float32',)",,{'approximate': 'none'},"((-2,2),)","((0.0001,0.0001),)",1e-05,,,,fp32 2D min 2x2
+gm_e2e_11_fp16_3d_tanh,torch_npu.npu_gelu_mul,"((4, 7, 128),)","('float16',)",,{'approximate': 'tanh'},"((-2,2),)","((0.002,0.002),)",0.002,,,,fp16 3D tanh
+gm_e2e_12_bf16_3d_none,torch_npu.npu_gelu_mul,"((2, 13, 96),)","('bfloat16',)",,{'approximate': 'none'},"((-2,2),)","((0.01,0.01),)",0.01,,,,bf16 3D none
+gm_e2e_13_fp32_4d_none,torch_npu.npu_gelu_mul,"((2, 3, 4, 16),)","('float32',)",,{'approximate': 'none'},"((-2,2),)","((0.0001,0.0001),)",1e-05,,,,fp32 4D none
+gm_e2e_14_fp16_4d_tanh,torch_npu.npu_gelu_mul,"((2, 3, 5, 32),)","('float16',)",,{'approximate': 'tanh'},"((-2,2),)","((0.002,0.002),)",0.002,,,,fp16 4D tanh
+gm_e2e_15_bf16_large_2d,torch_npu.npu_gelu_mul,"((128, 1024),)","('bfloat16',)",,{'approximate': 'tanh'},"((-2,2),)","((0.01,0.01),)",0.01,,,,bf16 large 128x1024
+gm_e2e_16_fp16_large_2d,torch_npu.npu_gelu_mul,"((128, 1024),)","('float16',)",,{'approximate': 'none'},"((-2,2),)","((0.002,0.002),)",0.002,,,,fp16 large 128x1024
+gm_e2e_17_fp32_large_2d,torch_npu.npu_gelu_mul,"((64, 512),)","('float32',)",,{'approximate': 'tanh'},"((-2,2),)","((0.0001,0.0001),)",1e-05,,,,fp32 large 64x512
+gm_e2e_18_fp16_unaligned,torch_npu.npu_gelu_mul,"((13, 18),)","('float16',)",,{'approximate': 'none'},"((-2,2),)","((0.002,0.002),)",0.002,,,,fp16 unaligned 13x18
+gm_e2e_19_fp32_noncontig,torch_npu.npu_gelu_mul,"((8, 16),)","('float32',)",,{'approximate': 'none'},"((-2,2),)","((0.0001,0.0001),)",1e-05,"((8,32),)","(0,)","((32,2),)",fp32 non-contiguous
+gm_e2e_20_fp16_noncontig,torch_npu.npu_gelu_mul,"((8, 16),)","('float16',)",,{'approximate': 'tanh'},"((-2,2),)","((0.002,0.002),)",0.002,"((8,32),)","(1,)","((32,2),)",fp16 non-contiguous

@@ -46,6 +46,7 @@ import torch
 __spec__ = {
     "group_quant": "GroupQuantTestSpec",
     "aclnnGroupQuant": "AclnnGroupQuantSpec",
+    "torch_npu.npu_group_quant": "TorchGroupQuantSpec",
 }
 
 
@@ -364,6 +365,47 @@ class AclnnGroupQuantSpec:
     customize_inputs = staticmethod(aclnn_group_quant_customize_inputs)
     pre_compare = staticmethod(_int32_packed_int4_pre_compare)
     third_party = {"torch": _TorchGroupQuant}
+    tolerance = {
+        "int8": {"standard": "quant"},
+        "int4": {"standard": "quant"},
+    }
+
+
+def _resolve_torch_dst_type(dst_dtype):
+    if dst_dtype is None:
+        return 2
+    if isinstance(dst_dtype, int):
+        return dst_dtype
+    s = str(dst_dtype).lower()
+    if "int32" in s:
+        return 3
+    if "quint4" in s or "int4" in s:
+        return 29
+    return 2
+
+
+def torch_group_quant_customize_inputs(
+    x, scale, group_index, offset=None, dst_dtype=None, **kwargs
+):
+    _fill_group_index(x, group_index)
+    return None
+
+
+def torch_group_quant_golden(
+    x, scale, group_index, offset=None, dst_dtype=None, **kwargs
+):
+    dst_type = _resolve_torch_dst_type(dst_dtype)
+    return aclnn_group_quant_golden(
+        x, scale, group_index, offsetOptional=offset, dstType=dst_type, **kwargs
+    )
+
+
+class TorchGroupQuantSpec:
+    """E2E 通路 — torch_npu.npu_group_quant(x, scale, group_index, *, offset=None, dst_dtype=None)。"""
+
+    golden = staticmethod(torch_group_quant_golden)
+    customize_inputs = staticmethod(torch_group_quant_customize_inputs)
+    pre_compare = staticmethod(_int32_packed_int4_pre_compare)
     tolerance = {
         "int8": {"standard": "quant"},
         "int4": {"standard": "quant"},

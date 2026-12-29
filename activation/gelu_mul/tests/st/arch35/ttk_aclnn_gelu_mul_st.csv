@@ -1,0 +1,21 @@
+testcase_name,api_name,tensor_view_shapes,tensor_dtypes,tensor_formats,scalar_dtypes,scalar_data_ranges,attributes,input_data_ranges,precision_tolerances,absolute_precision,tensor_view_strides,tensor_view_offsets,tensor_storage_shapes,output_tensor_indexes,remark
+gm_a_01_fp16_2d_none,aclnnGeluMul,"((16, 64), (16, 32))","('float16',)",,,,{'approximateOptional': 'none'},"((-2,2),)","((0.002,0.002),)",0.002,,,,,fp16 2D none
+gm_a_02_bf16_2d_tanh,aclnnGeluMul,"((8, 32), (8, 16))","('bfloat16',)",,,,{'approximateOptional': 'tanh'},"((-2,2),)","((0.01,0.01),)",0.01,,,,,bf16 2D tanh
+gm_a_03_fp32_3d_none,aclnnGeluMul,"((3, 5, 10), (3, 5, 5))","('float32',)",,,,{'approximateOptional': 'none'},"((-2,2),)","((0.0001,0.0001),)",1e-05,,,,,fp32 3D unaligned
+gm_a_04_fp32_min_last2,aclnnGeluMul,"((1, 2), (1, 1))","('float32',)",,,,{'approximateOptional': 'tanh'},"((-2,2),)","((0.0001,0.0001),)",1e-05,,,,,min even last=2
+gm_a_05_fp16_4d_tanh,aclnnGeluMul,"((2, 3, 4, 34), (2, 3, 4, 17))","('float16',)",,,,{'approximateOptional': 'tanh'},"((-2,2),)","((0.002,0.002),)",0.002,,,,,4D unaligned last=34
+gm_a_06_bf16_5d_none,aclnnGeluMul,"((2, 2, 3, 4, 16), (2, 2, 3, 4, 8))","('bfloat16',)",,,,{'approximateOptional': 'none'},"((-2,2),)","((0.01,0.01),)",0.01,,,,,5D bf16
+gm_a_07_fp32_max_last1024,aclnnGeluMul,"((8, 1024), (8, 512))","('float32',)",,,,{'approximateOptional': 'none'},"((-2,2),)","((0.0001,0.0001),)",1e-05,,,,,max last=1024
+gm_a_08_fp16_max_last1024_tanh,aclnnGeluMul,"((16, 1024), (16, 512))","('float16',)",,,,{'approximateOptional': 'tanh'},"((-2,2),)","((0.002,0.002),)",0.002,,,,,max last=1024 tanh
+gm_a_09_bf16_mc,aclnnGeluMul,"((512, 128), (512, 64))","('bfloat16',)",,,,{'approximateOptional': 'tanh'},"((-2,2),)","((0.01,0.01),)",0.01,,,,,multi-core 512x128
+gm_a_10_fp32_empty_row0,aclnnGeluMul,"((0, 16), (0, 8))","('float32',)",,,,{'approximateOptional': 'none'},"((-2,2),)","((0.0001,0.0001),)",1e-05,,,,,"empty tensor (0,16)"
+gm_a_11_fp16_zero,aclnnGeluMul,"((8, 16), (8, 8))","('float16',)",,,,{'approximateOptional': 'none'},"((0,0),)","((0.002,0.002),)",0.002,,,,,all-zero
+gm_a_12_fp32_neg,aclnnGeluMul,"((8, 16), (8, 8))","('float32',)",,,,{'approximateOptional': 'tanh'},"((-4,-0.1),)","((0.0001,0.0001),)",1e-05,,,,,negative values
+gm_a_13_fp32_noncontig_in,aclnnGeluMul,"((4, 8), (4, 4))","('float32',)",,,,{'approximateOptional': 'none'},"((-2,2),)","((0.0001,0.0001),)",1e-05,"((1,4),(4,1))","(0,0)","((8,4),(4,4))",,non-contiguous transposed input
+gm_a_14_fp16_noncontig_out,aclnnGeluMul,"((4, 8), (4, 4))","('float16',)",,,,{'approximateOptional': 'tanh'},"((-2,2),)","((0.002,0.002),)",0.002,"((8,1),(1,4))","(0,0)","((4,8),(4,4))",,non-contiguous transposed output
+gm_a_15_bf16_offset_in,aclnnGeluMul,"((4, 8), (4, 4))","('bfloat16',)",,,,{'approximateOptional': 'none'},"((-2,2),)","((0.01,0.01),)",0.01,"((8,1),(4,1))","(8,0)","((6,8),(4,4))",,non-zero storage offset input
+gm_a_16_fp32_offset_both,aclnnGeluMul,"((4, 8), (4, 4))","('float32',)",,,,{'approximateOptional': 'tanh'},"((-2,2),)","((0.0001,0.0001),)",1e-05,"((8,1),(4,1))","(8,4)","((6,8),(6,4))",,non-zero offset on input and output
+gm_a_17_fp16_min_last2,aclnnGeluMul,"((1, 2), (1, 1))","('float16',)",,,,{'approximateOptional': 'none'},"((-2,2),)","((0.002,0.002),)",0.002,,,,,fp16 min last=2
+gm_a_18_bf16_empty_row0,aclnnGeluMul,"((0, 16), (0, 8))","('bfloat16',)",,,,{'approximateOptional': 'tanh'},"((-2,2),)","((0.01,0.01),)",0.01,,,,,"bf16 empty tensor (0,16)"
+gm_a_19_fp32_6d,aclnnGeluMul,"((2, 2, 2, 2, 3, 8), (2, 2, 2, 2, 3, 4))","('float32',)",,,,{'approximateOptional': 'none'},"((-2,2),)","((0.0001,0.0001),)",1e-05,,,,,fp32 6D
+gm_a_20_bf16_noncontig_in,aclnnGeluMul,"((4, 8), (4, 4))","('bfloat16',)",,,,{'approximateOptional': 'tanh'},"((-2,2),)","((0.01,0.01),)",0.01,"((1,4),(4,1))","(0,0)","((8,4),(4,4))",,bf16 non-contiguous transposed input

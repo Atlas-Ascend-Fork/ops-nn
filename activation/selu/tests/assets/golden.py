@@ -28,6 +28,7 @@ __spec__ = {
     "tf.raw_ops.Selu": "SeluTensorFlowSpec",
     # ONNX E2E: explicit opset 18 (environment onnx opset 21 > ATC limit 18).
     "onnx.18.Selu": "SeluOnnxSpec",
+    "torch.selu": "SeluTorchSpec",
     # torch path not registered: F.selu dispatches to builtin Elu on NPU
 }
 
@@ -249,3 +250,10 @@ class SeluOnnxSpec:
     golden = _golden
     third_party = None
     tolerance = _ONNX_TOLERANCE
+
+
+class SeluTorchSpec:
+    """Torch E2E spec (CSV ``api_name`` ``torch.selu``)."""
+
+    golden = _golden
+    third_party = _TP_TORCH

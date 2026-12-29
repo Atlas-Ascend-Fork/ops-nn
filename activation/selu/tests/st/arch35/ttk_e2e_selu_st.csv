@@ -1,0 +1,21 @@
+testcase_name,api_name,tensor_view_shapes,tensor_dtypes,tensor_formats,attributes,input_data_ranges,precision_tolerances,absolute_precision,tensor_storage_shapes,tensor_view_offsets,tensor_view_strides,remark
+selu_e2e_01_fp32_2d,torch.selu,"((8, 16),)","('float32',)",,{},"((-3,3),)",,,,,,fp32 2D mixed
+selu_e2e_02_fp16_2d,torch.selu,"((8, 16),)","('float16',)",,{},"((-3,3),)",,,,,,fp16 2D mixed
+selu_e2e_03_bf16_2d,torch.selu,"((8, 16),)","('bfloat16',)",,{},"((-3,3),)",,,,,,bf16 2D mixed
+selu_e2e_04_fp32_0d,torch.selu,"((),)","('float32',)",,{},"((-2,2),)",,,,,,fp32 0D scalar tensor
+selu_e2e_05_fp16_1d_unaligned,torch.selu,"((33,),)","('float16',)",,{},"((-5,5),)",,,,,,fp16 1D unaligned 33
+selu_e2e_06_bf16_3d,torch.selu,"((3, 7, 13),)","('bfloat16',)",,{},"((-4,4),)",,,,,,bf16 3D unaligned
+selu_e2e_07_fp32_4d,torch.selu,"((2, 4, 8, 16),)","('float32',)",,{},"((-3,3),)",,,,,,fp32 4D
+selu_e2e_08_fp16_5d,torch.selu,"((2, 2, 3, 4, 5),)","('float16',)",,{},"((-3,3),)",,,,,,fp16 5D
+selu_e2e_09_fp32_all_pos,torch.selu,"((16, 32),)","('float32',)",,{},"((0.1, 10.0),)",,,,,,fp32 positive branch
+selu_e2e_10_fp32_all_neg,torch.selu,"((16, 32),)","('float32',)",,{},"((-10.0, -0.1),)",,,,,,fp32 negative branch
+selu_e2e_11_fp16_all_neg,torch.selu,"((16, 32),)","('float16',)",,{},"((-10.0, -0.1),)",,,,,,fp16 negative branch
+selu_e2e_12_bf16_all_neg,torch.selu,"((16, 32),)","('bfloat16',)",,{},"((-10.0, -0.1),)",,,,,,bf16 negative branch
+selu_e2e_13_fp32_zeros,torch.selu,"((16,),)","('float32',)",,{},"((0.0, 0.0),)",,,,,,fp32 x=0 -> 0
+selu_e2e_14_fp32_small,torch.selu,"((32,),)","('float32',)",,{},"((-1e-4, 1e-4),)",,,,,,fp32 near zero
+selu_e2e_15_fp32_large_neg,torch.selu,"((32,),)","('float32',)",,{},"((-50.0, -20.0),)",,,,,,fp32 deep negative saturation
+selu_e2e_16_fp32_empty,torch.selu,"((0,),)","('float32',)",,{},"((-1,1),)",,,,,,"fp32 empty (0,)"
+selu_e2e_17_fp32_large_1d,torch.selu,"((65536,),)","('float32',)",,{},"((-5,5),)",,,,,,fp32 64K multicore
+selu_e2e_18_bf16_large_2d,torch.selu,"((128, 256),)","('bfloat16',)",,{},"((-5,5),)",,,,,,bf16 large 128x256
+selu_e2e_19_fp32_noncontig,torch.selu,"((8, 16),)","('float32',)",,{},"((-3,3),)",,,"((8,32),)","(0,)","((32,2),)",fp32 non-contiguous stride=2
+selu_e2e_20_fp16_noncontig,torch.selu,"((8, 16),)","('float16',)",,{},"((-3,3),)",,,"((8,32),)","(1,)","((32,2),)",fp16 non-contiguous offset=1
