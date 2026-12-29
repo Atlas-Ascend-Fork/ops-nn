@@ -92,4 +92,4 @@ English | [简体中文](./README.md)
 | Invocation method | Invocation sample                                                                   | Description                                                             |
 |--------------|------------------------------------------------------------------------|----------------------------------------------------------------|
 | aclnn invocation | [test_aclnn_hard_swish_grad_v2](./examples/test_aclnn_hard_swish_backward_v2.cpp) | Calls the HardswishBackwardV2 operator through the [aclnnHardswishBackwardV2](./docs/aclnnHardswishBackwardV2_en.md) interface.    |
-| Graph-mode invocation | -   | Calls the HardswishBackwardV2 operator by building a graph through [operator IR](./op_graph/hard_swish_grad_v2_proto.h). |
+| Graph-mode invocation | [test_geir_hard_swish_grad_v2](./examples/test_geir_hard_swish_grad_v2.cpp) | Calls the HardswishBackwardV2 operator by building a graph through [operator IR](./op_graph/hard_swish_grad_v2_proto.h). |

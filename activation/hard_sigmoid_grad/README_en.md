@@ -81,3 +81,4 @@ None
 | Invocation method   | Sample code                                                                         | Description                                                                                 |
 | ---------------- |------------------------------------------------------------------------------|------------------------------------------------------------------------------------|
 | aclnn interface  | [test_aclnn_hard_sigmoid_grad.cpp](examples/test_aclnn_hard_sigmoid_grad.cpp) | Invokes the HardSigmoidGrad operator through the [aclnnHardsigmoidBackward](docs/aclnnHardsigmoidBackward_en.md) interface. |
+| Graph mode | [test_geir_hard_sigmoid_grad](examples/test_geir_hard_sigmoid_grad.cpp) | Invokes the HardSigmoidGrad operator through graph construction using the [operator IR](op_graph/hard_sigmoid_grad_proto.h). |

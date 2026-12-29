@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id8 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id8 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->

@@ -84,4 +84,4 @@ English | [简体中文](./README.md)
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn invocation  | [test_aclnn_foreach_minimum_scalar](examples/test_aclnn_foreach_minimum_scalar.cpp) | Invokes the ForeachMinimumScalar operator through the [aclnnForeachMinimumScalar](docs/aclnnForeachMinimumScalar_en.md) API. |
 | aclnn invocation  | [test_aclnn_foreach_minimum_scalar_v2](examples/test_aclnn_foreach_minimum_scalar_v2.cpp) | Invokes the ForeachMinimumScalar operator through the [aclnnForeachMinimumScalarV2](docs/aclnnForeachMinimumScalarV2_en.md) API. |
-| Graph mode | -  | Invokes the ForeachMinimumScalar operator by constructing the graph through the [operator IR](op_graph/foreach_minimum_scalar_proto.h).         |
+| Graph mode | [test_geir_foreach_minimum_scalar](examples/test_geir_foreach_minimum_scalar.cpp) | Invokes the ForeachMinimumScalar operator by constructing the graph through the [operator IR](op_graph/foreach_minimum_scalar_proto.h).         |

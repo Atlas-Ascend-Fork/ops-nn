@@ -49,8 +49,8 @@ using namespace fusion;
 namespace ops {
 
 static const std::string PASS_NAME = "AscendQuantV2ScatterFusionPass";
-// NpuArch "3510" 覆盖 Ascend950/Ascend350
-const std::set<std::string> kSupportedNpuArchs = {"3510"};
+// NpuArch "3510": Ascend950; "9201": Ascend960DT
+const std::set<std::string> kSupportedNpuArchs = {"3510", "9201", "9202"};
 
 static const size_t CAPTURE_IDX_QUANT_V2_NODE = 0L;
 static const size_t CAPTURE_IDX_SCATTER_NODE = 1L;

@@ -358,7 +358,6 @@ aclnnStatus aclnnSituGluGroup(
 - beta must be a non-zero value. weightOptional and groupIndexOptional are optional inputs; set them to nullptr if not passed.
 - groupListType supports 0 (cumsum mode) and 1 (count mode); the default is 0. Any other value returns a parameter validation failure.
 - When groupIndexOptional is passed, its elements must be greater than or equal to 0: the total is sum(group_index) in count mode, and group_index[-1] in cumsum mode (intermediate elements are not used and monotonicity is not required). A zero total means realBs = 0: no row is written and the whole output is undefined. If the total exceeds the row count, realBs is clamped to the row count. Only the first realBs rows are written; the content of the remaining rows is undefined, and the caller must apply masking.
-- This operator supports both Ascend 950 and Ascend 350 (they share the same arch35 implementation and have identical support).
 - In count mode, `sum(group_index)` is accumulated with saturation at the row count and cannot overflow int64; negative elements make the operator terminate with an error.
 
 ## Example

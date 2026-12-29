@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id7 -->
+- <term>Ascend 960DT系列产品</term>：支持
+<!-- end id7 -->
 <!-- npu="950" id1 -->
 
 - <term>Ascend 950PR&950DT系列产品</term>：支持
@@ -128,7 +131,6 @@ cann_ops_nn.situ_glu_group(
 - `weight`、`group_index`为可选输入，元素个数/形状约束见参数说明。
 - `group_index`传入时，元素值必须大于等于0：count模式下总量为`sum(group_index)`，cumsum模式下总量为`group_index[-1]`（中间元素不参与计算，不要求单调）。总量为0时`realBs`为0，不写出任何行，输出内容全部未定义；总量超过行数时按行数截断。仅前realBs行写出，其余行内容未定义，调用方需自行掩码。
 - `group_list_type`支持`0`（cumsum模式）和`1`（count模式），默认`0`；不传`group_index`时无影响，传count语义数据时须显式传`1`；传入其他值返回参数校验失败。
-- 本算子同时支持Ascend 950与Ascend 350（两者共用arch35实现，支持情况相同）。
 - count模式下`sum(group_index)`按行数饱和累加，不会发生INT64溢出；`group_index`含负值时算子内部报错终止。
 
 ## 确定性计算

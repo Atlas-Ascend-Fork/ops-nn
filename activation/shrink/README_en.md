@@ -84,4 +84,4 @@ English | [简体中文](./README.md)
 | Invocation method | Invocation sample                                                                   | Description                                                           |
 |--------------|------------------------------------------------------------------------|--------------------------------------------------------------|
 | aclnn invocation | [test_aclnn_shrink](./examples/test_aclnn_shrink.cpp) | Invokes the Shrink operator through the [aclnnShrink](./docs/aclnnShrink_en.md) interface. |
-| Graph-mode invocation | - | Invokes the Shrink operator through graph construction with the [operator IR](./op_graph/shrink_proto.h). |
+| Graph-mode invocation | [test_geir_shrink](./examples/test_geir_shrink.cpp) | Invokes the Shrink operator through graph construction with the [operator IR](./op_graph/shrink_proto.h). |

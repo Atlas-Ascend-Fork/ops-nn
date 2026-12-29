@@ -77,7 +77,6 @@ English | [简体中文](./README.md)
 
 | Invocation method | Sample code | Description |
 | :--- | :--- | :--- |
-| GE graph mode | - | Calls the AscendDequant operator by building a graph through [operator IR](./op_graph/ascend_dequant_proto.h). |
-| Graph mode | [test_geir_ascend_dequant](examples/test_geir_ascend_dequant.cpp) | Invoke the AscendDequant operator by constructing a graph through the [operator IR](op_graph/ascend_dequant_proto.h). |
+| GE graph mode | [test_geir_ascend_dequant](examples/test_geir_ascend_dequant.cpp) | Calls the AscendDequant operator by building a graph through [operator IR](./op_graph/ascend_dequant_proto.h). |
 
 No aclnn interface is provided (`ACLNNTYPE aclnn_exclude`), so only GE graph mode is supported.

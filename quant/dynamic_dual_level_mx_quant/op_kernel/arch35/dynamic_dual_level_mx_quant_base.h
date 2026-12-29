@@ -183,7 +183,7 @@ template <typename xDtype, AscendC::RoundMode roundMode, bool needSmoothScale>
 __aicore__ inline void DynamicDualLevelMxQuantBase<xDtype, roundMode, needSmoothScale>::Init(
     GM_ADDR x, GM_ADDR smooth_scale, GM_ADDR y, GM_ADDR level0Scale, GM_ADDR level1Scale)
 {
-#if (__NPU_ARCH__ == 3510)
+#if (__NPU_ARCH__ == 3510 || __NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
     AscendC::SetCtrlSpr<FLOAT_OVERFLOW_MODE_CTRL, FLOAT_OVERFLOW_MODE_CTRL>(0);
 #endif
     // init block params

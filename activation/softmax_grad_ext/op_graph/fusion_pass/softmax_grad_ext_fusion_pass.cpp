@@ -23,8 +23,8 @@ namespace ops {
 namespace {
 const std::string kPassName = "SoftmaxGradExtFusionPass";
 const std::string kPassNameV2 = "SoftmaxGradExtV2FusionPass";
-// NpuArch "3510" 覆盖 Ascend950/Ascend350
-const std::set<std::string> kSupportedNpuArchs = {"3510"};
+// NpuArch "3510": Ascend950; "9201": Ascend960DT
+const std::set<std::string> kSupportedNpuArchs = {"3510", "9201", "9202"};
 
 const int64_t kCaptureSumIdx = 0;
 const int64_t kSubgraphInputGrad = 0;

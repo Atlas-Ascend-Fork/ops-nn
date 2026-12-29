@@ -119,4 +119,4 @@ English | [简体中文](./README.md)
 
 | Invocation method | Sample code | Description |
 | :--- | :--- | :--- |
-| GE graph mode | - | Invokes the FakeQuantWithMinMaxVarsPerChannel operator by constructing the graph through the GE IR ([operator IR definition](op_graph/fake_quant_with_min_max_vars_per_channel_proto.h)). min/max are 1-D tensor inputs (per-channel trainable variables), and num_bits/narrow_range are attributes. The TF plugin sets the input/output format to NHWC so that the last axis corresponds to the channel.|
+| GE graph mode | [test_geir_fake_quant_with_min_max_vars_per_channel](examples/test_geir_fake_quant_with_min_max_vars_per_channel.cpp) | Invokes the FakeQuantWithMinMaxVarsPerChannel operator by constructing the graph through the GE IR ([operator IR definition](op_graph/fake_quant_with_min_max_vars_per_channel_proto.h)). min/max are 1-D tensor inputs (per-channel trainable variables), and num_bits/narrow_range are attributes. The TF plugin sets the input/output format to NHWC so that the last axis corresponds to the channel.|

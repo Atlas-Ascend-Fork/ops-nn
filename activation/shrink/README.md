@@ -89,4 +89,4 @@
 | 调用方式 | 调用样例                                                                   | 说明                                                           |
 |--------------|------------------------------------------------------------------------|----------------------------------------------------------------|
 | aclnn调用 | [test_aclnn_shrink](./examples/test_aclnn_shrink.cpp) | 通过[aclnnShrink](./docs/aclnnShrink.md)接口方式调用Shrink算子。 |
-| 图模式 | - | 通过[算子IR](./op_graph/shrink_proto.h)构图方式调用Shrink算子。 |
+| 图模式 | [test_geir_shrink](./examples/test_geir_shrink.cpp) | 通过[算子IR](./op_graph/shrink_proto.h)构图方式调用Shrink算子。 |

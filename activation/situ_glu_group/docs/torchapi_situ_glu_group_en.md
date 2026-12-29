@@ -2,6 +2,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id7 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id7 -->
 <!-- npu="950" id1 -->
 
 - <term>Ascend 950PR&950DT products</term>: Supported
@@ -128,7 +131,6 @@ cann_ops_nn.situ_glu_group(
 - `weight` and `group_index` are optional inputs. For their element count and shape constraints, see the parameter description.
 - When `group_index` is passed, its elements must be greater than or equal to 0: the total is `sum(group_index)` in count mode, and `group_index[-1]` in cumsum mode (intermediate elements are not used and monotonicity is not required). A zero total means `realBs = 0`: no row is written and the whole output is undefined. If the total exceeds the row count, `realBs` is clamped to the row count. Only the first realBs rows are written; the content of the remaining rows is undefined, and the caller must apply masking.
 - `group_list_type` supports `0` (cumsum mode) and `1` (count mode); the default is `0`. It has no effect when `group_index` is not passed; callers passing count-semantics data must explicitly pass `1`. Any other value returns a parameter validation failure.
-- This operator supports both Ascend 950 and Ascend 350 (they share the same arch35 implementation and have identical support).
 - In count mode, `sum(group_index)` is accumulated with saturation at the row count and cannot overflow int64; negative elements make the operator terminate with an error.
 
 ## Deterministic Computation
