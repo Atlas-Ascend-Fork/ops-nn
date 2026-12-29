@@ -30,9 +30,9 @@ English | [简体中文](./README.md)
 
   - $x_t ∈ R^{d}$: the input vector of the LSTM cell.
   - $f_t ∈ (0, 1)^{h}$: the forget gate activation vector.
-  - $i_t ∈ (0, 1)^{h}$: the input gate and update gate activation vector.
+  - $i_t ∈ (0, 1)^{h}$: the input gate activation vector.
   - $o_t ∈ (0, 1)^{h}$: the output gate activation vector.
-  - $h_i ∈ (-1, 1)^{h}$: the hidden state vector, also known as the output vector of the LSTM cell.
+  - $h_t ∈ (-1, 1)^{h}$: the hidden state vector, also known as the output vector of the LSTM cell.
   - $\tilde{c}_t ∈ (-1, 1)^{h}$: the cell input activation vector.
   - $c_t ∈ R^{h}$: the cell state vector.
   - $W ∈ R^{h×d}，(U ∈ R^{h×h})∩(b ∈ R^{h})$: the weight matrix and bias vector parameters to be learned during training.

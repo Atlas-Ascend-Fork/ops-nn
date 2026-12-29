@@ -61,77 +61,77 @@
       <td>ND</td>
     </tr>
       <tr>
-      <td>initH</td>
+      <td>init_h</td>
       <td>输入</td>
       <td>初始化hidden状态，公式中的h。</td>
       <td>FLOAT16</td>
       <td>ND</td>
     </tr>
       <tr>
-      <td>initC</td>
+      <td>init_c</td>
       <td>输入</td>
       <td>初始化cell状态，公式中的c。</td>
       <td>FLOAT16</td>
       <td>ND</td>
     </tr>
       <tr>
-      <td>wIh</td>
+      <td>w_ih</td>
       <td>输入</td>
       <td>input-hidden权重，公式中的W。</td>
       <td>FLOAT16</td>
       <td>ND</td>
     </tr>
       <tr>
-      <td>wHh</td>
+      <td>w_hh</td>
       <td>输入</td>
       <td>hidden-hidden权重，公式中的W。</td>
       <td>FLOAT16</td>
       <td>ND</td>
     </tr>
       <tr>
-      <td>bIhOptional</td>
+      <td>b_ih</td>
       <td>输入</td>
       <td>input-hidden偏移，公式中的b。</td>
       <td>FLOAT16</td>
       <td>ND</td>
     </tr>
        <tr>
-      <td>bHhOptional</td>
+      <td>b_hh</td>
       <td>输入</td>
       <td>hidden-hidden偏移，公式中的b。</td>
       <td>FLOAT16</td>
       <td>ND</td>
     </tr>
        <tr>
-      <td>wIhReverseOptional</td>
+      <td>w_ih_reverse</td>
       <td>输入</td>
       <td>逆向input-hidden权重，公式中的W。</td>
       <td>FLOAT16</td>
       <td>ND</td>
     </tr>
       <tr>
-      <td>wHhReverseOptional</td>
+      <td>w_hh_reverse</td>
       <td>输入</td>
       <td>逆向hidden-hidden权重，公式中的W。</td>
       <td>FLOAT16</td>
       <td>ND</td>
     </tr>
        <tr>
-      <td>bIhReverseOptional</td>
+      <td>b_ih_reverse</td>
       <td>输入</td>
       <td>逆向input-hidden偏移，公式中的b。</td>
       <td>FLOAT16</td>
       <td>ND</td>
     </tr>
        <tr>
-      <td>bHhReverseOptional</td>
+      <td>b_hh_reverse</td>
       <td>输入</td>
       <td>逆向hidden-hidden偏移，公式中的b。</td>
       <td>FLOAT16</td>
       <td>ND</td>
     </tr>
       <tr>
-      <td>numLayers</td>
+      <td>num_layers</td>
       <td>属性</td>
       <td>表示LSTM层数。当前只支持1。</td>
       <td>INT</td>
@@ -145,7 +145,7 @@
       <td>-</td>
     </tr>
       <tr>
-      <td>batchFirst</td>
+      <td>batch_first</td>
       <td>属性</td>
       <td>表示batch是否是第一维。当前只支持false。</td>
       <td>BOOL</td>
@@ -159,21 +159,21 @@
       <td>-</td>
     </tr>
        <tr>
-      <td>yOut</td>
+      <td>y</td>
       <td>输出</td>
       <td>LSTM单元的输出向量。</td>
       <td>FLOAT16</td>
       <td>ND</td>
     </tr>
        <tr>
-      <td>outputHOut</td>
+      <td>output_h</td>
       <td>输出</td>
       <td>最终hidden状态，公式中的h。</td>
       <td>FLOAT16</td>
       <td>ND</td>
     </tr>
        <tr>
-      <td>outputCOut</td>
+      <td>output_c</td>
       <td>输出</td>
       <td>最终cell状态，公式中的c。</td>
       <td>FLOAT16</td>

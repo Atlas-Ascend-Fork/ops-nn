@@ -143,7 +143,7 @@ aclnnStatus aclnnBidirectionLSTMV2(
       <td>wIh（aclTensor*）</td>
       <td>输入</td>
       <td>input-hidden权重，公式中的W。</td>
-      <td><ul><li>不支持空Tensor。</li><li>shape支持二维（4 * hidden_size, hidden_size）。</li></ul></td>
+      <td><ul><li>不支持空Tensor。</li><li>shape支持二维（4 * hidden_size, input_size）。</li></ul></td>
       <td>FLOAT16</td>
       <td>ND</td>
       <td>2</td>
@@ -183,7 +183,7 @@ aclnnStatus aclnnBidirectionLSTMV2(
       <td>wIhReverseOptional（aclTensor*）</td>
       <td>输入</td>
       <td>逆向input-hidden权重，公式中的W。</td>
-      <td><ul><li>不支持空Tensor。</li><li>shape支持二维（4 * hidden_size, hidden_size）。</li></ul></td>
+      <td><ul><li>不支持空Tensor。</li><li>shape支持二维（4 * hidden_size, input_size）。</li></ul></td>
       <td>FLOAT16</td>
       <td>ND</td>
       <td>2</td>
@@ -223,8 +223,8 @@ aclnnStatus aclnnBidirectionLSTMV2(
       <td>batchSizeOptional（aclTensor*）</td>
       <td>输入</td>
       <td>每轮迭代实际参与计算的batch_size。</td>
-      <td><ul><li>不支持空Tensor。</li><li>shape支持一维（time_step）。</li></ul></td>
-      <td>INT</td>
+      <td><ul><li>不支持空Tensor。</li><li>shape支持一维（time_step），且time_step长度不超过256。</li></ul></td>
+      <td>INT32</td>
       <td>ND</td>
       <td>1</td>
       <td>√</td>
@@ -243,7 +243,7 @@ aclnnStatus aclnnBidirectionLSTMV2(
       <td>isbias（bool）</td>
       <td>输入</td>
       <td>表示是否有bias。</td>
-      <td>-</td>
+      <td><ul><li>true：表示使用bias，bIhOptional和bHhOptional必须传入，且shape为（4 * hidden_size）；bidirection为true时，bIhReverseOptional和bHhReverseOptional也必须传入。</li><li>false：表示不使用bias，bIhOptional和bHhOptional（以及bidirection为true时，bIhReverseOptional和bHhReverseOptional）均可不传。</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -263,7 +263,7 @@ aclnnStatus aclnnBidirectionLSTMV2(
       <td>bidirection（bool）</td>
       <td>输入</td>
       <td>表示是否是双向。</td>
-      <td>-</td>
+      <td><ul><li>true：表示双向LSTM，wIhReverseOptional和wHhReverseOptional必须传入；isbias为true时，bIhReverseOptional和bHhReverseOptional也必须传入。</li><li>false：表示单向LSTM，Reverse组张量可不传。</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -363,7 +363,7 @@ aclnnStatus：返回状态码，具体参见[aclnn返回码](../../../docs/zh/co
   <tr>
     <td>ACLNN_ERR_INNER_TILING_ERROR</td>
     <td>561002</td>
-    <td>如果传入参数类型为aclTensor且其shape与上述参数说明不符。</td>
+    <td>如果传入参数类型为aclTensor且其shape与上述参数说明不符；或取值不符合要求（numLayers不等于1或batchFirst为true）。</td>
   </tr>
 </tbody>
 </table>

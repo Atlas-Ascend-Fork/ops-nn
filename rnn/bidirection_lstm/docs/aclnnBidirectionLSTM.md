@@ -141,7 +141,7 @@ aclnnStatus aclnnBidirectionLSTM(
       <td>wIh（aclTensor*）</td>
       <td>输入</td>
       <td>input-hidden权重，公式中的W。</td>
-      <td><ul><li>支持空Tensor。</li><li>shape支持二维（4 * hidden_size, input_size）。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>shape支持二维（4 * hidden_size, input_size），首维4 * hidden_size按i、f、g、o顺序拼接。</li></ul></td>
       <td>FLOAT16</td>
       <td>ND</td>
       <td>2</td>
@@ -161,7 +161,7 @@ aclnnStatus aclnnBidirectionLSTM(
       <td>bIhOptional（aclTensor*）</td>
       <td>输入</td>
       <td>input-hidden偏置，公式中的b。</td>
-      <td><ul><li>支持空Tensor。</li><li>shape支持一维（4 * hidden_size）。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>shape支持一维（4 * hidden_size）。</li><li>可选，当isbias为true时必须传入且非空；isbias为false时可不传。</li></ul></td>
       <td>FLOAT16</td>
       <td>ND</td>
       <td>1</td>
@@ -181,7 +181,7 @@ aclnnStatus aclnnBidirectionLSTM(
       <td>wIhReverseOptional（aclTensor*）</td>
       <td>输入</td>
       <td>逆向input-hidden权重，公式中的W。</td>
-      <td><ul><li>支持空Tensor。</li><li>shape支持二维（4 * hidden_size, input_size）。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>shape支持二维（4 * hidden_size, input_size）。</li><li>可选，当bidirection为true时必须传入且非空；bidirection为false时可不传。</li></ul></td>
       <td>FLOAT16</td>
       <td>ND</td>
       <td>2</td>
@@ -191,7 +191,7 @@ aclnnStatus aclnnBidirectionLSTM(
       <td>wHhReverseOptional（aclTensor*）</td>
       <td>输入</td>
       <td>逆向hidden-hidden权重，公式中的W。</td>
-      <td><ul><li>支持空Tensor。</li><li>shape支持二维（4 * hidden_size, hidden_size）。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>shape支持二维（4 * hidden_size, hidden_size）。</li><li>可选，当bidirection为true时必须传入且非空；bidirection为false时可不传。</li></ul></td>
       <td>FLOAT16</td>
       <td>ND</td>
       <td>2</td>
@@ -201,7 +201,7 @@ aclnnStatus aclnnBidirectionLSTM(
       <td>bIhReverseOptional（aclTensor*）</td>
       <td>输入</td>
       <td>逆向input-hidden偏置，公式中的b。</td>
-      <td><ul><li>支持空Tensor。</li><li>shape支持一维（4 * hidden_size）。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>shape支持一维（4 * hidden_size）。</li><li>可选，当isbias和bidirection同时为true时必须传入且非空；其余情况可不传。</li></ul></td>
       <td>FLOAT16</td>
       <td>ND</td>
       <td>1</td>
@@ -211,7 +211,7 @@ aclnnStatus aclnnBidirectionLSTM(
       <td>bHhReverseOptional（aclTensor*）</td>
       <td>输入</td>
       <td>逆向hidden-hidden偏移，公式中的b。</td>
-      <td><ul><li>支持空Tensor。</li><li>shape支持一维（4 * hidden_size）。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>shape支持一维（4 * hidden_size）。</li><li>可选，当isbias和bidirection同时为true时必须传入且非空；其余情况可不传。</li></ul></td>
       <td>FLOAT16</td>
       <td>ND</td>
       <td>1</td>
@@ -231,7 +231,7 @@ aclnnStatus aclnnBidirectionLSTM(
       <td>isbias（bool）</td>
       <td>输入</td>
       <td>表示是否有bias。</td>
-      <td>-</td>
+      <td><ul><li>true：表示使用bias，bIhOptional和bHhOptional必须传入，且shape为（4 * hidden_size）；bidirection为true时，bIhReverseOptional和bHhReverseOptional也必须传入。</li><li>false：表示不使用bias，bIhOptional和bHhOptional（以及bidirection为true时，bIhReverseOptional和bHhReverseOptional）均可不传。</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -251,7 +251,7 @@ aclnnStatus aclnnBidirectionLSTM(
       <td>bidirection（bool）</td>
       <td>输入</td>
       <td>表示是否是双向。</td>
-      <td>-</td>
+      <td><ul><li>true：表示双向LSTM，wIhReverseOptional和wHhReverseOptional必须传入；isbias为true时，bIhReverseOptional和bHhReverseOptional也必须传入。</li><li>false：表示单向LSTM，Reverse组张量可不传。</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -331,7 +331,7 @@ aclnnStatus：返回状态码，具体参见[aclnn返回码](../../../docs/zh/co
   <tr>
     <td>ACLNN_ERR_PARAM_NULLPTR</td>
     <td>161001</td>
-    <td>如果传入参数是必选输入、输出或者必选属性，且是空指针。</td>
+    <td>如果传入参数是必选输入、输出或者必选属性，且是空指针；或在当前不支持的产品上调用。</td>
   </tr>
   <tr>
     <td>ACLNN_ERR_PARAM_INVALID</td>
@@ -406,268 +406,277 @@ aclnnStatus：返回状态码，具体参见[aclnn返回码](../../../docs/zh/co
 #include "aclnnop/aclnn_bidirection_lstm.h"
 
 #define CHECK_RET(cond, return_expr) \
-  do {                               \
-    if (!(cond)) {                   \
-      return_expr;                   \
-    }                                \
-  } while (0)
+    do {                             \
+        if (!(cond)) {               \
+            return_expr;             \
+        }                            \
+    } while (0)
 
-#define LOG_PRINT(message, ...)     \
-  do {                              \
-    printf(message, ##__VA_ARGS__); \
-  } while (0)
+#define LOG_PRINT(message, ...)         \
+    do {                                \
+        printf(message, ##__VA_ARGS__); \
+    } while (0)
 
-int64_t GetShapeSize(const std::vector<int64_t>& shape) {
-  int64_t shapeSize = 1;
-  for (auto i : shape) {
-    shapeSize *= i;
-  }
-  return shapeSize;
-}
-
-float HalfToFloat(uint16_t value) {
-  uint32_t sign = static_cast<uint32_t>(value & 0x8000U) << 16U;
-  uint32_t exponent = (value >> 10U) & 0x1FU;
-  uint32_t fraction = value & 0x03FFU;
-  uint32_t bits;
-  if (exponent == 0) {
-    if (fraction == 0) {
-      bits = sign;
-    } else {
-      exponent = 127U - 15U + 1U;
-      while ((fraction & 0x0400U) == 0) {
-        fraction <<= 1U;
-        --exponent;
-      }
-      fraction &= 0x03FFU;
-      bits = sign | (exponent << 23U) | (fraction << 13U);
+int64_t GetShapeSize(const std::vector<int64_t>& shape)
+{
+    int64_t shapeSize = 1;
+    for (auto i : shape) {
+        shapeSize *= i;
     }
-  } else if (exponent == 0x1FU) {
-    bits = sign | 0x7F800000U | (fraction << 13U);
-  } else {
-    bits = sign | ((exponent + 127U - 15U) << 23U) | (fraction << 13U);
-  }
-  float result;
-  memcpy(&result, &bits, sizeof(result));
-  return result;
+    return shapeSize;
 }
 
-void PrintOutResult(std::vector<int64_t> &shape, void** deviceAddr) {
-  auto size = GetShapeSize(shape);
-  std::vector<uint16_t> resultData(size, 0);
-  auto ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]),
-                         *deviceAddr, size * sizeof(resultData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
-  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from device to host failed. ERROR: %d\n", ret); return);
-  for (int64_t i = 0; i < size; i++) {
-    LOG_PRINT("result[%ld] is: %f\n", i, HalfToFloat(resultData[i]));
-  }
+float HalfToFloat(uint16_t value)
+{
+    uint32_t sign = static_cast<uint32_t>(value & 0x8000U) << 16U;
+    uint32_t exponent = (value >> 10U) & 0x1FU;
+    uint32_t fraction = value & 0x03FFU;
+    uint32_t bits;
+    if (exponent == 0) {
+        if (fraction == 0) {
+            bits = sign;
+        } else {
+            exponent = 127U - 15U + 1U;
+            while ((fraction & 0x0400U) == 0) {
+                fraction <<= 1U;
+                --exponent;
+            }
+            fraction &= 0x03FFU;
+            bits = sign | (exponent << 23U) | (fraction << 13U);
+        }
+    } else if (exponent == 0x1FU) {
+        bits = sign | 0x7F800000U | (fraction << 13U);
+    } else {
+        bits = sign | ((exponent + 127U - 15U) << 23U) | (fraction << 13U);
+    }
+    float result;
+    memcpy(&result, &bits, sizeof(result));
+    return result;
 }
 
-int Init(int32_t deviceId, aclrtStream* stream) {
-  // 固定写法，资源初始化
-  auto ret = aclInit(nullptr);
-  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclInit failed. ERROR: %d\n", ret); return ret);
-  ret = aclrtSetDevice(deviceId);
-  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSetDevice failed. ERROR: %d\n", ret); return ret);
-  ret = aclrtCreateStream(stream);
-  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtCreateStream failed. ERROR: %d\n", ret); return ret);
-  return 0;
+void PrintOutResult(std::vector<int64_t>& shape, void** deviceAddr)
+{
+    auto size = GetShapeSize(shape);
+    std::vector<uint16_t> resultData(size, 0);
+    auto ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]), *deviceAddr,
+                           size * sizeof(resultData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from device to host failed. ERROR: %d\n", ret); return);
+    for (int64_t i = 0; i < size; i++) {
+        LOG_PRINT("result[%ld] is: %f\n", i, HalfToFloat(resultData[i]));
+    }
+}
+
+int Init(int32_t deviceId, aclrtStream* stream)
+{
+    // 固定写法，资源初始化
+    auto ret = aclInit(nullptr);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclInit failed. ERROR: %d\n", ret); return ret);
+    ret = aclrtSetDevice(deviceId);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSetDevice failed. ERROR: %d\n", ret); return ret);
+    ret = aclrtCreateStream(stream);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtCreateStream failed. ERROR: %d\n", ret); return ret);
+    return 0;
 }
 
 template <typename T>
 int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& shape, void** deviceAddr,
-                    aclDataType dataType, aclTensor** tensor) {
-  auto size = GetShapeSize(shape) * sizeof(T);
-  // 调用aclrtMalloc申请device侧内存
-  auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
-  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
-  // 调用aclrtMemcpy将host侧数据复制到device侧内存上
-  ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
-  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
+                    aclDataType dataType, aclTensor** tensor)
+{
+    auto size = GetShapeSize(shape) * sizeof(T);
+    // 调用aclrtMalloc申请device侧内存
+    auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
+    // 调用aclrtMemcpy将host侧数据复制到device侧内存上
+    ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
 
-  // 计算连续tensor的strides
-  std::vector<int64_t> strides(shape.size(), 1);
-  for (int64_t i = shape.size() - 2; i >= 0; i--) {
-    strides[i] = shape[i + 1] * strides[i + 1];
-  }
+    // 计算连续tensor的strides
+    std::vector<int64_t> strides(shape.size(), 1);
+    for (int64_t i = shape.size() - 2; i >= 0; i--) {
+        strides[i] = shape[i + 1] * strides[i + 1];
+    }
 
-  // 调用aclCreateTensor接口创建aclTensor
-  *tensor = aclCreateTensor(shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND,
-                            shape.data(), shape.size(), *deviceAddr);
-  return 0;
+    // 调用aclCreateTensor接口创建aclTensor
+    *tensor = aclCreateTensor(shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND,
+                              shape.data(), shape.size(), *deviceAddr);
+    return 0;
 }
 
-int main() {
-  // 1.（固定写法）device/stream初始化，参考acl API手册
-  // 根据自己的实际device填写deviceId
-  int32_t deviceId = 0;
-  aclrtStream stream;
-  auto ret = Init(deviceId, &stream);
-  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
+int main()
+{
+    // 1. （固定写法）device/stream初始化，参考acl API手册
+    // 根据自己的实际device填写deviceId
+    int32_t deviceId = 0;
+    aclrtStream stream;
+    auto ret = Init(deviceId, &stream);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
 
-  // 2. 构造输入与输出，需要根据API的接口自定义构造
-  int time_step = 2;
-  int batch_size = 32;
-  int input_size = 32;
-  int hidden_size = 32;
+    // 2. 构造输入与输出，需要根据API的接口自定义构造
+    int time_step = 2;
+    int batch_size = 32;
+    int input_size = 32;
+    int hidden_size = 32;
 
-  int64_t numLayers = 1;
-  bool isbias = true;
-  bool batchFirst = false;
-  bool bidirection = true;
+    int64_t numLayers = 1;
+    bool isbias = true;
+    bool batchFirst = false;
+    bool bidirection = true;
 
-  std::vector<int64_t> selfShape = {time_step, batch_size, input_size};
-  std::vector<int64_t> weightHIShape = {4 * hidden_size, input_size};
-  std::vector<int64_t> weightHHShape = {4 * hidden_size, hidden_size};
-  std::vector<int64_t> initHShape = {2, batch_size, hidden_size};
-  std::vector<int64_t> initCShape = {2, batch_size, hidden_size};
-  std::vector<int64_t> biasHIShape = {4 * hidden_size};
-  std::vector<int64_t> biasHHShape = {4 * hidden_size};
-  std::vector<int64_t> outShape = {time_step, batch_size, 2 * hidden_size};
-  std::vector<int64_t> outHShape = {2, batch_size, hidden_size};
-  std::vector<int64_t> outCShape = {2, batch_size, hidden_size};
+    std::vector<int64_t> selfShape = {time_step, batch_size, input_size};
+    std::vector<int64_t> weightHIShape = {4 * hidden_size, input_size};
+    std::vector<int64_t> weightHHShape = {4 * hidden_size, hidden_size};
+    std::vector<int64_t> initHShape = {2, batch_size, hidden_size};
+    std::vector<int64_t> initCShape = {2, batch_size, hidden_size};
+    std::vector<int64_t> biasHIShape = {4 * hidden_size};
+    std::vector<int64_t> biasHHShape = {4 * hidden_size};
+    std::vector<int64_t> outShape = {time_step, batch_size, 2 * hidden_size};
+    std::vector<int64_t> outHShape = {2, batch_size, hidden_size};
+    std::vector<int64_t> outCShape = {2, batch_size, hidden_size};
 
-  void* selfDeviceAddr = nullptr;
-  void* weightHIDeviceAddr = nullptr;
-  void* weightHHDeviceAddr = nullptr;
-  void* weightHIReverseDeviceAddr = nullptr;
-  void* weightHHReverseDeviceAddr = nullptr;
-  void* initHDeviceAddr = nullptr;
-  void* initCDeviceAddr = nullptr;
-  void* biasHIDeviceAddr = nullptr;
-  void* biasHHDeviceAddr = nullptr;
-  void* biasHIReverseDeviceAddr = nullptr;
-  void* biasHHReverseDeviceAddr = nullptr;
-  void* outDeviceAddr = nullptr;
-  void* outHDeviceAddr = nullptr;
-  void* outCDeviceAddr = nullptr;
+    void* selfDeviceAddr = nullptr;
+    void* weightHIDeviceAddr = nullptr;
+    void* weightHHDeviceAddr = nullptr;
+    void* weightHIReverseDeviceAddr = nullptr;
+    void* weightHHReverseDeviceAddr = nullptr;
+    void* initHDeviceAddr = nullptr;
+    void* initCDeviceAddr = nullptr;
+    void* biasHIDeviceAddr = nullptr;
+    void* biasHHDeviceAddr = nullptr;
+    void* biasHIReverseDeviceAddr = nullptr;
+    void* biasHHReverseDeviceAddr = nullptr;
+    void* outDeviceAddr = nullptr;
+    void* outHDeviceAddr = nullptr;
+    void* outCDeviceAddr = nullptr;
 
-  aclTensor* self = nullptr;
-  aclTensor* weightHI = nullptr;
-  aclTensor* weightHH = nullptr;
-  aclTensor* weightHIReverse = nullptr;
-  aclTensor* weightHHReverse = nullptr;
-  aclTensor* biasHI = nullptr;
-  aclTensor* biasHH = nullptr;
-  aclTensor* biasHIReverse = nullptr;
-  aclTensor* biasHHReverse = nullptr;
-  aclTensor* initH = nullptr;
-  aclTensor* initC = nullptr;
-  aclTensor* out = nullptr;
-  aclTensor* outH = nullptr;
-  aclTensor* outC = nullptr;
+    aclTensor* self = nullptr;
+    aclTensor* weightHI = nullptr;
+    aclTensor* weightHH = nullptr;
+    aclTensor* weightHIReverse = nullptr;
+    aclTensor* weightHHReverse = nullptr;
+    aclTensor* biasHI = nullptr;
+    aclTensor* biasHH = nullptr;
+    aclTensor* biasHIReverse = nullptr;
+    aclTensor* biasHHReverse = nullptr;
+    aclTensor* initH = nullptr;
+    aclTensor* initC = nullptr;
+    aclTensor* out = nullptr;
+    aclTensor* outH = nullptr;
+    aclTensor* outC = nullptr;
 
-  std::vector<uint16_t> selfHostData(GetShapeSize(selfShape));
-  std::vector<uint16_t> weightHIHostData(GetShapeSize(weightHIShape));
-  std::vector<uint16_t> weightHHHostData(GetShapeSize(weightHHShape));
-  std::vector<uint16_t> biasHIHostData(GetShapeSize(biasHIShape));
-  std::vector<uint16_t> biasHHHostData(GetShapeSize(biasHHShape));
-  std::vector<uint16_t> initHHostData(GetShapeSize(initHShape));
-  std::vector<uint16_t> initCHostData(GetShapeSize(initCShape));
-  std::vector<uint16_t> outHostData(GetShapeSize(outShape));
-  std::vector<uint16_t> outHHostData(GetShapeSize(outHShape));
-  std::vector<uint16_t> outCHostData(GetShapeSize(outCShape));
+    std::vector<uint16_t> selfHostData(GetShapeSize(selfShape));
+    std::vector<uint16_t> weightHIHostData(GetShapeSize(weightHIShape));
+    std::vector<uint16_t> weightHHHostData(GetShapeSize(weightHHShape));
+    std::vector<uint16_t> biasHIHostData(GetShapeSize(biasHIShape));
+    std::vector<uint16_t> biasHHHostData(GetShapeSize(biasHHShape));
+    std::vector<uint16_t> initHHostData(GetShapeSize(initHShape));
+    std::vector<uint16_t> initCHostData(GetShapeSize(initCShape));
+    std::vector<uint16_t> outHostData(GetShapeSize(outShape));
+    std::vector<uint16_t> outHHostData(GetShapeSize(outHShape));
+    std::vector<uint16_t> outCHostData(GetShapeSize(outCShape));
 
-  ret = CreateAclTensor(selfHostData, selfShape, &selfDeviceAddr, aclDataType::ACL_FLOAT16, &self);
-  CHECK_RET(ret == ACL_SUCCESS, return ret);
-  ret = CreateAclTensor(weightHIHostData, weightHIShape, &weightHIDeviceAddr, aclDataType::ACL_FLOAT16, &weightHI);
-  CHECK_RET(ret == ACL_SUCCESS, return ret);
-  ret = CreateAclTensor(weightHHHostData, weightHHShape, &weightHHDeviceAddr, aclDataType::ACL_FLOAT16, &weightHH);
-  CHECK_RET(ret == ACL_SUCCESS, return ret);
-  ret = CreateAclTensor(initHHostData, initHShape, &initHDeviceAddr, aclDataType::ACL_FLOAT16, &initH);
-  CHECK_RET(ret == ACL_SUCCESS, return ret);
-  ret = CreateAclTensor(initCHostData, initCShape, &initCDeviceAddr, aclDataType::ACL_FLOAT16, &initC);
-  CHECK_RET(ret == ACL_SUCCESS, return ret);
-  ret = CreateAclTensor(biasHIHostData, biasHIShape, &biasHIDeviceAddr, aclDataType::ACL_FLOAT16, &biasHI);
-  CHECK_RET(ret == ACL_SUCCESS, return ret);
-  ret = CreateAclTensor(biasHHHostData, biasHHShape, &biasHHDeviceAddr, aclDataType::ACL_FLOAT16, &biasHH);
-  CHECK_RET(ret == ACL_SUCCESS, return ret);
-  ret = CreateAclTensor(weightHIHostData, weightHIShape, &weightHIReverseDeviceAddr, aclDataType::ACL_FLOAT16, &weightHIReverse);
-  CHECK_RET(ret == ACL_SUCCESS, return ret);
-  ret = CreateAclTensor(weightHHHostData, weightHHShape, &weightHHReverseDeviceAddr, aclDataType::ACL_FLOAT16, &weightHHReverse);
-  CHECK_RET(ret == ACL_SUCCESS, return ret);
-  ret = CreateAclTensor(biasHIHostData, biasHIShape, &biasHIReverseDeviceAddr, aclDataType::ACL_FLOAT16, &biasHIReverse);
-  CHECK_RET(ret == ACL_SUCCESS, return ret);
-  ret = CreateAclTensor(biasHHHostData, biasHHShape, &biasHHReverseDeviceAddr, aclDataType::ACL_FLOAT16, &biasHHReverse);
-  CHECK_RET(ret == ACL_SUCCESS, return ret);
-  ret = CreateAclTensor(outHostData, outShape, &outDeviceAddr, aclDataType::ACL_FLOAT16, &out);
-  CHECK_RET(ret == ACL_SUCCESS, return ret);
-  ret = CreateAclTensor(outHHostData, outHShape, &outHDeviceAddr, aclDataType::ACL_FLOAT16, &outH);
-  CHECK_RET(ret == ACL_SUCCESS, return ret);
-  ret = CreateAclTensor(outCHostData, outCShape, &outCDeviceAddr, aclDataType::ACL_FLOAT16, &outC);
-  CHECK_RET(ret == ACL_SUCCESS, return ret);
+    ret = CreateAclTensor(selfHostData, selfShape, &selfDeviceAddr, aclDataType::ACL_FLOAT16, &self);
+    CHECK_RET(ret == ACL_SUCCESS, return ret);
+    ret = CreateAclTensor(weightHIHostData, weightHIShape, &weightHIDeviceAddr, aclDataType::ACL_FLOAT16, &weightHI);
+    CHECK_RET(ret == ACL_SUCCESS, return ret);
+    ret = CreateAclTensor(weightHHHostData, weightHHShape, &weightHHDeviceAddr, aclDataType::ACL_FLOAT16, &weightHH);
+    CHECK_RET(ret == ACL_SUCCESS, return ret);
+    ret = CreateAclTensor(initHHostData, initHShape, &initHDeviceAddr, aclDataType::ACL_FLOAT16, &initH);
+    CHECK_RET(ret == ACL_SUCCESS, return ret);
+    ret = CreateAclTensor(initCHostData, initCShape, &initCDeviceAddr, aclDataType::ACL_FLOAT16, &initC);
+    CHECK_RET(ret == ACL_SUCCESS, return ret);
+    ret = CreateAclTensor(biasHIHostData, biasHIShape, &biasHIDeviceAddr, aclDataType::ACL_FLOAT16, &biasHI);
+    CHECK_RET(ret == ACL_SUCCESS, return ret);
+    ret = CreateAclTensor(biasHHHostData, biasHHShape, &biasHHDeviceAddr, aclDataType::ACL_FLOAT16, &biasHH);
+    CHECK_RET(ret == ACL_SUCCESS, return ret);
+    ret = CreateAclTensor(weightHIHostData, weightHIShape, &weightHIReverseDeviceAddr, aclDataType::ACL_FLOAT16,
+                          &weightHIReverse);
+    CHECK_RET(ret == ACL_SUCCESS, return ret);
+    ret = CreateAclTensor(weightHHHostData, weightHHShape, &weightHHReverseDeviceAddr, aclDataType::ACL_FLOAT16,
+                          &weightHHReverse);
+    CHECK_RET(ret == ACL_SUCCESS, return ret);
+    ret = CreateAclTensor(biasHIHostData, biasHIShape, &biasHIReverseDeviceAddr, aclDataType::ACL_FLOAT16,
+                          &biasHIReverse);
+    CHECK_RET(ret == ACL_SUCCESS, return ret);
+    ret = CreateAclTensor(biasHHHostData, biasHHShape, &biasHHReverseDeviceAddr, aclDataType::ACL_FLOAT16,
+                          &biasHHReverse);
+    CHECK_RET(ret == ACL_SUCCESS, return ret);
+    ret = CreateAclTensor(outHostData, outShape, &outDeviceAddr, aclDataType::ACL_FLOAT16, &out);
+    CHECK_RET(ret == ACL_SUCCESS, return ret);
+    ret = CreateAclTensor(outHHostData, outHShape, &outHDeviceAddr, aclDataType::ACL_FLOAT16, &outH);
+    CHECK_RET(ret == ACL_SUCCESS, return ret);
+    ret = CreateAclTensor(outCHostData, outCShape, &outCDeviceAddr, aclDataType::ACL_FLOAT16, &outC);
+    CHECK_RET(ret == ACL_SUCCESS, return ret);
 
-  // 3. 调用CANN算子库API，需要修改为具体的API名称
-  uint64_t workspaceSize = 0;
-  aclOpExecutor* executor;
+    // 3. 调用CANN算子库API，需要修改为具体的Api名称
+    uint64_t workspaceSize = 0;
+    aclOpExecutor* executor;
 
-  // 调用aclnnBidirectionLSTM第一段接口
-  ret = aclnnBidirectionLSTMGetWorkspaceSize(self, initH, initC, weightHI, weightHH,
-                                            biasHI, biasHH, weightHIReverse, weightHHReverse, biasHIReverse, biasHHReverse,
-                                            numLayers, isbias, batchFirst, bidirection,
-                                            out, outH, outC,
-                                            &workspaceSize, &executor);
-  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnBidirectionLSTMGetWorkspaceSize failed. ERROR: %d\n", ret); return ret);
+    // 调用aclnnBidirectionLSTM第一段接口
+    ret = aclnnBidirectionLSTMGetWorkspaceSize(self, initH, initC, weightHI, weightHH, biasHI, biasHH, weightHIReverse,
+                                               weightHHReverse, biasHIReverse, biasHHReverse, numLayers, isbias,
+                                               batchFirst, bidirection, out, outH, outC, &workspaceSize, &executor);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnBidirectionLSTMGetWorkspaceSize failed. ERROR: %d\n", ret);
+              return ret);
 
-  // 根据第一段接口计算出的workspaceSize申请device内存
-  void* workspaceAddr = nullptr;
-  if (workspaceSize > 0) {
-    ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret);
-  }
+    // 根据第一段接口计算出的workspaceSize申请device内存
+    void* workspaceAddr = nullptr;
+    if (workspaceSize > 0) {
+        ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
+        CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret);
+    }
 
-  // 调用aclnnBidirectionLSTM第二段接口
-  ret = aclnnBidirectionLSTM(workspaceAddr, workspaceSize, executor, stream);
-  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnBidirectionLSTM failed. ERROR: %d\n", ret); return ret);
+    // 调用aclnnBidirectionLSTM第二段接口
+    ret = aclnnBidirectionLSTM(workspaceAddr, workspaceSize, executor, stream);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnBidirectionLSTM failed. ERROR: %d\n", ret); return ret);
 
-  // 4.（固定写法）同步等待任务执行结束
-  ret = aclrtSynchronizeStream(stream);
-  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
+    // 4. （固定写法）同步等待任务执行结束
+    ret = aclrtSynchronizeStream(stream);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
 
-  // 5. 获取输出的值，将device侧内存上的结果复制至host侧，需要根据具体API的接口定义修改
-  PrintOutResult(outShape, &outDeviceAddr);
-  PrintOutResult(outHShape, &outHDeviceAddr);
-  PrintOutResult(outCShape, &outCDeviceAddr);
+    // 5. 获取输出的值，将device侧内存上的结果复制至host侧，需要根据具体API的接口定义修改
+    PrintOutResult(outShape, &outDeviceAddr);
+    PrintOutResult(outHShape, &outHDeviceAddr);
+    PrintOutResult(outCShape, &outCDeviceAddr);
 
-  // 6. 释放aclTensor和aclScalar，需要根据具体API的接口定义修改
-  aclDestroyTensor(self);
-  aclDestroyTensor(weightHI);
-  aclDestroyTensor(weightHH);
-  aclDestroyTensor(initH);
-  aclDestroyTensor(initC);
-  aclDestroyTensor(biasHI);
-  aclDestroyTensor(biasHH);
-  aclDestroyTensor(weightHIReverse);
-  aclDestroyTensor(weightHHReverse);
-  aclDestroyTensor(biasHIReverse);
-  aclDestroyTensor(biasHHReverse);
-  aclDestroyTensor(out);
-  aclDestroyTensor(outH);
-  aclDestroyTensor(outC);
+    // 6. 释放aclTensor和aclScalar，需要根据具体API的接口定义修改
+    aclDestroyTensor(self);
+    aclDestroyTensor(weightHI);
+    aclDestroyTensor(weightHH);
+    aclDestroyTensor(initH);
+    aclDestroyTensor(initC);
+    aclDestroyTensor(biasHI);
+    aclDestroyTensor(biasHH);
+    aclDestroyTensor(weightHIReverse);
+    aclDestroyTensor(weightHHReverse);
+    aclDestroyTensor(biasHIReverse);
+    aclDestroyTensor(biasHHReverse);
+    aclDestroyTensor(out);
+    aclDestroyTensor(outH);
+    aclDestroyTensor(outC);
 
-  // 7. 释放device资源
-  aclrtFree(selfDeviceAddr);
-  aclrtFree(weightHIDeviceAddr);
-  aclrtFree(weightHHDeviceAddr);
-  aclrtFree(initHDeviceAddr);
-  aclrtFree(initCDeviceAddr);
-  aclrtFree(biasHIDeviceAddr);
-  aclrtFree(biasHHDeviceAddr);
-  aclrtFree(weightHIReverseDeviceAddr);
-  aclrtFree(weightHHReverseDeviceAddr);
-  aclrtFree(biasHIReverseDeviceAddr);
-  aclrtFree(biasHHReverseDeviceAddr);
-  aclrtFree(outDeviceAddr);
-  aclrtFree(outHDeviceAddr);
-  aclrtFree(outCDeviceAddr);
+    // 7. 释放device资源
+    aclrtFree(selfDeviceAddr);
+    aclrtFree(weightHIDeviceAddr);
+    aclrtFree(weightHHDeviceAddr);
+    aclrtFree(initHDeviceAddr);
+    aclrtFree(initCDeviceAddr);
+    aclrtFree(biasHIDeviceAddr);
+    aclrtFree(biasHHDeviceAddr);
+    aclrtFree(weightHIReverseDeviceAddr);
+    aclrtFree(weightHHReverseDeviceAddr);
+    aclrtFree(biasHIReverseDeviceAddr);
+    aclrtFree(biasHHReverseDeviceAddr);
+    aclrtFree(outDeviceAddr);
+    aclrtFree(outHDeviceAddr);
+    aclrtFree(outCDeviceAddr);
 
-  if (workspaceSize > 0) {
-    aclrtFree(workspaceAddr);
-  }
-  aclrtDestroyStream(stream);
-  aclrtResetDevice(deviceId);
-  aclFinalize();
+    if (workspaceSize > 0) {
+        aclrtFree(workspaceAddr);
+    }
+    aclrtDestroyStream(stream);
+    aclrtResetDevice(deviceId);
+    aclFinalize();
 
-  return 0;
+    return 0;
 }
 ```

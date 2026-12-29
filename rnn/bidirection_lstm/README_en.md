@@ -63,77 +63,77 @@ English | [简体中文](./README.md)
       <td>ND</td>
     </tr>
       <tr>
-      <td>initH</td>
+      <td>init_h</td>
       <td>Input</td>
       <td>Initialized hidden state, which is h in the formula.</td>
       <td>FLOAT16</td>
       <td>ND</td>
     </tr>
       <tr>
-      <td>initC</td>
+      <td>init_c</td>
       <td>Input</td>
       <td>Initialized cell state, which is c in the formula.</td>
       <td>FLOAT16</td>
       <td>ND</td>
     </tr>
       <tr>
-      <td>wIh</td>
+      <td>w_ih</td>
       <td>Input</td>
       <td>input-hidden weight, which is W in the formula.</td>
       <td>FLOAT16</td>
       <td>ND</td>
     </tr>
       <tr>
-      <td>wHh</td>
+      <td>w_hh</td>
       <td>Input</td>
       <td>hidden-hidden weight, which is W in the formula.</td>
       <td>FLOAT16</td>
       <td>ND</td>
     </tr>
       <tr>
-      <td>bIhOptional</td>
+      <td>b_ih</td>
       <td>Input</td>
       <td>input-hidden bias, which is b in the formula.</td>
       <td>FLOAT16</td>
       <td>ND</td>
     </tr>
        <tr>
-      <td>bHhOptional</td>
+      <td>b_hh</td>
       <td>Input</td>
       <td>hidden-hidden bias, which is b in the formula.</td>
       <td>FLOAT16</td>
       <td>ND</td>
     </tr>
        <tr>
-      <td>wIhReverseOptional</td>
+      <td>w_ih_reverse</td>
       <td>Input</td>
       <td>Reverse input-hidden weight, which is W in the formula.</td>
       <td>FLOAT16</td>
       <td>ND</td>
     </tr>
       <tr>
-      <td>wHhReverseOptional</td>
+      <td>w_hh_reverse</td>
       <td>Input</td>
       <td>Reverse hidden-hidden weight, which is W in the formula.</td>
       <td>FLOAT16</td>
       <td>ND</td>
     </tr>
        <tr>
-      <td>bIhReverseOptional</td>
+      <td>b_ih_reverse</td>
       <td>Input</td>
       <td>Reverse input-hidden bias, which is b in the formula.</td>
       <td>FLOAT16</td>
       <td>ND</td>
     </tr>
        <tr>
-      <td>bHhReverseOptional</td>
+      <td>b_hh_reverse</td>
       <td>Input</td>
       <td>Reverse hidden-hidden bias, which is b in the formula.</td>
       <td>FLOAT16</td>
       <td>ND</td>
     </tr>
       <tr>
-      <td>numLayers</td>
+      <td>num_layers</td>
       <td>Attribute</td>
       <td>Represents the number of LSTM layers. Currently only 1 is supported.</td>
       <td>INT</td>
@@ -147,7 +147,7 @@ English | [简体中文](./README.md)
       <td>-</td>
     </tr>
       <tr>
-      <td>batchFirst</td>
+      <td>batch_first</td>
       <td>Attribute</td>
       <td>Represents whether the batch is the first dimension. Currently only false is supported.</td>
       <td>BOOL</td>
@@ -161,21 +161,21 @@ English | [简体中文](./README.md)
       <td>-</td>
     </tr>
        <tr>
-      <td>yOut</td>
+      <td>y</td>
       <td>Output</td>
       <td>Output vector of the LSTM cell.</td>
       <td>FLOAT16</td>
       <td>ND</td>
     </tr>
        <tr>
-      <td>outputHOut</td>
+      <td>output_h</td>
       <td>Output</td>
       <td>Final hidden state, which is h in the formula.</td>
       <td>FLOAT16</td>
       <td>ND</td>
     </tr>
        <tr>
-      <td>outputCOut</td>
+      <td>output_c</td>
       <td>Output</td>
       <td>Final cell state, which is c in the formula.</td>
       <td>FLOAT16</td>
