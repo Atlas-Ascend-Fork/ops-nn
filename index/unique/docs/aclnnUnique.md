@@ -173,9 +173,12 @@ aclnnStatus aclnnUnique(
       <td>传入的self或valueOut或inverseOut是空指针时。</td>
     </tr>
     <tr>
-      <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="3">161002</td>
+      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="4">161002</td>
       <td>self的数据类型不在支持的范围之内，或valueOut的数据类型与self不一致。</td>
+    </tr>
+    <tr>
+      <td>self的数据维度大于8。</td>
     </tr>
     <tr>
       <td>returnInverse为True，且inverseOut与self shape不一致。</td>
