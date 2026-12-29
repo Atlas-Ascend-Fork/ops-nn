@@ -22,10 +22,13 @@ extern "C" {
  * 功能描述：对两个输入张量列表按alpha系数相加后输出。
  * 计算公式：out_{i}=x1_{i}+alpha*x2_{i}
  * @domain aclnnop_math
- * @param [in]   x1              输入Tensor，数据类型支持FLOAT，FLOAT16，INT32，BFLOAT16。数据格式支持ND。
- * @param [in]   x2              输入Tensor，数据类型支持FLOAT，FLOAT16，INT32，BFLOAT16。数据格式支持ND。
- * @param [in]   alpha           输入Scalar Tensor，数据类型支持FLOAT，FLOAT16，INT32。数据格式支持ND。
- * @param [in]   out             输出Tensor，数据类型支持FLOAT，FLOAT16，INT32，BFLOAT16。数据格式支持ND。
+ * @param [in]   x1              输入张量列表，数据格式为ND。
+ *                               支持FLOAT、FLOAT16、BFLOAT16、INT32、INT16、INT8、UINT8。
+ *                               Ascend 350、Ascend 950PR&950DT、Ascend 960DT和Ascend 960PR系列产品还支持INT64。
+ * @param [in]   x2              输入张量列表，数据类型和各张量的形状与x1一致。
+ * @param [in]   alpha           单元素张量，支持FLOAT、FLOAT16、INT32、INT64。
+ *                               当x1为INT64时，alpha支持INT32和INT64，按INT64参与计算。
+ * @param [in]   out             输出张量列表，数据类型和各张量的形状与x1一致。
  * @param [out]  workspaceSize   返回用户需要在npu device侧申请的workspace大小。
  * @param [out]  executor        返回op执行器，包含了算子计算流程。
  * @return       aclnnStatus     返回状态码

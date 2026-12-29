@@ -24,15 +24,15 @@ namespace ge {
  * Three inputs:
  * @li x1: A tensor list containing multiple tensors
  * @li x2: Another tensor list containing multiple tensors
- * @li alpha: The elements in x2 should perform multipy with alpha which is a scalar
+ * @li alpha: A single-element tensor. For INT64 inputs, INT32 and INT64 coefficients are evaluated in INT64.
  * @par Outputs:
- * @li y: A tensor list which store the tensors whose value are add by the scalars in scalar list
+ * @li y: A tensor list with y[i] = x1[i] + alpha * x2[i].
  */
 REG_OP(ForeachAddList)
-    .DYNAMIC_INPUT(x1, TensorType({DT_FLOAT, DT_FLOAT16, DT_INT32, DT_BF16, DT_INT16, DT_INT8, DT_UINT8}))
-    .DYNAMIC_INPUT(x2, TensorType({DT_FLOAT, DT_FLOAT16, DT_INT32, DT_BF16, DT_INT16, DT_INT8, DT_UINT8}))
-    .INPUT(alpha, TensorType({DT_FLOAT, DT_FLOAT16, DT_INT32}))
-    .DYNAMIC_OUTPUT(y, TensorType({DT_FLOAT, DT_FLOAT16, DT_INT32, DT_BF16, DT_INT16, DT_INT8, DT_UINT8}))
+    .DYNAMIC_INPUT(x1, TensorType({DT_FLOAT, DT_FLOAT16, DT_INT32, DT_BF16, DT_INT16, DT_INT8, DT_UINT8, DT_INT64}))
+    .DYNAMIC_INPUT(x2, TensorType({DT_FLOAT, DT_FLOAT16, DT_INT32, DT_BF16, DT_INT16, DT_INT8, DT_UINT8, DT_INT64}))
+    .INPUT(alpha, TensorType({DT_FLOAT, DT_FLOAT16, DT_INT32, DT_INT64}))
+    .DYNAMIC_OUTPUT(y, TensorType({DT_FLOAT, DT_FLOAT16, DT_INT32, DT_BF16, DT_INT16, DT_INT8, DT_UINT8, DT_INT64}))
     .OP_END_FACTORY_REG(ForeachAddList)
 } // namespace ge
 #endif // OPS_OP_PROTO_INC_foreach_add_list_H_

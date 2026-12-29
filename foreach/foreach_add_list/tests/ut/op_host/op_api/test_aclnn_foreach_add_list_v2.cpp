@@ -16,6 +16,7 @@
 
 #include "op_api_ut_common/tensor_desc.h"
 #include "op_api_ut_common/scalar_desc.h"
+#include "opdev/platform.h"
 #include "op_api_ut_common/op_api_ut.h"
 
 using namespace std;
@@ -246,4 +247,16 @@ TEST_F(l2_foreach_add_list_v2_test, ascend910B2_foreach_add_list_v2_test_empty_t
     uint64_t workspaceSize = 0;
     aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
     EXPECT_EQ(getWorkspaceResult, ACL_SUCCESS);
+}
+
+TEST_F(l2_foreach_add_list_v2_test, ascend950_int64_with_int32_alpha)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    auto x1 = TensorListDesc({TensorDesc({33}, ACL_INT64, ACL_FORMAT_ND)});
+    auto x2 = TensorListDesc({TensorDesc({33}, ACL_INT64, ACL_FORMAT_ND)});
+    auto alpha = ScalarDesc(int32_t{-3});
+    auto out = TensorListDesc({TensorDesc({33}, ACL_INT64, ACL_FORMAT_ND)});
+    auto ut = OP_API_UT(aclnnForeachAddListV2, INPUT(x1, x2, alpha), OUTPUT(out));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
 }

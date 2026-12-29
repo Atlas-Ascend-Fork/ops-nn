@@ -4,8 +4,11 @@
 
 ## Applicable Products
 
+<!-- npu="960" id9 -->
+- <term>Ascend 960DT products</term> and <term>Ascend 960PR products</term>: Supported
+<!-- end id9 -->
 <!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT products</term>: Supported
+- <term>Ascend 950PR&950DT products</term> and <term>Ascend 350 products</term>: Supported
 <!-- end id1 -->
 <!-- npu="A3" id2 -->
 - <term>Atlas A3 products</term>: Supported
@@ -91,7 +94,7 @@ aclnnStatus aclnnForeachAddList(
       <td>Input</td>
       <td>Represents the first input tensor list of the addition operation. It is `x1` in the corresponding formula.</td>
       <td><ul><li>Supports empty tensors.</li><li>All tensors in this parameter must have the same data type.</li></ul></td>
-      <td>FLOAT32, FLOAT16, BFLOAT16, INT32, INT16, INT8, UINT8</td>
+      <td>FLOAT32, FLOAT16, BFLOAT16, INT32, INT16, INT8, UINT8, INT64</td>
       <td>ND</td>
       <td>0-8</td>
       <td>√</td>
@@ -101,7 +104,7 @@ aclnnStatus aclnnForeachAddList(
       <td>Input</td>
       <td>Represents the second input tensor list of the addition operation. It is `x2` in the corresponding formula.</td>
       <td><ul><li>Supports empty tensors.</li><li>All tensors in this parameter have the same data type.</li><li>The data type, data format, and shape are the same as those of input `x1`.</li></ul></td>
-      <td>FLOAT32, FLOAT16, BFLOAT16, INT32, INT16, INT8, UINT8</td>
+      <td>FLOAT32, FLOAT16, BFLOAT16, INT32, INT16, INT8, UINT8, INT64</td>
       <td>ND</td>
       <td>0-8</td>
       <td>√</td>
@@ -110,8 +113,8 @@ aclnnStatus aclnnForeachAddList(
       <td>alpha (aclTensor*)</td>
       <td>Input</td>
       <td>Represents the coefficient of the second input in the addition operation. Corresponds to `alpha` in the formula.</td>
-      <td><ul><li>Empty tensors are not supported.</li><li>Contains one element.</li><li>The data type has a specific correspondence with the data type of input `x1`:<ul><li>If the data type of `x1` is FLOAT32, FLOAT16, or INT32, the data type is the same as that of `x1`.</li><li>If the data type of `x1` is BFLOAT16, the data type supports FLOAT32. If the data type of `x1` is INT16, INT8, or UINT8, the data type supports INT32.</li></ul></li></ul></td>
-      <td>FLOAT32, FLOAT16, INT32</td>
+      <td><ul><li>Empty tensors are not supported.</li><li>Contains exactly one element.</li><li>For FLOAT32, FLOAT16, and INT32 inputs, the data type matches `x1`.</li><li>For BFLOAT16 inputs, use FLOAT32.</li><li>For INT16, INT8, and UINT8 inputs, use INT32.</li><li>For INT64 inputs, use INT32 or INT64.</li></ul></td>
+      <td>FLOAT32, FLOAT16, INT32, INT64</td>
       <td>ND</td>
       <td>0-8</td>
       <td>√</td>
@@ -121,7 +124,7 @@ aclnnStatus aclnnForeachAddList(
       <td>Output</td>
       <td>Output tensor list that represents the addition operation. It corresponds to `y` in the formula.</td>
       <td><ul><li>Supports empty tensors.</li><li>All tensors in this parameter have the same data type.</li><li>The data type and data format are the same as those of input parameter `x1`, and the shape is the same as that of input parameter `x1`.</li></ul></td>
-      <td>FLOAT32, FLOAT16, BFLOAT16, INT32, INT16, INT8, UINT8</td>
+      <td>FLOAT32, FLOAT16, BFLOAT16, INT32, INT16, INT8, UINT8, INT64</td>
       <td>ND</td>
       <td>0-8</td>
       <td>√</td>
@@ -148,6 +151,14 @@ aclnnStatus aclnnForeachAddList(
     </tr>
   </tbody>
   </table>
+
+  <!-- npu="A3,910b" id7 -->
+  - <term>Atlas A2 products</term> and <term>Atlas A3 products</term>: `x1`, `x2`, `alpha`, and `out` do not support INT64.
+  <!-- end id7 -->
+
+  <!-- npu="950" id8 -->
+  - <term>Ascend 350 products</term>, <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>, and <term>Ascend 960PR products</term>: Only `x1`, `x2`, and `out` support INT64. For INT64 inputs, `alpha` can be INT32 or INT64. The operator sign-extends INT32 values to INT64 before computation.
+  <!-- end id8 -->
 
 - **Return Value**
 
@@ -245,6 +256,9 @@ aclnnStatus aclnnForeachAddList(
 - The maximum number of tensors supported by input parameters `x1`, `x2`, and output `out` is 256 each.
 - Deterministic computation:
   - aclnnForeachAddList defaults to a deterministic implementation.
+- `x1`, `x2`, and `out` must have the same length. If all three lists are empty, the API returns success without performing any computation.
+- The lists cannot contain null tensor pointers.
+- On INT64 overflow, the result wraps modulo 2^64 and is interpreted as a signed 64-bit integer.
 
 ## Example
 

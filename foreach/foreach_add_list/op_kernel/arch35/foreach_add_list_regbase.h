@@ -13,7 +13,7 @@
  * \brief Register-only compute policy for ForeachAddList on Ascend950.
  *        Computes y = x1 + alpha * x2 for each tensor in the list.
  *        FP16/BF16 promote to FP32 registers (mirrors the SIMT cast paths);
- *        FP32 uses native Axpy; INT32 uses Duplicate+Mul+Add.
+ *        FP32 and INT64 use Reg::Axpy. INT32 uses Duplicate+Mul+Add.
  */
 
 #ifndef FOREACH_ADD_LIST_REGBASE_H
@@ -76,6 +76,7 @@ __simd_callee__ inline void AddListApply(Reg::RegTensor<CalcT, Reg::RegTraitNumO
         Reg::Mul(x2Reg, x2Reg, scalarReg, mask);
         Reg::Add(x1Reg, x1Reg, x2Reg, mask);
     } else {
+        // Pass INT64 operands directly to Axpy to preserve all integer bits.
         Reg::Axpy(x1Reg, x2Reg, scalar, mask);
     }
 }
@@ -109,6 +110,8 @@ __simd_vf__ inline void AddListNativeVF(__ubuf__ T* x1Addr, __ubuf__ T* x2Addr, 
                                         uint32_t dataCount, uint16_t repeatTimes)
 {
     constexpr uint32_t VL = VECTOR_REG_WIDTH / sizeof(T);
+    constexpr auto storeDist = IsSameType<T, int64_t>::value ? Reg::StoreDist::DIST_NORM :
+                                                               Reg::StoreDist::DIST_NORM_B32;
     uint32_t remain = static_cast<uint32_t>(dataCount);
     Reg::MaskReg mask;
     Reg::RegTensor<T, Reg::RegTraitNumOne> x1Reg;
@@ -118,7 +121,7 @@ __simd_vf__ inline void AddListNativeVF(__ubuf__ T* x1Addr, __ubuf__ T* x2Addr, 
         Reg::LoadAlign<T, Reg::LoadDist::DIST_NORM>(x1Reg, x1Addr + repeatIdx * VL);
         Reg::LoadAlign<T, Reg::LoadDist::DIST_NORM>(x2Reg, x2Addr + repeatIdx * VL);
         AddListApply<T>(x1Reg, x2Reg, scalarValue, mask);
-        Reg::StoreAlign<T, Reg::StoreDist::DIST_NORM_B32>(outputAddr + repeatIdx * VL, x1Reg, mask);
+        Reg::StoreAlign<T, storeDist>(outputAddr + repeatIdx * VL, x1Reg, mask);
     }
 }
 
@@ -202,6 +205,7 @@ __simd_vf__ inline void AddListInt8PromoteVF(__ubuf__ T* x1Addr, __ubuf__ T* x2A
 template <typename T, typename ScalarT>
 struct AddListPolicy {
     static constexpr bool kUsesExtraUb = false;
+    static constexpr bool kScalarBatchEnabled = true;
 
     __aicore__ static inline void Run(LocalTensor<T>* inputs, LocalTensor<T> output, ScalarT scalar, uint32_t dataCount)
     {
@@ -224,7 +228,8 @@ struct AddListPolicy {
         } else {
             constexpr uint32_t VL = VECTOR_REG_WIDTH / sizeof(T);
             uint16_t repeatTimes = static_cast<uint16_t>(CeilDivision(dataCount, VL));
-            asc_vf_call<AddListNativeVF<T>>(x1Addr, x2Addr, outputAddr, scalar, dataCount, repeatTimes);
+            // Sign-extend an INT32 alpha before passing it to the INT64 vector function.
+            asc_vf_call<AddListNativeVF<T>>(x1Addr, x2Addr, outputAddr, static_cast<T>(scalar), dataCount, repeatTimes);
         }
     }
 };

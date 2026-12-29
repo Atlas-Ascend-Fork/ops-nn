@@ -2,8 +2,11 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id9 -->
+- <term>Ascend 960DT系列产品</term>、<term>Ascend 960PR系列产品</term>：支持
+<!-- end id9 -->
 <!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT系列产品</term>：支持
+- <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 350系列产品</term>：支持
 <!-- end id1 -->
 <!-- npu="A3" id2 -->
 - <term>Atlas A3系列产品</term>：支持
@@ -89,7 +92,7 @@ aclnnStatus aclnnForeachAddList(
       <td>输入</td>
       <td>表示加法运算的第一个输入张量列表。对应公式中的`x1`。</td>
       <td><ul><li>支持空Tensor。</li><li>该参数中所有Tensor的数据类型保持一致。</li></ul></td>
-      <td>FLOAT32、FLOAT16、BFLOAT16、INT32、INT16、INT8、UINT8</td>
+      <td>FLOAT32、FLOAT16、BFLOAT16、INT32、INT16、INT8、UINT8、INT64</td>
       <td>ND</td>
       <td>0-8</td>
       <td>√</td>
@@ -99,7 +102,7 @@ aclnnStatus aclnnForeachAddList(
       <td>输入</td>
       <td>表示加法运算的第二个输入张量列表。对应公式中的`x2`。</td>
       <td><ul><li>支持空Tensor。</li><li>该参数中所有Tensor的数据类型保持一致。</li><li>数据类型、数据格式和shape与入参`x1`一致。</li></ul></td>
-      <td>FLOAT32、FLOAT16、BFLOAT16、INT32、INT16、INT8、UINT8</td>
+      <td>FLOAT32、FLOAT16、BFLOAT16、INT32、INT16、INT8、UINT8、INT64</td>
       <td>ND</td>
       <td>0-8</td>
       <td>√</td>
@@ -108,8 +111,8 @@ aclnnStatus aclnnForeachAddList(
       <td>alpha（aclTensor*）</td>
       <td>输入</td>
       <td>表示加法运算中第二个输入的系数。对应公式中的`alpha`。</td>
-      <td><ul><li>不支持空Tensor。</li><li>元素个数为1。</li><li>数据类型与入参`x1`的数据类型具有一定对应关系：<ul><li>当`x1`的数据类型为FLOAT32、FLOAT16、INT32时，数据类型与`x1`的数据类型保持一致。</li><li>当`x1`的数据类型为BFLOAT16时，数据类型支持FLOAT32。当`x1`的数据类型为INT16、INT8、UINT8时，数据类型支持INT32。</li></ul></li></ul></td>
-      <td>FLOAT32、FLOAT16、INT32</td>
+      <td><ul><li>不支持空Tensor。</li><li>元素个数为1。</li><li>当`x1`为FLOAT32、FLOAT16、INT32时，`alpha`与`x1`的数据类型一致。</li><li>当`x1`为BFLOAT16时，`alpha`为FLOAT32。</li><li>当`x1`为INT16、INT8、UINT8时，`alpha`为INT32。</li><li>当`x1`为INT64时，`alpha`支持INT32、INT64。</li></ul></td>
+      <td>FLOAT32、FLOAT16、INT32、INT64</td>
       <td>ND</td>
       <td>0-8</td>
       <td>√</td>
@@ -119,7 +122,7 @@ aclnnStatus aclnnForeachAddList(
       <td>输出</td>
       <td>表示加法运算的输出张量列表。对应公式中的`y`。</td>
       <td><ul><li>支持空Tensor。</li><li>该参数中所有Tensor的数据类型保持一致。</li><li>数据类型和数据格式与入参`x1`的数据类型和数据格式一致，shape与入参`x1`一致。</li></ul></td>
-      <td>FLOAT32、FLOAT16、BFLOAT16、INT32、INT16、INT8、UINT8</td>
+      <td>FLOAT32、FLOAT16、BFLOAT16、INT32、INT16、INT8、UINT8、INT64</td>
       <td>ND</td>
       <td>0-8</td>
       <td>√</td>
@@ -146,6 +149,14 @@ aclnnStatus aclnnForeachAddList(
     </tr>
   </tbody>
   </table>
+
+  <!-- npu="A3,910b" id7 -->
+  - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：`x1`、`x2`、`alpha`和`out`均不支持INT64。
+  <!-- end id7 -->
+
+  <!-- npu="950" id8 -->
+  - <term>Ascend 350系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>、<term>Ascend 960PR系列产品</term>：仅`x1`、`x2`和`out`支持INT64。当`x1`为INT64时，`alpha`支持INT32和INT64。计算前将INT32的`alpha`符号扩展为INT64。
+  <!-- end id8 -->
 
 - **返回值**
 
@@ -246,6 +257,9 @@ aclnnStatus aclnnForeachAddList(
 - 入参`x1`、`x2`和出参`out`支持包含的最大Tensor个数均为256。
 - 确定性计算：
   - aclnnForeachAddList默认确定性实现。
+- `x1`、`x2`和`out`三个TensorList的长度必须一致。三个列表均为空时，接口直接返回成功，不执行计算。
+- 列表中的Tensor指针不能为nullptr。
+- INT64运算溢出时，计算结果按64位二进制补码回绕。
 
 ## 调用示例
 

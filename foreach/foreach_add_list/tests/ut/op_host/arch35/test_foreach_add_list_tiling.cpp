@@ -9,6 +9,7 @@
  */
 
 #include <iostream>
+#include <utility>
 #include <gtest/gtest.h>
 #include "log/log.h"
 #include "kernel_run_context_facker.h"
@@ -94,6 +95,13 @@ TEST_F(ForeachAddListTilingArch35, test_tiling_float16_float_alpha_arch35)
 
 TEST_F(ForeachAddListTilingArch35, test_tiling_int32_arch35) { DoCase({32, 4}, ge::DT_INT32, ge::DT_INT32, 0); }
 
+TEST_F(ForeachAddListTilingArch35, test_tiling_int64_arch35) { DoCase({33, 5}, ge::DT_INT64, ge::DT_INT64, 0); }
+
+TEST_F(ForeachAddListTilingArch35, test_tiling_int64_int32_alpha_arch35)
+{
+    DoCase({33, 5}, ge::DT_INT64, ge::DT_INT32, 0);
+}
+
 TEST_F(ForeachAddListTilingArch35, test_tiling_bfloat16_arch35) { DoCase({32, 4}, ge::DT_BF16, ge::DT_FLOAT, 0); }
 
 TEST_F(ForeachAddListTilingArch35, test_tiling_int16_arch35) { DoCase({32, 4}, ge::DT_INT16, ge::DT_INT32, 0); }
@@ -177,15 +185,17 @@ TEST_F(ForeachAddListTilingArch35, alpha_dtype_mismatch_reports_single_formal_er
     ASSERT_EQ(error_message::ErrMgrInit(error_message::ErrorMessageMode::INTERNAL_MODE), 0);
     (void)error_message::GetErrMgrRawErrorMessages();
     gert::StorageShape alphaShape = {{1}, {1}};
-    // x1 is FLOAT (expected alpha FLOAT) but alpha is INT32
-    EXPECT_EQ(RunAddListAlphaCase(ge::DT_FLOAT, ge::DT_INT32, alphaShape), ge::GRAPH_FAILED);
-    ExpectSingleRawError("EZ0020",
-                         {{"param_name", "alpha"},
-                          {"op_name", "ForeachAddList"},
-                          {"incorrect_dtype", ge::TypeUtils::DataTypeToSerialString(ge::DT_INT32)},
-                          {"reason", "the dtype of alpha must follow the scalar mapping of x1 dtype: the same as x1 "
-                                     "for FLOAT/FLOAT16/INT32, FLOAT when x1 is BF16, and INT32 when x1 is "
-                                     "INT16/INT8/UINT8"}});
+    const std::pair<ge::DataType, ge::DataType> invalidPairs[] = {
+        {ge::DT_FLOAT, ge::DT_INT32}, {ge::DT_INT64, ge::DT_FLOAT}, {ge::DT_INT32, ge::DT_INT64}};
+    for (const auto& [xDtype, alphaDtype] : invalidPairs) {
+        EXPECT_EQ(RunAddListAlphaCase(xDtype, alphaDtype, alphaShape), ge::GRAPH_FAILED);
+        ExpectSingleRawError(
+            "EZ0020", {{"param_name", "alpha"},
+                       {"op_name", "ForeachAddList"},
+                       {"incorrect_dtype", ge::TypeUtils::DataTypeToSerialString(alphaDtype)},
+                       {"reason", "the dtype of alpha must be FLOAT for FLOAT/BF16 x1, FLOAT16 or FLOAT for FLOAT16 "
+                                  "x1, INT32 or INT64 for INT64 x1, and INT32 for other integer inputs"}});
+    }
 }
 
 TEST_F(ForeachAddListTilingArch35, alpha_not_one_element_reports_single_formal_error)

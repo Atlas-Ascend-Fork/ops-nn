@@ -22,14 +22,14 @@ struct ForeachAddListCompileInfo {};
 static bool IsForeachAddListDtype(ge::DataType dtype)
 {
     return ForeachFlatRegbaseValidation::IsFloatFamily(dtype) || dtype == ge::DT_INT32 || dtype == ge::DT_INT16 ||
-           dtype == ge::DT_INT8 || dtype == ge::DT_UINT8;
+           dtype == ge::DT_INT8 || dtype == ge::DT_UINT8 || dtype == ge::DT_INT64;
 }
 
-// alpha scalar tensor dtype follows DtypeScalarToTensor2:
-// fp16->fp16 or fp32 (RegBase supports a FLOAT alpha for FP16 x1), fp32->fp32,
-// int32->int32, bf16->fp32, int16/int8/uint8->int32
 static bool IsExpectedAlphaDtype(ge::DataType dtype, ge::DataType alphaDtype)
 {
+    if (dtype == ge::DT_INT64) {
+        return alphaDtype == ge::DT_INT32 || alphaDtype == ge::DT_INT64;
+    }
     if (dtype == ge::DT_BF16) {
         return alphaDtype == ge::DT_FLOAT;
     }
@@ -58,8 +58,8 @@ static ge::graphStatus ValidateForeachAddList(gert::TilingContext* context)
     if (!IsExpectedAlphaDtype(xDesc->GetDataType(), alphaDesc->GetDataType())) {
         OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
             context->GetNodeName(), "alpha", Ops::Base::ToString(alphaDesc->GetDataType()).c_str(),
-            "the dtype of alpha must follow the scalar mapping of x1 dtype: the same as x1 for "
-            "FLOAT/FLOAT16/INT32, FLOAT when x1 is BF16, and INT32 when x1 is INT16/INT8/UINT8");
+            "the dtype of alpha must be FLOAT for FLOAT/BF16 x1, FLOAT16 or FLOAT for FLOAT16 x1, "
+            "INT32 or INT64 for INT64 x1, and INT32 for other integer inputs");
         return ge::GRAPH_FAILED;
     }
 

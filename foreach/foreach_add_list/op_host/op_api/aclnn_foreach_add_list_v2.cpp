@@ -96,8 +96,14 @@ static inline bool ForeachAddListV2CheckFormat(const aclTensorList* self, const 
 
 static const std::initializer_list<DataType>& ForeachAddListV2GetDtypeSupportList()
 {
+    static const std::initializer_list<DataType> regbaseTypes = {
+        DataType::DT_FLOAT, DataType::DT_FLOAT16, DataType::DT_INT32, DataType::DT_BF16,
+        DataType::DT_INT16, DataType::DT_INT8,    DataType::DT_UINT8, DataType::DT_INT64};
     auto curArch = GetCurrentPlatformInfo().GetCurNpuArch();
-    if (curArch == Ops::Base::DAV_2201 || Ops::NN::AclnnUtil::IsRegbase(curArch)) {
+    if (Ops::NN::AclnnUtil::IsRegbase(curArch)) {
+        return regbaseTypes;
+    }
+    if (curArch == Ops::Base::DAV_2201) {
         return FOREACH_ADD_LIST_V2_ASCEND910BC_TENSOR_DTYPE_DTYPE_SUPPORT_LIST;
     } else {
         const std::string reason = (("support for " +
@@ -138,7 +144,7 @@ static inline bool ForeachAddListV2CheckDtypeValid(const aclTensorList* self, co
             OP_CHECK_DTYPE_NOT_SUPPORT(scalar, FOREACH_ADD_LIST_FLOAT16_SUPPORT_LIST, return false);
         }
     } else if (selfDtyte == DataType::DT_INT32 || selfDtyte == DataType::DT_INT16 || selfDtyte == DataType::DT_INT8 ||
-               selfDtyte == DataType::DT_UINT8) {
+               selfDtyte == DataType::DT_UINT8 || selfDtyte == DataType::DT_INT64) {
         OP_CHECK_DTYPE_NOT_SUPPORT(scalar, FOREACH_ADD_LIST_INT_SUPPORT_LIST, return false);
     }
 
@@ -258,7 +264,7 @@ static aclnnStatus ExecForeachAddListV2GetWorkspaceSize(const aclTensorList* x1,
     auto contiguousOut = ForeachMakeContiguousTensorList(out, uniqueExecutor.get());
     CHECK_RET(contiguousOut != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
-    // sclar to tensor
+    // Convert the scalar to the alpha tensor type registered for the input.
     const aclTensor* otherTensor;
     if ((*x1)[0]->GetDataType() == DataType::DT_BF16) {
         otherTensor = uniqueExecutor.get()->ConvertToTensor(scalar, DataType::DT_FLOAT);
@@ -271,6 +277,7 @@ static aclnnStatus ExecForeachAddListV2GetWorkspaceSize(const aclTensorList* x1,
     } else {
         otherTensor = uniqueExecutor.get()->ConvertToTensor(scalar, (*x1)[0]->GetDataType());
     }
+    CHECK_RET(otherTensor != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
     // 调用l0算子ForeachAddListV2进行计算，输出到连续buffer
     auto result = l0op::ForeachAddListV2(contiguousTensorsX1, contiguousTensorsX2, otherTensor, contiguousOut,

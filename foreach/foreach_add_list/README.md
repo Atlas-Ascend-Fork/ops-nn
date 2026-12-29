@@ -5,6 +5,9 @@
 |产品             |  是否支持  |
 |:-------------------------|:----------:|
 |  <term>Ascend 950PR&950DT系列产品</term>   |     √    |
+|  <term>Ascend 960DT系列产品</term>   |     √    |
+|  <term>Ascend 960PR系列产品</term>   |     √    |
+|  <term>Ascend 350系列产品</term>   |     √    |
 |  <term>Atlas A3系列产品</term>   |     √    |
 |  <term>Atlas A2系列产品</term>     |     √    |
 |  <term>Atlas 200I/500 A2推理产品</term>    |     ×    |
@@ -50,37 +53,38 @@
       <td>x1</td>
       <td>输入</td>
       <td>表示加法运算的第一个输入张量列表，对应公式中的`x1`。该参数中所有Tensor的数据类型保持一致。</td>
-      <td>FLOAT32、FLOAT16、INT32、BFLOAT16、INT16、INT8、UINT8</td>
+      <td>FLOAT32、FLOAT16、INT32、BFLOAT16、INT16、INT8、UINT8、INT64</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>x2</td>
       <td>输入</td>
       <td>表示加法运算的第二个输入张量列表，对应公式中的`x2`。数据类型、数据格式和shape与入参`x1`的数据类型、数据格式和shape一致，该参数中所有Tensor的数据类型保持一致。</td>
-      <td>FLOAT32、FLOAT16、INT32、BFLOAT16、INT16、INT8、UINT8</td>
+      <td>FLOAT32、FLOAT16、INT32、BFLOAT16、INT16、INT8、UINT8、INT64</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>alpha</td>
       <td>输入</td>
-      <td>表示加法运算中第二个输入的系数，对应公式中的`alpha`。元素个数为1。数据类型与入参`x1`的数据类型具有一定对应关系：当`x1`的数据类型为FLOAT32、FLOAT16、INT32时，数据类型与`x1`的数据类型保持一致；当`x1`的数据类型为BFLOAT16时，数据类型支持FLOAT32。当`x1`的数据类型为INT16、INT8、UINT8时，数据类型支持INT32。</td>
-      <td>FLOAT32、FLOAT16、INT32</td>
+      <td>表示`x2`的系数`alpha`，元素个数为1。当`x1`为FLOAT32、FLOAT16、INT32时，`alpha`与`x1`的数据类型一致。当`x1`为BFLOAT16时，`alpha`为FLOAT32。当`x1`为INT16、INT8、UINT8时，`alpha`为INT32。</td>
+      <td>FLOAT32、FLOAT16、INT32、INT64</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>y</td>
       <td>输出</td>
-      <td>表示加法运算的输出张量列表，对应公式中的`y`。数据类型和数据格式与入参`x1`的数据类型和数据格式一致，shape size大于等于入参`x1`的shape size。该参数中所有Tensor的数据类型保持一致。</td>
-      <td>FLOAT32、FLOAT16、INT32、BFLOAT16、INT16、INT8、UINT8</td>
+      <td>表示加法运算的输出张量列表，对应公式中的`y`。数据类型、数据格式和各Tensor的shape与入参`x1`一致。该参数中所有Tensor的数据类型保持一致。</td>
+      <td>FLOAT32、FLOAT16、INT32、BFLOAT16、INT16、INT8、UINT8、INT64</td>
       <td>ND</td>
     </tr>
   </tbody></table>
 
+- <term>Ascend 350系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>、<term>Ascend 960PR系列产品</term>的`x1`、`x2`和`y`支持INT64。当`x1`为INT64时，`alpha`支持INT32和INT64。计算前将INT32的`alpha`符号扩展为INT64。
 - <term>Kirin X90处理器系列产品</term>、<term>Kirin 9030处理器系列产品</term>：不支持BFLOAT16、INT16、INT8、UINT8。
 
 ## 约束说明
 
-- 输出不支持非连续Tensor。
+- 图模式下输出需为连续Tensor。
 - 入参`x1`、`x2`和出参`out`支持包含的最大Tensor个数均为256。
 
 ## 调用说明

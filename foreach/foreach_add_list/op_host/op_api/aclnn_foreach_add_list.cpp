@@ -35,19 +35,24 @@ static const std::initializer_list<DataType> ASCEND910BC_TENSOR_DTYPE_DTYPE_SUPP
     DataType::DT_FLOAT, DataType::DT_FLOAT16, DataType::DT_INT32, DataType::DT_BF16,
     DataType::DT_INT16, DataType::DT_INT8,    DataType::DT_UINT8};
 
-// alpha为aclTensor直接透传给kernel（无dtype转换通道），其合法dtype须与OpDef注册的
-// scalar_tensor_dtype_list一致（F16->F16 / F32->F32 / BF16->F32 / 整型->INT32）。
-// 注：aclScalar语义的{DOUBLE,INT64}宽放行不适用于本接口，透传后会被OpDef原型校验拒绝。
+// V1 forwards the alpha tensor without changing its storage type. Keep these pairs aligned with OpDef.
 static const std::initializer_list<DataType> ALPHA_TENSOR_FLOAT_SUPPORT_LIST = {DataType::DT_FLOAT};
 static const std::initializer_list<DataType> ALPHA_TENSOR_FLOAT16_SUPPORT_LIST = {DataType::DT_FLOAT16};
 static const std::initializer_list<DataType> ALPHA_TENSOR_INT32_SUPPORT_LIST = {DataType::DT_INT32};
+static const std::initializer_list<DataType> ALPHA_TENSOR_INT64_SUPPORT_LIST = {DataType::DT_INT32, DataType::DT_INT64};
 
 static const std::initializer_list<DataType> EMPTY_LIST = {};
 
 static const std::initializer_list<DataType>& GetDtypeSupportList()
 {
+    static const std::initializer_list<DataType> regbaseTypes = {
+        DataType::DT_FLOAT, DataType::DT_FLOAT16, DataType::DT_INT32, DataType::DT_BF16,
+        DataType::DT_INT16, DataType::DT_INT8,    DataType::DT_UINT8, DataType::DT_INT64};
     auto curArch = GetCurrentPlatformInfo().GetCurNpuArch();
-    if (curArch != Ops::Base::DAV_2201 && !Ops::NN::AclnnUtil::IsRegbase(curArch)) {
+    if (Ops::NN::AclnnUtil::IsRegbase(curArch)) {
+        return regbaseTypes;
+    }
+    if (curArch != Ops::Base::DAV_2201) {
         return EMPTY_LIST;
     }
     return ASCEND910BC_TENSOR_DTYPE_DTYPE_SUPPORT_LIST;
@@ -116,6 +121,8 @@ static inline bool CheckDtypeValid(const aclTensorList* x1, const aclTensorList*
         OP_CHECK_DTYPE_NOT_SUPPORT(alpha, ALPHA_TENSOR_FLOAT_SUPPORT_LIST, return false);
     } else if (inputDtype == DataType::DT_FLOAT16) {
         OP_CHECK_DTYPE_NOT_SUPPORT(alpha, ALPHA_TENSOR_FLOAT16_SUPPORT_LIST, return false);
+    } else if (inputDtype == DataType::DT_INT64) {
+        OP_CHECK_DTYPE_NOT_SUPPORT(alpha, ALPHA_TENSOR_INT64_SUPPORT_LIST, return false);
     } else if (inputDtype == DataType::DT_INT32 || inputDtype == DataType::DT_INT16 ||
                inputDtype == DataType::DT_INT8 || inputDtype == DataType::DT_UINT8) {
         OP_CHECK_DTYPE_NOT_SUPPORT(alpha, ALPHA_TENSOR_INT32_SUPPORT_LIST, return false);
