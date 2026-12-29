@@ -51,14 +51,14 @@
 | scale | 输入 | 前向计算的缩放参数。一维张量，长度等于通道数C。 | FLOAT | ND |
 | reserve_space_1 | 输入 | BatchNorm前向保存的中间量，一维张量，长度等于通道数C：训练模式下为x的保存均值，推理模式下为x的运行均值。 | FLOAT | ND |
 | reserve_space_2 | 输入 | BatchNorm前向保存的中间量，一维张量，长度等于通道数C：训练模式下为x的逆标准差，推理模式下为x的运行方差。 | FLOAT | ND |
-| reserve_space_3 | 可选输入 | 前向保留的中间结果，当前不使用、不参与计算。 | FLOAT | ND |
+| reserve_space_3 | 可选输入 | 未使用的占位输入，前向保留的中间结果，当前不参与计算。 | FLOAT | ND |
 | x_backprop | 输出 | 输入x的梯度。shape、数据格式与x相同。 | FLOAT、FLOAT16、BF16 | NCDHW、NCHW、NHWC、NDHWC |
 | scale_backprop | 输出 | scale的梯度。一维张量，长度等于通道数C。 | FLOAT | ND |
 | offset_backprop | 输出 | offset的梯度。一维张量，长度等于通道数C。 | FLOAT | ND |
 | reserve_space_4 | 输出 | 未使用的占位输出（与 TensorFlow FusedBatchNormGradV3 对齐），形状固定为一维零长度 {0}，不含有效数据。 | FLOAT | ND |
 | reserve_space_5 | 输出 | 未使用的占位输出（与 TensorFlow FusedBatchNormGradV3 对齐），形状固定为一维零长度 {0}，不含有效数据。 | FLOAT | ND |
 | epsilon | 属性 | 数值稳定性参数，默认1e-4。仅推理模式参与计算，训练模式不使用；算子不校验其取值。 | FLOAT | - |
-| data_format | 属性 | 为框架兼容而保留，默认NHWC。算子不依据该属性判定数据布局，实际布局以y_backprop、x的数据格式为准。 | STRING | - |
+| data_format | 属性 | 为框架兼容而保留，默认NHWC，合法取值为NHWC、NCHW、NDHWC、NCDHW。算子不依据该属性判定数据布局，实际布局以y_backprop、x的数据格式为准。 | STRING | - |
 | is_training | 属性 | 是否为训练模式，默认 true。 | BOOL | - |
 | output_mask | 属性 | 输出掩码，默认{true, false, false}，推理模式下长度必须为3，三位依次对应x_backprop、scale_backprop、offset_backprop。仅推理模式有效，决定x_backprop、scale_backprop、offset_backprop是否包含实际结果；训练模式下该属性不生效。 | LIST_BOOL | - |
 

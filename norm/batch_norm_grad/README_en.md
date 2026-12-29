@@ -53,14 +53,14 @@ English | [简体中文](./README.md)
 | scale | Input | Scale parameter of the forward computation. 1D tensor with a length equal to the number of channels C. | FLOAT | ND |
 | reserve_space_1 | Input | Intermediate value saved by the BatchNorm forward pass, a 1D tensor with a length equal to the number of channels C: the saved mean of x in training mode, and the running mean of x in inference mode. | FLOAT | ND |
 | reserve_space_2 | Input | Intermediate value saved by the BatchNorm forward pass, a 1D tensor with a length equal to the number of channels C: the saved inverse standard deviation of x in training mode, and the running variance of x in inference mode. | FLOAT | ND |
-| reserve_space_3 | Optional input | Intermediate result reserved by the forward computation; not used and not involved in calculations. | FLOAT | ND |
+| reserve_space_3 | Optional input | Unused placeholder input reserved by the forward computation; not involved in calculations. | FLOAT | ND |
 | x_backprop | Output | Gradient of input x. Its shape and data format are the same as those of x. | FLOAT, FLOAT16, BF16 | NCDHW, NCHW, NHWC, NDHWC |
 | scale_backprop | Output | Gradient of scale. 1D tensor with a length equal to the number of channels C. | FLOAT | ND |
 | offset_backprop | Output | Gradient of offset. 1D tensor with a length equal to the number of channels C. | FLOAT | ND |
 | reserve_space_4 | Output | Unused placeholder output (aligned with the TensorFlow operator FusedBatchNormGradV3), with a fixed 1-D zero-length shape {0}; contains no valid data. | FLOAT | ND |
 | reserve_space_5 | Output | Unused placeholder output (aligned with the TensorFlow operator FusedBatchNormGradV3), with a fixed 1-D zero-length shape {0}; contains no valid data. | FLOAT | ND |
 | epsilon | Attribute | Numerical stability parameter, default 1e-4. Used only in inference mode and not used in training mode; the operator does not validate its value. | FLOAT | - |
-| data_format | Attribute | Retained for framework compatibility, default NHWC. The operator does not determine the data layout based on this attribute; the actual layout is determined by the data format of y_backprop and x. | STRING | - |
+| data_format | Attribute | Retained for framework compatibility, default NHWC; allowed values are NHWC, NCHW, NDHWC and NCDHW. The operator does not determine the data layout based on this attribute; the actual layout is determined by the data format of y_backprop and x. | STRING | - |
 | is_training | Attribute | Whether training mode is used, default true. | BOOL | - |
 | output_mask | Attribute | Output mask, default {true, false, false}; in inference mode its length must be 3, and the three bits correspond to x_backprop, scale_backprop and offset_backprop in order. Valid only in inference mode, it determines whether x_backprop, scale_backprop and offset_backprop contain actual results; in training mode this attribute does not take effect. | LIST_BOOL | - |
 

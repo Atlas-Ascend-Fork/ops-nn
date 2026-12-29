@@ -9,36 +9,36 @@
 # INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------
+import json
 import sys
 import torch
 import numpy as np
 from bfloat16 import bfloat16
 
 
-def gen_golden_data(x_shape, x_dtype, x_format, beta_shape, epsilon, mean_dtype):
+def _cast(values, dtype):
+    if dtype == "bfloat16":
+        return values.astype(bfloat16)
+    return values.astype(dtype)
+
+
+def gen_golden_data(
+    x_shape, x_dtype, x_format, beta_shape, epsilon, mean_dtype, training="False"
+):
     x_shape = eval(x_shape)
     beta_shape = eval(beta_shape)
+    training = str(training).lower() == "true"
 
-    if x_dtype == "bfloat16":
-        x = np.random.uniform(2, 2, x_shape).astype(bfloat16)
-        if mean_dtype == "bfloat16":
-            mean = np.random.uniform(1, 1, beta_shape).astype(bfloat16)
-            var = np.random.uniform(1, 1, beta_shape).astype(bfloat16)
-        else:
-            mean = np.random.uniform(1, 1, beta_shape).astype(mean_dtype)
-            var = np.random.uniform(1, 1, beta_shape).astype(mean_dtype)
-        beta = np.random.uniform(2, 2, beta_shape).astype(bfloat16)
-        gamma = np.random.uniform(2, 2, beta_shape).astype(bfloat16)
-    else:
-        x = np.random.uniform(2, 2, x_shape).astype(x_dtype)
-        if mean_dtype == "bfloat16":
-            mean = np.random.uniform(1, 1, beta_shape).astype(bfloat16)
-            var = np.random.uniform(1, 1, beta_shape).astype(bfloat16)
-        else:
-            mean = np.random.uniform(1, 1, beta_shape).astype(mean_dtype)
-            var = np.random.uniform(1, 1, beta_shape).astype(mean_dtype)
-        beta = np.random.uniform(2, 2, beta_shape).astype(x_dtype)
-        gamma = np.random.uniform(2, 2, beta_shape).astype(x_dtype)
+    # Use channel-dependent inputs (rather than constants) so a wrong channel
+    # dimension or a mis-indexed parameter produces a visible mismatch.
+    rng = np.random.default_rng(2026)
+    channels = beta_shape[0]
+    x = _cast(rng.uniform(-2.0, 2.0, size=x_shape), x_dtype)
+    channel_values = np.linspace(-1.5, 1.5, num=channels)
+    mean = _cast(channel_values, mean_dtype)
+    var = _cast(np.linspace(0.5, 1.5, num=channels), mean_dtype)
+    beta = _cast(channel_values[::-1], x_dtype)
+    gamma = _cast(np.linspace(0.5, 1.5, num=channels), x_dtype)
 
     x.tofile("./x.bin")
     mean.tofile("./mean.bin")
@@ -70,7 +70,7 @@ def gen_golden_data(x_shape, x_dtype, x_format, beta_shape, epsilon, mean_dtype)
         bias=tensor_beta,
         running_mean=tensor_mean,
         running_var=tensor_var,
-        training=False,
+        training=training,
         momentum=0.1,
         eps=float(epsilon),
     )
@@ -80,19 +80,29 @@ def gen_golden_data(x_shape, x_dtype, x_format, beta_shape, epsilon, mean_dtype)
         y = y.permute(0, 2, 3, 1)
     if x_format == "NDHWC":
         y = y.permute(0, 2, 3, 4, 1)
-    y = y.numpy().astype(x_dtype)
+    y = _cast(y.numpy(), x_dtype)
 
     y.tofile("./golden_y.bin")
 
-    running_mean = tensor_mean.numpy()
-    running_mean = running_mean.astype(mean_dtype)
-    running_var = tensor_var.numpy()
-    running_var = running_var.astype(mean_dtype)
-    save_mean = res[1].numpy()
+    running_mean = _cast(tensor_mean.numpy(), mean_dtype)
+    running_var = _cast(tensor_var.numpy(), mean_dtype)
+    save_mean = (
+        res[1].numpy().astype(np.float32)
+        if res[1] is not None and res[1].numel() > 0
+        else np.empty(0, dtype=np.float32)
+    )
+    save_rstd = (
+        res[2].numpy().astype(np.float32)
+        if res[2] is not None and res[2].numel() > 0
+        else np.empty(0, dtype=np.float32)
+    )
 
     running_mean.tofile("./golden_running_mean.bin")
     running_var.tofile("./golden_running_var.bin")
     save_mean.tofile("./golden_save_mean.bin")
+    save_rstd.tofile("./golden_save_rstd.bin")
+    with open("./golden_meta.json", "w", encoding="utf-8") as f:
+        json.dump({"mean_dtype": mean_dtype, "training": training}, f)
 
 
 if __name__ == "__main__":
