@@ -108,7 +108,7 @@ extern "C" __global__ __aicore__ void fused_multi_conv2d(GM_ADDR x, GM_ADDR filt
         return;
     }
 
-    // ==== overlap 路径（跨 band 层间重叠）====
+    // overlap 路径（跨 band 层间重叠）
     // key 256+mask：mid 区双缓冲可容纳时由 host tiling 选择此路径。
     // conv1 band N+1 与 conv2 band N 并行，band 级 mid ping-pong 消除数据冒险。
     // 仅整宽专用路径（nwseg==1）、landed 权重（无 ring/CO_LOAD）。
@@ -124,4 +124,22 @@ extern "C" __global__ __aicore__ void fused_multi_conv2d(GM_ADDR x, GM_ADDR filt
     FC2D_OVERLAP_DISPATCH(1280, false, true)
     FC2D_OVERLAP_DISPATCH(1792, true, true)
 #undef FC2D_OVERLAP_DISPATCH
+
+    // mid halo 复用路径（整宽、Kh2>stride2）
+    // 复用现有 2*midElems 为 CAP=2*midRows 环形缓冲，稳态 band 只重算新增 mid 行。
+    // 权重 landed / ring 均可：ring 时复用同时减少 conv1 的 M 块与权重重放。
+    // key = OVERLAP_BASE | ringMask | OVERLAP_REUSE。
+#define FC2D_REUSE_DISPATCH(key, w1ring, w2ring)                                                                    \
+    if (TILING_KEY_IS(key)) {                                                                                       \
+        FusedMultiConv2d::OverlapExecutor<FusedMultiConv2d::DefaultCfg, w1ring, w2ring, FusedMultiConv2dTilingData, \
+                                          true>                                                                     \
+            executor(x, filter1, bias1, filter2, bias2, dequantScale2, quantScale1, quantScale2, y, tilingData);    \
+        executor.Run();                                                                                             \
+        return;                                                                                                     \
+    }
+    FC2D_REUSE_DISPATCH(FusedMultiConv2dTilingKey::OVERLAP_REUSE_KEY, false, false)
+    FC2D_REUSE_DISPATCH(FusedMultiConv2dTilingKey::OVERLAP_REUSE_W1_KEY, true, false)
+    FC2D_REUSE_DISPATCH(FusedMultiConv2dTilingKey::OVERLAP_REUSE_W2_KEY, false, true)
+    FC2D_REUSE_DISPATCH(FusedMultiConv2dTilingKey::OVERLAP_REUSE_W12_KEY, true, true)
+#undef FC2D_REUSE_DISPATCH
 }

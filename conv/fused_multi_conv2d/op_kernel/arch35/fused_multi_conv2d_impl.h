@@ -597,7 +597,7 @@ protected:
 
         LOAD3D_BEGIN<FmT>(load3dCtx1, currentBand.xRows, currentBand.wIn, tiling.cin, tiling.kh1, tiling.kw1,
                           currentBand.padL1, currentBand.padR1, currentBand.padT1, currentBand.padB1, tiling.stride1,
-                          tiling.stride1, 1, 1);
+                          tiling.stride1, 1, 1, tiling.offsetX1);
         PrimeFirstWeightStream();
     }
 
@@ -1351,7 +1351,7 @@ protected:
 
         LOAD3D_BEGIN<MidT>(load3dCtx2, currentBand.midReal, currentBand.wSub, tiling.cout1, tiling.kh2, tiling.kw2,
                            currentBand.padL2, currentBand.padR2, currentBand.padT2, currentBand.padB2, tiling.stride2,
-                           tiling.stride2, 1, 1);
+                           tiling.stride2, 1, 1, tiling.offsetX2);
 
         // 第二层权重预填钩子：计数初始化 + 环形预填（landed 为仅计数）/resident 整装。
         PrimeSecondWeightStream();

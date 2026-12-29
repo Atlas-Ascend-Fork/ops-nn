@@ -305,11 +305,12 @@ struct Load3DCtx {
 template <typename T>
 __aicore__ inline void LOAD3D_BEGIN(Load3DCtx<T>& context, int inputHeight, int inputWidth, int channels,
                                     int kernelHeight, int kernelWidth, int padLeft, int padRight, int padTop,
-                                    int padBottom, int strideH, int strideW, int dilationH, int dilationW)
+                                    int padBottom, int strideH, int strideW, int dilationH, int dilationW,
+                                    int padValue = 0)
 {
     uint8_t padding[4] = {(uint8_t)padLeft, (uint8_t)padRight, (uint8_t)padTop, (uint8_t)padBottom};
     SetFmatrix((uint16_t)inputHeight, (uint16_t)inputWidth, padding, FmatrixMode::FMATRIX_LEFT);
-    SetLoadDataPaddingValue<T>((T)0);
+    SetLoadDataPaddingValue<T>((T)padValue);
 
     LoadData3DParamsV2<T> loadParams;
     loadParams.padList[0] = (uint8_t)padLeft;
@@ -332,7 +333,9 @@ __aicore__ inline void LOAD3D_BEGIN(Load3DCtx<T>& context, int inputHeight, int 
     loadParams.dilationFilterH = (uint8_t)dilationH;
     loadParams.enTranspose = false;
     loadParams.enSmallK = false;
-    loadParams.padValue = (T)0;
+    // 同时写参数内 padValue 与全局 SetLoadDataPaddingValue，兼容不同版本的 Load3D 取值路径；
+    // padValue=0 时也显式回写 0，避免上一次量化算子的全局补边值残留。
+    loadParams.padValue = (T)padValue;
     loadParams.filterSizeW = false;
     loadParams.filterSizeH = false;
     loadParams.fMatrixCtrl = false;
@@ -367,14 +370,33 @@ __aicore__ inline void LOAD3D_RUN(Load3DCtx<T>& context, LocalTensor<T> destinat
 // 搬入 FRACTAL_Z 权重；destination/source 为 L0B/L1，destinationChannels/destinationK 为目标 N/K，
 // sourceChannels/sourceK 为源 N/K，其中源 K 由连续布局隐含，无需单独配置。
 template <typename T>
+__aicore__ inline LoadData2DParamsV2 MakeL0NZ2NZParams(int destinationChannels, int destinationK, int sourceChannels)
+{
+    constexpr int fractalRows = 16;
+    constexpr int dataBlockBytes = 32;
+    constexpr int fractalRowsMinusOne = fractalRows - 1;
+    const int kBlock = dataBlockBytes / (int)sizeof(T);
+    LoadData2DParamsV2 loadParams;
+    loadParams.mStep = (destinationChannels + fractalRowsMinusOne) / fractalRows;
+    loadParams.kStep = (destinationK + kBlock - 1) / kBlock;
+    loadParams.srcStride = (sourceChannels + fractalRowsMinusOne) / fractalRows;
+    loadParams.dstStride = (destinationChannels + fractalRowsMinusOne) / fractalRows;
+    return loadParams;
+}
+
+// 同上，但复用按层预计算好的参数（热循环内每块的通道/K 恒定，免重复除/取整）。
+template <typename T>
+__aicore__ inline void L0NZ2NZWithParams(LocalTensor<T> destination, LocalTensor<T> source,
+                                         const LoadData2DParamsV2& params)
+{
+    LoadData(destination, source, params);
+}
+
+template <typename T>
 __aicore__ inline void L0NZ2NZ(LocalTensor<T> destination, LocalTensor<T> source, int destinationChannels,
                                int destinationK, int sourceChannels, int sourceK)
 {
-    LoadData2DParamsV2 loadParams;
-    loadParams.mStep = (destinationChannels + 15) / 16;
-    loadParams.kStep = (destinationK + 32 / sizeof(T) - 1) / (32 / sizeof(T));
-    loadParams.srcStride = (sourceChannels + 15) / 16;
-    loadParams.dstStride = (destinationChannels + 15) / 16;
+    LoadData2DParamsV2 loadParams = MakeL0NZ2NZParams<T>(destinationChannels, destinationK, sourceChannels);
     LoadData(destination, source, loadParams);
 }
 
@@ -492,6 +514,22 @@ __aicore__ inline MmadParams MakeMmadParams(uint16_t positions, uint16_t reducti
     return matrixParams;
 }
 
+// 构造矩阵乘参数；alignedM 为已按 16 对齐的 M，热循环内每块 M 恒定，省去 (M+15)/16*16 的重复除法。
+__aicore__ inline MmadParams MakeMmadParamsAligned(uint16_t alignedM, uint16_t reductionLength, uint16_t outputChannels,
+                                                   bool cmatrixInitVal, bool cmatrixSource, uint8_t fixShiftVal,
+                                                   uint8_t unitFlag)
+{
+    MmadParams matrixParams;
+    matrixParams.m = alignedM;
+    matrixParams.n = outputChannels;
+    matrixParams.k = reductionLength;
+    matrixParams.cmatrixInitVal = cmatrixInitVal;
+    matrixParams.cmatrixSource = cmatrixSource;
+    matrixParams.unitFlag = unitFlag;
+    matrixParams.fixShiftVal = fixShiftVal;
+    return matrixParams;
+}
+
 // 执行矩阵乘；destination/input/weight 为 L0C/L0A/L0B，positions/reductionLength/outputChannels 为 M/K/N，
 // cmatrixInitVal 控制首次清零，fixShiftVal 为定标，unitFlag 为指令标记。
 template <typename T1, typename T2, typename T3>
@@ -513,6 +551,28 @@ __aicore__ inline void MMAD_BIAS(LocalTensor<T1> destination, LocalTensor<T2> in
 {
     MmadParams matrixParams = MakeMmadParams(positions, reductionLength, outputChannels, false, true, fixShiftVal,
                                              unitFlag);
+    Mmad(destination, input, weight, biasTable, matrixParams);
+}
+
+// 执行矩阵乘；alignedM 为已对齐的 M，热循环内每块 M 恒定，免每块重算 (M+15)/16*16。
+template <typename T1, typename T2, typename T3>
+__aicore__ inline void MMAD_ALIGNED(LocalTensor<T1> destination, LocalTensor<T2> input, LocalTensor<T3> weight,
+                                    uint16_t alignedM, uint16_t reductionLength, uint16_t outputChannels,
+                                    bool cmatrixInitVal, uint8_t fixShiftVal = 0, uint8_t unitFlag = 0)
+{
+    MmadParams matrixParams = MakeMmadParamsAligned(alignedM, reductionLength, outputChannels, cmatrixInitVal, false,
+                                                    fixShiftVal, unitFlag);
+    Mmad(destination, input, weight, matrixParams);
+}
+
+// 执行带偏置的首次矩阵乘；alignedM 为已对齐的 M，免每块重算 M 对齐。
+template <typename T1, typename T2, typename T3, typename TB>
+__aicore__ inline void MMAD_BIAS_ALIGNED(LocalTensor<T1> destination, LocalTensor<T2> input, LocalTensor<T3> weight,
+                                         LocalTensor<TB> biasTable, uint16_t alignedM, uint16_t reductionLength,
+                                         uint16_t outputChannels, uint8_t fixShiftVal = 0, uint8_t unitFlag = 0)
+{
+    MmadParams matrixParams = MakeMmadParamsAligned(alignedM, reductionLength, outputChannels, false, true, fixShiftVal,
+                                                    unitFlag);
     Mmad(destination, input, weight, biasTable, matrixParams);
 }
 

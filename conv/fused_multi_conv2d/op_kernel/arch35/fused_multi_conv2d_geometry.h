@@ -180,93 +180,159 @@ struct FlatGeom {
     int midBufferCount;  // mid 双缓冲槽数（1=串行，2=计划4 band 重叠）。
     int mRun;            // 每 run M 位置数（host 预计算，整宽路径）。
     int nRun;            // 连续 run 数（host 预计算，整宽路径恒 1）。
+    // interior/增量 band 的 conv1 M 块均衡划分（host 预计算，kernel 直接读以削减每 band scalar）。
+    int conv1MPerBandInt;  // interior band 的 conv1 M 长度（=midRows×wSub）。
+    int conv1TileNInt;     // interior band 第一层 M 块数。
+    int conv1TileBaseInt;  // interior band 第一层 M 块基准。
+    int conv1TileExtraInt; // interior band 第一层 M 块余量。
+    int incConv1M;         // 复用增量 band 的 conv1 M 长度（=stride2×hb×wSub）。
+    int incConv1TileN;     // 复用增量 band 第一层 M 块数。
+    int incConv1TileBase;  // 复用增量 band 第一层 M 块基准。
+    int incConv1TileExtra; // 复用增量 band 第一层 M 块余量。
 };
 
-#define FC2D_FLAT_FIELDS(X)             \
-    X(batch, batch)                     \
-    X(cin, cin)                         \
-    X(hin, hin)                         \
-    X(win, win)                         \
-    X(cout1, cout1)                     \
-    X(cout2, cout2)                     \
-    X(kh1, kh1)                         \
-    X(kw1, kw1)                         \
-    X(kh2, kh2)                         \
-    X(kw2, kw2)                         \
-    X(stride1, stride1)                 \
-    X(stride2, stride2)                 \
-    X(padH1, padH1)                     \
-    X(padW1, padW1)                     \
-    X(padH2, padH2)                     \
-    X(padW2, padW2)                     \
-    X(elemBytes, elemBytes)             \
-    X(weightElemBytes, weightElemBytes) \
-    X(midElemBytes, midElemBytes)       \
-    X(biasElemBytes, biasElemBytes)     \
-    X(c0, c0)                           \
-    X(weightC0, weightC0)               \
-    X(midC0, midC0)                     \
-    X(ho1, ho1)                         \
-    X(wo1, wo1)                         \
-    X(ho2, ho2)                         \
-    X(wo2, wo2)                         \
-    X(k1, k1)                           \
-    X(k2, k2)                           \
-    X(hb, hb)                           \
-    X(nchunk, nchunk)                   \
-    X(wseg, wseg)                       \
-    X(nwseg, nwseg)                     \
-    X(chunkTotal, chunkTotal)           \
-    X(chunksPerCore, chunksPerCore)     \
-    X(midRows, midRows)                 \
-    X(mMax1, mMax1)                     \
-    X(mMax2, mMax2)                     \
-    X(tileK1, tileK1)                   \
-    X(tileK2, tileK2)                   \
-    X(l0bChunks1, l0bChunks1)           \
-    X(l0bChunkK1, l0bChunkK1)           \
-    X(tilesPerChunk1, tilesPerChunk1)   \
-    X(l0bChunks2, l0bChunks2)           \
-    X(l0bChunkK2, l0bChunkK2)           \
-    X(tilesPerChunk2, tilesPerChunk2)   \
-    X(l0bPP1, l0bPP1)                   \
-    X(l0bPP2, l0bPP2)                   \
-    X(l0bSlot1Elems, l0bSlot1Elems)     \
-    X(l0bSlot2Elems, l0bSlot2Elems)     \
-    X(l0bElems, l0bElems)               \
-    X(l0cElems, l0cElems)               \
-    X(l0cStride, l0cStride)             \
-    X(l0cStride2, l0cStride2)           \
-    X(w1Stage, w1Stage)                 \
-    X(w2Stage, w2Stage)                 \
-    X(fmAddr, fmAddr)                   \
-    X(fmElems, fmElems)                 \
-    X(midAddr, midAddr)                 \
-    X(midElems, midElems)               \
-    X(w1Addr, w1Addr)                   \
-    X(w1Elems, w1Elems)                 \
-    X(w2Addr, w2Addr)                   \
-    X(w2Elems, w2Elems)                 \
-    X(b1Addr, b1Addr)                   \
-    X(b2Addr, b2Addr)                   \
-    X(dq2Addr, dq2Addr)                 \
-    X(q1Addr, q1Addr)                   \
-    X(q2Addr, q2Addr)                   \
-    X(xPlane, xPlane)                   \
-    X(yPlane, yPlane)                   \
-    X(yPlaneM, yPlaneM)                 \
-    X(alignedCout1, alignedCout1)       \
-    X(alignedCout2, alignedCout2)       \
-    X(w1SegElems, w1SegElems)           \
-    X(w2SegElems, w2SegElems)           \
-    X(conv2TileN, conv2TileN)           \
-    X(conv2TileBase, conv2TileBase)     \
-    X(conv2TileExtra, conv2TileExtra)   \
-    X(rowsPerRun, rowsPerRun)           \
-    X(fmBufferCount, fmBufferCount)     \
-    X(midBufferCount, midBufferCount)   \
-    X(mRun, mRun)                       \
-    X(nRun, nRun)
+#define FC2D_FLAT_FIELDS(X)                 \
+    X(batch, batch)                         \
+    X(cin, cin)                             \
+    X(hin, hin)                             \
+    X(win, win)                             \
+    X(cout1, cout1)                         \
+    X(cout2, cout2)                         \
+    X(kh1, kh1)                             \
+    X(kw1, kw1)                             \
+    X(kh2, kh2)                             \
+    X(kw2, kw2)                             \
+    X(stride1, stride1)                     \
+    X(stride2, stride2)                     \
+    X(padH1, padH1)                         \
+    X(padW1, padW1)                         \
+    X(padH2, padH2)                         \
+    X(padW2, padW2)                         \
+    X(elemBytes, elemBytes)                 \
+    X(weightElemBytes, weightElemBytes)     \
+    X(midElemBytes, midElemBytes)           \
+    X(biasElemBytes, biasElemBytes)         \
+    X(c0, c0)                               \
+    X(weightC0, weightC0)                   \
+    X(midC0, midC0)                         \
+    X(ho1, ho1)                             \
+    X(wo1, wo1)                             \
+    X(ho2, ho2)                             \
+    X(wo2, wo2)                             \
+    X(k1, k1)                               \
+    X(k2, k2)                               \
+    X(hb, hb)                               \
+    X(nchunk, nchunk)                       \
+    X(wseg, wseg)                           \
+    X(nwseg, nwseg)                         \
+    X(chunkTotal, chunkTotal)               \
+    X(chunksPerCore, chunksPerCore)         \
+    X(midRows, midRows)                     \
+    X(mMax1, mMax1)                         \
+    X(mMax2, mMax2)                         \
+    X(tileK1, tileK1)                       \
+    X(tileK2, tileK2)                       \
+    X(l0bChunks1, l0bChunks1)               \
+    X(l0bChunkK1, l0bChunkK1)               \
+    X(tilesPerChunk1, tilesPerChunk1)       \
+    X(l0bChunks2, l0bChunks2)               \
+    X(l0bChunkK2, l0bChunkK2)               \
+    X(tilesPerChunk2, tilesPerChunk2)       \
+    X(l0bPP1, l0bPP1)                       \
+    X(l0bPP2, l0bPP2)                       \
+    X(l0bSlot1Elems, l0bSlot1Elems)         \
+    X(l0bSlot2Elems, l0bSlot2Elems)         \
+    X(l0bElems, l0bElems)                   \
+    X(l0cElems, l0cElems)                   \
+    X(l0cStride, l0cStride)                 \
+    X(l0cStride2, l0cStride2)               \
+    X(w1Stage, w1Stage)                     \
+    X(w2Stage, w2Stage)                     \
+    X(fmAddr, fmAddr)                       \
+    X(fmElems, fmElems)                     \
+    X(midAddr, midAddr)                     \
+    X(midElems, midElems)                   \
+    X(w1Addr, w1Addr)                       \
+    X(w1Elems, w1Elems)                     \
+    X(w2Addr, w2Addr)                       \
+    X(w2Elems, w2Elems)                     \
+    X(b1Addr, b1Addr)                       \
+    X(b2Addr, b2Addr)                       \
+    X(dq2Addr, dq2Addr)                     \
+    X(q1Addr, q1Addr)                       \
+    X(q2Addr, q2Addr)                       \
+    X(xPlane, xPlane)                       \
+    X(yPlane, yPlane)                       \
+    X(yPlaneM, yPlaneM)                     \
+    X(alignedCout1, alignedCout1)           \
+    X(alignedCout2, alignedCout2)           \
+    X(w1SegElems, w1SegElems)               \
+    X(w2SegElems, w2SegElems)               \
+    X(conv2TileN, conv2TileN)               \
+    X(conv2TileBase, conv2TileBase)         \
+    X(conv2TileExtra, conv2TileExtra)       \
+    X(rowsPerRun, rowsPerRun)               \
+    X(fmBufferCount, fmBufferCount)         \
+    X(midBufferCount, midBufferCount)       \
+    X(mRun, mRun)                           \
+    X(nRun, nRun)                           \
+    X(conv1MPerBandInt, conv1MPerBandInt)   \
+    X(conv1TileNInt, conv1TileNInt)         \
+    X(conv1TileBaseInt, conv1TileBaseInt)   \
+    X(conv1TileExtraInt, conv1TileExtraInt) \
+    X(incConv1M, incConv1M)                 \
+    X(incConv1TileN, incConv1TileN)         \
+    X(incConv1TileBase, incConv1TileBase)   \
+    X(incConv1TileExtra, incConv1TileExtra)
+
+#if !defined(__NPU_ARCH__)
+// host：预算 interior band（midRows×wSub）与复用增量 band（stride2×hb×wSub）的第一层 M 块均衡
+// 划分，写入 flat 派生字段，kernel 直接读（经 FORCE_TILING_CONST_PROPAGATION 折叠为常量），
+// 省掉每 band 的 CeilDiv 与整数除/取模。wSub 与 MakeBand 列几何同式。
+inline void ComputeConv1TileFields(FlatGeom& g)
+{
+    if (g.mMax1 <= 0) {
+        g.conv1MPerBandInt = 0;
+        g.conv1TileNInt = 0;
+        g.conv1TileBaseInt = 0;
+        g.conv1TileExtraInt = 0;
+        g.incConv1M = 0;
+        g.incConv1TileN = 0;
+        g.incConv1TileBase = 0;
+        g.incConv1TileExtra = 0;
+        return;
+    }
+    const int64_t rawMidColE = static_cast<int64_t>(g.wo2 - 1) * g.stride2 - g.padW2 + g.kw2;
+    const int64_t wSub = (g.wo1 < rawMidColE) ? g.wo1 : rawMidColE;
+    const int64_t conv1MInt = static_cast<int64_t>(g.midRows) * wSub;
+    const int64_t incM = static_cast<int64_t>(g.stride2) * g.hb * wSub;
+    constexpr int64_t maxFlatField = 2147483647LL;
+    if (wSub <= 0 || conv1MInt > maxFlatField || incM > maxFlatField) {
+        g.conv1MPerBandInt = 0;
+        g.conv1TileNInt = 0;
+        g.conv1TileBaseInt = 0;
+        g.conv1TileExtraInt = 0;
+        g.incConv1M = 0;
+        g.incConv1TileN = 0;
+        g.incConv1TileBase = 0;
+        g.incConv1TileExtra = 0;
+        return;
+    }
+    const int conv1MPerBand = static_cast<int>(conv1MInt);
+    g.conv1MPerBandInt = conv1MPerBand;
+    const int nInt = static_cast<int>((conv1MInt + g.mMax1 - 1) / g.mMax1);
+    g.conv1TileNInt = nInt;
+    g.conv1TileBaseInt = (nInt > 0) ? static_cast<int>(conv1MInt / nInt) : 0;
+    g.conv1TileExtraInt = (nInt > 0) ? static_cast<int>(conv1MInt % nInt) : 0;
+
+    const int incMInt = static_cast<int>(incM);
+    g.incConv1M = incMInt;
+    const int nInc = static_cast<int>((incM + g.mMax1 - 1) / g.mMax1);
+    g.incConv1TileN = nInc;
+    g.incConv1TileBase = (nInc > 0) ? static_cast<int>(incM / nInc) : 0;
+    g.incConv1TileExtra = (nInc > 0) ? static_cast<int>(incM % nInc) : 0;
+}
+#endif
 
 struct BandLite {
     int aMid;           // 有效中间窗口起始行。

@@ -102,6 +102,7 @@ using FusedMultiConv2dShape::Align;
 using FusedMultiConv2dShape::CeilDiv;
 using FusedMultiConv2dShape::FlatGeom;
 using FusedMultiConv2dShape::L0A_SLOT_BYTES;
+using FusedMultiConv2dShape::MaxI;
 using FusedMultiConv2dShape::MinI;
 using FusedMultiConv2dShape::MMAD_M0;
 
@@ -146,7 +147,7 @@ inline const char* KnowledgeStatusText(int status)
         case KB_L0C_OVERFLOW:
             return "accumulator exceeds L0C capacity";
         case KB_MID_BUFFER_INVALID:
-            return "mid double-buffer requires shared L0C slots";
+            return "mid buffer count is invalid";
         default:
             return "unknown";
     }
@@ -188,17 +189,6 @@ struct CaseSignature {
     const gert::StorageShape* f2Shape = nullptr;
 };
 
-// 读取 NPU 架构键（按 cube/vector 融合能力解析，参考 conv2d 的 NpuArchResolver），
-// 作为知识库查询的平台维度；平台能力门禁由 IsCubeVectorFuseSoc 在 ReadPlatformInfo 统一把关。
-inline std::string ReadNpuArchKey(gert::TilingContext* context)
-{
-    auto* platformInfo = context->GetPlatformInfo();
-    if (platformInfo == nullptr) {
-        return "";
-    }
-    return conv_arch::NpuArchResolver::GetInstance(*platformInfo).GetArchKey();
-}
-
 // 构造匹配键;signature 为当前 case 签名。
 inline tuningtiling::FusedMultiConv2dInputArgs MakeInputArgs(const CaseSignature& signature)
 {
@@ -239,7 +229,7 @@ inline tuningtiling::FusedMultiConv2dInputArgs MakeInputArgs(const CaseSignature
 
 // 打印匹配参数(每次 tiling 必打):info_dict 为单行紧凑 JSON,可直接复制为新条目的匹配键,
 // 方便替换知识库后复测;npuArchKey 为空表示平台信息不可用(仅打印不查询)。
-inline void LogKbMatch(gert::TilingContext* context, const CaseSignature& signature, const std::string& npuArchKey,
+inline void LogKbMatch(gert::TilingContext* context, const CaseSignature& signature, const std::string& socVersion,
                        uint32_t aicNum)
 {
     const tuningtiling::FusedMultiConv2dInputArgs args = MakeInputArgs(signature);
@@ -278,7 +268,7 @@ inline void LogKbMatch(gert::TilingContext* context, const CaseSignature& signat
             {"reluFlag2", args.reluFlag2},
         };
         OP_LOGI(context->GetNodeName(), "fused_multi_conv2d kb-match: soc=%s aic=%u bank=%s info_dict=%s",
-                npuArchKey.c_str(), aicNum, npuArchKey.empty() ? "disabled" : "enabled", infoDict.dump().c_str());
+                socVersion.c_str(), aicNum, socVersion.empty() ? "disabled" : "enabled", infoDict.dump().c_str());
     } catch (const std::exception& exc) {
         OP_LOGW(context->GetNodeName(), "fused_multi_conv2d kb-match: serialize info_dict failed: %s", exc.what());
     }
@@ -327,8 +317,7 @@ inline int ValidateKnowledge(const CaseSignature& signature, const FlatGeom& fla
         flat.tilesPerChunk1 != flat.l0bChunkK1 / flat.tileK1 || flat.tilesPerChunk2 != flat.l0bChunkK2 / flat.tileK2 ||
         (flat.l0bChunks1 != 1 && flat.l0bPP1 == 0) || (flat.l0bChunks2 != 1 && flat.l0bPP2 == 0) ||
         (flat.w1Stage != 0 && flat.w1Stage != 1) || (flat.w2Stage != 0 && flat.w2Stage != 1) ||
-        (flat.fmBufferCount != 1 && flat.fmBufferCount != 2) ||
-        (flat.midBufferCount != 1 && flat.midBufferCount != 2)) {
+        (flat.fmBufferCount != 1 && flat.fmBufferCount != 2)) {
         return KB_K_BLOCK_INVALID;
     }
     if (flat.hb <= 0 || flat.ho2 % flat.hb != 0 || flat.nchunk != flat.ho2 / flat.hb || flat.nwseg <= 0 ||
@@ -336,6 +325,53 @@ inline int ValidateKnowledge(const CaseSignature& signature, const FlatGeom& fla
         blockDim <= 0 || blockDim > static_cast<int>(aicNum) ||
         flat.chunksPerCore != CeilDiv(flat.chunkTotal, MinI(blockDim, flat.chunkTotal))) {
         return KB_TASK_SPLIT_INVALID;
+    }
+    const int64_t expectedMidRows = static_cast<int64_t>(flat.stride2) * (flat.hb - 1) + flat.kh2;
+    if (flat.midRows != expectedMidRows) {
+        return KB_DERIVED_SHAPE_MISMATCH;
+    }
+    const int64_t rawMidColE = static_cast<int64_t>(flat.wo2 - 1) * flat.stride2 - flat.padW2 + flat.kw2;
+    const int64_t wSub = (flat.wo1 < rawMidColE) ? flat.wo1 : rawMidColE;
+    constexpr int64_t maxFlatField = 2147483647LL;
+    if (wSub <= 0 || static_cast<int64_t>(flat.midRows) * wSub > maxFlatField ||
+        static_cast<int64_t>(flat.stride2) * flat.hb * wSub > maxFlatField) {
+        return KB_DERIVED_SHAPE_MISMATCH;
+    }
+    if (flat.midBufferCount < 1) {
+        return KB_MID_BUFFER_INVALID;
+    }
+    if (flat.midBufferCount >= 2) {
+        // overlap/REUSE 路径要求整宽；midBufferCount>=3 仅由在线 growMidRing 在 Kh2>stride2 时撑出，
+        // 上限与在线一致：min(max(8, totalTasks), min(chunksPerCore, heightBandCount))，且至少 2 槽。
+        if (flat.nwseg != 1) {
+            return KB_MID_BUFFER_INVALID;
+        }
+        if (flat.midBufferCount > 2) {
+            if (flat.kh2 <= flat.stride2) {
+                return KB_MID_BUFFER_INVALID;
+            }
+            const int chain = MinI(flat.chunksPerCore, MaxI(flat.nchunk, 1));
+            const int maxSlots = MaxI(2, MinI(MaxI(8, flat.chunkTotal), chain));
+            if (flat.midBufferCount > maxSlots) {
+                return KB_MID_BUFFER_INVALID;
+            }
+        }
+    }
+    if (flat.fmAddr < 0 || flat.midAddr < 0 || flat.w1Addr < 0 || flat.w2Addr < 0 || flat.b1Addr < 0 ||
+        flat.fmElems <= 0 || flat.midElems <= 0 || flat.w1Elems <= 0 || flat.w2Elems <= 0) {
+        return KB_K_BLOCK_INVALID;
+    }
+    const int64_t fmEnd = static_cast<int64_t>(flat.fmAddr) +
+                          static_cast<int64_t>(flat.fmElems) * flat.elemBytes * flat.fmBufferCount;
+    const int64_t midEnd = static_cast<int64_t>(flat.midAddr) +
+                           static_cast<int64_t>(flat.midElems) * flat.midBufferCount * flat.midElemBytes;
+    const int64_t w1End = static_cast<int64_t>(flat.w1Addr) + static_cast<int64_t>(flat.w1Elems) * flat.weightElemBytes;
+    const int64_t w2End = static_cast<int64_t>(flat.w2Addr) + static_cast<int64_t>(flat.w2Elems) * flat.weightElemBytes;
+    if (fmEnd > flat.midAddr || midEnd > flat.w1Addr) {
+        return KB_MID_BUFFER_INVALID;
+    }
+    if (w1End > flat.w2Addr || w2End > flat.b1Addr) {
+        return KB_K_BLOCK_INVALID;
     }
     const int32_t cout1A = Align(flat.cout1, MMAD_M0);
     const int32_t cout2A = Align(flat.cout2, MMAD_M0);
@@ -350,6 +386,19 @@ inline int ValidateKnowledge(const CaseSignature& signature, const FlatGeom& fla
                          (flat.l0bPP2 != 0 ? 2 : 1);
     if (l0b1 > L0B_BYTES || l0b2 > L0B_BYTES) {
         return KB_L0B_OVERFLOW;
+    }
+    if (flat.l0bChunks1 == 1 && flat.l0bChunks2 == 1) {
+        const int64_t w1FullElems = static_cast<int64_t>(cout1A) * flat.k1;
+        const int64_t w2FullElems = static_cast<int64_t>(cout2A) * flat.k2;
+        const int64_t w1FullBytes = w1FullElems * flat.weightElemBytes;
+        const int64_t w2FullBytes = w2FullElems * flat.weightElemBytes;
+        if (flat.l0bPP1 != 0 || flat.l0bPP2 != 0 || flat.w1Stage != 0 || flat.w2Stage != 0 ||
+            flat.w1Elems != w1FullElems || flat.w2Elems != w2FullElems || flat.l0bElems != w1FullElems + w2FullElems) {
+            return KB_K_BLOCK_INVALID;
+        }
+        if (w1FullBytes + w2FullBytes > L0B_BYTES) {
+            return KB_L0B_OVERFLOW;
+        }
     }
     const int64_t l0c1 = static_cast<int64_t>(Align(flat.mMax1, MMAD_M0)) * cout1A;
     const int64_t l0c2 = static_cast<int64_t>(Align(flat.mMax2, MMAD_M0)) * cout2A;
@@ -368,17 +417,17 @@ inline int ValidateKnowledge(const CaseSignature& signature, const FlatGeom& fla
     return KB_OK;
 }
 
-// 查询知识库并回填 tiling 字段;signature/npuArchKey/aicNum 为当前输入与平台,
+// 查询知识库并回填 tiling 字段;socVersion/aicNum 为当前平台,
 // flat/blockDim 接收结果。命中且校验通过返回 true;未命中或条目非法返回 false(走在线路径)。
-inline bool TryGetTiling(gert::TilingContext* context, const CaseSignature& signature, const std::string& npuArchKey,
+inline bool TryGetTiling(gert::TilingContext* context, const CaseSignature& signature, const std::string& socVersion,
                          uint32_t aicNum, FlatGeom& flat, int& blockDim)
 {
-    if (npuArchKey.empty()) {
+    if (socVersion.empty()) {
         return false;
     }
     const tuningtiling::FusedMultiConv2dInputArgs args = MakeInputArgs(signature);
     tuningtiling::TuningTilingDefPtr tilingDef;
-    const uint32_t ret = Ops::NN::QueryBank(&args, sizeof(args), "FusedMultiConv2d", npuArchKey, aicNum, tilingDef);
+    const uint32_t ret = Ops::NN::QueryBank(&args, sizeof(args), "FusedMultiConv2d", socVersion, aicNum, tilingDef);
     if (ret != 0 || tilingDef == nullptr) {
         return false;
     }
@@ -399,7 +448,8 @@ inline bool TryGetTiling(gert::TilingContext* context, const CaseSignature& sign
     if (flat.fmBufferCount != 1 && flat.fmBufferCount != 2) {
         flat.fmBufferCount = 1;
     }
-    if (flat.midBufferCount != 1 && flat.midBufferCount != 2) {
+    // midBufferCount 支持 online overlap/REUSE 的 >=2 槽；旧条目缺字段（0）按 1 兼容。
+    if (flat.midBufferCount == 0) {
         flat.midBufferCount = 1;
     }
     flat.w1SegElems = flat.l0bChunkK1 * flat.alignedCout1;
@@ -419,13 +469,16 @@ inline bool TryGetTiling(gert::TilingContext* context, const CaseSignature& sign
                 blockDim, KnowledgeStatusText(status));
         return false;
     }
+    FusedMultiConv2dShape::ComputeConv1TileFields(flat);
     return true;
 }
 
 // 直接下发知识库条目(与在线路径的序列化完全一致,仅日志多一个 kb 来源标记)。
 inline ge::graphStatus SaveFlatTilingData(gert::TilingContext* context, const FlatGeom& flat, uint32_t blockDim,
                                           uint32_t aicNum, uint32_t fixedShift1, uint32_t fixedShift2,
-                                          uint32_t hasBias1, uint32_t hasBias2, uint32_t relu1, uint32_t relu2)
+                                          uint32_t hasBias1, uint32_t hasBias2, uint32_t relu1, uint32_t relu2,
+                                          int32_t offsetX1, int32_t offsetX2, int32_t attrStride1 = 0,
+                                          int32_t attrStride2 = 0)
 {
     const uint64_t tilingKey = FusedMultiConv2dTilingKey::SelectKey(flat);
     optiling::FusedMultiConv2dTilingData tilingData;
@@ -439,12 +492,22 @@ inline ge::graphStatus SaveFlatTilingData(gert::TilingContext* context, const Fl
     tilingData.set_hasBias2(hasBias2);
     tilingData.set_relu1(relu1);
     tilingData.set_relu2(relu2);
+    // 运行期属性 offset_x 不参与选路/知识库签名，但必须随 tilingData 原样下发（否则 KB 命中时补边值丢失为 0）。
+    tilingData.set_offsetX1(offsetX1);
+    tilingData.set_offsetX2(offsetX2);
     OP_LOGI(context->GetNodeName(),
-            "fused_multi_conv2d tiling[kb]: hb=%d nchunk=%d wseg=%d nwseg=%d chunkTotal=%d blockDim=%u/%u "
-            "tileK=%d/%d maxM=%d/%d l0bSegments=%d/%d weightStage=%d/%d l0cStride=%d/%d tilingKey=%lu",
+            "tiling[kb]: x=[%d,%d,%d,%d] "
+            "conv1=[%d,%d,%d,%d](k=%dx%d,s=%d,p=%dx%d) "
+            "conv2=[%d,%d,%d,%d](k=%dx%d,s=%d,p=%dx%d) | "
+            "hb=%d nchunk=%d wseg=%d nwseg=%d chunkTotal=%d blockDim=%u/%u "
+            "tileK=%d/%d maxM=%d/%d l0bSegments=%d/%d weightStage=%d/%d l0cStride=%d/%d "
+            "foldStride=%d/%d tilingKey=%lu",
+            flat.batch, flat.cin, flat.hin, flat.win, flat.batch, flat.cout1, flat.ho1, flat.wo1, flat.kh1, flat.kw1,
+            (attrStride1 != 0 ? attrStride1 : flat.stride1), flat.padH1, flat.padW1, flat.batch, flat.cout2, flat.ho2,
+            flat.wo2, flat.kh2, flat.kw2, (attrStride2 != 0 ? attrStride2 : flat.stride2), flat.padH2, flat.padW2,
             flat.hb, flat.nchunk, flat.wseg, flat.nwseg, flat.chunkTotal, blockDim, aicNum, flat.tileK1, flat.tileK2,
             flat.mMax1, flat.mMax2, flat.l0bChunks1, flat.l0bChunks2, flat.w1Stage, flat.w2Stage, flat.l0cStride,
-            flat.l0cStride2, static_cast<unsigned long>(tilingKey));
+            flat.l0cStride2, flat.stride1, flat.stride2, static_cast<unsigned long>(tilingKey));
     context->SetBlockDim(blockDim);
     context->SetTilingKey(tilingKey);
     tilingData.SaveToBuffer(context->GetRawTilingData()->GetData(), context->GetRawTilingData()->GetCapacity());
