@@ -40,7 +40,7 @@ static const float P2 = 2.0f;
 static const float P1 = 1.0f;
 static const float P0 = 0.0f;
 
-constexpr float FLT_EPSILON = 1e-6f;
+constexpr float FLT_EPSILON = 1e-9f;
 static const int64_t EMPTY_SHAPE_DIM_NUM_ONE = 1;
 
 static const int32_t REDUCE_AXIS_ONE = 1;

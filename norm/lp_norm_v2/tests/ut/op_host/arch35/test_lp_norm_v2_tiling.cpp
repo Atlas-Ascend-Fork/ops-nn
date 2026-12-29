@@ -314,3 +314,83 @@ TEST_F(LpNormV2DavidTiling, dynamic_input_shape_reports_reduce_input_failure)
     }
     EXPECT_TRUE(found);
 }
+
+static uint64_t RunLpNormV2TilingWithP(float p, gert::StorageShape& x, gert::StorageShape& y,
+                                       const vector<int64_t>& axes)
+{
+    std::string opType("LpNormV2");
+    auto tilingFunc = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->tiling;
+
+    string compileInfoString = R"({
+                                    "hardware_info": {
+                                        "UB_SIZE": 253952,
+                                        "CORE_NUM": 64,
+                                        "socVersion": "Ascend950"
+                                    }
+                                })";
+    map<string, string> socInfos;
+    map<string, string> aicoreSpec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compileInfoString.c_str(), socInfos, aicoreSpec, intrinsics);
+
+    fe::PlatFormInfos platformInfo;
+    platformInfo.Init();
+    Ops::Base::ReduceOpCompileInfo compileInfo;
+    compileInfo.vectorCoreNum = 64;
+
+    auto param = gert::TilingData::CreateCap(4096);
+    auto workspaceSizeHoler = gert::ContinuousVector::Create<size_t>(16 * 4096);
+    auto wsSize = reinterpret_cast<gert::ContinuousVector*>(workspaceSizeHoler.get());
+
+    auto holder = gert::TilingContextFaker()
+                      .NodeIoNum(1, 1)
+                      .IrInstanceNum({1}, {1})
+                      .InputShapes({&x})
+                      .OutputShapes({&y})
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({{"p", Ops::NN::AnyValue::CreateFrom<float>(p)},
+                                  {"axes", Ops::NN::AnyValue::CreateFrom<vector<int64_t>>(axes)},
+                                  {"keepdim", Ops::NN::AnyValue::CreateFrom<bool>(true)},
+                                  {"epsilon", Ops::NN::AnyValue::CreateFrom<float>(0)}})
+                      .TilingData(param.get())
+                      .Workspace(wsSize)
+                      .Build();
+
+    gert::TilingContext* tilingContext = holder.GetContext<gert::TilingContext>();
+    tilingContext->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    tilingContext->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+
+    EXPECT_NE(tilingFunc, nullptr);
+    EXPECT_EQ(tilingFunc(tilingContext), ge::GRAPH_SUCCESS);
+    return tilingContext->GetTilingKey();
+}
+
+TEST_F(LpNormV2DavidTiling, lp_norm_v2_tiling_near_integer_p_routes_to_p_other)
+{
+    gert::StorageShape x = {{2, 2, 2}, {2, 2, 2}};
+    gert::StorageShape y = {{2, 2, 1}, {2, 2, 1}};
+    vector<int64_t> axes = {2};
+
+    const uint64_t keyOther = RunLpNormV2TilingWithP(1.5f, x, y, axes);
+    EXPECT_NE(RunLpNormV2TilingWithP(1.0f, x, y, axes), keyOther);
+    EXPECT_NE(RunLpNormV2TilingWithP(2.0f, x, y, axes), keyOther);
+    EXPECT_NE(RunLpNormV2TilingWithP(3.0f, x, y, axes), keyOther);
+
+    EXPECT_EQ(RunLpNormV2TilingWithP(1.0000009f, x, y, axes), keyOther);
+    EXPECT_EQ(RunLpNormV2TilingWithP(2.0000018f, x, y, axes), keyOther);
+    EXPECT_EQ(RunLpNormV2TilingWithP(3.0000027f, x, y, axes), keyOther);
+}
+
+TEST_F(LpNormV2DavidTiling, lp_norm_v2_tiling_single_element_reduce_keeps_p1)
+{
+    gert::StorageShape x = {{2, 1, 2}, {2, 1, 2}};
+    gert::StorageShape y = {{2, 1, 2}, {2, 1, 2}};
+    vector<int64_t> axes = {1};
+
+    EXPECT_EQ(RunLpNormV2TilingWithP(1.0000009f, x, y, axes), RunLpNormV2TilingWithP(1.0f, x, y, axes));
+}
