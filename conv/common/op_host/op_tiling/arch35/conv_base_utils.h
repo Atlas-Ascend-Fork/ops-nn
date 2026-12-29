@@ -42,6 +42,14 @@ enum class ReluMode : std::uint8_t { NORELU = 0, NORMALRELU = 1, SCALARRELU = 2,
 
 enum class ClipMode : std::uint8_t { NOCLIPRELU = 0, SCALARCLIPRELU = 1, UNDEFINED };
 
+// Shared activation type written to tilingData.actType for ExtendConv2D and FusedExtendConv2D.
+// Host tiling implements only NONE and the LUT SiLU activation (numeric value 1).
+// Both ExtendConv2D and FusedExtendConv2D expose the implemented "silu" spelling.
+enum class ActType : std::uint8_t { NONE = 0, SILU = 1 };
+// Supported act_type attribute spellings; full prototype string registration remains owned by the proto definitions.
+constexpr char ACT_TYPE_NONE[] = "none";
+constexpr char ACT_TYPE_SILU[] = "silu";
+
 struct ConvTilingParseInfo : CubeTilingCommonParseInfo {
     uint32_t aicoreNum = 0;
     uint64_t l2Size = 0;

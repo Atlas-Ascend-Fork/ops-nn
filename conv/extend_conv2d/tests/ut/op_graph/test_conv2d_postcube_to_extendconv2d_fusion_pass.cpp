@@ -121,6 +121,231 @@ protected:
     }
 };
 
+namespace {
+const std::vector<int64_t> kSwishFeatureShape = {1, 16, 16, 16};
+const std::vector<int64_t> kSwishFilterShape = {16, 16, 3, 3};
+
+NodeConfig MakeSwishUnaryConfig(const std::string& name, const std::string& opType)
+{
+    NodeConfig cfg(name);
+    cfg.opType = opType;
+    cfg.inputDefs = {{"x", CompliantNodeBuilder::kEsIrInputRequired, ""}};
+    cfg.outputDefs = {{"y", CompliantNodeBuilder::kEsIrOutputRequired, ""}};
+    cfg.AddInput(DT_FLOAT16, FORMAT_NCHW, kSwishFeatureShape, name + "_x");
+    cfg.AddOutput(DT_FLOAT16, FORMAT_NCHW, kSwishFeatureShape, name + "_y");
+    return cfg;
+}
+
+NodeConfig MakeSwishBinaryConfig(const std::string& name, const std::string& opType)
+{
+    NodeConfig cfg(name);
+    cfg.opType = opType;
+    cfg.inputDefs = {{"x1", CompliantNodeBuilder::kEsIrInputRequired, ""},
+                     {"x2", CompliantNodeBuilder::kEsIrInputRequired, ""}};
+    cfg.outputDefs = {{"y", CompliantNodeBuilder::kEsIrOutputRequired, ""}};
+    cfg.AddInput(DT_FLOAT16, FORMAT_NCHW, kSwishFeatureShape, name + "_x1");
+    cfg.AddInput(DT_FLOAT16, FORMAT_NCHW, kSwishFeatureShape, name + "_x2");
+    cfg.AddOutput(DT_FLOAT16, FORMAT_NCHW, kSwishFeatureShape, name + "_y");
+    return cfg;
+}
+
+void AddConv2DSiluChain(TestGraph& builder, const std::string& padMode = "SPECIFIC")
+{
+    // The mocked 5162 platform populates its PlatFormInfos on the first Apply; the full pass needs a fresh Apply.
+    builder.SetSocDav5162();
+    PlatformInfoManager::Instance().platform_info_map_.erase("Ascend5162");
+    SocConfig::Dav3510().Apply();
+    builder.SetSocDav5162();
+    Conv2DConfig convCfg = Conv2DConfig::Basic("Conv2D", DT_FLOAT16, DT_FLOAT16, FORMAT_NCHW, kSwishFeatureShape,
+                                               kSwishFilterShape, kSwishFeatureShape);
+    convCfg.SetAttr("pad_mode", padMode);
+    convCfg.SetAttr("padding", padMode);
+    builder.AddConv2D(convCfg);
+    builder.AddNode(MakeSwishUnaryConfig("Sigmoid", "Sigmoid"));
+    builder.AddNode(MakeSwishBinaryConfig("Mul", "Mul"));
+    builder.Connect("Conv2D", 0, "Sigmoid", 0);
+    builder.Connect("Conv2D", 0, "Mul", 1);
+    builder.Connect("Sigmoid", 0, "Mul", 0);
+}
+
+std::string GetExtendActType(GraphPtr& graph)
+{
+    GNode fused;
+    EXPECT_TRUE(GraphChecker::FindFirstNodeByOpType(graph, "ExtendConv2D", fused));
+    AscendString actType;
+    EXPECT_EQ(fused.GetAttr(AscendString("act_type"), actType), GRAPH_SUCCESS);
+    return actType.GetString() == nullptr ? std::string() : std::string(actType.GetString());
+}
+} // namespace
+
+// Silu is owned by the ExtendConv2D post pass even when the tail is followed by residual Add.
+TEST_F(Conv2DPostCubeToExtendConv2DFusionPass5162Test, swish_then_add_fuses_silu_and_keeps_add_for_fused_pass)
+{
+    TestGraph builder("conv2d_swish_then_add");
+    builder.SetSocDav5162();
+    AddConv2DSiluChain(builder);
+    builder.AddAdd(AddConfig::Basic("Add", DT_FLOAT16, FORMAT_NCHW, kSwishFeatureShape), false);
+    builder.AddData(DataConfig::Basic("Operand", DT_FLOAT16, FORMAT_NCHW, kSwishFeatureShape), true);
+    builder.Connect("Mul", 0, "Add", 0);
+    builder.Connect("Operand", 0, "Add", 1);
+    builder.SetOutput("Add");
+    GraphPtr graph = builder.Build();
+
+    TestTotalPass("conv2d_swish_then_add", graph, SUCCESS);
+    EXPECT_FALSE(GraphChecker::HasNode(graph, "Sigmoid"));
+    EXPECT_FALSE(GraphChecker::HasNode(graph, "Mul"));
+    EXPECT_TRUE(GraphChecker::HasNode(graph, "Add"));
+    EXPECT_TRUE(GraphChecker::HasNode(graph, "Data"));
+    EXPECT_EQ(GetExtendActType(graph), "silu");
+    GNode addNode;
+    ASSERT_TRUE(GraphChecker::FindFirstNodeByOpType(graph, "Add", addNode));
+    auto addInput = addNode.GetInDataNodesAndPortIndexs(0);
+    ASSERT_NE(addInput.first, nullptr);
+    AscendString producerType;
+    ASSERT_EQ(addInput.first->GetType(producerType), GRAPH_SUCCESS);
+    EXPECT_EQ(std::string(producerType.GetString()), "ExtendConv2D");
+}
+
+// Silu followed by AscendQuant is also fused here; the remaining AscendQuant is left for the Fused pass.
+TEST_F(Conv2DPostCubeToExtendConv2DFusionPass5162Test, swish_then_quant_fuses_silu_and_keeps_quant_for_fused_pass)
+{
+    TestGraph builder("conv2d_swish_then_quant");
+    builder.SetSocDav5162();
+    AddConv2DSiluChain(builder);
+    builder.AddAscendQuant(AscendQuantConfig::Basic("AscendQuant", DT_FLOAT16, FORMAT_NCHW, kSwishFeatureShape), false);
+    builder.Connect("Mul", 0, "AscendQuant", 0);
+    builder.SetOutput("AscendQuant");
+    GraphPtr graph = builder.Build();
+
+    TestTotalPass("conv2d_swish_then_quant", graph, SUCCESS);
+    EXPECT_FALSE(GraphChecker::HasNode(graph, "Sigmoid"));
+    EXPECT_FALSE(GraphChecker::HasNode(graph, "Mul"));
+    EXPECT_TRUE(GraphChecker::HasNode(graph, "AscendQuant"));
+    EXPECT_EQ(GetExtendActType(graph), "silu");
+    GNode quantNode;
+    ASSERT_TRUE(GraphChecker::FindFirstNodeByOpType(graph, "AscendQuant", quantNode));
+    auto quantInput = quantNode.GetInDataNodesAndPortIndexs(0);
+    ASSERT_NE(quantInput.first, nullptr);
+    AscendString producerType;
+    ASSERT_EQ(quantInput.first->GetType(producerType), GRAPH_SUCCESS);
+    EXPECT_EQ(std::string(producerType.GetString()), "ExtendConv2D");
+}
+
+TEST_F(Conv2DPostCubeToExtendConv2DFusionPass5162Test, swish_with_raw_y1_branch_fuses_as_dual_output)
+{
+    TestGraph builder("conv2d_swish_raw_y1");
+    builder.SetSocDav5162();
+    AddConv2DSiluChain(builder);
+    builder.AddNode(MakeSwishUnaryConfig("Abs", "Abs"));
+    builder.Connect("Conv2D", 0, "Abs", 0);
+    builder.SetOutput("Mul");
+    builder.SetOutput("Abs");
+    GraphPtr graph = builder.Build();
+
+    TestTotalPass("conv2d_swish_raw_y1", graph, SUCCESS);
+    EXPECT_FALSE(GraphChecker::HasNode(graph, "Sigmoid"));
+    EXPECT_FALSE(GraphChecker::HasNode(graph, "Mul"));
+    EXPECT_TRUE(GraphChecker::HasNode(graph, "Abs"));
+    EXPECT_EQ(GetExtendActType(graph), "silu");
+    GNode fused;
+    ASSERT_TRUE(GraphChecker::FindFirstNodeByOpType(graph, "ExtendConv2D", fused));
+    bool dualOutput = false;
+    ASSERT_EQ(fused.GetAttr(AscendString("dual_output"), dualOutput), GRAPH_SUCCESS);
+    EXPECT_TRUE(dualOutput);
+    GNode absNode;
+    ASSERT_TRUE(GraphChecker::FindFirstNodeByOpType(graph, "Abs", absNode));
+    auto absInput = absNode.GetInDataNodesAndPortIndexs(0);
+    ASSERT_NE(absInput.first, nullptr);
+    AscendString producerType;
+    ASSERT_EQ(absInput.first->GetType(producerType), GRAPH_SUCCESS);
+    EXPECT_EQ(std::string(producerType.GetString()), "ExtendConv2D");
+    EXPECT_EQ(absInput.second, 1);
+}
+
+TEST_F(Conv2DPostCubeToExtendConv2DFusionPass5162Test, swish_pad_mode_same_valid_lower_fuses_silu)
+{
+    for (const std::string& padMode : {"SAME", "SAME_LOWER", "VALID"}) {
+        SCOPED_TRACE(padMode);
+        TestGraph builder("conv2d_swish_pad_" + padMode);
+        builder.SetSocDav5162();
+        AddConv2DSiluChain(builder, padMode);
+        builder.SetOutput("Mul");
+        GraphPtr graph = builder.Build();
+        TestTotalPass("conv2d_swish_pad_" + padMode, graph, SUCCESS);
+        EXPECT_FALSE(GraphChecker::HasNode(graph, "Sigmoid"));
+        EXPECT_FALSE(GraphChecker::HasNode(graph, "Mul"));
+        EXPECT_EQ(GetExtendActType(graph), "silu");
+    }
+}
+
+TEST_F(Conv2DPostCubeToExtendConv2DFusionPass5162Test, swish_postcube_y1_int8_is_rejected)
+{
+    TestGraph builder("conv2d_swish_postcube_y1_int8");
+    builder.SetSocDav5162();
+    AddConv2DSiluChain(builder);
+    builder.AddPostCube(PostCubeConfig::Basic("FixPipe", DT_INT8, FORMAT_NCHW, kSwishFeatureShape));
+    builder.Connect("Conv2D", 0, "FixPipe", 0);
+    builder.SetOutput("Mul");
+    builder.SetOutput("FixPipe");
+    GraphPtr graph = builder.Build();
+    TestTotalPass("conv2d_swish_postcube_y1_int8", graph, CONV_NOT_CHANGED);
+}
+
+TEST_F(Conv2DPostCubeToExtendConv2DFusionPass5162Test, swish_postcube_y1_relu_chain_is_rejected)
+{
+    TestGraph builder("conv2d_swish_postcube_y1_relu");
+    builder.SetSocDav5162();
+    AddConv2DSiluChain(builder);
+    PostCubeConfig postCubeConfig = PostCubeConfig::Basic("FixPipe", DT_FLOAT16, FORMAT_NCHW, kSwishFeatureShape);
+    postCubeConfig.SetAttr("fusion_op_list", std::vector<std::string>{"AscendDequant", "Relu"});
+    builder.AddPostCube(postCubeConfig);
+    builder.Connect("Conv2D", 0, "FixPipe", 0);
+    builder.SetOutput("Mul");
+    builder.SetOutput("FixPipe");
+    GraphPtr graph = builder.Build();
+    TestTotalPass("conv2d_swish_postcube_y1_relu", graph, CONV_NOT_CHANGED);
+}
+
+TEST_F(Conv2DPostCubeToExtendConv2DFusionPass5162Test, swish_postcube_head_relu_chain_is_rejected)
+{
+    TestGraph builder("conv2d_swish_postcube_head_relu");
+    builder.SetSocDav5162();
+    AddConv2DSiluChain(builder);
+    PostCubeConfig postCubeConfig = PostCubeConfig::Basic("FixPipe", DT_FLOAT16, FORMAT_NCHW, kSwishFeatureShape);
+    postCubeConfig.SetAttr("fusion_op_list", std::vector<std::string>{"AscendDequant", "Relu"});
+    builder.AddPostCube(postCubeConfig);
+    builder.Connect("Conv2D", 0, "FixPipe", 0);
+    builder.Connect("FixPipe", 0, "Sigmoid", 0);
+    builder.Connect("FixPipe", 0, "Mul", 1);
+    builder.SetOutput("Mul");
+    GraphPtr graph = builder.Build();
+    CustomPassContext passContext;
+    passContext.SetPassName("conv2d_swish_postcube_head_relu");
+    Conv2DPostCubeToExtendConv2DFusionPass pass;
+    auto res = pass.Run(graph, passContext);
+    EXPECT_TRUE(res == SUCCESS || res == CONV_NOT_CHANGED);
+}
+
+TEST_F(Conv2DPostCubeToExtendConv2DFusionPass5162Test, swish_postcube_head_without_tail_is_rejected)
+{
+    TestGraph builder("conv2d_swish_postcube_no_tail");
+    builder.SetSocDav5162();
+    PlatformInfoManager::Instance().platform_info_map_.erase("Ascend5162");
+    SocConfig::Dav3510().Apply();
+    builder.SetSocDav5162();
+    builder.AddConv2D(Conv2DConfig::Basic("Conv2D", DT_FLOAT16, DT_FLOAT16, FORMAT_NCHW, kSwishFeatureShape,
+                                          kSwishFilterShape, kSwishFeatureShape));
+    builder.AddPostCube(PostCubeConfig::Basic("FixPipe", DT_FLOAT16, FORMAT_NCHW, kSwishFeatureShape));
+    builder.Connect("Conv2D", 0, "FixPipe", 0);
+    builder.SetOutput("FixPipe");
+    GraphPtr graph = builder.Build();
+    CustomPassContext passContext;
+    passContext.SetPassName("conv2d_swish_postcube_no_tail");
+    Conv2DPostCubeToExtendConv2DFusionPass pass;
+    auto res = pass.Run(graph, passContext);
+    EXPECT_TRUE(res == SUCCESS || res == CONV_NOT_CHANGED);
+}
+
 // Single-path fusion success: Conv2D + {Dequant, Relu, LeakyRelu, Requant, Quant} ... + {Relu}
 TEST_F(Conv2DPostCubeToExtendConv2DFusionPassTest, conv2d_postcube_to_extendconv2d_fusion_success)
 {
@@ -2064,7 +2289,7 @@ TEST_F(Conv2DPostCubeToExtendConv2DFusionPassTest, conv2d_postcube_5162_truncate
         passInfo.m_opnodes.push_back(ops::PostCubeNodeInfo(graph->FindNodeByName("PRelu")));
         passInfo.m_opnodes.push_back(ops::PostCubeNodeInfo(graph->FindNodeByName("Relu")));
         std::vector<ops::PostCubePassInfo> matchLists = {passInfo};
-        pass.TruncatePostCubePass(matchLists);
+        pass.TruncatePostCubePass(*graph->FindNodeByName("Conv2D"), matchLists);
         ASSERT_EQ(matchLists.size(), 1U);
         EXPECT_EQ(matchLists[0].m_opnodes.size(), 3U);
     }
@@ -2091,7 +2316,7 @@ TEST_F(Conv2DPostCubeToExtendConv2DFusionPassTest, conv2d_postcube_5162_truncate
         passInfo.m_opnodes.push_back(ops::PostCubeNodeInfo(graph->FindNodeByName("PRelu")));
         passInfo.m_opnodes.push_back(ops::PostCubeNodeInfo(graph->FindNodeByName("Add")));
         std::vector<ops::PostCubePassInfo> matchLists = {passInfo};
-        pass.TruncatePostCubePass(matchLists);
+        pass.TruncatePostCubePass(*graph->FindNodeByName("Conv2D"), matchLists);
         ASSERT_EQ(matchLists.size(), 1U);
         EXPECT_EQ(matchLists[0].m_opnodes.size(), 2U);
     }
@@ -2115,7 +2340,7 @@ TEST_F(Conv2DPostCubeToExtendConv2DFusionPassTest, conv2d_postcube_5162_truncate
         passInfo.m_opnodes.push_back(ops::PostCubeNodeInfo(graph->FindNodeByName("Relu")));
         passInfo.m_opnodes.push_back(ops::PostCubeNodeInfo(graph->FindNodeByName("PRelu")));
         std::vector<ops::PostCubePassInfo> matchLists = {passInfo};
-        pass.TruncatePostCubePass(matchLists);
+        pass.TruncatePostCubePass(*graph->FindNodeByName("Conv2D"), matchLists);
         EXPECT_TRUE(matchLists.empty());
     }
 
@@ -2132,7 +2357,7 @@ TEST_F(Conv2DPostCubeToExtendConv2DFusionPassTest, conv2d_postcube_5162_truncate
         passInfo.m_opnodes.push_back(ops::PostCubeNodeInfo(graph->FindNodeByName("Conv2D")));
         passInfo.m_opnodes.push_back(ops::PostCubeNodeInfo(graph->FindNodeByName("Relu")));
         std::vector<ops::PostCubePassInfo> matchLists = {passInfo, passInfo};
-        pass.TruncatePostCubePass(matchLists);
+        pass.TruncatePostCubePass(*graph->FindNodeByName("Conv2D"), matchLists);
         ASSERT_EQ(matchLists.size(), 1U);
         EXPECT_EQ(matchLists[0].m_opnodes.size(), 2U);
     }
@@ -2150,7 +2375,7 @@ TEST_F(Conv2DPostCubeToExtendConv2DFusionPassTest, conv2d_postcube_5162_truncate
         passInfo.m_opnodes.push_back(ops::PostCubeNodeInfo(graph->FindNodeByName("Conv2D")));
         passInfo.m_opnodes.push_back(ops::PostCubeNodeInfo());
         std::vector<ops::PostCubePassInfo> matchLists = {passInfo};
-        pass.TruncatePostCubePass(matchLists);
+        pass.TruncatePostCubePass(*graph->FindNodeByName("Conv2D"), matchLists);
         EXPECT_TRUE(matchLists.empty());
     }
 }

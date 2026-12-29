@@ -197,6 +197,8 @@ struct ShapeInfo {
     uint8_t reluMode1 = 0;
     uint8_t clipMode1 = 0;
     uint8_t dualOutput = 0;
+    // Shared activation type (ActType) for ExtendConv2D / FusedExtendConv2D.
+    uint8_t actType = 0;
 };
 
 #pragma pack(push, 1) // 确保无填充，严格按位排列

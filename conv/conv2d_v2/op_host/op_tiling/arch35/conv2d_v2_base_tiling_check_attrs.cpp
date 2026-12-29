@@ -13,6 +13,7 @@
  * \brief
  */
 #include "conv2d_v2_base_tiling.h"
+#include "op_common/op_host/util/op_const_def.h"
 
 namespace optiling {
 namespace conv_ops_tiling {
@@ -290,6 +291,8 @@ ge::graphStatus Conv2dBaseTiling::CheckOffsetXLegal()
 
 ge::graphStatus Conv2dBaseTiling::CheckExtendReluLegal()
 {
+    // ExtendConv2D enable_relu0/enable_relu1 and fixpipe relu/clip checks. FusedExtendConv2dTiling overrides
+    // this hook because FusedExtendConv2D has no enable_relu attributes.
     if (!flagInfo_.extendConvFlag) {
         return ge::GRAPH_SUCCESS;
     }
@@ -324,6 +327,94 @@ ge::graphStatus Conv2dBaseTiling::CheckExtendReluLegal()
     OP_LOGD(context_->GetNodeType(), "AscendC: reluMode0 is %u, reluMode1 is %u.", fixpipeInfo_.reluMode0,
             fixpipeInfo_.reluMode1);
 
+    return ge::GRAPH_SUCCESS;
+}
+
+// ExtendConv2D act_type validation. Only "none" and the implemented LUT activation ("silu") are accepted and map
+// to ActType::SILU (value 1) in tilingData.actType. FusedExtendConv2dTiling overrides this hook for its shared
+// "silu" spelling. ExtendConv2D activation is mutually exclusive with enable_relu0/enable_relu1 and fixpipe
+// relu/clip inputs.
+ge::graphStatus Conv2dBaseTiling::CheckActTypeLegal()
+{
+    if (!flagInfo_.extendConvFlag) {
+        return ge::GRAPH_SUCCESS;
+    }
+    auto actTypeText = context_->GetAttrs()->GetStr(EXTENDCONV_ATTR_ACT_TYPE_INDEX);
+    if (actTypeText == nullptr || actTypeText[0] == '\0' || string(actTypeText) == ACT_TYPE_NONE) {
+        fixpipeInfo_.actType = static_cast<uint8_t>(ActType::NONE);
+        return ge::GRAPH_SUCCESS;
+    }
+    string actType(actTypeText);
+    if (opInfo_->npuArch != Ops::Base::DAV_5162) {
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+            context_->GetNodeType(), "act_type", actType.c_str(),
+            FormatString("act_type is not supported on current npu arch [%u].", static_cast<uint32_t>(opInfo_->npuArch))
+                .c_str());
+        return ge::GRAPH_FAILED;
+    }
+    if (actType != ACT_TYPE_SILU) {
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeType(), "act_type", actType.c_str(),
+                                              R"(The value must be one of ["none", "silu"].)");
+        return ge::GRAPH_FAILED;
+    }
+
+    // Shared activation is mutually exclusive with enable_relu0 / enable_relu1.
+    auto enableRelu0Ptr = context_->GetAttrs()->GetBool(EXTENDCONV_ATTR_ENABLE_RELU_0_INDEX);
+    OPS_CHECK_NULL_WITH_CONTEXT(context_, enableRelu0Ptr);
+    auto enableRelu1Ptr = context_->GetAttrs()->GetBool(EXTENDCONV_ATTR_ENABLE_RELU_1_INDEX);
+    OPS_CHECK_NULL_WITH_CONTEXT(context_, enableRelu1Ptr);
+    if (*enableRelu0Ptr || *enableRelu1Ptr) {
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+            context_->GetNodeType(), "act_type", actType.c_str(),
+            FormatString("When act_type is %s, enable_relu0 and enable_relu1 must both be false.", ACT_TYPE_SILU)
+                .c_str());
+        return ge::GRAPH_FAILED;
+    }
+
+    // LUT Act shares the fixpipe activation entry with pre-relu/clip, so fixpipe relu/clip must stay disabled.
+    if (fixpipeInfo_.reluMode0 != static_cast<uint8_t>(ReluMode::NORELU) ||
+        fixpipeInfo_.reluMode1 != static_cast<uint8_t>(ReluMode::NORELU) ||
+        fixpipeInfo_.clipMode0 != static_cast<uint8_t>(ClipMode::NOCLIPRELU) ||
+        fixpipeInfo_.clipMode1 != static_cast<uint8_t>(ClipMode::NOCLIPRELU)) {
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+            context_->GetNodeType(), "act_type", actType.c_str(),
+            FormatString("When act_type is %s, fixpipe relu/clip modes must stay disabled.", ACT_TYPE_SILU).c_str());
+        return ge::GRAPH_FAILED;
+    }
+    const uint32_t reluClipInputIndices[] = {EXTENDCONV_INPUT_RELU_WIGHT_0_INDEX, EXTENDCONV_INPUT_CLIP_VALUE_0_INDEX,
+                                             EXTENDCONV_INPUT_RELU_WIGHT_1_INDEX, EXTENDCONV_INPUT_CLIP_VALUE_1_INDEX};
+    for (size_t index = 0; index < sizeof(reluClipInputIndices) / sizeof(reluClipInputIndices[0]); ++index) {
+        if (context_->GetOptionalInputShape(reluClipInputIndices[index]) != nullptr) {
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                context_->GetNodeType(), "act_type", actType.c_str(),
+                FormatString("When act_type is %s, parameter %s cannot be passed, input index [%u].", ACT_TYPE_SILU,
+                             "relu_weight*/clip_value*", reluClipInputIndices[index])
+                    .c_str());
+            return ge::GRAPH_FAILED;
+        }
+    }
+
+    if (descInfo_.fMapDtype != ge::DataType::DT_FLOAT16 && descInfo_.fMapDtype != ge::DataType::DT_INT8) {
+        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context_->GetNodeType(), "x",
+                                              GeDtypeToString(descInfo_.fMapDtype).c_str(),
+                                              "When act_type is silu, the dtype of input x must be float16 or int8.");
+        return ge::GRAPH_FAILED;
+    }
+    if (descInfo_.outDtype != ge::DataType::DT_FLOAT16) {
+        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context_->GetNodeType(), "y0",
+                                              GeDtypeToString(descInfo_.outDtype).c_str(),
+                                              "When act_type is silu, the dtype of output y0 must be float16.");
+        return ge::GRAPH_FAILED;
+    }
+    if (attrInfo_.dualOutput != 0 && descInfo_.out1Dtype != ge::DataType::DT_FLOAT16) {
+        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
+            context_->GetNodeType(), "y1", GeDtypeToString(descInfo_.out1Dtype).c_str(),
+            "When act_type is silu and dual_output is true, the dtype of output y1 must be float16.");
+        return ge::GRAPH_FAILED;
+    }
+
+    fixpipeInfo_.actType = static_cast<uint8_t>(ActType::SILU);
+    OP_LOGD(context_->GetNodeType(), "AscendC: act_type is %s, actType is %u.", actType.c_str(), fixpipeInfo_.actType);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -423,6 +514,7 @@ ge::graphStatus Conv2dBaseTiling::CheckExtendDualOutputLegal()
     if (!flagInfo_.extendConvFlag) {
         return ge::GRAPH_SUCCESS;
     }
+    // ExtendConv2D dual_output attribute (index 11). FusedExtendConv2dTiling overrides this hook for index 9.
     auto dualOutputPtr = context_->GetAttrs()->GetBool(EXTENDCONV_ATTR_DUAL_OUTPUT_INDEX);
     OPS_CHECK_NULL_WITH_CONTEXT(context_, dualOutputPtr);
     attrInfo_.dualOutput = static_cast<uint8_t>(*dualOutputPtr);
@@ -460,8 +552,7 @@ ge::graphStatus Conv2dBaseTiling::CheckFixedShiftValueLegal()
         return ge::GRAPH_SUCCESS;
     }
 
-    auto attrFixedShiftValueIndex = flagInfo_.extendConvFlag ? EXTENDCONV_ATTR_FIXED_SHIFT_VALUE_INDEX :
-                                                               ATTR_FIXED_SHIFT_VALUE_INDEX;
+    uint32_t attrFixedShiftValueIndex = GetFixedShiftValueAttrIndex();
     auto fixedShiftValuePtr = context_->GetAttrs()->GetInt(attrFixedShiftValueIndex);
     OPS_CHECK_NULL_WITH_CONTEXT(context_, fixedShiftValuePtr);
     oriShapeAttrInfo_.fixedShiftValue = static_cast<int64_t>(*fixedShiftValuePtr);
@@ -514,6 +605,15 @@ ge::graphStatus Conv2dBaseTiling::CheckAttrsLeagal()
     if (CheckExtendReluLegal() != ge::GRAPH_SUCCESS) {
         return ge::GRAPH_FAILED;
     }
+    if (CheckOpSpecificAttrsBeforeAct() != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
+    if (CheckActTypeLegal() != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
+    if (CheckOpSpecificAttrsAfterAct() != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
     if (CheckExtendDtypeLegal() != ge::GRAPH_SUCCESS) {
         return ge::GRAPH_FAILED;
     }
@@ -522,5 +622,9 @@ ge::graphStatus Conv2dBaseTiling::CheckAttrsLeagal()
     }
     return ge::GRAPH_SUCCESS;
 }
+
+ge::graphStatus Conv2dBaseTiling::CheckOpSpecificAttrsBeforeAct() { return ge::GRAPH_SUCCESS; }
+
+ge::graphStatus Conv2dBaseTiling::CheckOpSpecificAttrsAfterAct() { return ge::GRAPH_SUCCESS; }
 } // namespace conv_ops_tiling
 } // namespace optiling

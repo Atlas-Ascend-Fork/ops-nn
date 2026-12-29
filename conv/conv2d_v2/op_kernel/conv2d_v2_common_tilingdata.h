@@ -127,6 +127,10 @@ struct Conv2DTilingData {
     uint8_t disContinuous = 0;
     uint64_t total_shape_cout = 0;
     uint64_t strideWriteDstStride = 0;
+    // Shared activation on 5162: 0=NONE, 1=SILU LUT activation.
+    int32_t actType = 0;
+    // FusedExtendConv2D Vector tail mode: 0=none, 2=add, 4=add_relu.
+    int32_t fuseType = 0;
 };
 
 #pragma pack(pop)

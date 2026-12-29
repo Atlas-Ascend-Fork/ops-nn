@@ -83,6 +83,8 @@ struct FixpipeInfo {
     uint8_t reluMode1 = 0;
     uint8_t clipMode1 = 0;
     uint8_t dualOutput = 0;
+    // Shared activation type (ActType) for ExtendConv2D and FusedExtendConv2D, written to tilingData.actType.
+    uint8_t actType = 0;
     float channelWiseCoeff = 0;
     // channelWiseCoeff represents the sum of the multiples of the byte width of the data type of the channelwise
     // parameter in fixpipe compared to the byte width of FP16 (two bytes).
@@ -389,7 +391,10 @@ struct ConvAscendcTilingFlag {
     bool hasBias = false;
     bool hasScale = false;
     bool quantFlag = false; // hif8, fp8, int8 with scale is true; hif8 without scale is false
+    // ExtendConv2D and FusedExtendConv2D share generic attribute indices and format/dtype/dual-output checks.
+    // Fused-specific attribute and input layout rules are implemented by the arch51 FusedExtendConv2dTiling subclass.
     bool extendConvFlag = false;
+    bool fusedExtendConvFlag = false;
     bool enableC04Flag = false;
     bool mSplitModeFlag = false;
     ConvGroupType convGroupType = ConvGroupType::NORMAL_CONV;

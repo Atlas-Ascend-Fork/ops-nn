@@ -187,13 +187,14 @@ __aicore__ inline constexpr bool IsQuantScene5162()
 
 template <typename BlockCtx, typename TilingData>
 struct InitConvFixParamsTool5162 {
-    __aicore__ inline void SetKernel(const TilingData& tiling, uint32_t kernelNum) const
+    // hKernel: the kernel rows of the cut-k step, the whole kernel when 0.
+    __aicore__ inline void SetKernel(const TilingData& tiling, uint32_t kernelNum, uint32_t hKernel = 0) const
     {
         ConvKernelBitModeParams kernelParams;
         kernelParams.SetWStride(tiling.strideW);
         kernelParams.SetHStride(tiling.strideH);
         kernelParams.SetWKernel(tiling.kernelW);
-        kernelParams.SetHKernel(tiling.kernelH);
+        kernelParams.SetHKernel(hKernel == 0 ? tiling.kernelH : hKernel);
         kernelParams.SetWDilation(tiling.dilationW);
         kernelParams.SetHDilation(tiling.dilationH);
         kernelParams.SetKernelNum(kernelNum);
@@ -218,13 +219,14 @@ struct InitConvFixParamsTool5162 {
         SetConvPadding<typename BlockCtx::FmapT>(paddingParams);
     }
 
+    // hRowOff: the first kernel row of the cut-k step inside the A window.
     __aicore__ inline void SetChunkStepPos(uint32_t curHo, uint32_t curWo, uint32_t hOff, uint32_t wOff,
-                                           const TilingData& tiling) const
+                                           const TilingData& tiling, uint32_t hRowOff = 0) const
     {
         ConvFMatrixStepPosBitModeParams stepParams;
         stepParams.SetHStep(static_cast<uint16_t>((curHo - 1) * tiling.strideH + 1));
         stepParams.SetWStep(static_cast<uint16_t>((curWo - 1) * tiling.strideW + 1));
-        stepParams.SetHStartPos(static_cast<uint16_t>(hOff * tiling.strideH));
+        stepParams.SetHStartPos(static_cast<uint16_t>(hOff * tiling.strideH + hRowOff * tiling.dilationH));
         stepParams.SetWStartPos(static_cast<uint16_t>(wOff * tiling.strideW));
         SetConvFMatrixStepPos(stepParams);
     }
@@ -362,16 +364,22 @@ struct ComputeTool5162 {
         return fixParams;
     }
 
-    // int8 output must use REQS8: with a DEQF16 mode the result is wrong.
+    // int8 output must use REQS8: with a DEQF16 mode the result is wrong. actType selects the LUT activation of
+    // the tail block (swish), reluMode is ignored then.
     template <typename OutputT>
-    __aicore__ inline void SetTailPostProc(ConvFixBitModeParams& fixParams, bool vectorQuant, uint8_t reluMode) const
+    __aicore__ inline void SetTailPostProc(ConvFixBitModeParams& fixParams, bool vectorQuant, uint8_t reluMode,
+                                           uint8_t actType = 0) const
     {
         if constexpr (AscendC::IsSameType<OutputT, int8_t>::value) {
             fixParams.SetPreQuantMode(vectorQuant ? pre_quant_t::REQS8_Vector : pre_quant_t::REQS8_Scalar);
         } else {
             fixParams.SetPreQuantMode(vectorQuant ? pre_quant_t::DEQF16_Vector : pre_quant_t::DEQF16_Scalar);
         }
-        fixParams.SetPreReluMode(static_cast<ReluMode_t>(reluMode));
+        if (actType == static_cast<uint8_t>(ActType::SILU)) {
+            fixParams.SetPreReluMode(ReluMode_t::LUTActivation);
+        } else {
+            fixParams.SetPreReluMode(static_cast<ReluMode_t>(reluMode));
+        }
     }
 
     __aicore__ inline void ConvFixAccum(LocalTensor<L0cT>& dst, LocalTensor<FmapT>& a, LocalTensor<WeightT>& b,
@@ -385,6 +393,25 @@ struct ComputeTool5162 {
                                            ConvFixBitModeParams& fixParams) const
     {
         ConvFix<L0cT, FmapT, WeightT>(dst, a, b, fixParams);
+    }
+
+    // The last step of a tile: dst takes the result (the output type, or fp16 when the vector unit works on it in UB).
+    template <typename T>
+    __aicore__ inline void ConvFixFinalFor(LocalTensor<T>& dst, LocalTensor<FmapT>& a, LocalTensor<WeightT>& b,
+                                           LocalTensor<L0cT>& src, ConvFixBitModeParams& p) const
+    {
+        ConvFix<T, FmapT, WeightT, L0cT>(dst, a, b, src, p);
+    }
+
+    template <typename T>
+    __aicore__ inline void ConvFixSingleFor(LocalTensor<T>& dst, LocalTensor<FmapT>& a, LocalTensor<WeightT>& b,
+                                            LocalTensor<L0cT>& biasBt, bool hasBias, ConvFixBitModeParams& p) const
+    {
+        if (hasBias) {
+            ConvFix<T, FmapT, WeightT, L0cT>(dst, a, b, biasBt, p);
+        } else {
+            ConvFix<T, FmapT, WeightT>(dst, a, b, p);
+        }
     }
 
     __aicore__ inline void ConvFixFinal(LocalTensor<OutputT>& dst, LocalTensor<FmapT>& a, LocalTensor<WeightT>& b,

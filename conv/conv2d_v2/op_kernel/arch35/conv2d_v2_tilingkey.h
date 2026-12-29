@@ -687,9 +687,11 @@ ASCENDC_TPL_ARGS_DECL(
 
 #if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 5162)
 // Tiling key of the smallkernel for this chip. The selections are listed explicitly because the common
-// CONV2D_SCALAR_OPT_SEL macro does not include this chip.
+// CONV2D_SCALAR_OPT_SEL macro does not include this chip. The SmallKernel value is passed in by sk and the ConvToL1
+// value by ct: the cut-k template (khConv) keeps the SmallKernel value of full_load and is told apart by
+// ConvToL1 = CONV_TO_L1_ENABLE_TILING_KH.
 #if defined(FORMAT_FILTER) && (FORMAT_FILTER == FORMAT_FRACTAL_Z)
-#define CONV2D_SMALL_KERNEL_5162_BODY(sk)                                                                            \
+#define CONV2D_SMALL_KERNEL_5162_BODY(sk, ct)                                                                        \
     ASCENDC_TPL_KERNEL_TYPE_SEL(ASCENDC_TPL_AIC_ONLY),                                                               \
         ASCENDC_TPL_UINT_SEL(FmapTiling, ASCENDC_TPL_UI_LIST, CONV_FMAP_TILING_FULLLOAD_AL1,                         \
                              CONV_FMAP_TILING_ONLY_M_FULLLOAD_AL1_AL0, CONV_FMAP_TILING_OTHER),                      \
@@ -709,21 +711,30 @@ ASCENDC_TPL_ARGS_DECL(
         ASCENDC_TPL_UINT_SEL(SmallWeight, ASCENDC_TPL_UI_LIST, 0),                                                   \
         ASCENDC_TPL_UINT_SEL(SmallKernel, ASCENDC_TPL_UI_LIST, sk),                                                  \
         ASCENDC_TPL_UINT_SEL(IsASWT, ASCENDC_TPL_UI_LIST, CONV_ASWT_DISABLE),                                        \
-        ASCENDC_TPL_UINT_SEL(ConvToL1, ASCENDC_TPL_UI_LIST, CONV_TO_L1_DISABLE)
+        ASCENDC_TPL_UINT_SEL(ConvToL1, ASCENDC_TPL_UI_LIST, ct)
 
-#define CONV2D_SMALL_KERNEL_5162_SEL() CONV2D_SMALL_KERNEL_5162_BODY(CONV_SMALL_KERNEL)
+#define CONV2D_SMALL_KERNEL_5162_SEL() CONV2D_SMALL_KERNEL_5162_BODY(CONV_SMALL_KERNEL, CONV_TO_L1_DISABLE)
 
-#define CONV2D_SMALL_KERNEL_5162_WP_SEL() CONV2D_SMALL_KERNEL_5162_BODY(CONV_SMALL_KERNEL_WEIGHT_PARTLOAD)
+#define CONV2D_SMALL_KERNEL_5162_WP_SEL() \
+    CONV2D_SMALL_KERNEL_5162_BODY(CONV_SMALL_KERNEL_WEIGHT_PARTLOAD, CONV_TO_L1_DISABLE)
 
-#define CONV2D_SMALL_KERNEL_5162_FM_SEL() CONV2D_SMALL_KERNEL_5162_BODY(CONV_SMALL_KERNEL_FM_PARTLOAD)
+#define CONV2D_SMALL_KERNEL_5162_FM_SEL() \
+    CONV2D_SMALL_KERNEL_5162_BODY(CONV_SMALL_KERNEL_FM_PARTLOAD, CONV_TO_L1_DISABLE)
+
+// Cut-k template (khConv) of this chip. SmallKernel keeps CONV_SMALL_KERNEL (the 2-bit field tops at 3), so the
+// template is told apart from full_load by ConvToL1 = CONV_TO_L1_ENABLE_TILING_KH and dispatched to
+// CutKPipeline5162 by (SmallKernel, ConvToL1).
+#define CONV2D_SMALL_KERNEL_5162_CK_SEL() CONV2D_SMALL_KERNEL_5162_BODY(CONV_SMALL_KERNEL, CONV_TO_L1_ENABLE_TILING_KH)
 #else
 #define CONV2D_SMALL_KERNEL_5162_SEL()
 #define CONV2D_SMALL_KERNEL_5162_WP_SEL()
 #define CONV2D_SMALL_KERNEL_5162_FM_SEL()
+#define CONV2D_SMALL_KERNEL_5162_CK_SEL()
 #endif
 ASCENDC_TPL_SEL(ASCENDC_TPL_ARGS_SEL(CONV2D_CONV_TO_L1_SEL()), ASCENDC_TPL_ARGS_SEL(CONV2D_SMALL_KERNEL_5162_SEL()),
                 ASCENDC_TPL_ARGS_SEL(CONV2D_SMALL_KERNEL_5162_WP_SEL()),
-                ASCENDC_TPL_ARGS_SEL(CONV2D_SMALL_KERNEL_5162_FM_SEL()), );
+                ASCENDC_TPL_ARGS_SEL(CONV2D_SMALL_KERNEL_5162_FM_SEL()),
+                ASCENDC_TPL_ARGS_SEL(CONV2D_SMALL_KERNEL_5162_CK_SEL()), );
 #else
 ASCENDC_TPL_SEL(
     ASCENDC_TPL_ARGS_SEL(CONV2D_ONLY_MN_FULLLOAD_SEL()), ASCENDC_TPL_ARGS_SEL(CONV2D_NO_FULLLOAD_AL0_OPEN_SEL()),

@@ -26,10 +26,12 @@ using Conv2DTilingData = Ops::NN::Conv2dV2::Conv2DTilingData;
 #if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
 #include "arch35/conv2d_v2_aswt.h"
 #endif
+#if !defined(__NPU_ARCH__) || (__NPU_ARCH__ != 5162)
 #include "arch35/small_case_opt/full_load/full_load_pipeline.h"
 #include "arch35/small_case_opt/cin_split/cin_split_pipeline.h"
 #include "arch35/small_case_opt/fm_partload/fm_partload_pipeline.h"
 #include "arch35/small_case_opt/weight_partload/weight_partload_pipeline.h"
+#endif
 #include "arch35/conv2d_v2_depthwise_simplify.h"
 #include "conv2d_v2_tiling_data.h"
 #include "arch35/full_mn_kernel/full_mn_kernel_pipeline.h"
@@ -40,6 +42,7 @@ using Conv2DTilingData = Ops::NN::Conv2dV2::Conv2DTilingData;
 #include "arch51/small_case_opt/full_load/full_load_pipeline_5162.h"
 #include "arch51/small_case_opt/weight_partload/weight_partload_pipeline_5162.h"
 #include "arch51/small_case_opt/fm_partload/fm_partload_pipeline_5162.h"
+#include "arch51/small_case_opt/cut_k/cut_k_pipeline_5162.h"
 #endif
 
 using namespace AscendC;
@@ -233,6 +236,16 @@ __global__ __aicore__ void conv2dv2(GM_ADDR x, GM_ADDR filter, GM_ADDR bias, GM_
         constexpr bool oneBatch = (BatchOne == CONV_ONE_BATCH);
         small_conv::FmPartloadPipeline<DTYPE_X, DTYPE_FILTER, biasType::T, DTYPE_Y, half, isNHWCin, isNHWCout,
                                        ConvFormat::FRACTAL_Z, isHw, oneBatch, Conv2DTilingData, InnerBatch, l0bFullLoad>
+            op;
+        op(tilingData, x, filter, bias, y, nullptr);
+#endif
+    } else if constexpr (SmallKernel == CONV_SMALL_KERNEL && ConvToL1 == CONV_TO_L1_ENABLE_TILING_KH) {
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 5162)
+        // Cut kernel template of this chip (khConv), selected by the host.
+        constexpr bool isNHWCin = (fmapFormat == ConvFormat::NHWC);
+        constexpr bool isNHWCout = (outputFormat == ConvFormat::NHWC);
+        small_conv_5162_ub::CutKPipeline5162<DTYPE_X, DTYPE_FILTER, biasType::T, DTYPE_Y, half, isNHWCin, isNHWCout,
+                                             weightFormat, Conv2DTilingData>
             op;
         op(tilingData, x, filter, bias, y, nullptr);
 #endif

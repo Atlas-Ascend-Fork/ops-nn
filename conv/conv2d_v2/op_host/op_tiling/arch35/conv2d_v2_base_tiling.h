@@ -44,6 +44,7 @@ public:
 };
 class Conv2dBaseTiling : public Ops::NN::Optiling::TilingBaseClass {
 public:
+    enum class RepoTilingResult : uint8_t { APPLIED, FALLBACK_ONLINE, FATAL_ERROR };
     explicit Conv2dBaseTiling(gert::TilingContext* context) : Ops::NN::Optiling::TilingBaseClass(context) {};
     ~Conv2dBaseTiling() override {};
 
@@ -64,27 +65,56 @@ protected:
 
     void SetNumBlocksRes();
     bool GetTilingFromRepo();
-    bool QueryTilingBank(std::string socHardWareVersion, uint32_t aicoreNum);
+    virtual bool QueryTilingBank(std::string socHardWareVersion, uint32_t aicoreNum);
     bool TranslateRepoTiling(tuningtiling::TuningTilingDefPtr& tuningTiling);
     void TranslateApiTiling(shared_ptr<tuningtiling::Conv2DV2TunnerTiling> convRepoTiling);
     void TranslateRunInfo(shared_ptr<tuningtiling::Conv2DV2TunnerTiling> convRepoTiling);
     void TranslateApiTilingAux(shared_ptr<tuningtiling::Conv2DV2TunnerTiling> convRepoTiling);
-    void GetTilingInputArgs(shared_ptr<void>& inputArgs, size_t& size);
+    virtual void GetTilingInputArgs(shared_ptr<void>& inputArgs, size_t& size);
     uint32_t CalcAL1SpaceSize(shared_ptr<tuningtiling::Conv2DV2TunnerTiling> convRepoTiling);
 
     bool CheckSupportCacheTiling();
     void GetCacheTilingInputArgs();
-    bool GetTilingFromCache();
+    virtual bool GetTilingFromCache();
     void TranslateCachedTilingData();
     void TranslateCachedRunInfo();
     void TranslateCachedApiTilingPartOne();
     void TranslateCachedApiTilingPartTwo();
-    bool AddTilingToCache();
+    virtual bool AddTilingToCache();
     void GetCachedTilingData();
     void GetCachedTilingDataAux();
     void DoBasicBlock();
     void RestoreKhConvTiling(uint64_t khConv);
     ge::graphStatus GetTilingFromFastTiling();
+
+    // Architecture/operator-specific hooks. Default implementations preserve ExtendConv2D / Conv2DV2 behavior;
+    // FusedExtendConv2dTiling overrides the Fused-specific hooks in the Fused arch51 tiling directory.
+    virtual uint32_t GetRoundModeAttrIndex() const;
+    virtual uint32_t GetTotalShapeAttrIndex() const;
+    virtual uint32_t GetFixedShiftValueAttrIndex() const;
+    virtual ge::graphStatus CheckExtendOptionalInputs();
+    virtual ge::graphStatus CheckOpSpecificParamsDtype();
+    virtual const char* GetOutput0Name() const { return "y0"; }
+    virtual const char* GetOutput1Name() const { return "y1"; }
+    virtual const char* GetOutputPairName() const { return "y0, y1"; }
+    virtual ge::graphStatus CheckExtendScaleLegal();
+    virtual ge::graphStatus CheckExtendReluLegal();
+    virtual ge::graphStatus CheckExtendDualOutputLegal();
+    virtual ge::graphStatus CheckExtendDtypeLegal();
+    virtual ge::graphStatus CheckActTypeLegal();
+    virtual ge::graphStatus CheckOpSpecificAttrsBeforeAct();
+    virtual ge::graphStatus CheckOpSpecificAttrsAfterAct();
+    virtual RepoTilingResult ValidateRepoTiling();
+    virtual const char* GetKBTilingBankName() const;
+    virtual bool AllowFeatureFlagFallbackToDma() const { return true; }
+    virtual bool IsUbQuantFlowFor5162(bool dualOutput) const;
+    bool IsSmallKernelQuantReluModeSupported();
+    uint64_t GetSmallKernelValFor5162(bool al1Fullload, bool bl1Fullload, bool weightFull);
+    bool IsKSplitOk5162(uint64_t kL0);
+    bool IsSmallKernelBlocked();
+    virtual void AdjustSmallKernelUbTilingFor5162(uint64_t& nL0, uint64_t& hoL0);
+    virtual bool ValidateUbPostProcessTilingKey(uint64_t smallKernel) const;
+    uint64_t GetSmallKernelVal();
 
     // ASWT
     void PrintASWTTilingInfo();
@@ -97,7 +127,8 @@ protected:
     void FillMNFullLoadKPartialTiling(Ops::NN::Conv2dV2::Conv2DMNFullLoadKPartialTiling& tiling);
     bool IsMNFullLoadKPartia();
 
-private:
+protected:
+    // Shared tiling state accessed by arch-specific subclasses (FusedExtendConv2dTiling); keep field order intact.
     conv_tiling::Conv2dTiling conv2dApiTiling_;
     optiling::conv_ops_tiling::ConvOriGroupInfo oriGroupInfo_;
     optiling::conv_ops_tiling::ConvOptGroupInfo optGroupInfo_;
@@ -126,6 +157,8 @@ private:
     vector<uint32_t> numBlocksInit;
     NumBlocksRes numBlocksRes;
     bool useTilingRepo_ = false;
+    bool repoTilingFatal_ = false;
+    const char* smallKernelRejectReason_ = nullptr;
     ConvBase convBase_;
 
     Conv2dOriginFormatAixsPosInfo conv2dOriginFormatAixsPosInfo_;
@@ -208,10 +241,6 @@ private:
     uint64_t GetNoPad() const;
     uint64_t GetSmallWeightVal();
     uint64_t GetGroupTypeVal();
-    uint64_t GetSmallKernelVal();
-    uint64_t GetSmallKernelValFor5162(bool al1Fullload, bool bl1Fullload, bool weightFull);
-    bool IsKSplitOk5162(uint64_t kL0);
-    bool IsSmallKernelBlocked();
     void ClampMSplitHoL1();
 
     ge::graphStatus GetConv2DAxisPosInfo();
@@ -230,14 +259,10 @@ private:
     ge::graphStatus GetNodeType();
     ge::graphStatus CheckNullPtr();
     ge::graphStatus CheckOptionalInputLeagal();
-    ge::graphStatus CheckExtendScaleLegal();
     ge::graphStatus CheckExtendReluWeightLegal() const;
     ge::graphStatus CheckExtendClipValueLegal() const;
     ge::graphStatus CheckExtendConv2dReluWeightAndClipValue(const uint32_t outputIdx, uint8_t& reluMode);
     ge::graphStatus CheckAttrsLeagal();
-    ge::graphStatus CheckExtendReluLegal();
-    ge::graphStatus CheckExtendDualOutputLegal();
-    ge::graphStatus CheckExtendDtypeLegal();
     ge::graphStatus CheckExtendDualOutputShape();
     ge::graphStatus ParseExtendDualOutputShape();
     ge::graphStatus CheckFixedShiftValueLegal();

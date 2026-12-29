@@ -362,8 +362,7 @@ void Conv2dBaseTiling::GetAttrsInfo()
     attrInfo_.dilationW = static_cast<uint32_t>(oriShapeAttrInfo_.oriDilationW);
     if (flagInfo_.quantFlag || flagInfo_.extendConvFlag) {
         attrInfo_.offsetx = static_cast<int32_t>(oriShapeAttrInfo_.oriOffsetX);
-        uint32_t roundModeIndex = ATTR_QUANT_ROUNDMODE_INDEX;
-        roundModeIndex = flagInfo_.extendConvFlag ? EXTENDCONV_ATTR_ROUND_MODE_INDEX : roundModeIndex;
+        uint32_t roundModeIndex = GetRoundModeAttrIndex();
         auto roundModePtr = context_->GetAttrs()->GetStr(roundModeIndex);
         string roundModeStr(roundModePtr);
         if (STR_TO_ROUNDMODE.find(roundModeStr) != STR_TO_ROUNDMODE.end()) {
@@ -371,6 +370,21 @@ void Conv2dBaseTiling::GetAttrsInfo()
         }
     }
     GetGroupsInfo();
+}
+
+uint32_t Conv2dBaseTiling::GetRoundModeAttrIndex() const
+{
+    return flagInfo_.extendConvFlag ? EXTENDCONV_ATTR_ROUND_MODE_INDEX : ATTR_QUANT_ROUNDMODE_INDEX;
+}
+
+uint32_t Conv2dBaseTiling::GetTotalShapeAttrIndex() const
+{
+    return flagInfo_.extendConvFlag ? ATTR_TOTAL_SHAPE_EXTENDCONV_INDEX : ATTR_TOTAL_SHAPE_INDEX;
+}
+
+uint32_t Conv2dBaseTiling::GetFixedShiftValueAttrIndex() const
+{
+    return flagInfo_.extendConvFlag ? EXTENDCONV_ATTR_FIXED_SHIFT_VALUE_INDEX : ATTR_FIXED_SHIFT_VALUE_INDEX;
 }
 
 gert::Shape Conv2dBaseTiling::GetWeightShape(const gert::StorageShape* weightShapePtr) const
@@ -498,6 +512,7 @@ ge::graphStatus Conv2dBaseTiling::GetNodeType()
     paramInfo_.nodeType = nodeType;
     flagInfo_.quantFlag = isQuantConv2D(nodeType);
     flagInfo_.extendConvFlag = isExtendConv2D(nodeType);
+    flagInfo_.fusedExtendConvFlag = isFusedExtendConv2D(nodeType);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -636,27 +651,35 @@ ge::graphStatus Conv2dBaseTiling::CheckNullPtr()
     if (flagInfo_.extendConvFlag) {
         auto output1Desc = context_->GetOutputDesc(EXTENDCONV_OUTPUT_1_INDEX);
         OPS_CHECK_NULL_WITH_CONTEXT(context_, output1Desc);
-        auto offsetWDesc = context_->GetOptionalInputDesc(INPUT_OFFSET_W_INDEX);
-        auto clipValue0Desc = context_->GetOptionalInputDesc(EXTENDCONV_INPUT_CLIP_VALUE_0_INDEX);
-        auto clipValue1Desc = context_->GetOptionalInputDesc(EXTENDCONV_INPUT_CLIP_VALUE_1_INDEX);
-        if (offsetWDesc != nullptr) {
-            OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context_->GetNodeType(), "offset_w",
-                                                     "this parameter is not supported currently, it must be nullptr");
+        if (CheckExtendOptionalInputs() != ge::GRAPH_SUCCESS) {
             return ge::GRAPH_FAILED;
         }
-        if (!IsArch5162(opInfo_->npuArch)) {
-            if (clipValue0Desc != nullptr) {
-                OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context_->GetNodeType(), "clip_value0",
-                                                         "this parameter is not supported when npu arch is not "
-                                                         "DAV_5162, it must be nullptr");
-                return ge::GRAPH_FAILED;
-            }
-            if (clipValue1Desc != nullptr) {
-                OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context_->GetNodeType(), "clip_value1",
-                                                         "this parameter is not supported when npu arch is not "
-                                                         "DAV_5162, it must be nullptr");
-                return ge::GRAPH_FAILED;
-            }
+    }
+    return ge::GRAPH_SUCCESS;
+}
+
+ge::graphStatus Conv2dBaseTiling::CheckExtendOptionalInputs()
+{
+    auto offsetWDesc = context_->GetOptionalInputDesc(INPUT_OFFSET_W_INDEX);
+    auto clipValue0Desc = context_->GetOptionalInputDesc(EXTENDCONV_INPUT_CLIP_VALUE_0_INDEX);
+    auto clipValue1Desc = context_->GetOptionalInputDesc(EXTENDCONV_INPUT_CLIP_VALUE_1_INDEX);
+    if (offsetWDesc != nullptr) {
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context_->GetNodeType(), "offset_w",
+                                                 "this parameter is not supported currently, it must be nullptr");
+        return ge::GRAPH_FAILED;
+    }
+    if (!IsArch5162(opInfo_->npuArch)) {
+        if (clipValue0Desc != nullptr) {
+            OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context_->GetNodeType(), "clip_value0",
+                                                     "this parameter is not supported on current npu arch, it must "
+                                                     "be nullptr");
+            return ge::GRAPH_FAILED;
+        }
+        if (clipValue1Desc != nullptr) {
+            OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context_->GetNodeType(), "clip_value1",
+                                                     "this parameter is not supported on current npu arch, it must "
+                                                     "be nullptr");
+            return ge::GRAPH_FAILED;
         }
     }
     return ge::GRAPH_SUCCESS;
@@ -671,6 +694,13 @@ ge::graphStatus Conv2dBaseTiling::GetFeatureFlag()
                 context_->GetNodeType(), "x",
                 "the tensor of this parameter is discontinuous, which is not supported on current large shapes of "
                 "inputs (x, filter) or large attrs (strides/pads/dilations)");
+            return ge::GRAPH_FAILED;
+        }
+        if (!AllowFeatureFlagFallbackToDma()) {
+            OP_LOGE(context_->GetNodeType(),
+                    "AscendC: %s tiling exceeds L1/Load3D resource limits (L1 size=%lu, minimum L1 load size or "
+                    "Load3D constraints not satisfied); DMA/legacy fallback is not allowed for this operator.",
+                    paramInfo_.nodeType.c_str(), opInfo_->l1Size);
             return ge::GRAPH_FAILED;
         }
         featureFlagInfo_ = ConvAscendcFeatureFlag::IS_DMA_FLAG;
@@ -744,6 +774,9 @@ ge::graphStatus Conv2dBaseTiling::DoOpTiling()
             OP_LOGD(paramInfo_.nodeType.c_str(), "AscendC: success to add repo tiling to cache.");
         }
     }
+    if (repoTilingFatal_) {
+        return ge::GRAPH_FAILED;
+    }
     if (CheckDisContinuousInstrLimits() != ge::GRAPH_SUCCESS) {
         return ge::GRAPH_FAILED;
     }
@@ -784,8 +817,7 @@ ge::graphStatus Conv2dBaseTiling::SetStrideWriteParams()
     }
 
     constexpr uint64_t strideWriteAlignBytes = 32;
-    const size_t totalShapeAttrIdx = flagInfo_.extendConvFlag ? ATTR_TOTAL_SHAPE_EXTENDCONV_INDEX :
-                                                                ATTR_TOTAL_SHAPE_INDEX;
+    size_t totalShapeAttrIdx = GetTotalShapeAttrIndex();
     const auto totalShapeAttr = context_->GetAttrs()->GetListInt(totalShapeAttrIdx);
     if (totalShapeAttr == nullptr || totalShapeAttr->GetSize() != CONV2D_DIM_SIZE_LIMIT) {
         OP_LOGW(context_->GetNodeType(),
@@ -910,6 +942,25 @@ void Conv2dBaseTiling::FillMNFullLoadKPartialTiling(Ops::NN::Conv2dV2::Conv2DMNF
 
 ge::graphStatus Conv2dBaseTiling::PostTiling()
 {
+    // UB fusion ping-pong/DB tile refinement runs only after the small-kernel path/key decision and cache storage are
+    // complete, just before the final tiling buffer is written. It only shrinks nL0/hoL0 (never enlarges them), so
+    // the validated L0B/kL0 and L0C footprint stay valid and cached tiling keeps the original decision inputs.
+    if (tilingKeyPara_.smallKernel != CONV_NOT_SMALL_KERNEL) {
+        uint64_t nL0 = tilingData_.get_nL0();
+        uint64_t hoL0 = tilingData_.get_hoL0();
+        AdjustSmallKernelUbTilingFor5162(nL0, hoL0);
+        if (nL0 != tilingData_.get_nL0() || hoL0 != tilingData_.get_hoL0()) {
+            const bool hoL1SyncedWithHoL0 = (tilingData_.get_hoL1() == tilingData_.get_hoL0());
+            tilingData_.set_nL0(static_cast<uint32_t>(nL0));
+            tilingData_.set_hoL0(static_cast<uint32_t>(hoL0));
+            if (hoL1SyncedWithHoL0) {
+                tilingData_.set_hoL1(static_cast<uint32_t>(hoL0));
+            }
+            OP_LOGD(paramInfo_.nodeType.c_str(),
+                    "AscendC: post-decision UB DB tiling refined: nL0 -> %lu, hoL0 -> %lu, hoL1 synced=%d.", nL0, hoL0,
+                    static_cast<int>(hoL1SyncedWithHoL0));
+        }
+    }
     if (IsMNFullLoadKPartia()) {
         FillMNFullLoadKPartialTiling(Conv2DMNFullLoadKPartialTiling_);
         void* tilingBuf = context_->GetRawTilingData()->GetData();

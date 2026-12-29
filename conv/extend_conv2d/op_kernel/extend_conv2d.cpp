@@ -21,6 +21,10 @@
 #include "../conv2d_v2/conv2d_v2_common_tilingdata.h"
 using Conv2DTilingData = Ops::NN::Conv2dV2::Conv2DTilingData;
 #endif
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 5162)
+#include "../conv2d_v2/conv2d_v2_common_tilingdata.h"
+using CommonConv2DTilingData = Conv2DTilingData;
+#endif
 #include "../conv2d_v2/arch35/conv2d_v2.h"
 #include "../conv2d_v2/arch35/conv2d_v2_group.h"
 #include "../conv2d_v2/arch35/conv2d_v2_tilingkey.h"
@@ -38,9 +42,10 @@ using Conv2DTilingData = Ops::NN::Conv2dV2::Conv2DTilingData;
 #include "../conv2d_v2/arch51/conv2d_v2_instr_impl_arch51.h"
 #include "../common/arch51/conv_common_func_arch51.h"
 #include "../common/arch51/conv_iterate_impl_arch51.h"
-#include "../conv2d_v2/arch51/small_case_opt/full_load/full_load_pipeline_5162.h"
-#include "../conv2d_v2/arch51/small_case_opt/weight_partload/weight_partload_pipeline_5162.h"
-#include "../conv2d_v2/arch51/small_case_opt/fm_partload/fm_partload_pipeline_5162.h"
+#include "../conv2d_v2/arch51/small_case_opt/full_load/full_load_processor_ub_5162.h"
+#include "../conv2d_v2/arch51/small_case_opt/weight_partload/weight_partload_processor_ub_5162.h"
+#include "../conv2d_v2/arch51/small_case_opt/fm_partload/fm_partload_pipeline_ub_5162.h"
+#include "../conv2d_v2/arch51/small_case_opt/cut_k/cut_k_pipeline_5162.h"
 #endif
 
 using namespace AscendC;
@@ -110,7 +115,11 @@ __global__ __aicore__ void extend_conv2d(GM_ADDR x, GM_ADDR filter, GM_ADDR bias
 #if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202) && !defined(KERNELUT)
     REGISTER_TILING_DEFAULT(Ops::NN::Conv2dV2::Conv2DTilingData);
 #endif
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 5162)
+    GET_TILING_DATA_WITH_STRUCT(CommonConv2DTilingData, tilingData, tiling);
+#else
     GET_TILING_DATA(tilingData, tiling);
+#endif
 
 #if defined(DTYPE_X) && defined(DTYPE_FILTER) && defined(DTYPE_Y0)
 
@@ -148,8 +157,8 @@ __global__ __aicore__ void extend_conv2d(GM_ADDR x, GM_ADDR filter, GM_ADDR bias
 #if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 5162)
         constexpr bool isNHWCin = (fmapFormat == ConvFormat::NHWC);
         constexpr bool isNHWCout = (outputFormat == ConvFormat::NHWC);
-        small_conv_5162::WeightPartloadPipeline5162<DTYPE_X, DTYPE_FILTER, biasType::T, DTYPE_Y0, output1Type, isNHWCin,
-                                                    isNHWCout, weightFormat, Conv2DTilingData>
+        small_conv_5162_ub::WeightPartloadPipelineUb5162<DTYPE_X, DTYPE_FILTER, biasType::T, DTYPE_Y0, output1Type,
+                                                         isNHWCin, isNHWCout, weightFormat, CommonConv2DTilingData>
             op;
         op(tilingData, x, filter, bias, y0, &extendParams);
 #else
@@ -190,8 +199,8 @@ __global__ __aicore__ void extend_conv2d(GM_ADDR x, GM_ADDR filter, GM_ADDR bias
         // fm_partload of this chip.
         constexpr bool isNHWCin = (fmapFormat == ConvFormat::NHWC);
         constexpr bool isNHWCout = (outputFormat == ConvFormat::NHWC);
-        small_conv_5162::FmPartloadPipeline5162<DTYPE_X, DTYPE_FILTER, biasType::T, DTYPE_Y0, output1Type, isNHWCin,
-                                                isNHWCout, weightFormat, Conv2DTilingData>
+        small_conv_5162_ub::FmPartloadPipelineUb5162<DTYPE_X, DTYPE_FILTER, biasType::T, DTYPE_Y0, output1Type,
+                                                     isNHWCin, isNHWCout, weightFormat, CommonConv2DTilingData>
             op;
         op(tilingData, x, filter, bias, y0, &extendParams);
 #else
@@ -206,13 +215,21 @@ __global__ __aicore__ void extend_conv2d(GM_ADDR x, GM_ADDR filter, GM_ADDR bias
 #endif
     } else if constexpr (SmallKernel == CONV_SMALL_KERNEL && weightFormat == ConvFormat::FRACTAL_Z) {
 #if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 5162)
-        // full_load of this chip. The second output is not written: the host gate rejects dual output.
-        constexpr bool isNHWCin = (fmapFormat == ConvFormat::NHWC);
-        constexpr bool isNHWCout = (outputFormat == ConvFormat::NHWC);
-        small_conv_5162::FullLoadPipeline5162<DTYPE_X, DTYPE_FILTER, biasType::T, DTYPE_Y0, output1Type, isNHWCin,
-                                              isNHWCout, weightFormat, Conv2DTilingData>
-            op;
-        op(tilingData, x, filter, bias, y0, &extendParams);
+        if constexpr (ConvToL1 == CONV_TO_L1_ENABLE_TILING_KH) {
+            constexpr bool isNHWCin = (fmapFormat == ConvFormat::NHWC);
+            constexpr bool isNHWCout = (outputFormat == ConvFormat::NHWC);
+            small_conv_5162_ub::CutKPipeline5162<DTYPE_X, DTYPE_FILTER, biasType::T, DTYPE_Y0, output1Type, isNHWCin,
+                                                 isNHWCout, weightFormat, CommonConv2DTilingData>()(
+                tilingData, x, filter, bias, y0, &extendParams);
+        } else {
+            // UB fusion template of this chip: it also writes the second output and the swish LUT activation.
+            constexpr bool isNHWCin = (fmapFormat == ConvFormat::NHWC);
+            constexpr bool isNHWCout = (outputFormat == ConvFormat::NHWC);
+            small_conv_5162_ub::FullLoadPipelineUb5162<DTYPE_X, DTYPE_FILTER, biasType::T, DTYPE_Y0, output1Type,
+                                                       isNHWCin, isNHWCout, weightFormat, CommonConv2DTilingData>
+                op;
+            op(tilingData, x, filter, bias, y0, &extendParams);
+        }
 #else
         constexpr bool isNHWCin = (fmapFormat == ConvFormat::NHWC);
         constexpr bool isNHWCout = (outputFormat == ConvFormat::NHWC);

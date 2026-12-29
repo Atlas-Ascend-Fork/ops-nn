@@ -13,6 +13,7 @@
 #define WEIGHT_PARTLOAD_PROCESSOR_5162_H
 
 #include "../conv2d_small_kernel_tile_ops_5162.h"
+#include "weight_partload_common_5162.h"
 
 namespace small_conv_5162 {
 
@@ -212,6 +213,12 @@ struct WeightPartloadProcessor5162 {
             leakyReluParam.SetPreValue(static_cast<uint32_t>(reluAlphaBits));
             SetFixPipeReluAlphaCal(leakyReluParam);
         }
+        if (tiling.actType == static_cast<uint8_t>(ActType::SILU)) {
+            FixPipeReluAlphaBitModeParams lutAlphaParam;
+            lutAlphaParam.SetLut(lut_mode_t::Silu);
+            lutAlphaParam.SetPreValue(0);
+            SetFixPipeReluAlphaCal(lutAlphaParam);
+        }
 
         uint32_t l1ResPp = 0;
         uint32_t btPp = 0;
@@ -356,9 +363,10 @@ struct WeightPartloadProcessor5162 {
                                 initConvFix_.template LoadChannelWiseFB<float>(reluFbDst, reluL1Src, curN,
                                                                                PostProcBufBlockMode::PRE_RELU);
                             }
-                            // The id is shared with RING0 of the L0C half ring. They are on different pipe pairs.
+                            // MTE1_FIX uses the L0C ring ids on a different pipe pair; alternate them per tile.
+                            const event_t ppbReadyId = (btPp & 1U) ? WP_L0C_RING1 : WP_L0C_RING0;
                             if (vecQuant || vecRelu) {
-                                SetFlag<HardEvent::MTE1_FIX>(WP_L0C_RING0);
+                                SetFlag<HardEvent::MTE1_FIX>(ppbReadyId);
                             }
                             btPp++;
 
@@ -377,12 +385,9 @@ struct WeightPartloadProcessor5162 {
                                     WaitFlag<HardEvent::MTE2_MTE1>(EVT5162_BL1_SLICE_READY);
                                     prefetchNextTile = false;
                                 } else if (kBlk == 0) {
-                                    SetFlag<HardEvent::MTE1_MTE2>(EVT5162_BL1_SLICE_FREE);
-                                    WaitFlag<HardEvent::MTE1_MTE2>(EVT5162_BL1_SLICE_FREE);
-                                    loadWeightBlock_(blockCtx, tiling, filterGm, bl1Half, kBlkOff, curKBlk, nOff,
-                                                     n1TileCur, n1Total);
-                                    SetFlag<HardEvent::MTE2_MTE1>(EVT5162_BL1_SLICE_READY);
-                                    WaitFlag<HardEvent::MTE2_MTE1>(EVT5162_BL1_SLICE_READY);
+                                    LoadWeightSliceSync5162<EVT5162_BL1_SLICE_FREE, EVT5162_BL1_SLICE_READY>(
+                                        loadWeightBlock_, blockCtx, tiling, filterGm, bl1Half, kBlkOff, curKBlk, nOff,
+                                        n1TileCur, n1Total);
                                 } else {
                                     WaitFlag<HardEvent::MTE2_MTE1>(EVT5162_BL1_SLICE_READY);
                                 }
@@ -408,11 +413,9 @@ struct WeightPartloadProcessor5162 {
                                         if (nextKBlk > kBL1Eff) {
                                             nextKBlk = kBL1Eff;
                                         }
-                                        SetFlag<HardEvent::MTE1_MTE2>(EVT5162_BL1_SLICE_FREE);
-                                        WaitFlag<HardEvent::MTE1_MTE2>(EVT5162_BL1_SLICE_FREE);
-                                        loadWeightBlock_(blockCtx, tiling, filterGm, bl1Next, nextKBlkOff, nextKBlk,
-                                                         nOff, n1TileCur, n1Total);
-                                        SetFlag<HardEvent::MTE2_MTE1>(EVT5162_BL1_SLICE_READY);
+                                        LoadWeightSliceAsync5162<EVT5162_BL1_SLICE_FREE, EVT5162_BL1_SLICE_READY>(
+                                            loadWeightBlock_, blockCtx, tiling, filterGm, bl1Next, nextKBlkOff,
+                                            nextKBlk, nOff, n1TileCur, n1Total);
                                     }
 
                                     // The prefetch goes to the half that the next tile reads first. It is never
@@ -440,13 +443,11 @@ struct WeightPartloadProcessor5162 {
                                         if (hasNextTile) {
                                             uint32_t nextN1Tile = static_cast<uint32_t>(AlignB(nextCurN, GN0)) / GN0;
                                             uint32_t nextKBlk0 = kTotalCur > kBL1Eff ? kBL1Eff : kTotalCur;
-                                            SetFlag<HardEvent::MTE1_MTE2>(EVT5162_BL1_SLICE_FREE);
-                                            WaitFlag<HardEvent::MTE1_MTE2>(EVT5162_BL1_SLICE_FREE);
                                             LocalTensor<WeightT>
                                                 bl1NextTile = bl1[((b1Pp + kBlkCnt) & 1) * bl1ElemPerSlice];
-                                            loadWeightBlock_(blockCtx, tiling, filterGm, bl1NextTile, 0, nextKBlk0,
-                                                             nextNOff, nextN1Tile, n1Total);
-                                            SetFlag<HardEvent::MTE2_MTE1>(EVT5162_BL1_SLICE_READY);
+                                            LoadWeightSliceAsync5162<EVT5162_BL1_SLICE_FREE, EVT5162_BL1_SLICE_READY>(
+                                                loadWeightBlock_, blockCtx, tiling, filterGm, bl1NextTile, 0, nextKBlk0,
+                                                nextNOff, nextN1Tile, n1Total);
                                             prefetchNextTile = true;
                                         }
                                     }
@@ -490,7 +491,8 @@ struct WeightPartloadProcessor5162 {
                                     convFixParams.SetCin(static_cast<uint16_t>(processCin));
                                     if (isLastStep) {
                                         compute_.template SetTailPostProc<OutputT>(
-                                            convFixParams, vecQuant, static_cast<uint8_t>(tiling.reluMode0));
+                                            convFixParams, vecQuant, static_cast<uint8_t>(tiling.reluMode0),
+                                            static_cast<uint8_t>(tiling.actType));
                                     }
 
                                     // L0C half ring. The Wait is issued only if a copy-out of this half is pending.
@@ -534,7 +536,7 @@ struct WeightPartloadProcessor5162 {
                             SetFlag<HardEvent::M_FIX>(EVT5162_M_FIX);
                             WaitFlag<HardEvent::M_FIX>(EVT5162_M_FIX);
                             if (vecQuant || vecRelu) {
-                                WaitFlag<HardEvent::MTE1_FIX>(WP_L0C_RING0);
+                                WaitFlag<HardEvent::MTE1_FIX>(ppbReadyId);
                             }
                             uint32_t resHalf = (l1ResPp & 1) ^ 1;
                             copyOut_.template DoCopyOut<OutputT, L0cT>(

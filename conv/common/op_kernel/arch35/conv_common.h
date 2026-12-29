@@ -36,6 +36,16 @@ struct DimDataToFill {
     bool& isDimTail;
 };
 
+struct FusedExtendV2Params {
+    GM_ADDR x2 = nullptr;
+    GM_ADDR reluWeight = nullptr;
+    GM_ADDR reluValue = nullptr;
+    GM_ADDR scaleDeq = nullptr;
+    GM_ADDR scaleReq = nullptr;
+    GM_ADDR offsetReq = nullptr;
+    GM_ADDR yReq = nullptr;
+};
+
 struct ExtendParams {
     __aicore__ inline ExtendParams(){};
 
@@ -49,6 +59,36 @@ struct ExtendParams {
           clipValue1(clipValue1_),
           y1(y1_){};
 
+    __aicore__ inline void InitFusedV2(GM_ADDR x2_, GM_ADDR reluWeight_, GM_ADDR reluValue_, GM_ADDR scaleDeq_,
+                                       GM_ADDR scaleReq_, GM_ADDR offsetReq_, GM_ADDR yReq_)
+    {
+        fusedV2.x2 = x2_;
+        fusedV2.reluWeight = reluWeight_;
+        fusedV2.reluValue = reluValue_;
+        fusedV2.scaleDeq = scaleDeq_;
+        fusedV2.scaleReq = scaleReq_;
+        fusedV2.offsetReq = offsetReq_;
+        fusedV2.yReq = yReq_;
+        isFusedV2 = true;
+        scale0 = scaleDeq_;
+        reluWeight0 = reluWeight_;
+        clipValue0 = reluValue_;
+        scale1 = scaleReq_;
+        reluWeight1 = nullptr;
+        clipValue1 = offsetReq_;
+        y1 = yReq_;
+        x2 = x2_;
+    }
+
+    __aicore__ inline bool IsFusedV2() const { return isFusedV2; }
+
+    __aicore__ inline const FusedExtendV2Params& FusedV2() const { return fusedV2; }
+
+    __aicore__ inline bool FusedRequantEnabled() const
+    {
+        return isFusedV2 && (fusedV2.scaleReq != nullptr || fusedV2.offsetReq != nullptr);
+    }
+
     GM_ADDR scale0 = nullptr;
     GM_ADDR reluWeight0 = nullptr;
     GM_ADDR clipValue0 = nullptr;
@@ -56,6 +96,9 @@ struct ExtendParams {
     GM_ADDR reluWeight1 = nullptr;
     GM_ADDR clipValue1 = nullptr;
     GM_ADDR y1 = nullptr;
+    GM_ADDR x2 = nullptr;
+    FusedExtendV2Params fusedV2;
+    bool isFusedV2 = false;
 };
 
 template <class CONV, class CONV_TILING>

@@ -142,7 +142,7 @@ int32_t RunStrideWriteTilingCase(const string& format, const vector<int64_t>& to
     auto rawTilingData = tilingContext->GetRawTilingData();
     const uint8_t* rawBuf = reinterpret_cast<const uint8_t*>(rawTilingData->GetData());
     size_t rawSize = rawTilingData->GetDataSize();
-    if (rawSize < 16) {
+    if (rawSize < 24) {
         return -1;
     }
     auto readTailU64 = [&rawBuf, &rawSize](const size_t idxFromEnd) -> uint64_t {
@@ -153,8 +153,10 @@ int32_t RunStrideWriteTilingCase(const string& format, const vector<int64_t>& to
         }
         return v;
     };
-    outDstStride = readTailU64(0);
-    outTotalShapeCout = readTailU64(1);
+    // The tail layout is total_shape_cout, strideWriteDstStride, actType, fuseType.
+    // actType and fuseType occupy the last 8 bytes; skip them before reading the stride fields.
+    outDstStride = readTailU64(1);
+    outTotalShapeCout = readTailU64(2);
     return 0;
 }
 } // namespace

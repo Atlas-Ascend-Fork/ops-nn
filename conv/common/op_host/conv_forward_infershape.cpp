@@ -12,7 +12,10 @@
  * \file conv_common_infer.cpp
  * \brief
  */
+#include <cstring>
+
 #include "conv_common_cube_util.h"
+#include "conv_forward_infershape.h"
 #include "util/shape_util.h"
 #include "error_util.h"
 #include "graph/utils/type_utils.h"
@@ -98,7 +101,6 @@ constexpr size_t ENABLE_RELU1_IDX_EXTEND_CONV = 10;
 constexpr size_t DUAL_OUT_IDX_EXTEND_CONV = 11;
 constexpr size_t DTYPE0_IDX_EXTEND_CONV = 12;
 constexpr size_t DTYPE1_IDX_EXTEND_CONV = 13;
-
 // Conv2D
 constexpr size_t CONV2DV2_SUPPORTED_DIM_NUM = 4;
 constexpr size_t CONV2DV2_PAD_SIZE_LIMIT = 4;
@@ -186,30 +188,14 @@ struct ConvAttrs {
     const char* padMode = "SPECIFIC";
 };
 
-enum class ConvOptype : int { CONV2DV2 = 0, CONV3DV2, QUANT_CONV2D, QUANT_CONV3D, EXTEND_CONV2D, INVALID };
-
-struct OpParamIdx {
-    int32_t fMapIdx = 0;
-    int32_t weightIdx = 0;
-    int32_t biasIdx = 0;
-    int32_t outputIdx = 0;
-    int32_t strideIdx = 0;
-    int32_t padIdx = 0;
-    int32_t dilationIdx = 0;
-    int32_t groupsIdx = 0;
-    int32_t padModeIdx = 0;
-    int32_t roundModeIdx = 0;
-    // extend conv2d idx
-    int32_t scale0Idx = 0;
-    int32_t scale1Idx = 0;
-    int32_t reluWeight0Idx = 0;
-    int32_t reluWeight1Idx = 0;
-    int32_t clipValue0Idx = 0;
-    int32_t clipValue1Idx = 0;
-    int32_t output1Idx = 0;
-    int32_t enableRelu0Idx = 0;
-    int32_t enableRelu1Idx = 0;
-    int32_t dualOutIdx = 0;
+enum class ConvOptype : int {
+    CONV2DV2 = 0,
+    CONV3DV2,
+    QUANT_CONV2D,
+    QUANT_CONV3D,
+    EXTEND_CONV2D,
+    CONV2D_GENERIC,
+    INVALID
 };
 
 struct ConvOpInfo : public ConvInputShapes, public ConvOutputShape, public ConvAttrs {
@@ -990,7 +976,7 @@ static bool SetConvYShape(InferShapeContext* context, ConvOpInfo& opInfo)
 static bool CheckQuantRoundMode(const InferShapeContext* context, ConvOpInfo& opInfo)
 {
     if (opInfo.opType != ConvOptype::EXTEND_CONV2D && opInfo.opType != ConvOptype::QUANT_CONV2D &&
-        opInfo.opType != ConvOptype::QUANT_CONV3D) {
+        opInfo.opType != ConvOptype::QUANT_CONV3D && opInfo.opType != ConvOptype::CONV2D_GENERIC) {
         return true;
     }
 
@@ -1370,7 +1356,7 @@ static ge::graphStatus SetOpInfo(ConvOpInfo& opInfo, const gert::CompileTimeTens
     opInfo.paramIdx = opParamIdx;
     opInfo.opType = opType;
     opInfo.isConv2DLike = (opType == ConvOptype::CONV2DV2 || opType == ConvOptype::QUANT_CONV2D ||
-                           opType == ConvOptype::EXTEND_CONV2D);
+                           opType == ConvOptype::EXTEND_CONV2D || opType == ConvOptype::CONV2D_GENERIC);
     opInfo.isConv3DLike = (opType == ConvOptype::CONV3DV2 || opType == ConvOptype::QUANT_CONV3D);
 
     if (opInfo.opType == ConvOptype::QUANT_CONV2D && offsetDesc != nullptr) {
@@ -1536,6 +1522,12 @@ static ge::graphStatus InferShapeForExtendConv2D(InferShapeContext* context)
     return InferShapeForConvInner(context, convParamIdx, convType);
 }
 
+ge::graphStatus InferShapeForConv2DLike(InferShapeContext* context, const OpParamIdx& opParamIdx)
+{
+    OpParamIdx paramIdx = opParamIdx;
+    return InferShapeForConvInner(context, paramIdx, ConvOptype::CONV2D_GENERIC);
+}
+
 ge::graphStatus InferShapeRangeForConvInner(gert::InferShapeRangeContext* context, OpParamIdx& opParamIdx,
                                             ConvOptype opType)
 {
@@ -1641,6 +1633,12 @@ static ge::graphStatus InferShapeRangeForExtendConv2D(gert::InferShapeRangeConte
     return InferShapeRangeForConvInner(context, convParamIdx, convType);
 }
 
+ge::graphStatus InferShapeRangeForConv2DLike(gert::InferShapeRangeContext* context, const OpParamIdx& opParamIdx)
+{
+    OpParamIdx paramIdx = opParamIdx;
+    return InferShapeRangeForConvInner(context, paramIdx, ConvOptype::CONV2D_GENERIC);
+}
+
 static ge::graphStatus InferDataTypeQuantConv3D(gert::InferDataTypeContext* context)
 {
     OP_CHECK(context == nullptr, CUBE_INNER_ERR_REPORT("ConvolutionV2", "context is null."), return ge::GRAPH_FAILED);
@@ -1721,6 +1719,7 @@ static ge::graphStatus InferDataTypeExtendConv2D(gert::InferDataTypeContext* con
     OP_LOGI(context->GetNodeName(), "InferDataTypeExtendConv2D run success. ");
     return ge::GRAPH_SUCCESS;
 }
+
 } // namespace Conv
 
 IMPL_OP_INFERSHAPE(Conv2DV2)
@@ -1750,5 +1749,6 @@ IMPL_OP_INFERSHAPE(ExtendConv2D)
     .InferDataType(Ops::NN::Conv::InferDataTypeExtendConv2D)
     .PrivateAttr("fixed_shift_value", static_cast<int64_t>(0))
     .PrivateAttr("total_shape", std::vector<int64_t>{});
+
 } // namespace NN
 } // namespace Ops

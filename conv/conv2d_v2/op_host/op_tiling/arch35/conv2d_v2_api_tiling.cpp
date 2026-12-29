@@ -386,6 +386,7 @@ void Conv2dTiling::SetExtendConv2DParams(optiling::Conv2DTilingData& tiling)
     tiling.set_reluMode1(shapeInfo.reluMode1);
     tiling.set_clipMode1(shapeInfo.clipMode1);
     tiling.set_dualOutput(shapeInfo.dualOutput);
+    tiling.set_actType(shapeInfo.actType);
 }
 
 void Conv2dTiling::SetTilingData(optiling::Conv2DTilingData& tiling)
@@ -636,6 +637,7 @@ void Conv2dTiling::SetFixpipeParams(FixpipeInfo& fixpipeInfo)
     shapeInfo.clipMode1 = fixpipeInfo.clipMode1;
     shapeInfo.dualOutput = fixpipeInfo.dualOutput;
     shapeInfo.channelWiseCoeff = fixpipeInfo.channelWiseCoeff;
+    shapeInfo.actType = fixpipeInfo.actType;
 }
 
 void Conv2dTiling::SetOffsetx(int8_t offsetx) { attrInfo.offsetx = offsetx; }

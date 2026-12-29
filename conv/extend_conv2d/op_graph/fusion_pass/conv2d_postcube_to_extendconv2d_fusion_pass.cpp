@@ -47,6 +47,104 @@ constexpr int64_t FRACTAL_Z_C0_INT8 = 32;
 constexpr int64_t FRACTAL_Z_C0_FP16 = 16;
 constexpr int64_t FRACTAL_Z_N0 = 16;
 const ge::AscendString VECTOR_MUL_SCALAR_OP = "VectorMulScalar";
+bool GetTensorHwIndices(const TensorDesc& desc, Format storageFormat, bool isFilter, uint32_t& hIdx, uint32_t& wIdx)
+{
+    Format format = desc.GetOriginFormat();
+    if (desc.GetOriginShape().GetDims().size() != static_cast<size_t>(FILTER_DIM_NUM)) {
+        format = storageFormat;
+    }
+    if (format == FORMAT_NCHW) {
+        hIdx = NCHW_H_IDX;
+        wIdx = NCHW_W_IDX;
+    } else if (format == FORMAT_NHWC) {
+        hIdx = NHWC_H_IDX;
+        wIdx = NHWC_W_IDX;
+    } else if (isFilter && format == FORMAT_HWCN) {
+        hIdx = 0;
+        wIdx = 1;
+    } else {
+        return false;
+    }
+    return true;
+}
+
+bool GetTensorHw(const TensorDesc& desc, const std::vector<int64_t>& storageShape, Format storageFormat, bool isFilter,
+                 int64_t& h, int64_t& w)
+{
+    std::vector<int64_t> dims = desc.GetOriginShape().GetDims();
+    if (dims.size() != static_cast<size_t>(FILTER_DIM_NUM)) {
+        dims = storageShape;
+    }
+    if (dims.size() != static_cast<size_t>(FILTER_DIM_NUM)) {
+        return false;
+    }
+    uint32_t hIdx = 0;
+    uint32_t wIdx = 0;
+    if (!GetTensorHwIndices(desc, storageFormat, isFilter, hIdx, wIdx)) {
+        return false;
+    }
+    h = dims[hIdx];
+    w = dims[wIdx];
+    return true;
+}
+
+bool IsPadNotSmallerThanKernelLocal(const ConvDescInfo& convDescInfo, const std::vector<int64_t>& pads,
+                                    const AscendString& padModeStr, const std::vector<int64_t>& strides,
+                                    const std::vector<int64_t>& dilations, int64_t kh, int64_t kw)
+{
+    const std::string padMode(padModeStr.GetString());
+    if (padMode == "VALID") {
+        return false;
+    }
+    int64_t padTop = 0;
+    int64_t padBottom = 0;
+    int64_t padLeft = 0;
+    int64_t padRight = 0;
+    if (padMode != "SAME" && padMode != "SAME_UPPER" && padMode != "SAME_LOWER") {
+        if (pads.size() < 4) {
+            return true;
+        }
+        padTop = pads[0];
+        padBottom = pads[1];
+        padLeft = pads[2];
+        padRight = pads[3];
+    } else {
+        int64_t hin = 0;
+        int64_t win = 0;
+        uint32_t hIdx = 0;
+        uint32_t wIdx = 0;
+        if (!GetTensorHw(convDescInfo.fmapDesc, convDescInfo.fmapShape, convDescInfo.fmapFormat, false, hin, win) ||
+            !GetTensorHwIndices(convDescInfo.fmapDesc, convDescInfo.fmapFormat, false, hIdx, wIdx) ||
+            strides.size() <= wIdx || dilations.size() <= wIdx) {
+            return true;
+        }
+        const int64_t strideH = strides[hIdx];
+        const int64_t strideW = strides[wIdx];
+        const int64_t dilationH = dilations[hIdx];
+        const int64_t dilationW = dilations[wIdx];
+        if (strideH <= 0 || strideW <= 0 || dilationH <= 0 || dilationW <= 0) {
+            return true;
+        }
+        int64_t padH = (hin + strideH - 1) / strideH * strideH - strideH + dilationH * (kh - 1) - hin + 1;
+        int64_t padW = (win + strideW - 1) / strideW * strideW - strideW + dilationW * (kw - 1) - win + 1;
+        if (padMode == "SAME") {
+            padH = std::max(padH, static_cast<int64_t>(0));
+            padW = std::max(padW, static_cast<int64_t>(0));
+        }
+        if (padMode == "SAME_LOWER") {
+            padTop = (padH + 1) / 2;
+            padBottom = padH - padTop;
+            padLeft = (padW + 1) / 2;
+            padRight = padW - padLeft;
+        } else {
+            padBottom = (padH + 1) / 2;
+            padTop = padH - padBottom;
+            padRight = (padW + 1) / 2;
+            padLeft = padW - padRight;
+        }
+    }
+    return padTop >= kh || padBottom >= kh || padLeft >= kw || padRight >= kw;
+}
 } // namespace
 
 void Conv2DPostCubeToExtendConv2DFusionPass::InitMember()
@@ -62,6 +160,301 @@ void Conv2DPostCubeToExtendConv2DFusionPass::InitMember()
     hasRelu1 = false;
     hasClipRelu0 = false;
     graphIndex = REQUIRED_INPUT_NUMS;
+    hasSwishTail = false;
+    swishHeadNode = nullptr;
+    swishSigmoidNode = nullptr;
+    swishMulNode = nullptr;
+    swishDualOutput = false;
+    swishY1Node = nullptr;
+    swishY1IsRaw = false;
+}
+
+bool Conv2DPostCubeToExtendConv2DFusionPass::IsSameGNode(const GNodePtr& lhs, const GNodePtr& rhs) const
+{
+    if (lhs == nullptr || rhs == nullptr) {
+        return lhs == rhs;
+    }
+    // neighbor traversal builds GNode wrappers on demand, the same node yields different pointers: identity is by name
+    AscendString lhsName;
+    AscendString rhsName;
+    if (lhs->GetName(lhsName) != GRAPH_SUCCESS || rhs->GetName(rhsName) != GRAPH_SUCCESS) {
+        return lhs == rhs;
+    }
+    return lhsName == rhsName;
+}
+
+// swish (x * sigmoid(x)) tail under headNode: the head output feeds one Sigmoid and one Mul, the Sigmoid output is
+// consumed only by that Mul and the other Mul input is the head output itself. maxConsumers: a PostCube head has
+// exactly 2 consumers, a conv head may have a 3rd one, the y1 branch of the dual-output form (not part of the tail).
+bool Conv2DPostCubeToExtendConv2DFusionPass::DetectSwishTail(const GNodePtr& headNode, GNodePtr& sigmoidNode,
+                                                             GNodePtr& mulNode, size_t maxConsumers) const
+{
+    FUSION_PASS_CHECK_NOLOG(headNode == nullptr, return false);
+
+    auto headConsumers = headNode->GetOutDataNodesAndPortIndexs(OUTPUT_INDEX);
+    FUSION_PASS_CHECK(headConsumers.size() < SWISH_HEAD_CONSUMER_NUM || headConsumers.size() > maxConsumers,
+                      OP_LOGD(convDescInfo.nodeNameStr, "Swish head consumer num %zu is invalid, no swish fusion.",
+                              headConsumers.size()),
+                      return false);
+
+    size_t sigmoidIdx = headConsumers.size();
+    size_t mulIdx = headConsumers.size();
+    for (size_t index = 0; index < headConsumers.size(); ++index) {
+        AscendString consumerType;
+        FUSION_PASS_CHECK_NOLOG(
+            headConsumers[index].first == nullptr || headConsumers[index].first->GetType(consumerType) != GRAPH_SUCCESS,
+            return false);
+        if (consumerType == Conv2DPostCubeToExtendConv2DFusion::SIGMOID) {
+            sigmoidIdx = index;
+        } else if (consumerType == Conv2DPostCubeToExtendConv2DFusion::MUL) {
+            mulIdx = index;
+        }
+    }
+    FUSION_PASS_CHECK(
+        sigmoidIdx == headConsumers.size() || mulIdx == headConsumers.size() || sigmoidIdx == mulIdx,
+        OP_LOGD(convDescInfo.nodeNameStr, "Swish head outputs are not one Sigmoid and one Mul, no swish fusion."),
+        return false);
+
+    sigmoidNode = headConsumers[sigmoidIdx].first;
+    mulNode = headConsumers[mulIdx].first;
+    int32_t sigmoidInPort = headConsumers[sigmoidIdx].second;
+    int32_t mulHeadInPort = headConsumers[mulIdx].second;
+
+    FUSION_PASS_CHECK(
+        sigmoidInPort != Conv2DPostCubeToExtendConv2DFusion::SIGMOID_INPUT_X_INDEX,
+        OP_LOGD(convDescInfo.nodeNameStr, "Sigmoid input port %d is not x, no swish fusion.", sigmoidInPort),
+        return false);
+
+    auto sigmoidConsumers = sigmoidNode->GetOutDataNodesAndPortIndexs(OUTPUT_INDEX);
+    FUSION_PASS_CHECK(
+        sigmoidConsumers.size() != 1U || !IsSameGNode(sigmoidConsumers.front().first, mulNode),
+        OP_LOGD(convDescInfo.nodeNameStr, "Sigmoid output consumers are not the single Mul, no swish fusion."),
+        return false);
+    int32_t mulSigmoidInPort = sigmoidConsumers.front().second;
+    FUSION_PASS_CHECK(mulSigmoidInPort == mulHeadInPort,
+                      OP_LOGD(convDescInfo.nodeNameStr, "Mul input ports conflict, no swish fusion."), return false);
+
+    FUSION_PASS_CHECK(
+        !IsSameGNode(mulNode->GetInDataNodesAndPortIndexs(mulSigmoidInPort).first, sigmoidNode) ||
+            !IsSameGNode(mulNode->GetInDataNodesAndPortIndexs(mulHeadInPort).first, headNode),
+        OP_LOGD(convDescInfo.nodeNameStr, "Mul inputs are not from swish head and Sigmoid, no swish fusion."),
+        return false);
+
+    return true;
+}
+
+// Locates the swish tail of conv (5162 only). Its head is the PostCube of the folded quant chain, or the conv
+// itself without a quant chain. Dual-output form: besides the tail, the conv output has exactly one more consumer,
+// the y1 branch, which is a PostCube (y1 is its quant chain output) or a raw-output consumer (y1 is the conv output).
+bool Conv2DPostCubeToExtendConv2DFusionPass::LocateSwishTail(const GNode& convNode)
+{
+    hasSwishTail = false;
+    swishHeadNode = nullptr;
+    swishSigmoidNode = nullptr;
+    swishMulNode = nullptr;
+    swishDualOutput = false;
+    swishY1Node = nullptr;
+    swishY1IsRaw = false;
+    if (!IsDav5162Arch()) {
+        return false;
+    }
+    FUSION_PASS_CHECK(IsSmallKernelUnsupportedScene(convNode),
+                      OP_LOGD(convDescInfo.nodeNameStr, "Scene is not supported by small kernel, no swish fusion."),
+                      return false);
+
+    auto convConsumers = convNode.GetOutDataNodesAndPortIndexs(OUTPUT_INDEX);
+    GNodePtr headNode = nullptr;
+    GNodePtr y1BranchNode = nullptr; // y1 branch: the consumer outside the swish tail (dual-output form)
+    bool y1IsPostCube = false;
+    FUSION_PASS_CHECK_NOLOG(!GetSwishHead(convConsumers, convNode, headNode, y1BranchNode, y1IsPostCube), return false);
+
+    GNodePtr sigmoidNode = nullptr;
+    GNodePtr mulNode = nullptr;
+    FUSION_PASS_CHECK_NOLOG(!DetectSwishTailAndY1Branch(convConsumers, convNode, headNode, y1BranchNode, y1IsPostCube,
+                                                        sigmoidNode, mulNode),
+                            return false);
+
+    FUSION_PASS_CHECK_NOLOG(!CheckSwishDtype(mulNode), return false);
+    FUSION_PASS_CHECK_NOLOG(!CheckSwishHeadChain(headNode), return false);
+    FUSION_PASS_CHECK_NOLOG(!CheckSwishY1Branch(convNode, y1BranchNode, y1IsPostCube), return false);
+
+    hasSwishTail = true;
+    swishHeadNode = headNode;
+    swishSigmoidNode = sigmoidNode;
+    swishMulNode = mulNode;
+    swishDualOutput = (y1BranchNode != nullptr);
+    swishY1Node = (y1BranchNode != nullptr && y1IsPostCube) ? y1BranchNode : nullptr;
+    swishY1IsRaw = (y1BranchNode != nullptr) && !y1IsPostCube;
+    OP_LOGI(convDescInfo.nodeNameStr, "Conv2D swish tail (Sigmoid + Mul) matched, fuse into ExtendConv2D%s.",
+            swishDualOutput ? " (dual output)" : "");
+    return true;
+}
+
+// Picks the swish head among the conv consumers: with a quant chain it is the PostCube consumer carrying a
+// Sigmoid + Mul tail (the other consumer is then the y1 branch), without a quant chain it is the conv itself.
+bool Conv2DPostCubeToExtendConv2DFusionPass::GetSwishHead(
+    const std::vector<std::pair<GNodePtr, int32_t>>& convConsumers, const GNode& convNode, GNodePtr& headNode,
+    GNodePtr& y1BranchNode, bool& y1IsPostCube) const
+{
+    if (convConsumers.size() == 1U) {
+        AscendString consumerType;
+        FUSION_PASS_CHECK_NOLOG(convConsumers.front().first == nullptr ||
+                                    convConsumers.front().first->GetType(consumerType) != GRAPH_SUCCESS,
+                                return false);
+        if (consumerType == POST_CUBE_OP) {
+            headNode = convConsumers.front().first;
+        }
+    } else if (convConsumers.size() == SWISH_HEAD_CONSUMER_NUM) {
+        for (const auto& consumer : convConsumers) {
+            AscendString consumerType;
+            FUSION_PASS_CHECK_NOLOG(consumer.first == nullptr || consumer.first->GetType(consumerType) != GRAPH_SUCCESS,
+                                    continue);
+            if (consumerType != POST_CUBE_OP) {
+                continue;
+            }
+            GNodePtr sigmoidCandidate = nullptr;
+            GNodePtr mulCandidate = nullptr;
+            if (DetectSwishTail(consumer.first, sigmoidCandidate, mulCandidate)) {
+                headNode = consumer.first;
+                break;
+            }
+        }
+        if (headNode != nullptr) {
+            for (const auto& consumer : convConsumers) {
+                if (!IsSameGNode(consumer.first, headNode)) {
+                    y1BranchNode = consumer.first;
+                    break;
+                }
+            }
+            FUSION_PASS_CHECK_NOLOG(y1BranchNode == nullptr, return false);
+            AscendString branchType;
+            FUSION_PASS_CHECK_NOLOG(y1BranchNode->GetType(branchType) != GRAPH_SUCCESS, return false);
+            y1IsPostCube = (branchType == POST_CUBE_OP);
+        } else {
+            headNode = ConvFusionUtilsPass::GetNodePtr(convNode, convDescInfo);
+        }
+    } else if (convConsumers.size() == SWISH_HEAD_CONSUMER_NUM + 1U) {
+        // direct tail plus the y1 branch: Sigmoid + Mul + one more consumer
+        headNode = ConvFusionUtilsPass::GetNodePtr(convNode, convDescInfo);
+    }
+    return headNode != nullptr;
+}
+
+// Detects the Sigmoid + Mul tail under headNode. A conv head may have a 3rd consumer: the one that is neither the
+// Sigmoid nor the Mul is the y1 branch.
+bool Conv2DPostCubeToExtendConv2DFusionPass::DetectSwishTailAndY1Branch(
+    const std::vector<std::pair<GNodePtr, int32_t>>& convConsumers, const GNode& convNode, const GNodePtr& headNode,
+    GNodePtr& y1BranchNode, bool& y1IsPostCube, GNodePtr& sigmoidNode, GNodePtr& mulNode) const
+{
+    GNodePtr convNodePtr = ConvFusionUtilsPass::GetNodePtr(convNode, convDescInfo);
+    bool headIsConv = IsSameGNode(headNode, convNodePtr);
+    size_t headMaxConsumers = SWISH_HEAD_CONSUMER_NUM;
+    if (headIsConv && y1BranchNode == nullptr && convConsumers.size() == SWISH_HEAD_CONSUMER_NUM + 1U) {
+        headMaxConsumers = SWISH_HEAD_CONSUMER_NUM + 1U;
+    }
+    FUSION_PASS_CHECK_NOLOG(!DetectSwishTail(headNode, sigmoidNode, mulNode, headMaxConsumers), return false);
+    if (headIsConv && convConsumers.size() == SWISH_HEAD_CONSUMER_NUM + 1U) {
+        for (const auto& consumer : convConsumers) {
+            if (!IsSameGNode(consumer.first, sigmoidNode) && !IsSameGNode(consumer.first, mulNode)) {
+                FUSION_PASS_CHECK_NOLOG(y1BranchNode != nullptr, return false);
+                y1BranchNode = consumer.first;
+            }
+        }
+        FUSION_PASS_CHECK_NOLOG(y1BranchNode == nullptr, return false);
+        AscendString branchType;
+        FUSION_PASS_CHECK_NOLOG(y1BranchNode->GetType(branchType) != GRAPH_SUCCESS, return false);
+        y1IsPostCube = (branchType == POST_CUBE_OP);
+    }
+    return true;
+}
+
+// x may be fp16, int8 or fp32: the LUT Act (Silu) sits after the DEQF16 of the tail block, so it does not depend on
+// the dtype being accumulated (the PostCube folded from an int8 a8w8 chain restores fp16 before the LUT), and the
+// graph may still carry fp32 here because the SoC dtype inference runs after fusion.
+bool Conv2DPostCubeToExtendConv2DFusionPass::CheckSwishDtype(const GNodePtr& mulNode) const
+{
+    FUSION_PASS_CHECK(
+        convDescInfo.fmapDtype != DT_FLOAT16 && convDescInfo.fmapDtype != DT_INT8 && convDescInfo.fmapDtype != DT_FLOAT,
+        OP_LOGD(convDescInfo.nodeNameStr, "Swish input x dtype is not fp16/int8/fp32, no swish fusion."), return false);
+
+    // the swish result (LUT Act) is fp16 on the kernel side; ATC dtype inference may run after fusion, in which case
+    // the Mul output is still fp32 here, so fp32 is accepted as well
+    TensorDesc swishOutDesc;
+    FUSION_PASS_CHECK_NOLOG(mulNode->GetOutputDesc(OUTPUT_INDEX, swishOutDesc) != GRAPH_SUCCESS, return false);
+    FUSION_PASS_CHECK(swishOutDesc.GetDataType() != DT_FLOAT16 && swishOutDesc.GetDataType() != DT_FLOAT,
+                      OP_LOGD(convDescInfo.nodeNameStr, "Swish output dtype is not fp16/fp32, no swish fusion."),
+                      return false);
+    return true;
+}
+
+// A relu-family op in the head chain sets enable_relu0 or feeds relu_weight0 / clip_value0, which cannot be combined
+// with act_type0 = swish.
+bool Conv2DPostCubeToExtendConv2DFusionPass::CheckSwishHeadChain(const GNodePtr& headNode) const
+{
+    AscendString headType;
+    FUSION_PASS_CHECK_NOLOG(headNode->GetType(headType) != GRAPH_SUCCESS, return false);
+    if (headType == POST_CUBE_OP) {
+        std::vector<AscendString> fusionOpList;
+        FUSION_PASS_CHECK_NOLOG(headNode->GetAttr(FUSION_OP_LIST, fusionOpList) != GRAPH_SUCCESS, return false);
+        for (const auto& fusedOp : fusionOpList) {
+            FUSION_PASS_CHECK(fusedOp == Conv2DPostCubeToExtendConv2DFusion::RELU ||
+                                  fusedOp == Conv2DPostCubeToExtendConv2DFusion::LEAKY_RELU ||
+                                  fusedOp == Conv2DPostCubeToExtendConv2DFusion::PRELU ||
+                                  fusedOp == Conv2DPostCubeToExtendConv2DFusion::RELU6,
+                              OP_LOGD(convDescInfo.nodeNameStr,
+                                      "Swish quant chain contains relu op %s, no swish fusion.", fusedOp.GetString()),
+                              return false);
+        }
+    }
+    return true;
+}
+
+// y1 must be fp16: an int8 y1 (requant chain) conflicts with the swish activation and is rejected by the host act_type
+// check the same way; the chain of a y1 PostCube must not carry a relu family either (same as the head).
+bool Conv2DPostCubeToExtendConv2DFusionPass::CheckSwishY1Branch(const GNode& convNode, const GNodePtr& y1BranchNode,
+                                                                bool y1IsPostCube) const
+{
+    if (y1BranchNode != nullptr) {
+        if (y1IsPostCube) {
+            TensorDesc y1Desc;
+            FUSION_PASS_CHECK_NOLOG(swishY1OutputDesc(y1BranchNode, y1Desc) != GRAPH_SUCCESS, return false);
+            FUSION_PASS_CHECK(
+                y1Desc.GetDataType() != DT_FLOAT16,
+                OP_LOGD(convDescInfo.nodeNameStr, "Swish dual output y1 dtype is not fp16, no swish fusion."),
+                return false);
+            std::vector<AscendString> y1FusionOpList;
+            FUSION_PASS_CHECK_NOLOG(y1BranchNode->GetAttr(FUSION_OP_LIST, y1FusionOpList) != GRAPH_SUCCESS,
+                                    return false);
+            for (const auto& fusedOp : y1FusionOpList) {
+                FUSION_PASS_CHECK(
+                    fusedOp == Conv2DPostCubeToExtendConv2DFusion::RELU ||
+                        fusedOp == Conv2DPostCubeToExtendConv2DFusion::LEAKY_RELU ||
+                        fusedOp == Conv2DPostCubeToExtendConv2DFusion::PRELU ||
+                        fusedOp == Conv2DPostCubeToExtendConv2DFusion::RELU6,
+                    OP_LOGD(convDescInfo.nodeNameStr, "Swish dual y1 chain contains relu op %s, no swish fusion.",
+                            fusedOp.GetString()),
+                    return false);
+            }
+        } else {
+            TensorDesc convOutDesc;
+            FUSION_PASS_CHECK_NOLOG(convNode.GetOutputDesc(OUTPUT_INDEX, convOutDesc) != GRAPH_SUCCESS, return false);
+            FUSION_PASS_CHECK(
+                convOutDesc.GetDataType() != DT_FLOAT16,
+                OP_LOGD(convDescInfo.nodeNameStr, "Swish dual raw output y1 dtype is not fp16, no swish fusion."),
+                return false);
+        }
+    }
+    return true;
+}
+
+// The quant / add after the activation has to be done by the vector unit in UB, beyond the fixpipe of ExtendConv2D:
+// the swish tail is left on the graph for the FusedExtendConv2D fusion pass. With a conv-level y1 branch that pass
+// has no free output for the quant result, the quant node stays outside and swish is fused as usual. AscendQuantV2
+// (per-channel, scale as a tensor input) is out of its scope and does not matter here.
+ge::graphStatus Conv2DPostCubeToExtendConv2DFusionPass::swishY1OutputDesc(const GNodePtr& y1Node,
+                                                                          TensorDesc& y1Desc) const
+{
+    return y1Node->GetOutputDesc(OUTPUT_INDEX, y1Desc);
 }
 
 bool Conv2DPostCubeToExtendConv2DFusionPass::MeetRequirements(const GNode& convNode)
@@ -80,6 +473,41 @@ bool Conv2DPostCubeToExtendConv2DFusionPass::MeetRequirements(const GNode& convN
 bool Conv2DPostCubeToExtendConv2DFusionPass::IsDav5162Arch() const
 {
     return ops::CheckNpuArch(FUSION_NAME, DAV_5162_ARCHS);
+}
+
+bool Conv2DPostCubeToExtendConv2DFusionPass::IsSmallKernelUnsupportedScene(const ge::GNode& convNode) const
+{
+    ConvBaseAttrs baseAttrs;
+    if (!ConvFusionUtilsPass::GetConvBaseAttr(convNode, baseAttrs, convDescInfo)) {
+        return true;
+    }
+    if (baseAttrs.groups > 1) {
+        return true;
+    }
+    int64_t kh = 0;
+    int64_t kw = 0;
+    if (!GetFilterHw(kh, kw)) {
+        return true;
+    }
+    if (kh > 0 && kw > 0 && kh * kw > 32 && convDescInfo.fmapDtype != convDescInfo.filterDtype) {
+        return true;
+    }
+    return IsPadNotSmallerThanKernelLocal(convDescInfo, baseAttrs.pads, baseAttrs.padMode, baseAttrs.strides,
+                                          baseAttrs.dilations, kh, kw);
+}
+
+bool Conv2DPostCubeToExtendConv2DFusionPass::GetFilterHw(int64_t& kh, int64_t& kw) const
+{
+    return GetTensorHw(convDescInfo.filterDesc, convDescInfo.filterShape, convDescInfo.filterFormat, true, kh, kw);
+}
+
+bool Conv2DPostCubeToExtendConv2DFusionPass::IsPadNotSmallerThanKernel(const std::vector<int64_t>& pads,
+                                                                       const ge::AscendString& padMode,
+                                                                       const std::vector<int64_t>& strides,
+                                                                       const std::vector<int64_t>& dilations,
+                                                                       int64_t kh, int64_t kw) const
+{
+    return IsPadNotSmallerThanKernelLocal(convDescInfo, pads, padMode, strides, dilations, kh, kw);
 }
 
 std::set<AscendString> Conv2DPostCubeToExtendConv2DFusionPass::GetNodeTypes() const { return {CONV2D}; }
@@ -132,6 +560,31 @@ void Conv2DPostCubeToExtendConv2DFusionPass::PatchVectorMulScalarAttr(const GNod
 
 void Conv2DPostCubeToExtendConv2DFusionPass::PrintGraphStructure() const
 {
+    if (hasSwishTail) {
+        std::string fusionList0 = postCubeFusionOps.empty() ?
+                                      "" :
+                                      std::string(ConvFusionUtilsPass::ListToAscendString(postCubeFusionOps.front())
+                                                      .GetString());
+        std::string fusionList1 = (postCubeFusionOps.size() > 1U) ?
+                                      std::string(ConvFusionUtilsPass::ListToAscendString(postCubeFusionOps.back())
+                                                      .GetString()) :
+                                      "";
+        std::stringstream logStr;
+        logStr << "graph structure: cube node name: [ " << convDescInfo.nodeNameStr << " ], "
+               << "y0"
+               << " output: [" << convDescInfo.nodeNameStr << ", " << fusionList0 << ", Sigmoid, Mul] (swish)";
+        if (swishDualOutput) {
+            logStr << ", "
+                   << "y1"
+                   << " output: [" << convDescInfo.nodeNameStr << ", " << (swishY1IsRaw ? "" : fusionList1) << "]"
+                   << (swishY1IsRaw ? " (raw conv output)" : "");
+        } else {
+            logStr << ".";
+        }
+        OP_LOGI(convDescInfo.nodeNameStr, "%s", logStr.str().c_str());
+        return;
+    }
+
     if (postCubeFusionOps.empty()) {
         return;
     }
@@ -193,7 +646,7 @@ Status Conv2DPostCubeToExtendConv2DFusionPass::ConvFusionPreImpl(GraphPtr& graph
                       return CONV_NOT_CHANGED);
 
     if (IsDav5162Arch()) {
-        TruncatePostCubePass(postCubeUtils.m_matchpasses_);
+        TruncatePostCubePass(convNode, postCubeUtils.m_matchpasses_);
         GNodePtr preluNode = GetPReluNode(postCubeUtils.m_matchpasses_);
         if (preluNode != nullptr) {
             PReluNodePreProcess(preluNode);
@@ -205,12 +658,22 @@ Status Conv2DPostCubeToExtendConv2DFusionPass::ConvFusionPreImpl(GraphPtr& graph
     ScanLeakyReluSlope(postCubeUtils.m_matchpasses_, leakySlope, hasLeakyRelu);
 
     std::vector<GNodePtr> newNodes;
-    FUSION_PASS_CHECK(postCubeUtils.CreatePostCubeNode(convDescInfo.nodeNameStr, *graph, newNodes) != GRAPH_SUCCESS,
-                      OP_LOGD(convDescInfo.nodeNameStr, "CreatePostCubeNode failed, no fusion."),
-                      return CONV_NOT_CHANGED);
+    bool postCubeCreated = postCubeUtils.CreatePostCubeNode(convDescInfo.nodeNameStr, *graph, newNodes) ==
+                           GRAPH_SUCCESS;
+    if (!postCubeCreated) {
+        // an empty m_matchpasses_ does not mean nothing to fuse: for the m1 form (fp16 Conv2D -> Sigmoid -> Mul,
+        // no quant / activation chain) the match list is empty and CreatePostCubeNode fails, yet that graph is the
+        // swish target: probe the tail before quitting, ReplaceImpl then takes the no-quant-chain path
+        OP_LOGD(convDescInfo.nodeNameStr, "CreatePostCubeNode failed, probe swish tail before quit.");
+        FUSION_PASS_CHECK(!LocateSwishTail(convNode), OP_LOGD(convDescInfo.nodeNameStr, "No swish tail, no fusion."),
+                          return CONV_NOT_CHANGED);
+    } else {
+        if (hasLeakyRelu) {
+            PatchVectorMulScalarAttr(convNode, leakySlope);
+        }
 
-    if (hasLeakyRelu) {
-        PatchVectorMulScalarAttr(convNode, leakySlope);
+        // locate the tail once the quant chain is folded; Sigmoid / Mul stay on the graph for ReplaceImpl
+        (void)LocateSwishTail(convNode);
     }
 
     return SUCCESS;
@@ -248,7 +711,7 @@ bool Conv2DPostCubeToExtendConv2DFusionPass::ConvFusionReplaceImpl(GraphPtr& gra
 
 std::unique_ptr<SubgraphBoundary> Conv2DPostCubeToExtendConv2DFusionPass::ConstructBoundary(const GNode& convNode)
 {
-    FUSION_PASS_CHECK_NOLOG(!GetPostCubeNodes(convNode), return nullptr);
+    FUSION_PASS_CHECK_NOLOG(!GetSwishPostCubeNodes(convNode), return nullptr);
     FUSION_PASS_CHECK_NOLOG(!CheckDescInfo(), return nullptr);
 
     std::unique_ptr<SubgraphBoundary> boundary = std::make_unique<SubgraphBoundary>();
@@ -259,6 +722,31 @@ std::unique_ptr<SubgraphBoundary> Conv2DPostCubeToExtendConv2DFusionPass::Constr
     }
 
     FUSION_PASS_CHECK_NOLOG(!AddScaleReluToBoundAry(boundary), return nullptr);
+
+    if (hasSwishTail) {
+        // the swish chain is removed with the subgraph, y0 is the tail Mul output
+        FUSION_PASS_CHECK(swishMulNode == nullptr, OP_LOGE(convDescInfo.nodeNameStr, "Swish Mul node is nullptr."),
+                          return nullptr);
+        FUSION_PASS_CHECK_NOLOG(!ConvFusionUtilsPass::AddSubgraphOutput(boundary, *swishMulNode, OUTPUT_INDEX,
+                                                                        static_cast<int64_t>(OUTPUT_INDEX)),
+                                return nullptr);
+        if (swishDualOutput) {
+            if (swishY1IsRaw) {
+                FUSION_PASS_CHECK_NOLOG(
+                    !ConvFusionUtilsPass::AddSubgraphOutput(boundary, convNode, static_cast<int64_t>(OUTPUT_INDEX),
+                                                            static_cast<int64_t>(OUTPUT_1_INDEX)),
+                    return nullptr);
+            } else {
+                FUSION_PASS_CHECK(swishY1Node == nullptr,
+                                  OP_LOGE(convDescInfo.nodeNameStr, "Swish y1 PostCube node is nullptr."),
+                                  return nullptr);
+                FUSION_PASS_CHECK_NOLOG(!ConvFusionUtilsPass::AddSubgraphOutput(boundary, *swishY1Node, OUTPUT_INDEX,
+                                                                                static_cast<int64_t>(OUTPUT_1_INDEX)),
+                                        return nullptr);
+            }
+        }
+        return boundary;
+    }
 
     if (outputCase == OutputCase::DUAL_POST_CUBE || outputCase == OutputCase::SINGLE) {
         for (size_t index = 0; index < postCubeNodes.size(); index++) {
@@ -315,7 +803,8 @@ GraphUniqPtr Conv2DPostCubeToExtendConv2DFusionPass::Replacement(const GNode& co
     auto extendConv2D = es::ExtendConv2D(
         fmap, filter, bias, nullptr, scale0, relu0, clip0, scale1, relu1, nullptr, baseAttrs.strides, baseAttrs.pads,
         baseAttrs.dilations, baseAttrs.groups, baseAttrs.dataFormat.GetString(), baseAttrs.offsetX, RINT.GetString(),
-        baseAttrs.padMode.GetString(), baseAttrs.enableHf32, enableRelu0, enableRelu1, dualOutput);
+        baseAttrs.padMode.GetString(), baseAttrs.enableHf32, enableRelu0, enableRelu1, dualOutput,
+        /*dtype0=*/-1, /*dtype1=*/-1);
 
     // Multi TensorHolder get from es::Op, it's GetProducer() point to one node.
     auto output0 = extendConv2D.y0.GetProducer();
@@ -330,6 +819,16 @@ GraphUniqPtr Conv2DPostCubeToExtendConv2DFusionPass::Replacement(const GNode& co
     FUSION_PASS_CHECK(output0->SetAttr(FIXED_SHIFT_VALUE.GetString(), fixedShiftValue) != GRAPH_SUCCESS,
                       OP_LOGE(convDescInfo.nodeNameStr, "Set fixed_shift_value for ExtendConv2D failed."),
                       return nullptr);
+    // act_type0 is an IR attr of ExtendConv2D (prototype default "none"): "silu" only when the 5162-only swish
+    // tail was located, "none" otherwise. The explicit arch check at the write site guarantees non-5162 graphs never
+    // receive a silu activation even if a future matcher sets the flag. es::ExtendConv2D takes its arguments by
+    // position, so the attr is written through SetAttr (which needs a non-const lvalue reference).
+    const bool fuseSilu = hasSwishTail && IsDav5162Arch();
+    AscendString actType0 = fuseSilu ? Conv2DPostCubeToExtendConv2DFusion::ACT_TYPE_SILU.GetString() :
+                                       ACT_TYPE_NONE.GetString();
+    FUSION_PASS_CHECK(
+        output0->SetAttr(Conv2DPostCubeToExtendConv2DFusion::ACT_TYPE.GetString(), actType0) != GRAPH_SUCCESS,
+        OP_LOGE(convDescInfo.nodeNameStr, "Set act_type0 for ExtendConv2D failed."), return nullptr);
 
     (void)ConvFusionUtilsPass::CopyConvOtherAttrs(convNode, *output0);
 
@@ -342,6 +841,9 @@ GraphUniqPtr Conv2DPostCubeToExtendConv2DFusionPass::Replacement(const GNode& co
 
 bool Conv2DPostCubeToExtendConv2DFusionPass::AddScaleReluToBoundAry(std::unique_ptr<SubgraphBoundary>& boundary)
 {
+    // without a quant chain (fp16 direct output) there is no PostCube, hence no scale / relu boundary input
+    FUSION_PASS_CHECK_NOLOG(postCubeFusionOps.empty(), return true);
+
     // Add quant_scale_0 and relu_weight_0 to boundary
     if (outputCase != OutputCase::OTHER_POST_CUBE) {
         if (IsScaleEnable(postCubeFusionOps.front())) {
@@ -519,6 +1021,92 @@ bool Conv2DPostCubeToExtendConv2DFusionPass::GetPostCubeNodes(const GNode& convN
     return true;
 }
 
+// PostCube collection of the swish case: the conv output goes either to a single PostCube (the folded quant chain,
+// i.e. the swish head) or straight into Sigmoid / Mul (no quant chain). Other combinations fall back to the
+// native GetPostCubeNodes.
+bool Conv2DPostCubeToExtendConv2DFusionPass::GetSwishPostCubeNodes(const GNode& convNode)
+{
+    if (!hasSwishTail) {
+        return GetPostCubeNodes(convNode);
+    }
+
+    auto convOutputNodes = convNode.GetOutDataNodesAndPortIndexs(OUTPUT_INDEX);
+    FUSION_PASS_CHECK(convOutputNodes.empty(),
+                      OP_LOGE(convDescInfo.nodeNameStr, "Conv2D out nodes are empty after swish fusion."),
+                      return false);
+
+    for (auto& outputNode : convOutputNodes) {
+        GNodePtr nodePtr = outputNode.first;
+        FUSION_PASS_CHECK(nodePtr == nullptr, OP_LOGE(convDescInfo.nodeNameStr, "Conv2D out node is nullptr."),
+                          return false);
+        AscendString curNodeType;
+        FUSION_PASS_CHECK(nodePtr->GetType(curNodeType) != GRAPH_SUCCESS,
+                          OP_LOGE(convDescInfo.nodeNameStr, "Get node type failed."), return false);
+        if (curNodeType == POST_CUBE_OP) {
+            postCubeNodes.emplace_back(nodePtr);
+        } else {
+            otherNodes.emplace_back(outputNode);
+        }
+    }
+
+    // The swish forms are mapped onto the native outputCase so that the dual-output logic is reused (dualOutput,
+    // scale1 / relu1 from back()). PostCube head: y0 = the head PostCube, a y1 branch is DUAL_POST_CUBE (another
+    // PostCube) or POST_CUBE_OTHER (raw conv output). Conv head: Sigmoid / Mul are tail nodes, not counted as
+    // postCube / other nodes; a y1 branch is OTHER_POST_CUBE (PostCube quant chain, swish being the "other"
+    // output) or POST_CUBE_OTHER (raw conv output, postCubeNodes empty).
+    GNodePtr convNodePtr = ConvFusionUtilsPass::GetNodePtr(convNode, convDescInfo);
+    bool headIsConv = IsSameGNode(swishHeadNode, convNodePtr);
+    if (headIsConv) {
+        if (!swishDualOutput) {
+            bool hasSigmoid = false;
+            bool hasMul = false;
+            for (auto& outputNode : convOutputNodes) {
+                hasSigmoid = hasSigmoid || IsSameGNode(outputNode.first, swishSigmoidNode);
+                hasMul = hasMul || IsSameGNode(outputNode.first, swishMulNode);
+            }
+            FUSION_PASS_CHECK(!hasSigmoid || !hasMul || convOutputNodes.size() != SWISH_HEAD_CONSUMER_NUM,
+                              OP_LOGE(convDescInfo.nodeNameStr, "Conv2D swish branch consumers are invalid."),
+                              return false);
+            outputCase = OutputCase::SINGLE;
+            return true;
+        }
+        if (swishY1Node != nullptr) {
+            FUSION_PASS_CHECK(!IsSameGNode(postCubeNodes.front(), swishY1Node),
+                              OP_LOGE(convDescInfo.nodeNameStr, "Swish y1 PostCube node mismatch."), return false);
+            FUSION_PASS_CHECK(postCubeNodes.size() != 1U,
+                              OP_LOGE(convDescInfo.nodeNameStr, "Conv2D swish dual branch is invalid."), return false);
+            outputCase = OutputCase::OTHER_POST_CUBE;
+            return true;
+        }
+
+        FUSION_PASS_CHECK(!postCubeNodes.empty(),
+                          OP_LOGE(convDescInfo.nodeNameStr, "Conv2D swish dual branch is invalid."), return false);
+        outputCase = OutputCase::POST_CUBE_OTHER;
+        return true;
+    }
+
+    FUSION_PASS_CHECK(postCubeNodes.empty() || !IsSameGNode(postCubeNodes.front(), swishHeadNode),
+                      OP_LOGE(convDescInfo.nodeNameStr, "Swish head PostCube node mismatch."), return false);
+    if (!swishDualOutput) {
+        FUSION_PASS_CHECK(!otherNodes.empty() || postCubeNodes.size() != 1U,
+                          OP_LOGE(convDescInfo.nodeNameStr, "Conv2D output has extra consumers in swish case."),
+                          return false);
+        outputCase = OutputCase::SINGLE;
+        return true;
+    }
+    if (swishY1Node != nullptr) {
+        FUSION_PASS_CHECK(postCubeNodes.size() != DUAL_OUTPUTNUM || !IsSameGNode(postCubeNodes.back(), swishY1Node),
+                          OP_LOGE(convDescInfo.nodeNameStr, "Conv2D swish dual PostCube nodes are invalid."),
+                          return false);
+        outputCase = OutputCase::DUAL_POST_CUBE;
+        return true;
+    }
+    FUSION_PASS_CHECK(postCubeNodes.size() != 1U || otherNodes.size() != 1U,
+                      OP_LOGE(convDescInfo.nodeNameStr, "Conv2D swish dual branch is invalid."), return false);
+    outputCase = OutputCase::POST_CUBE_OTHER;
+    return true;
+}
+
 bool Conv2DPostCubeToExtendConv2DFusionPass::IsReluEnable(const std::vector<AscendString>& postCubeFusionOp,
                                                           const AscendString& opType) const
 {
@@ -569,14 +1157,37 @@ bool Conv2DPostCubeToExtendConv2DFusionPass::IsScaleEnable(const std::vector<Asc
            std::find(postCubeFusionOp.begin(), postCubeFusionOp.end(), ASCEND_REQUANT) != postCubeFusionOp.end();
 }
 
-void Conv2DPostCubeToExtendConv2DFusionPass::TruncatePostCubePass(std::vector<ops::PostCubePassInfo>& matchLists) const
+void Conv2DPostCubeToExtendConv2DFusionPass::TruncatePostCubePass(const ge::GNode& convNode,
+                                                                  std::vector<ops::PostCubePassInfo>& matchLists) const
+{
+    // Rules per soc (the cut itself is in CutPostCubePass):
+    // - 5162: cut only before an unsupported op, the small kernel supports dual output (the swish dual-output form
+    //   has two branches). Scenes the small kernel does not support fall back to the legacy template on host and keep
+    //   the former single-output cut.
+    // - other socs: no dual output support, the former rule is kept.
+    if (!IsDav5162Arch()) {
+        CutPostCubePass(matchLists, CutRule::BEFORE_UNSUPPORTED_OP_OR_MULTI_OUTPUT);
+        return;
+    }
+    CutPostCubePass(matchLists, CutRule::BEFORE_UNSUPPORTED_OP);
+    if (IsSmallKernelUnsupportedScene(convNode)) {
+        OP_LOGD(convDescInfo.nodeNameStr,
+                "Dual output is not supported by small kernel (scene not supported), cut chains at multi-output node.");
+        CutPostCubePass(matchLists, CutRule::BEFORE_UNSUPPORTED_OP_OR_MULTI_OUTPUT);
+    }
+}
+
+// Cuts each matched chain at the first node to cut and keeps the part before it (conv included). A remainder
+// without any post-processing op drops the chain, identical remainders are kept once; the cut part is not fused
+// and stays as standalone ops.
+void Conv2DPostCubeToExtendConv2DFusionPass::CutPostCubePass(std::vector<ops::PostCubePassInfo>& matchLists,
+                                                             const CutRule rule) const
 {
     std::vector<ops::PostCubePassInfo> trimmedLists;
     std::set<std::vector<ge::GNodePtr>> keptPrefixes;
     for (auto& postCubePass : matchLists) {
         const uint32_t nodeNum = static_cast<uint32_t>(postCubePass.m_opnodes.size());
         uint32_t cutIndex = nodeNum;
-        std::vector<AscendString> nodeTypeList;
         for (uint32_t index = 0; index < nodeNum; ++index) {
             auto curNode = postCubePass.m_opnodes[index].GetNode();
             if (curNode == nullptr) {
@@ -589,31 +1200,43 @@ void Conv2DPostCubeToExtendConv2DFusionPass::TruncatePostCubePass(std::vector<op
                 break;
             }
 
-            bool unsupported = (std::find(SUPPORTED_NODE_TYPES.begin(), SUPPORTED_NODE_TYPES.end(), nodeType) ==
-                                SUPPORTED_NODE_TYPES.end()) &&
-                               (std::find(SUPPORTED_EXTRA_NODE_TYPES.begin(), SUPPORTED_EXTRA_NODE_TYPES.end(),
-                                          nodeType) == SUPPORTED_EXTRA_NODE_TYPES.end());
-            bool multiOutput = (index + 1 < nodeNum) && curNode->GetOutDataNodesAndPortIndexs(OUTPUT_INDEX).size() > 1;
-            if (unsupported || multiOutput) {
+            bool needCut = (std::find(SUPPORTED_NODE_TYPES.begin(), SUPPORTED_NODE_TYPES.end(), nodeType) ==
+                            SUPPORTED_NODE_TYPES.end()) &&
+                           (std::find(SUPPORTED_EXTRA_NODE_TYPES.begin(), SUPPORTED_EXTRA_NODE_TYPES.end(), nodeType) ==
+                            SUPPORTED_EXTRA_NODE_TYPES.end());
+            if (rule == CutRule::BEFORE_UNSUPPORTED_OP_OR_MULTI_OUTPUT) {
+                // socs without dual output (and small-kernel unsupported scenes): cut at a mid-chain node with
+                // several successors
+                needCut = needCut ||
+                          ((index + 1 < nodeNum) && curNode->GetOutDataNodesAndPortIndexs(OUTPUT_INDEX).size() > 1);
+            }
+            if (needCut) {
                 cutIndex = index;
                 break;
             }
         }
 
-        if (cutIndex > 1) {
-            std::vector<ge::GNodePtr> keptPrefix;
-            keptPrefix.reserve(cutIndex);
-            for (uint32_t index = 0; index < cutIndex; ++index) {
-                keptPrefix.push_back(postCubePass.m_opnodes[index].GetNode());
-            }
-            if (!keptPrefixes.insert(keptPrefix).second) {
-                OP_LOGD(convDescInfo.nodeNameStr, "Duplicate trimmed post cube pass, skip it.");
-                continue;
-            }
-            ops::PostCubePassInfo trimmedPass = postCubePass;
-            trimmedPass.m_opnodes.resize(cutIndex);
-            trimmedLists.push_back(trimmedPass);
-            OP_LOGD(convDescInfo.nodeNameStr, "Trim post cube pass to %u nodes to keep single output.", cutIndex);
+        if (cutIndex <= 1) {
+            // only the conv node left (or no post-processing op on the chain): the chain is not fused
+            OP_LOGD(convDescInfo.nodeNameStr, "Drop post cube pass: no post-processing op left after cut (rule %u).",
+                    static_cast<uint32_t>(rule));
+            continue;
+        }
+        std::vector<ge::GNodePtr> keptPrefix;
+        keptPrefix.reserve(cutIndex);
+        for (uint32_t index = 0; index < cutIndex; ++index) {
+            keptPrefix.push_back(postCubePass.m_opnodes[index].GetNode());
+        }
+        if (!keptPrefixes.insert(keptPrefix).second) {
+            OP_LOGD(convDescInfo.nodeNameStr, "Duplicate trimmed post cube pass, skip it.");
+            continue;
+        }
+        ops::PostCubePassInfo trimmedPass = postCubePass;
+        trimmedPass.m_opnodes.resize(cutIndex);
+        trimmedLists.push_back(trimmedPass);
+        if (cutIndex < nodeNum) {
+            OP_LOGD(convDescInfo.nodeNameStr, "Cut post cube pass to %u nodes (rule %u).", cutIndex,
+                    static_cast<uint32_t>(rule));
         }
     }
     matchLists = std::move(trimmedLists);
@@ -664,6 +1287,19 @@ bool Conv2DPostCubeToExtendConv2DFusionPass::UpdateExtendConv2DDesc(GNode* exten
 {
     FUSION_PASS_CHECK_NOLOG(!ConvFusionUtilsPass::UpdateInputDesc(extendConv2D, convDescInfo), return false);
 
+    if (hasSwishTail) {
+        // scale / relu descs still come from the PostCube inputs when the swish head is a quant chain
+        FUSION_PASS_CHECK_NOLOG(!UpdateSwishOutputDesc(extendConv2D), return false);
+        if (!postCubeNodes.empty()) {
+            FUSION_PASS_CHECK_NOLOG(!UpdateScaleRelu0Desc(extendConv2D), return false);
+            if (swishDualOutput && swishY1Node != nullptr) {
+                // hasRelu1 is always false here: the swish y1 chain has been checked to be free of the relu family
+                FUSION_PASS_CHECK_NOLOG(!UpdateScaleRelu1Desc(extendConv2D), return false);
+            }
+        }
+        return true;
+    }
+
     if (outputCase != OutputCase::OTHER_POST_CUBE) {
         TensorDesc output0Desc;
         FUSION_PASS_CHECK(postCubeNodes.front()->GetOutputDesc(OUTPUT_INDEX, output0Desc) != GRAPH_SUCCESS,
@@ -672,25 +1308,7 @@ bool Conv2DPostCubeToExtendConv2DFusionPass::UpdateExtendConv2DDesc(GNode* exten
                           OP_LOGE(convDescInfo.nodeNameStr, "Update ExtendConv2D output0 tensor desc failed."),
                           return false);
 
-        if (hasScale0) {
-            FUSION_PASS_CHECK_NOLOG(
-                !UpdateScaleReluDesc(postCubeNodes.front(), extendConv2D, POST_CUBE_INPUT_QUANT_SCALE_0_INDEX,
-                                     EXTENDCONV2D_QUANT_SCALE_0_INDEX, SCALE_0),
-                return false);
-        }
-        if (hasRelu0) {
-            FUSION_PASS_CHECK_NOLOG(
-                !UpdateScaleReluDesc(postCubeNodes.front(), extendConv2D, POST_CUBE_INPUT_RELU_WEIGHT_0_INDEX,
-                                     EXTENDCONV2D_RELU_WEIGHT_0_INDEX, RELU_WEIGHT_0),
-                return false);
-        }
-
-        if (hasClipRelu0) {
-            FUSION_PASS_CHECK_NOLOG(
-                !UpdateScaleReluDesc(postCubeNodes.front(), extendConv2D, POST_CUBE_INPUT_CLIP_RELU_0_INDEX,
-                                     EXTENDCONV2D_CLIP_RELU_0_INDEX, CLIP_RELU_0),
-                return false);
-        }
+        FUSION_PASS_CHECK_NOLOG(!UpdateScaleRelu0Desc(extendConv2D), return false);
 
         if (outputCase == OutputCase::SINGLE) {
             FUSION_PASS_CHECK(extendConv2D->UpdateOutputDesc(OUTPUT_1_INDEX, output0Desc) != GRAPH_SUCCESS,
@@ -707,18 +1325,7 @@ bool Conv2DPostCubeToExtendConv2DFusionPass::UpdateExtendConv2DDesc(GNode* exten
                           OP_LOGE(convDescInfo.nodeNameStr, "Update ExtendConv2D output1 tensor desc failed."),
                           return false);
 
-        if (hasScale1) {
-            FUSION_PASS_CHECK_NOLOG(
-                !UpdateScaleReluDesc(postCubeNodes.back(), extendConv2D, POST_CUBE_INPUT_QUANT_SCALE_0_INDEX,
-                                     EXTENDCONV2D_QUANT_SCALE_1_INDEX, SCALE_1),
-                return false);
-        }
-        if (hasRelu1) {
-            FUSION_PASS_CHECK_NOLOG(
-                !UpdateScaleReluDesc(postCubeNodes.back(), extendConv2D, POST_CUBE_INPUT_RELU_WEIGHT_0_INDEX,
-                                     EXTENDCONV2D_RELU_WEIGHT_1_INDEX, RELU_WEIGHT_1),
-                return false);
-        }
+        FUSION_PASS_CHECK_NOLOG(!UpdateScaleRelu1Desc(extendConv2D), return false);
     }
 
     if (outputCase == OutputCase::POST_CUBE_OTHER || outputCase == OutputCase::OTHER_POST_CUBE) {
@@ -728,6 +1335,70 @@ bool Conv2DPostCubeToExtendConv2DFusionPass::UpdateExtendConv2DDesc(GNode* exten
                           return false);
     }
 
+    return true;
+}
+
+// y0 is the swish result (the tail Mul output); y1 mirrors it, or is the y1 branch output in the dual-output form
+bool Conv2DPostCubeToExtendConv2DFusionPass::UpdateSwishOutputDesc(GNode* extendConv2D) const
+{
+    TensorDesc output0Desc;
+    FUSION_PASS_CHECK(
+        swishMulNode == nullptr || swishMulNode->GetOutputDesc(OUTPUT_INDEX, output0Desc) != GRAPH_SUCCESS,
+        OP_LOGE(convDescInfo.nodeNameStr, "Get swish Mul output tensor desc failed."), return false);
+    FUSION_PASS_CHECK(extendConv2D->UpdateOutputDesc(OUTPUT_INDEX, output0Desc) != GRAPH_SUCCESS,
+                      OP_LOGE(convDescInfo.nodeNameStr, "Update ExtendConv2D swish output desc failed."), return false);
+
+    TensorDesc output1Desc = output0Desc;
+    if (swishDualOutput) {
+        if (swishY1IsRaw) {
+            output1Desc = convDescInfo.outputDesc;
+        } else {
+            FUSION_PASS_CHECK_NOLOG(swishY1OutputDesc(swishY1Node, output1Desc) != GRAPH_SUCCESS, return false);
+        }
+    }
+    FUSION_PASS_CHECK(extendConv2D->UpdateOutputDesc(OUTPUT_1_INDEX, output1Desc) != GRAPH_SUCCESS,
+                      OP_LOGE(convDescInfo.nodeNameStr, "Update ExtendConv2D output1 tensor desc failed."),
+                      return false);
+    return true;
+}
+
+bool Conv2DPostCubeToExtendConv2DFusionPass::UpdateScaleRelu0Desc(GNode* extendConv2D) const
+{
+    if (hasScale0) {
+        FUSION_PASS_CHECK_NOLOG(
+            !UpdateScaleReluDesc(postCubeNodes.front(), extendConv2D, POST_CUBE_INPUT_QUANT_SCALE_0_INDEX,
+                                 EXTENDCONV2D_QUANT_SCALE_0_INDEX, SCALE_0),
+            return false);
+    }
+    if (hasRelu0) {
+        FUSION_PASS_CHECK_NOLOG(
+            !UpdateScaleReluDesc(postCubeNodes.front(), extendConv2D, POST_CUBE_INPUT_RELU_WEIGHT_0_INDEX,
+                                 EXTENDCONV2D_RELU_WEIGHT_0_INDEX, RELU_WEIGHT_0),
+            return false);
+    }
+    if (hasClipRelu0) {
+        FUSION_PASS_CHECK_NOLOG(
+            !UpdateScaleReluDesc(postCubeNodes.front(), extendConv2D, POST_CUBE_INPUT_CLIP_RELU_0_INDEX,
+                                 EXTENDCONV2D_CLIP_RELU_0_INDEX, CLIP_RELU_0),
+            return false);
+    }
+    return true;
+}
+
+bool Conv2DPostCubeToExtendConv2DFusionPass::UpdateScaleRelu1Desc(GNode* extendConv2D) const
+{
+    if (hasScale1) {
+        FUSION_PASS_CHECK_NOLOG(
+            !UpdateScaleReluDesc(postCubeNodes.back(), extendConv2D, POST_CUBE_INPUT_QUANT_SCALE_0_INDEX,
+                                 EXTENDCONV2D_QUANT_SCALE_1_INDEX, SCALE_1),
+            return false);
+    }
+    if (hasRelu1) {
+        FUSION_PASS_CHECK_NOLOG(
+            !UpdateScaleReluDesc(postCubeNodes.back(), extendConv2D, POST_CUBE_INPUT_RELU_WEIGHT_0_INDEX,
+                                 EXTENDCONV2D_RELU_WEIGHT_1_INDEX, RELU_WEIGHT_1),
+            return false);
+    }
     return true;
 }
 

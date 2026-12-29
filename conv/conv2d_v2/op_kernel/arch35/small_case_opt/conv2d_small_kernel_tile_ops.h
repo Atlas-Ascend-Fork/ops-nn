@@ -661,14 +661,17 @@ struct CopyOutTool {
         // hif8/fp8 inputs: the fixpipe pre-quant (PRE) variants carry the
         // fp32->output conversion plus the vector/scalar quant scale hook, so
         // every output type needs the PRE form (mirrors base conv
-        // GetQuantPreHif8Fp8).
+        // GetQuantPreHif8Fp8). 5162 has no FP32/FP8 PRE modes in QuantMode_t,
+        // so those modes are isolated with the reverse __NPU_ARCH__ != 5162 guard.
         if constexpr (AscendC::IsSameType<FmapT, hifloat8_t>::value ||
                       AscendC::IsSameType<FmapT, fp8_e4m3fn_t>::value) {
             bool isVectorQuant = (FixpipeIdx == 0) ?
                                      (tiling.quantMode0 == static_cast<uint8_t>(QuantModeType::VECTOR_QUANT)) :
                                      (tiling.quantMode1 == static_cast<uint8_t>(QuantModeType::VECTOR_QUANT));
             if constexpr (AscendC::IsSameType<OutputT, float>::value) {
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ != 5162)
                 return isVectorQuant ? QuantMode_t::VQF322F32_PRE : QuantMode_t::QF322F32_PRE;
+#endif
             } else if constexpr (AscendC::IsSameType<OutputT, half>::value) {
                 return isVectorQuant ? QuantMode_t::VQF322F16_PRE : QuantMode_t::QF322F16_PRE;
             } else if constexpr (AscendC::IsSameType<OutputT, bfloat16_t>::value) {
@@ -676,7 +679,9 @@ struct CopyOutTool {
             } else if constexpr (AscendC::IsSameType<OutputT, hifloat8_t>::value) {
                 return isVectorQuant ? QuantMode_t::VQF322HIF8_PRE : QuantMode_t::QF322HIF8_PRE;
             } else if constexpr (AscendC::IsSameType<OutputT, fp8_e4m3fn_t>::value) {
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ != 5162)
                 return isVectorQuant ? QuantMode_t::VQF322FP8_PRE : QuantMode_t::QF322FP8_PRE;
+#endif
             }
             return QuantMode_t::F322F16;
         }

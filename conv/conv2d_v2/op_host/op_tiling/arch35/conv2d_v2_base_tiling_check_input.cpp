@@ -404,7 +404,9 @@ ge::graphStatus Conv2dBaseTiling::ParseExtendDualOutputShape()
     OPS_CHECK_NULL_WITH_CONTEXT(context_, output1ShapePtr);
     auto output1Shape = output1ShapePtr->GetStorageShape();
     if (output1Shape.GetDimNum() != CONV2D_DIM_SIZE_LIMIT) {
-        OP_LOGE_FOR_INVALID_SHAPEDIM(context_->GetNodeType(), "y1", std::to_string(output1Shape.GetDimNum()).c_str(),
+        const char* out1Name = GetOutput1Name();
+        OP_LOGE_FOR_INVALID_SHAPEDIM(context_->GetNodeType(), out1Name,
+                                     std::to_string(output1Shape.GetDimNum()).c_str(),
                                      std::to_string(CONV2D_DIM_SIZE_LIMIT).c_str());
         return ge::GRAPH_FAILED;
     }
@@ -427,15 +429,18 @@ ge::graphStatus Conv2dBaseTiling::CheckExtendDualOutputShape()
     const std::vector<int64_t> expectedDims = {oriShapeAttrInfo_.oriOutputN, oriShapeAttrInfo_.oriOutputC,
                                                oriShapeAttrInfo_.oriOutputH, oriShapeAttrInfo_.oriOutputW};
     const std::vector<std::string> dimNames = {"N", "C", "H", "W"};
+    const char* outName = GetOutput0Name();
+    const char* out1Name = GetOutput1Name();
+    const char* outPairName = GetOutputPairName();
 
     for (size_t i = 0; i < CONV2D_DIM_SIZE_LIMIT; ++i) {
         if (output1Dims[i] != expectedDims[i]) {
             OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
-                context_->GetNodeType(), "y0, y1",
+                context_->GetNodeType(), outPairName,
                 VectorsToString(std::vector<std::vector<int64_t>>{expectedDims, output1Dims}, IntToString<int64_t>)
                     .c_str(),
-                FormatString("When the dual_output attribute is true, the shapes of %s and %s must be the same", "y0",
-                             "y1")
+                FormatString("When the dual_output attribute is true, the shapes of %s and %s must be the same",
+                             outName, out1Name)
                     .c_str());
             return ge::GRAPH_FAILED;
         }
@@ -521,6 +526,9 @@ ge::graphStatus Conv2dBaseTiling::CheckParamsDtypeWithoutBias(std::vector<std::v
 
 ge::graphStatus Conv2dBaseTiling::CheckParamsDtype()
 {
+    if (CheckOpSpecificParamsDtype() != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
     // check int8 input not support  c04
     if (opInfo_->isCubeVectorFuse && descInfo_.weightFormat == ge::Format::FORMAT_FRACTAL_Z_C04 &&
         dtypeMap.at(descInfo_.fMapDtype) == ConvDtype::INT8) {
@@ -660,18 +668,23 @@ ge::graphStatus Conv2dBaseTiling::CheckExtendReluWeightLegal() const { return ge
 
 ge::graphStatus Conv2dBaseTiling::CheckExtendClipValueLegal() const { return ge::GRAPH_SUCCESS; }
 
+ge::graphStatus Conv2dBaseTiling::CheckOpSpecificParamsDtype() { return ge::GRAPH_SUCCESS; }
+
 ge::graphStatus Conv2dBaseTiling::CheckExtendDualOutputSpecial()
 {
     if (!flagInfo_.extendConvFlag || attrInfo_.dualOutput == 0) {
         return ge::GRAPH_SUCCESS;
     }
+    const char* outName = GetOutput0Name();
+    const char* out1Name = GetOutput1Name();
+    const char* outPairName = GetOutputPairName();
     if (descInfo_.out1Format != descInfo_.outFormat) {
         string incorrectFormats = formatToStrTab.at(descInfo_.outFormat) + ", " +
                                   formatToStrTab.at(descInfo_.out1Format);
         OP_LOGE_FOR_INVALID_FORMATS_WITH_REASON(
-            context_->GetNodeType(), "y0, y1", incorrectFormats.c_str(),
-            FormatString("When the dual_output attribute is true, the formats of %s and %s must be the same", "y0",
-                         "y1")
+            context_->GetNodeType(), outPairName, incorrectFormats.c_str(),
+            FormatString("When the dual_output attribute is true, the formats of %s and %s must be the same", outName,
+                         out1Name)
                 .c_str());
         return ge::GRAPH_FAILED;
     }
@@ -682,8 +695,9 @@ ge::graphStatus Conv2dBaseTiling::CheckExtendDualOutputSpecial()
         string incorrectDtypes = GeDtypeToString(descInfo_.outDtype) + ", " + GeDtypeToString(descInfo_.out1Dtype);
         std::stringstream ss;
         ss << "When the dual_output attribute is true, the dtypes of %s and %s must be one of %s";
-        OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(context_->GetNodeType(), "y0, y1", incorrectDtypes.c_str(),
-                                               FormatString(ss.str().c_str(), "y0", "y1", "{int8, float16}").c_str());
+        OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
+            context_->GetNodeType(), outPairName, incorrectDtypes.c_str(),
+            FormatString(ss.str().c_str(), outName, out1Name, "{int8, float16}").c_str());
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;

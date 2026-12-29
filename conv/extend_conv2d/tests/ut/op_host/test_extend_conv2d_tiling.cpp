@@ -1734,10 +1734,10 @@ void RunA16W8WeightPartloadCase(const A16W8WeightPartloadCase& tc, const char* c
                                   {"dual_output", Ops::NN::AnyValue::CreateFrom<bool>(false)},
                                   {"dtype0", Ops::NN::AnyValue::CreateFrom<int64_t>(-1)},
                                   {"dtype1", Ops::NN::AnyValue::CreateFrom<int64_t>(-1)},
+                                  {"act_type", Ops::NN::AnyValue::CreateFrom<std::string>("none")},
                                   // Attr list is positional: the fuse+fp16 path reads
-                                  // fixed_shift_value at EXTENDCONV_ATTR_FIXED_SHIFT_VALUE_INDEX (15);
-                                  // pad index 14 with the same _reserved_slot convention as the
-                                  // stridewrite tiling UT.
+                                  // fixed_shift_value at EXTENDCONV_ATTR_FIXED_SHIFT_VALUE_INDEX (16);
+                                  // pad the compiler-injected index 15 with the same _reserved_slot convention.
                                   {"_reserved_slot", Ops::NN::AnyValue::CreateFrom<int64_t>(0)},
                                   {"fixed_shift_value", Ops::NN::AnyValue::CreateFrom<int64_t>(0)}})
                       .TilingData(tilingDataPtr.get())

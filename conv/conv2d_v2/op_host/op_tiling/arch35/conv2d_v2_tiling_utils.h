@@ -45,7 +45,7 @@ constexpr uint32_t ATTR_PAD_MODE_INDEX = 6;
 constexpr uint32_t ATTR_ENABLE_HF32_INDEX = 7;
 constexpr uint32_t ATTR_FIXED_SHIFT_VALUE_INDEX = 9;
 constexpr uint32_t ATTR_TOTAL_SHAPE_INDEX = 10;
-constexpr uint32_t ATTR_TOTAL_SHAPE_EXTENDCONV_INDEX = 16;
+constexpr uint32_t ATTR_TOTAL_SHAPE_EXTENDCONV_INDEX = 17;
 
 constexpr uint32_t ATTR_QUANT_DTYPE_INDEX = 0;
 constexpr uint32_t ATTR_QUANT_STRIDE_INDEX = 1;
@@ -70,7 +70,10 @@ constexpr uint32_t EXTENDCONV_ATTR_ENABLE_RELU_1_INDEX = 10;
 constexpr uint32_t EXTENDCONV_ATTR_DUAL_OUTPUT_INDEX = 11;
 constexpr uint32_t EXTENDCONV_ATTR_DTYPE_0_INDEX = 12;
 constexpr uint32_t EXTENDCONV_ATTR_DTYPE_1_INDEX = 13;
-constexpr uint32_t EXTENDCONV_ATTR_FIXED_SHIFT_VALUE_INDEX = 15;
+// Runtime attribute list = IR attributes + compiler-injected ascendc_op_para_size + private attributes.
+// ExtendConv2D: act_type is index 14; fixed_shift_value / total_shape are indices 16 / 17.
+constexpr uint32_t EXTENDCONV_ATTR_ACT_TYPE_INDEX = 14;
+constexpr uint32_t EXTENDCONV_ATTR_FIXED_SHIFT_VALUE_INDEX = 16;
 
 constexpr uint32_t EXTENDCONV_INPUT_SCALE_0_INDEX = 4;
 constexpr uint32_t EXTENDCONV_INPUT_RELU_WIGHT_0_INDEX = 5;
@@ -78,6 +81,7 @@ constexpr uint32_t EXTENDCONV_INPUT_CLIP_VALUE_0_INDEX = 6;
 constexpr uint32_t EXTENDCONV_INPUT_SCALE_1_INDEX = 7;
 constexpr uint32_t EXTENDCONV_INPUT_RELU_WIGHT_1_INDEX = 8;
 constexpr uint32_t EXTENDCONV_INPUT_CLIP_VALUE_1_INDEX = 9;
+constexpr uint32_t EXTENDCONV_OUTPUT_0_INDEX = 0;
 constexpr uint32_t EXTENDCONV_OUTPUT_1_INDEX = 1;
 
 constexpr uint32_t PAD_TOP_INDEX = 0;
@@ -140,7 +144,13 @@ inline bool IsArch5162(const NpuArch shortSoc) { return shortSoc == Ops::Base::D
 // the function used by judgeing operation type
 inline bool isQuantConv2D(const string& nodeType) { return nodeType == "QuantConv2D"; }
 
-inline bool isExtendConv2D(const string& nodeType) { return nodeType == "ExtendConv2D"; }
+inline bool isFusedExtendConv2D(const string& nodeType) { return nodeType == "FusedExtendConv2D"; }
+
+// ExtendConv2D and FusedExtendConv2D share generic format/dtype/dual-output checks.
+inline bool isExtendConv2D(const string& nodeType)
+{
+    return nodeType == "ExtendConv2D" || isFusedExtendConv2D(nodeType);
+}
 
 const vector<int64_t> EXTENDCONV2D_SUPPORTED_ATTR_DTYPE = {-1, 0, 1, 2, 27, 34, 36};
 } // namespace conv_ops_tiling

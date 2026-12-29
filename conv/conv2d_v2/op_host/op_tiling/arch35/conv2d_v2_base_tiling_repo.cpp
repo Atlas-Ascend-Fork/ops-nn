@@ -15,12 +15,14 @@
 #include "conv2d_v2_base_tiling.h"
 #include "runtime_kb_api.h"
 #include <memory>
+#include "../../../../common/op_kernel/arch35/conv_tilingkey.h"
 
 namespace optiling {
 namespace conv_ops_tiling {
 bool Conv2dBaseTiling::GetTilingFromRepo()
 {
     OP_LOGD(paramInfo_.nodeType.c_str(), "Entering GetTilingFromRepo.");
+    repoTilingFatal_ = false;
     string nodeType = context_->GetNodeType();
     auto compileInfoPtr = static_cast<const ConvTilingParseInfo*>(context_->GetCompileInfo());
     OP_CHECK_IF(compileInfoPtr == nullptr,
@@ -28,7 +30,24 @@ bool Conv2dBaseTiling::GetTilingFromRepo()
                 return false);
     auto convOpInfoTmp = *compileInfoPtr;
     string tmpSocVer = convOpInfoTmp.socVersion;
-    return QueryTilingBank(tmpSocVer, opInfo_->aicoreNum);
+    // TranslateRepoTiling may overwrite these flags; restore them when the KB entry is rejected.
+    const bool enableC04Flag = flagInfo_.enableC04Flag;
+    const bool mSplitModeFlag = flagInfo_.mSplitModeFlag;
+    if (!QueryTilingBank(tmpSocVer, opInfo_->aicoreNum)) {
+        return false;
+    }
+    const RepoTilingResult repoResult = ValidateRepoTiling();
+    if (repoResult == RepoTilingResult::FALLBACK_ONLINE) {
+        flagInfo_.enableC04Flag = enableC04Flag;
+        flagInfo_.mSplitModeFlag = mSplitModeFlag;
+        return false;
+    }
+    if (repoResult == RepoTilingResult::FATAL_ERROR) {
+        // The concrete error reason is reported by the arch/operator-specific ValidateRepoTiling override.
+        repoTilingFatal_ = true;
+        return false;
+    }
+    return true;
 }
 
 bool Conv2dBaseTiling::QueryTilingBank(std::string socHardWareVersion, uint32_t aicoreNum)
@@ -37,7 +56,8 @@ bool Conv2dBaseTiling::QueryTilingBank(std::string socHardWareVersion, uint32_t 
     shared_ptr<void> inputArgs = nullptr;
     size_t inputArgsSize = 0;
     GetTilingInputArgs(inputArgs, inputArgsSize);
-    uint32_t ret = Ops::NN::QueryBank(inputArgs.get(), inputArgsSize, "Conv2DV2", socHardWareVersion, aicoreNum,
+    const char* bankName = GetKBTilingBankName();
+    uint32_t ret = Ops::NN::QueryBank(inputArgs.get(), inputArgsSize, bankName, socHardWareVersion, aicoreNum,
                                       tuningTiling);
     if (ret != 0 || tuningTiling == nullptr) {
         return false;
@@ -286,6 +306,7 @@ void Conv2dBaseTiling::SetFixpipeTiling()
     tilingData_.set_quantMode1(fixpipeInfo_.quantMode1);
     tilingData_.set_reluMode1(fixpipeInfo_.reluMode1);
     tilingData_.set_clipMode1(fixpipeInfo_.clipMode1);
+    tilingData_.set_actType(fixpipeInfo_.actType);
 }
 
 void Conv2dBaseTiling::TranslateRunInfo(shared_ptr<tuningtiling::Conv2DV2TunnerTiling> convRepoTiling)
@@ -394,5 +415,8 @@ void Conv2dBaseTiling::PrintInputArgs(shared_ptr<tuningtiling::Conv2DV2InputArgs
     OP_LOGD(paramInfo_.nodeType.c_str(), "%s", ss.str().c_str());
 }
 
+Conv2dBaseTiling::RepoTilingResult Conv2dBaseTiling::ValidateRepoTiling() { return RepoTilingResult::APPLIED; }
+
+const char* Conv2dBaseTiling::GetKBTilingBankName() const { return "Conv2DV2"; }
 } // namespace conv_ops_tiling
 } // namespace optiling

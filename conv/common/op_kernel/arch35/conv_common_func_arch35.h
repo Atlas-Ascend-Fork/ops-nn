@@ -392,6 +392,12 @@ struct ConvPreProcess {
                 leakyReluParam.SetPreValue(static_cast<uint32_t>(self->ctx.preReluScalar0));
                 SetFixPipeReluAlpha(leakyReluParam);
             }
+            if (self->ctx.convTilingData->actType == static_cast<uint8_t>(ActType::SILU)) {
+                FixPipeReluAlphaBitModeParams lutAlphaParam;
+                lutAlphaParam.SetLut(lut_mode_t::Silu);
+                lutAlphaParam.SetPreValue(0);
+                SetFixPipeReluAlpha(lutAlphaParam);
+            }
             if (self->ctx.convTilingData->clipMode0 == static_cast<uint8_t>(ClipMode::SCALARCLIPRELU)) {
                 FixpipeClipReluParams<uint16_t, uint16_t> clipReluParam;
                 clipReluParam.preValue = (static_cast<uint16_t>(self->ctx.clipValue0));

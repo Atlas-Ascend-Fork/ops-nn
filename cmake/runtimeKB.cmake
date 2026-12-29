@@ -1,9 +1,9 @@
 # ----------------------------------------------------------------------------
 # Copyright (c) 2025-2026 Huawei Technologies Co., Ltd.
-# This program is free software, you can redistribute it and/or modify it under the terms and conditions of 
+# This program is free software, you can redistribute it and/or modify it under the terms and conditions of
 # CANN Open Software License Agreement Version 2.0 (the "License").
 # Please refer to the License for details. You may not use this file except in compliance with the License.
-# THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED, 
+# THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
 # INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------
@@ -11,10 +11,16 @@
 
 set(OPS_RTKB_DIR opp/built-in/data/op)
 set(RTKB_FILE_ALL)
+set(RTKB_CONFIG_DIRS ${compute_unit})
+if (compute_unit STREQUAL "ascend5162")
+    list(APPEND RTKB_CONFIG_DIRS arch51)
+endif()
 foreach(OP_RTKB_CATEGORY ${OP_CATEGORY_LIST})
     if (IS_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/${OP_RTKB_CATEGORY})
-        file(GLOB_RECURSE RTKB_FILE ${CMAKE_CURRENT_SOURCE_DIR}/${OP_RTKB_CATEGORY}/*/op_host/config/${compute_unit}/*_runtime_kb.json)
-        list(APPEND RTKB_FILE_ALL ${RTKB_FILE})
+        foreach(RTKB_CONFIG_DIR ${RTKB_CONFIG_DIRS})
+            file(GLOB_RECURSE RTKB_FILE ${CMAKE_CURRENT_SOURCE_DIR}/${OP_RTKB_CATEGORY}/*/op_host/config/${RTKB_CONFIG_DIR}/*_runtime_kb.json)
+            list(APPEND RTKB_FILE_ALL ${RTKB_FILE})
+        endforeach()
     endif()
 endforeach()
 

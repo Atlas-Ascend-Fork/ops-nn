@@ -43,6 +43,16 @@ const ge::AscendString CLIP_RELU_TYPE = "clip_relu_type";
 const ge::AscendString CLIP_RELU_0 = "clip_value0";
 const ge::AscendString PRELU = "PRelu";
 const ge::AscendString RELU6 = "Relu6";
+const ge::AscendString SIGMOID = "Sigmoid";
+const ge::AscendString MUL = "Mul";
+const ge::AscendString ACT_TYPE = "act_type";
+const ge::AscendString ACT_TYPE_SILU = "silu";
+const ge::AscendString ACT_TYPE_NONE = "none";
+const ge::AscendString ASCEND_QUANT = "AscendQuant";
+const ge::AscendString ASCEND_QUANT_V2 = "AscendQuantV2";
+const ge::AscendString ADD_OP = "Add";
+constexpr size_t SWISH_HEAD_CONSUMER_NUM = 2;
+constexpr int32_t SIGMOID_INPUT_X_INDEX = 0;
 
 const std::string FUSION_NAME = "Conv2DPostCubeToExtendConv2DFusionPass";
 const std::set<std::string> SUPPORT_ARCH_LIST = {"3510", "9201", "9202", "5162"};
@@ -91,12 +101,36 @@ private:
     bool CheckDescInfo();
     bool CheckSupportPostCubeCase(const ge::GNodePtr postCubeNode);
     bool GetPostCubeNodes(const ge::GNode& convNode);
+    bool IsSameGNode(const ge::GNodePtr& lhs, const ge::GNodePtr& rhs) const;
+    bool LocateSwishTail(const ge::GNode& convNode);
+    bool GetSwishHead(const std::vector<std::pair<ge::GNodePtr, int32_t>>& convConsumers, const ge::GNode& convNode,
+                      ge::GNodePtr& headNode, ge::GNodePtr& y1BranchNode, bool& y1IsPostCube) const;
+    bool DetectSwishTailAndY1Branch(const std::vector<std::pair<ge::GNodePtr, int32_t>>& convConsumers,
+                                    const ge::GNode& convNode, const ge::GNodePtr& headNode, ge::GNodePtr& y1BranchNode,
+                                    bool& y1IsPostCube, ge::GNodePtr& sigmoidNode, ge::GNodePtr& mulNode) const;
+    bool CheckSwishDtype(const ge::GNodePtr& mulNode) const;
+    bool CheckSwishHeadChain(const ge::GNodePtr& headNode) const;
+    bool CheckSwishY1Branch(const ge::GNode& convNode, const ge::GNodePtr& y1BranchNode, bool y1IsPostCube) const;
+    bool DetectSwishTail(const ge::GNodePtr& headNode, ge::GNodePtr& sigmoidNode, ge::GNodePtr& mulNode,
+                         size_t maxConsumers = Conv2DPostCubeToExtendConv2DFusion::SWISH_HEAD_CONSUMER_NUM) const;
+    ge::graphStatus swishY1OutputDesc(const ge::GNodePtr& y1Node, ge::TensorDesc& y1Desc) const;
+    bool GetSwishPostCubeNodes(const ge::GNode& convNode);
     bool IsReluEnable(const std::vector<ge::AscendString>& postCubeFusionOp,
                       const ge::AscendString& opType = "default") const;
     bool IsScaleEnable(const std::vector<ge::AscendString>& postCubeFusionOp) const;
-    void TruncatePostCubePass(std::vector<ops::PostCubePassInfo>& matchLists) const;
+    // per-tensor quant with another consumer of its input is left to FusedExtendConv2D UB fusion.
+    enum class CutRule : std::uint8_t {
+        BEFORE_UNSUPPORTED_OP,
+        BEFORE_UNSUPPORTED_OP_OR_MULTI_OUTPUT,
+        BEFORE_UB_QUANT_IF_DUAL
+    };
+    void CutPostCubePass(std::vector<ops::PostCubePassInfo>& matchLists, const CutRule rule) const;
+    void TruncatePostCubePass(const ge::GNode& convNode, std::vector<ops::PostCubePassInfo>& matchLists) const;
     void SelectPostCubePassByWhiteList(std::vector<ops::PostCubePassInfo>& matchLists) const;
     bool UpdateExtendConv2DDesc(ge::GNode* extendConv2D) const;
+    bool UpdateSwishOutputDesc(ge::GNode* extendConv2D) const;
+    bool UpdateScaleRelu0Desc(ge::GNode* extendConv2D) const;
+    bool UpdateScaleRelu1Desc(ge::GNode* extendConv2D) const;
     bool UpdateScaleReluDesc(ge::GNodePtr postCube, ge::GNode* extendConv2D, const int32_t getIndex,
                              const int32_t updateIndex, const ge::AscendString& name) const;
     bool ContainsAnyReluType(const std::vector<ge::AscendString>& postCubeFusionOp,
@@ -127,6 +161,19 @@ private:
     int64_t graphIndex = ConvFusionUtils::REQUIRED_INPUT_NUMS;
 
     bool IsDav5162Arch() const;
+    bool IsSmallKernelUnsupportedScene(const ge::GNode& convNode) const;
+    bool GetFilterHw(int64_t& kh, int64_t& kw) const;
+    bool IsPadNotSmallerThanKernel(const std::vector<int64_t>& pads, const ge::AscendString& padMode,
+                                   const std::vector<int64_t>& strides, const std::vector<int64_t>& dilations,
+                                   int64_t kh, int64_t kw) const;
+
+    bool hasSwishTail = false;
+    ge::GNodePtr swishHeadNode = nullptr;
+    ge::GNodePtr swishSigmoidNode = nullptr;
+    ge::GNodePtr swishMulNode = nullptr;
+    bool swishDualOutput = false;
+    ge::GNodePtr swishY1Node = nullptr;
+    bool swishY1IsRaw = false;
 };
 
 } // namespace Conv

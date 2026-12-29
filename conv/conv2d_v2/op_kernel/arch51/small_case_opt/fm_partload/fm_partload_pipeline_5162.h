@@ -470,7 +470,8 @@ struct FmPartloadProcessor5162 {
                                 convFixParams.SetCin(static_cast<uint16_t>(processCin));
                                 if (isLast) {
                                     compute_.template SetTailPostProc<OutputT>(convFixParams, vecQuant,
-                                                                               static_cast<uint8_t>(tiling.reluMode0));
+                                                                               static_cast<uint8_t>(tiling.reluMode0),
+                                                                               static_cast<uint8_t>(tiling.actType));
                                 }
 
                                 WaitFlag<HardEvent::MTE1_M>(static_cast<event_t>(bl0UsedHalf));
@@ -634,22 +635,27 @@ private:
 
     __aicore__ inline void InitScalarPostProc(const TilingData& tiling, const ExtendParams* ep) const
     {
-        if (ep == nullptr) {
-            return;
+        if (ep != nullptr) {
+            if (tiling.quantMode0 == static_cast<uint8_t>(QuantModeType::SCALAR_QUANT)) {
+                GlobalTensor<uint64_t> scaleGm;
+                scaleGm.SetGlobalBuffer(reinterpret_cast<__gm__ uint64_t*>(ep->scale0));
+                SetFixpipePreQuantFlag(scaleGm.GetValue(0));
+            }
+            if (tiling.reluMode0 == static_cast<uint8_t>(ReluMode::SCALAR_RELU)) {
+                GlobalTensor<float> reluGm;
+                reluGm.SetGlobalBuffer(reinterpret_cast<__gm__ float*>(ep->reluWeight0));
+                FixPipeReluAlphaBitModeParams reluAlpha;
+                // Pass the float bit pattern, not the truncated value.
+                float alpha = reluGm.GetValue(0);
+                reluAlpha.SetPreValue(reinterpret_cast<uint32_t&>(alpha));
+                SetFixPipeReluAlpha(reluAlpha);
+            }
         }
-        if (tiling.quantMode0 == static_cast<uint8_t>(QuantModeType::SCALAR_QUANT)) {
-            GlobalTensor<uint64_t> scaleGm;
-            scaleGm.SetGlobalBuffer(reinterpret_cast<__gm__ uint64_t*>(ep->scale0));
-            SetFixpipePreQuantFlag(scaleGm.GetValue(0));
-        }
-        if (tiling.reluMode0 == static_cast<uint8_t>(ReluMode::SCALAR_RELU)) {
-            GlobalTensor<float> reluGm;
-            reluGm.SetGlobalBuffer(reinterpret_cast<__gm__ float*>(ep->reluWeight0));
-            FixPipeReluAlphaBitModeParams reluAlpha;
-            // Pass the float bit pattern, not the truncated value.
-            float alpha = reluGm.GetValue(0);
-            reluAlpha.SetPreValue(reinterpret_cast<uint32_t&>(alpha));
-            SetFixPipeReluAlpha(reluAlpha);
+        if (tiling.actType == static_cast<uint8_t>(ActType::SILU)) {
+            FixPipeReluAlphaBitModeParams lutAlpha;
+            lutAlpha.SetLut(lut_mode_t::Silu);
+            lutAlpha.SetPreValue(0);
+            SetFixPipeReluAlpha(lutAlpha);
         }
     }
 

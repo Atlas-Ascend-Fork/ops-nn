@@ -432,6 +432,9 @@ __aicore__ void Iterate<Intf, ImplType>::SetPreQuantAndReluMode(Intf* self, Conv
     auto reluMode = static_cast<ReluMode_t>(self->ctx.convTilingData->reluMode0);
     convFixParams.SetPreQuantMode(preQuantMode);
     convFixParams.SetPreReluMode(reluMode);
+    if (self->ctx.convTilingData->actType == static_cast<uint8_t>(ActType::SILU)) {
+        convFixParams.SetPreReluMode(ReluMode_t::LUTActivation);
+    }
     if (self->ctx.convTilingData->clipMode0 == static_cast<uint8_t>(ClipMode::SCALARCLIPRELU)) {
         convFixParams.SetPreReluMode(ReluMode_t::NormalRelu);
         convFixParams.SetPreClipReluMode(true);

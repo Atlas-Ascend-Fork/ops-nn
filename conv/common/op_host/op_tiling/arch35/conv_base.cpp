@@ -372,7 +372,8 @@ void ConvBase::GetSupportedFormats(bool is2dFlag, std::stringstream& ss,
                                    std::vector<std::vector<ge::Format>>& supportFormats)
 {
     const std::string& nodeType = context_->GetNodeType();
-    bool extendConvFlag = nodeType == "ExtendConv2D";
+    // FusedExtendConv2D uses the same input/output formats as ExtendConv2D.
+    bool extendConvFlag = nodeType == "ExtendConv2D" || nodeType == "FusedExtendConv2D";
     bool quantFlag = nodeType == "QuantConv2D" || nodeType == "QuantConv3D";
     auto platformInfoPtr = context_->GetPlatformInfo();
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);

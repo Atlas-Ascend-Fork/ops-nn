@@ -133,6 +133,12 @@ TILING_DATA_FIELD_DEF(int8_t, roundMode);
 TILING_DATA_FIELD_DEF(uint8_t, disContinuous);
 TILING_DATA_FIELD_DEF(uint64_t, total_shape_cout);
 TILING_DATA_FIELD_DEF(uint64_t, strideWriteDstStride);
+// Keep the field order aligned with the hand-written Conv2DTilingData struct in
+// op_kernel/conv2d_v2_common_tilingdata.h: two int32_t fields at the end of the structure.
+// - actType: shared ActType for ExtendConv2D and FusedExtendConv2D (0=NONE, 1=SiLU LUT activation).
+// - fuseType: FusedExtendConv2D Vector tail mode (0=none, 2=add, 4=add_relu).
+TILING_DATA_FIELD_DEF(int32_t, actType);
+TILING_DATA_FIELD_DEF(int32_t, fuseType);
 END_TILING_DATA_DEF;
 
 REGISTER_TILING_DATA_CLASS(Conv2DV2, Conv2DTilingData)

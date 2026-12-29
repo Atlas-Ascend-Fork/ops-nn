@@ -201,6 +201,11 @@
           "name": "dtype1",
           "dtype": "int",
           "value": null
+        },
+        {
+          "name": "act_type",
+          "dtype": "string",
+          "value": null
         }
       ]
     },
@@ -401,6 +406,11 @@
         {
           "name": "dtype1",
           "dtype": "int",
+          "value": null
+        },
+        {
+          "name": "act_type",
+          "dtype": "string",
           "value": null
         }
       ]
@@ -603,6 +613,11 @@
           "name": "dtype1",
           "dtype": "int",
           "value": null
+        },
+        {
+          "name": "act_type",
+          "dtype": "string",
+          "value": null
         }
       ]
     },
@@ -803,6 +818,11 @@
         {
           "name": "dtype1",
           "dtype": "int",
+          "value": null
+        },
+        {
+          "name": "act_type",
+          "dtype": "string",
           "value": null
         }
       ]
@@ -1005,6 +1025,11 @@
           "name": "dtype1",
           "dtype": "int",
           "value": null
+        },
+        {
+          "name": "act_type",
+          "dtype": "string",
+          "value": null
         }
       ]
     },
@@ -1205,6 +1230,11 @@
         {
           "name": "dtype1",
           "dtype": "int",
+          "value": null
+        },
+        {
+          "name": "act_type",
+          "dtype": "string",
           "value": null
         }
       ]
@@ -1407,6 +1437,11 @@
           "name": "dtype1",
           "dtype": "int",
           "value": null
+        },
+        {
+          "name": "act_type",
+          "dtype": "string",
+          "value": null
         }
       ]
     },
@@ -1607,6 +1642,11 @@
         {
           "name": "dtype1",
           "dtype": "int",
+          "value": null
+        },
+        {
+          "name": "act_type",
+          "dtype": "string",
           "value": null
         }
       ]
@@ -1809,6 +1849,11 @@
           "name": "dtype1",
           "dtype": "int",
           "value": null
+        },
+        {
+          "name": "act_type",
+          "dtype": "string",
+          "value": null
         }
       ]
     },
@@ -2009,6 +2054,11 @@
         {
           "name": "dtype1",
           "dtype": "int",
+          "value": null
+        },
+        {
+          "name": "act_type",
+          "dtype": "string",
           "value": null
         }
       ]
@@ -2211,6 +2261,11 @@
           "name": "dtype1",
           "dtype": "int",
           "value": null
+        },
+        {
+          "name": "act_type",
+          "dtype": "string",
+          "value": null
         }
       ]
     },
@@ -2411,6 +2466,11 @@
         {
           "name": "dtype1",
           "dtype": "int",
+          "value": null
+        },
+        {
+          "name": "act_type",
+          "dtype": "string",
           "value": null
         }
       ]
@@ -2613,6 +2673,11 @@
           "name": "dtype1",
           "dtype": "int",
           "value": null
+        },
+        {
+          "name": "act_type",
+          "dtype": "string",
+          "value": null
         }
       ]
     },
@@ -2813,6 +2878,11 @@
         {
           "name": "dtype1",
           "dtype": "int",
+          "value": null
+        },
+        {
+          "name": "act_type",
+          "dtype": "string",
           "value": null
         }
       ]
@@ -3015,6 +3085,11 @@
           "name": "dtype1",
           "dtype": "int",
           "value": null
+        },
+        {
+          "name": "act_type",
+          "dtype": "string",
+          "value": null
         }
       ]
     },
@@ -3215,6 +3290,11 @@
         {
           "name": "dtype1",
           "dtype": "int",
+          "value": null
+        },
+        {
+          "name": "act_type",
+          "dtype": "string",
           "value": null
         }
       ]
@@ -3417,6 +3497,11 @@
           "name": "dtype1",
           "dtype": "int",
           "value": null
+        },
+        {
+          "name": "act_type",
+          "dtype": "string",
+          "value": null
         }
       ]
     },
@@ -3617,6 +3702,11 @@
         {
           "name": "dtype1",
           "dtype": "int",
+          "value": null
+        },
+        {
+          "name": "act_type",
+          "dtype": "string",
           "value": null
         }
       ]

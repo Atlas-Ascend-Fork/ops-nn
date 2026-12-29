@@ -138,6 +138,7 @@ void Conv2dBaseTiling::GetCacheTilingInputArgsExtend()
     cacheInputArgs_.reluMode1 = fixpipeInfo_.reluMode1;
     cacheInputArgs_.clipMode1 = fixpipeInfo_.clipMode1;
     cacheInputArgs_.scaleFlag1 = 0;
+    cacheInputArgs_.actType = fixpipeInfo_.actType;
     cacheInputArgs_.output1Format = descInfo_.out1Format;
     cacheInputArgs_.output1Dtype = descInfo_.out1Dtype;
     cacheInputArgs_.output1ShapeN = oriShapeAttrInfo_.oriOutput1N;
@@ -236,6 +237,7 @@ void Conv2dBaseTiling::TranslateCachedApiTilingPartTwo()
     tilingData_.set_quantMode1(fixpipeInfo_.quantMode1);
     tilingData_.set_reluMode1(fixpipeInfo_.reluMode1);
     tilingData_.set_clipMode1(fixpipeInfo_.clipMode1);
+    tilingData_.set_actType(fixpipeInfo_.actType);
     tilingData_.set_innerBatch(cachedTilingData_.innerBatch);
     tilingData_.set_unionDataXt(cachedTilingData_.unionDataXt);
     RestoreKhConvTiling(cachedTilingData_.khConv);

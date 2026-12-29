@@ -74,6 +74,7 @@ struct ConvInputArgs {
     int64_t output1ShapeW = 1;
     uint32_t aicNum = 0;
     uint32_t aivNum = 0;
+    uint8_t actType = 0; // Shared activation type (ActType: 0=none, 1=silu)
 
     // 重载 == 运算符，用于比较
     bool operator==(const ConvInputArgs& other) const
@@ -97,7 +98,8 @@ struct ConvInputArgs {
                scaleFlag1 == other.scaleFlag1 && output1Format == other.output1Format &&
                output1Dtype == other.output1Dtype && output1ShapeN == other.output1ShapeN &&
                output1ShapeC == other.output1ShapeC && output1ShapeH == other.output1ShapeH &&
-               output1ShapeW == other.output1ShapeW && aicNum == other.aicNum && aivNum == other.aivNum;
+               output1ShapeW == other.output1ShapeW && aicNum == other.aicNum && aivNum == other.aivNum &&
+               actType == other.actType;
     }
 };
 
@@ -348,13 +350,14 @@ struct ConvInputArgsHash {
         HashCombine(hash_value, args.scaleFlag1);
         HashCombine(hash_value, args.aicNum);
         HashCombine(hash_value, args.aivNum);
+        HashCombine(hash_value, args.actType);
         return hash_value;
     }
 };
 
 constexpr size_t MAX_CACHE_SIZE = 4096;
 
-template <typename Tiling>
+template <typename Tiling, typename Key = ConvInputArgs, typename Hasher = ConvInputArgsHash>
 class ConvTilingCache {
 public:
     ConvTilingCache() = default;
@@ -364,8 +367,8 @@ public:
     ConvTilingCache(const ConvTilingCache&&) = delete;
     ConvTilingCache& operator=(const ConvTilingCache&&) = delete;
 
-    virtual bool GetCachedTiling(const ConvInputArgs& ConvInputArgs, Tiling& tiling);
-    virtual bool AddCachedTiling(const ConvInputArgs& ConvInputArgs, const Tiling& tiling);
+    virtual bool GetCachedTiling(const Key& ConvInputArgs, Tiling& tiling);
+    virtual bool AddCachedTiling(const Key& ConvInputArgs, const Tiling& tiling);
     size_t GetCacheSize()
     {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -392,15 +395,15 @@ public:
     }
 
 protected:
-    std::unordered_map<ConvInputArgs, Tiling, ConvInputArgsHash> cachedTiling;
+    std::unordered_map<Key, Tiling, Hasher> cachedTiling;
     const size_t cacheSize = MAX_CACHE_SIZE;
     std::mutex mutex_;
     NpuArch npuArch_ = NpuArch::DAV_RESV;
     ConvTilingParseInfo convTilingParseInfo_;
 };
 
-template <typename Tiling>
-bool ConvTilingCache<Tiling>::GetCachedTiling(const ConvInputArgs& ConvInputArgs, Tiling& tiling)
+template <typename Tiling, typename Key, typename Hasher>
+bool ConvTilingCache<Tiling, Key, Hasher>::GetCachedTiling(const Key& ConvInputArgs, Tiling& tiling)
 {
     std::lock_guard<std::mutex> lock(mutex_);
     auto it = cachedTiling.find(ConvInputArgs);
@@ -411,8 +414,8 @@ bool ConvTilingCache<Tiling>::GetCachedTiling(const ConvInputArgs& ConvInputArgs
     return false;
 }
 
-template <typename Tiling>
-bool ConvTilingCache<Tiling>::AddCachedTiling(const ConvInputArgs& ConvInputArgs, const Tiling& tiling)
+template <typename Tiling, typename Key, typename Hasher>
+bool ConvTilingCache<Tiling, Key, Hasher>::AddCachedTiling(const Key& ConvInputArgs, const Tiling& tiling)
 {
     std::lock_guard<std::mutex> lock(mutex_);
     if (cachedTiling.size() < cacheSize && cachedTiling.find(ConvInputArgs) == cachedTiling.end()) {

@@ -286,6 +286,8 @@ static __aicore__ inline ASWTBlockIndex CalcASWTBlockIndex(uint64_t taskIdx, uin
 
 enum class QuantModeType : std::uint8_t { NO_QUANT = 0, SCALAR_QUANT, VECTOR_QUANT };
 
+enum class ActType : std::uint8_t { NONE = 0, SILU = 1 };
+
 #if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 5162)
 struct MappingMode {
     QuantMode_t quantMode;

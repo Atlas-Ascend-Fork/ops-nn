@@ -632,3 +632,247 @@ TEST_F(Conv2DTilingRepoTranslate, cache_tiling_full)
     EXPECT_FALSE(sut_->AddTilingToCache());
     Conv2dTilingCache::GetInstance().cachedTiling.clear();
 }
+
+namespace {
+class TestableRepoValidation : public Conv2dBaseTiling {
+public:
+    using Conv2dBaseTiling::Conv2dBaseTiling;
+    using Conv2dBaseTiling::GetKBTilingBankName;
+    using Conv2dBaseTiling::GetTilingFromRepo;
+    using Conv2dBaseTiling::ValidateRepoTiling;
+
+    bool QueryTilingBank(std::string, uint32_t) override
+    {
+        // Simulate TranslateRepoTiling overwriting the two head flags before validation.
+        flagInfo_.enableC04Flag = false;
+        flagInfo_.mSplitModeFlag = false;
+        return true;
+    }
+    RepoTilingResult ValidateRepoTiling() override { return result; }
+
+    RepoTilingResult result = RepoTilingResult::APPLIED;
+    void SetFlags(bool enableC04, bool mSplit)
+    {
+        flagInfo_.enableC04Flag = enableC04;
+        flagInfo_.mSplitModeFlag = mSplit;
+    }
+    bool EnableC04() const { return flagInfo_.enableC04Flag; }
+    bool MSplit() const { return flagInfo_.mSplitModeFlag; }
+    bool Fatal() const { return repoTilingFatal_; }
+};
+
+std::shared_ptr<ConvTilingParseInfo> MakeRepoParseInfo(ConvTilingParseInfo& info)
+{
+    info = ConvTilingParseInfo();
+    info.aicoreNum = 32;
+    info.socVersion = "Ascend5162";
+    return std::shared_ptr<ConvTilingParseInfo>(&info, [](ConvTilingParseInfo*) {});
+}
+} // namespace
+
+TEST_F(Conv2DTilingRepoTranslate, repo_validation_applied_fallback_and_fatal_branches)
+{
+    fe::PlatFormInfos platformInfo;
+    platformInfo.Init();
+    auto tilingDataPtr = gert::TilingData::CreateCap(MEM_SIZE_4K);
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("Conv2DV2")
+                      .NodeIoNum(2, 1)
+                      .CompileInfo(&opInfo_)
+                      .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                      .TilingData(tilingDataPtr.get())
+                      .Build();
+    gert::TilingContext* context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(context, nullptr);
+
+    // Default hooks used by Conv2DV2 / ExtendConv2D.
+    {
+        TestableRepoValidation sut(context);
+        EXPECT_EQ(sut.ValidateRepoTiling(), Conv2dBaseTiling::RepoTilingResult::APPLIED);
+        EXPECT_STREQ(sut.GetKBTilingBankName(), "Conv2DV2");
+    }
+    // APPLIED: keep the translated flags and report a KB hit.
+    {
+        TestableRepoValidation sut(context);
+        sut.result = Conv2dBaseTiling::RepoTilingResult::APPLIED;
+        sut.SetFlags(true, true);
+        EXPECT_TRUE(sut.GetTilingFromRepo());
+        EXPECT_FALSE(sut.EnableC04());
+        EXPECT_FALSE(sut.MSplit());
+        EXPECT_FALSE(sut.Fatal());
+    }
+    // FALLBACK_ONLINE: restore the two flags overwritten by TranslateRepoTiling and reject the KB hit.
+    {
+        TestableRepoValidation sut(context);
+        sut.result = Conv2dBaseTiling::RepoTilingResult::FALLBACK_ONLINE;
+        sut.SetFlags(true, true);
+        EXPECT_FALSE(sut.GetTilingFromRepo());
+        EXPECT_TRUE(sut.EnableC04());
+        EXPECT_TRUE(sut.MSplit());
+        EXPECT_FALSE(sut.Fatal());
+    }
+    // FATAL_ERROR: flag the failure so DoOpTiling returns GRAPH_FAILED instead of falling back online.
+    {
+        TestableRepoValidation sut(context);
+        sut.result = Conv2dBaseTiling::RepoTilingResult::FATAL_ERROR;
+        sut.SetFlags(false, false);
+        EXPECT_FALSE(sut.GetTilingFromRepo());
+        EXPECT_TRUE(sut.Fatal());
+    }
+}
+
+class TestableSmallKernelTiling : public Conv2dBaseTiling {
+public:
+    TestableSmallKernelTiling() : Conv2dBaseTiling(nullptr) {}
+    void InitSmallKernel5162()
+    {
+        flagInfo_.convGroupType = ConvGroupType::NORMAL_CONV;
+        flagInfo_.extendConvFlag = true;
+        flagInfo_.hasBias = false;
+        flagInfo_.enableC04Flag = false;
+        flagInfo_.mSplitModeFlag = false;
+        flagInfo_.disContinuousFlag = false;
+        attrInfo_.dualOutput = 0;
+        attrInfo_.groups = 1;
+        attrInfo_.strideH = 1;
+        attrInfo_.strideW = 1;
+        attrInfo_.dilationH = 1;
+        attrInfo_.dilationW = 1;
+        attrInfo_.padTop = 1;
+        attrInfo_.padBottom = 1;
+        attrInfo_.padLeft = 1;
+        attrInfo_.padRight = 1;
+        descInfo_.fMapDtype = ge::DT_FLOAT16;
+        descInfo_.weightDtype = ge::DT_FLOAT16;
+        descInfo_.weightFormat = ge::FORMAT_FRACTAL_Z;
+        descInfo_.biasDtype = ge::DT_UNDEFINED;
+        shapeInfo_.ci = 16;
+        shapeInfo_.co = 16;
+        shapeInfo_.kh = 3;
+        shapeInfo_.kw = 3;
+        shapeInfo_.hi = 18;
+        shapeInfo_.wi = 18;
+        shapeInfo_.ho = 16;
+        shapeInfo_.wo = 16;
+        convOpsConstParams_.k0 = 16;
+        convOpsConstParams_.n0 = 16;
+        optGroupInfo_.groupOpt = 0;
+        tilingData_.set_singleCoreBatch(1);
+        tilingData_.set_innerBatch(1);
+        tilingData_.set_kernelH(3);
+        tilingData_.set_kernelW(3);
+        tilingData_.set_kernelHxkernelW(9);
+        tilingData_.set_khConv(0);
+        tilingData_.set_khUb(0);
+        tilingData_.set_kwUb(0);
+        tilingData_.set_bUbNStep(0);
+        tilingData_.set_bUbKStep(0);
+        tilingData_.set_kAL1(0);
+        tilingData_.set_kBL1(0);
+        tilingData_.set_hoL1(0);
+        tilingData_.set_woL1(0);
+        tilingData_.set_nBL1(0);
+        tilingData_.set_pBufferFlag(0);
+        tilingData_.set_cinAInCore(0);
+        tilingData_.set_singleCoreCi(16);
+        tilingData_.set_singleCoreCo(16);
+        tilingData_.set_groupOpt(1);
+        tilingData_.set_padLeft(1);
+        tilingData_.set_padRight(1);
+        tilingData_.set_padTop(1);
+        tilingData_.set_padBottom(1);
+        tilingData_.set_kL0(144);
+        tilingData_.set_nL0(16);
+        tilingData_.set_hoL0(8);
+        tilingData_.set_singleCoreHo(8);
+        tilingData_.set_woL0(8);
+        tilingData_.set_singleCoreWo(8);
+        tilingData_.set_quantMode0(static_cast<uint8_t>(QuantMode::NO_QUANT));
+        tilingData_.set_quantMode1(static_cast<uint8_t>(QuantMode::NO_QUANT));
+        tilingData_.set_reluMode0(static_cast<uint8_t>(ReluMode::NORELU));
+        tilingData_.set_reluMode1(static_cast<uint8_t>(ReluMode::NORELU));
+        tilingData_.set_clipMode0(static_cast<uint8_t>(ClipMode::NOCLIPRELU));
+        tilingData_.set_clipMode1(static_cast<uint8_t>(ClipMode::NOCLIPRELU));
+    }
+    uint64_t CallFor5162(bool al1Full, bool bl1Full, bool weightFull)
+    {
+        return GetSmallKernelValFor5162(al1Full, bl1Full, weightFull);
+    }
+    uint64_t CallSmallKernel()
+    {
+        opInfo_->npuArch = NpuArch::DAV_5162;
+        numBlocksRes.nDim = 1;
+        shapeInfo_.ho = 16;
+        shapeInfo_.wo = 16;
+        shapeInfo_.hi = 18;
+        shapeInfo_.wi = 18;
+        shapeInfo_.co = 16;
+        return GetSmallKernelVal();
+    }
+    void SetWeightFormat(ge::Format format) { descInfo_.weightFormat = format; }
+    void SetDtypes(ge::DataType fmap, ge::DataType weight)
+    {
+        descInfo_.fMapDtype = fmap;
+        descInfo_.weightDtype = weight;
+    }
+    void SetExtend(bool extend) { flagInfo_.extendConvFlag = extend; }
+    void SetGroupType(ConvGroupType type) { flagInfo_.convGroupType = type; }
+    void SetKL0(uint64_t kL0) { tilingData_.set_kL0(kL0); }
+    void SetKhConv(uint64_t khConv) { tilingData_.set_khConv(khConv); }
+    void SetKhUb(uint64_t khUb, uint64_t kwUb)
+    {
+        tilingData_.set_khUb(khUb);
+        tilingData_.set_kwUb(kwUb);
+    }
+    void SetQuantMode0(uint8_t mode) { tilingData_.set_quantMode0(mode); }
+    void SetReluMode0(uint8_t mode) { tilingData_.set_reluMode0(mode); }
+};
+
+TEST_F(Conv2DTilingRepoTranslate, small_kernel_5162_decision_reject_and_select_branches)
+{
+    TestableSmallKernelTiling sut;
+    sut.InitSmallKernel5162();
+    // Non-normal group conv is rejected before any tiling-key decision.
+    sut.SetGroupType(ConvGroupType::ORI_GROUP_CONV);
+    EXPECT_EQ(sut.CallFor5162(true, true, true), 0u);
+    sut.SetGroupType(ConvGroupType::NORMAL_CONV);
+
+    // Base Conv2DV2 template requires singleCoreBatch == 1 and matching fp16/int8 dtypes.
+    sut.SetExtend(false);
+    sut.SetDtypes(ge::DT_INT8, ge::DT_FLOAT16);
+    EXPECT_EQ(sut.CallFor5162(true, true, true), 0u);
+    sut.SetExtend(true);
+    sut.SetDtypes(ge::DT_FLOAT16, ge::DT_FLOAT16);
+
+    // Unsupported quant mode, weight-UB mode and invalid kL0/kernel area are rejected.
+    sut.SetQuantMode0(255);
+    EXPECT_EQ(sut.CallFor5162(true, true, true), 0u);
+    sut.SetQuantMode0(static_cast<uint8_t>(QuantMode::NO_QUANT));
+    sut.SetKhUb(1, 1);
+    EXPECT_EQ(sut.CallFor5162(true, true, true), 0u);
+    sut.SetKhUb(0, 0);
+    sut.SetKL0(8);
+    EXPECT_EQ(sut.CallFor5162(true, true, true), 0u);
+
+    // Cut-k template: kL0 must be k0 * kernelH * kernelW, x/filter dtypes must match, weight must be NZ.
+    sut.SetKL0(144);
+    sut.SetKhConv(1);
+    sut.SetDtypes(ge::DT_FLOAT16, ge::DT_INT8);
+    EXPECT_EQ(sut.CallFor5162(true, true, true), 0u);
+    sut.SetDtypes(ge::DT_FLOAT16, ge::DT_FLOAT16);
+    sut.SetWeightFormat(ge::FORMAT_NCHW);
+    EXPECT_EQ(sut.CallFor5162(true, true, true), 0u);
+    sut.SetWeightFormat(ge::FORMAT_FRACTAL_Z);
+    EXPECT_NE(sut.CallFor5162(true, true, true), 0u);
+    EXPECT_EQ(sut.CallFor5162(false, true, false), 0u);
+
+    // Base small-kernel template path with UB flow enabled.
+    sut.SetKhConv(0);
+    (void)sut.CallFor5162(true, true, true);
+    (void)sut.CallFor5162(false, true, false);
+    (void)sut.CallFor5162(true, false, true);
+    // Walk the 5162 unified-pool budget path in GetSmallKernelVal (also covers vector quant / relu accounting).
+    sut.SetQuantMode0(static_cast<uint8_t>(QuantMode::VECTOR_QUANT));
+    sut.SetReluMode0(static_cast<uint8_t>(ReluMode::VECTORRELU));
+    (void)sut.CallSmallKernel();
+}

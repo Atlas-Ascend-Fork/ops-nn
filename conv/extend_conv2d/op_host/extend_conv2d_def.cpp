@@ -254,6 +254,7 @@ public:
         this->Attr("dual_output").AttrType(OPTIONAL).Bool(false);
         this->Attr("dtype0").AttrType(OPTIONAL).Int(-1);
         this->Attr("dtype1").AttrType(OPTIONAL).Int(-1);
+        this->Attr("act_type").AttrType(OPTIONAL).String("none");
 
         OpAICoreConfig aicoreConfig;
         aicoreConfig.DynamicCompileStaticFlag(true)

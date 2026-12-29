@@ -93,7 +93,9 @@ namespace ge {
 * @li dtype1: Optional. A integer of type int8. It means the dtype of output y1.
 * Support list is [-1(Default), 0(DT_FLOAT), 1(DT_FLOAT16), 2(DT_INT8), 27(DT_BF16),
 * 34(DT_HIFLOAT8), 36(DT_FLOAT8_E4M3FN)]. Defaults to -1, means the dtype is the same as x. Must be -1.
-*\n
+ * @li act_type: Optional. A single shared String activation applied to both outputs. Defaults to "none".
+ * Support list: ["none", "sigmoid", "silu", "gelu", "tanh", "relu", "leakyrelu", "prelu"].
+ * Mutually exclusive with enable_relu; act_type is the recommended user-facing attribute.
 * @par Outputs:
 * @li y0: The first output of ExtendConv2D. A 4D Tensor of output feature map. Has the same type as "x".
 * With the format "NCHW", the data is stored in the order of: [n, out_channels, out_height, out_width].
@@ -147,6 +149,9 @@ namespace ge {
 | enable_relu0      | -                    | [true, false] |\n
 | enable_relu1      | -                    | [true, false] |\n
 | dual_output       | -                    | [true, false] |\n
+| act_type           | -                    | ["none", "sigmoid", "silu", "gelu", "tanh", "relu", "leakyrelu", "prelu"]
+|\n
+
 *\n
 * @li In Ascend 950PR&950DT or Ascend 960DT products: If any dimension of
 * x/filter/bias/offset_w/scale0/relu_weight0/clip_value0/scale1/relu_weight1/clip_value1/y shape exceeds max
@@ -184,6 +189,7 @@ REG_OP(ExtendConv2D)
     .ATTR(dual_output, Bool, false)
     .ATTR(dtype0, Int, -1)
     .ATTR(dtype1, Int, -1)
+    .ATTR(act_type, String, "none")
     .OP_END_FACTORY_REG(ExtendConv2D)
 
 } // namespace ge

@@ -27,6 +27,7 @@
 #include "test_cube_util.h"
 #include "../../../../common/op_host/op_tiling/arch35/conv_base_utils.h"
 #include "../../../../common/op_host/op_tiling/arch35/conv_base.h"
+#include "../../../../conv2d_v2/op_host/op_tiling/arch35/conv2d_v2_base_tiling.h"
 #include "test_conv2d_v2_ascendc_utils_tiling.h"
 
 using namespace ut_util;
@@ -717,4 +718,269 @@ TEST_F(TestConv2dCheckAttrs, data_format_nhwc_success)
                        ge::DT_FLOAT16,
                        true,
                        false});
+}
+
+namespace {
+class TestableActTypeTiling : public optiling::conv_ops_tiling::Conv2dBaseTiling {
+public:
+    using Conv2dBaseTiling::CheckActTypeLegal;
+    using Conv2dBaseTiling::Conv2dBaseTiling;
+
+    void SetArch(uint32_t arch) { opInfo_->npuArch = static_cast<decltype(opInfo_->npuArch)>(arch); }
+    void SetDesc(ge::DataType x, ge::DataType y0, ge::DataType y1)
+    {
+        descInfo_.fMapDtype = x;
+        descInfo_.outDtype = y0;
+        descInfo_.out1Dtype = y1;
+    }
+    void SetFixpipe(uint8_t relu0, uint8_t relu1, uint8_t clip0, uint8_t clip1)
+    {
+        fixpipeInfo_.reluMode0 = relu0;
+        fixpipeInfo_.reluMode1 = relu1;
+        fixpipeInfo_.clipMode0 = clip0;
+        fixpipeInfo_.clipMode1 = clip1;
+    }
+    void SetDual(uint8_t dual) { attrInfo_.dualOutput = dual; }
+    void EnableExtend() { flagInfo_.extendConvFlag = true; }
+    uint8_t GetActType() const { return fixpipeInfo_.actType; }
+};
+
+std::vector<std::pair<std::string, Ops::NN::AnyValue>> MakeExtendAttrs(const std::string& actType, bool enableRelu0,
+                                                                       bool enableRelu1)
+{
+    return {
+        {"strides", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({1, 1, 1, 1})},
+        {"pads", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({0, 0, 0, 0})},
+        {"dilations", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({1, 1, 1, 1})},
+        {"groups", Ops::NN::AnyValue::CreateFrom<int64_t>(1)},
+        {"data_format", Ops::NN::AnyValue::CreateFrom<std::string>("NCHW")},
+        {"offset_x", Ops::NN::AnyValue::CreateFrom<int64_t>(0)},
+        {"round_mode", Ops::NN::AnyValue::CreateFrom<std::string>("rint")},
+        {"pad_mode", Ops::NN::AnyValue::CreateFrom<std::string>("SPECIFIC")},
+        {"enable_hf32", Ops::NN::AnyValue::CreateFrom<bool>(false)},
+        {"enable_relu0", Ops::NN::AnyValue::CreateFrom<bool>(enableRelu0)},
+        {"enable_relu1", Ops::NN::AnyValue::CreateFrom<bool>(enableRelu1)},
+        {"dual_output", Ops::NN::AnyValue::CreateFrom<bool>(false)},
+        {"dtype0", Ops::NN::AnyValue::CreateFrom<int64_t>(-1)},
+        {"dtype1", Ops::NN::AnyValue::CreateFrom<int64_t>(-1)},
+        {"act_type", Ops::NN::AnyValue::CreateFrom<std::string>(actType)},
+    };
+}
+
+ge::graphStatus RunCheckActType(const std::string& actType, bool enableRelu0, bool enableRelu1, uint32_t arch,
+                                ge::DataType xDtype, ge::DataType y0Dtype, ge::DataType y1Dtype, uint8_t relu0,
+                                uint8_t relu1, uint8_t clip0, uint8_t clip1, uint8_t dual, uint8_t& actTypeOut)
+{
+    gert::StorageShape featuremap = {{1, 16, 16, 16}, {1, 16, 16, 16}};
+    gert::StorageShape weight = {{16, 16, 3, 3}, {16, 16, 3, 3}};
+    gert::StorageShape bias = {{16}, {16}};
+    gert::StorageShape scale0 = {{16}, {16}};
+    gert::StorageShape output0 = {{1, 16, 16, 16}, {1, 16, 16, 16}};
+    gert::StorageShape output1 = output0;
+    std::vector<void*> inputShapeRef = {&featuremap, &weight, &bias, &scale0};
+    std::vector<void*> outputShapesRef = {&output0, &output1};
+
+    fe::PlatFormInfos platformInfo;
+    platformInfo.Init();
+    optiling::conv_ops_tiling::ConvTilingParseInfo compileInfo;
+    auto tilingDataPtr = gert::TilingData::CreateCap(MEM_SIZE_4K);
+    auto workspaceHolder = gert::ContinuousVector::Create<size_t>(MEM_SIZE_4K);
+    auto wsSize = reinterpret_cast<gert::ContinuousVector*>(workspaceHolder.get());
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("ExtendConv2D")
+                      .NodeIoNum(NUM_4, NUM_2)
+                      .IrInstanceNum({1, 1, 1, 0, 1})
+                      .InputShapes(inputShapeRef)
+                      .OutputShapes(outputShapesRef)
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                      .NodeInputTd(0, xDtype, ge::FORMAT_NCHW, ge::FORMAT_NCHW)
+                      .NodeInputTd(1, xDtype, ge::FORMAT_NCHW, ge::FORMAT_NCHW)
+                      .NodeInputTd(DIM_2, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(DIM_3, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, y0Dtype, ge::FORMAT_NCHW, ge::FORMAT_NCHW)
+                      .NodeOutputTd(1, y1Dtype, ge::FORMAT_NCHW, ge::FORMAT_NCHW)
+                      .NodeAttrs(MakeExtendAttrs(actType, enableRelu0, enableRelu1))
+                      .TilingData(tilingDataPtr.get())
+                      .Workspace(wsSize)
+                      .Build();
+    gert::TilingContext* context = holder.GetContext<gert::TilingContext>();
+    TestableActTypeTiling tiling(context);
+    tiling.EnableExtend();
+    tiling.SetArch(arch);
+    tiling.SetDesc(xDtype, y0Dtype, y1Dtype);
+    tiling.SetFixpipe(relu0, relu1, clip0, clip1);
+    tiling.SetDual(dual);
+    const auto ret = tiling.CheckActTypeLegal();
+    actTypeOut = tiling.GetActType();
+    return ret;
+}
+} // namespace
+
+TEST_F(TestConv2dCheckAttrs, extend_act_type_validation_branches)
+{
+    uint8_t actType = 0;
+    const auto fp16 = ge::DT_FLOAT16;
+    const auto arch5162 = static_cast<uint32_t>(Ops::Base::DAV_5162);
+    const auto arch3510 = static_cast<uint32_t>(Ops::Base::DAV_3510);
+    // Silu is 5162-only.
+    EXPECT_EQ(RunCheckActType("silu", false, false, arch3510, fp16, fp16, fp16, 0, 0, 0, 0, 0, actType),
+              ge::GRAPH_FAILED);
+    // Only none / silu are accepted.
+    EXPECT_EQ(RunCheckActType("gelu", false, false, arch5162, fp16, fp16, fp16, 0, 0, 0, 0, 0, actType),
+              ge::GRAPH_FAILED);
+    // Silu cannot be combined with enable_relu0 / enable_relu1.
+    EXPECT_EQ(RunCheckActType("silu", true, false, arch5162, fp16, fp16, fp16, 0, 0, 0, 0, 0, actType),
+              ge::GRAPH_FAILED);
+    EXPECT_EQ(RunCheckActType("silu", false, true, arch5162, fp16, fp16, fp16, 0, 0, 0, 0, 0, actType),
+              ge::GRAPH_FAILED);
+    // Fixpipe relu / clip modes must be disabled with silu.
+    for (const auto mode : {std::array<uint8_t, 4>{1, 0, 0, 0}, std::array<uint8_t, 4>{0, 1, 0, 0},
+                            std::array<uint8_t, 4>{0, 0, 1, 0}, std::array<uint8_t, 4>{0, 0, 0, 1}}) {
+        EXPECT_EQ(RunCheckActType("silu", false, false, arch5162, fp16, fp16, fp16, mode[0], mode[1], mode[2], mode[3],
+                                  0, actType),
+                  ge::GRAPH_FAILED);
+    }
+    // Input x must be fp16 or int8; output y0 must be fp16; dual y1 must be fp16.
+    EXPECT_EQ(RunCheckActType("silu", false, false, arch5162, ge::DT_FLOAT, fp16, fp16, 0, 0, 0, 0, 0, actType),
+              ge::GRAPH_FAILED);
+    EXPECT_EQ(RunCheckActType("silu", false, false, arch5162, fp16, ge::DT_INT8, fp16, 0, 0, 0, 0, 0, actType),
+              ge::GRAPH_FAILED);
+    EXPECT_EQ(RunCheckActType("silu", false, false, arch5162, fp16, fp16, ge::DT_INT8, 0, 0, 0, 0, 1, actType),
+              ge::GRAPH_FAILED);
+    // Valid silu on 5162 maps to ActType::SILU (1).
+    EXPECT_EQ(RunCheckActType("silu", false, false, arch5162, fp16, fp16, fp16, 0, 0, 0, 0, 0, actType),
+              ge::GRAPH_SUCCESS);
+    EXPECT_EQ(actType, 1);
+    EXPECT_EQ(RunCheckActType("silu", false, false, arch5162, ge::DT_INT8, fp16, fp16, 0, 0, 0, 0, 0, actType),
+              ge::GRAPH_SUCCESS);
+    EXPECT_EQ(actType, 1);
+}
+
+namespace {
+class TestableOptionalInputTiling : public optiling::conv_ops_tiling::Conv2dBaseTiling {
+public:
+    using Conv2dBaseTiling::CheckExtendOptionalInputs;
+    using Conv2dBaseTiling::Conv2dBaseTiling;
+    void SetArch(uint32_t arch) { opInfo_->npuArch = static_cast<decltype(opInfo_->npuArch)>(arch); }
+};
+
+ge::graphStatus RunOptionalInputCheck(uint32_t arch, int presentSlot = 3)
+{
+    gert::StorageShape featuremap = {{1, 16, 16, 16}, {1, 16, 16, 16}};
+    gert::StorageShape weight = {{16, 16, 3, 3}, {16, 16, 3, 3}};
+    gert::StorageShape bias = {{16}, {16}};
+    gert::StorageShape offsetW = {{16}, {16}};
+    gert::StorageShape extra = {{16}, {16}};
+    gert::StorageShape output0 = {{1, 16, 16, 16}, {1, 16, 16, 16}};
+    gert::StorageShape output1 = output0;
+    std::vector<void*> inputs(10, nullptr);
+    inputs[0] = &featuremap;
+    inputs[1] = &weight;
+    inputs[2] = &bias;
+    inputs[3] = &offsetW;
+    for (int i = 4; i < 10; ++i) {
+        inputs[i] = &extra;
+    }
+    if (presentSlot != 3) {
+        inputs[3] = nullptr;
+    }
+    std::vector<uint32_t> instances(10, 1);
+    if (presentSlot != 3) {
+        instances[3] = 0;
+    }
+    std::vector<void*> outputs = {&output0, &output1};
+    fe::PlatFormInfos platformInfo;
+    platformInfo.Init();
+    optiling::conv_ops_tiling::ConvTilingParseInfo compileInfo;
+    auto tilingDataPtr = gert::TilingData::CreateCap(MEM_SIZE_4K);
+    auto workspaceHolder = gert::ContinuousVector::Create<size_t>(MEM_SIZE_4K);
+    auto wsSize = reinterpret_cast<gert::ContinuousVector*>(workspaceHolder.get());
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("ExtendConv2D")
+                      .NodeIoNum(10, 2)
+                      .IrInstanceNum(instances)
+                      .InputShapes(inputs)
+                      .OutputShapes(outputs)
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                      .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_NCHW, ge::FORMAT_NCHW)
+                      .NodeInputTd(1, ge::DT_FLOAT16, ge::FORMAT_NCHW, ge::FORMAT_NCHW)
+                      .NodeInputTd(2, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(3, ge::DT_INT8, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(4, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(5, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(6, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(7, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(8, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(9, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_NCHW, ge::FORMAT_NCHW)
+                      .NodeOutputTd(1, ge::DT_FLOAT16, ge::FORMAT_NCHW, ge::FORMAT_NCHW)
+                      .NodeAttrs(MakeExtendAttrs("none", false, false))
+                      .TilingData(tilingDataPtr.get())
+                      .Workspace(wsSize)
+                      .Build();
+    gert::TilingContext* context = holder.GetContext<gert::TilingContext>();
+    TestableOptionalInputTiling tiling(context);
+    tiling.SetArch(arch);
+    return tiling.CheckExtendOptionalInputs();
+}
+
+class TestablePostTiling : public optiling::conv_ops_tiling::Conv2dBaseTiling {
+public:
+    using Conv2dBaseTiling::Conv2dBaseTiling;
+    using Conv2dBaseTiling::PostTiling;
+    void InitSmallKernelUb()
+    {
+        tilingKeyPara_.smallKernel = 1;
+        tilingData_.set_nL0(16);
+        tilingData_.set_hoL0(8);
+        tilingData_.set_hoL1(8);
+    }
+    void AdjustSmallKernelUbTilingFor5162(uint64_t& nL0, uint64_t& hoL0) override
+    {
+        nL0 = 8;
+        hoL0 = 4;
+        tilingData_.set_hoL1(tilingData_.get_hoL0());
+    }
+    uint32_t GetNL0() { return tilingData_.get_nL0(); }
+    uint32_t GetHoL0() { return tilingData_.get_hoL0(); }
+    uint32_t GetHoL1() { return tilingData_.get_hoL1(); }
+};
+} // namespace
+
+TEST_F(TestConv2dCheckAttrs, extend_offset_w_optional_input_rejected)
+{
+    const auto arch5162 = static_cast<uint32_t>(Ops::Base::DAV_5162);
+    EXPECT_EQ(RunOptionalInputCheck(arch5162, 3), ge::GRAPH_FAILED);
+}
+
+TEST_F(TestConv2dCheckAttrs, post_tiling_ub_refinement_updates_nl0_hol0_hol1)
+{
+    gert::StorageShape output = {{1, 16, 16, 16}, {1, 16, 16, 16}};
+    std::vector<void*> outputs = {&output};
+    fe::PlatFormInfos platformInfo;
+    platformInfo.Init();
+    optiling::conv_ops_tiling::ConvTilingParseInfo compileInfo;
+    auto tilingDataPtr = gert::TilingData::CreateCap(MEM_SIZE_4K);
+    auto workspaceHolder = gert::ContinuousVector::Create<size_t>(MEM_SIZE_4K);
+    auto wsSize = reinterpret_cast<gert::ContinuousVector*>(workspaceHolder.get());
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("Conv2DV2")
+                      .NodeIoNum(2, 1)
+                      .IrInstanceNum({1, 1})
+                      .OutputShapes(outputs)
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                      .NodeAttrs(MakeExtendAttrs("none", false, false))
+                      .TilingData(tilingDataPtr.get())
+                      .Workspace(wsSize)
+                      .Build();
+    gert::TilingContext* context = holder.GetContext<gert::TilingContext>();
+    TestablePostTiling tiling(context);
+    tiling.InitSmallKernelUb();
+    ASSERT_EQ(tiling.PostTiling(), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tiling.GetNL0(), 8U);
+    EXPECT_EQ(tiling.GetHoL0(), 4U);
+    EXPECT_EQ(tiling.GetHoL1(), 4U);
 }

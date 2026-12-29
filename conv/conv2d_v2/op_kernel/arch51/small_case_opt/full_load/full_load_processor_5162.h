@@ -145,6 +145,12 @@ struct FullLoadProcessor5162 {
             leakyReluParam.SetPreValue(static_cast<uint32_t>(reluAlphaBits));
             SetFixPipeReluAlphaCal(leakyReluParam);
         }
+        if (tiling.actType == static_cast<uint8_t>(ActType::SILU)) {
+            FixPipeReluAlphaBitModeParams lutAlphaParam;
+            lutAlphaParam.SetLut(lut_mode_t::Silu);
+            lutAlphaParam.SetPreValue(0);
+            SetFixPipeReluAlphaCal(lutAlphaParam);
+        }
 
         uint32_t l1ResPp = 0;
         uint32_t btPp = 0;
@@ -268,9 +274,10 @@ struct FullLoadProcessor5162 {
                             initConvFix_.template LoadChannelWiseFB<float>(reluFbDst, reluL1Src, curN,
                                                                            PostProcBufBlockMode::PRE_RELU);
                         }
-                        // The id is shared with RING0 of the L0C half ring. They are on different pipe pairs.
+                        // MTE1_FIX uses the L0C ring ids on a different pipe pair; alternate them per tile.
+                        const event_t ppbReadyId = (btPp & 1U) ? EVT5162_FIX_M_RING1 : EVT5162_FIX_M_RING0;
                         if (vecQuant || vecRelu) {
-                            SetFlag<HardEvent::MTE1_FIX>(EVT5162_FIX_M_RING0);
+                            SetFlag<HardEvent::MTE1_FIX>(ppbReadyId);
                         }
                         btPp++;
 
@@ -320,7 +327,8 @@ struct FullLoadProcessor5162 {
                             convFixParams.SetCin(static_cast<uint16_t>(processCin));
                             if (isLast) {
                                 compute_.template SetTailPostProc<OutputT>(convFixParams, vecQuant,
-                                                                           static_cast<uint8_t>(tiling.reluMode0));
+                                                                           static_cast<uint8_t>(tiling.reluMode0),
+                                                                           static_cast<uint8_t>(tiling.actType));
                             }
 
                             // L0C half ring: wait for the copy-out that read this half before it is overwritten.
@@ -360,7 +368,7 @@ struct FullLoadProcessor5162 {
                         SetFlag<HardEvent::M_FIX>(EVT5162_M_FIX);
                         WaitFlag<HardEvent::M_FIX>(EVT5162_M_FIX);
                         if (vecQuant || vecRelu) {
-                            WaitFlag<HardEvent::MTE1_FIX>(EVT5162_FIX_M_RING0);
+                            WaitFlag<HardEvent::MTE1_FIX>(ppbReadyId);
                         }
                         uint32_t resHalf = (l1ResPp & 1) ^ 1;
                         copyOut_.template DoCopyOut<OutputT, L0cT>(
