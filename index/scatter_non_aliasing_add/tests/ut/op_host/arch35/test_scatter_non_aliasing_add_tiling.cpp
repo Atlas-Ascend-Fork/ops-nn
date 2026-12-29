@@ -742,7 +742,7 @@ TEST_F(ScatterNonAliasingAddTilingTest, whitebox_fp16_simd_no_workspace_and_loca
     ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
     EXPECT_EQ(result.tiling.execMode, SCATTER_EXEC_SIMD);
     EXPECT_EQ(result.tilingKey, GET_TPL_TILING_KEY(SCATTER_IDX_INT32));
-    EXPECT_EQ(result.localMemorySize, kUbSize);
+    EXPECT_EQ(result.localMemorySize, 0U);
     EXPECT_EQ(result.workspaceSize, 0U);
 }
 
@@ -757,7 +757,7 @@ TEST_F(ScatterNonAliasingAddTilingTest, whitebox_fp32_simd_has_no_workspace)
     ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
     EXPECT_EQ(result.tiling.execMode, SCATTER_EXEC_SIMD);
     EXPECT_EQ(result.tilingKey, GET_TPL_TILING_KEY(SCATTER_IDX_INT64));
-    EXPECT_EQ(result.localMemorySize, kUbSize);
+    EXPECT_EQ(result.localMemorySize, 0U);
     EXPECT_EQ(result.workspaceSize, 0U);
 }
 
@@ -773,7 +773,7 @@ TEST_F(ScatterNonAliasingAddTilingTest, whitebox_fp16_empty_x_has_no_workspace)
     EXPECT_EQ(result.tiling.execMode, SCATTER_EXEC_SIMD);
     EXPECT_EQ(result.tiling.totalElements, 0);
     EXPECT_EQ(result.workspaceSize, 0U);
-    EXPECT_EQ(result.localMemorySize, kUbSize);
+    EXPECT_EQ(result.localMemorySize, 0U);
 }
 
 TEST_F(ScatterNonAliasingAddTilingTest, whitebox_per_core_elements_over_int32_falls_back_simt)
@@ -900,7 +900,7 @@ TEST_F(ScatterNonAliasingAddTilingTest, whitebox_ub_at_simd_threshold_stays_simd
     auto result = RunScatterNonAliasingAddTiling(x, indices, updates, y, ge::DT_FLOAT16, ge::DT_INT32, kUbSize);
     ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
     EXPECT_EQ(result.tiling.execMode, SCATTER_EXEC_SIMD);
-    EXPECT_EQ(result.localMemorySize, kUbSize);
+    EXPECT_EQ(result.localMemorySize, 0U);
     EXPECT_EQ(result.workspaceSize, 0U);
 }
 
