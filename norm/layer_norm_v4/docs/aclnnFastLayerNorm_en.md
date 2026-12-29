@@ -220,7 +220,7 @@ aclnnStatus aclnnFastLayerNorm(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>The input, normalizedShape, or out is a null pointer.</td>
+      <td>The passed-in input, normalizedShape, out, workspaceSize, or executor is a null pointer.</td>
     </tr>
     <tr>
       <td rowspan="10">ACLNN_ERR_PARAM_INVALID</td>
@@ -231,7 +231,14 @@ aclnnStatus aclnnFastLayerNorm(
       <td>The number of elements in normalizedShape exceeds 8.</td>
     </tr>
     <tr>
-      <td>The data type of input, weightOptional (when non-empty), biasOptional (when non-empty), out, meanOutOptional (when non-empty), or rstdOutOptional (when non-empty) is not supported.</td>
+      <td>
+        <ul>
+          <li>input, out, or a non-null optional tensor (weightOptional, biasOptional, meanOutOptional, or rstdOutOptional) has an unsupported data type.</li>
+          <li>weightOptional is non-null and its data type is neither FLOAT32 nor the data type of input.</li>
+          <li>biasOptional is non-null and its data type is neither FLOAT32 nor the data type of input.</li>
+          <li>weightOptional and biasOptional are both non-null and have different data types.</li>
+        </ul>
+      </td>
     </tr>
     <tr>
       <td>The dimension of normalizedShape is less than 1.</td>

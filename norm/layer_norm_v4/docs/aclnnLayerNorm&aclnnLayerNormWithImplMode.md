@@ -248,7 +248,7 @@ aclnnStatus aclnnLayerNormWithImplMode(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>传入的input、normalizedShape或out为空指针。</td>
+      <td>传入的input、normalizedShape、out、workspaceSize或executor为空指针。</td>
     </tr>
     <tr>
       <td rowspan="9">ACLNN_ERR_PARAM_INVALID</td>
@@ -256,7 +256,13 @@ aclnnStatus aclnnLayerNormWithImplMode(
       <td>input、normalizedShape、weightOptional（非空时）、biasOptional（非空时）、out、meanOutOptional（非空时）、rstdOutOptional（非空时），shape的维度超过8维。</td>
     </tr>
     <tr>
-      <td>input、weightOptional（非空时）、biasOptional（非空时）、out、meanOutOptional（非空时）、rstdOutOptional（非空时），数据类型不在支持的范围内。</td>
+      <td>
+        <ul>
+          <li>input、weightOptional（非空时）、biasOptional（非空时）、out、meanOutOptional（非空时）或rstdOutOptional（非空时）的数据类型不在支持的范围内。</li>
+          <li>非空的weightOptional或biasOptional不满足“与input的数据类型相同或为FLOAT32”的要求。</li>
+          <li>weightOptional和biasOptional均非空且数据类型不一致。</li>
+        </ul>
+      </td>
     </tr>
     <tr>
       <td>normalizedShape维度小于1维。</td>
@@ -489,7 +495,7 @@ aclnnStatus aclnnLayerNormWithImplMode(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>传入的input、normalizedShape或out为空指针。</td>
+      <td>传入的input、normalizedShape、out、workspaceSize或executor为空指针。</td>
     </tr>
     <tr>
       <td rowspan="11">ACLNN_ERR_PARAM_INVALID</td>
@@ -497,7 +503,13 @@ aclnnStatus aclnnLayerNormWithImplMode(
       <td>input、normalizedShape、weightOptional（非空时）、biasOptional（非空时）、out、meanOutOptional（非空时）或rstdOutOptional（非空时）的shape超过8维。</td>
     </tr>
     <tr>
-      <td>input、weightOptional（非空时）、biasOptional（非空时）、out、meanOutOptional（非空时）或rstdOutOptional（非空时）的数据类型不在支持的范围内。</td>
+      <td>
+        <ul>
+          <li>input、weightOptional（非空时）、biasOptional（非空时）、out、meanOutOptional（非空时）或rstdOutOptional（非空时）的数据类型不在支持的范围内。</li>
+          <li>非空的weightOptional或biasOptional不满足“与input的数据类型相同或为FLOAT32”的要求。</li>
+          <li>weightOptional和biasOptional均非空且数据类型不一致。</li>
+        </ul>
+      </td>
     </tr>
     <tr>
       <td>normalizedShape维度小于1维。</td>

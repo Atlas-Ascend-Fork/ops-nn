@@ -518,6 +518,7 @@ private:
     {
         uint32_t reduceNum = tl_->r;
         uint32_t aStride = tl_->rAlign;
+        const uint32_t pairStride = NUM_TWO * aStride;
         uint16_t loopCount = (reduceNum + VL_B32 - 1) / VL_B32;
         uint32_t remainderA = currentANum / NUM_TWO * NUM_TWO;
         uint16_t remainderLoop = currentANum - remainderA;
@@ -547,8 +548,8 @@ private:
                 uint32_t sreg0 = reduceNum;
                 for (uint16_t r = 0; r < loopCount; r++) {
                     pregLoop = UpdateMask<float>(sreg0);
-                    LoadRegForDtype(xSubMeanUb, x1, pregLoop, (r * VL_B32 + a * NUM_TWO * aStride));
-                    LoadRegForDtype(xSubMeanUb + aStride, x2, pregLoop, (r * VL_B32 + a * NUM_TWO * aStride));
+                    LoadRegForDtype(xSubMeanUb, x1, pregLoop, (r * VL_B32 + a * pairStride));
+                    LoadRegForDtype(xSubMeanUb + aStride, x2, pregLoop, (r * VL_B32 + a * pairStride));
                     Mul(y1, x1, rsqrt1, pregLoop);
                     Mul(y2, x2, rsqrt2, pregLoop);
                     if constexpr (hasGammaFlag) {
@@ -570,8 +571,8 @@ private:
                             Add(y2, y2, beta, pregLoop);
                         }
                     }
-                    StoreRegForDtype(yOutUb, y1, pregLoop, (r * VL_B32 + a * NUM_TWO * aStride));
-                    StoreRegForDtype(yOutUb + aStride, y2, pregLoop, (r * VL_B32 + a * NUM_TWO * aStride));
+                    StoreRegForDtype(yOutUb, y1, pregLoop, (r * VL_B32 + a * pairStride));
+                    StoreRegForDtype(yOutUb + aStride, y2, pregLoop, (r * VL_B32 + a * pairStride));
                 }
             }
             for (uint16_t a = 0; a < remainderLoop; a++) {
