@@ -9,4 +9,17 @@
 # ----------------------------------------------------------------------------
 if ((UT_TEST_ALL OR OP_KERNEL_UT) AND NOT UT_DONE)
     AddOpTestCase(inplace_add_rms_norm "ascend910B1" "" rms_norm add_rms_norm)
+    # 910B 保留旧用例；arch35 用例对应 950 的实际交付入口。
+    AddOpTestCase(inplace_add_rms_norm "ascend950pr_9599" "-DDTYPE_X1=half" MULTI_KERNEL_TARGET add_rms_norm rms_norm norm_common)
+    if(("ascend950" IN_LIST ASCEND_COMPUTE_UNIT OR "ascend950pr_9599" IN_LIST ASCEND_COMPUTE_UNIT)
+        AND TARGET ascendc_kernel_ut_src_copy_inplace_add_rms_norm)
+        if(NOT TARGET norm_common_ut_src_copy)
+            add_custom_target(norm_common_ut_src_copy
+                COMMAND ${CMAKE_COMMAND} -E copy_directory
+                    ${PROJECT_SOURCE_DIR}/norm/norm_common/op_kernel
+                    ${CMAKE_BINARY_DIR}/tbe/ascendc/norm_common
+            )
+        endif()
+        add_dependencies(ascendc_kernel_ut_src_copy_inplace_add_rms_norm norm_common_ut_src_copy)
+    endif()
 endif()
