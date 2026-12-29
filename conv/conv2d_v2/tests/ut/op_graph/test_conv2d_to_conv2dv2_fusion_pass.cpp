@@ -1117,8 +1117,10 @@ TEST_F(Conv2dToConv2dV2FusionPass5162Test, conv2d_to_conv2dv2_adjust_layout_skip
 }
 
 // ==========================================================================================
-// Attr migration gaps: data_format equal to the IR default is omitted on the Conv2DV2, pad_mode
-// follows padding/auto_pad and the user stream label is copied from the Conv2D.
+// Attr migration gaps: data_format / pad_mode equal to the IR default resolve to that default on
+// the Conv2DV2 (omitted or written explicitly, as the es builder of the installed CANN build
+// materialises it), pad_mode follows padding/auto_pad and the user stream label is copied from
+// the Conv2D.
 // ==========================================================================================
 TEST_F(Conv2dToConv2dV2FusionPassTest, conv2d_to_conv2dv2_attr_migration_gaps)
 {
@@ -1127,17 +1129,21 @@ TEST_F(Conv2dToConv2dV2FusionPassTest, conv2d_to_conv2dv2_attr_migration_gaps)
         std::function<GraphPtr()> build;
         std::function<void(GNode&)> verify;
     } const points[] = {
-        {"data_format_nchw_omitted",
+        {"data_format_nchw_resolves_to_default",
          [this]() {
              Conv2DConfig convCfg = MakeConvCfg(DT_FLOAT16, DT_FLOAT16);
              convCfg.SetAttr("data_format", std::string("NCHW"));
              return BuildSingleConvGraph("attr_data_format_nchw", false, convCfg);
          },
          [](GNode& fused) {
-             // NCHW equals the IR default of data_format, so the es builder omits the attr instead
-             // of writing the default value: the attr being absent is the expected outcome.
+             // NCHW equals the IR default of data_format. Whether the es builder omits a
+             // default-valued attr or writes the default explicitly depends on the installed
+             // es library; both resolve to NCHW for the Conv2DV2 host, so the attr is either
+             // absent or carries exactly the default.
              AscendString dataFormat;
-             EXPECT_NE(fused.GetAttr(AscendString("data_format"), dataFormat), GRAPH_SUCCESS);
+             if (fused.GetAttr(AscendString("data_format"), dataFormat) == GRAPH_SUCCESS) {
+                 EXPECT_STREQ(dataFormat.GetString(), "NCHW");
+             }
          }},
         {"pad_mode_from_padding_same",
          [this]() {
@@ -1150,17 +1156,19 @@ TEST_F(Conv2dToConv2dV2FusionPassTest, conv2d_to_conv2dv2_attr_migration_gaps)
              ASSERT_EQ(fused.GetAttr(AscendString("pad_mode"), padMode), GRAPH_SUCCESS);
              EXPECT_STREQ(padMode.GetString(), "SAME");
          }},
-        {"pad_mode_padding_notset_is_specific_omitted",
+        {"pad_mode_padding_notset_is_specific",
          [this]() {
              Conv2DConfig convCfg = MakeConvCfg(DT_FLOAT16, DT_FLOAT16);
              convCfg.SetAttr("padding", std::string("NOTSET"));
              return BuildSingleConvGraph("attr_pad_mode_padding_notset", false, convCfg);
          },
          [](GNode& fused) {
-             // padding NOTSET maps to pad_mode SPECIFIC, which equals the IR default: the es builder
-             // omits the attr instead of writing the default value, so it must be absent.
+             // padding NOTSET maps to pad_mode SPECIFIC, which equals the IR default: like
+             // data_format above, the attr is either omitted or carries exactly the default.
              AscendString padMode;
-             EXPECT_NE(fused.GetAttr(AscendString("pad_mode"), padMode), GRAPH_SUCCESS);
+             if (fused.GetAttr(AscendString("pad_mode"), padMode) == GRAPH_SUCCESS) {
+                 EXPECT_STREQ(padMode.GetString(), "SPECIFIC");
+             }
          }},
         {"pad_mode_from_auto_pad_valid",
          [this]() {
