@@ -12,8 +12,9 @@
  * \file test_aclnn_gemmv3_accum.cpp
  * \brief GemmV3 C 原地累加示例：out = A@B + C。
  *
- * GemmV3 支持 alpha=beta=1 且输出为原地累加语义：kernel 把 A@B 原子累加到输出缓冲上，
- * 因此调用前需把 C 的值预置到 out（或令 out 与 C 共用同一块内存），结果 out = C + A@B。
+ * GemmV3 仅支持 alpha=beta=1，且 Ascend 950PR&950DT系列产品、Ascend 960DT系列产品上仅支持原地累加：
+ * kernel 把 A@B 原子累加到输出缓冲上，因此输出 y 必须复用输入 c（aclnn 路径下输出 out 与输入 C
+ * 需指向同一块设备内存），结果 out = C + A@B；aclnn/op_api 路径要求 c 非空。
  * 本目录为 arch35 示例：C/out 为 FP32，A/B 支持 FP16/BF16/FP32。
  */
 
@@ -81,6 +82,16 @@ int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& 
     return 0;
 }
 
+aclTensor* CreateAclTensorFromAddr(const std::vector<int64_t>& shape, void* deviceAddr, aclDataType dataType)
+{
+    std::vector<int64_t> strides(shape.size(), 1);
+    for (int64_t i = shape.size() - 2; i >= 0; i--) {
+        strides[i] = shape[i + 1] * strides[i + 1];
+    }
+    return aclCreateTensor(shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND,
+                           shape.data(), shape.size(), deviceAddr);
+}
+
 void Finalize(int32_t deviceId, aclrtStream stream)
 {
     aclrtDestroyStream(stream);
@@ -101,7 +112,6 @@ int AclnnGemmv3AccumTest(int32_t deviceId, aclrtStream& stream)
     void* ADeviceAddr = nullptr;
     void* BDeviceAddr = nullptr;
     void* CDeviceAddr = nullptr;
-    void* outDeviceAddr = nullptr;
     aclTensor* A = nullptr;
     aclTensor* B = nullptr;
     aclTensor* C = nullptr;
@@ -112,7 +122,6 @@ int AclnnGemmv3AccumTest(int32_t deviceId, aclrtStream& stream)
     std::vector<uint16_t> BHostData = {0x3F80, 0x0000, 0x0000, 0x3F80};
     // C 与 out 均为 FP32（arch35 上 GemmV3 的 C/out 仅支持 FP32）
     std::vector<float> CHostData = {10.0f, 20.0f, 30.0f, 40.0f};
-    std::vector<float> outHostData = CHostData; // 预置 C 到 out，kernel 在其上原子累加 A@B
     float alpha = 1.0f;
     float beta = 1.0f;
     int64_t transA = 0;
@@ -134,10 +143,10 @@ int AclnnGemmv3AccumTest(int32_t deviceId, aclrtStream& stream)
     std::unique_ptr<void, aclError (*)(void*)> CdeviceAddrPtr(CDeviceAddr, aclrtFree);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
 
-    ret = CreateAclTensor(outHostData, outShape, &outDeviceAddr, aclDataType::ACL_FLOAT, &out);
+    // out 与 C 复用同一块设备内存，满足 GemmV3 原地累加约定
+    out = CreateAclTensorFromAddr(outShape, CDeviceAddr, aclDataType::ACL_FLOAT);
+    CHECK_RET(out != nullptr, LOG_PRINT("create out aclTensor failed.\n"); return -1);
     std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor*)> outTensorPtr(out, aclDestroyTensor);
-    std::unique_ptr<void, aclError (*)(void*)> outdeviceAddrPtr(outDeviceAddr, aclrtFree);
-    CHECK_RET(ret == ACL_SUCCESS, return ret);
 
     uint64_t workspaceSize = 0;
     aclOpExecutor* executor = nullptr;
@@ -159,7 +168,7 @@ int AclnnGemmv3AccumTest(int32_t deviceId, aclrtStream& stream)
 
     auto size = GetShapeSize(outShape);
     std::vector<float> resultData(size, 0);
-    ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]), outDeviceAddr, size * sizeof(float),
+    ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]), CDeviceAddr, size * sizeof(float),
                       ACL_MEMCPY_DEVICE_TO_HOST);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from device to host failed. ERROR: %d\n", ret); return ret);
     // 期望 out = C + A@B = [[11,22],[33,44]]

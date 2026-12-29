@@ -216,6 +216,9 @@ protected:
 
     ge::graphStatus PostTiling() override
     {
+        OP_TILING_CHECK(context_->GetRawTilingData() == nullptr,
+                        CUBE_INNER_ERR_REPORT(context_->GetNodeName(), "raw tiling data is nullptr"),
+                        return ge::GRAPH_FAILED);
         TilingResult tiling;
         tiling.tilingKey = GetTilingKey();
         tiling.workspaceSize = GetWorkspaceSize();
@@ -315,27 +318,31 @@ protected:
 
     ge::graphStatus SetTilingData(const TilingResult& tiling) const
     {
+        auto* rawTilingData = context_->GetRawTilingData();
+        OP_TILING_CHECK(rawTilingData == nullptr,
+                        CUBE_INNER_ERR_REPORT(context_->GetNodeName(), "raw tiling data is nullptr"),
+                        return ge::GRAPH_FAILED);
         if ((strcmp(context_->GetNodeType(), "MatMulV3") == 0) && (tiling.tilingDataSize <= TILINGDATA_OFFSET) &&
             (!CheckBasicApiTilingKey(tiling.tilingKey)) && (!CheckIterBatchBasicApi(tiling.tilingKey))) {
             for (uint64_t i = 0; i < TILINGDATA_SPLIT_NUM; ++i) {
-                errno_t ret = memcpy_s((uint8_t*)context_->GetRawTilingData()->GetData() + i * TILINGDATA_OFFSET,
-                                       context_->GetRawTilingData()->GetCapacity() - i * TILINGDATA_OFFSET,
-                                       tiling.tilingData.get(), tiling.tilingDataSize);
+                errno_t ret = memcpy_s((uint8_t*)rawTilingData->GetData() + i * TILINGDATA_OFFSET,
+                                       rawTilingData->GetCapacity() - i * TILINGDATA_OFFSET, tiling.tilingData.get(),
+                                       tiling.tilingDataSize);
                 if (ret != EOK) {
                     OP_LOGE(context_->GetNodeName(), "memcpy_s failed, ret=%d", ret);
                     return ge::GRAPH_FAILED;
                 }
             }
-            context_->GetRawTilingData()->SetDataSize(ops::CeilAlign(tiling.tilingDataSize, TILINGDATA_OFFSET) +
-                                                      tiling.tilingDataSize);
+            rawTilingData->SetDataSize(ops::CeilAlign(tiling.tilingDataSize, TILINGDATA_OFFSET) +
+                                       tiling.tilingDataSize);
         } else {
-            errno_t ret = memcpy_s(context_->GetRawTilingData()->GetData(), context_->GetRawTilingData()->GetCapacity(),
-                                   tiling.tilingData.get(), tiling.tilingDataSize);
+            errno_t ret = memcpy_s(rawTilingData->GetData(), rawTilingData->GetCapacity(), tiling.tilingData.get(),
+                                   tiling.tilingDataSize);
             if (ret != EOK) {
                 OP_LOGE(context_->GetNodeName(), "memcpy_s failed, ret=%d", ret);
                 return ge::GRAPH_FAILED;
             }
-            context_->GetRawTilingData()->SetDataSize(tiling.tilingDataSize);
+            rawTilingData->SetDataSize(tiling.tilingDataSize);
         }
         return ge::GRAPH_SUCCESS;
     };

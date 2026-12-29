@@ -21,9 +21,9 @@
 namespace optiling {
 class MatMulBaseTiling {
 public:
-    MatMulBaseTiling(gert::TilingContext* context, MatMulTilingCfg& cfg) : context_(context), cfg_(cfg){};
+    MatMulBaseTiling(gert::TilingContext* context, MatMulTilingCfg& cfg) : context_(context), cfg_(cfg) {};
 
-    virtual ~MatMulBaseTiling(){};
+    virtual ~MatMulBaseTiling() {};
 
     ge::graphStatus DoTiling()
     {
@@ -70,8 +70,12 @@ protected:
     // 9、Dump Tiling数据
     virtual void DumpTilingInfo()
     {
-        auto buf = (uint32_t*)context_->GetRawTilingData()->GetData();
-        auto bufLen = context_->GetRawTilingData()->GetDataSize();
+        auto* rawTilingData = context_->GetRawTilingData();
+        if (rawTilingData == nullptr) {
+            return;
+        }
+        auto buf = (uint32_t*)rawTilingData->GetData();
+        auto bufLen = rawTilingData->GetDataSize();
         std::ostringstream oss;
         oss << "Start to dump tiling info. tilingkey:" << GetTilingKey() << ", tiling data size:" << bufLen
             << ", content:";

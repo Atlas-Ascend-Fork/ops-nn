@@ -142,7 +142,8 @@ int AclnnGemmv3Test(int32_t deviceId, aclrtStream& stream)
     std::vector<uint16_t> BHostData = {0x3f80, 0x4000, 0x3f80, 0x4000};
     std::vector<uint16_t> CHostData = {0x3f80, 0x3f80, 0x3f80, 0x3f80};
     std::vector<uint16_t> outHostData = {0x0000, 0x0000, 0x0000, 0x0000};
-    // GemmV3 仅支持 alpha=beta=1（A5/A6 由 tiling 校验），C 参与累加：out = A@B + C
+    // Ascend 950PR&950DT系列产品、Ascend 960DT系列产品上 GemmV3 仅支持 alpha=beta=1、C/out 为 FP32 且输出复用 C
+    // 的内存； 本例使用 BF16 数据展示 aclnnGemm 通用调用流程，GemmV3 原地累加复用示例见 test_aclnn_gemmv3_accum.cpp
     float alpha = 1.0f;
     float beta = 1.0f;
     int64_t transA = 0;

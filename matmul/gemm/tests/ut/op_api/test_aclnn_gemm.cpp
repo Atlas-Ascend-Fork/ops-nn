@@ -523,6 +523,17 @@ TEST_F(l2_gemm_test, gemm_dav3510_route_addmm_bias)
              ACL_FLOAT16, ACL_FORMAT_ND, {-2, 2}, {3, 5}, ACL_FLOAT16, ACL_FORMAT_ND, 1.0, 1.0, 0, 0, KEEP_DTYPE);
 }
 
+// 960 系列平台（DAV_9201/DAV_9202）BF16 应与 GemmV3/Addmm 能力保持一致
+TEST_F(l2_gemm_test, gemm_arch960_bf16_valid)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_9201);
+    test_run({3, 4}, ACL_BF16, ACL_FORMAT_ND, {-2, 2}, {4, 5}, ACL_BF16, ACL_FORMAT_ND, {-2, 2}, {3, 5}, ACL_FLOAT,
+             ACL_FORMAT_ND, {-2, 2}, {3, 5}, ACL_FLOAT, ACL_FORMAT_ND, 1.0, 1.0, 0, 0, KEEP_DTYPE);
+    op::NpuArchManager archManager9202(Ops::Base::DAV_9202);
+    test_run({3, 4}, ACL_BF16, ACL_FORMAT_ND, {-2, 2}, {4, 5}, ACL_BF16, ACL_FORMAT_ND, {-2, 2}, {3, 5}, ACL_FLOAT,
+             ACL_FORMAT_ND, {-2, 2}, {3, 5}, ACL_FLOAT, ACL_FORMAT_ND, 1.0, 1.0, 0, 0, KEEP_DTYPE);
+}
+
 // 950路由Addmm：低精度输入、FLOAT32输出覆盖原生高精度累加路径。
 TEST_F(l2_gemm_test, gemm_dav3510_route_addmm_fp16_bf16_in_fp32_out)
 {

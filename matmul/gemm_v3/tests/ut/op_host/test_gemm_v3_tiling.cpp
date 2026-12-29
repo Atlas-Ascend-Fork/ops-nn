@@ -9,6 +9,7 @@
  */
 
 #include <iostream>
+#include <limits>
 #include <vector>
 #include <thread>
 #include <nlohmann/json.hpp>
@@ -823,6 +824,117 @@ static TilingTestParam general_cases_params[] = {
 };
 
 INSTANTIATE_TEST_CASE_P(GemmV3, GemmV3TilingRuntime, testing::ValuesIn(general_cases_params));
+
+static ge::graphStatus RunGemmV3TilingCase(float alpha, float beta, bool cAbsent, bool nullRawTilingData,
+                                           int64_t yM = 32, int64_t yN = 128)
+{
+    gert::StorageShape x1_shape = {{32, 64}, {32, 64}};
+    gert::StorageShape x2_shape = {{64, 128}, {64, 128}};
+    gert::StorageShape x3_shape = {{yM, yN}, {yM, yN}};
+    std::vector<gert::StorageShape> output_shapes(1, {{yM, yN}, {yM, yN}});
+    std::vector<void*> output_shapes_ref = {&output_shapes[0]};
+
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    optiling::MatmulV3CompileInfo compile_info;
+    auto kernel_holder = gert::KernelRunContextFaker()
+                             .KernelIONum(2, 1)
+                             .Inputs({const_cast<char*>(kDav3510CompileInfo.c_str()),
+                                      reinterpret_cast<void*>(&platform_info)})
+                             .Outputs({&compile_info})
+                             .Build();
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    map<string, string> soc_version;
+    GetPlatFormInfosDavAware(kDav3510CompileInfo, soc_infos, aicore_spec, intrinsics, soc_version);
+    aicore_spec["cube_freq"] = "1650";
+
+    auto opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl("GemmV3");
+    if (opImpl == nullptr || opImpl->tiling == nullptr || opImpl->tiling_parse == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
+    auto tiling_func = opImpl->tiling;
+    auto tiling_parse_func = opImpl->tiling_parse;
+    auto* tilingParseContext = kernel_holder.GetContext<gert::TilingParseContext>();
+    auto* parsePlatformInfo = tilingParseContext->GetPlatformInfo();
+    if (parsePlatformInfo == nullptr || !parsePlatformInfo->Init()) {
+        return ge::GRAPH_FAILED;
+    }
+    parsePlatformInfo->SetPlatformRes("version", soc_version);
+    parsePlatformInfo->SetPlatformRes("SoCInfo", soc_infos);
+    parsePlatformInfo->SetPlatformRes("AICoreSpec", aicore_spec);
+    parsePlatformInfo->SetCoreNumByCoreType("AICore");
+    parsePlatformInfo->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    if (tiling_parse_func(kernel_holder.GetContext<gert::KernelContext>()) != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
+
+    auto tiling_data = gert::TilingData::CreateCap(2048);
+    auto workspace_size_holder = gert::ContinuousVector::Create<size_t>(4096);
+    auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holder.get());
+    std::vector<void*> input_shapes = {&x1_shape, &x2_shape};
+    std::vector<uint32_t> instance_num = {1, 1};
+    if (!cAbsent) {
+        input_shapes.push_back(&x3_shape);
+        instance_num.push_back(1);
+    }
+    gert::TilingContextFaker faker;
+    faker.SetOpType("GemmV3")
+        .NodeIoNum(instance_num.size(), 1)
+        .IrInstanceNum(instance_num)
+        .InputShapes(input_shapes)
+        .OutputShapes(output_shapes_ref)
+        .NodeAttrs({
+            {"alpha", Ops::NN::AnyValue::CreateFrom<float>(alpha)},
+            {"beta", Ops::NN::AnyValue::CreateFrom<float>(beta)},
+            {"transpose_a", Ops::NN::AnyValue::CreateFrom<bool>(false)},
+            {"transpose_b", Ops::NN::AnyValue::CreateFrom<bool>(false)},
+            {"offset_x", Ops::NN::AnyValue::CreateFrom<int64_t>(0)},
+            {"enable_hf32", Ops::NN::AnyValue::CreateFrom<bool>(false)},
+        })
+        .NodeInputTd(0, DT_FLOAT16, FORMAT_ND, FORMAT_ND)
+        .NodeInputTd(1, DT_FLOAT16, FORMAT_ND, FORMAT_ND);
+    if (!cAbsent) {
+        faker.NodeInputTd(2, DT_FLOAT, FORMAT_ND, FORMAT_ND);
+    }
+    faker.NodeOutputTd(0, DT_FLOAT, FORMAT_ND, FORMAT_ND)
+        .CompileInfo(&compile_info)
+        .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+        .Workspace(ws_size);
+    if (!nullRawTilingData) {
+        faker.TilingData(tiling_data.get());
+    }
+    auto holder = faker.Build();
+    return tiling_func(holder.GetContext<gert::TilingContext>());
+}
+
+TEST(GemmV3TilingRuntimeExtra, RejectInvalidAlphaBeta)
+{
+    EXPECT_EQ(RunGemmV3TilingCase(1.0000005f, 1.0f, false, false), ge::GRAPH_FAILED);
+    EXPECT_EQ(RunGemmV3TilingCase(1.0f, 1.0000005f, false, false), ge::GRAPH_FAILED);
+    EXPECT_EQ(RunGemmV3TilingCase(std::numeric_limits<float>::quiet_NaN(), 1.0f, false, false), ge::GRAPH_FAILED);
+    EXPECT_EQ(RunGemmV3TilingCase(1.0f, std::numeric_limits<float>::infinity(), false, false), ge::GRAPH_FAILED);
+    EXPECT_EQ(RunGemmV3TilingCase(1.0f, 1.0f, false, false), ge::GRAPH_SUCCESS);
+}
+
+TEST(GemmV3TilingRuntimeExtra, AllowMissingC)
+{
+    // proto 中 c 为 OPTIONAL，tiling 与原型保持一致，不因 c 缺失拒绝
+    EXPECT_EQ(RunGemmV3TilingCase(1.0f, 1.0f, true, false), ge::GRAPH_SUCCESS);
+}
+
+TEST(GemmV3TilingRuntimeExtra, RejectNullRawTilingData)
+{
+    EXPECT_EQ(RunGemmV3TilingCase(1.0f, 1.0f, false, true), ge::GRAPH_FAILED);
+}
+
+TEST(GemmV3TilingRuntimeExtra, RejectOutputShapeMismatchWithAAndB)
+{
+    EXPECT_EQ(RunGemmV3TilingCase(1.0f, 1.0f, false, false, 1, 1), ge::GRAPH_FAILED);
+    EXPECT_EQ(RunGemmV3TilingCase(1.0f, 1.0f, false, false, 32, 64), ge::GRAPH_FAILED);
+    EXPECT_EQ(RunGemmV3TilingCase(1.0f, 1.0f, false, false, 32, 128), ge::GRAPH_SUCCESS);
+}
 
 // 覆盖 gemm_v3_base_tiling 156-158: platformInfo 为空指针时中止流程并报错
 TEST(GemmV3TilingRuntimeExtra, NoPlatformInfo)

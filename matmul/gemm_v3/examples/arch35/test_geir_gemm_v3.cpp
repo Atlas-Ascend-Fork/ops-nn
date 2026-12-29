@@ -201,8 +201,10 @@ int32_t CreateGemmV3InGraph(std::vector<ge::Tensor>& inputTensors, std::vector<O
     ADD_INPUT(1, a, ge::DT_FLOAT16, aShape);
     ADD_INPUT(2, b, ge::DT_FLOAT16, bShape);
     ADD_INPUT(3, c, ge::DT_FLOAT, cShape);
-    // 原地累加语义: y = alpha * a@b + beta * c, y与c共地址;期望y[0][0] = 2 + 128 = 130.0
-    // 注意: 必须通过SetReuseInputIndex(2)声明y复用c,否则c不参与累加(实测无reuse时输出为128)
+    // 接口约定：proto 中 c 为 OPTIONAL，原型支持非原地加，但当前实现仅支持原地累加；
+    // Ascend 950PR&950DT系列产品、Ascend 960DT系列产品上传入 c 时输出 y 必须复用 c；图中通过 SetReuseInputIndex(2) 声明
+    // y 复用 c； 不传 c 时仅传输出 y，且 y 缓冲需预置 C 值（遵循原地累加契约）；aclnn/op_api 路径要求 c 非空。
+    // 原地累加结果: y = alpha * a@b + beta * c，y 与 c 共地址；输入 y[0][0] = 2 时期望 2 + 128 = 130.0
     TensorDesc y_desc = TensorDesc(ge::Shape(yShape), FORMAT_ND, ge::DT_FLOAT);
     y_desc.SetReuseInputIndex(2);
     tmpOp.update_output_desc_y(y_desc);

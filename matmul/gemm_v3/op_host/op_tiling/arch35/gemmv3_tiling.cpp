@@ -32,7 +32,6 @@ constexpr size_t ALPHA_ATTR_INDEX = 0;
 constexpr size_t BETA_ATTR_INDEX = 1;
 constexpr size_t TRANSA_ATTR_INDEX = 2;
 constexpr size_t TRANSB_ATTR_INDEX = 3;
-constexpr float EPSILON = 1e-6f;
 } // namespace
 
 namespace optiling {
@@ -142,15 +141,27 @@ ge::graphStatus GemmV3Tiling::ValidateShape()
             Ops::NN::FormatString("%s of %s must be within the range %s", "m, k, n", "A, B", "(0, INT32_MAX]").c_str());
         return ge::GRAPH_FAILED;
     }
+    if (yShape[0] != static_cast<int64_t>(args_.mValue) || yShape[1] != static_cast<int64_t>(args_.nValue)) {
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+            args_.opName, "out", Ops::Base::ToString(yShape).c_str(),
+            Ops::NN::FormatString("The shape of %s must be %s", "out", "[M, N]").c_str());
+        return ge::GRAPH_FAILED;
+    }
     return ge::GRAPH_SUCCESS;
 }
 
 ge::graphStatus GemmV3Tiling::ValidateBias()
 {
+    // proto/opdef 中 c 为 OPTIONAL，原型支持非原地加场景，但当前实现仅支持 c/y 原地累加；
+    // tiling 与原型保持一致：c 缺省时放行，c 存在时校验其形状与输出 y 一致。
     if (context_->GetOptionalInputDesc(C_IDX) == nullptr) {
         return ge::GRAPH_SUCCESS;
     }
-    const gert::Shape& cShape = context_->GetOptionalInputShape(C_IDX)->GetOriginShape();
+    const auto* cShapePtr = context_->GetOptionalInputShape(C_IDX);
+    OP_TILING_CHECK(cShapePtr == nullptr,
+                    OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(args_.opName, "C", "the shape of C is missing"),
+                    return ge::GRAPH_FAILED);
+    const gert::Shape& cShape = cShapePtr->GetOriginShape();
     const gert::Shape& yShape = context_->GetOutputShape(Y_IDX)->GetOriginShape();
     const size_t cDimNum = cShape.GetDimNum();
     if (cDimNum != ALLOW_DIM) {
@@ -175,9 +186,9 @@ ge::graphStatus GemmV3Tiling::ValidateOpSpecific()
     auto attrs = context_->GetAttrs();
     const float* alphaValue = attrs->GetAttrPointer<float>(ALPHA_ATTR_INDEX);
     const float* betaValue = attrs->GetAttrPointer<float>(BETA_ATTR_INDEX);
-    // 用 !(abs <= EPSILON) 而非 abs > EPSILON：NaN 与任何值比较均为 false，
-    // 前者可拦截 NaN（NaN 会绕过 > 校验被写入 tilingData，导致后续结算无效）。
-    if (!(std::abs(*alphaValue - 1.0f) <= EPSILON) || !(std::abs(*betaValue - 1.0f) <= EPSILON)) {
+    // A5/A6 kernel 固定按 alpha=beta=1 原地累加，必须精确校验，避免 1±eps 被静默按 1 计算；
+    // 精确比较同时会拦截 NaN、±Inf、±0。
+    if (*alphaValue != 1.0f || *betaValue != 1.0f) {
         OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
             args_.opName, "alpha, beta", Ops::NN::FormatString("%f, %f", *alphaValue, *betaValue).c_str(),
             Ops::NN::FormatString("The values of %s must be %s", "alpha, beta", "1.0").c_str());

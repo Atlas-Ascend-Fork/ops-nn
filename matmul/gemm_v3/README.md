@@ -4,8 +4,8 @@
 
 | 产品 | 是否支持 |
 | ---- | :----:|
+|Ascend 950PR&950DT系列产品|√|
 |Ascend 960DT系列产品|√|
-|昇腾910_95 AI处理器|√|
 |Atlas A3系列产品|√|
 |Atlas A2系列产品|√|
 |Atlas 200I/500 A2推理产品|×|
@@ -18,9 +18,9 @@
 - 计算公式：
 
   $$
-  out=α(A @ B) + βC
+  y=α(A @ B) + βC
   $$
-  其中，$op(A)$，$op(B)$ 和 $op(C)$ 分别是维度为 $(M, K)$, $(K, N)$ 和 $(M, N)$的矩阵。$α$，$β$是标量常数。
+  其中，$A$，$B$ 和 $C$ 分别是维度为 $(M, K)$, $(K, N)$ 和 $(M, N)$的矩阵。$α$，$β$是标量常数。
 
 ## 参数说明
 
@@ -44,42 +44,72 @@
       <td>a</td>
       <td>输入</td>
       <td>矩阵乘运算中的左矩阵。</td>
-      <td>FLOAT16, BFLOAT16</td>
+      <td>FLOAT16、BFLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>b</td>
       <td>输入</td>
       <td>矩阵乘运算中的右矩阵。</td>
-      <td>FLOAT16, BFLOAT16</td>
-      <td>ND</td>
-    </tr>
-    <tr>
-      <td>alpha</td>
-      <td>输入</td>
-      <td>与a、b矩阵乘结果相乘的标量常数。</td>
-      <td>FLOAT16, BFLOAT16</td>
-      <td>ND</td>
-    </tr>
-    <tr>
-      <td>beta</td>
-      <td>输入</td>
-      <td>与input c相乘的标量常数。</td>
-      <td>FLOAT16, BFLOAT16</td>
+      <td>FLOAT16、BFLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>c</td>
-      <td>输出</td>
-      <td>输入和输出，进行原地累加。</td>
+      <td>可选输入</td>
+      <td>参与累加的矩阵，进行原地累加；省略c时可仅传输出y（y缓冲已预置C值视为输入C）。</td>
       <td>FLOAT32</td>
       <td>ND</td>
+    </tr>
+    <tr>
+      <td>y</td>
+      <td>输出</td>
+      <td>表示矩阵乘加的计算结果，与c进行原地累加。</td>
+      <td>FLOAT32</td>
+      <td>ND</td>
+    </tr>
+    <tr>
+      <td>alpha</td>
+      <td>属性</td>
+      <td>与a、b矩阵乘结果相乘的标量常数，默认值为1.0。</td>
+      <td>FLOAT</td>
+      <td>-</td>
+    </tr>
+    <tr>
+      <td>beta</td>
+      <td>属性</td>
+      <td>与input c相乘的标量常数，默认值为1.0。</td>
+      <td>FLOAT</td>
+      <td>-</td>
+    </tr>
+    <tr>
+      <td>transpose_a</td>
+      <td>属性</td>
+      <td>是否对a矩阵进行转置，默认值为false。</td>
+      <td>BOOL</td>
+      <td>-</td>
+    </tr>
+    <tr>
+      <td>transpose_b</td>
+      <td>属性</td>
+      <td>是否对b矩阵进行转置，默认值为false。</td>
+      <td>BOOL</td>
+      <td>-</td>
+    </tr>
+    <tr>
+      <td>enable_hf32</td>
+      <td>属性</td>
+      <td>是否启用HF32计算，默认值为false。</td>
+      <td>BOOL</td>
+      <td>-</td>
     </tr>
   </tbody></table>
 
 ## 约束说明
 
 - 不支持空tensor。
+- c为可选输入（proto支持非原地加，当前实现仅支持原地累加，非原地加尚未实现）。
+- Ascend 950PR&950DT系列产品、Ascend 960DT系列产品上仅支持原地累加：传入c时输出y必须复用输入c；省略c时可仅传预置C值的输出y；alpha、beta仅支持1.0。
 - 支持连续tensor，[非连续tensor](../../docs/zh/context/non_contiguous_tensor.md)只支持转置场景。
 
 ## 调用说明
@@ -99,6 +129,6 @@
       <tr>
         <td>aclnn接口</td>
         <td>test_aclnn_gemmv3</td>
-        <td>参考示例算子调用aclnnGemmv3接口方式调用Gemmv3算子</td>
+        <td>参考示例算子调用aclnnGemm接口方式调用GemmV3算子（Ascend 950PR&950DT系列产品、Ascend 960DT系列产品上由Addmm路由至GemmV3；原地累加示例见test_aclnn_gemmv3_accum）</td>
       </tr>
   </tbody></table>
