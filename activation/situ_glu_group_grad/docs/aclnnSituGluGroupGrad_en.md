@@ -45,7 +45,7 @@
 
 ## Function
 
-- Interface function: the backward gradient computation of the SiTU Gated Linear Unit activation. Given the upstream gradient gradY and the forward input x, it computes the gradient gradX of x and the gradient gradWeight of weight. When the optional input weight is passed, gradX is weighted per row and gradWeight is computed; when weight is absent, gradWeight is an empty tensor (shape [0]). When the optional input groupIndex is passed, only the first realBs = min(groupRows, number of rows) rows are computed, where groupRows is groupIndex[-1] in cumsum mode (groupListType 0, the default) or sum(groupIndex) in count mode (groupListType 1). Supported only on Ascend 950PR&950DT products.
+- Interface function: the backward gradient computation of the SiTU Gated Linear Unit activation. Given the upstream gradient gradY and the forward input x, it computes the gradient gradX of x and the gradient gradWeight of weight. When the optional input weight is passed, gradX is weighted per row and gradWeight is computed; when weight is absent, gradWeight is an empty tensor (shape [0]). When the optional input groupIndex is passed, only the first realBs = min(groupRows, number of rows) rows are computed, where groupRows is groupIndex[-1] in cumsum mode (groupListType 0, the default) or sum(groupIndex) in count mode (groupListType 1).
 
 - Calculation formula:
 
@@ -182,7 +182,7 @@ aclnnStatus aclnnSituGluGroupGrad(
       <td>weightOptional (aclTensor*)</td>
       <td>Input</td>
       <td>Optional input weight in the formula, the per-row routing weight of the forward.</td>
-      <td><ul><li>Supported only on Ascend 950PR&950DT products; may be nullptr.</li><li>The number of elements must equal the product of the dimensions of x before the dim axis.</li></ul></td>
+      <td><ul><li>May be nullptr.</li><li>The number of elements must equal the product of the dimensions of x before the dim axis.</li></ul></td>
       <td>FLOAT</td>
       <td>ND</td>
       <td>1-8</td>
@@ -192,7 +192,7 @@ aclnnStatus aclnnSituGluGroupGrad(
       <td>groupIndexOptional (aclTensor*)</td>
       <td>Input</td>
       <td>Optional input groupIndex in the formula, the number of tokens of each group, whose meaning is selected by groupListType.</td>
-      <td><ul><li>Supported only on Ascend 950PR&950DT products; may be nullptr.</li><li>It must be a 1-D non-empty tensor with non-negative elements.</li><li>Only the first min(groupRows, number of rows) rows are computed and written back, where groupRows is selected by groupListType.</li></ul></td>
+      <td><ul><li>May be nullptr.</li><li>It must be a 1-D non-empty tensor with non-negative elements.</li><li>Only the first min(groupRows, number of rows) rows are computed and written back, where groupRows is selected by groupListType.</li></ul></td>
       <td>INT64</td>
       <td>ND</td>
       <td>1</td>
@@ -262,7 +262,7 @@ aclnnStatus aclnnSituGluGroupGrad(
       <td>gradWeightOut (aclTensor*)</td>
       <td>Output</td>
       <td>Output grad_weight in the formula, the gradient of weight.</td>
-      <td><ul><li>Supported only on Ascend 950PR&950DT products.</li><li>When weight is passed, the shape is the same as weight and the number of elements equals the product of the dimensions of x before the dim axis; when weight is absent, it must be an empty tensor (shape [0]).</li><li>When groupIndex is passed, rows whose index ≥ realBs are not written (the buffer keeps its original values).</li></ul></td>
+      <td><ul><li>When weight is passed, the shape is the same as weight and the number of elements equals the product of the dimensions of x before the dim axis; when weight is absent, it must be an empty tensor (shape [0]).</li><li>When groupIndex is passed, rows whose index ≥ realBs are not written (the buffer keeps its original values).</li></ul></td>
       <td>FLOAT</td>
       <td>ND</td>
       <td>1-8</td>
@@ -391,7 +391,7 @@ aclnnStatus aclnnSituGluGroupGrad(
 ## Constraints
 
 - Deterministic computation: aclnnSituGluGroupGrad defaults to a deterministic implementation.
-- Supported only on Ascend 950PR&950DT products (weightOptional and groupIndexOptional are optional inputs, gradWeightOut is a required output).
+- weightOptional and groupIndexOptional are optional inputs. gradWeightOut is a required output.
 - When weightOptional is absent, gradWeightOut must be an empty tensor (shape [0]); no weight gradient is produced in this case.
 - When groupIndexOptional is passed, rows whose index ≥ realBs in gradXOut and gradWeightOut are not written; the caller must clear the buffer explicitly if strict zeros are required.
 - groupListType must take a value from [0, 1].

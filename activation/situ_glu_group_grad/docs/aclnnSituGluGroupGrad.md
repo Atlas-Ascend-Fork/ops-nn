@@ -389,9 +389,7 @@ aclnnStatus aclnnSituGluGroupGrad(
 ## 约束说明
 
 - 确定性说明：aclnnSituGluGroupGrad默认确定性实现。
-<!-- npu="950" id9 -->
-- 仅<term>Ascend 950PR&950DT系列产品</term>支持（weightOptional、groupIndexOptional为可选输入，gradWeightOut为必选输出）。
-<!-- end id9 -->
+- weightOptional、groupIndexOptional为可选输入，gradWeightOut为必选输出。
 - 未传入weightOptional时，gradWeightOut必须为空Tensor（shape [0]），此时不产生weight梯度。
 - 传入groupIndexOptional时，gradXOut与gradWeightOut中行号 ≥ realBs的行不会被写入，调用方如需严格零值请自行清零buffer。
 - groupListType必须从[0, 1]中取值。
