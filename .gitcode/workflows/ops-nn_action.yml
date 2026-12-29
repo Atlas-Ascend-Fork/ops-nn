@@ -515,6 +515,38 @@ stages:
         runs-on: ['self-hosted','npu=1','smoke=204']
         container:
           image: swr.cn-south-1.myhuaweicloud.com/pre_smoke/${{ jobs.JOB_image.outputs.PreSmoke_A900 }}
+      PreSmoke_ATK_A2:
+        name: PreSmoke_ATK_A2
+        steps:
+          -
+            name: Checkout
+            identifier: process_checkout
+            uses: checkout
+            with:
+              token: ${{secrets.GIT_TOKEN}}
+              ref: ${{ atomgit.event.pull_request.merge_commit_sha }}
+          -
+            name: Download_Pkg
+            run: |
+              mkdir -p "${{ steps.process_checkout.outputs.path }}/atk_workspace"
+              wget -nv --no-clobber \
+                -P "${{ steps.process_checkout.outputs.path }}/atk_workspace" \
+                "${{jobs.JOB_compile_single.outputs.arm_run_url}}" || true
+          -
+            name: ATK_Run
+            timeout-minutes: 60
+            run: |
+              PKG_URL=${{jobs.JOB_compile_single.outputs.arm_run_url}}
+              PKG_FILE=$(basename "${PKG_URL}")
+              WORKSPACE=${{ steps.process_checkout.outputs.path }}
+              bash ${WORKSPACE}/.gitcode/scripts/atk/atk_run_test.sh \
+                ${WORKSPACE}/atk_workspace/${PKG_FILE} \
+                ${WORKSPACE}/atk_workspace/result
+
+        if: env.TARGET_BRANCH == 'master'
+        runs-on: ['self-hosted','npu=1','smoke=204']
+        container:
+          image: swr.cn-south-1.myhuaweicloud.com/pre_smoke/${{ jobs.JOB_image.outputs.PreSmoke_A900 }}
       A5_smoke:
         permissions:
           repository: read
