@@ -73,11 +73,11 @@ $$
 | weightOptional | Optional input | Weight of each token, with shape `[T]`; supported only in the group scenario. | FLOAT16, BFLOAT16, FLOAT | ND |
 | yOriginOptional | Optional input | Original value of the SwiGLU forward output, with shape `[T, H]`; passed together with weight as a pair. | FLOAT16, BFLOAT16 | ND |
 | groupIndexOptional | Optional input | Group accumulation endpoint, with shape `[G]`, in cumsum mode. | INT64 | ND |
-| clampLimit | Attribute | Clamp threshold; `-1.0` means disabled, and the value must be greater than 0 when enabled. | DOUBLE | - |
-| alpha | Attribute | Alpha coefficient in the SwiGLU backward computation, must be greater than 0. | DOUBLE | - |
-| bias | Attribute | Bias coefficient in the SwiGLU backward computation. | DOUBLE | - |
-| quantMode | Attribute | Quantization mode, only `1` is supported. | INT64 | - |
-| dstType | Attribute | FP8 type: `35` is FLOAT8_E5M2, and `36` is FLOAT8_E4M3FN. | INT64 | - |
+| clampLimit | Optional attribute | Clamp threshold; `-1.0` means disabled, and the value must be greater than 0 when enabled. | FLOAT | - |
+| alpha | Optional attribute | Alpha coefficient in the SwiGLU backward computation, must be greater than 0. | FLOAT | - |
+| bias | Optional attribute | Bias coefficient in the SwiGLU backward computation. | FLOAT | - |
+| quantMode | Optional attribute | Quantization mode, only `1` is supported. | INT64 | - |
+| dstType | Optional attribute | FP8 type: `35` is FLOAT8_E5M2, and `36` is FLOAT8_E4M3FN. | INT64 | - |
 | y1Out | Output | Quantization result along the -1 axis, with the same shape as x. | FLOAT8_E4M3FN, FLOAT8_E5M2 | ND |
 | scale1Out | Output | E8M0 scaling factor along the -1 axis, with shape `[T, ceil(2H/64), 2]`. | FLOAT8_E8M0 | ND |
 | y2Out | Output | Quantization result along the -2 axis, with the same shape as x. | FLOAT8_E4M3FN, FLOAT8_E5M2 | ND |

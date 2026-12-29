@@ -71,11 +71,11 @@ $$
 | weightOptional | 可选输入 | 每个token的权重，shape为`[T]`；仅group场景支持。 | FLOAT16、BFLOAT16、FLOAT | ND |
 | yOriginOptional | 可选输入 | SwiGLU前向输出的原始值，shape为`[T, H]`；与weight成对传入。 | FLOAT16、BFLOAT16 | ND |
 | groupIndexOptional | 可选输入 | group累计终点，shape为`[G]`，采用cumsum模式。 | INT64 | ND |
-| clampLimit | 属性 | Clamp阈值；`-1.0`表示不启用，启用时大于0。 | DOUBLE | - |
-| alpha | 属性 | SwiGLU反向计算中的alpha系数，必须大于0。 | DOUBLE | - |
-| bias | 属性 | SwiGLU反向计算中的bias系数。 | DOUBLE | - |
-| quantMode | 属性 | 量化模式，仅支持`1`。 | INT64 | - |
-| dstType | 属性 | FP8类型：`35`为FLOAT8_E5M2，`36`为FLOAT8_E4M3FN。 | INT64 | - |
+| clampLimit | 可选属性 | Clamp阈值；`-1.0`表示不启用，启用时大于0。 | FLOAT | - |
+| alpha | 可选属性 | SwiGLU反向计算中的alpha系数，必须大于0。 | FLOAT | - |
+| bias | 可选属性 | SwiGLU反向计算中的bias系数。 | FLOAT | - |
+| quantMode | 可选属性 | 量化模式，仅支持`1`。 | INT64 | - |
+| dstType | 可选属性 | FP8类型：`35`为FLOAT8_E5M2，`36`为FLOAT8_E4M3FN。 | INT64 | - |
 | y1Out | 输出 | -1轴量化结果，shape与x相同。 | FLOAT8_E4M3FN、FLOAT8_E5M2 | ND |
 | scale1Out | 输出 | -1轴E8M0缩放因子，shape为`[T, ceil(2H/64), 2]`。 | FLOAT8_E8M0 | ND |
 | y2Out | 输出 | -2轴量化结果，shape与x相同。 | FLOAT8_E4M3FN、FLOAT8_E5M2 | ND |
