@@ -57,18 +57,23 @@ inline const aclTensor* ForeachMakeContiguousTensor(const aclTensor* tensor, acl
 
 /*!
  * \brief 将连续计算结果 ViewCopy 回写到（可能非连续的）输出 list。
- *        仅当 ForeachMakeContiguousTensorList 对该 out 做了 Contiguous（即不满足
- *        "连续且 storage_shape==view_shape"）时才需要回写；已连续且 storage 与 view 一致的
- *        out 跳过（kernel 已直接写入 out 内存）。
+ *        仅当 contOut[i] != out[i] 且 Contiguous 内分配了新显存时（out[i] 本身非连续、
+ *        或 contOut[i] 位于新分配的 workspace buffer、数据指针与 out[i] 不同）才需要调用 l0op::ViewCopy 回写；
+ *        注意：对 IsContiguous 但 storage_shape != view_shape 的 out，
+ *        l0op::Contiguous 内部走零拷贝视图规整（UnSafeReshape/CreateView），
+ *        kernel 已直接写入原 out 内存，跳过 ViewCopy 可避免触发 AbandonCache(true) 破坏 PTA L2 Cache。
  *        要求 contOut 与 out 索引一一对应。失败返回 false。
  */
 inline bool ForeachViewCopyToOutputTensorList(const aclTensorList* contOut, const aclTensorList* out,
                                               aclOpExecutor* executor)
 {
     for (uint64_t i = 0; i < out->Size(); i++) {
+        auto contTensor = (*contOut)[i];
         auto outTensor = (*out)[i];
-        if (!(op::IsContiguous(outTensor) && outTensor->GetStorageShape() == outTensor->GetViewShape())) {
-            if (l0op::ViewCopy((*contOut)[i], outTensor, executor) == nullptr) {
+        if (contTensor != outTensor &&
+            (contTensor->IsFromWorkspace() || contTensor->GetData() != outTensor->GetData() ||
+             !op::IsContiguous(outTensor))) {
+            if (l0op::ViewCopy(contTensor, outTensor, executor) == nullptr) {
                 return false;
             }
         }
