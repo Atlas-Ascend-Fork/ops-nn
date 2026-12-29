@@ -11,6 +11,7 @@
 #include <gtest/gtest.h>
 #include <cstring>
 #include <cstdlib>
+#include <cstdio>
 #include <fstream>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -20,6 +21,7 @@
 #include "../../../op_host/fused_multi_conv2d_attrs.h"
 #include "../../../op_kernel/arch35/fused_multi_conv2d_geometry.h"
 #include "../../../op_kernel/fused_multi_conv2d_tiling_key.h"
+#include "../../../../../common/src/op_host/bank_mgr/configuration.h"
 
 namespace {
 struct alignas(8) TilingBlob {
@@ -197,8 +199,14 @@ TilingResult RunTiling(const TilingInvocation& invocation, int64_t l1Size = 1048
 }
 } // namespace
 
+class FusedMultiConv2dTiling : public ::testing::Test {
+public:
+    static void SetUpTestSuite();
+    static void TearDownTestSuite();
+};
+
 // 验证四种数据通路的 tiling 字段与固定 ABI。
-TEST(FusedMultiConv2dTiling, FourDataTypePaths)
+TEST_F(FusedMultiConv2dTiling, FourDataTypePaths)
 {
     for (const auto& types : std::vector<std::vector<ge::DataType>>{{ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16},
                                                                     {ge::DT_INT8, ge::DT_INT8, ge::DT_INT8},
@@ -235,7 +243,7 @@ TEST(FusedMultiConv2dTiling, FourDataTypePaths)
 }
 
 // 验证十六种专用策略互不重叠，未满足前提的场景回退到通用路径。
-TEST(FusedMultiConv2dTiling, ExecutionProfileKeys)
+TEST_F(FusedMultiConv2dTiling, ExecutionProfileKeys)
 {
     using namespace FusedMultiConv2dTilingKey;
     FusedMultiConv2dShape::FlatGeom geometry{};
@@ -272,7 +280,7 @@ TEST(FusedMultiConv2dTiling, ExecutionProfileKeys)
 }
 
 // 验证每层私有定标参数及其取值范围。
-TEST(FusedMultiConv2dTiling, PrivateFixedShift)
+TEST_F(FusedMultiConv2dTiling, PrivateFixedShift)
 {
     TilingInvocation invocation;
     invocation.shifts = {42, 37};
@@ -287,7 +295,7 @@ TEST(FusedMultiConv2dTiling, PrivateFixedShift)
 }
 
 // 验证不等步长、非对称补边与分组配置被拒绝。
-TEST(FusedMultiConv2dTiling, InvalidGeometryAndGroups)
+TEST_F(FusedMultiConv2dTiling, InvalidGeometryAndGroups)
 {
     TilingInvocation invocation;
     invocation.strides = {1, 2, 1, 1};
@@ -301,7 +309,7 @@ TEST(FusedMultiConv2dTiling, InvalidGeometryAndGroups)
 }
 
 // 验证输出不匹配和不支持的平台能力被拒绝。
-TEST(FusedMultiConv2dTiling, InvalidOutputAndPlatform)
+TEST_F(FusedMultiConv2dTiling, InvalidOutputAndPlatform)
 {
     TilingInvocation invocation;
     invocation.outputChannels = 16;
@@ -313,7 +321,7 @@ TEST(FusedMultiConv2dTiling, InvalidOutputAndPlatform)
 }
 
 // 验证 K 分块兼顾 L0B ping/pong，并保留可整套常驻的权重。
-TEST(FusedMultiConv2dTiling, KTileAndL0bReuse)
+TEST_F(FusedMultiConv2dTiling, KTileAndL0bReuse)
 {
     TilingInvocation invocation;
     invocation.xType = ge::DT_INT8;
@@ -341,7 +349,7 @@ TEST(FusedMultiConv2dTiling, KTileAndL0bReuse)
 }
 
 // 验证宽图分块减少 K 指令发射，并保持每块操作数和累加器容量合法。
-TEST(FusedMultiConv2dTiling, ComputeTileDispatchAndCapacity)
+TEST_F(FusedMultiConv2dTiling, ComputeTileDispatchAndCapacity)
 {
     using namespace FusedMultiConv2dShape;
     TilingInvocation invocation;
@@ -377,7 +385,7 @@ TEST(FusedMultiConv2dTiling, ComputeTileDispatchAndCapacity)
 }
 
 // 验证两层独立选择 L0C 双槽，容量不足时保留单槽。
-TEST(FusedMultiConv2dTiling, IndependentAccumulatorSlots)
+TEST_F(FusedMultiConv2dTiling, IndependentAccumulatorSlots)
 {
     using namespace FusedMultiConv2dShape;
     TilingInvocation invocation;
@@ -412,7 +420,7 @@ TEST(FusedMultiConv2dTiling, IndependentAccumulatorSlots)
 }
 
 // 验证跨行带的共用 L0C 双槽保持发射次数，并保留私有定标参数。
-TEST(FusedMultiConv2dTiling, SharedAccumulatorSlotsAcrossBands)
+TEST_F(FusedMultiConv2dTiling, SharedAccumulatorSlotsAcrossBands)
 {
     using namespace FusedMultiConv2dShape;
     TilingInvocation invocation;
@@ -457,7 +465,7 @@ TEST(FusedMultiConv2dTiling, SharedAccumulatorSlotsAcrossBands)
 
 // resident-both：两层整套权重（对齐后和 <= L0B 64KB）时，overlap 路径选两层各 1 段、不 ping/pong，
 // L0B 视图 = conv1+conv2 两套拼接，供 kernel 一次装入后按 tileK×alignedCout 偏移直接 MMAD。
-TEST(FusedMultiConv2dTiling, ResidentBothWeightsInL0b)
+TEST_F(FusedMultiConv2dTiling, ResidentBothWeightsInL0b)
 {
     using namespace FusedMultiConv2dShape;
     TilingInvocation invocation;
@@ -496,13 +504,19 @@ TEST(FusedMultiConv2dTiling, ResidentBothWeightsInL0b)
 // (在线计算该形状会得到 tileK2=96/tilesPerChunk2=1),用于证明结果来自知识库。
 // ---------------------------------------------------------------------------
 struct KnowledgeBankFixture {
-    static constexpr const char* ROOT = "/tmp/fmc2d_kb_ut";
-
-    KnowledgeBankFixture()
+    static void SetUp()
     {
-        const std::string socDir = std::string(ROOT) + "/MC62CM12AA";
+        const char* previous = ::getenv("TUNE_BANK_PATH");
+        hadTuneBankPath_ = (previous != nullptr);
+        if (hadTuneBankPath_) {
+            previousTuneBankPath_ = previous;
+        }
+        char dirTemplate[] = "/tmp/fmc2d_kb_ut_XXXXXX";
+        const char* createdDir = ::mkdtemp(dirTemplate);
+        root_ = (createdDir != nullptr) ? createdDir : "/tmp/fmc2d_kb_ut_fallback";
+        const std::string socDir = root_ + "/MC62CM12AA";
         const std::string bankDir = socDir + "/unified_bank";
-        ::mkdir(ROOT, 0755);
+        ::mkdir(root_.c_str(), 0755);
         ::mkdir(socDir.c_str(), 0755);
         ::mkdir(bankDir.c_str(), 0755);
         const std::string bankFile = bankDir + "/MC62CM12AA_8_AiCore_FusedMultiConv2d_runtime_kb.json";
@@ -518,13 +532,43 @@ struct KnowledgeBankFixture {
             out << KB_REUSE_ENTRY_LINE << "\n";
             out << KB_REUSE_FP16_ENTRY_LINE << "\n";
         }
-        ::setenv("TUNE_BANK_PATH", ROOT, 1);
+        out.close();
+        ::setenv("TUNE_BANK_PATH", root_.c_str(), 1);
+        RuntimeKb::Configuration::Instance().Finalize();
+    }
+
+    static void TearDown()
+    {
+        if (hadTuneBankPath_) {
+            ::setenv("TUNE_BANK_PATH", previousTuneBankPath_.c_str(), 1);
+        } else {
+            ::unsetenv("TUNE_BANK_PATH");
+        }
+        RuntimeKb::Configuration::Instance().Finalize();
+        const std::string socDir = root_ + "/MC62CM12AA";
+        const std::string bankDir = socDir + "/unified_bank";
+        const std::string bankFile = bankDir + "/MC62CM12AA_8_AiCore_FusedMultiConv2d_runtime_kb.json";
+        std::remove(bankFile.c_str());
+        ::rmdir(bankDir.c_str());
+        ::rmdir(socDir.c_str());
+        ::rmdir(root_.c_str());
     }
 
     static const char* KB_ENTRY_LINE;
     static const char* KB_REUSE_ENTRY_LINE;
     static const char* KB_REUSE_FP16_ENTRY_LINE;
+    static std::string root_;
+    static bool hadTuneBankPath_;
+    static std::string previousTuneBankPath_;
 };
+
+std::string KnowledgeBankFixture::root_;
+bool KnowledgeBankFixture::hadTuneBankPath_ = false;
+std::string KnowledgeBankFixture::previousTuneBankPath_;
+
+void FusedMultiConv2dTiling::SetUpTestSuite() { KnowledgeBankFixture::SetUp(); }
+
+void FusedMultiConv2dTiling::TearDownTestSuite() { KnowledgeBankFixture::TearDown(); }
 
 const char* KnowledgeBankFixture::KB_ENTRY_LINE =
     R"({"id":1,"info_dict":{"xDtype":1,"fDtype":1,"yDtype":1,"xN":1,"xC":32,"xH":25,"xW":30,"cout1":32,"cout2":2,"kh1":1,"kw1":3,"kh2":3,"kw2":1,"strideH1":1,"strideW1":1,"strideH2":1,"strideW2":1,"padTop1":0,"padBottom1":0,"padLeft1":0,"padRight1":0,"padTop2":0,"padBottom2":0,"padLeft2":0,"padRight2":0,"groups1":1,"groups2":1,"biasFlag1":true,"biasFlag2":false,"reluFlag1":true,"reluFlag2":false},"knowledge":{"batch":1,"cin":32,"hin":25,"win":30,"cout1":32,"cout2":2,"kh1":1,"kw1":3,"kh2":3,"kw2":1,"stride1":1,"stride2":1,"padH1":0,"padW1":0,"padH2":0,"padW2":0,"elemBytes":2,"weightElemBytes":2,"midElemBytes":2,"biasElemBytes":2,"c0":16,"weightC0":16,"midC0":16,"ho1":25,"wo1":28,"ho2":23,"wo2":28,"k1":96,"k2":96,"hb":1,"nchunk":23,"wseg":28,"nwseg":1,"chunkTotal":23,"chunksPerCore":3,"midRows":3,"mMax1":80,"mMax2":16,"tileK1":96,"tileK2":32,"l0bChunks1":1,"l0bChunkK1":96,"tilesPerChunk1":1,"l0bChunks2":1,"l0bChunkK2":96,"tilesPerChunk2":3,"l0bPP1":0,"l0bPP2":0,"l0bSlot1Elems":0,"l0bSlot2Elems":0,"l0bElems":4608,"l0cElems":5120,"l0cStride":2560,"l0cStride2":256,"w1Stage":0,"w2Stage":0,"fmAddr":0,"fmElems":2688,"midAddr":5632,"midElems":2688,"w1Addr":11264,"w1Elems":3072,"w2Addr":17408,"w2Elems":1536,"b1Addr":20480,"b2Addr":20992,"dq2Addr":21504,"q1Addr":21504,"q2Addr":21504,"xPlane":24000,"yPlane":1288,"yPlaneM":644,"alignedCout1":32,"alignedCout2":16,"w1SegElems":3072,"w2SegElems":1536,"conv2TileN":2,"conv2TileBase":14,"conv2TileExtra":0,"rowsPerRun":1,"mRun":28,"nRun":1,"fmBufferCount":1,"midBufferCount":1,"blockDim":8},"op":"FusedMultiConv2d","version":0})";
@@ -535,11 +579,9 @@ const char* KnowledgeBankFixture::KB_REUSE_ENTRY_LINE =
 const char* KnowledgeBankFixture::KB_REUSE_FP16_ENTRY_LINE =
     R"({"id":22,"info_dict":{"xDtype":1,"fDtype":1,"yDtype":1,"xN":1,"xC":32,"xH":576,"xW":224,"cout1":64,"cout2":128,"kh1":3,"kw1":3,"kh2":3,"kw2":3,"strideH1":2,"strideW1":2,"strideH2":2,"strideW2":2,"padTop1":1,"padBottom1":1,"padLeft1":1,"padRight1":1,"padTop2":1,"padBottom2":1,"padLeft2":1,"padRight2":1,"groups1":1,"groups2":1,"biasFlag1":true,"biasFlag2":false,"reluFlag1":true,"reluFlag2":false},"knowledge":{"batch":1,"cin":32,"hin":576,"win":224,"cout1":64,"cout2":128,"kh1":3,"kw1":3,"kh2":3,"kw2":3,"stride1":2,"stride2":2,"padH1":1,"padW1":1,"padH2":1,"padW2":1,"elemBytes":2,"weightElemBytes":2,"midElemBytes":2,"biasElemBytes":2,"c0":16,"weightC0":16,"midC0":16,"ho1":288,"wo1":112,"ho2":144,"wo2":56,"k1":288,"k2":576,"hb":4,"nchunk":36,"wseg":56,"nwseg":1,"chunkTotal":36,"chunksPerCore":9,"midRows":9,"mMax1":1008,"mMax2":224,"tileK1":16,"tileK2":64,"l0bChunks1":2,"l0bChunkK1":144,"tilesPerChunk1":9,"l0bChunks2":9,"l0bChunkK2":64,"tilesPerChunk2":1,"l0bPP1":1,"l0bPP2":1,"l0bSlot1Elems":9216,"l0bSlot2Elems":8192,"l0bElems":18432,"l0cElems":64512,"l0cStride":0,"l0cStride2":28672,"w1Stage":0,"w2Stage":1,"fmAddr":0,"fmElems":136192,"midAddr":544768,"midElems":64512,"w1Addr":931840,"w1Elems":18432,"w2Addr":968704,"w2Elems":16384,"b1Addr":1001472,"b2Addr":1001984,"dq2Addr":1002496,"q1Addr":1002496,"q2Addr":1002496,"xPlane":4128768,"yPlane":1032192,"yPlaneM":8064,"alignedCout1":64,"alignedCout2":128,"w1SegElems":9216,"w2SegElems":8192,"conv2TileN":1,"conv2TileBase":224,"conv2TileExtra":0,"rowsPerRun":4,"fmBufferCount":2,"midBufferCount":3,"mRun":224,"nRun":1,"conv1MPerBandInt":1008,"conv1TileNInt":1,"conv1TileBaseInt":1008,"conv1TileExtraInt":0,"incConv1M":896,"incConv1TileN":1,"incConv1TileBase":896,"incConv1TileExtra":0,"blockDim":4},"op":"FusedMultiConv2d","version":0})";
 
-static KnowledgeBankFixture g_knowledgeBankFixture;
-
 // 验证知识库命中:ho2=23 形状的调优条目被直接下发,跳过在线分块搜索;
 // 其余形状(见 FourDataTypePaths 等)未命中时回退在线路径,行为不变。
-TEST(FusedMultiConv2dTiling, KnowledgeBankHit)
+TEST_F(FusedMultiConv2dTiling, KnowledgeBankHit)
 {
     TilingInvocation invocation;
     invocation.inputHeight = 25; // ho1=25 → ho2=23,与预置条目匹配
@@ -568,7 +610,7 @@ TEST(FusedMultiConv2dTiling, KnowledgeBankHit)
 }
 
 // 验证知识库未命中时回退在线路径:同架构键但无对应条目的形状仍按在线结果下发。
-TEST(FusedMultiConv2dTiling, KnowledgeBankMissFallsBackOnline)
+TEST_F(FusedMultiConv2dTiling, KnowledgeBankMissFallsBackOnline)
 {
     TilingInvocation invocation;
     invocation.offsetX = {0, 0};
@@ -582,7 +624,7 @@ TEST(FusedMultiConv2dTiling, KnowledgeBankMissFallsBackOnline)
 }
 
 // 验证 midBufferCount>2 的知识库条目命中后保留槽数并落到 REUSE 模板，同时校验 offset_x 下发。
-TEST(FusedMultiConv2dTiling, KnowledgeBankReuseHit)
+TEST_F(FusedMultiConv2dTiling, KnowledgeBankReuseHit)
 {
     TilingInvocation invocation;
     invocation.xType = ge::DT_INT8;
@@ -611,7 +653,7 @@ TEST(FusedMultiConv2dTiling, KnowledgeBankReuseHit)
 }
 
 // 验证 3 槽 midBufferCount 的知识库条目命中后保留槽数并落到 W2 ring 的 REUSE 模板。
-TEST(FusedMultiConv2dTiling, KnowledgeBankReuseFp16Hit)
+TEST_F(FusedMultiConv2dTiling, KnowledgeBankReuseFp16Hit)
 {
     TilingInvocation invocation;
     invocation.inputChannels = 32;
@@ -635,7 +677,7 @@ TEST(FusedMultiConv2dTiling, KnowledgeBankReuseFp16Hit)
 }
 
 // offset_x 仅对 int8 输入层有效：fp16 层非零拒绝，A16W8 仅第二层允许非零。
-TEST(FusedMultiConv2dTiling, OffsetXValidation)
+TEST_F(FusedMultiConv2dTiling, OffsetXValidation)
 {
     TilingInvocation fp16;
     fp16.offsetX = {5, 0};
@@ -674,7 +716,7 @@ TEST(FusedMultiConv2dTiling, OffsetXValidation)
 
 // 算力受限（CUBE-bound）的 1x1->3x3 形状：代价模型应折算 conv1 冗余 halo，使搜索选到
 // slide-safe 的 hb 从而真正启用 mid halo 复用（tilingKey 带 OVERLAP_REUSE 位）。
-TEST(FusedMultiConv2dTiling, CubeBoundPrefersHaloReuse)
+TEST_F(FusedMultiConv2dTiling, CubeBoundPrefersHaloReuse)
 {
     TilingInvocation invocation;
     invocation.inputChannels = 128;
@@ -701,7 +743,7 @@ TEST(FusedMultiConv2dTiling, CubeBoundPrefersHaloReuse)
 
 // 验证 slide-safe 复用几何在 L1 有余量时把空间换成更大的 mid 环（更多槽 → 组内整窗重算清零）；
 // 预算吃紧时维持双槽不强行加槽。
-TEST(FusedMultiConv2dTiling, DeepMidRingForSlideSafe)
+TEST_F(FusedMultiConv2dTiling, DeepMidRingForSlideSafe)
 {
     TilingInvocation invocation;
     invocation.inputChannels = 128;
@@ -736,7 +778,7 @@ TEST(FusedMultiConv2dTiling, DeepMidRingForSlideSafe)
 // 验证 conv2 stride2>1 时 mid halo 复用在 hb>=2 也启用：宽度安全改为 conv1 横向 1:1（win==wo1），
 // conv2 的横向下采样交给 LOAD3D(stride2)，mid 行宽 wSub 与 conv1 输出宽一致。
 // stride2==1 的旧条件（fm/mid/输出三层行宽一致）保持不变。
-TEST(FusedMultiConv2dTiling, Stride2HaloReuseHband)
+TEST_F(FusedMultiConv2dTiling, Stride2HaloReuseHband)
 {
     using namespace FusedMultiConv2dTilingKey;
     TilingInvocation invocation;
@@ -764,7 +806,7 @@ TEST(FusedMultiConv2dTiling, Stride2HaloReuseHband)
 
 // 验证 conv2 1x1 + stride=2 + pad=0 时折叠为 conv1 stride×2、conv2 stride=1：
 // conv2 只采样 conv1 偶数行/列，折叠后输出尺寸与数值等价且 mid/conv1 计算量减半。
-TEST(FusedMultiConv2dTiling, FoldConv2Stride2UnitKernel)
+TEST_F(FusedMultiConv2dTiling, FoldConv2Stride2UnitKernel)
 {
     TilingInvocation invocation;
     invocation.inputChannels = 32;
