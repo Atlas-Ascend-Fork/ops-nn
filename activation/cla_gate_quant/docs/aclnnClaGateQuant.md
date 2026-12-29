@@ -267,7 +267,7 @@ aclnnStatus aclnnClaGateQuant(
       <td>FLOAT8_E5M2、FLOAT8_E4M3FN、FLOAT4_E2M1、FLOAT4_E1M2</td>
       <td>ND</td>
       <td>2</td>
-      <td>√</td>
+      <td>-</td>
     </tr>
     <tr>
       <td>rowScaleOut（aclTensor*）</td>
@@ -277,7 +277,7 @@ aclnnStatus aclnnClaGateQuant(
       <td>FLOAT8_E8M0</td>
       <td>ND</td>
       <td>3</td>
-      <td>√</td>
+      <td>-</td>
     </tr>
     <tr>
       <td>colDataOut（aclTensor*）</td>
@@ -287,7 +287,7 @@ aclnnStatus aclnnClaGateQuant(
       <td>FLOAT8_E5M2、FLOAT8_E4M3FN、FLOAT4_E2M1、FLOAT4_E1M2</td>
       <td>ND</td>
       <td>2</td>
-      <td>√</td>
+      <td>-</td>
     </tr>
     <tr>
       <td>colScaleOut（aclTensor*）</td>
@@ -297,7 +297,7 @@ aclnnStatus aclnnClaGateQuant(
       <td>FLOAT8_E8M0</td>
       <td>ND</td>
       <td>3</td>
-      <td>√</td>
+      <td>-</td>
     </tr>
     <tr>
       <td>workspaceSize（uint64_t*）</td>
