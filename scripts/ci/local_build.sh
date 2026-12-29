@@ -17,6 +17,8 @@ ENABLE_OPHOST=false
 ENABLE_UTEST=false
 ENABLE_SMOKE=false
 PR_FILELIST=""
+BASE_BRANCH_NAME="${BASE_BRANCH_NAME:-master}"
+LOCAL_BRANCH="${LOCAL_BRANCH:-HEAD}"
 THREAD_NUM=$(grep -c ^processor /proc/cpuinfo)
 
 show_usage() {
@@ -78,11 +80,17 @@ else
                 PR_FILELIST="$2"
                 shift 2
                 ;;
+            --file=*)
+                PR_FILELIST="${1#*=}"
+                if [ -z "$PR_FILELIST" ] || [[ "$PR_FILELIST" == -* ]]; then
+                    echo "[ERROR] --file requires an argument."
+                    show_usage
+                    exit 1
+                fi
+                shift
+                ;;
             --file)
-                if [[ "$2" == *=* ]]; then
-                    PR_FILELIST="${2#*=}"
-                    shift
-                elif [ -n "$2" ] && [[ "$2" != -* ]]; then
+                if [ -n "${2:-}" ] && [[ "$2" != -* ]]; then
                     PR_FILELIST="$2"
                     shift 2
                 else
@@ -133,8 +141,6 @@ set -e
 if [[ -z "$PR_FILELIST" ]] || [[ ! -s "$PR_FILELIST" ]]; then
     PR_FILELIST="pr_filelist.txt"
     TARGET_URL="https://gitcode.com/cann/ops-nn.git"
-    BASE_BRANCH_NAME=${1:-master}   # 默认对比 master 分支
-    LOCAL_BRANCH=${2:-HEAD}         # 默认对比当前本地分支
 
     REMOTE_NAME=""
     for remote in $(git remote); do
@@ -268,11 +274,11 @@ if [[ "$ENABLE_SMOKE" == "true" ]]; then
     ARCH=$(uname -m)
     # 判断是 x86 还是 ARM
     if [[ "$ARCH" == "x86_64" ]]; then
-        echo "exec cmd: [bash scripts/ci/compile_ascend950_pkg.sh $PR_FILELIST -j${THREAD_NUM} --ops_only]"
-        bash scripts/ci/compile_ascend950_pkg.sh "$PR_FILELIST" -j${THREAD_NUM} --ops_only
+        echo "exec cmd: [bash scripts/ci/compile_ascend950_pkg.sh -pr_file $PR_FILELIST -j${THREAD_NUM} --ops_only]"
+        bash scripts/ci/compile_ascend950_pkg.sh -pr_file "$PR_FILELIST" -j${THREAD_NUM} --ops_only
     elif [[ "$ARCH" == "aarch64" ]]; then
-        echo "exec cmd: [bash scripts/ci/compile_ascend950_pkg.sh $PR_FILELIST -force_jit --ops_only -j${THREAD_NUM}]"
-        bash scripts/ci/compile_ascend950_pkg.sh "$PR_FILELIST" -force_jit --ops_only -j${THREAD_NUM}
+        echo "exec cmd: [bash scripts/ci/compile_ascend950_pkg.sh -pr_file $PR_FILELIST -force_jit --ops_only -j${THREAD_NUM}]"
+        bash scripts/ci/compile_ascend950_pkg.sh -pr_file "$PR_FILELIST" -force_jit --ops_only -j${THREAD_NUM}
     else
         echo "[ERROR] Unsupported architecture: $ARCH"
         exit 1
