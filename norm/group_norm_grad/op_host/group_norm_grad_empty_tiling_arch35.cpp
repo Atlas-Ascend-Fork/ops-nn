@@ -34,6 +34,8 @@ static constexpr uint16_t INPUT_IDX_GAMMA = 4;
 static constexpr uint16_t OUTPUT_IDX_DX = 0;
 static constexpr uint16_t OUTPUT_IDX_DGAMMA = 1;
 static constexpr uint16_t OUTPUT_IDX_DBETA = 2;
+static constexpr uint16_t ATTR_IDX_DGAMMA_IS_REQUIRE = 3;
+static constexpr uint16_t ATTR_IDX_DBETA_IS_REQUIRE = 4;
 static constexpr uint16_t DIM0 = 0;
 static constexpr uint16_t DIM1 = 1;
 static constexpr uint16_t MIN_X_DIM = 2;
@@ -63,6 +65,10 @@ ge::graphStatus GroupNormGradEmptyTiling::GetShapeAttrsInfo()
     auto attrs = context_->GetAttrs();
     OP_CHECK_NULL_WITH_CONTEXT(context_, attrs);
 
+    const bool* dgammaRequire = attrs->GetAttrPointer<bool>(ATTR_IDX_DGAMMA_IS_REQUIRE);
+    commonParams.dgammaIsRequire = (dgammaRequire == nullptr) ? true : *dgammaRequire;
+    const bool* dbetaRequire = attrs->GetAttrPointer<bool>(ATTR_IDX_DBETA_IS_REQUIRE);
+    commonParams.dbetaIsRequire = (dbetaRequire == nullptr) ? true : *dbetaRequire;
     const int64_t* gValue = attrs->GetAttrPointer<int64_t>(0);
     OP_CHECK_NULL_WITH_CONTEXT(context_, gValue);
     OP_TILING_CHECK((*gValue <= 0),
@@ -385,6 +391,8 @@ void GroupNormGradEmptyTiling::SetTilingData()
     tilingData.set_usedCoreNumDG(usedCoreNumDG_);
     tilingData.set_colsPerCoreDG(colsPerCoreDG_);
     tilingData.set_colsLastCoreDG(colsLastCoreDG_);
+    tilingData.set_dgammaIsRequire(commonParams.dgammaIsRequire ? 1 : 0);
+    tilingData.set_dbetaIsRequire(commonParams.dbetaIsRequire ? 1 : 0);
     PrintTilingData();
 }
 

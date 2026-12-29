@@ -48,6 +48,8 @@ public:
         colsLastCoreDG_ = tiling_->colsLastCoreDG;
         dgammaGm_.SetGlobalBuffer(reinterpret_cast<__gm__ T*>(dgamma));
         dbetaGm_.SetGlobalBuffer(reinterpret_cast<__gm__ T*>(dbeta));
+        dgammaIsRequire_ = (tiling_->dgammaIsRequire != 0);
+        dbetaIsRequire_ = (tiling_->dbetaIsRequire != 0);
         Ppipe_->InitBuffer(dgammaQueue_, BUFFER_NUM, (colsPerUB_ * sizeof(T)));
     }
 
@@ -60,8 +62,12 @@ public:
         dataCopyParams.srcStride = 0;
         dataCopyParams.dstStride = 0;
 
-        DataCopyPad(dgammaGm_[dgammaGmOffset], outLocal[dgammaUBOffset], dataCopyParams);
-        DataCopyPad(dbetaGm_[dgammaGmOffset], outLocal[dgammaUBOffset], dataCopyParams);
+        if (dgammaIsRequire_) {
+            DataCopyPad(dgammaGm_[dgammaGmOffset], outLocal[dgammaUBOffset], dataCopyParams);
+        }
+        if (dbetaIsRequire_) {
+            DataCopyPad(dbetaGm_[dgammaGmOffset], outLocal[dgammaUBOffset], dataCopyParams);
+        }
     }
 
     __aicore__ inline void VFDuplicateRows(LocalTensor<T>& dstAddr, uint32_t currentCols)
@@ -104,6 +110,8 @@ private:
     TQue<QuePosition::VECOUT, OUTPUT_COUNT> dgammaQueue_;
     GlobalTensor<T> dgammaGm_;
     GlobalTensor<T> dbetaGm_;
+    bool dgammaIsRequire_ = true;
+    bool dbetaIsRequire_ = true;
     uint64_t colsLastCoreDG_;
     uint32_t coreIdx_;
     uint64_t colsPerCore_;

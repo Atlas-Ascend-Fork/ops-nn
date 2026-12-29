@@ -168,6 +168,8 @@ TILING_DATA_FIELD_DEF(uint64_t, lastCoreBlockCount);
 TILING_DATA_FIELD_DEF(uint64_t, lastCoreTailUbCols);
 TILING_DATA_FIELD_DEF(uint64_t, colsLastCoreDG);
 TILING_DATA_FIELD_DEF(uint32_t, workspaceSize);
+TILING_DATA_FIELD_DEF(uint64_t, dgammaIsRequire);
+TILING_DATA_FIELD_DEF(uint64_t, dbetaIsRequire);
 END_TILING_DATA_DEF;
 REGISTER_TILING_DATA_CLASS(GroupNormGrad_500, GroupNormGradEmptyTilingData)
 
