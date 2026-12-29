@@ -118,9 +118,9 @@ merge_ini_files(TARGET mergeinfo OPS_INFO_DIR "{autogen.as_posix()}" COMPUTE_UNI
             log = run("cmake", "--build", str(build), "--target", "opinfo", "mergeinfo")
             with self.subTest(target="json", event="remove"):
                 self.assertIn("Generating out/ops.json", log)
+                self.assertNotIn("Other", json.loads(output.read_text()))
             with self.subTest(target="ini", event="remove"):
                 self.assertNotIn("[Other]", merged.read_text())
-            # A separate known issue may leave old JSON trailing bytes after a shorter rewrite.
 
 
 if __name__ == "__main__":
