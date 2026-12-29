@@ -90,12 +90,11 @@ def aclnn_layer_norm_golden(
     outputs = _layer_norm_golden_impl(
         input, normalizedShape, weightOptional, biasOptional, eps
     )
-    res = [outputs[0].to(input.dtype).to(out.dtype)]
-    if meanOutOptional is not None:
-        res.append(outputs[1].to(meanOutOptional.dtype))
-    if rstdOutOptional is not None:
-        res.append(outputs[2].to(rstdOutOptional.dtype))
-    return res
+    return [
+        outputs[0].to(input.dtype).to(out.dtype),
+        outputs[1].to(meanOutOptional.dtype) if meanOutOptional is not None else None,
+        outputs[2].to(rstdOutOptional.dtype) if rstdOutOptional is not None else None,
+    ]
 
 
 def torch_native_layer_norm_golden(
@@ -133,7 +132,7 @@ class LayerNormV4TorchThirdParty:
 
 
 class AclnnLayerNormTorchThirdParty:
-    """ACLNN 三方适配，仅转换输出 dtype。"""
+    """ACLNN 三方适配，统一混合精度计算类型并保留可选输出槽位。"""
 
     def __call__(
         self,
@@ -148,15 +147,35 @@ class AclnnLayerNormTorchThirdParty:
         implMode=0,
         **kwargs,
     ):
+        # TTK XPU 只传输出类型，本地调用则传输出占位张量。
+        output_dtypes = kwargs.get("output_dtypes")
+        if output_dtypes:
+            y_dtype, mean_dtype, rstd_dtype = (
+                getattr(torch, dtype) if isinstance(dtype, str) else dtype
+                for dtype in output_dtypes
+            )
+        else:
+            y_dtype = out.dtype if out is not None else input.dtype
+            mean_dtype = meanOutOptional.dtype if meanOutOptional is not None else None
+            rstd_dtype = rstdOutOptional.dtype if rstdOutOptional is not None else None
+
+        if input.dtype in (torch.float16, torch.bfloat16) and any(
+            param is not None and param.dtype == torch.float32
+            for param in (weightOptional, biasOptional)
+        ):
+            input = input.float()
+            if weightOptional is not None:
+                weightOptional = weightOptional.float()
+            if biasOptional is not None:
+                biasOptional = biasOptional.float()
         y, mean, rstd = torch.ops.aten.native_layer_norm(
             input, normalizedShape, weightOptional, biasOptional, float(eps)
         )
-        res = [y.to(out.dtype)]
-        if meanOutOptional is not None:
-            res.append(mean.to(meanOutOptional.dtype))
-        if rstdOutOptional is not None:
-            res.append(rstd.to(rstdOutOptional.dtype))
-        return res
+        return [
+            y.to(dtype=y_dtype),
+            mean.to(dtype=mean_dtype) if mean_dtype is not None else None,
+            rstd.to(dtype=rstd_dtype) if rstd_dtype is not None else None,
+        ]
 
 
 class LayerNormV4TestSpec:
