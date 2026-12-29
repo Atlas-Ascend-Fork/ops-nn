@@ -12,7 +12,6 @@
 add_kernel_sources(
     KERNEL_SRC arch35/scatter_nd_sub.cpp
     COMPUTE_UNITS dav_3510 dav_9201 dav_9202
-    IMPL_MODE high_precision,support_out_of_bound_index
     AUTO_SYNC false
     OPTIONS "--cce-no-dcache-flush"
 )
