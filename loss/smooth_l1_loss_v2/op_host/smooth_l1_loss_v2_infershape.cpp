@@ -97,5 +97,5 @@ graphStatus SmoothL1LossV2InferDtypeFunc(gert::InferDataTypeContext* context)
     return GRAPH_SUCCESS;
 }
 
-IMPL_OP(SmoothL1LossV2).InferShape(SmoothL1LossV2InferShapeFunc).InferDataType(SmoothL1LossV2InferDtypeFunc);
+IMPL_OP_INFERSHAPE(SmoothL1LossV2).InferShape(SmoothL1LossV2InferShapeFunc).InferDataType(SmoothL1LossV2InferDtypeFunc);
 } // namespace ops
