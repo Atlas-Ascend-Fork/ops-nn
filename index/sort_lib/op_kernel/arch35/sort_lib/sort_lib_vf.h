@@ -751,7 +751,7 @@ __aicore__ inline void GetGlobalExclusiveSumB8(AscendC::LocalTensor<KeyT>& input
 // ── SIMT global ops ──
 template <typename CountT>
 __simt_vf__ LAUNCH_BOUND(RADIX_SORT_NUM) __aicore__
-    void SimtGlobalOffset(uint32_t exclusiveBinOffset, __gm__ CountT* exclusiveBinsGm,
+    void SimtGlobalOffset(uint64_t exclusiveBinOffset, __gm__ CountT* exclusiveBinsGm,
                           __ubuf__ CountT* blockExclusiveBuffer)
 {
     for (int32_t i = threadIdx.x; i < RADIX_SORT_NUM; i += RADIX_SORT_NUM) {

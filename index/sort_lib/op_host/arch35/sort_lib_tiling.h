@@ -24,22 +24,23 @@
 
 namespace SortLib {
 
-constexpr uint32_t DCACHE_SIZE = 32 * 1024;     // UB 中预留的 DCACHE 对齐空间（字节）
-constexpr uint32_t BIN_NUM = 256;               // 基数排序每轮 256 个 bin
-constexpr uint32_t UINT32_BYTES = 4;            // uint32 索引/计数器字节数
-constexpr uint32_t INT64_BYTES = 8;             // int64 索引/计数器字节数
-constexpr int64_t INT32_SAFE_LIMIT = 1LL << 30; // 32 位计数安全上限（元素数）
-constexpr uint32_t UB_ALIGN_BYTES = 32U;        // UB/workspace 32 字节对齐单位
-constexpr int64_t WORKSPACE_ALIGN_BYTES = 128;  // workspace 总大小对齐单位
-constexpr uint32_t EMPTY_TMP_UB_SIZE = 4096;    // 空输入占位 tmpUbSize
+constexpr uint32_t DCACHE_SIZE = 32 * 1024;           // UB 中预留的 DCACHE 对齐空间（字节）
+constexpr uint32_t BIN_NUM = 256;                     // 基数排序每轮 256 个 bin
+constexpr uint32_t UINT32_BYTES = 4;                  // uint32 索引/计数器字节数
+constexpr uint32_t INT64_BYTES = 8;                   // int64 索引/计数器字节数
+constexpr int64_t INT32_SAFE_LIMIT = (1LL << 30) - 1; // 32 位计数安全上限（高 2 位保留给 lookback 状态标志）
+constexpr uint32_t UB_ALIGN_BYTES = 32U;              // UB/workspace 32 字节对齐单位
+constexpr int64_t WORKSPACE_ALIGN_BYTES = 128;        // workspace 总大小对齐单位
+constexpr uint32_t EMPTY_TMP_UB_SIZE = 4096;          // 空输入占位 tmpUbSize
 
 // SortTiling 错误码：0 表示正常，其余表示异常场景
 constexpr int32_t SORT_TILING_OK = 0;                      // 正常
 constexpr int32_t SORT_TILING_ERR_UB_LESS_THAN_DCACHE = 1; // ubTotalBytes <= dcacheSize
 constexpr int32_t SORT_TILING_ERR_UB_INSUFFICIENT = 2;     // usableUb 不足以容纳最小 tile
+constexpr int32_t SORT_TILING_ERR_TOO_MANY_TILES = 3;      // tileCount 超出 uint32 范围
 
-/// \brief 元素数是否可用 32 位计数（<= 2^30），否则须用 64 位计数。
-inline bool IsInt32Safe(int64_t totalElements) { return totalElements <= INT32_SAFE_LIMIT; }
+/// \brief 元素数是否可用 32 位计数（[0, 2^30 - 1]，高 2 位保留给 lookback 状态标志），否则须用 64 位计数。
+inline bool IsInt32Safe(int64_t totalElements) { return totalElements >= 0 && totalElements <= INT32_SAFE_LIMIT; }
 
 struct SortParams {
     uint32_t numTileData = 0;  // 每 tile 最大元素数（受 UB 容量限制，由 ComputeTileData 求得）
@@ -169,21 +170,31 @@ inline uint32_t ComputeTileData(uint32_t usableUb, const uint32_t dtypeSize, con
 inline bool TrySingleCore(SortTilingResult& r, int64_t totalElements, uint32_t usableUb, uint32_t dtypeSize,
                           uint32_t indexSize, ge::DataType valueType, uint32_t blockUbSize)
 {
-    if (totalElements <= 0 ||
-        static_cast<uint64_t>(totalElements) > static_cast<uint64_t>(std::numeric_limits<uint32_t>::max())) {
+    if (totalElements <= 0 || dtypeSize == 0 || indexSize == 0 || blockUbSize == 0) {
         return false;
     }
-    uint32_t n = static_cast<uint32_t>(totalElements);
-    uint32_t xUbSize = static_cast<uint32_t>(
-        AlignUp(static_cast<int64_t>(n) * dtypeSize, static_cast<int64_t>(blockUbSize)));
+    const uint64_t n64 = static_cast<uint64_t>(totalElements);
+    const uint64_t usableUb64 = static_cast<uint64_t>(usableUb);
+    // 先用 64 位做下界快筛，避免大 N 在 AlignUp/uint32 强转及 GetSortMaxMinTmpSize 内部发生 32 位溢出回绕。
+    const uint64_t minBytesPerElem = 2ULL * static_cast<uint64_t>(dtypeSize) + static_cast<uint64_t>(indexSize);
+    constexpr uint64_t SORT_TMP_SAFE_MAX_ELEMS = (std::numeric_limits<uint32_t>::max() - 512ULL) / 24ULL;
+    if (n64 > usableUb64 / minBytesPerElem || n64 > SORT_TMP_SAFE_MAX_ELEMS) {
+        return false;
+    }
+    const uint64_t align64 = static_cast<uint64_t>(blockUbSize);
+    auto alignUp64 = [align64](uint64_t value) -> uint64_t { return ((value + align64 - 1ULL) / align64) * align64; };
+    const uint64_t xUbSize = alignUp64(n64 * static_cast<uint64_t>(dtypeSize));
     // Sort 不带 srcIndex 时 dstIndex 固定 uint32；int64 index 时先写 uint32 到后半段再 Cast 为 int64，
     // 故索引缓冲为 uint32 结果缓冲的 1 倍(int32 index)或 2 倍(int64 index)。
-    uint32_t idxUbSize32 = static_cast<uint32_t>(
-        AlignUp(static_cast<int64_t>(n) * UINT32_BYTES, static_cast<int64_t>(blockUbSize)));
-    uint32_t idxTotalUb = (indexSize == INT64_BYTES) ? (2U * idxUbSize32) : idxUbSize32;
+    const uint64_t idxUbSize32 = alignUp64(n64 * static_cast<uint64_t>(UINT32_BYTES));
+    const uint64_t idxTotalUb = (indexSize == INT64_BYTES) ? (2ULL * idxUbSize32) : idxUbSize32;
+    if (2ULL * xUbSize + idxTotalUb >= usableUb64) {
+        return false;
+    }
+    const uint32_t n = static_cast<uint32_t>(n64);
     uint32_t scTmpUb = 0;
     SetSortSingleCoreTmpSize(n, valueType, scTmpUb);
-    if (2ULL * xUbSize + idxTotalUb + scTmpUb > static_cast<uint64_t>(usableUb)) {
+    if (2ULL * xUbSize + idxTotalUb + static_cast<uint64_t>(scTmpUb) > usableUb64) {
         return false;
     }
     r.isSingleCore = 1;
@@ -278,7 +289,10 @@ inline SortTilingResult SortTilingCompute(int64_t totalElements, int64_t coreCou
         r.errCode = SORT_TILING_ERR_UB_LESS_THAN_DCACHE;
         return r;
     }
-    uint32_t usableUb = static_cast<uint32_t>(ubTotalBytes - dcacheSize);
+    const uint64_t usableUb64 = ubTotalBytes - static_cast<uint64_t>(dcacheSize);
+    const uint32_t usableUb = (usableUb64 > static_cast<uint64_t>(std::numeric_limits<uint32_t>::max())) ?
+                                  std::numeric_limits<uint32_t>::max() :
+                                  static_cast<uint32_t>(usableUb64);
 
     if (detail::TrySingleCore(r, totalElements, usableUb, dtypeSize, indexSize, valueType, blockUbSize)) {
         return r;
@@ -295,8 +309,14 @@ inline SortTilingResult SortTilingCompute(int64_t totalElements, int64_t coreCou
         return r;
     }
 
-    uint32_t tileCount = static_cast<uint32_t>(detail::CeilDiv(totalElements, static_cast<int64_t>(numTileData)));
-    uint32_t activeCores = static_cast<uint32_t>((coreCount < tileCount) ? coreCount : tileCount);
+    const int64_t tileCount64 = detail::CeilDiv(totalElements, static_cast<int64_t>(numTileData));
+    if (tileCount64 <= 0 ||
+        static_cast<uint64_t>(tileCount64) > static_cast<uint64_t>(std::numeric_limits<uint32_t>::max())) {
+        r.errCode = SORT_TILING_ERR_TOO_MANY_TILES;
+        return r;
+    }
+    uint32_t tileCount = static_cast<uint32_t>(tileCount64);
+    uint32_t activeCores = static_cast<uint32_t>((coreCount < tileCount64) ? coreCount : tileCount64);
 
     r.workspaceBytes = detail::ComputeWorkspaceBytes(totalElements, tileCount, numTileData, dtypeSize, counterSize,
                                                      radixRounds, blockUbSize);

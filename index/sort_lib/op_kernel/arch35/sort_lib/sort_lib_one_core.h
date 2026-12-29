@@ -66,7 +66,7 @@ __aicore__ inline void SortRadixOneCore<ValT, IdxT, isDescend>::Init(GM_ADDR x, 
     tmpUbSize_ = params.tmpUbSize;
     // int64 index 时，AscendC::Sort 先把 uint32 索引写到 buffer 后半段（32 字节对齐），再 AscendC::Cast 为 int64。
     // uint32 排序结果缓冲 CeilAlign(N*4, 32)，int64 时再翻倍以容纳 AscendC::Cast 结果。
-    uint32_t idxUbSize32 = RoundUpAlign(static_cast<uint32_t>(numTileData_ * sizeof(uint32_t)));
+    uint32_t idxUbSize32 = static_cast<uint32_t>(RoundUpAlign(static_cast<uint64_t>(numTileData_) * sizeof(uint32_t)));
     halfIndex_ = idxUbSize32 / static_cast<uint32_t>(sizeof(uint32_t));
     uint32_t idxBufferBytes = (sizeof(IdxT) == sizeof(int64_t)) ? (2U * idxUbSize32) : idxUbSize32;
 
@@ -74,8 +74,10 @@ __aicore__ inline void SortRadixOneCore<ValT, IdxT, isDescend>::Init(GM_ADDR x, 
     outValueGm_.SetGlobalBuffer((__gm__ ValT*)value);
     outIdxGm_.SetGlobalBuffer((__gm__ uint32_t*)sortIndex);
 
-    pipe_->InitBuffer(inQueueX_, 1, RoundUpAlign(static_cast<uint32_t>(numTileData_ * sizeof(ValT))));
-    pipe_->InitBuffer(outValueQueue_, 1, RoundUpAlign(static_cast<uint32_t>(numTileData_ * sizeof(ValT))));
+    pipe_->InitBuffer(inQueueX_, 1,
+                      static_cast<uint32_t>(RoundUpAlign(static_cast<uint64_t>(numTileData_) * sizeof(ValT))));
+    pipe_->InitBuffer(outValueQueue_, 1,
+                      static_cast<uint32_t>(RoundUpAlign(static_cast<uint64_t>(numTileData_) * sizeof(ValT))));
     pipe_->InitBuffer(outIdxQueue_, 1, idxBufferBytes);
     pipe_->InitBuffer(tmpUb_, tmpUbSize_);
 }

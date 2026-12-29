@@ -25,15 +25,15 @@ namespace SortLib::detail {
 constexpr uint32_t UB_ALIGN_BYTES = 32U;  // UB/workspace 32 字节对齐单位
 constexpr uint32_t FILL_MIN_BYTES = 256U; // FillZeros 每次 Fill 的最小字节粒度
 
-__aicore__ inline uint32_t RoundUpAlign(uint32_t x, uint32_t block)
+__aicore__ inline uint64_t RoundUpAlign(uint64_t x, uint64_t block)
 {
     if (block == 0) {
         return x;
     }
-    return (x + block - 1U) / block * block;
+    return (x + block - 1ULL) / block * block;
 }
 
-__aicore__ inline uint32_t RoundUpAlign(uint32_t x) { return RoundUpAlign(x, UB_ALIGN_BYTES); }
+__aicore__ inline uint64_t RoundUpAlign(uint64_t x) { return RoundUpAlign(x, static_cast<uint64_t>(UB_ALIGN_BYTES)); }
 
 template <typename T>
 struct DoubleBufferSimd {
@@ -89,6 +89,9 @@ __aicore__ inline void SyncEvent()
 template <typename T>
 __aicore__ inline void FillZeros(AscendC::GlobalTensor<T>& gm, uint64_t totalCount, uint32_t realCoreNum)
 {
+    if (totalCount == 0 || realCoreNum == 0) {
+        return;
+    }
     uint64_t minElem = FILL_MIN_BYTES / sizeof(T);
 
     uint64_t perCore = (totalCount + realCoreNum - 1) / realCoreNum;
@@ -99,8 +102,16 @@ __aicore__ inline void FillZeros(AscendC::GlobalTensor<T>& gm, uint64_t totalCou
 
     if (static_cast<uint32_t>(AscendC::GetBlockIdx()) < coresNeed) {
         uint64_t myCount = (static_cast<uint32_t>(AscendC::GetBlockIdx()) == coresNeed - 1) ? lastCount : perCore;
-        AscendC::GlobalTensor<T> sub = gm[static_cast<uint64_t>(AscendC::GetBlockIdx()) * perCore];
-        AscendC::Fill(sub, myCount, static_cast<T>(0));
+        uint64_t baseOffset = static_cast<uint64_t>(AscendC::GetBlockIdx()) * perCore;
+        // AscendC::Fill 底层 InitGlobalMemoryImpl 内部偏移为 uint32_t，按 2^30 元素分段清零避免溢出。
+        constexpr uint64_t MAX_FILL_ELEMS = 1ULL << 30;
+        uint64_t filled = 0;
+        while (filled < myCount) {
+            uint64_t chunk = (myCount - filled > MAX_FILL_ELEMS) ? MAX_FILL_ELEMS : (myCount - filled);
+            AscendC::GlobalTensor<T> sub = gm[baseOffset + filled];
+            AscendC::Fill(sub, chunk, static_cast<T>(0));
+            filled += chunk;
+        }
     }
 }
 

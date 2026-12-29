@@ -115,8 +115,8 @@ ge::graphStatus ScatterElementsV2AscTiling::GetShapeAttrsInfo()
     keySize_ = (maxElem <= MAX_INT16_NUM) ? 2 : (maxElem <= MAX_INT32_NUM) ? 4 : 8;
     keyDtype_ = (keySize_ == 2) ? ge::DT_INT16 : (keySize_ == 4) ? ge::DT_INT32 : ge::DT_INT64;
     countMode_ = SortLib::IsInt32Safe(indicesTotalNum_) ? 0 : 1;
-    // perm（排序索引）位宽跟随计数模式：countMode_=0 即元素数 <= 2^30，int32 可安全表示 [0, N)；
-    // 否则用 int64 perm，避免索引截断。
+    // perm（排序索引）位宽跟随计数模式：countMode_=0 即元素数 <= 2^30 - 1，int32 可安全表示 [0, N)；
+    // 否则用 int64 perm，避免索引截断与 lookback 状态位冲突。
     permSize_ = (countMode_ == 0) ? 4 : 8;
     return ge::GRAPH_SUCCESS;
 }

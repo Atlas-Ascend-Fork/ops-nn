@@ -204,19 +204,19 @@ __aicore__ inline void SortRadixMoreCore<ValT, IdxT, CountT, isDescend>::GetGlob
 
     AscendC::LocalTensor<uint32_t> blockExclusiveUb = blockUbFlagQue_.template AllocTensor<uint32_t>();
 
-    uint64_t exclusiveBinOffset = round * RADIX_SORT_NUM;
+    uint64_t exclusiveBinOffset = static_cast<uint64_t>(round) * RADIX_SORT_NUM;
     if constexpr (sizeof(CountT) == sizeof(uint32_t)) {
         AscendC::Duplicate(blockExclusiveUb, static_cast<uint32_t>(0), RADIX_SORT_NUM);
     } else {
         AscendC::Duplicate(blockExclusiveUb, static_cast<uint32_t>(0), RADIX_SORT_NUM * 2);
     }
-    for (uint32_t tileId = startTileId; tileId < tileCount_; tileId += activeCores_) {
+    for (uint64_t tileId = startTileId; tileId < static_cast<uint64_t>(tileCount_); tileId += activeCores_) {
         // tileOffset may exceed int32 range for large rows, so keep the address arithmetic in uint64.
-        uint64_t tileOffset = static_cast<uint64_t>(tileId) * numTileData_;
-        uint64_t remainTileDataNum = totalDataNum_ - tileOffset;
-        if (totalDataNum_ < tileOffset) {
+        uint64_t tileOffset = tileId * numTileData_;
+        if (static_cast<uint64_t>(totalDataNum_) <= tileOffset) {
             break;
         }
+        uint64_t remainTileDataNum = static_cast<uint64_t>(totalDataNum_) - tileOffset;
         uint32_t currTileSize = static_cast<uint32_t>(
             remainTileDataNum < static_cast<uint64_t>(numTileData_) ? remainTileDataNum : numTileData_);
         AscendC::LocalTensor<ValT> xLocal = inQueueX_.template AllocTensor<ValT>();
@@ -276,13 +276,13 @@ __aicore__ inline void SortRadixMoreCore<ValT, IdxT, CountT, isDescend>::Scatter
     AscendC::LocalTensor<uint16_t> blockHist, AscendC::LocalTensor<CountT> blockHistWithFlag,
     AscendC::GlobalTensor<CountT> allblockHistToGm, uint32_t tileId, uint32_t round)
 {
-    int64_t roundOffset = static_cast<int64_t>(round) * RADIX_SORT_NUM * tileCount_;
+    uint64_t roundOffset = static_cast<uint64_t>(round) * RADIX_SORT_NUM * tileCount_;
     __ubuf__ uint16_t* blockHistPtr = (__ubuf__ uint16_t*)blockHist.GetPhyAddr();
     __ubuf__ CountT* blockHistWithFlagPtr = (__ubuf__ CountT*)blockHistWithFlag.GetPhyAddr();
     asc_vf_call<EncodeHistVF<CountT>>((__ubuf__ uint16_t*)blockHistPtr, (__ubuf__ CountT*)blockHistWithFlagPtr);
     SyncEvent<AscendC::HardEvent::V_MTE3>();
     if (tileId < (tileCount_ - 1)) {
-        CopyUbToGm(allblockHistToGm, blockHistWithFlag, (uint64_t)roundOffset + RADIX_SORT_NUM * tileId,
+        CopyUbToGm(allblockHistToGm, blockHistWithFlag, roundOffset + static_cast<uint64_t>(RADIX_SORT_NUM) * tileId,
                    RADIX_SORT_NUM);
     }
     SyncEvent<AscendC::HardEvent::MTE3_V>();
@@ -294,7 +294,7 @@ __aicore__ inline void SortRadixMoreCore<ValT, IdxT, CountT, isDescend>::Lookbac
     AscendC::LocalTensor<CountT> nowTileHistBuffer, AscendC::GlobalTensor<CountT> allTileHistBuffer,
     AscendC::LocalTensor<uint32_t> ubFlagTensor, uint32_t tileId, uint32_t round)
 {
-    int64_t roundOffset = static_cast<int64_t>(round) * RADIX_SORT_NUM * tileCount_;
+    uint64_t roundOffset = static_cast<uint64_t>(round) * RADIX_SORT_NUM * tileCount_;
     __ubuf__ CountT* nowTileHistBufferPtr = (__ubuf__ CountT*)nowTileHistBuffer.GetPhyAddr();
 
     uint16_t repeatTime;
@@ -306,15 +306,15 @@ __aicore__ inline void SortRadixMoreCore<ValT, IdxT, CountT, isDescend>::Lookbac
 
     // Look back over prior tiles. Aggregate-ready tiles contribute their local histograms and keep scanning.
     // Prefix-ready tiles already include all earlier tiles, so add them and stop.
-    for (int i = tileId - 1; i >= 0; --i) {
+    for (int64_t i = static_cast<int64_t>(tileId) - 1; i >= 0; --i) {
         int mode = -1;
-        uint32_t histTileOffset = RADIX_SORT_NUM * i;
+        uint64_t histTileOffset = static_cast<uint64_t>(RADIX_SORT_NUM) * static_cast<uint64_t>(i);
         __ubuf__ uint32_t* ubFlagTensorPtr = (__ubuf__ uint32_t*)ubFlagTensor.GetPhyAddr();
         __ubuf__ CountT* tilePrevHistValuePtrCopy = nullptr;
         while (true) {
             // Poll until the previous tile publishes a full 256-bin aggregate-ready or prefix-ready state.
             AscendC::LocalTensor<CountT> xLocal = inQueueGlobalHist_.template AllocTensor<CountT>();
-            CopyGmToUb(allTileHistBuffer, xLocal, (uint64_t)roundOffset + histTileOffset, RADIX_SORT_NUM);
+            CopyGmToUb(allTileHistBuffer, xLocal, roundOffset + histTileOffset, RADIX_SORT_NUM);
             inQueueGlobalHist_.EnQue(xLocal);
             AscendC::LocalTensor<CountT> tilePrevHistValue = inQueueGlobalHist_.template DeQue<CountT>();
             __ubuf__ CountT* tilePrevHistValuePtr = (__ubuf__ CountT*)tilePrevHistValue.GetPhyAddr();
@@ -357,7 +357,7 @@ __aicore__ inline void SortRadixMoreCore<ValT, IdxT, CountT, isDescend>::SetPref
     AscendC::LocalTensor<CountT>& blockHistWithFlag, AscendC::GlobalTensor<CountT> blockHistToGm, uint32_t tileId,
     uint32_t round)
 {
-    int64_t roundOffset = static_cast<int64_t>(round) * RADIX_SORT_NUM * tileCount_;
+    uint64_t roundOffset = static_cast<uint64_t>(round) * RADIX_SORT_NUM * tileCount_;
     __ubuf__ CountT* histCumsumPtr = (__ubuf__ CountT*)blockHistWithFlag.GetPhyAddr();
     __ubuf__ CountT* histCumsumPtrCopy = histCumsumPtr;
 
@@ -370,7 +370,8 @@ __aicore__ inline void SortRadixMoreCore<ValT, IdxT, CountT, isDescend>::SetPref
     asc_vf_call<SetPrefixReadyVF<CountT>>((__ubuf__ CountT*)histCumsumPtr, (__ubuf__ CountT*)histCumsumPtrCopy,
                                           repeatTime);
     SyncEvent<AscendC::HardEvent::V_MTE3>();
-    CopyUbToGm(blockHistToGm, blockHistWithFlag, (uint64_t)roundOffset + RADIX_SORT_NUM * tileId, RADIX_SORT_NUM);
+    CopyUbToGm(blockHistToGm, blockHistWithFlag, roundOffset + static_cast<uint64_t>(RADIX_SORT_NUM) * tileId,
+               RADIX_SORT_NUM);
     SyncEvent<AscendC::HardEvent::MTE3_V>();
 }
 
@@ -403,13 +404,14 @@ __aicore__ inline void SortRadixMoreCore<ValT, IdxT, CountT, isDescend>::Compute
     }
     uint32_t startId = blockIdx_ % activeCores_;
 
-    for (uint32_t tileId = startId; tileId < tileCount_; tileId += activeCores_) {
-        uint64_t tileOffset = static_cast<uint64_t>(tileId) * numTileData_;
-        uint64_t tileDataStart = static_cast<uint64_t>(tileId) * numTileData_;
-        uint64_t remainTileDataNum = totalDataNum_ - tileDataStart;
-        if (totalDataNum_ < tileDataStart) {
+    for (uint64_t tileId = startId; tileId < static_cast<uint64_t>(tileCount_); tileId += activeCores_) {
+        const uint32_t tileId32 = static_cast<uint32_t>(tileId);
+        uint64_t tileOffset = tileId * numTileData_;
+        uint64_t tileDataStart = tileOffset;
+        if (static_cast<uint64_t>(totalDataNum_) <= tileDataStart) {
             break;
         }
+        uint64_t remainTileDataNum = static_cast<uint64_t>(totalDataNum_) - tileDataStart;
         uint32_t currTileSize = static_cast<uint32_t>(
             remainTileDataNum < static_cast<uint64_t>(numTileData_) ? remainTileDataNum : numTileData_);
         AscendC::LocalTensor<ValT> xLocal = inQueueX_.template AllocTensor<ValT>();
@@ -423,7 +425,7 @@ __aicore__ inline void SortRadixMoreCore<ValT, IdxT, CountT, isDescend>::Compute
         AscendC::LocalTensor<uint8_t> inputX8Ub = inputB8Que_.template AllocTensor<uint8_t>();
         AscendC::LocalTensor<uint16_t> blockExclusiveUb = blockExclusiveInQue_.template AllocTensor<uint16_t>();
         AscendC::LocalTensor<uint16_t> blockHistUb = blockHistInQue_.template AllocTensor<uint16_t>();
-        LoadTilePreComputeData(inputX8Ub, blockExclusiveUb, blockHistUb, tileId, currTileSize);
+        LoadTilePreComputeData(inputX8Ub, blockExclusiveUb, blockHistUb, tileId32, currTileSize);
         blockHistInQue_.EnQue(blockHistUb);
         blockExclusiveInQue_.EnQue(blockExclusiveUb);
         inputB8Que_.template EnQue<AscendC::QuePosition::VECIN, AscendC::QuePosition::VECCALC>(inputX8Ub);
@@ -431,7 +433,7 @@ __aicore__ inline void SortRadixMoreCore<ValT, IdxT, CountT, isDescend>::Compute
         blockHistUb = blockHistInQue_.template DeQue<uint16_t>();
 
         AscendC::LocalTensor<CountT> blockHistFlagUb = blockHistFlagUbQue_.template AllocTensor<CountT>();
-        ScatterBlockHist2Global(blockHistUb, blockHistFlagUb, globalHistGmWk_, tileId, round);
+        ScatterBlockHist2Global(blockHistUb, blockHistFlagUb, globalHistGmWk_, tileId32, round);
 
         AscendC::LocalTensor<uint8_t> shareTmpBuffer = tmpUb_.template Get<uint8_t>();
         AscendC::LocalTensor<uint32_t> sortedValueIndexLocal = outIdxQueue_.template AllocTensor<uint32_t>();
@@ -443,11 +445,11 @@ __aicore__ inline void SortRadixMoreCore<ValT, IdxT, CountT, isDescend>::Compute
         inputB8Que_.FreeTensor(inputX8Ub);
         AscendC::LocalTensor<uint32_t> ubFlagTensor = blockUbFlagQue_.template AllocTensor<uint32_t>();
         if (tileId > 0) {
-            LookbackGlobal(blockHistFlagUb, globalHistGmWk_, ubFlagTensor, tileId, round);
+            LookbackGlobal(blockHistFlagUb, globalHistGmWk_, ubFlagTensor, tileId32, round);
         }
         blockUbFlagQue_.FreeTensor(ubFlagTensor);
-        if (tileId < (tileCount_ - 1)) {
-            SetPrefixReadyMask(blockHistFlagUb, globalHistGmWk_, tileId, round);
+        if (tileId < (static_cast<uint64_t>(tileCount_) - 1)) {
+            SetPrefixReadyMask(blockHistFlagUb, globalHistGmWk_, tileId32, round);
         }
         AscendC::LocalTensor<uint32_t> xIndexLocal;
         if (round != 0) {
@@ -609,7 +611,7 @@ __aicore__ inline void SortRadixMoreCore<ValT, IdxT, CountT, isDescend>::Scatter
     AscendC::LocalTensor<CountT> blockHistFlag, AscendC::LocalTensor<uint16_t> blockHist, uint32_t round,
     CountT tileDataStart, uint32_t cureTileSize)
 {
-    uint64_t exclRoundOffset = round * RADIX_SORT_NUM;
+    uint64_t exclRoundOffset = static_cast<uint64_t>(round) * RADIX_SORT_NUM;
     if (round == 0) {
         asc_vf_call<CopyOutGm<ValT, CountT, uint32_t, false>>(
             dim3(THREAD_DIM_NUM), tileDataStart, cureTileSize, 0, exclRoundOffset,
@@ -652,7 +654,7 @@ __aicore__ inline void SortRadixMoreCore<ValT, IdxT, CountT, isDescend>::Scatter
     AscendC::LocalTensor<CountT> blockHistFlag, AscendC::LocalTensor<uint16_t> blockHist, uint32_t round,
     CountT tileDataStart, uint32_t cureTileSize)
 {
-    uint64_t exclRoundOffset = round * RADIX_SORT_NUM;
+    uint64_t exclRoundOffset = static_cast<uint64_t>(round) * RADIX_SORT_NUM;
 
     if (round == 0) {
         asc_vf_call<CopyOutGm<ValT, CountT, IdxT, false>>(
@@ -688,7 +690,7 @@ __aicore__ inline void SortRadixMoreCore<ValT, IdxT, CountT, isDescend>::Scatter
     if constexpr (sizeof(ValT) == sizeof(int8_t)) {
         // int8 has only one radix pass, always scatter as output dtype
 
-        uint64_t exclRoundOffset = round * RADIX_SORT_NUM;
+        uint64_t exclRoundOffset = static_cast<uint64_t>(round) * RADIX_SORT_NUM;
         AscendC::GlobalTensor<IdxT> outIdxT2 = (idxDbGm_.Alternate()).template ReinterpretCast<IdxT>();
         asc_vf_call<CopyOutGm<ValT, CountT, IdxT, false>>(
             dim3(THREAD_DIM_NUM), tileDataStart, cureTileSize, 0, exclRoundOffset,

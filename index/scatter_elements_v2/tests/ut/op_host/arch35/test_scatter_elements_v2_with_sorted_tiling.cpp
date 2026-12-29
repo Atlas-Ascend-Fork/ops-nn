@@ -101,6 +101,7 @@ struct WithSortedTilingResult {
     uint64_t indicesStride[2] = {};
     uint64_t keySize = 0;
     uint64_t permSize = 0;
+    int32_t countMode = -1;
     int32_t shapeMode = -1;
     int32_t dimNormalized = -1;
     uint32_t sortUsedCoreNum = 0;
@@ -269,6 +270,7 @@ static void RunWithSortedTilingCase(ge::DataType inputDtype, ge::DataType indice
         // int32 字段：位于 8 字节槽的高/低 32 位。
         // slot38(bytes 304-311)=p32[76](low=countMode)|p32[77](high=shapeMode)
         // slot39(bytes 312-319)=p32[78](low=dimNormalized)|p32[79](high=sortUsedCoreNum)
+        result.countMode = static_cast<int32_t>(p32[76]);
         result.shapeMode = p32[77];
         result.dimNormalized = static_cast<int32_t>(p32[78]);
         result.sortUsedCoreNum = p32[79];
@@ -856,6 +858,73 @@ TEST_F(ScatterElementsV2WithSortedTiling, test_with_sorted_fp32_dim1_index64)
     EXPECT_EQ(r.status, ge::GRAPH_SUCCESS);
     EXPECT_EQ(r.tilingKey, 2001100UL); // IDX64 -> 千位+1
     EXPECT_EQ(r.shapeMode, 1);
+}
+
+// 边界回归：校验 IsInt32Safe 在 2^30-1 / 2^30 切换 countMode/permSize，且 2^30-7 与 2^32-1 不触发 uint32 溢出
+TEST_F(ScatterElementsV2WithSortedTiling, test_with_sorted_uint32_overflow_and_int32_safe_boundaries)
+{
+    gert::StorageShape dataShape = {{100000}, {100000}};
+
+    // 1) N = 2^30 - 7 & 2^30 - 1：仍处于 30 位 VALUE_MASK 安全范围内（countMode=0, permSize=4），走多核路径
+    for (int64_t n : {(1LL << 30) - 7, (1LL << 30) - 1}) {
+        SCOPED_TRACE(n);
+        gert::StorageShape idxShape = {{n}, {n}};
+        WithSortedTilingResult r;
+        RunWithSortedTilingCase(ge::DT_FLOAT, ge::DT_INT32, ge::DT_FLOAT, dataShape, idxShape, idxShape, 0, "add", 1,
+                                r);
+        ASSERT_EQ(r.status, ge::GRAPH_SUCCESS);
+        EXPECT_EQ(r.tilingKey, 2000100UL);
+        EXPECT_EQ(r.countMode, 0);
+        EXPECT_EQ(r.permSize, 4UL);
+        EXPECT_EQ(r.keySize, 4UL);
+        EXPECT_EQ(r.isSingleCore, 0U);
+        EXPECT_GT(r.tileCount, 1U);
+        EXPECT_GT(r.wsLinearIdxOff, (1ULL << 33));
+        EXPECT_LT(r.wsLinearIdxOff, r.wsSortedOff);
+        EXPECT_LT(r.wsSortedOff, r.wsPermOff);
+        EXPECT_LT(r.wsPermOff, r.wsSrcPosOff);
+    }
+
+    // 2) N = 2^30：超出 30 位 VALUE_MASK（0x3FFFFFFF），必须切换为 64 位计数（countMode=1, permSize=8）
+    {
+        constexpr int64_t n = 1LL << 30;
+        gert::StorageShape idxShape = {{n}, {n}};
+        WithSortedTilingResult r;
+        RunWithSortedTilingCase(ge::DT_FLOAT, ge::DT_INT32, ge::DT_FLOAT, dataShape, idxShape, idxShape, 0, "add", 1,
+                                r);
+        ASSERT_EQ(r.status, ge::GRAPH_SUCCESS);
+        EXPECT_EQ(r.tilingKey, 2000100UL);
+        EXPECT_EQ(r.countMode, 1);
+        EXPECT_EQ(r.permSize, 8UL);
+        EXPECT_EQ(r.keySize, 4UL);
+        EXPECT_EQ(r.isSingleCore, 0U);
+        EXPECT_GT(r.tileCount, 1U);
+        EXPECT_GT(r.wsLinearIdxOff, (1ULL << 33));
+        EXPECT_LT(r.wsLinearIdxOff, r.wsSortedOff);
+        EXPECT_LT(r.wsSortedOff, r.wsPermOff);
+        EXPECT_LT(r.wsPermOff, r.wsSrcPosOff);
+    }
+
+    // 3) N = 2^32 - 1：原 TrySingleCore + GetSortMaxMinTmpSize 会因 uint32 回绕误判 isSingleCore=1，必须走多核
+    {
+        constexpr int64_t n = (1LL << 32) - 1;
+        gert::StorageShape idxShape = {{n}, {n}};
+        WithSortedTilingResult r;
+        RunWithSortedTilingCase(ge::DT_FLOAT, ge::DT_INT64, ge::DT_FLOAT, dataShape, idxShape, idxShape, 0, "add", 1,
+                                r);
+        ASSERT_EQ(r.status, ge::GRAPH_SUCCESS);
+        EXPECT_EQ(r.tilingKey, 2011100UL);
+        EXPECT_EQ(r.countMode, 1);
+        EXPECT_EQ(r.permSize, 8UL);
+        EXPECT_EQ(r.keySize, 8UL);
+        EXPECT_EQ(r.isSingleCore, 0U);
+        EXPECT_GT(r.tileCount, 1U);
+        EXPECT_GT(r.wsLinearIdxOff, (1ULL << 36));
+        EXPECT_LT(r.wsLinearIdxOff, r.wsSortedOff);
+        EXPECT_LT(r.wsSortedOff, r.wsPermOff);
+        EXPECT_LT(r.wsPermOff, r.wsSrcPosOff);
+        EXPECT_GT(r.workspaceSize, r.wsSrcPosOff + static_cast<uint64_t>(n) * r.keySize);
+    }
 }
 
 // ============================================================
