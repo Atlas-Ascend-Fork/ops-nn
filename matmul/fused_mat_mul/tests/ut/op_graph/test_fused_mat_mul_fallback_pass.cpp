@@ -23,17 +23,11 @@ extern "C" {
 #include "exe_graph/runtime/kernel_run_context.h"
 }
 
+#include "op_graph/fallback_common_2stages_nn.h"
+#ifdef CANN_OPS_OPB_ASYN_EXEC_ACLNN
+#undef CANN_OPS_OPB_ASYN_EXEC_ACLNN
+#endif
 #define CANN_OPS_OPB_ASYN_EXEC_ACLNN(ctx, aclnnApi, ...) GRAPH_SUCCESS
-
-struct OpApiParams {
-    struct ConvertedParam {
-        void* pointer;
-        void (*deleter)(void*);
-    };
-    int (*op_api_func)(void*, uint64_t, void*, void*);
-    void* executor;
-    std::vector<ConvertedParam> converted_params;
-};
 
 #include "../../../op_graph/fused_mat_mul_fallback.cpp"
 #include "compute_node_info_faker.h"
