@@ -282,7 +282,7 @@ static double GetBalanceRateWithTail(const MatMulV3Args& args, NpuArch npuArch, 
                                      uint64_t baseN)
 {
     // 考虑尾轮优化负载均衡率，仅针对cubebound场景生效
-    uint64_t batch = IsMatMulTiling(args, npuArch) ? 1UL : args.batchInfo->batchA;
+    uint64_t batch = IsMatMulTiling(args, npuArch) ? 1UL : args.batchInfo->batchC;
     uint64_t mCnt = MathUtil::CeilDivision(args.mValue, baseM);
     uint64_t nCnt = MathUtil::CeilDivision(args.nValue, baseN);
     uint64_t totalRound = batch * mCnt * nCnt;
@@ -507,7 +507,7 @@ bool MatMulV3TilingHelper::CheckBatchedFullLoadBenefit(const MatmulV3CompileInfo
         return false;
     }
     const double computePower = GetCoreFreq(platformInfo) * NUM_EIGHT * compileInfo.aicNum;
-    const double cubeBoundEdge = GetCubeBoundEdge(compileInfo, args, args.batchInfo->batchA, hbmBW, l2BW,
+    const double cubeBoundEdge = GetCubeBoundEdge(compileInfo, args, args.batchInfo->batchC, hbmBW, l2BW,
                                                   computePower) *
                                  GetCubeBoundRatio(compileInfo);
     // A、B 每个 batch 各读一次，读量等效为 ASW 的 baseM=M、baseN=N。
@@ -824,7 +824,7 @@ void MatMulV3TilingHelper::GetRebalanceBlock(const MatmulV3CompileInfo& compileI
                                      compileInfo.l0CSize :
                                      std::min(compileInfo.l0CSize, compileInfo.ubSize * GetAivToAicRatio(compileInfo));
 
-    uint64_t batchNum = IsMatMulTiling(args, compileInfo.npuArch) ? 1UL : args.batchInfo->batchA;
+    uint64_t batchNum = IsMatMulTiling(args, compileInfo.npuArch) ? 1UL : args.batchInfo->batchC;
     runInfo.cubeBoundEdge = GetCubeBoundEdge(compileInfo, args, batchNum, hbmBW, l2BW, computePower);
     uint64_t baseMBest = std::min(ops::CeilAlign(args.mValue, BASIC_BLOCK_SIZE_16), BASIC_BLOCK_SIZE_256);
     uint64_t baseNBest = std::max(
