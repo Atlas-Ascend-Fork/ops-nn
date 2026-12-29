@@ -25,7 +25,7 @@
 
 ## Function
 
-- Description: Returns the median of all elements after ignoring NaN values.
+- Description: Returns the median of all non-NaN elements. When their count is even, returns the smaller of the two middle values after sorting.
 
 - Example:
 

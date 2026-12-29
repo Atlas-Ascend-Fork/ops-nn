@@ -170,7 +170,7 @@ aclnnStatus aclnnInplaceQuantScatterV2(
       <td>-</td>
     </tr>
     <tr>
-      <td>workspaceSize</td>
+      <td>workspaceSize (uint64_t*)</td>
       <td>Output</td>
       <td>Size of the workspace to be allocated on the Device.</td>
       <td>-</td>
@@ -180,7 +180,7 @@ aclnnStatus aclnnInplaceQuantScatterV2(
       <td>-</td>
     </tr>
     <tr>
-      <td>executor</td>
+      <td>executor (aclOpExecutor**)</td>
       <td>Output</td>
       <td>Returns the op executor, which contains the operator computation flow.</td>
       <td>-</td>

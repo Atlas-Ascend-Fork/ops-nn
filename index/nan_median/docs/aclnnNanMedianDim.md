@@ -128,7 +128,7 @@
       <tr>
         <td>self</td>
         <td>输入</td>
-        <td></td>
+        <td>待沿指定维度计算中位数的输入Tensor。</td>
         <td>-</td>
         <td>FLOAT、FLOAT16、UINT8、INT8、INT16、INT32、INT64、BFLOAT16。</td>
         <td>ND</td>

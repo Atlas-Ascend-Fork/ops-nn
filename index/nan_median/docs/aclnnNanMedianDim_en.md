@@ -125,7 +125,7 @@
       <tr>
         <td>self</td>
         <td>Input</td>
-        <td></td>
+        <td>Input tensor whose median is computed along the specified dimension.</td>
         <td>-</td>
         <td>FLOAT, FLOAT16, UINT8, INT8, INT16, INT32, INT64, BFLOAT16</td>
         <td>ND</td>
