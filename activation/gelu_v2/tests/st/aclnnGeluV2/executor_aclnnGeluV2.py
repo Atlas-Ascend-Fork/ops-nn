@@ -10,22 +10,19 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------
 import torch
-import onnx
-import onnxruntime
 from atk.configs.dataset_config import InputDataset
 from atk.configs.results_config import TaskResult
 from atk.tasks.api_execute import register
 from atk.tasks.api_execute.base_api import BaseApi
 
 
-@register("onnx_gelu_v2")
-class OnnxGeluV2(BaseApi):
+@register("gelu_v2")
+class GeluV2(BaseApi):
     def __init__(self, task_result: TaskResult):
-        super(OnnxGeluV2, self).__init__(task_result)
+        super(GeluV2, self).__init__(task_result)
         self.session = None
 
     def __call__(self, input_data: InputDataset, with_output: bool = False):
-
         x = input_data.kwargs["x"]
         approximate = input_data.kwargs["approximate"]
 

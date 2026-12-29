@@ -11,25 +11,19 @@
 # ----------------------------------------------------------------------------
 
 import torch
-import tensorflow as tf
-import numpy as np
 from atk.configs.dataset_config import InputDataset
 from atk.tasks.api_execute import register
 from atk.tasks.api_execute.base_api import BaseApi
 from atk.tasks.api_execute.aclnn_base_api import AclnnBaseApi
 from atk.configs.results_config import TaskResult
-from atk.tasks.dataset.base_dataset import OpsDataset
-
 
 
 @register("ascend_scatter_add")
 class ScatterAdd(BaseApi):
-
     def __init__(self, task_result: TaskResult):
         super(ScatterAdd, self).__init__(task_result)
 
     def __call__(self, input_data: InputDataset, with_output: bool = False):
-
         varRef = input_data.kwargs["varRef"]
         indices = input_data.kwargs["indices"]
         updates = input_data.kwargs["updates"]
@@ -48,25 +42,19 @@ class ScatterAdd(BaseApi):
             updates_new = updates_new.to(torch.float32)
             out = varRef.index_add(0, indices_new, updates_new).to(torch.bfloat16)
             return out
-        else :
+        else:
             varRef_np = varRef.cpu().numpy()
             indices_np = indices_new.cpu().numpy()
             updates_np = updates_new.cpu().numpy()
             for i, index in enumerate(indices_np):
                 varRef_np[index] += updates_np[i]
             return torch.from_numpy(varRef_np)
-           
 
-    
+
 @register("pyaclnn_scatter_add")
 class ScatterNdUpdatePyaclnn(AclnnBaseApi):
-
-    def init_by_input_data(self, input_data): 
-
+    def init_by_input_data(self, input_data):
         input_args, output_packages = super().init_by_input_data(input_data)
         input_args.pop()
         output_packages[:] = [input_args[0]]
         return input_args, output_packages
-
-
-

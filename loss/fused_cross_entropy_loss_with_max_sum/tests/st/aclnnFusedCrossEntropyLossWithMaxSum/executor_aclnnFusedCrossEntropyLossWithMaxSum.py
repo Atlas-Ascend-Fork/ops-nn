@@ -9,14 +9,12 @@
 # INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------
-import tensorflow as tf
 import torch
 from atk.configs.dataset_config import InputDataset
 from atk.configs.results_config import TaskResult
 from atk.tasks.api_execute import register
 from atk.tasks.api_execute.base_api import BaseApi
 from atk.tasks.dataset.base_dataset import OpsDataset
-import logging
 
 
 @register("ascend_method_fused_cross_entropy_loss_with_max_sum")
@@ -26,13 +24,15 @@ class MethodTFgather(BaseApi):
         OpsDataset.seed_everything()
         self.change_flag = None
 
-    def matmul_celoss_part2(self, vocab_parallel_logits, logits_max, sum_exp_logits, predicted_logits):
+    def matmul_celoss_part2(
+        self, vocab_parallel_logits, logits_max, sum_exp_logits, predicted_logits
+    ):
         vocab_parallel_logits = vocab_parallel_logits.to(torch.float32)
-        logits_sub = vocab_parallel_logits -logits_max.unsqueeze(dim = -1)
+        logits_sub = vocab_parallel_logits - logits_max.unsqueeze(dim=-1)
         exp_logits = torch.exp(logits_sub)
         loss = torch.log(sum_exp_logits) - predicted_logits
 
-        exp_logits.div_(sum_exp_logits.unsqueeze(dim = -1))
+        exp_logits.div_(sum_exp_logits.unsqueeze(dim=-1))
 
         return loss, exp_logits
 
@@ -42,4 +42,6 @@ class MethodTFgather(BaseApi):
         sum_exp_logits = input_data.kwargs["sum_exp_logits"]
         predicted_logits = input_data.kwargs["predicted_logits"]
 
-        return self.matmul_celoss_part2(vocab_parallel_logits, logits_max, sum_exp_logits, predicted_logits)
+        return self.matmul_celoss_part2(
+            vocab_parallel_logits, logits_max, sum_exp_logits, predicted_logits
+        )
