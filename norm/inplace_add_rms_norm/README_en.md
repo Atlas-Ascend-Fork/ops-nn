@@ -112,6 +112,9 @@ English | [简体中文](./README.md)
 - Empty `tensors`:
   - When the operator is invoked through the operator IR (graph mode), `rstd` must not be an empty `tensor`; otherwise the operator fails to execute. On <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term>, the operator can execute when the normalization dimension is 0 and all the other dimensions are greater than 0, and each element of `rstd` is NaN.
   - When the operator is invoked through the aclnn interface, the behavior differs from that in graph mode. Refer to the constraints in the [aclnnInplaceAddRmsNorm](docs/aclnnInplaceAddRmsNorm_en.md) interface document.
+- Non-contiguous `tensors`:
+  - When the operator is invoked through the operator IR (graph mode) or directly at the kernel level, all inputs and outputs are processed in contiguous ND memory layout. Non-contiguous tensor views such as transposed or sliced tensors are not supported directly and must be converted to contiguous tensors by the caller first.
+  - For non-contiguous tensor support when invoked through the aclnn interface, refer to the parameter description in the [aclnnInplaceAddRmsNorm](docs/aclnnInplaceAddRmsNorm_en.md) interface document.
 
 ## Invocation Description
 

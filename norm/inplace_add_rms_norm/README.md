@@ -110,6 +110,9 @@
 - 空`Tensor`：
   - 通过算子IR调用时（图模式），`rstd`不能为空`Tensor`，否则算子执行失败。<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>上，归一化维为0且其余维度均大于0时可以执行，此时`rstd`各元素为NaN。
   - 通过aclnn接口调用时的行为与图模式不同，见[aclnnInplaceAddRmsNorm](docs/aclnnInplaceAddRmsNorm.md)接口文档的约束说明。
+- 非连续`Tensor`：
+  - 通过算子IR调用（图模式）或直接调用Kernel时，所有输入与输出均按连续ND存储布局处理，不支持直接传入转置、切片等非连续`Tensor`视图，调用方需先转换为连续`Tensor`。
+  - 通过aclnn接口调用时对非连续`Tensor`的支持情况，见[aclnnInplaceAddRmsNorm](docs/aclnnInplaceAddRmsNorm.md)接口文档的参数说明。
 
 ## 调用说明
 
