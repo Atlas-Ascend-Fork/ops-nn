@@ -12,7 +12,6 @@
 #include "matmul_emu_split_weight_tiling_key.h"
 #include "error_util.h"
 #include "matmul/common/op_host/math_util_nn.h"
-#include <cmath>
 #include <vector>
 #include "op_common/op_host/util/op_const_def.h"
 
@@ -100,7 +99,7 @@ ge::graphStatus MatmulEmuSplitWeightTiling::ExtractAttrs()
     OP_TILING_CHECK(attrs == nullptr, CUBE_INNER_ERR_REPORT(context_->GetNodeName(), "attrs is null"),
                     return ge::GRAPH_FAILED);
 
-    const int32_t* yDtypePtr = attrs->GetAttrPointer<int32_t>(INDEX_ATTR_Y_DTYPE);
+    const int64_t* yDtypePtr = attrs->GetAttrPointer<int64_t>(INDEX_ATTR_Y_DTYPE);
     yDtype_ = (yDtypePtr != nullptr) ? *yDtypePtr : Y_DTYPE_FP32;
 
     const float* scalePtr = attrs->GetAttrPointer<float>(INDEX_ATTR_W_LOW_SCALE);
@@ -204,10 +203,10 @@ ge::graphStatus MatmulEmuSplitWeightTiling::ValidateShape() const
 ge::graphStatus MatmulEmuSplitWeightTiling::ValidateAttrs() const
 {
     OP_TILING_CHECK(yDtype_ != Y_DTYPE_FP32,
-                    CUBE_INNER_ERR_REPORT(context_->GetNodeName(), "y_dtype only supports 0 (FP32), got %d", yDtype_),
+                    CUBE_INNER_ERR_REPORT(context_->GetNodeName(), "y_dtype only supports 0 (FP32), got %ld", yDtype_),
                     return ge::GRAPH_FAILED);
     OP_TILING_CHECK(
-        std::fabs(scale_ - EXPECTED_SCALE) > 1e-7f,
+        scale_ != EXPECTED_SCALE,
         CUBE_INNER_ERR_REPORT(context_->GetNodeName(), "w_low_scale only supports 1/256 (0.00390625), got %f", scale_),
         return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;

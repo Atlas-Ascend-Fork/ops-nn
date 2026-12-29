@@ -10,6 +10,7 @@
 #include <iostream>
 #include <string>
 #include <gtest/gtest.h>
+#include <limits>
 #include "log/log.h"
 #include "ut_op_common.h"
 #include "../../../op_host/op_tiling/arch35/matmul_emu_split_weight_compile_info.h"
@@ -45,7 +46,7 @@ struct MatmulEmuSplitWeightTilingDataParam {
     float wLowScale{0.00390625f};
     bool transX{false};
     bool transW{false};
-    int32_t yDtype{0};
+    int64_t yDtype{0};
 
     // expect
     ge::graphStatus expect_status{ge::GRAPH_SUCCESS};
@@ -883,6 +884,34 @@ static MatmulEmuSplitWeightTilingDataParam tiling_cases[] = {
      64,
      256,
      32},
+    // 36: Int属性按int64存储, y_dtype=2^32时低32位为0, 不能被当作FP32放行
+    {"dav3510_invalid_ydtype_high32_fail",
+     COMPILE_INFO_DAV_3510,
+     {{128, 256}, {128, 256}},
+     {{256, 128}, {256, 128}},
+     {{256, 128}, {256, 128}},
+     {{128, 128}, {128, 128}},
+     ge::DT_BF16,
+     ge::DT_FLOAT,
+     0.00390625f,
+     false,
+     false,
+     0x100000000LL,
+     ge::GRAPH_FAILED},
+    // 37: w_low_scale为NaN时fabs比较恒为false, 精确比较!=应判为不等并报错
+    {"dav3510_invalid_scale_nan_fail",
+     COMPILE_INFO_DAV_3510,
+     {{128, 256}, {128, 256}},
+     {{256, 128}, {256, 128}},
+     {{256, 128}, {256, 128}},
+     {{128, 128}, {128, 128}},
+     ge::DT_BF16,
+     ge::DT_FLOAT,
+     std::numeric_limits<float>::quiet_NaN(),
+     false,
+     false,
+     0,
+     ge::GRAPH_FAILED},
 };
 
 INSTANTIATE_TEST_SUITE_P(MatmulEmuSplitWeightTilingCases, TilingMatmulEmuSplitWeight, testing::ValuesIn(tiling_cases));
