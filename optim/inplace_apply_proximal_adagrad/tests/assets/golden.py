@@ -154,6 +154,76 @@ def _fp32_to_bf16_void(arr):
     return bf16.reshape(f32.shape).view(np.void)
 
 
+def _as_numpy(x):
+    """e2e 通路传入的框架原生对象 (tf.Tensor/ResourceVariable 等) 归一为 numpy。
+
+    golden 主体假定 numpy 入参 (var.size / astype / view); e2e 通路按框架对象
+    直调, 经 .numpy() 归一后进入既有路径, numpy 入参原样返回。
+    """
+    if isinstance(x, np.ndarray):
+        return x
+    np_fn = getattr(x, "numpy", None)
+    if callable(np_fn):
+        return np.asarray(np_fn())
+    return x
+
+
+def _bf16_wire_to_void(arr):
+    """任意 BF16 承载 → V2 void 位型, 仅按位 view/bitcast, 不依赖 astype 与 __array__ 协议。
+
+    覆盖服务端可能传入的形态: tf.Tensor (executor _to_vendor_tensor 对 provider "tf"
+    经 tf.convert_to_tensor 注入, 部分 TF/numpy 组合下 bf16 的 __array__ 协议产物不可
+    识别, 与 ttk remote executor._tf_bf16_wire 同款做法改走 bitcast)、torch.Tensor、
+    ml_dtypes/TF 自带 vendored bfloat16 numpy (TF<2.13 与 ml_dtypes 同名异型, 无注册
+    互转 cast, astype 必抛)、V2 void。非 BF16 输入原样返回。
+    """
+    try:
+        import torch
+
+        if isinstance(arr, torch.Tensor):
+            if arr.dtype == torch.bfloat16:
+                bits = np.asarray(
+                    arr.detach().contiguous().view(torch.int16).cpu().numpy()
+                )
+                return bits.view(np.uint16).reshape(arr.shape).view(np.void)
+            return arr
+    except ImportError:
+        pass
+    try:
+        import tensorflow as tf
+
+        if tf.is_tensor(arr):
+            if arr.dtype == tf.bfloat16:
+                bits = np.asarray(tf.bitcast(arr, tf.int16).numpy())
+                return bits.view(np.uint16).reshape(tuple(arr.shape)).view(np.void)
+            return np.asarray(arr)
+    except ImportError:
+        pass
+    a = np.asarray(arr)
+    if a.dtype.kind == "V" and a.dtype.itemsize == 2:
+        return a
+    if a.dtype.name in ("bfloat16", "bf16"):
+        return np.ascontiguousarray(a).reshape(a.shape).view(np.uint16).view(np.void)
+    return a
+
+
+def _void2_to_native_bf16(arr):
+    """V2 void 位型 → ml_dtypes bfloat16 (native dtype 履约输出契约)。
+
+    remote 三方输出经服务端 _to_numpy_pair 按数组自身 dtype 名打包: V2 的名字是
+    "void16", 客户端不会按 bfloat16 重铸, 比对器 promote_types(float32, void) 必抛;
+    ml_dtypes 名为 "bfloat16", wire 走 int16 位 + "bfloat16" 声明, 客户端正确重铸。
+    """
+    try:
+        import ml_dtypes
+    except ImportError:
+        return arr
+    a = np.asarray(arr)
+    if a.dtype.kind == "V" and a.dtype.itemsize == 2:
+        return a.view(np.uint16).reshape(a.shape).view(ml_dtypes.bfloat16)
+    return arr
+
+
 def _cast_back(var_out, accum_out, out_np_dtype):
     """将计算结果按就近取偶 (round-to-nearest-even) 转换为 out_np_dtype。
 
@@ -263,6 +333,13 @@ class InplaceApplyProximalAdagradTestSpec:
         """
         import torch
 
+        var = _as_numpy(var)
+        accum = _as_numpy(accum)
+        lr = _as_numpy(lr)
+        l1 = _as_numpy(l1)
+        l2 = _as_numpy(l2)
+        grad = _as_numpy(grad)
+
         if var.size == 0:
             return [var.copy(), accum.copy()]
 
@@ -321,8 +398,18 @@ class InplaceApplyProximalAdagradTestSpec:
             self.use_locking = use_locking
 
         def __call__(self, var, accum, lr, l1, l2, grad, **kwargs):
-            """Args: 6 个 numpy/torch Tensor (原始 dtype)。Returns: [var_out, accum_out]。"""
+            """Args: 6 个 numpy/torch/TF Tensor (原始 dtype)。Returns: [var_out, accum_out]。"""
             import tensorflow as tf
+
+            # BF16 输入先归一到 V2 void 位型 (bitcast/view, 不走 __array__ 协议与
+            # astype), 其后 V2 分支全为纯 numpy, 承载形态差异不影响结果;
+            # 非 BF16 输入原样透传。
+            var = _bf16_wire_to_void(var)
+            accum = _bf16_wire_to_void(accum)
+            lr = _bf16_wire_to_void(lr)
+            l1 = _bf16_wire_to_void(l1)
+            l2 = _bf16_wire_to_void(l2)
+            grad = _bf16_wire_to_void(grad)
 
             tf_dtype = _resolve_tf_dtype(var)
             lr_scalar = np.asarray(lr).reshape(())
@@ -354,16 +441,26 @@ class InplaceApplyProximalAdagradTestSpec:
             )
             out_np_dtype = _resolve_out_numpy_dtype(var)
             var_out, accum_out = _cast_back(var_out, accum_out, out_np_dtype)
+            if np.dtype(out_np_dtype).kind == "V":
+                # remote 三方输出以 native bf16 (ml_dtypes) 承载: V2 的 wire 名是
+                # "void16", 客户端不会按 bf16 重铸且比对器 promote 到浮点必抛。
+                var_out = _void2_to_native_bf16(var_out)
+                accum_out = _void2_to_native_bf16(accum_out)
             return [var_out, accum_out]
 
     # ThirdPartyImpl 为 TF 实现（tf.raw_ops.ResourceApplyProximalAdagrad）；
     # fp16/bf16 走 fp32 桥接后回写。三方比对仅注册竞品框架键 "tf"。
     third_party = {"tf": ThirdPartyImpl}
 
+    # 精度等级对齐 REQUIREMENTS.md 精度要求 (L0 常规算子, 双标杆 Ratio)。
+    # fp32 小值域 atol 取 1e-6 (fp32 ULP 量级, 同族 apply_adagrad 抵消近零口径):
+    # 近零位为减法抵消产物, 双边 fp32 固有舍入 ~1e-8 量级, cross_check 缺省 2^-30
+    # 下计数比按阈值穿越抖动; 超出 1e-6 的近零绝对误差按精度异常排查, 大值域
+    # 比值判据不变。
     tolerance = {
-        "bfloat16": {"standard": "cross_check", "level": "L1"},
-        "float16": {"standard": "cross_check", "level": "L1"},
-        "float32": {"standard": "cross_check", "level": "L1"},
+        "bfloat16": {"standard": "cross_check", "level": "L0"},
+        "float16": {"standard": "cross_check", "level": "L0"},
+        "float32": {"standard": "cross_check", "level": "L0", "small_value_atol": 1e-6},
     }
 
 
@@ -378,8 +475,9 @@ class InplaceApplyProximalAdagradTfSpec:
     # 与 kernel TestSpec 共用同一 TF third_party 实现: fp16/bf16 走 fp32 桥接
     # (TF CPU 无 half/bf16 kernel), 字符串形式会绕过该桥接。
     third_party = {"tf": InplaceApplyProximalAdagradTestSpec.ThirdPartyImpl}
+    # 与 TestSpec 同源: 精度等级 L0 对齐 REQUIREMENTS.md 精度要求声明。
     tolerance = {
-        "float32": {"standard": "cross_check", "level": "L1"},
-        "float16": {"standard": "cross_check", "level": "L1"},
-        "bfloat16": {"standard": "cross_check", "level": "L1"},
+        "float32": {"standard": "cross_check", "level": "L0"},
+        "float16": {"standard": "cross_check", "level": "L0"},
+        "bfloat16": {"standard": "cross_check", "level": "L0"},
     }

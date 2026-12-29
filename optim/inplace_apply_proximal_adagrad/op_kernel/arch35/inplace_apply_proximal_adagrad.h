@@ -375,8 +375,8 @@ __aicore__ inline void InplaceApplyProximalAdagradKernel<T>::ComputeFp32Core(
     Mul(proxTmp, etaTmp, gradF32, n);
     Sub(proxTmp, varF32, proxTmp, n);
 
-    if (l1Scalar_ == 0.0f) {
-        // Runtime L1=0 fast path: var = prox / (1 + eta*l2)
+    if (l1Scalar_ <= 0.0f) {
+        // Runtime L1<=0 fast path (与 golden/TF 的 l1>0 分支口径一致): var = prox / (1 + eta*l2)
         Muls(scaleTmp, etaTmp, l2Scalar_, n);
         Adds(scaleTmp, scaleTmp, 1.0f, n);
         Div(varOutF32, proxTmp, scaleTmp, n);
