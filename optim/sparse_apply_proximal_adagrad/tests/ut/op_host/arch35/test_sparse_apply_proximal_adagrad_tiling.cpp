@@ -358,7 +358,7 @@ TEST_F(TestSparseApplyProximalAdagradTiling, sparse_apply_proximal_adagrad_dense
 {
     const gert::StorageShape scalar{{}, {}};
     const std::array<gert::StorageShape, 3> scalars = {scalar, scalar, scalar};
-    for (const auto format : {ge::FORMAT_ND, ge::FORMAT_NHWC}) {
+    for (const auto format : {ge::FORMAT_ND, ge::FORMAT_NHWC, ge::FORMAT_NCHW}) {
         SCOPED_TRACE(format);
         const SparseApplyProximalAdagradTilingArgs args{{3, 30, 30, 8}, {3, 30, 30, 8}, {3},
                                                         ge::DT_FLOAT,   ge::DT_INT32,   format};
@@ -397,8 +397,36 @@ TEST_F(TestSparseApplyProximalAdagradTiling, sparse_apply_proximal_adagrad_stora
         EXPECT_EQ(DoTilingCase(args, scalars, {}, slot, ge::FORMAT_FRACTAL_NZ, ge::FORMAT_FRACTAL_NZ).status,
                   ge::GRAPH_FAILED);
         EXPECT_EQ(DoTilingCase(args, scalars, {}, slot, ge::FORMAT_ND, ge::FORMAT_FRACTAL_NZ).status, ge::GRAPH_FAILED);
-        EXPECT_EQ(DoTilingCase(args, scalars, {}, slot, ge::FORMAT_ND, ge::FORMAT_NCHW).status, ge::GRAPH_FAILED);
+        EXPECT_EQ(DoTilingCase(args, scalars, {}, slot, ge::FORMAT_ND, ge::FORMAT_NCHW).status, ge::GRAPH_SUCCESS);
         EXPECT_EQ(DoTilingCase(args, scalars, {}, slot, ge::FORMAT_FRACTAL_NZ, ge::FORMAT_ND).status,
                   ge::GRAPH_SUCCESS);
     }
+}
+
+TEST_F(TestSparseApplyProximalAdagradTiling, sparse_apply_proximal_adagrad_allows_rank_above_8)
+{
+    const gert::StorageShape scalar{{}, {}};
+    const std::array<gert::StorageShape, 3> scalars = {scalar, scalar, scalar};
+    const SparseApplyProximalAdagradTilingArgs args{
+        {2, 2, 2, 2, 2, 2, 2, 2, 2}, {2, 2, 2, 2, 2, 2, 2, 2, 2}, {2}, ge::DT_FLOAT, ge::DT_INT32, ge::FORMAT_ND};
+    EXPECT_EQ(DoTilingCase(args, scalars).status, ge::GRAPH_SUCCESS);
+}
+
+TEST_F(TestSparseApplyProximalAdagradTiling, sparse_apply_proximal_adagrad_rejects_row_size_overflow)
+{
+    const gert::StorageShape scalar{{}, {}};
+    const std::array<gert::StorageShape, 3> scalars = {scalar, scalar, scalar};
+    const int64_t big = int64_t(1) << 40;
+    const SparseApplyProximalAdagradTilingArgs args{{4, big, big}, {2, big, big}, {2},
+                                                    ge::DT_FLOAT,  ge::DT_INT32,  ge::FORMAT_ND};
+    EXPECT_EQ(DoTilingCase(args, scalars).status, ge::GRAPH_FAILED);
+}
+
+TEST_F(TestSparseApplyProximalAdagradTiling, sparse_apply_proximal_adagrad_rejects_scalar_var)
+{
+    const gert::StorageShape scalar{{}, {}};
+    const std::array<gert::StorageShape, 3> scalars = {scalar, scalar, scalar};
+    std::vector<gert::StorageShape> tensors = {{{}, {}}, {{}, {}}, {{}, {}}, {{1}, {1}}};
+    const SparseApplyProximalAdagradTilingArgs args{{1}, {1}, {1}, ge::DT_FLOAT, ge::DT_INT32, ge::FORMAT_ND};
+    EXPECT_EQ(DoTilingCase(args, scalars, tensors).status, ge::GRAPH_FAILED);
 }

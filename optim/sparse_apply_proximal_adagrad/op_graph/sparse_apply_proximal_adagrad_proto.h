@@ -26,19 +26,23 @@ namespace ge {
 *@brief Updates var and accum by applying ProximalAdagrad algorithm for sparse indices.
 *@par Inputs:
 *Seven inputs, including:
-* @li var: A ND Tensor. Must be one of the following types: float32, float16, bfloat16.
-* @li accum: A ND Tensor. Must be one of the following types: float32, float16, bfloat16.
+* @li var: A ND/NCHW/NHWC Tensor (rank >= 1; NCHW/NHWC are 4D logical formats with the same
+*        row-major storage as ND). Must be one of the following types: float32, float16, bfloat16.
+* @li accum: A ND/NCHW/NHWC Tensor (same shape as var). Must be one of the following types: float32, float16, bfloat16.
 * @li lr: Learning rate, a scalar Tensor. Typically in (0, 1); values near
 *        the dtype maximum may overflow intermediate results.
 *        Must be one of the following types: float32, float16, bfloat16.
 * @li l1: A scalar Tensor. Must be one of the following types: float32, float16, bfloat16.
 * @li l2: A scalar Tensor. Must be one of the following types: float32, float16, bfloat16.
-* @li grad: A ND Tensor. Must be one of the following types: float32, float16, bfloat16.
-* @li indices: A 1D Tensor. Must be one of the following types: int32, int64. \n
+* @li grad: A ND/NCHW/NHWC Tensor (same rank and trailing dimensions as var). Must be one of the following types:
+float32, float16, bfloat16.
+* @li indices: A 1D Tensor. Must be one of the following types: int32, int64. Values should be
+*        in [0, var.shape[0]) and unique; out-of-range indices are ignored. \n
 
 *@par Outputs:
-*var: A ND Tensor. Must be one of the following types: float32, float16, bfloat16.
-*accum: A ND Tensor. Must be one of the following types: float32, float16, bfloat16.
+*var: A ND/NCHW/NHWC Tensor (same shape and dtype as the var input). Must be one of the following types: float32,
+float16, bfloat16. *accum: A ND/NCHW/NHWC Tensor (same shape and dtype as the accum input). Must be one of the following
+types: float32, float16, bfloat16.
 *@par Third-party framework compatibility
 *Compatible with the TensorFlow operator SparseApplyProximalAdagrad.
 */

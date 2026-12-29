@@ -11,6 +11,12 @@
 
 import numpy as np
 
+__spec__ = {
+    "sparse_apply_proximal_adagrad": "SparseApplyProximalAdagradKernelSpec",
+    "tf.raw_ops.ResourceSparseApplyProximalAdagrad": "TfResourceSparseApplyProximalAdagradSpec",
+}
+
+# Legacy plugin registrations kept for older consumers without TestSpec support.
 __golden__ = {
     "kernel": {"sparse_apply_proximal_adagrad": "sparse_apply_proximal_adagrad_golden"}
 }
@@ -18,6 +24,12 @@ __golden__ = {
 __input__ = {
     "kernel": {"sparse_apply_proximal_adagrad": "sparse_apply_proximal_adagrad_input"}
 }
+
+
+def _to_numpy(value):
+    if hasattr(value, "numpy") and not isinstance(value, np.ndarray):
+        return value.numpy()
+    return np.asarray(value)
 
 
 def sparse_apply_proximal_adagrad_input(
@@ -35,29 +47,52 @@ def sparse_apply_proximal_adagrad_input(
     - l1: clip to >= 0
     - l2: clip to >= 0
     """
-    N = var.shape[0]
-    M = indices.shape[0]
+    var_arr = np.asarray(var)
+    accum_arr = np.asarray(accum)
+    lr_arr = np.asarray(lr)
+    l1_arr = np.asarray(l1)
+    l2_arr = np.asarray(l2)
+    indices_arr = np.asarray(indices)
+    if var_arr.ndim == 0 or indices_arr.ndim != 1:
+        return [var, accum, lr, l1, l2, grad, indices]
+    N = var_arr.shape[0]
+    M = indices_arr.shape[0]
 
-    accum = np.where(np.isfinite(accum) & (accum > 0), accum, accum.dtype.type(2.0))
-    finite_lr = np.where(np.isfinite(lr), lr, lr.dtype.type(0))
-    lr = np.maximum(lr, np.where(finite_lr > 0, lr, lr.dtype.type(1e-6)))
-    l1 = np.maximum(l1, l1.dtype.type(0.0))
-    l2 = np.maximum(l2, l2.dtype.type(0.0))
+    accum_new = np.where(
+        np.isfinite(accum_arr) & (accum_arr > 0), accum_arr, accum_arr.dtype.type(2.0)
+    )
+    finite_lr = np.where(np.isfinite(lr_arr), lr_arr, lr_arr.dtype.type(0))
+    lr_new = np.maximum(
+        lr_arr, np.where(finite_lr > 0, lr_arr, lr_arr.dtype.type(1e-6))
+    )
+    l1_new = np.maximum(l1_arr, l1_arr.dtype.type(0.0))
+    l2_new = np.maximum(l2_arr, l2_arr.dtype.type(0.0))
+
+    # numpy < 2 returns numpy scalars for 0-d inputs of np.maximum; restore the
+    # ndarray shape/dtype (TTK HBM copy accepts ndarray only).
+    def _restore(value, ref):
+        return np.asarray(value, dtype=ref.dtype).reshape(ref.shape)
+
+    accum_new = _restore(accum_new, accum_arr)
+    lr_new = _restore(lr_new, lr_arr)
+    l1_new = _restore(l1_new, l1_arr)
+    l2_new = _restore(l2_new, l2_arr)
 
     if M > 0 and N > 0:
-        valid_mask = (indices >= 0) & (indices < N)
+        valid_mask = (indices_arr >= 0) & (indices_arr < N)
         valid_count = int(np.sum(valid_mask))
 
         if 0 < valid_count <= N and (
-            valid_count != indices.size or np.unique(indices).size != valid_count
+            valid_count != indices_arr.size
+            or np.unique(indices_arr).size != valid_count
         ):
             unique_valid = np.random.choice(N, size=valid_count, replace=False).astype(
-                indices.dtype
+                indices_arr.dtype
             )
-            indices = indices.copy()
-            indices[valid_mask] = unique_valid
+            indices_arr = indices_arr.copy()
+            indices_arr[valid_mask] = unique_valid
 
-    return [var, accum, lr, l1, l2, grad, indices]
+    return [var_arr, accum_new, lr_new, l1_new, l2_new, grad, indices_arr]
 
 
 def sparse_apply_proximal_adagrad_golden(
@@ -94,30 +129,45 @@ def sparse_apply_proximal_adagrad_golden(
     """
     import tensorflow as tf
 
+    var = _to_numpy(var)
+    accum = _to_numpy(accum)
+    lr = _to_numpy(lr)
+    l1 = _to_numpy(l1)
+    l2 = _to_numpy(l2)
+    grad = _to_numpy(grad)
+    indices = _to_numpy(indices)
+    if any(arr.dtype == object for arr in (var, accum, lr, l1, l2, grad, indices)):
+        raise ValueError("missing required input tensor")
+    if var.ndim == 0 or accum.ndim == 0 or grad.ndim == 0 or indices.ndim != 1:
+        return var.copy(), accum.copy()
     orig_dtype = var.dtype
+
+    # 0-d scalar inputs may arrive as python floats (float64) from remote
+    # serialization; normalize them to var's dtype (contract: same dtype).
+    def _as_scalar(value):
+        arr = _to_numpy(value)
+        if arr.dtype != orig_dtype and np.issubdtype(arr.dtype, np.floating):
+            arr = arr.astype(orig_dtype)
+        return arr
+
+    lr = _as_scalar(lr)
+    l1 = _as_scalar(l1)
+    l2 = _as_scalar(l2)
 
     # Check raw metadata before casts or index filtering can hide an invalid input.
     data_inputs = (var, accum, lr, l1, l2, grad)
-    valid_empty_inner = (
-        all(isinstance(tensor, np.ndarray) for tensor in (*data_inputs, indices))
-        and (use_locking is None or isinstance(use_locking, bool))
+    # Zero inner dimensions: README allows them (no update) while TF rejects them.
+    # The third_party path sees pre-customize inputs (indices may repeat / be OOB),
+    # which is irrelevant for a zero-inner update: it is always a no-op.
+    empty_inner = (
+        all(isinstance(tensor, np.ndarray) for tensor in data_inputs)
         and var.ndim > 1
         and 0 in var.shape[1:]
         and accum.shape == var.shape
-        and indices.ndim == 1
-        and indices.size > 0
-        and indices.dtype in (np.dtype("int32"), np.dtype("int64"))
-        and grad.shape == (indices.shape[0], *var.shape[1:])
+        and grad.ndim == var.ndim
+        and grad.shape[1:] == var.shape[1:]
         and all(tensor.dtype == orig_dtype for tensor in data_inputs)
-        and (
-            orig_dtype.name in ("float16", "bfloat16", "float32")
-            or (kwargs.get("golden_mode") == "Promote" and orig_dtype == np.float64)
-        )
         and all(scalar.shape in ((), (1,)) for scalar in (lr, l1, l2))
-        and lr.item() > 0
-        and l1.item() >= 0
-        and l2.item() >= 0
-        and np.unique(indices).size == indices.size
     )
 
     is_fp16 = str(orig_dtype) == "float16" or (
@@ -166,7 +216,7 @@ def sparse_apply_proximal_adagrad_golden(
         return out_var, out_accum
 
     # TensorFlow CPU rejects zero inner dimensions supported by this operator.
-    if valid_empty_inner:
+    if empty_inner:
         return var.copy(), accum.copy()
 
     v_var = tf.Variable(var_c, name="var")
@@ -195,3 +245,168 @@ def sparse_apply_proximal_adagrad_golden(
         out_accum = out_accum.astype(orig_dtype, copy=False)
 
     return out_var, out_accum
+
+
+class SparseApplyProximalAdagradKernelSpec:
+    """Kernel / GEIR 流程 — golden 收到 numpy.ndarray，third_party 收到 tf.Tensor。
+
+    参照 operator-artifacts thirdparty_golden：tolerance 使用 cross_check 三方比对。
+    """
+
+    @staticmethod
+    def customize_inputs(var, accum, lr, l1, l2, grad, indices, **kwargs):
+        return sparse_apply_proximal_adagrad_input(
+            var, accum, lr, l1, l2, grad, indices, **kwargs
+        )
+
+    @staticmethod
+    def golden(var, accum, lr, l1, l2, grad, indices, *, use_locking=False, **kwargs):
+        out_var, out_accum = sparse_apply_proximal_adagrad_golden(
+            var, accum, lr, l1, l2, grad, indices, use_locking=use_locking, **kwargs
+        )
+        return [np.asarray(out_var), np.asarray(out_accum)]
+
+    class ThirdPartyImpl:
+        def __init__(
+            self,
+            var,
+            accum,
+            lr,
+            l1,
+            l2,
+            grad,
+            indices,
+            *,
+            use_locking=False,
+            device=None,
+            **kwargs,
+        ):
+            self.inputs = (var, accum, lr, l1, l2, grad, indices)
+            self.use_locking = use_locking
+            self.device = device
+
+        def __call__(self, **kwargs):
+            out_var, out_accum = sparse_apply_proximal_adagrad_golden(
+                *self.inputs, use_locking=self.use_locking
+            )
+            return [np.asarray(out_var), np.asarray(out_accum)]
+
+    third_party = {"tf": ThirdPartyImpl}
+    tolerance = {
+        "float32": {"standard": "cross_check", "level": "L1"},
+        "float16": {"standard": "cross_check", "level": "L1"},
+        "bfloat16": {"standard": "cross_check", "level": "L1"},
+    }
+
+
+class TfResourceSparseApplyProximalAdagradSpec:
+    """ResourceSparseApplyProximalAdagrad E2E TestSpec。"""
+
+    # Slot of ``indices`` among the inputs (var, accum, lr, l1, l2, grad, indices).
+    _INDICES_SLOT = 6
+
+    @staticmethod
+    def customize_inputs(var, accum, lr, l1, l2, grad, indices, **kwargs):
+        del accum, lr, l1, l2, grad
+
+        if indices is None or len(indices.shape) == 0:
+            return None
+        index_shape = tuple(int(dim) for dim in indices.shape)
+        index_count = index_shape[0]
+        if index_count == 0:
+            return None
+        row_count = int(var.shape[0]) if len(var.shape) > 0 else 0
+        index_values = np.asarray(
+            indices.numpy() if hasattr(indices, "numpy") else indices
+        ).reshape(-1)
+        if (
+            index_values.size == index_count
+            and np.unique(index_values).size == index_count
+            and np.all((index_values >= 0) & (index_values < row_count))
+        ):
+            return None
+
+        low, high = 0, row_count
+        input_ranges = kwargs.get("input_ranges") or ()
+        if len(input_ranges) > TfResourceSparseApplyProximalAdagradSpec._INDICES_SLOT:
+            value_range = input_ranges[
+                TfResourceSparseApplyProximalAdagradSpec._INDICES_SLOT
+            ]
+            if isinstance(value_range, (list, tuple)) and len(value_range) >= 2:
+                try:
+                    low = (
+                        max(int(value_range[0]), 0) if value_range[0] is not None else 0
+                    )
+                    high = (
+                        min(int(value_range[1]), row_count)
+                        if value_range[1] is not None
+                        else row_count
+                    )
+                except (TypeError, ValueError, OverflowError):
+                    low, high = 0, row_count
+
+        if max(high - low, 0) >= index_count:
+            candidates = np.arange(low, high, dtype=np.int64)
+        elif row_count >= index_count:
+            candidates = np.arange(row_count, dtype=np.int64)
+        else:
+            raise ValueError(
+                f"indices count ({index_count}) exceeds the row count of var ({row_count}); "
+                f"unique in-range indices cannot be generated for this testcase"
+            )
+        index_dtype = getattr(indices.dtype, "as_numpy_dtype", None) or indices.dtype
+        new_indices = np.random.choice(candidates, size=index_count, replace=False)
+        new_indices = new_indices.astype(np.dtype(index_dtype)).reshape(index_shape)
+        return [None, None, None, None, None, None, new_indices]
+
+    @staticmethod
+    def golden(
+        var,
+        accum,
+        lr,
+        l1,
+        l2,
+        grad,
+        indices,
+        use_locking=False,
+        name=None,
+        **kwargs,
+    ):
+        del name, kwargs
+        out_var, out_accum = sparse_apply_proximal_adagrad_golden(
+            var, accum, lr, l1, l2, grad, indices, use_locking=use_locking
+        )
+        return [np.asarray(out_var), np.asarray(out_accum)]
+
+    class ThirdPartyImpl:
+        def __init__(
+            self,
+            var,
+            accum,
+            lr,
+            l1,
+            l2,
+            grad,
+            indices,
+            use_locking=False,
+            name=None,
+            device=None,
+            **kwargs,
+        ):
+            del name, kwargs
+            self.inputs = (var, accum, lr, l1, l2, grad, indices)
+            self.use_locking = bool(use_locking)
+            self.device = device or "/GPU:0"
+
+        def __call__(self):
+            out_var, out_accum = sparse_apply_proximal_adagrad_golden(
+                *self.inputs, use_locking=self.use_locking
+            )
+            return [np.asarray(out_var), np.asarray(out_accum)]
+
+    third_party = {"tf": ThirdPartyImpl}
+    tolerance = {
+        "float32": {"standard": "cross_check", "level": "L1"},
+        "float16": {"standard": "cross_check", "level": "L1"},
+        "bfloat16": {"standard": "cross_check", "level": "L1"},
+    }

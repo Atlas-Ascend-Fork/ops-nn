@@ -143,10 +143,18 @@ static bool LogicalShapesCompatible(const gert::Shape& lhs, const gert::Shape& r
 
 static ge::graphStatus ValidateLogicalShapes(const gert::TilingContext* context)
 {
-    const auto& var = context->GetInputShape(kVarIdx)->GetOriginShape();
-    const auto& accum = context->GetInputShape(kAccumIdx)->GetOriginShape();
-    const auto& grad = context->GetInputShape(kGradIdx)->GetOriginShape();
-    const auto& indices = context->GetInputShape(kIndicesIdx)->GetOriginShape();
+    auto varShape = context->GetInputShape(kVarIdx);
+    OP_CHECK_NULL_WITH_CONTEXT(context, varShape);
+    auto accumShape = context->GetInputShape(kAccumIdx);
+    OP_CHECK_NULL_WITH_CONTEXT(context, accumShape);
+    auto gradShape = context->GetInputShape(kGradIdx);
+    OP_CHECK_NULL_WITH_CONTEXT(context, gradShape);
+    auto indicesShape = context->GetInputShape(kIndicesIdx);
+    OP_CHECK_NULL_WITH_CONTEXT(context, indicesShape);
+    const auto& var = varShape->GetOriginShape();
+    const auto& accum = accumShape->GetOriginShape();
+    const auto& grad = gradShape->GetOriginShape();
+    const auto& indices = indicesShape->GetOriginShape();
     OP_CHECK_IF(var.IsScalar() || accum.IsScalar() || grad.IsScalar(),
                 OP_LOGE_FOR_INVALID_SHAPEDIM(context->GetNodeName(), "var, accum and grad origin rank", "0", ">=1"),
                 return ge::GRAPH_FAILED);
@@ -179,10 +187,12 @@ static ge::graphStatus ValidateStorageFormats(const gert::TilingContext* context
 {
     const char* inputNames[] = {"var", "accum", "lr", "l1", "l2", "grad", "indices"};
     for (int64_t idx = kVarIdx; idx <= kIndicesIdx; ++idx) {
-        auto format = context->GetInputDesc(idx)->GetStorageFormat();
-        OP_CHECK_IF(format != ge::FORMAT_ND && format != ge::FORMAT_NHWC,
+        auto desc = context->GetInputDesc(idx);
+        OP_CHECK_NULL_WITH_CONTEXT(context, desc);
+        auto format = desc->GetStorageFormat();
+        OP_CHECK_IF(format != ge::FORMAT_ND && format != ge::FORMAT_NHWC && format != ge::FORMAT_NCHW,
                     OP_LOGE_FOR_INVALID_FORMAT(context->GetNodeName(), inputNames[idx],
-                                               Ops::Base::ToString(format).c_str(), "ND or NHWC"),
+                                               Ops::Base::ToString(format).c_str(), "ND, NHWC or NCHW"),
                     return ge::GRAPH_FAILED);
     }
     return ge::GRAPH_SUCCESS;
@@ -241,23 +251,23 @@ static ge::graphStatus ValidateInputs(const gert::TilingContext* context, int64_
     OP_CHECK_NULL_WITH_CONTEXT(context, varShape);
     auto varStorage = varShape->GetStorageShape();
 
-    OP_CHECK_IF(ValidateVarRank(context, varStorage) != ge::GRAPH_SUCCESS, OP_LOGE(context, "ValidateVarRank failed"),
-                return ge::GRAPH_FAILED);
-    OP_CHECK_IF(ValidateIndicesRank(context) != ge::GRAPH_SUCCESS, OP_LOGE(context, "ValidateIndicesRank failed"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ValidateVarRank(context, varStorage) != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(context, "ValidateVarRank failed"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ValidateIndicesRank(context) != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(context, "ValidateIndicesRank failed"), return ge::GRAPH_FAILED);
     OP_CHECK_IF(ValidateStateTensorShapes(context, varStorage) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context, "ValidateStateTensorShapes failed"), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context, "ValidateStateTensorShapes failed"), return ge::GRAPH_FAILED);
     OP_CHECK_IF(ValidateGradShape(context, varStorage, totalIndices) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context, "ValidateGradShape failed"), return ge::GRAPH_FAILED);
-    OP_CHECK_IF(ValidateDtypes(context) != ge::GRAPH_SUCCESS, OP_LOGE(context, "ValidateDtypes failed"),
+                OP_LOGE_WITHOUT_REPORT(context, "ValidateGradShape failed"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ValidateDtypes(context) != ge::GRAPH_SUCCESS, OP_LOGE_WITHOUT_REPORT(context, "ValidateDtypes failed"),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF(ValidateScalarInputs(context) != ge::GRAPH_SUCCESS, OP_LOGE(context, "ValidateScalarInputs failed"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ValidateScalarInputs(context) != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(context, "ValidateScalarInputs failed"), return ge::GRAPH_FAILED);
 
-    OP_CHECK_IF(ValidateLogicalShapes(context) != ge::GRAPH_SUCCESS, OP_LOGE(context, "ValidateLogicalShapes failed"),
-                return ge::GRAPH_FAILED);
-    OP_CHECK_IF(ValidateStorageFormats(context) != ge::GRAPH_SUCCESS, OP_LOGE(context, "ValidateStorageFormats failed"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ValidateLogicalShapes(context) != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(context, "ValidateLogicalShapes failed"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ValidateStorageFormats(context) != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(context, "ValidateStorageFormats failed"), return ge::GRAPH_FAILED);
 
     return ge::GRAPH_SUCCESS;
 }
@@ -275,16 +285,39 @@ static ge::graphStatus GetShapeInfo(const gert::TilingContext* context, int64_t&
     OP_CHECK_NULL_WITH_CONTEXT(context, indicesShape);
     auto indicesStorageShape = Ops::NN::OpTiling::EnsureNotScalar(indicesShape->GetStorageShape());
 
+    // Validate rank/dtype/format metadata before reading any dimension values.
+    OP_CHECK_IF(ValidateVarRank(context, varStorageShape) != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(context, "ValidateVarRank failed"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ValidateIndicesRank(context) != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(context, "ValidateIndicesRank failed"), return ge::GRAPH_FAILED);
+
     varFirstDim = varStorageShape.GetDim(0);
     totalIndices = indicesStorageShape.GetDim(0);
+    OP_CHECK_IF(
+        varFirstDim < 0 || totalIndices < 0,
+        OP_LOGE_FOR_INVALID_VALUE(context->GetNodeName(), "var dim[0] / indices dim[0]",
+                                  (std::to_string(varFirstDim) + " / " + std::to_string(totalIndices)).c_str(), ">=0"),
+        return ge::GRAPH_FAILED);
 
     rowSize = 1;
     for (size_t i = 1; i < varStorageShape.GetDimNum(); i++) {
-        rowSize *= varStorageShape.GetDim(i);
+        const int64_t dim = varStorageShape.GetDim(i);
+        OP_CHECK_IF(dim < 0,
+                    OP_LOGE_FOR_INVALID_VALUE(context->GetNodeName(), ("var dim[" + std::to_string(i) + "]").c_str(),
+                                              std::to_string(dim).c_str(), ">=0"),
+                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF(dim != 0 && rowSize > INT64_MAX / dim,
+                    OP_LOGE_FOR_INVALID_VALUE(context->GetNodeName(), "var row size", "overflow", "fits in int64"),
+                    return ge::GRAPH_FAILED);
+        rowSize *= dim;
     }
+    OP_CHECK_IF(
+        rowSize != 0 && totalIndices > INT64_MAX / rowSize,
+        OP_LOGE_FOR_INVALID_VALUE(context->GetNodeName(), "totalIndices * rowSize", "overflow", "fits in int64"),
+        return ge::GRAPH_FAILED);
 
-    OP_CHECK_IF(ValidateInputs(context, totalIndices) != ge::GRAPH_SUCCESS, OP_LOGE(context, "ValidateInputs failed"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ValidateInputs(context, totalIndices) != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(context, "ValidateInputs failed"), return ge::GRAPH_FAILED);
 
     return ge::GRAPH_SUCCESS;
 }
@@ -304,11 +337,16 @@ static ge::graphStatus GetWorkspaceSize(gert::TilingContext* context)
 // capped at the physical core count, clamped to a minimum of 1.
 static int32_t CalcNeedCoreNum(int64_t totalWork, int64_t coreNum)
 {
-    int32_t calcCoreNum = static_cast<int32_t>((totalWork + MIN_ELEMENTS_PER_CORE - 1) / MIN_ELEMENTS_PER_CORE);
-    int32_t maxCoreNum = static_cast<int32_t>(coreNum);
-    int32_t needCoreNum = std::min(calcCoreNum, maxCoreNum);
-    needCoreNum = std::max(needCoreNum, 1);
-    return needCoreNum;
+    if (totalWork <= 0) {
+        return 1;
+    }
+    int64_t calcCoreNum = totalWork / MIN_ELEMENTS_PER_CORE;
+    if (totalWork % MIN_ELEMENTS_PER_CORE != 0) {
+        calcCoreNum += 1;
+    }
+    int64_t needCoreNum = std::min<int64_t>(calcCoreNum, coreNum);
+    needCoreNum = std::max<int64_t>(needCoreNum, 1);
+    return static_cast<int32_t>(needCoreNum);
 }
 
 // Set local (UB) memory size after reserving the DCACHE region.
@@ -337,16 +375,17 @@ static ge::graphStatus PrepareTiling(gert::TilingContext* context, uint64_t& ubS
                                      SparseApplyProximalAdagradTilingData*& tiling)
 {
     OP_CHECK_IF(GetPlatformInfo(context, ubSize, coreNum) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context, "GetPlatformInfo error"), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context, "GetPlatformInfo error"), return ge::GRAPH_FAILED);
     OP_CHECK_IF(GetShapeInfo(context, totalIndices, rowSize, varFirstDim) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context, "GetShapeInfo error"), return ge::GRAPH_FAILED);
-    OP_CHECK_IF(GetWorkspaceSize(context) != ge::GRAPH_SUCCESS, OP_LOGE(context, "GetWorkspaceSize error"),
-                return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context, "GetShapeInfo error"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(GetWorkspaceSize(context) != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(context, "GetWorkspaceSize error"), return ge::GRAPH_FAILED);
     tiling = context->GetTilingData<SparseApplyProximalAdagradTilingData>();
     OP_CHECK_NULL_WITH_CONTEXT(context, tiling);
-    OP_CHECK_IF(memset_s(tiling, sizeof(SparseApplyProximalAdagradTilingData), 0,
-                         sizeof(SparseApplyProximalAdagradTilingData)) != EOK,
-                OP_LOGE(context, "set tiling data error"), return ge::GRAPH_FAILED);
+    const errno_t memsetRet = memset_s(tiling, sizeof(SparseApplyProximalAdagradTilingData), 0,
+                                       sizeof(SparseApplyProximalAdagradTilingData));
+    OP_CHECK_IF(memsetRet != EOK, OP_LOGE(context, "set tiling data error, memset_s failed, ret=%d", memsetRet),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -361,7 +400,7 @@ static ge::graphStatus SparseApplyProximalAdagradTilingFunc(gert::TilingContext*
     SparseApplyProximalAdagradTilingData* tiling = nullptr;
     OP_CHECK_IF(
         PrepareTiling(context, ubSize, coreNum, totalIndices, rowSize, varFirstDim, tiling) != ge::GRAPH_SUCCESS,
-        OP_LOGE(context, "PrepareTiling error"), return ge::GRAPH_FAILED);
+        OP_LOGE_WITHOUT_REPORT(context, "PrepareTiling error"), return ge::GRAPH_FAILED);
 
     // Empty indices (totalIndices == 0) collapses naturally: CalcNeedCoreNum(0) == 1
     // and totalIndices cast == 0, matching the dedicated empty-tensor path; the
@@ -370,8 +409,8 @@ static ge::graphStatus SparseApplyProximalAdagradTilingFunc(gert::TilingContext*
     FillTilingData(tiling, needCoreNum, totalIndices, rowSize, varFirstDim);
 
     context->SetBlockDim(needCoreNum);
-    OP_CHECK_IF(SetUbLocalMemory(context, ubSize) != ge::GRAPH_SUCCESS, OP_LOGE(context, "SetUbLocalMemory error"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(SetUbLocalMemory(context, ubSize) != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(context, "SetUbLocalMemory error"), return ge::GRAPH_FAILED);
     context->SetTilingKey(GET_TPL_TILING_KEY(SPARSE_APPLY_PROXIMAL_ADAGRAD_TPL_SCH_MODE_0));
     return ge::GRAPH_SUCCESS;
 }

@@ -25,9 +25,42 @@ using namespace ge;
 
 namespace ops {
 
+static constexpr int64_t kMinRank = 1;
+
+static bool IsUnknownRank(const gert::Shape& shape) { return shape.GetDimNum() == 1 && shape.GetDim(0) == -2; }
+
+static ge::graphStatus ValidateInferShapes(gert::InferShapeContext* context)
+{
+    const char* tensorNames[] = {"var", "accum", "grad"};
+    const int64_t tensorIdx[] = {0, 1, 5};
+    for (size_t k = 0; k < 3; ++k) {
+        auto shape = context->GetInputShape(tensorIdx[k]);
+        OP_CHECK_NULL_WITH_CONTEXT(context, shape);
+        const auto& origin = *shape;
+        if (IsUnknownRank(origin)) {
+            continue;
+        }
+        OP_CHECK_IF(origin.GetDimNum() < kMinRank,
+                    OP_LOGE_FOR_INVALID_SHAPEDIM(context->GetNodeName(), tensorNames[k],
+                                                 std::to_string(origin.GetDimNum()).c_str(), ">=1"),
+                    return GRAPH_FAILED);
+    }
+    auto indicesShape = context->GetInputShape(6);
+    OP_CHECK_NULL_WITH_CONTEXT(context, indicesShape);
+    const auto& indicesOrigin = *indicesShape;
+    OP_CHECK_IF(!IsUnknownRank(indicesOrigin) && indicesOrigin.GetDimNum() != 1,
+                OP_LOGE_FOR_INVALID_SHAPEDIM(context->GetNodeName(), "indices",
+                                             std::to_string(indicesOrigin.GetDimNum()).c_str(), "1"),
+                return GRAPH_FAILED);
+    return GRAPH_SUCCESS;
+}
+
 static ge::graphStatus InferShapeSparseApplyProximalAdagrad(gert::InferShapeContext* context)
 {
     OP_LOGD(context->GetNodeName(), "Enter InferShapeSparseApplyProximalAdagrad");
+
+    OP_CHECK_IF(ValidateInferShapes(context) != GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(context, "ValidateInferShapes failed"), return GRAPH_FAILED);
 
     // Output 0 (var) shape = Input 0 (var) shape
     // Output 1 (accum) shape = Input 1 (accum) shape (should be identical to var)

@@ -64,14 +64,14 @@ $$
       <td>输入</td>
       <td>待优化参数张量。</td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
-      <td>ND</td>
+      <td>ND、NCHW、NHWC</td>
     </tr>
     <tr>
       <td>accum</td>
       <td>输入</td>
       <td>梯度平方累计张量，与var同shape。</td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
-      <td>ND</td>
+      <td>ND、NCHW、NHWC</td>
     </tr>
     <tr>
       <td>lr</td>
@@ -99,12 +99,12 @@ $$
       <td>输入</td>
       <td>稀疏梯度张量，shape[0]等于len(indices)，尾维度与var一致。</td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
-      <td>ND</td>
+      <td>ND、NCHW、NHWC</td>
     </tr>
     <tr>
       <td>indices</td>
       <td>输入</td>
-      <td>稀疏索引向量，指定var/accum中需要更新的行（值必须唯一）。</td>
+      <td>稀疏索引向量，指定var/accum中需要更新的行（约束见约束说明）。</td>
       <td>INT32、INT64</td>
       <td>ND</td>
     </tr>
@@ -113,19 +113,19 @@ $$
       <td>输出</td>
       <td>更新后的参数张量（inplace语义，与输入var同shape/dtype）。</td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
-      <td>ND</td>
+      <td>ND、NCHW、NHWC</td>
     </tr>
     <tr>
       <td>accum</td>
       <td>输出</td>
       <td>更新后的梯度平方累计张量（inplace语义，与输入accum同shape/dtype）。</td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
-      <td>ND</td>
+      <td>ND、NCHW、NHWC</td>
     </tr>
     <tr>
       <td>use_locking</td>
       <td>属性</td>
-      <td>若为True，var/accum更新受锁保护；若为False，行为未定义但可能减少锁竞争。默认False。</td>
+      <td>TensorFlow接口兼容保留属性；当前实现不使用该属性，不提供加锁语义。默认False。</td>
       <td>BOOL</td>
       <td>-</td>
     </tr>
@@ -134,17 +134,20 @@ $$
 ## 约束说明
 
 - var和accum必须具有相同的shape。
-- var至少1维，indices必须为1维向量。
+- var/accum/grad的rank至少为1维，indices必须为1维向量。
+- var/accum/grad支持ND、NCHW、NHWC数据格式：NCHW/NHWC为4维逻辑格式，存储顺序与ND一致，算子按首维为行、尾维拍平处理；NC1HWC0、FRACTAL_NZ等分形格式不支持。
 - grad.shape[0] == len(indices)，var.shape[1:] == grad.shape[1:]。
 - lr/l1/l2为标量（rank==0或shape==[1]）。
-- indices中的值应在[0, var.shape[0])范围内且应唯一。若indices含重复值，结果不可预测（与TensorFlow行为一致）。
+- indices中的值应在[0, var.shape[0])范围内且应唯一；越界索引对应的更新会被忽略（不报错），若indices含重复值，结果不可预测（与TensorFlow行为一致）。
 - 所有数据输入（var/accum/lr/l1/l2/grad）dtype必须完全一致。
-- fp16/bf16内部以fp32计算后cast回原类型。
-- accum初始值必须大于0（分母不含epsilon）。
-- 在满足其余输入约束时，若var/accum的尾维中含0，则不进行更新，两个输出分别保持对应输入的shape和dtype。
+- accum初始值必须大于0（分母不含epsilon）；若var/accum的尾维中含0，则不进行更新（此时不要求accum>0），两个输出分别保持对应输入的shape和dtype。
+- fp16/bf16内部以fp32计算后cast回原类型；fp32下若accum+grad²中间溢出，var更新采用等价缩放运算避免中间结果溢出，结果与高精度计算保持一致，accum按IEEE fp32规则溢出为+inf。
+- 输入含NaN/Inf时算子不做拦截，按IEEE 754运算语义传播，特殊值结果对齐TensorFlow参考实现。
 
 ## 调用说明
 
 | 调用方式 | 调用样例 | 说明 |
 |---|---|---|
 | 图模式 | [test_geir_sparse_apply_proximal_adagrad](./examples/arch35/test_geir_sparse_apply_proximal_adagrad.cpp) | 通过[算子IR](./op_graph/sparse_apply_proximal_adagrad_proto.h)构图方式调用SparseApplyProximalAdagrad算子。 |
+
+精度与边界行为回归验证示例见 [test_geir_sparse_apply_proximal_adagrad_regression](./examples/arch35/test_geir_sparse_apply_proximal_adagrad_regression.cpp)。

@@ -204,3 +204,37 @@ TEST_F(SparseApplyProximalAdagrad, sparse_apply_proximal_adagrad_infershape_mixe
     EXPECT_EQ(outShapes[0], (std::vector<int64_t>{-1, 8}));
     EXPECT_EQ(outShapes[1], (std::vector<int64_t>{-1, 8}));
 }
+
+// case_8: rank above 8 is not rejected (no rank upper bound).
+TEST_F(SparseApplyProximalAdagrad, sparse_apply_proximal_adagrad_infershape_accept_rank9)
+{
+    gert::StorageShape varShape = {{2, 2, 2, 2, 2, 2, 2, 2, 2}, {2, 2, 2, 2, 2, 2, 2, 2, 2}};
+    gert::StorageShape gradShape = {{2, 2, 2, 2, 2, 2, 2, 2, 2}, {2, 2, 2, 2, 2, 2, 2, 2, 2}};
+    gert::StorageShape indicesShape = {{2}, {2}};
+    gert::StorageShape scalarShape = {{1}, {1}};
+    std::vector<std::vector<int64_t>> outShapes;
+    ASSERT_EQ(RunAndGetOutputShapes(varShape, gradShape, indicesShape, scalarShape, outShapes), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(outShapes.size(), 2u);
+}
+
+// case_9: rank-0 (scalar) var/accum rejected by the Host inference gate.
+TEST_F(SparseApplyProximalAdagrad, sparse_apply_proximal_adagrad_infershape_reject_rank0)
+{
+    gert::StorageShape varShape = {{}, {}};
+    gert::StorageShape gradShape = {{}, {}};
+    gert::StorageShape indicesShape = {{1}, {1}};
+    gert::StorageShape scalarShape = {{1}, {1}};
+    std::vector<std::vector<int64_t>> outShapes;
+    EXPECT_EQ(RunAndGetOutputShapes(varShape, gradShape, indicesShape, scalarShape, outShapes), ge::GRAPH_FAILED);
+}
+
+// case_10: indices rank other than 1 rejected by the Host inference gate.
+TEST_F(SparseApplyProximalAdagrad, sparse_apply_proximal_adagrad_infershape_reject_indices_rank2)
+{
+    gert::StorageShape varShape = {{4, 8}, {4, 8}};
+    gert::StorageShape gradShape = {{2, 8}, {2, 8}};
+    gert::StorageShape indicesShape = {{2, 1}, {2, 1}};
+    gert::StorageShape scalarShape = {{1}, {1}};
+    std::vector<std::vector<int64_t>> outShapes;
+    EXPECT_EQ(RunAndGetOutputShapes(varShape, gradShape, indicesShape, scalarShape, outShapes), ge::GRAPH_FAILED);
+}

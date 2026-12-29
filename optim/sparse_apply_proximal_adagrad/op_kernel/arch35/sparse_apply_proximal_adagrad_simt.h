@@ -75,12 +75,29 @@ __simt_callee__ inline float RootResidual(float accum, float grad, float rootMan
     return (fmaf(-rootMant, rootMant, sum) + low) / (2.0f * rootMant);
 }
 
-__simt_callee__ inline float ScaledProximalUpdate(float var, float accum, float grad, float lr, float l1, float l2,
-                                                  float root)
+__simt_callee__ inline float ScaledRootMantissa(float accum, float grad, int* rootExp)
 {
-    int lrExp, rootExp, varExp, gradExp, l2Exp;
+    int accumExp, gradExp;
+    frexpf(accum, &accumExp);
+    frexpf(grad, &gradExp);
+    const int accumScaleExp = accumExp;
+    const int gradScaleExp = 2 * gradExp;
+    const int maxExp = accumScaleExp > gradScaleExp ? accumScaleExp : gradScaleExp;
+    const int halfExp = maxExp >= 0 ? maxExp / 2 : (maxExp - 1) / 2;
+    const float scaledAccum = ldexpf(accum, -2 * halfExp);
+    const float scaledGrad = ldexpf(grad, -halfExp);
+    const float scaledSum = fmaf(scaledGrad, scaledGrad, scaledAccum);
+    int rootDeltaExp;
+    const float rootMant = frexpf(sqrtf(scaledSum), &rootDeltaExp);
+    *rootExp = halfExp + rootDeltaExp;
+    return rootMant;
+}
+
+__simt_callee__ inline float ScaledProximalUpdate(float var, float accum, float grad, float lr, float l1, float l2,
+                                                  float rootMant, int rootExp)
+{
+    int lrExp, varExp, gradExp, l2Exp;
     const float lrMant = frexpf(lr, &lrExp);
-    const float rootMant = frexpf(root, &rootExp);
     frexpf(var, &varExp);
     frexpf(grad, &gradExp);
     frexpf(l2, &l2Exp);
@@ -89,22 +106,29 @@ __simt_callee__ inline float ScaledProximalUpdate(float var, float accum, float 
     const int proxExp = grad != 0.0f && (var == 0.0f || stepExp > varExp) ? stepExp : varExp;
     const float scaledProx = fmaf(-lrMant, ldexpf(grad, rateExp - proxExp), ldexpf(var, -proxExp) * rootMant);
 
-    // Combine the gradient and signed threshold before multiplying by their common rate.
+    // Combine the gradient and signed threshold in the exponent domain so grad +/- l1 cannot overflow.
     const float signedL1 = copysignf(l1, scaledProx);
-    const float adjustedGrad = fmaf(1.0f, grad, signedL1);
-    const float gradLow = SumResidual(grad, signedL1, adjustedGrad);
-    int adjustedExp;
-    frexpf(adjustedGrad, &adjustedExp);
+    int gradTermExp, l1TermExp;
+    frexpf(grad, &gradTermExp);
+    frexpf(signedL1, &l1TermExp);
+    const int sumScaleExp = gradTermExp > l1TermExp ? gradTermExp : l1TermExp;
+    const float scaledGradValue = ldexpf(grad, -sumScaleExp);
+    const float scaledL1Value = ldexpf(signedL1, -sumScaleExp);
+    const float scaledGradSum = scaledGradValue + scaledL1Value;
+    const float scaledGradLow = SumResidual(scaledGradValue, scaledL1Value, scaledGradSum);
+    int adjustedDeltaExp;
+    const float adjustedMant = frexpf(scaledGradSum, &adjustedDeltaExp);
+    const int adjustedExp = sumScaleExp + adjustedDeltaExp;
     const int termExp = adjustedExp + rateExp;
-    const int numExp = adjustedGrad != 0.0f && (var == 0.0f || termExp > varExp) ? termExp : varExp;
+    const int numExp = adjustedMant != 0.0f && (var == 0.0f || termExp > varExp) ? termExp : varExp;
     const float v = ldexpf(var, -numExp);
-    const float g = ldexpf(adjustedGrad, rateExp - numExp);
+    const float g = ldexpf(adjustedMant, adjustedExp + rateExp - numExp);
     const float rootLow = RootResidual(accum, grad, rootMant, rootExp);
     const float varTerm = fmaf(v, rootMant, 0.0f);
     const float gradTerm = fmaf(g, lrMant, 0.0f);
     const float num = fmaf(1.0f, varTerm, -gradTerm);
     float numLow = SumResidual(varTerm, -gradTerm, num) + fmaf(v, rootMant, -varTerm) - fmaf(g, lrMant, -gradTerm);
-    numLow += v * rootLow - ldexpf(gradLow, rateExp - numExp) * lrMant;
+    numLow += v * rootLow - ldexpf(scaledGradLow, sumScaleExp + rateExp - numExp) * lrMant;
 
     // The remainder distinguishes rounding to the largest finite float from genuine overflow.
     const int regExp = l2Exp + rateExp;
@@ -134,14 +158,15 @@ __simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void SparseApplyProx
     float fL2 = detail::ToComputeFloat(l2[0]);
 
     uint64_t totalWork = static_cast<uint64_t>(totalIndices) * static_cast<uint64_t>(rowSize);
+    const bool multiInner = rowSize > 1;
 
     for (uint64_t workIdx = static_cast<uint64_t>(blockIdx.x) * THREAD_NUM + threadIdx.x; workIdx < totalWork;
          workIdx += blockDim.x * gridDim.x) {
         uint64_t idxIdx = workIdx / static_cast<uint64_t>(rowSize);
         uint64_t innerIdx = workIdx % static_cast<uint64_t>(rowSize);
 
-        IndexT row = indices[idxIdx];
-        if (row < static_cast<IndexT>(0) || row >= static_cast<IndexT>(varFirstDim)) {
+        const int64_t row = static_cast<int64_t>(indices[idxIdx]);
+        if (row < 0 || row >= varFirstDim) {
             continue;
         }
 
@@ -175,7 +200,17 @@ __simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void SparseApplyProx
         float fNewVar;
         if (fL1 > 0.0f) {
             float fAbsProx = fabsf(fProxVar);
-            const float fThreshold = fAbsProx - fLr1 * fL1;
+            float fThreshold;
+            if (!isfinite(fAbsProx) || !isfinite(fLr1) || !isfinite(fL1)) {
+                if (multiInner) {
+                    const float lr1L1 = fmaf(fLr1, fL1, 0.0f);
+                    fThreshold = fAbsProx - lr1L1;
+                } else {
+                    fThreshold = fmaf(-fLr1, fL1, fAbsProx);
+                }
+            } else {
+                fThreshold = fAbsProx - fLr1 * fL1;
+            }
             float fClamped = isnan(fThreshold) ? fThreshold : fmaxf(fThreshold, 0.0f);
             float fSign = (fProxVar > 0.0f) ? 1.0f : ((fProxVar < 0.0f) ? -1.0f : 0.0f);
             fNewVar = fSign * fClamped * fLr2;
@@ -184,11 +219,19 @@ __simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void SparseApplyProx
         }
 
         if constexpr (std::is_same_v<T, float>) {
-            // A non-finite intermediate can precede a finite proximal update.
-            if ((!isfinite(fLr1) || !isfinite(fProxVar) || fLr2 == 0.0f) && fAccum > 0.0f && fRoot > 0.0f &&
-                isfinite(fRoot) && isfinite(fVar) && fLr > 0.0f && isfinite(fLr) && fL1 >= 0.0f && isfinite(fL1) &&
-                fL2 >= 0.0f && isfinite(fL2)) {
-                fNewVar = detail::ScaledProximalUpdate(fVar, fAccum, fGrad, fLr, fL1, fL2, fRoot);
+            // A non-finite or overflowed intermediate can precede a finite proximal update.
+            const bool needsScaled = !isfinite(fNewAccum) || !isfinite(fLr1) || !isfinite(fProxVar) || fLr2 == 0.0f ||
+                                     fLr1 == 0.0f;
+            if (needsScaled && fAccum > 0.0f && isfinite(fAccum) && isfinite(fVar) && isfinite(fGrad) && fLr > 0.0f &&
+                isfinite(fLr) && fL1 >= 0.0f && isfinite(fL1) && fL2 >= 0.0f && isfinite(fL2)) {
+                int rootExp;
+                float rootMant;
+                if (isfinite(fRoot) && fRoot > 0.0f) {
+                    rootMant = frexpf(fRoot, &rootExp);
+                } else {
+                    rootMant = detail::ScaledRootMantissa(fAccum, fGrad, &rootExp);
+                }
+                fNewVar = detail::ScaledProximalUpdate(fVar, fAccum, fGrad, fLr, fL1, fL2, rootMant, rootExp);
             }
             accum[rowOffset] = fNewAccum;
             var[rowOffset] = fNewVar;

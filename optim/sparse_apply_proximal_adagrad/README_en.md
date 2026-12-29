@@ -64,14 +64,14 @@ $$
       <td>Input</td>
       <td>Tensor of parameters to be optimized.</td>
       <td>FLOAT, FLOAT16, BFLOAT16</td>
-      <td>ND</td>
+      <td>ND, NCHW, NHWC</td>
     </tr>
     <tr>
       <td>accum</td>
       <td>Input</td>
       <td>Accumulated gradient square tensor, with the same shape as var.</td>
       <td>FLOAT, FLOAT16, BFLOAT16</td>
-      <td>ND</td>
+      <td>ND, NCHW, NHWC</td>
     </tr>
     <tr>
       <td>lr</td>
@@ -99,12 +99,12 @@ $$
       <td>Input</td>
       <td>Sparse gradient tensor. shape[0] equals len(indices), and the trailing dimensions are the same as var.</td>
       <td>FLOAT, FLOAT16, BFLOAT16</td>
-      <td>ND</td>
+      <td>ND, NCHW, NHWC</td>
     </tr>
     <tr>
       <td>indices</td>
       <td>Input</td>
-      <td>Sparse index vector, specifying the rows to update in var/accum (values must be unique).</td>
+      <td>Sparse index vector, specifying the rows to update in var/accum (see Constraints).</td>
       <td>INT32, INT64</td>
       <td>ND</td>
     </tr>
@@ -113,19 +113,19 @@ $$
       <td>Output</td>
       <td>Updated parameter tensor (inplace semantics, with the same shape/dtype as input var).</td>
       <td>FLOAT, FLOAT16, BFLOAT16</td>
-      <td>ND</td>
+      <td>ND, NCHW, NHWC</td>
     </tr>
     <tr>
       <td>accum</td>
       <td>Output</td>
       <td>Updated accumulated gradient square tensor (inplace semantics, with the same shape/dtype as input accum).</td>
       <td>FLOAT, FLOAT16, BFLOAT16</td>
-      <td>ND</td>
+      <td>ND, NCHW, NHWC</td>
     </tr>
     <tr>
       <td>use_locking</td>
       <td>Attribute</td>
-      <td>If True, the updates of var/accum are protected by a lock; if False, the behavior is undefined but lock contention may be reduced. Default False.</td>
+      <td>Attribute retained for TensorFlow interface compatibility; the current implementation does not use it and provides no locking semantics. Default False.</td>
       <td>BOOL</td>
       <td>-</td>
     </tr>
@@ -134,17 +134,19 @@ $$
 ## Constraints
 
 - var and accum must have the same shape.
-- var has at least 1 dimension, and indices must be a 1D vector.
+- The rank of var/accum/grad must be at least 1, and indices must be a 1D vector.
+- var/accum/grad support the ND, NCHW and NHWC data formats: NCHW/NHWC are 4D logical formats whose storage order is identical to ND, and the operator treats the first dimension as rows and flattens the trailing dimensions. Fractal formats such as NC1HWC0 and FRACTAL_NZ are not supported.
 - grad.shape[0] == len(indices), and var.shape[1:] == grad.shape[1:].
 - lr/l1/l2 are scalars (rank==0 or shape==[1]).
-- Values in indices should be in the range [0, var.shape[0]) and should be unique. If indices contains duplicate values, the result is unpredictable (consistent with TensorFlow behavior).
+- Values in indices should be in the range [0, var.shape[0]) and should be unique; updates for out-of-range indices are ignored, and if indices contains duplicate values the result is unpredictable (consistent with TensorFlow behavior).
 - The dtypes of all data inputs (var/accum/lr/l1/l2/grad) must be exactly the same.
-- fp16/bf16 are computed internally in fp32 and cast back to the original type.
-- The initial value of accum must be greater than 0 (the denominator does not contain epsilon).
-- When all other input constraints hold and a trailing dimension of var/accum is 0, no update is performed; each output retains its corresponding input's shape and dtype.
+- The initial value of accum must be greater than 0 (the denominator does not contain epsilon); when a trailing dimension of var/accum is 0, no update is performed (accum>0 is not required in that case) and each output retains its corresponding input's shape and dtype.
+- Under fp32, if the intermediate accum+grad² overflows, the var update uses equivalent scaled arithmetic to avoid intermediate overflow and keeps results consistent with high-precision computation, while accum overflows to +inf per IEEE fp32. NaN/Inf inputs are not intercepted and propagate per IEEE 754 semantics, with special-value results aligned to the TensorFlow reference implementation.
 
 ## Invocation Description
 
 | Invocation method | Invocation sample | Description |
 |---|---|---|
 | Graph-mode invocation | [test_geir_sparse_apply_proximal_adagrad](./examples/arch35/test_geir_sparse_apply_proximal_adagrad.cpp) | Calls the SparseApplyProximalAdagrad operator by building a graph with the [operator IR](./op_graph/sparse_apply_proximal_adagrad_proto.h). |
+
+A regression sample for precision and boundary behavior is provided in [test_geir_sparse_apply_proximal_adagrad_regression](./examples/arch35/test_geir_sparse_apply_proximal_adagrad_regression.cpp).
