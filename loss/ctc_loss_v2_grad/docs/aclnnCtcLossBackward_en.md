@@ -254,9 +254,12 @@ aclnnStatus aclnnCtcLossBackward(
       <td>gradOut, logProbs, targets, inputLengths, targetLengths, negLogLikelihood, logAlpha, or out is a null pointer.</td>
       </tr>
       <tr>
-      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="4">161002</td>
+      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="5">161002</td>
       <td>The data type of gradOut, logProbs, targets, inputLengths, targetLengths, negLogLikelihood, logAlpha, or out is not within the supported range.</td>
+      </tr>
+      <tr>
+      <td>The data type of logProbs is FLOAT16 or BFLOAT16, and the number of classes, the batch size, or the maximum target length exceeds the supported upper limit (see Constraints for the specific limits).</td>
       </tr>
       <tr>
       <td>The data types of gradOut, negLogLikelihood, logAlpha, and out are different from that of logProbs.</td>
@@ -315,7 +318,13 @@ aclnnStatus aclnnCtcLossBackward(
 
 ## Constraints
 
-None.
+- **Platform limits:**
+
+  <!-- npu="910b" id8 -->
+  - <term>Atlas A2 products</term>: When the data type of logProbs is FLOAT16 or BFLOAT16, the number of classes $C$ of logProbs must not exceed 200000, the batch size $N$ must not exceed 8180, and the maximum target length $S$ (the third dim of logAlpha satisfies $(alpha-1)/2 \ge S$) must not exceed 1000. Otherwise, 161002 is returned.
+  <!-- end id8 -->
+
+- **Empty input:** When the second dim $N$ of logProbs is 0, no calculation is performed, ACLNN_SUCCESS is returned directly, the requested workspace size is 0, and out is not written and keeps its original content.
 
 ## Example
 

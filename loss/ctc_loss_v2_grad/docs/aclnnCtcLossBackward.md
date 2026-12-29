@@ -252,9 +252,12 @@ aclnnStatus aclnnCtcLossBackward(
       <td>传入的gradOut、logProbs、targets、inputLengths、targetLengths、negLogLikelihood、logAlpha、out是空指针时。</td>
       </tr>
       <tr>
-      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="4">161002</td>
+      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="5">161002</td>
       <td>gradOut、logProbs、targets、inputLengths、targetLengths、negLogLikelihood、logAlpha、out的数据类型不在支持的范围之内。</td>
+      </tr>
+      <tr>
+      <td>logProbs的数据类型为FLOAT16或BFLOAT16，且类别数、批处理大小或最大目标长度超出支持的上限（具体上限见约束说明）。</td>
       </tr>
       <tr>
       <td>gradOut、negLogLikelihood、logAlpha、out和logProbs数据类型不同。</td>
@@ -313,7 +316,13 @@ aclnnStatus aclnnCtcLossBackward(
 
 ## 约束说明
 
-无
+- **平台上限：**
+
+  <!-- npu="910b" id8 -->
+  - <term>Atlas A2系列产品</term>：当logProbs的数据类型为FLOAT16或BFLOAT16时，logProbs的类别数$C$不能超过200000，批处理大小$N$不能超过8180，最大目标长度$S$（logAlpha第三维满足$(alpha-1)/2 \ge S$）不能超过1000，超出限制时接口返回161002。
+  <!-- end id8 -->
+
+- **空输入：** 当logProbs第二维$N$为0（N==0）时，接口不执行计算，直接返回ACLNN_SUCCESS，申请的workspace大小为0，out不会被写入，保持调用前的内容。
 
 ## 调用示例
 
