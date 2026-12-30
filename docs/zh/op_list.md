@@ -679,6 +679,16 @@
   </tr>
   <tr>
     <td>activation</td>
+    <td><a href="../../activation/softmax_grad_ext/README.md">softmax_grad_ext</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✗</td>
+    <td>✓</td>
+    <td>AI Core</td>
+    <td>Softmax反向传播的扩展融合算子，根据上游梯度、正向Softmax输出和缩放因子计算输入梯度。</td>
+  </tr>
+  <tr>
+    <td>activation</td>
     <td><a href="../../activation/softmax_grad/README.md">softmax_grad</a></td>
     <td>✓</td>
     <td>✓</td>
@@ -2569,6 +2579,16 @@
   </tr>
   <tr>
     <td>index</td>
+    <td><a href="../../index/sparse_slice/README.md">sparse_slice</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✗</td>
+    <td>✓</td>
+    <td>AI Core</td>
+    <td>按起始位置和切片大小对稀疏张量进行切片，输出切片后的坐标、值和稠密形状。</td>
+  </tr>
+  <tr>
+    <td>index</td>
     <td><a href="../../index/sparse_to_dense/README.md">sparse_to_dense</a></td>
     <td>✓</td>
     <td>✓</td>
@@ -2646,6 +2666,16 @@
     <td>✓</td>
     <td>AI Core</td>
     <td>去除每一个元素后的重复元素。</td>
+  </tr>
+  <tr>
+    <td>index</td>
+    <td><a href="../../index/unique_dim/README.md">unique_dim</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✗</td>
+    <td>✗</td>
+    <td>AI Core</td>
+    <td>对输入张量沿指定维度进行切片去重，输出唯一值、逆映射索引和出现次数。</td>
   </tr>
   <tr>
     <td>index</td>
@@ -5370,6 +5400,16 @@
   </tr>
   <tr>
     <td>quant</td>
+    <td><a href="../../quant/anti_hi_f4_quant/README.md">anti_hi_f4_quant</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>AI Core</td>
+    <td>对打包存储的HiFloat4张量进行反量化，输出FLOAT16或BFLOAT16结果。</td>
+  </tr>
+  <tr>
+    <td>quant</td>
     <td><a href="../../quant/anti_mx_quant/README.md">anti_mx_quant</a></td>
     <td>✓</td>
     <td>✓</td>
@@ -5490,6 +5530,16 @@
   </tr>
   <tr>
     <td>quant</td>
+    <td><a href="../../quant/dynamic_block_hi_f4_quant/README.md">dynamic_block_hi_f4_quant</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>AI Core</td>
+    <td>沿-1轴和-2轴对输入张量进行动态分块HiFloat4量化，输出量化结果及两个方向的缩放因子。</td>
+  </tr>
+  <tr>
+    <td>quant</td>
     <td><a href="../../quant/dynamic_block_quant/README.md">dynamic_block_quant</a></td>
     <td>✓</td>
     <td>✓</td>
@@ -5520,6 +5570,16 @@
   </tr>
   <tr>
     <td>quant</td>
+    <td><a href="../../quant/dynamic_hi_f4_quant/README.md">dynamic_hi_f4_quant</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>AI Core</td>
+    <td>沿指定轴对输入张量进行动态HiFloat4量化，输出量化结果和三级缩放因子。</td>
+  </tr>
+  <tr>
+    <td>quant</td>
     <td><a href="../../quant/grouped_dynamic_block_quant/README.md">grouped_dynamic_block_quant</a></td>
     <td>✓</td>
     <td>✓</td>
@@ -5527,6 +5587,16 @@
     <td>✓</td>
     <td>AI Core</td>
     <td>根据传入的分组索引的起始值对各个group以基本块的粒度进行量化，并输出量化参数scale。</td>
+  </tr>
+  <tr>
+    <td>quant</td>
+    <td><a href="../../quant/grouped_dynamic_hi_f4_quant/README.md">grouped_dynamic_hi_f4_quant</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>AI Core</td>
+    <td>对2维分组输入张量按group_index进行动态HiFloat4量化，输出量化结果和三级缩放因子。</td>
   </tr>
   <tr>
     <td>quant</td>

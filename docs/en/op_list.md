@@ -661,6 +661,16 @@ All operator categories and operators provided by the project are as follows:
   </tr>
   <tr>
     <td>activation</td>
+    <td><a href="../../activation/softmax_grad_ext/README_en.md">softmax_grad_ext</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✗</td>
+    <td>✓</td>
+    <td>AI Core</td>
+    <td>Fused extension operator for Softmax backward propagation that computes the input gradient from the upstream gradient, the forward Softmax output, and the scaling factor.</td>
+  </tr>
+  <tr>
+    <td>activation</td>
     <td><a href="../../activation/softmax_grad/README_en.md">softmax_grad</a></td>
     <td>✓</td>
     <td>✓</td>
@@ -2501,6 +2511,16 @@ All operator categories and operators provided by the project are as follows:
   </tr>
   <tr>
     <td>index</td>
+    <td><a href="../../index/sparse_slice/README_en.md">sparse_slice</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✗</td>
+    <td>✓</td>
+    <td>AI Core</td>
+    <td>Slices a sparse tensor by start position and size, and outputs the sliced coordinates, values, and dense shape.</td>
+  </tr>
+  <tr>
+    <td>index</td>
     <td><a href="../../index/sparse_to_dense/README_en.md">sparse_to_dense</a></td>
     <td>✓</td>
     <td>✓</td>
@@ -2558,6 +2578,16 @@ All operator categories and operators provided by the project are as follows:
     <td>✓</td>
     <td>AI Core</td>
     <td>Removes duplicate elements after each element.</td>
+  </tr>
+  <tr>
+    <td>index</td>
+    <td><a href="../../index/unique_dim/README_en.md">unique_dim</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✗</td>
+    <td>✗</td>
+    <td>AI Core</td>
+    <td>Deduplicates slices of the input tensor along the specified dimension and outputs unique values, inverse indices, and counts.</td>
   </tr>
   <tr>
     <td>index</td>
@@ -5222,6 +5252,16 @@ All operator categories and operators provided by the project are as follows:
   </tr>
   <tr>
     <td>quant</td>
+    <td><a href="../../quant/anti_hi_f4_quant/README_en.md">anti_hi_f4_quant</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>AI Core</td>
+    <td>Dequantizes packed HiFloat4 tensors and outputs FLOAT16 or BFLOAT16 results.</td>
+  </tr>
+  <tr>
+    <td>quant</td>
     <td><a href="../../quant/anti_mx_quant/README_en.md">anti_mx_quant</a></td>
     <td>✓</td>
     <td>✓</td>
@@ -5332,6 +5372,16 @@ All operator categories and operators provided by the project are as follows:
   </tr>
   <tr>
     <td>quant</td>
+    <td><a href="../../quant/dynamic_block_hi_f4_quant/README_en.md">dynamic_block_hi_f4_quant</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>AI Core</td>
+    <td>Dynamically block-quantizes the input tensor along the -1 and -2 axes to HiFloat4 and outputs the quantization result and scaling factors in both directions.</td>
+  </tr>
+  <tr>
+    <td>quant</td>
     <td><a href="../../quant/dynamic_block_quant/README_en.md">dynamic_block_quant</a></td>
     <td>✓</td>
     <td>✓</td>
@@ -5362,6 +5412,16 @@ All operator categories and operators provided by the project are as follows:
   </tr>
   <tr>
     <td>quant</td>
+    <td><a href="../../quant/dynamic_hi_f4_quant/README_en.md">dynamic_hi_f4_quant</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>AI Core</td>
+    <td>Dynamically quantizes the input tensor along the specified axis to HiFloat4 and outputs the quantization result and three-level scaling factors.</td>
+  </tr>
+  <tr>
+    <td>quant</td>
     <td><a href="../../quant/grouped_dynamic_block_quant/README_en.md">grouped_dynamic_block_quant</a></td>
     <td>✓</td>
     <td>✓</td>
@@ -5369,6 +5429,16 @@ All operator categories and operators provided by the project are as follows:
     <td>✓</td>
     <td>AI Core</td>
     <td>Performs quantization on each group at the granularity of basic blocks according to the start value of the input grouping index, and outputs the quantization parameter scale.</td>
+  </tr>
+  <tr>
+    <td>quant</td>
+    <td><a href="../../quant/grouped_dynamic_hi_f4_quant/README_en.md">grouped_dynamic_hi_f4_quant</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>AI Core</td>
+    <td>Dynamically quantizes a 2-D grouped input tensor by group_index to HiFloat4 and outputs the quantization result and three-level scaling factors.</td>
   </tr>
   <tr>
     <td>quant</td>
