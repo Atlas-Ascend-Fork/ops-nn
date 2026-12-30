@@ -167,7 +167,7 @@ aclnnStatus aclnnUniqueDim(
       <td>valueOut</td>
       <td>输出</td>
       <td>示例中的valueOut，表示去重结果。</td>
-      <td>数据类型与self一致。实际shape为将self.shape的dim轴替换为唯一数K后的shape。该参数为动态shape输出，调用前需按self的元素个数预分配容量，执行后通过aclGetViewShape获取实际shape。</td>
+      <td>数据类型与self一致。实际shape为将self.shape的dim轴替换为唯一数K后的shape。</td>
       <td>BOOL、FLOAT、FLOAT16、DOUBLE、UINT8、INT8、UINT16、INT16、INT32、UINT32、UINT64、INT64、BFLOAT16</td>
       <td>-</td>
       <td>-</td>
@@ -177,7 +177,7 @@ aclnnStatus aclnnUniqueDim(
       <td>inverseOut</td>
       <td>输出</td>
       <td>示例中的inverseOut，表示self在dim轴上各元素在valueOut中对应元素的位置下标。</td>
-      <td>returnInverse为True时，输出为一维[self.shape[dim]]，调用前需至少预分配self.shape[dim]个元素。</td>
+      <td>returnInverse为True时，输出为一维[self.shape[dim]]。</td>
       <td>INT64</td>
       <td>-</td>
       <td>-</td>
@@ -187,7 +187,7 @@ aclnnStatus aclnnUniqueDim(
       <td>countsOut</td>
       <td>输出</td>
       <td>示例中的countsOut，表示valueOut中的各元素在self中出现的次数。</td>
-      <td>输出为一维[K]，该参数为动态shape输出，调用前需至少预分配self.shape[dim]个元素，执行后通过aclGetViewShape获取实际shape。</td>
+      <td>输出为一维[K]。</td>
       <td>INT64</td>
       <td>-</td>
       <td>-</td>
@@ -239,8 +239,8 @@ aclnnStatus aclnnUniqueDim(
       <td>传入的self、valueOut、inverseOut或countsOut是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="7">161002</td>
+      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="6">161002</td>
       <td>self的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
@@ -257,9 +257,6 @@ aclnnStatus aclnnUniqueDim(
     </tr>
     <tr>
       <td>self存在长度为0的非去重轴。</td>
-    </tr>
-    <tr>
-      <td>valueOut、inverseOut或countsOut的预分配容量不足。</td>
     </tr>
   </tbody>
   </table>
@@ -310,7 +307,7 @@ aclnnStatus aclnnUniqueDim(
 ## 约束说明
 
 - self的维度必须在[1, 8]范围内。对于空Tensor，仅允许dim指定的去重轴长度为0，其他轴长度不能为0。
-- valueOut和countsOut为动态shape输出。valueOut需按self的元素个数预分配容量，countsOut需按self.shape[dim]预分配容量；returnInverse为True时，inverseOut也需按self.shape[dim]预分配容量。执行完成后，可通过aclGetViewShape获取实际输出shape。
+- valueOut和countsOut的实际shape由唯一切片数K决定。执行完成后，可通过aclGetViewShape获取实际输出shape。
 - 对于浮点类型，任意包含NaN的切片均视为唯一切片，不会与其他切片合并。
 - 确定性计算：
   - aclnnUniqueDim默认确定性实现。
@@ -394,10 +391,9 @@ int main() {
 
   // 2. 构造输入与输出，需要根据API的接口自定义构造
   std::vector<int64_t> selfShape = {4, 2};
-  // 动态输出按最坏情况K=self.shape[dim]预分配容量
-  std::vector<int64_t> valueShape = {4, 2};
+  std::vector<int64_t> valueShape = {3, 2};
   std::vector<int64_t> inverseShape = {4};
-  std::vector<int64_t> countsShape = {4};
+  std::vector<int64_t> countsShape = {3};
   void* selfDeviceAddr = nullptr;
   void* valueDeviceAddr = nullptr;
   void* inverseDeviceAddr = nullptr;

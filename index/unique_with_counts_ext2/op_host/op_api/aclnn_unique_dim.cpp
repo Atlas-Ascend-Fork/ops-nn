@@ -155,33 +155,8 @@ static bool CheckZeroSizedDimensions(const aclTensor* self, int64_t dim)
     return true;
 }
 
-static bool CheckOutputCapacity(const aclTensor* self, const aclTensor* valueOut, const aclTensor* inverseOut,
-                                const aclTensor* countsOut, bool returnInverse, int64_t dim)
-{
-    const auto& selfShape = self->GetViewShape();
-    const int64_t maxUniqueCount = selfShape.GetDim(NormalizeDim(self, dim));
-    const int64_t valueCapacity = valueOut->GetViewShape().GetShapeSize();
-    const int64_t inverseCapacity = inverseOut->GetViewShape().GetShapeSize();
-    const int64_t countsCapacity = countsOut->GetViewShape().GetShapeSize();
-    const int64_t valueRequired = selfShape.GetShapeSize();
-    const bool capacityValid = valueCapacity >= valueRequired &&
-                               (!returnInverse || inverseCapacity >= maxUniqueCount) &&
-                               countsCapacity >= maxUniqueCount;
-    const std::string actual = "valueOut=" + std::to_string(valueCapacity) +
-                               ", inverseOut=" + std::to_string(inverseCapacity) +
-                               ", countsOut=" + std::to_string(countsCapacity);
-    const std::string reason = "output capacities must be at least valueOut=" + std::to_string(valueRequired) +
-                               ", inverseOut=" + std::to_string(returnInverse ? maxUniqueCount : 0) +
-                               ", countsOut=" + std::to_string(maxUniqueCount);
-    OP_CHECK(capacityValid,
-             OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(kOpName, "valueOut, inverseOut, countsOut", actual.c_str(),
-                                                    reason.c_str()),
-             return false);
-    return true;
-}
-
 static aclnnStatus CheckParams(const aclTensor* self, aclTensor* valueOut, aclTensor* inverseOut, aclTensor* countsOut,
-                               bool returnInverse, int64_t dim)
+                               int64_t dim)
 {
     // 1. 检查输入输出是否为nullptr
     if (!CheckNotNull(self, valueOut, inverseOut, countsOut)) {
@@ -205,11 +180,6 @@ static aclnnStatus CheckParams(const aclTensor* self, aclTensor* valueOut, aclTe
 
     // 5. 空Tensor仅支持去重轴本身长度为0
     if (!CheckZeroSizedDimensions(self, dim)) {
-        return ACLNN_ERR_PARAM_INVALID;
-    }
-
-    // 6. 动态输出按最坏情况K=self.shape[dim]预分配，避免Kernel越界写
-    if (!CheckOutputCapacity(self, valueOut, inverseOut, countsOut, returnInverse, dim)) {
         return ACLNN_ERR_PARAM_INVALID;
     }
 
@@ -239,7 +209,7 @@ aclnnStatus aclnnUniqueDimGetWorkspaceSize(const aclTensor* self, bool sorted, b
     }
 
     // 固定写法，参数检查
-    auto ret = CheckParams(self, valueOut, inverseOut, countsOut, returnInverse, dim);
+    auto ret = CheckParams(self, valueOut, inverseOut, countsOut, dim);
     if (ret != ACLNN_SUCCESS) {
         return ret;
     }
