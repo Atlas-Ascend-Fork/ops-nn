@@ -33,8 +33,9 @@ struct Conv2dFullMNKernel {
             return;
         Scheduler scheduler;
         BlockCtx bc = scheduler(tiling);
-        if (bc.actualCo == 0 || bc.actualM == 0)
+        if (bc.batchIdx >= static_cast<uint32_t>(tiling.batch) || bc.actualCo == 0 || bc.actualM == 0) {
             return;
+        }
         Processor processor;
         processor(bc, tiling, x, filter, bias, y, workspace);
     }

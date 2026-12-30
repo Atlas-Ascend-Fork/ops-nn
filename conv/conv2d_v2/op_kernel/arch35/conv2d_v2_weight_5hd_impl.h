@@ -477,9 +477,12 @@ __aicore__ inline void RunWeight5HDVec(const TilingData& td, GM_ADDR filter, GM_
     cfg.blockDim = static_cast<uint64_t>(td.batchDim * td.nDim * td.hoDim);
     const uint64_t aivIdx = static_cast<uint64_t>(GetBlockIdx());
     const uint64_t nxm = static_cast<uint64_t>(td.nDim) * td.hoDim;
+    const uint64_t batchBlock = aivIdx / nxm;
+    const uint64_t batchIdxStart = batchBlock * static_cast<uint64_t>(td.singleCoreBatch);
     const uint64_t nIdx = (aivIdx % nxm) / static_cast<uint64_t>(td.hoDim);
     const uint64_t mIdx = (aivIdx % nxm) % static_cast<uint64_t>(td.hoDim);
-    const bool isRealCore = (nIdx * static_cast<uint64_t>(td.singleCoreCo) < static_cast<uint64_t>(td.cout)) &&
+    const bool isRealCore = (batchIdxStart < static_cast<uint64_t>(td.batch)) &&
+                            (nIdx * static_cast<uint64_t>(td.singleCoreCo) < static_cast<uint64_t>(td.cout)) &&
                             (mIdx * static_cast<uint64_t>(td.singleCoreHo) <
                              static_cast<uint64_t>(td.hout) * td.wout) &&
                             (aivIdx < cfg.blockDim);
