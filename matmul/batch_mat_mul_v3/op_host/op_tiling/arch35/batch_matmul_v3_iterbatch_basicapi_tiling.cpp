@@ -180,14 +180,12 @@ void BatchMatMulV3IterBatchBasicApiTiling::SetCopyGM2L1Mode(BatchMatMulV3IterBat
     tilingData.bCopyGM2L1Mode = static_cast<uint32_t>(bCopyMode);
 }
 
-// DAV_RESV当前只支持基础API；非连续B(3D非连续transpose)仅基础API支持；后融合场景不支持TensorAPI
+// DAV_RESV当前只支持基础API；后融合场景不支持TensorAPI
 void BatchMatMulV3IterBatchBasicApiTiling::CheckTensorApiSupport()
 {
     bool isBatchMatmul = strcmp(context_->GetNodeType(), "BatchMatMulV3") == 0;
-    bool isNonContiguousB = MatMulV3TilingHelper::IsTransposeNonContiguous(context_, 1UL);
-    apiLevel_ = (isNonContiguousB || compileInfo_.npuArch == NpuArch::DAV_RESV || !isBatchMatmul) ?
-                    MatMulV3ApiLevel::BASIC_LEVEL :
-                    MatMulV3ApiLevel::TENSOR_LEVEL;
+    apiLevel_ = (compileInfo_.npuArch == NpuArch::DAV_RESV || !isBatchMatmul) ? MatMulV3ApiLevel::BASIC_LEVEL :
+                                                                                MatMulV3ApiLevel::TENSOR_LEVEL;
 }
 
 bool BatchMatMulV3IterBatchBasicApiTiling::IsCapable()

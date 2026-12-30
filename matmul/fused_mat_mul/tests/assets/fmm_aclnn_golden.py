@@ -54,6 +54,45 @@ def _apply_cube_precision(tensors, cube_math_type):
     return list(tensors)
 
 
+def _uses_split_graph(x1, x2, x3, fused_op_type, cube_math_type):
+    """Mirror aclnn's small/split graph instead of the direct fused path.
+
+    On Ascend 950, eligible add/mul cases with K=1, small M/N, or no-batch x3
+    are lowered to MatMulCommonProcess followed by a separate elementwise op.
+    That path does not apply the direct fused-kernel HF32 input truncation
+    before the matmul.
+    """
+    import torch
+
+    if (
+        x3 is None
+        or fused_op_type not in ("add", "mul")
+        or x1.dim() != x2.dim()
+        or x1.dim() not in (2, 3)
+    ):
+        return False
+
+    # GetInnerPrecise() returns high precision for USE_FP32_ADD when all
+    # operands are the same FP16/BF16 type.  The split builder still admits
+    # that mode only for 3D BMM; all other modes are high-performance here.
+    same_16_dtype = (
+        x1.dtype in (torch.float16, torch.bfloat16)
+        and x2.dtype == x1.dtype
+        and x3.dtype == x1.dtype
+    )
+    high_precision_bmm = (
+        cube_math_type == CUBE_MATH_USE_FP32_ADD and same_16_dtype and x1.dim() == 3
+    )
+    high_performance = not (cube_math_type == CUBE_MATH_USE_FP32_ADD and same_16_dtype)
+    if not (high_performance or high_precision_bmm):
+        return False
+
+    x3_no_batch = x1.dim() == 3 and (
+        x3.dim() == 2 or (x3.dim() == 3 and x3.shape[0] == 1)
+    )
+    return x1.shape[-1] == 1 or x1.shape[-2] < 16 or x2.shape[-1] < 16 or x3_no_batch
+
+
 def _use_fp32_domain_fusion(x1, x2, x3, cube_math_type):
     import torch
 
@@ -105,7 +144,15 @@ def torch_fused_matmul_core(
 
     fp32_domain_fusion = _use_fp32_domain_fusion(x1, x2, x3, cube_math_type)
 
-    x1, x2 = _apply_cube_precision([x1, x2], cube_math_type)
+    # The aclnn K=1 split graph uses a regular MatMul followed by a separate
+    # elementwise op.  Do not apply the direct fused-kernel HF32 truncation to
+    # this path; otherwise trace1/trace3/trace9 round x1 to 8.00390625 instead
+    # of preserving the split-graph value 8.002400398254.
+    skip_hf32_for_split = _uses_split_graph(
+        x1, x2, x3, fused_op_type, cube_math_type
+    ) and cube_math_type in (1, 3)
+    if not skip_hf32_for_split:
+        x1, x2 = _apply_cube_precision([x1, x2], cube_math_type)
 
     if x1.dtype in (torch.float16, torch.bfloat16):
         x1 = x1.to(torch.float32)

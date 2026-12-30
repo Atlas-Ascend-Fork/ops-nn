@@ -1254,6 +1254,22 @@ TEST_F(FusedMatMulFusionPassTest, batchMatmulDynamic3d2dReluFusionSuccess)
     EXPECT_EQ(CountNodesByType(graph, kOpTypeFusedMatMul), 1);
 }
 
+TEST_F(FusedMatMulFusionPassTest, batchMatmulDynamicKnownMergedMOverflowNotFused)
+{
+    MatmulReluGraphParam param;
+    param.dtype = DT_FLOAT16;
+    param.isBatch = true;
+    param.x1Dims = {-1, 65536, 32768, 16};
+    param.x2Dims = {16, 32};
+    param.yDims = {-1, 65536, 32768, 32};
+    std::shared_ptr<Graph> graph = BuildMatmulReluGraph(param);
+
+    Status status = RunFusedMatMulFusionPass(graph);
+    EXPECT_EQ(status, GRAPH_NOT_CHANGED);
+    EXPECT_EQ(CountNodesByType(graph, kOpTypeFusedMatMul), 0);
+    EXPECT_EQ(CountNodesByType(graph, kOpTypeBatchMatMulV3), 1);
+}
+
 // BatchMatMulV3 with the same batch dims (6D) fuses.
 TEST_F(FusedMatMulFusionPassTest, batchMatmul6dSameBatchReluFusionSuccess)
 {

@@ -242,7 +242,9 @@ protected:
         context_->SetBlockDim(tiling.numBlocks);
         context_->SetTilingKey(tiling.tilingKey);
         if (CheckMatMulStreamK(tiling.tilingKey)) {
-            context_->SetScheduleMode(1);
+            OP_TILING_CHECK(context_->SetScheduleMode(1) != ge::GRAPH_SUCCESS,
+                            CUBE_INNER_ERR_REPORT(context_->GetNodeName(), "SetScheduleMode failed"),
+                            return ge::GRAPH_FAILED);
         }
         if (tiling.workspaceSize.size() > 0) {
             size_t* workspaces = context_->GetWorkspaceSizes(1); // set workspace

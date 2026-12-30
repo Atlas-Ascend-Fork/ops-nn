@@ -338,7 +338,9 @@ ge::graphStatus ConfidenceHeadFusedTiling::PostTiling()
                     OP_LOGE(context_->GetNodeName(), "Failed to copy ConfidenceHeadFused tiling data."),
                     return ge::GRAPH_FAILED);
     raw->SetDataSize(sizeof(tilingData_));
-    context_->SetBlockDim(tilingData_.params.usedCoreNum);
+    OP_TILING_CHECK(context_->SetBlockDim(tilingData_.params.usedCoreNum) != ge::GRAPH_SUCCESS,
+                    OP_LOGE(context_->GetNodeName(), "Failed to set ConfidenceHeadFused block dimension."),
+                    return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 

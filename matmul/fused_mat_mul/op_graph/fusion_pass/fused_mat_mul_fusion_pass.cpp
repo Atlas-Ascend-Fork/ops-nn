@@ -535,16 +535,9 @@ bool IsBatchBroadcast(const Shape& x1Shape, const Shape& x2Shape)
     return false;
 }
 
-bool IsUnknownShape(const Shape& shape)
-{
-    const auto dims = shape.GetDims();
-    return std::any_of(dims.begin(), dims.end(),
-                       [](const int64_t dim) { return dim == UNKNOWN_DIM || dim == UNKNOWN_DIM_NUM || dim < 0; });
-}
-
 // Whether the batch and m axis can be merged for the relu fusion on DAV_3510:
 // x1 must not be transposed, the total batch of x2 must be 1, and the merged m
-// must not exceed INT32_MAX. Dynamic dims are checked during FusedMatMul runtime tiling.
+// must not exceed INT32_MAX. Check known factors now and defer dynamic ones to tiling.
 bool CanReluMergeBatchAndMAxis(const Shape& x1Shape, const Shape& x2Shape, bool transX1)
 {
     const size_t x1DimNum = x1Shape.GetDimNum();
@@ -560,22 +553,17 @@ bool CanReluMergeBatchAndMAxis(const Shape& x1Shape, const Shape& x2Shape, bool 
         }
     }
 
-    if (IsUnknownShape(x1Shape)) {
-        return true;
-    }
-
-    const int64_t mDim = x1Shape.GetDim(x1DimNum - kMatmulDimNum);
-    if (mDim <= 0) {
-        return false;
-    }
-    uint64_t mergedM = static_cast<uint64_t>(mDim);
+    uint64_t mergedM = 1;
     const uint64_t maxMergedM = static_cast<uint64_t>(kMaxMergedMDim);
-    for (size_t i = 0; i + kMatmulDimNum < x1DimNum; ++i) {
-        const int64_t batchDim = x1Shape.GetDim(i);
-        if (batchDim <= 0 || static_cast<uint64_t>(batchDim) > maxMergedM / mergedM) {
+    for (size_t i = 0; i <= x1DimNum - kMatmulDimNum; ++i) {
+        const int64_t dim = x1Shape.GetDim(i);
+        if (dim == UNKNOWN_DIM) {
+            continue;
+        }
+        if (dim <= 0 || static_cast<uint64_t>(dim) > maxMergedM / mergedM) {
             return false;
         }
-        mergedM *= static_cast<uint64_t>(batchDim);
+        mergedM *= static_cast<uint64_t>(dim);
     }
     return true;
 }

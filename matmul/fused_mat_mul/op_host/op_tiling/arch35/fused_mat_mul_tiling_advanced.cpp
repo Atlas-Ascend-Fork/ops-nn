@@ -195,23 +195,27 @@ void FusedMatMulTiling::ExtractAttrFlags()
 // ====== Phase 7: ValidateOpSpecific (constraints not needing batchInfo) ======
 ge::graphStatus FusedMatMulTiling::ValidateOpSpecific()
 {
+    OP_TILING_CHECK(arch_ == NpuArch::DAV_RESV && args_.kValue == 0UL,
+                    CUBE_INNER_ERR_REPORT(args_.opName, "K must be positive on DAV_RESV"), return ge::GRAPH_FAILED);
     OP_TILING_CHECK(
         innerPrecise_ != INNER_PRECISE_HIGH_PRECISION && innerPrecise_ != INNER_PRECISE_HIGH_PERFORMANCE,
         CUBE_INNER_ERR_REPORT(args_.opName, "inner_precise only supports 0 or 1, but got %ld.", innerPrecise_),
         return ge::GRAPH_FAILED);
 
-    // alpha/beta 仅 scale_add 消费；sigmoid 由其分支单独要求为 1。其余 opType 传入非默认值会被静默丢弃，
-    // 但直接报错会误杀 beta=0 等显式传值的合法调用，降级为告警（不拦截）。
+    // alpha/beta 仅 scale_add 消费；其余 opType 传入非默认值必须拒绝，
+    // 避免直接图节点绕过 ACLNN V2 的 scale_add 路由后被当作普通融合模式计算，产生错误结果。
     {
         const auto* attrs = context_->GetAttrs();
         const auto* alpha = attrs != nullptr ? attrs->GetAttrPointer<float>(ATTR_ALPHA_IDX) : nullptr;
         const auto* beta = attrs != nullptr ? attrs->GetAttrPointer<float>(ATTR_BETA_IDX) : nullptr;
         const bool nonDefaultScale = (alpha != nullptr && *alpha != DEFAULT_ALPHA) ||
                                      (beta != nullptr && *beta != DEFAULT_BETA);
-        if (nonDefaultScale && opType_ != "scale_add" && opType_ != "sigmoid") {
-            OP_LOGW(args_.opName, "alpha/beta (%f, %f) are not consumed by fusedOpType=%s and will be ignored",
-                    alpha == nullptr ? DEFAULT_ALPHA : *alpha, beta == nullptr ? DEFAULT_BETA : *beta, opType_.c_str());
-        }
+        OP_TILING_CHECK(
+            nonDefaultScale && opType_ != "scale_add",
+            CUBE_INNER_ERR_REPORT(
+                args_.opName, "alpha and beta must both be 1 for fusedOpType=%s, but got alpha %f, beta %f.",
+                opType_.c_str(), alpha == nullptr ? DEFAULT_ALPHA : *alpha, beta == nullptr ? DEFAULT_BETA : *beta),
+            return ge::GRAPH_FAILED);
     }
 
     const auto& aShape = context_->GetInputShape(0)->GetOriginShape();
@@ -240,18 +244,8 @@ ge::graphStatus FusedMatMulTiling::ValidateOpSpecific()
         }
     }
 
-    // Sigmoid: positive K, default scales, and 2D inputs/output.
+    // Sigmoid: positive K and 2D inputs/output (alpha/beta must be 1, checked above).
     if (opType_ == "sigmoid") {
-        const auto* attrs = context_->GetAttrs();
-        const auto* alpha = attrs != nullptr ? attrs->GetAttrPointer<float>(ATTR_ALPHA_IDX) : nullptr;
-        const auto* beta = attrs != nullptr ? attrs->GetAttrPointer<float>(ATTR_BETA_IDX) : nullptr;
-        OP_TILING_CHECK(
-            (alpha != nullptr && *alpha != DEFAULT_ALPHA) || (beta != nullptr && *beta != DEFAULT_BETA),
-            CUBE_INNER_ERR_REPORT(args_.opName,
-                                  "alpha and beta must both be 1 for sigmoid op type, but got alpha "
-                                  "%f, beta %f.",
-                                  alpha == nullptr ? DEFAULT_ALPHA : *alpha, beta == nullptr ? DEFAULT_BETA : *beta),
-            return ge::GRAPH_FAILED);
         OP_TILING_CHECK(
             args_.kValue == 0UL,
             CUBE_INNER_ERR_REPORT(args_.opName, "The K-axis of x1 and x2 must be greater than 0 for sigmoid op type"),

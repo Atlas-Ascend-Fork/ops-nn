@@ -58,7 +58,9 @@ def _confidence_head_compute(
     if bias is not None:
         # bias[N] broadcasts over the batch dimension of hidden[B, N, K].
         logits = logits + bias.astype(np.float32)
-    scaled = logits * (np.float32(-1.0) / value)
+    # Keep the contract as -logits / temperature. Dividing directly avoids
+    # forming an overflowing reciprocal for tiny non-zero FP32 temperatures.
+    scaled = np.float32(-1.0) * (logits / value)
     clipped = scaled
     # FP32(+/-INT32_MAX) is reserved for an omitted bound.
     low = _CLAMP_LOW_DEFAULT if clamp_low is None else np.float32(clamp_low)

@@ -119,8 +119,6 @@ struct TilingTestParam {
     int64_t inner_precise = 0;
     bool has_x3 = true;
     bool zero_aic = false;
-    // 非 scale_add/sigmoid 时 alpha/beta 应被忽略（tilingData 保持默认 1.0）。
-    bool expect_default_scale = false;
 };
 
 class FusedMatMulTilingRuntime : public testing::TestWithParam<TilingTestParam> {
@@ -272,13 +270,6 @@ static void TestOneParamCase(const TilingTestParam& param)
         const auto* fusedTilingData = reinterpret_cast<const FusedMatMulTilingData*>(raw_tiling_data->GetData());
         EXPECT_FLOAT_EQ(fusedTilingData->alpha, param.alpha);
         EXPECT_FLOAT_EQ(fusedTilingData->beta, param.beta);
-    }
-    if (param.expect_default_scale) {
-        // 非 scale_add/sigmoid：alpha/beta 不被消费，tilingData 保持默认 1.0（告警路径生效）。
-        ASSERT_GE(raw_tiling_data->GetDataSize(), sizeof(FusedMatMulTilingData));
-        const auto* fusedTilingData = reinterpret_cast<const FusedMatMulTilingData*>(raw_tiling_data->GetData());
-        EXPECT_FLOAT_EQ(fusedTilingData->alpha, 1.0F);
-        EXPECT_FLOAT_EQ(fusedTilingData->beta, 1.0F);
     }
     if (param.workspace_size != static_cast<size_t>(-1)) {
         ASSERT_EQ(tiling_context->GetWorkspaceNum(), 1);
@@ -2027,8 +2018,8 @@ static TilingTestParam dav3510_cases_params[] = {
      ge::DT_FLOAT,
      ge::DT_FLOAT,
      ge::DT_FLOAT},
-    // 非 scale_add/sigmoid：alpha/beta≠1 被忽略（仅告警），tilingData 保持默认 1.0。
-    {"FusedMatMul_dav3510_bmm_aswt_relu_scale_ignored",
+    // 非 scale_add：alpha/beta≠1 直接拒绝，避免按普通融合模式计算造成结果错误。
+    {"FusedMatMul_dav3510_bmm_aswt_relu_nondefault_scale_rejected",
      "FusedMatMul",
      "relu",
      R"({"_pattern": "BatchMatMul", "attrs":{"transpose_a":true,"transpose_b":false, "offset_x":0, "enable_hf32": 1},
@@ -2063,7 +2054,7 @@ static TilingTestParam dav3510_cases_params[] = {
      ge::DT_FLOAT,
      ge::DT_FLOAT,
      ge::DT_FLOAT,
-     ge::GRAPH_SUCCESS,
+     ge::GRAPH_FAILED,
      static_cast<size_t>(-1),
      {},
      {},
@@ -2073,8 +2064,7 @@ static TilingTestParam dav3510_cases_params[] = {
      {},
      0,
      true,
-     false,
-     true},
+     false},
     {"FusedMatMul_dav3510_bmm_aswt_add",
      "FusedMatMul",
      "add",

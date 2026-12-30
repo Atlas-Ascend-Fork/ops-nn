@@ -48,6 +48,10 @@ def _kernel_compute(
         return [_util.scale_add(a, b, x3, alpha, beta, enable_hf32)]
 
     x1_dtype = x1.dtype
+    # inner_precise=0 keeps the fused add/mul in the FP32 accumulator domain
+    # for the high-precision path; the narrowing conversion happens once at
+    # the end.  The default mode retains the historical staged conversion.
+    inner_precise = int(kwargs.get("inner_precise", 1))
 
     if enable_hf32 and x1_dtype == np.float32:
         x1 = _util.hf32_truncate_np(x1)
@@ -77,10 +81,13 @@ def _kernel_compute(
         mm_out = mm_out.astype(comp_dtype) + bias
 
     if fused_op_type in ("add", "mul"):
-        if enable_hf32 and x3 is not None and x3.dtype == np.float32:
-            x3 = _util.hf32_truncate_np(x3)
         output_dtypes = kwargs.get("output_dtypes", None)
-        if output_dtypes is not None and x1_dtype in (np.float16, _util.np_bfloat16):
+        keep_fp32_fusion = inner_precise == 0
+        if (
+            output_dtypes is not None
+            and x1_dtype in (np.float16, _util.np_bfloat16)
+            and not keep_fp32_fusion
+        ):
             out_dt = _util.cast_output_dtype(np.array(0), output_dtypes[0]).dtype
             mm_out = mm_out.astype(out_dt)
             if x3 is not None:

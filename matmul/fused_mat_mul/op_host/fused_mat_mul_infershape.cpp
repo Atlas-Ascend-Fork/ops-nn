@@ -115,6 +115,11 @@ std::string GetNullNames(const std::initializer_list<std::pair<const void*, cons
     return names;
 }
 
+bool IsKnownDimMismatch(int64_t dim_a, int64_t dim_b)
+{
+    return dim_a != ge::UNKNOWN_DIM && dim_b != ge::UNKNOWN_DIM && dim_a != dim_b;
+}
+
 ge::graphStatus InferShapeForFusedMatMul(InferShapeContext* context)
 {
     OP_CHECK_IF(context == nullptr, CUBE_INNER_ERR_REPORT("FusedMatmul", "context is null"), return ge::GRAPH_FAILED);
@@ -183,6 +188,11 @@ ge::graphStatus InferShapeForFusedMatMul(InferShapeContext* context)
                         "shape x3 must have no data when fused_op_type is ''/16cast32/gelu_tanh/gelu_erf/relu/sigmoid"),
                     return ge::GRAPH_FAILED);
     }
+    if (Ops::NN::CheckIsUnknownDimNum(*shape_x1) || Ops::NN::CheckIsUnknownDimNum(*shape_x2)) {
+        shape_out->SetDimNum(1);
+        shape_out->SetDim(0, ge::UNKNOWN_DIM_NUM);
+        return ge::GRAPH_SUCCESS;
+    }
     OP_LOGD(context->GetNodeName(), "a_shape: %s, b_shape: %s, transpose_a: %d, transpose_b: %d",
             Shape2String(*shape_x1).c_str(), Shape2String(*shape_x2).c_str(), *trans_a, *trans_b);
 
@@ -225,19 +235,19 @@ ge::graphStatus InferShapeForFusedMatMul(InferShapeContext* context)
     int64_t a_k = shape_x1->GetDim(dim_a - idx_k_a - 1);
     int64_t b_k = shape_x2->GetDim(dim_b - idx_k_b - 1);
 
-    OP_CHECK_IF(a_k != b_k,
+    OP_CHECK_IF(IsKnownDimMismatch(a_k, b_k),
                 OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(op_name, "x1, x2",
                                                        Ops::NN::FormatString("K=%lld, K=%lld", a_k, b_k).c_str(),
                                                        "The K-axis of x1 and x2 must be the same"),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF(is_sigmoid && a_k == 0,
+    OP_CHECK_IF(is_sigmoid && (a_k == 0 || b_k == 0),
                 CUBE_INNER_ERR_REPORT(op_name, "The K-axis of x1 and x2 must be greater than 0 for sigmoid op type"),
                 return ge::GRAPH_FAILED);
 
-    if (shape_bias != nullptr && shape_bias->GetDimNum() != 0) {
+    if (shape_bias != nullptr && !Ops::NN::CheckIsUnknownDimNum(*shape_bias) && shape_bias->GetDimNum() != 0) {
         const size_t bias_dim = shape_bias->GetDimNum();
         if (bias_dim == 1) {
-            OP_CHECK_IF(b_n != shape_bias->GetDim(0),
+            OP_CHECK_IF(IsKnownDimMismatch(b_n, shape_bias->GetDim(0)),
                         OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
                             op_name, "bias, output",
                             Ops::NN::FormatString("bias n=%ld, output n=%lld", shape_bias->GetDim(0), b_n).c_str(),
@@ -249,7 +259,7 @@ ge::graphStatus InferShapeForFusedMatMul(InferShapeContext* context)
             OP_CHECK_IF(shape_bias->GetDim(0) != 1,
                         CUBE_INNER_ERR_REPORT(op_name, "The m(%ld) of bias must be 1", shape_bias->GetDim(0)),
                         return ge::GRAPH_FAILED);
-            OP_CHECK_IF(shape_bias->GetDim(1) != b_n,
+            OP_CHECK_IF(IsKnownDimMismatch(shape_bias->GetDim(1), b_n),
                         OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
                             op_name, "bias, output",
                             Ops::NN::FormatString("bias n=%ld, output n=%lld", shape_bias->GetDim(1), b_n).c_str(),
@@ -260,9 +270,13 @@ ge::graphStatus InferShapeForFusedMatMul(InferShapeContext* context)
                                                      "The shape dim of bias must be 1 or 2");
             return ge::GRAPH_FAILED;
         }
+        const int64_t bias_n = shape_bias->GetDim(bias_dim - 1);
+        if (b_n == ge::UNKNOWN_DIM && bias_n > 0) {
+            b_n = bias_n;
+        }
     }
 
-    if (shape_x3 != nullptr && shape_x3->GetDimNum() != 0) {
+    if (shape_x3 != nullptr && !Ops::NN::CheckIsUnknownDimNum(*shape_x3) && shape_x3->GetDimNum() != 0) {
         if (is_quant_op) {
             OP_CHECK_IF(shape_x3->GetDimNum() != 1 || shape_x3->GetShapeSize() != 1,
                         CUBE_INNER_ERR_REPORT(op_name, "shape x3 must be [1] when fused_op_type is quant/relu_quant"),
@@ -274,7 +288,8 @@ ge::graphStatus InferShapeForFusedMatMul(InferShapeContext* context)
                         CUBE_INNER_ERR_REPORT(op_name, "input dim num[%d] is illegal, expected in [%d, %d]!", dim_c,
                                               kMatmulV2MinShapeSize, kMatmulV2MaxShapeSize),
                         return ge::GRAPH_FAILED);
-            OP_CHECK_IF(dim_c == kMatmulV2MinShapeSize && (a_m != shape_x3->GetDim(0) || b_n != shape_x3->GetDim(1)),
+            OP_CHECK_IF(dim_c == kMatmulV2MinShapeSize && (IsKnownDimMismatch(a_m, shape_x3->GetDim(0)) ||
+                                                           IsKnownDimMismatch(b_n, shape_x3->GetDim(1))),
                         OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
                             op_name, "x3, output",
                             Ops::NN::FormatString("x3=(%ld, %ld), output=(%lld, %lld)", shape_x3->GetDim(0),
@@ -282,16 +297,18 @@ ge::graphStatus InferShapeForFusedMatMul(InferShapeContext* context)
                                 .c_str(),
                             "The m and n dims of x3 and output must be the same"),
                         return ge::GRAPH_FAILED);
-            OP_CHECK_IF(dim_c == kMatmulV2MaxShapeSize &&
-                            (dim_a != kMatmulV2MaxShapeSize ||
-                             (shape_x3->GetDim(0) != 1 && shape_x3->GetDim(0) != shape_x1->GetDim(0)) ||
-                             a_m != shape_x3->GetDim(1) || b_n != shape_x3->GetDim(kMatMulX3Idx)),
-                        CUBE_INNER_ERR_REPORT(op_name,
-                                              "The shape x3(%ld, %ld, %ld) is illegal, expected dim_a=%d, x3[0]=1 or "
-                                              "%ld, x3[1]=m(%lld), x3[2]=n(%lld)!",
-                                              shape_x3->GetDim(0), shape_x3->GetDim(1), shape_x3->GetDim(kMatMulX3Idx),
-                                              kMatmulV2MaxShapeSize, shape_x1->GetDim(0), a_m, b_n),
-                        return ge::GRAPH_FAILED);
+            OP_CHECK_IF(
+                dim_c == kMatmulV2MaxShapeSize &&
+                    (dim_a != kMatmulV2MaxShapeSize ||
+                     (shape_x3->GetDim(0) != 1 && IsKnownDimMismatch(shape_x3->GetDim(0), shape_x1->GetDim(0))) ||
+                     IsKnownDimMismatch(a_m, shape_x3->GetDim(1)) ||
+                     IsKnownDimMismatch(b_n, shape_x3->GetDim(kMatMulX3Idx))),
+                CUBE_INNER_ERR_REPORT(op_name,
+                                      "The shape x3(%ld, %ld, %ld) is illegal, expected dim_a=%d, x3[0]=1 or "
+                                      "%ld, x3[1]=m(%lld), x3[2]=n(%lld)!",
+                                      shape_x3->GetDim(0), shape_x3->GetDim(1), shape_x3->GetDim(kMatMulX3Idx),
+                                      kMatmulV2MaxShapeSize, shape_x1->GetDim(0), a_m, b_n),
+                return ge::GRAPH_FAILED);
         }
     }
     shape_out->SetDimNum(dim_out);
@@ -316,7 +333,7 @@ ge::graphStatus InferShapeForFusedMatMul(InferShapeContext* context)
         }
     }
     shape_out->SetDim(dim_out - DIM_SIZE_TWO, a_m);
-    shape_out->SetDim(dim_out - 1, b_n);
+    shape_out->SetDim(dim_out - 1, shape_x2->GetDim(dim_b - idx_n - 1));
 
     OP_LOGI(op_name, "end infershape.");
     return ge::GRAPH_SUCCESS;

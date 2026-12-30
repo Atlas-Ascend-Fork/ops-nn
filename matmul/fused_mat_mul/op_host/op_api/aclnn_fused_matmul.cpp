@@ -135,6 +135,10 @@ bool CheckNotNull(const aclTensor* x1, const aclTensor* x2, const aclTensor* bia
 
 static inline bool CheckMathType(const aclTensor* self, const aclTensor* mat2, int8_t cubeMathType)
 {
+    if (cubeMathType < KEEP_DTYPE || cubeMathType > USE_FP32_ADD) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "cubeMathType only supports 0~4, but got %d.", cubeMathType);
+        return false;
+    }
     bool selfFloat = self->GetDataType() == DataType::DT_FLOAT;
     bool mat2Float = mat2->GetDataType() == DataType::DT_FLOAT;
     auto promoteType = selfFloat || mat2Float ? DataType::DT_FLOAT : self->GetDataType();

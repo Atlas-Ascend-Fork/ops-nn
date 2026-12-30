@@ -269,6 +269,67 @@ TEST_F(FusedMatMulErrorReportTest, InvalidBatchBroadcastReportsOneParameterError
 TEST_F(FusedMatMulErrorReportTest, ValidBatchBroadcastDoesNotReportError) { CheckBatchBroadcast(1, ge::GRAPH_SUCCESS); }
 } // namespace
 
+static void CheckDynamicShape(const std::vector<int64_t>& a, const std::vector<int64_t>& b,
+                              const std::vector<int64_t>& biasDims, const std::vector<int64_t>& x3Dims,
+                              const std::string& opType, ge::graphStatus status,
+                              const std::vector<int64_t>& expected = {})
+{
+    const auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("FusedMatMul");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->infer_shape, nullptr);
+    auto x1 = CreateStorageShape(a);
+    auto x2 = CreateStorageShape(b);
+    auto bias = CreateStorageShape(biasDims);
+    auto x3 = CreateStorageShape(x3Dims);
+    auto y = CreateStorageShape({});
+    auto holder = CreateFusedMatMulHolder(x1, x2, bias, x3, y, ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16,
+                                          ge::DT_FLOAT16, false, false, false, opType);
+    auto* context = holder.GetContext<gert::InferShapeContext>();
+    ASSERT_EQ(impl->infer_shape(context), status);
+    if (status == ge::GRAPH_SUCCESS) {
+        EXPECT_EQ(*context->GetOutputShape(0), CreateShape(expected));
+    }
+}
+
+TEST(FusedMatMulInferShapeDynamicRank, UnknownRankInputs)
+{
+    CheckDynamicShape({-2}, {32, 64}, {}, {}, "relu", ge::GRAPH_SUCCESS, {-2});
+    CheckDynamicShape({4, 32}, {-2}, {}, {}, "relu", ge::GRAPH_SUCCESS, {-2});
+    CheckDynamicShape({2, 32, 64}, {2, 64, 128}, {-2}, {}, "relu", ge::GRAPH_SUCCESS, {2, 32, 128});
+    CheckDynamicShape({2, 32, 64}, {2, 64, 128}, {}, {-2}, "add", ge::GRAPH_SUCCESS, {2, 32, 128});
+}
+
+TEST(FusedMatMulInferShapeDynamicDim, KAxis)
+{
+    CheckDynamicShape({4, -1}, {32, 64}, {}, {}, "relu", ge::GRAPH_SUCCESS, {4, 64});
+    CheckDynamicShape({4, 32}, {-1, 64}, {}, {}, "relu", ge::GRAPH_SUCCESS, {4, 64});
+    CheckDynamicShape({4, -1}, {-1, 64}, {}, {}, "relu", ge::GRAPH_SUCCESS, {4, 64});
+    CheckDynamicShape({4, 16}, {32, 64}, {}, {}, "relu", ge::GRAPH_FAILED);
+}
+
+TEST(FusedMatMulInferShapeDynamicDim, SigmoidKAxis)
+{
+    CheckDynamicShape({4, -1}, {32, 64}, {}, {}, "sigmoid", ge::GRAPH_SUCCESS, {4, 64});
+    CheckDynamicShape({4, -1}, {0, 64}, {}, {}, "sigmoid", ge::GRAPH_FAILED);
+    CheckDynamicShape({4, 0}, {-1, 64}, {}, {}, "sigmoid", ge::GRAPH_FAILED);
+}
+
+TEST(FusedMatMulInferShapeDynamicDim, BiasAndX3)
+{
+    CheckDynamicShape({4, -1}, {-1, -1}, {64}, {}, "relu", ge::GRAPH_SUCCESS, {4, -1});
+    CheckDynamicShape({4, 32}, {32, -1}, {1, 64}, {}, "relu", ge::GRAPH_SUCCESS, {4, -1});
+    CheckDynamicShape({4, 32}, {32, 64}, {-1}, {}, "relu", ge::GRAPH_SUCCESS, {4, 64});
+    CheckDynamicShape({4, 32}, {32, 64}, {1, -1}, {}, "relu", ge::GRAPH_SUCCESS, {4, 64});
+    CheckDynamicShape({4, 32}, {32, 64}, {-1, 64}, {}, "relu", ge::GRAPH_FAILED);
+    CheckDynamicShape({4, 32}, {32, 64}, {-1, -1}, {}, "relu", ge::GRAPH_FAILED);
+    CheckDynamicShape({4, 32}, {32, -1}, {}, {4, 64}, "add", ge::GRAPH_SUCCESS, {4, -1});
+    CheckDynamicShape({4, 32}, {32, -1}, {64}, {4, 64}, "add", ge::GRAPH_SUCCESS, {4, -1});
+    CheckDynamicShape({2, 4, 32}, {2, 32, 64}, {}, {-1, -1, 64}, "add", ge::GRAPH_SUCCESS, {2, 4, 64});
+    CheckDynamicShape({4, 32}, {32, 32}, {64}, {}, "relu", ge::GRAPH_FAILED);
+    CheckDynamicShape({4, 32}, {32, -1}, {64}, {4, 128}, "add", ge::GRAPH_FAILED);
+    CheckDynamicShape({2, 4, 32}, {2, 32, -1}, {1, 64}, {2, 4, 128}, "add", ge::GRAPH_FAILED);
+}
+
 TEST(FusedMatMulInferShape16Cast32, Basic)
 {
     const auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("FusedMatMul");

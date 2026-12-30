@@ -23,6 +23,7 @@ namespace matmul {
 namespace {
 constexpr int64_t X_DIM = 2;
 constexpr size_t FUSED_TYPE_ARRAY_SIZE = 100;
+constexpr int8_t KEEP_DTYPE = 0;
 constexpr int8_t USE_FP32_ADD = 4;
 
 // 可选 alpha/beta 标量三态：
@@ -110,6 +111,7 @@ at::Tensor fused_matmul(const at::Tensor& x, const at::Tensor& x2, const c10::op
                         const c10::optional<at::Tensor>& x3, const c10::optional<double>& alpha,
                         const c10::optional<double>& beta, c10::string_view fusedOpType, int64_t cubeMathType)
 {
+    TORCH_CHECK(cubeMathType >= KEEP_DTYPE && cubeMathType <= USE_FP32_ADD, "cube_math_type must be in [0, 4].");
     TORCH_CHECK(fusedOpType.size() <= FUSED_TYPE_ARRAY_SIZE, "the length of fused_op_type cannot be greater than ",
                 FUSED_TYPE_ARRAY_SIZE);
     CheckFusedMatmulInputs(x, x2, x3, fusedOpType);
