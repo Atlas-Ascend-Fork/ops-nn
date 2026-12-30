@@ -320,26 +320,31 @@ def _is_op_type_in_opdesc(op_descs: list, op_type: str):
     return False
 
 
+def _merge_compile_options(target: dict, soc_ver_compile_options: dict):
+    for soc, options in soc_ver_compile_options.items():
+        target.setdefault(soc, []).extend(options)
+
+
 def _set_all_options_to_opdescs(op_descs, soc_ver_compile_options):
     for op in op_descs:
-        op.custom_all_compile_options = soc_ver_compile_options
+        _merge_compile_options(op.custom_all_compile_options, soc_ver_compile_options)
 
 
 def _set_options_to_opdesc(op_descs, op_type, soc_ver_compile_options):
     for op in op_descs:
         if op.op_type != op_type:
             continue
-        op.custom_compile_options.update(soc_ver_compile_options)
+        _merge_compile_options(op.custom_compile_options, soc_ver_compile_options)
 
 
 def _trans_soc_ver_to_short(soc_ver: str):
     low_soc_ver = soc_ver.lower()
-    if low_soc_ver not in SOC_TO_SHORT_SOC_MAP:
+    if low_soc_ver == "ascend910b":
         print(
             f"WARNING: caution: {soc_ver} will trans into ascend910, if not your intention,"
             f"use ascend910b1~4 instead"
         )
-    return SOC_TO_SHORT_SOC_MAP[low_soc_ver]
+    return SOC_TO_SHORT_SOC_MAP.get(low_soc_ver, low_soc_ver)
 
 
 def _get_op_custom_options(op_descs: list, auto_gen_dir: str):
@@ -352,7 +357,10 @@ def _get_op_custom_options(op_descs: list, auto_gen_dir: str):
     with open(file, "r") as fd:
         lines = fd.readlines()
         for line in lines:
-            param_list = line.rstrip("\n").split(",", 2)
+            stripped = line.rstrip("\r\n")
+            if not stripped:
+                continue
+            param_list = stripped.split(",", 2)
             if len(param_list) != 3:
                 raise Exception(
                     f"ERROR: custom compile option {param_list} len is not 3"
