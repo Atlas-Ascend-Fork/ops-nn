@@ -12,7 +12,8 @@
                     "paramType": "required",
                     "shape": [
                         -2
-                    ]
+                    ],
+                    "format_match_mode": "FormatAgnostic"
                 },
                 {
                     "name": "mean",
@@ -79,7 +80,7 @@
                     "index": 7,
                     "dtype": "float32",
                     "format": "ND",
-                    "paramType": "required",
+                    "paramType": "optional",
                     "shape": [
                         -2
                     ]
@@ -89,7 +90,7 @@
                     "index": 8,
                     "dtype": "float32",
                     "format": "ND",
-                    "paramType": "required",
+                    "paramType": "optional",
                     "shape": [
                         -2
                     ]
@@ -104,7 +105,8 @@
                     "paramType": "required",
                     "shape": [
                         -2
-                    ]
+                    ],
+                    "format_match_mode": "FormatAgnostic"
                 }
             ],
             "attrs": [
@@ -126,7 +128,8 @@
                     "paramType": "required",
                     "shape": [
                         -2
-                    ]
+                    ],
+                    "format_match_mode": "FormatAgnostic"
                 },
                 {
                     "name": "mean",
@@ -193,7 +196,7 @@
                     "index": 7,
                     "dtype": "float32",
                     "format": "ND",
-                    "paramType": "required",
+                    "paramType": "optional",
                     "shape": [
                         -2
                     ]
@@ -203,7 +206,7 @@
                     "index": 8,
                     "dtype": "float32",
                     "format": "ND",
-                    "paramType": "required",
+                    "paramType": "optional",
                     "shape": [
                         -2
                     ]
@@ -218,7 +221,8 @@
                     "paramType": "required",
                     "shape": [
                         -2
-                    ]
+                    ],
+                    "format_match_mode": "FormatAgnostic"
                 }
             ],
             "attrs": [
@@ -240,7 +244,8 @@
                     "paramType": "required",
                     "shape": [
                         -2
-                    ]
+                    ],
+                    "format_match_mode": "FormatAgnostic"
                 },
                 {
                     "name": "mean",
@@ -307,7 +312,7 @@
                     "index": 7,
                     "dtype": "float32",
                     "format": "ND",
-                    "paramType": "required",
+                    "paramType": "optional",
                     "shape": [
                         -2
                     ]
@@ -317,7 +322,7 @@
                     "index": 8,
                     "dtype": "float32",
                     "format": "ND",
-                    "paramType": "required",
+                    "paramType": "optional",
                     "shape": [
                         -2
                     ]
@@ -332,7 +337,8 @@
                     "paramType": "required",
                     "shape": [
                         -2
-                    ]
+                    ],
+                    "format_match_mode": "FormatAgnostic"
                 }
             ],
             "attrs": [
