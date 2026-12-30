@@ -58,6 +58,11 @@ static constexpr float THRESHOLD_FACTOR = 0.1;
 static constexpr int64_t CUT_THRESHOLD = 128;
 static constexpr int64_t SPLIT_THRESHOLD = 64;
 
+// 归一化分支判据: 阈值与核数解耦, 防止核数增加时 SingleCol 门槛抬高、SplitAfter 门槛降低导致的分支退化
+static constexpr int64_t ROWS_PER_CORE_MIN = 8; // 单行流式分支要求每核至少分得的索引行数
+static constexpr int64_t ROWS_PER_CORE_SPARSE = 8; // 每核不足8行视为行稀疏, 行分核并行度不足(实测标定)
+static constexpr int64_t COL_SLICE_MIN_BYTES = 128; // 列分核时每核列切片最小字节数(4个32B块), 防止切片碎片化(实测标定)
+
 static constexpr uint64_t CASTMODE1 = 1; // int32 Cast int16
 static constexpr uint64_t CASTMODE2 = 2; // int64 Cast int32
 static constexpr uint64_t CASTMODE3 = 3; // int64 Cast int16
@@ -712,8 +717,17 @@ void ScatterNdAddSimtTiling::DoOpTilingSimdSplitIndices()
         int64_t indicesSize = std::min(INDICES_MIN_BLOCK_SIZE, indicesAxis_ * indicesAlignSize);
         /* indicesBuf_ + outOfstBuf_ */
         indicesFactor_ = Ops::Base::CeilAlign(indicesSize, ALIGN_SIZE) / indicesAlignSize;
-        afterAxisFactor_ = (halfUbSize - indicesFactor_ * indicesAlignSize) / indicesFactor_;
+        indicesFactor_ = std::min(indicesFactor_, indicesAxis_);
+        if (indicesFactor_ < 1) {
+            indicesFactor_ = 1;
+        }
+        int64_t sortTmpSize = GetSortTmpSize(sortTmpType, indicesFactor_, false);
+        afterAxisFactor_ = (halfUbSize - indicesFactor_ * indicesAlignSize - sortTmpSize) /
+                           (indicesFactor_ * (varTypeSize_ + FP32_BYTES));
         afterAxisFactor_ = Ops::Base::FloorAlign(afterAxisFactor_, alignNum);
+        if (afterAxisFactor_ < 1) {
+            afterAxisFactor_ = alignNum;
+        }
     } else {
         afterAxisFactor_ = Ops::Base::CeilAlign(afterAxis_, alignNum);
         indicesFactor_ = halfUbSize / (updateAlignSize + indicesAlignSize);
@@ -775,15 +789,17 @@ void ScatterNdAddSimtTiling::DoOpTilingForSimdNonDetermin()
         DoOpTilingForSimdDma();
         return;
     }
-    // 列大于4k单行搬入搬出
-    if (afterAxis_ * varTypeSize_ > SIMD_NONDETERMINSTIC_MIN_HANDLE_SIZE &&
-        (indicesAxis_ > (totalCoreNum_ * SPLIT_THRESHOLD))) {
+    // 归一化分支判据: 行宽按绝对字节数(DMA事务粒度)判定, 行数与列宽按每核均值归一化, 分区边界不随核数漂移
+    const int64_t rowBytes = afterAxis_ * varTypeSize_;
+    const int64_t rowsPerCore = indicesAxis_ / totalCoreNum_;
+    const int64_t colSliceBytes = rowBytes / totalCoreNum_;
+    // 宽行且每核行数充足: 单行搬入搬出, 行分核无索引处理冗余
+    if (rowBytes > SIMD_NONDETERMINSTIC_MIN_HANDLE_SIZE && rowsPerCore >= ROWS_PER_CORE_MIN) {
         DoOpTilingSplitIndicesSingleCol();
         return;
     }
-    /* 优先分after */
-    int64_t splitThresh = totalCoreNum_ * MIN_HANDLE_SIZE / varTypeSize_;
-    if ((afterAxis_ > splitThresh) || (indicesAxis_ < (totalCoreNum_ / TWO))) {
+    // 行稀疏(每核行数不足, 行分核并行度不足)时按列分核, 且每核列切片不得碎片化
+    if (rowsPerCore < ROWS_PER_CORE_SPARSE && colSliceBytes >= COL_SLICE_MIN_BYTES) {
         DoOpTilingSplitAfter();
         return;
     }

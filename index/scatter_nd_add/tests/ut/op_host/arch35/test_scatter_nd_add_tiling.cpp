@@ -559,6 +559,87 @@ TEST_F(ScatterNdAddTiling, split_indices_single_col_branches)
     EXPECT_EQ(tiling.singleCol_, 1);
 }
 
+TEST_F(ScatterNdAddTiling, simd_nondeterministic_branch_normalized)
+{
+    DirectTilingEnv env;
+    ASSERT_NE(env.Get(), nullptr);
+    optiling::ScatterNdAddSimtTiling tiling(env.Get());
+
+    // 宽行+每核行数充足(4768/120=39行/核)走SingleCol: 与64核下同形用例分支一致, 防止分区边界随核数漂移
+    tiling.totalCoreNum_ = 120;
+    tiling.ubSize_ = kDefaultUbSize;
+    tiling.afterAxis_ = 12137;
+    tiling.indicesAxis_ = 4768;
+    tiling.varInAxis_ = 100;
+    tiling.rankSize_ = 1;
+    tiling.varTypeSize_ = 4;
+    tiling.indicesTypeSize_ = 4;
+    tiling.indiceDtype_ = ge::DT_INT32;
+    tiling.indiceCastMode_ = 0;
+    tiling.indiceCastDtype_ = ge::DT_INT32;
+    tiling.indiceCastDtypeSize_ = 0;
+    tiling.DoOpTilingForSimdNonDetermin();
+    EXPECT_EQ(tiling.singleCol_, 1);
+    EXPECT_EQ(tiling.isSplitAfterAxis_, 0);
+
+    // 行稀疏且每核列切片足够宽(80KB/64核=1.2KB)走SplitAfter
+    tiling.singleCol_ = 0;
+    tiling.isSplitAfterAxis_ = 0;
+    tiling.totalCoreNum_ = 64;
+    tiling.afterAxis_ = 20000;
+    tiling.indicesAxis_ = 2;
+    tiling.varInAxis_ = 8;
+    tiling.indiceDtype_ = ge::DT_INT32;
+    tiling.DoOpTilingForSimdNonDetermin();
+    EXPECT_EQ(tiling.isSplitAfterAxis_, 1);
+    EXPECT_EQ(tiling.singleCol_, 0);
+
+    // 行稀疏但行过窄(256B/64核=4B切片)时回退SimdSplitIndices兜底, 防止列切片碎片化
+    tiling.isSplitAfterAxis_ = 0;
+    tiling.totalCoreNum_ = 64;
+    tiling.afterAxis_ = 64;
+    tiling.indicesAxis_ = 2;
+    tiling.varInAxis_ = 8;
+    tiling.indiceDtype_ = ge::DT_INT32;
+    tiling.DoOpTilingForSimdNonDetermin();
+    EXPECT_EQ(tiling.singleCol_, 0);
+    EXPECT_EQ(tiling.isSplitAfterAxis_, 0);
+    EXPECT_EQ(tiling.usedCoreNumBefore_, 2);
+
+    // 边界锁定: rowsPerCore=7(<8)且colSliceBytes=128(恰达下限)走SplitAfter, 拦截>=误写为>
+    tiling.isSplitAfterAxis_ = 0;
+    tiling.totalCoreNum_ = 64;
+    tiling.afterAxis_ = 2048;
+    tiling.indicesAxis_ = 448;
+    tiling.varInAxis_ = 8;
+    tiling.indiceDtype_ = ge::DT_INT32;
+    tiling.DoOpTilingForSimdNonDetermin();
+    EXPECT_EQ(tiling.isSplitAfterAxis_, 1);
+    EXPECT_EQ(tiling.singleCol_, 0);
+
+    // 边界锁定: rowsPerCore=7且colSliceBytes=127(差1字节未达下限)回退兜底, 拦截字节/元素口径混淆
+    tiling.isSplitAfterAxis_ = 0;
+    tiling.totalCoreNum_ = 64;
+    tiling.afterAxis_ = 2044;
+    tiling.indicesAxis_ = 448;
+    tiling.varInAxis_ = 8;
+    tiling.indiceDtype_ = ge::DT_INT32;
+    tiling.DoOpTilingForSimdNonDetermin();
+    EXPECT_EQ(tiling.isSplitAfterAxis_, 0);
+    EXPECT_EQ(tiling.singleCol_, 0);
+
+    // 边界锁定: rowsPerCore=8(恰达门槛)且W>4KB走SingleCol, 拦截>=误写为>
+    tiling.isSplitAfterAxis_ = 0;
+    tiling.totalCoreNum_ = 64;
+    tiling.afterAxis_ = 2048;
+    tiling.indicesAxis_ = 512;
+    tiling.varInAxis_ = 8;
+    tiling.indiceDtype_ = ge::DT_INT32;
+    tiling.DoOpTilingForSimdNonDetermin();
+    EXPECT_EQ(tiling.singleCol_, 1);
+    EXPECT_EQ(tiling.isSplitAfterAxis_, 0);
+}
+
 TEST_F(ScatterNdAddTiling, simd_split_indices_branches)
 {
     DirectTilingEnv env;
@@ -578,6 +659,8 @@ TEST_F(ScatterNdAddTiling, simd_split_indices_branches)
     tiling.indiceCastDtypeSize_ = 0;
     tiling.DoOpTilingSimdSplitIndices();
     EXPECT_EQ(tiling.indicesFactor_, 4);
+    EXPECT_LT(tiling.afterAxisFactor_, tiling.afterAxis_);
+    EXPECT_GE(tiling.updateLoopSize_, 2);
 
     tiling.totalCoreNum_ = 64;
     tiling.ubSize_ = kDefaultUbSize;
