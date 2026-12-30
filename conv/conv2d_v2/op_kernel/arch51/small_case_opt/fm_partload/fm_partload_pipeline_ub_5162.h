@@ -827,7 +827,8 @@ struct FmPartloadProcessorUb5162 : public FmPartloadProcessor5162<BlockCtx, Tili
         }
         if (vecRelu1) {
             relu1L1 = LocalTensor<float>(TPosition::B1, relu1Off, static_cast<uint32_t>(tiling.singleCoreCo));
-            relu1Fb = LocalTensor<float>(TPosition::C2PIPE2GM, PPB_HALF_BYTES_5162, nL0AlignPpb);
+            // PRE_RELU is relative to the start of PPB memory block1, not a byte offset into block0.
+            relu1Fb = LocalTensor<float>(TPosition::C2PIPE2GM, 0, nL0AlignPpb);
         }
         LocalTensor<Output1T> wholeL1Res1(TPosition::CO1, 0, static_cast<uint32_t>(L1C_SIZE_5162 / sizeof(Output1T)));
         uint32_t l1ResFactor1 = sizeof(L0cT) / sizeof(Output1T);

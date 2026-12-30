@@ -307,7 +307,8 @@ struct CutKPartialProcessor5162 : public FmPartloadCommon5162<BlockCtx, TilingDa
         }
         if (vecRelu1) {
             relu1L1 = LocalTensor<float>(TPosition::B1, relu1Off, static_cast<uint32_t>(tiling.singleCoreCo));
-            relu1Fb = LocalTensor<float>(TPosition::C2PIPE2GM, PPB_HALF_BYTES_5162, nL0AlignPpb);
+            // PRE_RELU is relative to the start of PPB memory block1, not a byte offset into block0.
+            relu1Fb = LocalTensor<float>(TPosition::C2PIPE2GM, 0, nL0AlignPpb);
         }
         // Result view of path 1: the same CO1 memory as wholeL1Res, interpreted as the output type of path 1.
         LocalTensor<Output1T> wholeL1Res1(TPosition::CO1, 0, static_cast<uint32_t>(L1C_SIZE_5162 / sizeof(Output1T)));

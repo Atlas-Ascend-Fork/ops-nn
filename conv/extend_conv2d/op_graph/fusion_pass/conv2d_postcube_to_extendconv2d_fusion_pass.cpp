@@ -646,7 +646,7 @@ Status Conv2DPostCubeToExtendConv2DFusionPass::ConvFusionPreImpl(GraphPtr& graph
                       return CONV_NOT_CHANGED);
 
     if (IsDav5162Arch()) {
-        TruncatePostCubePass(convNode, postCubeUtils.m_matchpasses_);
+        TruncatePostCubePass(postCubeUtils.m_matchpasses_);
         GNodePtr preluNode = GetPReluNode(postCubeUtils.m_matchpasses_);
         if (preluNode != nullptr) {
             PReluNodePreProcess(preluNode);
@@ -1157,24 +1157,14 @@ bool Conv2DPostCubeToExtendConv2DFusionPass::IsScaleEnable(const std::vector<Asc
            std::find(postCubeFusionOp.begin(), postCubeFusionOp.end(), ASCEND_REQUANT) != postCubeFusionOp.end();
 }
 
-void Conv2DPostCubeToExtendConv2DFusionPass::TruncatePostCubePass(const ge::GNode& convNode,
-                                                                  std::vector<ops::PostCubePassInfo>& matchLists) const
+void Conv2DPostCubeToExtendConv2DFusionPass::TruncatePostCubePass(std::vector<ops::PostCubePassInfo>& matchLists) const
 {
-    // Rules per soc (the cut itself is in CutPostCubePass):
-    // - 5162: cut only before an unsupported op, the small kernel supports dual output (the swish dual-output form
-    //   has two branches). Scenes the small kernel does not support fall back to the legacy template on host and keep
-    //   the former single-output cut.
-    // - other socs: no dual output support, the former rule is kept.
-    if (!IsDav5162Arch()) {
-        CutPostCubePass(matchLists, CutRule::BEFORE_UNSUPPORTED_OP_OR_MULTI_OUTPUT);
-        return;
-    }
-    CutPostCubePass(matchLists, CutRule::BEFORE_UNSUPPORTED_OP);
-    if (IsSmallKernelUnsupportedScene(convNode)) {
-        OP_LOGD(convDescInfo.nodeNameStr,
-                "Dual output is not supported by small kernel (scene not supported), cut chains at multi-output node.");
-        CutPostCubePass(matchLists, CutRule::BEFORE_UNSUPPORTED_OP_OR_MULTI_OUTPUT);
-    }
+    // Restore the former cut rule, which is only invoked on 5162: a multi-output intermediate node splits the graph
+    // into branches whose post-processing may differ. Fusing across it would absorb a branch-only activation into
+    // ExtendConv2D (for example Conv -> AscendDequant -> Relu -> AscendQuant on one branch and AscendDequant -> FP16
+    // output on the other, where Relu is not shared by both outputs). The 5162 small kernel supports dual output only
+    // when each output branch is fused independently, so cut before unsupported ops or multi-output nodes.
+    CutPostCubePass(matchLists, CutRule::BEFORE_UNSUPPORTED_OP_OR_MULTI_OUTPUT);
 }
 
 // Cuts each matched chain at the first node to cut and keeps the part before it (conv included). A remainder

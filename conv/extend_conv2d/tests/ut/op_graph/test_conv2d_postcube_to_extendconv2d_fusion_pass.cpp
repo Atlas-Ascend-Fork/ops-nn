@@ -2289,7 +2289,7 @@ TEST_F(Conv2DPostCubeToExtendConv2DFusionPassTest, conv2d_postcube_5162_truncate
         passInfo.m_opnodes.push_back(ops::PostCubeNodeInfo(graph->FindNodeByName("PRelu")));
         passInfo.m_opnodes.push_back(ops::PostCubeNodeInfo(graph->FindNodeByName("Relu")));
         std::vector<ops::PostCubePassInfo> matchLists = {passInfo};
-        pass.TruncatePostCubePass(*graph->FindNodeByName("Conv2D"), matchLists);
+        pass.TruncatePostCubePass(matchLists);
         ASSERT_EQ(matchLists.size(), 1U);
         EXPECT_EQ(matchLists[0].m_opnodes.size(), 3U);
     }
@@ -2316,7 +2316,7 @@ TEST_F(Conv2DPostCubeToExtendConv2DFusionPassTest, conv2d_postcube_5162_truncate
         passInfo.m_opnodes.push_back(ops::PostCubeNodeInfo(graph->FindNodeByName("PRelu")));
         passInfo.m_opnodes.push_back(ops::PostCubeNodeInfo(graph->FindNodeByName("Add")));
         std::vector<ops::PostCubePassInfo> matchLists = {passInfo};
-        pass.TruncatePostCubePass(*graph->FindNodeByName("Conv2D"), matchLists);
+        pass.TruncatePostCubePass(matchLists);
         ASSERT_EQ(matchLists.size(), 1U);
         EXPECT_EQ(matchLists[0].m_opnodes.size(), 2U);
     }
@@ -2340,7 +2340,7 @@ TEST_F(Conv2DPostCubeToExtendConv2DFusionPassTest, conv2d_postcube_5162_truncate
         passInfo.m_opnodes.push_back(ops::PostCubeNodeInfo(graph->FindNodeByName("Relu")));
         passInfo.m_opnodes.push_back(ops::PostCubeNodeInfo(graph->FindNodeByName("PRelu")));
         std::vector<ops::PostCubePassInfo> matchLists = {passInfo};
-        pass.TruncatePostCubePass(*graph->FindNodeByName("Conv2D"), matchLists);
+        pass.TruncatePostCubePass(matchLists);
         EXPECT_TRUE(matchLists.empty());
     }
 
@@ -2357,7 +2357,7 @@ TEST_F(Conv2DPostCubeToExtendConv2DFusionPassTest, conv2d_postcube_5162_truncate
         passInfo.m_opnodes.push_back(ops::PostCubeNodeInfo(graph->FindNodeByName("Conv2D")));
         passInfo.m_opnodes.push_back(ops::PostCubeNodeInfo(graph->FindNodeByName("Relu")));
         std::vector<ops::PostCubePassInfo> matchLists = {passInfo, passInfo};
-        pass.TruncatePostCubePass(*graph->FindNodeByName("Conv2D"), matchLists);
+        pass.TruncatePostCubePass(matchLists);
         ASSERT_EQ(matchLists.size(), 1U);
         EXPECT_EQ(matchLists[0].m_opnodes.size(), 2U);
     }
@@ -2375,7 +2375,7 @@ TEST_F(Conv2DPostCubeToExtendConv2DFusionPassTest, conv2d_postcube_5162_truncate
         passInfo.m_opnodes.push_back(ops::PostCubeNodeInfo(graph->FindNodeByName("Conv2D")));
         passInfo.m_opnodes.push_back(ops::PostCubeNodeInfo());
         std::vector<ops::PostCubePassInfo> matchLists = {passInfo};
-        pass.TruncatePostCubePass(*graph->FindNodeByName("Conv2D"), matchLists);
+        pass.TruncatePostCubePass(matchLists);
         EXPECT_TRUE(matchLists.empty());
     }
 }
@@ -2542,4 +2542,47 @@ TEST_F(Conv2DPostCubeToExtendConv2DFusionPass5162Test, prelu_node_preprocess_and
     missInfo.m_opnodes.push_back(ops::PostCubeNodeInfo(relu6Ptr));
     std::vector<ops::PostCubePassInfo> missLists = {missInfo};
     EXPECT_TRUE(pass.GetPReluNode(missLists) == nullptr);
+}
+
+// A multi-output intermediate Dequant node splits the graph into two branches: only one branch has Relu before
+// AscendQuant, while the other branch outputs the dequantized FP16 tensor directly. The activation is not shared by
+// both outputs, so the post-cube fusion must stop before the branch and keep Relu outside ExtendConv2D.
+TEST_F(Conv2DPostCubeToExtendConv2DFusionPass5162Test, non_shared_relu_on_dequant_fanout_is_not_fused)
+{
+    TestGraph builder("conv2d_dequant_fanout_branch_relu");
+    builder.SetSocDav5162();
+    PlatformInfoManager::Instance().platform_info_map_.erase("Ascend5162");
+    SocConfig::Dav3510().Apply();
+    builder.SetSocDav5162();
+    builder.AddConv2D(Conv2DConfig::Basic("Conv2D"))
+        .AddAscendDequant(AscendDequantConfig::Basic("AscendDequant"))
+        .AddRelu(ReluConfig::Basic("Relu", DT_FLOAT16))
+        .AddAscendQuant(AscendQuantConfig::Basic("AscendQuant", DT_FLOAT16))
+        .Connect("Conv2D", 0, "AscendDequant", 0)
+        .Connect("AscendDequant", 0, "Relu", 0)
+        .Connect("Relu", 0, "AscendQuant", 0)
+        .SetOutput("AscendDequant")
+        .SetOutput("AscendQuant");
+    GraphPtr graph = builder.Build();
+
+    TestTotalPass("conv2d_dequant_fanout_branch_relu", graph, SUCCESS);
+    EXPECT_TRUE(GraphChecker::HasNode(graph, "ExtendConv2D"));
+    EXPECT_TRUE(GraphChecker::HasNode(graph, "Relu"));
+    EXPECT_TRUE(GraphChecker::HasNode(graph, "AscendQuant"));
+
+    GNode relu;
+    ASSERT_TRUE(GraphChecker::FindFirstNodeByOpType(graph, "Relu", relu));
+    auto reluInput = relu.GetInDataNodesAndPortIndexs(0);
+    ASSERT_NE(reluInput.first, nullptr);
+    AscendString reluProducerType;
+    ASSERT_EQ(reluInput.first->GetType(reluProducerType), GRAPH_SUCCESS);
+    EXPECT_EQ(std::string(reluProducerType.GetString()), "ExtendConv2D");
+
+    GNode quant;
+    ASSERT_TRUE(GraphChecker::FindFirstNodeByOpType(graph, "AscendQuant", quant));
+    auto quantInput = quant.GetInDataNodesAndPortIndexs(0);
+    ASSERT_NE(quantInput.first, nullptr);
+    AscendString quantProducerType;
+    ASSERT_EQ(quantInput.first->GetType(quantProducerType), GRAPH_SUCCESS);
+    EXPECT_EQ(std::string(quantProducerType.GetString()), "Relu");
 }

@@ -26,6 +26,8 @@ using small_conv::SetupFmapGmBatchTool;
 using small_conv::SetupGmTool;
 using small_conv::SpatialChunk;
 
+constexpr uint32_t PPB_SLOT_NUM = 2;
+
 template <typename BlockCtx, typename TilingData, typename Scheme, bool EnableUbPost = false>
 struct WeightPartloadProcessorUb5162 : public WeightPartloadProcessor5162<BlockCtx, TilingData, Scheme>,
                                        public UbFlowBase5162<BlockCtx, TilingData, Scheme, EnableUbPost> {
@@ -213,27 +215,34 @@ struct WeightPartloadProcessorUb5162 : public WeightPartloadProcessor5162<BlockC
                                             LocalTensor<float>& reluL1, LocalTensor<uint64_t>& scaleFb,
                                             LocalTensor<float>& reluFb, uint32_t& nL0AlignScale, uint32_t& nL0AlignRelu,
                                             uint32_t& btPp, uint32_t& curN, bool& dualUbFlow, LocalTensor<L0cT>& biasBT,
-                                            uint32_t& nOff, bool& bl0K0Prefetched) const
+                                            uint32_t& nOff, bool& bl0K0Prefetched,
+                                            uint32_t (&ppbPend)[PPB_SLOT_NUM]) const
     {
         if (!bl0K0Prefetched) {
             if (tiling.hasBias) {
                 loadBiasToBt_(biasBT, biasL1, nOff, curN);
             }
             if (!dualOutput && !dualUbFlow) {
+                const uint32_t ppbSlot = btPp & 1U;
+                // The path-0 PPB slot is rewritten only after the copy-out that read it has finished.
+                if ((vecQuant || vecRelu) && ppbPend[ppbSlot] > 0) {
+                    WaitFlag<HardEvent::FIX_MTE1>(ppbSlot ? EVT5162_FIX_MTE1_PPB1 : EVT5162_FIX_MTE1_PPB0);
+                    ppbPend[ppbSlot]--;
+                }
                 if (vecQuant) {
-                    LocalTensor<uint64_t> scaleFbDst = scaleFb[(btPp & 1) * (nL0AlignScale / sizeof(uint64_t))];
+                    LocalTensor<uint64_t> scaleFbDst = scaleFb[ppbSlot * (nL0AlignScale / sizeof(uint64_t))];
                     LocalTensor<uint64_t> scaleL1Src = scaleL1[nOff];
                     initConvFix_.template LoadChannelWiseFB<uint64_t>(scaleFbDst, scaleL1Src, curN,
                                                                       PostProcBufBlockMode::PRE_QUANT);
                 }
                 if (vecRelu) {
-                    LocalTensor<float> reluFbDst = reluFb[(btPp & 1) * (nL0AlignRelu / sizeof(float))];
+                    LocalTensor<float> reluFbDst = reluFb[ppbSlot * (nL0AlignRelu / sizeof(float))];
                     LocalTensor<float> reluL1Src = reluL1[nOff];
                     initConvFix_.template LoadChannelWiseFB<float>(reluFbDst, reluL1Src, curN,
                                                                    PostProcBufBlockMode::PRE_RELU);
                 }
                 if (vecQuant || vecRelu) {
-                    SetFlag<HardEvent::MTE1_FIX>((btPp & 1U) ? WP_L0C_RING1 : WP_L0C_RING0);
+                    SetFlag<HardEvent::MTE1_FIX>(ppbSlot ? WP_L0C_RING1 : WP_L0C_RING0);
                 }
             }
         }
@@ -446,11 +455,17 @@ struct WeightPartloadProcessorUb5162 : public WeightPartloadProcessor5162<BlockC
         uint32_t& l1ResPp, uint32_t& btPp, uint32_t& bl0PrefetchedHalf, uint32_t& kTotalCur, bool& dualUbFlow,
         uint32_t& kBL1Eff, uint32_t& kBlkCnt, uint32_t& nTileStep, uint32_t& nBlk, uint32_t& bl1ElemPerSlice,
         uint32_t (&l0bPend)[2], bool& bl0K0Loaded, bool& prefetchNextTile, uint32_t& b1Pp, uint32_t& curNBlk,
-        uint32_t& nOff) const
+        uint32_t& nOff, uint32_t (&ppbPend)[PPB_SLOT_NUM]) const
     {
         if (prefetchNextTile && !dualOutput && !dualUbFlow) {
             WaitFlag<HardEvent::MTE2_MTE1>(EVT5162_BL1_SLICE_READY);
             prefetchNextTile = false;
+            const uint32_t nextPpbSlot = btPp & 1U;
+            // btPp already points at the next tile here; wait until its previous PPB reader has finished.
+            if ((vecQuant || vecRelu) && ppbPend[nextPpbSlot] > 0) {
+                WaitFlag<HardEvent::FIX_MTE1>(nextPpbSlot ? EVT5162_FIX_MTE1_PPB1 : EVT5162_FIX_MTE1_PPB0);
+                ppbPend[nextPpbSlot]--;
+            }
             uint32_t nextNOff = nOff;
             uint32_t nextCurN = curNBlk - (nTileOff + nTileStep);
             if (nextCurN > nTileStep) {
@@ -480,42 +495,40 @@ struct WeightPartloadProcessorUb5162 : public WeightPartloadProcessor5162<BlockC
             LocalTensor<WeightT> bl1NextTile = bl1[((b1Pp + kBlkCnt) & 1) * bl1ElemPerSlice];
             loadBl0Block_(bl0PrefetchTensor, bl1NextTile, 0, nextCurK0, nextN1Tile);
             if (tiling.hasBias) {
-                LocalTensor<L0cT> nextBt = wholeBT[(btPp & 1) * btHalfElems];
+                LocalTensor<L0cT> nextBt = wholeBT[nextPpbSlot * btHalfElems];
                 loadBiasToBt_(nextBt, biasL1, nextNOff, nextCurN);
             }
             if (vecQuant) {
-                LocalTensor<uint64_t> nextScaleFbDst = scaleFb[(btPp & 1) * (nL0AlignScale / sizeof(uint64_t))];
+                LocalTensor<uint64_t> nextScaleFbDst = scaleFb[nextPpbSlot * (nL0AlignScale / sizeof(uint64_t))];
                 LocalTensor<uint64_t> nextScaleL1Src = scaleL1[nextNOff];
                 initConvFix_.template LoadChannelWiseFB<uint64_t>(nextScaleFbDst, nextScaleL1Src, nextCurN,
                                                                   PostProcBufBlockMode::PRE_QUANT);
             }
             if (vecRelu) {
-                LocalTensor<float> nextReluFbDst = reluFb[(btPp & 1) * (nL0AlignRelu / sizeof(float))];
+                LocalTensor<float> nextReluFbDst = reluFb[nextPpbSlot * (nL0AlignRelu / sizeof(float))];
                 LocalTensor<float> nextReluL1Src = reluL1[nextNOff];
                 initConvFix_.template LoadChannelWiseFB<float>(nextReluFbDst, nextReluL1Src, nextCurN,
                                                                PostProcBufBlockMode::PRE_RELU);
             }
             if (vecQuant || vecRelu) {
-                SetFlag<HardEvent::MTE1_FIX>((btPp & 1U) ? WP_L0C_RING1 : WP_L0C_RING0);
+                SetFlag<HardEvent::MTE1_FIX>(nextPpbSlot ? WP_L0C_RING1 : WP_L0C_RING0);
             }
             SetFlag<HardEvent::MTE1_M>(bl0PrefetchedHalf ? WP_L0B_RING1 : WP_L0B_RING0);
             bl0K0Loaded = true;
         }
     }
 
-    __aicore__ inline void FinishTile(const BlockCtx& blockCtx, const TilingData& tiling, GM_ADDR y,
-                                      const ExtendParams* ep, uint32_t& l1ResFactor1, bool& vecQuant, bool& vecRelu,
-                                      bool& dualOutput, bool& vecQuant1, bool& vecRelu1,
-                                      LocalTensor<uint64_t>& scale1L1, LocalTensor<float>& relu1L1,
-                                      LocalTensor<uint64_t>& scale1Fb, LocalTensor<float>& relu1Fb,
-                                      LocalTensor<L0cT>& wholeCl0, LocalTensor<OutputT>& wholeL1Res,
-                                      LocalTensor<Output1T>& wholeL1Res1, uint32_t& l1ResPp, uint32_t (&ringPend)[2],
-                                      uint32_t& ppbPath0Pend, UbFlowState& ubFlow, bool& path0UsesPpb,
-                                      bool& path1UsesPpb, bool& path1OwnsPpbConfig, bool& ubPost, GroupPlan& groupPlan,
-                                      SpatialChunk& chunk, uint32_t& curN, bool& dualUbFlow, LocalTensor<L0cT>& biasBT,
-                                      LocalTensor<FmapT>& lastASlice, LocalTensor<WeightT>& lastBl0, uint16_t& lastCin,
-                                      uint32_t (&l0bPend)[2], uint32_t& nOff, bool& lastSingleK, event_t& lastL0bId,
-                                      uint32_t& lastL0bSlot, bool& lastL0bFreeDeferred, uint32_t btPp) const
+    __aicore__ inline void FinishTile(
+        const BlockCtx& blockCtx, const TilingData& tiling, GM_ADDR y, const ExtendParams* ep, uint32_t& l1ResFactor1,
+        bool& vecQuant, bool& vecRelu, bool& dualOutput, bool& vecQuant1, bool& vecRelu1,
+        LocalTensor<uint64_t>& scale1L1, LocalTensor<float>& relu1L1, LocalTensor<uint64_t>& scale1Fb,
+        LocalTensor<float>& relu1Fb, LocalTensor<L0cT>& wholeCl0, LocalTensor<OutputT>& wholeL1Res,
+        LocalTensor<Output1T>& wholeL1Res1, uint32_t& l1ResPp, uint32_t (&ringPend)[2], uint32_t& ppbPath0Pend,
+        UbFlowState& ubFlow, bool& path0UsesPpb, bool& path1UsesPpb, bool& path1OwnsPpbConfig, bool& ubPost,
+        GroupPlan& groupPlan, SpatialChunk& chunk, uint32_t& curN, bool& dualUbFlow, LocalTensor<L0cT>& biasBT,
+        LocalTensor<FmapT>& lastASlice, LocalTensor<WeightT>& lastBl0, uint16_t& lastCin, uint32_t (&l0bPend)[2],
+        uint32_t& nOff, bool& lastSingleK, event_t& lastL0bId, uint32_t& lastL0bSlot, bool& lastL0bFreeDeferred,
+        uint32_t btPp, uint32_t (&ppbPend)[PPB_SLOT_NUM]) const
     {
         SetFlag<HardEvent::M_FIX>(EVT5162_M_FIX);
         WaitFlag<HardEvent::M_FIX>(EVT5162_M_FIX);
@@ -527,6 +540,12 @@ struct WeightPartloadProcessorUb5162 : public WeightPartloadProcessor5162<BlockC
                                               (btPp & 1U) ? WP_L0C_RING0 : WP_L0C_RING1);
         SetFlag<HardEvent::FIX_M>((resHalf & 1) ? WP_L0C_RING1 : WP_L0C_RING0);
         ringPend[resHalf & 1]++;
+        if (!dualOutput && !dualUbFlow && (vecQuant || vecRelu)) {
+            // btPp has already advanced for this tile: slot 0 leaves it odd, slot 1 leaves it even.
+            const uint32_t ppbSlot = (btPp & 1U) ? 0U : 1U;
+            SetFlag<HardEvent::FIX_MTE1>(ppbSlot ? EVT5162_FIX_MTE1_PPB1 : EVT5162_FIX_MTE1_PPB0);
+            ppbPend[ppbSlot]++;
+        }
         if (dualOutput && !dualUbFlow) {
             this->template RunDualOutputTail<WP_L0C_RING0, WP_L0C_RING1>(
                 nOff, resHalf, lastSingleK, blockCtx, tiling, ep, l1ResFactor1, vecQuant1, vecRelu1, scale1L1, relu1L1,
@@ -541,7 +560,8 @@ struct WeightPartloadProcessorUb5162 : public WeightPartloadProcessor5162<BlockC
     }
 
     __aicore__ inline void Drain(uint32_t (&ringPend)[2], uint32_t& ppbPath0Pend, UbFlowState& ubFlow,
-                                 uint32_t& ubPpbPend, uint32_t (&l0bPend)[2], uint32_t& a1BatchFreePend) const
+                                 uint32_t& ubPpbPend, uint32_t (&l0bPend)[2], uint32_t& a1BatchFreePend,
+                                 uint32_t (&ppbPend)[PPB_SLOT_NUM]) const
     {
         if (a1BatchFreePend > 0) {
             WaitFlag<HardEvent::M_MTE2>(EVT5162_A1_BATCH_FREE);
@@ -560,6 +580,11 @@ struct WeightPartloadProcessorUb5162 : public WeightPartloadProcessor5162<BlockC
         if (l0bPend[1] > 0) {
             WaitFlag<HardEvent::M_MTE1>(WP_L0B_RING1);
         }
+        for (uint32_t slot = 0; slot < PPB_SLOT_NUM; slot++) {
+            if (ppbPend[slot] > 0) {
+                WaitFlag<HardEvent::FIX_MTE1>(slot ? EVT5162_FIX_MTE1_PPB1 : EVT5162_FIX_MTE1_PPB0);
+            }
+        }
         this->template DrainUbFlow<WP_PPB_READ_DONE>(ppbPath0Pend, ubFlow, ubPpbPend);
     }
 
@@ -567,6 +592,7 @@ struct WeightPartloadProcessorUb5162 : public WeightPartloadProcessor5162<BlockC
                                       GM_ADDR bias, GM_ADDR y, const ExtendParams* ep) const
     {
         uint32_t ringPend[2] = {0, 0};
+        uint32_t ppbPend[PPB_SLOT_NUM] = {0, 0};
         bool path0UsesPpb;
         bool path1UsesPpb;
         bool path1OwnsPpbConfig;
@@ -819,7 +845,7 @@ struct WeightPartloadProcessorUb5162 : public WeightPartloadProcessor5162<BlockC
                                        bl0K0Loaded, bl0K0Prefetched);
                             LoadBtPpbForTile(tiling, vecQuant, vecRelu, dualOutput, biasL1, scaleL1, reluL1, scaleFb,
                                              reluFb, nL0AlignScale, nL0AlignRelu, btPp, curN, dualUbFlow, biasBT, nOff,
-                                             bl0K0Prefetched);
+                                             bl0K0Prefetched, ppbPend);
                             btPp++;
                             kStepInTile = 0;
                             lastCin = 0;
@@ -876,13 +902,13 @@ struct WeightPartloadProcessorUb5162 : public WeightPartloadProcessor5162<BlockC
                                                 l0bSingleSlot, bl0HalfElems, wholeBl0, btHalfElems, wholeBT, l1ResPp,
                                                 btPp, bl0PrefetchedHalf, kTotalCur, dualUbFlow, kBL1Eff, kBlkCnt,
                                                 nTileStep, nBlk, bl1ElemPerSlice, l0bPend, bl0K0Loaded,
-                                                prefetchNextTile, b1Pp, curNBlk, nOff);
+                                                prefetchNextTile, b1Pp, curNBlk, nOff, ppbPend);
                             FinishTile(blockCtx, tiling, y, ep, l1ResFactor1, vecQuant, vecRelu, dualOutput, vecQuant1,
                                        vecRelu1, scale1L1, relu1L1, scale1Fb, relu1Fb, wholeCl0, wholeL1Res,
                                        wholeL1Res1, l1ResPp, ringPend, ppbPath0Pend, ubFlow, path0UsesPpb, path1UsesPpb,
                                        path1OwnsPpbConfig, ubPost, groupPlan, chunk, curN, dualUbFlow, biasBT,
                                        lastASlice, lastBl0, lastCin, l0bPend, nOff, lastSingleK, lastL0bId, lastL0bSlot,
-                                       lastL0bFreeDeferred, btPp);
+                                       lastL0bFreeDeferred, btPp, ppbPend);
                             b1Pp = (b1Pp + kBlkCnt) & 1;
                         }
                     }
@@ -891,7 +917,7 @@ struct WeightPartloadProcessorUb5162 : public WeightPartloadProcessor5162<BlockC
                 a1BatchFreePend = 1;
             }
         }
-        Drain(ringPend, ppbPath0Pend, ubFlow, ubPpbPend, l0bPend, a1BatchFreePend);
+        Drain(ringPend, ppbPath0Pend, ubFlow, ubPpbPend, l0bPend, a1BatchFreePend, ppbPend);
     }
 };
 

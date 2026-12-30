@@ -60,15 +60,15 @@ struct FusedExtendConv2DInputArgs {
     int64_t padRight;
     bool biasFlag;
     bool hf32Flag;
-    uint32_t schemaVersion;     // 3
-    uint32_t actType;           // 0=none, 1=silu
-    uint32_t fuseType;          // FusedFuseType: 2=add, 4=add_relu
-    uint32_t hasRequant;        // 1 iff scale_req/offset_req present
-    uint32_t dualOutput;        // dual_output attr (index 9): 0/1, must match hasRequant/output dtype
-    int32_t yDtype;             // y_dtype attr: -1 / fp16(1) / int8(2)
-    int32_t yReqDtype;          // y_req_dtype attr: -1 / fp16(1) / int8(2)
-    uint32_t hasScaleDeq;       // scale_deq(input 6) present
-    uint32_t scaleDeqMode;      // 0=none, 2=Conv vector quant
+    uint32_t schemaVersion; // 3
+    uint32_t actType;       // 0=none, 1=silu
+    uint32_t fuseType;      // FusedFuseType: 2=add, 4=add_relu
+    uint32_t hasRequant;    // 1 iff scale_req/offset_req present
+    uint32_t dualOutput;    // dual_output attr (index 9): 0/1, must match hasRequant/output dtype
+    int32_t yDtype;         // y_dtype attr: -1 / fp16(1) / int8(2)
+    int32_t yReqDtype;      // y_req_dtype attr: -1 / fp16(1) / int8(2)
+    uint32_t hasScaleDeq;   // scale_deq(input 6) present
+    uint32_t scaleDeqMode;  // 0=none, 1=Conv per-tensor scalar quant (scale_deq[1]), 2=Conv per-channel vector quant
     uint32_t scaleDeqDtypeCode; // 0=none, 1=int64, 2=uint64
     uint32_t hasScaleReq;       // scale_req(input 7) present
     uint32_t scaleReqMode;      // 0=none, 1=float per-tensor [1], 2=int64/uint64 packed

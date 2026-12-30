@@ -169,7 +169,9 @@ struct FmPartloadCommon5162 {
         SetFlag<HardEvent::M_MTE1>(EVT5162_BT_REUSE);
         WaitFlag<HardEvent::M_MTE1>(EVT5162_BT_REUSE);
         uint32_t curNAlign = static_cast<uint32_t>(AlignB(curN, GN0));
-        uint32_t reluElemOff = PPB_HALF_BYTES_5162;
+        // PRE_RELU lives in the independent PPB memory block1 (256 x 4B); its relative address starts at 0,
+        // the same as full_load and the non-UB fm_partload pipeline.
+        uint32_t reluElemOff = 0;
         if (vecQuant) {
             if (!fullScale) {
                 LocalTensor<uint64_t> scalePpb(TPosition::C2PIPE2GM, 0, curNAlign);
@@ -218,7 +220,7 @@ struct FmPartloadCommon5162 {
                                             bool fullRelu) const
     {
         uint32_t curNAlign = static_cast<uint32_t>(AlignB(curN, GN0));
-        uint32_t reluElemOff = PPB_HALF_BYTES_5162;
+        uint32_t reluElemOff = 0;
         uint64_t quantAddr = 0;
         uint64_t reluAddr = 0;
         if (vecQuant) {

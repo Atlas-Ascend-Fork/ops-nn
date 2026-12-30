@@ -25,19 +25,36 @@
 
 namespace ops {
 namespace {
-// Eight base dtype combinations (first four fp16 x fp16 w, last four int8 x int8 w), each expanded with
-// scale_deq in {int64, uint64} and scale_req in {float32, int64, uint64}: 8 * 2 * 3 = 48 combinations.
+// Eight base dtype combinations (first four fp16 x fp16 w, last four int8 x int8 w). OpSelectFormat aligns all
+// port lists by candidate index, so every base group is explicitly expanded across the five legal relu_value
+// dtypes and scale_deq in {int64, uint64} x scale_req in {float32, int64, uint64}: 8 * 5 * 2 * 3 = 240 rows.
 constexpr size_t DTYPE_BASE_COMBINATION_NUM = 8;
+constexpr size_t RELU_VALUE_DTYPE_NUM = 5;
 constexpr size_t SCALE_COMBINATION_NUM = 6;
-constexpr size_t DTYPE_COMBINATION_NUM = DTYPE_BASE_COMBINATION_NUM * SCALE_COMBINATION_NUM;
+constexpr size_t PER_BASE_COMBINATION_NUM = RELU_VALUE_DTYPE_NUM * SCALE_COMBINATION_NUM;
+constexpr size_t DTYPE_COMBINATION_NUM = DTYPE_BASE_COMBINATION_NUM * PER_BASE_COMBINATION_NUM;
 
 std::vector<std::string> ExpandBaseDtypes(const std::vector<std::string>& baseDtypes)
 {
     std::vector<std::string> expanded;
     expanded.reserve(DTYPE_COMBINATION_NUM);
     for (const std::string& dtype : baseDtypes) {
-        for (size_t i = 0; i < SCALE_COMBINATION_NUM; ++i) {
+        for (size_t i = 0; i < PER_BASE_COMBINATION_NUM; ++i) {
             expanded.push_back(dtype);
+        }
+    }
+    return expanded;
+}
+
+std::vector<std::string> ExpandReluValueDtypes()
+{
+    std::vector<std::string> expanded;
+    expanded.reserve(DTYPE_COMBINATION_NUM);
+    for (size_t baseIdx = 0; baseIdx < DTYPE_BASE_COMBINATION_NUM; ++baseIdx) {
+        for (const std::string& dtype : {"float16", "int8", "bfloat16", "float8_e4m3fn", "hifloat8"}) {
+            for (size_t i = 0; i < SCALE_COMBINATION_NUM; ++i) {
+                expanded.push_back(dtype);
+            }
         }
     }
     return expanded;
@@ -75,18 +92,21 @@ ge::graphStatus FusedExtendConv2dOpSelectFormatImpl(ge::AscendString& result)
         {"float16", "float16", "float16", "float16", "int8", "int8", "int8", "int8"});
     const std::vector<std::string> fp16Fp16Int32Int32 = ExpandBaseDtypes(
         {"float16", "float16", "float16", "float16", "int32", "int32", "int32", "int32"});
-    const std::vector<std::string> reluValueDtypes = ExpandBaseDtypes(
-        {"float8_e4m3fn", "float8_e4m3fn", "float8_e4m3fn", "float8_e4m3fn", "float8_e4m3fn", "float8_e4m3fn",
-         "float8_e4m3fn", "float8_e4m3fn"});
+    // relu_value is an optional ND operand validated against the prototype/Host whitelist independently of the
+    // x/filter combination: fp16, int8, bf16, fp8 e4m3fn and hifloat8 are all legal callers. Each base group must
+    // carry every legal relu_value dtype at its own aligned candidate indices.
+    const std::vector<std::string> reluValueDtypes = ExpandReluValueDtypes();
     std::vector<std::string> scaleDeqDtypes;
     std::vector<std::string> scaleReqDtypes;
     scaleDeqDtypes.reserve(DTYPE_COMBINATION_NUM);
     scaleReqDtypes.reserve(DTYPE_COMBINATION_NUM);
     for (size_t baseIdx = 0; baseIdx < DTYPE_BASE_COMBINATION_NUM; ++baseIdx) {
-        for (const std::string& deqDtype : {"int64", "uint64"}) {
-            for (const std::string& reqDtype : {"float32", "int64", "uint64"}) {
-                scaleDeqDtypes.push_back(deqDtype);
-                scaleReqDtypes.push_back(reqDtype);
+        for (size_t reluIdx = 0; reluIdx < RELU_VALUE_DTYPE_NUM; ++reluIdx) {
+            for (const std::string& deqDtype : {"int64", "uint64"}) {
+                for (const std::string& reqDtype : {"float32", "int64", "uint64"}) {
+                    scaleDeqDtypes.push_back(deqDtype);
+                    scaleReqDtypes.push_back(reqDtype);
+                }
             }
         }
     }

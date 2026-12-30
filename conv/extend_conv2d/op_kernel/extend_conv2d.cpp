@@ -44,6 +44,7 @@ using CommonConv2DTilingData = Conv2DTilingData;
 #include "../common/arch51/conv_iterate_impl_arch51.h"
 #include "../conv2d_v2/arch51/small_case_opt/full_load/full_load_processor_ub_5162.h"
 #include "../conv2d_v2/arch51/small_case_opt/weight_partload/weight_partload_processor_ub_5162.h"
+#include "../conv2d_v2/arch51/small_case_opt/weight_partload/weight_partload_pipeline_5162.h"
 #include "../conv2d_v2/arch51/small_case_opt/fm_partload/fm_partload_pipeline_ub_5162.h"
 #include "../conv2d_v2/arch51/small_case_opt/cut_k/cut_k_pipeline_5162.h"
 #endif
@@ -157,10 +158,20 @@ __global__ __aicore__ void extend_conv2d(GM_ADDR x, GM_ADDR filter, GM_ADDR bias
 #if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 5162)
         constexpr bool isNHWCin = (fmapFormat == ConvFormat::NHWC);
         constexpr bool isNHWCout = (outputFormat == ConvFormat::NHWC);
-        small_conv_5162_ub::WeightPartloadPipelineUb5162<DTYPE_X, DTYPE_FILTER, biasType::T, DTYPE_Y0, output1Type,
-                                                         isNHWCin, isNHWCout, weightFormat, CommonConv2DTilingData>
-            op;
-        op(tilingData, x, filter, bias, y0, &extendParams);
+        // Single-batch splitting keeps the original ExtendConv2D template: the UB weight_partload path has a
+        // precision issue on the last N tile of M0 that affects output channels. The base template only admits
+        // singleCoreBatch == 1, so multi-batch splitting must stay on the UB template with A1_BATCH_FREE handshakes.
+        if (tilingData.singleCoreBatch == 1U) {
+            small_conv_5162::WeightPartloadPipeline5162<DTYPE_X, DTYPE_FILTER, biasType::T, DTYPE_Y0, output1Type,
+                                                        isNHWCin, isNHWCout, weightFormat, Conv2DTilingData>
+                op;
+            op(tilingData, x, filter, bias, y0, &extendParams);
+        } else {
+            small_conv_5162_ub::WeightPartloadPipelineUb5162<DTYPE_X, DTYPE_FILTER, biasType::T, DTYPE_Y0, output1Type,
+                                                             isNHWCin, isNHWCout, weightFormat, CommonConv2DTilingData>
+                op;
+            op(tilingData, x, filter, bias, y0, &extendParams);
+        }
 #else
         if constexpr (weightFormat == ConvFormat::FRACTAL_Z) {
             constexpr bool isNHWCin = (fmapFormat == ConvFormat::NHWC);

@@ -21,7 +21,11 @@ namespace tuningtiling {
 namespace {
 constexpr uint32_t KB_FUSE_TYPE_INVALID = 0xFFFFFFFFU;
 constexpr uint32_t KB_ACT_TYPE_INVALID = 0xFFFFFFFFU;
+constexpr uint32_t KB_QUANT_MODE_SCALAR = 1;
 constexpr uint32_t KB_QUANT_MODE_VECTOR = 2;
+constexpr size_t KB_SCALE_DEQ_ND_DIM = 1;
+constexpr int64_t KB_SCALE_DEQ_SCALAR_LEN = 1;
+constexpr size_t KB_SCALE_DEQ_INPUT_INDEX = 6;
 constexpr uint32_t KB_SCALE_DEQ_DTYPE_INT64 = 1;
 constexpr uint32_t KB_SCALE_DEQ_DTYPE_UINT64 = 2;
 constexpr uint32_t KB_SCALE_REQ_MODE_FLOAT_PER_TENSOR = 1;
@@ -178,9 +182,16 @@ bool TilingForFusedExtendConv2DInput(const gert::TilingContext* context, std::sh
     }
     args->schemaVersion = FUSED_EXTENDCONV2D_KB_SCHEMA_VERSION;
 
-    auto scaleDeqDesc = context->GetOptionalInputDesc(6);
+    auto scaleDeqDesc = context->GetOptionalInputDesc(KB_SCALE_DEQ_INPUT_INDEX);
     args->hasScaleDeq = scaleDeqDesc != nullptr ? 1U : 0U;
-    args->scaleDeqMode = scaleDeqDesc != nullptr ? KB_QUANT_MODE_VECTOR : 0U;
+    args->scaleDeqMode = 0U;
+    if (scaleDeqDesc != nullptr) {
+        auto scaleDeqShape = context->GetOptionalInputShape(KB_SCALE_DEQ_INPUT_INDEX);
+        const bool perTensor = scaleDeqShape != nullptr &&
+                               scaleDeqShape->GetStorageShape().GetDimNum() == KB_SCALE_DEQ_ND_DIM &&
+                               scaleDeqShape->GetStorageShape().GetDim(0) == KB_SCALE_DEQ_SCALAR_LEN;
+        args->scaleDeqMode = perTensor ? KB_QUANT_MODE_SCALAR : KB_QUANT_MODE_VECTOR;
+    }
     args->scaleDeqDtypeCode = scaleDeqDesc != nullptr ? ScaleDeqDtypeCode(scaleDeqDesc->GetDataType()) : 0U;
 
     auto scaleReqDesc = context->GetOptionalInputDesc(7);

@@ -149,10 +149,23 @@ bool ReadStringAttr(const ge::GNode& node, const ge::AscendString& key, std::str
 // carried by the original input (for example the packed deq_scale const / data tensor) is not replaced by a possibly
 // normalized or incomplete consumer-side descriptor. Fall back to the consumer input descriptor when the peer or its
 // output descriptor is unavailable.
-bool GetOriginalInputDesc(const ge::GNode& node, const int32_t inputIdx, ge::TensorDesc& desc)
+bool GetOriginalInputDesc(const ge::GNode& node, const int32_t inputIdx, ge::TensorDesc& desc,
+                          const bool allowSparseExtendSlot = false)
 {
+    // Only an ExtendConv2D head can carry a connected legacy input at a sparse slot beyond GetInputsSize() (for
+    // example scale0 at 4 or relu_weight0 at 5). Conv2DV2 must never probe those descriptors: a non-quant head
+    // has at most four inputs and the runtime rejects GetInputDesc(4/5) on it.
     if (inputIdx < 0) {
         return false;
+    }
+    if (static_cast<size_t>(inputIdx) >= node.GetInputsSize()) {
+        if (!allowSparseExtendSlot) {
+            return false;
+        }
+        ge::TensorDesc registeredDesc;
+        if (node.GetInputDesc(inputIdx, registeredDesc) != ge::GRAPH_SUCCESS) {
+            return false;
+        }
     }
     const auto producer = node.GetInDataNodesAndPortIndexs(inputIdx);
     if (producer.first != nullptr) {
@@ -202,10 +215,36 @@ bool CheckAddOperand(const ge::GNodePtr& tailNode, const ge::GNodePtr& operandNo
 
 bool HasPeerOut(const ge::GNodePtr& node, const int32_t idx)
 {
-    if (node == nullptr || idx < 0) {
+    if (node == nullptr || idx < 0 || static_cast<size_t>(idx) >= node->GetInputsSize()) {
         return false;
     }
     return node->GetInDataNodesAndPortIndexs(idx).first != nullptr;
+}
+
+// H/W axis indices of a 4D tensor. The origin desc describes the logical layout (NCHW / NHWC even under a fractal
+// storage format); storage shape / format is used when the origin desc is not set.
+bool GetTensorHwIndices(const ge::TensorDesc& desc, const bool isFilter, size_t& hIdx, size_t& wIdx)
+{
+    ge::Format format = desc.GetOriginFormat();
+    if (desc.GetOriginShape().GetDims().size() != TENSOR_DIM_NUM_4D) {
+        if (desc.GetShape().GetDims().size() != TENSOR_DIM_NUM_4D) {
+            return false;
+        }
+        format = desc.GetFormat();
+    }
+    if (format == ge::FORMAT_NCHW) {
+        hIdx = NCHW_H_IDX;
+        wIdx = NCHW_W_IDX;
+    } else if (format == ge::FORMAT_NHWC) {
+        hIdx = NHWC_H_IDX;
+        wIdx = NHWC_W_IDX;
+    } else if (isFilter && format == ge::FORMAT_HWCN) {
+        hIdx = HWCN_H_IDX;
+        wIdx = HWCN_W_IDX;
+    } else {
+        return false;
+    }
+    return true;
 }
 
 // H / W of a 4D tensor: taken from the origin desc (the logical shape is still NCHW / NHWC under a fractal storage
@@ -213,26 +252,19 @@ bool HasPeerOut(const ge::GNodePtr& node, const int32_t idx)
 bool GetTensorHw(const ge::TensorDesc& desc, const bool isFilter, int64_t& h, int64_t& w)
 {
     std::vector<int64_t> dims = desc.GetOriginShape().GetDims();
-    ge::Format format = desc.GetOriginFormat();
     if (dims.size() != TENSOR_DIM_NUM_4D) {
         dims = desc.GetShape().GetDims();
-        format = desc.GetFormat();
     }
     if (dims.size() != TENSOR_DIM_NUM_4D) {
         return false;
     }
-    if (format == ge::FORMAT_NCHW) {
-        h = dims[NCHW_H_IDX];
-        w = dims[NCHW_W_IDX];
-    } else if (format == ge::FORMAT_NHWC) {
-        h = dims[NHWC_H_IDX];
-        w = dims[NHWC_W_IDX];
-    } else if (isFilter && format == ge::FORMAT_HWCN) {
-        h = dims[HWCN_H_IDX];
-        w = dims[HWCN_W_IDX];
-    } else {
+    size_t hIdx = 0;
+    size_t wIdx = 0;
+    if (!GetTensorHwIndices(desc, isFilter, hIdx, wIdx)) {
         return false;
     }
+    h = dims[hIdx];
+    w = dims[wIdx];
     return true;
 }
 
@@ -244,15 +276,18 @@ bool GetSamePad(const ge::GNodePtr& convNode, const ge::TensorDesc& xDesc, const
     std::vector<int64_t> dilations;
     int64_t hin = 0;
     int64_t win = 0;
-    FUSION_PASS_CHECK(
-        convNode == nullptr || convNode->GetAttr(ATTR_STRIDES, strides) != ge::GRAPH_SUCCESS ||
-            strides.size() <= NHWC_W_IDX || convNode->GetAttr(ATTR_DILATIONS, dilations) != ge::GRAPH_SUCCESS ||
-            dilations.size() <= NHWC_W_IDX || !GetTensorHw(xDesc, false, hin, win),
-        OP_LOGD(nodeName, "Fmap H/W or strides/dilations is unknown, treat as pad not smaller."), return false);
-    const int64_t strideH = strides[NHWC_H_IDX];
-    const int64_t strideW = strides[NHWC_W_IDX];
-    const int64_t dilationH = dilations[NHWC_H_IDX];
-    const int64_t dilationW = dilations[NHWC_W_IDX];
+    size_t hIdx = 0;
+    size_t wIdx = 0;
+    FUSION_PASS_CHECK(convNode == nullptr || !GetTensorHwIndices(xDesc, false, hIdx, wIdx) ||
+                          convNode->GetAttr(ATTR_STRIDES, strides) != ge::GRAPH_SUCCESS || strides.size() <= wIdx ||
+                          convNode->GetAttr(ATTR_DILATIONS, dilations) != ge::GRAPH_SUCCESS ||
+                          dilations.size() <= wIdx || !GetTensorHw(xDesc, false, hin, win),
+                      OP_LOGD(nodeName, "Fmap H/W or strides/dilations is unknown, treat as pad not smaller."),
+                      return false);
+    const int64_t strideH = strides[hIdx];
+    const int64_t strideW = strides[wIdx];
+    const int64_t dilationH = dilations[hIdx];
+    const int64_t dilationW = dilations[wIdx];
     FUSION_PASS_CHECK(strideH <= 0 || strideW <= 0 || dilationH <= 0 || dilationW <= 0,
                       OP_LOGD(nodeName, "Strides or dilations is invalid, treat as pad not smaller."), return false);
     int64_t padH = (hin + strideH - 1) / strideH * strideH - strideH + dilationH * (kh - 1) - hin + 1;
@@ -315,7 +350,21 @@ bool ExtendConv2DToFusedExtendConv2DFusionPass::HasNodeInput(const ge::GNodePtr&
 
 bool ExtendConv2DToFusedExtendConv2DFusionPass::HasConvInput(const int32_t idx) const
 {
-    return HasPeerOut(convNode_, idx);
+    if (convNode_ == nullptr || idx < 0) {
+        return false;
+    }
+    if (static_cast<size_t>(idx) >= convNode_->GetInputsSize()) {
+        // A non-quant Conv2DV2 only has its dense inputs (GetInputsSize() <= 4); input 4/5 do not exist and must
+        // not be probed through GetInputDesc. Only ExtendConv2D keeps legacy optional inputs in sparse slots.
+        if (!headIsExtendConv2D_) {
+            return false;
+        }
+        ge::TensorDesc legacyDesc;
+        if (convNode_->GetInputDesc(idx, legacyDesc) != ge::GRAPH_SUCCESS) {
+            return false;
+        }
+    }
+    return convNode_->GetInDataNodesAndPortIndexs(idx).first != nullptr;
 }
 
 bool ExtendConv2DToFusedExtendConv2DFusionPass::IsFusedOpAvailable() const
@@ -336,6 +385,14 @@ Status ExtendConv2DToFusedExtendConv2DFusionPass::ConvFusionPreImpl(GraphPtr& gr
     FUSION_PASS_CHECK_NOLOG(!CheckHeadNode(), return CONV_NOT_CHANGED);
     FUSION_PASS_CHECK_NOLOG(!IsSmallKernelSceneSupported(), return CONV_NOT_CHANGED);
     FUSION_PASS_CHECK_NOLOG(!LocateUbTail(), return CONV_NOT_CHANGED);
+    // The FP16 non-quantized form (no Conv dequant scale_deq and no tail AscendQuant requantization) is not
+    // supported by FusedExtendConv2D yet. Keep the original Conv/Add/Relu graph instead of fusing a scene that
+    // cannot be tiled or executed. Quantized FP16 tails and INT8 heads carrying scale_deq remain eligible.
+    FUSION_PASS_CHECK(
+        !hasQuant_ && !HasConvInput(CONV_INPUT_SCALE0),
+        OP_LOGD(convDescInfo.nodeNameStr,
+                "Neither head scale_deq nor tail AscendQuant is present; non-quantized scene is not fused."),
+        return CONV_NOT_CHANGED);
     FUSION_PASS_CHECK(!IsFusedOpAvailable(),
                       OP_LOGW(convDescInfo.nodeNameStr, "reject: FusedExtendConv2D is not registered in the op store "
                                                         "(operator package not installed?), skip fusion."),
@@ -373,11 +430,11 @@ bool ExtendConv2DToFusedExtendConv2DFusionPass::CheckHeadNode()
             convNode_->GetInputDesc(static_cast<uint32_t>(CONV_INPUT_FILTER), filterDesc_) != ge::GRAPH_SUCCESS,
         OP_LOGD(convDescInfo.nodeNameStr, "Get conv x/filter desc failed, no fusion."), return false);
 
+    headIsExtendConv2D_ = NodeIsType(convNode_, OP_TYPE_EXTENDCONV2D);
     // offset_w of either head has no slot on the v2 prototype.
     FUSION_PASS_CHECK(HasConvInput(CONV_INPUT_OFFSET_W),
                       OP_LOGD(convDescInfo.nodeNameStr, "Head carries offset_w, no fusion."), return false);
 
-    headIsExtendConv2D_ = NodeIsType(convNode_, OP_TYPE_EXTENDCONV2D);
     if (!headIsExtendConv2D_) {
         return true;
     }
@@ -411,7 +468,7 @@ bool ExtendConv2DToFusedExtendConv2DFusionPass::CheckHeadNode()
     if (HasConvInput(CONV_INPUT_SCALE0)) {
         ge::TensorDesc scaleDesc;
         FUSION_PASS_CHECK(
-            !GetOriginalInputDesc(*convNode_, CONV_INPUT_SCALE0, scaleDesc) ||
+            !GetOriginalInputDesc(*convNode_, CONV_INPUT_SCALE0, scaleDesc, headIsExtendConv2D_) ||
                 (scaleDesc.GetDataType() != ge::DT_INT64 && scaleDesc.GetDataType() != ge::DT_UINT64),
             OP_LOGD(convDescInfo.nodeNameStr, "ExtendConv2D scale0 is not INT64/UINT64 packed scale_deq, skip."),
             return false);
@@ -912,8 +969,8 @@ GraphUniqPtr ExtendConv2DToFusedExtendConv2DFusionPass::Replacement(const GNode&
         if (fusedPort == FUSED_INPUT_DEQ_SCALE) {
             // scale0 carries the original packed deq_scale metadata: take it from the producer output descriptor
             // first, then fall back to the consumer-side input descriptor.
-            gotInputDesc = GetOriginalInputDesc(*consumerNode, consumerPort,
-                                                inputDescs[static_cast<size_t>(fusedPort)]);
+            gotInputDesc = GetOriginalInputDesc(*consumerNode, consumerPort, inputDescs[static_cast<size_t>(fusedPort)],
+                                                headIsExtendConv2D_);
         } else {
             gotInputDesc = consumerNode->GetInputDesc(static_cast<uint32_t>(consumerPort),
                                                       inputDescs[static_cast<size_t>(fusedPort)]) == GRAPH_SUCCESS;
@@ -1029,13 +1086,12 @@ GraphUniqPtr ExtendConv2DToFusedExtendConv2DFusionPass::Replacement(const GNode&
 
 void ExtendConv2DToFusedExtendConv2DFusionPass::PrintGraphStructure() const
 {
-    AscendString nodeName;
-    if (convNode_ != nullptr) {
-        (void)convNode_->GetName(nodeName);
-    }
-    OP_LOGI(nodeName.GetString(),
+    // The original conv node may already be detached from the graph when the framework prints the structure after
+    // replacement. Use the name cached during candidate matching instead of dereferencing the stale convNode_.
+    const char* const nodeName = convDescInfo.nodeNameStr.c_str();
+    OP_LOGI(nodeName,
             "graph structure: cube node name: [ %s ], activation: [%s], vector tail: [%s%s%s], y: [%s], y_req: [%s].",
-            nodeName.GetString(), headHasSilu_ ? "silu" : "none", addNode_ != nullptr ? "Add" : "",
+            nodeName, headHasSilu_ ? "silu" : "none", addNode_ != nullptr ? "Add" : "",
             reluNode_ != nullptr ? ", Relu" : "", hasQuant_ ? ", AscendQuant" : "",
             (hasQuant_ && !dualOutput_) ? "int8" : "fp16", dualOutput_ ? "int8 (ub quant)" : "-");
 }

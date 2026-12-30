@@ -125,7 +125,7 @@ private:
         BEFORE_UB_QUANT_IF_DUAL
     };
     void CutPostCubePass(std::vector<ops::PostCubePassInfo>& matchLists, const CutRule rule) const;
-    void TruncatePostCubePass(const ge::GNode& convNode, std::vector<ops::PostCubePassInfo>& matchLists) const;
+    void TruncatePostCubePass(std::vector<ops::PostCubePassInfo>& matchLists) const;
     void SelectPostCubePassByWhiteList(std::vector<ops::PostCubePassInfo>& matchLists) const;
     bool UpdateExtendConv2DDesc(ge::GNode* extendConv2D) const;
     bool UpdateSwishOutputDesc(ge::GNode* extendConv2D) const;

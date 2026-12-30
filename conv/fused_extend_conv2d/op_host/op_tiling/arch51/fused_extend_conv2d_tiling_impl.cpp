@@ -29,6 +29,7 @@ namespace {
 constexpr uint64_t FUSED_UB_DB_BUDGET_BYTES = 108UL * 1024UL;
 constexpr uint64_t FUSED_UB_DB_N_ALIGN = 16UL;
 constexpr uint64_t FUSED_UB_DB_M_ALIGN = 32UL;
+constexpr int64_t FUSED_SCALAR_SCALE_DEQ_LEN = 1;
 
 uint64_t FusedUbTileElems(uint64_t tileN, uint64_t tileH, uint64_t woL0, uint64_t singleCoreHo, uint64_t singleCoreWo,
                           uint64_t coreHo, uint64_t coreWo, uint64_t fullWo)
@@ -166,9 +167,10 @@ ge::graphStatus FusedExtendConv2dTiling::CheckExtendDtypeLegal()
 
 ge::graphStatus FusedExtendConv2dTiling::CheckExtendScaleLegal()
 {
-    // FusedExtendConv2D new prototype: scale_deq(input 6) is the Conv/Fixpipe vector-quant parameter
-    // (int64/uint64 packed, ND 1-D, length [1] or [cout]). Tail requant inputs scale_req(input 7) /
-    // offset_req(input 8) are validated by CheckFusedRequantLegal.
+    // FusedExtendConv2D new prototype: scale_deq(input 6) is the Conv/Fixpipe dequant parameter
+    // (int64/uint64 packed, ND 1-D). A single value selects per-tensor scalar quant; [cout] selects the
+    // per-channel vector-quant path. Tail requant inputs scale_req(input 7) / offset_req(input 8) are
+    // validated by CheckFusedRequantLegal.
     auto scaleDeqDesc = context_->GetOptionalInputDesc(FUSEDEXTENDCONV_INPUT_SCALE_DEQ_INDEX);
     if (scaleDeqDesc == nullptr) {
         if (descInfo_.fMapDtype == ge::DataType::DT_INT8 || descInfo_.weightDtype == ge::DataType::DT_INT8) {
@@ -217,8 +219,13 @@ ge::graphStatus FusedExtendConv2dTiling::CheckExtendScaleLegal()
                 .c_str());
         return ge::GRAPH_FAILED;
     }
-    fixpipeInfo_.channelWiseCoeff += INT64_DTYPE_SIZE_COMPARE_FP16;
-    fixpipeInfo_.quantMode0 = static_cast<uint8_t>(QuantMode::VECTOR_QUANT);
+    if (scaleDeqLen == FUSED_SCALAR_SCALE_DEQ_LEN) {
+        // Conv per-tensor quant: the kernel loads the scalar through SetFixpipePreQuantFlag and no PPB vector is used.
+        fixpipeInfo_.quantMode0 = static_cast<uint8_t>(QuantMode::SCALAR_QUANT);
+    } else {
+        fixpipeInfo_.channelWiseCoeff += INT64_DTYPE_SIZE_COMPARE_FP16;
+        fixpipeInfo_.quantMode0 = static_cast<uint8_t>(QuantMode::VECTOR_QUANT);
+    }
     fusedState_.hasScaleDeq = 1;
     fusedState_.scaleDeqDtype = static_cast<int32_t>(scaleDeqDtype);
     return ge::GRAPH_SUCCESS;
@@ -368,11 +375,13 @@ ge::graphStatus FusedExtendConv2dTiling::CheckFusedFuseTypeLegal()
             return ge::GRAPH_FAILED;
         }
     }
-    fusedState_.hasReluWeight = context_->GetOptionalInputShape(FUSEDEXTENDCONV_INPUT_RELU_WEIGHT_INDEX) != nullptr ?
-                                    1 :
-                                    0;
-    fusedState_.hasReluValue = context_->GetOptionalInputShape(FUSEDEXTENDCONV_INPUT_RELU_VALUE_INDEX) != nullptr ? 1 :
-                                                                                                                    0;
+    // relu_weight / relu_value are optional Fused inputs. The fusion pass only emits ordinary Relu and leaves both
+    // slots empty, so absence is the normal non-quant Conv2DV2 path and maps to hasReluWeight=hasReluValue=0.
+    // Only the Fused tiling context is inspected here; never look up anchors on the original Conv2DV2 node.
+    const auto reluWeightShape = context_->GetOptionalInputShape(FUSEDEXTENDCONV_INPUT_RELU_WEIGHT_INDEX);
+    const auto reluValueShape = context_->GetOptionalInputShape(FUSEDEXTENDCONV_INPUT_RELU_VALUE_INDEX);
+    fusedState_.hasReluWeight = static_cast<uint8_t>(reluWeightShape != nullptr);
+    fusedState_.hasReluValue = static_cast<uint8_t>(reluValueShape != nullptr);
     // Output dtype rules driven by scale_req/offset_req presence and dual_output attr (index 9), not by fuse_type.
     auto dualOutputPtr = context_->GetAttrs()->GetBool(FUSEDEXTENDCONV_ATTR_DUAL_OUTPUT_INDEX);
     OPS_CHECK_NULL_WITH_CONTEXT(context_, dualOutputPtr);
@@ -548,6 +557,16 @@ ge::graphStatus FusedExtendConv2dTiling::CheckFusedRequantLegal()
     }
     const bool hasRequant = scaleReqShape != nullptr || offsetReqShape != nullptr;
     fusedState_.hasRequant = hasRequant ? 1 : 0;
+    // Keep tiling aligned with the fusion pass: the FP16 non-quantized form has neither Conv scale_deq nor tail
+    // scale_req/offset_req and is not supported yet. INT8 heads with scale_deq (dequant-only) and quantized FP16
+    // tails carrying requant inputs remain eligible.
+    if (fusedState_.hasScaleDeq == 0 && !hasRequant) {
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(
+            context_->GetNodeType(), "scale_deq, scale_req/offset_req",
+            "Non-quantized FusedExtendConv2D is not supported: neither head scale_deq nor tail "
+            "scale_req/offset_req is present.");
+        return ge::GRAPH_FAILED;
+    }
     OP_LOGD(context_->GetNodeType(),
             "AscendC: FusedExtendConv2D requant=%u scale_req present=%u mode=%u dtype=%d offset_req present=%u; "
             "legacy vec_quant_* attributes are not read.",

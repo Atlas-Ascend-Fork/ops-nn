@@ -9,11 +9,15 @@
  */
 
 #include <cstring>
+#include <nlohmann/json.hpp>
+#include <sstream>
 #include <string>
 #include <vector>
 
 #include "../../../../common/tests/ut/op_graph/test_conv_fusion_pass_framework.h"
 #include "../../../op_graph/fusion_pass/extend_conv2d_to_fused_extend_conv2d_fusion_pass.h"
+// OpSelectFormat entry and helpers have internal linkage; include the source to drive the real JSON generation.
+#include "../../../op_graph/fused_extend_conv2d_op_graph.cpp"
 
 #include "version/ge-compiler_version.h"
 #if GE_COMPILER_VERSION_NUM >= 90100000U
@@ -28,6 +32,8 @@ using namespace Ops::NN::Conv::ExtendConv2DToFusedExtendConv2D_Fusion;
 using namespace test_conv_fusion_framework;
 
 namespace {
+// Test data uses literal tensor shapes, ports and attributes throughout.
+// NOLINTBEGIN(readability-magic-numbers)
 const std::vector<int64_t> kFeatureShape = {1, 16, 16, 16};
 const std::vector<int64_t> kFilterShape = {16, 16, 3, 3};
 const std::vector<int64_t> kStrides = {1, 1, 1, 1};
@@ -108,15 +114,16 @@ AscendQuantConfig MakeQuantConfig(float scale, float offset)
 }
 
 // The logical filter is still NCHW; only its storage format is FRACTAL_Z, as on a real conv head.
-void SetFractalZFilter(TestGraph& builder, const std::string& convName)
+void SetFractalZFilter(TestGraph& builder, const std::string& convName,
+                       const std::vector<int64_t>& filterShape = kFilterShape, const Format originFormat = FORMAT_NCHW)
 {
     GNode conv = builder.GetNode(convName);
     TensorDesc filterDesc;
     ASSERT_EQ(conv.GetInputDesc(CONV_INPUT_FILTER, filterDesc), GRAPH_SUCCESS);
     filterDesc.SetFormat(FORMAT_FRACTAL_Z);
-    filterDesc.SetOriginFormat(FORMAT_NCHW);
-    filterDesc.SetOriginShape(Shape(kFilterShape));
-    filterDesc.SetShape(Shape(kFilterShape));
+    filterDesc.SetOriginFormat(originFormat);
+    filterDesc.SetOriginShape(Shape(filterShape));
+    filterDesc.SetShape(Shape(filterShape));
     ASSERT_EQ(conv.UpdateInputDesc(CONV_INPUT_FILTER, filterDesc), GRAPH_SUCCESS);
 }
 
@@ -298,44 +305,48 @@ void ExpectHeadXFilter(GNode& fused)
 }
 } // namespace
 
-TEST(ExtendConv2DToFusedExtendConv2DFusionPassTest, conv_add_only_act_none)
+TEST(ExtendConv2DToFusedExtendConv2DFusionPassTest, reject_fp16_unquantized_add_only)
 {
     TailOptions options;
     GraphPtr graph = BuildConvTailGraph("v2_add_only", options);
-    ASSERT_EQ(RunFusedPass(graph), SUCCESS);
-
-    EXPECT_EQ(GraphChecker::CountNodes(graph, "FusedExtendConv2D"), 1);
-    EXPECT_FALSE(GraphChecker::HasNode(graph, "Conv2DV2"));
-    EXPECT_FALSE(GraphChecker::HasNode(graph, "Add"));
+    // FP16 non-quantized Conv + Add has neither scale_deq nor tail AscendQuant requantization. It is not supported
+    // yet and must stay unfused.
+    EXPECT_EQ(RunFusedPass(graph), GRAPH_NOT_CHANGED);
+    EXPECT_FALSE(GraphChecker::HasNode(graph, "FusedExtendConv2D"));
+    EXPECT_TRUE(GraphChecker::HasNode(graph, "Conv2DV2"));
+    EXPECT_TRUE(GraphChecker::HasNode(graph, "Add"));
     // The unrelated addend and its data input stay in the graph.
     EXPECT_TRUE(GraphChecker::HasNode(graph, "Data"));
+}
 
-    GNode fused = FindFusedNode(graph);
-    EXPECT_EQ(GetStringAttr(fused, "fuse_type"), "add");
-    EXPECT_EQ(GetStringAttr(fused, "act_type"), "none");
-    EXPECT_FALSE(GetBoolAttr(fused, "dual_output"));
-    EXPECT_EQ(GetIntAttr(fused, "y_dtype"), static_cast<int64_t>(DT_FLOAT16));
-    EXPECT_EQ(GetIntAttr(fused, "y_req_dtype"), static_cast<int64_t>(DT_FLOAT16));
-    EXPECT_EQ(GetIntAttr(fused, "op_impl_mode"), int64_t{0});
-    EXPECT_EQ(GetStringAttr(fused, "round_mode"), "rint");
-    EXPECT_EQ(GetStringAttr(fused, "pad_mode"), "SPECIFIC");
-    EXPECT_EQ(GetStringAttr(fused, "data_format"), "NCHW");
+TEST(ExtendConv2DToFusedExtendConv2DFusionPassTest, non_quant_conv_without_input4_or_input5_anchor_is_rejected_safely)
+{
+    // Conv2DV2 only declares x / filter / bias / offset_w. A non-quant head therefore has fewer than five inputs
+    // and no anchor at input 4 (its legacy scale0 slot). The pass must not query that missing original anchor or
+    // treat the absent relu_weight / relu_value tensors as fused inputs. It then rejects the unsupported
+    // non-quantized scene without throwing.
+    TestGraph builder("v2_non_quant_conv_without_input4_anchor");
+    builder.SetSocDav5162();
+    builder.AddNode(MakeConv2DV2Config("conv"), {0, 1});
+    builder.AddAdd(AddConfig::Basic("add", DT_FLOAT16, FORMAT_NCHW, kFeatureShape), false);
+    builder.AddData(DataConfig::Basic("operand", DT_FLOAT16, FORMAT_NCHW, kFeatureShape), true);
+    builder.Connect("conv", 0, "add", 0);
+    builder.Connect("operand", 0, "add", 1);
+    builder.AddRelu(ReluConfig::Basic("relu", DT_FLOAT16, FORMAT_NCHW, kFeatureShape), false);
+    builder.Connect("add", 0, "relu", 0);
+    builder.SetOutput("relu");
+    GraphPtr graph = builder.Build();
+    SetFractalZFilter(builder, "conv");
 
-    ExpectHeadXFilter(fused);
-    ExpectNoInput(fused, FUSED_INPUT_BIAS);
-    ExpectProducingData(fused, FUSED_INPUT_X2, "operand", DT_FLOAT16, FORMAT_ND);
-    ExpectNoInput(fused, FUSED_INPUT_RELU_WEIGHT);
-    ExpectNoInput(fused, FUSED_INPUT_RELU_VALUE);
-    ExpectNoInput(fused, FUSED_INPUT_DEQ_SCALE);
-    ExpectNoInput(fused, FUSED_INPUT_REQ_SCALE);
-    ExpectNoInput(fused, FUSED_INPUT_REQ_OFFSET);
-
-    TensorDesc yDesc;
-    TensorDesc reqYDesc;
-    ASSERT_EQ(fused.GetOutputDesc(FUSED_OUTPUT_Y, yDesc), GRAPH_SUCCESS);
-    ASSERT_EQ(fused.GetOutputDesc(FUSED_OUTPUT_REQ_Y, reqYDesc), GRAPH_SUCCESS);
-    EXPECT_EQ(yDesc.GetDataType(), DT_FLOAT16);
-    EXPECT_EQ(reqYDesc.GetDataType(), DT_FLOAT16);
+    GNode originalConv = builder.GetNode("conv");
+    ASSERT_LE(originalConv.GetInputsSize(), 4U);
+    EXPECT_EQ(originalConv.GetInDataNodesAndPortIndexs(CONV_INPUT_SCALE0).first, nullptr);
+    EXPECT_EQ(originalConv.GetInDataNodesAndPortIndexs(CONV_INPUT_RELU_WEIGHT0).first, nullptr);
+    EXPECT_NO_THROW({ EXPECT_EQ(RunFusedPass(graph), GRAPH_NOT_CHANGED); });
+    EXPECT_FALSE(GraphChecker::HasNode(graph, "FusedExtendConv2D"));
+    EXPECT_TRUE(GraphChecker::HasNode(graph, "Conv2DV2"));
+    EXPECT_TRUE(GraphChecker::HasNode(graph, "Add"));
+    EXPECT_TRUE(GraphChecker::HasNode(graph, "Relu"));
 }
 
 TEST(ExtendConv2DToFusedExtendConv2DFusionPassTest, silu_add_relu_quant_dual_output_with_const_scale_offset)
@@ -419,30 +430,16 @@ TEST(ExtendConv2DToFusedExtendConv2DFusionPassTest, add_relu_quant_dual_output_w
     EXPECT_EQ(reqYDesc.GetDataType(), DT_INT8);
 }
 
-TEST(ExtendConv2DToFusedExtendConv2DFusionPassTest, add_relu_single_fp16_output)
+TEST(ExtendConv2DToFusedExtendConv2DFusionPassTest, reject_fp16_unquantized_add_relu)
 {
     TailOptions options;
     options.withRelu = true;
     GraphPtr graph = BuildConvTailGraph("v2_add_relu", options);
-    ASSERT_EQ(RunFusedPass(graph), SUCCESS);
-
-    EXPECT_EQ(GraphChecker::CountNodes(graph, "FusedExtendConv2D"), 1);
-    EXPECT_FALSE(GraphChecker::HasNode(graph, "Add"));
-    EXPECT_FALSE(GraphChecker::HasNode(graph, "Relu"));
-    GNode fused = FindFusedNode(graph);
-    EXPECT_EQ(GetStringAttr(fused, "fuse_type"), "add_relu");
-    EXPECT_EQ(GetStringAttr(fused, "act_type"), "none");
-    EXPECT_FALSE(GetBoolAttr(fused, "dual_output"));
-    EXPECT_EQ(GetIntAttr(fused, "y_dtype"), static_cast<int64_t>(DT_FLOAT16));
-    EXPECT_EQ(GetIntAttr(fused, "y_req_dtype"), static_cast<int64_t>(DT_FLOAT16));
-    // Only ordinary Relu is supported: the weight / value inputs 4 / 5 stay empty.
-    ExpectNoInput(fused, FUSED_INPUT_RELU_WEIGHT);
-    ExpectNoInput(fused, FUSED_INPUT_RELU_VALUE);
-    ExpectNoInput(fused, FUSED_INPUT_REQ_SCALE);
-    ExpectNoInput(fused, FUSED_INPUT_REQ_OFFSET);
-    TensorDesc yDesc;
-    ASSERT_EQ(fused.GetOutputDesc(FUSED_OUTPUT_Y, yDesc), GRAPH_SUCCESS);
-    EXPECT_EQ(yDesc.GetDataType(), DT_FLOAT16);
+    EXPECT_EQ(RunFusedPass(graph), GRAPH_NOT_CHANGED);
+    EXPECT_FALSE(GraphChecker::HasNode(graph, "FusedExtendConv2D"));
+    EXPECT_TRUE(GraphChecker::HasNode(graph, "Conv2DV2"));
+    EXPECT_TRUE(GraphChecker::HasNode(graph, "Add"));
+    EXPECT_TRUE(GraphChecker::HasNode(graph, "Relu"));
 }
 
 TEST(ExtendConv2DToFusedExtendConv2DFusionPassTest, add_quant_single_int8_output)
@@ -491,7 +488,7 @@ TEST(ExtendConv2DToFusedExtendConv2DFusionPassTest, silu_add_quant_single_int8_o
     ExpectScalarConstInput(fused, FUSED_INPUT_REQ_OFFSET, kTailOffset);
 }
 
-TEST(ExtendConv2DToFusedExtendConv2DFusionPassTest, extend_head_silu_add_inherits_as_silu)
+TEST(ExtendConv2DToFusedExtendConv2DFusionPassTest, extend_head_silu_add_quant_inherits_as_silu)
 {
     TestGraph builder("v2_extend_head_swish_add");
     builder.SetSocDav5162();
@@ -500,9 +497,11 @@ TEST(ExtendConv2DToFusedExtendConv2DFusionPassTest, extend_head_silu_add_inherit
     builder.AddNode(convCfg, {0, 1});
     builder.AddAdd(AddConfig::Basic("add", DT_FLOAT16, FORMAT_NCHW, kFeatureShape), false);
     builder.AddData(DataConfig::Basic("operand", DT_FLOAT16, FORMAT_NCHW, kFeatureShape), true);
+    builder.AddAscendQuant(MakeQuantConfig(kTailScale, kTailOffset), false);
     builder.Connect("conv", 0, "add", 0);
     builder.Connect("operand", 0, "add", 1);
-    builder.SetOutput("add");
+    builder.Connect("add", 0, "quant", 0);
+    builder.SetOutput("quant");
     GraphPtr graph = builder.Build();
     SetFractalZFilter(builder, "conv");
     ASSERT_EQ(RunFusedPass(graph), SUCCESS);
@@ -514,15 +513,15 @@ TEST(ExtendConv2DToFusedExtendConv2DFusionPassTest, extend_head_silu_add_inherit
     EXPECT_EQ(GetStringAttr(fused, "fuse_type"), "add");
     EXPECT_EQ(GetStringAttr(fused, "act_type"), "silu");
     EXPECT_FALSE(GetBoolAttr(fused, "dual_output"));
-    EXPECT_EQ(GetIntAttr(fused, "y_dtype"), static_cast<int64_t>(DT_FLOAT16));
-    EXPECT_EQ(GetIntAttr(fused, "y_req_dtype"), static_cast<int64_t>(DT_FLOAT16));
+    EXPECT_EQ(GetIntAttr(fused, "y_dtype"), static_cast<int64_t>(DT_INT8));
+    EXPECT_EQ(GetIntAttr(fused, "y_req_dtype"), static_cast<int64_t>(DT_INT8));
     ExpectHeadXFilter(fused);
     ExpectProducingData(fused, FUSED_INPUT_X2, "operand", DT_FLOAT16, FORMAT_ND);
     ExpectNoInput(fused, FUSED_INPUT_RELU_WEIGHT);
     ExpectNoInput(fused, FUSED_INPUT_RELU_VALUE);
     ExpectNoInput(fused, FUSED_INPUT_DEQ_SCALE);
-    ExpectNoInput(fused, FUSED_INPUT_REQ_SCALE);
-    ExpectNoInput(fused, FUSED_INPUT_REQ_OFFSET);
+    ExpectScalarConstInput(fused, FUSED_INPUT_REQ_SCALE, kTailScale);
+    ExpectScalarConstInput(fused, FUSED_INPUT_REQ_OFFSET, kTailOffset);
 }
 
 TEST(ExtendConv2DToFusedExtendConv2DFusionPassTest, reject_extend_head_legacy_clip_value0_with_relu_tail)
@@ -587,6 +586,38 @@ TEST(ExtendConv2DToFusedExtendConv2DFusionPassTest, extend_head_int64_scale_deq_
     // Tail requant stays on inputs 7 / 8 as generated float[1] const tensors.
     ExpectScalarConstInput(fused, FUSED_INPUT_REQ_SCALE, kTailScale);
     ExpectScalarConstInput(fused, FUSED_INPUT_REQ_OFFSET, kTailOffset);
+}
+
+TEST(ExtendConv2DToFusedExtendConv2DFusionPassTest, extend_head_scale_deq_without_tail_quant_still_fuses)
+{
+    // A head carrying scale_deq is quantized even when no tail AscendQuant/requant is present. The new FP16
+    // non-quantized rejection must therefore only reject heads without scale_deq and without tail quantization.
+    TestGraph builder("v2_extend_head_scale_deq_no_tail_quant");
+    builder.SetSocDav5162();
+    ExtendConv2DConfig convCfg = MakeExtendConv2DConfig("conv");
+    AddLegacyHeadInput(convCfg, CONV_INPUT_SCALE0, DT_INT64, {16}, "conv_scale_deq");
+    builder.AddNode(convCfg, {0, 1});
+    builder.AddData(DataConfig::Basic("scale_deq_src", DT_INT64, FORMAT_ND, {16}), true);
+    builder.Connect("scale_deq_src", 0, "conv", CONV_INPUT_SCALE0);
+    builder.AddAdd(AddConfig::Basic("add", DT_FLOAT16, FORMAT_NCHW, kFeatureShape), false);
+    builder.AddData(DataConfig::Basic("operand", DT_FLOAT16, FORMAT_NCHW, kFeatureShape), true);
+    builder.Connect("conv", 0, "add", 0);
+    builder.Connect("operand", 0, "add", 1);
+    builder.SetOutput("add");
+    GraphPtr graph = builder.Build();
+    SetFractalZFilter(builder, "conv");
+    ASSERT_EQ(RunFusedPass(graph), SUCCESS);
+
+    GNode fused = FindFusedNode(graph);
+    EXPECT_EQ(GetStringAttr(fused, "fuse_type"), "add");
+    EXPECT_EQ(GetStringAttr(fused, "act_type"), "none");
+    EXPECT_FALSE(GetBoolAttr(fused, "dual_output"));
+    EXPECT_EQ(GetIntAttr(fused, "y_dtype"), static_cast<int64_t>(DT_FLOAT16));
+    EXPECT_EQ(GetIntAttr(fused, "y_req_dtype"), static_cast<int64_t>(DT_FLOAT16));
+    ExpectProducingData(fused, FUSED_INPUT_DEQ_SCALE, "scale_deq_src", DT_INT64, FORMAT_ND);
+    ExpectProducingData(fused, FUSED_INPUT_X2, "operand", DT_FLOAT16, FORMAT_ND);
+    ExpectNoInput(fused, FUSED_INPUT_REQ_SCALE);
+    ExpectNoInput(fused, FUSED_INPUT_REQ_OFFSET);
 }
 
 TEST(ExtendConv2DToFusedExtendConv2DFusionPassTest, reject_non_5162_soc)
@@ -1045,6 +1076,9 @@ TEST(ExtendConv2DToFusedExtendConv2DFusionPassTest, reject_relu_with_extra_weigh
 TEST(ExtendConv2DToFusedExtendConv2DFusionPassTest, reject_group_conv_and_defer_capacity_checks_to_tiling)
 {
     TailOptions options;
+    // Quantized tail keeps these scenes eligible for fusion; capacity / dynamic dimensions are still checked by
+    // host tiling rather than estimated in the graph pass.
+    options.withQuant = true;
     GraphPtr grouped = BuildConvTailGraph("v2_no_fusion_grouped", options, true, 2);
     EXPECT_EQ(RunFusedPass(grouped), GRAPH_NOT_CHANGED);
     EXPECT_FALSE(GraphChecker::HasNode(grouped, "FusedExtendConv2D"));
@@ -1065,4 +1099,173 @@ TEST(ExtendConv2DToFusedExtendConv2DFusionPassTest, reject_group_conv_and_defer_
     EXPECT_TRUE(GraphChecker::HasNode(overflow, "FusedExtendConv2D"));
 }
 
+TEST(ExtendConv2DToFusedExtendConv2DFusionPassTest, reject_nchw_same_pad_uses_origin_format_axes)
+{
+    // NCHW strides/dilations follow the fmap origin format: H/W are at indices 2/3. With dilations[2]=3 the Host
+    // computes padBottom=2 >= kh=2 and rejects the small kernel, so the graph pass must reject the fusion as well.
+    // Reading dilations[1]/dilations[2] (NHWC layout) would wrongly compute padBottom=1 and fuse an unsupported
+    // scene that later fails in FusedExtendConv2D tiling.
+    TestGraph builder("v2_reject_nchw_same_asymmetric_axis");
+    builder.SetSocDav5162();
+    const std::vector<int64_t> featureShape = {1, 16, 4, 4};
+    const std::vector<int64_t> filterShape = {16, 16, 2, 1};
+    Conv2DV2Config convCfg = Conv2DV2Config::Basic("conv", DT_FLOAT16, DT_FLOAT16, FORMAT_NCHW, featureShape,
+                                                   filterShape, featureShape);
+    convCfg.SetAttr("strides", std::vector<int64_t>{1, 1, 1, 1})
+        .SetAttr("pads", kPads)
+        .SetAttr("dilations", std::vector<int64_t>{1, 1, 3, 1});
+    convCfg.SetAttr("groups", int64_t{1})
+        .SetAttr("data_format", std::string("NCHW"))
+        .SetAttr("pad_mode", std::string("SAME"))
+        .SetAttr("offset_x", int64_t{0})
+        .SetAttr("enable_hf32", false);
+    builder.AddNode(convCfg, {0, 1});
+    builder.AddAdd(AddConfig::Basic("add", DT_FLOAT16, FORMAT_NCHW, featureShape), false);
+    builder.AddData(DataConfig::Basic("operand", DT_FLOAT16, FORMAT_NCHW, featureShape), true);
+    builder.Connect("conv", 0, "add", 0);
+    builder.Connect("operand", 0, "add", 1);
+    builder.SetOutput("add");
+    GraphPtr graph = builder.Build();
+    SetFractalZFilter(builder, "conv", filterShape);
+
+    EXPECT_EQ(RunFusedPass(graph), GRAPH_NOT_CHANGED);
+    EXPECT_FALSE(GraphChecker::HasNode(graph, "FusedExtendConv2D"));
+    EXPECT_TRUE(GraphChecker::HasNode(graph, "Conv2DV2"));
+    EXPECT_TRUE(GraphChecker::HasNode(graph, "Add"));
+}
+
+TEST(ExtendConv2DToFusedExtendConv2DFusionPassTest, nchw_same_pad_within_kernel_still_fuses)
+{
+    // Asymmetric dilations that stay below the kernel size remain eligible: NCHW H uses dilations[2]=2, W uses
+    // dilations[3]=1. This guards against rejecting SAME scenes merely because the attribute is non-uniform.
+    TestGraph builder("v2_accept_nchw_same_asymmetric_axis");
+    builder.SetSocDav5162();
+    const std::vector<int64_t> featureShape = {1, 16, 4, 4};
+    const std::vector<int64_t> filterShape = {16, 16, 2, 2};
+    Conv2DV2Config convCfg = Conv2DV2Config::Basic("conv", DT_FLOAT16, DT_FLOAT16, FORMAT_NCHW, featureShape,
+                                                   filterShape, featureShape);
+    convCfg.SetAttr("strides", std::vector<int64_t>{1, 1, 1, 1})
+        .SetAttr("pads", kPads)
+        .SetAttr("dilations", std::vector<int64_t>{1, 1, 2, 1});
+    convCfg.SetAttr("groups", int64_t{1})
+        .SetAttr("data_format", std::string("NCHW"))
+        .SetAttr("pad_mode", std::string("SAME"))
+        .SetAttr("offset_x", int64_t{0})
+        .SetAttr("enable_hf32", false);
+    builder.AddNode(convCfg, {0, 1});
+    builder.AddAdd(AddConfig::Basic("add", DT_FLOAT16, FORMAT_NCHW, featureShape), false);
+    builder.AddData(DataConfig::Basic("operand", DT_FLOAT16, FORMAT_NCHW, featureShape), true);
+    builder.AddAscendQuant(MakeQuantConfig(kTailScale, kTailOffset), false);
+    builder.Connect("conv", 0, "add", 0);
+    builder.Connect("operand", 0, "add", 1);
+    builder.Connect("add", 0, "quant", 0);
+    builder.SetOutput("quant");
+    GraphPtr graph = builder.Build();
+    SetFractalZFilter(builder, "conv", filterShape);
+
+    EXPECT_EQ(RunFusedPass(graph), SUCCESS);
+    EXPECT_TRUE(GraphChecker::HasNode(graph, "FusedExtendConv2D"));
+}
+
+TEST(ExtendConv2DToFusedExtendConv2DFusionPassTest, nhwc_same_pad_and_hwcn_filter_fuse)
+{
+    // Exercise NHWC fmap and HWCN filter origin axes. The fmap origin shape is deliberately absent so the pass
+    // falls back to the storage shape / format; the filter keeps its 4-D HWCN origin shape.
+    TestGraph builder("v2_accept_nhwc_same_asymmetric_axis");
+    builder.SetSocDav5162();
+    const std::vector<int64_t> featureShape = {1, 4, 4, 16};
+    const std::vector<int64_t> filterShape = {2, 2, 16, 16};
+    Conv2DV2Config convCfg = Conv2DV2Config::Basic("conv", DT_FLOAT16, DT_FLOAT16, FORMAT_NHWC, featureShape,
+                                                   filterShape, featureShape);
+    convCfg.SetAttr("strides", std::vector<int64_t>{1, 1, 1, 1})
+        .SetAttr("pads", kPads)
+        .SetAttr("dilations", std::vector<int64_t>{1, 1, 1, 1});
+    convCfg.SetAttr("groups", int64_t{1})
+        .SetAttr("data_format", std::string("NHWC"))
+        .SetAttr("pad_mode", std::string("SAME"))
+        .SetAttr("offset_x", int64_t{0})
+        .SetAttr("enable_hf32", false);
+    builder.AddNode(convCfg, {0, 1});
+    builder.AddAdd(AddConfig::Basic("add", DT_FLOAT16, FORMAT_NHWC, featureShape), false);
+    builder.AddData(DataConfig::Basic("operand", DT_FLOAT16, FORMAT_NHWC, featureShape), true);
+    builder.AddAscendQuant(MakeQuantConfig(kTailScale, kTailOffset), false);
+    builder.Connect("conv", 0, "add", 0);
+    builder.Connect("operand", 0, "add", 1);
+    builder.Connect("add", 0, "quant", 0);
+    builder.SetOutput("quant");
+    GraphPtr graph = builder.Build();
+    GNode conv = builder.GetNode("conv");
+    TensorDesc xDesc;
+    ASSERT_EQ(conv.GetInputDesc(0, xDesc), GRAPH_SUCCESS);
+    xDesc.SetOriginShape(Shape(std::vector<int64_t>{1, 16, 4}));
+    ASSERT_EQ(conv.UpdateInputDesc(0, xDesc), GRAPH_SUCCESS);
+    SetFractalZFilter(builder, "conv", filterShape, FORMAT_HWCN);
+
+    EXPECT_EQ(RunFusedPass(graph), SUCCESS);
+    EXPECT_TRUE(GraphChecker::HasNode(graph, "FusedExtendConv2D"));
+}
+
+TEST(ExtendConv2DToFusedExtendConv2DFusionPassTest, op_select_format_relu_value_candidates_match_prototype)
+{
+    ge::AscendString result;
+    ASSERT_EQ(ops::FusedExtendConv2dOpSelectFormatImpl(result), ge::GRAPH_SUCCESS);
+    ASSERT_NE(result.GetString(), nullptr);
+    const nlohmann::json jsonResult = nlohmann::json::parse(result.GetString());
+    auto splitCsv = [](const std::string& text) {
+        std::vector<std::string> values;
+        std::stringstream stream(text);
+        std::string value;
+        while (std::getline(stream, value, ',')) {
+            values.push_back(value);
+        }
+        return values;
+    };
+    const auto xDtypes = splitCsv(jsonResult.at("input0").at("dtype").get<std::string>());
+    const auto filterDtypes = splitCsv(jsonResult.at("input1").at("dtype").get<std::string>());
+    const auto biasDtypes = splitCsv(jsonResult.at("input2").at("dtype").get<std::string>());
+    const auto reluValueDtypes = splitCsv(jsonResult.at("input5").at("dtype").get<std::string>());
+    const auto scaleDeqDtypes = splitCsv(jsonResult.at("input6").at("dtype").get<std::string>());
+    const auto scaleReqDtypes = splitCsv(jsonResult.at("input7").at("dtype").get<std::string>());
+    const auto output0Dtypes = splitCsv(jsonResult.at("output0").at("dtype").get<std::string>());
+    const auto output1Dtypes = splitCsv(jsonResult.at("output1").at("dtype").get<std::string>());
+    constexpr size_t rows = 240;
+    for (const auto* dtypes : {&xDtypes, &filterDtypes, &biasDtypes, &reluValueDtypes, &scaleDeqDtypes, &scaleReqDtypes,
+                               &output0Dtypes, &output1Dtypes}) {
+        ASSERT_EQ(dtypes->size(), rows);
+    }
+    EXPECT_EQ(splitCsv(jsonResult.at("input3").at("dtype").get<std::string>()),
+              std::vector<std::string>(rows, "float16"));
+    EXPECT_EQ(splitCsv(jsonResult.at("input4").at("dtype").get<std::string>()),
+              std::vector<std::string>(rows, "float32"));
+    EXPECT_EQ(splitCsv(jsonResult.at("input8").at("dtype").get<std::string>()),
+              std::vector<std::string>(rows, "float32"));
+
+    const std::vector<std::string> baseX = {"float16", "float16", "float16", "float16", "int8", "int8", "int8", "int8"};
+    const std::vector<std::string> baseBias = {"float16", "float16", "float16", "float16",
+                                               "int32",   "int32",   "int32",   "int32"};
+    const std::vector<std::string> baseY = {"float16", "float16", "int8", "int8", "float16", "float16", "int8", "int8"};
+    const std::vector<std::string> baseYReq = {"float16", "int8", "float16", "int8",
+                                               "float16", "int8", "float16", "int8"};
+    const std::vector<std::string> legalReluValue = {"float16", "int8", "bfloat16", "float8_e4m3fn", "hifloat8"};
+    const std::vector<std::string> legalScaleDeq = {"int64", "uint64"};
+    const std::vector<std::string> legalScaleReq = {"float32", "int64", "uint64"};
+    // Every candidate row is one aligned (base dtype group, relu_value dtype, scale_deq, scale_req) combination.
+    // Check per-index tuples rather than only the deduplicated dtype sets: an fp16 head must admit every legal
+    // relu_value dtype (including hifloat8), and an int8 head must admit int8 relu_value as well.
+    for (size_t idx = 0; idx < rows; ++idx) {
+        const size_t baseIdx = idx / 30;
+        const size_t reluIdx = (idx % 30) / 6;
+        const size_t scaleIdx = idx % 6;
+        EXPECT_EQ(xDtypes[idx], baseX[baseIdx]) << "row " << idx;
+        EXPECT_EQ(filterDtypes[idx], baseX[baseIdx]) << "row " << idx;
+        EXPECT_EQ(biasDtypes[idx], baseBias[baseIdx]) << "row " << idx;
+        EXPECT_EQ(output0Dtypes[idx], baseY[baseIdx]) << "row " << idx;
+        EXPECT_EQ(output1Dtypes[idx], baseYReq[baseIdx]) << "row " << idx;
+        EXPECT_EQ(reluValueDtypes[idx], legalReluValue[reluIdx]) << "row " << idx;
+        EXPECT_EQ(scaleDeqDtypes[idx], legalScaleDeq[scaleIdx / 3]) << "row " << idx;
+        EXPECT_EQ(scaleReqDtypes[idx], legalScaleReq[scaleIdx % 3]) << "row " << idx;
+    }
+}
+
+// NOLINTEND(readability-magic-numbers)
 #endif // GE_COMPILER_VERSION_NUM >= 90100000U
