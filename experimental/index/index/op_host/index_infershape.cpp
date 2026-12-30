@@ -8,20 +8,21 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 #include <algorithm>
-#include <sstream>
+#include <string>
 #include <vector>
 #include "graph/utils/type_utils.h"
 #include "log/log.h"
 #include "register/op_impl_registry.h"
 #include "runtime/infer_shape_context.h"
 #include "util/shape_util.h"
+#include "index_validation.h"
 
 namespace {
 constexpr size_t INPUT_X = 0;
 constexpr size_t INPUT_INDEXED_SIZES = 1;
 constexpr size_t INPUT_INDICES = 3;
 constexpr size_t OUTPUT_Y = 0;
-constexpr size_t MAX_RANK = 8;
+using IndexValidation::MAX_RANK;
 
 std::vector<int64_t> ShapeToVector(const gert::Shape& shape)
 {
@@ -56,26 +57,48 @@ bool IsIndexedContinuous(const std::vector<int64_t>& indexedSizes)
 }
 
 ge::graphStatus BroadcastShape(const char* opName, const std::vector<std::vector<int64_t>>& shapes,
-                               std::vector<int64_t>& outShape)
+                               std::vector<int64_t>& outShape, bool allowDynamic = false)
 {
     size_t maxRank = 0;
     for (const auto& shape : shapes) {
         maxRank = std::max(maxRank, shape.size());
     }
     outShape.assign(maxRank, 1);
+    std::vector<bool> unknown(maxRank, false);
     for (const auto& shape : shapes) {
         for (size_t i = 0; i < maxRank; ++i) {
             int64_t srcIdx = static_cast<int64_t>(shape.size()) - static_cast<int64_t>(maxRank - i);
             int64_t dim = srcIdx < 0 ? 1 : shape[static_cast<size_t>(srcIdx)];
-            if (dim <= 0) {
+            if (allowDynamic && dim == ge::UNKNOWN_DIM) {
+                unknown[i] = true;
+                continue;
+            }
+            if (allowDynamic && dim < 0) {
+                OP_LOGE_FOR_INVALID_VALUE(opName, "dim", std::to_string(dim).c_str(), ">= 0");
+                return ge::GRAPH_FAILED;
+            }
+            if (!allowDynamic && dim <= 0) {
                 OP_LOGE(opName, "indices shape dimension must be positive, but got %ld.", dim);
                 return ge::GRAPH_FAILED;
             }
             if (outShape[i] != 1 && dim != 1 && outShape[i] != dim) {
+                if (allowDynamic) {
+                    OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName, "dim", std::to_string(dim).c_str(),
+                                                          "incompatible broadcast dimensions");
+                    return ge::GRAPH_FAILED;
+                }
                 OP_LOGE(opName, "indices shapes can not be broadcast.");
                 return ge::GRAPH_FAILED;
             }
-            outShape[i] = std::max(outShape[i], dim);
+            // Broadcasting a zero dimension with one must keep zero.
+            if (outShape[i] == 1) {
+                outShape[i] = dim;
+            }
+        }
+    }
+    for (size_t i = 0; i < maxRank; ++i) {
+        if (unknown[i] && outShape[i] == 1) {
+            outShape[i] = ge::UNKNOWN_DIM;
         }
     }
     return ge::GRAPH_SUCCESS;
@@ -111,7 +134,7 @@ std::vector<int64_t> MakeOutputShape(const std::vector<int64_t>& xShape, const s
 } // namespace
 
 namespace ops {
-static ge::graphStatus InferShape4Index(gert::InferShapeContext* context)
+static ge::graphStatus InferShape4IndexAiCore(gert::InferShapeContext* context)
 {
     OP_CHECK_NULL_WITH_CONTEXT(context, context);
     const gert::Tensor* xTensor = context->GetInputTensor(INPUT_X);
@@ -165,6 +188,65 @@ static ge::graphStatus InferShape4Index(gert::InferShapeContext* context)
     return ge::GRAPH_SUCCESS;
 }
 
+static ge::graphStatus InferShape4Index(gert::InferShapeContext* context)
+{
+    OP_CHECK_NULL_WITH_CONTEXT(context, context);
+    const auto* x = context->GetInputTensor(INPUT_X);
+    OP_CHECK_NULL_WITH_CONTEXT(context, x);
+    auto* y = context->GetOutputShape(OUTPUT_Y);
+    OP_CHECK_NULL_WITH_CONTEXT(context, y);
+    const auto& xShape = x->GetStorageShape();
+    const bool unknownX = Ops::Base::IsUnknownRank(xShape);
+    const size_t rank = unknownX ? MAX_RANK : xShape.GetDimNum();
+    OP_CHECK_IF(rank > MAX_RANK, OP_LOGE(context->GetNodeName(), "Index x rank exceeds %zu.", MAX_RANK),
+                return ge::GRAPH_FAILED);
+
+    const auto* instances = context->GetIrInputInstanceInfo(INPUT_INDICES);
+    OP_CHECK_NULL_WITH_CONTEXT(context, instances);
+    const size_t indices = instances->GetInstanceNum();
+    const auto* sizes = context->GetInputTensor(INPUT_INDEXED_SIZES);
+    OP_CHECK_NULL_WITH_CONTEXT(context, sizes);
+    const auto* mask = sizes->GetData<int64_t>();
+    const int64_t count = sizes->GetShapeSize();
+    OP_CHECK_IF(sizes->GetDataType() != ge::DT_INT64 || sizes->GetStorageShape().GetDimNum() != 1 ||
+                    !IndexValidation::IsValidMask(mask, count, rank, indices, true),
+                OP_LOGE(context->GetNodeName(), "Expected a binary mask selecting %zu axes of x.", indices),
+                return ge::GRAPH_FAILED);
+
+    bool unknown = unknownX || mask == nullptr || count < 0;
+    std::vector<std::vector<int64_t>> indexShapes;
+    for (size_t i = 0; i < indices; ++i) {
+        const auto* index = context->GetInputTensor(INPUT_INDICES + i);
+        OP_CHECK_NULL_WITH_CONTEXT(context, index);
+        const auto& shape = index->GetStorageShape();
+        OP_CHECK_IF(shape.GetDimNum() > MAX_RANK,
+                    OP_LOGE(context->GetNodeName(), "Index tensor %zu rank exceeds %zu.", i, MAX_RANK),
+                    return ge::GRAPH_FAILED);
+        unknown |= Ops::Base::IsUnknownRank(shape);
+        indexShapes.push_back(ShapeToVector(shape));
+    }
+    if (unknown) {
+        Ops::Base::SetUnknownRank(*y);
+        return ge::GRAPH_SUCCESS;
+    }
+
+    std::vector<int64_t> indexedSizes(mask, mask + count);
+    indexedSizes.resize(rank, 0);
+    std::vector<int64_t> replacement;
+    if (BroadcastShape(context->GetNodeName(), indexShapes, replacement, true) != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
+    auto output = MakeOutputShape(ShapeToVector(xShape), indexedSizes, replacement);
+    OP_CHECK_IF(output.size() > MAX_RANK,
+                OP_LOGE(context->GetNodeName(), "Index output rank %zu is too large.", output.size()),
+                return ge::GRAPH_FAILED);
+    y->SetDimNum(output.size());
+    for (size_t i = 0; i < output.size(); ++i) {
+        y->SetDim(i, output[i]);
+    }
+    return ge::GRAPH_SUCCESS;
+}
+
 static ge::graphStatus InferDataType4Index(gert::InferDataTypeContext* context)
 {
     OP_CHECK_NULL_WITH_CONTEXT(context, context);
@@ -174,6 +256,8 @@ static ge::graphStatus InferDataType4Index(gert::InferDataTypeContext* context)
 
 IMPL_OP_INFERSHAPE(IndexAiCore)
     .InferDataType(InferDataType4Index)
-    .InferShape(InferShape4Index)
+    .InferShape(InferShape4IndexAiCore)
     .InputsDataDependency({INPUT_INDEXED_SIZES});
+
+IMPL_OP_INFERSHAPE(Index).InferShape(InferShape4Index).InputsDataDependency({INPUT_INDEXED_SIZES});
 } // namespace ops

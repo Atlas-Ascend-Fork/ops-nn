@@ -17,8 +17,8 @@
 #include "register/op_impl_registry.h"
 #include "test_cube_util.h"
 #include "ut_op_util.h"
-#include "../../../op_graph/experimental_index_proto.h"
-#include "../../../op_kernel/index_tiling_data.h"
+#include "../../../../op_graph/experimental_index_proto.h"
+#include "../../../../op_kernel/index_tiling_data.h"
 
 using namespace ge;
 using namespace std;
@@ -40,7 +40,8 @@ constexpr const char* COMPILE_INFO = R"({
         "L0A_SIZE": 65536,
         "L0B_SIZE": 65536,
         "L0C_SIZE": 131072,
-        "CORE_NUM": 64
+        "CORE_NUM": 64,
+        "vector_core_cnt": 64
     }
 })";
 
@@ -50,7 +51,7 @@ void SetPlatformInfo(gert::TilingContext* context)
     map<string, string> aicoreSpec;
     map<string, string> intrinsics;
     GetPlatFormInfos(COMPILE_INFO, socInfos, aicoreSpec, intrinsics);
-    map<string, string> socVersionInfos = {{"Short_SoC_version", "Ascend950"}, {"NpuArch", "3510"}};
+    map<string, string> socVersionInfos = {{"Short_SoC_version", "Ascend910B"}, {"NpuArch", "2201"}};
     ASSERT_NE(context->GetPlatformInfo(), nullptr);
     context->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
     context->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);

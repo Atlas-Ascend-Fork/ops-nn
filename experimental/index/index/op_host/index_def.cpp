@@ -23,6 +23,17 @@ const std::vector<ge::DataType> VALUE_TYPES_WITH_INT32_INDEX = {
     ge::DT_INT16, ge::DT_INT32,  ge::DT_INT64,   ge::DT_INT8,  ge::DT_UINT8,  ge::DT_BOOL};
 const std::vector<ge::DataType> SIZE_TYPES_WITH_INT32_INDEX(VALUE_TYPES_WITH_INT32_INDEX.size(), ge::DT_INT64);
 const std::vector<ge::Format> FORMATS_WITH_INT32_INDEX(VALUE_TYPES_WITH_INT32_INDEX.size(), ge::FORMAT_ND);
+
+const std::vector<ge::DataType> VALUE_TYPES_950 = {
+    ge::DT_INT64,   ge::DT_INT32, ge::DT_FLOAT,     ge::DT_FLOAT16, ge::DT_BF16,  ge::DT_INT8,
+    ge::DT_UINT8,   ge::DT_BOOL,  ge::DT_COMPLEX64, ge::DT_INT64,   ge::DT_INT32, ge::DT_FLOAT,
+    ge::DT_FLOAT16, ge::DT_BF16,  ge::DT_INT8,      ge::DT_UINT8,   ge::DT_BOOL,  ge::DT_COMPLEX64};
+const std::vector<ge::Format> FORMATS_950(VALUE_TYPES_950.size(), ge::FORMAT_ND);
+const std::vector<ge::DataType> SIZE_TYPES_950(VALUE_TYPES_950.size(), ge::DT_INT64);
+const std::vector<ge::DataType> INDEX_TYPES_950 = {ge::DT_INT64, ge::DT_INT64, ge::DT_INT64, ge::DT_INT64, ge::DT_INT64,
+                                                   ge::DT_INT64, ge::DT_INT64, ge::DT_INT64, ge::DT_INT64, ge::DT_INT32,
+                                                   ge::DT_INT32, ge::DT_INT32, ge::DT_INT32, ge::DT_INT32, ge::DT_INT32,
+                                                   ge::DT_INT32, ge::DT_INT32, ge::DT_INT32};
 } // namespace
 
 namespace ops {
@@ -65,10 +76,53 @@ public:
             .NeedCheckSupportFlag(false)
             .PrecisionReduceFlag(true)
             .ExtendCfgInfo("opFile.value", "index");
-        this->AICore().AddConfig("ascend950", aicoreConfig);
         this->AICore().AddConfig("ascend910b", aicoreConfig);
     }
 };
 
 OP_ADD(IndexAiCore);
+
+class Index : public OpDef {
+public:
+    explicit Index(const char* name) : OpDef(name)
+    {
+        this->Input("x")
+            .ParamType(REQUIRED)
+            .DataType(VALUE_TYPES_950)
+            .Format(FORMATS_950)
+            .UnknownShapeFormat(FORMATS_950);
+        this->Input("indexed_sizes")
+            .ParamType(REQUIRED)
+            .ValueDepend(OPTIONAL)
+            .DataType(SIZE_TYPES_950)
+            .Format(FORMATS_950)
+            .UnknownShapeFormat(FORMATS_950);
+        this->Input("indexed_strides")
+            .ParamType(REQUIRED)
+            .DataType(SIZE_TYPES_950)
+            .Format(FORMATS_950)
+            .UnknownShapeFormat(FORMATS_950);
+        this->Input("indices")
+            .ParamType(DYNAMIC)
+            .DataType(INDEX_TYPES_950)
+            .Format(FORMATS_950)
+            .UnknownShapeFormat(FORMATS_950);
+        this->Output("y")
+            .ParamType(REQUIRED)
+            .DataType(VALUE_TYPES_950)
+            .Format(FORMATS_950)
+            .UnknownShapeFormat(FORMATS_950);
+
+        OpAICoreConfig aicoreConfig;
+        aicoreConfig.DynamicCompileStaticFlag(true)
+            .DynamicFormatFlag(false)
+            .DynamicRankSupportFlag(true)
+            .DynamicShapeSupportFlag(true)
+            .NeedCheckSupportFlag(false)
+            .PrecisionReduceFlag(true);
+        this->AICore().AddConfig("ascend950", aicoreConfig);
+    }
+};
+
+OP_ADD(Index);
 } // namespace ops

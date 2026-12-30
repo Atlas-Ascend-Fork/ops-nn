@@ -35,6 +35,19 @@ const aclTensor* IndexAiCore(const aclTensor* self, const aclTensor* indexedSize
     return out;
 }
 
+const aclTensor* Index(const aclTensor* self, const aclTensor* indexedSizes, const aclTensor* indexedStrides,
+                       const op::Shape& outputShape, const aclTensorList* indices, aclOpExecutor* executor)
+{
+    L0_DFX(Index, self, indexedSizes, indexedStrides, indices);
+    auto out = executor->AllocTensor(outputShape, self->GetDataType());
+    OP_CHECK(out != nullptr, OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "Index alloc output tensor failed."), return nullptr);
+    auto ret = ADD_TO_LAUNCHER_LIST_AICORE(Index, OP_INPUT(self, indexedSizes, indexedStrides, indices),
+                                           OP_OUTPUT(out));
+    OP_CHECK(ret == ACLNN_SUCCESS, OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "Index ADD_TO_LAUNCHER_LIST_AICORE failed."),
+             return nullptr);
+    return out;
+}
+
 const aclTensor* IndexAiCpu(const aclTensor* self, const aclTensor* indexedSizes, const aclTensor* indexedStrides,
                             const op::Shape& outputShape, const aclTensorList* indices, aclOpExecutor* executor)
 {

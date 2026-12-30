@@ -9,6 +9,7 @@
  */
 
 #include <gtest/gtest.h>
+#include <initializer_list>
 #include <securec.h>
 #include <vector>
 #include "exe_graph/runtime/storage_shape.h"
@@ -151,4 +152,70 @@ TEST_F(TestIndexInfershape, index_aicore_inferdtype_follows_x)
     auto context = holder.GetContext<gert::InferDataTypeContext>();
     ASSERT_EQ(inferDtypeFunc(context), ge::GRAPH_SUCCESS);
     EXPECT_EQ(context->GetOutputDataType(0), ge::DT_BF16);
+}
+
+namespace {
+void CheckIndexInference(std::initializer_list<int64_t> x, std::initializer_list<int64_t> first,
+                         std::initializer_list<int64_t> second, const std::vector<int64_t>& mask,
+                         ge::graphStatus expected, const std::vector<int64_t>& expectedShape = {})
+{
+    const int64_t length = static_cast<int64_t>(mask.size());
+    gert::StorageShape xShape = {x, x};
+    gert::StorageShape indexedStridesShape = {{3}, {3}};
+    gert::StorageShape index0Shape = {first, first};
+    gert::StorageShape index1Shape = {second, second};
+    gert::Shape yShape = {};
+    auto indexedSizes = MakeConstTensor({{length}, {length}}, mask);
+    auto indexedSizesTensor = reinterpret_cast<gert::Tensor*>(indexedSizes.get());
+
+    auto impl = gert::OpImplRegistry::GetInstance().GetOpImpl("Index");
+    ASSERT_NE(impl, nullptr);
+    auto inferShapeFunc = impl->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(5, 1)
+                      .IrInstanceNum({1, 1, 1, 2}, {1})
+                      .InputShapes({&xShape, indexedSizesTensor, &indexedStridesShape, &index0Shape, &index1Shape})
+                      .OutputShapes({&yShape})
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(3, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(4, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .Build();
+
+    ASSERT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), expected);
+    if (expected == ge::GRAPH_SUCCESS) {
+        ExpectShapeEq(*holder.GetContext<gert::InferShapeContext>()->GetOutputShape(0), expectedShape);
+    }
+}
+} // namespace
+
+TEST_F(TestIndexInfershape, index_short_mask_preserves_trailing_axis)
+{
+    CheckIndexInference({8, 9, 4}, {2, 1}, {1, 3}, {1, 1}, ge::GRAPH_SUCCESS, {2, 3, 4});
+}
+
+TEST_F(TestIndexInfershape, index_scalar_indices_preserve_output_rank)
+{
+    CheckIndexInference({2, 2, 3}, {}, {}, {1, 1}, ge::GRAPH_SUCCESS, {3});
+    CheckIndexInference({2, 2}, {}, {}, {1, 1}, ge::GRAPH_SUCCESS, {});
+}
+
+TEST_F(TestIndexInfershape, index_rejects_rank_nine)
+{
+    const std::initializer_list<int64_t> rankNine = {1, 1, 1, 1, 1, 1, 1, 1, 1};
+    CheckIndexInference(rankNine, {1}, {1}, {1, 1}, ge::GRAPH_FAILED);
+    CheckIndexInference({2, 2}, {1}, rankNine, {1, 1}, ge::GRAPH_FAILED);
+    const std::initializer_list<int64_t> rankEight = {1, 1, 1, 1, 1, 1, 1, 1};
+    CheckIndexInference({2, 2, 3}, {1}, rankEight, {1, 1}, ge::GRAPH_FAILED);
+    CheckIndexInference({2, 2}, {1}, rankEight, {1, 1}, ge::GRAPH_SUCCESS, {1, 1, 1, 1, 1, 1, 1, 1});
+}
+
+TEST_F(TestIndexInfershape, index_rejects_invalid_masks)
+{
+    for (const auto& mask : std::vector<std::vector<int64_t>>{{}, {0, 0}, {1}, {1, 1, 1}, {1, 2, 1}, {1, 1, 0, 0}}) {
+        CheckIndexInference({2, 2, 3}, {2}, {2}, mask, ge::GRAPH_FAILED);
+    }
 }

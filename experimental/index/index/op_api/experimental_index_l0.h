@@ -16,6 +16,9 @@ namespace l0op {
 const aclTensor* IndexAiCore(const aclTensor* self, const aclTensor* indexedSizes, const aclTensor* indexedStrides,
                              const op::Shape& outputShape, const aclTensorList* indices, aclOpExecutor* executor);
 
+const aclTensor* Index(const aclTensor* self, const aclTensor* indexedSizes, const aclTensor* indexedStrides,
+                       const op::Shape& outputShape, const aclTensorList* indices, aclOpExecutor* executor);
+
 const aclTensor* IndexAiCpu(const aclTensor* self, const aclTensor* indexedSizes, const aclTensor* indexedStrides,
                             const op::Shape& outputShape, const aclTensorList* indices, aclOpExecutor* executor);
 } // namespace l0op
