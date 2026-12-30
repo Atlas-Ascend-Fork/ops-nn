@@ -229,7 +229,7 @@ aclnnStatus aclnnInplaceQuantScatterV2(
     <td>selfRef and updates have different numbers of dimensions.</td>
   </tr>
   <tr>
-    <td>axis, quantAxis, or roundMode is not within the supported range.</td>
+    <td>roundMode is not within the supported range.</td>
   </tr>
   <tr>
     <td>Unsupported product model.</td>

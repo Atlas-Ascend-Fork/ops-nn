@@ -20,7 +20,7 @@
 - <term>Atlas 200I/500 A2 inference products</term>: Not supported
 <!-- end id4 -->
 <!-- npu="310p" id5 -->
-- <term>Atlas inference products</term>: Not supported
+- <term>Atlas inference products</term>: Supported
 <!-- end id5 -->
 <!-- npu="910" id6 -->
 - <term>Atlas training products</term>: Supported
@@ -125,8 +125,8 @@ aclnnStatus aclnnLogSigmoid(
   </tbody>
   </table>
 
-   <!-- npu="910" id7 -->
-   - <term>Atlas training products</term>: supported data types are FLOAT and FLOAT16.
+   <!-- npu="910,310p" id7 -->
+   - <term>Atlas inference products</term>, <term>Atlas training products</term>: supported data types are FLOAT and FLOAT16.
    <!-- end id7 -->
 
 - **Return value**

@@ -138,8 +138,8 @@ aclnnStatus aclnnInplaceRReluWithNoise(
     <tr>
       <td>noise (aclTensor*)</td>
       <td>Input</td>
-      <td>noise_i in the formula.</td>
-      <td><ul><li>The size must not be smaller than that of self (the shape is recommended to be consistent with that of self).</li><li>The data type needs to be consistent with the data type of self.</li><li>The shape needs to be consistent with the shape of self.</li><li>The supported dimension of shape does not exceed 25.</li><li>Empty tensors are supported.</li></ul></td>
+      <td>noise_i in the formula. In training mode, the sampled random numbers are written back to this tensor.</td>
+      <td><ul><li>When training=true, the size must not be smaller than that of self; when training=false, the size is not checked (the shape is recommended to be consistent with that of self).</li><li>The data type needs to be consistent with the data type of self.</li><li>The supported dimension of shape does not exceed 25.</li><li>Empty tensors are supported.</li></ul></td>
       <td>BFLOAT16, FLOAT16, FLOAT</td>
       <td>ND</td>
       <td>0-25</td>
@@ -149,8 +149,8 @@ aclnnStatus aclnnInplaceRReluWithNoise(
       <td>lower (aclScalar*)</td>
       <td>Input</td>
       <td>lower in uniform distribution U.</td>
-      <td>The data type needs to be consistent with self and out according to the data type deduction rules (see <a href="../../../docs/en/context/deduction_relationship.md" target="_blank">Deduction Relationship</a>).</td>
-      <td>BFLOAT16, FLOAT16, FLOAT</td>
+      <td>Data types FLOAT, FLOAT16, BFLOAT16, and DOUBLE are supported.</td>
+      <td>FLOAT, FLOAT16, BFLOAT16, DOUBLE</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -159,8 +159,8 @@ aclnnStatus aclnnInplaceRReluWithNoise(
       <td>upper(aclScalar*)</td>
       <td>Input</td>
       <td>The upper in the uniform distribution U.</td>
-      <td>The data type needs to be consistent with self and out to satisfy the data type deduction rules (see <a href="../../../docs/en/context/deduction_relationship.md" target="_blank">Deduction Relationship</a>).</td>
-      <td>BFLOAT16, FLOAT16, FLOAT</td>
+      <td>Data types FLOAT, FLOAT16, BFLOAT16, and DOUBLE are supported.</td>
+      <td>FLOAT, FLOAT16, BFLOAT16, DOUBLE</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -169,8 +169,8 @@ aclnnStatus aclnnInplaceRReluWithNoise(
       <td>training (bool)</td>
       <td>Input</td>
       <td>Distinguishes training from inference.</td>
-      <td>-</td>
-      <td>-</td>
+      <td>Set to true (training mode) or false (inference mode).</td>
+      <td>BOOL</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -179,8 +179,8 @@ aclnnStatus aclnnInplaceRReluWithNoise(
       <td>seed (int64_t)</td>
       <td>Input</td>
       <td>Seed of the random number generator, which affects generation of the random number sequence.</td>
-      <td>-</td>
-      <td>-</td>
+      <td>Value range: [0, 2^63-1].</td>
+      <td>INT64</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -189,8 +189,8 @@ aclnnStatus aclnnInplaceRReluWithNoise(
       <td>offset (int64_t)</td>
       <td>Input</td>
       <td>Offset of the random number generator, which affects the position in the generated random number sequence.</td>
-      <td>After the offset is set, the generated random number sequence starts from the specified position.</td>
-      <td>-</td>
+      <td>After the offset is set, the generated random number sequence starts from the specified position. Value range: [0, 2^63-1].</td>
+      <td>INT64</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -198,7 +198,7 @@ aclnnStatus aclnnInplaceRReluWithNoise(
        <tr>
       <td>out (aclTensor*)</td>
       <td>Output</td>
-      <td>upper in the uniform distribution U.</td>
+      <td>Output tensor that stores the RReluWithNoise computation result, out in the formula.</td>
       <td><ul><li>The data type needs to be consistent with the data type of self.</li><li>The shape needs to be consistent with the shape of self.</li><li>The data format needs to be consistent with the data format type of self.</li></ul></td>
       <td>BFLOAT16, FLOAT16, FLOAT</td>
       <td>-</td>
@@ -253,7 +253,7 @@ aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>The self, noise, or out parameter is a null pointer.</td>
+      <td>The self, noise, lower, upper, or out parameter is a null pointer.</td>
     </tr>
     <tr>
       <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
@@ -261,7 +261,7 @@ aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../
       <td>The data type of self or noise is not in the supported range.</td>
     </tr>
     <tr>
-      <td>The size of self is greater than the size of noise.</td>
+      <td>When training=true, the size of self is greater than the size of noise.</td>
     </tr>
     <tr>
       <td>The data types or data formats of self, noise, and out are inconsistent.</td>
@@ -357,7 +357,7 @@ aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../
       <td>noise</td>
       <td>Input</td>
       <td>noise_i in the formula.</td>
-      <td><ul><li>The size must not be smaller than that of self (the shape is recommended to be consistent with self).</li><li>The data type needs to be consistent with the data type of self.</li><li>The data format needs to be consistent with the data format of self.</li><li>The supported dimension of shape does not exceed 25.</li></ul></td>
+      <td><ul><li>When training=true, the size must not be smaller than that of self; when training=false, the size is not checked (the shape is recommended to be consistent with self).</li><li>The data type needs to be consistent with the data type of self.</li><li>The data format needs to be consistent with the data format of self.</li><li>The supported dimension of shape does not exceed 25.</li></ul></td>
       <td>BFLOAT16, FLOAT16, FLOAT</td>
       <td>ND</td>
       <td>0-25</td>
@@ -367,8 +367,8 @@ aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../
       <td>lower</td>
       <td>Input</td>
       <td>lower of the uniform distribution U.</td>
-      <td>The data type needs to be consistent with that of self.</td>
-      <td>BFLOAT16, FLOAT16, FLOAT</td>
+      <td>Data types FLOAT, FLOAT16, BFLOAT16, and DOUBLE are supported.</td>
+      <td>FLOAT, FLOAT16, BFLOAT16, DOUBLE</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -377,8 +377,8 @@ aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../
       <td>upper</td>
       <td>Input</td>
       <td>upper of the uniform distribution U.</td>
-      <td>The data type needs to be consistent with self.</td>
-      <td>BFLOAT16, FLOAT16, FLOAT</td>
+      <td>Data types FLOAT, FLOAT16, BFLOAT16, and DOUBLE are supported.</td>
+      <td>FLOAT, FLOAT16, BFLOAT16, DOUBLE</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -460,7 +460,7 @@ aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>The self or noise parameter is a null pointer.</td>
+      <td>The self, noise, lower, or upper parameter is a null pointer.</td>
     </tr>
     <tr>
       <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
@@ -468,7 +468,7 @@ aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../
       <td>The data type of self or noise is out of the supported range.</td>
     </tr>
        <tr>
-      <td>The Size of self is greater than the Size of noise.</td>
+      <td>When training=true, the size of self is greater than the size of noise.</td>
     </tr>
        <tr>
       <td>The data type and data format of self are inconsistent with those of noise.</td>

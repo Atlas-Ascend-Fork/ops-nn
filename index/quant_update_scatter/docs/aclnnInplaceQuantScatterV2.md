@@ -227,7 +227,7 @@ aclnnStatus aclnnInplaceQuantScatterV2(
     <td>selfRef和updates的维度数不一致。</td>
   </tr>
   <tr>
-    <td>axis、quantAxis、roundMode不在支持的范围之内。</td>
+    <td>roundMode不在支持的范围之内。</td>
   </tr>
   <tr>
     <td>不支持的产品型号。</td>

@@ -164,12 +164,24 @@ aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../
       <td>self, weight, or out is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="2">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="2">161002</td>
+      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="6">161002</td>
       <td>The data types of self, weight, and out are out of the supported range.</td>
     </tr>
     <tr>
-      <td>The shapes and data formats of self and out are different.</td>
+      <td>The data types of self and weight cannot be deduced, or the deduced data type cannot be converted to the data type of out.</td>
+    </tr>
+    <tr>
+      <td>The shapes of self and out are different.</td>
+    </tr>
+    <tr>
+      <td>The number of elements in weight does not equal the number of channels of self and is not 1.</td>
+    </tr>
+    <tr>
+      <td>The dimension of self, weight, or out exceeds 8.</td>
+    </tr>
+    <tr>
+      <td>The deduced data type is not supported by AiCore computation.</td>
     </tr>
   </tbody></table>
 

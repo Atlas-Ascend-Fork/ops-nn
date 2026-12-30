@@ -339,9 +339,12 @@ aclnnStatus aclnnInplaceLeakyRelu(
       <td>selfRef or negativeSlope is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="1">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="1">161002</td>
+      <td rowspan="2">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="2">161002</td>
       <td>The data type of selfRef is not within the supported range.</td>
+    </tr>
+    <tr>
+      <td>The shape of selfRef exceeds 8 dimensions.</td>
     </tr>
   </tbody></table>
 

@@ -23,7 +23,7 @@
 - <term>Atlas inference products</term>: Supported
 <!-- end id5 -->
 <!-- npu="910" id6 -->
-- <term>Atlas training products</term>: Not supported
+- <term>Atlas training products</term>: Supported
 <!-- end id6 -->
 
 ## Function
@@ -99,7 +99,7 @@ aclnnStatus aclnnQuantize(
       <td>scales (aclTensor*)</td>
       <td>Input</td>
       <td>Scaling factor tensor in the quantization process. Corresponds to `scales` in the formula.</td>
-      <td><ul><li>Supports empty tensors.</li><li>The size must be 1 or equal to the size of the axis in input x.</li><li>If the dtype of `x` is not FLOAT32, the dtype of scales must be consistent with the dtype of `x`.</li></ul></td>
+      <td><ul><li>Supports empty tensors.</li><li>The size must be 1 or equal to the size of the axis in input x.</li><li>When the data types of scales or zeroPoints (if passed) are BFLOAT16, the data types of x, scales, and zeroPoints must all be BFLOAT16.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1</td>
@@ -168,11 +168,11 @@ aclnnStatus aclnnQuantize(
   </tbody>
   </table>
 
-  <!-- npu="310p" id7 -->
-  - <term>Atlas inference products</term>:
+  <!-- npu="310p,910" id7 -->
+  - <term>Atlas inference products</term>, <term>Atlas training products</term>:
     - Data type:
-      - The input parameters `x` and `scales` do not support BFLOAT16 or FLOAT32.
-      - The input parameter `zeroPoints` does not support FLOAT32. When the data type is BFLOAT16, the data types of `x` and `scales` are both BFLOAT16.
+      - The input parameters `x` and `scales` support FLOAT32 and FLOAT16, and do not support BFLOAT16.
+      - The input parameter `zeroPoints` does not support FLOAT32 or BFLOAT16.
       - The output `out` supports only INT8, UINT8, and INT32.
     - The input parameter `dtype` supports only ACL_INT8, ACL_UINT8, and ACL_INT32.
   <!-- end id7 -->
@@ -210,8 +210,8 @@ aclnnStatus aclnnQuantize(
       <td>x, scales, or out is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="6">161002</td>
+      <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="7">161002</td>
       <td>The data type/data format/dimension of x, scales, zeroPoints, or out is out of the supported range.</td>
     </tr>
     <tr>
@@ -228,6 +228,9 @@ aclnnStatus aclnnQuantize(
     </tr>
     <tr>
       <td>The data type of output out is inconsistent with the value of input dtype.</td>
+    </tr>
+    <tr>
+      <td>The shape of output out is inconsistent with that of input x.</td>
     </tr>
   </tbody></table>
 

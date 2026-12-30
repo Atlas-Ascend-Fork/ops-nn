@@ -190,18 +190,21 @@ aclnnStatus aclnnLeakyReluBackward(
       <td>The passed-in gradOutput, self, negativeSlope, or out is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="4">161002</td>
+      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="5">161002</td>
       <td>The data type of gradOutput, self, or negativeSlope is not within the supported range.</td>
     </tr>
     <tr>
-      <td>The shape of gradOutput, self, or out exceeds 8 dimensions.</td>
+      <td>The shape of gradOutput or self exceeds 8 dimensions.</td>
     </tr>
     <tr>
       <td>The shapes of gradOutput and self do not meet the broadcast relationship, or the shape of out is inconsistent with the broadcast result.</td>
     </tr>
     <tr>
       <td>When selfIsResult is true, negativeSlope is negative.</td>
+    </tr>
+    <tr>
+      <td>The data types of gradOutput and self cannot be deduced, or the deduced data type cannot be converted to the data type of out.</td>
     </tr>
   </tbody></table>
 

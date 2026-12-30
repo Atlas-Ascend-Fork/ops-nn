@@ -162,9 +162,12 @@ aclnnStatus aclnnPrelu(
       <td>传入的self、weight和out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="4">161002</td>
+      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="6">161002</td>
       <td>self、weight和out的数据类型不在支持的范围内。</td>
+    </tr>
+    <tr>
+      <td>self和weight无法推导数据类型，或推导后的数据类型无法转换为out的数据类型。</td>
     </tr>
     <tr>
       <td>self和out的shape不相同。</td>
@@ -174,6 +177,9 @@ aclnnStatus aclnnPrelu(
     </tr>
     <tr>
       <td>self、weight或out的维度超过8。</td>
+    </tr>
+    <tr>
+      <td>推导后的数据类型不支持AiCore计算。</td>
     </tr>
   </tbody></table>
 

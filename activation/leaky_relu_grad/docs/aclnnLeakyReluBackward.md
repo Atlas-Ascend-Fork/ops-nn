@@ -188,18 +188,21 @@ aclnnStatus aclnnLeakyReluBackward(
       <td>传入的gradOutput、self、negativeSlope或out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="4">161002</td>
+      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="5">161002</td>
       <td>gradOutput、self、negativeSlope的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
-      <td>gradOutput、self或out的shape超过8维。</td>
+      <td>gradOutput或self的shape超过8维。</td>
     </tr>
     <tr>
       <td>gradOutput、self的shape不满足Broadcast关系，或out的shape与广播结果不一致。</td>
     </tr>
     <tr>
       <td>selfIsResult为true时，negativeSlope是负数。</td>
+    </tr>
+    <tr>
+      <td>gradOutput与self无法推导数据类型，或推导后的数据类型无法转换为out的数据类型。</td>
     </tr>
   </tbody></table>
 

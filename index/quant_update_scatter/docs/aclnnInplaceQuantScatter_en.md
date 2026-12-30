@@ -89,17 +89,17 @@ aclnnStatus aclnnInplaceQuantScatter(
       <td>-</td>
       <td>INT8</td>
       <td>ND</td>
-      <td>3</td>
+      <td>3-8</td>
       <td>√</td>
     </tr>
     <tr>
       <td>indices</td>
       <td>Input</td>
       <td>Index tensor.</td>
-      <td>The value range of indices is [0, selfRef.shape(axis) - updates.shape(axis)).</td>
+      <td><ul><li>When the shape of indices is 1-dimensional, the value range of indices is [0, selfRef.shape(axis) - updates.shape(axis)).</li><li>When the shape of indices is 2-dimensional, the value range of the 0th element of each item in indices is [0, selfRef.shape(0)), and the value range of the 1st element of each item in indices is [0, selfRef.shape(axis) - updates.shape(axis)).</li></ul></td>
       <td>INT32, INT64</td>
       <td>ND</td>
-      <td>1</td>
+      <td>1,2</td>
       <td>√</td>
     </tr>
     <tr>
@@ -119,7 +119,7 @@ aclnnStatus aclnnInplaceQuantScatter(
       <td>The number of elements must equal the axis size of updates along quantAxis.</td>
       <td>BFLOAT16, FLOAT32</td>
       <td>ND</td>
-      <td>3</td>
+      <td>1-8</td>
       <td>√</td>
     </tr>
     <tr>
@@ -129,7 +129,7 @@ aclnnStatus aclnnInplaceQuantScatter(
       <td>The number of elements must be equal to the axis size of updates along quantAxis.</td>
       <td>BFLOAT16, INT32</td>
       <td>ND</td>
-      <td>3</td>
+      <td>1-8</td>
       <td>√</td>
     </tr>
     <tr>
@@ -221,8 +221,11 @@ aclnnStatus aclnnInplaceQuantScatter(
         <td>Returns 161001 if a null pointer is passed for a mandatory input, output, or attribute.</td>
         </tr>
         <tr>
-        <td rowspan="2"> ACLNN_ERR_PARAM_INVALID </td>
-        <td rowspan="2"> 161002 </td>
+        <td rowspan="3"> ACLNN_ERR_PARAM_INVALID </td>
+        <td rowspan="3"> 161002 </td>
+        <td>The data types of selfRef, indices, updates, quantScales, or quantZeroPoints are not within the supported range.</td>
+        </tr>
+        <tr>
         <td>The data type combination of selfRef, indices, updates, quantScales, and quantZeroPoints is not supported. For details, see Constraints.</td>
         </tr>
         <tr>
@@ -255,7 +258,7 @@ aclnnStatus aclnnInplaceQuantScatter(
 - Deterministic computation:
   - aclnnInplaceQuantScatter defaults to a deterministic implementation.
 
-- The indices must be one-dimensional. Out-of-bounds indexing is not supported and is not validated. The selfRef data segments mapped by indices must not overlap; otherwise, multiple executions may produce different results due to multi-core concurrency.
+- The dimension of indices can only be 1D or 2D. If it is 2D, the size of the second dimension must be 2. Out-of-bounds indexing is not supported and is not validated. The selfRef data segments mapped by indices must not overlap; otherwise, multiple executions may produce different results due to multi-core concurrency.
 - The data type input combinations of selfRef, indices, updates, quantScales, and quantZeroPoints include:
 
   <!-- npu="310p" id9 -->

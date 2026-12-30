@@ -140,8 +140,8 @@ aclnnStatus aclnnMishBackward(
   </tbody>
   </table>
 
-   <!-- npu="910" id7 -->
-   - <term>Atlas training products</term>: data types FLOAT16 and FLOAT32 are supported.
+   <!-- npu="910,310p" id7 -->
+   - <term>Atlas inference products</term>, <term>Atlas training products</term>: data types FLOAT16 and FLOAT32 are supported.
    <!-- end id7 -->
 
 - **Return value**
@@ -169,9 +169,12 @@ aclnnStatus aclnnMishBackward(
       <td>gradOutput, self, or gradInput is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="4">161002</td>
+      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="5">161002</td>
       <td>The data type of gradOutput, self, or gradInput is not within the supported range.</td>
+    </tr>
+    <tr>
+      <td>The data type of self cannot be converted to the data type of gradInput.</td>
     </tr>
     <tr>
       <td>The shape of gradOutput cannot be broadcast to self.</td>

@@ -87,17 +87,17 @@ aclnnStatus aclnnInplaceQuantScatter(
       <td>-</td>
       <td>INT8</td>
       <td>ND</td>
-      <td>3</td>
+      <td>3-8</td>
       <td>√</td>
     </tr>
     <tr>
       <td>indices</td>
       <td>输入</td>
       <td>索引张量。</td>
-      <td>indices的取值范围为[0, selfRef.shape(axis) - updates.shape(axis))。</td>
+      <td><ul><li>当indices shape为1维时，indices的取值范围为[0, selfRef.shape(axis) - updates.shape(axis))。</li><li>当indices shape为2维时，indices每项的第0个数据取值范围[0, selfRef.shape(0))，indices每项的第1个数据取值范围[0, selfRef.shape(axis) - updates.shape(axis))。</li></ul></td>
       <td>INT32、INT64</td>
       <td>ND</td>
-      <td>1</td>
+      <td>1,2</td>
       <td>√</td>
     </tr>
     <tr>
@@ -117,7 +117,7 @@ aclnnStatus aclnnInplaceQuantScatter(
       <td>元素个数需要等于updates在quantAxis轴的大小。</td>
       <td>BFLOAT16、FLOAT32</td>
       <td>ND</td>
-      <td>3</td>
+      <td>1-8</td>
       <td>√</td>
     </tr>
     <tr>
@@ -127,7 +127,7 @@ aclnnStatus aclnnInplaceQuantScatter(
       <td>元素个数需要等于updates在quantAxis轴的大小。</td>
       <td>BFLOAT16、INT32</td>
       <td>ND</td>
-      <td>3</td>
+      <td>1-8</td>
       <td>√</td>
     </tr>
     <tr>
@@ -219,8 +219,11 @@ aclnnStatus aclnnInplaceQuantScatter(
         <td>如果传入参数是必选输入、输出或者必选属性，且是空指针，则返回161001。</td>
         </tr>
         <tr>
-        <td rowspan="2"> ACLNN_ERR_PARAM_INVALID </td>
-        <td rowspan="2"> 161002 </td>
+        <td rowspan="3"> ACLNN_ERR_PARAM_INVALID </td>
+        <td rowspan="3"> 161002 </td>
+        <td>selfRef、indices、updates、quantScales、quantZeroPoints数据类型不在支持范围内。</td>
+        </tr>
+        <tr>
         <td>selfRef、indices、updates、quantScales、quantZeroPoints数据类型组合不在支持范围内，具体组合请参考约束说明。</td>
         </tr>
         <tr>
@@ -253,7 +256,7 @@ aclnnStatus aclnnInplaceQuantScatter(
 - 确定性计算：
   - aclnnInplaceQuantScatter默认确定性实现。
 
-- indices的维数只能是1维；不支持索引越界，索引越界不校验；indices映射的selfRef数据段不能重合，若重合则会因为多核并发原因导致多次执行结果不一样。
+- indices的维数只能是1维或者2维；如果是2维，其第2维的大小必须是2；不支持索引越界，索引越界不校验；indices映射的selfRef数据段不能重合，若重合则会因为多核并发原因导致多次执行结果不一样。
 - selfRef、indices、updates、quantScales、quantZeroPoints数据类型输入组合包括：
 
   <!-- npu="310p" id9 -->

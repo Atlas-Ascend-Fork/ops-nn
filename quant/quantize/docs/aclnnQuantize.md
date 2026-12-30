@@ -21,7 +21,7 @@
 - <term>Atlas推理系列产品</term>：支持
 <!-- end id5 -->
 <!-- npu="910" id6 -->
-- <term>Atlas训练系列产品</term>：不支持
+- <term>Atlas训练系列产品</term>：支持
 <!-- end id6 -->
 
 ## 功能说明
@@ -97,7 +97,7 @@ aclnnStatus aclnnQuantize(
       <td>scales（aclTensor*）</td>
       <td>输入</td>
       <td>表示量化过程中的缩放因子张量，对应公式中的`scales`。</td>
-      <td><ul><li>支持空Tensor。</li><li>size需要为1或和输入x中axis轴的size相等。</li><li>如果`x`的dtype不是FLOAT32，scales的dtype需要和`x`的dtype一致。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>size需要为1或和输入x中axis轴的size相等。</li><li>当scales或zeroPoints（若传入）的数据类型为BFLOAT16时，x、scales、zeroPoints的数据类型需要均为BFLOAT16。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>1</td>
@@ -166,10 +166,10 @@ aclnnStatus aclnnQuantize(
   </tbody>
   </table>
 
-  <!-- npu="310p" id7 -->
-  - <term>Atlas推理系列产品</term>：
+  <!-- npu="310p,910" id7 -->
+  - <term>Atlas推理系列产品</term>、<term>Atlas训练系列产品</term>：
     - 数据类型：
-      - 入参`x`、`scales`不支持BFLOAT16、FLOAT32。
+      - 入参`x`、`scales`支持FLOAT32、FLOAT16，不支持BFLOAT16。
       - 入参`zeroPoints`不支持FLOAT32、BFLOAT16。
       - 出参`out`仅支持INT8、UINT8、INT32。
     - 入参`dtype`仅支持取值ACL_INT8、ACL_UINT8、ACL_INT32。
@@ -208,8 +208,8 @@ aclnnStatus aclnnQuantize(
       <td>传入的x、scales或out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="6">161002</td>
+      <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="7">161002</td>
       <td>x、scales、zeroPoints或out的数据类型/数据格式/维度不在支持的范围之内。</td>
     </tr>
     <tr>
@@ -226,6 +226,9 @@ aclnnStatus aclnnQuantize(
     </tr>
     <tr>
       <td>输出out的数据类型与输入dtype的取值不一致。</td>
+    </tr>
+    <tr>
+      <td>输出out的shape与输入x不一致。</td>
     </tr>
   </tbody></table>
 

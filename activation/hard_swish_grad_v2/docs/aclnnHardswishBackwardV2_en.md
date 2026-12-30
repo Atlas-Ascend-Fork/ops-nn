@@ -104,7 +104,7 @@ aclnnStatus aclnnHardswishBackwardV2(
       <td>Supports empty tensors.</td>
       <td>BFLOAT16, FLOAT16, FLOAT32</td>
       <td>ND</td>
-      <td>1-8</td>
+      <td>0-8</td>
       <td>√</td>
     </tr>
     <tr>
@@ -114,7 +114,7 @@ aclnnStatus aclnnHardswishBackwardV2(
       <td><ul><li>Supports empty tensors.</li><li>The shape must be the same as those of gradOutput and out.</li></ul></td>
       <td>BFLOAT16, FLOAT16, FLOAT32</td>
       <td>ND</td>
-      <td>1-8</td>
+      <td>0-8</td>
       <td>√</td>
     </tr>
     <tr>
@@ -124,7 +124,7 @@ aclnnStatus aclnnHardswishBackwardV2(
       <td><ul><li>Supports empty tensors.</li><li>The shape must be the same as those of gradOutput and self.</li></ul></td>
       <td>BFLOAT16, FLOAT16, FLOAT32</td>
       <td>ND</td>
-      <td>1-8</td>
+      <td>0-8</td>
       <td>√</td>
     </tr>
        <tr>
@@ -244,6 +244,8 @@ aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../
 
 - deterministic computation:
   - aclnnHardswishBackwardV2 defaults to a deterministic implementation.
+
+- The data formats of gradOutput, self, and out must be consistent, and ND is supported.
 
 ## Example
 

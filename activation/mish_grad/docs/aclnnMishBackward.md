@@ -138,8 +138,8 @@ aclnnStatus aclnnMishBackward(
   </tbody>
   </table>
 
-   <!-- npu="910" id7 -->
-   - <term>Atlas训练系列产品</term>：数据类型支持FLOAT16、FLOAT32。
+   <!-- npu="910,310p" id7 -->
+   - <term>Atlas推理系列产品</term>、<term>Atlas训练系列产品</term>：数据类型支持FLOAT16、FLOAT32。
    <!-- end id7 -->
 
 - **返回值：**
@@ -167,9 +167,12 @@ aclnnStatus aclnnMishBackward(
       <td>传入的gradOutput、self或gradInput是空指针时。</td>
     </tr>
     <tr>
-      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="4">161002</td>
+      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="5">161002</td>
       <td>gradOutput、self或gradInput的数据类型不在支持的范围之内。</td>
+    </tr>
+    <tr>
+      <td>self的数据类型无法转换为gradInput的数据类型。</td>
     </tr>
     <tr>
       <td>gradOutput的shape不能向self Broadcast。</td>

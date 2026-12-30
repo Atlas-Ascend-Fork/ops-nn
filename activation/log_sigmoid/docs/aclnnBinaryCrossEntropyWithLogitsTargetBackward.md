@@ -240,7 +240,7 @@ aclnnStatus aclnnBinaryCrossEntropyWithLogitsTargetBackward(
       <td class="tg-0lax">reduction的值非0, 1, 2三值之一。</td>
     </tr>
     <tr>
-      <td class="tg-0lax">gradOutput、self、target、gradTarget维度大于8。</td>
+      <td class="tg-0lax">gradOutput、self、target、weightOptional、posWeightOptional或gradTarget维度大于8。</td>
     </tr>
     <tr>
       <td class="tg-0lax">gradOutput、self、target、weightOptional、posWeightOptional之间的数据类型无法完成推导，或推导结果无法转换为gradTarget的数据类型。</td>

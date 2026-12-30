@@ -67,10 +67,24 @@ English | [简体中文](./README.md)
       <td>FLOAT, FLOAT16, BFLOAT16</td>
       <td>ND</td>
    </tr>
+    <tr>
+      <td>alpha</td>
+      <td>Attribute</td>
+      <td>Optional GE attribute for the slope α. The default is 1/6.</td>
+      <td>FLOAT</td>
+      <td>-</td>
+    </tr>
+    <tr>
+      <td>beta</td>
+      <td>Attribute</td>
+      <td>Optional GE attribute for the offset β. The default is 0.5.</td>
+      <td>FLOAT</td>
+      <td>-</td>
+    </tr>
   </tbody>
   </table>
 
-  - In the formula, $\alpha$ is fixed to $1/6$ and $\beta$ is fixed to $0.5$.
+  - ACLNN interfaces use fixed $\alpha = 1/6$ and $\beta = 0.5$. GE graphs can set optional `alpha` and `beta` attributes, whose defaults are $1/6$ and $0.5$.
 
 ## Constraints
 

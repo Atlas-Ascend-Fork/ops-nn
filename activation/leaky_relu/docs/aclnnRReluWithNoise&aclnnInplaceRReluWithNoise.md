@@ -137,7 +137,7 @@ aclnnStatus aclnnInplaceRReluWithNoise(
       <td>noise（aclTensor*）</td>
       <td>输入</td>
       <td>公式中的noise_i；训练模式下，采样生成的随机数会写回该张量。</td>
-      <td><ul><li>Size需要不小于self（shape建议与self一致）。</li><li>数据类型需要和self的数据类型保持一致。</li><li>shape需要和self的shape保持一致。</li><li>shape支持的维度不超过25。</li><li>支持空Tensor。</li></ul></td>
+      <td><ul><li>training=true时，Size需要不小于self；training=false时不校验Size（shape建议与self一致）。</li><li>数据类型需要和self的数据类型保持一致。</li><li>shape支持的维度不超过25。</li><li>支持空Tensor。</li></ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT</td>
       <td>ND</td>
       <td>0-25</td>
@@ -355,7 +355,7 @@ aclnnStatus aclnnInplaceRReluWithNoise(
       <td>noise</td>
       <td>输入</td>
       <td>公式中的noise_i。</td>
-      <td><ul><li>Size需要不小于self（shape建议与self一致）。</li><li>数据类型需要和self的数据类型保持一致。</li><li>数据格式需要和self的数据格式保持一致。</li><li>shape支持的维度不超过25。</li><li>支持空Tensor。</li></ul></td>
+      <td><ul><li>training=true时，Size需要不小于self；training=false时不校验Size（shape建议与self一致）。</li><li>数据类型需要和self的数据类型保持一致。</li><li>数据格式需要和self的数据格式保持一致。</li><li>shape支持的维度不超过25。</li><li>支持空Tensor。</li></ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT</td>
       <td>ND</td>
       <td>0-25</td>

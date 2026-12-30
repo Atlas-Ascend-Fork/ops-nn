@@ -242,7 +242,7 @@ aclnnStatus aclnnBinaryCrossEntropyWithLogitsTargetBackward(
       <td class="tg-0lax">The value of reduction is not 0, 1, or 2.</td>
     </tr>
     <tr>
-      <td class="tg-0lax">The dimensions of gradOutput, self, target, and gradTarget are greater than 8.</td>
+      <td class="tg-0lax">The dimensions of gradOutput, self, target, weightOptional, posWeightOptional, or gradTarget are greater than 8.</td>
     </tr>
     <tr>
       <td class="tg-0lax">The data types of gradOutput, self, target, weightOptional, and posWeightOptional cannot be promoted, or the promoted data type cannot be converted to the data type of gradTarget.</td>

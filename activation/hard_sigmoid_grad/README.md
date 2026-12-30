@@ -65,10 +65,24 @@
       <td>FLOAT、FLOAT16、BFLOAT16</td>
       <td>ND</td>
    </tr>
+    <tr>
+      <td>alpha</td>
+      <td>属性</td>
+      <td>GE可选属性，表示斜率α，默认值为1/6。</td>
+      <td>FLOAT</td>
+      <td>-</td>
+    </tr>
+    <tr>
+      <td>beta</td>
+      <td>属性</td>
+      <td>GE可选属性，表示偏移量β，默认值为0.5。</td>
+      <td>FLOAT</td>
+      <td>-</td>
+    </tr>
   </tbody>
   </table>
 
-  - 公式中的$\alpha$固定为$1/6$、$\beta$固定为$0.5$。
+  - ACLNN接口固定使用$\alpha = 1/6$、$\beta = 0.5$；GE图模式构图时可设置`alpha`和`beta`，默认值分别为$1/6$和$0.5$。
 
 ## 约束说明
 
