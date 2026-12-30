@@ -2685,6 +2685,7 @@ VC8@ops-nn:
         - ops/ops-nn/index/sorted_sparse_segment_mean_grad/op_kernel/arch35/
         - ops/ops-nn/pooling/avg_pool_v2/op_host/avg_pool_grad_infershape.cpp
         - ops/ops-nn/pooling/avg_pool_v2/op_host/arch35/avg_poolv2_tiling_arch35.cpp
+        - ops/ops-nn/pooling/avg_pool_v2/op_kernel_aicpu/
         - ops/ops-nn/pooling/avg_pool_v2/CMakeLists.txt
         - ops/ops-nn/pooling/avg_pool/avg_pool_infershape.cpp
         - ops/ops-nn/pooling/avg_pool/avg_pool_infershape_common.h
@@ -2697,6 +2698,8 @@ VC8@ops-nn:
       kernel_style: null
     unrelease:
       test_code:
+        - ops/ops-nn/pooling/avg_pool_v2/examples/test_geir_avg_pool_v2.cpp
+        - ops/ops-nn/pooling/avg_pool_v2/tests/ut/op_kernel_aicpu/
         - ops/ops-nn/optim/sparse_apply_ftrl_v2/examples/
         - ops/ops-nn/optim/sparse_apply_ftrl_v2/tests/
         - ops/ops-nn/optim/sparse_apply_rms_prop/examples/

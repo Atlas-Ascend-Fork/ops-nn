@@ -56,14 +56,14 @@ English | [简体中文](./README.md)
       <td>x</td>
       <td>Input</td>
       <td>Input tensor, input in the formula</td>
-      <td>FLOAT, FLOAT16, BFLOAT16</td>
+      <td>AI Core: FLOAT, FLOAT16, BFLOAT16<br>AICPU: FLOAT, FLOAT16, DOUBLE</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>y</td>
       <td>Output</td>
       <td>Output tensor, output in the formula</td>
-      <td>FLOAT, FLOAT16, BFLOAT16</td>
+      <td>AI Core: FLOAT, FLOAT16, BFLOAT16<br>AICPU: FLOAT, FLOAT16, DOUBLE</td>
       <td>ND</td>
     </tr>
     <tr>
@@ -133,7 +133,9 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
-None.
+- Input `x` and output `y` must have the same data type.
+- The GE prototype lists the combined set of data types supported by both backends. Availability depends on the product and execution path. AvgPoolV2 can process BFLOAT16 inputs directly only on products whose AI Core implementation supports BFLOAT16.
+- Only the AICPU implementation of AvgPoolV2 supports DOUBLE. The `aclnnAvgPool2d` API does not support DOUBLE.
 
 ## Invocation Description
 

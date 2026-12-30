@@ -24,6 +24,7 @@ unset(AICPU_CUST_OBJ_TARGETS CACHE)
 
 set(AICPU_BUILTIN_PACKAGE_MANIFEST
   # Add entries like "new_op=ON" when new AICPU ops should be packaged in built-in.
+  "avg_pool_v2=ON"
   "active_rotated_filter=ON"
   "active_rotated_filter_grad=ON"
   "non_zero=ON"

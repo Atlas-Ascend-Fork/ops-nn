@@ -13,6 +13,8 @@
 import numpy as np
 
 
+__spec__ = {"AvgPoolV2": "AvgPoolV2GeirSpec"}
+
 __golden__ = {"kernel": {"avg_pool_v2": "avg_pool_v2_golden"}}
 
 
@@ -200,3 +202,13 @@ def avg_pool_v2_golden(
     if output_dtype[0] == "float16":
         output = due_fp16_overflow(output.astype(np.float16))
     return output
+
+
+class AvgPoolV2GeirSpec:
+    @staticmethod
+    def golden(x, ksize, strides, *, pads, data_format, **kwargs):
+        # canndev's GE cases use NCHW with no padding.
+        if data_format != "NCHW" or any(pads):
+            raise ValueError("The GE reference requires NCHW with zero padding")
+        windows = np.lib.stride_tricks.sliding_window_view(x, ksize[2:], axis=(-2, -1))
+        return [windows[:, :, :: strides[2], :: strides[3]].mean(axis=(-2, -1))]

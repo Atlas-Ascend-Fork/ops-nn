@@ -54,14 +54,14 @@
       <td>x</td>
       <td>输入</td>
       <td>输入tensor，公式中的input</td>
-      <td>FLOAT、FLOAT16、BFLOAT16</td>
+      <td>AI Core：FLOAT、FLOAT16、BFLOAT16<br>AICPU：FLOAT、FLOAT16、DOUBLE</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>y</td>
       <td>输出</td>
       <td>输出tensor，公式中的output</td>
-      <td>FLOAT、FLOAT16、BFLOAT16</td>
+      <td>AI Core：FLOAT、FLOAT16、BFLOAT16<br>AICPU：FLOAT、FLOAT16、DOUBLE</td>
       <td>ND</td>
     </tr>
     <tr>
@@ -131,7 +131,9 @@
 
 ## 约束说明
 
-无。
+- 输入 `x` 与输出 `y` 的数据类型必须一致。
+- GE 原型声明了两种计算后端支持的数据类型的并集。实际可用的数据类型取决于产品和执行路径。仅当 AI Core 实现支持 BFLOAT16 时，AvgPoolV2 才能直接处理 BFLOAT16 输入。
+- DOUBLE 仅由 AvgPoolV2 的 AICPU 实现支持。`aclnnAvgPool2d` 接口不支持 DOUBLE。
 
 ## 调用说明
 
