@@ -128,19 +128,35 @@ class RmsNormXpuRef:
     def __call__(self, x, gamma, epsilon=1e-6, **kwargs):
         import torch
 
+        norm_shape = tuple(gamma.shape)
+        outer_shape = x.shape[: x.dim() - gamma.dim()]
+        rstd_shape = (*outer_shape, *([1] * gamma.dim()))
+        fused = getattr(torch.ops.aten, "_fused_rms_norm", None)
+        fused_dtypes = (torch.float16, torch.bfloat16, torch.float32, torch.float64)
+        if fused is not None and x.device.type in ("cuda", "xpu"):
+            if x.dtype == gamma.dtype and x.dtype in fused_dtypes:
+                y, rstd = fused(x, norm_shape, gamma, epsilon)
+                return y.to(x.dtype), rstd.reshape(rstd_shape)
+            calc_dtype = (
+                torch.float64
+                if torch.float64 in (x.dtype, gamma.dtype)
+                else torch.float32
+            )
+            y, rstd = fused(x.to(calc_dtype), norm_shape, gamma.to(calc_dtype), epsilon)
+            return y.to(x.dtype), rstd.reshape(rstd_shape)
+
         calc_dtype = (
             torch.float64 if torch.float64 in (x.dtype, gamma.dtype) else torch.float32
         )
         x_calc = x.to(calc_dtype)
-        y = torch.rms_norm(x_calc, tuple(gamma.shape), gamma.to(calc_dtype), epsilon)
+        y = torch.rms_norm(x_calc, norm_shape, gamma.to(calc_dtype), epsilon)
         # 框架 RMSNorm 只返回 y，补充接口要求的 rstd。
-        outer_shape = x.shape[: x.dim() - gamma.dim()]
         rstd = torch.rsqrt(
             x_calc.reshape((*outer_shape, gamma.numel()))
             .square()
             .mean(-1, keepdim=True)
             + epsilon
-        ).reshape((*outer_shape, *([1] * gamma.dim())))
+        ).reshape(rstd_shape)
         return y.to(x.dtype), rstd
 
 

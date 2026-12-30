@@ -25,6 +25,12 @@ A2/A3（Ascend910B / Ascend910_93）与 950 系列在残差和的中间舍入上
 import numpy as np
 import torch
 
+__golden__ = {
+    "kernel": {"add_rms_norm_cast": "add_rms_norm_cast_golden"},
+    "aclnn": {"aclnnAddRmsNormCast": "aclnn_add_rms_norm_cast_golden"},
+    "e2e": {"torch_npu.npu_add_rms_norm_cast": "aclnn_add_rms_norm_cast_golden"},
+}
+
 __spec__ = {
     "add_rms_norm_cast": "AddRmsNormCastSpec",  # Kernel / GEIR
     "aclnnAddRmsNormCast": "AclnnAddRmsNormCastSpec",
@@ -103,32 +109,73 @@ def add_rms_cast_v1(x1, x2, gamma, eps):
     return y1, y2, rstd, x
 
 
-def add_rms_cast_v2(x1, x2, gamma, eps):
-    """950 系列参考路径：残差和不提前转回低精度，全程 FP32 归约。
+def _apply_f32_boundary_fallback(
+    x1, x2, gamma, eps_val, outer_shape, rstd_shape, x, rstd, y1
+):
+    """FP64 Promote 模式下，对 FP32 非有限值（Inf/NaN）或分母下溢为 0 的行回落到 FP32 语义。"""
+    calc_dtype = x.dtype
+    x_f32 = x1.to(torch.float32) + x2.to(torch.float32)
+    var_f32 = (
+        x_f32.reshape((*outer_shape, -1))
+        .pow(2)
+        .mean(-1, keepdim=True)
+        .reshape(rstd_shape)
+    )
+    denom_f32 = var_f32 + eps_val
+    x_nonfinite = ~torch.isfinite(x_f32)
+    row_has_x_nonfinite = (
+        x_nonfinite.reshape((*outer_shape, -1))
+        .any(dim=-1, keepdim=True)
+        .reshape(rstd_shape)
+    )
+    row_f32_fallback = (
+        ~torch.isfinite(denom_f32) | (denom_f32 == 0) | row_has_x_nonfinite
+    )
+    if row_f32_fallback.any():
+        rstd_f32 = torch.rsqrt(denom_f32)
+        y_f32 = (x_f32 * rstd_f32) * gamma.to(torch.float32)
+        rstd = torch.where(row_f32_fallback, rstd_f32.to(calc_dtype), rstd)
+        y1 = torch.where(row_f32_fallback, y_f32.to(calc_dtype), y1)
+    if x_nonfinite.any():
+        x = torch.where(x_nonfinite, x_f32.to(calc_dtype), x)
+    return x, rstd, y1
 
-    返回四元组 (y1, y2, rstd, x)：y1 为 FP32 归一化输出，y2 为其 cast 结果。
+
+def add_rms_cast_v2(x1, x2, gamma, eps):
+    """950 系列参考路径：残差和不提前转回低精度，全程 FP32（或 Promote FP64）归约。
+
+    TTK Promote 可能传入 FP64，常规行保留 FP64 高精度真值；
+    对 FP32 语义下残差含非有限值（Inf/NaN）、分母（均方值 + epsilon）非有限或下溢为 0 的归约行，
+    按文档约束与 FP32 语义回落。
+
+    返回四元组 (y1, y2, rstd, x)：y1 为计算精度归一化输出，y2 为其 cast 结果。
     """
-    calc_dtype = torch.float32
+    calc_dtype = (
+        torch.float64
+        if torch.float64 in (x1.dtype, x2.dtype, gamma.dtype)
+        else torch.float32
+    )
     with np.errstate(over="ignore", under="ignore"):
         eps_val = float(np.float32(eps))
     x = x1.type(calc_dtype) + x2.type(calc_dtype)
+    outer_shape = x.shape[: len(x.shape) - len(gamma.shape)]
+    rstd_shape = (*outer_shape, *([1] * len(gamma.shape)))
 
-    if 0 in x.shape[: len(x.shape) - len(gamma.shape)]:
-        x_1 = x.reshape((*x.shape[: len(x.shape) - len(gamma.shape)], 0))
+    if 0 in outer_shape:
+        x_1 = x.reshape((*outer_shape, 0))
     else:
-        x_1 = x.reshape((*x.shape[: len(x.shape) - len(gamma.shape)], -1))
-    rstd = torch.rsqrt(
-        x_1.pow(2)
-        .mean(-1, keepdim=True)
-        .reshape(
-            (*x.shape[: len(x.shape) - len(gamma.shape)], *([1] * len(gamma.shape)))
-        )
-        + eps_val
-    )
+        x_1 = x.reshape((*outer_shape, -1))
+    rstd = torch.rsqrt(x_1.pow(2).mean(-1, keepdim=True).reshape(rstd_shape) + eps_val)
 
     tmpX = x * rstd
     y1 = tmpX * gamma.type(calc_dtype)
-    # clone 防止 y1 与 y2 共享存储：Promote 模式下 x1.dtype 已抬到 fp32，
+
+    if calc_dtype == torch.float64 and x.numel() > 0:
+        x, rstd, y1 = _apply_f32_boundary_fallback(
+            x1, x2, gamma, eps_val, outer_shape, rstd_shape, x, rstd, y1
+        )
+
+    # clone 防止 y1 与 y2 共享存储：Promote 模式下 x1.dtype 已抬到 fp32/fp64，
     # y1.type(x1.dtype) 会原样返回 y1，导致框架对 y2 施加 fp16 溢出语义时
     # 连带污染 y1（真值）。显式 clone 隔离两个输出。
     y2 = y1.type(x1.dtype).clone()
@@ -181,22 +228,39 @@ def aclnn_add_rms_norm_cast_golden(
 class AddRmsNormCastXpuRef:
     """torch 三方标杆（GPU 参考，用于 cross_check）。
 
-    输入为设备侧 torch.Tensor：FP32 残差求和，torch.rms_norm 生成 FP32 归一化
-    输出 y1，再 cast 得到 y2；rstd 与残差和 x 单独计算并在输出阶段恢复输入 dtype。
+    输入为设备侧 torch.Tensor：FP32 残差求和，优先调用原生融合 RMSNorm 生成
+    归一化输出 y1 与 rstd，再 cast 得到 y2 与残差和 x。
     """
 
     def __call__(self, x1, x2, gamma, epsilon=1e-6, **kwargs):
-        calc_dtype = torch.float32
+        calc_dtype = (
+            torch.float64
+            if torch.float64 in (x1.dtype, x2.dtype, gamma.dtype)
+            else torch.float32
+        )
         x = torch.add(x1.to(calc_dtype), x2.to(calc_dtype))
-        y1 = torch.rms_norm(x, tuple(gamma.shape), gamma.to(calc_dtype), epsilon)
-        y2 = y1.to(x1.dtype)
-
+        norm_shape = tuple(gamma.shape)
         outer_shape = x.shape[: x.dim() - gamma.dim()]
-        rstd = torch.rsqrt(
-            x.reshape((*outer_shape, gamma.numel())).square().mean(-1, keepdim=True)
-            + epsilon
-        ).reshape((*outer_shape, *([1] * gamma.dim())))
-        return [y1, y2, rstd, x.to(x1.dtype)]
+        rstd_shape = (*outer_shape, *([1] * gamma.dim()))
+        gamma_calc = gamma.to(calc_dtype)
+        fused = getattr(torch.ops.aten, "_fused_rms_norm", None)
+        if fused is not None and x.device.type in ("cuda", "xpu"):
+            y1, rstd = fused(x, norm_shape, gamma_calc, epsilon)
+            rstd = rstd.reshape(rstd_shape)
+        else:
+            y1 = torch.rms_norm(x, norm_shape, gamma_calc, epsilon)
+            rstd = torch.rsqrt(
+                x.reshape((*outer_shape, gamma.numel())).square().mean(-1, keepdim=True)
+                + epsilon
+            ).reshape(rstd_shape)
+
+        if calc_dtype == torch.float64 and x.numel() > 0:
+            with np.errstate(over="ignore", under="ignore"):
+                eps_val = float(np.float32(epsilon))
+            x, rstd, y1 = _apply_f32_boundary_fallback(
+                x1, x2, gamma, eps_val, outer_shape, rstd_shape, x, rstd, y1
+            )
+        return [y1, y1.to(x1.dtype).clone(), rstd, x.to(x1.dtype).clone()]
 
 
 class AddRmsNormCastSpec:

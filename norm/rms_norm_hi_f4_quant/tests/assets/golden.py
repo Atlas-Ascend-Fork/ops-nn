@@ -25,17 +25,21 @@ The native/ACLNN CPU reference follows the Ascend 960 kernel path:
 """
 
 import numpy as np
-from en_dtypes import float4_e1m2
-from ml_dtypes import bfloat16
 
 __golden__ = {
     "kernel": {"rms_norm_hi_f4_quant": "rms_norm_hi_f4_quant_golden"},
     "aclnn": {"aclnnRmsNormHiF4Quant": "aclnn_rms_norm_hi_f4_quant_golden"},
+    "e2e": {
+        "cann_ops_nn.rms_norm_hi_f4_quant": "torch_rms_norm_hi_f4_quant_golden",
+        "torch.ops.cann_ops_nn.rms_norm_hi_f4_quant": "torch_rms_norm_hi_f4_quant_golden",
+    },
 }
 
 __spec__ = {
     "rms_norm_hi_f4_quant": "RmsNormHiF4QuantTestSpec",
     "aclnnRmsNormHiF4Quant": "AclnnRmsNormHiF4QuantTestSpec",
+    "cann_ops_nn.rms_norm_hi_f4_quant": "TorchRmsNormHiF4QuantTestSpec",
+    "torch.ops.cann_ops_nn.rms_norm_hi_f4_quant": "TorchRmsNormHiF4QuantTestSpec",
 }
 
 HIF4_BLOCK_SIZE = 64
@@ -48,6 +52,42 @@ SCALE_ALG_THRESHOLDS = {
 }
 
 
+def _get_bfloat16():
+    try:
+        from ml_dtypes import bfloat16 as _bf16
+
+        return _bf16
+    except ImportError:
+        return None
+
+
+def _get_float4_e1m2():
+    try:
+        from en_dtypes import float4_e1m2 as _f4
+
+        return _f4
+    except ImportError:
+        return None
+
+
+def _bf16_dtype():
+    bf16 = _get_bfloat16()
+    return np.dtype(bf16) if bf16 is not None else np.dtype(np.float32)
+
+
+def _encode_s1p2(f32_arr):
+    """Encode BF16-rounded FP32 values to S1P2 (float4_e1m2); bit-exact fallback without en_dtypes."""
+    f4 = _get_float4_e1m2()
+    if f4 is not None:
+        return f32_arr.astype(f4)
+    arr = np.ascontiguousarray(f32_arr, dtype=np.float32)
+    sign = ((arr.view(np.uint32) >> np.uint32(28)) & np.uint32(0x8)).astype(np.uint8)
+    abs_v = np.abs(arr)
+    q = np.rint(np.minimum(abs_v, np.float32(1.75)) * np.float32(4.0))
+    mag = np.where(np.isnan(abs_v), np.uint8(0), q.astype(np.uint8))
+    return sign | mag
+
+
 def _to_numpy(value):
     if value is None or isinstance(value, np.ndarray):
         return value
@@ -56,30 +96,40 @@ def _to_numpy(value):
         if str(value.dtype) == "torch.bfloat16":
             import torch
 
-            return value.view(torch.int16).numpy().view(bfloat16)
+            bf16 = _get_bfloat16()
+            if bf16 is not None:
+                return value.view(torch.int16).numpy().view(bf16)
+            return value.to(torch.float32).numpy()
         return value.numpy()
     return np.asarray(value)
 
 
 def _dtype_from_name(name):
+    bf16 = _get_bfloat16()
     if isinstance(name, np.dtype):
         return name
-    if name is bfloat16:
-        return np.dtype(bfloat16)
+    if bf16 is not None and name is bf16:
+        return np.dtype(bf16)
     if name is np.float16:
         return np.dtype(np.float16)
     if isinstance(name, type):
         return np.dtype(name)
     text = str(name).strip().removeprefix("torch.").lower()
     if text in ("bfloat16", "bf16"):
-        return np.dtype(bfloat16)
+        return _bf16_dtype()
     if text in ("float16", "fp16", "half"):
         return np.dtype(np.float16)
     return np.dtype(text)
 
 
 def _resolve_storage_dtype(x_np, metadata=None):
-    if x_np.dtype in (np.dtype(np.float16), np.dtype(bfloat16)):
+    bf16 = _get_bfloat16()
+    storage_set = (
+        (np.dtype(np.float16), np.dtype(bf16))
+        if bf16 is not None
+        else (np.dtype(np.float16),)
+    )
+    if x_np.dtype in storage_set:
         return x_np.dtype
     if isinstance(metadata, dict):
         sources = [metadata]
@@ -90,13 +140,33 @@ def _resolve_storage_dtype(x_np, metadata=None):
             dtypes = src.get("input_dtypes")
             if dtypes and len(dtypes) >= 1 and dtypes[0] is not None:
                 cand = _dtype_from_name(dtypes[0])
-                if cand in (np.dtype(np.float16), np.dtype(bfloat16)):
+                if cand in storage_set:
                     return cand
-    return np.dtype(bfloat16)
+    return _bf16_dtype()
 
 
 def _round_bf16(values):
-    return values.astype(bfloat16).astype(np.float32)
+    bf16 = _get_bfloat16()
+    if bf16 is not None:
+        return values.astype(bf16).astype(np.float32)
+    import torch
+
+    return (
+        torch.from_numpy(np.ascontiguousarray(values, dtype=np.float32))
+        .to(torch.bfloat16)
+        .to(torch.float32)
+        .numpy()
+    )
+
+
+def _cast_storage(values, storage_dtype):
+    """Cast to storage dtype; when ml_dtypes is absent, round BF16 via torch."""
+    if storage_dtype == np.dtype(np.float16):
+        return values.astype(np.float16)
+    bf16 = _get_bfloat16()
+    if bf16 is not None:
+        return values.astype(bf16)
+    return _round_bf16(values)
 
 
 def _pack_e1m2_nibbles(y_e1m2):
@@ -132,8 +202,9 @@ def _quantize_hif4(normalized, scale_alg):
     lead = shape[:-1]
     n_blocks = last // HIF4_BLOCK_SIZE
     if last == 0 or normalized.size == 0:
+        f4 = _get_float4_e1m2()
         return (
-            np.empty(shape, dtype=float4_e1m2),
+            np.empty(shape, dtype=f4 if f4 is not None else np.uint8),
             np.empty(lead + (n_blocks, 1), dtype=np.float32),
         )
 
@@ -167,10 +238,8 @@ def _quantize_hif4(normalized, scale_alg):
 
         # Match kernel ComputeTmpScale + ComputeOut BF16 multiply order.
         tmp_scale = _round_bf16(_round_bf16(coeff4 * coeff8) * inv)
-        y_valid = (
-            _round_bf16(groups * tmp_scale[..., None])
-            .astype(float4_e1m2)
-            .reshape(shape)
+        y_valid = _encode_s1p2(_round_bf16(groups * tmp_scale[..., None])).reshape(
+            shape
         )
     packed_scale = np.concatenate(
         (
@@ -241,19 +310,19 @@ def _rms_norm_f32_boundary(x_np, gamma_np, beta_np, epsilon, storage_dtype):
             boundary = (
                 np.isinf(denom_f32) | (denom_f32 == np.float32(0.0)) | row_has_x_inf
             )
-            rstd = np.where(boundary, rstd_f32, rstd_f64.astype(np.float32)).astype(
-                np.float32
-            )
+            rstd = np.where(boundary, rstd_f32.astype(np.float64), rstd_f64)
             y_calc = np.where(boundary, y_f32.astype(np.float64), y_f64)
-            y_stored = y_calc.astype(storage_dtype)
+            y_stored = _cast_storage(y_calc, storage_dtype)
         else:
             rstd = rstd_f32
-            y_stored = y_f32.astype(storage_dtype)
+            y_stored = _cast_storage(y_f32, storage_dtype)
 
     return y_stored, rstd
 
 
-def _format_y_output(y_e1m2, y_out=None):
+def _format_y_output(y_e1m2, y_out=None, pack_y=False):
+    if pack_y:
+        return _pack_e1m2_nibbles(y_e1m2)
     if y_out is not None:
         y_out_np = _to_numpy(y_out)
         if y_out_np.shape[-1] * 2 == y_e1m2.shape[-1]:
@@ -274,6 +343,8 @@ def _reference(
     y_out=None,
     rstd_out=None,
     metadata=None,
+    pack_y=False,
+    zero_rstd_when_disabled=False,
 ):
     x_np = _to_numpy(x)
     gamma_np = _to_numpy(gamma)
@@ -284,10 +355,12 @@ def _reference(
         x_np, gamma_np, beta_np, epsilon, storage_dtype
     )
     y_e1m2, scale_f32 = _quantize_hif4(y_norm, scale_alg)
-    y_res = _format_y_output(y_e1m2, y_out=y_out)
+    y_res = _format_y_output(y_e1m2, y_out=y_out, pack_y=pack_y)
     if not output_rstd:
         rstd_res = (
-            np.zeros(rstd.shape, dtype=np.float32) if rstd_out is not None else None
+            np.zeros(rstd.shape, dtype=np.float32)
+            if (rstd_out is not None or zero_rstd_when_disabled)
+            else None
         )
     else:
         rstd_res = rstd
@@ -340,8 +413,137 @@ def aclnn_rms_norm_hi_f4_quant_golden(
     )
 
 
+def torch_rms_norm_hi_f4_quant_golden(
+    x,
+    gamma,
+    *,
+    beta_optional=None,
+    epsilon=1e-6,
+    output_rstd=False,
+    scale_alg=0,
+    **kwargs,
+):
+    """E2E golden for cann_ops_nn.rms_norm_hi_f4_quant (packed uint8 y, non-None rstd)."""
+    import torch
+
+    y_np, scale_np, rstd_np = _reference(
+        x,
+        gamma,
+        beta=beta_optional,
+        epsilon=epsilon,
+        output_rstd=output_rstd,
+        scale_alg=scale_alg,
+        metadata=kwargs,
+        pack_y=True,
+        zero_rstd_when_disabled=True,
+    )
+    return (
+        torch.from_numpy(np.ascontiguousarray(y_np)),
+        torch.from_numpy(np.ascontiguousarray(scale_np)),
+        torch.from_numpy(np.ascontiguousarray(rstd_np)),
+    )
+
+
 class RmsNormHiF4QuantXpuRef:
     """Independent Torch-based reference for cross_check verification."""
+
+    def _run(
+        self,
+        x,
+        gamma,
+        beta=None,
+        epsilon=1e-6,
+        output_rstd=False,
+        scale_alg=0,
+        y_out=None,
+        rstd_out=None,
+        pack_y=False,
+        zero_rstd_when_disabled=False,
+        as_torch=False,
+        metadata=None,
+    ):
+        import torch
+
+        def _as_torch_f32(val, device):
+            if isinstance(val, torch.Tensor):
+                return val.detach().to(device=device, dtype=torch.float32)
+            return torch.from_numpy(_to_numpy(val).astype(np.float32)).to(device)
+
+        x_dev = x.device if isinstance(x, torch.Tensor) else torch.device("cpu")
+        x_np = _to_numpy(x)
+        storage_dtype = _resolve_storage_dtype(x_np, metadata)
+        shape = tuple(x_np.shape)
+        last = shape[-1]
+        if last % HIF4_BLOCK_SIZE != 0:
+            raise ValueError(
+                f"Last dimension must be a multiple of {HIF4_BLOCK_SIZE} for HiF4 output, got {last}"
+            )
+        lead = shape[:-1]
+        n_blocks = last // HIF4_BLOCK_SIZE
+        f4 = _get_float4_e1m2()
+        y_empty_dt = f4 if f4 is not None else np.uint8
+
+        if last == 0:
+            y_res = _format_y_output(
+                np.empty(shape, dtype=y_empty_dt), y_out=y_out, pack_y=pack_y
+            )
+            scale_res = np.empty(lead + (n_blocks, 1), dtype=np.float32)
+            if output_rstd:
+                rstd_res = np.full(lead + (1,), np.nan, dtype=np.float32)
+            else:
+                rstd_res = (
+                    np.zeros(lead + (1,), dtype=np.float32)
+                    if (rstd_out is not None or zero_rstd_when_disabled)
+                    else None
+                )
+        elif x_np.size == 0:
+            y_res = _format_y_output(
+                np.empty(shape, dtype=y_empty_dt), y_out=y_out, pack_y=pack_y
+            )
+            scale_res = np.empty(lead + (n_blocks, 1), dtype=np.float32)
+            rstd_res = (
+                np.empty(lead + (1,), dtype=np.float32)
+                if (output_rstd or rstd_out is not None or zero_rstd_when_disabled)
+                else None
+            )
+        else:
+            eps_f32 = float(np.float32(epsilon))
+            x_t = _as_torch_f32(x, x_dev)
+            g_t = _as_torch_f32(gamma, x_dev)
+            var_t = (x_t * x_t).mean(dim=-1, keepdim=True)
+            denom_t = torch.clamp(var_t + eps_f32, min=0.0)
+            rstd_t = torch.where(
+                torch.isposinf(denom_t),
+                torch.zeros_like(denom_t),
+                torch.where(
+                    denom_t == 0.0,
+                    torch.full_like(denom_t, float("inf")),
+                    torch.rsqrt(denom_t),
+                ),
+            )
+            y_t = (x_t * rstd_t) * g_t
+            if beta is not None:
+                y_t = y_t + _as_torch_f32(beta, x_dev)
+
+            y_stored = _cast_storage(y_t.cpu().numpy(), storage_dtype)
+            y_e1m2, scale_res = _quantize_hif4(y_stored, scale_alg)
+            y_res = _format_y_output(y_e1m2, y_out=y_out, pack_y=pack_y)
+            if not output_rstd:
+                rstd_res = (
+                    np.zeros(lead + (1,), dtype=np.float32)
+                    if (rstd_out is not None or zero_rstd_when_disabled)
+                    else None
+                )
+            else:
+                rstd_res = rstd_t.cpu().numpy().astype(np.float32)
+
+        if as_torch:
+            return (
+                torch.from_numpy(np.ascontiguousarray(y_res)),
+                torch.from_numpy(np.ascontiguousarray(scale_res)),
+                torch.from_numpy(np.ascontiguousarray(rstd_res)),
+            )
+        return y_res, scale_res, rstd_res
 
     def __call__(
         self,
@@ -357,77 +559,75 @@ class RmsNormHiF4QuantXpuRef:
         **kwargs,
     ):
         del scale_out
-        import torch
-
-        def _as_torch_f32(val):
-            if isinstance(val, torch.Tensor):
-                return val.detach().cpu().to(torch.float32)
-            return torch.from_numpy(_to_numpy(val).astype(np.float32))
-
-        x_np = _to_numpy(x)
-        storage_dtype = _resolve_storage_dtype(x_np, kwargs)
-        shape = tuple(x_np.shape)
-        last = shape[-1]
-        if last % HIF4_BLOCK_SIZE != 0:
-            raise ValueError(
-                f"Last dimension must be a multiple of {HIF4_BLOCK_SIZE} for HiF4 output, got {last}"
-            )
-        lead = shape[:-1]
-        n_blocks = last // HIF4_BLOCK_SIZE
-
-        if last == 0:
-            y_empty = _format_y_output(np.empty(shape, dtype=float4_e1m2), y_out=y_out)
-            scale_empty = np.empty(lead + (n_blocks, 1), dtype=np.float32)
-            if output_rstd:
-                rstd_empty = np.full(lead + (1,), np.nan, dtype=np.float32)
-            else:
-                rstd_empty = (
-                    np.zeros(lead + (1,), dtype=np.float32)
-                    if rstd_out is not None
-                    else None
-                )
-            return y_empty, scale_empty, rstd_empty
-
-        if x_np.size == 0:
-            y_empty = _format_y_output(np.empty(shape, dtype=float4_e1m2), y_out=y_out)
-            scale_empty = np.empty(lead + (n_blocks, 1), dtype=np.float32)
-            rstd_empty = (
-                np.empty(lead + (1,), dtype=np.float32)
-                if (output_rstd or rstd_out is not None)
-                else None
-            )
-            return y_empty, scale_empty, rstd_empty
-
-        eps_f32 = float(np.float32(epsilon))
-        x_t = _as_torch_f32(x)
-        g_t = _as_torch_f32(gamma)
-        var_t = (x_t * x_t).mean(dim=-1, keepdim=True)
-        denom_t = torch.clamp(var_t + eps_f32, min=0.0)
-        rstd_t = torch.where(
-            torch.isposinf(denom_t),
-            torch.zeros_like(denom_t),
-            torch.where(
-                denom_t == 0.0,
-                torch.full_like(denom_t, float("inf")),
-                torch.rsqrt(denom_t),
-            ),
+        return self._run(
+            x,
+            gamma,
+            beta=beta,
+            epsilon=epsilon,
+            output_rstd=output_rstd,
+            scale_alg=scale_alg,
+            y_out=y_out,
+            rstd_out=rstd_out,
+            metadata=kwargs,
         )
-        y_t = (x_t * rstd_t) * g_t
-        if beta is not None:
-            y_t = y_t + _as_torch_f32(beta)
 
-        y_stored = y_t.numpy().astype(storage_dtype)
-        y_e1m2, scale_f32 = _quantize_hif4(y_stored, scale_alg)
-        y_res = _format_y_output(y_e1m2, y_out=y_out)
-        if not output_rstd:
-            rstd_res = (
-                np.zeros(lead + (1,), dtype=np.float32)
-                if rstd_out is not None
-                else None
-            )
-        else:
-            rstd_res = rstd_t.numpy().astype(np.float32)
-        return y_res, scale_f32, rstd_res
+
+class AclnnRmsNormHiF4QuantXpuRef(RmsNormHiF4QuantXpuRef):
+    """ACLNN XPU reference matching aclnnRmsNormHiF4QuantGetWorkspaceSize camelCase params."""
+
+    def __call__(
+        self,
+        x,
+        gamma,
+        beta=None,
+        epsilon=1e-6,
+        outputRstd=False,
+        scaleAlg=0,
+        yOut=None,
+        scaleOut=None,
+        rstdOut=None,
+        **kwargs,
+    ):
+        del scaleOut
+        return self._run(
+            x,
+            gamma,
+            beta=beta,
+            epsilon=epsilon,
+            output_rstd=outputRstd,
+            scale_alg=scaleAlg,
+            y_out=yOut,
+            rstd_out=rstdOut,
+            metadata=kwargs,
+        )
+
+
+class TorchRmsNormHiF4QuantXpuRef(RmsNormHiF4QuantXpuRef):
+    """E2E XPU reference matching cann_ops_nn.rms_norm_hi_f4_quant schema."""
+
+    def __call__(
+        self,
+        x,
+        gamma,
+        *,
+        beta_optional=None,
+        epsilon=1e-6,
+        output_rstd=False,
+        scale_alg=0,
+        **kwargs,
+    ):
+        return self._run(
+            x,
+            gamma,
+            beta=beta_optional,
+            epsilon=epsilon,
+            output_rstd=output_rstd,
+            scale_alg=scale_alg,
+            pack_y=True,
+            zero_rstd_when_disabled=True,
+            as_torch=True,
+            metadata=kwargs,
+        )
 
 
 class RmsNormHiF4QuantTestSpec:
@@ -443,3 +643,13 @@ class RmsNormHiF4QuantTestSpec:
 
 class AclnnRmsNormHiF4QuantTestSpec(RmsNormHiF4QuantTestSpec):
     golden = staticmethod(aclnn_rms_norm_hi_f4_quant_golden)
+    third_party = {"torch": AclnnRmsNormHiF4QuantXpuRef}
+
+
+class TorchRmsNormHiF4QuantTestSpec(RmsNormHiF4QuantTestSpec):
+    golden = staticmethod(torch_rms_norm_hi_f4_quant_golden)
+    third_party = {"torch": TorchRmsNormHiF4QuantXpuRef}
+    tolerance = {
+        "uint8": {"standard": "binary_equal"},
+        "float32": {"standard": "stat_rel_err"},
+    }

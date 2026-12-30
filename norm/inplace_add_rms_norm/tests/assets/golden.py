@@ -30,6 +30,12 @@ x1 / x2 原位改写；参考输出顺序 [rstd, y, x]。
 import numpy as np
 import torch
 
+__golden__ = {
+    "kernel": {"inplace_add_rms_norm": "inplace_add_rms_norm_golden"},
+    "aclnn": {"aclnnInplaceAddRmsNorm": "aclnn_inplace_add_rms_norm_golden"},
+    "e2e": {"torch_npu.npu_add_rms_norm_v2": "torch_inplace_add_rms_norm_golden"},
+}
+
 __spec__ = {
     "inplace_add_rms_norm": "InplaceAddRmsNormSpec",  # Kernel / GEIR
     "aclnnInplaceAddRmsNorm": "AclnnInplaceAddRmsNormSpec",  # ACLNN
@@ -220,8 +226,15 @@ class InplaceAddRmsNormXpuRef:
             else torch.float32
         )
         x = torch.add(x1.to(calc_dtype), x2.to(calc_dtype))
+        gamma_calc = gamma.to(calc_dtype)
+        fused = getattr(torch.ops.aten, "_fused_rms_norm", None)
+        if fused is not None and x.device.type in ("cuda", "xpu"):
+            outer_shape = x.shape[: x.dim() - gamma.dim()]
+            rstd_shape = (*outer_shape, *([1] * gamma.dim()))
+            y, rstd = fused(x, tuple(gamma.shape), gamma_calc, epsilon)
+            return y.to(x1.dtype), rstd.reshape(rstd_shape), x.to(x1.dtype)
         rstd = _rstd_of(x, gamma, epsilon)
-        y = (x * rstd * gamma.to(calc_dtype)).to(x1.dtype)
+        y = (x * rstd * gamma_calc).to(x1.dtype)
         return y, rstd, x.to(x1.dtype)
 
     def __call__(self, x1, x2, gamma, epsilon=1e-6, **kwargs):

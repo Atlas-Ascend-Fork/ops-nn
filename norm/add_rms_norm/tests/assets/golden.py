@@ -242,15 +242,23 @@ class AddRmsNormXpuRef:
             else torch.float32
         )
         x = torch.add(x1.to(calc_dtype), x2.to(calc_dtype))
+        norm_shape = tuple(gamma.shape)
+        outer_shape = x.shape[: x.dim() - gamma.dim()]
+        rstd_shape = (*outer_shape, *([1] * gamma.dim()))
+        gamma_calc = gamma.to(calc_dtype)
+        fused = getattr(torch.ops.aten, "_fused_rms_norm", None)
+        if fused is not None and x.device.type in ("cuda", "xpu"):
+            y, rstd = fused(x, norm_shape, gamma_calc, epsilon)
+            return y.to(x1.dtype), rstd.reshape(rstd_shape), x.to(x1.dtype)
+
         # 使用框架的 RMSNorm 接口生成 y，让 GPU 选择其原生实现。
         # gamma.shape 覆盖末尾归约维；只在最终输出阶段恢复输入 dtype。
-        y = torch.rms_norm(x, tuple(gamma.shape), gamma.to(calc_dtype), epsilon)
+        y = torch.rms_norm(x, norm_shape, gamma_calc, epsilon)
         # torch.rms_norm 只返回 y，额外计算接口要求的 rstd，并保留归约维。
-        outer_shape = x.shape[: x.dim() - gamma.dim()]
         rstd = torch.rsqrt(
             x.reshape((*outer_shape, gamma.numel())).square().mean(-1, keepdim=True)
             + epsilon
-        ).reshape((*outer_shape, *([1] * gamma.dim())))
+        ).reshape(rstd_shape)
         return y.to(x1.dtype), rstd, x.to(x1.dtype)
 
 
