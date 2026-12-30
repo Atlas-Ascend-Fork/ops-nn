@@ -109,7 +109,7 @@ aclnnStatus aclnnDualLevelQuantMatmulWeightNz(
         <td>FLOAT4_E2M1</td>
         <td>ND</td>
         <td>2</td>
-        <td>-</td>
+        <td>×</td>
       </tr>
       <tr>
         <td>x2(aclTensor*)</td>
@@ -126,7 +126,7 @@ aclnnStatus aclnnDualLevelQuantMatmulWeightNz(
         <td>INT8</td>
         <td>FRACTAL_NZ</td>
         <td>2</td>
-        <td>-</td>
+        <td>×</td>
       </tr>
       <tr>
         <td>x1Level0Scale(aclTensor*)</td>
@@ -141,7 +141,7 @@ aclnnStatus aclnnDualLevelQuantMatmulWeightNz(
         <td>FLOAT32</td>
         <td>ND</td>
         <td>2</td>
-        <td>-</td>
+        <td>×</td>
       </tr>
       <tr>
         <td>x2Level0Scale(aclTensor*)</td>
@@ -156,7 +156,7 @@ aclnnStatus aclnnDualLevelQuantMatmulWeightNz(
         <td>FLOAT32</td>
         <td>ND</td>
         <td>2</td>
-        <td>-</td>
+        <td>×</td>
       </tr>
       <tr>
         <td>x1Level1Scale(aclTensor*)</td>
@@ -171,7 +171,7 @@ aclnnStatus aclnnDualLevelQuantMatmulWeightNz(
         <td>FLOAT8_E8M0</td>
         <td>ND、NCL</td>
         <td>3</td>
-        <td>-</td>
+        <td>×</td>
       </tr>
       <tr>
         <td>x2Level1Scale(aclTensor*)</td>
@@ -186,7 +186,7 @@ aclnnStatus aclnnDualLevelQuantMatmulWeightNz(
         <td>FLOAT8_E8M0</td>
         <td>ND、NCL</td>
         <td>3</td>
-        <td>-</td>
+        <td>×</td>
       </tr>
       <tr>
         <td>optionalBias(aclTensor*)</td>
@@ -200,7 +200,7 @@ aclnnStatus aclnnDualLevelQuantMatmulWeightNz(
         <td>FLOAT32</td>
         <td>ND</td>
         <td>1</td>
-        <td>-</td>
+        <td>×</td>
       </tr>
       <tr>
         <td>transposeX1(bool)</td>
@@ -251,7 +251,7 @@ aclnnStatus aclnnDualLevelQuantMatmulWeightNz(
         <td>-</td>
       </tr>
       <tr>
-        <td>out(aclTensor)</td>
+        <td>out(aclTensor*)</td>
         <td>输出</td>
         <td>矩阵计算的输出out。</td>
         <td>
@@ -262,10 +262,10 @@ aclnnStatus aclnnDualLevelQuantMatmulWeightNz(
         <td>FLOAT16、BFLOAT16</td>
         <td>ND</td>
         <td>2</td>
-        <td>-</td>
+        <td>×</td>
       </tr>
       <tr>
-        <td>workspaceSize(uint64_t)</td>
+        <td>workspaceSize(uint64_t*)</td>
         <td>输出</td>
         <td>返回需要在Device侧申请的workspace大小。</td>
         <td>-</td>
@@ -275,7 +275,7 @@ aclnnStatus aclnnDualLevelQuantMatmulWeightNz(
         <td>-</td>
       </tr>
       <tr>
-        <td style="white-space: nowrap">executor(aclOpExecutor)</td>
+        <td style="white-space: nowrap">executor(aclOpExecutor**)</td>
         <td>输出</td>
         <td>返回op执行器，包含了算子计算流程。</td>
         <td>-</td>
@@ -299,8 +299,8 @@ aclnnStatus aclnnDualLevelQuantMatmulWeightNz(
   </colgroup>
   <thead>
       <tr>
-        <th>返回值</th>
-        <th>错误码</th>
+        <th>返回码</th>
+        <th>码值</th>
         <th>描述</th>
       </tr></thead>
       <tbody>
@@ -312,7 +312,7 @@ aclnnStatus aclnnDualLevelQuantMatmulWeightNz(
       <tr>
         <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
         <td rowspan="5">161002</td>
-        <td>x1、x2、x1Level0Scale、x1Level1Scale、x2Level0Scale、x2Level1Scale是空Tensor。</td>
+        <td>传入的Tensor为空或不连续。</td>
       </tr>
       <tr>
         <td>x1、x2、x1Level0Scale、x1Level1Scale、x2Level0Scale、x2Level1Scale或out的数据类型和数据格式不在支持的范围之内。</td>
