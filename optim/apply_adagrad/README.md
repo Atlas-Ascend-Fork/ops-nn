@@ -104,7 +104,7 @@
 
 - 本算子不提供aclnn对外接口，仅支持GE图模式调用。
 - 支持关系：Ascend 950PR&950DT系列产品上，GEIR图中的 `ApplyAdagrad` 节点由本仓 `ApplyAdagradToInplaceFusionPass` 在图编译期改写为 `InplaceApplyAdagrad` 执行（arch35 实现，输入/属性透传、输出var映射回本算子、accum原地更新）；其余产品由各自环境的内置 `ApplyAdagrad` 实现支持。
-- TensorFlow `ApplyAdagrad` / `ResourceApplyAdagrad` 的接入在 Ascend 950 上由 [inplace_apply_adagrad_tf_plugin.cpp](../inplace_apply_adagrad/framework/inplace_apply_adagrad_tf_plugin.cpp) 在适配层直接映射为InplaceApplyAdagrad，与本算子的GEIR改写通路互不影响；其余产品走内置TF适配。
+- TensorFlow `ApplyAdagrad` / `ResourceApplyAdagrad` 的接入在Ascend 950上由 [apply_adagrad_tf_plugin.cpp](../inplace_apply_adagrad/framework/apply_adagrad_tf_plugin.cpp) 在适配层直接映射为InplaceApplyAdagrad，与本算子的GEIR改写通路互不影响；其余产品走内置TF适配。
 
 ## 调用说明
 

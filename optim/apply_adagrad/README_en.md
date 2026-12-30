@@ -118,7 +118,7 @@ English | [简体中文](./README.md)
   implementation; inputs and attributes are forwarded, the output var is mapped back to this operator, and accum is
   updated in place); other products are served by the built-in `ApplyAdagrad` implementations of their environments.
 - On Ascend 950, TensorFlow `ApplyAdagrad` / `ResourceApplyAdagrad` are mapped directly to InplaceApplyAdagrad at the
-  adapter layer by [inplace_apply_adagrad_tf_plugin.cpp](../inplace_apply_adagrad/framework/inplace_apply_adagrad_tf_plugin.cpp),
+  adapter layer by [apply_adagrad_tf_plugin.cpp](../inplace_apply_adagrad/framework/apply_adagrad_tf_plugin.cpp),
   which is independent of the GEIR rewrite path of this operator; other products go through the built-in TF adapter.
 
 ## Invocation Description
