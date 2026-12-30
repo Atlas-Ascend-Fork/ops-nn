@@ -962,6 +962,7 @@ std::shared_ptr<MatmulGraphImpl> CreateAddmmGraphImpl(const aclTensor* self, con
         if (IsUnitCoefficient(alpha) && IsUnitCoefficient(beta) && out->GetData() == self->GetData() &&
             out->GetDataType() == op::DataType::DT_FLOAT && CheckGemmV3Support(mat1, mat2, mmOpInfo, cubeMathType)) {
             // 切换GemmV3算子条件：判断alpha和beta等于1 && self和out共地址 && shape属于支持范围 && 输出类型dtype=fp32
+            // FP32 + USE_FP32_ADD 高精度模式的门控在 CheckGemmV3Support 内统一处理
             matmulGraph = std::make_shared<AddmmGemmV3Graph>(mat1, mat2, self, out, alpha, beta, cubeMathType,
                                                              executor);
             matmulGraph->SetOpInfo(mmOpInfo); // 将CheckGemmV3Support计算出的mmOpInfo 直接赋值;

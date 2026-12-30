@@ -675,6 +675,8 @@ using namespace op;
 namespace {
 
 constexpr int8_t kCubeMathKeepDtype = 0;
+constexpr int8_t kCubeMathUseHf32 = 3;
+constexpr int8_t kCubeMathUseFp32Add = 4;
 
 aclTensor* MakeTensor(aclOpExecutor* executor, const std::initializer_list<int64_t>& dims, op::DataType dtype,
                       op::Format format)
@@ -727,14 +729,11 @@ TEST_F(GemmV3UtilWhiteboxTest, CheckGemmV3Support_ShapeInvalid)
     auto* executor = uniqueExecutor.get();
     const aclTensor* mat1 = MakeTensor(executor, {4, 8}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
     const aclTensor* mat2 = MakeTensor(executor, {9, 4}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
-    const aclTensor* out = MakeTensor(executor, {4, 4}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
     ASSERT_NE(mat1, nullptr);
     ASSERT_NE(mat2, nullptr);
-    ASSERT_NE(out, nullptr);
     gemm_util_whitebox::Ops::NN::MmOpInfo mmOpInfo{};
 
-    EXPECT_FALSE(
-        gemm_util_whitebox::Ops::NN::CheckGemmV3Support(mat1, mat2, nullptr, out, mmOpInfo, kCubeMathKeepDtype));
+    EXPECT_FALSE(gemm_util_whitebox::Ops::NN::CheckGemmV3Support(mat1, mat2, mmOpInfo, kCubeMathKeepDtype));
 }
 
 TEST_F(GemmV3UtilWhiteboxTest, CheckGemmV3Support_EmptyTensor)
@@ -744,14 +743,11 @@ TEST_F(GemmV3UtilWhiteboxTest, CheckGemmV3Support_EmptyTensor)
     auto* executor = uniqueExecutor.get();
     const aclTensor* mat1 = MakeTensor(executor, {4, 8}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
     const aclTensor* mat2 = MakeTensor(executor, {8, 0}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
-    const aclTensor* out = MakeTensor(executor, {4, 0}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
     ASSERT_NE(mat1, nullptr);
     ASSERT_NE(mat2, nullptr);
-    ASSERT_NE(out, nullptr);
     gemm_util_whitebox::Ops::NN::MmOpInfo mmOpInfo{};
 
-    EXPECT_FALSE(
-        gemm_util_whitebox::Ops::NN::CheckGemmV3Support(mat1, mat2, nullptr, out, mmOpInfo, kCubeMathKeepDtype));
+    EXPECT_FALSE(gemm_util_whitebox::Ops::NN::CheckGemmV3Support(mat1, mat2, mmOpInfo, kCubeMathKeepDtype));
 }
 
 TEST_F(GemmV3UtilWhiteboxTest, CheckGemmV3Support_NzFormat)
@@ -762,14 +758,11 @@ TEST_F(GemmV3UtilWhiteboxTest, CheckGemmV3Support_NzFormat)
     auto* executor = uniqueExecutor.get();
     const aclTensor* mat1 = MakeTensor(executor, {1024, 512}, op::DataType::DT_FLOAT16, op::Format::FORMAT_FRACTAL_NZ);
     const aclTensor* mat2 = MakeTensor(executor, {512, 1024}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
-    const aclTensor* out = MakeTensor(executor, {1024, 1024}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
     ASSERT_NE(mat1, nullptr);
     ASSERT_NE(mat2, nullptr);
-    ASSERT_NE(out, nullptr);
     gemm_util_whitebox::Ops::NN::MmOpInfo mmOpInfo{};
 
-    EXPECT_FALSE(
-        gemm_util_whitebox::Ops::NN::CheckGemmV3Support(mat1, mat2, nullptr, out, mmOpInfo, kCubeMathKeepDtype));
+    EXPECT_FALSE(gemm_util_whitebox::Ops::NN::CheckGemmV3Support(mat1, mat2, mmOpInfo, kCubeMathKeepDtype));
 }
 
 TEST_F(GemmV3UtilWhiteboxTest, CheckGemmV3Support_UnsupportedArch)
@@ -780,14 +773,11 @@ TEST_F(GemmV3UtilWhiteboxTest, CheckGemmV3Support_UnsupportedArch)
     auto* executor = uniqueExecutor.get();
     const aclTensor* mat1 = MakeTensor(executor, {1024, 512}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
     const aclTensor* mat2 = MakeTensor(executor, {512, 1024}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
-    const aclTensor* out = MakeTensor(executor, {1024, 1024}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
     ASSERT_NE(mat1, nullptr);
     ASSERT_NE(mat2, nullptr);
-    ASSERT_NE(out, nullptr);
     gemm_util_whitebox::Ops::NN::MmOpInfo mmOpInfo{};
 
-    EXPECT_FALSE(
-        gemm_util_whitebox::Ops::NN::CheckGemmV3Support(mat1, mat2, nullptr, out, mmOpInfo, kCubeMathKeepDtype));
+    EXPECT_FALSE(gemm_util_whitebox::Ops::NN::CheckGemmV3Support(mat1, mat2, mmOpInfo, kCubeMathKeepDtype));
 }
 
 TEST_F(GemmV3UtilWhiteboxTest, CheckGemmV3Support_Dav2201DtypeReject)
@@ -798,14 +788,11 @@ TEST_F(GemmV3UtilWhiteboxTest, CheckGemmV3Support_Dav2201DtypeReject)
     auto* executor = uniqueExecutor.get();
     const aclTensor* mat1 = MakeTensor(executor, {1024, 512}, op::DataType::DT_FLOAT, op::Format::FORMAT_ND);
     const aclTensor* mat2 = MakeTensor(executor, {512, 1024}, op::DataType::DT_FLOAT, op::Format::FORMAT_ND);
-    const aclTensor* out = MakeTensor(executor, {1024, 1024}, op::DataType::DT_FLOAT, op::Format::FORMAT_ND);
     ASSERT_NE(mat1, nullptr);
     ASSERT_NE(mat2, nullptr);
-    ASSERT_NE(out, nullptr);
     gemm_util_whitebox::Ops::NN::MmOpInfo mmOpInfo{};
 
-    EXPECT_FALSE(
-        gemm_util_whitebox::Ops::NN::CheckGemmV3Support(mat1, mat2, nullptr, out, mmOpInfo, kCubeMathKeepDtype));
+    EXPECT_FALSE(gemm_util_whitebox::Ops::NN::CheckGemmV3Support(mat1, mat2, mmOpInfo, kCubeMathKeepDtype));
 }
 
 TEST_F(GemmV3UtilWhiteboxTest, CheckGemmV3Support_Dav2201ShapeTooSmall)
@@ -816,14 +803,11 @@ TEST_F(GemmV3UtilWhiteboxTest, CheckGemmV3Support_Dav2201ShapeTooSmall)
     auto* executor = uniqueExecutor.get();
     const aclTensor* mat1 = MakeTensor(executor, {256, 128}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
     const aclTensor* mat2 = MakeTensor(executor, {128, 256}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
-    const aclTensor* out = MakeTensor(executor, {256, 256}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
     ASSERT_NE(mat1, nullptr);
     ASSERT_NE(mat2, nullptr);
-    ASSERT_NE(out, nullptr);
     gemm_util_whitebox::Ops::NN::MmOpInfo mmOpInfo{};
 
-    EXPECT_FALSE(
-        gemm_util_whitebox::Ops::NN::CheckGemmV3Support(mat1, mat2, nullptr, out, mmOpInfo, kCubeMathKeepDtype));
+    EXPECT_FALSE(gemm_util_whitebox::Ops::NN::CheckGemmV3Support(mat1, mat2, mmOpInfo, kCubeMathKeepDtype));
 }
 
 TEST_F(GemmV3UtilWhiteboxTest, CheckGemmV3Support_Dav2201Supported)
@@ -834,14 +818,11 @@ TEST_F(GemmV3UtilWhiteboxTest, CheckGemmV3Support_Dav2201Supported)
     auto* executor = uniqueExecutor.get();
     const aclTensor* mat1 = MakeTensor(executor, {1024, 512}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
     const aclTensor* mat2 = MakeTensor(executor, {512, 1024}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
-    const aclTensor* out = MakeTensor(executor, {1024, 1024}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
     ASSERT_NE(mat1, nullptr);
     ASSERT_NE(mat2, nullptr);
-    ASSERT_NE(out, nullptr);
     gemm_util_whitebox::Ops::NN::MmOpInfo mmOpInfo{};
 
-    EXPECT_TRUE(
-        gemm_util_whitebox::Ops::NN::CheckGemmV3Support(mat1, mat2, nullptr, out, mmOpInfo, kCubeMathKeepDtype));
+    EXPECT_TRUE(gemm_util_whitebox::Ops::NN::CheckGemmV3Support(mat1, mat2, mmOpInfo, kCubeMathKeepDtype));
 }
 
 TEST_F(GemmV3UtilWhiteboxTest, CheckGemmV3Support_Bf16Supported)
@@ -852,14 +833,11 @@ TEST_F(GemmV3UtilWhiteboxTest, CheckGemmV3Support_Bf16Supported)
     auto* executor = uniqueExecutor.get();
     const aclTensor* mat1 = MakeTensor(executor, {1024, 512}, op::DataType::DT_BF16, op::Format::FORMAT_ND);
     const aclTensor* mat2 = MakeTensor(executor, {512, 1024}, op::DataType::DT_BF16, op::Format::FORMAT_ND);
-    const aclTensor* out = MakeTensor(executor, {1024, 1024}, op::DataType::DT_BF16, op::Format::FORMAT_ND);
     ASSERT_NE(mat1, nullptr);
     ASSERT_NE(mat2, nullptr);
-    ASSERT_NE(out, nullptr);
     gemm_util_whitebox::Ops::NN::MmOpInfo mmOpInfo{};
 
-    EXPECT_TRUE(
-        gemm_util_whitebox::Ops::NN::CheckGemmV3Support(mat1, mat2, nullptr, out, mmOpInfo, kCubeMathKeepDtype));
+    EXPECT_TRUE(gemm_util_whitebox::Ops::NN::CheckGemmV3Support(mat1, mat2, mmOpInfo, kCubeMathKeepDtype));
 }
 
 TEST_F(GemmV3UtilWhiteboxTest, CheckGemmV3Support_Arch3510Supported)
@@ -870,14 +848,168 @@ TEST_F(GemmV3UtilWhiteboxTest, CheckGemmV3Support_Arch3510Supported)
     auto* executor = uniqueExecutor.get();
     const aclTensor* mat1 = MakeTensor(executor, {1024, 512}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
     const aclTensor* mat2 = MakeTensor(executor, {512, 1024}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
-    const aclTensor* out = MakeTensor(executor, {1024, 1024}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
     ASSERT_NE(mat1, nullptr);
     ASSERT_NE(mat2, nullptr);
-    ASSERT_NE(out, nullptr);
     gemm_util_whitebox::Ops::NN::MmOpInfo mmOpInfo{};
 
-    EXPECT_TRUE(
-        gemm_util_whitebox::Ops::NN::CheckGemmV3Support(mat1, mat2, nullptr, out, mmOpInfo, kCubeMathKeepDtype));
+    EXPECT_TRUE(gemm_util_whitebox::Ops::NN::CheckGemmV3Support(mat1, mat2, mmOpInfo, kCubeMathKeepDtype));
+}
+
+TEST_F(GemmV3UtilWhiteboxTest, CheckGemmV3Support_Arch3510Fp32KeepDtype)
+{
+    NpuArchManager archManager(NpuArch::DAV_3510);
+    auto uniqueExecutor = CREATE_EXECUTOR();
+    ASSERT_NE(uniqueExecutor.get(), nullptr);
+    auto* executor = uniqueExecutor.get();
+    const aclTensor* mat1 = MakeTensor(executor, {1024, 512}, op::DataType::DT_FLOAT, op::Format::FORMAT_ND);
+    const aclTensor* mat2 = MakeTensor(executor, {512, 1024}, op::DataType::DT_FLOAT, op::Format::FORMAT_ND);
+    ASSERT_NE(mat1, nullptr);
+    ASSERT_NE(mat2, nullptr);
+    gemm_util_whitebox::Ops::NN::MmOpInfo mmOpInfo{};
+
+    EXPECT_TRUE(gemm_util_whitebox::Ops::NN::CheckGemmV3Support(mat1, mat2, mmOpInfo, kCubeMathKeepDtype));
+}
+
+TEST_F(GemmV3UtilWhiteboxTest, CheckGemmV3Support_Arch3510Fp32UseHf32)
+{
+    NpuArchManager archManager(NpuArch::DAV_3510);
+    auto uniqueExecutor = CREATE_EXECUTOR();
+    ASSERT_NE(uniqueExecutor.get(), nullptr);
+    auto* executor = uniqueExecutor.get();
+    const aclTensor* mat1 = MakeTensor(executor, {1024, 512}, op::DataType::DT_FLOAT, op::Format::FORMAT_ND);
+    const aclTensor* mat2 = MakeTensor(executor, {512, 1024}, op::DataType::DT_FLOAT, op::Format::FORMAT_ND);
+    ASSERT_NE(mat1, nullptr);
+    ASSERT_NE(mat2, nullptr);
+    gemm_util_whitebox::Ops::NN::MmOpInfo mmOpInfo{};
+
+    EXPECT_TRUE(gemm_util_whitebox::Ops::NN::CheckGemmV3Support(mat1, mat2, mmOpInfo, kCubeMathUseHf32));
+}
+
+TEST_F(GemmV3UtilWhiteboxTest, CheckGemmV3Support_Arch3510Fp32UseFp32AddReject)
+{
+    NpuArchManager archManager(NpuArch::DAV_3510);
+    auto uniqueExecutor = CREATE_EXECUTOR();
+    ASSERT_NE(uniqueExecutor.get(), nullptr);
+    auto* executor = uniqueExecutor.get();
+    const aclTensor* mat1 = MakeTensor(executor, {1024, 512}, op::DataType::DT_FLOAT, op::Format::FORMAT_ND);
+    const aclTensor* mat2 = MakeTensor(executor, {512, 1024}, op::DataType::DT_FLOAT, op::Format::FORMAT_ND);
+    ASSERT_NE(mat1, nullptr);
+    ASSERT_NE(mat2, nullptr);
+    gemm_util_whitebox::Ops::NN::MmOpInfo mmOpInfo{};
+
+    EXPECT_FALSE(gemm_util_whitebox::Ops::NN::CheckGemmV3Support(mat1, mat2, mmOpInfo, kCubeMathUseFp32Add));
+}
+
+TEST_F(GemmV3UtilWhiteboxTest, CheckGemmV3Support_Arch3510Fp16UseFp32Add)
+{
+    NpuArchManager archManager(NpuArch::DAV_3510);
+    auto uniqueExecutor = CREATE_EXECUTOR();
+    ASSERT_NE(uniqueExecutor.get(), nullptr);
+    auto* executor = uniqueExecutor.get();
+    const aclTensor* mat1 = MakeTensor(executor, {1024, 512}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
+    const aclTensor* mat2 = MakeTensor(executor, {512, 1024}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
+    ASSERT_NE(mat1, nullptr);
+    ASSERT_NE(mat2, nullptr);
+    gemm_util_whitebox::Ops::NN::MmOpInfo mmOpInfo{};
+
+    EXPECT_TRUE(gemm_util_whitebox::Ops::NN::CheckGemmV3Support(mat1, mat2, mmOpInfo, kCubeMathUseFp32Add));
+}
+
+TEST_F(GemmV3UtilWhiteboxTest, CheckGemmV3Support_Arch3510Bf16UseFp32Add)
+{
+    NpuArchManager archManager(NpuArch::DAV_3510);
+    auto uniqueExecutor = CREATE_EXECUTOR();
+    ASSERT_NE(uniqueExecutor.get(), nullptr);
+    auto* executor = uniqueExecutor.get();
+    const aclTensor* mat1 = MakeTensor(executor, {1024, 512}, op::DataType::DT_BF16, op::Format::FORMAT_ND);
+    const aclTensor* mat2 = MakeTensor(executor, {512, 1024}, op::DataType::DT_BF16, op::Format::FORMAT_ND);
+    ASSERT_NE(mat1, nullptr);
+    ASSERT_NE(mat2, nullptr);
+    gemm_util_whitebox::Ops::NN::MmOpInfo mmOpInfo{};
+
+    EXPECT_TRUE(gemm_util_whitebox::Ops::NN::CheckGemmV3Support(mat1, mat2, mmOpInfo, kCubeMathUseFp32Add));
+}
+
+TEST_F(GemmV3UtilWhiteboxTest, CheckGemmV3Support_Arch3510MixedFp32Bf16UseFp32AddReject)
+{
+    NpuArchManager archManager(NpuArch::DAV_3510);
+    auto uniqueExecutor = CREATE_EXECUTOR();
+    ASSERT_NE(uniqueExecutor.get(), nullptr);
+    auto* executor = uniqueExecutor.get();
+    const aclTensor* mat1 = MakeTensor(executor, {1024, 512}, op::DataType::DT_FLOAT, op::Format::FORMAT_ND);
+    const aclTensor* mat2 = MakeTensor(executor, {512, 1024}, op::DataType::DT_BF16, op::Format::FORMAT_ND);
+    ASSERT_NE(mat1, nullptr);
+    ASSERT_NE(mat2, nullptr);
+    gemm_util_whitebox::Ops::NN::MmOpInfo mmOpInfo{};
+
+    EXPECT_FALSE(gemm_util_whitebox::Ops::NN::CheckGemmV3Support(mat1, mat2, mmOpInfo, kCubeMathUseFp32Add));
+}
+
+TEST_F(GemmV3UtilWhiteboxTest, CheckGemmV3Support_Arch3510MixedFp16Bf16UseFp32AddReject)
+{
+    NpuArchManager archManager(NpuArch::DAV_3510);
+    auto uniqueExecutor = CREATE_EXECUTOR();
+    ASSERT_NE(uniqueExecutor.get(), nullptr);
+    auto* executor = uniqueExecutor.get();
+    const aclTensor* mat1 = MakeTensor(executor, {1024, 512}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
+    const aclTensor* mat2 = MakeTensor(executor, {512, 1024}, op::DataType::DT_BF16, op::Format::FORMAT_ND);
+    ASSERT_NE(mat1, nullptr);
+    ASSERT_NE(mat2, nullptr);
+    gemm_util_whitebox::Ops::NN::MmOpInfo mmOpInfo{};
+
+    EXPECT_FALSE(gemm_util_whitebox::Ops::NN::CheckGemmV3Support(mat1, mat2, mmOpInfo, kCubeMathUseFp32Add));
+}
+
+TEST_F(GemmV3UtilWhiteboxTest, CheckGemmV3Support_Arch3510Fp32UseFp32AddRejectNoOut)
+{
+    NpuArchManager archManager(NpuArch::DAV_3510);
+    auto uniqueExecutor = CREATE_EXECUTOR();
+    ASSERT_NE(uniqueExecutor.get(), nullptr);
+    auto* executor = uniqueExecutor.get();
+    const aclTensor* mat1 = MakeTensor(executor, {1024, 512}, op::DataType::DT_FLOAT, op::Format::FORMAT_ND);
+    const aclTensor* mat2 = MakeTensor(executor, {512, 1024}, op::DataType::DT_FLOAT, op::Format::FORMAT_ND);
+    ASSERT_NE(mat1, nullptr);
+    ASSERT_NE(mat2, nullptr);
+    gemm_util_whitebox::Ops::NN::MmOpInfo mmOpInfo{};
+
+    EXPECT_FALSE(gemm_util_whitebox::Ops::NN::CheckGemmV3Support(mat1, mat2, mmOpInfo, kCubeMathUseFp32Add));
+}
+
+TEST_F(GemmV3UtilWhiteboxTest, CheckGemmV3Support_Arch3510Fp16UseFp32AddNoOut)
+{
+    NpuArchManager archManager(NpuArch::DAV_3510);
+    auto uniqueExecutor = CREATE_EXECUTOR();
+    ASSERT_NE(uniqueExecutor.get(), nullptr);
+    auto* executor = uniqueExecutor.get();
+    const aclTensor* mat1 = MakeTensor(executor, {1024, 512}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
+    const aclTensor* mat2 = MakeTensor(executor, {512, 1024}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
+    ASSERT_NE(mat1, nullptr);
+    ASSERT_NE(mat2, nullptr);
+    gemm_util_whitebox::Ops::NN::MmOpInfo mmOpInfo{};
+
+    EXPECT_TRUE(gemm_util_whitebox::Ops::NN::CheckGemmV3Support(mat1, mat2, mmOpInfo, kCubeMathUseFp32Add));
+}
+
+TEST_F(GemmV3UtilWhiteboxTest, ExecGemmV3Op_RejectFp32UseFp32Add)
+{
+    NpuArchManager archManager(NpuArch::DAV_3510);
+    auto uniqueExecutor = CREATE_EXECUTOR();
+    ASSERT_NE(uniqueExecutor.get(), nullptr);
+    auto* executor = uniqueExecutor.get();
+    const aclTensor* mat1 = MakeTensor(executor, {1024, 512}, op::DataType::DT_FLOAT, op::Format::FORMAT_ND);
+    const aclTensor* mat2 = MakeTensor(executor, {512, 1024}, op::DataType::DT_BF16, op::Format::FORMAT_ND);
+    const aclTensor* c = MakeTensor(executor, {1024, 1024}, op::DataType::DT_FLOAT, op::Format::FORMAT_ND);
+    ASSERT_NE(mat1, nullptr);
+    ASSERT_NE(mat2, nullptr);
+    ASSERT_NE(c, nullptr);
+    gemm_util_whitebox::Ops::NN::MmOpInfo mmOpInfo{};
+    mmOpInfo.ori_info.self_dtype = op::DataType::DT_FLOAT;
+    mmOpInfo.ori_info.mat2_dtype = op::DataType::DT_BF16;
+    mmOpInfo.support_info.self_dtype = op::DataType::DT_FLOAT;
+    mmOpInfo.support_info.mat2_dtype = op::DataType::DT_FLOAT;
+    mmOpInfo.enableForceGrpAccForFp32 = true;
+
+    EXPECT_EQ(gemm_util_whitebox::Ops::NN::ExecGemmV3Op(mat1, mat2, c, mmOpInfo, executor), nullptr);
 }
 
 TEST_F(l2_gemm_test, case_format_not_nd_invalid)

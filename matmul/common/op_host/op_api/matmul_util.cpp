@@ -1727,6 +1727,20 @@ const aclTensor* ExecMmOpWithTrans(const aclTensor* self, const aclTensor* mat2,
     return castOut;
 }
 
+bool IsFp32UseFp32Add(const aclTensor* mat1, const aclTensor* mat2, int8_t cubeMathType)
+{
+    if (mat1 == nullptr || mat2 == nullptr || cubeMathType != USE_FP32_ADD) {
+        return false;
+    }
+    // SetMmSupportDType promotes mixed dtypes (including FP32+FP16/BF16 and FP16+BF16) to FP32;
+    // only same low-precision FP16/BF16 pairs keep their original dtype in GemmV3.
+    auto dtype1 = mat1->GetDataType();
+    auto dtype2 = mat2->GetDataType();
+    bool bothFp16 = dtype1 == DataType::DT_FLOAT16 && dtype2 == DataType::DT_FLOAT16;
+    bool bothBf16 = dtype1 == DataType::DT_BF16 && dtype2 == DataType::DT_BF16;
+    return !bothFp16 && !bothBf16;
+}
+
 bool CheckGemmV3Support(const aclTensor* mat1, const aclTensor* mat2, MmOpInfo& mmOpInfo, int8_t cubeMathType)
 {
     CHECK_RET(mat1 != nullptr, false);
@@ -1761,48 +1775,15 @@ bool CheckGemmV3Support(const aclTensor* mat1, const aclTensor* mat2, MmOpInfo& 
         }
     }
 
+    // 3510 上 FP32（含混合提升）USE_FP32_ADD 高精度模式不走 GemmV3：
+    // GemmV3 只注册 BASIC_ASWT 且不解析 opImplMode，需回退 MatMulV3（opImplMode=0x20 -> FMA/EMU_BF16X9）。
+    if (IsNpuArch3510Series() && IsFp32UseFp32Add(mat1, mat2, cubeMathType)) {
+        OP_LOGI("FP32 + USE_FP32_ADD does not use GemmV3 on arch3510, fallback to MatMulV3 high precision.");
+        return false;
+    }
+
     // 解析当前规格matmulop支持的dtype format能力
     mmOpInfo = GetMatmulOpInfo(mat1, mat2, nullptr, nullptr, cubeMathType, false, false);
-
-    // 当前支持shape范围
-    return CheckShapeSupport(mmOpInfo);
-}
-
-bool CheckGemmV3Support(const aclTensor* mat1, const aclTensor* mat2, const aclTensor* bias, const aclTensor* out,
-                        MmOpInfo& mmOpInfo, int8_t cubeMathType)
-{
-    CHECK_RET(CheckShapeValid(mat1, mat2), false);
-
-    // 空Tensor不由gemmV3处理
-    if (mat1->IsEmpty() || mat2->IsEmpty()) {
-        OP_LOGI("mat1 or mat2 is empty, does not support GemmV3.");
-        return false;
-    }
-
-    if (mat2->GetStorageFormat() == op::Format::FORMAT_FRACTAL_NZ ||
-        mat1->GetStorageFormat() == op::Format::FORMAT_FRACTAL_NZ) {
-        OP_LOGI("mat1 or mat2 StorageFormat is FORMAT_FRACTAL_NZ, does not support GemmV3.");
-        return false;
-    }
-    // 当前支持平台
-    auto npuArch = op::GetCurrentPlatformInfo().GetCurNpuArch();
-    if ((npuArch != NpuArch::DAV_2201) && !IsNpuArch3510Series()) {
-        OP_LOGI("Current npu arch does not support GemmV3.");
-        return false;
-    }
-
-    if (npuArch == NpuArch::DAV_2201) {
-        auto dtype_mat1 = mat1->GetDataType();
-        auto dtype_mat2 = mat2->GetDataType();
-        if (!((dtype_mat1 == DataType::DT_FLOAT16 && dtype_mat2 == DataType::DT_FLOAT16) ||
-              (dtype_mat1 == DataType::DT_BF16 && dtype_mat2 == DataType::DT_BF16))) {
-            return false;
-        }
-    }
-
-    // 解析当前规格matmulop支持的dtype、format能力
-    aclnnStatus result = CreateMatmulOpInfo(mat1, mat2, bias, out, cubeMathType, mmOpInfo, false, false);
-    CHECK_RET(result == ACLNN_SUCCESS, false);
 
     // 当前支持shape范围
     return CheckShapeSupport(mmOpInfo);
@@ -1811,6 +1792,13 @@ bool CheckGemmV3Support(const aclTensor* mat1, const aclTensor* mat2, const aclT
 const aclTensor* ExecGemmV3Op(const aclTensor* self, const aclTensor* mat2, const aclTensor* c, MmOpInfo& mmOpInfo,
                               aclOpExecutor* executor)
 {
+    // 兜底：3510 上 FP32 + USE_FP32_ADD 不应到达 GemmV3（正常已由 CheckGemmV3Support 拦截）；
+    if (IsNpuArch3510Series() && mmOpInfo.enableForceGrpAccForFp32 &&
+        mmOpInfo.support_info.self_dtype == DataType::DT_FLOAT &&
+        mmOpInfo.support_info.mat2_dtype == DataType::DT_FLOAT) {
+        OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "FP32 + USE_FP32_ADD is not supported by GemmV3 on arch3510.");
+        return nullptr;
+    }
     OP_LOGD("Format of self origin is [%s].", op::ToString(self->GetStorageShape()).GetString());
     OP_LOGD("Format of mat2 origin is [%s].", op::ToString(mat2->GetStorageShape()).GetString());
     // gemmv3只处理ND格式，reformat全部转成ND

@@ -107,6 +107,8 @@ bool CheckWeightNzViewStrideValid(const aclTensor* mat2);
 
 bool CheckGemmV3Support(const aclTensor* mat1, const aclTensor* mat2, MmOpInfo& mmOpInfo, int8_t cubeMathType);
 
+bool IsFp32UseFp32Add(const aclTensor* mat1, const aclTensor* mat2, int8_t cubeMathType);
+
 bool NeedEnableFp32Output(op::DataType selfDtype, op::DataType mat2Dtype, op::DataType outputDtype, int8_t cubeMathType,
                           const aclTensor* bias = nullptr, bool isFusion = false);
 
@@ -200,9 +202,6 @@ op::FVector<int64_t> GetShape(const aclTensor* tensor);
 const aclTensor* MatmulCommonProcess(const aclTensor* self, const aclTensor* mat2, const aclTensor* bias,
                                      const aclTensor* out, const int8_t cubeMathType, MmOpInfo& mmOpInfo,
                                      aclOpExecutor* executor, bool transposeX2, bool isFusion = false);
-
-bool CheckGemmV3Support(const aclTensor* mat1, const aclTensor* mat2, const aclTensor* bias, const aclTensor* out,
-                        MmOpInfo& mmOpInfo, int8_t cubeMathType);
 
 // strategy =============================================================================================
 
