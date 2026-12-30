@@ -17,7 +17,8 @@
 example 判定：仅扫描暴露aclnn接口的算子（op_api目录存在aclnn_*文件，或CMakeLists声明
 ACLNNTYPE aclnn/aclnn_inner）；examples 目录不存在，目录内（含子目录）无任何源码文件，
 或仅有 arch35 一个子目录且def文件声明支持ascend910b/ascend910_93（纯950等非910芯片算子不统计）。
-ut 判定：tests/ut 目录不存在，或目录内除 CMakeLists.txt 外无任何文件。
+ut 判定：tests/ut 目录不存在，或目录内无有效测试源码；纯DSL算子
+（op_dsl目录存在且无op_kernel，kernel为python DSL实现）不要求ut。
 检测结果按类别汇总写入 build/check_examples_ut.csv，
 列为: 算子路径, 算子名, OPTYPE(def文件中OP_ADD声明的值), 类别。
 指定pr_filelist时（-p参数或首个位置参数为文件），仅检查pr涉及的算子，
@@ -141,6 +142,17 @@ def has_aclnn_entry(op_path: str) -> bool:
     return False
 
 
+def is_dsl_only_op(op_path: str) -> bool:
+    """判断是否为纯DSL算子：op_dsl目录存在且无op_kernel。
+
+    kernel为python DSL实现，无C++ kernel/tiling源码，不适用ut.cmake收集
+    test_*.cpp的UT口径（tests/ut不作为该类算子的门禁要求）。
+    """
+    return os.path.isdir(os.path.join(op_path, "op_dsl")) and not os.path.isdir(
+        os.path.join(op_path, "op_kernel")
+    )
+
+
 def check_op(op_path: str) -> Optional[OpIssue]:
     """检查单个算子，无问题返回 None。"""
     missing_examples = False
@@ -158,7 +170,8 @@ def check_op(op_path: str) -> Optional[OpIssue]:
                 and def_supports_910(op_path)
             )
 
-    missing_ut = True
+    # 纯DSL算子不要求tests/ut；已创建tests/ut目录的仍检查内容有效性（空目录视为无效）
+    missing_ut = not is_dsl_only_op(op_path)
     ut_dir = os.path.join(op_path, "tests", "ut")
     if os.path.isdir(ut_dir):
         missing_ut = not has_ut_content(ut_dir)
