@@ -28,15 +28,15 @@ get_lcov_version() {
 version_ge() {
   local v1="$1"
   local v2="$2"
-  
+
   local v1_major v1_minor v2_major v2_minor
   v1_major=$(echo "$v1" | cut -d. -f1)
   v1_minor=$(echo "$v1" | cut -d. -f2)
   v2_major=$(echo "$v2" | cut -d. -f1)
   v2_minor=$(echo "$v2" | cut -d. -f2)
-  
+
   logging "Comparing versions: v1=$v1 (major=$v1_major, minor=$v1_minor) vs v2=$v2 (major=$v2_major, minor=$v2_minor)"
-  
+
   if [[ $v1_major -gt $v2_major ]]; then
     logging "Result: v1 > v2 (major comparison)"
     return 0
@@ -53,9 +53,9 @@ build_ignore_errors_remove() {
   local base_errors="inconsistent"
   local version
   version=$(get_lcov_version)
-  
+
   if [[ -n "$version" ]] && version_ge "$version" "2.0"; then
-    echo "empty,mismatch,unused,negative,source, $base_errors"
+    echo "empty,mismatch,unused,negative,source,$base_errors"
   else
     echo "$base_errors"
   fi
@@ -101,8 +101,8 @@ generate_coverage() {
   fi
   local _ignore_errors_remove
   _ignore_errors_remove=$(build_ignore_errors_remove)
-  lcov --ignore-errors ${_ignore_errors_remove} -r "${_coverage_file}" "${ASCEND_PARENT_PATH}/*" -o "${_coverage_file}"
- 	
+  lcov --ignore-errors "${_ignore_errors_remove}" -r "${_coverage_file}" "${ASCEND_PARENT_PATH}/*" -o "${_coverage_file}"
+
   logging "generated coverage file ${_coverage_file}"
 }
 
@@ -125,13 +125,13 @@ filter_coverage() {
   local _ignore_errors_remove
   _ignore_errors_remove=$(build_ignore_errors_remove)
 
-  lcov --remove "${_coverage_file}" '${ASCEND_PARENT_PATH}/*'\
+  lcov --remove "${_coverage_file}" "${ASCEND_PARENT_PATH}/*" \
                                     '/usr/include/*'          \
                                     '*/third_party/*' \
                                     '*/opensource/*' \
                                     '*/common/*'    \
                                     '*/ops-nn-dev/tests/*'  \
-                                    '*/ops-nn-dev/*/*/tests/*' -o "${_filtered_file}" --ignore-errors ${_ignore_errors_remove}
+                                    '*/ops-nn-dev/*/*/tests/*' -o "${_filtered_file}" --ignore-errors "${_ignore_errors_remove}"
 }
 
 # generate html report
@@ -166,11 +166,11 @@ _src="$1"
 _cov_file="$2"
 _out="$3"
 
-ASCEND_PARENT_PATH=$(dirname "${ASCEND_HOME_PATH}")
-if [[ -z "${ASCEND_PARENT_PATH}" ]]; then
+if [[ -z "${ASCEND_HOME_PATH:-}" ]]; then
   logging "ASCEND_HOME_PATH is not set"
   exit 1
 fi
+ASCEND_PARENT_PATH=$(dirname "${ASCEND_HOME_PATH}")
 
 # 检查目录是否存在且有覆盖率数据
 if [ -d "${_src}" ] && [ -n "$(find "${_src}" -name "*.gcda" -print -quit 2>/dev/null)" ]; then
