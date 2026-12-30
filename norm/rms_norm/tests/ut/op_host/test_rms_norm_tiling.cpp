@@ -2856,3 +2856,128 @@ TEST_F(RmsNormTiling, rms_norm_tiling_ub_insufficient)
                   "Available UB=1024 bytes does not exceed fixed buffer requirement=2560 bytes"),
               std::string::npos);
 }
+
+namespace {
+const std::array<std::pair<const char*, const char*>, 2> KIRIN_RMS_PLATFORMS = {
+    {{"KirinX90", "3003"}, {"Kirin9030", "3113"}}};
+
+struct LegacySplitPacket {
+    uint64_t numRow, numCol, numColAlign, blockFactor;
+    uint32_t rowFactor, ubFactor, reduceMask, leftNum, lastReduceMask, lastLeftNum, rstdSize;
+    uint32_t ubLoop, colBufferLength, multiNNum, isNddma;
+    float epsilon, avgFactor;
+};
+
+TilingResult RunKirinShapeTiling(const std::pair<const char*, const char*>& platform, int64_t a, int64_t r,
+                                 const char* opType = "RmsNorm", const gert::StorageShape* rstdOverride = nullptr,
+                                 float epsilon = 1e-6f)
+{
+    gert::StorageShape rstd = rstdOverride == nullptr ? gert::StorageShape{{a, 1}, {a, 1}} : *rstdOverride;
+    return RunShapeTiling({{a, r}, {a, r}}, {{r}, {r}}, rstd, ge::DT_FLOAT16, ge::DT_FLOAT16, 0, opType, 64, 253952,
+                          platform.first, platform.second, epsilon);
+}
+} // namespace
+
+TEST(RmsNormKirinTiling, KirinFullLoadAndSplitTiling)
+{
+    for (const auto& platform : KIRIN_RMS_PLATFORMS) {
+        SCOPED_TRACE(platform.first);
+        auto full = RunKirinShapeTiling(platform, 2, 4096);
+        ASSERT_EQ(full.status, ge::GRAPH_SUCCESS);
+        EXPECT_EQ(full.key, optiling::RMSNORM_REGBASE_NORMAL);
+        EXPECT_EQ(full.blockDim, 2U);
+        EXPECT_EQ(full.workspaceCount, 1U);
+        EXPECT_EQ(full.workspace, 0U);
+        auto fullData = Decode<FullLoadPacket>(full);
+        EXPECT_EQ(fullData.numRow, 2U);
+        EXPECT_EQ(fullData.numCol, 4096U);
+        EXPECT_EQ(fullData.numColAlign, 4096U);
+        EXPECT_EQ(fullData.blockFactor, 1U);
+        EXPECT_EQ(fullData.foldPoint, 2048U);
+        EXPECT_EQ(fullData.ubFactor, 1U);
+        EXPECT_FLOAT_EQ(fullData.epsilon, 1e-6f);
+        EXPECT_FLOAT_EQ(fullData.avgFactor, 1.0f / 4096.0f);
+        EXPECT_EQ(fullData.lastBlockFactor, 1U);
+
+        auto split = RunKirinShapeTiling(platform, 1, 20000);
+        ASSERT_EQ(split.status, ge::GRAPH_SUCCESS);
+        EXPECT_EQ(split.key, optiling::RMSNORM_REGBASE_SPLIT);
+        EXPECT_NE(split.key, optiling::RMSNORM_REGBASE_TRANSPOSE);
+        EXPECT_NE(split.key, optiling::RMSNORM_REGBASE_SPLIT_AR);
+        EXPECT_NE(split.key, optiling::RMSNORM_REGBASE_REDUCE_EMPTY);
+        EXPECT_EQ(split.blockDim, 1U);
+        EXPECT_EQ(split.workspaceCount, 1U);
+        EXPECT_EQ(split.workspace, 0U);
+        auto splitData = Decode<LegacySplitPacket>(split);
+        EXPECT_EQ(splitData.numRow, 1U);
+        EXPECT_EQ(splitData.numCol, 20000U);
+        EXPECT_EQ(splitData.numColAlign, 20224U);
+        EXPECT_EQ(splitData.blockFactor, 1U);
+        EXPECT_EQ(splitData.rowFactor, 64U);
+        EXPECT_EQ(splitData.ubFactor, 8192U);
+        EXPECT_EQ(splitData.ubLoop, 2U);
+        EXPECT_EQ(splitData.colBufferLength, 8192U);
+        EXPECT_EQ(splitData.multiNNum, 0U);
+        EXPECT_EQ(splitData.isNddma, 0U);
+        EXPECT_FLOAT_EQ(splitData.epsilon, 1e-6f);
+    }
+}
+
+TEST(RmsNormKirinTiling, KirinSkipsRegbaseOnlyTemplates)
+{
+    for (const auto& platform : KIRIN_RMS_PLATFORMS) {
+        SCOPED_TRACE(platform.first);
+        auto result = RunKirinShapeTiling(platform, 1024, 64);
+        ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+        EXPECT_EQ(result.key, optiling::RMSNORM_REGBASE_NORMAL);
+        EXPECT_NE(result.key, optiling::RMSNORM_REGBASE_TRANSPOSE);
+        EXPECT_NE(result.key, optiling::RMSNORM_REGBASE_SPLIT_AR);
+        EXPECT_EQ(result.blockDim, 64U);
+        auto data = Decode<FullLoadPacket>(result);
+        EXPECT_EQ(data.numRow, 1024U);
+        EXPECT_EQ(data.numCol, 64U);
+        EXPECT_EQ(data.numColAlign, 64U);
+        EXPECT_EQ(data.blockFactor, 16U);
+        EXPECT_EQ(data.foldPoint, 32U);
+        EXPECT_EQ(data.ubFactor, 16U);
+        EXPECT_EQ(data.lastBlockFactor, 16U);
+    }
+}
+
+TEST(RmsNormKirinTiling, KirinGemmaRmsNormAndValidation)
+{
+    for (const auto& platform : KIRIN_RMS_PLATFORMS) {
+        SCOPED_TRACE(platform.first);
+        auto gemma = RunKirinShapeTiling(platform, 2, 4096, "GemmaRmsNorm");
+        ASSERT_EQ(gemma.status, ge::GRAPH_SUCCESS);
+        EXPECT_EQ(gemma.key, optiling::RMSNORM_REGBASE_NORMAL);
+        EXPECT_EQ(gemma.blockDim, 2U);
+        EXPECT_EQ(gemma.workspaceCount, 0U);
+        auto gemmaData = Decode<FullLoadPacket>(gemma);
+        EXPECT_EQ(gemmaData.numRow, 2U);
+        EXPECT_EQ(gemmaData.numCol, 4096U);
+        EXPECT_EQ(gemmaData.blockFactor, 1U);
+        EXPECT_EQ(gemmaData.ubFactor, 1U);
+
+        gert::StorageShape smallRstd{{1, 1}, {1, 1}};
+        auto badGemmaRstd = RunKirinShapeTiling(platform, 2, 4096, "GemmaRmsNorm", &smallRstd);
+        EXPECT_EQ(badGemmaRstd.status, ge::GRAPH_FAILED);
+
+        auto negativeEpsRms = RunKirinShapeTiling(platform, 2, 4096, "RmsNorm", nullptr, -1.0f);
+        EXPECT_EQ(negativeEpsRms.status, ge::GRAPH_FAILED);
+        auto negativeEpsGemma = RunKirinShapeTiling(platform, 2, 4096, "GemmaRmsNorm", nullptr, -0.5f);
+        EXPECT_EQ(negativeEpsGemma.status, ge::GRAPH_FAILED);
+
+        auto emptyInput = RunShapeTiling({{0, 128}, {0, 128}}, {{128}, {128}}, {{0, 1}, {0, 1}}, ge::DT_FLOAT16,
+                                         ge::DT_FLOAT16, 0, "RmsNorm", 64, 253952, platform.first, platform.second);
+        EXPECT_EQ(emptyInput.status, ge::GRAPH_FAILED);
+        auto emptyInputGemma = RunShapeTiling({{0, 128}, {0, 128}}, {{128}, {128}}, {{0, 1}, {0, 1}}, ge::DT_FLOAT16,
+                                              ge::DT_FLOAT16, 0, "GemmaRmsNorm", 64, 253952, platform.first,
+                                              platform.second);
+        EXPECT_EQ(emptyInputGemma.status, ge::GRAPH_FAILED);
+
+        gert::StorageShape badRstd{{2, 2}, {2, 2}};
+        auto invalidRstd = RunKirinShapeTiling(platform, 2, 4096, "RmsNorm", &badRstd);
+        EXPECT_EQ(invalidRstd.status, ge::GRAPH_FAILED);
+    }
+}

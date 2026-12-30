@@ -35,7 +35,6 @@ const static int64_t SIMD_B16_THRES = 360;
 const static int64_t SIMD_B32_THRES = 620;
 const static int64_t BUFFER_NUM = 2;
 const static int64_t INDICES_SIZE = 8192;
-constexpr int32_t DCACHE_SIZE = 128 * 1024;
 #ifdef DAVID_FPGA
 const static int64_t SMALL_CASE_THREAD_NUM = 64;
 #else
@@ -944,16 +943,6 @@ ge::graphStatus Gatherv2TilingBase::PostTiling()
                 return ge::GRAPH_FAILED);
     tilingData->SaveToBuffer(rawTilingData->GetData(), capacity);
     rawTilingData->SetDataSize(dataSize);
-
-    if (tilingMode_ == TILING_SIMT || tilingMode_ == TILING_SIMT_TWO_DIM || tilingMode_ == TILING_AFTER_GDIM) {
-        const auto dcacheSize = tilingMode_ == TILING_AFTER_GDIM ? DCACHE : DCACHE_SIZE;
-        OP_CHECK_IF(ubSize_ <= dcacheSize,
-                    OP_LOGE(context_, "GatherV2: UB capacity %ld bytes must exceed the %d-byte cache reservation.",
-                            ubSize_, dcacheSize),
-                    return ge::GRAPH_FAILED);
-        const auto localMemorySize = static_cast<uint32_t>(ubSize_ - dcacheSize);
-        context_->SetLocalMemorySize(localMemorySize);
-    }
     return ge::GRAPH_SUCCESS;
 }
 
