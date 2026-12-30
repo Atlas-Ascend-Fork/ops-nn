@@ -75,7 +75,7 @@ def gemm_syrk_golden(
         torch.float32 if a_np.dtype in (numpy.float16, ml_bfloat16) else torch.float64
     )
     if op_impl_mode == 64 and a_np.dtype == numpy.float32:
-        a_np = _util.round_hf32_3510(a_np)
+        a_np = _util.hf32_truncate_np(a_np)
     a_t = _np_to_torch(a_np).to(compute_dtype)
     c_t = _np_to_torch(c).to(compute_dtype)
     aat = alpha * _matmul_syrk(a_t, transpose_x)

@@ -57,7 +57,7 @@ def _apply_cube_type(a, cube_math_type):
     if cube_math_type == _CUBE_MATH_USE_FP16:
         return a.to(torch.float16)
     if cube_math_type in (_CUBE_MATH_FP32_DOWN, _CUBE_MATH_USE_HF32):
-        a_np = _util.round_hf32_3510(a.contiguous().numpy())
+        a_np = _util.hf32_truncate_np(a.contiguous().numpy())
         return torch.from_numpy(a_np)
     return a
 
