@@ -16,42 +16,62 @@
  * - Su Tonghua <@sutonghua>
  */
 
-/*!
- * \file softmax_v2.cpp
- * \brief
- */
+#include <initializer_list>
 #include "register/op_def_registry.h"
 
 namespace ops {
+namespace {
+template <typename Config>
+void SetTensorTypes(Config& config, std::initializer_list<ge::DataType> inputs,
+                    std::initializer_list<ge::DataType> outputs, std::initializer_list<ge::Format> formats)
+{
+    config.Input("x").ParamType(REQUIRED).DataType(inputs).Format(formats).UnknownShapeFormat(formats).AutoContiguous();
+    config.Output("y")
+        .ParamType(REQUIRED)
+        .DataType(outputs)
+        .Format(formats)
+        .UnknownShapeFormat(formats)
+        .AutoContiguous();
+}
+
+void SetCoreFlags(OpAICoreConfig& config)
+{
+    config.DynamicCompileStaticFlag(true)
+        .DynamicFormatFlag(false)
+        .DynamicRankSupportFlag(true)
+        .DynamicShapeSupportFlag(true)
+        .NeedCheckSupportFlag(false)
+        .PrecisionReduceFlag(true);
+}
+} // namespace
+
 class SoftmaxV2 : public OpDef {
 public:
     explicit SoftmaxV2(const char* name) : OpDef(name)
     {
-        this->Input("x")                                        // 输入x定义
-            .ParamType(REQUIRED)                                // 必选输入
-            .DataType({ge::DT_FLOAT, ge::DT_FLOAT16})           // 支持数据类型
-            .Format({ge::FORMAT_ND, ge::FORMAT_ND})             // 支持format格式
-            .UnknownShapeFormat({ge::FORMAT_ND, ge::FORMAT_ND}) // 未确定大小shape对应format格式
-            .AutoContiguous();                                  // 内存自动连续化
-        this->Output("y")                                       // 输出y定义
-            .ParamType(REQUIRED)
-            .DataType({ge::DT_FLOAT, ge::DT_FLOAT16})
-            .Format({ge::FORMAT_ND, ge::FORMAT_ND})
-            .UnknownShapeFormat({ge::FORMAT_ND, ge::FORMAT_ND})
-            .AutoContiguous();
+        // The public schema includes DOUBLE. Only register executable AI Core pairs below.
+        SetTensorTypes(*this, {ge::DT_FLOAT, ge::DT_FLOAT16, ge::DT_BF16, ge::DT_DOUBLE, ge::DT_FLOAT16},
+                       {ge::DT_FLOAT, ge::DT_FLOAT16, ge::DT_BF16, ge::DT_DOUBLE, ge::DT_FLOAT},
+                       {ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND});
 
+        // Keep the first two positions compatible with the aclnnSoftmax launcher.
+        this->Attr("axes").AttrType(OPTIONAL).ListInt({-1});
+        this->Attr("half_to_float").AttrType(OPTIONAL).Bool(false);
         this->Attr("dim").AttrType(OPTIONAL).Int();
 
-        OpAICoreConfig aicoreConfig;
-        aicoreConfig.DynamicCompileStaticFlag(true)
-            .DynamicFormatFlag(false)
-            .DynamicRankSupportFlag(true)
-            .DynamicShapeSupportFlag(true)
-            .NeedCheckSupportFlag(false)
-            .PrecisionReduceFlag(true)
-            .ExtendCfgInfo("opFile.value", "softmax_v2");     // 这里制定的值会对应到kernel入口文件名.cpp
-        this->AICore().AddConfig("ascend910b", aicoreConfig); // 其他的soc版本补充部分配置项
+        OpAICoreConfig cfg910b;
+        SetTensorTypes(cfg910b, {ge::DT_FLOAT, ge::DT_FLOAT16}, {ge::DT_FLOAT, ge::DT_FLOAT16},
+                       {ge::FORMAT_ND, ge::FORMAT_ND});
+        SetCoreFlags(cfg910b);
+        this->AICore().AddConfig("ascend910b", cfg910b);
+
+        OpAICoreConfig cfg950;
+        SetTensorTypes(cfg950, {ge::DT_FLOAT, ge::DT_FLOAT16, ge::DT_BF16, ge::DT_FLOAT16},
+                       {ge::DT_FLOAT, ge::DT_FLOAT16, ge::DT_BF16, ge::DT_FLOAT},
+                       {ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND});
+        SetCoreFlags(cfg950);
+        this->AICore().AddConfig("ascend950", cfg950);
     }
 };
-OP_ADD(SoftmaxV2); // 添加算子信息库
+OP_ADD(SoftmaxV2);
 } // namespace ops

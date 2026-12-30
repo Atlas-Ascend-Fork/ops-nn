@@ -11,6 +11,8 @@
 #include <gtest/gtest.h>
 
 #include "infershape_case_executor.h"
+#include "kernel_run_context_facker.h"
+#include "register/op_impl_registry.h"
 
 class Softmaxv2Infershape : public testing::Test {
 protected:
@@ -27,7 +29,8 @@ TEST_F(Softmaxv2Infershape, softmaxv2_infershape_test_float)
                                                       },
                                                       {
                                                           {{{32, 4, 4, 4}, {32, 4, 4, 4}}, ge::DT_FLOAT, ge::FORMAT_ND},
-                                                      });
+                                                      },
+                                                      {{"dim", Ops::NN::AnyValue::CreateFrom<int64_t>(1)}});
     std::vector<std::vector<int64_t>> expectOutputShape = {
         {32, 4, 4, 4},
     };
@@ -47,4 +50,22 @@ TEST_F(Softmaxv2Infershape, softmaxv2_infershape_test_float16)
         {8, 256},
     };
     ExecuteTestCase(infershapeContextPara, ge::GRAPH_SUCCESS, expectOutputShape);
+}
+
+TEST_F(Softmaxv2Infershape, softmaxv2_infershape_axes_rank_one)
+{
+    gert::InfershapeContextPara params("SoftmaxV2", {{{{137}, {137}}, ge::DT_BF16, ge::FORMAT_ND}},
+                                       {{{{}, {}}, ge::DT_BF16, ge::FORMAT_ND}},
+                                       {{"axes", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({-1})}});
+    ExecuteTestCase(params, ge::GRAPH_SUCCESS, {{137}});
+}
+
+TEST_F(Softmaxv2Infershape, softmaxv2_infershape_axes_rank_eight)
+{
+    gert::StorageShape input = {{1, 2, 3, 4, 5, 6, 7, 8}, {1, 2, 3, 4, 5, 6, 7, 8}};
+    gert::InfershapeContextPara params("SoftmaxV2", {{input, ge::DT_FLOAT16, ge::FORMAT_ND}},
+                                       {{{{}, {}}, ge::DT_FLOAT, ge::FORMAT_ND}},
+                                       {{"axes", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({-2})},
+                                        {"half_to_float", Ops::NN::AnyValue::CreateFrom<bool>(true)}});
+    ExecuteTestCase(params, ge::GRAPH_SUCCESS, {{1, 2, 3, 4, 5, 6, 7, 8}});
 }

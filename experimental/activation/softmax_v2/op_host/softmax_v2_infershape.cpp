@@ -17,7 +17,7 @@
  */
 
 /*!
- * \file softmax_v2_infer.cpp
+ * \file softmax_v2_infershape.cpp
  * \brief
  */
 #include "register/op_impl_registry.h"
@@ -32,11 +32,10 @@ static ge::graphStatus InferShapeSoftmaxV2(gert::InferShapeContext* context)
 {
     OP_LOGD(context->GetNodeName(), "Begin to do InferShapeSoftmaxV2");
 
-    // get input shapes
+    // Both dim and axes preserve every input dimension. Tiling validates the reduction axis.
     const gert::Shape* xShape = context->GetInputShape(IDX_0);
     OP_CHECK_NULL_WITH_CONTEXT(context, xShape);
 
-    // get output shapes
     gert::Shape* yShape = context->GetOutputShape(IDX_0);
     OP_CHECK_NULL_WITH_CONTEXT(context, yShape);
 

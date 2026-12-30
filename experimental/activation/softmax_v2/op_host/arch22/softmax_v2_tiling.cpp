@@ -21,16 +21,18 @@
  * \brief
  */
 
+#include <algorithm>
+#include <limits>
+#include <set>
 #include "log/log.h"
-#include "util/math_util.h"
-#include "op_host/tiling_util.h"
-#include "op_host/tiling_templates_registry.h"
-#include "../op_kernel/softmax_v2_tiling_data.h"
-#include "../op_kernel/softmax_v2_tiling_key.h"
+#include "register/op_impl_registry.h"
+#include "securec.h"
+#include "tiling/platform/platform_ascendc.h"
+#include "../../op_kernel/softmax_v2_tiling_data.h"
+#include "../../op_kernel/softmax_v2_tiling_key.h"
 
 namespace optiling {
 
-using namespace Ops::NN::OpTiling;
 const uint32_t BLOCK_SIZE = 32;
 const uint32_t BUFFER_NUM = 2;
 const uint32_t BLOCK_DIM = 8;
@@ -85,18 +87,65 @@ static ge::graphStatus GetShapeAttrsInfo(gert::TilingContext* context, int64_t& 
     return ge::GRAPH_SUCCESS;
 }
 
-static ge::graphStatus GetWorkspaceSize(gert::TilingContext* context)
+static ge::graphStatus GetWorkspaceSize(gert::TilingContext* context, uint64_t sumspace, uint32_t typeSize)
 {
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(context->GetPlatformInfo());
-    uint32_t sysWorkspaceSize = ascendcPlatform.GetLibApiWorkSpaceSize();
+    const uint64_t sysWorkspaceSize = ascendcPlatform.GetLibApiWorkSpaceSize();
     size_t* currentWorkspace = context->GetWorkspaceSizes(1);
     OP_CHECK_NULL_WITH_CONTEXT(context, currentWorkspace);
-    currentWorkspace[0] = WS_SYS_SIZE + sysWorkspaceSize;
+    constexpr uint64_t WORKSPACE_ARRAYS = 2;
+    OP_CHECK_IF(typeSize == 0 || sumspace > std::numeric_limits<uint64_t>::max() / typeSize,
+                OP_LOGE(context, "reduction workspace size overflows"), return ge::GRAPH_FAILED);
+    const uint64_t arrayBytes = sumspace * typeSize;
+    OP_CHECK_IF(arrayBytes > std::numeric_limits<uint64_t>::max() / WORKSPACE_ARRAYS,
+                OP_LOGE(context, "reduction workspace size overflows"), return ge::GRAPH_FAILED);
+    const uint64_t operatorWorkspace = std::max<uint64_t>(WS_SYS_SIZE, WORKSPACE_ARRAYS * arrayBytes);
+    OP_CHECK_IF(operatorWorkspace > std::numeric_limits<uint64_t>::max() - sysWorkspaceSize,
+                OP_LOGE(context, "workspace size overflows"), return ge::GRAPH_FAILED);
+    const uint64_t workspaceSize = operatorWorkspace + sysWorkspaceSize;
+    OP_CHECK_IF(workspaceSize > std::numeric_limits<size_t>::max(),
+                OP_LOGE(context, "workspace size does not fit platform size"), return ge::GRAPH_FAILED);
+    currentWorkspace[0] = static_cast<size_t>(workspaceSize);
+    return ge::GRAPH_SUCCESS;
+}
+
+static ge::graphStatus GetReductionDim(gert::TilingContext* context, int32_t rank, int64_t& dim)
+{
+    // Legacy descriptors contain only dim. The shared schema appends it after axes and half_to_float.
+    constexpr size_t DIM_INDEX = 2;
+    const auto* attrs = context->GetAttrs();
+    if (attrs == nullptr || attrs->GetAttrNum() == 0) {
+        return ge::GRAPH_SUCCESS;
+    }
+    const size_t count = attrs->GetAttrNum();
+    if (count == 1) {
+        const auto* legacyDim = attrs->GetInt(0);
+        if (legacyDim != nullptr) {
+            dim = *legacyDim;
+        }
+        return ge::GRAPH_SUCCESS;
+    }
+
+    const auto* promote = attrs->GetBool(1);
+    OP_CHECK_IF(promote != nullptr && *promote, OP_LOGE(context, "910B does not support half_to_float"),
+                return ge::GRAPH_FAILED);
+    const auto* explicitDim = count > DIM_INDEX ? attrs->GetInt(DIM_INDEX) : nullptr;
+    if (explicitDim != nullptr) {
+        dim = *explicitDim;
+    } else {
+        // aclnnSoftmax passes a one-element axes list. Only this form permits negative axes.
+        const auto* axes = attrs->GetListInt(0);
+        OP_CHECK_IF(axes != nullptr && axes->GetSize() > 1, OP_LOGE(context, "910B requires a single axis"),
+                    return ge::GRAPH_FAILED);
+        if (axes != nullptr && axes->GetSize() == 1) {
+            const int64_t axis = axes->GetData()[0];
+            dim = axis < 0 ? axis + rank : axis;
+        }
+    }
     return ge::GRAPH_SUCCESS;
 }
 
 // tiling 分发入口
-// 可直接替换你的 SoftmaxV2TilingFunc 内部实现（保留函数签名）
 static ge::graphStatus SoftmaxV2TilingFunc(gert::TilingContext* context)
 {
     uint64_t ubSize = 0;
@@ -107,9 +156,6 @@ static ge::graphStatus SoftmaxV2TilingFunc(gert::TilingContext* context)
                 OP_LOGE(context, "GetShapeAttrsInfo error"), return ge::GRAPH_FAILED);
     OP_CHECK_IF(GetPlatformInfo(context, ubSize, coreNum) != ge::GRAPH_SUCCESS,
                 OP_LOGE(context, "GetPlatformInfo error"), return ge::GRAPH_FAILED);
-
-    OP_CHECK_IF(GetWorkspaceSize(context) != ge::GRAPH_SUCCESS, OP_LOGE(context, "GetWorkspaceSize error"),
-                return ge::GRAPH_FAILED);
 
     SoftmaxV2TilingData* tiling = context->GetTilingData<SoftmaxV2TilingData>();
     OP_CHECK_NULL_WITH_CONTEXT(context, tiling);
@@ -123,14 +169,6 @@ static ge::graphStatus SoftmaxV2TilingFunc(gert::TilingContext* context)
     auto xDesc = context->GetInputDesc(0);
     OP_CHECK_NULL_WITH_CONTEXT(context, xDesc);
     const auto inputDataType = xDesc->GetDataType();
-    auto attrs = context->GetAttrs();
-    int64_t dimAttr = DEFAULT_SOFTMAX_DIM; // 默认值
-    if (attrs) {
-        const int64_t* attrA = attrs->GetInt(0);
-        if (attrA != nullptr) {
-            dimAttr = *attrA;
-        }
-    }
     uint32_t typeSize = sizeof(float);
     switch (inputDataType) {
         case ge::DT_FLOAT16:
@@ -155,13 +193,16 @@ static ge::graphStatus SoftmaxV2TilingFunc(gert::TilingContext* context)
     OP_CHECK_IF(dimNum < 1 || dimNum > MAX_SOFTMAX_RANK,
                 OP_LOGE_FOR_INVALID_SHAPEDIM(context->GetNodeName(), "x", std::to_string(dimNum), rankRange.c_str()),
                 return ge::GRAPH_FAILED);
+    int64_t dimAttr = DEFAULT_SOFTMAX_DIM;
+    if (GetReductionDim(context, dimNum, dimAttr) != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
     OP_CHECK_IF(dimAttr < 0 || dimAttr >= dimNum,
                 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "dim", std::to_string(dimAttr),
                                                       "must be in [0, rank-1]"),
                 return ge::GRAPH_FAILED);
     const int32_t dim = static_cast<int32_t>(dimAttr);
-    int dimarr[dimNum] = {};
-    // 八维存储
+    int dimarr[MAX_SOFTMAX_RANK] = {};
     for (int i = 0; i < dimNum; i++) {
         const int64_t dimValue = xShape.GetDim(i);
         OP_CHECK_IF(dimValue <= 0 || dimValue > MAX_TILING_DIM,
@@ -180,20 +221,40 @@ static ge::graphStatus SoftmaxV2TilingFunc(gert::TilingContext* context)
     uint32_t sumspace = totalLengthx / static_cast<uint32_t>(dimarr[dim]);
     uint32_t sumspacerows = sumspace / static_cast<uint32_t>(dimarr[dimNum - 1]);
 
-    // 核间划分
-    uint32_t big_core_num = rows % BLOCK_DIM;
-    uint32_t small_core_num = BLOCK_DIM - big_core_num;
-    uint32_t small_tile_length = rows / BLOCK_DIM;   // 小核分到的行数
-    uint32_t big_tile_length = rows / BLOCK_DIM + 1; // 大核分到的行数
+    OP_CHECK_IF(GetWorkspaceSize(context, sumspace, typeSize) != ge::GRAPH_SUCCESS,
+                OP_LOGE(context, "GetWorkspaceSize error"), return ge::GRAPH_FAILED);
+
+    // A non-last-axis reduction is represented by a contiguous outer slice
+    // containing the reduction axis and all following dimensions. Keep every
+    // complete outer slice on one core so the upstream 910B kernel's workspace
+    // writes have exclusive ownership. Choose a divisor of the outer-slice
+    // count so the existing launcher-compatible partition remains exact.
+    uint32_t launchBlockNum = BLOCK_DIM;
+    if (dim != dimNum - 1) {
+        uint32_t outerSlices = 1;
+        for (int i = 0; i < dim; ++i) {
+            outerSlices *= static_cast<uint32_t>(dimarr[i]);
+        }
+        launchBlockNum = std::min<uint32_t>(BLOCK_DIM, outerSlices);
+        while (launchBlockNum > 1 && outerSlices % launchBlockNum != 0) {
+            --launchBlockNum;
+        }
+    }
+    uint32_t big_core_num = rows % launchBlockNum;
+    uint32_t small_core_num = launchBlockNum - big_core_num;
+    uint32_t small_tile_length = rows / launchBlockNum;   // 小核分到的行数
+    uint32_t big_tile_length = rows / launchBlockNum + 1; // 大核分到的行数
 
     // 核内划分
     int64_t core_tile_x1 = 1; // 对行维度进行划分
     // ub内的数据划分-- 考虑temp就是第一次循环需要求和的数量
     auto FitsUB = [&](int64_t tile_x1) -> bool {
-        uint64_t xBytes = AlignUp((uint64_t)tile_x1 * dimarr[dimNum - 1] * typeSize, BLOCK_SIZE);
-        // 总 UB = 双缓冲 * (x + z + y + temp)
-        uint64_t total = BUFFER_NUM * (xBytes * 4);
-        // 预留 5% 余量
+        (void)tile_x1;
+        const uint64_t rowBytes = AlignUp(static_cast<uint64_t>(dimarr[dimNum - 1]) * typeSize, BLOCK_SIZE);
+        // Six double-buffered queues plus two temporary row buffers are
+        // allocated by SoftmaxV2::Init.
+        constexpr uint64_t UB_ROW_BUFFERS = BUFFER_NUM * 6 + 2;
+        const uint64_t total = rowBytes * UB_ROW_BUFFERS;
         return total <= ubSize;
     };
 
@@ -211,7 +272,10 @@ static ge::graphStatus SoftmaxV2TilingFunc(gert::TilingContext* context)
     uint32_t big_tile_times = big_tile_length / core_tile_x1;
     uint32_t small_tail_num = small_tile_length % core_tile_x1;
     uint32_t big_tail_num = big_tile_length % core_tile_x1;
-    if (small_tail_num != 0) {
+    if (small_tile_length == 0) {
+        small_tile_times = 0;
+        small_tail_num = 0;
+    } else if (small_tail_num != 0) {
         small_tile_times++;
     } else {
         small_tail_num = core_tile_x1;
@@ -227,11 +291,9 @@ static ge::graphStatus SoftmaxV2TilingFunc(gert::TilingContext* context)
     // 求和空间的份数
     // 如果为零 则默认为1 ，否则为之前维度的乘积，
     uint32_t partnum = 1;
-    if (dim == 0) {
-        partnum = 1;
-    } else {
-        for (int i = 0; i < dim; i++) {
-            partnum = partnum * dimarr[i];
+    if (dim != 0) {
+        for (int i = 0; i < dim; ++i) {
+            partnum *= static_cast<uint32_t>(dimarr[i]);
         }
     }
     // 每次可以搬的元素个数
@@ -272,9 +334,12 @@ static ge::graphStatus SoftmaxV2TilingFunc(gert::TilingContext* context)
     OP_CHECK_IF(scheduleStatus != ge::GRAPH_SUCCESS,
                 OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "failed to set batch schedule mode"),
                 return ge::GRAPH_FAILED);
-    const ge::graphStatus blockStatus = context->SetBlockDim(BLOCK_DIM);
+    const ge::graphStatus blockStatus = context->SetBlockDim(launchBlockNum);
     OP_CHECK_IF(blockStatus != ge::GRAPH_SUCCESS,
                 OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "failed to set block dim"), return ge::GRAPH_FAILED);
+    const ge::graphStatus keyStatus = context->SetTilingKey(0);
+    OP_CHECK_IF(keyStatus != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "failed to set tiling key"), return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
