@@ -9,66 +9,359 @@
 # INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------
-import numpy as np
+
+"""ChamferDistanceGrad Kernel/GEIR和ACLNN TestSpec。"""
+
+__spec__ = {
+    "chamfer_distance_grad": "ChamferDistanceGradKernelSpec",
+    "aclnnChamferDistanceBackward": "AclnnChamferDistanceBackwardSpec",
+}
+
 import torch
 
 
-def _to_np(t):
-    if isinstance(t, torch.Tensor):
-        return t.detach().cpu().numpy()
-    return np.asarray(t)
+def _squeeze_last_dim(tensor):
+    if tensor.ndim == 3 and tensor.shape[-1] == 1:
+        return tensor.squeeze(-1)
+    return tensor
 
 
-def _chamfer_grad_golden(
-    xyz1, xyz2, idx1, idx2, grad_dist1, grad_dist2, *extra, **kwargs
+def _torch_chamfer_distance_grad(
+    xyz1,
+    xyz2,
+    idx1,
+    idx2,
+    grad_dist1,
+    grad_dist2,
 ):
-    is_torch = isinstance(xyz1, torch.Tensor)
-    x1_np, x2_np = _to_np(xyz1), _to_np(xyz2)
-    i1_np, i2_np = _to_np(idx1), _to_np(idx2)
-    gd1_np, gd2_np = _to_np(grad_dist1), _to_np(grad_dist2)
-    b, n, c = x1_np.shape
-    _, m, _ = x2_np.shape
-    g1 = np.zeros_like(x1_np, dtype=np.float64)
-    g2 = np.zeros_like(x2_np, dtype=np.float64)
-    for bi in range(b):
-        for ni in range(n):
-            j = int(i1_np[bi, ni])
-            if 0 <= j < m:
-                diff = x1_np[bi, ni].astype(np.float64) - x2_np[bi, j].astype(
-                    np.float64
-                )
-                w = float(gd1_np[bi, ni]) * 2.0
-                g1[bi, ni] += diff * w
-                g2[bi, j] -= diff * w
-        for mi in range(m):
-            i = int(i2_np[bi, mi])
-            if 0 <= i < n:
-                diff = x2_np[bi, mi].astype(np.float64) - x1_np[bi, i].astype(
-                    np.float64
-                )
-                w = float(gd2_np[bi, mi]) * 2.0
-                g2[bi, mi] += diff * w
-                g1[bi, i] -= diff * w
-    r1, r2 = g1.astype(x1_np.dtype), g2.astype(x2_np.dtype)
-    if is_torch:
-        return [torch.from_numpy(r1), torch.from_numpy(r2)]
-    return [r1, r2]
+    """使用Torch小算子计算ChamferDistanceGrad。"""
+    xyz1 = torch.as_tensor(xyz1)
+    xyz2 = torch.as_tensor(xyz2)
+    idx1 = _squeeze_last_dim(torch.as_tensor(idx1))
+    idx2 = _squeeze_last_dim(torch.as_tensor(idx2))
+    grad_dist1 = _squeeze_last_dim(torch.as_tensor(grad_dist1))
+    grad_dist2 = _squeeze_last_dim(torch.as_tensor(grad_dist2))
+
+    xyz1_dtype = xyz1.dtype
+    xyz2_dtype = xyz2.dtype
+    coord_dim = xyz1.shape[-1]
+
+    xyz1_fp32 = xyz1.to(torch.float32)
+    xyz2_fp32 = xyz2.to(torch.float32)
+    idx1 = idx1.to(device=xyz1.device, dtype=torch.int64)
+    idx2 = idx2.to(device=xyz2.device, dtype=torch.int64)
+    grad_dist1 = grad_dist1.to(
+        device=xyz1.device,
+        dtype=torch.float32,
+    )
+    grad_dist2 = grad_dist2.to(
+        device=xyz2.device,
+        dtype=torch.float32,
+    )
+
+    idx1_expand = idx1.unsqueeze(-1).expand(
+        *idx1.shape,
+        coord_dim,
+    )
+    idx2_expand = idx2.unsqueeze(-1).expand(
+        *idx2.shape,
+        coord_dim,
+    )
+
+    matched_xyz2 = torch.gather(
+        xyz2_fp32,
+        dim=1,
+        index=idx1_expand,
+    )
+    matched_xyz1 = torch.gather(
+        xyz1_fp32,
+        dim=1,
+        index=idx2_expand,
+    )
+
+    grad_pair1 = grad_dist1.unsqueeze(-1) * (xyz1_fp32 - matched_xyz2) * 2.0
+    grad_pair2 = grad_dist2.unsqueeze(-1) * (xyz2_fp32 - matched_xyz1) * 2.0
+
+    grad_xyz2_from_dist1 = torch.zeros_like(xyz2_fp32).scatter_add(
+        dim=1,
+        index=idx1_expand,
+        src=-grad_pair1,
+    )
+    grad_xyz1_from_dist2 = torch.zeros_like(xyz1_fp32).scatter_add(
+        dim=1,
+        index=idx2_expand,
+        src=-grad_pair2,
+    )
+
+    grad_xyz1 = (grad_pair1 + grad_xyz1_from_dist2).to(xyz1_dtype)
+    grad_xyz2 = (grad_pair2 + grad_xyz2_from_dist1).to(xyz2_dtype)
+
+    return grad_xyz1, grad_xyz2
 
 
-class ChamferDistanceGradSpec:
-    golden = staticmethod(_chamfer_grad_golden)
+def _prepare_pytorch3d_inputs(
+    xyz1,
+    xyz2,
+    idx1,
+    idx2,
+    grad_dist1,
+    grad_dist2,
+):
+    """在性能统计前完成PyTorch3D输入预处理。"""
+    idx1 = _squeeze_last_dim(idx1)
+    idx2 = _squeeze_last_dim(idx2)
+    grad_dist1 = _squeeze_last_dim(grad_dist1)
+    grad_dist2 = _squeeze_last_dim(grad_dist2)
+
+    xyz1_dtype = xyz1.dtype
+    xyz2_dtype = xyz2.dtype
+
+    xyz1 = xyz1.to(torch.float32).requires_grad_(True)
+    xyz2 = xyz2.to(torch.float32).requires_grad_(True)
+    idx1 = idx1.to(device=xyz1.device, dtype=torch.int64)
+    idx2 = idx2.to(device=xyz2.device, dtype=torch.int64)
+    grad_dist1 = grad_dist1.to(
+        device=xyz1.device,
+        dtype=torch.float32,
+    )
+    grad_dist2 = grad_dist2.to(
+        device=xyz2.device,
+        dtype=torch.float32,
+    )
+
+    batch_size = xyz1.shape[0]
+    num_n = xyz1.shape[1]
+    num_m = xyz2.shape[1]
+    coord_dim = xyz1.shape[-1]
+
+    return (
+        xyz1,
+        xyz2,
+        idx1.unsqueeze(-1).expand(*idx1.shape, coord_dim),
+        idx2.unsqueeze(-1).expand(*idx2.shape, coord_dim),
+        grad_dist1,
+        grad_dist2,
+        batch_size,
+        num_n,
+        num_m,
+        coord_dim,
+        xyz1_dtype,
+        xyz2_dtype,
+    )
+
+
+def _pytorch3d_chamfer_distance_grad(
+    chamfer_distance,
+    xyz1,
+    xyz2,
+    idx1_expand,
+    idx2_expand,
+    grad_dist1,
+    grad_dist2,
+    batch_size,
+    num_n,
+    num_m,
+    coord_dim,
+    xyz1_dtype,
+    xyz2_dtype,
+):
+    """调用PyTorch3D竞品接口计算ChamferDistanceGrad。"""
+    matched_xyz2 = torch.gather(
+        xyz2,
+        dim=1,
+        index=idx1_expand,
+    )
+    matched_xyz1 = torch.gather(
+        xyz1,
+        dim=1,
+        index=idx2_expand,
+    )
+
+    dist1, _ = chamfer_distance(
+        xyz1.reshape(batch_size * num_n, 1, coord_dim),
+        matched_xyz2.reshape(batch_size * num_n, 1, coord_dim),
+        batch_reduction=None,
+        point_reduction=None,
+        norm=2,
+        single_directional=True,
+    )
+    dist2, _ = chamfer_distance(
+        xyz2.reshape(batch_size * num_m, 1, coord_dim),
+        matched_xyz1.reshape(batch_size * num_m, 1, coord_dim),
+        batch_reduction=None,
+        point_reduction=None,
+        norm=2,
+        single_directional=True,
+    )
+
+    grad_xyz1, grad_xyz2 = torch.autograd.grad(
+        outputs=(
+            dist1.reshape(batch_size, num_n),
+            dist2.reshape(batch_size, num_m),
+        ),
+        inputs=(xyz1, xyz2),
+        grad_outputs=(grad_dist1, grad_dist2),
+    )
+
+    return (
+        grad_xyz1.to(xyz1_dtype),
+        grad_xyz2.to(xyz2_dtype),
+    )
+
+
+class ChamferDistanceGradKernelSpec:
+    """ChamferDistanceGrad Kernel/GEIR TestSpec。"""
+
+    def golden(
+        xyz1,
+        xyz2,
+        idx1,
+        idx2,
+        grad_dist1,
+        grad_dist2,
+        **kwargs,
+    ):
+        grad_xyz1, grad_xyz2 = _torch_chamfer_distance_grad(
+            xyz1,
+            xyz2,
+            idx1,
+            idx2,
+            grad_dist1,
+            grad_dist2,
+        )
+
+        return [
+            grad_xyz1.numpy(),
+            grad_xyz2.numpy(),
+        ]
+
+    class ThirdPartyImpl:
+        """Kernel/GEIR通路的PyTorch3D竞品实现。"""
+
+        def __init__(
+            self,
+            xyz1,
+            xyz2,
+            idx1,
+            idx2,
+            grad_dist1,
+            grad_dist2,
+            **kwargs,
+        ):
+            from pytorch3d.loss import chamfer_distance
+
+            self.chamfer_distance = chamfer_distance
+            self.inputs = _prepare_pytorch3d_inputs(
+                xyz1,
+                xyz2,
+                idx1,
+                idx2,
+                grad_dist1,
+                grad_dist2,
+            )
+
+        def __call__(
+            self,
+            xyz1,
+            xyz2,
+            idx1,
+            idx2,
+            grad_dist1,
+            grad_dist2,
+            **kwargs,
+        ):
+            return list(
+                _pytorch3d_chamfer_distance_grad(
+                    self.chamfer_distance,
+                    *self.inputs,
+                )
+            )
+
+    third_party = {
+        "torch": ThirdPartyImpl,
+    }
+
     tolerance = {
-        "float32": {
-            "standard": "mix_tolerance",
-            "rtol": 1e-4,
-            "atol": 1e-4,
-            "matched_ratio": 0.99,
-        }
+        "float16": {"standard": "cross_check"},
+        "float32": {"standard": "cross_check"},
     }
 
 
-__spec__ = {
-    "ChamferDistanceGrad": "ChamferDistanceGradSpec",
-    "chamfer_distance_grad": "ChamferDistanceGradSpec",
-    "aclnnChamferDistanceBackward": "ChamferDistanceGradSpec",
-}
+class AclnnChamferDistanceBackwardSpec:
+    """aclnnChamferDistanceBackward ACLNN/E2E TestSpec。"""
+
+    def golden(
+        xyz1,
+        xyz2,
+        idx1,
+        idx2,
+        gradDist1,
+        gradDist2,
+        gradXyz1,
+        gradXyz2,
+        **kwargs,
+    ):
+        grad_xyz1, grad_xyz2 = _torch_chamfer_distance_grad(
+            xyz1,
+            xyz2,
+            idx1,
+            idx2,
+            gradDist1,
+            gradDist2,
+        )
+
+        return [
+            grad_xyz1,
+            grad_xyz2,
+        ]
+
+    class ThirdPartyImpl:
+        """ACLNN/E2E通路的PyTorch3D竞品实现。"""
+
+        def __init__(
+            self,
+            xyz1,
+            xyz2,
+            idx1,
+            idx2,
+            gradDist1,
+            gradDist2,
+            **kwargs,
+        ):
+            from pytorch3d.loss import chamfer_distance
+
+            self.chamfer_distance = chamfer_distance
+            self.inputs = _prepare_pytorch3d_inputs(
+                xyz1,
+                xyz2,
+                idx1,
+                idx2,
+                gradDist1,
+                gradDist2,
+            )
+
+        def __call__(
+            self,
+            xyz1,
+            xyz2,
+            idx1,
+            idx2,
+            gradDist1,
+            gradDist2,
+            **kwargs,
+        ):
+            return list(
+                _pytorch3d_chamfer_distance_grad(
+                    self.chamfer_distance,
+                    *self.inputs,
+                )
+            )
+
+    third_party = {
+        "torch": ThirdPartyImpl,
+    }
+
+    tolerance = {
+        "float16": {"standard": "cross_check"},
+        "float32": {"standard": "cross_check"},
+    }

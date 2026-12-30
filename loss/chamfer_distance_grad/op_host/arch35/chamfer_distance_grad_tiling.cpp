@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <limits>
+#include <string>
 
 #include "log/log.h"
 #include "platform/platform_ascendc.h"
@@ -40,18 +41,8 @@ namespace {
 constexpr uint32_t DCACHE_SIZE = 128U * 1024U;
 constexpr uint32_t STATIC_UB_ESTIMATE = 0U;
 
-/* User workspace 按 512 字节对齐。 */
-constexpr uint64_t WORKSPACE_ALIGN_SIZE = 512UL;
-
 constexpr int64_t INT32_MAX_VALUE = static_cast<int64_t>(std::numeric_limits<int32_t>::max());
-
-inline uint64_t AlignUp(uint64_t value, uint64_t alignment)
-{
-    if (alignment == 0UL) {
-        return value;
-    }
-    return ((value + alignment - 1UL) / alignment) * alignment;
-}
+constexpr size_t OUTPUT_NUM = 2U;
 
 inline bool IsMulOverflow(uint64_t lhs, uint64_t rhs)
 {
@@ -62,6 +53,90 @@ inline bool IsMulOverflow(uint64_t lhs, uint64_t rhs)
 }
 
 inline bool IsAddOverflow(uint64_t lhs, uint64_t rhs) { return lhs > std::numeric_limits<uint64_t>::max() - rhs; }
+
+static bool ChamferOutputDescCheck(gert::TilingContext* context)
+{
+    auto computeNodeInfo = context->GetComputeNodeInfo();
+    OP_CHECK_IF(computeNodeInfo == nullptr,
+                OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "computeNodeInfo",
+                                                         "failed to get compute node info from tiling context"),
+                return false);
+    OP_CHECK_IF(
+        computeNodeInfo->GetOutputsNum() != OUTPUT_NUM,
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "grad_xyz1 and grad_xyz2",
+                                                 (std::string("output count must be ") + std::to_string(OUTPUT_NUM) +
+                                                  ", but got " + std::to_string(computeNodeInfo->GetOutputsNum()))
+                                                     .c_str()),
+        return false);
+
+    static const char* const outputNames[OUTPUT_NUM] = {"grad_xyz1", "grad_xyz2"};
+    for (size_t outputIdx = 0; outputIdx < OUTPUT_NUM; ++outputIdx) {
+        const auto outputDesc = context->GetOutputDesc(outputIdx);
+        const auto outputShapeInput = context->GetOutputShape(outputIdx);
+        const auto xyzDesc = context->GetInputDesc(outputIdx);
+        const auto xyzShapeInput = context->GetInputShape(outputIdx);
+        OP_CHECK_IF(
+            outputDesc == nullptr || outputShapeInput == nullptr || xyzDesc == nullptr || xyzShapeInput == nullptr,
+            OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), outputNames[outputIdx],
+                                                     "failed to get output or xyz desc from tiling context"),
+            return false);
+
+        const auto outputDtype = outputDesc->GetDataType();
+        const auto xyzDtype = xyzDesc->GetDataType();
+        OP_CHECK_IF(outputDtype != xyzDtype || (outputDtype != ge::DT_FLOAT && outputDtype != ge::DT_FLOAT16),
+                    OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
+                        context->GetNodeName(), outputNames[outputIdx], Ops::Base::ToString(outputDtype).c_str(),
+                        "output dtype must be float16 or float32 and equal to the corresponding input dtype"),
+                    return false);
+
+        const gert::Shape& outputShape = outputShapeInput->GetStorageShape();
+        const gert::Shape& xyzShape = xyzShapeInput->GetStorageShape();
+        OP_CHECK_IF(outputShape.GetDimNum() != xyzShape.GetDimNum(),
+                    OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(context->GetNodeName(), outputNames[outputIdx],
+                                                              (std::to_string(outputShape.GetDimNum()) + "D and " +
+                                                               std::to_string(xyzShape.GetDimNum()) + "D")
+                                                                  .c_str(),
+                                                              "output rank must equal input rank"),
+                    return false);
+        for (size_t dimIdx = 0; dimIdx < outputShape.GetDimNum(); ++dimIdx) {
+            OP_CHECK_IF(outputShape.GetDim(dimIdx) != xyzShape.GetDim(dimIdx),
+                        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), outputNames[outputIdx],
+                                                               (std::to_string(outputShape.GetDim(dimIdx)) + ", " +
+                                                                std::to_string(xyzShape.GetDim(dimIdx)))
+                                                                   .c_str(),
+                                                               "output shape must equal input shape"),
+                        return false);
+        }
+    }
+    return true;
+}
+
+static bool ChamferPointNumCheck(gert::TilingContext* context, int64_t numN, int64_t numM)
+{
+    OP_CHECK_IF(numN != numM,
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "xyz1 and xyz2",
+                                                      (std::to_string(numN) + ", " + std::to_string(numM)).c_str(),
+                                                      "xyz1 and xyz2 point dimensions must be equal"),
+                return false);
+    return true;
+}
+
+static bool ChamferCoordDimCheck(gert::TilingContext* context, int64_t coordDim, int64_t xyz2CoordDim)
+{
+    OP_CHECK_IF(
+        coordDim != xyz2CoordDim,
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "xyz1",
+                                              (std::to_string(coordDim) + ", " + std::to_string(xyz2CoordDim)).c_str(),
+                                              "xyz1 and xyz2 coordDim must be equal"),
+        return false);
+    OP_CHECK_IF(
+        coordDim != 2,
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "xyz1 and xyz2",
+                                               (std::to_string(coordDim) + ", " + std::to_string(xyz2CoordDim)).c_str(),
+                                               "the last dimension of xyz1 and xyz2 must both be 2"),
+        return false);
+    return true;
+}
 
 static ge::graphStatus CheckRank(gert::TilingContext* context, const gert::Shape& shape, size_t expectedRank,
                                  const char* inputName)
@@ -77,8 +152,9 @@ static ge::graphStatus CheckRank(gert::TilingContext* context, const gert::Shape
 static ge::graphStatus CheckShape2D(gert::TilingContext* context, const gert::Shape& shape, int64_t expectedDim0,
                                     int64_t expectedDim1, const char* inputName)
 {
-    OP_CHECK_IF(CheckRank(context, shape, 2U, inputName) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context, "%s rank check failed", inputName), return ge::GRAPH_FAILED);
+    if (CheckRank(context, shape, 2U, inputName) != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
 
     const int64_t dim0 = shape.GetDim(0);
     const int64_t dim1 = shape.GetDim(1);
@@ -125,14 +201,30 @@ private:
     uint64_t totalGradXyz2_ = 0;
     uint64_t sysWorkspaceSize_ = 0;
     uint64_t totalWorkspaceSize_ = 0;
+    uint64_t sourcePartialBytes_ = 0;
+    int32_t sourcePartitions_ = 0;
+    bool useSourcePartition_ = false;
 };
 
 ge::graphStatus ChamferDistanceGradTiling950::GetPlatformInfo()
 {
-    auto compileInfo = reinterpret_cast<const ChamferDistanceGradCompileInfo*>(context_->GetCompileInfo());
-    OP_CHECK_NULL_WITH_CONTEXT(context_, compileInfo);
-    coreNum_ = compileInfo->totalCoreNum;
-    ubSize_ = compileInfo->ubSizePlatForm;
+    auto platformInfo = context_->GetPlatformInfo();
+    OP_CHECK_NULL_WITH_CONTEXT(context_, platformInfo);
+    auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
+    const int64_t coreNum = ascendcPlatform.GetCoreNumAiv();
+    OP_CHECK_IF(
+        coreNum <= 0,
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "coreNum", std::to_string(coreNum).c_str(),
+                                              "coreNum from platform info should be positive"),
+        return ge::GRAPH_FAILED);
+    uint64_t ubSize = 0UL;
+    ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
+    OP_CHECK_IF(ubSize == 0UL,
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "ubSize", std::to_string(ubSize).c_str(),
+                                                      "ubSize from platform info should be positive"),
+                return ge::GRAPH_FAILED);
+    coreNum_ = coreNum;
+    ubSize_ = ubSize;
     return ge::GRAPH_SUCCESS;
 }
 
@@ -160,11 +252,17 @@ ge::graphStatus ChamferDistanceGradTiling950::GetShapeAttrsInfo()
     const gert::Shape gradDist1Shape = gradDist1ShapeInput->GetStorageShape();
     const gert::Shape gradDist2Shape = gradDist2ShapeInput->GetStorageShape();
 
+    if (!ChamferOutputDescCheck(context_)) {
+        return ge::GRAPH_FAILED;
+    }
+
     /* 2. 校验 xyz1 和 xyz2 rank。 */
-    OP_CHECK_IF(CheckRank(context_, xyz1Shape, 3U, "xyz1") != ge::GRAPH_SUCCESS,
-                OP_LOGE(context_, "xyz1 rank check failed"), return ge::GRAPH_FAILED);
-    OP_CHECK_IF(CheckRank(context_, xyz2Shape, 3U, "xyz2") != ge::GRAPH_SUCCESS,
-                OP_LOGE(context_, "xyz2 rank check failed"), return ge::GRAPH_FAILED);
+    if (CheckRank(context_, xyz1Shape, 3U, "xyz1") != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
+    if (CheckRank(context_, xyz2Shape, 3U, "xyz2") != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
 
     const int64_t batch64 = xyz1Shape.GetDim(0);
     const int64_t numN64 = xyz1Shape.GetDim(1);
@@ -189,12 +287,13 @@ ge::graphStatus ChamferDistanceGradTiling950::GetShapeAttrsInfo()
                                               "xyz1 and xyz2 batch must be equal"),
         return ge::GRAPH_FAILED);
 
-    OP_CHECK_IF(coordDim64 != xyz2CoordDim64,
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
-                    context_->GetNodeName(), "xyz1",
-                    (std::to_string(coordDim64) + ", " + std::to_string(xyz2CoordDim64)).c_str(),
-                    "xyz1 and xyz2 coordDim must be equal"),
-                return ge::GRAPH_FAILED);
+    if (!ChamferCoordDimCheck(context_, coordDim64, xyz2CoordDim64)) {
+        return ge::GRAPH_FAILED;
+    }
+
+    if (!ChamferPointNumCheck(context_, numN64, numM64)) {
+        return ge::GRAPH_FAILED;
+    }
 
     /* TilingData 和 SIMT Kernel 使用 int32_t。 */
     OP_CHECK_IF(batch64 > INT32_MAX_VALUE || numN64 > INT32_MAX_VALUE || numM64 > INT32_MAX_VALUE ||
@@ -207,14 +306,18 @@ ge::graphStatus ChamferDistanceGradTiling950::GetShapeAttrsInfo()
                 return ge::GRAPH_FAILED);
 
     /* 4. 校验 idx 和 gradDist shape。 */
-    OP_CHECK_IF(CheckShape2D(context_, idx1Shape, batch64, numN64, "idx1") != ge::GRAPH_SUCCESS,
-                OP_LOGE(context_, "idx1 shape check failed"), return ge::GRAPH_FAILED);
-    OP_CHECK_IF(CheckShape2D(context_, idx2Shape, batch64, numM64, "idx2") != ge::GRAPH_SUCCESS,
-                OP_LOGE(context_, "idx2 shape check failed"), return ge::GRAPH_FAILED);
-    OP_CHECK_IF(CheckShape2D(context_, gradDist1Shape, batch64, numN64, "gradDist1") != ge::GRAPH_SUCCESS,
-                OP_LOGE(context_, "gradDist1 shape check failed"), return ge::GRAPH_FAILED);
-    OP_CHECK_IF(CheckShape2D(context_, gradDist2Shape, batch64, numM64, "gradDist2") != ge::GRAPH_SUCCESS,
-                OP_LOGE(context_, "gradDist2 shape check failed"), return ge::GRAPH_FAILED);
+    if (CheckShape2D(context_, idx1Shape, batch64, numN64, "idx1") != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
+    if (CheckShape2D(context_, idx2Shape, batch64, numM64, "idx2") != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
+    if (CheckShape2D(context_, gradDist1Shape, batch64, numN64, "gradDist1") != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
+    if (CheckShape2D(context_, gradDist2Shape, batch64, numM64, "gradDist2") != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
 
     batch_ = static_cast<int32_t>(batch64);
     numN_ = static_cast<int32_t>(numN64);
@@ -228,29 +331,36 @@ ge::graphStatus ChamferDistanceGradTiling950::DoOpTiling()
     tiling_ = context_->GetTilingData<::ChamferDistanceGradTilingData>();
     OP_CHECK_NULL_WITH_CONTEXT(context_, tiling_);
 
-    /*
-     * 按 batch 维度切核。
-     * 一个 batch 只由一个 AICore 处理，因此核数不能超过 batch。
-     */
-    const int32_t needCoreNum = static_cast<int32_t>(std::min<int64_t>(coreNum_, static_cast<int64_t>(batch_)));
-    OP_CHECK_IF(needCoreNum <= 0, OP_LOGE(context_, "needCoreNum is invalid: %d", needCoreNum),
-                return ge::GRAPH_FAILED);
-    needCoreNum_ = needCoreNum;
-
     /* 计算元素数量，并检查乘法溢出。 */
     const uint64_t batchU64 = static_cast<uint64_t>(batch_);
     const uint64_t numNU64 = static_cast<uint64_t>(numN_);
     const uint64_t numMU64 = static_cast<uint64_t>(numM_);
     const uint64_t coordDimU64 = static_cast<uint64_t>(coordDim_);
 
-    OP_CHECK_IF(IsMulOverflow(batchU64, numNU64), OP_LOGE(context_, "batch * numN overflow"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(IsMulOverflow(batchU64, numNU64),
+                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context_->GetNodeName(), "xyz1",
+                                                       (std::to_string(batch_) + ", " + std::to_string(numN_)).c_str(),
+                                                       "batch * numN overflows uint64"),
+                return ge::GRAPH_FAILED);
     totalPoints1_ = batchU64 * numNU64;
-    OP_CHECK_IF(IsMulOverflow(batchU64, numMU64), OP_LOGE(context_, "batch * numM overflow"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(IsMulOverflow(batchU64, numMU64),
+                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context_->GetNodeName(), "xyz2",
+                                                       (std::to_string(batch_) + ", " + std::to_string(numM_)).c_str(),
+                                                       "batch * numM overflows uint64"),
+                return ge::GRAPH_FAILED);
     totalPoints2_ = batchU64 * numMU64;
-    OP_CHECK_IF(IsMulOverflow(totalPoints1_, coordDimU64), OP_LOGE(context_, "totalGradXyz1 overflow"),
+    OP_CHECK_IF(IsMulOverflow(totalPoints1_, coordDimU64),
+                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                    context_->GetNodeName(), "xyz1",
+                    (std::to_string(batch_) + ", " + std::to_string(numN_) + ", " + std::to_string(coordDim_)).c_str(),
+                    "batch * numN * coordDim overflows uint64"),
                 return ge::GRAPH_FAILED);
     totalGradXyz1_ = totalPoints1_ * coordDimU64;
-    OP_CHECK_IF(IsMulOverflow(totalPoints2_, coordDimU64), OP_LOGE(context_, "totalGradXyz2 overflow"),
+    OP_CHECK_IF(IsMulOverflow(totalPoints2_, coordDimU64),
+                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                    context_->GetNodeName(), "xyz2",
+                    (std::to_string(batch_) + ", " + std::to_string(numM_) + ", " + std::to_string(coordDim_)).c_str(),
+                    "batch * numM * coordDim overflows uint64"),
                 return ge::GRAPH_FAILED);
     totalGradXyz2_ = totalPoints2_ * coordDimU64;
 
@@ -258,7 +368,67 @@ ge::graphStatus ChamferDistanceGradTiling950::DoOpTiling()
                     totalPoints2_ > static_cast<uint64_t>(std::numeric_limits<int64_t>::max()) ||
                     totalGradXyz1_ > static_cast<uint64_t>(std::numeric_limits<int64_t>::max()) ||
                     totalGradXyz2_ > static_cast<uint64_t>(std::numeric_limits<int64_t>::max()),
-                OP_LOGE(context_, "TilingData element count exceeds int64 range"), return ge::GRAPH_FAILED);
+                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                    context_->GetNodeName(), "xyz1 and xyz2",
+                    (std::to_string(totalPoints1_) + ", " + std::to_string(totalPoints2_) + ", " +
+                     std::to_string(totalGradXyz1_) + ", " + std::to_string(totalGradXyz2_))
+                        .c_str(),
+                    "TilingData element count exceeds int64 range"),
+                return ge::GRAPH_FAILED);
+
+    /*
+     * 按扁平点域（B*N / B*M）切核，使 batch 为 1 的大 shape 也能使用全部 AICore。
+     * 正维已在 GetShapeAttrsInfo 校验，故 totalPointsMax > 0。
+     */
+    const uint64_t totalPointsMax = totalPoints1_ > totalPoints2_ ? totalPoints1_ : totalPoints2_;
+    int32_t needCoreNum = static_cast<int32_t>(std::min<uint64_t>(static_cast<uint64_t>(coreNum_), totalPointsMax));
+    if (totalPointsMax > 0UL && batch_ == 1 && coordDim_ > 0) {
+        const uint64_t bytesPerTarget = static_cast<uint64_t>(coordDim_) * sizeof(float);
+        const uint64_t rawBytes = totalPointsMax * bytesPerTarget;
+        if (!IsAddOverflow(rawBytes, CHAMFER_DISTANCE_GRAD_USER_WORKSPACE_ALIGN_BYTES - 1UL)) {
+            const uint64_t fullPartialBytes = ((rawBytes + CHAMFER_DISTANCE_GRAD_USER_WORKSPACE_ALIGN_BYTES - 1UL) /
+                                               CHAMFER_DISTANCE_GRAD_USER_WORKSPACE_ALIGN_BYTES) *
+                                              CHAMFER_DISTANCE_GRAD_USER_WORKSPACE_ALIGN_BYTES;
+            if (fullPartialBytes > 0UL) {
+                const uint64_t partitionsFit = CHAMFER_DISTANCE_GRAD_SOURCE_PARTITION_MAX_BYTES / fullPartialBytes;
+                if (partitionsFit > 0UL && partitionsFit < static_cast<uint64_t>(needCoreNum)) {
+                    needCoreNum = static_cast<int32_t>(partitionsFit);
+                }
+            }
+        }
+    }
+    OP_CHECK_IF(
+        needCoreNum <= 0,
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "needCoreNum",
+                                              std::to_string(needCoreNum).c_str(), "needCoreNum must be positive"),
+        return ge::GRAPH_FAILED);
+    needCoreNum_ = needCoreNum;
+
+    sourcePartitions_ = 0;
+    sourcePartialBytes_ = 0UL;
+    useSourcePartition_ = false;
+    if (totalPointsMax > 0UL && coordDim_ > 0) {
+        const uint64_t alignBytes = CHAMFER_DISTANCE_GRAD_USER_WORKSPACE_ALIGN_BYTES;
+        const uint64_t bytesPerTarget = static_cast<uint64_t>(coordDim_) * sizeof(float);
+        const uint64_t alignTargets = alignBytes / bytesPerTarget;
+        const uint64_t coreNumU64 = static_cast<uint64_t>(needCoreNum);
+        const uint64_t perCoreCapBytes = (CHAMFER_DISTANCE_GRAD_SOURCE_PARTITION_MAX_BYTES / coreNumU64) &
+                                         ~(alignBytes - 1UL);
+        if (alignTargets > 0UL && perCoreCapBytes >= alignBytes) {
+            uint64_t maxWaveTargets = perCoreCapBytes / bytesPerTarget;
+            maxWaveTargets = (maxWaveTargets / alignTargets) * alignTargets;
+            if (maxWaveTargets > 0UL) {
+                const uint64_t roundedTotalTargets = ((totalPointsMax + alignTargets - 1UL) / alignTargets) *
+                                                     alignTargets;
+                const uint64_t waveTargetsCap = roundedTotalTargets < maxWaveTargets ? roundedTotalTargets :
+                                                                                       maxWaveTargets;
+                const uint64_t partialBytes = waveTargetsCap * bytesPerTarget;
+                sourcePartialBytes_ = partialBytes;
+                sourcePartitions_ = needCoreNum;
+                useSourcePartition_ = (partialBytes > 0UL);
+            }
+        }
+    }
 
     /* 填充 TilingData。 */
     tiling_->needCoreNum = needCoreNum_;
@@ -281,38 +451,38 @@ uint64_t ChamferDistanceGradTiling950::GetTilingKey() const
 ge::graphStatus ChamferDistanceGradTiling950::GetWorkspaceSize()
 {
     /*
-     * 用户 workspace：workspaceGradXyz1 [B,N,C], float32；workspaceGradXyz2 [B,M,C], float32
-     * 系统 workspace：GetLibApiWorkSpaceSize()
+     * 系统 workspace：GetLibApiWorkSpaceSize()。
+     * 源分片路径使用有界 user workspace 保存各源分区的梯度部分和；
+     * 其余路径的 float32 累加器驻留于各核 UB 限定缓冲区，不需要用户 workspace。
      */
-    OP_CHECK_IF(IsAddOverflow(totalGradXyz1_, totalGradXyz2_),
-                OP_LOGE(context_, "Total user workspace elements overflow"), return ge::GRAPH_FAILED);
-    const uint64_t userWorkspaceElementNum = totalGradXyz1_ + totalGradXyz2_;
-    OP_CHECK_IF(
-        IsMulOverflow(userWorkspaceElementNum, static_cast<uint64_t>(sizeof(float))),
-        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context_->GetNodeName(), "workspace", "User workspace bytes overflow"),
-        return ge::GRAPH_FAILED);
-    const uint64_t userWorkspaceBytes = userWorkspaceElementNum * static_cast<uint64_t>(sizeof(float));
-    OP_CHECK_IF(userWorkspaceBytes > std::numeric_limits<uint64_t>::max() - (WORKSPACE_ALIGN_SIZE - 1UL),
-                OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context_->GetNodeName(), "workspace",
-                                                         "User workspace alignment overflow"),
-                return ge::GRAPH_FAILED);
-    const uint64_t alignedUserWorkspaceBytes = AlignUp(userWorkspaceBytes, WORKSPACE_ALIGN_SIZE);
-
-    auto ascendcPlatform = platform_ascendc::PlatformAscendC(context_->GetPlatformInfo());
+    auto platformInfo = context_->GetPlatformInfo();
+    OP_CHECK_NULL_WITH_CONTEXT(context_, platformInfo);
+    auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     sysWorkspaceSize_ = ascendcPlatform.GetLibApiWorkSpaceSize();
+
+    uint64_t userWorkspaceBytes = 0UL;
+    if (useSourcePartition_) {
+        OP_CHECK_IF(IsMulOverflow(sourcePartialBytes_, static_cast<uint64_t>(sourcePartitions_)),
+                    OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context_->GetNodeName(), "workspace",
+                                                             "User workspace size overflow"),
+                    return ge::GRAPH_FAILED);
+        userWorkspaceBytes = sourcePartialBytes_ * static_cast<uint64_t>(sourcePartitions_);
+    }
     OP_CHECK_IF(
-        IsAddOverflow(sysWorkspaceSize_, alignedUserWorkspaceBytes),
+        IsAddOverflow(sysWorkspaceSize_, userWorkspaceBytes),
         OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context_->GetNodeName(), "workspace", "Total workspace size overflow"),
         return ge::GRAPH_FAILED);
-    totalWorkspaceSize_ = sysWorkspaceSize_ + alignedUserWorkspaceBytes;
+    totalWorkspaceSize_ = sysWorkspaceSize_ + userWorkspaceBytes;
     OP_CHECK_IF(totalWorkspaceSize_ > static_cast<uint64_t>(std::numeric_limits<size_t>::max()),
-                OP_LOGE(context_, "Total workspace exceeds size_t range: %lu", totalWorkspaceSize_),
+                OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context_->GetNodeName(), "workspace",
+                                                         "Total workspace exceeds size_t range"),
                 return ge::GRAPH_FAILED);
 
     size_t* workspaceSizes = context_->GetWorkspaceSizes(1);
     OP_CHECK_NULL_WITH_CONTEXT(context_, workspaceSizes);
     workspaceSizes[0] = static_cast<size_t>(totalWorkspaceSize_);
     tiling_->sysWorkspaceSize = static_cast<int64_t>(sysWorkspaceSize_);
+    tiling_->userWorkspaceBytes = static_cast<int64_t>(userWorkspaceBytes);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -321,14 +491,34 @@ ge::graphStatus ChamferDistanceGradTiling950::PostTiling()
     /* 设置核数。 */
     context_->SetBlockDim(static_cast<uint32_t>(needCoreNum_));
 
+    if (useSourcePartition_) {
+        constexpr uint32_t BATCH_MODE = 1U;
+        const auto scheduleRet = context_->SetScheduleMode(BATCH_MODE);
+        OP_CHECK_IF(scheduleRet != ge::GRAPH_SUCCESS,
+                    OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(
+                        context_->GetNodeName(), "scheduleMode",
+                        ("SetScheduleMode failed, ret=" + std::to_string(static_cast<int32_t>(scheduleRet))).c_str()),
+                    return ge::GRAPH_FAILED);
+    }
+
     /* 设置 LocalMemory。 */
     OP_CHECK_IF(
         ubSize_ <= static_cast<uint64_t>(DCACHE_SIZE + STATIC_UB_ESTIMATE),
-        OP_LOGE(context_, "ubSize=%lu is not greater than reserved size=%u", ubSize_, DCACHE_SIZE + STATIC_UB_ESTIMATE),
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "ubSize", std::to_string(ubSize_).c_str(),
+                                              (std::string("ubSize must be greater than reserved size ") +
+                                               std::to_string(DCACHE_SIZE + STATIC_UB_ESTIMATE))
+                                                  .c_str()),
         return ge::GRAPH_FAILED);
 
     const uint32_t localMemorySize = static_cast<uint32_t>(ubSize_ - static_cast<uint64_t>(DCACHE_SIZE) -
                                                            static_cast<uint64_t>(STATIC_UB_ESTIMATE));
+    OP_CHECK_IF(
+        localMemorySize < CHAMFER_DISTANCE_GRAD_UB_TOTAL_BYTES,
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "ubSize", std::to_string(ubSize_).c_str(),
+                                              (std::string("available local memory must be at least ") +
+                                               std::to_string(CHAMFER_DISTANCE_GRAD_UB_TOTAL_BYTES))
+                                                  .c_str()),
+        return ge::GRAPH_FAILED);
     return context_->SetLocalMemorySize(localMemorySize);
 }
 

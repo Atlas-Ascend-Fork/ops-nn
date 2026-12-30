@@ -49,22 +49,30 @@ static string TilingData2Str(const gert::TilingData* tiling_data)
         result += std::to_string(ptr32[i]);
         result += " ";
     }
+    const size_t workspaceOffset = ((int32Count * sizeof(int32_t) + sizeof(int64_t) - 1U) / sizeof(int64_t)) *
+                                   sizeof(int64_t);
+    const auto* ptrWorkspace = reinterpret_cast<const int64_t*>(reinterpret_cast<const uint8_t*>(ptr32) +
+                                                                workspaceOffset);
+    result += std::to_string(*ptrWorkspace);
+    result += " ";
     return result;
 }
 
 static void InitPlatForm(fe::PlatFormInfos& platFormInfo, map<string, string>& socInfos,
                          map<string, string>& aicoreSpec, map<string, string>& intrinsics,
-                         map<string, string>& socVersion)
+                         map<string, string>& socVersion, int coreNum = 64, int ubSize = 262144)
 {
-    string compile_info_string = R"({
+    string compile_info_string = string(R"({
       "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
                         "Intrinsic_fix_pipe_l0c2out": false,
                         "Intrinsic_data_move_l12ub": true,
                         "Intrinsic_data_move_l0c2ub": true,
                         "Intrinsic_data_move_out2l1_nd2nz": false,
-                        "UB_SIZE": 262144, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                        "UB_SIZE": )") +
+                                 std::to_string(ubSize) + R"(, "L2_SIZE": 33554432, "L1_SIZE": 524288,
                         "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
-                        "CORE_NUM": 64, "socVersion": "Ascend950"}})";
+                        "CORE_NUM": )" +
+                                 std::to_string(coreNum) + R"(, "socVersion": "Ascend950"}})";
     GetPlatFormInfos(compile_info_string.c_str(), socInfos, aicoreSpec, intrinsics, socVersion);
 
     platFormInfo.Init();
@@ -75,14 +83,16 @@ static void DoChamferDistanceGradTilingCase(
     std::initializer_list<int64_t>& idx1Shape, std::initializer_list<int64_t>& idx2Shape,
     std::initializer_list<int64_t>& gradDist1Shape, std::initializer_list<int64_t>& gradDist2Shape,
     std::initializer_list<int64_t>& gradXyz1Shape, std::initializer_list<int64_t>& gradXyz2Shape,
-    ge::DataType inputDtype, std::string& expectStr)
+    ge::DataType inputDtype, std::string& expectStr, ge::graphStatus expectedStatus = ge::GRAPH_SUCCESS,
+    int coreNum = 64, int ubSize = 262144, ge::DataType output0Dtype = ge::DT_UNDEFINED,
+    ge::DataType output1Dtype = ge::DT_UNDEFINED)
 {
     fe::PlatFormInfos platFormInfo;
     map<string, string> socInfos;
     map<string, string> aicoreSpec;
     map<string, string> intrinsics;
     map<string, string> socVersion;
-    InitPlatForm(platFormInfo, socInfos, aicoreSpec, intrinsics, socVersion);
+    InitPlatForm(platFormInfo, socInfos, aicoreSpec, intrinsics, socVersion, coreNum, ubSize);
 
     optiling::ChamferDistanceGradCompileInfo compileInfo;
     std::string opType("ChamferDistanceGrad");
@@ -106,7 +116,13 @@ static void DoChamferDistanceGradTilingCase(
     kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap",
                                                                                            intrinsics);
 
-    ASSERT_EQ(tilingParseFunc(kernelHolder.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
+    const ge::graphStatus parseStatus = tilingParseFunc(kernelHolder.GetContext<gert::KernelContext>());
+    if (parseStatus != ge::GRAPH_SUCCESS) {
+        // Shared upstream TilingParse rejects invalid platform parameters (e.g. coreNum <= 0) before tiling runs.
+        EXPECT_EQ(expectedStatus, ge::GRAPH_FAILED);
+        EXPECT_LE(coreNum, 0);
+        return;
+    }
 
     auto workspaceSizeHoler = gert::ContinuousVector::Create<size_t>(16 * 4096);
     auto wsSize = reinterpret_cast<gert::ContinuousVector*>(workspaceSizeHoler.get());
@@ -121,6 +137,8 @@ static void DoChamferDistanceGradTilingCase(
     gert::StorageShape grad_dist2_shape = {gradDist2Shape, gradDist2Shape};
     gert::StorageShape grad_xyz1_shape = {gradXyz1Shape, gradXyz1Shape};
     gert::StorageShape grad_xyz2_shape = {gradXyz2Shape, gradXyz2Shape};
+    const ge::DataType outputType0 = (output0Dtype == ge::DT_UNDEFINED) ? inputDtype : output0Dtype;
+    const ge::DataType outputType1 = (output1Dtype == ge::DT_UNDEFINED) ? inputDtype : output1Dtype;
     auto holder = gert::TilingContextFaker()
                       .SetOpType(opType)
                       .NodeIoNum(6, 2)
@@ -136,8 +154,8 @@ static void DoChamferDistanceGradTilingCase(
                       .NodeInputTd(3, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(4, inputDtype, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(5, inputDtype, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(0, inputDtype, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(1, inputDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, outputType0, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(1, outputType1, ge::FORMAT_ND, ge::FORMAT_ND)
                       .TilingData(param.get())
                       .Workspace(wsSize)
                       .Build();
@@ -150,7 +168,10 @@ static void DoChamferDistanceGradTilingCase(
     holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
     holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
 
-    EXPECT_EQ(tilingFunc(tiling_context), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tilingFunc(tiling_context), expectedStatus);
+    if (expectedStatus != ge::GRAPH_SUCCESS) {
+        return;
+    }
 
     auto tiling_data_result = TilingData2Str(tiling_context->GetRawTilingData());
     EXPECT_EQ(tiling_data_result, expectStr);
@@ -166,7 +187,7 @@ TEST_F(ChamferDistanceGradArch35Tiling, chamfer_distance_grad_fp32)
     std::initializer_list<int64_t> gradDist2Shape = {2, 4};
     std::initializer_list<int64_t> gradXyz1Shape = {2, 4, 2};
     std::initializer_list<int64_t> gradXyz2Shape = {2, 4, 2};
-    std::string expectStr = "8 8 16 16 16777216 2 2 4 4 2 ";
+    std::string expectStr = "8 8 16 16 16777216 8 2 4 4 2 4096 ";
     DoChamferDistanceGradTilingCase(xyz1Shape, xyz2Shape, idx1Shape, idx2Shape, gradDist1Shape, gradDist2Shape,
                                     gradXyz1Shape, gradXyz2Shape, ge::DT_FLOAT, expectStr);
 }
@@ -181,7 +202,415 @@ TEST_F(ChamferDistanceGradArch35Tiling, chamfer_distance_grad_fp16)
     std::initializer_list<int64_t> gradDist2Shape = {2, 4};
     std::initializer_list<int64_t> gradXyz1Shape = {2, 4, 2};
     std::initializer_list<int64_t> gradXyz2Shape = {2, 4, 2};
-    std::string expectStr = "8 8 16 16 16777216 2 2 4 4 2 ";
+    std::string expectStr = "8 8 16 16 16777216 8 2 4 4 2 4096 ";
     DoChamferDistanceGradTilingCase(xyz1Shape, xyz2Shape, idx1Shape, idx2Shape, gradDist1Shape, gradDist2Shape,
                                     gradXyz1Shape, gradXyz2Shape, ge::DT_FLOAT16, expectStr);
+}
+
+TEST_F(ChamferDistanceGradArch35Tiling, chamfer_distance_grad_coord_dim_invalid)
+{
+    std::initializer_list<int64_t> xyz1Shape = {2, 4, 3};
+    std::initializer_list<int64_t> xyz2Shape = {2, 4, 3};
+    std::initializer_list<int64_t> idx1Shape = {2, 4};
+    std::initializer_list<int64_t> idx2Shape = {2, 4};
+    std::initializer_list<int64_t> gradDist1Shape = {2, 4};
+    std::initializer_list<int64_t> gradDist2Shape = {2, 4};
+    std::initializer_list<int64_t> gradXyz1Shape = {2, 4, 3};
+    std::initializer_list<int64_t> gradXyz2Shape = {2, 4, 3};
+    std::string expectStr;
+    DoChamferDistanceGradTilingCase(xyz1Shape, xyz2Shape, idx1Shape, idx2Shape, gradDist1Shape, gradDist2Shape,
+                                    gradXyz1Shape, gradXyz2Shape, ge::DT_FLOAT16, expectStr, ge::GRAPH_FAILED);
+}
+
+TEST_F(ChamferDistanceGradArch35Tiling, chamfer_distance_grad_coord_dim_mismatch)
+{
+    std::initializer_list<int64_t> xyz1Shape = {439, 1, 2};
+    std::initializer_list<int64_t> xyz2Shape = {439, 1, 3};
+    std::initializer_list<int64_t> idx1Shape = {439, 1};
+    std::initializer_list<int64_t> idx2Shape = {439, 1};
+    std::initializer_list<int64_t> gradDist1Shape = {439, 1};
+    std::initializer_list<int64_t> gradDist2Shape = {439, 1};
+    std::initializer_list<int64_t> gradXyz1Shape = {439, 1, 2};
+    std::initializer_list<int64_t> gradXyz2Shape = {439, 1, 3};
+    std::string expectStr;
+    DoChamferDistanceGradTilingCase(xyz1Shape, xyz2Shape, idx1Shape, idx2Shape, gradDist1Shape, gradDist2Shape,
+                                    gradXyz1Shape, gradXyz2Shape, ge::DT_FLOAT16, expectStr, ge::GRAPH_FAILED);
+}
+
+TEST_F(ChamferDistanceGradArch35Tiling, chamfer_distance_grad_batch_dim_mismatch)
+{
+    std::initializer_list<int64_t> xyz1Shape = {439, 1, 2};
+    std::initializer_list<int64_t> xyz2Shape = {220, 1, 2};
+    std::initializer_list<int64_t> idx1Shape = {439, 1};
+    std::initializer_list<int64_t> idx2Shape = {220, 1};
+    std::initializer_list<int64_t> gradDist1Shape = {439, 1};
+    std::initializer_list<int64_t> gradDist2Shape = {220, 1};
+    std::initializer_list<int64_t> gradXyz1Shape = {439, 1, 2};
+    std::initializer_list<int64_t> gradXyz2Shape = {220, 1, 2};
+    std::string expectStr;
+    DoChamferDistanceGradTilingCase(xyz1Shape, xyz2Shape, idx1Shape, idx2Shape, gradDist1Shape, gradDist2Shape,
+                                    gradXyz1Shape, gradXyz2Shape, ge::DT_FLOAT16, expectStr, ge::GRAPH_FAILED);
+}
+
+TEST_F(ChamferDistanceGradArch35Tiling, chamfer_distance_grad_xyz_rank_invalid)
+{
+    std::initializer_list<int64_t> xyz1Shape = {1, 1};
+    std::initializer_list<int64_t> xyz2Shape = {1, 1};
+    std::initializer_list<int64_t> idx1Shape = {1, 1};
+    std::initializer_list<int64_t> idx2Shape = {1, 1};
+    std::initializer_list<int64_t> gradDist1Shape = {1, 1};
+    std::initializer_list<int64_t> gradDist2Shape = {1, 1};
+    std::initializer_list<int64_t> gradXyz1Shape = {1, 1};
+    std::initializer_list<int64_t> gradXyz2Shape = {1, 1};
+    std::string expectStr;
+    DoChamferDistanceGradTilingCase(xyz1Shape, xyz2Shape, idx1Shape, idx2Shape, gradDist1Shape, gradDist2Shape,
+                                    gradXyz1Shape, gradXyz2Shape, ge::DT_FLOAT16, expectStr, ge::GRAPH_FAILED);
+}
+
+TEST_F(ChamferDistanceGradArch35Tiling, chamfer_distance_grad_xyz_rank4_invalid)
+{
+    std::initializer_list<int64_t> xyz1Shape = {1, 1, 1, 1};
+    std::initializer_list<int64_t> xyz2Shape = {1, 1, 1, 1};
+    std::initializer_list<int64_t> idx1Shape = {1, 1};
+    std::initializer_list<int64_t> idx2Shape = {1, 1};
+    std::initializer_list<int64_t> gradDist1Shape = {1, 1};
+    std::initializer_list<int64_t> gradDist2Shape = {1, 1};
+    std::initializer_list<int64_t> gradXyz1Shape = {1, 1, 1, 1};
+    std::initializer_list<int64_t> gradXyz2Shape = {1, 1, 1, 1};
+    std::string expectStr;
+    DoChamferDistanceGradTilingCase(xyz1Shape, xyz2Shape, idx1Shape, idx2Shape, gradDist1Shape, gradDist2Shape,
+                                    gradXyz1Shape, gradXyz2Shape, ge::DT_FLOAT16, expectStr, ge::GRAPH_FAILED);
+}
+
+TEST_F(ChamferDistanceGradArch35Tiling, chamfer_distance_grad_negative_dim_invalid)
+{
+    std::initializer_list<int64_t> xyz1Shape = {-1, 4, 2};
+    std::initializer_list<int64_t> xyz2Shape = {-1, 4, 2};
+    std::initializer_list<int64_t> idx1Shape = {-1, 4};
+    std::initializer_list<int64_t> idx2Shape = {-1, 4};
+    std::initializer_list<int64_t> gradDist1Shape = {-1, 4};
+    std::initializer_list<int64_t> gradDist2Shape = {-1, 4};
+    std::initializer_list<int64_t> gradXyz1Shape = {-1, 4, 2};
+    std::initializer_list<int64_t> gradXyz2Shape = {-1, 4, 2};
+    std::string expectStr;
+    DoChamferDistanceGradTilingCase(xyz1Shape, xyz2Shape, idx1Shape, idx2Shape, gradDist1Shape, gradDist2Shape,
+                                    gradXyz1Shape, gradXyz2Shape, ge::DT_FLOAT, expectStr, ge::GRAPH_FAILED);
+}
+
+TEST_F(ChamferDistanceGradArch35Tiling, chamfer_distance_grad_coord_dim_zero_invalid)
+{
+    std::initializer_list<int64_t> xyz1Shape = {2, 4, 0};
+    std::initializer_list<int64_t> xyz2Shape = {2, 4, 0};
+    std::initializer_list<int64_t> idx1Shape = {2, 4};
+    std::initializer_list<int64_t> idx2Shape = {2, 4};
+    std::initializer_list<int64_t> gradDist1Shape = {2, 4};
+    std::initializer_list<int64_t> gradDist2Shape = {2, 4};
+    std::initializer_list<int64_t> gradXyz1Shape = {2, 4, 0};
+    std::initializer_list<int64_t> gradXyz2Shape = {2, 4, 0};
+    std::string expectStr;
+    DoChamferDistanceGradTilingCase(xyz1Shape, xyz2Shape, idx1Shape, idx2Shape, gradDist1Shape, gradDist2Shape,
+                                    gradXyz1Shape, gradXyz2Shape, ge::DT_FLOAT, expectStr, ge::GRAPH_FAILED);
+}
+
+TEST_F(ChamferDistanceGradArch35Tiling, chamfer_distance_grad_output_dtype_mismatch_invalid)
+{
+    std::initializer_list<int64_t> xyz1Shape = {2, 4, 2};
+    std::initializer_list<int64_t> xyz2Shape = {2, 4, 2};
+    std::initializer_list<int64_t> idx1Shape = {2, 4};
+    std::initializer_list<int64_t> idx2Shape = {2, 4};
+    std::initializer_list<int64_t> gradDist1Shape = {2, 4};
+    std::initializer_list<int64_t> gradDist2Shape = {2, 4};
+    std::initializer_list<int64_t> gradXyz1Shape = {2, 4, 2};
+    std::initializer_list<int64_t> gradXyz2Shape = {2, 4, 2};
+    std::string expectStr;
+    DoChamferDistanceGradTilingCase(xyz1Shape, xyz2Shape, idx1Shape, idx2Shape, gradDist1Shape, gradDist2Shape,
+                                    gradXyz1Shape, gradXyz2Shape, ge::DT_FLOAT, expectStr, ge::GRAPH_FAILED, 64, 262144,
+                                    ge::DT_FLOAT16, ge::DT_FLOAT);
+}
+
+TEST_F(ChamferDistanceGradArch35Tiling, chamfer_distance_grad_int32_max_boundary_valid)
+{
+    std::initializer_list<int64_t> xyz1Shape = {2147483647LL, 1, 2};
+    std::initializer_list<int64_t> xyz2Shape = {2147483647LL, 1, 2};
+    std::initializer_list<int64_t> idx1Shape = {2147483647LL, 1};
+    std::initializer_list<int64_t> idx2Shape = {2147483647LL, 1};
+    std::initializer_list<int64_t> gradDist1Shape = {2147483647LL, 1};
+    std::initializer_list<int64_t> gradDist2Shape = {2147483647LL, 1};
+    std::initializer_list<int64_t> gradXyz1Shape = {2147483647LL, 1, 2};
+    std::initializer_list<int64_t> gradXyz2Shape = {2147483647LL, 1, 2};
+    std::string expectStr = "2147483647 2147483647 4294967294 4294967294 16777216 64 2147483647 1 1 2 268435456 ";
+    DoChamferDistanceGradTilingCase(xyz1Shape, xyz2Shape, idx1Shape, idx2Shape, gradDist1Shape, gradDist2Shape,
+                                    gradXyz1Shape, gradXyz2Shape, ge::DT_FLOAT, expectStr);
+}
+
+TEST_F(ChamferDistanceGradArch35Tiling, chamfer_distance_grad_zero_product_dim_rejected)
+{
+    std::initializer_list<int64_t> xyz1Shape = {2147483647LL, 0, 2};
+    std::initializer_list<int64_t> xyz2Shape = {2147483647LL, 0, 2};
+    std::initializer_list<int64_t> idx1Shape = {2147483647LL, 0};
+    std::initializer_list<int64_t> idx2Shape = {2147483647LL, 0};
+    std::initializer_list<int64_t> gradDist1Shape = {2147483647LL, 0};
+    std::initializer_list<int64_t> gradDist2Shape = {2147483647LL, 0};
+    std::initializer_list<int64_t> gradXyz1Shape = {2147483647LL, 0, 2};
+    std::initializer_list<int64_t> gradXyz2Shape = {2147483647LL, 0, 2};
+    std::string expectStr;
+    DoChamferDistanceGradTilingCase(xyz1Shape, xyz2Shape, idx1Shape, idx2Shape, gradDist1Shape, gradDist2Shape,
+                                    gradXyz1Shape, gradXyz2Shape, ge::DT_FLOAT, expectStr, ge::GRAPH_FAILED);
+}
+
+TEST_F(ChamferDistanceGradArch35Tiling, chamfer_distance_grad_fp16_workspace_cap_boundary)
+{
+    std::initializer_list<int64_t> xyz1Shape = {2147483647LL, 1, 2};
+    std::initializer_list<int64_t> xyz2Shape = {2147483647LL, 1, 2};
+    std::initializer_list<int64_t> idx1Shape = {2147483647LL, 1};
+    std::initializer_list<int64_t> idx2Shape = {2147483647LL, 1};
+    std::initializer_list<int64_t> gradDist1Shape = {2147483647LL, 1};
+    std::initializer_list<int64_t> gradDist2Shape = {2147483647LL, 1};
+    std::initializer_list<int64_t> gradXyz1Shape = {2147483647LL, 1, 2};
+    std::initializer_list<int64_t> gradXyz2Shape = {2147483647LL, 1, 2};
+    std::string expectStr = "2147483647 2147483647 4294967294 4294967294 16777216 64 2147483647 1 1 2 268435456 ";
+    DoChamferDistanceGradTilingCase(xyz1Shape, xyz2Shape, idx1Shape, idx2Shape, gradDist1Shape, gradDist2Shape,
+                                    gradXyz1Shape, gradXyz2Shape, ge::DT_FLOAT16, expectStr);
+}
+
+TEST_F(ChamferDistanceGradArch35Tiling, chamfer_distance_grad_empty_pointwise_mismatched_nonempty_rejected)
+{
+    std::initializer_list<int64_t> xyz1Shape = {2, 4, 2};
+    std::initializer_list<int64_t> xyz2Shape = {2, 4, 2};
+    std::initializer_list<int64_t> idx1Shape = {2, 0};
+    std::initializer_list<int64_t> idx2Shape = {2, 999};
+    std::initializer_list<int64_t> gradDist1Shape = {2, 0};
+    std::initializer_list<int64_t> gradDist2Shape = {2, 0};
+    std::initializer_list<int64_t> gradXyz1Shape = {2, 4, 2};
+    std::initializer_list<int64_t> gradXyz2Shape = {2, 4, 2};
+    std::string expectStr;
+    DoChamferDistanceGradTilingCase(xyz1Shape, xyz2Shape, idx1Shape, idx2Shape, gradDist1Shape, gradDist2Shape,
+                                    gradXyz1Shape, gradXyz2Shape, ge::DT_FLOAT, expectStr, ge::GRAPH_FAILED);
+}
+
+TEST_F(ChamferDistanceGradArch35Tiling, chamfer_distance_grad_batch_one_valid)
+{
+    std::initializer_list<int64_t> xyz1Shape = {1, 4, 2};
+    std::initializer_list<int64_t> xyz2Shape = {1, 4, 2};
+    std::initializer_list<int64_t> idx1Shape = {1, 4};
+    std::initializer_list<int64_t> idx2Shape = {1, 4};
+    std::initializer_list<int64_t> gradDist1Shape = {1, 4};
+    std::initializer_list<int64_t> gradDist2Shape = {1, 4};
+    std::initializer_list<int64_t> gradXyz1Shape = {1, 4, 2};
+    std::initializer_list<int64_t> gradXyz2Shape = {1, 4, 2};
+    std::string expectStr = "4 4 8 8 16777216 4 1 4 4 2 2048 ";
+    DoChamferDistanceGradTilingCase(xyz1Shape, xyz2Shape, idx1Shape, idx2Shape, gradDist1Shape, gradDist2Shape,
+                                    gradXyz1Shape, gradXyz2Shape, ge::DT_FLOAT, expectStr);
+}
+
+TEST_F(ChamferDistanceGradArch35Tiling, chamfer_distance_grad_numN_int32_max_valid)
+{
+    std::initializer_list<int64_t> xyz1Shape = {1, 2147483647LL, 2};
+    std::initializer_list<int64_t> xyz2Shape = {1, 2147483647LL, 2};
+    std::initializer_list<int64_t> idx1Shape = {1, 2147483647LL};
+    std::initializer_list<int64_t> idx2Shape = {1, 2147483647LL};
+    std::initializer_list<int64_t> gradDist1Shape = {1, 2147483647LL};
+    std::initializer_list<int64_t> gradDist2Shape = {1, 2147483647LL};
+    std::initializer_list<int64_t> gradXyz1Shape = {1, 2147483647LL, 2};
+    std::initializer_list<int64_t> gradXyz2Shape = {1, 2147483647LL, 2};
+    std::string
+        expectStr = "2147483647 2147483647 4294967294 4294967294 16777216 64 1 2147483647 2147483647 2 268435456 ";
+    DoChamferDistanceGradTilingCase(xyz1Shape, xyz2Shape, idx1Shape, idx2Shape, gradDist1Shape, gradDist2Shape,
+                                    gradXyz1Shape, gradXyz2Shape, ge::DT_FLOAT, expectStr);
+}
+
+TEST_F(ChamferDistanceGradArch35Tiling, chamfer_distance_grad_numN_negative_invalid)
+{
+    std::initializer_list<int64_t> xyz1Shape = {2, -1, 2};
+    std::initializer_list<int64_t> xyz2Shape = {2, -1, 2};
+    std::initializer_list<int64_t> idx1Shape = {2, -1};
+    std::initializer_list<int64_t> idx2Shape = {2, -1};
+    std::initializer_list<int64_t> gradDist1Shape = {2, -1};
+    std::initializer_list<int64_t> gradDist2Shape = {2, -1};
+    std::initializer_list<int64_t> gradXyz1Shape = {2, -1, 2};
+    std::initializer_list<int64_t> gradXyz2Shape = {2, -1, 2};
+    std::string expectStr;
+    DoChamferDistanceGradTilingCase(xyz1Shape, xyz2Shape, idx1Shape, idx2Shape, gradDist1Shape, gradDist2Shape,
+                                    gradXyz1Shape, gradXyz2Shape, ge::DT_FLOAT, expectStr, ge::GRAPH_FAILED);
+}
+
+TEST_F(ChamferDistanceGradArch35Tiling, chamfer_distance_grad_zero_batch_dim_rejected)
+{
+    std::initializer_list<int64_t> xyz1Shape = {0, 2147483647LL, 2};
+    std::initializer_list<int64_t> xyz2Shape = {0, 2147483647LL, 2};
+    std::initializer_list<int64_t> idx1Shape = {0, 2147483647LL};
+    std::initializer_list<int64_t> idx2Shape = {0, 2147483647LL};
+    std::initializer_list<int64_t> gradDist1Shape = {0, 2147483647LL};
+    std::initializer_list<int64_t> gradDist2Shape = {0, 2147483647LL};
+    std::initializer_list<int64_t> gradXyz1Shape = {0, 2147483647LL, 2};
+    std::initializer_list<int64_t> gradXyz2Shape = {0, 2147483647LL, 2};
+    std::string expectStr;
+    DoChamferDistanceGradTilingCase(xyz1Shape, xyz2Shape, idx1Shape, idx2Shape, gradDist1Shape, gradDist2Shape,
+                                    gradXyz1Shape, gradXyz2Shape, ge::DT_FLOAT, expectStr, ge::GRAPH_FAILED);
+}
+
+TEST_F(ChamferDistanceGradArch35Tiling, chamfer_distance_grad_coord_dim_one_invalid)
+{
+    std::initializer_list<int64_t> xyz1Shape = {2, 4, 1};
+    std::initializer_list<int64_t> xyz2Shape = {2, 4, 1};
+    std::initializer_list<int64_t> idx1Shape = {2, 4};
+    std::initializer_list<int64_t> idx2Shape = {2, 4};
+    std::initializer_list<int64_t> gradDist1Shape = {2, 4};
+    std::initializer_list<int64_t> gradDist2Shape = {2, 4};
+    std::initializer_list<int64_t> gradXyz1Shape = {2, 4, 1};
+    std::initializer_list<int64_t> gradXyz2Shape = {2, 4, 1};
+    std::string expectStr;
+    DoChamferDistanceGradTilingCase(xyz1Shape, xyz2Shape, idx1Shape, idx2Shape, gradDist1Shape, gradDist2Shape,
+                                    gradXyz1Shape, gradXyz2Shape, ge::DT_FLOAT, expectStr, ge::GRAPH_FAILED);
+}
+
+TEST_F(ChamferDistanceGradArch35Tiling, chamfer_distance_grad_coord_dim_negative_invalid)
+{
+    std::initializer_list<int64_t> xyz1Shape = {2, 4, -1};
+    std::initializer_list<int64_t> xyz2Shape = {2, 4, -1};
+    std::initializer_list<int64_t> idx1Shape = {2, 4};
+    std::initializer_list<int64_t> idx2Shape = {2, 4};
+    std::initializer_list<int64_t> gradDist1Shape = {2, 4};
+    std::initializer_list<int64_t> gradDist2Shape = {2, 4};
+    std::initializer_list<int64_t> gradXyz1Shape = {2, 4, -1};
+    std::initializer_list<int64_t> gradXyz2Shape = {2, 4, -1};
+    std::string expectStr;
+    DoChamferDistanceGradTilingCase(xyz1Shape, xyz2Shape, idx1Shape, idx2Shape, gradDist1Shape, gradDist2Shape,
+                                    gradXyz1Shape, gradXyz2Shape, ge::DT_FLOAT, expectStr, ge::GRAPH_FAILED);
+}
+
+TEST_F(ChamferDistanceGradArch35Tiling, chamfer_distance_grad_coord_dim_max_invalid)
+{
+    std::initializer_list<int64_t> xyz1Shape = {2, 4, 2147483647LL};
+    std::initializer_list<int64_t> xyz2Shape = {2, 4, 2147483647LL};
+    std::initializer_list<int64_t> idx1Shape = {2, 4};
+    std::initializer_list<int64_t> idx2Shape = {2, 4};
+    std::initializer_list<int64_t> gradDist1Shape = {2, 4};
+    std::initializer_list<int64_t> gradDist2Shape = {2, 4};
+    std::initializer_list<int64_t> gradXyz1Shape = {2, 4, 2147483647LL};
+    std::initializer_list<int64_t> gradXyz2Shape = {2, 4, 2147483647LL};
+    std::string expectStr;
+    DoChamferDistanceGradTilingCase(xyz1Shape, xyz2Shape, idx1Shape, idx2Shape, gradDist1Shape, gradDist2Shape,
+                                    gradXyz1Shape, gradXyz2Shape, ge::DT_FLOAT, expectStr, ge::GRAPH_FAILED);
+}
+
+TEST_F(ChamferDistanceGradArch35Tiling, chamfer_distance_grad_core_num_invalid)
+{
+    std::initializer_list<int64_t> xyz1Shape = {2, 4, 2};
+    std::initializer_list<int64_t> xyz2Shape = {2, 4, 2};
+    std::initializer_list<int64_t> idx1Shape = {2, 4};
+    std::initializer_list<int64_t> idx2Shape = {2, 4};
+    std::initializer_list<int64_t> gradDist1Shape = {2, 4};
+    std::initializer_list<int64_t> gradDist2Shape = {2, 4};
+    std::initializer_list<int64_t> gradXyz1Shape = {2, 4, 2};
+    std::initializer_list<int64_t> gradXyz2Shape = {2, 4, 2};
+    std::string expectStr;
+    DoChamferDistanceGradTilingCase(xyz1Shape, xyz2Shape, idx1Shape, idx2Shape, gradDist1Shape, gradDist2Shape,
+                                    gradXyz1Shape, gradXyz2Shape, ge::DT_FLOAT, expectStr, ge::GRAPH_FAILED, 0, 262144);
+}
+
+TEST_F(ChamferDistanceGradArch35Tiling, chamfer_distance_grad_ub_size_invalid)
+{
+    std::initializer_list<int64_t> xyz1Shape = {2, 4, 2};
+    std::initializer_list<int64_t> xyz2Shape = {2, 4, 2};
+    std::initializer_list<int64_t> idx1Shape = {2, 4};
+    std::initializer_list<int64_t> idx2Shape = {2, 4};
+    std::initializer_list<int64_t> gradDist1Shape = {2, 4};
+    std::initializer_list<int64_t> gradDist2Shape = {2, 4};
+    std::initializer_list<int64_t> gradXyz1Shape = {2, 4, 2};
+    std::initializer_list<int64_t> gradXyz2Shape = {2, 4, 2};
+    std::string expectStr;
+    DoChamferDistanceGradTilingCase(xyz1Shape, xyz2Shape, idx1Shape, idx2Shape, gradDist1Shape, gradDist2Shape,
+                                    gradXyz1Shape, gradXyz2Shape, ge::DT_FLOAT, expectStr, ge::GRAPH_FAILED, 64, 65536);
+}
+
+TEST_F(ChamferDistanceGradArch35Tiling, chamfer_distance_grad_empty_n_zero_rejected)
+{
+    std::initializer_list<int64_t> xyz1Shape = {3, 0, 2};
+    std::initializer_list<int64_t> xyz2Shape = {3, 0, 2};
+    std::initializer_list<int64_t> idx1Shape = {3, 0};
+    std::initializer_list<int64_t> idx2Shape = {3, 0};
+    std::initializer_list<int64_t> gradDist1Shape = {3, 0};
+    std::initializer_list<int64_t> gradDist2Shape = {3, 0};
+    std::initializer_list<int64_t> gradXyz1Shape = {3, 0, 2};
+    std::initializer_list<int64_t> gradXyz2Shape = {3, 0, 2};
+    std::string expectStr;
+    DoChamferDistanceGradTilingCase(xyz1Shape, xyz2Shape, idx1Shape, idx2Shape, gradDist1Shape, gradDist2Shape,
+                                    gradXyz1Shape, gradXyz2Shape, ge::DT_FLOAT16, expectStr, ge::GRAPH_FAILED);
+}
+
+TEST_F(ChamferDistanceGradArch35Tiling, chamfer_distance_grad_empty_batch_zero_rejected)
+{
+    std::initializer_list<int64_t> xyz1Shape = {0, 1, 2};
+    std::initializer_list<int64_t> xyz2Shape = {0, 1, 2};
+    std::initializer_list<int64_t> idx1Shape = {0, 1};
+    std::initializer_list<int64_t> idx2Shape = {0, 1};
+    std::initializer_list<int64_t> gradDist1Shape = {0, 1};
+    std::initializer_list<int64_t> gradDist2Shape = {0, 1};
+    std::initializer_list<int64_t> gradXyz1Shape = {0, 1, 2};
+    std::initializer_list<int64_t> gradXyz2Shape = {0, 1, 2};
+    std::string expectStr;
+    DoChamferDistanceGradTilingCase(xyz1Shape, xyz2Shape, idx1Shape, idx2Shape, gradDist1Shape, gradDist2Shape,
+                                    gradXyz1Shape, gradXyz2Shape, ge::DT_FLOAT, expectStr, ge::GRAPH_FAILED);
+}
+
+TEST_F(ChamferDistanceGradArch35Tiling, chamfer_distance_grad_empty_pointwise_zero_rejected)
+{
+    std::initializer_list<int64_t> xyz1Shape = {2, 4, 2};
+    std::initializer_list<int64_t> xyz2Shape = {2, 4, 2};
+    std::initializer_list<int64_t> idx1Shape = {2, 0};
+    std::initializer_list<int64_t> idx2Shape = {2, 0};
+    std::initializer_list<int64_t> gradDist1Shape = {2, 0};
+    std::initializer_list<int64_t> gradDist2Shape = {2, 0};
+    std::initializer_list<int64_t> gradXyz1Shape = {2, 4, 2};
+    std::initializer_list<int64_t> gradXyz2Shape = {2, 4, 2};
+    std::string expectStr;
+    DoChamferDistanceGradTilingCase(xyz1Shape, xyz2Shape, idx1Shape, idx2Shape, gradDist1Shape, gradDist2Shape,
+                                    gradXyz1Shape, gradXyz2Shape, ge::DT_FLOAT, expectStr, ge::GRAPH_FAILED);
+}
+
+TEST_F(ChamferDistanceGradArch35Tiling, chamfer_distance_grad_output_dtype_invalid)
+{
+    std::initializer_list<int64_t> xyz1Shape = {72, 49, 2};
+    std::initializer_list<int64_t> xyz2Shape = {72, 49, 2};
+    std::initializer_list<int64_t> idx1Shape = {72, 49};
+    std::initializer_list<int64_t> idx2Shape = {72, 49};
+    std::initializer_list<int64_t> gradDist1Shape = {72, 49};
+    std::initializer_list<int64_t> gradDist2Shape = {72, 49};
+    std::initializer_list<int64_t> gradXyz1Shape = {72, 49, 2};
+    std::initializer_list<int64_t> gradXyz2Shape = {72, 49, 2};
+    std::string expectStr;
+    DoChamferDistanceGradTilingCase(xyz1Shape, xyz2Shape, idx1Shape, idx2Shape, gradDist1Shape, gradDist2Shape,
+                                    gradXyz1Shape, gradXyz2Shape, ge::DT_FLOAT16, expectStr, ge::GRAPH_FAILED, 64,
+                                    262144, ge::DT_FLOAT16, ge::DT_BOOL);
+}
+
+TEST_F(ChamferDistanceGradArch35Tiling, chamfer_distance_grad_output_shape_invalid)
+{
+    std::initializer_list<int64_t> xyz1Shape = {72, 49, 2};
+    std::initializer_list<int64_t> xyz2Shape = {72, 49, 2};
+    std::initializer_list<int64_t> idx1Shape = {72, 49};
+    std::initializer_list<int64_t> idx2Shape = {72, 49};
+    std::initializer_list<int64_t> gradDist1Shape = {72, 49};
+    std::initializer_list<int64_t> gradDist2Shape = {72, 49};
+    std::initializer_list<int64_t> gradXyz1Shape = {72, 49};
+    std::initializer_list<int64_t> gradXyz2Shape = {72, 49, 2, 1};
+    std::string expectStr;
+    DoChamferDistanceGradTilingCase(xyz1Shape, xyz2Shape, idx1Shape, idx2Shape, gradDist1Shape, gradDist2Shape,
+                                    gradXyz1Shape, gradXyz2Shape, ge::DT_FLOAT16, expectStr, ge::GRAPH_FAILED);
+}
+
+TEST_F(ChamferDistanceGradArch35Tiling, chamfer_distance_grad_point_num_mismatch)
+{
+    std::initializer_list<int64_t> xyz1Shape = {439, 1, 2};
+    std::initializer_list<int64_t> xyz2Shape = {439, 7, 2};
+    std::initializer_list<int64_t> idx1Shape = {439, 1};
+    std::initializer_list<int64_t> idx2Shape = {439, 7};
+    std::initializer_list<int64_t> gradDist1Shape = {439, 1};
+    std::initializer_list<int64_t> gradDist2Shape = {439, 7};
+    std::initializer_list<int64_t> gradXyz1Shape = {439, 1, 2};
+    std::initializer_list<int64_t> gradXyz2Shape = {439, 7, 2};
+    std::string expectStr;
+    DoChamferDistanceGradTilingCase(xyz1Shape, xyz2Shape, idx1Shape, idx2Shape, gradDist1Shape, gradDist2Shape,
+                                    gradXyz1Shape, gradXyz2Shape, ge::DT_FLOAT16, expectStr, ge::GRAPH_FAILED);
 }

@@ -14,7 +14,11 @@
  * \file chamfer_distance_grad_simt.h
  * \brief SIMT kernel for chamfer_distance_grad operator.
  *
- * Correctness-first deterministic implementation.
+ * Deterministic flattened-point target sharding across cores and warps. Each
+ * warp owns a disjoint target range and accumulates direct and scatter terms
+ * in a bounded private UB float32 buffer, then writes the output once.
+ * Scatter contributions are processed in ascending source index order; within
+ * one warp lane-parallel source block the hardware atomic order is fixed.
  *
  * Golden graph:
  *
@@ -33,36 +37,11 @@
  *
  * Therefore:
  *
- *   gradXyz1[b,n,c]
+ *   gradXyz1[b,n,c] = directGrad1[b,n,c]
+ *                   + sum_m(-grad2[b,m,c], for every m where idx2[b,m] == n)
  *
- *     = directGrad1[b,n,c]
- *     + sum(
- *           -grad2[b,m,c],
- *           for every m where idx2[b,m] == n
- *       )
- *
- *   gradXyz2[b,m,c]
- *
- *     = sum(
- *           -grad1[b,n,c],
- *           for every n where idx1[b,n] == m
- *       )
- *     + directGrad2[b,m,c]
- *
- * Important special-value handling:
- *
- *   This implementation intentionally does NOT use atomic scatter.
- *
- *   Every output element is owned by exactly one SIMT thread.
- *   Scatter contributions are reconstructed with deterministic gather loops.
- *
- *   This guarantees that:
- *
- *     +Inf + -Inf -> NaN
- *     -Inf + +Inf -> NaN
- *     NaN + x     -> NaN
- *
- *   without depending on atomic update ordering.
+ *   gradXyz2[b,m,c] = directGrad2[b,m,c]
+ *                   + sum_n(-grad1[b,n,c], for every n where idx1[b,n] == m)
  */
 
 #ifndef CHAMFER_DISTANCE_GRAD_SIMT_H_
@@ -71,7 +50,9 @@
 #include "kernel_operator.h"
 #include "kernel_tiling/kernel_tiling.h"
 #include "simt_api/common_functions.h"
+#include "simt_api/device_atomic_functions.h"
 #include "simt_api/device_functions.h"
+#include "simt_api/device_sync_functions.h"
 #include "simt_api/asc_fp16.h"
 #include "chamfer_distance_grad_tiling_data.h"
 #include "chamfer_distance_grad_tiling_key.h"
@@ -80,15 +61,13 @@ namespace NsChamferDistanceGrad {
 
 using namespace AscendC;
 
-static constexpr uint32_t THREAD_NUM = 512U;
-
-static constexpr uint32_t FP32_SIGN_MASK = 0x80000000U;
-static constexpr uint32_t FP32_ABS_MASK = 0x7FFFFFFFU;
-static constexpr uint32_t FP32_EXP_MASK = 0x7F800000U;
-static constexpr uint32_t FP32_FRAC_MASK = 0x007FFFFFU;
-
-static constexpr uint32_t FP32_POS_INF_BITS = 0x7F800000U;
-static constexpr uint32_t FP32_QNAN_BITS = 0x7FC00000U;
+static constexpr uint32_t WARP_SIZE = 32U;
+static constexpr uint32_t WARPS = CHAMFER_DISTANCE_GRAD_UB_WARPS;
+static constexpr uint32_t THREAD_NUM = WARP_SIZE * WARPS;
+static constexpr uint32_t REDUCE_THREAD_NUM = 1024U;
+static constexpr uint32_t ZERO_THREAD_NUM = 1024U;
+static constexpr uint64_t SMALL_WAVE_ZERO_LIMIT = 16384UL;
+static_assert(THREAD_NUM == WARP_SIZE * WARPS, "THREAD_NUM must cover the configured warps");
 
 __simt_callee__ inline float ToFloat(float value) { return value; }
 
@@ -98,232 +77,393 @@ __simt_callee__ inline void StoreFromFloat(__gm__ float* address, float value) {
 
 __simt_callee__ inline void StoreFromFloat(__gm__ half* address, float value) { *address = __float2half(value); }
 
-__simt_callee__ inline uint32_t FloatToBits(float value) { return __float_as_uint(value); }
+/* Explicit single-rounding multiply (FMA with -0.0f addend is bit-identical to
+ * IEEE float multiply including signed zero). This keeps the product rounded
+ * before the scatter subtraction, matching the two-step GPU/A2-A3 semantics
+ * and preventing the compiler from contracting them into one FMA. */
+__simt_callee__ inline float RoundedMultiply(float lhs, float rhs) { return fmaf(lhs, rhs, -0.0f); }
 
-__simt_callee__ inline float BitsToFloat(uint32_t value) { return __uint_as_float(value); }
-
-__simt_callee__ inline bool FloatBitsIsNan(uint32_t bits)
+__simt_callee__ inline float ComputeGradient(float gradDistance, float lhs, float rhs)
 {
-    return ((bits & FP32_EXP_MASK) == FP32_EXP_MASK) && ((bits & FP32_FRAC_MASK) != 0U);
+    const float difference = lhs - rhs;
+    return RoundedMultiply(RoundedMultiply(gradDistance, difference), 2.0f);
 }
 
-__simt_callee__ inline bool FloatBitsIsInf(uint32_t bits) { return (bits & FP32_ABS_MASK) == FP32_POS_INF_BITS; }
-
-__simt_callee__ inline bool FloatBitsIsZero(uint32_t bits) { return (bits & FP32_ABS_MASK) == 0U; }
-
-__simt_callee__ inline float MakeQuietNan() { return BitsToFloat(FP32_QNAN_BITS); }
-
-__simt_callee__ inline float FloatNegIeee(float value) { return BitsToFloat(FloatToBits(value) ^ FP32_SIGN_MASK); }
-
-__simt_callee__ inline float FloatAddIeee(float lhs, float rhs)
+__simt_callee__ inline void GetPointRange(uint64_t totalPoints, int32_t activeCoreNum, int32_t coreId,
+                                          uint64_t& pointStart, uint64_t& pointEnd)
 {
-    const uint32_t lhsBits = FloatToBits(lhs), rhsBits = FloatToBits(rhs);
-    const bool lhsNan = FloatBitsIsNan(lhsBits), rhsNan = FloatBitsIsNan(rhsBits);
-    if (lhsNan || rhsNan) {
-        return MakeQuietNan();
+    if (activeCoreNum <= 0 || coreId < 0 || coreId >= activeCoreNum) {
+        pointStart = 0UL;
+        pointEnd = 0UL;
+        return;
     }
+    const uint64_t active = static_cast<uint64_t>(activeCoreNum);
+    const uint64_t core = static_cast<uint64_t>(coreId);
+    const uint64_t normalPoints = totalPoints / active;
+    const uint64_t extraCores = totalPoints % active;
+    const uint64_t prefixExtra = core < extraCores ? core : extraCores;
+    pointStart = core * normalPoints + prefixExtra;
+    pointEnd = pointStart + normalPoints + (core < extraCores ? 1UL : 0UL);
+}
 
-    const bool lhsInf = FloatBitsIsInf(lhsBits), rhsInf = FloatBitsIsInf(rhsBits);
-    if (lhsInf && rhsInf) {
-        if (((lhsBits ^ rhsBits) & FP32_SIGN_MASK) != 0U) {
-            return MakeQuietNan();
+template <typename T>
+__simt_callee__ inline void ComputeDirectUb(__gm__ const T* dstPointsBatch, __gm__ const T* srcPointsBatch,
+                                            __gm__ const int32_t* matchedIdxBatch, __gm__ const T* gradDistBatch,
+                                            __ubuf__ float* accUb, uint64_t lo, uint64_t hi, uint64_t numSrcPoints,
+                                            uint64_t coordDimU64, uint32_t lane)
+{
+    for (uint64_t n = lo + lane; n < hi; n += WARP_SIZE) {
+        const int32_t matched = matchedIdxBatch[n];
+        const bool valid = matched >= 0 && static_cast<uint64_t>(matched) < numSrcPoints;
+        const uint64_t dstBase = n * coordDimU64;
+        const uint64_t accBase = (n - lo) * coordDimU64;
+        float gradDistance = 0.0f;
+        uint64_t srcBase = 0UL;
+        if (valid) {
+            srcBase = static_cast<uint64_t>(matched) * coordDimU64;
+            gradDistance = ToFloat(gradDistBatch[n]);
         }
-        return lhs;
+        for (uint64_t c = 0; c < coordDimU64; ++c) {
+            float value = 0.0f;
+            if (valid) {
+                value = ComputeGradient(gradDistance, ToFloat(dstPointsBatch[dstBase + c]),
+                                        ToFloat(srcPointsBatch[srcBase + c]));
+            }
+            accUb[accBase + c] = value;
+        }
     }
-
-    if (lhsInf) {
-        return lhs;
-    }
-
-    if (rhsInf) {
-        return rhs;
-    }
-
-    return lhs + rhs;
 }
 
-__simt_callee__ inline float FloatSubIeee(float lhs, float rhs) { return FloatAddIeee(lhs, FloatNegIeee(rhs)); }
-
-__simt_callee__ inline float FloatMulIeee(float lhs, float rhs)
+template <typename T>
+__simt_callee__ inline void ScatterQueuedItem(__gm__ const T* srcPointsBatch, __gm__ const T* dstPointsBatch,
+                                              __gm__ const T* srcGradBatch, __ubuf__ float* accUb, uint64_t m,
+                                              int32_t t, uint64_t lo, uint64_t coordDimU64)
 {
-    const uint32_t lhsBits = FloatToBits(lhs), rhsBits = FloatToBits(rhs);
-    const bool lhsNan = FloatBitsIsNan(lhsBits), rhsNan = FloatBitsIsNan(rhsBits);
-    if (lhsNan || rhsNan) {
-        return MakeQuietNan();
+    const uint64_t targetU64 = static_cast<uint64_t>(t);
+    const float gradDistance = ToFloat(srcGradBatch[m]);
+    const uint64_t srcBase = m * coordDimU64;
+    const uint64_t dstBase = targetU64 * coordDimU64;
+    const uint64_t accBase = (targetU64 - lo) * coordDimU64;
+    for (uint64_t c = 0; c < coordDimU64; ++c) {
+        const float gradient = ComputeGradient(gradDistance, ToFloat(srcPointsBatch[srcBase + c]),
+                                               ToFloat(dstPointsBatch[dstBase + c]));
+        asc_atomic_add(accUb + accBase + c, -gradient);
     }
-
-    const bool lhsInf = FloatBitsIsInf(lhsBits), rhsInf = FloatBitsIsInf(rhsBits);
-    const bool lhsZero = FloatBitsIsZero(lhsBits), rhsZero = FloatBitsIsZero(rhsBits);
-    if ((lhsInf && rhsZero) || (rhsInf && lhsZero)) {
-        return MakeQuietNan();
-    }
-
-    if (lhsInf || rhsInf) {
-        const uint32_t signBits = (lhsBits ^ rhsBits) & FP32_SIGN_MASK;
-        return BitsToFloat(signBits | FP32_POS_INF_BITS);
-    }
-
-    return lhs * rhs;
 }
 
-__simt_callee__ inline float ComputeGradientIeee(float gradDistance, float lhs, float rhs)
+template <typename T>
+__simt_callee__ inline void FlushScatterQueue(__gm__ const T* srcPointsBatch, __gm__ const T* dstPointsBatch,
+                                              __gm__ const T* srcGradBatch, __ubuf__ float* accUb,
+                                              __ubuf__ const uint32_t* queueM, __ubuf__ const int32_t* queueT,
+                                              uint32_t count, uint64_t lo, uint64_t coordDimU64, uint32_t lane)
 {
-    const float scale = FloatMulIeee(2.0f, gradDistance);
-    const float difference = FloatSubIeee(lhs, rhs);
-
-    return FloatMulIeee(scale, difference);
+    for (uint32_t base = 0U; base < count; base += WARP_SIZE) {
+        const uint32_t index = base + lane;
+        if (index < count) {
+            const uint64_t m = static_cast<uint64_t>(queueM[index]);
+            const int32_t t = queueT[index];
+            ScatterQueuedItem<T>(srcPointsBatch, dstPointsBatch, srcGradBatch, accUb, m, t, lo, coordDimU64);
+        }
+    }
 }
 
-__simt_callee__ inline float NegativeGradientIeee(float gradient) { return FloatMulIeee(-1.0f, gradient); }
-
-__simt_callee__ inline void GetBatchRange(int32_t batch, int32_t activeCoreNum, int32_t coreId, int32_t& batchStart,
-                                          int32_t& batchEnd)
+template <typename T>
+__simt_callee__ inline void ScatterUb(__gm__ const T* srcPointsBatch, __gm__ const T* dstPointsBatch,
+                                      __gm__ const int32_t* sourceIdxBatch, __gm__ const T* srcGradBatch,
+                                      __ubuf__ float* accUb, __ubuf__ uint32_t* queueM, __ubuf__ int32_t* queueT,
+                                      uint64_t lo, uint64_t hi, uint64_t numSources, uint64_t coordDimU64,
+                                      uint32_t lane)
 {
-    const int32_t normalBatchNum = batch / activeCoreNum;
-    const int32_t extraCoreNum = batch % activeCoreNum;
-    const int32_t currentCoreExtra = coreId < extraCoreNum ? 1 : 0;
-    const int32_t prefixExtra = coreId < extraCoreNum ? coreId : extraCoreNum;
+    static constexpr uint64_t PREFETCH_BLOCKS = 16UL;
+    uint32_t queueCount = 0U;
+    for (uint64_t blockBase = 0UL; blockBase < numSources; blockBase += WARP_SIZE * PREFETCH_BLOCKS) {
+        int32_t targets[PREFETCH_BLOCKS];
+#pragma unroll
+        for (uint64_t k = 0UL; k < PREFETCH_BLOCKS; ++k) {
+            const uint64_t m = blockBase + k * WARP_SIZE + lane;
+            int32_t t = -1;
+            if (m < numSources) {
+                t = sourceIdxBatch[m];
+                if (t < 0 || static_cast<uint64_t>(t) < lo || static_cast<uint64_t>(t) >= hi) {
+                    t = -1;
+                }
+            }
+            targets[k] = t;
+        }
+#pragma unroll
+        for (uint64_t k = 0UL; k < PREFETCH_BLOCKS; ++k) {
+            const int32_t t = targets[k];
+            const uint32_t activeMask = static_cast<uint32_t>(asc_ballot(t >= 0 ? 1 : 0));
+            if (activeMask == 0U) {
+                continue;
+            }
+            const uint32_t activeCount = static_cast<uint32_t>(__popc(activeMask));
+            if (queueCount + activeCount > CHAMFER_DISTANCE_GRAD_UB_QUEUE_CAP_PER_WARP) {
+                FlushScatterQueue<T>(srcPointsBatch, dstPointsBatch, srcGradBatch, accUb, queueM, queueT, queueCount,
+                                     lo, coordDimU64, lane);
+                queueCount = 0U;
+            }
+            if (t >= 0) {
+                const uint32_t lowerMask = activeMask & ((1U << lane) - 1U);
+                const uint32_t rank = static_cast<uint32_t>(__popc(lowerMask));
+                const uint32_t slot = queueCount + rank;
+                queueM[slot] = static_cast<uint32_t>(blockBase + k * WARP_SIZE + lane);
+                queueT[slot] = t;
+            }
+            queueCount += activeCount;
+        }
+    }
+    FlushScatterQueue<T>(srcPointsBatch, dstPointsBatch, srcGradBatch, accUb, queueM, queueT, queueCount, lo,
+                         coordDimU64, lane);
+}
 
-    batchStart = coreId * normalBatchNum + prefixExtra;
-    batchEnd = batchStart + normalBatchNum + currentCoreExtra;
+template <typename T>
+__simt_callee__ inline void StoreFromUb(__ubuf__ const float* accUb, __gm__ T* gradOutBatch, uint64_t lo, uint64_t hi,
+                                        uint64_t coordDimU64, uint32_t lane)
+{
+    for (uint64_t n = lo + lane; n < hi; n += WARP_SIZE) {
+        const uint64_t accBase = (n - lo) * coordDimU64;
+        const uint64_t outBase = n * coordDimU64;
+        for (uint64_t c = 0; c < coordDimU64; ++c) {
+            StoreFromFloat(gradOutBatch + outBase + c, accUb[accBase + c]);
+        }
+    }
+}
+
+template <typename T>
+__simt_callee__ inline void ProcessSideUb(__gm__ const T* srcPoints, __gm__ const T* dstPoints,
+                                          __gm__ const int32_t* matchedIdx, __gm__ const T* matchedGrad,
+                                          __gm__ const int32_t* scatterIdx, __gm__ const T* scatterGrad,
+                                          __gm__ T* gradOut, __ubuf__ float* accUb, __ubuf__ uint32_t* queueM,
+                                          __ubuf__ int32_t* queueT, uint32_t batch, uint32_t numTargets,
+                                          uint32_t numSources, uint64_t coordDimU64, int32_t workerId,
+                                          int32_t totalWorkers, uint32_t lane)
+{
+    const uint64_t totalTargets = static_cast<uint64_t>(batch) * static_cast<uint64_t>(numTargets);
+    uint64_t pointStart = 0UL;
+    uint64_t pointEnd = 0UL;
+    GetPointRange(totalTargets, totalWorkers, workerId, pointStart, pointEnd);
+    if (pointStart >= pointEnd) {
+        return;
+    }
+    const uint64_t maxTargetsPerChunk = CHAMFER_DISTANCE_GRAD_UB_ACC_BYTES_PER_WARP / (coordDimU64 * sizeof(float));
+    if (maxTargetsPerChunk == 0UL) {
+        return;
+    }
+    const uint64_t numTargetsU64 = static_cast<uint64_t>(numTargets);
+    const uint64_t numSourcesU64 = static_cast<uint64_t>(numSources);
+    const uint64_t firstBatch = pointStart / numTargetsU64;
+    const uint64_t lastBatch = (pointEnd - 1UL) / numTargetsU64;
+    for (uint64_t b = firstBatch; b <= lastBatch; ++b) {
+        const uint64_t batchPointBase = b * numTargetsU64;
+        const uint64_t lo = pointStart > batchPointBase ? pointStart - batchPointBase : 0UL;
+        const uint64_t hi = pointEnd < batchPointBase + numTargetsU64 ? pointEnd - batchPointBase : numTargetsU64;
+        if (lo >= hi) {
+            continue;
+        }
+        const uint64_t srcBatchBase = b * numSourcesU64 * coordDimU64;
+        const uint64_t dstBatchBase = b * numTargetsU64 * coordDimU64;
+        const uint64_t srcPointBase = b * numSourcesU64;
+        const uint64_t dstPointBase = b * numTargetsU64;
+        __gm__ T* outBatch = gradOut + dstBatchBase;
+        for (uint64_t chunkLo = lo; chunkLo < hi; chunkLo += maxTargetsPerChunk) {
+            const uint64_t remaining = hi - chunkLo;
+            const uint64_t chunkHi = remaining < maxTargetsPerChunk ? hi : chunkLo + maxTargetsPerChunk;
+            ComputeDirectUb<T>(dstPoints + dstBatchBase, srcPoints + srcBatchBase, matchedIdx + dstPointBase,
+                               matchedGrad + dstPointBase, accUb, chunkLo, chunkHi, numSourcesU64, coordDimU64, lane);
+            ScatterUb<T>(srcPoints + srcBatchBase, dstPoints + dstBatchBase, scatterIdx + srcPointBase,
+                         scatterGrad + srcPointBase, accUb, queueM, queueT, chunkLo, chunkHi, numSourcesU64,
+                         coordDimU64, lane);
+            StoreFromUb<T>(accUb, outBatch, chunkLo, chunkHi, coordDimU64, lane);
+        }
+    }
 }
 
 template <typename T>
 __simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void ChamferDistanceGradSimt(
     int32_t batch, int32_t numN, int32_t numM, int32_t coordDim, int32_t needCoreNum, int32_t coreId, __gm__ T* xyz1,
     __gm__ T* xyz2, __gm__ int32_t* idx1, __gm__ int32_t* idx2, __gm__ T* gradDist1, __gm__ T* gradDist2,
-    __gm__ T* gradXyz1, __gm__ T* gradXyz2)
+    __gm__ T* gradXyz1, __gm__ T* gradXyz2, __ubuf__ float* accUb)
 {
+    const uint32_t tid = threadIdx.x;
     if (batch <= 0 || numN <= 0 || numM <= 0 || coordDim <= 0 || needCoreNum <= 0) {
         return;
     }
-
-    int32_t activeCoreNum = needCoreNum;
-
-    if (activeCoreNum > batch) {
-        activeCoreNum = batch;
-    }
-
-    if (coreId < 0 || coreId >= activeCoreNum) {
+    if (coreId < 0 || coreId >= needCoreNum) {
         return;
     }
 
-    int32_t batchStart = 0, batchEnd = 0;
-    GetBatchRange(batch, activeCoreNum, coreId, batchStart, batchEnd);
+    const uint32_t warpId = tid / WARP_SIZE;
+    const uint32_t lane = tid % WARP_SIZE;
+    const int32_t workerId = coreId * static_cast<int32_t>(WARPS) + static_cast<int32_t>(warpId);
+    const int32_t totalWorkers = needCoreNum * static_cast<int32_t>(WARPS);
+    __ubuf__ float* accWarp = accUb + warpId * (CHAMFER_DISTANCE_GRAD_UB_ACC_BYTES_PER_WARP / sizeof(float));
+    __ubuf__ uint32_t* queueBase = reinterpret_cast<__ubuf__ uint32_t*>(accUb + CHAMFER_DISTANCE_GRAD_UB_ACC_BYTES /
+                                                                                    sizeof(float));
+    __ubuf__ uint32_t* queueM = queueBase + warpId * (2U * CHAMFER_DISTANCE_GRAD_UB_QUEUE_CAP_PER_WARP);
+    __ubuf__ int32_t* queueT = reinterpret_cast<__ubuf__ int32_t*>(queueM +
+                                                                   CHAMFER_DISTANCE_GRAD_UB_QUEUE_CAP_PER_WARP);
 
-    if (batchStart >= batchEnd) {
+    const uint64_t coordDimU64 = static_cast<uint64_t>(coordDim);
+    const uint32_t batchU32 = static_cast<uint32_t>(batch);
+    const uint32_t numNU32 = static_cast<uint32_t>(numN);
+    const uint32_t numMU32 = static_cast<uint32_t>(numM);
+
+    ProcessSideUb<T>(xyz2, xyz1, idx1, gradDist1, idx2, gradDist2, gradXyz1, accWarp, queueM, queueT, batchU32, numNU32,
+                     numMU32, coordDimU64, workerId, totalWorkers, lane);
+    ProcessSideUb<T>(xyz1, xyz2, idx2, gradDist2, idx1, gradDist1, gradXyz2, accWarp, queueM, queueT, batchU32, numMU32,
+                     numNU32, coordDimU64, workerId, totalWorkers, lane);
+}
+
+__simt_vf__ __aicore__ __launch_bounds__(ZERO_THREAD_NUM) inline void PartitionZero(__gm__ float* partialCore,
+                                                                                    uint64_t floatCount)
+{
+    const uint32_t tid = threadIdx.x;
+    const uint64_t vecCount = floatCount / 4UL;
+    __gm__ float4* vecBase = reinterpret_cast<__gm__ float4*>(partialCore);
+    const float4 zeroVec = make_float4(0.0f, 0.0f, 0.0f, 0.0f);
+    for (uint64_t i = tid; i < vecCount; i += ZERO_THREAD_NUM) {
+        asc_stcg(vecBase + i, zeroVec);
+    }
+    for (uint64_t i = vecCount * 4UL + tid; i < floatCount; i += ZERO_THREAD_NUM) {
+        asc_stcg(partialCore + i, 0.0f);
+    }
+    asc_threadfence();
+}
+
+template <typename T>
+__simt_vf__ __aicore__ __launch_bounds__(WARP_SIZE) inline void PartitionScatter(
+    __gm__ float* partialCore, __gm__ const T* srcPoints, __gm__ const T* dstPoints, __gm__ const int32_t* scatterIdx,
+    __gm__ const T* scatterGrad, int32_t batchStart, int32_t batchEnd, int32_t numTargets, int32_t numSources,
+    int32_t coordDim, uint64_t targetStart, uint64_t targetEnd, int32_t partitions, int32_t coreId,
+    uint64_t zeroFloatCount)
+{
+    const uint32_t lane = threadIdx.x;
+    if (batchStart < 0 || batchEnd <= batchStart || numTargets <= 0 || numSources <= 0 || coordDim <= 0 ||
+        partitions <= 0 || coreId < 0 || coreId >= partitions || targetEnd <= targetStart) {
         return;
     }
-
-    const uint64_t tid = static_cast<uint64_t>(threadIdx.x), threadStep = static_cast<uint64_t>(blockDim.x);
-
-    const uint64_t numNU64 = static_cast<uint64_t>(numN), numMU64 = static_cast<uint64_t>(numM),
-                   coordDimU64 = static_cast<uint64_t>(coordDim);
-
-    const uint64_t xyz1BatchStride = numNU64 * coordDimU64, xyz2BatchStride = numMU64 * coordDimU64;
-
-    for (int32_t batchIndex = batchStart; batchIndex < batchEnd; ++batchIndex) {
-        const uint64_t batchIndexU64 = static_cast<uint64_t>(batchIndex);
-        const uint64_t batchOffsetN = batchIndexU64 * numNU64;
-        const uint64_t batchOffsetM = batchIndexU64 * numMU64;
-        const uint64_t xyz1BatchBase = batchIndexU64 * xyz1BatchStride;
-        const uint64_t xyz2BatchBase = batchIndexU64 * xyz2BatchStride;
-
-        for (uint64_t linear = tid; linear < xyz1BatchStride; linear += threadStep) {
-            const uint64_t n = linear / coordDimU64, coord = linear - n * coordDimU64;
-
-            const uint64_t point1Index = batchOffsetN + n, xyz1Offset = xyz1BatchBase + n * coordDimU64 + coord;
-
-            const float xyz1Value = ToFloat(xyz1[xyz1Offset]);
-
-            float directGrad = 0.0f;
-
-            const int32_t matchedM = idx1[point1Index];
-
-            if (matchedM >= 0 && matchedM < numM) {
-                const uint64_t xyz2Offset = xyz2BatchBase + static_cast<uint64_t>(matchedM) * coordDimU64 + coord;
-
-                const float xyz2Value = ToFloat(xyz2[xyz2Offset]), gradDistance = ToFloat(gradDist1[point1Index]);
-
-                directGrad = ComputeGradientIeee(gradDistance, xyz1Value, xyz2Value);
+    if (zeroFloatCount > 0UL) {
+        const uint64_t vecCount = zeroFloatCount / 4UL;
+        __gm__ float4* vecBase = reinterpret_cast<__gm__ float4*>(partialCore);
+        const float4 zeroVec = make_float4(0.0f, 0.0f, 0.0f, 0.0f);
+        for (uint64_t i = lane; i < vecCount; i += WARP_SIZE) {
+            asc_stcg(vecBase + i, zeroVec);
+        }
+        for (uint64_t i = vecCount * 4UL + lane; i < zeroFloatCount; i += WARP_SIZE) {
+            asc_stcg(partialCore + i, 0.0f);
+        }
+        asc_syncthreads();
+        asc_threadfence();
+    }
+    const uint64_t numTargetsU64 = static_cast<uint64_t>(numTargets);
+    const uint64_t numSourcesU64 = static_cast<uint64_t>(numSources);
+    const uint64_t coordDimU64 = static_cast<uint64_t>(coordDim);
+    const uint64_t waveSources = static_cast<uint64_t>(batchEnd - batchStart) * numSourcesU64;
+    uint64_t sourceStart = 0UL;
+    uint64_t sourceEnd = 0UL;
+    GetPointRange(waveSources, partitions, coreId, sourceStart, sourceEnd);
+    if (sourceStart >= sourceEnd) {
+        return;
+    }
+    const uint64_t firstBatch = static_cast<uint64_t>(batchStart) + sourceStart / numSourcesU64;
+    const uint64_t lastBatch = static_cast<uint64_t>(batchStart) + (sourceEnd - 1UL) / numSourcesU64;
+    for (uint64_t b = firstBatch; b <= lastBatch; ++b) {
+        const uint64_t waveBatchBase = (b - static_cast<uint64_t>(batchStart)) * numSourcesU64;
+        const uint64_t lo = sourceStart > waveBatchBase ? sourceStart - waveBatchBase : 0UL;
+        const uint64_t hi = sourceEnd < waveBatchBase + numSourcesU64 ? sourceEnd - waveBatchBase : numSourcesU64;
+        if (lo >= hi) {
+            continue;
+        }
+        const uint64_t batchSourceBase = b * numSourcesU64;
+        for (uint64_t m = lo + lane; m < hi; m += WARP_SIZE) {
+            const uint64_t sourcePoint = batchSourceBase + m;
+            const int32_t t = scatterIdx[sourcePoint];
+            if (t < 0 || static_cast<uint64_t>(t) >= numTargetsU64) {
+                continue;
             }
-
-            float scatterGrad = 0.0f;
-
-            for (uint64_t m = 0; m < numMU64; ++m) {
-                const uint64_t point2Index = batchOffsetM + m;
-                const int32_t matchedN = idx2[point2Index];
-
-                if (matchedN != static_cast<int32_t>(n)) {
-                    continue;
-                }
-
-                const uint64_t xyz2Offset = xyz2BatchBase + m * coordDimU64 + coord;
-
-                const float xyz2Value = ToFloat(xyz2[xyz2Offset]), gradDistance = ToFloat(gradDist2[point2Index]);
-
-                const float gradient = ComputeGradientIeee(gradDistance, xyz2Value, xyz1Value);
-
-                const float negativeGradient = NegativeGradientIeee(gradient);
-
-                scatterGrad = FloatAddIeee(scatterGrad, negativeGradient);
+            const uint64_t targetGlobal = b * numTargetsU64 + static_cast<uint64_t>(t);
+            if (targetGlobal < targetStart || targetGlobal >= targetEnd) {
+                continue;
             }
-            const float finalGradient = FloatAddIeee(directGrad, scatterGrad);
-
-            StoreFromFloat(gradXyz1 + xyz1Offset, finalGradient);
+            const uint64_t localTarget = targetGlobal - targetStart;
+            const float gradDistance = ToFloat(scatterGrad[sourcePoint]);
+            const uint64_t srcBase = sourcePoint * coordDimU64;
+            const uint64_t dstBase = targetGlobal * coordDimU64;
+            for (uint64_t c = 0; c < coordDimU64; ++c) {
+                const float gradient = ComputeGradient(gradDistance, ToFloat(srcPoints[srcBase + c]),
+                                                       ToFloat(dstPoints[dstBase + c]));
+                asc_atomic_add(partialCore + localTarget * coordDimU64 + c, gradient);
+            }
         }
     }
+    asc_threadfence();
+}
 
-    for (int32_t batchIndex = batchStart; batchIndex < batchEnd; ++batchIndex) {
-        const uint64_t batchIndexU64 = static_cast<uint64_t>(batchIndex);
-        const uint64_t batchOffsetN = batchIndexU64 * numNU64;
-        const uint64_t batchOffsetM = batchIndexU64 * numMU64;
-        const uint64_t xyz1BatchBase = batchIndexU64 * xyz1BatchStride;
-        const uint64_t xyz2BatchBase = batchIndexU64 * xyz2BatchStride;
-
-        for (uint64_t linear = tid; linear < xyz2BatchStride; linear += threadStep) {
-            const uint64_t m = linear / coordDimU64, coord = linear - m * coordDimU64;
-
-            const uint64_t point2Index = batchOffsetM + m, xyz2Offset = xyz2BatchBase + m * coordDimU64 + coord;
-
-            const float xyz2Value = ToFloat(xyz2[xyz2Offset]);
-
-            float scatterGrad = 0.0f;
-
-            for (uint64_t n = 0; n < numNU64; ++n) {
-                const uint64_t point1Index = batchOffsetN + n;
-                const int32_t matchedM = idx1[point1Index];
-
-                if (matchedM != static_cast<int32_t>(m)) {
-                    continue;
+template <typename T>
+__simt_vf__ __aicore__ __launch_bounds__(REDUCE_THREAD_NUM) inline void PartitionReduce(
+    __gm__ float* partialBase, __gm__ const T* dstPoints, __gm__ const T* srcPoints, __gm__ const int32_t* matchedIdx,
+    __gm__ const T* matchedGrad, __gm__ T* gradOut, int32_t numTargets, int32_t numSources, int32_t coordDim,
+    uint64_t targetStart, uint64_t targetCount, int32_t needCoreNum, int32_t coreId, uint64_t partialStrideFloats)
+{
+    const uint32_t tid = threadIdx.x;
+    const uint32_t threads = blockDim.x;
+    if (numTargets <= 0 || numSources <= 0 || coordDim <= 0 || targetCount == 0UL || needCoreNum <= 0 || coreId < 0 ||
+        coreId >= needCoreNum) {
+        return;
+    }
+    uint64_t targetLocalStart = 0UL;
+    uint64_t targetLocalEnd = 0UL;
+    GetPointRange(targetCount, needCoreNum, coreId, targetLocalStart, targetLocalEnd);
+    if (targetLocalStart >= targetLocalEnd) {
+        return;
+    }
+    const uint64_t numTargetsU64 = static_cast<uint64_t>(numTargets);
+    const uint64_t numSourcesU64 = static_cast<uint64_t>(numSources);
+    const uint64_t coordDimU64 = static_cast<uint64_t>(coordDim);
+    for (uint64_t targetLocal = targetLocalStart + tid; targetLocal < targetLocalEnd; targetLocal += threads) {
+        const uint64_t targetPoint = targetStart + targetLocal;
+        const int32_t matched = matchedIdx[targetPoint];
+        const bool valid = matched >= 0 && static_cast<uint64_t>(matched) < numSourcesU64;
+        const uint64_t dstBase = targetPoint * coordDimU64;
+        const uint64_t b = targetPoint / numTargetsU64;
+        const uint64_t matchedSourcePoint = b * numSourcesU64 + (valid ? static_cast<uint64_t>(matched) : 0UL);
+        const float gradDistance = valid ? ToFloat(matchedGrad[targetPoint]) : 0.0f;
+        if (coordDimU64 == 2UL) {
+            float direct0 = 0.0f;
+            float direct1 = 0.0f;
+            if (valid) {
+                const uint64_t srcBase = matchedSourcePoint * 2UL;
+                direct0 = ComputeGradient(gradDistance, ToFloat(dstPoints[dstBase]), ToFloat(srcPoints[srcBase]));
+                direct1 = ComputeGradient(gradDistance, ToFloat(dstPoints[dstBase + 1UL]),
+                                          ToFloat(srcPoints[srcBase + 1UL]));
+            }
+            float accum0 = direct0;
+            float accum1 = direct1;
+            for (int32_t part = 0; part < needCoreNum; ++part) {
+                const uint64_t offset = static_cast<uint64_t>(part) * partialStrideFloats + targetLocal * 2UL;
+                const float2 pair = asc_ldcg(reinterpret_cast<__gm__ float2*>(partialBase + offset));
+                accum0 = accum0 - pair.x;
+                accum1 = accum1 - pair.y;
+            }
+            StoreFromFloat(gradOut + dstBase, accum0);
+            StoreFromFloat(gradOut + dstBase + 1UL, accum1);
+        } else {
+            for (uint64_t c = 0; c < coordDimU64; ++c) {
+                float direct = 0.0f;
+                if (valid) {
+                    direct = ComputeGradient(gradDistance, ToFloat(dstPoints[dstBase + c]),
+                                             ToFloat(srcPoints[matchedSourcePoint * coordDimU64 + c]));
                 }
-
-                const uint64_t xyz1Offset = xyz1BatchBase + n * coordDimU64 + coord;
-
-                const float xyz1Value = ToFloat(xyz1[xyz1Offset]), gradDistance = ToFloat(gradDist1[point1Index]);
-
-                const float gradient = ComputeGradientIeee(gradDistance, xyz1Value, xyz2Value);
-
-                const float negativeGradient = NegativeGradientIeee(gradient);
-
-                scatterGrad = FloatAddIeee(scatterGrad, negativeGradient);
+                float accum = direct;
+                for (int32_t part = 0; part < needCoreNum; ++part) {
+                    const uint64_t offset = static_cast<uint64_t>(part) * partialStrideFloats +
+                                            targetLocal * coordDimU64 + c;
+                    const float partialValue = asc_ldcg(partialBase + offset);
+                    accum = accum - partialValue;
+                }
+                StoreFromFloat(gradOut + dstBase + c, accum);
             }
-
-            float directGrad = 0.0f;
-
-            const int32_t matchedN = idx2[point2Index];
-
-            if (matchedN >= 0 && matchedN < numN) {
-                const uint64_t xyz1Offset = xyz1BatchBase + static_cast<uint64_t>(matchedN) * coordDimU64 + coord;
-
-                const float xyz1Value = ToFloat(xyz1[xyz1Offset]), gradDistance = ToFloat(gradDist2[point2Index]);
-
-                directGrad = ComputeGradientIeee(gradDistance, xyz2Value, xyz1Value);
-            }
-
-            const float finalGradient = FloatAddIeee(scatterGrad, directGrad);
-
-            StoreFromFloat(gradXyz2 + xyz2Offset, finalGradient);
         }
     }
 }
@@ -338,9 +478,102 @@ __aicore__ inline void Process(GM_ADDR xyz1, GM_ADDR xyz2, GM_ADDR idx1, GM_ADDR
     __gm__ T *gradDist1Gm = (__gm__ T*)gradDist1, *gradDist2Gm = (__gm__ T*)gradDist2;
     __gm__ T *gradXyz1Gm = (__gm__ T*)gradXyz1, *gradXyz2Gm = (__gm__ T*)gradXyz2;
 
+    if (tilingData->userWorkspaceBytes > 0 && tilingData->coordDim > 0 && tilingData->batch > 0 &&
+        tilingData->numN > 0 && tilingData->numM > 0 && tilingData->numN == tilingData->numM &&
+        tilingData->needCoreNum > 0) {
+        const int32_t coreNum = tilingData->needCoreNum;
+        const int32_t coordDim = tilingData->coordDim;
+        const uint64_t userWorkspaceBytes = static_cast<uint64_t>(tilingData->userWorkspaceBytes);
+        const uint64_t partialBytes = userWorkspaceBytes / static_cast<uint64_t>(coreNum);
+        const uint64_t bytesPerTarget = static_cast<uint64_t>(coordDim) * sizeof(float);
+        const uint64_t waveCapTargets = partialBytes / bytesPerTarget;
+        if (waveCapTargets > 0UL) {
+            const uint64_t batchCount = static_cast<uint64_t>(tilingData->batch);
+            const uint64_t numN = static_cast<uint64_t>(tilingData->numN);
+            const uint64_t totalTargets = batchCount * numN;
+            __gm__ float* partialBase = reinterpret_cast<__gm__ float*>(AscendC::GetUserWorkspace(workspace));
+            const uint64_t partialStrideFloats = partialBytes / sizeof(float);
+            const uint64_t strideTargets = partialStrideFloats / static_cast<uint64_t>(coordDim);
+            uint64_t waveStart = 0UL;
+            while (waveStart < totalTargets) {
+                const uint64_t batchStart = waveStart / numN;
+                uint64_t waveEnd = totalTargets;
+                if (numN <= strideTargets) {
+                    uint64_t waveBatches = strideTargets / numN;
+                    const uint64_t batchesLeft = batchCount - batchStart;
+                    if (waveBatches > batchesLeft) {
+                        waveBatches = batchesLeft;
+                    }
+                    waveEnd = (batchStart + waveBatches) * numN;
+                } else {
+                    const uint64_t batchEndPoint = (batchStart + 1UL) * numN;
+                    waveEnd = waveStart + strideTargets;
+                    if (waveEnd > batchEndPoint) {
+                        waveEnd = batchEndPoint;
+                    }
+                    if (waveEnd > totalTargets) {
+                        waveEnd = totalTargets;
+                    }
+                }
+                if (waveEnd > totalTargets) {
+                    waveEnd = totalTargets;
+                }
+                const uint64_t batchEnd = (waveEnd - 1UL) / numN + 1UL;
+                const uint64_t waveTargetCount = waveEnd - waveStart;
+                const uint64_t waveZeroFloats = waveTargetCount * bytesPerTarget / sizeof(float);
+                const bool inlineZero = waveTargetCount <= SMALL_WAVE_ZERO_LIMIT;
+                uint32_t reduceThreads = REDUCE_THREAD_NUM;
+                const uint64_t perCoreTargets = (waveTargetCount + static_cast<uint64_t>(coreNum) - 1UL) /
+                                                static_cast<uint64_t>(coreNum);
+                if (perCoreTargets < 512UL) {
+                    uint64_t threads = ((perCoreTargets * 2UL + 31UL) / 32UL) * 32UL;
+                    if (threads < 32UL) {
+                        threads = 32UL;
+                    }
+                    reduceThreads = static_cast<uint32_t>(threads);
+                }
+                __gm__ float* partialCore = partialBase + static_cast<uint64_t>(blockId) * partialStrideFloats;
+                if (!inlineZero) {
+                    asc_vf_call<PartitionZero>(dim3(ZERO_THREAD_NUM), partialCore, waveZeroFloats);
+                }
+                asc_vf_call<PartitionScatter<T>>(dim3(WARP_SIZE), partialCore, xyz2Gm, xyz1Gm, idx2Gm, gradDist2Gm,
+                                                 static_cast<int32_t>(batchStart), static_cast<int32_t>(batchEnd),
+                                                 tilingData->numN, tilingData->numM, coordDim, waveStart, waveEnd,
+                                                 coreNum, blockId, inlineZero ? waveZeroFloats : 0UL);
+                AscendC::SyncAll();
+                asc_vf_call<PartitionReduce<T>>(dim3(reduceThreads), partialBase, xyz1Gm, xyz2Gm, idx1Gm, gradDist1Gm,
+                                                gradXyz1Gm, tilingData->numN, tilingData->numM, coordDim, waveStart,
+                                                waveTargetCount, coreNum, blockId, partialStrideFloats);
+                AscendC::SyncAll();
+                if (!inlineZero) {
+                    asc_vf_call<PartitionZero>(dim3(ZERO_THREAD_NUM), partialCore, waveZeroFloats);
+                }
+                asc_vf_call<PartitionScatter<T>>(dim3(WARP_SIZE), partialCore, xyz1Gm, xyz2Gm, idx1Gm, gradDist1Gm,
+                                                 static_cast<int32_t>(batchStart), static_cast<int32_t>(batchEnd),
+                                                 tilingData->numM, tilingData->numN, coordDim, waveStart, waveEnd,
+                                                 coreNum, blockId, inlineZero ? waveZeroFloats : 0UL);
+                AscendC::SyncAll();
+                asc_vf_call<PartitionReduce<T>>(dim3(reduceThreads), partialBase, xyz2Gm, xyz1Gm, idx2Gm, gradDist2Gm,
+                                                gradXyz2Gm, tilingData->numM, tilingData->numN, coordDim, waveStart,
+                                                waveTargetCount, coreNum, blockId, partialStrideFloats);
+                waveStart = waveEnd;
+                if (waveStart < totalTargets) {
+                    AscendC::SyncAll();
+                }
+            }
+            return;
+        }
+    }
+
+    AscendC::TPipe pipe;
+    AscendC::TBuf<AscendC::TPosition::VECCALC> accBuf;
+    pipe.InitBuffer(accBuf, CHAMFER_DISTANCE_GRAD_UB_TOTAL_BYTES);
+    auto accLocal = accBuf.Get<float>();
+    __ubuf__ float* accUb = reinterpret_cast<__ubuf__ float*>(accLocal.GetPhyAddr());
+
     asc_vf_call<ChamferDistanceGradSimt<T>>(dim3(THREAD_NUM), tilingData->batch, tilingData->numN, tilingData->numM,
                                             tilingData->coordDim, tilingData->needCoreNum, blockId, xyz1Gm, xyz2Gm,
-                                            idx1Gm, idx2Gm, gradDist1Gm, gradDist2Gm, gradXyz1Gm, gradXyz2Gm);
+                                            idx1Gm, idx2Gm, gradDist1Gm, gradDist2Gm, gradXyz1Gm, gradXyz2Gm, accUb);
 }
 
 } // namespace NsChamferDistanceGrad

@@ -18,17 +18,30 @@
 #ifndef CHAMFER_DISTANCE_GRAD_TILING_DATA_H_
 #define CHAMFER_DISTANCE_GRAD_TILING_DATA_H_
 
+/* Bounded float32 accumulator and sparse source queue budget in UB. */
+static constexpr uint32_t CHAMFER_DISTANCE_GRAD_UB_WARPS = 8U;
+static constexpr uint32_t CHAMFER_DISTANCE_GRAD_UB_ACC_BYTES = 96U * 1024U;
+static constexpr uint32_t CHAMFER_DISTANCE_GRAD_UB_ACC_BYTES_PER_WARP = CHAMFER_DISTANCE_GRAD_UB_ACC_BYTES /
+                                                                        CHAMFER_DISTANCE_GRAD_UB_WARPS;
+static constexpr uint32_t CHAMFER_DISTANCE_GRAD_UB_QUEUE_CAP_PER_WARP = 256U;
+static constexpr uint32_t CHAMFER_DISTANCE_GRAD_UB_TOTAL_BYTES = CHAMFER_DISTANCE_GRAD_UB_ACC_BYTES +
+                                                                 2U * CHAMFER_DISTANCE_GRAD_UB_QUEUE_CAP_PER_WARP * 4U *
+                                                                     CHAMFER_DISTANCE_GRAD_UB_WARPS;
+static constexpr uint64_t CHAMFER_DISTANCE_GRAD_USER_WORKSPACE_ALIGN_BYTES = 512ULL;
+static constexpr uint64_t CHAMFER_DISTANCE_GRAD_SOURCE_PARTITION_MAX_BYTES = 256ULL * 1024ULL * 1024ULL;
+
 struct ChamferDistanceGradTilingData {
-    int64_t totalPoints1 = 0;     // B*N
-    int64_t totalPoints2 = 0;     // B*M
-    int64_t totalGradXyz1 = 0;    // B*N*2
-    int64_t totalGradXyz2 = 0;    // B*M*2
-    int64_t sysWorkspaceSize = 0; // 系统 workspace 大小
-    int32_t needCoreNum = 0;      // 实际启动核数
-    int32_t batch = 0;            // B
-    int32_t numN = 0;             // N
-    int32_t numM = 0;             // M
-    int32_t coordDim = 0;         // C
+    int64_t totalPoints1 = 0;       // B*N
+    int64_t totalPoints2 = 0;       // B*M
+    int64_t totalGradXyz1 = 0;      // B*N*2
+    int64_t totalGradXyz2 = 0;      // B*M*2
+    int64_t sysWorkspaceSize = 0;   // 系统 workspace 大小
+    int32_t needCoreNum = 0;        // 实际启动核数
+    int32_t batch = 0;              // B
+    int32_t numN = 0;               // N
+    int32_t numM = 0;               // M
+    int32_t coordDim = 0;           // C
+    int64_t userWorkspaceBytes = 0; // 用户 workspace 实际申请字节数（源分片部分和/波次缓冲）
 };
 
 #endif // CHAMFER_DISTANCE_GRAD_TILING_DATA_H_

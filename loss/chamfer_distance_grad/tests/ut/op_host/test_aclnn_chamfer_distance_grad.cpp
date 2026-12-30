@@ -350,3 +350,98 @@ TEST_F(l2_chamfer_distance_backward_test, Ascend910B_case_empty_idx_fill_grad_ou
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
     EXPECT_EQ(aclRet, ACL_SUCCESS);
 }
+
+TEST_F(l2_chamfer_distance_backward_test, Ascend910B_case_idx_dtype_invalid)
+{
+    auto xyz1 = TensorDesc({1, 1, 2}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto xyz2 = TensorDesc({1, 1, 2}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto idx1 = TensorDesc({1, 1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto idx2 = TensorDesc({1, 1}, ACL_INT32, ACL_FORMAT_ND);
+    auto grad_dist1 = TensorDesc({1, 1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto grad_dist2 = TensorDesc({1, 1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto grad_xyz1 = TensorDesc({1, 1, 2}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto grad_xyz2 = TensorDesc({1, 1, 2}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnChamferDistanceBackward, INPUT(xyz1, xyz2, idx1, idx2, grad_dist1, grad_dist2),
+                        OUTPUT(grad_xyz1, grad_xyz2));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_chamfer_distance_backward_test, Ascend910B_case_grad_dist_dtype_invalid)
+{
+    auto xyz1 = TensorDesc({1, 1, 2}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto xyz2 = TensorDesc({1, 1, 2}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto idx1 = TensorDesc({1, 1}, ACL_INT32, ACL_FORMAT_ND);
+    auto idx2 = TensorDesc({1, 1}, ACL_INT32, ACL_FORMAT_ND);
+    auto grad_dist1 = TensorDesc({1, 1}, ACL_INT32, ACL_FORMAT_ND);
+    auto grad_dist2 = TensorDesc({1, 1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto grad_xyz1 = TensorDesc({1, 1, 2}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto grad_xyz2 = TensorDesc({1, 1, 2}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnChamferDistanceBackward, INPUT(xyz1, xyz2, idx1, idx2, grad_dist1, grad_dist2),
+                        OUTPUT(grad_xyz1, grad_xyz2));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_chamfer_distance_backward_test, Ascend910B_case_output_dtype_unsupported_invalid)
+{
+    auto xyz1 = TensorDesc({1, 1, 2}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto xyz2 = TensorDesc({1, 1, 2}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto idx1 = TensorDesc({1, 1}, ACL_INT32, ACL_FORMAT_ND);
+    auto idx2 = TensorDesc({1, 1}, ACL_INT32, ACL_FORMAT_ND);
+    auto grad_dist1 = TensorDesc({1, 1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto grad_dist2 = TensorDesc({1, 1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto grad_xyz1 = TensorDesc({1, 1, 2}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto grad_xyz2 = TensorDesc({1, 1, 2}, ACL_BOOL, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnChamferDistanceBackward, INPUT(xyz1, xyz2, idx1, idx2, grad_dist1, grad_dist2),
+                        OUTPUT(grad_xyz1, grad_xyz2));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_chamfer_distance_backward_test, Ascend910B_case_idx_rank_invalid)
+{
+    auto xyz1 = TensorDesc({1, 1, 2}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto xyz2 = TensorDesc({1, 1, 2}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto idx1 = TensorDesc({1}, ACL_INT32, ACL_FORMAT_ND);
+    auto idx2 = TensorDesc({1, 1}, ACL_INT32, ACL_FORMAT_ND);
+    auto grad_dist1 = TensorDesc({1, 1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto grad_dist2 = TensorDesc({1, 1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto grad_xyz1 = TensorDesc({1, 1, 2}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto grad_xyz2 = TensorDesc({1, 1, 2}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnChamferDistanceBackward, INPUT(xyz1, xyz2, idx1, idx2, grad_dist1, grad_dist2),
+                        OUTPUT(grad_xyz1, grad_xyz2));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_chamfer_distance_backward_test, Ascend910B_case_idx_nullptr_invalid)
+{
+    auto xyz1 = TensorDesc({1, 1, 2}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto xyz2 = TensorDesc({1, 1, 2}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto idx2 = TensorDesc({1, 1}, ACL_INT32, ACL_FORMAT_ND);
+    auto grad_dist1 = TensorDesc({1, 1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto grad_dist2 = TensorDesc({1, 1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto grad_xyz1 = TensorDesc({1, 1, 2}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto grad_xyz2 = TensorDesc({1, 1, 2}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnChamferDistanceBackward,
+                        INPUT(xyz1, xyz2, (aclTensor*)nullptr, idx2, grad_dist1, grad_dist2),
+                        OUTPUT(grad_xyz1, grad_xyz2));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_NULLPTR);
+}
