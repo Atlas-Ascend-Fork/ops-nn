@@ -215,6 +215,9 @@ constexpr int32_t OFFSET_X_MAX_VALUE = 127;
 constexpr int32_t OFFSET_X_MIN_VALUE = -128;
 constexpr int64_t QUANT_DTYPE_VALUE = 0; // INT32-->FP16
 
+// pBufferFlag bit0: L0A double buffer; bit2: L0C double buffer
+constexpr uint64_t L0A_PB_FLAG_BIT = 0x01;
+constexpr uint64_t L0C_PB_FLAG_BIT = 0x04;
 constexpr int64_t L0A_L0B_PB_FLAG_MASK = 0x03;
 constexpr int64_t L1A_L1B_PB_FLAG_MASK = 0x18;
 constexpr uint64_t L1_PB_OFFSET = 3;

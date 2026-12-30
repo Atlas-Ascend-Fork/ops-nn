@@ -321,6 +321,10 @@ const AscendApiCubeTypeMap CUBE_TYPE_TAB = AscendApiCubeTypeMap();
 const AscendApiCubeMkn CUBE_MKN_TAB = AscendApiCubeMkn();
 
 uint64_t AlignB(uint64_t a, uint64_t b);
+uint64_t CalcL0ASize(uint64_t mL0, uint64_t kL0, uint64_t m0, uint64_t k0, uint64_t pbAL0, uint64_t fmapDtypeSize,
+                     uint64_t innerBatch);
+uint64_t CalcL0CSize(uint64_t mL0, uint64_t nL0, uint64_t m0, uint64_t n0, uint64_t pbCL0, uint64_t madDtypeSize,
+                     uint64_t innerBatch);
 uint64_t CeilDiv(uint64_t a, uint64_t b);
 uint64_t FloorAlign(uint64_t a, uint64_t b);
 uint64_t Gcd(uint64_t a, uint64_t b);

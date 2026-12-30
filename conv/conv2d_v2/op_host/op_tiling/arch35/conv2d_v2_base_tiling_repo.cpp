@@ -188,15 +188,6 @@ void Conv2dBaseTiling::TranslateApiTilingAux(shared_ptr<tuningtiling::Conv2DV2Tu
     uint64_t kernelValueInKSize = featureFlagInfo_ == ConvAscendcFeatureFlag::IS_DMA_FLAG ? khkwL1 : kernelHW;
     uint64_t cinAInCore = convRepoTiling->kAL1 / kernelValueInKSize;
     uint64_t orgHiWi = convRepoTiling->orgHi * convRepoTiling->orgWi;
-    uint64_t mStep = 0;
-    if (GetOutputOrderVal() == 0) {
-        mStep = ConvAlignB(convRepoTiling->hoL0 * convRepoTiling->woL0, convOpsConstParams_.m0);
-    } else {
-        mStep = ConvAlignB(convRepoTiling->hoL0, convOpsConstParams_.m0);
-    }
-
-    uint64_t fmapKStride = mStep / convOpsConstParams_.m0;
-    uint64_t weightKStride = ConvCeilDiv(convRepoTiling->multiNBL1 * convRepoTiling->nL0, convOpsConstParams_.n0);
     uint64_t cinBInCore = convRepoTiling->kBL1 / kernelValueInKSize;
     uint64_t kATail = (convRepoTiling->singleCoreCi * kernelValueInKSize) % convRepoTiling->kAL1;
     kATail = kATail == 0 ? convRepoTiling->kAL1 : kATail;
@@ -212,17 +203,15 @@ void Conv2dBaseTiling::TranslateApiTilingAux(shared_ptr<tuningtiling::Conv2DV2Tu
     }
     tilingData_.set_kernelHxkernelW(kernelHW);
     tilingData_.set_kernelHxkernelWxkernelD(kernelHW);
-    tilingData_.set_multiNBL1(ConvCeilDiv(convRepoTiling->nBL1, convRepoTiling->nL0));
     tilingData_.set_cinAInCore(cinAInCore);
     tilingData_.set_cinATailInCore(kATail / kernelValueInKSize);
     tilingData_.set_orgHixWi(orgHiWi);
     tilingData_.set_cinOffsetBlockInGM(orgHiWi * cinAInCore);
-    tilingData_.set_mStep(mStep);
-    tilingData_.set_fmapKStride(fmapKStride);
-    tilingData_.set_nStep(ConvCeilDiv(convRepoTiling->nL0, convOpsConstParams_.n0));
     tilingData_.set_kStep(convRepoTiling->kL0 / convOpsConstParams_.k0);
-    tilingData_.set_weightKStride(weightKStride);
     tilingData_.set_coutOffsetBlock((convRepoTiling->orgCi / convRepoTiling->groups) * kernelHW);
+    SetMmodeDerivedScalarParams(tilingData_, convRepoTiling->hoL0, convRepoTiling->woL0, convRepoTiling->nL0,
+                                convRepoTiling->nBL1, convOpsConstParams_.m0, convOpsConstParams_.n0,
+                                GetOutputOrderVal() != 0);
     tilingData_.set_cinBInCore(cinBInCore);
     tilingData_.set_cinBTailInCore(kBTail / kernelValueInKSize);
     tilingData_.set_nL1DivBlockSize(convRepoTiling->nBL1 / convOpsConstParams_.n0);

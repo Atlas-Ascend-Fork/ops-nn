@@ -242,6 +242,14 @@ private:
     uint64_t GetSmallWeightVal();
     uint64_t GetGroupTypeVal();
     void ClampMSplitHoL1();
+    void AdjustMmodeL0Align();
+    bool CanAdjustMmodeSingleCoreM(uint64_t singleCoreM, uint64_t& alignedM);
+    uint64_t GetAlignedMmodeL0Value(uint64_t curValue);
+    bool CheckMmodeL0Space(uint64_t value);
+    bool MmodeL0IterCountIncreases(uint64_t curValue, uint64_t newValue);
+    uint64_t GetMmodeL0AlignDtypeSize() const;
+    uint64_t CalcMmodeL0AlignASize(uint64_t hoL0, uint64_t kL0);
+    uint64_t CalcMmodeL0AlignCSize(uint64_t hoL0, uint64_t nL0);
 
     ge::graphStatus GetConv2DAxisPosInfo();
     bool GetPosByFormat(const ge::Format format, const std::string& pos, const std::string& inputStr,

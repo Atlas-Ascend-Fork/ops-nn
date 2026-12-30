@@ -329,8 +329,11 @@ __aicore__ inline bool Conv2dBase<FMAP_TYPE, WEIGHT_TYPE, OUTPUT_TYPE, BIAS_TYPE
         } else {
             DimDataToFill mToFill(singleCoreM, mIdxStart, isMDimTail);
             uint64_t totalM = convTilingData->hout * convTilingData->wout;
-            isRealDim = convCommon.CalcDimData(blockPerMDim, convTilingData->mDim, convCommon.AlignB(totalM, M0),
-                                               totalM, mToFill);
+            uint64_t wholeDim = convCommon.AlignB(totalM, M0);
+            if (convTilingData->singleCoreHo != 0) {
+                wholeDim = static_cast<uint64_t>(convTilingData->singleCoreHo) * convTilingData->mDim;
+            }
+            isRealDim = convCommon.CalcDimData(blockPerMDim, convTilingData->mDim, wholeDim, totalM, mToFill);
             if (unlikely(!isRealDim)) {
                 return false;
             }

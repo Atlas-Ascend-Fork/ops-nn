@@ -18,6 +18,7 @@
 
 #include "conv/common/op_host/op_tiling/arch35/conv_base.h"
 #include "base/err_msg.h"
+#include "../conv2d_v2_tiling.h"
 
 namespace optiling {
 namespace conv_ops_tiling {
@@ -153,6 +154,26 @@ inline bool isExtendConv2D(const string& nodeType)
 }
 
 const vector<int64_t> EXTENDCONV2D_SUPPORTED_ATTR_DTYPE = {-1, 0, 1, 2, 27, 34, 36};
+
+constexpr uint64_t MMODE_OUTPUT_ALIGN_BYTES = 128;
+// Tolerate at most 5% per-core M growth when aligning singleCoreM to the 128B output granularity.
+constexpr uint64_t MMODE_SINGLE_CORE_M_MAX_GROWTH_PERCENT = 5;
+constexpr uint64_t PERCENT_BASE = 100;
+
+// Single source of truth for M-mode derived scalar parameters (mStep/fmapKStride/multiNBL1/nStep/weightKStride);
+// shared by api tiling, repo translation and L0 alignment post-processing to keep formulas in sync.
+inline void SetMmodeDerivedScalarParams(Conv2DTilingData& tiling, uint64_t hoL0, uint64_t woL0, uint64_t nL0,
+                                        uint64_t nBL1, uint64_t m0, uint64_t n0, bool isMMode)
+{
+    uint64_t mBase = isMMode ? hoL0 : hoL0 * woL0;
+    uint64_t mStep = m0 == 0 ? mBase : (mBase + m0 - 1) / m0 * m0;
+    tiling.set_mStep(static_cast<uint32_t>(mStep));
+    tiling.set_fmapKStride(static_cast<uint32_t>(m0 == 0 ? 0 : mStep / m0));
+    uint64_t multiNBL1 = nL0 == 0 ? 0 : (nBL1 + nL0 - 1) / nL0;
+    tiling.set_multiNBL1(static_cast<uint32_t>(multiNBL1));
+    tiling.set_nStep(static_cast<uint32_t>(n0 == 0 ? 0 : (nL0 + n0 - 1) / n0));
+    tiling.set_weightKStride(static_cast<uint32_t>(n0 == 0 ? 0 : (nBL1 + n0 - 1) / n0));
+}
 } // namespace conv_ops_tiling
 } // namespace optiling
 #endif // OPS_BUILT_IN_OP_TILING_RUNTIME_CONV2D_V2_TILING_UTILS_H

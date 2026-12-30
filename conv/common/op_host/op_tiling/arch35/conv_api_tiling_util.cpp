@@ -27,6 +27,18 @@ uint64_t AlignB(uint64_t a, uint64_t b)
     return ((a + b - 1) / b) * b;
 }
 
+uint64_t CalcL0ASize(uint64_t mL0, uint64_t kL0, uint64_t m0, uint64_t k0, uint64_t pbAL0, uint64_t fmapDtypeSize,
+                     uint64_t innerBatch)
+{
+    return AlignB(mL0, m0) * AlignB(kL0, k0) * pbAL0 * fmapDtypeSize * innerBatch;
+}
+
+uint64_t CalcL0CSize(uint64_t mL0, uint64_t nL0, uint64_t m0, uint64_t n0, uint64_t pbCL0, uint64_t madDtypeSize,
+                     uint64_t innerBatch)
+{
+    return AlignB(mL0, m0) * AlignB(nL0, n0) * pbCL0 * madDtypeSize * innerBatch;
+}
+
 uint64_t CeilDiv(uint64_t a, uint64_t b)
 {
     if (b == 0) {

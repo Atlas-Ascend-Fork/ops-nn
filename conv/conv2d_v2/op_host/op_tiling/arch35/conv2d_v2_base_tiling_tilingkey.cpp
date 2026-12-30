@@ -12,7 +12,10 @@
  * \file conv2d_v2_base_tiling_tilingkey.cpp
  * \brief
  */
+#include <algorithm>
+#include <limits>
 #include <sstream>
+#include <string>
 #include "conv2d_v2_base_tiling.h"
 #include "../../../../common/op_kernel/arch35/conv_tilingkey.h"
 #include "../../../op_kernel/arch35/conv2d_v2_tilingkey.h"
@@ -755,6 +758,158 @@ void Conv2dBaseTiling::ClampMSplitHoL1()
                 mAL1Limit / hoL0 * hoL0, shapeInfo_.wo, hoL0);
         tilingData_.set_hoL1(static_cast<uint32_t>(mAL1Limit / hoL0 * hoL0));
     }
+}
+
+uint64_t Conv2dBaseTiling::GetMmodeL0AlignDtypeSize() const
+{
+    auto outDtypeIter = dtypeSizeTab.find(descInfo_.outDtype);
+    if (outDtypeIter == dtypeSizeTab.end() || outDtypeIter->second == 0) {
+        return 0;
+    }
+    uint64_t dtypeSize = outDtypeIter->second;
+    if (flagInfo_.extendConvFlag) {
+        auto out1DtypeIter = dtypeSizeTab.find(descInfo_.out1Dtype);
+        if (out1DtypeIter != dtypeSizeTab.end() && out1DtypeIter->second != 0) {
+            dtypeSize = std::min(dtypeSize, static_cast<uint64_t>(out1DtypeIter->second));
+        }
+    }
+    return dtypeSize;
+}
+
+uint64_t Conv2dBaseTiling::CalcMmodeL0AlignASize(uint64_t hoL0, uint64_t kL0)
+{
+    auto dtypeIt = dtypeSizeTab.find(descInfo_.fMapDtype);
+    if (dtypeIt == dtypeSizeTab.end() || dtypeIt->second == 0) {
+        return std::numeric_limits<uint64_t>::max();
+    }
+    // Kernel L0A footprint depends on the SmallKernel strategy:
+    // - WeightPartload uses pBufferFlag bit0 to pick full L0A (single) vs half L0A (ping-pong).
+    // - Other SmallKernel pipelines always ping-pong L0A halves regardless of pBufferFlag bit0.
+    uint64_t pbAL0 = conv_tiling::DOUBLE_BUFFER_NUM;
+    if (GetSmallKernelVal() == CONV_SMALL_KERNEL_WEIGHT_PARTLOAD &&
+        (tilingData_.get_pBufferFlag() & L0A_PB_FLAG_BIT) == 0) {
+        pbAL0 = conv_tiling::SINGLE_BUFFER_NUM;
+    }
+    return conv_tiling::CalcL0ASize(hoL0, kL0, convOpsConstParams_.m0, convOpsConstParams_.k0, pbAL0, dtypeIt->second,
+                                    tilingData_.get_innerBatch());
+}
+
+uint64_t Conv2dBaseTiling::CalcMmodeL0AlignCSize(uint64_t hoL0, uint64_t nL0)
+{
+    uint64_t pbCL0 = (tilingData_.get_pBufferFlag() & L0C_PB_FLAG_BIT) != 0 ? conv_tiling::DOUBLE_BUFFER_NUM :
+                                                                              conv_tiling::SINGLE_BUFFER_NUM;
+    auto dtypeIt = dtypeMap.find(descInfo_.fMapDtype);
+    if (dtypeIt == dtypeMap.end() || dtypeIt->second == ConvDtype::UNDEFINED) {
+        return std::numeric_limits<uint64_t>::max();
+    }
+    auto sizeIt = conv_tiling::DTYPE_SIZE_TAB.find(conv_tiling::CUBE_TYPE_TAB.ToMadType(dtypeIt->second));
+    if (sizeIt == conv_tiling::DTYPE_SIZE_TAB.end() || sizeIt->second == 0) {
+        return std::numeric_limits<uint64_t>::max();
+    }
+    return conv_tiling::CalcL0CSize(hoL0, nL0, convOpsConstParams_.m0, convOpsConstParams_.n0, pbCL0, sizeIt->second,
+                                    tilingData_.get_innerBatch());
+}
+
+bool Conv2dBaseTiling::CheckMmodeL0Space(uint64_t value)
+{
+    uint64_t kL0 = tilingData_.get_kL0();
+    return CalcMmodeL0AlignASize(value, kL0) <= apiInputPlatformInfo.l0ASize &&
+           CalcMmodeL0AlignCSize(value, tilingData_.get_nL0()) <= apiInputPlatformInfo.l0CSize;
+}
+
+bool Conv2dBaseTiling::MmodeL0IterCountIncreases(uint64_t curValue, uint64_t newValue)
+{
+    // SmallKernel walks its M range directly in hoL0 chunks, so each core needs CeilDiv(coreDim, hoL0)
+    // iterations. Reject align-down when the max core or the tail core needs more.
+    auto iterCount = [](uint64_t dim, uint64_t tile) -> uint64_t { return ConvCeilDiv(dim, tile); };
+    uint64_t coreDim = tilingData_.get_singleCoreHo();
+    if (iterCount(coreDim, newValue) > iterCount(coreDim, curValue)) {
+        return true;
+    }
+    uint64_t totalDim = static_cast<uint64_t>(shapeInfo_.ho) * static_cast<uint64_t>(shapeInfo_.wo);
+    if (coreDim == 0 || totalDim <= coreDim) {
+        return false;
+    }
+    uint64_t tailDim = totalDim % coreDim;
+    return tailDim != 0 && iterCount(tailDim, newValue) > iterCount(tailDim, curValue);
+}
+
+uint64_t Conv2dBaseTiling::GetAlignedMmodeL0Value(uint64_t curValue)
+{
+    uint64_t dtypeSize = GetMmodeL0AlignDtypeSize();
+    if (dtypeSize == 0 || MMODE_OUTPUT_ALIGN_BYTES % dtypeSize != 0 || curValue == 0) {
+        return curValue;
+    }
+    uint64_t l1Tile = tilingData_.get_hoL1();
+    uint64_t coreDim = tilingData_.get_singleCoreHo();
+    if (l1Tile == 0 || curValue > coreDim) {
+        return curValue;
+    }
+    uint64_t alignElem = MMODE_OUTPUT_ALIGN_BYTES / dtypeSize;
+    if (curValue % alignElem == 0) {
+        return curValue;
+    }
+    // Align up to 128B when it stays within the core range and the L0 budget.
+    uint64_t alignedUp = ConvAlignB(curValue, alignElem);
+    uint64_t upLimit = std::min(l1Tile, coreDim);
+    if (alignedUp <= upLimit && CheckMmodeL0Space(alignedUp)) {
+        return alignedUp;
+    }
+    OP_LOGD(paramInfo_.nodeType.c_str(),
+            "AscendC: M-mode hoL0 align-up %lu rejected (cur %lu, coreDim %lu, upLimit %lu).", alignedUp, curValue,
+            coreDim, upLimit);
+    // Align-down only shrinks hoL0, so the L0 budget checked at tiling time still holds. After adjustment, SetTilingKey
+    // recomputes the fmp tiling value and ReSetTilingKeyPara normalizes the final key into the registered SEL set, so
+    // down-align may legitimately change the fmp tiling value without leaving an unregistered key.
+    uint64_t alignedDown = curValue - curValue % alignElem;
+    if (alignedDown == 0 || alignedDown > l1Tile || MmodeL0IterCountIncreases(curValue, alignedDown)) {
+        OP_LOGD(paramInfo_.nodeType.c_str(),
+                "AscendC: M-mode hoL0 align-down %lu rejected (cur %lu, coreDim %lu, l1Tile %lu).", alignedDown,
+                curValue, coreDim, l1Tile);
+        return curValue;
+    }
+    return alignedDown;
+}
+
+void Conv2dBaseTiling::AdjustMmodeL0Align()
+{
+    // NCHW only: effective in 5102 (DAV_5102) M mode and the SmallKernel path of lib api (fast) tiling; knowledge
+    // repo / cache tiling is used as-is and never re-adjusted. Only hoL0 is aligned to the 128B output granularity.
+    if (flagInfo_.useTilingRepo || flagInfo_.useTilingCache) {
+        OP_LOGD(paramInfo_.nodeType.c_str(), "AscendC: skip M-mode L0 align for knowledge repo / cache tiling.");
+        return;
+    }
+    if (opInfo_->npuArch != NpuArch::DAV_5102 || !flagInfo_.mSplitModeFlag || descInfo_.outFormat != ge::FORMAT_NCHW ||
+        tilingData_.get_kL0() == 0 || convOpsConstParams_.k0 == 0 || convOpsConstParams_.m0 == 0 ||
+        convOpsConstParams_.n0 == 0) {
+        return;
+    }
+    if (GetSmallKernelVal() == CONV_NOT_SMALL_KERNEL) {
+        OP_LOGD(paramInfo_.nodeType.c_str(), "AscendC: skip M-mode L0 align for non-SmallKernel.");
+        return;
+    }
+    uint64_t dtypeSize = GetMmodeL0AlignDtypeSize();
+    if (dtypeSize == 0 || MMODE_OUTPUT_ALIGN_BYTES % dtypeSize != 0) {
+        return;
+    }
+    uint64_t alignElem = MMODE_OUTPUT_ALIGN_BYTES / dtypeSize;
+    uint64_t coreDim = tilingData_.get_singleCoreHo();
+    if (coreDim == 0 || coreDim % alignElem != 0) {
+        OP_LOGD(paramInfo_.nodeType.c_str(),
+                "AscendC: skip M-mode L0 align for unaligned singleCoreHo %lu (align %lu).", coreDim, alignElem);
+        return;
+    }
+
+    uint64_t curL0 = tilingData_.get_hoL0();
+    uint64_t alignedL0 = GetAlignedMmodeL0Value(curL0);
+    if (alignedL0 == curL0) {
+        return;
+    }
+    tilingData_.set_hoL0(static_cast<uint32_t>(alignedL0));
+    SetMmodeDerivedScalarParams(tilingData_, tilingData_.get_hoL0(), tilingData_.get_woL0(), tilingData_.get_nL0(),
+                                tilingData_.get_nBL1(), convOpsConstParams_.m0, convOpsConstParams_.n0, true);
+    OP_LOGD(paramInfo_.nodeType.c_str(), "AscendC: adjust M-mode hoL0 %lu -> %lu for %luB output align.", curL0,
+            alignedL0, MMODE_OUTPUT_ALIGN_BYTES);
 }
 
 uint64_t Conv2dBaseTiling::GetFmpTilingValForHWSplit(bool kAL1FullloadFlag)

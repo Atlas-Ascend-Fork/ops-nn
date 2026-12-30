@@ -166,10 +166,7 @@ ge::graphStatus Conv2dBaseTiling::GetTilingSplitMode()
     bool flagHWCheckFirst = false;
     uint64_t basicBlockM = 0;
     uint64_t basicBlockN = 0;
-    uint64_t orgWo = (shapeInfo_.wi + attrInfo_.padLeft + attrInfo_.padRight -
-                      attrInfo_.dilationW * (shapeInfo_.kw - 1) - 1) /
-                         attrInfo_.strideW +
-                     1;
+    uint64_t orgWo = shapeInfo_.wo;
     uint64_t curCo = flagInfo_.convGroupType != ConvGroupType::NORMAL_CONV ?
                          (flagInfo_.convGroupType == ConvGroupType::ORI_GROUP_CONV ? oriGroupInfo_.coPerGroup :
                                                                                      optGroupInfo_.coutOpt) :
@@ -227,6 +224,38 @@ ge::graphStatus Conv2dBaseTiling::GetTilingSplitMode()
     return ge::GRAPH_FAILED;
 }
 
+bool Conv2dBaseTiling::CanAdjustMmodeSingleCoreM(uint64_t singleCoreM, uint64_t& alignedM)
+{
+    if (opInfo_->npuArch != NpuArch::DAV_5102 || !flagInfo_.mSplitModeFlag ||
+        flagInfo_.convGroupType != ConvGroupType::NORMAL_CONV || flagInfo_.mBasicBlockFlag || flagInfo_.enableC04Flag ||
+        flagInfo_.disContinuousFlag || featureFlagInfo_ == ConvAscendcFeatureFlag::IS_DMA_FLAG ||
+        descInfo_.outFormat != ge::FORMAT_NCHW) {
+        return false;
+    }
+    uint64_t dtypeSize = GetMmodeL0AlignDtypeSize();
+    if (dtypeSize == 0 || MMODE_OUTPUT_ALIGN_BYTES % dtypeSize != 0) {
+        return false;
+    }
+    uint64_t alignElem = MMODE_OUTPUT_ALIGN_BYTES / dtypeSize;
+    uint64_t totalM = static_cast<uint64_t>(shapeInfo_.ho) * static_cast<uint64_t>(shapeInfo_.wo);
+    // The complete output Ho*Wo*dtype must be 128B-aligned; otherwise core-base alignment is meaningless.
+    if (totalM % alignElem != 0) {
+        return false;
+    }
+    alignedM = ConvAlignB(singleCoreM, alignElem);
+    if (alignedM == singleCoreM) {
+        return false;
+    }
+    // Keep the same number of active cores and bound the per-core work increase so the alignment cannot reduce
+    // core utilization.
+    uint64_t oldActive = ConvCeilDiv(totalM, singleCoreM);
+    uint64_t newActive = ConvCeilDiv(totalM, alignedM);
+    if (oldActive != newActive) {
+        return false;
+    }
+    return (alignedM - singleCoreM) * PERCENT_BASE <= singleCoreM * MMODE_SINGLE_CORE_M_MAX_GROWTH_PERCENT;
+}
+
 void Conv2dBaseTiling::Conv2dApiTilingSetShape()
 {
     uint64_t curCo = flagInfo_.convGroupType != ConvGroupType::NORMAL_CONV ?
@@ -240,6 +269,12 @@ void Conv2dBaseTiling::Conv2dApiTilingSetShape()
     uint64_t singleCoreBatch = ConvCeilDiv(shapeInfo_.batch, numBlocksRes.batchDim);
     uint64_t singleCoreM = ConvCeilDiv(ConvAlignB(shapeInfo_.ho * shapeInfo_.wo, convOpsConstParams_.m0),
                                        numBlocksRes.mDim);
+    uint64_t alignedM = 0;
+    if (CanAdjustMmodeSingleCoreM(singleCoreM, alignedM)) {
+        OP_LOGD(paramInfo_.nodeType.c_str(), "AscendC: adjust M-mode singleCoreM %lu -> %lu for %luB output align.",
+                singleCoreM, alignedM, MMODE_OUTPUT_ALIGN_BYTES);
+        singleCoreM = alignedM;
+    }
     if (flagInfo_.mSplitModeFlag) {
         conv2dApiTiling_.SetSingleOutputShape(static_cast<int64_t>(singleCoreCo), static_cast<int64_t>(singleCoreM),
                                               static_cast<int64_t>(singleCoreBatch));

@@ -1055,6 +1055,8 @@ protected:
     static constexpr const char* KB_SOC = "9201";
     static constexpr uint32_t KB_CORE_NUM = 32; // 与kb_hit_params所用compile_info的CORE_NUM一致
     static std::string kb_root_;
+    static bool hadTuneBankPath_;
+    static std::string savedTuneBankPath_;
 
     // RuntimeBankManager按“soc+core_num+算子”缓存库对象且无复位接口：其他用例可能已在默认路径下
     // 为同一key登记过（空）库，使后续查询不再重新加载；这里清除该登记，令下一次查询按
@@ -1083,6 +1085,11 @@ protected:
         }
         ofs.close();
         ASSERT_EQ(chmod(bank_file.c_str(), 0640), 0);
+        const char* previous = std::getenv("TUNE_BANK_PATH");
+        hadTuneBankPath_ = previous != nullptr;
+        if (hadTuneBankPath_) {
+            savedTuneBankPath_ = previous;
+        }
         ASSERT_EQ(setenv("TUNE_BANK_PATH", kb_root_.c_str(), 1), 0);
         RuntimeKb::Configuration::Instance().Finalize();
         ForgetCachedBank();
@@ -1090,7 +1097,11 @@ protected:
 
     static void TearDownTestSuite()
     {
-        ASSERT_EQ(unsetenv("TUNE_BANK_PATH"), 0);
+        if (hadTuneBankPath_) {
+            ASSERT_EQ(setenv("TUNE_BANK_PATH", savedTuneBankPath_.c_str(), 1), 0);
+        } else {
+            ASSERT_EQ(unsetenv("TUNE_BANK_PATH"), 0);
+        }
         RuntimeKb::Configuration::Instance().Finalize();
         ForgetCachedBank();
         std::error_code ec;
@@ -1099,6 +1110,8 @@ protected:
 };
 
 std::string Conv3DBpFilterV2KbHitTest::kb_root_;
+bool Conv3DBpFilterV2KbHitTest::hadTuneBankPath_ = false;
+std::string Conv3DBpFilterV2KbHitTest::savedTuneBankPath_;
 
 TEST_F(Conv3DBpFilterV2KbHitTest, restoreUsedCoreNumFromKnowledgeBank)
 {

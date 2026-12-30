@@ -34,8 +34,8 @@ ConvTilingAlgorithmBase::ConvTilingAlgorithmBase(ConvTilingBase* tilingIns)
 
 uint64_t ConvTilingAlgorithmBase::CalcAL0Size(uint64_t mL0, uint64_t kL0) const
 {
-    return AlignB(mL0, tilingIns_->cubeInfo.m0) * AlignB(kL0, tilingIns_->cubeInfo.k0) * this->dbValue.pbAL0 *
-           this->fMapDTypeSize * tilingIns_->innerBatch;
+    return CalcL0ASize(mL0, kL0, tilingIns_->cubeInfo.m0, tilingIns_->cubeInfo.k0, this->dbValue.pbAL0,
+                       this->fMapDTypeSize, tilingIns_->innerBatch);
 }
 
 uint64_t ConvTilingAlgorithmBase::CalcBL0Size(uint64_t kL0, uint64_t nL0) const
@@ -46,9 +46,8 @@ uint64_t ConvTilingAlgorithmBase::CalcBL0Size(uint64_t kL0, uint64_t nL0) const
 
 uint64_t ConvTilingAlgorithmBase::CalcCL0Size(uint64_t mL0, uint64_t nL0) const
 {
-    // use mmad dtype size
-    return AlignB(mL0, tilingIns_->cubeInfo.m0) * AlignB(nL0, tilingIns_->cubeInfo.n0) * this->dbValue.pbCL0 *
-           DTYPE_SIZE_TAB.at(tilingIns_->cubeInfo.madType) * tilingIns_->innerBatch;
+    return CalcL0CSize(mL0, nL0, tilingIns_->cubeInfo.m0, tilingIns_->cubeInfo.n0, this->dbValue.pbCL0,
+                       DTYPE_SIZE_TAB.at(tilingIns_->cubeInfo.madType), tilingIns_->innerBatch);
 }
 
 bool ConvTilingAlgorithmBase::CheckL0Buffer(uint64_t currmL0, uint64_t currkL0, uint64_t currnL0) const

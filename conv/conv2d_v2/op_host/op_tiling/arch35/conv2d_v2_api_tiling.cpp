@@ -14,6 +14,7 @@
  */
 
 #include "conv2d_v2_api_tiling.h"
+#include "conv2d_v2_tiling_utils.h"
 #include "../conv2d_v2_tiling.h"
 #include <cstdint>
 #include <algorithm>
@@ -265,37 +266,25 @@ void Conv2dTiling::SetScalarParams(optiling::Conv2DTilingData& tiling)
     uint32_t cinBTailInCore = kBL1Tail / kernelValueInKSize;
     uint64_t orgHixWi = tiling.get_orgHi() * tiling.get_orgWi();
     uint32_t cinOffsetBlockInGM = tiling.get_kAL1() / kernelValueInKSize * orgHixWi;
-    uint32_t mStep = 0;
-    if (outputOrder == static_cast<int8_t>(OutputOrder::M)) {
-        mStep = AlignB(tiling.get_hoL0(), cubeInfo.m0);
-    } else {
-        mStep = AlignB(tiling.get_hoL0() * tiling.get_woL0(), cubeInfo.m0);
-    }
-    uint32_t fmapKStride = mStep / cubeInfo.m0;
-    uint32_t nStep = CeilDiv(tiling.get_nL0(), cubeInfo.n0);
     uint32_t kStep = tiling.get_kL0() / cubeInfo.k0;
-    uint32_t weightKStride = CeilDiv(tiling.get_nBL1(), cubeInfo.n0);
     uint32_t coutOffsetBlock = (tiling.get_orgCi() / tiling.get_groups()) * kernelHxkernelW;
     uint32_t cinBInCore = tiling.get_kBL1() / kernelValueInKSize;
     uint32_t nL1DivBlockSize = tiling.get_nBL1() / cubeInfo.n0;
 
     tiling.set_kernelHxkernelW(static_cast<uint32_t>(kernelHxkernelW));
     tiling.set_kernelHxkernelWxkernelD(static_cast<uint32_t>(kernelHxkernelW));
-    // l0TilingInfo.nL0 != 0 is checked before
-    tiling.set_multiNBL1(static_cast<uint32_t>(CeilDiv(tiling.get_nBL1(), tiling.get_nL0())));
     tiling.set_cinAInCore(static_cast<uint32_t>(cinAInCore));
     tiling.set_cinATailInCore(cinATailInCore);
     tiling.set_orgHixWi(orgHixWi);
     tiling.set_cinOffsetBlockInGM(cinOffsetBlockInGM);
-    tiling.set_mStep(mStep);
-    tiling.set_fmapKStride(fmapKStride);
-    tiling.set_nStep(nStep);
     tiling.set_kStep(kStep);
-    tiling.set_weightKStride(weightKStride);
     tiling.set_coutOffsetBlock(coutOffsetBlock);
     tiling.set_cinBInCore(cinBInCore);
     tiling.set_cinBTailInCore(cinBTailInCore);
     tiling.set_nL1DivBlockSize(nL1DivBlockSize);
+    optiling::conv_ops_tiling::SetMmodeDerivedScalarParams(
+        tiling, tiling.get_hoL0(), tiling.get_woL0(), tiling.get_nL0(), tiling.get_nBL1(), cubeInfo.m0, cubeInfo.n0,
+        outputOrder == static_cast<int8_t>(OutputOrder::M));
     tiling.set_aL1SpaceSize(CalcAL1SpaceSize(tiling));
 }
 
@@ -406,8 +395,6 @@ void Conv2dTiling::SetTilingData(optiling::Conv2DTilingData& tiling)
 
     tiling.set_kAL1(static_cast<uint32_t>(l1TilingInfo.kAL1));
     tiling.set_kBL1(static_cast<uint32_t>(l1TilingInfo.kBL1));
-    // l0TilingInfo.nL0 != 0 is checked before
-    tiling.set_multiNBL1(static_cast<uint32_t>(CeilDiv(l1TilingInfo.nBL1, l0TilingInfo.nL0)));
     tiling.set_nBL1(static_cast<uint32_t>(l1TilingInfo.nBL1));
     tiling.set_kL0(static_cast<uint32_t>(l0TilingInfo.kL0));
     tiling.set_nL0(static_cast<uint32_t>(l0TilingInfo.nL0));
