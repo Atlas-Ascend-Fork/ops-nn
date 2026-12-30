@@ -146,9 +146,11 @@ private:
             LocalTensor<float> squareFp32 = squareSumCastBuf.Get<float>();
             Cast(sumFp32, sumIn, RoundMode::CAST_NONE, static_cast<uint32_t>(reduceCount));
             Cast(squareFp32, squareIn, RoundMode::CAST_NONE, static_cast<uint32_t>(reduceCount));
+            PipeBarrier<PIPE_V>();
             ReduceSum<float, Pattern::Reduce::RA, true>(sumAcc, sumFp32, shape, true);
             ReduceSum<float, Pattern::Reduce::RA, true>(squareAcc, squareFp32, shape, true);
         }
+        PipeBarrier<PIPE_V>();
     }
 
     __aicore__ inline void InitBuffers(uint64_t nTile, uint64_t cTile)
@@ -214,9 +216,10 @@ private:
         sampleCountQueue.EnQue(countLocal);
         LocalTensor<CountT> countIn = sampleCountQueue.DeQue<CountT>();
 
-        int32_t eventId = static_cast<int32_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE2_S));
+        const TEventID eventId = pipe->AllocEventID<HardEvent::MTE2_S>();
         SetFlag<HardEvent::MTE2_S>(eventId);
         WaitFlag<HardEvent::MTE2_S>(eventId);
+        pipe->ReleaseEventID<HardEvent::MTE2_S>(eventId);
         float countSum = 0.0f;
         for (uint64_t i = 0; i < currentN; ++i) {
             countSum += static_cast<float>(countIn.GetValue(i));
@@ -232,6 +235,7 @@ private:
         LocalTensor<float> squareAcc = squareAccBuf.Get<float>();
         Duplicate(sumAcc, 0.0f, static_cast<uint32_t>(cAlignT));
         Duplicate(squareAcc, 0.0f, static_cast<uint32_t>(cAlignT));
+        PipeBarrier<PIPE_V>();
 
         for (uint64_t nOffset = 0; nOffset < nTotal; nOffset += nFactor) {
             const uint64_t currentN = Min(nFactor, nTotal - nOffset);
@@ -271,6 +275,7 @@ private:
                     const uint64_t rowOffset = row * cAlignT;
                     Add(sumAcc, sumAcc, sumIn[rowOffset], static_cast<uint32_t>(currentCNum));
                     Add(squareAcc, squareAcc, squareIn[rowOffset], static_cast<uint32_t>(currentCNum));
+                    PipeBarrier<PIPE_V>();
                 }
                 sumQueue.FreeTensor(sumIn);
                 squareSumQueue.FreeTensor(squareIn);
@@ -279,6 +284,7 @@ private:
             if (currentN == 1) {
                 Add(sumAcc, sumAcc, sumIn, static_cast<uint32_t>(currentCNum));
                 Add(squareAcc, squareAcc, squareIn, static_cast<uint32_t>(currentCNum));
+                PipeBarrier<PIPE_V>();
                 sumQueue.FreeTensor(sumIn);
                 squareSumQueue.FreeTensor(squareIn);
                 return;
@@ -296,11 +302,14 @@ private:
             LocalTensor<float> squareFp32 = squareSumCastBuf.Get<float>();
             Cast(sumFp32, sumIn, RoundMode::CAST_NONE, static_cast<uint32_t>(reduceCount));
             Cast(squareFp32, squareIn, RoundMode::CAST_NONE, static_cast<uint32_t>(reduceCount));
+            PipeBarrier<PIPE_V>();
             ReduceSum<float, Pattern::Reduce::RA, true>(sumPart, sumFp32, shape, true);
             ReduceSum<float, Pattern::Reduce::RA, true>(squarePart, squareFp32, shape, true);
         }
+        PipeBarrier<PIPE_V>();
         Add(sumAcc, sumAcc, sumPart, static_cast<uint32_t>(cAlignT));
         Add(squareAcc, squareAcc, squarePart, static_cast<uint32_t>(cAlignT));
+        PipeBarrier<PIPE_V>();
 
         sumQueue.FreeTensor(sumIn);
         squareSumQueue.FreeTensor(squareIn);
@@ -359,21 +368,31 @@ private:
 
         Muls(batchMean, batchMean, reciprocalCount, static_cast<uint32_t>(currentCNum));
         Muls(batchVar, batchVar, reciprocalCount, static_cast<uint32_t>(currentCNum));
+        PipeBarrier<PIPE_V>();
         Mul(tmp, batchMean, batchMean, static_cast<uint32_t>(currentCNum));
+        PipeBarrier<PIPE_V>();
         Sub(batchVar, batchVar, tmp, static_cast<uint32_t>(currentCNum));
+        PipeBarrier<PIPE_V>();
 
         Adds(batchInvstd, batchVar, eps, static_cast<uint32_t>(currentCNum));
+        PipeBarrier<PIPE_V>();
         Sqrt(batchInvstd, batchInvstd, static_cast<uint32_t>(currentCNum));
         Duplicate(tmp, 1.0f, static_cast<uint32_t>(currentCNum));
+        PipeBarrier<PIPE_V>();
         Div(batchInvstd, tmp, batchInvstd, static_cast<uint32_t>(currentCNum));
+        PipeBarrier<PIPE_V>();
 
         Muls(runningMeanOut, runningMeanOut, oneSubMomentum, static_cast<uint32_t>(currentCNum));
         Muls(tmp, batchMean, momentum, static_cast<uint32_t>(currentCNum));
+        PipeBarrier<PIPE_V>();
         Add(runningMeanOut, runningMeanOut, tmp, static_cast<uint32_t>(currentCNum));
+        PipeBarrier<PIPE_V>();
 
         Muls(runningVarOut, runningVarOut, oneSubMomentum, static_cast<uint32_t>(currentCNum));
         Muls(tmp, batchVar, unbiasedMomentum, static_cast<uint32_t>(currentCNum));
+        PipeBarrier<PIPE_V>();
         Add(runningVarOut, runningVarOut, tmp, static_cast<uint32_t>(currentCNum));
+        PipeBarrier<PIPE_V>();
 
         CopyOutResults(cOffset, currentCNum, batchMean, batchInvstd, runningMeanOut, runningVarOut);
     }
@@ -389,16 +408,18 @@ private:
             outParams.blockLen = static_cast<uint32_t>(currentCNum * sizeof(T));
             outParams.srcStride = 0;
             outParams.dstStride = 0;
-            const int32_t vToMte3 = static_cast<int32_t>(GetTPipePtr()->FetchEventID(HardEvent::V_MTE3));
+            const TEventID vToMte3 = pipe->AllocEventID<HardEvent::V_MTE3>();
             SetFlag<HardEvent::V_MTE3>(vToMte3);
             WaitFlag<HardEvent::V_MTE3>(vToMte3);
+            pipe->ReleaseEventID<HardEvent::V_MTE3>(vToMte3);
             DataCopyPad(batchMeanGm[cOffset], batchMean, outParams);
             DataCopyPad(batchInvstdGm[cOffset], batchInvstd, outParams);
             DataCopyPad(runningMeanUpdateGm[cOffset], runningMeanOut, outParams);
             DataCopyPad(runningVarUpdateGm[cOffset], runningVarOut, outParams);
-            const int32_t mte3ToV = static_cast<int32_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE3_V));
+            const TEventID mte3ToV = pipe->AllocEventID<HardEvent::MTE3_V>();
             SetFlag<HardEvent::MTE3_V>(mte3ToV);
             WaitFlag<HardEvent::MTE3_V>(mte3ToV);
+            pipe->ReleaseEventID<HardEvent::MTE3_V>(mte3ToV);
         } else {
             const uint64_t cAlignT = AlignUp<T>(currentCNum, BLOCK_BYTES / sizeof(T));
             DataCopyExtParams outParams;

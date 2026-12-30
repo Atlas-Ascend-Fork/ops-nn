@@ -974,6 +974,9 @@ ge::graphStatus SyncBatchNormGatherStatsTiling::DoTiling()
 
 ge::graphStatus TilingSyncBatchNormGatherStats(gert::TilingContext* context)
 {
+    if (context == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
     auto compileInfo = reinterpret_cast<const SyncBatchNormGatherStatsCompileInfo*>(context->GetCompileInfo());
     OP_CHECK_NULL_WITH_CONTEXT(context, compileInfo);
 
@@ -983,11 +986,15 @@ ge::graphStatus TilingSyncBatchNormGatherStats(gert::TilingContext* context)
 
 ge::graphStatus SyncBatchNormGatherStatsParse(gert::TilingParseContext* context)
 {
+    if (context == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
     auto compileInfoPtr = context->GetCompiledInfo<SyncBatchNormGatherStatsCompileInfo>();
     OP_CHECK_NULL_WITH_CONTEXT(context, compileInfoPtr);
 
     OP_LOGD(context, "Enter SyncBatchNormGatherStatsTilingPrepareAscendC");
     auto platformInfo = context->GetPlatformInfo();
+    OP_CHECK_NULL_WITH_CONTEXT(context, platformInfo);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     compileInfoPtr->coreNum = ascendcPlatform.GetCoreNumAiv();
     compileInfoPtr->socIs310P = (ascendcPlatform.GetSocVersion() == platform_ascendc::SocVersion::ASCEND310P);

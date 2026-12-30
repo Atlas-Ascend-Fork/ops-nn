@@ -726,3 +726,13 @@ TEST_F(SyncBatchNormGatherStatsTiling, SyncBatchNormGatherStatsNullInputShape)
     EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
     dlog_setlevel(0, 3, 0);
 }
+
+TEST_F(SyncBatchNormGatherStatsTiling, SyncBatchNormGatherStatsNullContextGuards)
+{
+    auto opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl("SyncBatchNormGatherStats");
+    ASSERT_NE(opImpl, nullptr);
+    ASSERT_NE(opImpl->tiling, nullptr);
+    ASSERT_NE(opImpl->tiling_parse, nullptr);
+    EXPECT_EQ(opImpl->tiling(nullptr), ge::GRAPH_FAILED);
+    EXPECT_EQ(opImpl->tiling_parse(nullptr), ge::GRAPH_FAILED);
+}
