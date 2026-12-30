@@ -201,7 +201,9 @@ __simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void SparseApplyProx
         if (fL1 > 0.0f) {
             float fAbsProx = fabsf(fProxVar);
             float fThreshold;
-            if (!isfinite(fAbsProx) || !isfinite(fLr1) || !isfinite(fL1)) {
+            if (isinf(fAbsProx)) {
+                fThreshold = fAbsProx;
+            } else if (!isfinite(fLr1) || !isfinite(fL1)) {
                 if (multiInner) {
                     const float lr1L1 = fmaf(fLr1, fL1, 0.0f);
                     fThreshold = fAbsProx - lr1L1;
