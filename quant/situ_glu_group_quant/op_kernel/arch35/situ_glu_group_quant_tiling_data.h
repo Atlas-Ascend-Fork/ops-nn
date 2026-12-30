@@ -20,6 +20,9 @@
 
 #include <cstdint>
 
+// Value of quantMode selecting the hifloat4 path.
+constexpr int64_t SITU_GLU_QUANT_MODE_HIFLOAT4 = 1;
+
 struct SituGluGroupQuantTilingData {
     // Field order follows the tiling-data convention: int64 first, then int32,
     // then float (no type mixing). Names and types are unchanged — the kernel
@@ -40,6 +43,27 @@ struct SituGluGroupQuantTilingData {
                                   // copies), and for EPR > K_BATCH_EPR_MAX.
     int64_t activateLeft;         // [host-diag-only] 1 = gate first half (recipes); 0 = gate second half (situ normal)
     int64_t hasWeight;            // [host-diag-only] 1 = optional weight input present (per-token fp32 scale)
+    // Same value as attr quant_mode: 0 = e4m3fn path (legacy), 1 = hifloat4 path (A6 only).
+    int64_t quantMode;
+    // ---- hifloat4 path fields, valid only when quantMode == 1 (ported from SwigluHiF4QuantTilingData) ----
+    int64_t usedCoreNum;
+    int64_t inputDimNeg1;   // 2 * EPR
+    int64_t inputDimNeg2;   // row count (leading dims merged)
+    int64_t outputYDimNeg1; // EPR
+    // The expert count is shared with the e4m3fn path: groupIndexCount above.
+    int64_t basicDimNeg1; // 512
+    int64_t basicDimNeg2; // 1
+    int64_t maxBasicNumUbDimNeg1;
+    int64_t maxBasicNumUbDimNeg2;
+    int64_t ubLoopPerRow;
+    int64_t ubTailPerRow;
+    int64_t frontCoreNum;
+    int64_t frontCoreBasicNumDimNeg2;
+    int64_t frontCoreLoopTimes;
+    int64_t frontCoreLastLoopBasicNum;
+    int64_t tailCoreBasicNumDimNeg2;
+    int64_t tailCoreLoopTimes;
+    int64_t tailCoreLastLoopBasicNum;
     // --- int32 ---
     int32_t highPrecision; // [host-diag-only] recipes high_precision round-trip switch
     int32_t blockSize;     // [host-diag-only] group_size, fixed 32

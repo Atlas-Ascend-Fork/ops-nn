@@ -20,6 +20,7 @@
 #include "log/log.h"
 #include "util/shape_util.h"
 #include "util/math_util.h"
+#include "../../../common/inc/op_host/op_const_def_nn.h"
 #include <string>
 #include <vector>
 #include "base/err_msg.h"
@@ -34,10 +35,26 @@ constexpr size_t INDEX_INPUT_X = 0;
 constexpr size_t INDEX_INPUT_GROUP_INDEX = 1;
 constexpr size_t INDEX_OUTPUT_Y = 0;
 constexpr size_t INDEX_OUTPUT_Y_SCALE = 1;
+constexpr size_t INDEX_ATTR_QUANT_MODE = 4;
 
 constexpr int64_t SPLIT_NUM = 2;
 constexpr int64_t BLOCK_SIZE = 32; // MXFP8 group size, fixed
 constexpr int64_t ALIGN_NUM = 2;   // y_scale last axis interleave factor
+constexpr int64_t QUANT_MODE_HIFLOAT4 = 1;
+constexpr int64_t HIF4_BLOCK_SIZE = 64; // HiFloat4 group size, fixed
+constexpr int64_t HIF4_SCALE_ALIGN_NUM = 1;
+
+// quant_mode = 1 selects the hifloat4 quantization path.
+template <typename T>
+static bool IsHiFloat4Quant(T* context)
+{
+    auto* attrs = context->GetAttrs();
+    if (attrs == nullptr) {
+        return false;
+    }
+    const int64_t* quantMode = attrs->template GetAttrPointer<int64_t>(INDEX_ATTR_QUANT_MODE);
+    return quantMode != nullptr && *quantMode == QUANT_MODE_HIFLOAT4;
+}
 
 static const std::initializer_list<ge::DataType> Y_SUPPORT_DTYPE_SET = {ge::DT_FLOAT8_E4M3FN};
 static const std::initializer_list<ge::DataType> SCALE_SUPPORT_DTYPE_SET = {ge::DT_FLOAT8_E8M0};
@@ -118,15 +135,21 @@ graphStatus InferShapeForSituGluGroupQuant(gert::InferShapeContext* context)
     *yShape = *xShape;
     yShape->SetDim(lastDimIdx, epr);
 
-    // y_scale: x.shape[:-1] + [ceil(ceil(EPR/32)/2), 2]
+    // y_scale: quant_mode=0 -> x.shape[:-1] + [ceil(ceil(EPR/32)/2), 2]
+    //          quant_mode=1 -> x.shape[:-1] + [ceil(EPR/64), 1]
+    const bool isHiFloat4 = IsHiFloat4Quant(context);
     *y_scaleShape = *xShape;
     int64_t scaleDim = UNKNOWN_DIM_VALUE_;
     if (epr != UNKNOWN_DIM_VALUE_) {
-        scaleDim = (epr + BLOCK_SIZE - 1) / BLOCK_SIZE;    // group count = ceil(EPR/32)
-        scaleDim = (scaleDim + ALIGN_NUM - 1) / ALIGN_NUM; // interleave halve
+        if (isHiFloat4) {
+            scaleDim = (epr + HIF4_BLOCK_SIZE - 1) / HIF4_BLOCK_SIZE;
+        } else {
+            scaleDim = (epr + BLOCK_SIZE - 1) / BLOCK_SIZE;    // group count = ceil(EPR/32)
+            scaleDim = (scaleDim + ALIGN_NUM - 1) / ALIGN_NUM; // interleave halve
+        }
     }
     y_scaleShape->SetDim(lastDimIdx, scaleDim);
-    y_scaleShape->AppendDim(ALIGN_NUM);
+    y_scaleShape->AppendDim(isHiFloat4 ? HIF4_SCALE_ALIGN_NUM : ALIGN_NUM);
 
     OP_LOGI(context->GetNodeName(), "End to do InferShapeForSituGluGroupQuant");
     return ge::GRAPH_SUCCESS;
@@ -135,9 +158,15 @@ graphStatus InferShapeForSituGluGroupQuant(gert::InferShapeContext* context)
 graphStatus InferDataTypeForSituGluGroupQuant(gert::InferDataTypeContext* context)
 {
     OP_LOGD(context->GetNodeName(), "Begin to do InferDataTypeForSituGluGroupQuant");
-    // recipes caliber: y is always e4m3fn and y_scale is always e8m0 (fixed dtypes)
-    context->SetOutputDataType(INDEX_OUTPUT_Y, ge::DT_FLOAT8_E4M3FN);
-    context->SetOutputDataType(INDEX_OUTPUT_Y_SCALE, ge::DT_FLOAT8_E8M0);
+    // recipes caliber: y is always e4m3fn and y_scale is always e8m0 (fixed dtypes);
+    // with quant_mode=1 both are the hifloat4 pair instead.
+    if (IsHiFloat4Quant(context)) {
+        context->SetOutputDataType(INDEX_OUTPUT_Y, Ops::NN::DT_HIFLOAT4);
+        context->SetOutputDataType(INDEX_OUTPUT_Y_SCALE, Ops::NN::DT_HIFLOAT4_SCALE);
+    } else {
+        context->SetOutputDataType(INDEX_OUTPUT_Y, ge::DT_FLOAT8_E4M3FN);
+        context->SetOutputDataType(INDEX_OUTPUT_Y_SCALE, ge::DT_FLOAT8_E8M0);
+    }
     OP_LOGI(context->GetNodeName(), "End to do InferDataTypeForSituGluGroupQuant");
     return ge::GRAPH_SUCCESS;
 }

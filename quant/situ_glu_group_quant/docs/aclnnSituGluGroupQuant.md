@@ -319,9 +319,12 @@ aclnnStatus aclnnSituGluGroupQuant(
   <tr>
   </tr>
   <tr>
-      <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="7">161002</td>
+      <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="8">161002</td>
       <td>beta小于等于0，或为NaN/Inf（非有限值）。</td>
+  </tr>
+  <tr>
+    <td>quantMode不为0（HIFLOAT4量化请使用aclnnSituGluGroupQuantV2）。</td>
   </tr>
   <tr>
     <td>dstTypeMax小于0；groupListType既不是0也不是1。</td>
@@ -344,7 +347,7 @@ aclnnStatus aclnnSituGluGroupQuant(
    <tr>
        <td rowspan="3">ACLNN_ERR_INNER_TILING_ERROR</td>
        <td rowspan="3">561002</td>
-       <td>axis不为 -1、quantMode不为0、dstType不为36、roundModeOptional不为 "rint"（host tiling校验拒收）。</td>
+       <td>axis不为 -1、dstType不为36、roundModeOptional不为 "rint"（host tiling校验拒收）。</td>
    </tr>
   <tr>
     <td>EPR（x末维 / 2）不是32的倍数，或不在[128, 3072]区间内（host tiling校验拒收）。</td>

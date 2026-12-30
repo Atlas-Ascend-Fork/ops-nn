@@ -52,6 +52,7 @@ extern "C" {
  * false（默认）时gate取x后半部分、up取前半部分（situ normal默认方向）。
  * @param [in] axis: host侧的int64_t类型，量化轴。当前仅支持-1（尾轴），默认-1。
  * @param [in] quantMode: host侧的int64_t类型，量化模式。当前仅支持0（MX量化），默认0。
+ * HIFLOAT4量化（quantMode=1）请使用aclnnSituGluGroupQuantV2。
  * @param [in] dstType: host侧的int64_t类型，目标量化数据类型：
  * 35(FLOAT8_E5M2)、36(FLOAT8_E4M3FN)、40(FLOAT4_E2M1)、41(FLOAT4_E1M2)。
  * 当前仅支持36（FLOAT8_E4M3FN），默认36。

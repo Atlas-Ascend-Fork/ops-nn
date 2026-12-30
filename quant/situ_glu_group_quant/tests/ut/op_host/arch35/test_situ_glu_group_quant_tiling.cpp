@@ -390,6 +390,28 @@ TEST_F(SituGluGroupQuantTilingTest, test_tiling_error_dst_type_out_of_enum)
                     1.0f, 2.0f, ge::GRAPH_FAILED, false, -1, 0, /*dstType=*/99);
 }
 
+// quant_mode only defines 0 (mx quantization) and 1 (hifloat4 quantization)
+TEST_F(SituGluGroupQuantTilingTest, test_tiling_error_quant_mode_out_of_enum)
+{
+    gert::StorageShape xShape = {{8, 256}, {8, 256}};
+    gert::StorageShape yShape = {{8, 128}, {8, 128}};
+    gert::StorageShape y_scaleShape = {{8, 2, 2}, {8, 2, 2}};
+    gert::StorageShape tokensShape = {{2}, {2}};
+    ExecuteTestCase(ge::DT_BF16, ge::DT_FLOAT8_E4M3FN, ge::DT_FLOAT8_E8M0, xShape, yShape, y_scaleShape, tokensShape,
+                    1.0f, 2.0f, ge::GRAPH_FAILED, false, -1, /*quantMode=*/2);
+}
+
+// dst_type = 42 (HIFLOAT4) belongs to quant_mode = 1 only
+TEST_F(SituGluGroupQuantTilingTest, test_tiling_error_dst_type_hifloat4_with_quant_mode_0)
+{
+    gert::StorageShape xShape = {{8, 256}, {8, 256}};
+    gert::StorageShape yShape = {{8, 128}, {8, 128}};
+    gert::StorageShape y_scaleShape = {{8, 2, 2}, {8, 2, 2}};
+    gert::StorageShape tokensShape = {{2}, {2}};
+    ExecuteTestCase(ge::DT_BF16, ge::DT_FLOAT8_E4M3FN, ge::DT_FLOAT8_E8M0, xShape, yShape, y_scaleShape, tokensShape,
+                    1.0f, 2.0f, ge::GRAPH_FAILED, false, -1, 0, /*dstType=*/42);
+}
+
 TEST_F(SituGluGroupQuantTilingTest, test_tiling_error_dst_type_max_negative)
 {
     gert::StorageShape xShape = {{8, 256}, {8, 256}};

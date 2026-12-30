@@ -12,12 +12,19 @@
 
 try:
     import torch
-    from torchair.ge import attr
-    from torchair.ge._ge_graph import Tensor, TensorSpec
+    from torchair._ge_concrete_graph import ge_apis as ge
+    from torchair.ge import attr, DataType
+    from torchair.ge._ge_graph import Tensor, TensorSpec, _ge_dtype_to_ge_proto_dtype
     from torchair._ge_concrete_graph.compat_ir import ge_op, IrDef
     from torchair._ge_concrete_graph.fx2ge_converter import (
         register_fx_node_ge_converter,
     )
+
+    # Older TorchAir releases do not expose the HiFloat4 enum. Keep the
+    # converter importable for those releases and only advertise HIF4 when the
+    # graph runtime can represent it.
+    _HIFLOAT4_GE_DTYPE = getattr(DataType, "DT_HIFLOAT4", None)
+    _HIFLOAT4_SCALE_GE_DTYPE = getattr(DataType, "DT_HIFLOAT4_SCALE", None)
 
     _TORCHAIR_AVAILABLE = True
 except ImportError:
@@ -25,11 +32,33 @@ except ImportError:
 
 # 整行chunk上限（EPR），与 csrc/meta 的防呆约束一致
 MAX_EPR = 3072
+QUANT_MODE_HI_F4 = 1
 
 if _TORCHAIR_AVAILABLE:
     # standalone torchair exposes attr.String while the torch_npu-bundled
     # variant names it attr.Str — support both.
     _StrAttr = getattr(attr, "String", None) or attr.Str
+    # quant_mode = 1 (hifloat4 quantization) adds the HIFLOAT4 output pair to the IR
+    _HIFLOAT4_IR = ", DT_HIFLOAT4" if _HIFLOAT4_GE_DTYPE is not None else ""
+    _HIFLOAT4_SCALE_IR = (
+        ", DT_HIFLOAT4_SCALE" if _HIFLOAT4_SCALE_GE_DTYPE is not None else ""
+    )
+
+    def _pack_hif4_to_uint8(y, rank):
+        bit_shape = [1] * (rank - 1)
+        bit_shape.append(2)
+        div_x2 = ge.Cast(ge.Const(bit_shape), dst_type=DataType.DT_INT32)
+        y_shape_hif4 = ge.Shape(y)
+        y_shape_uint8 = ge.Div(y_shape_hif4, div_x2)
+        y_shape_hif4_2bit = ge.ConcatV2(
+            [y_shape_uint8, ge.Cast(ge.Const([2]), dst_type=DataType.DT_INT32)],
+            concat_dim=0,
+            N=2,
+        )
+        y = ge.Bitcast(ge.Reshape(y, y_shape_hif4_2bit), type=DataType.DT_UINT8)
+        y = ge.Reshape(y, y_shape_uint8)
+        y.desc.dtype = _ge_dtype_to_ge_proto_dtype(DataType.DT_UINT8)
+        return y
 
     def SituGluGroupQuant(
         x: Tensor,
@@ -54,8 +83,8 @@ if _TORCHAIR_AVAILABLE:
             .INPUT(x, TensorType({DT_FLOAT16, DT_BF16}))
             .OPTIONAL_INPUT(group_index, TensorType({DT_INT64}))
             .OPTIONAL_INPUT(weight, TensorType({DT_FLOAT}))
-            .OUTPUT(y, TensorType({DT_FLOAT8_E4M3FN}))
-            .OUTPUT(y_scale, TensorType({DT_FLOAT8_E8M0}))
+            .OUTPUT(y, TensorType({DT_FLOAT8_E4M3FN, DT_HIFLOAT4}))
+            .OUTPUT(y_scale, TensorType({DT_FLOAT8_E8M0, DT_HIFLOAT4_SCALE}))
             .ATTR(beta, Float, 1.0f)
             .ATTR(linear_beta, Float, 0.0f)
             .ATTR(activate_left, Bool, false)
@@ -100,8 +129,8 @@ if _TORCHAIR_AVAILABLE:
             .attr("dst_type_max", attr.Float(0.0))
             .attr("round_mode", _StrAttr("rint"))
             .attr("group_list_type", attr.Int(0))
-            .output("y", "DT_FLOAT8_E4M3FN")
-            .output("y_scale", "DT_FLOAT8_E8M0"),
+            .output("y", "DT_FLOAT8_E4M3FN" + _HIFLOAT4_IR)
+            .output("y_scale", "DT_FLOAT8_E8M0" + _HIFLOAT4_SCALE_IR),
         )
 
     @register_fx_node_ge_converter(torch.ops.cann_ops_nn.situ_glu_group_quant.default)
@@ -122,7 +151,7 @@ if _TORCHAIR_AVAILABLE:
         meta_outputs: TensorSpec = None,
     ):
         """situ_glu_group_quant 图模式 Converter，参数顺序与 schema 一致。"""
-        return SituGluGroupQuant(
+        y, y_scale = SituGluGroupQuant(
             x,
             weight,
             group_index,
@@ -136,6 +165,16 @@ if _TORCHAIR_AVAILABLE:
             round_mode=round_mode,
             group_list_type=group_list_type,
         )
+        if quant_mode == QUANT_MODE_HI_F4:
+            # torch contract of the meta kernel: y is the packed uint8 carrier (two HIFLOAT4 values per
+            # byte) and y_scale the float32 carrier of the 32-bit scale payload
+            if _HIFLOAT4_GE_DTYPE is None or _HIFLOAT4_SCALE_GE_DTYPE is None:
+                raise RuntimeError("current torchair does not support HIFP4")
+            y.desc.dtype = _ge_dtype_to_ge_proto_dtype(DataType.DT_HIFLOAT4)
+            y = _pack_hif4_to_uint8(y, x.rank)
+            y_scale.desc.dtype = _ge_dtype_to_ge_proto_dtype(DataType.DT_HIFLOAT4_SCALE)
+            y_scale = ge.Bitcast(y_scale, type=DataType.DT_FLOAT)
+        return y, y_scale
 
 else:
 

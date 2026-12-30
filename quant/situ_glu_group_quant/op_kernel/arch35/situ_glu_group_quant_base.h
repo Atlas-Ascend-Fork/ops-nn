@@ -75,8 +75,8 @@ __aicore__ inline int64_t CeilDivI(int64_t a, int64_t b) { return (a + b - 1) / 
 __aicore__ inline int64_t CeilAlignI(int64_t a, int64_t b) { return CeilDivI(a, b) * b; }
 
 // ---------------------------------------------------------------------------
-// SiTU activation VF (__simd_vf__). 64-fp32 tile per iter. Output is T
-// (bf16/fp16) written to `out`. Invoked via asc_vf_call.
+// SiTU activation VF (__simd_vf__). 64-fp32 tile per iter. Output type is
+// OutT (defaults to T) written to `out`. Invoked via asc_vf_call.
 // kLinearDisabled (TPL dimension): linear_beta <= 0 disables the up-branch
 // tanh soft-clamp — upF stays the loaded value (passthrough) and the whole
 // tanh chain is compile-time eliminated.
@@ -136,8 +136,8 @@ __simd_callee__ inline void VFTanhBetaTwoPathVf(Reg::RegTensor<float>& dst, Reg:
     Reg::Select(dst, naive, dst, cmpMask);
 }
 
-template <typename T, bool kLinearDisabled>
-__simd_vf__ inline void SituActivationVF(__ubuf__ T* gate, __ubuf__ T* up, __ubuf__ T* out, uint32_t elements,
+template <typename T, bool kLinearDisabled, typename OutT = T>
+__simd_vf__ inline void SituActivationVF(__ubuf__ T* gate, __ubuf__ T* up, __ubuf__ OutT* out, uint32_t elements,
                                          float invBeta, float beta, float invLinearBeta, float linearBeta)
 {
     static constexpr Reg::CastTrait kF32ToTCastTrait = {Reg::RegLayout::ZERO, Reg::SatMode::SAT,
@@ -161,6 +161,7 @@ __simd_vf__ inline void SituActivationVF(__ubuf__ T* gate, __ubuf__ T* up, __ubu
     Reg::RegTensor<float> twoLinearBetaF;
     Reg::RegTensor<float> branchF;
     Reg::RegTensor<T> packedF;
+    Reg::RegTensor<OutT> outF;
     Reg::MaskReg preg;
     Reg::MaskReg cmpMask;
     Reg::Duplicate(oneF, 1.0f);
@@ -198,8 +199,8 @@ __simd_vf__ inline void SituActivationVF(__ubuf__ T* gate, __ubuf__ T* up, __ubu
         }
 
         // exit: fp32 -> T then packed store
-        Reg::Cast<T, float, kF32ToTCastTrait>(packedF, branchF, preg);
-        Reg::StoreAlign<T, Reg::StoreDist::DIST_PACK_B32>(out + offset, packedF, preg);
+        Reg::Cast<OutT, float, kF32ToTCastTrait>(outF, branchF, preg);
+        Reg::StoreAlign<OutT, Reg::StoreDist::DIST_PACK_B32>(out + offset, outF, preg);
     }
 }
 
@@ -213,10 +214,10 @@ __simd_vf__ inline void SituActivationVF(__ubuf__ T* gate, __ubuf__ T* up, __ubu
 // needed — per-tile instruction sequence is identical to the legacy VF, hence
 // bit-identical per-element numerics).
 // kLinearDisabled: same TPL caliber as SituActivationVF — up passthrough.
-template <typename T, bool kLinearDisabled>
-__simd_vf__ inline void SituActivationWeightRowVF(__ubuf__ T* gate, __ubuf__ T* up, __ubuf__ T* out, uint32_t elements,
-                                                  uint32_t rowElements, __ubuf__ const float* wRow, float invBeta,
-                                                  float beta, float invLinearBeta, float linearBeta)
+template <typename T, bool kLinearDisabled, typename OutT = T>
+__simd_vf__ inline void SituActivationWeightRowVF(__ubuf__ T* gate, __ubuf__ T* up, __ubuf__ OutT* out,
+                                                  uint32_t elements, uint32_t rowElements, __ubuf__ const float* wRow,
+                                                  float invBeta, float beta, float invLinearBeta, float linearBeta)
 {
     static constexpr Reg::CastTrait kF32ToTCastTrait = {Reg::RegLayout::ZERO, Reg::SatMode::SAT,
                                                         Reg::MaskMergeMode::ZEROING, RoundMode::CAST_RINT};
@@ -245,6 +246,7 @@ __simd_vf__ inline void SituActivationWeightRowVF(__ubuf__ T* gate, __ubuf__ T* 
     Reg::RegTensor<float> twoLinearBetaF;
     Reg::RegTensor<float> branchF;
     Reg::RegTensor<T> packedF;
+    Reg::RegTensor<OutT> outF;
     Reg::MaskReg preg;
     Reg::MaskReg cmpMask;
     Reg::Duplicate(oneF, 1.0f);
@@ -295,8 +297,8 @@ __simd_vf__ inline void SituActivationWeightRowVF(__ubuf__ T* gate, __ubuf__ T* 
             Reg::Muls(branchF, branchF, wVal, preg);
 
             // exit: fp32 -> T then packed store
-            Reg::Cast<T, float, kF32ToTCastTrait>(packedF, branchF, preg);
-            Reg::StoreAlign<T, Reg::StoreDist::DIST_PACK_B32>(out + offset, packedF, preg);
+            Reg::Cast<OutT, float, kF32ToTCastTrait>(outF, branchF, preg);
+            Reg::StoreAlign<OutT, Reg::StoreDist::DIST_PACK_B32>(out + offset, outF, preg);
 
             remaining = remaining > VF_TILE_FLOATS ? remaining - VF_TILE_FLOATS : 0;
         }

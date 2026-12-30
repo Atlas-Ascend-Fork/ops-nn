@@ -63,10 +63,12 @@ struct SituGluGroupQuantAttrParam {
     // dimension); > 0 enables it. Default 0.0 (disabled).
     float linearBeta{0.0f};
     bool activateLeft{false}; // false -> gate second half (situ normal), true -> gate first half (recipes)
-    // Extension attrs (situ_mx_quant caliber): validated-only for now — each
-    // supports exactly one value, none reaches the kernel.
-    int64_t axis{-1};
+    // quant_mode selects the kernel path: 0 = e4m3fn (legacy), 1 = hifloat4 (A6 only). It is the
+    // only extension attr that reaches the kernel (as tilingData.quantMode).
     int64_t quantMode{0};
+    // Extension attrs (situ_mx_quant caliber): validated-only — each supports exactly one
+    // value per path, none reaches the kernel.
+    int64_t axis{-1};
     int64_t dstType{36};
     float dstTypeMax{0.0f};
     std::string roundMode{"rint"};
@@ -82,6 +84,10 @@ public:
 
     ge::graphStatus GetNpuInfo();
     ge::graphStatus ParseAttrs();
+    // quant_mode = 1 routes to the hifloat4 tiling (op_host/arch92): the caller returns
+    // RunHiFloat4Tiling() directly and skips the e4m3fn flow below.
+    bool IsHiFloat4Quant() const;
+    ge::graphStatus RunHiFloat4Tiling();
     ge::graphStatus ValidateInput();
     ge::graphStatus ValidateOutput();
     ge::graphStatus CalculateTiling();

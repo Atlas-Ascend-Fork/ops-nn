@@ -216,8 +216,17 @@ static aclnnStatus CheckParams(const aclTensor* x, const aclTensor* weight, cons
                                "groupListType must be 0 (cumsum mode) or 1 (count mode), but got %ld.", groupListType);
         return ACLNN_ERR_PARAM_INVALID;
     }
+    // This interface serves MX quantization (quantMode = 0) only. HIFLOAT4 quantization (quantMode = 1)
+    // is served by aclnnSituGluGroupQuantV2; as the operator itself accepts both modes, the request is
+    // rejected here.
+    if (quantMode != 0) {
+        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                               "quantMode must be 0 (MX quantization) for aclnnSituGluGroupQuant, but got %ld. "
+                               "HIFLOAT4 quantization (quantMode=1) is provided by aclnnSituGluGroupQuantV2.",
+                               quantMode);
+        return ACLNN_ERR_PARAM_INVALID;
+    }
     (void)axis;
-    (void)quantMode;
     (void)dstType;
     // linear_beta: <= 0 disables the up-branch soft-clamp (up passthrough);
     // > 0 enables it. No sign/range rejection — the split is a TPL dimension.

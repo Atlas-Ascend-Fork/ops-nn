@@ -10,4 +10,7 @@
 
 if ((UT_TEST_ALL OR OP_KERNEL_UT) AND NOT UT_DONE)
     AddOpTestCase(situ_glu_group_quant "ascend950pr_9599" "")
+    # ascend960dt / ascend960pr also cover the hifloat4 quantization path (quant_mode = 1)
+    AddOpTestCase(situ_glu_group_quant "ascend960dt" "")
+    AddOpTestCase(situ_glu_group_quant "ascend960pr" "")
 endif()

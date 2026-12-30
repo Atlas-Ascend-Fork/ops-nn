@@ -16,6 +16,7 @@
 
 #include "situ_glu_group_quant_tiling_arch35.h"
 #include "quant/situ_glu_group_quant/op_kernel/arch35/situ_glu_group_quant_tiling_key.h"
+#include "../arch92/situ_glu_group_quant_tiling_arch92.h"
 
 #include <cmath>
 #include <sstream>
@@ -49,6 +50,7 @@ constexpr int64_t DTYPE_FP8_E5M2 = 35;   // DT_FLOAT8_E5M2
 constexpr int64_t DTYPE_FP8_E4M3FN = 36; // DT_FLOAT8_E4M3FN
 constexpr int64_t DTYPE_FP4_E2M1 = 40;   // DT_FLOAT4_E2M1
 constexpr int64_t DTYPE_FP4_E1M2 = 41;   // DT_FLOAT4_E1M2
+constexpr int64_t DTYPE_HIFLOAT4 = 42;   // DT_HIFLOAT4
 
 constexpr int64_t INDEX_INPUT_WEIGHT = 1;
 constexpr int64_t INDEX_INPUT_GROUP_INDEX = 2;
@@ -121,6 +123,8 @@ ge::graphStatus SituGluGroupQuantRegbaseTiling::GetNpuInfo()
         if (compileInfo != nullptr && compileInfo->totalCoreNum > 0 && compileInfo->ubSize > 0) {
             compileInfo_.totalCoreNum = compileInfo->totalCoreNum;
             compileInfo_.ubSize = compileInfo->ubSize;
+            // the SoC version is consumed by the hifloat4 tiling's platform check
+            compileInfo_.socVersion = compileInfo->socVersion;
             OP_LOGI(context_->GetNodeName(),
                     "GetNpuInfo uses compile-time cached info: totalCoreNum=%ld, ubSize=%ld bytes",
                     compileInfo_.totalCoreNum, compileInfo_.ubSize);
@@ -215,50 +219,60 @@ ge::graphStatus SituGluGroupQuantRegbaseTiling::ParseAttrs()
 
     auto* attrQuantMode = attrs->GetAttrPointer<int64_t>(INDEX_ATTR_QUANT_MODE);
     attrParam_.quantMode = (attrQuantMode != nullptr) ? static_cast<int64_t>(*attrQuantMode) : 0;
-    OP_CHECK_IF((attrParam_.quantMode != 0),
+    // quant_mode = 1 (hifloat4 quantization) is routed to the hifloat4 tiling after ParseAttrs;
+    // whether this build supports it is decided there.
+    OP_CHECK_IF((attrParam_.quantMode != 0 && attrParam_.quantMode != SITU_GLU_QUANT_MODE_HIFLOAT4),
                 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
                     context_->GetNodeName(), "quant_mode", std::to_string(attrParam_.quantMode),
-                    ("Only quant_mode=0 (mx quantization) is supported currently, but got " +
-                     std::to_string(attrParam_.quantMode) + ".")),
+                    ("Invalid quant_mode: " + std::to_string(attrParam_.quantMode) +
+                     ", only 0(mx quantization), 1(hifloat4 quantization) supported.")),
                 return ge::GRAPH_FAILED);
 
     auto* attrDstType = attrs->GetAttrPointer<int64_t>(INDEX_ATTR_DST_TYPE);
     attrParam_.dstType = (attrDstType != nullptr) ? static_cast<int64_t>(*attrDstType) : DTYPE_FP8_E4M3FN;
-    OP_CHECK_IF(
-        (attrParam_.dstType != DTYPE_FP8_E5M2) && (attrParam_.dstType != DTYPE_FP8_E4M3FN) &&
-            (attrParam_.dstType != DTYPE_FP4_E2M1) && (attrParam_.dstType != DTYPE_FP4_E1M2),
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "dst_type", std::to_string(attrParam_.dstType),
-                                              ("Invalid dst_type: " + std::to_string(attrParam_.dstType) +
-                                               ", only 35(E5M2), 36(E4M3FN), 40(E2M1), 41(E1M2) supported.")),
-        return ge::GRAPH_FAILED);
-    OP_CHECK_IF(
-        (attrParam_.dstType != DTYPE_FP8_E4M3FN),
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "dst_type", std::to_string(attrParam_.dstType),
-                                              ("Only dst_type=36 (FP8_E4M3FN) is supported currently, but got " +
-                                               std::to_string(attrParam_.dstType) + ".")),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF((attrParam_.dstType != DTYPE_FP8_E5M2) && (attrParam_.dstType != DTYPE_FP8_E4M3FN) &&
+                    (attrParam_.dstType != DTYPE_FP4_E2M1) && (attrParam_.dstType != DTYPE_FP4_E1M2) &&
+                    (attrParam_.dstType != DTYPE_HIFLOAT4),
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                    context_->GetNodeName(), "dst_type", std::to_string(attrParam_.dstType),
+                    ("Invalid dst_type: " + std::to_string(attrParam_.dstType) +
+                     ", only 35(E5M2), 36(E4M3FN), 40(E2M1), 41(E1M2), 42(HIFLOAT4) supported.")),
+                return ge::GRAPH_FAILED);
+    // dst_type of the e4m3fn path (quant_mode = 0) must be 36; the hifloat4 path checks its own
+    // dst_type in the hifloat4 tiling.
+    if (attrParam_.quantMode == 0) {
+        OP_CHECK_IF((attrParam_.dstType != DTYPE_FP8_E4M3FN),
+                    OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                        context_->GetNodeName(), "dst_type", std::to_string(attrParam_.dstType),
+                        ("dst_type must be 36 (FP8_E4M3FN) when quant_mode=0, but got " +
+                         std::to_string(attrParam_.dstType) + ".")),
+                    return ge::GRAPH_FAILED);
+    }
 
     auto* attrDstTypeMax = attrs->GetAttrPointer<float>(INDEX_ATTR_DST_TYPE_MAX);
     attrParam_.dstTypeMax = (attrDstTypeMax != nullptr) ? *attrDstTypeMax : 0.0f;
-    OP_CHECK_IF((attrParam_.dstTypeMax < 0.0f),
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
-                    context_->GetNodeName(), "dst_type_max", std::to_string(attrParam_.dstTypeMax),
-                    ("dst_type_max must be >= 0, but got " + std::to_string(attrParam_.dstTypeMax) + ".")),
-                return ge::GRAPH_FAILED);
-
     const char* attrRoundMode = attrs->GetAttrPointer<char>(INDEX_ATTR_ROUND_MODE);
     std::string roundModeStr = (attrRoundMode != nullptr) ? attrRoundMode : "rint";
-    OP_CHECK_IF((roundModeStr != "rint" && roundModeStr != "round" && roundModeStr != "floor"),
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
-                    context_->GetNodeName(), "round_mode", roundModeStr,
-                    ("Invalid round_mode: " + roundModeStr + ", only rint, round, floor supported.")),
-                return ge::GRAPH_FAILED);
-    OP_CHECK_IF((roundModeStr != "rint"),
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
-                    context_->GetNodeName(), "round_mode", roundModeStr,
-                    ("Only round_mode=rint is supported currently, but got " + roundModeStr + ".")),
-                return ge::GRAPH_FAILED);
     attrParam_.roundMode = roundModeStr;
+    // dst_type_max and round_mode have no effect on the hifloat4 path: they are validated
+    // for quant_mode = 0 only.
+    if (attrParam_.quantMode == 0) {
+        OP_CHECK_IF((attrParam_.dstTypeMax < 0.0f),
+                    OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                        context_->GetNodeName(), "dst_type_max", std::to_string(attrParam_.dstTypeMax),
+                        ("dst_type_max must be >= 0, but got " + std::to_string(attrParam_.dstTypeMax) + ".")),
+                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF((roundModeStr != "rint" && roundModeStr != "round" && roundModeStr != "floor"),
+                    OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                        context_->GetNodeName(), "round_mode", roundModeStr,
+                        ("Invalid round_mode: " + roundModeStr + ", only rint, round, floor supported.")),
+                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF((roundModeStr != "rint"),
+                    OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                        context_->GetNodeName(), "round_mode", roundModeStr,
+                        ("Only round_mode=rint is supported when quant_mode=0, but got " + roundModeStr + ".")),
+                    return ge::GRAPH_FAILED);
+    }
 
     // group_list_type selects how the kernel reads the valid row count from
     // group_index: 0=cumsum (the last element), 1=count (the sum of all
@@ -561,6 +575,16 @@ ge::graphStatus SituGluGroupQuantRegbaseTiling::FillTilingData()
     return ge::GRAPH_SUCCESS;
 }
 
+bool SituGluGroupQuantRegbaseTiling::IsHiFloat4Quant() const
+{
+    return attrParam_.quantMode == SITU_GLU_QUANT_MODE_HIFLOAT4;
+}
+
+ge::graphStatus SituGluGroupQuantRegbaseTiling::RunHiFloat4Tiling()
+{
+    return RunSituGluGroupQuantHiF4Tiling(context_, compileInfo_);
+}
+
 void SituGluGroupQuantRegbaseTiling::SetTilingKeyAndCore()
 {
     // TPL dimensions (swiglu_mx_quant groupIndex/axisLast/roundMode caliber):
@@ -602,6 +626,14 @@ ge::graphStatus Tiling4SituGluGroupQuant(gert::TilingContext* context)
                 OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "GetNpuInfo failed"), return ge::GRAPH_FAILED);
     OP_CHECK_IF(tiling.ParseAttrs() != ge::GRAPH_SUCCESS,
                 OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "ParseAttrs failed"), return ge::GRAPH_FAILED);
+    // quant_mode = 1 is fully served by the hifloat4 tiling: nothing of the e4m3fn flow below runs.
+    if (tiling.IsHiFloat4Quant()) {
+        OP_CHECK_IF(tiling.RunHiFloat4Tiling() != ge::GRAPH_SUCCESS,
+                    OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "%s", "HiF4 tiling failed"),
+                    return ge::GRAPH_FAILED);
+        OP_LOGI(context->GetNodeName(), "End to do Tiling4SituGluGroupQuant (hifloat4)");
+        return ge::GRAPH_SUCCESS;
+    }
     OP_CHECK_IF(tiling.ValidateInput() != ge::GRAPH_SUCCESS,
                 OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "ValidateInput failed"), return ge::GRAPH_FAILED);
     OP_CHECK_IF(tiling.ValidateOutput() != ge::GRAPH_SUCCESS,

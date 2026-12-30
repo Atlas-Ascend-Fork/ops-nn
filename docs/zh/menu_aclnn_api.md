@@ -414,6 +414,7 @@
 - [aclnnSituGluGrad](../../activation/situ_glu_grad/docs/aclnnSituGluGrad.md)
 - [aclnnSituGluGroup](../../activation/situ_glu_group/docs/aclnnSituGluGroup.md)
 - [aclnnSituGluGroupQuant](../../quant/situ_glu_group_quant/docs/aclnnSituGluGroupQuant.md)
+- [aclnnSituGluGroupQuantV2](../../quant/situ_glu_group_quant/docs/aclnnSituGluGroupQuantV2.md)
 - [aclnnSituGluGroupGrad](../../activation/situ_glu_group_grad/docs/aclnnSituGluGroupGrad.md)
 - [aclnnSleep](../../control/sleep/docs/aclnnSleep.md)
 - [aclnnSmoothL1Loss](../../loss/smooth_l1_loss_v2/docs/aclnnSmoothL1Loss.md)
