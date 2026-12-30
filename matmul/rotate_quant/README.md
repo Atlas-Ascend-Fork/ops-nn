@@ -69,7 +69,7 @@
             | FLOAT8_E4M3FN |  8   |
             |  FLOAT8_E5M2  |  15  |
 
-      - 场景2，当scaleAlg为1时，只涉及FP8类型：
+      - 场景2，当scaleAlg为1时，涉及FP8类型和HIFLOAT4无偏量化（HIFLOAT4量化说明见下文）：
         - 将长向量按块分，每块长度为k，对每块单独计算一个块缩放因子$S_{fp32}^b$，再把块内所有元素用同一个$S_{fp32}^b$映射到目标低精度类型FP8。如果最后一块不足k个元素，把缺失值视为0，按照完整块处理。
         - 找到该块中数值的最大绝对值:
 
@@ -134,6 +134,16 @@
           - 计算块转换因子：$R_{fp32}^b=\frac{1}{fp32(S_{ue8m0}^b)}$
           - 应用到量化的最终步骤，对于每个块内元素，$d^i = DType(d_{fp32}^i \cdot R_{fp32}^b)$，最终输出的量化结果是$\left(S^b, [d^i]_{i=1}^k\right)$，其中$S^b$代表块的缩放因子，这里指$S_{ue8m0}^b$，$[d^i]_{i=1}^k$代表块内量化后的数据。
           - ​量化后的 $P_{i}$ 按对应的 $V_{i}$ 的位置组成输出yOut，mxscale按对应的axis维度上的分组组成输出mxscaleOut。
+    - <term>Ascend 960DT系列产品</term>：HiF4量化
+      - 将旋转变换结果按BF16舍入后，沿最后一维每64个元素分为一组，每组生成一个4字节的缩放编码，所有分组的缩放编码组成scaleOut：
+        - 1字节E6M2主缩放值：由组内64个元素的最大绝对值计算，编码为 `ea`，对应主缩放值 `S_a`；
+        - 1字节（8 bit）二级调整位：对8个8元素子组，分别比较 `bf16(Amax_8 / S_a)` 与阈值 `T_8`，大于等于阈值时对应位为1，该子组乘数取 `0.5 / S_a`，否则取 `1 / S_a`；
+        - 2字节（16 bit）三级调整位：对16个4元素子组，在二级调整后的值上比较，大于等于阈值 `T_16` 时对应位为1，该子组最终乘数再乘 `0.5`；
+        - 每个元素按 `y = cast_hif4(bf16(Y * r))` 量化为HIFLOAT4（E1M2）格式，其中 `r` 为该元素所在4元素子组的最终乘数，`Y` 为旋转变换并按BF16舍入后的结果。
+      - 阈值由scaleAlg选择：
+        - scaleAlg=0（mse_first，有偏）：`T_8=4.0`，`T_16=2.0`；
+        - scaleAlg=1（unbiased，无偏）：`T_8=3.75`，`T_16=1.875`。
+      - `scaleOut` 的数据类型为HIFLOAT4_SCALE，shape为 `(*, N/64, 1)`；每个4字节编码依次为1字节 `ea`、1字节打包的E1P8调整位和2字节打包的E1P16调整位。无偏阈值使二级和三级0.5缩放在更小的子组最大值处生效，从而降低量化偏差。
 
 ## 参数说明
 
@@ -220,7 +230,7 @@
     <tr>
       <td>scale_alg</td>
       <td>属性</td>
-      <td>表示scale的计算方法。</td>
+      <td>表示scale的计算方法。INT8/INT4仅支持0；FLOAT8支持0和1；FLOAT4_E2M1支持0和2；HIFLOAT4支持0（mse_first，有偏）和1（unbiased，无偏）。</td>
       <td>INT</td>
       <td>-</td>
     </tr>
@@ -259,7 +269,7 @@
   - alpha为可选输入，不为空指针时，shape为(1,)，数据类型为BFLOAT16，有效取值范围(0.0, 1.0)。传入空指针或者不在有效取值范围内不做clamp处理。
   - axis目前只支持-1或者D-1，D为x的shape的维数。
   - roundMode支持"rint"、"round"、"floor"，传入空指针时，采用"rint"模式。当yOut的数据类型为FLOAT8_E4M3FN或FLOAT8_E5M2时，roundMode仅支持"rint"。
-  - scaleAlg支持取值0、1、2，当yOut的数据类型为FLOAT8_E4M3FN或FLOAT8_E5M2时只支持0和1，当yOut的数据类型为FLOAT4_E2M1时只支持0和2。
+  - scaleAlg支持取值0、1、2，当yOut的数据类型为FLOAT8_E4M3FN或FLOAT8_E5M2时只支持0和1，当yOut的数据类型为FLOAT4_E2M1时只支持0和2，当yOut的数据类型为HIFLOAT4时只支持0（mse_first，有偏）和1（unbiased，无偏）；INT8/INT4仅支持0。
   - dstTypeMax：当scaleAlg=2时dstTypeMax必须在[6.0, 12.0]范围内，其余场景仅支持0.0。
   - trans目前只支持false。
   - group_list支持nullptr。
@@ -272,7 +282,7 @@
 
 - <term>Ascend 960DT系列产品</term>：
   - yOut支持HIFLOAT4输出，shape与x相同；此时scaleOut数据类型为HIFLOAT4_SCALE，shape为(*, CeilDiv(N,64), 1)。
-  - HIFLOAT4输出时，alpha仅支持传入空指针，scaleAlg仅支持0，roundMode仅支持"rint"，dstTypeMax仅支持0.0。
+  - HIFLOAT4输出时，alpha仅支持传入空指针，scaleAlg支持0（mse_first，有偏）和1（unbiased，无偏），roundMode仅支持"rint"，dstTypeMax仅支持0.0。
   - HIFLOAT4输出时，rotation的K仅支持64、128、256；分组场景下group_list的数据格式必须为ND。
 
 - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：

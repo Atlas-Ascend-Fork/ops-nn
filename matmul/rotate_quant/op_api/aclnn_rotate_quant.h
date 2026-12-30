@@ -40,7 +40,7 @@ extern "C" {
  * INT8以及打包为INT32的INT4仅支持0。
  * FLOAT4_E2M1仅支持0和2。
  * FLOAT8_E4M3FN和FLOAT8_E5M2仅支持0和1。
- * HIFLOAT4仅支持0。
+ * HIFLOAT4支持0和1（0为mse_first，有偏；1为unbiased，无偏）。
  * @param [in] dstTypeMax: 表示量化目标类型的最大值。
  * 当yOut的数据类型为FLOAT4_E2M1且scaleAlg为2时，取值范围为[6.0, 12.0]。
  * 其余场景仅支持0.0。

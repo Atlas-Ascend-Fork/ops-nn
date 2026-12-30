@@ -1050,7 +1050,7 @@ TEST_F(l2_rotate_quant_test, dav9201_hif4_k32_fail)
     EXPECT_NE(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_SUCCESS);
 }
 
-// hif4 fail: scaleAlg=2 not allowed (must be 0)
+// hif4 fail: scaleAlg=2 not allowed (must be 0 or 1)
 TEST_F(l2_rotate_quant_test, dav9201_hif4_scaleAlg2_fail)
 {
     op::NpuArchManager archManager(Ops::Base::DAV_9201);

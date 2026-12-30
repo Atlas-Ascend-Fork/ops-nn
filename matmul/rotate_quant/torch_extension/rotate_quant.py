@@ -41,6 +41,7 @@ _SUPPORTED_MX_ROT_K_SIZES = (32, 64, 128, 256)
 _SUPPORTED_HIF4_ROT_K_SIZES = (64, 128, 256)
 _SCALE_ALG_OCP = 0
 _SCALE_ALG_CUBLAS = 1
+_SCALE_ALG_UNBIASED = 1
 _SCALE_ALG_DYNAMIC = 2
 _MIN_DST_TYPE_MAX = 6.0
 _MAX_DST_TYPE_MAX = 12.0
@@ -163,7 +164,7 @@ def _check_params(
                 lambda: "rotation N-segment dimension must equal N/K",
             )
         if is_hif4:
-            allowed_algs = (_SCALE_ALG_OCP,)
+            allowed_algs = (_SCALE_ALG_OCP, _SCALE_ALG_UNBIASED)
             torch._check(alpha is None, lambda: "alpha must be None for HIF4 output")
         elif dst_dtype == _FP4:
             allowed_algs = (_SCALE_ALG_OCP, _SCALE_ALG_DYNAMIC)
@@ -306,7 +307,8 @@ def rotate_quant(
             Ascend 950 requires an explicit MX target; A2/A3 support INT8/INT4.
         axis: -1 or x.dim()-1, default -1.
         round_mode: 'rint', 'round' or 'floor'; MXFP8 and HIF4 require 'rint'.
-        scale_alg: 0 for INT8/INT4/HIF4, 0 or 2 for MXFP4, 0 or 1 for MXFP8.
+        scale_alg: 0 for INT8/INT4, 0 or 1 for HIF4 (0=mse_first, 1=unbiased),
+            0 or 2 for MXFP4, 0 or 1 for MXFP8.
         dst_type_max: In [6, 12] for scale_alg=2, otherwise 0.
         transpose_y: Only False is supported.
         group_list: Optional NPU int64 [E] M-axis partition for MX or HIF4.

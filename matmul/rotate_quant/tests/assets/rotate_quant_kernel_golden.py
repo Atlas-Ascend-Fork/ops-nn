@@ -498,7 +498,7 @@ def _apply_clamp(y_bf16, alpha):
     return y_pad.reshape(orig_shape).astype(np_bfloat16)
 
 
-def _hif4_quantize(y_bf16):
+def _hif4_quantize(y_bf16, scale_alg=0):
     blocks = y_bf16.reshape(-1, HIF4_BLOCK_SIZE)
     # The vector reduction uses unsigned BF16 magnitude bits.
     abs_bits = blocks.view(np.uint16) & 0x7FFF
@@ -528,11 +528,12 @@ def _hif4_quantize(y_bf16):
     ea_reciprocal = (1 / ea_value).astype(np_bfloat16)[:, None]
 
     max8_scaled = np.multiply(max8.view(np_bfloat16), ea_reciprocal, dtype=np_bfloat16)
-    eb = max8_scaled >= 4
+    eb_thresh, ec_thresh = (3.75, 1.875) if scale_alg == 1 else (4, 2)
+    eb = max8_scaled >= eb_thresh
     eb_reciprocal = np.repeat(np.where(eb, 0.5, 1.0), 2, axis=-1).astype(np_bfloat16)
     max4_scaled = np.multiply(max4.view(np_bfloat16), ea_reciprocal, dtype=np_bfloat16)
     max4_scaled = np.multiply(max4_scaled, eb_reciprocal, dtype=np_bfloat16)
-    ec = max4_scaled >= 2
+    ec = max4_scaled >= ec_thresh
     ec_reciprocal = np.where(ec, 0.5, 1.0).astype(np_bfloat16)
     reciprocal = np.multiply(eb_reciprocal, ec_reciprocal, dtype=np_bfloat16)
     reciprocal = np.multiply(reciprocal, ea_reciprocal, dtype=np_bfloat16)
@@ -603,9 +604,9 @@ def compute_rotate_quant(
         y = np.matmul(x_f.reshape(-1, k), rot_f).reshape(orig_shape)
     y = y.astype(np_bfloat16)
     if is_hif4:
-        if (round_mode, scale_alg, dst_type_max) != ("rint", 0, 0.0):
-            raise ValueError("HiF4 requires rint, scale_alg=0 and dst_type_max=0")
-        return _hif4_quantize(y)
+        if round_mode != "rint" or scale_alg not in (0, 1) or dst_type_max != 0.0:
+            raise ValueError("HiF4 requires rint, scale_alg=0 or 1 and dst_type_max=0")
+        return _hif4_quantize(y, scale_alg)
     if alpha is not None:
         y = _apply_clamp(y, alpha)
     ele_array, scale_array = mx_quantize(

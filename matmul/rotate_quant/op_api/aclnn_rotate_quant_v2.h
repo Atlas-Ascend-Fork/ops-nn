@@ -57,7 +57,7 @@ extern "C" {
  * 当yOut的数据类型为FLOAT8_E4M3FN、FLOAT8_E5M2或HIFLOAT4时，仅支持"rint"。
  * @param [in] scaleAlg: 表示scale的计算算法，默认值为0。
  * FLOAT4_E2M1仅支持0和2。FLOAT8_E4M3FN和FLOAT8_E5M2仅支持0和1。
- * HIFLOAT4、INT8以及打包为INT32的INT4仅支持0。
+ * INT8以及打包为INT32的INT4仅支持0；HIFLOAT4支持0和1（0为mse_first，有偏；1为unbiased，无偏）。
  * @param [in] dstTypeMax: 表示量化目标类型的最大值。
  * 当scaleAlg为2时，取值必须在[6.0, 12.0]范围内；其余场景仅支持0.0。
  * @param [in] trans: 表示输出y是否转置，目前仅支持false。

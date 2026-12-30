@@ -64,7 +64,7 @@ x, rotation, *, alpha=None, dst_dtype=None, axis=-1, round_mode="rint", scale_al
 | dst_dtype | int | Optional | Specifies the quantization target type. Supports torch.int8, torch.quint4x2, torch_npu.float4_e2m1fn_x2, torch.float8_e5m2, torch.float8_e4m3fn, and HIFLOAT4 (dst_dtype=298). The default value is None, which is handled as torch.int8. | - | - |
 | axis | int | Optional | Quantization axis. Only supports -1 or x.dim()-1. The default value is -1. | - | - |
 | round_mode | str | Optional | Rounding mode of the quantization result. Supports rint, round, and floor. The default value is rint. | - | - |
-| scale_alg | int | Optional | Scale factor computation method. The default value is 0. | - | - |
+| scale_alg | int | Optional | Scale factor computation method. INT8/INT4 supports only 0; FP8 supports 0 and 1; FLOAT4_E2M1 supports 0 and 2; HIFLOAT4 supports 0 (mse_first, biased) and 1 (unbiased). The default value is 0. | - | - |
 | dst_type_max | float | Optional | Maximum value of the quantization target type. When scale_alg is 2, the value range is [6, 12]. In other cases, only 0.0 is supported. The default value is 0.0. | - | - |
 | transpose_y | bool | Optional | Whether to transpose the output y. Currently only supports False. The default value is False. | - | - |
 | group_list | Tensor | Optional | Indicates the quantization group size distribution. E is the number of groups, satisfying 1≤E≤1024. The default value is None. | torch.int64 | (E,) |
@@ -102,7 +102,7 @@ x, rotation, *, alpha=None, dst_dtype=None, axis=-1, round_mode="rint", scale_al
   - alpha is an optional input. When it is not None, the shape is (1,), the data type is torch.bfloat16, and the valid value range is (0.0, 1.0). When None is passed in or the value is not within the valid range, no clamp is performed.
   - Currently, only -1 or D-1 is supported for axis, where D is the number of dimensions of the shape of x.
   - round_mode supports "rint", "round", and "floor". When None is passed in, the "rint" mode is used. When dst_dtype is an FP8 type, round_mode only supports "rint".
-  - scale_alg supports values 0, 1, and 2. When dst_dtype is an FP8 type, only 0 and 1 are supported. When dst_dtype is torch_npu.float4_e2m1fn_x2, only 0 and 2 are supported.
+  - scale_alg supports values 0, 1, and 2. When dst_dtype is an FP8 type, only 0 and 1 are supported. When dst_dtype is torch_npu.float4_e2m1fn_x2, only 0 and 2 are supported; INT8/INT4 supports only 0.
   - dst_type_max: when scale_alg=2, dst_type_max must be within the range [6.0, 12.0]. In other scenarios, only 0.0 is supported.
   - transpose_y currently only supports False.
 <!-- end id9 -->
@@ -138,7 +138,7 @@ x, rotation, *, alpha=None, dst_dtype=None, axis=-1, round_mode="rint", scale_al
   - When dst_dtype is HIFLOAT4, group_list must be in ND format.
   - When dst_dtype is HIFLOAT4, alpha must be None.
   - When dst_dtype is HIFLOAT4, round_mode supports only "rint".
-  - When dst_dtype is HIFLOAT4, scale_alg supports only 0.
+  - When dst_dtype is HIFLOAT4, scale_alg supports 0 (mse_first, biased) and 1 (unbiased).
 <!-- end id12 -->
 
 ## Deterministic Computation
@@ -159,6 +159,25 @@ x = torch.randn(M, N, dtype=torch.bfloat16, device="npu:0")
 rotation = torch.randn(N // K, K, K, dtype=x.dtype, device=x.device)
 y, scale = cann_ops_nn.rotate_quant(x, rotation, dst_dtype=torch.float8_e4m3fn)
 ```
+
+<!-- npu="960" id14 -->
+- <term>Ascend 960DT products</term>: HIFLOAT4 unbiased quantization.
+
+  ```python
+  import torch
+  import torch_npu
+  import cann_ops_nn
+
+  M, N, K = 640, 4096, 64
+  x = torch.randn(M, N, dtype=torch.bfloat16, device="npu:0")
+  rotation = torch.randn(K, K, dtype=x.dtype, device=x.device)
+  y, scale = cann_ops_nn.rotate_quant(
+      x, rotation, dst_dtype=298, scale_alg=1
+  )
+  # y: torch.uint8 [M, N/2], packed HIFLOAT4 values
+  # scale: torch.float32 [M, N/64, 1], four-byte HIFLOAT4 scale encoding
+  ```
+<!-- end id14 -->
 
 With optional inputs:
 

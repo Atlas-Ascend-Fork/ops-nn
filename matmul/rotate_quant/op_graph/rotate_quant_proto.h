@@ -43,7 +43,7 @@ namespace ge {
 * @li y_dtype: An optional int. Specifies the output data type of y. Defaults to DT_INT8. \n
 * @li axis: An optional int. Specifies the axis for quantization. Defaults to -1. \n
 * @li round_mode: An optional string. Specifies the rounding mode. Defaults to "rint". \n
-* @li scale_alg: An optional int. Specifies the scale algorithm. Defaults to 0. \n
+* @li scale_alg: An optional int. Specifies the scale algorithm. Defaults to 0. For HiF4, 0=mse_first and 1=unbiased. \n
 * @li dst_type_max: An optional float. Specifies the max value of destination type. Defaults to 0.0. \n
 * @li trans: An optional bool. Specifies whether to transpose. Defaults to false. \n
 
@@ -67,7 +67,7 @@ quantization.
 *   Grouped shapes are x[M,N], rot[E,K,K] or [E,N/K,K,K], group_list[E], with 1 <= E <= 1024.
 * Ascend960 HiF4 accepts the same x and rotation shapes, including grouped mode with 2-D x.
 * K is 64, 128 or 256. Each block of 64 values has one four-byte scale, with shape [*, N/64, 1].
-* HiF4 requires round_mode="rint", scale_alg=0 and dst_type_max=0. Omit alpha. \n
+* HiF4 requires round_mode="rint", scale_alg in {0, 1} and dst_type_max=0. Omit alpha. \n
 *
 * | x        | rot      | alpha | y              | scale       |
 * |----------|----------|-------|----------------|-------------|

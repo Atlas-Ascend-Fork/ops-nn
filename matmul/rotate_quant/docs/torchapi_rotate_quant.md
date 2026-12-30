@@ -62,7 +62,7 @@ x, rotation, *, alpha=None, dst_dtype=None, axis=-1, round_mode="rint", scale_al
 | dst_dtype | int | 可选 | 指定量化目标类型。支持torch.int8、torch.quint4x2、torch_npu.float4_e2m1fn_x2、torch.float8_e5m2、torch.float8_e4m3fn以及HIFLOAT4（dst_dtype=298）。默认值None，按torch.int8处理。 | - | - |
 | axis | int | 可选 | 量化轴，只支持-1或x.dim()-1。默认值-1。 | - | - |
 | round_mode | str | 可选 | 量化结果的取整方式，支持rint、round、floor。默认值rint。 | - | - |
-| scale_alg | int | 可选 | 缩放因子计算方法。默认值0。 | - | - |
+| scale_alg | int | 可选 | 缩放因子计算方法。INT8/INT4仅支持0；FP8支持0和1；FLOAT4_E2M1支持0和2；HIFLOAT4支持0（mse_first，有偏）和1（unbiased，无偏）。默认值0。 | - | - |
 | dst_type_max | float | 可选 | 量化目标类型的最大值。scale_alg为2时取值范围为[6, 12]，其他情况仅支持0.0。默认值0.0。 | - | - |
 | transpose_y | bool | 可选 | 是否对输出y进行转置，当前仅支持False。默认值False。 | - | - |
 | group_list | Tensor | 可选 | 代表量化分组大小分布，E为分组数，满足1≤E≤1024，默认值None。 | torch.int64 | (E,) |
@@ -100,7 +100,7 @@ x, rotation, *, alpha=None, dst_dtype=None, axis=-1, round_mode="rint", scale_al
   - alpha为可选输入，不为None时，shape为(1,)，数据类型为torch.bfloat16，有效取值范围(0.0, 1.0)。传入None或者不在有效取值范围内不做clamp处理。
   - axis目前只支持-1或者D-1，D为x的shape的维数。
   - round_mode支持"rint"、"round"、"floor"，传入None时，采用"rint"模式。当dst_dtype为FP8类型时，round_mode仅支持"rint"。
-  - scale_alg支持取值0、1、2，当dst_dtype为FP8类型时只支持0和1，当dst_dtype为torch_npu.float4_e2m1fn_x2时只支持0和2。
+  - scale_alg支持取值0、1、2，当dst_dtype为FP8类型时只支持0和1，当dst_dtype为torch_npu.float4_e2m1fn_x2时只支持0和2；INT8/INT4仅支持0。
   - dst_type_max：当scale_alg=2时dst_type_max必须在[6.0, 12.0]范围内，其余场景仅支持0.0。
   - transpose_y目前只支持False。
 <!-- end id9 -->
@@ -136,7 +136,7 @@ x, rotation, *, alpha=None, dst_dtype=None, axis=-1, round_mode="rint", scale_al
   - 当dst_dtype为HIFLOAT4时，group_list的数据格式必须为ND。
   - 当dst_dtype为HIFLOAT4时，alpha必须为None。
   - 当dst_dtype为HIFLOAT4时，round_mode仅支持"rint"。
-  - 当dst_dtype为HIFLOAT4时，scale_alg仅支持0。
+  - 当dst_dtype为HIFLOAT4时，scale_alg支持0（mse_first，有偏）和1（unbiased，无偏）。
 <!-- end id12 -->
 
 ## 确定性计算
@@ -157,6 +157,25 @@ x = torch.randn(M, N, dtype=torch.bfloat16, device="npu:0")
 rotation = torch.randn(N // K, K, K, dtype=x.dtype, device=x.device)
 y, scale = cann_ops_nn.rotate_quant(x, rotation, dst_dtype=torch.float8_e4m3fn)
 ```
+
+<!-- npu="960" id14 -->
+- <term>Ascend 960DT系列产品</term>：HIFLOAT4无偏量化。
+
+  ```python
+  import torch
+  import torch_npu
+  import cann_ops_nn
+
+  M, N, K = 640, 4096, 64
+  x = torch.randn(M, N, dtype=torch.bfloat16, device="npu:0")
+  rotation = torch.randn(K, K, dtype=x.dtype, device=x.device)
+  y, scale = cann_ops_nn.rotate_quant(
+      x, rotation, dst_dtype=298, scale_alg=1
+  )
+  # y: torch.uint8 [M, N/2], packed HIFLOAT4 values
+  # scale: torch.float32 [M, N/64, 1], four-byte HIFLOAT4 scale encoding
+  ```
+<!-- end id14 -->
 
 带可选输入：
 

@@ -577,7 +577,7 @@ static RotateQuantArch35Data rotate_quant_arch35_cases[] = {
      0.0f,
      false,
      ge::GRAPH_FAILED},
-    // 14: hif4 scaleAlg=2 not allowed (must be 0)
+    // 14: hif4 scaleAlg=2 not allowed (must be 0 or 1)
     {"v121_hif4_scaleAlg2_fail",
      COMPILE_INFO_DAV9201,
      {{4, 64}, {4, 64}},

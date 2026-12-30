@@ -71,7 +71,7 @@ English | [简体中文](./README.md)
             | FLOAT8_E4M3FN |  8   |
             |  FLOAT8_E5M2  |  15  |
 
-      - Scenario 2, when scaleAlg is 1, only FP8 types are involved:
+      - Scenario 2, when scaleAlg is 1, FP8 types and HIFLOAT4 unbiased quantization are involved (see the HiF4 quantization section below for details):
         - Divides the long vector into blocks, each of length k, and computes a block scale factor $S_{fp32}^b$ for each block separately. Then all elements within the block are mapped to the target low-precision FP8 type using the same $S_{fp32}^b$. If the last block contains fewer than k elements, the missing values are treated as 0 and the block is processed as a complete block.
         - Finds the maximum absolute value among the values in the block:
 
@@ -136,6 +136,16 @@ English | [简体中文](./README.md)
           - Computes the block conversion factor: $R_{fp32}^b=\frac{1}{fp32(S_{ue8m0}^b)}$
           - Applies the final step of quantization. For each element in the block, $d^i = DType(d_{fp32}^i \cdot R_{fp32}^b)$. The final quantization output is $\left(S^b, [d^i]_{i=1}^k\right)$, where $S^b$ is the block scale factor, here referring to $S_{ue8m0}^b$, and $[d^i]_{i=1}^k$ is the quantized data within the block.
           - The quantized $P_{i}$ values form output yOut at the positions corresponding to $V_{i}$, and mxscale forms output mxscaleOut according to the groups along the corresponding axis dimension.
+    - <term>Ascend 960DT products</term>: HiF4 quantization
+      - Rounds the rotation result to BF16, divides the last dimension into groups of 64 elements, and generates one 4-byte scale encoding for each group; the encodings of all groups form scaleOut:
+        - 1 byte E6M2 primary scale: computed from the maximum absolute value of the 64 elements in the group and encoded as `ea`, corresponding to primary scale value `S_a`;
+        - 1 byte (8 bits) level-2 adjustment bits: for each 8-element subgroup, compare `bf16(Amax_8 / S_a)` with threshold `T_8`; if it is greater than or equal to the threshold, the corresponding bit is 1 and the subgroup multiplier is `0.5 / S_a`, otherwise `1 / S_a`;
+        - 2 bytes (16 bits) level-3 adjustment bits: for each 4-element subgroup, compare after the level-2 adjustment with threshold `T_16`; if it is greater than or equal to the threshold, the corresponding bit is 1 and the final subgroup multiplier is additionally multiplied by `0.5`;
+        - Each element is quantized as `y = cast_hif4(bf16(Y * r))` to HIFLOAT4 (E1M2), where `r` is the final multiplier of the 4-element subgroup containing the element and `Y` is the BF16-rounded rotation result.
+      - Thresholds are selected by scaleAlg:
+        - scaleAlg=0 (mse_first, biased): `T_8=4.0`, `T_16=2.0`;
+        - scaleAlg=1 (unbiased): `T_8=3.75`, `T_16=1.875`.
+      - `scaleOut` has data type HIFLOAT4_SCALE and shape `(*, N/64, 1)`. Each 4-byte encoding consists of 1-byte `ea`, 1 byte of packed E1P8 adjustment bits, and 2 bytes of packed E1P16 adjustment bits. The unbiased thresholds activate the 0.5 level-2/level-3 scaling at smaller subgroup maxima, reducing quantization bias.
 
 ## Parameters
 
@@ -222,7 +232,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>scale_alg</td>
       <td>Attribute</td>
-      <td>Indicates the computation method of scale.</td>
+      <td>Indicates the computation method of scale. INT8/INT4 supports only 0; FLOAT8 supports 0 and 1; FLOAT4_E2M1 supports 0 and 2; HIFLOAT4 supports 0 (mse_first, biased) and 1 (unbiased).</td>
       <td>INT</td>
       <td>-</td>
     </tr>
@@ -261,7 +271,7 @@ English | [简体中文](./README.md)
   - alpha is an optional input. When it is not a null pointer, its shape is (1,), its data type is BFLOAT16, and its valid value range is (0.0, 1.0). No clamp processing is performed if a null pointer is passed in or the value is outside the valid range.
   - Currently, axis supports only -1 or D-1, where D is the number of dimensions of the shape of x.
   - roundMode supports "rint", "round", and "floor". When a null pointer is passed in, the "rint" mode is used. When the data type of yOut is FLOAT8_E4M3FN or FLOAT8_E5M2, roundMode supports only "rint".
-  - scaleAlg supports the values 0, 1, and 2. When the data type of yOut is FLOAT8_E4M3FN or FLOAT8_E5M2, only 0 and 1 are supported; when the data type of yOut is FLOAT4_E2M1, only 0 and 2 are supported.
+  - scaleAlg supports the values 0, 1, and 2. When the data type of yOut is FLOAT8_E4M3FN or FLOAT8_E5M2, only 0 and 1 are supported; when the data type of yOut is FLOAT4_E2M1, only 0 and 2 are supported; when the data type of yOut is HIFLOAT4, only 0 (mse_first, biased) and 1 (unbiased) are supported; INT8/INT4 supports only 0.
   - dstTypeMax: when scaleAlg=2, dstTypeMax must be in the range [6.0, 12.0]; in other scenarios, only 0.0 is supported.
   - Currently, trans supports only false.
   - group_list supports nullptr.
@@ -274,7 +284,7 @@ English | [简体中文](./README.md)
 
 - <term>Ascend 960DT products</term>:
   - yOut supports HIFLOAT4 output with the same shape as x; in this case, scaleOut has data type HIFLOAT4_SCALE and shape (*, CeilDiv(N,64), 1).
-  - For HIFLOAT4 output, alpha can only be a null pointer, scaleAlg supports only 0, roundMode supports only "rint", and dstTypeMax supports only 0.0.
+  - For HIFLOAT4 output, alpha can only be a null pointer, scaleAlg supports 0 (mse_first, biased) and 1 (unbiased), roundMode supports only "rint", and dstTypeMax supports only 0.0.
   - For HIFLOAT4 output, K of rotation supports only 64, 128, and 256; in grouped scenarios, group_list must be in ND format.
 
 - <term>Atlas A3 products</term> and <term>Atlas A2 products</term>:

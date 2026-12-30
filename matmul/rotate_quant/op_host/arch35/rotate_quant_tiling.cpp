@@ -64,6 +64,7 @@ constexpr uint32_t TRANS_ATTR_INDEX = 5;
 constexpr int32_t MIN_SCALE_ALG = 0;
 constexpr int32_t MAX_SCALE_ALG = 2;
 constexpr int32_t SCALE_ALG_PER_CHANNEL = 1;
+constexpr int32_t SCALE_ALG_UNBIASED = 1;
 constexpr float DST_TYPE_MAX_LOWER = 6.0f;
 constexpr float DST_TYPE_MAX_UPPER = 12.0f;
 constexpr float DST_TYPE_MAX_DEFAULT = 0.0f;
@@ -429,14 +430,15 @@ ge::graphStatus RotateQuantAptTiling::AnalyzeDtype()
                                 .c_str()),
                         return ge::GRAPH_FAILED);
     } else if (yDtype == Ops::NN::DT_HIFLOAT4) {
-        OP_TILING_CHECK(inputParams_.scaleAlg != MIN_SCALE_ALG,
-                        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
-                            inputParams_.opName, "y", ge::TypeUtils::DataTypeToSerialString(yDtype).c_str(),
-                            Ops::NN::FormatString("when the dtype of y is HIFLOAT4, the value of scaleAlg must be %d, "
-                                                  "but scaleAlg is %d",
-                                                  MIN_SCALE_ALG, inputParams_.scaleAlg)
-                                .c_str()),
-                        return ge::GRAPH_FAILED);
+        OP_TILING_CHECK(
+            inputParams_.scaleAlg != MIN_SCALE_ALG && inputParams_.scaleAlg != SCALE_ALG_UNBIASED,
+            OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
+                inputParams_.opName, "y", ge::TypeUtils::DataTypeToSerialString(yDtype).c_str(),
+                Ops::NN::FormatString("when the dtype of y is HIFLOAT4, the value of scaleAlg must be %d or "
+                                      "%d, but scaleAlg is %d",
+                                      MIN_SCALE_ALG, SCALE_ALG_UNBIASED, inputParams_.scaleAlg)
+                    .c_str()),
+            return ge::GRAPH_FAILED);
         OP_TILING_CHECK(inputParams_.roundMode != static_cast<int32_t>(RoundModeList::MODE_RINT),
                         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
                             inputParams_.opName, "round_mode", std::to_string(inputParams_.roundMode).c_str(),

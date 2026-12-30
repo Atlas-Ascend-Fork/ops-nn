@@ -553,12 +553,12 @@ static bool CheckScaleAlgValid(int64_t scaleAlg, const aclTensor* yOut)
                 FormatString("The value of %s must be in %s for %s output", "scaleAlg", "{0, 2}", "MXFP4").c_str()),
             return false);
     } else if (yDtype == static_cast<op::DataType>(Ops::NN::DT_HIFLOAT4)) {
-        OP_CHECK(scaleAlg == 0,
-                 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(kOpName, "scaleAlg", FormatString("%ld", scaleAlg).c_str(),
-                                                       FormatString("The value of %s must be %ld for %s output",
-                                                                    "scaleAlg", static_cast<int64_t>(0), "HIFLOAT4")
-                                                           .c_str()),
-                 return false);
+        OP_CHECK(
+            scaleAlg == 0 || scaleAlg == 1,
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                kOpName, "scaleAlg", FormatString("%ld", scaleAlg).c_str(),
+                FormatString("The value of %s must be in %s for %s output", "scaleAlg", "{0, 1}", "HIFLOAT4").c_str()),
+            return false);
     } else {
         OP_CHECK(
             scaleAlg == 0 || scaleAlg == 1,

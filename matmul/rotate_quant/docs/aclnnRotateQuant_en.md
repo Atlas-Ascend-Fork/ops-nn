@@ -88,7 +88,7 @@
             | FLOAT8_E4M3FN |  8   |
             |  FLOAT8_E5M2  |  15  |
 
-      - Scenario 2: When scaleAlg is 1, only FP8 types are involved:
+      - Scenario 2: When scaleAlg is 1:
         - Divide the long vector into blocks, each with a length of k. Compute a block scale factor $S_{fp32}^b$ for each block individually, and then map all elements within the block to the target low-precision type FP8 using the same $S_{fp32}^b$. If the last block has fewer than k elements, treat the missing values as 0 and process it as a complete block.
         - Find the maximum absolute value in the block:
 
@@ -155,6 +155,19 @@
           - The quantized $P_{i}$ values form the output yOut according to the positions of the corresponding $V_{i}$, and mxscale values form the output scaleOut according to the corresponding groups along the axis dimension.
 
     <!-- end id8 -->
+
+    <!-- npu="960" id15 -->
+    - <term>Ascend 960DT products</term>: HiF4 quantization
+      - Rounds the rotation result to BF16, divides the last dimension into groups of 64 elements, and generates one 4-byte scale encoding for each group; the encodings of all groups form scaleOut:
+        - 1 byte E6M2 primary scale: computed from the maximum absolute value of the 64 elements in the group and encoded as `ea`, corresponding to primary scale value `S_a`;
+        - 1 byte (8 bits) level-2 adjustment bits: for each 8-element subgroup, compare `bf16(Amax_8 / S_a)` with threshold `T_8`; if it is greater than or equal to the threshold, the corresponding bit is 1 and the subgroup multiplier is `0.5 / S_a`, otherwise `1 / S_a`;
+        - 2 bytes (16 bits) level-3 adjustment bits: for each 4-element subgroup, compare after the level-2 adjustment with threshold `T_16`; if it is greater than or equal to the threshold, the corresponding bit is 1 and the final subgroup multiplier is additionally multiplied by `0.5`;
+        - Each element is quantized as `y = cast_hif4(bf16(Y * r))` to HIFLOAT4 (E1M2), where `r` is the final multiplier of the 4-element subgroup containing the element and `Y` is the BF16-rounded rotation result.
+      - Thresholds are selected by scaleAlg:
+        - scaleAlg=0 (mse_first, biased): `T_8=4.0`, `T_16=2.0`;
+        - scaleAlg=1 (unbiased): `T_8=3.75`, `T_16=1.875`.
+      - `scaleOut` has data type HIFLOAT4_SCALE and shape `(*, N/64, 1)`. Each 4-byte encoding consists of 1-byte `ea`, 1 byte of packed E1P8 adjustment bits, and 2 bytes of packed E1P16 adjustment bits. The unbiased thresholds activate the 0.5 level-2/level-3 scaling at smaller subgroup maxima, reducing quantization bias.
+    <!-- end id15 -->
 
 ## Function Prototype
 
@@ -265,7 +278,7 @@ aclnnStatus aclnnRotateQuant(
       <td>scaleAlg(int64_t)</td>
       <td>Input</td>
       <td>Indicates the scale calculation algorithm.</td>
-      <td>Values: 0, 1, 2. Default value: 0.</td>
+      <td>Values: 0, 1, and 2; FLOAT8 supports 0 and 1; FLOAT4_E2M1 supports 0 and 2; HIFLOAT4 supports 0 (mse_first, biased) and 1 (unbiased); INT8/INT4 supports only 0.</td>
       <td>INT64</td>
       <td>-</td>
       <td>-</td>
@@ -422,7 +435,7 @@ aclnnStatus aclnnRotateQuant(
   - alpha is an optional input. If it is not a null pointer, the shape is (1,), the data type is BFLOAT16, and the valid value range is [0.0, 1.0]. If a null pointer is passed in or the value is out of the valid range, no clamp operation is performed.
   - Currently, only -1 or D-1 is supported for axis, where D is the number of dimensions of the shape of x.
   - roundMode supports "rint", "round", and "floor". If a null pointer is passed in, the "rint" mode is used. When the data type of yOut is FLOAT8_E4M3FN or FLOAT8_E5M2, only "rint" is supported for roundMode.
-  - The valid values of scaleAlg are 0, 1, and 2. When the data type of yOut is FLOAT8_E4M3FN or FLOAT8_E5M2, only 0 and 1 are supported; when the data type of yOut is FLOAT4_E2M1, only 0 and 2 are supported.
+  - The valid values of scaleAlg are 0, 1, and 2. When the data type of yOut is FLOAT8_E4M3FN or FLOAT8_E5M2, only 0 and 1 are supported; when the data type of yOut is FLOAT4_E2M1, only 0 and 2 are supported; INT8/INT4 supports only 0.
   - dstTypeMax: When scaleAlg=2, dstTypeMax must be in the range [6.0, 12.0]. In other use cases, only 0.0 is supported.
   - trans currently supports only false.
 
@@ -433,7 +446,7 @@ aclnnStatus aclnnRotateQuant(
 <!-- npu="960" id13 -->
 - <term>Ascend 960DT products</term>:
   - When the data type of yOut is HIFLOAT4, the shape is the same as x; in this case, scaleOut has data type HIFLOAT4_SCALE and shape (*, CeilDiv(N,64), 1).
-  - When the data type of yOut is HIFLOAT4, alpha can only be a null pointer, scaleAlg supports only 0, roundMode supports only "rint", and dstTypeMax supports only 0.0.
+  - When the data type of yOut is HIFLOAT4, alpha can only be a null pointer, scaleAlg supports 0 (mse_first, biased) and 1 (unbiased), roundMode supports only "rint", and dstTypeMax supports only 0.0.
   - When the data type of yOut is HIFLOAT4, K of rotation supports only 64, 128, and 256.
 <!-- end id13 -->
 <!-- npu="A3,910b" id10 -->
