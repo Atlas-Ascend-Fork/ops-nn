@@ -58,7 +58,7 @@ cann_ops_nn.grouped_dynamic_hi_f4_quant(
 | 参数名 | 参数类型 | 可选/必选 | 描述 | 数据类型 | 维度(shape) |
 | --- | --- | --- | --- | --- | --- |
 | y | Tensor | 必选 | 量化后的HiFloat4结果，对应公式中的y，每字节打包2个S1P2元素。 | uint8 | `[M, N // 2]` |
-| scale | Tensor | 必选 | 三级缩放因子输出，对应公式中的scale，按float32打包存储。 | float32 | `[M // 64 + groupNum, N, 1]` |
+| scale | Tensor | 必选 | 三级缩放因子输出，对应公式中的scale，按float32打包存储；第一维按分组预留布局计算，M无需为64的倍数。 | float32 | `[M // 64 + groupNum, N, 1]` |
 
 ## 约束说明
 
@@ -66,6 +66,7 @@ cann_ops_nn.grouped_dynamic_hi_f4_quant(
 - 该接口支持单算子模式和TorchAir图模式调用。
 - `x`和`group_index`需位于同一NPU设备。
 - `group_index`中每个元素需大于0且不大于`M`，按非递减顺序排列，最后一个元素需等于`M`。
+- `M`为`x.shape[0]`，无需为64的倍数；`scale`第一维按分组预留布局计算为`M // 64 + groupNum`（整除）。
 - 两种策略下生成的scale打包格式与反量化方式一致。
 - 输出`y`和`scale`的数据格式均为ND。
 - 支持空Tensor（`group_index`除外）；非空Tensor场景下各维长度需大于0。

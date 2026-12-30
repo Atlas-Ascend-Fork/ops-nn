@@ -66,8 +66,8 @@
 |[quant_max](../../quant/quant_max_v2/docs/torchapi_quant_max.md)|按分组（可选）求输入绝对值的最大值 amax 并输出量化结果 y；支持静态（传入 scale）与动态（按 amax 现算系数并输出 y_scale）两种量化模式。|-|默认确定性实现| - |
 |[add_rms_norm_hi_f4_quant](../../norm/add_rms_norm_hi_f4_quant/docs/torchapi_add_rms_norm_hi_f4_quant.md)|融合Add、RmsNorm与HiF4三层分层缩放量化，在尾轴上按64个元素分块，输出HIFLOAT4量化结果、加法结果、缩放因子及标准差倒数。|-|-|默认确定性实现|
 |[rms_norm_hi_f4_quant](../../norm/rms_norm_hi_f4_quant/docs/torchapi_rms_norm_hi_f4_quant.md)|融合RmsNorm与HiF4三层分层缩放量化，在尾轴上按64个元素分块，输出HIFLOAT4量化结果、缩放因子及标准差倒数。|-|-|默认确定性实现|
-|[anti_hi_f4_quant](../../quant/anti_hi_f4_quant/docs/torchapi_anti_hi_f4_quant.md)|对打包存储的HiFloat4输入执行反量化，使用三级缩放因子还原为float16或bfloat16结果。|-|-|默认支持确定性计算|
-|[dynamic_hi_f4_quant](../../quant/dynamic_hi_f4_quant/docs/torchapi_dynamic_hi_f4_quant.md)|沿-1轴或-2轴按64个元素分组执行动态HiFloat4量化，输出打包结果及三级缩放因子。|-|-|默认支持确定性计算|
-|[grouped_dynamic_hi_f4_quant](../../quant/grouped_dynamic_hi_f4_quant/docs/torchapi_grouped_dynamic_hi_f4_quant.md)|对二维分组输入按`group_index`执行动态HiFloat4量化，输出打包结果及三级缩放因子。|-|-|默认支持确定性计算|
-|[dynamic_block_hi_f4_quant](../../quant/dynamic_block_hi_f4_quant/docs/torchapi_dynamic_block_hi_f4_quant.md)|沿-1轴和-2轴执行分块HiFloat4量化，输出量化结果及两个方向的三级缩放因子。|-|-|默认支持确定性计算|
-|[dynamic_dual_level_mx_quant](../../quant/dynamic_dual_level_mx_quant/docs/torchapi_dynamic_dual_level_mx_quant.md)|对尾轴执行目的类型为FLOAT4_E2M1的MX二级量化，支持可选smooth scale和scale_alg取值0/1/2，输出量化结果及两级缩放因子。|-|默认支持确定性计算|默认支持确定性计算|
+|[anti_hi_f4_quant](../../quant/anti_hi_f4_quant/docs/torchapi_anti_hi_f4_quant.md)|对打包存储的HiFloat4输入执行反量化，使用三级缩放因子还原为float16或bfloat16结果。|-|-|默认确定性实现|
+|[dynamic_hi_f4_quant](../../quant/dynamic_hi_f4_quant/docs/torchapi_dynamic_hi_f4_quant.md)|沿-1轴或-2轴按64个元素分组执行动态HiFloat4量化，输出打包结果及三级缩放因子。|-|-|默认确定性实现|
+|[grouped_dynamic_hi_f4_quant](../../quant/grouped_dynamic_hi_f4_quant/docs/torchapi_grouped_dynamic_hi_f4_quant.md)|对二维分组输入按`group_index`执行动态HiFloat4量化，输出打包结果及三级缩放因子。|-|-|默认确定性实现|
+|[dynamic_block_hi_f4_quant](../../quant/dynamic_block_hi_f4_quant/docs/torchapi_dynamic_block_hi_f4_quant.md)|沿-1轴和-2轴执行分块HiFloat4量化，输出量化结果及两个方向的三级缩放因子。|-|-|默认确定性实现|
+|[dynamic_dual_level_mx_quant](../../quant/dynamic_dual_level_mx_quant/docs/torchapi_dynamic_dual_level_mx_quant.md)|对尾轴执行目的类型为FLOAT4_E2M1的MX二级量化，支持可选smooth scale和scale_alg取值0/1/2，输出量化结果及两级缩放因子。|-|默认确定性实现|默认确定性实现|

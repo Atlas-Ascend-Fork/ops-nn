@@ -46,7 +46,7 @@
   - 将`temp`在尾轴上按$k_1=level1\_block\_size$分组，根据`scale_alg`计算`level1_scale`：
     - `scale_alg=0`（OCP Microscaling Formats (Mx) Specification）：$shared\_exp_i = \lfloor log_2(\max_i(|temp_i|)) \rfloor - 2$，$level1\_scale_i = 2^{shared\_exp_i}$。
     - `scale_alg=1`（ceil向上取整）：$S_{fp32} = \max_i(|temp_i|) / 6$，对其无偏指数向上取整得到$level1\_scale_i = 2^{E_{int}}$。
-    - `scale_alg=2`（Dynamic Dtype Range）：$S_{fp32} = \max_i(|temp_i|) / Amax(DType)$，其中$Amax(DType)$由`dst_type_max`指定，取0.0时使用6；指数按BF16高位进位或其他规则向上取整得到$level1\_scale_i = 2^{E_{int}}$。
+    - `scale_alg=2`（Dynamic Dtype Range）：$S_{fp32} = \max_i(|temp_i|) / Amax(DType)$，其中$Amax(DType)$由`dst_type_max`指定，取0.0时使用FLOAT4_E2M1的最大值6；`dst_type_max`为0.0、6.0或7.0时按BF16尾数高位进位方式向上取整，其它取值时仅正规数且尾数大于0时指数加1，得到$level1\_scale_i = 2^{E_{int}}$。
   - 量化输出：
 
     $$
@@ -86,7 +86,7 @@ cann_ops_nn.dynamic_dual_level_mx_quant(
 | --- | --- | --- | --- | --- | --- |
 | y | Tensor | 必选 | 量化结果，对应公式中的$y_i$，每字节打包2个FLOAT4_E2M1元素。 | uint8 | `x.shape[:-1] + [x.shape[-1] // 2]` |
 | level0_scale | Tensor | 必选 | 一级量化缩放因子，对应公式中的$level0\_scale_i$。 | float32 | `x.shape[:-1] + [ceil(x.shape[-1] / 512)]` |
-| level1_scale | Tensor | 必选 | 二级量化缩放因子，对应公式中的$level1\_scale_i$，末维为对齐对。 | float8_e8m0fnu | `x.shape[:-1] + [ceil(x.shape[-1] / 64), 2]` |
+| level1_scale | Tensor | 必选 | 二级量化缩放因子，对应公式中的$level1\_scale_i$；每个E8M0对应一个`level1_block_size=32`的量化块，按2个E8M0为一个对齐对存储。 | float8_e8m0fnu | `x.shape[:-1] + [ceil(x.shape[-1] / 64), 2]` |
 
 ## 约束说明
 
@@ -95,7 +95,7 @@ cann_ops_nn.dynamic_dual_level_mx_quant(
 - `x`需为NPU Tensor，仅支持1~7维，最后一维需为偶数；不支持空Tensor。
 - `smooth_scale`提供时需与`x`位于同一NPU设备、数据类型与`x`一致，且为1维、长度等于`x`最后一维；不提供时不做smooth scale运算。
 - 当`scale_alg`不为2时，`dst_type_max`必须为0.0。
-- 输出`y`、`level0_scale`和`level1_scale`的数据格式均为ND；二级缩放因子形状按尾轴每64个元素一对E8M0并追加长度2的对齐维组织。
+- 输出`y`、`level0_scale`和`level1_scale`的数据格式均为ND；`level1_scale`的末两维为`[ceil(x.shape[-1] / 64), 2]`，即先按`level1_block_size=32`计算`ceil(x.shape[-1] / 32)`个E8M0缩放因子，再按2个一组对齐存储，所需缩放因子个数为奇数时末尾补0。
 
 ## 确定性计算
 
