@@ -97,7 +97,7 @@ aclnnStatus aclnnSoftMarginLoss(
       <td class="tg-0pky">self（aclTensor*）</td>
       <td class="tg-0pky">输入</td>
       <td class="tg-0pky">输入张量，公式中的输入`self`。</td>
-      <td class="tg-0pky">shape需要与target满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast关系</a>。<br>数据类型需满足与target数据类型推导规则。</td>
+      <td class="tg-0pky">支持空Tensor。<br>shape需要与target满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast关系</a>，且target广播后的shape不能大于self（即广播后的shape必须与self一致）。<br>数据类型需满足与target数据类型推导规则。</td>
       <td class="tg-0pky">FLOAT、FLOAT16、BFLOAT16</td>
       <td class="tg-0pky">ND</td>
       <td class="tg-0pky">0-8</td>
@@ -107,7 +107,7 @@ aclnnStatus aclnnSoftMarginLoss(
       <td class="tg-0pky">target（aclTensor*）</td>
       <td class="tg-0pky">输入</td>
       <td class="tg-0pky">真实标签，公式中的输入`target`。</td>
-      <td class="tg-0pky">shape需要与self满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast关系</a>。<br>数据类型需满足与self数据类型推导规则。</td>
+      <td class="tg-0pky">支持空Tensor。<br>shape需要与self满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast关系</a>，且target必须可广播到self的shape（广播后的shape不能大于self）。<br>数据类型需满足与self数据类型推导规则。</td>
       <td class="tg-0pky">FLOAT、FLOAT16、BFLOAT16</td>
       <td class="tg-0pky">ND</td>
       <td class="tg-0pky">0-8</td>
@@ -127,10 +127,10 @@ aclnnStatus aclnnSoftMarginLoss(
       <td class="tg-0lax">out（aclTensor*）</td>
       <td class="tg-0lax">输出</td>
       <td class="tg-0lax">公式中输出的损失函数out。</td>
-      <td class="tg-0lax">若reduction取值为'none'，则shape需要为self和target满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast关系</a>后的shape，否则out为0维标量（shape=[]）。</td>
+      <td class="tg-0lax">支持空Tensor。<br>若reduction取值为'none'，则shape需要与self一致（target按<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast关系</a>广播至self的shape），否则out为0维标量（shape=[]）。</td>
       <td class="tg-0lax">FLOAT、FLOAT16、BFLOAT16</td>
       <td class="tg-0lax">ND</td>
-      <td class="tg-0lax">reduction='none'时为0-8（与broadcast后的shape一致）；reduction='mean'或'sum'时为0维标量</td>
+      <td class="tg-0lax">reduction='none'时为0-8（与self的shape一致）；reduction='mean'或'sum'时为0维标量</td>
       <td class="tg-0lax">√</td>
     </tr>
     <tr>
@@ -188,7 +188,7 @@ aclnnStatus aclnnSoftMarginLoss(
       <td class="tg-0pky">self、target或out的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
-      <td class="tg-0pky">self和target的shape不满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast</a>规则，或者<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast</a>后的shape与out不一致。</td>
+      <td class="tg-0pky">self和target的shape不满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast</a>规则、target广播后的shape大于self，或者reduction为'none'时out的shape与self不一致。</td>
     </tr>
     <tr>
       <td class="tg-0pky">reduction取值不在0('none')、1('mean')、2('sum')范围内。</td>
@@ -243,13 +243,12 @@ aclnnStatus aclnnSoftMarginLoss(
 
 - 确定性计算：
   - aclnnSoftMarginLoss默认确定性实现。
-- 形状与维度：self/target的维度不超过8 维（0 维标量亦可）。
-- 空tensor：支持空输入。
+- 形状与维度：self/target的维度不超过8维（0维标量亦可）；target需可广播至self的shape且广播后不得扩大self的shape，否则返回ACLNN_ERR_PARAM_INVALID。
+- 空tensor：支持空输入。完成参数、broadcast方向及输出shape校验后，reduction为'none'且输出元素数为0时ACLNN直接成功返回，workspace为0；reduction为'mean'/'sum'时，空输入分别返回NAN和0。
 - 数据格式：仅支持ND。
-
-- 数值边界（算子在FLOAT32精度下计算，FLOAT16/BFLOAT16输入同样适用）：
-  - 溢出：当逐元素满足 $-target \times self > \ln(FLT\_MAX) \approx 88.72$ 时，$\exp(-target \times self)$ 溢出为+inf，输出 $log(1+inf)=inf$；reduction为'mean'或'sum'时，任一元素为inf会使标量输出为inf。典型场景为预测方向严重错误（如target=1且self取较大的负值）。
-  - 下溢：实现使用log1p稳定计算 $\log(1+\exp(-target \times self))$。当 $target \times self$ 较大时，输出约为 $\exp(-target \times self)$，不会因 $1+\exp(-target \times self)$ 舍入为1而提前变为0。
+- 数值语义：FLOAT32输入全程按float32计算；FLOAT16/BFLOAT16输入的乘积、exp中间结果及最终输出按输入精度舍入，log1p补偿计算在float32中完成。
+  - 溢出：当 $\exp(-target \times self)$ 超过输入数据类型可表示范围时溢出为+inf，输出 $log(1+inf)=inf$；FLOAT32/BFLOAT16阈值约为 $\ln(FLT\_MAX) \approx 88.72$，FLOAT16阈值约为 $\ln(65504) \approx 11.09$。reduction为'mean'或'sum'时，任一元素为inf会使标量输出为inf。典型场景为预测方向严重错误（如target=1且self取较大的负值）。
+  - 下溢：实现使用log1p稳定计算 $\log(1+\exp(-target \times self))$。当 $\exp(-target \times self)$ 可表示且小于float32中1的舍入精度时，输出保持 $\exp(-target \times self)$ 的量级，不会因 $1+\exp(-target \times self)$ 舍入为1而提前变为0；当exp中间结果在输入数据类型下下溢为0时输出为0。
 
 ## 调用示例
 

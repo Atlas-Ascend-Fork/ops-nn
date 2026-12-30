@@ -82,12 +82,13 @@ $$
 
 ## 约束说明
 
-- 形状与维度：self/target 的维度不超过 8 维（0 维标量亦可）。
-- 空 tensor：aclnn 接口支持空输入。
-- 数据格式：仅支持 ND。
-- 数值边界（算子在float32精度下计算，FLOAT16/BFLOAT16输入同样适用）：
-  - 溢出：当逐元素满足 $-target \times self > \ln(FLT\_MAX) \approx 88.72$ 时，$\exp(-target \times self)$ 溢出为+inf，输出 $log(1+inf)=inf$；`reduction`为'mean'或'sum'时，任一元素为inf会使标量输出为inf。典型场景为预测方向严重错误（如target=1且self取较大的负值）。
-  - 下溢：实现使用 log1p 稳定计算 $\log(1+\exp(-target \times self))$。当 $target \times self$ 较大时，输出约为 $\exp(-target \times self)$，不会因 $1+\exp(-target \times self)$ 舍入为1而提前变为0。
+- 形状与维度：self/target的维度不超过8维（0维标量亦可）。
+- 数据类型：支持FLOAT、FLOAT16、BFLOAT16，输出数据类型与loss一致。
+- 空tensor：支持空输入；`reduction`为'none'时输出为空tensor（shape与self一致），`reduction`为'mean'或'sum'时分别返回NAN和0。
+- 数据格式：仅支持ND。
+- 数值语义：FLOAT32计算路径全程按float32计算；FLOAT16/BFLOAT16计算路径中，乘积、exp中间结果及最终输出按输入精度舍入，log1p补偿计算在float32中完成。
+  - 溢出：当$\exp(-target \times self)$超过输入数据类型可表示范围时溢出为+inf，输出$log(1+inf)=inf$；FLOAT32/BFLOAT16阈值约为$\ln(FLT\_MAX) \approx 88.72$，FLOAT16阈值约为$\ln(65504) \approx 11.09$。`reduction`为'mean'或'sum'时，任一元素为inf会使标量输出为inf。典型场景为预测方向严重错误（如target=1且self取较大的负值）。
+  - 下溢：实现使用log1p稳定计算$\log(1+\exp(-target \times self))$。当$\exp(-target \times self)$可表示且小于float32中1的舍入精度时，输出保持$\exp(-target \times self)$的量级，不会因$1+\exp(-target \times self)$舍入为1而提前变为0；当exp中间结果在输入数据类型下下溢为0时输出为0。
 
 ## 调用说明
 

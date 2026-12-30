@@ -64,7 +64,17 @@ static bool CheckShape(const aclTensor* self, const aclTensor* target, const acl
     op::Shape broadcastShape;
     OP_CHECK_BROADCAST_AND_INFER_SHAPE(self, target, broadcastShape, return false);
 
-    // reduction为'none'，out的shape与broadcast的结果一致
+    // Align with PyTorch soft_margin_loss: target may broadcast to self, but
+    // target must not expand self to a larger broadcast shape.
+    if (broadcastShape != self->GetViewShape()) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "Target tensor shape %s cannot broadcast to self tensor shape %s: broadcast shape is %s.",
+                op::ToString(target->GetViewShape()).GetString(), op::ToString(self->GetViewShape()).GetString(),
+                op::ToString(broadcastShape).GetString());
+        return false;
+    }
+
+    // reduction为'none'，out的shape与self（即广播结果）一致
     if (reduction == REDUCTION_NONE_NUM) {
         OP_CHECK_SHAPE_NOT_EQUAL_WITH_EXPECTED_SIZE(out, broadcastShape, return false);
     }
@@ -174,8 +184,15 @@ aclnnStatus aclnnSoftMarginLossGetWorkspaceSize(const aclTensor* self, const acl
     auto ret = CheckParams(self, target, reduction, out);
     CHECK_RET(ret == ACLNN_SUCCESS, ret);
 
+    // CheckParams has validated the broadcast result and the output shape.
+    if (out->IsEmpty()) {
+        *workspaceSize = 0;
+        uniqueExecutor.ReleaseTo(executor);
+        return ACLNN_SUCCESS;
+    }
+
     if (self->IsEmpty() || target->IsEmpty()) {
-        // 根据实际支持情况补充
+        // Reduction mean/sum returns a 0-d scalar: mean -> NAN, sum -> 0.
         ret = SoftMarginLossEmptyTensorCompute(reduction, out, uniqueExecutor.get());
         CHECK_RET(ret == ACLNN_SUCCESS, ACLNN_ERR_INNER_NULLPTR);
         *workspaceSize = uniqueExecutor->GetWorkspaceSize();
@@ -204,18 +221,21 @@ aclnnStatus aclnnSoftMarginLossGetWorkspaceSize(const aclTensor* self, const acl
 
     auto selfBroadcast = selfCasted;
     auto targetBroadcast = targetCasted;
-    // 判断输入shape不相等需要调用BroadcastTo
+    // PyTorch soft_margin_loss output shape follows self; only target is
+    // broadcast to self shape, and target cannot expand self shape.
     if (self->GetViewShape() != target->GetViewShape()) {
         op::Shape broadcastShape;
-        if (BroadcastInferShape(self->GetViewShape(), target->GetViewShape(), broadcastShape)) {
-            op::FVector<int64_t, op::MAX_DIM_NUM> broadcastDims = op::ToShapeVector(broadcastShape);
-            auto broadcastShapeArray = uniqueExecutor.get()->AllocIntArray(broadcastDims.data(), broadcastDims.size());
-            CHECK_RET(broadcastShapeArray != nullptr, ACLNN_ERR_INNER_NULLPTR);
-            selfBroadcast = l0op::BroadcastTo(selfBroadcast, broadcastShapeArray, uniqueExecutor.get());
-            CHECK_RET(selfBroadcast != nullptr, ACLNN_ERR_INNER_NULLPTR);
-            targetBroadcast = l0op::BroadcastTo(targetCasted, broadcastShapeArray, uniqueExecutor.get());
-            CHECK_RET(targetBroadcast != nullptr, ACLNN_ERR_INNER_NULLPTR);
+        if (!BroadcastInferShape(self->GetViewShape(), target->GetViewShape(), broadcastShape) ||
+            broadcastShape != self->GetViewShape()) {
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Target tensor shape %s cannot broadcast to self tensor shape %s.",
+                    ToString(target->GetViewShape()).GetString(), ToString(self->GetViewShape()).GetString());
+            return ACLNN_ERR_PARAM_INVALID;
         }
+        op::FVector<int64_t, op::MAX_DIM_NUM> broadcastDims = op::ToShapeVector(broadcastShape);
+        auto broadcastShapeArray = uniqueExecutor.get()->AllocIntArray(broadcastDims.data(), broadcastDims.size());
+        CHECK_RET(broadcastShapeArray != nullptr, ACLNN_ERR_INNER_NULLPTR);
+        targetBroadcast = l0op::BroadcastTo(targetBroadcast, broadcastShapeArray, uniqueExecutor.get());
+        CHECK_RET(targetBroadcast != nullptr, ACLNN_ERR_INNER_NULLPTR);
     }
 
     // reduction为mean,sum的处理

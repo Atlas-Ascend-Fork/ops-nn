@@ -247,7 +247,20 @@ TEST_F(l2_soft_margin_loss_test, soft_margin_loss_target_broadcast)
     // ut.TestPrecision();
 }
 
-// self broadcast: self {2,1} 广播到 {2,2}，aclnn 侧对 self/target 双向广播
+// target broadcast with scalar reductions: target {2,1} 广播到 self {2,2}
+TEST_F(l2_soft_margin_loss_test, soft_margin_loss_target_broadcast_reduce)
+{
+    auto selfDesc = TensorDesc({2, 2}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 1);
+    auto targetDesc = TensorDesc({2, 1}, ACL_FLOAT, ACL_FORMAT_ND).Value(vector<float>{-1, 1});
+    auto outDesc = TensorDesc({}, ACL_FLOAT, ACL_FORMAT_ND).Precision(0.0001, 0.0001);
+    for (int64_t reduction : {1, 2}) {
+        auto ut = OP_API_UT(aclnnSoftMarginLoss, INPUT(selfDesc, targetDesc, reduction), OUTPUT(outDesc));
+        uint64_t workspaceSize = 0;
+        EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACL_SUCCESS);
+    }
+}
+
+// target broadcast larger than self must be rejected, matching PyTorch semantics
 TEST_F(l2_soft_margin_loss_test, soft_margin_loss_self_broadcast)
 {
     auto selfDesc = TensorDesc({2, 1}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 1);
@@ -257,9 +270,7 @@ TEST_F(l2_soft_margin_loss_test, soft_margin_loss_self_broadcast)
 
     auto ut = OP_API_UT(aclnnSoftMarginLoss, INPUT(selfDesc, targetDesc, reduction), OUTPUT(outDesc));
     uint64_t workspaceSize = 0;
-    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
-    EXPECT_EQ(aclRet, ACL_SUCCESS);
-    // ut.TestPrecision();
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
 }
 
 // not contiguous: self 非连续（stride {1,2}），接口内部先做 Contiguous
@@ -333,4 +344,135 @@ TEST_F(l2_soft_margin_loss_test, ascend910B2_soft_margin_loss_bfloat16)
     uint64_t workspaceSize = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
     EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+// target broadcast larger than self: target {3,2,2} would expand self {2,2} to {3,2,2}
+TEST_F(l2_soft_margin_loss_test, soft_margin_loss_target_larger_broadcast_none)
+{
+    auto selfDesc = TensorDesc({2, 2}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 1);
+    auto targetDesc = TensorDesc({3, 2, 2}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(-1, 1);
+    auto outDesc = TensorDesc({3, 2, 2}, ACL_FLOAT, ACL_FORMAT_ND).Precision(0.0001, 0.0001);
+    int64_t reduction = 0;
+
+    auto ut = OP_API_UT(aclnnSoftMarginLoss, INPUT(selfDesc, targetDesc, reduction), OUTPUT(outDesc));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+// target broadcast larger than self with scalar reductions must also be rejected
+TEST_F(l2_soft_margin_loss_test, soft_margin_loss_target_larger_broadcast_reduce)
+{
+    auto selfDesc = TensorDesc({2, 2}, ACL_BF16, ACL_FORMAT_ND).ValueRange(0, 1);
+    auto targetDesc = TensorDesc({3, 2, 2}, ACL_BF16, ACL_FORMAT_ND).ValueRange(-1, 1);
+    auto outDesc = TensorDesc({}, ACL_BF16, ACL_FORMAT_ND).Precision(0.0001, 0.0001);
+    for (int64_t reduction : {1, 2}) {
+        auto ut = OP_API_UT(aclnnSoftMarginLoss, INPUT(selfDesc, targetDesc, reduction), OUTPUT(outDesc));
+        uint64_t workspaceSize = 0;
+        EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+    }
+}
+
+// self broadcast larger than target with mean/sum reductions
+TEST_F(l2_soft_margin_loss_test, soft_margin_loss_self_larger_broadcast_reduce)
+{
+    auto selfDesc = TensorDesc({3, 2, 2}, ACL_FLOAT16, ACL_FORMAT_ND).ValueRange(0, 1);
+    auto targetDesc = TensorDesc({2, 2}, ACL_FLOAT16, ACL_FORMAT_ND).ValueRange(-1, 1);
+    auto outDesc = TensorDesc({}, ACL_FLOAT16, ACL_FORMAT_ND).Precision(0.0001, 0.0001);
+    for (int64_t reduction : {1, 2}) {
+        auto ut = OP_API_UT(aclnnSoftMarginLoss, INPUT(selfDesc, targetDesc, reduction), OUTPUT(outDesc));
+        uint64_t workspaceSize = 0;
+        EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACL_SUCCESS);
+    }
+}
+
+// empty self with target broadcastable to self: output is empty with workspace 0
+TEST_F(l2_soft_margin_loss_test, soft_margin_loss_empty_broadcast_none)
+{
+    auto selfDesc = TensorDesc({2, 0, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto targetDesc = TensorDesc({1, 3}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(-1, 1);
+    auto outDesc = TensorDesc({2, 0, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    int64_t reduction = 0;
+
+    auto ut = OP_API_UT(aclnnSoftMarginLoss, INPUT(selfDesc, targetDesc, reduction), OUTPUT(outDesc));
+    uint64_t workspaceSize = 123;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACL_SUCCESS);
+    EXPECT_EQ(workspaceSize, 0U);
+}
+
+// empty self with scalar reduction: mean returns NAN and sum returns 0
+TEST_F(l2_soft_margin_loss_test, soft_margin_loss_empty_broadcast_reduce)
+{
+    auto selfDesc = TensorDesc({2, 0, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto targetDesc = TensorDesc({1, 3}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(-1, 1);
+    auto outDesc = TensorDesc({}, ACL_FLOAT, ACL_FORMAT_ND).Precision(0.0001, 0.0001);
+    for (int64_t reduction : {1, 2}) {
+        auto ut = OP_API_UT(aclnnSoftMarginLoss, INPUT(selfDesc, targetDesc, reduction), OUTPUT(outDesc));
+        uint64_t workspaceSize = 123;
+        EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACL_SUCCESS);
+    }
+}
+
+// empty target that would expand self is still rejected before the empty shortcut
+TEST_F(l2_soft_margin_loss_test, soft_margin_loss_empty_target_larger_rejected)
+{
+    auto selfDesc = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 1);
+    auto targetDesc = TensorDesc({2, 0, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto outDesc = TensorDesc({2, 0, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnSoftMarginLoss, INPUT(selfDesc, targetDesc, 0), OUTPUT(outDesc));
+    uint64_t workspaceSize = 123;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+    auto scalarOut = TensorDesc({}, ACL_FLOAT, ACL_FORMAT_ND).Precision(0.0001, 0.0001);
+    for (int64_t reduction : {1, 2}) {
+        auto reduceUt = OP_API_UT(aclnnSoftMarginLoss, INPUT(selfDesc, targetDesc, reduction), OUTPUT(scalarOut));
+        EXPECT_EQ(reduceUt.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+    }
+}
+
+// zero-size broadcast direction follows PyTorch: (0,) <- (1,) is valid, (1,) <- (0,) is not
+TEST_F(l2_soft_margin_loss_test, soft_margin_loss_zero_size_broadcast_direction)
+{
+    auto selfDesc = TensorDesc({0}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto targetDesc = TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(-1, 1);
+    auto outDesc = TensorDesc({0}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnSoftMarginLoss, INPUT(selfDesc, targetDesc, 0), OUTPUT(outDesc));
+    uint64_t workspaceSize = 123;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACL_SUCCESS);
+    EXPECT_EQ(workspaceSize, 0U);
+
+    auto selfNonEmpty = TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 1);
+    auto targetEmpty = TensorDesc({0}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto expandUt = OP_API_UT(aclnnSoftMarginLoss, INPUT(selfNonEmpty, targetEmpty, 0), OUTPUT(outDesc));
+    EXPECT_EQ(expandUt.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+// empty result still validates all parameters before short-circuiting
+TEST_F(l2_soft_margin_loss_test, soft_margin_loss_empty_broadcast_preserves_parameter_validation)
+{
+    auto selfDesc = TensorDesc({2, 0, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto targetDesc = TensorDesc({1, 3}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(-1, 1);
+    auto outDesc = TensorDesc({2, 0, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    for (int64_t reduction : {-1, 3}) {
+        auto ut = OP_API_UT(aclnnSoftMarginLoss, INPUT(selfDesc, targetDesc, reduction), OUTPUT(outDesc));
+        uint64_t workspaceSize = 123;
+        EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+    }
+    int64_t validReduction = 0;
+    auto wrongOut = TensorDesc({0, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto invalidOut = OP_API_UT(aclnnSoftMarginLoss, INPUT(selfDesc, targetDesc, validReduction), OUTPUT(wrongOut));
+    uint64_t workspaceSize = 123;
+    EXPECT_EQ(invalidOut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+
+    auto incompatibleSelf = TensorDesc({4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto invalidBroadcast = OP_API_UT(aclnnSoftMarginLoss, INPUT(incompatibleSelf, targetDesc, validReduction),
+                                      OUTPUT(outDesc));
+    EXPECT_EQ(invalidBroadcast.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+
+    auto badSelf = TensorDesc({2, 0, 3}, ACL_INT32, ACL_FORMAT_ND);
+    auto invalidDtype = OP_API_UT(aclnnSoftMarginLoss, INPUT(badSelf, targetDesc, validReduction), OUTPUT(outDesc));
+    EXPECT_EQ(invalidDtype.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+
+    auto nullSelf = OP_API_UT(aclnnSoftMarginLoss, INPUT(nullptr, targetDesc, validReduction), OUTPUT(outDesc));
+    EXPECT_EQ(nullSelf.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_NULLPTR);
+    auto nullTarget = OP_API_UT(aclnnSoftMarginLoss, INPUT(selfDesc, nullptr, validReduction), OUTPUT(outDesc));
+    EXPECT_EQ(nullTarget.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_NULLPTR);
 }

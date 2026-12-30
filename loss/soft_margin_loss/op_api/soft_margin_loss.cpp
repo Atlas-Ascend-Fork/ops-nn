@@ -27,9 +27,10 @@ const aclTensor* SoftMarginLoss(const aclTensor* self, const aclTensor* target, 
 {
     L0_DFX(SoftMarginLoss, self, target)
     op::Shape broadcastShape;
-    if (!BroadcastInferShape(self->GetViewShape(), target->GetViewShape(), broadcastShape)) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Self tensor shape:%s and target tensor shape:%s can't broadcast.",
-                ToString(self->GetViewShape()).GetString(), ToString(target->GetViewShape()).GetString());
+    if (!BroadcastInferShape(self->GetViewShape(), target->GetViewShape(), broadcastShape) ||
+        broadcastShape != self->GetViewShape()) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Target tensor shape:%s cannot broadcast to self tensor shape:%s.",
+                ToString(target->GetViewShape()).GetString(), ToString(self->GetViewShape()).GetString());
         return nullptr;
     }
     aclTensor* lossOut = nullptr;

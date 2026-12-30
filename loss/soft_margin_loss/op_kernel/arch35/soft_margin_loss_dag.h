@@ -25,57 +25,90 @@ namespace SoftMarginLoss {
 using namespace Ops::Base;
 using namespace AscendC;
 
-// Accurate log1p(e) for e = exp(-target*self).
-// u = 1 + e rounds to 1 when e is below half an ULP at 1.0; in that case return e
-// instead of log(1)=0. Otherwise log(u) * e / (u - 1) recovers log(1+e) without
-// the cancellation of log(u) alone. exp overflow (u = inf) maps to inf.
 #ifdef __CCE_AICORE__
+constexpr Reg::CastTrait kCastF32ToLow = {Reg::RegLayout::ZERO, Reg::SatMode::NO_SAT, Reg::MaskMergeMode::ZEROING,
+                                          RoundMode::CAST_RINT};
+constexpr Reg::CastTrait kCastLowToF32 = {Reg::RegLayout::ZERO, Reg::SatMode::UNKNOWN, Reg::MaskMergeMode::ZEROING,
+                                          RoundMode::UNKNOWN};
+constexpr Reg::ExpSpecificMode kExpFastMode = {Reg::MaskMergeMode::ZEROING, ExpAlgo::PRECISION_1ULP_FTZ_TRUE};
+constexpr Reg::ExpSpecificMode kExpPreciseMode = {Reg::MaskMergeMode::ZEROING, ExpAlgo::PRECISION_1ULP_FTZ_FALSE};
+// log input u = 1 + e >= 1 is always normal, so the subnormal-input handling of
+// PRECISION_1ULP_FTZ_FALSE is unnecessary; the vln instruction is identical.
+constexpr Reg::LogSpecificMode kLogMode = {Reg::MaskMergeMode::ZEROING, LogAlgo::PRECISION_1ULP_FTZ_TRUE};
+constexpr Reg::DivSpecificMode kDivFastMode = {Reg::MaskMergeMode::ZEROING, false, DivAlgo::PRECISION_1ULP_FTZ_TRUE};
+
 template <typename T>
-__simd_vf__ inline void SoftMarginLog1pVF(__ubuf__ T* dstAddr, __ubuf__ T* srcAddr, uint32_t count)
+__simd_callee__ inline void RoundToInputType(Reg::RegTensor<float>& value, Reg::MaskReg& mask)
 {
-    constexpr uint32_t vlSize = VECTOR_REG_WIDTH / sizeof(T);
+    if constexpr (IsSameType<T, half>::value || IsSameType<T, bfloat16_t>::value) {
+        Reg::RegTensor<T> low;
+        Reg::Cast<T, float, kCastF32ToLow>(low, value, mask);
+        Reg::Cast<float, T, kCastLowToF32>(value, low, mask);
+    }
+}
+
+// L = log1p(exp(-target*self)) aligned with PyTorch CPU low-precision semantics:
+// for fp16/bf16 the input product, exp result and final output are rounded back to
+// the input dtype; log1p(u) = log(u) * e / (u - 1) compensates the float32 rounding
+// of u = 1 + e and falls back to e when u == 1 (e below half a float ULP at 1.0).
+template <typename T, typename PromoteT>
+__simd_vf__ inline void SoftMarginLossResultVF(__ubuf__ PromoteT* dstAddr, __ubuf__ PromoteT* srcAddr, uint32_t count)
+{
+    static_assert(IsSameType<PromoteT, float>::value, "PromoteT must be float");
+    constexpr uint32_t vlSize = VECTOR_REG_WIDTH / sizeof(PromoteT);
     const uint16_t loopNum = static_cast<uint16_t>(CeilDivision(count, vlSize));
-    const T one = static_cast<T>(1.0f);
-    const T negOne = static_cast<T>(-1.0f);
-    const T inf = std::numeric_limits<T>::infinity();
+    uint32_t remain = count;
 
-    Reg::RegTensor<T, Reg::RegTraitNumOne> e;
-    Reg::RegTensor<T, Reg::RegTraitNumOne> u;
-    Reg::RegTensor<T, Reg::RegTraitNumOne> v;
-    Reg::RegTensor<T, Reg::RegTraitNumOne> logU;
-    Reg::RegTensor<T, Reg::RegTraitNumOne> ratio;
-    Reg::RegTensor<T, Reg::RegTraitNumOne> result;
-    Reg::RegTensor<T, Reg::RegTraitNumOne> infReg;
-    Reg::MaskReg mask;
-    Reg::MaskReg uIsOne;
-    Reg::MaskReg uIsInf;
-
-    Reg::Duplicate(infReg, inf);
     for (uint16_t loopIdx = 0; loopIdx < loopNum; loopIdx++) {
-        mask = Reg::UpdateMask<T, Reg::RegTraitNumOne>(count);
-        Reg::LoadAlign(e, (__ubuf__ T*)(srcAddr + loopIdx * vlSize));
-        Reg::Adds(u, e, one, mask);
-        Reg::Compares<T, CMPMODE::EQ>(uIsOne, u, one, mask);
-        Reg::Adds(v, u, negOne, mask);
-        Reg::Log(logU, u, mask);
-        Reg::Div(ratio, e, v, mask);
+        Reg::MaskReg mask = Reg::UpdateMask<PromoteT, Reg::RegTraitNumOne>(remain);
+        Reg::RegTensor<PromoteT> x;
+        Reg::RegTensor<PromoteT> e;
+        Reg::RegTensor<PromoteT> u;
+        Reg::RegTensor<PromoteT> v;
+        Reg::RegTensor<PromoteT> logU;
+        Reg::RegTensor<PromoteT> ratio;
+        Reg::RegTensor<PromoteT> result;
+        Reg::RegTensor<PromoteT> infReg;
+        Reg::MaskReg cmpMask;
+
+        Reg::LoadAlign(x, srcAddr + loopIdx * vlSize);
+        RoundToInputType<T>(x, mask);
+        if constexpr (IsSameType<T, half>::value) {
+            // fp16 minimum subnormal (2^-24) is far above the fp32 subnormal
+            // range, so flushing fp32 subnormal exp results cannot change the
+            // fp16 result; vexp alone is bit-exact after rounding to half.
+            Reg::Exp<PromoteT, &kExpFastMode>(e, x, mask);
+        } else {
+            Reg::Exp<PromoteT, &kExpPreciseMode>(e, x, mask);
+        }
+        RoundToInputType<T>(e, mask);
+
+        Reg::Adds(u, e, 1.0f, mask);
+        Reg::Adds(v, u, -1.0f, mask);
+        Reg::Log<PromoteT, &kLogMode>(logU, u, mask);
+        Reg::Div<PromoteT, &kDivFastMode>(ratio, e, v, mask);
         Reg::Mul(result, logU, ratio, mask);
-        Reg::Select(result, e, result, uIsOne);
-        Reg::Compare<T, CMPMODE::EQ>(uIsInf, u, infReg, mask);
-        Reg::Select(result, infReg, result, uIsInf);
-        Reg::StoreAlign((__ubuf__ T*)(dstAddr + loopIdx * vlSize), result, mask);
+
+        Reg::Compares<float, CMPMODE::EQ>(cmpMask, u, 1.0f, mask);
+        Reg::Select(result, e, result, cmpMask);
+        Reg::Duplicate(infReg, std::numeric_limits<float>::infinity());
+        Reg::Compare<float, CMPMODE::EQ>(cmpMask, u, infReg, mask);
+        Reg::Select(result, infReg, result, cmpMask);
+
+        RoundToInputType<T>(result, mask);
+        Reg::StoreAlign(dstAddr + loopIdx * vlSize, result, mask);
     }
 }
 #endif
 
-template <typename T>
-struct SoftMarginLog1p : public Vec::ElemwiseUnaryOP<T, T> {
-    __aicore__ inline SoftMarginLog1p(LocalTensor<T>& dst, LocalTensor<T>& src, uint32_t count)
+template <typename T, typename PromoteT>
+struct SoftMarginLossResult : public Vec::ElemwiseUnaryOP<PromoteT, PromoteT> {
+    __aicore__ inline SoftMarginLossResult(LocalTensor<PromoteT>& dst, LocalTensor<PromoteT>& src, uint32_t count)
     {
 #ifdef __CCE_AICORE__
-        __ubuf__ T* srcAddr = (__ubuf__ T*)src.GetPhyAddr();
-        __ubuf__ T* dstAddr = (__ubuf__ T*)dst.GetPhyAddr();
-        asc_vf_call<SoftMarginLog1pVF<T>>(dstAddr, srcAddr, count);
+        __ubuf__ PromoteT* srcAddr = (__ubuf__ PromoteT*)src.GetPhyAddr();
+        __ubuf__ PromoteT* dstAddr = (__ubuf__ PromoteT*)dst.GetPhyAddr();
+        asc_vf_call<SoftMarginLossResultVF<T, PromoteT>>(dstAddr, srcAddr, count);
 #endif
     }
 };
@@ -96,10 +129,8 @@ struct SoftMarginLossOp {
     using OpMulTx = Bind<Vec::Mul<PromoteT>, OpCast1, OpCast0>;
     // neg_tx = -(target * self)
     using OpNegTx = Bind<Vec::Muls<PromoteT>, OpMulTx, ConstNegOne>;
-    // e = exp(-tx)
-    using OpExp = Bind<Vec::Exp<PromoteT>, OpNegTx>;
     // L = log1p(exp(-tx))
-    using OpResult = Bind<SoftMarginLog1p<PromoteT>, OpExp>;
+    using OpResult = Bind<SoftMarginLossResult<T, PromoteT>, OpNegTx>;
 
     using OpResultCast = Bind<Vec::Cast<T, PromoteT, 1>, OpResult>;
     using OpCopyOut = Bind<Vec::CopyOut<T>, Placeholder::Out0<T>, OpResultCast>;
@@ -121,10 +152,8 @@ struct SoftMarginLossSumDag {
     using OpMulTx = Bind<Vec::Mul<PromoteT>, OpCast1, OpCast0>;
     // neg_tx = -(target * self)
     using OpNegTx = Bind<Vec::Muls<PromoteT>, OpMulTx, ConstNegOne>;
-    // e = exp(-tx)
-    using OpExp = Bind<Vec::Exp<PromoteT>, OpNegTx>;
     // L = log1p(exp(-tx))
-    using OpResult = Bind<SoftMarginLog1p<PromoteT>, OpExp>;
+    using OpResult = Bind<SoftMarginLossResult<T, PromoteT>, OpNegTx>;
 
     using ReduceOp0 = Bind<PairwiseReduceSumOp<PromoteT>, OpResult>;
     using Cast1 = Bind<Vec::Cast<T, PromoteT, 1>, ReduceOp0>;
@@ -148,10 +177,8 @@ struct SoftMarginLossMeanDag {
     using OpMulTx = Bind<Vec::Mul<PromoteT>, OpCast1, OpCast0>;
     // neg_tx = -(target * self)
     using OpNegTx = Bind<Vec::Muls<PromoteT>, OpMulTx, ConstNegOne>;
-    // e = exp(-tx)
-    using OpExp = Bind<Vec::Exp<PromoteT>, OpNegTx>;
     // L = log1p(exp(-tx))
-    using OpResult = Bind<SoftMarginLog1p<PromoteT>, OpExp>;
+    using OpResult = Bind<SoftMarginLossResult<T, PromoteT>, OpNegTx>;
 
     using ReduceOp0 = Bind<Vec::ReduceSumOp<PromoteT>, OpResult>;
     using Mul0 = Bind<Vec::Muls<PromoteT>, ReduceOp0, Placeholder::Var<PromoteT, 0>>;

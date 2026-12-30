@@ -85,11 +85,12 @@ $$
 ## Constraints
 
 - Shape and rank: self/target must have a rank of at most 8 (0-dimensional scalars are also accepted).
-- Empty tensors: the aclnn interface supports empty inputs.
+- Data types: FLOAT, FLOAT16, and BFLOAT16 are supported, and the output data type matches loss.
+- Empty tensors: empty inputs are supported; when reduction is 'none', the output is an empty tensor with the same shape as self, and when reduction is 'mean'/'sum', NAN and 0 are returned respectively.
 - Data format: only ND is supported.
-- Numerical boundaries (the operator computes in float32 precision, which also applies to FLOAT16/BFLOAT16 inputs):
-  - Overflow: when an element satisfies $-target \times self > \ln(FLT\_MAX) \approx 88.72$, $\exp(-target \times self)$ overflows to +inf, and the output is $log(1+inf)=inf$; when `reduction` is 'mean' or 'sum', any element being inf makes the scalar output inf. A typical scenario is a severely wrong prediction direction (for example, target=1 and self takes a large negative value).
-  - Underflow: the implementation uses a stable log1p form of $\log(1+\exp(-target \times self))$. For large $target \times self$, the output is approximately $\exp(-target \times self)$ instead of becoming 0 because $1+\exp(-target \times self)$ rounds to 1.
+- Numerical semantics: The FLOAT32 computation path is evaluated entirely in float32; in the FLOAT16/BFLOAT16 path, the product, exp intermediate result, and final output are rounded to the input precision, while the log1p compensation is evaluated in float32.
+  - Overflow: when $\exp(-target \times self)$ exceeds the range of the input data type, it overflows to +inf and the output is $log(1+inf)=inf$; the threshold is approximately $\ln(FLT\_MAX) \approx 88.72$ for FLOAT32/BFLOAT16 and $\ln(65504) \approx 11.09$ for FLOAT16. When `reduction` is 'mean' or 'sum', any element being inf makes the scalar output inf. A typical scenario is a severely wrong prediction direction (for example, target=1 and self takes a large negative value).
+  - Underflow: the implementation uses a stable log1p form of $\log(1+\exp(-target \times self))$. When $\exp(-target \times self)$ is representable and below the rounding precision of 1 in float32, the output preserves the magnitude of $\exp(-target \times self)$ instead of becoming 0 because $1+\exp(-target \times self)$ rounds to 1; when the exp intermediate underflows to 0 in the input data type, the output is 0.
 
 ## Invocation Description
 

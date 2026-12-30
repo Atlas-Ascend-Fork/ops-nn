@@ -23,9 +23,11 @@ extern "C" {
  *
  * 算子功能：计算输入self和目标target的二分类逻辑损失函数。
  *
- * @param [in] self: npu device侧的aclTensor，数据类型支持FLOAT、FLOAT16、BFLOAT16，shape需要与target满足broadcast关系。
+ * @param [in] self: npu device侧的aclTensor，数据类型支持FLOAT、FLOAT16、BFLOAT16，shape需要与target满足broadcast关系，
+ * 且target广播后的shape不能大于self（即广播后的shape必须与self一致）。
  * 支持非连续的Tensor，数据格式支持ND。
- * @param [in] target: npu device侧的aclTensor，数据类型支持FLOAT、FLOAT16、BFLOAT16，shape需要与self满足broadcast关系。
+ * @param [in] target: npu device侧的aclTensor，数据类型支持FLOAT、FLOAT16、BFLOAT16，shape需要与self满足broadcast关系，
+ * 且target必须可广播到self的shape（广播后的shape不能大于self）。
  * 支持非连续的Tensor，数据格式支持ND。
  * @param [in] reduction: host侧的int64，指定要应用到输出的缩减，支持 0('none') | 1('mean') | 2('sum')。
  * 'none' 表示不应用减少，'mean' 表示输出的总和将除以输出中的元素数，'sum' 表示输出将被求和。
