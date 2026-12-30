@@ -17,9 +17,8 @@ import logging as log
 
 def shell_exec(cmd, shell=False):
     try:
-        ps = subprocess.Popen(cmd, shell)
-        ps.communicate(timeout=180)
-    except BaseException as e:
+        subprocess.run(cmd, shell=shell, timeout=180, check=True)
+    except Exception as e:
         log.error(f"shell_exec error: {e}")
         sys.exit(1)
 
@@ -46,30 +45,14 @@ def modify_gen_aclnn(build_path):
     for aclnn_cpp in auto_gen_cpps:
         (op_type, index) = search_file(aclnn_cpp)
         if op_type:
-            shell_exec(
-                [
-                    "bash",
-                    "-c",
-                    f"""sed -i 's/{op_type}_op_resource.h/op_resource_nn.h/g' {aclnn_cpp}""",
-                ],
-                shell=False,
+            cpp_path = str(aclnn_cpp)
+            expressions = (
+                f"s/{op_type}_op_resource.h/op_resource_nn.h/g",
+                f"s/{op_type}_RESOURCES/AUTO_GEN_OP_RESOURCE({op_type})/g",
+                f"{index}i\\EXTERN_OP_RESOURCE({op_type})",
             )
-            shell_exec(
-                [
-                    "bash",
-                    "-c",
-                    f"""sed -i 's/{op_type}_RESOURCES/AUTO_GEN_OP_RESOURCE({op_type})/g' {aclnn_cpp}""",
-                ],
-                shell=False,
-            )
-            shell_exec(
-                [
-                    "bash",
-                    "-c",
-                    f"sed -i '{index}i\\EXTERN_OP_RESOURCE({op_type})' {aclnn_cpp}",
-                ],
-                shell=False,
-            )
+            for expr in expressions:
+                shell_exec(["sed", "-i", "-e", expr, "--", cpp_path], shell=False)
     return
 
 
