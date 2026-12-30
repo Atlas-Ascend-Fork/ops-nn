@@ -32,6 +32,8 @@
 
 #include "exe_graph/runtime/storage_shape.h"
 #include "exe_graph/runtime/kernel_context.h"
+#include "exe_graph/runtime/extended_kernel_context.h"
+#include "exe_graph/runtime/runtime_attrs.h"
 #include "graph/types.h"
 #include "base/context_builder/op_kernel_run_context_builder.h"
 
@@ -165,6 +167,18 @@ struct OpCheckContextMocker {
         krc->values[kCtxHeaderSlots + 1] = cfg.withWShape ? AsChain(&filterShape) : nullptr;
         // 其余输入(shape0/relu_weight0等)的shape不被OpSelectFormat读取，保持空槽
         ctx = reinterpret_cast<gert::OpCheckContext*>(buffer.data());
+    }
+
+    // 追加辅助（不改原构造逻辑）：模拟 strides/pads/dilations 属性缺失，其余属性保持有效，
+    // 使 CheckC04HwSplitModeL1Valid 走到 "strides/pads/dilations attr is null" 分支。
+    void PatchListsMissingAttrs()
+    {
+        auto* ext = reinterpret_cast<gert::ExtendedKernelContext*>(holder.GetContext());
+        const gert::RuntimeAttrs* attrs = ext->GetComputeNodeInfo()->GetAttrs();
+        const uintptr_t base = reinterpret_cast<uintptr_t>(attrs);
+        for (int i = 0; i < 3; ++i) {
+            *reinterpret_cast<uint64_t*>(base + 48 + 8 * i) = static_cast<uint64_t>(0 - base);
+        }
     }
 
     ~OpCheckContextMocker() = default; // unique_ptr自动释放Chain
@@ -303,6 +317,15 @@ TEST_F(ExtendConv2dOpSelectFormatCtxTest, c04_false_groups_attr_missing)
     OpCheckContextMocker::Cfg cfg;
     cfg.attrCount = 3; // 只追加strides/pads/dilations
     OpCheckContextMocker mocker(cfg);
+    ExpectFilterFormat(RunSelectFormat(mocker), "FRACTAL_Z");
+}
+
+// strides/pads/dilations属性缺失：GetListInt(0/1/2)均返回nullptr，跳过c04判定
+TEST_F(ExtendConv2dOpSelectFormatCtxTest, c04_false_lists_attr_missing)
+{
+    OpCheckContextMocker::Cfg cfg;
+    OpCheckContextMocker mocker(cfg);
+    mocker.PatchListsMissingAttrs();
     ExpectFilterFormat(RunSelectFormat(mocker), "FRACTAL_Z");
 }
 
