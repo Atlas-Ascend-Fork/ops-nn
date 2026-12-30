@@ -14,9 +14,11 @@ from atk.configs.dataset_config import InputDataset
 from atk.tasks.api_execute import register
 from atk.tasks.api_execute.base_api import BaseApi
 from atk.tasks.api_execute.aclnn_base_api import AclnnBaseApi
+from atk.tasks.backends.lib_interface.acl_wrapper import TensorPtr
 
 
 # Load by file path so ATK and TTK need no shared import-path setup.
+import ctypes
 import importlib.util
 from pathlib import Path
 
@@ -54,8 +56,13 @@ def _normalize_kwargs(input_data: InputDataset):
     if quant_mode != "static":
         kwargs["zeroPoints1"] = None
         kwargs["zeroPoints2"] = None
+    x1 = kwargs["x1"]
+    is_static = quant_mode == "static"
+    empty_skip = x1.numel() == 0 if is_static else (x1.dim() > 1 and 0 in x1.shape[:-1])
     flags = {
-        "static": quant_mode == "static",
+        "static": is_static,
+        "empty_static": is_static and x1.numel() == 0,
+        "empty_skip": empty_skip,
         "s2_on": kwargs["scales2"] is not None,
         "y2_zero": kwargs["scales2"] is None,
     }
@@ -85,6 +92,11 @@ class FunctionAddLayerNormQuantApi(BaseApi):
                 bool(kwargs["divMode"]),
                 int(kwargs.get("kernelType") or 3),
             )
+            if self._flags["empty_static"]:
+                # Static scales are nonempty placeholders, independent of the empty input axis.
+                os1, os2 = os1.new_zeros(1), os2.new_zeros(1)
+                if self._flags["y2_zero"]:
+                    y2 = y2.new_zeros(1)
             return y1, y2, x, os1, os2
         return None
 
@@ -96,7 +108,48 @@ class SampleAddLayerNormQuantApi(AclnnBaseApi):
         del input_data.kwargs["kernelType"]
         del input_data.kwargs["optMode"]
         input_args, output_packages = super().init_by_input_data(input_data)
+        # Keep the same ctypes signature when consecutive cases change optMode.
+        if len(input_args) < 9:
+            raise AssertionError(
+                f"AddLayerNormQuant expects at least 9 input args, got {len(input_args)}"
+            )
+        for index, name in enumerate(
+            ("bias", "scales1", "scales2", "zeroPoints1", "zeroPoints2"), start=4
+        ):
+            if name in input_data.kwargs and input_data.kwargs.get(name) is None:
+                slot = input_args[index]
+                is_null_slot = (
+                    slot is None
+                    or isinstance(slot, TensorPtr)
+                    or (isinstance(slot, ctypes.c_void_p) and slot.value is None)
+                )
+                if not is_null_slot:
+                    raise AssertionError(
+                        f"Expected null placeholder at input_args[{index}] for {name}, got {type(slot).__name__}"
+                    )
+                input_args[index] = TensorPtr()
         return input_args, output_packages
+
+    def __call__(self):
+        if not self._flags["empty_skip"]:
+            return super().__call__()
+        # Pre-seed nonzero workspace so a missing write or fallthrough on the
+        # #5639 empty-input early-return path is caught while keeping
+        # super().__call__() for full phase-1/phase-2 error propagation.
+        prev_ws = self.backend.workspace_size.value
+        self.backend.workspace_size.value = 1
+        succeeded = False
+        try:
+            result = super().__call__()
+            succeeded = True
+        finally:
+            if not succeeded:
+                self.backend.workspace_size.value = prev_ws
+        if self.backend.workspace_size.value != 0:
+            raise AssertionError(
+                f"Empty early-return input requires zero workspace, got {self.backend.workspace_size.value}"
+            )
+        return result
 
     def after_call(self, output_packages):
         outputs = super().after_call(output_packages)

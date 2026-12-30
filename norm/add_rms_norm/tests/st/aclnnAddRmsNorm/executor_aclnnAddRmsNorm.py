@@ -15,6 +15,7 @@ from atk.configs.dataset_config import InputDataset
 from atk.tasks.api_execute import register
 from atk.tasks.api_execute.base_api import BaseApi
 from atk.tasks.api_execute.aclnn_base_api import AclnnBaseApi
+from atk.tasks.backends.lib_interface.acl_wrapper import TensorPtr
 import numpy as np
 
 
@@ -33,6 +34,11 @@ class FunctionRmsNormGradApi(BaseApi):
             output1, output2, output3 = self.npu_add_rms_norm_golden(
                 input_x1, input_x2, input_gamma, kernelType, epsilon
             )
+        mode = input_data.kwargs.get("outputMode")
+        if mode == "pre":
+            return output1, output3
+        if mode == "post":
+            return (output1,)
         return output1, output2, output3
 
     def npu_add_rms_norm_golden(
@@ -87,14 +93,89 @@ class FunctionRmsNormGradApi(BaseApi):
         return yOut, rstdOut, xOut
 
 
+_REGBASE_SOC_TOKENS = ("950", "960", "350", "630", "mc62", "5162")
+
+
+def _is_regbase_soc(soc: str) -> bool:
+    name = (soc or "").lower()
+    return any(token in name for token in _REGBASE_SOC_TOKENS)
+
+
 @register("sample_aclnn_api")
 class SampleAclnnApi(AclnnBaseApi):  # SampleApi类型仅需设置唯一即可。
     def init_by_input_data(self, input_data: InputDataset):
         del input_data.kwargs["kernelType"]
+        mode = input_data.kwargs.pop("outputMode", None)
+        x1 = input_data.kwargs["x1"]
+        gamma = input_data.kwargs["gamma"]
+        is_regbase = _is_regbase_soc(torch.npu.get_device_name())
+        norm_dims = gamma.ndim
+        rstd_shape = (
+            x1.shape[:-norm_dims] + (1,) * norm_dims if 0 < norm_dims <= x1.ndim else ()
+        )
+        rstd_empty = 0 in rstd_shape
+        # Match aclnn_add_rms_norm.cpp: early-return iff empty input and not Regbase reduce-empty.
+        is_regbase_reduce_empty = is_regbase and gamma.numel() == 0 and not rstd_empty
+        self._empty_skip = x1.numel() == 0 and not is_regbase_reduce_empty
+        self._placeholder_tensors = []
         input_args, output_packages = super().init_by_input_data(input_data)
+        if mode in ("pre", "post"):
+            # ATK builds output_packages from the CPU golden outputs (2 for pre, 1 for post).
+            # Reassemble the fixed 7-arg ACLNN signature: (x1, x2, gamma, epsilon, yOut, rstdOut, xOut).
+            expected_outputs = 2 if mode == "pre" else 1
+            if len(output_packages) != expected_outputs:
+                raise AssertionError(
+                    f"AddRmsNorm {mode} mode expects {expected_outputs} output packages, got {len(output_packages)}"
+                )
+            expected_input_args = 4 + expected_outputs
+            if len(input_args) != expected_input_args:
+                raise AssertionError(
+                    f"AddRmsNorm {mode} mode expects {expected_input_args} input args before reassembly, got {len(input_args)}"
+                )
+            rstd_out = TensorPtr()
+            x_out = TensorPtr()
+            if is_regbase:
+                # Regbase rejects nullptr for rstdOut/xOut (161001, verified in host UT).
+                # PreSmoke_ATK_A2 requires 0 expected-error cases in tests/st/*.json, so pass
+                # NPU placeholders kept alive on self for cross-arch runs of this file.
+                device = x1.device if x1.device.type == "npu" else "npu"
+                rstd_tensor = torch.empty(
+                    rstd_shape, dtype=torch.float32, device=device
+                )
+                self._placeholder_tensors.append(rstd_tensor)
+                rstd_out = self.torch_tensor_to_acl(rstd_tensor)
+                if mode == "post":
+                    x_tensor = torch.empty(x1.shape, dtype=x1.dtype, device=device)
+                    self._placeholder_tensors.append(x_tensor)
+                    x_out = self.torch_tensor_to_acl(x_tensor)
+            input_args.insert(5, rstd_out)
+            if mode == "post":
+                input_args.append(x_out)
+            if len(input_args) != 7:
+                raise AssertionError(
+                    f"AddRmsNorm {mode} mode expects 7 ACLNN args after reassembly, got {len(input_args)}"
+                )
         return input_args, output_packages
+
+    def __call__(self):
+        if not getattr(self, "_empty_skip", False):
+            return super().__call__()
+        # Pre-seed nonzero workspace so a missing write on the empty-input early-return path is caught.
+        prev_ws = self.backend.workspace_size.value
+        self.backend.workspace_size.value = 1
+        succeeded = False
+        try:
+            result = super().__call__()
+            succeeded = True
+        finally:
+            if not succeeded:
+                self.backend.workspace_size.value = prev_ws
+        if self.backend.workspace_size.value != 0:
+            raise AssertionError(
+                f"Empty early-return input requires zero workspace, got {self.backend.workspace_size.value}"
+            )
+        return result
 
     # pyaclnn的自定义api
     def after_call(self, output_packages):
-        output1, output2, output3 = super().after_call(output_packages)
-        return output1, output2, output3
+        return tuple(super().after_call(output_packages))
