@@ -27,6 +27,8 @@ bool UseScatterElements(const aclTensor* data, const aclTensor* indices, const a
                         const std::string& reduction);
 bool SupportNoTranspose(const aclTensor* data, const aclTensor* indices, const aclTensor* updates, int64_t axis,
                         const std::string& reduction);
+const aclTensor* ScatterValueFast(const aclTensor* data, const aclTensor* indices, int64_t axis, int64_t scalarBits,
+                                  aclOpExecutor* executor);
 const aclTensor* ScatterElementsNoTranspose(const aclTensor* data, const aclTensor* indices, const aclTensor* updates,
                                             int64_t axis, const std::string& reduction, aclOpExecutor* executor,
                                             bool includeSelf = true);

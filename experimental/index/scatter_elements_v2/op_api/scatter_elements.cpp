@@ -70,19 +70,22 @@ static const std::initializer_list<op::DataType> AICORE_910B_DTYPE_SUPPORT_LIST 
     op::DataType::DT_INT8,  op::DataType::DT_UINT8,   op::DataType::DT_BF16,
     op::DataType::DT_INT16, op::DataType::DT_INT64,   op::DataType::DT_DOUBLE};
 
+// The backing arrays must outlive the map's initializer_list copies.
+static const std::initializer_list<op::DataType> REGBASE_NONE_DTYPE_SUPPORT_LIST = {
+    op::DataType::DT_FLOAT, op::DataType::DT_FLOAT16, op::DataType::DT_DOUBLE, op::DataType::DT_UINT8,
+    op::DataType::DT_INT8,  op::DataType::DT_INT16,   op::DataType::DT_INT32,  op::DataType::DT_INT64,
+    op::DataType::DT_BOOL,  op::DataType::DT_BF16};
+static const std::initializer_list<op::DataType> REGBASE_ADD_DTYPE_SUPPORT_LIST = {
+    op::DataType::DT_FLOAT, op::DataType::DT_FLOAT16, op::DataType::DT_UINT8,
+    op::DataType::DT_INT8,  op::DataType::DT_INT16,   op::DataType::DT_INT32,
+    op::DataType::DT_INT64, op::DataType::DT_BOOL,    op::DataType::DT_BF16};
+static const std::initializer_list<op::DataType> REGBASE_MUL_DTYPE_SUPPORT_LIST = {
+    op::DataType::DT_FLOAT, op::DataType::DT_FLOAT16, op::DataType::DT_UINT8, op::DataType::DT_INT8,
+    op::DataType::DT_INT16, op::DataType::DT_INT32,   op::DataType::DT_INT64, op::DataType::DT_BF16};
 static const map<string, std::initializer_list<op::DataType>> REGBASE_DTYPE_SUPPORT_LIST = {
-    {"none",
-     {op::DataType::DT_FLOAT, op::DataType::DT_FLOAT16, op::DataType::DT_DOUBLE, op::DataType::DT_UINT8,
-      op::DataType::DT_INT8, op::DataType::DT_INT16, op::DataType::DT_INT32, op::DataType::DT_INT64,
-      op::DataType::DT_BOOL, op::DataType::DT_BF16}},
-    {"add",
-     {op::DataType::DT_FLOAT, op::DataType::DT_FLOAT16, op::DataType::DT_UINT8, op::DataType::DT_INT8,
-      op::DataType::DT_INT16, op::DataType::DT_INT32, op::DataType::DT_INT64, op::DataType::DT_BOOL,
-      op::DataType::DT_BF16}},
-    {"mul",
-     {op::DataType::DT_FLOAT, op::DataType::DT_FLOAT16, op::DataType::DT_UINT8, op::DataType::DT_INT8,
-      op::DataType::DT_INT16, op::DataType::DT_INT32, op::DataType::DT_INT64, op::DataType::DT_BF16}},
-};
+    {"none", REGBASE_NONE_DTYPE_SUPPORT_LIST},
+    {"add", REGBASE_ADD_DTYPE_SUPPORT_LIST},
+    {"mul", REGBASE_MUL_DTYPE_SUPPORT_LIST}};
 
 namespace l0op {
 OP_TYPE_REGISTER(ScatterElements);
@@ -668,6 +671,9 @@ bool SupportNoTranspose(const aclTensor* data, const aclTensor* indices, const a
     auto dataShape = data->GetViewShape();
     int64_t dataDimNum = static_cast<int64_t>(dataShape.GetDimNum());
     axis = axis >= 0 ? axis : axis + dataDimNum;
+    if (axis < 0 || axis >= dataDimNum) {
+        return false;
+    }
     if (!NoTransposeShapeCheck(data, indices, updates, static_cast<uint64_t>(axis))) {
         return false;
     }
@@ -692,6 +698,7 @@ const aclTensor* ScatterElements(const aclTensor* data, const aclTensor* indices
     if (dataDimSize > AXIS_LIMIT) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Tensor data dimension size must be in range [0, 8]. Current size is %ld.",
                 dataDimSize);
+        return nullptr;
     }
     if (!isBaseReduction && !isExtendedV2Reduction) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "reduction must be one of [none, add, mul, min, max, mean].");
@@ -725,6 +732,21 @@ const aclTensor* ScatterElements(const aclTensor* data, const aclTensor* indices
     }
 
     return out;
+}
+
+const aclTensor* ScatterValueFast(const aclTensor* data, const aclTensor* indices, int64_t axis, int64_t scalarBits,
+                                  aclOpExecutor* executor)
+{
+    L0_DFX(ScatterValueFast, data, indices, axis, scalarBits);
+    auto selfOut = const_cast<aclTensor*>(data);
+    const std::string reduction = "none";
+    // The scalar attribute supplies all updates. Alias var for the required
+    // updates argument, which is unused by the scalar tiling keys.
+    auto ret = ADD_TO_LAUNCHER_LIST_AICORE(ScatterElementsV2, OP_INPUT(data, indices, data), OP_OUTPUT(selfOut),
+                                           OP_ATTR(axis, reduction, true, scalarBits));
+    OP_CHECK(ret == ACLNN_SUCCESS, OP_LOGE_WITHOUT_REPORT(ret, "ScatterValueFast launcher failed, ret=%d.", ret),
+             return nullptr);
+    return selfOut;
 }
 
 const aclTensor* ScatterElementsNoTranspose(const aclTensor* data, const aclTensor* indices, const aclTensor* updates,

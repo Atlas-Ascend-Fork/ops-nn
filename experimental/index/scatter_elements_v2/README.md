@@ -4,12 +4,14 @@
 
 | 产品 | 是否支持 |
 | :--- | :---: |
+| Ascend 950PR&950DT系列产品 | √ |
 | <term>Atlas A3系列产品</term>| √ |
 | <term>Atlas A2系列产品</term> | √ |
 
 ## 功能说明
 
 - 算子功能：根据 `indices` 将 `updates` 中的元素写入 `var`，并支持指定轴上的规约计算。
+- Ascend 950PR&950DT系列产品支持 `aclnnScatter` 系列接口。原地标量赋值满足快速路径条件时，`aclnnInplaceScatterValue` 通过 `scalar_bits` 传递标量的原始位模式，省去标量更新张量。
 - 本目录同时承载 `aclnnMaxUnpool2d` 的实验性增强实现，使 `self/out` 支持 `BFLOAT16`，`indices` 支持 `INT32` 和 `INT64`。
 - 本目录同时承载 `aclnnMaxUnpool3d` 的实验性实现：最大池化的逆过程即"按 `indices` 把输入元素散射到输出"，与 ScatterElementsV2 语义一致，故不新增算子，而是复用本算子实现。
 - 针对 `reduction="none"` 且 `var` 末轴长度远大于更新点数的 `BFLOAT16` 稀疏散射场景，新增一条分桶散射分支：先按输出 tile 把更新点归桶，再逐 tile 顺序覆盖，把随机散射写降为顺序突发写，复杂度由 O(numTiles×k) 降为 O(k)。该分支仅在上述条件全部满足时启用，其余场景的选路与既有实现完全一致。
@@ -31,18 +33,21 @@
 | axis | 属性 | 执行索引更新的轴，支持负轴。默认值为 `0`。 | INT64 | - |
 | reduction | 属性 | 规约方式，支持 `none`、`add`、`mul`、`min`、`max`、`mean`。默认值为 `none`。 | STRING | - |
 | include_self | 属性 | 规约时是否包含 `var` 中的原始值。默认值为 `true`。 | BOOL | - |
+| scalar_bits | 属性 | Ascend 950 原地标量赋值使用的 FLOAT 或 BFLOAT16 位模式。默认值 `-1` 表示使用 `updates` 张量。 | INT64 | - |
 
 ## 约束说明
 
 - `var`、`indices` 和 `updates` 的维度数应一致。
-- `indices` 与 `updates` 的形状应一致，非 `axis` 轴的大小不得超过 `var` 对应轴的大小。
+- 使用张量更新时，`indices` 与 `updates` 的形状应一致，非 `axis` 轴的大小不得超过 `var` 对应轴的大小。
 - `indices` 中的值必须位于 `[-var.shape[axis], var.shape[axis])` 范围内。
-- 当前支持 Atlas A2 和 Atlas A3系列产品。
+- Ascend 950 的 AI Core 实现支持 `none`、`add` 和 `mul`。在 950 上，`reduction="add"` 或 `reduction="mul"` 要求 `include_self=true`。标量快速路径仅适用于 `reduction="none"`、FLOAT 或 BFLOAT16 数据和 INT64 索引。`var` 和 `indices` 必须连续、偏移为零，且非 `axis` 轴的大小相同。索引值支持 `[-var.shape[axis], var.shape[axis])`，负索引会先归一化。
 
 ## 调用说明
 
 | 调用方式 | 调用样例 | 说明 |
 | :--- | :--- | :--- |
+| aclnn调用 | [aclnnScatter 系列文档](./docs/aclnnScatterValue&aclnnInplaceScatterValue.md) | 支持 [aclnnScatter](./docs/aclnnScatter&aclnnInplaceScatter.md)、[aclnnScatterAdd](./docs/aclnnScatterAdd.md)、[aclnnScatterReduce](./docs/aclnnScatterReduce&aclnnInplaceScatterReduce.md) 与 [aclnnScatterValue](./docs/aclnnScatterValue&aclnnInplaceScatterValue.md) 接口。 |
+| PyTorch 调用 | [test_scatter_value_fast.py](./tests/st/arch35/test_scatter_value_fast.py) | 在 Ascend 950 上通过 PyTorch 的 `scatter_` 校验原地标量赋值和回退路径。 |
 | aclnn调用 | [test_aclnn_max_unpool2d.cpp](./examples/test_aclnn_max_unpool2d.cpp) | 使用 BF16 数据和 INT32 索引，通过[aclnnMaxUnpool2d](./docs/aclnnMaxUnpool2d.md)接口调用并校验输出。 |
 | aclnn调用 | [test_aclnn_max_unpool3d.cpp](./examples/test_aclnn_max_unpool3d.cpp) | 使用 BF16 数据和 INT32 索引，通过[aclnnMaxUnpool3d](./docs/aclnnMaxUnpool3d.md)接口调用并校验输出。 |
 
@@ -52,3 +57,4 @@
 | :--- | :--- | :--- | :--- | :--- |
 | Tream | 个人开发者 | ScatterElementsV2 | 2026/09/20 | 增强 `aclnnMaxUnpool2d`：支持 BFLOAT16 数据及 INT32/INT64 索引。 |
 | dududu121 | 个人开发者 | ScatterElementsV2 | 2026/09/23 | 新增 `aclnnMaxUnpool3d`，并为稀疏散射场景增加分桶散射分支。 |
+| 递归智核 | 递归智核 | ScatterElementsV2 | 2026/12/28 | 新增 Ascend 950PR&950DT系列产品支持，优化原地标量散射并补充测试。 |

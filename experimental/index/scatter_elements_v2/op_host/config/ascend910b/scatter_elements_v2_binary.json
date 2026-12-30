@@ -62,6 +62,11 @@
           "name": "include_self",
           "dtype": "bool",
           "value": true
+        },
+        {
+          "name": "scalar_bits",
+          "dtype": "int",
+          "value": null
         }
       ]
     },
@@ -126,6 +131,11 @@
           "name": "include_self",
           "dtype": "bool",
           "value": true
+        },
+        {
+          "name": "scalar_bits",
+          "dtype": "int",
+          "value": null
         }
       ]
     },
@@ -190,6 +200,11 @@
           "name": "include_self",
           "dtype": "bool",
           "value": true
+        },
+        {
+          "name": "scalar_bits",
+          "dtype": "int",
+          "value": null
         }
       ]
     },
@@ -254,6 +269,11 @@
           "name": "include_self",
           "dtype": "bool",
           "value": true
+        },
+        {
+          "name": "scalar_bits",
+          "dtype": "int",
+          "value": null
         }
       ]
     },
@@ -318,6 +338,11 @@
           "name": "include_self",
           "dtype": "bool",
           "value": true
+        },
+        {
+          "name": "scalar_bits",
+          "dtype": "int",
+          "value": null
         }
       ]
     },
@@ -382,6 +407,11 @@
           "name": "include_self",
           "dtype": "bool",
           "value": true
+        },
+        {
+          "name": "scalar_bits",
+          "dtype": "int",
+          "value": null
         }
       ]
     },
@@ -446,6 +476,11 @@
           "name": "include_self",
           "dtype": "bool",
           "value": true
+        },
+        {
+          "name": "scalar_bits",
+          "dtype": "int",
+          "value": null
         }
       ]
     },
@@ -510,6 +545,11 @@
           "name": "include_self",
           "dtype": "bool",
           "value": true
+        },
+        {
+          "name": "scalar_bits",
+          "dtype": "int",
+          "value": null
         }
       ]
     },
@@ -574,6 +614,11 @@
           "name": "include_self",
           "dtype": "bool",
           "value": true
+        },
+        {
+          "name": "scalar_bits",
+          "dtype": "int",
+          "value": null
         }
       ]
     },
@@ -638,6 +683,11 @@
           "name": "include_self",
           "dtype": "bool",
           "value": true
+        },
+        {
+          "name": "scalar_bits",
+          "dtype": "int",
+          "value": null
         }
       ]
     },
@@ -702,6 +752,11 @@
           "name": "include_self",
           "dtype": "bool",
           "value": true
+        },
+        {
+          "name": "scalar_bits",
+          "dtype": "int",
+          "value": null
         }
       ]
     },
@@ -766,6 +821,11 @@
           "name": "include_self",
           "dtype": "bool",
           "value": true
+        },
+        {
+          "name": "scalar_bits",
+          "dtype": "int",
+          "value": null
         }
       ]
     },
@@ -830,6 +890,11 @@
           "name": "include_self",
           "dtype": "bool",
           "value": true
+        },
+        {
+          "name": "scalar_bits",
+          "dtype": "int",
+          "value": null
         }
       ]
     },
@@ -894,6 +959,11 @@
           "name": "include_self",
           "dtype": "bool",
           "value": true
+        },
+        {
+          "name": "scalar_bits",
+          "dtype": "int",
+          "value": null
         }
       ]
     },
@@ -958,6 +1028,11 @@
           "name": "include_self",
           "dtype": "bool",
           "value": true
+        },
+        {
+          "name": "scalar_bits",
+          "dtype": "int",
+          "value": null
         }
       ]
     },
@@ -1022,6 +1097,11 @@
           "name": "include_self",
           "dtype": "bool",
           "value": true
+        },
+        {
+          "name": "scalar_bits",
+          "dtype": "int",
+          "value": null
         }
       ]
     },
@@ -1086,6 +1166,11 @@
           "name": "include_self",
           "dtype": "bool",
           "value": true
+        },
+        {
+          "name": "scalar_bits",
+          "dtype": "int",
+          "value": null
         }
       ]
     },
@@ -1150,6 +1235,11 @@
           "name": "include_self",
           "dtype": "bool",
           "value": true
+        },
+        {
+          "name": "scalar_bits",
+          "dtype": "int",
+          "value": null
         }
       ]
     },
@@ -1214,6 +1304,11 @@
           "name": "include_self",
           "dtype": "bool",
           "value": true
+        },
+        {
+          "name": "scalar_bits",
+          "dtype": "int",
+          "value": null
         }
       ]
     },
@@ -1278,6 +1373,11 @@
           "name": "include_self",
           "dtype": "bool",
           "value": true
+        },
+        {
+          "name": "scalar_bits",
+          "dtype": "int",
+          "value": null
         }
       ]
     }

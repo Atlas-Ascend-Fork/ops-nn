@@ -37,12 +37,13 @@ namespace ge {
 * @li reduction: An optional string. Defaults to string "none" and can be
 * "add" or "mul". \n
 * @li include_self: An optional bool. Defaults to true. It controls whether var participates in mean reduction. \n
+* @li scalar_bits: Optional FP32 or BF16 scalar update bits for in-place assignment on Ascend 950.
+* A value of -1 selects the updates tensor (default). \n
 
 * @attention Constraints:
 * @li In non-last axis scenarios, you are advised to convert x, indices, and updates to the last axes,
 * use ScatterElementsV2 for calculation, and then convert them to the original axes.
-* @li Only Atlas A2 Training Series Product/Atlas 800I A2 Inference Product/A200I A2 Box Heterogeneous Component and
-* Atlas A3 Training Series Product/Atlas A3 Inference Series Product support ScatterElementsV2. \n
+* @li On Ascend 950, scalar_bits requires reduction "none", int64 indices and matching non-axis dimensions. \n
 
 * @par Outputs:
 * var: A Tensor. Has the same type and format as input "var" . \n
@@ -57,6 +58,7 @@ REG_OP(ScatterElementsV2)
     .ATTR(axis, Int, 0)
     .ATTR(reduction, String, "none")
     .ATTR(include_self, Bool, true)
+    .ATTR(scalar_bits, Int, -1)
     .OP_END_FACTORY_REG(ScatterElementsV2) // namespace ge
 } // namespace ge
 #endif // OPS_OP_PROTO_INC_SCATTER_ELEMENTS_V2_H_

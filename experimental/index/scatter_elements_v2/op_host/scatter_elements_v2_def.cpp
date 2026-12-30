@@ -13,6 +13,7 @@
  * \brief
  */
 #include "register/op_def_registry.h"
+#include "../common/scatter_elements_v2_attr_defaults.h"
 
 namespace ops {
 class ScatterElementsV2 : public OpDef {
@@ -76,9 +77,10 @@ public:
                                  ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND});
         // OpDef attributes are shared by every AICore configuration below;
         // they are not platform-local declarations.
-        this->Attr("axis").AttrType(OPTIONAL).Int(0);
-        this->Attr("reduction").AttrType(OPTIONAL).String("none");
-        this->Attr("include_self").AttrType(OPTIONAL).Bool(true);
+        this->Attr("axis").AttrType(OPTIONAL).Int(ScatterElementsV2AttrDefaults::AXIS);
+        this->Attr("reduction").AttrType(OPTIONAL).String(ScatterElementsV2AttrDefaults::REDUCTION);
+        this->Attr("include_self").AttrType(OPTIONAL).Bool(ScatterElementsV2AttrDefaults::INCLUDE_SELF);
+        this->Attr("scalar_bits").AttrType(OPTIONAL).Int(ScatterElementsV2AttrDefaults::SCALAR_BITS);
         OpAICoreConfig aicore_config;
         aicore_config.DynamicCompileStaticFlag(true)
             .DynamicFormatFlag(true)
@@ -86,6 +88,7 @@ public:
             .DynamicShapeSupportFlag(true);
         this->AICore().AddConfig("ascend910b", aicore_config);
         this->AICore().AddConfig("ascend910_93", aicore_config);
+        this->AICore().AddConfig("ascend950");
     }
 };
 

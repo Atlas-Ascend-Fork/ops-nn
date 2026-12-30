@@ -23,6 +23,7 @@
 #include "opdev/shape_utils.h"
 #include "opdev/tensor_view_utils.h"
 #include "aclnn_kernels/common/op_error_check.h"
+#include "op_api/aclnn_util_nn.h"
 
 using namespace op;
 #ifdef __cplusplus
@@ -226,7 +227,10 @@ aclnnStatus aclnnMaxUnpool2dGetWorkspaceSize(const aclTensor* self, const aclTen
     // zero base; other dtypes use the fused include_self=false contract.
     const aclTensor* scatterInput = outReshape;
     bool includeSelf = false;
-    if (self->GetDataType() == op::DataType::DT_INT32) {
+    if (self->GetDataType() == op::DataType::DT_INT32 || Ops::NN::AclnnUtil::IsRegbase()) {
+        // Arch35 does not consume include_self=false in its scatter tiler.
+        // Materialize the zero base explicitly so unselected output elements
+        // satisfy MaxUnpool2d's zero-fill contract.
         scatterInput = l0op::ZerosLike(outReshape, uniqueExecutor.get());
         CHECK_RET(scatterInput != nullptr, ACLNN_ERR_INNER_NULLPTR);
         includeSelf = true;
