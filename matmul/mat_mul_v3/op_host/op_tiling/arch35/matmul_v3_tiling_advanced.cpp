@@ -330,8 +330,13 @@ ge::graphStatus MatMulV3Tiling::ValidateBias()
         return ge::GRAPH_SUCCESS;
     }
     const gert::Shape& biasShape = context_->GetInputShape(BIAS_IDX)->GetOriginShape();
+    const size_t biasDimNum = biasShape.GetDimNum();
+    if (biasDimNum == 0) {
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(args_.opName, "bias", "0", "The shape dim of bias must be at least 1");
+        return ge::GRAPH_FAILED;
+    }
     const gert::Shape& cShape = context_->GetOutputShape(0)->GetOriginShape();
-    const int64_t biasValue = biasShape[biasShape.GetDimNum() - 1];
+    const int64_t biasValue = biasShape[biasDimNum - 1];
     const int64_t nOriValue = cShape[cShape.GetDimNum() - 1];
     if (biasValue != nOriValue) {
         OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(args_.opName, "bias", Ops::Base::ToString(biasShape).c_str(),

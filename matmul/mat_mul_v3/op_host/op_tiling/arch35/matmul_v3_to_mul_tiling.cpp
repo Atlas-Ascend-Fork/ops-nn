@@ -51,6 +51,10 @@ bool MatMulV3ToMulTiling::IsCapable()
 
 ge::graphStatus MatMulV3ToMulTiling::DoOpTiling()
 {
+    if (compileInfo_.aivNum == 0UL) {
+        OP_LOGE(args_.opName, "compileInfo.aivNum is 0, ToMul tiling is unavailable.");
+        return ge::GRAPH_FAILED;
+    }
     uint64_t m = args_.mValue;
     uint64_t n = args_.nValue;
     uint64_t k = args_.kValue;
@@ -69,6 +73,11 @@ ge::graphStatus MatMulV3ToMulTiling::DoOpTiling()
     if (dataCopyMode) {
         baseMN = std::min(ops::CeilAlign(tmpMN, ALIGN_NUM), BASE_MN);
         biasCount = args_.hasBias ? baseMN : 0;
+        OP_CHECK_IF(
+            ubCount < baseMN + biasCount,
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(args_.opName, "ubCount", std::to_string(ubCount).c_str(),
+                                                  "the value of ubCount must be no less than baseMN + biasCount"),
+            return ge::GRAPH_FAILED);
         baseK = (ubCount - baseMN - biasCount) / NUM_FIVE / baseMN;
     } else { // (m, k) || (n, k)
         biasCount = args_.hasBias ? tmpMN : 0;

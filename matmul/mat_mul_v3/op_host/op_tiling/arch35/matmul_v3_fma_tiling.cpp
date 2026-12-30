@@ -60,6 +60,10 @@ bool MatMulV3FmaTiling::IsCapable()
 
 ge::graphStatus MatMulV3FmaTiling::DoOpTiling()
 {
+    if (compileInfo_.aivNum == 0UL) {
+        OP_LOGE(args_.opName, "compileInfo.aivNum is 0, FMA tiling is unavailable.");
+        return ge::GRAPH_FAILED;
+    }
     uint64_t m = args_.mValue;
     uint64_t n = args_.nValue;
     // baseN档+满波tile行数联合选型(参数随档产出经tilingdata下发):

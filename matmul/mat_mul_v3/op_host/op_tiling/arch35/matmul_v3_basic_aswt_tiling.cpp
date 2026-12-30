@@ -346,8 +346,12 @@ ge::graphStatus MatMulV3BasicAswtTiling::DoOpTiling()
         if (compileInfo_.npuArch != Ops::Base::DAV_9201 && compileInfo_.npuArch != Ops::Base::DAV_9202) {
             // 非fixpipe优化场景
             if (args_.isATrans && !args_.isBTrans) {
-                uint64_t remainSizeForAL1BL1 = args_.hasBias ? (compileInfo_.l1Size - BIAS_TABLE_NUM * DATA_SIZE_FP32) :
-                                                               compileInfo_.l1Size;
+                uint64_t biasReserve = args_.hasBias ? BIAS_TABLE_NUM * DATA_SIZE_FP32 : 0UL;
+                if (biasReserve >= compileInfo_.l1Size) {
+                    OP_LOGE(args_.opName, "invalid l1Size %lu for bias reserve %lu.", compileInfo_.l1Size, biasReserve);
+                    return ge::GRAPH_FAILED;
+                }
+                uint64_t remainSizeForAL1BL1 = compileInfo_.l1Size - biasReserve;
                 runInfo_.stepKa = remainSizeForAL1BL1 / NUM_TWO / ((runInfo_.baseM + runInfo_.baseN) * runInfo_.baseK) /
                                   args_.aDtypeSize;
                 runInfo_.stepKb = runInfo_.stepKa; // has bias, adjust stepK to suitable value

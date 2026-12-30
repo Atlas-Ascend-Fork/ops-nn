@@ -297,7 +297,7 @@ public:
         return {splitBlkM, splitBlkN, blkK_, batch_, mL0, nL0};
     }
 
-    __aicore__ inline BlockCoord GetBlockCoord(int tileIdx)
+    __aicore__ inline BlockCoord GetBlockCoord(int64_t tileIdx)
     {
         UpdateMNTileIdx(tileIdx);
         int64_t batchIdx = 0;
@@ -321,7 +321,7 @@ public:
         return {mOffset, nOffset, mOffsetNonContiguous, batchIdx};
     }
 
-    __aicore__ inline BlockCoord GetSingleBlockCoord(int tileIdx)
+    __aicore__ inline BlockCoord GetSingleBlockCoord(int64_t tileIdx)
     {
         UpdateMNTileIdx(tileIdx);
         int64_t batchIdx = 0;
@@ -334,7 +334,7 @@ public:
         return {mTileIdx_, nTileIdx_, mOffsetNonContiguous, batchIdx};
     }
 
-    __aicore__ inline BlockCoord GetSplitKBlockCoord(int tileIdx)
+    __aicore__ inline BlockCoord GetSplitKBlockCoord(int64_t tileIdx)
     {
         UpdateMNTileIdx(tileIdx);
         int64_t batchIdx = 0;

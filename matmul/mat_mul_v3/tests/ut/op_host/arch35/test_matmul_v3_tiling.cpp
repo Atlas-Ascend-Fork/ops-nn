@@ -29,6 +29,7 @@
 #include "../../../../op_host/op_tiling/arch35/matmul_v3_emu_bf16x9_tiling.h"
 #include "../../../../op_host/op_tiling/arch35/matmul_v3_k_equal_zero_tiling.h"
 #include "../../../../op_host/op_tiling/arch35/matmul_v3_to_mul_tiling.h"
+#include "../../../../op_host/op_tiling/arch35/matmul_v3_basic_aswt_tiling.h"
 #include "op_common/op_host/util/op_const_def.h"
 
 using namespace std;
@@ -8913,6 +8914,175 @@ TEST_F(MatMulV3EmuBf16x9TilingDirectTest, GetTilingKey_EmuBf16x9Model)
     EXPECT_EQ(tiling->GetTilingKeyPublic(), expectedKey);
     EXPECT_EQ(optiling::matmul_v3_advanced::MatMulV3TilingKey::GetModel(tiling->GetTilingKeyPublic()),
               MatMulV3Model::EMU_BF16X9);
+}
+
+// =================================================================================================
+// 质量加固新增守卫的定向覆盖用例（append-only）
+// 覆盖：FMA/ToMul aivNum==0、ToMul ubCount 下溢、BasicAswt ATrans bias 预留容量、
+//       ValidateBias 0 维 bias、CalL1TilingDefault 预留容量、IsTransposeNonContiguous stride 秩
+// =================================================================================================
+TEST_F(MatMulV3FmaTilingDirectTest, DoOpTiling_AivNumZero_Fail)
+{
+    compileInfo_.aivNum = 0UL;
+    auto tiling = CreateTiling();
+    EXPECT_EQ(tiling->DoOpTilingPublic(), ge::GRAPH_FAILED);
+}
+
+TEST_F(MatMulV3ToMulTilingDirectTest, DoOpTiling_AivNumZero_Fail)
+{
+    args_.mValue = 1UL;
+    args_.nValue = 128UL;
+    args_.kValue = 64UL;
+    compileInfo_.aivNum = 0UL;
+    BuildContext();
+    auto tiling = CreateTiling();
+    EXPECT_EQ(tiling->DoOpTilingPublic(), ge::GRAPH_FAILED);
+}
+
+TEST_F(MatMulV3ToMulTilingDirectTest, DoOpTiling_UbCountTooSmall_Fail)
+{
+    args_.mValue = 1UL;
+    args_.nValue = 128UL;
+    args_.kValue = 64UL;
+    args_.isATrans = false;
+    args_.isBTrans = false;
+    compileInfo_.ubSize = 0UL;
+    BuildContext();
+    auto tiling = CreateTiling();
+    EXPECT_EQ(tiling->DoOpTilingPublic(), ge::GRAPH_FAILED);
+}
+
+TEST_F(MatMulV3TilingAdvancedDirectTest, ValidateBias_ScalarBias_Fail)
+{
+    gert::StorageShape a = {{2, 3}, {2, 3}};
+    gert::StorageShape b = {{3, 4}, {3, 4}};
+    gert::StorageShape y = {{2, 4}, {2, 4}};
+    gert::StorageShape bias = {{}, {}};
+    BuildContext(a, DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND, b, DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND, y,
+                 DT_FLOAT16, &bias, DT_FLOAT16);
+    auto tiling = CreateTiling();
+    ASSERT_EQ(tiling->GetShapeAttrsInfoPublic(), ge::GRAPH_FAILED);
+    EXPECT_EQ(tiling->ValidateBiasPublic(), ge::GRAPH_FAILED);
+}
+
+TEST_F(MatMulV3TilingAdvancedDirectTest, CalL1Tiling_ReserveExceedsL1_EarlyReturn)
+{
+    using optiling::matmul_v3_advanced::MatMulV3TilingHelper;
+    optiling::MatmulV3CompileInfo compileInfo;
+    compileInfo.npuArch = Ops::Base::DAV_3510;
+    compileInfo.l1Size = 16UL;
+    optiling::matmul_v3_advanced::MatMulV3Args args;
+    args.hasBias = true;
+    args.hasScale = false;
+    args.aDtypeSize = 2UL;
+    args.bDtypeSize = 2UL;
+    args.kValue = 64UL;
+    optiling::matmul_v3_advanced::MatMulV3RunInfo runInfo;
+    runInfo.baseM = 16UL;
+    runInfo.baseN = 16UL;
+    runInfo.baseK = 16UL;
+    runInfo.stepKa = 77UL;
+    runInfo.stepKb = 77UL;
+    runInfo.depthA1 = 77UL;
+    runInfo.depthB1 = 77UL;
+    runInfo.singleCoreM = 77UL;
+    runInfo.singleCoreN = 77UL;
+    MatMulV3TilingHelper::CalL1Tiling(compileInfo, args, runInfo);
+    EXPECT_EQ(runInfo.stepKa, 77UL);
+    EXPECT_EQ(runInfo.stepKb, 77UL);
+    EXPECT_EQ(runInfo.depthA1, 77UL);
+    EXPECT_EQ(runInfo.depthB1, 77UL);
+    EXPECT_EQ(runInfo.singleCoreM, 77UL);
+    EXPECT_EQ(runInfo.singleCoreN, 77UL);
+}
+
+TEST_F(MatMulV3TilingAdvancedDirectTest, IsTransposeNonContiguous_StrideRankMismatch_ReturnFalse)
+{
+    using optiling::matmul_v3_advanced::MatMulV3TilingHelper;
+    BuildViewContext({2, 3}, {6}, {3, 4}, {2, 4}, false, false, gert::Stride({6, 2, 1}));
+    EXPECT_FALSE(MatMulV3TilingHelper::IsTransposeNonContiguous(context_, 0UL));
+}
+
+class MatMulV3BasicAswtTilingForTest : public optiling::matmul_v3_advanced::MatMulV3BasicAswtTiling {
+public:
+    using MatMulV3BasicAswtTiling::MatMulV3BasicAswtTiling;
+    ge::graphStatus DoOpTilingPublic() { return DoOpTiling(); }
+};
+
+class MatMulV3BasicAswtTilingDirectTest : public testing::Test {
+protected:
+    void SetUp() override
+    {
+        platformInfo_.Init();
+        compileInfo_.aicNum = 8UL;
+        compileInfo_.aivNum = 16UL;
+        compileInfo_.l1Size = 1024UL;
+        compileInfo_.l0ASize = 65536UL;
+        compileInfo_.l0BSize = 65536UL;
+        compileInfo_.l0CSize = 262144UL;
+        compileInfo_.l2Size = 134217728UL;
+        compileInfo_.ubSize = 253952UL;
+        compileInfo_.btSize = 4096UL;
+        compileInfo_.npuArch = Ops::Base::DAV_3510;
+        args_.opName = "MatMulV3BasicAswtDirectUT";
+        args_.aType = ge::DT_FLOAT16;
+        args_.bType = ge::DT_FLOAT16;
+        args_.cType = ge::DT_FLOAT16;
+        args_.biasType = ge::DT_FLOAT16;
+        args_.aFormat = ge::FORMAT_ND;
+        args_.bFormat = ge::FORMAT_ND;
+        args_.outFormat = ge::FORMAT_ND;
+        args_.aDtypeSize = 2UL;
+        args_.bDtypeSize = 2UL;
+        args_.isATrans = true;
+        args_.isBTrans = false;
+        args_.hasBias = true;
+        args_.mValue = 128UL;
+        args_.nValue = 128UL;
+        args_.kValue = 128UL;
+        aShape_ = gert::StorageShape({128, 128}, {128, 128});
+        bShape_ = gert::StorageShape({128, 128}, {128, 128});
+        biasShape_ = gert::StorageShape({128}, {128});
+        yShape_ = gert::StorageShape({128, 128}, {128, 128});
+        tilingDataBuf_ = gert::TilingData::CreateCap(2048);
+        workspaceBuf_ = gert::ContinuousVector::Create<size_t>(4096);
+        holder_ = gert::TilingContextFaker()
+                      .SetOpType("MatMulV3")
+                      .NodeIoNum(3, 1)
+                      .IrInstanceNum({1, 1, 1})
+                      .InputShapes({&aShape_, &bShape_, &biasShape_})
+                      .OutputShapes({&yShape_})
+                      .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .CompileInfo(&compileInfo_)
+                      .PlatformInfo(reinterpret_cast<char*>(&platformInfo_))
+                      .TilingData(reinterpret_cast<gert::TilingData*>(tilingDataBuf_.get()))
+                      .Workspace(reinterpret_cast<gert::ContinuousVector*>(workspaceBuf_.get()))
+                      .Build();
+        context_ = holder_.GetContext<gert::TilingContext>();
+        ASSERT_NE(context_, nullptr);
+    }
+
+    gert::KernelRunContextHolder holder_;
+    gert::TilingContext* context_ = nullptr;
+    fe::PlatFormInfos platformInfo_;
+    optiling::MatmulV3CompileInfo compileInfo_;
+    optiling::matmul_v3_advanced::MatMulV3Args args_;
+    gert::StorageShape aShape_;
+    gert::StorageShape bShape_;
+    gert::StorageShape biasShape_;
+    gert::StorageShape yShape_;
+    std::unique_ptr<uint8_t[]> tilingDataBuf_;
+    std::unique_ptr<uint8_t[]> workspaceBuf_;
+};
+
+TEST_F(MatMulV3BasicAswtTilingDirectTest, DoOpTiling_BiasReserveExceedsL1_Fail)
+{
+    auto cfg = optiling::MatMulTilingCfg(false, &compileInfo_, &args_, nullptr);
+    auto tiling = std::make_unique<MatMulV3BasicAswtTilingForTest>(context_, cfg);
+    EXPECT_EQ(tiling->DoOpTilingPublic(), ge::GRAPH_FAILED);
 }
 
 } // namespace

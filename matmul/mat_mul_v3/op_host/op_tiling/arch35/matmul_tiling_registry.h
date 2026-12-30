@@ -83,20 +83,24 @@ public:
     std::shared_ptr<MMTilingCases> RegisterOp(const std::string& opType, NpuArch npuArch)
     {
         auto socIter = registryMap_.find(npuArch);
-        if (socIter == registryMap_.end()) {
-            std::map<std::string, std::shared_ptr<MMTilingCases>> opTypeMap;
-            opTypeMap[opType] = std::shared_ptr<MMTilingCases>(new (std::nothrow) MMTilingCases(opType));
-            registryMap_[npuArch] = opTypeMap;
-        } else {
-            if (socIter->second.find(opType) == socIter->second.end()) {
-                socIter->second[opType] = std::shared_ptr<MMTilingCases>(new (std::nothrow) MMTilingCases(opType));
+        if (socIter != registryMap_.end()) {
+            auto opIter = socIter->second.find(opType);
+            if (opIter != socIter->second.end()) {
+                return opIter->second;
             }
         }
-
-        OPS_ERR_IF(registryMap_[npuArch][opType] == nullptr,
+        auto tilingCases = std::shared_ptr<MMTilingCases>(new (std::nothrow) MMTilingCases(opType));
+        OPS_ERR_IF(tilingCases == nullptr,
                    OPS_REPORT_VECTOR_INNER_ERR(opType, "Register tiling func failed, please check the class name."),
                    return nullptr);
-        return registryMap_[npuArch][opType];
+        if (socIter == registryMap_.end()) {
+            std::map<std::string, std::shared_ptr<MMTilingCases>> opTypeMap;
+            opTypeMap.emplace(opType, tilingCases);
+            registryMap_.emplace(npuArch, std::move(opTypeMap));
+        } else {
+            socIter->second.emplace(opType, tilingCases);
+        }
+        return tilingCases;
     }
 
     ge::graphStatus DoTilingImpl(gert::TilingContext* context, MatMulTilingCfg& tilingCfg,

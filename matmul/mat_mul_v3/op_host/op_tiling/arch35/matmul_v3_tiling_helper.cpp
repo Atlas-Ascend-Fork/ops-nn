@@ -51,8 +51,16 @@ int64_t StrToIntWithDefault(const std::string& str, int64_t defaultValue)
 void CalL1TilingDefault(const MatmulV3CompileInfo& compileInfo, const MatMulV3Args& args, MatMulV3RunInfo& runInfo)
 {
     bool isKInner = !args.isATrans || args.isBTrans;
-    uint64_t totalL1Size = compileInfo.l1Size - (args.hasBias ? runInfo.baseN * DB_SIZE * DATA_SIZE_FP32 : 0UL);
-    totalL1Size -= args.hasScale ? runInfo.baseN * sizeof(uint64_t) : 0UL;
+    uint64_t biasReserve = args.hasBias ? runInfo.baseN * DB_SIZE * DATA_SIZE_FP32 : 0UL;
+    uint64_t scaleReserve = args.hasScale ? runInfo.baseN * sizeof(uint64_t) : 0UL;
+    uint64_t totalL1Size = 0UL;
+    if (biasReserve <= compileInfo.l1Size && scaleReserve <= compileInfo.l1Size - biasReserve) {
+        totalL1Size = compileInfo.l1Size - biasReserve - scaleReserve;
+    } else {
+        OP_LOGE(args.opName, "invalid l1Size %lu, biasReserve %lu, scaleReserve %lu.", compileInfo.l1Size, biasReserve,
+                scaleReserve);
+        return;
+    }
     // Shape约束 && issue queue约束
     uint64_t maxStepK = std::min(MathUtil::CeilDivision(args.kValue, runInfo.baseK), 8UL);
     uint64_t kAlignUnit = isKInner ? BASIC_BLOCK_K_512_BYTE / args.aDtypeSize : BASIC_BLOCK_SIZE_16;
@@ -746,6 +754,9 @@ bool MatMulV3TilingHelper::IsTransposeNonContiguous(const gert::TilingContext* c
     }
     auto viewShape = inputShape->GetOriginShape();
     int64_t dimNum = viewStride->GetDimNum();
+    if (dimNum <= 0 || viewShape.GetDimNum() != static_cast<size_t>(dimNum)) {
+        return false;
+    }
     StrideIndexPairs strideIndexPairs;
     strideIndexPairs.reserve(dimNum);
     auto lastStride = INT64_MAX;
