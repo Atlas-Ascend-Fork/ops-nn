@@ -17,6 +17,9 @@
  *   - keepdim 对输出 shape 的影响
  *   - ±inf 哨兵：非空归约域放行、空归约域拒绝
  *   - 空 tensor 分类：EMPTY_A / EMPTY_R 均走 tilingKey=2，并用 usedCoreNum/aTotal 区分
+ *   - isSimtPower 路由：p ∈ [256, 2^31) → simt 实例（base=4 / group=5），边界
+ *     含 256 不含 2^31-1 哨兵；区间外（255 / 2^31 / ±inf）走干净实例
+ *   - group 分支：大 R（多块分核）isGroup=1 → key=1，叠 simt → key=5
  *   - 非法输入：负 p、axes 越界、rank>8、动态维、输出 dtype 不一致
  */
 
@@ -122,6 +125,68 @@ TEST_F(LpNormReduceTiling, NegativeInfinityOnNonEmptyAxisSucceeds)
     TilingInfo info;
     ASSERT_TRUE(ExecuteTiling(MakePara({2, 3}, {2}, ge::DT_FLOAT, MakeAttrs(kNegInf, {-1}, false)), info));
     EXPECT_EQ(info.tilingKey, 0U);
+}
+
+// ---------------------------------------------------------------------------
+// isSimtPower 路由（tilingKey bit2）：p ∈ [256, INF_POS_SENTINEL) 走 simt 专用
+// 实例（base→4 / group→5），区间外走干净实例（base→0 / group→1）。
+// 与 kernel 侧 IntegerPowerTile 触发区间、HUGE_FINITE_P_THRESHOLD(2^31) 降级
+// 判定严格一致（arch35/lp_norm_reduce_base.h PreElewiseVf）。
+// ---------------------------------------------------------------------------
+TEST_F(LpNormReduceTiling, SimtPowerRoutesToSimtEntry)
+{
+    TilingInfo info;
+    ASSERT_TRUE(ExecuteTiling(MakePara({2, 3, 4}, {2, 3}, ge::DT_FLOAT, MakeAttrs(512, {-1}, false)), info));
+    EXPECT_EQ(info.tilingKey, 4U);
+}
+
+TEST_F(LpNormReduceTiling, SimtPowerLowerBoundaryIncluded)
+{
+    TilingInfo info;
+    ASSERT_TRUE(ExecuteTiling(MakePara({2, 3, 4}, {2, 3}, ge::DT_FLOAT, MakeAttrs(256, {-1}, false)), info));
+    EXPECT_EQ(info.tilingKey, 4U);
+}
+
+TEST_F(LpNormReduceTiling, SimtPowerBelowLowerBoundaryStaysClean)
+{
+    TilingInfo info;
+    ASSERT_TRUE(ExecuteTiling(MakePara({2, 3, 4}, {2, 3}, ge::DT_FLOAT, MakeAttrs(255, {-1}, false)), info));
+    EXPECT_EQ(info.tilingKey, 0U);
+}
+
+TEST_F(LpNormReduceTiling, SimtPowerUpperBoundaryExcluded)
+{
+    // 2^31-2 = 区间内最大值；再大一步（kPosInf 哨兵 / 2^31）都落回干净实例
+    TilingInfo info;
+    ASSERT_TRUE(ExecuteTiling(MakePara({2, 3, 4}, {2, 3}, ge::DT_FLOAT, MakeAttrs(2147483646LL, {-1}, false)), info));
+    EXPECT_EQ(info.tilingKey, 4U);
+}
+
+TEST_F(LpNormReduceTiling, HugeFinitePAboveSimtRangeStaysClean)
+{
+    // p=2^31（HUGE_FINITE_P_THRESHOLD）：套件 p≥2^31 用例的实际路径——比较分类
+    // 降级，不走 simt 实例
+    TilingInfo info;
+    ASSERT_TRUE(ExecuteTiling(MakePara({2, 3, 4}, {2, 3}, ge::DT_FLOAT, MakeAttrs(2147483648LL, {-1}, false)), info));
+    EXPECT_EQ(info.tilingKey, 0U);
+}
+
+TEST_F(LpNormReduceTiling, GroupLargeRUsesGroupKey)
+{
+    // R=64×224=14336 需多块分核 → isGroup=1（group 分支 key=1，SyncAll 2D 分核）
+    TilingInfo info;
+    ASSERT_TRUE(
+        ExecuteTiling(MakePara({2, 64, 224, 224}, {2, 1, 1, 224}, ge::DT_FLOAT, MakeAttrs(2, {1, 2}, true)), info));
+    EXPECT_EQ(info.tilingKey, 1U);
+}
+
+TEST_F(LpNormReduceTiling, GroupLargeRWithSimtPowerUsesSimtGroupKey)
+{
+    // 同一 group 几何 + p ∈ [256, 2^31) → group+simt 实例（key=5）
+    TilingInfo info;
+    ASSERT_TRUE(
+        ExecuteTiling(MakePara({2, 64, 224, 224}, {2, 1, 1, 224}, ge::DT_FLOAT, MakeAttrs(512, {1, 2}, true)), info));
+    EXPECT_EQ(info.tilingKey, 5U);
 }
 
 TEST_F(LpNormReduceTiling, EmptyAReducesToEmptyOutput)

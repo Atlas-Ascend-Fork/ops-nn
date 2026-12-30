@@ -410,9 +410,12 @@ public:
         // Normalize both very large and very small finite columns. This path already
         // multiplies by invScale unconditionally, so scaling max|x| to one adds no work
         // and prevents centered residual squares from underflowing.
-        AscendC::Maxs(scale, scale, 1.1754943508222875e-38f, tileLength);
+        constexpr F MIN_NORMAL_F32 = 1.1754943508222875e-38f;
+        AscendC::Maxs(scale, scale, MIN_NORMAL_F32, tileLength);
         AscendC::PipeBarrier<PIPE_V>();
         AscendC::Reciprocal(invScale, scale, tileLength);
+        AscendC::PipeBarrier<PIPE_V>();
+        AscendC::Maxs(invScale, invScale, MIN_NORMAL_F32, tileLength); // ← 新增：结果下限钳位
         AscendC::PipeBarrier<PIPE_V>();
         AscendC::Mins(invScale, invScale, InvScaleCap(), tileLength);
         AscendC::PipeBarrier<PIPE_V>();

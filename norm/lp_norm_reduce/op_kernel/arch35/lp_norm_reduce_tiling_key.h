@@ -34,30 +34,40 @@
 // kernel 侧经 ASCENDC_TPL_PRE 预处理导出 @@ 标记供 codegen 实例化）
 // ---------------------------------------------------------------------------
 ASCENDC_TPL_ARGS_DECL(LpNormReduce, ASCENDC_TPL_BOOL_DECL(isGroup, 0, 1), // 0=base/empty, 1=group（A×R 2D 分核）
-                      ASCENDC_TPL_BOOL_DECL(isEmptyTensor, 0, 1) // 0=非空, 1=空 tensor（EMPTY_A/EMPTY_R 共用）
+                      ASCENDC_TPL_BOOL_DECL(isEmptyTensor, 0, 1), // 0=非空, 1=空 tensor（EMPTY_A/EMPTY_R 共用）
+                      ASCENDC_TPL_BOOL_DECL(isSimtPower, 0, 1) // 0=常规实例, 1=simt 幂路径专用实例（bit2）
 );
 
 // ---------------------------------------------------------------------------
-// ASCENDC_TPL_SEL — 实例化组合表（3 组合 × 2 档 dtype = 6 份 binary，见 TilingKey.md）
-// SEL 块顺序（base→empty→group）只影响 codegen 实例化遍历顺序，runtime 永远按
-// tilingKey 位编码值直接选符号。
+// ASCENDC_TPL_SEL — 实例化组合表（5 组合 × dtype 档，见 TilingKey.md）
 //
-// 每条 SEL 携带 ASCENDC_TPL_KERNEL_TYPE_SEL（kernel 任务类型，atvoss reduce 框架
-// reduce_tiling_key_decl.h 同款机制）：group（tilingKey=1）为 SyncAll 硬同步分支，
-// 须 MIX_AIV_1_0（纯 AIV 计算、1:0 任务比——保证 SyncAll 参与核同时驻留，
-// bn3d_training_reduce split-reduce / reduce_mean_variance / atvoss reduce
-// *_GROUP SEL 同款）；base / empty 无核间依赖保持 AIV_ONLY。
+// [variantK] simt 入口级隔离：IntegerPowerTile / GroupPowerTile 仅存在于
+// isSimtPower=1 的实例（key=4/5）；key=0/1/2（host 现网可发的全部 key）为干净
+// 实例——simt VF_CALL 不进其调用图，规避 ccec 2026-12 版 TU 内 simt 实例化
+// 损坏同入口常规 VF 路径的问题（c304 p=1 / L1_074 p=inf VEC_ERROR）。
+// host tiling 配套：pOrder ∈ [256, P_INF_SENTINEL) 时置 bit2 路由到 simt 实例；
+// 未升级的 host 发 0/1/2 → p≥256 走 PreElewiseVfImpl 降级路径（实测无精度/
+// 性能损失：p≥2^31 时降级路径为纯比较分类，与 simt 短路同质）。
+//
+// 每条 SEL 携带 ASCENDC_TPL_KERNEL_TYPE_SEL（kernel 任务类型）：
+// group（含 group+simt）为 SyncAll 硬同步分支，须 MIX_AIV_1_0；
+// base / empty 无核间依赖保持 AIV_ONLY。
 // ---------------------------------------------------------------------------
 ASCENDC_TPL_SEL(
-    // tilingKey=0：base（isGroup=0, isEmptyTensor=0）
+    // tilingKey=0：base 干净实例（isGroup=0, isEmptyTensor=0, isSimtPower=0）
     ASCENDC_TPL_ARGS_SEL(ASCENDC_TPL_KERNEL_TYPE_SEL(ASCENDC_TPL_AIV_ONLY), ASCENDC_TPL_BOOL_SEL(isGroup, 0),
-                         ASCENDC_TPL_BOOL_SEL(isEmptyTensor, 0)),
+                         ASCENDC_TPL_BOOL_SEL(isEmptyTensor, 0), ASCENDC_TPL_BOOL_SEL(isSimtPower, 0)),
     // tilingKey=2：empty（isGroup=0, isEmptyTensor=1；EMPTY_A/EMPTY_R 共用同一 binary）
     ASCENDC_TPL_ARGS_SEL(ASCENDC_TPL_KERNEL_TYPE_SEL(ASCENDC_TPL_AIV_ONLY), ASCENDC_TPL_BOOL_SEL(isGroup, 0),
-                         ASCENDC_TPL_BOOL_SEL(isEmptyTensor, 1)),
-    // tilingKey=1：group（isGroup=1, isEmptyTensor=0）——SyncAll 硬同步 → MIX_AIV_1_0
-    // （isGroup=1 与 isEmptyTensor=1 互斥：(1,1) 无 SEL 块，tilingKey=3 为设计性空位）
+                         ASCENDC_TPL_BOOL_SEL(isEmptyTensor, 1), ASCENDC_TPL_BOOL_SEL(isSimtPower, 0)),
+    // tilingKey=1：group 干净实例（isGroup=1, isEmptyTensor=0）——SyncAll 硬同步 → MIX_AIV_1_0
     ASCENDC_TPL_ARGS_SEL(ASCENDC_TPL_KERNEL_TYPE_SEL(ASCENDC_TPL_MIX_AIV_1_0), ASCENDC_TPL_BOOL_SEL(isGroup, 1),
-                         ASCENDC_TPL_BOOL_SEL(isEmptyTensor, 0)));
+                         ASCENDC_TPL_BOOL_SEL(isEmptyTensor, 0), ASCENDC_TPL_BOOL_SEL(isSimtPower, 0)),
+    // tilingKey=4：base + simt（isGroup=0, isEmptyTensor=0, isSimtPower=1）
+    ASCENDC_TPL_ARGS_SEL(ASCENDC_TPL_KERNEL_TYPE_SEL(ASCENDC_TPL_AIV_ONLY), ASCENDC_TPL_BOOL_SEL(isGroup, 0),
+                         ASCENDC_TPL_BOOL_SEL(isEmptyTensor, 0), ASCENDC_TPL_BOOL_SEL(isSimtPower, 1)),
+    // tilingKey=5：group + simt（isGroup=1, isEmptyTensor=0, isSimtPower=1）→ MIX_AIV_1_0
+    ASCENDC_TPL_ARGS_SEL(ASCENDC_TPL_KERNEL_TYPE_SEL(ASCENDC_TPL_MIX_AIV_1_0), ASCENDC_TPL_BOOL_SEL(isGroup, 1),
+                         ASCENDC_TPL_BOOL_SEL(isEmptyTensor, 0), ASCENDC_TPL_BOOL_SEL(isSimtPower, 1)));
 
 #endif // LP_NORM_REDUCE_TILING_KEY_H_

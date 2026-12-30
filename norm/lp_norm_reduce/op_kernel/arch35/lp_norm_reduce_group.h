@@ -98,11 +98,11 @@ __simd_vf__ inline void ReduceGroupSumVf(__ubuf__ float* dst, __ubuf__ float* sr
 // 不复制粘贴」）。base 的 Init / Process / PostElewise / CopyOut 不被本类调用
 // （模板成员函数按需实例化，不引入死代码）。
 // ===========================================================================
-template <typename DType>
-class LpNormReduceGroupKernel : public LpNormReduceBaseKernel<DType> {
+template <typename DType, bool SimtPower = false>
+class LpNormReduceGroupKernel : public LpNormReduceBaseKernel<DType, SimtPower> {
 public:
     using DT = DType;
-    using Base = LpNormReduceBaseKernel<DT>;
+    using Base = LpNormReduceBaseKernel<DT, SimtPower>;
 
     __aicore__ inline LpNormReduceGroupKernel() : Base() {}
 
@@ -170,9 +170,10 @@ private:
 // ---------------------------------------------------------------------------
 // InitGroup（DESIGN-BRANCH-1.md §5.1）
 // ---------------------------------------------------------------------------
-template <typename DType>
-__aicore__ inline void LpNormReduceGroupKernel<DType>::InitGroup(GM_ADDR x, GM_ADDR y, GM_ADDR workspace,
-                                                                 const LpNormReduceTilingData* td, TPipe* pipe)
+template <typename DType, bool SimtPower>
+__aicore__ inline void LpNormReduceGroupKernel<DType, SimtPower>::InitGroup(GM_ADDR x, GM_ADDR y, GM_ADDR workspace,
+                                                                            const LpNormReduceTilingData* td,
+                                                                            TPipe* pipe)
 {
     td_ = td;
     isTailR_ = (td_->axisNum % AXIS_INTERVAL == 0); // 偶数轴→tail-R，奇数轴→tail-A
@@ -227,8 +228,8 @@ __aicore__ inline void LpNormReduceGroupKernel<DType>::InitGroup(GM_ADDR x, GM_A
 // ---------------------------------------------------------------------------
 // ProcessGroup（DESIGN-BRANCH-1.md §5.3 / Kernel.md §9.8 三段式封装）
 // ---------------------------------------------------------------------------
-template <typename DType>
-__aicore__ inline void LpNormReduceGroupKernel<DType>::ProcessGroup()
+template <typename DType, bool SimtPower>
+__aicore__ inline void LpNormReduceGroupKernel<DType, SimtPower>::ProcessGroup()
 {
     Phase1Process();
     AscendC::SyncAll(); // 全核同步：Phase 1 workspace 写入 → Phase 2 读取的跨核依赖
@@ -241,8 +242,8 @@ __aicore__ inline void LpNormReduceGroupKernel<DType>::ProcessGroup()
 // 持有（§4 划分表，峰值 ≤ kPhysNodes=5）：循环内 Phase A 尾块 PreElewise 时
 // preIn + preRes + preResTail（3）+ 常驻 cacheBuf（1）；收尾 cacheBuf（1）。
 // ---------------------------------------------------------------------------
-template <typename DType>
-__aicore__ inline void LpNormReduceGroupKernel<DType>::Phase1Process()
+template <typename DType, bool SimtPower>
+__aicore__ inline void LpNormReduceGroupKernel<DType, SimtPower>::Phase1Process()
 {
     const int64_t blockIdx = static_cast<int64_t>(GetBlockIdx());
 
@@ -343,8 +344,8 @@ __aicore__ inline void LpNormReduceGroupKernel<DType>::Phase1Process()
 // 持有：循环内 Reduce 时 preRes + preResTail + cacheBuf（3）→ PostElewise 时
 // cacheBuf(根) + outBuf（2），均 ≤ kPhysNodes=5。
 // ---------------------------------------------------------------------------
-template <typename DType>
-__aicore__ inline void LpNormReduceGroupKernel<DType>::Phase2Process()
+template <typename DType, bool SimtPower>
+__aicore__ inline void LpNormReduceGroupKernel<DType, SimtPower>::Phase2Process()
 {
     const int64_t blockIdx = static_cast<int64_t>(GetBlockIdx());
 
@@ -462,9 +463,9 @@ __aicore__ inline void LpNormReduceGroupKernel<DType>::Phase2Process()
 // （每核写不同行 rChunkIdx 互异，无写冲突；All Reduce 场景 aTotal=1 时
 // chunkOutOff 恒 0）。
 // ---------------------------------------------------------------------------
-template <typename DType>
-__aicore__ inline void LpNormReduceGroupKernel<DType>::CopyOutPhase1(int64_t rChunkIdx, int64_t localRootOff,
-                                                                     int64_t chunkOutOff, int64_t aLen)
+template <typename DType, bool SimtPower>
+__aicore__ inline void LpNormReduceGroupKernel<DType, SimtPower>::CopyOutPhase1(int64_t rChunkIdx, int64_t localRootOff,
+                                                                                int64_t chunkOutOff, int64_t aLen)
 {
     // innerAProd = ∏ axisShape[aSplitIdx+2 .. LastA]（真实乘积，kernel 端现算）
     int64_t innerAProd = 1;
@@ -511,8 +512,8 @@ __aicore__ inline void LpNormReduceGroupKernel<DType>::CopyOutPhase1(int64_t rCh
 // gap=0，HW 按 CeilAlign(blockLen, 32B) 自动放置下一块 → UB 行步长恰为 aLenUb）；
 // padParams.isPad = false（行宽对齐由 HW 自动保证，A 方向 pad 不进 reduce 结果）。
 // ---------------------------------------------------------------------------
-template <typename DType>
-__aicore__ inline void LpNormReduceGroupKernel<DType>::CopyInWorkspaceP2(int64_t aOff, int64_t aLen)
+template <typename DType, bool SimtPower>
+__aicore__ inline void LpNormReduceGroupKernel<DType, SimtPower>::CopyInWorkspaceP2(int64_t aOff, int64_t aLen)
 {
     DataCopyExtParams ext;
     ext.blockLen = static_cast<uint32_t>(aLen * static_cast<int64_t>(sizeof(float))); // valid 字节
@@ -533,8 +534,8 @@ __aicore__ inline void LpNormReduceGroupKernel<DType>::CopyInWorkspaceP2(int64_t
 // （cacheCount=1 退化、rootOff=0）。按 padded 整行处理（A 方向 garbage Cast 无害），
 // CopyOut 只拷 valid。
 // ---------------------------------------------------------------------------
-template <typename DType>
-__aicore__ inline void LpNormReduceGroupKernel<DType>::PostElewiseP2(int64_t aLen)
+template <typename DType, bool SimtPower>
+__aicore__ inline void LpNormReduceGroupKernel<DType, SimtPower>::PostElewiseP2(int64_t aLen)
 {
     const uint32_t laneN = static_cast<uint32_t>(Ops::Base::CeilAlign(static_cast<uint32_t>(aLen), UB_BLOCK_F32));
     __ubuf__ float* rootPtr = reinterpret_cast<__ubuf__ float*>(cacheBuf_.template Get<float>().GetPhyAddr());

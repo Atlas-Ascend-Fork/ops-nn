@@ -456,7 +456,7 @@ struct UBAxisDesc {
 // 每 aLoopIdx 一棵独立树，R 循环收尾后一次性 PostElewise + CopyOut。
 // UB 持有 = 5 节点（P_pre=2 + P_pre_ext=1 + cacheBuf=1 + P_post=1，§4 划分表）。
 // ===========================================================================
-template <typename DType>
+template <typename DType, bool SimtPower = false>
 class LpNormReduceBaseKernel {
 public:
     using DT = DType;
@@ -541,8 +541,8 @@ protected:
 // 基础工具：轴定位 / 二分树数学（Kernel.md §9.2，无状态、仅依赖入参）
 // ---------------------------------------------------------------------------
 
-template <typename DType>
-__aicore__ inline int32_t LpNormReduceBaseKernel<DType>::LastAAxis() const
+template <typename DType, bool SimtPower>
+__aicore__ inline int32_t LpNormReduceBaseKernel<DType, SimtPower>::LastAAxis() const
 {
     for (int32_t i = td_->axisNum - 1; i >= 0; --i) {
         if (i % AXIS_INTERVAL == 0) {
@@ -552,8 +552,8 @@ __aicore__ inline int32_t LpNormReduceBaseKernel<DType>::LastAAxis() const
     return 0;
 }
 
-template <typename DType>
-__aicore__ inline int32_t LpNormReduceBaseKernel<DType>::LastRAxis() const
+template <typename DType, bool SimtPower>
+__aicore__ inline int32_t LpNormReduceBaseKernel<DType, SimtPower>::LastRAxis() const
 {
     for (int32_t i = td_->axisNum - 1; i >= 0; --i) {
         if (i % AXIS_INTERVAL == 1) {
@@ -564,8 +564,8 @@ __aicore__ inline int32_t LpNormReduceBaseKernel<DType>::LastRAxis() const
 }
 
 // FindNearestPower2(v)：严格小于 v 的最大 2 幂（v = 0 → 0，v ≤ 2 → 1）
-template <typename DType>
-__aicore__ inline uint64_t LpNormReduceBaseKernel<DType>::FindNearestPower2(uint64_t v) const
+template <typename DType, bool SimtPower>
+__aicore__ inline uint64_t LpNormReduceBaseKernel<DType, SimtPower>::FindNearestPower2(uint64_t v) const
 {
     if (v == 0) {
         return 0;
@@ -579,8 +579,8 @@ __aicore__ inline uint64_t LpNormReduceBaseKernel<DType>::FindNearestPower2(uint
 }
 
 // CalLog2(v)：⌊log2(v)⌋（v ≥ 1）
-template <typename DType>
-__aicore__ inline uint64_t LpNormReduceBaseKernel<DType>::CalLog2(uint64_t v) const
+template <typename DType, bool SimtPower>
+__aicore__ inline uint64_t LpNormReduceBaseKernel<DType, SimtPower>::CalLog2(uint64_t v) const
 {
     uint64_t res = 0;
     while (v > 1) {
@@ -592,15 +592,15 @@ __aicore__ inline uint64_t LpNormReduceBaseKernel<DType>::CalLog2(uint64_t v) co
 
 // GetCacheID(idx)：idx 尾随 1 个数 = count_ones(idx ^ (idx+1)) − 1 → chunk 结果
 // 写入的树层级（序列自洽：低层先写后读、被吸收后才可能被覆写，cacheBuf 不需预清零）
-template <typename DType>
-__aicore__ inline uint16_t LpNormReduceBaseKernel<DType>::GetCacheID(int64_t idx) const
+template <typename DType, bool SimtPower>
+__aicore__ inline uint16_t LpNormReduceBaseKernel<DType, SimtPower>::GetCacheID(int64_t idx) const
 {
     const uint64_t v = static_cast<uint64_t>(idx);
     return static_cast<uint16_t>(AscendC::ScalarGetCountOfValue<1>(v ^ (v + 1)) - 1);
 }
 
-template <typename DType>
-__aicore__ inline int64_t LpNormReduceBaseKernel<DType>::RLenOfChunk(int64_t rChunkIdx) const
+template <typename DType, bool SimtPower>
+__aicore__ inline int64_t LpNormReduceBaseKernel<DType, SimtPower>::RLenOfChunk(int64_t rChunkIdx) const
 {
     const int64_t rAxisSize = td_->axisShape[td_->rSplitIdx];
     const int64_t start = rChunkIdx * td_->rUbFactor;
@@ -611,9 +611,9 @@ __aicore__ inline int64_t LpNormReduceBaseKernel<DType>::RLenOfChunk(int64_t rCh
 // Init（DESIGN-BRANCH-0.md §5.1）
 // ---------------------------------------------------------------------------
 
-template <typename DType>
-__aicore__ inline void LpNormReduceBaseKernel<DType>::Init(GM_ADDR x, GM_ADDR y, const LpNormReduceTilingData* td,
-                                                           TPipe* pipe)
+template <typename DType, bool SimtPower>
+__aicore__ inline void LpNormReduceBaseKernel<DType, SimtPower>::Init(GM_ADDR x, GM_ADDR y,
+                                                                      const LpNormReduceTilingData* td, TPipe* pipe)
 {
     td_ = td;
     isTailR_ = (td_->axisNum % AXIS_INTERVAL == 0); // 偶数轴→tail-R，奇数轴→tail-A
@@ -661,8 +661,9 @@ __aicore__ inline void LpNormReduceBaseKernel<DType>::Init(GM_ADDR x, GM_ADDR y,
 
 // blockIdx → [aLoopStart, aLoopEnd)：前 aBigCoreCnt 核处理 aBigCoreLoopCnt 个
 // aLoop、其余核 aSmallCoreLoopCnt 个（最大负载差 ≤ 1，迭代-核映射固定 → bitwise 可复现）
-template <typename DType>
-__aicore__ inline void LpNormReduceBaseKernel<DType>::UnravelBlockLoop(int64_t& aLoopStart, int64_t& aLoopEnd)
+template <typename DType, bool SimtPower>
+__aicore__ inline void LpNormReduceBaseKernel<DType, SimtPower>::UnravelBlockLoop(int64_t& aLoopStart,
+                                                                                  int64_t& aLoopEnd)
 {
     const int64_t blockIdx = static_cast<int64_t>(GetBlockIdx());
     if (blockIdx < static_cast<int64_t>(td_->aBigCoreCnt)) {
@@ -676,9 +677,9 @@ __aicore__ inline void LpNormReduceBaseKernel<DType>::UnravelBlockLoop(int64_t& 
 }
 
 // aLoopIdx → (外层 A 轴索引 aIdx[], aSplitChunkIdx)：row-major、chunk 在最内
-template <typename DType>
-__aicore__ inline void LpNormReduceBaseKernel<DType>::UnravelALoop(int64_t aLoopIdx, int64_t aIdx[],
-                                                                   int64_t& aSplitChunkIdx)
+template <typename DType, bool SimtPower>
+__aicore__ inline void LpNormReduceBaseKernel<DType, SimtPower>::UnravelALoop(int64_t aLoopIdx, int64_t aIdx[],
+                                                                              int64_t& aSplitChunkIdx)
 {
     int64_t aLoopRem = aLoopIdx;
     aSplitChunkIdx = aLoopRem % td_->aSplitChunkCnt;
@@ -691,9 +692,9 @@ __aicore__ inline void LpNormReduceBaseKernel<DType>::UnravelALoop(int64_t aLoop
 
 // rIdx → (外层 R 轴索引, chunk 序号, valid 长度)，返回 R 侧 GM 偏移（元素）：
 //   Σ_{k_R < rSplitIdx} rOuterIdx[k_R]×axisStride[k_R] + rChunkIdx×rUbFactor×axisStride[rSplitIdx]
-template <typename DType>
-__aicore__ inline int64_t LpNormReduceBaseKernel<DType>::UnravelRLoop(int64_t rIdx, int64_t rOuterIdx[],
-                                                                      int64_t& rChunkIdx, int64_t& rLen)
+template <typename DType, bool SimtPower>
+__aicore__ inline int64_t LpNormReduceBaseKernel<DType, SimtPower>::UnravelRLoop(int64_t rIdx, int64_t rOuterIdx[],
+                                                                                 int64_t& rChunkIdx, int64_t& rLen)
 {
     rChunkIdx = rIdx % rSplitChunkCnt_;
     int64_t rLoopRem = rIdx / rSplitChunkCnt_;
@@ -710,8 +711,8 @@ __aicore__ inline int64_t LpNormReduceBaseKernel<DType>::UnravelRLoop(int64_t rI
 // ---------------------------------------------------------------------------
 // Process（DESIGN-BRANCH-0.md §5.3）—— aLoop 外层 × rIdx 内层（二分缓存树）
 // ---------------------------------------------------------------------------
-template <typename DType>
-__aicore__ inline void LpNormReduceBaseKernel<DType>::Process()
+template <typename DType, bool SimtPower>
+__aicore__ inline void LpNormReduceBaseKernel<DType, SimtPower>::Process()
 {
     const int64_t blockIdx = static_cast<int64_t>(GetBlockIdx());
     if (blockIdx >= static_cast<int64_t>(td_->usedCoreNum)) {
@@ -811,9 +812,10 @@ __simd_vf__ inline void UnpackNarrowAbs(__ubuf__ float* src, __ubuf__ float* dst
     }
 }
 
-template <typename DType>
-__aicore__ inline void LpNormReduceBaseKernel<DType>::ProcessOneRChunk(int64_t outerGmOff, int64_t aLen, int64_t rIdx,
-                                                                       __ubuf__ float* dst, bool firstChunkOfCore)
+template <typename DType, bool SimtPower>
+__aicore__ inline void LpNormReduceBaseKernel<DType, SimtPower>::ProcessOneRChunk(int64_t outerGmOff, int64_t aLen,
+                                                                                  int64_t rIdx, __ubuf__ float* dst,
+                                                                                  bool firstChunkOfCore)
 {
     int64_t rOuterIdx[MAX_PATTERN_RANK] = {0};
     int64_t rChunkIdx = 0;
@@ -834,7 +836,9 @@ __aicore__ inline void LpNormReduceBaseKernel<DType>::ProcessOneRChunk(int64_t o
     }
     SetFlag<HardEvent::MTE2_V>(evMTE2toV_);
     WaitFlag<HardEvent::MTE2_V>(evMTE2toV_);
-    if constexpr (std::is_same_v<DT, float>) {
+    // [variantK] simt 入口级隔离：仅 isSimtPower 实例化（tilingKey bit2）编译此块，
+    // 干净实例（bit2=0）不实例化 VF_CALL——Dec ccec 的入口级损坏 thus 不触发
+    if constexpr (SimtPower && std::is_same_v<DT, float>) {
         const bool fullPower = td_->pOrder >= 256 && td_->pOrder < P_INF_SENTINEL && rLen == td_->rUbFactor &&
                                td_->rUbFactorAlign == rLen && td_->rSplitIdx == 1;
         const bool denseAR = td_->axisNum == 2 && td_->aUbFactor == 1 && rLen % POWER_THREADS == 0;
@@ -873,8 +877,9 @@ __aicore__ inline void LpNormReduceBaseKernel<DType>::ProcessOneRChunk(int64_t o
 // CopyIn（DESIGN-BRANCH-0.md §5.2）—— BuildUBAxes + DoCopyInTile
 // ---------------------------------------------------------------------------
 
-template <typename DType>
-__aicore__ inline int32_t LpNormReduceBaseKernel<DType>::BuildUBAxes(int64_t aLen, int64_t rLen, UBAxisDesc out[])
+template <typename DType, bool SimtPower>
+__aicore__ inline int32_t LpNormReduceBaseKernel<DType, SimtPower>::BuildUBAxes(int64_t aLen, int64_t rLen,
+                                                                                UBAxisDesc out[])
 {
     int32_t k = 0;
     const int32_t lastA = LastAAxis();
@@ -972,9 +977,10 @@ __aicore__ inline int32_t LpNormReduceBaseKernel<DType>::BuildUBAxes(int64_t aLe
     return k;
 }
 
-template <typename DType>
-__aicore__ inline void LpNormReduceBaseKernel<DType>::DoCopyInTile(int64_t baseGmOff, int64_t aLen, int64_t rLen,
-                                                                   const LocalTensor<DT>& preIn)
+template <typename DType, bool SimtPower>
+__aicore__ inline void LpNormReduceBaseKernel<DType, SimtPower>::DoCopyInTile(int64_t baseGmOff, int64_t aLen,
+                                                                              int64_t rLen,
+                                                                              const LocalTensor<DT>& preIn)
 {
     UBAxisDesc ubAxes[MAX_PATTERN_RANK];
     const int32_t axisCnt = BuildUBAxes(aLen, rLen, ubAxes);
@@ -1070,8 +1076,8 @@ __aicore__ inline void LpNormReduceBaseKernel<DType>::DoCopyInTile(int64_t baseG
 // ---------------------------------------------------------------------------
 
 // §9.1 PreElewise wrapper：padded 整 tile 覆盖
-template <typename DType>
-__aicore__ inline void LpNormReduceBaseKernel<DType>::PreElewiseVf(__ubuf__ DT* src, __ubuf__ float* dst)
+template <typename DType, bool SimtPower>
+__aicore__ inline void LpNormReduceBaseKernel<DType, SimtPower>::PreElewiseVf(__ubuf__ DT* src, __ubuf__ float* dst)
 {
     const uint32_t totalElems = static_cast<uint32_t>(td_->aUbFactor * td_->innerAProdAlign * td_->rUbFactorAlign *
                                                       td_->innerRProdAlign);
@@ -1085,10 +1091,14 @@ __aicore__ inline void LpNormReduceBaseKernel<DType>::PreElewiseVf(__ubuf__ DT* 
         asc_vf_call<PreElewiseVfImpl<DT, false, false, false, true>>(src, dst, totalElems, repeatTime, td_->pOrder);
         return;
     }
-    if (td_->pOrder >= 256 && td_->pOrder < P_INF_SENTINEL) {
-        asc_vf_call<IntegerPowerTile<DT>>(dim3(POWER_THREADS), src, dst, totalElems, static_cast<uint32_t>(td_->pOrder),
-                                          td_->powerLower, td_->powerSafe, td_->powerUpper);
-        return;
+    // [variantK] simt 入口级隔离：IntegerPowerTile 仅在 isSimtPower 实例化中编译
+    if constexpr (SimtPower) {
+        if (td_->pOrder >= 256 && td_->pOrder < P_INF_SENTINEL) {
+            asc_vf_call<IntegerPowerTile<DT>>(dim3(POWER_THREADS), src, dst, totalElems,
+                                              static_cast<uint32_t>(td_->pOrder), td_->powerLower, td_->powerSafe,
+                                              td_->powerUpper);
+            return;
+        }
     }
     if (td_->pOrder >= HUGE_FINITE_P_THRESHOLD) {
         asc_vf_call<PreElewiseVfImpl<DT, true>>(src, dst, totalElems, repeatTime, td_->pOrder);
@@ -1104,8 +1114,9 @@ __aicore__ inline void LpNormReduceBaseKernel<DType>::PreElewiseVf(__ubuf__ DT* 
 }
 
 // §9.3 ClearChunkExtensionVf wrapper：调用前调用方已保证 rLen < rUbFactor
-template <typename DType>
-__aicore__ inline void LpNormReduceBaseKernel<DType>::ClearChunkExtensionVf(__ubuf__ float* base, int64_t rLen)
+template <typename DType, bool SimtPower>
+__aicore__ inline void LpNormReduceBaseKernel<DType, SimtPower>::ClearChunkExtensionVf(__ubuf__ float* base,
+                                                                                       int64_t rLen)
 {
     if (rLen >= td_->rUbFactor) {
         return;
@@ -1140,8 +1151,9 @@ __aicore__ inline void LpNormReduceBaseKernel<DType>::ClearChunkExtensionVf(__ub
 }
 
 // §9.3 ClearInnerBurstTailPadVf wrapper（tail-R 路径；burst 尾轴对齐则无 BurstPad 直接返回）
-template <typename DType>
-__aicore__ inline void LpNormReduceBaseKernel<DType>::ClearInnerBurstTailPadVf(__ubuf__ float* base, int64_t rLen)
+template <typename DType, bool SimtPower>
+__aicore__ inline void LpNormReduceBaseKernel<DType, SimtPower>::ClearInnerBurstTailPadVf(__ubuf__ float* base,
+                                                                                          int64_t rLen)
 {
     const uint32_t bsInput = UB_BLOCK_BYTES / static_cast<uint32_t>(sizeof(DT));
     const int32_t lastR = LastRAxis();
@@ -1172,8 +1184,9 @@ __aicore__ inline void LpNormReduceBaseKernel<DType>::ClearInnerBurstTailPadVf(_
 }
 
 // §9.3 MergeTmpBufVf wrapper
-template <typename DType>
-__aicore__ inline void LpNormReduceBaseKernel<DType>::MergeTmpBufVf(__ubuf__ float* mainBuf, __ubuf__ float* tailBuf)
+template <typename DType, bool SimtPower>
+__aicore__ inline void LpNormReduceBaseKernel<DType, SimtPower>::MergeTmpBufVf(__ubuf__ float* mainBuf,
+                                                                               __ubuf__ float* tailBuf)
 {
     const uint32_t totalElems = static_cast<uint32_t>(td_->aUbFactor * td_->innerAProdAlign * td_->rUbFactorAlign *
                                                       td_->innerRProdAlign);
@@ -1183,8 +1196,8 @@ __aicore__ inline void LpNormReduceBaseKernel<DType>::MergeTmpBufVf(__ubuf__ flo
 }
 
 // §9.2 DoCachingVf wrapper：laneN / levelStride / levelOff 从 TilingData 现算
-template <typename DType>
-__aicore__ inline void LpNormReduceBaseKernel<DType>::DoCachingVf(uint16_t cacheID)
+template <typename DType, bool SimtPower>
+__aicore__ inline void LpNormReduceBaseKernel<DType, SimtPower>::DoCachingVf(uint16_t cacheID)
 {
     const uint32_t laneN = static_cast<uint32_t>(td_->aUbFactor * td_->innerAProdAlign);
     const uint32_t levelStride = Ops::Base::CeilAlign(laneN, UB_BLOCK_F32);
@@ -1201,8 +1214,8 @@ __aicore__ inline void LpNormReduceBaseKernel<DType>::DoCachingVf(uint16_t cache
 // （随后 DoCachingVf(cacheID) 就地吸收低层），sharedTmpBuffer = preReduceResultTail
 // （Phase A 主尾配对完成后即空闲，复用不增加 UB 开销），isReuseSource 恒 true
 // （Reduce 后不再读 preReduceResult，下一 rIdx 由 CopyIn + PreElewise 整块覆写）。
-template <typename DType>
-__aicore__ inline void LpNormReduceBaseKernel<DType>::ReduceChunk(uint16_t cacheID)
+template <typename DType, bool SimtPower>
+__aicore__ inline void LpNormReduceBaseKernel<DType, SimtPower>::ReduceChunk(uint16_t cacheID)
 {
     const uint32_t laneA = static_cast<uint32_t>(td_->aUbFactor * td_->innerAProdAlign);
     const uint32_t levelStride = Ops::Base::CeilAlign(laneA, UB_BLOCK_F32);
@@ -1247,8 +1260,8 @@ __aicore__ inline void LpNormReduceBaseKernel<DType>::ReduceChunk(uint16_t cache
 // ---------------------------------------------------------------------------
 // §9.6 PostElewise wrapper（不含同步——V_MTE3 对由 Process 按 §5.5 插入）
 // ---------------------------------------------------------------------------
-template <typename DType>
-__aicore__ inline void LpNormReduceBaseKernel<DType>::PostElewise()
+template <typename DType, bool SimtPower>
+__aicore__ inline void LpNormReduceBaseKernel<DType, SimtPower>::PostElewise()
 {
     const uint32_t laneN = static_cast<uint32_t>(td_->aUbFactor * td_->innerAProdAlign);
     const uint32_t levelStride = Ops::Base::CeilAlign(laneN, UB_BLOCK_F32);
@@ -1266,8 +1279,8 @@ __aicore__ inline void LpNormReduceBaseKernel<DType>::PostElewise()
 // CopyOut（DESIGN-BRANCH-0.md §5.4）—— 三路径决策 + 单次 DataCopyPad（UB→GM）
 // ---------------------------------------------------------------------------
 
-template <typename DType>
-__aicore__ inline void LpNormReduceBaseKernel<DType>::CopyOut(int64_t outerOutOff, int64_t aLen)
+template <typename DType, bool SimtPower>
+__aicore__ inline void LpNormReduceBaseKernel<DType, SimtPower>::CopyOut(int64_t outerOutOff, int64_t aLen)
 {
     auto outLocal = outBuf_.Get<DT>();
 

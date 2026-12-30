@@ -71,7 +71,13 @@
 //   tilingKey=2：empty （isGroup=false, isEmptyTensor=true）
 //   （(1,1) 互斥不实例化，tilingKey=3 为设计性空位）
 // ===========================================================================
-template <bool isGroup, bool isEmptyTensor>
+// Template parameters（与 TilingKey 字段一一对应、顺序一致）:
+//   isGroup       —— tilingKey bit0：1 = group 分支（A×R 2D 分核 + 二次归约）
+//   isEmptyTensor —— tilingKey bit1：1 = empty 分支（EMPTY_A / EMPTY_R 共用）
+//   isSimtPower   —— tilingKey bit2：1 = simt 幂路径专用实例（IntegerPowerTile /
+//                    GroupPowerTile 仅在此实例编译；规避 ccec 2026-12 版
+//                    simt VF_CALL 实例化对同入口常规 VF 路径的损坏）
+template <bool isGroup, bool isEmptyTensor, bool isSimtPower>
 __global__ __aicore__ void lp_norm_reduce(GM_ADDR x, GM_ADDR y, GM_ADDR workspace, GM_ADDR tiling)
 {
     // REGISTER_NONE_TILING: 手动经 GET_TILING_DATA_WITH_STRUCT 读取 tiling
@@ -114,7 +120,7 @@ __global__ __aicore__ void lp_norm_reduce(GM_ADDR x, GM_ADDR y, GM_ADDR workspac
         // 独立用户区」；bn3d_training_reduce / gn_training_reduce 同款）——直绑
         // 原始地址会踩 SyncAll 信箱。
         GM_ADDR userWorkspace = AscendC::GetUserWorkspace(workspace);
-        NsLpNormReduce::LpNormReduceGroupKernel<DTYPE_X> op;
+        NsLpNormReduce::LpNormReduceGroupKernel<DTYPE_X, isSimtPower> op;
         op.InitGroup(x, y, userWorkspace, &tilingData, &pipe);
         op.ProcessGroup();
     } else {
@@ -123,7 +129,7 @@ __global__ __aicore__ void lp_norm_reduce(GM_ADDR x, GM_ADDR y, GM_ADDR workspac
         // PostElewise → CopyOut，据 design/Kernel.md §9 + DESIGN-BRANCH-0.md §3–§5）
         KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_AIV_ONLY);
         GET_TILING_DATA_WITH_STRUCT(LpNormReduceTilingData, tilingData, tiling);
-        NsLpNormReduce::LpNormReduceBaseKernel<DTYPE_X> op;
+        NsLpNormReduce::LpNormReduceBaseKernel<DTYPE_X, isSimtPower> op;
         op.Init(x, y, &tilingData, &pipe);
         op.Process();
     }

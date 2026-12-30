@@ -27,7 +27,8 @@
 //   - TilingData 写 docs/LpNormReduce/design/TilingData.md 约定的
 //     LpNormReduceTilingData（base/group 共用）与 LpNormReduceEmptyTilingData（empty 独立）。
 //   - tilingKey 经 GET_TPL_TILING_KEY 位编码（arch35/lp_norm_reduce_tiling_key.h：
-//     isGroup 占 bit0、isEmptyTensor 占 bit1）：base=0 / group=1 / empty=2；
+//     isGroup 占 bit0、isEmptyTensor 占 bit1、isSimtPower 占 bit2）：
+//     base=0 / group=1 / empty=2 / base+simt=4 / group+simt=5；
 //     判定顺序与 BranchRoute.md「分支优先级与互斥」一致。
 //   - TilingPrepareForLpNormReduce 与 IMPL_OP_OPTILING(LpNormReduce)
 //     .Tiling(...).TilingParse<LpNormReduceCompileInfo>(...) 注册链原样保留
@@ -35,7 +36,7 @@
 //
 //   事实源：spec.yaml（公式 / dtype / determinism）、REQUIREMENTS.md（canndev 原生
 //   约束：p=±inf 哨兵不得对空维度归约）、TilingData.md（字段集）、TilingKey.md
-//   （tilingKey 集 {0,1,2} 与位编码）、BranchRoute.md（路由判定与优先级）、
+//   （tilingKey 集 {0,1,2,4,5} 与位编码）、BranchRoute.md（路由判定与优先级）、
 //   InferShapeDtype.md（axes / keepdim 语义）。
 //
 // =============================================================================
@@ -1042,7 +1043,6 @@ static void ComputeEmptyRTiling(LpNormReduceCtx& ctx)
     ctx.postBufSize = Ops::Base::CeilAlign(outRaw, ctx.blockSize);
     ctx.preBufSize = 0;
 }
-
 // 填充 LpNormReduceEmptyTilingData：memset 清零后，EMPTY_A 全零直接返回（kernel 全核
 // 早退）；EMPTY_R 填输出切分 7 字段（usedCoreNum / aTotal / aUbFactor / 大小核三参 /
 // postBufSize）。
@@ -1088,9 +1088,12 @@ static ge::graphStatus HandleEmptyTensor(gert::TilingContext* context, LpNormRed
                 OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "FillEmptyTilingData failed; see the preceding error"),
                 return ge::GRAPH_FAILED);
 
-    const uint64_t tilingKey = GET_TPL_TILING_KEY(static_cast<uint64_t>(0U), static_cast<uint64_t>(1U));
+    // isSimtPower 恒 0：empty 模板无幂路径，不实例化 simt
+    const uint64_t tilingKey = GET_TPL_TILING_KEY(static_cast<uint64_t>(0U), static_cast<uint64_t>(1U),
+                                                  static_cast<uint64_t>(0U));
     context->SetTilingKey(tilingKey);
-    OP_LOGI(context, "SetTilingKey: isGroup=0 isEmptyTensor=1 tilingKey=%lu", static_cast<unsigned long>(tilingKey));
+    OP_LOGI(context, "SetTilingKey: isGroup=0 isEmptyTensor=1 isSimtPower=0 tilingKey=%lu",
+            static_cast<unsigned long>(tilingKey));
     context->SetBlockDim(static_cast<uint32_t>(std::max(ctx.usedCoreNum, 1)));
 
     OP_CHECK_IF(SetWorkspaceSize(context, ctx) != ge::GRAPH_SUCCESS, , return ge::GRAPH_FAILED);
@@ -1337,13 +1340,20 @@ static ge::graphStatus TilingFuncLpNormReduce(gert::TilingContext* context)
 
     OP_CHECK_IF(FillAndLogTilingData(context, ctx) != ge::GRAPH_SUCCESS, , return ge::GRAPH_FAILED);
 
-    // TilingKey 按 ASCENDC_TPL 双 bool 位编码（TilingKey.md）：isGroup 占 bit0、
-    // isEmptyTensor 占 bit1 → base=0、group=1、empty=2；(1,1) 互斥为设计性空位
+    // TilingKey 按 ASCENDC_TPL 三 bool 位编码（TilingKey.md）：isGroup 占 bit0、
+    // isEmptyTensor 占 bit1、isSimtPower 占 bit2 → base=0、group=1、empty=2、
+    // base+simt=4、group+simt=5；(1,1) 互斥为设计性空位。
+    // isSimtPower：pOrder ∈ [256, INF_POS_SENTINEL) 时路由到 simt 幂路径专用
+    // 实例（IntegerPowerTile / GroupPowerTile 仅在该实例编译）——simt VF_CALL
+    // 不进常规实例的调用图，规避 ccec 2026-12 版 simt VF_CALL 实例化损坏同
+    // 入口常规 VF 路径的问题（case00304 p=1 / L1_074 p=inf VEC_ERROR）。
+    const bool isSimtPower = ctx.pOrder >= 256 && ctx.pOrder < INF_POS_SENTINEL;
     const uint64_t tilingKey = GET_TPL_TILING_KEY(static_cast<uint64_t>(ctx.isGroup ? 1U : 0U),
-                                                  static_cast<uint64_t>(0U));
+                                                  static_cast<uint64_t>(0U),
+                                                  static_cast<uint64_t>(isSimtPower ? 1U : 0U));
     context->SetTilingKey(tilingKey);
-    OP_LOGI(context, "SetTilingKey: isGroup=%d isEmptyTensor=0 tilingKey=%lu", static_cast<int>(ctx.isGroup),
-            static_cast<unsigned long>(tilingKey));
+    OP_LOGI(context, "SetTilingKey: isGroup=%d isEmptyTensor=0 isSimtPower=%d tilingKey=%lu",
+            static_cast<int>(ctx.isGroup), static_cast<int>(isSimtPower), static_cast<unsigned long>(tilingKey));
     context->SetBlockDim(static_cast<uint32_t>(std::max(ctx.usedCoreNum, 1)));
 
     OP_CHECK_IF(SetWorkspaceSize(context, ctx) != ge::GRAPH_SUCCESS, , return ge::GRAPH_FAILED);
