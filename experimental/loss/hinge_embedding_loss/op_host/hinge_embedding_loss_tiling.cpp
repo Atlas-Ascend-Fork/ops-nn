@@ -15,6 +15,7 @@
 #include "register/op_def_registry.h"
 #include "../op_kernel/hinge_embedding_loss_tiling_data.h"
 #include "../op_kernel/hinge_embedding_loss_tiling_key.h"
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -26,6 +27,8 @@ constexpr uint64_t kDoubleBufferDepth = 2;
 constexpr uint64_t kResultFloatBufferCount = 1;
 constexpr uint64_t kUpcastFloatBufferCount = 2; // input and target for FLOAT16/BFLOAT16
 constexpr uint32_t kReductionWorkspaceFloatsPerCore = 8;
+constexpr uint64_t kReduceFloatsPerRepeat = 64;
+constexpr uint64_t kReduceWorkBytesPerRepeat = 8 * sizeof(float);
 constexpr size_t kSystemWorkspaceBytes = 16 * 1024 * 1024;
 
 enum class ReductionMode : uint32_t {
@@ -35,6 +38,26 @@ enum class ReductionMode : uint32_t {
 };
 
 uint64_t CeilDiv(uint64_t value, uint64_t divisor) { return (value + divisor - 1) / divisor; }
+
+uint64_t CalcReduceWorkBytes(uint64_t count)
+{
+    const uint64_t repeats = count == 0 ? 1 : CeilDiv(count, kReduceFloatsPerRepeat);
+    return repeats * kReduceWorkBytesPerRepeat;
+}
+
+uint64_t FitTileElements(uint64_t ubBytes, uint64_t fixedScratchBytes, uint64_t bytesPerElem, uint64_t alignElems,
+                         bool needsReduction, uint64_t mergeWorkBytes)
+{
+    uint64_t tileElements = ((ubBytes - fixedScratchBytes) / bytesPerElem / alignElems) * alignElems;
+    while (needsReduction && tileElements >= alignElems) {
+        const uint64_t workBytes = std::max(CalcReduceWorkBytes(tileElements), mergeWorkBytes);
+        if (fixedScratchBytes + workBytes + tileElements * bytesPerElem <= ubBytes) {
+            break;
+        }
+        tileElements -= alignElems;
+    }
+    return tileElements;
+}
 
 bool FitsUint32(uint64_t value) { return value <= std::numeric_limits<uint32_t>::max(); }
 
@@ -129,13 +152,18 @@ static ge::graphStatus HingeEmbeddingLossTiling(gert::TilingContext* context)
                                             floatCalculationBuffers * sizeof(float);
     const bool needsReduction = reduction != ReductionMode::NONE;
     const uint64_t partialSumBufferBytes = kReductionWorkspaceFloatsPerCore * sizeof(float);
+    const uint64_t reduceOutBufferBytes = kReduceWorkBytesPerRepeat;
     const uint64_t allCorePartialDownloadBytes = availableVectorCoreCount * kReductionWorkspaceFloatsPerCore *
                                                  sizeof(float);
-    const uint64_t reductionScratchBytes = needsReduction ? partialSumBufferBytes + allCorePartialDownloadBytes : 0;
-    OP_CHECK_IF(unifiedBufferBytes <= reductionScratchBytes, OP_LOGE(context, "UB is too small"),
-                return ge::GRAPH_FAILED);
-    const uint64_t unalignedTileElements = (unifiedBufferBytes - reductionScratchBytes) / bytesPerLogicalElement;
-    const uint64_t tileElements = (unalignedTileElements / elementsPerUbBlock) * elementsPerUbBlock;
+    const uint64_t mergeWorkBytes = CalcReduceWorkBytes(availableVectorCoreCount * kReductionWorkspaceFloatsPerCore);
+    const uint64_t fixedReductionScratchBytes = needsReduction ? partialSumBufferBytes + reduceOutBufferBytes +
+                                                                     allCorePartialDownloadBytes :
+                                                                 0;
+    OP_CHECK_IF(unifiedBufferBytes <= fixedReductionScratchBytes + (needsReduction ? mergeWorkBytes : 0),
+                OP_LOGE(context, "UB is too small"), return ge::GRAPH_FAILED);
+    const uint64_t tileElements = FitTileElements(unifiedBufferBytes, fixedReductionScratchBytes,
+                                                  bytesPerLogicalElement, elementsPerUbBlock, needsReduction,
+                                                  mergeWorkBytes);
     OP_CHECK_IF(tileElements == 0 || !FitsUint32(tileElements), OP_LOGE(context, "invalid tile size"),
                 return ge::GRAPH_FAILED);
     const uint64_t usedCoreCount = totalElements == 0 ?

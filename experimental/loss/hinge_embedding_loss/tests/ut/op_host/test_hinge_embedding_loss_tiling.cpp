@@ -149,6 +149,14 @@ TEST_P(HingeEmbeddingLossTilingTest, Contract)
     EXPECT_EQ(data->blockNum, blocks);
     const uint32_t elementSizeBytes = param.inputDtype == ge::DT_FLOAT ? 4 : 2;
     EXPECT_EQ(static_cast<uint64_t>(data->tileDataNum) * elementSizeBytes % 32, 0);
+    if (param.reduction != "none") {
+        const uint64_t floatBufs = param.inputDtype == ge::DT_FLOAT ? 1 : 3;
+        const uint64_t tileBytes = static_cast<uint64_t>(data->tileDataNum) * (6 * elementSizeBytes + floatBufs * 4);
+        const uint64_t tileWork = ((static_cast<uint64_t>(data->tileDataNum) + 63) / 64) * 32;
+        const uint64_t mergeWork = ((blocks * 8 + 63) / 64) * 32;
+        const uint64_t totalUb = tileBytes + 32 + 32 + blocks * 32 + std::max(tileWork, mergeWork);
+        EXPECT_LE(totalUb, param.ub);
+    }
     EXPECT_FLOAT_EQ(data->margin, param.margin);
     EXPECT_EQ(static_cast<uint64_t>(data->tailBlockNum) * data->bigCoreDataNum +
                   (blocks - data->tailBlockNum) * data->smallCoreDataNum,

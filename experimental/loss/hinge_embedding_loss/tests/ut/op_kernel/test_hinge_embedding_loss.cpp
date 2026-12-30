@@ -252,4 +252,15 @@ TEST(HingeEmbeddingLossKernel, FloatMeanUnevenMultiCoreMultipleTiles)
     }
     RunCase<float, 2>(input, target, 1.0f, 4, 32);
 }
+
+TEST(HingeEmbeddingLossKernel, FloatSumMultiRepeatTileAndMultiCoreReduce)
+{
+    std::vector<float> input(1300);
+    std::vector<float> target(1300);
+    for (size_t i = 0; i < input.size(); ++i) {
+        input[i] = static_cast<float>(static_cast<int>(i % 19) - 9) * 0.125f;
+        target[i] = i % 3 == 0 ? -1.0f : 1.0f;
+    }
+    RunCase<float, 1>(input, target, 1.5f, 10, 128);
+}
 } // namespace

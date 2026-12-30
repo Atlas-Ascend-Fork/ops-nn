@@ -18,6 +18,14 @@
 namespace NsHingeEmbeddingLoss {
 using namespace AscendC;
 constexpr uint32_t kBufferNum = 2;
+constexpr uint32_t kReduceFloatsPerRepeat = 64;
+constexpr uint32_t kReduceWorkFloatsPerRepeat = 8;
+
+__aicore__ inline uint32_t CalcReduceWorkFloats(uint32_t count)
+{
+    const uint32_t repeats = count == 0 ? 1 : (count + kReduceFloatsPerRepeat - 1) / kReduceFloatsPerRepeat;
+    return repeats * kReduceWorkFloatsPerRepeat;
+}
 
 template <typename T, uint32_t reductionMode>
 class KernelHingeEmbeddingLoss {
@@ -64,6 +72,11 @@ public:
         pipe_.InitBuffer(negativeBuf_, tileDataNum_ * sizeof(float));
         if constexpr (kNeedsReduction) {
             pipe_.InitBuffer(partialBuf_, workspaceFloatsPerCore_ * sizeof(float));
+            pipe_.InitBuffer(reduceOutBuf_, kReduceWorkFloatsPerRepeat * sizeof(float));
+            const uint32_t tileWorkFloats = CalcReduceWorkFloats(tileDataNum_);
+            const uint32_t mergeWorkFloats = CalcReduceWorkFloats(blockNum_ * workspaceFloatsPerCore_);
+            const uint32_t reduceWorkFloats = tileWorkFloats > mergeWorkFloats ? tileWorkFloats : mergeWorkFloats;
+            pipe_.InitBuffer(reduceWorkBuf_, reduceWorkFloats * sizeof(float));
             pipe_.InitBuffer(downloadQueue_, 1, blockNum_ * workspaceFloatsPerCore_ * sizeof(float));
         }
         if constexpr (kUpcast) {
@@ -132,9 +145,12 @@ private:
             }
             lossQueue_.EnQue(output);
         } else {
-            ReduceSum<float>(result, result, result, count);
+            LocalTensor<float> reduceOut = reduceOutBuf_.Get<float>();
+            LocalTensor<float> reduceWork = reduceWorkBuf_.Get<float>();
+            ReduceSum<float>(reduceOut, result, reduceWork, count);
             PipeBarrier<PIPE_V>();
-            Add(partial, partial, result, 1);
+            Add(partial, partial, reduceOut, 1);
+            PipeBarrier<PIPE_V>();
         }
         inputQueue_.FreeTensor(input);
         targetQueue_.FreeTensor(target);
@@ -197,9 +213,15 @@ private:
             WriteReduction(partial);
             return;
         }
-        PipeBarrier<PIPE_ALL>();
+        const TEventID vToMte3 = pipe_.AllocEventID<HardEvent::V_MTE3>();
+        SetFlag<HardEvent::V_MTE3>(vToMte3);
+        WaitFlag<HardEvent::V_MTE3>(vToMte3);
+        pipe_.ReleaseEventID<HardEvent::V_MTE3>(vToMte3);
         DataCopy(workspaceGm_[GetBlockIdx() * workspaceFloatsPerCore_], partial, workspaceFloatsPerCore_);
-        PipeBarrier<PIPE_ALL>();
+        const TEventID mte3ToS = pipe_.AllocEventID<HardEvent::MTE3_S>();
+        SetFlag<HardEvent::MTE3_S>(mte3ToS);
+        WaitFlag<HardEvent::MTE3_S>(mte3ToS);
+        pipe_.ReleaseEventID<HardEvent::MTE3_S>(mte3ToS);
         SyncAll();
         if (GetBlockIdx() != 0) {
             return;
@@ -208,9 +230,11 @@ private:
         DataCopy(merged, workspaceGm_, blockNum_ * workspaceFloatsPerCore_);
         downloadQueue_.EnQue(merged);
         merged = downloadQueue_.template DeQue<float>();
-        ReduceSum<float>(merged, merged, merged, blockNum_ * workspaceFloatsPerCore_);
+        LocalTensor<float> reduceOut = reduceOutBuf_.Get<float>();
+        LocalTensor<float> reduceWork = reduceWorkBuf_.Get<float>();
+        ReduceSum<float>(reduceOut, merged, reduceWork, blockNum_ * workspaceFloatsPerCore_);
         PipeBarrier<PIPE_V>();
-        WriteReduction(merged);
+        WriteReduction(reduceOut);
         downloadQueue_.FreeTensor(merged);
     }
 
@@ -219,6 +243,7 @@ private:
     TQue<QuePosition::VECOUT, kBufferNum> lossQueue_;
     TQue<QuePosition::VECIN, 1> downloadQueue_;
     TBuf<TPosition::VECCALC> inputFloatBuf_, targetFloatBuf_, negativeBuf_, partialBuf_;
+    TBuf<TPosition::VECCALC> reduceOutBuf_, reduceWorkBuf_;
     GlobalTensor<T> inputGm_, targetGm_, lossGm_;
     GlobalTensor<float> workspaceGm_;
     uint64_t offset_ = 0;
