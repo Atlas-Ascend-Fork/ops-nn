@@ -53,8 +53,9 @@ uint64_t Conv2dBaseTiling::GetGroupTypeVal()
     bool nBL1FullloadFlag = tilingData_.get_singleCoreCo() <= tilingData_.get_nBL1();
     bool l1FullLoad = kL1FullLoadFlag && nBL1FullloadFlag;
 
-    if (isDav920 && dtypeOk && flagInfo_.mSplitModeFlag && simplifiedFormatOk && simplifiedBeneficial && l1FullLoad &&
-        !(shapeInfo_.kh == VSELR_KERNEL_SIZE && shapeInfo_.kw == VSELR_KERNEL_SIZE)) {
+    // 3x3 with nDim > 1 was previously dispatched by the kernel-side preferDepthwise branch.
+    // Keep it in tiling here so removing that kernel branch preserves dispatch behavior.
+    if (isDav920 && dtypeOk && flagInfo_.mSplitModeFlag && simplifiedFormatOk && simplifiedBeneficial && l1FullLoad) {
         return CONV_GROUP_TYPE_OPT_SIMPLIFIED_GROUP_CONV;
     }
 

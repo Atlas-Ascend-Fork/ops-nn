@@ -202,7 +202,6 @@ constexpr uint32_t MKN_M_IDX = 0;
 constexpr uint32_t MKN_K_IDX = 1;
 constexpr uint32_t MKN_N_IDX = 2;
 constexpr uint32_t DEPTHWISE_OPT_GROUP_ENLARGE_LIMIT = 16;
-constexpr uint32_t DEPTHWISE_AL1_PINGPONG_MIN_GROUPS = 16;
 constexpr uint64_t DOUBLE_BUFFER_NUMS = 2;
 constexpr uint64_t REG_SIZE_BYTES = 256;
 constexpr uint64_t VSELR_CI0_DIV_NUM = 2;

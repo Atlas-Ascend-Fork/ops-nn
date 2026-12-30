@@ -690,8 +690,8 @@ void EnableWeightPartloadState(optiling::conv_ops_tiling::Conv2dBaseTiling& sut)
 }
 
 // DAV920 simplified-group scene: OPT_GROUP + ci == groups (pure depthwise-like).
-void InitDav920SimplifiedGroupScene(optiling::conv_ops_tiling::Conv2dBaseTiling& sut,
-                                    optiling::conv_ops_tiling::ConvTilingParseInfo& opInfo)
+void InitAscend960SimplifiedGroupScene(optiling::conv_ops_tiling::Conv2dBaseTiling& sut,
+                                       optiling::conv_ops_tiling::ConvTilingParseInfo& opInfo)
 {
     opInfo.npuArch = Ops::Base::DAV_9201;
     opInfo.l1Size = 524288;
@@ -716,8 +716,8 @@ void InitDav920SimplifiedGroupScene(optiling::conv_ops_tiling::Conv2dBaseTiling&
 
 // DAV920 opt-group scene: api tiling built from apiInputPlatformInfo so that
 // CalcOptGroupParams applies the DAV920 enlarge rule.
-void InitDav920OptGroupScene(optiling::conv_ops_tiling::Conv2dBaseTiling& sut,
-                             optiling::conv_ops_tiling::ConvTilingParseInfo& opInfo)
+void InitAscend960OptGroupScene(optiling::conv_ops_tiling::Conv2dBaseTiling& sut,
+                                optiling::conv_ops_tiling::ConvTilingParseInfo& opInfo)
 {
     opInfo.npuArch = Ops::Base::DAV_9201;
     opInfo.ubSize = MEM_SIZE_200K;
@@ -936,11 +936,11 @@ TEST_F(Conv2dTilingKeyExtra, set_tiling_key_preload_nbl1_short_not_fullload_bl1)
 // ============================================================================
 // DAV920 (9201/9202) simplified-group branch in GetGroupTypeVal: OPT_GROUP +
 // ci == groups + mSplit + NCHW/NCHW + dtypeOk + simplifiedBeneficial, and the
-// modified fall-through condition (!isDav920 || simplifiedBeneficial).
+// modified fall-through condition (!isAscend960 || simplifiedBeneficial).
 // ============================================================================
-TEST_F(Conv2dTilingKeyExtra, group_type_dav920_simplified_co_eq_groups)
+TEST_F(Conv2dTilingKeyExtra, group_type_ascend960dt_simplified_co_eq_groups)
 {
-    InitDav920SimplifiedGroupScene(*sut_, opInfo_);
+    InitAscend960SimplifiedGroupScene(*sut_, opInfo_);
     sut_->shapeInfo_.kh = 1;
     sut_->shapeInfo_.kw = 1;
     sut_->tilingData_.set_kAL1(16);
@@ -948,9 +948,9 @@ TEST_F(Conv2dTilingKeyExtra, group_type_dav920_simplified_co_eq_groups)
     EXPECT_EQ(sut_->GetGroupTypeVal(), 3u); // CONV_GROUP_TYPE_OPT_SIMPLIFIED_GROUP_CONV
 }
 
-TEST_F(Conv2dTilingKeyExtra, group_type_dav920_simplified_large_kernel)
+TEST_F(Conv2dTilingKeyExtra, group_type_ascend960dt_simplified_large_kernel)
 {
-    InitDav920SimplifiedGroupScene(*sut_, opInfo_);
+    InitAscend960SimplifiedGroupScene(*sut_, opInfo_);
     sut_->shapeInfo_.co = 64;
     sut_->shapeInfo_.kh = 5;
     sut_->shapeInfo_.kw = 5;
@@ -959,9 +959,9 @@ TEST_F(Conv2dTilingKeyExtra, group_type_dav920_simplified_large_kernel)
     EXPECT_EQ(sut_->GetGroupTypeVal(), 3u); // beneficial: kh == kw && kh * kw > 9
 }
 
-TEST_F(Conv2dTilingKeyExtra, group_type_dav920_simplified_float_dtype)
+TEST_F(Conv2dTilingKeyExtra, group_type_ascend960dt_simplified_float_dtype)
 {
-    InitDav920SimplifiedGroupScene(*sut_, opInfo_);
+    InitAscend960SimplifiedGroupScene(*sut_, opInfo_);
     opInfo_.npuArch = Ops::Base::DAV_9202;
     sut_->descInfo_.fMapDtype = ge::DT_FLOAT;
     sut_->shapeInfo_.co = 64;
@@ -972,39 +972,48 @@ TEST_F(Conv2dTilingKeyExtra, group_type_dav920_simplified_float_dtype)
     EXPECT_EQ(sut_->GetGroupTypeVal(), 3u); // beneficial: DT_FLOAT
 }
 
-TEST_F(Conv2dTilingKeyExtra, group_type_dav920_3x3_co_eq_groups_via_l1_fullload)
+TEST_F(Conv2dTilingKeyExtra, group_type_ascend960dt_3x3_co_eq_groups_via_l1_fullload)
 {
-    InitDav920SimplifiedGroupScene(*sut_, opInfo_);
+    InitAscend960SimplifiedGroupScene(*sut_, opInfo_);
     sut_->optGroupInfo_.enlarge = 16;
     sut_->tilingData_.set_singleCoreCo(16);
-    EXPECT_EQ(sut_->GetGroupTypeVal(), 3u); // 3x3 skips the early branch, falls to L1 fullload branch
+    EXPECT_EQ(sut_->GetGroupTypeVal(), 3u);
 }
 
-TEST_F(Conv2dTilingKeyExtra, group_type_dav920_3x3_not_beneficial_keeps_opt_group)
+TEST_F(Conv2dTilingKeyExtra, group_type_ascend960dt_3x3_ndim_split_keeps_simplified)
 {
-    InitDav920SimplifiedGroupScene(*sut_, opInfo_);
+    InitAscend960SimplifiedGroupScene(*sut_, opInfo_);
+    sut_->optGroupInfo_.enlarge = 16;
+    sut_->tilingData_.set_singleCoreCo(16);
+    sut_->numBlocksRes.nDim = 2;
+    EXPECT_EQ(sut_->GetGroupTypeVal(), 3u);
+}
+
+TEST_F(Conv2dTilingKeyExtra, group_type_ascend960dt_3x3_not_beneficial_keeps_opt_group)
+{
+    InitAscend960SimplifiedGroupScene(*sut_, opInfo_);
     sut_->shapeInfo_.co = 64;
     EXPECT_EQ(sut_->GetGroupTypeVal(), 2u); // CONV_GROUP_TYPE_OPT_GROUP_CONV
 }
 
-TEST_F(Conv2dTilingKeyExtra, group_type_dav920_msplit_off_keeps_opt_group)
+TEST_F(Conv2dTilingKeyExtra, group_type_ascend960dt_msplit_off_keeps_opt_group)
 {
-    InitDav920SimplifiedGroupScene(*sut_, opInfo_);
+    InitAscend960SimplifiedGroupScene(*sut_, opInfo_);
     sut_->flagInfo_.mSplitModeFlag = false;
     EXPECT_EQ(sut_->GetGroupTypeVal(), 2u);
 }
 
-TEST_F(Conv2dTilingKeyExtra, group_type_dav920_bad_dtype_keeps_opt_group)
+TEST_F(Conv2dTilingKeyExtra, group_type_ascend960dt_bad_dtype_keeps_opt_group)
 {
-    InitDav920SimplifiedGroupScene(*sut_, opInfo_);
+    InitAscend960SimplifiedGroupScene(*sut_, opInfo_);
     sut_->descInfo_.fMapDtype = ge::DT_INT8;
     sut_->descInfo_.weightDtype = ge::DT_INT8;
     EXPECT_EQ(sut_->GetGroupTypeVal(), 2u);
 }
 
-TEST_F(Conv2dTilingKeyExtra, group_type_dav920_nhwc_keeps_opt_group)
+TEST_F(Conv2dTilingKeyExtra, group_type_ascend960dt_nhwc_keeps_opt_group)
 {
-    InitDav920SimplifiedGroupScene(*sut_, opInfo_);
+    InitAscend960SimplifiedGroupScene(*sut_, opInfo_);
     sut_->descInfo_.fMapFormat = ge::FORMAT_NHWC;
     sut_->descInfo_.weightFormat = ge::FORMAT_HWCN;
     EXPECT_EQ(sut_->GetGroupTypeVal(), 2u);
@@ -1012,12 +1021,12 @@ TEST_F(Conv2dTilingKeyExtra, group_type_dav920_nhwc_keeps_opt_group)
 
 TEST_F(Conv2dTilingKeyExtra, group_type_non920_l1_fullload_simplified)
 {
-    InitDav920SimplifiedGroupScene(*sut_, opInfo_);
+    InitAscend960SimplifiedGroupScene(*sut_, opInfo_);
     opInfo_.npuArch = Ops::Base::DAV_3510;
     sut_->shapeInfo_.co = 64;
     sut_->optGroupInfo_.enlarge = 16;
     sut_->tilingData_.set_singleCoreCo(16);
-    EXPECT_EQ(sut_->GetGroupTypeVal(), 3u); // !isDav920 bypasses simplifiedBeneficial
+    EXPECT_EQ(sut_->GetGroupTypeVal(), 3u); // !isAscend960 bypasses simplifiedBeneficial
 }
 
 // ============================================================================
@@ -1026,7 +1035,7 @@ TEST_F(Conv2dTilingKeyExtra, group_type_non920_l1_fullload_simplified)
 // ============================================================================
 TEST_F(Conv2dTilingKeyExtra, l1_pingpong_large_pure_depthwise_all_open)
 {
-    InitDav920SimplifiedGroupScene(*sut_, opInfo_);
+    InitAscend960SimplifiedGroupScene(*sut_, opInfo_);
     sut_->tilingData_.set_pBufferFlag(optiling::conv_ops_tiling::L1_PB_ALL_CLOSE
                                       << optiling::conv_ops_tiling::L1_PB_OFFSET);
     // 2 * 4096 + 144 * 16 * 2 = 12800 <= 524288
@@ -1035,7 +1044,7 @@ TEST_F(Conv2dTilingKeyExtra, l1_pingpong_large_pure_depthwise_all_open)
 
 TEST_F(Conv2dTilingKeyExtra, l1_pingpong_depthwise_groups_at_limit_not_all_open)
 {
-    InitDav920SimplifiedGroupScene(*sut_, opInfo_);
+    InitAscend960SimplifiedGroupScene(*sut_, opInfo_);
     sut_->shapeInfo_.ci = 16;
     sut_->shapeInfo_.co = 16;
     sut_->attrInfo_.groups = 16; // not > DEPTHWISE_OPT_GROUP_ENLARGE_LIMIT
@@ -1046,7 +1055,7 @@ TEST_F(Conv2dTilingKeyExtra, l1_pingpong_depthwise_groups_at_limit_not_all_open)
 
 TEST_F(Conv2dTilingKeyExtra, l1_pingpong_depthwise_l1_exceeded_not_all_open)
 {
-    InitDav920SimplifiedGroupScene(*sut_, opInfo_);
+    InitAscend960SimplifiedGroupScene(*sut_, opInfo_);
     sut_->tilingData_.set_aL1SpaceSize(300000); // 2 * 300000 + 4608 > l1Size
     sut_->tilingData_.set_pBufferFlag(optiling::conv_ops_tiling::L1_PB_ALL_CLOSE
                                       << optiling::conv_ops_tiling::L1_PB_OFFSET);
@@ -1055,7 +1064,7 @@ TEST_F(Conv2dTilingKeyExtra, l1_pingpong_depthwise_l1_exceeded_not_all_open)
 
 TEST_F(Conv2dTilingKeyExtra, l1_pingpong_depthwise_bias_bytes_break_budget)
 {
-    InitDav920SimplifiedGroupScene(*sut_, opInfo_);
+    InitAscend960SimplifiedGroupScene(*sut_, opInfo_);
     sut_->tilingData_.set_hasBias(1);
     sut_->tilingData_.set_pBufferFlag(optiling::conv_ops_tiling::L1_PB_ALL_CLOSE
                                       << optiling::conv_ops_tiling::L1_PB_OFFSET);
@@ -1068,7 +1077,7 @@ TEST_F(Conv2dTilingKeyExtra, l1_pingpong_depthwise_bias_bytes_break_budget)
 
 TEST_F(Conv2dTilingKeyExtra, l1_pingpong_depthwise_group_type_mismatch_not_all_open)
 {
-    InitDav920SimplifiedGroupScene(*sut_, opInfo_);
+    InitAscend960SimplifiedGroupScene(*sut_, opInfo_);
     sut_->tilingKeyPara_.groupType = 2; // CONV_GROUP_TYPE_OPT_GROUP_CONV
     sut_->tilingData_.set_pBufferFlag(optiling::conv_ops_tiling::L1_PB_ALL_CLOSE
                                       << optiling::conv_ops_tiling::L1_PB_OFFSET);
@@ -1077,7 +1086,7 @@ TEST_F(Conv2dTilingKeyExtra, l1_pingpong_depthwise_group_type_mismatch_not_all_o
 
 TEST_F(Conv2dTilingKeyExtra, l1_pingpong_depthwise_nhwc_not_all_open)
 {
-    InitDav920SimplifiedGroupScene(*sut_, opInfo_);
+    InitAscend960SimplifiedGroupScene(*sut_, opInfo_);
     sut_->descInfo_.fMapFormat = ge::FORMAT_NHWC;
     sut_->descInfo_.weightFormat = ge::FORMAT_HWCN;
     sut_->tilingData_.set_pBufferFlag(optiling::conv_ops_tiling::L1_PB_ALL_CLOSE
@@ -1122,9 +1131,9 @@ TEST_F(Conv2dTilingKeyExtra, set_tiling_key_aswt_3510_disable)
 // EnableOptGroup: new DAV920 alignment guard — OPT group disabled when
 // ci != groups and cinOpt/coutOpt are not multiples of k0/n0.
 // ============================================================================
-TEST_F(Conv2dTilingKeyExtra, enable_opt_group_dav920_cin_misaligned_false)
+TEST_F(Conv2dTilingKeyExtra, enable_opt_group_ascend960dt_cin_misaligned_false)
 {
-    InitDav920OptGroupScene(*sut_, opInfo_);
+    InitAscend960OptGroupScene(*sut_, opInfo_);
     sut_->shapeInfo_.ci = 48;
     sut_->attrInfo_.groups = 16;
     sut_->shapeInfo_.kh = 1;
@@ -1135,9 +1144,9 @@ TEST_F(Conv2dTilingKeyExtra, enable_opt_group_dav920_cin_misaligned_false)
     EXPECT_FALSE(sut_->EnableOptGroup());
 }
 
-TEST_F(Conv2dTilingKeyExtra, enable_opt_group_dav920_cout_misaligned_false)
+TEST_F(Conv2dTilingKeyExtra, enable_opt_group_ascend960dt_cout_misaligned_false)
 {
-    InitDav920OptGroupScene(*sut_, opInfo_);
+    InitAscend960OptGroupScene(*sut_, opInfo_);
     sut_->shapeInfo_.ci = 48;
     sut_->attrInfo_.groups = 16;
     sut_->shapeInfo_.kh = 1;
@@ -1148,24 +1157,9 @@ TEST_F(Conv2dTilingKeyExtra, enable_opt_group_dav920_cout_misaligned_false)
     EXPECT_FALSE(sut_->EnableOptGroup());
 }
 
-TEST_F(Conv2dTilingKeyExtra, enable_opt_group_dav9202_cin_misaligned_false)
+TEST_F(Conv2dTilingKeyExtra, enable_opt_group_ascend960dt_depthwise_skips_align_check)
 {
-    InitDav920OptGroupScene(*sut_, opInfo_);
-    opInfo_.npuArch = Ops::Base::DAV_9202;
-    sut_->apiInputPlatformInfo.npuArch = Ops::Base::DAV_9202;
-    sut_->shapeInfo_.ci = 48;
-    sut_->attrInfo_.groups = 16;
-    sut_->shapeInfo_.kh = 1;
-    sut_->shapeInfo_.kw = 1;
-    sut_->optGroupInfo_.enlarge = 2;
-    sut_->optGroupInfo_.cinOpt = 24;
-    sut_->optGroupInfo_.coutOpt = 16;
-    EXPECT_FALSE(sut_->EnableOptGroup());
-}
-
-TEST_F(Conv2dTilingKeyExtra, enable_opt_group_dav920_depthwise_skips_align_check)
-{
-    InitDav920OptGroupScene(*sut_, opInfo_);
+    InitAscend960OptGroupScene(*sut_, opInfo_);
     sut_->shapeInfo_.ci = 16;
     sut_->attrInfo_.groups = 16; // ci == groups bypasses the alignment guard
     sut_->shapeInfo_.kh = 1;
@@ -1200,11 +1194,11 @@ TEST_F(Conv2dTilingKeyExtra, enable_opt_group_3510_skips_align_check)
 // EnableOptGroup inside the branch; misaligned opt groups fall back to
 // ORI_GROUP_CONV, non-920 keeps the legacy flow.
 // ============================================================================
-TEST_F(Conv2dTilingKeyExtra, get_groups_info_dav920_block_diag_opt_group)
+TEST_F(Conv2dTilingKeyExtra, get_groups_info_ascend960dt_block_diag_opt_group)
 {
     // Pure depthwise 32/32/32: CalcOptGroupParams enlarge = min(Lcm(32, 16), 32) = 32
     // > 16, so the new reset branch clamps it to DEPTHWISE_OPT_GROUP_ENLARGE_LIMIT.
-    InitDav920OptGroupScene(*sut_, opInfo_);
+    InitAscend960OptGroupScene(*sut_, opInfo_);
     sut_->oriShapeAttrInfo_.oriGroups = 32;
     sut_->shapeInfo_.ci = 32;
     sut_->shapeInfo_.co = 32;
@@ -1216,12 +1210,12 @@ TEST_F(Conv2dTilingKeyExtra, get_groups_info_dav920_block_diag_opt_group)
     EXPECT_EQ(sut_->optGroupInfo_.coutOpt, 16u);
 }
 
-TEST_F(Conv2dTilingKeyExtra, get_groups_info_dav920_vselr_budget_falls_to_ori_group)
+TEST_F(Conv2dTilingKeyExtra, get_groups_info_ascend960dt_vselr_budget_falls_to_ori_group)
 {
     // groups=16, ciPerGroup=3, coPerGroup=7: enlarge = min(Lcm(32, 16), 16) = 16,
     // cinOpt=48, coutOpt=112. The vselr weight-UB budget (weight + vscatter offset)
     // overflows, so the block-diag flow ends with ORI_GROUP_CONV.
-    InitDav920OptGroupScene(*sut_, opInfo_);
+    InitAscend960OptGroupScene(*sut_, opInfo_);
     sut_->oriShapeAttrInfo_.oriGroups = 16;
     sut_->shapeInfo_.ci = 48;
     sut_->shapeInfo_.co = 112;
@@ -1250,12 +1244,12 @@ TEST_F(Conv2dTilingKeyExtra, get_groups_info_3510_same_shape_keeps_opt_group)
     EXPECT_EQ(sut_->optGroupInfo_.coutOpt, 112u);
 }
 
-TEST_F(Conv2dTilingKeyExtra, get_groups_info_dav920_depthwise_second_reset_retry)
+TEST_F(Conv2dTilingKeyExtra, get_groups_info_ascend960dt_depthwise_second_reset_retry)
 {
     // Pure depthwise 64/448/64: coPerGroup=7 makes the first EnableOptGroup fail on
     // the vselr budget (enlarge=32, coutOpt=224), then the new second-reset branch
     // clamps enlarge to 16 and retries successfully (coutOpt=112).
-    InitDav920OptGroupScene(*sut_, opInfo_);
+    InitAscend960OptGroupScene(*sut_, opInfo_);
     sut_->oriShapeAttrInfo_.oriGroups = 64;
     sut_->shapeInfo_.ci = 64;
     sut_->shapeInfo_.co = 448;
@@ -1267,11 +1261,11 @@ TEST_F(Conv2dTilingKeyExtra, get_groups_info_dav920_depthwise_second_reset_retry
     EXPECT_EQ(sut_->optGroupInfo_.coutOpt, 112u);
 }
 
-TEST_F(Conv2dTilingKeyExtra, get_groups_info_dav920_nhwc_skips_block_diag)
+TEST_F(Conv2dTilingKeyExtra, get_groups_info_ascend960dt_nhwc_skips_block_diag)
 {
     // NHWC disables canUseBlockDiag: the legacy flow runs EnableOptGroup after
     // InitGroupInfo and keeps the unclamped CalcOptGroupParams enlarge.
-    InitDav920OptGroupScene(*sut_, opInfo_);
+    InitAscend960OptGroupScene(*sut_, opInfo_);
     sut_->descInfo_.fMapFormat = ge::FORMAT_NHWC;
     sut_->descInfo_.weightFormat = ge::FORMAT_HWCN;
     sut_->descInfo_.outFormat = ge::FORMAT_NHWC;
@@ -1285,9 +1279,27 @@ TEST_F(Conv2dTilingKeyExtra, get_groups_info_dav920_nhwc_skips_block_diag)
     EXPECT_EQ(sut_->optGroupInfo_.coutOpt, 32u);
 }
 
-TEST_F(Conv2dTilingKeyExtra, group_type_dav920_simplified_requires_l1_fullload)
+TEST_F(Conv2dTilingKeyExtra, get_groups_info_ascend960dt_single_opt_group_unaligned_cout)
 {
-    InitDav920SimplifiedGroupScene(*sut_, opInfo_);
+    InitAscend960OptGroupScene(*sut_, opInfo_);
+    sut_->descInfo_.fMapDtype = ge::DT_FLOAT;
+    sut_->descInfo_.weightDtype = ge::DT_FLOAT;
+    sut_->descInfo_.outDtype = ge::DT_FLOAT;
+    sut_->oriShapeAttrInfo_.oriGroups = 8;
+    sut_->shapeInfo_.ci = 16;
+    sut_->shapeInfo_.co = 8;
+    sut_->shapeInfo_.kh = 5;
+    sut_->shapeInfo_.kw = 5;
+    sut_->GetGroupsInfo();
+    EXPECT_EQ(sut_->flagInfo_.convGroupType, ConvGroupType::OPT_GROUP_CONV);
+    EXPECT_EQ(sut_->optGroupInfo_.enlarge, 8u);
+    EXPECT_EQ(sut_->optGroupInfo_.cinOpt, 16u);
+    EXPECT_EQ(sut_->optGroupInfo_.coutOpt, 8u);
+}
+
+TEST_F(Conv2dTilingKeyExtra, group_type_ascend960dt_simplified_requires_l1_fullload)
+{
+    InitAscend960SimplifiedGroupScene(*sut_, opInfo_);
     sut_->shapeInfo_.kh = 1;
     sut_->shapeInfo_.kw = 1;
     sut_->tilingData_.set_kAL1(16);
@@ -1300,9 +1312,9 @@ TEST_F(Conv2dTilingKeyExtra, group_type_dav920_simplified_requires_l1_fullload)
     EXPECT_EQ(sut_->GetGroupTypeVal(), 2u);
 }
 
-TEST_F(Conv2dTilingKeyExtra, group_type_dav920_large_kernel_group_conv)
+TEST_F(Conv2dTilingKeyExtra, group_type_ascend960dt_large_kernel_group_conv)
 {
-    InitDav920SimplifiedGroupScene(*sut_, opInfo_);
+    InitAscend960SimplifiedGroupScene(*sut_, opInfo_);
     sut_->shapeInfo_.ci = 48;
     sut_->shapeInfo_.co = 112;
     sut_->attrInfo_.groups = 16;
@@ -1324,7 +1336,7 @@ TEST_F(Conv2dTilingKeyExtra, group_type_dav920_large_kernel_group_conv)
 
 TEST_F(Conv2dTilingKeyExtra, group_type_non920_large_kernel_group_conv_keeps_opt_group)
 {
-    InitDav920SimplifiedGroupScene(*sut_, opInfo_);
+    InitAscend960SimplifiedGroupScene(*sut_, opInfo_);
     opInfo_.npuArch = Ops::Base::DAV_3510;
     sut_->shapeInfo_.ci = 48;
     sut_->shapeInfo_.co = 112;
@@ -1342,9 +1354,9 @@ TEST_F(Conv2dTilingKeyExtra, group_type_non920_large_kernel_group_conv_keeps_opt
     EXPECT_EQ(sut_->GetGroupTypeVal(), 2u);
 }
 
-TEST_F(Conv2dTilingKeyExtra, group_type_dav920_large_kernel_group_conv_nhwc_keeps_opt_group)
+TEST_F(Conv2dTilingKeyExtra, group_type_ascend960dt_large_kernel_group_conv_nhwc_keeps_opt_group)
 {
-    InitDav920SimplifiedGroupScene(*sut_, opInfo_);
+    InitAscend960SimplifiedGroupScene(*sut_, opInfo_);
     sut_->shapeInfo_.ci = 48;
     sut_->shapeInfo_.co = 112;
     sut_->attrInfo_.groups = 16;
@@ -1364,9 +1376,9 @@ TEST_F(Conv2dTilingKeyExtra, group_type_dav920_large_kernel_group_conv_nhwc_keep
     EXPECT_EQ(sut_->GetGroupTypeVal(), 2u);
 }
 
-TEST_F(Conv2dTilingKeyExtra, enable_opt_group_dav920_non3x3_vselr_budget_false)
+TEST_F(Conv2dTilingKeyExtra, enable_opt_group_ascend960dt_non3x3_vselr_budget_false)
 {
-    InitDav920OptGroupScene(*sut_, opInfo_);
+    InitAscend960OptGroupScene(*sut_, opInfo_);
     sut_->shapeInfo_.ci = 32;
     sut_->shapeInfo_.co = 16;
     sut_->attrInfo_.groups = 16;
@@ -1379,9 +1391,9 @@ TEST_F(Conv2dTilingKeyExtra, enable_opt_group_dav920_non3x3_vselr_budget_false)
     EXPECT_FALSE(sut_->EnableOptGroup());
 }
 
-TEST_F(Conv2dTilingKeyExtra, enable_opt_group_dav920_scatter_index_overflow_falls_back)
+TEST_F(Conv2dTilingKeyExtra, enable_opt_group_ascend960dt_scatter_index_overflow_falls_back)
 {
-    InitDav920OptGroupScene(*sut_, opInfo_);
+    InitAscend960OptGroupScene(*sut_, opInfo_);
     sut_->shapeInfo_.ci = 32;
     sut_->shapeInfo_.co = 48;
     sut_->attrInfo_.groups = 16;
@@ -1394,9 +1406,9 @@ TEST_F(Conv2dTilingKeyExtra, enable_opt_group_dav920_scatter_index_overflow_fall
     EXPECT_TRUE(sut_->EnableOptGroup());
 }
 
-TEST_F(Conv2dTilingKeyExtra, enable_opt_group_dav920_simplified_compact_budget_false)
+TEST_F(Conv2dTilingKeyExtra, enable_opt_group_ascend960dt_simplified_compact_budget_false)
 {
-    InitDav920OptGroupScene(*sut_, opInfo_);
+    InitAscend960OptGroupScene(*sut_, opInfo_);
     sut_->descInfo_.fMapDtype = ge::DT_FLOAT;
     sut_->descInfo_.weightDtype = ge::DT_FLOAT;
     sut_->descInfo_.outDtype = ge::DT_FLOAT;
@@ -1414,7 +1426,7 @@ TEST_F(Conv2dTilingKeyExtra, enable_opt_group_dav920_simplified_compact_budget_f
 
 TEST_F(Conv2dTilingKeyExtra, l1_pingpong_depthwise_full_weight_bl1_budget)
 {
-    InitDav920SimplifiedGroupScene(*sut_, opInfo_);
+    InitAscend960SimplifiedGroupScene(*sut_, opInfo_);
     sut_->shapeInfo_.kh = 14;
     sut_->shapeInfo_.kw = 14;
     sut_->tilingData_.set_aL1SpaceSize(220000);

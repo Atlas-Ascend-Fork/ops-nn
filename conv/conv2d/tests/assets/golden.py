@@ -14,8 +14,6 @@
 锚点与连线：
 - conv2d_quant_process_fuse: ascend_quant→conv2d→ascend_dequant，量化回退语义
 - conv2d_to_conv2dv2_fuse: 单节点 conv2d，y = conv(x, w)
-- conv2d_fixpipe_to_extendconv2d_fuse: conv2d(int8→int32)→fixpipe(dequant)，
-  y = conv_int32(x, w) * fixpipe_scale(bits[31:13]→fp32)
 """
 
 import numpy as np
@@ -23,7 +21,6 @@ import numpy as np
 __spec__ = {
     "conv2d_quant_process_fuse": "Conv2dQuantProcessFuseSpec",
     "conv2d_to_conv2dv2_fuse": "Conv2dToV2FuseSpec",
-    "conv2d_fixpipe_to_extendconv2d_fuse": "Conv2DFixPipeToExtendFuseSpec",
     "pad_conv2d_fuse": "PadConv2dFuseSpec",
     "aabiasadd_conv_fuse": "AaBiasaddConvFuseSpec",
     "aabiasadd_conv_add_rev_fuse": "AaBiasaddConvFuseSpec",
@@ -408,47 +405,6 @@ class Conv2dToV2FuseSpec:
             x, filt, bias, strides, pads, dilations, groups, data_format
         )
         return [out.astype(_out_dtype(kwargs))]
-
-
-class Conv2DFixPipeToExtendFuseSpec:
-    """conv2d_fixpipe_to_extendconv2d_fuse：d0→conv2d.x、d1→conv2d.filter、（int8 路径时 d2→fixpipe.quant_scale_0）。
-    图输出 [o0:y（conv 输出）, o1:y（最终输出）]。
-    fp16+AscendQuant 路径（post_quant 单元）：y = quant(conv_fp16(x, w))，
-    xq = clip(rint(conv * scale + offset), -128, 127)。
-    int8+AscendDequant 路径（pre_conv 单元）：y = conv_int32(x, w) * fixpipe_scale(scale)。"""
-
-    def golden(*args, **kwargs):
-        x, filt = args[0], args[1]
-        filt = _to_torch_filter(np.asarray(filt), kwargs)
-        scale = args[2] if len(args) > 2 else None
-        strides, pads, dilations, groups, data_format = _conv2d_attrs(kwargs, 0)
-        out = _torch_conv2d(
-            x.astype(np.float32),
-            filt.astype(np.float32),
-            None,
-            strides,
-            pads,
-            dilations,
-            groups,
-            data_format,
-        )
-        attrs1 = _node_attrs(kwargs, 1)
-        if "scale" in attrs1 or "offset" in attrs1:
-            # AscendQuant 后处理：y = rint(conv * scale + offset) 截断 int8
-            qs = float(attrs1.get("scale", 1.0))
-            qo = float(attrs1.get("offset", 0.0))
-            y = np.clip(np.rint(out * qs + qo), -128, 127).astype(np.int8)
-            return [out.astype(_out_dtype(kwargs, 0)), y]
-        # AscendDequant 后处理：y = conv_int32 * fixpipe_scale
-        # （fp32 卷积对 int8 输入精确等价 int32 累加：|乘积|≤127²、部分和
-        # <2^24 均为 fp32 可精确表示整数，累加无舍入，故 astype(int32) 无损）
-        out32 = out.astype(np.int32)
-        y = out32.astype(np.float64) * _scale_bcast(scale, data_format)
-        dts = kwargs.get("output_dtypes") or ()
-        if len(dts) <= 1:
-            # 融合后 ExtendConv2D 仅保留 fp16 输出（int32 中间量不可作图输出）
-            return [y.astype(_out_dtype(kwargs, 0))]
-        return [out32, y.astype(_out_dtype(kwargs, 1))]
 
 
 class AaBiasaddConvFuseSpec:

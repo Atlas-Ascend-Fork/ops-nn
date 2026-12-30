@@ -603,4 +603,250 @@ class ExtendConv2DSpec:
         return _align_fp8_golden_for_compare(arrays)
 
 
-__spec__ = {"extend_conv2d": "ExtendConv2DSpec"}
+# ============================================================================
+# Conv2DFixPipeToExtendConv2DFusionPass（Conv2D+FixPipe→ExtendConv2D）golden。
+#
+# 源模式（GEIR graph_ops/graph_edges 声明）：Conv2D → {Relu/LeakyRelu/
+# AscendQuant/AscendDequant/AscendRequant} 后处理链（单输出），或 conv 输出
+# 分叉的双分支（双输出）。融合后 ExtendConv2D 的 fixpipe 语义：
+#   acc = conv(x, w, bias)     # fp16 入: fp32 累加; int8 入: int32 精确累加
+#   v   = acc * scale19(scale) # quant/dequant/requant 分支（bits[31:13]→fp32）
+#   v   = leaky(v, slope)/relu(v)
+#   y   = cast(v, dtype)       # fp16 RNE；int8 rint+饱和；int32 原样
+# scale 来源：AscendQuant 的 scale 属性（float，按 19 位截断）；AscendDequant/
+# AscendRequant 的 deq_scale/req_scale 图输入（uint64/int64，低 32 位取
+# bits[31:13]）。链上节点按属性键识别：scale→AscendQuant；sqrt_mode/relu_flag
+# →AscendDequant/AscendRequant；negative_slope→LeakyRelu；空→Relu。
+# scale>0、offset=0 时链序（先 scale 后 act 或反之）数值等价，按声明序应用。
+# ============================================================================
+
+
+def _fusion_scale_f32(scale):
+    """uint64/int64 fixpipe scale：低 32 位 bits[31:13] → fp32（VDEQ/M1 约定）。"""
+    arr = np.asarray(scale).reshape(-1)
+    low32 = (arr.astype(np.uint64) & np.uint64(0xFFFFFFFF)).astype(np.uint32)
+    return (low32 & np.uint32(0xFFFFE000)).view(np.float32)
+
+
+def _fusion_attr_scale_f32(value):
+    """AscendQuant scale 属性（float）→ fixpipe 19 位 fp32。"""
+    bits = np.array([value], dtype=np.float32).view(np.uint32) & np.uint32(0xFFFFE000)
+    return bits.view(np.float32)[0]
+
+
+def _fusion_bcast(scale_f32, data_format="NCHW"):
+    """per-channel scale 广播到 NCHW/NHWC 数据布局。"""
+    if scale_f32.size == 1:
+        return scale_f32.reshape(1)
+    if str(data_format).upper() == "NHWC":
+        return scale_f32.reshape(1, 1, -1)
+    return scale_f32.reshape(-1, 1, 1)
+
+
+def _fusion_conv(x, filt, bias, attrs, filter_fmt="NCHW"):
+    """源图 Conv2D：fp16 入走 fp32 累加；int8 入走 fp64 精确累加后再按硬件
+    语义转 fp32（int32→fp32 与 fixpipe 读数转换一致，|acc|≤2^24 时无舍入）。"""
+    attrs = attrs or {}
+    fmt = str(attrs.get("data_format", "NCHW")).upper()
+    strides = list(attrs.get("strides", [1, 1, 1, 1]))
+    pads = list(attrs.get("pads", [0, 0, 0, 0]))
+    dil = list(attrs.get("dilations", [1, 1, 1, 1]))
+    groups = int(attrs.get("groups", 1))
+
+    calc = np.float64 if np.asarray(x).dtype == np.int8 else np.float32
+    xn = np.asarray(x).astype(calc)
+    wn = np.asarray(filt).astype(calc)
+    if str(filter_fmt).upper() == "HWCN":  # (kh,kw,ic,oc) → torch (oc,ic,kh,kw)
+        wn = wn.transpose(3, 2, 0, 1)
+    if fmt == "NHWC":
+        xn = xn.transpose(0, 3, 1, 2)
+        sh, sw, dh, dw = strides[1], strides[2], dil[1], dil[2]
+    else:
+        sh, sw, dh, dw = strides[2], strides[3], dil[2], dil[3]
+
+    import torch.nn.functional as F
+
+    tx = torch.from_numpy(np.ascontiguousarray(xn))
+    tw = torch.from_numpy(np.ascontiguousarray(wn))
+    tb = None
+    if bias is not None:
+        tb = torch.from_numpy(
+            np.ascontiguousarray(np.asarray(bias).astype(calc))
+        ).reshape(-1)
+    if any(pads):
+        tx = F.pad(tx, (pads[2], pads[3], pads[0], pads[1]))
+    y = F.conv2d(
+        tx, tw, bias=tb, stride=(sh, sw), padding=0, dilation=(dh, dw), groups=groups
+    )
+    return y.numpy()
+
+
+def _fusion_apply_nodes(v, node_idxs, kwargs, scale_iter):
+    """按声明序应用后处理链节点（scale 乘法 / leaky / relu）。"""
+    for idx in node_idxs:
+        na = kwargs.get("o%d" % idx) or {}
+        if "scale" in na:  # AscendQuant：scale/offset 来自属性
+            s = _fusion_attr_scale_f32(float(na.get("scale", 1.0)))
+            v = v * _fusion_bcast(s) + np.float32(float(na.get("offset", 0.0)))
+        elif "sqrt_mode" in na or "relu_flag" in na:  # AscendDequant / AscendRequant
+            raw = next(scale_iter, None)
+            if raw is not None:
+                v = v * _fusion_bcast(_fusion_scale_f32(raw))
+        elif "negative_slope" in na:  # LeakyRelu
+            slope = np.float32(float(na.get("negative_slope", 0.0)))
+            v = np.where(v >= 0, v, v * slope)
+        else:  # Relu
+            v = np.maximum(v, 0)
+    return v
+
+
+def _fusion_chain_idxs(kwargs, start=1):
+    """收集从 start 起连续存在的链节点属性键 o1、o2、…（缺省即链尾）。"""
+    idxs = []
+    idx = start
+    while kwargs.get("o%d" % idx) is not None:
+        idxs.append(idx)
+        idx += 1
+    return idxs
+
+
+def _fusion_cast(v, kwargs, idx):
+    dts = kwargs.get("output_dtypes") or ()
+    dt = dts[idx] if idx < len(dts) else "float16"
+    fmts = kwargs.get("output_formats") or ()
+    fmt = str(fmts[idx]).upper() if idx < len(fmts) else "NCHW"
+    out = convert_output_dtype(np.asarray(v), dt, round_mode="rint")
+    if fmt == "NHWC":
+        out = out.transpose(0, 2, 3, 1)
+    return out
+
+
+def _fusion_acc(args, kwargs):
+    fmts = kwargs.get("input_ori_formats") or ()
+    filter_fmt = str(fmts[1]).upper() if len(fmts) > 1 else "NCHW"
+    return _fusion_conv(
+        args[0],
+        args[1],
+        args[2] if len(args) > 2 else None,
+        kwargs.get("o0"),
+        filter_fmt,
+    )
+
+
+class FixPipeConv2dChainFloatSpec:
+    """单输出链·浮点卷积（fp16 入）：fixpipe_conv2d_{relu,leakyrelu,quant,
+    quant_relu,quant_leakyrelu}。args = [x, filter, bias]；链节点 o1..oK 按声明
+    序走链。"""
+
+    def golden(*args, **kwargs):
+        acc = _fusion_acc(args, kwargs)
+        v = _fusion_apply_nodes(
+            acc.astype(np.float32), _fusion_chain_idxs(kwargs), kwargs, iter(args[3:])
+        )
+        return [_fusion_cast(v, kwargs, 0)]
+
+
+class FixPipeConv2dChainIntSpec(FixPipeConv2dChainFloatSpec):
+    """单输出链·整型卷积（int8 入 int32 精确累加）：fixpipe_conv2d_{dequant,
+    requant,dequant_relu,requant_relu}。acc 为精确 int32、scale 乘法单次 fp32
+    确定序，与硬件逐位一致。"""
+
+
+class FixPipeConv2dDirectO2FloatSpec:
+    """双输出·浮点卷积（output1 为 Conv2D 直连、output2 走链）：
+    fixpipe_conv2d_{relu,leakyrelu,quant}_o2。y0 = conv 直出、y1 = 链结果。"""
+
+    def golden(*args, **kwargs):
+        acc = _fusion_acc(args, kwargs)
+        v = _fusion_apply_nodes(
+            acc.astype(np.float32), _fusion_chain_idxs(kwargs), kwargs, iter(args[3:])
+        )
+        return [_fusion_cast(acc, kwargs, 0), _fusion_cast(v, kwargs, 1)]
+
+
+class FixPipeConv2dDirectO2IntSpec:
+    """双输出·整型卷积（output1 为 Conv2D 直连 int32、output2 走链）：
+    fixpipe_conv2d_{dequant,requant}_o2。acc 为精确 int32，与硬件逐位一致。"""
+
+    def golden(*args, **kwargs):
+        acc = _fusion_acc(args, kwargs)
+        v = _fusion_apply_nodes(
+            acc.astype(np.float32), _fusion_chain_idxs(kwargs), kwargs, iter(args[3:])
+        )
+        return [_fusion_cast(acc, kwargs, 0), _fusion_cast(v, kwargs, 1)]
+
+
+class FixPipeConv2dDualHalfSpec:
+    """双输出·双后处理链（链节点对半分：前半→y0，后半→y1）：
+    conv2d_{relu,leakyrelu}_o1_{quant,dequant}_o2、conv2d_{quant,dequant,requant}_
+    o1_quant_o2、conv2d_requant_o1_requant_o2、conv2d_{quant_relu,quant_leakyrelu}_
+    o1_{quant_relu,quant_leakyrelu}_o2、conv2d_requant_relu_o1_requant_relu_o2。"""
+
+    def golden(*args, **kwargs):
+        acc = _fusion_acc(args, kwargs)
+        idxs = _fusion_chain_idxs(kwargs)
+        half = (len(idxs) + 1) // 2
+        scale_iter = iter(args[3:])
+        v0 = _fusion_apply_nodes(
+            acc.astype(np.float32), idxs[:half], kwargs, scale_iter
+        )
+        v1 = _fusion_apply_nodes(
+            acc.astype(np.float32), idxs[half:], kwargs, scale_iter
+        )
+        return [_fusion_cast(v0, kwargs, 0), _fusion_cast(v1, kwargs, 1)]
+
+
+class FixPipeConv2dDualOneTwoSpec(FixPipeConv2dDualHalfSpec):
+    """双输出·1+2 链（y0 = 单 scale 节点 o1，y1 = o2..oK 链）：
+    conv2d_dequant_o1_quant_relu_o2、conv2d_dequant_o1_quant_leakyrelu_o2
+    （整型卷积下量化侧以 requant+relu 构图，LeakyRelu 不支持 int8 入）、
+    conv2d_quant_o1_dequant_relu_o2（quant 入需 fp16 卷积、dequant 入需 int32
+    卷积，同一 conv 无法同时满足，仅注册保留）。"""
+
+    def golden(*args, **kwargs):
+        acc = _fusion_acc(args, kwargs)
+        idxs = _fusion_chain_idxs(kwargs)
+        scale_iter = iter(args[3:])
+        v0 = _fusion_apply_nodes(acc.astype(np.float32), idxs[:1], kwargs, scale_iter)
+        v1 = _fusion_apply_nodes(acc.astype(np.float32), idxs[1:], kwargs, scale_iter)
+        return [_fusion_cast(v0, kwargs, 0), _fusion_cast(v1, kwargs, 1)]
+
+
+class FixPipeConv2dDualHalfFloatSpec(FixPipeConv2dDualHalfSpec):
+    """双后处理链·浮点卷积变体（含 LeakyRelu 链序，int8 上不可再接 LeakyRelu）。"""
+
+
+__spec__ = {
+    "extend_conv2d": "ExtendConv2DSpec",
+    # ---- Conv2DFixPipeToExtendConv2DFusionPass（单输出）----
+    "fixpipe_conv2d_relu": "FixPipeConv2dChainFloatSpec",
+    "fixpipe_conv2d_leakyrelu": "FixPipeConv2dChainFloatSpec",
+    "fixpipe_conv2d_quant": "FixPipeConv2dChainFloatSpec",
+    "fixpipe_conv2d_dequant": "FixPipeConv2dChainIntSpec",
+    "fixpipe_conv2d_requant": "FixPipeConv2dChainIntSpec",
+    "fixpipe_conv2d_quant_relu": "FixPipeConv2dChainFloatSpec",
+    "fixpipe_conv2d_quant_leakyrelu": "FixPipeConv2dChainFloatSpec",
+    "fixpipe_conv2d_dequant_relu": "FixPipeConv2dChainIntSpec",
+    "fixpipe_conv2d_requant_relu": "FixPipeConv2dChainIntSpec",
+    # ---- Conv2DFixPipeToExtendConv2DFusionPass（双输出）----
+    "fixpipe_conv2d_relu_o2": "FixPipeConv2dDirectO2FloatSpec",
+    "fixpipe_conv2d_leakyrelu_o2": "FixPipeConv2dDirectO2FloatSpec",
+    "fixpipe_conv2d_quant_o2": "FixPipeConv2dDirectO2FloatSpec",
+    "fixpipe_conv2d_dequant_o2": "FixPipeConv2dDirectO2IntSpec",
+    "fixpipe_conv2d_requant_o2": "FixPipeConv2dDirectO2IntSpec",
+    "conv2d_relu_o1_quant_o2": "FixPipeConv2dDualHalfFloatSpec",
+    "conv2d_leakyrelu_o1_quant_o2": "FixPipeConv2dDualHalfFloatSpec",
+    "conv2d_relu_o1_dequant_o2": "FixPipeConv2dDualHalfSpec",
+    "conv2d_leakyrelu_o1_dequant_o2": "FixPipeConv2dDualHalfSpec",
+    "conv2d_quant_o1_quant_o2": "FixPipeConv2dDualHalfFloatSpec",
+    "conv2d_dequant_o1_quant_o2": "FixPipeConv2dDualHalfSpec",
+    "conv2d_dequant_o1_quant_relu_o2": "FixPipeConv2dDualOneTwoSpec",
+    "conv2d_dequant_o1_quant_leakyrelu_o2": "FixPipeConv2dDualOneTwoSpec",
+    "conv2d_quant_o1_dequant_relu_o2": "FixPipeConv2dDualOneTwoSpec",
+    "conv2d_requant_o1_requant_o2": "FixPipeConv2dDualHalfSpec",
+    "conv2d_quant_relu_o1_quant_relu_o2": "FixPipeConv2dDualHalfFloatSpec",
+    "conv2d_quant_relu_o1_quant_leakyrelu_o2": "FixPipeConv2dDualHalfFloatSpec",
+    "conv2d_quant_leakyrelu_o1_quant_relu_o2": "FixPipeConv2dDualHalfFloatSpec",
+    "conv2d_quant_leakyrelu_o1_quant_leakyrelu_o2": "FixPipeConv2dDualHalfFloatSpec",
+    "conv2d_requant_relu_o1_requant_relu_o2": "FixPipeConv2dDualHalfSpec",
+}

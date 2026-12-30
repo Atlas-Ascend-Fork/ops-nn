@@ -121,9 +121,12 @@ bool Conv2dBaseTiling::EnableOptGroup()
 
     auto k0 = CUBE_MKN_MAP.GetMKN(dtypeMap.at(descInfo_.weightDtype), MKN_K_IDX);
     auto n0 = CUBE_MKN_MAP.GetMKN(dtypeMap.at(descInfo_.fMapDtype), MKN_N_IDX);
-    if (IsDAV920Arch(opInfo_->npuArch) && shapeInfo_.ci != attrInfo_.groups &&
-        (optGroupInfo_.cinOpt % k0 != 0 || optGroupInfo_.coutOpt % n0 != 0)) {
-        return false;
+    if (IsDAV920Arch(opInfo_->npuArch) && shapeInfo_.ci != attrInfo_.groups) {
+        bool cinMisaligned = optGroupInfo_.cinOpt % k0 != 0;
+        bool multiGroupCoutMisaligned = optGroupInfo_.enlarge != attrInfo_.groups && optGroupInfo_.coutOpt % n0 != 0;
+        if (cinMisaligned || multiGroupCoutMisaligned) {
+            return false;
+        }
     }
     if (!IsDAV920Arch(opInfo_->npuArch)) {
         return EnableOptGroupNonDav920(k0, n0);
@@ -141,6 +144,39 @@ bool Conv2dBaseTiling::EnableOptGroupNonDav920(uint64_t k0, uint64_t n0) const
            (apiInputPlatformInfo.ubSize - OPT_GROUP_RESERVED_SIZE);
 }
 
+bool Conv2dBaseTiling::RetryEnableDav920OptGroup()
+{
+    if (!IsDAV920Arch(opInfo_->npuArch)) {
+        return false;
+    }
+    const uint64_t ciPerGroup = oriGroupInfo_.ciPerGroup;
+    const uint64_t coPerGroup = oriGroupInfo_.coPerGroup;
+    const uint64_t groups = static_cast<uint64_t>(oriGroupInfo_.groups);
+    if (ciPerGroup == 0 || coPerGroup == 0 || groups == 0) {
+        return false;
+    }
+    const uint64_t k0 = CUBE_MKN_MAP.GetMKN(dtypeMap.at(descInfo_.weightDtype), MKN_K_IDX);
+    const uint64_t n0 = CUBE_MKN_MAP.GetMKN(dtypeMap.at(descInfo_.fMapDtype), MKN_N_IDX);
+    const uint64_t enlarge = std::min(
+        conv_tiling::Lcm(conv_tiling::Lcm(ciPerGroup, k0) / ciPerGroup, conv_tiling::Lcm(coPerGroup, n0) / coPerGroup),
+        groups);
+    if (enlarge == 0 || enlarge >= optGroupInfo_.enlarge) {
+        return false;
+    }
+    const ConvOptGroupInfo originOptGroupInfo = optGroupInfo_;
+    optGroupInfo_.enlarge = enlarge;
+    optGroupInfo_.groupOpt = ConvCeilDiv(groups, enlarge);
+    optGroupInfo_.coutOpt = coPerGroup * enlarge;
+    optGroupInfo_.cinOpt = ciPerGroup * enlarge;
+    convBase_.InitGroupInfo(oriGroupInfo_, optGroupInfo_);
+    if (EnableOptGroup()) {
+        return true;
+    }
+    optGroupInfo_ = originOptGroupInfo;
+    convBase_.InitGroupInfo(oriGroupInfo_, optGroupInfo_);
+    return false;
+}
+
 bool Conv2dBaseTiling::EnableOptGroupDav920(uint64_t k0, uint64_t n0) const
 {
     const uint64_t ubSize = apiInputPlatformInfo.ubSize;
@@ -151,9 +187,9 @@ bool Conv2dBaseTiling::EnableOptGroupDav920(uint64_t k0, uint64_t n0) const
     const uint64_t coutOptAlign = ConvAlignB(coutOpt, n0);
     const uint64_t khkw = shapeInfo_.kh * shapeInfo_.kw;
 
-    bool optVselr = CalcOptVselrEnabled(k0, coutOptAlign, khkw, weightSize);
+    bool vselrFlag = CalcOptVselrEnabled(k0, coutOptAlign, khkw, weightSize);
     uint64_t optUbBytes = cinOptAlign * khkw * coutOptAlign * weightSize * WEIGHT_UB_NUMS;
-    if (optVselr) {
+    if (vselrFlag) {
         optUbBytes += ConvCeilDiv(cinOpt, k0) * khkw * VSELR_OFFSET_SIZE * C0_BYTE_SIZE;
         optUbBytes += OPT_GROUP_RESERVED_SIZE * INDEX_UB_NUMS;
     } else {
@@ -165,7 +201,7 @@ bool Conv2dBaseTiling::EnableOptGroupDav920(uint64_t k0, uint64_t n0) const
     if (!IsDav920SimplifiedUbOk()) {
         return false;
     }
-    if (optVselr) {
+    if (vselrFlag) {
         OP_LOGD(paramInfo_.nodeType.c_str(), "AscendC: Opt Group use vselr to trans weight.");
     }
     return true;
@@ -181,37 +217,37 @@ bool Conv2dBaseTiling::CalcOptVselrEnabled(uint64_t k0, uint64_t coutOptAlign, u
     }
     uint64_t elemsPerReg = REG_SIZE_BYTES / weightSize;
     uint64_t khkwNums = elemsPerReg / khkw;
-    uint64_t ciPerReg = 0;
+    uint64_t ciPerRegForVselr = 0;
     if (khkwNums >= k0) {
-        ciPerReg = k0;
+        ciPerRegForVselr = k0;
     } else {
         for (uint64_t idx = k0 / VSELR_CI0_DIV_NUM; idx > 0; idx /= VSELR_CI0_DIV_NUM) {
             if (khkwNums >= idx) {
-                ciPerReg = idx;
+                ciPerRegForVselr = idx;
                 break;
             }
         }
     }
-    if (ciPerReg == 0 || ciPerReg * khkw * VSELR_CI0_DIV_NUM < elemsPerReg) {
+    if (ciPerRegForVselr == 0 || ciPerRegForVselr * khkw * VSELR_CI0_DIV_NUM < elemsPerReg) {
         return false;
     }
     uint64_t scatterStride = k0 * (coutOptAlign + VSELR_OFFSET_SIZE);
-    uint64_t maxScatterIdx = (khkw - 1) * scatterStride + (ciPerReg - 1);
+    uint64_t maxScatterIdx = (khkw - 1) * scatterStride + (ciPerRegForVselr - 1);
     return weightSize == sizeof(float) || maxScatterIdx <= UINT16_MAX_VALUE;
 }
 
-bool Conv2dBaseTiling::CalcSimplifiedVselrEnabled(uint64_t k0S, uint64_t elemsPerRegS, uint64_t khkw,
-                                                  uint64_t coOptAlignS, uint64_t fmapSize) const
+bool Conv2dBaseTiling::CalcSimplifiedVselrEnabled(uint64_t k0, uint64_t elemsPerReg, uint64_t khkw, uint64_t coOptAlign,
+                                                  uint64_t fmapSize) const
 {
-    if (khkw == 0 || coOptAlignS > VSELR_COUT_OPT_SIZE) {
+    if (khkw == 0 || coOptAlign > VSELR_COUT_OPT_SIZE) {
         return false;
     }
-    uint64_t khkwNums = elemsPerRegS / khkw;
+    uint64_t khkwNums = elemsPerReg / khkw;
     if (khkwNums < 1) {
         return false;
     }
     uint64_t ciPerReg = 0;
-    for (uint64_t idx = k0S / VSELR_CI0_DIV_NUM; idx > 0; idx /= VSELR_CI0_DIV_NUM) {
+    for (uint64_t idx = k0 / VSELR_CI0_DIV_NUM; idx > 0; idx /= VSELR_CI0_DIV_NUM) {
         if (khkwNums >= idx) {
             ciPerReg = idx;
             break;
@@ -220,13 +256,13 @@ bool Conv2dBaseTiling::CalcSimplifiedVselrEnabled(uint64_t k0S, uint64_t elemsPe
     if (ciPerReg == 0) {
         return false;
     }
-    uint64_t scatterStride = k0S * (coOptAlignS + VSELR_OFFSET_SIZE);
+    uint64_t scatterStride = k0 * (coOptAlign + VSELR_OFFSET_SIZE);
     uint64_t maxScatterIdx = (khkw - 1) * scatterStride + (ciPerReg - 1);
     return fmapSize == sizeof(float) || maxScatterIdx <= UINT16_MAX_VALUE;
 }
 
-bool Conv2dBaseTiling::CalcSimplifiedCompactEnabled(uint64_t k0S, uint64_t elemsPerRegS, uint64_t khkw,
-                                                    uint64_t coOptAlignS, uint64_t fmapSize,
+bool Conv2dBaseTiling::CalcSimplifiedCompactEnabled(uint64_t k0, uint64_t elemsPerReg, uint64_t khkw,
+                                                    uint64_t coOptAlign, uint64_t fmapSize,
                                                     uint64_t totalWeightElems) const
 {
     const uint64_t coPerGroup = attrInfo_.groups == 0 ? 0 : shapeInfo_.co / attrInfo_.groups;
@@ -236,17 +272,21 @@ bool Conv2dBaseTiling::CalcSimplifiedCompactEnabled(uint64_t k0S, uint64_t elems
         coutOpt != optGroupInfo_.enlarge * coPerGroup || attrInfo_.groups % optGroupInfo_.enlarge != 0) {
         return false;
     }
-    uint64_t k1BlockStride = k0S * (coOptAlignS + VSELR_OFFSET_SIZE);
-    uint64_t ci1Last = ConvCeilDiv(cinOpt, k0S) - 1;
-    uint64_t maxIndex = (ci1Last * khkw + khkw - 1) * k1BlockStride + (coutOpt - 1) * k0S + (k0S - 1);
-    bool indexFits = fmapSize == sizeof(float) || maxIndex <= UINT16_MAX_VALUE;
-    bool volumeOk = (coPerGroup == 1) || (totalWeightElems >= DEPTHWISE_COMPACT_MIN_REGS * elemsPerRegS);
-    return volumeOk && totalWeightElems <= DEPTHWISE_COMPACT_MAX_REGS * elemsPerRegS && indexFits;
+    uint64_t k1BlockStride = k0 * (coOptAlign + VSELR_OFFSET_SIZE);
+    uint64_t ci1Last = ConvCeilDiv(cinOpt, k0) - 1;
+    uint64_t maxIndex = (ci1Last * khkw + khkw - 1) * k1BlockStride + (coutOpt - 1) * k0 + (k0 - 1);
+    bool compactIndexFits = fmapSize == sizeof(float) || maxIndex <= UINT16_MAX_VALUE;
+    bool compactVolumeOk = (coPerGroup == 1) || (totalWeightElems >= DEPTHWISE_COMPACT_MIN_REGS * elemsPerReg);
+    return compactVolumeOk && totalWeightElems <= DEPTHWISE_COMPACT_MAX_REGS * elemsPerReg && compactIndexFits;
 }
 
 bool Conv2dBaseTiling::IsDav920SimplifiedUbOk() const
 {
-    if (shapeInfo_.ci != attrInfo_.groups) {
+    bool simplifiedEligible = shapeInfo_.ci == attrInfo_.groups ||
+                              (descInfo_.fMapFormat == ge::Format::FORMAT_NCHW &&
+                               descInfo_.weightFormat == ge::Format::FORMAT_NCHW && shapeInfo_.kh == shapeInfo_.kw &&
+                               shapeInfo_.kh * shapeInfo_.kw > VSELR_KERNEL_SIZE * VSELR_KERNEL_SIZE);
+    if (!simplifiedEligible) {
         return true;
     }
     bool simplifiedDtype = descInfo_.fMapDtype == ge::DataType::DT_FLOAT16 ||
@@ -257,30 +297,30 @@ bool Conv2dBaseTiling::IsDav920SimplifiedUbOk() const
         (fmapSize != sizeof(uint16_t) && fmapSize != sizeof(float))) {
         return true;
     }
-    uint64_t k0S = C0_BYTE_SIZE / fmapSize;
-    uint64_t elemsPerRegS = REG_SIZE_BYTES / fmapSize;
-    uint64_t coOptAlignS = ConvAlignB(optGroupInfo_.coutOpt, DEPTHWISE_N0);
+    uint64_t k0 = C0_BYTE_SIZE / fmapSize;
+    uint64_t elemsPerReg = REG_SIZE_BYTES / fmapSize;
+    uint64_t coOptAlign = ConvAlignB(optGroupInfo_.coutOpt, DEPTHWISE_N0);
     uint64_t khkw = shapeInfo_.kh * shapeInfo_.kw;
     uint64_t totalWeightElems = optGroupInfo_.coutOpt * khkw;
-    bool simpVselr = CalcSimplifiedVselrEnabled(k0S, elemsPerRegS, khkw, coOptAlignS, fmapSize);
-    bool compact = CalcSimplifiedCompactEnabled(k0S, elemsPerRegS, khkw, coOptAlignS, fmapSize, totalWeightElems);
-    uint64_t nzBufElems = ConvAlignB(optGroupInfo_.cinOpt, k0S) * khkw *
-                          ConvAlignB(optGroupInfo_.coutOpt, DEPTHWISE_N0);
+    bool useVselr = CalcSimplifiedVselrEnabled(k0, elemsPerReg, khkw, coOptAlign, fmapSize);
+    bool useCompactScatter = CalcSimplifiedCompactEnabled(k0, elemsPerReg, khkw, coOptAlign, fmapSize,
+                                                          totalWeightElems);
+    uint64_t nzBufElems = ConvAlignB(optGroupInfo_.cinOpt, k0) * khkw * ConvAlignB(optGroupInfo_.coutOpt, DEPTHWISE_N0);
     uint64_t nzAllocElems = nzBufElems;
-    if (simpVselr || compact) {
-        uint64_t ci1Opt = ConvCeilDiv(ConvAlignB(optGroupInfo_.cinOpt, k0S), k0S);
-        nzAllocElems += VSELR_OFFSET_SIZE * k0S * khkw * ci1Opt;
+    if (useVselr || useCompactScatter) {
+        uint64_t ci1OptVselr = ConvCeilDiv(ConvAlignB(optGroupInfo_.cinOpt, k0), k0);
+        nzAllocElems += VSELR_OFFSET_SIZE * k0 * khkw * ci1OptVselr;
     }
     uint64_t simpUbBytes = 0;
-    if (compact) {
-        uint64_t compactTableElems = ConvAlignB(totalWeightElems, elemsPerRegS);
+    if (useCompactScatter) {
+        uint64_t compactTableElems = ConvAlignB(totalWeightElems, elemsPerReg);
         uint64_t compactBufStrideBytes = ConvAlignB(totalWeightElems * fmapSize, C0_BYTE_SIZE);
         uint64_t indexSize = (fmapSize == sizeof(float)) ? sizeof(uint32_t) : sizeof(uint16_t);
         simpUbBytes = DOUBLE_BUFFER_NUMS * compactBufStrideBytes + nzAllocElems * fmapSize +
                       compactTableElems * indexSize;
     } else {
         simpUbBytes = nzBufElems * fmapSize + nzAllocElems * fmapSize +
-                      (simpVselr ? (OPT_GROUP_RESERVED_SIZE * INDEX_UB_NUMS) : OPT_GROUP_RESERVED_SIZE);
+                      (useVselr ? (OPT_GROUP_RESERVED_SIZE * INDEX_UB_NUMS) : OPT_GROUP_RESERVED_SIZE);
     }
     return simpUbBytes <= apiInputPlatformInfo.ubSize;
 }
@@ -340,6 +380,9 @@ void Conv2dBaseTiling::GetGroupsInfo()
 
     if (!canUseBlockDiag) {
         optGroupEnabled = EnableOptGroup();
+        if (!optGroupEnabled && IsDAV920Arch(opInfo_->npuArch)) {
+            optGroupEnabled = RetryEnableDav920OptGroup();
+        }
     }
     if (optGroupEnabled) {
         flagInfo_.convGroupType = ConvGroupType::OPT_GROUP_CONV;
