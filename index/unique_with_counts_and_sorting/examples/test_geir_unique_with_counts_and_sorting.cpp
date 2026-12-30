@@ -37,17 +37,21 @@ bool CheckTensor(const ge::Tensor& tensor, ge::DataType dtype, const std::vector
         std::cerr << "Unexpected output dtype, shape or buffer size" << std::endl;
         return false;
     }
+    std::vector<T> actualValues;
+    std::cout << "Output " << (dtype == ge::DT_INT64 ? "DT_INT64" : "DT_FLOAT") << " [";
     for (size_t i = 0; i < expected.size(); ++i) {
         T actual;
         if (memcpy_s(&actual, sizeof(actual), tensor.GetData() + i * sizeof(T), sizeof(T)) != EOK) {
             std::cerr << "Failed to copy output at index " << i << std::endl;
             return false;
         }
-        if (actual != expected[i]) {
-            std::cerr << "Unexpected output at index " << i << ": " << actual << ", expected " << expected[i]
-                      << std::endl;
-            return false;
-        }
+        actualValues.push_back(actual);
+        std::cout << (i == 0 ? "" : ", ") << actual;
+    }
+    std::cout << "]" << std::endl;
+    if (actualValues != expected) {
+        std::cerr << "Output values differ from the expected tensor" << std::endl;
+        return false;
     }
     return true;
 }

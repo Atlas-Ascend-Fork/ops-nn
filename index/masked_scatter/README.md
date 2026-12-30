@@ -213,4 +213,4 @@ aclnnStatus aclnnInplaceMaskedScatter(
 | 调用方式   | 样例代码           | 说明                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn接口 | [test_aclnn_masked_scatter](./examples/test_aclnn_masked_scatter.cpp) | 通过[aclnnInplaceMaskedScatter](docs/aclnnInplaceMaskedScatter.md)接口方式调用MaskedScatter算子。 |
-| 图模式调用 | [test_geir_masked_scatter](./examples/test_geir_masked_scatter.cpp) | 通过[算子IR](./op_graph/masked_scatter_proto.h)构图方式调用MaskedScatter算子。 |
+| 图模式调用 | [test_geir_masked_scatter](./examples/test_geir_masked_scatter.cpp) | 通过[算子IR](./op_graph/masked_scatter_proto.h)构图方式调用MaskedScatter算子。 示例将形状为 `[2]` 的 mask 广播到 `[2, 2]`，按行依次替换第一列的元素，输出为 `[[10, 2], [20, 4]]`。 |

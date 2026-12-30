@@ -67,7 +67,7 @@ static aclnnStatus UniqueWithCountsExt2AiCpu(const aclTensor* self, bool sorted,
 {
     const aclScalar* dimScalar = executor->AllocScalar(dim);
     const aclTensor* dimTensor = executor->ConvertToTensor(dimScalar, op::DataType::DT_INT64);
-    aclTensor* idxOut = executor->AllocTensor(inverseOut->GetViewShape(), inverseOut->GetDataType());
+    aclTensor* idxOut = executor->AllocTensor(countsOut->GetViewShape(), countsOut->GetDataType());
     static internal::AicpuTaskSpace space("UniqueWithCountsExt2", ge::DEPEND_SHAPE_RANGE, false);
     auto ret = ADD_TO_LAUNCHER_LIST_AICPU(UniqueWithCountsExt2, OP_ATTR_NAMES({"sorted", "return_inverse"}),
                                           OP_INPUT(self, dimTensor), OP_OUTPUT(valueOut, idxOut, countsOut, inverseOut),

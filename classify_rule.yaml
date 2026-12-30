@@ -219,6 +219,7 @@ index-c@ops-nn:
         - ops/ops-nn/index/masked_scatter/op_api/
         - ops/ops-nn/index/masked_scatter/op_host/arch22/
         - ops/ops-nn/index/masked_scatter/op_kernel/
+        - ops/ops-nn/index/masked_scatter/op_kernel_aicpu/
         - ops/ops-nn/index/median_dim/op_host/op_api/
         - ops/ops-nn/index/non_zero/op_api/
         - ops/ops-nn/index/repeat_interleave/op_api/
@@ -249,6 +250,7 @@ index-c@ops-nn:
         - ops/ops-nn/index/tf_scatter_add/
         - ops/ops-nn/index/unique_consecutive/op_host/op_api/
         - ops/ops-nn/index/unique_with_counts_ext2/op_host/
+        - ops/ops-nn/index/unique_with_counts_ext2/op_kernel_aicpu/
       opensource_style: null
       kernel_style: null
     unrelease:
@@ -261,6 +263,7 @@ index-c@ops-nn:
         - ops/ops-nn/index/scatter_list/examples/
         - ops/ops-nn/index/tf_scatter_add/tests/
         - ops/ops-nn/index/tf_scatter_add/examples/
+        - ops/ops-nn/index/unique_with_counts_ext2/tests/
       non_delivery: null
       open_source: null
 
@@ -1863,6 +1866,7 @@ HPTG3@ops-nn:
         - ops/ops-nn/index/unique_consecutive/op_host/unique_consecutive_def.cpp
         - ops/ops-nn/index/unique_consecutive/op_kernel/arch35/
         - ops/ops-nn/index/unique_consecutive/op_kernel/unique_consecutive.cpp
+        - ops/ops-nn/index/unique_consecutive/op_kernel_aicpu/
         - ops/ops-nn/loss/cross_entropy_loss/op_host/config/ascend950/
         - ops/ops-nn/loss/cross_entropy_loss/op_host/cross_entropy_loss_tiling_arch35.cpp
         - ops/ops-nn/loss/cross_entropy_loss/op_kernel/arch35/
@@ -1991,6 +1995,8 @@ HPTG3@ops-nn:
       test_code:
         - ops/ops-nn/loss/rnnt_loss/examples/
         - ops/ops-nn/loss/rnnt_loss/tests/
+        - ops/ops-nn/index/unique_consecutive/examples/
+        - ops/ops-nn/index/unique_consecutive/tests/ut/op_kernel_aicpu/
         - ops/ops-nn/loss/ctc_loss_v2/examples/
         - ops/ops-nn/loss/ctc_loss_v2_grad/examples/
         - ops/ops-nn/loss/mse_loss/examples/

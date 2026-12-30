@@ -7,7 +7,7 @@
 | <term>Ascend 960DT系列产品</term>                                |    √  |
 | <term>Ascend 950PR&950DT系列产品</term>                          |    √  |
 | <term>Atlas A3系列产品</term>    |    ×    |
-| <term>Atlas A2系列产品</term>     |    ×     |
+| <term>Atlas A2系列产品</term>     |    √     |
 | <term>Atlas 200I/500 A2推理产品</term>                      |    ×     |
 | <term>Atlas推理系列产品</term>                             |    ×     |
 | <term>Atlas训练系列产品</term>                              |    ×   |
@@ -94,6 +94,7 @@
 
 ## 约束说明
 
+- AI CPU路径的x和y还支持BOOL、DOUBLE、COMPLEX64、COMPLEX128。
 - axis（aclnn接口对应参数dim）：AI Core路径仅支持取值1000（展平模式，将输入展平后去重），AI CPU路径支持按指定维度去重。
 - return_idx（aclnn接口对应参数returnInverse）：AI Core路径仅支持false，AI CPU路径支持true。
 - 输出idx与count的数据类型仅支持INT32、INT64，由属性out_idx指定，默认为INT64，且两者数据类型须一致。
@@ -104,4 +105,4 @@
 | 调用方式 | 样例代码                                                                   | 说明                                                           |
 |--------------|------------------------------------------------------------------------|--------------------------------------------------------------|
 | aclnn API | [test_aclnn_unique_consecutive](./examples/test_aclnn_unique_consecutive.cpp) | 通过[aclnnUniqueConsecutive](./docs/aclnnUniqueConsecutive.md)接口方式调用UniqueConsecutive算子。 |
-| GE图模式 | - | 通过[算子IR](./op_graph/unique_consecutive_proto.h)构图方式调用UniqueConsecutive算子。 |
+| GE图模式 | [test_geir_unique_consecutive](./examples/test_geir_unique_consecutive.cpp) | 通过[算子IR](./op_graph/unique_consecutive_proto.h)构图方式调用UniqueConsecutive算子。 |

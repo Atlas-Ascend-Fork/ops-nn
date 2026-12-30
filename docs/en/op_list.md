@@ -2166,7 +2166,7 @@ All operator categories and operators provided by the project are as follows:
     <td>✓</td>
     <td>✓</td>
     <td>✓</td>
-    <td>AI Core</td>
+    <td>AI Core/AI CPU</td>
     <td>Copies elements from `source` to the corresponding positions in `selfRef` according to the positions where the elements in the mask tensor are True.</td>
   </tr>
   <tr>
@@ -2586,7 +2586,7 @@ All operator categories and operators provided by the project are as follows:
     <td>✓</td>
     <td>✓</td>
     <td>✓</td>
-    <td>AI Core</td>
+    <td>AI Core/AI CPU</td>
     <td>Removes duplicate elements after each element.</td>
   </tr>
   <tr>
@@ -2612,12 +2612,12 @@ All operator categories and operators provided by the project are as follows:
   <tr>
     <td>index</td>
     <td><a href="../../index/unique_with_counts_ext2/README_en.md">unique_with_counts_ext2</a></td>
-    <td>✗</td>
+    <td>✓</td>
     <td>✗</td>
     <td>✓</td>
     <td>✗</td>
-    <td>AI Core</td>
-    <td>This operator currently has no Ascend C code implementation. Contributions from developers are welcome. For the contribution method, see the <a href="../../CONTRIBUTING_en.md">contribution guide</a>.</td>
+    <td>AI CPU</td>
+    <td>Deduplicates slices along a dimension in lexicographic order and optionally returns inverse indices and counts.</td>
   </tr>
   <tr>
     <td>index</td>

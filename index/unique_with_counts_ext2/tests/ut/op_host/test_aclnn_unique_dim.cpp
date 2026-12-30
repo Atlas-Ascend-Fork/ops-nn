@@ -169,3 +169,18 @@ TEST_F(l2_unique_dim_test, case_022_OVERSIZE_SHAPE)
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
+
+// Valid input reaches the AICPU launcher and covers its output allocation path.
+TEST_F(l2_unique_dim_test, case_023_VALID_AICPU_LAUNCH)
+{
+    auto self = TensorDesc({2, 5}, ACL_FLOAT, ACL_FORMAT_ND).Value(vector<float>{0, 1, 2, 2, 3, 1, 1, 1, 4, 4});
+    auto output = TensorDesc({2, 5}, ACL_FLOAT, ACL_FORMAT_ND).Precision(0.0001, 0.0001);
+    auto indices = TensorDesc({2}, ACL_INT64, ACL_FORMAT_ND);
+    auto counts = TensorDesc({2}, ACL_INT64, ACL_FORMAT_ND);
+    bool sorted = true;
+    bool return_inverse = true;
+    int64_t dim = 0;
+    auto ut = OP_API_UT(aclnnUniqueDim, INPUT(self, sorted, return_inverse, dim), OUTPUT(output, indices, counts));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+}

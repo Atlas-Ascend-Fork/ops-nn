@@ -176,11 +176,11 @@ aclnnStatus aclnnUniqueConsecutive(
 <!-- npu="950,960" id7 -->
 - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>:
 
-  Input `self` does not support DOUBLE, COMPLEX64, COMPLEX128, or BOOL types
+  The AI Core path does not support DOUBLE, COMPLEX64, COMPLEX128, or BOOL inputs. These inputs use the AICPU fallback path.
 
-  Input `returnInverse` supports only false
+  The AI Core path supports `returnInverse=false` only. `returnInverse=true` uses the AICPU fallback path.
 
-  Input `dim` supports only 1000.
+  The AI Core path supports `dim=1000` only. Other valid dimensions use the AICPU fallback path.
 
 <!-- end id7 -->
 

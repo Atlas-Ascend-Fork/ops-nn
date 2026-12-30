@@ -33,6 +33,11 @@ set(AICPU_BUILTIN_PACKAGE_MANIFEST
   "ctc_loss_v2_grad=ON"
   "nll_loss_grad=ON"
   "rnnt_loss=ON"
+  "masked_scatter=ON"
+  "unique_with_counts_ext2=ON"
+  "unique_consecutive=ON"
+  "unique_with_counts_and_sorting=ON"
+
 )
 
 foreach(_entry ${AICPU_BUILTIN_PACKAGE_MANIFEST})

@@ -174,11 +174,11 @@ aclnnStatus aclnnUniqueConsecutive(
 <!-- npu="950,960" id7 -->
 - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：
 
-  输入 `self` 不支持DOUBLE、COMPLEX64、COMPLEX128、BOOL类型。
+  AI Core路径不支持DOUBLE、COMPLEX64、COMPLEX128、BOOL类型输入，这些场景使用AICPU回退路径。
 
-  输入`returnInverse`仅支持False。
+  AI Core路径仅支持`returnInverse=false`，`returnInverse=true`使用AICPU回退路径。
 
-  输入 `dim` 仅支持1000。
+  AI Core路径仅支持`dim=1000`，其他合法维度使用AICPU回退路径。
 
 <!-- end id7 -->
 

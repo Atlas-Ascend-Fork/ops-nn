@@ -7,7 +7,7 @@
 | <term>Ascend 960DT系列产品</term> | √ |
 | <term>Ascend 950PR&950DT系列产品</term> | √ |
 | <term>Atlas A3系列产品</term> | × |
-| <term>Atlas A2系列产品</term> | × |
+| <term>Atlas A2系列产品</term> | √ |
 | <term>Atlas 200I/500 A2推理产品</term> | × |
 | <term>Atlas推理系列产品</term> | × |
 | <term>Atlas训练系列产品</term> | × |
@@ -104,7 +104,8 @@
 
 ## 约束说明
 
-输入张量x不能为空，且维度数必须大于0。
+- 输入张量x不能为空，且维度数必须大于0。
+- AI CPU路径的x和y还支持BOOL、DOUBLE。图模式下，indices和counts由现有推形逻辑推导为INT64。
 
 ## 调用说明
 

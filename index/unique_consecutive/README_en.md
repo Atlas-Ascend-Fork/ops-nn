@@ -9,7 +9,7 @@ English | [简体中文](./README.md)
 | <term>Ascend 960DT products</term>                               |    √  |
 | <term>Ascend 950PR&950DT products</term>                         |    √  |
 | <term>Atlas A3 products</term>    |    ×    |
-| <term>Atlas A2 products</term>     |    ×     |
+| <term>Atlas A2 products</term>     |    √     |
 | <term>Atlas 200I/500 A2 inference products</term>                      |    ×     |
 | <term>Atlas inference products</term>                             |    ×     |
 | <term>Atlas training products</term>                              |    ×   |
@@ -103,3 +103,4 @@ None
 | Invocation method | Invocation sample                                                                   | Description                                                           |
 |--------------|------------------------------------------------------------------------|--------------------------------------------------------------|
 | aclnn invocation | [test_aclnn_unique_consecutive](./examples/test_aclnn_unique_consecutive.cpp) | Calls the UniqueConsecutive operator through the [aclnnUniqueConsecutive](./docs/aclnnUniqueConsecutive_en.md) interface. |
+| GE graph | [test_geir_unique_consecutive](./examples/test_geir_unique_consecutive.cpp) | Runs UniqueConsecutive with and without indices and counts. |

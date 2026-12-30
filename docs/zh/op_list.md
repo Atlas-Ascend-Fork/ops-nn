@@ -2234,7 +2234,7 @@
     <td>✓</td>
     <td>✓</td>
     <td>✓</td>
-    <td>AI Core</td>
+    <td>AI Core/AI CPU</td>
     <td>根据掩码(mask)张量中元素为True的位置，复制(source)中的元素到(selfRef)对应的位置上。</td>
   </tr>
   <tr>
@@ -2674,7 +2674,7 @@
     <td>✓</td>
     <td>✓</td>
     <td>✓</td>
-    <td>AI Core</td>
+    <td>AI Core/AI CPU</td>
     <td>去除每一个元素后的重复元素。</td>
   </tr>
   <tr>
@@ -2700,12 +2700,12 @@
   <tr>
     <td>index</td>
     <td><a href="../../index/unique_with_counts_ext2/README.md">unique_with_counts_ext2</a></td>
-    <td>✗</td>
+    <td>✓</td>
     <td>✗</td>
     <td>✓</td>
     <td>✗</td>
-    <td>AI Core</td>
-    <td>该算子暂无Ascend C代码实现，欢迎开发者补充贡献，贡献方式参考<a href="../../CONTRIBUTING.md">贡献指南</a>。</td>
+    <td>AI CPU</td>
+    <td>沿指定维度按字典序去重，返回唯一切片、可选的反向索引和计数。</td>
   </tr>
   <tr>
     <td>index</td>
