@@ -85,31 +85,35 @@ private:
     __aicore__ inline void CopyIn(int64_t xGmAddr, int64_t inBlockLen, int64_t inBurst);
     __aicore__ inline void CopySmoothScale(int64_t smoothScaleGmAddr, int64_t inBlockLen);
     __aicore__ inline void ComputeAll(int64_t dataLen, int64_t inBurst);
-    __simd_vf__ inline void ComputeSmoothScaleLevel0Quant(int64_t LoopNum, __ubuf__ xDtype* xUbAddr,
-                                                          __ubuf__ xDtype* smoothScaleUbAddr,
-                                                          __ubuf__ xDtype* xTmpUbAddr,
-                                                          __ubuf__ float* level0ScaleUbAddr);
-    __simd_callee__ inline void CalcXTmp(__ubuf__ xDtype* xTmpUbAddr, Reg::RegTensor<float> level0ScaleReg,
-                                         Reg::RegTensor<xDtype> xReg, Reg::RegTensor<float>& xZeroFP32,
-                                         Reg::RegTensor<float>& xOneFP32);
-    __simd_vf__ inline void ComputeLevel1Scale(int64_t loopNum, __ubuf__ xDtype* xTmpUbAddr,
-                                               __ubuf__ uint8_t* level1ScaleUbAddr,
-                                               __ubuf__ uint16_t* level1ScaleReciprocalUbAddr);
+    static __simd_vf__ inline void ComputeSmoothScaleLevel0Quant(int64_t LoopNum, __ubuf__ xDtype* xUbAddr,
+                                                                 __ubuf__ xDtype* smoothScaleUbAddr,
+                                                                 __ubuf__ xDtype* xTmpUbAddr,
+                                                                 __ubuf__ float* level0ScaleUbAddr,
+                                                                 int64_t blockSizeRow);
+    static __simd_callee__ inline void CalcXTmp(__ubuf__ xDtype* xTmpUbAddr, Reg::RegTensor<float> level0ScaleReg,
+                                                Reg::RegTensor<xDtype> xReg, Reg::RegTensor<float>& xZeroFP32,
+                                                Reg::RegTensor<float>& xOneFP32);
+    static __simd_vf__ inline void ComputeLevel1Scale(int64_t loopNum, __ubuf__ xDtype* xTmpUbAddr,
+                                                      __ubuf__ uint8_t* level1ScaleUbAddr,
+                                                      __ubuf__ uint16_t* level1ScaleReciprocalUbAddr);
     // ceil向上取整算法 (scaleAlg=1)
-    __simd_vf__ inline void ComputeLevel1ScaleCeilAlg(int64_t loopNum, __ubuf__ xDtype* xTmpUbAddr,
-                                                      __ubuf__ uint8_t* level1ScaleUbAddr,
-                                                      __ubuf__ uint16_t* level1ScaleReciprocalUbAddr);
-    // DynamicDtypeRange默认算法 (scaleAlg=2, dstTypeMax=6/7)
-    __simd_vf__ inline void ComputeLevel1ScaleDynamicDefault(int64_t loopNum, __ubuf__ xDtype* xTmpUbAddr,
+    static __simd_vf__ inline void ComputeLevel1ScaleCeilAlg(int64_t loopNum, __ubuf__ xDtype* xTmpUbAddr,
                                                              __ubuf__ uint8_t* level1ScaleUbAddr,
-                                                             __ubuf__ uint16_t* level1ScaleReciprocalUbAddr);
+                                                             __ubuf__ uint16_t* level1ScaleReciprocalUbAddr,
+                                                             float invDstTypeMax);
+    // DynamicDtypeRange默认算法 (scaleAlg=2, dstTypeMax=6/7)
+    static __simd_vf__ inline void ComputeLevel1ScaleDynamicDefault(int64_t loopNum, __ubuf__ xDtype* xTmpUbAddr,
+                                                                    __ubuf__ uint8_t* level1ScaleUbAddr,
+                                                                    __ubuf__ uint16_t* level1ScaleReciprocalUbAddr,
+                                                                    uint16_t addValueBit);
     // DynamicDtypeRange自定义算法 (scaleAlg=2, 用户指定max_value)
-    __simd_vf__ inline void ComputeLevel1ScaleDynamic(int64_t loopNum, __ubuf__ xDtype* xTmpUbAddr,
-                                                      __ubuf__ uint8_t* level1ScaleUbAddr,
-                                                      __ubuf__ uint16_t* level1ScaleReciprocalUbAddr);
-    __simd_vf__ inline void ComputeY(int64_t loopNum, __ubuf__ xDtype* xTmpUbAddr, __ubuf__ uint8_t* yAddr,
-                                     __ubuf__ uint16_t* level1ScaleReciprocalUbAddr);
-    __simd_callee__ inline void ComputeFP4FromHalf(Reg::RegTensor<float>& Reg);
+    static __simd_vf__ inline void ComputeLevel1ScaleDynamic(int64_t loopNum, __ubuf__ xDtype* xTmpUbAddr,
+                                                             __ubuf__ uint8_t* level1ScaleUbAddr,
+                                                             __ubuf__ uint16_t* level1ScaleReciprocalUbAddr,
+                                                             float invDstTypeMax);
+    static __simd_vf__ inline void ComputeY(int64_t loopNum, __ubuf__ xDtype* xTmpUbAddr, __ubuf__ uint8_t* yAddr,
+                                            __ubuf__ uint16_t* level1ScaleReciprocalUbAddr);
+    static __simd_callee__ inline void ComputeFP4FromHalf(Reg::RegTensor<float>& Reg);
 
 protected:
     static constexpr Reg::CastTrait castTraitXdtypetoFp32Zero = {
@@ -489,20 +493,23 @@ __aicore__ inline void DynamicDualLevelMxQuantBase<xDtype, roundMode, needSmooth
         level1ScaleReciprocalUbOffset = i * rowLoopNum * UBBlockSize_ / sizeof(bfloat16_t) * DIGIT_TWO;
         xTmpUbOffset = xUbOffset;
         ComputeSmoothScaleLevel0Quant(rowLoopNum, xUbAddr + xUbOffset, smoothScaleUbAddr, xTmpUbAddr + xTmpUbOffset,
-                                      level0ScaleUbAddr + level0ScaleUbOffset);
+                                      level0ScaleUbAddr + level0ScaleUbOffset, blockSizeRow_);
         if (scaleAlg_ == 1) {
             ComputeLevel1ScaleCeilAlg(rowLoopNum * DIGIT_TWO, xTmpUbAddr + xTmpUbOffset,
                                       level1ScaleUbAddr + level1ScaleUbOffset,
-                                      level1ScaleReciprocalUbAddr + level1ScaleReciprocalUbOffset); // 256
+                                      level1ScaleReciprocalUbAddr + level1ScaleReciprocalUbOffset,
+                                      invDstTypeMax_); // 256
         } else if (scaleAlg_ == 2) {
             if (dstTypeMax_ == DST_TYPE_MAX_SIX || dstTypeMax_ == DST_TYPE_MAX_SEVEN) {
                 ComputeLevel1ScaleDynamicDefault(rowLoopNum * DIGIT_TWO, xTmpUbAddr + xTmpUbOffset,
                                                  level1ScaleUbAddr + level1ScaleUbOffset,
-                                                 level1ScaleReciprocalUbAddr + level1ScaleReciprocalUbOffset); // 256
+                                                 level1ScaleReciprocalUbAddr + level1ScaleReciprocalUbOffset,
+                                                 addValueBit_); // 256
             } else {
                 ComputeLevel1ScaleDynamic(rowLoopNum * DIGIT_TWO, xTmpUbAddr + xTmpUbOffset,
                                           level1ScaleUbAddr + level1ScaleUbOffset,
-                                          level1ScaleReciprocalUbAddr + level1ScaleReciprocalUbOffset); // 256
+                                          level1ScaleReciprocalUbAddr + level1ScaleReciprocalUbOffset,
+                                          invDstTypeMax_); // 256
             }
         } else {
             ComputeLevel1Scale(rowLoopNum * DIGIT_TWO, xTmpUbAddr + xTmpUbOffset,
@@ -524,7 +531,7 @@ __aicore__ inline void DynamicDualLevelMxQuantBase<xDtype, roundMode, needSmooth
 template <typename xDtype, AscendC::RoundMode roundMode, bool needSmoothScale>
 __simd_vf__ inline void DynamicDualLevelMxQuantBase<xDtype, roundMode, needSmoothScale>::ComputeSmoothScaleLevel0Quant(
     int64_t loopNum, __ubuf__ xDtype* xUbAddr, __ubuf__ xDtype* smoothScaleUbAddr, __ubuf__ xDtype* xTmpUbAddr,
-    __ubuf__ float* level0ScaleUbAddr)
+    __ubuf__ float* level0ScaleUbAddr, int64_t blockSizeRow)
 {
     Reg::RegTensor<xDtype> x0, x1, x2, x3;
     Reg::RegTensor<xDtype> smoothScale0, smoothScale1, smoothScale2, smoothScale3;
@@ -608,10 +615,10 @@ __simd_vf__ inline void DynamicDualLevelMxQuantBase<xDtype, roundMode, needSmoot
         Reg::Duplicate(level0Scale, level0Scale, maskAll32);
 
         // fp32类型，一次计算128个元素，共四次
-        CalcXTmp(xTmpUbAddr + j * blockSizeRow_, level0Scale, x0, x0ZeroFP32, x0OneFP32);
-        CalcXTmp(xTmpUbAddr + j * blockSizeRow_ + DIGIT_128, level0Scale, x1, x1ZeroFP32, x1OneFP32);
-        CalcXTmp(xTmpUbAddr + j * blockSizeRow_ + DIGIT_256, level0Scale, x2, x2ZeroFP32, x2OneFP32);
-        CalcXTmp(xTmpUbAddr + j * blockSizeRow_ + DIGIT_384, level0Scale, x3, x3ZeroFP32, x3OneFP32);
+        CalcXTmp(xTmpUbAddr + j * blockSizeRow, level0Scale, x0, x0ZeroFP32, x0OneFP32);
+        CalcXTmp(xTmpUbAddr + j * blockSizeRow + DIGIT_128, level0Scale, x1, x1ZeroFP32, x1OneFP32);
+        CalcXTmp(xTmpUbAddr + j * blockSizeRow + DIGIT_256, level0Scale, x2, x2ZeroFP32, x2OneFP32);
+        CalcXTmp(xTmpUbAddr + j * blockSizeRow + DIGIT_384, level0Scale, x3, x3ZeroFP32, x3OneFP32);
     }
     Reg::StoreUnAlignPost<float, Reg::PostLiteral::POST_MODE_UPDATE>(level0ScaleUbAddr, ureg, static_cast<int32_t>(0));
 }
@@ -781,7 +788,7 @@ __simd_vf__ inline void DynamicDualLevelMxQuantBase<xDtype, roundMode, needSmoot
 template <typename xDtype, AscendC::RoundMode roundMode, bool needSmoothScale>
 __simd_vf__ inline void DynamicDualLevelMxQuantBase<xDtype, roundMode, needSmoothScale>::ComputeLevel1ScaleCeilAlg(
     int64_t loopNum, __ubuf__ xDtype* xTmpUbAddr, __ubuf__ uint8_t* level1ScaleUbAddr,
-    __ubuf__ uint16_t* level1ScaleReciprocalUbAddr)
+    __ubuf__ uint16_t* level1ScaleReciprocalUbAddr, float invDstTypeMax)
 {
     Reg::RegTensor<xDtype> xTmp0;
     Reg::RegTensor<xDtype> xTmp1;
@@ -817,7 +824,7 @@ __simd_vf__ inline void DynamicDualLevelMxQuantBase<xDtype, roundMode, needSmoot
     Reg::MaskReg maskReduceB16 = Reg::CreateMask<uint8_t, Reg::MaskPattern::VL16>();
 
     Reg::Duplicate(absMask, ABS_FOR_UINT16);
-    Reg::Duplicate(invMaxFP32, invDstTypeMax_);
+    Reg::Duplicate(invMaxFP32, invDstTypeMax);
     Reg::Duplicate(manMaskFP32, MAN_MASK_FLOAT);
     Reg::Duplicate(biasE8M0, BF16_EXP_BIAS);
     Reg::Duplicate(nanBF16, NAN_CUSTOMIZATION);
@@ -881,7 +888,7 @@ template <typename xDtype, AscendC::RoundMode roundMode, bool needSmoothScale>
 __simd_vf__ inline void
 DynamicDualLevelMxQuantBase<xDtype, roundMode, needSmoothScale>::ComputeLevel1ScaleDynamicDefault(
     int64_t loopNum, __ubuf__ xDtype* xTmpUbAddr, __ubuf__ uint8_t* level1ScaleUbAddr,
-    __ubuf__ uint16_t* level1ScaleReciprocalUbAddr)
+    __ubuf__ uint16_t* level1ScaleReciprocalUbAddr, uint16_t addValueBit)
 {
     Reg::RegTensor<xDtype> xTmp0;
     Reg::RegTensor<xDtype> xTmp1;
@@ -919,7 +926,7 @@ DynamicDualLevelMxQuantBase<xDtype, roundMode, needSmoothScale>::ComputeLevel1Sc
     Reg::Duplicate(absMask, ABS_FOR_UINT16);
     Reg::Duplicate(expMaskBF16, INF_FOR_BF16);
     Reg::Duplicate(expMaskFP16, INF_FOR_FP16);
-    Reg::Duplicate(addValue, addValueBit_);
+    Reg::Duplicate(addValue, addValueBit);
     Reg::Duplicate(maxExpValue, FP4_E2M1_BF16_MAX_EXP);
     Reg::Duplicate(nanE8M0, NAN_FOR_FP8_E8M0);
     Reg::Duplicate(biasE8M0, BF16_EXP_BIAS);
@@ -985,7 +992,7 @@ DynamicDualLevelMxQuantBase<xDtype, roundMode, needSmoothScale>::ComputeLevel1Sc
 template <typename xDtype, AscendC::RoundMode roundMode, bool needSmoothScale>
 __simd_vf__ inline void DynamicDualLevelMxQuantBase<xDtype, roundMode, needSmoothScale>::ComputeLevel1ScaleDynamic(
     int64_t loopNum, __ubuf__ xDtype* xTmpUbAddr, __ubuf__ uint8_t* level1ScaleUbAddr,
-    __ubuf__ uint16_t* level1ScaleReciprocalUbAddr)
+    __ubuf__ uint16_t* level1ScaleReciprocalUbAddr, float invDstTypeMax)
 {
     Reg::RegTensor<xDtype> xTmp0;
     Reg::RegTensor<xDtype> xTmp1;
@@ -1020,7 +1027,7 @@ __simd_vf__ inline void DynamicDualLevelMxQuantBase<xDtype, roundMode, needSmoot
     Reg::MaskReg maskReduceB16 = Reg::CreateMask<uint8_t, Reg::MaskPattern::VL16>();
 
     Reg::Duplicate(absMask, ABS_FOR_UINT16);
-    Reg::Duplicate(invMaxFP32, invDstTypeMax_);
+    Reg::Duplicate(invMaxFP32, invDstTypeMax);
     Reg::Duplicate(manMaskFP32, MAN_MASK_FLOAT);
     Reg::Duplicate(biasE8M0, BF16_EXP_BIAS);
     Reg::Duplicate(nanBF16, NAN_CUSTOMIZATION);

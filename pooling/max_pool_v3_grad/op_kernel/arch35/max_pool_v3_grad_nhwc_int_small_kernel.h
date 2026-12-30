@@ -70,58 +70,62 @@ private:
     __aicore__ inline void Forward();
     __aicore__ inline void ForwardComputeTile();
 
-    __simd_callee__ inline void MaxPoolSingleChannelWithArgmax(__ubuf__ INDEX_T* argmaxAddr, __ubuf__ T* srcAddr,
-                                                               uint16_t kH, uint16_t kW, uint32_t rowStride,
-                                                               uint32_t colStride, uint16_t repeatElms, int32_t curInH,
-                                                               int32_t curInW, int32_t initialIndex,
-                                                               int32_t wOutputPlane);
-    __simd_vf__ inline void ProcessBigCPosition(__ubuf__ INDEX_T* argmaxAddr, __ubuf__ T* srcAddr, uint16_t cLoop,
-                                                uint16_t tailNum, uint16_t vl, uint16_t hKernel, uint16_t wKernel,
-                                                uint32_t rowStride, uint32_t colStride, int32_t curInH, int32_t curInW,
-                                                int32_t initialIndex, int32_t wOutputPlane);
+    static __simd_callee__ inline void MaxPoolSingleChannelWithArgmax(__ubuf__ INDEX_T* argmaxAddr, __ubuf__ T* srcAddr,
+                                                                      uint16_t kH, uint16_t kW, uint32_t rowStride,
+                                                                      uint32_t colStride, uint16_t repeatElms,
+                                                                      int32_t curInH, int32_t curInW,
+                                                                      int32_t initialIndex, int32_t wOutputPlane);
+    static __simd_vf__ inline void ProcessBigCPosition(__ubuf__ INDEX_T* argmaxAddr, __ubuf__ T* srcAddr,
+                                                       uint16_t cLoop, uint16_t tailNum, uint16_t vl, uint16_t hKernel,
+                                                       uint16_t wKernel, uint32_t rowStride, uint32_t colStride,
+                                                       int32_t curInH, int32_t curInW, int32_t initialIndex,
+                                                       int32_t wOutputPlane);
     __aicore__ inline void ChunkCGather(__ubuf__ T* xAddr, __ubuf__ INDEX_T* argmaxAddr);
     __aicore__ inline void SingleRowGather(__ubuf__ T* xAddr, __ubuf__ INDEX_T* argmaxAddr);
     __aicore__ inline void MultiRowGather(__ubuf__ T* xAddr, __ubuf__ INDEX_T* argmaxAddr);
     __aicore__ inline void MultiNcGather(__ubuf__ T* xAddr, __ubuf__ INDEX_T* argmaxAddr);
 
     template <bool IS_PAD>
-    __simd_vf__ inline void ProcessWNHWC(__ubuf__ T* xAddr, __ubuf__ INDEX_T* argmaxAddr, uint16_t repeatElem,
-                                         uint16_t cChunk, uint16_t hKernel, uint16_t wKernel, uint32_t colStride,
-                                         uint32_t rowStride, uint32_t wBaseStep, int32_t hOrigin, int32_t wOrigin,
-                                         int32_t wStride, int32_t hOutputPlane, int32_t wOutputPlane);
+    static __simd_vf__ inline void ProcessWNHWC(__ubuf__ T* xAddr, __ubuf__ INDEX_T* argmaxAddr, uint16_t repeatElem,
+                                                uint16_t cChunk, uint16_t hKernel, uint16_t wKernel, uint32_t colStride,
+                                                uint32_t rowStride, uint32_t wBaseStep, int32_t hOrigin,
+                                                int32_t wOrigin, int32_t wStride, int32_t hOutputPlane,
+                                                int32_t wOutputPlane);
 
     template <bool IS_PAD>
-    __simd_vf__ inline void ProcessWNHWC2D(__ubuf__ T* xAddr, __ubuf__ INDEX_T* argmaxAddr, uint16_t repeatElem,
-                                           uint16_t cChunk, uint16_t wOut, uint16_t hKernel, uint16_t wKernel,
-                                           uint32_t colStride, uint32_t rowStride, uint32_t wBaseStep,
-                                           uint32_t hBaseStep, int32_t hOrigin, int32_t wOrigin, int32_t wStride,
-                                           int32_t hStride, int32_t hOutputPlane, int32_t wOutputPlane);
+    static __simd_vf__ inline void ProcessWNHWC2D(__ubuf__ T* xAddr, __ubuf__ INDEX_T* argmaxAddr, uint16_t repeatElem,
+                                                  uint16_t cChunk, uint16_t wOut, uint16_t hKernel, uint16_t wKernel,
+                                                  uint32_t colStride, uint32_t rowStride, uint32_t wBaseStep,
+                                                  uint32_t hBaseStep, int32_t hOrigin, int32_t wOrigin, int32_t wStride,
+                                                  int32_t hStride, int32_t hOutputPlane, int32_t wOutputPlane);
 
     template <bool IS_PAD>
-    __simd_vf__ inline void ProcessWNHWC3D(__ubuf__ T* xAddr, __ubuf__ INDEX_T* argmaxAddr, uint16_t repeatElem,
-                                           uint16_t cChunk, uint16_t wOut, uint16_t hOut, uint16_t hKernel,
-                                           uint16_t wKernel, uint32_t colStride, uint32_t rowStride, uint32_t wBaseStep,
-                                           uint32_t hBaseStep, uint32_t ncBaseStep, int32_t hOrigin, int32_t wOrigin,
-                                           int32_t wStride, int32_t hStride, int32_t hOutputPlane,
-                                           int32_t wOutputPlane);
+    static __simd_vf__ inline void ProcessWNHWC3D(__ubuf__ T* xAddr, __ubuf__ INDEX_T* argmaxAddr, uint16_t repeatElem,
+                                                  uint16_t cChunk, uint16_t wOut, uint16_t hOut, uint16_t hKernel,
+                                                  uint16_t wKernel, uint32_t colStride, uint32_t rowStride,
+                                                  uint32_t wBaseStep, uint32_t hBaseStep, uint32_t ncBaseStep,
+                                                  int32_t hOrigin, int32_t wOrigin, int32_t wStride, int32_t hStride,
+                                                  int32_t hOutputPlane, int32_t wOutputPlane);
 
-    __simd_callee__ inline void ProcessWNHWCKernel(__ubuf__ T* xAddr, uint32_t colStride, uint32_t rowStride,
-                                                   Reg::RegTensor<int32_t>& indexReg, uint16_t hKernel,
-                                                   uint16_t wKernel, uint16_t repeatElem,
-                                                   Reg::RegTensor<INDEX_T>& argmaxHStart,
-                                                   Reg::RegTensor<INDEX_T>& argmaxWStart,
-                                                   Reg::RegTensor<INDEX_T>& argmaxHRes,
-                                                   Reg::RegTensor<INDEX_T>& argmaxWRes);
+    static __simd_callee__ inline void ProcessWNHWCKernel(__ubuf__ T* xAddr, uint32_t colStride, uint32_t rowStride,
+                                                          Reg::RegTensor<int32_t>& indexReg, uint16_t hKernel,
+                                                          uint16_t wKernel, uint16_t repeatElem,
+                                                          Reg::RegTensor<INDEX_T>& argmaxHStart,
+                                                          Reg::RegTensor<INDEX_T>& argmaxWStart,
+                                                          Reg::RegTensor<INDEX_T>& argmaxHRes,
+                                                          Reg::RegTensor<INDEX_T>& argmaxWRes);
 
     template <bool IS_PAD>
-    __simd_callee__ inline void ComposeAndStoreArgmax(Reg::RegTensor<INDEX_T>& argmaxHRes,
-                                                      Reg::RegTensor<INDEX_T>& argmaxWRes, __ubuf__ INDEX_T* argmaxAddr,
-                                                      uint16_t repeatElem, int32_t hOutputPlane, int32_t wOutputPlane);
+    static __simd_callee__ inline void ComposeAndStoreArgmax(Reg::RegTensor<INDEX_T>& argmaxHRes,
+                                                             Reg::RegTensor<INDEX_T>& argmaxWRes,
+                                                             __ubuf__ INDEX_T* argmaxAddr, uint16_t repeatElem,
+                                                             int32_t hOutputPlane, int32_t wOutputPlane);
 
-    __simd_vf__ inline void DupCalcLowestVf(__ubuf__ T* calcAddr, uint64_t totalElems, uint32_t vl);
-    __simd_vf__ inline void CopyValidToCalcVf(__ubuf__ T* calcAddr, __ubuf__ T* srcAddr, uint32_t nActual,
-                                              uint32_t hNoPad, uint32_t wNoPadRowElems, uint32_t hPad,
-                                              uint32_t wPadRowElems, uint32_t leftElems, uint32_t top, uint32_t vl);
+    static __simd_vf__ inline void DupCalcLowestVf(__ubuf__ T* calcAddr, uint64_t totalElems, uint32_t vl);
+    static __simd_vf__ inline void CopyValidToCalcVf(__ubuf__ T* calcAddr, __ubuf__ T* srcAddr, uint32_t nActual,
+                                                     uint32_t hNoPad, uint32_t wNoPadRowElems, uint32_t hPad,
+                                                     uint32_t wPadRowElems, uint32_t leftElems, uint32_t top,
+                                                     uint32_t vl);
 
     template <typename... Args>
     __aicore__ inline void DispatchProcessWNHWC(Args... args)

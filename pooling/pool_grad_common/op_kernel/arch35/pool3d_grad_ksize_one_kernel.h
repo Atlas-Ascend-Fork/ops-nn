@@ -80,23 +80,24 @@ private:
     __aicore__ inline void ProcessZeroBlock();
     __aicore__ inline void ScatterRowWiseW(__ubuf__ T* yAddr, __ubuf__ T* gradAddr, uint32_t vecLenElems);
 
-    __simd_vf__ inline void ScatterGradRow(__ubuf__ T* yRowAddr, __ubuf__ T* gradRowAddr, IndexU<T> wStride,
-                                           uint32_t count);
-    __simd_vf__ inline void ScatterGradTileHw(__ubuf__ T* yBaseAddr, __ubuf__ T* gradAddr, IndexU<T> startFlat,
-                                              uint32_t totalElems, IndexU<T> wGrad, IndexU<T> hStride,
-                                              IndexU<T> wStride, IndexU<T> gradPitch, IndexU<T> yRowBufElems,
-                                              uint32_t magicW, int16_t shiftW);
-    __simd_vf__ inline void ScatterGradTile(__ubuf__ T* yBaseAddr, __ubuf__ T* gradAddr, IndexU<T> startFlat,
-                                            uint32_t totalElems, IndexU<T> hGrad, IndexU<T> wGrad, IndexU<T> dStride,
-                                            IndexU<T> hStride, IndexU<T> wStride, IndexU<T> hOut, IndexU<T> gradPitch,
-                                            IndexU<T> yRowBufElems, uint32_t magicHW, int16_t shiftHW, uint32_t magicW,
-                                            int16_t shiftW);
-    __simd_vf__ inline void ScatterGradTileNc(__ubuf__ T* yBaseAddr, __ubuf__ T* gradAddr, IndexU<T> startFlat,
-                                              uint32_t totalElems, IndexU<T> dGrad, IndexU<T> hGrad, IndexU<T> wGrad,
-                                              IndexU<T> dStride, IndexU<T> hStride, IndexU<T> wStride, IndexU<T> dOut,
-                                              IndexU<T> hOut, IndexU<T> gradPitch, IndexU<T> yRowBufElems,
-                                              uint32_t magicDHW, int16_t shiftDHW, uint32_t magicHW, int16_t shiftHW,
-                                              uint32_t magicW, int16_t shiftW);
+    static __simd_vf__ inline void ScatterGradRow(__ubuf__ T* yRowAddr, __ubuf__ T* gradRowAddr, IndexU<T> wStride,
+                                                  uint32_t count);
+    static __simd_vf__ inline void ScatterGradTileHw(__ubuf__ T* yBaseAddr, __ubuf__ T* gradAddr, IndexU<T> startFlat,
+                                                     uint32_t totalElems, IndexU<T> wGrad, IndexU<T> hStride,
+                                                     IndexU<T> wStride, IndexU<T> gradPitch, IndexU<T> yRowBufElems,
+                                                     uint32_t magicW, int16_t shiftW);
+    static __simd_vf__ inline void ScatterGradTile(__ubuf__ T* yBaseAddr, __ubuf__ T* gradAddr, IndexU<T> startFlat,
+                                                   uint32_t totalElems, IndexU<T> hGrad, IndexU<T> wGrad,
+                                                   IndexU<T> dStride, IndexU<T> hStride, IndexU<T> wStride,
+                                                   IndexU<T> hOut, IndexU<T> gradPitch, IndexU<T> yRowBufElems,
+                                                   uint32_t magicHW, int16_t shiftHW, uint32_t magicW, int16_t shiftW);
+    static __simd_vf__ inline void ScatterGradTileNc(__ubuf__ T* yBaseAddr, __ubuf__ T* gradAddr, IndexU<T> startFlat,
+                                                     uint32_t totalElems, IndexU<T> dGrad, IndexU<T> hGrad,
+                                                     IndexU<T> wGrad, IndexU<T> dStride, IndexU<T> hStride,
+                                                     IndexU<T> wStride, IndexU<T> dOut, IndexU<T> hOut,
+                                                     IndexU<T> gradPitch, IndexU<T> yRowBufElems, uint32_t magicDHW,
+                                                     int16_t shiftDHW, uint32_t magicHW, int16_t shiftHW,
+                                                     uint32_t magicW, int16_t shiftW);
 
     constexpr static int32_t V_REG_SIZE = platform::GetVRegSize();
 

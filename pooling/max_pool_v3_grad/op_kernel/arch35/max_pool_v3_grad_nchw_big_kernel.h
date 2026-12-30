@@ -416,25 +416,28 @@ private:
     }
 
     template <bool MERGE, bool SPLITKW>
-    __simd_vf__ inline void ComputeArgmaxB16DomainSimdVf(__ubuf__ TYPE_ORIG_X* xLocalAddr, __ubuf__ int32_t* argmaxAddr,
-                                                         __ubuf__ WideT* maxValAddr, int64_t dataCount, int64_t curKw,
-                                                         int64_t curOriginIndex, uint32_t bufferOffset,
-                                                         uint16_t repeatTimes, int64_t wOutput);
+    static __simd_vf__ inline void ComputeArgmaxB16DomainSimdVf(
+        __ubuf__ TYPE_ORIG_X* xLocalAddr, __ubuf__ int32_t* argmaxAddr, __ubuf__ WideT* maxValAddr, int64_t dataCount,
+        int64_t curKw, int64_t curOriginIndex, uint32_t bufferOffset, uint16_t repeatTimes, int64_t wOutput);
 
     /*
      * 功能: b32域argmax重算(u32索引gather, b32域运行最大值), 归约复用ReduceMaxWithIndexVF。
      */
     template <bool MERGE, bool SPLITKW>
-    __simd_vf__ inline void ComputeArgmaxB32DomainSimdVf(__ubuf__ TYPE_ORIG_X* xLocalAddr, __ubuf__ int32_t* argmaxAddr,
-                                                         __ubuf__ WideT* maxValAddr, int64_t dataCount, int64_t curKw,
-                                                         int64_t curOriginIndex, uint32_t bufferOffset,
-                                                         uint16_t repeatTimes, int64_t wOutput, WideT wideMin);
+    static __simd_vf__ inline void ComputeArgmaxB32DomainSimdVf(__ubuf__ TYPE_ORIG_X* xLocalAddr,
+                                                                __ubuf__ int32_t* argmaxAddr,
+                                                                __ubuf__ WideT* maxValAddr, int64_t dataCount,
+                                                                int64_t curKw, int64_t curOriginIndex,
+                                                                uint32_t bufferOffset, uint16_t repeatTimes,
+                                                                int64_t wOutput, WideT wideMin);
 
     template <bool MERGE, bool SPLITKW>
-    __simd_vf__ inline void ComputeArgmaxB64DomainSimdVf(__ubuf__ TYPE_ORIG_X* xLocalAddr, __ubuf__ int32_t* argmaxAddr,
-                                                         __ubuf__ WideT* maxValAddr, int64_t dataCount, int64_t curKw,
-                                                         int64_t curOriginIndex, uint32_t bufferOffset,
-                                                         uint16_t repeatTimes, int64_t wOutput, WideT wideMin);
+    static __simd_vf__ inline void ComputeArgmaxB64DomainSimdVf(__ubuf__ TYPE_ORIG_X* xLocalAddr,
+                                                                __ubuf__ int32_t* argmaxAddr,
+                                                                __ubuf__ WideT* maxValAddr, int64_t dataCount,
+                                                                int64_t curKw, int64_t curOriginIndex,
+                                                                uint32_t bufferOffset, uint16_t repeatTimes,
+                                                                int64_t wOutput, WideT wideMin);
 
     __aicore__ inline void BackwardScatterInt()
     {
@@ -496,24 +499,25 @@ private:
         }
     }
 
-    __simd_vf__ inline void InitMergeBufferSimdVf(__ubuf__ int32_t* argmaxAddr, __ubuf__ WideT* maxValAddr,
-                                                  uint32_t bufferOffset, int32_t initIndex, WideT wideMin);
+    static __simd_vf__ inline void InitMergeBufferSimdVf(__ubuf__ int32_t* argmaxAddr, __ubuf__ WideT* maxValAddr,
+                                                         uint32_t bufferOffset, int32_t initIndex, WideT wideMin);
 
     template <const bool IS_OVERLAP>
-    __simd_vf__ inline void BackwardComputeIntSimdVf(
+    static __simd_vf__ inline void BackwardComputeIntSimdVf(
         __ubuf__ TYPE_ORIG_X* yAddr, __ubuf__ TYPE_ORIG_X* gradAddr, __ubuf__ int32_t* argmaxAddr,
         uint16_t highAxisActual, uint16_t hArgmaxActual, int32_t wArgmaxActual, int32_t wArgmaxAligned,
         uint16_t wProBatchSize, uint16_t repeatTimes, uint32_t wRemainBatchCount, uint16_t wRemainTail, int32_t wOutput,
         int32_t wOutputAligned, int32_t hOutputActual, int32_t wOutputActual, int32_t curHIndex, int32_t curWIndex);
 
     template <const bool IS_OVERLAP>
-    __simd_callee__ inline void DoScatterSingle(uint32_t argmaxMaskCount, __ubuf__ TYPE_ORIG_X* yAddr,
-                                                __ubuf__ TYPE_ORIG_X* gradAddr, __ubuf__ int32_t* argmaxAddr,
-                                                AscendC::Reg::RegTensor<uint32_t>& parallelRegIndex,
-                                                AscendC::Reg::RegTensor<uint32_t>& parallelRegGrad,
-                                                AscendC::Reg::RegTensor<int32_t>& wOutputConstReg, int32_t curHIndex,
-                                                int32_t curWIndex, int32_t wOutputAligned, int32_t highOutputOffset,
-                                                int32_t hOutputActual, int32_t wOutputActual);
+    static __simd_callee__ inline void DoScatterSingle(uint32_t argmaxMaskCount, __ubuf__ TYPE_ORIG_X* yAddr,
+                                                       __ubuf__ TYPE_ORIG_X* gradAddr, __ubuf__ int32_t* argmaxAddr,
+                                                       AscendC::Reg::RegTensor<uint32_t>& parallelRegIndex,
+                                                       AscendC::Reg::RegTensor<uint32_t>& parallelRegGrad,
+                                                       AscendC::Reg::RegTensor<int32_t>& wOutputConstReg,
+                                                       int32_t curHIndex, int32_t curWIndex, int32_t wOutputAligned,
+                                                       int32_t highOutputOffset, int32_t hOutputActual,
+                                                       int32_t wOutputActual);
 };
 
 template <typename TYPE_ORIG_X, const uint32_t IS_CHECK_RANGE>

@@ -472,13 +472,13 @@ private:
         wParams.weightOutUbAddr = weightOutUbAddr_;
         wParams.weightOutUbAddr1 = weightOutUbAddr1_;
         if (calcBias_) {
-            RegCompute<true>(wParams, biasParams);
+            RegCompute<true>(wParams, biasParams, kUbLen_);
         } else {
-            RegCompute<false>(wParams, biasParams);
+            RegCompute<false>(wParams, biasParams, kUbLen_);
         }
     }
 
-    __simd_callee__ inline void RegBiasCompute(const VfParamsBias biasParams)
+    static __simd_callee__ inline void RegBiasCompute(const VfParamsBias biasParams)
     {
         Reg::RegTensor<ElementBias> biasVreg, factorVreg;
         Reg::MaskReg maskAll = Reg::CreateMask<ElementBias, Reg::MaskPattern::ALL>();
@@ -494,7 +494,8 @@ private:
     }
 
     template <bool calcBias>
-    __simd_vf__ inline void RegCompute(const VfParamsNormal wParams, const VfParamsBias biasParams)
+    static __simd_vf__ inline void RegCompute(const VfParamsNormal wParams, const VfParamsBias biasParams,
+                                              int32_t kUbLen)
     {
         if constexpr (calcBias) {
             RegBiasCompute(biasParams);
@@ -517,7 +518,7 @@ private:
                 Reg::MaskReg MaskRegB8Tail0 = Reg::UpdateMask<uint8_t>(maskWeight0Tmp);
                 Reg::MaskReg MaskRegB8Tail1 = Reg::UpdateMask<uint8_t>(maskWeight1Tmp);
                 Reg::AddrReg aregWeightB8 = Reg::CreateAddrReg<uint8_t>(
-                    outIdx, CeilAlign(kUbLen_, static_cast<int32_t>(K_ALIGN_SIZE)) >> 1, repeatIdx, VEC_MAX_ELEM_B8);
+                    outIdx, CeilAlign(kUbLen, static_cast<int32_t>(K_ALIGN_SIZE)) >> 1, repeatIdx, VEC_MAX_ELEM_B8);
                 Reg::LoadAlign(wLoad0, (__ubuf__ uint8_t*&)wParams.weightInUbBaseAddr, aregWeightB8);
                 // 提取E/M
                 Reg::ShiftRight(wShr, wLoad0, wdup0, preg); // vr1
@@ -595,7 +596,7 @@ private:
     }
 
     template <bool calcBias>
-    __simd_vf__ inline void RegComputeNkNz(const VfParamsNz wParams, const VfParamsBias biasParams)
+    static __simd_vf__ inline void RegComputeNkNz(const VfParamsNz wParams, const VfParamsBias biasParams)
     {
         if constexpr (calcBias) {
             RegBiasCompute(biasParams);

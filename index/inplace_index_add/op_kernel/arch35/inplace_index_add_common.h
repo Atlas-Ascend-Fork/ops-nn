@@ -322,9 +322,9 @@ public:
         pipe.InitBuffer(indicesCastQue_, DOUBLE_BUFFER, (indicesFactor_) * sizeof(CAST_T));
     }
 
-    __simd_callee__ inline void ComputeUniqueIdNumInt64(__ubuf__ CAST_T* indicesAddr,
-                                                        __ubuf__ int32_t* uniqueIdCountsAddr, uint16_t loopCnt,
-                                                        int64_t dataLen)
+    static __simd_callee__ inline void ComputeUniqueIdNumInt64(__ubuf__ CAST_T* indicesAddr,
+                                                               __ubuf__ int32_t* uniqueIdCountsAddr, uint16_t loopCnt,
+                                                               int64_t dataLen)
     {
         uint32_t counter = dataLen + 1;
         AscendC::Reg::RegTensor<int32_t> orderReg, selReg;
@@ -348,9 +348,9 @@ public:
         AscendC::Reg::StoreUnAlignPost(uniqueIdCountsAddr, uOut);
     }
 
-    __simd_callee__ inline void ComputeUniqueIdNumInt32(__ubuf__ CAST_T* indicesAddr,
-                                                        __ubuf__ int32_t* uniqueIdCountsAddr, uint16_t loopCnt,
-                                                        int64_t dataLen)
+    static __simd_callee__ inline void ComputeUniqueIdNumInt32(__ubuf__ CAST_T* indicesAddr,
+                                                               __ubuf__ int32_t* uniqueIdCountsAddr, uint16_t loopCnt,
+                                                               int64_t dataLen)
     {
         uint32_t counter = dataLen + 1;
         AscendC::Reg::RegTensor<int32_t> orderReg, selReg;
@@ -373,9 +373,9 @@ public:
         AscendC::Reg::StoreUnAlignPost(uniqueIdCountsAddr, uOut);
     }
 
-    __simd_callee__ inline void ComputeUniqueIdNumInt16(__ubuf__ CAST_T* indicesAddr,
-                                                        __ubuf__ int32_t* uniqueIdCountsAddr, uint16_t loopCnt,
-                                                        int64_t dataLen)
+    static __simd_callee__ inline void ComputeUniqueIdNumInt16(__ubuf__ CAST_T* indicesAddr,
+                                                               __ubuf__ int32_t* uniqueIdCountsAddr, uint16_t loopCnt,
+                                                               int64_t dataLen)
     {
         uint32_t counter = dataLen + 1;
         AscendC::Reg::RegTensor<int32_t> orderReg, orderReg2, selReg, selReg2;
@@ -404,9 +404,9 @@ public:
         AscendC::Reg::StoreUnAlignPost(uniqueIdCountsAddr, uOut);
     }
 
-    __simd_callee__ inline void ComputeUniqueIdNumUint8(__ubuf__ CAST_T* indicesAddr,
-                                                        __ubuf__ int32_t* uniqueIdCountsAddr, uint16_t loopCnt,
-                                                        int64_t dataLen)
+    static __simd_callee__ inline void ComputeUniqueIdNumUint8(__ubuf__ CAST_T* indicesAddr,
+                                                               __ubuf__ int32_t* uniqueIdCountsAddr, uint16_t loopCnt,
+                                                               int64_t dataLen)
     {
         uint32_t counter = dataLen + 1;
         AscendC::Reg::RegTensor<int32_t> orderReg, orderReg2, orderReg3, orderReg4;
@@ -448,8 +448,9 @@ public:
         AscendC::Reg::StoreUnAlignPost(uniqueIdCountsAddr, uOut);
     }
 
-    __simd_vf__ inline void ComputeUniqueIdNumVf(__ubuf__ CAST_T* indicesAddr, __ubuf__ int32_t* uniqueIdCountsAddr,
-                                                 uint16_t loopCnt, int64_t dataLen)
+    static __simd_vf__ inline void ComputeUniqueIdNumVf(__ubuf__ CAST_T* indicesAddr,
+                                                        __ubuf__ int32_t* uniqueIdCountsAddr, uint16_t loopCnt,
+                                                        int64_t dataLen)
     {
         AscendC::Reg::ClearSpr<AscendC::SpecialPurposeReg::AR>();
 
@@ -479,8 +480,8 @@ public:
         return uniqueIdNum;
     }
 
-    __simd_vf__ inline void ComputeUinqueIdTimesVf(__ubuf__ int32_t* uniqueIdCountsAddr, uint32_t vfLen,
-                                                   uint16_t loopSize, uint32_t uniqueIdNum)
+    static __simd_vf__ inline void ComputeUinqueIdTimesVf(__ubuf__ int32_t* uniqueIdCountsAddr, uint32_t vfLen,
+                                                          uint16_t loopSize, uint32_t uniqueIdNum)
     {
         AscendC::Reg::RegTensor<int32_t> preReg;
         AscendC::Reg::RegTensor<int32_t> postReg;
@@ -584,11 +585,11 @@ public:
         updateSumIdxQue_.EnQue(updateSumIdxLocal);
     }
 
-    __simd_vf__ inline void ComputeSumWithCastVf(__ubuf__ VAR_T* updatesAddr, __ubuf__ VAR_T* updateSumAddr,
-                                                 __ubuf__ int32_t* uniqueIdCountAddr,
-                                                 __ubuf__ uint32_t* updatesOriginIdexAddr, uint32_t uniqueIdNum,
-                                                 uint32_t colLen, uint16_t loopSize, uint32_t vfLen,
-                                                 int64_t colLenAlignSize)
+    static __simd_vf__ inline void ComputeSumWithCastVf(__ubuf__ VAR_T* updatesAddr, __ubuf__ VAR_T* updateSumAddr,
+                                                        __ubuf__ int32_t* uniqueIdCountAddr,
+                                                        __ubuf__ uint32_t* updatesOriginIdexAddr, uint32_t uniqueIdNum,
+                                                        uint32_t colLen, uint16_t loopSize, uint32_t vfLen,
+                                                        int64_t colLenAlignSize)
     {
         int32_t idLocation = 0;
         for (uint16_t i = 0; i < static_cast<uint16_t>(uniqueIdNum); i++) {
@@ -635,12 +636,12 @@ public:
         updatesOriginIdexQue_.EnQue(updatesOriginIdexLocal);
     }
 
-    __simd_vf__ inline void ComputeSumWithOutCastVf(__ubuf__ selRegType* updatesAddr,
-                                                    __ubuf__ selRegType* updateSumAddr,
-                                                    __ubuf__ int32_t* uniqueIdCountAddr,
-                                                    __ubuf__ uint32_t* updatesOriginIdexAddr, uint32_t uniqueIdNum,
-                                                    uint32_t colLen, uint16_t loopSize, uint32_t vfLen,
-                                                    int64_t colLenAlignSize)
+    static __simd_vf__ inline void ComputeSumWithOutCastVf(__ubuf__ selRegType* updatesAddr,
+                                                           __ubuf__ selRegType* updateSumAddr,
+                                                           __ubuf__ int32_t* uniqueIdCountAddr,
+                                                           __ubuf__ uint32_t* updatesOriginIdexAddr,
+                                                           uint32_t uniqueIdNum, uint32_t colLen, uint16_t loopSize,
+                                                           uint32_t vfLen, int64_t colLenAlignSize)
     {
         int32_t idLocation = 0;
         for (uint16_t i = 0; i < static_cast<uint16_t>(uniqueIdNum); i++) {
@@ -688,9 +689,9 @@ public:
         updatesOriginIdexQue_.EnQue(updatesOriginIdexLocal);
     }
 
-    __simd_vf__ inline void ExecConvertAlignVf(__ubuf__ VAR_T* updatesAddr, __ubuf__ float* updateSumAddr,
-                                               uint16_t rowLen, uint32_t colLen, uint16_t loopSize, uint32_t vfLen,
-                                               int64_t colLenAlignSize, int64_t colLenAlignFp32)
+    static __simd_vf__ inline void ExecConvertAlignVf(__ubuf__ VAR_T* updatesAddr, __ubuf__ float* updateSumAddr,
+                                                      uint16_t rowLen, uint32_t colLen, uint16_t loopSize,
+                                                      uint32_t vfLen, int64_t colLenAlignSize, int64_t colLenAlignFp32)
     {
         for (uint16_t i = 0; i < rowLen; i++) {
             AscendC::Reg::RegTensor<float> castReg;

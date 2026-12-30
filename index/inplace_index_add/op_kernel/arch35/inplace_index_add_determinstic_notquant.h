@@ -40,8 +40,8 @@ public:
     __aicore__ inline void ProcessDeterminsticPre();
     __aicore__ inline void ProcessDeterminsticAfter();
     __aicore__ inline void Process();
-    __simd_vf__ inline void CopyXToOutVf(__ubuf__ int8_t* inAddr, __ubuf__ int8_t* outAddr, uint32_t totalBytes,
-                                         uint16_t stride, uint16_t size);
+    static __simd_vf__ inline void CopyXToOutVf(__ubuf__ int8_t* inAddr, __ubuf__ int8_t* outAddr, uint32_t totalBytes,
+                                                uint16_t stride, uint16_t size);
 
 private:
     GlobalTensor<VAR_T> var_;

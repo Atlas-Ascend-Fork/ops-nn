@@ -87,65 +87,57 @@ public:
     __aicore__ inline void Process();
     __aicore__ inline void ForwardScalarCompute();
     template <bool IS_PAD>
-    __simd_callee__ inline void ConvertIndexWithoutPadAlignInt32VF(Reg::RegTensor<int32_t>& srcReg,
-                                                                   uint32_t wStrideOffset, int32_t left, int32_t wInput,
-                                                                   int32_t hIndexBase, Reg::RegTensor<int32_t>& dstReg,
-                                                                   int32_t ncInputOffset, uint32_t magic,
-                                                                   uint32_t shift);
+    static __simd_callee__ inline void ConvertIndexWithoutPadAlignInt32VF(
+        Reg::RegTensor<int32_t>& srcReg, uint32_t wStrideOffset, int32_t left, int32_t wInput, int32_t hIndexBase,
+        Reg::RegTensor<int32_t>& dstReg, int32_t ncInputOffset, uint32_t magic, uint32_t shift);
     template <bool IS_PAD>
-    __simd_callee__ inline void ConvertIndexWithoutPadAlignNcInt32(
+    static __simd_callee__ inline void ConvertIndexWithoutPadAlignNcInt32(
         Reg::RegTensor<int32_t>& srcReg, uint32_t wStrideOffset, int32_t left, int32_t wInput, int32_t hIndexBase,
         Reg::RegTensor<int32_t>& dstReg, int32_t ncInputOffset, int32_t ncOutputCount, int32_t inputNcSize,
         uint32_t magicNc, uint32_t shiftNc, uint32_t magicWStride, uint32_t shiftWStride);
 
-    __simd_callee__ inline void ProcessW(__local_mem__ TYPE_ORIG_X* computeAddr, int32_t hOffset,
-                                         uint16_t wStrideOffset, Reg::RegTensor<int32_t>& indexReg, uint16_t hKernel,
-                                         uint16_t wKernel, uint16_t repeatElem, Reg::RegTensor<int32_t>& maxIndexReg,
-                                         uint32_t hDilation, uint32_t wDilation);
-    __simd_callee__ inline void ProcessWFloat(__local_mem__ TYPE_ORIG_X* computeAddr, int32_t hOffset,
-                                              uint16_t wStrideOffset, Reg::RegTensor<int32_t>& indexReg,
-                                              uint16_t hKernel, uint16_t wKernel, uint16_t repeatElem,
-                                              Reg::RegTensor<int32_t>& maxIndexReg, uint32_t hDilation,
-                                              uint32_t wDilation);
-    __simd_callee__ inline void ProcessWInt(__local_mem__ TYPE_ORIG_X* computeAddr, int32_t hOffset,
-                                            uint16_t wStrideOffset, Reg::RegTensor<int32_t>& indexReg, uint16_t hKernel,
-                                            uint16_t wKernel, uint16_t repeatElem, Reg::RegTensor<int32_t>& maxIndexReg,
-                                            uint32_t hDilation, uint32_t wDilation);
+    static __simd_callee__ inline void ProcessW(__local_mem__ TYPE_ORIG_X* computeAddr, int32_t hOffset,
+                                                uint16_t wStrideOffset, Reg::RegTensor<int32_t>& indexReg,
+                                                uint16_t hKernel, uint16_t wKernel, uint16_t repeatElem,
+                                                Reg::RegTensor<int32_t>& maxIndexReg, uint32_t hDilation,
+                                                uint32_t wDilation);
+    static __simd_callee__ inline void ProcessWFloat(__local_mem__ TYPE_ORIG_X* computeAddr, int32_t hOffset,
+                                                     uint16_t wStrideOffset, Reg::RegTensor<int32_t>& indexReg,
+                                                     uint16_t hKernel, uint16_t wKernel, uint16_t repeatElem,
+                                                     Reg::RegTensor<int32_t>& maxIndexReg, uint32_t hDilation,
+                                                     uint32_t wDilation);
+    static __simd_callee__ inline void ProcessWInt(__local_mem__ TYPE_ORIG_X* computeAddr, int32_t hOffset,
+                                                   uint16_t wStrideOffset, Reg::RegTensor<int32_t>& indexReg,
+                                                   uint16_t hKernel, uint16_t wKernel, uint16_t repeatElem,
+                                                   Reg::RegTensor<int32_t>& maxIndexReg, uint32_t hDilation,
+                                                   uint32_t wDilation);
 
     template <bool IS_PAD>
-    __simd_vf__ inline void SingleRowGatherSimdVf(__ubuf__ TYPE_ORIG_X* computeAddr, __ubuf__ int32_t* argmaxAddr,
-                                                  uint16_t loopW, uint16_t repeatsElem, uint16_t tailRepeatsElem,
-                                                  uint16_t hKernel, uint16_t wKernel, uint32_t wStride,
-                                                  uint32_t highAxisActual, uint32_t hOutputActual,
-                                                  uint32_t wOutputActual, uint32_t hInputActualPad,
-                                                  uint32_t wInputActualAlignedPad, uint32_t hDilation,
-                                                  uint32_t wDilation, int32_t left, int32_t hIndexBase, int32_t wInput,
-                                                  uint32_t magic, uint32_t shift, uint32_t strideH);
+    static __simd_vf__ inline void SingleRowGatherSimdVf(
+        __ubuf__ TYPE_ORIG_X* computeAddr, __ubuf__ int32_t* argmaxAddr, uint16_t loopW, uint16_t repeatsElem,
+        uint16_t tailRepeatsElem, uint16_t hKernel, uint16_t wKernel, uint32_t wStride, uint32_t highAxisActual,
+        uint32_t hOutputActual, uint32_t wOutputActual, uint32_t hInputActualPad, uint32_t wInputActualAlignedPad,
+        uint32_t hDilation, uint32_t wDilation, int32_t left, int32_t hIndexBase, int32_t wInput, uint32_t magic,
+        uint32_t shift, uint32_t strideH);
     template <bool IS_PAD>
-    __simd_vf__ inline void MultiRowGatherSimdVf(__ubuf__ TYPE_ORIG_X* computeAddr, __ubuf__ int32_t* argmaxAddr,
-                                                 uint32_t wOutputActual, uint16_t hKernel, uint16_t wKernel,
-                                                 uint32_t wStride, uint32_t rate2D, uint16_t hBatchCount,
-                                                 uint16_t hLoopTimes, uint16_t repeatsElem, uint16_t tailRepeatsElem,
-                                                 uint32_t highAxisActual, uint32_t hInputActualPad,
-                                                 uint32_t wInputActualAlignedPad, uint32_t hDilation,
-                                                 uint32_t wDilation, int32_t left, int32_t hIndexBase, int32_t wInput,
-                                                 uint32_t magic, uint32_t shift);
-    __simd_vf__ inline void DupAndCopyToCalcBufferSimdVf(__ubuf__ TYPE_ORIG_X* dstAddr, __ubuf__ TYPE_ORIG_X* srcAddr,
-                                                         uint16_t highAxis, uint16_t hRows, uint16_t hPad,
-                                                         uint16_t wPad, uint16_t loopCols, uint16_t tailCols,
-                                                         uint32_t repeatElm, uint32_t srcBatchStride,
-                                                         uint32_t srcRowStride, uint32_t dstBatchStride,
-                                                         uint32_t dstRowStride, uint32_t wInputPadActualAlign,
-                                                         uint16_t downOffset);
+    static __simd_vf__ inline void MultiRowGatherSimdVf(
+        __ubuf__ TYPE_ORIG_X* computeAddr, __ubuf__ int32_t* argmaxAddr, uint32_t wOutputActual, uint16_t hKernel,
+        uint16_t wKernel, uint32_t wStride, uint32_t rate2D, uint16_t hBatchCount, uint16_t hLoopTimes,
+        uint16_t repeatsElem, uint16_t tailRepeatsElem, uint32_t highAxisActual, uint32_t hInputActualPad,
+        uint32_t wInputActualAlignedPad, uint32_t hDilation, uint32_t wDilation, int32_t left, int32_t hIndexBase,
+        int32_t wInput, uint32_t magic, uint32_t shift);
+    static __simd_vf__ inline void DupAndCopyToCalcBufferSimdVf(
+        __ubuf__ TYPE_ORIG_X* dstAddr, __ubuf__ TYPE_ORIG_X* srcAddr, uint16_t highAxis, uint16_t hRows, uint16_t hPad,
+        uint16_t wPad, uint16_t loopCols, uint16_t tailCols, uint32_t repeatElm, uint32_t srcBatchStride,
+        uint32_t srcRowStride, uint32_t dstBatchStride, uint32_t dstRowStride, uint32_t wInputPadActualAlign,
+        uint16_t downOffset);
     template <bool IS_PAD>
-    __simd_vf__ inline void MultiNcGatherSimdVf(__ubuf__ TYPE_ORIG_X* computeAddr, __ubuf__ int32_t* argmaxAddr,
-                                                uint16_t ncLoopTimes, uint32_t ncBatchCount, uint16_t repeatsElem,
-                                                uint16_t tailRepeatsElem, uint16_t hKernel, uint16_t wKernel,
-                                                uint16_t wInputActualAlignedPad, int32_t rate3D, int32_t num2D,
-                                                int32_t rate2D, int32_t wOutputActual, int32_t wStride, int32_t left,
-                                                int32_t wInput, int32_t hIndexBase, int32_t inputNcSize,
-                                                uint32_t hDilation, uint32_t wDilation, uint32_t magicNc,
-                                                uint32_t shiftNc, uint32_t magicWStride, uint32_t shiftWStride);
+    static __simd_vf__ inline void MultiNcGatherSimdVf(
+        __ubuf__ TYPE_ORIG_X* computeAddr, __ubuf__ int32_t* argmaxAddr, uint16_t ncLoopTimes, uint32_t ncBatchCount,
+        uint16_t repeatsElem, uint16_t tailRepeatsElem, uint16_t hKernel, uint16_t wKernel,
+        uint16_t wInputActualAlignedPad, int32_t rate3D, int32_t num2D, int32_t rate2D, int32_t wOutputActual,
+        int32_t wStride, int32_t left, int32_t wInput, int32_t hIndexBase, int32_t inputNcSize, uint32_t hDilation,
+        uint32_t wDilation, uint32_t magicNc, uint32_t shiftNc, uint32_t magicWStride, uint32_t shiftWStride);
 
     template <bool IS_PAD>
     __aicore__ inline void ForwardGather(__local_mem__ TYPE_ORIG_X* computeAddr, __local_mem__ int32_t* argmaxAddr);
@@ -651,9 +643,9 @@ __simd_vf__ inline void PoolGradNCHWSmallKernelV3<TYPE_ORIG_X, IS_CHECK_RANGE>::
                                   wLoop * repeatsElem * wStride;
                 ProcessW(computeAddr, wOffset, static_cast<uint16_t>(wInputActualAlignedPad), indexRegInit, hKernel,
                          wKernel, repeatsElem, maxIndexReg, hDilation, wDilation);
-                this->template ConvertIndexWithoutPadAlignInt32VF<IS_PAD>(
-                    maxIndexReg, static_cast<uint32_t>(wInputActualAlignedPad), left, wInput, hIndexBase,
-                    maxIndexConvertReg, ncInputOffset, magic, shift);
+                ConvertIndexWithoutPadAlignInt32VF<IS_PAD>(maxIndexReg, static_cast<uint32_t>(wInputActualAlignedPad),
+                                                           left, wInput, hIndexBase, maxIndexConvertReg, ncInputOffset,
+                                                           magic, shift);
                 Reg::DataCopyUnAlign(argmaxAddrLocal, maxIndexConvertReg, u1, repeatsElem);
                 Reg::DataCopyUnAlignPost(argmaxAddrLocal, u1, 0);
             }
@@ -661,9 +653,9 @@ __simd_vf__ inline void PoolGradNCHWSmallKernelV3<TYPE_ORIG_X, IS_CHECK_RANGE>::
                                   loopW * repeatsElem * wStride;
             ProcessW(computeAddr, wOffsetTail, static_cast<uint16_t>(wInputActualAlignedPad), indexRegInit, hKernel,
                      wKernel, tailRepeatsElem, maxIndexReg, hDilation, wDilation);
-            this->template ConvertIndexWithoutPadAlignInt32VF<IS_PAD>(
-                maxIndexReg, static_cast<uint32_t>(wInputActualAlignedPad), left, wInput, hIndexBase,
-                maxIndexConvertReg, ncInputOffset, magic, shift);
+            ConvertIndexWithoutPadAlignInt32VF<IS_PAD>(maxIndexReg, static_cast<uint32_t>(wInputActualAlignedPad), left,
+                                                       wInput, hIndexBase, maxIndexConvertReg, ncInputOffset, magic,
+                                                       shift);
             Reg::DataCopyUnAlign(argmaxAddrLocal, maxIndexConvertReg, u1, tailRepeatsElem);
             Reg::DataCopyUnAlignPost(argmaxAddrLocal, u1, 0);
         }
@@ -732,18 +724,17 @@ __simd_vf__ inline void PoolGradNCHWSmallKernelV3<TYPE_ORIG_X, IS_CHECK_RANGE>::
             int32_t wOffset = ncInputOffset + hLoop * hBatchCount * rate2D;
             ProcessW(computeAddr, wOffset, static_cast<uint16_t>(wInputActualAlignedPad), indexReg, hKernel, wKernel,
                      repeatsElem, maxIndexReg, hDilation, wDilation);
-            this->template ConvertIndexWithoutPadAlignInt32VF<IS_PAD>(
-                maxIndexReg, static_cast<uint32_t>(wInputActualAlignedPad), left, wInput, hIndexBase,
-                maxIndexConvertReg, ncInputOffset, magic, shift);
+            ConvertIndexWithoutPadAlignInt32VF<IS_PAD>(maxIndexReg, static_cast<uint32_t>(wInputActualAlignedPad), left,
+                                                       wInput, hIndexBase, maxIndexConvertReg, ncInputOffset, magic,
+                                                       shift);
             Reg::DataCopyUnAlign(argmaxAddrLocal, maxIndexConvertReg, u1, repeatsElem);
             Reg::DataCopyUnAlignPost(argmaxAddrLocal, u1, 0);
         }
         int32_t wOffsetTail = ncInputOffset + hLoopTimes * hBatchCount * rate2D;
         ProcessW(computeAddr, wOffsetTail, static_cast<uint16_t>(wInputActualAlignedPad), indexReg, hKernel, wKernel,
                  tailRepeatsElem, maxIndexReg, hDilation, wDilation);
-        this->template ConvertIndexWithoutPadAlignInt32VF<IS_PAD>(
-            maxIndexReg, static_cast<uint32_t>(wInputActualAlignedPad), left, wInput, hIndexBase, maxIndexConvertReg,
-            ncInputOffset, magic, shift);
+        ConvertIndexWithoutPadAlignInt32VF<IS_PAD>(maxIndexReg, static_cast<uint32_t>(wInputActualAlignedPad), left,
+                                                   wInput, hIndexBase, maxIndexConvertReg, ncInputOffset, magic, shift);
         Reg::DataCopyUnAlign(argmaxAddrLocal, maxIndexConvertReg, u1, tailRepeatsElem);
         Reg::DataCopyUnAlignPost(argmaxAddrLocal, u1, 0);
     }
@@ -771,7 +762,7 @@ __simd_vf__ inline void PoolGradNCHWSmallKernelV3<TYPE_ORIG_X, IS_CHECK_RANGE>::
         int32_t hOffset = static_cast<int32_t>(nc) * static_cast<int32_t>(ncBatchCount) * rate3D;
         ProcessW((__local_mem__ TYPE_ORIG_X*)computeAddr, hOffset, wInputActualAlignedPad, indexReg, hKernel, wKernel,
                  repeatsElem, maxIndexReg, hDilation, wDilation);
-        this->template ConvertIndexWithoutPadAlignNcInt32<IS_PAD>(
+        ConvertIndexWithoutPadAlignNcInt32<IS_PAD>(
             maxIndexReg, static_cast<uint32_t>(wInputActualAlignedPad), left, wInput, hIndexBase, maxIndexConvertReg,
             static_cast<int32_t>(ncInputOffset), num2D, inputNcSize, magicNc, shiftNc, magicWStride, shiftWStride);
         Reg::DataCopyUnAlign(argmaxAddrLocal, maxIndexConvertReg, u1, repeatsElem);
@@ -782,9 +773,9 @@ __simd_vf__ inline void PoolGradNCHWSmallKernelV3<TYPE_ORIG_X, IS_CHECK_RANGE>::
     int32_t hOffsetTail = static_cast<int32_t>(ncLoopTimes) * static_cast<int32_t>(ncBatchCount) * rate3D;
     ProcessW((__local_mem__ TYPE_ORIG_X*)computeAddr, hOffsetTail, wInputActualAlignedPad, indexReg, hKernel, wKernel,
              tailRepeatsElem, maxIndexReg, hDilation, wDilation);
-    this->template ConvertIndexWithoutPadAlignNcInt32<IS_PAD>(
-        maxIndexReg, static_cast<uint32_t>(wInputActualAlignedPad), left, wInput, hIndexBase, maxIndexConvertReg,
-        static_cast<int32_t>(ncInputOffsetTail), num2D, inputNcSize, magicNc, shiftNc, magicWStride, shiftWStride);
+    ConvertIndexWithoutPadAlignNcInt32<IS_PAD>(maxIndexReg, static_cast<uint32_t>(wInputActualAlignedPad), left, wInput,
+                                               hIndexBase, maxIndexConvertReg, static_cast<int32_t>(ncInputOffsetTail),
+                                               num2D, inputNcSize, magicNc, shiftNc, magicWStride, shiftWStride);
     Reg::DataCopyUnAlign(argmaxAddrLocal, maxIndexConvertReg, u1, tailRepeatsElem);
     Reg::DataCopyUnAlignPost(argmaxAddrLocal, u1, 0);
 }
