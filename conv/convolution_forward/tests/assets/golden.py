@@ -280,6 +280,7 @@ def _compute_conv_forward(
         if isinstance(input, torch.Tensor)
         else (str(input.dtype) if hasattr(input, "dtype") else "")
     )
+    raw_input_dtype_str = input_dtype_str
     input_dtype_str = normalize_promoted_dtype(input_dtype_str)
     weight_dtype_str = (
         str(weight.dtype).split(".")[-1]
@@ -436,6 +437,15 @@ def _compute_conv_forward(
         weight = torch.from_numpy(
             simulate_hf32_precision(weight.numpy().astype(np.float32))
         )
+
+    use_fp64_reference = (
+        raw_input_dtype_str == "float64" and promote == "float32" and cubeMathType == 0
+    )
+    if use_fp64_reference:
+        input = input.to(torch.float64)
+        weight = weight.to(torch.float64)
+        if bias is not None and not isinstance(bias, (int, float)):
+            bias = bias.to(torch.float64)
 
     if transposed:
         conv_bias = None if is_bias_split else bias
@@ -635,9 +645,11 @@ def aclnn_convolution_golden(
             "bfloat16": torch.bfloat16,
             "float16": torch.float16,
             "float32": torch.float32,
+            "float64": torch.float64,
         }
         target_dtype = dtype_map.get(output_dtype, torch.float32)
-        out = out.to(target_dtype)
+        if not (isinstance(out, torch.Tensor) and out.dtype == torch.float64):
+            out = out.to(target_dtype)
 
     return out
 
