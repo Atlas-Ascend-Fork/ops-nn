@@ -13,6 +13,7 @@
 import numpy as np
 
 __spec__ = {
+    "NLLLossGrad": "NllLossGradTestSpec",
     "nll_loss_grad": "NllLossGradTestSpec",
 }
 

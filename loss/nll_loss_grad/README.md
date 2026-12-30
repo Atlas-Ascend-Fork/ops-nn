@@ -111,6 +111,7 @@ $$
 - total_weight的元素个数必须为1。
 - y_grad的形状随reduction与x的形状变化：reduction为"none"时，x为(N, C)则y_grad为(N)，x为(C,)则为()，x为(N, C, H, W)则为(N, H, W)；reduction为"mean"或"sum"时，y_grad为单元素tensor。
 - x、y_grad、weight、total_weight、x_grad的数据类型必须一致。
+- AICPU实现仅支持x、y_grad、weight、total_weight、x_grad的数据类型为FLOAT，target的数据类型为INT32或INT64。
 - x支持的维度边界为1D (C)、2D (N, C)、4D (N, C, H, W)，其它维度返回错误；当x为4D时，H、W必须为正整数。
 - 动态shape支持：shape中可用-1表示未知维度；支持动态rank输入（以-2标记未知秩），此时输出shape推导为未知秩(-2)。
 - 数据格式仅支持ND。

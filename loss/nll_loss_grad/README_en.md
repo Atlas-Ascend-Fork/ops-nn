@@ -113,6 +113,7 @@ $$
 - The number of elements in total_weight must be 1.
 - The shape of y_grad varies with reduction and the shape of x: when reduction is "none", y_grad is (N) if x is (N, C), () if x is (C,), and (N, H, W) if x is (N, C, H, W); when reduction is "mean" or "sum", y_grad is a single-element tensor.
 - x, y_grad, weight, total_weight and x_grad must have the same data type.
+- The AICPU implementation supports only FLOAT for x, y_grad, weight, total_weight, and x_grad, and only INT32 or INT64 for target.
 - x supports ranks of 1D (C), 2D (N, C) and 4D (N, C, H, W) only; other ranks return an error; when x is 4D, H and W must be positive integers.
 - Dynamic shape support: -1 in a shape denotes an unknown dimension; unknown-rank input (marked by -2) is supported, in which case the inferred output shape is unknown rank (-2).
 - Only the ND data format is supported.

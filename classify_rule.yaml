@@ -1915,11 +1915,17 @@ HPTG3@ops-nn:
         - ops/ops-nn/loss/nll_loss/op_host/nll_loss_def.cpp
         - ops/ops-nn/loss/nll_loss/op_kernel/arch35
         - ops/ops-nn/loss/nll_loss/op_kernel/nll_loss_apt.cpp
+        - ops/ops-nn/loss/nll_loss_grad/op_kernel_aicpu/
         - ops/ops-nn/loss/nll_loss_grad/op_host/arch35/
         - ops/ops-nn/loss/nll_loss_grad/op_host/config/ascend950/
         - ops/ops-nn/loss/nll_loss_grad/op_host/nll_loss_grad_def.cpp
         - ops/ops-nn/loss/nll_loss_grad/op_kernel/arch35/
         - ops/ops-nn/loss/nll_loss_grad/op_kernel/nll_loss_grad_apt.cpp
+        - ops/ops-nn/loss/rnnt_loss/CMakeLists.txt
+        - ops/ops-nn/loss/rnnt_loss/README.md
+        - ops/ops-nn/loss/rnnt_loss/op_kernel_aicpu/
+        - ops/ops-nn/loss/rnnt_loss/op_graph/
+        - ops/ops-nn/loss/rnnt_loss/op_host/
         - ops/ops-nn/loss/smooth_l1_loss_grad_v2/op_host/arch35/
         - ops/ops-nn/loss/smooth_l1_loss_grad_v2/op_host/config/ascend950/
         - ops/ops-nn/loss/smooth_l1_loss_grad_v2/op_kernel/arch35/
@@ -1983,6 +1989,8 @@ HPTG3@ops-nn:
       kernel_style: null
     unrelease:
       test_code:
+        - ops/ops-nn/loss/rnnt_loss/examples/
+        - ops/ops-nn/loss/rnnt_loss/tests/
         - ops/ops-nn/loss/ctc_loss_v2/examples/
         - ops/ops-nn/loss/ctc_loss_v2_grad/examples/
         - ops/ops-nn/loss/mse_loss/examples/

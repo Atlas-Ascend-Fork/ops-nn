@@ -29,6 +29,10 @@ set(AICPU_BUILTIN_PACKAGE_MANIFEST
   "active_rotated_filter_grad=ON"
   "non_zero=ON"
   "inplace_index_add=ON"
+  "ctc_loss_v2=ON"
+  "ctc_loss_v2_grad=ON"
+  "nll_loss_grad=ON"
+  "rnnt_loss=ON"
 )
 
 foreach(_entry ${AICPU_BUILTIN_PACKAGE_MANIFEST})
