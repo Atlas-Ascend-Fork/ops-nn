@@ -1464,6 +1464,32 @@ TEST_F(Conv2dv2Tiling, run_conv2d_small_kernel_single_batch_regression)
     EXPECT_EQ(key & TILING_KEY_SMALL_KERNEL_MASK, 1UL << 21);
 }
 
+TEST_F(Conv2dv2Tiling, run_conv2d_innerbatch_1x1_mdim_limited)
+{
+    TilingParam tp;
+    uint64_t key = 0;
+    Conv2DParams params{{80, 480, 14, 14}, {96, 1, 1}, {0, 0, 0, 0}, {1, 1}, {1, 1}, ge::DT_FLOAT16, 1, 0, false, 1,
+                        "SPECIFIC",        false,      "NCHW",       "9201"};
+    params.aicNumOverride = 64;
+    Conv2DTestCase(params, &tp, &key);
+    EXPECT_GT(tp.innerBatch, 1U);
+    EXPECT_NE(key & TILING_KEY_INNER_BATCH_MASK, 0UL);
+    EXPECT_EQ(tp.hoDim, 1U);
+}
+
+TEST_F(Conv2dv2Tiling, run_conv2d_innerbatch_3x3_mdim_limited)
+{
+    TilingParam tp;
+    uint64_t key = 0;
+    Conv2DParams params{{80, 480, 14, 14}, {16, 3, 3}, {1, 1, 1, 1}, {1, 1}, {1, 1}, ge::DT_FLOAT16, 1, 0, false, 1,
+                        "SPECIFIC",        false,      "NCHW",       "9201"};
+    params.aicNumOverride = 41;
+    Conv2DTestCase(params, &tp, &key);
+    EXPECT_GT(tp.innerBatch, 1U);
+    EXPECT_NE(key & TILING_KEY_INNER_BATCH_MASK, 0UL);
+    EXPECT_EQ(tp.hoDim, 1U);
+}
+
 // On 5162 the small kernel is selected by the narrow gate: a normal conv with an FZ weight, one batch per core,
 // and a kL0 that is a multiple of both k0 and kernelH * kernelW.
 constexpr uint32_t GROUPED_CONV_GROUPS = 2;

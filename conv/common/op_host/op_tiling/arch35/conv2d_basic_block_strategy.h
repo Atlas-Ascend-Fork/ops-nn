@@ -61,6 +61,12 @@ public:
 
     void ExecuteBatchMDimDecision(const BBCommonParams& params, BasicBlockInfo& bbInfo) const override
     {
+        if (params.innerBatch > 1) {
+            bbInfo.mDim = 1;
+            bbInfo.batchDim = static_cast<uint32_t>(
+                min(static_cast<uint64_t>(bbInfo.fDim), ConvCeilDiv(params.shapeInfo.batch, params.innerBatch)));
+            return;
+        }
         auto candidates = GenerateBatchMDimCandidates(params, bbInfo);
         uint32_t minCost = numeric_limits<uint32_t>::max();
         pair<uint32_t, uint32_t> optDecision;
