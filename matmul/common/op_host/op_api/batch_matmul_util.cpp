@@ -427,7 +427,7 @@ const aclTensor* GetBatchMatmulOp(const aclTensor* selfTransdata, const aclTenso
         if (IsNpuArch3510Series() && // 1.多维*2维(左非转置)2.多维*多维batch为1
             (GetBatchDimAll(mat2Transdata) <= 1 && (!adjX1 || GetBatchDimAll(selfTransdata) <= 1))) {
             int64_t opImplModeEnumV3 = matmulOpInfo.enableHf32 ? 0x40 :
-                                                                 (matmulOpInfo.enableForceGrpAccForFp32 ? 0x4 : 0x1);
+                                                                 (matmulOpInfo.enableForceGrpAccForFp32 ? 0x20 : 0x2);
             return TransBmm2Mm(selfTransdata, mat2Transdata, bias, opImplModeEnumV3, adjX1, adjX2, offsetX,
                                enable16In32Out, executor);
         }
