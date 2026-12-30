@@ -165,7 +165,7 @@
       <tr>
         <td>dstTypeMax</td>
         <td>属性</td>
-        <td>host侧的float32，在scale_alg=2时生效。默认值0.0表示max_type为目标数据类型的最大值，若传入其它数值，则需要按照传入的数值计算mxscale。当前取值支持0.0和[1.75, 3.5)(FLOAT4_E1M2)、0.0和[6.0, 12.0](FLOAT4_E2M1)。</td>
+        <td>host侧的float32，在scaleAlg=2时生效。默认值0.0表示max_type为目标数据类型的最大值，若传入其它数值，则需要按照传入的数值计算mxscale。当前取值支持0.0和[1.75, 3.5) (FLOAT4_E1M2)、0.0和[6.0, 12.0] (FLOAT4_E2M1)。</td>
         <td>FLOAT</td>
         <td>-</td>
       </tr>
