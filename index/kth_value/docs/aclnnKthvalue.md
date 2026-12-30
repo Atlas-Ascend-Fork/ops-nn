@@ -112,7 +112,7 @@ aclnnStatus aclnnKthvalue(
         <td>keepdim</td>
         <td>输入</td>
         <td>bool类型数据，表示输出张量是否保留了dim。</td>
-        <td><ul><li>True表示valuesOut和indicesOut张量的大小都与self相同；</li><li>False表示dim将被压缩，得到的张量维数比input少1。</li></ul></td>
+        <td><ul><li>True表示保留dim维度，valuesOut和indicesOut在dim轴上的大小为1，其余维度与self一致；</li><li>False表示dim将被压缩，得到的张量维数比self少1。</li></ul></td>
         <td>BOOL</td>
         <td>-</td>
         <td>-</td>
