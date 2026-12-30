@@ -26,6 +26,8 @@ set(AICPU_BUILTIN_PACKAGE_MANIFEST
   # Add entries like "new_op=ON" when new AICPU ops should be packaged in built-in.
   "active_rotated_filter=ON"
   "active_rotated_filter_grad=ON"
+  "non_zero=ON"
+  "inplace_index_add=ON"
 )
 
 foreach(_entry ${AICPU_BUILTIN_PACKAGE_MANIFEST})

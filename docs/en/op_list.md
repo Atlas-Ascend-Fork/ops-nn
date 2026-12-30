@@ -2061,6 +2061,16 @@ All operator categories and operators provided by the project are as follows:
   </tr>
   <tr>
     <td>index</td>
+    <td>inplace_index_add</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>AI Core/AI CPU</td>
+    <td>Accumulates updates (optionally scaled by alpha) in-place into var along the specified axis according to indices.</td>
+  </tr>
+  <tr>
+    <td>index</td>
     <td><a href="../../index/inplace_index_add_with_sorted/README_en.md">inplace_index_add_with_sorted</a></td>
     <td>✓</td>
     <td>✓</td>
@@ -2206,7 +2216,7 @@ All operator categories and operators provided by the project are as follows:
     <td>✓</td>
     <td>✓</td>
     <td>✓</td>
-    <td>AI Core</td>
+    <td>AI Core/AI CPU</td>
     <td>Finds the positions of non-zero elements in `self`. Let the dimension of self be D and the number of non-zero elements in self be N. The returned `out` has shape N * D, where each column represents the position coordinates of a non-zero element.</td>
   </tr>
   <tr>
