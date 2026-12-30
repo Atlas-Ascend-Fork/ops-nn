@@ -8,8 +8,8 @@ English | [简体中文](./README.md)
 | :----------------------------------------------------------- | :------: |
 | <term>Ascend 960DT products</term>                          |    √  |
 | <term>Ascend 950PR&950DT products</term>                          |    √  |
-| <term>Atlas A3 products</term>    |    √    |
-| <term>Atlas A2 products</term>     |    √     |
+| <term>Atlas A3 products</term>    |    ×    |
+| <term>Atlas A2 products</term>     |    ×     |
 | <term>Atlas 200I/500 A2 inference products</term>                      |    ×     |
 | <term>Atlas inference products</term>                             |    ×     |
 | <term>Atlas training products</term>                              |    ×   |
@@ -50,14 +50,14 @@ English | [简体中文](./README.md)
     <tr>
       <td>indices</td>
       <td>Input</td>
-      <td>Supports empty tensors. Represents the index tensor for the update, an aclTensor on the Device side. Shapes with 1 or more dimensions are supported, and the data type is INT32 or INT64. Out-of-bounds indices are supported. Out-of-bounds indices (less than 0 or greater than or equal to the first dimension of var) are silently skipped without any update.</td>
+      <td>Supports empty tensors. Denotes the index tensor for the update, an aclTensor on the Device side. Shapes with 0 or more dimensions are supported, including scalar indices. A scalar index is a 0-dimensional tensor or a tensor of shape (1,) when the shape of updates equals the shape of var excluding its first dimension. The data type is INT32 or INT64. Out-of-bounds indices are supported. Out-of-bounds indices (less than 0 or greater than or equal to the first dimension of var) are silently skipped without any update.</td>
       <td>INT32, INT64</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>updates</td>
       <td>Input</td>
-      <td>Supports empty tensors. Represents the tensor for the element-wise minimum with var, an aclTensor on the Device side. Shapes with 1 or more dimensions are supported, and updates.shape = indices.shape + var.shape[1:] must be satisfied. The data type must be consistent with var.</td>
+      <td>Supports empty tensors. Represents the tensor for the element-wise minimum with var, an aclTensor on the Device side. Shapes with 1 or more dimensions are supported. Normally, the shape of updates must equal the shape of indices concatenated with the shape of var excluding its first dimension. For scalar indices, indices is 0-dimensional, or indices has shape (1,) and updates has the shape of var excluding its first dimension. The data type must be consistent with var.</td>
       <td>FLOAT16, FLOAT32, INT32, INT8, UINT8</td>
       <td>ND</td>
     </tr>
@@ -78,7 +78,6 @@ English | [简体中文](./README.md)
   </tbody></table>
 
 - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: the data types of var and updates support FLOAT16, FLOAT32, INT32, INT8, and UINT8.
-- <term>Atlas A3 products</term> and <term>Atlas A2 products</term>: the data types of var and updates support FLOAT16, FLOAT32, INT32, INT64, and DOUBLE, and INT8 and UINT8 are not supported.
 
 ## Constraints
 
@@ -88,4 +87,4 @@ English | [简体中文](./README.md)
 
 | Invocation method   | Sample code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
-| aclnn invocation | [test_aclnn_scatter_min](examples/arch35/test_aclnn_scatter_min.cpp) | Invoke the ScatterMin operator through the [aclnnScatterMin](docs/aclnnScatterMin_en.md) interface. |
+| aclnn invocation | [test_aclnn_scatter_min](examples/arch35/test_aclnn_scatter_min.cpp) | Invoke the ScatterMin operator through the [aclnnScatterMin](docs/aclnnScatterMin_en.md) API. |

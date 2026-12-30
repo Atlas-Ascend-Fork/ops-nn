@@ -18,7 +18,7 @@
 - <term>Atlas 200I/500 A2推理产品</term>：不支持
 <!-- end id4 -->
 <!-- npu="310p" id5 -->
-- <term>Atlas推理系列产品</term>：不支持
+- <term>Atlas推理系列产品</term>：支持
 <!-- end id5 -->
 <!-- npu="910" id6 -->
 - <term>Atlas训练系列产品</term>：不支持
@@ -271,6 +271,10 @@ aclnnStatus aclnnScatterList(
   - maskOptional：shape支持1维，第一维大小等于B。
   - axis：归一化（负数按updates的维度数折算）后的取值必须落在开区间(0, updates的维度数)内，既不能指向第0维，也不能越界。默认值-2要求updates的维度数大于等于3。
 <!-- end id7 -->
+
+<!-- npu="310p" id9 -->
+- <term>Atlas推理系列产品</term>：不支持BFLOAT16。
+<!-- end id9 -->
 
 - indice语义（取值范围见参数说明，取值由调用方保证，算子不做校验）：indice给出的是**写入起始位置**，不是散射目标下标。写入是从该位置开始的一段连续区间。
   - 1维：`indice[i]`为第i个张量的写入起始位置，写入长度为updates在axis轴上的大小。

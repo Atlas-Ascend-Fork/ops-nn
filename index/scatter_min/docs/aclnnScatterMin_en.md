@@ -96,10 +96,10 @@ aclnnStatus aclnnScatterMin(
       <td>indices</td>
       <td>Input</td>
       <td>Input indices in the formula, the index positions to be updated.</td>
-      <td>The value range of indices is [0, varRef.shape[0]), where varRef.shape[0] indicates the size of the first dimension of varRef.</td>
+      <td>The value range of indices is [0, the size of the first dimension of varRef). Scalar indices are supported. A scalar index is a 0-dimensional tensor or a tensor of shape (1,) when the shape of updates equals the shape of varRef excluding its first dimension.</td>
       <td>INT32, INT64</td>
       <td>ND</td>
-      <td>1-8</td>
+      <td>0-8</td>
       <td>√</td>
     </tr>
     <tr>
@@ -227,9 +227,7 @@ aclnnStatus aclnnScatterMin(
 ## Constraints
 
 - The data types of varRef and updates must be consistent.
-- The shape constraint must be met: updates.shape = indices.shape + varRef.shape[1:].
-  The rank of `updates` is `rank(indices) + rank(varRef) - 1` and must be between 1 and 8, inclusive.
-- The size of the first dimension of varRef must not exceed INT32_MAX.
+- The shape constraint must be met. The shape of updates must equal the shape of indices concatenated with the shape of varRef excluding its first dimension. For scalar indices, indices is 0-dimensional, or indices has shape (1,) and updates has the shape of varRef excluding its first dimension.
 - Deterministic computation:
   - aclnnScatterMin defaults to a deterministic implementation.
 

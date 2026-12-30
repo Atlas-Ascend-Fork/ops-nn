@@ -17,7 +17,7 @@
 - <term>Atlas 200I/500 A2 inference products</term>: Not supported
 <!-- end id4 -->
 <!-- npu="310p" id5 -->
-- <term>Atlas inference products</term>: Not supported
+- <term>Atlas inference products</term>: Supported
 <!-- end id5 -->
 <!-- npu="910" id6 -->
 - <term>Atlas training products</term>: Not supported
@@ -260,14 +260,20 @@ aclnnStatus aclnnScatterList(
 ## Constraints
 
 - deterministic computation:
-  - aclnnScatterList defaults to a non-deterministic implementation. You can enable deterministic computation through aclrtCtxSetSysParamOpt.
+  - aclnnScatterList defaults to a non-deterministic implementation. You can enable deterministic computation through aclrtSetSysParamOpt.
 
+<!-- npu="950" id7 -->
 - <term>Ascend 950PR&950DT products</term>: The shapes of all inputs must meet the following requirements. Otherwise, the first-phase API returns 561002. Let B be the number of tensors in the varRef list.
   - varRef: Each tensor in the list must have the same shape, and the number of dimensions of each tensor must be greater than or equal to 1.
   - updates: The number of dimensions equals that of a single tensor in varRef plus 1; the size of the first dimension equals B; the size of the axis dimension is not greater than the corresponding dimension of varRef; the remaining dimensions are the same as those of varRef.
   - indice: The shape is 1D or 2D. For a 1D shape of (B,), only the write start position is given; for a 2D shape of (B, 2), both the write start position and length are given.
   - maskOptional: The shape is 1D, and the size of the first dimension equals B.
   - axis: After normalization (negative values are converted based on the number of dimensions of updates), the value must fall in the open interval (0, number of dimensions of updates), that is, it cannot point to dimension 0 or be out of bounds. The default value -2 requires that updates have at least 3 dimensions.
+<!-- end id7 -->
+
+<!-- npu="310p" id9 -->
+- <term>Atlas inference products</term>: BFLOAT16 is not supported.
+<!-- end id9 -->
 
 - indice semantics and value range (values are guaranteed by the caller and not validated by the operator): indice specifies the **write start position**, not the scatter target index. The write covers a contiguous range starting from this position, and the entire range must stay within the axis dimension.
   - 1D: `indice[i]` is the write start position of the i-th tensor, and the write length is the size of updates along axis.

@@ -94,10 +94,10 @@ aclnnStatus aclnnScatterMin(
       <td>indices</td>
       <td>输入</td>
       <td>公式中的输入indices，要更新的索引位置。</td>
-      <td>索引值的取值范围为[0, varRef.shape[0])（varRef.shape[0]为varRef首维大小）。</td>
+      <td>索引值的取值范围为[0, varRef首维大小)。支持标量索引（0维张量，或updates形状等于varRef除首维外的各维形状时形状为(1,)的张量）。</td>
       <td>INT32、INT64</td>
       <td>ND</td>
-      <td>1-8</td>
+      <td>0-8</td>
       <td>√</td>
     </tr>
     <tr>
@@ -225,8 +225,7 @@ aclnnStatus aclnnScatterMin(
 ## 约束说明
 
 - varRef与updates的数据类型需一致。
-- 需满足shape约束：updates.shape = indices.shape + varRef.shape[1:]。
-  `updates`的维数为`rank(indices) + rank(varRef) - 1`，且必须在1-8维范围内。
+- 需满足shape约束：updates的shape等于indices的shape与varRef除首维外各维shape的拼接。使用标量索引时，indices为0维，或indices形状为(1,)且updates形状等于varRef除首维外的各维形状。
 - 确定性计算：
   - aclnnScatterMin默认确定性实现。
 

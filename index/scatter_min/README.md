@@ -6,8 +6,8 @@
 | :----------------------------------------------------------- | :------: |
 | <term>Ascend 960DT系列产品</term>                          |    √  |
 | <term>Ascend 950PR&950DT系列产品</term>                          |    √  |
-| <term>Atlas A3系列产品</term>    |    √    |
-| <term>Atlas A2系列产品</term>     |    √     |
+| <term>Atlas A3系列产品</term>    |    ×    |
+| <term>Atlas A2系列产品</term>     |    ×     |
 | <term>Atlas 200I/500 A2推理产品</term>                      |    ×     |
 | <term>Atlas推理系列产品</term>                             |    ×     |
 | <term>Atlas训练系列产品</term>                              |    ×   |
@@ -48,14 +48,14 @@
     <tr>
       <td>indices</td>
       <td>输入</td>
-      <td>支持空Tensor。表示待更新的索引张量，Device侧的aclTensor。shape支持1维及以上，数据类型为INT32或INT64。支持索引越界，越界索引（小于0或大于等于var第一维）会被静默跳过，不做更新。</td>
+      <td>支持空Tensor。表示待更新的索引张量，Device侧的aclTensor。shape支持0维及以上，支持标量索引（0维张量，或updates形状等于var除首维外的各维形状时形状为(1,)的张量），数据类型为INT32或INT64。支持索引越界，越界索引（小于0或大于等于var第一维）会被静默跳过，不做更新。</td>
       <td>INT32、INT64</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>updates</td>
       <td>输入</td>
-      <td>支持空Tensor。表示需要与var逐元素取最小值的张量，Device侧的aclTensor。shape支持1维及以上，需满足updates.shape = indices.shape + var.shape[1:]，数据类型需与var一致。</td>
+      <td>支持空Tensor。表示需要与var逐元素取最小值的张量，Device侧的aclTensor。shape支持1维及以上。通常需满足updates的shape等于indices的shape与var除首维外各维shape的拼接。使用标量索引时，indices为0维，或indices形状为(1,)且updates形状等于var除首维外的各维形状。数据类型需与var一致。</td>
       <td>FLOAT16、FLOAT32、INT32、INT8、UINT8</td>
       <td>ND</td>
     </tr>
@@ -76,7 +76,6 @@
   </tbody></table>
 
 - <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：var、updates的数据类型支持FLOAT16、FLOAT32、INT32、INT8、UINT8。
-- <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：var、updates的数据类型支持FLOAT16、FLOAT32、INT32、INT64、DOUBLE，不支持INT8、UINT8。
 
 ## 约束说明
 
