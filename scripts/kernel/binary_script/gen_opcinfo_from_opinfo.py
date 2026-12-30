@@ -13,6 +13,7 @@
 """
 gen_opcinfo_from_opinfo.py
 """
+
 import sys
 import os
 import json
@@ -84,7 +85,7 @@ def get_res_from_file(json_file):
     return output_res
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     args = sys.argv
 
     in_file_path_list = list()
@@ -97,7 +98,7 @@ if __name__ == '__main__':
             out_csv_file = arg
 
     res = dict()
-    wr_header = ['op_type', 'file_name', 'file_func']
+    wr_header = ["op_type", "file_name", "file_func"]
     wr_data = list()
     for ops_json_file in in_file_path_list:
         _res = get_res_from_file(ops_json_file)
@@ -106,7 +107,13 @@ if __name__ == '__main__':
                 res[_op_type] = _op_value
                 file_name = _op_value[0]
                 func_name = _op_value[1]
-                wr_data.append({wr_header[0]: _op_type, wr_header[1]: file_name, wr_header[2]: func_name})
+                wr_data.append(
+                    {
+                        wr_header[0]: _op_type,
+                        wr_header[1]: file_name,
+                        wr_header[2]: func_name,
+                    }
+                )
                 continue
             global_op_value = res.get(_op_type)
             if global_op_value != _op_value:
@@ -114,8 +121,8 @@ if __name__ == '__main__':
 
     # wr result to output file
     if out_csv_file is not None:
-        fd = os.open(out_csv_file, os.O_RDWR | os.O_CREAT, 0o755)
-        with os.fdopen(fd, "w+") as f:
+        fd = os.open(out_csv_file, os.O_RDWR | os.O_CREAT | os.O_TRUNC, 0o755)
+        with os.fdopen(fd, "w+", newline="") as f:
             writer = csv.DictWriter(f, wr_header)
             writer.writeheader()
             writer.writerows(wr_data)
