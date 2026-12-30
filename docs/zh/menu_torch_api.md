@@ -40,3 +40,8 @@
 - [gemm_symm](../../matmul/gemm_symm/docs/torchapi_gemm_symm.md)
 - [union_sparse_gen](../../index/union_sparse_gen/docs/torchapi_union_sparse_gen.md)
 - [quant_max](../../quant/quant_max_v2/docs/torchapi_quant_max.md)
+- [anti_hi_f4_quant](../../quant/anti_hi_f4_quant/docs/torchapi_anti_hi_f4_quant.md)
+- [dynamic_hi_f4_quant](../../quant/dynamic_hi_f4_quant/docs/torchapi_dynamic_hi_f4_quant.md)
+- [grouped_dynamic_hi_f4_quant](../../quant/grouped_dynamic_hi_f4_quant/docs/torchapi_grouped_dynamic_hi_f4_quant.md)
+- [dynamic_block_hi_f4_quant](../../quant/dynamic_block_hi_f4_quant/docs/torchapi_dynamic_block_hi_f4_quant.md)
+- [dynamic_dual_level_mx_quant](../../quant/dynamic_dual_level_mx_quant/docs/torchapi_dynamic_dual_level_mx_quant.md)

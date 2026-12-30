@@ -96,3 +96,4 @@
 | :---- | :---- | :---- |
 | aclnn API | [test_aclnn_dynamic_hi_f4_quant](examples/arch92/test_aclnn_dynamic_hi_f4_quant.cpp) | 通过[aclnnDynamicHiF4Quant](docs/aclnnDynamicHiF4Quant.md)接口调用DynamicHiF4Quant算子。 |
 | 图模式 | [test_geir_dynamic_hi_f4_quant](examples/test_geir_dynamic_hi_f4_quant.cpp) | 通过[算子IR](op_graph/dynamic_hi_f4_quant_proto.h)构图方式调用DynamicHiF4Quant算子。 |
+| PyTorch API | - | 通过[cann_ops_nn.dynamic_hi_f4_quant](docs/torchapi_dynamic_hi_f4_quant.md)接口调用DynamicHiF4Quant算子。 |

@@ -88,3 +88,4 @@
 | :---- | :---- | :---- |
 | aclnn API | [test_aclnn_anti_hif4_quant](examples/arch92/test_aclnn_anti_hif4_quant.cpp) | 通过[aclnnAntiHiF4Quant](docs/aclnnAntiHiF4Quant.md)接口调用AntiHiF4Quant算子。 |
 | 图模式 | [test_geir_anti_hi_f4_quant](examples/test_geir_anti_hi_f4_quant.cpp) | 通过[算子IR](op_graph/anti_hi_f4_quant_proto.h)构图方式调用AntiHiF4Quant算子。 |
+| PyTorch API | - | 通过[cann_ops_nn.anti_hi_f4_quant](docs/torchapi_anti_hi_f4_quant.md)接口调用AntiHiF4Quant算子。 |
