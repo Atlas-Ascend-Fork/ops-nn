@@ -63,16 +63,15 @@ constexpr int32_t OFFSET_NUM_32 = 32;
 constexpr int32_t OFFSET_NUM_128 = 128;
 constexpr int64_t INT32_MAX_NUM = 2147483647;
 
+template <bool cacheParams>
 __simd_vf__ inline void TransOutputDim8Vf(__ubuf__ uint32_t* srcPtr, __ubuf__ uint32_t* dstPtr,
                                           __ubuf__ uint32_t* multipDimPtr, uint32_t vectorLen, uint16_t fullGroups)
 {
     AscendC::Reg::MaskReg activeMask = AscendC::Reg::CreateMask<uint32_t, AscendC::Reg::MaskPattern::ALL>();
-    AscendC::Reg::RegTensor<uint32_t> sourceReg;
     AscendC::Reg::RegTensor<uint32_t> remainderReg;
     AscendC::Reg::RegTensor<uint32_t> dividendReg;
     AscendC::Reg::RegTensor<uint32_t> magicReg;
     AscendC::Reg::RegTensor<uint32_t> productReg;
-    AscendC::Reg::RegTensor<uint32_t> shapeReg;
     AscendC::Reg::RegTensor<uint32_t> coordinateReg[DIM8_DECODE_COUNT];
     AscendC::Reg::RegTensor<uint32_t> interleaveFirst0Reg;
     AscendC::Reg::RegTensor<uint32_t> interleaveFirst1Reg;
@@ -84,25 +83,39 @@ __simd_vf__ inline void TransOutputDim8Vf(__ubuf__ uint32_t* srcPtr, __ubuf__ ui
     AscendC::Reg::RegTensor<uint32_t> interleaveFourth1Reg;
     AscendC::Reg::RegTensor<uint32_t> discardReg;
 
-    for (uint16_t groupIdx = 0; groupIdx < fullGroups; groupIdx++) {
-        AscendC::Reg::LoadAlign(sourceReg, srcPtr + static_cast<uint64_t>(groupIdx) * vectorLen);
-        Duplicate(magicReg, multipDimPtr[IDX_NUM_16]);
-        Mull(dividendReg, coordinateReg[IDX_NUM_0], sourceReg, magicReg, activeMask);
-        Add(dividendReg, sourceReg, coordinateReg[IDX_NUM_0], activeMask);
-        ShiftRights(coordinateReg[IDX_NUM_0], dividendReg, static_cast<int16_t>(multipDimPtr[IDX_NUM_8]), activeMask);
-        Duplicate(shapeReg, multipDimPtr[IDX_NUM_0]);
-        Mul(productReg, coordinateReg[IDX_NUM_0], shapeReg, activeMask);
-        Sub(remainderReg, sourceReg, productReg, activeMask);
-
+    uint32_t strides[DIM8_DECODE_COUNT];
+    uint32_t magic[DIM8_DECODE_COUNT];
+    int16_t shifts[DIM8_DECODE_COUNT];
+    if constexpr (cacheParams) {
 #pragma unroll
-        for (uint16_t dimIdx = IDX_NUM_1; dimIdx < DIM8_DECODE_COUNT; dimIdx++) {
-            Duplicate(magicReg, multipDimPtr[dimIdx + IDX_NUM_16]);
+        for (uint16_t dimIdx = 0; dimIdx < DIM8_DECODE_COUNT; dimIdx++) {
+            strides[dimIdx] = multipDimPtr[dimIdx];
+            magic[dimIdx] = multipDimPtr[dimIdx + IDX_NUM_16];
+            shifts[dimIdx] = static_cast<int16_t>(multipDimPtr[dimIdx + IDX_NUM_8]);
+        }
+    }
+
+    for (uint16_t groupIdx = 0; groupIdx < fullGroups; groupIdx++) {
+        AscendC::Reg::LoadAlign(remainderReg, srcPtr + static_cast<uint64_t>(groupIdx) * vectorLen);
+#pragma unroll
+        for (uint16_t dimIdx = 0; dimIdx < DIM8_DECODE_COUNT; dimIdx++) {
+            uint32_t stride;
+            uint32_t multiplier;
+            int16_t shift;
+            if constexpr (cacheParams) {
+                stride = strides[dimIdx];
+                multiplier = magic[dimIdx];
+                shift = shifts[dimIdx];
+            } else {
+                stride = multipDimPtr[dimIdx];
+                multiplier = multipDimPtr[dimIdx + IDX_NUM_16];
+                shift = static_cast<int16_t>(multipDimPtr[dimIdx + IDX_NUM_8]);
+            }
+            Duplicate(magicReg, multiplier);
             Mull(dividendReg, coordinateReg[dimIdx], remainderReg, magicReg, activeMask);
             Add(dividendReg, remainderReg, coordinateReg[dimIdx], activeMask);
-            ShiftRights(coordinateReg[dimIdx], dividendReg, static_cast<int16_t>(multipDimPtr[dimIdx + IDX_NUM_8]),
-                        activeMask);
-            Duplicate(shapeReg, multipDimPtr[dimIdx]);
-            Mul(productReg, coordinateReg[dimIdx], shapeReg, activeMask);
+            ShiftRights(coordinateReg[dimIdx], dividendReg, shift, activeMask);
+            Muls(productReg, coordinateReg[dimIdx], stride, activeMask);
             Sub(remainderReg, remainderReg, productReg, activeMask);
         }
 
@@ -925,7 +938,12 @@ __aicore__ inline void NonZeroBigMask<T1, T2>::TransOutputDim8(__ubuf__ uint32_t
 {
     LocalTensor<uint32_t> multipDim = multipDimUb.Get<uint32_t>();
     const uint32_t vectorLen = repeatElmB32_;
-    asc_vf_call<TransOutputDim8Vf>(srcPtr, dstPtr, (__ubuf__ uint32_t*)multipDim.GetPhyAddr(), vectorLen, fullGroups);
+    auto* params = reinterpret_cast<__ubuf__ uint32_t*>(multipDim.GetPhyAddr());
+    if (fullGroups == 1) {
+        asc_vf_call<TransOutputDim8Vf<false>>(srcPtr, dstPtr, params, vectorLen, fullGroups);
+    } else {
+        asc_vf_call<TransOutputDim8Vf<true>>(srcPtr, dstPtr, params, vectorLen, fullGroups);
+    }
 }
 
 template <typename T1, typename T2>
