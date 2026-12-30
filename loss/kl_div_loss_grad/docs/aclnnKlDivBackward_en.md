@@ -26,8 +26,6 @@
 - <term>Atlas training products</term>: Not supported
 <!-- end id6 -->
 
-> Note: This operator supports Regbase (arch35) products, including Ascend 950PR&950DT products, Ascend 960DT products, Ascend 960PR products, and other products sharing the arch35 implementation.
-
 ## Function
 
 - API function: Computes the gradient of the KL divergence loss with respect to the input self, that is, the backward propagation of [aclnnKlDiv](https://gitcode.com/cann/ops-math/blob/master/math/kl_div_v2/docs/aclnnKlDiv.md).
