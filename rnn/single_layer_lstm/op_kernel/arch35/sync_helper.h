@@ -41,6 +41,51 @@ __aicore__ inline void WaitMte1ToFix() { PipeWait<AscendC::HardEvent::MTE1_FIX>(
 constexpr uint16_t FLAG_C2V = 8;
 constexpr uint16_t FLAG_V2C = 9;
 
+#if defined(__NPU_ARCH__) && ((__NPU_ARCH__ == 9201) || (__NPU_ARCH__ == 9202))
+/* MIX 1:1 (960) links the cube to its single AIV with mode 4 intra-block flags; mode 2 is the
+ * 1:2 broadcast that waits for two AIVs. */
+constexpr uint8_t INTRA_BLOCK_SYNC_MODE = 4; // mode 4: AIC <-> single AIV (set_intra_block)
+
+__aicore__ inline bool ThisSyncCore()
+{
+    if ASCEND_IS_AIV {
+        return AscendC::GetSubBlockIdx() == 0;
+    }
+    return true;
+}
+
+__aicore__ inline void CubeSignalVec()
+{
+    if (!ThisSyncCore()) {
+        return;
+    }
+    AscendC::CrossCoreSetFlag<INTRA_BLOCK_SYNC_MODE, PIPE_FIX>(FLAG_C2V);
+}
+__aicore__ inline void VecWaitCube()
+{
+    if (!ThisSyncCore()) {
+        return;
+    }
+    AscendC::CrossCoreWaitFlag<INTRA_BLOCK_SYNC_MODE, PIPE_S>(FLAG_C2V);
+}
+
+__aicore__ inline void VecSignalCube()
+{
+    if (!ThisSyncCore()) {
+        return;
+    }
+    AscendC::CrossCoreSetFlag<INTRA_BLOCK_SYNC_MODE, PIPE_MTE3>(FLAG_V2C);
+}
+
+__aicore__ inline void CubeWaitVec()
+{
+    if (!ThisSyncCore()) {
+        return;
+    }
+    AscendC::CrossCoreWaitFlag<INTRA_BLOCK_SYNC_MODE, PIPE_M>(FLAG_V2C);
+    AscendC::PipeBarrier<PIPE_ALL>();
+}
+#else
 // CUBE -> VECTOR: the cube raises it from FIX once the drain has landed; both AIVs wait.
 __aicore__ inline void CubeSignalVec() { AscendC::CrossCoreSetFlag<0x2, PIPE_FIX>(FLAG_C2V); }
 __aicore__ inline void VecWaitCube() { AscendC::CrossCoreWaitFlag(FLAG_C2V); }
@@ -60,6 +105,7 @@ __aicore__ inline void CubeWaitVec()
     AscendC::CrossCoreWaitFlag<0x2, PIPE_M>(FLAG_V2C);
     AscendC::PipeBarrier<PIPE_ALL>();
 }
+#endif
 
 } // namespace SingleLayerLstmSync
 
