@@ -656,13 +656,31 @@ def _fusion_conv(x, filt, bias, attrs, filter_fmt="NCHW"):
     calc = np.float64 if np.asarray(x).dtype == np.int8 else np.float32
     xn = np.asarray(x).astype(calc)
     wn = np.asarray(filt).astype(calc)
-    if str(filter_fmt).upper() == "HWCN":  # (kh,kw,ic,oc) → torch (oc,ic,kh,kw)
+    filter_fmt_upper = str(filter_fmt).upper()
+    if filter_fmt_upper == "HWCN":  # (kh,kw,ic,oc) → torch (oc,ic,kh,kw)
         wn = wn.transpose(3, 2, 0, 1)
+    elif filter_fmt_upper == "NHWC":  # (oc,kh,kw,ic) → torch (oc,ic,kh,kw)
+        wn = wn.transpose(0, 3, 1, 2)
     if fmt == "NHWC":
         xn = xn.transpose(0, 3, 1, 2)
         sh, sw, dh, dw = strides[1], strides[2], dil[1], dil[2]
     else:
         sh, sw, dh, dw = strides[2], strides[3], dil[2], dil[3]
+
+    pad_mode = attrs.get("auto_pad")
+    if not isinstance(pad_mode, str) or not pad_mode:
+        pad_mode = attrs.get("padding")
+    if not isinstance(pad_mode, str) or not pad_mode:
+        pad_mode = attrs.get("pad_mode")
+    if (
+        not isinstance(pad_mode, str)
+        or not pad_mode
+        or pad_mode.upper() in ("NOTSET", "EXPLICIT", "SPECIFIC")
+    ):
+        pad_mode = "SPECIFIC"
+    pad_top, pad_bottom, pad_left, pad_right = get_ori_pad_from_pad_mode(
+        xn, wn, pads, pad_mode, sh, sw, dh, dw
+    )
 
     import torch.nn.functional as F
 
@@ -670,15 +688,26 @@ def _fusion_conv(x, filt, bias, attrs, filter_fmt="NCHW"):
     tw = torch.from_numpy(np.ascontiguousarray(wn))
     tb = None
     if bias is not None:
-        tb = torch.from_numpy(
-            np.ascontiguousarray(np.asarray(bias).astype(calc))
-        ).reshape(-1)
-    if any(pads):
-        tx = F.pad(tx, (pads[2], pads[3], pads[0], pads[1]))
+        bias_np = np.asarray(bias).astype(calc).reshape(-1)
+        if bias_np.size == 1:
+            bias_np = np.full((wn.shape[0],), bias_np[0], dtype=calc)
+        tb = torch.from_numpy(np.ascontiguousarray(bias_np))
+    if any(p > 0 for p in (pad_top, pad_bottom, pad_left, pad_right)):
+        offset_x = attrs.get("offset_x", 0) or 0
+        tx = F.pad(
+            tx,
+            (pad_left, pad_right, pad_top, pad_bottom),
+            "constant",
+            float(offset_x),
+        )
     y = F.conv2d(
         tx, tw, bias=tb, stride=(sh, sw), padding=0, dilation=(dh, dw), groups=groups
     )
     return y.numpy()
+
+
+def _fusion_scale_input_node(na):
+    return "scale" not in na and ("sqrt_mode" in na or "relu_flag" in na)
 
 
 def _fusion_apply_nodes(v, node_idxs, kwargs, scale_iter):
@@ -687,11 +716,17 @@ def _fusion_apply_nodes(v, node_idxs, kwargs, scale_iter):
         na = kwargs.get("o%d" % idx) or {}
         if "scale" in na:  # AscendQuant：scale/offset 来自属性
             s = _fusion_attr_scale_f32(float(na.get("scale", 1.0)))
-            v = v * _fusion_bcast(s) + np.float32(float(na.get("offset", 0.0)))
-        elif "sqrt_mode" in na or "relu_flag" in na:  # AscendDequant / AscendRequant
+            v = v.astype(np.float32, copy=False) * _fusion_bcast(s) + np.float32(
+                float(na.get("offset", 0.0))
+            )
+        elif _fusion_scale_input_node(na):  # AscendDequant / AscendRequant
             raw = next(scale_iter, None)
             if raw is not None:
-                v = v * _fusion_bcast(_fusion_scale_f32(raw))
+                v = v.astype(np.float32, copy=False) * _fusion_bcast(
+                    _fusion_scale_f32(raw)
+                )
+            if bool(na.get("relu_flag", False)):
+                v = np.maximum(v, 0)
         elif "negative_slope" in na:  # LeakyRelu
             slope = np.float32(float(na.get("negative_slope", 0.0)))
             v = np.where(v >= 0, v, v * slope)
@@ -710,6 +745,18 @@ def _fusion_chain_idxs(kwargs, start=1):
     return idxs
 
 
+def _fusion_bias_and_scales(args, kwargs, idxs):
+    scale_input_count = 0
+    for idx in idxs:
+        na = kwargs.get("o%d" % idx) or {}
+        if _fusion_scale_input_node(na):
+            scale_input_count += 1
+    has_bias = len(args) > 2 + scale_input_count
+    bias = args[2] if has_bias else None
+    scales = args[3:] if has_bias else args[2:]
+    return bias, scales
+
+
 def _fusion_cast(v, kwargs, idx):
     dts = kwargs.get("output_dtypes") or ()
     dt = dts[idx] if idx < len(dts) else "float16"
@@ -721,13 +768,13 @@ def _fusion_cast(v, kwargs, idx):
     return out
 
 
-def _fusion_acc(args, kwargs):
+def _fusion_acc(args, kwargs, bias):
     fmts = kwargs.get("input_ori_formats") or ()
     filter_fmt = str(fmts[1]).upper() if len(fmts) > 1 else "NCHW"
     return _fusion_conv(
         args[0],
         args[1],
-        args[2] if len(args) > 2 else None,
+        bias,
         kwargs.get("o0"),
         filter_fmt,
     )
@@ -739,10 +786,10 @@ class FixPipeConv2dChainFloatSpec:
     序走链。"""
 
     def golden(*args, **kwargs):
-        acc = _fusion_acc(args, kwargs)
-        v = _fusion_apply_nodes(
-            acc.astype(np.float32), _fusion_chain_idxs(kwargs), kwargs, iter(args[3:])
-        )
+        idxs = _fusion_chain_idxs(kwargs)
+        bias, scales = _fusion_bias_and_scales(args, kwargs, idxs)
+        acc = _fusion_acc(args, kwargs, bias)
+        v = _fusion_apply_nodes(acc, idxs, kwargs, iter(scales))
         return [_fusion_cast(v, kwargs, 0)]
 
 
@@ -757,10 +804,10 @@ class FixPipeConv2dDirectO2FloatSpec:
     fixpipe_conv2d_{relu,leakyrelu,quant}_o2。y0 = conv 直出、y1 = 链结果。"""
 
     def golden(*args, **kwargs):
-        acc = _fusion_acc(args, kwargs)
-        v = _fusion_apply_nodes(
-            acc.astype(np.float32), _fusion_chain_idxs(kwargs), kwargs, iter(args[3:])
-        )
+        idxs = _fusion_chain_idxs(kwargs)
+        bias, scales = _fusion_bias_and_scales(args, kwargs, idxs)
+        acc = _fusion_acc(args, kwargs, bias)
+        v = _fusion_apply_nodes(acc, idxs, kwargs, iter(scales))
         return [_fusion_cast(acc, kwargs, 0), _fusion_cast(v, kwargs, 1)]
 
 
@@ -769,10 +816,10 @@ class FixPipeConv2dDirectO2IntSpec:
     fixpipe_conv2d_{dequant,requant}_o2。acc 为精确 int32，与硬件逐位一致。"""
 
     def golden(*args, **kwargs):
-        acc = _fusion_acc(args, kwargs)
-        v = _fusion_apply_nodes(
-            acc.astype(np.float32), _fusion_chain_idxs(kwargs), kwargs, iter(args[3:])
-        )
+        idxs = _fusion_chain_idxs(kwargs)
+        bias, scales = _fusion_bias_and_scales(args, kwargs, idxs)
+        acc = _fusion_acc(args, kwargs, bias)
+        v = _fusion_apply_nodes(acc, idxs, kwargs, iter(scales))
         return [_fusion_cast(acc, kwargs, 0), _fusion_cast(v, kwargs, 1)]
 
 
@@ -783,16 +830,13 @@ class FixPipeConv2dDualHalfSpec:
     o1_{quant_relu,quant_leakyrelu}_o2、conv2d_requant_relu_o1_requant_relu_o2。"""
 
     def golden(*args, **kwargs):
-        acc = _fusion_acc(args, kwargs)
         idxs = _fusion_chain_idxs(kwargs)
+        bias, scales = _fusion_bias_and_scales(args, kwargs, idxs)
+        acc = _fusion_acc(args, kwargs, bias)
         half = (len(idxs) + 1) // 2
-        scale_iter = iter(args[3:])
-        v0 = _fusion_apply_nodes(
-            acc.astype(np.float32), idxs[:half], kwargs, scale_iter
-        )
-        v1 = _fusion_apply_nodes(
-            acc.astype(np.float32), idxs[half:], kwargs, scale_iter
-        )
+        scale_iter = iter(scales)
+        v0 = _fusion_apply_nodes(acc, idxs[:half], kwargs, scale_iter)
+        v1 = _fusion_apply_nodes(acc, idxs[half:], kwargs, scale_iter)
         return [_fusion_cast(v0, kwargs, 0), _fusion_cast(v1, kwargs, 1)]
 
 
@@ -804,11 +848,25 @@ class FixPipeConv2dDualOneTwoSpec(FixPipeConv2dDualHalfSpec):
     卷积，同一 conv 无法同时满足，仅注册保留）。"""
 
     def golden(*args, **kwargs):
-        acc = _fusion_acc(args, kwargs)
         idxs = _fusion_chain_idxs(kwargs)
-        scale_iter = iter(args[3:])
-        v0 = _fusion_apply_nodes(acc.astype(np.float32), idxs[:1], kwargs, scale_iter)
-        v1 = _fusion_apply_nodes(acc.astype(np.float32), idxs[1:], kwargs, scale_iter)
+        bias, scales = _fusion_bias_and_scales(args, kwargs, idxs)
+        acc = _fusion_acc(args, kwargs, bias)
+        scale_iter = iter(scales)
+        v0 = _fusion_apply_nodes(acc, idxs[:1], kwargs, scale_iter)
+        v1 = _fusion_apply_nodes(acc, idxs[1:], kwargs, scale_iter)
+        return [_fusion_cast(v0, kwargs, 0), _fusion_cast(v1, kwargs, 1)]
+
+
+class FixPipeConv2dChainPrefixSpec:
+    """双输出·同一后处理链的前缀与后缀输出（y0=o1 输出，y1=o2.. 链输出）。"""
+
+    def golden(*args, **kwargs):
+        idxs = _fusion_chain_idxs(kwargs)
+        bias, scales = _fusion_bias_and_scales(args, kwargs, idxs)
+        acc = _fusion_acc(args, kwargs, bias)
+        scale_iter = iter(scales)
+        v0 = _fusion_apply_nodes(acc, idxs[:1], kwargs, scale_iter)
+        v1 = _fusion_apply_nodes(v0, idxs[1:], kwargs, scale_iter)
         return [_fusion_cast(v0, kwargs, 0), _fusion_cast(v1, kwargs, 1)]
 
 

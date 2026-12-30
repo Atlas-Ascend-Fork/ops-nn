@@ -20,6 +20,7 @@ import numpy as np
 
 __spec__ = {
     "conv2d_quant_process_fuse": "Conv2dQuantProcessFuseSpec",
+    "conv2d_quant_process_pad_fuse": "Conv2dQuantProcessPadFuseSpec",
     "conv2d_to_conv2dv2_fuse": "Conv2dToV2FuseSpec",
     "pad_conv2d_fuse": "PadConv2dFuseSpec",
     "aabiasadd_conv_fuse": "AaBiasaddConvFuseSpec",
@@ -119,6 +120,8 @@ def _to_torch_filter(filt, kwargs, filt_idx=1):
     fmt = str(fmts[filt_idx]).upper() if filt_idx < len(fmts) else "NCHW"
     if fmt == "HWCN":
         filt = np.transpose(filt, (3, 2, 0, 1))
+    elif fmt == "NHWC":
+        filt = np.transpose(filt, (0, 3, 1, 2))
     return filt
 
 
@@ -373,6 +376,95 @@ class Conv2dQuantProcessFuseSpec:
             groups,
             data_format,
         ).astype(np.int32)
+        y = conv32.astype(np.float64) * _scale_bcast(deq_scale, data_format)
+        dts = kwargs.get("output_dtypes") or ()
+        if len(dts) <= 1:
+            return [y.astype(_out_dtype(kwargs, 0))]
+        return [xq, conv32, y.astype(_out_dtype(kwargs, 2))]
+
+
+def _pad_fusion_input(x, paddings, cval, data_format):
+    paddings = np.asarray(paddings).reshape(-1, 2)
+    pad_spec = tuple((int(paddings[i][0]), int(paddings[i][1])) for i in range(4))
+    if str(data_format).upper() == "NHWC":
+        return np.pad(x, pad_spec, constant_values=cval)
+    return np.pad(x, pad_spec, constant_values=cval)
+
+
+def _add_fusion_bias(y, bias, data_format):
+    if bias is None:
+        return y
+    b = np.asarray(bias).astype(y.dtype).reshape(-1)
+    if b.size == 1:
+        return y + b[0]
+    if str(data_format).upper() == "NHWC":
+        return y + b.reshape(1, 1, 1, -1)
+    return y + b.reshape(1, -1, 1, 1)
+
+
+class Conv2dQuantProcessPadFuseSpec:
+    """ascend_quant -> pad -> conv2d -> ascend_dequant 融合链路黄金实现。"""
+
+    def golden(*args, **kwargs):
+        x = args[0]
+        paddings = np.asarray(args[1]).reshape(-1, 2)
+        rest = list(args[2:])
+        cval = 0.0
+        has_cval = False
+        if rest:
+            a0 = rest[0]
+            if a0 is None:
+                rest = rest[1:]
+            else:
+                arr0 = np.asarray(a0)
+                if arr0.size == 1 and arr0.ndim <= 1:
+                    cval = float(arr0.reshape(-1)[0])
+                    has_cval = True
+                    rest = rest[1:]
+        deq_scale = rest[-1] if rest else None
+        middle = rest[:-1]
+        filt = middle[0] if middle else None
+        bias = middle[1] if len(middle) > 1 else None
+
+        attrs0 = _node_attrs(kwargs, 0)
+        scale = float(attrs0.get("scale", 1.0))
+        offset = float(attrs0.get("offset", 0.0))
+        strides, pads, dilations, groups, data_format = _conv2d_attrs(kwargs, 2)
+        filter_pos = 2 + (1 if has_cval else 0)
+        filt = _to_torch_filter(np.asarray(filt), kwargs, filter_pos)
+        data_format = str(data_format).upper()
+        c_in = x.shape[-1] if data_format == "NHWC" else x.shape[1]
+        if c_in <= 16:
+            x_pad = _pad_fusion_input(
+                np.asarray(x).astype(np.float32), paddings, cval, data_format
+            )
+            out = _torch_conv2d(
+                x_pad,
+                filt.astype(np.float32),
+                None,
+                strides,
+                pads,
+                dilations,
+                groups,
+                data_format,
+            )
+            out = _add_fusion_bias(out, bias, data_format)
+            return [out.astype(_out_dtype(kwargs, 0))]
+        xq = np.clip(
+            np.round(np.asarray(x).astype(np.float32) * scale + offset), -128, 127
+        ).astype(np.int8)
+        xq_pad = _pad_fusion_input(xq, paddings, cval, data_format)
+        conv32 = _torch_conv2d(
+            xq_pad.astype(np.float64),
+            filt.astype(np.float64),
+            None,
+            strides,
+            pads,
+            dilations,
+            groups,
+            data_format,
+        )
+        conv32 = _add_fusion_bias(conv32, bias, data_format).astype(np.int32)
         y = conv32.astype(np.float64) * _scale_bcast(deq_scale, data_format)
         dts = kwargs.get("output_dtypes") or ()
         if len(dts) <= 1:
