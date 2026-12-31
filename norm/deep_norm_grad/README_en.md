@@ -153,7 +153,7 @@
     </tr>
   </tbody></table>
 
-  - <term>Atlas inference products</term>: the data types of the input parameters x, gx, and gamma and the output parameters dx and dgx do not support BFLOAT16.
+  - <term>Atlas inference products</term>: the data types of the input parameters dy, x, gx, and gamma and the output parameters dx and dgx do not support BFLOAT16.
 
 ## Constraints
 

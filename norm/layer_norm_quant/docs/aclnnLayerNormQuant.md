@@ -149,7 +149,7 @@ aclnnStatus aclnnLayerNormQuant(
       <td>scale（aclTensor*）</td>
       <td>输入</td>
       <td>表示被融合的量化计算中的scale输入。对应公式中的`scale`。</td>
-      <td><ul><li>支持空Tensor。</li><li>shape为[1]，维度为1。</li><li>数据类型需要与`x`保持一致。</li></ul></td>
+      <td><ul><li>不支持空Tensor。</li><li>shape为[1]，维度为1。</li><li>数据类型需要与`x`保持一致。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>1</td>
@@ -264,8 +264,8 @@ aclnnStatus aclnnLayerNormQuant(
       <td>如果传入参数是必选输入，输出或者必选属性，且是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="7">161002</td>
+      <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="8">161002</td>
       <td>硬件平台不在支持的产品范围内。</td>
     </tr>
     <tr>
@@ -282,6 +282,9 @@ aclnnStatus aclnnLayerNormQuant(
     </tr>
     <tr>
       <td>zeroPointsOptional、scale的shape不相同。</td>
+    </tr>
+    <tr>
+      <td>scale为空Tensor。</td>
     </tr>
     <tr>
       <td>quantMode的取值不为0。</td>

@@ -241,8 +241,8 @@ aclnnStatus aclnnAdaLayerNormV2(
       <td>传入的x、scale、shift、out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="6">161002</td>
+      <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="7">161002</td>
       <td>x、scale、shift、out的数据类型或数据格式不在支持的范围之内。</td>
     </tr>
     <tr>
@@ -255,10 +255,13 @@ aclnnStatus aclnnAdaLayerNormV2(
       <td>scale、shift、out、meanOutOptional、rstdOutOptional与x的数据类型不一致。</td>
     </tr>
     <tr>
-      <td>weightOptional、biasOptional的数据类型不为FLOAT32且与x的数据类型不一致。</td>
+      <td>weightOptional和biasOptional的数据类型相同且不为FLOAT32时，数据类型与x的数据类型不一致。</td>
     </tr>
     <tr>
       <td>x、scale、shift、weightOptional、biasOptional、out、meanOutOptional、rstdOutOptional的shape与参数说明中不一致。</td>
+    </tr>
+    <tr>
+      <td>weightOptional与biasOptional的数据类型不一致。</td>
     </tr>
   </tbody></table>
 

@@ -209,11 +209,11 @@ aclnnStatus aclnnInstanceNorm(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>The input x, gamma, beta, y, mean, or variance is a null pointer.</td>
+      <td>The input x, gamma, beta, y, mean, variance, or dataFormat is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="5">161002</td>
+      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="6">161002</td>
       <td>The data type of the input x, gamma, beta, y, mean, or variance is not in the supported range.</td>
     </tr>
     <tr>
@@ -226,7 +226,10 @@ aclnnStatus aclnnInstanceNorm(
       <td>Unsupported product model.</td>
     </tr>
     <tr>
-      <td>dataFormat is not set to NCHW or NHWC.</td>
+      <td>The dataFormat is not set to NCHW or NHWC.</td>
+    </tr>
+    <tr>
+      <td>The data types of gamma, beta, y, mean, and variance are inconsistent with the data type of x.</td>
     </tr>
     <tr>
       <td rowspan="2">ACLNN_ERR_INNER_NULLPTR</td>

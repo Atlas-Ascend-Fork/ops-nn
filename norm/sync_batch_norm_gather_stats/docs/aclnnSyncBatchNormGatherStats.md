@@ -247,8 +247,8 @@ aclnnStatus aclnnSyncBatchNormGatherStats(
       <td>传入的totalSum、totalSquareSum、sampleCount、mean、variance、batchMean、batchInvstd、workspaceSize或executor是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="3">161002</td>
+      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="4">161002</td>
       <td>输入totalSum、totalSquareSum、sampleCount、mean、variance、batchMean、batchInvstd的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
@@ -256,6 +256,9 @@ aclnnStatus aclnnSyncBatchNormGatherStats(
     </tr>
     <tr>
       <td>输入totalSum、totalSquareSum、sampleCount、mean、variance、batchMean、batchInvstd的shape不在支持的范围之内。</td>
+    </tr>
+    <tr>
+      <td>totalSum、totalSquareSum、sampleCount、mean或variance使用私有格式。</td>
     </tr>
   </tbody></table>
 

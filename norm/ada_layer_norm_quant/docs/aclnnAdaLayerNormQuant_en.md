@@ -193,7 +193,7 @@ aclnnStatus aclnnAdaLayerNormQuant(
       <td>quantMode (char*)</td>
       <td>Input</td>
       <td>Indicates the quantization mode.</td>
-      <td>The current version supports only "dynamic".</td>
+      <td>The current version supports only "dynamic" or "nullptr". If "nullptr" is passed, it is processed as "dynamic".</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -223,11 +223,11 @@ aclnnStatus aclnnAdaLayerNormQuant(
       <td>quantOffsetOptional (aclTensor*)</td>
       <td>Output</td>
       <td>Optional output, indicating the offset used for asymmetric quantization.</td>
-      <td><ul><li>Does not support null tensors.</li><li>The shape must remain consistent with the shape of `quantScale`.</li><li>Not supported in the current version. Pass nullptr.</li></ul></td>
-      <td>FLOAT16, BFLOAT16</td>
-      <td>ND</td>
-      <td>1-7</td>
-      <td>√</td>
+      <td>Not supported in the current version. Pass nullptr.</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
     </tr>
     <tr>
       <td>workspaceSize (uint64_t*)</td>
@@ -278,7 +278,7 @@ aclnnStatus aclnnAdaLayerNormQuant(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>The passed-in x, scale, shift, out, or quantScale is a null pointer.</td>
+      <td>The passed-in x, scale, shift, out, quantScale, workspaceSize, or executor is a null pointer.</td>
     </tr>
     <tr>
       <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
@@ -295,7 +295,7 @@ aclnnStatus aclnnAdaLayerNormQuant(
       <td>When smoothScalesOptional is a non-null pointer, its data type or data format is not within the supported range.</td>
     </tr>
     <tr>
-      <td>quantMode is not "dynamic".</td>
+      <td>quantMode is not "dynamic" or "nullptr".</td>
     </tr>
     <tr>
       <td>quantOffsetOptional is a non-null pointer.</td>

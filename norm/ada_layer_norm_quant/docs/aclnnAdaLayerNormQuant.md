@@ -191,7 +191,7 @@ aclnnStatus aclnnAdaLayerNormQuant(
       <td>quantMode（char*）</td>
       <td>输入</td>
       <td>表示量化模式。</td>
-      <td>当前版本仅支持“dynamic”。</td>
+      <td>当前版本仅支持“dynamic”或者“nullptr”，当传入“nullptr”时按“dynamic”处理。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -221,11 +221,11 @@ aclnnStatus aclnnAdaLayerNormQuant(
       <td>quantOffsetOptional（aclTensor*）</td>
       <td>输出</td>
       <td>可选输出，表示非对称量化使用的offset。</td>
-      <td><ul><li>不支持空Tensor。</li><li>shape和`quantScale`的shape保持一致。</li><li>当前版本暂不支持，传nullptr。</li></ul></td>
-      <td>FLOAT16、BFLOAT16</td>
-      <td>ND</td>
-      <td>1-7</td>
-      <td>√</td>
+      <td>当前版本暂不支持，传nullptr。</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
     </tr>
     <tr>
       <td>workspaceSize（uint64_t*）</td>
@@ -276,7 +276,7 @@ aclnnStatus aclnnAdaLayerNormQuant(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>传入的x、scale、shift、out、quantScale是空指针。</td>
+      <td>传入的x、scale、shift、out、quantScale、workspaceSize或executor是空指针。</td>
     </tr>
     <tr>
       <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
@@ -293,7 +293,7 @@ aclnnStatus aclnnAdaLayerNormQuant(
       <td>smoothScalesOptional不为空指针时，数据类型或数据格式不在支持的范围之内。</td>
     </tr>
     <tr>
-      <td>quantMode不为“dynamic”。</td>
+      <td>quantMode不为“dynamic”或者“nullptr”。</td>
     </tr>
     <tr>
       <td>quantOffsetOptional不为空指针。</td>

@@ -155,7 +155,7 @@ aclnnStatus aclnnRmsNormGradQuant(
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>1</td>
-      <td>x</td>
+      <td>×</td>
     </tr>
     <tr>
       <td>offsetXOptional（aclTensor*）</td>
@@ -165,7 +165,7 @@ aclnnStatus aclnnRmsNormGradQuant(
       <td>INT32</td>
       <td>ND</td>
       <td>1</td>
-      <td>x</td>
+      <td>×</td>
     </tr>
     <tr>
       <td>quantMode（char*）</td>

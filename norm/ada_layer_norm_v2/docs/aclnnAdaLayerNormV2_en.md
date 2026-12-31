@@ -240,8 +240,8 @@ aclnnStatus aclnnAdaLayerNormV2(
       <td>The input x, scale, shift, or out is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="6">161002</td>
+      <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="7">161002</td>
       <td>The data type or data format of x, scale, shift, or out is not within the supported range.</td>
     </tr>
     <tr>
@@ -254,10 +254,13 @@ aclnnStatus aclnnAdaLayerNormV2(
       <td>The data types of scale, shift, out, meanOutOptional, and rstdOutOptional are inconsistent with x.</td>
     </tr>
     <tr>
-      <td>The data types of weightOptional and biasOptional are not FLOAT32 and are inconsistent with the data type of x.</td>
+      <td>If weightOptional and biasOptional have the same data type and it is not FLOAT32, the data type is different form that of x.</td>
     </tr>
     <tr>
       <td>The shapes of x, scale, shift, weightOptional, biasOptional, out, meanOutOptional, and rstdOutOptional are inconsistent with those described in the Parameters section.</td>
+    </tr>
+    <tr>
+      <td>The data type of weightOptional is different from that of biasOptional.</td>
     </tr>
   </tbody></table>
 

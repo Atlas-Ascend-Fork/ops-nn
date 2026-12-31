@@ -207,11 +207,11 @@ aclnnStatus aclnnInstanceNorm(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>传入的x、gamma、beta、y、mean、variance是空指针。</td>
+      <td>传入的x、gamma、beta、y、mean、variance、dataFormat是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="5">161002</td>
+      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="6">161002</td>
       <td>传入的x、gamma、beta、y、mean、variance的数据类型不在支持范围内。</td>
     </tr>
     <tr>
@@ -225,6 +225,9 @@ aclnnStatus aclnnInstanceNorm(
     </tr>
     <tr>
       <td>dataFormat没有设置为NCHW或NHWC。</td>
+    </tr>
+    <tr>
+      <td>gamma、beta、y、mean、variance的数据类型与x的数据类型不一致。</td>
     </tr>
     <tr>
       <td rowspan="2">ACLNN_ERR_INNER_NULLPTR</td>

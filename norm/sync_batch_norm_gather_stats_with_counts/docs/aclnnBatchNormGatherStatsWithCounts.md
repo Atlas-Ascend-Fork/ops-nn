@@ -31,13 +31,16 @@
 
 - 计算公式：
 
-  $$
-  y = \frac{(x-E[x])}{\sqrt{Var(x)+ eps}} * γ + β
-  $$
+  - meanAll和invstdAll计算公式如下：
 
-  其中：
-  - γ为缩放参数（权重）。
-  - β为偏移参数（偏置）。
+    $$
+    countsSum = \sum_{i=1}^{K} counts_i \\
+    meanAll = \frac{\sum_{i=1}^{K} counts_i \cdot mean_i} {countsSum} \\
+    varSum = \sum_{i=1}^{K}counts_i
+    \left(\frac{1}{invstd_i^2}-eps+(mean_i-meanAll)^2\right) \\
+    invstdAll = \frac{1}{\sqrt{\frac{varSum}{countsSum}+eps}}
+    $$
+
   - runningMean和runningVar更新公式如下：
 
     $$
@@ -105,8 +108,8 @@ aclnnStatus aclnnBatchNormGatherStatsWithCounts(
     <tr>
       <td>input（aclTensor*）</td>
       <td>输入</td>
-      <td>表示进行统计的样本值，对应公式中的`x`。</td>
-      <td><ul><li>不支持空Tensor。</li><li>第2维固定为channel轴。</li></ul></td>
+      <td>表示原始输入张量，用于提供通道维度及相关数据类型信息，其元素值不参与全局统计量的聚合计算。</td>
+      <td><ul><li>空Tensor仅支持<a href="#约束说明">约束说明</a>中定义的场景。</li><li>第2维固定为channel轴。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>2-8</td>
@@ -115,7 +118,7 @@ aclnnStatus aclnnBatchNormGatherStatsWithCounts(
     <tr>
       <td>mean（aclTensor*）</td>
       <td>输入</td>
-      <td>表示输入数据均值，对应公式中的`E(x)`。</td>
+      <td>表示输入数据均值，对应公式中的`mean`。</td>
       <td><ul><li>空Tensor仅支持<a href="#约束说明">约束说明</a>中定义的场景。</li><li>第一维的size需要与`invstd`和`counts`一致，第二维对应的size需要与`input`的channel轴size一致。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
@@ -125,7 +128,7 @@ aclnnStatus aclnnBatchNormGatherStatsWithCounts(
     <tr>
       <td>invstd（aclTensor*）</td>
       <td>输入</td>
-      <td>表示输入数据标准差的倒数，对应公式中的`Var(x)+ eps`开平方的倒数。</td>
+      <td>表示输入数据标准差的倒数，对应公式中的`invstd`。</td>
       <td><ul><li>空Tensor仅支持<a href="#约束说明">约束说明</a>中定义的场景。</li><li>元素值要求均大于0，小于等于0时，精度不做保证。</li><li>第一维的size需要与`mean`和`counts`一致，第二维对应的size需要与`input`的channel轴size一致。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
@@ -156,7 +159,7 @@ aclnnStatus aclnnBatchNormGatherStatsWithCounts(
       <td>momentum（double）</td>
       <td>输入</td>
       <td>表示runningMean和runningVar的指数平滑参数，对应公式中的`momentum`。</td>
-      <td>-</td>
+      <td>取值范围为[0, 1]。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -166,7 +169,7 @@ aclnnStatus aclnnBatchNormGatherStatsWithCounts(
       <td>eps（double）</td>
       <td>输入</td>
       <td>表示添加到方差中的值，以避免出现除以零的情况，对应公式中的`eps`。</td>
-      <td>-</td>
+      <td>取值大于0。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -175,7 +178,7 @@ aclnnStatus aclnnBatchNormGatherStatsWithCounts(
     <tr>
       <td>counts（aclTensor*）</td>
       <td>输入</td>
-      <td>表示输入数据元素的个数。</td>
+      <td>表示输入数据元素的个数，对应公式中的`counts`。</td>
       <td><ul><li>空Tensor仅支持<a href="#约束说明">约束说明</a>中定义的场景。</li><li>支持元素值均为正整数，其余场景不做保证。</li><li>第一维的size需要与mean和invstd的第一维的size一致。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
@@ -185,7 +188,7 @@ aclnnStatus aclnnBatchNormGatherStatsWithCounts(
     <tr>
       <td>meanAll（aclTensor*）</td>
       <td>输出</td>
-      <td>表示所有卡上数据的均值，对应公式中的`E(x)`。</td>
+      <td>表示所有卡上数据的均值，对应公式中的`meanAll`。</td>
       <td><ul><li>空Tensor仅支持<a href="#约束说明">约束说明</a>中定义的场景。</li><li>shape与入参`input`中channel轴保持一致。</li><li>数据格式与入参`input`中数据格式保持一致。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
@@ -195,7 +198,7 @@ aclnnStatus aclnnBatchNormGatherStatsWithCounts(
     <tr>
       <td>invstdAll（aclTensor*）</td>
       <td>输出</td>
-      <td>表示所有卡上数据的标准差的倒数，对应公式中的`Var(x)+ eps`开平方的倒数。</td>
+      <td>表示所有卡上数据的标准差的倒数，对应公式中的`invstdAll`。</td>
       <td><ul><li>不支持空Tensor。</li><li>shape与入参`input`中channel轴保持一致。</li><li>数据格式与入参`input`中数据格式保持一致。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
@@ -228,6 +231,12 @@ aclnnStatus aclnnBatchNormGatherStatsWithCounts(
   <!-- npu="910,310p" id7 -->
   - <term>Atlas训练系列产品</term>、<term>Atlas推理系列产品</term>：参数`input`、`mean`、`invstd`、`runningMean`、`runningVar`、`counts`、`meanAll`、`invstdAll`的数据类型不支持BFLOAT16。
   <!-- end id7 -->
+  <!-- npu="950" id8 -->
+  - <term>Ascend 950PR&950DT系列产品</term>：
+    - `mean`与`invstd`的数据类型保持一致。
+    - `runningMean`和`runningVar`非空指针时，其数据类型应与`mean`保持一致。
+    - `runningMean`、`runningVar`任一为空指针时，`input`的数据类型应与`mean`保持一致。
+  <!-- end id8 -->
 
 - **返回值**
 
@@ -251,7 +260,7 @@ aclnnStatus aclnnBatchNormGatherStatsWithCounts(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>传入的input、mean、invstd、counts、meanAll或invstdAll是空指针。</td>
+      <td>传入的input、mean、invstd、counts、meanAll、invstdAll、workspaceSize或executor是空指针。</td>
     </tr>
     <tr>
       <td rowspan="11">ACLNN_ERR_PARAM_INVALID</td>
@@ -288,7 +297,24 @@ aclnnStatus aclnnBatchNormGatherStatsWithCounts(
     <tr>
       <td>input、mean、invstd或counts使用了私有数据格式。</td>
     </tr>
+    <tr>
+      <td rowspan="1">ACLNN_ERR_INNER_NULLPTR</td>
+      <td rowspan="1">561103</td>
+      <td>momentum或者eps的取值不在支持的范围之内。</td>
+    </tr>
   </tbody></table>
+
+  <!-- npu="950" id9 -->
+  > 说明：
+  >
+  > <term>Ascend 950PR&950DT系列产品</term>：除以上报错场景外，还包含如下报错场景。
+  > - 满足如下任一条件时，报错的返回码和错误码分别为ACLNN_ERR_INNER、561000。
+  >   - mean与invstd的数据类型不一致。
+  >   - runningMean、runningVar任一为空指针时，input的数据类型与mean不一致。
+  > - 满足如下条件时，报错的返回码和错误码分别为ACLNN_ERR_INNER_FIND_KERNEL_ERROR、561003。
+  >
+  >   runningMean和runningVar非空指针时，其数据类型与mean不一致。
+  <!-- end id9 -->
 
 ## aclnnBatchNormGatherStatsWithCounts
 
@@ -340,7 +366,8 @@ aclnnStatus aclnnBatchNormGatherStatsWithCounts(
   aclnnBatchNormGatherStatsWithCounts默认确定性实现。
 - 空Tensor约束：
 
-  仅当mean和invstd的shape均为[0, C]、counts的shape为[0]时，meanAll填充为0，invstdAll填充为NaN，runningMean和runningVar不更新。
+  - 仅当mean和invstd的shape均为[0, C]、counts的shape为[0]时，meanAll填充为0，invstdAll填充为NaN，runningMean和runningVar不更新。
+  - input仅支持第一维为0的空Tensor。
 - 当`runningMean`和`runningVar`均不为空指针且`mean`不为空Tensor时，`runningMean`和`runningVar`支持原地更新运行统计量。不满足以上条件，`runningMean`和`runningVar`不支持原地更新。
 
 ## 调用示例

@@ -153,7 +153,7 @@
     </tr>
   </tbody></table>
 
-  - <term>Atlas推理系列产品</term>：输入参数x、gx、gamma和输出参数dx、dgx的数据类型不支持BFLOAT16。
+  - <term>Atlas推理系列产品</term>：输入参数dy、x、gx、gamma和输出参数dx、dgx的数据类型不支持BFLOAT16。
 
 ## 约束说明
 
