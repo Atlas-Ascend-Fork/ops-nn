@@ -68,6 +68,7 @@ static ge::graphStatus InferShapeForGeluGradV2(gert::InferShapeContext* context)
     };
     OP_LOGD(context->GetNodeName(), "soc version is %s", platform_info.str_info.short_soc_version.c_str());
     if (platform_info.str_info.short_soc_version == "Ascend950" ||
+        platform_info.str_info.short_soc_version == "Ascend350" ||
         platform_info.str_info.short_soc_version == "Ascend960DT" ||
         platform_info.str_info.short_soc_version == "Ascend960PR") {
         const size_t inputCount = 2;
