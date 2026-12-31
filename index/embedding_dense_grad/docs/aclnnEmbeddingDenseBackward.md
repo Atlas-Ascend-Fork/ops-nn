@@ -193,13 +193,13 @@ aclnnStatus aclnnEmbeddingDenseBackward(
       <td>grad、indices、out的数据类型和数据格式不在支持的范围之内。</td>
       </tr>
       <tr>
-      <td>grad、indices的维度超过8维。</td>
+      <td>grad的维度不在[2, 8]范围内，或indices的维度超过8维。</td>
       </tr>
       <tr>
       <td>grad与indices的shape不满足约束条件。</td>
       </tr>
       <tr>
-      <td>out的shape不符合推导结果。</td>
+      <td>out的维度不是2维，或out的shape不符合推导结果。</td>
       </tr>
     </tbody>
     </table>

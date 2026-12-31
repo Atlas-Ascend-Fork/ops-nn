@@ -192,13 +192,13 @@ aclnnStatus aclnnEmbeddingDenseBackward(
       <td>The data type or data format of grad, indices, or out is unsupported.</td>
       </tr>
       <tr>
-      <td>The number of dimensions of grad or indices exceeds 8.</td>
+      <td>The number of dimensions of grad is not within [2, 8], or the number of dimensions of indices exceeds 8.</td>
       </tr>
       <tr>
       <td>The shapes of grad and indices do not meet the constraints.</td>
       </tr>
       <tr>
-      <td>The shape of out does not match the deduced result.</td>
+      <td>The number of dimensions of out is not 2, or the shape of out does not match the deduced result.</td>
       </tr>
     </tbody>
     </table>
