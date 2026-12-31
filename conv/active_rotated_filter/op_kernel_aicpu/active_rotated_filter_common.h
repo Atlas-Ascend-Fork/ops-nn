@@ -28,6 +28,15 @@ constexpr uint32_t INDICES_INPUT = 1;
 constexpr size_t FILTER_RANK = 5;
 constexpr size_t ROTATED_RANK = 4;
 constexpr size_t INDICES_RANK = 4;
+constexpr size_t FILTER_ORIENTATION_DIM = 2;
+constexpr size_t FILTER_HEIGHT_DIM = 3;
+constexpr size_t FILTER_WIDTH_DIM = 4;
+constexpr size_t ROTATED_HEIGHT_DIM = 2;
+constexpr size_t ROTATED_WIDTH_DIM = 3;
+constexpr size_t INDICES_ORIENTATION_DIM = 0;
+constexpr size_t INDICES_HEIGHT_DIM = 1;
+constexpr size_t INDICES_WIDTH_DIM = 2;
+constexpr size_t INDICES_ROTATION_DIM = 3;
 constexpr int64_t PARALLEL_THRESHOLD = 36864;
 
 // Each column of the index table is a one-based permutation of [orientation, height, width].
@@ -67,7 +76,7 @@ uint32_t Rotate(CpuKernelContext& ctx, int64_t channels, int64_t entries, int64_
     const int64_t planeSize = channels * entries;
     using Accumulator = std::conditional_t<std::is_same<T, int32_t>::value, int64_t, float>;
     std::atomic<bool> overflow{false};
-    auto compute = [&](int64_t start, int64_t end) {
+    auto compute = [input, output, indices, planeSize, entries, rotations, &overflow](int64_t start, int64_t end) {
         for (int64_t i = start; i < end; ++i) {
             const int64_t plane = i / planeSize;
             const int64_t channel = (i % planeSize) / entries;
@@ -120,13 +129,16 @@ uint32_t Dispatch(CpuKernelContext& ctx)
                        KERNEL_STATUS_PARAM_INVALID,
                        "Expected ranks %zu, %zu and %zu for filter, rotated filter and indices, got %zu, %zu and %zu.",
                        FILTER_RANK, ROTATED_RANK, INDICES_RANK, filter.size(), rotated.size(), table.size());
-    const int64_t rotations = table[3];
-    const int64_t orientations = table[0];
-    KERNEL_CHECK_FALSE(rotations > 0 && orientations > 0 && filter[0] > 0 && filter[1] > 0 && table[1] > 0 &&
-                           table[2] > 0 && filter[2] == orientations && filter[3] == table[1] &&
-                           filter[4] == table[2] && rotated[2] == table[1] && rotated[3] == table[2] &&
-                           rotated[0] % rotations == 0 && rotated[0] / rotations == filter[0] &&
-                           rotated[1] % orientations == 0 && rotated[1] / orientations == filter[1],
+    const int64_t orientations = table[INDICES_ORIENTATION_DIM];
+    const int64_t height = table[INDICES_HEIGHT_DIM];
+    const int64_t width = table[INDICES_WIDTH_DIM];
+    const int64_t rotations = table[INDICES_ROTATION_DIM];
+    KERNEL_CHECK_FALSE(rotations > 0 && orientations > 0 && filter[0] > 0 && filter[1] > 0 && height > 0 && width > 0 &&
+                           filter[FILTER_ORIENTATION_DIM] == orientations && filter[FILTER_HEIGHT_DIM] == height &&
+                           filter[FILTER_WIDTH_DIM] == width && rotated[ROTATED_HEIGHT_DIM] == height &&
+                           rotated[ROTATED_WIDTH_DIM] == width && rotated[0] % rotations == 0 &&
+                           rotated[0] / rotations == filter[0] && rotated[1] % orientations == 0 &&
+                           rotated[1] / orientations == filter[1],
                        KERNEL_STATUS_PARAM_INVALID, "Incompatible filter and indices dimensions.");
     const int64_t entries = ctx.Input(INDICES_INPUT)->NumElements() / rotations;
     KERNEL_CHECK_FALSE(entries > 0 && ctx.Input(0)->NumElements() > 0 && ctx.Output(0)->NumElements() > 0 &&
