@@ -85,15 +85,16 @@ def has_file_with_ext(root: str, exts: Tuple[str, ...]) -> bool:
     return False
 
 
-# ut 目录内视为有效测试内容的源码后缀，README/.gitkeep/测试数据等非源码文件不算有效UT
-UT_SOURCE_EXTS = (".cpp", ".cc", ".c", ".cxx", ".py")
+# ut 目录内视为有效测试内容的 C++ 源码后缀；build.sh -u / cmake/ut.cmake 仅收集 C++ UT，
+# 辅助或数据生成 .py 文件以及 README/.gitkeep/测试数据 JSON 不视为有效 UT
+UT_SOURCE_EXTS = (".cpp", ".cc", ".c", ".cxx")
 
 
 def has_ut_content(root: str) -> bool:
-    """判断 ut 目录内是否存在测试源码文件（递归）。
+    """判断 ut 目录内是否存在 C++ 测试源码文件（递归）。
 
-    仅README、测试数据JSON、占位文件等非源码内容不算有效UT，与
-    ut.cmake收集test_*.cpp用例的口径对齐。
+    仅 Python helper、README、测试数据 JSON、占位文件等不会被 build.sh -u
+    收集执行的内容不算有效 UT，与 cmake/ut.cmake 收集 C++ 用例的口径对齐。
     """
     for dirpath, _, filenames in os.walk(root):
         for filename in filenames:
