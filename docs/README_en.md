@@ -46,6 +46,7 @@ The `docs` directory structure is described as follows:
 | [Standard Operator Development](en/develop/aicore_develop_guide.md)       | Introduces how to define operator prototypes and implement Tiling and Kernel based on the standard project. Such operators are called "standard operators".<br>Standard operators support aclnn and graph mode calls. |
 | [Simple Operator Development](../examples/fast_kernel_launch_example/README.md) | Introduces how to implement fast_kernel_launch based on the simple project, that is, the `<<<>>>` method. Such operators are called "simple operators".<br>Simple operators support only PyTorch calls. |
 | [Operator Debugging and Tuning](en/debug/op_debug_prof.md)                    | Introduces common operator function debugging and performance tuning methods (such as data collection and simulation pipeline). |
+| [Standard Operator Development (HarmonyOS)](https://gitcode.com/cann/cann-recipes-harmony-infer/blob/master/docs/en/ascend_ops_guide.md)                    | Introduces how to implement the development and debugging of standard operators based on Kirin AI hardware. |
 
 ### API Documentation
 
