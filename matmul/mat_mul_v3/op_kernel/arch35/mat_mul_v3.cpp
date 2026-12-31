@@ -17,13 +17,9 @@
 
 #include "mat_mul_tiling_key.h"
 #include "../mat_mul_v3_common.h"
-#include "mat_mul_asw_kernel.h"
 #include "mat_mul_tiling_data.h"
-#include "mat_mul_full_load.h"
 
 #if !__FIXED_POINT_ONLY_CUBE_TO_L0C__
-#include "mat_mul_stream_k_kernel.h"
-#include "mat_mul_fixpipe_opti.h"
 #include "mat_mul_input_k_eq_zero_clear_output.h"
 #include "mat_mul_pingpong_basic.h"
 #include "mat_mul_basic_split_k.h"
