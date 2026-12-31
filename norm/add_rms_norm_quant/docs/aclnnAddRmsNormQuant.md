@@ -228,7 +228,7 @@ aclnnStatus aclnnAddRmsNormQuant(
       <td>y2Out（aclTensor*）</td>
       <td>输出</td>
       <td>表示量化输出Tensor，对应公式中的`y2Out`。</td>
-      <td><ul><li>支持空Tensor。</li><li>shape、数据类型与`y1Out`保持一致。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>数据类型与y1Out保持一致；shape要求及单路量化占位约束参见<a href="#约束说明">约束说明</a>。</li></ul></td>
       <td>INT8、HIFLOAT8、FLOAT8_E5M2、FLOAT8_E4M3FN</td>
       <td>ND</td>
       <td>1-8</td>
@@ -365,8 +365,14 @@ aclnnStatus aclnnAddRmsNormQuant(
 
 - 本接口只接收具体的Tensor shape，rank为1-8，rank=0标量不支持。`-1`、`-2`不能作为实际维长传入。
 - 输入Tensor支持非连续视图，接口将其转换为连续存储后计算；输出`y1Out`、启用的`y2Out`、`xOut`支持非连续视图，结果回写到调用方提供的视图。
-- 当`scales2Optional`与`zeroPoints2Optional`同时为空指针时，第二路量化未启用。`y2Out`仍须满足参数表的非空、shape、dtype约束，但接口不写入有效量化结果，不应读取其值作为有效的第二路输出。
-- 合法空Tensor不执行元素计算，第一段接口返回成功且workspaceSize为0；输出Tensor的描述由调用方按参数表提供。
+- 当`scales2Optional`与`zeroPoints2Optional`同时为空指针时，第二路量化未启用，接口不向`y2Out`写入有效量化结果，不应读取其值作为有效的第二路输出。启用第二路量化时，`y2Out`的shape须与`x1`/`y1Out`保持一致；第二路量化未启用时，`y2Out`的占位约束按产品区分：
+  <!-- npu="950,960" id18 -->
+  - <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：单路量化时`y2Out`仅作占位，仍须满足非空指针、rank为1-8、每维大小不大于INT32的最大值2147483647以及数据类型与`y1Out`一致的约束，但不校验其shape是否与`x1`/`y1Out`一致，允许传入占位shape（如`[1]`）或合法空Tensor（如`[0, 64]`）且仅`y2Out`为空时不按空Tensor跳过计算；当传入`scales2Optional`或`zeroPoints2Optional`任一参数（含仅传入`zeroPoints2Optional`）启用第二路量化时，`y2Out`的shape仍须与`x1`/`y1Out`保持一致。
+  <!-- end id18 -->
+  <!-- npu="A3,910b,310p" id19 -->
+  - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas推理系列产品</term>：单路量化时`y2Out`仍须满足非空指针、rank为1-8、每维大小不大于INT32的最大值2147483647、shape与`y1Out`一致以及数据类型与`y1Out`一致的约束。
+  <!-- end id19 -->
+- 合法空Tensor（不含仅作单路占位的空`y2Out`）不执行元素计算，第一段接口返回成功且workspaceSize为0；输出Tensor的描述由调用方按参数表提供。
 
 <!-- npu="950,960" id15 -->
 - <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>的RMS归约覆盖`gamma`对应的完整归一化尾轴；`axis=-1`不把多维`gamma`的归约限制为最后一维。元素值约束（如除法量化的scale非零）由调用方保证，API不逐元素扫描Tensor并返回专用参数错误码。
