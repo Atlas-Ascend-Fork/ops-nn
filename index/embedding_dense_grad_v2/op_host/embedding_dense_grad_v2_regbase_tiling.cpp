@@ -15,8 +15,10 @@
 #include "register/op_impl_registry.h"
 #include "util/math_util.h"
 #include "platform/platform_infos_def.h"
+#include "platform/platform_ascendc.h"
 #include "log/log.h"
 #include "op_common/op_host/util/platform_util.h"
+#include "op_common/op_host/util/op_const_def.h"
 #include <vector>
 #include "embedding_dense_grad_v2_tiling.h"
 #include "embedding_dense_grad_v2_regbase_tiling.h"
@@ -80,6 +82,14 @@ ge::graphStatus EmbeddingDenseGradV2ForRegBase::GetPlatformInfo()
     if (ubSize_ <= 0) {
         return ReportTilingFailure(opName_.c_str(), "UB size must be positive");
     }
+
+    auto platformInfo = context_->GetPlatformInfo();
+    if (platformInfo == nullptr) {
+        return ReportTilingFailure(opName_.c_str(), "platform info is null");
+    }
+    auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
+    const auto npuArch = ascendcPlatform.GetCurNpuArch();
+    isAscend960_ = (npuArch == Ops::Base::DAV_9201 || npuArch == Ops::Base::DAV_9202);
 
     return ge::GRAPH_SUCCESS;
 }
@@ -244,7 +254,9 @@ bool EmbeddingDenseGradV2ForRegBase::DoUBTilingSingle(int64_t avaliableUbSize, u
                              posIdexBuff * static_cast<uint32_t>(sizeof(int32_t)) +
                              (inputBuff + outputBuff) * gradDtypeSize_);
 
-    uint32_t sFactor = Ops::Base::FloorAlign(scatterPerUb, Ops::Base::GetUbBlockSize(context_)); // 一次ub处理的行数
+    const uint32_t ubBlockSize = Ops::Base::GetUbBlockSize(context_);
+    const uint32_t rowAlign = isAscend960_ ? static_cast<uint32_t>(ubBlockSize / sizeof(int32_t)) : ubBlockSize;
+    uint32_t sFactor = Ops::Base::FloorAlign(scatterPerUb, rowAlign); // 一次ub处理的行数
     if (sFactor <= SCATTER_FACTOR_LIMIT) {
         return false;
     }
@@ -324,6 +336,29 @@ uint32_t EmbeddingDenseGradV2ForRegBase::ChooseElewiseFactor(int64_t resBufSize)
     return Ops::Base::CeilAlign(elewiseFactor_, alignElems);
 }
 
+uint32_t EmbeddingDenseGradV2ForRegBase::ChooseBalancedScatterFactor(uint32_t ubMaxScatterFactor)
+{
+    if (!isAscend960_ || totalCoreNum_ <= 0 || scatterAxis_ <= 0 ||
+        ubMaxScatterFactor <= static_cast<uint32_t>(SCATTER_FACTOR_LIMIT)) {
+        return ubMaxScatterFactor;
+    }
+
+    const int64_t alignRows = static_cast<int64_t>(Ops::Base::GetUbBlockSize(context_) / sizeof(int32_t));
+    const int64_t maxFactor = static_cast<int64_t>(ubMaxScatterFactor);
+    for (int64_t loopPerCore = 1; loopPerCore <= totalCoreNum_; ++loopPerCore) {
+        int64_t targetFactor = Ops::Base::CeilDiv(scatterAxis_, loopPerCore * totalCoreNum_);
+        int64_t factor = Ops::Base::CeilAlign(targetFactor, alignRows);
+        if (factor > maxFactor) {
+            continue;
+        }
+        if (factor <= static_cast<int64_t>(SCATTER_FACTOR_LIMIT)) {
+            break;
+        }
+        return static_cast<uint32_t>(factor);
+    }
+    return ubMaxScatterFactor;
+}
+
 // 3、计算数据切分TilingData
 ge::graphStatus EmbeddingDenseGradV2ForRegBase::DoOpTiling()
 {
@@ -348,6 +383,11 @@ ge::graphStatus EmbeddingDenseGradV2ForRegBase::DoOpTiling()
 
         avaliableUbSize = avaliableUbSize - BLOCK_SPLIT_THRESHOLD;
     } while (avaliableUbSize > BLOCK_SPLIT_THRESHOLD);
+
+    if (isAscend960_) {
+        scatterFactor_ = ChooseBalancedScatterFactor(scatterFactor_);
+        scatterDimLoopNum = Ops::Base::CeilDiv(scatterAxis_, static_cast<int64_t>(scatterFactor_));
+    }
 
     int64_t elewiseInnerNum = elewiseTotalSize > MAX_ELEWISE_AXIS_LIMIT ? MAX_ELEWISE_AXIS_LIMIT / sizeof(float) :
                                                                           elewiseAxis_;

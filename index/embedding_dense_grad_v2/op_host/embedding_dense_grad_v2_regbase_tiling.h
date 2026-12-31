@@ -72,10 +72,12 @@ private:
     uint64_t embeddingDim_{0};
     int64_t paddingIdx_{0};
     bool scaleGrad_{false};
+    bool isAscend960_{false};
 
     ge::graphStatus VerifyIndicesAndPosIdx();
     bool DoUBTilingSingle(int64_t avaliableUbSize, uint32_t elewiseAligned, int64_t resBufSize);
     uint32_t ChooseElewiseFactor(int64_t resBufSize);
+    uint32_t ChooseBalancedScatterFactor(uint32_t ubMaxScatterFactor);
     void FinalizeProcessOpTiling();
     void SetTilingData(int64_t scatterDimLoopNum, int64_t elewiseDimLoopNum, int64_t elewiseDimOuterLoopNum,
                        int64_t normalBlockLoopNum, int64_t tailBlockLoopNum);
