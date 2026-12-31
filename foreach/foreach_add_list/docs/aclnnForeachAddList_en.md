@@ -5,10 +5,10 @@
 ## Applicable Products
 
 <!-- npu="960" id9 -->
-- <term>Ascend 960DT products</term> and <term>Ascend 960PR products</term>: Supported
+- <term>Ascend 960DT products</term>: Supported
 <!-- end id9 -->
 <!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT products</term> and <term>Ascend 350 products</term>: Supported
+- <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
 <!-- npu="A3" id2 -->
 - <term>Atlas A3 products</term>: Supported
@@ -157,7 +157,7 @@ aclnnStatus aclnnForeachAddList(
   <!-- end id7 -->
 
   <!-- npu="950" id8 -->
-  - <term>Ascend 350 products</term>, <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>, and <term>Ascend 960PR products</term>: Only `x1`, `x2`, and `out` support INT64. For INT64 inputs, `alpha` can be INT32 or INT64. The operator sign-extends INT32 values to INT64 before computation.
+  - <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term>: Only `x1`, `x2`, and `out` support INT64. For INT64 inputs, `alpha` can be INT32 or INT64. The operator sign-extends INT32 values to INT64 before computation.
   <!-- end id8 -->
 
 - **Return Value**

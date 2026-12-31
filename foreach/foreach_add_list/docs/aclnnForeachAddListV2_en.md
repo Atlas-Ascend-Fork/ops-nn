@@ -5,10 +5,10 @@
 ## Applicable Products
 
 <!-- npu="960" id9 -->
-- <term>Ascend 960DT products</term> and <term>Ascend 960PR products</term>: Supported
+- <term>Ascend 960DT products</term>: Supported
 <!-- end id9 -->
 <!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT products</term> and <term>Ascend 350 products</term>: Supported
+- <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
 <!-- npu="A3" id2 -->
 - <term>Atlas A3 products</term>: Supported
@@ -161,7 +161,7 @@ aclnnStatus aclnnForeachAddListV2(
   <!-- end id7 -->
 
   <!-- npu="950" id8 -->
-  - <term>Ascend 350 products</term>, <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>, and <term>Ascend 960PR products</term>:
+  - <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term>:
     - The data type of `alpha` has a specific correspondence with the data type of input parameter `x1`:
       - When the data type of `x1` is BFLOAT16 or FLOAT32, the supported data types are FLOAT32 and DOUBLE.
       - When the data type of `x1` is FLOAT16, the supported data types are FLOAT16, FLOAT32, and DOUBLE.

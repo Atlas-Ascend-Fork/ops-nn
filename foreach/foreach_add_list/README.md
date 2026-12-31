@@ -6,8 +6,6 @@
 |:-------------------------|:----------:|
 |  <term>Ascend 950PR&950DT系列产品</term>   |     √    |
 |  <term>Ascend 960DT系列产品</term>   |     √    |
-|  <term>Ascend 960PR系列产品</term>   |     √    |
-|  <term>Ascend 350系列产品</term>   |     √    |
 |  <term>Atlas A3系列产品</term>   |     √    |
 |  <term>Atlas A2系列产品</term>     |     √    |
 |  <term>Atlas 200I/500 A2推理产品</term>    |     ×    |
@@ -79,7 +77,7 @@
     </tr>
   </tbody></table>
 
-- <term>Ascend 350系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>、<term>Ascend 960PR系列产品</term>的`x1`、`x2`和`y`支持INT64。当`x1`为INT64时，`alpha`支持INT32和INT64。计算前将INT32的`alpha`符号扩展为INT64。
+- <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>的`x1`、`x2`和`y`支持INT64。当`x1`为INT64时，`alpha`支持INT32和INT64。计算前将INT32的`alpha`符号扩展为INT64。
 - <term>Kirin X90处理器系列产品</term>、<term>Kirin 9030处理器系列产品</term>：不支持BFLOAT16、INT16、INT8、UINT8。
 
 ## 约束说明

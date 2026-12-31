@@ -3,10 +3,10 @@
 ## 产品支持情况
 
 <!-- npu="960" id9 -->
-- <term>Ascend 960DT系列产品</term>、<term>Ascend 960PR系列产品</term>：支持
+- <term>Ascend 960DT系列产品</term>：支持
 <!-- end id9 -->
 <!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 350系列产品</term>：支持
+- <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
 <!-- npu="A3" id2 -->
 - <term>Atlas A3系列产品</term>：支持
@@ -155,7 +155,7 @@ aclnnStatus aclnnForeachAddList(
   <!-- end id7 -->
 
   <!-- npu="950" id8 -->
-  - <term>Ascend 350系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>、<term>Ascend 960PR系列产品</term>：仅`x1`、`x2`和`out`支持INT64。当`x1`为INT64时，`alpha`支持INT32和INT64。计算前将INT32的`alpha`符号扩展为INT64。
+  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：仅`x1`、`x2`和`out`支持INT64。当`x1`为INT64时，`alpha`支持INT32和INT64。计算前将INT32的`alpha`符号扩展为INT64。
   <!-- end id8 -->
 
 - **返回值**
