@@ -44,7 +44,8 @@ void PrintOutResult(std::vector<int64_t>& shape, void** deviceAddr, const std::v
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from device to host failed. ERROR: %d\n", ret); return);
     for (int64_t i = 0; i < size; i++) {
         LOG_PRINT("add_example_pypto first input[%ld] is: %f, second input[%ld] is: %f, result[%ld] is: %f\n", i,
-                  float(selfXHostData[i]), i, float(selfYHostData[i]), i, float(resultData[i]));
+                  aclFloat16ToFloat(selfXHostData[i]), i, aclFloat16ToFloat(selfYHostData[i]), i,
+                  aclFloat16ToFloat(resultData[i]));
     }
 }
 
@@ -96,21 +97,21 @@ int main()
     aclTensor* selfX = nullptr;
     void* selfXDeviceAddr = nullptr;
     std::vector<int64_t> selfXShape = {32, 64};
-    std::vector<aclFloat16> selfXHostData(2048, aclFloat16(1.0F));
+    std::vector<aclFloat16> selfXHostData(2048, aclFloatToFloat16(1.0F));
     ret = CreateAclTensor(selfXHostData, selfXShape, &selfXDeviceAddr, aclDataType::ACL_FLOAT16, &selfX);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
 
     aclTensor* selfY = nullptr;
     void* selfYDeviceAddr = nullptr;
     std::vector<int64_t> selfYShape = {32, 64};
-    std::vector<aclFloat16> selfYHostData(2048, aclFloat16(2.0F));
+    std::vector<aclFloat16> selfYHostData(2048, aclFloatToFloat16(2.0F));
     ret = CreateAclTensor(selfYHostData, selfYShape, &selfYDeviceAddr, aclDataType::ACL_FLOAT16, &selfY);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
 
     aclTensor* out = nullptr;
     void* outDeviceAddr = nullptr;
     std::vector<int64_t> outShape = {32, 64};
-    std::vector<aclFloat16> outHostData(2048, aclFloat16(0.0F));
+    std::vector<aclFloat16> outHostData(2048, aclFloatToFloat16(0.0F));
     ret = CreateAclTensor(outHostData, outShape, &outDeviceAddr, aclDataType::ACL_FLOAT16, &out);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
 

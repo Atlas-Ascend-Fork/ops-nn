@@ -18,3 +18,5 @@ enable_pypto_kernel(add_example_pypto)
 
 # add_all_modules_sources 自动推断host目录（本例为op_host）并收集tests/ut下的UT源
 add_all_modules_sources(OPTYPE add_example_pypto ACLNNTYPE aclnn)
+
+add_subdirectory(framework)

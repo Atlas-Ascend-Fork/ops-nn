@@ -74,9 +74,12 @@ bash build.sh --pkg --soc=ascend950 --ops=add_example_pypto -j16
 
 # Run the sample (the run method is the same as that for standard operators)
 bash build.sh --run_example add_example_pypto eager cust --vendor_name=custom --soc=ascend950
+
+# Graph-mode invocation sample (no pkg_mode or vendor_name required)
+bash build.sh --run_example add_example_pypto graph --soc=ascend950
 ```
 
-Expected output: when `first input` is 1 and `second input` is 2, `result` is 3, indicating that the operator has been successfully deployed and executed correctly.
+Expected output: when `first input` is 1 and `second input` is 2, `result` is 3, indicating that the operator has been successfully deployed and executed correctly; the graph-mode sample is expected to print `Precision is ok`.
 
 ## Invocation Description
 
@@ -93,7 +96,28 @@ The aclnn interface of AddExamplePypto is generated automatically from the opera
   <tr>
     <td>aclnn invocation</td>
     <td><a href="./examples/test_aclnn_add_example_pypto.cpp">test_aclnn_add_example_pypto</a></td>
-    <td>See <a href="../../docs/zh/invocation/quick_op_invocation.md">operator invocation</a> to complete operator compilation and verification.</td>
+    <td rowspan="3">See <a href="../../docs/zh/invocation/quick_op_invocation.md">operator invocation</a> to complete operator compilation and verification.</td>
+  </tr>
+  <tr>
+    <td>Graph-mode invocation</td>
+    <td><a href="./examples/test_geir_add_example_pypto.cpp">test_geir_add_example_pypto</a></td>
+  </tr>
+  <tr>
+    <td>ONNX-ATC-OM invocation</td>
+    <td><a href="./framework/add_example_pypto_onnx_plugin.cpp">add_example_pypto_onnx_plugin</a></td>
   </tr>
 </tbody>
 </table>
+
+### ONNX-ATC-OM Invocation
+
+The operator node in the ONNX model must meet the following requirements. The node declares two inputs (x1 and x2 in order) and one output (y), the data type is FLOAT16, and the shape is two-dimensional with both dimensions being multiples of 16:
+
+- domain: `npu`
+- op_type: `AddExamplePypto`
+
+The ONNX parser plugin is installed with the built-in operator package (`bash build.sh --onnxplugin` builds `oponnx_plugin_nn.so` separately), and is not included in `--ops` custom operator packages. After installation, use ATC to convert the ONNX model into an om model:
+
+```bash
+atc --framework=5 --model=add_example_pypto.onnx --output=add_example_pypto --soc_version=<soc_version>
+```

@@ -72,9 +72,12 @@ bash build.sh --pkg --soc=ascend950 --ops=add_example_pypto -j16
 
 # 运行样例（运行方式与标准算子一致）
 bash build.sh --run_example add_example_pypto eager cust --vendor_name=custom --soc=ascend950
+
+# 图模式调用样例（无需指定pkg_mode与vendor_name）
+bash build.sh --run_example add_example_pypto graph --soc=ascend950
 ```
 
-预期输出：`first input` 为 1、`second input` 为 2，则 `result` 为 3，表明算子已成功部署并正确执行。
+预期输出：`first input`为1、`second input`为2，则`result`为3，表明算子已成功部署并正确执行；图模式样例预期输出`Precision is ok`。
 
 ## 调用说明
 
@@ -91,7 +94,28 @@ AddExamplePypto 的 aclnn 接口由算子定义自动生成，**无需在 `op_ho
   <tr>
     <td>aclnn调用</td>
     <td><a href="./examples/test_aclnn_add_example_pypto.cpp">test_aclnn_add_example_pypto</a></td>
-    <td>参见<a href="../../docs/zh/invocation/quick_op_invocation.md">算子调用</a>完成算子编译和验证。</td>
+    <td rowspan="3">参见<a href="../../docs/zh/invocation/quick_op_invocation.md">算子调用</a>完成算子编译和验证。</td>
+  </tr>
+  <tr>
+    <td>图模式调用</td>
+    <td><a href="./examples/test_geir_add_example_pypto.cpp">test_geir_add_example_pypto</a></td>
+  </tr>
+  <tr>
+    <td>ONNX-ATC-OM调用</td>
+    <td><a href="./framework/add_example_pypto_onnx_plugin.cpp">add_example_pypto_onnx_plugin</a></td>
   </tr>
 </tbody>
 </table>
+
+### ONNX-ATC-OM调用方式
+
+ONNX模型中的算子节点需满足如下要求，节点按顺序声明两个输入（对应x1、x2）和一个输出（对应y），数据类型为FLOAT16，shape为二维且两个维度均为16的倍数：
+
+- domain：`npu`
+- op_type：`AddExamplePypto`
+
+ONNX解析插件随内置算子包安装（`bash build.sh --onnxplugin`可单独构建`oponnx_plugin_nn.so`），`--ops`自定义算子包不包含该插件。安装后使用ATC将ONNX模型转换为om模型：
+
+```bash
+atc --framework=5 --model=add_example_pypto.onnx --output=add_example_pypto --soc_version=<soc_version>
+```
