@@ -15,10 +15,10 @@
 - <term>Atlas A2系列产品</term>：支持
 <!-- end id3 -->
 <!-- npu="310b" id4 -->
-- <term>Atlas 200I/500 A2推理产品</term>：不支持
+- <term>Atlas 200I/500 A2推理产品</term>：支持
 <!-- end id4 -->
 <!-- npu="310p" id5 -->
-- <term>Atlas推理系列产品</term>：不支持
+- <term>Atlas推理系列产品</term>：支持
 <!-- end id5 -->
 <!-- npu="910" id6 -->
 - <term>Atlas训练系列产品</term>：支持
@@ -158,6 +158,9 @@ aclnnStatus aclnnInplaceCelu(
   <!-- npu="910" id7 -->
   - <term>Atlas训练系列产品</term>：数据类型支持FLOAT、FLOAT16。
   <!-- end id7 -->
+  <!-- npu="310b" id10 -->
+  - <term>Atlas 200I/500 A2推理产品</term>：数据类型支持FLOAT、FLOAT16、BFLOAT16。
+  <!-- end id10 -->
 
 - **返回值：**
 
@@ -183,12 +186,15 @@ aclnnStatus aclnnInplaceCelu(
       <td>传入的self、alpha、out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="7">161002</td>
+      <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="8">161002</td>
       <td>self的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
       <td>out的数据类型不在支持的范围之内。</td>
+    </tr>
+    <tr>
+      <td>self数据类型无法转换为out数据类型。</td>
     </tr>
     <tr>
       <td>alpha的数据类型不可转换为FLOAT。</td>
@@ -322,6 +328,9 @@ aclnnStatus aclnnInplaceCelu(
    <!-- npu="910" id8 -->
    - <term>Atlas训练系列产品</term>：数据类型支持FLOAT、FLOAT16。
    <!-- end id8 -->
+   <!-- npu="310b" id11 -->
+   - <term>Atlas 200I/500 A2推理产品</term>：数据类型支持FLOAT、FLOAT16、BFLOAT16。
+   <!-- end id11 -->
 
 - **返回值：**
 

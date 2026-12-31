@@ -63,11 +63,11 @@ $$
     </tr>
 </tbody></table>
 
-- <term>Atlas训练系列产品</term>、<term>Atlas推理系列产品</term>、<term>Atlas 200I/500 A2推理产品</term>：数据类型不支持BFLOAT16。
+- <term>Atlas训练系列产品</term>、<term>Atlas推理系列产品</term>：数据类型不支持BFLOAT16。
 
 ## 约束说明
 
-- alpha：不能为0。
+- alpha：转换为FLOAT32后必须为有限非零值。
 
 ## 调用说明
 

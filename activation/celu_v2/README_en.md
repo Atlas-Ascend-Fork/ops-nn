@@ -63,11 +63,11 @@ where:
     </tr>
 </tbody></table>
 
-- <term>Atlas training products</term>, <term>Atlas inference products</term>, <term>Atlas 200I/500 A2 inference products</term>: BFLOAT16 is not supported.
+- <term>Atlas training products</term>, <term>Atlas inference products</term>: BFLOAT16 is not supported.
 
 ## Constraints
 
-- alpha: alpha cannot be 0.
+- alpha: it must be a finite non-zero value after conversion to FLOAT32.
 
 ## Invocation Description
 
