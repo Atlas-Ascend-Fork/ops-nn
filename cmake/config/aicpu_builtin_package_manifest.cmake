@@ -39,6 +39,7 @@ set(AICPU_BUILTIN_PACKAGE_MANIFEST
   "unique_consecutive=ON"
   "unique_with_counts_and_sorting=ON"
 
+  "gather_elements=ON"
 )
 
 foreach(_entry ${AICPU_BUILTIN_PACKAGE_MANIFEST})

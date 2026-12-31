@@ -1936,8 +1936,8 @@ All operator categories and operators provided by the project are as follows:
     <td>✓</td>
     <td>✓</td>
     <td>✓</td>
-    <td>AI Core</td>
-    <td>This operator currently has no Ascend C code implementation. Contributions from developers are welcome. For the contribution method, see the <a href="../../CONTRIBUTING_en.md">contribution guide</a>.</td>
+    <td>AI Core/AI CPU</td>
+    <td>Gathers elements from input tensor x along the specified dimension dim according to index tensor index to produce output tensor y.</td>
   </tr>
   <tr>
     <td>index</td>

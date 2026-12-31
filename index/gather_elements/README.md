@@ -38,7 +38,7 @@
       <td>x</td>
       <td>输入</td>
       <td>待聚集的输入Tensor。</td>
-      <td>FLOAT、FLOAT16、BFLOAT16、INT8、INT16、INT32、INT64、UINT8、UINT16、UINT32、UINT64、BOOL、FLOAT8_E5M2、FLOAT8_E4M3FN、FLOAT8_E8M0</td>
+      <td>FLOAT、FLOAT16、BFLOAT16、INT8、INT16、INT32、INT64、UINT8、UINT16、UINT32、UINT64、BOOL、DOUBLE、FLOAT8_E5M2、FLOAT8_E4M3FN、FLOAT8_E8M0</td>
       <td>ND</td>
     </tr>
     <tr>
@@ -63,6 +63,8 @@
       <td>-</td>
     </tr>
   </tbody></table>
+
+- x、y的数据类型为DOUBLE时，仅AICPU实现支持。
 
 ## 约束说明
 
