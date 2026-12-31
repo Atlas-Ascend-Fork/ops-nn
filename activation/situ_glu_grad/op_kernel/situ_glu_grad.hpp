@@ -40,6 +40,44 @@ constexpr static int64_t BLOCK_ELEM = BLOCK_SIZE / sizeof(float);
 constexpr static int64_t SWI_FACTOR = 2;
 constexpr static int64_t NUM_TMP = 5; // tmp1..tmp5
 
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 3510)
+// Ascend950 (arch35): default Tanh INTRINSIC suffers catastrophic cancellation for |z| << 1,
+// and "1 - t^2" collapses to 0 early in the saturation region. Use the subsection-compensation
+// Tanh and a branch-free sech^2(z) = 4*exp(-2|z|)/(1+exp(-2|z|))^2 instead.
+static constexpr AscendC::TanhConfig kSituGradTanhHighPrec = {AscendC::TanhAlgo::SUBSECTION_COMPENSATION};
+template <typename T>
+__aicore__ inline void SituTanh(const LocalTensor<T>& dst, const LocalTensor<T>& src, uint32_t n)
+{
+    Tanh<T, false, kSituGradTanhHighPrec>(dst, src, n);
+}
+// sech2(z) computed from z (not from tanh(z)) to avoid 1-t^2 cancellation.
+// dst doubles as the exp scratch; dBuf is a second scratch for (1+e)^2.
+__aicore__ inline void SituSech2(const LocalTensor<float>& dst, const LocalTensor<float>& z,
+                                 const LocalTensor<float>& dBuf, int64_t n)
+{
+    Abs(dst, z, n); // |z|
+    PipeBarrier<PIPE_V>();
+    Muls(dst, dst, -2.0f, n); // -2|z|
+    PipeBarrier<PIPE_V>();
+    Exp(dst, dst, n); // e = exp(-2|z|)
+    PipeBarrier<PIPE_V>();
+    Adds(dBuf, dst, 1.0f, n); // 1+e
+    PipeBarrier<PIPE_V>();
+    Mul(dBuf, dBuf, dBuf, n); // (1+e)^2
+    PipeBarrier<PIPE_V>();
+    Muls(dst, dst, 4.0f, n); // 4e
+    PipeBarrier<PIPE_V>();
+    Div(dst, dst, dBuf, n); // 4e/(1+e)^2
+    PipeBarrier<PIPE_V>();
+}
+#else
+template <typename T>
+__aicore__ inline void SituTanh(const LocalTensor<T>& dst, const LocalTensor<T>& src, uint32_t n)
+{
+    Tanh(dst, src, n);
+}
+#endif
+
 // Type trait: true when T is bfloat16_t.
 // bf16 requires CAST_RINT on all platforms; CAST_NONE produces garbage on non-A2 (e.g. Ascend950).
 template <typename T>
@@ -315,6 +353,74 @@ __aicore__ inline void SituGluGradBase<T, LB_POS>::GradCore(LocalTensor<float> g
                                                             LocalTensor<float> gradGateOut,
                                                             LocalTensor<float> gradUpOut, int64_t n)
 {
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 3510)
+    // Ascend950 (arch35) high-precision path.
+    // ---- gate side ----
+    Muls(tmp1, gate, 1.0f / beta_, n); // tmp1 = z_g = gate/beta
+    PipeBarrier<PIPE_V>();
+    SituTanh(tmp2, tmp1, n); // tmp2 = t = tanh(z_g) (high prec, non-overlap)
+    PipeBarrier<PIPE_V>();
+    SituSech2(tmp3, tmp1, tmp4, n); // tmp3 = sech^2(z_g); tmp4 scratch (no 1-t^2 cancellation)
+    // tmp1(z_g) dead now.
+    Sigmoid(tmp4, gate, n); // tmp4 = s = sigmoid(gate); gate consumed
+    PipeBarrier<PIPE_V>();
+    // situ_a = beta*t*s -> tmp5
+    Muls(tmp5, tmp2, beta_, n);
+    PipeBarrier<PIPE_V>();
+    Mul(tmp5, tmp5, tmp4, n);
+    PipeBarrier<PIPE_V>();
+    // live: tmp2=t, tmp3=sech2_g, tmp4=s, tmp5=situ_a
+
+    // ---- up side ----
+    if constexpr (LB_POS) {
+        Muls(tmp1, up, 1.0f / linearBeta_, n); // tmp1 = z_u = up/linearBeta ; up consumed
+        PipeBarrier<PIPE_V>();
+        // sech^2(z_u) staged into gradUpOut (free output buffer), gradGateOut as scratch
+        SituSech2(gradUpOut, tmp1, gradGateOut, n);
+        SituTanh(gradGateOut, tmp1, n); // gradGateOut = t_u (temp); z_u dead
+        PipeBarrier<PIPE_V>();
+        Muls(tmp1, gradGateOut, linearBeta_, n); // tmp1 = up_prime = linearBeta*t_u
+        PipeBarrier<PIPE_V>();
+    }
+    // grad_up_prime = gradY * situ_a -> tmp5
+    Mul(tmp5, gradY, tmp5, n);
+    PipeBarrier<PIPE_V>();
+    // grad_situ_a = gradY * up_prime -> gradY
+    if constexpr (LB_POS) {
+        Mul(gradY, gradY, tmp1, n);
+    } else {
+        Mul(gradY, gradY, up, n);
+    }
+    PipeBarrier<PIPE_V>();
+    // gradY = grad_situ_a. live: tmp2=t, tmp3=sech2_g, tmp4=s, tmp5=grad_up_prime, gradY=grad_situ_a,
+    //   gradUpOut=sech2_u (if LB_POS).
+
+    // ---- grad_gate = grad_situ_a * s * [sech2_g + beta*t*(1-s)] ----
+    Muls(tmp1, tmp4, -1.0f, n); // tmp1 = -s
+    PipeBarrier<PIPE_V>();
+    Adds(tmp1, tmp1, 1.0f, n); // tmp1 = 1-s
+    PipeBarrier<PIPE_V>();
+    Mul(tmp1, tmp1, tmp2, n); // tmp1 = t*(1-s)
+    PipeBarrier<PIPE_V>();
+    Muls(tmp1, tmp1, beta_, n); // tmp1 = beta*t*(1-s) = term2
+    PipeBarrier<PIPE_V>();
+    Add(tmp3, tmp3, tmp1, n); // tmp3 = bracket = sech2_g + term2
+    PipeBarrier<PIPE_V>();
+    Mul(gradGateOut, gradY, tmp4, n); // grad_situ_a * s
+    PipeBarrier<PIPE_V>();
+    Mul(gradGateOut, gradGateOut, tmp3, n); // * bracket
+    PipeBarrier<PIPE_V>();
+
+    // ---- grad_up ----
+    if constexpr (LB_POS) {
+        Mul(gradUpOut, tmp5, gradUpOut, n); // grad_up_prime * sech2_u
+        PipeBarrier<PIPE_V>();
+    } else {
+        Muls(gradUpOut, tmp5, 1.0f, n); // grad_up = grad_up_prime
+        PipeBarrier<PIPE_V>();
+    }
+    // gradGateOut = grad_gate, gradUpOut = grad_up
+#else
     // 1. t = tanh(gate / beta)
     Muls(tmp1, gate, 1.0f / beta_, n);
     PipeBarrier<PIPE_V>();
@@ -420,6 +526,7 @@ __aicore__ inline void SituGluGradBase<T, LB_POS>::GradCore(LocalTensor<float> g
         PipeBarrier<PIPE_V>();
     }
     // gradUpOut = grad_up
+#endif
 }
 
 template <typename T, bool LB_POS>

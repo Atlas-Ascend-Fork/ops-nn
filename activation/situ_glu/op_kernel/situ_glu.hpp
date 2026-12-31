@@ -34,6 +34,25 @@ constexpr static int64_t BLOCK_SIZE = 32;
 constexpr static int64_t BLOCK_ELEM = BLOCK_SIZE / sizeof(float);
 constexpr static int64_t SWI_FACTOR = 2;
 
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 3510)
+// Ascend950 (arch35): the default Tanh INTRINSIC path suffers catastrophic
+// cancellation for |z| << 1 ((e^{2z}-1)/(e^{2z}+1)), which beta/linearBeta then
+// amplifies linearly. Use the subsection-compensation algorithm for FP32 Tanh.
+// Also avoid src/dst address overlap per the AscendC Tanh contract.
+static constexpr AscendC::TanhConfig kSituTanhHighPrec = {AscendC::TanhAlgo::SUBSECTION_COMPENSATION};
+template <typename T>
+__aicore__ inline void SituTanh(const LocalTensor<T>& dst, const LocalTensor<T>& src, uint32_t n)
+{
+    Tanh<T, false, kSituTanhHighPrec>(dst, src, n);
+}
+#else
+template <typename T>
+__aicore__ inline void SituTanh(const LocalTensor<T>& dst, const LocalTensor<T>& src, uint32_t n)
+{
+    Tanh(dst, src, n);
+}
+#endif
+
 // Type trait: true when T is bfloat16_t.
 // bf16 requires CAST_RINT on all platforms; CAST_NONE produces garbage on non-A2 (e.g. Ascend950).
 template <typename T>
@@ -265,9 +284,9 @@ __aicore__ inline void SituGluBase<T>::SituCore(LocalTensor<float> gate, LocalTe
     // situ_a = beta * tanh(gate/beta) * sigmoid(gate)
     Muls(tmp1, gate, 1.0f / beta_, n);
     PipeBarrier<PIPE_V>();
-    Tanh(tmp1, tmp1, n);
+    SituTanh(tmp2, tmp1, n);
     PipeBarrier<PIPE_V>();
-    Muls(tmp1, tmp1, beta_, n);
+    Muls(tmp1, tmp2, beta_, n);
     PipeBarrier<PIPE_V>();
 
     Sigmoid(tmp2, gate, n);
@@ -278,9 +297,9 @@ __aicore__ inline void SituGluBase<T>::SituCore(LocalTensor<float> gate, LocalTe
     if (linearBeta_ > 0.0f) {
         Muls(tmp1, up, 1.0f / linearBeta_, n);
         PipeBarrier<PIPE_V>();
-        Tanh(tmp1, tmp1, n);
+        SituTanh(tmp2, tmp1, n);
         PipeBarrier<PIPE_V>();
-        Muls(tmp1, tmp1, linearBeta_, n);
+        Muls(tmp1, tmp2, linearBeta_, n);
         PipeBarrier<PIPE_V>();
         Mul(y, y, tmp1, n);
         PipeBarrier<PIPE_V>();
