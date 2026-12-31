@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "base/err_mgr.h"
+#include "register/op_impl_registry.h"
 #include "tiling_case_executor.h"
 
 namespace {
@@ -198,4 +199,30 @@ TEST(HuberLossGradShapeValidation, rejects_mismatched_input_dtypes)
 
     ScopedErrorContext errorContext;
     EXPECT_FALSE(RunHuberLossGradTiling(inputShape, inputShape, ge::DT_FLOAT, ge::DT_FLOAT16));
+}
+
+TEST(HuberLossGradShapeValidation, rejects_null_context_and_negative_delta)
+{
+    auto* opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl("HuberLossGrad");
+    ASSERT_NE(opImpl, nullptr);
+    ASSERT_NE(opImpl->tiling, nullptr);
+    EXPECT_EQ(opImpl->tiling(nullptr), ge::GRAPH_FAILED);
+
+    struct HuberLossGradCompileInfo {
+    } compileInfo;
+    const gert::StorageShape inputShape = {{2, 4}, {2, 4}};
+    const std::vector<gert::TilingContextPara::OpAttr> negAttrs = {
+        {"delta", Ops::NN::AnyValue::CreateFrom<float>(-1.0f)},
+    };
+    const gert::TilingContextPara para("HuberLossGrad",
+                                       {
+                                           {inputShape, ge::DT_FLOAT, ge::FORMAT_ND},
+                                           {inputShape, ge::DT_FLOAT, ge::FORMAT_ND},
+                                       },
+                                       {
+                                           {inputShape, ge::DT_FLOAT, ge::FORMAT_ND},
+                                       },
+                                       negAttrs, &compileInfo);
+    TilingInfo info;
+    EXPECT_FALSE(ExecuteTiling(para, info));
 }

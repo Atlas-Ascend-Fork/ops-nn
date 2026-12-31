@@ -49,7 +49,7 @@ TEST_F(HuberLossGradTiling, huber_loss_grad_float32_success)
                                               },
                                               &compileInfo);
     uint64_t expectTilingKey = 0;
-    string expectTilingData = "35218731835392 8589934594 14018773259072 3272 35184372088832 4575657221408483072 ";
+    string expectTilingData = "35218731835392 8589934594 14705968026272 3432 35184372088832 4575657221408481152 ";
     std::vector<size_t> expectWorkspaces = {0};
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
 }
@@ -72,7 +72,7 @@ TEST_F(HuberLossGradTiling, huber_loss_grad_float16_success)
         },
         &compileInfo);
     uint64_t expectTilingKey = 0;
-    string expectTilingData = "35253091573760 4294967297 35184372098528 8208 35184372088833 4575657221408482112 ";
+    string expectTilingData = "35253091573760 4294967297 35184372098208 8208 35184372088833 4575657221408480192 ";
     std::vector<size_t> expectWorkspaces = {0};
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
 }
@@ -94,7 +94,7 @@ TEST_F(HuberLossGradTiling, huber_loss_grad_bfloat16_success)
                                               },
                                               &compileInfo);
     uint64_t expectTilingKey = 0;
-    string expectTilingData = "35253091573760 8589934594 14018773259072 3280 35184372088859 4575657221408483072 ";
+    string expectTilingData = "35253091573760 8589934594 14705968026272 3440 35184372088859 4575657221408481152 ";
     std::vector<size_t> expectWorkspaces = {0};
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
 }

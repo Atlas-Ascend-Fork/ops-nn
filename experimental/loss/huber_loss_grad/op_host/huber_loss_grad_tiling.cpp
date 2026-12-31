@@ -24,6 +24,7 @@
  * 采用基于UB容量约束的二分搜索求解最优tile长度。
  */
 
+#include <cmath>
 #include <limits>
 #include <string>
 #include "log/log.h"
@@ -54,6 +55,8 @@ constexpr uint32_t NUM_TMP_U8 = 1;
 //   signTmpBuf在bf16特化下作用于float，大小由GetSignMaxMinTmpSize确定（已并入float估算）
 constexpr uint32_t NUM_TMP_FLOAT_BF16 = 7;
 constexpr uint32_t NUM_TMP_U8_BF16 = 1;
+// Ascend910B (A2) Select mode-2 requires 8KB reserved UB.
+constexpr uint64_t SELECT_MODE2_RESERVE_BYTES = 8U * 1024U;
 
 // 通过Sign高阶接口获取sharedTmpBuffer所需临时空间。
 // 在[minValue, maxValue]范围内取maxValue，以获得更优的Sign计算性能（符合检视意见的优化意图）；
@@ -70,12 +73,15 @@ static uint32_t CalcSignTmpBufSize(uint32_t tileLen, uint32_t typeBytes)
 
 static uint32_t CalcUbUsage(uint32_t tileLen, uint32_t typeBytes)
 {
+    constexpr uint32_t vecBlockBytes = 256;
     uint32_t alignT = ((tileLen * typeBytes + BLOCK_SIZE - 1) / BLOCK_SIZE) * BLOCK_SIZE;
-    uint32_t alignU8 = ((tileLen + BLOCK_SIZE - 1) / BLOCK_SIZE) * BLOCK_SIZE;
+    uint32_t alignCmpT = ((tileLen * typeBytes + vecBlockBytes - 1) / vecBlockBytes) * vecBlockBytes;
+    uint32_t cmpElems = alignCmpT / typeBytes;
+    uint32_t alignU8 = ((cmpElems + BLOCK_SIZE - 1) / BLOCK_SIZE) * BLOCK_SIZE;
 
     uint32_t total = 0;
     total += NUM_QUEUES * BUFFER_NUM * alignT;
-    total += NUM_TMP_T * alignT;
+    total += 3U * alignCmpT + alignT;                // diffBuf/absBuf/gradLargeBuf aligned to 256B + signBuf
     total += CalcSignTmpBufSize(tileLen, typeBytes); // signTmpBuf精确占用
     total += NUM_TMP_U8 * alignU8;
     return total;
@@ -84,10 +90,11 @@ static uint32_t CalcUbUsage(uint32_t tileLen, uint32_t typeBytes)
 static uint32_t FindOptimalTileLength(uint64_t ubSize, uint32_t typeBytes)
 {
     constexpr uint32_t alignUnit = 32;
+    const uint64_t usableUb = (ubSize > SELECT_MODE2_RESERVE_BYTES) ? (ubSize - SELECT_MODE2_RESERVE_BYTES) : 0U;
 
     uint32_t lo = alignUnit;
     // hi上界：signTmpBuf近似为1个alignT参与估算
-    uint32_t hi = ubSize / ((NUM_QUEUES * BUFFER_NUM + NUM_TMP_T + 1) * typeBytes + NUM_TMP_U8);
+    uint32_t hi = usableUb / ((NUM_QUEUES * BUFFER_NUM + NUM_TMP_T + 1) * typeBytes + NUM_TMP_U8);
     hi = (hi / alignUnit) * alignUnit;
     if (hi < lo)
         hi = lo;
@@ -98,7 +105,7 @@ static uint32_t FindOptimalTileLength(uint64_t ubSize, uint32_t typeBytes)
         if (mid < lo)
             mid = lo;
 
-        if (CalcUbUsage(mid, typeBytes) <= ubSize) {
+        if (CalcUbUsage(mid, typeBytes) <= usableUb) {
             best = mid;
             lo = mid + alignUnit;
         } else {
@@ -112,13 +119,16 @@ static uint32_t FindOptimalTileLength(uint64_t ubSize, uint32_t typeBytes)
 
 static uint32_t CalcUbUsageBf16(uint32_t tileLen)
 {
+    constexpr uint32_t vecBlockBytes = 256;
     uint32_t alignBf16 = ((tileLen * 2 + BLOCK_SIZE - 1) / BLOCK_SIZE) * BLOCK_SIZE;
     uint32_t alignFloat = ((tileLen * 4 + BLOCK_SIZE - 1) / BLOCK_SIZE) * BLOCK_SIZE;
-    uint32_t alignU8 = ((tileLen + BLOCK_SIZE - 1) / BLOCK_SIZE) * BLOCK_SIZE;
+    uint32_t alignCmpFloat = ((tileLen * 4 + vecBlockBytes - 1) / vecBlockBytes) * vecBlockBytes;
+    uint32_t cmpElems = alignCmpFloat / 4U;
+    uint32_t alignU8 = ((cmpElems + BLOCK_SIZE - 1) / BLOCK_SIZE) * BLOCK_SIZE;
 
     uint32_t total = 0;
     total += NUM_QUEUES * BUFFER_NUM * alignBf16;
-    total += NUM_TMP_FLOAT_BF16 * alignFloat;
+    total += 3U * alignCmpFloat + (NUM_TMP_FLOAT_BF16 - 3U) * alignFloat;
     total += CalcSignTmpBufSize(tileLen, sizeof(float)); // bf16特化Sign在float上
     total += NUM_TMP_U8_BF16 * alignU8;
     return total;
@@ -127,10 +137,11 @@ static uint32_t CalcUbUsageBf16(uint32_t tileLen)
 static uint32_t FindOptimalTileLengthBf16(uint64_t ubSize)
 {
     constexpr uint32_t alignUnit = 32;
+    const uint64_t usableUb = (ubSize > SELECT_MODE2_RESERVE_BYTES) ? (ubSize - SELECT_MODE2_RESERVE_BYTES) : 0U;
 
     uint32_t lo = alignUnit;
     // hi上界：signTmpBuf近似为1个alignFloat(4B)参与估算
-    uint32_t hi = ubSize / (NUM_QUEUES * BUFFER_NUM * 2 + (NUM_TMP_FLOAT_BF16 + 1) * 4 + NUM_TMP_U8_BF16);
+    uint32_t hi = usableUb / (NUM_QUEUES * BUFFER_NUM * 2 + (NUM_TMP_FLOAT_BF16 + 1) * 4 + NUM_TMP_U8_BF16);
     hi = (hi / alignUnit) * alignUnit;
     if (hi < lo)
         hi = lo;
@@ -141,7 +152,7 @@ static uint32_t FindOptimalTileLengthBf16(uint64_t ubSize)
         if (mid < lo)
             mid = lo;
 
-        if (CalcUbUsageBf16(mid) <= ubSize) {
+        if (CalcUbUsageBf16(mid) <= usableUb) {
             best = mid;
             lo = mid + alignUnit;
         } else {
@@ -180,6 +191,9 @@ static ge::graphStatus GetWorkspaceSize(gert::TilingContext* context)
 
 static ge::graphStatus HuberLossGradTilingFunc(gert::TilingContext* context)
 {
+    if (context == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
     auto predictionsDesc = context->GetInputDesc(0);
     auto targetsDesc = context->GetInputDesc(1);
     OP_CHECK_NULL_WITH_CONTEXT(context, predictionsDesc);
@@ -320,6 +334,10 @@ static ge::graphStatus HuberLossGradTilingFunc(gert::TilingContext* context)
     OP_CHECK_NULL_WITH_CONTEXT(context, attrs);
     const float* deltaPoint = attrs->GetAttrPointer<float>(0);
     const float delta = (deltaPoint != nullptr) ? *deltaPoint : 1.0f;
+    if (std::isnan(delta) || delta < 0.0f) {
+        OP_LOGE(context, "delta must be non-negative and not NaN");
+        return ge::GRAPH_FAILED;
+    }
 
     // 7. 设置tiling数据
     HuberLossGradTilingData* tiling = context->GetTilingData<HuberLossGradTilingData>();

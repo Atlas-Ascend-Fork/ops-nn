@@ -18,6 +18,7 @@
  */
 
 #include <array>
+#include <cmath>
 #include <vector>
 #include "gtest/gtest.h"
 #include <cstdint>
@@ -233,4 +234,61 @@ TEST_F(HuberLossGradTest, test_case_bfloat16_1)
     AscendC::GmFree((void*)tl);
 
     ASSERT_TRUE(kernel_ut::RunCompareData("./huber_loss_grad_data", {"bfloat16"}));
+}
+
+TEST_F(HuberLossGradTest, test_case_float32_unaligned_sentinel_and_non_mask_multiple)
+{
+    constexpr uint32_t validElems = 67;
+    constexpr uint32_t allocElems = 96;
+    constexpr float sentinel = -777.5f;
+    size_t bufBytes = allocElems * sizeof(float);
+    uint8_t* x1 = (uint8_t*)AscendC::GmAlloc(bufBytes);
+    uint8_t* x2 = (uint8_t*)AscendC::GmAlloc(bufBytes);
+    uint8_t* y = (uint8_t*)AscendC::GmAlloc(bufBytes);
+    uint8_t* ws = (uint8_t*)AscendC::GmAlloc(32);
+    uint8_t* tl = (uint8_t*)AscendC::GmAlloc(sizeof(HuberLossGradTilingData));
+
+    auto* p1 = reinterpret_cast<float*>(x1);
+    auto* p2 = reinterpret_cast<float*>(x2);
+    auto* py = reinterpret_cast<float*>(y);
+    for (uint32_t i = 0; i < allocElems; ++i) {
+        p1[i] = (i < validElems) ? (static_cast<float>(i % 7) - 3.0f) : sentinel;
+        p2[i] = (i < validElems) ? 0.5f : sentinel;
+        py[i] = sentinel;
+    }
+
+    auto* td = reinterpret_cast<HuberLossGradTilingData*>(tl);
+    // Simulate host tiling rounding smallCoreDataNum up to 32B boundary (72 > 67) with tileDataNum = 96.
+    td->smallCoreDataNum = 72;
+    td->bigCoreDataNum = 0;
+    td->finalBigTileNum = 0;
+    td->finalSmallTileNum = 1;
+    td->tileDataNum = 96;
+    td->smallTailDataNum = 72;
+    td->bigTailDataNum = 0;
+    td->tailBlockNum = 0;
+    td->dataTypeId = 0;
+    td->inputNum = validElems;
+    td->delta = 1.0f;
+    td->signTmpSize = ((td->tileDataNum * sizeof(float) + 31U) / 32U) * 32U;
+
+    ICPU_SET_TILING_KEY(0);
+    AscendC::SetKernelMode(KernelMode::AIV_MODE);
+    auto kf = [](GM_ADDR p, GM_ADDR t, GM_ADDR g, GM_ADDR w, GM_ADDR tlp) { ::huber_loss_grad<0>(p, t, g, w, tlp); };
+    ICPU_RUN_KF(kf, 1, x1, x2, y, ws, tl);
+
+    for (uint32_t i = 0; i < validElems; ++i) {
+        float e = p1[i] - p2[i];
+        float expected = (std::fabs(e) <= 1.0f) ? e : ((e > 0.0f) ? 1.0f : -1.0f);
+        EXPECT_NEAR(py[i], expected, 1e-5f);
+    }
+    for (uint32_t i = validElems; i < allocElems; ++i) {
+        EXPECT_FLOAT_EQ(py[i], sentinel);
+    }
+
+    AscendC::GmFree((void*)x1);
+    AscendC::GmFree((void*)x2);
+    AscendC::GmFree((void*)y);
+    AscendC::GmFree((void*)ws);
+    AscendC::GmFree((void*)tl);
 }

@@ -85,11 +85,11 @@ __aicore__ inline void KernelHuberLossGrad<T>::Init(GM_ADDR predictions, GM_ADDR
 {
     ASSERT(AscendC::GetBlockNum() != 0 && "block dim can not be zero!");
     this->delta = tilingData->delta;
-    uint32_t coreIdx = AscendC::GetBlockIdx();
-    uint32_t globalBufferIndex = tilingData->bigCoreDataNum * coreIdx;
+    uint64_t coreIdx = static_cast<uint64_t>(AscendC::GetBlockIdx());
+    uint64_t globalBufferIndex = static_cast<uint64_t>(tilingData->bigCoreDataNum) * coreIdx;
     this->tileDataNum = tilingData->tileDataNum;
 
-    if (coreIdx < tilingData->tailBlockNum) {
+    if (coreIdx < static_cast<uint64_t>(tilingData->tailBlockNum)) {
         this->coreDataNum = tilingData->bigCoreDataNum;
         this->tileNum = tilingData->finalBigTileNum;
         this->tailDataNum = tilingData->bigTailDataNum;
@@ -97,8 +97,28 @@ __aicore__ inline void KernelHuberLossGrad<T>::Init(GM_ADDR predictions, GM_ADDR
         this->coreDataNum = tilingData->smallCoreDataNum;
         this->tileNum = tilingData->finalSmallTileNum;
         this->tailDataNum = tilingData->smallTailDataNum;
-        globalBufferIndex -= (tilingData->bigCoreDataNum - tilingData->smallCoreDataNum) *
-                             (coreIdx - tilingData->tailBlockNum);
+        globalBufferIndex -= static_cast<uint64_t>(tilingData->bigCoreDataNum - tilingData->smallCoreDataNum) *
+                             (coreIdx - static_cast<uint64_t>(tilingData->tailBlockNum));
+    }
+
+    if (tilingData->inputNum > 0U && this->tileDataNum > 0U) {
+        if (globalBufferIndex >= static_cast<uint64_t>(tilingData->inputNum)) {
+            this->coreDataNum = 0;
+            this->tileNum = 0;
+            this->tailDataNum = 0;
+        } else {
+            uint32_t remaining = tilingData->inputNum - static_cast<uint32_t>(globalBufferIndex);
+            if (this->coreDataNum > remaining) {
+                this->coreDataNum = remaining;
+                this->tileNum = (this->coreDataNum + this->tileDataNum - 1U) / this->tileDataNum;
+                uint32_t rem = this->coreDataNum % this->tileDataNum;
+                this->tailDataNum = (rem == 0U) ? this->tileDataNum : rem;
+            }
+        }
+    }
+    if (this->coreDataNum == 0 || this->tileNum == 0 || this->tileDataNum == 0) {
+        this->tileNum = 0;
+        return;
     }
 
     predictionsGM.SetGlobalBuffer((__gm__ T*)predictions + globalBufferIndex, this->coreDataNum);
@@ -109,11 +129,15 @@ __aicore__ inline void KernelHuberLossGrad<T>::Init(GM_ADDR predictions, GM_ADDR
     pipe.InitBuffer(targetsQueue, BUFFER_NUM, this->tileDataNum * sizeof(T));
     pipe.InitBuffer(gradOutputQueue, BUFFER_NUM, this->tileDataNum * sizeof(T));
 
-    pipe.InitBuffer(diffBuf, this->tileDataNum * sizeof(T));
-    pipe.InitBuffer(absBuf, this->tileDataNum * sizeof(T));
+    constexpr uint32_t maxMask = (sizeof(T) == 2) ? 128U : 64U;
+    uint32_t cmpAlignedElems = ((this->tileDataNum + maxMask - 1U) / maxMask) * maxMask;
+    uint32_t maskBytes = ((cmpAlignedElems + 31U) / 32U) * 32U;
+
+    pipe.InitBuffer(diffBuf, cmpAlignedElems * sizeof(T));
+    pipe.InitBuffer(absBuf, cmpAlignedElems * sizeof(T));
     pipe.InitBuffer(signBuf, this->tileDataNum * sizeof(T));
-    pipe.InitBuffer(gradLargeBuf, this->tileDataNum * sizeof(T));
-    pipe.InitBuffer(maskBuf, this->tileDataNum * sizeof(uint8_t));
+    pipe.InitBuffer(gradLargeBuf, cmpAlignedElems * sizeof(T));
+    pipe.InitBuffer(maskBuf, maskBytes);
     // signTmpBuf大小由host侧GetSignMaxMinTmpSize计算并通过tiling下发
     pipe.InitBuffer(signTmpBuf, tilingData->signTmpSize);
 }
@@ -122,10 +146,13 @@ template <typename T>
 __aicore__ inline void KernelHuberLossGrad<T>::Process()
 {
     int32_t loopCount = this->tileNum;
+    if (loopCount <= 0 || this->coreDataNum == 0) {
+        return;
+    }
     this->processDataNum = this->tileDataNum;
 
     for (int32_t i = 0; i < loopCount; i++) {
-        if (i == this->tileNum - 1) {
+        if (i == loopCount - 1) {
             this->processDataNum = this->tailDataNum;
         }
         CopyIn(i);
@@ -139,11 +166,11 @@ __aicore__ inline void KernelHuberLossGrad<T>::CopyIn(int32_t progress)
 {
     LocalTensor<T> predictionsLocal = predictionsQueue.AllocTensor<T>();
     LocalTensor<T> targetsLocal = targetsQueue.AllocTensor<T>();
-    // 使用DataCopyPad支持尾部tile非32B对齐搬运，blockLen按实际元素字节数精确搬运
+    uint64_t offset = static_cast<uint64_t>(progress) * static_cast<uint64_t>(this->tileDataNum);
     DataCopyExtParams copyParams{1, static_cast<uint32_t>(this->processDataNum * sizeof(T)), 0, 0, 0};
     DataCopyPadExtParams<T> padParams{true, 0, 0, 0};
-    DataCopyPad(predictionsLocal, predictionsGM[progress * this->tileDataNum], copyParams, padParams);
-    DataCopyPad(targetsLocal, targetsGM[progress * this->tileDataNum], copyParams, padParams);
+    DataCopyPad(predictionsLocal, predictionsGM[offset], copyParams, padParams);
+    DataCopyPad(targetsLocal, targetsGM[offset], copyParams, padParams);
     predictionsQueue.EnQue(predictionsLocal);
     targetsQueue.EnQue(targetsLocal);
 }
@@ -152,9 +179,9 @@ template <typename T>
 __aicore__ inline void KernelHuberLossGrad<T>::CopyOut(int32_t progress)
 {
     LocalTensor<T> gradOutputLocal = gradOutputQueue.DeQue<T>();
-    // 使用DataCopyPad支持尾部tile非32B对齐搬运，仅写回实际有效元素，避免覆盖后续数据
+    uint64_t offset = static_cast<uint64_t>(progress) * static_cast<uint64_t>(this->tileDataNum);
     DataCopyExtParams copyParams{1, static_cast<uint32_t>(this->processDataNum * sizeof(T)), 0, 0, 0};
-    DataCopyPad(gradOutputGM[progress * this->tileDataNum], gradOutputLocal, copyParams);
+    DataCopyPad(gradOutputGM[offset], gradOutputLocal, copyParams);
     gradOutputQueue.FreeTensor(gradOutputLocal);
 }
 
@@ -174,30 +201,25 @@ __aicore__ inline void KernelHuberLossGrad<T>::Compute(int32_t progress)
 
     // e = predictions - targets
     Sub(diff, predictionsLocal, targetsLocal, this->processDataNum);
+    PipeBarrier<PIPE_V>();
 
-    // |e|
+    // |e| and sign(e)
     Abs(absDiff, diff, this->processDataNum);
-
-    // sign(e)
     Sign(signVal, diff, signTmp, this->processDataNum);
-
-    // mask = |e| <= delta
-    constexpr uint64_t maxMaskFloat32 = 64;
-    constexpr uint64_t maxMaskFloat16 = 128;
-    uint64_t maxMask = (sizeof(T) == 2) ? maxMaskFloat16 : maxMaskFloat32;
-    uint64_t mask0 = (this->processDataNum >= maxMask) ? maxMask : this->processDataNum;
-    int32_t repeat0 = (this->processDataNum + mask0 - 1) / mask0;
-    UnaryRepeatParams repeatParams0 = {1, 1, 8, 8};
-    CompareScalar(mask, absDiff, static_cast<T>(this->delta), CMPMODE::LE, mask0, repeat0, repeatParams0);
+    PipeBarrier<PIPE_V>();
 
     // gradLarge = delta * sign(e)
     Muls(gradLarge, signVal, static_cast<T>(this->delta), this->processDataNum);
+    PipeBarrier<PIPE_V>();
 
-    // Select: mask非零时选diff，否则选gradLarge
-    uint64_t mask1 = (this->processDataNum >= maxMask) ? maxMask : this->processDataNum;
-    int32_t repeat1 = (this->processDataNum + mask1 - 1) / mask1;
-    BinaryRepeatParams repeatParams1 = {1, 1, 1, 8, 8, 8};
-    Select(gradOutputLocal, mask, diff, gradLarge, SELMODE::VSEL_TENSOR_TENSOR_MODE, mask1, repeat1, repeatParams1);
+    constexpr uint32_t maxMaskFloat32 = 64U;
+    constexpr uint32_t maxMaskFloat16 = 128U;
+    uint32_t maxMask = (sizeof(T) == 2) ? maxMaskFloat16 : maxMaskFloat32;
+    uint32_t cmpCount = ((this->processDataNum + maxMask - 1U) / maxMask) * maxMask;
+    CompareScalar(mask, absDiff, static_cast<T>(this->delta), CMPMODE::LE, cmpCount);
+    PipeBarrier<PIPE_V>();
+    Select(gradOutputLocal, mask, diff, gradLarge, SELMODE::VSEL_TENSOR_TENSOR_MODE, this->processDataNum);
+    PipeBarrier<PIPE_V>();
 
     gradOutputQueue.EnQue(gradOutputLocal);
     predictionsQueue.FreeTensor(predictionsLocal);
@@ -255,11 +277,11 @@ __aicore__ inline void NsHuberLossGrad::KernelHuberLossGrad<bfloat16_t>::Init(GM
 {
     ASSERT(GetBlockNum() != 0 && "block dim can not be zero!");
     this->delta = tilingData->delta;
-    uint32_t coreIdx = GetBlockIdx();
-    uint32_t globalBufferIndex = tilingData->bigCoreDataNum * coreIdx;
+    uint64_t coreIdx = static_cast<uint64_t>(GetBlockIdx());
+    uint64_t globalBufferIndex = static_cast<uint64_t>(tilingData->bigCoreDataNum) * coreIdx;
     this->tileDataNum = tilingData->tileDataNum;
 
-    if (coreIdx < tilingData->tailBlockNum) {
+    if (coreIdx < static_cast<uint64_t>(tilingData->tailBlockNum)) {
         this->coreDataNum = tilingData->bigCoreDataNum;
         this->tileNum = tilingData->finalBigTileNum;
         this->tailDataNum = tilingData->bigTailDataNum;
@@ -267,8 +289,28 @@ __aicore__ inline void NsHuberLossGrad::KernelHuberLossGrad<bfloat16_t>::Init(GM
         this->coreDataNum = tilingData->smallCoreDataNum;
         this->tileNum = tilingData->finalSmallTileNum;
         this->tailDataNum = tilingData->smallTailDataNum;
-        globalBufferIndex -= (tilingData->bigCoreDataNum - tilingData->smallCoreDataNum) *
-                             (coreIdx - tilingData->tailBlockNum);
+        globalBufferIndex -= static_cast<uint64_t>(tilingData->bigCoreDataNum - tilingData->smallCoreDataNum) *
+                             (coreIdx - static_cast<uint64_t>(tilingData->tailBlockNum));
+    }
+
+    if (tilingData->inputNum > 0U && this->tileDataNum > 0U) {
+        if (globalBufferIndex >= static_cast<uint64_t>(tilingData->inputNum)) {
+            this->coreDataNum = 0;
+            this->tileNum = 0;
+            this->tailDataNum = 0;
+        } else {
+            uint32_t remaining = tilingData->inputNum - static_cast<uint32_t>(globalBufferIndex);
+            if (this->coreDataNum > remaining) {
+                this->coreDataNum = remaining;
+                this->tileNum = (this->coreDataNum + this->tileDataNum - 1U) / this->tileDataNum;
+                uint32_t rem = this->coreDataNum % this->tileDataNum;
+                this->tailDataNum = (rem == 0U) ? this->tileDataNum : rem;
+            }
+        }
+    }
+    if (this->coreDataNum == 0 || this->tileNum == 0 || this->tileDataNum == 0) {
+        this->tileNum = 0;
+        return;
     }
 
     predictionsGM.SetGlobalBuffer((__gm__ bfloat16_t*)predictions + globalBufferIndex, this->coreDataNum);
@@ -279,14 +321,18 @@ __aicore__ inline void NsHuberLossGrad::KernelHuberLossGrad<bfloat16_t>::Init(GM
     pipe.InitBuffer(targetsQueue, BUFFER_NUM, this->tileDataNum * sizeof(bfloat16_t));
     pipe.InitBuffer(gradOutputQueue, BUFFER_NUM, this->tileDataNum * sizeof(bfloat16_t));
 
+    constexpr uint32_t maxMaskFloat32 = 64U;
+    uint32_t cmpAlignedElems = ((this->tileDataNum + maxMaskFloat32 - 1U) / maxMaskFloat32) * maxMaskFloat32;
+    uint32_t maskBytes = ((cmpAlignedElems + 31U) / 32U) * 32U;
+
     pipe.InitBuffer(predFloatBuf, this->tileDataNum * sizeof(float));
     pipe.InitBuffer(targetsFloatBuf, this->tileDataNum * sizeof(float));
-    pipe.InitBuffer(diffBuf, this->tileDataNum * sizeof(float));
-    pipe.InitBuffer(absBuf, this->tileDataNum * sizeof(float));
+    pipe.InitBuffer(diffBuf, cmpAlignedElems * sizeof(float));
+    pipe.InitBuffer(absBuf, cmpAlignedElems * sizeof(float));
     pipe.InitBuffer(signBuf, this->tileDataNum * sizeof(float));
-    pipe.InitBuffer(gradLargeBuf, this->tileDataNum * sizeof(float));
+    pipe.InitBuffer(gradLargeBuf, cmpAlignedElems * sizeof(float));
     pipe.InitBuffer(gradOutputFloatBuf, this->tileDataNum * sizeof(float));
-    pipe.InitBuffer(maskBuf, this->tileDataNum * sizeof(uint8_t));
+    pipe.InitBuffer(maskBuf, maskBytes);
     // signTmpBuf大小由host侧GetSignMaxMinTmpSize计算并通过tiling下发
     pipe.InitBuffer(signTmpBuf, tilingData->signTmpSize);
 }
@@ -294,10 +340,13 @@ __aicore__ inline void NsHuberLossGrad::KernelHuberLossGrad<bfloat16_t>::Init(GM
 __aicore__ inline void NsHuberLossGrad::KernelHuberLossGrad<bfloat16_t>::Process()
 {
     int32_t loopCount = this->tileNum;
+    if (loopCount <= 0 || this->coreDataNum == 0) {
+        return;
+    }
     this->processDataNum = this->tileDataNum;
 
     for (int32_t i = 0; i < loopCount; i++) {
-        if (i == this->tileNum - 1) {
+        if (i == loopCount - 1) {
             this->processDataNum = this->tailDataNum;
         }
         CopyIn(i);
@@ -310,11 +359,11 @@ __aicore__ inline void NsHuberLossGrad::KernelHuberLossGrad<bfloat16_t>::CopyIn(
 {
     LocalTensor<bfloat16_t> predictionsLocal = predictionsQueue.AllocTensor<bfloat16_t>();
     LocalTensor<bfloat16_t> targetsLocal = targetsQueue.AllocTensor<bfloat16_t>();
-    // 使用DataCopyPad支持尾部tile非32B对齐搬运，blockLen按实际元素字节数精确搬运
+    uint64_t offset = static_cast<uint64_t>(progress) * static_cast<uint64_t>(this->tileDataNum);
     DataCopyExtParams copyParams{1, static_cast<uint32_t>(this->processDataNum * sizeof(bfloat16_t)), 0, 0, 0};
     DataCopyPadExtParams<bfloat16_t> padParams{true, 0, 0, 0};
-    DataCopyPad(predictionsLocal, predictionsGM[progress * this->tileDataNum], copyParams, padParams);
-    DataCopyPad(targetsLocal, targetsGM[progress * this->tileDataNum], copyParams, padParams);
+    DataCopyPad(predictionsLocal, predictionsGM[offset], copyParams, padParams);
+    DataCopyPad(targetsLocal, targetsGM[offset], copyParams, padParams);
     predictionsQueue.EnQue(predictionsLocal);
     targetsQueue.EnQue(targetsLocal);
 }
@@ -322,9 +371,9 @@ __aicore__ inline void NsHuberLossGrad::KernelHuberLossGrad<bfloat16_t>::CopyIn(
 __aicore__ inline void NsHuberLossGrad::KernelHuberLossGrad<bfloat16_t>::CopyOut(int32_t progress)
 {
     LocalTensor<bfloat16_t> gradOutputLocal = gradOutputQueue.DeQue<bfloat16_t>();
-    // 使用DataCopyPad支持尾部tile非32B对齐搬运，仅写回实际有效元素，避免覆盖后续数据
+    uint64_t offset = static_cast<uint64_t>(progress) * static_cast<uint64_t>(this->tileDataNum);
     DataCopyExtParams copyParams{1, static_cast<uint32_t>(this->processDataNum * sizeof(bfloat16_t)), 0, 0, 0};
-    DataCopyPad(gradOutputGM[progress * this->tileDataNum], gradOutputLocal, copyParams);
+    DataCopyPad(gradOutputGM[offset], gradOutputLocal, copyParams);
     gradOutputQueue.FreeTensor(gradOutputLocal);
 }
 
@@ -346,25 +395,24 @@ __aicore__ inline void NsHuberLossGrad::KernelHuberLossGrad<bfloat16_t>::Compute
 
     Cast(predFloat, predictionsLocal, RoundMode::CAST_NONE, this->processDataNum);
     Cast(targetsFloat, targetsLocal, RoundMode::CAST_NONE, this->processDataNum);
+    PipeBarrier<PIPE_V>();
 
     Sub(diff, predFloat, targetsFloat, this->processDataNum);
+    PipeBarrier<PIPE_V>();
 
     Abs(absDiff, diff, this->processDataNum);
-
     Sign(signVal, diff, signTmp, this->processDataNum);
-
-    constexpr uint64_t maxMaskFloat32 = 64;
-    uint64_t mask0 = (this->processDataNum >= maxMaskFloat32) ? maxMaskFloat32 : this->processDataNum;
-    int32_t repeat0 = (this->processDataNum + mask0 - 1) / mask0;
-    UnaryRepeatParams repeatParams0 = {1, 1, 8, 8};
-    CompareScalar(mask, absDiff, static_cast<float>(this->delta), CMPMODE::LE, mask0, repeat0, repeatParams0);
+    PipeBarrier<PIPE_V>();
 
     Muls(gradLarge, signVal, static_cast<float>(this->delta), this->processDataNum);
+    PipeBarrier<PIPE_V>();
 
-    uint64_t mask1 = (this->processDataNum >= maxMaskFloat32) ? maxMaskFloat32 : this->processDataNum;
-    int32_t repeat1 = (this->processDataNum + mask1 - 1) / mask1;
-    BinaryRepeatParams repeatParams1 = {1, 1, 1, 8, 8, 8};
-    Select(gradOutputFloat, mask, diff, gradLarge, SELMODE::VSEL_TENSOR_TENSOR_MODE, mask1, repeat1, repeatParams1);
+    constexpr uint32_t maxMaskFloat32 = 64U;
+    uint32_t cmpCount = ((this->processDataNum + maxMaskFloat32 - 1U) / maxMaskFloat32) * maxMaskFloat32;
+    CompareScalar(mask, absDiff, static_cast<float>(this->delta), CMPMODE::LE, cmpCount);
+    PipeBarrier<PIPE_V>();
+    Select(gradOutputFloat, mask, diff, gradLarge, SELMODE::VSEL_TENSOR_TENSOR_MODE, this->processDataNum);
+    PipeBarrier<PIPE_V>();
 
     Cast(gradOutputLocal, gradOutputFloat, RoundMode::CAST_RINT, this->processDataNum);
 
