@@ -136,6 +136,10 @@ class AclnnFusedQuantMatmul(BaseApi):
 
 @register("execute_aclnn_fused_quantmatmul")
 class PyAclnnFusedQuantMatmul(AclnnBaseApi):
+    def __init__(self, task_result: TaskResult, backend):
+        super(PyAclnnFusedQuantMatmul, self).__init__(task_result, backend)
+        self.x2_nz_storage = None
+
     def init_by_input_data(self, input_data: InputDataset):
         input_args = []  # 算子的入参列表
         output_packages = []  # 算子的出参数据包列表
@@ -159,6 +163,19 @@ class PyAclnnFusedQuantMatmul(AclnnBaseApi):
             input_data.kwargs["x1"] = input_data.kwargs["x1"].transpose(-1, -2)
         if input_data.kwargs["transposeX2"] == 1:
             input_data.kwargs["x2"] = input_data.kwargs["x2"].transpose(-1, -2)
+
+        # INT8 在 K/N 未按 NZ 分形对齐时，ATK 默认 NZ 转换会给出错误排布。
+        # 先落成连续 [K, N]，再用官方 format_cast 生成 FRACTAL_NZ。
+        self.x2_nz_storage = None
+        x2 = input_data.kwargs["x2"]
+        if x2.dtype == torch.int8:
+            torch_npu.npu.config.allow_internal_format = True
+            x2_nd = x2.contiguous().npu()
+            input_data.kwargs["x2"] = torch_npu.npu_format_cast(x2_nd, 29)
+            k, n = x2_nd.shape[-2:]
+            self.x2_nz_storage = torch.Size(
+                [*x2_nd.shape[:-2], (n + 31) // 32, (k + 15) // 16, 16, 32]
+            )
 
         self.is_nz = input_data.kwargs["isNz"]
         input_data.kwargs.pop("isNz")
@@ -194,6 +211,8 @@ class PyAclnnFusedQuantMatmul(AclnnBaseApi):
 
     def get_storage_shape(self, input_data: InputDataset, index=None, name=None):
         if name == "x2":
+            if self.x2_nz_storage is not None:
+                return self.x2_nz_storage
             b = self.ori_input_data.kwargs["x1"].shape[:-2]
             if self.ori_input_data.kwargs["transposeX2"]:
                 n, k = self.ori_input_data.kwargs["x2"].shape[-2:]
