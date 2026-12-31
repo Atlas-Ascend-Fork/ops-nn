@@ -73,6 +73,8 @@ static ge::graphStatus GetShapeInfo(gert::TilingContext* context, int64_t& input
     // 获取shape的大小与batch大小(用于后续batchmean计算)
     inputNum = inputShapeInput.GetShapeSize();
     batchSize = inputShapeInput.GetDim(0);
+    OP_CHECK_IF(inputNum < 0 || gradNum < 0 || batchSize < 0,
+                OP_LOGE(context, "KlDivLossGrad: invalid negative tensor dimension"), return ge::GRAPH_FAILED);
 
     return ge::GRAPH_SUCCESS;
 }
@@ -151,17 +153,31 @@ static ge::graphStatus ComputeTilingParams(gert::TilingContext* context, uint64_
 
     tileDataNum = tileBlockNum * blockElemNum;
 
-    int64_t inputBlockNum = Ops::Base::CeilDiv(inputNum, blockElemNum);
+    if (inputNum == 0) {
+        usedCoreNum = 1;
+        bigCoreNum = 0;
+        smallCoreDataNum = 0;
+        bigCoreDataNum = 0;
+    } else if (inputNum % blockElemNum == 0) {
+        int64_t inputBlockNum = inputNum / blockElemNum;
+        int64_t maxCoreNum = Ops::Base::CeilDiv(inputBlockNum, tileBlockNum);
+        usedCoreNum = std::max(std::min(coreNum, maxCoreNum), static_cast<int64_t>(1));
 
-    // 核切分：优先使用更多的核并行计算
-    int64_t maxCoreNum = Ops::Base::CeilDiv(inputBlockNum, tileBlockNum);
-    usedCoreNum = std::max(std::min(coreNum, maxCoreNum), static_cast<int64_t>(1));
+        int64_t smallCoreBlockNum = Ops::Base::FloorDiv(inputBlockNum, usedCoreNum);
+        bigCoreNum = inputBlockNum % usedCoreNum;
 
-    int64_t smallCoreBlockNum = Ops::Base::FloorDiv(inputBlockNum, usedCoreNum);
-    bigCoreNum = inputBlockNum % usedCoreNum;
+        smallCoreDataNum = smallCoreBlockNum * blockElemNum;
+        bigCoreDataNum = smallCoreDataNum + blockElemNum;
+    } else {
+        int64_t maxCoreNum = Ops::Base::CeilDiv(inputNum, tileDataNum);
+        usedCoreNum = std::max(std::min(coreNum, maxCoreNum), static_cast<int64_t>(1));
 
-    smallCoreDataNum = smallCoreBlockNum * blockElemNum;
-    bigCoreDataNum = smallCoreDataNum + blockElemNum;
+        smallCoreDataNum = inputNum / usedCoreNum;
+        bigCoreNum = inputNum % usedCoreNum;
+        bigCoreDataNum = smallCoreDataNum + 1;
+    }
+    OP_CHECK_IF(bigCoreDataNum > UINT32_MAX || tileDataNum > UINT32_MAX || bigCoreNum > UINT32_MAX,
+                OP_LOGE(context, "KlDivLossGrad: tiling parameters exceed uint32_t range"), return ge::GRAPH_FAILED);
 
     // 计算系数
     coff = 1.0f;
@@ -229,6 +245,9 @@ static ge::graphStatus KlDivLossGradTilingComputeAndSet(gert::TilingContext* con
 
 static ge::graphStatus KlDivLossGradTilingFunc(gert::TilingContext* context)
 {
+    if (context == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
     // 1、获取平台运行时信息
     uint64_t ubSize;
     int64_t coreNum;

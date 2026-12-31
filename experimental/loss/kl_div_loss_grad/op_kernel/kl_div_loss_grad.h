@@ -31,12 +31,18 @@ public:
                                 uint32_t smallCoreDataNum, uint32_t tileDataNum, uint32_t bigCoreNum, float coeff,
                                 AscendC::TPipe* pipe)
     {
-        uint32_t globalBufferIndex = bigCoreDataNum * AscendC::GetBlockIdx();
+        uint64_t globalBufferIndex = static_cast<uint64_t>(bigCoreDataNum) * AscendC::GetBlockIdx();
         if (AscendC::GetBlockIdx() < bigCoreNum) {
             this->coreDataNum = bigCoreDataNum;
         } else {
             this->coreDataNum = smallCoreDataNum;
-            globalBufferIndex -= (bigCoreDataNum - smallCoreDataNum) * (AscendC::GetBlockIdx() - bigCoreNum);
+            globalBufferIndex -= static_cast<uint64_t>(bigCoreDataNum - smallCoreDataNum) *
+                                 (AscendC::GetBlockIdx() - bigCoreNum);
+        }
+        if (this->coreDataNum == 0 || tileDataNum == 0) {
+            this->coreDataNum = 0;
+            this->tileDataNum = 0;
+            return;
         }
         if constexpr (!PolicyType::broadcast) {
             gradGm.SetGlobalBuffer((__gm__ T*)grad + globalBufferIndex, this->coreDataNum);
@@ -47,16 +53,16 @@ public:
         yGm.SetGlobalBuffer((__gm__ T*)y + globalBufferIndex, this->coreDataNum);
 
         if constexpr (!PolicyType::broadcast) {
-            pipe->InitBuffer(inQueGrad, 2, tileDataNum * sizeof(T));
+            pipe->InitBuffer(inQueGrad, BUFFER_NUM, tileDataNum * sizeof(T));
             if constexpr (!std::is_same_v<T, float>) {
                 pipe->InitBuffer(gradBuf, tileDataNum * sizeof(float));
             }
         }
-        pipe->InitBuffer(inQueTarget, 2, tileDataNum * sizeof(T));
+        pipe->InitBuffer(inQueTarget, BUFFER_NUM, tileDataNum * sizeof(T));
         if constexpr (!std::is_same_v<T, float>) {
             pipe->InitBuffer(targetBuf, tileDataNum * sizeof(float));
         }
-        pipe->InitBuffer(outQueY, 2, tileDataNum * sizeof(T));
+        pipe->InitBuffer(outQueY, BUFFER_NUM, tileDataNum * sizeof(T));
         if constexpr (!std::is_same_v<T, float>) {
             pipe->InitBuffer(yBuf, tileDataNum * sizeof(float));
         }
@@ -73,6 +79,9 @@ public:
     }
     __aicore__ inline void Process()
     {
+        if (this->coreDataNum == 0 || this->tileDataNum == 0) {
+            return;
+        }
         uint64_t coreDataNum = this->coreDataNum;
         uint64_t tileDataNum = this->tileDataNum;
         for (uint64_t offset = 0; offset < coreDataNum; offset += tileDataNum) {
@@ -84,14 +93,16 @@ public:
     }
 
 private:
-    __aicore__ inline void CopyIn(uint32_t offset, uint32_t processDataNum)
+    __aicore__ inline void CopyIn(uint64_t offset, uint32_t processDataNum)
     {
+        AscendC::DataCopyExtParams copyParams{1, static_cast<uint32_t>(processDataNum * sizeof(T)), 0, 0, 0};
+        AscendC::DataCopyPadExtParams<T> padParams{false, 0, 0, static_cast<T>(0)};
         AscendC::LocalTensor<T> targetLocal = inQueTarget.AllocTensor<T>();
-        AscendC::DataCopy(targetLocal, targetGm[offset], processDataNum);
+        AscendC::DataCopyPad(targetLocal, targetGm[offset], copyParams, padParams);
         inQueTarget.EnQue(targetLocal);
         if constexpr (!PolicyType::broadcast) {
             AscendC::LocalTensor<T> gradLocal = inQueGrad.AllocTensor<T>();
-            AscendC::DataCopy(gradLocal, gradGm[offset], processDataNum);
+            AscendC::DataCopyPad(gradLocal, gradGm[offset], copyParams, padParams);
             inQueGrad.EnQue(gradLocal);
         }
     }
@@ -107,11 +118,14 @@ private:
                 AscendC::LocalTensor<T> gradLocal = inQueGrad.DeQue<T>();
                 AscendC::LocalTensor<float> gradFp32 = gradBuf.Get<float>();
                 AscendC::Cast(gradFp32, gradLocal, AscendC::RoundMode::CAST_NONE, processDataNum);
+                AscendC::PipeBarrier<PIPE_V>();
                 inQueGrad.FreeTensor(gradLocal);
                 policy.compute(gradFp32, targetFp32, yFp32, processDataNum);
             } else {
+                AscendC::PipeBarrier<PIPE_V>();
                 policy.compute(targetFp32, yFp32, processDataNum);
             }
+            AscendC::PipeBarrier<PIPE_V>();
             AscendC::Cast(yLocal, yFp32, AscendC::RoundMode::CAST_RINT, processDataNum);
         } else {
             if constexpr (!PolicyType::broadcast) {
@@ -125,16 +139,18 @@ private:
         outQueY.EnQue(yLocal);
         inQueTarget.FreeTensor(targetLocal);
     }
-    __aicore__ inline void CopyOut(uint32_t offset, uint32_t processDataNum)
+    __aicore__ inline void CopyOut(uint64_t offset, uint32_t processDataNum)
     {
+        AscendC::DataCopyExtParams copyParams{1, static_cast<uint32_t>(processDataNum * sizeof(T)), 0, 0, 0};
         AscendC::LocalTensor<T> yLocal = outQueY.DeQue<T>();
-        AscendC::DataCopy(yGm[offset], yLocal, processDataNum);
+        AscendC::DataCopyPad(yGm[offset], yLocal, copyParams);
         outQueY.FreeTensor(yLocal);
     }
 
 private:
-    AscendC::TQue<AscendC::TPosition::VECIN, 1> inQueGrad, inQueTarget;
-    AscendC::TQue<AscendC::TPosition::VECOUT, 1> outQueY;
+    static constexpr uint32_t BUFFER_NUM = 2;
+    AscendC::TQue<AscendC::TPosition::VECIN, BUFFER_NUM> inQueGrad, inQueTarget;
+    AscendC::TQue<AscendC::TPosition::VECOUT, BUFFER_NUM> outQueY;
     AscendC::TBuf<AscendC::TPosition::VECCALC> gradBuf, targetBuf, yBuf;
     AscendC::GlobalTensor<T> gradGm, targetGm;
     AscendC::GlobalTensor<T> yGm;
@@ -154,6 +170,7 @@ public:
                                    const AscendC::LocalTensor<T>& y, uint32_t processDataNum) const
     {
         AscendC::Mul(y, grad, target, processDataNum);
+        AscendC::PipeBarrier<PIPE_V>();
         AscendC::Muls(y, y, negCoeff, processDataNum);
     }
 
@@ -169,7 +186,9 @@ public:
                                    const AscendC::LocalTensor<T>& y, uint32_t processDataNum) const
     {
         AscendC::Exp(y, target, processDataNum);
+        AscendC::PipeBarrier<PIPE_V>();
         AscendC::Mul(target, y, grad, processDataNum);
+        AscendC::PipeBarrier<PIPE_V>();
         AscendC::Muls(y, target, negCoeff, processDataNum);
     }
 
@@ -185,6 +204,7 @@ public:
                                    uint32_t processDataNum) const
     {
         AscendC::Muls(y, target, grad, processDataNum);
+        AscendC::PipeBarrier<PIPE_V>();
         AscendC::Muls(y, y, negCoeff, processDataNum);
     }
 
@@ -201,7 +221,9 @@ public:
                                    uint32_t processDataNum) const
     {
         AscendC::Exp(y, target, processDataNum);
+        AscendC::PipeBarrier<PIPE_V>();
         AscendC::Muls(target, y, grad, processDataNum);
+        AscendC::PipeBarrier<PIPE_V>();
         AscendC::Muls(y, target, negCoeff, processDataNum);
     }
 

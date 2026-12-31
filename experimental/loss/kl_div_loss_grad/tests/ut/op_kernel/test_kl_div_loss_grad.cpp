@@ -9,6 +9,7 @@
  */
 
 #include <array>
+#include <cmath>
 #include <vector>
 #include "gtest/gtest.h"
 
@@ -19,7 +20,7 @@
 #include <iostream>
 #include <string>
 #endif
-#include "../../../op_kernel/kl_div_loss_grad.h"
+#include "../../../op_kernel/kl_div_loss_grad.cpp"
 #include <cstdint>
 
 using namespace std;
@@ -59,6 +60,58 @@ TEST_F(kl_div_loss_grad_test, test_case_0)
     ICPU_SET_TILING_KEY(0);
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
     ICPU_RUN_KF(klDivLossGradKernel, blockDim, grad, input, target, y, workspace, (uint8_t*)(tilingDataFromBin));
+
+    AscendC::GmFree(grad);
+    AscendC::GmFree(input);
+    AscendC::GmFree(target);
+    AscendC::GmFree(y);
+    AscendC::GmFree(workspace);
+    AscendC::GmFree(tiling);
+}
+
+TEST_F(kl_div_loss_grad_test, test_unaligned_tail_no_oob)
+{
+    constexpr uint32_t validElems = 13;
+    constexpr uint32_t allocElems = 16;
+    constexpr float sentinel = 777.0f;
+    size_t byteSize = allocElems * sizeof(float);
+    size_t tilingDataSize = sizeof(KlDivLossGradTilingData);
+    uint32_t blockDim = 1;
+
+    auto* grad = reinterpret_cast<float*>(AscendC::GmAlloc(byteSize));
+    auto* input = reinterpret_cast<float*>(AscendC::GmAlloc(byteSize));
+    auto* target = reinterpret_cast<float*>(AscendC::GmAlloc(byteSize));
+    auto* y = reinterpret_cast<float*>(AscendC::GmAlloc(byteSize));
+    uint8_t* workspace = (uint8_t*)AscendC::GmAlloc(1024 * 1024 * 16);
+    uint8_t* tiling = (uint8_t*)AscendC::GmAlloc(tilingDataSize);
+
+    for (uint32_t i = 0; i < allocElems; ++i) {
+        grad[i] = (i < validElems) ? (1.0f + 0.25f * static_cast<float>(i)) : 99.0f;
+        input[i] = 0.0f;
+        target[i] = (i < validElems) ? (0.1f * static_cast<float>(i)) : 99.0f;
+        y[i] = sentinel;
+    }
+
+    auto* td = reinterpret_cast<KlDivLossGradTilingData*>(tiling);
+    td->bigCoreDataNum = validElems;
+    td->smallCoreDataNum = validElems;
+    td->tileDataNum = 64;
+    td->bigCoreNum = 1;
+    td->coff = 0.5f;
+
+    auto kernel = kl_div_loss_grad<true, false>;
+    ICPU_SET_TILING_KEY(0);
+    AscendC::SetKernelMode(KernelMode::AIV_MODE);
+    ICPU_RUN_KF(kernel, blockDim, reinterpret_cast<uint8_t*>(grad), reinterpret_cast<uint8_t*>(input),
+                reinterpret_cast<uint8_t*>(target), reinterpret_cast<uint8_t*>(y), workspace, tiling);
+
+    for (uint32_t i = 0; i < validElems; ++i) {
+        float expected = -0.5f * std::exp(target[i]) * grad[i];
+        EXPECT_NEAR(y[i], expected, 1e-4f);
+    }
+    for (uint32_t i = validElems; i < allocElems; ++i) {
+        EXPECT_FLOAT_EQ(y[i], sentinel);
+    }
 
     AscendC::GmFree(grad);
     AscendC::GmFree(input);
