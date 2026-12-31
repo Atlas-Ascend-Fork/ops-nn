@@ -9,110 +9,152 @@
 # INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------
+"""inplace_index_add_with_sorted golden：Kernel / GEIR 通路参考实现。
+
+Formula: var[sorted_indices[i], ..., :] += alpha * value[pos[i], ..., :]
+"""
+
+__spec__ = {
+    "inplace_index_add_with_sorted": "InplaceIndexAddWithSortedKernelSpec",
+}
 
 import numpy as np
-import torch
 
-
-__golden__ = {
-    "kernel": {"inplace_index_add_with_sorted": "inplace_index_add_with_sorted_golden"}
+_TOLERANCE = {
+    "float16": {"standard": "cross_check", "level": "L1"},
+    "bfloat16": {"standard": "cross_check", "level": "L1"},
 }
 
 _LOW_PRECISION = {"fp16", "bf16", "float16", "bfloat16"}
-_DTYPE_TOKENS = {"fp16", "bf16", "float16", "bfloat16", "float32"}
-_declared_dtype_cache = {}
 
 
-def _declared_dtype(testcase_name):
-    """按 testcase_name 还原用例声明的输出 dtype 名（fp16 / bf16 / float32）。
+def _to_torch(t):
+    import torch
 
-    本算子走 mix_tolerance（浮点族默认判据），会触发 golden_mode=Promote：
-    TTK 把 fp16/bf16 输入抬到 fp32 再交给 golden，并把 kwargs["output_dtypes"]
-    同步抬成 fp32，因此无法从入参数组还原用例声明的类型，只能从 testcase_name
-    兜底解析（用例命名规范为 IASorted_{fp16|bf16}_...）。
-    """
-    if testcase_name in _declared_dtype_cache:
-        return _declared_dtype_cache[testcase_name]
-    resolved = None
-    for seg in str(testcase_name).split("_"):
-        if seg in _DTYPE_TOKENS:
-            resolved = seg
+    if torch.is_tensor(t):
+        return t
+    a = np.asarray(t)
+    if "bfloat16" in str(a.dtype):
+        import ml_dtypes  # noqa: F401
+
+        return (
+            torch.from_numpy(np.ascontiguousarray(a).view(np.int16))
+            .view(torch.bfloat16)
+            .reshape(a.shape)
+        )
+    return torch.from_numpy(np.ascontiguousarray(a))
+
+
+def _to_numpy(t, dtype_name):
+    import torch
+
+    t = t.detach().cpu().contiguous()
+    if dtype_name in ("bf16", "bfloat16"):
+        import ml_dtypes
+
+        return t.to(torch.bfloat16).view(torch.int16).numpy().view(ml_dtypes.bfloat16)
+    if dtype_name in ("fp16", "float16"):
+        return t.to(torch.float16).numpy()
+    return t.to(getattr(torch, dtype_name)).numpy()
+
+
+def _declared_dtype(kwargs, var):
+    name = None
+    for seg in str(kwargs.get("testcase_name", "")).split("_"):
+        if seg in {"fp16", "bf16", "float16", "bfloat16", "float32"}:
+            name = seg
             break
-    if resolved is None:
-        resolved = "float32"
-    _declared_dtype_cache[testcase_name] = resolved
-    return resolved
+    if name is None:
+        if hasattr(var, "detach"):
+            name = str(var.dtype).replace("torch.", "")
+        else:
+            name = str(np.asarray(var).dtype)
+        if "bfloat16" in name:
+            name = "bfloat16"
+    return name
 
 
-def inplace_index_add_with_sorted_golden(
+def _inplace_index_add_torch(
+    var, value, sorted_indices, pos, alpha=None, axis=0, dtype_name=None
+):
+    import torch
+
+    var_t = _to_torch(var)
+    value_t = _to_torch(value)
+    idx_t = _to_torch(sorted_indices).to(torch.int64)
+    pos_t = _to_torch(pos).to(torch.int64)
+    if dtype_name is None:
+        dtype_name = _declared_dtype({}, var)
+    if dtype_name in _LOW_PRECISION:
+        acc_dtype = torch.float64
+    else:
+        acc_dtype = getattr(torch, dtype_name)
+    var_acc = var_t.to(acc_dtype)
+    value_acc = value_t.to(acc_dtype)
+    alpha_val = (
+        1.0
+        if alpha is None
+        else float(
+            alpha.detach().cpu().item()
+            if hasattr(alpha, "detach")
+            else np.asarray(alpha).item()
+        )
+    )
+    value_reordered = value_acc[pos_t] * alpha_val
+    out = var_acc.clone()
+    out.index_add_(int(axis), idx_t, value_reordered)
+    return _to_numpy(out, dtype_name)
+
+
+def _inplace_kernel_third_party(
     var, value, sorted_indices, pos, alpha=None, *, axis=0, **kwargs
 ):
-    """
-    Golden function for inplace_index_add_with_sorted.
-    All the parameters (names and order) follow @inplace_index_add_with_sorted_def.cpp without outputs.
-    All the input Tensors are numpy.ndarray.
+    import torch
 
-    Formula:
-        var[sorted_indices[i], ..., :] += alpha * value[pos[i], ..., :]
-    where sorted_indices are the sorted target indices along `axis`, and pos maps
-    each sorted position back to the original update row of value:
-        update_for_sorted_i = value[pos[i]]
+    dtype_name = _declared_dtype(kwargs, var)
+    var_t = _to_torch(var)
+    value_t = _to_torch(value)
+    idx_t = _to_torch(sorted_indices).to(torch.int64)
+    pos_t = _to_torch(pos).to(torch.int64)
+    if dtype_name in _LOW_PRECISION:
+        acc = torch.float64
+    else:
+        acc = getattr(torch, dtype_name)
+    alpha_val = (
+        1.0
+        if alpha is None
+        else float(
+            alpha.detach().cpu().item()
+            if hasattr(alpha, "detach")
+            else np.asarray(alpha).item()
+        )
+    )
+    out = var_t.to(acc).clone()
+    out.index_add_(int(axis), idx_t, value_t.to(acc)[pos_t] * alpha_val)
+    return [
+        out.to(
+            getattr(
+                torch,
+                "bfloat16"
+                if dtype_name in ("bf16", "bfloat16")
+                else "float16"
+                if dtype_name in ("fp16", "float16")
+                else dtype_name,
+            )
+        )
+    ]
 
-    Equivalent to reordering value by pos, then index_add along axis:
 
-        out = var.clone()
-        out.index_add_(axis, sorted_indices, value[pos], alpha=alpha)
+class InplaceIndexAddWithSortedKernelSpec:
+    """Kernel / GEIR golden：输入 numpy，返回 numpy 输出。"""
 
-    精度说明：
-        在高精度域（float64）累加、结束时只做一次 RNE 舍入回声明 dtype。
-        - 直接用 fp16/bf16 调用 torch 会在中间结果处提前溢出（inf + x 恒为
-          inf），即使最终数学和并未越过该类型上界。
-        - 返回类型必须与用例声明一致（fp16/bf16），否则 TTK 会按
-          finfo.max(65504) 重新裁 inf，把 (65504, 65520) 这段本应舍入回
-          65504 的值误判为溢出——这正是极值用例
-          (var=65504 + alpha*value) 精度误报的根因。
+    @staticmethod
+    def golden(var, value, sorted_indices, pos, alpha=None, *, axis=0, **kwargs):
+        dtype_name = _declared_dtype(kwargs, var)
+        res = _inplace_index_add_torch(
+            var, value, sorted_indices, pos, alpha, axis, dtype_name
+        )
+        return [res]
 
-    Args:
-        var: numpy.ndarray, tensor to be accumulated into (in-place semantics).
-        value: numpy.ndarray, update tensor whose rows are referenced by pos.
-        sorted_indices: numpy.ndarray (int32), sorted target indices along axis.
-        pos: numpy.ndarray (int32), inverse permutation mapping sorted order to
-            value rows.
-        alpha: numpy.ndarray or None, scalar scaling factor on value. Default 1.
-        axis: int, dimension of var along which indices apply, only 0.
-        **kwargs: {input,output}_{dtypes,ori_shapes,formats,ori_formats},
-                  full_soc_version, short_soc_version, testcase_name
-
-    Returns:
-        Output tensor (numpy.ndarray) of the same shape and dtype as var.
-    """
-    dtype_name = _declared_dtype(kwargs.get("testcase_name"))
-    # 高精度域累加、末尾单次 RNE 舍入到声明 dtype。
-    acc_dtype = np.float64 if dtype_name in _LOW_PRECISION else np.asarray(var).dtype
-
-    var_t = torch.from_numpy(np.asarray(var, dtype=acc_dtype))
-    value_t = torch.from_numpy(np.asarray(value, dtype=acc_dtype))
-    idx_t = torch.from_numpy(np.asarray(sorted_indices)).to(torch.int64)
-    pos_t = torch.from_numpy(np.asarray(pos)).to(torch.int64)
-
-    alpha_val = 1.0
-    if alpha is not None:
-        alpha_val = float(np.asarray(alpha).item())
-
-    # 按 pos 重排 value，再按 sorted_indices 累加到 var
-    value_reordered = value_t[pos_t] * alpha_val
-    out = var_t.clone()
-    out.index_add_(axis, idx_t, value_reordered)
-
-    # 结束时仅舍入一次；fp16 下 |x| >= 65520 才溢出为 inf，其余（含 65504 附近的
-    # 小增量）RNE 回 65504，与 NPU fp16 累加语义一致。
-    with np.errstate(over="ignore"):
-        if dtype_name in ("bf16", "bfloat16"):
-            import ml_dtypes
-
-            result_np = out.numpy().astype(ml_dtypes.bfloat16)
-        elif dtype_name in ("fp16", "float16"):
-            result_np = out.numpy().astype(np.float16)
-        else:
-            result_np = out.numpy().astype(np.dtype(dtype_name))
-    return result_np
+    third_party = {"torch": _inplace_kernel_third_party}
+    tolerance = _TOLERANCE
