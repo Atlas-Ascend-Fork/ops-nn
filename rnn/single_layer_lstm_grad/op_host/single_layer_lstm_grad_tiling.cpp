@@ -94,7 +94,7 @@ constexpr int64_t SIZE_INDEX = 2;
 constexpr int64_t SEQ_UB_NUM = 3;
 constexpr int64_t ORIGINAL_BIAS_COMPONENTS = 2;
 constexpr int32_t MATMUL_TILING_FAILURE = -1;
-const std::vector<std::string> SUPPORT_DIRECTION = {"UNIDIRECTIONAL", "REDIRECTIONAL"};
+const std::vector<std::string> SUPPORT_DIRECTION = {DEFAULT_DIRECTION, "REDIRECTIONAL"};
 
 namespace {
 // 合法输入下 tiling 内部失败统一上报正式码 EZ1008，携带 opName 与 reason。
@@ -496,13 +496,14 @@ ge::graphStatus SingleLayerLstmGradTiling::CheckAttrTiling()
     auto attrs = context_->GetAttrs();
     OP_CHECK_NULL_WITH_CONTEXT(context_, attrs);
     const char* gateOrder = attrs->GetAttrPointer<char>(ATTR_GATE_ORDER_INDEX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, gateOrder);
-    if (strcmp(gateOrder, "ifjo") != 0 && strcmp(gateOrder, "ijfo") != 0) {
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(nodeName_, "gate_order", gateOrder, "supported values are ijfo and ifjo");
+    const char* gateOrderValue = gateOrder != nullptr ? gateOrder : DEFAULT_GATE_ORDER;
+    if (strcmp(gateOrderValue, "ifjo") != 0 && strcmp(gateOrderValue, DEFAULT_GATE_ORDER) != 0) {
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(nodeName_, "gate_order", gateOrderValue,
+                                              "supported values are ijfo and ifjo");
         return ge::GRAPH_FAILED;
     }
-    rnnParams_.gateOrder = strcmp(gateOrder, "ijfo") == 0 ? static_cast<int64_t>(GateOrder::IJFO) :
-                                                            static_cast<int64_t>(GateOrder::IFJO);
+    rnnParams_.gateOrder = strcmp(gateOrderValue, DEFAULT_GATE_ORDER) == 0 ? static_cast<int64_t>(GateOrder::IJFO) :
+                                                                             static_cast<int64_t>(GateOrder::IFJO);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -512,12 +513,13 @@ ge::graphStatus SingleLayerLstmGradTiling::CheckAttrOps()
     auto attrs = context_->GetAttrs();
     OP_CHECK_NULL_WITH_CONTEXT(context_, attrs);
     const char* direction = attrs->GetAttrPointer<char>(ATTR_DIRECTION_INDEX);
+    const char* directionValue = direction != nullptr ? direction : DEFAULT_DIRECTION;
     OP_CHECK_IF(
-        std::find(SUPPORT_DIRECTION.begin(), SUPPORT_DIRECTION.end(), direction) == SUPPORT_DIRECTION.end(),
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(nodeName_, "direction", direction == nullptr ? "nullptr" : direction,
+        std::find(SUPPORT_DIRECTION.begin(), SUPPORT_DIRECTION.end(), directionValue) == SUPPORT_DIRECTION.end(),
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(nodeName_, "direction", directionValue,
                                               "supported values are UNIDIRECTIONAL and REDIRECTIONAL"),
         return ge::GRAPH_FAILED);
-    rnnParams_.direction = strcmp(direction, "UNIDIRECTIONAL") == 0 ? 0 : 1;
+    rnnParams_.direction = strcmp(directionValue, DEFAULT_DIRECTION) == 0 ? 0 : 1;
     return ge::GRAPH_SUCCESS;
 }
 

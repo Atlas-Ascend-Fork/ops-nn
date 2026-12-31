@@ -19,6 +19,9 @@
 
 namespace optiling {
 constexpr int64_t LSTM_GRAD_DEFAULT_ELEMENT_BYTES = 4;
+// 必须与 single_layer_lstm_grad_def.cpp 中 direction/gate_order 的 OPTIONAL 默认值保持一致
+constexpr const char* DEFAULT_DIRECTION = "UNIDIRECTIONAL";
+constexpr const char* DEFAULT_GATE_ORDER = "ijfo";
 enum class GateOrder : int64_t { IJFO = 0, IFJO };
 
 struct CutBatchTilingParam {

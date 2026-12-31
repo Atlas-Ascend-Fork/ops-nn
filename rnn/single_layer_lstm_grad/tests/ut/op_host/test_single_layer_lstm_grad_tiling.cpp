@@ -16,6 +16,7 @@
 #include <iostream>
 #include <fstream>
 #include <limits>
+#include <cstring>
 #include <vector>
 #include <gtest/gtest.h>
 #include "log/log.h"
@@ -28,6 +29,7 @@
 #include "platform/platform_infos_def.h"
 #include "tiling/platform/platform_ascendc.h"
 #include "../../../op_host/single_layer_lstm_grad_tiling.h"
+#include "../../../op_kernel/arch35/single_layer_lstm_grad_regbase_tiling_data.h"
 
 using namespace ut_util;
 using namespace std;
@@ -41,6 +43,35 @@ struct SingleLayerLstmGradCompileInfo {
     int64_t l1SizePlatForm = 0;
 };
 
+// SingleLayerLstmGradTilingData 的原始 buffer 前缀；用于从 tiling buffer 直接读取字段，
+// 避免 TilingData 构造后 getter 只返回未反序列化的成员缓存。
+struct SingleLayerLstmGradTilingDataPrefix {
+    int64_t ubSize;
+    int64_t timeStep;
+    int64_t batch;
+    int64_t inputSize;
+    int64_t hiddenSize;
+    int64_t isBias;
+    int64_t isSeqLength;
+    int64_t singleCoreM;
+    int64_t singleCoreMTail;
+    int64_t singleCoreN;
+    int64_t singleCoreNTail;
+    int64_t baseN;
+    int64_t baseM;
+    int64_t mCnt;
+    int64_t nCnt;
+    int64_t singleCoreReduceN;
+    int64_t singleCoreReduceNTail;
+    int64_t baseReduceN;
+    int64_t nReduceCnt;
+    int64_t maxReduceNumOnce;
+    int64_t reduceBlockSize;
+    int64_t gateOrder;
+    int64_t direction;
+};
+static_assert(sizeof(SingleLayerLstmGradTilingDataPrefix) == 23 * sizeof(int64_t));
+
 class SingleLayerLstmGradTiling : public testing::Test {
 protected:
     static void SetUpTestCase() { std::cout << "SingleLayerLstmGradTiling SetUp" << std::endl; }
@@ -52,7 +83,8 @@ void TestSingleLayerLstmGradTiling(int64_t batch, int64_t timeStep, int64_t inpu
                                    ge::DataType dataType, uint64_t expectTilingKey,
                                    const std::string& direction = "UNIDIRECTIONAL",
                                    const std::string& gateOrder = "ijfo",
-                                   ge::graphStatus expectStatus = ge::GRAPH_SUCCESS)
+                                   ge::graphStatus expectStatus = ge::GRAPH_SUCCESS, bool includeDirection = true,
+                                   bool includeGateOrder = true)
 {
     // dlog_setlevel(0, 0, 0);
     gert::StorageShape xShape = {{timeStep, batch, inputSize}, {timeStep, batch, inputSize}};
@@ -87,41 +119,49 @@ void TestSingleLayerLstmGradTiling(int64_t batch, int64_t timeStep, int64_t inpu
     auto workspaceSizeHoler = gert::ContinuousVector::Create<size_t>(4096);
     auto wsSize = reinterpret_cast<gert::ContinuousVector*>(workspaceSizeHoler.get());
     ASSERT_NE(param, nullptr);
-    auto holder = gert::TilingContextFaker()
-                      .SetOpType("SingleLayerLstmGrad")
-                      .NodeIoNum(16, 5)
-                      .IrInstanceNum({1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1})
-                      .InputShapes({&xShape, &wShape, &bShape, &hShape, &inith0Shape, &inith0Shape, &hShape, &hShape,
-                                    &hShape, &inith0Shape, &inith0Shape, &hShape, &hShape, &hShape, &hShape, &hShape})
-                      .OutputShapes({&wShape, &bShape, &xShape, &inith0Shape, &inith0Shape})
-                      .CompileInfo(&compileInfo)
-                      .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
-                      .NodeInputTd(0, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(1, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(2, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(3, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(4, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(5, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(6, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(7, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(8, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(9, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(10, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(11, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(12, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(13, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(14, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(15, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(0, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(1, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(2, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(3, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(4, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({{"direction", Ops::NN::AnyValue::CreateFrom<string>(direction)},
-                                  {"gate_order", Ops::NN::AnyValue::CreateFrom<string>(gateOrder)}})
-                      .TilingData(param.get())
-                      .Workspace(wsSize)
-                      .Build();
+    // TilingContextFaker 按 AppendAttr 顺序写入属性槽位，必须对齐 direction(0)/gate_order(1)；
+    // 不支持跳过 direction 仅下发 gate_order（否则 gate_order 会错误落到索引 0）。
+    ASSERT_FALSE(!includeDirection && includeGateOrder)
+        << "TilingContextFaker cannot omit direction while providing gate_order";
+    vector<pair<string, Ops::NN::AnyValue>> attrs;
+    if (includeDirection) {
+        attrs.push_back({"direction", Ops::NN::AnyValue::CreateFrom<string>(direction)});
+    }
+    if (includeGateOrder) {
+        attrs.push_back({"gate_order", Ops::NN::AnyValue::CreateFrom<string>(gateOrder)});
+    }
+    gert::TilingContextFaker faker;
+    faker.SetOpType("SingleLayerLstmGrad")
+        .NodeIoNum(16, 5)
+        .IrInstanceNum({1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1})
+        .InputShapes({&xShape, &wShape, &bShape, &hShape, &inith0Shape, &inith0Shape, &hShape, &hShape, &hShape,
+                      &inith0Shape, &inith0Shape, &hShape, &hShape, &hShape, &hShape, &hShape})
+        .OutputShapes({&wShape, &bShape, &xShape, &inith0Shape, &inith0Shape})
+        .CompileInfo(&compileInfo)
+        .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+        .NodeInputTd(0, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeInputTd(1, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeInputTd(2, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeInputTd(3, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeInputTd(4, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeInputTd(5, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeInputTd(6, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeInputTd(7, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeInputTd(8, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeInputTd(9, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeInputTd(10, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeInputTd(11, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeInputTd(12, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeInputTd(13, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeInputTd(14, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeInputTd(15, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeOutputTd(0, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeOutputTd(1, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeOutputTd(2, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeOutputTd(3, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeOutputTd(4, dataType, ge::FORMAT_ND, ge::FORMAT_ND);
+    faker.NodeAttrs(attrs).TilingData(param.get()).Workspace(wsSize);
+    auto holder = faker.Build();
 
     gert::TilingContext* tilingContext = holder.GetContext<gert::TilingContext>();
     ASSERT_NE(tilingContext->GetPlatformInfo(), nullptr);
@@ -139,6 +179,16 @@ void TestSingleLayerLstmGradTiling(int64_t batch, int64_t timeStep, int64_t inpu
 
     auto realTilingKey = tilingContext->GetTilingKey();
     ASSERT_EQ(realTilingKey, expectTilingKey);
+    auto* rawTiling = tilingContext->GetRawTilingData();
+    ASSERT_NE(rawTiling, nullptr);
+    ASSERT_NE(rawTiling->GetData(), nullptr);
+    optiling::SingleLayerLstmGradTilingData tilingData(rawTiling->GetData());
+    ASSERT_EQ(rawTiling->GetDataSize(), tilingData.GetDataSize());
+    ASSERT_GE(rawTiling->GetDataSize(), sizeof(SingleLayerLstmGradTilingDataPrefix));
+    SingleLayerLstmGradTilingDataPrefix tilingDataPrefix{};
+    std::memcpy(&tilingDataPrefix, rawTiling->GetData(), sizeof(tilingDataPrefix));
+    EXPECT_EQ(tilingDataPrefix.gateOrder, gateOrder == "ifjo" ? 1 : 0);
+    EXPECT_EQ(tilingDataPrefix.direction, direction == "REDIRECTIONAL" ? 1 : 0);
     // dlog_setlevel(0, 3, 0);
 }
 
@@ -238,6 +288,23 @@ TEST_F(SingleLayerLstmGradTiling, single_layer_lstm_grad_tilingkey_0)
     TestSingleLayerLstmGradTiling(8, 40, 8, 16, ge::DT_FLOAT, 0);
 }
 
+TEST_F(SingleLayerLstmGradTiling, missing_direction_and_gate_order_defaults)
+{
+    TestSingleLayerLstmGradTiling(8, 40, 8, 16, ge::DT_FLOAT, 0, "UNIDIRECTIONAL", "ijfo", ge::GRAPH_SUCCESS, false,
+                                  false);
+}
+
+TEST_F(SingleLayerLstmGradTiling, missing_gate_order_defaults_to_ijfo)
+{
+    TestSingleLayerLstmGradTiling(8, 40, 8, 16, ge::DT_FLOAT, 0, "UNIDIRECTIONAL", "ijfo", ge::GRAPH_SUCCESS, true,
+                                  false);
+}
+
+TEST_F(SingleLayerLstmGradTiling, explicit_redirectional_and_ifjo)
+{
+    TestSingleLayerLstmGradTiling(8, 40, 8, 16, ge::DT_FLOAT, 0, "REDIRECTIONAL", "ifjo");
+}
+
 TEST_F(SingleLayerLstmGradTiling, single_layer_lstm_grad_tilingkey_seq_0)
 {
     std::cout << "run case: "
@@ -283,7 +350,9 @@ void TestSingleLayerLstmGradTilingRegbase(int64_t batch, int64_t timeStep, int64
                                           bool hasSeq, ge::DataType dataType, uint64_t expectTilingKey,
                                           bool checkWorkspace = false, uint64_t ubSizeOverride = 0,
                                           ge::graphStatus expectStatus = ge::GRAPH_SUCCESS,
-                                          const std::string& socName = "Ascend950", int64_t* singleCoreM = nullptr)
+                                          const std::string& socName = "Ascend950", int64_t* singleCoreM = nullptr,
+                                          const std::string& directionAttr = "UNIDIRECTIONAL",
+                                          const std::string& gateOrderAttr = "ifjo", bool includeAttrs = true)
 {
     gert::StorageShape xShape = {{timeStep, batch, inputSize}, {timeStep, batch, inputSize}};
     gert::StorageShape inith0Shape = {{1, batch, hiddenSize}, {1, batch, hiddenSize}};
@@ -323,43 +392,44 @@ void TestSingleLayerLstmGradTilingRegbase(int64_t batch, int64_t timeStep, int64
 
     gert::StorageShape emptySeqShape; // 0-dim placeholder == seq_length absent (aclnn behavior)
     gert::StorageShape* seqShape = hasSeq ? &hShape : &emptySeqShape;
-    auto holder = gert::TilingContextFaker()
-                      .SetOpType("SingleLayerLstmGrad")
-                      .NodeIoNum(17, 5)
-                      .IrInstanceNum({1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1})
-                      .InputShapes({&xShape, &wShape, &bShape, &hShape, &inith0Shape, &inith0Shape, &hShape, &hShape,
-                                    &hShape, &inith0Shape, &inith0Shape, &hShape, &hShape, &hShape, &hShape, &hShape,
-                                    seqShape})
-                      .OutputShapes({&wShape, &bShape, &xShape, &inith0Shape, &inith0Shape})
-                      .CompileInfo(&compileInfo)
-                      .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
-                      .NodeInputTd(0, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(1, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(2, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(3, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(4, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(5, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(6, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(7, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(8, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(9, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(10, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(11, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(12, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(13, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(14, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(15, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(16, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(0, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(1, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(2, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(3, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(4, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({{"direction", Ops::NN::AnyValue::CreateFrom<string>("UNIDIRECTIONAL")},
-                                  {"gate_order", Ops::NN::AnyValue::CreateFrom<string>("ifjo")}})
-                      .TilingData(param.get())
-                      .Workspace(wsSize)
-                      .Build();
+    vector<pair<string, Ops::NN::AnyValue>> attrs;
+    if (includeAttrs) {
+        attrs.push_back({"direction", Ops::NN::AnyValue::CreateFrom<string>(directionAttr)});
+        attrs.push_back({"gate_order", Ops::NN::AnyValue::CreateFrom<string>(gateOrderAttr)});
+    }
+    gert::TilingContextFaker faker;
+    faker.SetOpType("SingleLayerLstmGrad")
+        .NodeIoNum(17, 5)
+        .IrInstanceNum({1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1})
+        .InputShapes({&xShape, &wShape, &bShape, &hShape, &inith0Shape, &inith0Shape, &hShape, &hShape, &hShape,
+                      &inith0Shape, &inith0Shape, &hShape, &hShape, &hShape, &hShape, &hShape, seqShape})
+        .OutputShapes({&wShape, &bShape, &xShape, &inith0Shape, &inith0Shape})
+        .CompileInfo(&compileInfo)
+        .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+        .NodeInputTd(0, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeInputTd(1, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeInputTd(2, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeInputTd(3, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeInputTd(4, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeInputTd(5, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeInputTd(6, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeInputTd(7, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeInputTd(8, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeInputTd(9, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeInputTd(10, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeInputTd(11, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeInputTd(12, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeInputTd(13, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeInputTd(14, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeInputTd(15, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeInputTd(16, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeOutputTd(0, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeOutputTd(1, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeOutputTd(2, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeOutputTd(3, dataType, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeOutputTd(4, dataType, ge::FORMAT_ND, ge::FORMAT_ND);
+    faker.NodeAttrs(attrs).TilingData(param.get()).Workspace(wsSize);
+    auto holder = faker.Build();
 
     gert::TilingContext* tilingContext = holder.GetContext<gert::TilingContext>();
     ASSERT_NE(tilingContext->GetPlatformInfo(), nullptr);
@@ -381,6 +451,11 @@ void TestSingleLayerLstmGradTilingRegbase(int64_t batch, int64_t timeStep, int64
     if (expectTilingKey == 20000) {
         // the small path ends with a cross-core SyncAll and must ask for the batch schedule mode
         EXPECT_EQ(tilingContext->GetScheduleMode(), 1U);
+        const auto* plan = reinterpret_cast<const LstmGradRegbaseSmallTilingData*>(
+            tilingContext->GetRawTilingData()->GetData());
+        ASSERT_NE(plan, nullptr);
+        EXPECT_EQ(plan->direction, directionAttr == "REDIRECTIONAL" ? 1 : 0);
+        EXPECT_EQ(plan->gateOrder, gateOrderAttr == "ifjo" ? 1 : 0);
     }
     if (checkWorkspace) {
         /* Every AscendC operator reserves the library's own workspace, so the total is never zero;
@@ -421,6 +496,16 @@ void TestSingleLayerLstmGradTilingRegbase(int64_t batch, int64_t timeStep, int64
 TEST_F(SingleLayerLstmGradTiling, single_layer_lstm_grad_regbase_small_fp32)
 {
     TestSingleLayerLstmGradTilingRegbase(12, 3, 6, 6, false, ge::DT_FLOAT, 20000, true);
+}
+
+TEST_F(SingleLayerLstmGradTiling, single_layer_lstm_grad_regbase_missing_attrs_defaults)
+{
+    // 省略 OPTIONAL direction/gate_order 时仍走 arch35 小路径，并按默认 UNIDIRECTIONAL/ijfo 填写 tiling data
+    TestSingleLayerLstmGradTilingRegbase(12, 3, 6, 6, false, ge::DT_FLOAT, 20000, false, 0, ge::GRAPH_SUCCESS,
+                                         "Ascend950", nullptr, "UNIDIRECTIONAL", "ijfo", false);
+    // 对照：显式下发 UNIDIRECTIONAL/ijfo 时 tiling key 与 tiling data 取值一致
+    TestSingleLayerLstmGradTilingRegbase(12, 3, 6, 6, false, ge::DT_FLOAT, 20000, false, 0, ge::GRAPH_SUCCESS,
+                                         "Ascend950", nullptr, "UNIDIRECTIONAL", "ijfo", true);
 }
 
 TEST_F(SingleLayerLstmGradTiling, single_layer_lstm_grad_regbase_small_fp16)

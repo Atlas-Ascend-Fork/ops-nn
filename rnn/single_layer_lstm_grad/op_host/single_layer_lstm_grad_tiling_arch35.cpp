@@ -24,6 +24,7 @@
 #include "platform/platform_ascendc.h"
 #include "log/log.h"
 #include "single_layer_lstm_grad_tiling_arch35.h"
+#include "single_layer_lstm_grad_tiling.h"
 #include "../op_kernel/arch35/single_layer_lstm_grad_regbase_tiling_data.h"
 
 namespace optiling {
@@ -203,21 +204,20 @@ ge::graphStatus TilingSingleLayerLstmGrad4RegbaseSmall(gert::TilingContext* cont
     }
     const char* direction = attrs->GetAttrPointer<char>(ATTR_DIRECTION);
     const char* gateOrder = attrs->GetAttrPointer<char>(ATTR_GATE_ORDER);
-    if (direction == nullptr || gateOrder == nullptr) {
-        return ge::GRAPH_SUCCESS;
-    }
+    const char* directionValue = direction != nullptr ? direction : DEFAULT_DIRECTION;
+    const char* gateOrderValue = gateOrder != nullptr ? gateOrder : DEFAULT_GATE_ORDER;
     int64_t directionVal;
-    if (strcmp(direction, "UNIDIRECTIONAL") == 0) {
+    if (strcmp(directionValue, DEFAULT_DIRECTION) == 0) {
         directionVal = 0;
-    } else if (strcmp(direction, "REDIRECTIONAL") == 0) {
+    } else if (strcmp(directionValue, "REDIRECTIONAL") == 0) {
         directionVal = 1;
     } else {
         return ge::GRAPH_SUCCESS;
     }
     int64_t gateOrderVal;
-    if (strcmp(gateOrder, "ijfo") == 0) {
+    if (strcmp(gateOrderValue, DEFAULT_GATE_ORDER) == 0) {
         gateOrderVal = 0;
-    } else if (strcmp(gateOrder, "ifjo") == 0) {
+    } else if (strcmp(gateOrderValue, "ifjo") == 0) {
         gateOrderVal = 1;
     } else {
         return ge::GRAPH_SUCCESS;
