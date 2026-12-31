@@ -246,6 +246,9 @@ aclnnStatus aclnnRepeatInterleave(
 - Input shape constraints: repeats can only be a 0D or 1D tensor. If it is a 1D tensor, the size of repeats must be 1 or the number of elements in self.
 - Input value range constraints: The values in the repeats tensor must be natural numbers.
 - Other restrictions: The value of outputSize must meet the following calculation results: When repeats contains only one element, outputSize = Number of Elements of self * value of repeats. When repeats contains multiple values, outputSize = sum of the values of repeats.
+<!-- npu="A3,910b" id8 -->
+- <term>Atlas A3 products</term>, <term>Atlas A2 products</term>: The UINT16, UINT32, and UINT64 data types are not supported for self.
+<!-- end id8 -->
 
 ## Example
 

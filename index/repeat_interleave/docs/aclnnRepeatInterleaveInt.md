@@ -232,6 +232,9 @@ aclnnStatus aclnnRepeatInterleaveInt(
 - 确定性计算：
   - aclnnRepeatInterleaveInt默认确定性实现。
 - 其他限制：outputSize的值必须等于repeats的值 * 元素个数。
+<!-- npu="A3,910b" id8 -->
+- <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：self的数据类型不支持UINT16、UINT32、UINT64。
+<!-- end id8 -->
 
 ## 调用示例
 

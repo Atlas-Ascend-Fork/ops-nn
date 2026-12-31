@@ -169,11 +169,17 @@ ge::graphStatus TopKTopPSampleV2Tiling::GetAttr(const gert::TilingContext* conte
         return ReportTilingFailure(context->GetNodeName(), "top_k_guess attribute is null");
     }
     topKGuess_ = *topKGuessPtr_;
-    const uint32_t* ksMaxPtr_ = attrs->GetAttrPointer<uint32_t>(KS_MAX_IDX);
+    const int64_t* ksMaxPtr_ = attrs->GetAttrPointer<int64_t>(KS_MAX_IDX);
     if (ksMaxPtr_ == nullptr) {
         return ReportTilingFailure(context->GetNodeName(), "ks_max attribute is null");
     }
-    ksMAX_ = static_cast<uint32_t>(Align(static_cast<int64_t>(*ksMaxPtr_), static_cast<int64_t>(SIZEOF_FP32)));
+    if (*ksMaxPtr_ < 1) {
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "ks_max", std::to_string(*ksMaxPtr_).c_str(),
+                                              "ks_max must be a positive integer");
+        return ge::GRAPH_FAILED;
+    }
+    int64_t ksMaxValue = *ksMaxPtr_ > static_cast<int64_t>(TOP_K_MAX) ? static_cast<int64_t>(TOP_K_MAX) : *ksMaxPtr_;
+    ksMAX_ = static_cast<uint32_t>(Align(ksMaxValue, static_cast<int64_t>(SIZEOF_FP32)));
     ksMAX_ = ksMAX_ > TOP_K_MAX ? TOP_K_MAX : ksMAX_;
     const bool* inputIsLogitsPtr_ = attrs->GetAttrPointer<bool>(INPUT_IS_LOGITS_IDX);
     if (inputIsLogitsPtr_ == nullptr) {
@@ -218,10 +224,10 @@ ge::graphStatus TopKTopPSampleV2Tiling::CheckOpInputShape(const gert::TilingCont
     OP_CHECK_IF(logitsShape == nullptr, OP_LOGE_WITH_INVALID_INPUT(context->GetNodeName(), "logits"),
                 return ge::GRAPH_FAILED);
     size_t logitsDimNum = logitsShape->GetStorageShape().GetDimNum();
-    if (logitsDimNum == static_cast<size_t>(1)) {
+    if (logitsDimNum != static_cast<size_t>(2)) {
         OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "logits",
                                                  (std::to_string(logitsDimNum) + "D").c_str(),
-                                                 "the rank of logits must be greater than or equal to 2");
+                                                 "the rank of logits must be 2");
         return ge::GRAPH_FAILED;
     }
     int64_t logitsDimFirst = logitsShape->GetStorageShape().GetDim(B_DIM_INDEX);

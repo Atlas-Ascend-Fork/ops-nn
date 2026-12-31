@@ -32,7 +32,7 @@ English | [简体中文](./README.md)
   |topK-topP-Sample sampling|√|√|×|√|×|For the input logits, performs topK sampling for each batch first, then performs topP sampling, finally performs Sample sampling, and takes the maximum result|
   |topK-topP-minP sampling-intermediate results|√|√|√|×|√|For the input logits, performs topK sampling for each batch first, then performs topP sampling, finally performs minP sampling, and outputs intermediate computation results|
   |topK-minP sampling-intermediate results|√|×|√|×|√|For the input logits, performs topK sampling for each batch first, then performs minP sampling, and outputs intermediate computation results|
-  |topK-topP sampling-intermediate results|√|√|×|×|√|For the input logits, performs topK sampling for each batch first, then performs minP sampling, and outputs intermediate computation results|
+  |topK-topP sampling-intermediate results|√|√|×|×|√|For the input logits, performs topK sampling for each batch first, then performs topP sampling, and outputs intermediate computation results|
   |topK sampling-intermediate results|√|×|×|×|√|For the input logits, performs topK sampling for each batch, and outputs intermediate computation results|
 
 - Formula:
@@ -417,9 +417,9 @@ The following formulas use b and v to denote the indices along the batch and voc
     * The $\text{probs}[b]$ input must be densely arranged, that is, valid elements are concentrated at the front of the current batch.
     * If at least one of the preceding topK or topP sampling stages of the current batch is enabled, the elements of $\text{probs}[b]$ will also be arranged in descending order.
   * Other restrictions:
-    * To skip the topK module alone, pass in a tensor of size [batch, 1] and make each element an invalid value.
+    * To skip the topK module alone, pass in a tensor of size [batch] and make each element an invalid value.
     * If min(ksMaxAligned, 1024)<topK[batch]<vocSize[batch], the operator regards this as selecting all valid elements of the current batch and skips topK sampling. Here ksMaxAligned is ksMax aligned upward to an integer multiple of 8.
-    * To skip the topP module alone, pass in a tensor of size [batch, 1] and make each element ≥1.
+    * To skip the topP module alone, pass in a tensor of size [batch] and make each element ≥1.
     * To skip the minP module alone, pass in `minPs=nullptr` or pass in a tensor of size [batch] and make each element ≤0
     * To skip the sample module alone, simply pass in `q=nullptr`. To use the sample module, you must pass in a tensor of size [batch, vocSize].
     * To output intermediate results, set isNeedSampleResult to true and pass in `q=nullptr`. In this case, you must still pass in a non-empty `logitsSelectIdx` output tensor (INT64, whose shape must be consistent with the first n-1 dimensions of `logits`). The operator does not write valid index values, and the caller must not read the tensor content.

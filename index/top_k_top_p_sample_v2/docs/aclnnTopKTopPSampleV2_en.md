@@ -546,23 +546,29 @@ aclnnStatus aclnnTopKTopPSampleV2(
       <td>Any of the input parameters logits, topK, or topP is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="4">161002</td>
+      <td rowspan="2">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="2">161002</td>
       <td>The data types of logits, topK, topP, q, and minPs are not within the supported range.</td>
-    </tr>
-    <tr>
-      <td>The sizes of logits and q are inconsistent.</td>
-    </tr>
-    <tr>
-      <td>The dimensions of topK, topP, and minPs are inconsistent with the first n-1 dimensions of logits.</td>
     </tr>
     <tr>
       <td>The data types of logits, topP, and minPs are inconsistent.</td>
     </tr>
     <tr>
-      <td>ACLNN_ERR_INNER_TILING_ERROR</td>
-      <td>561002</td>
-      <td>The dimensions of logits and q are inconsistent.</td>
+      <td rowspan="5">ACLNN_ERR_INNER_TILING_ERROR</td>
+      <td rowspan="5">561002</td>
+      <td>The rank of logits is not 2, or the vocabulary length exceeds 1048576.</td>
+    </tr>
+    <tr>
+      <td>The dimensions or sizes of topK, topP, and minPs are inconsistent with the first n-1 dimensions of logits.</td>
+    </tr>
+    <tr>
+      <td>The dimensions or sizes of logits and q are inconsistent.</td>
+    </tr>
+    <tr>
+      <td>isNeedSampleResult is true when q is passed in.</td>
+    </tr>
+    <tr>
+      <td>The shape of logitsTopKPSelect, logitsSelectIdx, logitsIdx, or logitsSortMasked does not satisfy the constraints.</td>
     </tr>
   </tbody></table>
 
@@ -626,9 +632,9 @@ aclnnStatus aclnnTopKTopPSampleV2(
       - The $\text{probs}[b]$ input must be compactly arranged, that is, valid elements are concentrated at the front of the current batch.
       - If at least one of topK or topP sampling is enabled in the preceding step of the current batch, the elements of $\text{probs}[b]$ are also arranged in descending order.
   - Other constraints:
-    - To skip the topK module individually, pass a tensor of size [batch, 1] with each element set to an invalid value.
+    - To skip the topK module individually, pass a tensor of size [batch] with each element set to an invalid value.
     - If min(ksMaxAligned, 1024) < topK[batch] < vocSize[batch], all valid elements of the current batch are selected and topK sampling is skipped. ksMaxAligned is ksMax rounded up to the nearest multiple of 8, and the value range of ksMax is [1, 1024].
-    - To skip the topP module individually, pass a tensor of size [batch, 1] with each element ≥ 1.
+    - To skip the topP module individually, pass a tensor of size [batch] with each element ≥ 1.
     - To skip the minP module, pass `minPs=nullptr` or pass a tensor of size [batch] with each element ≤ 0.
     - To skip the sample module, pass `q=nullptr`. To use the sample module, pass a tensor of size [batch, vocSize].
     - To output intermediate results, set isNeedSampleResult to true and pass `q=nullptr`. In this case, logitsSelectIdx is not output.

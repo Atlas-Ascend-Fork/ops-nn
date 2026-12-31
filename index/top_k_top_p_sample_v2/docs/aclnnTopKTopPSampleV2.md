@@ -546,23 +546,29 @@ aclnnStatus aclnnTopKTopPSampleV2(
       <td>入参logits、topK、topP中任一是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="4">161002</td>
+      <td rowspan="2">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="2">161002</td>
       <td>logits、topK、topP、q、minPs的数据类型不在支持的范围之内。</td>
-    </tr>
-    <tr>
-      <td>logits与q尺寸不一致。</td>
-    </tr>
-    <tr>
-      <td>topK、topP、minPs的维度与logits的前n-1维不一致。</td>
     </tr>
     <tr>
       <td>logits、topP、minPs的数据类型不一致。</td>
     </tr>
     <tr>
-      <td>ACLNN_ERR_INNER_TILING_ERROR</td>
-      <td>561002</td>
-      <td>logits与q维度不一致。</td>
+      <td rowspan="5">ACLNN_ERR_INNER_TILING_ERROR</td>
+      <td rowspan="5">561002</td>
+      <td>logits的维度不为2，或词表长度超过1048576。</td>
+    </tr>
+    <tr>
+      <td>topK、topP、minPs的维度或尺寸与logits的前n-1维不一致。</td>
+    </tr>
+    <tr>
+      <td>logits与q的维度、尺寸不一致。</td>
+    </tr>
+    <tr>
+      <td>传入q时isNeedSampleResult为true。</td>
+    </tr>
+    <tr>
+      <td>logitsTopKPSelect、logitsSelectIdx、logitsIdx或logitsSortMasked的shape不符合约束。</td>
     </tr>
   </tbody></table>
 

@@ -222,14 +222,14 @@ English | [简体中文](./README.md)
         <td>isNeedLogits</td>
         <td>Input</td>
         <td>Controls the output condition of logitsTopKPselect. The recommended value is 0.</td>
-        <td>UINT32</td>
+        <td>BOOL</td>
         <td>-</td>
       </tr>
       <tr>
         <td>topKGuess</td>
         <td>Input</td>
         <td>Indicates the candidate logits size when each batch attempts to traverse and sample the logits in the topP part, corresponding to `topKGuess` in the formula.</td>
-        <td>UINT32</td>
+        <td>INT64</td>
         <td>-</td>
       </tr>
       <tr>
@@ -257,9 +257,9 @@ English | [简体中文](./README.md)
     * The sizes and dimensions of logits, q, and logitsTopKPselect must be exactly consistent. Currently only two dimensions are supported.
     * All dimensions except the last dimension of logits, topK, topP, and logitsSelectIdx must be exactly consistent in order and size. Currently logits can only be 2-dimensional, and topK, topP, and logitsSelectIdx must be 1-dimensional non-empty tensors. Empty tensors are not allowed as inputs for logits, topK, and topP. If you need to skip the corresponding module, set the input according to the corresponding rules.
   * Other restrictions:
-    * If you need to skip the topK module alone, pass in a tensor of size [batch, 1] and make each element an invalid value.
+    * If you need to skip the topK module alone, pass in a tensor of size [batch] and make each element an invalid value.
     * If 1024<topK[batch]<vocSize[batch], all valid elements of the current batch are selected and the topK sampling is skipped.
-    * If you need to skip the topP module alone, pass in a tensor of size [batch, 1] and make each element ≥1.
+    * If you need to skip the topP module alone, pass in a tensor of size [batch] and make each element ≥1.
     * If you need to skip the sample module alone, pass `q=nullptr`; if you need to use the sample module, you must pass in a tensor of size [batch, vocSize].
 
 ## Invocation Description

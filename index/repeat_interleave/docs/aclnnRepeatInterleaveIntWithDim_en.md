@@ -181,8 +181,8 @@ aclnnStatus aclnnRepeatInterleaveIntWithDim(
         <td>self or out is a null pointer.</td>
       </tr>
       <tr>
-        <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
-        <td rowspan="7">161002</td>
+        <td rowspan="9">ACLNN_ERR_PARAM_INVALID</td>
+        <td rowspan="9">161002</td>
         <td>The data type of self is not in the supported range.</td>
       </tr>
       <tr>
@@ -202,6 +202,12 @@ aclnnStatus aclnnRepeatInterleaveIntWithDim(
       </tr>
       <tr>
         <td>The result of the repeatInterleave computation is inconsistent with the shape of out.</td>
+      </tr>
+      <tr>
+        <td>repeats is greater than 0, but outputSize is not equal to the size of the dim dimension of self multiplied by repeats.</td>
+      </tr>
+      <tr>
+        <td>The product of repeats and the size of the dim dimension of self exceeds INT64_MAX.</td>
       </tr>
     </tbody></table>
 
@@ -252,6 +258,9 @@ aclnnStatus aclnnRepeatInterleaveIntWithDim(
 - Deterministic computation:
   - aclnnRepeatInterleaveIntWithDim defaults to a deterministic implementation.
 - Other constraints: The following condition must be met during computation: outputSize = size of the dim dimension of self * value of repeats.
+<!-- npu="A3,910b" id8 -->
+- <term>Atlas A3 products</term>, <term>Atlas A2 products</term>: The UINT16, UINT32, and UINT64 data types are not supported for self.
+<!-- end id8 -->
 
 ## Example
 

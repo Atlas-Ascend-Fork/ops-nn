@@ -234,6 +234,9 @@ aclnnStatus aclnnRepeatInterleaveInt(
 - Deterministic computation:
   - aclnnRepeatInterleaveInt defaults to a deterministic implementation.
 - Other constraints: The value of outputSize must be equal to the value of repeats * the number of elements.
+<!-- npu="A3,910b" id8 -->
+- <term>Atlas A3 products</term>, <term>Atlas A2 products</term>: The UINT16, UINT32, and UINT64 data types are not supported for self.
+<!-- end id8 -->
 
 ## Example
 

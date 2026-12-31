@@ -30,7 +30,7 @@
   |topK-topP-Sample采样|√|√|×|√|×|对输入logits按每个batch，先进行topK采样，再进行topP采样，最后进行Sample采样后取最大结果|
   |topK-topP-minP采样-中间结果|√|√|√|×|√|对输入logits按每个batch，先进行topK采样，再进行topP采样，最后进行minP采样，输出中间计算结果|
   |topK-minP采样-中间结果|√|×|√|×|√|对输入logits按每个batch，先进行topK采样，再进行minP采样，输出中间计算结果|
-  |topK-topP采样-中间结果|√|√|×|×|√|对输入logits按每个batch，先进行topK采样，再进行minP采样，输出中间计算结果|
+  |topK-topP采样-中间结果|√|√|×|×|√|对输入logits按每个batch，先进行topK采样，再进行topP采样，输出中间计算结果|
   |topK采样-中间结果|√|×|×|×|√|对输入logits按每个batch，进行topK采样，输出中间计算结果|
 
 - 计算公式：
@@ -415,9 +415,9 @@ logits中的每一行logits[batch][:]根据相应的topK[batch]、topP[batch]、
     * $\text{probs}[b]$输入必定紧凑排布，即有效元素集中在当前batch前段。
     * 如果当前batch的前序topK或topP采样至少开启其一，则$\text{probs}[b]$的元素还将满足降序排列。
   * 其他限制：
-    * 如果需要单独跳过topK模块，请传入[batch, 1]大小的Tensor，并使每个元素均为无效值。
+    * 如果需要单独跳过topK模块，请传入[batch]大小的Tensor，并使每个元素均为无效值。
     * 如果min(ksMaxAligned, 1024)<topK[batch]<vocSize[batch]，则视为选择当前batch的全部有效元素并跳过topK采样。其中ksMaxAligned为ksMax向上对齐到8的整数倍。
-    * 如果需要单独跳过topP模块，请传入[batch, 1]大小的Tensor，并使每个元素均≥1。
+    * 如果需要单独跳过topP模块，请传入[batch]大小的Tensor，并使每个元素均≥1。
     * 如果需要单独跳过minP模块，请传入`minPs=nullptr`或者传入[batch]大小的Tensor，并使每个元素均≤0
     * 如果需要单独跳过sample模块，传入`q=nullptr`即可；如需使用sample模块，则必须传入尺寸为[batch, vocSize]的Tensor。
     * 如果需要输出中间结果，isNeedSampleResult设为true，并且传入`q=nullptr`。此时仍须传入非空的`logitsSelectIdx`输出Tensor（INT64，shape需与`logits`前n-1维一致）；算子不会写入有效索引值，调用方不得读取该Tensor内容。

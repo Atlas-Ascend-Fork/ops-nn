@@ -220,14 +220,14 @@ logits中的每一行logits[batch][:]根据相应的topK[batch]、topP[batch]、
         <td>isNeedLogits</td>
         <td>输入</td>
         <td>控制logitsTopKPselect的输出条件，建议设置为0。</td>
-        <td>UINT32</td>
+        <td>BOOL</td>
         <td>-</td>
       </tr>
       <tr>
         <td>topKGuess</td>
         <td>输入</td>
         <td>表示每个batch在尝试topP部分遍历采样logits时的候选logits大小，对应公式中的`topKGuess`。</td>
-        <td>UINT32</td>
+        <td>INT64</td>
         <td>-</td>
       </tr>
       <tr>
@@ -255,9 +255,9 @@ logits中的每一行logits[batch][:]根据相应的topK[batch]、topP[batch]、
     * logits、q、logitsTopKPselect的尺寸和维度必须完全一致，目前仅支持两维。
     * logits、topK、topP、logitsSelectIdx除最后一维以外的所有维度必须顺序和大小完全一致。目前logits只能是2维，topK、topP、logitsSelectIdx必须是1维非空Tensor。logits、topK、topP不允许空Tensor作为输入，如需跳过相应模块，需按相应规则设置输入。
   * 其他限制：
-    * 如果需要单独跳过topK模块，请传入[batch, 1]大小的Tensor，并使每个元素均为无效值。
+    * 如果需要单独跳过topK模块，请传入[batch]大小的Tensor，并使每个元素均为无效值。
     * 如果1024<topK[batch]<vocSize[batch]，则视为选择当前batch的全部有效元素并跳过topK采样。
-    * 如果需要单独跳过topP模块，请传入[batch, 1]大小的Tensor，并使每个元素均≥1。
+    * 如果需要单独跳过topP模块，请传入[batch]大小的Tensor，并使每个元素均≥1。
     * 如果需要单独跳过sample模块，传入`q=nullptr`即可；如需使用sample模块，则必须传入尺寸为[batch, vocSize]的Tensor。
 
 ## 调用说明

@@ -184,8 +184,8 @@ aclnnStatus aclnnRepeatInterleaveWithDim(
         <td>Null pointer in self, repeats, or out.</td>
       </tr>
       <tr>
-        <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
-        <td rowspan="7">161002</td>
+        <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
+        <td rowspan="8">161002</td>
         <td>The data type of self or repeats is not in the supported range.</td>
       </tr>
       <tr>
@@ -205,6 +205,9 @@ aclnnStatus aclnnRepeatInterleaveWithDim(
       </tr>
       <tr>
         <td>dim is not supported when self is a 0D tensor.</td>
+      </tr>
+      <tr>
+        <td>self is not an empty tensor but repeats is an empty tensor.</td>
       </tr>
     </tbody></table>
 
@@ -257,6 +260,9 @@ aclnnStatus aclnnRepeatInterleaveWithDim(
 - Input shape constraints: repeats can only be a 0D or 1D tensor. If it is a 1D tensor, the size of repeats must be 1 or the size of the dim dimension of self.
 - Input value range constraints: The values in the repeats tensor must be natural numbers.
 - Other restrictions: The value of outputSize must meet the following calculation: When repeats contains only one element, outputSize = size of the dim dimension of self * value of repeats; when repeats contains multiple values, outputSize = sum of the values of repeats.
+<!-- npu="A3,910b" id8 -->
+- <term>Atlas A3 products</term>, <term>Atlas A2 products</term>: The UINT16, UINT32, and UINT64 data types are not supported for self.
+<!-- end id8 -->
 
 ## Example
 

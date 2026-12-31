@@ -244,6 +244,9 @@ aclnnStatus aclnnRepeatInterleave(
 - 输入shape限制：repeats只能为0D/1D Tensor。如果为1D Tensor，那么repeats的size必须为1或self的元素个数。
 - 输入值域限制：repeats Tensor中的值必须为自然数。
 - 其他限制：outputSize的值必须符合以下计算结果：当repeats中只有一个元素时，outputSize = self的元素个数 * repeats的值。当repeats中有多个值时，outputSize = repeats的值之和。
+<!-- npu="A3,910b" id8 -->
+- <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：self的数据类型不支持UINT16、UINT32、UINT64。
+<!-- end id8 -->
 
 ## 调用示例
 

@@ -182,8 +182,8 @@ aclnnStatus aclnnRepeatInterleaveWithDim(
         <td>self、repeats或out存在空指针。</td>
       </tr>
       <tr>
-        <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
-        <td rowspan="7">161002</td>
+        <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
+        <td rowspan="8">161002</td>
         <td>self、repeats的数据类型不在支持范围内。</td>
       </tr>
       <tr>
@@ -203,6 +203,9 @@ aclnnStatus aclnnRepeatInterleaveWithDim(
       </tr>
       <tr>
         <td>当self为0D时，不支持传入dim。</td>
+      </tr>
+      <tr>
+        <td>当self不为空Tensor，但repeats为空Tensor时。</td>
       </tr>
     </tbody></table>
 
@@ -255,6 +258,9 @@ aclnnStatus aclnnRepeatInterleaveWithDim(
 - 输入shape限制：repeats只能为0D/1D tensor。如果为1D tensor，那么repeats的size必须为1或self的dim维度的size。
 - 输入值域限制：repeats tensor中的值必须为自然数。
 - 其他限制：outputSize的值必须符合以下计算结果：当repeats中只有一个元素时，outputSize = self的dim维度的size * repeats的值；当repeats中有多个值时，outputSize = repeats的值之和。
+<!-- npu="A3,910b" id8 -->
+- <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：self的数据类型不支持UINT16、UINT32、UINT64。
+<!-- end id8 -->
 
 ## 调用示例
 

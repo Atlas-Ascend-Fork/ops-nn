@@ -179,8 +179,8 @@ aclnnStatus aclnnRepeatInterleaveIntWithDim(
         <td>self或out存在空指针。</td>
       </tr>
       <tr>
-        <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
-        <td rowspan="7">161002</td>
+        <td rowspan="9">ACLNN_ERR_PARAM_INVALID</td>
+        <td rowspan="9">161002</td>
         <td>self的数据类型不在支持范围内。</td>
       </tr>
       <tr>
@@ -200,6 +200,12 @@ aclnnStatus aclnnRepeatInterleaveIntWithDim(
       </tr>
       <tr>
         <td>repeatInterleave计算的结果与out的shape不一致。</td>
+      </tr>
+      <tr>
+        <td>repeats大于0时，outputSize与self在dim维度的size乘以repeats的值不一致。</td>
+      </tr>
+      <tr>
+        <td>repeats与self在dim维度的size的乘积超过INT64_MAX。</td>
       </tr>
     </tbody></table>
 
@@ -250,6 +256,9 @@ aclnnStatus aclnnRepeatInterleaveIntWithDim(
 - 确定性计算：
   - aclnnRepeatInterleaveIntWithDim默认确定性实现。
 - 其他限制：outputSize = self的dim维度的size * repeats的值。
+<!-- npu="A3,910b" id8 -->
+- <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：self的数据类型不支持UINT16、UINT32、UINT64。
+<!-- end id8 -->
 
 ## 调用示例
 

@@ -215,7 +215,12 @@ TEST_F(TopKTopPSampleV2Tiling, TOP_K_TOP_P_SAMPLE_V2_001_FLOAT16)
     ResetErrorReports();
     *const_cast<gert::StorageShape*>(tiling_context->GetInputShape(0)) = {{8}, {8}};
     EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
-    ExpectSingleErrorReport("EZ0012", {"logits", "1D", "greater than or equal to 2"});
+    ExpectSingleErrorReport("EZ0012", {"logits", "1D", "must be 2"});
+
+    // The kernel only uses dim 0/1 as batch and vocabulary, so ranks other than 2 must be rejected.
+    *const_cast<gert::StorageShape*>(tiling_context->GetInputShape(0)) = {{2, 8, 64}, {2, 8, 64}};
+    EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
+    ExpectSingleErrorReport("EZ0012", {"logits", "3D", "must be 2"});
 
     *const_cast<gert::StorageShape*>(tiling_context->GetInputShape(0)) = {{8, 64}, {8, 64}};
     *const_cast<gert::StorageShape*>(tiling_context->GetInputShape(1)) = {{7}, {7}};

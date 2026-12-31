@@ -314,11 +314,11 @@ aclnnStatus aclnnTopKTopPSample(
         <td>logitsTopKPSelect</td>
         <td>Output</td>
         <td>Indicates the remaining unfiltered logits in the input logits after the topK-topP computation process.</td>
-        <td><ul><li>Does not support empty tensors.</li><li>The shape must match logits.</li></ul></td>
+        <td><ul><li>Does not support empty tensors.</li><li>The shape must match logits.</li><li>Only contiguous tensors are supported.</li></ul></td>
         <td>FLOAT32</td>
         <td>ND</td>
         <td>2</td>
-        <td>√</td>
+        <td>×</td>
       </tr>
       <tr>
         <td>workspaceSize</td>
@@ -368,20 +368,23 @@ aclnnStatus aclnnTopKTopPSample(
       <td>Any required input logits, topK, or topP, or output logitsSelectIdx or logitsTopKPSelect is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="2">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="2">161002</td>
-      <td>The data type of logits, topK, topP, logitsSelectIdx, or logitsTopKPSelect is not supported.</td>
+      <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="3">161002</td>
+      <td>The data type of logits, topK, topP, q, logitsSelectIdx, or logitsTopKPSelect is not supported.</td>
     </tr>
     <tr>
       <td>The data types of logits and topP are inconsistent.</td>
     </tr>
     <tr>
-      <td rowspan="4">ACLNN_ERR_INNER_TILING_ERROR</td>
-      <td rowspan="4">561002</td>
-      <td>logits is one-dimensional, or its vocabulary length exceeds 1048576.</td>
+      <td>The data type of q is not FLOAT32.</td>
     </tr>
     <tr>
-      <td>The data type of q is not FLOAT32, or the dimensions or sizes of q and logits are inconsistent.</td>
+      <td rowspan="4">ACLNN_ERR_INNER_TILING_ERROR</td>
+      <td rowspan="4">561002</td>
+      <td>logits is not two-dimensional, or its vocabulary length exceeds 1048576.</td>
+    </tr>
+    <tr>
+      <td>The dimensions or sizes of q and logits are inconsistent.</td>
     </tr>
     <tr>
       <td>The dimensions or sizes of topK or topP do not match the first n-1 dimensions of logits.</td>
@@ -439,12 +442,12 @@ aclnnStatus aclnnTopKTopPSample(
   - aclnnTopKTopPSample defaults to a deterministic implementation.
 - For logits, ensure that its elements are no less than the minimum valid value of FLOAT32 after the $exp(*)$ computation; otherwise, the corresponding Safe_softmax result will be 0, which may lead to unexpected output of the operator.
 - For all sampling parameters, their dimensions must satisfy batch > 0 and 0 < vocSize <= 2^20.
-- topK and topP accept only non-negative values as valid input. Passing 0 or negative values does not skip the sampling of the corresponding batch; instead, it causes unexpected errors.
+- topK and topP accept only positive values as valid input. Passing 0 or negative values skips the topK or topP sampling of the corresponding batch.
 - The sizes and dimensions of logits, q, and logitsTopKPselect must be exactly the same.
 - All dimensions of logits, topK, topP, and logitsSelectIdx except the last dimension must be in the same order and of the same size. Currently, logits can only be 2-dimensional, and topK, topP, and logitsSelectIdx must be 1-dimensional non-null tensors. Null tensors are not allowed as input for logits, topK, and topP. To skip the corresponding module, set the input according to the corresponding rules.
-- To skip the topK module individually, pass a tensor of size [batch, 1] with each element set to an invalid value.
+- To skip the topK module individually, pass a tensor of size [batch] with each element set to an invalid value.
 - If 1024 < topK[batch] < vocSize[batch], all valid elements of the current batch are selected and topK sampling is skipped.
-- To skip the topP module individually, pass a tensor of size [batch, 1] with each element ≥ 1.
+- To skip the topP module individually, pass a tensor of size [batch] with each element ≥ 1.
 - To skip the sample module, pass `q=nullptr`. To use the sample module, pass a tensor of size [batch, vocSize].
 
 ## Example

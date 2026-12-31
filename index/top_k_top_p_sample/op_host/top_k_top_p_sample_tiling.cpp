@@ -154,10 +154,10 @@ ge::graphStatus TopKTopPSampleTiling::CheckOpInputShape(const gert::TilingContex
     OP_CHECK_IF(logitsShape == nullptr, OP_LOGE_WITH_INVALID_INPUT(context->GetNodeName(), "logits"),
                 return ge::GRAPH_FAILED);
     size_t logitsDimNum = logitsShape->GetStorageShape().GetDimNum();
-    if (logitsDimNum == static_cast<size_t>(1)) {
+    if (logitsDimNum != static_cast<size_t>(2)) {
         OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "logits",
                                                  (std::to_string(logitsDimNum) + "D").c_str(),
-                                                 "the rank of logits must be greater than or equal to 2");
+                                                 "the rank of logits must be 2");
         return ge::GRAPH_FAILED;
     }
     int64_t logitsDimFirst = logitsShape->GetStorageShape().GetDim(B_DIM_INDEX);

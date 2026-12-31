@@ -366,20 +366,23 @@ aclnnStatus aclnnTopKTopPSample(
       <td>入参logits、topK、topP或输出logitsSelectIdx、logitsTopKPSelect中任一是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="2">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="2">161002</td>
-      <td>logits、topK、topP、logitsSelectIdx、logitsTopKPSelect的数据类型不在支持范围之内。</td>
+      <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="3">161002</td>
+      <td>logits、topK、topP、q、logitsSelectIdx、logitsTopKPSelect的数据类型不在支持范围之内。</td>
     </tr>
     <tr>
       <td>logits与topP的数据类型不一致。</td>
     </tr>
     <tr>
-      <td rowspan="4">ACLNN_ERR_INNER_TILING_ERROR</td>
-      <td rowspan="4">561002</td>
-      <td>logits为1维，或词表长度超过1048576。</td>
+      <td>q的数据类型不是FLOAT32。</td>
     </tr>
     <tr>
-      <td>q的数据类型不是FLOAT32，或q与logits的维度、尺寸不一致。</td>
+      <td rowspan="4">ACLNN_ERR_INNER_TILING_ERROR</td>
+      <td rowspan="4">561002</td>
+      <td>logits的维度不为2，或词表长度超过1048576。</td>
+    </tr>
+    <tr>
+      <td>q与logits的维度、尺寸不一致。</td>
     </tr>
     <tr>
       <td>topK、topP的维度或尺寸与logits的前n-1维不一致。</td>
@@ -437,7 +440,7 @@ aclnnStatus aclnnTopKTopPSample(
   - aclnnTopKTopPSample默认确定性实现。
 - 对于logits，它的元素应确保通过$exp(*)$运算后，对应结果不小于FLOAT32的最小有效值，否则对应的Safe_softmax结果将为0，可能继而导致算子的非预期输出。
 - 对于所有采样参数，它们的尺寸必须满足：batch>0，0<voc_size<=2^20。
-- topK和topP只接受非负值作为合法输入；传入0和负数不会跳过相应batch的采样，反而会引起预期之外的错误。
+- topK和topP只接受正值作为合法输入；传入0和负数会跳过相应batch的topK或topP采样。
 - logits、q、logitsTopKPSelect的尺寸和维度必须完全一致。
 - logits必须为形状[batch, voc_size]的二维Tensor。topK、topP和logitsSelectIdx必须为形状[batch]的一维非空Tensor。logits、topK、topP不允许传入空Tensor；如需跳过相应模块，需按下述规则设置输入。
 - 如果需要单独跳过topK模块，请传入形状为[batch]的一维Tensor，并按下一条规则设置每个元素。
