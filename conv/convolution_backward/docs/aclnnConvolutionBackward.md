@@ -130,12 +130,13 @@ aclnnStatus aclnnConvolutionBackward(
       <td>输入</td>
       <td>损失函数L对输出张量y的梯度。</td>
       <td>
-       <ul><li>支持空Tensor。</li>
+       <ul><li>空Tensor仅在input为空Tensor的场景下支持，且仅Atlas A2系列产品、Atlas A3系列产品、Ascend 950PR&950DT系列产品、Ascend 960DT系列产品支持（参见<a href="#约束说明" target="_blank">约束说明</a>）；Atlas推理系列产品、Atlas训练系列产品不支持空Tensor。</li>
        <li>数据类型与input、weight满足数据类型推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md" target="_blank">互推导关系</a>和<a href="#约束说明" target="_blank">约束说明</a>）。</li>
        <li>shape不支持broadcast，要求和input、weight满足卷积输入输出shape的推导关系。</li>
-       <li>数据格式需要与input、gradInput一致。</li></ul>
+       <li>数据格式需要与input、gradInput一致。</li>
+       <li>数据类型为HIFLOAT8时的适用条件参见gradInput的使用说明。</li></ul>
       </td>
-      <td>FLOAT、FLOAT16、BFLOAT16。</td>
+      <td>FLOAT、FLOAT16、BFLOAT16；HIFLOAT8（适用条件见gradInput的使用说明）。</td>
       <td>ND、NCL、NCHW、NCDHW</td>
       <td>参见<a href="#约束说明" target="_blank">约束说明</a></td>
       <td>√</td>
@@ -148,9 +149,10 @@ aclnnStatus aclnnConvolutionBackward(
        <ul><li>支持空Tensor。</li>
        <li>数据类型与gradOutput、weight满足数据类型推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md" target="_blank">互推导关系</a>和<a href="#约束说明" target="_blank">约束说明</a>）。</li>
        <li>shape不支持broadcast，要求和gradOutput、weight满足卷积输入输出shape的推导关系。</li>
-       <li>数据格式需要与gradOutput、gradInput一致。</li></ul>
+       <li>数据格式需要与gradOutput、gradInput一致。</li>
+       <li>数据类型为HIFLOAT8时的适用条件参见gradInput的使用说明。</li></ul>
       </td>
-      <td>FLOAT、FLOAT16、BFLOAT16。</td>
+      <td>FLOAT、FLOAT16、BFLOAT16；HIFLOAT8（适用条件见gradInput的使用说明）。</td>
       <td>ND、NCL、NCHW、NCDHW</td>
       <td>参见<a href="#约束说明" target="_blank">约束说明</a></td>
       <td>√</td>
@@ -160,12 +162,13 @@ aclnnStatus aclnnConvolutionBackward(
       <td>输入</td>
       <td>公式中的w。</td>
       <td>
-       <ul><li>支持空Tensor。</li>
+       <ul><li>空Tensor场景按transposed区分（详见<a href="#约束说明" target="_blank">约束说明</a>中的weight约束）：transposed为false时，C维度可为0，且要求input的C维度也为0；input为空Tensor且满足空Tensor约束时，D、H、W轴也可为0。transposed为true时，input为空Tensor且满足空Tensor约束时，C、D、H、W轴可为0。空Tensor仅Atlas A2系列产品、Atlas A3系列产品、Ascend 950PR&950DT系列产品、Ascend 960DT系列产品支持；Atlas推理系列产品、Atlas训练系列产品不支持空Tensor。</li>
        <li>数据类型与gradOutput、input满足数据类型推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md" target="_blank">互推导关系</a>和<a href="#约束说明" target="_blank">约束说明</a>）。</li>
        <li>shape不支持broadcast，要求和gradOutput、input满足卷积输入输出shape的推导关系。</li>
-       <li>数据格式需要与gradWeight一致。</li></ul>
+       <li>数据格式需要与gradWeight一致。</li>
+       <li>数据类型为HIFLOAT8时的适用条件参见gradInput的使用说明。</li></ul>
       </td>
-      <td>FLOAT、FLOAT16、BFLOAT16。</td>
+      <td>FLOAT、FLOAT16、BFLOAT16；HIFLOAT8（适用条件见gradInput的使用说明）。</td>
       <td>ND、NCL、NCHW、NCDHW</td>
       <td>参见<a href="#约束说明" target="_blank">约束说明</a></td>
       <td>√</td>
@@ -176,13 +179,13 @@ aclnnStatus aclnnConvolutionBackward(
       <td>卷积正向过程中偏置(bias)的shape。</td>
       <td>
        <ul><li>数组长度是1。</li>
-       <li>在普通卷积中等于[weight.shape[0]]，在转置卷积中等于[weight.shape[1] * groups]。</li>
-       <li>空Tensor场景下，当outputMask指定偏置的梯度需要计算时，biasSizes不能为nullptr。</li></ul>
+       <li>在普通卷积中（transposed为false）等于[weight.shape[0]]，在转置卷积中（transposed为true）等于[weight.shape[1] * groups]。</li>
+       <li>空Tensor场景下，当outputMask中偏置梯度对应位（第3位，下标为2）为true时，biasSizes不能为nullptr。</li></ul>
       </td>
       <td>INT64</td>
       <td>-</td>
       <td>-</td>
-      <td>×</td>
+      <td>-</td>
     </tr>
     <tr>
       <td>stride</td>
@@ -195,7 +198,7 @@ aclnnStatus aclnnConvolutionBackward(
       <td>INT64</td>
       <td>-</td>
       <td>参见<a href="#约束说明" target="_blank">约束说明</a></td>
-      <td>×</td>
+      <td>-</td>
     </tr>
     <tr>
       <td>padding</td>
@@ -203,13 +206,13 @@ aclnnStatus aclnnConvolutionBackward(
       <td>反向传播过程中对于输入填充。</td>
       <td>
        <ul><li>对于一维卷积反向，数组长度必须为1。</li>
-       <li>数组长度可以为weight维度减2，在2d场景下数组长度可以为4。</li>
+       <li>数组长度可以为weight维度减2，在2D场景下数组长度可以为4。</li>
        <li>数值必须大于等于0。</li></ul>
       </td>
       <td>INT64</td>
       <td>-</td>
       <td>参见<a href="#约束说明" target="_blank">约束说明</a></td>
-      <td>×</td>
+      <td>-</td>
     </tr>
     <tr>
       <td>dilation</td>
@@ -223,55 +226,55 @@ aclnnStatus aclnnConvolutionBackward(
       <td>INT64</td>
       <td>-</td>
       <td>参见<a href="#约束说明" target="_blank">约束说明</a></td>
-      <td>×</td>
+      <td>-</td>
     </tr>
     <tr>
       <td>transposed</td>
       <td>输入</td>
-      <td>转置卷积开启标志位，数据类型为bool，取值范围为true、false。当其值为True时开启转置卷积。</td>
+      <td>转置卷积开启标志位，数据类型为bool，取值范围为true、false。当其值为true时开启转置卷积。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
-      <td>×</td>
+      <td>-</td>
     </tr>
     <tr>
       <td>outputPadding</td>
       <td>输入</td>
       <td>反向传播过程中对于输出填充。</td>
       <td>
-        <ul><li>数组长度可以为weight维度减2，各维度的数值范围满足[0, max(stride对应维度数值, dilation对应维度数值))。</li>
-        <li>transposed为False场景下，要求每个元素值为0。</li></ul>
+        <ul><li>数组长度可以为weight维度减2，在2D场景下数组长度可以为4，依次为[padH0, padH1, padW0, padW1]，其中仅padH0、padW0参与形状推导和属性转换，padH1、padW1仅校验取值范围；各维度的数值范围满足[0, max(stride对应维度数值, dilation对应维度数值))。</li>
+        <li>transposed为false场景下，要求每个元素值为0。</li></ul>
       </td>
       <td>INT64</td>
       <td>-</td>
       <td>-</td>
-      <td>×</td>
+      <td>-</td>
     </tr>
     <tr>
       <td>groups</td>
       <td>输入</td>
       <td>反向传播过程中输入通道的分组数。</td>
       <td>
-       需满足groups*weight的C维度=input的C维度，groups取值范围为[1,65535]。
+       取值范围为[1,65535]。transposed为false时，需满足groups × weight的C维度 = input的C维度；transposed为true时，需满足weight的N维度（weight.shape[0]）= input的C维度，且groups × weight的C维度 = gradOutput的C维度（即输出通道数 = weight.shape[1] × groups）。
       </td>
       <td>INT32</td>
       <td>-</td>
       <td>-</td>
-      <td>×</td>
+      <td>-</td>
     </tr>
     <tr>
       <td>outputMask</td>
       <td>输入</td>
       <td>
-       <ul><li>输出掩码参数，指定输出中是否包含输入、权重、偏置的梯度。</li>
-       <li>反向传播过程输出掩码参数为True对应位置的梯度。</li></ul>
+       <ul><li>输出掩码，数组长度必须为3，依次对应gradInput、gradWeight、gradBias。</li>
+       <li>某个位置为true表示需要计算对应的梯度，此时该位置的输出指针不能为空指针；为false表示不计算对应的梯度，此时该位置的输出指针可以传入空指针。</li></ul>
       </td>
       <td>-</td>
+      <td>BOOL</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
-      <td>×</td>
     </tr>
     <tr>
       <td>cubeMathType</td>
@@ -282,13 +285,13 @@ aclnnStatus aclnnConvolutionBackward(
        <li>支持的枚举值如下：</li>
        <ul><li>0：KEEP_DTYPE，保持输入的数据类型进行计算。</li>
        <li>1：ALLOW_FP32_DOWN_PRECISION，允许将输入数据降精度计算。</li>
-       <li>2：USE_FP16，允许转换为数据类型FLOAT16进行计算。当输入数据类型是FLOAT，转换为FLOAT16计算。</li>
+       <li>2：USE_FP16，允许转换为数据类型FLOAT16进行计算。当输入数据类型是FLOAT或BFLOAT16时，转换为FLOAT16计算。</li>
        <li>3：USE_HF32，允许转换为数据类型HFLOAT32计算。当输入是FLOAT16，仍使用FLOAT16计算。</li></ul></ul>
       </td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
-      <td>×</td>
+      <td>-</td>
     </tr>
     <tr>
       <td>gradInput</td>
@@ -297,10 +300,11 @@ aclnnStatus aclnnConvolutionBackward(
       <td>
        <ul><li>支持空Tensor。</li>
        <li>数据类型与input保持一致。</li>
+       <li>使用HIFLOAT8时，仅支持Ascend 950PR&950DT系列产品、Ascend 960DT系列产品，且要求transposed为true、outputMask[0]为true，且不同时计算gradWeight、gradBias（outputMask[1]=false、outputMask[2]=false）；此时gradOutput、input、weight的数据类型也必须为HIFLOAT8。</li>
        <li>shape必须与input一致；当input为空Tensor时，gradInput也必须使用相同的空shape。</li>
        <li>数据格式需要与input、gradOutput一致。</li></ul>
       </td>
-      <td>FLOAT、FLOAT16、BFLOAT16。</td>
+      <td>FLOAT、FLOAT16、BFLOAT16；HIFLOAT8（适用条件见使用说明）。</td>
       <td>ND、NCL、NCHW、NCDHW</td>
       <td>-</td>
       <td>√</td>
@@ -311,6 +315,7 @@ aclnnStatus aclnnConvolutionBackward(
       <td>损失函数L对卷积核权重张量w的梯度。</td>
       <td>
        <ul><li>支持空Tensor。</li>
+       <li>shape与weight一致；数据类型与weight一致（Atlas A2系列产品、Atlas A3系列产品、Atlas推理系列产品、Atlas训练系列产品仅要求数据类型在支持范围内）。</li>
        <li>数据格式需要与weight一致。</li></ul>
       </td>
       <td>FLOAT、FLOAT16、BFLOAT16。</td>
@@ -324,6 +329,7 @@ aclnnStatus aclnnConvolutionBackward(
       <td>损失函数L对偏置b的梯度。</td>
       <td>
        <ul><li>支持空Tensor。</li>
+       <li>shape为一维，长度为gradOutput的C维度（即输出通道数）；transposed为false时等于weight.shape[0]，transposed为true时等于weight.shape[1] × groups。</li>
        <li>数据类型与gradOutput一致。</li></ul>
       </td>
       <td>FLOAT、FLOAT16、BFLOAT16。</td>
@@ -339,17 +345,17 @@ aclnnStatus aclnnConvolutionBackward(
       <td>-</td>
       <td>-</td>
       <td>-</td>
-      <td>×</td>
+      <td>-</td>
     </tr>
     <tr>
       <td>executor</td>
       <td>输出</td>
-      <td>返回op执行器，包含了算子计算流程。</td>
+      <td>返回算子执行器，包含了算子计算流程。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
-      <td>×</td>
+      <td>-</td>
     </tr>
    </tbody>
   </table>
@@ -371,41 +377,55 @@ aclnnStatus aclnnConvolutionBackward(
     </colgroup>
    <thead>
     <tr>
-     <th>返回值</th>
-     <th>错误码</th>
+     <th>返回码</th>
+     <th>码值</th>
      <th>描述</th>
    </tr>
    </thead>
    <tbody>
 
    <tr>
-     <td >ACLNN_ERR_PARAM_NULLPTR</td>
-     <td >161001</td>
-     <td>传入的gradOutput、input、weight、biasSizes、stride、padding、dilation、outputPadding、outputMask、求解gradInput、求解gradWeight、求解gradBias时是空指针。</td>
+     <td>ACLNN_ERR_PARAM_NULLPTR</td>
+     <td>161001</td>
+     <td>传入的gradOutput、input、weight、stride、padding、dilation、outputPadding、outputMask为空指针；或outputMask对应位为true时，gradInput、gradWeight、gradBias为空指针。</td>
    </tr>
    <tr>
+     <td rowspan="13">ACLNN_ERR_PARAM_INVALID</td>
+     <td rowspan="13">161002</td>
+     <td>gradOutput、input、weight、gradInput、gradWeight、gradBias的数据类型不在支持的范围之内。</td>
    </tr>
    <tr>
-     <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
-     <td rowspan="8">161002</td>
-   </tr>
-   <tr>
-     <td>gradOutput、input、weight的数据类型不在支持的范围之内。</td>
-   </tr>
-   <tr>
-     <td>gradOutput、input、weight的数据格式不在支持的范围之内。</td>
+     <td>gradOutput、input、weight、gradInput、gradWeight、gradBias的数据格式不在支持的范围之内。</td>
    </tr>
    <tr>
      <td>gradOutput、input、weight的shape不符合约束。</td>
    </tr>
    <tr>
-     <td>biasSizes、stride、padding、dilation、outputPadding的shape不符合约束。</td>
+     <td>outputMask对应位为true时，gradInput与input的shape不一致、gradWeight与weight的shape不一致，或gradBias不是一维、长度与gradOutput的C维度不一致。</td>
+   </tr>
+   <tr>
+     <td>stride、padding、dilation、outputPadding的数组长度不符合约束。</td>
+   </tr>
+   <tr>
+     <td>stride或dilation的数值小于1，padding的数值小于0，或outputPadding的数值不符合约束（transposed为false时应全为0；transposed为true时应大于等于0，且小于对应维度的stride或dilation）。</td>
+   </tr>
+   <tr>
+     <td>groups小于1。</td>
+   </tr>
+   <tr>
+     <td>outputMask的长度不为3。</td>
+   </tr>
+   <tr>
+     <td>cubeMathType的取值不在0-3范围内。</td>
+   </tr>
+   <tr>
+     <td>空Tensor场景下，outputMask中偏置梯度对应位为true时，biasSizes为空指针，或biasSizes的长度不为1、数值与输出通道数不一致。</td>
    </tr>
    <tr>
      <td>Atlas A2系列产品、Atlas A3系列产品在3D transposed=false场景下，weight的D、H、W维度大小均为1时，stride大于1或padding大于0。</td>
    </tr>
    <tr>
-     <td>不符合groups*weight的C维度=input的C维度。</td>
+     <td>transposed=false时不满足groups × weight的C维度 = input的C维度；或transposed=true时不满足weight的N维度 = input的C维度、groups × weight的C维度 = gradOutput的C维度。</td>
    </tr>
    <tr>
      <td>当前处理器不支持卷积反向传播。</td>
@@ -449,7 +469,7 @@ aclnnStatus aclnnConvolutionBackward(
        <tr>
        <td>executor</td>
        <td>输入</td>
-       <td>op执行器，包含了算子计算流程。</td>
+       <td>算子执行器，包含了算子计算流程。</td>
        </tr>
        <tr>
        <td>stream</td>
@@ -477,7 +497,7 @@ aclnnStatus aclnnConvolutionBackward(
 <!-- npu="950,960" id9 -->
 - Ascend 950PR&950DT系列产品、Ascend 960DT系列产品支持的约束类型如下：
   - 空Tensor约束：
-    - input的维度必须是2维以上。stride、padding、dilation、outputPadding的维度必须等于input维度-2，其中padding在2D的时候可以是4维。
+    - input的维度必须是2维以上。stride、padding、dilation、outputPadding的维度必须等于input维度-2，其中padding、outputPadding在2D的时候可以是4维。
     - transposed=false时，D、H、W维度约束满足公式一（见下方说明）。
     - transposed=true时，weight的N轴必须大于0，且weight的N轴必须和input的C轴相等。
   - input约束：
@@ -485,7 +505,7 @@ aclnnStatus aclnnConvolutionBackward(
     - transposed=false：支持N、C维度为0的空Tensor（C维度为0时要求weight的C维度也为0）。当N或C维度为0且满足空Tensor约束时，还支持DHW维度为0。
   - weight约束：
     - transposed=true：H、W的大小应该在[1,255]的范围内，其他维度的大小应该大于等于1。当input为空Tensor且满足空Tensor约束时，此时支持C、D、H、W轴为0。
-    - transposed=false：支持C维度等于0（C为0时要求input C维度也为0），所有维度的大小应该大于等于1。当input为空Tensor且满足空Tensor约束时，此时支持D、H、W轴为0。
+    - transposed=false：支持C维度等于0（C为0时要求input C维度也为0），除C维度外的其他维度大小应该大于等于1。当input为空Tensor且满足空Tensor约束时，此时支持D、H、W轴为0。
   - stride约束：
     - 1D、2D和3D transposed=false场景，各个值都应该大于等于1。1D、2D和3D transposed=true场景，strideD应该在[1,1000000]的范围内，strideH、strideW应该在[1,2147483646]的范围内。
   - padding约束：
@@ -493,7 +513,7 @@ aclnnStatus aclnnConvolutionBackward(
   - dilation约束：
     - 1D、2D和3D transposed=false场景，各个值都应该大于等于1。1D、2D和3D transposed=true场景，dilationD应该在[1,1000000]的范围内，dilationH、dilationW应该在[1,2147483646]的范围内。
   - dtype约束：
-    - 只有在transposed=true且outputMask[0]=true时，数据类型才支持HIFLOAT8，且仅支持 gradInput 路径，不支持 gradWeight、gradBias 路径。
+    - HIFLOAT8支持两种路径：一是transposed=true且outputMask[0]=true时的gradInput路径，此时gradOutput、input、weight、gradInput的数据类型均为HIFLOAT8，gradBias必须传入空指针；二是仅计算gradWeight（outputMask[1]=true且outputMask[0]=false）时的gradWeight路径，此时gradOutput、input、weight的数据类型均为HIFLOAT8，gradWeight的数据类型为FLOAT，要求groups为1，transposed=true时outputPadding必须全为0，gradInput、gradBias必须传入空指针。gradBias路径不支持HIFLOAT8。
   - 数据格式约束：
     - ND格式仅1D卷积反向（Tensor维度为3）场景支持，此时按NCL格式处理；2D场景仅支持NCHW格式，3D场景仅支持NCDHW格式。
   - cubeMathType说明：
@@ -502,30 +522,35 @@ aclnnStatus aclnnConvolutionBackward(
     - 枚举值为2：输入为FLOAT或BFLOAT16时转换为FLOAT16计算，输出数据类型保持不变。
     - 枚举值为3：当输入是FLOAT，转换为HFLOAT32计算。当输入为其他数据类型时不做处理。
   - 其他约束：
-    - padding区域梯度的计算行为取决于输入shape，根据算子优化策略的不同，padding区域梯度可能直接置0。
+    - padding区域梯度的计算行为取决于输入shape：不同shape下算子内部选择的实现路径不同，部分实现路径下padding区域的梯度直接置0，不做计算。
+      该行为由算子内部的实现优化决定，接口不承诺具体的触发条件，调用方不应依赖padding区域梯度的取值。
 <!-- end id9 -->
 <!-- npu="A3,910b" id10 -->
 - Atlas A2系列产品、Atlas A3系列产品支持的约束类型如下：
   - 空Tensor约束：
-    - input的维度必须是2维以上。stride、padding、dilation、outputPadding的维度必须等于input维度-2，其中padding在2D的时候可以是4维。
+    - input的维度必须是2维以上。stride、padding、dilation、outputPadding的维度必须等于input维度-2，其中padding、outputPadding在2D的时候可以是4维。
     - transposed=false时，D、H、W维度约束满足公式一（见下方说明）。
     - transposed=true时，weight的N轴必须大于0，且weight的N轴必须和input的C轴相等。
   - gradOutput约束：
     - 1D、2D和3D transposed=false场景，各个维度的大小应该大于等于1，当input为空Tensor时，支持N、C、D、H、W维度为0。
+    - 1D、2D和3D transposed=true场景，gradOutput的C维度必须等于groups × weight的C维度（参见groups参数说明及错误码表）。
   - input约束：
     - 1D、2D和3D transposed=false场景，各个维度的大小应该大于等于1。
     - transposed=true：支持N维度为0的空Tensor。当N维度为0且满足空Tensor约束时，还支持DHW维度为0。
     - transposed=false：支持N、C维度为0的空Tensor（C维度为0时要求weight的C维度也为0）。当N或C维度为0且满足空Tensor约束时，还支持DHW维度为0。
   - weight约束：
-    - 2d和3d transposed=false场景，H、W的大小应该在[1,255]的范围内，其他维度的大小应该大于等于1。1d transposed=false场景，L的大小应该在[1,255]的范围内，其他维度的大小应该大于等于1。
+    - 2D和3D transposed=false场景，H、W的大小应该在[1,255]的范围内，除C维度外的其他维度大小应该大于等于1。1D transposed=false场景，L的大小应该在[1,255]的范围内，除C维度外的其他维度大小应该大于等于1。
     - transposed=true：当input为空Tensor且满足空Tensor约束时，此时支持C、D、H、W轴为0。
-    - transposed=false：支持C维度等于0（C为0时要求input C维度也为0），当input为空Tensor且满足空Tensor约束时，此时支持D、H、W轴为0。
+    - transposed=false：支持C维度等于0（C为0时要求input C维度也为0），除C维度外的其他维度大小应该大于等于1；当input为空Tensor且满足空Tensor约束时，此时支持D、H、W轴为0。
   - stride约束：
-    - 3d transposed=false场景，strideD应该大于等于1，strideH、strideW应该在[1,63]的范围内。1d和2d transposed=false场景，各个值都应该大于等于1。
+    - 3D transposed=false场景，strideD应该大于等于1，strideH、strideW应该在[1,63]的范围内。1D和2D transposed=false场景，各个值都应该大于等于1。
+    - 1D、2D和3D transposed=true场景，各个值应该大于等于1。
   - padding约束：
-    - 3d transposed=false场景，paddingD应该大于等于0，paddingH、paddingW应该在[0,255]的范围内。1d和2d transposed=false场景，各个值都应该在[0,255]的范围内。
+    - 3D transposed=false场景，paddingD应该大于等于0，paddingH、paddingW应该在[0,255]的范围内。1D和2D transposed=false场景，各个值都应该在[0,255]的范围内。
+    - 1D、2D和3D transposed=true场景，各个值应该大于等于0。
   - dilation约束：
     - 1D、2D和3D transposed=false场景，各个值都应该在[1,255]的范围内。
+    - 1D、2D和3D transposed=true场景，各个值应该大于等于1。
   - dtype约束：
     - 不支持HIFLOAT8、FLOAT8_E4M3FN。
   - 数据格式约束：
@@ -552,7 +577,7 @@ aclnnStatus aclnnConvolutionBackward(
     - 枚举值为2：暂无约束。
     - 枚举值为3：当输入是FLOAT，Cube计算单元暂不支持。
   - 其他约束：
-    - 当前仅支持1D和2D卷积的反向传播，暂不支持3D卷积的反向传播。
+    - 当前仅支持1D和2D卷积的反向传播，支持transposed=true和transposed=false两种场景；暂不支持3D卷积的反向传播。
 <!-- end id11 -->
 
 - 公式一：
@@ -633,14 +658,17 @@ int CreateAclTensor(const std::vector<T> &hostData, const std::vector<int64_t> &
         strides[i] = shape[i + 1] * strides[i + 1];
     }
 
-    // 调用aclCreateTensor接口创建aclTensor
-    if (shape.size() == 4) {
-        *tensor = aclCreateTensor(shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_NCHW,
-                                  shape.data(), shape.size(), *DeviceAddr);
-    } else {
-        *tensor = aclCreateTensor(shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND,
-                                  shape.data(), shape.size(), *DeviceAddr);
+    // 调用aclCreateTensor接口创建aclTensor，按维度选择数据格式：3维为NCL，4维为NCHW，5维为NCDHW，其余为ND
+    aclFormat format = aclFormat::ACL_FORMAT_ND;
+    if (shape.size() == 3) {
+        format = aclFormat::ACL_FORMAT_NCL;
+    } else if (shape.size() == 4) {
+        format = aclFormat::ACL_FORMAT_NCHW;
+    } else if (shape.size() == 5) {
+        format = aclFormat::ACL_FORMAT_NCDHW;
     }
+    *tensor = aclCreateTensor(shape.data(), shape.size(), dataType, strides.data(), 0, format,
+                              shape.data(), shape.size(), *DeviceAddr);
 
     return 0;
 }

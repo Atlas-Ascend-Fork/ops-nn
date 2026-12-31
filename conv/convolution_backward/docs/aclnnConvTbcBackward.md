@@ -171,8 +171,8 @@ aclnnStatus aclnnConvTbcBackward(
      <td>
        <ul>
         <li>shape为(C<sub>out</sub>)。</li>
-        <li>一维且与weight第三维相等，不允许传入空指针。</li>
-        <li>数据类型需在支持范围内，其数值不参与梯度计算。</li></ul>
+        <li>一维且与weight第三维相等；支持空Tensor，不允许传入空指针。</li>
+        <li>数据类型需在支持范围内，不要求与self、weight一致；bias仅用于shape推导，其数值不参与梯度计算。</li></ul>
      </td>
      <td>FLOAT、FLOAT16、BFLOAT16</td>
      <td>ND</td>
@@ -184,12 +184,15 @@ aclnnStatus aclnnConvTbcBackward(
      <td>输入</td>
      <td>反向传播过程中在输入的T维度上左右填充的个数。</td>
      <td>
-       <ul><li>大小必须大于等于0，建议不超过2147483647。</li></ul>
+       <ul>
+        <li>大小必须大于等于0，接口仅校验该下限；2147483647为建议上限，不是硬性约束。</li>
+        <li>与正向接口aclnnConvTbc配套使用时，pad应与正向取值相同，正向接口要求的取值范围为[0,255]。</li>
+       </ul>
      </td>
      <td>INT64</td>
      <td>-</td>
      <td>-</td>
-     <td>×</td>
+     <td>-</td>
     </tr>
     <tr>
      <td>cubeMathType</td>
@@ -200,14 +203,17 @@ aclnnStatus aclnnConvTbcBackward(
        <ul>
        <li>0：KEEP_DTYPE，保持输入的数据类型进行计算。</li>
        <li>1：ALLOW_FP32_DOWN_PRECISION，允许将输入数据降精度计算。</li>
-       <li>2：USE_FP16，允许转换为数据类型FLOAT16进行计算。当输入数据类型是FLOAT，转换为FLOAT16计算。</li>
+       <li>2：USE_FP16，允许转换为数据类型FLOAT16进行计算。当输入数据类型是FLOAT或BFLOAT16时，转换为FLOAT16计算。</li>
+       <!-- npu="910" id15 -->
+       <li>2：USE_FP16场景下，Atlas训练系列产品不支持BFLOAT16输入。</li>
+       <!-- end id15 -->
        <li>3：USE_HF32，允许转换为数据类型HFLOAT32计算。当输入是FLOAT16，仍使用FLOAT16计算。</li>
        </ul>
      </td>
      <td>INT8</td>
      <td>-</td>
      <td>-</td>
-     <td>×</td>
+     <td>-</td>
     </tr>
     <tr>
      <td>gradInput</td>
@@ -260,17 +266,17 @@ aclnnStatus aclnnConvTbcBackward(
      <td>-</td>
      <td>-</td>
      <td>-</td>
-     <td>×</td>
+     <td>-</td>
     </tr>
     <tr>
      <td>executor</td>
      <td>输出</td>
-     <td>返回op执行器，包含了算子计算流程。</td>
+     <td>返回算子执行器，包含了算子计算流程。</td>
      <td>-</td>
      <td>-</td>
      <td>-</td>
      <td>-</td>
-     <td>×</td>
+     <td>-</td>
     </tr>
     </tbody>
   </table>
@@ -297,8 +303,8 @@ aclnnStatus aclnnConvTbcBackward(
     </colgroup>
     <thead>
      <tr>
-       <th>返回值</th>
-       <th>错误码</th>
+       <th>返回码</th>
+       <th>码值</th>
        <th>描述</th>
      </tr>
     </thead>
@@ -335,7 +341,7 @@ aclnnStatus aclnnConvTbcBackward(
       <td>bias的维度值不等于weight的第三个维度值。</td>
     </tr>
     <tr>
-      <td>pad值不满足要求。</td>
+      <td>pad小于0。</td>
     </tr>
     <tr>
       <td>cubeMathType的取值不在0-3范围内。</td>
@@ -378,7 +384,7 @@ aclnnStatus aclnnConvTbcBackward(
      <tr>
        <td>executor</td>
        <td>输入</td>
-       <td>op执行器，包含了算子计算流程。</td>
+       <td>算子执行器，包含了算子计算流程。</td>
      </tr>
      <tr>
        <td>stream</td>
@@ -415,7 +421,7 @@ aclnnStatus aclnnConvTbcBackward(
     - C<sub>in</sub> 必须等于weight的第二维。
   - weight约束：
     - 支持空Tensor。
-    - K、C<sub>in</sub>、C<sub>out</sub> 均需大于等于0。
+    - K、C<sub>in</sub>、C<sub>out</sub> 均需大于等于0，等于0仅用于空Tensor场景；weight为非空Tensor时，各维度均需大于等于1。
     - C<sub>in</sub> 必须等于input的第三维，C<sub>out</sub> 必须等于bias和self的最后一维。
   - dtype约束：
     - 不支持HIFLOAT8、FLOAT8_E4M3FN。
@@ -427,7 +433,8 @@ aclnnStatus aclnnConvTbcBackward(
   - 空Tensor语义：
     - 当self、input、weight、bias中任一输入为空Tensor时，走空Tensor计算分支：gradInput、gradWeight填充为全0；gradBias在self非空Tensor时按偏置梯度计算公式对self沿T、B维度求和得到，在self为空Tensor时填充为全0。输出参数自身为空Tensor时，不写入数据。
   - 其他约束：
-    - padding区域梯度的计算行为取决于输入shape，根据算子优化策略的不同，padding区域梯度可能直接置0。
+    - padding区域梯度的计算行为取决于输入shape，部分场景下padding区域的梯度直接置0，不做计算。
+      接口不承诺具体的触发条件，调用方不应依赖padding区域梯度的取值。
 <!-- end id9 -->
 <!-- npu="A3,910b" id10 -->
 - Atlas A2系列产品、Atlas A3系列产品支持的约束类型如下：
@@ -442,7 +449,7 @@ aclnnStatus aclnnConvTbcBackward(
     - input数据类型不支持HIFLOAT8。
   - weight约束：
     - 支持空Tensor。
-    - K、C<sub>in</sub>、C<sub>out</sub> 均需大于等于0。
+    - K、C<sub>in</sub>、C<sub>out</sub> 均需大于等于0，等于0仅用于空Tensor场景；weight为非空Tensor时，各维度均需大于等于1。
     - C<sub>in</sub> 必须等于input的第三维，C<sub>out</sub> 必须等于bias和self的最后一维。
     - weight数据类型不支持HIFLOAT8。
   - dtype约束：
@@ -469,7 +476,7 @@ aclnnStatus aclnnConvTbcBackward(
     - input数据类型不支持BFLOAT16、HIFLOAT8。
   - weight约束：
     - 支持空Tensor。
-    - K、C<sub>in</sub>、C<sub>out</sub> 均需大于等于0。
+    - K、C<sub>in</sub>、C<sub>out</sub> 均需大于等于0，等于0仅用于空Tensor场景；weight为非空Tensor时，各维度均需大于等于1。
     - C<sub>in</sub> 必须等于input的第三维，C<sub>out</sub> 必须等于bias和self的最后一维。
     - weight数据类型不支持BFLOAT16、HIFLOAT8。
   - dtype约束：

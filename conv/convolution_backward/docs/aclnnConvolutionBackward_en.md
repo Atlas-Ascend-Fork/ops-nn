@@ -132,12 +132,13 @@ aclnnStatus aclnnConvolutionBackward(
       <td>Input</td>
       <td>Gradient of the loss function L with respect to the output tensor y.</td>
       <td>
-       <ul><li>Supports empty tensors.</li>
+       <ul><li>Empty tensors are supported only when input is an empty tensor, and only on Atlas A2 series products, Atlas A3 series products, Ascend 950PR&950DT series products, and Ascend 960DT series products (see <a href="#constraints" target="_blank">Constraints</a>). Empty tensors are not supported on Atlas inference products and Atlas training products.</li>
        <li>The data type and input, weight satisfy the data type deduction rules (see <a href="../../../docs/en/context/deduction_relationship.md" target="_blank">Deduction Relationship</a> and <a href="#constraints" target="_blank">Constraints</a>).</li>
        <li>The shape does not support broadcast and must satisfy the convolution input and output shape deduction relationship with input and weight.</li>
-       <li>The data format must be consistent with input and gradInput.</li></ul>
+       <li>The data format must be consistent with input and gradInput.</li>
+       <li>For the applicable conditions of the HIFLOAT8 data type, see the description of gradInput.</li></ul>
       </td>
-      <td>FLOAT, FLOAT16, BFLOAT16 (BFLOAT16 is not supported on Atlas inference products and Atlas training products)</td>
+      <td>FLOAT, FLOAT16, BFLOAT16 (BFLOAT16 is not supported on Atlas inference products and Atlas training products); HIFLOAT8 (for applicable conditions, see the description of gradInput)</td>
       <td>NCL, NCHW, NCDHW</td>
       <td>See <a href="#constraints" target="_blank">Constraints.</a></td>
       <td>√</td>
@@ -150,9 +151,10 @@ aclnnStatus aclnnConvolutionBackward(
        <ul><li>Supports empty tensors.</li>
        <li>The data type and gradOutput, weight satisfy the data type deduction rules (see <a href="../../../docs/en/context/deduction_relationship.md" target="_blank">Deduction Relationship</a> and <a href="#constraints" target="_blank">Constraints</a>).</li>
        <li>The shape does not support broadcast and must satisfy the convolution input and output shape deduction relationship with gradOutput and weight.</li>
-       <li>The data format must be consistent with gradOutput and gradInput.</li></ul>
+       <li>The data format must be consistent with gradOutput and gradInput.</li>
+       <li>For the applicable conditions of the HIFLOAT8 data type, see the description of gradInput.</li></ul>
       </td>
-      <td>FLOAT, FLOAT16, BFLOAT16 (BFLOAT16 is not supported on Atlas inference products and Atlas training products)</td>
+      <td>FLOAT, FLOAT16, BFLOAT16 (BFLOAT16 is not supported on Atlas inference products and Atlas training products); HIFLOAT8 (for applicable conditions, see the description of gradInput)</td>
       <td>NCL, NCHW, NCDHW</td>
       <td>See <a href="#constraints" target="_blank">Constraints.</a></td>
       <td>√</td>
@@ -162,12 +164,13 @@ aclnnStatus aclnnConvolutionBackward(
       <td>Input</td>
       <td>w in the formula.</td>
       <td>
-       <ul><li>Supports empty tensors.</li>
+       <ul><li>Empty tensor scenarios differ depending on transposed (see the weight constraint in <a href="#constraints" target="_blank">Constraints</a>): when transposed is false, the C dimension can be 0 and the C dimension of input must also be 0; when input is an empty tensor and the empty tensor constraint is satisfied, the D, H, and W axes can also be 0. When transposed is true and input is an empty tensor satisfying the empty tensor constraint, the C, D, H, and W axes can be 0. Empty tensors are supported only on Atlas A2 series products, Atlas A3 series products, Ascend 950PR&950DT series products, and Ascend 960DT series products; empty tensors are not supported on Atlas inference products and Atlas training products.</li>
        <li>The data type and gradOutput, input satisfy the data type deduction rules (see <a href="../../../docs/en/context/deduction_relationship.md" target="_blank">Deduction Relationship</a> and <a href="#constraints" target="_blank">Constraints</a>).</li>
        <li>The shape does not support broadcast and must satisfy the convolution input and output shape deduction relationship with gradOutput and input.</li>
-       <li>The data format must be consistent with gradWeight.</li></ul>
+       <li>The data format must be consistent with gradWeight.</li>
+       <li>For the applicable conditions of the HIFLOAT8 data type, see the description of gradInput.</li></ul>
       </td>
-      <td>FLOAT, FLOAT16, BFLOAT16 (BFLOAT16 is not supported on Atlas inference products and Atlas training products)</td>
+      <td>FLOAT, FLOAT16, BFLOAT16 (BFLOAT16 is not supported on Atlas inference products and Atlas training products); HIFLOAT8 (for applicable conditions, see the description of gradInput)</td>
       <td>NCL, NCHW, NCDHW</td>
       <td>See <a href="#constraints" target="_blank">Constraints.</a></td>
       <td>√</td>
@@ -178,13 +181,13 @@ aclnnStatus aclnnConvolutionBackward(
       <td>Shape of the bias during convolution forward.</td>
       <td>
        <ul><li>The array length is 1.</li>
-       <li>In normal convolution, it equals [weight.shape[0]]. In transposed convolution, it equals [weight.shape[1] * groups].</li>
-       <li>In the empty tensor scenario, when outputMask specifies that the gradient of bias needs to be computed, biasSizes cannot be nullptr.</li></ul>
+       <li>In normal convolution (transposed is false), it equals [weight.shape[0]]. In transposed convolution (transposed is true), it equals [weight.shape[1] * groups].</li>
+       <li>In the empty tensor scenario, when the bias gradient bit in outputMask (the third bit, index 2) is true, biasSizes cannot be nullptr.</li></ul>
       </td>
       <td>INT64</td>
       <td>-</td>
       <td>-</td>
-      <td>×</td>
+      <td>-</td>
     </tr>
     <tr>
       <td>stride</td>
@@ -197,7 +200,7 @@ aclnnStatus aclnnConvolutionBackward(
       <td>INT64</td>
       <td>-</td>
       <td>See <a href="#constraints" target="_blank">Constraints.</a></td>
-      <td>×</td>
+      <td>-</td>
     </tr>
     <tr>
       <td>padding</td>
@@ -211,7 +214,7 @@ aclnnStatus aclnnConvolutionBackward(
       <td>INT64</td>
       <td>-</td>
       <td>See <a href="#constraints" target="_blank">Constraints.</a></td>
-      <td>×</td>
+      <td>-</td>
     </tr>
     <tr>
       <td>dilation</td>
@@ -225,55 +228,55 @@ aclnnStatus aclnnConvolutionBackward(
       <td>INT64</td>
       <td>-</td>
       <td>See <a href="#constraints" target="_blank">Constraints.</a></td>
-      <td>×</td>
+      <td>-</td>
     </tr>
     <tr>
       <td>transposed</td>
       <td>Input</td>
-      <td>Flag that indicates whether transposed convolution is enabled. The bool value range is true and false. Transposed convolution is enabled when the value is True.</td>
+      <td>Flag that indicates whether transposed convolution is enabled. The bool value range is true and false. Transposed convolution is enabled when the value is true.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
-      <td>×</td>
+      <td>-</td>
     </tr>
     <tr>
       <td>outputPadding</td>
       <td>Input</td>
       <td>Padding for the output during backward propagation.</td>
       <td>
-        <ul><li>The array length can be weight dimension minus 2. The value range of each dimension satisfies [0, max(stride value of the corresponding dimension, dilation value of the corresponding dimension)).</li>
-        <li>When transposed is False, each element value must be 0.</li></ul>
+        <ul><li>The array length can be weight dimension minus 2. In the 2D scenario, the array length can be 4, in the order of [padH0, padH1, padW0, padW1]. Only padH0 and padW0 are used for shape deduction and attribute conversion, and padH1 and padW1 are only validated for the value range. The value range of each dimension satisfies [0, max(stride value of the corresponding dimension, dilation value of the corresponding dimension)).</li>
+        <li>When transposed is false, each element value must be 0.</li></ul>
       </td>
       <td>INT64</td>
       <td>-</td>
       <td>-</td>
-      <td>×</td>
+      <td>-</td>
     </tr>
     <tr>
       <td>groups</td>
       <td>Input</td>
       <td>Number of groups of input channels during backward propagation.</td>
       <td>
-       Must satisfy groups * C dimension of weight = C dimension of input. The value range of groups is [1, 65535].
+       The value range of groups is [1, 65535]. When transposed is false, groups × C dimension of weight = C dimension of input must be met. When transposed is true, the N dimension of weight (weight.shape[0]) = C dimension of input and groups × C dimension of weight = C dimension of gradOutput must be met (that is, the number of output channels = weight.shape[1] × groups).
       </td>
       <td>INT32</td>
       <td>-</td>
       <td>-</td>
-      <td>×</td>
+      <td>-</td>
     </tr>
     <tr>
       <td>outputMask</td>
       <td>Input</td>
       <td>
-       <ul><li>Output mask parameter that specifies whether the output includes the gradients of input, weight, and bias.</li>
-       <li>During backward propagation, the output mask parameter is the gradient at the position corresponding to True.</li></ul>
+       <ul><li>Output mask. The array length must be 3, corresponding to gradInput, gradWeight, and gradBias in sequence.</li>
+       <li>A value of true at a position indicates that the corresponding gradient needs to be computed, and the output pointer at this position cannot be a null pointer. A value of false indicates that the corresponding gradient is not computed, and the output pointer at this position can be a null pointer.</li></ul>
       </td>
       <td>-</td>
+      <td>BOOL</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
-      <td>×</td>
     </tr>
     <tr>
       <td>cubeMathType</td>
@@ -284,13 +287,13 @@ aclnnStatus aclnnConvolutionBackward(
        <li>The supported enumeration values are as follows:</li>
        <ul><li>0: KEEP_DTYPE, keep the input data type for computation.</li>
        <li>1: ALLOW_FP32_DOWN_PRECISION, allow the input data to be computed with reduced precision.</li>
-       <li>2: USE_FP16, allow conversion to data type FLOAT16 for computation. When the input data type is FLOAT, convert to FLOAT16 for computation.</li>
+       <li>2: USE_FP16, allow conversion to data type FLOAT16 for computation. When the input data type is FLOAT or BFLOAT16, convert to FLOAT16 for computation.</li>
        <li>3: USE_HF32, allow conversion to data type HFLOAT32 for computation. When the input is FLOAT16, FLOAT16 is still used for computation.</li></ul></ul>
       </td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
-      <td>×</td>
+      <td>-</td>
     </tr>
     <tr>
       <td>gradInput</td>
@@ -299,10 +302,11 @@ aclnnStatus aclnnConvolutionBackward(
       <td>
        <ul><li>Supports empty tensors.</li>
        <li>The data type is consistent with input.</li>
+       <li>HIFLOAT8 is supported only on Ascend 950PR&950DT series products and Ascend 960DT series products, and only when transposed is true, outputMask[0] is true, and gradWeight and gradBias are not computed at the same time (outputMask[1]=false and outputMask[2]=false). In this case, the data types of gradOutput, input, and weight must also be HIFLOAT8.</li>
        <li>The shape must be consistent with input. When input is an empty tensor, gradInput must also use the same empty shape.</li>
        <li>The data format must be consistent with input and gradOutput.</li></ul>
       </td>
-      <td>FLOAT, FLOAT16, BFLOAT16 (BFLOAT16 is not supported on Atlas inference products and Atlas training products)</td>
+      <td>FLOAT, FLOAT16, BFLOAT16 (BFLOAT16 is not supported on Atlas inference products and Atlas training products); HIFLOAT8 (for applicable conditions, see the description above)</td>
       <td>NCL, NCHW, NCDHW</td>
       <td>-</td>
       <td>√</td>
@@ -313,6 +317,7 @@ aclnnStatus aclnnConvolutionBackward(
       <td>Gradient of the loss function L with respect to the convolution kernel weight tensor w.</td>
       <td>
        <ul><li>Supports empty tensors.</li>
+       <li>The shape is consistent with weight; the data type is consistent with weight (for Atlas A2 series products, Atlas A3 series products, Atlas inference products, and Atlas training products, the data type only needs to be within the supported range).</li>
        <li>The data format must be consistent with weight.</li></ul>
       </td>
       <td>FLOAT, FLOAT16, BFLOAT16 (BFLOAT16 is not supported on Atlas inference products and Atlas training products)</td>
@@ -326,6 +331,7 @@ aclnnStatus aclnnConvolutionBackward(
       <td>Gradient of the loss function L with respect to bias b.</td>
       <td>
        <ul><li>Supports empty tensors.</li>
+       <li>The shape is one-dimensional, and its length is the C dimension of gradOutput (that is, the number of output channels); it equals weight.shape[0] when transposed is false and weight.shape[1] × groups when transposed is true.</li>
        <li>The data type is consistent with gradOutput.</li></ul>
       </td>
       <td>FLOAT, FLOAT16, BFLOAT16 (BFLOAT16 is not supported on Atlas inference products and Atlas training products)</td>
@@ -341,17 +347,17 @@ aclnnStatus aclnnConvolutionBackward(
       <td>-</td>
       <td>-</td>
       <td>-</td>
-      <td>×</td>
+      <td>-</td>
     </tr>
     <tr>
       <td>executor</td>
       <td>Output</td>
-      <td>Returns the op executor, which includes the operator computation process.</td>
+      <td>Returns the operator executor, which includes the operator computation process.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
-      <td>×</td>
+      <td>-</td>
     </tr>
    </tbody>
   </table>
@@ -369,8 +375,8 @@ aclnnStatus aclnnConvolutionBackward(
     </colgroup>
    <thead>
     <tr>
-     <th>Return Value</th>
-     <th>Error Code</th>
+     <th>Return Code</th>
+     <th>Code Value</th>
      <th>Description</th>
    </tr>
    </thead>
@@ -379,31 +385,45 @@ aclnnStatus aclnnConvolutionBackward(
    <tr>
      <td>ACLNN_ERR_PARAM_NULLPTR</td>
      <td>161001</td>
-     <td>The passed gradOutput, input, weight, biasSizes, stride, padding, dilation, outputPadding, outputMask, gradInput, gradWeight, or gradBias is a null pointer.</td>
+     <td>The passed gradOutput, input, weight, stride, padding, dilation, outputPadding, or outputMask is a null pointer; or when the corresponding outputMask bit is true, gradInput, gradWeight, or gradBias is a null pointer.</td>
    </tr>
    <tr>
+     <td rowspan="13">ACLNN_ERR_PARAM_INVALID</td>
+     <td rowspan="13">161002</td>
+     <td>The data type of gradOutput, input, weight, gradInput, gradWeight, or gradBias is not within the supported range.</td>
    </tr>
    <tr>
-     <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
-     <td rowspan="8">161002</td>
-   </tr>
-   <tr>
-     <td>The data type of gradOutput, input, or weight is not within the supported range.</td>
-   </tr>
-   <tr>
-     <td>The data format of gradOutput, input, or weight is not within the supported range.</td>
+     <td>The data format of gradOutput, input, weight, gradInput, gradWeight, or gradBias is not within the supported range.</td>
    </tr>
    <tr>
      <td>The shape of gradOutput, input, or weight does not meet the constraint.</td>
    </tr>
    <tr>
-     <td>The shape of biasSizes, stride, padding, dilation, or outputPadding does not meet the constraint.</td>
+     <td>When the corresponding outputMask bit is true, the shape of gradInput is inconsistent with that of input, the shape of gradWeight is inconsistent with that of weight, or gradBias is not one-dimensional or its length is inconsistent with the C dimension of gradOutput.</td>
+   </tr>
+   <tr>
+     <td>The array length of stride, padding, dilation, or outputPadding does not meet the constraint.</td>
+   </tr>
+   <tr>
+     <td>A value of stride or dilation is less than 1, a value of padding is less than 0, or a value of outputPadding does not meet the constraint (all must be 0 when transposed is false; must be greater than or equal to 0 and less than the stride or dilation of the corresponding dimension when transposed is true).</td>
+   </tr>
+   <tr>
+     <td>groups is less than 1.</td>
+   </tr>
+   <tr>
+     <td>The length of outputMask is not 3.</td>
+   </tr>
+   <tr>
+     <td>The value of cubeMathType is not within the range 0-3.</td>
+   </tr>
+   <tr>
+     <td>In the empty tensor scenario, when the bias gradient bit in outputMask is true, biasSizes is a null pointer, or the length of biasSizes is not 1 or its value is inconsistent with the number of output channels.</td>
    </tr>
    <tr>
      <td>For Atlas A2 and Atlas A3 series products in the 3D transposed=false scenario, when the D, H, and W dimensions of weight are all 1, stride is greater than 1 or padding is greater than 0.</td>
    </tr>
    <tr>
-     <td>The condition groups * C dimension of weight = C dimension of input is not met.</td>
+     <td>When transposed=false, groups × C dimension of weight = C dimension of input is not met; or when transposed=true, N dimension of weight = C dimension of input and groups × C dimension of weight = C dimension of gradOutput are not met.</td>
    </tr>
    <tr>
      <td>The current processor does not support convolution backward propagation.</td>
@@ -443,7 +463,7 @@ aclnnStatus aclnnConvolutionBackward(
        <tr>
        <td>executor</td>
        <td>Input</td>
-       <td>Op executor, which includes the operator computation process.</td>
+       <td>Operator executor, which includes the operator computation process.</td>
        </tr>
        <tr>
        <td>stream</td>
@@ -493,7 +513,7 @@ aclnnStatus aclnnConvolutionBackward(
    <tr>
      <th scope="row">Empty tensor constraint</th>
      <td colspan="2">
-        <ul><li>The dimension of input must be 2 or more. The dimension of stride, padding, dilation, and outputPadding must equal input dimension minus 2, where padding can be 4-dimensional in 2D.</li>
+        <ul><li>The dimension of input must be 2 or more. The dimension of stride, padding, dilation, and outputPadding must equal input dimension minus 2, where padding and outputPadding can be 4-dimensional in 2D.</li>
         <li>When transposed=false, the D, H, and W dimension constraints satisfy Formula 1 (see the description below the table).</li>
         <li>When transposed=true:</li>
           <ul><li>The N axis of weight must be greater than 0.</li>
@@ -506,7 +526,7 @@ aclnnStatus aclnnConvolutionBackward(
      <th scope="row">gradOutput constraint</th>
      <td>-</td>
      <td>
-        In the 1d, 2d, and 3d transposed=false scenarios, the size of each dimension should be greater than or equal to 1. When input is an empty tensor, N, C, D, H, and W dimensions of 0 are supported.
+        In the 1d, 2d, and 3d transposed=false scenarios, the size of each dimension should be greater than or equal to 1. When input is an empty tensor, N, C, D, H, and W dimensions of 0 are supported. In the transposed=true scenarios, the C dimension of gradOutput must equal groups × the C dimension of weight (see the groups parameter description and the return code table).
      </td>
      <td>
         Empty tensors are not supported.
@@ -529,10 +549,10 @@ aclnnStatus aclnnConvolutionBackward(
      <th scope="row">weight constraint</th>
      <td>
         <ul><li>transposed=true: the size of H and W should be within the range of [1, 255], and the size of other dimensions should be greater than or equal to 1. When input is an empty tensor and the empty tensor constraint is satisfied, C, D, H, and W axes of 0 are supported.</li>
-        <li>transposed=false: supports C dimension equal to 0 (when C is 0, the C dimension of input must also be 0), and the size of all dimensions should be greater than or equal to 1. When input is an empty tensor and the empty tensor constraint is satisfied, D, H, and W axes of 0 are supported.</li></ul>
+        <li>transposed=false: supports C dimension equal to 0 (when C is 0, the C dimension of input must also be 0), and the size of dimensions other than C should be greater than or equal to 1. When input is an empty tensor and the empty tensor constraint is satisfied, D, H, and W axes of 0 are supported.</li></ul>
      </td>
      <td>
-        In the 2d and 3d transposed=false scenarios, the size of H and W should be within the range of [1, 255], and the size of other dimensions should be greater than or equal to 1. In the 1d transposed=false scenario, the size of L should be within the range of [1, 255], and the size of other dimensions should be greater than or equal to 1.
+        In the 2d and 3d transposed=false scenarios, the size of H and W should be within the range of [1, 255], and the size of dimensions other than C should be greater than or equal to 1. In the 1d transposed=false scenario, the size of L should be within the range of [1, 255], and the size of dimensions other than C should be greater than or equal to 1.
            <ul><li>transposed=true: when input is an empty tensor and the empty tensor constraint is satisfied, C, D, H, and W axes of 0 are supported.</li>
            <li>transposed=false: supports C dimension equal to 0 (when C is 0, the C dimension of input must also be 0). When input is an empty tensor and the empty tensor constraint is satisfied, D, H, and W axes of 0 are supported.</li></ul>
      </td>
@@ -546,7 +566,7 @@ aclnnStatus aclnnConvolutionBackward(
         In the 1d, 2d, and 3d transposed=false scenarios, each value should be greater than or equal to 1. In the 1d, 2d, and 3d transposed=true scenarios, strideD should be within the range of [1, 1000000], and strideH and strideW should be within the range of [1, 2147483646].
      </td>
      <td>
-        In the 3d transposed=false scenario, strideD should be greater than or equal to 1, and strideH and strideW should be within the range of [1, 63]. In the 1d and 2d transposed=false scenarios, each value should be greater than or equal to 1.
+        In the 3d transposed=false scenario, strideD should be greater than or equal to 1, and strideH and strideW should be within the range of [1, 63]. In the 1d and 2d transposed=false scenarios, each value should be greater than or equal to 1. In the 1d, 2d, and 3d transposed=true scenarios, each value should be greater than or equal to 1.
      </td>
      <td>-</td>
    </tr>
@@ -556,7 +576,7 @@ aclnnStatus aclnnConvolutionBackward(
         In the 1d, 2d, and 3d transposed=false scenarios, each value should be greater than or equal to 0. In the 1d, 2d, and 3d transposed=true scenarios, paddingD should be within the range of [0, 1000000], and paddingH and paddingW should be within the range of [0, 2147483646].
      </td>
      <td>
-        In the 3d transposed=false scenario, paddingD should be greater than or equal to 0, and paddingH and paddingW should be within the range of [0, 255]. In the 1d and 2d transposed=false scenarios, each value should be within the range of [0, 255].
+        In the 3d transposed=false scenario, paddingD should be greater than or equal to 0, and paddingH and paddingW should be within the range of [0, 255]. In the 1d and 2d transposed=false scenarios, each value should be within the range of [0, 255]. In the 1d, 2d, and 3d transposed=true scenarios, each value should be greater than or equal to 0.
      </td>
      <td>-</td>
    </tr>
@@ -566,13 +586,13 @@ aclnnStatus aclnnConvolutionBackward(
         In the 1d, 2d, and 3d transposed=false scenarios, each value should be greater than or equal to 1. In the 1d, 2d, and 3d transposed=true scenarios, dilationD should be within the range of [1, 1000000], and dilationH and dilationW should be within the range of [1, 2147483646].
      </td>
      <td>
-        In the 1d, 2d, and 3d transposed=false scenarios, each value should be within the range of [1, 255].
+        In the 1d, 2d, and 3d transposed=false scenarios, each value should be within the range of [1, 255]. In the 1d, 2d, and 3d transposed=true scenarios, each value should be greater than or equal to 1.
      </td>
      <td>-</td>
    </tr>
    <tr>
      <th scope="row">dtype constraint</th>
-     <td>        The data types support HIFLOAT8 only for the gradInput path when transposed=true and outputMask[0]=true; the gradWeight and gradBias paths do not support HIFLOAT8 (8-bit is supported only for gradInput).
+     <td>        HIFLOAT8 is supported in two paths: the gradInput path when transposed=true and outputMask[0]=true, where the data types of gradOutput, input, weight, and gradInput must all be HIFLOAT8 and gradBias must be a null pointer; and the gradWeight path when only gradWeight is computed (outputMask[1]=true and outputMask[0]=false), where the data types of gradOutput, input, and weight must all be HIFLOAT8, the data type of gradWeight must be FLOAT, groups must be 1, all values of outputPadding must be 0 when transposed=true, and gradInput and gradBias must be null pointers. The gradBias path does not support HIFLOAT8.
      </td>
      <td>
         HIFLOAT8 and FLOAT8_E4M3FN are not supported.
@@ -601,12 +621,13 @@ aclnnStatus aclnnConvolutionBackward(
    <tr>
      <th scope="row">Other constraints</th>
      <td>        <ul>
-        <li>The computation behavior of the gradients in the padding area depends on the input shape. Depending on the operator optimization strategy, the gradients in the padding area may be directly set to 0.</li>
+        <li>The computation behavior of the gradient in the padding region depends on the input shape: the implementation path selected inside the operator varies with the shape, and on some implementation paths the gradient in the padding region is directly set to 0 without computation.</li>
+        <li>This behavior is determined by the implementation optimization inside the operator. The API does not guarantee a specific trigger condition, and callers should not rely on the values of the gradient in the padding region.</li>
         </ul>
      </td>
      <td>-</td>
      <td>
-        Currently, only 1D and 2D convolution backward propagation is supported. 3D convolution backward propagation is not supported currently.
+        Currently, only 1D and 2D convolution backward propagation is supported (both transposed=true and transposed=false). 3D convolution backward propagation is not supported currently.
      </td>
    </tr>
    </tbody>
@@ -690,14 +711,17 @@ int CreateAclTensor(const std::vector<T> &hostData, const std::vector<int64_t> &
         strides[i] = shape[i + 1] * strides[i + 1];
     }
 
-    // Call aclCreateTensor to create aclTensor
-    if (shape.size() == 4) {
-        *tensor = aclCreateTensor(shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_NCHW,
-                                  shape.data(), shape.size(), *DeviceAddr);
-    } else {
-        *tensor = aclCreateTensor(shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND,
-                                  shape.data(), shape.size(), *DeviceAddr);
+    // Call aclCreateTensor to create aclTensor. Select the format by dimension: NCL for 3D, NCHW for 4D, NCDHW for 5D, and ND for others
+    aclFormat format = aclFormat::ACL_FORMAT_ND;
+    if (shape.size() == 3) {
+        format = aclFormat::ACL_FORMAT_NCL;
+    } else if (shape.size() == 4) {
+        format = aclFormat::ACL_FORMAT_NCHW;
+    } else if (shape.size() == 5) {
+        format = aclFormat::ACL_FORMAT_NCDHW;
     }
+    *tensor = aclCreateTensor(shape.data(), shape.size(), dataType, strides.data(), 0, format,
+                              shape.data(), shape.size(), *DeviceAddr);
 
     return 0;
 }

@@ -173,8 +173,8 @@ aclnnStatus aclnnConvTbcBackward(
      <td>
        <ul>
         <li>Shape is (C<sub>out</sub>).</li>
-        <li>One-dimensional and equal to the third dimension of weight. A null pointer is not allowed.</li>
-        <li>The data type must be within the supported range. Its value does not participate in gradient computation.</li></ul>
+        <li>One-dimensional and equal to the third dimension of weight; supports empty tensors. A null pointer is not allowed.</li>
+        <li>The data type must be within the supported range and does not need to be the same as self or weight; bias is used only for shape deduction, and its value does not participate in gradient computation.</li></ul>
      </td>
      <td>FLOAT, FLOAT16, BFLOAT16</td>
      <td>ND</td>
@@ -186,12 +186,15 @@ aclnnStatus aclnnConvTbcBackward(
      <td>Input</td>
      <td>The number of padding elements on the left and right of the T dimension of the input during backward propagation.</td>
      <td>
-       <ul><li>The size must be greater than or equal to 0. You are advised not to exceed 2147483647.</li></ul>
+       <ul>
+        <li>The size must be greater than or equal to 0. Only this lower limit is validated; 2147483647 is a recommended upper limit, not a mandatory constraint.</li>
+        <li>When used together with the forward API aclnnConvTbc, pad must be the same as that of the forward API, whose value range is [0, 255].</li>
+       </ul>
      </td>
      <td>INT64</td>
      <td>-</td>
      <td>-</td>
-     <td>×</td>
+     <td>-</td>
     </tr>
     <tr>
      <td>cubeMathType</td>
@@ -202,14 +205,17 @@ aclnnStatus aclnnConvTbcBackward(
        <ul>
        <li>0: KEEP_DTYPE, perform computation while maintaining the input data type.</li>
        <li>1: ALLOW_FP32_DOWN_PRECISION, allow the input data to be computed with reduced precision.</li>
-       <li>2: USE_FP16, allow conversion to the FLOAT16 data type for computation. When the input data type is FLOAT, convert to FLOAT16 for computation.</li>
+       <li>2: USE_FP16, allow conversion to the FLOAT16 data type for computation. When the input data type is FLOAT or BFLOAT16, convert to FLOAT16 for computation.</li>
+       <!-- npu="910" id15 -->
+       <li>2: In the USE_FP16 scenario, BFLOAT16 input is not supported on Atlas training series products.</li>
+       <!-- end id15 -->
        <li>3: USE_HF32, allow conversion to the HFLOAT32 data type for computation. When the input is FLOAT16, FLOAT16 is still used for computation.</li>
        </ul>
      </td>
      <td>INT8</td>
      <td>-</td>
      <td>-</td>
-     <td>×</td>
+     <td>-</td>
     </tr>
     <tr>
      <td>gradInput</td>
@@ -262,17 +268,17 @@ aclnnStatus aclnnConvTbcBackward(
      <td>-</td>
      <td>-</td>
      <td>-</td>
-     <td>×</td>
+     <td>-</td>
     </tr>
     <tr>
      <td>executor</td>
      <td>Output</td>
-     <td>Returns the op executor, which contains the operator computation flow.</td>
+     <td>Returns the operator executor, which contains the operator computation flow.</td>
      <td>-</td>
      <td>-</td>
      <td>-</td>
      <td>-</td>
-     <td>×</td>
+     <td>-</td>
     </tr>
     </tbody>
   </table>
@@ -299,8 +305,8 @@ aclnnStatus aclnnConvTbcBackward(
     </colgroup>
     <thead>
      <tr>
-       <th>Return Value</th>
-       <th>Error Code</th>
+       <th>Return Code</th>
+       <th>Code Value</th>
        <th>Description</th>
      </tr>
     </thead>
@@ -337,7 +343,7 @@ aclnnStatus aclnnConvTbcBackward(
       <td>The dimension value of bias is not equal to the third dimension value of weight.</td>
     </tr>
     <tr>
-      <td>The pad value does not satisfy the requirement.</td>
+      <td>pad is less than 0.</td>
     </tr>
     <tr>
       <td>The value of cubeMathType is not in the range of 0-3.</td>
@@ -380,7 +386,7 @@ aclnnStatus aclnnConvTbcBackward(
      <tr>
        <td>executor</td>
        <td>Input</td>
-       <td>The op executor, which contains the operator computation flow.</td>
+       <td>Operator executor, which contains the operator computation flow.</td>
      </tr>
      <tr>
        <td>stream</td>
@@ -474,14 +480,14 @@ aclnnStatus aclnnConvTbcBackward(
      <td>
         <ul>
           <li>Supports null Tensor.</li>
-          <li>K, C<sub>in</sub>, and C<sub>out</sub> must all be greater than or equal to 0.</li>
+          <li>K, C<sub>in</sub>, and C<sub>out</sub> must all be greater than or equal to 0. The value 0 is used only in the empty tensor scenario; when weight is not an empty tensor, each dimension must be greater than or equal to 1.</li>
           <li>C<sub>in</sub> must be equal to the third dimension of input, and C<sub>out</sub> must be equal to the last dimension of bias and self.</li>
         </ul>
      </td>
      <td>
         <ul>
           <li>Supports null Tensor.</li>
-          <li>K, C<sub>in</sub>, and C<sub>out</sub> must all be greater than or equal to 0.</li>
+          <li>K, C<sub>in</sub>, and C<sub>out</sub> must all be greater than or equal to 0. The value 0 is used only in the empty tensor scenario; when weight is not an empty tensor, each dimension must be greater than or equal to 1.</li>
           <li>C<sub>in</sub> must be equal to the third dimension of input, and C<sub>out</sub> must be equal to the last dimension of bias and self.</li>
           <li>The weight data type does not support HIFLOAT8.</li>
         </ul>
@@ -489,7 +495,7 @@ aclnnStatus aclnnConvTbcBackward(
      <td>
         <ul>
           <li>Supports null Tensor.</li>
-          <li>K, C<sub>in</sub>, and C<sub>out</sub> must all be greater than or equal to 0.</li>
+          <li>K, C<sub>in</sub>, and C<sub>out</sub> must all be greater than or equal to 0. The value 0 is used only in the empty tensor scenario; when weight is not an empty tensor, each dimension must be greater than or equal to 1.</li>
           <li>C<sub>in</sub> must be equal to the third dimension of input, and C<sub>out</sub> must be equal to the last dimension of bias and self.</li>
           <li>The weight data type does not support BFLOAT16 or HIFLOAT8.</li>
         </ul>
@@ -542,7 +548,8 @@ aclnnStatus aclnnConvTbcBackward(
    <tr>
      <th scope="row">Other constraints</th>
      <td>
-        <ul>The computation behavior of the gradient in the padding region depends on the input shape. Depending on the operator optimization strategy, the gradient in the padding region may be directly set to 0.</ul>
+        <ul><li>The computation behavior of the gradient in the padding region depends on the input shape. In some scenarios, the gradient in the padding region is directly set to 0 without computation.</li>
+        <li>The API does not guarantee a specific trigger condition for this behavior, and callers should not rely on the values of the gradient in the padding region.</li></ul>
      </td>
      <td>-</td>
      <td>-</td>
