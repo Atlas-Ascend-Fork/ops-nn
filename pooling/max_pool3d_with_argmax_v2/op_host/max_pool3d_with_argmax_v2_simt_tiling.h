@@ -95,6 +95,7 @@ private:
     int hDimPos = 3;
     int wDimPos = 4;
     int64_t outputDataCount = 0;
+    int64_t maxIndexValue = 0;
     bool isThreadNum512 = false;
 };
 

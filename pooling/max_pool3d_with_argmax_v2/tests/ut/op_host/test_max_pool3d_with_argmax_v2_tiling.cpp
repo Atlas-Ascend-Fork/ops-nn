@@ -1620,6 +1620,44 @@ TEST_F(MaxPool3DWithArgmaxV2Tiling, MaxPool3DWithArgmaxV2_tiling_019_simt_test_N
                     data_format, except_tilingkey, expect);
 }
 
+TEST_F(MaxPool3DWithArgmaxV2Tiling, MaxPool3DWithArgmaxV2_tiling_020_simt_large_input_int64_index)
+{
+    gert::StorageShape xShape = {{1, 1, 1, 1, 2147483648LL}, {1, 1, 1, 1, 2147483648LL}};
+    gert::StorageShape yShape = {{1, 1, 1, 1, 1073741825LL}, {1, 1, 1, 1, 1073741825LL}};
+    gert::StorageShape argmaxShape = {{1, 1, 1, 1, 1073741825LL}, {1, 1, 1, 1, 1073741825LL}};
+    std::vector<int64_t> ksize = {2, 2, 2};
+    std::vector<int64_t> strides = {2, 2, 2};
+    std::vector<int64_t> pads = {1, 1, 1};
+    std::vector<int64_t> dilation = {2, 2, 2};
+    ge::DataType dtype = ge::DT_BF16;
+    int64_t index_dtype = 9;
+    bool ceil_mode = true;
+    std::string data_format = "NCDHW";
+    uint64_t except_tilingkey = 600011;
+    std::string expect = " ";
+    ExecuteTestCase(xShape, yShape, argmaxShape, ksize, strides, pads, dilation, dtype, index_dtype, ceil_mode,
+                    data_format, except_tilingkey, expect);
+}
+
+TEST_F(MaxPool3DWithArgmaxV2Tiling, MaxPool3DWithArgmaxV2_tiling_021_simt_small_input_int32_index)
+{
+    gert::StorageShape xShape = {{1, 1, 4, 4, 16}, {1, 1, 4, 4, 16}};
+    gert::StorageShape yShape = {{1, 1, 2, 2, 8}, {1, 1, 2, 2, 8}};
+    gert::StorageShape argmaxShape = {{1, 1, 2, 2, 8}, {1, 1, 2, 2, 8}};
+    std::vector<int64_t> ksize = {2, 2, 2};
+    std::vector<int64_t> strides = {2, 2, 2};
+    std::vector<int64_t> pads = {1, 1, 1};
+    std::vector<int64_t> dilation = {2, 2, 2};
+    ge::DataType dtype = ge::DT_BF16;
+    int64_t index_dtype = 9;
+    bool ceil_mode = false;
+    std::string data_format = "NCDHW";
+    uint64_t except_tilingkey = 600001;
+    std::string expect = " ";
+    ExecuteTestCase(xShape, yShape, argmaxShape, ksize, strides, pads, dilation, dtype, index_dtype, ceil_mode,
+                    data_format, except_tilingkey, expect);
+}
+
 TEST_F(MaxPool3DWithArgmaxV2Tiling, MaxPool3DWithArgmaxV2_tiling_016_little_gather_91095)
 {
     gert::StorageShape xShape = {{1, 1, 16, 4, 20000}, {1, 1, 16, 4, 20000}};

@@ -242,6 +242,9 @@ ge::graphStatus MaxPool3DWithArgmaxV2TilingSIMT::DoOpTiling()
     tilingData_->ceilMode = inputData.ceilMode;
     outputDataCount = tilingData_->nDim * tilingData_->cDim * tilingData_->dOutDim * tilingData_->hOutDim *
                       tilingData_->wOutDim;
+    maxIndexValue = (tilingData_->dInDim + tilingData_->dilationD) * tilingData_->hInDim * tilingData_->wInDim +
+                    (tilingData_->hInDim + tilingData_->dilationH) * tilingData_->wInDim + tilingData_->wInDim +
+                    tilingData_->dilationW;
     int64_t threads = std::min(outputDataCount, DEFAULT_THREAD_NUM);
     isThreadNum512 = tilingData_->kSizeD * tilingData_->kSizeH * tilingData_->kSizeW >= KERNEL_SIZE_THRESHOLD &&
                      outputDataCount > MAX_THREAD_NUM * coreNum;
@@ -271,7 +274,7 @@ ge::graphStatus MaxPool3DWithArgmaxV2TilingSIMT::DoOpTiling()
 uint64_t MaxPool3DWithArgmaxV2TilingSIMT::GetTilingKey() const
 {
     bool isNcdhw = (inputData.data_format == "ncdhw");
-    bool isInt32 = (outputDataCount <= MAX_INT32);
+    bool isInt32 = (outputDataCount <= MAX_INT32) && (maxIndexValue <= MAX_INT32);
     bool isThreadNum256 = !isThreadNum512;
 
     int idx = (isNcdhw ? 0 : 1) * ONE_TEMPLATE_NUM + (isInt32 ? 0 : 1) * DATA_TYPE_NUM + (isThreadNum256 ? 0 : 1);
