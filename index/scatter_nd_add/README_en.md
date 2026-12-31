@@ -81,7 +81,7 @@ English | [简体中文](./README.md)
         <td>var</td>
         <td>Input</td>
         <td>Tensor to be updated, corresponding to var in the formula. The number of dimensions must be not less than the length of the last dimension of indices.</td>
-        <td>INT64, INT32, FLOAT, FLOAT16, BOOL</td>
+        <td>BOOL, COMPLEX128, COMPLEX64, DOUBLE, FLOAT, FLOAT16, INT8, UINT8, INT16, UINT16, INT32, UINT32, INT64, UINT64</td>
         <td>ND</td>
       </tr>
       <tr>
@@ -95,14 +95,14 @@ English | [简体中文](./README.md)
         <td>updates</td>
         <td>Input</td>
         <td>Tensor of update values, corresponding to updates in the formula. It is added to var at the positions specified by indices. The shape is indices.shape[:-1] concatenated with var.shape[K:].</td>
-        <td>INT64, INT32, FLOAT, FLOAT16, BOOL</td>
+        <td>BOOL, COMPLEX128, COMPLEX64, DOUBLE, FLOAT, FLOAT16, INT8, UINT8, INT16, UINT16, INT32, UINT32, INT64, UINT64</td>
         <td>ND</td>
       </tr>
       <tr>
         <td>var</td>
         <td>Output</td>
         <td>Updated tensor, with the same shape and data type as the input var.</td>
-        <td>INT64, INT32, FLOAT, FLOAT16, BOOL</td>
+        <td>BOOL, COMPLEX128, COMPLEX64, DOUBLE, FLOAT, FLOAT16, INT8, UINT8, INT16, UINT16, INT32, UINT32, INT64, UINT64</td>
         <td>ND</td>
       </tr>
       <tr>
@@ -116,11 +116,12 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
-- var cannot be an empty tensor. The number of elements must be greater than 0.
-- The value range of K, the length of the last dimension of indices, is [1, 7].
+- The AI Core implementation requires var not to be an empty tensor (the number of elements must be greater than 0). The AI CPU implementation allows an empty var: when an indexed dimension has size 0, it succeeds if indices is empty and returns an out-of-bounds error otherwise; when a non-indexed trailing dimension has size 0, it succeeds after validating indices.
+- The value range of K, the length of the last dimension of indices, is [1, 8]; the AI Core implementation currently supports K in [1, 7], while the AI CPU implementation supports K in [1, 8] and K not greater than the number of dimensions of var.
 - The number of dimensions of var must be not less than K, the length of the last dimension of indices.
 - The data types of var, updates, and the output var must be the same.
-- When the position converted from an index to the first K dimensions of var is out of range, the updates corresponding to this index do not participate in the computation.
+- When the position converted from an index to the first K dimensions of var is out of range, the AI CPU implementation returns an error; when the AI Core implementation enables the support_out_of_bound_index mode, the updates corresponding to this index do not participate in the computation.
+- The INT8, UINT8, INT16, UINT16, UINT32, UINT64, DOUBLE, COMPLEX64, and COMPLEX128 data types are supported only by the AI CPU implementation.
 
 ## Invocation Description
 

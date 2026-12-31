@@ -2499,6 +2499,16 @@
   </tr>
   <tr>
     <td>index</td>
+    <td><a href="../../index/scatter_nd_add/README.md">scatter_nd_add</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✗</td>
+    <td>✓</td>
+    <td>AI Core/AI CPU</td>
+    <td>算子功能：按indices指定的位置，将updates中的值加到var上，并原地更新var。</td>
+  </tr>
+  <tr>
+    <td>index</td>
     <td><a href="../../index/scatter_nd_max/README.md">scatter_nd_max</a></td>
     <td>✓</td>
     <td>✓</td>

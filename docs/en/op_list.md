@@ -2431,6 +2431,16 @@ All operator categories and operators provided by the project are as follows:
   </tr>
   <tr>
     <td>index</td>
+    <td><a href="../../index/scatter_nd_add/README_en.md">scatter_nd_add</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✗</td>
+    <td>✓</td>
+    <td>AI Core/AI CPU</td>
+    <td>Operator function: adds the values in updates to var at the positions specified by indices and updates var in place.</td>
+  </tr>
+  <tr>
+    <td>index</td>
     <td><a href="../../index/scatter_nd_max/README_en.md">scatter_nd_max</a></td>
     <td>✓</td>
     <td>✓</td>

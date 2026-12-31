@@ -249,6 +249,7 @@ index-c@ops-nn:
         - ops/ops-nn/index/scatter_list/
         - ops/ops-nn/index/scatter_nd/op_api/
         - ops/ops-nn/index/scatter_nd_add/op_api/
+        - ops/ops-nn/index/scatter_nd_add/op_kernel_aicpu/
         - ops/ops-nn/index/scatter_nd_update/op_api/
         - ops/ops-nn/index/scatter_nd_update/op_host/arch22/
         - ops/ops-nn/index/scatter_nd_update/op_kernel/arch22/
@@ -2757,6 +2758,8 @@ VC8@ops-nn:
         - ops/ops-nn/index/scatter/example/
         - ops/ops-nn/index/scatter/tests/
         - ops/ops-nn/index/inplace_index_add/tests/
+        - ops/ops-nn/index/scatter_nd_add/examples/
+        - ops/ops-nn/index/scatter_nd_add/tests/
         - ops/ops-nn/index/scatter_nd_update/examples/
         - ops/ops-nn/index/scatter_nd_update/tests/
         - ops/ops-nn/index/scatter_update/examples/

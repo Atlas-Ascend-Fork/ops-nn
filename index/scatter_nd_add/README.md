@@ -79,7 +79,7 @@
         <td>var</td>
         <td>输入</td>
         <td>待更新的张量，对应计算公式中的var。维度数量需要不小于indices最后一维的长度。</td>
-        <td>INT64、INT32、FLOAT、FLOAT16、BOOL</td>
+        <td>BOOL、COMPLEX128、COMPLEX64、DOUBLE、FLOAT、FLOAT16、INT8、UINT8、INT16、UINT16、INT32、UINT32、INT64、UINT64</td>
         <td>ND</td>
       </tr>
       <tr>
@@ -93,14 +93,14 @@
         <td>updates</td>
         <td>输入</td>
         <td>更新值张量，对应计算公式中的updates，加到var中indices指定的位置上。shape为indices.shape[:-1]与var.shape[K:]的拼接。</td>
-        <td>INT64、INT32、FLOAT、FLOAT16、BOOL</td>
+        <td>BOOL、COMPLEX128、COMPLEX64、DOUBLE、FLOAT、FLOAT16、INT8、UINT8、INT16、UINT16、INT32、UINT32、INT64、UINT64</td>
         <td>ND</td>
       </tr>
       <tr>
         <td>var</td>
         <td>输出</td>
         <td>更新后的张量，与输入var的shape和数据类型一致。</td>
-        <td>INT64、INT32、FLOAT、FLOAT16、BOOL</td>
+        <td>BOOL、COMPLEX128、COMPLEX64、DOUBLE、FLOAT、FLOAT16、INT8、UINT8、INT16、UINT16、INT32、UINT32、INT64、UINT64</td>
         <td>ND</td>
       </tr>
       <tr>
@@ -114,11 +114,12 @@
 
 ## 约束说明
 
-- var不能为空Tensor，元素个数必须大于0。
-- indices最后一维的长度K的取值范围为[1, 7]。
+- AI Core实现要求var不能为空Tensor（元素个数必须大于0）；AI CPU实现允许空var（当被索引维长度为0且indices为空时返回成功，若indices非空则返回越界错误；当非索引尾维长度为0时，校验indices合法后返回成功）。
+- indices最后一维的长度K的取值范围为[1, 8]；AI Core实现当前支持K∈[1, 7]，AI CPU实现支持K∈[1, 8]且K不大于var的维度数量。
 - var的维度数量必须不小于indices最后一维的长度K。
 - var、updates与输出var的数据类型必须一致。
-- indices换算到var前K维上的位置超出范围时，该条索引对应的updates不参与计算。
+- indices换算到var前K维上的位置超出范围时，AI CPU实现返回错误；AI Core实现启用support_out_of_bound_index模式时，该条索引对应的updates不参与计算。
+- INT8、UINT8、INT16、UINT16、UINT32、UINT64、DOUBLE、COMPLEX64、COMPLEX128数据类型仅由AI CPU实现支持。
 
 ## 调用说明
 
