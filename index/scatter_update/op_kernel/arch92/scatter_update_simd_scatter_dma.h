@@ -84,9 +84,10 @@ public:
     __aicore__ inline void updatesScalarPreprocess();
     __aicore__ inline void ComputeOffsetForScatterDMA(LocalTensor<U> indicesLocal, uint32_t indicesCount,
                                                       int64_t maxIndicesValue, int64_t totalCol);
-    __simd_vf__ inline void ComputeOffsetvf(__ubuf__ U* indicesAddr, uint16_t loopCnt, uint32_t vfLen,
-                                            int64_t maxIndicesValue, int64_t blockColOffsetByte, uint32_t size,
-                                            uint32_t sizeTwo, int64_t totalColByte, __ubuf__ int64_t* indicesCastAddr);
+    static __simd_vf__ inline void ComputeOffsetvf(__ubuf__ U* indicesAddr, uint16_t loopCnt, uint32_t vfLen,
+                                                   int64_t maxIndicesValue, int64_t blockColOffsetByte, uint32_t size,
+                                                   uint32_t sizeTwo, int64_t totalColByte,
+                                                   __ubuf__ int64_t* indicesCastAddr);
 
 private:
     AscendC::GlobalTensor<T> varGm_;
