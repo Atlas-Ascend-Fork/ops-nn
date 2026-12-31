@@ -22,7 +22,6 @@
 namespace optiling {
 
 constexpr int32_t MAX_ELEMENT_NUM_EACH_CORE = 8 * 1024;
-constexpr int32_t MAX_INPUT_DIM_NUM = 8;
 
 constexpr uint64_t TILING_KEY_DEFAULT = 1;
 
@@ -140,11 +139,6 @@ ge::graphStatus HeavisideTiling::RunBigKernelTiling()
                 "input/values shape size overflow, inputShapeSize=%ld, valuesShapeSize=%ld (GetShapeSize returned the "
                 "invalid sentinel)",
                 inputShapeSize, valuesShapeSize);
-        return ge::GRAPH_FAILED;
-    }
-    if (inputShape.GetDimNum() > static_cast<size_t>(MAX_INPUT_DIM_NUM)) {
-        OP_LOGE(tilingContext->GetNodeName(), "input dim num %d exceeds the supported maximum %d.",
-                static_cast<int32_t>(inputShape.GetDimNum()), MAX_INPUT_DIM_NUM);
         return ge::GRAPH_FAILED;
     }
     if (GetValuesType() == false) {
