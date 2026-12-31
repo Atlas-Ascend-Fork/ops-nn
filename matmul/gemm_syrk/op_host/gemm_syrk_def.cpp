@@ -16,6 +16,7 @@
  */
 
 #include "register/op_def_registry.h"
+#include "op_common/op_host/util/op_arch_helper.h"
 
 namespace ops {
 class GemmSyrk : public OpDef {
@@ -51,11 +52,9 @@ public:
             .NeedCheckSupportFlag(false)
             .PrecisionReduceFlag(true)
             .ExtendCfgInfo("aclnnSupport.value", "support_aclnn");
-        this->AICore().AddConfig("ascend950", config);
-        // DAV_9201/9202 (Ascend 960DT/960PR): reuse the arch35 kernel path,
-        // CV pairing is AIC:AIV = 1:1.
-        this->AICore().AddConfig("ascend960dt", config);
-        this->AICore().AddConfig("ascend960pr", config);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_3510, config);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9201, config);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9202, config);
     }
 };
 

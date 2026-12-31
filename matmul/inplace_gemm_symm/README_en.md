@@ -39,7 +39,6 @@ English | [简体中文](./README.md)
 | beta | Attribute | Scale of C. Default 1.0. | FLOAT | - |
 | transpose_a | Attribute | Ignored. Default false. | BOOL | - |
 | transpose_b | Attribute | When true, `b` is stored transposed as `(..., n, m)` and interpreted as `(..., m, n)`. Default false. | BOOL | - |
-| symm_type | Attribute | Internal GE attribute fixed to `"inplace"`; keeps the attribute order aligned across OpDef/L0/Host/Kernel ST and is not exposed externally. | STRING | - |
 | op_impl_mode | Attribute | Cube compute mode; FLOAT32 uses HF32, 16-bit inputs keep their dtype. | INT | - |
 | side | Attribute | `"left"` (default) means `a` is symmetric (`A_sym @ B`); `"right"` means `b` is symmetric (`A @ B_sym`, temporarily not supported). | STRING | - |
 | fill_mode | Attribute | Valid triangle of the symmetric matrix: `"up"` (default) or `"low"` (`a` for `side="left"`, `b` for `side="right"`). | STRING | - |

@@ -39,7 +39,6 @@
 | beta | 属性 | C的缩放系数，默认1.0。 | FLOAT | - |
 | transpose_a | 属性 | 忽略。默认false。 | BOOL | - |
 | transpose_b | 属性 | 为true时b以`(..., n, m)`转置存储并按`(..., m, n)`解读。默认false。 | BOOL | - |
-| symm_type | 属性 | 内部GE属性，固定为`"inplace"`，用于对齐OpDef/L0/Host/Kernel ST的属性顺序，不对外提供。 | STRING | - |
 | op_impl_mode | 属性 | Cube计算模式；FLOAT32输入按HF32计算，16位输入保持dtype。 | INT | - |
 | side | 属性 | `"left"`（默认）表示`a`为对称矩阵（`A_sym @ B`），`"right"`表示`b`为对称矩阵（`A @ B_sym`，暂不支持）。 | STRING | - |
 | fill_mode | 属性 | 对称矩阵的有效三角：`"up"`（默认）或`"low"`（`side="left"`时为`a`，`side="right"`时为`b`）。 | STRING | - |

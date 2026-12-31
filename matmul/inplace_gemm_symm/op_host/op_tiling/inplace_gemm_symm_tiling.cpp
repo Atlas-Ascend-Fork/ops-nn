@@ -22,7 +22,7 @@
 #include "log/log.h"
 #include "tiling/platform/platform_ascendc.h"
 #include "matmul/common/op_host/math_util_nn.h"
-#include "arch35/gemm_symm_tiling_strategy.h"
+#include "arch35/inplace_gemm_symm_tiling_strategy.h"
 #include "arch35/inplace_gemm_symm_host_tiling_key.h"
 #include "matmul/mat_mul_v3/op_host/op_tiling/arch35/matmul_tiling_cfg.h"
 #include "matmul/mat_mul_v3/op_host/op_tiling/arch35/matmul_tiling_registry.h"
@@ -36,9 +36,9 @@ static constexpr uint32_t INDEX_ATTR_ALPHA = 0;
 static constexpr uint32_t INDEX_ATTR_BETA = 1;
 static constexpr uint32_t INDEX_ATTR_TRANS_A = 2;
 static constexpr uint32_t INDEX_ATTR_TRANS_B = 3;
-static constexpr uint32_t INDEX_ATTR_SIDE = 6;
-static constexpr uint32_t INDEX_ATTR_FILL_MODE = 7;
-// Required attribute count: alpha..fill_mode are read by fixed index 0..7.
+static constexpr uint32_t INDEX_ATTR_SIDE = 5;
+static constexpr uint32_t INDEX_ATTR_FILL_MODE = 6;
+// Required attribute count: alpha..fill_mode are read by fixed index 0..6.
 static constexpr size_t MIN_ATTR_NUM = static_cast<size_t>(INDEX_ATTR_FILL_MODE) + 1U;
 static constexpr size_t MATRIX_RANK = 2;
 static const char* SYMM_OP_NAME = "InplaceGemmSymm";

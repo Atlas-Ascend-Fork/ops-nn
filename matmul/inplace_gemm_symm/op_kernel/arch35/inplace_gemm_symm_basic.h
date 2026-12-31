@@ -10,7 +10,7 @@
 
 /**
  * \file inplace_gemm_symm_basic.h
- * \brief GemmSymm input-symmetric kernel (symm_type = "inplace"):
+ * \brief GemmSymm input-symmetric kernel:
  * C_out = alpha * (A_sym @ B) + beta * C, side = "left".
  *
  * Triangle-fetch symm assembly (Blaze BlockMmadSymm + GemmUniversal symm

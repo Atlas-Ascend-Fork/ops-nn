@@ -15,7 +15,7 @@ add_all_modules_sources(
 
 add_kernel_sources(
     KERNEL_SRC arch35/inplace_gemm_symm.cpp
-    COMPUTE_UNITS ascend950 ascend960dt ascend960pr
+    COMPUTE_UNITS ascend950 ascend350 ascend960dt ascend960pr
     AUTO_SYNC false
     OPTIONS "-DENABLE_CV_COMM_VIA_SSBUF=true"
 )

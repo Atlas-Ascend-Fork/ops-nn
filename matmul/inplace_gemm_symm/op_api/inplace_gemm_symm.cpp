@@ -28,10 +28,9 @@ const aclTensor* InplaceGemmSymm(const aclTensor* a, const aclTensor* b, const a
     const char* fill = fillMode == nullptr ? "up" : fillMode;
     const char* mode = side == nullptr ? "left" : side;
     // Attribute order matches the inplace tiling indices:
-    // alpha, beta, transpose_a, transpose_b, symm_type("inplace"), op_impl_mode, side, fill_mode.
-    auto ret = ADD_TO_LAUNCHER_LIST_AICORE(
-        InplaceGemmSymm, OP_INPUT(a, b, c), OP_OUTPUT(y),
-        OP_ATTR(alpha, beta, transposeA, transposeB, "inplace", opImplMode, mode, fill));
+    // alpha, beta, transpose_a, transpose_b, op_impl_mode, side, fill_mode.
+    auto ret = ADD_TO_LAUNCHER_LIST_AICORE(InplaceGemmSymm, OP_INPUT(a, b, c), OP_OUTPUT(y),
+                                           OP_ATTR(alpha, beta, transposeA, transposeB, opImplMode, mode, fill));
     if (ret != ACLNN_SUCCESS) {
         OP_LOGE(ACLNN_ERR_INNER, "ADD_TO_LAUNCHER_LIST_AICORE InplaceGemmSymm failed.");
         return nullptr;

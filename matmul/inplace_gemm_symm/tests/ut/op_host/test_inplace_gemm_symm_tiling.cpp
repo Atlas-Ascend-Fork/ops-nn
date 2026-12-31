@@ -100,7 +100,6 @@ void RunTilingCase(const InplaceGemmSymmTilingParam& param)
                                   {"beta", Ops::NN::AnyValue::CreateFrom<float>(param.beta)},
                                   {"transpose_a", Ops::NN::AnyValue::CreateFrom<bool>(param.transA)},
                                   {"transpose_b", Ops::NN::AnyValue::CreateFrom<bool>(param.transB)},
-                                  {"symm_type", Ops::NN::AnyValue::CreateFrom<std::string>("inplace")},
                                   {"op_impl_mode", Ops::NN::AnyValue::CreateFrom<int64_t>(0)},
                                   {"side", Ops::NN::AnyValue::CreateFrom<std::string>(param.side)},
                                   {"fill_mode", Ops::NN::AnyValue::CreateFrom<std::string>(param.fillMode)}})

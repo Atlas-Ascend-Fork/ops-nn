@@ -10,8 +10,8 @@
 
 /* !
  * \file gemm_symm_inplace_tiling.h
- * \brief GemmSymm input-symmetric tiling (symm_type = "inplace",
- * cublas symm side = "left"): C_out = alpha * (A_sym @ B) + beta * C.
+ * \brief GemmSymm input-symmetric tiling (cublas symm side = "left"):
+ * C_out = alpha * (A_sym @ B) + beta * C.
  *
  * a is [..., m, m] with only the fill_mode triangle valid; b is [..., m, n];
  * c (required, in-place) and y are [..., m, n]. The kernel is the Blaze

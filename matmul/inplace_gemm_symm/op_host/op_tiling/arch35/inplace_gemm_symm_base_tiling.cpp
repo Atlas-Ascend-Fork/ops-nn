@@ -9,7 +9,7 @@
  */
 
 /* !
- * \file gemm_symm_base_tiling.cpp
+ * \file inplace_gemm_symm_base_tiling.cpp
  * \brief GemmSymm basic tiling: DoOpTiling runs the inherited BatchMatMulV3
  * ASW basic tiling, then keeps the A-side L1 image square (mL1 == kL1 == block)
  * while keeping the ASW baseN (dense output N tiling free). The L0 baseK is
@@ -17,14 +17,14 @@
  * == block for small/medium M.
  */
 
-#include "gemm_symm_base_tiling.h"
+#include "inplace_gemm_symm_base_tiling.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <string>
 
-#include "gemm_symm_tiling_strategy.h"
+#include "inplace_gemm_symm_tiling_strategy.h"
 #include "inplace_gemm_symm_host_tiling_key.h"
 #include "matmul/common/op_host/math_util_nn.h"
 #include "matmul/mat_mul_v3/op_host/op_tiling/arch35/matmul_tiling_registry.h"
@@ -126,15 +126,15 @@ ge::graphStatus GemmSymmInplaceBaseTiling::DoOpTiling()
 
 uint64_t GemmSymmInplaceBaseTiling::GetTilingKey() const
 {
-    // Fill / transpose_b come from the op attrs (proto order: alpha, beta,
-    // transpose_a, transpose_b, symm_type, op_impl_mode, side, fill_mode =>
-    // transpose_b=3, side=6, fill=7). transpose_a is a no-op here (A symmetric).
     uint32_t fillCode = SYMM_TPL_FILL_MODE_UP;
     bool transB = false;
     const auto* attrs = context_ == nullptr ? nullptr : context_->GetAttrs();
+    // Fill / transpose_b come from the op attrs (proto order: alpha, beta,
+    // transpose_a, transpose_b, op_impl_mode, side, fill_mode =>
+    // transpose_b=3, side=5, fill=6). transpose_a is a no-op here (A symmetric).
     // Only read the attributes by fixed index after confirming the count.
-    if (attrs != nullptr && attrs->GetAttrNum() > 7UL) {
-        const char* fillMode = attrs->GetAttrPointer<char>(7);
+    if (attrs != nullptr && attrs->GetAttrNum() > 6UL) {
+        const char* fillMode = attrs->GetAttrPointer<char>(6);
         if (fillMode != nullptr && std::string(fillMode) == "low") {
             fillCode = SYMM_TPL_FILL_MODE_LOW;
         }
