@@ -208,4 +208,54 @@ TEST_F(OptimizedTransducerTilingUt, RejectsNullAttrsMissingAttrNullShapeAndNullD
     }
 }
 
+TEST_F(OptimizedTransducerTilingUt, RejectsInvalidRankZeroDimsAndUnsupportedDtype)
+{
+    const auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("OptimizedTransducer");
+    ASSERT_NE(impl, nullptr);
+
+    fe::PlatFormInfos platformInfo;
+    InitTransducerPlatform(platformInfo);
+    TransducerCompileStub compileInfo{};
+
+    gert::StorageShape targetsShape = {{2, 3}, {2, 3}};
+    gert::StorageShape lenShape = {{2}, {2}};
+    gert::StorageShape lossShape = {{2}, {2}};
+    const std::vector<std::pair<std::string, Ops::NN::AnyValue>> attrs = {
+        {"blank", Ops::NN::AnyValue::CreateFrom<int64_t>(0)},
+        {"clamp", Ops::NN::AnyValue::CreateFrom<float>(0.0F)},
+        {"fused_log_softmax", Ops::NN::AnyValue::CreateFrom<bool>(true)},
+        {"requires_grad", Ops::NN::AnyValue::CreateFrom<bool>(true)}};
+
+    auto runCase = [&](gert::StorageShape logitsShape, ge::DataType dtype) {
+        auto tilingBuf = gert::TilingData::CreateCap(4096);
+        auto wsHolder = gert::ContinuousVector::Create<size_t>(16);
+        auto* wsVec = reinterpret_cast<gert::ContinuousVector*>(wsHolder.get());
+        auto holder = gert::TilingContextFaker()
+                          .SetOpType("OptimizedTransducer")
+                          .NodeIoNum(4, 2)
+                          .IrInstanceNum({1, 1, 1, 1})
+                          .InputShapes({&logitsShape, &targetsShape, &lenShape, &lenShape})
+                          .OutputShapes({&lossShape, &logitsShape})
+                          .CompileInfo(&compileInfo)
+                          .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                          .NodeInputTd(0, dtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(2, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(3, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(0, dtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(1, dtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeAttrs(attrs)
+                          .TilingData(tilingBuf.get())
+                          .Workspace(wsVec)
+                          .Build();
+        return impl->tiling(holder.GetContext<gert::TilingContext>());
+    };
+
+    EXPECT_EQ(runCase({{2, 4, 4}, {2, 4, 4}}, ge::DT_FLOAT), ge::GRAPH_FAILED);
+    EXPECT_EQ(runCase({{2, 0, 4, 8}, {2, 0, 4, 8}}, ge::DT_FLOAT), ge::GRAPH_FAILED);
+    EXPECT_EQ(runCase({{2, 4, 0, 8}, {2, 4, 0, 8}}, ge::DT_FLOAT), ge::GRAPH_FAILED);
+    EXPECT_EQ(runCase({{2, 4, 4, 0}, {2, 4, 4, 0}}, ge::DT_FLOAT), ge::GRAPH_FAILED);
+    EXPECT_EQ(runCase({{2, 4, 4, 8}, {2, 4, 4, 8}}, ge::DT_BF16), ge::GRAPH_FAILED);
+}
+
 } // namespace

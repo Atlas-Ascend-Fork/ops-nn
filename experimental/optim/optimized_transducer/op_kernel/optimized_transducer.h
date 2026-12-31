@@ -39,6 +39,14 @@ public:
     __aicore__ inline void Process();
 
 private:
+    template <HardEvent event>
+    __aicore__ inline void SyncEvent()
+    {
+        const TEventID eventId = pipe.AllocEventID<event>();
+        SetFlag<event>(eventId);
+        WaitFlag<event>(eventId);
+        pipe.ReleaseEventID<event>(eventId);
+    }
     __aicore__ inline float exp(float a);
     __aicore__ inline float logsumexp(LocalTensor<float>& a, int32_t count);
     __aicore__ inline void LogAdd(LocalTensor<float>& a, LocalTensor<float>& b, int32_t count);
@@ -53,7 +61,7 @@ private:
     TPipe pipe;
     TQue<QuePosition::VECIN, BUFFER_NUM> Qin_logits;
     TQue<QuePosition::VECOUT, BUFFER_NUM> Qout_loss, Qout_grad;
-    TBuf<QuePosition::VECCALC> B1, B2, B3, B4, B_cast;
+    TBuf<QuePosition::VECCALC> B1, B2, B3, B4, B_cast, B_reduce_out, B_reduce_work;
     GlobalTensor<T> logitsGm, lossGm, gradGm;
     GlobalTensor<int32_t> targetsGm, logitLengthsGm, targetLengthsGm;
     GlobalTensor<float> probsGm, denGm, alphaGm, betaGm;
@@ -68,7 +76,9 @@ __aicore__ inline float OptimizedTransducer<T>::exp(float a)
 {
     LocalTensor<float> buf1 = B1.Get<float>();
     buf1.SetValue(0, a);
+    SyncEvent<HardEvent::S_V>();
     Exp(buf1, buf1, 1);
+    SyncEvent<HardEvent::V_S>();
     return buf1.GetValue(0);
 }
 
@@ -76,26 +86,41 @@ template <typename T>
 __aicore__ inline float OptimizedTransducer<T>::logsumexp(LocalTensor<float>& a, int32_t count)
 {
     LocalTensor<float> buf1 = B1.Get<float>();
-    ReduceMax<float>(buf1, a, buf1, count, false);
-    float maxv = buf1.GetValue(0);
+    LocalTensor<float> reduceOut = B_reduce_out.Get<float>();
+    LocalTensor<float> reduceWork = B_reduce_work.Get<float>();
+    ReduceMax<float>(reduceOut, a, reduceWork, count, false);
+    SyncEvent<HardEvent::V_S>();
+    float maxv = reduceOut.GetValue(0);
+    SyncEvent<HardEvent::S_V>();
     Adds(buf1, a, -maxv, count);
+    PipeBarrier<PIPE_V>();
     Exp(buf1, buf1, count);
-    ReduceSum<float>(buf1, buf1, buf1, count);
-    Log(buf1, buf1, 1);
-    return maxv + buf1.GetValue(0);
+    PipeBarrier<PIPE_V>();
+    ReduceSum<float>(reduceOut, buf1, reduceWork, count);
+    PipeBarrier<PIPE_V>();
+    Log(reduceOut, reduceOut, 1);
+    SyncEvent<HardEvent::V_S>();
+    return maxv + reduceOut.GetValue(0);
 }
 
 template <typename T>
 __aicore__ inline void OptimizedTransducer<T>::LogAdd(LocalTensor<float>& a, LocalTensor<float>& b, int32_t count)
 {
+    SyncEvent<HardEvent::S_V>();
     LocalTensor<float> maxv = B4.Get<float>();
     Max(maxv, a, b, count);
     Min(b, a, b, count);
+    PipeBarrier<PIPE_V>();
     Sub(b, b, maxv, count);
+    PipeBarrier<PIPE_V>();
     Exp(b, b, count);
+    PipeBarrier<PIPE_V>();
     Adds(b, b, (float)1, count);
+    PipeBarrier<PIPE_V>();
     Log(b, b, count);
+    PipeBarrier<PIPE_V>();
     Add(a, b, maxv, count);
+    SyncEvent<HardEvent::V_S>();
 }
 
 template <typename T>
@@ -145,6 +170,9 @@ __aicore__ inline void OptimizedTransducer<T>::Init(GM_ADDR logits, GM_ADDR targ
     pipe.InitBuffer(B3, buffer_size);
     pipe.InitBuffer(B4, buffer_size);
     pipe.InitBuffer(B_cast, V * sizeof(float));
+    pipe.InitBuffer(B_reduce_out, 32);
+    const uint64_t reduceWorkRepeats = (V + 63) / 64;
+    pipe.InitBuffer(B_reduce_work, (reduceWorkRepeats > 0 ? reduceWorkRepeats : 1) * 32);
 }
 
 template <typename T>
@@ -193,6 +221,7 @@ __aicore__ inline void OptimizedTransducer<T>::ComputeLogProbs(uint64_t idx)
                     probsGm.SetValue(offset * 2 + idx_probs + 1,
                                      logits.GetValue(targetsGm.GetValue(idx * (maxU - 1) + u)) - res);
                 }
+                SyncEvent<HardEvent::S_MTE2>();
             }
         }
     } else {
@@ -204,6 +233,7 @@ __aicore__ inline void OptimizedTransducer<T>::ComputeLogProbs(uint64_t idx)
                 Qin_logits.EnQue(logits);
                 logits = Qin_logits.DeQue<T>();
                 Cast(logits_float, logits, RoundMode::CAST_NONE, (int32_t)V);
+                PipeBarrier<PIPE_V>();
                 float res = logsumexp(logits_float, (int32_t)V);
                 probsGm.SetValue(offset * 2 + idx_probs, logits_float.GetValue(blank) - res);
                 denGm.SetValue(offset + idx_probs / 2, res);
@@ -211,6 +241,7 @@ __aicore__ inline void OptimizedTransducer<T>::ComputeLogProbs(uint64_t idx)
                     probsGm.SetValue(offset * 2 + idx_probs + 1,
                                      logits_float.GetValue(targetsGm.GetValue(idx * (maxU - 1) + u)) - res);
                 }
+                SyncEvent<HardEvent::S_MTE2>();
             }
         }
     }
@@ -458,17 +489,22 @@ __aicore__ inline void OptimizedTransducer<T>::ComputeBeta(uint64_t idx)
             }
         }
     }
-    LocalTensor<T> loss = Qout_loss.AllocTensor<T>();
-    if constexpr (std::is_same_v<T, float>) {
-        loss.SetValue(0, -betaGm.GetValue(offset));
-    } else {
-        LocalTensor<float> beta = B2.Get<float>();
-        beta.SetValue(0, -betaGm.GetValue(offset));
-        Cast(loss, beta, RoundMode::CAST_RINT, 1);
-    }
     DataCopyExtParams copyParams{1, (uint32_t)(sizeof(T)), 0, 0, 0};
-    DataCopyPad(lossGm[idx], loss, copyParams);
-    Qout_loss.FreeTensor(loss);
+    LocalTensor<float> beta = B2.Get<float>();
+    beta.SetValue(0, -betaGm.GetValue(offset));
+    if constexpr (std::is_same_v<T, float>) {
+        SyncEvent<HardEvent::S_MTE3>();
+        DataCopyPad(lossGm[idx], beta, copyParams);
+        SyncEvent<HardEvent::MTE3_S>();
+    } else {
+        LocalTensor<T> loss = Qout_loss.AllocTensor<T>();
+        SyncEvent<HardEvent::S_V>();
+        Cast(loss, beta, RoundMode::CAST_RINT, 1);
+        Qout_loss.EnQue(loss);
+        loss = Qout_loss.DeQue<T>();
+        DataCopyPad(lossGm[idx], loss, copyParams);
+        Qout_loss.FreeTensor(loss);
+    }
 }
 
 template <typename T>
@@ -490,13 +526,17 @@ __aicore__ inline void OptimizedTransducer<T>::ComputeGrad(uint64_t idx)
                 DataCopyPad(logits, logitsGm[idx_logits], copyParams, padParams);
                 Qin_logits.EnQue(logits);
                 logits = Qin_logits.DeQue<T>();
+                SyncEvent<HardEvent::V_S>();
                 float g_blank = logits.GetValue(blank) + c;
                 float g_target;
                 if (target_u != -1) {
                     g_target = logits.GetValue(target_u) + c;
                 }
+                SyncEvent<HardEvent::S_V>();
                 Adds(logits, logits, c + betaGm.GetValue(offset + t * len_U + u), (int32_t)V);
+                PipeBarrier<PIPE_V>();
                 Exp(grad, logits, (int32_t)V);
+                SyncEvent<HardEvent::V_S>();
                 if (t == len_T - 1 && u == len_U - 1) {
                     grad.SetValue(blank, grad.GetValue(blank) - exp(g_blank));
                 }
@@ -508,16 +548,18 @@ __aicore__ inline void OptimizedTransducer<T>::ComputeGrad(uint64_t idx)
                     grad.SetValue(target_u, grad.GetValue(target_u) -
                                                 exp(g_target + betaGm.GetValue(offset + t * len_U + u + 1)));
                 }
+                SyncEvent<HardEvent::S_V>();
                 if (clamp > 0) {
                     Mins(grad, grad, clamp, (int32_t)V);
+                    PipeBarrier<PIPE_V>();
                     Maxs(grad, grad, -clamp, (int32_t)V);
+                    PipeBarrier<PIPE_V>();
                 }
                 Qout_grad.EnQue(grad);
                 grad = Qout_grad.DeQue<T>();
                 DataCopyPad(gradGm[idx_logits], grad, copyParams);
-                int32_t eventIDMTE3ToMTE2 = static_cast<int32_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE3_MTE2));
-                SetFlag<HardEvent::MTE3_MTE2>(eventIDMTE3ToMTE2);
-                WaitFlag<HardEvent::MTE3_MTE2>(eventIDMTE3ToMTE2);
+                SyncEvent<HardEvent::MTE3_MTE2>();
+                SyncEvent<HardEvent::MTE3_V>();
             }
         }
     } else {
@@ -531,13 +573,17 @@ __aicore__ inline void OptimizedTransducer<T>::ComputeGrad(uint64_t idx)
                 Qin_logits.EnQue(logits);
                 logits = Qin_logits.DeQue<T>();
                 Cast(logits_float, logits, RoundMode::CAST_NONE, (int32_t)V);
+                SyncEvent<HardEvent::V_S>();
                 float g_blank = logits_float.GetValue(blank) + c;
                 float g_target;
                 if (target_u != -1) {
                     g_target = logits_float.GetValue(target_u) + c;
                 }
+                SyncEvent<HardEvent::S_V>();
                 Adds(logits_float, logits_float, c + betaGm.GetValue(offset + t * len_U + u), (int32_t)V);
+                PipeBarrier<PIPE_V>();
                 Exp(logits_float, logits_float, (int32_t)V);
+                SyncEvent<HardEvent::V_S>();
                 if (t == len_T - 1 && u == len_U - 1) {
                     logits_float.SetValue(blank, logits_float.GetValue(blank) - exp(g_blank));
                 }
@@ -549,17 +595,19 @@ __aicore__ inline void OptimizedTransducer<T>::ComputeGrad(uint64_t idx)
                     logits_float.SetValue(target_u, logits_float.GetValue(target_u) -
                                                         exp(g_target + betaGm.GetValue(offset + t * len_U + u + 1)));
                 }
+                SyncEvent<HardEvent::S_V>();
                 if (clamp > 0) {
                     Mins(logits_float, logits_float, clamp, (int32_t)V);
+                    PipeBarrier<PIPE_V>();
                     Maxs(logits_float, logits_float, -clamp, (int32_t)V);
+                    PipeBarrier<PIPE_V>();
                 }
                 Cast(grad, logits_float, RoundMode::CAST_RINT, (int32_t)V);
                 Qout_grad.EnQue(grad);
                 grad = Qout_grad.DeQue<T>();
                 DataCopyPad(gradGm[idx_logits], grad, copyParams);
-                int32_t eventIDMTE3ToMTE2 = static_cast<int32_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE3_MTE2));
-                SetFlag<HardEvent::MTE3_MTE2>(eventIDMTE3ToMTE2);
-                WaitFlag<HardEvent::MTE3_MTE2>(eventIDMTE3ToMTE2);
+                SyncEvent<HardEvent::MTE3_MTE2>();
+                SyncEvent<HardEvent::MTE3_V>();
             }
         }
     }
@@ -573,7 +621,7 @@ __aicore__ inline void OptimizedTransducer<T>::ComputeGradForLogSoftmax(uint64_t
     int len_T = logitLengthsGm.GetValue(idx), len_U = targetLengthsGm.GetValue(idx) + 1;
     uint64_t offset = idx * maxT * maxU;
     float loss = -1 * betaGm.GetValue(offset);
-    if (clamp >= 0) {
+    if (clamp > 0) {
         for (int32_t t = 0; t != len_T; t++) {
             for (int32_t u = 0; u != len_U; u++) {
                 float c = alphaGm.GetValue(offset + t * len_U + u) + loss;

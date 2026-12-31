@@ -27,21 +27,29 @@ __global__ __aicore__ void optimized_transducer(GM_ADDR logits, GM_ADDR targets,
 {
     REGISTER_TILING_DEFAULT(OptimizedTransducerTilingData);
     GET_TILING_DATA_WITH_STRUCT(OptimizedTransducerTilingData, tilingData, tiling);
+    if (workspace == nullptr) {
+        return;
+    }
+    AscendC::SetSysWorkspace(workspace);
+    GM_ADDR userWorkspace = AscendC::GetUserWorkspace(workspace);
+    if (userWorkspace == nullptr) {
+        return;
+    }
 
     if constexpr (schMode == static_cast<uint32_t>(OptimizedTransducerTilingKeyEnum::TILING_KEY_FLOAT)) {
         NsOptimizedTransducer::OptimizedTransducer<float> op;
-        op.Init(logits, targets, logitLengths, targetLengths, loss, grad, workspace, tilingData.maxT, tilingData.maxU,
-                tilingData.V, tilingData.batch_size, tilingData.bigCoreNum, tilingData.bigCoreProcessNum,
-                tilingData.smallCoreProcessNum, tilingData.blank, tilingData.clamp, tilingData.fused_log_softmax,
-                tilingData.requires_grad);
+        op.Init(logits, targets, logitLengths, targetLengths, loss, grad, userWorkspace, tilingData.maxT,
+                tilingData.maxU, tilingData.V, tilingData.batch_size, tilingData.bigCoreNum,
+                tilingData.bigCoreProcessNum, tilingData.smallCoreProcessNum, tilingData.blank, tilingData.clamp,
+                tilingData.fused_log_softmax, tilingData.requires_grad);
         op.Process();
     }
     if constexpr (schMode == static_cast<uint32_t>(OptimizedTransducerTilingKeyEnum::TILING_KEY_FLOAT16)) {
         NsOptimizedTransducer::OptimizedTransducer<half> op;
-        op.Init(logits, targets, logitLengths, targetLengths, loss, grad, workspace, tilingData.maxT, tilingData.maxU,
-                tilingData.V, tilingData.batch_size, tilingData.bigCoreNum, tilingData.bigCoreProcessNum,
-                tilingData.smallCoreProcessNum, tilingData.blank, tilingData.clamp, tilingData.fused_log_softmax,
-                tilingData.requires_grad);
+        op.Init(logits, targets, logitLengths, targetLengths, loss, grad, userWorkspace, tilingData.maxT,
+                tilingData.maxU, tilingData.V, tilingData.batch_size, tilingData.bigCoreNum,
+                tilingData.bigCoreProcessNum, tilingData.smallCoreProcessNum, tilingData.blank, tilingData.clamp,
+                tilingData.fused_log_softmax, tilingData.requires_grad);
         op.Process();
     }
 }

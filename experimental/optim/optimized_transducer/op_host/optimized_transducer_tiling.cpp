@@ -54,6 +54,28 @@ static ge::graphStatus GetWorkspaceSize(gert::TilingContext* context, size_t usr
     return ge::GRAPH_SUCCESS;
 }
 
+static ge::graphStatus ParseLogitsDims(gert::TilingContext* context, uint64_t& batchSize, uint64_t& maxT,
+                                       uint64_t& maxU, uint64_t& vocabSize)
+{
+    const gert::StorageShape* logitsShape = context->GetInputShape(0);
+    OP_CHECK_NULL_WITH_CONTEXT(context, logitsShape);
+    const gert::Shape& storageShape = logitsShape->GetStorageShape();
+    OP_CHECK_IF(storageShape.GetDimNum() != 4U,
+                OP_LOGE(context, "logits rank must be 4, got %zu", storageShape.GetDimNum()), return ge::GRAPH_FAILED);
+    const int64_t dim0 = storageShape.GetDim(0);
+    const int64_t dim1 = storageShape.GetDim(1);
+    const int64_t dim2 = storageShape.GetDim(2);
+    const int64_t dim3 = storageShape.GetDim(3);
+    OP_CHECK_IF(dim0 <= 0 || dim1 <= 0 || dim2 <= 0 || dim3 <= 0,
+                OP_LOGE(context, "logits dims must be positive: [%ld, %ld, %ld, %ld]", dim0, dim1, dim2, dim3),
+                return ge::GRAPH_FAILED);
+    batchSize = static_cast<uint64_t>(dim0);
+    maxT = static_cast<uint64_t>(dim1);
+    maxU = static_cast<uint64_t>(dim2);
+    vocabSize = static_cast<uint64_t>(dim3);
+    return ge::GRAPH_SUCCESS;
+}
+
 static ge::graphStatus OptimizedTransducerTilingFunc(gert::TilingContext* context)
 {
     OptimizedTransducerTilingData* tiling = context->GetTilingData<OptimizedTransducerTilingData>();
@@ -75,13 +97,12 @@ static ge::graphStatus OptimizedTransducerTilingFunc(gert::TilingContext* contex
     OP_CHECK_NULL_WITH_CONTEXT(context, clamp);
     OP_CHECK_NULL_WITH_CONTEXT(context, fused_log_softmax);
     OP_CHECK_NULL_WITH_CONTEXT(context, requires_grad);
-    const gert::StorageShape* logitsShape = context->GetInputShape(0);
-    OP_CHECK_NULL_WITH_CONTEXT(context, logitsShape);
-    uint64_t batch_size = logitsShape->GetStorageShape().GetDim(0); // 批次数量
-    uint64_t maxT = logitsShape->GetStorageShape().GetDim(1);       // 输入序列长度的最大值
-    uint64_t maxU = logitsShape->GetStorageShape().GetDim(2);       // 目标序列长度的最大值 + 1
-    uint64_t V = logitsShape->GetStorageShape().GetDim(3);          // 输入类别数量
-    OP_CHECK_IF(batch_size == 0, OP_LOGE(context, "batch_size is 0"), return ge::GRAPH_FAILED);
+    uint64_t batch_size = 0;
+    uint64_t maxT = 0;
+    uint64_t maxU = 0;
+    uint64_t V = 0;
+    OP_CHECK_IF(ParseLogitsDims(context, batch_size, maxT, maxU, V) != ge::GRAPH_SUCCESS,
+                OP_LOGE(context, "ParseLogitsDims error"), return ge::GRAPH_FAILED);
     coreNum = (batch_size < coreNum) ? batch_size : coreNum;
     uint64_t bigCoreNum = batch_size % coreNum;
     uint64_t smallCoreProcessNum = batch_size / coreNum;
@@ -97,7 +118,9 @@ static ge::graphStatus OptimizedTransducerTilingFunc(gert::TilingContext* contex
     tiling->clamp = *clamp;
     tiling->fused_log_softmax = *fused_log_softmax;
     tiling->requires_grad = *requires_grad;
-    OP_CHECK_IF(GetWorkspaceSize(context, batch_size * (maxT * maxU * 4 + 63) / 64 * 64 * 5) != ge::GRAPH_SUCCESS,
+    const size_t tuAligned = ((maxT * maxU + 15U) / 16U) * 16U;
+    const size_t usrWorkspaceSize = batch_size * tuAligned * sizeof(float) * 5U;
+    OP_CHECK_IF(GetWorkspaceSize(context, usrWorkspaceSize) != ge::GRAPH_SUCCESS,
                 OP_LOGE(context, "GetWorkspaceSize error"), return ge::GRAPH_FAILED);
     uint64_t tilingKey = 0;
     auto logitsDesc = context->GetInputDesc(0);
@@ -109,6 +132,9 @@ static ge::graphStatus OptimizedTransducerTilingFunc(gert::TilingContext* contex
     } else if (dataType == ge::DT_FLOAT16) {
         tilingKey = GET_TPL_TILING_KEY(TRANSDUCER_TPL_SCH_MODE_1);
         context->SetTilingKey(tilingKey);
+    } else {
+        OP_LOGE(context, "unsupported logits dtype %d", static_cast<int>(dataType));
+        return ge::GRAPH_FAILED;
     }
     context->SetBlockDim(coreNum);
     return ge::GRAPH_SUCCESS;
