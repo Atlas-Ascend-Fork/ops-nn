@@ -226,6 +226,11 @@ index-c@ops-nn:
         - ops/ops-nn/index/reverse_v2/op_api/
         - ops/ops-nn/index/scatter/op_api/
         - ops/ops-nn/index/scatter_add/op_api/
+        - ops/ops-nn/index/scatter_add_with_axis/CMakeLists.txt
+        - ops/ops-nn/index/scatter_add_with_axis/README.md
+        - ops/ops-nn/index/scatter_add_with_axis/README_en.md
+        - ops/ops-nn/index/scatter_add_with_axis/op_graph/
+        - ops/ops-nn/index/scatter_add_with_axis/op_kernel_aicpu/
         - ops/ops-nn/index/scatter_add_with_sorted/op_host/op_api/
         - ops/ops-nn/index/scatter_add_with_sorted/op_host/
         - ops/ops-nn/index/scatter_add_with_sorted/op_kernel/scatter_add_float_with_sorted.h
@@ -261,6 +266,8 @@ index-c@ops-nn:
         - ops/ops-nn/index/linear_index/tests/
         - ops/ops-nn/index/scatter_list/tests/
         - ops/ops-nn/index/scatter_list/examples/
+        - ops/ops-nn/index/scatter_add_with_axis/examples/
+        - ops/ops-nn/index/scatter_add_with_axis/tests/
         - ops/ops-nn/index/tf_scatter_add/tests/
         - ops/ops-nn/index/tf_scatter_add/examples/
         - ops/ops-nn/index/unique_with_counts_ext2/tests/

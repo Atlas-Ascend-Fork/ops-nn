@@ -2389,6 +2389,16 @@
   </tr>
   <tr>
     <td>index</td>
+    <td><a href="../../index/scatter_add_with_axis/README.md">scatter_add_with_axis</a></td>
+    <td>✓</td>
+    <td>×</td>
+    <td>×</td>
+    <td>✓</td>
+    <td>AI CPU</td>
+    <td>沿指定轴将updates中的元素原地累加到var中由indices指定的位置。</td>
+  </tr>
+  <tr>
+    <td>index</td>
     <td><a href="../../index/scatter_add_with_sorted/README.md">scatter_add_with_sorted</a></td>
     <td>✓</td>
     <td>✓</td>

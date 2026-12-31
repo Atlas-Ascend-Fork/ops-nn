@@ -2321,6 +2321,16 @@ All operator categories and operators provided by the project are as follows:
   </tr>
   <tr>
     <td>index</td>
+    <td><a href="../../index/scatter_add_with_axis/README_en.md">scatter_add_with_axis</a></td>
+    <td>✓</td>
+    <td>×</td>
+    <td>×</td>
+    <td>✓</td>
+    <td>AI CPU</td>
+    <td>Adds elements from updates to var in place at positions selected by indices along the specified axis.</td>
+  </tr>
+  <tr>
+    <td>index</td>
     <td><a href="../../index/scatter_add_with_sorted/README_en.md">scatter_add_with_sorted</a></td>
     <td>✓</td>
     <td>✓</td>

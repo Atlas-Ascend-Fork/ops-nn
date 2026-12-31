@@ -312,8 +312,9 @@ function(gen_cust_opapi_symbol)
 endfunction()
 
 function(gen_cust_optiling_symbol)
-  # op_tiling
-  if(NOT TARGET ${OPHOST_NAME}_tiling_obj)
+  # The custom installer requires opmaster even for AICPU-only packages.
+  # In that case the shared opbase objects below provide the host library.
+  if(NOT TARGET ${OPHOST_NAME}_tiling_obj AND NOT AICPU_CUST_OBJ_TARGETS)
     return()
   endif()
   npu_op_library(cust_opmaster TILING)

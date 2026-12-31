@@ -32,7 +32,7 @@ function(pack_custom)
   if(TARGET cust_proto)
     list(APPEND op_package_list cust_proto)
   endif()
-  if(TARGET ${OPHOST_NAME}_tiling_obj)
+  if(TARGET cust_opmaster)
     list(APPEND op_package_list cust_opmaster)
   endif()
 
