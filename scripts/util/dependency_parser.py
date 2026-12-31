@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 # ----------------------------------------------------------------------------
-# Copyright (c) 2025 Huawei Technologies Co., Ltd.
+# Copyright (c) 2025-2026 Huawei Technologies Co., Ltd.
 # This program is free software, you can redistribute it and/or modify it under the terms and conditions of
 # CANN Open Software License Agreement Version 2.0 (the "License").
 # Please refer to the License for details. You may not use this file except in compliance with the License.
@@ -170,12 +170,17 @@ class OpDependenciesParser:
                     self.all_ops.append(op_dir.name)
 
     def parse_common_framework_ops(self, build_path):
-        plugin_dir = Path(build_path).resolve().parent / "common" / "src" / "framework"
+        repo_root = Path(build_path).resolve().parent
+        plugin_dir = repo_root / "common" / "src" / "framework"
         framework_only_ops = set()
-        if not plugin_dir.exists():
-            return framework_only_ops
-        for plugin_file in plugin_dir.glob("*_onnx_plugin.cpp"):
-            op_name = plugin_file.name[: -len("_onnx_plugin.cpp")]
+        if plugin_dir.exists():
+            for plugin_file in plugin_dir.glob("*_onnx_plugin.cpp"):
+                op_name = plugin_file.name[: -len("_onnx_plugin.cpp")]
+                if op_name not in self.all_ops:
+                    framework_only_ops.add(op_name)
+        experimental_plugin_pattern = "experimental/*/*/framework/*_onnx_plugin.cpp"
+        for plugin_file in repo_root.glob(experimental_plugin_pattern):
+            op_name = plugin_file.parent.parent.name
             if op_name not in self.all_ops:
                 framework_only_ops.add(op_name)
         return framework_only_ops
