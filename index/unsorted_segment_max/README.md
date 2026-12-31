@@ -18,49 +18,48 @@
 - 计算公式：
 
 $$
-output[i]={\max}_{j...}data[j...]
+y[i] = {\max}_{j...} x[j...]
 $$
 *max* 返回元素 *j*... 中的最大值，其中 *segment_ids*[*j*...]==*i*。
 
 - 用例：
 
-  输入tensor $data = \begin{bmatrix} [1&2&3] \\ [4&5&6] \\ [4&2&1] \end{bmatrix}$,
+  输入tensor $x = \begin{bmatrix} [1&2&3] \\ [4&5&6] \\ [4&2&1] \end{bmatrix}$,
   分段索引tensor $segment\_ ids = [0, 1, 1]$,
   $num\_ segments= 2$，
 
-  输出tensor $output = \begin{bmatrix} [1&2&3] \\ [4&5&6] \end{bmatrix}$
+  输出tensor $y = \begin{bmatrix} [1&2&3] \\ [4&5&6] \end{bmatrix}$
   - `segment_ids`不需要排序；分段索引，指示当前分段的值加到哪个段上
   - `segment_ids`不需要覆盖整个有效范围内所有值
-  - `segment_ids`如果给定ID i为空，则输出data类型的最小值
+  - `segment_ids`如果给定ID i为空，则输出与输入`x`数据类型对应的最小值
   - `segment_ids`如果给定ID i为负值，则该值将被删除并且不会添加到段结果中
   - `num_segments`是scalar，代表输出的分段个数，应该大于等于实际分段的个数
 
 ## 参数说明
 
-|类型| 名称 | 描述 |支持的数据类型 | 数据格式 |
-| --- | --- | --- | --- | ---|
-|输入|data|输入数据|FLOAT32, INT32, INT64, BFLOAT16, FLOAT16, UINT32, UINT64| ND |
-|输入|segment_ids|分段索引|INT32, INT64| ND |
-|输入|num_segments|分段个数 |INT32, INT64| ND |
-|输出|value|输出值信息|FLOAT32, INT32, INT64, BFLOAT16, FLOAT16, UINT32, UINT64 | ND |
+| 参数名 | 输入/输出/属性 | 描述 | 数据类型 | 数据格式 |
+| --- | --- | --- | --- | --- |
+| x | 输入 | 输入张量，即公式中的x。 | FLOAT32、INT32、INT64、BFLOAT16、FLOAT16、UINT32、UINT64 | ND |
+| segment_ids | 输入 | 分段索引，即公式中的segment_ids，指示x中每个元素所属的分段。 | INT32、INT64 | ND |
+| num_segments | 输入 | 分段个数，决定输出y第0维的大小。 | INT32、INT64 | ND |
+| y | 输出 | 输出张量，即公式中的y，第i个分段内所有元素的最大值。 | FLOAT32、INT32、INT64、BFLOAT16、FLOAT16、UINT32、UINT64 | ND |
 
 ## 约束说明
 
-**data**​：
+**x**：
 
-  * 必须与 segment_ids 形状兼容（data.dim_size(0) == segment_ids.NumElements()）。
-  * 维度至少 1（rank >=1）。
+  * 必须与segment_ids形状兼容（x.dim_size(0) == segment_ids.NumElements()）。
+  * 维度至少1（rank >=1）。
 
-​**segment_ids**​：
+**segment_ids**：
 
-  * 必须是 INT32 或 INT64 类型。
-  * 形状必须是 data.shape 的前缀（即 segment_ids.shape 是data.shape[:segment_ids.rank] 的子集）。
-  * 值必须 >= 0 且 < num_segments（负值被忽略）。
+  * 形状必须是x.shape的前缀（即segment_ids.shape是x.shape[:segment_ids.rank]的子集）。
+  * 值必须 >= 0且 < num_segments（负值被忽略）。
 
-**num_segments**​：
+**num_segments**：
 
-  * 必须是 INT32 或 INT64 类型，且 > 0。
-  * 应等于或大于最大 segment_id + 1。
+  * 必须大于0。
+  * 应等于或大于最大segment_id + 1。
 
 ## 调用说明
 

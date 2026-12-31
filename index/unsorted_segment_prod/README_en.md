@@ -73,7 +73,9 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
-None.
+- `num_segments` must be a scalar, and the number of elements must be 1.
+- The shape of `segment_ids` must be a prefix of the shape of `x`.
+- A segment ID in `segment_ids` that is less than 0 or greater than or equal to the number of segments is skipped and does not participate in the computation.
 
 ## Invocation Description
 
