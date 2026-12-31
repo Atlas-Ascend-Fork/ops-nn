@@ -98,9 +98,8 @@ bool WeightQuantBatchMatmulV2TilingASWVC::IsCapable()
         OP_LOGI(opName_, "the ASW-VC template only supports A16W4 pergroup with FRACTAL_NZ weight and fp16 scale");
         return false;
     }
-    if (matmulInfoPtr_->cDtype == ge::DT_INT8 && matmulInfoPtr_->quantType != QuantType::PER_TENSOR &&
-        matmulInfoPtr_->quantType != QuantType::PER_CHANNEL) {
-        OP_LOGI(opName_, "the ASW-VC template requires per-tensor/per-channel quant scale for int8 output");
+    if (matmulInfoPtr_->cDtype == ge::DT_INT8 && matmulInfoPtr_->quantType != QuantType::PER_TENSOR) {
+        OP_LOGI(opName_, "the ASW-VC template requires per-tensor quant scale for int8 output");
         return false;
     }
     const uint64_t weightC0 = matmulInfoPtr_->c0Size == 0UL ? CUBE_BLOCK : matmulInfoPtr_->c0Size;

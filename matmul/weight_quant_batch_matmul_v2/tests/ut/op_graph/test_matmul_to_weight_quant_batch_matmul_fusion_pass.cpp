@@ -811,14 +811,13 @@ TEST_F(MatmulToWeightQuantBatchMatmulFusionTest, QuantV2PerTensorOffsetAndAddFus
     EXPECT_EQ(GetInputConst(fused, 6).GetTensorDesc().GetDataType(), DT_FLOAT16);
 }
 
-TEST_F(MatmulToWeightQuantBatchMatmulFusionTest, QuantV2PerChannelWithDynamicNzWeight)
+TEST_F(MatmulToWeightQuantBatchMatmulFusionTest, QuantV2PerTensorWithDynamicNzWeight)
 {
     Config config;
     config.weightFormat = FORMAT_FRACTAL_NZ;
     config.constWeight = false;
     config.withOffset = false;
     config.withQuant = true;
-    config.quantPerChannel = true;
     config.withQuantOffset = true;
     config.quantOffset = 4.0F;
     auto graph = BuildTestGraph(config);
@@ -826,11 +825,9 @@ TEST_F(MatmulToWeightQuantBatchMatmulFusionTest, QuantV2PerChannelWithDynamicNzW
     EXPECT_FALSE(HasNode(graph, "AscendQuantV2"));
     auto fused = FindNode(graph, "WeightQuantBatchMatmulV2");
     auto quantScale = GetInputConst(fused, 4);
-    EXPECT_EQ(quantScale.GetTensorDesc().GetShape().GetDims(), (std::vector<int64_t>{N}));
-    ASSERT_EQ(quantScale.GetSize(), static_cast<size_t>(N) * sizeof(uint64_t));
-    const auto* data = reinterpret_cast<const uint64_t*>(quantScale.GetData());
-    EXPECT_EQ(data[0], ExpectedQuantScale(0.25F, 4.0F));
-    EXPECT_EQ(data[N - 1], ExpectedQuantScale(0.25F, 4.0F));
+    EXPECT_EQ(quantScale.GetTensorDesc().GetShape().GetDims(), (std::vector<int64_t>{1}));
+    ASSERT_EQ(quantScale.GetSize(), sizeof(uint64_t));
+    EXPECT_EQ(*reinterpret_cast<const uint64_t*>(quantScale.GetData()), ExpectedQuantScale(0.25F, 4.0F));
 }
 
 TEST_F(MatmulToWeightQuantBatchMatmulFusionTest, QuantV1AttrFusion)
@@ -866,16 +863,26 @@ TEST_F(MatmulToWeightQuantBatchMatmulFusionTest, QuantV2Uint64ScaleFusion)
     Config config;
     config.withQuant = true;
     config.quantScaleDtype = DT_UINT64;
-    config.quantPerChannel = true;
     auto graph = BuildTestGraph(config);
     ASSERT_EQ(pass.Run(graph, context), SUCCESS);
     EXPECT_FALSE(HasNode(graph, "AscendQuantV2"));
     auto fused = FindNode(graph, "WeightQuantBatchMatmulV2");
     auto quantScale = GetInputConst(fused, 4);
-    ASSERT_EQ(quantScale.GetSize(), static_cast<size_t>(N) * sizeof(uint64_t));
-    const auto* data = reinterpret_cast<const uint64_t*>(quantScale.GetData());
-    EXPECT_EQ(data[0], ExpectedQuantScale(0.25F, 0.0F));
-    EXPECT_EQ(data[N - 1], ExpectedQuantScale(0.25F, 0.0F));
+    ASSERT_EQ(quantScale.GetSize(), sizeof(uint64_t));
+    EXPECT_EQ(*reinterpret_cast<const uint64_t*>(quantScale.GetData()), ExpectedQuantScale(0.25F, 0.0F));
+}
+
+// Per-channel output quant is not supported: the fusion fails and the graph is left unchanged.
+TEST_F(MatmulToWeightQuantBatchMatmulFusionTest, PerChannelQuantIsRejected)
+{
+    Config config;
+    config.withQuant = true;
+    config.quantPerChannel = true;
+    auto graph = BuildTestGraph(config);
+    ASSERT_EQ(pass.Run(graph, context), FAILED);
+    EXPECT_TRUE(HasNode(graph, "AscendQuantV2"));
+    EXPECT_TRUE(HasNode(graph, "MatMulV2"));
+    EXPECT_FALSE(HasNode(graph, "WeightQuantBatchMatmulV2"));
 }
 
 TEST_F(MatmulToWeightQuantBatchMatmulFusionTest, QuantSqrtModeFallsBackToFp16)
@@ -923,7 +930,8 @@ TEST_F(MatmulToWeightQuantBatchMatmulFusionTest, NonIntegerQuantOffsetFallsBackT
     EXPECT_EQ(outDesc.GetDataType(), DT_FLOAT16);
 }
 
-TEST_F(MatmulToWeightQuantBatchMatmulFusionTest, NonLastAxisQuantFallsBackToFp16)
+// Per-channel output quant is rejected regardless of the quant axis.
+TEST_F(MatmulToWeightQuantBatchMatmulFusionTest, NonLastAxisPerChannelQuantIsRejected)
 {
     Config config;
     config.withQuant = true;
@@ -931,16 +939,13 @@ TEST_F(MatmulToWeightQuantBatchMatmulFusionTest, NonLastAxisQuantFallsBackToFp16
     config.quantAxis = 0;
     config.mSize = N;
     auto graph = BuildTestGraph(config);
-    ASSERT_EQ(pass.Run(graph, context), SUCCESS);
+    ASSERT_EQ(pass.Run(graph, context), FAILED);
     EXPECT_TRUE(HasNode(graph, "AscendQuantV2"));
-    auto fused = FindNode(graph, "WeightQuantBatchMatmulV2");
-    TensorDesc outDesc;
-    ASSERT_EQ(fused.GetOutputDesc(0, outDesc), GRAPH_SUCCESS);
-    EXPECT_EQ(outDesc.GetDataType(), DT_FLOAT16);
-    EXPECT_EQ(fused.GetInDataNodesAndPortIndexs(4).first, nullptr);
+    EXPECT_FALSE(HasNode(graph, "WeightQuantBatchMatmulV2"));
 }
 
-TEST_F(MatmulToWeightQuantBatchMatmulFusionTest, NonLastAxisParamShapeFallsBackToFp16)
+// Per-channel output quant is rejected regardless of the parameter shape.
+TEST_F(MatmulToWeightQuantBatchMatmulFusionTest, InvalidShapePerChannelQuantIsRejected)
 {
     Config config;
     config.withQuant = true;
@@ -949,12 +954,8 @@ TEST_F(MatmulToWeightQuantBatchMatmulFusionTest, NonLastAxisParamShapeFallsBackT
     config.quantAxis = -2;
     config.mSize = N;
     auto graph = BuildTestGraph(config);
-    ASSERT_EQ(pass.Run(graph, context), SUCCESS);
+    ASSERT_EQ(pass.Run(graph, context), FAILED);
     EXPECT_TRUE(HasNode(graph, "AscendQuantV2"));
-    auto fused = FindNode(graph, "WeightQuantBatchMatmulV2");
-    TensorDesc outDesc;
-    ASSERT_EQ(fused.GetOutputDesc(0, outDesc), GRAPH_SUCCESS);
-    EXPECT_EQ(outDesc.GetDataType(), DT_FLOAT16);
-    EXPECT_EQ(fused.GetInDataNodesAndPortIndexs(4).first, nullptr);
+    EXPECT_FALSE(HasNode(graph, "WeightQuantBatchMatmulV2"));
 }
 } // namespace

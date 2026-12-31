@@ -109,12 +109,8 @@ public:
             .DynamicShapeSupportFlag(true)
             .NeedCheckSupportFlag(false)
             .PrecisionReduceFlag(true);
-        // 注册到 MC62(DAV_3510 / ascend350)：与底座 WeightQuantBatchMatmulV2 一致，
-        // 否则 aicoreConfig（含 A16W4 int4 组合）不会被注册，op-info 只剩 A16W8(int8/ND)，
-        // 导致 A16W4 用例在引擎选择阶段报 DT_INT4 not supported。
         opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_3510, aicoreConfig);
         this->AICore().AddConfig("ascend350", aicoreConfig);
-        this->AICore().AddConfig("mc62", aicoreConfig);
     }
 };
 

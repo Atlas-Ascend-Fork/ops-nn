@@ -310,6 +310,7 @@ struct FusedCtx {
     int64_t nDim = 0;
     std::vector<uint64_t> foldedScale; // 子模式 b：反量化 × 输出量化合并编码（替换 antiquant_scale）
     std::vector<uint64_t> quantScaleData; // 子模式 c（A16W4）：输出量化编码（作为 quant_scale 输入）
+    bool perChannelQuant = false;         // 子模式 c：量化 scale/offset 为 per-channel，不支持
 };
 
 static bool CheckWqbmmDtype(const ge::GNode& node, bool& isInt4)
@@ -587,7 +588,7 @@ static bool ReadConstFloats(const ge::GNodePtr& node, std::vector<float>& values
         return false;
     }
     auto dtype = tensor.GetTensorDesc().GetDataType();
-    // 输出量化(AscendQuantV2)的 scale/offset 在 MC62 上为 FP16(dtype=1)；兼容 FP32/FP16/UINT64
+    // 输出量化(AscendQuantV2)的 scale/offset 为 FP16(dtype=1)；兼容 FP32/FP16/UINT64
     if (dtype != ge::DT_FLOAT && dtype != ge::DT_UINT64 && dtype != ge::DT_FLOAT16) {
         OP_LOGD(kFusedOpType, "const dtype %d is not float/float16/uint64", static_cast<int32_t>(dtype));
         return false;
@@ -791,7 +792,7 @@ static bool MatchQuantFusion(FusedCtx& ctx)
     }
     if (ctx.isInt4) {
         if (quantScale.size() > 1UL || quantOffset.size() > 1UL) {
-            OP_LOGD(kFusedOpType, "per-channel quant is not supported for int4, skip quant fusion");
+            ctx.perChannelQuant = true;
             return false;
         }
         if (!EncodeQuantScaleForInt4(quantScale, quantOffset, ctx.quantScaleData)) {
@@ -1241,6 +1242,11 @@ static ge::Status ProcessSingleNodeFusion(const ge::GraphPtr& graph, const ge::G
     }
     // 子模式 b 尝试（y INT8 输出量化）：条件不满足时 fallback 子模式 a（nodeQuant 保持空）
     (void)MatchQuantFusion(ctx);
+    // A16W4 不支持 per-channel 输出量化
+    if (ctx.perChannelQuant) {
+        OP_LOGE(kFusedOpType, "Per-channel output quant is not supported when weight dtype is INT4.");
+        return ge::FAILED;
+    }
     auto replacement = BuildReplacementGraph(ctx);
     if (replacement == nullptr) {
         OP_LOGW(kFusedOpType, "Failed to build replacement graph");

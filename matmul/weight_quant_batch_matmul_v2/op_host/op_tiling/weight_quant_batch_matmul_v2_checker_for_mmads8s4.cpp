@@ -58,7 +58,8 @@ The function is check the dtype limit:
     1. A16W8 (weight ND int8): x fp16, weight int8, scale uint64/int64, y fp16/int8
     2. A16W4 pergroup (weight FRACTAL_NZ int4): x fp16, weight int4, scale/offset fp16, y fp16/int8
     3. Bias dtype should be int32/fp16
-    4. INT8 output requires uint64 quant_scale; quant_offset is encoded into quant_scale by fusion passes
+    4. INT8 output requires uint64 quant_scale (per-tensor only when weight is INT4); quant_offset is encoded
+       into quant_scale by fusion passes
 */
 bool WeightQuantBatchMatmulV2Checker4MmadS8S4::CheckDtype()
 {
@@ -257,14 +258,13 @@ bool WeightQuantBatchMatmulV2Checker4MmadS8S4::CheckShape()
             VECTOR_INNER_ERR_REPORT_TILIING(inputParams_.opName, "INT8 output requires a one-dimensional quant scale"),
             return false);
         const auto quantScaleSize = quantScaleShape->GetStorageShape().GetShapeSize();
-        OP_TILING_CHECK(quantScaleSize != 1 && quantScaleSize != static_cast<int64_t>(inputParams_.nSize),
+        OP_TILING_CHECK(quantScaleSize != 1,
                         OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
                             inputParams_.opName, "quantScale", std::to_string(quantScaleSize).c_str(),
-                            ("the size of quantScale must be 1 or equal to the n size of weight, actual n size is " +
-                             std::to_string(inputParams_.nSize))
-                                .c_str()),
+                            "per-channel quant scale is not supported when weight dtype is INT4, the size of "
+                            "quantScale must be 1"),
                         return false);
-        inputParams_.quantType = quantScaleSize == 1 ? QuantType::PER_TENSOR : QuantType::PER_CHANNEL;
+        inputParams_.quantType = QuantType::PER_TENSOR;
     } else {
         OP_TILING_CHECK(quantScaleShape != nullptr,
                         VECTOR_INNER_ERR_REPORT_TILIING(inputParams_.opName, "Quant scale should be nullptr"),

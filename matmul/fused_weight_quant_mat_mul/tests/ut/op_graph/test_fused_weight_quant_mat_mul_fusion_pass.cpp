@@ -1892,9 +1892,8 @@ TEST_F(FusedWeightQuantMatMulFusionPassTest, Int4QuantFusionV1PerTensorScale)
     EXPECT_EQ(quantScale[0], RefEncodeDeqScale(V1_QUANT_SCALE));
 }
 
-// A16W4 子模式 c 拒绝 per-channel：AscendQuantV2 per-channel scale/offset 不融合量化，回退子模式 a，
-// Fused 输出 FP16，AscendQuant 保留原图独立执行
-TEST_F(FusedWeightQuantMatMulFusionPassTest, Int4QuantFallbackToReluWhenPerChannelScale)
+// A16W4 不支持 per-channel 输出量化：AscendQuantV2 的 scale/offset 为 per-channel 时报错，图保持不变
+TEST_F(FusedWeightQuantMatMulFusionPassTest, Int4QuantPerChannelScaleIsRejected)
 {
     es::EsGraphBuilder gb("fwqm_int4_quant_v2_per_channel_rejected");
     Int4WqbmmDesc d;
@@ -1920,16 +1919,13 @@ TEST_F(FusedWeightQuantMatMulFusionPassTest, Int4QuantFallbackToReluWhenPerChann
 
     CustomPassContext passContext;
     TestablePass pass;
-    EXPECT_EQ(pass.Run(graph, passContext), SUCCESS);
+    EXPECT_EQ(pass.Run(graph, passContext), FAILED);
 
     auto r = CheckFusionResult(*graph);
-    EXPECT_TRUE(r.hasFused);
-    EXPECT_FALSE(r.hasWqbmm);
-    EXPECT_FALSE(r.hasRelu);
+    EXPECT_FALSE(r.hasFused);
+    EXPECT_TRUE(r.hasWqbmm);
+    EXPECT_TRUE(r.hasRelu);
     EXPECT_TRUE(r.hasQuant);
-    EXPECT_FALSE(r.fusedHasQuantScale);
-    EXPECT_EQ(r.fusedYDtype, DT_FLOAT16);
-    EXPECT_EQ(r.fusedInputNum, FUSED_INPUT_NUM_WITH_BIAS); // x/weight/antiquant_scale/bias
 }
 
 // A16W4 准入拒绝：weight 非 NZ / scale 非 fp16 / group_size 为 0 或未 32 对齐 / offset dtype 不一致 / scale 形状非

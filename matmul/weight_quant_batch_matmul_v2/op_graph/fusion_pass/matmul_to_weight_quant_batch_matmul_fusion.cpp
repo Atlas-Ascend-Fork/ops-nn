@@ -61,7 +61,8 @@
  *                                   |
  *                                out (int8)
  *
- * quant_scale(uint64) encodes the quantization scale and integer offset.
+ * quant_scale(uint64) encodes the quantization scale and integer offset. Only per-tensor output quantization
+ * is supported: a per-channel AscendQuant[V2] node makes the fusion fail.
  *
  * A following Add with an (N,) constant is folded into bias only when it is the sole MatMul consumer.
  * INT8 output quantization is absorbed only when AscendQuant[V2] is the sole consumer and its scale/offset
@@ -172,6 +173,7 @@ struct FusionCtx {
     bool inlineWeight = false;
     bool hasOffset = false;
     bool hasExternalBias = false;
+    bool perChannelQuant = false;
 };
 
 std::string GetNodeType(const ge::GNode& node)
@@ -665,16 +667,6 @@ bool CheckQuantParamShape(const ge::GNodePtr& node, int64_t nDim)
     return std::all_of(dims.begin(), dims.end() - 1, [](int64_t dim) { return dim == 1; });
 }
 
-bool CheckQuantAxis(const ge::GNode& quantNode, int64_t outRank, bool perChannel)
-{
-    if (!perChannel) {
-        return true;
-    }
-    int64_t axis = -1;
-    (void)quantNode.GetAttr(ge::AscendString("axis"), axis);
-    return axis == -1 || axis == outRank - 1;
-}
-
 bool ReadV2QuantParams(const ge::GNodePtr& quantNode, int64_t nDim, std::vector<float>& quantScale,
                        std::vector<float>& quantOffset)
 {
@@ -741,11 +733,12 @@ bool MatchQuantFusion(FusionCtx& ctx)
     const bool paramsValid = type == kQuantType ? ReadV1QuantParams(*quantNode, quantScale, quantOffset) :
                                                   ReadV2QuantParams(quantNode, ctx.nDim, quantScale, quantOffset);
     const bool perChannel = quantScale.size() > kPerTensorParamSize || quantOffset.size() > kPerTensorParamSize;
-    if (!paramsValid ||
-        (type == kQuantV2Type &&
-         !CheckQuantAxis(*quantNode, static_cast<int64_t>(quantOutDesc.GetOriginShape().GetDims().size()),
-                         perChannel)) ||
-        !EncodeQuantParams(quantScale, quantOffset, ctx.nDim, ctx.quantScaleData)) {
+    // Per-channel output quant is not supported
+    if (perChannel) {
+        ctx.perChannelQuant = true;
+        return false;
+    }
+    if (!paramsValid || !EncodeQuantParams(quantScale, quantOffset, ctx.nDim, ctx.quantScaleData)) {
         return false;
     }
     ctx.nodeQuant = quantNode;
@@ -1074,6 +1067,10 @@ ge::Status ProcessSingleNodeFusion(const ge::GraphPtr& graph, const ge::GNode& m
     }
     try {
         (void)MatchQuantFusion(ctx);
+        if (ctx.perChannelQuant) {
+            OP_LOGE(kPassName, "Per-channel output quant is not supported.");
+            return ge::FAILED;
+        }
         if (!PrepareConstants(ctx)) {
             return ge::GRAPH_NOT_CHANGED;
         }

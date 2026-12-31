@@ -392,6 +392,14 @@ static ge::graphStatus RunAswVcDirectTilingInt4Nz(int64_t enableUncache, const s
     aswVcTiling.matmulInfoPtr_->transB = true;
     aswVcTiling.matmulInfoPtr_->c0Size = 64;
     EXPECT_FALSE(aswVcTiling.IsCapable());
+    // INT8 output only accepts per-tensor output quantization
+    aswVcTiling.matmulInfoPtr_->transB = false;
+    aswVcTiling.matmulInfoPtr_->c0Size = 16;
+    aswVcTiling.matmulInfoPtr_->cDtype = ge::DT_INT8;
+    aswVcTiling.matmulInfoPtr_->quantType = optiling::QuantType::PER_CHANNEL;
+    EXPECT_FALSE(aswVcTiling.IsCapable());
+    aswVcTiling.matmulInfoPtr_->quantType = optiling::QuantType::PER_TENSOR;
+    EXPECT_TRUE(aswVcTiling.IsCapable());
     return status;
 }
 

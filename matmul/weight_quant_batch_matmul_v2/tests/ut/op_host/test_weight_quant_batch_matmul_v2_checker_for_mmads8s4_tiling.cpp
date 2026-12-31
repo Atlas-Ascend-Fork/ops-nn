@@ -160,17 +160,20 @@ TEST(WeightQuantBatchMatmulV2Checker4MmadS8S4Test, KeepsRejectingInt8Offset)
     EXPECT_EQ(RunChecker(c), ge::GRAPH_FAILED);
 }
 
-TEST(WeightQuantBatchMatmulV2Checker4MmadS8S4Test, AcceptsInt4Int8PerTensorAndPerChannelQuant)
+TEST(WeightQuantBatchMatmulV2Checker4MmadS8S4Test, AcceptsInt4Int8PerTensorQuant)
 {
-    CheckerCase perTensor;
-    perTensor.outputDtype = ge::DT_INT8;
-    perTensor.quantScaleSize = 1;
-    EXPECT_EQ(RunChecker(perTensor), ge::GRAPH_SUCCESS);
+    CheckerCase c;
+    c.outputDtype = ge::DT_INT8;
+    c.quantScaleSize = 1;
+    EXPECT_EQ(RunChecker(c), ge::GRAPH_SUCCESS);
+}
 
-    CheckerCase perChannel;
-    perChannel.outputDtype = ge::DT_INT8;
-    perChannel.quantScaleSize = 64;
-    EXPECT_EQ(RunChecker(perChannel), ge::GRAPH_SUCCESS);
+TEST(WeightQuantBatchMatmulV2Checker4MmadS8S4Test, RejectsInt4Int8PerChannelQuant)
+{
+    CheckerCase c;
+    c.outputDtype = ge::DT_INT8;
+    c.quantScaleSize = 64;
+    EXPECT_EQ(RunChecker(c), ge::GRAPH_FAILED);
 }
 
 TEST(WeightQuantBatchMatmulV2Checker4MmadS8S4Test, RejectsInt4Int8WithoutQuantScale)
