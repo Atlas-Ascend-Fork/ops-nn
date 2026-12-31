@@ -97,7 +97,7 @@ aclnnStatus aclnnGroupQuant(
       <td>scale（aclTensor*）</td>
       <td>输入</td>
       <td>表示量化中的scale值，对应公式中的`scale`。</td>
-      <td><ul><li>不支持空Tensor。</li><li>`scale`的第0维大小不支持为0。</li><li>`scale`的第2维与x的第2维相等。</li></ul></td>
+      <td><ul><li>不支持空Tensor。</li><li>`scale`的第1维大小不支持为0。</li><li>`scale`的第2维与x的第2维相等。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>2</td>
@@ -137,7 +137,7 @@ aclnnStatus aclnnGroupQuant(
       <td>y（aclTensor*）</td>
       <td>输出</td>
       <td>表示分组量化后的输出，对应公式中的`y`。</td>
-      <td><ul><li>支持空Tensor。</li><li>类型为INT32时，shape的最后一维是`x`最后一维的1/8，其余维度和x一致；此时每个INT32元素按低nibble在前的顺序打包8个4-bit有符号量化值，量化值域为[-8, 7]，超出该范围时饱和到边界值。</li><li>其他类型时，shape与`x`一致。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>类型为INT32时，shape的最后一维是`x`最后一维的1/8，其余维度和x一致；此时每个INT32元素按低nibble在前的顺序打包8个4-bit有符号量化值，量化值域为[-8, 7]，超出该范围时饱和到边界值。</li><li>其他类型时，shape与`x`一致。</li><li>数据类型需与dstType的取值一致。</li></ul></td>
       <td>INT8、INT32、INT4</td>
       <td>ND</td>
       <td>2</td>
@@ -191,12 +191,15 @@ aclnnStatus aclnnGroupQuant(
       <td>传入的x、scale、groupIndex、y是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="5">161002</td>
+      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="6">161002</td>
       <td>x、scale、groupIndex、offsetOptional、y的数据类型或数据格式不在支持的范围之内。</td>
     </tr>
     <tr>
       <td>scale与offsetOptional的数据类型不一致。</td>
+    </tr>
+    <tr>
+      <td>y的数据类型与入参dstType的取值不一致。</td>
     </tr>
     <tr>
       <td>x、scale、groupIndex、offsetOptional、y的shape不满足限制要求。</td>
@@ -254,8 +257,8 @@ aclnnStatus aclnnGroupQuant(
 
 ## 约束说明
 
-- 输入`groupIndex`必须是非递减序列，最小值不能小于0，最大值必须与输入`x`的shape的第0维大小相等；当不满足约束限制时，参数`groupIndex`不校验。
-- 输入`scale`的第0维大小不支持为0。
+- 输入`groupIndex`必须是非递减序列，最小值不能小于0，最大值必须与输入`x`的shape的第1维大小相等；当不满足约束限制时，参数`groupIndex`不校验。
+- 输入`scale`的第1维大小不支持为0。
 - 输入`offsetOptional`的shape当前仅支持[1, ]或[]。
 - 确定性计算：
   - aclnnGroupQuant默认确定性实现。
