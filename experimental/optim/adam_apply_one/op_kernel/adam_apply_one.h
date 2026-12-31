@@ -81,6 +81,7 @@ private:
     uint32_t tileDataNum = 0;
     uint32_t tailDataNum = 0;
     uint32_t processDataNum = 0;
+    bool coreOffsetAligned = false;
 };
 
 template <typename T>
@@ -92,10 +93,13 @@ __aicore__ inline void AdamApplyOne<T>::Init(GM_ADDR input0, GM_ADDR input1, GM_
 {
     ASSERT(AscendC::GetBlockNum() != 0 && "block dim can not be zero!");
 
-    uint32_t coreNum = AscendC::GetBlockIdx();
-    uint32_t globalBufferIndex = tilingData->bigCoreDataNum * AscendC::GetBlockIdx();
+    uint64_t coreNum = static_cast<uint64_t>(AscendC::GetBlockIdx());
+    uint64_t bigCore = static_cast<uint64_t>(tilingData->bigCoreDataNum);
+    uint64_t smallCore = static_cast<uint64_t>(tilingData->smallCoreDataNum);
+    uint64_t tailBlocks = static_cast<uint64_t>(tilingData->tailBlockNum);
+    uint64_t globalBufferIndex = bigCore * coreNum;
     this->tileDataNum = tilingData->tileDataNum;
-    if (coreNum < tilingData->tailBlockNum) {
+    if (coreNum < tailBlocks) {
         this->coreDataNum = tilingData->bigCoreDataNum;
         this->tileNum = tilingData->finalBigTileNum;
         this->tailDataNum = tilingData->bigTailDataNum;
@@ -103,9 +107,13 @@ __aicore__ inline void AdamApplyOne<T>::Init(GM_ADDR input0, GM_ADDR input1, GM_
         this->coreDataNum = tilingData->smallCoreDataNum;
         this->tileNum = tilingData->finalSmallTileNum;
         this->tailDataNum = tilingData->smallTailDataNum;
-        globalBufferIndex -= (tilingData->bigCoreDataNum - tilingData->smallCoreDataNum) *
-                             (AscendC::GetBlockIdx() - tilingData->tailBlockNum);
+        globalBufferIndex -= (bigCore - smallCore) * (coreNum - tailBlocks);
     }
+    if (this->coreDataNum == 0 || this->tileNum == 0 || this->tileDataNum == 0) {
+        this->tileNum = 0;
+        return;
+    }
+    this->coreOffsetAligned = ((globalBufferIndex * static_cast<uint64_t>(sizeof(T))) % 32U == 0U);
 
     inputGMInput0.SetGlobalBuffer((__gm__ T*)input0 + globalBufferIndex, this->coreDataNum);
     inputGMInput1.SetGlobalBuffer((__gm__ T*)input1 + globalBufferIndex, this->coreDataNum);
@@ -161,17 +169,35 @@ __aicore__ inline void AdamApplyOne<T>::CopyIn(int32_t progress)
     AscendC::LocalTensor<T> mul3_xLocal = inputQueueMul3_x.AllocTensor<T>();
     AscendC::LocalTensor<T> add2_yLocal = inputQueueAdd2_y.AllocTensor<T>();
 
-    AscendC::DataCopy(input0Local, inputGMInput0[progress * this->tileDataNum], this->processDataNum);
-    AscendC::DataCopy(input1Local, inputGMInput1[progress * this->tileDataNum], this->processDataNum);
-    AscendC::DataCopy(input2Local, inputGMInput2[progress * this->tileDataNum], this->processDataNum);
-    AscendC::DataCopy(input3Local, inputGMInput3[progress * this->tileDataNum], this->processDataNum);
-    AscendC::DataCopy(input4Local, inputGMInput4[progress * this->tileDataNum], this->processDataNum);
+    uint64_t offset = static_cast<uint64_t>(progress) * static_cast<uint64_t>(this->tileDataNum);
+    uint32_t byteLen = this->processDataNum * static_cast<uint32_t>(sizeof(T));
+    if (this->coreOffsetAligned && byteLen % 32U == 0U) {
+        AscendC::DataCopy(input0Local, inputGMInput0[offset], this->processDataNum);
+        AscendC::DataCopy(input1Local, inputGMInput1[offset], this->processDataNum);
+        AscendC::DataCopy(input2Local, inputGMInput2[offset], this->processDataNum);
+        AscendC::DataCopy(input3Local, inputGMInput3[offset], this->processDataNum);
+        AscendC::DataCopy(input4Local, inputGMInput4[offset], this->processDataNum);
 
-    AscendC::DataCopy(mul0_xLocal, inputGMMul0_x[progress * this->tileDataNum], this->processDataNum);
-    AscendC::DataCopy(mul1_xLocal, inputGMMul1_x[progress * this->tileDataNum], this->processDataNum);
-    AscendC::DataCopy(mul2_xLocal, inputGMMul2_x[progress * this->tileDataNum], this->processDataNum);
-    AscendC::DataCopy(mul3_xLocal, inputGMMul3_x[progress * this->tileDataNum], this->processDataNum);
-    AscendC::DataCopy(add2_yLocal, inputGMAdd2_y[progress * this->tileDataNum], this->processDataNum);
+        AscendC::DataCopy(mul0_xLocal, inputGMMul0_x[offset], this->processDataNum);
+        AscendC::DataCopy(mul1_xLocal, inputGMMul1_x[offset], this->processDataNum);
+        AscendC::DataCopy(mul2_xLocal, inputGMMul2_x[offset], this->processDataNum);
+        AscendC::DataCopy(mul3_xLocal, inputGMMul3_x[offset], this->processDataNum);
+        AscendC::DataCopy(add2_yLocal, inputGMAdd2_y[offset], this->processDataNum);
+    } else {
+        AscendC::DataCopyExtParams copyParams{1, byteLen, 0, 0, 0};
+        AscendC::DataCopyPadExtParams<T> padParams{true, 0, 0, static_cast<T>(0)};
+        AscendC::DataCopyPad(input0Local, inputGMInput0[offset], copyParams, padParams);
+        AscendC::DataCopyPad(input1Local, inputGMInput1[offset], copyParams, padParams);
+        AscendC::DataCopyPad(input2Local, inputGMInput2[offset], copyParams, padParams);
+        AscendC::DataCopyPad(input3Local, inputGMInput3[offset], copyParams, padParams);
+        AscendC::DataCopyPad(input4Local, inputGMInput4[offset], copyParams, padParams);
+
+        AscendC::DataCopyPad(mul0_xLocal, inputGMMul0_x[offset], copyParams, padParams);
+        AscendC::DataCopyPad(mul1_xLocal, inputGMMul1_x[offset], copyParams, padParams);
+        AscendC::DataCopyPad(mul2_xLocal, inputGMMul2_x[offset], copyParams, padParams);
+        AscendC::DataCopyPad(mul3_xLocal, inputGMMul3_x[offset], copyParams, padParams);
+        AscendC::DataCopyPad(add2_yLocal, inputGMAdd2_y[offset], copyParams, padParams);
+    }
 
     inputQueueInput0.EnQue(input0Local);
     inputQueueInput1.EnQue(input1Local);
@@ -192,9 +218,18 @@ __aicore__ inline void AdamApplyOne<T>::CopyOut(int32_t progress)
     AscendC::LocalTensor<T> output1Local = outputQueueOutput1.DeQue<T>();
     AscendC::LocalTensor<T> output2Local = outputQueueOutput2.DeQue<T>();
 
-    AscendC::DataCopy(outputGMOutput0[progress * this->tileDataNum], output0Local, this->processDataNum);
-    AscendC::DataCopy(outputGMOutput1[progress * this->tileDataNum], output1Local, this->processDataNum);
-    AscendC::DataCopy(outputGMOutput2[progress * this->tileDataNum], output2Local, this->processDataNum);
+    uint64_t offset = static_cast<uint64_t>(progress) * static_cast<uint64_t>(this->tileDataNum);
+    uint32_t byteLen = this->processDataNum * static_cast<uint32_t>(sizeof(T));
+    if (this->coreOffsetAligned && byteLen % 32U == 0U) {
+        AscendC::DataCopy(outputGMOutput0[offset], output0Local, this->processDataNum);
+        AscendC::DataCopy(outputGMOutput1[offset], output1Local, this->processDataNum);
+        AscendC::DataCopy(outputGMOutput2[offset], output2Local, this->processDataNum);
+    } else {
+        AscendC::DataCopyExtParams copyParams{1, byteLen, 0, 0, 0};
+        AscendC::DataCopyPad(outputGMOutput0[offset], output0Local, copyParams);
+        AscendC::DataCopyPad(outputGMOutput1[offset], output1Local, copyParams);
+        AscendC::DataCopyPad(outputGMOutput2[offset], output2Local, copyParams);
+    }
 
     outputQueueOutput0.FreeTensor(output0Local);
     outputQueueOutput1.FreeTensor(output1Local);
@@ -229,45 +264,70 @@ __aicore__ inline void AdamApplyOne<T>::Compute(int32_t progress)
 
         AscendC::Cast(tLocal0, input2Local, AscendC::RoundMode::CAST_NONE, len);
         AscendC::Cast(tLocal1, mul0_xLocal, AscendC::RoundMode::CAST_NONE, len);
-        AscendC::Mul(tLocal1, tLocal0, tLocal1, len);
         AscendC::Cast(tLocal2, input0Local, AscendC::RoundMode::CAST_NONE, len);
         AscendC::Cast(tLocal3, mul1_xLocal, AscendC::RoundMode::CAST_NONE, len);
+        AscendC::PipeBarrier<PIPE_V>();
+        AscendC::Mul(tLocal1, tLocal0, tLocal1, len);
         AscendC::Mul(tLocal3, tLocal2, tLocal3, len);
+        AscendC::PipeBarrier<PIPE_V>();
         AscendC::Add(tLocal3, tLocal1, tLocal3, len);
+        AscendC::PipeBarrier<PIPE_V>();
         AscendC::Cast(output1Local, tLocal3, AscendC::RoundMode::CAST_RINT, len);
 
-        AscendC::Mul(tLocal0, tLocal2, tLocal2, len); //
+        AscendC::Mul(tLocal0, tLocal2, tLocal2, len);
         AscendC::Cast(tLocal1, mul3_xLocal, AscendC::RoundMode::CAST_NONE, len);
+        AscendC::PipeBarrier<PIPE_V>();
         AscendC::Mul(tLocal1, tLocal0, tLocal1, len);
+        AscendC::PipeBarrier<PIPE_V>();
         AscendC::Cast(tLocal0, input1Local, AscendC::RoundMode::CAST_NONE, len);
         AscendC::Cast(tLocal2, mul2_xLocal, AscendC::RoundMode::CAST_NONE, len);
+        AscendC::PipeBarrier<PIPE_V>();
         AscendC::Mul(tLocal0, tLocal2, tLocal0, len);
+        AscendC::PipeBarrier<PIPE_V>();
         AscendC::Add(tLocal0, tLocal0, tLocal1, len);
+        AscendC::PipeBarrier<PIPE_V>();
         AscendC::Cast(output0Local, tLocal0, AscendC::RoundMode::CAST_RINT, len);
+        AscendC::PipeBarrier<PIPE_V>();
 
-        AscendC::Sqrt(tLocal0, tLocal0, len); // tmp5
+        AscendC::Sqrt(tLocal0, tLocal0, len);
         AscendC::Cast(tLocal1, add2_yLocal, AscendC::RoundMode::CAST_NONE, len);
-        AscendC::Add(tLocal1, tLocal0, tLocal1, len); // tmp6
-        AscendC::Div(tLocal1, tLocal3, tLocal1, len); // tmp7
+        AscendC::PipeBarrier<PIPE_V>();
+        AscendC::Add(tLocal1, tLocal0, tLocal1, len);
+        AscendC::PipeBarrier<PIPE_V>();
+        AscendC::Div(tLocal1, tLocal3, tLocal1, len);
         AscendC::Cast(tLocal2, input4Local, AscendC::RoundMode::CAST_NONE, len);
-        AscendC::Mul(tLocal2, tLocal1, tLocal2, len); // tmp8
+        AscendC::PipeBarrier<PIPE_V>();
+        AscendC::Mul(tLocal2, tLocal1, tLocal2, len);
+        AscendC::PipeBarrier<PIPE_V>();
         AscendC::Cast(tLocal1, input3Local, AscendC::RoundMode::CAST_NONE, len);
+        AscendC::PipeBarrier<PIPE_V>();
         AscendC::Sub(tLocal2, tLocal1, tLocal2, len);
+        AscendC::PipeBarrier<PIPE_V>();
         AscendC::Cast(output2Local, tLocal2, AscendC::RoundMode::CAST_RINT, len);
     } else {
         AscendC::Mul(output0Local, input0Local, input0Local, len);
+        AscendC::Mul(input1Local, input1Local, mul2_xLocal, len);
+        AscendC::PipeBarrier<PIPE_V>();
         AscendC::Mul(output0Local, mul3_xLocal, output0Local, len);
-        AscendC::Mul(input1Local, input1Local, mul2_xLocal, len); // tmp2
+        AscendC::PipeBarrier<PIPE_V>();
         AscendC::Add(output0Local, output0Local, input1Local, len);
+        AscendC::PipeBarrier<PIPE_V>();
 
-        AscendC::Mul(input1Local, input0Local, mul1_xLocal, len); // tmp4
-        AscendC::Mul(input0Local, input2Local, mul0_xLocal, len); // tmp3
+        AscendC::Mul(input1Local, input0Local, mul1_xLocal, len);
+        AscendC::PipeBarrier<PIPE_V>();
+        AscendC::Mul(input0Local, input2Local, mul0_xLocal, len);
+        AscendC::PipeBarrier<PIPE_V>();
         AscendC::Add(output1Local, input0Local, input1Local, len);
+        AscendC::PipeBarrier<PIPE_V>();
 
-        AscendC::Sqrt(input0Local, output0Local, len);             // tmp5
-        AscendC::Add(input0Local, input0Local, add2_yLocal, len);  // tmp6
-        AscendC::Div(input1Local, output1Local, input0Local, len); // tmp7
-        AscendC::Mul(input1Local, input1Local, input4Local, len);  // tmp8
+        AscendC::Sqrt(input0Local, output0Local, len);
+        AscendC::PipeBarrier<PIPE_V>();
+        AscendC::Add(input0Local, input0Local, add2_yLocal, len);
+        AscendC::PipeBarrier<PIPE_V>();
+        AscendC::Div(input1Local, output1Local, input0Local, len);
+        AscendC::PipeBarrier<PIPE_V>();
+        AscendC::Mul(input1Local, input1Local, input4Local, len);
+        AscendC::PipeBarrier<PIPE_V>();
         AscendC::Sub(output2Local, input3Local, input1Local, len);
     }
 
@@ -292,6 +352,9 @@ template <typename T>
 __aicore__ inline void AdamApplyOne<T>::Process()
 {
     int32_t loopCount = this->tileNum;
+    if (loopCount <= 0 || this->coreDataNum == 0) {
+        return;
+    }
     this->processDataNum = this->tileDataNum;
     for (int32_t i = 0; i < loopCount - 1; i++) {
         CopyIn(i);

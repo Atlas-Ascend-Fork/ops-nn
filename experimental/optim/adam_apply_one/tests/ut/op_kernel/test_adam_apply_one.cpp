@@ -109,3 +109,72 @@ TEST_F(adam_apply_one_test, test_adam_apply_one_dynamic)
 
     free(path_);
 }
+
+TEST_F(adam_apply_one_test, test_adam_apply_one_unaligned_and_empty_sentinel)
+{
+    constexpr uint32_t validElems = 7;
+    constexpr uint32_t allocElems = 16;
+    constexpr float sentinel = -999.25f;
+    size_t bufBytes = allocElems * sizeof(float);
+    uint8_t* ins[10];
+    uint8_t* outs[3];
+    for (int k = 0; k < 10; ++k) {
+        ins[k] = (uint8_t*)AscendC::GmAlloc(bufBytes);
+        auto* p = reinterpret_cast<float*>(ins[k]);
+        for (uint32_t i = 0; i < allocElems; ++i) {
+            p[i] = (i < validElems) ? (0.5f + 0.1f * static_cast<float>(k)) : sentinel;
+        }
+    }
+    for (int k = 0; k < 3; ++k) {
+        outs[k] = (uint8_t*)AscendC::GmAlloc(bufBytes);
+        auto* p = reinterpret_cast<float*>(outs[k]);
+        for (uint32_t i = 0; i < allocElems; ++i) {
+            p[i] = sentinel;
+        }
+    }
+    uint8_t* workspace = (uint8_t*)AscendC::GmAlloc(1024);
+    uint8_t* tiling = (uint8_t*)AscendC::GmAlloc(sizeof(AdamApplyOneTilingData));
+    auto* td = reinterpret_cast<AdamApplyOneTilingData*>(tiling);
+    td->smallCoreDataNum = validElems;
+    td->bigCoreDataNum = validElems + 1;
+    td->tileDataNum = 64;
+    td->smallTailDataNum = validElems;
+    td->bigTailDataNum = validElems + 1;
+    td->finalSmallTileNum = 1;
+    td->finalBigTileNum = 1;
+    td->tailBlockNum = 0;
+
+    auto kf = [](GM_ADDR i0, GM_ADDR i1, GM_ADDR i2, GM_ADDR i3, GM_ADDR i4, GM_ADDR m0, GM_ADDR m1, GM_ADDR m2,
+                 GM_ADDR m3, GM_ADDR a2, GM_ADDR o0, GM_ADDR o1, GM_ADDR o2, GM_ADDR ws,
+                 GM_ADDR tl) { ::adam_apply_one<0>(i0, i1, i2, i3, i4, m0, m1, m2, m3, a2, o0, o1, o2, ws, tl); };
+    ICPU_SET_TILING_KEY(0);
+    AscendC::SetKernelMode(KernelMode::AIV_MODE);
+    ICPU_RUN_KF(kf, 1, ins[0], ins[1], ins[2], ins[3], ins[4], ins[5], ins[6], ins[7], ins[8], ins[9], outs[0], outs[1],
+                outs[2], workspace, tiling);
+
+    for (int k = 0; k < 3; ++k) {
+        auto* p = reinterpret_cast<float*>(outs[k]);
+        for (uint32_t i = validElems; i < allocElems; ++i) {
+            EXPECT_FLOAT_EQ(p[i], sentinel);
+        }
+    }
+
+    // Empty tensor (tileNum == 0) must exit cleanly without touching outputs.
+    td->smallCoreDataNum = 0;
+    td->finalSmallTileNum = 0;
+    ICPU_RUN_KF(kf, 1, ins[0], ins[1], ins[2], ins[3], ins[4], ins[5], ins[6], ins[7], ins[8], ins[9], outs[0], outs[1],
+                outs[2], workspace, tiling);
+    for (int k = 0; k < 3; ++k) {
+        auto* p = reinterpret_cast<float*>(outs[k]);
+        EXPECT_FLOAT_EQ(p[validElems], sentinel);
+    }
+
+    for (int k = 0; k < 10; ++k) {
+        AscendC::GmFree(ins[k]);
+    }
+    for (int k = 0; k < 3; ++k) {
+        AscendC::GmFree(outs[k]);
+    }
+    AscendC::GmFree(workspace);
+    AscendC::GmFree(tiling);
+}

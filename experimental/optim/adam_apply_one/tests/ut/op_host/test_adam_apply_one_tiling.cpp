@@ -127,3 +127,172 @@ TEST_F(AdamApplyOneTiling, AdamApplyOneTiling_01)
     ASSERT_NE(tiling_context, nullptr);
     EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
 }
+
+TEST_F(AdamApplyOneTiling, RejectsNullContextAndShapeMismatch)
+{
+    auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl("AdamApplyOne")->tiling;
+    ASSERT_NE(tiling_func, nullptr);
+    EXPECT_EQ(tiling_func(nullptr), ge::GRAPH_FAILED);
+
+    gert::StorageShape shapeA = {{2, 8}, {2, 8}};
+    gert::StorageShape shapeBad = {{2, 4}, {2, 4}};
+    string compile_info_string = R"({"hardware_info":{"UB_SIZE":196608,"CORE_NUM":48}})";
+    map<string, string> soc_infos, aicore_spec, intrinsics;
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    platform_info.SetPlatformRes("SoCInfo", soc_infos);
+    platform_info.SetPlatformRes("AICoreSpec", aicore_spec);
+    platform_info.SetCoreNumByCoreType("AICore");
+    platform_info.SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    struct AdamApplyOneTilingCompileInfo {};
+    AdamApplyOneTilingCompileInfo compile_info;
+    auto param = gert::TilingData::CreateCap(4096);
+    auto ws_holder = gert::ContinuousVector::Create<size_t>(1);
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("AdamApplyOne")
+                      .NodeIoNum(10, 3)
+                      .InputShapes(
+                          {&shapeA, &shapeBad, &shapeA, &shapeA, &shapeA, &shapeA, &shapeA, &shapeA, &shapeA, &shapeA})
+                      .OutputShapes({&shapeA, &shapeA, &shapeA})
+                      .CompileInfo(&compile_info)
+                      .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(3, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(4, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(5, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(6, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(7, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(8, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(9, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .TilingData(param.get())
+                      .Workspace(reinterpret_cast<gert::ContinuousVector*>(ws_holder.get()))
+                      .Build();
+    EXPECT_EQ(tiling_func(holder.GetContext<gert::TilingContext>()), ge::GRAPH_FAILED);
+}
+
+TEST_F(AdamApplyOneTiling, UnalignedExactElementCountNoOob)
+{
+    auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl("AdamApplyOne")->tiling;
+    ASSERT_NE(tiling_func, nullptr);
+    gert::StorageShape shape = {{7}, {7}};
+    string compile_info_string = R"({"hardware_info":{"UB_SIZE":196608,"CORE_NUM":48}})";
+    map<string, string> soc_infos, aicore_spec, intrinsics;
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    platform_info.SetPlatformRes("SoCInfo", soc_infos);
+    platform_info.SetPlatformRes("AICoreSpec", aicore_spec);
+    platform_info.SetCoreNumByCoreType("AICore");
+    platform_info.SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    struct AdamApplyOneTilingCompileInfo {};
+    AdamApplyOneTilingCompileInfo compile_info;
+    auto param = gert::TilingData::CreateCap(4096);
+    auto ws_holder = gert::ContinuousVector::Create<size_t>(1);
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("AdamApplyOne")
+                      .NodeIoNum(10, 3)
+                      .InputShapes({&shape, &shape, &shape, &shape, &shape, &shape, &shape, &shape, &shape, &shape})
+                      .OutputShapes({&shape, &shape, &shape})
+                      .CompileInfo(&compile_info)
+                      .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(3, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(4, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(5, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(6, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(7, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(8, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(9, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .TilingData(param.get())
+                      .Workspace(reinterpret_cast<gert::ContinuousVector*>(ws_holder.get()))
+                      .Build();
+    auto* ctx = holder.GetContext<gert::TilingContext>();
+    EXPECT_EQ(tiling_func(ctx), ge::GRAPH_SUCCESS);
+    auto* td = ctx->GetTilingData<AdamApplyOneTilingData>();
+    ASSERT_NE(td, nullptr);
+    EXPECT_EQ(td->smallCoreDataNum, 7);
+    EXPECT_EQ(td->smallTailDataNum, 7);
+
+    auto mismatchHolder = gert::TilingContextFaker()
+                              .SetOpType("AdamApplyOne")
+                              .NodeIoNum(10, 3)
+                              .InputShapes(
+                                  {&shape, &shape, &shape, &shape, &shape, &shape, &shape, &shape, &shape, &shape})
+                              .OutputShapes({&shape, &shape, &shape})
+                              .CompileInfo(&compile_info)
+                              .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                              .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                              .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                              .NodeInputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                              .NodeInputTd(3, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                              .NodeInputTd(4, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                              .NodeInputTd(5, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                              .NodeInputTd(6, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                              .NodeInputTd(7, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                              .NodeInputTd(8, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                              .NodeInputTd(9, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                              .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                              .NodeOutputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                              .NodeOutputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                              .TilingData(param.get())
+                              .Workspace(reinterpret_cast<gert::ContinuousVector*>(ws_holder.get()))
+                              .Build();
+    EXPECT_EQ(tiling_func(mismatchHolder.GetContext<gert::TilingContext>()), ge::GRAPH_FAILED);
+
+    auto runShape = [&](gert::StorageShape& s) {
+        auto h = gert::TilingContextFaker()
+                     .SetOpType("AdamApplyOne")
+                     .NodeIoNum(10, 3)
+                     .InputShapes({&s, &s, &s, &s, &s, &s, &s, &s, &s, &s})
+                     .OutputShapes({&s, &s, &s})
+                     .CompileInfo(&compile_info)
+                     .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                     .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                     .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                     .NodeInputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                     .NodeInputTd(3, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                     .NodeInputTd(4, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                     .NodeInputTd(5, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                     .NodeInputTd(6, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                     .NodeInputTd(7, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                     .NodeInputTd(8, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                     .NodeInputTd(9, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                     .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                     .NodeOutputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                     .NodeOutputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                     .TilingData(param.get())
+                     .Workspace(reinterpret_cast<gert::ContinuousVector*>(ws_holder.get()))
+                     .Build();
+        return h;
+    };
+
+    gert::StorageShape shape1M3 = {{1000003}, {1000003}};
+    auto holder1M3 = runShape(shape1M3);
+    auto* ctx1M3 = holder1M3.GetContext<gert::TilingContext>();
+    EXPECT_EQ(tiling_func(ctx1M3), ge::GRAPH_SUCCESS);
+    auto* td1M3 = ctx1M3->GetTilingData<AdamApplyOneTilingData>();
+    ASSERT_NE(td1M3, nullptr);
+    EXPECT_EQ(ctx1M3->GetBlockDim(), 48U);
+    EXPECT_EQ(td1M3->tailBlockNum, 47);
+    EXPECT_EQ(td1M3->bigCoreDataNum % 8, 0);
+    EXPECT_EQ(td1M3->bigCoreDataNum * td1M3->tailBlockNum + td1M3->smallCoreDataNum, 1000003);
+
+    gert::StorageShape shapeByteOverflow = {{5000000000000000000LL}, {5000000000000000000LL}};
+    auto holderByteOv = runShape(shapeByteOverflow);
+    EXPECT_EQ(tiling_func(holderByteOv.GetContext<gert::TilingContext>()), ge::GRAPH_FAILED);
+
+    gert::StorageShape shapeCoreOverflow = {{200000000000LL}, {200000000000LL}};
+    auto holderCoreOv = runShape(shapeCoreOverflow);
+    EXPECT_EQ(tiling_func(holderCoreOv.GetContext<gert::TilingContext>()), ge::GRAPH_FAILED);
+}
