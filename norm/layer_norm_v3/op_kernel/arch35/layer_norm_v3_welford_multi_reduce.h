@@ -377,8 +377,7 @@ private:
                     LoadTensorForDtype<T>(xReg, xAddr, pregFull, outerIdx * packedLen);
                     Sub(yReg, xReg, meanReg, pregFull);
                     Mul(yReg, yReg, rstdReg, pregFull);
-                    Mul(yReg, yReg, gamma, pregFull);
-                    Add(yReg, yReg, beta, pregFull);
+                    MulDstAdd(yReg, gamma, beta, pregFull);
                     StoreTensorForDtype<T>(yOutAddr, yReg, pregFull, outerIdx * packedLen);
                 }
             }
@@ -407,8 +406,7 @@ private:
                 LoadTensorForDtype<T>(xReg, xAddr, pregTail, tailStart * r0Aligned);
                 Sub(yReg, xReg, meanReg, pregTail);
                 Mul(yReg, yReg, rstdReg, pregTail);
-                Mul(yReg, yReg, gamma, pregTail);
-                Add(yReg, yReg, beta, pregTail);
+                MulDstAdd(yReg, gamma, beta, pregTail);
                 StoreTensorForDtype<T>(yOutAddr, yReg, pregTail, tailStart * r0Aligned);
             }
         }
@@ -448,8 +446,7 @@ private:
                     // y = (x - mean) * rstd * gamma + beta
                     Sub(yReg, xReg, meanReg, pregLoop);
                     Mul(yReg, yReg, rstdReg, pregLoop);
-                    Mul(yReg, yReg, gamma, pregLoop);
-                    Add(yReg, yReg, beta, pregLoop);
+                    MulDstAdd(yReg, gamma, beta, pregLoop);
 
                     // Store y
                     StoreTensorForDtype<T>(yOutAddr, yReg, pregLoop, r1Inner * r0Aligned + r * VL_B32);

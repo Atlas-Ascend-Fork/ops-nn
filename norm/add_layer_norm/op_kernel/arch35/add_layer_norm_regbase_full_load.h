@@ -639,8 +639,7 @@ public:
                     LoadAlign<float, LoadDist::DIST_BRC_B32>(rstd, ((__ubuf__ float*)rstdAddr + k));
                     Sub(x, x, mean, pregLoop);
                     Mul(y, x, rstd, pregLoop);
-                    Mul(y, y, gamma, pregLoop);
-                    Add(y, y, beta, pregLoop);
+                    MulDstAdd(y, gamma, beta, pregLoop);
                     if constexpr (isMix) {
                         StoreRegToOutput(yOutAddr, y, pregLoop, i * vlFp32 + k * colsPerLoopAlignBias);
                     } else {

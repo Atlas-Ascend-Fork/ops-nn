@@ -397,8 +397,7 @@ public:
                 LoadGammaBeta(gammaAddr, betaAddr, gamma, beta, pregLoop, i * vlFp32);
                 Adds(x, x, mean, pregLoop);
                 Muls(y, x, rstd, pregLoop);
-                Mul(y, y, gamma, pregLoop);
-                Add(y, y, beta, pregLoop);
+                MulDstAdd(y, gamma, beta, pregLoop);
                 StoreRegToOutput(yOutAddr, y, pregLoop, i * vlFp32);
             }
         }
