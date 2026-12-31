@@ -147,7 +147,14 @@ static ge::graphStatus GetShapeInfo(gert::TilingContext* context, int64_t& total
                     !ShapeEqual(varShape, inputGrad->GetStorageShape()),
                 OP_LOGE(context, "ApplyFtrl: var/accum/linear/grad shapes must be identical"), return ge::GRAPH_FAILED);
 
+    for (size_t i = 0; i < varShape.GetDimNum(); ++i) {
+        OP_CHECK_IF(varShape.GetDim(i) < 0,
+                    OP_LOGE(context, "ApplyFtrl: invalid negative dim[%zu]=%ld", i, varShape.GetDim(i)),
+                    return ge::GRAPH_FAILED);
+    }
     totalElements = EnsureNotScalar(varShape).GetShapeSize();
+    OP_CHECK_IF(totalElements < 0, OP_LOGE(context, "ApplyFtrl: invalid negative shape size %ld", totalElements),
+                return ge::GRAPH_FAILED);
 
     auto inputDesc = context->GetInputDesc(kIdxVar);
     OP_CHECK_NULL_WITH_CONTEXT(context, inputDesc);
@@ -223,6 +230,10 @@ static ge::graphStatus CalcUbFactor(gert::TilingContext* context, uint64_t ubSiz
     OP_CHECK_IF(usableUb <= 0, OP_LOGE(context, "UB too small after reserving Select tmp: %ld", usableUb),
                 return ge::GRAPH_FAILED);
     int64_t ubCapacityElem = FloorAlign(FloorDiv(usableUb / TYPE_SIZE_FP32, UB_FP32_SLOTS), kCmpAlignElem);
+    OP_CHECK_IF(
+        ubCapacityElem < kCmpAlignElem,
+        OP_LOGE(context, "ApplyFtrl: UB capacity %ld is insufficient for minimum 256B compute tile", ubCapacityElem),
+        return ge::GRAPH_FAILED);
 
     ubFactor = (TILE_ELEM_NUM_TARGET < ubCapacityElem) ? TILE_ELEM_NUM_TARGET : ubCapacityElem;
     // Cap by per-core workload to avoid over-allocating UB for small shapes.
@@ -240,6 +251,9 @@ static ge::graphStatus CalcUbFactor(gert::TilingContext* context, uint64_t ubSiz
 
 static ge::graphStatus ApplyFtrlTilingFunc(gert::TilingContext* context)
 {
+    if (context == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
     uint64_t ubSize = 0;
     int64_t coreNum = 0;
     OP_CHECK_IF(GetPlatformInfo(context, ubSize, coreNum) != ge::GRAPH_SUCCESS,

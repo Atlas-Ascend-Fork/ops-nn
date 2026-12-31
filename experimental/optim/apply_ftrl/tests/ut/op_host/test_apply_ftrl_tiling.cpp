@@ -31,6 +31,7 @@
 #include <iostream>
 #include <vector>
 #include <gtest/gtest.h>
+#include "register/op_impl_registry.h"
 #include "tiling_context_faker.h"
 #include "tiling_case_executor.h"
 #include "apply_ftrl_tiling_data.h"
@@ -789,6 +790,26 @@ TEST_F(ApplyFtrlTilingTest, T030_EmptyTensor_MultiAxis)
     EXPECT_EQ(td->ubFactor, 0);
     EXPECT_EQ(info.blockNum, 1u);
     EXPECT_EQ(info.tilingKey, ExpectKey(kCDtBf16, 0, 1)) << "empty tensor key = (dtype,PAD_TAIL=0,HAS_L1=1)";
+}
+
+TEST_F(ApplyFtrlTilingTest, T031_NullContext_NegativeDim_And_SmallUbRejected)
+{
+    auto opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl(OP_NAME.c_str());
+    ASSERT_NE(opImpl, nullptr);
+    ASSERT_NE(opImpl->tiling, nullptr);
+    EXPECT_EQ(opImpl->tiling(nullptr), ge::GRAPH_FAILED);
+
+    ApplyFtrlCompileInfoStub ci;
+    TilingInfo info;
+    auto negPara = MakeUniformTilingPara({-16}, ge::DT_FLOAT, &ci);
+    EXPECT_FALSE(ExecuteTiling(negPara, info));
+    auto negEvenPara = MakeUniformTilingPara({-2, -8}, ge::DT_FLOAT, &ci);
+    EXPECT_FALSE(ExecuteTiling(negEvenPara, info));
+    auto negZeroPara = MakeUniformTilingPara({-2, 0}, ge::DT_FLOAT, &ci);
+    EXPECT_FALSE(ExecuteTiling(negZeroPara, info));
+
+    auto smallUbPara = MakeTilingPara({256}, {256}, {256}, {256}, ge::DT_FLOAT, &ci, 48, 10240);
+    EXPECT_FALSE(ExecuteTiling(smallUbPara, info));
 }
 
 } // namespace ApplyFtrlUT

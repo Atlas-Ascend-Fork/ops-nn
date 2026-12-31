@@ -82,6 +82,7 @@ using AscendC::Duplicate;
 using AscendC::Exp;
 using AscendC::GetBlockIdx;
 using AscendC::GlobalTensor;
+using AscendC::HardEvent;
 using AscendC::Ln;
 using AscendC::LocalTensor;
 using AscendC::Mul;
@@ -91,10 +92,13 @@ using AscendC::QuePosition;
 using AscendC::RoundMode;
 using AscendC::Select;
 using AscendC::SELMODE;
+using AscendC::SetFlag;
 using AscendC::Sub;
 using AscendC::TBuf;
+using AscendC::TEventID;
 using AscendC::TPipe;
 using AscendC::TQue;
+using AscendC::WaitFlag;
 
 template <typename T, bool PAD_TAIL = true, bool HAS_L1 = true>
 class ApplyFtrl {
@@ -194,10 +198,16 @@ __aicore__ inline float ApplyFtrl<T, PAD_TAIL, HAS_L1>::LoadScalar(GM_ADDR gmAdd
         params.srcStride = 0;
         params.dstStride = 0;
         DataCopyPad(rawUb, gm, params, DataCopyPadExtParams<T>{false, 0, 0, 0});
-        PipeBarrier<PIPE_ALL>();
+        TEventID mte2ToV = pipe_.AllocEventID<HardEvent::MTE2_V>();
+        SetFlag<HardEvent::MTE2_V>(mte2ToV);
+        WaitFlag<HardEvent::MTE2_V>(mte2ToV);
+        pipe_.ReleaseEventID<HardEvent::MTE2_V>(mte2ToV);
         // 8 == 32B / sizeof(float); only element 0 is meaningful.
         Cast(f32Ub, rawUb, RoundMode::CAST_NONE, 8);
-        PipeBarrier<PIPE_ALL>();
+        TEventID vToS = pipe_.AllocEventID<HardEvent::V_S>();
+        SetFlag<HardEvent::V_S>(vToS);
+        WaitFlag<HardEvent::V_S>(vToS);
+        pipe_.ReleaseEventID<HardEvent::V_S>(vToS);
         return f32Ub.GetValue(0);
     }
 }
@@ -376,39 +386,54 @@ __aicore__ inline void ApplyFtrl<T, PAD_TAIL, HAS_L1>::Compute(int64_t nDma, int
             Duplicate(srcVar, 0.0f, n);
             Duplicate(srcLinear, 0.0f, n);
             Duplicate(srcGrad, 0.0f, n);
+            PipeBarrier<PIPE_V>();
         }
         Cast(srcVar, varLocal, RoundMode::CAST_NONE, nd);
         Cast(srcAccum, accumLocal, RoundMode::CAST_NONE, nd);
         Cast(srcLinear, linearLocal, RoundMode::CAST_NONE, nd);
         Cast(srcGrad, gradLocal, RoundMode::CAST_NONE, nd);
     }
+    PipeBarrier<PIPE_V>();
 
     // S1: accum_new = accum + grad*grad
     Mul(bAccumNew, srcGrad, srcGrad, n);
+    PipeBarrier<PIPE_V>();
     Add(bAccumNew, srcAccum, bAccumNew, n);
+    PipeBarrier<PIPE_V>();
 
     // S2: pow_new = accum_new^(-lr_power) = exp(-lr_power * ln(accum_new))
     Ln(bTmpA, bAccumNew, n);
+    PipeBarrier<PIPE_V>();
     Muls(bTmpA, bTmpA, negLrPower_, n);
+    PipeBarrier<PIPE_V>();
     Exp(bPowNew, bTmpA, n);
 
     // S3: pow_old = accum^(-lr_power)
     Ln(bTmpB, srcAccum, n);
+    PipeBarrier<PIPE_V>();
     Muls(bTmpB, bTmpB, negLrPower_, n);
+    PipeBarrier<PIPE_V>();
     Exp(bTmpB, bTmpB, n);
+    PipeBarrier<PIPE_V>();
 
     // S4: (pow_new - pow_old)/lr
     Sub(bTmpA, bPowNew, bTmpB, n);
+    PipeBarrier<PIPE_V>();
     Muls(bTmpA, bTmpA, invLr_, n);
+    PipeBarrier<PIPE_V>();
 
     // S5: linear_t = linear + grad - (...)*var
     Mul(bTmpA, bTmpA, srcVar, n);
+    PipeBarrier<PIPE_V>();
     Sub(bLinearNew, srcGrad, bTmpA, n);
+    PipeBarrier<PIPE_V>();
     Add(bLinearNew, srcLinear, bLinearNew, n);
 
     // S6: quadratic = pow_new/lr + 2*l2
     Muls(bQuad, bPowNew, invLr_, n);
+    PipeBarrier<PIPE_V>();
     Adds(bQuad, bQuad, twoL2_, n);
+    PipeBarrier<PIPE_V>();
 
     // S7-S9: var = (|linear_t| > l1) ? (sign(linear_t)*l1 - linear_t)/quadratic : 0
     //   bTmpB carries the final var result for both branches.
@@ -416,6 +441,7 @@ __aicore__ inline void ApplyFtrl<T, PAD_TAIL, HAS_L1>::Compute(int64_t nDma, int
         if (l1Scalar_ == 0.0f) {
             // Runtime fast path: l1 == 0 -> var = -linear_t / quadratic (DESIGN s3.1).
             Muls(bTmpA, bLinearNew, -1.0f, n);
+            PipeBarrier<PIPE_V>();
             Div(bTmpB, bTmpA, bQuad, n);
         } else {
             // x_res = sign(linear_t)*l1 - linear_t.
@@ -423,26 +449,34 @@ __aicore__ inline void ApplyFtrl<T, PAD_TAIL, HAS_L1>::Compute(int64_t nDma, int
             //   linear_t <  0 -> (-l1 - linear_t)   [negVal in bTmpB]
             // (linear_t == 0 yields posVal = l1, but |0| > l1 is false so the gate
             //  zeroes it -> consistent with sign(0)*l1 - 0 = 0.)
-            Muls(bTmpA, bLinearNew, -1.0f, n);        // -linear_t
-            Adds(bTmpA, bTmpA, l1Scalar_, n);         // posVal = l1 - linear_t
+            Muls(bTmpA, bLinearNew, -1.0f, n); // -linear_t
+            PipeBarrier<PIPE_V>();
+            Adds(bTmpA, bTmpA, l1Scalar_, n); // posVal = l1 - linear_t
+            PipeBarrier<PIPE_V>();
             Adds(bTmpB, bTmpA, -2.0f * l1Scalar_, n); // negVal = -l1 - linear_t
             CompareScalar(mask, bLinearNew, 0.0f, CMPMODE::GE, n);
+            PipeBarrier<PIPE_V>();
             Select(bPowNew, mask, bTmpA, bTmpB, SELMODE::VSEL_TENSOR_TENSOR_MODE, n); // x_res
+            PipeBarrier<PIPE_V>();
 
             // var_true = x_res / quadratic
             Div(bTmpA, bPowNew, bQuad, n);
 
             // gate: |linear_t| > l1 ? var_true : 0
             Abs(bTmpB, bLinearNew, n);
+            PipeBarrier<PIPE_V>();
             CompareScalar(mask, bTmpB, l1Scalar_, CMPMODE::GT, n);
-            Duplicate(bPowNew, 0.0f, n);                                              // zeros (bPowNew free after S6)
+            Duplicate(bPowNew, 0.0f, n); // zeros (bPowNew free after S6)
+            PipeBarrier<PIPE_V>();
             Select(bTmpB, mask, bTmpA, bPowNew, SELMODE::VSEL_TENSOR_TENSOR_MODE, n); // var
         }
     } else {
         // HAS_L1=0 compile-time fast path: var = -linear_t / quadratic.
         Muls(bTmpA, bLinearNew, -1.0f, n);
+        PipeBarrier<PIPE_V>();
         Div(bTmpB, bTmpA, bQuad, n);
     }
+    PipeBarrier<PIPE_V>();
 
     // Convert the three fp32 results back to T (in-place write-back ABI):
     //   accum_new -> accum_out ; linear_t -> linear_out ; var -> var_out.
