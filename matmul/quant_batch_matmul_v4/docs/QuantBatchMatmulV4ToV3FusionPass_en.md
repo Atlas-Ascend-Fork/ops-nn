@@ -51,6 +51,9 @@ The A8W8 G-B use case in the preceding table compares the number of dimensions o
 
 The applicable products must satisfy the constraints in both the [QuantBatchMatmulV4 operator description](../README_en.md) and the [QuantBatchMatmulV3 operator description](../../quant_batch_matmul_v3/README_en.md). This pass does not perform chip model-specific branching. Whether the conversion is performed is determined by the preceding input conditions.
 
+<!-- npu="960" id4 -->
+- <term>Ascend 960DT products</term>
+<!-- end id4 -->
 <!-- npu="950" id3 -->
 - <term>Ascend 950PR&950DT products</term>
 <!-- end id3 -->

@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id9 -->
+- <term>Ascend 960DT系列产品</term>：支持
+<!-- end id9 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
@@ -29,23 +32,44 @@
 
   $X_1$、$X_2$ 表示应用转置属性后的矩阵，shape分别为 $(M,K)$、$(K,N)$。$Y_{\mathrm{in}}$ 为调用前的`yRef`，$Y_{\mathrm{out}}$ 为原地更新后的结果；两者的shape均为 $(M,N)$。
 
-  - MX（Microscaling，微缩放）量化：
+  <!-- npu="950,960" id11 -->
+  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：
 
-    $$
-    Y_{\mathrm{out}}[m,n]=Y_{\mathrm{in}}[m,n]+\sum_{j=0}^{L-1}
-    \left(\sum_{t=0}^{g_j-1}X_1[m,jg_K+t]X_2[jg_K+t,n]\right)S_1[m,j]S_2[j,n]
-    $$
+    支持MX（Microscaling，微缩放）、HIFLOAT8 T-T量化，量化场景的输入输出数据类型组合参见[约束说明](#约束说明)。
 
-    其中，$g_K=32$，$L=\lceil K/g_K\rceil$，$g_j=\min(g_K,K-jg_K)$。$S_1$、$S_2$ 分别为`x1ScaleOptional`、`x2Scale`中对应分组的scale，存储shape见[约束说明](#约束说明)。
+    - MX（Microscaling，微缩放）量化：
 
-  - HIFLOAT8 T-T量化：
+      $$
+      Y_{\mathrm{out}}[m,n]=Y_{\mathrm{in}}[m,n]+\sum_{j=0}^{L-1}
+      \left(\sum_{t=0}^{g_j-1}X_1[m,jg_K+t]X_2[jg_K+t,n]\right)S_1[m,j]S_2[j,n]
+      $$
 
-    $$
-    Y_{\mathrm{out}}[m,n]=Y_{\mathrm{in}}[m,n]+
-    \left(\sum_{k=0}^{K-1}X_1[m,k]X_2[k,n]\right)s_1s_2
-    $$
+      其中，$g_K=32$，$L=\lceil K/g_K\rceil$，$g_j=\min(g_K,K-jg_K)$。$S_1$、$S_2$ 分别为`x1ScaleOptional`、`x2Scale`中对应分组的scale，存储shape见[约束说明](#约束说明)。
 
-    $s_1$、$s_2$ 分别对应`x1ScaleOptional`、`x2Scale`，shape均为 $(1,)$。
+    - HIFLOAT8 T-T量化：
+
+      $$
+      Y_{\mathrm{out}}[m,n]=Y_{\mathrm{in}}[m,n]+
+      \left(\sum_{k=0}^{K-1}X_1[m,k]X_2[k,n]\right)s_1s_2
+      $$
+
+      $s_1$、$s_2$ 分别对应`x1ScaleOptional`、`x2Scale`，shape均为 $(1,)$。
+  <!-- end id11 -->
+
+  <!-- npu="960" id12 -->
+  - <term>Ascend 960DT系列产品</term>：
+
+    在上述量化模式基础上新增支持HIF4量化。
+
+    - HIF4量化：按各自的Ea、Eb、Ec解码出每个k位置的倍率，先缩放左右输入，再沿K轴做乘加。
+
+      $$
+      Y_{\mathrm{out}}[m,n]=Y_{\mathrm{in}}[m,n]+\sum_{k=0}^{K-1}
+      \tilde{X}_1[m,k]\,\tilde{X}_2[k,n]
+      $$
+
+      其中，$\tilde{X}_1[m,k]=X_1[m,k]\cdot f_1(m,k)$，$\tilde{X}_2[k,n]=X_2[k,n]\cdot f_2(k,n)$；$f_1$、$f_2$ 为从对应分组的HIFLOAT4_SCALE编码（Ea、Eb、Ec）解码出的该k位置的倍率——Ea为组内基础倍率，Eb每8个元素取一位指数，Ec每4个元素取一位指数，因此同组内各k位置的有效倍率可以不同。$f_1$对应`x1ScaleOptional`中第$(m,\lfloor k/64\rfloor)$个编码，$f_2$对应`x2Scale`中第$(\lfloor k/64\rfloor,n)$个编码。存储shape见[约束说明](#约束说明)。
+  <!-- end id12 -->
 
 ## 函数原型
 
@@ -105,7 +129,7 @@ aclnnStatus aclnnQuantBatchMatmulInplaceAdd(
         <td>输入</td>
         <td>公式中的输入x1。</td>
         <td>-</td>
-        <td>FLOAT8_E4M3FN、FLOAT8_E5M2、FLOAT4_E2M1、HIFLOAT8</td>
+        <td>FLOAT8_E4M3FN、FLOAT8_E5M2、FLOAT4_E2M1、HIFLOAT8、HIFLOAT4</td>
         <td>ND</td>
         <td>2</td>
         <td>√</td>
@@ -115,7 +139,7 @@ aclnnStatus aclnnQuantBatchMatmulInplaceAdd(
         <td>输入</td>
         <td>公式中的输入x2。</td>
         <td>-</td>
-        <td>FLOAT8_E4M3FN、FLOAT8_E5M2、FLOAT4_E2M1、HIFLOAT8</td>
+        <td>FLOAT8_E4M3FN、FLOAT8_E5M2、FLOAT4_E2M1、HIFLOAT8、HIFLOAT4</td>
         <td>ND</td>
         <td>2</td>
         <td>√</td>
@@ -124,8 +148,8 @@ aclnnStatus aclnnQuantBatchMatmulInplaceAdd(
         <td>x1ScaleOptional（const aclTensor*）</td>
         <td>输入</td>
         <td>表示量化参数中的由x1量化引入的缩放因子。</td>
-        <td>综合约束请参见<a href="#约束说明" target="_blank">约束说明</a>。<br/>当前支持的MX和HIFLOAT8 T-T场景均必须提供此参数，不能传入nullptr。</td>
-        <td>FLOAT8_E8M0、FLOAT32</td>
+        <td>综合约束请参见<a href="#约束说明" target="_blank">约束说明</a>。<br/>当前支持的MX、HIFLOAT8 T-T和HIF4场景均必须提供此参数，不能传入nullptr。</td>
+        <td>FLOAT8_E8M0、FLOAT32、HIFLOAT4_SCALE</td>
         <td>ND</td>
         <td>1、3</td>
         <td>√</td>
@@ -135,7 +159,7 @@ aclnnStatus aclnnQuantBatchMatmulInplaceAdd(
         <td>输入</td>
         <td>表示量化参数中的由x2量化引入的缩放因子。</td>
         <td>综合约束请参见<a href="#约束说明" target="_blank">约束说明</a>。</td>
-        <td>FLOAT8_E8M0、FLOAT32</td>
+        <td>FLOAT8_E8M0、FLOAT32、HIFLOAT4_SCALE</td>
         <td>ND</td>
         <td>1、3</td>
         <td>√</td>
@@ -236,7 +260,7 @@ aclnnStatus aclnnQuantBatchMatmulInplaceAdd(
       <tr>
         <td>ACLNN_ERR_PARAM_INVALID</td>
         <td>161002</td>
-        <td><ul><li>x1、x2、x1ScaleOptional、x2Scale、yRef的数据类型和数据格式不在支持的范围内，或groupSize的取值不在支持的范围内。</li><li>x1、x2、x1ScaleOptional、x2Scale、yRef的shape不满足校验条件。</li><li>yRef为非连续Tensor。</li><li>x1、x2的K维度为0。</li><li>M、N或K超过4294967295。</li><li>x1、x2数据类型为FLOAT4_E2M1时，M或N维度为奇数；或M、N、K均大于0时，M × K ≤ 2或N × K ≤ 2。</li><li>传入的groupSize不满足校验条件，或传入的groupSize为0时，x1、x2与x1ScaleOptional、x2Scale的shape关系无法推断groupSize。</li></ul></td>
+        <td><ul><li>x1、x2、x1ScaleOptional、x2Scale、yRef的数据类型和数据格式不在支持的范围内，或groupSize的取值不在支持的范围内。</li><li>x1、x2、x1ScaleOptional、x2Scale、yRef的shape不满足校验条件。</li><li>yRef为非连续Tensor。</li><li>x1、x2的K维度为0。</li><li>M、N或K超过4294967295。</li><li>x1、x2数据类型为FLOAT4_E2M1时，M或N维度为奇数；或M、N、K均大于0时，M × K ≤ 2或N × K ≤ 2。</li><li>x1、x2数据类型为HIFLOAT4时，M或N维度为奇数，或K不大于2。</li><li>传入的groupSize不满足校验条件，或传入的groupSize为0时，x1、x2与x1ScaleOptional、x2Scale的shape关系无法推断groupSize。</li></ul></td>
       </tr>
       <tr>
         <td>ACLNN_ERR_INNER_CREATE_EXECUTOR</td>
@@ -315,20 +339,14 @@ aclnnStatus aclnnQuantBatchMatmulInplaceAdd(
     | x1 | x2 | x1ScaleOptional | x2Scale | yRef |
     | :-------: | :-------: | :------- | :------ | :------ |
     | FLOAT8_E5M2/FLOAT8_E4M3FN | FLOAT8_E5M2/FLOAT8_E4M3FN | FLOAT8_E8M0 | FLOAT8_E8M0 | FLOAT32 |
-    | FLOAT4_E2M1 | FLOAT4_E2M1 | FLOAT8_E8M0 | FLOAT8_E8M0 | FLOAT32 |
 
   - x1数据类型、x2数据类型、x1、x2、x1ScaleOptional、x2Scale和groupSize的取值关系：
 
       | x1数据类型 | x2数据类型 | x1 shape | x2 shape | x1ScaleOptional Shape | x2Scale Shape | yRef Shape | [gsM, gsN, gsK] | groupSize |
       | :-------: | :-------: | :------- | :------ | :------ | :------ | :------ | :------ | :------ |
       | FLOAT8_E5M2/FLOAT8_E4M3FN | FLOAT8_E5M2/FLOAT8_E4M3FN | (k, m) | (k, n) | (ceil(k / 64), m, 2) | (ceil(k / 64), n, 2) | (m, n) | [1, 1, 32] | 4295032864 |
-      | FLOAT4_E2M1 | FLOAT4_E2M1 | (k, m) | (k, n) | (ceil(k / 64), m, 2) | (ceil(k / 64), n, 2) | (m, n) | [1, 1, 32] | 4295032864 |
 
   - 注：上表中gsM、gsK和gsN分别表示groupSizeM、groupSizeK和groupSizeN。gsM、gsK和gsN为0的维度会自动推导，上表中是不用自动推导的情况。
-  - FLOAT4_E2M1场景额外约束：
-    - x1的M维度、x2的N维度必须为偶数。
-    - 当M、N、K均大于0时，必须同时满足M × K > 2、N × K > 2。
-
 - HIFLOAT8 T-T场景约束：
   - 输入和输出支持以下数据类型组合：
 
@@ -341,6 +359,41 @@ aclnnStatus aclnnQuantBatchMatmulInplaceAdd(
       | x1数据类型 | x2数据类型 | x1 shape | x2 shape | x1ScaleOptional Shape | x2Scale Shape | yRef Shape | [gsM, gsN, gsK] | groupSize |
       | :-------: | :-------: | :------- | :------ | :------ | :------ | :------ | :------ | :------ |
       | HIFLOAT8 | HIFLOAT8 | (k, m) | (k, n) | (1) | (1) | (m, n) | [0, 0, 0] | 0 |
+  <!-- npu="950" id13 -->
+  - <term>Ascend 950PR&950DT系列产品</term>：支持FLOAT4_E2M1输入，数据类型组合及取值关系如下：
+
+    | x1 | x2 | x1ScaleOptional | x2Scale | yRef |
+    | :-------: | :-------: | :------- | :------ | :------ |
+    | FLOAT4_E2M1 | FLOAT4_E2M1 | FLOAT8_E8M0 | FLOAT8_E8M0 | FLOAT32 |
+
+  - x1数据类型、x2数据类型、x1、x2、x1ScaleOptional、x2Scale和groupSize的取值关系：
+
+      | x1数据类型 | x2数据类型 | x1 shape | x2 shape | x1ScaleOptional Shape | x2Scale Shape | yRef Shape | [gsM, gsN, gsK] | groupSize |
+      | :-------: | :-------: | :------- | :------ | :------ | :------ | :------ | :------ | :------ |
+      | FLOAT4_E2M1 | FLOAT4_E2M1 | (k, m) | (k, n) | (ceil(k / 64), m, 2) | (ceil(k / 64), n, 2) | (m, n) | [1, 1, 32] | 4295032864 |
+
+  - 注：上表中gsM、gsK和gsN的含义及自动推导规则同前表。
+  - FLOAT4_E2M1场景额外约束：
+    - x1的M维度、x2的N维度必须为偶数。
+    - 当M、N、K均大于0时，必须同时满足M × K > 2、N × K > 2。
+  <!-- end id13 -->
+<!-- npu="960" id14 -->
+- <term>Ascend 960DT系列产品</term>：支持HIF4量化，场景约束如下：
+  - 输入和输出支持以下数据类型组合：
+
+    | x1 | x2 | x1ScaleOptional | x2Scale | yRef |
+    | :-------: | :-------: | :------- | :------ | :------ |
+    | HIFLOAT4 | HIFLOAT4 | HIFLOAT4_SCALE | HIFLOAT4_SCALE | FLOAT32 |
+
+  - x1数据类型、x2数据类型、x1、x2、x1ScaleOptional、x2Scale和groupSize的取值关系：
+
+      | x1数据类型 | x2数据类型 | x1 shape | x2 shape | x1ScaleOptional Shape | x2Scale Shape | yRef Shape | [gsM, gsN, gsK] | groupSize |
+      | :-------: | :-------: | :------- | :------ | :------ | :------ | :------ | :------ | :------ |
+      | HIFLOAT4 | HIFLOAT4 | (k, m) | (k, n) | (ceil(k / 64), m, 1) | (ceil(k / 64), n, 1) | (m, n) | [1, 1, 64] | 4295032896 |
+
+  - HIFLOAT4场景额外约束：
+    - 非空输入的M、N须为偶数，K须大于2。
+<!-- end id14 -->
 
 ## 调用示例
 
@@ -784,3 +837,247 @@ aclnnStatus aclnnQuantBatchMatmulInplaceAdd(
   ```
 
 <!-- end id8 -->
+<!-- npu="960" id10 -->
+- <term>Ascend 960DT系列产品</term>：HIF4量化，transposeX1为true，transposeX2为false。x1和x2均为HIFLOAT4，x1ScaleOptional和x2Scale均为HIFLOAT4_SCALE，groupSize为4295032896。
+
+  ```cpp
+  /**
+   * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+   * This program is free software, you can redistribute it and/or modify it under the terms and conditions of
+   * CANN Open Software License Agreement Version 2.0 (the "License").
+   * Please refer to the License for details. You may not use this file except in compliance with the License.
+   * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
+   * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE.
+   * See LICENSE in the root of the software repository for the full text of the License.
+   */
+
+  /*!
+  * \file test_aclnn_quant_batch_matmul_inplace_add_hif4.cpp
+  * \brief 演示HIF4量化场景下的矩阵乘原地累加。
+  */
+
+  #include <cstdint>
+  #include <cstdio>
+  #include <iostream>
+  #include <memory>
+  #include <vector>
+
+  #include "acl/acl.h"
+  #include "aclnnop/aclnn_quant_batch_matmul_inplace_add.h"
+
+  #define CHECK_RET(cond, return_expr) \
+      do {                             \
+          if (!(cond)) {               \
+              return_expr;             \
+          }                            \
+      } while (0)
+
+  #define LOG_PRINT(message, ...)         \
+      do {                                \
+          printf(message, ##__VA_ARGS__); \
+      } while (0)
+
+  int64_t GetShapeSize(const std::vector<int64_t>& shape)
+  {
+      int64_t shapeSize = 1;
+      for (auto dim : shape) {
+          shapeSize *= dim;
+      }
+      return shapeSize;
+  }
+
+  class AclRuntimeGuard {
+  public:
+      explicit AclRuntimeGuard(int32_t deviceId) : deviceId_(deviceId) {}
+
+      ~AclRuntimeGuard()
+      {
+          if (stream_ != nullptr) {
+              aclrtDestroyStream(stream_);
+          }
+          if (deviceSet_) {
+              aclrtResetDevice(deviceId_);
+          }
+          if (aclInited_) {
+              aclFinalize();
+          }
+      }
+
+      int Init(aclrtStream* stream)
+      {
+          auto ret = aclInit(nullptr);
+          CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclInit failed. ERROR: %d\n", ret); return ret);
+          aclInited_ = true;
+
+          ret = aclrtSetDevice(deviceId_);
+          CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSetDevice failed. ERROR: %d\n", ret); return ret);
+          deviceSet_ = true;
+
+          ret = aclrtCreateStream(stream);
+          CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtCreateStream failed. ERROR: %d\n", ret); return ret);
+          stream_ = *stream;
+          return ACL_SUCCESS;
+      }
+
+  private:
+      int32_t deviceId_;
+      aclrtStream stream_ = nullptr;
+      bool aclInited_ = false;
+      bool deviceSet_ = false;
+  };
+
+  template <typename T>
+  int CreateAclTensor(
+      const std::vector<T>& hostData, const std::vector<int64_t>& shape, void** deviceAddr, aclDataType dataType,
+      aclTensor** tensor)
+  {
+      auto size = hostData.size() * sizeof(T);
+      // 调用aclrtMalloc申请Device侧内存
+      auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
+      CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
+      // 将Host侧数据拷贝至Device侧
+      ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
+      CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
+
+      // 计算连续张量的stride
+      std::vector<int64_t> strides(shape.size(), 1);
+      for (int64_t i = static_cast<int64_t>(shape.size()) - 2; i >= 0; --i) {
+          strides[i] = shape[i + 1] * strides[i + 1];
+      }
+
+      // 调用aclCreateTensor创建ND张量
+      *tensor = aclCreateTensor(
+          shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND, shape.data(), shape.size(),
+          *deviceAddr);
+      CHECK_RET(*tensor != nullptr, LOG_PRINT("aclCreateTensor failed.\n"); return ACL_ERROR_INVALID_PARAM);
+      return 0;
+  }
+
+  int AclnnQuantBatchMatmulInplaceAddHif4Demo(int32_t deviceId, aclrtStream& stream)
+  {
+      AclRuntimeGuard runtime(deviceId);
+      auto ret = runtime.Init(&stream);
+      CHECK_RET(ret == ACL_SUCCESS, return ret);
+
+      // 2. 构造输入张量及原地累加张量
+      int64_t m = 8;
+      int64_t k = 16;
+      int64_t n = 8;
+      int64_t scaleK = (k + 63) / 64;  // ceil(k / 64)
+
+      // 当前支持的调用组合为transposeX1=true, transposeX2=false，
+      // 因此x1/x2的shape需要分别构造成(k, m)和(k, n)。HIF4量化的scale为分组HIFLOAT4_SCALE。
+      std::vector<int64_t> x1Shape = {k, m};
+      std::vector<int64_t> x2Shape = {k, n};
+      std::vector<int64_t> x1ScaleShape = {scaleK, m, 1};
+      std::vector<int64_t> x2ScaleShape = {scaleK, n, 1};
+      std::vector<int64_t> yRefShape = {m, n};
+
+      void* x1DeviceAddr = nullptr;
+      void* x2DeviceAddr = nullptr;
+      void* x1ScaleDeviceAddr = nullptr;
+      void* x2ScaleDeviceAddr = nullptr;
+      void* yRefDeviceAddr = nullptr;
+
+      aclTensor* x1 = nullptr;
+      aclTensor* x2 = nullptr;
+      aclTensor* x1Scale = nullptr;
+      aclTensor* x2Scale = nullptr;
+      aclTensor* yRef = nullptr;
+
+      // HIFLOAT4按两个元素打包为1个字节；0x4为HIFLOAT4的1.0，0x44即每字节两个1.0元素。
+      std::vector<uint8_t> x1HostData(GetShapeSize(x1Shape) / 2, 0x44);
+      std::vector<uint8_t> x2HostData(GetShapeSize(x2Shape) / 2, 0x44);
+      // HIFLOAT4_SCALE使用UINT32承载缩放编码，shape的最后一维固定为1；0xC0为单位倍率（Ea=1.0，Eb、Ec均为0）。
+      // 全1.0输入配单位倍率时，每个输出为yRef + K = 1 + 16 = 17，便于核对。
+      std::vector<uint32_t> x1ScaleHostData(GetShapeSize(x1ScaleShape), 0xC0);
+      std::vector<uint32_t> x2ScaleHostData(GetShapeSize(x2ScaleShape), 0xC0);
+      std::vector<float> yRefHostData(GetShapeSize(yRefShape), 1.0f);
+
+      // 创建HIFLOAT4输入张量x1和x2
+      ret = CreateAclTensor(x1HostData, x1Shape, &x1DeviceAddr, aclDataType::ACL_HIFLOAT4, &x1);
+      std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor*)> x1TensorPtr(x1, aclDestroyTensor);
+      std::unique_ptr<void, aclError (*)(void*)> x1DeviceAddrPtr(x1DeviceAddr, aclrtFree);
+      CHECK_RET(ret == ACL_SUCCESS, return ret);
+
+      ret = CreateAclTensor(x2HostData, x2Shape, &x2DeviceAddr, aclDataType::ACL_HIFLOAT4, &x2);
+      std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor*)> x2TensorPtr(x2, aclDestroyTensor);
+      std::unique_ptr<void, aclError (*)(void*)> x2DeviceAddrPtr(x2DeviceAddr, aclrtFree);
+      CHECK_RET(ret == ACL_SUCCESS, return ret);
+
+      // 创建HIFLOAT4_SCALE缩放张量
+      ret = CreateAclTensor(x1ScaleHostData, x1ScaleShape, &x1ScaleDeviceAddr, aclDataType::ACL_HIFLOAT4_SCALE,
+                            &x1Scale);
+      std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor*)> x1ScaleTensorPtr(x1Scale, aclDestroyTensor);
+      std::unique_ptr<void, aclError (*)(void*)> x1ScaleDeviceAddrPtr(x1ScaleDeviceAddr, aclrtFree);
+      CHECK_RET(ret == ACL_SUCCESS, return ret);
+
+      ret = CreateAclTensor(x2ScaleHostData, x2ScaleShape, &x2ScaleDeviceAddr, aclDataType::ACL_HIFLOAT4_SCALE,
+                            &x2Scale);
+      std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor*)> x2ScaleTensorPtr(x2Scale, aclDestroyTensor);
+      std::unique_ptr<void, aclError (*)(void*)> x2ScaleDeviceAddrPtr(x2ScaleDeviceAddr, aclrtFree);
+      CHECK_RET(ret == ACL_SUCCESS, return ret);
+
+      // 创建FLOAT32张量yRef，存放累加初始值，计算结果原地写回yRef
+      ret = CreateAclTensor(yRefHostData, yRefShape, &yRefDeviceAddr, aclDataType::ACL_FLOAT, &yRef);
+      std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor*)> yRefTensorPtr(yRef, aclDestroyTensor);
+      std::unique_ptr<void, aclError (*)(void*)> yRefDeviceAddrPtr(yRefDeviceAddr, aclrtFree);
+      CHECK_RET(ret == ACL_SUCCESS, return ret);
+
+      bool transposeX1 = true;
+      bool transposeX2 = false;
+      int64_t groupSize = 4295032896;  // [gsM, gsN, gsK] = [1, 1, 64]
+
+      // 3. 调用CANN算子库API
+      uint64_t workspaceSize = 0;
+      aclOpExecutor* executor = nullptr;
+      void* workspaceAddr = nullptr;
+      std::unique_ptr<void, aclError (*)(void*)> workspaceAddrPtr(nullptr, aclrtFree);
+
+      // 调用第一段接口获取workspace大小和executor
+      ret = aclnnQuantBatchMatmulInplaceAddGetWorkspaceSize(
+          x1, x2, x1Scale, x2Scale, yRef, transposeX1, transposeX2, groupSize, &workspaceSize, &executor);
+      CHECK_RET(ret == ACL_SUCCESS,
+                LOG_PRINT("aclnnQuantBatchMatmulInplaceAddGetWorkspaceSize failed. ERROR: %d\n", ret); return ret);
+
+      // 根据workspaceSize按需申请Device侧内存
+      if (workspaceSize > 0) {
+          ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
+          CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret);
+          workspaceAddrPtr.reset(workspaceAddr);
+      }
+
+      // 调用第二段接口，在stream上执行原地累加
+      ret = aclnnQuantBatchMatmulInplaceAdd(workspaceAddr, workspaceSize, executor, stream);
+      CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnQuantBatchMatmulInplaceAdd failed. ERROR: %d\n", ret); return ret);
+
+      // 4. 同步等待任务执行结束
+      ret = aclrtSynchronizeStream(stream);
+      CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
+
+      // 5. 将yRef中的累加结果从Device侧拷贝至Host侧并打印
+      std::vector<float> resultData(GetShapeSize(yRefShape), 0.0f);
+      ret = aclrtMemcpy(
+          resultData.data(), resultData.size() * sizeof(resultData[0]), yRefDeviceAddr,
+          resultData.size() * sizeof(resultData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
+      CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from device to host failed. ERROR: %d\n", ret); return ret);
+
+      for (size_t i = 0; i < resultData.size(); ++i) {
+          LOG_PRINT("result[%zu] is: %f\n", i, resultData[i]);
+      }
+      return ACL_SUCCESS;
+  }
+
+  int main()
+  {
+      // 1. 指定实际使用的deviceId，示例函数负责初始化Device和stream
+      int32_t deviceId = 0;
+      aclrtStream stream = nullptr;
+      auto ret = AclnnQuantBatchMatmulInplaceAddHif4Demo(deviceId, stream);
+      CHECK_RET(ret == ACL_SUCCESS,
+                LOG_PRINT("AclnnQuantBatchMatmulInplaceAddHif4Demo failed. ERROR: %d\n", ret); return ret);
+      return 0;
+  }
+  ```
+
+<!-- end id10 -->

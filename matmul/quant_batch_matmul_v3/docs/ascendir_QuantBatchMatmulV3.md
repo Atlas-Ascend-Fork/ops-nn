@@ -2,6 +2,12 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id20 -->
+
+- <term>Ascend 960DT系列产品</term>：支持
+
+<!-- end id20 -->
+
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
@@ -25,7 +31,7 @@
 
 ## 功能说明
 
-- 算子功能：完成量化场景下的矩阵乘计算，支持对矩阵乘结果进行缩放、累加偏置和输出类型转换。支持T-T、T-C、K-T、K-C、G-B、B-B、MX等[量化模式](../../../docs/zh/context/quant_mode_introduction.md)，不同产品支持的模式及数据类型组合不同。
+- 算子功能：完成量化场景下的矩阵乘计算，支持对矩阵乘结果进行缩放、累加偏置和输出类型转换。支持T-T、T-C、K-T、K-C、G-B、B-B、MX、HIF4等[量化模式](../../../docs/zh/context/quant_mode_introduction.md)，不同产品支持的模式及数据类型组合不同。
 - 计算公式（以不沿K轴分组的量化模式为例）：
   - 无bias时：
 
@@ -49,7 +55,7 @@
 
   INT32输出场景直接输出整数累加结果 $y = op(x1) @ op(x2) + bias$（bias可省略），不执行上述缩放；scale仍是IR必选输入。
 
-  G-B、B-B、MX模式沿K轴分组，每组矩阵乘结果乘以对应的左右缩放因子，再累加各组结果；不能将各组的scale统一移到完整矩阵乘之后。
+  G-B、B-B、MX模式沿K轴分组，每组矩阵乘结果乘以对应的左右缩放因子，再累加各组结果；不能将各组的scale统一移到完整矩阵乘之后。HIF4模式按各自的Ea、Eb、Ec解码出每个k位置的倍率，先缩放左右输入，再沿K轴做乘加；不能将分组scale统一移到完整矩阵乘之后。
 
   其中：
 
@@ -62,12 +68,14 @@ Ascend IR定义所在头文件路径：[quant_batch_matmul_v3_proto.h](../op_gra
 
 ```cpp
 REG_OP(QuantBatchMatmulV3)
-    .INPUT(x1, TensorType({DT_INT8, DT_INT4, DT_HIFLOAT8, DT_FLOAT8_E5M2, DT_FLOAT8_E4M3FN, DT_FLOAT4_E2M1}))
-    .INPUT(x2, TensorType({DT_INT8, DT_INT4, DT_HIFLOAT8, DT_FLOAT8_E5M2, DT_FLOAT8_E4M3FN, DT_FLOAT4_E2M1}))
-    .INPUT(scale, TensorType({DT_UINT64, DT_FLOAT, DT_INT64, DT_BF16, DT_FLOAT8_E8M0}))
+    .INPUT(x1, TensorType({DT_INT8, DT_INT4, DT_HIFLOAT8, DT_FLOAT8_E5M2, DT_FLOAT8_E4M3FN, DT_FLOAT4_E2M1,
+                           Ops::NN::DT_HIFLOAT4}))
+    .INPUT(x2, TensorType({DT_INT8, DT_INT4, DT_HIFLOAT8, DT_FLOAT8_E5M2, DT_FLOAT8_E4M3FN, DT_FLOAT4_E2M1,
+                           Ops::NN::DT_HIFLOAT4}))
+    .INPUT(scale, TensorType({DT_UINT64, DT_FLOAT, DT_INT64, DT_BF16, DT_FLOAT8_E8M0, Ops::NN::DT_HIFLOAT4_SCALE}))
     .OPTIONAL_INPUT(offset, TensorType({DT_FLOAT}))
     .OPTIONAL_INPUT(bias, TensorType({DT_INT32, DT_BF16, DT_FLOAT16, DT_FLOAT}))
-    .OPTIONAL_INPUT(pertoken_scale, TensorType({DT_FLOAT, DT_FLOAT8_E8M0}))
+    .OPTIONAL_INPUT(pertoken_scale, TensorType({DT_FLOAT, DT_FLOAT8_E8M0, Ops::NN::DT_HIFLOAT4_SCALE}))
     .OUTPUT(y, TensorType({DT_FLOAT16, DT_INT8, DT_BF16, DT_INT32, DT_FLOAT, DT_HIFLOAT8}))
     .REQUIRED_ATTR(dtype, Int)
     .ATTR(transpose_x1, Bool, false)
@@ -82,23 +90,23 @@ REG_OP(QuantBatchMatmulV3)
 
 | 参数名 | 输入/属性/输出 | 描述 | 使用说明 | 数据类型 | 数据格式 | 维度（shape） |
 | ------ | -------------- | ---- | -------- | -------- | -------- | ------------- |
-| x1 | 必选输入 | 矩阵乘运算的左矩阵，公式中的 $op(x1)$。 | transpose_x1 = false时逻辑shape的最后两维为(M, K)，为true时为(K, M)。INT4仅支持二维且transpose_x1 = false。FRACTAL_NZ的存储shape为4 ~ 8维。 | INT8、INT4、HIFLOAT8、FLOAT8_E5M2、FLOAT8_E4M3FN、FLOAT4_E2M1 | ND、FRACTAL_NZ（受产品限制） | 2 ~ 6 |
-| x2 | 必选输入 | 矩阵乘运算的右矩阵，公式中的 $op(x2)$。 | transpose_x2 = false时逻辑shape的最后两维为(K, N)，为true时为(N, K)。INT4仅支持二维。FRACTAL_NZ的存储shape为4 ~ 8维，需使用对应产品支持的存储排布。 | INT8、INT4、HIFLOAT8、FLOAT8_E5M2、FLOAT8_E4M3FN、FLOAT4_E2M1 | ND、FRACTAL_NZ（受产品限制） | 2 ~ 6 |
-| scale | 必选输入 | 右矩阵的量化缩放参数，公式中的 $scale$。 | pertensor/perchannel时shape为(1,)或(N,)；分组模式的shape见下表。UINT64/INT64为编码后的量化参数。 | UINT64、FLOAT32、INT64、BFLOAT16、FLOAT8_E8M0 | ND | 1 ~ 7 |
+| x1 | 必选输入 | 矩阵乘运算的左矩阵，公式中的 $op(x1)$。 | transpose_x1 = false时逻辑shape的最后两维为(M, K)，为true时为(K, M)。INT4仅支持二维且transpose_x1 = false。FRACTAL_NZ的存储shape为4 ~ 8维。 | INT8、INT4、HIFLOAT8、FLOAT8_E5M2、FLOAT8_E4M3FN、FLOAT4_E2M1、HIFLOAT4 | ND、FRACTAL_NZ（受产品限制） | 2 ~ 6 |
+| x2 | 必选输入 | 矩阵乘运算的右矩阵，公式中的 $op(x2)$。 | transpose_x2 = false时逻辑shape的最后两维为(K, N)，为true时为(N, K)。INT4仅支持二维。FRACTAL_NZ的存储shape为4 ~ 8维，需使用对应产品支持的存储排布。 | INT8、INT4、HIFLOAT8、FLOAT8_E5M2、FLOAT8_E4M3FN、FLOAT4_E2M1、HIFLOAT4 | ND、FRACTAL_NZ（受产品限制） | 2 ~ 6 |
+| scale | 必选输入 | 右矩阵的量化缩放参数，公式中的 $scale$。 | pertensor/perchannel时shape为(1,)或(N,)；分组模式的shape见下表。UINT64/INT64为编码后的量化参数。 | UINT64、FLOAT32、INT64、BFLOAT16、FLOAT8_E8M0、HIFLOAT4_SCALE | ND | 1 ~ 7 |
 | offset | 可选输入 | 输出量化的偏置因子，公式中的 $offset$。 | shape为(1,)或(N,)，仅支持相应的INT8输出组合；不传入时按0处理。 | FLOAT32 | ND | 1 |
 | bias | 可选输入 | 矩阵乘累加的偏置，公式中的 $bias$。 | shape为(N,)或(B, 1, N)，其中B为输出batch数。输出为二维、四维、五维、六维时仅支持一维bias；三维输出支持一维或三维bias。 | INT32、BFLOAT16、FLOAT16、FLOAT32 | ND | 1或3 |
-| pertoken_scale | 可选输入 | 左矩阵的量化缩放参数，公式中的 $pertokenScale$。 | 非分组模式下，INT8、INT4输入要求shape为(M,)；FLOAT8_E4M3FN、FLOAT8_E5M2、HIFLOAT8输入支持(1,)或(M,)，还须满足下述WeightNZ限制。分组模式的shape见下表。未传入时按1处理，G-B、B-B、MX模式需传入。 | FLOAT32、FLOAT8_E8M0 | ND | 1 ~ 7 |
+| pertoken_scale | 可选输入 | 左矩阵的量化缩放参数，公式中的 $pertokenScale$。 | 非分组模式下，INT8、INT4输入要求shape为(M,)；FLOAT8_E4M3FN、FLOAT8_E5M2、HIFLOAT8输入支持(1,)或(M,)，还须满足下述WeightNZ限制。分组模式的shape见下表。未传入时按1处理，G-B、B-B、MX、HIF4模式需传入。 | FLOAT32、FLOAT8_E8M0、HIFLOAT4_SCALE | ND | 1 ~ 7 |
 | y | 必选输出 | 矩阵乘运算的计算结果，公式中的 $y$。 | batch维为x1与x2广播后的结果，逻辑shape的最后两维为(M, N)。数据类型由dtype指定。 | FLOAT16、INT8、BFLOAT16、INT32、FLOAT32、HIFLOAT8 | ND、FRACTAL_NZ（受产品限制） | 2 ~ 6 |
 | dtype | 必选属性 | 指定输出y的数据类型。 | 必须显式设置，无IR默认值。取值0（FLOAT32）、1（FLOAT16）、2（INT8）、3（INT32）、27（BFLOAT16）、34（HIFLOAT8），受产品及输入组合限制。 | Int | - | - |
 | transpose_x1 | 可选属性 | 指示左矩阵x1参与矩阵乘前是否转置。 | 默认值false，为true时逻辑转置最后两维。 | Bool | - | - |
 | transpose_x2 | 可选属性 | 指示右矩阵x2参与矩阵乘前是否转置。 | 默认值false，为true时逻辑转置最后两维。 | Bool | - | - |
 | group_size | 可选属性 | 分组量化的分组大小。 | 默认值0。低16位为group_size_k，第16 ~ 31位为group_size_n，第32 ~ 47位为group_size_m，即group_size = group_size_k \| (group_size_n << 16) \| (group_size_m << 32)。 | Int | - | - |
 
-<!-- npu="950" id11 -->
+<!-- npu="950,960" id11 -->
 
 ### 分组量化shape
 
-<term>Ascend 950PR&950DT系列产品</term>的G-B、B-B、MX分组量化shape关系如下。batch_a、batch_b分别表示x1、x2的前0 ~ 4维，可省略；pertoken_scale的batch与batch_a一致，scale的batch与batch_b一致。batch_a与batch_b可以不同，但需满足广播规则。表中scale和pertoken_scale均为ND格式，x1、x2列表示逻辑shape；G-B、B-B以两个输入均不转置为例。MX表展示转置属性对应的shape关系，不表示所有数据类型和格式均支持全部组合。对于FLOAT4_E2M1的WeightNZ场景，按当前IR接口约定，仅适用x1不转置的前两行，且须满足下述WeightNZ约束；x1转置的后两行不适用于该场景。
+<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>的G-B、B-B、MX分组量化shape关系如下。batch_a、batch_b分别表示x1、x2的前0 ~ 4维，可省略；pertoken_scale的batch与batch_a一致，scale的batch与batch_b一致。batch_a与batch_b可以不同，但需满足广播规则。表中scale和pertoken_scale均为ND格式，x1、x2列表示逻辑shape；G-B、B-B以两个输入均不转置为例。MX表展示转置属性对应的shape关系，不表示所有数据类型和格式均支持全部组合。
 
 | 量化模式 | x1 shape | x2 shape | pertoken_scale shape | scale shape | 最终[group_size_m, group_size_n, group_size_k] |
 | -------- | -------- | -------- | -------------------- | ----------- | ------------------------------------------ |
@@ -110,10 +118,29 @@ REG_OP(QuantBatchMatmulV3)
 | MX | (batch_a, K, M) | (batch_b, N, K) | (batch_a, ⌈K/64⌉, M, 2) | (batch_b, N, ⌈K/64⌉, 2) | [1, 1, 32] |
 
 - G-B、B-B模式的scale与pertoken_scale类型为FLOAT32，MX模式为FLOAT8_E8M0。
-- 分组大小中为0的分量由输入shape推导，推导时对应维度需满足整除要求，推导后必须满足上述组合；其他量化模式的group_size必须为0。
+- G-B、B-B、MX的分组大小中为0的分量由输入shape推导，推导时对应维度需满足整除要求，推导后必须满足上述组合；非分组量化模式（如T-T、T-C、K-T、K-C）的group_size必须为0，HIF4的group_size处理见下方960系列说明。
 - 当分组轴不能被对应分组大小整除时，建议显式指定分组大小，避免使用0导致推导失败。例如MX使用`(int64_t{1} << 32) | (int64_t{1} << 16) | 32`。末轴2表示相邻两个K方向32元素分组的scale，不能将MX的group_size_k设置为64。
 
 <!-- end id11 -->
+<!-- npu="950,960" id18 -->
+- 对于FLOAT4_E2M1的WeightNZ场景，按当前IR接口约定，仅适用x1不转置的前两行，且须满足下述WeightNZ约束；x1转置的后两行不适用于该场景。
+<!-- end id18 -->
+<!-- npu="960" id19 -->
+
+<term>Ascend 960DT系列产品</term>的HIF4分组量化shape关系如下，按x1、x2的转置属性选用对应行。
+
+| 量化模式 | x1 shape | x2 shape | pertoken_scale shape | scale shape | 最终[group_size_m, group_size_n, group_size_k] |
+| -------- | -------- | -------- | -------------------- | ----------- | ------------------------------------------ |
+| HIF4 | (batch_a, M, K) | (batch_b, K, N) | (batch_a, M, ⌈K/64⌉, 1) | (batch_b, ⌈K/64⌉, N, 1) | [1, 1, 64] |
+| HIF4 | (batch_a, M, K) | (batch_b, N, K) | (batch_a, M, ⌈K/64⌉, 1) | (batch_b, N, ⌈K/64⌉, 1) | [1, 1, 64] |
+| HIF4 | (batch_a, K, M) | (batch_b, K, N) | (batch_a, ⌈K/64⌉, M, 1) | (batch_b, ⌈K/64⌉, N, 1) | [1, 1, 64] |
+| HIF4 | (batch_a, K, M) | (batch_b, N, K) | (batch_a, ⌈K/64⌉, M, 1) | (batch_b, N, ⌈K/64⌉, 1) | [1, 1, 64] |
+
+- HIF4模式的scale与pertoken_scale类型为HIFLOAT4_SCALE。
+- HIF4模式下，scale与pertoken_scale均须传入；HIFLOAT4输入的最内维必须为偶数，且K必须大于2。
+- HIF4模式下，group_size为0的M、N、K分量分别默认为1、1、64，也可显式指定[1, 1, 64]。
+
+<!-- end id19 -->
 
 ### 各产品使用说明
 
@@ -132,6 +159,18 @@ x1、x2仅支持INT8、INT4；scale不支持FLOAT8_E8M0；pertoken_scale仅支�
 x1、x2仅支持INT8；scale支持UINT64、INT64，pertoken场景支持FLOAT32；bias支持INT32，pertoken场景额外支持FLOAT32；y支持FLOAT16、INT8，pertoken场景仅支持FLOAT16。非pertoken场景的x1、x2、y格式组合为ND、FRACTAL_NZ、ND；pertoken场景为FRACTAL_NZ、FRACTAL_NZ、FRACTAL_NZ。
 
 <!-- end id8 -->
+<!-- npu="960" id15 -->
+
+#### <term>Ascend 960DT系列产品</term>
+
+- ND scale场景：仅x2支持FRACTAL_NZ，其余输入输出使用ND。x1、x2支持INT8、INT4、HIFLOAT8、FLOAT8_E4M3FN、FLOAT8_E5M2、FLOAT4_E2M1、HIFLOAT4；y支持FLOAT16、INT8、BFLOAT16、INT32、FLOAT32。
+- WeightNZ场景：x2支持INT8、HIFLOAT8、FLOAT8_E4M3FN、FLOAT4_E2M1或HIFLOAT4权重；K、N不能为1。
+
+- HIFLOAT8、FLOAT8_E4M3FN、FLOAT8_E5M2的非MX场景：未传入pertoken_scale时，scale为UINT64/INT64；传入pertoken_scale时，scale与pertoken_scale均为FLOAT32。后一场景ND输入的非分组量化支持K-C、K-T（pertoken_scale的shape为(M,)，scale的shape为(N,)或(1,)）与T-T、T-C（pertoken_scale的shape为(1,)，M不受限制，scale的shape分别为(1,)、(N,)）。
+- FLOAT8_E4M3FN、FLOAT8_E5M2、FLOAT4_E2M1的MX场景：scale与pertoken_scale均为FLOAT8_E8M0，二者均须传入，shape按上述MX表中适用的转置组合设置。
+- HIF4量化场景：x1、x2均为HIFLOAT4，scale与pertoken_scale均为HIFLOAT4_SCALE且必须传入，shape按上述HIF4表中适用的转置组合设置；输入的最内维必须为偶数，且K必须大于2。
+
+<!-- end id15 -->
 
 <!-- npu="950" id9 -->
 
@@ -162,17 +201,20 @@ x1、x2仅支持INT8，x1仅支持ND，x2仅支持FRACTAL_NZ；scale仅支持UIN
 - INT4输入仅支持二维，transpose_x1必须为false，输入的最后一维必须为偶数。
 - MX模式下，FLOAT4_E2M1输入的内轴（传入逻辑shape的最后一维）必须为偶数，K必须大于2；x2为FRACTAL_NZ时还需满足上述WeightNZ约束。
 - 空Tensor：
+  <!-- npu="960" id16 -->
+  - <term>Ascend 960DT系列产品</term>：x2为ND时，支持x1的M = 0或x2的N = 0并输出空tensor；x2为FRACTAL_NZ时，支持x1的M = 0并输出空tensor。
+  <!-- end id16 -->
   <!-- npu="950" id10 -->
   - <term>Ascend 950PR&950DT系列产品</term>：x2为ND时，支持x1的M = 0或x2的N = 0并输出空Tensor；x2为FRACTAL_NZ时，支持x1的M = 0并输出空Tensor。
   <!-- end id10 -->
   - 其他场景不支持维度大小为0的输入。
-<!-- npu="A3,910b,310p,950" id12 -->
+<!-- npu="A3,910b,310p,950,960" id12 -->
 - 确定性说明：
-  - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas推理系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：默认确定性实现。
-<!-- end id12 -->
-<!-- npu="950" id13 -->
+  - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas推理系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：默认确定性实现。
+  <!-- end id12 -->
 - Batch一致性：
-  - <term>Ascend 950PR&950DT系列产品</term>：B-B量化模式不支持[Batch一致性](../../../docs/zh/context/batch_consistency.md)，不能将默认确定性等同于不同batch组合下的结果一致。
+  <!-- npu="950,960" id13 -->
+  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：B-B量化模式不支持[Batch一致性](../../../docs/zh/context/batch_consistency.md)，不能将默认确定性等同于不同batch组合下的结果一致。
 <!-- end id13 -->
 - 支持连续Tensor；输入转置由transpose_x1、transpose_x2属性指定，FRACTAL_NZ输入需满足对应的存储排布要求，不能仅修改format而不转换数据。
 - 本文介绍scale为ND格式时的GEIR构图调用。ScaleNZ的ACLNN直调和ACLNN Graph调用要求，参见[aclnnQuantMatmulWeightNz](aclnnQuantMatmulWeightNz.md#scalenz约束)。

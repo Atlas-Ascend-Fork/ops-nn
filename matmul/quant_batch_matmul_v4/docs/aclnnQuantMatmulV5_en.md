@@ -2,6 +2,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id26 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id26 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -36,6 +39,12 @@
     This API is compatible with aclnnQuantMatmulV3 and aclnnQuantMatmulV4 and adds support for the G-B, B-B, T-CG, and MX [quantization modes](../../../docs/en/context/quant_mode_introduction.md). The x1 and x2 inputs additionally support data types such as FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8, and FLOAT4_E2M1. It supports input tensors with 2 to 6 dimensions. Similar APIs include aclnnMm (matrix multiplication that supports only 2-dimensional tensors as input) and aclnnBatchMatMul (matrix multiplication that supports only 3-dimensional tensors, where the first dimension is the batch dimension).
 
   <!-- end id8 -->
+  <!-- npu="960" id30 -->
+  - <term>Ascend 960DT products</term>:
+
+    This API is compatible with aclnnQuantMatmulV3 and aclnnQuantMatmulV4 and adds support for the G-B, B-B, T-CG, MX, and HIF4 [quantization modes](../../../docs/en/context/quant_mode_introduction.md). The x1 and x2 inputs additionally support the HIFLOAT4 data type. For the input and output data type combinations and dimension restrictions of each quantization scenario, see [Constraints](#constraints). Similar APIs include aclnnMm (matrix multiplication that supports only 2-dimensional tensors as input) and aclnnBatchMatMul (matrix multiplication that supports only 3-dimensional tensors, where the first dimension is the batch dimension).
+
+  <!-- end id30 -->
 
 - Formula:
 
@@ -242,6 +251,86 @@
     </details>
 
   <!-- end id11 -->
+  <!-- npu="960" id24 -->
+  - <term>Ascend 960DT products</term>:
+
+    Supports T-C && T-T, K-C && K-T, G-B, B-B, MX, HIF4, and K-G [quantization modes](../../../docs/en/context/quant_mode_introduction.md). For the input and output data type combination corresponding to different quantization modes, see [Constraints](#constraints).
+
+    <details>
+
+    <summary><strong>K-G quantization mode</strong></summary>
+
+    - x1 and x2 are INT4, x1Scale and x2Scale are FLOAT32, x2Offset is FLOAT16, and out is FLOAT16/BFLOAT16 (pertoken-pergroup asymmetric quantization):
+
+        $$
+        out = x1Scale * x2Scale * (x1 @ x2 - x1 @ x2Offset)
+        $$
+
+    </details>
+
+    <details>
+
+    <summary><strong>T-C && T-T quantization mode</strong></summary>
+
+    - x1 and x2 are INT8, without x1Scale, x2Scale is UINT64/INT64, and the optional parameter bias is INT32:
+
+        $$
+        out = (x1@x2 + bias) * x2Scale
+        $$
+
+    - x1 and x2 are INT8, without x1Scale, x2Scale is FLOAT32/BFLOAT16, out is INT32, and bias is INT32 or nullptr. The scales do not participate in the calculation:
+
+        $$
+        out = x1@x2 + bias
+        $$
+
+    - x1 and x2 are HIFLOAT8 or FLOAT8_E4M3FN/FLOAT8_E5M2, without x1Scale, x2Scale is UINT64/INT64, and the optional parameter bias is FLOAT32:
+
+        $$
+        out = (x1@x2 + bias) * x2Scale
+        $$
+
+    </details>
+
+    <details>
+
+    <summary><strong>K-C && K-T quantization mode</strong></summary>
+
+    - x1 and x2 are HIFLOAT8 or FLOAT8_E4M3FN/FLOAT8_E5M2, with both x1Scale and x2Scale being FLOAT32, and the optional parameter bias is FLOAT32:
+
+        $$
+        out = x1@x2 * x2Scale * x1Scale + bias
+        $$
+
+    </details>
+
+    <details>
+
+    <summary><strong>G-B, B-B, and MX quantization modes</strong></summary>
+
+      $$
+      out[m,n] = \sum_{j=0}^{kLoops-1} ((\sum_{k=0}^{gsK-1} (x1Slice * x2Slice))* (x1Scale[m/gsM, j] * x2Scale[j, n/gsN]))+bias[n]
+      $$
+
+      Here, gsM, gsN, and gsK denote groupSizeM, groupSizeN, and groupSizeK. x1Slice is a vector of length groupSizeK from row m of x1, and x2Slice is one from column n of x2. Both slices start at j*groupSizeK along K, with j in [0, kLoops), kLoops = ceil(K / groupSizeK), and K the reduction dimension. The last slice may be shorter than groupSizeK. The supported [groupSizeM, groupSizeN, groupSizeK] combinations for G-B, B-B, and MX are [1, 128, 128], [128, 128, 128], and [1, 1, 32], respectively. G-B and B-B does not support bias, and bias[n]=0 is used in the formula. In MX quantization mode, bias is optional; when not provided, it is treated as 0.
+
+    </details>
+
+    <details>
+
+    <summary><strong>HIF4 quantization mode</strong></summary>
+
+    - x1 and x2 are HIFLOAT4, x1Scale and x2Scale are HIFLOAT4_SCALE, and out is FLOAT16/BFLOAT16 (HIF4 quantization): Decode the per-k-position multipliers from the respective Ea, Eb, and Ec fields, scale the left and right inputs first, then multiply-accumulate along K.
+
+        $$
+        out[m,n] = \sum_{k=0}^{K-1} \tilde{x}_1[m,k]\,\tilde{x}_2[k,n] + bias[n]
+        $$
+
+      Here, $\tilde{x}_1[m,k]=x_1[m,k]\cdot f_1(m,k)$ and $\tilde{x}_2[k,n]=x_2[k,n]\cdot f_2(k,n)$. $f_1$ and $f_2$ are the per-k-position multipliers decoded from the HIFLOAT4_SCALE encoding (Ea, Eb, Ec) of the corresponding group: Ea is the base multiplier within the group, Eb contributes one exponent bit per 8 elements, and Ec contributes one exponent bit per 4 elements, so effective multipliers can differ within a group. $f_1$ corresponds to the $(m,\lfloor k/64\rfloor)$-th code in `x1Scale`, and $f_2$ corresponds to the $(\lfloor k/64\rfloor,n)$-th code in `x2Scale`. bias is optional; when not provided, bias[n]=0 is used in the formula.
+
+    </details>
+
+  <!-- end id24 -->
 
 In the formulas, `x1` and `x2` are the matrices after applying the transpose attributes. Their last two dimensions are (M,K) and (K,N), and those of the output are (M,N). `@` denotes matrix multiplication, and `*` denotes multiplication after broadcasting along the corresponding dimensions. For UINT64/INT64 quantization parameters, the formulas use the encoded scale values. An omitted optional bias or offset is treated as 0. For supported combinations, see [Constraints](#constraints).
 
@@ -309,7 +398,7 @@ aclnnStatus aclnnQuantMatmulV5(
         <td>Input</td>
         <td>Input x1 in the formula.</td>
         <td><ul><li>For empty-tensor support, see <a href="#empty-tensor-support">Empty Tensor Support</a>.</li><li>Supports <a href="../../../docs/en/context/non_contiguous_tensor.md">non-contiguous tensors</a>.</li></ul></td>
-        <td>INT4, INT8, INT32, FLOAT8_E4M3FN<sup>1</sup>, FLOAT8_E5M2<sup>1</sup>, HIFLOAT8<sup>1</sup>, FLOAT4_E2M1<sup>1</sup></td>
+        <td>INT4, INT8, INT32, FLOAT8_E4M3FN<sup>1</sup>, FLOAT8_E5M2<sup>1</sup>, HIFLOAT8<sup>1</sup>, FLOAT4_E2M1<sup>1</sup>, HIFLOAT4<sup>1, 2</sup></td>
         <td>ND</td>
         <td>2-6</td>
         <td>√</td>
@@ -319,7 +408,7 @@ aclnnStatus aclnnQuantMatmulV5(
         <td>Input</td>
         <td>Input x2 in the formula.</td>
         <td><ul><li>For empty-tensor support, see <a href="#empty-tensor-support">Empty Tensor Support</a>.</li><li>NZ storage shapes have 4–8 dimensions.</li><li>ND supports <a href="../../../docs/en/context/non_contiguous_tensor.md">non-contiguous tensors</a>. For products supporting NZ and its restrictions, see <a href="#constraints">Constraints</a>.</li></ul></td>
-        <td>INT4, INT8, INT32, FLOAT8_E4M3FN<sup>1</sup>, FLOAT8_E5M2<sup>1</sup>, HIFLOAT8<sup>1</sup>, FLOAT4_E2M1<sup>1</sup></td>
+        <td>INT4, INT8, INT32, FLOAT8_E4M3FN<sup>1</sup>, FLOAT8_E5M2<sup>1</sup>, HIFLOAT8<sup>1</sup>, FLOAT4_E2M1<sup>1</sup>, HIFLOAT4<sup>1, 2</sup></td>
         <td>ND, FRACTAL_NZ</td>
         <td>2-6 (ND)<br/>4-8 (NZ)</td>
         <td>√</td>
@@ -329,7 +418,7 @@ aclnnStatus aclnnQuantMatmulV5(
         <td>Optional input</td>
         <td>The input x1Scale in the formula.</td>
         <td><ul><li>Empty tensors are not supported.</li><li>Whether this parameter is required depends on the quantization mode. Pass nullptr when unused.</li></ul></td>
-        <td>FLOAT32, FLOAT8_E8M0<sup>1</sup></td>
+        <td>FLOAT32, FLOAT8_E8M0<sup>1</sup>, HIFLOAT4_SCALE<sup>1, 2</sup></td>
         <td>ND</td>
         <td>1-7</td>
         <td>√</td>
@@ -339,7 +428,7 @@ aclnnStatus aclnnQuantMatmulV5(
         <td>Input</td>
         <td>Represents the quantization parameter, that is, the input x2Scale in the formula.</td>
         <td><ul> <li>Does not support empty tensors.</li> </ul></td>
-        <td>UINT64, INT64, FLOAT32, BFLOAT16, FLOAT8_E8M0<sup>1</sup>, FLOAT16<sup>1</sup></td>
+        <td>UINT64, INT64, FLOAT32, BFLOAT16, FLOAT8_E8M0<sup>1</sup>, FLOAT16<sup>1</sup>, HIFLOAT4_SCALE<sup>1, 2</sup></td>
         <td>ND</td>
         <td>1-7</td>
         <td>√</td>
@@ -459,10 +548,17 @@ aclnnStatus aclnnQuantMatmulV5(
 
   - Note: Whether an optional input must be provided depends on the quantization mode. Required scales and auxiliary parameters must be supplied. Pass nullptr for unused parameters; an empty tensor is not a substitute.
 
+  <!-- npu="960" id27 -->
+  - <term>Ascend 960DT products</term>:
+
+    - In the HIF4 quantization mode, both x1 and x2 are of the HIFLOAT4 data type. For supported shapes and transpose combinations, see [Constraints](#constraints).
+
+  <!-- end id27 -->
   <!-- npu="950" id12 -->
   - <term>Ascend 950PR&950DT products</term>:
 
     - INT32 inputs store packed INT4 data, with eight INT4 elements per INT32. For supported shapes and transpose combinations, see [Constraints](#constraints).
+    - The superscript "2" in the data type column of the table above indicates a data type not supported by this series.
 
   <!-- end id12 -->
   <!-- npu="A3,910b" id13 -->
@@ -987,11 +1083,236 @@ aclnnStatus aclnnQuantMatmulV5(
 
 </details>
 <!-- end id20 -->
+<!-- npu="960" id28 -->
+<details>
+<summary><term>Ascend 960DT products</term></summary>
+
+- **General Constraints:**
+  <a id="general-constraint3"></a>
+
+  - T-C && T-T, K-C && K-T, G-B, B-B, MX, HIF4, and K-G [quantization modes](../../../docs/en/context/quant_mode_introduction.md) are supported. The K-G quantization mode is the A4W4 data stream (both x1 and x2 are of the INT4 data type), and in the HIF4 quantization mode both x1 and x2 are of the HIFLOAT4 data type. For quantization scenarios such as A8W4 and MX pseudo quantization, use [aclnnQuantMatmulWeightNz](../../quant_batch_matmul_v3/docs/aclnnQuantMatmulWeightNz_en.md) (NZ weights are required).
+  - x2, x1Scale, and x2Scale support only the ND format.
+  - yScale, x1Offset, and yOffset are reserved and not supported in the current version. Pass nullptr. In K-G quantization scenarios, bias is reserved and nullptr must be passed.
+  - INT4 inputs support only transposeX1=false.
+  - When transposeX1 is false, x1 has shape (batch, m, k); when true, it has shape (batch, k, m). batch represents the leading 0–4 dimensions; 0 means no batch dimensions.
+  - When transposeX2 is false, x2 has shape (batch, k, n); when true, it has shape (batch, n, k). batch represents the leading 0–4 dimensions; 0 means no batch dimensions. k must match k in the shape of x1.
+  - If the original x2Scale input type does not match the combinations allowed by the quantization scenario, call aclnnTransQuantParamV2 in advance to convert scale to INT64 or UINT64.
+  - For INT8 inputs and INT8 output, x2Offset supports FLOAT32 with shape (1,) or (n,). For INT4 asymmetric K-G, it supports FLOAT16 with shape (ceil(k / 256), n). Pass nullptr in other cases.
+  - bias constraints:
+    - Optional parameter; nullptr is supported.
+    - When out is 2D, the shape of bias can be 1D (n,).
+    - When out is 4D, 5D, or 6D, the shape of bias can be 1D (n,).
+    - When out is 3D, the shape of bias can be 1D (n,) or 3D (batch, 1, n).
+  - groupSize constraints:
+    - groupSize takes effect only in MX, G-B, B-B, K-G, and HIF4 [quantization modes](../../../docs/en/context/quant_mode_introduction.md); in other scenarios it must be 0.
+    - The groupSize input is decomposed into groupSizeM, groupSizeN, and groupSizeK using the following formula. If one or more of them are 0, groupSizeM, groupSizeN, and groupSizeK are re-set based on the input shapes of x1/x2/x1Scale/x2Scale for calculation (except for the HIF4 quantization mode — groupSize must be explicitly set to 4295032896; passing 0 is rejected by validation). Principle: if groupSizeM=0, the m-direction quantization group size is inferred by the API using groupSizeM = m / scaleM (m must be divisible by scaleM), where m matches m in the x1 shape and scaleM matches m in the x1Scale shape.
+
+    $$
+    groupSize = groupSizeK | groupSizeN << 16 | groupSizeM << 32
+    $$
+
+  - The shape of out supports 2–6 dimensions, (batch, m, n). batch is optional. The batch dimensions of x1 and x2 can be broadcast, and the output batch is the broadcast batch. m matches m of x1, and n matches n of x2.
+  - When x1 and x2 are INT8, out is INT32, and bias is INT32 or nullptr, the scales do not participate in the calculation. The formulas are as follows:
+    - bias INT32:
+
+        $$
+        out = x1@x2 + bias
+        $$
+
+    - No bias:
+
+        $$
+        out = x1@x2
+        $$
+
+  <details>
+
+  <summary><strong>K-G quantization scenario constraints:</strong></summary>
+  <a id="k-g-quantization-3"></a>
+
+  - The input and output support the following data type combinations:
+  <a id="supported-input-output-types-k-g-3"></a>
+
+      | x1 | x2 | x1Scale | x2Scale | x2Offset | yScale | bias | yOffset | out |
+      | ------------------------- | ------------------------- | ----------- | ----------- | ----------- | ------- | ------------ | ----------- | -------------------------------------- |
+      | INT4 | INT4 | FLOAT32 | FLOAT32 | FLOAT16 | null | null | null | BFLOAT16/FLOAT16 |
+
+  - Relationship between x1, x2, x1Scale, x2Scale, and groupSize values:
+
+    | Quantization mode | x1 data type | x2 data type | x1Scale data type | x2Scale data type | x1 shape | x2 shape | x1Scale shape | x2Scale shape | x2Offset shape | yOffset shape | [gsM, gsN, gsK] | groupSize |
+    | ----- | ------------------------- | ------------------------- | -------------- | ------------- | -------- | ------- | ------------ | ------------ | ------------ | ------------ | ------------ | ------------ |
+    | K-G quantization | INT4 | INT4 | FLOAT32 | FLOAT32 | (m, k) | (n, k) | (m, 1) | (ceil(k / 256), n) | (ceil(k / 256), n) | null | [0, 0, 256]/[1, 1, 256] | 256/4295033088 |
+
+  - groupSize accepts 256 or 4295033088, corresponding to [gsM, gsN, gsK] of [0, 0, 256] or [1, 1, 256]. Zero gsM and gsN are inferred as 1 from the input shapes, resulting in groupSize=4295033088.
+  - x1 constraints:
+    - Only two-dimensional ND tensors are supported. k must be a multiple of 1024, and transposeX1 must be false.
+  - Constraints on x2:
+    - Only two-dimensional ND tensors are supported. k must be a multiple of 1024, n must be a multiple of 256, and transposeX2 must be true.
+  - Constraints on x2Scale:
+    - When x1 and x2 are INT4, the shape of x2Scale is (ceil(k / 256), n).
+  - Constraints on x2Offset:
+    - When x1 and x2 are INT4, the shape of x2Offset is (ceil(k / 256), n), and the data type is FLOAT16.
+
+  </details>
+
+  <details>
+
+  <summary><strong>T-C && T-T quantization scenario constraints:</strong></summary>
+  <a id="t-c-quantization--t-t-quantization-960"></a>
+
+  - The input and output support the following data type combinations:
+
+      | x1 | x2 | x1Scale | x2Scale | x2Offset | yScale | bias | yOffset | out |
+      | --------------- | ----------- | ----------- | --------------- | ------------ | ------- | -------------------------- | ------- | ---------------------- |
+      | INT8 | INT8 | null | UINT64/INT64 | null | null | null/INT32 | null | FLOAT16/BFLOAT16 |
+      | INT8 | INT8 | null | UINT64/INT64 | null/FLOAT32 | null | null/INT32 | null | INT8 |
+      | INT8 | INT8 | null | FLOAT32/BFLOAT16 | null | null | null/INT32/FLOAT32/BFLOAT16 | null | BFLOAT16 |
+      | INT8 | INT8 | null | FLOAT32/BFLOAT16 | null | null | null/INT32 | null | INT32 |
+      | FLOAT8_E4M3FN/FLOAT8_E5M2 | FLOAT8_E4M3FN/FLOAT8_E5M2 | null | UINT64/INT64 | null | null | null/FLOAT32 | null | FLOAT16/BFLOAT16/FLOAT32 |
+      | HIFLOAT8 | HIFLOAT8 | null | UINT64/INT64 | null | null | null/FLOAT32 | null | FLOAT16/BFLOAT16/FLOAT32 |
+      | FLOAT8_E4M3FN/FLOAT8_E5M2 | FLOAT8_E4M3FN/FLOAT8_E5M2 | FLOAT32 | FLOAT32 | null | null | null/FLOAT32 | null | FLOAT16/BFLOAT16/FLOAT32 |
+      | HIFLOAT8 | HIFLOAT8 | FLOAT32 | FLOAT32 | null | null | null/FLOAT32 | null | FLOAT16/BFLOAT16/FLOAT32/HIFLOAT8 |
+      | INT4/INT32 | INT4/INT32 | null | UINT64/INT64 | null | null | null/INT32 | null | FLOAT16 |
+
+  - x1 constraints:
+    - When the data type is INT4, transposeX1 is false. The dimensions are (m, k), and k must be an even number.
+    - When the data type is INT32, transposeX1 is false. Each INT32 value stores eight INT4 values, and the corresponding dimension representation is (m, ceil(k / 8)). k must be a multiple of 8.
+
+  - Constraints on x2:
+    - When the data type is INT4:
+      - Currently, only 2D ND format is supported.
+      - When transposeX2 is true, the dimensions are (n, k), and k must be an even number.
+      - When transposeX2 is false, the dimensions are (k, n), and n must be an even number.
+    - When the data type is INT32, each INT32 value stores eight INT4 values.
+      - Currently, only 2D ND format is supported.
+      - When transposeX2 is true, the dimension is (n, ceil(k / 8)), and k must be a multiple of 8.
+      - When transposeX2 is false, the dimension is (k, ceil(n / 8)), and n must be a multiple of 8.
+  - For T-T quantization, x2Scale has shape (1,).
+  - For T-C quantization, x2Scale has shape (n,), where n is the number of columns in the output matrix. Dynamic T-C quantization does not support HIFLOAT8 output.
+  - For static quantization, pass nullptr for x1Scale.
+  - Dynamic quantization supports only FLOAT8_E4M3FN, FLOAT8_E5M2, and HIFLOAT8 inputs. Both x1Scale and x2Scale must be FLOAT32, and x1Scale must have shape (1,).
+  - In static quantization use cases, when x1/x2 is INT4 or INT32, x1 supports 2-6 dimensions and x2 supports only 2 dimensions.
+  - Batch consistency: To satisfy batch consistency in the T-T quantization and T-C quantization scenarios, when comparing inputs with different M values, if x1Scale is not nullptr, the input value of x1Scale must not dynamically change with the input value of x1 and must remain unchanged.
+
+  </details>
+
+  <details>
+
+  <summary><strong>K-C && K-T quantization scenario constraints:</strong></summary>
+  <a id="k-c-quantization--k-t-quantization-960"></a>
+
+  - The input and output support the following data type combinations:
+
+      | x1 | x2 | x1Scale | x2Scale | x2Offset | yScale | bias | yOffset | out |
+      | --------------- | ----------- | ----------- | --------------- | ------------ | ------- | -------------------------- | ------- | ---------------------- |
+      | INT8 | INT8 | FLOAT32 | FLOAT32/BFLOAT16 | null | null | null/INT32/FLOAT32/BFLOAT16 | null | BFLOAT16 |
+      | INT8 | INT8 | FLOAT32 | FLOAT32 | null | null | null/INT32/FLOAT32/FLOAT16 | null | FLOAT16 |
+      | INT4/INT32 | INT4/INT32 | FLOAT32 | FLOAT32/BFLOAT16 | null | null | null/INT32/FLOAT32/BFLOAT16 | null | BFLOAT16 |
+      | INT4/INT32 | INT4/INT32 | FLOAT32 | FLOAT32 | null | null | null/INT32/FLOAT32/FLOAT16 | null | FLOAT16 |
+      | FLOAT8_E4M3FN/FLOAT8_E5M2 | FLOAT8_E4M3FN/FLOAT8_E5M2 | FLOAT32 | FLOAT32 | null | null | null/FLOAT32 | null | FLOAT16/BFLOAT16/FLOAT32 |
+      | HIFLOAT8 | HIFLOAT8 | FLOAT32 | FLOAT32 | null | null | null/FLOAT32 | null | FLOAT16/BFLOAT16/FLOAT32 |
+
+  - x1 constraints:
+    - INT4 and INT32 support ND tensors of rank 2–6 with transposeX1=false.
+    - For INT4, the shape is (batch, m, k), k must be even, and the batch dimensions are optional.
+    - For INT32, each element stores eight INT4 elements. The shape is (batch, m, ceil(k / 8)), k must be a multiple of 8, and the batch dimensions are optional.
+  - Constraints on x2:
+    - INT4 and INT32 support only two-dimensional ND tensors.
+    - For INT4, transposeX2=true requires shape (n, k) with even k; transposeX2=false requires shape (k, n) with even n.
+    - For INT32, each element stores eight INT4 elements. transposeX2=true requires shape (n, ceil(k / 8)) with k a multiple of 8; transposeX2=false requires shape (k, ceil(n / 8)) with n a multiple of 8.
+
+  - In the K-C quantization scenario, the shape of x1Scale is (m,), and the shape of x2Scale is (n,), where m matches the m of x1, and n matches the n of x2.
+  - In the K-T quantization scenario, the shape of x1Scale is (m,), and the shape of x2Scale is (1,), where m matches the m of x1.
+
+  </details>
+
+  <details>
+
+  <summary><strong>G-B && B-B quantization scenario constraints:</strong></summary>
+  <a id="g-b-quantization--b-b-quantization-960"></a>
+
+  - The input and output support the following data type combinations:
+
+      | x1 | x2 | x1Scale | x2Scale | x2Offset | yScale | bias | yOffset | out |
+      | ------------------------- | ------------------------- | ----------- | ----------- | -------- | ------- | -------------------------- | ------- | -------------------------------------- |
+      | FLOAT8_E4M3FN/FLOAT8_E5M2 | FLOAT8_E4M3FN/FLOAT8_E5M2 | FLOAT32 | FLOAT32 | null | null | null | null | FLOAT16/BFLOAT16/FLOAT32 |
+      | HIFLOAT8 | HIFLOAT8 | FLOAT32 | FLOAT32 | null | null | null | null | FLOAT16/BFLOAT16/FLOAT32 |
+
+  - Relationship between x1, x2, x1Scale, x2Scale, and groupSize values:
+
+    | Quantization mode | x1 shape | x2 shape | x1Scale shape | x2Scale shape | [gsM, gsN, gsK] | groupSize |
+    | ------- | -------- | -------- | ------------- | ------------- | --------------- | --------------- |
+    | G-B quantization | <ul><li>Non-transposed: (batch, m, k)</li><li>Transposed: (batch, k, m)</li></ul> | <ul><li>Non-transposed: (batch, k, n)</li><li>Transposed: (batch, n, k)</li></ul> | <ul><li>Non-transposed: (batch, m, ceil(k / 128))</li><li>Transposed: (batch, ceil(k / 128), m)</li></ul> | <ul><li>Non-transposed: (batch, ceil(k / 128), ceil(n / 128))</li><li>Transposed: (batch, ceil(n / 128), ceil(k / 128))</li></ul> | [1, 128, 128] | 4303356032 |
+    | B-B quantization | <ul><li>Non-transposed: (batch, m, k)</li><li>Transposed: (batch, k, m)</li></ul> | <ul><li>Non-transposed: (batch, k, n)</li><li>Transposed: (batch, n, k)</li></ul> | <ul><li>Non-transposed: (batch, ceil(m / 128), ceil(k / 128))</li><li>Transposed: (batch, ceil(k / 128), ceil(m / 128))</li></ul> | <ul><li>Non-transposed: (batch, ceil(k / 128), ceil(n / 128))</li><li>Transposed: (batch, ceil(n / 128), ceil(k / 128))</li></ul> | [128, 128, 128] | 549764202624 |
+
+  - Note: In the preceding tables, gsM, gsK, and gsN denote groupSizeM, groupSizeK, and groupSizeN. Dimensions where gsM, gsK, and gsN are 0 are automatically inferred. The tables show the cases where automatic inference is not used.
+  - In G-B and B-B quantization scenarios, the transpose attribute of x1 must be consistent with that of x1Scale, and the transpose attribute of x2 must be consistent with that of x2Scale.
+  - In G-B quantization scenarios, only INT8 inputs support bias, and other scenarios do not support bias. In B-B quantization scenarios, INT8 inputs are not supported, and bias is not supported either.
+  - Batch consistency note: B-B quantization scenarios do not support batch consistency. Even if the batch consistency switch is enabled, the output may not meet batch consistency requirements.
+
+  </details>
+
+  <details>
+
+  <summary><strong>MX quantization scenario constraints:</strong></summary>
+  <a id="mx-quantization-960"></a>
+
+  - The input and output support the following data type combinations:
+  <a id="supported-input-output-types-mx-960"></a>
+
+      | Quantization type | x1 | x2 | x1Scale | x2Scale | x2Offset | yScale | bias | yOffset | out |
+      | ------- | ------------------------- | ------------------------- | ----------- | ----------- | -------- | ------- | ------------- | ------- | ---------------------------------- |
+      | MX full quantization | FLOAT8_E4M3FN/FLOAT8_E5M2 | FLOAT8_E4M3FN/FLOAT8_E5M2 | FLOAT8_E8M0 | FLOAT8_E8M0 | null | null | null/FLOAT32 | null | FLOAT16/BFLOAT16/FLOAT32 |
+      | MX full quantization | FLOAT4_E2M1 | FLOAT4_E2M1 | FLOAT8_E8M0 | FLOAT8_E8M0 | null | null | null/FLOAT32 | null | FLOAT16/BFLOAT16/FLOAT32 |
+
+  - Relationship between x1 data types, x2 data types, x1, x2, x1Scale, x2Scale, and groupSize values:
+
+    | Quantization type | x1 data type | x2 data type | x1 shape | x2 shape | x1Scale shape | x2Scale shape | bias shape | [gsM, gsN, gsK] | groupSize |
+    | ------- | -------- | -------- | -------- | -------- | ------------- | ------------- | ------------ | --------------- | --------------- |
+    | MX full quantization | FLOAT8_E4M3FN/FLOAT8_E5M2 | FLOAT8_E4M3FN/FLOAT8_E5M2 | <ul><li>Non-transposed: (batch, m, k)</li><li>Transposed: (batch, k, m)</li></ul> | <ul><li>Non-transposed: (batch, k, n)</li><li>Transposed: (batch, n, k)</li></ul> | <ul><li>Non-transposed: (batch, m, ceil(k / 64), 2)</li><li>Transposed: (batch, ceil(k / 64), m, 2)</li></ul> | <ul><li>Non-transposed: (batch, ceil(k / 64), n, 2)</li><li>Transposed: (batch, n, ceil(k / 64), 2)</li></ul> | (n,) or (batch, 1, n) | [1, 1, 32] | 4295032864 |
+    | MX full quantization | FLOAT4_E2M1 | FLOAT4_E2M1 | <ul><li>Non-transposed: (batch, m, k)</li><li>Transposed: (batch, k, m)</li></ul> | <ul><li>Non-transposed: (batch, k, n)</li><li>Transposed: (batch, n, k)</li></ul> | <ul><li>Non-transposed: (batch, m, ceil(k / 64), 2)</li><li>Transposed: (batch, ceil(k / 64), m, 2)</li></ul> | <ul><li>Non-transposed: (batch, ceil(k / 64), n, 2)</li><li>Transposed: (batch, n, ceil(k / 64), 2)</li></ul> | (n,) or (batch, 1, n) | [1, 1, 32] | 4295032864 |
+
+  - Note: In the preceding tables, gsM, gsK, and gsN denote groupSizeM, groupSizeK, and groupSizeN. Dimensions where gsM, gsK, and gsN are 0 are automatically inferred. The tables show the cases where automatic inference is not used.
+  - In MX full quantization scenarios, when the x2 data type is FLOAT8_E4M3FN/FLOAT8_E5M2, the transpose attribute of x1 must be consistent with that of x1Scale, and the transpose attribute of x2 must be consistent with that of x2Scale.
+  - In MX full quantization scenarios, when the x2 data type is FLOAT4_E2M1, the inner axes of x1 and x2 must be even, and k must be greater than 2.
+  - In MX full quantization scenarios, only the last three axes of x1Scale and x2Scale support <a href="../../../docs/en/context/non_contiguous_tensor.md">non-contiguous tensors</a>.
+
+  </details>
+
+  <details>
+
+  <summary><strong>HIF4 quantization scenario constraints:</strong></summary>
+  <a id="hif4-quantization"></a>
+
+  - The input and output support the following data type combinations:
+  <a id="supported-input-output-types-hif4"></a>
+
+      | x1 | x2 | x1Scale | x2Scale | x2Offset | yScale | bias | yOffset | out |
+      | ------------- | ------------- | --------------- | --------------- | ------------ | ------- | -------------------------- | ------- | ---------------------- |
+      | HIFLOAT4 | HIFLOAT4 | HIFLOAT4_SCALE | HIFLOAT4_SCALE | null | null | null/FLOAT32 | null | BFLOAT16/FLOAT16 |
+
+  - Relationship between x1, x2, x1Scale, x2Scale, and groupSize values:
+
+    | Quantization mode | x1 data type | x2 data type | x1Scale data type | x2Scale data type | x1 shape | x2 shape | x1Scale shape | x2Scale shape | [gsM, gsN, gsK] | groupSize |
+    | ----- | ------------- | ------------- | --------------- | --------------- | -------- | ------- | ------------ | ------------ | ------------ | ------------ |
+    | HIF4 quantization | HIFLOAT4 | HIFLOAT4 | HIFLOAT4_SCALE | HIFLOAT4_SCALE | <ul><li>Not transposed: (batch, m, k)</li><li>Transposed: (batch, k, m)</li></ul> | <ul><li>Not transposed: (batch, k, n)</li><li>Transposed: (batch, n, k)</li></ul> | <ul><li>Not transposed: (batch, m, ceil(k / 64), 1)</li><li>Transposed: (batch, ceil(k / 64), m, 1)</li></ul> | <ul><li>Not transposed: (batch, ceil(k / 64), n, 1)</li><li>Transposed: (batch, n, ceil(k / 64), 1)</li></ul> | [1, 1, 64] | 4295032896 |
+
+  - In HIF4 quantization scenarios, the inner axes of x1 and x2 must be even, and K must be greater than 2.
+  - x1Scale and x2Scale support only the ND format. HIFLOAT4_SCALE carries scale codes in UINT32 data, and the last dimension of the shape is fixed to 1.
+  - In HIF4 quantization, groupSize must be explicitly set to 4295032896 (corresponding to [gsM, gsN, gsK] of [1, 1, 64]). Passing 0 is not supported: the values inferred from the scale shapes do not satisfy [1, 1, 64] and fail validation.
+
+  </details>
+
+</details>
+<!-- end id28 -->
 
 ### Empty Tensor Support
 
 The following applies to x1, x2, and out:
 
+<!-- npu="960" id25 -->
+- <term>Ascend 960DT products</term>: Full quantization supports x1 m=0 or x2 n=0, producing an empty out tensor. Other empty-tensor cases are not supported.
+<!-- end id25 -->
 <!-- npu="950" id21 -->
 - <term>Ascend 950PR&950DT products</term>: Full quantization supports x1 m=0 or x2 n=0, producing an empty out tensor. Other empty-tensor cases are not supported.
 <!-- end id21 -->
@@ -1005,12 +1326,477 @@ For empty-tensor restrictions on other parameters, see their descriptions and th
 
 The examples are for reference only. For build and run instructions, see [Compiling and Running Samples](../../../docs/en/context/compile_and_run_sample.md).
 
+<!-- npu="960" id29 -->
+- <term>Ascend 960DT products</term>: x1 is INT4, x2 is INT4, x1Scale is FLOAT32, x2Scale is FLOAT32, and x2Offset is FLOAT16 (A4W4 data stream, K-G quantization, transposeX2 is true, groupSize is 256).
+
+  ```cpp
+  #include <cstdint>
+  #include <cstdio>
+  #include <cstring>
+  #include <iostream>
+  #include <memory>
+  #include <vector>
+
+  #include "acl/acl.h"
+  #include "aclnnop/aclnn_quant_matmul_v5.h"
+
+  #define CHECK_RET(cond, return_expr) \
+      do {                             \
+          if (!(cond)) {               \
+              return_expr;             \
+          }                            \
+      } while (0)
+
+  #define LOG_PRINT(message, ...)         \
+      do {                                \
+          printf(message, ##__VA_ARGS__); \
+      } while (0)
+
+  int64_t GetShapeSize(const std::vector<int64_t> &shape)
+  {
+      int64_t shapeSize = 1;
+      for (auto i : shape) {
+          shapeSize *= i;
+      }
+      return shapeSize;
+  }
+
+  class AclRuntimeGuard {
+  public:
+      explicit AclRuntimeGuard(int32_t deviceId) : deviceId_(deviceId) {}
+
+      ~AclRuntimeGuard()
+      {
+          if (stream_ != nullptr) {
+              aclrtDestroyStream(stream_);
+          }
+          if (deviceSet_) {
+              aclrtResetDevice(deviceId_);
+          }
+          if (aclInited_) {
+              aclFinalize();
+          }
+      }
+
+      int Init(aclrtStream* stream)
+      {
+          auto ret = aclInit(nullptr);
+          CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclInit failed. ERROR: %d\n", ret); return ret);
+          aclInited_ = true;
+
+          ret = aclrtSetDevice(deviceId_);
+          CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSetDevice failed. ERROR: %d\n", ret); return ret);
+          deviceSet_ = true;
+
+          ret = aclrtCreateStream(stream);
+          CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtCreateStream failed. ERROR: %d\n", ret); return ret);
+          stream_ = *stream;
+          return ACL_SUCCESS;
+      }
+
+  private:
+      int32_t deviceId_;
+      aclrtStream stream_ = nullptr;
+      bool aclInited_ = false;
+      bool deviceSet_ = false;
+  };
+
+  template <typename T>
+  int CreateAclTensor(const std::vector<T> &hostData, const std::vector<int64_t> &shape, void **deviceAddr,
+                      aclDataType dataType, aclTensor **tensor)
+  {
+      auto size = hostData.size() * sizeof(T);
+      // Allocate device memory by calling aclrtMalloc
+      auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
+      CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
+      // Copy host data to device memory by calling aclrtMemcpy
+      ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
+      CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
+
+      // Calculate strides of a contiguous tensor
+      std::vector<int64_t> strides(shape.size(), 1);
+      for (int64_t i = shape.size() - 2; i >= 0; i--) {
+          strides[i] = shape[i + 1] * strides[i + 1];
+      }
+
+      // Create an aclTensor by calling aclCreateTensor
+      *tensor = aclCreateTensor(shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND,
+                                shape.data(), shape.size(), *deviceAddr);
+      CHECK_RET(*tensor != nullptr, LOG_PRINT("aclCreateTensor failed.\n"); return ACL_ERROR_INVALID_PARAM);
+      return 0;
+  }
+
+  // Convert the bfloat16 bit pattern to a float so the result can be verified.
+  float Bf16ToFloat(uint16_t value)
+  {
+      uint32_t bits = static_cast<uint32_t>(value) << 16;
+      float result;
+      std::memcpy(&result, &bits, sizeof(result));
+      return result;
+  }
+
+  int aclnnQuantMatmulV5Test(int32_t deviceId, aclrtStream &stream)
+  {
+      AclRuntimeGuard runtime(deviceId);
+      auto ret = runtime.Init(&stream);
+      CHECK_RET(ret == ACL_SUCCESS, return ret);
+
+      // 2. Construct the inputs and outputs based on the API definition.
+      // A4W4 data stream (K-G quantization): x1 and x2 are INT4 two-dimensional ND tensors,
+      // k must be a multiple of 1024, n must be a multiple of 256, and transposeX2 is true.
+      const int64_t m = 256;
+      const int64_t k = 1024;
+      const int64_t n = 256;
+      const int64_t groupNum = (k + 255) / 256;  // ceil(k / 256)
+      std::vector<int64_t> x1Shape = {m, k};
+      std::vector<int64_t> x2Shape = {n, k};
+      std::vector<int64_t> x1ScaleShape = {m, 1};
+      std::vector<int64_t> x2ScaleShape = {groupNum, n};
+      std::vector<int64_t> x2OffsetShape = {groupNum, n};
+      std::vector<int64_t> outShape = {m, n};
+      void *x1DeviceAddr = nullptr;
+      void *x2DeviceAddr = nullptr;
+      void *x1ScaleDeviceAddr = nullptr;
+      void *x2ScaleDeviceAddr = nullptr;
+      void *x2OffsetDeviceAddr = nullptr;
+      void *outDeviceAddr = nullptr;
+      aclTensor *x1 = nullptr;
+      aclTensor *x2 = nullptr;
+      aclTensor *x1Scale = nullptr;
+      aclTensor *x2Scale = nullptr;
+      aclTensor *x2Offset = nullptr;
+      aclTensor *out = nullptr;
+      // INT4 data is packed as two elements per byte. The number of host-side bytes is half the number of elements.
+      std::vector<uint8_t> x1HostData(GetShapeSize(x1Shape) / 2, 0x21);
+      std::vector<uint8_t> x2HostData(GetShapeSize(x2Shape) / 2, 0x12);
+      std::vector<float> x1ScaleHostData(GetShapeSize(x1ScaleShape), 1.0f);
+      std::vector<float> x2ScaleHostData(GetShapeSize(x2ScaleShape), 1.0f);
+      std::vector<uint16_t> x2OffsetHostData(GetShapeSize(x2OffsetShape), 0x3C00);  // 1.0 in FLOAT16
+      std::vector<uint16_t> outHostData(GetShapeSize(outShape), 0);  // Actually bfloat16
+      // Create the x1 aclTensor
+      ret = CreateAclTensor(x1HostData, x1Shape, &x1DeviceAddr, aclDataType::ACL_INT4, &x1);
+      std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor *)> x1TensorPtr(x1, aclDestroyTensor);
+      std::unique_ptr<void, aclError (*)(void *)> x1DeviceAddrPtr(x1DeviceAddr, aclrtFree);
+      CHECK_RET(ret == ACL_SUCCESS, return ret);
+      // Create the x2 aclTensor
+      ret = CreateAclTensor(x2HostData, x2Shape, &x2DeviceAddr, aclDataType::ACL_INT4, &x2);
+      std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor *)> x2TensorPtr(x2, aclDestroyTensor);
+      std::unique_ptr<void, aclError (*)(void *)> x2DeviceAddrPtr(x2DeviceAddr, aclrtFree);
+      CHECK_RET(ret == ACL_SUCCESS, return ret);
+      // Create the x1Scale aclTensor
+      ret = CreateAclTensor(x1ScaleHostData, x1ScaleShape, &x1ScaleDeviceAddr, aclDataType::ACL_FLOAT, &x1Scale);
+      std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor *)> x1ScaleTensorPtr(x1Scale, aclDestroyTensor);
+      std::unique_ptr<void, aclError (*)(void *)> x1ScaleDeviceAddrPtr(x1ScaleDeviceAddr, aclrtFree);
+      CHECK_RET(ret == ACL_SUCCESS, return ret);
+      // Create the x2Scale aclTensor
+      ret = CreateAclTensor(x2ScaleHostData, x2ScaleShape, &x2ScaleDeviceAddr, aclDataType::ACL_FLOAT, &x2Scale);
+      std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor *)> x2ScaleTensorPtr(x2Scale, aclDestroyTensor);
+      std::unique_ptr<void, aclError (*)(void *)> x2ScaleDeviceAddrPtr(x2ScaleDeviceAddr, aclrtFree);
+      CHECK_RET(ret == ACL_SUCCESS, return ret);
+      // Create the x2Offset aclTensor
+      ret = CreateAclTensor(x2OffsetHostData, x2OffsetShape, &x2OffsetDeviceAddr, aclDataType::ACL_FLOAT16, &x2Offset);
+      std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor *)> x2OffsetTensorPtr(x2Offset, aclDestroyTensor);
+      std::unique_ptr<void, aclError (*)(void *)> x2OffsetDeviceAddrPtr(x2OffsetDeviceAddr, aclrtFree);
+      CHECK_RET(ret == ACL_SUCCESS, return ret);
+      // Create the out aclTensor
+      ret = CreateAclTensor(outHostData, outShape, &outDeviceAddr, aclDataType::ACL_BF16, &out);
+      std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor *)> outTensorPtr(out, aclDestroyTensor);
+      std::unique_ptr<void, aclError (*)(void *)> outDeviceAddrPtr(outDeviceAddr, aclrtFree);
+      CHECK_RET(ret == ACL_SUCCESS, return ret);
+      bool transposeX1 = false;
+      bool transposeX2 = true;
+      int64_t groupSize = 256;  // [gsM, gsN, gsK] = [0, 0, 256]. gsM and gsN of 0 are inferred from input shapes.
+
+      // 3. Call the CANN operator library API. Change the name to the actual API name.
+      uint64_t workspaceSize = 0;
+      aclOpExecutor *executor = nullptr;
+      // Call the first-phase API of aclnnQuantMatmulV5
+      ret = aclnnQuantMatmulV5GetWorkspaceSize(x1, x2, x1Scale, x2Scale, nullptr, nullptr, x2Offset, nullptr, nullptr,
+                                               transposeX1, transposeX2, groupSize, out, &workspaceSize, &executor);
+      CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnQuantMatmulV5GetWorkspaceSize failed. ERROR: %d\n", ret);
+                return ret);
+      // Allocate device memory based on workspaceSize returned by the first-phase API
+      void *workspaceAddr = nullptr;
+      std::unique_ptr<void, aclError (*)(void *)> workspaceAddrPtr(nullptr, aclrtFree);
+      if (workspaceSize > 0) {
+          ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
+          CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret);
+          workspaceAddrPtr.reset(workspaceAddr);
+      }
+      // Call the second-phase API of aclnnQuantMatmulV5
+      ret = aclnnQuantMatmulV5(workspaceAddr, workspaceSize, executor, stream);
+      CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnQuantMatmulV5 failed. ERROR: %d\n", ret); return ret);
+
+      // 4. (Fixed writing) Synchronously wait for the operation to complete
+      ret = aclrtSynchronizeStream(stream);
+      CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
+
+      // 5. Read the result from device memory to host memory based on the API definition
+      auto size = GetShapeSize(outShape);
+      std::vector<uint16_t> resultData(
+          size, 0);  // bf16 data cannot be printed directly in C. Read it as uint16 and convert it to bf16.
+      ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]), outDeviceAddr,
+                        size * sizeof(resultData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
+      CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from device to host failed. ERROR: %d\n", ret);
+                return ret);
+      // The output is bfloat16. Convert the bit pattern to float before printing; in this example each result is 512
+      // (K=1024, with each element pair contributing 1 after the scale and x2Offset folding). Only the first 4
+      // results are printed for verification.
+      for (int64_t i = 0; i < 4 && i < size; i++) {
+          LOG_PRINT("result[%ld] is: %f\n", i, Bf16ToFloat(resultData[i]));
+      }
+      return ACL_SUCCESS;
+  }
+
+  int main()
+  {
+      // 1. (Fixed writing) Initialize the device and stream. For details, see the ACL API reference.
+      // Set deviceId based on the actual device.
+      int32_t deviceId = 0;
+      aclrtStream stream = nullptr;
+      auto ret = aclnnQuantMatmulV5Test(deviceId, stream);
+      CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnQuantMatmulV5Test failed. ERROR: %d\n", ret); return ret);
+
+      return 0;
+  }
+  ```
+<!-- end id29 -->
+
+<!-- npu="960" id23 -->
+- <term>Ascend 960DT products</term>: x1 is HIFLOAT4, x2 is HIFLOAT4, x1Scale is HIFLOAT4_SCALE, and x2Scale is HIFLOAT4_SCALE (HIF4 quantization, transposeX2 is true, groupSize is 4295032896).
+
+  ```cpp
+  #include <cstdint>
+  #include <cstdio>
+  #include <cstring>
+  #include <iostream>
+  #include <memory>
+  #include <vector>
+
+  #include "acl/acl.h"
+  #include "aclnnop/aclnn_quant_matmul_v5.h"
+
+  #define CHECK_RET(cond, return_expr) \
+      do {                             \
+          if (!(cond)) {               \
+              return_expr;             \
+          }                            \
+      } while (0)
+
+  #define LOG_PRINT(message, ...)         \
+      do {                                \
+          printf(message, ##__VA_ARGS__); \
+      } while (0)
+
+  int64_t GetShapeSize(const std::vector<int64_t> &shape)
+  {
+      int64_t shapeSize = 1;
+      for (auto i : shape) {
+          shapeSize *= i;
+      }
+      return shapeSize;
+  }
+
+  class AclRuntimeGuard {
+  public:
+      explicit AclRuntimeGuard(int32_t deviceId) : deviceId_(deviceId) {}
+
+      ~AclRuntimeGuard()
+      {
+          if (stream_ != nullptr) {
+              aclrtDestroyStream(stream_);
+          }
+          if (deviceSet_) {
+              aclrtResetDevice(deviceId_);
+          }
+          if (aclInited_) {
+              aclFinalize();
+          }
+      }
+
+      int Init(aclrtStream* stream)
+      {
+          auto ret = aclInit(nullptr);
+          CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclInit failed. ERROR: %d\n", ret); return ret);
+          aclInited_ = true;
+
+          ret = aclrtSetDevice(deviceId_);
+          CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSetDevice failed. ERROR: %d\n", ret); return ret);
+          deviceSet_ = true;
+
+          ret = aclrtCreateStream(stream);
+          CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtCreateStream failed. ERROR: %d\n", ret); return ret);
+          stream_ = *stream;
+          return ACL_SUCCESS;
+      }
+
+  private:
+      int32_t deviceId_;
+      aclrtStream stream_ = nullptr;
+      bool aclInited_ = false;
+      bool deviceSet_ = false;
+  };
+
+  template <typename T>
+  int CreateAclTensor(const std::vector<T> &hostData, const std::vector<int64_t> &shape, void **deviceAddr,
+                      aclDataType dataType, aclTensor **tensor)
+  {
+      auto size = hostData.size() * sizeof(T);
+      // Allocate device memory by calling aclrtMalloc
+      auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
+      CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
+      // Copy host data to device memory by calling aclrtMemcpy
+      ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
+      CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
+
+      // Calculate strides of a contiguous tensor
+      std::vector<int64_t> strides(shape.size(), 1);
+      for (int64_t i = shape.size() - 2; i >= 0; i--) {
+          strides[i] = shape[i + 1] * strides[i + 1];
+      }
+
+      // Create an aclTensor by calling aclCreateTensor
+      *tensor = aclCreateTensor(shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND,
+                                shape.data(), shape.size(), *deviceAddr);
+      CHECK_RET(*tensor != nullptr, LOG_PRINT("aclCreateTensor failed.\n"); return ACL_ERROR_INVALID_PARAM);
+      return 0;
+  }
+
+  // Convert the bfloat16 bit pattern to a float so the result can be verified.
+  float Bf16ToFloat(uint16_t value)
+  {
+      uint32_t bits = static_cast<uint32_t>(value) << 16;
+      float result;
+      std::memcpy(&result, &bits, sizeof(result));
+      return result;
+  }
+
+  int aclnnQuantMatmulV5Test(int32_t deviceId, aclrtStream &stream)
+  {
+      AclRuntimeGuard runtime(deviceId);
+      auto ret = runtime.Init(&stream);
+      CHECK_RET(ret == ACL_SUCCESS, return ret);
+
+      // 2. Construct the inputs and outputs based on the API definition.
+      // HIF4 quantization: x1 and x2 are HIFLOAT4 with even inner axes, and K must be greater than 2.
+      // The group is fixed to [1, 1, 64]. HIFLOAT4 data is packed as two elements per byte.
+      // HIFLOAT4_SCALE carries scale codes in UINT32 data, and the last dimension of the shape is 1.
+      const int64_t m = 16;
+      const int64_t k = 128;
+      const int64_t n = 128;
+      const int64_t scaleK = (k + 63) / 64;  // ceil(k / 64)
+      std::vector<int64_t> x1Shape = {m, k};
+      std::vector<int64_t> x2Shape = {n, k};
+      std::vector<int64_t> x1ScaleShape = {m, scaleK, 1};
+      std::vector<int64_t> x2ScaleShape = {n, scaleK, 1};  // (n, ceil(k / 64), 1) when transposeX2 is true
+      std::vector<int64_t> outShape = {m, n};
+      void *x1DeviceAddr = nullptr;
+      void *x2DeviceAddr = nullptr;
+      void *x1ScaleDeviceAddr = nullptr;
+      void *x2ScaleDeviceAddr = nullptr;
+      void *outDeviceAddr = nullptr;
+      aclTensor *x1 = nullptr;
+      aclTensor *x2 = nullptr;
+      aclTensor *x1Scale = nullptr;
+      aclTensor *x2Scale = nullptr;
+      aclTensor *out = nullptr;
+      std::vector<uint8_t> x1HostData(GetShapeSize(x1Shape) / 2, 0x44);  // HIFLOAT4(1, 1): 0x4 is 1.0 in E1M2
+      std::vector<uint8_t> x2HostData(GetShapeSize(x2Shape) / 2, 0x44);
+      std::vector<uint32_t> x1ScaleHostData(GetShapeSize(x1ScaleShape), 0xC0);  // HIFLOAT4_SCALE unit scale (Ea = 1.0, Eb and Ec are both 0)
+      std::vector<uint32_t> x2ScaleHostData(GetShapeSize(x2ScaleShape), 0xC0);
+      std::vector<uint16_t> outHostData(GetShapeSize(outShape), 0);  // Actually bfloat16
+      // Create the x1 aclTensor
+      ret = CreateAclTensor(x1HostData, x1Shape, &x1DeviceAddr, aclDataType::ACL_HIFLOAT4, &x1);
+      std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor *)> x1TensorPtr(x1, aclDestroyTensor);
+      std::unique_ptr<void, aclError (*)(void *)> x1DeviceAddrPtr(x1DeviceAddr, aclrtFree);
+      CHECK_RET(ret == ACL_SUCCESS, return ret);
+      // Create the x2 aclTensor
+      ret = CreateAclTensor(x2HostData, x2Shape, &x2DeviceAddr, aclDataType::ACL_HIFLOAT4, &x2);
+      std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor *)> x2TensorPtr(x2, aclDestroyTensor);
+      std::unique_ptr<void, aclError (*)(void *)> x2DeviceAddrPtr(x2DeviceAddr, aclrtFree);
+      CHECK_RET(ret == ACL_SUCCESS, return ret);
+      // Create the x1Scale aclTensor
+      ret = CreateAclTensor(x1ScaleHostData, x1ScaleShape, &x1ScaleDeviceAddr, aclDataType::ACL_HIFLOAT4_SCALE,
+                            &x1Scale);
+      std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor *)> x1ScaleTensorPtr(x1Scale, aclDestroyTensor);
+      std::unique_ptr<void, aclError (*)(void *)> x1ScaleDeviceAddrPtr(x1ScaleDeviceAddr, aclrtFree);
+      CHECK_RET(ret == ACL_SUCCESS, return ret);
+      // Create the x2Scale aclTensor
+      ret = CreateAclTensor(x2ScaleHostData, x2ScaleShape, &x2ScaleDeviceAddr, aclDataType::ACL_HIFLOAT4_SCALE,
+                            &x2Scale);
+      std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor *)> x2ScaleTensorPtr(x2Scale, aclDestroyTensor);
+      std::unique_ptr<void, aclError (*)(void *)> x2ScaleDeviceAddrPtr(x2ScaleDeviceAddr, aclrtFree);
+      CHECK_RET(ret == ACL_SUCCESS, return ret);
+      // Create the out aclTensor
+      ret = CreateAclTensor(outHostData, outShape, &outDeviceAddr, aclDataType::ACL_BF16, &out);
+      std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor *)> outTensorPtr(out, aclDestroyTensor);
+      std::unique_ptr<void, aclError (*)(void *)> outDeviceAddrPtr(outDeviceAddr, aclrtFree);
+      CHECK_RET(ret == ACL_SUCCESS, return ret);
+      bool transposeX1 = false;
+      bool transposeX2 = true;
+      int64_t groupSize = 4295032896;  // [gsM, gsN, gsK] = [1, 1, 64]; the value must be passed explicitly. Passing 0 is not supported.
+
+      // 3. Call the CANN operator library API. Change the name to the actual API name.
+      uint64_t workspaceSize = 0;
+      aclOpExecutor *executor = nullptr;
+      // Call the first-phase API of aclnnQuantMatmulV5
+      ret = aclnnQuantMatmulV5GetWorkspaceSize(x1, x2, x1Scale, x2Scale, nullptr, nullptr, nullptr, nullptr, nullptr,
+                                               transposeX1, transposeX2, groupSize, out, &workspaceSize, &executor);
+      CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnQuantMatmulV5GetWorkspaceSize failed. ERROR: %d\n", ret);
+                return ret);
+      // Allocate device memory based on workspaceSize returned by the first-phase API
+      void *workspaceAddr = nullptr;
+      std::unique_ptr<void, aclError (*)(void *)> workspaceAddrPtr(nullptr, aclrtFree);
+      if (workspaceSize > 0) {
+          ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
+          CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret);
+          workspaceAddrPtr.reset(workspaceAddr);
+      }
+      // Call the second-phase API of aclnnQuantMatmulV5
+      ret = aclnnQuantMatmulV5(workspaceAddr, workspaceSize, executor, stream);
+      CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnQuantMatmulV5 failed. ERROR: %d\n", ret); return ret);
+
+      // 4. (Fixed writing) Synchronously wait for the operation to complete
+      ret = aclrtSynchronizeStream(stream);
+      CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
+
+      // 5. Read the result from device memory to host memory based on the API definition
+      auto size = GetShapeSize(outShape);
+      std::vector<uint16_t> resultData(
+          size, 0);  // bf16 data cannot be printed directly in C. Read it as uint16 and convert it to bf16.
+      ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]), outDeviceAddr,
+                        size * sizeof(resultData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
+      CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from device to host failed. ERROR: %d\n", ret);
+                return ret);
+      // The output is bfloat16. Convert the bit pattern to float before printing; in this example each result is 128
+      // (K=128, all-1 inputs with unit scales). Only the first 4 results are printed for verification.
+      for (int64_t i = 0; i < 4 && i < size; i++) {
+          LOG_PRINT("result[%ld] is: %f\n", i, Bf16ToFloat(resultData[i]));
+      }
+      return ACL_SUCCESS;
+  }
+
+  int main()
+  {
+      // 1. (Fixed writing) Initialize the device and stream. For details, see the ACL API reference.
+      // Set deviceId based on the actual device.
+      int32_t deviceId = 0;
+      aclrtStream stream = nullptr;
+      auto ret = aclnnQuantMatmulV5Test(deviceId, stream);
+      CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnQuantMatmulV5Test failed. ERROR: %d\n", ret); return ret);
+
+      return 0;
+  }
+  ```
+<!-- end id23 -->
+
 <!-- npu="950" id14 -->
 - <term>Ascend 950PR&950DT products</term>: x1 is FLOAT8_E4M3FN, x2 is FLOAT4_E2M1, x2Scale is BFLOAT16, and yScale is UINT64.
 
   ```cpp
   #include <cstdint>
   #include <cstdio>
+  #include <cstring>
   #include <iostream>
   #include <memory>
   #include <vector>

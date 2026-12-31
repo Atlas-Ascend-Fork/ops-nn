@@ -85,6 +85,9 @@ When `x1_scale` directly connects to the target operator and no identifiable con
 
 ## Applicable Products
 
+<!-- npu="960" id2 -->
+- <term>Ascend 960DT products</term>
+<!-- end id2 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>
 <!-- end id1 -->

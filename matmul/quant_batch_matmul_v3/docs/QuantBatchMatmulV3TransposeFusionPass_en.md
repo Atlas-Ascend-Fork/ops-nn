@@ -66,7 +66,7 @@ The `scale` conversion nodes in each figure are the specific structures of the i
 ### Input and Transpose Requirements
 
 - The original `shape` of both `x1` and `x2` must have at least 2 dimensions. At least one data input must connect to `Transpose` or `TransposeD`; otherwise, fusion is not triggered. A data input preceded only by `Reshape` does not trigger fusion.
-- The data types of both `x1` and `x2` support `INT8`, `INT4`, `FLOAT8_E4M3FN`, `FLOAT8_E5M2`, `HIFLOAT8`, and `FLOAT4_E2M1`. The output data types support `INT8`, `FLOAT16`, `BFLOAT16`, `INT32`, and `FLOAT32`. The actual combinations must also meet the operator constraints of the target product.
+- The data types of both `x1` and `x2` support `INT8`, `INT4`, `FLOAT8_E4M3FN`, `FLOAT8_E5M2`, `HIFLOAT8`, and `FLOAT4_E2M1`. The output data types support `INT8`, `FLOAT16`, `BFLOAT16`, `INT32`, and `FLOAT32`. The actual combinations must also meet the operator constraints of the target product. HIF4 quantization (where `x1` and `x2` are `HIFLOAT4`) does not support this fusion yet: even if the transpose structure meets the preceding conditions, the fusion is skipped and the original graph is kept. The input types supported by the operator are not equivalent to the types that this rule can process.
 - Dynamic `shape` is supported. If the `shape` of `x1` or `x2` contains unknown dimensions, it is processed as a dynamic scenario.
 - The transpose of a data input must only swap the last two dimensions, with the order of other dimensions unchanged. For example, an input of shape `(B, M, K)` is transposed to `(B, K, M)`. Other transposes, such as swapping the batch dimension, are out of the scope of this rule. The corresponding `scale` conversion must also maintain the correspondence between quantization coefficients and data. For details, see the next section.
 - `pertoken_scale` is an optional input. If it is not connected, the corresponding `scale` is not processed.
@@ -102,6 +102,11 @@ In a static scenario, meeting either Condition A or Condition B in the preceding
 
 Let `outer` denote the penultimate dimension of the original `shape` of the data input corresponding to `QuantBatchMatmulV3` before fusion, and `inner` denote the last dimension. Both rules check `x1` and `x2` respectively, and only the side that satisfies the conditions may be fused. The processing conditions of the products listed in this document are as follows. The actual fusion must also satisfy the preceding usage constraints, such as input, transpose node, and `scale` requirements.
 
+<!-- npu="960" id6 -->
+- <term>Ascend 960DT products</term>:
+  - General rule: The 65535 threshold does not apply to `x1` or `x2`. Transpose fusion applies when the other requirements are met.
+  - Limit rule: Skipped. The general rule handles transpose fusion.
+<!-- end id6 -->
 <!-- npu="950" id4 -->
 - <term>Ascend 950PR&950DT products</term>:
   - General rule: The 65535 threshold does not apply to `x1` or `x2`. Transpose fusion applies when the other requirements are met.
@@ -122,6 +127,9 @@ Let `outer` denote the penultimate dimension of the original `shape` of the data
 
 See [QuantBatchMatmulV3 Operator Description](../README_en.md) for the data types and formats supported by the product. This rule determines fusion conditions based on platform instruction capabilities. Operator support for a product does not mean that the product supports all fusion modes of this rule.
 
+<!-- npu="960" id7 -->
+- <term>Ascend 960DT products</term>
+<!-- end id7 -->
 <!-- npu="950" id3 -->
 - <term>Ascend 950PR&950DT products</term>
 <!-- end id3 -->

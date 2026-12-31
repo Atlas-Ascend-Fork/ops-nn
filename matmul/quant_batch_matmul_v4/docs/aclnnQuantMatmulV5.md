@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id26 -->
+- <term>Ascend 960DT系列产品</term>：支持
+<!-- end id26 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
@@ -36,6 +39,12 @@
     兼容aclnnQuantMatmulV3、aclnnQuantMatmulV4接口功能，并在其基础上新增支持G-B、B-B、T-CG、MX[量化模式](../../../docs/zh/context/quant_mode_introduction.md)等特性；x1、x2输入新增支持FLOAT8_E4M3FN、FLOAT8_E5M2、HIFLOAT8、FLOAT4_E2M1等数据类型。完成量化的矩阵乘计算，最小支持输入维度为2维，最大支持输入维度为6维。相似接口有aclnnMm（仅支持2维Tensor作为输入的矩阵乘）和aclnnBatchMatMul（仅支持三维的矩阵乘，其中第一维是Batch维度）。
 
   <!-- end id8 -->
+  <!-- npu="960" id30 -->
+  - <term>Ascend 960DT系列产品</term>：
+
+    兼容aclnnQuantMatmulV3、aclnnQuantMatmulV4接口功能，并在其基础上新增支持G-B、B-B、T-CG、MX、HIF4[量化模式](../../../docs/zh/context/quant_mode_introduction.md)；x1、x2输入新增支持HIFLOAT4数据类型。完成量化的矩阵乘计算，具体量化场景的输入输出数据类型组合及维度限制见[约束说明](#约束说明)。相似接口有aclnnMm（仅支持2维Tensor作为输入的矩阵乘）和aclnnBatchMatMul（仅支持三维的矩阵乘，其中第一维是Batch维度）。
+
+  <!-- end id30 -->
 
 - 计算公式：
 
@@ -242,6 +251,86 @@
     </details>
 
   <!-- end id11 -->
+  <!-- npu="960" id24 -->
+  - <term>Ascend 960DT系列产品</term>：
+
+    支持T-C && T-T、K-C && K-T、G-B、B-B、MX、HIF4、K-G[量化模式](../../../docs/zh/context/quant_mode_introduction.md)，不同量化模式对应的输入输出数据类型组合参见[约束说明](#约束说明)。
+
+    <details>
+
+    <summary><strong>K-G量化模式</strong></summary>
+
+    - x1，x2为INT4，x1Scale，x2Scale为FLOAT32，x2Offset为FLOAT16，out为FLOAT16/BFLOAT16（pertoken-pergroup非对称量化）：
+
+        $$
+        out = x1Scale * x2Scale * (x1 @ x2 - x1 @ x2Offset)
+        $$
+
+    </details>
+
+    <details>
+
+    <summary><strong>T-C && T-T量化模式</strong></summary>
+
+    - x1，x2为INT8，无x1Scale，x2Scale为UINT64/INT64，可选参数bias为INT32：
+
+        $$
+        out = (x1@x2 + bias) * x2Scale
+        $$
+
+    - x1，x2为INT8，无x1Scale，x2Scale为FLOAT32/BFLOAT16，out为INT32，bias为INT32或nullptr时，各scale实际不参与计算：
+
+        $$
+        out = x1@x2 + bias
+        $$
+
+    - x1，x2为HIFLOAT8或FLOAT8_E4M3FN/FLOAT8_E5M2，无x1Scale，x2Scale为UINT64/INT64，可选参数bias为FLOAT32：
+
+        $$
+        out = (x1@x2 + bias) * x2Scale
+        $$
+
+    </details>
+
+    <details>
+
+    <summary><strong>K-C && K-T量化模式</strong></summary>
+
+    - x1，x2为HIFLOAT8或FLOAT8_E4M3FN/FLOAT8_E5M2，x1Scale、x2Scale均为FLOAT32，可选参数bias为FLOAT32：
+
+        $$
+        out = x1@x2 * x2Scale * x1Scale + bias
+        $$
+
+    </details>
+
+    <details>
+
+    <summary><strong>G-B、B-B、MX量化模式</strong></summary>
+
+      $$
+      out[m,n] = \sum_{j=0}^{kLoops-1} ((\sum_{k=0}^{gsK-1} (x1Slice * x2Slice))* (x1Scale[m/gsM, j] * x2Scale[j, n/gsN]))+bias[n]
+      $$
+
+      其中，gsM、gsN和gsK分别代表groupSizeM、groupSizeN和groupSizeK；x1Slice代表x1第m行长度为groupSizeK的向量，x2Slice代表x2第n列长度为groupSizeK的向量；K轴均从j*groupSizeK起始切片，j的取值范围[0, kLoops)，kLoops = ceil(K / groupSizeK)，K为K轴长度，支持最后的切片长度不足groupSizeK。对于G-B、B-B和MX量化模式，[groupSizeM, groupSizeN, groupSizeK]取值组合仅分别支持[1, 128, 128]、[128, 128, 128]和[1, 1, 32]。G-B和B-B量化场景不支持bias，公式中取bias[n]=0；MX量化模式下bias为可选参数，未提供时按0处理。
+
+    </details>
+
+    <details>
+
+    <summary><strong>HIF4量化模式</strong></summary>
+
+    - x1，x2为HIFLOAT4，x1Scale，x2Scale为HIFLOAT4_SCALE，out为FLOAT16/BFLOAT16（HIF4量化）：按各自的Ea、Eb、Ec解码出每个k位置的倍率，先缩放左右输入，再沿K轴做乘加。
+
+        $$
+        out[m,n] = \sum_{k=0}^{K-1} \tilde{x}_1[m,k]\,\tilde{x}_2[k,n] + bias[n]
+        $$
+
+      其中，$\tilde{x}_1[m,k]=x_1[m,k]\cdot f_1(m,k)$，$\tilde{x}_2[k,n]=x_2[k,n]\cdot f_2(k,n)$；$f_1$、$f_2$ 为从对应分组的HIFLOAT4_SCALE编码（Ea、Eb、Ec）解码出的该k位置的倍率——Ea为组内基础倍率，Eb每8个元素取一位指数，Ec每4个元素取一位指数，因此同组内各k位置的有效倍率可以不同。$f_1$对应`x1Scale`中第$(m,\lfloor k/64\rfloor)$个编码，$f_2$对应`x2Scale`中第$(\lfloor k/64\rfloor,n)$个编码。bias为可选参数，未提供时公式中取bias[n]=0。
+
+    </details>
+
+  <!-- end id24 -->
 
 公式中的`x1`、`x2`表示应用转置属性后的矩阵，尾两维分别为(M,K)、(K,N)，输出尾两维为(M,N)；`@`表示矩阵乘，`*`表示按对应维度广播后的乘法。UINT64/INT64量化参数参与公式时，使用其编码所代表的缩放值。未传入的可选bias和offset按0处理，具体可用组合见[约束说明](#约束说明)。
 
@@ -309,7 +398,7 @@ aclnnStatus aclnnQuantMatmulV5(
         <td>输入</td>
         <td>公式中的输入x1。</td>
         <td><ul> <li>空Tensor支持情况见<a href="#空tensor支持情况">空Tensor支持情况</a>。</li> <li>支持<a href="../../../docs/zh/context/non_contiguous_tensor.md">非连续的Tensor</a>。</li> </ul></td>
-        <td>INT4、INT8、INT32、FLOAT8_E4M3FN<sup>1</sup>、FLOAT8_E5M2<sup>1</sup>、HIFLOAT8<sup>1</sup>、FLOAT4_E2M1<sup>1</sup></td>
+        <td>INT4、INT8、INT32、FLOAT8_E4M3FN<sup>1</sup>、FLOAT8_E5M2<sup>1</sup>、HIFLOAT8<sup>1</sup>、FLOAT4_E2M1<sup>1</sup>、HIFLOAT4<sup>1、2</sup></td>
         <td>ND</td>
         <td>2-6</td>
         <td>√</td>
@@ -319,7 +408,7 @@ aclnnStatus aclnnQuantMatmulV5(
         <td>输入</td>
         <td>公式中的输入x2。</td>
         <td><ul> <li>空Tensor支持情况见<a href="#空tensor支持情况">空Tensor支持情况</a>。</li> <li>NZ格式下，shape支持4-8维。</li> <li>ND格式支持<a href="../../../docs/zh/context/non_contiguous_tensor.md">非连续的Tensor</a>；NZ格式的适用产品及限制见<a href="#约束说明">约束说明</a>。</li> </ul></td>
-        <td>INT4、INT8、INT32、FLOAT8_E4M3FN<sup>1</sup>、FLOAT8_E5M2<sup>1</sup>、HIFLOAT8<sup>1</sup>、FLOAT4_E2M1<sup>1</sup></td>
+        <td>INT4、INT8、INT32、FLOAT8_E4M3FN<sup>1</sup>、FLOAT8_E5M2<sup>1</sup>、HIFLOAT8<sup>1</sup>、FLOAT4_E2M1<sup>1</sup>、HIFLOAT4<sup>1、2</sup></td>
         <td>ND、FRACTAL_NZ</td>
         <td>2-6（ND）<br/>4-8（NZ）</td>
         <td>√</td>
@@ -329,7 +418,7 @@ aclnnStatus aclnnQuantMatmulV5(
         <td>可选输入</td>
         <td>公式中的输入x1Scale。</td>
         <td><ul> <li>不支持空Tensor。</li> <li>是否必须提供取决于量化模式；不使用时传入nullptr。</li></ul></td>
-        <td>FLOAT32、FLOAT8_E8M0<sup>1</sup></td>
+        <td>FLOAT32、FLOAT8_E8M0<sup>1</sup>、HIFLOAT4_SCALE<sup>1、2</sup></td>
         <td>ND</td>
         <td>1-7</td>
         <td>√</td>
@@ -339,7 +428,7 @@ aclnnStatus aclnnQuantMatmulV5(
         <td>输入</td>
         <td>表示量化参数，公式中的输入x2Scale。</td>
         <td><ul> <li>不支持空Tensor。</li> </ul></td>
-        <td>UINT64、INT64、FLOAT32、BFLOAT16、FLOAT8_E8M0<sup>1</sup>、FLOAT16<sup>1</sup></td>
+        <td>UINT64、INT64、FLOAT32、BFLOAT16、FLOAT8_E8M0<sup>1</sup>、FLOAT16<sup>1</sup>、HIFLOAT4_SCALE<sup>1、2</sup></td>
         <td>ND</td>
         <td>1-7</td>
         <td>√</td>
@@ -459,10 +548,17 @@ aclnnStatus aclnnQuantMatmulV5(
 
   - 注：可选输入是否需要提供取决于量化模式。对应模式要求的scale或辅助参数必须提供；不使用的参数传入nullptr，不能用空Tensor代替。
 
+  <!-- npu="960" id27 -->
+  - <term>Ascend 960DT系列产品</term>：
+
+    - HIF4量化模式的x1、x2数据类型均为HIFLOAT4，支持的shape及转置组合见[约束说明](#约束说明)。
+
+  <!-- end id27 -->
   <!-- npu="950" id12 -->
   - <term>Ascend 950PR&950DT系列产品</term>：
 
     - INT32输入用于存放打包的INT4数据，每个INT32包含8个INT4元素；支持的shape及转置组合见[约束说明](#约束说明)。
+    - 上表数据类型列中的角标“2”代表该系列不支持的数据类型。
 
   <!-- end id12 -->
   <!-- npu="A3,910b" id13 -->
@@ -987,11 +1083,235 @@ aclnnStatus aclnnQuantMatmulV5(
 
 </details>
 <!-- end id20 -->
+<!-- npu="960" id28 -->
+<details>
+<summary><term>Ascend 960DT系列产品</term></summary>
+
+- **公共约束：**
+  <a id="公共约束3"></a>
+
+  - x2、x1Scale和x2Scale均仅支持ND格式。
+  - 当前版本不支持yScale、x1Offset、yOffset，需要传入nullptr；K-G量化场景下bias为预留参数，需要传入nullptr。
+  - INT4输入只支持transposeX1为false。
+  - transposeX1为false时x1的shape：(batch, m, k)。transposeX1为true时x1的shape：(batch, k, m)。其中batch代表前0~4维，0维表示batch不存在。
+  - transposeX2为false时x2的shape：(batch, k, n)。transposeX2为true时x2的shape：(batch, n, k)。其中batch代表前0~4维，0维表示batch不存在。k与x1的shape中的k一致。
+  - 当x2Scale的原始输入类型不满足量化场景约束中组合时，需提前调用aclnnTransQuantParamV2接口来将scale转成INT64、UINT64数据类型。
+  - x2Offset在INT8输入、INT8输出场景支持FLOAT32，shape为(1,)或(n,)；INT4非对称K-G场景支持FLOAT16，shape为(ceil(k / 256), n)。其他场景传入nullptr。
+  - bias相关约束：
+    - 可选参数，支持传入nullptr。
+    - 当out的shape为2维时，bias的shape支持1维(n,)。
+    - 当out的shape为4、5、6维时，bias的shape支持1维(n,)。
+    - 当out的shape为3维时，bias的shape支持1维(n,)或3维(batch, 1, n)。
+  - groupSize相关约束：
+     - 仅在MX、G-B、B-B、K-G、HIF4[量化模式](../../../docs/zh/context/quant_mode_introduction.md)中生效，其他场景下必须为0。
+     - 传入的groupSize内部会按如下公式分解得到groupSizeM、groupSizeN、groupSizeK，当其中有1个或多个为0，会根据x1/x2/x1Scale/x2Scale输入shape重新设置groupSizeM、groupSizeN、groupSizeK用于计算（HIF4量化模式除外——groupSize须显式传入4295032896，传0会被校验拒绝）。原理：假设groupSizeM=0，表示m方向量化分组值由接口推断，推断公式为groupSizeM = m / scaleM（需保证m能被scaleM整除），其中m与x1 shape中的m一致，scaleM与x1Scale shape中的m一致。
+
+    $$
+    groupSize = groupSizeK | groupSizeN << 16 | groupSizeM << 32
+    $$
+
+  - out的shape支持2~6维，(batch, m, n)，batch可不存在，支持x1与x2的batch维度broadcast，输出batch与broadcast之后的batch一致，m与x1的m一致，n与x2的n一致。
+  - x1，x2为INT8，out为INT32，bias为INT32或nullptr时，各scale实际不参与计算，计算公式如下：
+    - bias INT32：
+
+        $$
+        out = x1@x2 + bias
+        $$
+
+    - 无bias：
+
+        $$
+        out = x1@x2
+        $$
+
+  <details>
+
+  <summary><strong>K-G量化场景约束：</strong></summary>
+  <a id="K-G量化-3"></a>
+
+  - 输入和输出支持以下数据类型组合：
+  <a id="输入和输出支持以下数据类型组合K-G-3"></a>
+
+      | x1 | x2 | x1Scale | x2Scale | x2Offset | yScale | bias | yOffset | out |
+      | ------------------------- | ------------------------- | ----------- | ----------- | ----------- | ------- | ------------ | ----------- | -------------------------------------- |
+      | INT4 | INT4 | FLOAT32 | FLOAT32 | FLOAT16 | null | null | null | BFLOAT16/FLOAT16 |
+
+  - x1、x2、x1Scale、x2Scale和groupSize的取值关系：
+
+    | 量化类型 | x1数据类型 | x2数据类型 | x1Scale数据类型 | x2Scale数据类型 | x1 shape | x2 shape | x1Scale shape | x2Scale shape | x2Offset shape | yOffset shape | [gsM, gsN, gsK] | groupSize |
+    | ----- | ------------------------- | ------------------------- | -------------- | ------------- | -------- | ------- | ------------ | ------------ | ------------ | ------------ | ------------ | ------------ |
+    | K-G量化 | INT4 | INT4 | FLOAT32 | FLOAT32 | (m, k) | (n, k) | (m, 1) | (ceil(k / 256), n) | (ceil(k / 256), n) | null | [0, 0, 256]/[1, 1, 256] | 256/4295033088 |
+
+  - groupSize支持传入256或4295033088，分别对应[gsM, gsN, gsK]为[0, 0, 256]或[1, 1, 256]；其中为0的gsM、gsN会根据输入shape推导为1，推导后的groupSize为4295033088。
+  - x1的约束：
+    - 仅支持2维ND格式，k需与1024对齐。transposeX1为false。
+  - x2的约束：
+    - 仅支持2维ND格式，k需与1024对齐，n需与256对齐。transposeX2为true。
+  - x2Scale的约束：
+    - 当x1、x2为INT4时，x2Scale的shape为(ceil(k / 256), n)。
+  - x2Offset的约束：
+    - 当x1、x2为INT4时，x2Offset的shape为(ceil(k / 256), n)，数据类型为FLOAT16。
+
+  </details>
+
+  <details>
+
+  <summary><strong>T-C量化 && T-T量化场景约束：</strong></summary>
+  <a id="T-C量化 && T-T量化960"></a>
+
+  - 输入和输出支持以下数据类型组合：
+
+      | x1 | x2 | x1Scale | x2Scale | x2Offset | yScale | bias | yOffset | out |
+      | --------------- | ----------- | ----------- | --------------- | ------------ | ------- | -------------------------- | ------- | ---------------------- |
+      | INT8 | INT8 | null | UINT64/INT64 | null | null | null/INT32 | null | FLOAT16/BFLOAT16 |
+      | INT8 | INT8 | null | UINT64/INT64 | null/FLOAT32 | null | null/INT32 | null | INT8 |
+      | INT8 | INT8 | null | FLOAT32/BFLOAT16 | null | null | null/INT32/FLOAT32/BFLOAT16 | null | BFLOAT16 |
+      | INT8 | INT8 | null | FLOAT32/BFLOAT16 | null | null | null/INT32 | null | INT32 |
+      | FLOAT8_E4M3FN/FLOAT8_E5M2 | FLOAT8_E4M3FN/FLOAT8_E5M2 | null | UINT64/INT64 | null | null | null/FLOAT32 | null | FLOAT16/BFLOAT16/FLOAT32 |
+      | HIFLOAT8 | HIFLOAT8 | null | UINT64/INT64 | null | null | null/FLOAT32 | null | FLOAT16/BFLOAT16/FLOAT32 |
+      | FLOAT8_E4M3FN/FLOAT8_E5M2 | FLOAT8_E4M3FN/FLOAT8_E5M2 | FLOAT32 | FLOAT32 | null | null | null/FLOAT32 | null | FLOAT16/BFLOAT16/FLOAT32 |
+      | HIFLOAT8 | HIFLOAT8 | FLOAT32 | FLOAT32 | null | null | null/FLOAT32 | null | FLOAT16/BFLOAT16/FLOAT32/HIFLOAT8 |
+      | INT4/INT32 | INT4/INT32 | null | UINT64/INT64 | null | null | null/INT32 | null | FLOAT16 |
+
+  - x1的约束：
+    - 当数据类型为INT4时，transposeX1为false。维度为：(m, k)，要求k为偶数。
+    - 当数据类型为INT32时，transposeX1为false。每个INT32数据存放8个INT4数据，对应维度表示：(m, ceil(k / 8))，要求k为8的倍数。
+
+  - x2的约束：
+    - 数据类型为INT4时：
+      - 当前仅支持2维ND格式。
+      - transposeX2为true时维度为：(n, k)，要求k为偶数。
+      - transposeX2为false时维度为：(k, n)，要求n为偶数。
+    - 数据类型为INT32时，每个INT32数据存放8个INT4数据：
+      - 当前仅支持2维ND格式。
+      - transposeX2为true时维度为：(n, ceil(k / 8))，要求k为8的倍数。
+      - transposeX2为false时维度为：(k, ceil(n / 8))，要求n为8的倍数。
+  - T-T量化时，x2Scale的shape为(1,)。
+  - T-C量化时，x2Scale的shape为(n,)，其中n为输出矩阵的列数。动态T-C量化不支持HIFLOAT8输出。
+  - 静态量化时，x1Scale传入nullptr。
+  - 动态量化仅支持FLOAT8_E4M3FN、FLOAT8_E5M2和HIFLOAT8输入。x1Scale和x2Scale的数据类型均为FLOAT32，x1Scale的shape为(1,)。
+  - 静态量化场景下，当x1/x2为INT4或INT32时，x1支持2-6维，x2仅支持2维。
+  - Batch一致性说明：T-T量化和T-C量化场景若需满足Batch一致性，在对不同M值的输入进行对比时，当x1Scale不为nullptr时，x1Scale的输入值不得随x1的输入值动态变化，必须保持不变。
+
+  </details>
+
+  <details>
+
+  <summary><strong>K-C量化 && K-T量化场景约束：</strong></summary>
+  <a id="K-C量化 && K-T量化960"></a>
+
+  - 输入和输出支持以下数据类型组合：
+
+      | x1 | x2 | x1Scale | x2Scale | x2Offset | yScale | bias | yOffset | out |
+      | --------------- | ----------- | ----------- | --------------- | ------------ | ------- | -------------------------- | ------- | ---------------------- |
+      | INT8 | INT8 | FLOAT32 | FLOAT32/BFLOAT16 | null | null | null/INT32/FLOAT32/BFLOAT16 | null | BFLOAT16 |
+      | INT8 | INT8 | FLOAT32 | FLOAT32 | null | null | null/INT32/FLOAT32/FLOAT16 | null | FLOAT16 |
+      | INT4/INT32 | INT4/INT32 | FLOAT32 | FLOAT32/BFLOAT16 | null | null | null/INT32/FLOAT32/BFLOAT16 | null | BFLOAT16 |
+      | INT4/INT32 | INT4/INT32 | FLOAT32 | FLOAT32 | null | null | null/INT32/FLOAT32/FLOAT16 | null | FLOAT16 |
+      | FLOAT8_E4M3FN/FLOAT8_E5M2 | FLOAT8_E4M3FN/FLOAT8_E5M2 | FLOAT32 | FLOAT32 | null | null | null/FLOAT32 | null | FLOAT16/BFLOAT16/FLOAT32 |
+      | HIFLOAT8 | HIFLOAT8 | FLOAT32 | FLOAT32 | null | null | null/FLOAT32 | null | FLOAT16/BFLOAT16/FLOAT32 |
+
+  - x1的约束：
+    - 当数据类型为INT4或INT32时，支持2~6维ND格式，transposeX1为false。
+    - 当数据类型为INT4时，shape为(batch, m, k)，要求k为偶数，batch可不存在。
+    - 当数据类型为INT32时，每个INT32数据存放8个INT4数据：shape为(batch, m, ceil(k / 8))，要求k为8的倍数，batch可不存在。
+  - x2的约束：
+    - 当数据类型为INT4或INT32时，仅支持2维ND格式。
+    - 当数据类型为INT4时，transposeX2为true时shape为(n, k)，要求k为偶数；transposeX2为false时shape为(k, n)，要求n为偶数。
+    - 当数据类型为INT32时，每个INT32数据存放8个INT4数据：transposeX2为true时shape为(n, ceil(k / 8))，要求k为8的倍数；transposeX2为false时shape为(k, ceil(n / 8))，要求n为8的倍数。
+
+  - K-C量化场景下，x1Scale的shape为(m,)，x2Scale的shape为(n,)，其中m与x1的m一致，n与x2的n一致。
+  - K-T量化场景下，x1Scale的shape为(m,)，x2Scale的shape为(1,)，其中m与x1的m一致。
+
+  </details>
+
+  <details>
+
+  <summary><strong>G-B量化 && B-B量化场景约束：</strong></summary>
+  <a id="G-B量化 && B-B量化960"></a>
+
+  - 输入和输出支持以下数据类型组合：
+
+      | x1 | x2 | x1Scale | x2Scale | x2Offset | yScale | bias | yOffset | out |
+      | ------------------------- | ------------------------- | ----------- | ----------- | -------- | ------- | -------------------------- | ------- | -------------------------------------- |
+      | FLOAT8_E4M3FN/FLOAT8_E5M2 | FLOAT8_E4M3FN/FLOAT8_E5M2 | FLOAT32 | FLOAT32 | null | null | null | null | FLOAT16/BFLOAT16/FLOAT32 |
+      | HIFLOAT8 | HIFLOAT8 | FLOAT32 | FLOAT32 | null | null | null | null | FLOAT16/BFLOAT16/FLOAT32 |
+
+  - x1、x2、x1Scale、x2Scale和groupSize的取值关系：
+
+    | 量化类型 | x1 shape | x2 shape | x1Scale shape | x2Scale shape | [gsM, gsN, gsK] | groupSize |
+    | ------- | -------- | -------- | ------------- | ------------- | --------------- | --------------- |
+    | G-B量化 | <ul><li>非转置：(batch, m, k)</li><li>转置：(batch, k, m)</li></ul> | <ul><li>非转置：(batch, k, n)</li><li>转置：(batch, n, k)</li></ul> | <ul><li>非转置：(batch, m, ceil(k / 128))</li><li>转置：(batch, ceil(k / 128), m)</li></ul> | <ul><li>非转置：(batch, ceil(k / 128), ceil(n / 128))</li><li>转置：(batch, ceil(n / 128), ceil(k / 128))</li></ul> | [1, 128, 128] | 4303356032 |
+    | B-B量化 | <ul><li>非转置：(batch, m, k)</li><li>转置：(batch, k, m)</li></ul> | <ul><li>非转置：(batch, k, n)</li><li>转置：(batch, n, k)</li></ul> | <ul><li>非转置：(batch, ceil(m / 128), ceil(k / 128))</li><li>转置：(batch, ceil(k / 128), ceil(m / 128))</li></ul> | <ul><li>非转置：(batch, ceil(k / 128), ceil(n / 128))</li><li>转置：(batch, ceil(n / 128), ceil(k / 128))</li></ul> | [128, 128, 128] | 549764202624 |
+
+  - 注：上表中gsM、gsK和gsN分别表示groupSizeM、groupSizeK和groupSizeN。gsM、gsK和gsN为0的维度会自动推导，上表是不用自动推导的情况。
+  - G-B量化和B-B量化场景下，x1和x1Scale的转置属性需要保持一致，x2和x2Scale的转置属性需要保持一致。
+  - G-B量化场景下，仅INT8输入支持bias，其他场景不支持bias；B-B量化场景下，不支持INT8输入，也不支持bias。
+  - Batch一致性说明：B-B量化场景不支持Batch一致性。即使开启Batch一致性开关，也不能保证输出满足Batch一致性要求。
+
+  </details>
+
+  <details>
+
+  <summary><strong>MX量化场景约束：</strong></summary>
+  <a id="MX量化960"></a>
+
+  - 输入和输出支持以下数据类型组合：
+  <a id="输入和输出支持以下数据类型组合MX960"></a>
+
+      | 量化类型 | x1 | x2 | x1Scale | x2Scale | x2Offset | yScale | bias | yOffset | out |
+      | ------- | ------------------------- | ------------------------- | ----------- | ----------- | -------- | ------- | ------------- | ------- | ---------------------------------- |
+      | MX全量化 | FLOAT8_E4M3FN/FLOAT8_E5M2 | FLOAT8_E4M3FN/FLOAT8_E5M2 | FLOAT8_E8M0 | FLOAT8_E8M0 | null | null | null/FLOAT32 | null | FLOAT16/BFLOAT16/FLOAT32 |
+      | MX全量化 | FLOAT4_E2M1 | FLOAT4_E2M1 | FLOAT8_E8M0 | FLOAT8_E8M0 | null | null | null/FLOAT32 | null | FLOAT16/BFLOAT16/FLOAT32 |
+
+  - x1数据类型、x2数据类型、x1、x2、x1Scale、x2Scale和groupSize的取值关系：
+
+    | 量化类型 | x1数据类型 | x2数据类型 | x1 shape | x2 shape | x1Scale shape | x2Scale shape | bias shape | [gsM, gsN, gsK] | groupSize |
+    | ------- | -------- | -------- | -------- | -------- | ------------- | ------------- | ------------ | --------------- | --------------- |
+    | MX全量化 | FLOAT8_E4M3FN/FLOAT8_E5M2 | FLOAT8_E4M3FN/FLOAT8_E5M2 | <ul><li>非转置：(batch, m, k)</li><li>转置：(batch, k, m)</li></ul> | <ul><li>非转置：(batch, k, n)</li><li>转置：(batch, n, k)</li></ul> | <ul><li>非转置：(batch, m, ceil(k / 64), 2)</li><li>转置：(batch, ceil(k / 64), m, 2)</li></ul> | <ul><li>非转置：(batch, ceil(k / 64), n, 2)</li><li>转置：(batch, n, ceil(k / 64), 2)</li></ul> | (n,)或(batch, 1, n) | [1, 1, 32] | 4295032864 |
+    | MX全量化 | FLOAT4_E2M1 | FLOAT4_E2M1 | <ul><li>非转置：(batch, m, k)</li><li>转置：(batch, k, m)</li></ul> | <ul><li>非转置：(batch, k, n)</li><li>转置：(batch, n, k)</li></ul> | <ul><li>非转置：(batch, m, ceil(k / 64), 2)</li><li>转置：(batch, ceil(k / 64), m, 2)</li></ul> | <ul><li>非转置：(batch, ceil(k / 64), n, 2)</li><li>转置：(batch, n, ceil(k / 64), 2)</li></ul> | (n,)或(batch, 1, n) | [1, 1, 32] | 4295032864 |
+
+  - 注：上表中gsM、gsK和gsN分别表示groupSizeM、groupSizeK和groupSizeN。gsM、gsK和gsN为0的维度会自动推导，上表中是不用自动推导的情况。
+  - MX全量化场景下，当x2数据类型为FLOAT8_E4M3FN/FLOAT8_E5M2时，x1和x1Scale的转置属性需要保持一致，x2和x2Scale的转置属性需要保持一致。
+  - MX全量化场景下，当x2数据类型为FLOAT4_E2M1时，x1和x2的内轴必须为偶数，且k必须大于2。
+  - MX全量化场景下，x1Scale、x2Scale仅最后三轴支持<a href="../../../docs/zh/context/non_contiguous_tensor.md">非连续的Tensor</a>。
+
+  </details>
+
+  <details>
+
+  <summary><strong>HIF4量化场景约束：</strong></summary>
+  <a id="HIF4量化"></a>
+
+  - 输入和输出支持以下数据类型组合：
+  <a id="输入和输出支持以下数据类型组合HIF4"></a>
+
+      | x1 | x2 | x1Scale | x2Scale | x2Offset | yScale | bias | yOffset | out |
+      | ------------- | ------------- | --------------- | --------------- | ------------ | ------- | -------------------------- | ------- | ---------------------- |
+      | HIFLOAT4 | HIFLOAT4 | HIFLOAT4_SCALE | HIFLOAT4_SCALE | null | null | null/FLOAT32 | null | BFLOAT16/FLOAT16 |
+
+  - x1、x2、x1Scale、x2Scale和groupSize的取值关系：
+
+    | 量化类型 | x1数据类型 | x2数据类型 | x1Scale数据类型 | x2Scale数据类型 | x1 shape | x2 shape | x1Scale shape | x2Scale shape | [gsM, gsN, gsK] | groupSize |
+    | ----- | ------------- | ------------- | --------------- | --------------- | -------- | ------- | ------------ | ------------ | ------------ | ------------ |
+    | HIF4量化 | HIFLOAT4 | HIFLOAT4 | HIFLOAT4_SCALE | HIFLOAT4_SCALE | <ul><li>非转置：(batch, m, k)</li><li>转置：(batch, k, m)</li></ul> | <ul><li>非转置：(batch, k, n)</li><li>转置：(batch, n, k)</li></ul> | <ul><li>非转置：(batch, m, ceil(k / 64), 1)</li><li>转置：(batch, ceil(k / 64), m, 1)</li></ul> | <ul><li>非转置：(batch, ceil(k / 64), n, 1)</li><li>转置：(batch, n, ceil(k / 64), 1)</li></ul> | [1, 1, 64] | 4295032896 |
+
+  - HIF4量化场景下，x1和x2的内轴必须为偶数，且K必须大于2。
+  - x1Scale和x2Scale仅支持ND格式。HIFLOAT4_SCALE使用UINT32数据承载缩放编码，shape的最后一维固定为1。
+  - HIF4量化场景下，groupSize须显式传入4295032896（对应[gsM, gsN, gsK]为[1, 1, 64]）；传入0时按scale shape推导的分组值不满足[1, 1, 64]，校验不通过。
+
+  </details>
+
+</details>
+<!-- end id28 -->
 
 ### 空Tensor支持情况
 
 以下说明适用于x1、x2和out：
 
+<!-- npu="960" id25 -->
+- <term>Ascend 960DT系列产品</term>：全量化场景下，支持x1的m=0或x2的n=0，此时out为空Tensor。其他空Tensor场景不支持。
+<!-- end id25 -->
 <!-- npu="950" id21 -->
 - <term>Ascend 950PR&950DT系列产品</term>：全量化场景下，支持x1的m=0或x2的n=0，此时out为空Tensor。其他空Tensor场景不支持。
 <!-- end id21 -->
@@ -1004,6 +1324,467 @@ aclnnStatus aclnnQuantMatmulV5(
 ## 调用示例
 
 示例代码仅供参考，编译和运行方法见[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
+
+<!-- npu="960" id29 -->
+- <term>Ascend 960DT系列产品</term>：x1为INT4，x2为INT4，x1Scale为FLOAT32，x2Scale为FLOAT32，x2Offset为FLOAT16（A4W4数据流，K-G量化，transposeX2为true，groupSize为256）。
+
+  ```cpp
+  #include <cstdint>
+  #include <cstdio>
+  #include <cstring>
+  #include <iostream>
+  #include <memory>
+  #include <vector>
+
+  #include "acl/acl.h"
+  #include "aclnnop/aclnn_quant_matmul_v5.h"
+
+  #define CHECK_RET(cond, return_expr) \
+      do {                             \
+          if (!(cond)) {               \
+              return_expr;             \
+          }                            \
+      } while (0)
+
+  #define LOG_PRINT(message, ...)         \
+      do {                                \
+          printf(message, ##__VA_ARGS__); \
+      } while (0)
+
+  int64_t GetShapeSize(const std::vector<int64_t> &shape)
+  {
+      int64_t shapeSize = 1;
+      for (auto i : shape) {
+          shapeSize *= i;
+      }
+      return shapeSize;
+  }
+
+  class AclRuntimeGuard {
+  public:
+      explicit AclRuntimeGuard(int32_t deviceId) : deviceId_(deviceId) {}
+
+      ~AclRuntimeGuard()
+      {
+          if (stream_ != nullptr) {
+              aclrtDestroyStream(stream_);
+          }
+          if (deviceSet_) {
+              aclrtResetDevice(deviceId_);
+          }
+          if (aclInited_) {
+              aclFinalize();
+          }
+      }
+
+      int Init(aclrtStream* stream)
+      {
+          auto ret = aclInit(nullptr);
+          CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclInit failed. ERROR: %d\n", ret); return ret);
+          aclInited_ = true;
+
+          ret = aclrtSetDevice(deviceId_);
+          CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSetDevice failed. ERROR: %d\n", ret); return ret);
+          deviceSet_ = true;
+
+          ret = aclrtCreateStream(stream);
+          CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtCreateStream failed. ERROR: %d\n", ret); return ret);
+          stream_ = *stream;
+          return ACL_SUCCESS;
+      }
+
+  private:
+      int32_t deviceId_;
+      aclrtStream stream_ = nullptr;
+      bool aclInited_ = false;
+      bool deviceSet_ = false;
+  };
+
+  template <typename T>
+  int CreateAclTensor(const std::vector<T> &hostData, const std::vector<int64_t> &shape, void **deviceAddr,
+                      aclDataType dataType, aclTensor **tensor)
+  {
+      auto size = hostData.size() * sizeof(T);
+      // 调用aclrtMalloc申请device侧内存
+      auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
+      CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
+      // 调用aclrtMemcpy将host侧数据拷贝到device侧内存上
+      ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
+      CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
+
+      // 计算连续tensor的strides
+      std::vector<int64_t> strides(shape.size(), 1);
+      for (int64_t i = shape.size() - 2; i >= 0; i--) {
+          strides[i] = shape[i + 1] * strides[i + 1];
+      }
+
+      // 调用aclCreateTensor接口创建aclTensor
+      *tensor = aclCreateTensor(shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND,
+                                shape.data(), shape.size(), *deviceAddr);
+      CHECK_RET(*tensor != nullptr, LOG_PRINT("aclCreateTensor failed.\n"); return ACL_ERROR_INVALID_PARAM);
+      return 0;
+  }
+
+  // 将bfloat16的位模式转换为float，便于核对计算结果。
+  float Bf16ToFloat(uint16_t value)
+  {
+      uint32_t bits = static_cast<uint32_t>(value) << 16;
+      float result;
+      std::memcpy(&result, &bits, sizeof(result));
+      return result;
+  }
+
+  int aclnnQuantMatmulV5Test(int32_t deviceId, aclrtStream &stream)
+  {
+      AclRuntimeGuard runtime(deviceId);
+      auto ret = runtime.Init(&stream);
+      CHECK_RET(ret == ACL_SUCCESS, return ret);
+
+      // 2. 构造输入与输出，需要根据API的接口自定义构造
+      // A4W4数据流（K-G量化）：x1、x2为INT4且均为2维ND格式，k需与1024对齐，n需与256对齐，transposeX2为true。
+      const int64_t m = 256;
+      const int64_t k = 1024;
+      const int64_t n = 256;
+      const int64_t groupNum = (k + 255) / 256;  // ceil(k / 256)
+      std::vector<int64_t> x1Shape = {m, k};
+      std::vector<int64_t> x2Shape = {n, k};
+      std::vector<int64_t> x1ScaleShape = {m, 1};
+      std::vector<int64_t> x2ScaleShape = {groupNum, n};
+      std::vector<int64_t> x2OffsetShape = {groupNum, n};
+      std::vector<int64_t> outShape = {m, n};
+      void *x1DeviceAddr = nullptr;
+      void *x2DeviceAddr = nullptr;
+      void *x1ScaleDeviceAddr = nullptr;
+      void *x2ScaleDeviceAddr = nullptr;
+      void *x2OffsetDeviceAddr = nullptr;
+      void *outDeviceAddr = nullptr;
+      aclTensor *x1 = nullptr;
+      aclTensor *x2 = nullptr;
+      aclTensor *x1Scale = nullptr;
+      aclTensor *x2Scale = nullptr;
+      aclTensor *x2Offset = nullptr;
+      aclTensor *out = nullptr;
+      // INT4数据按两个元素打包为1个字节，host侧字节数为元素个数的一半
+      std::vector<uint8_t> x1HostData(GetShapeSize(x1Shape) / 2, 0x21);
+      std::vector<uint8_t> x2HostData(GetShapeSize(x2Shape) / 2, 0x12);
+      std::vector<float> x1ScaleHostData(GetShapeSize(x1ScaleShape), 1.0f);
+      std::vector<float> x2ScaleHostData(GetShapeSize(x2ScaleShape), 1.0f);
+      std::vector<uint16_t> x2OffsetHostData(GetShapeSize(x2OffsetShape), 0x3C00);  // FLOAT16的1.0
+      std::vector<uint16_t> outHostData(GetShapeSize(outShape), 0);  // 实际上是bfloat16方式
+      // 创建x1 aclTensor
+      ret = CreateAclTensor(x1HostData, x1Shape, &x1DeviceAddr, aclDataType::ACL_INT4, &x1);
+      std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor *)> x1TensorPtr(x1, aclDestroyTensor);
+      std::unique_ptr<void, aclError (*)(void *)> x1DeviceAddrPtr(x1DeviceAddr, aclrtFree);
+      CHECK_RET(ret == ACL_SUCCESS, return ret);
+      // 创建x2 aclTensor
+      ret = CreateAclTensor(x2HostData, x2Shape, &x2DeviceAddr, aclDataType::ACL_INT4, &x2);
+      std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor *)> x2TensorPtr(x2, aclDestroyTensor);
+      std::unique_ptr<void, aclError (*)(void *)> x2DeviceAddrPtr(x2DeviceAddr, aclrtFree);
+      CHECK_RET(ret == ACL_SUCCESS, return ret);
+      // 创建x1Scale aclTensor
+      ret = CreateAclTensor(x1ScaleHostData, x1ScaleShape, &x1ScaleDeviceAddr, aclDataType::ACL_FLOAT, &x1Scale);
+      std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor *)> x1ScaleTensorPtr(x1Scale, aclDestroyTensor);
+      std::unique_ptr<void, aclError (*)(void *)> x1ScaleDeviceAddrPtr(x1ScaleDeviceAddr, aclrtFree);
+      CHECK_RET(ret == ACL_SUCCESS, return ret);
+      // 创建x2Scale aclTensor
+      ret = CreateAclTensor(x2ScaleHostData, x2ScaleShape, &x2ScaleDeviceAddr, aclDataType::ACL_FLOAT, &x2Scale);
+      std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor *)> x2ScaleTensorPtr(x2Scale, aclDestroyTensor);
+      std::unique_ptr<void, aclError (*)(void *)> x2ScaleDeviceAddrPtr(x2ScaleDeviceAddr, aclrtFree);
+      CHECK_RET(ret == ACL_SUCCESS, return ret);
+      // 创建x2Offset aclTensor
+      ret = CreateAclTensor(x2OffsetHostData, x2OffsetShape, &x2OffsetDeviceAddr, aclDataType::ACL_FLOAT16, &x2Offset);
+      std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor *)> x2OffsetTensorPtr(x2Offset, aclDestroyTensor);
+      std::unique_ptr<void, aclError (*)(void *)> x2OffsetDeviceAddrPtr(x2OffsetDeviceAddr, aclrtFree);
+      CHECK_RET(ret == ACL_SUCCESS, return ret);
+      // 创建out aclTensor
+      ret = CreateAclTensor(outHostData, outShape, &outDeviceAddr, aclDataType::ACL_BF16, &out);
+      std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor *)> outTensorPtr(out, aclDestroyTensor);
+      std::unique_ptr<void, aclError (*)(void *)> outDeviceAddrPtr(outDeviceAddr, aclrtFree);
+      CHECK_RET(ret == ACL_SUCCESS, return ret);
+      bool transposeX1 = false;
+      bool transposeX2 = true;
+      int64_t groupSize = 256;  // [gsM, gsN, gsK] = [0, 0, 256]，gsM、gsN为0时由输入shape推导
+
+      // 3. 调用CANN算子库API，需要修改为具体的API名称
+      uint64_t workspaceSize = 0;
+      aclOpExecutor *executor = nullptr;
+      // 调用aclnnQuantMatmulV5第一段接口
+      ret = aclnnQuantMatmulV5GetWorkspaceSize(x1, x2, x1Scale, x2Scale, nullptr, nullptr, x2Offset, nullptr, nullptr,
+                                               transposeX1, transposeX2, groupSize, out, &workspaceSize, &executor);
+      CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnQuantMatmulV5GetWorkspaceSize failed. ERROR: %d\n", ret);
+                return ret);
+      // 根据第一段接口计算出的workspaceSize申请device内存
+      void *workspaceAddr = nullptr;
+      std::unique_ptr<void, aclError (*)(void *)> workspaceAddrPtr(nullptr, aclrtFree);
+      if (workspaceSize > 0) {
+          ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
+          CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret);
+          workspaceAddrPtr.reset(workspaceAddr);
+      }
+      // 调用aclnnQuantMatmulV5第二段接口
+      ret = aclnnQuantMatmulV5(workspaceAddr, workspaceSize, executor, stream);
+      CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnQuantMatmulV5 failed. ERROR: %d\n", ret); return ret);
+
+      // 4.（固定写法）同步等待任务执行结束
+      ret = aclrtSynchronizeStream(stream);
+      CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
+
+      // 5. 获取输出的值，将device侧内存上的结果拷贝至host侧，需要根据具体API的接口定义修改
+      auto size = GetShapeSize(outShape);
+      std::vector<uint16_t> resultData(
+          size, 0);  // C语言中无法直接打印bf16的数据，需要用uint16读出来，自行通过二进制转成bf16
+      ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]), outDeviceAddr,
+                        size * sizeof(resultData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
+      CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from device to host failed. ERROR: %d\n", ret);
+                return ret);
+      // 输出为bfloat16，将位模式转换为float后打印；本例中每个结果为512
+      // （K=1024，每对元素经scale与x2Offset折算后贡献1），仅打印前4个结果便于核对。
+      for (int64_t i = 0; i < 4 && i < size; i++) {
+          LOG_PRINT("result[%ld] is: %f\n", i, Bf16ToFloat(resultData[i]));
+      }
+      return ACL_SUCCESS;
+  }
+
+  int main()
+  {
+      // 1.（固定写法）device/stream初始化，参考acl API手册
+      // 根据自己的实际device填写deviceId
+      int32_t deviceId = 0;
+      aclrtStream stream = nullptr;
+      auto ret = aclnnQuantMatmulV5Test(deviceId, stream);
+      CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnQuantMatmulV5Test failed. ERROR: %d\n", ret); return ret);
+
+      return 0;
+  }
+  ```
+<!-- end id29 -->
+
+<!-- npu="960" id23 -->
+- <term>Ascend 960DT系列产品</term>：x1为HIFLOAT4，x2为HIFLOAT4，x1Scale为HIFLOAT4_SCALE，x2Scale为HIFLOAT4_SCALE（HIF4量化，transposeX2为true，groupSize为4295032896）。
+
+  ```cpp
+  #include <cstdint>
+  #include <cstdio>
+  #include <cstring>
+  #include <iostream>
+  #include <memory>
+  #include <vector>
+
+  #include "acl/acl.h"
+  #include "aclnnop/aclnn_quant_matmul_v5.h"
+
+  #define CHECK_RET(cond, return_expr) \
+      do {                             \
+          if (!(cond)) {               \
+              return_expr;             \
+          }                            \
+      } while (0)
+
+  #define LOG_PRINT(message, ...)         \
+      do {                                \
+          printf(message, ##__VA_ARGS__); \
+      } while (0)
+
+  int64_t GetShapeSize(const std::vector<int64_t> &shape)
+  {
+      int64_t shapeSize = 1;
+      for (auto i : shape) {
+          shapeSize *= i;
+      }
+      return shapeSize;
+  }
+
+  class AclRuntimeGuard {
+  public:
+      explicit AclRuntimeGuard(int32_t deviceId) : deviceId_(deviceId) {}
+
+      ~AclRuntimeGuard()
+      {
+          if (stream_ != nullptr) {
+              aclrtDestroyStream(stream_);
+          }
+          if (deviceSet_) {
+              aclrtResetDevice(deviceId_);
+          }
+          if (aclInited_) {
+              aclFinalize();
+          }
+      }
+
+      int Init(aclrtStream* stream)
+      {
+          auto ret = aclInit(nullptr);
+          CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclInit failed. ERROR: %d\n", ret); return ret);
+          aclInited_ = true;
+
+          ret = aclrtSetDevice(deviceId_);
+          CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSetDevice failed. ERROR: %d\n", ret); return ret);
+          deviceSet_ = true;
+
+          ret = aclrtCreateStream(stream);
+          CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtCreateStream failed. ERROR: %d\n", ret); return ret);
+          stream_ = *stream;
+          return ACL_SUCCESS;
+      }
+
+  private:
+      int32_t deviceId_;
+      aclrtStream stream_ = nullptr;
+      bool aclInited_ = false;
+      bool deviceSet_ = false;
+  };
+
+  template <typename T>
+  int CreateAclTensor(const std::vector<T> &hostData, const std::vector<int64_t> &shape, void **deviceAddr,
+                      aclDataType dataType, aclTensor **tensor)
+  {
+      auto size = hostData.size() * sizeof(T);
+      // 调用aclrtMalloc申请device侧内存
+      auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
+      CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
+      // 调用aclrtMemcpy将host侧数据拷贝到device侧内存上
+      ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
+      CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
+
+      // 计算连续tensor的strides
+      std::vector<int64_t> strides(shape.size(), 1);
+      for (int64_t i = shape.size() - 2; i >= 0; i--) {
+          strides[i] = shape[i + 1] * strides[i + 1];
+      }
+
+      // 调用aclCreateTensor接口创建aclTensor
+      *tensor = aclCreateTensor(shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND,
+                                shape.data(), shape.size(), *deviceAddr);
+      CHECK_RET(*tensor != nullptr, LOG_PRINT("aclCreateTensor failed.\n"); return ACL_ERROR_INVALID_PARAM);
+      return 0;
+  }
+
+  // 将bfloat16的位模式转换为float，便于核对计算结果。
+  float Bf16ToFloat(uint16_t value)
+  {
+      uint32_t bits = static_cast<uint32_t>(value) << 16;
+      float result;
+      std::memcpy(&result, &bits, sizeof(result));
+      return result;
+  }
+
+  int aclnnQuantMatmulV5Test(int32_t deviceId, aclrtStream &stream)
+  {
+      AclRuntimeGuard runtime(deviceId);
+      auto ret = runtime.Init(&stream);
+      CHECK_RET(ret == ACL_SUCCESS, return ret);
+
+      // 2. 构造输入与输出，需要根据API的接口自定义构造
+      // HIF4量化：x1、x2为HIFLOAT4且内轴为偶数，K必须大于2；groupSize固定[1, 1, 64]。
+      // HIFLOAT4数据按两个元素打包为1个字节；HIFLOAT4_SCALE使用UINT32承载缩放编码，shape最后一维为1。
+      const int64_t m = 16;
+      const int64_t k = 128;
+      const int64_t n = 128;
+      const int64_t scaleK = (k + 63) / 64;  // ceil(k / 64)
+      std::vector<int64_t> x1Shape = {m, k};
+      std::vector<int64_t> x2Shape = {n, k};
+      std::vector<int64_t> x1ScaleShape = {m, scaleK, 1};
+      std::vector<int64_t> x2ScaleShape = {n, scaleK, 1};  // transposeX2为true时为(n, ceil(k / 64), 1)
+      std::vector<int64_t> outShape = {m, n};
+      void *x1DeviceAddr = nullptr;
+      void *x2DeviceAddr = nullptr;
+      void *x1ScaleDeviceAddr = nullptr;
+      void *x2ScaleDeviceAddr = nullptr;
+      void *outDeviceAddr = nullptr;
+      aclTensor *x1 = nullptr;
+      aclTensor *x2 = nullptr;
+      aclTensor *x1Scale = nullptr;
+      aclTensor *x2Scale = nullptr;
+      aclTensor *out = nullptr;
+      std::vector<uint8_t> x1HostData(GetShapeSize(x1Shape) / 2, 0x44);  // HIFLOAT4(1, 1)：0x4为E1M2的1.0
+      std::vector<uint8_t> x2HostData(GetShapeSize(x2Shape) / 2, 0x44);
+      std::vector<uint32_t> x1ScaleHostData(GetShapeSize(x1ScaleShape), 0xC0);  // HIFLOAT4_SCALE单位倍率（Ea=1.0，Eb、Ec均为0）
+      std::vector<uint32_t> x2ScaleHostData(GetShapeSize(x2ScaleShape), 0xC0);
+      std::vector<uint16_t> outHostData(GetShapeSize(outShape), 0);  // 实际上是bfloat16方式
+      // 创建x1 aclTensor
+      ret = CreateAclTensor(x1HostData, x1Shape, &x1DeviceAddr, aclDataType::ACL_HIFLOAT4, &x1);
+      std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor *)> x1TensorPtr(x1, aclDestroyTensor);
+      std::unique_ptr<void, aclError (*)(void *)> x1DeviceAddrPtr(x1DeviceAddr, aclrtFree);
+      CHECK_RET(ret == ACL_SUCCESS, return ret);
+      // 创建x2 aclTensor
+      ret = CreateAclTensor(x2HostData, x2Shape, &x2DeviceAddr, aclDataType::ACL_HIFLOAT4, &x2);
+      std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor *)> x2TensorPtr(x2, aclDestroyTensor);
+      std::unique_ptr<void, aclError (*)(void *)> x2DeviceAddrPtr(x2DeviceAddr, aclrtFree);
+      CHECK_RET(ret == ACL_SUCCESS, return ret);
+      // 创建x1Scale aclTensor
+      ret = CreateAclTensor(x1ScaleHostData, x1ScaleShape, &x1ScaleDeviceAddr, aclDataType::ACL_HIFLOAT4_SCALE,
+                            &x1Scale);
+      std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor *)> x1ScaleTensorPtr(x1Scale, aclDestroyTensor);
+      std::unique_ptr<void, aclError (*)(void *)> x1ScaleDeviceAddrPtr(x1ScaleDeviceAddr, aclrtFree);
+      CHECK_RET(ret == ACL_SUCCESS, return ret);
+      // 创建x2Scale aclTensor
+      ret = CreateAclTensor(x2ScaleHostData, x2ScaleShape, &x2ScaleDeviceAddr, aclDataType::ACL_HIFLOAT4_SCALE,
+                            &x2Scale);
+      std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor *)> x2ScaleTensorPtr(x2Scale, aclDestroyTensor);
+      std::unique_ptr<void, aclError (*)(void *)> x2ScaleDeviceAddrPtr(x2ScaleDeviceAddr, aclrtFree);
+      CHECK_RET(ret == ACL_SUCCESS, return ret);
+      // 创建out aclTensor
+      ret = CreateAclTensor(outHostData, outShape, &outDeviceAddr, aclDataType::ACL_BF16, &out);
+      std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor *)> outTensorPtr(out, aclDestroyTensor);
+      std::unique_ptr<void, aclError (*)(void *)> outDeviceAddrPtr(outDeviceAddr, aclrtFree);
+      CHECK_RET(ret == ACL_SUCCESS, return ret);
+      bool transposeX1 = false;
+      bool transposeX2 = true;
+      int64_t groupSize = 4295032896;  // [gsM, gsN, gsK] = [1, 1, 64]，须显式传入该值，不支持传0推导
+
+      // 3. 调用CANN算子库API，需要修改为具体的API名称
+      uint64_t workspaceSize = 0;
+      aclOpExecutor *executor = nullptr;
+      // 调用aclnnQuantMatmulV5第一段接口
+      ret = aclnnQuantMatmulV5GetWorkspaceSize(x1, x2, x1Scale, x2Scale, nullptr, nullptr, nullptr, nullptr, nullptr,
+                                               transposeX1, transposeX2, groupSize, out, &workspaceSize, &executor);
+      CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnQuantMatmulV5GetWorkspaceSize failed. ERROR: %d\n", ret);
+                return ret);
+      // 根据第一段接口计算出的workspaceSize申请device内存
+      void *workspaceAddr = nullptr;
+      std::unique_ptr<void, aclError (*)(void *)> workspaceAddrPtr(nullptr, aclrtFree);
+      if (workspaceSize > 0) {
+          ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
+          CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret);
+          workspaceAddrPtr.reset(workspaceAddr);
+      }
+      // 调用aclnnQuantMatmulV5第二段接口
+      ret = aclnnQuantMatmulV5(workspaceAddr, workspaceSize, executor, stream);
+      CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnQuantMatmulV5 failed. ERROR: %d\n", ret); return ret);
+
+      // 4.（固定写法）同步等待任务执行结束
+      ret = aclrtSynchronizeStream(stream);
+      CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
+
+      // 5. 获取输出的值，将device侧内存上的结果拷贝至host侧，需要根据具体API的接口定义修改
+      auto size = GetShapeSize(outShape);
+      std::vector<uint16_t> resultData(
+          size, 0);  // C语言中无法直接打印bf16的数据，需要用uint16读出来，自行通过二进制转成bf16
+      ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]), outDeviceAddr,
+                        size * sizeof(resultData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
+      CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from device to host failed. ERROR: %d\n", ret);
+                return ret);
+      // 输出为bfloat16，将位模式转换为float后打印；本例中每个结果为128
+      // （K=128，全1输入配单位倍率），仅打印前4个结果便于核对。
+      for (int64_t i = 0; i < 4 && i < size; i++) {
+          LOG_PRINT("result[%ld] is: %f\n", i, Bf16ToFloat(resultData[i]));
+      }
+      return ACL_SUCCESS;
+  }
+
+  int main()
+  {
+      // 1.（固定写法）device/stream初始化，参考acl API手册
+      // 根据自己的实际device填写deviceId
+      int32_t deviceId = 0;
+      aclrtStream stream = nullptr;
+      auto ret = aclnnQuantMatmulV5Test(deviceId, stream);
+      CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnQuantMatmulV5Test failed. ERROR: %d\n", ret); return ret);
+
+      return 0;
+  }
+  ```
+<!-- end id23 -->
 
 <!-- npu="950" id14 -->
 - <term>Ascend 950PR&950DT系列产品</term>：x1为FLOAT8_E4M3FN，x2为FLOAT4_E2M1，x2Scale为BFLOAT16，yScale为UINT64。

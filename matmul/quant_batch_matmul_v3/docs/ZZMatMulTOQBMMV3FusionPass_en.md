@@ -21,3 +21,7 @@ This fusion converts the MatMul/MatMulV2/MatMulV3 and BatchMatMul/BatchMatMulV2/
 <!-- npu="950" id2 -->
 - <term>Ascend 950PR&950DT products</term>
 <!-- end id2 -->
+
+<!-- npu="960" id3 -->
+- <term>Ascend 960DT products</term>
+<!-- end id3 -->
