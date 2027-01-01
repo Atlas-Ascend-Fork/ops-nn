@@ -46,4 +46,4 @@ __aicore__ inline void NonZeroSmallMaskNo7<T1, T2, TILING_KEY>::Process()
 }
 } // namespace NonZero
 
-#endif // CANN_RESIZE_NEAREST_NEIGHBOR_V2_DATA_COPY_ND_SMALL_C_H
+#endif // CANN_NON_ZERO_SMALL_MASK_NO_TRANS_7_H
